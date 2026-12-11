@@ -25,7 +25,19 @@ cases['prod-pixels-total']=image('image/png',png(4,3))+image('image/png',png(5,2
 (out/'second.css').write_text('div{color:blue}')
 cases['prod-fetches']='<link rel="stylesheet" href="'+(out.resolve()/'first.css').as_uri()+'"><div></div>'
 cases['prod-import-depth']='<style>@import "data:text/css,div%7Bcolor:red%7D";</style><div></div>'
-for name in ['tree-depth','stage-ms']:cases['prod-'+name]='<p>limit</p>'
+for name in ['tree-depth','stage-ms','work']:cases['prod-'+name]='<p>limit</p>'
+# D1620: a table WORK_ROWS rows long; with a height of its own every page
+# measures every row (quadratic work), without one it lays out its window.
+WORK_ROWS=1000
+rows=''.join('<tr><td>'+str(i)+'</td><td>'+str(i*7%1000)+'</td><td>'+str(i*13%1000)+'</td></tr>' for i in range(WORK_ROWS))
+cases['prod-work-linear']='<table>'+rows+'</table>'
+cases['prod-work-runaway']='<table style="height:10px">'+rows+'</table>'
+# and on a named page (`page`, css-page-3 8.1), which paginates through the
+# footnote/named-page flow's trial layouts (`fl-run`, `pj-flow`) rather than
+# `rd-pages-step`.
+paged='<style>@page report{@top-center{content:"Report"}} table{page:report}</style>'
+cases['prod-work-linear-paged']=paged+'<table>'+rows+'</table>'
+cases['prod-work-runaway-paged']=paged+'<table style="height:10px">'+rows+'</table>'
 cases['prod-tree-100k']='<div>'*100000+'x'+'</div>'*100000
 cases['prod-template-100k']='<template>'*100000+'x'+'</template>'*100000
 # D1484: two images, so a resolve's decodes reach the executor (one unit is serial).

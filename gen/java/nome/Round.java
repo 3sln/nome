@@ -1588,8 +1588,14 @@ final class Round {
     public static int rdPstLog() {
         return 9;
     }
-    public static int rdPstStride() {
+    public static int rdPstGas() {
         return 10;
+    }
+    public static int rdPstWork() {
+        return 12;
+    }
+    public static int rdPstStride() {
+        return 13;
     }
     public static int rdPagesOpen(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells pagefrags, Port.Cells cands, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir, int printed, int sectionRoot, Port.Cells path, Port.Cells starts, Port.Cells dirty, Port.Cells records, Port.Cells previous, Port.Cells oldFrags, Port.Cells oldLinks, Port.Cells oldResults, Port.Cells oldRoots, Port.Cells work, Port.Cells pst) {
         // One fragment per page, in `pagefrags`. Answers how many pages.
@@ -1621,6 +1627,9 @@ final class Round {
         // THE PAGE LIMIT, read once (D1471): a setting is a lookup through
         // the host, and a step a page made it one a page.
         Port.cellsSet(pst, rdPstMost(), Port.limitOf(Limits.lkPages()));
+        // AND THE WORK BOUND (D1620, `lk-work`), read once as well: two gas
+        // cells from `rd-pst-gas`, the fragments this pass's pages pushed.
+        Port.cellsSet(pst, rdPstWork(), Limits.lkBound(Limits.lkWork()));
         if (rootbox < 0) {
             return 0;
         }
@@ -1710,6 +1719,9 @@ final class Round {
                 if (Port.cellsLen(pagefrags) > most) {
                     Port.limitBreach(Limits.lkPages(), Port.cellsLen(pagefrags));
                 }
+                // THE PAGE'S WORK (D1620): every fragment its layout
+                // pushed, measures included, charged once.
+                Limits.lkWorkCharge(pst, rdPstGas(), Fragment.frCount(frags) - mark, Boxtree.bxCount(boxes), Port.cellsLen(pagefrags), Port.cellsAt(pst, rdPstWork()));
                 if (Fragment.frIsComplete(frags, frag) == 1) {
                     going = 0;
                 } else {
@@ -1804,8 +1816,13 @@ final class Round {
         Port.cellsDrop(struts, Port.cellsAt(saved, 3));
         Port.cellsDrop(kidbuf, Port.cellsAt(saved, 4));
         Port.cellsDrop(pagefrags, Port.cellsAt(saved, 5));
+        int glo = Port.cellsAt(pst, rdPstGas());
+        int ghi = Port.cellsAt(pst, rdPstGas() + 1);
         Port.cellsDrop(pst, 0);
         Port.cellsAppend(pst, saved, h, rdPstStride());
+        // The gas stays spent (D1620), as `rd-page-unwind` keeps it.
+        Port.cellsSet(pst, rdPstGas(), glo);
+        Port.cellsSet(pst, rdPstGas() + 1, ghi);
         Port.cellsDrop(records, 0);
         Port.cellsAppend(records, saved, at, nrec);
         Port.cellsDrop(tokens, 0);
@@ -1884,9 +1901,13 @@ final class Round {
                 Port.cellsSet(tokens, uat, uold);
             }
         }
+        // Every cell but the gas (D1620): a page laid out again did the
+        // work twice.
         int k = 0;
         while (k < rdPstStride()) {
-            Port.cellsSet(pst, k, Port.cellsAt(saved, (from + h) + k));
+            if ((k < rdPstGas()) || (k > (rdPstGas() + 1))) {
+                Port.cellsSet(pst, k, Port.cellsAt(saved, (from + h) + k));
+            }
             k += 1;
         }
         Port.cellsDrop(records, 0);

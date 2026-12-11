@@ -1315,7 +1315,7 @@ fn limit_spec(kind: i32) -> (&'static str, i32) {
     match kind {
         0 => ("ROUNDS", 8),
         1 => ("DEPTH", 64),
-        2 => ("NODES", 1000000),
+        2 => ("NODES", 100000000),
         3 => ("BYTES", 67108864),
         4 => ("PAGES", 100000),
         5 => ("RESOURCE", 33554432),
@@ -1327,6 +1327,7 @@ fn limit_spec(kind: i32) -> (&'static str, i32) {
         11 => ("IMPORT_DEPTH", 32),
         12 => ("STAGE_MS", 300000),
         13 => ("ENTITIES", 1048576),
+        14 => ("WORK", 8),
         _ => ("UNKNOWN", 0),
     }
 }

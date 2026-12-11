@@ -839,6 +839,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let progress_extents: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut accepted_width: i32 = -1;
     let mut accepted_height: i32 = -1;
+    let gas: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let consumed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let previous: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -857,6 +858,10 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     fl_cache_init(cache, n);
     crate::port::cells_fill(line_next, line_count, 0);
     fl_copy(facts, main_facts);
+    // THE PASS'S WORK (D1620, `lk-work`): two gas cells and the bound,
+    // charged the fragments of each trial layout of the main flow.
+    crate::port::cells_fill(gas, 2, 0);
+    crate::port::cells_push(gas, lk_bound(lk_work()));
     while i < n {
         if fn_record_at(records, i, 5) > 0 {
             shared = 1;
@@ -940,6 +945,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                 let troom: i32 = bl_root_room(main_model, root, fl_root_first(page), mainroom);
                 let trial: i32 = fl_layout(trial_frags, trial_links, boxes, kids, main_facts, main_model, brk, lines, intr, heights, current_tokens, root, pw, troom, mode, dir, capped);
                 let tfirst: i32 = fl_root_first(page);
+                lk_work_charge(gas, 0, fr_count(trial_frags), bx_count(boxes), page + 1, crate::port::cells_at(gas, 2));
                 fl_trial_place(trial_frags, trial_links, trial, page, sizes, width, room, lines, heights, main_model, main_facts, tfirst, brk, placed, windows, line_next);
                 fl_page_calls(records, from, note_heads, note_next, placed, windows, lines, heights, main_model, found, call_ends);
                 fl_units(trial_frags, placed, windows, lines, heights, main_model, called, found, call_ends, pending, page, units);
@@ -983,6 +989,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                     let rfirst: i32 = fl_root_first(page);
                     let mut keep: i32 = count;
                     let mut retreat: i32 = mainroom;
+                    lk_work_charge(gas, 0, fr_count(trial_frags), bx_count(boxes), page + 1, crate::port::cells_at(gas, 2));
                     fl_trial_place(trial_frags, trial_links, frag, page, sizes, width, room, lines, heights, main_model, main_facts, rfirst, brk, placed, windows, line_next);
                     fl_page_calls(records, from, note_heads, note_next, placed, windows, lines, heights, main_model, found, call_ends);
                     i = 0;

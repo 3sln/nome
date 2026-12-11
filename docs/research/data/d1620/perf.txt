@@ -1,0 +1,21 @@
+small	before	min 0.990	median 1.003	1.00 1.06 1.00 1.00 0.99 1.09
+small	after	min 0.974	median 1.002	1.00 1.01 0.99 1.05 0.97 1.06
+small	after/before median 0.998  min 0.984  last-pdf-identical True
+book24	before	min 0.835	median 0.872	0.88 0.90 0.86 0.86 0.83 0.92
+book24	after	min 0.849	median 0.859	0.86 0.91 0.86 0.85 0.85 0.92
+book24	after/before median 0.985  min 1.017  last-pdf-identical True
+split	before	min 5.598	median 5.663	5.69 5.97 5.69 5.64 5.61 5.60
+split	after	min 5.655	median 5.803	5.70 5.78 6.27 5.65 6.12 5.82
+split	after/before median 1.025  min 1.010  last-pdf-identical True
+sep2000	before	min 1.643	median 1.698	1.67 1.73 1.80 1.65 1.79 1.64
+sep2000	after	min 1.631	median 1.653	1.65 1.75 1.68 1.65 1.65 1.63
+sep2000	after/before median 0.973  min 0.992  last-pdf-identical True
+sep8000	before	min 7.138	median 7.400	7.20 7.45 7.35 7.49 7.14 7.57
+sep8000	after	min 6.665	median 6.913	6.76 7.10 7.07 7.28 6.67 6.66
+sep8000	after/before median 0.934  min 0.934  last-pdf-identical True
+nth	before	min 1.556	median 1.679	1.63 1.60 1.81 1.56 1.73 1.74
+nth	after	min 1.415	median 1.538	1.48 1.47 1.68 1.41 1.64 1.59
+nth	after/before median 0.916  min 0.910  last-pdf-identical True
+split	before	min 5.508	median 5.601	5.55 5.51 5.58 6.12 5.62 5.57 5.79 6.22 5.86 5.54
+split	after	min 5.553	median 5.679	5.55 5.64 5.68 5.67 5.58 5.60 6.01 5.69 6.01 5.84
+split	after/before median 1.014  min 1.008  last-pdf-identical True

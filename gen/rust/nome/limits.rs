@@ -43,17 +43,20 @@ pub fn lk_stage_ms() -> i32 {
 pub fn lk_entities() -> i32 {
     return 13;
 }
-pub(crate) static LK_TABLE: [i32; 150] = [
-    14, 43, 6, 8, 49, 5, 64, 54, 5, 1000000, 59, 5, 67108864, 64, 5, 100000,
-    69, 8, 33554432, 77, 10, 100000, 87, 6, 67108864, 93, 12, 268435456, 105, 7, 1024, 112,
-    10, 128, 122, 12, 32, 134, 8, 300000, 142, 8, 1048576, 114, 111, 117, 110, 100,
-    115, 100, 101, 112, 116, 104, 110, 111, 100, 101, 115, 98, 121, 116, 101, 115,
-    112, 97, 103, 101, 115, 114, 101, 115, 111, 117, 114, 99, 101, 101, 120, 112,
-    97, 110, 115, 105, 111, 110, 115, 112, 105, 120, 101, 108, 115, 112, 105, 120,
-    101, 108, 115, 45, 116, 111, 116, 97, 108, 102, 101, 116, 99, 104, 101, 115,
-    116, 114, 101, 101, 45, 100, 101, 112, 116, 104, 105, 109, 112, 111, 114, 116,
-    45, 100, 101, 112, 116, 104, 115, 116, 97, 103, 101, 45, 109, 115, 101, 110,
-    116, 105, 116, 105, 101, 115
+pub fn lk_work() -> i32 {
+    return 14;
+}
+pub(crate) static LK_TABLE: [i32; 157] = [
+    15, 46, 6, 8, 52, 5, 64, 57, 5, 100000000, 62, 5, 67108864, 67, 5, 100000,
+    72, 8, 33554432, 80, 10, 100000, 90, 6, 67108864, 96, 12, 268435456, 108, 7, 1024, 115,
+    10, 128, 125, 12, 32, 137, 8, 300000, 145, 8, 1048576, 153, 4, 8, 114, 111,
+    117, 110, 100, 115, 100, 101, 112, 116, 104, 110, 111, 100, 101, 115, 98, 121,
+    116, 101, 115, 112, 97, 103, 101, 115, 114, 101, 115, 111, 117, 114, 99, 101,
+    101, 120, 112, 97, 110, 115, 105, 111, 110, 115, 112, 105, 120, 101, 108, 115,
+    112, 105, 120, 101, 108, 115, 45, 116, 111, 116, 97, 108, 102, 101, 116, 99,
+    104, 101, 115, 116, 114, 101, 101, 45, 100, 101, 112, 116, 104, 105, 109, 112,
+    111, 114, 116, 45, 100, 101, 112, 116, 104, 115, 116, 97, 103, 101, 45, 109,
+    115, 101, 110, 116, 105, 116, 105, 101, 115, 119, 111, 114, 107
 ];
 pub fn lk_count() -> i32 {
     return LK_TABLE[(0) as usize];
@@ -111,12 +114,18 @@ pub fn lk_tree_ceiling() -> i32 {
 pub fn lk_pixel_ceiling() -> i32 {
     return 134217728;
 }
+pub fn lk_node_ceiling() -> i32 {
+    return 4294967;
+}
 pub fn lk_effective(kind: i32, value: i32) -> i32 {
     if (kind == lk_tree_depth()) && (value > lk_tree_ceiling()) {
         return lk_tree_ceiling();
     }
     if (kind == lk_pixels()) && (value > lk_pixel_ceiling()) {
         return lk_pixel_ceiling();
+    }
+    if (kind == lk_nodes()) && (value > lk_node_ceiling()) {
+        return lk_node_ceiling();
     }
     return value;
 }
@@ -175,6 +184,24 @@ pub fn lk_budget_copy(source: &mut crate::port::Cells, mut target: &mut crate::p
     while i < 3 {
         lk_budget_set(target, i, lk_budget_value(source, i));
         i += 1;
+    }
+    return 0;
+}
+pub fn lk_work_base() -> i32 {
+    return 4096;
+}
+pub fn lk_work_page() -> i32 {
+    return lk_tree_ceiling();
+}
+pub fn lk_work_charge(mut st: &mut crate::port::Cells, slot: i32, used: i32, boxes: i32, pages: i32, rate: i32) -> i32 {
+    let unit: i64 = 1073741824 as i64;
+    let gas: i64 = (((crate::port::cells_at(st, slot + 1) as i64) * unit) + (crate::port::cells_at(st, slot) as i64)) + (used as i64);
+    let size: i64 = ((boxes as i64) + (lk_work_base() as i64)) + ((pages as i64) * (lk_work_page() as i64));
+    let hi: i64 = gas / unit;
+    crate::port::cells_set(st, slot, (gas - (hi * unit)) as i32);
+    crate::port::cells_set(st, slot + 1, hi as i32);
+    if gas > ((rate as i64) * size) {
+        crate::port::limit_breach_at(lk_work(), lk_actual((gas + (size - (1 as i64))) / size), rate);
     }
     return 0;
 }

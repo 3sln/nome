@@ -7,7 +7,8 @@ namespace Nome;
 public static class Limitstest {
     [Xunit.Fact]
     public static void TestLimitsCatalogIsCompleteAndStable() {
-        Port.AssertEq(Limits.LkCount(), 14, "catalog includes six production bounds and D1478's entities");
+        Port.AssertEq(Limits.LkCount(), 15, "catalog includes six production bounds, D1478's entities and D1620's work");
+        Port.AssertEq(Limits.LkFind(Port.TextBlob("work")), Limits.LkWork(), "D1620's work budget, by its name");
         Port.AssertEq(Limits.LkDefault(Limits.LkEntities()), 1048576, "a megabyte of entity replacement text");
         Port.AssertEq(Limits.LkFind(Port.TextBlob("entities")), 13, "the XHTML compiler's entity budget");
         Port.AssertEq(Limits.LkDefault(Limits.LkPixels()), 67108864, "64 Mpx per image");
@@ -66,6 +67,53 @@ public static class Limitstest {
         Port.AssertEq(Limits.LkEffective(Limits.LkPixels(), 2147483647), 134217728, "channel/scanline arithmetic stays representable");
         Port.AssertEq(Limits.LkEffective(Limits.LkPixels(), 200), 200, "smaller image grant");
         Port.AssertEq(Limits.LkEffective(Limits.LkNodes(), 2000000), 2000000, "other grants are unchanged");
+        Port.AssertEq(Limits.LkEffective(Limits.LkNodes(), 100000000), Limits.LkNodeCeiling(), "a nodes grant past what an i32 arena indexes is clamped");
+        Port.AssertEq(Limits.LkEffective(Limits.LkNodes(), Limits.LkNodeCeiling()), Limits.LkNodeCeiling(), "the ceiling itself is honoured");
+    }
+    internal static int LtWidestNodeArena() {
+        int text = Usedtext.UtSlotCount() * Usedtext.UtStride();
+        int lens = Usedlen.UlCount() * Usedlen.UlStride();
+        if (text > lens) {
+            return text;
+        }
+        return lens;
+    }
+    [Xunit.Fact]
+    public static void TestTheNodeCeilingIsWhatAnI32ArenaIndexes() {
+        Port.AssertEq(Limits.LkNodeCeiling(), 2147483647 / LtWidestNodeArena(), "the largest node count whose widest per-node arena an i32 indexes");
+    }
+    [Xunit.Fact]
+    public static void TestWorkGasIsRefusedPastTheRateTimesTheBoxesPlusTheBase() {
+        Port.Cells st = Port.NewCells();
+        Port.CellsFill(st, 2, 0);
+        Port.AssertNoThrow("exactly the budget of no boxes at rate 2", () => { _ = Limits.LkWorkCharge(st, 0, 2 * Limits.LkWorkBase(), 0, 0, 2); });
+        Port.AssertThrows("one fragment more is refused", () => { _ = Limits.LkWorkCharge(st, 0, 1, 0, 0, 2); });
+    }
+    [Xunit.Fact]
+    public static void TestWorkGasGrowsWithTheBoxes() {
+        Port.Cells st = Port.NewCells();
+        Port.CellsFill(st, 2, 0);
+        Port.AssertNoThrow("rate 3 over 1,000 boxes", () => { _ = Limits.LkWorkCharge(st, 0, 3 * (1000 + Limits.LkWorkBase()), 1000, 0, 3); });
+        Port.AssertThrows("and not over 999", () => { _ = Limits.LkWorkCharge(st, 0, 1, 999, 0, 3); });
+    }
+    [Xunit.Fact]
+    public static void TestWorkGasGrowsWithThePages() {
+        Port.Cells st = Port.NewCells();
+        Port.CellsFill(st, 2, 0);
+        Port.AssertNoThrow("rate 2 over ten pages", () => { _ = Limits.LkWorkCharge(st, 0, 2 * (Limits.LkWorkBase() + (10 * Limits.LkWorkPage())), 0, 10, 2); });
+        Port.AssertThrows("and not over nine", () => { _ = Limits.LkWorkCharge(st, 0, 1, 0, 9, 2); });
+    }
+    [Xunit.Fact]
+    public static void TestWorkGasCarriesPastThirtyBits() {
+        Port.Cells st = Port.NewCells();
+        Port.CellsFill(st, 2, 0);
+        Limits.LkWorkCharge(st, 0, 1073741823, 0, 0, 2147483647);
+        Limits.LkWorkCharge(st, 0, 2, 0, 0, 2147483647);
+        Port.AssertEq(Port.CellsAt(st, 0), 1, "the low cell wraps");
+        Port.AssertEq(Port.CellsAt(st, 1), 1, "into the high one");
+        Limits.LkWorkCharge(st, 0, 2147483647, 0, 0, 2147483647);
+        Port.AssertEq(Port.CellsAt(st, 1), 3, "a full i32 charge adds two more");
+        Port.AssertEq(Port.CellsAt(st, 0), 0, "and the rest");
     }
     [Xunit.Fact]
     public static void TestPngScanlineArithmeticWidensBeforeDivision() {

@@ -133,7 +133,7 @@ subprocess.run([sys.executable, str(repo / "tools/resource_packs.py"), "build", 
 REGISTERED = ["registered", "registered-pack", "after-refusals"]
 REFUSALS = ["refused-hyphenation", "refused-segmentation", "refused-pack"]
 put("cases.json", json.dumps(CASES))
-ERROR_NAMES = ['nodes','pages','pixels','pixels-total','fetches','tree-depth','import-depth','stage-ms','tree-100k','tagged-nup','unsupported-fold']
+ERROR_NAMES = ['nodes','pages','pixels','pixels-total','fetches','tree-depth','import-depth','stage-ms','work','tree-100k','tagged-nup','unsupported-fold']
 ERROR_SETTINGS = {'tagged-nup': {'pdf-ua':'yes','n-up':'2'},
                   'unsupported-fold': {'imposition':'fold','n-up':'6'}}
 NAMED_REFUSALS = {'tagged-nup':'imposition-tagged-pdf',
@@ -177,7 +177,7 @@ fn main() {
     let c=config(false);let e=Engine::new(&c);let src=std::fs::read_to_string(format!("{root}/stock.html")).unwrap();
     std::fs::write(format!("{root}/rust-stock-control.pdf"),e.render(&src,Medium{inline:19200,first_room:12800,next_room:16000,mode:0,dir:0}).unwrap()).unwrap();
     // Read every configured kind through the actual port, including replacement.
-    for (i,name) in ["rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"].iter().enumerate() {
+    for (i,name) in ["rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities","work"].iter().enumerate() {
         let mut c=config(false); c.limit(name,123).unwrap(); c.limit(name,321).unwrap();
         let _e=Engine::new(&c); assert_eq!(_e.limit_in_force(i as i32),321);
         // D1495: and nothing is left on the thread (a limit is installed for a call, not at construction).
@@ -575,7 +575,7 @@ func must[T any](v T,err error)T{if err!=nil{panic(err)};return v}
 func main(){root:=os.Args[1];names:=[]string@@CASE_NAMES@@
  a:=[][5]int32@@GEOMETRY@@
  for i,name:=range names {c:=cfg(i==1||i==3);@@CASE_SETTINGS@@e:=must(nome.New(c));s,err:=os.ReadFile(root+"/"+name+".html");check(err==nil);m:=nome.Medium{Inline:a[i][0],FirstRoom:a[i][1],NextRoom:a[i][2],Mode:a[i][3],Dir:a[i][4]};check(os.WriteFile(fmt.Sprintf("%s/go-%d.pdf",root,i),must(e.Render(string(s),m)),0600)==nil)}
- for i,name:=range []string{"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"}{c:=cfg(false);c.Limit(name,123);c.Limit(name,321);must(nome.New(c));check(port.LimitOf(int32(i))!=321)}
+ for i,name:=range []string{"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities","work"}{c:=cfg(false);c.Limit(name,123);c.Limit(name,321);must(nome.New(c));check(port.LimitOf(int32(i))!=321)}
  for _,name:=range []string{@@ERROR_NAMES@@}{c:=cfg(false);if name!="tree-100k" && name!="tagged-nup" && name!="unsupported-fold"{c.Limit(name,0)};@@ERROR_SETTINGS@@c.Resolver("file",resources.Files(root,resources.FileOptions{}));e:=must(nome.New(c));source,err:=os.ReadFile(root+"/prod-"+name+".html");check(err==nil);_,err=e.Render(string(source),nome.Medium{Inline:19200,FirstRoom:12800,NextRoom:16000});var ne *nome.Error;check(errors.As(err,&ne));check(os.WriteFile(root+"/go-"+name+".txt",[]byte(ne.Message),0600)==nil);check(os.WriteFile(root+"/go-"+name+".kind",[]byte(ne.Kind),0600)==nil)}
  _,err:=nome.New(cfg(false).Limit("typo",1));check(errors.Is(err,nome.ErrConfig))
 }
@@ -590,7 +590,7 @@ public class BindingRender {
  String[]names=@@CASE_NAMES@@;
  int[][]a=@@GEOMETRY@@;
  for(int i=0;i<@@CASE_COUNT@@;i++){var c=cfg(i==1||i==3);@@CASE_SETTINGS@@var e=new Engine(c);var bytes=e.render(Files.readString(Path.of(root,names[i]+".html")),new Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));Files.write(Path.of(root,"java-"+i+".pdf"),bytes);}
- String[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"};
+ String[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities","work"};
  for(int i=0;i<limits.length;i++){var c=cfg(false);c.limit(limits[i],123).limit(limits[i],321);new Engine(c);check(Port.limitOf(i)!=321);}
  for(String name:new String[]{@@ERROR_NAMES@@}){var c=cfg(false);if(!name.equals("tree-100k") && !name.equals("tagged-nup") && !name.equals("unsupported-fold"))c.limit(name,0);@@ERROR_SETTINGS@@c.resolver("file",Resources.files(root,new String[]{}));var e=new Engine(c);boolean refused=false;try{e.render(Files.readString(Path.of(root,"prod-"+name+".html")),new Medium(19200,12800,16000,0,0));}catch(NomeException err){refused=true;Files.writeString(Path.of(root,"java-"+name+".txt"),err.getMessage());Files.writeString(Path.of(root,"java-"+name+".kind"),err.kind());}check(refused);}
  // D1495: constructing an engine installs nothing on any thread -- its limits and settings are in force for its calls only.
@@ -611,7 +611,7 @@ class BindingRender {
  static void Main(string[]args){string root=args[0];string[]names=@@CASE_NAMES@@;
  int[][]a=@@GEOMETRY@@;
  for(int i=0;i<@@CASE_COUNT@@;i++){var c=Cfg(i==1||i==3);@@CASE_SETTINGS@@var e=new Nome.Engine(c);var bytes=e.Render(File.ReadAllText(Path.Combine(root,names[i]+".html")),new Nome.Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));File.WriteAllBytes(Path.Combine(root,"csharp-"+i+".pdf"),bytes);}
- string[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"};
+ string[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities","work"};
  for(int i=0;i<limits.Length;i++){var c=Cfg(false);c.Limit(limits[i],123).Limit(limits[i],321);new Nome.Engine(c);Check(Nome.Port.LimitOf(i)!=321);}
  foreach(string name in new[]{@@ERROR_NAMES@@}){var c=Cfg(false);if(name!="tree-100k" && name!="tagged-nup" && name!="unsupported-fold")c.Limit(name,0);@@ERROR_SETTINGS@@c.Resolver("file",Nome.Resources.Files(root,new string[]{}));var e=new Nome.Engine(c);bool refused=false;try{e.Render(File.ReadAllText(Path.Combine(root,"prod-"+name+".html")),new Nome.Medium(19200,12800,16000,0,0));}catch(Nome.NomeException err){refused=true;File.WriteAllText(Path.Combine(root,"csharp-"+name+".txt"),err.Message);File.WriteAllText(Path.Combine(root,"csharp-"+name+".kind"),err.Kind);}Check(refused);}
  new Nome.Engine(Cfg(true));Exception failure=null;

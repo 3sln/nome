@@ -5622,6 +5622,21 @@ positive inflate bound even for very wide 16-bit images. PNG ICC inflation is
 resource-bounded, and WOFF1 tables cannot inflate beyond
 origLength or reconstruct beyond the admitted font envelope.
 
+Layout work is bounded deterministically by `work` (D1620), a budget in
+fragments rather than a clock. Each pagination pass (`rd-pages-step`, and the
+footnote flow's trial layouts in `fl-run`) charges each page the fragments its
+layout pushed, measures included, read once a page off the fragment arena's
+length, so no counter runs in a layout loop. The pass is refused, by name, at
+the end of the first page whose gas exceeds `work` x (boxes + `lk-work-base` +
+`lk-work-page` per page laid out); the refusal reports the rate reached,
+rounded up, so it is the same sentence in every host. A page laid out again
+after an unwind keeps its gas spent. The default leaves about seventeen times
+the highest rate measured over the inventory and the stress tables; a
+super-linear layout (a table measuring every row on every page) is refused
+within about twenty pages. `nodes` defaults to 100,000,000 and is clamped by
+kin to `lk-node-ceiling`, the node count whose widest per-node arena (the
+dense computed-text table, 500 cells) a 32-bit index still reaches.
+
 Hosts measure monotonic elapsed nanoseconds at completed stage boundaries; kin
 checks `stage-ms` and reports the crossed threshold (`limit + 1`) so refusal
 sentences agree across hosts. This boundary check does not preempt a running
@@ -6435,8 +6450,8 @@ medium)` and decodes the hex bytes. The pod continues after a named refusal.
 
 Every main host accepts `Config.limit(name, integer)` (with its language's spelling).
 The names are `rounds`, `depth`, `nodes`, `bytes`, `pages`, `resource`,
-`expansions`, `pixels`, `pixels-total`, `fetches`, `tree-depth`, `import-depth`
-and `stage-ms`; an unknown name is a named configuration error. A later assignment
+`expansions`, `pixels`, `pixels-total`, `fetches`, `tree-depth`, `import-depth`,
+`stage-ms`, `entities` and `work`; an unknown name is a named configuration error. A later assignment
 replaces that name's earlier value. Values reach the same kin checks as the
 `NOME_LIMIT_*` pokes, with the same defaults and named breach sentences. An
 engine's calls are made with them in force, with its settings (§5.5, D1495);

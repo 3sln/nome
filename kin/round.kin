@@ -111,7 +111,7 @@
                                    fr-push fr-no-baseline ff-mode ff-flow ff-turned-shift ff-consumed]]
             [nome.floats :refer [fl-side-frame-start fl-side-frame-end]]
             [nome.geom :refer [gm-width gm-height gm-x gm-y]]
-            [nome.limits :refer [lk-pages]]
+            [nome.limits :refer [lk-pages lk-work lk-bound lk-work-charge]]
             [nome.lu :refer [lu-none lu-add lu-sub lu-scale lu-clamp lu-one lu-min
                              lu-max]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
@@ -1701,7 +1701,9 @@
 (defn ^:pub ^I32 rd-pst-capped [] (return 7))
 (defn ^:pub ^I32 rd-pst-most [] (return 8))
 (defn ^:pub ^I32 rd-pst-log [] (return 9))
-(defn ^:pub ^I32 rd-pst-stride [] (return 10))
+(defn ^:pub ^I32 rd-pst-gas [] (return 10))
+(defn ^:pub ^I32 rd-pst-work [] (return 12))
+(defn ^:pub ^I32 rd-pst-stride [] (return 13))
 
 (defn ^:pub ^I32 rd-pages-open [^:mut ^Cells frags ^:mut ^Cells links
                                 ^:mut ^Cells results ^:mut ^Cells struts
@@ -1745,6 +1747,9 @@
   (comment "THE PAGE LIMIT, read once (D1471): a setting is a lookup through")
   (comment "the host, and a step a page made it one a page.")
   (cells-set pst (rd-pst-most) (limit-of (lk-pages)))
+  (comment "AND THE WORK BOUND (D1620, `lk-work`), read once as well: two gas")
+  (comment "cells from `rd-pst-gas`, the fragments this pass's pages pushed.")
+  (cells-set pst (rd-pst-work) (lk-bound (lk-work)))
   (if (< rootbox 0)
     (return 0))
   (comment "THE TOKEN IS AN ARENA AND IT IS REBUILT EACH PAGE, which is what")
@@ -1852,6 +1857,10 @@
                   (cells-push pagefrags frag)
                   (if (> (cells-len pagefrags) most)
                     (limit-breach (lk-pages) (cells-len pagefrags)))
+                  (comment "THE PAGE'S WORK (D1620): every fragment its layout")
+                  (comment "pushed, measures included, charged once.")
+                  (lk-work-charge pst (rd-pst-gas) (- (fr-count frags) mark) (bx-count boxes)
+                                  (cells-len pagefrags) (cells-at pst (rd-pst-work)))
                   (if (== (fr-is-complete frags frag) 1)
                     (set going 0)
                     (do (rd-tokens-in frags tokens prevmark mark (bx-count boxes) pst logon)
@@ -1989,8 +1998,12 @@
     (cells-drop struts (cells-at saved 3))
     (cells-drop kidbuf (cells-at saved 4))
     (cells-drop pagefrags (cells-at saved 5))
-    (cells-drop pst 0)
-    (cells-append pst saved h (rd-pst-stride))
+    (let [^I32 glo (cells-at pst (rd-pst-gas)) ^I32 ghi (cells-at pst (+ (rd-pst-gas) 1))]
+      (cells-drop pst 0)
+      (cells-append pst saved h (rd-pst-stride))
+      (comment "The gas stays spent (D1620), as `rd-page-unwind` keeps it.")
+      (cells-set pst (rd-pst-gas) glo)
+      (cells-set pst (+ (rd-pst-gas) 1) ghi))
     (cells-drop records 0)
     (cells-append records saved at nrec)
     (cells-drop tokens 0)
@@ -2071,9 +2084,12 @@
         (cells-drop pst (- un 2))
         (if (< uat (cells-len tokens))
           (cells-set tokens uat uold))))
+    (comment "Every cell but the gas (D1620): a page laid out again did the")
+    (comment "work twice.")
     (let [^:mut ^I32 k 0]
       (while (< k (rd-pst-stride))
-        (do (cells-set pst k (cells-at saved (+ (+ from h) k)))
+        (do (if (or (< k (rd-pst-gas)) (> k (+ (rd-pst-gas) 1)))
+              (cells-set pst k (cells-at saved (+ (+ from h) k))))
             (set k (+ k 1)))))
     (cells-drop records 0)
     (cells-append records saved at nrec)

@@ -5,10 +5,13 @@ use crate::nome::dom::*;
 use crate::nome::limits::*;
 use crate::nome::pngread::*;
 use crate::nome::resourcepolicy::*;
+use crate::nome::usedlen::*;
+use crate::nome::usedtext::*;
 
 #[test]
 fn test_limits_catalog_is_complete_and_stable() {
-    crate::port::assert_eq(lk_count(), 14, "catalog includes six production bounds and D1478's entities");
+    crate::port::assert_eq(lk_count(), 15, "catalog includes six production bounds, D1478's entities and D1620's work");
+    crate::port::assert_eq(lk_find(&crate::port::text_blob("work")[..]), lk_work(), "D1620's work budget, by its name");
     crate::port::assert_eq(lk_default(lk_entities()), 1048576, "a megabyte of entity replacement text");
     crate::port::assert_eq(lk_find(&crate::port::text_blob("entities")[..]), 13, "the XHTML compiler's entity budget");
     crate::port::assert_eq(lk_default(lk_pixels()), 67108864, "64 Mpx per image");
@@ -67,6 +70,53 @@ fn test_safety_ceilings_bound_even_oversized_configurations() {
     crate::port::assert_eq(lk_effective(lk_pixels(), 2147483647), 134217728, "channel/scanline arithmetic stays representable");
     crate::port::assert_eq(lk_effective(lk_pixels(), 200), 200, "smaller image grant");
     crate::port::assert_eq(lk_effective(lk_nodes(), 2000000), 2000000, "other grants are unchanged");
+    crate::port::assert_eq(lk_effective(lk_nodes(), 100000000), lk_node_ceiling(), "a nodes grant past what an i32 arena indexes is clamped");
+    crate::port::assert_eq(lk_effective(lk_nodes(), lk_node_ceiling()), lk_node_ceiling(), "the ceiling itself is honoured");
+}
+pub(crate) fn lt_widest_node_arena() -> i32 {
+    let text: i32 = ut_slot_count() * ut_stride();
+    let lens: i32 = ul_count() * ul_stride();
+    if text > lens {
+        return text;
+    }
+    return lens;
+}
+#[test]
+fn test_the_node_ceiling_is_what_an_i32_arena_indexes() {
+    crate::port::assert_eq(lk_node_ceiling(), 2147483647 / lt_widest_node_arena(), "the largest node count whose widest per-node arena an i32 indexes");
+}
+#[test]
+fn test_work_gas_is_refused_past_the_rate_times_the_boxes_plus_the_base() {
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_fill(st, 2, 0);
+    crate::port::assert_no_throw("exactly the budget of no boxes at rate 2", || { lk_work_charge(st, 0, 2 * lk_work_base(), 0, 0, 2); });
+    crate::port::assert_throws("one fragment more is refused", || { lk_work_charge(st, 0, 1, 0, 0, 2); });
+}
+#[test]
+fn test_work_gas_grows_with_the_boxes() {
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_fill(st, 2, 0);
+    crate::port::assert_no_throw("rate 3 over 1,000 boxes", || { lk_work_charge(st, 0, 3 * (1000 + lk_work_base()), 1000, 0, 3); });
+    crate::port::assert_throws("and not over 999", || { lk_work_charge(st, 0, 1, 999, 0, 3); });
+}
+#[test]
+fn test_work_gas_grows_with_the_pages() {
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_fill(st, 2, 0);
+    crate::port::assert_no_throw("rate 2 over ten pages", || { lk_work_charge(st, 0, 2 * (lk_work_base() + (10 * lk_work_page())), 0, 10, 2); });
+    crate::port::assert_throws("and not over nine", || { lk_work_charge(st, 0, 1, 0, 9, 2); });
+}
+#[test]
+fn test_work_gas_carries_past_thirty_bits() {
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_fill(st, 2, 0);
+    lk_work_charge(st, 0, 1073741823, 0, 0, 2147483647);
+    lk_work_charge(st, 0, 2, 0, 0, 2147483647);
+    crate::port::assert_eq(crate::port::cells_at(st, 0), 1, "the low cell wraps");
+    crate::port::assert_eq(crate::port::cells_at(st, 1), 1, "into the high one");
+    lk_work_charge(st, 0, 2147483647, 0, 0, 2147483647);
+    crate::port::assert_eq(crate::port::cells_at(st, 1), 3, "a full i32 charge adds two more");
+    crate::port::assert_eq(crate::port::cells_at(st, 0), 0, "and the rest");
 }
 #[test]
 fn test_png_scanline_arithmetic_widens_before_division() {

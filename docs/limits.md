@@ -9,7 +9,7 @@ bytes for a document that stays within it. A breach is a named error.
 | --- | --- | ---: | --- | --- |
 | `rounds` | `NOME_LIMIT_ROUNDS` | 8 | rounds | Projection fixpoint rounds |
 | `depth` | `NOME_LIMIT_DEPTH` | 64 | levels | Expansion nesting |
-| `nodes` | `NOME_LIMIT_NODES` | 1,000,000 | nodes | DOM nodes per document |
+| `nodes` | `NOME_LIMIT_NODES` | 100,000,000 | nodes | DOM nodes per document |
 | `bytes` | `NOME_LIMIT_BYTES` | 67,108,864 | bytes | Resource bytes admitted per document |
 | `pages` | `NOME_LIMIT_PAGES` | 100,000 | pages | Output pages per document |
 | `resource` | `NOME_LIMIT_RESOURCE` | 33,554,432 | bytes | Bytes in one resource / decompressed WOFF1 font |
@@ -21,6 +21,7 @@ bytes for a document that stays within it. A breach is a named error.
 | `import-depth` | `NOME_LIMIT_IMPORT_DEPTH` | 32 | levels | Acyclic stylesheet import chain |
 | `stage-ms` | `NOME_LIMIT_STAGE_MS` | 300,000 | milliseconds | Elapsed monotonic time per completed public stage |
 | `entities` | `NOME_LIMIT_ENTITIES` | 1,048,576 | code points | Entity replacement text read per XHTML document, at every depth |
+| `work` | `NOME_LIMIT_WORK` | 8 | fragments per box | Layout fragments one pagination pass pushes, per box (plus a base and a page allowance) |
 
 Bitmap dimensions are checked from PNG, WebP, GIF, JPEG and JP2 headers before
 pixel allocation. SVG stays vector where supported; allocated SVG/filter/mask
@@ -51,4 +52,27 @@ SVG reference cycles retain their existing omission behavior. Acyclic use,
 mask and pattern traversal checks the configured tree-depth budget; secondary
 SVG composition retains its existing 64-level guard as well.
 
-Effective safety ceilings are 256 for tree depth and 134,217,728 pixels for one image. Larger configured values are clamped by kin; refusal text reports the effective bound.
+The `work` limit is a deterministic work budget ("gas", D1620). Each page a
+pagination pass lays out is charged the layout fragments its layout pushed,
+every measure included, read once a page off the fragment arena's length (no
+counter runs in any layout loop). A pass may push `work` times (its boxes +
+4,096 + 256 for each page it has laid out) fragments; past that it is
+refused at the end of the page that crossed it. A document whose layout is
+linear in its size stays far inside the default: over the whole byte-identity
+inventory (1,833 inputs) a pass peaks at 0.18 fragments for each unit of that
+size and on the stress tables at 0.46, so the default of 8 leaves about
+seventeen times the highest. Work that grows faster
+than the document, such as a table measuring every row on every page, is
+refused within about twenty pages instead of at the end of the stage. The
+per-page allowance is the tree-depth ceiling, the most ancestors a page can
+lay out again. Breach
+text reports the rate the pass reached, rounded up, so the named result is
+identical in every host. A refused document that is legitimate renders with a
+larger `work`; `stage-ms` remains the clock backstop at stage boundaries.
+
+`nodes` defaults to 100,000,000 (a 50,000-page single-table report is about
+46 million), but no arena may outgrow what a 32-bit index reaches: the widest
+arena a node owns (the dense computed-text table, 500 cells a node) caps the
+effective `nodes` bound at 4,294,967 until that table is shared (ST4).
+
+Effective safety ceilings are 256 for tree depth, 134,217,728 pixels for one image and 4,294,967 nodes. Larger configured values are clamped by kin; refusal text reports the effective bound.

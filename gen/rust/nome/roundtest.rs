@@ -3553,11 +3553,16 @@ fn test_a_page_mark_unwound_is_the_start_it_marked() {
     crate::port::assert_eq(crate::port::cells_len(pst), logged, "the log where it stood");
     rd_page_start_state(sf, sl, sr, ss, sk, sp, records, st, pst, f2);
     crate::port::assert_eq(crate::port::cells_len(f2), crate::port::cells_len(f1), "as long as the full start");
+    // D1620: but the gas, which counts the pages unwound too.
     let mut i: i32 = 0;
+    let g: i32 = rd_ps_header() + rd_pst_gas();
     while i < crate::port::cells_len(f1) {
-        crate::port::assert_eq(crate::port::cells_at(f2, i), crate::port::cells_at(f1, i), "the full start, cell for cell");
+        if (i < g) || (i > (g + 1)) {
+            crate::port::assert_eq(crate::port::cells_at(f2, i), crate::port::cells_at(f1, i), "the full start, cell for cell");
+        }
         i += 1;
     }
+    crate::port::assert_that(crate::port::cells_at(f2, g) > crate::port::cells_at(f1, g), "and pages two and three's work stays spent");
     rd_pages_step(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr(), 0, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), records, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), work, pst);
     rd_pages_step(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr(), 0, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), records, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), work, pst);
     crate::port::assert_eq(crate::port::cells_len(sf), crate::port::cells_len(frags2), "the same fragments");

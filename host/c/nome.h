@@ -103,7 +103,8 @@ void nome_config_viewport(nome_config *cfg, int32_t width, int32_t height);
  * Bound names: rounds, depth, nodes, bytes, pages, resource, expansions,
  * pixels, pixels-total, fetches, tree-depth, import-depth, stage-ms,
  * entities (the XHTML compiler's; it runs before any engine, so it reads
- * NOME_LIMIT_ENTITIES or what an engine already installed on this thread).
+ * NOME_LIMIT_ENTITIES or what an engine already installed on this thread),
+ * work (D1620: the layout work budget, fragments per box a pagination pass).
  * Engines install configured values with settings, ahead of NOME_LIMIT_*. */
 int32_t nome_config_setting(nome_config *cfg, const char *name, int32_t name_len,
                             const char *value, int32_t value_len);

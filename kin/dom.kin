@@ -20,7 +20,7 @@
 (ns nome.dom
   (:require [nome.lang :refer [I32 Blob Cells new-cells i64]]
             [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-set cells-push
-                               cells-drop limit-of limit-breach]]
+                               cells-drop limit-of limit-breach limit-breach-at]]
             [nome.limits :refer [lk-nodes lk-tree-depth lk-bound lk-check]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot and or]]))
@@ -228,8 +228,9 @@
     (cells-push nodes -1)                ; interned name
     (cells-push nodes -1)                ; contents / shadow root
     (let [^I32 idx (quot at (node-stride))]
-      (if (> (+ idx 1) (limit-of (lk-nodes)))
-        (limit-breach (lk-nodes) (+ idx 1)))
+      (let [^I32 most (lk-bound (lk-nodes))]
+        (if (> (+ idx 1) most)
+          (limit-breach-at (lk-nodes) (+ idx 1) most)))
       (return idx))))
 
 (defn ^:pub ^I32 new-element [^:mut ^Cells nodes ^I32 start ^I32 span

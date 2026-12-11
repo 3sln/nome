@@ -3538,11 +3538,16 @@ public static class Roundtest {
         Port.AssertEq(Port.CellsLen(pst), logged, "the log where it stood");
         Round.RdPageStartState(sf, sl, sr, ss, sk, sp, records, st, pst, f2);
         Port.AssertEq(Port.CellsLen(f2), Port.CellsLen(f1), "as long as the full start");
+        // D1620: but the gas, which counts the pages unwound too.
         int i = 0;
+        int g = Round.RdPsHeader() + Round.RdPstGas();
         while (i < Port.CellsLen(f1)) {
-            Port.AssertEq(Port.CellsAt(f2, i), Port.CellsAt(f1, i), "the full start, cell for cell");
+            if ((i < g) || (i > (g + 1))) {
+                Port.AssertEq(Port.CellsAt(f2, i), Port.CellsAt(f1, i), "the full start, cell for cell");
+            }
             i += 1;
         }
+        Port.AssertThat(Port.CellsAt(f2, g) > Port.CellsAt(f1, g), "and pages two and three's work stays spent");
         Round.RdPagesStep(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr(), 0, -1, Port.NewCells(), Port.NewCells(), Port.NewCells(), records, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), work, pst);
         Round.RdPagesStep(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr(), 0, -1, Port.NewCells(), Port.NewCells(), Port.NewCells(), records, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), work, pst);
         Port.AssertEq(Port.CellsLen(sf), Port.CellsLen(frags2), "the same fragments");

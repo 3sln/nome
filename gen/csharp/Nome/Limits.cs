@@ -46,17 +46,20 @@ internal static class Limits {
     public static int LkEntities() {
         return 13;
     }
+    public static int LkWork() {
+        return 14;
+    }
     internal static readonly int[] LkTable = new int[] {
-        14, 43, 6, 8, 49, 5, 64, 54, 5, 1000000, 59, 5, 67108864, 64, 5, 100000,
-        69, 8, 33554432, 77, 10, 100000, 87, 6, 67108864, 93, 12, 268435456, 105, 7, 1024, 112,
-        10, 128, 122, 12, 32, 134, 8, 300000, 142, 8, 1048576, 114, 111, 117, 110, 100,
-        115, 100, 101, 112, 116, 104, 110, 111, 100, 101, 115, 98, 121, 116, 101, 115,
-        112, 97, 103, 101, 115, 114, 101, 115, 111, 117, 114, 99, 101, 101, 120, 112,
-        97, 110, 115, 105, 111, 110, 115, 112, 105, 120, 101, 108, 115, 112, 105, 120,
-        101, 108, 115, 45, 116, 111, 116, 97, 108, 102, 101, 116, 99, 104, 101, 115,
-        116, 114, 101, 101, 45, 100, 101, 112, 116, 104, 105, 109, 112, 111, 114, 116,
-        45, 100, 101, 112, 116, 104, 115, 116, 97, 103, 101, 45, 109, 115, 101, 110,
-        116, 105, 116, 105, 101, 115
+        15, 46, 6, 8, 52, 5, 64, 57, 5, 100000000, 62, 5, 67108864, 67, 5, 100000,
+        72, 8, 33554432, 80, 10, 100000, 90, 6, 67108864, 96, 12, 268435456, 108, 7, 1024, 115,
+        10, 128, 125, 12, 32, 137, 8, 300000, 145, 8, 1048576, 153, 4, 8, 114, 111,
+        117, 110, 100, 115, 100, 101, 112, 116, 104, 110, 111, 100, 101, 115, 98, 121,
+        116, 101, 115, 112, 97, 103, 101, 115, 114, 101, 115, 111, 117, 114, 99, 101,
+        101, 120, 112, 97, 110, 115, 105, 111, 110, 115, 112, 105, 120, 101, 108, 115,
+        112, 105, 120, 101, 108, 115, 45, 116, 111, 116, 97, 108, 102, 101, 116, 99,
+        104, 101, 115, 116, 114, 101, 101, 45, 100, 101, 112, 116, 104, 105, 109, 112,
+        111, 114, 116, 45, 100, 101, 112, 116, 104, 115, 116, 97, 103, 101, 45, 109,
+        115, 101, 110, 116, 105, 116, 105, 101, 115, 119, 111, 114, 107
     };
     public static int LkCount() {
         return LkTable[0];
@@ -114,12 +117,18 @@ internal static class Limits {
     public static int LkPixelCeiling() {
         return 134217728;
     }
+    public static int LkNodeCeiling() {
+        return 4294967;
+    }
     public static int LkEffective(int kind, int value) {
         if ((kind == LkTreeDepth()) && (value > LkTreeCeiling())) {
             return LkTreeCeiling();
         }
         if ((kind == LkPixels()) && (value > LkPixelCeiling())) {
             return LkPixelCeiling();
+        }
+        if ((kind == LkNodes()) && (value > LkNodeCeiling())) {
+            return LkNodeCeiling();
         }
         return value;
     }
@@ -178,6 +187,24 @@ internal static class Limits {
         while (i < 3) {
             LkBudgetSet(target, i, LkBudgetValue(source, i));
             i += 1;
+        }
+        return 0;
+    }
+    public static int LkWorkBase() {
+        return 4096;
+    }
+    public static int LkWorkPage() {
+        return LkTreeCeiling();
+    }
+    public static int LkWorkCharge(Port.Cells st, int slot, int used, int boxes, int pages, int rate) {
+        long unit = (long) 1073741824;
+        long gas = ((((long) Port.CellsAt(st, slot + 1)) * unit) + ((long) Port.CellsAt(st, slot))) + ((long) used);
+        long size = (((long) boxes) + ((long) LkWorkBase())) + (((long) pages) * ((long) LkWorkPage()));
+        long hi = gas / unit;
+        Port.CellsSet(st, slot, (int) (gas - (hi * unit)));
+        Port.CellsSet(st, slot + 1, (int) hi);
+        if (gas > (((long) rate) * size)) {
+            Port.LimitBreachAt(LkWork(), LkActual((gas + (size - ((long) 1))) / size), rate);
         }
         return 0;
     }

@@ -310,8 +310,9 @@ func NewNode(nodes *port.Cells, kind int32, start int32, span int32) int32 {
 	port.CellsPush(nodes, -1)
 	port.CellsPush(nodes, -1)
 	var idx int32 = at / NodeStride()
-	if (idx + 1) > port.LimitOf(limits.LkNodes()) {
-		port.LimitBreach(limits.LkNodes(), idx+1)
+	var most int32 = limits.LkBound(limits.LkNodes())
+	if (idx + 1) > most {
+		port.LimitBreachAt(limits.LkNodes(), idx+1, most)
 	}
 	return idx
 }

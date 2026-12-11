@@ -157,9 +157,9 @@ agree() {                       # agree <label> <expected-substring>
   esac
 }
 
-for name in ROUNDS DEPTH NODES BYTES PAGES RESOURCE EXPANSIONS PIXELS PIXELS_TOTAL FETCHES TREE_DEPTH IMPORT_DEPTH STAGE_MS ENTITIES; do unset "NOME_LIMIT_$name"; done
+for name in ROUNDS DEPTH NODES BYTES PAGES RESOURCE EXPANSIONS PIXELS PIXELS_TOTAL FETCHES TREE_DEPTH IMPORT_DEPTH STAGE_MS ENTITIES WORK; do unset "NOME_LIMIT_$name"; done
 run_all catalog
-agree "all fourteen native defaults equal kin's catalog" "no breach"
+agree "all fifteen native defaults equal kin's catalog" "no breach"
 
 for pair in "rounds ROUNDS 1" "nodes NODES 10" "pages PAGES 2" \
             "bytes BYTES 10" "resource RESOURCE 10" \
@@ -170,7 +170,8 @@ for pair in "rounds ROUNDS 1" "nodes NODES 10" "pages PAGES 2" \
             "prod-pixels-jp2 PIXELS 0" "prod-pixels-svg PIXELS 0" \
             "prod-pixels-total PIXELS_TOTAL 13" "prod-fetches FETCHES 1" \
             "prod-tree-depth TREE_DEPTH 0" "prod-import-depth IMPORT_DEPTH 0" \
-            "prod-stage-ms STAGE_MS 0" "entities ENTITIES 10"; do
+            "prod-stage-ms STAGE_MS 0" "entities ENTITIES 10" \
+            "prod-work WORK 0"; do
   set -- $pair
   scenario=$1; name=$2; low=$3
   if [ -n "$selection" ] && [ "$selection" != "$scenario" ]; then continue; fi
@@ -186,6 +187,22 @@ done
 
 [ "$fails" -eq 0 ] || exit 1
 echo "  ok   every WIRED bound of SPEC 5.5 is configurable and named alike"
+# D1620: THE WORK BUDGET REFUSES RUNAWAY LAYOUT AT ITS DEFAULT, and only that.
+# A table with a height of its own measures every row on every page (D1610),
+# so its work grows with the square of its rows; the same table without the
+# height is linear. At the default `work`, in every host, the first is refused
+# by name within its first pages and the second renders.
+if [ -z "$selection" ] || [ "$selection" = work ]; then
+  run_all prod-work-linear
+  agree "a linear table is quiet at the default work budget" "no breach"
+  run_all prod-work-runaway
+  agree "the same table measuring every row on every page is refused by the work budget" "NOME_LIMIT_WORK"
+  run_all prod-work-linear-paged
+  agree "and on a named page (the footnote/named-page flow) the linear table is quiet" "no breach"
+  run_all prod-work-runaway-paged
+  agree "and the runaway one is refused there too" "NOME_LIMIT_WORK"
+  [ "$fails" -eq 0 ] || exit 1
+fi
 # D1484: A LIBRARY NEVER PANICS. One failure of each kind -- a limit, a named
 # refusal, a tree refusal, a configuration nome does not have, an executor that
 # broke its contract and a bug (an expander indexing past an empty array) --

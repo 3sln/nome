@@ -819,6 +819,7 @@ final class Footflow {
         Port.Cells progressExtents = Port.newCells();
         int acceptedWidth = -1;
         int acceptedHeight = -1;
+        Port.Cells gas = Port.newCells();
         Port.Cells consumed = Port.newCells();
         Port.Cells parents = Port.newCells();
         Port.Cells previous = Port.newCells();
@@ -837,6 +838,10 @@ final class Footflow {
         flCacheInit(cache, n);
         Port.cellsFill(lineNext, lineCount, 0);
         flCopy(facts, mainFacts);
+        // THE PASS'S WORK (D1620, `lk-work`): two gas cells and the bound,
+        // charged the fragments of each trial layout of the main flow.
+        Port.cellsFill(gas, 2, 0);
+        Port.cellsPush(gas, Limits.lkBound(Limits.lkWork()));
         while (i < n) {
             if (Footnote.fnRecordAt(records, i, 5) > 0) {
                 shared = 1;
@@ -920,6 +925,7 @@ final class Footflow {
                     int troom = Blocklayout.blRootRoom(mainModel, root, flRootFirst(page), mainroom);
                     int trial = flLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, troom, mode, dir, capped);
                     int tfirst = flRootFirst(page);
+                    Limits.lkWorkCharge(gas, 0, Fragment.frCount(trialFrags), Boxtree.bxCount(boxes), page + 1, Port.cellsAt(gas, 2));
                     flTrialPlace(trialFrags, trialLinks, trial, page, sizes, width, room, lines, heights, mainModel, mainFacts, tfirst, brk, placed, windows, lineNext);
                     flPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds);
                     flUnits(trialFrags, placed, windows, lines, heights, mainModel, called, found, callEnds, pending, page, units);
@@ -963,6 +969,7 @@ final class Footflow {
                         int rfirst = flRootFirst(page);
                         int keep = count;
                         int retreat = mainroom;
+                        Limits.lkWorkCharge(gas, 0, Fragment.frCount(trialFrags), Boxtree.bxCount(boxes), page + 1, Port.cellsAt(gas, 2));
                         flTrialPlace(trialFrags, trialLinks, frag, page, sizes, width, room, lines, heights, mainModel, mainFacts, rfirst, brk, placed, windows, lineNext);
                         flPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds);
                         i = 0;

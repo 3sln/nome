@@ -239,8 +239,9 @@ internal static class Dom {
         Port.CellsPush(nodes, -1);
         Port.CellsPush(nodes, -1);
         int idx = at / NodeStride();
-        if ((idx + 1) > Port.LimitOf(Limits.LkNodes())) {
-            Port.LimitBreach(Limits.LkNodes(), idx + 1);
+        int most = Limits.LkBound(Limits.LkNodes());
+        if ((idx + 1) > most) {
+            Port.LimitBreachAt(Limits.LkNodes(), idx + 1, most);
         }
         return idx;
     }

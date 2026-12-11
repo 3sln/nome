@@ -819,6 +819,7 @@ internal static class Footflow {
         Port.Cells progressExtents = Port.NewCells();
         int acceptedWidth = -1;
         int acceptedHeight = -1;
+        Port.Cells gas = Port.NewCells();
         Port.Cells consumed = Port.NewCells();
         Port.Cells parents = Port.NewCells();
         Port.Cells previous = Port.NewCells();
@@ -837,6 +838,10 @@ internal static class Footflow {
         FlCacheInit(cache, n);
         Port.CellsFill(lineNext, lineCount, 0);
         FlCopy(facts, mainFacts);
+        // THE PASS'S WORK (D1620, `lk-work`): two gas cells and the bound,
+        // charged the fragments of each trial layout of the main flow.
+        Port.CellsFill(gas, 2, 0);
+        Port.CellsPush(gas, Limits.LkBound(Limits.LkWork()));
         while (i < n) {
             if (Footnote.FnRecordAt(records, i, 5) > 0) {
                 shared = 1;
@@ -920,6 +925,7 @@ internal static class Footflow {
                     int troom = Blocklayout.BlRootRoom(mainModel, root, FlRootFirst(page), mainroom);
                     int trial = FlLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, troom, mode, dir, capped);
                     int tfirst = FlRootFirst(page);
+                    Limits.LkWorkCharge(gas, 0, Fragment.FrCount(trialFrags), Boxtree.BxCount(boxes), page + 1, Port.CellsAt(gas, 2));
                     FlTrialPlace(trialFrags, trialLinks, trial, page, sizes, width, room, lines, heights, mainModel, mainFacts, tfirst, brk, placed, windows, lineNext);
                     FlPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds);
                     FlUnits(trialFrags, placed, windows, lines, heights, mainModel, called, found, callEnds, pending, page, units);
@@ -963,6 +969,7 @@ internal static class Footflow {
                         int rfirst = FlRootFirst(page);
                         int keep = count;
                         int retreat = mainroom;
+                        Limits.LkWorkCharge(gas, 0, Fragment.FrCount(trialFrags), Boxtree.BxCount(boxes), page + 1, Port.CellsAt(gas, 2));
                         FlTrialPlace(trialFrags, trialLinks, frag, page, sizes, width, room, lines, heights, mainModel, mainFacts, rfirst, brk, placed, windows, lineNext);
                         FlPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds);
                         i = 0;

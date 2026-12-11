@@ -3575,11 +3575,16 @@ func TestAPageMarkUnwoundIsTheStartItMarked(t *testing.T) {
 	port.AssertEq(t, port.CellsLen(pst), logged, "the log where it stood")
 	round.RdPageStartState(sf, sl, sr, ss, sk, sp, records, st, pst, f2)
 	port.AssertEq(t, port.CellsLen(f2), port.CellsLen(f1), "as long as the full start")
+	// D1620: but the gas, which counts the pages unwound too.
 	var i int32 = 0
+	var g int32 = round.RdPsHeader() + round.RdPstGas()
 	for i < port.CellsLen(f1) {
-		port.AssertEq(t, port.CellsAt(f2, i), port.CellsAt(f1, i), "the full start, cell for cell")
+		if (i < g) || (i > (g + 1)) {
+			port.AssertEq(t, port.CellsAt(f2, i), port.CellsAt(f1, i), "the full start, cell for cell")
+		}
 		i += 1
 	}
+	port.AssertThat(t, port.CellsAt(f2, g) > port.CellsAt(f1, g), "and pages two and three's work stays spent")
 	round.RdPagesStep(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr(), 0, -1, port.NewCells(), port.NewCells(), port.NewCells(), records, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), work, pst)
 	round.RdPagesStep(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr(), 0, -1, port.NewCells(), port.NewCells(), port.NewCells(), records, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), work, pst)
 	port.AssertEq(t, port.CellsLen(sf), port.CellsLen(frags2), "the same fragments")

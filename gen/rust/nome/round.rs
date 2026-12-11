@@ -1618,8 +1618,14 @@ pub fn rd_pst_most() -> i32 {
 pub fn rd_pst_log() -> i32 {
     return 9;
 }
-pub fn rd_pst_stride() -> i32 {
+pub fn rd_pst_gas() -> i32 {
     return 10;
+}
+pub fn rd_pst_work() -> i32 {
+    return 12;
+}
+pub fn rd_pst_stride() -> i32 {
+    return 13;
 }
 pub fn rd_pages_open(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32, printed: i32, section_root: i32, path: &mut crate::port::Cells, starts: &mut crate::port::Cells, dirty: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut previous: &mut crate::port::Cells, mut old_frags: &mut crate::port::Cells, mut old_links: &mut crate::port::Cells, mut old_results: &mut crate::port::Cells, mut old_roots: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut pst: &mut crate::port::Cells) -> i32 {
     // One fragment per page, in `pagefrags`. Answers how many pages.
@@ -1651,6 +1657,9 @@ pub fn rd_pages_open(mut frags: &mut crate::port::Cells, mut links: &mut crate::
     // THE PAGE LIMIT, read once (D1471): a setting is a lookup through
     // the host, and a step a page made it one a page.
     crate::port::cells_set(pst, rd_pst_most(), crate::port::limit_of(lk_pages()));
+    // AND THE WORK BOUND (D1620, `lk-work`), read once as well: two gas
+    // cells from `rd-pst-gas`, the fragments this pass's pages pushed.
+    crate::port::cells_set(pst, rd_pst_work(), lk_bound(lk_work()));
     if rootbox < 0 {
         return 0;
     }
@@ -1740,6 +1749,9 @@ pub fn rd_pages_step(mut frags: &mut crate::port::Cells, mut links: &mut crate::
             if crate::port::cells_len(pagefrags) > most {
                 crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));
             }
+            // THE PAGE'S WORK (D1620): every fragment its layout
+            // pushed, measures included, charged once.
+            lk_work_charge(pst, rd_pst_gas(), fr_count(frags) - mark, bx_count(boxes), crate::port::cells_len(pagefrags), crate::port::cells_at(pst, rd_pst_work()));
             if fr_is_complete(frags, frag) == 1 {
                 going = 0;
             } else {
@@ -1834,8 +1846,13 @@ pub fn rd_page_rewind(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     crate::port::cells_drop(struts, crate::port::cells_at(saved, 3));
     crate::port::cells_drop(kidbuf, crate::port::cells_at(saved, 4));
     crate::port::cells_drop(pagefrags, crate::port::cells_at(saved, 5));
+    let glo: i32 = crate::port::cells_at(pst, rd_pst_gas());
+    let ghi: i32 = crate::port::cells_at(pst, rd_pst_gas() + 1);
     crate::port::cells_drop(pst, 0);
     crate::port::cells_append(pst, saved, h, rd_pst_stride());
+    // The gas stays spent (D1620), as `rd-page-unwind` keeps it.
+    crate::port::cells_set(pst, rd_pst_gas(), glo);
+    crate::port::cells_set(pst, rd_pst_gas() + 1, ghi);
     crate::port::cells_drop(records, 0);
     crate::port::cells_append(records, saved, at, nrec);
     crate::port::cells_drop(tokens, 0);
@@ -1914,9 +1931,13 @@ pub fn rd_page_unwind(mut frags: &mut crate::port::Cells, mut links: &mut crate:
             crate::port::cells_set(tokens, uat, uold);
         }
     }
+    // Every cell but the gas (D1620): a page laid out again did the
+    // work twice.
     let mut k: i32 = 0;
     while k < rd_pst_stride() {
-        crate::port::cells_set(pst, k, crate::port::cells_at(saved, (from + h) + k));
+        if (k < rd_pst_gas()) || (k > (rd_pst_gas() + 1)) {
+            crate::port::cells_set(pst, k, crate::port::cells_at(saved, (from + h) + k));
+        }
         k += 1;
     }
     crate::port::cells_drop(records, 0);

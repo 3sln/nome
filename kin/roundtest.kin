@@ -47,7 +47,7 @@
             [nome.fragmentainer :refer [fg-count fg-blocks fg-start]]
             [nome.settle :refer [se-push se-status se-winner se-check-cap
                                  se-rounds se-running se-settled se-same]]
-            [nome.round :refer [rd-tokens rd-run rd-boxes rd-blocks rd-pages rd-page-of
+            [nome.round :refer [rd-ps-header rd-pst-gas rd-tokens rd-run rd-boxes rd-blocks rd-pages rd-page-of
                                 rd-segment-same-start rd-segment-carry-free
                                 rd-place-link-visits rd-link-stride
                                 rd-pages-used rd-last-page rd-defined
@@ -91,7 +91,7 @@
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-vertical-lr
                              wm-sideways-lr wm-sideways-rl wm-ltr wm-rtl]]
             [kin.lang :refer [defn return let set while if do comment
-                              + - * < > <= >= == !=]]))
+                              + - * < > <= >= == != or]]))
 
 ;; --------------------------------------------------------------- building
 ;;
@@ -3839,10 +3839,13 @@
           (assert-eq (cells-len pst) logged "the log where it stood")
           (rd-page-start-state sf sl sr ss sk sp records st pst f2)
           (assert-eq (cells-len f2) (cells-len f1) "as long as the full start")
-          (let [^:mut ^I32 i 0]
+          (comment "D1620: but the gas, which counts the pages unwound too.")
+          (let [^:mut ^I32 i 0 ^I32 g (+ (rd-ps-header) (rd-pst-gas))]
             (while (< i (cells-len f1))
-              (do (assert-eq (cells-at f2 i) (cells-at f1 i) "the full start, cell for cell")
-                  (set i (+ i 1)))))
+              (do (if (or (< i g) (> i (+ g 1)))
+                    (assert-eq (cells-at f2 i) (cells-at f1 i) "the full start, cell for cell"))
+                  (set i (+ i 1))))
+            (assert-that (> (cells-at f2 g) (cells-at f1 g)) "and pages two and three's work stays spent"))
           (rd-pages-step sf sl sr ss sk sp cands st intr heights boxes kids
                          facts model flts brk lines sizes rootbox 12800 6400
                          (wm-horizontal-tb) (wm-ltr) 0 -1 (new-cells)

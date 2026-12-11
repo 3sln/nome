@@ -13,7 +13,7 @@
 (ns nome.limits
   (:require [nome.lang :refer [I32 I64 Blob Cells Bytes i32 i64 bytes-push]]
             [nome.port :refer [limit-of limit-breach limit-breach-at blob-len blob-u8 cells-len cells-at cells-push cells-set]]
-            [kin.lang :refer [defn defdata return comment let set while if do + - * < > <= >= == != and or]]))
+            [kin.lang :refer [defn defdata return comment let set while if do + - * < > <= >= == != and or quot]]))
 
 ;; How many times the projection fixpoint may go round (SPEC 2.2).
 (defn ^:pub ^I32 lk-rounds [] (return 0))
@@ -53,9 +53,19 @@
 ;; (D1478; D1468's `xr-entity-budget`, a kin ceiling until then): charged at
 ;; every depth, so a billion-laughs document breaches at its first megabyte.
 (defn ^:pub ^I32 lk-entities [] (return 13))
+;; How much layout work one pagination pass may do, in fragments a box (D1620,
+;; ST5): the work budget, "gas". A pass's budget is the bound times the boxes
+;; it lays out plus `lk-work-base`, so it grows with the document and a long
+;; document is never refused for being long; work that grows faster than the
+;; document -- a table that measured every row on every page (D1607's cubic
+;; table) -- spends it and is refused a page later, in seconds, where
+;; `stage-ms` waited for the stage to end. It is charged once a page, the
+;; fragments the page's layout pushed (every measure counted), from the arena's
+;; length: no counter in any loop. See `lk-work-charge`.
+(defn ^:pub ^I32 lk-work [] (return 14))
 
 (defdata lk-table :emitter kin.lang/flat-array
-  :data [14 43 6 8 49 5 64 54 5 1000000 59 5 67108864 64 5 100000 69 8 33554432 77 10 100000 87 6 67108864 93 12 268435456 105 7 1024 112 10 128 122 12 32 134 8 300000 142 8 1048576 114 111 117 110 100 115 100 101 112 116 104 110 111 100 101 115 98 121 116 101 115 112 97 103 101 115 114 101 115 111 117 114 99 101 101 120 112 97 110 115 105 111 110 115 112 105 120 101 108 115 112 105 120 101 108 115 45 116 111 116 97 108 102 101 116 99 104 101 115 116 114 101 101 45 100 101 112 116 104 105 109 112 111 114 116 45 100 101 112 116 104 115 116 97 103 101 45 109 115 101 110 116 105 116 105 101 115]
+  :data [15 46 6 8 52 5 64 57 5 100000000 62 5 67108864 67 5 100000 72 8 33554432 80 10 100000 90 6 67108864 96 12 268435456 108 7 1024 115 10 128 125 12 32 137 8 300000 145 8 1048576 153 4 8 114 111 117 110 100 115 100 101 112 116 104 110 111 100 101 115 98 121 116 101 115 112 97 103 101 115 114 101 115 111 117 114 99 101 101 120 112 97 110 115 105 111 110 115 112 105 120 101 108 115 112 105 120 101 108 115 45 116 111 116 97 108 102 101 116 99 104 101 115 116 114 101 101 45 100 101 112 116 104 105 109 112 111 114 116 45 100 101 112 116 104 115 116 97 103 101 45 109 115 101 110 116 105 116 105 101 115 119 111 114 107]
   :accessors {^I32 lk-table-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 lk-count [] (return (lk-table-at 0 0)))
@@ -81,12 +91,21 @@
   (return (i32 actual)))
 (defn ^:pub ^I32 lk-tree-ceiling [] (return 256))
 (defn ^:pub ^I32 lk-pixel-ceiling [] (return 134217728))
+;; THE NODES A 32-BIT ARENA CAN INDEX (D1620). Every host indexes an arena
+;; with an i32, and the widest arena a node owns is the dense computed-text
+;; table (`nome.usedtext`: 125 slots of 4 cells, 500 cells a node), so past
+;; 2,147,483,647 / 500 nodes its index would wrap -- a crash or a wrong row,
+;; never a named refusal. A `nodes` grant above this is clamped to it, and
+;; the refusal names the bound in force. `limitstest` derives it from the
+;; arenas' strides, so an arena that widens fails there first.
+(defn ^:pub ^I32 lk-node-ceiling [] (return 4294967))
 ;; A configured grant cannot exceed the recursion/cell-index representation.
 ;; Clamp in kin, so even a hostile environment cannot create a host stack
 ;; overflow or wrap a channel/scanline allocation before its bound is checked.
 (defn ^:pub ^I32 lk-effective [^I32 kind ^I32 value]
   (if (and (== kind (lk-tree-depth)) (> value (lk-tree-ceiling))) (return (lk-tree-ceiling)))
   (if (and (== kind (lk-pixels)) (> value (lk-pixel-ceiling))) (return (lk-pixel-ceiling)))
+  (if (and (== kind (lk-nodes)) (> value (lk-node-ceiling))) (return (lk-node-ceiling)))
   (return value))
 (defn ^:pub ^I32 lk-bound [^I32 kind] (return (lk-effective kind (limit-of kind))))
 (defn ^:pub ^I32 lk-check [^I32 kind ^I64 actual]
@@ -121,3 +140,30 @@
  (let [^:mut ^I32 i 0]
   (while (< i 3) (do (lk-budget-set target i (lk-budget-value source i)) (set i (+ i 1)))))
  (return 0))
+
+;; THE WORK BUDGET'S CONSTANT (D1620): the boxes every document is granted
+;; besides its own, so a small document whose pages are mostly page and margin
+;; boxes is not measured against a handful of boxes.
+(defn ^:pub ^I32 lk-work-base [] (return 4096))
+;; AND EACH PAGE THE PASS HAS LAID OUT GRANTS `lk-work-page` boxes more: every
+;; page lays its open ancestors out again (the root, the body, a wrapper split
+;; across it), so one long paragraph over 20,000 pages pushes three or four
+;; fragments a page from a handful of boxes, and a hundred nested blocks over
+;; 138 pages push a hundred a page; neither is runaway work. A page re-lays at
+;; most the tree's depth, which is `lk-tree-ceiling` at most.
+(defn ^:pub ^I32 lk-work-page [] (return (lk-tree-ceiling)))
+;; Charge `used` fragments to the pass's gas, kept in `st` at `slot` (the low
+;; thirty bits) and `slot + 1` (the rest), and refuse the pass once its gas
+;; passes `rate` times `boxes` plus the base plus `lk-work-page` a page. The refusal reports the rate the
+;; pass reached, rounded up, against the bound: the same named result in every
+;; host, whatever the page it crossed on.
+(defn ^:pub ^I32 lk-work-charge [^:mut ^Cells st ^I32 slot ^I32 used ^I32 boxes ^I32 pages ^I32 rate]
+  (let [^I64 unit (i64 1073741824)
+        ^I64 gas (+ (+ (* (i64 (cells-at st (+ slot 1))) unit) (i64 (cells-at st slot))) (i64 used))
+        ^I64 size (+ (+ (i64 boxes) (i64 (lk-work-base))) (* (i64 pages) (i64 (lk-work-page))))
+        ^I64 hi (quot gas unit)]
+    (cells-set st slot (i32 (- gas (* hi unit))))
+    (cells-set st (+ slot 1) (i32 hi))
+    (if (> gas (* (i64 rate) size))
+      (limit-breach-at (lk-work) (lk-actual (quot (+ gas (- size (i64 1))) size)) rate)))
+  (return 0))

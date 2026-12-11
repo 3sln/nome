@@ -1,0 +1,10 @@
+sep-s2000-default	1.91	3.32	558	79	1.7	13.62	14.53	0	461	22.7
+h-s2000-default	2.49	2.77	569	79	1.7	14.53	14.53	1	508	33.4
+nome: the work limit is 8 and this document reached 9. Raise it with NOME_LIMIT_WORK, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.
+sep-s20000-default	17.54	17.84	4081	1072	17.9	14.53	11.99	0	3528	237.3
+h-s20000-default	26.95	27.29	3673	1072	17.9	11.99	10.41	1	3831	308.0
+nome: the work limit is 8 and this document reached 9. Raise it with NOME_LIMIT_WORK, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.
+h-s2000-nobudget	5.45	5.48	726	79	1.7	10.41	10.06	0	624	81.4
+h-s20000-work32	70.26	70.91	5045	79	1.7	10.06	8.08	1	5149	731.0
+nome: the work limit is 32 and this document reached 33. Raise it with NOME_LIMIT_WORK, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.
+DONE

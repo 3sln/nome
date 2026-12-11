@@ -50,7 +50,11 @@ below. Supply semantic HTML, document language and title for accessible output.
 Numeric bounds use Config's limit method. The [limits table](limits.md) is
 generated from kin, including all defaults, environment names, units, scopes,
 effective safety ceilings and the completed-stage timing caveat. A bound changes
-neither layout nor bytes for an admitted job. [Resolver policy](security.md)
+neither layout nor bytes for an admitted job. The `work` limit (D1620) is a
+deterministic layout work budget: a pass that lays out far more fragments than
+its document's size warrants is refused by name within about twenty pages,
+whatever the machine's speed; raise it as any other limit (`limit("work", n)`,
+`NOME_LIMIT_WORK`, the CLI's `--limit work=N`). [Resolver policy](security.md)
 separately controls which resources may enter the document.
 
 See a [language quickstart](../README.md#install) for construction and rendering.

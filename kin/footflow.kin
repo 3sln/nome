@@ -50,7 +50,7 @@
             [nome.breaks :refer [bk-type-page]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
             [nome.lu :refer [lu-none lu-max lu-min lu-scale]]
-            [nome.limits :refer [lk-pages]]
+            [nome.limits :refer [lk-pages lk-work lk-bound lk-work-charge]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == != and or quot]]))
 
@@ -750,6 +750,7 @@
         ^:mut ^I32 model-side -1 ^:mut ^I32 accepted-side -1
         ^Cells main-facts (new-cells) ^Cells current-tokens (new-cells)
         ^Cells progress-extents (new-cells) ^:mut ^I32 accepted-width -1 ^:mut ^I32 accepted-height -1
+        ^Cells gas (new-cells)
         ^Cells consumed (new-cells) ^Cells parents (new-cells)
         ^Cells previous (new-cells) ^Cells regrouped (new-cells)
         ^:mut ^I32 i 0 ^:mut ^I32 from 0 ^:mut ^I32 done 0
@@ -762,6 +763,9 @@
     (fl-cache-init cache n)
     (cells-fill line-next line-count 0)
     (fl-copy facts main-facts)
+    (comment "THE PASS'S WORK (D1620, `lk-work`): two gas cells and the bound,")
+    (comment "charged the fragments of each trial layout of the main flow.")
+    (cells-fill gas 2 0) (cells-push gas (lk-bound (lk-work)))
     (while (< i n)
       (do (if (> (fn-record-at records i 5) 0) (set shared 1))
           (if (> (fn-record-at records i 4) 0) (set policy 1))
@@ -825,6 +829,7 @@
                                         brk lines intr heights current-tokens root pw troom
                                         mode dir capped)
                     ^I32 tfirst (fl-root-first page)]
+                (lk-work-charge gas 0 (fr-count trial-frags) (bx-count boxes) (+ page 1) (cells-at gas 2))
                 (fl-trial-place trial-frags trial-links trial page sizes width room
                                 lines heights main-model main-facts tfirst brk placed
                                 windows line-next)
@@ -870,6 +875,7 @@
                                            mode dir capped)
                       ^I32 rfirst (fl-root-first page)
                       ^:mut ^I32 keep count ^:mut ^I32 retreat mainroom]
+                  (lk-work-charge gas 0 (fr-count trial-frags) (bx-count boxes) (+ page 1) (cells-at gas 2))
                   (fl-trial-place trial-frags trial-links frag page sizes width room
                                   lines heights main-model main-facts rfirst brk placed
                                   windows line-next)

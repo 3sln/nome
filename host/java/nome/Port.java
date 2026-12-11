@@ -838,6 +838,7 @@ final class Port {
             case 11: return "IMPORT_DEPTH";
             case 12: return "STAGE_MS";
             case 13: return "ENTITIES";
+            case 14: return "WORK";
             default: return "UNKNOWN";
         }
     }
@@ -846,7 +847,7 @@ final class Port {
         switch (kind) {
             case 0: return 8;
             case 1: return 64;
-            case 2: return 1000000;
+            case 2: return 100000000;
             case 3: return 67108864;
             case 4: return 100000;
             case 5: return 33554432;
@@ -858,6 +859,7 @@ final class Port {
             case 11: return 32;
             case 12: return 300000;
             case 13: return 1048576;
+            case 14: return 8;
             default: return 0;
         }
     }

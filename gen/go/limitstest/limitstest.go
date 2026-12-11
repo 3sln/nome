@@ -9,11 +9,14 @@ import (
 	"nome/pngread"
 	"nome/port"
 	"nome/resourcepolicy"
+	"nome/usedlen"
+	"nome/usedtext"
 	"testing"
 )
 
 func TestLimitsCatalogIsCompleteAndStable(t *testing.T) {
-	port.AssertEq(t, limits.LkCount(), 14, "catalog includes six production bounds and D1478's entities")
+	port.AssertEq(t, limits.LkCount(), 15, "catalog includes six production bounds, D1478's entities and D1620's work")
+	port.AssertEq(t, limits.LkFind(port.TextBlob("work")), limits.LkWork(), "D1620's work budget, by its name")
 	port.AssertEq(t, limits.LkDefault(limits.LkEntities()), 1048576, "a megabyte of entity replacement text")
 	port.AssertEq(t, limits.LkFind(port.TextBlob("entities")), 13, "the XHTML compiler's entity budget")
 	port.AssertEq(t, limits.LkDefault(limits.LkPixels()), 67108864, "64 Mpx per image")
@@ -72,6 +75,54 @@ func TestSafetyCeilingsBoundEvenOversizedConfigurations(t *testing.T) {
 	port.AssertEq(t, limits.LkEffective(limits.LkPixels(), 2147483647), 134217728, "channel/scanline arithmetic stays representable")
 	port.AssertEq(t, limits.LkEffective(limits.LkPixels(), 200), 200, "smaller image grant")
 	port.AssertEq(t, limits.LkEffective(limits.LkNodes(), 2000000), 2000000, "other grants are unchanged")
+	port.AssertEq(t, limits.LkEffective(limits.LkNodes(), 100000000), limits.LkNodeCeiling(), "a nodes grant past what an i32 arena indexes is clamped")
+	port.AssertEq(t, limits.LkEffective(limits.LkNodes(), limits.LkNodeCeiling()), limits.LkNodeCeiling(), "the ceiling itself is honoured")
+}
+
+func ltWidestNodeArena() int32 {
+	var text int32 = usedtext.UtSlotCount() * usedtext.UtStride()
+	var lens int32 = usedlen.UlCount() * usedlen.UlStride()
+	if text > lens {
+		return text
+	}
+	return lens
+}
+
+func TestTheNodeCeilingIsWhatAnI32ArenaIndexes(t *testing.T) {
+	port.AssertEq(t, limits.LkNodeCeiling(), 2147483647/ltWidestNodeArena(), "the largest node count whose widest per-node arena an i32 indexes")
+}
+
+func TestWorkGasIsRefusedPastTheRateTimesTheBoxesPlusTheBase(t *testing.T) {
+	var st *port.Cells = port.NewCells()
+	port.CellsFill(st, 2, 0)
+	port.AssertNoThrow(t, "exactly the budget of no boxes at rate 2", func() { _ = limits.LkWorkCharge(st, 0, 2*limits.LkWorkBase(), 0, 0, 2) })
+	port.AssertThrows(t, "one fragment more is refused", func() { _ = limits.LkWorkCharge(st, 0, 1, 0, 0, 2) })
+}
+
+func TestWorkGasGrowsWithTheBoxes(t *testing.T) {
+	var st *port.Cells = port.NewCells()
+	port.CellsFill(st, 2, 0)
+	port.AssertNoThrow(t, "rate 3 over 1,000 boxes", func() { _ = limits.LkWorkCharge(st, 0, 3*(1000+limits.LkWorkBase()), 1000, 0, 3) })
+	port.AssertThrows(t, "and not over 999", func() { _ = limits.LkWorkCharge(st, 0, 1, 999, 0, 3) })
+}
+
+func TestWorkGasGrowsWithThePages(t *testing.T) {
+	var st *port.Cells = port.NewCells()
+	port.CellsFill(st, 2, 0)
+	port.AssertNoThrow(t, "rate 2 over ten pages", func() { _ = limits.LkWorkCharge(st, 0, 2*(limits.LkWorkBase()+(10*limits.LkWorkPage())), 0, 10, 2) })
+	port.AssertThrows(t, "and not over nine", func() { _ = limits.LkWorkCharge(st, 0, 1, 0, 9, 2) })
+}
+
+func TestWorkGasCarriesPastThirtyBits(t *testing.T) {
+	var st *port.Cells = port.NewCells()
+	port.CellsFill(st, 2, 0)
+	limits.LkWorkCharge(st, 0, 1073741823, 0, 0, 2147483647)
+	limits.LkWorkCharge(st, 0, 2, 0, 0, 2147483647)
+	port.AssertEq(t, port.CellsAt(st, 0), 1, "the low cell wraps")
+	port.AssertEq(t, port.CellsAt(st, 1), 1, "into the high one")
+	limits.LkWorkCharge(st, 0, 2147483647, 0, 0, 2147483647)
+	port.AssertEq(t, port.CellsAt(st, 1), 3, "a full i32 charge adds two more")
+	port.AssertEq(t, port.CellsAt(st, 0), 0, "and the rest")
 }
 
 func TestPngScanlineArithmeticWidensBeforeDivision(t *testing.T) {

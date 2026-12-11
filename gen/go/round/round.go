@@ -1729,8 +1729,16 @@ func RdPstLog() int32 {
 	return 9
 }
 
-func RdPstStride() int32 {
+func RdPstGas() int32 {
 	return 10
+}
+
+func RdPstWork() int32 {
+	return 12
+}
+
+func RdPstStride() int32 {
+	return 13
 }
 
 func RdPagesOpen(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, sizes *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32, printed int32, sectionRoot int32, path *port.Cells, starts *port.Cells, dirty *port.Cells, records *port.Cells, previous *port.Cells, oldFrags *port.Cells, oldLinks *port.Cells, oldResults *port.Cells, oldRoots *port.Cells, work *port.Cells, pst *port.Cells) int32 {
@@ -1763,6 +1771,9 @@ func RdPagesOpen(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	// THE PAGE LIMIT, read once (D1471): a setting is a lookup through
 	// the host, and a step a page made it one a page.
 	port.CellsSet(pst, RdPstMost(), port.LimitOf(limits.LkPages()))
+	// AND THE WORK BOUND (D1620, `lk-work`), read once as well: two gas
+	// cells from `rd-pst-gas`, the fragments this pass's pages pushed.
+	port.CellsSet(pst, RdPstWork(), limits.LkBound(limits.LkWork()))
 	if rootbox < 0 {
 		return 0
 	}
@@ -1853,6 +1864,9 @@ func RdPagesStep(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 			if port.CellsLen(pagefrags) > most {
 				port.LimitBreach(limits.LkPages(), port.CellsLen(pagefrags))
 			}
+			// THE PAGE'S WORK (D1620): every fragment its layout
+			// pushed, measures included, charged once.
+			limits.LkWorkCharge(pst, RdPstGas(), fragment.FrCount(frags)-mark, boxtree.BxCount(boxes), port.CellsLen(pagefrags), port.CellsAt(pst, RdPstWork()))
 			if fragment.FrIsComplete(frags, frag) == 1 {
 				going = 0
 			} else {
@@ -1960,8 +1974,13 @@ func RdPageRewind(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	port.CellsDrop(struts, port.CellsAt(saved, 3))
 	port.CellsDrop(kidbuf, port.CellsAt(saved, 4))
 	port.CellsDrop(pagefrags, port.CellsAt(saved, 5))
+	var glo int32 = port.CellsAt(pst, RdPstGas())
+	var ghi int32 = port.CellsAt(pst, RdPstGas()+1)
 	port.CellsDrop(pst, 0)
 	port.CellsAppend(pst, saved, h, RdPstStride())
+	// The gas stays spent (D1620), as `rd-page-unwind` keeps it.
+	port.CellsSet(pst, RdPstGas(), glo)
+	port.CellsSet(pst, RdPstGas()+1, ghi)
 	port.CellsDrop(records, 0)
 	port.CellsAppend(records, saved, at, nrec)
 	port.CellsDrop(tokens, 0)
@@ -2053,9 +2072,13 @@ func RdPageUnwind(frags *port.Cells, links *port.Cells, results *port.Cells, str
 			port.CellsSet(tokens, uat, uold)
 		}
 	}
+	// Every cell but the gas (D1620): a page laid out again did the
+	// work twice.
 	var k int32 = 0
 	for k < RdPstStride() {
-		port.CellsSet(pst, k, port.CellsAt(saved, (from+h)+k))
+		if (k < RdPstGas()) || (k > (RdPstGas() + 1)) {
+			port.CellsSet(pst, k, port.CellsAt(saved, (from+h)+k))
+		}
 		k += 1
 	}
 	port.CellsDrop(records, 0)

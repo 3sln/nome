@@ -143,7 +143,7 @@ export declare class Config {
   attach(name: string, data: Uint8Array | string, options?: { mime?: string; relationship?: string; description?: string; modified?: string }): this;
   /** Bound names: rounds, depth, nodes, bytes, pages, resource, expansions,
    * pixels, pixels-total, fetches, tree-depth, import-depth, stage-ms,
-   * entities. */
+   * entities, work (D1620: the layout work budget). */
   limit(name: string, value: number): this;
   /** An extra sheet at an origin: 0 user-agent, 1 user, 2 author (SPEC §3.1). */
   sheet(css: string, origin: number): this;

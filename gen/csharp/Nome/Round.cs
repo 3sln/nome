@@ -1588,8 +1588,14 @@ internal static class Round {
     public static int RdPstLog() {
         return 9;
     }
-    public static int RdPstStride() {
+    public static int RdPstGas() {
         return 10;
+    }
+    public static int RdPstWork() {
+        return 12;
+    }
+    public static int RdPstStride() {
+        return 13;
     }
     public static int RdPagesOpen(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells pagefrags, Port.Cells cands, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir, int printed, int sectionRoot, Port.Cells path, Port.Cells starts, Port.Cells dirty, Port.Cells records, Port.Cells previous, Port.Cells oldFrags, Port.Cells oldLinks, Port.Cells oldResults, Port.Cells oldRoots, Port.Cells work, Port.Cells pst) {
         // One fragment per page, in `pagefrags`. Answers how many pages.
@@ -1621,6 +1627,9 @@ internal static class Round {
         // THE PAGE LIMIT, read once (D1471): a setting is a lookup through
         // the host, and a step a page made it one a page.
         Port.CellsSet(pst, RdPstMost(), Port.LimitOf(Limits.LkPages()));
+        // AND THE WORK BOUND (D1620, `lk-work`), read once as well: two gas
+        // cells from `rd-pst-gas`, the fragments this pass's pages pushed.
+        Port.CellsSet(pst, RdPstWork(), Limits.LkBound(Limits.LkWork()));
         if (rootbox < 0) {
             return 0;
         }
@@ -1710,6 +1719,9 @@ internal static class Round {
                 if (Port.CellsLen(pagefrags) > most) {
                     Port.LimitBreach(Limits.LkPages(), Port.CellsLen(pagefrags));
                 }
+                // THE PAGE'S WORK (D1620): every fragment its layout
+                // pushed, measures included, charged once.
+                Limits.LkWorkCharge(pst, RdPstGas(), Fragment.FrCount(frags) - mark, Boxtree.BxCount(boxes), Port.CellsLen(pagefrags), Port.CellsAt(pst, RdPstWork()));
                 if (Fragment.FrIsComplete(frags, frag) == 1) {
                     going = 0;
                 } else {
@@ -1804,8 +1816,13 @@ internal static class Round {
         Port.CellsDrop(struts, Port.CellsAt(saved, 3));
         Port.CellsDrop(kidbuf, Port.CellsAt(saved, 4));
         Port.CellsDrop(pagefrags, Port.CellsAt(saved, 5));
+        int glo = Port.CellsAt(pst, RdPstGas());
+        int ghi = Port.CellsAt(pst, RdPstGas() + 1);
         Port.CellsDrop(pst, 0);
         Port.CellsAppend(pst, saved, h, RdPstStride());
+        // The gas stays spent (D1620), as `rd-page-unwind` keeps it.
+        Port.CellsSet(pst, RdPstGas(), glo);
+        Port.CellsSet(pst, RdPstGas() + 1, ghi);
         Port.CellsDrop(records, 0);
         Port.CellsAppend(records, saved, at, nrec);
         Port.CellsDrop(tokens, 0);
@@ -1884,9 +1901,13 @@ internal static class Round {
                 Port.CellsSet(tokens, uat, uold);
             }
         }
+        // Every cell but the gas (D1620): a page laid out again did the
+        // work twice.
         int k = 0;
         while (k < RdPstStride()) {
-            Port.CellsSet(pst, k, Port.CellsAt(saved, (from + h) + k));
+            if ((k < RdPstGas()) || (k > (RdPstGas() + 1))) {
+                Port.CellsSet(pst, k, Port.CellsAt(saved, (from + h) + k));
+            }
             k += 1;
         }
         Port.CellsDrop(records, 0);

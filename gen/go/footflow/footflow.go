@@ -918,6 +918,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var progressExtents *port.Cells = port.NewCells()
 	var acceptedWidth int32 = -1
 	var acceptedHeight int32 = -1
+	var gas *port.Cells = port.NewCells()
 	var consumed *port.Cells = port.NewCells()
 	var parents *port.Cells = port.NewCells()
 	var previous *port.Cells = port.NewCells()
@@ -936,6 +937,10 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	FlCacheInit(cache, n)
 	port.CellsFill(lineNext, lineCount, 0)
 	flCopy(facts, mainFacts)
+	// THE PASS'S WORK (D1620, `lk-work`): two gas cells and the bound,
+	// charged the fragments of each trial layout of the main flow.
+	port.CellsFill(gas, 2, 0)
+	port.CellsPush(gas, limits.LkBound(limits.LkWork()))
 	for i < n {
 		if footnote.FnRecordAt(records, i, 5) > 0 {
 			shared = 1
@@ -1019,6 +1024,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				var troom int32 = blocklayout.BlRootRoom(mainModel, root, flRootFirst(page), mainroom)
 				var trial int32 = flLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, troom, mode, dir, capped)
 				var tfirst int32 = flRootFirst(page)
+				limits.LkWorkCharge(gas, 0, fragment.FrCount(trialFrags), boxtree.BxCount(boxes), page+1, port.CellsAt(gas, 2))
 				flTrialPlace(trialFrags, trialLinks, trial, page, sizes, width, room, lines, heights, mainModel, mainFacts, tfirst, brk, placed, windows, lineNext)
 				flPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds)
 				flUnits(trialFrags, placed, windows, lines, heights, mainModel, called, found, callEnds, pending, page, units)
@@ -1062,6 +1068,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 					var rfirst int32 = flRootFirst(page)
 					var keep int32 = count
 					var retreat int32 = mainroom
+					limits.LkWorkCharge(gas, 0, fragment.FrCount(trialFrags), boxtree.BxCount(boxes), page+1, port.CellsAt(gas, 2))
 					flTrialPlace(trialFrags, trialLinks, frag, page, sizes, width, room, lines, heights, mainModel, mainFacts, rfirst, brk, placed, windows, lineNext)
 					flPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds)
 					i = 0

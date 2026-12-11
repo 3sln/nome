@@ -239,8 +239,9 @@ final class Dom {
         Port.cellsPush(nodes, -1);
         Port.cellsPush(nodes, -1);
         int idx = at / nodeStride();
-        if ((idx + 1) > Port.limitOf(Limits.lkNodes())) {
-            Port.limitBreach(Limits.lkNodes(), idx + 1);
+        int most = Limits.lkBound(Limits.lkNodes());
+        if ((idx + 1) > most) {
+            Port.limitBreachAt(Limits.lkNodes(), idx + 1, most);
         }
         return idx;
     }

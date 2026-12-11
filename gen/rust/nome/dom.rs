@@ -237,8 +237,9 @@ pub fn new_node(mut nodes: &mut crate::port::Cells, kind: i32, start: i32, span:
     crate::port::cells_push(nodes, -1);
     crate::port::cells_push(nodes, -1);
     let idx: i32 = at / node_stride();
-    if (idx + 1) > crate::port::limit_of(lk_nodes()) {
-        crate::port::limit_breach(lk_nodes(), idx + 1);
+    let most: i32 = lk_bound(lk_nodes());
+    if (idx + 1) > most {
+        crate::port::limit_breach_at(lk_nodes(), idx + 1, most);
     }
     return idx;
 }
