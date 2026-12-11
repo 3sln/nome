@@ -37,8 +37,8 @@
 ;; what the section normatively defines and what the examples use.
 (ns nome.running
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
-            [kin.lang :refer [defn return let set while if comment do
+            [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
+            [kin.lang :refer [defn return let set while if comment do panic and
                               + - * < > <= >= == != quot rem]]))
 
 ;; --------------------------------------------------------- the keywords
@@ -232,15 +232,13 @@
           (set i (+ i 1))))
     (return 1)))
 
-(defn ^:pub ^I32 rn-of-sorted [^Cells tab ^I32 from ^I32 n ^I32 page ^I32 which]
-  (comment "`rn-of` over a table `rn-sorted` accepts, the same answer: the")
-  (comment "rows before page `p` are those before `rn-upper p-1` (`lo`), those")
-  (comment "on it run to `rn-upper p` (`hi`). The exit value is the last row")
-  (comment "up to `hi`, the entry the last before `lo`; the page's first")
-  (comment "assignment, and whether it leads, are row `lo`'s.")
-  (let [^I32 lo (rn-upper tab from n (- page 1))
-        ^I32 hi (rn-upper tab from n page)
-        ^:mut ^I32 entry (rn-none)
+(defn ^:pub ^I32 rn-of-bounds [^Cells tab ^I32 from ^I32 lo ^I32 hi ^I32 which]
+  (comment "`rn-of` given where page `p`'s rows start (`lo`, the first row")
+  (comment "past page p-1) and end (`hi`, the first past p) in a table")
+  (comment "`rn-sorted` accepts. The exit value is the last row up to `hi`,")
+  (comment "the entry the last before `lo`; the page's first assignment, and")
+  (comment "whether it leads, are row `lo`'s.")
+  (let [^:mut ^I32 entry (rn-none)
         ^:mut ^I32 exit (rn-none)]
     (if (> lo 0)
       (set entry (cells-at tab (+ (+ from (* (- lo 1) (rn-stride))) 2))))
@@ -260,6 +258,55 @@
     (if (< lo hi)
       (return (cells-at tab (+ (+ from (* lo (rn-stride))) 2))))
     (return entry)))
+
+(defn ^:pub ^I32 rn-of-sorted [^Cells tab ^I32 from ^I32 n ^I32 page ^I32 which]
+  (comment "`rn-of` over a table `rn-sorted` accepts, the same answer: the")
+  (comment "rows before page `p` are those before `rn-upper p-1` (`lo`), those")
+  (comment "on it run to `rn-upper p` (`hi`).")
+  (let [^I32 lo (rn-upper tab from n (- page 1))
+        ^I32 hi (rn-upper tab from n page)]
+    (return (rn-of-bounds tab from lo hi which))))
+
+;; ------------------------------------------- the same, page by page
+;;
+;; BG1b (D1637): THE STATE AT A PAGE'S START IS TWO ROWS, where the page's rows
+;; start and end, and the next page's start where these end. The margin pass
+;; asks page after page, so a cursor carried from page to page answers what
+;; the two binary searches did, without the whole table needing to be read
+;; again: three cells in `cur` at `at` -- the page last asked, `lo`, `hi` --
+;; start as (-1, 0, 0). A page before the last one asked is answered by the
+;; searches. `rn-bg-oracle` (1 in an oracle build only) checks every answer
+;; against them.
+
+(defn ^:pub ^I32 rn-bg-oracle [] (return 0))
+
+(defn ^:pub ^I32 rn-cursor-begin [^:mut ^Cells cur ^I32 groups]
+  (cells-drop cur 0)
+  (let [^:mut ^I32 g 0]
+    (while (< g groups)
+      (do (cells-push cur -1) (cells-push cur 0) (cells-push cur 0)
+          (set g (+ g 1)))))
+  (return groups))
+
+(defn ^:pub ^I32 rn-of-cursor [^Cells tab ^I32 from ^I32 n ^:mut ^Cells cur ^I32 at
+                               ^I32 page ^I32 which]
+  (if (< page (cells-at cur at))
+    (return (rn-of-sorted tab from n page which)))
+  (let [^:mut ^I32 lo (cells-at cur (+ at 1))
+        ^:mut ^I32 hi (cells-at cur (+ at 2))]
+    (while (and (< lo n) (<= (cells-at tab (+ from (* lo (rn-stride)))) (- page 1)))
+      (set lo (+ lo 1)))
+    (if (< hi lo) (set hi lo))
+    (while (and (< hi n) (<= (cells-at tab (+ from (* hi (rn-stride)))) page))
+      (set hi (+ hi 1)))
+    (cells-set cur at page)
+    (cells-set cur (+ at 1) lo)
+    (cells-set cur (+ at 2) hi)
+    (let [^I32 got (rn-of-bounds tab from lo hi which)]
+      (if (== (rn-bg-oracle) 1)
+        (if (!= got (rn-of-sorted tab from n page which))
+          (panic "BG1b oracle: a page-carried running/string pick differs")))
+      (return got))))
 
 ;; ------------------------------------------------------------- the probe
 

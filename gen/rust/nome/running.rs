@@ -198,14 +198,12 @@ pub fn rn_sorted(tab: &mut crate::port::Cells, from: i32, n: i32) -> i32 {
     }
     return 1;
 }
-pub fn rn_of_sorted(tab: &mut crate::port::Cells, from: i32, n: i32, page: i32, which: i32) -> i32 {
-    // `rn-of` over a table `rn-sorted` accepts, the same answer: the
-    // rows before page `p` are those before `rn-upper p-1` (`lo`), those
-    // on it run to `rn-upper p` (`hi`). The exit value is the last row
-    // up to `hi`, the entry the last before `lo`; the page's first
-    // assignment, and whether it leads, are row `lo`'s.
-    let lo: i32 = rn_upper(tab, from, n, page - 1);
-    let hi: i32 = rn_upper(tab, from, n, page);
+pub fn rn_of_bounds(tab: &mut crate::port::Cells, from: i32, lo: i32, hi: i32, which: i32) -> i32 {
+    // `rn-of` given where page `p`'s rows start (`lo`, the first row
+    // past page p-1) and end (`hi`, the first past p) in a table
+    // `rn-sorted` accepts. The exit value is the last row up to `hi`,
+    // the entry the last before `lo`; the page's first assignment, and
+    // whether it leads, are row `lo`'s.
     let mut entry: i32 = rn_none();
     let mut exit: i32 = rn_none();
     if lo > 0 {
@@ -235,6 +233,54 @@ pub fn rn_of_sorted(tab: &mut crate::port::Cells, from: i32, n: i32, page: i32, 
         return crate::port::cells_at(tab, (from + (lo * rn_stride())) + 2);
     }
     return entry;
+}
+pub fn rn_of_sorted(tab: &mut crate::port::Cells, from: i32, n: i32, page: i32, which: i32) -> i32 {
+    // `rn-of` over a table `rn-sorted` accepts, the same answer: the
+    // rows before page `p` are those before `rn-upper p-1` (`lo`), those
+    // on it run to `rn-upper p` (`hi`).
+    let lo: i32 = rn_upper(tab, from, n, page - 1);
+    let hi: i32 = rn_upper(tab, from, n, page);
+    return rn_of_bounds(tab, from, lo, hi, which);
+}
+pub fn rn_bg_oracle() -> i32 {
+    return 0;
+}
+pub fn rn_cursor_begin(mut cur: &mut crate::port::Cells, groups: i32) -> i32 {
+    crate::port::cells_drop(cur, 0);
+    let mut g: i32 = 0;
+    while g < groups {
+        crate::port::cells_push(cur, -1);
+        crate::port::cells_push(cur, 0);
+        crate::port::cells_push(cur, 0);
+        g += 1;
+    }
+    return groups;
+}
+pub fn rn_of_cursor(tab: &mut crate::port::Cells, from: i32, n: i32, mut cur: &mut crate::port::Cells, at: i32, page: i32, which: i32) -> i32 {
+    if page < crate::port::cells_at(cur, at) {
+        return rn_of_sorted(tab, from, n, page, which);
+    }
+    let mut lo: i32 = crate::port::cells_at(cur, at + 1);
+    let mut hi: i32 = crate::port::cells_at(cur, at + 2);
+    while (lo < n) && (crate::port::cells_at(tab, from + (lo * rn_stride())) <= (page - 1)) {
+        lo += 1;
+    }
+    if hi < lo {
+        hi = lo;
+    }
+    while (hi < n) && (crate::port::cells_at(tab, from + (hi * rn_stride())) <= page) {
+        hi += 1;
+    }
+    crate::port::cells_set(cur, at, page);
+    crate::port::cells_set(cur, at + 1, lo);
+    crate::port::cells_set(cur, at + 2, hi);
+    let got: i32 = rn_of_bounds(tab, from, lo, hi, which);
+    if rn_bg_oracle() == 1 {
+        if got != rn_of_sorted(tab, from, n, page, which) {
+            panic!("{}", "BG1b oracle: a page-carried running/string pick differs");
+        }
+    }
+    return got;
 }
 pub fn probe(mut table: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: three pages of assignments and all

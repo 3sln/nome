@@ -3307,6 +3307,37 @@ keywords. **A named string** (css-gcpm-3 1.1, D1112) is assigned the same way
 `content()` of the element where it stands -- and `string()` in a margin box
 picks one by the same keywords.
 
+**The passes after the loop are per page, the state carried from page to
+page** (BG1b, D1637; the bulk-generator spike's §5 delta 7). Each pass the
+winner's placements go through -- the placements themselves (`rd-place-page-in`,
+a page at a time since D832), the line windows (`rd-line-windows`: the line each
+paragraph resumes at), the repeated table groups' windows
+(`rd-table-repeat-windows`: each box's first page and its chain of placements
+on its group's first page), the fixed boxes (`rd-fixed-page`: none), the
+absolute ones (`rd-absolute-paged`) and the margin boxes' running elements and
+named strings (`rn-of-cursor`: where the page's assignments start and end) --
+takes the state at a page's start and leaves the state at its end, and the
+whole-document pass is a loop over pages. `placed` is in page order section by
+section (the flow's, the footnote areas', the fixed boxes', the absolute
+boxes'), so a page's placements are visited in row order (`rd-page-order`); a
+list in which some box's pages fall along its rows is visited in row order
+instead, the same answer. **What paints back is bounded, or the document is not
+streamed.** An absolute box is placed when its inputs are final -- the flow at
+its place in tree order and every fragment of its containing block (its
+DEPENDENCY page) -- and paints on its containing block's page; a fixed box that
+uses its static position paints on the first page with what the flow decided
+where it stands; an assignment of a running element or named string may be on
+a page before one an earlier assignment is on. The worst of these, dependency
+less paint page, is the document's LAG (`pj-layout-lag`), and a streaming
+emitter holds `pj-lag-window` pages (64, one emission window; the inventory
+needs at most the number D1637 records) behind the flow. A document whose lag
+is beyond the window is not streamed: its pages are held to the end as every
+document's are before BG1c, the same bytes either way, decided from the
+winner's own layout and so the same on every host. An oracle build
+(`rn-bg-oracle` 1) checks each page form against its whole-document form
+(`rd-line-windows-whole`, `rd-table-repeat-windows-whole`, `rd-absolute`,
+`rn-of-sorted`) on every document it renders.
+
 **Named counter styles are resolved in Kin** (D1180, Counter Styles3). Active
 `@counter-style` definitions form one tree-scoped registry shared by list
 markers, `counter()`/`counters()`, named strings, page margins and page references.

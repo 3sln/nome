@@ -2324,138 +2324,251 @@ internal static class Round {
         Port.CellsPush(@out, hhi);
         return 1;
     }
+    internal static int RdLineWindowOne(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows, int trial, Port.Cells band, int nb, int p) {
+        // Placement `p`'s window written into its own row of `windows`,
+        // which holds it already (BG1b, D1637: a page's placements are
+        // visited page by page, not always in row order). `next` is the
+        // state carried from placement to placement: the line each
+        // paragraph resumes at. Answers 1 when the placement has a window.
+        int box = RdFpAt(placed, p, RdFpBox());
+        int f = RdFpAt(placed, p, RdFpFrag());
+        int total = Blocklayout.BlLineCount(lines, box);
+        int wat = p * RdLwStride();
+        int from = 0;
+        int to = -1;
+        int low = Lu.LuNone();
+        int high = 0 - Lu.LuNone();
+        int shift = 0;
+        if (total > 0) {
+            if (box < nb) {
+                int @out = Fragment.FrResumeAt(frags, f);
+                int first = Blocklayout.BlLineFirst(lines, box);
+                int edge = Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()));
+                int end = total;
+                from = Port.CellsAt(next, box);
+                if (@out >= 0) {
+                    end = @out;
+                }
+                // D1591: a fragment pushed whole (`bl-pushed`) holds none.
+                if (@out == Blocklayout.BlPushed()) {
+                    end = from;
+                }
+                if (trial == 1) {
+                    Blocklayout.BlTokSet(next, box, end);
+                } else {
+                    Port.CellsSet(next, box, end);
+                }
+                if (from > 0) {
+                    low = Lu.LuAdd(edge, Blocklayout.BlLinesSpan(heights, first, 0, from));
+                    shift = Blocklayout.BlEdgeStart(model, brk, box, 1) - low;
+                }
+                if (end < total) {
+                    high = Lu.LuAdd(edge, Blocklayout.BlLinesSpan(heights, first, 0, end));
+                }
+                // A PARAGRAPH THAT DID NOT BREAK HAS NO WINDOW, so
+                // nothing it draws is filtered by a band it never needed.
+                if (from > 0) {
+                    to = end;
+                }
+                if (end < total) {
+                    to = end;
+                }
+                if (@out == Blocklayout.BlPushed()) {
+                    to = end;
+                }
+            }
+        }
+        // A SLICE SHOWS ALL ITS LINES (B1, D1296): a monolithic box
+        // too tall for its page is laid out whole on every page it
+        // crosses, so each of its placements draws every line and
+        // paint's band clip shows the part this page holds.
+        if (Fragment.FrAt(frags, f, Fragment.FfBandSize()) >= 0) {
+            from = 0;
+            to = -1;
+            low = Lu.LuNone();
+            high = 0 - Lu.LuNone();
+            shift = 0;
+        }
+        if (total > 0) {
+            if ((Tabledata.TdBase(model, box) >= 0) && (from == 0)) {
+                int @base = Blocklayout.BmAt(model, box, Blocklayout.BmBaseFirst());
+                int used = Fragment.FrAt(frags, f, Fragment.FfBaselineFirst());
+                if (Fragment.FrHasBaseline(@base) == 1) {
+                    if (Fragment.FrHasBaseline(used) == 1) {
+                        shift = used - (@base + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()));
+                    }
+                }
+            }
+        }
+        // D1518: BUT ONLY THE LINES ITS BAND SHOWS. Drawn whole, a
+        // slice's lines outside the band were clipped away on the page
+        // and still in its content stream: invisible, extracted once a
+        // page (`rd-band-lines`). Low and high stay open: nothing but
+        // lines is filtered here, the band clip does the rest.
+        Port.CellsDrop(band, 0);
+        if (Fragment.FrAt(frags, f, Fragment.FfBandSize()) >= 0) {
+            RdBandLines(frags, f, lines, heights, model, box, shift, nb, total, band);
+        }
+        if (Port.CellsLen(band) > 0) {
+            from = Port.CellsAt(band, 0);
+            to = Port.CellsAt(band, 1);
+        }
+        Port.CellsSet(windows, wat, from);
+        Port.CellsSet(windows, wat + 1, to);
+        Port.CellsSet(windows, wat + 2, low);
+        Port.CellsSet(windows, wat + 3, high);
+        Port.CellsSet(windows, wat + 4, shift);
+        // D1359: A TURNED ORTHOGONAL CELL's lines move along its own
+        // inline axis by its `vertical-align` (`ff-turned-shift`), the
+        // inline translation `rd-lw-inline` reads: no rules, the x cell.
+        int rc = 0;
+        while (rc < 5) {
+            Port.CellsSet(windows, (wat + 5) + rc, 0);
+            rc += 1;
+        }
+        if ((total > 0) && ((Blocklayout.BmOrthoMode(model, box) >= 0) && (Tabledata.TdBase(model, box) >= 0))) {
+            int along = Fragment.FrAt(frags, f, Fragment.FfTurnedShift());
+            if (Fragment.FrHasBaseline(along) == 1) {
+                Port.CellsSet(windows, wat + 6, along);
+            }
+        }
+        if (Port.CellsLen(band) > 0) {
+            Port.CellsSet(windows, wat + RdLwHomeFrom(), Port.CellsAt(band, 2) + 1);
+            Port.CellsSet(windows, wat + RdLwHomeTo(), Port.CellsAt(band, 3) + 1);
+        }
+        if (to >= 0) {
+            return 1;
+        }
+        return 0;
+    }
     internal static int RdLineWindowsCore(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows, int trial) {
         // Every placement's window, in `rd-lw-*`'s first five cells, the
         // rule cells nought for `rd-column-rules`; `next` is
         // scratch, the line each paragraph resumes at. Answers how many
-        // placements have one.
+        // placements have one. In row order: the whole-document form.
         Port.CellsDrop(windows, 0);
         int n = RdFpCount(placed);
         int nb = Port.CellsLen(lines) / Blocklayout.BlLinesStride();
         Port.Cells band = Port.NewCells();
         int p = 0;
         int got = 0;
+        Port.CellsFill(windows, n * RdLwStride(), 0);
         while (p < n) {
-            int box = RdFpAt(placed, p, RdFpBox());
-            int f = RdFpAt(placed, p, RdFpFrag());
-            int total = Blocklayout.BlLineCount(lines, box);
-            int from = 0;
-            int to = -1;
-            int low = Lu.LuNone();
-            int high = 0 - Lu.LuNone();
-            int shift = 0;
-            if (total > 0) {
-                if (box < nb) {
-                    int @out = Fragment.FrResumeAt(frags, f);
-                    int first = Blocklayout.BlLineFirst(lines, box);
-                    int edge = Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()));
-                    int end = total;
-                    from = Port.CellsAt(next, box);
-                    if (@out >= 0) {
-                        end = @out;
-                    }
-                    // D1591: a fragment pushed whole (`bl-pushed`) holds none.
-                    if (@out == Blocklayout.BlPushed()) {
-                        end = from;
-                    }
-                    if (trial == 1) {
-                        Blocklayout.BlTokSet(next, box, end);
-                    } else {
-                        Port.CellsSet(next, box, end);
-                    }
-                    if (from > 0) {
-                        low = Lu.LuAdd(edge, Blocklayout.BlLinesSpan(heights, first, 0, from));
-                        shift = Blocklayout.BlEdgeStart(model, brk, box, 1) - low;
-                    }
-                    if (end < total) {
-                        high = Lu.LuAdd(edge, Blocklayout.BlLinesSpan(heights, first, 0, end));
-                    }
-                    // A PARAGRAPH THAT DID NOT BREAK HAS NO WINDOW, so
-                    // nothing it draws is filtered by a band it never needed.
-                    if (from > 0) {
-                        to = end;
-                    }
-                    if (end < total) {
-                        to = end;
-                    }
-                    if (@out == Blocklayout.BlPushed()) {
-                        to = end;
-                    }
-                }
-            }
-            // A SLICE SHOWS ALL ITS LINES (B1, D1296): a monolithic box
-            // too tall for its page is laid out whole on every page it
-            // crosses, so each of its placements draws every line and
-            // paint's band clip shows the part this page holds.
-            if (Fragment.FrAt(frags, f, Fragment.FfBandSize()) >= 0) {
-                from = 0;
-                to = -1;
-                low = Lu.LuNone();
-                high = 0 - Lu.LuNone();
-                shift = 0;
-            }
-            if (total > 0) {
-                if ((Tabledata.TdBase(model, box) >= 0) && (from == 0)) {
-                    int @base = Blocklayout.BmAt(model, box, Blocklayout.BmBaseFirst());
-                    int used = Fragment.FrAt(frags, f, Fragment.FfBaselineFirst());
-                    if (Fragment.FrHasBaseline(@base) == 1) {
-                        if (Fragment.FrHasBaseline(used) == 1) {
-                            shift = used - (@base + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()));
-                        }
-                    }
-                }
-            }
-            // D1518: BUT ONLY THE LINES ITS BAND SHOWS. Drawn whole, a
-            // slice's lines outside the band were clipped away on the page
-            // and still in its content stream: invisible, extracted once a
-            // page (`rd-band-lines`). Low and high stay open: nothing but
-            // lines is filtered here, the band clip does the rest.
-            Port.CellsDrop(band, 0);
-            if (Fragment.FrAt(frags, f, Fragment.FfBandSize()) >= 0) {
-                RdBandLines(frags, f, lines, heights, model, box, shift, nb, total, band);
-            }
-            if (Port.CellsLen(band) > 0) {
-                from = Port.CellsAt(band, 0);
-                to = Port.CellsAt(band, 1);
-            }
-            Port.CellsPush(windows, from);
-            Port.CellsPush(windows, to);
-            Port.CellsPush(windows, low);
-            Port.CellsPush(windows, high);
-            Port.CellsPush(windows, shift);
-            // D1359: A TURNED ORTHOGONAL CELL's lines move along its own
-            // inline axis by its `vertical-align` (`ff-turned-shift`), the
-            // inline translation `rd-lw-inline` reads: no rules, the x cell.
-            int rc = 0;
-            if ((total > 0) && ((Blocklayout.BmOrthoMode(model, box) >= 0) && (Tabledata.TdBase(model, box) >= 0))) {
-                int along = Fragment.FrAt(frags, f, Fragment.FfTurnedShift());
-                Port.CellsPush(windows, 0);
-                if (Fragment.FrHasBaseline(along) == 1) {
-                    Port.CellsPush(windows, along);
-                } else {
-                    Port.CellsPush(windows, 0);
-                }
-                rc = 2;
-            }
-            while (rc < 5) {
-                Port.CellsPush(windows, 0);
-                rc += 1;
-            }
-            if (Port.CellsLen(band) > 0) {
-                Port.CellsSet(windows, (p * RdLwStride()) + RdLwHomeFrom(), Port.CellsAt(band, 2) + 1);
-                Port.CellsSet(windows, (p * RdLwStride()) + RdLwHomeTo(), Port.CellsAt(band, 3) + 1);
-            }
-            if (to >= 0) {
-                got += 1;
-            }
+            got += RdLineWindowOne(frags, placed, lines, heights, model, brk, next, windows, trial, band, nb, p);
             p += 1;
         }
         return got;
     }
-    public static int RdLineWindows(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows) {
+    public static int RdLineWindowsWhole(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows) {
+        // BG1b (D1637): the whole-document reference `rd-line-windows`
+        // is checked against (`pj-bg-oracle`): every placement in row order.
         Port.CellsDrop(next, 0);
         Port.CellsFill(next, Port.CellsLen(lines) / Blocklayout.BlLinesStride(), 0);
         return RdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0);
+    }
+    public static int RdPageOrder(Port.Cells placed, Port.Cells perm, Port.Cells starts) {
+        Port.CellsDrop(perm, 0);
+        Port.CellsDrop(starts, 0);
+        int n = RdFpCount(placed);
+        Port.Cells last = Port.NewCells();
+        int np = 0;
+        int nbx = 0;
+        int ok = 1;
+        int i = 0;
+        while (i < n) {
+            int pg = RdFpAt(placed, i, RdFpPage());
+            int bx = RdFpAt(placed, i, RdFpBox());
+            if (pg < 0) {
+                ok = 0;
+            }
+            if (pg >= np) {
+                np = pg + 1;
+            }
+            if (bx >= nbx) {
+                nbx = bx + 1;
+            }
+            i += 1;
+        }
+        if (ok == 0) {
+            return 0;
+        }
+        Port.CellsFill(starts, np + 1, 0);
+        Port.CellsFill(last, nbx, -1);
+        i = 0;
+        while (i < n) {
+            int pg = RdFpAt(placed, i, RdFpPage());
+            int bx = RdFpAt(placed, i, RdFpBox());
+            Port.CellsSet(starts, pg + 1, Port.CellsAt(starts, pg + 1) + 1);
+            if (bx >= 0) {
+                if (pg < Port.CellsAt(last, bx)) {
+                    ok = 0;
+                }
+                Port.CellsSet(last, bx, pg);
+            }
+            i += 1;
+        }
+        int q = 0;
+        while (q < np) {
+            Port.CellsSet(starts, q + 1, Port.CellsAt(starts, q + 1) + Port.CellsAt(starts, q));
+            q += 1;
+        }
+        // AND THE ROWS, each page's in row order; `last` is reused as
+        // each page's fill point.
+        Port.CellsDrop(last, 0);
+        Port.CellsAppend(last, starts, 0, np);
+        Port.CellsFill(perm, n, 0);
+        i = 0;
+        while (i < n) {
+            int pg = RdFpAt(placed, i, RdFpPage());
+            int at = Port.CellsAt(last, pg);
+            Port.CellsSet(perm, at, i);
+            Port.CellsSet(last, pg, at + 1);
+            i += 1;
+        }
+        return ok;
+    }
+    public static int RdPageOrderPages(Port.Cells starts) {
+        // How many pages `rd-page-order` indexed.
+        if (Port.CellsLen(starts) == 0) {
+            return 0;
+        }
+        return Port.CellsLen(starts) - 1;
+    }
+    public static int RdLineWindowsPage(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows, Port.Cells perm, Port.Cells starts, int page) {
+        // BG1b (D1637): page `page`'s windows, `next` carried in from the
+        // page before and out to the next. `windows` holds every row.
+        int nb = Port.CellsLen(lines) / Blocklayout.BlLinesStride();
+        Port.Cells band = Port.NewCells();
+        int hi = Port.CellsAt(starts, page + 1);
+        int k = Port.CellsAt(starts, page);
+        int got = 0;
+        while (k < hi) {
+            got += RdLineWindowOne(frags, placed, lines, heights, model, brk, next, windows, 0, band, nb, Port.CellsAt(perm, k));
+            k += 1;
+        }
+        return got;
+    }
+    public static int RdLineWindows(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows) {
+        // Every placement's window, a page at a time (BG1b, D1637): the
+        // state between pages is `next`. A list whose pages fall for a box
+        // (`rd-page-order` 0) is visited in row order.
+        Port.CellsDrop(next, 0);
+        Port.CellsFill(next, Port.CellsLen(lines) / Blocklayout.BlLinesStride(), 0);
+        Port.Cells perm = Port.NewCells();
+        Port.Cells starts = Port.NewCells();
+        if (RdPageOrder(placed, perm, starts) == 0) {
+            return RdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0);
+        }
+        Port.CellsDrop(windows, 0);
+        Port.CellsFill(windows, RdFpCount(placed) * RdLwStride(), 0);
+        int np = RdPageOrderPages(starts);
+        int pg = 0;
+        int got = 0;
+        while (pg < np) {
+            got += RdLineWindowsPage(frags, placed, lines, heights, model, brk, next, windows, perm, starts, pg);
+            pg += 1;
+        }
+        return got;
     }
     public static int RdLineWindowsTrial(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows) {
         // Carry paragraph continuations across accepted pages. The caller
@@ -2508,33 +2621,38 @@ internal static class Round {
         }
         return -1;
     }
-    public static int RdTableRepeatWindows(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells brk, Port.Cells frags, Port.Cells placed, Port.Cells windows) {
-        // D1612 (ST3): each repeated copy's original is the earliest placement
-        // of the same box on its group's first page with the same break. It
-        // was found by scanning every earlier placement (quadratic in placed
-        // fragments: ~80% of a 20,000-page report's CPU); the placements on
-        // the group's first page are now chained per box once, in order, and
-        // a copy walks only its box's chain -- the same first match.
-        int nb = Boxtree.BxCount(boxes);
-        int np = RdFpCount(placed);
-        int cpbase = Blocklayout.BlCpBase(brk, Boxtree.BxCount(boxes));
-        Port.Cells parent = Port.NewCells();
-        Port.Cells firstPage = Port.NewCells();
-        Port.Cells groups = Port.NewCells();
-        Port.Cells head = Port.NewCells();
-        Port.Cells tail = Port.NewCells();
-        Port.Cells chain = Port.NewCells();
-        int b = 0;
-        int p = 0;
-        int count = 0;
-        while (b < nb) {
-            Port.CellsPush(parent, -1);
-            Port.CellsPush(firstPage, -1);
-            Port.CellsPush(head, -1);
-            Port.CellsPush(tail, -1);
-            b += 1;
+    internal static int RdTrwCopy(Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells hc, int hat, int cat, int p, int box) {
+        // Repeated copy `p` of `box` takes the windows of the earliest
+        // placement of the box on its group's first page with the same
+        // break (`head`/`chain`), and the repeat bit. Answers 1.
+        int f = RdFpAt(placed, p, RdFpFrag());
+        int end = Fragment.FrAt(frags, f, Fragment.FfBreak());
+        int q = Port.CellsAt(hc, hat + box);
+        int copied = 0;
+        while (((q >= 0) && (q < p)) && (copied == 0)) {
+            int original = RdFpAt(placed, q, RdFpFrag());
+            if (Fragment.FrAt(frags, original, Fragment.FfBreak()) == end) {
+                int field = 0;
+                while (field < 5) {
+                    int value = RdLwAt(windows, q, field);
+                    Port.CellsSet(windows, (p * RdLwStride()) + field, value);
+                    field += 1;
+                }
+                copied = 1;
+            }
+            q = Port.CellsAt(hc, cat + q);
         }
-        b = 0;
+        int rules = RdLwAt(windows, p, RdLwRules());
+        if (rules >= 0) {
+            Port.CellsSet(windows, (p * RdLwStride()) + RdLwRules(), -1 - rules);
+        }
+        return 1;
+    }
+    internal static int RdTrwParents(Port.Cells boxes, Port.Cells kids, Port.Cells parent) {
+        int nb = Boxtree.BxCount(boxes);
+        int b = 0;
+        Port.CellsDrop(parent, 0);
+        Port.CellsFill(parent, nb, -1);
         while (b < nb) {
             int n = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
             int k = 0;
@@ -2545,11 +2663,45 @@ internal static class Round {
             }
             b += 1;
         }
+        return 0;
+    }
+    public static int RdTrwBegin(Port.Cells boxes, Port.Cells kids, Port.Cells placed, Port.Cells parent, Port.Cells st) {
+        // The carried state: `parent`, the box tree's parent index, and in
+        // `st` `first`, `head` and `tail` (a box each), then `chain` (a row
+        // each).
+        int nb = Boxtree.BxCount(boxes);
+        Port.CellsDrop(st, 0);
+        RdTrwParents(boxes, kids, parent);
+        Port.CellsFill(st, 3 * nb, -1);
+        Port.CellsFill(st, RdFpCount(placed), -1);
+        return 0;
+    }
+    public static int RdTableRepeatWindowsWhole(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells brk, Port.Cells frags, Port.Cells placed, Port.Cells windows) {
+        // D1612 (ST3): each repeated copy's original is the earliest placement
+        // of the same box on its group's first page with the same break. It
+        // was found by scanning every earlier placement (quadratic in placed
+        // fragments: ~80% of a 20,000-page report's CPU); the placements on
+        // the group's first page are now chained per box once, in order, and
+        // a copy walks only its box's chain -- the same first match.
+        // BG1b (D1637): the whole-document reference the page form is
+        // checked against (`pj-bg-oracle`), in `rd-trw-begin`'s arenas.
+        int nb = Boxtree.BxCount(boxes);
+        int np = RdFpCount(placed);
+        int cpbase = Blocklayout.BlCpBase(brk, Boxtree.BxCount(boxes));
+        Port.Cells parent = Port.NewCells();
+        Port.Cells st = Port.NewCells();
+        Port.Cells groups = Port.NewCells();
+        int hat = nb;
+        int tat = 2 * nb;
+        int cat = 3 * nb;
+        int p = 0;
+        int count = 0;
+        RdTrwBegin(boxes, kids, placed, parent, st);
         while (p < np) {
             int box = RdFpAt(placed, p, RdFpBox());
             if ((box >= 0) && (box < nb)) {
-                if (Port.CellsAt(firstPage, box) < 0) {
-                    Port.CellsSet(firstPage, box, RdFpAt(placed, p, RdFpPage()));
+                if (Port.CellsAt(st, box) < 0) {
+                    Port.CellsSet(st, box, RdFpAt(placed, p, RdFpPage()));
                 }
             }
             p += 1;
@@ -2559,16 +2711,15 @@ internal static class Round {
             int pbox = RdFpAt(placed, p, RdFpBox());
             int pgroup = RdRepeatGroupOf(boxes, model, brk, cpbase, parent, pbox);
             Port.CellsPush(groups, pgroup);
-            Port.CellsPush(chain, -1);
             if (pgroup >= 0) {
-                if (RdFpAt(placed, p, RdFpPage()) == Port.CellsAt(firstPage, pgroup)) {
-                    int last = Port.CellsAt(tail, pbox);
+                if (RdFpAt(placed, p, RdFpPage()) == Port.CellsAt(st, pgroup)) {
+                    int last = Port.CellsAt(st, tat + pbox);
                     if (last < 0) {
-                        Port.CellsSet(head, pbox, p);
+                        Port.CellsSet(st, hat + pbox, p);
                     } else {
-                        Port.CellsSet(chain, last, p);
+                        Port.CellsSet(st, cat + last, p);
                     }
-                    Port.CellsSet(tail, pbox, p);
+                    Port.CellsSet(st, tat + pbox, p);
                 }
             }
             p += 1;
@@ -2578,36 +2729,84 @@ internal static class Round {
             int box = RdFpAt(placed, p, RdFpBox());
             int group = Port.CellsAt(groups, p);
             if (group >= 0) {
-                int first = Port.CellsAt(firstPage, group);
+                int first = Port.CellsAt(st, group);
                 int page = RdFpAt(placed, p, RdFpPage());
                 if (Tablepage.TpRepeated(page - first) == 1) {
                     if (((p * RdLwStride()) + RdLwRules()) < Port.CellsLen(windows)) {
-                        int f = RdFpAt(placed, p, RdFpFrag());
-                        int end = Fragment.FrAt(frags, f, Fragment.FfBreak());
-                        int q = Port.CellsAt(head, box);
-                        int copied = 0;
-                        while (((q >= 0) && (q < p)) && (copied == 0)) {
-                            int original = RdFpAt(placed, q, RdFpFrag());
-                            if (Fragment.FrAt(frags, original, Fragment.FfBreak()) == end) {
-                                int field = 0;
-                                while (field < 5) {
-                                    int value = RdLwAt(windows, q, field);
-                                    Port.CellsSet(windows, (p * RdLwStride()) + field, value);
-                                    field += 1;
-                                }
-                                copied = 1;
-                            }
-                            q = Port.CellsAt(chain, q);
-                        }
-                        int rules = RdLwAt(windows, p, RdLwRules());
-                        if (rules >= 0) {
-                            Port.CellsSet(windows, (p * RdLwStride()) + RdLwRules(), -1 - rules);
-                        }
-                        count += 1;
+                        count += RdTrwCopy(frags, placed, windows, st, hat, cat, p, box);
                     }
                 }
             }
             p += 1;
+        }
+        return count;
+    }
+    public static int RdTableRepeatPage(Port.Cells boxes, Port.Cells model, Port.Cells brk, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells parent, Port.Cells st, Port.Cells perm, Port.Cells starts, int page) {
+        // Page `page`'s repeated copies, `st` (`rd-trw-begin`) carried in
+        // and out. Answers how many copies it marked.
+        int nb = Boxtree.BxCount(boxes);
+        int cpbase = Blocklayout.BlCpBase(brk, nb);
+        int fat = 0;
+        int hat = nb;
+        int tat = 2 * nb;
+        int cat = 3 * nb;
+        int lo = Port.CellsAt(starts, page);
+        int hi = Port.CellsAt(starts, page + 1);
+        int k = lo;
+        int count = 0;
+        while (k < hi) {
+            int p = Port.CellsAt(perm, k);
+            int box = RdFpAt(placed, p, RdFpBox());
+            if ((box >= 0) && (box < nb)) {
+                if (Port.CellsAt(st, fat + box) < 0) {
+                    Port.CellsSet(st, fat + box, page);
+                }
+            }
+            k += 1;
+        }
+        k = lo;
+        while (k < hi) {
+            int p = Port.CellsAt(perm, k);
+            int pbox = RdFpAt(placed, p, RdFpBox());
+            int pgroup = RdRepeatGroupOf(boxes, model, brk, cpbase, parent, pbox);
+            if (pgroup >= 0) {
+                int first = Port.CellsAt(st, fat + pgroup);
+                if (page == first) {
+                    int last = Port.CellsAt(st, tat + pbox);
+                    if (last < 0) {
+                        Port.CellsSet(st, hat + pbox, p);
+                    } else {
+                        Port.CellsSet(st, cat + last, p);
+                    }
+                    Port.CellsSet(st, tat + pbox, p);
+                }
+                if ((first >= 0) && (Tablepage.TpRepeated(page - first) == 1)) {
+                    if (((p * RdLwStride()) + RdLwRules()) < Port.CellsLen(windows)) {
+                        count += RdTrwCopy(frags, placed, windows, st, hat, cat, p, pbox);
+                    }
+                }
+            }
+            k += 1;
+        }
+        return count;
+    }
+    public static int RdTableRepeatWindows(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells brk, Port.Cells frags, Port.Cells placed, Port.Cells windows) {
+        // Every repeated table group's copies (D1612), a page at a time
+        // (BG1b, D1637). A list whose pages fall for a box (`rd-page-order`
+        // 0) takes the whole form.
+        Port.Cells perm = Port.NewCells();
+        Port.Cells starts = Port.NewCells();
+        Port.Cells parent = Port.NewCells();
+        Port.Cells st = Port.NewCells();
+        int pg = 0;
+        int count = 0;
+        if (RdPageOrder(placed, perm, starts) == 0) {
+            return RdTableRepeatWindowsWhole(boxes, kids, model, brk, frags, placed, windows);
+        }
+        RdTrwBegin(boxes, kids, placed, parent, st);
+        while (pg < RdPageOrderPages(starts)) {
+            count += RdTableRepeatPage(boxes, model, brk, frags, placed, windows, parent, st, perm, starts, pg);
+            pg += 1;
         }
         return count;
     }
@@ -7532,20 +7731,29 @@ internal static class Round {
         Port.CellsPush(placed, Geom.GmY(li, lb, mode, Wm.WmLtr(), pw, ph, cw, ch));
         return frag;
     }
+    public static int RdFixedPage(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells fxtokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells @fixed, Port.Cells sizes, int p, int avail, int room, int mode, int dir) {
+        // BG1b (D1637): every fixed box on page `p`, appended to `placed`
+        // in box order. A page's fixed boxes read nothing of another page:
+        // the state carried between pages is none (the static positions
+        // `rd-statics` gave the rows are the rows'). Answers the count.
+        int n = RdFxCount(@fixed);
+        int i = 0;
+        int pavail = RdPageAvail(sizes, p, avail);
+        int proom = RdPageRoom(sizes, p, room);
+        while (i < n) {
+            RdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, p, i, pavail, proom, mode, dir, 0, 0, pavail, proom);
+            i += 1;
+        }
+        return RdFpCount(placed);
+    }
     public static int RdFixedFrom(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells fxtokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells @fixed, Port.Cells sizes, int first, int pages, int avail, int room, int mode, int dir) {
         // `rd-fixed` from page `first` on: the pages an absolutely
         // positioned box added after the flow's had none yet (D1298).
+        // BG1b (D1637): a loop over `rd-fixed-page`.
         Port.CellsDrop(placed, 0);
-        int n = RdFxCount(@fixed);
         int p = first;
         while (p < pages) {
-            int i = 0;
-            int pavail = RdPageAvail(sizes, p, avail);
-            int proom = RdPageRoom(sizes, p, room);
-            while (i < n) {
-                RdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, p, i, pavail, proom, mode, dir, 0, 0, pavail, proom);
-                i += 1;
-            }
+            RdFixedPage(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, sizes, p, avail, room, mode, dir);
             p += 1;
         }
         return RdFpCount(placed);
@@ -7819,19 +8027,11 @@ internal static class Round {
         }
         return -1;
     }
-    public static int RdAbsolute(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir) {
-        // Every absolutely positioned box, placed once. Answers how many
-        // placements there are, which is one per box -- where `rd-fixed`
-        // answers one per (page, box).
-        // 
-        // `parents` IS SCRATCH THIS FILLS, not an input: the parent index is
-        // derived from the box tree (D740) and deriving it here means a caller
-        // cannot hand over one that disagrees with `boxes`.
-        Port.CellsDrop(placed, 0);
-        Positioned.PoParents(boxes, kids, parents);
-        int n = RdFxCount(abs);
-        int i = 0;
-        while (i < n) {
+    public static int RdAbsoluteRange(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir, int from, int upto) {
+        // `rd-absolute`'s rows `from` to `upto`, appended to `placed` in
+        // row order (BG1b, D1637); `parents` is `po-parents`' index.
+        int i = from;
+        while (i < upto) {
             int box = RdFxAt(abs, i, RdFxBox());
             int cb = Positioned.PoContainer(parents, posn, box);
             int wide = avail;
@@ -7908,6 +8108,207 @@ internal static class Round {
             i += 1;
         }
         return RdFpCount(placed);
+    }
+    public static int RdAbsolute(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir) {
+        // Every absolutely positioned box, placed once. Answers how many
+        // placements there are, which is one per box -- where `rd-fixed`
+        // answers one per (page, box).
+        // 
+        // `parents` IS SCRATCH THIS FILLS, not an input: the parent index is
+        // derived from the box tree (D740) and deriving it here means a caller
+        // cannot hand over one that disagrees with `boxes`.
+        Port.CellsDrop(placed, 0);
+        Positioned.PoParents(boxes, kids, parents);
+        int n = RdFxCount(abs);
+        return RdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, 0, n);
+    }
+    public static int RdOofSource(Port.Cells state, int nbx, int pages, Port.Cells src) {
+        // Per box, the flow page by which layout has reached it in tree
+        // order: the latest first page of a box before it, or the first page
+        // of the first in-flow box after it, whichever is later; the last
+        // page when no in-flow box follows.
+        Port.CellsDrop(src, 0);
+        Port.CellsFill(src, nbx, 0);
+        int b = 0;
+        int pre = 0;
+        int nxt = pages - 1;
+        while (b < nbx) {
+            Port.CellsSet(src, b, pre);
+            int pg = RdPageOf(state, b);
+            if (pg > pre) {
+                pre = pg;
+            }
+            b += 1;
+        }
+        if (nxt < 0) {
+            nxt = 0;
+        }
+        b = nbx - 1;
+        while (b >= 0) {
+            if (nxt > Port.CellsAt(src, b)) {
+                Port.CellsSet(src, b, nxt);
+            }
+            int pg = RdPageOf(state, b);
+            if (pg >= 0) {
+                nxt = pg;
+            }
+            b -= 1;
+        }
+        return nbx;
+    }
+    public static int RdLastPages(Port.Cells flow, int nbx, Port.Cells lastp) {
+        // Per box, the last page the flow placed it on, or -1.
+        Port.CellsDrop(lastp, 0);
+        Port.CellsFill(lastp, nbx, -1);
+        int n = RdFpCount(flow);
+        int i = 0;
+        while (i < n) {
+            int bx = RdFpAt(flow, i, RdFpBox());
+            int pg = RdFpAt(flow, i, RdFpPage());
+            if ((bx >= 0) && (bx < nbx)) {
+                if (pg > Port.CellsAt(lastp, bx)) {
+                    Port.CellsSet(lastp, bx, pg);
+                }
+            }
+            i += 1;
+        }
+        return nbx;
+    }
+    public static int RdAbsDeps(Port.Cells boxes, Port.Cells state, Port.Cells flow, Port.Cells abs, Port.Cells posn, Port.Cells parents, int pages, Port.Cells deps, Port.Cells depof) {
+        // Each absolute row's dependency page, in `deps` (a row each), and
+        // in `depof` by box (-1 for a box with none). A containing block
+        // the flow never placed that is not itself absolute (an inline one,
+        // D1447, whose rectangle is its line pieces') is final only at the
+        // last page. Answers the latest.
+        int nbx = Boxtree.BxCount(boxes);
+        int n = RdFxCount(abs);
+        Port.Cells src = Port.NewCells();
+        Port.Cells lastp = Port.NewCells();
+        int i = 0;
+        int worst = 0;
+        RdOofSource(state, nbx, pages, src);
+        RdLastPages(flow, nbx, lastp);
+        Port.CellsDrop(deps, 0);
+        Port.CellsDrop(depof, 0);
+        Port.CellsFill(depof, nbx, -1);
+        while (i < n) {
+            int box = RdFxAt(abs, i, RdFxBox());
+            int cb = Positioned.PoContainer(parents, posn, box);
+            int d = 0;
+            if ((box >= 0) && (box < nbx)) {
+                d = Port.CellsAt(src, box);
+            }
+            if (cb >= 0) {
+                int lp = Port.CellsAt(lastp, cb);
+                int od = Port.CellsAt(depof, cb);
+                if (lp >= 0) {
+                    if (lp > d) {
+                        d = lp;
+                    }
+                } else if (od >= 0) {
+                    if (od > d) {
+                        d = od;
+                    }
+                } else if ((pages - 1) > d) {
+                    d = pages - 1;
+                }
+            }
+            Port.CellsPush(deps, d);
+            if ((box >= 0) && (box < nbx)) {
+                Port.CellsSet(depof, box, d);
+            }
+            if (d > worst) {
+                worst = d;
+            }
+            i += 1;
+        }
+        return worst;
+    }
+    public static int RdAbsolutePaged(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir, int pages, Port.Cells depof) {
+        // `rd-absolute` a flow page at a time (BG1b, D1637): at page r the
+        // rows whose running dependency is r. `depof` comes back with each
+        // box's dependency page, for the lag.
+        Port.CellsDrop(placed, 0);
+        Positioned.PoParents(boxes, kids, parents);
+        Port.Cells deps = Port.NewCells();
+        int n = RdFxCount(abs);
+        int run = 0;
+        int i = 0;
+        int at = 0;
+        int r = 0;
+        RdAbsDeps(boxes, state, flow, abs, posn, parents, pages, deps, depof);
+        // The running maximum, in place.
+        while (i < n) {
+            if (Port.CellsAt(deps, i) > run) {
+                run = Port.CellsAt(deps, i);
+            }
+            Port.CellsSet(deps, i, run);
+            i += 1;
+        }
+        while (at < n) {
+            int upto = at;
+            while ((upto < n) && (Port.CellsAt(deps, upto) <= r)) {
+                upto += 1;
+            }
+            if (upto > at) {
+                RdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, at, upto);
+            }
+            at = upto;
+            r += 1;
+        }
+        return RdFpCount(placed);
+    }
+    internal static int RdFxAxisAuto(Port.Cells rows, int i, int a, int ap, int b, int bp) {
+        if ((RdFxAt(rows, i, a) == Positioned.PoAuto()) && (Sizing.SzIsAuto(RdFxAt(rows, i, ap)) == 1)) {
+            if ((RdFxAt(rows, i, b) == Positioned.PoAuto()) && (Sizing.SzIsAuto(RdFxAt(rows, i, bp)) == 1)) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int RdFixedLag(Port.Cells boxes, Port.Cells state, Port.Cells @fixed, int pages) {
+        // The worst lag of the fixed boxes: a box that uses its static
+        // position on an axis paints on the first page with what the flow
+        // decided at its place in tree order.
+        int nbx = Boxtree.BxCount(boxes);
+        int n = RdFxCount(@fixed);
+        Port.Cells src = Port.NewCells();
+        int i = 0;
+        int worst = 0;
+        if (n == 0) {
+            return 0;
+        }
+        RdOofSource(state, nbx, pages, src);
+        while (i < n) {
+            int box = RdFxAt(@fixed, i, RdFxBox());
+            if ((box >= 0) && (box < nbx)) {
+                if ((RdFxAxisAuto(@fixed, i, RdFxInlineStart(), RdFxInlineStartPct(), RdFxInlineEnd(), RdFxInlineEndPct()) == 1) || (RdFxAxisAuto(@fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), RdFxBlockEnd(), RdFxBlockEndPct()) == 1)) {
+                    if (Port.CellsAt(src, box) > worst) {
+                        worst = Port.CellsAt(src, box);
+                    }
+                }
+            }
+            i += 1;
+        }
+        return worst;
+    }
+    public static int RdAbsLag(Port.Cells oof, Port.Cells depof) {
+        // The worst lag of the absolute boxes' placements in `oof`: each
+        // box's dependency page less the page it paints on.
+        int n = RdFpCount(oof);
+        int i = 0;
+        int worst = 0;
+        while (i < n) {
+            int bx = RdFpAt(oof, i, RdFpBox());
+            if ((bx >= 0) && (bx < Port.CellsLen(depof))) {
+                int lag = Port.CellsAt(depof, bx) - RdFpAt(oof, i, RdFpPage());
+                if (lag > worst) {
+                    worst = lag;
+                }
+            }
+            i += 1;
+        }
+        return worst;
     }
     internal static int RdAbsCap() {
         return 4096;

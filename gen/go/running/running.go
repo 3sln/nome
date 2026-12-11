@@ -229,15 +229,13 @@ func RnSorted(tab *port.Cells, from int32, n int32) int32 {
 	return 1
 }
 
-func RnOfSorted(tab *port.Cells, from int32, n int32, page int32, which int32) int32 {
+func RnOfBounds(tab *port.Cells, from int32, lo int32, hi int32, which int32) int32 {
 	tabV := tab.V
-	// `rn-of` over a table `rn-sorted` accepts, the same answer: the
-	// rows before page `p` are those before `rn-upper p-1` (`lo`), those
-	// on it run to `rn-upper p` (`hi`). The exit value is the last row
-	// up to `hi`, the entry the last before `lo`; the page's first
-	// assignment, and whether it leads, are row `lo`'s.
-	var lo int32 = rnUpper(tab, from, n, page-1)
-	var hi int32 = rnUpper(tab, from, n, page)
+	// `rn-of` given where page `p`'s rows start (`lo`, the first row
+	// past page p-1) and end (`hi`, the first past p) in a table
+	// `rn-sorted` accepts. The exit value is the last row up to `hi`,
+	// the entry the last before `lo`; the page's first assignment, and
+	// whether it leads, are row `lo`'s.
 	var entry int32 = RnNone()
 	var exit int32 = RnNone()
 	if lo > 0 {
@@ -267,6 +265,60 @@ func RnOfSorted(tab *port.Cells, from int32, n int32, page int32, which int32) i
 		return tabV[(from+(lo*RnStride()))+2]
 	}
 	return entry
+}
+
+func RnOfSorted(tab *port.Cells, from int32, n int32, page int32, which int32) int32 {
+	// `rn-of` over a table `rn-sorted` accepts, the same answer: the
+	// rows before page `p` are those before `rn-upper p-1` (`lo`), those
+	// on it run to `rn-upper p` (`hi`).
+	var lo int32 = rnUpper(tab, from, n, page-1)
+	var hi int32 = rnUpper(tab, from, n, page)
+	return RnOfBounds(tab, from, lo, hi, which)
+}
+
+func RnBgOracle() int32 {
+	return 0
+}
+
+func RnCursorBegin(cur *port.Cells, groups int32) int32 {
+	port.CellsDrop(cur, 0)
+	var g int32 = 0
+	for g < groups {
+		port.CellsPush(cur, -1)
+		port.CellsPush(cur, 0)
+		port.CellsPush(cur, 0)
+		g += 1
+	}
+	return groups
+}
+
+func RnOfCursor(tab *port.Cells, from int32, n int32, cur *port.Cells, at int32, page int32, which int32) int32 {
+	tabV := tab.V
+	curV := cur.V
+	if page < curV[at] {
+		return RnOfSorted(tab, from, n, page, which)
+	}
+	var lo int32 = curV[at+1]
+	var hi int32 = curV[at+2]
+	for (lo < n) && (tabV[from+(lo*RnStride())] <= (page - 1)) {
+		lo += 1
+	}
+	if hi < lo {
+		hi = lo
+	}
+	for (hi < n) && (tabV[from+(hi*RnStride())] <= page) {
+		hi += 1
+	}
+	curV[at] = page
+	curV[at+1] = lo
+	curV[at+2] = hi
+	var got int32 = RnOfBounds(tab, from, lo, hi, which)
+	if RnBgOracle() == 1 {
+		if got != RnOfSorted(tab, from, n, page, which) {
+			panic("BG1b oracle: a page-carried running/string pick differs")
+		}
+	}
+	return got
 }
 
 func Probe(table *port.Cells) int32 {

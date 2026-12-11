@@ -1,0 +1,191 @@
+;; BG1b (D1637): the passes after the projection loop, a page at a time.
+;;
+;; `pj-run` (kin/projloop.kin) runs the post-loop passes page by page, each
+;; carrying its state from one page to the next, and an oracle build
+;; (`rn-bg-oracle` 1) checks every one against its whole-document form on
+;; real documents. These laws hold the pieces the page forms are made of to
+;; definitions written out here the slow way:
+;;
+;; - a page-carried pick of a running element or named string
+;;   (`rn-of-cursor`) is `rn-of`'s answer -- the filter over every
+;;   assignment -- on every page, for every keyword, asked in page order,
+;;   and still when a page before the last one asked comes back;
+;; - `rd-page-order` gives each page's placements in row order, and says
+;;   when a box's pages fall along its rows (the deterministic fallback);
+;; - an out-of-flow box's source page (`rd-oof-source`) is the latest page of
+;;   a box before it or the page of the first in-flow box after it;
+;; - the lag: how far back an absolute box or an assignment paints.
+(ns nome.bgpagetest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set]]
+            [nome.running :refer [rn-of rn-of-cursor rn-cursor-begin rn-stride]]
+            [nome.round :refer [rd-page-order rd-page-order-pages rd-oof-source rd-abs-lag]]
+            [nome.margin :refer [mg-table-lag]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != and or quot rem]]))
+
+(defn ^I32 next-rand [^I32 x]
+  (return (rem (+ (* x 75) 74) 65537)))
+
+(defn ^I32 table-of [^:mut ^Cells tab ^I32 seed ^I32 n]
+  (comment "`n` assignment rows whose pages never fall: each a step of 0, 1")
+  (comment "or 2 pages from the last, leads 0 or 1, value 100 + its row.")
+  (cells-drop tab 0)
+  (let [^:mut ^I32 x seed ^:mut ^I32 page 0 ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set x (next-rand x))
+          (set page (+ page (rem x 3)))
+          (set x (next-rand x))
+          (cells-push tab page)
+          (cells-push tab (rem x 2))
+          (cells-push tab (+ 100 i))
+          (set i (+ i 1))))
+    (return page)))
+
+(deftest test-a-page-carried-pick-is-the-filtered-pick-on-every-page
+  (let [^Cells tab (new-cells) ^Cells cur (new-cells)
+        ^:mut ^I32 seed 1 ^:mut ^I32 asked 0 ^:mut ^I32 wrong 0]
+    (while (<= seed 12)
+      (let [^I32 n (rem (* seed 7) 13)
+            ^I32 last (table-of tab seed n)
+            ^:mut ^I32 which 0]
+        (while (<= which 3)
+          (let [^:mut ^I32 page -1]
+            (rn-cursor-begin cur 1)
+            (while (<= page (+ last 2))
+              (do (if (!= (rn-of-cursor tab 0 n cur 0 page which) (rn-of tab page which))
+                    (set wrong (+ wrong 1)))
+                  (set asked (+ asked 1))
+                  (set page (+ page 1))))
+            (comment "AND A PAGE BEFORE THE LAST ONE ASKED: the searches answer it.")
+            (if (!= (rn-of-cursor tab 0 n cur 0 0 which) (rn-of tab 0 which))
+              (set wrong (+ wrong 1)))
+            (set which (+ which 1))))
+        (set seed (+ seed 1))))
+    (assert-eq wrong 0 "every page, every keyword, the filter's answer")
+    (assert-that (> asked 200) "over enough pages to mean it")))
+
+(deftest test-a-cursor-skips-pages-with-no-ask-between
+  (comment "Pages 0, 0, 2, 5 (row values 100..103), asked on pages 1 and 5 only:")
+  (comment "the cursor must cross rows on pages it was never asked about.")
+  (let [^Cells tab (new-cells) ^Cells cur (new-cells)]
+    (cells-push tab 0) (cells-push tab 1) (cells-push tab 100)
+    (cells-push tab 0) (cells-push tab 0) (cells-push tab 101)
+    (cells-push tab 2) (cells-push tab 1) (cells-push tab 102)
+    (cells-push tab 5) (cells-push tab 0) (cells-push tab 103)
+    (rn-cursor-begin cur 1)
+    (assert-eq (rn-of-cursor tab 0 4 cur 0 1 0) 101 "page 1 assigns nothing: the entry, row 1")
+    (assert-eq (rn-of-cursor tab 0 4 cur 0 5 0) 103 "page 5's own first")
+    (assert-eq (rn-of-cursor tab 0 4 cur 0 5 3) -1 "first-except on the page that assigns")
+    (assert-eq (rn-of-cursor tab 0 4 cur 0 6 2) 103 "the exit carries on")))
+
+(defn ^I32 placements [^:mut ^Cells placed ^I32 seed ^I32 n]
+  (comment "`n` placements of boxes 0-6 whose pages never fall per box: each")
+  (comment "box's page is its last plus 0 or 1, the row's box at random.")
+  (cells-drop placed 0)
+  (let [^Cells at (new-cells) ^:mut ^I32 x seed ^:mut ^I32 i 0 ^:mut ^I32 b 0]
+    (while (< b 7) (do (cells-push at 0) (set b (+ b 1))))
+    (while (< i n)
+      (do (set x (next-rand x))
+          (let [^I32 box (rem x 7)]
+            (set x (next-rand x))
+            (cells-set at box (+ (cells-at at box) (rem x 2)))
+            (cells-push placed (cells-at at box))
+            (cells-push placed box)
+            (cells-push placed i)
+            (cells-push placed 0)
+            (cells-push placed 0))
+          (set i (+ i 1))))
+    (return n)))
+
+(deftest test-each-page-s-placements-in-row-order
+  (let [^Cells placed (new-cells) ^Cells perm (new-cells) ^Cells starts (new-cells)
+        ^:mut ^I32 seed 3 ^:mut ^I32 wrong 0 ^:mut ^I32 seen 0]
+    (while (< seed 40)
+      (let [^I32 n (placements placed seed (rem seed 23))]
+        (assert-eq (rd-page-order placed perm starts) 1 "no box's pages fall")
+        (comment "Page p's rows, found the slow way, are its run in `perm`.")
+        (let [^:mut ^I32 p 0 ^:mut ^I32 k 0]
+          (while (< p (rd-page-order-pages starts))
+            (let [^:mut ^I32 i 0]
+              (if (!= (cells-at starts p) k) (set wrong (+ wrong 1)))
+              (while (< i n)
+                (do (if (== (cells-at placed (* i 5)) p)
+                      (do (if (!= (cells-at perm k) i) (set wrong (+ wrong 1)))
+                          (set k (+ k 1))
+                          (set seen (+ seen 1))))
+                    (set i (+ i 1))))
+              (set p (+ p 1))))
+          (if (!= k n) (set wrong (+ wrong 1)))
+          (let [^I32 np (rd-page-order-pages starts)]
+            (if (!= (cells-at starts np) n) (set wrong (+ wrong 1))))))
+      (set seed (+ seed 1)))
+    (assert-eq wrong 0 "every page's rows, in row order")
+    (assert-that (> seen 100) "over enough rows to mean it")
+    (comment "A BOX WHOSE PAGE FALLS: box 2 on page 3, then on page 1.")
+    (cells-drop placed 0)
+    (cells-push placed 0) (cells-push placed 1) (cells-push placed 0) (cells-push placed 0) (cells-push placed 0)
+    (cells-push placed 3) (cells-push placed 2) (cells-push placed 1) (cells-push placed 0) (cells-push placed 0)
+    (cells-push placed 1) (cells-push placed 2) (cells-push placed 2) (cells-push placed 0) (cells-push placed 0)
+    (assert-eq (rd-page-order placed perm starts) 0 "falls: visit in row order")
+    (cells-set placed 10 4)
+    (assert-eq (rd-page-order placed perm starts) 1 "and once it does not")
+    (assert-eq (cells-at perm 2) 2 "page 4's row last")))
+
+(deftest test-an-out-of-flow-box-s-source-page
+  (let [^Cells state (new-cells) ^Cells src (new-cells)
+        ^:mut ^I32 seed 5 ^:mut ^I32 wrong 0]
+    (while (< seed 30)
+      (let [^I32 nbx (+ 1 (rem seed 11)) ^:mut ^I32 x seed ^:mut ^I32 b 0 ^:mut ^I32 page 0]
+        (cells-drop state 0)
+        (comment "First pages that never fall, -1 (out of flow) for one box in three.")
+        (while (< b nbx)
+          (do (set x (next-rand x))
+              (set page (+ page (rem x 2)))
+              (if (== (rem x 3) 0) (cells-push state -1) (cells-push state page))
+              (set b (+ b 1))))
+        (rd-oof-source state nbx 9 src)
+        (set b 0)
+        (while (< b nbx)
+          (let [^:mut ^I32 want 0 ^:mut ^I32 j 0 ^:mut ^I32 after -1]
+            (while (< j b)
+              (do (if (> (cells-at state j) want) (set want (cells-at state j)))
+                  (set j (+ j 1))))
+            (set j (+ b 1))
+            (while (and (< j nbx) (< after 0))
+              (do (if (>= (cells-at state j) 0) (set after (cells-at state j)))
+                  (set j (+ j 1))))
+            (if (< after 0) (set after 8))
+            (if (> after want) (set want after))
+            (if (!= (cells-at src b) want) (set wrong (+ wrong 1)))
+            (set b (+ b 1)))))
+      (set seed (+ seed 1)))
+    (assert-eq wrong 0 "the later of the boxes before and the first after")))
+
+(deftest test-the-lag-is-how-far-back-a-box-paints
+  (let [^Cells oof (new-cells) ^Cells depof (new-cells)]
+    (comment "Boxes 0-3 depend on pages 5, 2, 7, 0.")
+    (cells-push depof 5) (cells-push depof 2) (cells-push depof 7) (cells-push depof 0)
+    (comment "Box 1 paints on its own page, box 3 forward on page 4.")
+    (cells-push oof 2) (cells-push oof 1) (cells-push oof 0) (cells-push oof 0) (cells-push oof 0)
+    (cells-push oof 4) (cells-push oof 3) (cells-push oof 0) (cells-push oof 0) (cells-push oof 0)
+    (assert-eq (rd-abs-lag oof depof) 0 "nothing paints back")
+    (comment "Box 0 on page 1: four pages back; box 2 on page 6: one.")
+    (cells-push oof 1) (cells-push oof 0) (cells-push oof 0) (cells-push oof 0) (cells-push oof 0)
+    (cells-push oof 6) (cells-push oof 2) (cells-push oof 0) (cells-push oof 0) (cells-push oof 0)
+    (assert-eq (rd-abs-lag oof depof) 4 "the worst of them")))
+
+(deftest test-an-assignment-that-falls-back-is-a-lag
+  (let [^Cells rows (new-cells)]
+    (comment "Five cells a row (`run`'s shape), the page at field 1: pages")
+    (comment "0, 0, 3, 1, 4, -1 (not placed), 1.")
+    (cells-push rows 0) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0)
+    (cells-push rows 0) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0)
+    (cells-push rows 0) (cells-push rows 3) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0)
+    (assert-eq (mg-table-lag rows 5) 0 "in page order")
+    (cells-push rows 0) (cells-push rows 1) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0)
+    (cells-push rows 0) (cells-push rows 4) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0)
+    (cells-push rows 0) (cells-push rows -1) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0)
+    (cells-push rows 0) (cells-push rows 1) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0)
+    (assert-eq (mg-table-lag rows 5) 3 "page 1 after page 4; an unplaced row is none")))

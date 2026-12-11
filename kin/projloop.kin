@@ -87,7 +87,10 @@
                                 rd-table-repeat-windows rd-column-rules rd-place-atomics rd-place-atomics-from rd-place-atomics-wm rd-fp-count rd-abs-pages rd-statics-later rd-fixed-from
                                 rd-inline-blocks rd-inline-blocks-from rd-statics rd-fixed rd-place-out
                                 rd-place-out rd-absolute rd-rel-percent
-                                rd-place-shift rd-progression rd-projection-progression]]
+                                rd-place-shift rd-progression rd-projection-progression
+                                rd-line-windows-whole rd-table-repeat-windows-whole
+                                rd-absolute-paged rd-abs-lag rd-fixed-lag]]
+            [nome.running :refer [rn-bg-oracle]]
             [nome.margin :refer [mg-page-sheeting mg-page-bg-images mg-page-backgrounds mg-page-borders mg-pass mg-page-counters mg-page-counters-frames mg-footnote-resets
                                  mg-page-counter-values]]
             [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end
@@ -103,7 +106,7 @@
             [nome.wm :refer [wm-vertical]]
             [nome.textpass :refer [tp-text-pass-inc tp-text-pass-inc-changes tp-refit tp-refit-in tp-refit-can tp-pack-text tp-plain-clusters tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
-            [kin.lang :refer [defn return let set while if do comment quot
+            [kin.lang :refer [defn return let set while if do comment quot panic
                               + - * < > <= >= == != and or]]))
 
 ;; ------------------------------------------------------------- the answer
@@ -1250,6 +1253,59 @@
     (fg-raw-dense praw dense)
     (return (in-fill-c boxes kids facts dense intr t rows root))))
 
+(defn ^I32 pj-lag-max [^:mut ^Cells lag ^I32 v]
+  (if (== (cells-len lag) 0) (cells-push lag 0))
+  (if (> v (cells-at lag 0)) (cells-set lag 0 v))
+  (return (cells-at lag 0)))
+
+;; BG1b (D1637): A STREAMING EMITTER HOLDS BACK THIS MANY PAGES behind the
+;; flow: a page is final once the flow is final this many pages past it. A
+;; document whose out-of-flow boxes, running elements or named strings reach
+;; further back (`pj-layout-lag`) is not streamed; its pages are held to the
+;; end, as every document's are today -- the same bytes either way.
+(defn ^:pub ^I32 pj-lag-window [] (return 64))
+
+(defn ^:pub ^I32 pj-layout-lag [^Cells info]
+  (return (pj-layout-work info 2)))
+
+(defn ^:pub ^I32 pj-layout-streamable [^Cells info]
+  (return (pj-layout-work info 3)))
+
+(defn ^I32 pj-cells-copy [^:mut ^Cells to ^Cells from]
+  (cells-drop to 0)
+  (cells-append to from 0 (cells-len from))
+  (return (cells-len to)))
+
+(defn ^I32 pj-abs-oracle [^Cells frags ^Cells links ^Cells results ^Cells struts
+                          ^Cells kidbuf ^Cells oftok ^Cells cands ^Cells poi ^Cells pob
+                          ^Cells boxes ^Cells kids ^Cells facts ^Cells model ^Cells flts
+                          ^Cells brk ^Cells lines ^Cells intr ^Cells heights ^Cells abs
+                          ^Cells posn ^Cells state ^Cells flow ^Cells icb
+                          ^I32 inline ^I32 room ^I32 mode ^I32 dir ^I32 used]
+  (comment "BG1b (D1637), oracle builds only: `rd-absolute` whole and")
+  (comment "`rd-absolute-paged` on copies of every arena either writes, the")
+  (comment "placements and the fragments they append compared.")
+  (let [^Cells f1 (new-cells) ^Cells l1 (new-cells) ^Cells r1 (new-cells) ^Cells s1 (new-cells)
+        ^Cells k1 (new-cells) ^Cells t1 (new-cells) ^Cells c1 (new-cells) ^Cells i1 (new-cells)
+        ^Cells b1 (new-cells) ^Cells fl1 (new-cells) ^Cells o1 (new-cells)
+        ^Cells f2 (new-cells) ^Cells l2 (new-cells) ^Cells r2 (new-cells) ^Cells s2 (new-cells)
+        ^Cells k2 (new-cells) ^Cells t2 (new-cells) ^Cells c2 (new-cells) ^Cells i2 (new-cells)
+        ^Cells b2 (new-cells) ^Cells fl2 (new-cells) ^Cells o2 (new-cells)]
+    (pj-cells-copy f1 frags) (pj-cells-copy l1 links) (pj-cells-copy r1 results)
+    (pj-cells-copy s1 struts) (pj-cells-copy k1 kidbuf) (pj-cells-copy t1 oftok)
+    (pj-cells-copy c1 cands) (pj-cells-copy i1 poi) (pj-cells-copy b1 pob) (pj-cells-copy fl1 flts)
+    (pj-cells-copy f2 frags) (pj-cells-copy l2 links) (pj-cells-copy r2 results)
+    (pj-cells-copy s2 struts) (pj-cells-copy k2 kidbuf) (pj-cells-copy t2 oftok)
+    (pj-cells-copy c2 cands) (pj-cells-copy i2 poi) (pj-cells-copy b2 pob) (pj-cells-copy fl2 flts)
+    (rd-absolute f1 l1 r1 s1 k1 o1 t1 c1 i1 b1 (new-cells) boxes kids facts model fl1 brk
+                 lines intr heights abs posn state flow icb inline room mode dir)
+    (rd-absolute-paged f2 l2 r2 s2 k2 o2 t2 c2 i2 b2 (new-cells) boxes kids facts model fl2 brk
+                       lines intr heights abs posn state flow icb inline room mode dir
+                       used (new-cells))
+    (if (or (== (pj-cells-same o1 o2) 0) (or (== (pj-cells-same f1 f2) 0) (== (pj-cells-same l1 l2) 0)))
+      (panic "BG1b oracle: the page-incremental absolute boxes differ")))
+  (return 0))
+
 (defn ^I32 pj-run [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                              ^Cells sizes ^Cells lens ^Cells wmd ^Cells imgs
@@ -1341,6 +1397,7 @@
         ^Cells prior-frags (new-cells) ^Cells prior-links (new-cells)
         ^Cells prior-results (new-cells) ^Cells prior-roots (new-cells)
         ^Cells layout-work (new-cells)
+        ^Cells bglag (new-cells)
         ^Cells round-intr (new-cells)
         ^Cells intr-parents (new-cells)
         ^Cells intr-dirty (new-cells)
@@ -1766,7 +1823,12 @@
       (let [^I32 window-prog (rd-projection-progression brk broot mode dir)]
         (fg-windows boxes kids facts praw model pframes placed frags lines heights brk track-intr gridcols tracks tables
                     pinsets window-prog broot inline mode dir windows))
-      (rd-line-windows frags placed lines heights model brk (new-cells) windows))
+      (do (rd-line-windows frags placed lines heights model brk (new-cells) windows)
+          (if (== (rn-bg-oracle) 1)
+            (let [^Cells w2 (new-cells)]
+              (rd-line-windows-whole frags placed lines heights model brk (new-cells) w2)
+              (if (== (pj-cells-same windows w2) 0)
+                (panic "BG1b oracle: the page-incremental line windows differ"))))))
     (rd-column-rules frags links facts model brk placed windows)
     (rd-place-atomics-wm frags placed atomics boxes model windows 0 wmd)
     (let [^I32 ib-start (rd-fp-count placed)]
@@ -1795,7 +1857,8 @@
               ^Cells oftok (new-cells)
               ^Cells poi (new-cells)
               ^Cells pob (new-cells)
-              ^I32 used (cells-len pagefrags) ^I32 oof-start (rd-fp-count placed)]
+              ^I32 used (cells-len pagefrags) ^I32 oof-start (rd-fp-count placed)
+              ^Cells depof (new-cells)]
           (rd-statics frags links boxes kids model posn lines heights facts
                       (new-cells) fixed 0 mode)
           (rd-fixed frags links results struts kidbuf oof oftok cands poi pob
@@ -1814,9 +1877,16 @@
             (if (> (cells-len abs) 0)
               (ir-cb-rects tstat boxes t rows model frags placed windows mode
                            (gm-width inline first-room mode) icb))
-            (rd-absolute frags links results struts kidbuf oof oftok cands poi
-                         pob (new-cells) boxes kids facts model flts brk lines
-                         intr heights abs posn out placed icb inline first-room mode dir))
+            (comment "BG1b (D1637): a flow page at a time, by each box's")
+            (comment "dependency page (`rd-absolute-paged`); `depof` keeps it.")
+            (if (== (rn-bg-oracle) 1)
+              (pj-abs-oracle frags links results struts kidbuf oftok cands poi pob
+                             boxes kids facts model flts brk lines intr heights abs
+                             posn out placed icb inline first-room mode dir used))
+            (rd-absolute-paged frags links results struts kidbuf oof oftok cands poi
+                               pob (new-cells) boxes kids facts model flts brk lines
+                               intr heights abs posn out placed icb inline first-room mode dir
+                               used depof))
           (comment "B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL")
           (comment "CONTAINING BLOCK REACHES, made blank after the flow's, with the")
           (comment "fixed boxes on them. D1430: on the named-page and footnote path")
@@ -1831,6 +1901,9 @@
                                      model flts brk lines intr heights abs posn
                                      oclip psizes out placed inline first-room next-room
                                      mode dir))
+            (comment "BG1b (D1637): how far back the out-of-flow boxes paint.")
+            (pj-lag-max bglag (rd-abs-lag oof depof))
+            (pj-lag-max bglag (rd-fixed-lag boxes out fixed used))
             (rd-place-out frags links oof placed)
             (if (> reach used)
               (do (if (== flow 1)
@@ -1862,7 +1935,15 @@
     (bm-complete-fragment-edges model facts frags mode)
     (comment "D1541: a box sliced over fragmentainers is drawn unbroken and cut.")
     (ir-block-strips boxes kids model brk t rows frags placed)
-    (if (> tables 0) (rd-table-repeat-windows boxes kids model brk frags placed windows))
+    (if (> tables 0)
+      (let [^Cells w3 (new-cells)]
+        (if (== (rn-bg-oracle) 1)
+          (do (cells-append w3 windows 0 (cells-len windows))
+              (rd-table-repeat-windows-whole boxes kids model brk frags placed w3)))
+        (rd-table-repeat-windows boxes kids model brk frags placed windows)
+        (if (== (rn-bg-oracle) 1)
+          (if (== (pj-cells-same windows w3) 0)
+            (panic "BG1b oracle: the page-incremental table repeat windows differ")))))
     (let [^:mut ^I32 u 0]
       (while (< u (cells-len funi))
         (do (cells-push uni (cells-at funi u)) (set u (+ u 1)))))
@@ -1874,13 +1955,15 @@
     (comment "declaration texts, `geo` the page geometry rows.")
     (comment "THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which")
     (comment "every reader of a page's geometry already holds (`ep-page-tape`).")
-    (let [^Cells mtape (new-cells) ^Cells psheet (new-cells) ^Cells mkeys (new-cells)]
+    (let [^Cells mtape (new-cells) ^Cells psheet (new-cells) ^Cells mkeys (new-cells)
+          ^Cells mlag (new-cells)]
       (fpd-frame-view geo pframes pview)
       (mg-pass cpg cdt cdx cdb pview (new-cells) (new-cells) boxes kids nodes attrs
                text pgen pimg imgs gcx out sizes lens t rows faces fdesc
                fspan uni mtape relem (cells-len pagefrags) mode dir
                (rd-projection-progression brk broot mode dir) root vw vh cimg mkeys
-               tsparse)
+               tsparse mlag)
+      (pj-lag-max bglag (cells-at mlag 0))
       (cells-drop geo (* 3 (pcx-geo-stride)))
       (comment "P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),")
       (comment "first, because the page background's painting area IS the")
@@ -2006,6 +2089,12 @@
             (set metric (+ metric 2))))
       (cells-push info laid)
       (cells-push info copied))
+    (comment "BG1b (D1637): the paint-back lag, and whether it is within the")
+    (comment "window a streaming emitter holds (`pj-lag-window`).")
+    (let [^:mut ^I32 lag 0]
+      (if (> (cells-len bglag) 0) (set lag (cells-at bglag 0)))
+      (cells-push info lag)
+      (if (<= lag (pj-lag-window)) (cells-push info 1) (cells-push info 0)))
     (return (cells-len pagefrags))))
 
 (defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^:mut ^Cells nodes

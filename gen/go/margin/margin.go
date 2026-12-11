@@ -1329,8 +1329,9 @@ func MgNameGroups(rows *port.Cells, stride int32, names *port.Cells, byrow int32
 	return port.CellsAt(gx, 0)
 }
 
-func mgGroupPick(b []byte, toks *port.Cells, a int32, names *port.Cells, gx *port.Cells, page int32, which int32) int32 {
+func mgGroupPick(b []byte, toks *port.Cells, a int32, names *port.Cells, gx *port.Cells, gc *port.Cells, page int32, which int32) int32 {
 	gxV := gx.V
+	gcV := gc.V
 	// `rn-of`'s pick among the rows named by ident token `a`, through
 	// `mg-name-groups`' `gx`: `rn-none` for a name no row has, -2 for a
 	// group whose pages fall, which the caller filters as before.
@@ -1342,6 +1343,11 @@ func mgGroupPick(b []byte, toks *port.Cells, a int32, names *port.Cells, gx *por
 			if gxV[head+3] == 0 {
 				return -2
 			}
+			// BG1b (D1637): page-carried, through group `g`'s cursor in
+			// `gc` (`rn-cursor-begin`), when the pass keeps one.
+			if int32(len(gcV)) > 0 {
+				return running.RnOfCursor(gx, gxV[head+4], gxV[head+2], gc, g*3, page, which)
+			}
 			return running.RnOfSorted(gx, gxV[head+4], gxV[head+2], page, which)
 		}
 		g += 1
@@ -1349,7 +1355,7 @@ func mgGroupPick(b []byte, toks *port.Cells, a int32, names *port.Cells, gx *por
 	return running.RnNone()
 }
 
-func MgElementOfIn(b []byte, toks *port.Cells, t int32, page int32, run *port.Cells, rnames *port.Cells, rx *port.Cells) int32 {
+func MgElementOfIn(b []byte, toks *port.Cells, t int32, page int32, run *port.Cells, rnames *port.Cells, rx *port.Cells, rc *port.Cells) int32 {
 	toksV := toks.V
 	runV := run.V
 	rxV := rx.V
@@ -1384,7 +1390,7 @@ func MgElementOfIn(b []byte, toks *port.Cells, t int32, page int32, run *port.Ce
 	}
 	// `rx` is `mg-name-groups` over `run`, or empty (D1618).
 	if int32(len(rxV)) > 0 {
-		var got int32 = mgGroupPick(b, toks, a, rnames, rx, page, which)
+		var got int32 = mgGroupPick(b, toks, a, rnames, rx, rc, page, which)
 		if got != -2 {
 			return got
 		}
@@ -1406,7 +1412,7 @@ func MgElementOfIn(b []byte, toks *port.Cells, t int32, page int32, run *port.Ce
 func MgElementOf(b []byte, toks *port.Cells, t int32, page int32, run *port.Cells, rnames *port.Cells) int32 {
 	// `element(<name>, <keyword>?)` at function token `t`, for
 	// `page`: the running element's node, or `rn-none`.
-	return MgElementOfIn(b, toks, t, page, run, rnames, port.NewCells())
+	return MgElementOfIn(b, toks, t, page, run, rnames, port.NewCells(), port.NewCells())
 }
 
 func MgStrStride() int32 {
@@ -1672,7 +1678,7 @@ func mgStringRow(str *port.Cells, svals *port.Cells, pick int32, out *port.Cells
 	return cnt
 }
 
-func MgStringOfIn(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells, snames *port.Cells, svals *port.Cells, sx *port.Cells, out *port.Cells) int32 {
+func MgStringOfIn(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells, snames *port.Cells, svals *port.Cells, sx *port.Cells, sc *port.Cells, out *port.Cells) int32 {
 	toksV := toks.V
 	strV := str.V
 	sxV := sx.V
@@ -1711,7 +1717,7 @@ func MgStringOfIn(b []byte, toks *port.Cells, t int32, page int32, str *port.Cel
 	// pick is the row the filter's table would give.
 	var got int32 = -2
 	if int32(len(sxV)) > 0 {
-		got = mgGroupPick(b, toks, a, snames, sx, page, which)
+		got = mgGroupPick(b, toks, a, snames, sx, sc, page, which)
 	}
 	if got != -2 {
 		if got < 0 {
@@ -1740,7 +1746,7 @@ func MgStringOfIn(b []byte, toks *port.Cells, t int32, page int32, str *port.Cel
 func MgStringOf(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells, snames *port.Cells, svals *port.Cells, out *port.Cells) int32 {
 	// `string(<name>, <keyword>)` at function token `t`, for `page`:
 	// `mg-string-of-in` with no group index.
-	return MgStringOfIn(b, toks, t, page, str, snames, svals, port.NewCells(), out)
+	return MgStringOfIn(b, toks, t, page, str, snames, svals, port.NewCells(), port.NewCells(), out)
 }
 
 func mgCounterText(b []byte, toks *port.Cells, t int32, detail int32, page int32, total int32, pgc *port.Cells, out *port.Cells, gcx *port.Cells) int32 {
@@ -1811,7 +1817,7 @@ func mgCounterText(b []byte, toks *port.Cells, t int32, detail int32, page int32
 	return port.CellsLen(piece)
 }
 
-func MgContentIndexed(v *port.Bytes, page int32, total int32, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, elems *port.Cells, out *port.Cells, gcx *port.Cells, rx *port.Cells, sx *port.Cells) int32 {
+func MgContentIndexed(v *port.Bytes, page int32, total int32, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, elems *port.Cells, out *port.Cells, gcx *port.Cells, rx *port.Cells, sx *port.Cells, rc *port.Cells, sc *port.Cells) int32 {
 	// A margin box's `content` text resolved for one page into code
 	// points in `out`: the strings and the page counters, in order.
 	// Answers 1 when the box is GENERATED -- a value other than `none`
@@ -1845,14 +1851,14 @@ func MgContentIndexed(v *port.Bytes, page int32, total int32, pgc *port.Cells, r
 			mgCounterText(b, toks, t, contentlist.ClDetail(items, i), page, total, pgc, out, gcx)
 		}
 		if kind == contentlist.CiStringFn() {
-			MgStringOfIn(b, toks, t, page, str, snames, svals, sx, out)
+			MgStringOfIn(b, toks, t, page, str, snames, svals, sx, sc, out)
 		}
 		// AN UNKNOWN FUNCTION IS AN IMAGE to `cl-read`, and
 		// `element()` is one of those (D730).
 		if kind == contentlist.CiImage() {
 			if port.CellsAt(toks, t) == csstokens.CtFunction() {
 				if mgTokenIsCi(b, toks, t, 14, 1) == 1 {
-					var r int32 = MgElementOfIn(b, toks, t, page, run, rnames, rx)
+					var r int32 = MgElementOfIn(b, toks, t, page, run, rnames, rx, rc)
 					if r >= 0 {
 						port.CellsPush(elems, r)
 					}
@@ -1866,7 +1872,7 @@ func MgContentIndexed(v *port.Bytes, page int32, total int32, pgc *port.Cells, r
 
 func MgContentRegistry(v *port.Bytes, page int32, total int32, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, elems *port.Cells, out *port.Cells, gcx *port.Cells) int32 {
 	// `mg-content-indexed` with no group indexes.
-	return MgContentIndexed(v, page, total, pgc, run, rnames, str, snames, svals, elems, out, gcx, port.NewCells(), port.NewCells())
+	return MgContentIndexed(v, page, total, pgc, run, rnames, str, snames, svals, elems, out, gcx, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func MgContent(v *port.Bytes, page int32, total int32, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, elems *port.Cells, out *port.Cells) int32 {
@@ -3641,7 +3647,31 @@ func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 	return port.CellsLen(out) / pagectx.PcxPageBgiStride()
 }
 
-func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, sp *port.Cells) int32 {
+func MgTableLag(rows *port.Cells, stride int32) int32 {
+	rowsV := rows.V
+	// BG1b (D1637): the most pages any assignment of `run` or `str`
+	// (page at field 1, document order) falls behind the latest page an
+	// earlier one is on.
+	var n int32 = int32(len(rowsV)) / stride
+	var i int32 = 0
+	var hi int32 = -1
+	var worst int32 = 0
+	for i < n {
+		var pg int32 = rowsV[(i*stride)+1]
+		if pg >= 0 {
+			if (hi - pg) > worst {
+				worst = hi - pg
+			}
+			if pg > hi {
+				hi = pg
+			}
+		}
+		i += 1
+	}
+	return worst
+}
+
+func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, sp *port.Cells, lag *port.Cells) int32 {
 	// Every page's margin boxes, laid out and painted into `mtape`; the
 	// ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
 	// the root element (the main document's), `rows` and `t` its
@@ -3650,7 +3680,15 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	// state and resolved lengths are for its running elements (D1111).
 	// Answers how many margin boxes it drew. `sp` is the run's
 	// `lo-sparse` index, or empty (D1618).
+	// BG1b (D1637): the pages are resolved in order, each from the state
+	// the page before left -- the running elements' and named strings'
+	// cursors (`rc`, `sc`, `rn-of-cursor`) -- and `lag` comes back with
+	// how many pages an assignment reaches back: an assignment on a page
+	// before one an earlier assignment (in document order) is on is known
+	// only once the flow has reached that later page (`mg-table-lag`).
 	port.CellsDrop(mtape, 0)
+	port.CellsDrop(lag, 0)
+	port.CellsPush(lag, 0)
 	if mgFrameHasAny(cpg, geo) == 0 {
 		return 0
 	}
@@ -3686,6 +3724,8 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	var pictures *port.Cells = port.NewCells()
 	var ins *port.Cells = port.NewCells()
 	var mbg *port.Cells = port.NewCells()
+	var rc *port.Cells = port.NewCells()
+	var sc *port.Cells = port.NewCells()
 	var p int32 = 0
 	port.CellsDrop(mkeys, 0)
 	generated.GnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures)
@@ -3694,6 +3734,15 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	MgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals)
 	MgNameGroups(run, MgRunStride(), rnames, 0, rx)
 	MgNameGroups(str, MgStrStride(), snames, 1, sx)
+	running.RnCursorBegin(rc, port.CellsAt(rx, 0))
+	running.RnCursorBegin(sc, port.CellsAt(sx, 0))
+	var rlag int32 = MgTableLag(run, MgRunStride())
+	var slag int32 = MgTableLag(str, MgStrStride())
+	if rlag > slag {
+		port.CellsSet(lag, 0, rlag)
+	} else {
+		port.CellsSet(lag, 0, slag)
+	}
 	// THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
 	// and its attributes' keep their offsets.
 	var tx int32 = 0
@@ -3716,7 +3765,7 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 		for which < 16 {
 			mgFrameCands(cpg, geo, p, cascadeloop.CwMarginCode(k, which), bcand)
 			if MgText(bcand, props.PropContent(), cdt, cdx, cdb, v) == 1 {
-				if MgContentIndexed(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx, rx, sx) == 1 {
+				if MgContentIndexed(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx, rx, sx, rc, sc) == 1 {
 					var el int32 = dom.NewElement(nodes, 0, 0, -1, 0)
 					var bw int32 = cascade.CcWinner(bcand, props.PropBackgroundImage())
 					dom.AppendChild(nodes, 0, el)

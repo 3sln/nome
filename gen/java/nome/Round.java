@@ -2324,138 +2324,251 @@ final class Round {
         Port.cellsPush(out, hhi);
         return 1;
     }
+    public static int rdLineWindowOne(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows, int trial, Port.Cells band, int nb, int p) {
+        // Placement `p`'s window written into its own row of `windows`,
+        // which holds it already (BG1b, D1637: a page's placements are
+        // visited page by page, not always in row order). `next` is the
+        // state carried from placement to placement: the line each
+        // paragraph resumes at. Answers 1 when the placement has a window.
+        int box = rdFpAt(placed, p, rdFpBox());
+        int f = rdFpAt(placed, p, rdFpFrag());
+        int total = Blocklayout.blLineCount(lines, box);
+        int wat = p * rdLwStride();
+        int from = 0;
+        int to = -1;
+        int low = Lu.luNone();
+        int high = 0 - Lu.luNone();
+        int shift = 0;
+        if (total > 0) {
+            if (box < nb) {
+                int out = Fragment.frResumeAt(frags, f);
+                int first = Blocklayout.blLineFirst(lines, box);
+                int edge = Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()));
+                int end = total;
+                from = Port.cellsAt(next, box);
+                if (out >= 0) {
+                    end = out;
+                }
+                // D1591: a fragment pushed whole (`bl-pushed`) holds none.
+                if (out == Blocklayout.blPushed()) {
+                    end = from;
+                }
+                if (trial == 1) {
+                    Blocklayout.blTokSet(next, box, end);
+                } else {
+                    Port.cellsSet(next, box, end);
+                }
+                if (from > 0) {
+                    low = Lu.luAdd(edge, Blocklayout.blLinesSpan(heights, first, 0, from));
+                    shift = Blocklayout.blEdgeStart(model, brk, box, 1) - low;
+                }
+                if (end < total) {
+                    high = Lu.luAdd(edge, Blocklayout.blLinesSpan(heights, first, 0, end));
+                }
+                // A PARAGRAPH THAT DID NOT BREAK HAS NO WINDOW, so
+                // nothing it draws is filtered by a band it never needed.
+                if (from > 0) {
+                    to = end;
+                }
+                if (end < total) {
+                    to = end;
+                }
+                if (out == Blocklayout.blPushed()) {
+                    to = end;
+                }
+            }
+        }
+        // A SLICE SHOWS ALL ITS LINES (B1, D1296): a monolithic box
+        // too tall for its page is laid out whole on every page it
+        // crosses, so each of its placements draws every line and
+        // paint's band clip shows the part this page holds.
+        if (Fragment.frAt(frags, f, Fragment.ffBandSize()) >= 0) {
+            from = 0;
+            to = -1;
+            low = Lu.luNone();
+            high = 0 - Lu.luNone();
+            shift = 0;
+        }
+        if (total > 0) {
+            if ((Tabledata.tdBase(model, box) >= 0) && (from == 0)) {
+                int base = Blocklayout.bmAt(model, box, Blocklayout.bmBaseFirst());
+                int used = Fragment.frAt(frags, f, Fragment.ffBaselineFirst());
+                if (Fragment.frHasBaseline(base) == 1) {
+                    if (Fragment.frHasBaseline(used) == 1) {
+                        shift = used - (base + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()));
+                    }
+                }
+            }
+        }
+        // D1518: BUT ONLY THE LINES ITS BAND SHOWS. Drawn whole, a
+        // slice's lines outside the band were clipped away on the page
+        // and still in its content stream: invisible, extracted once a
+        // page (`rd-band-lines`). Low and high stay open: nothing but
+        // lines is filtered here, the band clip does the rest.
+        Port.cellsDrop(band, 0);
+        if (Fragment.frAt(frags, f, Fragment.ffBandSize()) >= 0) {
+            rdBandLines(frags, f, lines, heights, model, box, shift, nb, total, band);
+        }
+        if (Port.cellsLen(band) > 0) {
+            from = Port.cellsAt(band, 0);
+            to = Port.cellsAt(band, 1);
+        }
+        Port.cellsSet(windows, wat, from);
+        Port.cellsSet(windows, wat + 1, to);
+        Port.cellsSet(windows, wat + 2, low);
+        Port.cellsSet(windows, wat + 3, high);
+        Port.cellsSet(windows, wat + 4, shift);
+        // D1359: A TURNED ORTHOGONAL CELL's lines move along its own
+        // inline axis by its `vertical-align` (`ff-turned-shift`), the
+        // inline translation `rd-lw-inline` reads: no rules, the x cell.
+        int rc = 0;
+        while (rc < 5) {
+            Port.cellsSet(windows, (wat + 5) + rc, 0);
+            rc += 1;
+        }
+        if ((total > 0) && ((Blocklayout.bmOrthoMode(model, box) >= 0) && (Tabledata.tdBase(model, box) >= 0))) {
+            int along = Fragment.frAt(frags, f, Fragment.ffTurnedShift());
+            if (Fragment.frHasBaseline(along) == 1) {
+                Port.cellsSet(windows, wat + 6, along);
+            }
+        }
+        if (Port.cellsLen(band) > 0) {
+            Port.cellsSet(windows, wat + rdLwHomeFrom(), Port.cellsAt(band, 2) + 1);
+            Port.cellsSet(windows, wat + rdLwHomeTo(), Port.cellsAt(band, 3) + 1);
+        }
+        if (to >= 0) {
+            return 1;
+        }
+        return 0;
+    }
     public static int rdLineWindowsCore(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows, int trial) {
         // Every placement's window, in `rd-lw-*`'s first five cells, the
         // rule cells nought for `rd-column-rules`; `next` is
         // scratch, the line each paragraph resumes at. Answers how many
-        // placements have one.
+        // placements have one. In row order: the whole-document form.
         Port.cellsDrop(windows, 0);
         int n = rdFpCount(placed);
         int nb = Port.cellsLen(lines) / Blocklayout.blLinesStride();
         Port.Cells band = Port.newCells();
         int p = 0;
         int got = 0;
+        Port.cellsFill(windows, n * rdLwStride(), 0);
         while (p < n) {
-            int box = rdFpAt(placed, p, rdFpBox());
-            int f = rdFpAt(placed, p, rdFpFrag());
-            int total = Blocklayout.blLineCount(lines, box);
-            int from = 0;
-            int to = -1;
-            int low = Lu.luNone();
-            int high = 0 - Lu.luNone();
-            int shift = 0;
-            if (total > 0) {
-                if (box < nb) {
-                    int out = Fragment.frResumeAt(frags, f);
-                    int first = Blocklayout.blLineFirst(lines, box);
-                    int edge = Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()));
-                    int end = total;
-                    from = Port.cellsAt(next, box);
-                    if (out >= 0) {
-                        end = out;
-                    }
-                    // D1591: a fragment pushed whole (`bl-pushed`) holds none.
-                    if (out == Blocklayout.blPushed()) {
-                        end = from;
-                    }
-                    if (trial == 1) {
-                        Blocklayout.blTokSet(next, box, end);
-                    } else {
-                        Port.cellsSet(next, box, end);
-                    }
-                    if (from > 0) {
-                        low = Lu.luAdd(edge, Blocklayout.blLinesSpan(heights, first, 0, from));
-                        shift = Blocklayout.blEdgeStart(model, brk, box, 1) - low;
-                    }
-                    if (end < total) {
-                        high = Lu.luAdd(edge, Blocklayout.blLinesSpan(heights, first, 0, end));
-                    }
-                    // A PARAGRAPH THAT DID NOT BREAK HAS NO WINDOW, so
-                    // nothing it draws is filtered by a band it never needed.
-                    if (from > 0) {
-                        to = end;
-                    }
-                    if (end < total) {
-                        to = end;
-                    }
-                    if (out == Blocklayout.blPushed()) {
-                        to = end;
-                    }
-                }
-            }
-            // A SLICE SHOWS ALL ITS LINES (B1, D1296): a monolithic box
-            // too tall for its page is laid out whole on every page it
-            // crosses, so each of its placements draws every line and
-            // paint's band clip shows the part this page holds.
-            if (Fragment.frAt(frags, f, Fragment.ffBandSize()) >= 0) {
-                from = 0;
-                to = -1;
-                low = Lu.luNone();
-                high = 0 - Lu.luNone();
-                shift = 0;
-            }
-            if (total > 0) {
-                if ((Tabledata.tdBase(model, box) >= 0) && (from == 0)) {
-                    int base = Blocklayout.bmAt(model, box, Blocklayout.bmBaseFirst());
-                    int used = Fragment.frAt(frags, f, Fragment.ffBaselineFirst());
-                    if (Fragment.frHasBaseline(base) == 1) {
-                        if (Fragment.frHasBaseline(used) == 1) {
-                            shift = used - (base + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()));
-                        }
-                    }
-                }
-            }
-            // D1518: BUT ONLY THE LINES ITS BAND SHOWS. Drawn whole, a
-            // slice's lines outside the band were clipped away on the page
-            // and still in its content stream: invisible, extracted once a
-            // page (`rd-band-lines`). Low and high stay open: nothing but
-            // lines is filtered here, the band clip does the rest.
-            Port.cellsDrop(band, 0);
-            if (Fragment.frAt(frags, f, Fragment.ffBandSize()) >= 0) {
-                rdBandLines(frags, f, lines, heights, model, box, shift, nb, total, band);
-            }
-            if (Port.cellsLen(band) > 0) {
-                from = Port.cellsAt(band, 0);
-                to = Port.cellsAt(band, 1);
-            }
-            Port.cellsPush(windows, from);
-            Port.cellsPush(windows, to);
-            Port.cellsPush(windows, low);
-            Port.cellsPush(windows, high);
-            Port.cellsPush(windows, shift);
-            // D1359: A TURNED ORTHOGONAL CELL's lines move along its own
-            // inline axis by its `vertical-align` (`ff-turned-shift`), the
-            // inline translation `rd-lw-inline` reads: no rules, the x cell.
-            int rc = 0;
-            if ((total > 0) && ((Blocklayout.bmOrthoMode(model, box) >= 0) && (Tabledata.tdBase(model, box) >= 0))) {
-                int along = Fragment.frAt(frags, f, Fragment.ffTurnedShift());
-                Port.cellsPush(windows, 0);
-                if (Fragment.frHasBaseline(along) == 1) {
-                    Port.cellsPush(windows, along);
-                } else {
-                    Port.cellsPush(windows, 0);
-                }
-                rc = 2;
-            }
-            while (rc < 5) {
-                Port.cellsPush(windows, 0);
-                rc += 1;
-            }
-            if (Port.cellsLen(band) > 0) {
-                Port.cellsSet(windows, (p * rdLwStride()) + rdLwHomeFrom(), Port.cellsAt(band, 2) + 1);
-                Port.cellsSet(windows, (p * rdLwStride()) + rdLwHomeTo(), Port.cellsAt(band, 3) + 1);
-            }
-            if (to >= 0) {
-                got += 1;
-            }
+            got += rdLineWindowOne(frags, placed, lines, heights, model, brk, next, windows, trial, band, nb, p);
             p += 1;
         }
         return got;
     }
-    public static int rdLineWindows(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows) {
+    public static int rdLineWindowsWhole(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows) {
+        // BG1b (D1637): the whole-document reference `rd-line-windows`
+        // is checked against (`pj-bg-oracle`): every placement in row order.
         Port.cellsDrop(next, 0);
         Port.cellsFill(next, Port.cellsLen(lines) / Blocklayout.blLinesStride(), 0);
         return rdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0);
+    }
+    public static int rdPageOrder(Port.Cells placed, Port.Cells perm, Port.Cells starts) {
+        Port.cellsDrop(perm, 0);
+        Port.cellsDrop(starts, 0);
+        int n = rdFpCount(placed);
+        Port.Cells last = Port.newCells();
+        int np = 0;
+        int nbx = 0;
+        int ok = 1;
+        int i = 0;
+        while (i < n) {
+            int pg = rdFpAt(placed, i, rdFpPage());
+            int bx = rdFpAt(placed, i, rdFpBox());
+            if (pg < 0) {
+                ok = 0;
+            }
+            if (pg >= np) {
+                np = pg + 1;
+            }
+            if (bx >= nbx) {
+                nbx = bx + 1;
+            }
+            i += 1;
+        }
+        if (ok == 0) {
+            return 0;
+        }
+        Port.cellsFill(starts, np + 1, 0);
+        Port.cellsFill(last, nbx, -1);
+        i = 0;
+        while (i < n) {
+            int pg = rdFpAt(placed, i, rdFpPage());
+            int bx = rdFpAt(placed, i, rdFpBox());
+            Port.cellsSet(starts, pg + 1, Port.cellsAt(starts, pg + 1) + 1);
+            if (bx >= 0) {
+                if (pg < Port.cellsAt(last, bx)) {
+                    ok = 0;
+                }
+                Port.cellsSet(last, bx, pg);
+            }
+            i += 1;
+        }
+        int q = 0;
+        while (q < np) {
+            Port.cellsSet(starts, q + 1, Port.cellsAt(starts, q + 1) + Port.cellsAt(starts, q));
+            q += 1;
+        }
+        // AND THE ROWS, each page's in row order; `last` is reused as
+        // each page's fill point.
+        Port.cellsDrop(last, 0);
+        Port.cellsAppend(last, starts, 0, np);
+        Port.cellsFill(perm, n, 0);
+        i = 0;
+        while (i < n) {
+            int pg = rdFpAt(placed, i, rdFpPage());
+            int at = Port.cellsAt(last, pg);
+            Port.cellsSet(perm, at, i);
+            Port.cellsSet(last, pg, at + 1);
+            i += 1;
+        }
+        return ok;
+    }
+    public static int rdPageOrderPages(Port.Cells starts) {
+        // How many pages `rd-page-order` indexed.
+        if (Port.cellsLen(starts) == 0) {
+            return 0;
+        }
+        return Port.cellsLen(starts) - 1;
+    }
+    public static int rdLineWindowsPage(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows, Port.Cells perm, Port.Cells starts, int page) {
+        // BG1b (D1637): page `page`'s windows, `next` carried in from the
+        // page before and out to the next. `windows` holds every row.
+        int nb = Port.cellsLen(lines) / Blocklayout.blLinesStride();
+        Port.Cells band = Port.newCells();
+        int hi = Port.cellsAt(starts, page + 1);
+        int k = Port.cellsAt(starts, page);
+        int got = 0;
+        while (k < hi) {
+            got += rdLineWindowOne(frags, placed, lines, heights, model, brk, next, windows, 0, band, nb, Port.cellsAt(perm, k));
+            k += 1;
+        }
+        return got;
+    }
+    public static int rdLineWindows(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows) {
+        // Every placement's window, a page at a time (BG1b, D1637): the
+        // state between pages is `next`. A list whose pages fall for a box
+        // (`rd-page-order` 0) is visited in row order.
+        Port.cellsDrop(next, 0);
+        Port.cellsFill(next, Port.cellsLen(lines) / Blocklayout.blLinesStride(), 0);
+        Port.Cells perm = Port.newCells();
+        Port.Cells starts = Port.newCells();
+        if (rdPageOrder(placed, perm, starts) == 0) {
+            return rdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0);
+        }
+        Port.cellsDrop(windows, 0);
+        Port.cellsFill(windows, rdFpCount(placed) * rdLwStride(), 0);
+        int np = rdPageOrderPages(starts);
+        int pg = 0;
+        int got = 0;
+        while (pg < np) {
+            got += rdLineWindowsPage(frags, placed, lines, heights, model, brk, next, windows, perm, starts, pg);
+            pg += 1;
+        }
+        return got;
     }
     public static int rdLineWindowsTrial(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows) {
         // Carry paragraph continuations across accepted pages. The caller
@@ -2508,33 +2621,38 @@ final class Round {
         }
         return -1;
     }
-    public static int rdTableRepeatWindows(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells brk, Port.Cells frags, Port.Cells placed, Port.Cells windows) {
-        // D1612 (ST3): each repeated copy's original is the earliest placement
-        // of the same box on its group's first page with the same break. It
-        // was found by scanning every earlier placement (quadratic in placed
-        // fragments: ~80% of a 20,000-page report's CPU); the placements on
-        // the group's first page are now chained per box once, in order, and
-        // a copy walks only its box's chain -- the same first match.
-        int nb = Boxtree.bxCount(boxes);
-        int np = rdFpCount(placed);
-        int cpbase = Blocklayout.blCpBase(brk, Boxtree.bxCount(boxes));
-        Port.Cells parent = Port.newCells();
-        Port.Cells firstPage = Port.newCells();
-        Port.Cells groups = Port.newCells();
-        Port.Cells head = Port.newCells();
-        Port.Cells tail = Port.newCells();
-        Port.Cells chain = Port.newCells();
-        int b = 0;
-        int p = 0;
-        int count = 0;
-        while (b < nb) {
-            Port.cellsPush(parent, -1);
-            Port.cellsPush(firstPage, -1);
-            Port.cellsPush(head, -1);
-            Port.cellsPush(tail, -1);
-            b += 1;
+    public static int rdTrwCopy(Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells hc, int hat, int cat, int p, int box) {
+        // Repeated copy `p` of `box` takes the windows of the earliest
+        // placement of the box on its group's first page with the same
+        // break (`head`/`chain`), and the repeat bit. Answers 1.
+        int f = rdFpAt(placed, p, rdFpFrag());
+        int end = Fragment.frAt(frags, f, Fragment.ffBreak());
+        int q = Port.cellsAt(hc, hat + box);
+        int copied = 0;
+        while (((q >= 0) && (q < p)) && (copied == 0)) {
+            int original = rdFpAt(placed, q, rdFpFrag());
+            if (Fragment.frAt(frags, original, Fragment.ffBreak()) == end) {
+                int field = 0;
+                while (field < 5) {
+                    int value = rdLwAt(windows, q, field);
+                    Port.cellsSet(windows, (p * rdLwStride()) + field, value);
+                    field += 1;
+                }
+                copied = 1;
+            }
+            q = Port.cellsAt(hc, cat + q);
         }
-        b = 0;
+        int rules = rdLwAt(windows, p, rdLwRules());
+        if (rules >= 0) {
+            Port.cellsSet(windows, (p * rdLwStride()) + rdLwRules(), -1 - rules);
+        }
+        return 1;
+    }
+    public static int rdTrwParents(Port.Cells boxes, Port.Cells kids, Port.Cells parent) {
+        int nb = Boxtree.bxCount(boxes);
+        int b = 0;
+        Port.cellsDrop(parent, 0);
+        Port.cellsFill(parent, nb, -1);
         while (b < nb) {
             int n = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
             int k = 0;
@@ -2545,11 +2663,45 @@ final class Round {
             }
             b += 1;
         }
+        return 0;
+    }
+    public static int rdTrwBegin(Port.Cells boxes, Port.Cells kids, Port.Cells placed, Port.Cells parent, Port.Cells st) {
+        // The carried state: `parent`, the box tree's parent index, and in
+        // `st` `first`, `head` and `tail` (a box each), then `chain` (a row
+        // each).
+        int nb = Boxtree.bxCount(boxes);
+        Port.cellsDrop(st, 0);
+        rdTrwParents(boxes, kids, parent);
+        Port.cellsFill(st, 3 * nb, -1);
+        Port.cellsFill(st, rdFpCount(placed), -1);
+        return 0;
+    }
+    public static int rdTableRepeatWindowsWhole(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells brk, Port.Cells frags, Port.Cells placed, Port.Cells windows) {
+        // D1612 (ST3): each repeated copy's original is the earliest placement
+        // of the same box on its group's first page with the same break. It
+        // was found by scanning every earlier placement (quadratic in placed
+        // fragments: ~80% of a 20,000-page report's CPU); the placements on
+        // the group's first page are now chained per box once, in order, and
+        // a copy walks only its box's chain -- the same first match.
+        // BG1b (D1637): the whole-document reference the page form is
+        // checked against (`pj-bg-oracle`), in `rd-trw-begin`'s arenas.
+        int nb = Boxtree.bxCount(boxes);
+        int np = rdFpCount(placed);
+        int cpbase = Blocklayout.blCpBase(brk, Boxtree.bxCount(boxes));
+        Port.Cells parent = Port.newCells();
+        Port.Cells st = Port.newCells();
+        Port.Cells groups = Port.newCells();
+        int hat = nb;
+        int tat = 2 * nb;
+        int cat = 3 * nb;
+        int p = 0;
+        int count = 0;
+        rdTrwBegin(boxes, kids, placed, parent, st);
         while (p < np) {
             int box = rdFpAt(placed, p, rdFpBox());
             if ((box >= 0) && (box < nb)) {
-                if (Port.cellsAt(firstPage, box) < 0) {
-                    Port.cellsSet(firstPage, box, rdFpAt(placed, p, rdFpPage()));
+                if (Port.cellsAt(st, box) < 0) {
+                    Port.cellsSet(st, box, rdFpAt(placed, p, rdFpPage()));
                 }
             }
             p += 1;
@@ -2559,16 +2711,15 @@ final class Round {
             int pbox = rdFpAt(placed, p, rdFpBox());
             int pgroup = rdRepeatGroupOf(boxes, model, brk, cpbase, parent, pbox);
             Port.cellsPush(groups, pgroup);
-            Port.cellsPush(chain, -1);
             if (pgroup >= 0) {
-                if (rdFpAt(placed, p, rdFpPage()) == Port.cellsAt(firstPage, pgroup)) {
-                    int last = Port.cellsAt(tail, pbox);
+                if (rdFpAt(placed, p, rdFpPage()) == Port.cellsAt(st, pgroup)) {
+                    int last = Port.cellsAt(st, tat + pbox);
                     if (last < 0) {
-                        Port.cellsSet(head, pbox, p);
+                        Port.cellsSet(st, hat + pbox, p);
                     } else {
-                        Port.cellsSet(chain, last, p);
+                        Port.cellsSet(st, cat + last, p);
                     }
-                    Port.cellsSet(tail, pbox, p);
+                    Port.cellsSet(st, tat + pbox, p);
                 }
             }
             p += 1;
@@ -2578,36 +2729,84 @@ final class Round {
             int box = rdFpAt(placed, p, rdFpBox());
             int group = Port.cellsAt(groups, p);
             if (group >= 0) {
-                int first = Port.cellsAt(firstPage, group);
+                int first = Port.cellsAt(st, group);
                 int page = rdFpAt(placed, p, rdFpPage());
                 if (Tablepage.tpRepeated(page - first) == 1) {
                     if (((p * rdLwStride()) + rdLwRules()) < Port.cellsLen(windows)) {
-                        int f = rdFpAt(placed, p, rdFpFrag());
-                        int end = Fragment.frAt(frags, f, Fragment.ffBreak());
-                        int q = Port.cellsAt(head, box);
-                        int copied = 0;
-                        while (((q >= 0) && (q < p)) && (copied == 0)) {
-                            int original = rdFpAt(placed, q, rdFpFrag());
-                            if (Fragment.frAt(frags, original, Fragment.ffBreak()) == end) {
-                                int field = 0;
-                                while (field < 5) {
-                                    int value = rdLwAt(windows, q, field);
-                                    Port.cellsSet(windows, (p * rdLwStride()) + field, value);
-                                    field += 1;
-                                }
-                                copied = 1;
-                            }
-                            q = Port.cellsAt(chain, q);
-                        }
-                        int rules = rdLwAt(windows, p, rdLwRules());
-                        if (rules >= 0) {
-                            Port.cellsSet(windows, (p * rdLwStride()) + rdLwRules(), -1 - rules);
-                        }
-                        count += 1;
+                        count += rdTrwCopy(frags, placed, windows, st, hat, cat, p, box);
                     }
                 }
             }
             p += 1;
+        }
+        return count;
+    }
+    public static int rdTableRepeatPage(Port.Cells boxes, Port.Cells model, Port.Cells brk, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells parent, Port.Cells st, Port.Cells perm, Port.Cells starts, int page) {
+        // Page `page`'s repeated copies, `st` (`rd-trw-begin`) carried in
+        // and out. Answers how many copies it marked.
+        int nb = Boxtree.bxCount(boxes);
+        int cpbase = Blocklayout.blCpBase(brk, nb);
+        int fat = 0;
+        int hat = nb;
+        int tat = 2 * nb;
+        int cat = 3 * nb;
+        int lo = Port.cellsAt(starts, page);
+        int hi = Port.cellsAt(starts, page + 1);
+        int k = lo;
+        int count = 0;
+        while (k < hi) {
+            int p = Port.cellsAt(perm, k);
+            int box = rdFpAt(placed, p, rdFpBox());
+            if ((box >= 0) && (box < nb)) {
+                if (Port.cellsAt(st, fat + box) < 0) {
+                    Port.cellsSet(st, fat + box, page);
+                }
+            }
+            k += 1;
+        }
+        k = lo;
+        while (k < hi) {
+            int p = Port.cellsAt(perm, k);
+            int pbox = rdFpAt(placed, p, rdFpBox());
+            int pgroup = rdRepeatGroupOf(boxes, model, brk, cpbase, parent, pbox);
+            if (pgroup >= 0) {
+                int first = Port.cellsAt(st, fat + pgroup);
+                if (page == first) {
+                    int last = Port.cellsAt(st, tat + pbox);
+                    if (last < 0) {
+                        Port.cellsSet(st, hat + pbox, p);
+                    } else {
+                        Port.cellsSet(st, cat + last, p);
+                    }
+                    Port.cellsSet(st, tat + pbox, p);
+                }
+                if ((first >= 0) && (Tablepage.tpRepeated(page - first) == 1)) {
+                    if (((p * rdLwStride()) + rdLwRules()) < Port.cellsLen(windows)) {
+                        count += rdTrwCopy(frags, placed, windows, st, hat, cat, p, pbox);
+                    }
+                }
+            }
+            k += 1;
+        }
+        return count;
+    }
+    public static int rdTableRepeatWindows(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells brk, Port.Cells frags, Port.Cells placed, Port.Cells windows) {
+        // Every repeated table group's copies (D1612), a page at a time
+        // (BG1b, D1637). A list whose pages fall for a box (`rd-page-order`
+        // 0) takes the whole form.
+        Port.Cells perm = Port.newCells();
+        Port.Cells starts = Port.newCells();
+        Port.Cells parent = Port.newCells();
+        Port.Cells st = Port.newCells();
+        int pg = 0;
+        int count = 0;
+        if (rdPageOrder(placed, perm, starts) == 0) {
+            return rdTableRepeatWindowsWhole(boxes, kids, model, brk, frags, placed, windows);
+        }
+        rdTrwBegin(boxes, kids, placed, parent, st);
+        while (pg < rdPageOrderPages(starts)) {
+            count += rdTableRepeatPage(boxes, model, brk, frags, placed, windows, parent, st, perm, starts, pg);
+            pg += 1;
         }
         return count;
     }
@@ -7532,20 +7731,29 @@ final class Round {
         Port.cellsPush(placed, Geom.gmY(li, lb, mode, Wm.wmLtr(), pw, ph, cw, ch));
         return frag;
     }
+    public static int rdFixedPage(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells fxtokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells fixed, Port.Cells sizes, int p, int avail, int room, int mode, int dir) {
+        // BG1b (D1637): every fixed box on page `p`, appended to `placed`
+        // in box order. A page's fixed boxes read nothing of another page:
+        // the state carried between pages is none (the static positions
+        // `rd-statics` gave the rows are the rows'). Answers the count.
+        int n = rdFxCount(fixed);
+        int i = 0;
+        int pavail = rdPageAvail(sizes, p, avail);
+        int proom = rdPageRoom(sizes, p, room);
+        while (i < n) {
+            rdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, pavail, proom, mode, dir, 0, 0, pavail, proom);
+            i += 1;
+        }
+        return rdFpCount(placed);
+    }
     public static int rdFixedFrom(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells fxtokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells fixed, Port.Cells sizes, int first, int pages, int avail, int room, int mode, int dir) {
         // `rd-fixed` from page `first` on: the pages an absolutely
         // positioned box added after the flow's had none yet (D1298).
+        // BG1b (D1637): a loop over `rd-fixed-page`.
         Port.cellsDrop(placed, 0);
-        int n = rdFxCount(fixed);
         int p = first;
         while (p < pages) {
-            int i = 0;
-            int pavail = rdPageAvail(sizes, p, avail);
-            int proom = rdPageRoom(sizes, p, room);
-            while (i < n) {
-                rdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, pavail, proom, mode, dir, 0, 0, pavail, proom);
-                i += 1;
-            }
+            rdFixedPage(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, sizes, p, avail, room, mode, dir);
             p += 1;
         }
         return rdFpCount(placed);
@@ -7819,19 +8027,11 @@ final class Round {
         }
         return -1;
     }
-    public static int rdAbsolute(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir) {
-        // Every absolutely positioned box, placed once. Answers how many
-        // placements there are, which is one per box -- where `rd-fixed`
-        // answers one per (page, box).
-        // 
-        // `parents` IS SCRATCH THIS FILLS, not an input: the parent index is
-        // derived from the box tree (D740) and deriving it here means a caller
-        // cannot hand over one that disagrees with `boxes`.
-        Port.cellsDrop(placed, 0);
-        Positioned.poParents(boxes, kids, parents);
-        int n = rdFxCount(abs);
-        int i = 0;
-        while (i < n) {
+    public static int rdAbsoluteRange(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir, int from, int upto) {
+        // `rd-absolute`'s rows `from` to `upto`, appended to `placed` in
+        // row order (BG1b, D1637); `parents` is `po-parents`' index.
+        int i = from;
+        while (i < upto) {
             int box = rdFxAt(abs, i, rdFxBox());
             int cb = Positioned.poContainer(parents, posn, box);
             int wide = avail;
@@ -7908,6 +8108,207 @@ final class Round {
             i += 1;
         }
         return rdFpCount(placed);
+    }
+    public static int rdAbsolute(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir) {
+        // Every absolutely positioned box, placed once. Answers how many
+        // placements there are, which is one per box -- where `rd-fixed`
+        // answers one per (page, box).
+        // 
+        // `parents` IS SCRATCH THIS FILLS, not an input: the parent index is
+        // derived from the box tree (D740) and deriving it here means a caller
+        // cannot hand over one that disagrees with `boxes`.
+        Port.cellsDrop(placed, 0);
+        Positioned.poParents(boxes, kids, parents);
+        int n = rdFxCount(abs);
+        return rdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, 0, n);
+    }
+    public static int rdOofSource(Port.Cells state, int nbx, int pages, Port.Cells src) {
+        // Per box, the flow page by which layout has reached it in tree
+        // order: the latest first page of a box before it, or the first page
+        // of the first in-flow box after it, whichever is later; the last
+        // page when no in-flow box follows.
+        Port.cellsDrop(src, 0);
+        Port.cellsFill(src, nbx, 0);
+        int b = 0;
+        int pre = 0;
+        int nxt = pages - 1;
+        while (b < nbx) {
+            Port.cellsSet(src, b, pre);
+            int pg = rdPageOf(state, b);
+            if (pg > pre) {
+                pre = pg;
+            }
+            b += 1;
+        }
+        if (nxt < 0) {
+            nxt = 0;
+        }
+        b = nbx - 1;
+        while (b >= 0) {
+            if (nxt > Port.cellsAt(src, b)) {
+                Port.cellsSet(src, b, nxt);
+            }
+            int pg = rdPageOf(state, b);
+            if (pg >= 0) {
+                nxt = pg;
+            }
+            b -= 1;
+        }
+        return nbx;
+    }
+    public static int rdLastPages(Port.Cells flow, int nbx, Port.Cells lastp) {
+        // Per box, the last page the flow placed it on, or -1.
+        Port.cellsDrop(lastp, 0);
+        Port.cellsFill(lastp, nbx, -1);
+        int n = rdFpCount(flow);
+        int i = 0;
+        while (i < n) {
+            int bx = rdFpAt(flow, i, rdFpBox());
+            int pg = rdFpAt(flow, i, rdFpPage());
+            if ((bx >= 0) && (bx < nbx)) {
+                if (pg > Port.cellsAt(lastp, bx)) {
+                    Port.cellsSet(lastp, bx, pg);
+                }
+            }
+            i += 1;
+        }
+        return nbx;
+    }
+    public static int rdAbsDeps(Port.Cells boxes, Port.Cells state, Port.Cells flow, Port.Cells abs, Port.Cells posn, Port.Cells parents, int pages, Port.Cells deps, Port.Cells depof) {
+        // Each absolute row's dependency page, in `deps` (a row each), and
+        // in `depof` by box (-1 for a box with none). A containing block
+        // the flow never placed that is not itself absolute (an inline one,
+        // D1447, whose rectangle is its line pieces') is final only at the
+        // last page. Answers the latest.
+        int nbx = Boxtree.bxCount(boxes);
+        int n = rdFxCount(abs);
+        Port.Cells src = Port.newCells();
+        Port.Cells lastp = Port.newCells();
+        int i = 0;
+        int worst = 0;
+        rdOofSource(state, nbx, pages, src);
+        rdLastPages(flow, nbx, lastp);
+        Port.cellsDrop(deps, 0);
+        Port.cellsDrop(depof, 0);
+        Port.cellsFill(depof, nbx, -1);
+        while (i < n) {
+            int box = rdFxAt(abs, i, rdFxBox());
+            int cb = Positioned.poContainer(parents, posn, box);
+            int d = 0;
+            if ((box >= 0) && (box < nbx)) {
+                d = Port.cellsAt(src, box);
+            }
+            if (cb >= 0) {
+                int lp = Port.cellsAt(lastp, cb);
+                int od = Port.cellsAt(depof, cb);
+                if (lp >= 0) {
+                    if (lp > d) {
+                        d = lp;
+                    }
+                } else if (od >= 0) {
+                    if (od > d) {
+                        d = od;
+                    }
+                } else if ((pages - 1) > d) {
+                    d = pages - 1;
+                }
+            }
+            Port.cellsPush(deps, d);
+            if ((box >= 0) && (box < nbx)) {
+                Port.cellsSet(depof, box, d);
+            }
+            if (d > worst) {
+                worst = d;
+            }
+            i += 1;
+        }
+        return worst;
+    }
+    public static int rdAbsolutePaged(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir, int pages, Port.Cells depof) {
+        // `rd-absolute` a flow page at a time (BG1b, D1637): at page r the
+        // rows whose running dependency is r. `depof` comes back with each
+        // box's dependency page, for the lag.
+        Port.cellsDrop(placed, 0);
+        Positioned.poParents(boxes, kids, parents);
+        Port.Cells deps = Port.newCells();
+        int n = rdFxCount(abs);
+        int run = 0;
+        int i = 0;
+        int at = 0;
+        int r = 0;
+        rdAbsDeps(boxes, state, flow, abs, posn, parents, pages, deps, depof);
+        // The running maximum, in place.
+        while (i < n) {
+            if (Port.cellsAt(deps, i) > run) {
+                run = Port.cellsAt(deps, i);
+            }
+            Port.cellsSet(deps, i, run);
+            i += 1;
+        }
+        while (at < n) {
+            int upto = at;
+            while ((upto < n) && (Port.cellsAt(deps, upto) <= r)) {
+                upto += 1;
+            }
+            if (upto > at) {
+                rdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, at, upto);
+            }
+            at = upto;
+            r += 1;
+        }
+        return rdFpCount(placed);
+    }
+    public static int rdFxAxisAuto(Port.Cells rows, int i, int a, int ap, int b, int bp) {
+        if ((rdFxAt(rows, i, a) == Positioned.poAuto()) && (Sizing.szIsAuto(rdFxAt(rows, i, ap)) == 1)) {
+            if ((rdFxAt(rows, i, b) == Positioned.poAuto()) && (Sizing.szIsAuto(rdFxAt(rows, i, bp)) == 1)) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int rdFixedLag(Port.Cells boxes, Port.Cells state, Port.Cells fixed, int pages) {
+        // The worst lag of the fixed boxes: a box that uses its static
+        // position on an axis paints on the first page with what the flow
+        // decided at its place in tree order.
+        int nbx = Boxtree.bxCount(boxes);
+        int n = rdFxCount(fixed);
+        Port.Cells src = Port.newCells();
+        int i = 0;
+        int worst = 0;
+        if (n == 0) {
+            return 0;
+        }
+        rdOofSource(state, nbx, pages, src);
+        while (i < n) {
+            int box = rdFxAt(fixed, i, rdFxBox());
+            if ((box >= 0) && (box < nbx)) {
+                if ((rdFxAxisAuto(fixed, i, rdFxInlineStart(), rdFxInlineStartPct(), rdFxInlineEnd(), rdFxInlineEndPct()) == 1) || (rdFxAxisAuto(fixed, i, rdFxBlockStart(), rdFxBlockStartPct(), rdFxBlockEnd(), rdFxBlockEndPct()) == 1)) {
+                    if (Port.cellsAt(src, box) > worst) {
+                        worst = Port.cellsAt(src, box);
+                    }
+                }
+            }
+            i += 1;
+        }
+        return worst;
+    }
+    public static int rdAbsLag(Port.Cells oof, Port.Cells depof) {
+        // The worst lag of the absolute boxes' placements in `oof`: each
+        // box's dependency page less the page it paints on.
+        int n = rdFpCount(oof);
+        int i = 0;
+        int worst = 0;
+        while (i < n) {
+            int bx = rdFpAt(oof, i, rdFpBox());
+            if ((bx >= 0) && (bx < Port.cellsLen(depof))) {
+                int lag = Port.cellsAt(depof, bx) - rdFpAt(oof, i, rdFpPage());
+                if (lag > worst) {
+                    worst = lag;
+                }
+            }
+            i += 1;
+        }
+        return worst;
     }
     public static int rdAbsCap() {
         return 4096;

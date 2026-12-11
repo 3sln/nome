@@ -2354,138 +2354,251 @@ pub(crate) fn rd_band_lines(frags: &mut crate::port::Cells, f: i32, lines: &mut 
     crate::port::cells_push(out, hhi);
     return 1;
 }
+pub(crate) fn rd_line_window_one(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, trial: i32, mut band: &mut crate::port::Cells, nb: i32, p: i32) -> i32 {
+    // Placement `p`'s window written into its own row of `windows`,
+    // which holds it already (BG1b, D1637: a page's placements are
+    // visited page by page, not always in row order). `next` is the
+    // state carried from placement to placement: the line each
+    // paragraph resumes at. Answers 1 when the placement has a window.
+    let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
+    let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+    let total: i32 = bl_line_count(lines, r#box);
+    let wat: i32 = p * rd_lw_stride();
+    let mut from: i32 = 0;
+    let mut to: i32 = -1;
+    let mut low: i32 = lu_none();
+    let mut high: i32 = 0 - lu_none();
+    let mut shift: i32 = 0;
+    if total > 0 {
+        if r#box < nb {
+            let out: i32 = fr_resume_at(frags, f);
+            let first: i32 = bl_line_first(lines, r#box);
+            let edge: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_start()));
+            let mut end: i32 = total;
+            from = crate::port::cells_at(next, r#box);
+            if out >= 0 {
+                end = out;
+            }
+            // D1591: a fragment pushed whole (`bl-pushed`) holds none.
+            if out == bl_pushed() {
+                end = from;
+            }
+            if trial == 1 {
+                bl_tok_set(next, r#box, end);
+            } else {
+                crate::port::cells_set(next, r#box, end);
+            }
+            if from > 0 {
+                low = lu_add(edge, bl_lines_span(heights, first, 0, from));
+                shift = bl_edge_start(model, brk, r#box, 1) - low;
+            }
+            if end < total {
+                high = lu_add(edge, bl_lines_span(heights, first, 0, end));
+            }
+            // A PARAGRAPH THAT DID NOT BREAK HAS NO WINDOW, so
+            // nothing it draws is filtered by a band it never needed.
+            if from > 0 {
+                to = end;
+            }
+            if end < total {
+                to = end;
+            }
+            if out == bl_pushed() {
+                to = end;
+            }
+        }
+    }
+    // A SLICE SHOWS ALL ITS LINES (B1, D1296): a monolithic box
+    // too tall for its page is laid out whole on every page it
+    // crosses, so each of its placements draws every line and
+    // paint's band clip shows the part this page holds.
+    if fr_at(frags, f, ff_band_size()) >= 0 {
+        from = 0;
+        to = -1;
+        low = lu_none();
+        high = 0 - lu_none();
+        shift = 0;
+    }
+    if total > 0 {
+        if (td_base(model, r#box) >= 0) && (from == 0) {
+            let base: i32 = bm_at(model, r#box, bm_base_first());
+            let used: i32 = fr_at(frags, f, ff_baseline_first());
+            if fr_has_baseline(base) == 1 {
+                if fr_has_baseline(used) == 1 {
+                    shift = used - (base + bm_at(model, r#box, bm_edges_block_start()));
+                }
+            }
+        }
+    }
+    // D1518: BUT ONLY THE LINES ITS BAND SHOWS. Drawn whole, a
+    // slice's lines outside the band were clipped away on the page
+    // and still in its content stream: invisible, extracted once a
+    // page (`rd-band-lines`). Low and high stay open: nothing but
+    // lines is filtered here, the band clip does the rest.
+    crate::port::cells_drop(band, 0);
+    if fr_at(frags, f, ff_band_size()) >= 0 {
+        rd_band_lines(frags, f, lines, heights, model, r#box, shift, nb, total, band);
+    }
+    if crate::port::cells_len(band) > 0 {
+        from = crate::port::cells_at(band, 0);
+        to = crate::port::cells_at(band, 1);
+    }
+    crate::port::cells_set(windows, wat, from);
+    crate::port::cells_set(windows, wat + 1, to);
+    crate::port::cells_set(windows, wat + 2, low);
+    crate::port::cells_set(windows, wat + 3, high);
+    crate::port::cells_set(windows, wat + 4, shift);
+    // D1359: A TURNED ORTHOGONAL CELL's lines move along its own
+    // inline axis by its `vertical-align` (`ff-turned-shift`), the
+    // inline translation `rd-lw-inline` reads: no rules, the x cell.
+    let mut rc: i32 = 0;
+    while rc < 5 {
+        crate::port::cells_set(windows, (wat + 5) + rc, 0);
+        rc += 1;
+    }
+    if (total > 0) && ((bm_ortho_mode(model, r#box) >= 0) && (td_base(model, r#box) >= 0)) {
+        let along: i32 = fr_at(frags, f, ff_turned_shift());
+        if fr_has_baseline(along) == 1 {
+            crate::port::cells_set(windows, wat + 6, along);
+        }
+    }
+    if crate::port::cells_len(band) > 0 {
+        crate::port::cells_set(windows, wat + rd_lw_home_from(), crate::port::cells_at(band, 2) + 1);
+        crate::port::cells_set(windows, wat + rd_lw_home_to(), crate::port::cells_at(band, 3) + 1);
+    }
+    if to >= 0 {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn rd_line_windows_core(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, trial: i32) -> i32 {
     // Every placement's window, in `rd-lw-*`'s first five cells, the
     // rule cells nought for `rd-column-rules`; `next` is
     // scratch, the line each paragraph resumes at. Answers how many
-    // placements have one.
+    // placements have one. In row order: the whole-document form.
     crate::port::cells_drop(windows, 0);
     let n: i32 = rd_fp_count(placed);
     let nb: i32 = crate::port::cells_len(lines) / bl_lines_stride();
     let band: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut p: i32 = 0;
     let mut got: i32 = 0;
+    crate::port::cells_fill(windows, n * rd_lw_stride(), 0);
     while p < n {
-        let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
-        let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
-        let total: i32 = bl_line_count(lines, r#box);
-        let mut from: i32 = 0;
-        let mut to: i32 = -1;
-        let mut low: i32 = lu_none();
-        let mut high: i32 = 0 - lu_none();
-        let mut shift: i32 = 0;
-        if total > 0 {
-            if r#box < nb {
-                let out: i32 = fr_resume_at(frags, f);
-                let first: i32 = bl_line_first(lines, r#box);
-                let edge: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_start()));
-                let mut end: i32 = total;
-                from = crate::port::cells_at(next, r#box);
-                if out >= 0 {
-                    end = out;
-                }
-                // D1591: a fragment pushed whole (`bl-pushed`) holds none.
-                if out == bl_pushed() {
-                    end = from;
-                }
-                if trial == 1 {
-                    bl_tok_set(next, r#box, end);
-                } else {
-                    crate::port::cells_set(next, r#box, end);
-                }
-                if from > 0 {
-                    low = lu_add(edge, bl_lines_span(heights, first, 0, from));
-                    shift = bl_edge_start(model, brk, r#box, 1) - low;
-                }
-                if end < total {
-                    high = lu_add(edge, bl_lines_span(heights, first, 0, end));
-                }
-                // A PARAGRAPH THAT DID NOT BREAK HAS NO WINDOW, so
-                // nothing it draws is filtered by a band it never needed.
-                if from > 0 {
-                    to = end;
-                }
-                if end < total {
-                    to = end;
-                }
-                if out == bl_pushed() {
-                    to = end;
-                }
-            }
-        }
-        // A SLICE SHOWS ALL ITS LINES (B1, D1296): a monolithic box
-        // too tall for its page is laid out whole on every page it
-        // crosses, so each of its placements draws every line and
-        // paint's band clip shows the part this page holds.
-        if fr_at(frags, f, ff_band_size()) >= 0 {
-            from = 0;
-            to = -1;
-            low = lu_none();
-            high = 0 - lu_none();
-            shift = 0;
-        }
-        if total > 0 {
-            if (td_base(model, r#box) >= 0) && (from == 0) {
-                let base: i32 = bm_at(model, r#box, bm_base_first());
-                let used: i32 = fr_at(frags, f, ff_baseline_first());
-                if fr_has_baseline(base) == 1 {
-                    if fr_has_baseline(used) == 1 {
-                        shift = used - (base + bm_at(model, r#box, bm_edges_block_start()));
-                    }
-                }
-            }
-        }
-        // D1518: BUT ONLY THE LINES ITS BAND SHOWS. Drawn whole, a
-        // slice's lines outside the band were clipped away on the page
-        // and still in its content stream: invisible, extracted once a
-        // page (`rd-band-lines`). Low and high stay open: nothing but
-        // lines is filtered here, the band clip does the rest.
-        crate::port::cells_drop(band, 0);
-        if fr_at(frags, f, ff_band_size()) >= 0 {
-            rd_band_lines(frags, f, lines, heights, model, r#box, shift, nb, total, band);
-        }
-        if crate::port::cells_len(band) > 0 {
-            from = crate::port::cells_at(band, 0);
-            to = crate::port::cells_at(band, 1);
-        }
-        crate::port::cells_push(windows, from);
-        crate::port::cells_push(windows, to);
-        crate::port::cells_push(windows, low);
-        crate::port::cells_push(windows, high);
-        crate::port::cells_push(windows, shift);
-        // D1359: A TURNED ORTHOGONAL CELL's lines move along its own
-        // inline axis by its `vertical-align` (`ff-turned-shift`), the
-        // inline translation `rd-lw-inline` reads: no rules, the x cell.
-        let mut rc: i32 = 0;
-        if (total > 0) && ((bm_ortho_mode(model, r#box) >= 0) && (td_base(model, r#box) >= 0)) {
-            let along: i32 = fr_at(frags, f, ff_turned_shift());
-            crate::port::cells_push(windows, 0);
-            if fr_has_baseline(along) == 1 {
-                crate::port::cells_push(windows, along);
-            } else {
-                crate::port::cells_push(windows, 0);
-            }
-            rc = 2;
-        }
-        while rc < 5 {
-            crate::port::cells_push(windows, 0);
-            rc += 1;
-        }
-        if crate::port::cells_len(band) > 0 {
-            crate::port::cells_set(windows, (p * rd_lw_stride()) + rd_lw_home_from(), crate::port::cells_at(band, 2) + 1);
-            crate::port::cells_set(windows, (p * rd_lw_stride()) + rd_lw_home_to(), crate::port::cells_at(band, 3) + 1);
-        }
-        if to >= 0 {
-            got += 1;
-        }
+        got += rd_line_window_one(frags, placed, lines, heights, model, brk, next, windows, trial, band, nb, p);
         p += 1;
     }
     return got;
 }
-pub fn rd_line_windows(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
+pub fn rd_line_windows_whole(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
+    // BG1b (D1637): the whole-document reference `rd-line-windows`
+    // is checked against (`pj-bg-oracle`): every placement in row order.
     crate::port::cells_drop(next, 0);
     crate::port::cells_fill(next, crate::port::cells_len(lines) / bl_lines_stride(), 0);
     return rd_line_windows_core(frags, placed, lines, heights, model, brk, next, windows, 0);
+}
+pub fn rd_page_order(placed: &mut crate::port::Cells, mut perm: &mut crate::port::Cells, mut starts: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(perm, 0);
+    crate::port::cells_drop(starts, 0);
+    let n: i32 = rd_fp_count(placed);
+    let last: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut np: i32 = 0;
+    let mut nbx: i32 = 0;
+    let mut ok: i32 = 1;
+    let mut i: i32 = 0;
+    while i < n {
+        let pg: i32 = rd_fp_at(placed, i, rd_fp_page());
+        let bx: i32 = rd_fp_at(placed, i, rd_fp_box());
+        if pg < 0 {
+            ok = 0;
+        }
+        if pg >= np {
+            np = pg + 1;
+        }
+        if bx >= nbx {
+            nbx = bx + 1;
+        }
+        i += 1;
+    }
+    if ok == 0 {
+        return 0;
+    }
+    crate::port::cells_fill(starts, np + 1, 0);
+    crate::port::cells_fill(last, nbx, -1);
+    i = 0;
+    while i < n {
+        let pg: i32 = rd_fp_at(placed, i, rd_fp_page());
+        let bx: i32 = rd_fp_at(placed, i, rd_fp_box());
+        crate::port::cells_set(starts, pg + 1, crate::port::cells_at(starts, pg + 1) + 1);
+        if bx >= 0 {
+            if pg < crate::port::cells_at(last, bx) {
+                ok = 0;
+            }
+            crate::port::cells_set(last, bx, pg);
+        }
+        i += 1;
+    }
+    let mut q: i32 = 0;
+    while q < np {
+        crate::port::cells_set(starts, q + 1, crate::port::cells_at(starts, q + 1) + crate::port::cells_at(starts, q));
+        q += 1;
+    }
+    // AND THE ROWS, each page's in row order; `last` is reused as
+    // each page's fill point.
+    crate::port::cells_drop(last, 0);
+    crate::port::cells_append(last, starts, 0, np);
+    crate::port::cells_fill(perm, n, 0);
+    i = 0;
+    while i < n {
+        let pg: i32 = rd_fp_at(placed, i, rd_fp_page());
+        let at: i32 = crate::port::cells_at(last, pg);
+        crate::port::cells_set(perm, at, i);
+        crate::port::cells_set(last, pg, at + 1);
+        i += 1;
+    }
+    return ok;
+}
+pub fn rd_page_order_pages(starts: &mut crate::port::Cells) -> i32 {
+    // How many pages `rd-page-order` indexed.
+    if crate::port::cells_len(starts) == 0 {
+        return 0;
+    }
+    return crate::port::cells_len(starts) - 1;
+}
+pub fn rd_line_windows_page(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, perm: &mut crate::port::Cells, starts: &mut crate::port::Cells, page: i32) -> i32 {
+    // BG1b (D1637): page `page`'s windows, `next` carried in from the
+    // page before and out to the next. `windows` holds every row.
+    let nb: i32 = crate::port::cells_len(lines) / bl_lines_stride();
+    let band: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hi: i32 = crate::port::cells_at(starts, page + 1);
+    let mut k: i32 = crate::port::cells_at(starts, page);
+    let mut got: i32 = 0;
+    while k < hi {
+        got += rd_line_window_one(frags, placed, lines, heights, model, brk, next, windows, 0, band, nb, crate::port::cells_at(perm, k));
+        k += 1;
+    }
+    return got;
+}
+pub fn rd_line_windows(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
+    // Every placement's window, a page at a time (BG1b, D1637): the
+    // state between pages is `next`. A list whose pages fall for a box
+    // (`rd-page-order` 0) is visited in row order.
+    crate::port::cells_drop(next, 0);
+    crate::port::cells_fill(next, crate::port::cells_len(lines) / bl_lines_stride(), 0);
+    let perm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let starts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if rd_page_order(placed, perm, starts) == 0 {
+        return rd_line_windows_core(frags, placed, lines, heights, model, brk, next, windows, 0);
+    }
+    crate::port::cells_drop(windows, 0);
+    crate::port::cells_fill(windows, rd_fp_count(placed) * rd_lw_stride(), 0);
+    let np: i32 = rd_page_order_pages(starts);
+    let mut pg: i32 = 0;
+    let mut got: i32 = 0;
+    while pg < np {
+        got += rd_line_windows_page(frags, placed, lines, heights, model, brk, next, windows, perm, starts, pg);
+        pg += 1;
+    }
+    return got;
 }
 pub fn rd_line_windows_trial(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
     // Carry paragraph continuations across accepted pages. The caller
@@ -2538,33 +2651,38 @@ pub(crate) fn rd_repeat_group_of(boxes: &mut crate::port::Cells, model: &mut cra
     }
     return -1;
 }
-pub fn rd_table_repeat_windows(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
-    // D1612 (ST3): each repeated copy's original is the earliest placement
-    // of the same box on its group's first page with the same break. It
-    // was found by scanning every earlier placement (quadratic in placed
-    // fragments: ~80% of a 20,000-page report's CPU); the placements on
-    // the group's first page are now chained per box once, in order, and
-    // a copy walks only its box's chain -- the same first match.
-    let nb: i32 = bx_count(boxes);
-    let np: i32 = rd_fp_count(placed);
-    let cpbase: i32 = bl_cp_base(brk, bx_count(boxes));
-    let parent: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let first_page: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let groups: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let head: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let tail: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut b: i32 = 0;
-    let mut p: i32 = 0;
-    let mut count: i32 = 0;
-    while b < nb {
-        crate::port::cells_push(parent, -1);
-        crate::port::cells_push(first_page, -1);
-        crate::port::cells_push(head, -1);
-        crate::port::cells_push(tail, -1);
-        b += 1;
+pub(crate) fn rd_trw_copy(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, hc: &mut crate::port::Cells, hat: i32, cat: i32, p: i32, r#box: i32) -> i32 {
+    // Repeated copy `p` of `box` takes the windows of the earliest
+    // placement of the box on its group's first page with the same
+    // break (`head`/`chain`), and the repeat bit. Answers 1.
+    let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+    let end: i32 = fr_at(frags, f, ff_break());
+    let mut q: i32 = crate::port::cells_at(hc, hat + r#box);
+    let mut copied: i32 = 0;
+    while ((q >= 0) && (q < p)) && (copied == 0) {
+        let original: i32 = rd_fp_at(placed, q, rd_fp_frag());
+        if fr_at(frags, original, ff_break()) == end {
+            let mut field: i32 = 0;
+            while field < 5 {
+                let value: i32 = rd_lw_at(windows, q, field);
+                crate::port::cells_set(windows, (p * rd_lw_stride()) + field, value);
+                field += 1;
+            }
+            copied = 1;
+        }
+        q = crate::port::cells_at(hc, cat + q);
     }
-    b = 0;
+    let rules: i32 = rd_lw_at(windows, p, rd_lw_rules());
+    if rules >= 0 {
+        crate::port::cells_set(windows, (p * rd_lw_stride()) + rd_lw_rules(), -1 - rules);
+    }
+    return 1;
+}
+pub(crate) fn rd_trw_parents(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut parent: &mut crate::port::Cells) -> i32 {
+    let nb: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    crate::port::cells_drop(parent, 0);
+    crate::port::cells_fill(parent, nb, -1);
     while b < nb {
         let n: i32 = bx_at(boxes, b, bf_count());
         let mut k: i32 = 0;
@@ -2575,11 +2693,45 @@ pub fn rd_table_repeat_windows(boxes: &mut crate::port::Cells, kids: &mut crate:
         }
         b += 1;
     }
+    return 0;
+}
+pub fn rd_trw_begin(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut parent: &mut crate::port::Cells, mut st: &mut crate::port::Cells) -> i32 {
+    // The carried state: `parent`, the box tree's parent index, and in
+    // `st` `first`, `head` and `tail` (a box each), then `chain` (a row
+    // each).
+    let nb: i32 = bx_count(boxes);
+    crate::port::cells_drop(st, 0);
+    rd_trw_parents(boxes, kids, parent);
+    crate::port::cells_fill(st, 3 * nb, -1);
+    crate::port::cells_fill(st, rd_fp_count(placed), -1);
+    return 0;
+}
+pub fn rd_table_repeat_windows_whole(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
+    // D1612 (ST3): each repeated copy's original is the earliest placement
+    // of the same box on its group's first page with the same break. It
+    // was found by scanning every earlier placement (quadratic in placed
+    // fragments: ~80% of a 20,000-page report's CPU); the placements on
+    // the group's first page are now chained per box once, in order, and
+    // a copy walks only its box's chain -- the same first match.
+    // BG1b (D1637): the whole-document reference the page form is
+    // checked against (`pj-bg-oracle`), in `rd-trw-begin`'s arenas.
+    let nb: i32 = bx_count(boxes);
+    let np: i32 = rd_fp_count(placed);
+    let cpbase: i32 = bl_cp_base(brk, bx_count(boxes));
+    let parent: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let groups: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hat: i32 = nb;
+    let tat: i32 = 2 * nb;
+    let cat: i32 = 3 * nb;
+    let mut p: i32 = 0;
+    let mut count: i32 = 0;
+    rd_trw_begin(boxes, kids, placed, parent, st);
     while p < np {
         let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
         if (r#box >= 0) && (r#box < nb) {
-            if crate::port::cells_at(first_page, r#box) < 0 {
-                crate::port::cells_set(first_page, r#box, rd_fp_at(placed, p, rd_fp_page()));
+            if crate::port::cells_at(st, r#box) < 0 {
+                crate::port::cells_set(st, r#box, rd_fp_at(placed, p, rd_fp_page()));
             }
         }
         p += 1;
@@ -2589,16 +2741,15 @@ pub fn rd_table_repeat_windows(boxes: &mut crate::port::Cells, kids: &mut crate:
         let pbox: i32 = rd_fp_at(placed, p, rd_fp_box());
         let pgroup: i32 = rd_repeat_group_of(boxes, model, brk, cpbase, parent, pbox);
         crate::port::cells_push(groups, pgroup);
-        crate::port::cells_push(chain, -1);
         if pgroup >= 0 {
-            if rd_fp_at(placed, p, rd_fp_page()) == crate::port::cells_at(first_page, pgroup) {
-                let last: i32 = crate::port::cells_at(tail, pbox);
+            if rd_fp_at(placed, p, rd_fp_page()) == crate::port::cells_at(st, pgroup) {
+                let last: i32 = crate::port::cells_at(st, tat + pbox);
                 if last < 0 {
-                    crate::port::cells_set(head, pbox, p);
+                    crate::port::cells_set(st, hat + pbox, p);
                 } else {
-                    crate::port::cells_set(chain, last, p);
+                    crate::port::cells_set(st, cat + last, p);
                 }
-                crate::port::cells_set(tail, pbox, p);
+                crate::port::cells_set(st, tat + pbox, p);
             }
         }
         p += 1;
@@ -2608,36 +2759,84 @@ pub fn rd_table_repeat_windows(boxes: &mut crate::port::Cells, kids: &mut crate:
         let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
         let group: i32 = crate::port::cells_at(groups, p);
         if group >= 0 {
-            let first: i32 = crate::port::cells_at(first_page, group);
+            let first: i32 = crate::port::cells_at(st, group);
             let page: i32 = rd_fp_at(placed, p, rd_fp_page());
             if tp_repeated(page - first) == 1 {
                 if ((p * rd_lw_stride()) + rd_lw_rules()) < crate::port::cells_len(windows) {
-                    let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
-                    let end: i32 = fr_at(frags, f, ff_break());
-                    let mut q: i32 = crate::port::cells_at(head, r#box);
-                    let mut copied: i32 = 0;
-                    while ((q >= 0) && (q < p)) && (copied == 0) {
-                        let original: i32 = rd_fp_at(placed, q, rd_fp_frag());
-                        if fr_at(frags, original, ff_break()) == end {
-                            let mut field: i32 = 0;
-                            while field < 5 {
-                                let value: i32 = rd_lw_at(windows, q, field);
-                                crate::port::cells_set(windows, (p * rd_lw_stride()) + field, value);
-                                field += 1;
-                            }
-                            copied = 1;
-                        }
-                        q = crate::port::cells_at(chain, q);
-                    }
-                    let rules: i32 = rd_lw_at(windows, p, rd_lw_rules());
-                    if rules >= 0 {
-                        crate::port::cells_set(windows, (p * rd_lw_stride()) + rd_lw_rules(), -1 - rules);
-                    }
-                    count += 1;
+                    count += rd_trw_copy(frags, placed, windows, st, hat, cat, p, r#box);
                 }
             }
         }
         p += 1;
+    }
+    return count;
+}
+pub fn rd_table_repeat_page(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, parent: &mut crate::port::Cells, mut st: &mut crate::port::Cells, perm: &mut crate::port::Cells, starts: &mut crate::port::Cells, page: i32) -> i32 {
+    // Page `page`'s repeated copies, `st` (`rd-trw-begin`) carried in
+    // and out. Answers how many copies it marked.
+    let nb: i32 = bx_count(boxes);
+    let cpbase: i32 = bl_cp_base(brk, nb);
+    let fat: i32 = 0;
+    let hat: i32 = nb;
+    let tat: i32 = 2 * nb;
+    let cat: i32 = 3 * nb;
+    let lo: i32 = crate::port::cells_at(starts, page);
+    let hi: i32 = crate::port::cells_at(starts, page + 1);
+    let mut k: i32 = lo;
+    let mut count: i32 = 0;
+    while k < hi {
+        let p: i32 = crate::port::cells_at(perm, k);
+        let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
+        if (r#box >= 0) && (r#box < nb) {
+            if crate::port::cells_at(st, fat + r#box) < 0 {
+                crate::port::cells_set(st, fat + r#box, page);
+            }
+        }
+        k += 1;
+    }
+    k = lo;
+    while k < hi {
+        let p: i32 = crate::port::cells_at(perm, k);
+        let pbox: i32 = rd_fp_at(placed, p, rd_fp_box());
+        let pgroup: i32 = rd_repeat_group_of(boxes, model, brk, cpbase, parent, pbox);
+        if pgroup >= 0 {
+            let first: i32 = crate::port::cells_at(st, fat + pgroup);
+            if page == first {
+                let last: i32 = crate::port::cells_at(st, tat + pbox);
+                if last < 0 {
+                    crate::port::cells_set(st, hat + pbox, p);
+                } else {
+                    crate::port::cells_set(st, cat + last, p);
+                }
+                crate::port::cells_set(st, tat + pbox, p);
+            }
+            if (first >= 0) && (tp_repeated(page - first) == 1) {
+                if ((p * rd_lw_stride()) + rd_lw_rules()) < crate::port::cells_len(windows) {
+                    count += rd_trw_copy(frags, placed, windows, st, hat, cat, p, pbox);
+                }
+            }
+        }
+        k += 1;
+    }
+    return count;
+}
+pub fn rd_table_repeat_windows(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
+    // Every repeated table group's copies (D1612), a page at a time
+    // (BG1b, D1637). A list whose pages fall for a box (`rd-page-order`
+    // 0) takes the whole form.
+    let perm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let starts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let parent: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut pg: i32 = 0;
+    let mut count: i32 = 0;
+    if rd_page_order(placed, perm, starts) == 0 {
+        return rd_table_repeat_windows_whole(boxes, kids, model, brk, frags, placed, windows);
+    }
+    rd_trw_begin(boxes, kids, placed, parent, st);
+    while pg < rd_page_order_pages(starts) {
+        count += rd_table_repeat_page(boxes, model, brk, frags, placed, windows, parent, st, perm, starts, pg);
+        pg += 1;
     }
     return count;
 }
@@ -7562,20 +7761,29 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     crate::port::cells_push(placed, gm_y(li, lb, mode, wm_ltr(), pw, ph, cw, ch));
     return frag;
 }
+pub fn rd_fixed_page(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, sizes: &mut crate::port::Cells, p: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+    // BG1b (D1637): every fixed box on page `p`, appended to `placed`
+    // in box order. A page's fixed boxes read nothing of another page:
+    // the state carried between pages is none (the static positions
+    // `rd-statics` gave the rows are the rows'). Answers the count.
+    let n: i32 = rd_fx_count(fixed);
+    let mut i: i32 = 0;
+    let pavail: i32 = rd_page_avail(sizes, p, avail);
+    let proom: i32 = rd_page_room(sizes, p, room);
+    while i < n {
+        rd_fx_one(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, pavail, proom, mode, dir, 0, 0, pavail, proom);
+        i += 1;
+    }
+    return rd_fp_count(placed);
+}
 pub fn rd_fixed_from(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, sizes: &mut crate::port::Cells, first: i32, pages: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     // `rd-fixed` from page `first` on: the pages an absolutely
     // positioned box added after the flow's had none yet (D1298).
+    // BG1b (D1637): a loop over `rd-fixed-page`.
     crate::port::cells_drop(placed, 0);
-    let n: i32 = rd_fx_count(fixed);
     let mut p: i32 = first;
     while p < pages {
-        let mut i: i32 = 0;
-        let pavail: i32 = rd_page_avail(sizes, p, avail);
-        let proom: i32 = rd_page_room(sizes, p, room);
-        while i < n {
-            rd_fx_one(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, pavail, proom, mode, dir, 0, 0, pavail, proom);
-            i += 1;
-        }
+        rd_fixed_page(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, sizes, p, avail, room, mode, dir);
         p += 1;
     }
     return rd_fp_count(placed);
@@ -7849,19 +8057,11 @@ pub(crate) fn rd_icb_row(boxes: &mut crate::port::Cells, icb: &mut crate::port::
     }
     return -1;
 }
-pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut abstokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, abs: &mut crate::port::Cells, posn: &mut crate::port::Cells, state: &mut crate::port::Cells, flow: &mut crate::port::Cells, icb: &mut crate::port::Cells, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
-    // Every absolutely positioned box, placed once. Answers how many
-    // placements there are, which is one per box -- where `rd-fixed`
-    // answers one per (page, box).
-    // 
-    // `parents` IS SCRATCH THIS FILLS, not an input: the parent index is
-    // derived from the box tree (D740) and deriving it here means a caller
-    // cannot hand over one that disagrees with `boxes`.
-    crate::port::cells_drop(placed, 0);
-    po_parents(boxes, kids, parents);
-    let n: i32 = rd_fx_count(abs);
-    let mut i: i32 = 0;
-    while i < n {
+pub fn rd_absolute_range(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut abstokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, parents: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, abs: &mut crate::port::Cells, posn: &mut crate::port::Cells, state: &mut crate::port::Cells, flow: &mut crate::port::Cells, icb: &mut crate::port::Cells, avail: i32, room: i32, mode: i32, dir: i32, from: i32, upto: i32) -> i32 {
+    // `rd-absolute`'s rows `from` to `upto`, appended to `placed` in
+    // row order (BG1b, D1637); `parents` is `po-parents`' index.
+    let mut i: i32 = from;
+    while i < upto {
         let r#box: i32 = rd_fx_at(abs, i, rd_fx_box());
         let cb: i32 = po_container(parents, posn, r#box);
         let mut wide: i32 = avail;
@@ -7938,6 +8138,207 @@ pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
         i += 1;
     }
     return rd_fp_count(placed);
+}
+pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut abstokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, abs: &mut crate::port::Cells, posn: &mut crate::port::Cells, state: &mut crate::port::Cells, flow: &mut crate::port::Cells, icb: &mut crate::port::Cells, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+    // Every absolutely positioned box, placed once. Answers how many
+    // placements there are, which is one per box -- where `rd-fixed`
+    // answers one per (page, box).
+    // 
+    // `parents` IS SCRATCH THIS FILLS, not an input: the parent index is
+    // derived from the box tree (D740) and deriving it here means a caller
+    // cannot hand over one that disagrees with `boxes`.
+    crate::port::cells_drop(placed, 0);
+    po_parents(boxes, kids, parents);
+    let n: i32 = rd_fx_count(abs);
+    return rd_absolute_range(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, 0, n);
+}
+pub fn rd_oof_source(state: &mut crate::port::Cells, nbx: i32, pages: i32, mut src: &mut crate::port::Cells) -> i32 {
+    // Per box, the flow page by which layout has reached it in tree
+    // order: the latest first page of a box before it, or the first page
+    // of the first in-flow box after it, whichever is later; the last
+    // page when no in-flow box follows.
+    crate::port::cells_drop(src, 0);
+    crate::port::cells_fill(src, nbx, 0);
+    let mut b: i32 = 0;
+    let mut pre: i32 = 0;
+    let mut nxt: i32 = pages - 1;
+    while b < nbx {
+        crate::port::cells_set(src, b, pre);
+        let pg: i32 = rd_page_of(state, b);
+        if pg > pre {
+            pre = pg;
+        }
+        b += 1;
+    }
+    if nxt < 0 {
+        nxt = 0;
+    }
+    b = nbx - 1;
+    while b >= 0 {
+        if nxt > crate::port::cells_at(src, b) {
+            crate::port::cells_set(src, b, nxt);
+        }
+        let pg: i32 = rd_page_of(state, b);
+        if pg >= 0 {
+            nxt = pg;
+        }
+        b -= 1;
+    }
+    return nbx;
+}
+pub fn rd_last_pages(flow: &mut crate::port::Cells, nbx: i32, mut lastp: &mut crate::port::Cells) -> i32 {
+    // Per box, the last page the flow placed it on, or -1.
+    crate::port::cells_drop(lastp, 0);
+    crate::port::cells_fill(lastp, nbx, -1);
+    let n: i32 = rd_fp_count(flow);
+    let mut i: i32 = 0;
+    while i < n {
+        let bx: i32 = rd_fp_at(flow, i, rd_fp_box());
+        let pg: i32 = rd_fp_at(flow, i, rd_fp_page());
+        if (bx >= 0) && (bx < nbx) {
+            if pg > crate::port::cells_at(lastp, bx) {
+                crate::port::cells_set(lastp, bx, pg);
+            }
+        }
+        i += 1;
+    }
+    return nbx;
+}
+pub fn rd_abs_deps(boxes: &mut crate::port::Cells, state: &mut crate::port::Cells, flow: &mut crate::port::Cells, abs: &mut crate::port::Cells, posn: &mut crate::port::Cells, parents: &mut crate::port::Cells, pages: i32, mut deps: &mut crate::port::Cells, mut depof: &mut crate::port::Cells) -> i32 {
+    // Each absolute row's dependency page, in `deps` (a row each), and
+    // in `depof` by box (-1 for a box with none). A containing block
+    // the flow never placed that is not itself absolute (an inline one,
+    // D1447, whose rectangle is its line pieces') is final only at the
+    // last page. Answers the latest.
+    let nbx: i32 = bx_count(boxes);
+    let n: i32 = rd_fx_count(abs);
+    let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lastp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut worst: i32 = 0;
+    rd_oof_source(state, nbx, pages, src);
+    rd_last_pages(flow, nbx, lastp);
+    crate::port::cells_drop(deps, 0);
+    crate::port::cells_drop(depof, 0);
+    crate::port::cells_fill(depof, nbx, -1);
+    while i < n {
+        let r#box: i32 = rd_fx_at(abs, i, rd_fx_box());
+        let cb: i32 = po_container(parents, posn, r#box);
+        let mut d: i32 = 0;
+        if (r#box >= 0) && (r#box < nbx) {
+            d = crate::port::cells_at(src, r#box);
+        }
+        if cb >= 0 {
+            let lp: i32 = crate::port::cells_at(lastp, cb);
+            let od: i32 = crate::port::cells_at(depof, cb);
+            if lp >= 0 {
+                if lp > d {
+                    d = lp;
+                }
+            } else if od >= 0 {
+                if od > d {
+                    d = od;
+                }
+            } else if (pages - 1) > d {
+                d = pages - 1;
+            }
+        }
+        crate::port::cells_push(deps, d);
+        if (r#box >= 0) && (r#box < nbx) {
+            crate::port::cells_set(depof, r#box, d);
+        }
+        if d > worst {
+            worst = d;
+        }
+        i += 1;
+    }
+    return worst;
+}
+pub fn rd_absolute_paged(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut abstokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, abs: &mut crate::port::Cells, posn: &mut crate::port::Cells, state: &mut crate::port::Cells, flow: &mut crate::port::Cells, icb: &mut crate::port::Cells, avail: i32, room: i32, mode: i32, dir: i32, pages: i32, mut depof: &mut crate::port::Cells) -> i32 {
+    // `rd-absolute` a flow page at a time (BG1b, D1637): at page r the
+    // rows whose running dependency is r. `depof` comes back with each
+    // box's dependency page, for the lag.
+    crate::port::cells_drop(placed, 0);
+    po_parents(boxes, kids, parents);
+    let deps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = rd_fx_count(abs);
+    let mut run: i32 = 0;
+    let mut i: i32 = 0;
+    let mut at: i32 = 0;
+    let mut r: i32 = 0;
+    rd_abs_deps(boxes, state, flow, abs, posn, parents, pages, deps, depof);
+    // The running maximum, in place.
+    while i < n {
+        if crate::port::cells_at(deps, i) > run {
+            run = crate::port::cells_at(deps, i);
+        }
+        crate::port::cells_set(deps, i, run);
+        i += 1;
+    }
+    while at < n {
+        let mut upto: i32 = at;
+        while (upto < n) && (crate::port::cells_at(deps, upto) <= r) {
+            upto += 1;
+        }
+        if upto > at {
+            rd_absolute_range(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, at, upto);
+        }
+        at = upto;
+        r += 1;
+    }
+    return rd_fp_count(placed);
+}
+pub(crate) fn rd_fx_axis_auto(rows: &mut crate::port::Cells, i: i32, a: i32, ap: i32, b: i32, bp: i32) -> i32 {
+    if (rd_fx_at(rows, i, a) == po_auto()) && (sz_is_auto(rd_fx_at(rows, i, ap)) == 1) {
+        if (rd_fx_at(rows, i, b) == po_auto()) && (sz_is_auto(rd_fx_at(rows, i, bp)) == 1) {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub fn rd_fixed_lag(boxes: &mut crate::port::Cells, state: &mut crate::port::Cells, fixed: &mut crate::port::Cells, pages: i32) -> i32 {
+    // The worst lag of the fixed boxes: a box that uses its static
+    // position on an axis paints on the first page with what the flow
+    // decided at its place in tree order.
+    let nbx: i32 = bx_count(boxes);
+    let n: i32 = rd_fx_count(fixed);
+    let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut worst: i32 = 0;
+    if n == 0 {
+        return 0;
+    }
+    rd_oof_source(state, nbx, pages, src);
+    while i < n {
+        let r#box: i32 = rd_fx_at(fixed, i, rd_fx_box());
+        if (r#box >= 0) && (r#box < nbx) {
+            if (rd_fx_axis_auto(fixed, i, rd_fx_inline_start(), rd_fx_inline_start_pct(), rd_fx_inline_end(), rd_fx_inline_end_pct()) == 1) || (rd_fx_axis_auto(fixed, i, rd_fx_block_start(), rd_fx_block_start_pct(), rd_fx_block_end(), rd_fx_block_end_pct()) == 1) {
+                if crate::port::cells_at(src, r#box) > worst {
+                    worst = crate::port::cells_at(src, r#box);
+                }
+            }
+        }
+        i += 1;
+    }
+    return worst;
+}
+pub fn rd_abs_lag(oof: &mut crate::port::Cells, depof: &mut crate::port::Cells) -> i32 {
+    // The worst lag of the absolute boxes' placements in `oof`: each
+    // box's dependency page less the page it paints on.
+    let n: i32 = rd_fp_count(oof);
+    let mut i: i32 = 0;
+    let mut worst: i32 = 0;
+    while i < n {
+        let bx: i32 = rd_fp_at(oof, i, rd_fp_box());
+        if (bx >= 0) && (bx < crate::port::cells_len(depof)) {
+            let lag: i32 = crate::port::cells_at(depof, bx) - rd_fp_at(oof, i, rd_fp_page());
+            if lag > worst {
+                worst = lag;
+            }
+        }
+        i += 1;
+    }
+    return worst;
 }
 pub(crate) fn rd_abs_cap() -> i32 {
     return 4096;

@@ -2583,117 +2583,244 @@
     (cells-push out lo) (cells-push out hi) (cells-push out hlo) (cells-push out hhi)
     (return 1)))
 
+(defn ^I32 rd-line-window-one [^Cells frags ^Cells placed ^Cells lines
+                               ^Cells heights ^Cells model ^Cells brk
+                               ^:mut ^Cells next ^:mut ^Cells windows ^I32 trial
+                               ^:mut ^Cells band ^I32 nb ^I32 p]
+  (comment "Placement `p`'s window written into its own row of `windows`,")
+  (comment "which holds it already (BG1b, D1637: a page's placements are")
+  (comment "visited page by page, not always in row order). `next` is the")
+  (comment "state carried from placement to placement: the line each")
+  (comment "paragraph resumes at. Answers 1 when the placement has a window.")
+  (let [^I32 box (rd-fp-at placed p (rd-fp-box))
+        ^I32 f (rd-fp-at placed p (rd-fp-frag))
+        ^I32 total (bl-line-count lines box)
+        ^I32 wat (* p (rd-lw-stride))
+        ^:mut ^I32 from 0
+        ^:mut ^I32 to -1
+        ^:mut ^I32 low (lu-none)
+        ^:mut ^I32 high (- 0 (lu-none))
+        ^:mut ^I32 shift 0]
+    (if (> total 0)
+      (if (< box nb)
+        (let [^I32 out (fr-resume-at frags f)
+              ^I32 first (bl-line-first lines box)
+              ^I32 edge (lu-clamp (bm-at model box (bm-edges-block-start)))
+              ^:mut ^I32 end total]
+          (set from (cells-at next box))
+          (if (>= out 0)
+            (set end out))
+          (comment "D1591: a fragment pushed whole (`bl-pushed`) holds none.")
+          (if (== out (bl-pushed))
+            (set end from))
+          (if (== trial 1)
+            (bl-tok-set next box end)
+            (cells-set next box end))
+          (if (> from 0)
+            (do (set low (lu-add edge (bl-lines-span heights first 0 from)))
+                (set shift (- (bl-edge-start model brk box 1) low))))
+          (if (< end total)
+            (set high (lu-add edge (bl-lines-span heights first 0 end))))
+          (comment "A PARAGRAPH THAT DID NOT BREAK HAS NO WINDOW, so")
+          (comment "nothing it draws is filtered by a band it never needed.")
+          (if (> from 0)
+            (set to end))
+          (if (< end total)
+            (set to end))
+          (if (== out (bl-pushed))
+            (set to end)))))
+    (comment "A SLICE SHOWS ALL ITS LINES (B1, D1296): a monolithic box")
+    (comment "too tall for its page is laid out whole on every page it")
+    (comment "crosses, so each of its placements draws every line and")
+    (comment "paint's band clip shows the part this page holds.")
+    (if (>= (fr-at frags f (ff-band-size)) 0)
+      (do (set from 0)
+          (set to -1)
+          (set low (lu-none))
+          (set high (- 0 (lu-none)))
+          (set shift 0)))
+    (if (> total 0)
+      (if (and (>= (td-base model box) 0) (== from 0))
+        (let [^I32 base (bm-at model box (bm-base-first))
+              ^I32 used (fr-at frags f (ff-baseline-first))]
+          (if (== (fr-has-baseline base) 1)
+            (if (== (fr-has-baseline used) 1)
+              (set shift (- used (+ base (bm-at model box (bm-edges-block-start))))))))))
+    (comment "D1518: BUT ONLY THE LINES ITS BAND SHOWS. Drawn whole, a")
+    (comment "slice's lines outside the band were clipped away on the page")
+    (comment "and still in its content stream: invisible, extracted once a")
+    (comment "page (`rd-band-lines`). Low and high stay open: nothing but")
+    (comment "lines is filtered here, the band clip does the rest.")
+    (cells-drop band 0)
+    (if (>= (fr-at frags f (ff-band-size)) 0)
+      (rd-band-lines frags f lines heights model box shift nb total band))
+    (if (> (cells-len band) 0)
+      (do (set from (cells-at band 0))
+          (set to (cells-at band 1))))
+    (cells-set windows wat from)
+    (cells-set windows (+ wat 1) to)
+    (cells-set windows (+ wat 2) low)
+    (cells-set windows (+ wat 3) high)
+    (cells-set windows (+ wat 4) shift)
+    (comment "D1359: A TURNED ORTHOGONAL CELL's lines move along its own")
+    (comment "inline axis by its `vertical-align` (`ff-turned-shift`), the")
+    (comment "inline translation `rd-lw-inline` reads: no rules, the x cell.")
+    (let [^:mut ^I32 rc 0]
+      (while (< rc 5)
+        (do (cells-set windows (+ (+ wat 5) rc) 0)
+            (set rc (+ rc 1))))
+      (if (and (> total 0) (and (>= (bm-ortho-mode model box) 0) (>= (td-base model box) 0)))
+        (let [^I32 along (fr-at frags f (ff-turned-shift))]
+          (if (== (fr-has-baseline along) 1)
+            (cells-set windows (+ wat 6) along)))))
+    (if (> (cells-len band) 0)
+      (do (cells-set windows (+ wat (rd-lw-home-from)) (+ (cells-at band 2) 1))
+          (cells-set windows (+ wat (rd-lw-home-to)) (+ (cells-at band 3) 1))))
+    (if (>= to 0)
+      (return 1))
+    (return 0)))
+
 (defn ^I32 rd-line-windows-core [^Cells frags ^Cells placed ^Cells lines
                                   ^Cells heights ^Cells model ^Cells brk
                                   ^:mut ^Cells next ^:mut ^Cells windows ^I32 trial]
   (comment "Every placement's window, in `rd-lw-*`'s first five cells, the")
   (comment "rule cells nought for `rd-column-rules`; `next` is")
   (comment "scratch, the line each paragraph resumes at. Answers how many")
-  (comment "placements have one.")
+  (comment "placements have one. In row order: the whole-document form.")
   (cells-drop windows 0)
   (let [^I32 n (rd-fp-count placed)
         ^I32 nb (quot (cells-len lines) (bl-lines-stride))
         ^Cells band (new-cells)
         ^:mut ^I32 p 0
         ^:mut ^I32 got 0]
+    (cells-fill windows (* n (rd-lw-stride)) 0)
     (while (< p n)
-      (let [^I32 box (rd-fp-at placed p (rd-fp-box))
-            ^I32 f (rd-fp-at placed p (rd-fp-frag))
-            ^I32 total (bl-line-count lines box)
-            ^:mut ^I32 from 0
-            ^:mut ^I32 to -1
-            ^:mut ^I32 low (lu-none)
-            ^:mut ^I32 high (- 0 (lu-none))
-            ^:mut ^I32 shift 0]
-        (if (> total 0)
-          (if (< box nb)
-            (let [^I32 out (fr-resume-at frags f)
-                  ^I32 first (bl-line-first lines box)
-                  ^I32 edge (lu-clamp (bm-at model box (bm-edges-block-start)))
-                  ^:mut ^I32 end total]
-              (set from (cells-at next box))
-              (if (>= out 0)
-                (set end out))
-              (comment "D1591: a fragment pushed whole (`bl-pushed`) holds none.")
-              (if (== out (bl-pushed))
-                (set end from))
-              (if (== trial 1)
-                (bl-tok-set next box end)
-                (cells-set next box end))
-              (if (> from 0)
-                (do (set low (lu-add edge (bl-lines-span heights first 0 from)))
-                    (set shift (- (bl-edge-start model brk box 1) low))))
-              (if (< end total)
-                (set high (lu-add edge (bl-lines-span heights first 0 end))))
-              (comment "A PARAGRAPH THAT DID NOT BREAK HAS NO WINDOW, so")
-              (comment "nothing it draws is filtered by a band it never needed.")
-              (if (> from 0)
-                (set to end))
-              (if (< end total)
-                (set to end))
-              (if (== out (bl-pushed))
-                (set to end)))))
-        (comment "A SLICE SHOWS ALL ITS LINES (B1, D1296): a monolithic box")
-        (comment "too tall for its page is laid out whole on every page it")
-        (comment "crosses, so each of its placements draws every line and")
-        (comment "paint's band clip shows the part this page holds.")
-        (if (>= (fr-at frags f (ff-band-size)) 0)
-          (do (set from 0)
-              (set to -1)
-              (set low (lu-none))
-              (set high (- 0 (lu-none)))
-              (set shift 0)))
-        (if (> total 0)
-          (if (and (>= (td-base model box) 0) (== from 0))
-            (let [^I32 base (bm-at model box (bm-base-first))
-                  ^I32 used (fr-at frags f (ff-baseline-first))]
-              (if (== (fr-has-baseline base) 1)
-                (if (== (fr-has-baseline used) 1)
-                  (set shift (- used (+ base (bm-at model box (bm-edges-block-start))))))))))
-        (comment "D1518: BUT ONLY THE LINES ITS BAND SHOWS. Drawn whole, a")
-        (comment "slice's lines outside the band were clipped away on the page")
-        (comment "and still in its content stream: invisible, extracted once a")
-        (comment "page (`rd-band-lines`). Low and high stay open: nothing but")
-        (comment "lines is filtered here, the band clip does the rest.")
-        (cells-drop band 0)
-        (if (>= (fr-at frags f (ff-band-size)) 0)
-          (rd-band-lines frags f lines heights model box shift nb total band))
-        (if (> (cells-len band) 0)
-          (do (set from (cells-at band 0))
-              (set to (cells-at band 1))))
-        (cells-push windows from)
-        (cells-push windows to)
-        (cells-push windows low)
-        (cells-push windows high)
-        (cells-push windows shift)
-        (comment "D1359: A TURNED ORTHOGONAL CELL's lines move along its own")
-        (comment "inline axis by its `vertical-align` (`ff-turned-shift`), the")
-        (comment "inline translation `rd-lw-inline` reads: no rules, the x cell.")
-        (let [^:mut ^I32 rc 0]
-          (if (and (> total 0) (and (>= (bm-ortho-mode model box) 0) (>= (td-base model box) 0)))
-            (let [^I32 along (fr-at frags f (ff-turned-shift))]
-              (cells-push windows 0)
-              (if (== (fr-has-baseline along) 1)
-                (cells-push windows along)
-                (cells-push windows 0))
-              (set rc 2)))
-          (while (< rc 5)
-            (do (cells-push windows 0)
-                (set rc (+ rc 1)))))
-        (if (> (cells-len band) 0)
-          (do (cells-set windows (+ (* p (rd-lw-stride)) (rd-lw-home-from)) (+ (cells-at band 2) 1))
-              (cells-set windows (+ (* p (rd-lw-stride)) (rd-lw-home-to)) (+ (cells-at band 3) 1))))
-        (if (>= to 0)
-          (set got (+ got 1)))
-        (set p (+ p 1))))
+      (do (set got (+ got (rd-line-window-one frags placed lines heights model brk
+                                              next windows trial band nb p)))
+          (set p (+ p 1))))
+    (return got)))
+
+(defn ^:pub ^I32 rd-line-windows-whole [^Cells frags ^Cells placed ^Cells lines
+                                        ^Cells heights ^Cells model ^Cells brk
+                                        ^:mut ^Cells next ^:mut ^Cells windows]
+  (comment "BG1b (D1637): the whole-document reference `rd-line-windows`")
+  (comment "is checked against (`pj-bg-oracle`): every placement in row order.")
+  (cells-drop next 0)
+  (cells-fill next (quot (cells-len lines) (bl-lines-stride)) 0)
+  (return (rd-line-windows-core frags placed lines heights model brk next windows 0)))
+
+;; ---------------------------------- the passes after the loop, a page at a time
+;;
+;; BG1b (D1637): A PAGE'S PLACEMENTS ARE FINAL WHEN ITS ROUND IS, and the
+;; passes that read them after the loop -- the line windows, the repeated
+;; table groups' windows, the fixed and absolute boxes, the margin boxes'
+;; strings and running elements -- each take the state at the start of a page
+;; and leave the state at its end, so a page can be painted and emitted once
+;; its round settles (BG1c) without a pass needing the whole document's
+;; fragments. The whole-document form of each is a loop over pages.
+;;
+;; `placed` IS NOT IN PAGE ORDER: the flow's placements are, and the footnote
+;; areas', the fixed boxes', the absolute boxes' and the inline-blocks' are
+;; appended after them, each section in page order. `rd-page-order` gives each
+;; page's placements in row order (a counting sort: `perm` the rows page by
+;; page, `starts` where each page's run begins, one past the last at the end).
+;; A pass whose carried state is per box -- the line a paragraph resumes at, the
+;; first page of a repeating table group -- sees each box's placements in the
+;; order row order gives them exactly when no box's pages fall along its rows,
+;; which is what it answers (1): a box is in one section and each section is
+;; in page order. A list where one falls (0) is visited in row order instead,
+;; the deterministic fallback.
+
+(defn ^:pub ^I32 rd-page-order [^Cells placed ^:mut ^Cells perm ^:mut ^Cells starts]
+  (cells-drop perm 0)
+  (cells-drop starts 0)
+  (let [^I32 n (rd-fp-count placed)
+        ^Cells last (new-cells)
+        ^:mut ^I32 np 0
+        ^:mut ^I32 nbx 0
+        ^:mut ^I32 ok 1
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 pg (rd-fp-at placed i (rd-fp-page))
+                ^I32 bx (rd-fp-at placed i (rd-fp-box))]
+            (if (< pg 0) (set ok 0))
+            (if (>= pg np) (set np (+ pg 1)))
+            (if (>= bx nbx) (set nbx (+ bx 1))))
+          (set i (+ i 1))))
+    (if (== ok 0)
+      (return 0))
+    (cells-fill starts (+ np 1) 0)
+    (cells-fill last nbx -1)
+    (set i 0)
+    (while (< i n)
+      (do (let [^I32 pg (rd-fp-at placed i (rd-fp-page))
+                ^I32 bx (rd-fp-at placed i (rd-fp-box))]
+            (cells-set starts (+ pg 1) (+ (cells-at starts (+ pg 1)) 1))
+            (if (>= bx 0)
+              (do (if (< pg (cells-at last bx)) (set ok 0))
+                  (cells-set last bx pg))))
+          (set i (+ i 1))))
+    (let [^:mut ^I32 q 0]
+      (while (< q np)
+        (do (cells-set starts (+ q 1) (+ (cells-at starts (+ q 1)) (cells-at starts q)))
+            (set q (+ q 1)))))
+    (comment "AND THE ROWS, each page's in row order; `last` is reused as")
+    (comment "each page's fill point.")
+    (cells-drop last 0)
+    (cells-append last starts 0 np)
+    (cells-fill perm n 0)
+    (set i 0)
+    (while (< i n)
+      (do (let [^I32 pg (rd-fp-at placed i (rd-fp-page))
+                ^I32 at (cells-at last pg)]
+            (cells-set perm at i)
+            (cells-set last pg (+ at 1)))
+          (set i (+ i 1))))
+    (return ok)))
+
+(defn ^:pub ^I32 rd-page-order-pages [^Cells starts]
+  (comment "How many pages `rd-page-order` indexed.")
+  (if (== (cells-len starts) 0) (return 0))
+  (return (- (cells-len starts) 1)))
+
+(defn ^:pub ^I32 rd-line-windows-page [^Cells frags ^Cells placed ^Cells lines
+                                       ^Cells heights ^Cells model ^Cells brk
+                                       ^:mut ^Cells next ^:mut ^Cells windows
+                                       ^Cells perm ^Cells starts ^I32 page]
+  (comment "BG1b (D1637): page `page`'s windows, `next` carried in from the")
+  (comment "page before and out to the next. `windows` holds every row.")
+  (let [^I32 nb (quot (cells-len lines) (bl-lines-stride))
+        ^Cells band (new-cells)
+        ^I32 hi (cells-at starts (+ page 1))
+        ^:mut ^I32 k (cells-at starts page)
+        ^:mut ^I32 got 0]
+    (while (< k hi)
+      (do (set got (+ got (rd-line-window-one frags placed lines heights model brk
+                                              next windows 0 band nb (cells-at perm k))))
+          (set k (+ k 1))))
     (return got)))
 
 (defn ^:pub ^I32 rd-line-windows [^Cells frags ^Cells placed ^Cells lines
                                   ^Cells heights ^Cells model ^Cells brk
                                   ^:mut ^Cells next ^:mut ^Cells windows]
+  (comment "Every placement's window, a page at a time (BG1b, D1637): the")
+  (comment "state between pages is `next`. A list whose pages fall for a box")
+  (comment "(`rd-page-order` 0) is visited in row order.")
   (cells-drop next 0)
   (cells-fill next (quot (cells-len lines) (bl-lines-stride)) 0)
-  (return (rd-line-windows-core frags placed lines heights model brk next windows 0)))
+  (let [^Cells perm (new-cells) ^Cells starts (new-cells)]
+    (if (== (rd-page-order placed perm starts) 0)
+      (return (rd-line-windows-core frags placed lines heights model brk next windows 0)))
+    (cells-drop windows 0)
+    (cells-fill windows (* (rd-fp-count placed) (rd-lw-stride)) 0)
+    (let [^I32 np (rd-page-order-pages starts)
+          ^:mut ^I32 pg 0
+          ^:mut ^I32 got 0]
+      (while (< pg np)
+        (do (set got (+ got (rd-line-windows-page frags placed lines heights model brk
+                                                  next windows perm starts pg)))
+            (set pg (+ pg 1))))
+      (return got))))
 
 (defn ^:pub ^I32 rd-line-windows-trial [^Cells frags ^Cells placed ^Cells lines
                                         ^Cells heights ^Cells model ^Cells brk
@@ -2732,75 +2859,157 @@
       (do (if (== (rd-repeat-group boxes model brk cpbase ancestor) 1) (return ancestor))
           (set ancestor (cells-at parent ancestor)))))
   (return -1))
-(defn ^:pub ^I32 rd-table-repeat-windows [^Cells boxes ^Cells kids ^Cells model ^Cells brk
-                                         ^Cells frags ^Cells placed ^:mut ^Cells windows]
+(defn ^I32 rd-trw-copy [^Cells frags ^Cells placed ^:mut ^Cells windows
+                        ^Cells hc ^I32 hat ^I32 cat ^I32 p ^I32 box]
+  (comment "Repeated copy `p` of `box` takes the windows of the earliest")
+  (comment "placement of the box on its group's first page with the same")
+  (comment "break (`head`/`chain`), and the repeat bit. Answers 1.")
+  (let [^I32 f (rd-fp-at placed p (rd-fp-frag))
+        ^I32 end (fr-at frags f (ff-break))
+        ^:mut ^I32 q (cells-at hc (+ hat box)) ^:mut ^I32 copied 0]
+    (while (and (and (>= q 0) (< q p)) (== copied 0))
+      (do
+        (let [^I32 original (rd-fp-at placed q (rd-fp-frag))]
+          (if (== (fr-at frags original (ff-break)) end)
+            (do (let [^:mut ^I32 field 0]
+                  (while (< field 5)
+                    (do (let [^I32 value (rd-lw-at windows q field)]
+                          (cells-set windows (+ (* p (rd-lw-stride)) field) value))
+                        (set field (+ field 1)))))
+                (set copied 1))))
+        (set q (cells-at hc (+ cat q)))))
+    (let [^I32 rules (rd-lw-at windows p (rd-lw-rules))]
+      (if (>= rules 0)
+        (cells-set windows (+ (* p (rd-lw-stride)) (rd-lw-rules)) (- -1 rules)))))
+  (return 1))
+
+(defn ^I32 rd-trw-parents [^Cells boxes ^Cells kids ^:mut ^Cells parent]
+  (let [^I32 nb (bx-count boxes) ^:mut ^I32 b 0]
+    (cells-drop parent 0)
+    (cells-fill parent nb -1)
+    (while (< b nb)
+      (do (let [^I32 n (bx-at boxes b (bf-count)) ^:mut ^I32 k 0]
+            (while (< k n)
+              (do (let [^I32 kid (bx-kid boxes kids b k)] (cells-set parent kid b))
+                  (set k (+ k 1)))))
+          (set b (+ b 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 rd-trw-begin [^Cells boxes ^Cells kids ^Cells placed ^:mut ^Cells parent
+                              ^:mut ^Cells st]
+  (comment "The carried state: `parent`, the box tree's parent index, and in")
+  (comment "`st` `first`, `head` and `tail` (a box each), then `chain` (a row")
+  (comment "each).")
+  (let [^I32 nb (bx-count boxes)]
+    (cells-drop st 0)
+    (rd-trw-parents boxes kids parent)
+    (cells-fill st (* 3 nb) -1)
+    (cells-fill st (rd-fp-count placed) -1))
+  (return 0))
+
+(defn ^:pub ^I32 rd-table-repeat-windows-whole [^Cells boxes ^Cells kids ^Cells model ^Cells brk
+                                               ^Cells frags ^Cells placed ^:mut ^Cells windows]
   (comment "D1612 (ST3): each repeated copy's original is the earliest placement")
   (comment "of the same box on its group's first page with the same break. It")
   (comment "was found by scanning every earlier placement (quadratic in placed")
   (comment "fragments: ~80% of a 20,000-page report's CPU); the placements on")
   (comment "the group's first page are now chained per box once, in order, and")
   (comment "a copy walks only its box's chain -- the same first match.")
+  (comment "BG1b (D1637): the whole-document reference the page form is")
+  (comment "checked against (`pj-bg-oracle`), in `rd-trw-begin`'s arenas.")
   (let [^I32 nb (bx-count boxes) ^I32 np (rd-fp-count placed)
         ^I32 cpbase (bl-cp-base brk (bx-count boxes))
-        ^Cells parent (new-cells) ^Cells first-page (new-cells)
-        ^Cells groups (new-cells) ^Cells head (new-cells) ^Cells tail (new-cells)
-        ^Cells chain (new-cells)
-        ^:mut ^I32 b 0 ^:mut ^I32 p 0 ^:mut ^I32 count 0]
-    (while (< b nb)
-      (do (cells-push parent -1) (cells-push first-page -1)
-          (cells-push head -1) (cells-push tail -1) (set b (+ b 1))))
-    (set b 0)
-    (while (< b nb)
-      (do (let [^I32 n (bx-at boxes b (bf-count)) ^:mut ^I32 k 0]
-            (while (< k n)
-              (do (let [^I32 kid (bx-kid boxes kids b k)] (cells-set parent kid b))
-                  (set k (+ k 1)))))
-          (set b (+ b 1))))
+        ^Cells parent (new-cells) ^Cells st (new-cells) ^Cells groups (new-cells)
+        ^I32 hat nb ^I32 tat (* 2 nb) ^I32 cat (* 3 nb)
+        ^:mut ^I32 p 0 ^:mut ^I32 count 0]
+    (rd-trw-begin boxes kids placed parent st)
     (while (< p np)
       (do (let [^I32 box (rd-fp-at placed p (rd-fp-box))]
             (if (and (>= box 0) (< box nb))
-              (if (< (cells-at first-page box) 0)
-                (cells-set first-page box (rd-fp-at placed p (rd-fp-page))))))
+              (if (< (cells-at st box) 0)
+                (cells-set st box (rd-fp-at placed p (rd-fp-page))))))
           (set p (+ p 1))))
     (set p 0)
     (while (< p np)
       (do (let [^I32 pbox (rd-fp-at placed p (rd-fp-box))
                 ^I32 pgroup (rd-repeat-group-of boxes model brk cpbase parent pbox)]
-            (cells-push groups pgroup) (cells-push chain -1)
+            (cells-push groups pgroup)
             (if (>= pgroup 0)
-              (if (== (rd-fp-at placed p (rd-fp-page)) (cells-at first-page pgroup))
-                (let [^I32 last (cells-at tail pbox)]
-                  (if (< last 0) (cells-set head pbox p) (cells-set chain last p))
-                  (cells-set tail pbox p)))))
+              (if (== (rd-fp-at placed p (rd-fp-page)) (cells-at st pgroup))
+                (let [^I32 last (cells-at st (+ tat pbox))]
+                  (if (< last 0) (cells-set st (+ hat pbox) p) (cells-set st (+ cat last) p))
+                  (cells-set st (+ tat pbox) p)))))
           (set p (+ p 1))))
     (set p 0)
     (while (< p np)
       (do
         (let [^I32 box (rd-fp-at placed p (rd-fp-box)) ^I32 group (cells-at groups p)]
           (if (>= group 0)
-            (let [^I32 first (cells-at first-page group)
+            (let [^I32 first (cells-at st group)
                   ^I32 page (rd-fp-at placed p (rd-fp-page))]
               (if (== (tp-repeated (- page first)) 1)
                 (if (< (+ (* p (rd-lw-stride)) (rd-lw-rules)) (cells-len windows))
-                  (let [^I32 f (rd-fp-at placed p (rd-fp-frag))
-                        ^I32 end (fr-at frags f (ff-break))
-                        ^:mut ^I32 q (cells-at head box) ^:mut ^I32 copied 0]
-                    (while (and (and (>= q 0) (< q p)) (== copied 0))
-                      (do
-                        (let [^I32 original (rd-fp-at placed q (rd-fp-frag))]
-                          (if (== (fr-at frags original (ff-break)) end)
-                            (do (let [^:mut ^I32 field 0]
-                                  (while (< field 5)
-                                    (do (let [^I32 value (rd-lw-at windows q field)]
-                                          (cells-set windows (+ (* p (rd-lw-stride)) field) value))
-                                        (set field (+ field 1)))))
-                                (set copied 1))))
-                        (set q (cells-at chain q))))
-                    (let [^I32 rules (rd-lw-at windows p (rd-lw-rules))]
-                      (if (>= rules 0)
-                        (cells-set windows (+ (* p (rd-lw-stride)) (rd-lw-rules)) (- -1 rules))))
-                    (set count (+ count 1))))))))
+                  (set count (+ count (rd-trw-copy frags placed windows st hat cat p box))))))))
         (set p (+ p 1))))
+    (return count)))
+
+;; BG1b (D1637): THE SAME, A PAGE AT A TIME. The state carried from page to
+;; page is, per box, the page of its first placement (`first`), and the chain
+;; of its placements on its group's first page (`head`, `tail`, `chain`), one
+;; cell a row: a copy on a later page reads only placements on an earlier one.
+;; A group whose first placement is on a later page than a placement under it
+;; has no first page yet, and `tp-repeated` of the difference the whole form
+;; computes is nought there too (it is negative).
+
+(defn ^:pub ^I32 rd-table-repeat-page [^Cells boxes ^Cells model ^Cells brk
+                                       ^Cells frags ^Cells placed ^:mut ^Cells windows
+                                       ^Cells parent ^:mut ^Cells st ^Cells perm ^Cells starts
+                                       ^I32 page]
+  (comment "Page `page`'s repeated copies, `st` (`rd-trw-begin`) carried in")
+  (comment "and out. Answers how many copies it marked.")
+  (let [^I32 nb (bx-count boxes)
+        ^I32 cpbase (bl-cp-base brk nb)
+        ^I32 fat 0 ^I32 hat nb ^I32 tat (* 2 nb) ^I32 cat (* 3 nb)
+        ^I32 lo (cells-at starts page) ^I32 hi (cells-at starts (+ page 1))
+        ^:mut ^I32 k lo ^:mut ^I32 count 0]
+    (while (< k hi)
+      (do (let [^I32 p (cells-at perm k) ^I32 box (rd-fp-at placed p (rd-fp-box))]
+            (if (and (>= box 0) (< box nb))
+              (if (< (cells-at st (+ fat box)) 0)
+                (cells-set st (+ fat box) page))))
+          (set k (+ k 1))))
+    (set k lo)
+    (while (< k hi)
+      (do (let [^I32 p (cells-at perm k)
+                ^I32 pbox (rd-fp-at placed p (rd-fp-box))
+                ^I32 pgroup (rd-repeat-group-of boxes model brk cpbase parent pbox)]
+            (if (>= pgroup 0)
+              (let [^I32 first (cells-at st (+ fat pgroup))]
+                (if (== page first)
+                  (let [^I32 last (cells-at st (+ tat pbox))]
+                    (if (< last 0) (cells-set st (+ hat pbox) p) (cells-set st (+ cat last) p))
+                    (cells-set st (+ tat pbox) p)))
+                (if (and (>= first 0) (== (tp-repeated (- page first)) 1))
+                  (if (< (+ (* p (rd-lw-stride)) (rd-lw-rules)) (cells-len windows))
+                    (set count (+ count (rd-trw-copy frags placed windows st hat cat p pbox))))))))
+          (set k (+ k 1))))
+    (return count)))
+
+(defn ^:pub ^I32 rd-table-repeat-windows [^Cells boxes ^Cells kids ^Cells model ^Cells brk
+                                         ^Cells frags ^Cells placed ^:mut ^Cells windows]
+  (comment "Every repeated table group's copies (D1612), a page at a time")
+  (comment "(BG1b, D1637). A list whose pages fall for a box (`rd-page-order`")
+  (comment "0) takes the whole form.")
+  (let [^Cells perm (new-cells) ^Cells starts (new-cells)
+        ^Cells parent (new-cells) ^Cells st (new-cells)
+        ^:mut ^I32 pg 0 ^:mut ^I32 count 0]
+    (if (== (rd-page-order placed perm starts) 0)
+      (return (rd-table-repeat-windows-whole boxes kids model brk frags placed windows)))
+    (rd-trw-begin boxes kids placed parent st)
+    (while (< pg (rd-page-order-pages starts))
+      (do (set count (+ count (rd-table-repeat-page boxes model brk frags placed windows
+                                                    parent st perm starts pg)))
+          (set pg (+ pg 1))))
     (return count)))
 
 ;; ------------------------------------------------------ the column rules
@@ -7510,6 +7719,31 @@
         (cells-push placed (gm-y li lb mode (wm-ltr) pw ph cw ch)))
       (return frag))))
 
+(defn ^:pub ^I32 rd-fixed-page [^:mut ^Cells frags ^:mut ^Cells links
+                                ^:mut ^Cells results ^:mut ^Cells struts
+                                ^:mut ^Cells kidbuf ^:mut ^Cells placed
+                                ^:mut ^Cells fxtokens ^:mut ^Cells cands
+                                ^:mut ^Cells poi ^:mut ^Cells pob
+                                ^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                                ^:mut ^Cells flts ^Cells brk ^Cells lines ^Cells intr
+                                ^Cells heights ^Cells fixed ^Cells sizes
+                                ^I32 p ^I32 avail ^I32 room ^I32 mode ^I32 dir]
+  (comment "BG1b (D1637): every fixed box on page `p`, appended to `placed`")
+  (comment "in box order. A page's fixed boxes read nothing of another page:")
+  (comment "the state carried between pages is none (the static positions")
+  (comment "`rd-statics` gave the rows are the rows'). Answers the count.")
+  (let [^I32 n (rd-fx-count fixed)
+        ^:mut ^I32 i 0
+        ^I32 pavail (rd-page-avail sizes p avail)
+        ^I32 proom (rd-page-room sizes p room)]
+    (while (< i n)
+      (do (rd-fx-one frags links results struts kidbuf placed fxtokens
+                     cands poi pob boxes kids facts model flts brk
+                     lines intr heights fixed p i pavail proom mode dir
+                     0 0 pavail proom)
+          (set i (+ i 1)))))
+  (return (rd-fp-count placed)))
+
 (defn ^:pub ^I32 rd-fixed-from [^:mut ^Cells frags ^:mut ^Cells links
                                 ^:mut ^Cells results ^:mut ^Cells struts
                                 ^:mut ^Cells kidbuf ^:mut ^Cells placed
@@ -7522,19 +7756,13 @@
                                 ^I32 dir]
   (comment "`rd-fixed` from page `first` on: the pages an absolutely")
   (comment "positioned box added after the flow's had none yet (D1298).")
+  (comment "BG1b (D1637): a loop over `rd-fixed-page`.")
   (cells-drop placed 0)
-  (let [^I32 n (rd-fx-count fixed)
-        ^:mut ^I32 p first]
+  (let [^:mut ^I32 p first]
     (while (< p pages)
-      (do (let [^:mut ^I32 i 0
-                ^I32 pavail (rd-page-avail sizes p avail)
-                ^I32 proom (rd-page-room sizes p room)]
-            (while (< i n)
-              (do (rd-fx-one frags links results struts kidbuf placed fxtokens
-                             cands poi pob boxes kids facts model flts brk
-                             lines intr heights fixed p i pavail proom mode dir
-                             0 0 pavail proom)
-                  (set i (+ i 1)))))
+      (do (rd-fixed-page frags links results struts kidbuf placed fxtokens
+                         cands poi pob boxes kids facts model flts brk lines
+                         intr heights fixed sizes p avail room mode dir)
           (set p (+ p 1))))
     (return (rd-fp-count placed))))
 
@@ -7847,29 +8075,21 @@
           (set at (+ at 6)))))
   (return -1))
 
-(defn ^:pub ^I32 rd-absolute [^:mut ^Cells frags ^:mut ^Cells links
+(defn ^:pub ^I32 rd-absolute-range [^:mut ^Cells frags ^:mut ^Cells links
                               ^:mut ^Cells results ^:mut ^Cells struts
                               ^:mut ^Cells kidbuf ^:mut ^Cells placed
                               ^:mut ^Cells abstokens ^:mut ^Cells cands
                               ^:mut ^Cells poi ^:mut ^Cells pob
-                              ^:mut ^Cells parents
+                              ^Cells parents
                               ^Cells boxes ^Cells kids ^Cells facts
                               ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                               ^Cells intr ^Cells heights ^Cells abs
                               ^Cells posn ^Cells state ^Cells flow ^Cells icb
-                              ^I32 avail ^I32 room ^I32 mode ^I32 dir]
-  (comment "Every absolutely positioned box, placed once. Answers how many")
-  (comment "placements there are, which is one per box -- where `rd-fixed`")
-  (comment "answers one per (page, box).")
-  (comment "")
-  (comment "`parents` IS SCRATCH THIS FILLS, not an input: the parent index is")
-  (comment "derived from the box tree (D740) and deriving it here means a caller")
-  (comment "cannot hand over one that disagrees with `boxes`.")
-  (cells-drop placed 0)
-  (po-parents boxes kids parents)
-  (let [^I32 n (rd-fx-count abs)
-        ^:mut ^I32 i 0]
-    (while (< i n)
+                              ^I32 avail ^I32 room ^I32 mode ^I32 dir ^I32 from ^I32 upto]
+  (comment "`rd-absolute`'s rows `from` to `upto`, appended to `placed` in")
+  (comment "row order (BG1b, D1637); `parents` is `po-parents`' index.")
+  (let [^:mut ^I32 i from]
+    (while (< i upto)
       (do (let [^I32 box (rd-fx-at abs i (rd-fx-box))
                 ^I32 cb (po-container parents posn box)
                 ^:mut ^I32 wide avail
@@ -7939,6 +8159,197 @@
                              (gm-width avail room mode)))))))
           (set i (+ i 1))))
     (return (rd-fp-count placed))))
+
+(defn ^:pub ^I32 rd-absolute [^:mut ^Cells frags ^:mut ^Cells links
+                              ^:mut ^Cells results ^:mut ^Cells struts
+                              ^:mut ^Cells kidbuf ^:mut ^Cells placed
+                              ^:mut ^Cells abstokens ^:mut ^Cells cands
+                              ^:mut ^Cells poi ^:mut ^Cells pob
+                              ^:mut ^Cells parents
+                              ^Cells boxes ^Cells kids ^Cells facts
+                              ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
+                              ^Cells intr ^Cells heights ^Cells abs
+                              ^Cells posn ^Cells state ^Cells flow ^Cells icb
+                              ^I32 avail ^I32 room ^I32 mode ^I32 dir]
+  (comment "Every absolutely positioned box, placed once. Answers how many")
+  (comment "placements there are, which is one per box -- where `rd-fixed`")
+  (comment "answers one per (page, box).")
+  (comment "")
+  (comment "`parents` IS SCRATCH THIS FILLS, not an input: the parent index is")
+  (comment "derived from the box tree (D740) and deriving it here means a caller")
+  (comment "cannot hand over one that disagrees with `boxes`.")
+  (cells-drop placed 0)
+  (po-parents boxes kids parents)
+  (let [^I32 n (rd-fx-count abs)]
+    (return (rd-absolute-range frags links results struts kidbuf placed abstokens
+                               cands poi pob parents boxes kids facts model flts brk
+                               lines intr heights abs posn state flow icb avail room
+                               mode dir 0 n))))
+
+;; ------------------------------------ out-of-flow boxes, a page at a time
+;;
+;; BG1b (D1637): A FIXED OR ABSOLUTE BOX IS PLACED WHEN ITS INPUTS ARE FINAL,
+;; and it may paint on an earlier page than that. Its inputs are where the flow
+;; had reached at its place in tree order (its static position: the pages of
+;; the boxes before it and of the first in-flow box after it, `rd-oof-source`)
+;; and, for an absolute box, every fragment of its containing block
+;; (`rd-abs-tall` and `rd-abs-move` read them all) -- the containing block's
+;; last page, or, for one that is itself absolute, that box's own. That page is
+;; the box's DEPENDENCY page; where it paints is its containing block's
+;; fragment (or the page `rd-abs-pages` takes it to). A page can be emitted
+;; once the flow is final up to the latest dependency of what paints on it, so
+;; the LAG -- dependency less paint page, at its worst over the document -- is
+;; how many pages a streaming emitter must hold back. A fixed box paints on
+;; every page from the first, so its lag is its dependency, and nought when no
+;; axis of it uses its static position (both insets `auto`).
+;;
+;; `rd-absolute` places the boxes in row (tree) order, so the page form takes
+;; them by the running maximum of their dependencies, which never falls: at
+;; flow page r every box whose running dependency is r, in row order -- the
+;; whole form's order exactly.
+
+(defn ^:pub ^I32 rd-oof-source [^Cells state ^I32 nbx ^I32 pages ^:mut ^Cells src]
+  (comment "Per box, the flow page by which layout has reached it in tree")
+  (comment "order: the latest first page of a box before it, or the first page")
+  (comment "of the first in-flow box after it, whichever is later; the last")
+  (comment "page when no in-flow box follows.")
+  (cells-drop src 0)
+  (cells-fill src nbx 0)
+  (let [^:mut ^I32 b 0 ^:mut ^I32 pre 0 ^:mut ^I32 nxt (- pages 1)]
+    (while (< b nbx)
+      (do (cells-set src b pre)
+          (let [^I32 pg (rd-page-of state b)]
+            (if (> pg pre) (set pre pg)))
+          (set b (+ b 1))))
+    (if (< nxt 0) (set nxt 0))
+    (set b (- nbx 1))
+    (while (>= b 0)
+      (do (if (> nxt (cells-at src b)) (cells-set src b nxt))
+          (let [^I32 pg (rd-page-of state b)]
+            (if (>= pg 0) (set nxt pg)))
+          (set b (- b 1)))))
+  (return nbx))
+
+(defn ^:pub ^I32 rd-last-pages [^Cells flow ^I32 nbx ^:mut ^Cells lastp]
+  (comment "Per box, the last page the flow placed it on, or -1.")
+  (cells-drop lastp 0)
+  (cells-fill lastp nbx -1)
+  (let [^I32 n (rd-fp-count flow) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 bx (rd-fp-at flow i (rd-fp-box)) ^I32 pg (rd-fp-at flow i (rd-fp-page))]
+            (if (and (>= bx 0) (< bx nbx))
+              (if (> pg (cells-at lastp bx)) (cells-set lastp bx pg))))
+          (set i (+ i 1)))))
+  (return nbx))
+
+(defn ^:pub ^I32 rd-abs-deps [^Cells boxes ^Cells state ^Cells flow ^Cells abs ^Cells posn
+                              ^Cells parents ^I32 pages ^:mut ^Cells deps ^:mut ^Cells depof]
+  (comment "Each absolute row's dependency page, in `deps` (a row each), and")
+  (comment "in `depof` by box (-1 for a box with none). A containing block")
+  (comment "the flow never placed that is not itself absolute (an inline one,")
+  (comment "D1447, whose rectangle is its line pieces') is final only at the")
+  (comment "last page. Answers the latest.")
+  (let [^I32 nbx (bx-count boxes) ^I32 n (rd-fx-count abs)
+        ^Cells src (new-cells) ^Cells lastp (new-cells)
+        ^:mut ^I32 i 0 ^:mut ^I32 worst 0]
+    (rd-oof-source state nbx pages src)
+    (rd-last-pages flow nbx lastp)
+    (cells-drop deps 0)
+    (cells-drop depof 0)
+    (cells-fill depof nbx -1)
+    (while (< i n)
+      (do (let [^I32 box (rd-fx-at abs i (rd-fx-box))
+                ^I32 cb (po-container parents posn box)
+                ^:mut ^I32 d 0]
+            (if (and (>= box 0) (< box nbx)) (set d (cells-at src box)))
+            (if (>= cb 0)
+              (let [^I32 lp (cells-at lastp cb) ^I32 od (cells-at depof cb)]
+                (if (>= lp 0)
+                  (if (> lp d) (set d lp))
+                  (if (>= od 0)
+                    (if (> od d) (set d od))
+                    (if (> (- pages 1) d) (set d (- pages 1)))))))
+            (cells-push deps d)
+            (if (and (>= box 0) (< box nbx)) (cells-set depof box d))
+            (if (> d worst) (set worst d)))
+          (set i (+ i 1))))
+    (return worst)))
+
+(defn ^:pub ^I32 rd-absolute-paged [^:mut ^Cells frags ^:mut ^Cells links
+                                    ^:mut ^Cells results ^:mut ^Cells struts
+                                    ^:mut ^Cells kidbuf ^:mut ^Cells placed
+                                    ^:mut ^Cells abstokens ^:mut ^Cells cands
+                                    ^:mut ^Cells poi ^:mut ^Cells pob
+                                    ^:mut ^Cells parents
+                                    ^Cells boxes ^Cells kids ^Cells facts
+                                    ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
+                                    ^Cells intr ^Cells heights ^Cells abs
+                                    ^Cells posn ^Cells state ^Cells flow ^Cells icb
+                                    ^I32 avail ^I32 room ^I32 mode ^I32 dir ^I32 pages
+                                    ^:mut ^Cells depof]
+  (comment "`rd-absolute` a flow page at a time (BG1b, D1637): at page r the")
+  (comment "rows whose running dependency is r. `depof` comes back with each")
+  (comment "box's dependency page, for the lag.")
+  (cells-drop placed 0)
+  (po-parents boxes kids parents)
+  (let [^Cells deps (new-cells)
+        ^I32 n (rd-fx-count abs)
+        ^:mut ^I32 run 0 ^:mut ^I32 i 0 ^:mut ^I32 at 0 ^:mut ^I32 r 0]
+    (rd-abs-deps boxes state flow abs posn parents pages deps depof)
+    (comment "The running maximum, in place.")
+    (while (< i n)
+      (do (if (> (cells-at deps i) run) (set run (cells-at deps i)))
+          (cells-set deps i run)
+          (set i (+ i 1))))
+    (while (< at n)
+      (let [^:mut ^I32 upto at]
+        (while (and (< upto n) (<= (cells-at deps upto) r))
+          (set upto (+ upto 1)))
+        (if (> upto at)
+          (rd-absolute-range frags links results struts kidbuf placed abstokens
+                             cands poi pob parents boxes kids facts model flts brk
+                             lines intr heights abs posn state flow icb avail room
+                             mode dir at upto))
+        (set at upto)
+        (set r (+ r 1)))))
+  (return (rd-fp-count placed)))
+
+(defn ^I32 rd-fx-axis-auto [^Cells rows ^I32 i ^I32 a ^I32 ap ^I32 b ^I32 bp]
+  (if (and (== (rd-fx-at rows i a) (po-auto)) (== (sz-is-auto (rd-fx-at rows i ap)) 1))
+    (if (and (== (rd-fx-at rows i b) (po-auto)) (== (sz-is-auto (rd-fx-at rows i bp)) 1))
+      (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 rd-fixed-lag [^Cells boxes ^Cells state ^Cells fixed ^I32 pages]
+  (comment "The worst lag of the fixed boxes: a box that uses its static")
+  (comment "position on an axis paints on the first page with what the flow")
+  (comment "decided at its place in tree order.")
+  (let [^I32 nbx (bx-count boxes) ^I32 n (rd-fx-count fixed)
+        ^Cells src (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 worst 0]
+    (if (== n 0) (return 0))
+    (rd-oof-source state nbx pages src)
+    (while (< i n)
+      (do (let [^I32 box (rd-fx-at fixed i (rd-fx-box))]
+            (if (and (>= box 0) (< box nbx))
+              (if (or (== (rd-fx-axis-auto fixed i (rd-fx-inline-start) (rd-fx-inline-start-pct)
+                                           (rd-fx-inline-end) (rd-fx-inline-end-pct)) 1)
+                      (== (rd-fx-axis-auto fixed i (rd-fx-block-start) (rd-fx-block-start-pct)
+                                           (rd-fx-block-end) (rd-fx-block-end-pct)) 1))
+                (if (> (cells-at src box) worst) (set worst (cells-at src box))))))
+          (set i (+ i 1))))
+    (return worst)))
+
+(defn ^:pub ^I32 rd-abs-lag [^Cells oof ^Cells depof]
+  (comment "The worst lag of the absolute boxes' placements in `oof`: each")
+  (comment "box's dependency page less the page it paints on.")
+  (let [^I32 n (rd-fp-count oof) ^:mut ^I32 i 0 ^:mut ^I32 worst 0]
+    (while (< i n)
+      (do (let [^I32 bx (rd-fp-at oof i (rd-fp-box))]
+            (if (and (>= bx 0) (< bx (cells-len depof)))
+              (let [^I32 lag (- (cells-at depof bx) (rd-fp-at oof i (rd-fp-page)))]
+                (if (> lag worst) (set worst lag)))))
+          (set i (+ i 1))))
+    (return worst)))
 
 (defn ^I32 rd-abs-cap [] (return 4096))
 

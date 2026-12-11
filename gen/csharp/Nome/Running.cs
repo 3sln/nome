@@ -201,14 +201,12 @@ internal static class Running {
         }
         return 1;
     }
-    public static int RnOfSorted(Port.Cells tab, int from, int n, int page, int which) {
-        // `rn-of` over a table `rn-sorted` accepts, the same answer: the
-        // rows before page `p` are those before `rn-upper p-1` (`lo`), those
-        // on it run to `rn-upper p` (`hi`). The exit value is the last row
-        // up to `hi`, the entry the last before `lo`; the page's first
-        // assignment, and whether it leads, are row `lo`'s.
-        int lo = RnUpper(tab, from, n, page - 1);
-        int hi = RnUpper(tab, from, n, page);
+    public static int RnOfBounds(Port.Cells tab, int from, int lo, int hi, int which) {
+        // `rn-of` given where page `p`'s rows start (`lo`, the first row
+        // past page p-1) and end (`hi`, the first past p) in a table
+        // `rn-sorted` accepts. The exit value is the last row up to `hi`,
+        // the entry the last before `lo`; the page's first assignment, and
+        // whether it leads, are row `lo`'s.
         int entry = RnNone();
         int exit = RnNone();
         if (lo > 0) {
@@ -238,6 +236,54 @@ internal static class Running {
             return Port.CellsAt(tab, (from + (lo * RnStride())) + 2);
         }
         return entry;
+    }
+    public static int RnOfSorted(Port.Cells tab, int from, int n, int page, int which) {
+        // `rn-of` over a table `rn-sorted` accepts, the same answer: the
+        // rows before page `p` are those before `rn-upper p-1` (`lo`), those
+        // on it run to `rn-upper p` (`hi`).
+        int lo = RnUpper(tab, from, n, page - 1);
+        int hi = RnUpper(tab, from, n, page);
+        return RnOfBounds(tab, from, lo, hi, which);
+    }
+    public static int RnBgOracle() {
+        return 0;
+    }
+    public static int RnCursorBegin(Port.Cells cur, int groups) {
+        Port.CellsDrop(cur, 0);
+        int g = 0;
+        while (g < groups) {
+            Port.CellsPush(cur, -1);
+            Port.CellsPush(cur, 0);
+            Port.CellsPush(cur, 0);
+            g += 1;
+        }
+        return groups;
+    }
+    public static int RnOfCursor(Port.Cells tab, int from, int n, Port.Cells cur, int at, int page, int which) {
+        if (page < Port.CellsAt(cur, at)) {
+            return RnOfSorted(tab, from, n, page, which);
+        }
+        int lo = Port.CellsAt(cur, at + 1);
+        int hi = Port.CellsAt(cur, at + 2);
+        while ((lo < n) && (Port.CellsAt(tab, from + (lo * RnStride())) <= (page - 1))) {
+            lo += 1;
+        }
+        if (hi < lo) {
+            hi = lo;
+        }
+        while ((hi < n) && (Port.CellsAt(tab, from + (hi * RnStride())) <= page)) {
+            hi += 1;
+        }
+        Port.CellsSet(cur, at, page);
+        Port.CellsSet(cur, at + 1, lo);
+        Port.CellsSet(cur, at + 2, hi);
+        int got = RnOfBounds(tab, from, lo, hi, which);
+        if (RnBgOracle() == 1) {
+            if (got != RnOfSorted(tab, from, n, page, which)) {
+                throw new System.ArgumentException("BG1b oracle: a page-carried running/string pick differs");
+            }
+        }
+        return got;
     }
     public static int Probe(Port.Cells table) {
         // Through the identity gate: three pages of assignments and all

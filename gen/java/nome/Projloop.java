@@ -1403,6 +1403,82 @@ final class Projloop {
         Flowpage.fgRawDense(praw, dense);
         return Intrinsic.inFillC(boxes, kids, facts, dense, intr, t, rows, root);
     }
+    public static int pjLagMax(Port.Cells lag, int v) {
+        if (Port.cellsLen(lag) == 0) {
+            Port.cellsPush(lag, 0);
+        }
+        if (v > Port.cellsAt(lag, 0)) {
+            Port.cellsSet(lag, 0, v);
+        }
+        return Port.cellsAt(lag, 0);
+    }
+    public static int pjLagWindow() {
+        return 64;
+    }
+    public static int pjLayoutLag(Port.Cells info) {
+        return pjLayoutWork(info, 2);
+    }
+    public static int pjLayoutStreamable(Port.Cells info) {
+        return pjLayoutWork(info, 3);
+    }
+    public static int pjCellsCopy(Port.Cells to, Port.Cells from) {
+        Port.cellsDrop(to, 0);
+        Port.cellsAppend(to, from, 0, Port.cellsLen(from));
+        return Port.cellsLen(to);
+    }
+    public static int pjAbsOracle(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells oftok, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int inline, int room, int mode, int dir, int used) {
+        // BG1b (D1637), oracle builds only: `rd-absolute` whole and
+        // `rd-absolute-paged` on copies of every arena either writes, the
+        // placements and the fragments they append compared.
+        Port.Cells f1 = Port.newCells();
+        Port.Cells l1 = Port.newCells();
+        Port.Cells r1 = Port.newCells();
+        Port.Cells s1 = Port.newCells();
+        Port.Cells k1 = Port.newCells();
+        Port.Cells t1 = Port.newCells();
+        Port.Cells c1 = Port.newCells();
+        Port.Cells i1 = Port.newCells();
+        Port.Cells b1 = Port.newCells();
+        Port.Cells fl1 = Port.newCells();
+        Port.Cells o1 = Port.newCells();
+        Port.Cells f2 = Port.newCells();
+        Port.Cells l2 = Port.newCells();
+        Port.Cells r2 = Port.newCells();
+        Port.Cells s2 = Port.newCells();
+        Port.Cells k2 = Port.newCells();
+        Port.Cells t2 = Port.newCells();
+        Port.Cells c2 = Port.newCells();
+        Port.Cells i2 = Port.newCells();
+        Port.Cells b2 = Port.newCells();
+        Port.Cells fl2 = Port.newCells();
+        Port.Cells o2 = Port.newCells();
+        pjCellsCopy(f1, frags);
+        pjCellsCopy(l1, links);
+        pjCellsCopy(r1, results);
+        pjCellsCopy(s1, struts);
+        pjCellsCopy(k1, kidbuf);
+        pjCellsCopy(t1, oftok);
+        pjCellsCopy(c1, cands);
+        pjCellsCopy(i1, poi);
+        pjCellsCopy(b1, pob);
+        pjCellsCopy(fl1, flts);
+        pjCellsCopy(f2, frags);
+        pjCellsCopy(l2, links);
+        pjCellsCopy(r2, results);
+        pjCellsCopy(s2, struts);
+        pjCellsCopy(k2, kidbuf);
+        pjCellsCopy(t2, oftok);
+        pjCellsCopy(c2, cands);
+        pjCellsCopy(i2, poi);
+        pjCellsCopy(b2, pob);
+        pjCellsCopy(fl2, flts);
+        Round.rdAbsolute(f1, l1, r1, s1, k1, o1, t1, c1, i1, b1, Port.newCells(), boxes, kids, facts, model, fl1, brk, lines, intr, heights, abs, posn, state, flow, icb, inline, room, mode, dir);
+        Round.rdAbsolutePaged(f2, l2, r2, s2, k2, o2, t2, c2, i2, b2, Port.newCells(), boxes, kids, facts, model, fl2, brk, lines, intr, heights, abs, posn, state, flow, icb, inline, room, mode, dir, used, Port.newCells());
+        if ((pjCellsSame(o1, o2) == 0) || ((pjCellsSame(f1, f2) == 0) || (pjCellsSame(l1, l2) == 0))) {
+            throw new IllegalArgumentException("BG1b oracle: the page-incremental absolute boxes differ");
+        }
+        return 0;
+    }
     public static int pjRun(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells shapes, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells cimg) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
@@ -1501,6 +1577,7 @@ final class Projloop {
         Port.Cells priorResults = Port.newCells();
         Port.Cells priorRoots = Port.newCells();
         Port.Cells layoutWork = Port.newCells();
+        Port.Cells bglag = Port.newCells();
         Port.Cells roundIntr = Port.newCells();
         Port.Cells intrParents = Port.newCells();
         Port.Cells intrDirty = Port.newCells();
@@ -1931,6 +2008,13 @@ final class Projloop {
             Flowpage.fgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, pinsets, windowProg, broot, inline, mode, dir, windows);
         } else {
             Round.rdLineWindows(frags, placed, lines, heights, model, brk, Port.newCells(), windows);
+            if (Running.rnBgOracle() == 1) {
+                Port.Cells w2 = Port.newCells();
+                Round.rdLineWindowsWhole(frags, placed, lines, heights, model, brk, Port.newCells(), w2);
+                if (pjCellsSame(windows, w2) == 0) {
+                    throw new IllegalArgumentException("BG1b oracle: the page-incremental line windows differ");
+                }
+            }
         }
         Round.rdColumnRules(frags, links, facts, model, brk, placed, windows);
         Round.rdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, 0, wmd);
@@ -1962,6 +2046,7 @@ final class Projloop {
             Port.Cells pob = Port.newCells();
             int used = Port.cellsLen(pagefrags);
             int oofStart = Round.rdFpCount(placed);
+            Port.Cells depof = Port.newCells();
             Round.rdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, Port.newCells(), fixed, 0, mode);
             Round.rdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, nextRoom, mode, dir);
             Round.rdPlaceOut(frags, links, oof, placed);
@@ -1975,7 +2060,12 @@ final class Projloop {
             if (Port.cellsLen(abs) > 0) {
                 Inlinerect.irCbRects(tstat, boxes, t, rows, model, frags, placed, windows, mode, Geom.gmWidth(inline, firstRoom, mode), icb);
             }
-            Round.rdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir);
+            // BG1b (D1637): a flow page at a time, by each box's
+            // dependency page (`rd-absolute-paged`); `depof` keeps it.
+            if (Running.rnBgOracle() == 1) {
+                pjAbsOracle(frags, links, results, struts, kidbuf, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir, used);
+            }
+            Round.rdAbsolutePaged(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir, used, depof);
             // B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
             // CONTAINING BLOCK REACHES, made blank after the flow's, with the
             // fixed boxes on them. D1430: on the named-page and footnote path
@@ -1986,6 +2076,9 @@ final class Projloop {
             Port.Cells oclip = Port.newCells();
             Layoutfill.loOverflowClips(boxes, nodes, t, rows, oclip);
             reach = Round.rdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, out, placed, inline, firstRoom, nextRoom, mode, dir);
+            // BG1b (D1637): how far back the out-of-flow boxes paint.
+            pjLagMax(bglag, Round.rdAbsLag(oof, depof));
+            pjLagMax(bglag, Round.rdFixedLag(boxes, out, fixed, used));
             Round.rdPlaceOut(frags, links, oof, placed);
             if (reach > used) {
                 if (flow == 1) {
@@ -2016,7 +2109,17 @@ final class Projloop {
         // D1541: a box sliced over fragmentainers is drawn unbroken and cut.
         Inlinerect.irBlockStrips(boxes, kids, model, brk, t, rows, frags, placed);
         if (tables > 0) {
+            Port.Cells w3 = Port.newCells();
+            if (Running.rnBgOracle() == 1) {
+                Port.cellsAppend(w3, windows, 0, Port.cellsLen(windows));
+                Round.rdTableRepeatWindowsWhole(boxes, kids, model, brk, frags, placed, w3);
+            }
             Round.rdTableRepeatWindows(boxes, kids, model, brk, frags, placed, windows);
+            if (Running.rnBgOracle() == 1) {
+                if (pjCellsSame(windows, w3) == 0) {
+                    throw new IllegalArgumentException("BG1b oracle: the page-incremental table repeat windows differ");
+                }
+            }
         }
         int u = 0;
         while (u < Port.cellsLen(funi)) {
@@ -2034,8 +2137,10 @@ final class Projloop {
         Port.Cells mtape = Port.newCells();
         Port.Cells psheet = Port.newCells();
         Port.Cells mkeys = Port.newCells();
+        Port.Cells mlag = Port.newCells();
         Footpayload.fpdFrameView(geo, pframes, pview);
-        Margin.mgPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse);
+        Margin.mgPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse, mlag);
+        pjLagMax(bglag, Port.cellsAt(mlag, 0));
         Port.cellsDrop(geo, 3 * Pagectx.pcxGeoStride());
         // P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
         // first, because the page background's painting area IS the
@@ -2214,6 +2319,18 @@ final class Projloop {
         }
         Port.cellsPush(info, laid);
         Port.cellsPush(info, copied);
+        // BG1b (D1637): the paint-back lag, and whether it is within the
+        // window a streaming emitter holds (`pj-lag-window`).
+        int lag = 0;
+        if (Port.cellsLen(bglag) > 0) {
+            lag = Port.cellsAt(bglag, 0);
+        }
+        Port.cellsPush(info, lag);
+        if (lag <= pjLagWindow()) {
+            Port.cellsPush(info, 1);
+        } else {
+            Port.cellsPush(info, 0);
+        }
         return Port.cellsLen(pagefrags);
     }
     public static int pjProject(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, Port.Cells share, int vw, int vh, Port.Cells vp, Port.Cells cimg, Port.Cells skeys, byte[][] spics) {

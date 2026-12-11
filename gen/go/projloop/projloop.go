@@ -40,6 +40,7 @@ import (
 	"nome/port"
 	"nome/props"
 	"nome/round"
+	"nome/running"
 	"nome/settle"
 	"nome/sizing"
 	"nome/stickyposition"
@@ -1542,6 +1543,88 @@ func pjRawIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, praw
 	return intrinsic.InFillC(boxes, kids, facts, dense, intr, t, rows, root)
 }
 
+func pjLagMax(lag *port.Cells, v int32) int32 {
+	if port.CellsLen(lag) == 0 {
+		port.CellsPush(lag, 0)
+	}
+	if v > port.CellsAt(lag, 0) {
+		port.CellsSet(lag, 0, v)
+	}
+	return port.CellsAt(lag, 0)
+}
+
+func PjLagWindow() int32 {
+	return 64
+}
+
+func PjLayoutLag(info *port.Cells) int32 {
+	return pjLayoutWork(info, 2)
+}
+
+func PjLayoutStreamable(info *port.Cells) int32 {
+	return pjLayoutWork(info, 3)
+}
+
+func pjCellsCopy(to *port.Cells, from *port.Cells) int32 {
+	port.CellsDrop(to, 0)
+	port.CellsAppend(to, from, 0, port.CellsLen(from))
+	return port.CellsLen(to)
+}
+
+func pjAbsOracle(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, oftok *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, state *port.Cells, flow *port.Cells, icb *port.Cells, inline int32, room int32, mode int32, dir int32, used int32) int32 {
+	// BG1b (D1637), oracle builds only: `rd-absolute` whole and
+	// `rd-absolute-paged` on copies of every arena either writes, the
+	// placements and the fragments they append compared.
+	var f1 *port.Cells = port.NewCells()
+	var l1 *port.Cells = port.NewCells()
+	var r1 *port.Cells = port.NewCells()
+	var s1 *port.Cells = port.NewCells()
+	var k1 *port.Cells = port.NewCells()
+	var t1 *port.Cells = port.NewCells()
+	var c1 *port.Cells = port.NewCells()
+	var i1 *port.Cells = port.NewCells()
+	var b1 *port.Cells = port.NewCells()
+	var fl1 *port.Cells = port.NewCells()
+	var o1 *port.Cells = port.NewCells()
+	var f2 *port.Cells = port.NewCells()
+	var l2 *port.Cells = port.NewCells()
+	var r2 *port.Cells = port.NewCells()
+	var s2 *port.Cells = port.NewCells()
+	var k2 *port.Cells = port.NewCells()
+	var t2 *port.Cells = port.NewCells()
+	var c2 *port.Cells = port.NewCells()
+	var i2 *port.Cells = port.NewCells()
+	var b2 *port.Cells = port.NewCells()
+	var fl2 *port.Cells = port.NewCells()
+	var o2 *port.Cells = port.NewCells()
+	pjCellsCopy(f1, frags)
+	pjCellsCopy(l1, links)
+	pjCellsCopy(r1, results)
+	pjCellsCopy(s1, struts)
+	pjCellsCopy(k1, kidbuf)
+	pjCellsCopy(t1, oftok)
+	pjCellsCopy(c1, cands)
+	pjCellsCopy(i1, poi)
+	pjCellsCopy(b1, pob)
+	pjCellsCopy(fl1, flts)
+	pjCellsCopy(f2, frags)
+	pjCellsCopy(l2, links)
+	pjCellsCopy(r2, results)
+	pjCellsCopy(s2, struts)
+	pjCellsCopy(k2, kidbuf)
+	pjCellsCopy(t2, oftok)
+	pjCellsCopy(c2, cands)
+	pjCellsCopy(i2, poi)
+	pjCellsCopy(b2, pob)
+	pjCellsCopy(fl2, flts)
+	round.RdAbsolute(f1, l1, r1, s1, k1, o1, t1, c1, i1, b1, port.NewCells(), boxes, kids, facts, model, fl1, brk, lines, intr, heights, abs, posn, state, flow, icb, inline, room, mode, dir)
+	round.RdAbsolutePaged(f2, l2, r2, s2, k2, o2, t2, c2, i2, b2, port.NewCells(), boxes, kids, facts, model, fl2, brk, lines, intr, heights, abs, posn, state, flow, icb, inline, room, mode, dir, used, port.NewCells())
+	if (pjCellsSame(o1, o2) == 0) || ((pjCellsSame(f1, f2) == 0) || (pjCellsSame(l1, l2) == 0)) {
+		panic("BG1b oracle: the page-incremental absolute boxes differ")
+	}
+	return 0
+}
+
 func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells) int32 {
 	// SPEC 2.2's loop over a document already cascaded and boxed:
 	// the text, the shrink passes, then rounds until `nome.settle`
@@ -1640,6 +1723,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var priorResults *port.Cells = port.NewCells()
 	var priorRoots *port.Cells = port.NewCells()
 	var layoutWork *port.Cells = port.NewCells()
+	var bglag *port.Cells = port.NewCells()
 	var roundIntr *port.Cells = port.NewCells()
 	var intrParents *port.Cells = port.NewCells()
 	var intrDirty *port.Cells = port.NewCells()
@@ -2070,6 +2154,13 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		flowpage.FgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, pinsets, windowProg, broot, inline, mode, dir, windows)
 	} else {
 		round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
+		if running.RnBgOracle() == 1 {
+			var w2 *port.Cells = port.NewCells()
+			round.RdLineWindowsWhole(frags, placed, lines, heights, model, brk, port.NewCells(), w2)
+			if pjCellsSame(windows, w2) == 0 {
+				panic("BG1b oracle: the page-incremental line windows differ")
+			}
+		}
 	}
 	round.RdColumnRules(frags, links, facts, model, brk, placed, windows)
 	round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, 0, wmd)
@@ -2101,6 +2192,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var pob *port.Cells = port.NewCells()
 		var used int32 = port.CellsLen(pagefrags)
 		var oofStart int32 = round.RdFpCount(placed)
+		var depof *port.Cells = port.NewCells()
 		round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), fixed, 0, mode)
 		round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, nextRoom, mode, dir)
 		round.RdPlaceOut(frags, links, oof, placed)
@@ -2114,7 +2206,12 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		if port.CellsLen(abs) > 0 {
 			inlinerect.IrCbRects(tstat, boxes, t, rows, model, frags, placed, windows, mode, geom.GmWidth(inline, firstRoom, mode), icb)
 		}
-		round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir)
+		// BG1b (D1637): a flow page at a time, by each box's
+		// dependency page (`rd-absolute-paged`); `depof` keeps it.
+		if running.RnBgOracle() == 1 {
+			pjAbsOracle(frags, links, results, struts, kidbuf, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir, used)
+		}
+		round.RdAbsolutePaged(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir, used, depof)
 		// B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
 		// CONTAINING BLOCK REACHES, made blank after the flow's, with the
 		// fixed boxes on them. D1430: on the named-page and footnote path
@@ -2125,6 +2222,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var oclip *port.Cells = port.NewCells()
 		layoutfill.LoOverflowClips(boxes, nodes, t, rows, oclip)
 		reach = round.RdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, out, placed, inline, firstRoom, nextRoom, mode, dir)
+		// BG1b (D1637): how far back the out-of-flow boxes paint.
+		pjLagMax(bglag, round.RdAbsLag(oof, depof))
+		pjLagMax(bglag, round.RdFixedLag(boxes, out, fixed, used))
 		round.RdPlaceOut(frags, links, oof, placed)
 		if reach > used {
 			if flow == 1 {
@@ -2155,7 +2255,17 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// D1541: a box sliced over fragmentainers is drawn unbroken and cut.
 	inlinerect.IrBlockStrips(boxes, kids, model, brk, t, rows, frags, placed)
 	if tables > 0 {
+		var w3 *port.Cells = port.NewCells()
+		if running.RnBgOracle() == 1 {
+			port.CellsAppend(w3, windows, 0, port.CellsLen(windows))
+			round.RdTableRepeatWindowsWhole(boxes, kids, model, brk, frags, placed, w3)
+		}
 		round.RdTableRepeatWindows(boxes, kids, model, brk, frags, placed, windows)
+		if running.RnBgOracle() == 1 {
+			if pjCellsSame(windows, w3) == 0 {
+				panic("BG1b oracle: the page-incremental table repeat windows differ")
+			}
+		}
 	}
 	var u int32 = 0
 	for u < port.CellsLen(funi) {
@@ -2173,8 +2283,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var mtape *port.Cells = port.NewCells()
 	var psheet *port.Cells = port.NewCells()
 	var mkeys *port.Cells = port.NewCells()
+	var mlag *port.Cells = port.NewCells()
 	footpayload.FpdFrameView(geo, pframes, pview)
-	margin.MgPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse)
+	margin.MgPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse, mlag)
+	pjLagMax(bglag, port.CellsAt(mlag, 0))
 	port.CellsDrop(geo, 3*pagectx.PcxGeoStride())
 	// P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
 	// first, because the page background's painting area IS the
@@ -2353,6 +2465,18 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	}
 	port.CellsPush(info, laid)
 	port.CellsPush(info, copied)
+	// BG1b (D1637): the paint-back lag, and whether it is within the
+	// window a streaming emitter holds (`pj-lag-window`).
+	var lag int32 = 0
+	if port.CellsLen(bglag) > 0 {
+		lag = port.CellsAt(bglag, 0)
+	}
+	port.CellsPush(info, lag)
+	if lag <= PjLagWindow() {
+		port.CellsPush(info, 1)
+	} else {
+		port.CellsPush(info, 0)
+	}
 	return port.CellsLen(pagefrags)
 }
 
