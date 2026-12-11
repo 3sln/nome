@@ -66,6 +66,27 @@ pub fn bx_kid(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, i: 
     }
     return crate::port::cells_at(kids, bx_at(boxes, i, bf_first()) + k);
 }
+pub fn bx_wrapper_grid(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, b: i32) -> i32 {
+    if (b < 0) || (b >= bx_count(boxes)) {
+        return -1;
+    }
+    if bx_at(boxes, b, bf_el()) >= 0 {
+        return -1;
+    }
+    if bx_at(boxes, b, bf_inner()) != it_flow_root() {
+        return -1;
+    }
+    let n: i32 = bx_at(boxes, b, bf_count());
+    let mut k: i32 = 0;
+    while k < n {
+        let c: i32 = bx_kid(boxes, kids, b, k);
+        if (c >= 0) && (bx_at(boxes, c, bf_inner()) == it_table()) {
+            return c;
+        }
+        k += 1;
+    }
+    return -1;
+}
 pub fn bt_build(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, root: i32) -> i32 {
     // The box tree for a document. Answers the root box, or -1 when
     // the root generates none.

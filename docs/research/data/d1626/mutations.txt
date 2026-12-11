@@ -1,0 +1,13 @@
+D1626/D1627 mutants (mutate.py): each baked into the tree, a remote `engine` snapshot pushed, the tree restored.
+engine: passing rows of 6,782 on the snapshot (Linux; the external-tool rows skip there).
+
+m1-no-wrapper-breaks   run 48715365262  RED  6778 of 6782 (the table's break-* left on its grid)
+m2-grid-keeps-breaks   run 48715551600  RED  6780 of 6782 (the grid keeps its own before/after too)
+m3-no-wrapper-inside   run 48719685191  RED  6781 of 6782 (the wrapper's break-inside not the table's; first form left a local unused, Go refused it, rewritten)
+m4-no-wrapper-page     run 48715935091  RED  6781 of 6782 (a wrapper's page not its table's)
+m5-line-first-kept     run 48716127884  RED  6778 of 6782 (the line's first fragment kept as rd-statics read it)
+m6-no-first-child      run 48716311091  RED  6781 of 6782 (no previous sibling: not re-read)
+m7-resumed-edge        run 48716524756  RED  6781 of 6782 (the first fragment's edge read as a continuation's)
+m8-no-stretch-tables   run 48716755100  RED  6777 of 6782 (rd-stretch-tables not called)
+m9-no-max-clamp        run 48716944415  RED  6781 of 6782 (the stretch not clamped by max-height)
+m10-no-align-self      run 48717123578  RED  6781 of 6782 (the wrapper keeps the container's align-items)

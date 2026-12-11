@@ -210,6 +210,26 @@ func LbFill(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, ro
 		}
 		b += 1
 	}
+	b = 0
+	for b < boxtree.BxCount(boxes) {
+		var g int32 = boxtree.BxWrapperGrid(boxes, kids, b)
+		if g >= 0 {
+			var gel int32 = boxtree.BxAt(boxes, g, boxtree.BfEl())
+			if (gel >= 0) && (dom.NodeAt(nodes, gel, dom.NfKind()) == dom.NkElement()) {
+				var wb int32 = b * 6
+				var gb int32 = g * 6
+				var gbefore int32 = port.CellsAt(out, gb)
+				var gafter int32 = port.CellsAt(out, gb+1)
+				var ginside int32 = lbValue(t, rows, gel, usedtext.UsBreakInside())
+				port.CellsSet(out, wb, gbefore)
+				port.CellsSet(out, wb+1, gafter)
+				port.CellsSet(out, wb+2, ginside)
+				port.CellsSet(out, gb, breaks.BkAuto())
+				port.CellsSet(out, gb+1, breaks.BkAuto())
+			}
+		}
+		b += 1
+	}
 	if htmltransform.HtAny(t, rows) == 1 {
 		b = 0
 		for b < boxtree.BxCount(boxes) {

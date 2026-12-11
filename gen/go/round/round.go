@@ -3380,6 +3380,133 @@ func RdStretchPcts(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids
 	return sized
 }
 
+func rdStCandidate(model *port.Cells, boxes *port.Cells, kids *port.Cells, parents *port.Cells, b int32) int32 {
+	parentsV := parents.V
+	// The table box of wrapper `b`, a flex or grid item whose table's
+	// height is `auto`; else -1.
+	var g int32 = boxtree.BxWrapperGrid(boxes, kids, b)
+	if g < 0 {
+		return -1
+	}
+	if b >= int32(len(parentsV)) {
+		return -1
+	}
+	var up int32 = parentsV[b]
+	if up < 0 {
+		return -1
+	}
+	if (boxtree.BxAt(boxes, up, boxtree.BfInner()) != display.ItFlex()) && (boxtree.BxAt(boxes, up, boxtree.BfInner()) != display.ItGrid()) {
+		return -1
+	}
+	if sizing.SzIsAuto(blocklayout.BmAt(model, g, blocklayout.BmBlockSize())) == 0 {
+		return -1
+	}
+	return g
+}
+
+func rdStGrow(model *port.Cells, frags *port.Cells, links *port.Cells, f int32, g int32) int32 {
+	modelV := model.V
+	// Wrapper fragment `f`'s table `g` grown by what `f` is taller than
+	// its children's extent. Answers 1 when it grew.
+	var total int32 = fragment.FrAt(frags, f, fragment.FfCount())
+	var extent int32 = 0
+	var gf int32 = -1
+	var k int32 = 0
+	for k < total {
+		var c int32 = fragment.FrChild(frags, links, f, k)
+		var cb int32 = fragment.FrAt(frags, c, fragment.FfBox())
+		var e int32 = (fragment.FrChildBlock(frags, links, f, k) + fragment.FrAt(frags, c, fragment.FfBlockSize())) + blocklayout.BlMargin(blocklayout.BmAt(model, cb, blocklayout.BmMarginBlockEnd()))
+		if e > extent {
+			extent = e
+		}
+		if cb == g {
+			gf = c
+		}
+		k += 1
+	}
+	if gf < 0 {
+		return 0
+	}
+	var excess int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) - extent
+	var want int32 = (fragment.FrAt(frags, gf, fragment.FfBlockSize()) + excess) - (lu.LuClamp(blocklayout.BmAt(model, g, blocklayout.BmEdgesBlockStart())) + lu.LuClamp(blocklayout.BmAt(model, g, blocklayout.BmEdgesBlockEnd())))
+	var hi int32 = blocklayout.BmBlockMaxOf(model, g)
+	if excess <= 0 {
+		return 0
+	}
+	// Stretched no taller than its `max-height` (css-flexbox-1 9.4
+	// step 11: the used size is clamped by the item's min and max).
+	if (hi >= 0) && (want > hi) {
+		want = hi
+	}
+	if want <= 0 {
+		return 0
+	}
+	modelV[(g*blocklayout.BmStride())+blocklayout.BmBlockSize()] = want
+	return 1
+}
+
+func rdStWalk(model *port.Cells, boxes *port.Cells, kids *port.Cells, parents *port.Cells, frags *port.Cells, links *port.Cells, f int32, done *port.Cells) int32 {
+	// Each candidate wrapper's first fragment under `f`, preorder.
+	if f < 0 {
+		return 0
+	}
+	var b int32 = fragment.FrAt(frags, f, fragment.FfBox())
+	var total int32 = fragment.FrAt(frags, f, fragment.FfCount())
+	var grown int32 = 0
+	var k int32 = 0
+	if (b >= 0) && (b < port.CellsLen(done)) {
+		if port.CellsAt(done, b) == 0 {
+			var g int32 = rdStCandidate(model, boxes, kids, parents, b)
+			port.CellsSet(done, b, 1)
+			if g >= 0 {
+				grown = rdStGrow(model, frags, links, f, g)
+			}
+		}
+	}
+	for k < total {
+		var kf int32 = fragment.FrChild(frags, links, f, k)
+		grown += rdStWalk(model, boxes, kids, parents, frags, links, kf, done)
+		k += 1
+	}
+	return grown
+}
+
+func RdStretchTables(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, root int32, inline int32, mode int32, dir int32) int32 {
+	if root < 0 {
+		return 0
+	}
+	var n int32 = boxtree.BxCount(boxes)
+	var parents *port.Cells = port.NewCells()
+	var any int32 = 0
+	var b int32 = 0
+	positioned.PoParents(boxes, kids, parents)
+	for (b < n) && (any == 0) {
+		if rdStCandidate(model, boxes, kids, parents, b) >= 0 {
+			any = 1
+		}
+		b += 1
+	}
+	if any == 0 {
+		return 0
+	}
+	var sfrags *port.Cells = port.NewCells()
+	var slinks *port.Cells = port.NewCells()
+	var sresults *port.Cells = port.NewCells()
+	var sstruts *port.Cells = port.NewCells()
+	var skidbuf *port.Cells = port.NewCells()
+	var scands *port.Cells = port.NewCells()
+	var sflts *port.Cells = port.NewCells()
+	var stokens *port.Cells = port.NewCells()
+	var done *port.Cells = port.NewCells()
+	var rf int32 = blocklayout.BlLayout(sfrags, slinks, sresults, sstruts, skidbuf, boxes, kids, facts, scands, model, sflts, brk, lines, stokens, intr, heights, root, inline, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+	b = 0
+	for b < n {
+		port.CellsPush(done, 0)
+		b += 1
+	}
+	return rdStWalk(model, boxes, kids, parents, sfrags, slinks, rf, done)
+}
+
 func RdAbsWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *port.Cells, rows *port.Cells, posn *port.Cells, parents *port.Cells, widths *port.Cells, poi *port.Cells, fixed int32, root int32, inline int32, dir int32) int32 {
 	var count int32 = RdFxCount(rows)
 	var moved int32 = 0
@@ -8549,6 +8676,14 @@ func rdLtrOf(facts *port.Cells, box int32) int32 {
 	return 0
 }
 
+func rdSlResumed(fp int32, f0 int32) int32 {
+	// 1 when fragment `fp` is a continuation (not the first, `f0`).
+	if fp == f0 {
+		return 0
+	}
+	return 1
+}
+
 func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, brk *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, flow *port.Cells, sizes *port.Cells, next int32, i int32, box int32, parent int32) int32 {
 	rowsV := rows.V
 	// Row `i`'s static position re-read in the parent fragment it falls
@@ -8576,8 +8711,28 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, brk 
 	var cb0 int32 = positioned.PoContainer(parents, posn, box)
 	var ltr int32 = 1
 	var rcol int32 = 0
+	var cbpage int32 = -1
+	var f0page int32 = -1
 	if f0 < 0 {
 		return 0
+	}
+	// D1626 (B25 leftovers (62)): THE PAGE THE CONTAINING BLOCK STARTS
+	// ON -- the first page for the initial one. `rd-statics` reads the
+	// parent's first fragment carried up to the containing block's FIRST
+	// fragment (or the page), which is the static position only where
+	// the two are on one page: a paragraph moved whole to the next page
+	// (its `orphans`/`widows`, a line that does not fit, any block that
+	// starts on a later page) has its first fragment there, and its box
+	// was drawn at the line's offset on the containing block's first page.
+	if cb0 < 0 {
+		cbpage = 0
+	}
+	var cq int32 = 0
+	for (cq < nf) && (cbpage < 0) {
+		if (cb0 >= 0) && (RdFpAt(flow, cq, RdFpBox()) == cb0) {
+			cbpage = RdFpAt(flow, cq, RdFpPage())
+		}
+		cq += 1
 	}
 	if (adjoin.AfAt(facts, parent, adjoin.AfDir()) != wm.WmLtr()) || ((cb0 >= 0) && (adjoin.AfAt(facts, cb0, adjoin.AfDir()) != wm.WmLtr())) {
 		ltr = 0
@@ -8600,6 +8755,9 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, brk 
 				}
 			} else {
 				var s int32 = rdSlKid(frags, links, f, box, 1)
+				if f == f0 {
+					f0page = RdFpAt(flow, r, RdFpPage())
+				}
 				if s >= 0 {
 					fp = f
 					fpage = RdFpAt(flow, r, RdFpPage())
@@ -8609,6 +8767,15 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, brk 
 		}
 		r += 1
 	}
+	// D1626: NO PREVIOUS IN-FLOW SIBLING: the first fragment's content
+	// edge, re-read only where that fragment is on a later page than
+	// the containing block's first.
+	if (fp < 0) && ((aline < 0) && (f0page >= 0)) {
+		if f0page != cbpage {
+			fp = f0
+			fpage = f0page
+		}
+	}
 	if fp < 0 {
 		return 0
 	}
@@ -8616,14 +8783,16 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, brk 
 	var si int32 = blocklayout.BmAt(model, pbox, blocklayout.BmEdgesInlineStart())
 	var sb int32 = 0
 	if aline >= 0 {
-		if fp == f0 {
+		if (fp == f0) && (fpage == cbpage) {
 			return 0
 		}
 		si += blocklayout.BmAt(model, box, blocklayout.BmAnchorBefore())
-		sb = blocklayout.BlEdgeStart(model, brk, pbox, 1) + blocklayout.BlLinesSpan(heights, blocklayout.BlLineFirst(lines, pbox), from, aline-from)
+		sb = blocklayout.BlEdgeStart(model, brk, pbox, rdSlResumed(fp, f0)) + blocklayout.BlLinesSpan(heights, blocklayout.BlLineFirst(lines, pbox), from, aline-from)
+	} else if slot < 0 {
+		sb = blocklayout.BlEdgeStart(model, brk, pbox, 0) + blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()))
 	} else {
 		var col int32 = rdSlColumn(frags, links, model, fp, slot, 1-rdLtrOf(facts, parent))
-		if (fp == f0) && ((col == 0) && (slot == rdSlKid(frags, links, fp, box, 0))) {
+		if ((fp == f0) && (fpage == cbpage)) && ((col == 0) && (slot == rdSlKid(frags, links, fp, box, 0))) {
 			return 0
 		}
 		// D1493: where the static position is `rtl` (`ltr` 0) the

@@ -13,7 +13,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill blob-u8]]
             [nome.dom :refer [node-at nf-kind nk-element nk-text nf-start nf-span nf-parent nf-tag]]
             [nome.tags :refer [tag-html]]
-            [nome.boxtree :refer [bx-count bx-at bf-el bf-outer bf-inner bf-count bx-kid]]
+            [nome.boxtree :refer [bx-count bx-at bf-el bf-outer bf-inner bf-count bx-kid bx-wrapper-grid]]
             [nome.display :refer [ot-block it-table it-table-caption]]
             [nome.wspace :refer [ws-collapses ws-keeps-breaks]]
             [nome.textfaces :refer [tf-box-parents tf-ancestor-el]]
@@ -178,6 +178,34 @@
                             (set widows (lb-count t rows ancestor (us-widows))))))))
                 (cells-push out (bk-auto)) (cells-push out (bk-auto)) (cells-push out (bk-auto))
                 (cells-push out orphans) (cells-push out widows) (cells-push out (bk-slice)))))
+          (set b (+ b 1))))
+    ;; D1626 (B25 leftovers (61)): A TABLE'S OWN `break-before`,
+    ;; `break-after` AND `break-inside` ARE ITS WRAPPER'S. They were read off
+    ;; the element's box, the grid, so a forced break before a table with a
+    ;; caption fell between the caption and the grid (the caption left on the
+    ;; page before), one after a table with a bottom caption between the grid
+    ;; and the caption, and an `avoid` inside it let the caption part from its
+    ;; rows. CSS 2.2 17.4: the wrapper "contains the table box itself and any
+    ;; caption boxes", and the table is the box the break properties describe
+    ;; as a whole (css-break-3 3.1 applies them to block-level boxes; the
+    ;; wrapper is the one in the flow). The grid keeps `break-inside` (its
+    ;; rows) and its values propagated up from its first and last rows
+    ;; (D1554), which stay breaks between a caption and the rows.
+    (set b 0)
+    (while (< b (bx-count boxes))
+      (do (let [^I32 g (bx-wrapper-grid boxes kids b)]
+            (if (>= g 0)
+              (let [^I32 gel (bx-at boxes g (bf-el))]
+                (if (and (>= gel 0) (== (node-at nodes gel (nf-kind)) (nk-element)))
+                  (let [^I32 wb (* b 6) ^I32 gb (* g 6)
+                        ^I32 gbefore (cells-at out gb)
+                        ^I32 gafter (cells-at out (+ gb 1))
+                        ^I32 ginside (lb-value t rows gel (us-break-inside))]
+                    (cells-set out wb gbefore)
+                    (cells-set out (+ wb 1) gafter)
+                    (cells-set out (+ wb 2) ginside)
+                    (cells-set out gb (bk-auto))
+                    (cells-set out (+ gb 1) (bk-auto)))))))
           (set b (+ b 1))))
     ;; Monolithic print context reaches anonymous paragraph boxes and all
     ;; descendants. Only documents with a transform pay for this ancestry walk.

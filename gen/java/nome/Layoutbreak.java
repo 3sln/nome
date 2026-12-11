@@ -182,6 +182,26 @@ final class Layoutbreak {
             }
             b += 1;
         }
+        b = 0;
+        while (b < Boxtree.bxCount(boxes)) {
+            int g = Boxtree.bxWrapperGrid(boxes, kids, b);
+            if (g >= 0) {
+                int gel = Boxtree.bxAt(boxes, g, Boxtree.bfEl());
+                if ((gel >= 0) && (Dom.nodeAt(nodes, gel, Dom.nfKind()) == Dom.nkElement())) {
+                    int wb = b * 6;
+                    int gb = g * 6;
+                    int gbefore = Port.cellsAt(out, gb);
+                    int gafter = Port.cellsAt(out, gb + 1);
+                    int ginside = lbValue(t, rows, gel, Usedtext.usBreakInside());
+                    Port.cellsSet(out, wb, gbefore);
+                    Port.cellsSet(out, wb + 1, gafter);
+                    Port.cellsSet(out, wb + 2, ginside);
+                    Port.cellsSet(out, gb, Breaks.bkAuto());
+                    Port.cellsSet(out, gb + 1, Breaks.bkAuto());
+                }
+            }
+            b += 1;
+        }
         if (Htmltransform.htAny(t, rows) == 1) {
             b = 0;
             while (b < Boxtree.bxCount(boxes)) {

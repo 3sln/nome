@@ -564,7 +564,7 @@ internal static class Blocklayout {
         Port.CellsSet(model, (box * BmStride()) + (BmBlockBoundPct() + which), pct);
         return 0;
     }
-    internal static int BmBlockMaxOf(Port.Cells model, int box) {
+    public static int BmBlockMaxOf(Port.Cells model, int box) {
         if (box < 0) {
             return Sizing.SzNoMax();
         }

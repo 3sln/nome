@@ -653,7 +653,7 @@
              pct)
   (return 0))
 
-(defn ^I32 bm-block-max-of [^Cells model ^I32 box]
+(defn ^:pub ^I32 bm-block-max-of [^Cells model ^I32 box]
   (if (< box 0)
     (return (sz-no-max)))
   (if (>= box (bm-count model))

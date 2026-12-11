@@ -182,6 +182,26 @@ internal static class Layoutbreak {
             }
             b += 1;
         }
+        b = 0;
+        while (b < Boxtree.BxCount(boxes)) {
+            int g = Boxtree.BxWrapperGrid(boxes, kids, b);
+            if (g >= 0) {
+                int gel = Boxtree.BxAt(boxes, g, Boxtree.BfEl());
+                if ((gel >= 0) && (Dom.NodeAt(nodes, gel, Dom.NfKind()) == Dom.NkElement())) {
+                    int wb = b * 6;
+                    int gb = g * 6;
+                    int gbefore = Port.CellsAt(@out, gb);
+                    int gafter = Port.CellsAt(@out, gb + 1);
+                    int ginside = LbValue(t, rows, gel, Usedtext.UsBreakInside());
+                    Port.CellsSet(@out, wb, gbefore);
+                    Port.CellsSet(@out, wb + 1, gafter);
+                    Port.CellsSet(@out, wb + 2, ginside);
+                    Port.CellsSet(@out, gb, Breaks.BkAuto());
+                    Port.CellsSet(@out, gb + 1, Breaks.BkAuto());
+                }
+            }
+            b += 1;
+        }
         if (Htmltransform.HtAny(t, rows) == 1) {
             b = 0;
             while (b < Boxtree.BxCount(boxes)) {

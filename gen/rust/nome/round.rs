@@ -3145,6 +3145,127 @@ pub fn rd_stretch_pcts(mut model: &mut crate::port::Cells, mut facts: &mut crate
     bm_spend_pending(model);
     return sized;
 }
+pub(crate) fn rd_st_candidate(model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, parents: &mut crate::port::Cells, b: i32) -> i32 {
+    // The table box of wrapper `b`, a flex or grid item whose table's
+    // height is `auto`; else -1.
+    let g: i32 = bx_wrapper_grid(boxes, kids, b);
+    if g < 0 {
+        return -1;
+    }
+    if b >= crate::port::cells_len(parents) {
+        return -1;
+    }
+    let up: i32 = crate::port::cells_at(parents, b);
+    if up < 0 {
+        return -1;
+    }
+    if (bx_at(boxes, up, bf_inner()) != it_flex()) && (bx_at(boxes, up, bf_inner()) != it_grid()) {
+        return -1;
+    }
+    if sz_is_auto(bm_at(model, g, bm_block_size())) == 0 {
+        return -1;
+    }
+    return g;
+}
+pub(crate) fn rd_st_grow(mut model: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, f: i32, g: i32) -> i32 {
+    // Wrapper fragment `f`'s table `g` grown by what `f` is taller than
+    // its children's extent. Answers 1 when it grew.
+    let total: i32 = fr_at(frags, f, ff_count());
+    let mut extent: i32 = 0;
+    let mut gf: i32 = -1;
+    let mut k: i32 = 0;
+    while k < total {
+        let c: i32 = fr_child(frags, links, f, k);
+        let cb: i32 = fr_at(frags, c, ff_box());
+        let e: i32 = (fr_child_block(frags, links, f, k) + fr_at(frags, c, ff_block_size())) + bl_margin(bm_at(model, cb, bm_margin_block_end()));
+        if e > extent {
+            extent = e;
+        }
+        if cb == g {
+            gf = c;
+        }
+        k += 1;
+    }
+    if gf < 0 {
+        return 0;
+    }
+    let excess: i32 = fr_at(frags, f, ff_block_size()) - extent;
+    let mut want: i32 = (fr_at(frags, gf, ff_block_size()) + excess) - (lu_clamp(bm_at(model, g, bm_edges_block_start())) + lu_clamp(bm_at(model, g, bm_edges_block_end())));
+    let hi: i32 = bm_block_max_of(model, g);
+    if excess <= 0 {
+        return 0;
+    }
+    // Stretched no taller than its `max-height` (css-flexbox-1 9.4
+    // step 11: the used size is clamped by the item's min and max).
+    if (hi >= 0) && (want > hi) {
+        want = hi;
+    }
+    if want <= 0 {
+        return 0;
+    }
+    crate::port::cells_set(model, (g * bm_stride()) + bm_block_size(), want);
+    return 1;
+}
+pub(crate) fn rd_st_walk(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, parents: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, f: i32, mut done: &mut crate::port::Cells) -> i32 {
+    // Each candidate wrapper's first fragment under `f`, preorder.
+    if f < 0 {
+        return 0;
+    }
+    let b: i32 = fr_at(frags, f, ff_box());
+    let total: i32 = fr_at(frags, f, ff_count());
+    let mut grown: i32 = 0;
+    let mut k: i32 = 0;
+    if (b >= 0) && (b < crate::port::cells_len(done)) {
+        if crate::port::cells_at(done, b) == 0 {
+            let g: i32 = rd_st_candidate(model, boxes, kids, parents, b);
+            crate::port::cells_set(done, b, 1);
+            if g >= 0 {
+                grown = rd_st_grow(model, frags, links, f, g);
+            }
+        }
+    }
+    while k < total {
+        let kf: i32 = fr_child(frags, links, f, k);
+        grown += rd_st_walk(model, boxes, kids, parents, frags, links, kf, done);
+        k += 1;
+    }
+    return grown;
+}
+pub fn rd_stretch_tables(mut model: &mut crate::port::Cells, facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, root: i32, inline: i32, mode: i32, dir: i32) -> i32 {
+    if root < 0 {
+        return 0;
+    }
+    let n: i32 = bx_count(boxes);
+    let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut any: i32 = 0;
+    let mut b: i32 = 0;
+    po_parents(boxes, kids, parents);
+    while (b < n) && (any == 0) {
+        if rd_st_candidate(model, boxes, kids, parents, b) >= 0 {
+            any = 1;
+        }
+        b += 1;
+    }
+    if any == 0 {
+        return 0;
+    }
+    let sfrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slinks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sresults: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sstruts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let skidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sflts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let done: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rf: i32 = bl_layout(sfrags, slinks, sresults, sstruts, skidbuf, boxes, kids, facts, scands, model, sflts, brk, lines, stokens, intr, heights, root, inline, lu_none(), -1, bk_type_page(), mode, dir);
+    b = 0;
+    while b < n {
+        crate::port::cells_push(done, 0);
+        b += 1;
+    }
+    return rd_st_walk(model, boxes, kids, parents, sfrags, slinks, rf, done);
+}
 pub fn rd_abs_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, rows: &mut crate::port::Cells, posn: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, fixed: i32, root: i32, inline: i32, dir: i32) -> i32 {
     let count: i32 = rd_fx_count(rows);
     let mut moved: i32 = 0;
@@ -8078,6 +8199,13 @@ pub(crate) fn rd_ltr_of(facts: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return 0;
 }
+pub(crate) fn rd_sl_resumed(fp: i32, f0: i32) -> i32 {
+    // 1 when fragment `fp` is a continuation (not the first, `f0`).
+    if fp == f0 {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn rd_static_later(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, posn: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, facts: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, flow: &mut crate::port::Cells, sizes: &mut crate::port::Cells, next: i32, i: i32, r#box: i32, parent: i32) -> i32 {
     // Row `i`'s static position re-read in the parent fragment it falls
     // in. Answers 1 when the row changed.
@@ -8104,8 +8232,28 @@ pub(crate) fn rd_static_later(frags: &mut crate::port::Cells, links: &mut crate:
     let cb0: i32 = po_container(parents, posn, r#box);
     let mut ltr: i32 = 1;
     let mut rcol: i32 = 0;
+    let mut cbpage: i32 = -1;
+    let mut f0page: i32 = -1;
     if f0 < 0 {
         return 0;
+    }
+    // D1626 (B25 leftovers (62)): THE PAGE THE CONTAINING BLOCK STARTS
+    // ON -- the first page for the initial one. `rd-statics` reads the
+    // parent's first fragment carried up to the containing block's FIRST
+    // fragment (or the page), which is the static position only where
+    // the two are on one page: a paragraph moved whole to the next page
+    // (its `orphans`/`widows`, a line that does not fit, any block that
+    // starts on a later page) has its first fragment there, and its box
+    // was drawn at the line's offset on the containing block's first page.
+    if cb0 < 0 {
+        cbpage = 0;
+    }
+    let mut cq: i32 = 0;
+    while (cq < nf) && (cbpage < 0) {
+        if (cb0 >= 0) && (rd_fp_at(flow, cq, rd_fp_box()) == cb0) {
+            cbpage = rd_fp_at(flow, cq, rd_fp_page());
+        }
+        cq += 1;
     }
     if (af_at(facts, parent, af_dir()) != wm_ltr()) || ((cb0 >= 0) && (af_at(facts, cb0, af_dir()) != wm_ltr())) {
         ltr = 0;
@@ -8128,6 +8276,9 @@ pub(crate) fn rd_static_later(frags: &mut crate::port::Cells, links: &mut crate:
                 }
             } else {
                 let s: i32 = rd_sl_kid(frags, links, f, r#box, 1);
+                if f == f0 {
+                    f0page = rd_fp_at(flow, r, rd_fp_page());
+                }
                 if s >= 0 {
                     fp = f;
                     fpage = rd_fp_at(flow, r, rd_fp_page());
@@ -8137,6 +8288,15 @@ pub(crate) fn rd_static_later(frags: &mut crate::port::Cells, links: &mut crate:
         }
         r += 1;
     }
+    // D1626: NO PREVIOUS IN-FLOW SIBLING: the first fragment's content
+    // edge, re-read only where that fragment is on a later page than
+    // the containing block's first.
+    if (fp < 0) && ((aline < 0) && (f0page >= 0)) {
+        if f0page != cbpage {
+            fp = f0;
+            fpage = f0page;
+        }
+    }
     if fp < 0 {
         return 0;
     }
@@ -8144,14 +8304,16 @@ pub(crate) fn rd_static_later(frags: &mut crate::port::Cells, links: &mut crate:
     let mut si: i32 = bm_at(model, pbox, bm_edges_inline_start());
     let mut sb: i32 = 0;
     if aline >= 0 {
-        if fp == f0 {
+        if (fp == f0) && (fpage == cbpage) {
             return 0;
         }
         si += bm_at(model, r#box, bm_anchor_before());
-        sb = bl_edge_start(model, brk, pbox, 1) + bl_lines_span(heights, bl_line_first(lines, pbox), from, aline - from);
+        sb = bl_edge_start(model, brk, pbox, rd_sl_resumed(fp, f0)) + bl_lines_span(heights, bl_line_first(lines, pbox), from, aline - from);
+    } else if slot < 0 {
+        sb = bl_edge_start(model, brk, pbox, 0) + bl_margin(bm_at(model, r#box, bm_margin_block_start()));
     } else {
         let col: i32 = rd_sl_column(frags, links, model, fp, slot, 1 - rd_ltr_of(facts, parent));
-        if (fp == f0) && ((col == 0) && (slot == rd_sl_kid(frags, links, fp, r#box, 0))) {
+        if ((fp == f0) && (fpage == cbpage)) && ((col == 0) && (slot == rd_sl_kid(frags, links, fp, r#box, 0))) {
             return 0;
         }
         // D1493: where the static position is `rtl` (`ltr` 0) the

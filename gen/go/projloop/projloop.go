@@ -1837,6 +1837,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
 		intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 	}
+	// D1627: AND A TABLE STRETCHED AS A FLEX OR GRID ITEM is that tall
+	// (`rd-stretch-tables`).
+	round.RdStretchTables(model, facts, boxes, kids, brk, lines, intr, heights, broot, inline, mode, dir)
 	var pfBase int32 = port.CellsLen(brk) + 2
 	var pageFloats int32 = layoutbreak.LbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk)
 	var captionPages int32 = layoutbreak.LbCaptionPages(boxes, kids, t, rows, brk)

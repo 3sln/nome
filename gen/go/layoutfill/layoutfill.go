@@ -1808,6 +1808,20 @@ func LoFactsBox(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *
 				}
 			}
 		}
+		// D1627: A TABLE WRAPPER ITEM takes its table's `align-self`
+		// (css-flexbox-1 4: the wrapper `becomes the flex item, and the
+		// order and align-self properties apply to it`), not the
+		// container's `align-items` an anonymous item's would be.
+		var tg int32 = boxtree.BxWrapperGrid(boxes, kids, b)
+		var tup int32 = parentsV[b]
+		if (tg >= 0) && (tup >= 0) {
+			if (boxtree.BxAt(boxes, tup, boxtree.BfInner()) >= display.ItFlex()) && (boxtree.BxAt(boxes, tup, boxtree.BfInner()) <= display.ItGrid()) {
+				var tel int32 = boxtree.BxAt(boxes, tg, boxtree.BfEl())
+				if tel >= 0 {
+					port.CellsSet(model, ((b-first)*blocklayout.BmStride())+blocklayout.BmAlignSelf(), usedtext.UtFlexAlign(t, rows, nodes, tel))
+				}
+			}
+		}
 	} else {
 		loFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model)
 	}

@@ -1699,6 +1699,9 @@ final class Projloop {
             Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
             Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
         }
+        // D1627: AND A TABLE STRETCHED AS A FLEX OR GRID ITEM is that tall
+        // (`rd-stretch-tables`).
+        Round.rdStretchTables(model, facts, boxes, kids, brk, lines, intr, heights, broot, inline, mode, dir);
         int pfBase = Port.cellsLen(brk) + 2;
         int pageFloats = Layoutbreak.lbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
         int captionPages = Layoutbreak.lbCaptionPages(boxes, kids, t, rows, brk);

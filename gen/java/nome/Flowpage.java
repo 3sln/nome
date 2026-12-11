@@ -76,6 +76,13 @@ final class Flowpage {
         }
         return 0;
     }
+    public static int fgPageEl(Port.Cells boxes, Port.Cells kids, int b) {
+        int g = Boxtree.bxWrapperGrid(boxes, kids, b);
+        if (g >= 0) {
+            return Boxtree.bxAt(boxes, g, Boxtree.bfEl());
+        }
+        return Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+    }
     public static int fgInit(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells style, Port.Cells index, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells blank, Port.Bytes names, Port.Cells pages, Port.Cells used) {
         Port.cellsDrop(pages, 0);
         Port.bytesDrop(names, 0);
@@ -83,7 +90,7 @@ final class Flowpage {
         int b = 0;
         Textfaces.tfBoxParents(boxes, kids, up);
         while (b < Boxtree.bxCount(boxes)) {
-            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int el = fgPageEl(boxes, kids, b);
             int parent = Port.cellsAt(up, b);
             int applies = 0;
             int from = fgSpecified(nodes, style, index, cnames, ctext, cdt, cdx, cdb, el, names);

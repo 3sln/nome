@@ -76,6 +76,13 @@ internal static class Flowpage {
         }
         return 0;
     }
+    internal static int FgPageEl(Port.Cells boxes, Port.Cells kids, int b) {
+        int g = Boxtree.BxWrapperGrid(boxes, kids, b);
+        if (g >= 0) {
+            return Boxtree.BxAt(boxes, g, Boxtree.BfEl());
+        }
+        return Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+    }
     public static int FgInit(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells style, Port.Cells index, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells blank, Port.Bytes names, Port.Cells pages, Port.Cells used) {
         Port.CellsDrop(pages, 0);
         Port.BytesDrop(names, 0);
@@ -83,7 +90,7 @@ internal static class Flowpage {
         int b = 0;
         Textfaces.TfBoxParents(boxes, kids, up);
         while (b < Boxtree.BxCount(boxes)) {
-            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int el = FgPageEl(boxes, kids, b);
             int parent = Port.CellsAt(up, b);
             int applies = 0;
             int from = FgSpecified(nodes, style, index, cnames, ctext, cdt, cdx, cdb, el, names);

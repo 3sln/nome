@@ -78,7 +78,7 @@
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
-            [nome.round :refer [rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing
+            [nome.round :refer [rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
@@ -1542,6 +1542,9 @@
                               tftx tcover tranges tmemo tlmemo tpd twc broot inline
                               dir root 1)
             (in-fill-c boxes kids facts model intr t rows broot))))
+    (comment "D1627: AND A TABLE STRETCHED AS A FLEX OR GRID ITEM is that tall")
+    (comment "(`rd-stretch-tables`).")
+    (rd-stretch-tables model facts boxes kids brk lines intr heights broot inline mode dir)
     (let [^I32 pf-base (+ (cells-len brk) 2)
           ^I32 page-floats (lb-page-floats boxes nodes t rows sizes root vw vh brk)
           ^I32 caption-pages (lb-caption-pages boxes kids t rows brk)]

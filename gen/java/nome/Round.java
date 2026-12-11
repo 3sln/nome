@@ -3115,6 +3115,127 @@ final class Round {
         Blocklayout.bmSpendPending(model);
         return sized;
     }
+    public static int rdStCandidate(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells parents, int b) {
+        // The table box of wrapper `b`, a flex or grid item whose table's
+        // height is `auto`; else -1.
+        int g = Boxtree.bxWrapperGrid(boxes, kids, b);
+        if (g < 0) {
+            return -1;
+        }
+        if (b >= Port.cellsLen(parents)) {
+            return -1;
+        }
+        int up = Port.cellsAt(parents, b);
+        if (up < 0) {
+            return -1;
+        }
+        if ((Boxtree.bxAt(boxes, up, Boxtree.bfInner()) != Display.itFlex()) && (Boxtree.bxAt(boxes, up, Boxtree.bfInner()) != Display.itGrid())) {
+            return -1;
+        }
+        if (Sizing.szIsAuto(Blocklayout.bmAt(model, g, Blocklayout.bmBlockSize())) == 0) {
+            return -1;
+        }
+        return g;
+    }
+    public static int rdStGrow(Port.Cells model, Port.Cells frags, Port.Cells links, int f, int g) {
+        // Wrapper fragment `f`'s table `g` grown by what `f` is taller than
+        // its children's extent. Answers 1 when it grew.
+        int total = Fragment.frAt(frags, f, Fragment.ffCount());
+        int extent = 0;
+        int gf = -1;
+        int k = 0;
+        while (k < total) {
+            int c = Fragment.frChild(frags, links, f, k);
+            int cb = Fragment.frAt(frags, c, Fragment.ffBox());
+            int e = (Fragment.frChildBlock(frags, links, f, k) + Fragment.frAt(frags, c, Fragment.ffBlockSize())) + Blocklayout.blMargin(Blocklayout.bmAt(model, cb, Blocklayout.bmMarginBlockEnd()));
+            if (e > extent) {
+                extent = e;
+            }
+            if (cb == g) {
+                gf = c;
+            }
+            k += 1;
+        }
+        if (gf < 0) {
+            return 0;
+        }
+        int excess = Fragment.frAt(frags, f, Fragment.ffBlockSize()) - extent;
+        int want = (Fragment.frAt(frags, gf, Fragment.ffBlockSize()) + excess) - (Lu.luClamp(Blocklayout.bmAt(model, g, Blocklayout.bmEdgesBlockStart())) + Lu.luClamp(Blocklayout.bmAt(model, g, Blocklayout.bmEdgesBlockEnd())));
+        int hi = Blocklayout.bmBlockMaxOf(model, g);
+        if (excess <= 0) {
+            return 0;
+        }
+        // Stretched no taller than its `max-height` (css-flexbox-1 9.4
+        // step 11: the used size is clamped by the item's min and max).
+        if ((hi >= 0) && (want > hi)) {
+            want = hi;
+        }
+        if (want <= 0) {
+            return 0;
+        }
+        Port.cellsSet(model, (g * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), want);
+        return 1;
+    }
+    public static int rdStWalk(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells parents, Port.Cells frags, Port.Cells links, int f, Port.Cells done) {
+        // Each candidate wrapper's first fragment under `f`, preorder.
+        if (f < 0) {
+            return 0;
+        }
+        int b = Fragment.frAt(frags, f, Fragment.ffBox());
+        int total = Fragment.frAt(frags, f, Fragment.ffCount());
+        int grown = 0;
+        int k = 0;
+        if ((b >= 0) && (b < Port.cellsLen(done))) {
+            if (Port.cellsAt(done, b) == 0) {
+                int g = rdStCandidate(model, boxes, kids, parents, b);
+                Port.cellsSet(done, b, 1);
+                if (g >= 0) {
+                    grown = rdStGrow(model, frags, links, f, g);
+                }
+            }
+        }
+        while (k < total) {
+            int kf = Fragment.frChild(frags, links, f, k);
+            grown += rdStWalk(model, boxes, kids, parents, frags, links, kf, done);
+            k += 1;
+        }
+        return grown;
+    }
+    public static int rdStretchTables(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells kids, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int root, int inline, int mode, int dir) {
+        if (root < 0) {
+            return 0;
+        }
+        int n = Boxtree.bxCount(boxes);
+        Port.Cells parents = Port.newCells();
+        int any = 0;
+        int b = 0;
+        Positioned.poParents(boxes, kids, parents);
+        while ((b < n) && (any == 0)) {
+            if (rdStCandidate(model, boxes, kids, parents, b) >= 0) {
+                any = 1;
+            }
+            b += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        Port.Cells sfrags = Port.newCells();
+        Port.Cells slinks = Port.newCells();
+        Port.Cells sresults = Port.newCells();
+        Port.Cells sstruts = Port.newCells();
+        Port.Cells skidbuf = Port.newCells();
+        Port.Cells scands = Port.newCells();
+        Port.Cells sflts = Port.newCells();
+        Port.Cells stokens = Port.newCells();
+        Port.Cells done = Port.newCells();
+        int rf = Blocklayout.blLayout(sfrags, slinks, sresults, sstruts, skidbuf, boxes, kids, facts, scands, model, sflts, brk, lines, stokens, intr, heights, root, inline, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
+        b = 0;
+        while (b < n) {
+            Port.cellsPush(done, 0);
+            b += 1;
+        }
+        return rdStWalk(model, boxes, kids, parents, sfrags, slinks, rf, done);
+    }
     public static int rdAbsWidths(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells intr, Port.Cells rows, Port.Cells posn, Port.Cells parents, Port.Cells widths, Port.Cells poi, int fixed, int root, int inline, int dir) {
         int count = rdFxCount(rows);
         int moved = 0;
@@ -8048,6 +8169,13 @@ final class Round {
         }
         return 0;
     }
+    public static int rdSlResumed(int fp, int f0) {
+        // 1 when fragment `fp` is a continuation (not the first, `f0`).
+        if (fp == f0) {
+            return 0;
+        }
+        return 1;
+    }
     public static int rdStaticLater(Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells brk, Port.Cells posn, Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells parents, Port.Cells rows, Port.Cells flow, Port.Cells sizes, int next, int i, int box, int parent) {
         // Row `i`'s static position re-read in the parent fragment it falls
         // in. Answers 1 when the row changed.
@@ -8074,8 +8202,28 @@ final class Round {
         int cb0 = Positioned.poContainer(parents, posn, box);
         int ltr = 1;
         int rcol = 0;
+        int cbpage = -1;
+        int f0page = -1;
         if (f0 < 0) {
             return 0;
+        }
+        // D1626 (B25 leftovers (62)): THE PAGE THE CONTAINING BLOCK STARTS
+        // ON -- the first page for the initial one. `rd-statics` reads the
+        // parent's first fragment carried up to the containing block's FIRST
+        // fragment (or the page), which is the static position only where
+        // the two are on one page: a paragraph moved whole to the next page
+        // (its `orphans`/`widows`, a line that does not fit, any block that
+        // starts on a later page) has its first fragment there, and its box
+        // was drawn at the line's offset on the containing block's first page.
+        if (cb0 < 0) {
+            cbpage = 0;
+        }
+        int cq = 0;
+        while ((cq < nf) && (cbpage < 0)) {
+            if ((cb0 >= 0) && (rdFpAt(flow, cq, rdFpBox()) == cb0)) {
+                cbpage = rdFpAt(flow, cq, rdFpPage());
+            }
+            cq += 1;
         }
         if ((Adjoin.afAt(facts, parent, Adjoin.afDir()) != Wm.wmLtr()) || ((cb0 >= 0) && (Adjoin.afAt(facts, cb0, Adjoin.afDir()) != Wm.wmLtr()))) {
             ltr = 0;
@@ -8098,6 +8246,9 @@ final class Round {
                     }
                 } else {
                     int s = rdSlKid(frags, links, f, box, 1);
+                    if (f == f0) {
+                        f0page = rdFpAt(flow, r, rdFpPage());
+                    }
                     if (s >= 0) {
                         fp = f;
                         fpage = rdFpAt(flow, r, rdFpPage());
@@ -8107,6 +8258,15 @@ final class Round {
             }
             r += 1;
         }
+        // D1626: NO PREVIOUS IN-FLOW SIBLING: the first fragment's content
+        // edge, re-read only where that fragment is on a later page than
+        // the containing block's first.
+        if ((fp < 0) && ((aline < 0) && (f0page >= 0))) {
+            if (f0page != cbpage) {
+                fp = f0;
+                fpage = f0page;
+            }
+        }
         if (fp < 0) {
             return 0;
         }
@@ -8114,14 +8274,16 @@ final class Round {
         int si = Blocklayout.bmAt(model, pbox, Blocklayout.bmEdgesInlineStart());
         int sb = 0;
         if (aline >= 0) {
-            if (fp == f0) {
+            if ((fp == f0) && (fpage == cbpage)) {
                 return 0;
             }
             si += Blocklayout.bmAt(model, box, Blocklayout.bmAnchorBefore());
-            sb = Blocklayout.blEdgeStart(model, brk, pbox, 1) + Blocklayout.blLinesSpan(heights, Blocklayout.blLineFirst(lines, pbox), from, aline - from);
+            sb = Blocklayout.blEdgeStart(model, brk, pbox, rdSlResumed(fp, f0)) + Blocklayout.blLinesSpan(heights, Blocklayout.blLineFirst(lines, pbox), from, aline - from);
+        } else if (slot < 0) {
+            sb = Blocklayout.blEdgeStart(model, brk, pbox, 0) + Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()));
         } else {
             int col = rdSlColumn(frags, links, model, fp, slot, 1 - rdLtrOf(facts, parent));
-            if ((fp == f0) && ((col == 0) && (slot == rdSlKid(frags, links, fp, box, 0)))) {
+            if (((fp == f0) && (fpage == cbpage)) && ((col == 0) && (slot == rdSlKid(frags, links, fp, box, 0)))) {
                 return 0;
             }
             // D1493: where the static position is `rtl` (`ltr` 0) the

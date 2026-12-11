@@ -1,0 +1,244 @@
+{
+ "baseline": "42dbe6267d79b5931cc64b76f0f8d4e899fa0286",
+ "before": "42dbe6267d79b5931cc64b76f0f8d4e899fa0286",
+ "after": "1a646f92aecd1acad033189aabc6a79d86695cc7",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 58,
+   "identical": 56
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "4": {
+   "file": "inventory-4.json",
+   "inputs": 58,
+   "identical": 55
+  },
+  "5": {
+   "file": "inventory-5.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "6": {
+   "file": "inventory-6.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "7": {
+   "file": "inventory-7.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "8": {
+   "file": "inventory-8.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "9": {
+   "file": "inventory-9.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "10": {
+   "file": "inventory-10.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "11": {
+   "file": "inventory-11.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "12": {
+   "file": "inventory-12.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "13": {
+   "file": "inventory-13.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "14": {
+   "file": "inventory-14.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "15": {
+   "file": "inventory-15.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "16": {
+   "file": "inventory-16.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "17": {
+   "file": "inventory-17.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "18": {
+   "file": "inventory-18.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "19": {
+   "file": "inventory-19.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "20": {
+   "file": "inventory-20.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "21": {
+   "file": "inventory-21.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "22": {
+   "file": "inventory-22.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "23": {
+   "file": "inventory-23.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "24": {
+   "file": "inventory-24.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "25": {
+   "file": "inventory-25.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "26": {
+   "file": "inventory-26.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "27": {
+   "file": "inventory-27.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "28": {
+   "file": "inventory-28.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "29": {
+   "file": "inventory-29.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "30": {
+   "file": "inventory-30.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "31": {
+   "file": "inventory-31.json",
+   "inputs": 57,
+   "identical": 57
+  }
+ },
+ "inputs": 1833,
+ "renders": 14664,
+ "identical": 1821,
+ "hosts_agree": true,
+ "changed": {
+  "test/background/css-images-3.html": {
+   "before": "f14b560a581c9e1021144f44ea1caab279fc2e13684ae4a558b2dbae09210d14",
+   "after": "65a7bed86ed40f3134aa14995f9188610d0a2946a47a7d25dd9de2323234bbcc",
+   "hosts_agree": true
+  },
+  "test/bookmark/css-gcpm-3.html": {
+   "before": "e57611c18225c4ba4ddd37b3534634fc63b038c3821b5539708a1db3b11eff81",
+   "after": "256e67d20405a91943a3cd1606db717eeda0cd001672c301f01dc027a486d3d3",
+   "hosts_agree": true
+  },
+  "test/breaks/css-break-3.html": {
+   "before": "25155e55c89ca7c9d1daff41c5879b04469264980d33deb991696d3eabe412e1",
+   "after": "b0f590b1d5d9b40ce477c368f7bb43dfea692b8d7fc2f2555772a7970d01f190",
+   "hosts_agree": true
+  },
+  "test/clip/css-masking-1.html": {
+   "before": "0ce0bf720a2060aaf4dd397f1c81c081cdf85b98f2d0aa61e54ebc2ec56b7b02",
+   "after": "8099389ad30f6445c70fde58f0903c5cec532653e7b78b4e9a9dbe2791cbc7ff",
+   "hosts_agree": true
+  },
+  "test/clip/filter-effects-1.html": {
+   "before": "441f0d65f215bbab4ec17ddb5196f9a0c3e91830bd76df1be686734060d604d3",
+   "after": "909bc776cac085235bd940fcf26da145c2937e2b6944dc49d00350d55be50565",
+   "hosts_agree": true
+  },
+  "test/counters/css-counter-styles-3.html": {
+   "before": "75a092fa392e0f5d817084e054aac88c6c598500739f53c6055a75edb05a7a19",
+   "after": "86570fffd180e22ff428a42fa0ad8eb2d4a7033b783e26e175bec5927ac6eb48",
+   "hosts_agree": true
+  },
+  "test/counters/css-lists-3.html": {
+   "before": "9c83fded33df7da623b03a607d6721859de8da867862cdd2f8b8ddf74489b95d",
+   "after": "c143255d12435a3a0efec279d84f0ecf35c2d943171d836884502611de48789e",
+   "hosts_agree": true
+  },
+  "test/pagebox/css-page-3.html": {
+   "before": "865c3fc85eab328d7682de5ece5aae927ff33a3667284bc50d6a7dc499d33d1b",
+   "after": "fefe13d5e2f475d949cbc5e677af666f525f15bd1e2b0745eed9106133fc13fd",
+   "hosts_agree": true
+  },
+  "test/paint/css-contain-2.html": {
+   "before": "4efd15c781e49a2f860b766c30fe369dfbde86a933f8eef20039dbd8cf241bed",
+   "after": "aecf3a7a852ee0933f9ed885148d72be17b92b7d9ea37a28f01ac999c4952a24",
+   "hosts_agree": true
+  },
+  "test/running/css-gcpm-3.html": {
+   "before": "e57611c18225c4ba4ddd37b3534634fc63b038c3821b5539708a1db3b11eff81",
+   "after": "256e67d20405a91943a3cd1606db717eeda0cd001672c301f01dc027a486d3d3",
+   "hosts_agree": true
+  },
+  "test/transform/css-transforms-2.html": {
+   "before": "544c77a23c7b0c3fb6655d3823f2aa70dcf2a9c45d181e2e48cdd18aa95303cb",
+   "after": "1947e4e5702f9f71644dda90d0b7233bbcb640dd8035a1ef2a3dc0851f3521b6",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-page/fixedpos-011-print.html": {
+   "before": "290bcfe1e6dc56bb8916b811cdf2f1dfb44c12d5e1dab64415f0ad25585da21c",
+   "after": "dbcb7b638cd51d860e961466cf4283c73bdd32044e8dfb07e5252d9e89a3822d",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": false,
+ "unbalanced": {},
+ "verdict": "PASS",
+ "reasons": []
+}

@@ -1748,6 +1748,20 @@ pub fn lo_facts_box(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
                 }
             }
         }
+        // D1627: A TABLE WRAPPER ITEM takes its table's `align-self`
+        // (css-flexbox-1 4: the wrapper `becomes the flex item, and the
+        // order and align-self properties apply to it`), not the
+        // container's `align-items` an anonymous item's would be.
+        let tg: i32 = bx_wrapper_grid(boxes, kids, b);
+        let tup: i32 = crate::port::cells_at(parents, b);
+        if (tg >= 0) && (tup >= 0) {
+            if (bx_at(boxes, tup, bf_inner()) >= it_flex()) && (bx_at(boxes, tup, bf_inner()) <= it_grid()) {
+                let tel: i32 = bx_at(boxes, tg, bf_el());
+                if tel >= 0 {
+                    crate::port::cells_set(model, ((b - first) * bm_stride()) + bm_align_self(), ut_flex_align(t, rows, nodes, tel));
+                }
+            }
+        }
     } else {
         lo_facts_row(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
     }

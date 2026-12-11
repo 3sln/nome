@@ -1744,6 +1744,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
         in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
     }
+    // D1627: AND A TABLE STRETCHED AS A FLEX OR GRID ITEM is that tall
+    // (`rd-stretch-tables`).
+    rd_stretch_tables(model, facts, boxes, kids, brk, lines, intr, heights, broot, inline, mode, dir);
     let pf_base: i32 = crate::port::cells_len(brk) + 2;
     let page_floats: i32 = lb_page_floats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
     let caption_pages: i32 = lb_caption_pages(boxes, kids, t, rows, brk);

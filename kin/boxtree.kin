@@ -193,6 +193,22 @@
     (if (>= k n) (return -1))
     (return (cells-at kids (+ (bx-at boxes i (bf-first)) k)))))
 
+;; D1626: THE TABLE GRID BOX OF A TABLE WRAPPER, or -1 for any other box. The
+;; wrapper is the anonymous `flow-root` `table-kids` gives a table-root (CSS
+;; 2.2 17.4, css-tables-3 2.2.1), and its one child of inner type `table` is
+;; the grid, the box that carries the table element.
+(defn ^:pub ^I32 bx-wrapper-grid [^Cells boxes ^Cells kids ^I32 b]
+  (if (or (< b 0) (>= b (bx-count boxes))) (return -1))
+  (if (>= (bx-at boxes b (bf-el)) 0) (return -1))
+  (if (!= (bx-at boxes b (bf-inner)) (it-flow-root)) (return -1))
+  (let [^I32 n (bx-at boxes b (bf-count)) ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 c (bx-kid boxes kids b k)]
+            (if (and (>= c 0) (== (bx-at boxes c (bf-inner)) (it-table)))
+              (return c)))
+          (set k (+ k 1)))))
+  (return -1))
+
 ;; ------------------------------------------------------------- the walk
 
 (defn ^:pub ^I32 bt-build [^:mut ^Cells boxes ^:mut ^Cells kids

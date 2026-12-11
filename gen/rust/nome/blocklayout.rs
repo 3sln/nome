@@ -585,7 +585,7 @@ pub fn bm_set_block_bound_pct(mut model: &mut crate::port::Cells, r#box: i32, wh
     crate::port::cells_set(model, (r#box * bm_stride()) + (bm_block_bound_pct() + which), pct);
     return 0;
 }
-pub(crate) fn bm_block_max_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+pub fn bm_block_max_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     if r#box < 0 {
         return sz_no_max();
     }

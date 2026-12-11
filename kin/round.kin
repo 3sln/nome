@@ -41,7 +41,7 @@
                                cells-set cells-fill cells-append limit-of limit-breach]]
             [nome.dom :refer [node-count node-at nf-parent]]
             [nome.boxtree :refer [ruby-mode-el bt-build bx-count bx-at bx-kid bf-count
-                                  bf-outer bf-el bx-marker bf-inner]]
+                                  bf-outer bf-el bx-marker bf-inner bx-wrapper-grid]]
             [nome.display :refer [it-table-caption it-table-header-group it-table-footer-group it-table it-table-cell it-table-row-group ot-inline it-flow it-flow-root it-flex it-grid it-ruby-segment]]
             [nome.gridtemplate :refer [tg-place-at tg-before-base tg-record tg-lines
                                        tg-subgrid-key tg-has
@@ -60,7 +60,7 @@
             [nome.tablepage :refer [tp-repeated]]
             [nome.ortho :refer [or-fit or-fallback or-column-width or-used-inline]]
             [nome.intrinsic :refer [in-turn]]
-            [nome.blocklayout :refer [bm-clamped bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
+            [nome.blocklayout :refer [bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-root-room bl-root-block bl-root-inline bl-root-margin
                                       bm-at bm-inline-of bm-used-inline bm-block-size
@@ -3315,6 +3315,109 @@
             (set b (+ b 1))))
       (bm-spend-pending model)
       (return sized))))
+
+;; D1627 (B25 leftovers (60)): A STRETCHED TABLE ITEM. css-flexbox-1 4: "In
+;; the case of flex items with `display: table`, the table wrapper box becomes
+;; the flex item"; 9.4 step 11 stretches it to its line and lays it out again
+;; at that size (css-grid-2 11 does the same for a grid area). Layout stretched
+;; the wrapper's fragment, but the table box inside it -- whose background,
+;; borders and rows are what is drawn -- kept its content height (s55t: 20px
+;; in a 150px line; local headless Chrome stretches the table, its rows taking
+;; the extra as a `height` gives them). The table's used height is only known
+;; once its line is, so, as `rd-stretch-pcts` does, the document is laid out
+;; once unpaginated where some table wrapper with an `auto`-height table is a
+;; flex or grid item; each such wrapper's fragment taller than its children's
+;; extent gives its table that much more `height` (a table's height is a
+;; minimum its rows share, CSS 2.1 17.5.3), and the round lays out with it.
+;; Answers how many tables grew.
+(defn ^I32 rd-st-candidate [^Cells model ^Cells boxes ^Cells kids ^Cells parents
+                            ^I32 b]
+  (comment "The table box of wrapper `b`, a flex or grid item whose table's")
+  (comment "height is `auto`; else -1.")
+  (let [^I32 g (bx-wrapper-grid boxes kids b)]
+    (if (< g 0) (return -1))
+    (if (>= b (cells-len parents)) (return -1))
+    (let [^I32 up (cells-at parents b)]
+      (if (< up 0) (return -1))
+      (if (and (!= (bx-at boxes up (bf-inner)) (it-flex))
+               (!= (bx-at boxes up (bf-inner)) (it-grid)))
+        (return -1)))
+    (if (== (sz-is-auto (bm-at model g (bm-block-size))) 0) (return -1))
+    (return g)))
+
+(defn ^I32 rd-st-grow [^:mut ^Cells model ^Cells frags ^Cells links ^I32 f
+                       ^I32 g]
+  (comment "Wrapper fragment `f`'s table `g` grown by what `f` is taller than")
+  (comment "its children's extent. Answers 1 when it grew.")
+  (let [^I32 total (fr-at frags f (ff-count))
+        ^:mut ^I32 extent 0 ^:mut ^I32 gf -1 ^:mut ^I32 k 0]
+    (while (< k total)
+      (do (let [^I32 c (fr-child frags links f k)
+                ^I32 cb (fr-at frags c (ff-box))
+                ^I32 e (+ (+ (fr-child-block frags links f k)
+                             (fr-at frags c (ff-block-size)))
+                          (bl-margin (bm-at model cb (bm-margin-block-end))))]
+            (if (> e extent) (set extent e))
+            (if (== cb g) (set gf c)))
+          (set k (+ k 1))))
+    (if (< gf 0) (return 0))
+    (let [^I32 excess (- (fr-at frags f (ff-block-size)) extent)
+          ^:mut ^I32 want (- (+ (fr-at frags gf (ff-block-size)) excess)
+                             (+ (lu-clamp (bm-at model g (bm-edges-block-start)))
+                                (lu-clamp (bm-at model g (bm-edges-block-end)))))
+          ^I32 hi (bm-block-max-of model g)]
+      (if (<= excess 0) (return 0))
+      (comment "Stretched no taller than its `max-height` (css-flexbox-1 9.4")
+      (comment "step 11: the used size is clamped by the item's min and max).")
+      (if (and (>= hi 0) (> want hi)) (set want hi))
+      (if (<= want 0) (return 0))
+      (cells-set model (+ (* g (bm-stride)) (bm-block-size)) want)
+      (return 1))))
+
+(defn ^I32 rd-st-walk [^:mut ^Cells model ^Cells boxes ^Cells kids ^Cells parents
+                       ^Cells frags ^Cells links ^I32 f ^:mut ^Cells done]
+  (comment "Each candidate wrapper's first fragment under `f`, preorder.")
+  (if (< f 0) (return 0))
+  (let [^I32 b (fr-at frags f (ff-box))
+        ^I32 total (fr-at frags f (ff-count))
+        ^:mut ^I32 grown 0
+        ^:mut ^I32 k 0]
+    (if (and (>= b 0) (< b (cells-len done)))
+      (if (== (cells-at done b) 0)
+        (let [^I32 g (rd-st-candidate model boxes kids parents b)]
+          (cells-set done b 1)
+          (if (>= g 0)
+            (set grown (rd-st-grow model frags links f g))))))
+    (while (< k total)
+      (do (let [^I32 kf (fr-child frags links f k)]
+            (set grown (+ grown (rd-st-walk model boxes kids parents frags links
+                                            kf done))))
+          (set k (+ k 1))))
+    (return grown)))
+
+(defn ^:pub ^I32 rd-stretch-tables [^:mut ^Cells model ^Cells facts
+                                    ^Cells boxes ^Cells kids ^Cells brk
+                                    ^Cells lines ^Cells intr ^Cells heights
+                                    ^I32 root ^I32 inline ^I32 mode ^I32 dir]
+  (if (< root 0) (return 0))
+  (let [^I32 n (bx-count boxes)
+        ^Cells parents (new-cells)
+        ^:mut ^I32 any 0
+        ^:mut ^I32 b 0]
+    (po-parents boxes kids parents)
+    (while (and (< b n) (== any 0))
+      (do (if (>= (rd-st-candidate model boxes kids parents b) 0) (set any 1))
+          (set b (+ b 1))))
+    (if (== any 0) (return 0))
+    (let [^Cells sfrags (new-cells) ^Cells slinks (new-cells) ^Cells sresults (new-cells)
+          ^Cells sstruts (new-cells) ^Cells skidbuf (new-cells) ^Cells scands (new-cells)
+          ^Cells sflts (new-cells) ^Cells stokens (new-cells) ^Cells done (new-cells)
+          ^I32 rf (bl-layout sfrags slinks sresults sstruts skidbuf boxes kids facts
+                             scands model sflts brk lines stokens intr heights root
+                             inline (lu-none) -1 (bk-type-page) mode dir)]
+      (set b 0)
+      (while (< b n) (do (cells-push done 0) (set b (+ b 1))))
+      (return (rd-st-walk model boxes kids parents sfrags slinks rf done)))))
 
 ;; AN ABSOLUTELY POSITIONED BOX'S LINES ARE BROKEN AT ITS OWN WIDTH (D1240).
 ;; CSS 2.1 10.3.7: with `width: auto`, `left` and `right` both given make the
@@ -8147,6 +8250,11 @@
     (return 1))
   (return 0))
 
+(defn ^I32 rd-sl-resumed [^I32 fp ^I32 f0]
+  (comment "1 when fragment `fp` is a continuation (not the first, `f0`).")
+  (if (== fp f0) (return 0))
+  (return 1))
+
 (defn ^I32 rd-static-later [^Cells frags ^Cells links ^Cells model
                             ^Cells brk ^Cells posn ^Cells lines ^Cells heights
                             ^Cells facts ^Cells parents ^:mut ^Cells rows
@@ -8176,9 +8284,25 @@
         ^:mut ^I32 r 0
         ^I32 cb0 (po-container parents posn box)
         ^:mut ^I32 ltr 1
-        ^:mut ^I32 rcol 0]
+        ^:mut ^I32 rcol 0
+        ^:mut ^I32 cbpage -1
+        ^:mut ^I32 f0page -1]
     (if (< f0 0)
       (return 0))
+    (comment "D1626 (B25 leftovers (62)): THE PAGE THE CONTAINING BLOCK STARTS")
+    (comment "ON -- the first page for the initial one. `rd-statics` reads the")
+    (comment "parent's first fragment carried up to the containing block's FIRST")
+    (comment "fragment (or the page), which is the static position only where")
+    (comment "the two are on one page: a paragraph moved whole to the next page")
+    (comment "(its `orphans`/`widows`, a line that does not fit, any block that")
+    (comment "starts on a later page) has its first fragment there, and its box")
+    (comment "was drawn at the line's offset on the containing block's first page.")
+    (if (< cb0 0) (set cbpage 0))
+    (let [^:mut ^I32 cq 0]
+      (while (and (< cq nf) (< cbpage 0))
+        (do (if (and (>= cb0 0) (== (rd-fp-at flow cq (rd-fp-box)) cb0))
+              (set cbpage (rd-fp-at flow cq (rd-fp-page))))
+            (set cq (+ cq 1)))))
     (if (or (!= (af-at facts parent (af-dir)) (wm-ltr))
             (and (>= cb0 0) (!= (af-at facts cb0 (af-dir)) (wm-ltr))))
       (set ltr 0))
@@ -8198,26 +8322,37 @@
                       (if (and (>= stop 0) (< stop lcount))
                         (set lstart stop))))
                 (let [^I32 s (rd-sl-kid frags links f box 1)]
+                  (if (== f f0) (set f0page (rd-fp-at flow r (rd-fp-page))))
                   (if (>= s 0)
                     (do (set fp f)
                         (set fpage (rd-fp-at flow r (rd-fp-page)))
                         (set slot s)))))))
           (set r (+ r 1))))
+    (comment "D1626: NO PREVIOUS IN-FLOW SIBLING: the first fragment's content")
+    (comment "edge, re-read only where that fragment is on a later page than")
+    (comment "the containing block's first.")
+    (if (and (< fp 0) (and (< aline 0) (>= f0page 0)))
+      (if (!= f0page cbpage)
+        (do (set fp f0)
+            (set fpage f0page))))
     (if (< fp 0)
       (return 0))
     (let [^I32 pbox (fr-at frags fp (ff-box))
           ^:mut ^I32 si (bm-at model pbox (bm-edges-inline-start))
           ^:mut ^I32 sb 0]
       (if (>= aline 0)
-        (do (if (== fp f0)
+        (do (if (and (== fp f0) (== fpage cbpage))
               (return 0))
             (set si (+ si (bm-at model box (bm-anchor-before))))
-            (set sb (+ (bl-edge-start model brk pbox 1)
+            (set sb (+ (bl-edge-start model brk pbox (rd-sl-resumed fp f0))
                        (bl-lines-span heights (bl-line-first lines pbox) from
                                       (- aline from)))))
+        (if (< slot 0)
+          (set sb (+ (bl-edge-start model brk pbox 0)
+                     (bl-margin (bm-at model box (bm-margin-block-start)))))
         (let [^I32 col (rd-sl-column frags links model fp slot
                                      (- 1 (rd-ltr-of facts parent)))]
-          (if (and (== fp f0)
+          (if (and (and (== fp f0) (== fpage cbpage))
                    (and (== col 0) (== slot (rd-sl-kid frags links fp box 0))))
             (return 0))
           (comment "D1493: where the static position is `rtl` (`ltr` 0) the")
@@ -8230,7 +8365,7 @@
             (set sb (+ (fr-child-block frags links fp slot)
                        (+ (fr-at frags prev (ff-block-size))
                           (rd-collapse (bl-margin (bm-at model pb (bm-margin-block-end)))
-                                       (bl-margin (bm-at model box (bm-margin-block-start))))))))))
+                                       (bl-margin (bm-at model box (bm-margin-block-start)))))))))))
       (let [^I32 cb (po-container parents posn box)
             ^I32 at (* i (rd-fx-stride))
             ^I32 mt (bl-margin (bm-at model box (bm-margin-block-start)))]

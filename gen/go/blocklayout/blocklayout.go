@@ -713,7 +713,7 @@ func BmSetBlockBoundPct(model *port.Cells, box int32, which int32, pct int32) in
 	return 0
 }
 
-func bmBlockMaxOf(model *port.Cells, box int32) int32 {
+func BmBlockMaxOf(model *port.Cells, box int32) int32 {
 	modelV := model.V
 	if box < 0 {
 		return sizing.SzNoMax()
@@ -801,7 +801,7 @@ func bmStretchedBlock(model *port.Cells, facts *port.Cells, box int32, stretch i
 	if (sizing.SzIsAuto(ms) == 1) || (sizing.SzIsAuto(me) == 1) {
 		return sizing.SzAuto()
 	}
-	var hi int32 = bmBlockMaxOf(model, box)
+	var hi int32 = BmBlockMaxOf(model, box)
 	var v int32 = stretch - ((ms + me) + (BmAt(model, box, BmEdgesBlockStart()) + BmAt(model, box, BmEdgesBlockEnd())))
 	if (hi >= 0) && (v > hi) {
 		v = hi
@@ -1039,7 +1039,7 @@ func BmResolveStretched(model *port.Cells, facts *port.Cells, boxes *port.Cells,
 	// AND THE ITEM KEEPS THAT SIZE: the line's cross size was
 	// decided with the percentages `auto`, so what they add
 	// overflows the item rather than growing it and the line.
-	var hi int32 = bmBlockMaxOf(model, box)
+	var hi int32 = BmBlockMaxOf(model, box)
 	if (hi < 0) || (hi > inner) {
 		port.CellsSet(model, (box*BmStride())+BmMaxBlock(), inner)
 	}
@@ -1860,7 +1860,7 @@ func blContentWalk(model *port.Cells, boxes *port.Cells, kids *port.Cells, box i
 		var fitMinW int32 = BmAt(model, box, BmMinInlineSize())
 		var fitMaxW int32 = BmMaxOf(model, box)
 		var fitMinH int32 = BmAt(model, box, BmMinBlock())
-		var fitMaxH int32 = bmBlockMaxOf(model, box)
+		var fitMaxH int32 = BmBlockMaxOf(model, box)
 		content = replacedsize.NrFit(model, box, content, fitMinW, fitMaxW, fitMinH, fitMaxH, BmBlockSize(), BmInlineSize())
 	}
 	// A PICTURE IS SETTLED LIKE ANY ATOMIC INLINE (D1222): its other axis now follows
@@ -2097,7 +2097,7 @@ func blBlockSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 	var raw int32 = blBlockSizeRaw(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping)
 	var top int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))
 	var inside int32 = lu.LuSub(lu.LuSub(raw, top), bottomEdge)
-	var hi int32 = bmBlockMaxOf(model, box)
+	var hi int32 = BmBlockMaxOf(model, box)
 	var lo int32 = BmAt(model, box, BmMinBlock())
 	if aspectratio.ArContentMin(model, box) == 1 {
 		if inside < BmAt(model, box, BmBlockSize()) {
@@ -4514,7 +4514,7 @@ func blContain(facts *port.Cells, model *port.Cells, flts *port.Cells, box int32
 		}
 	}
 	var low int32 = floats.FlLowest(flts, from)
-	var hi int32 = bmBlockMaxOf(model, box)
+	var hi int32 = BmBlockMaxOf(model, box)
 	var inside int32 = lu.LuSub(low, topEdge)
 	if lu.LuAdd(low, endEdge) <= bsize {
 		return bsize
@@ -4600,7 +4600,7 @@ func blFlexAutoMain(model *port.Cells, box int32, v int32) int32 {
 	// container's main size from its formatting context; 9.4 step 8
 	// for a single-line row's cross size). `v` is a content height;
 	// the clamp is `bl-block-size`'s (CSS 2.1 10.7: max, then min).
-	var hi int32 = bmBlockMaxOf(model, box)
+	var hi int32 = BmBlockMaxOf(model, box)
 	var lo int32 = BmAt(model, box, BmMinBlock())
 	var out int32 = v
 	if sizing.SzIsAuto(hi) == 0 {
@@ -5879,7 +5879,7 @@ func blColItem(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *p
 	var edges int32 = BmAt(model, kb, BmEdgesBlockStart()) + BmAt(model, kb, BmEdgesBlockEnd())
 	var h int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) - edges
 	var basis int32 = BmAt(model, kb, BmFlexBasis())
-	var hi int32 = bmBlockMaxOf(model, kb)
+	var hi int32 = BmBlockMaxOf(model, kb)
 	var extra int32 = edges + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
 	var base int32 = h
 	var lo int32 = BmAt(model, kb, BmMinBlock())
@@ -6494,7 +6494,7 @@ func blColSlack(boxes *port.Cells, lines *port.Cells, facts *port.Cells, brk *po
 			return 0
 		}
 	} else {
-		var cmax int32 = bmBlockMaxOf(model, box)
+		var cmax int32 = BmBlockMaxOf(model, box)
 		if sizing.SzIsAuto(cmax) == 0 {
 			if cmax != sizing.SzNoMax() {
 				return 0
@@ -7163,7 +7163,7 @@ func blColBounds(model *port.Cells, facts *port.Cells, tokens *port.Cells, boxes
 				return 0
 			}
 		}
-		var hi int32 = bmBlockMaxOf(model, box)
+		var hi int32 = BmBlockMaxOf(model, box)
 		if sizing.SzIsAuto(hi) == 0 {
 			if hi != sizing.SzNoMax() {
 				return 0
@@ -9286,7 +9286,7 @@ func blGridPlain(facts *port.Cells, model *port.Cells, box int32) int32 {
 	if (sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) && (adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0) {
 		return 0
 	}
-	var gmax int32 = bmBlockMaxOf(model, box)
+	var gmax int32 = BmBlockMaxOf(model, box)
 	if sizing.SzIsAuto(gmax) == 0 {
 		if gmax != sizing.SzNoMax() {
 			return 0
@@ -9664,7 +9664,7 @@ func blGridCap(model *port.Cells, box int32, room int32, upto int32) int32 {
 		return -1
 	}
 	var mcap int32 = BlUptoCap(upto)
-	var hi int32 = bmBlockMaxOf(model, box)
+	var hi int32 = BmBlockMaxOf(model, box)
 	if mcap < 0 {
 		return -1
 	}
@@ -10321,7 +10321,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			fi += 1
 		}
 		var glo int32 = BmAt(model, box, BmMinBlock())
-		var ghi int32 = bmBlockMaxOf(model, box)
+		var ghi int32 = BmBlockMaxOf(model, box)
 		var gf int32 = blGridFrRows(model, cands, gtab, gexp, nrows, gfrac)
 		// D1539: and redone for the grid's `min-height` or
 		// `max-height` where the fraction passes them (12.7).
@@ -12657,7 +12657,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		}
 	}
 	hbind = hcap
-	var hmax int32 = bmBlockMaxOf(model, box)
+	var hmax int32 = BmBlockMaxOf(model, box)
 	if sizing.SzIsAuto(hmax) == 0 {
 		if hmax != sizing.SzNoMax() {
 			if (hbind < 0) || (lu.LuClamp(hmax) < hbind) {
@@ -12898,7 +12898,7 @@ func BlOwnCap(model *port.Cells, lines *port.Cells, box int32, upto int32, room 
 	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
 		return -1
 	}
-	var hi int32 = bmBlockMaxOf(model, box)
+	var hi int32 = BmBlockMaxOf(model, box)
 	if sizing.SzIsAuto(hi) == 0 {
 		if hi != sizing.SzNoMax() {
 			return -1

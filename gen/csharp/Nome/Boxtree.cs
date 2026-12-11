@@ -64,6 +64,27 @@ internal static class Boxtree {
         }
         return Port.CellsAt(kids, BxAt(boxes, i, BfFirst()) + k);
     }
+    public static int BxWrapperGrid(Port.Cells boxes, Port.Cells kids, int b) {
+        if ((b < 0) || (b >= BxCount(boxes))) {
+            return -1;
+        }
+        if (BxAt(boxes, b, BfEl()) >= 0) {
+            return -1;
+        }
+        if (BxAt(boxes, b, BfInner()) != Display.ItFlowRoot()) {
+            return -1;
+        }
+        int n = BxAt(boxes, b, BfCount());
+        int k = 0;
+        while (k < n) {
+            int c = BxKid(boxes, kids, b, k);
+            if ((c >= 0) && (BxAt(boxes, c, BfInner()) == Display.ItTable())) {
+                return c;
+            }
+            k += 1;
+        }
+        return -1;
+    }
     public static int BtBuild(Port.Cells boxes, Port.Cells kids, Port.Cells scratch, Port.Cells fkids, Port.Cells fstack, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, Port.Cells pgen, int root) {
         // The box tree for a document. Answers the root box, or -1 when
         // the root generates none.

@@ -1101,7 +1101,14 @@ This stage owns:
   resolve against, a percentage of one of them too. The item keeps that
   size (it becomes its `max-height`): the line was sized with the
   percentages `auto`, so what they add overflows the item. A document with
-  no such percentage is not laid out the extra time. An ATOMIC INLINE child
+  no such percentage is not laid out the extra time. **A `display: table`
+  item is stretched (D1627, css-flexbox-1 4):** its wrapper is the item and
+  takes the table's `align-self`; where a wrapper of an `auto`-height table
+  is a flex or grid item, the document is laid out once, unpaginated, and a
+  wrapper fragment taller than its captions and table gives the table that
+  much more `height` (clamped by its `max-height`), which its rows share
+  (CSS 2.1 17.5.3). Not yet: the inline axis (a column's or grid area's
+  width) or an `inline-flex` container's item. An ATOMIC INLINE child
   (an inline-block, an inline flex or grid container) is such a child too
   (D1584): a size the text pass wrote for a box holding lines is its
   content's, not a definite one, so a percentage under it stays kept; once
@@ -2997,7 +3004,12 @@ groups forces a page break, a header group gives the table its start value
 only and a footer group its end value only (they repeat on every page), and
 a page a table resumes on is named by the row it resumes at. A body group's
 own forced `break-before`/`break-after` is its first row's/last row's
-(combined, §4.3), since the table walk breaks between rows; one before a
+(combined, §4.3), since the table walk breaks between rows. A TABLE'S OWN
+`break-before`, `break-after`, `break-inside` and `page` are its wrapper's
+(D1626, CSS 2.2 17.4: the wrapper holds the captions), so a forced break,
+a named page or an `avoid` takes the captions with the rows; the values
+its first and last rows propagate stay the table box's, breaks between a
+caption and the rows. One before a
 later body group was never taken. Not done: a
 name on a table cell (page applies to rows, not cells; Chrome breaks),
 `:nth()` page groups opened by such an item, and a name between two grid
@@ -3052,7 +3064,11 @@ mode and direction (D1493: on vertical pages along their block axis, in an
 moved by the column where one moves it, and below a `box-decoration-break:
 clone` continuation's repeated border and padding on a later line; an
 orthogonal flow's root is sliced whole, so nothing in it is past a first
-fragment; a fixed box's is the page's). A FLEX OR GRID CONTAINER'S child
+fragment; a fixed box's is the page's). The parent's FIRST fragment is read
+again too where it is on a later page than the containing block's first
+(D1626): a paragraph its `orphans`/`widows` move whole, a block starting on
+page two, a first child below its parent's padding there -- the box was
+drawn on the containing block's first page at its offset in the parent. A FLEX OR GRID CONTAINER'S child
 is not in that walk (D1557, css-flexbox-1 4.1, css-grid-2 9.2): it is placed
 as the container's sole item -- at the content edge of its first fragment in
 both axes, moved by half or all of the content box less its margin box where

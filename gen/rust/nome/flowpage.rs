@@ -102,6 +102,13 @@ pub(crate) fn fg_item_parent(inner: i32) -> i32 {
     }
     return 0;
 }
+pub(crate) fn fg_page_el(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, b: i32) -> i32 {
+    let g: i32 = bx_wrapper_grid(boxes, kids, b);
+    if g >= 0 {
+        return bx_at(boxes, g, bf_el());
+    }
+    return bx_at(boxes, b, bf_el());
+}
 pub fn fg_init(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, style: &mut crate::port::Cells, index: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, blank: &mut crate::port::Cells, mut names: &mut Vec<u8>, mut pages: &mut crate::port::Cells, mut used: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(pages, 0);
     crate::port::bytes_drop(names, 0);
@@ -109,7 +116,7 @@ pub fn fg_init(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, no
     let mut b: i32 = 0;
     tf_box_parents(boxes, kids, up);
     while b < bx_count(boxes) {
-        let el: i32 = bx_at(boxes, b, bf_el());
+        let el: i32 = fg_page_el(boxes, kids, b);
         let parent: i32 = crate::port::cells_at(up, b);
         let mut applies: i32 = 0;
         let from: i32 = fg_specified(nodes, style, index, cnames, ctext, cdt, cdx, cdb, el, names);

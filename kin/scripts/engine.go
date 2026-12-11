@@ -4723,6 +4723,50 @@ func main() {
         check("D1615 vertical static position: a block-level box past a block, left of the page as in Chrome",orth(vr2+`"><div style="width:30px;height:10px"></div><div style="position:absolute;width:10px;height:10px;background:blue"></div></div>`),"p0 [-640,0,640,640]")
         check("D1615 vertical static position: (control) at the line's start",orth(vr2+`">`+ax+`X</div>`),"p0 [320,0,640,640]")
         check("D1615 abspos in an inline: (control) a relative inline its containing block",orth(`<div style="width:100px">X`+ib("position:relative;padding:0 10px")+`</div>`),"p0 [1920,384,640,640]")
+        // D1626 (B25 leftovers (61), CSS 2.2 17.4): A TABLE'S OWN BREAK
+        // PROPERTIES ARE ITS WRAPPER'S, which holds its captions. They were read
+        // off the table box, so `break-before: page` left a top caption on the
+        // page before, `break-after` parted a bottom caption from the rows, and
+        // `break-inside: avoid` let a caption stay behind. The blue fill is the
+        // caption; local headless Chrome's (docs/research/data/d1626/chrome.txt).
+        tcap:=`<caption style="background:blue;height:20px">X</caption>`
+        tbcap:=`<caption style="caption-side:bottom;background:blue;height:20px">X</caption>`
+        trow:=`<tr><td style="padding:0;height:40px;width:100px">X</td></tr>`
+        tpp:=`<div style="height:30px"></div>`
+        check("D1626 table break: break-before takes the caption to the next page",orth(tpp+`<table style="break-before:page;border-spacing:0">`+tcap+trow+`</table>`),"p0 [] p1 [0,0,6400,1280]")
+        check("D1626 table break: break-after keeps a bottom caption before the break",orth(`<table style="break-after:page;border-spacing:0">`+trow+tbcap+`</table>`+tpp),"p0 [0,2560,6400,1280] p1 []")
+        check("D1626 table break: break-inside avoid moves the caption with the rows",orth(`<div style="height:350px"></div><table style="break-inside:avoid;border-spacing:0">`+tcap+trow+`</table>`),"p0 [] p1 [0,0,6400,1280]")
+        check("D1626 table break: break-before column takes the caption to the next column",orth(`<div style="columns:2;height:300px;column-fill:auto">`+tpp+`<table style="break-before:column;border-spacing:0">`+tcap+trow+`</table></div>`),"p0 [13440,0,6400,1280]")
+        check("D1626 table break: a named page's break takes the caption",orth(`<style>@page x{margin:0}</style>`+tpp+`<table style="page:x;border-spacing:0">`+tcap+trow+`</table>`),"p0 [] p1 [0,0,6400,1280]")
+        check("D1626 table break: (control) a bottom caption after break-before",orth(tpp+`<table style="break-before:page;border-spacing:0">`+trow+tbcap+`</table>`),"p0 [] p1 [0,2560,6400,1280]")
+        // D1626 (B25 leftovers (62)): AN ABSPOS BOX WHOSE PARENT STARTS ON A LATER
+        // PAGE THAN ITS CONTAINING BLOCK is drawn on the parent's page. The
+        // static position was the parent's first fragment carried to the
+        // containing block's first one, which is right only on one page: a
+        // paragraph its orphans moved whole, any block starting on page two,
+        // drew the box on page one at the line's offset. Local headless Chrome's.
+        check("D1626 abspos static position: a paragraph its orphans move whole",orth(`<div style="height:380px"></div><div style="width:60px">XXX XX`+ax+`</div>`),"p0 [] p1 [2560,1664,640,640]")
+        check("D1626 abspos static position: a paragraph starting on page two",orth(`<div style="height:400px"></div><div style="width:60px">XX`+ax+`</div>`),"p0 [] p1 [2560,384,640,640]")
+        check("D1626 abspos static position: past a moved paragraph's padding",orth(`<div style="height:370px"></div><div style="width:60px;padding-top:5px">XXX XX`+ax+`</div>`),"p0 [] p1 [2560,1984,640,640]")
+        check("D1626 abspos static position: a containing block starting on page one",orth(`<div style="position:relative"><div style="height:380px"></div><div style="width:60px">XXX XX`+ax+`</div></div>`),"p0 [] p1 [2560,1664,640,640]")
+        check("D1626 abspos static position: a block-level box past a sibling on page two",orth(`<div style="height:400px"></div><div style="width:60px"><div style="height:20px"></div><div style="position:absolute;width:10px;height:10px;background:blue"></div></div>`),"p0 [] p1 [0,1280,640,640]")
+        check("D1626 abspos static position: a first block-level box below its parent's padding on page two",orth(`<div style="height:400px"></div><div style="width:60px;padding-top:7px"><div style="position:absolute;width:10px;height:10px;background:blue"></div></div>`),"p0 [] p1 [0,448,640,640]")
+        check("D1626 abspos static position: (control) the moved paragraph its own containing block",orth(`<div style="height:380px"></div><div style="width:60px;position:relative">XXX XX`+ax+`</div>`),"p0 [] p1 [2560,1664,640,640]")
+        // D1627 (B25 leftovers (60), css-flexbox-1 4 and 9.4 step 11): A
+        // `display: table` FLEX ITEM IS STRETCHED. The wrapper is the item, and
+        // the table in it takes the stretched size (its rows share it, CSS 2.1
+        // 17.5.3); it kept its content height. And the wrapper takes the table's
+        // `align-self`, not the container's `align-items`. The blue fill is the
+        // table's background (or its second row's cell); local headless Chrome's.
+        tgreen:=`<div style="width:50px;height:150px"></div>`
+        ttb:=`<div style="display:table;background:blue"><div>X</div></div>`
+        check("D1627 table flex item: stretched to its line",orth(`<div style="display:flex">`+tgreen+ttb+`</div>`),"p0 [3200,0,1280,9600]")
+        check("D1627 table flex item: stretched in a definite container",orth(`<div style="display:flex;height:150px"><div style="width:50px"></div>`+ttb+`</div>`),"p0 [3200,0,1280,9600]")
+        check("D1627 table flex item: below its caption",orth(`<div style="display:flex">`+tgreen+`<div style="display:table;background:blue"><div style="display:table-caption">X</div><div>X</div></div></div>`),"p0 [3200,1280,1280,8320]")
+        check("D1627 table flex item: no taller than its max-height",orth(`<div style="display:flex">`+tgreen+`<div style="display:table;max-height:60px;background:blue"><div>X</div></div></div>`),"p0 [3200,0,1280,3840]")
+        check("D1627 table flex item: its rows share the stretch",orth(`<div style="display:flex">`+tgreen+`<div style="display:table;margin-top:10px"><div style="display:table-row"><div style="display:table-cell">X</div></div><div style="display:table-row"><div style="display:table-cell;background:blue">X</div></div></div></div>`),"p0 [3200,5120,1280,4480]")
+        check("D1627 table flex item: its own align-self",orth(`<div style="display:flex">`+tgreen+`<div style="display:table;align-self:center;background:blue"><div>X</div></div></div>`),"p0 [3200,4160,1280,1280]")
+        check("D1627 table flex item: (control) align-items flex-start",orth(`<div style="display:flex;align-items:flex-start">`+tgreen+ttb+`</div>`),"p0 [3200,0,1280,1280]")
     }
     {
         e:=mustNome(nomeapi.New(nomeapi.NewConfig()))

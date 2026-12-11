@@ -1,0 +1,12 @@
+test/background/css-images-3.html: pages 41->41; text differs [1, 5, 20, 22]; layout text differs [1, 5, 20, 22]; raster differs none
+test/bookmark/css-gcpm-3.html: pages 27->27; text differs [1, 4, 5, 13, 15, 16]; layout text differs [1, 4, 5, 13, 15, 16]; raster differs none
+test/breaks/css-break-3.html: pages 29->29; text differs [1, 5]; layout text differs [1, 5]; raster differs none
+test/clip/css-masking-1.html: pages 62->62; text differs [1, 6]; layout text differs [1, 6]; raster differs none
+test/clip/filter-effects-1.html: pages 146->146; text differs [1, 21]; layout text differs [1, 21]; raster differs none
+test/counters/css-counter-styles-3.html: pages 52->52; text differs [1, 10, 11, 40]; layout text differs [1, 10, 11, 40]; raster differs none
+test/counters/css-lists-3.html: pages 37->37; text differs [1, 14]; layout text differs [1, 14]; raster differs none
+test/pagebox/css-page-3.html: pages 50->50; text differs [1, 30, 31, 32, 33]; layout text differs [1, 30, 31, 32, 33]; raster differs none
+test/paint/css-contain-2.html: pages 35->35; text differs [1, 11, 12, 19]; layout text differs [1, 11, 12, 19]; raster differs none
+test/running/css-gcpm-3.html: pages 27->27; text differs [1, 4, 5, 13, 15, 16]; layout text differs [1, 4, 5, 13, 15, 16]; raster differs none
+test/transform/css-transforms-2.html: pages 46->46; text differs [1, 19, 34]; layout text differs [1, 19, 34]; raster differs none
+test/wpt/css/css-page/fixedpos-011-print.html: pages 3->3; text differs none; layout text differs none; raster differs none

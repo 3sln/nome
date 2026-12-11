@@ -89,6 +89,28 @@ func BxKid(boxes *port.Cells, kids *port.Cells, i int32, k int32) int32 {
 	return kidsV[BxAt(boxes, i, BfFirst())+k]
 }
 
+func BxWrapperGrid(boxes *port.Cells, kids *port.Cells, b int32) int32 {
+	if (b < 0) || (b >= BxCount(boxes)) {
+		return -1
+	}
+	if BxAt(boxes, b, BfEl()) >= 0 {
+		return -1
+	}
+	if BxAt(boxes, b, BfInner()) != display.ItFlowRoot() {
+		return -1
+	}
+	var n int32 = BxAt(boxes, b, BfCount())
+	var k int32 = 0
+	for k < n {
+		var c int32 = BxKid(boxes, kids, b, k)
+		if (c >= 0) && (BxAt(boxes, c, BfInner()) == display.ItTable()) {
+			return c
+		}
+		k += 1
+	}
+	return -1
+}
+
 func BtBuild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, root int32) int32 {
 	// The box tree for a document. Answers the root box, or -1 when
 	// the root generates none.

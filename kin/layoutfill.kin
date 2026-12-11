@@ -23,7 +23,7 @@
                                facts-each]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-inner bf-outer
                                   bf-first bf-count bt-wrap-inline
-                                  bt-column-sets bx-kid bx-marker]]
+                                  bt-column-sets bx-kid bx-marker bx-wrapper-grid]]
             [nome.dom :refer [node-at nf-kind nf-parent nk-element nf-attrs nf-tag
                               nf-start nf-span nf-next nf-shadow first-child
                               node-count attr-at af-next af-name af-name-span
@@ -93,7 +93,7 @@
                                       bm-set-compressible bm-set-explicit-min bm-set-explicit-min-block
                                       bm-at bm-mc-width bm-mc-count bm-mc-gap
                                       bm-mc-fill bm-set-ortho bm-stride
-                                      bm-margin-block-start bm-float bm-block-size bm-block-pct]]
+                                      bm-margin-block-start bm-float bm-block-size bm-block-pct bm-align-self]]
             [nome.ortho :refer [or-perpendicular]]
             [nome.flexmain :refer [mn-flex-start mn-flex-end mn-center
                                    mn-space-between mn-space-around
@@ -1550,7 +1550,19 @@
                 (if (<= (bx-at boxes up (bf-inner)) (it-grid))
                   (if (>= (bx-at boxes up (bf-el)) 0)
                     (lo-anon-item t rows (bx-at boxes up (bf-el)) (- b first)
-                                  model)))))))
+                                  model))))))
+          (comment "D1627: A TABLE WRAPPER ITEM takes its table's `align-self`")
+          (comment "(css-flexbox-1 4: the wrapper `becomes the flex item, and the")
+          (comment "order and align-self properties apply to it`), not the")
+          (comment "container's `align-items` an anonymous item's would be.")
+          (let [^I32 tg (bx-wrapper-grid boxes kids b) ^I32 tup (cells-at parents b)]
+            (if (and (>= tg 0) (>= tup 0))
+              (if (and (>= (bx-at boxes tup (bf-inner)) (it-flex))
+                       (<= (bx-at boxes tup (bf-inner)) (it-grid)))
+                (let [^I32 tel (bx-at boxes tg (bf-el))]
+                  (if (>= tel 0)
+                    (cells-set model (+ (* (- b first) (bm-stride)) (bm-align-self))
+                               (ut-flex-align t rows nodes tel))))))))
       (lo-facts-row boxes nodes source present t rows sizes lens imgs wmd names text
                     toks b el isroot root facts model)))
   (return b))

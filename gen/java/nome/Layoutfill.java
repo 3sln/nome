@@ -1713,6 +1713,20 @@ final class Layoutfill {
                     }
                 }
             }
+            // D1627: A TABLE WRAPPER ITEM takes its table's `align-self`
+            // (css-flexbox-1 4: the wrapper `becomes the flex item, and the
+            // order and align-self properties apply to it`), not the
+            // container's `align-items` an anonymous item's would be.
+            int tg = Boxtree.bxWrapperGrid(boxes, kids, b);
+            int tup = Port.cellsAt(parents, b);
+            if ((tg >= 0) && (tup >= 0)) {
+                if ((Boxtree.bxAt(boxes, tup, Boxtree.bfInner()) >= Display.itFlex()) && (Boxtree.bxAt(boxes, tup, Boxtree.bfInner()) <= Display.itGrid())) {
+                    int tel = Boxtree.bxAt(boxes, tg, Boxtree.bfEl());
+                    if (tel >= 0) {
+                        Port.cellsSet(model, ((b - first) * Blocklayout.bmStride()) + Blocklayout.bmAlignSelf(), Usedtext.utFlexAlign(t, rows, nodes, tel));
+                    }
+                }
+            }
         } else {
             loFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
         }

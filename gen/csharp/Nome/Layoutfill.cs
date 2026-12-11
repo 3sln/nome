@@ -1713,6 +1713,20 @@ internal static class Layoutfill {
                     }
                 }
             }
+            // D1627: A TABLE WRAPPER ITEM takes its table's `align-self`
+            // (css-flexbox-1 4: the wrapper `becomes the flex item, and the
+            // order and align-self properties apply to it`), not the
+            // container's `align-items` an anonymous item's would be.
+            int tg = Boxtree.BxWrapperGrid(boxes, kids, b);
+            int tup = Port.CellsAt(parents, b);
+            if ((tg >= 0) && (tup >= 0)) {
+                if ((Boxtree.BxAt(boxes, tup, Boxtree.BfInner()) >= Display.ItFlex()) && (Boxtree.BxAt(boxes, tup, Boxtree.BfInner()) <= Display.ItGrid())) {
+                    int tel = Boxtree.BxAt(boxes, tg, Boxtree.BfEl());
+                    if (tel >= 0) {
+                        Port.CellsSet(model, ((b - first) * Blocklayout.BmStride()) + Blocklayout.BmAlignSelf(), Usedtext.UtFlexAlign(t, rows, nodes, tel));
+                    }
+                }
+            }
         } else {
             LoFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
         }

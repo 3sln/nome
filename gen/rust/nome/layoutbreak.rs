@@ -196,6 +196,26 @@ pub fn lb_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, no
         }
         b += 1;
     }
+    b = 0;
+    while b < bx_count(boxes) {
+        let g: i32 = bx_wrapper_grid(boxes, kids, b);
+        if g >= 0 {
+            let gel: i32 = bx_at(boxes, g, bf_el());
+            if (gel >= 0) && (node_at(nodes, gel, nf_kind()) == nk_element()) {
+                let wb: i32 = b * 6;
+                let gb: i32 = g * 6;
+                let gbefore: i32 = crate::port::cells_at(out, gb);
+                let gafter: i32 = crate::port::cells_at(out, gb + 1);
+                let ginside: i32 = lb_value(t, rows, gel, us_break_inside());
+                crate::port::cells_set(out, wb, gbefore);
+                crate::port::cells_set(out, wb + 1, gafter);
+                crate::port::cells_set(out, wb + 2, ginside);
+                crate::port::cells_set(out, gb, bk_auto());
+                crate::port::cells_set(out, gb + 1, bk_auto());
+            }
+        }
+        b += 1;
+    }
     if ht_any(t, rows) == 1 {
         b = 0;
         while b < bx_count(boxes) {

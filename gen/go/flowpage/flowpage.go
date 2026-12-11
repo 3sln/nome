@@ -113,6 +113,14 @@ func fgItemParent(inner int32) int32 {
 	return 0
 }
 
+func fgPageEl(boxes *port.Cells, kids *port.Cells, b int32) int32 {
+	var g int32 = boxtree.BxWrapperGrid(boxes, kids, b)
+	if g >= 0 {
+		return boxtree.BxAt(boxes, g, boxtree.BfEl())
+	}
+	return boxtree.BxAt(boxes, b, boxtree.BfEl())
+}
+
 func FgInit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, blank *port.Cells, names *port.Bytes, pages *port.Cells, used *port.Cells) int32 {
 	blankV := blank.V
 	port.CellsDrop(pages, 0)
@@ -121,7 +129,7 @@ func FgInit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.
 	var b int32 = 0
 	textfaces.TfBoxParents(boxes, kids, up)
 	for b < boxtree.BxCount(boxes) {
-		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var el int32 = fgPageEl(boxes, kids, b)
 		var parent int32 = port.CellsAt(up, b)
 		var applies int32 = 0
 		var from int32 = fgSpecified(nodes, style, index, cnames, ctext, cdt, cdx, cdb, el, names)
