@@ -268,6 +268,54 @@ public static class Tablelayouttest {
         Port.AssertEq(Tableedges.TeObjects(boxes, model, 0, objects), 6, "another grid cannot contribute an edge");
         Port.AssertEq(Port.CellsAt(objects, 5), 5, "original source order survives collection");
     }
+    internal static int TtEdgeTail(Port.Cells model, int grid, int n) {
+        // `n` cells of edge records appended as `te-build-objects` does:
+        // the grid names where they start and how many.
+        Tabledata.TdSet(model, grid, Tabledata.TdEdges(), Port.CellsLen(model));
+        Tabledata.TdSet(model, grid, Tabledata.TdNedges(), n);
+        int i = 0;
+        while (i < n) {
+            Port.CellsPush(model, 100 + i);
+            i += 1;
+        }
+        return n;
+    }
+    [Xunit.Fact]
+    public static void TestTheEdgeRecordsAreCutFromTheModelOnceThePartsAreResolved() {
+        // D1634: the collapsed-border edge records are the model's tail,
+        // read only while the parts' borders are resolved; cut, the model is
+        // where it was before them and one cell, every grid record reads as it
+        // did (`td-base` wants a record to end before the model), and the grid
+        // has none. Anything after them, and nothing is cut.
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells facts = Port.NewCells();
+        Port.Cells model = Port.NewCells();
+        Port.Cells cells = Port.NewCells();
+        Port.Cells rh = Port.NewCells();
+        Port.Cells before = Port.NewCells();
+        int b = 0;
+        TtWindowFixture(boxes, kids, facts, model, cells, rh);
+        int mark = Port.CellsLen(model);
+        while (b < 7) {
+            Port.CellsPush(before, Tabledata.TdBase(model, b));
+            b += 1;
+        }
+        TtEdgeTail(model, 0, 21);
+        Port.AssertEq(Tablelayout.TlDropEdges(boxes, model), 20, "the 21 cells but the one kept");
+        Port.AssertEq(Port.CellsLen(model), mark + 1, "the model is where it was before them, and a cell");
+        Port.AssertEq(Tabledata.TdAt(model, 0, Tabledata.TdNedges()), 0, "the grid has no records now");
+        b = 0;
+        while (b < 7) {
+            Port.AssertEq(Tabledata.TdBase(model, b), Port.CellsAt(before, b), "each record where it was");
+            b += 1;
+        }
+        Port.AssertEq(Tabledata.TdAt(model, 6, Tabledata.TdCol()), 1, "and reads as it did");
+        TtEdgeTail(model, 0, 14);
+        Port.CellsPush(model, 7);
+        Port.AssertEq(Tablelayout.TlDropEdges(boxes, model), 0, "a cell after the records: nothing cut");
+        Port.AssertEq(Port.CellsLen(model), (mark + 1) + 15, "the model as it was");
+    }
     internal static int TtTallFixture(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int n) {
         TtBox(boxes, Display.ItTable(), 0, n);
         int i = 0;

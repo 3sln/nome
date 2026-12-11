@@ -3952,11 +3952,16 @@ internal static class Textpass {
         }
         return end - at;
     }
+    internal static int TcRecordSize(Port.Cells tc, int b) {
+        // Box `b`'s record's cells in `tdata`, its two-cell head included:
+        // what `live` counts for it.
+        return 2 + (((TcAt(tc, b, TcBandsLen()) + TcAt(tc, b, TcHeightsLen())) + (TcAt(tc, b, TcRunsLen()) + TcAt(tc, b, TcUniLen()))) + (((TcAt(tc, b, TcAtomicsLen()) + TcAt(tc, b, TcLinksLen())) + TcAt(tc, b, TcRectsLen())) + (TcAt(tc, b, TcTextsCount()) * (Dlbuild.TxStride() + 1))));
+    }
     public static int TcRecord(Port.Cells tc, Port.Cells tdata, Port.Cells tstat, int b, int got, Port.Cells bands, Port.Cells ix, Port.Cells rowlist, Port.Cells heights, int h0, Port.Cells runs, int r0, Port.Cells uni, int u0, Port.Cells atomics, int a0, Port.Cells links, int l0, Port.Cells texts, Port.Cells wrote, Port.Cells lns, Port.Cells intr, Port.Cells lastBase, Port.Cells rects, int x0) {
         // Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0`,
         // `l0` and `x0`: its record appended to `tdata` and its row of `tc`
         // set. `rects` keeps rows only when it opens with the marker.
-        // Answers the record's size in cells.
+        // Answers the record's size in cells, its head included.
         int stride = TcStride();
         int w = Round.RdBandsStride();
         int start = Port.CellsLen(tdata);
@@ -3971,9 +3976,11 @@ internal static class Textpass {
         }
         // THE OLD RECORD'S CELLS ARE GARBAGE NOW: `live` loses them.
         if (TcAt(tc, b, TcValid()) == 1) {
-            int osize = ((TcAt(tc, b, TcBandsLen()) + TcAt(tc, b, TcHeightsLen())) + (TcAt(tc, b, TcRunsLen()) + TcAt(tc, b, TcUniLen()))) + (((TcAt(tc, b, TcAtomicsLen()) + TcAt(tc, b, TcLinksLen())) + TcAt(tc, b, TcRectsLen())) + (TcAt(tc, b, TcTextsCount()) * (Dlbuild.TxStride() + 1)));
-            TcBump(tstat, TcStatLive(), 0 - osize);
+            TcBump(tstat, TcStatLive(), 0 - TcRecordSize(tc, b));
         }
+        // D1633: THE HEAD, so `tc-compact` can walk the records in place.
+        Port.CellsPush(tdata, b);
+        Port.CellsPush(tdata, 0);
         Port.CellsSet(tc, (b * stride) + TcBandsAt(), Port.CellsLen(tdata));
         while (k < many) {
             int r = Port.CellsAt(rowlist, first + k);
@@ -4021,6 +4028,7 @@ internal static class Textpass {
         Port.CellsSet(tc, (b * stride) + TcResult(), got);
         Port.CellsSet(tc, (b * stride) + TcValid(), 1);
         int size = Port.CellsLen(tdata) - start;
+        Port.CellsSet(tdata, start + 1, size - 2);
         TcBump(tstat, TcStatLive(), size);
         TcBump(tstat, TcStatBroken(), 1);
         return size;
@@ -4134,46 +4142,85 @@ internal static class Textpass {
         return 0;
     }
     public static int TcCompact(Port.Cells tc, Port.Cells tdata, Port.Cells tstat, int n) {
-        // Every live record copied out to the front, in box order, once
-        // the garbage is more than the records -- so `tdata` stays within
-        // twice what the paragraphs hold. Answers 1 when it compacted.
+        // Every live record slid down over the garbage before it, in place
+        // and in the order they lie, once the garbage is more than the
+        // records -- so `tdata` stays within twice what the paragraphs hold.
+        // A record is live when its box is one of `n`, valid, and its row
+        // names this record (a box broken again names its newest). Every
+        // segment start of its row moves by the slide: a record is one span.
+        // D1633: it copied the live records into a fresh arena and back, so
+        // the moment held them three times. Answers 1 when it compacted.
         if (Port.CellsLen(tstat) < 4) {
             return 0;
         }
         if (Port.CellsLen(tdata) <= ((2 * Port.CellsAt(tstat, TcStatLive())) + 4096)) {
             return 0;
         }
-        Port.Cells fresh = Port.NewCells();
         int stride = TcStride();
-        int b = 0;
-        while (b < n) {
-            if (TcAt(tc, b, TcValid()) == 1) {
-                int row = b * stride;
-                int f = 0;
-                // THE SEVEN SEGMENTS, each `at` moved to `fresh`.
-                while (f < 7) {
-                    int af = TcBandsAt() + (f * 2);
-                    int from = Port.CellsAt(tc, row + af);
-                    int slen = Port.CellsAt(tc, (row + af) + 1);
-                    if (f == 6) {
-                        slen *= Dlbuild.TxStride() + 1;
+        int tlen = Port.CellsLen(tdata);
+        int p = 0;
+        int w = 0;
+        while (p < tlen) {
+            int b = Port.CellsAt(tdata, p);
+            int span = Port.CellsAt(tdata, p + 1) + 2;
+            if (((b >= 0) && (b < n)) && ((TcAt(tc, b, TcValid()) == 1) && (TcAt(tc, b, TcBandsAt()) == (p + 2)))) {
+                if (w < p) {
+                    int row = b * stride;
+                    int by = w - p;
+                    int i = 0;
+                    int f = 0;
+                    while (i < span) {
+                        int v = Port.CellsAt(tdata, p + i);
+                        Port.CellsSet(tdata, w + i, v);
+                        i += 1;
                     }
-                    Port.CellsSet(tc, row + af, Port.CellsLen(fresh));
-                    TcCopy(tdata, from, from + slen, fresh);
-                    f += 1;
+                    // THE SEVEN SEGMENTS' STARTS, then the rectangles'.
+                    while (f < 7) {
+                        int af = row + (TcBandsAt() + (f * 2));
+                        int was = Port.CellsAt(tc, af);
+                        Port.CellsSet(tc, af, was + by);
+                        f += 1;
+                    }
+                    int xf = row + TcRectsAt();
+                    int xwas = Port.CellsAt(tc, xf);
+                    Port.CellsSet(tc, xf, xwas + by);
                 }
-                // AND THE INLINE RECTANGLES, kept after the seven.
-                int xfrom = Port.CellsAt(tc, row + TcRectsAt());
-                int xlen = Port.CellsAt(tc, row + TcRectsLen());
-                Port.CellsSet(tc, row + TcRectsAt(), Port.CellsLen(fresh));
-                TcCopy(tdata, xfrom, xfrom + xlen, fresh);
+                w += span;
+            }
+            p += span;
+        }
+        Port.CellsDrop(tdata, w);
+        Port.CellsSet(tstat, TcStatLive(), w);
+        return 1;
+    }
+    public static int TcDropTainted(Port.Cells tc, Port.Cells tstat, Port.Cells tdirty, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells lcmap, int clamps, int n) {
+        // D1633: the record of every box this pass's walk will break again
+        // -- tainted, a paragraph (`pa-context`), no line-clamp container's
+        // (those go through `tp-clamp-run`) -- is garbage already, so it is
+        // forgotten before the walk rather than when its new record is made,
+        // and `tc-compact` can give its cells to the new records: a round
+        // that breaks every paragraph again held the old records and the new
+        // ones together. The walk visits every box and breaks a tainted
+        // paragraph whether or not its record is valid (and a lifted job
+        // decides the same), so nothing else reads the difference; nothing
+        // in the pass writes what `pa-context` reads (`af-flow`). Only for a
+        // walk over every box with the cache kept. Answers how many.
+        int b = 0;
+        int dropped = 0;
+        int stride = TcStride();
+        while (b < n) {
+            if (((b < Port.CellsLen(tdirty)) && (Port.CellsAt(tdirty, b) == 1)) && (TcAt(tc, b, TcValid()) == 1)) {
+                if (Para.PaContext(boxes, kids, facts, b) == 1) {
+                    if ((clamps == 0) || ((Lineclamp.LcStart(lcmap, b) < 0) && (Lineclamp.LcOwner(lcmap, b) < 0))) {
+                        TcBump(tstat, TcStatLive(), 0 - TcRecordSize(tc, b));
+                        Port.CellsSet(tc, (b * stride) + TcValid(), 0);
+                        dropped += 1;
+                    }
+                }
             }
             b += 1;
         }
-        Port.CellsDrop(tdata, 0);
-        TcCopy(fresh, 0, Port.CellsLen(fresh), tdata);
-        Port.CellsSet(tstat, TcStatLive(), Port.CellsLen(tdata));
-        return 1;
+        return dropped;
     }
     internal static int TcTaintDown(Port.Cells boxes, Port.Cells kids, Port.Cells tdirty, Port.Cells down, int x) {
         // Box `x` and every box under it tainted; `down` marks a subtree
@@ -5471,6 +5518,11 @@ internal static class Textpass {
                 }
             }
             TcBandIndex(bands, n, bix, blist);
+            if ((faces).Length > 0) {
+                if (TcDropTainted(tc, tstat, tdirty, boxes, kids, facts, lcmap, clamps, n) > 0) {
+                    TcCompact(tc, tdata, tstat, n);
+                }
+            }
         }
         // EVERY BOX'S USED CONTENT WIDTH, which a paragraph breaks to
         // (D865): the model holds the COMPUTED width.

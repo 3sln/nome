@@ -167,6 +167,15 @@ pub fn cells_drop(c: &mut Cells, n: i32) {
     c.v.truncate(n as usize);
 }
 
+// @kin:link:form:cells-release: {:template "crate::port::cells_release({0})" :arity 1}
+//
+// D1633: empty AND its buffer freed (see the Go half); `truncate` keeps the
+// capacity. The buffer is not offered to the scratch pool: the arenas this
+// is for are far past its bound.
+pub fn cells_release(c: &mut Cells) {
+    c.v = Vec::new();
+}
+
 // @kin:link:form:cells-fill: {:template "crate::port::cells_fill({0}, {1}, {2})" :arity 3}
 //
 // `n` copies of `v` pushed at once, answering the new length (see the Go

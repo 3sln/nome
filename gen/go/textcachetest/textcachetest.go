@@ -411,6 +411,61 @@ func TestCompactingKeepsWhatAReplayWrites(t *testing.T) {
 	port.AssertEq(t, textpass.TcAt(tc, 1, textpass.TcValid()), 0, "forgotten")
 }
 
+func TestATaintedParagraphSRecordGivesItsCellsToTheNext(t *testing.T) {
+	// D1633: a pass's walk breaks every tainted paragraph again, so
+	// its record is dropped before the walk and compacting slides the
+	// live records down over it, in place: the new record takes the
+	// cells the old one gave back, and the records are never held twice.
+	// Box 1 is a paragraph (an in-flow inline child, box 3); box 2 has
+	// no children, so it is none, and a taint does not drop its record.
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var up *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var dirty *port.Cells = port.NewCells()
+	var bands *port.Cells = port.NewCells()
+	var ix *port.Cells = port.NewCells()
+	var rl *port.Cells = port.NewCells()
+	var tc *port.Cells = port.NewCells()
+	var td *port.Cells = port.NewCells()
+	var ts *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	var atomics *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var lns *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var lb *port.Cells = port.NewCells()
+	ctTree(boxes, kids, up)
+	// Box 3 an inline box (outer `ot-inline`, 3); every box in flow.
+	port.CellsSet(boxes, (3*7)+1, 3)
+	ctFill(facts, 4*adjoin.AfStride(), 0)
+	port.CellsSet(facts, 3*adjoin.AfStride(), 1)
+	textpass.TcBandIndex(bands, 4, ix, rl)
+	var s1 int32 = ctRecordOne(tc, td, ts, bands, ix, rl, 1, 6000, 0)
+	var s2 int32 = ctRecordOne(tc, td, ts, bands, ix, rl, 2, 0, 0)
+	port.AssertEq(t, port.CellsLen(td), s1+s2, "two records end to end, each with its head")
+	ctFill(dirty, 4, 0)
+	port.CellsSet(dirty, 1, 1)
+	port.CellsSet(dirty, 2, 1)
+	port.AssertEq(t, textpass.TcDropTainted(tc, ts, dirty, boxes, kids, facts, port.NewCells(), 0, 4), 1, "box 1's record dropped; box 2 is tainted but no paragraph")
+	port.AssertEq(t, textpass.TcAt(tc, 1, textpass.TcValid()), 0, "box 1 has none now")
+	port.AssertEq(t, textpass.TcAt(tc, 2, textpass.TcValid()), 1, "box 2 keeps its own")
+	port.AssertEq(t, textpass.TcCompact(tc, td, ts, 4), 1, "box 1's cells are garbage now")
+	port.AssertEq(t, port.CellsLen(td), s2, "box 2's record alone, slid to the front")
+	ctFill(texts, 4*dlbuild.TxStride(), 0)
+	ctFill(lns, 8, 0)
+	ctFill(intr, 8, 0)
+	ctFill(lb, 4, -1)
+	textpass.TcReplay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb, port.NewCells())
+	port.AssertEq(t, port.CellsLen(runs), 5, "box 2's five run cells, read where it moved")
+	port.AssertEq(t, port.CellsAt(heights, 1), 200, "and its heights")
+	var s3 int32 = ctRecordOne(tc, td, ts, bands, ix, rl, 1, 6000, 0)
+	port.AssertEq(t, port.CellsLen(td), s2+s3, "box 1 broken again: its new record where its old one was given back")
+}
+
 func TestAReplayRelocatesEncodedFeatureMetadataWithItsRunSegment(t *testing.T) {
 	var bands *port.Cells = port.NewCells()
 	var ix *port.Cells = port.NewCells()

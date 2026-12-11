@@ -95,6 +95,17 @@ func CellsDrop(c *Cells, n int32) {
 	c.V = c.V[:n]
 }
 
+// @kin:link:form:cells-release: {:template "port.CellsRelease({0})" :import "nome/port" :arity 1}
+//
+// D1633: empty, AND its storage given back -- `cells-drop` to nought keeps
+// the capacity, which is what a scratch arena reused every turn wants and
+// what an arena dead for the rest of a long run does not (the text cache's
+// records once the rounds settle). The arena stays usable: it grows again
+// from nothing.
+func CellsRelease(c *Cells) {
+	c.V = nil
+}
+
 // @kin:link:form:cells-fill: {:template "port.CellsFill({0}, {1}, {2})" :import "nome/port" :arity 3}
 //
 // `n` copies of `v` pushed at once, answering the new length: what a `while`

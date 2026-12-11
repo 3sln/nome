@@ -1636,9 +1636,16 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     if (flow == 1) && (tables > 0) {
         tl_raw_parts(model, boxes, rawdense);
     }
+    if tables > 0 {
+        tl_drop_edges(boxes, model);
+    }
     if flow == 1 {
         fg_raw_packed(rawdense, bx_count(boxes), praw);
     }
+    // D1633: and given back here. A kin `let` is no Rust block: the
+    // whole copy was held to the end of the projection there (a model's
+    // worth at the peak, 62 MB of the 250-page stress input).
+    crate::port::cells_release(rawdense);
     tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
     if broot >= 0 {
         let pfixed: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1931,6 +1938,21 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     if pack_text == 1 {
         tp_pack_text(boxes, kids, nodes, t, rows, lens, imgs, model, faces, tc, tdata, tstat, lines, heights, texts, runs, uni, atomics, tlinks);
     }
+    // D1633 (B21 ST4): THE TEXT CACHE IS DONE WITH once the rounds settle
+    // and its records are packed: nothing below reads a record, a taint,
+    // the snapshot, the rows a round kept for the next or the line-metric
+    // memo. They were held to the end of the projection -- the margin
+    // boxes, the windows and the placements ran beside every paragraph's
+    // record (30% of the Go peak at 500 pages): their storage goes back.
+    crate::port::cells_release(tc);
+    crate::port::cells_release(tdata);
+    crate::port::cells_release(tdirty);
+    crate::port::cells_release(tsnap);
+    crate::port::cells_release(tkept);
+    crate::port::cells_release(tlmpost);
+    crate::port::cells_release(tlbpost);
+    crate::port::cells_release(trtexts);
+    crate::port::cells_release(tlmemo);
     // THE WINNER'S STATE, and the arenas are that round's (D1067).
     let mut won: i32 = se_rounds(history, width) - 1;
     let mut c: i32 = 0;

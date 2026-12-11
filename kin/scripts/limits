@@ -253,6 +253,15 @@ if [ -z "$selection" ] || [ "$selection" = memory ]; then
     lean:*) echo "  ok   memory -- $mem" ;;
     *) echo "  FAIL memory: $mem"; exit 1 ;;
   esac
+  # D1633: AND WHAT THE PROJECTION HOLDS WHILE IT RUNS, on Rust, where a dead
+  # arena lives to the end of its function: a named-page table report of 200
+  # rows and one of 800, the peak's growth beyond what the projection keeps
+  # under 3.5 model rows a box (see `memory_peak_scenario`).
+  peak=$(cd "$work/rust" && "$nome_cap" 300 ./prog memory-peak)
+  case "$peak" in
+    lean:*) echo "  ok   memory-peak -- $peak" ;;
+    *) echo "  FAIL memory-peak: $peak"; exit 1 ;;
+  esac
 fi
 if [ -z "$selection" ]; then
 for scenario in prod-tree-100k prod-template-100k; do

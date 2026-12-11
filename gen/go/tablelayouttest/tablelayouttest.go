@@ -286,6 +286,55 @@ func TestCollapsedEdgeCandidatesComeOnlyFromTheirOwnGrid(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(objects, 5), 5, "original source order survives collection")
 }
 
+func ttEdgeTail(model *port.Cells, grid int32, n int32) int32 {
+	// `n` cells of edge records appended as `te-build-objects` does:
+	// the grid names where they start and how many.
+	tabledata.TdSet(model, grid, tabledata.TdEdges(), port.CellsLen(model))
+	tabledata.TdSet(model, grid, tabledata.TdNedges(), n)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(model, 100+i)
+		i += 1
+	}
+	return n
+}
+
+func TestTheEdgeRecordsAreCutFromTheModelOnceThePartsAreResolved(t *testing.T) {
+	// D1634: the collapsed-border edge records are the model's tail,
+	// read only while the parts' borders are resolved; cut, the model is
+	// where it was before them and one cell, every grid record reads as it
+	// did (`td-base` wants a record to end before the model), and the grid
+	// has none. Anything after them, and nothing is cut.
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var cells *port.Cells = port.NewCells()
+	var rh *port.Cells = port.NewCells()
+	var before *port.Cells = port.NewCells()
+	var b int32 = 0
+	ttWindowFixture(boxes, kids, facts, model, cells, rh)
+	var mark int32 = port.CellsLen(model)
+	for b < 7 {
+		port.CellsPush(before, tabledata.TdBase(model, b))
+		b += 1
+	}
+	ttEdgeTail(model, 0, 21)
+	port.AssertEq(t, tablelayout.TlDropEdges(boxes, model), 20, "the 21 cells but the one kept")
+	port.AssertEq(t, port.CellsLen(model), mark+1, "the model is where it was before them, and a cell")
+	port.AssertEq(t, tabledata.TdAt(model, 0, tabledata.TdNedges()), 0, "the grid has no records now")
+	b = 0
+	for b < 7 {
+		port.AssertEq(t, tabledata.TdBase(model, b), port.CellsAt(before, b), "each record where it was")
+		b += 1
+	}
+	port.AssertEq(t, tabledata.TdAt(model, 6, tabledata.TdCol()), 1, "and reads as it did")
+	ttEdgeTail(model, 0, 14)
+	port.CellsPush(model, 7)
+	port.AssertEq(t, tablelayout.TlDropEdges(boxes, model), 0, "a cell after the records: nothing cut")
+	port.AssertEq(t, port.CellsLen(model), (mark+1)+15, "the model as it was")
+}
+
 func ttTallFixture(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, n int32) int32 {
 	ttBox(boxes, display.ItTable(), 0, n)
 	var i int32 = 0

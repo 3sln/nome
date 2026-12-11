@@ -4008,11 +4008,16 @@ pub(crate) fn tc_copy(from: &mut crate::port::Cells, at: i32, end: i32, mut to: 
     }
     return end - at;
 }
+pub(crate) fn tc_record_size(tc: &mut crate::port::Cells, b: i32) -> i32 {
+    // Box `b`'s record's cells in `tdata`, its two-cell head included:
+    // what `live` counts for it.
+    return 2 + (((tc_at(tc, b, tc_bands_len()) + tc_at(tc, b, tc_heights_len())) + (tc_at(tc, b, tc_runs_len()) + tc_at(tc, b, tc_uni_len()))) + (((tc_at(tc, b, tc_atomics_len()) + tc_at(tc, b, tc_links_len())) + tc_at(tc, b, tc_rects_len())) + (tc_at(tc, b, tc_texts_count()) * (tx_stride() + 1))));
+}
 pub fn tc_record(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, b: i32, got: i32, bands: &mut crate::port::Cells, ix: &mut crate::port::Cells, rowlist: &mut crate::port::Cells, heights: &mut crate::port::Cells, h0: i32, runs: &mut crate::port::Cells, r0: i32, uni: &mut crate::port::Cells, u0: i32, atomics: &mut crate::port::Cells, a0: i32, links: &mut crate::port::Cells, l0: i32, texts: &mut crate::port::Cells, wrote: &mut crate::port::Cells, lns: &mut crate::port::Cells, intr: &mut crate::port::Cells, last_base: &mut crate::port::Cells, rects: &mut crate::port::Cells, x0: i32) -> i32 {
     // Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0`,
     // `l0` and `x0`: its record appended to `tdata` and its row of `tc`
     // set. `rects` keeps rows only when it opens with the marker.
-    // Answers the record's size in cells.
+    // Answers the record's size in cells, its head included.
     let stride: i32 = tc_stride();
     let w: i32 = rd_bands_stride();
     let start: i32 = crate::port::cells_len(tdata);
@@ -4027,9 +4032,11 @@ pub fn tc_record(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::C
     }
     // THE OLD RECORD'S CELLS ARE GARBAGE NOW: `live` loses them.
     if tc_at(tc, b, tc_valid()) == 1 {
-        let osize: i32 = ((tc_at(tc, b, tc_bands_len()) + tc_at(tc, b, tc_heights_len())) + (tc_at(tc, b, tc_runs_len()) + tc_at(tc, b, tc_uni_len()))) + (((tc_at(tc, b, tc_atomics_len()) + tc_at(tc, b, tc_links_len())) + tc_at(tc, b, tc_rects_len())) + (tc_at(tc, b, tc_texts_count()) * (tx_stride() + 1)));
-        tc_bump(tstat, tc_stat_live(), 0 - osize);
+        tc_bump(tstat, tc_stat_live(), 0 - tc_record_size(tc, b));
     }
+    // D1633: THE HEAD, so `tc-compact` can walk the records in place.
+    crate::port::cells_push(tdata, b);
+    crate::port::cells_push(tdata, 0);
     crate::port::cells_set(tc, (b * stride) + tc_bands_at(), crate::port::cells_len(tdata));
     while k < many {
         let r: i32 = crate::port::cells_at(rowlist, first + k);
@@ -4077,6 +4084,7 @@ pub fn tc_record(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::C
     crate::port::cells_set(tc, (b * stride) + tc_result(), got);
     crate::port::cells_set(tc, (b * stride) + tc_valid(), 1);
     let size: i32 = crate::port::cells_len(tdata) - start;
+    crate::port::cells_set(tdata, start + 1, size - 2);
     tc_bump(tstat, tc_stat_live(), size);
     tc_bump(tstat, tc_stat_broken(), 1);
     return size;
@@ -4190,46 +4198,85 @@ pub fn tc_forget(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::C
     return 0;
 }
 pub fn tc_compact(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, n: i32) -> i32 {
-    // Every live record copied out to the front, in box order, once
-    // the garbage is more than the records -- so `tdata` stays within
-    // twice what the paragraphs hold. Answers 1 when it compacted.
+    // Every live record slid down over the garbage before it, in place
+    // and in the order they lie, once the garbage is more than the
+    // records -- so `tdata` stays within twice what the paragraphs hold.
+    // A record is live when its box is one of `n`, valid, and its row
+    // names this record (a box broken again names its newest). Every
+    // segment start of its row moves by the slide: a record is one span.
+    // D1633: it copied the live records into a fresh arena and back, so
+    // the moment held them three times. Answers 1 when it compacted.
     if crate::port::cells_len(tstat) < 4 {
         return 0;
     }
     if crate::port::cells_len(tdata) <= ((2 * crate::port::cells_at(tstat, tc_stat_live())) + 4096) {
         return 0;
     }
-    let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let stride: i32 = tc_stride();
-    let mut b: i32 = 0;
-    while b < n {
-        if tc_at(tc, b, tc_valid()) == 1 {
-            let row: i32 = b * stride;
-            let mut f: i32 = 0;
-            // THE SEVEN SEGMENTS, each `at` moved to `fresh`.
-            while f < 7 {
-                let af: i32 = tc_bands_at() + (f * 2);
-                let from: i32 = crate::port::cells_at(tc, row + af);
-                let mut slen: i32 = crate::port::cells_at(tc, (row + af) + 1);
-                if f == 6 {
-                    slen *= tx_stride() + 1;
+    let tlen: i32 = crate::port::cells_len(tdata);
+    let mut p: i32 = 0;
+    let mut w: i32 = 0;
+    while p < tlen {
+        let b: i32 = crate::port::cells_at(tdata, p);
+        let span: i32 = crate::port::cells_at(tdata, p + 1) + 2;
+        if ((b >= 0) && (b < n)) && ((tc_at(tc, b, tc_valid()) == 1) && (tc_at(tc, b, tc_bands_at()) == (p + 2))) {
+            if w < p {
+                let row: i32 = b * stride;
+                let by: i32 = w - p;
+                let mut i: i32 = 0;
+                let mut f: i32 = 0;
+                while i < span {
+                    let v: i32 = crate::port::cells_at(tdata, p + i);
+                    crate::port::cells_set(tdata, w + i, v);
+                    i += 1;
                 }
-                crate::port::cells_set(tc, row + af, crate::port::cells_len(fresh));
-                tc_copy(tdata, from, from + slen, fresh);
-                f += 1;
+                // THE SEVEN SEGMENTS' STARTS, then the rectangles'.
+                while f < 7 {
+                    let af: i32 = row + (tc_bands_at() + (f * 2));
+                    let was: i32 = crate::port::cells_at(tc, af);
+                    crate::port::cells_set(tc, af, was + by);
+                    f += 1;
+                }
+                let xf: i32 = row + tc_rects_at();
+                let xwas: i32 = crate::port::cells_at(tc, xf);
+                crate::port::cells_set(tc, xf, xwas + by);
             }
-            // AND THE INLINE RECTANGLES, kept after the seven.
-            let xfrom: i32 = crate::port::cells_at(tc, row + tc_rects_at());
-            let xlen: i32 = crate::port::cells_at(tc, row + tc_rects_len());
-            crate::port::cells_set(tc, row + tc_rects_at(), crate::port::cells_len(fresh));
-            tc_copy(tdata, xfrom, xfrom + xlen, fresh);
+            w += span;
+        }
+        p += span;
+    }
+    crate::port::cells_drop(tdata, w);
+    crate::port::cells_set(tstat, tc_stat_live(), w);
+    return 1;
+}
+pub fn tc_drop_tainted(mut tc: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, tdirty: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, lcmap: &mut crate::port::Cells, clamps: i32, n: i32) -> i32 {
+    // D1633: the record of every box this pass's walk will break again
+    // -- tainted, a paragraph (`pa-context`), no line-clamp container's
+    // (those go through `tp-clamp-run`) -- is garbage already, so it is
+    // forgotten before the walk rather than when its new record is made,
+    // and `tc-compact` can give its cells to the new records: a round
+    // that breaks every paragraph again held the old records and the new
+    // ones together. The walk visits every box and breaks a tainted
+    // paragraph whether or not its record is valid (and a lifted job
+    // decides the same), so nothing else reads the difference; nothing
+    // in the pass writes what `pa-context` reads (`af-flow`). Only for a
+    // walk over every box with the cache kept. Answers how many.
+    let mut b: i32 = 0;
+    let mut dropped: i32 = 0;
+    let stride: i32 = tc_stride();
+    while b < n {
+        if ((b < crate::port::cells_len(tdirty)) && (crate::port::cells_at(tdirty, b) == 1)) && (tc_at(tc, b, tc_valid()) == 1) {
+            if pa_context(boxes, kids, facts, b) == 1 {
+                if (clamps == 0) || ((lc_start(lcmap, b) < 0) && (lc_owner(lcmap, b) < 0)) {
+                    tc_bump(tstat, tc_stat_live(), 0 - tc_record_size(tc, b));
+                    crate::port::cells_set(tc, (b * stride) + tc_valid(), 0);
+                    dropped += 1;
+                }
+            }
         }
         b += 1;
     }
-    crate::port::cells_drop(tdata, 0);
-    tc_copy(fresh, 0, crate::port::cells_len(fresh), tdata);
-    crate::port::cells_set(tstat, tc_stat_live(), crate::port::cells_len(tdata));
-    return 1;
+    return dropped;
 }
 pub(crate) fn tc_taint_down(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut down: &mut crate::port::Cells, x: i32) -> i32 {
     // Box `x` and every box under it tainted; `down` marks a subtree
@@ -5527,6 +5574,11 @@ pub fn tp_text_pass_lift(boxes: &mut crate::port::Cells, kids: &mut crate::port:
             }
         }
         tc_band_index(bands, n, bix, blist);
+        if ((faces).len() as i32) > 0 {
+            if tc_drop_tainted(tc, tstat, tdirty, boxes, kids, facts, lcmap, clamps, n) > 0 {
+                tc_compact(tc, tdata, tstat, n);
+            }
+        }
     }
     // EVERY BOX'S USED CONTENT WIDTH, which a paragraph breaks to
     // (D865): the model holds the COMPUTED width.

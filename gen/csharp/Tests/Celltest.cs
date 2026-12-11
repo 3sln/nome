@@ -68,4 +68,21 @@ public static class Celltest {
         Port.AssertEq(Port.CellsAt(d, 3), 42, "is the source's, in order");
         Port.AssertEq(Port.CellsAppend(d, c, 0, 0), 4, "an empty range reads nothing");
     }
+    [Xunit.Fact]
+    public static void TestAReleasedArenaIsEmptyAndGrowsAgain() {
+        // D1633: `cells-release` empties an arena and gives its storage back
+        // (a dead arena of a long projection); it is still the caller's, and
+        // grows again from nothing as a fresh one does.
+        Port.Cells c = Port.NewCells();
+        int i = 0;
+        while (i < 5000) {
+            Port.CellsPush(c, i);
+            i += 1;
+        }
+        Port.CellsRelease(c);
+        Port.AssertEq(Port.CellsLen(c), 0, "released, it is empty");
+        Port.CellsPush(c, 9);
+        Port.AssertEq(Port.CellsLen(c), 1, "and a push is one cell");
+        Port.AssertEq(Port.CellsAt(c, 0), 9, "the value pushed, not what it held");
+    }
 }

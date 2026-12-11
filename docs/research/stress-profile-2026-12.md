@@ -865,3 +865,98 @@ chapters of 100 empty blocks, 300 -> 2,400 chapters: 16.1x the CPU on main,
 **Small documents and the book**: 60 `smalldoc.py` documents, CPU median
 0.605 -> 0.605 s (1.00x); `benchbook.py 24`, 0.745 -> 0.735 s (0.99x); six
 interleaved rounds (`/usr/bin/time`, 10 ms resolution), all byte-identical.
+
+## 11. After D1633 and D1634 (ST4 text cache, ST14 (b)) -- the Rust peak, measured
+
+**A heap-peak profiler for Rust.** Instruments and `/usr/bin/time` give a
+footprint, not who holds it. A scratch build of the CLI with a counting
+global allocator (live bytes; at each new peak, in 4 MB steps, every live
+allocation of 256 KiB or more with the backtrace that made it) names the
+holders at the moment of the peak, deterministically. It counts capacity,
+so it reads above the footprint (untouched capacity is not resident).
+Base (main 9d4f6696), split 250, 878.6 MB live at the peak, which was in
+`fg-windows` (after the loop):
+
+| holder | MB |
+| --- | ---: |
+| the model (`td-new` grew it; 80.4 MB used) | 128.0 |
+| the text cache's records (`tc-record`) | 112.0 |
+| `fg-windows`' base copy of the model, and the frame's (`fg-restore`) | 80.4 + 80.4 |
+| the named-page raw copy `rawdense` (2 objects with `track-intr`) | 64.1 |
+| `cw-sheet-match` | 48.0 |
+| `tc` rows (26 cells a box) | 32.0 |
+| frags, runs, generated, line metrics, facts, ... | the rest |
+
+Three findings:
+
+- **A kin `let` is no Rust block.** D1625 packed the raw model and meant the
+  whole copy (`rawdense`) to go with its `let`; the Rust emission declares it
+  at function level, so the copy lived to the end of the projection (Go frees
+  it by liveness, so its profile never showed it). Kin problem reported; the
+  workaround is a port form, `cells-release` (empty an arena and give its
+  storage back; `cells-drop` keeps the capacity), at the `let`'s end.
+- **The text cache's peak was its garbage.** In the split variant's second
+  round every paragraph but 7 is tainted; the old records stayed until
+  `tc-compact` copied the live ones into a fresh arena and back (three times
+  the records at that moment). Now a tainted paragraph's record is dropped
+  before the walk (the walk breaks it again either way), and compaction
+  slides records down in place behind a two-cell head: the new records take
+  the old ones' cells. After the loop the cache, the kept rows and the
+  line-metric memo are released.
+- **`te-build-objects`' 17% of the Go peak is the model array**, not the edge
+  records: one 195 MB object, allocated when the first edge record's push grew
+  the model (Go grows by 1.25x). The edge records themselves are 6.2 MB at
+  250 pages (11,809 cells a 62x13 table); they are read only while
+  `tl-prepare` and `tl-raw-parts` resolve the parts' borders (paint builds its
+  own per page since D1612), so they are cut from the model's tail once those
+  are done -- and with them from every copy of the model the rounds and
+  emission make.
+
+**Measured** (split variant, 60-row tables, 1 thread):
+
+| step | Rust live peak 250 | Rust live peak 500 |
+| --- | ---: | ---: |
+| base (9d4f6696) | 878.6 MB (3.50/page) | 1,807.1 MB (3.61/page) |
+| + text cache: drop, in-place compaction, release after the loop | 807.6 | 1,641.1 |
+| + `rawdense` released | 745.2 | 1,516.4 |
+| + edge records cut from the model (D1634) | 733.8 (2.92/page) | 1,491.7 (2.98/page) |
+
+Go peak in-use (pprof): 250 pages 578.1 -> 482.5 MB (2.30 -> 1.92 MB/page),
+500 pages 1,121.7 -> 882.0 MB (2.24 -> 1.76); the text cache's records
+284 -> 81 MB at 500. The peak footprint (`/usr/bin/time -l`, interleaved, a
+loaded machine under memory pressure) moved within its noise: 500 pages
+1,032-1,079 -> 1,026-1,057 MB, 250 pages 483-584 -> 450-523 MB. macOS
+malloc keeps freed large regions dirty (`MALLOC_LARGE_REUSABLE` in
+`footprint -p`) until it reuses them, so a lower live peak shows in the
+footprint only where nothing else reuses the freed pages first; the
+projection's peak live set is what bounds a host that returns memory.
+
+**Byte-identical**: Rust split 250/500, book 24 and a small document `cmp`
+equal; four-host inventory in the D rows. **CPU** (Rust, user+sys, six
+interleaved rounds): book 24 min 0.694 -> 0.698 s, split 250 5.609 -> 5.630,
+40 small documents 0.636 -> 0.626; instructions retired equal (split 250
+84.4 -> 84.5 G, book 10.3 either way).
+
+**What the peak holds now** (Rust, 250 pages, 733.8 MB, in `fg-bands` in the
+loop): the model 128 (74.2 used), `fg-bands`' base copy 74.2 and the frame's
+74.2, the text cache's records 60, `cw-sheet-match` 48, `tc` rows 32, frags
+28.6, runs 28. Next, largest first:
+
+- **`fg-bands`/`fg-windows`' base copy (0.3 MB/page).** `base` is the model
+  with `fg-content` (the text pass's own `bl-content-inline`, same root, width
+  and direction) applied again. A Go probe compared them cell for cell: equal
+  on the stress input and on every flow-path test input it reached (16 of
+  1,526 tracked inputs take the flow path; differ=0 everywhere). If the owner
+  accepts "nothing writes the model between the text pass and the bands"
+  (layout lays each frame out on its own copy) as the invariant -- it is an
+  argument plus a probe, not a proof: `ar-height` and `nr-fit` rewrite cells
+  the text pass may also write -- the copy can go.
+- **The text cache's records between passes (0.24 MB/page).** In the flow
+  (mode 1) a record duplicates the pass's own output arenas and is replayed 7
+  times in 218,053. Records could point into the last pass's output and be
+  copied only for the clean paragraphs at the next pass's start.
+- **`tc` rows** (26 cells for every box; 0.13 MB/page): a cell a box naming a
+  row a paragraph.
+
+20,000 pages: from the live peak, ~60 GB of capacity live (was ~72); from
+the footprint, ~40 GB, 50,000 ~100 GB as before -- not under 1 MB a page.

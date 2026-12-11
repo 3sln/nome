@@ -1730,9 +1730,16 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	if (flow == 1) && (tables > 0) {
 		tablelayout.TlRawParts(model, boxes, rawdense)
 	}
+	if tables > 0 {
+		tablelayout.TlDropEdges(boxes, model)
+	}
 	if flow == 1 {
 		flowpage.FgRawPacked(rawdense, boxtree.BxCount(boxes), praw)
 	}
+	// D1633: and given back here. A kin `let` is no Rust block: the
+	// whole copy was held to the end of the projection there (a model's
+	// worth at the peak, 62 MB of the 250-page stress input).
+	port.CellsRelease(rawdense)
 	textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
 	if broot >= 0 {
 		var pfixed *port.Cells = port.NewCells()
@@ -2025,6 +2032,21 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	if packText == 1 {
 		textpass.TpPackText(boxes, kids, nodes, t, rows, lens, imgs, model, faces, tc, tdata, tstat, lines, heights, texts, runs, uni, atomics, tlinks)
 	}
+	// D1633 (B21 ST4): THE TEXT CACHE IS DONE WITH once the rounds settle
+	// and its records are packed: nothing below reads a record, a taint,
+	// the snapshot, the rows a round kept for the next or the line-metric
+	// memo. They were held to the end of the projection -- the margin
+	// boxes, the windows and the placements ran beside every paragraph's
+	// record (30% of the Go peak at 500 pages): their storage goes back.
+	port.CellsRelease(tc)
+	port.CellsRelease(tdata)
+	port.CellsRelease(tdirty)
+	port.CellsRelease(tsnap)
+	port.CellsRelease(tkept)
+	port.CellsRelease(tlmpost)
+	port.CellsRelease(tlbpost)
+	port.CellsRelease(trtexts)
+	port.CellsRelease(tlmemo)
 	// THE WINNER'S STATE, and the arenas are that round's (D1067).
 	var won int32 = settle.SeRounds(history, width) - 1
 	var c int32 = 0

@@ -34,7 +34,7 @@
             [nome.geom :refer [gm-width]]
             [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob
                                bytes-len bytes-at bytes-push blobs-at blobs-len]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill cells-append blob-u8 limit-of limit-breach]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill cells-append cells-release blob-u8 limit-of limit-breach]]
             [nome.cssvalues :refer [ctx-fill vp-width vp-height vp-set]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.substitute :refer [su-text]]
@@ -72,7 +72,7 @@
             [nome.footpayload :refer [fpd-marker fpd-frame-view fpd-frames]]
             [nome.footnote :refer [fn-record-count]]
             [nome.blocklayout :refer [bm-resolve-blocks bm-resolve-blocks-keep bm-complete-fragment-edges bm-atomic-pct-blocks]]
-            [nome.tablelayout :refer [tl-prepare tl-raw-parts tl-widths]]
+            [nome.tablelayout :refer [tl-prepare tl-raw-parts tl-drop-edges tl-widths]]
             [nome.layoutfill :refer [lo-overflow-clips lo-positioned-rows-in lo-grid-columns lo-layout-facts
                                      lo-sparse]]
             [nome.limits :refer [lk-rounds]]
@@ -1411,7 +1411,12 @@
       (comment "from it, so a table's margins left its wrapper and a collapsed")
       (comment "cell's borders were whole again on every page.")
       (if (and (== flow 1) (> tables 0)) (tl-raw-parts model boxes rawdense))
-      (if (== flow 1) (fg-raw-packed rawdense (bx-count boxes) praw)))
+      (if (> tables 0) (tl-drop-edges boxes model))
+      (if (== flow 1) (fg-raw-packed rawdense (bx-count boxes) praw))
+      (comment "D1633: and given back here. A kin `let` is no Rust block: the")
+      (comment "whole copy was held to the end of the projection there (a model's")
+      (comment "worth at the peak, 62 MB of the 250-page stress input).")
+      (cells-release rawdense))
     (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens wmd imgs
                       faces fdesc fspan facts model lines heights texts runs uni
                       atomics intr tbands auto tlinks tc tdata tdirty tsnap
@@ -1733,6 +1738,15 @@
     (if (== pack-text 1)
       (tp-pack-text boxes kids nodes t rows lens imgs model faces tc tdata tstat
                     lines heights texts runs uni atomics tlinks))
+    (comment "D1633 (B21 ST4): THE TEXT CACHE IS DONE WITH once the rounds settle")
+    (comment "and its records are packed: nothing below reads a record, a taint,")
+    (comment "the snapshot, the rows a round kept for the next or the line-metric")
+    (comment "memo. They were held to the end of the projection -- the margin")
+    (comment "boxes, the windows and the placements ran beside every paragraph's")
+    (comment "record (30% of the Go peak at 500 pages): their storage goes back.")
+    (cells-release tc) (cells-release tdata) (cells-release tdirty) (cells-release tsnap)
+    (cells-release tkept) (cells-release tlmpost) (cells-release tlbpost)
+    (cells-release trtexts) (cells-release tlmemo)
     (comment "THE WINNER'S STATE, and the arenas are that round's (D1067).")
     (let [^:mut ^I32 won (- (se-rounds history width) 1)
           ^:mut ^I32 c 0]

@@ -4269,6 +4269,12 @@ func tcCopy(from *port.Cells, at int32, end int32, to *port.Cells) int32 {
 	return end - at
 }
 
+func tcRecordSize(tc *port.Cells, b int32) int32 {
+	// Box `b`'s record's cells in `tdata`, its two-cell head included:
+	// what `live` counts for it.
+	return 2 + (((TcAt(tc, b, TcBandsLen()) + TcAt(tc, b, TcHeightsLen())) + (TcAt(tc, b, TcRunsLen()) + TcAt(tc, b, TcUniLen()))) + (((TcAt(tc, b, TcAtomicsLen()) + TcAt(tc, b, TcLinksLen())) + TcAt(tc, b, TcRectsLen())) + (TcAt(tc, b, TcTextsCount()) * (dlbuild.TxStride() + 1))))
+}
+
 func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got int32, bands *port.Cells, ix *port.Cells, rowlist *port.Cells, heights *port.Cells, h0 int32, runs *port.Cells, r0 int32, uni *port.Cells, u0 int32, atomics *port.Cells, a0 int32, links *port.Cells, l0 int32, texts *port.Cells, wrote *port.Cells, lns *port.Cells, intr *port.Cells, lastBase *port.Cells, rects *port.Cells, x0 int32) int32 {
 	ixV := ix.V
 	rowlistV := rowlist.V
@@ -4279,7 +4285,7 @@ func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got
 	// Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0`,
 	// `l0` and `x0`: its record appended to `tdata` and its row of `tc`
 	// set. `rects` keeps rows only when it opens with the marker.
-	// Answers the record's size in cells.
+	// Answers the record's size in cells, its head included.
 	var stride int32 = TcStride()
 	var w int32 = round.RdBandsStride()
 	var start int32 = port.CellsLen(tdata)
@@ -4294,9 +4300,11 @@ func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got
 	}
 	// THE OLD RECORD'S CELLS ARE GARBAGE NOW: `live` loses them.
 	if TcAt(tc, b, TcValid()) == 1 {
-		var osize int32 = ((TcAt(tc, b, TcBandsLen()) + TcAt(tc, b, TcHeightsLen())) + (TcAt(tc, b, TcRunsLen()) + TcAt(tc, b, TcUniLen()))) + (((TcAt(tc, b, TcAtomicsLen()) + TcAt(tc, b, TcLinksLen())) + TcAt(tc, b, TcRectsLen())) + (TcAt(tc, b, TcTextsCount()) * (dlbuild.TxStride() + 1)))
-		tcBump(tstat, TcStatLive(), 0-osize)
+		tcBump(tstat, TcStatLive(), 0-tcRecordSize(tc, b))
 	}
+	// D1633: THE HEAD, so `tc-compact` can walk the records in place.
+	port.CellsPush(tdata, b)
+	port.CellsPush(tdata, 0)
 	port.CellsSet(tc, (b*stride)+TcBandsAt(), port.CellsLen(tdata))
 	for k < many {
 		var r int32 = rowlistV[first+k]
@@ -4344,6 +4352,7 @@ func TcRecord(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, got
 	port.CellsSet(tc, (b*stride)+TcResult(), got)
 	port.CellsSet(tc, (b*stride)+TcValid(), 1)
 	var size int32 = port.CellsLen(tdata) - start
+	port.CellsSet(tdata, start+1, size-2)
 	tcBump(tstat, TcStatLive(), size)
 	tcBump(tstat, TcStatBroken(), 1)
 	return size
@@ -4470,46 +4479,88 @@ func TcForget(tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port
 func TcCompact(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, n int32) int32 {
 	tcV := tc.V
 	tstatV := tstat.V
-	// Every live record copied out to the front, in box order, once
-	// the garbage is more than the records -- so `tdata` stays within
-	// twice what the paragraphs hold. Answers 1 when it compacted.
+	// Every live record slid down over the garbage before it, in place
+	// and in the order they lie, once the garbage is more than the
+	// records -- so `tdata` stays within twice what the paragraphs hold.
+	// A record is live when its box is one of `n`, valid, and its row
+	// names this record (a box broken again names its newest). Every
+	// segment start of its row moves by the slide: a record is one span.
+	// D1633: it copied the live records into a fresh arena and back, so
+	// the moment held them three times. Answers 1 when it compacted.
 	if int32(len(tstatV)) < 4 {
 		return 0
 	}
 	if port.CellsLen(tdata) <= ((2 * tstatV[TcStatLive()]) + 4096) {
 		return 0
 	}
-	var fresh *port.Cells = port.NewCells()
 	var stride int32 = TcStride()
-	var b int32 = 0
-	for b < n {
-		if TcAt(tc, b, TcValid()) == 1 {
-			var row int32 = b * stride
-			var f int32 = 0
-			// THE SEVEN SEGMENTS, each `at` moved to `fresh`.
-			for f < 7 {
-				var af int32 = TcBandsAt() + (f * 2)
-				var from int32 = tcV[row+af]
-				var slen int32 = tcV[(row+af)+1]
-				if f == 6 {
-					slen *= dlbuild.TxStride() + 1
+	var tlen int32 = port.CellsLen(tdata)
+	var p int32 = 0
+	var w int32 = 0
+	for p < tlen {
+		var b int32 = port.CellsAt(tdata, p)
+		var span int32 = port.CellsAt(tdata, p+1) + 2
+		if ((b >= 0) && (b < n)) && ((TcAt(tc, b, TcValid()) == 1) && (TcAt(tc, b, TcBandsAt()) == (p + 2))) {
+			if w < p {
+				var row int32 = b * stride
+				var by int32 = w - p
+				var i int32 = 0
+				var f int32 = 0
+				for i < span {
+					var v int32 = port.CellsAt(tdata, p+i)
+					port.CellsSet(tdata, w+i, v)
+					i += 1
 				}
-				tcV[row+af] = port.CellsLen(fresh)
-				tcCopy(tdata, from, from+slen, fresh)
-				f += 1
+				// THE SEVEN SEGMENTS' STARTS, then the rectangles'.
+				for f < 7 {
+					var af int32 = row + (TcBandsAt() + (f * 2))
+					var was int32 = tcV[af]
+					tcV[af] = (was + by)
+					f += 1
+				}
+				var xf int32 = row + TcRectsAt()
+				var xwas int32 = tcV[xf]
+				tcV[xf] = (xwas + by)
 			}
-			// AND THE INLINE RECTANGLES, kept after the seven.
-			var xfrom int32 = tcV[row+TcRectsAt()]
-			var xlen int32 = tcV[row+TcRectsLen()]
-			tcV[row+TcRectsAt()] = port.CellsLen(fresh)
-			tcCopy(tdata, xfrom, xfrom+xlen, fresh)
+			w += span
+		}
+		p += span
+	}
+	port.CellsDrop(tdata, w)
+	tstatV[TcStatLive()] = w
+	return 1
+}
+
+func TcDropTainted(tc *port.Cells, tstat *port.Cells, tdirty *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, lcmap *port.Cells, clamps int32, n int32) int32 {
+	tcV := tc.V
+	tdirtyV := tdirty.V
+	// D1633: the record of every box this pass's walk will break again
+	// -- tainted, a paragraph (`pa-context`), no line-clamp container's
+	// (those go through `tp-clamp-run`) -- is garbage already, so it is
+	// forgotten before the walk rather than when its new record is made,
+	// and `tc-compact` can give its cells to the new records: a round
+	// that breaks every paragraph again held the old records and the new
+	// ones together. The walk visits every box and breaks a tainted
+	// paragraph whether or not its record is valid (and a lifted job
+	// decides the same), so nothing else reads the difference; nothing
+	// in the pass writes what `pa-context` reads (`af-flow`). Only for a
+	// walk over every box with the cache kept. Answers how many.
+	var b int32 = 0
+	var dropped int32 = 0
+	var stride int32 = TcStride()
+	for b < n {
+		if ((b < int32(len(tdirtyV))) && (tdirtyV[b] == 1)) && (TcAt(tc, b, TcValid()) == 1) {
+			if para.PaContext(boxes, kids, facts, b) == 1 {
+				if (clamps == 0) || ((lineclamp.LcStart(lcmap, b) < 0) && (lineclamp.LcOwner(lcmap, b) < 0)) {
+					tcBump(tstat, TcStatLive(), 0-tcRecordSize(tc, b))
+					tcV[(b*stride)+TcValid()] = 0
+					dropped += 1
+				}
+			}
 		}
 		b += 1
 	}
-	port.CellsDrop(tdata, 0)
-	tcCopy(fresh, 0, port.CellsLen(fresh), tdata)
-	tstatV[TcStatLive()] = port.CellsLen(tdata)
-	return 1
+	return dropped
 }
 
 func tcTaintDown(boxes *port.Cells, kids *port.Cells, tdirty *port.Cells, down *port.Cells, x int32) int32 {
@@ -5902,6 +5953,11 @@ func TpTextPassLift(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 			}
 		}
 		TcBandIndex(bands, n, bix, blist)
+		if int32(len(faces)) > 0 {
+			if TcDropTainted(tc, tstat, tdirty, boxes, kids, facts, lcmap, clamps, n) > 0 {
+				TcCompact(tc, tdata, tstat, n)
+			}
+		}
 	}
 	// EVERY BOX'S USED CONTENT WIDTH, which a paragraph breaks to
 	// (D865): the model holds the COMPUTED width.

@@ -124,6 +124,13 @@ internal static class Port {
         c.N = n;
     }
 
+    // @kin:link:form:cells-release: {:template "Port.CellsRelease({0})" :arity 1}
+    // D1633: empty AND its storage given back (see port.go).
+    public static void CellsRelease(Cells c) {
+        c.V = new int[16];
+        c.N = 0;
+    }
+
     // ---------------------------------------------------------- the Bytes
     //
     // HK.0's `Bytes` (`nome.lang`): an owned, growable byte run kin writes and

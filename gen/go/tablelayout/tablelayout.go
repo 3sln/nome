@@ -259,6 +259,58 @@ func TlRawParts(model *port.Cells, boxes *port.Cells, raw *port.Cells) int32 {
 	return 0
 }
 
+func TlDropEdges(boxes *port.Cells, model *port.Cells) int32 {
+	// D1634 (B21 ST14 (b)): the collapsed-border edge records
+	// `te-build-objects` appended to the model are read only by
+	// `tl-cell-borders`, while `tl-prepare` and the named-page
+	// `tl-raw-parts` resolve each part's borders; paint builds its own per
+	// page (`tablepaint`, D1612) and `whole` again from the grid. Held in
+	// the model, they rode in every copy of it the rounds and emission
+	// make. They are its last cells, so the model is cut back to where
+	// the first starts, one cell kept past it so `td-base`'s bound (a
+	// record must end before the model does) answers every grid record
+	// as before, and each grid says it has none. Nothing is cut unless
+	// the records are exactly the model's tail. Answers the cells cut.
+	var n int32 = boxtree.BxCount(boxes)
+	var mlen int32 = port.CellsLen(model)
+	var b int32 = 0
+	var mark int32 = mlen
+	var top int32 = 0
+	var total int32 = 0
+	for b < n {
+		if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable()) && (tabledata.TdBase(model, b) >= 0) {
+			var ne int32 = tabledata.TdAt(model, b, tabledata.TdNedges())
+			var at int32 = tabledata.TdAt(model, b, tabledata.TdEdges())
+			if ne > 0 {
+				if at < mark {
+					mark = at
+				}
+				if (at + ne) > top {
+					top = at + ne
+				}
+				total += ne
+			}
+		}
+		b += 1
+	}
+	if (total == 0) || ((top != mlen) || (total != (mlen - mark))) {
+		return 0
+	}
+	b = 0
+	for b < n {
+		if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable()) && (tabledata.TdBase(model, b) >= 0) {
+			if tabledata.TdAt(model, b, tabledata.TdNedges()) > 0 {
+				tabledata.TdSet(model, b, tabledata.TdNedges(), 0)
+				tabledata.TdSet(model, b, tabledata.TdEdges(), 0)
+			}
+		}
+		b += 1
+	}
+	port.CellsDrop(model, mark+1)
+	port.CellsSet(model, mark, 0)
+	return total - 1
+}
+
 func TlPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, vw int32, vh int32, facts *port.Cells, model *port.Cells) int32 {
 	var count int32 = tablegrid.TgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model)
 	var n int32 = boxtree.BxCount(boxes)

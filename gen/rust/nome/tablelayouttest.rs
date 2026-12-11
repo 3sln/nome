@@ -277,6 +277,54 @@ fn test_collapsed_edge_candidates_come_only_from_their_own_grid() {
     crate::port::assert_eq(te_objects(boxes, model, 0, objects), 6, "another grid cannot contribute an edge");
     crate::port::assert_eq(crate::port::cells_at(objects, 5), 5, "original source order survives collection");
 }
+pub(crate) fn tt_edge_tail(mut model: &mut crate::port::Cells, grid: i32, n: i32) -> i32 {
+    // `n` cells of edge records appended as `te-build-objects` does:
+    // the grid names where they start and how many.
+    td_set(model, grid, td_edges(), crate::port::cells_len(model));
+    td_set(model, grid, td_nedges(), n);
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(model, 100 + i);
+        i += 1;
+    }
+    return n;
+}
+#[test]
+fn test_the_edge_records_are_cut_from_the_model_once_the_parts_are_resolved() {
+    // D1634: the collapsed-border edge records are the model's tail,
+    // read only while the parts' borders are resolved; cut, the model is
+    // where it was before them and one cell, every grid record reads as it
+    // did (`td-base` wants a record to end before the model), and the grid
+    // has none. Anything after them, and nothing is cut.
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cells: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let before: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = 0;
+    tt_window_fixture(boxes, kids, facts, model, cells, rh);
+    let mark: i32 = crate::port::cells_len(model);
+    while b < 7 {
+        crate::port::cells_push(before, td_base(model, b));
+        b += 1;
+    }
+    tt_edge_tail(model, 0, 21);
+    crate::port::assert_eq(tl_drop_edges(boxes, model), 20, "the 21 cells but the one kept");
+    crate::port::assert_eq(crate::port::cells_len(model), mark + 1, "the model is where it was before them, and a cell");
+    crate::port::assert_eq(td_at(model, 0, td_nedges()), 0, "the grid has no records now");
+    b = 0;
+    while b < 7 {
+        crate::port::assert_eq(td_base(model, b), crate::port::cells_at(before, b), "each record where it was");
+        b += 1;
+    }
+    crate::port::assert_eq(td_at(model, 6, td_col()), 1, "and reads as it did");
+    tt_edge_tail(model, 0, 14);
+    crate::port::cells_push(model, 7);
+    crate::port::assert_eq(tl_drop_edges(boxes, model), 0, "a cell after the records: nothing cut");
+    crate::port::assert_eq(crate::port::cells_len(model), (mark + 1) + 15, "the model as it was");
+}
 pub(crate) fn tt_tall_fixture(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, n: i32) -> i32 {
     tt_box(boxes, it_table(), 0, n);
     let mut i: i32 = 0;

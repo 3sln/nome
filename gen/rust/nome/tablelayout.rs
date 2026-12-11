@@ -241,6 +241,57 @@ pub fn tl_raw_parts(model: &mut crate::port::Cells, boxes: &mut crate::port::Cel
     }
     return 0;
 }
+pub fn tl_drop_edges(boxes: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+    // D1634 (B21 ST14 (b)): the collapsed-border edge records
+    // `te-build-objects` appended to the model are read only by
+    // `tl-cell-borders`, while `tl-prepare` and the named-page
+    // `tl-raw-parts` resolve each part's borders; paint builds its own per
+    // page (`tablepaint`, D1612) and `whole` again from the grid. Held in
+    // the model, they rode in every copy of it the rounds and emission
+    // make. They are its last cells, so the model is cut back to where
+    // the first starts, one cell kept past it so `td-base`'s bound (a
+    // record must end before the model does) answers every grid record
+    // as before, and each grid says it has none. Nothing is cut unless
+    // the records are exactly the model's tail. Answers the cells cut.
+    let n: i32 = bx_count(boxes);
+    let mlen: i32 = crate::port::cells_len(model);
+    let mut b: i32 = 0;
+    let mut mark: i32 = mlen;
+    let mut top: i32 = 0;
+    let mut total: i32 = 0;
+    while b < n {
+        if (bx_at(boxes, b, bf_inner()) == it_table()) && (td_base(model, b) >= 0) {
+            let ne: i32 = td_at(model, b, td_nedges());
+            let at: i32 = td_at(model, b, td_edges());
+            if ne > 0 {
+                if at < mark {
+                    mark = at;
+                }
+                if (at + ne) > top {
+                    top = at + ne;
+                }
+                total += ne;
+            }
+        }
+        b += 1;
+    }
+    if (total == 0) || ((top != mlen) || (total != (mlen - mark))) {
+        return 0;
+    }
+    b = 0;
+    while b < n {
+        if (bx_at(boxes, b, bf_inner()) == it_table()) && (td_base(model, b) >= 0) {
+            if td_at(model, b, td_nedges()) > 0 {
+                td_set(model, b, td_nedges(), 0);
+                td_set(model, b, td_edges(), 0);
+            }
+        }
+        b += 1;
+    }
+    crate::port::cells_drop(model, mark + 1);
+    crate::port::cells_set(model, mark, 0);
+    return total - 1;
+}
 pub fn tl_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     let count: i32 = tg_build(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
     let n: i32 = bx_count(boxes);

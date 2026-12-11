@@ -3442,9 +3442,12 @@
 ;; paragraph passes (D1285).
 ;;
 ;; THE CACHE IS FIVE ARENAS THE CALLER KEEPS ACROSS PASSES: `tc`, a row of
-;; `tc-stride` cells a box; `tdata`, the rows themselves end to end (a
-;; paragraph broken again appends a new record, and the old one is garbage
-;; until `tc-compact` copies the live ones out); `tdirty`, one taint a box;
+;; `tc-stride` cells a box; `tdata`, the records end to end, each one span
+;; behind a two-cell head `[box size]` (a paragraph broken again appends a
+;; new record, and the old one is garbage until `tc-compact` slides the live
+;; ones down over it, in place -- D1633; it copied them out into a fresh
+;; arena and back, so that moment held the records three times); `tdirty`,
+;; one taint a box;
 ;; `tsnap`, the model, facts and `auto` after the last pass; and `tstat`,
 ;; four counters: live data cells, paragraphs broken, paragraphs replayed,
 ;; passes that forgot the cache (a model of another shape).
@@ -3655,6 +3658,19 @@
   (if (> end at) (cells-append to from at (- end at)))
   (return (- end at)))
 
+(defn ^I32 tc-record-size [^Cells tc ^I32 b]
+  (comment "Box `b`'s record's cells in `tdata`, its two-cell head included:")
+  (comment "what `live` counts for it.")
+  (return (+ 2 (+ (+ (+ (tc-at tc b (tc-bands-len))
+                         (tc-at tc b (tc-heights-len)))
+                      (+ (tc-at tc b (tc-runs-len))
+                         (tc-at tc b (tc-uni-len))))
+                   (+ (+ (+ (tc-at tc b (tc-atomics-len))
+                            (tc-at tc b (tc-links-len)))
+                         (tc-at tc b (tc-rects-len)))
+                      (* (tc-at tc b (tc-texts-count))
+                         (+ (tx-stride) 1)))))))
+
 (defn ^:pub ^I32 tc-record [^:mut ^Cells tc ^:mut ^Cells tdata
                             ^:mut ^Cells tstat ^I32 b ^I32 got
                             ^Cells bands ^Cells ix ^Cells rowlist
@@ -3666,7 +3682,7 @@
   (comment "Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0`,")
   (comment "`l0` and `x0`: its record appended to `tdata` and its row of `tc`")
   (comment "set. `rects` keeps rows only when it opens with the marker.")
-  (comment "Answers the record's size in cells.")
+  (comment "Answers the record's size in cells, its head included.")
   (let [^I32 stride (tc-stride)
         ^I32 w (rd-bands-stride)
         ^I32 start (cells-len tdata)
@@ -3680,16 +3696,10 @@
       (cells-push tc 0))
     (comment "THE OLD RECORD'S CELLS ARE GARBAGE NOW: `live` loses them.")
     (if (== (tc-at tc b (tc-valid)) 1)
-      (let [^I32 osize (+ (+ (+ (tc-at tc b (tc-bands-len))
-                                (tc-at tc b (tc-heights-len)))
-                             (+ (tc-at tc b (tc-runs-len))
-                                (tc-at tc b (tc-uni-len))))
-                          (+ (+ (+ (tc-at tc b (tc-atomics-len))
-                                   (tc-at tc b (tc-links-len)))
-                                (tc-at tc b (tc-rects-len)))
-                             (* (tc-at tc b (tc-texts-count))
-                                (+ (tx-stride) 1))))]
-        (tc-bump tstat (tc-stat-live) (- 0 osize))))
+      (tc-bump tstat (tc-stat-live) (- 0 (tc-record-size tc b))))
+    (comment "D1633: THE HEAD, so `tc-compact` can walk the records in place.")
+    (cells-push tdata b)
+    (cells-push tdata 0)
     (cells-set tc (+ (* b stride) (tc-bands-at)) (cells-len tdata))
     (while (< k many)
       (do (let [^I32 r (cells-at rowlist (+ first k))]
@@ -3740,6 +3750,7 @@
     (cells-set tc (+ (* b stride) (tc-result)) got)
     (cells-set tc (+ (* b stride) (tc-valid)) 1)
     (let [^I32 size (- (cells-len tdata) start)]
+      (cells-set tdata (+ start 1) (- size 2))
       (tc-bump tstat (tc-stat-live) size)
       (tc-bump tstat (tc-stat-broken) 1)
       (return size))))
@@ -3840,40 +3851,74 @@
 
 (defn ^:pub ^I32 tc-compact [^:mut ^Cells tc ^:mut ^Cells tdata
                              ^:mut ^Cells tstat ^I32 n]
-  (comment "Every live record copied out to the front, in box order, once")
-  (comment "the garbage is more than the records -- so `tdata` stays within")
-  (comment "twice what the paragraphs hold. Answers 1 when it compacted.")
+  (comment "Every live record slid down over the garbage before it, in place")
+  (comment "and in the order they lie, once the garbage is more than the")
+  (comment "records -- so `tdata` stays within twice what the paragraphs hold.")
+  (comment "A record is live when its box is one of `n`, valid, and its row")
+  (comment "names this record (a box broken again names its newest). Every")
+  (comment "segment start of its row moves by the slide: a record is one span.")
+  (comment "D1633: it copied the live records into a fresh arena and back, so")
+  (comment "the moment held them three times. Answers 1 when it compacted.")
   (if (< (cells-len tstat) 4)
     (return 0))
   (if (<= (cells-len tdata) (+ (* 2 (cells-at tstat (tc-stat-live))) 4096))
     (return 0))
-  (let [^Cells fresh (new-cells)
-        ^I32 stride (tc-stride)
-        ^:mut ^I32 b 0]
-    (while (< b n)
-      (do (if (== (tc-at tc b (tc-valid)) 1)
-            (let [^I32 row (* b stride)
-                  ^:mut ^I32 f 0]
-              (comment "THE SEVEN SEGMENTS, each `at` moved to `fresh`.")
-              (while (< f 7)
-                (do (let [^I32 af (+ (tc-bands-at) (* f 2))
-                          ^I32 from (cells-at tc (+ row af))
-                          ^:mut ^I32 slen (cells-at tc (+ (+ row af) 1))]
-                      (if (== f 6)
-                        (set slen (* slen (+ (tx-stride) 1))))
-                      (cells-set tc (+ row af) (cells-len fresh))
-                      (tc-copy tdata from (+ from slen) fresh))
-                    (set f (+ f 1))))
-              (comment "AND THE INLINE RECTANGLES, kept after the seven.")
-              (let [^I32 xfrom (cells-at tc (+ row (tc-rects-at)))
-                    ^I32 xlen (cells-at tc (+ row (tc-rects-len)))]
-                (cells-set tc (+ row (tc-rects-at)) (cells-len fresh))
-                (tc-copy tdata xfrom (+ xfrom xlen) fresh))))
-          (set b (+ b 1))))
-    (cells-drop tdata 0)
-    (tc-copy fresh 0 (cells-len fresh) tdata)
-    (cells-set tstat (tc-stat-live) (cells-len tdata))
+  (let [^I32 stride (tc-stride)
+        ^I32 tlen (cells-len tdata)
+        ^:mut ^I32 p 0
+        ^:mut ^I32 w 0]
+    (while (< p tlen)
+      (let [^I32 b (cells-at tdata p)
+            ^I32 span (+ (cells-at tdata (+ p 1)) 2)]
+        (if (and (and (>= b 0) (< b n))
+                 (and (== (tc-at tc b (tc-valid)) 1)
+                      (== (tc-at tc b (tc-bands-at)) (+ p 2))))
+          (do (if (< w p)
+                (let [^I32 row (* b stride) ^I32 by (- w p) ^:mut ^I32 i 0 ^:mut ^I32 f 0]
+                  (while (< i span)
+                    (let [^I32 v (cells-at tdata (+ p i))]
+                      (cells-set tdata (+ w i) v)
+                      (set i (+ i 1))))
+                  (comment "THE SEVEN SEGMENTS' STARTS, then the rectangles'.")
+                  (while (< f 7)
+                    (let [^I32 af (+ row (+ (tc-bands-at) (* f 2)))
+                          ^I32 was (cells-at tc af)]
+                      (cells-set tc af (+ was by))
+                      (set f (+ f 1))))
+                  (let [^I32 xf (+ row (tc-rects-at)) ^I32 xwas (cells-at tc xf)]
+                    (cells-set tc xf (+ xwas by)))))
+              (set w (+ w span))))
+        (set p (+ p span))))
+    (cells-drop tdata w)
+    (cells-set tstat (tc-stat-live) w)
     (return 1)))
+
+(defn ^:pub ^I32 tc-drop-tainted [^:mut ^Cells tc ^:mut ^Cells tstat ^Cells tdirty
+                                  ^Cells boxes ^Cells kids ^Cells facts
+                                  ^Cells lcmap ^I32 clamps ^I32 n]
+  (comment "D1633: the record of every box this pass's walk will break again")
+  (comment "-- tainted, a paragraph (`pa-context`), no line-clamp container's")
+  (comment "(those go through `tp-clamp-run`) -- is garbage already, so it is")
+  (comment "forgotten before the walk rather than when its new record is made,")
+  (comment "and `tc-compact` can give its cells to the new records: a round")
+  (comment "that breaks every paragraph again held the old records and the new")
+  (comment "ones together. The walk visits every box and breaks a tainted")
+  (comment "paragraph whether or not its record is valid (and a lifted job")
+  (comment "decides the same), so nothing else reads the difference; nothing")
+  (comment "in the pass writes what `pa-context` reads (`af-flow`). Only for a")
+  (comment "walk over every box with the cache kept. Answers how many.")
+  (let [^:mut ^I32 b 0 ^:mut ^I32 dropped 0 ^I32 stride (tc-stride)]
+    (while (< b n)
+      (do (if (and (and (< b (cells-len tdirty)) (== (cells-at tdirty b) 1))
+                   (== (tc-at tc b (tc-valid)) 1))
+            (if (== (pa-context boxes kids facts b) 1)
+              (if (or (== clamps 0)
+                      (and (< (lc-start lcmap b) 0) (< (lc-owner lcmap b) 0)))
+                (do (tc-bump tstat (tc-stat-live) (- 0 (tc-record-size tc b)))
+                    (cells-set tc (+ (* b stride) (tc-valid)) 0)
+                    (set dropped (+ dropped 1))))))
+          (set b (+ b 1))))
+    (return dropped)))
 
 (defn ^I32 tc-taint-down [^Cells boxes ^Cells kids ^:mut ^Cells tdirty
                           ^:mut ^Cells down ^I32 x]
@@ -5084,7 +5129,10 @@
                         (cells-fill lns (* n 2) 0)))
                   (while (< (cells-len tdirty) n)
                     (cells-push tdirty 0)))))
-          (tc-band-index bands n bix blist)))
+          (tc-band-index bands n bix blist)
+          (if (> (blobs-len faces) 0)
+            (if (> (tc-drop-tainted tc tstat tdirty boxes kids facts lcmap clamps n) 0)
+              (tc-compact tc tdata tstat n)))))
     (comment "EVERY BOX'S USED CONTENT WIDTH, which a paragraph breaks to")
     (comment "(D865): the model holds the COMPUTED width.")
     (if (== kload 1)

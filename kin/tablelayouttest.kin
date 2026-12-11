@@ -8,9 +8,9 @@
            [nome.blocklayout :refer [bm-push bm-set-pct bm-stride bm-at bm-inline-size bm-grid-x bm-grid-w
                                      bl-layout bl-table-window bl-table-columns bl-stride bl-before bl-at-end
                                      bl-cap-upto bl-cut-mark]]
-           [nome.tablelayout :refer [tl-prepare tl-widths]]
+           [nome.tablelayout :refer [tl-prepare tl-drop-edges tl-widths]]
            [nome.flowpage :refer [fg-raw fg-layout-model]]
-           [nome.tabledata :refer [td-new td-base td-at td-set td-grid td-nrows td-ncols
+           [nome.tabledata :refer [td-new td-base td-at td-set td-grid td-nrows td-ncols td-edges td-nedges
                                    td-row td-col td-rs td-cs td-align td-rows td-slot td-head td-foot]]
            [nome.tableedges :refer [te-rank te-style te-objects]]
            [nome.round :refer [rd-margins-safe-count]]
@@ -201,6 +201,40 @@
     (td-set model 6 (td-grid) 6)
     (assert-eq (te-objects boxes model 0 objects) 6 "another grid cannot contribute an edge")
     (assert-eq (cells-at objects 5) 5 "original source order survives collection")))
+(defn ^I32 tt-edge-tail [^:mut ^Cells model ^I32 grid ^I32 n]
+  (comment "`n` cells of edge records appended as `te-build-objects` does:")
+  (comment "the grid names where they start and how many.")
+  (td-set model grid (td-edges) (cells-len model))
+  (td-set model grid (td-nedges) n)
+  (let [^:mut ^I32 i 0]
+    (while (< i n) (do (cells-push model (+ 100 i)) (set i (+ i 1)))))
+  (return n))
+(deftest test-the-edge-records-are-cut-from-the-model-once-the-parts-are-resolved
+  (comment "D1634: the collapsed-border edge records are the model's tail,")
+  (comment "read only while the parts' borders are resolved; cut, the model is")
+  (comment "where it was before them and one cell, every grid record reads as it")
+  (comment "did (`td-base` wants a record to end before the model), and the grid")
+  (comment "has none. Anything after them, and nothing is cut.")
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells facts (new-cells)
+        ^Cells model (new-cells) ^Cells cells (new-cells) ^Cells rh (new-cells)
+        ^Cells before (new-cells) ^:mut ^I32 b 0]
+    (tt-window-fixture boxes kids facts model cells rh)
+    (let [^I32 mark (cells-len model)]
+      (while (< b 7)
+        (do (cells-push before (td-base model b)) (set b (+ b 1))))
+      (tt-edge-tail model 0 21)
+      (assert-eq (tl-drop-edges boxes model) 20 "the 21 cells but the one kept")
+      (assert-eq (cells-len model) (+ mark 1) "the model is where it was before them, and a cell")
+      (assert-eq (td-at model 0 (td-nedges)) 0 "the grid has no records now")
+      (set b 0)
+      (while (< b 7)
+        (do (assert-eq (td-base model b) (cells-at before b) "each record where it was")
+            (set b (+ b 1))))
+      (assert-eq (td-at model 6 (td-col)) 1 "and reads as it did")
+      (tt-edge-tail model 0 14)
+      (cells-push model 7)
+      (assert-eq (tl-drop-edges boxes model) 0 "a cell after the records: nothing cut")
+      (assert-eq (cells-len model) (+ (+ mark 1) 15) "the model as it was"))))
 ;; D1610 (ST1): a fragment of a table lays out its window of rows, so ITS WORK
 ;; DOES NOT GROW WITH THE ROWS AFTER IT. `bl-table` measured every cell of the
 ;; table on every fragment (cubic in rows over a table's pages; a 20,000-page

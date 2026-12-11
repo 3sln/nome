@@ -65,3 +65,20 @@ fn test_a_fill_and_an_append_are_their_push_loops() {
     crate::port::assert_eq(crate::port::cells_at(d, 3), 42, "is the source's, in order");
     crate::port::assert_eq(crate::port::cells_append(d, c, 0, 0), 4, "an empty range reads nothing");
 }
+#[test]
+fn test_a_released_arena_is_empty_and_grows_again() {
+    // D1633: `cells-release` empties an arena and gives its storage back
+    // (a dead arena of a long projection); it is still the caller's, and
+    // grows again from nothing as a fresh one does.
+    let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < 5000 {
+        crate::port::cells_push(c, i);
+        i += 1;
+    }
+    crate::port::cells_release(c);
+    crate::port::assert_eq(crate::port::cells_len(c), 0, "released, it is empty");
+    crate::port::cells_push(c, 9);
+    crate::port::assert_eq(crate::port::cells_len(c), 1, "and a push is one cell");
+    crate::port::assert_eq(crate::port::cells_at(c, 0), 9, "the value pushed, not what it held");
+}

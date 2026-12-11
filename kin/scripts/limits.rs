@@ -5,6 +5,45 @@ mod resources;
 mod nome_api;
 
 use resources::{Outcome, Resources};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// D1633: THE HEAP THIS HARNESS HAS LIVE, and the most it has had since the
+/// last `peak_reset` -- the `memory-peak` scenario's measure. Counting only,
+/// so every other scenario runs as before.
+struct Counting;
+static LIVE: AtomicUsize = AtomicUsize::new(0);
+static PEAK: AtomicUsize = AtomicUsize::new(0);
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        let p = System.alloc(l);
+        if !p.is_null() { live_add(l.size()); }
+        p
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        LIVE.fetch_sub(l.size(), Ordering::Relaxed);
+        System.dealloc(p, l)
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+        let q = System.realloc(p, l, n);
+        if !q.is_null() {
+            LIVE.fetch_sub(l.size(), Ordering::Relaxed);
+            live_add(n);
+        }
+        q
+    }
+}
+fn live_add(n: usize) {
+    let now = LIVE.fetch_add(n, Ordering::Relaxed) + n;
+    PEAK.fetch_max(now, Ordering::Relaxed);
+}
+fn peak_reset() -> usize {
+    let now = LIVE.load(Ordering::Relaxed);
+    PEAK.store(now, Ordering::Relaxed);
+    now
+}
+#[global_allocator]
+static COUNTING: Counting = Counting;
 
 /// Run `f` and answer the breach sentence, or `no breach`.
 ///
@@ -189,6 +228,7 @@ fn main() {
         // D1484: every kind of failure is an Err the SDK returns; nothing
         // here catches a panic, so one that escaped would end the program.
         "isolated" => isolated_scenario(),
+        "memory-peak" => memory_peak_scenario(),
         "errors" => errors_scenario(&std::env::args().nth(2).unwrap()),
         "sink" => sink_scenario(),
         _ => caught(|| {
@@ -305,6 +345,65 @@ fn errors_scenario(root: &str) -> String {
         (a, s) => out.push(format!("not-reused({:?} {:?})", a.err(), s.err())),
     }
     out.join(" ")
+}
+
+/// D1633: THE PROJECTION'S PEAK, NOT ONLY WHAT IT KEEPS. The Go `memory`
+/// scenario weighs the heap a projection keeps; what it holds WHILE it runs
+/// is Rust's to weigh, because Go frees a dead local wherever it stops being
+/// read and Rust drops it at the end of its function (a kin `let` is no
+/// block). A named page takes the flow path, as the owner's report does.
+fn memory_peak_scenario() -> String {
+    let doc = |rows: usize| -> String {
+        let mut b = String::from(concat!(
+            "<!doctype html><html lang=\"en\"><head><title>t</title><style>\n",
+            ".cover { page: cover; break-after: page }\n",
+            "table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums }\n",
+            "th, td { padding: 1px 4px; border-bottom: 0.25pt solid #ccc; white-space: nowrap }\n",
+            "td.n { text-align: right } tr:nth-child(even) td { background: #f6f6f6 }\n",
+            "</style></head><body><div class=\"cover\">Annual report</div>"));
+        for r in 0..rows {
+            if r % 40 == 0 {
+                if r > 0 { b.push_str("</tbody></table>"); }
+                b.push_str(&format!("<h3>Ledger {}</h3><table><thead><tr><th>Account<th>Q1<th>Q2<th>Q3<th>Q4<th>Total</thead><tbody>", r / 40));
+            }
+            b.push_str(&format!("<tr><td>Account {}", r));
+            for c in 0..5 {
+                b.push_str(&format!("<td class=\"n\">{},{:03}.{:02}", (r * 7 + c) % 97, (r * 131 + c * 17) % 1000, (r + c) % 100));
+            }
+        }
+        b.push_str("</tbody></table></body></html>");
+        b
+    };
+    let run = |rows: usize| -> (i64, i64, i64) {
+        let mut c = nome_api::Config::new();
+        ok(c.setting("pdf-ua", "no"));
+        let e = nome_api::Engine::new(&c);
+        let mut d = ok(e.expand(&doc(rows)));
+        ok(d.resolve(&e));
+        let before = peak_reset();
+        let p = ok(e.project(&mut d, nome_api::Medium { inline: 794 * 64, first_room: 1123 * 64, next_room: 1123 * 64, mode: 0, dir: 0 }));
+        let peak = PEAK.load(Ordering::Relaxed) - before;
+        let kept = LIVE.load(Ordering::Relaxed) - before;
+        let boxes = p.boxes() as i64;
+        drop(p);
+        (peak as i64 - kept as i64, kept as i64, boxes)
+    };
+    let (ts, _, bs) = run(200);
+    let (tl, _, bl) = run(800);
+    if bl <= bs || tl <= ts { return format!("no growth: {} boxes {} bytes, then {} boxes {} bytes", bs, ts, bl, tl); }
+    // THE BUDGET, in the layout's own unit: the model is a row a box
+    // (`bm-stride` cells), and the flow holds two more whole copies of it
+    // at its peak (`fg-bands`' base and the frame's model) -- three rows.
+    // Everything else the rounds hold beyond what the projection keeps (the
+    // text cache's records, per-box scratch) gets half a row more. Main
+    // before D1633 held 4.4 rows (the named-page raw copy to the end, the
+    // tainted records beside their replacements); D1633 holds 3.3.
+    let row = nome::blocklayout::bm_stride() as i64 * 4;
+    let per = (tl - ts) / (bl - bs);
+    if per * 2 >= row * 7 {
+        return format!("heavy: the projection's peak holds {} bytes a box added beyond what it keeps, 3.5 model rows are {}", per, row * 7 / 2);
+    }
+    format!("lean: the projection's peak holds {} bytes a box added beyond what it keeps, under 3.5 model rows ({})", per, row * 7 / 2)
 }
 
 /// nome's entry points answer `Result`s (D1484); a harness raises the error as

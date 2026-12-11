@@ -1591,9 +1591,16 @@ internal static class Projloop {
         if ((flow == 1) && (tables > 0)) {
             Tablelayout.TlRawParts(model, boxes, rawdense);
         }
+        if (tables > 0) {
+            Tablelayout.TlDropEdges(boxes, model);
+        }
         if (flow == 1) {
             Flowpage.FgRawPacked(rawdense, Boxtree.BxCount(boxes), praw);
         }
+        // D1633: and given back here. A kin `let` is no Rust block: the
+        // whole copy was held to the end of the projection there (a model's
+        // worth at the peak, 62 MB of the 250-page stress input).
+        Port.CellsRelease(rawdense);
         Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
         if (broot >= 0) {
             Port.Cells pfixed = Port.NewCells();
@@ -1886,6 +1893,21 @@ internal static class Projloop {
         if (packText == 1) {
             Textpass.TpPackText(boxes, kids, nodes, t, rows, lens, imgs, model, faces, tc, tdata, tstat, lines, heights, texts, runs, uni, atomics, tlinks);
         }
+        // D1633 (B21 ST4): THE TEXT CACHE IS DONE WITH once the rounds settle
+        // and its records are packed: nothing below reads a record, a taint,
+        // the snapshot, the rows a round kept for the next or the line-metric
+        // memo. They were held to the end of the projection -- the margin
+        // boxes, the windows and the placements ran beside every paragraph's
+        // record (30% of the Go peak at 500 pages): their storage goes back.
+        Port.CellsRelease(tc);
+        Port.CellsRelease(tdata);
+        Port.CellsRelease(tdirty);
+        Port.CellsRelease(tsnap);
+        Port.CellsRelease(tkept);
+        Port.CellsRelease(tlmpost);
+        Port.CellsRelease(tlbpost);
+        Port.CellsRelease(trtexts);
+        Port.CellsRelease(tlmemo);
         // THE WINNER'S STATE, and the arenas are that round's (D1067).
         int won = Settle.SeRounds(history, width) - 1;
         int c = 0;

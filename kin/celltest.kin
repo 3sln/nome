@@ -11,7 +11,7 @@
 (ns nome.celltest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells]]
-            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set cells-fill
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set cells-fill cells-release
                                cells-append]]
             [kin.lang :refer [defn return let set while do comment + * <]]))
 
@@ -73,3 +73,15 @@
     (assert-eq (cells-append d c 3 1) 4 "the range's last cell")
     (assert-eq (cells-at d 3) 42 "is the source's, in order")
     (assert-eq (cells-append d c 0 0) 4 "an empty range reads nothing")))
+
+(deftest test-a-released-arena-is-empty-and-grows-again
+  (comment "D1633: `cells-release` empties an arena and gives its storage back")
+  (comment "(a dead arena of a long projection); it is still the caller's, and")
+  (comment "grows again from nothing as a fresh one does.")
+  (let [^Cells c (new-cells) ^:mut ^I32 i 0]
+    (while (< i 5000) (do (cells-push c i) (set i (+ i 1))))
+    (cells-release c)
+    (assert-eq (cells-len c) 0 "released, it is empty")
+    (cells-push c 9)
+    (assert-eq (cells-len c) 1 "and a push is one cell")
+    (assert-eq (cells-at c 0) 9 "the value pushed, not what it held")))

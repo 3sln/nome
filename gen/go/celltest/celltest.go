@@ -72,3 +72,20 @@ func TestAFillAndAnAppendAreTheirPushLoops(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(d, 3), 42, "is the source's, in order")
 	port.AssertEq(t, port.CellsAppend(d, c, 0, 0), 4, "an empty range reads nothing")
 }
+
+func TestAReleasedArenaIsEmptyAndGrowsAgain(t *testing.T) {
+	// D1633: `cells-release` empties an arena and gives its storage back
+	// (a dead arena of a long projection); it is still the caller's, and
+	// grows again from nothing as a fresh one does.
+	var c *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < 5000 {
+		port.CellsPush(c, i)
+		i += 1
+	}
+	port.CellsRelease(c)
+	port.AssertEq(t, port.CellsLen(c), 0, "released, it is empty")
+	port.CellsPush(c, 9)
+	port.AssertEq(t, port.CellsLen(c), 1, "and a push is one cell")
+	port.AssertEq(t, port.CellsAt(c, 0), 9, "the value pushed, not what it held")
+}

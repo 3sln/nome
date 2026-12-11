@@ -231,6 +231,57 @@ final class Tablelayout {
         }
         return 0;
     }
+    public static int tlDropEdges(Port.Cells boxes, Port.Cells model) {
+        // D1634 (B21 ST14 (b)): the collapsed-border edge records
+        // `te-build-objects` appended to the model are read only by
+        // `tl-cell-borders`, while `tl-prepare` and the named-page
+        // `tl-raw-parts` resolve each part's borders; paint builds its own per
+        // page (`tablepaint`, D1612) and `whole` again from the grid. Held in
+        // the model, they rode in every copy of it the rounds and emission
+        // make. They are its last cells, so the model is cut back to where
+        // the first starts, one cell kept past it so `td-base`'s bound (a
+        // record must end before the model does) answers every grid record
+        // as before, and each grid says it has none. Nothing is cut unless
+        // the records are exactly the model's tail. Answers the cells cut.
+        int n = Boxtree.bxCount(boxes);
+        int mlen = Port.cellsLen(model);
+        int b = 0;
+        int mark = mlen;
+        int top = 0;
+        int total = 0;
+        while (b < n) {
+            if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) && (Tabledata.tdBase(model, b) >= 0)) {
+                int ne = Tabledata.tdAt(model, b, Tabledata.tdNedges());
+                int at = Tabledata.tdAt(model, b, Tabledata.tdEdges());
+                if (ne > 0) {
+                    if (at < mark) {
+                        mark = at;
+                    }
+                    if ((at + ne) > top) {
+                        top = at + ne;
+                    }
+                    total += ne;
+                }
+            }
+            b += 1;
+        }
+        if ((total == 0) || ((top != mlen) || (total != (mlen - mark)))) {
+            return 0;
+        }
+        b = 0;
+        while (b < n) {
+            if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) && (Tabledata.tdBase(model, b) >= 0)) {
+                if (Tabledata.tdAt(model, b, Tabledata.tdNedges()) > 0) {
+                    Tabledata.tdSet(model, b, Tabledata.tdNedges(), 0);
+                    Tabledata.tdSet(model, b, Tabledata.tdEdges(), 0);
+                }
+            }
+            b += 1;
+        }
+        Port.cellsDrop(model, mark + 1);
+        Port.cellsSet(model, mark, 0);
+        return total - 1;
+    }
     public static int tlPrepare(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, int root, int vw, int vh, Port.Cells facts, Port.Cells model) {
         int count = Tablegrid.tgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
         int n = Boxtree.bxCount(boxes);

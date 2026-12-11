@@ -402,6 +402,61 @@ fn test_compacting_keeps_what_a_replay_writes() {
     crate::port::assert_eq(tc_at(tc, 1, tc_valid()), 0, "forgotten");
 }
 #[test]
+fn test_a_tainted_paragraph_s_record_gives_its_cells_to_the_next() {
+    // D1633: a pass's walk breaks every tainted paragraph again, so
+    // its record is dropped before the walk and compacting slides the
+    // live records down over it, in place: the new record takes the
+    // cells the old one gave back, and the records are never held twice.
+    // Box 1 is a paragraph (an in-flow inline child, box 3); box 2 has
+    // no children, so it is none, and a taint does not drop its record.
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let up: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dirty: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let td: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let atomics: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lns: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ct_tree(boxes, kids, up);
+    // Box 3 an inline box (outer `ot-inline`, 3); every box in flow.
+    crate::port::cells_set(boxes, (3 * 7) + 1, 3);
+    ct_fill(facts, 4 * af_stride(), 0);
+    crate::port::cells_set(facts, 3 * af_stride(), 1);
+    tc_band_index(bands, 4, ix, rl);
+    let s1: i32 = ct_record_one(tc, td, ts, bands, ix, rl, 1, 6000, 0);
+    let s2: i32 = ct_record_one(tc, td, ts, bands, ix, rl, 2, 0, 0);
+    crate::port::assert_eq(crate::port::cells_len(td), s1 + s2, "two records end to end, each with its head");
+    ct_fill(dirty, 4, 0);
+    crate::port::cells_set(dirty, 1, 1);
+    crate::port::cells_set(dirty, 2, 1);
+    crate::port::assert_eq(tc_drop_tainted(tc, ts, dirty, boxes, kids, facts, &mut crate::port::Cells::new(), 0, 4), 1, "box 1's record dropped; box 2 is tainted but no paragraph");
+    crate::port::assert_eq(tc_at(tc, 1, tc_valid()), 0, "box 1 has none now");
+    crate::port::assert_eq(tc_at(tc, 2, tc_valid()), 1, "box 2 keeps its own");
+    crate::port::assert_eq(tc_compact(tc, td, ts, 4), 1, "box 1's cells are garbage now");
+    crate::port::assert_eq(crate::port::cells_len(td), s2, "box 2's record alone, slid to the front");
+    ct_fill(texts, 4 * tx_stride(), 0);
+    ct_fill(lns, 8, 0);
+    ct_fill(intr, 8, 0);
+    ct_fill(lb, 4, -1);
+    tc_replay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb, &mut crate::port::Cells::new());
+    crate::port::assert_eq(crate::port::cells_len(runs), 5, "box 2's five run cells, read where it moved");
+    crate::port::assert_eq(crate::port::cells_at(heights, 1), 200, "and its heights");
+    let s3: i32 = ct_record_one(tc, td, ts, bands, ix, rl, 1, 6000, 0);
+    crate::port::assert_eq(crate::port::cells_len(td), s2 + s3, "box 1 broken again: its new record where its old one was given back");
+}
+#[test]
 fn test_a_replay_relocates_encoded_feature_metadata_with_its_run_segment() {
     let bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();

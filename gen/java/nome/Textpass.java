@@ -3952,11 +3952,16 @@ final class Textpass {
         }
         return end - at;
     }
+    public static int tcRecordSize(Port.Cells tc, int b) {
+        // Box `b`'s record's cells in `tdata`, its two-cell head included:
+        // what `live` counts for it.
+        return 2 + (((tcAt(tc, b, tcBandsLen()) + tcAt(tc, b, tcHeightsLen())) + (tcAt(tc, b, tcRunsLen()) + tcAt(tc, b, tcUniLen()))) + (((tcAt(tc, b, tcAtomicsLen()) + tcAt(tc, b, tcLinksLen())) + tcAt(tc, b, tcRectsLen())) + (tcAt(tc, b, tcTextsCount()) * (Dlbuild.txStride() + 1))));
+    }
     public static int tcRecord(Port.Cells tc, Port.Cells tdata, Port.Cells tstat, int b, int got, Port.Cells bands, Port.Cells ix, Port.Cells rowlist, Port.Cells heights, int h0, Port.Cells runs, int r0, Port.Cells uni, int u0, Port.Cells atomics, int a0, Port.Cells links, int l0, Port.Cells texts, Port.Cells wrote, Port.Cells lns, Port.Cells intr, Port.Cells lastBase, Port.Cells rects, int x0) {
         // Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0`,
         // `l0` and `x0`: its record appended to `tdata` and its row of `tc`
         // set. `rects` keeps rows only when it opens with the marker.
-        // Answers the record's size in cells.
+        // Answers the record's size in cells, its head included.
         int stride = tcStride();
         int w = Round.rdBandsStride();
         int start = Port.cellsLen(tdata);
@@ -3971,9 +3976,11 @@ final class Textpass {
         }
         // THE OLD RECORD'S CELLS ARE GARBAGE NOW: `live` loses them.
         if (tcAt(tc, b, tcValid()) == 1) {
-            int osize = ((tcAt(tc, b, tcBandsLen()) + tcAt(tc, b, tcHeightsLen())) + (tcAt(tc, b, tcRunsLen()) + tcAt(tc, b, tcUniLen()))) + (((tcAt(tc, b, tcAtomicsLen()) + tcAt(tc, b, tcLinksLen())) + tcAt(tc, b, tcRectsLen())) + (tcAt(tc, b, tcTextsCount()) * (Dlbuild.txStride() + 1)));
-            tcBump(tstat, tcStatLive(), 0 - osize);
+            tcBump(tstat, tcStatLive(), 0 - tcRecordSize(tc, b));
         }
+        // D1633: THE HEAD, so `tc-compact` can walk the records in place.
+        Port.cellsPush(tdata, b);
+        Port.cellsPush(tdata, 0);
         Port.cellsSet(tc, (b * stride) + tcBandsAt(), Port.cellsLen(tdata));
         while (k < many) {
             int r = Port.cellsAt(rowlist, first + k);
@@ -4021,6 +4028,7 @@ final class Textpass {
         Port.cellsSet(tc, (b * stride) + tcResult(), got);
         Port.cellsSet(tc, (b * stride) + tcValid(), 1);
         int size = Port.cellsLen(tdata) - start;
+        Port.cellsSet(tdata, start + 1, size - 2);
         tcBump(tstat, tcStatLive(), size);
         tcBump(tstat, tcStatBroken(), 1);
         return size;
@@ -4134,46 +4142,85 @@ final class Textpass {
         return 0;
     }
     public static int tcCompact(Port.Cells tc, Port.Cells tdata, Port.Cells tstat, int n) {
-        // Every live record copied out to the front, in box order, once
-        // the garbage is more than the records -- so `tdata` stays within
-        // twice what the paragraphs hold. Answers 1 when it compacted.
+        // Every live record slid down over the garbage before it, in place
+        // and in the order they lie, once the garbage is more than the
+        // records -- so `tdata` stays within twice what the paragraphs hold.
+        // A record is live when its box is one of `n`, valid, and its row
+        // names this record (a box broken again names its newest). Every
+        // segment start of its row moves by the slide: a record is one span.
+        // D1633: it copied the live records into a fresh arena and back, so
+        // the moment held them three times. Answers 1 when it compacted.
         if (Port.cellsLen(tstat) < 4) {
             return 0;
         }
         if (Port.cellsLen(tdata) <= ((2 * Port.cellsAt(tstat, tcStatLive())) + 4096)) {
             return 0;
         }
-        Port.Cells fresh = Port.newCells();
         int stride = tcStride();
-        int b = 0;
-        while (b < n) {
-            if (tcAt(tc, b, tcValid()) == 1) {
-                int row = b * stride;
-                int f = 0;
-                // THE SEVEN SEGMENTS, each `at` moved to `fresh`.
-                while (f < 7) {
-                    int af = tcBandsAt() + (f * 2);
-                    int from = Port.cellsAt(tc, row + af);
-                    int slen = Port.cellsAt(tc, (row + af) + 1);
-                    if (f == 6) {
-                        slen *= Dlbuild.txStride() + 1;
+        int tlen = Port.cellsLen(tdata);
+        int p = 0;
+        int w = 0;
+        while (p < tlen) {
+            int b = Port.cellsAt(tdata, p);
+            int span = Port.cellsAt(tdata, p + 1) + 2;
+            if (((b >= 0) && (b < n)) && ((tcAt(tc, b, tcValid()) == 1) && (tcAt(tc, b, tcBandsAt()) == (p + 2)))) {
+                if (w < p) {
+                    int row = b * stride;
+                    int by = w - p;
+                    int i = 0;
+                    int f = 0;
+                    while (i < span) {
+                        int v = Port.cellsAt(tdata, p + i);
+                        Port.cellsSet(tdata, w + i, v);
+                        i += 1;
                     }
-                    Port.cellsSet(tc, row + af, Port.cellsLen(fresh));
-                    tcCopy(tdata, from, from + slen, fresh);
-                    f += 1;
+                    // THE SEVEN SEGMENTS' STARTS, then the rectangles'.
+                    while (f < 7) {
+                        int af = row + (tcBandsAt() + (f * 2));
+                        int was = Port.cellsAt(tc, af);
+                        Port.cellsSet(tc, af, was + by);
+                        f += 1;
+                    }
+                    int xf = row + tcRectsAt();
+                    int xwas = Port.cellsAt(tc, xf);
+                    Port.cellsSet(tc, xf, xwas + by);
                 }
-                // AND THE INLINE RECTANGLES, kept after the seven.
-                int xfrom = Port.cellsAt(tc, row + tcRectsAt());
-                int xlen = Port.cellsAt(tc, row + tcRectsLen());
-                Port.cellsSet(tc, row + tcRectsAt(), Port.cellsLen(fresh));
-                tcCopy(tdata, xfrom, xfrom + xlen, fresh);
+                w += span;
+            }
+            p += span;
+        }
+        Port.cellsDrop(tdata, w);
+        Port.cellsSet(tstat, tcStatLive(), w);
+        return 1;
+    }
+    public static int tcDropTainted(Port.Cells tc, Port.Cells tstat, Port.Cells tdirty, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells lcmap, int clamps, int n) {
+        // D1633: the record of every box this pass's walk will break again
+        // -- tainted, a paragraph (`pa-context`), no line-clamp container's
+        // (those go through `tp-clamp-run`) -- is garbage already, so it is
+        // forgotten before the walk rather than when its new record is made,
+        // and `tc-compact` can give its cells to the new records: a round
+        // that breaks every paragraph again held the old records and the new
+        // ones together. The walk visits every box and breaks a tainted
+        // paragraph whether or not its record is valid (and a lifted job
+        // decides the same), so nothing else reads the difference; nothing
+        // in the pass writes what `pa-context` reads (`af-flow`). Only for a
+        // walk over every box with the cache kept. Answers how many.
+        int b = 0;
+        int dropped = 0;
+        int stride = tcStride();
+        while (b < n) {
+            if (((b < Port.cellsLen(tdirty)) && (Port.cellsAt(tdirty, b) == 1)) && (tcAt(tc, b, tcValid()) == 1)) {
+                if (Para.paContext(boxes, kids, facts, b) == 1) {
+                    if ((clamps == 0) || ((Lineclamp.lcStart(lcmap, b) < 0) && (Lineclamp.lcOwner(lcmap, b) < 0))) {
+                        tcBump(tstat, tcStatLive(), 0 - tcRecordSize(tc, b));
+                        Port.cellsSet(tc, (b * stride) + tcValid(), 0);
+                        dropped += 1;
+                    }
+                }
             }
             b += 1;
         }
-        Port.cellsDrop(tdata, 0);
-        tcCopy(fresh, 0, Port.cellsLen(fresh), tdata);
-        Port.cellsSet(tstat, tcStatLive(), Port.cellsLen(tdata));
-        return 1;
+        return dropped;
     }
     public static int tcTaintDown(Port.Cells boxes, Port.Cells kids, Port.Cells tdirty, Port.Cells down, int x) {
         // Box `x` and every box under it tainted; `down` marks a subtree
@@ -5471,6 +5518,11 @@ final class Textpass {
                 }
             }
             tcBandIndex(bands, n, bix, blist);
+            if ((faces).length > 0) {
+                if (tcDropTainted(tc, tstat, tdirty, boxes, kids, facts, lcmap, clamps, n) > 0) {
+                    tcCompact(tc, tdata, tstat, n);
+                }
+            }
         }
         // EVERY BOX'S USED CONTENT WIDTH, which a paragraph breaks to
         // (D865): the model holds the COMPUTED width.

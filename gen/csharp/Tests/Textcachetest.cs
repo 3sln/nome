@@ -400,6 +400,61 @@ public static class Textcachetest {
         Port.AssertEq(Textpass.TcAt(tc, 1, Textpass.TcValid()), 0, "forgotten");
     }
     [Xunit.Fact]
+    public static void TestATaintedParagraphSRecordGivesItsCellsToTheNext() {
+        // D1633: a pass's walk breaks every tainted paragraph again, so
+        // its record is dropped before the walk and compacting slides the
+        // live records down over it, in place: the new record takes the
+        // cells the old one gave back, and the records are never held twice.
+        // Box 1 is a paragraph (an in-flow inline child, box 3); box 2 has
+        // no children, so it is none, and a taint does not drop its record.
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells up = Port.NewCells();
+        Port.Cells facts = Port.NewCells();
+        Port.Cells dirty = Port.NewCells();
+        Port.Cells bands = Port.NewCells();
+        Port.Cells ix = Port.NewCells();
+        Port.Cells rl = Port.NewCells();
+        Port.Cells tc = Port.NewCells();
+        Port.Cells td = Port.NewCells();
+        Port.Cells ts = Port.NewCells();
+        Port.Cells heights = Port.NewCells();
+        Port.Cells runs = Port.NewCells();
+        Port.Cells uni = Port.NewCells();
+        Port.Cells atomics = Port.NewCells();
+        Port.Cells links = Port.NewCells();
+        Port.Cells texts = Port.NewCells();
+        Port.Cells lns = Port.NewCells();
+        Port.Cells intr = Port.NewCells();
+        Port.Cells lb = Port.NewCells();
+        CtTree(boxes, kids, up);
+        // Box 3 an inline box (outer `ot-inline`, 3); every box in flow.
+        Port.CellsSet(boxes, (3 * 7) + 1, 3);
+        CtFill(facts, 4 * Adjoin.AfStride(), 0);
+        Port.CellsSet(facts, 3 * Adjoin.AfStride(), 1);
+        Textpass.TcBandIndex(bands, 4, ix, rl);
+        int s1 = CtRecordOne(tc, td, ts, bands, ix, rl, 1, 6000, 0);
+        int s2 = CtRecordOne(tc, td, ts, bands, ix, rl, 2, 0, 0);
+        Port.AssertEq(Port.CellsLen(td), s1 + s2, "two records end to end, each with its head");
+        CtFill(dirty, 4, 0);
+        Port.CellsSet(dirty, 1, 1);
+        Port.CellsSet(dirty, 2, 1);
+        Port.AssertEq(Textpass.TcDropTainted(tc, ts, dirty, boxes, kids, facts, Port.NewCells(), 0, 4), 1, "box 1's record dropped; box 2 is tainted but no paragraph");
+        Port.AssertEq(Textpass.TcAt(tc, 1, Textpass.TcValid()), 0, "box 1 has none now");
+        Port.AssertEq(Textpass.TcAt(tc, 2, Textpass.TcValid()), 1, "box 2 keeps its own");
+        Port.AssertEq(Textpass.TcCompact(tc, td, ts, 4), 1, "box 1's cells are garbage now");
+        Port.AssertEq(Port.CellsLen(td), s2, "box 2's record alone, slid to the front");
+        CtFill(texts, 4 * Dlbuild.TxStride(), 0);
+        CtFill(lns, 8, 0);
+        CtFill(intr, 8, 0);
+        CtFill(lb, 4, -1);
+        Textpass.TcReplay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb, Port.NewCells());
+        Port.AssertEq(Port.CellsLen(runs), 5, "box 2's five run cells, read where it moved");
+        Port.AssertEq(Port.CellsAt(heights, 1), 200, "and its heights");
+        int s3 = CtRecordOne(tc, td, ts, bands, ix, rl, 1, 6000, 0);
+        Port.AssertEq(Port.CellsLen(td), s2 + s3, "box 1 broken again: its new record where its old one was given back");
+    }
+    [Xunit.Fact]
     public static void TestAReplayRelocatesEncodedFeatureMetadataWithItsRunSegment() {
         Port.Cells bands = Port.NewCells();
         Port.Cells ix = Port.NewCells();
