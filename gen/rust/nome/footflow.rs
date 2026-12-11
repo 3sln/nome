@@ -776,6 +776,33 @@ pub fn fl_fixed_ink(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     }
     return 0;
 }
+pub fn fl_geo_slots() -> i32 {
+    return 3;
+}
+pub(crate) fn fl_geo_find(keys: &mut crate::port::Cells, width: i32, height: i32, side: i32) -> i32 {
+    // The slot holding a geometry's model, or -1.
+    let mut i: i32 = 0;
+    while i < fl_geo_slots() {
+        if (crate::port::cells_at(keys, i * 4) == width) && ((crate::port::cells_at(keys, (i * 4) + 1) == height) && (crate::port::cells_at(keys, (i * 4) + 2) == side)) {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+pub(crate) fn fl_geo_swap(mut main: &mut crate::port::Cells, mut g0: &mut crate::port::Cells, mut g1: &mut crate::port::Cells, mut g2: &mut crate::port::Cells, slot: i32) -> i32 {
+    // Slot `slot`'s model and `main` exchanged.
+    if slot == 0 {
+        crate::port::cells_swap(main, g0);
+    }
+    if slot == 1 {
+        crate::port::cells_swap(main, g1);
+    }
+    if slot == 2 {
+        crate::port::cells_swap(main, g2);
+    }
+    return 0;
+}
 pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, cuts: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut noteout: &mut crate::port::Cells, mut arects: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut footer: &mut crate::port::Cells, mut flinks: &mut crate::port::Cells, mut fanchors: &mut crate::port::Cells, mut funi: &mut crate::port::Cells, raw: &mut crate::port::Cells, pcache: &mut crate::port::Cells, ptext: &[u8], pnames: &mut crate::port::Cells, pused: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, mut pframes: &mut crate::port::Cells, mut pbudget: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, track_intr: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, first_name: i32, force_reflow: i32, rel: i32, font: i32, vw: i32, vh: i32, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32, atomics: &mut crate::port::Cells, mut fcalled: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(frags, 0);
     crate::port::cells_drop(links, 0);
@@ -832,6 +859,11 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let mut model_width: i32 = -1;
     let mut model_height: i32 = -1;
     let mut capped: i32 = 0;
+    let geo0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let geo1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let geo2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let geokeys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut georr: i32 = 0;
     let mut model_side: i32 = -1;
     let mut accepted_side: i32 = -1;
     let main_facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -851,6 +883,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let mut nprev: i32 = 0;
     let n: i32 = fn_record_count(records);
     fl_index(records, 7, bx_count(boxes), note_heads, note_next);
+    crate::port::cells_fill(geokeys, fl_geo_slots() * 4, -1);
     crate::port::cells_fill(called, n, -1);
     crate::port::cells_fill(call_ends, n, -1);
     crate::port::cells_fill(costs, n, 0);
@@ -920,12 +953,31 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
             }
         }
         if done == 0 {
+            // D1654: a geometry laid out before is swapped back in.
             if ((pw != model_width) || (ph != model_height)) || (side != model_side) {
-                fg_layout_model(raw, model, boxes, kids, facts, track_intr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, main_model);
+                let slot: i32 = fl_geo_find(geokeys, pw, ph, side);
+                let mut into: i32 = slot;
+                if slot < 0 {
+                    into = georr;
+                    georr += 1;
+                    if georr >= fl_geo_slots() {
+                        georr = 0;
+                    }
+                }
+                fl_geo_swap(main_model, geo0, geo1, geo2, into);
+                let kept: i32 = crate::port::cells_at(geokeys, (into * 4) + 3);
+                crate::port::cells_set(geokeys, into * 4, model_width);
+                crate::port::cells_set(geokeys, (into * 4) + 1, model_height);
+                crate::port::cells_set(geokeys, (into * 4) + 2, model_side);
+                crate::port::cells_set(geokeys, (into * 4) + 3, capped);
+                capped = kept;
+                if slot < 0 {
+                    fg_layout_model(raw, model, boxes, kids, facts, track_intr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, main_model);
+                    capped = rd_margins_safe_count(main_model, bx_count(boxes));
+                }
                 model_width = pw;
                 model_height = ph;
                 model_side = side;
-                capped = rd_margins_safe_count(main_model, bx_count(boxes));
             }
             if (tracks > 0) || (((pw != accepted_width) || (ph != accepted_height)) || (side != accepted_side)) {
                 transformed = 1;

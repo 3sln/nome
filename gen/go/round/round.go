@@ -7527,6 +7527,83 @@ func rdParentFrag(frags *port.Cells, links *port.Cells, f int32) int32 {
 	return -1
 }
 
+func RdPixEnsure(frags *port.Cells, links *port.Cells, pix *port.Cells) int32 {
+	// Index every fragment `pix` has not yet: answers the count.
+	var n int32 = fragment.FrCount(frags)
+	if port.CellsLen(pix) == 0 {
+		port.CellsPush(pix, 0)
+	}
+	if n < port.CellsAt(pix, 0) {
+		port.CellsDrop(pix, 1)
+		port.CellsSet(pix, 0, 0)
+	}
+	var built int32 = port.CellsAt(pix, 0)
+	var g int32 = built
+	for g < n {
+		port.CellsPush(pix, -1)
+		g += 1
+	}
+	g = built
+	for g < n {
+		var count int32 = fragment.FrAt(frags, g, fragment.FfCount())
+		var k int32 = 0
+		for k < count {
+			var c int32 = fragment.FrChild(frags, links, g, k)
+			if (c >= 0) && (c < n) {
+				if port.CellsAt(pix, c+1) < 0 {
+					port.CellsSet(pix, c+1, g)
+				}
+			}
+			k += 1
+		}
+		g += 1
+	}
+	port.CellsSet(pix, 0, n)
+	return n
+}
+
+func RdParentIx(frags *port.Cells, links *port.Cells, pix *port.Cells, f int32) int32 {
+	// `rd-parent-frag`'s answer from the index (above).
+	if (f < 0) || (f >= fragment.FrCount(frags)) {
+		return rdParentFrag(frags, links, f)
+	}
+	RdPixEnsure(frags, links, pix)
+	return port.CellsAt(pix, f+1)
+}
+
+func RdFirstIx(frags *port.Cells, fix *port.Cells, box int32) int32 {
+	// `fr-first-of`'s answer from the index (above).
+	if box < 0 {
+		return fragment.FrFirstOf(frags, box)
+	}
+	var n int32 = fragment.FrCount(frags)
+	if port.CellsLen(fix) == 0 {
+		port.CellsPush(fix, 0)
+	}
+	if n < port.CellsAt(fix, 0) {
+		port.CellsDrop(fix, 1)
+		port.CellsSet(fix, 0, 0)
+	}
+	var g int32 = port.CellsAt(fix, 0)
+	for g < n {
+		var b int32 = fragment.FrAt(frags, g, fragment.FfBox())
+		if (b >= 0) && (fragment.FrAt(frags, g, fragment.FfBreak()) >= fragment.FrComplete()) {
+			for port.CellsLen(fix) <= (b + 1) {
+				port.CellsPush(fix, -1)
+			}
+			if port.CellsAt(fix, b+1) < 0 {
+				port.CellsSet(fix, b+1, g)
+			}
+		}
+		g += 1
+	}
+	port.CellsSet(fix, 0, n)
+	if (box + 1) >= port.CellsLen(fix) {
+		return -1
+	}
+	return port.CellsAt(fix, box+1)
+}
+
 func rdSlotOf(frags *port.Cells, links *port.Cells, g int32, f int32) int32 {
 	// Which child of `g` the fragment `f` is.
 	var count int32 = fragment.FrAt(frags, g, fragment.FfCount())
@@ -7567,6 +7644,29 @@ func rdCarry(frags *port.Cells, links *port.Cells, f int32, top int32, block int
 	return sum
 }
 
+func rdCarryIx(frags *port.Cells, links *port.Cells, pix *port.Cells, f int32, top int32, block int32) int32 {
+	// `rd-carry` with the parent index (D1655).
+	var at int32 = f
+	var sum int32 = 0
+	for at >= 0 {
+		if at == top {
+			return sum
+		}
+		var g int32 = RdParentIx(frags, links, pix, at)
+		if g < 0 {
+			return sum
+		}
+		var k int32 = rdSlotOf(frags, links, g, at)
+		if block == 1 {
+			sum += fragment.FrChildBlock(frags, links, g, k)
+		} else {
+			sum += fragment.FrChildInline(frags, links, g, k)
+		}
+		at = RdParentIx(frags, links, pix, at)
+	}
+	return sum
+}
+
 func rdFrameInline(frags *port.Cells, links *port.Cells, f int32, top int32) int32 {
 	// The inline size of the fragment `rd-carry` carries `f` up to:
 	// `top`, or for -1 the root of `f`'s tree -- its page fragment.
@@ -7578,6 +7678,20 @@ func rdFrameInline(frags *port.Cells, links *port.Cells, f int32, top int32) int
 	for up >= 0 {
 		at = up
 		up = rdParentFrag(frags, links, at)
+	}
+	return fragment.FrAt(frags, at, fragment.FfInlineSize())
+}
+
+func rdFrameInlineIx(frags *port.Cells, links *port.Cells, pix *port.Cells, f int32, top int32) int32 {
+	// `rd-frame-inline` with the parent index (D1655).
+	if top >= 0 {
+		return fragment.FrAt(frags, top, fragment.FfInlineSize())
+	}
+	var at int32 = f
+	var up int32 = RdParentIx(frags, links, pix, f)
+	for up >= 0 {
+		at = up
+		up = RdParentIx(frags, links, pix, at)
 	}
 	return fragment.FrAt(frags, at, fragment.FfInlineSize())
 }
@@ -7776,7 +7890,7 @@ func rdStaticEdgeSole(frags *port.Cells, links *port.Cells, model *port.Cells, l
 	return rdStaticEdge(frags, links, model, lines, heights, fp, box)
 }
 
-func rdStaticParent(frags *port.Cells, model *port.Cells, parents *port.Cells, posn *port.Cells, box int32) int32 {
+func rdStaticParent(frags *port.Cells, fix *port.Cells, model *port.Cells, parents *port.Cells, posn *port.Cells, box int32) int32 {
 	parentsV := parents.V
 	// The box whose fragment `box`'s static position is read in: its
 	// parent, or -- for a box its paragraph anchored on a line
@@ -7800,7 +7914,7 @@ func rdStaticParent(frags *port.Cells, model *port.Cells, parents *port.Cells, p
 	var p int32 = own
 	var steps int32 = 0
 	for ((p >= 0) && (p < n)) && (steps < n) {
-		if fragment.FrFirstOf(frags, p) >= 0 {
+		if RdFirstIx(frags, fix, p) >= 0 {
 			return p
 		}
 		if p == cb {
@@ -7828,13 +7942,15 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 	// the row already held.
 	positioned.PoParents(boxes, kids, parents)
 	var n int32 = RdFxCount(rows)
+	var pix *port.Cells = port.NewCells()
+	var fix *port.Cells = port.NewCells()
 	var i int32 = 0
 	var filled int32 = 0
 	for i < n {
 		var box int32 = RdFxAt(rows, i, RdFxBox())
-		var parent int32 = rdStaticParent(frags, model, parents, posn, box)
+		var parent int32 = rdStaticParent(frags, fix, model, parents, posn, box)
 		if parent >= 0 {
-			var fp int32 = fragment.FrFirstOf(frags, parent)
+			var fp int32 = RdFirstIx(frags, fix, parent)
 			if fp >= 0 {
 				var cb int32 = -1
 				var top int32 = -1
@@ -7849,7 +7965,7 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 					cb = positioned.PoContainer(parents, posn, box)
 				}
 				if cb >= 0 {
-					top = fragment.FrFirstOf(frags, cb)
+					top = RdFirstIx(frags, fix, cb)
 				}
 				// D1557: A FLEX OR GRID CONTAINER'S CHILD is its sole
 				// item: at the content edge, not past the item before it,
@@ -7873,16 +7989,16 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 				// frame's size less the parent's line-left offset in it
 				// less the parent's own size. Nought when the parent IS
 				// the containing block, which is every case before D1007.
-				var carried int32 = rdCarry(frags, links, fp, top, 0)
+				var carried int32 = rdCarryIx(frags, links, pix, fp, top, 0)
 				var prtl int32 = adjoin.AfAt(facts, parent, adjoin.AfDir())
 				if prtl != wm.WmLtr() {
-					var frame int32 = rdFrameInline(frags, links, fp, top)
+					var frame int32 = rdFrameInlineIx(frags, links, pix, fp, top)
 					var pw int32 = fragment.FrAt(frags, fp, fragment.FfInlineSize())
 					si += (frame - carried) - pw
 				} else {
 					si += carried
 				}
-				sb += rdCarry(frags, links, fp, top, 1)
+				sb += rdCarryIx(frags, links, pix, fp, top, 1)
 				if top >= 0 {
 					// THE BORDER ON THE SIDE THE LADDER MEASURES FROM:
 					// the containing block's own inline-start one when
@@ -7928,7 +8044,7 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 					var is int32 = wm.WmPhysical(wm.LgInlineStart(), fm, pdir)
 					var pbs int32 = wm.WmPhysical(wm.LgBlockStart(), mode, wm.WmLtr())
 					if wm.WmVertical(fm) != wm.WmVertical(mode) {
-						hi = (rdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + rdCarry(frags, links, fp, top, 1)) - blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
+						hi = (rdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + rdCarryIx(frags, links, pix, fp, top, 1)) - blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
 						hb = si
 						turned = 1
 						hd = wm.WmLtr()
@@ -7936,7 +8052,7 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 							hd = wm.WmRtl()
 						}
 						if is != pbs {
-							var cf int32 = fragment.FrFirstOf(frags, cb)
+							var cf int32 = RdFirstIx(frags, fix, cb)
 							var ext int32 = geom.GmHeight(fragment.FrAt(frags, cf, fragment.FfInlineSize()), fragment.FrAt(frags, cf, fragment.FfBlockSize()), fragment.FrAt(frags, cf, fragment.FfMode()))
 							if wm.WmVertical(mode) != 0 {
 								ext = geom.GmWidth(fragment.FrAt(frags, cf, fragment.FfInlineSize()), fragment.FrAt(frags, cf, fragment.FfBlockSize()), fragment.FrAt(frags, cf, fragment.FfMode()))
@@ -7961,14 +8077,14 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 				if ((cb < 0) && (fr >= 0)) && (turned == 0) {
 					var vfm int32 = blocklayout.BmOrthoMode(model, fr)
 					if ((wm.WmVertical(mode) == 0) && (wm.WmVertical(vfm) != 0)) && (adjoin.AfAt(facts, parent, adjoin.AfDir()) == wm.WmLtr()) {
-						var frf int32 = fragment.FrFirstOf(frags, fr)
+						var frf int32 = RdFirstIx(frags, fix, fr)
 						if frf >= 0 {
-							var fib int32 = RdStaticIn(frags, links, model, lines, heights, fp, box, 0) + rdCarry(frags, links, fp, frf, 0)
-							var fbb int32 = rdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + rdCarry(frags, links, fp, frf, 1)
-							var fx int32 = rdCarry(frags, links, frf, -1, 0)
-							var fy int32 = rdCarry(frags, links, frf, -1, 1)
+							var fib int32 = RdStaticIn(frags, links, model, lines, heights, fp, box, 0) + rdCarryIx(frags, links, pix, fp, frf, 0)
+							var fbb int32 = rdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + rdCarryIx(frags, links, pix, fp, frf, 1)
+							var fx int32 = rdCarryIx(frags, links, pix, frf, -1, 0)
+							var fy int32 = rdCarryIx(frags, links, pix, frf, -1, 1)
 							var fw int32 = geom.GmWidth(fragment.FrAt(frags, frf, fragment.FfInlineSize()), fragment.FrAt(frags, frf, fragment.FfBlockSize()), fragment.FrAt(frags, frf, fragment.FfMode()))
-							var pw int32 = rdFrameInline(frags, links, frf, -1)
+							var pw int32 = rdFrameInlineIx(frags, links, pix, frf, -1)
 							hb = fy + fib
 							turned = 1
 							if wm.WmPhysical(wm.LgBlockStart(), vfm, wm.WmLtr()) == wm.WmPhysical(wm.LgInlineStart(), mode, wm.WmLtr()) {
@@ -8295,7 +8411,7 @@ func rdAbsPage(placed *port.Cells, state *port.Cells, cb int32) int32 {
 	return 0
 }
 
-func rdCbOrigin(frags *port.Cells, links *port.Cells, model *port.Cells, facts *port.Cells, placed *port.Cells, cb int32, block int32) int32 {
+func rdCbOrigin(frags *port.Cells, links *port.Cells, pix *port.Cells, fix *port.Cells, model *port.Cells, facts *port.Cells, placed *port.Cells, cb int32, block int32) int32 {
 	// Where a containing block's padding box starts in its page area,
 	// logically: its first fragment carried up the fragment tree, plus
 	// its border. A containing block that is itself out of flow is the
@@ -8317,18 +8433,18 @@ func rdCbOrigin(frags *port.Cells, links *port.Cells, model *port.Cells, facts *
 	if cb < 0 {
 		return 0
 	}
-	var f int32 = fragment.FrFirstOf(frags, cb)
+	var f int32 = RdFirstIx(frags, fix, cb)
 	if f < 0 {
 		return 0
 	}
-	var at int32 = rdCarry(frags, links, f, -1, block)
+	var at int32 = rdCarryIx(frags, links, pix, f, -1, block)
 	var edge int32 = blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart())
 	if block == 1 {
 		edge = blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
 	} else if adjoin.AfAt(facts, cb, adjoin.AfDir()) != wm.WmLtr() {
 		edge = blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineEnd())
 	}
-	if rdParentFrag(frags, links, f) < 0 {
+	if RdParentIx(frags, links, pix, f) < 0 {
 		var n int32 = RdFpCount(placed)
 		var i int32 = 0
 		for i < n {
@@ -8343,6 +8459,80 @@ func rdCbOrigin(frags *port.Cells, links *port.Cells, model *port.Cells, facts *
 		}
 	}
 	return at + edge
+}
+
+func RdFlowChain(flow *port.Cells, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	var n int32 = RdFpCount(flow)
+	var nb int32 = 0
+	var r int32 = 0
+	for r < n {
+		var b int32 = RdFpAt(flow, r, RdFpBox())
+		if b >= nb {
+			nb = b + 1
+		}
+		r += 1
+	}
+	port.CellsPush(out, nb)
+	port.CellsFill(out, nb+n, -1)
+	r = n - 1
+	for r >= 0 {
+		var rb int32 = RdFpAt(flow, r, RdFpBox())
+		if rb >= 0 {
+			port.CellsSet(out, (1+nb)+r, port.CellsAt(out, 1+rb))
+			port.CellsSet(out, 1+rb, r)
+		}
+		r -= 1
+	}
+	return nb
+}
+
+func RdFchHead(fch *port.Cells, box int32) int32 {
+	fchV := fch.V
+	// `box`'s first flow row, or -1.
+	if (box < 0) || (box >= fchV[0]) {
+		return -1
+	}
+	return fchV[1+box]
+}
+
+func RdFchNext(fch *port.Cells, row int32) int32 {
+	fchV := fch.V
+	// The next flow row of the same box, or -1.
+	return fchV[(1+fchV[0])+row]
+}
+
+func RdFirstRowIx(placed *port.Cells, plx *port.Cells, box int32) int32 {
+	// `rd-first-placement`'s answer from the index (above).
+	if box < 0 {
+		return RdFirstPlacement(placed, box)
+	}
+	var n int32 = RdFpCount(placed)
+	if port.CellsLen(plx) == 0 {
+		port.CellsPush(plx, 0)
+	}
+	if n < port.CellsAt(plx, 0) {
+		port.CellsDrop(plx, 1)
+		port.CellsSet(plx, 0, 0)
+	}
+	var r int32 = port.CellsAt(plx, 0)
+	for r < n {
+		var b int32 = RdFpAt(placed, r, RdFpBox())
+		if b >= 0 {
+			for port.CellsLen(plx) <= (b + 1) {
+				port.CellsPush(plx, -1)
+			}
+			if port.CellsAt(plx, b+1) < 0 {
+				port.CellsSet(plx, b+1, r)
+			}
+		}
+		r += 1
+	}
+	port.CellsSet(plx, 0, n)
+	if (box + 1) >= port.CellsLen(plx) {
+		return -1
+	}
+	return port.CellsAt(plx, box+1)
 }
 
 func rdFpCopy(frags *port.Cells, flow *port.Cells, row int32) int32 {
@@ -8366,17 +8556,16 @@ func rdFpCopy(frags *port.Cells, flow *port.Cells, row int32) int32 {
 	return 0
 }
 
-func rdAbsTall(frags *port.Cells, model *port.Cells, flow *port.Cells, cb int32, tall int32) int32 {
+func rdAbsTall(frags *port.Cells, model *port.Cells, flow *port.Cells, fch *port.Cells, cb int32, tall int32) int32 {
 	// The containing block's padding-box block size over EVERY
 	// fragment the flow placed, or `tall` for one fragment or none.
 	if cb < 0 {
 		return tall
 	}
-	var n int32 = RdFpCount(flow)
 	var seen int32 = 0
 	var sum int32 = 0
-	var i int32 = 0
-	for i < n {
+	var i int32 = RdFchHead(fch, cb)
+	for i >= 0 {
 		if RdFpAt(flow, i, RdFpBox()) == cb {
 			if rdFpCopy(frags, flow, i) == 0 {
 				var f int32 = RdFpAt(flow, i, RdFpFrag())
@@ -8384,7 +8573,7 @@ func rdAbsTall(frags *port.Cells, model *port.Cells, flow *port.Cells, cb int32,
 				sum += fragment.FrAt(frags, f, fragment.FfBlockSize())
 			}
 		}
-		i += 1
+		i = RdFchNext(fch, i)
 	}
 	if seen < 2 {
 		return tall
@@ -8444,7 +8633,7 @@ func rdPlShiftInline(placed *port.Cells, row int32, mode int32, dx int32) int32 
 	return 0
 }
 
-func rdAbsMove(frags *port.Cells, links *port.Cells, model *port.Cells, flow *port.Cells, placed *port.Cells, row int32, cb int32, ob int32, mode int32, pw int32) int32 {
+func rdAbsMove(frags *port.Cells, links *port.Cells, pix *port.Cells, model *port.Cells, flow *port.Cells, fch *port.Cells, placed *port.Cells, row int32, cb int32, ob int32, mode int32, pw int32) int32 {
 	placedV := placed.V
 	// Move placement `row` to the fragment of `cb` its block offset
 	// falls in: the offset from the first fragment's padding top is
@@ -8465,7 +8654,6 @@ func rdAbsMove(frags *port.Cells, links *port.Cells, model *port.Cells, flow *po
 	if cb < 0 {
 		return 0
 	}
-	var n int32 = RdFpCount(flow)
 	var off int32 = rdPlBlock(frags, placed, row, mode, pw) - ob
 	var c int32 = 0
 	var seen int32 = 0
@@ -8474,19 +8662,19 @@ func rdAbsMove(frags *port.Cells, links *port.Cells, model *port.Cells, flow *po
 	var lc int32 = 0
 	var x0 int32 = 0
 	var lx int32 = 0
-	var i int32 = 0
-	for i < n {
+	var i int32 = RdFchHead(fch, cb)
+	for i >= 0 {
 		if (RdFpAt(flow, i, RdFpBox()) == cb) && (rdFpCopy(frags, flow, i) == 0) {
 			var f int32 = RdFpAt(flow, i, RdFpFrag())
 			var size int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
-			var fx int32 = rdCarry(frags, links, f, -1, 0)
+			var fx int32 = rdCarryIx(frags, links, pix, f, -1, 0)
 			var ext int32 = size
 			var origin int32 = ob
 			if seen == 0 {
 				ext = size - blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
 				x0 = fx
 			} else {
-				origin = rdCarry(frags, links, f, -1, 1)
+				origin = rdCarryIx(frags, links, pix, f, -1, 1)
 			}
 			if off < (c + ext) {
 				if seen == 0 {
@@ -8504,7 +8692,7 @@ func rdAbsMove(frags *port.Cells, links *port.Cells, model *port.Cells, flow *po
 			seen += 1
 			c += ext
 		}
-		i += 1
+		i = RdFchNext(fch, i)
 	}
 	if seen < 2 {
 		return 0
@@ -8537,10 +8725,12 @@ func rdIcbRow(boxes *port.Cells, icb *port.Cells, cb int32) int32 {
 	return -1
 }
 
-func RdAbsoluteRange(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, state *port.Cells, flow *port.Cells, icb *port.Cells, avail int32, room int32, mode int32, dir int32, from int32, upto int32) int32 {
+func RdAbsoluteRange(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, pix *port.Cells, fix *port.Cells, fch *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, state *port.Cells, flow *port.Cells, icb *port.Cells, avail int32, room int32, mode int32, dir int32, from int32, upto int32) int32 {
 	icbV := icb.V
 	// `rd-absolute`'s rows `from` to `upto`, appended to `placed` in
-	// row order (BG1b, D1637); `parents` is `po-parents`' index.
+	// row order (BG1b, D1637); `parents` is `po-parents`' index, `pix`
+	// the fragments' parent index (`rd-pix-ensure`, D1655), `fch` the
+	// flow's rows by box (`rd-flow-chain`).
 	var i int32 = from
 	for i < upto {
 		var box int32 = RdFxAt(abs, i, RdFxBox())
@@ -8552,11 +8742,11 @@ func RdAbsoluteRange(frags *port.Cells, links *port.Cells, results *port.Cells, 
 		// 5.3.1, `nome.lineclamp`).
 		if blocklayout.BmClamped(model, box) == 0 {
 			if cb >= 0 {
-				var frag int32 = fragment.FrFirstOf(frags, cb)
+				var frag int32 = RdFirstIx(frags, fix, cb)
 				if frag >= 0 {
 					wide = positioned.PoCbInline(frags, model, frag)
 					var firstTall int32 = positioned.PoCbBlock(frags, model, frag)
-					tall = rdAbsTall(frags, model, flow, cb, firstTall)
+					tall = rdAbsTall(frags, model, flow, fch, cb, firstTall)
 				}
 			}
 			// AND THE PAGE IS BOUND FIRST, because Rust refuses two
@@ -8570,8 +8760,8 @@ func RdAbsoluteRange(frags *port.Cells, links *port.Cells, results *port.Cells, 
 			// area's corner, so every absolute box sat as if its
 			// containing block were at the top of the page.
 			var page int32 = rdAbsPage(placed, state, cb)
-			var oi int32 = rdCbOrigin(frags, links, model, facts, placed, cb, 0)
-			var ob int32 = rdCbOrigin(frags, links, model, facts, placed, cb, 1)
+			var oi int32 = rdCbOrigin(frags, links, pix, fix, model, facts, placed, cb, 0)
+			var ob int32 = rdCbOrigin(frags, links, pix, fix, model, facts, placed, cb, 1)
 			var irow int32 = rdIcbRow(boxes, icb, cb)
 			// D1447: AN INLINE CONTAINING BLOCK has no fragment, and
 			// `ir-cb-rects` made its rectangle from its line pieces
@@ -8590,8 +8780,8 @@ func RdAbsoluteRange(frags *port.Cells, links *port.Cells, results *port.Cells, 
 			// `rd-abs-page` found no page: its flow placement is both.
 			if (irow < 0) && (cb >= 0) {
 				if boxtree.BxAt(boxes, cb, boxtree.BfOuter()) == display.OtInline() {
-					var cf int32 = fragment.FrFirstOf(frags, cb)
-					if (cf >= 0) && (rdParentFrag(frags, links, cf) < 0) {
+					var cf int32 = RdFirstIx(frags, fix, cb)
+					if (cf >= 0) && (RdParentIx(frags, links, pix, cf) < 0) {
 						if RdFirstPlacement(placed, cb) < 0 {
 							var frow int32 = RdFirstPlacement(flow, cb)
 							if frow >= 0 {
@@ -8614,7 +8804,7 @@ func RdAbsoluteRange(frags *port.Cells, links *port.Cells, results *port.Cells, 
 			}
 			rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob, avail, room)
 			var last int32 = RdFpCount(placed) - 1
-			rdAbsMove(frags, links, model, flow, placed, last, cb, ob, mode, geom.GmWidth(avail, room, mode))
+			rdAbsMove(frags, links, pix, model, flow, fch, placed, last, cb, ob, mode, geom.GmWidth(avail, room, mode))
 		}
 		i += 1
 	}
@@ -8632,7 +8822,9 @@ func RdAbsolute(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	port.CellsDrop(placed, 0)
 	positioned.PoParents(boxes, kids, parents)
 	var n int32 = RdFxCount(abs)
-	return RdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, 0, n)
+	var fch *port.Cells = port.NewCells()
+	RdFlowChain(flow, fch)
+	return RdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, port.NewCells(), port.NewCells(), fch, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, 0, n)
 }
 
 func RdOofSource(state *port.Cells, nbx int32, pages int32, src *port.Cells) int32 {
@@ -8747,11 +8939,15 @@ func RdAbsolutePaged(frags *port.Cells, links *port.Cells, results *port.Cells, 
 	port.CellsDrop(placed, 0)
 	positioned.PoParents(boxes, kids, parents)
 	var deps *port.Cells = port.NewCells()
+	var pix *port.Cells = port.NewCells()
+	var fix *port.Cells = port.NewCells()
+	var fch *port.Cells = port.NewCells()
 	var n int32 = RdFxCount(abs)
 	var run int32 = 0
 	var i int32 = 0
 	var at int32 = 0
 	var r int32 = 0
+	RdFlowChain(flow, fch)
 	RdAbsDeps(boxes, state, flow, abs, posn, parents, pages, deps, depof)
 	// The running maximum, in place.
 	for i < n {
@@ -8767,7 +8963,7 @@ func RdAbsolutePaged(frags *port.Cells, links *port.Cells, results *port.Cells, 
 			upto += 1
 		}
 		if upto > at {
-			RdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, at, upto)
+			RdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, pix, fix, fch, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, at, upto)
 		}
 		at = upto
 		r += 1
@@ -8973,7 +9169,7 @@ func rdAbsCbLim(abs *port.Cells, lims *port.Cells, cb int32) int32 {
 	return -1
 }
 
-func rdAbsInflow(frags *port.Cells, links *port.Cells, model *port.Cells, parents *port.Cells, oclip *port.Cells, state *port.Cells, flow *port.Cells, box int32, cb int32) int32 {
+func rdAbsInflow(frags *port.Cells, links *port.Cells, pix *port.Cells, fix *port.Cells, fch *port.Cells, model *port.Cells, parents *port.Cells, oclip *port.Cells, state *port.Cells, flow *port.Cells, box int32, cb int32) int32 {
 	parentsV := parents.V
 	// D1493: 1 when containing block `cb` is IN THE FLOW, its
 	// fragments the pages' only -- a box of the flow's pages (`state`),
@@ -8991,21 +9187,20 @@ func rdAbsInflow(frags *port.Cells, links *port.Cells, model *port.Cells, parent
 	if RdPageOf(state, cb) < 0 {
 		return 0
 	}
-	var cf int32 = fragment.FrFirstOf(frags, cb)
+	var cf int32 = RdFirstIx(frags, fix, cb)
 	if cf < 0 {
 		return 0
 	}
-	if rdParentFrag(frags, links, cf) < 0 {
+	if RdParentIx(frags, links, pix, cf) < 0 {
 		return 0
 	}
-	var nf int32 = RdFpCount(flow)
 	var seen int32 = 0
-	var r int32 = 0
-	for r < nf {
+	var r int32 = RdFchHead(fch, cb)
+	for r >= 0 {
 		if RdFpAt(flow, r, RdFpBox()) == cb {
 			seen += 1
 		}
-		r += 1
+		r = RdFchNext(fch, r)
 	}
 	if seen < 1 {
 		return 0
@@ -9078,12 +9273,17 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	// tall (`rd-abs-tall`); a box nested in it goes on with it.
 	positioned.PoParents(boxes, kids, parents)
 	var n int32 = RdFxCount(abs)
+	var pix *port.Cells = port.NewCells()
+	var fix *port.Cells = port.NewCells()
+	var fch *port.Cells = port.NewCells()
+	var plx *port.Cells = port.NewCells()
 	var rows int32 = RdFpCount(placed)
 	var nest *port.Cells = port.NewCells()
 	var lims *port.Cells = port.NewCells()
 	var need int32 = 0
 	var j int32 = 0
 	var i int32 = 0
+	RdFlowChain(flow, fch)
 	for j < n {
 		var jbox int32 = RdFxAt(abs, j, RdFxBox())
 		var jcb int32 = positioned.PoContainer(parents, posn, jbox)
@@ -9093,21 +9293,21 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		var jnest int32 = 0
 		var jlim int32 = -1
 		if jcb >= 0 {
-			var crow int32 = RdFirstPlacement(placed, jcb)
-			var cf int32 = fragment.FrFirstOf(frags, jcb)
+			var crow int32 = RdFirstRowIx(placed, plx, jcb)
+			var cf int32 = RdFirstIx(frags, fix, jcb)
 			if (((crow >= 0) && (crow < rows)) && (cf >= 0)) && (rdAbsUnclipped(parents, posn, abs, oclip, nest, jbox, jcb) == 1) {
 				jnest = 1
 				jlim = rdAbsCbLim(abs, lims, jcb)
-				joi = rdCbOrigin(frags, links, model, facts, placed, jcb, 0)
+				joi = rdCbOrigin(frags, links, pix, fix, model, facts, placed, jcb, 0)
 				jw = positioned.PoCbInline(frags, model, cf)
 				jh = positioned.PoCbBlock(frags, model, cf)
-			} else if (crow < 0) && (rdAbsInflow(frags, links, model, parents, oclip, state, flow, jbox, jcb) == 1) {
+			} else if (crow < 0) && (rdAbsInflow(frags, links, pix, fix, fch, model, parents, oclip, state, flow, jbox, jcb) == 1) {
 				jnest = 1
 				jlim = rdAbsClipLast(parents, oclip, flow, jbox)
-				joi = rdCbOrigin(frags, links, model, facts, placed, jcb, 0)
+				joi = rdCbOrigin(frags, links, pix, fix, model, facts, placed, jcb, 0)
 				jw = positioned.PoCbInline(frags, model, cf)
 				var firstJh int32 = positioned.PoCbBlock(frags, model, cf)
-				jh = rdAbsTall(frags, model, flow, jcb, firstJh)
+				jh = rdAbsTall(frags, model, flow, fch, jcb, firstJh)
 			}
 		}
 		port.CellsPush(nest, jnest)
@@ -9120,7 +9320,7 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	for i < n {
 		var box int32 = RdFxAt(abs, i, RdFxBox())
 		var cb int32 = positioned.PoContainer(parents, posn, box)
-		var row int32 = RdFirstPlacement(placed, box)
+		var row int32 = RdFirstRowIx(placed, plx, box)
 		var nested int32 = port.CellsAt(nest, i*4)
 		var coi int32 = port.CellsAt(nest, (i*4)+1)
 		var cw int32 = port.CellsAt(nest, (i*4)+2)
@@ -9247,7 +9447,7 @@ func rdSlResumed(fp int32, f0 int32) int32 {
 	return 1
 }
 
-func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, brk *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, flow *port.Cells, sizes *port.Cells, next int32, i int32, box int32, parent int32) int32 {
+func rdStaticLater(frags *port.Cells, links *port.Cells, pix *port.Cells, fix *port.Cells, fch *port.Cells, model *port.Cells, brk *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, flow *port.Cells, sizes *port.Cells, next int32, i int32, box int32, parent int32) int32 {
 	rowsV := rows.V
 	// Row `i`'s static position re-read in the parent fragment it falls
 	// in. Answers 1 when the row changed.
@@ -9261,8 +9461,7 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, brk 
 	// AND A CLONED CONTINUATION'S TOP EDGE: a line's fragment past the
 	// first starts below the border and padding it repeats
 	// (`bl-edge-start`, css-break-3 5.4).
-	var f0 int32 = fragment.FrFirstOf(frags, parent)
-	var nf int32 = RdFpCount(flow)
+	var f0 int32 = RdFirstIx(frags, fix, parent)
 	var aline int32 = blocklayout.BmAt(model, box, blocklayout.BmAnchorLine())
 	var lcount int32 = blocklayout.BlLineCount(lines, parent)
 	var fp int32 = -1
@@ -9270,7 +9469,7 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, brk 
 	var slot int32 = -1
 	var from int32 = 0
 	var lstart int32 = 0
-	var r int32 = 0
+	var r int32 = RdFchHead(fch, parent)
 	var cb0 int32 = positioned.PoContainer(parents, posn, box)
 	var ltr int32 = 1
 	var rcol int32 = 0
@@ -9290,17 +9489,17 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, brk 
 	if cb0 < 0 {
 		cbpage = 0
 	}
-	var cq int32 = 0
-	for (cq < nf) && (cbpage < 0) {
+	var cq int32 = RdFchHead(fch, cb0)
+	for (cq >= 0) && (cbpage < 0) {
 		if (cb0 >= 0) && (RdFpAt(flow, cq, RdFpBox()) == cb0) {
 			cbpage = RdFpAt(flow, cq, RdFpPage())
 		}
-		cq += 1
+		cq = RdFchNext(fch, cq)
 	}
 	if (adjoin.AfAt(facts, parent, adjoin.AfDir()) != wm.WmLtr()) || ((cb0 >= 0) && (adjoin.AfAt(facts, cb0, adjoin.AfDir()) != wm.WmLtr())) {
 		ltr = 0
 	}
-	for r < nf {
+	for r >= 0 {
 		if (RdFpAt(flow, r, RdFpBox()) == parent) && (rdFpCopy(frags, flow, r) == 0) {
 			var f int32 = RdFpAt(flow, r, RdFpFrag())
 			if aline >= 0 {
@@ -9328,7 +9527,7 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, brk 
 				}
 			}
 		}
-		r += 1
+		r = RdFchNext(fch, r)
 	}
 	// D1626: NO PREVIOUS IN-FLOW SIBLING: the first fragment's content
 	// edge, re-read only where that fragment is on a later page than
@@ -9372,14 +9571,14 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, brk 
 	var mt int32 = blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()))
 	// THE INITIAL CONTAINING BLOCK: the page's rooms before it.
 	if cb < 0 {
-		var off int32 = sb + rdCarry(frags, links, fp, -1, 1)
+		var off int32 = sb + rdCarryIx(frags, links, pix, fp, -1, 1)
 		var q int32 = 0
 		for q < fpage {
 			off += RdPageRoom(sizes, q, next)
 			q += 1
 		}
 		if ltr == 1 {
-			rowsV[at+RdFxInlineHypo()] = (si + rdCarry(frags, links, fp, -1, 0))
+			rowsV[at+RdFxInlineHypo()] = (si + rdCarryIx(frags, links, pix, fp, -1, 0))
 		} else {
 			var ih int32 = rowsV[at+RdFxInlineHypo()] + rcol
 			rowsV[at+RdFxInlineHypo()] = ih
@@ -9391,7 +9590,7 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, brk 
 	// the content extents of the ones before it (`rd-abs-move`'s).
 	var cbk int32 = fp
 	for (cbk >= 0) && (fragment.FrAt(frags, cbk, fragment.FfBox()) != cb) {
-		cbk = rdParentFrag(frags, links, cbk)
+		cbk = RdParentIx(frags, links, pix, cbk)
 	}
 	if cbk < 0 {
 		return 0
@@ -9399,8 +9598,8 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, brk 
 	var bstart int32 = blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
 	var c int32 = 0
 	var seen int32 = 0
-	var k int32 = 0
-	for k < nf {
+	var k int32 = RdFchHead(fch, cb)
+	for k >= 0 {
 		if RdFpAt(flow, k, RdFpBox()) == cb {
 			var f int32 = RdFpAt(flow, k, RdFpFrag())
 			var ext int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
@@ -9410,18 +9609,18 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, brk 
 			}
 			if f == cbk {
 				if ltr == 1 {
-					rowsV[at+RdFxInlineHypo()] = ((si + rdCarry(frags, links, fp, cbk, 0)) - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart()))
+					rowsV[at+RdFxInlineHypo()] = ((si + rdCarryIx(frags, links, pix, fp, cbk, 0)) - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart()))
 				} else {
 					var ih2 int32 = rowsV[at+RdFxInlineHypo()] + rcol
 					rowsV[at+RdFxInlineHypo()] = ih2
 				}
-				rowsV[at+RdFxBlockHypo()] = (((c + (sb + rdCarry(frags, links, fp, cbk, 1))) - edge) - mt)
+				rowsV[at+RdFxBlockHypo()] = (((c + (sb + rdCarryIx(frags, links, pix, fp, cbk, 1))) - edge) - mt)
 				return 1
 			}
 			c += ext - edge
 			seen += 1
 		}
-		k += 1
+		k = RdFchNext(fch, k)
 	}
 	return 0
 }
@@ -9437,16 +9636,20 @@ func RdStaticsLater(frags *port.Cells, links *port.Cells, boxes *port.Cells, kid
 	// have one fragment, the first, and nothing is past it.
 	positioned.PoParents(boxes, kids, parents)
 	var n int32 = RdFxCount(rows)
+	var pix *port.Cells = port.NewCells()
+	var fix *port.Cells = port.NewCells()
+	var fch *port.Cells = port.NewCells()
 	var moved int32 = 0
 	var i int32 = 0
+	RdFlowChain(flow, fch)
 	for i < n {
 		var box int32 = RdFxAt(rows, i, RdFxBox())
-		var parent int32 = rdStaticParent(frags, model, parents, posn, box)
+		var parent int32 = rdStaticParent(frags, fix, model, parents, posn, box)
 		// D1557: a flex or grid container's child is its sole item,
 		// in the first fragment (`rd-statics`).
 		if (parent >= 0) && (rdSole(boxes, parent) == 0) {
 			if rdOrthoRoot(model, parents, parent) < 0 {
-				moved += rdStaticLater(frags, links, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent)
+				moved += rdStaticLater(frags, links, pix, fix, fch, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent)
 			}
 		}
 		i += 1

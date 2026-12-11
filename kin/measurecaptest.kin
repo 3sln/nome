@@ -360,8 +360,10 @@
                "a measure handed a cap keeps it")
     (assert-eq (bl-own-cap model lines 0 (bl-cap-upto 77) 6400 0) -1
                "a walk with a room has none")
-    (assert-eq (bl-own-cap model lines 0 (bl-cap-upto 77) (lu-none) 1) -1
-               "nor a multicol column")
+    (assert-eq (bl-own-cap model lines 0 (bl-cap-upto 77) (lu-none) 1) 77
+               "a multicol column handed one keeps it (D1652's `bl-mc-cut`)")
+    (assert-eq (bl-own-cap model lines 0 -1 (lu-none) 1) -1
+               "and has none it is not handed")
     (assert-eq (bl-own-cap model lines 1 (bl-cap-upto 77) (lu-none) 0) -1
                "nor a box with a definite height")
     (bm-set-block-bounds model 0 0 6400)

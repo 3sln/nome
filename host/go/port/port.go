@@ -106,6 +106,15 @@ func CellsRelease(c *Cells) {
 	c.V = nil
 }
 
+// @kin:link:form:cells-swap: {:template "port.CellsSwap({0}, {1})" :import "nome/port" :arity 2}
+//
+// D1654: two arenas' contents exchanged, nothing copied: the named-page flow
+// keeps a laid-out model per page geometry and swaps the page's into the one
+// the page reads (kin/footflow.kin), where a copy was the whole model a page.
+func CellsSwap(a *Cells, b *Cells) {
+	a.V, b.V = b.V, a.V
+}
+
 // @kin:link:form:cells-fill: {:template "port.CellsFill({0}, {1}, {2})" :import "nome/port" :arity 3}
 //
 // `n` copies of `v` pushed at once, answering the new length: what a `while`

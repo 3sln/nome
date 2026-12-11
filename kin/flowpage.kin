@@ -1094,6 +1094,38 @@
     (bm-resolve-blocks out local-facts boxes kids root height))
   (return 0))
 
+;; D1654 (B21 ST22): ONE LAYOUT PER PAGE GEOMETRY, NOT PER PAGE THAT CHANGES IT.
+;; Each page whose width, height or inset side differs from the page before
+;; restored the whole raw model and laid it out again (`fg-layout-model`,
+;; `fg-content`), so named pages of alternating geometry cost the document's
+;; boxes x its pages (`scalegen.py --kind breaks`: 1.99 a doubling). What a
+;; page reads of that layout is three cells a box -- its inline and block
+;; start edges and its content width -- and the layout is a function of the
+;; geometry alone, so each geometry's three cells a box are kept (`fg-geo`):
+;; the first `fg-geo-most` geometries' rows, one layout each; a geometry past
+;; them is laid out when it comes, as before.
+(defn ^:pub ^I32 fg-geo-most [] (return 16))
+
+(defn ^I32 fg-geo-find [^Cells keys ^I32 width ^I32 height ^I32 side]
+  (comment "The row of a geometry in `keys` (three cells a row), or -1.")
+  (let [^:mut ^I32 i 0]
+    (while (< (+ i 2) (cells-len keys))
+      (do (if (and (== (cells-at keys i) width)
+                   (and (== (cells-at keys (+ i 1)) height) (== (cells-at keys (+ i 2)) side)))
+            (return (quot i 3)))
+          (set i (+ i 3)))))
+  (return -1))
+
+(defn ^I32 fg-geo-keep [^Cells boxes ^Cells actual ^Cells widths ^:mut ^Cells vals]
+  (comment "A geometry's three cells a box, appended to `vals`.")
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (cells-push vals (bm-at actual b (bm-edges-inline-start)))
+          (cells-push vals (bm-at actual b (bm-edges-block-start)))
+          (cells-push vals (cells-at widths b))
+          (set b (+ b 1)))))
+  (return 0))
+
 ;; Text was shaped with nominal edges. Each actual placement translates that
 ;; origin, while its window remains in the original logical line coordinates.
 (defn ^I32 fg-adjust [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells base ^Cells frames
@@ -1101,7 +1133,10 @@
                         ^I32 tracks ^I32 tables ^Cells insets ^I32 prog
                         ^I32 root ^I32 nominal ^I32 mode ^I32 dir ^:mut ^Cells windows]
   (let [^Cells actual (new-cells) ^Cells widths (new-cells)
+        ^Cells keys (new-cells) ^Cells vals (new-cells)
+        ^I32 nb (bx-count boxes)
         ^:mut ^I32 prev-width -1 ^:mut ^I32 prev-height -1 ^:mut ^I32 prev-side -1
+        ^:mut ^I32 geo -1
         ^Cells heads (new-cells) ^Cells next (new-cells)
         ^I32 count (rd-fp-count placed)
         ^:mut ^I32 page 0 ^:mut ^I32 p (- count 1)
@@ -1120,8 +1155,14 @@
                 ^I32 height (cells-at frames (+ at (pcx-geo-room-field mode)))
                 ^I32 side (fg-page-side insets page prog)]
             (if (or (or (!= width prev-width) (!= height prev-height)) (!= side prev-side))
-              (do (fg-layout-model raw base boxes kids facts intr gridcols tracks tables nominal insets side root width height dir actual)
-                  (fg-content actual boxes kids root width dir widths)
+              (do (set geo (fg-geo-find keys width height side))
+                  (if (< geo 0)
+                    (do (fg-layout-model raw base boxes kids facts intr gridcols tracks tables nominal insets side root width height dir actual)
+                        (fg-content actual boxes kids root width dir widths)
+                        (if (< (quot (cells-len keys) 3) (fg-geo-most))
+                          (do (set geo (quot (cells-len keys) 3))
+                              (cells-push keys width) (cells-push keys height) (cells-push keys side)
+                              (fg-geo-keep boxes actual widths vals)))))
                   (set prev-width width) (set prev-height height) (set prev-side side))))
           (set p (cells-at heads page))
           (while (>= p 0)
@@ -1130,15 +1171,26 @@
                   (if (> (bl-line-count lines b) 0)
                     (if (or (== rules 0) (== rules -1))
                       (let [^I32 row (* p (rd-lw-stride))
-                            ^I32 dx (- (bm-at actual b (bm-edges-inline-start)) (bm-at base b (bm-edges-inline-start)))
+                            ^I32 vb (+ (* geo (* nb 3)) (* b 3))
+                            ^:mut ^I32 ais 0
+                            ^:mut ^I32 abk 0
+                            ^:mut ^I32 aw 0
                             ^:mut ^I32 dy 0]
-                        (if (or (== (rd-lw-continues windows p) 0)
-                                (== (bl-break-at brk b (bl-decoration)) (bk-clone)))
-                          (set dy (- (bm-at actual b (bm-edges-block-start)) (bm-at base b (bm-edges-block-start)))))
-                        (cells-set windows (+ row (rd-lw-rule-x)) dx)
-                        (cells-set windows (+ row (rd-lw-rule-step)) (+ (cells-at widths b) 1))
-                        (let [^I32 shift (+ (rd-lw-at windows p (rd-lw-shift)) dy)]
-                          (cells-set windows (+ row (rd-lw-shift)) shift))))))
+                        (if (>= geo 0)
+                          (do (set ais (cells-at vals vb))
+                              (set abk (cells-at vals (+ vb 1)))
+                              (set aw (cells-at vals (+ vb 2))))
+                          (do (set ais (bm-at actual b (bm-edges-inline-start)))
+                              (set abk (bm-at actual b (bm-edges-block-start)))
+                              (set aw (cells-at widths b))))
+                        (let [^I32 dx (- ais (bm-at base b (bm-edges-inline-start)))]
+                          (if (or (== (rd-lw-continues windows p) 0)
+                                  (== (bl-break-at brk b (bl-decoration)) (bk-clone)))
+                            (set dy (- abk (bm-at base b (bm-edges-block-start)))))
+                          (cells-set windows (+ row (rd-lw-rule-x)) dx)
+                          (cells-set windows (+ row (rd-lw-rule-step)) (+ aw 1))
+                          (let [^I32 shift (+ (rd-lw-at windows p (rd-lw-shift)) dy)]
+                            (cells-set windows (+ row (rd-lw-shift)) shift)))))))
                 (set p (cells-at next p))))
           (set page (+ page 1))))
     (return 0)))

@@ -12231,7 +12231,83 @@ pub fn bl_fragment_room(room: i32) -> i32 {
     }
     return lu_max(lu_one(), room);
 }
-pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32, kind: i32) -> i32 {
+pub(crate) fn bl_mc_cut(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, isize: i32, ncol: i32, ebs: i32, mcap: i32, mode: i32, dir: i32) -> i32 {
+    // A cut fragment for `box`'s measure past `mcap`, or -1 (above).
+    let nb: i32 = bx_count(boxes);
+    let mf: i32 = crate::port::cells_len(frags);
+    let ml: i32 = crate::port::cells_len(links);
+    let mr: i32 = crate::port::cells_len(results);
+    let mk: i32 = crate::port::cells_len(kidbuf);
+    let mq: i32 = crate::port::cells_len(flts);
+    let mt: i32 = crate::port::cells_len(tokens);
+    let mut need: i32 = (mcap - ebs) + 1;
+    if need < 1 {
+        need = 1;
+    }
+    if bl_pf_metadata(brk, nb) >= 0 {
+        return -1;
+    }
+    if ncol > 64 {
+        return -1;
+    }
+    if need > 4000000 {
+        return -1;
+    }
+    let pcap: i32 = 2 * (ncol * need);
+    let cf: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, lu_none(), bl_cap_upto(pcap), bk_type_column(), mode, dir);
+    let mut tp: i32 = 0;
+    let mut mp: i32 = 0;
+    let mut ok: i32 = 1;
+    let mut j: i32 = fr_at(frags, cf, ff_first());
+    let mut g: i32 = mf / fr_stride();
+    if crate::port::cells_len(flts) > mq {
+        ok = 0;
+    }
+    while j < fl_count(links) {
+        let bottom: i32 = fl_at(links, j, fl_block_offset()) + fr_at(frags, fl_at(links, j, fl_frag()), ff_block_size());
+        if bottom > tp {
+            tp = bottom;
+        }
+        j += 1;
+    }
+    while g < fr_count(frags) {
+        let b: i32 = fr_at(frags, g, ff_box());
+        if (b >= 0) && (b < nb) {
+            let m0: i32 = bl_margin(bm_at(model, b, bm_margin_block_start()));
+            let m1: i32 = bl_margin(bm_at(model, b, bm_margin_block_end()));
+            if m0 > mp {
+                mp = m0;
+            }
+            if m1 > mp {
+                mp = m1;
+            }
+        }
+        g += 1;
+    }
+    crate::port::cells_drop(frags, mf);
+    crate::port::cells_drop(links, ml);
+    if crate::port::cells_len(results) > mr {
+        crate::port::cells_drop(results, mr);
+    }
+    crate::port::cells_drop(kidbuf, mk);
+    crate::port::cells_drop(flts, mq);
+    bl_tok_undo(tokens, mt);
+    if ok == 0 {
+        return -1;
+    }
+    if mp > 4000000 {
+        return -1;
+    }
+    let q: i32 = (tp - ((ncol - 1) * mp)) / ncol;
+    if q < need {
+        return -1;
+    }
+    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, ebs + q, mode, fl_count(links), 0, fr_no_baseline(), fr_no_baseline(), bl_cut_mark());
+    br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
+    return frag;
+}
+pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, mode: i32, dir: i32, kind: i32) -> i32 {
+    // `upto` carries only a measure cap here (D1652, `bl-mc-cut`).
     let isize: i32 = bl_inline_size(model, r#box, avail, dir);
     let inner: i32 = bl_content_avail(model, r#box, isize);
     let mut ncol: i32 = bl_mc_columns(model, r#box, inner);
@@ -12272,6 +12348,19 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     ocol = ncol;
     bl_tok_set(tokens, bx_count(boxes) + 1, r#box);
     tbase = crate::port::cells_len(tokens);
+    // D1652: A MEASURE HANDED A CAP (D1064) and past it answers a cut
+    // fragment, not every column of everything left balanced.
+    if room == lu_none() {
+        let ccap: i32 = bl_upto_cap(upto);
+        if ccap >= 0 {
+            let cut: i32 = bl_mc_cut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, isize, ncol, ebs, ccap, mode, dir);
+            if cut >= 0 {
+                bl_tok_undo(tokens, topen);
+                crate::port::cells_drop(tokens, thad);
+                return cut;
+            }
+        }
+    }
     if af_at(facts, r#box, af_height_auto()) == 0 {
         if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
             hcap = lu_clamp(bm_at(model, r#box, bm_block_size()));
@@ -12514,11 +12603,10 @@ pub(crate) fn bl_occupied_by_page_float(tokens: &mut crate::port::Cells, boxes: 
 pub fn bl_own_cap(model: &mut crate::port::Cells, lines: &mut crate::port::Cells, r#box: i32, upto: i32, room: i32, walking: i32) -> i32 {
     // The cap this walk stops at, or -1: a measure (no room) handed one,
     // of a box whose height is its content's -- `auto`, no maximum --
-    // and whose walk is of block children, not lines or a column.
+    // and whose walk is of block children, not lines. A multicol
+    // column's walk takes one only from `bl-mc-cut` (D1652), the one
+    // caller that hands a walking column a cap: its prefix is a bound.
     if room != lu_none() {
-        return -1;
-    }
-    if walking == 1 {
         return -1;
     }
     if bl_line_count(lines, r#box) > 0 {
@@ -12587,7 +12675,26 @@ pub(crate) fn bl_table_capped(boxes: &mut crate::port::Cells, kids: &mut crate::
     }
     return 0;
 }
-pub(crate) fn bl_kid_cap_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, kid: i32, k: i32, resumed: i32, base: i32, content: i32) -> i32 {
+pub(crate) fn bl_mc_capped(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, kid: i32) -> i32 {
+    // D1652: 1 for a multicol container, or a container of column sets
+    // (D1259) -- one of whose first two children is an anonymous set.
+    if mu_is_multicol(bm_at(model, kid, bm_mc_width()), bm_at(model, kid, bm_mc_count())) == 1 {
+        return 1;
+    }
+    let n: i32 = bx_at(boxes, kid, bf_count());
+    let mut k: i32 = 0;
+    while (k < n) && (k < 2) {
+        let c: i32 = bx_kid(boxes, kids, kid, k);
+        if bx_at(boxes, c, bf_el()) < 0 {
+            if mu_is_multicol(bm_at(model, c, bm_mc_width()), bm_at(model, c, bm_mc_count())) == 1 {
+                return 1;
+            }
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_kid_cap_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, kid: i32, k: i32, resumed: i32, base: i32, content: i32, nflt: i32) -> i32 {
     // `bl-kid-cap`, and a GRID's too (D1431), although it establishes a
     // formatting context: what the walk reads of a formatting context's
     // measure past the cap -- its inline size for the floats beside it
@@ -12604,6 +12711,28 @@ pub(crate) fn bl_kid_cap_in(boxes: &mut crate::port::Cells, kids: &mut crate::po
     // holds it and its captions): its cut measure (`bl-table`) has the
     // whole one's inline size and margins too, and it takes the cap only
     // where its rows' least heights are a lower bound of its height.
+    // D1652: AND A MULTICOL'S, and a container of column sets', where
+    // no float is in the walk's arena (the band beside floats a context
+    // takes reads its whole measure) and it has no `clear`: a multicol
+    // cuts its measure by `bl-mc-cut`'s bound, and a container of sets
+    // is a block walk of sets and spanners, cut as any (D1064).
+    if af_at(facts, kid, af_bfc()) == 1 {
+        if (nflt == 0) && (af_at(facts, kid, af_clear()) == 0) {
+            if ((bx_at(boxes, kid, bf_inner()) == it_flow()) || (bx_at(boxes, kid, bf_inner()) == it_flow_root())) && (bl_mc_capped(boxes, kids, model, kid) == 1) {
+                if base == lu_none() {
+                    return -1;
+                }
+                if bl_slice_in(tokens, boxes, r#box, kid, k, resumed) > 0 {
+                    return -1;
+                }
+                let mcc: i32 = base - content;
+                if mcc < 0 {
+                    return 0;
+                }
+                return mcc;
+            }
+        }
+    }
     if af_at(facts, kid, af_bfc()) == 1 {
         if ((bx_at(boxes, kid, bf_inner()) == it_grid()) || (bl_table_capped(boxes, kids, model, kid) == 1)) || ((bx_at(boxes, kid, bf_inner()) == it_flex()) && (bm_at(model, kid, bm_flex_dir()) >= 2)) {
             if base == lu_none() {
@@ -15208,7 +15337,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     if mu_is_multicol(bm_at(model, r#box, bm_mc_width()), bm_at(model, r#box, bm_mc_count())) == 1 {
         if bl_line_count(lines, r#box) == 0 {
             if bl_mc_walking(model, tokens, boxes, r#box) == 0 {
-                return bl_multicol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, mode, dir, kind);
+                return bl_multicol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, upto, mode, dir, kind);
             }
         }
     }
@@ -15408,7 +15537,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                     let mut illegal: i32 = 0;
                     let qin: i32 = bl_kid_inline(model, kid, inner_avail, bl_flip(facts, r#box, kid));
                     let mut qtop: i32 = bl_not_above(bl_top_of(struts, inner, content, escaping, 0, bl_after_break(bl_margin(bm_at(model, kid, bm_margin_block_start())), resumed, attached, entry_forced)), resumed);
-                    let mut kcap: i32 = bl_kid_cap_in(boxes, kids, facts, model, tokens, r#box, kid, k, resumed, capbase, content);
+                    let mut kcap: i32 = bl_kid_cap_in(boxes, kids, facts, model, tokens, r#box, kid, k, resumed, capbase, content, fl_n(flts));
                     let mut kidfrag: i32 = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), bl_cap_upto(kcap), kind, mode, dir, qin, qtop);
                     let mut kstart: i32 = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, entry_forced);
                     let mut kend: i32 = br_at(results, kidfrag, br_margin_end());

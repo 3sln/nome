@@ -12210,7 +12210,83 @@ internal static class Blocklayout {
         }
         return Lu.LuMax(Lu.LuOne(), room);
     }
-    public static int BlMulticol(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int room, int mode, int dir, int kind) {
+    internal static int BlMcCut(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int isize, int ncol, int ebs, int mcap, int mode, int dir) {
+        // A cut fragment for `box`'s measure past `mcap`, or -1 (above).
+        int nb = Boxtree.BxCount(boxes);
+        int mf = Port.CellsLen(frags);
+        int ml = Port.CellsLen(links);
+        int mr = Port.CellsLen(results);
+        int mk = Port.CellsLen(kidbuf);
+        int mq = Port.CellsLen(flts);
+        int mt = Port.CellsLen(tokens);
+        int need = (mcap - ebs) + 1;
+        if (need < 1) {
+            need = 1;
+        }
+        if (BlPfMetadata(brk, nb) >= 0) {
+            return -1;
+        }
+        if (ncol > 64) {
+            return -1;
+        }
+        if (need > 4000000) {
+            return -1;
+        }
+        int pcap = 2 * (ncol * need);
+        int cf = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, Lu.LuNone(), BlCapUpto(pcap), Breaks.BkTypeColumn(), mode, dir);
+        int tp = 0;
+        int mp = 0;
+        int ok = 1;
+        int j = Fragment.FrAt(frags, cf, Fragment.FfFirst());
+        int g = mf / Fragment.FrStride();
+        if (Port.CellsLen(flts) > mq) {
+            ok = 0;
+        }
+        while (j < Fragment.FlCount(links)) {
+            int bottom = Fragment.FlAt(links, j, Fragment.FlBlockOffset()) + Fragment.FrAt(frags, Fragment.FlAt(links, j, Fragment.FlFrag()), Fragment.FfBlockSize());
+            if (bottom > tp) {
+                tp = bottom;
+            }
+            j += 1;
+        }
+        while (g < Fragment.FrCount(frags)) {
+            int b = Fragment.FrAt(frags, g, Fragment.FfBox());
+            if ((b >= 0) && (b < nb)) {
+                int m0 = BlMargin(BmAt(model, b, BmMarginBlockStart()));
+                int m1 = BlMargin(BmAt(model, b, BmMarginBlockEnd()));
+                if (m0 > mp) {
+                    mp = m0;
+                }
+                if (m1 > mp) {
+                    mp = m1;
+                }
+            }
+            g += 1;
+        }
+        Port.CellsDrop(frags, mf);
+        Port.CellsDrop(links, ml);
+        if (Port.CellsLen(results) > mr) {
+            Port.CellsDrop(results, mr);
+        }
+        Port.CellsDrop(kidbuf, mk);
+        Port.CellsDrop(flts, mq);
+        BlTokUndo(tokens, mt);
+        if (ok == 0) {
+            return -1;
+        }
+        if (mp > 4000000) {
+            return -1;
+        }
+        int q = (tp - ((ncol - 1) * mp)) / ncol;
+        if (q < need) {
+            return -1;
+        }
+        int frag = BlFragment(model, facts, frags, box, isize, ebs + q, mode, Fragment.FlCount(links), 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), BlCutMark());
+        BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
+        return frag;
+    }
+    public static int BlMulticol(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int room, int upto, int mode, int dir, int kind) {
+        // `upto` carries only a measure cap here (D1652, `bl-mc-cut`).
         int isize = BlInlineSize(model, box, avail, dir);
         int inner = BlContentAvail(model, box, isize);
         int ncol = BlMcColumns(model, box, inner);
@@ -12251,6 +12327,19 @@ internal static class Blocklayout {
         ocol = ncol;
         BlTokSet(tokens, Boxtree.BxCount(boxes) + 1, box);
         tbase = Port.CellsLen(tokens);
+        // D1652: A MEASURE HANDED A CAP (D1064) and past it answers a cut
+        // fragment, not every column of everything left balanced.
+        if (room == Lu.LuNone()) {
+            int ccap = BlUptoCap(upto);
+            if (ccap >= 0) {
+                int cut = BlMcCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, isize, ncol, ebs, ccap, mode, dir);
+                if (cut >= 0) {
+                    BlTokUndo(tokens, topen);
+                    Port.CellsDrop(tokens, thad);
+                    return cut;
+                }
+            }
+        }
         if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) {
             if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
                 hcap = Lu.LuClamp(BmAt(model, box, BmBlockSize()));
@@ -12493,11 +12582,10 @@ internal static class Blocklayout {
     public static int BlOwnCap(Port.Cells model, Port.Cells lines, int box, int upto, int room, int walking) {
         // The cap this walk stops at, or -1: a measure (no room) handed one,
         // of a box whose height is its content's -- `auto`, no maximum --
-        // and whose walk is of block children, not lines or a column.
+        // and whose walk is of block children, not lines. A multicol
+        // column's walk takes one only from `bl-mc-cut` (D1652), the one
+        // caller that hands a walking column a cap: its prefix is a bound.
         if (room != Lu.LuNone()) {
-            return -1;
-        }
-        if (walking == 1) {
             return -1;
         }
         if (BlLineCount(lines, box) > 0) {
@@ -12566,7 +12654,26 @@ internal static class Blocklayout {
         }
         return 0;
     }
-    internal static int BlKidCapIn(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells tokens, int box, int kid, int k, int resumed, int @base, int content) {
+    internal static int BlMcCapped(Port.Cells boxes, Port.Cells kids, Port.Cells model, int kid) {
+        // D1652: 1 for a multicol container, or a container of column sets
+        // (D1259) -- one of whose first two children is an anonymous set.
+        if (Multicol.MuIsMulticol(BmAt(model, kid, BmMcWidth()), BmAt(model, kid, BmMcCount())) == 1) {
+            return 1;
+        }
+        int n = Boxtree.BxAt(boxes, kid, Boxtree.BfCount());
+        int k = 0;
+        while ((k < n) && (k < 2)) {
+            int c = Boxtree.BxKid(boxes, kids, kid, k);
+            if (Boxtree.BxAt(boxes, c, Boxtree.BfEl()) < 0) {
+                if (Multicol.MuIsMulticol(BmAt(model, c, BmMcWidth()), BmAt(model, c, BmMcCount())) == 1) {
+                    return 1;
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int BlKidCapIn(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells tokens, int box, int kid, int k, int resumed, int @base, int content, int nflt) {
         // `bl-kid-cap`, and a GRID's too (D1431), although it establishes a
         // formatting context: what the walk reads of a formatting context's
         // measure past the cap -- its inline size for the floats beside it
@@ -12583,6 +12690,28 @@ internal static class Blocklayout {
         // holds it and its captions): its cut measure (`bl-table`) has the
         // whole one's inline size and margins too, and it takes the cap only
         // where its rows' least heights are a lower bound of its height.
+        // D1652: AND A MULTICOL'S, and a container of column sets', where
+        // no float is in the walk's arena (the band beside floats a context
+        // takes reads its whole measure) and it has no `clear`: a multicol
+        // cuts its measure by `bl-mc-cut`'s bound, and a container of sets
+        // is a block walk of sets and spanners, cut as any (D1064).
+        if (Adjoin.AfAt(facts, kid, Adjoin.AfBfc()) == 1) {
+            if ((nflt == 0) && (Adjoin.AfAt(facts, kid, Adjoin.AfClear()) == 0)) {
+                if (((Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) == Display.ItFlow()) || (Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) == Display.ItFlowRoot())) && (BlMcCapped(boxes, kids, model, kid) == 1)) {
+                    if (@base == Lu.LuNone()) {
+                        return -1;
+                    }
+                    if (BlSliceIn(tokens, boxes, box, kid, k, resumed) > 0) {
+                        return -1;
+                    }
+                    int mcc = @base - content;
+                    if (mcc < 0) {
+                        return 0;
+                    }
+                    return mcc;
+                }
+            }
+        }
         if (Adjoin.AfAt(facts, kid, Adjoin.AfBfc()) == 1) {
             if (((Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) == Display.ItGrid()) || (BlTableCapped(boxes, kids, model, kid) == 1)) || ((Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) == Display.ItFlex()) && (BmAt(model, kid, BmFlexDir()) >= 2))) {
                 if (@base == Lu.LuNone()) {
@@ -15187,7 +15316,7 @@ internal static class Blocklayout {
         if (Multicol.MuIsMulticol(BmAt(model, box, BmMcWidth()), BmAt(model, box, BmMcCount())) == 1) {
             if (BlLineCount(lines, box) == 0) {
                 if (BlMcWalking(model, tokens, boxes, box) == 0) {
-                    return BlMulticol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, kind);
+                    return BlMulticol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, kind);
                 }
             }
         }
@@ -15387,7 +15516,7 @@ internal static class Blocklayout {
                         int illegal = 0;
                         int qin = BlKidInline(model, kid, innerAvail, BlFlip(facts, box, kid));
                         int qtop = BlNotAbove(BlTopOf(struts, inner, content, escaping, 0, BlAfterBreak(BlMargin(BmAt(model, kid, BmMarginBlockStart())), resumed, attached, entryForced)), resumed);
-                        int kcap = BlKidCapIn(boxes, kids, facts, model, tokens, box, kid, k, resumed, capbase, content);
+                        int kcap = BlKidCapIn(boxes, kids, facts, model, tokens, box, kid, k, resumed, capbase, content, Floats.FlN(flts));
                         int kidfrag = BlKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, Lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop);
                         int kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced);
                         int kend = BrAt(results, kidfrag, BrMarginEnd());

@@ -756,6 +756,33 @@ final class Footflow {
         }
         return 0;
     }
+    public static int flGeoSlots() {
+        return 3;
+    }
+    public static int flGeoFind(Port.Cells keys, int width, int height, int side) {
+        // The slot holding a geometry's model, or -1.
+        int i = 0;
+        while (i < flGeoSlots()) {
+            if ((Port.cellsAt(keys, i * 4) == width) && ((Port.cellsAt(keys, (i * 4) + 1) == height) && (Port.cellsAt(keys, (i * 4) + 2) == side))) {
+                return i;
+            }
+            i += 1;
+        }
+        return -1;
+    }
+    public static int flGeoSwap(Port.Cells main, Port.Cells g0, Port.Cells g1, Port.Cells g2, int slot) {
+        // Slot `slot`'s model and `main` exchanged.
+        if (slot == 0) {
+            Port.cellsSwap(main, g0);
+        }
+        if (slot == 1) {
+            Port.cellsSwap(main, g1);
+        }
+        if (slot == 2) {
+            Port.cellsSwap(main, g2);
+        }
+        return 0;
+    }
     public static int flRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled) {
         Port.cellsDrop(frags, 0);
         Port.cellsDrop(links, 0);
@@ -812,6 +839,11 @@ final class Footflow {
         int modelWidth = -1;
         int modelHeight = -1;
         int capped = 0;
+        Port.Cells geo0 = Port.newCells();
+        Port.Cells geo1 = Port.newCells();
+        Port.Cells geo2 = Port.newCells();
+        Port.Cells geokeys = Port.newCells();
+        int georr = 0;
         int modelSide = -1;
         int acceptedSide = -1;
         Port.Cells mainFacts = Port.newCells();
@@ -831,6 +863,7 @@ final class Footflow {
         int nprev = 0;
         int n = Footnote.fnRecordCount(records);
         flIndex(records, 7, Boxtree.bxCount(boxes), noteHeads, noteNext);
+        Port.cellsFill(geokeys, flGeoSlots() * 4, -1);
         Port.cellsFill(called, n, -1);
         Port.cellsFill(callEnds, n, -1);
         Port.cellsFill(costs, n, 0);
@@ -900,12 +933,31 @@ final class Footflow {
                 }
             }
             if (done == 0) {
+                // D1654: a geometry laid out before is swapped back in.
                 if (((pw != modelWidth) || (ph != modelHeight)) || (side != modelSide)) {
-                    Flowpage.fgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel);
+                    int slot = flGeoFind(geokeys, pw, ph, side);
+                    int into = slot;
+                    if (slot < 0) {
+                        into = georr;
+                        georr += 1;
+                        if (georr >= flGeoSlots()) {
+                            georr = 0;
+                        }
+                    }
+                    flGeoSwap(mainModel, geo0, geo1, geo2, into);
+                    int kept = Port.cellsAt(geokeys, (into * 4) + 3);
+                    Port.cellsSet(geokeys, into * 4, modelWidth);
+                    Port.cellsSet(geokeys, (into * 4) + 1, modelHeight);
+                    Port.cellsSet(geokeys, (into * 4) + 2, modelSide);
+                    Port.cellsSet(geokeys, (into * 4) + 3, capped);
+                    capped = kept;
+                    if (slot < 0) {
+                        Flowpage.fgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel);
+                        capped = Round.rdMarginsSafeCount(mainModel, Boxtree.bxCount(boxes));
+                    }
                     modelWidth = pw;
                     modelHeight = ph;
                     modelSide = side;
-                    capped = Round.rdMarginsSafeCount(mainModel, Boxtree.bxCount(boxes));
                 }
                 if ((tracks > 0) || (((pw != acceptedWidth) || (ph != acceptedHeight)) || (side != acceptedSide))) {
                     transformed = 1;

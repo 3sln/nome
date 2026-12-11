@@ -12885,7 +12885,84 @@ func BlFragmentRoom(room int32) int32 {
 	return lu.LuMax(lu.LuOne(), room)
 }
 
-func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32, kind int32) int32 {
+func blMcCut(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, isize int32, ncol int32, ebs int32, mcap int32, mode int32, dir int32) int32 {
+	// A cut fragment for `box`'s measure past `mcap`, or -1 (above).
+	var nb int32 = boxtree.BxCount(boxes)
+	var mf int32 = port.CellsLen(frags)
+	var ml int32 = port.CellsLen(links)
+	var mr int32 = port.CellsLen(results)
+	var mk int32 = port.CellsLen(kidbuf)
+	var mq int32 = port.CellsLen(flts)
+	var mt int32 = port.CellsLen(tokens)
+	var need int32 = (mcap - ebs) + 1
+	if need < 1 {
+		need = 1
+	}
+	if blPfMetadata(brk, nb) >= 0 {
+		return -1
+	}
+	if ncol > 64 {
+		return -1
+	}
+	if need > 4000000 {
+		return -1
+	}
+	var pcap int32 = 2 * (ncol * need)
+	var cf int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, lu.LuNone(), BlCapUpto(pcap), breaks.BkTypeColumn(), mode, dir)
+	var tp int32 = 0
+	var mp int32 = 0
+	var ok int32 = 1
+	var j int32 = fragment.FrAt(frags, cf, fragment.FfFirst())
+	var g int32 = mf / fragment.FrStride()
+	if port.CellsLen(flts) > mq {
+		ok = 0
+	}
+	for j < fragment.FlCount(links) {
+		var bottom int32 = fragment.FlAt(links, j, fragment.FlBlockOffset()) + fragment.FrAt(frags, fragment.FlAt(links, j, fragment.FlFrag()), fragment.FfBlockSize())
+		if bottom > tp {
+			tp = bottom
+		}
+		j += 1
+	}
+	for g < fragment.FrCount(frags) {
+		var b int32 = fragment.FrAt(frags, g, fragment.FfBox())
+		if (b >= 0) && (b < nb) {
+			var m0 int32 = BlMargin(BmAt(model, b, BmMarginBlockStart()))
+			var m1 int32 = BlMargin(BmAt(model, b, BmMarginBlockEnd()))
+			if m0 > mp {
+				mp = m0
+			}
+			if m1 > mp {
+				mp = m1
+			}
+		}
+		g += 1
+	}
+	port.CellsDrop(frags, mf)
+	port.CellsDrop(links, ml)
+	if port.CellsLen(results) > mr {
+		port.CellsDrop(results, mr)
+	}
+	port.CellsDrop(kidbuf, mk)
+	port.CellsDrop(flts, mq)
+	BlTokUndo(tokens, mt)
+	if ok == 0 {
+		return -1
+	}
+	if mp > 4000000 {
+		return -1
+	}
+	var q int32 = (tp - ((ncol - 1) * mp)) / ncol
+	if q < need {
+		return -1
+	}
+	var frag int32 = blFragment(model, facts, frags, box, isize, ebs+q, mode, fragment.FlCount(links), 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), BlCutMark())
+	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
+	return frag
+}
+
+func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, mode int32, dir int32, kind int32) int32 {
+	// `upto` carries only a measure cap here (D1652, `bl-mc-cut`).
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = BlContentAvail(model, box, isize)
 	var ncol int32 = BlMcColumns(model, box, inner)
@@ -12926,6 +13003,19 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	ocol = ncol
 	BlTokSet(tokens, boxtree.BxCount(boxes)+1, box)
 	tbase = port.CellsLen(tokens)
+	// D1652: A MEASURE HANDED A CAP (D1064) and past it answers a cut
+	// fragment, not every column of everything left balanced.
+	if room == lu.LuNone() {
+		var ccap int32 = BlUptoCap(upto)
+		if ccap >= 0 {
+			var cut int32 = blMcCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, isize, ncol, ebs, ccap, mode, dir)
+			if cut >= 0 {
+				BlTokUndo(tokens, topen)
+				port.CellsDrop(tokens, thad)
+				return cut
+			}
+		}
+	}
 	if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
 		if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
 			hcap = lu.LuClamp(BmAt(model, box, BmBlockSize()))
@@ -13174,11 +13264,10 @@ func blOccupiedByPageFloat(tokens *port.Cells, boxes *port.Cells) int32 {
 func BlOwnCap(model *port.Cells, lines *port.Cells, box int32, upto int32, room int32, walking int32) int32 {
 	// The cap this walk stops at, or -1: a measure (no room) handed one,
 	// of a box whose height is its content's -- `auto`, no maximum --
-	// and whose walk is of block children, not lines or a column.
+	// and whose walk is of block children, not lines. A multicol
+	// column's walk takes one only from `bl-mc-cut` (D1652), the one
+	// caller that hands a walking column a cap: its prefix is a bound.
 	if room != lu.LuNone() {
-		return -1
-	}
-	if walking == 1 {
 		return -1
 	}
 	if BlLineCount(lines, box) > 0 {
@@ -13251,7 +13340,27 @@ func blTableCapped(boxes *port.Cells, kids *port.Cells, model *port.Cells, kid i
 	return 0
 }
 
-func blKidCapIn(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, kid int32, k int32, resumed int32, base int32, content int32) int32 {
+func blMcCapped(boxes *port.Cells, kids *port.Cells, model *port.Cells, kid int32) int32 {
+	// D1652: 1 for a multicol container, or a container of column sets
+	// (D1259) -- one of whose first two children is an anonymous set.
+	if multicol.MuIsMulticol(BmAt(model, kid, BmMcWidth()), BmAt(model, kid, BmMcCount())) == 1 {
+		return 1
+	}
+	var n int32 = boxtree.BxAt(boxes, kid, boxtree.BfCount())
+	var k int32 = 0
+	for (k < n) && (k < 2) {
+		var c int32 = boxtree.BxKid(boxes, kids, kid, k)
+		if boxtree.BxAt(boxes, c, boxtree.BfEl()) < 0 {
+			if multicol.MuIsMulticol(BmAt(model, c, BmMcWidth()), BmAt(model, c, BmMcCount())) == 1 {
+				return 1
+			}
+		}
+		k += 1
+	}
+	return 0
+}
+
+func blKidCapIn(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, kid int32, k int32, resumed int32, base int32, content int32, nflt int32) int32 {
 	// `bl-kid-cap`, and a GRID's too (D1431), although it establishes a
 	// formatting context: what the walk reads of a formatting context's
 	// measure past the cap -- its inline size for the floats beside it
@@ -13268,6 +13377,28 @@ func blKidCapIn(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *p
 	// holds it and its captions): its cut measure (`bl-table`) has the
 	// whole one's inline size and margins too, and it takes the cap only
 	// where its rows' least heights are a lower bound of its height.
+	// D1652: AND A MULTICOL'S, and a container of column sets', where
+	// no float is in the walk's arena (the band beside floats a context
+	// takes reads its whole measure) and it has no `clear`: a multicol
+	// cuts its measure by `bl-mc-cut`'s bound, and a container of sets
+	// is a block walk of sets and spanners, cut as any (D1064).
+	if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 1 {
+		if (nflt == 0) && (adjoin.AfAt(facts, kid, adjoin.AfClear()) == 0) {
+			if ((boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItFlow()) || (boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItFlowRoot())) && (blMcCapped(boxes, kids, model, kid) == 1) {
+				if base == lu.LuNone() {
+					return -1
+				}
+				if blSliceIn(tokens, boxes, box, kid, k, resumed) > 0 {
+					return -1
+				}
+				var mcc int32 = base - content
+				if mcc < 0 {
+					return 0
+				}
+				return mcc
+			}
+		}
+	}
 	if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 1 {
 		if ((boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItGrid()) || (blTableCapped(boxes, kids, model, kid) == 1)) || ((boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItFlex()) && (BmAt(model, kid, BmFlexDir()) >= 2)) {
 			if base == lu.LuNone() {
@@ -15988,7 +16119,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	if multicol.MuIsMulticol(BmAt(model, box, BmMcWidth()), BmAt(model, box, BmMcCount())) == 1 {
 		if BlLineCount(lines, box) == 0 {
 			if BlMcWalking(model, tokens, boxes, box) == 0 {
-				return BlMulticol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, kind)
+				return BlMulticol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, kind)
 			}
 		}
 	}
@@ -16188,7 +16319,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					var illegal int32 = 0
 					var qin int32 = blKidInline(model, kid, innerAvail, BlFlip(facts, box, kid))
 					var qtop int32 = BlNotAbove(blTopOf(struts, inner, content, escaping, 0, BlAfterBreak(BlMargin(BmAt(model, kid, BmMarginBlockStart())), resumed, attached, entryForced)), resumed)
-					var kcap int32 = blKidCapIn(boxes, kids, facts, model, tokens, box, kid, k, resumed, capbase, content)
+					var kcap int32 = blKidCapIn(boxes, kids, facts, model, tokens, box, kid, k, resumed, capbase, content, floats.FlN(flts))
 					var kidfrag int32 = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop)
 					var kstart int32 = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
 					var kend int32 = BrAt(results, kidfrag, BrMarginEnd())

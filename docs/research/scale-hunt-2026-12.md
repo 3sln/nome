@@ -10,6 +10,11 @@ PDF/A) or a raised limit.
 
 ## 0. Result
 
+**Since fixed (§6, D1652-D1655):** the multicol (1.99 -> 1.02, 265 s -> 2.8 s),
+the absolute boxes (1.94 -> 1.00, 67 s -> 3.1 s), and most of alternating
+page geometry (1.99 -> 1.29, 117 s -> 2.1 s; the rest is ST32) and of the
+shape-outside floats (2.01 -> 1.82, 173 s -> 45 s; the rest is ST33).
+
 Of 19 features, **11 grow faster than linear** in at least one of CPU,
 memory or output size. Seven are quadratic, with exponents 1.9-2.0 per
 doubling at the largest step, so their cost per unit grows without bound:
@@ -357,7 +362,113 @@ allowance already models it).
     python3 bench/stress/scale.py growth $W/prof-grid-go-3000.peakheap.folded \
         $W/prof-grid-go-24000.peakheap.folded --units-a 3000 --units-b 24000   # heap growth
 
+The fixes' runs (§6): `scale.py run --kinds empty,multicol,breaks,positioned
+--hosts rust,go` and `--kinds floats --hosts rust` on a build of the fixed
+tree, `docs/research/data/d1652/scale-fix.jsonl`.
+
 The hunt took ~3,060 CPU-seconds and ~1.5 hours wall at load 8-33; the
 inputs at 8N are up to 12 MB (`img-distinct`), and the work directory
 (Rust target, profiles) ~0.5 GB: delete it afterwards. The raw results are
 `docs/research/data/d1650/scale-hunt.jsonl`.
+
+## 6. Fixes: ST21, ST22, ST25, ST23 in part (D1652, D1654, D1655)
+
+Rust instruction exponents per doubling (`scale.py run`, the same kinds and
+sizes as §2; after: main ac78a033 plus these changes (rebased onto 23bb38b1 for the gates), M1 Pro, load 9-22,
+`docs/research/data/d1652/scale-fix.jsonl`):
+
+| case | before (§2) | after | Rust CPU at 8N before -> after | Go CPU at 8N |
+| --- | --- | --- | --- | --- |
+| multicol (2,000 -> 16,000 paragraphs) | 1.95 1.97 1.99 | 1.03 1.00 1.02 | 264.8 s -> 2.8 s | 594.7 s -> 5.0 s |
+| breaks (500 -> 4,000 sections) | 1.93 1.97 1.99 | 1.07 1.17 1.29 | 116.7 s -> 2.1 s | 192.6 s -> 3.7 s |
+| positioned (4,000 -> 32,000 boxes) | 1.78 1.88 1.94 | 0.98 1.00 1.00 | 66.9 s -> 3.1 s | 121.2 s -> 5.2 s |
+| floats (500 -> 4,000 floats) | 1.63 1.94 2.01 | 1.35 1.53 1.82 | 172.7 s -> 44.7 s | (not run) |
+
+**ST21, the multicol (D1652).** The term was not the columns' walk: each
+column starts at its resume point. It was the MEASURE. A parent lays a
+child out with no room first and compares it with the room (D1064), and a
+multicol container's measure with no room balanced everything left in it --
+one column of all of it for the height, then a run of every column for
+each of the search's ~20 heights -- once or twice a page (`bl-multicol`'s
+`NO ROOM AT ALL`; the Go trace at 1,000 paragraphs: 1.23 M fragments made
+by the first page's two measures, 2,928 by the page's real columns). The
+D1064 cap did not reach it: a formatting-context root got none. Now:
+
+- `bl-kid-cap-in` hands a cap to a multicol container and to a container of
+  column sets (`bl-mc-capped`) where no float is in the walk's arena (the
+  band beside floats a context takes reads its whole measure) and it has no
+  `clear`.
+- `bl-multicol` with no room and a cap calls `bl-mc-cut`: one unbounded
+  column of the content laid out to a cap of its own, `2 x ncol x` what the
+  box needs to pass its cap (the column walk takes a cap now, `bl-own-cap`,
+  and only `bl-mc-cut` hands one). Its children's last border edge `tp` is a
+  lower bound of that one column's height (D1064's argument), and the
+  columns the measure would balance hold that prefix less at most one
+  truncated margin a column break (css-break-3 5.2; lines break at the same
+  width, a sliced box draws its edges once, `widows` and `avoid` move
+  content to a later column, never out of it), each no more than `mp`, the
+  largest block margin among the prefix's boxes. So the balanced column
+  height `hi` has `ncol x hi >= tp - (ncol - 1) x mp`, and where that passes
+  the cap the measure is a cut fragment of it (`bl-cut-mark`, the start edge
+  plus the bound, the box's own margins), laid out again against the room
+  or in full (`bl-cut-keeps`) as any cut measure. Not taken: a float placed
+  in the prefix (clearance, and a float's column, could shorten the
+  columns), page floats (`bl-pf-metadata`), over 64 columns, and a bound
+  short of the cap.
+
+**ST22, page geometry (D1654).** Two places laid the whole model out again
+for a page whose width, height or inset side differed from the page
+before: `fg-adjust` (the line windows) and `fl-run` (the named-page flow's
+page loop). Both are functions of the geometry alone. `fg-adjust` keeps the
+three cells a box it reads (inline and block start edge, content width) for
+the first 16 geometries (`fg-geo-keep`); `fl-run` keeps the last three
+models besides the page's (`fl-geo-slots`, each with its geometry and its
+`rd-margins-safe-count`) and swaps a page's back in with a new port form,
+`cells-swap` (two arenas' contents exchanged, nothing copied; Go, Rust,
+Java, C# ports -- a copy would have been the whole model a page again). A
+document of one geometry keeps none. LEFT (1.17, 1.29; new item ST32): a
+page whose geometry differs from the accepted one still copies the token
+arena and carries progress over every box (`fl-copy`, `fl-progress-carry`,
+8.9x and 11.4x a unit at 8N), `rd-deepest` asked by `rd-table-blank-before`
+walks a spanning box's children in the named-page flow (D1629's path
+summary is the page loop's, not `fl-run`'s), and emission's
+`db-page-area-owned`/`db-ix-next` grow 7.8x and 12.9x a unit.
+
+**ST25, absolute boxes (D1655).** Four scans a box, each of the whole
+document: `rd-parent-frag` (every fragment's children, a few times up the
+tree in `rd-carry`, `rd-cb-origin`, `rd-abs-move`, `rd-abs-inflow`,
+`rd-static-later`), `fr-first-of` (every fragment, for the containing
+block and the static parent), the flow placements of the containing block
+(`rd-abs-tall`, `rd-abs-move`, `rd-abs-inflow`, `rd-static-later`'s three
+loops), and `rd-first-placement` in `rd-abs-pages`. Each is an index now,
+built in the order the scan answers in and grown with the arena, since
+those passes only append: `rd-pix-ensure`/`rd-parent-ix` (the lowest
+fragment that has `f` as a child), `rd-first-ix` (a box's lowest fragment
+that is not a cut or a marker), `rd-flow-chain` (each box's flow rows in
+row order), `rd-first-row-ix` (a box's first placement).
+
+**ST23, float bands (D1655, in part).** `pj-bands-replace` put a page's
+paragraphs into the band table one at a time, `pj-bands-put` copying the
+whole table row by row for each; now one pass copies the runs between them
+whole (each paragraph's run found by halving, the table being in paragraph
+order) and swaps the result in. 2.01 -> 1.82 at the last step, 173 s ->
+45 s at 4,000 floats; the table is still copied once a page. LEFT (ST33):
+`tp-refit-in` rebuilds the band index over the whole table each page
+(`tp-band-index-sorted`), `tp-paragraph` filters the whole table for each
+paragraph's floats (`rd-para-flts`, a linear scan the index it is handed
+would answer), and `rd-bands-at`/`rd-para-bands-of` grow 1.3-5.5x a unit.
+
+**Not done: ST24** (one long paragraph's slice scans): every logical-order
+walk passes its own `from`..`to`, and the per-line slices (`pa-line-slices`)
+answer only a line's; threading them through `pa-place-atomics-v`,
+`pa-line-stretch`, `pa-line-offset` and the run walks is its own change.
+
+**Byte identity.** Four-host inventory (`remote-gates --inventory --base
+main --expect-identical`): VERDICT PASS, 1,833 inputs, 0 changed, the four hosts agree (run 48816636901 on the final tree, main 23bb38b1; 48810304170 on d405e633; 48799571760 before the last index; `docs/research/data/d1652/inventory-summary.json`). The stress inputs of §2 (multicol,
+breaks, positioned, floats at N..4N) and the guard inputs `cmp`-identical
+against main on the Rust CLI.
+
+**Small documents and the book.** 60 `smalldoc.py` documents and benchbook
+24, Rust CLI, interleaved base/after, two rounds: instructions 7,257 ->
+7,245 M (small documents, -0.2%) and 7,953 -> 7,961 M (book, +0.1%); CPU at
+the 10 ms clock's resolution, equal (book 0.58-0.65 s both).

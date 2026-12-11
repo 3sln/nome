@@ -351,7 +351,8 @@ fn test_who_gets_a_cap() {
     bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 3200, sz_auto());
     crate::port::assert_eq(bl_own_cap(model, lines, 0, bl_cap_upto(77), lu_none(), 0), 77, "a measure handed a cap keeps it");
     crate::port::assert_eq(bl_own_cap(model, lines, 0, bl_cap_upto(77), 6400, 0), -1, "a walk with a room has none");
-    crate::port::assert_eq(bl_own_cap(model, lines, 0, bl_cap_upto(77), lu_none(), 1), -1, "nor a multicol column");
+    crate::port::assert_eq(bl_own_cap(model, lines, 0, bl_cap_upto(77), lu_none(), 1), 77, "a multicol column handed one keeps it (D1652's `bl-mc-cut`)");
+    crate::port::assert_eq(bl_own_cap(model, lines, 0, -1, lu_none(), 1), -1, "and has none it is not handed");
     crate::port::assert_eq(bl_own_cap(model, lines, 1, bl_cap_upto(77), lu_none(), 0), -1, "nor a box with a definite height");
     bm_set_block_bounds(model, 0, 0, 6400);
     crate::port::assert_eq(bl_own_cap(model, lines, 0, bl_cap_upto(77), lu_none(), 0), -1, "nor one with a maximum");

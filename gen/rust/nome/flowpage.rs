@@ -1274,12 +1274,42 @@ pub fn fg_layout_model(raw: &mut crate::port::Cells, source: &mut crate::port::C
     bm_resolve_blocks(out, local_facts, boxes, kids, root, height);
     return 0;
 }
+pub fn fg_geo_most() -> i32 {
+    return 16;
+}
+pub(crate) fn fg_geo_find(keys: &mut crate::port::Cells, width: i32, height: i32, side: i32) -> i32 {
+    // The row of a geometry in `keys` (three cells a row), or -1.
+    let mut i: i32 = 0;
+    while (i + 2) < crate::port::cells_len(keys) {
+        if (crate::port::cells_at(keys, i) == width) && ((crate::port::cells_at(keys, i + 1) == height) && (crate::port::cells_at(keys, i + 2) == side)) {
+            return i / 3;
+        }
+        i += 3;
+    }
+    return -1;
+}
+pub(crate) fn fg_geo_keep(boxes: &mut crate::port::Cells, actual: &mut crate::port::Cells, widths: &mut crate::port::Cells, mut vals: &mut crate::port::Cells) -> i32 {
+    // A geometry's three cells a box, appended to `vals`.
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    while b < n {
+        crate::port::cells_push(vals, bm_at(actual, b, bm_edges_inline_start()));
+        crate::port::cells_push(vals, bm_at(actual, b, bm_edges_block_start()));
+        crate::port::cells_push(vals, crate::port::cells_at(widths, b));
+        b += 1;
+    }
+    return 0;
+}
 pub(crate) fn fg_adjust(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, base: &mut crate::port::Cells, frames: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, brk: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, prog: i32, root: i32, nominal: i32, mode: i32, dir: i32, mut windows: &mut crate::port::Cells) -> i32 {
     let actual: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vals: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nb: i32 = bx_count(boxes);
     let mut prev_width: i32 = -1;
     let mut prev_height: i32 = -1;
     let mut prev_side: i32 = -1;
+    let mut geo: i32 = -1;
     let heads: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let count: i32 = rd_fp_count(placed);
@@ -1302,8 +1332,18 @@ pub(crate) fn fg_adjust(boxes: &mut crate::port::Cells, kids: &mut crate::port::
         let height: i32 = crate::port::cells_at(frames, at + pcx_geo_room_field(mode));
         let side: i32 = fg_page_side(insets, page, prog);
         if ((width != prev_width) || (height != prev_height)) || (side != prev_side) {
-            fg_layout_model(raw, base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual);
-            fg_content(actual, boxes, kids, root, width, dir, widths);
+            geo = fg_geo_find(keys, width, height, side);
+            if geo < 0 {
+                fg_layout_model(raw, base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual);
+                fg_content(actual, boxes, kids, root, width, dir, widths);
+                if (crate::port::cells_len(keys) / 3) < fg_geo_most() {
+                    geo = crate::port::cells_len(keys) / 3;
+                    crate::port::cells_push(keys, width);
+                    crate::port::cells_push(keys, height);
+                    crate::port::cells_push(keys, side);
+                    fg_geo_keep(boxes, actual, widths, vals);
+                }
+            }
             prev_width = width;
             prev_height = height;
             prev_side = side;
@@ -1315,13 +1355,26 @@ pub(crate) fn fg_adjust(boxes: &mut crate::port::Cells, kids: &mut crate::port::
             if bl_line_count(lines, b) > 0 {
                 if (rules == 0) || (rules == -1) {
                     let row: i32 = p * rd_lw_stride();
-                    let dx: i32 = bm_at(actual, b, bm_edges_inline_start()) - bm_at(base, b, bm_edges_inline_start());
+                    let vb: i32 = (geo * (nb * 3)) + (b * 3);
+                    let mut ais: i32 = 0;
+                    let mut abk: i32 = 0;
+                    let mut aw: i32 = 0;
                     let mut dy: i32 = 0;
+                    if geo >= 0 {
+                        ais = crate::port::cells_at(vals, vb);
+                        abk = crate::port::cells_at(vals, vb + 1);
+                        aw = crate::port::cells_at(vals, vb + 2);
+                    } else {
+                        ais = bm_at(actual, b, bm_edges_inline_start());
+                        abk = bm_at(actual, b, bm_edges_block_start());
+                        aw = crate::port::cells_at(widths, b);
+                    }
+                    let dx: i32 = ais - bm_at(base, b, bm_edges_inline_start());
                     if (rd_lw_continues(windows, p) == 0) || (bl_break_at(brk, b, bl_decoration()) == bk_clone()) {
-                        dy = bm_at(actual, b, bm_edges_block_start()) - bm_at(base, b, bm_edges_block_start());
+                        dy = abk - bm_at(base, b, bm_edges_block_start());
                     }
                     crate::port::cells_set(windows, row + rd_lw_rule_x(), dx);
-                    crate::port::cells_set(windows, row + rd_lw_rule_step(), crate::port::cells_at(widths, b) + 1);
+                    crate::port::cells_set(windows, row + rd_lw_rule_step(), aw + 1);
                     let shift: i32 = rd_lw_at(windows, p, rd_lw_shift()) + dy;
                     crate::port::cells_set(windows, row + rd_lw_shift(), shift);
                 }

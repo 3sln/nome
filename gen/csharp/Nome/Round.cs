@@ -7057,6 +7057,80 @@ internal static class Round {
         }
         return -1;
     }
+    public static int RdPixEnsure(Port.Cells frags, Port.Cells links, Port.Cells pix) {
+        // Index every fragment `pix` has not yet: answers the count.
+        int n = Fragment.FrCount(frags);
+        if (Port.CellsLen(pix) == 0) {
+            Port.CellsPush(pix, 0);
+        }
+        if (n < Port.CellsAt(pix, 0)) {
+            Port.CellsDrop(pix, 1);
+            Port.CellsSet(pix, 0, 0);
+        }
+        int built = Port.CellsAt(pix, 0);
+        int g = built;
+        while (g < n) {
+            Port.CellsPush(pix, -1);
+            g += 1;
+        }
+        g = built;
+        while (g < n) {
+            int count = Fragment.FrAt(frags, g, Fragment.FfCount());
+            int k = 0;
+            while (k < count) {
+                int c = Fragment.FrChild(frags, links, g, k);
+                if ((c >= 0) && (c < n)) {
+                    if (Port.CellsAt(pix, c + 1) < 0) {
+                        Port.CellsSet(pix, c + 1, g);
+                    }
+                }
+                k += 1;
+            }
+            g += 1;
+        }
+        Port.CellsSet(pix, 0, n);
+        return n;
+    }
+    public static int RdParentIx(Port.Cells frags, Port.Cells links, Port.Cells pix, int f) {
+        // `rd-parent-frag`'s answer from the index (above).
+        if ((f < 0) || (f >= Fragment.FrCount(frags))) {
+            return RdParentFrag(frags, links, f);
+        }
+        RdPixEnsure(frags, links, pix);
+        return Port.CellsAt(pix, f + 1);
+    }
+    public static int RdFirstIx(Port.Cells frags, Port.Cells fix, int box) {
+        // `fr-first-of`'s answer from the index (above).
+        if (box < 0) {
+            return Fragment.FrFirstOf(frags, box);
+        }
+        int n = Fragment.FrCount(frags);
+        if (Port.CellsLen(fix) == 0) {
+            Port.CellsPush(fix, 0);
+        }
+        if (n < Port.CellsAt(fix, 0)) {
+            Port.CellsDrop(fix, 1);
+            Port.CellsSet(fix, 0, 0);
+        }
+        int g = Port.CellsAt(fix, 0);
+        while (g < n) {
+            int b = Fragment.FrAt(frags, g, Fragment.FfBox());
+            if ((b >= 0) && (Fragment.FrAt(frags, g, Fragment.FfBreak()) >= Fragment.FrComplete())) {
+                while (Port.CellsLen(fix) <= (b + 1)) {
+                    Port.CellsPush(fix, -1);
+                }
+                if (Port.CellsAt(fix, b + 1) < 0) {
+                    Port.CellsSet(fix, b + 1, g);
+                }
+            }
+            g += 1;
+        }
+        Port.CellsSet(fix, 0, n);
+        if ((box + 1) >= Port.CellsLen(fix)) {
+            return -1;
+        }
+        return Port.CellsAt(fix, box + 1);
+    }
     internal static int RdSlotOf(Port.Cells frags, Port.Cells links, int g, int f) {
         // Which child of `g` the fragment `f` is.
         int count = Fragment.FrAt(frags, g, Fragment.FfCount());
@@ -7095,6 +7169,28 @@ internal static class Round {
         }
         return sum;
     }
+    internal static int RdCarryIx(Port.Cells frags, Port.Cells links, Port.Cells pix, int f, int top, int block) {
+        // `rd-carry` with the parent index (D1655).
+        int at = f;
+        int sum = 0;
+        while (at >= 0) {
+            if (at == top) {
+                return sum;
+            }
+            int g = RdParentIx(frags, links, pix, at);
+            if (g < 0) {
+                return sum;
+            }
+            int k = RdSlotOf(frags, links, g, at);
+            if (block == 1) {
+                sum += Fragment.FrChildBlock(frags, links, g, k);
+            } else {
+                sum += Fragment.FrChildInline(frags, links, g, k);
+            }
+            at = RdParentIx(frags, links, pix, at);
+        }
+        return sum;
+    }
     internal static int RdFrameInline(Port.Cells frags, Port.Cells links, int f, int top) {
         // The inline size of the fragment `rd-carry` carries `f` up to:
         // `top`, or for -1 the root of `f`'s tree -- its page fragment.
@@ -7106,6 +7202,19 @@ internal static class Round {
         while (up >= 0) {
             at = up;
             up = RdParentFrag(frags, links, at);
+        }
+        return Fragment.FrAt(frags, at, Fragment.FfInlineSize());
+    }
+    internal static int RdFrameInlineIx(Port.Cells frags, Port.Cells links, Port.Cells pix, int f, int top) {
+        // `rd-frame-inline` with the parent index (D1655).
+        if (top >= 0) {
+            return Fragment.FrAt(frags, top, Fragment.FfInlineSize());
+        }
+        int at = f;
+        int up = RdParentIx(frags, links, pix, f);
+        while (up >= 0) {
+            at = up;
+            up = RdParentIx(frags, links, pix, at);
         }
         return Fragment.FrAt(frags, at, Fragment.FfInlineSize());
     }
@@ -7294,7 +7403,7 @@ internal static class Round {
         }
         return RdStaticEdge(frags, links, model, lines, heights, fp, box);
     }
-    internal static int RdStaticParent(Port.Cells frags, Port.Cells model, Port.Cells parents, Port.Cells posn, int box) {
+    internal static int RdStaticParent(Port.Cells frags, Port.Cells fix, Port.Cells model, Port.Cells parents, Port.Cells posn, int box) {
         // The box whose fragment `box`'s static position is read in: its
         // parent, or -- for a box its paragraph anchored on a line
         // (`bm-anchor-line`) -- the nearest ancestor with a fragment, the
@@ -7317,7 +7426,7 @@ internal static class Round {
         int p = own;
         int steps = 0;
         while (((p >= 0) && (p < n)) && (steps < n)) {
-            if (Fragment.FrFirstOf(frags, p) >= 0) {
+            if (RdFirstIx(frags, fix, p) >= 0) {
                 return p;
             }
             if (p == cb) {
@@ -7343,13 +7452,15 @@ internal static class Round {
         // the row already held.
         Positioned.PoParents(boxes, kids, parents);
         int n = RdFxCount(rows);
+        Port.Cells pix = Port.NewCells();
+        Port.Cells fix = Port.NewCells();
         int i = 0;
         int filled = 0;
         while (i < n) {
             int box = RdFxAt(rows, i, RdFxBox());
-            int parent = RdStaticParent(frags, model, parents, posn, box);
+            int parent = RdStaticParent(frags, fix, model, parents, posn, box);
             if (parent >= 0) {
-                int fp = Fragment.FrFirstOf(frags, parent);
+                int fp = RdFirstIx(frags, fix, parent);
                 if (fp >= 0) {
                     int cb = -1;
                     int top = -1;
@@ -7364,7 +7475,7 @@ internal static class Round {
                         cb = Positioned.PoContainer(parents, posn, box);
                     }
                     if (cb >= 0) {
-                        top = Fragment.FrFirstOf(frags, cb);
+                        top = RdFirstIx(frags, fix, cb);
                     }
                     // D1557: A FLEX OR GRID CONTAINER'S CHILD is its sole
                     // item: at the content edge, not past the item before it,
@@ -7388,16 +7499,16 @@ internal static class Round {
                     // frame's size less the parent's line-left offset in it
                     // less the parent's own size. Nought when the parent IS
                     // the containing block, which is every case before D1007.
-                    int carried = RdCarry(frags, links, fp, top, 0);
+                    int carried = RdCarryIx(frags, links, pix, fp, top, 0);
                     int prtl = Adjoin.AfAt(facts, parent, Adjoin.AfDir());
                     if (prtl != Wm.WmLtr()) {
-                        int frame = RdFrameInline(frags, links, fp, top);
+                        int frame = RdFrameInlineIx(frags, links, pix, fp, top);
                         int pw = Fragment.FrAt(frags, fp, Fragment.FfInlineSize());
                         si += (frame - carried) - pw;
                     } else {
                         si += carried;
                     }
-                    sb += RdCarry(frags, links, fp, top, 1);
+                    sb += RdCarryIx(frags, links, pix, fp, top, 1);
                     if (top >= 0) {
                         // THE BORDER ON THE SIDE THE LADDER MEASURES FROM:
                         // the containing block's own inline-start one when
@@ -7443,7 +7554,7 @@ internal static class Round {
                         int @is = Wm.WmPhysical(Wm.LgInlineStart(), fm, pdir);
                         int pbs = Wm.WmPhysical(Wm.LgBlockStart(), mode, Wm.WmLtr());
                         if (Wm.WmVertical(fm) != Wm.WmVertical(mode)) {
-                            hi = (RdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + RdCarry(frags, links, fp, top, 1)) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
+                            hi = (RdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + RdCarryIx(frags, links, pix, fp, top, 1)) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
                             hb = si;
                             turned = 1;
                             hd = Wm.WmLtr();
@@ -7451,7 +7562,7 @@ internal static class Round {
                                 hd = Wm.WmRtl();
                             }
                             if (@is != pbs) {
-                                int cf = Fragment.FrFirstOf(frags, cb);
+                                int cf = RdFirstIx(frags, fix, cb);
                                 int ext = Geom.GmHeight(Fragment.FrAt(frags, cf, Fragment.FfInlineSize()), Fragment.FrAt(frags, cf, Fragment.FfBlockSize()), Fragment.FrAt(frags, cf, Fragment.FfMode()));
                                 if (Wm.WmVertical(mode) != 0) {
                                     ext = Geom.GmWidth(Fragment.FrAt(frags, cf, Fragment.FfInlineSize()), Fragment.FrAt(frags, cf, Fragment.FfBlockSize()), Fragment.FrAt(frags, cf, Fragment.FfMode()));
@@ -7476,14 +7587,14 @@ internal static class Round {
                     if (((cb < 0) && (fr >= 0)) && (turned == 0)) {
                         int vfm = Blocklayout.BmOrthoMode(model, fr);
                         if (((Wm.WmVertical(mode) == 0) && (Wm.WmVertical(vfm) != 0)) && (Adjoin.AfAt(facts, parent, Adjoin.AfDir()) == Wm.WmLtr())) {
-                            int frf = Fragment.FrFirstOf(frags, fr);
+                            int frf = RdFirstIx(frags, fix, fr);
                             if (frf >= 0) {
-                                int fib = RdStaticIn(frags, links, model, lines, heights, fp, box, 0) + RdCarry(frags, links, fp, frf, 0);
-                                int fbb = RdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + RdCarry(frags, links, fp, frf, 1);
-                                int fx = RdCarry(frags, links, frf, -1, 0);
-                                int fy = RdCarry(frags, links, frf, -1, 1);
+                                int fib = RdStaticIn(frags, links, model, lines, heights, fp, box, 0) + RdCarryIx(frags, links, pix, fp, frf, 0);
+                                int fbb = RdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + RdCarryIx(frags, links, pix, fp, frf, 1);
+                                int fx = RdCarryIx(frags, links, pix, frf, -1, 0);
+                                int fy = RdCarryIx(frags, links, pix, frf, -1, 1);
                                 int fw = Geom.GmWidth(Fragment.FrAt(frags, frf, Fragment.FfInlineSize()), Fragment.FrAt(frags, frf, Fragment.FfBlockSize()), Fragment.FrAt(frags, frf, Fragment.FfMode()));
-                                int pw = RdFrameInline(frags, links, frf, -1);
+                                int pw = RdFrameInlineIx(frags, links, pix, frf, -1);
                                 hb = fy + fib;
                                 turned = 1;
                                 if (Wm.WmPhysical(Wm.LgBlockStart(), vfm, Wm.WmLtr()) == Wm.WmPhysical(Wm.LgInlineStart(), mode, Wm.WmLtr())) {
@@ -7798,7 +7909,7 @@ internal static class Round {
         }
         return 0;
     }
-    internal static int RdCbOrigin(Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells facts, Port.Cells placed, int cb, int block) {
+    internal static int RdCbOrigin(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, Port.Cells model, Port.Cells facts, Port.Cells placed, int cb, int block) {
         // Where a containing block's padding box starts in its page area,
         // logically: its first fragment carried up the fragment tree, plus
         // its border. A containing block that is itself out of flow is the
@@ -7820,18 +7931,18 @@ internal static class Round {
         if (cb < 0) {
             return 0;
         }
-        int f = Fragment.FrFirstOf(frags, cb);
+        int f = RdFirstIx(frags, fix, cb);
         if (f < 0) {
             return 0;
         }
-        int at = RdCarry(frags, links, f, -1, block);
+        int at = RdCarryIx(frags, links, pix, f, -1, block);
         int edge = Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart());
         if (block == 1) {
             edge = Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
         } else if (Adjoin.AfAt(facts, cb, Adjoin.AfDir()) != Wm.WmLtr()) {
             edge = Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineEnd());
         }
-        if (RdParentFrag(frags, links, f) < 0) {
+        if (RdParentIx(frags, links, pix, f) < 0) {
             int n = RdFpCount(placed);
             int i = 0;
             while (i < n) {
@@ -7846,6 +7957,74 @@ internal static class Round {
             }
         }
         return at + edge;
+    }
+    public static int RdFlowChain(Port.Cells flow, Port.Cells @out) {
+        Port.CellsDrop(@out, 0);
+        int n = RdFpCount(flow);
+        int nb = 0;
+        int r = 0;
+        while (r < n) {
+            int b = RdFpAt(flow, r, RdFpBox());
+            if (b >= nb) {
+                nb = b + 1;
+            }
+            r += 1;
+        }
+        Port.CellsPush(@out, nb);
+        Port.CellsFill(@out, nb + n, -1);
+        r = n - 1;
+        while (r >= 0) {
+            int rb = RdFpAt(flow, r, RdFpBox());
+            if (rb >= 0) {
+                Port.CellsSet(@out, (1 + nb) + r, Port.CellsAt(@out, 1 + rb));
+                Port.CellsSet(@out, 1 + rb, r);
+            }
+            r -= 1;
+        }
+        return nb;
+    }
+    public static int RdFchHead(Port.Cells fch, int box) {
+        // `box`'s first flow row, or -1.
+        if ((box < 0) || (box >= Port.CellsAt(fch, 0))) {
+            return -1;
+        }
+        return Port.CellsAt(fch, 1 + box);
+    }
+    public static int RdFchNext(Port.Cells fch, int row) {
+        // The next flow row of the same box, or -1.
+        return Port.CellsAt(fch, (1 + Port.CellsAt(fch, 0)) + row);
+    }
+    public static int RdFirstRowIx(Port.Cells placed, Port.Cells plx, int box) {
+        // `rd-first-placement`'s answer from the index (above).
+        if (box < 0) {
+            return RdFirstPlacement(placed, box);
+        }
+        int n = RdFpCount(placed);
+        if (Port.CellsLen(plx) == 0) {
+            Port.CellsPush(plx, 0);
+        }
+        if (n < Port.CellsAt(plx, 0)) {
+            Port.CellsDrop(plx, 1);
+            Port.CellsSet(plx, 0, 0);
+        }
+        int r = Port.CellsAt(plx, 0);
+        while (r < n) {
+            int b = RdFpAt(placed, r, RdFpBox());
+            if (b >= 0) {
+                while (Port.CellsLen(plx) <= (b + 1)) {
+                    Port.CellsPush(plx, -1);
+                }
+                if (Port.CellsAt(plx, b + 1) < 0) {
+                    Port.CellsSet(plx, b + 1, r);
+                }
+            }
+            r += 1;
+        }
+        Port.CellsSet(plx, 0, n);
+        if ((box + 1) >= Port.CellsLen(plx)) {
+            return -1;
+        }
+        return Port.CellsAt(plx, box + 1);
     }
     internal static int RdFpCopy(Port.Cells frags, Port.Cells flow, int row) {
         // 1 when flow row `row` is a later copy of a sliced box: its
@@ -7867,17 +8046,16 @@ internal static class Round {
         }
         return 0;
     }
-    internal static int RdAbsTall(Port.Cells frags, Port.Cells model, Port.Cells flow, int cb, int tall) {
+    internal static int RdAbsTall(Port.Cells frags, Port.Cells model, Port.Cells flow, Port.Cells fch, int cb, int tall) {
         // The containing block's padding-box block size over EVERY
         // fragment the flow placed, or `tall` for one fragment or none.
         if (cb < 0) {
             return tall;
         }
-        int n = RdFpCount(flow);
         int seen = 0;
         int sum = 0;
-        int i = 0;
-        while (i < n) {
+        int i = RdFchHead(fch, cb);
+        while (i >= 0) {
             if (RdFpAt(flow, i, RdFpBox()) == cb) {
                 if (RdFpCopy(frags, flow, i) == 0) {
                     int f = RdFpAt(flow, i, RdFpFrag());
@@ -7885,7 +8063,7 @@ internal static class Round {
                     sum += Fragment.FrAt(frags, f, Fragment.FfBlockSize());
                 }
             }
-            i += 1;
+            i = RdFchNext(fch, i);
         }
         if (seen < 2) {
             return tall;
@@ -7938,7 +8116,7 @@ internal static class Round {
         Port.CellsSet(placed, at, Port.CellsAt(placed, at) + dx);
         return 0;
     }
-    internal static int RdAbsMove(Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells flow, Port.Cells placed, int row, int cb, int ob, int mode, int pw) {
+    internal static int RdAbsMove(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells model, Port.Cells flow, Port.Cells fch, Port.Cells placed, int row, int cb, int ob, int mode, int pw) {
         // Move placement `row` to the fragment of `cb` its block offset
         // falls in: the offset from the first fragment's padding top is
         // walked down the fragments' content extents, in flow order, and
@@ -7958,7 +8136,6 @@ internal static class Round {
         if (cb < 0) {
             return 0;
         }
-        int n = RdFpCount(flow);
         int off = RdPlBlock(frags, placed, row, mode, pw) - ob;
         int c = 0;
         int seen = 0;
@@ -7967,19 +8144,19 @@ internal static class Round {
         int lc = 0;
         int x0 = 0;
         int lx = 0;
-        int i = 0;
-        while (i < n) {
+        int i = RdFchHead(fch, cb);
+        while (i >= 0) {
             if ((RdFpAt(flow, i, RdFpBox()) == cb) && (RdFpCopy(frags, flow, i) == 0)) {
                 int f = RdFpAt(flow, i, RdFpFrag());
                 int size = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
-                int fx = RdCarry(frags, links, f, -1, 0);
+                int fx = RdCarryIx(frags, links, pix, f, -1, 0);
                 int ext = size;
                 int origin = ob;
                 if (seen == 0) {
                     ext = size - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
                     x0 = fx;
                 } else {
-                    origin = RdCarry(frags, links, f, -1, 1);
+                    origin = RdCarryIx(frags, links, pix, f, -1, 1);
                 }
                 if (off < (c + ext)) {
                     if (seen == 0) {
@@ -7997,7 +8174,7 @@ internal static class Round {
                 seen += 1;
                 c += ext;
             }
-            i += 1;
+            i = RdFchNext(fch, i);
         }
         if (seen < 2) {
             return 0;
@@ -8027,9 +8204,11 @@ internal static class Round {
         }
         return -1;
     }
-    public static int RdAbsoluteRange(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir, int from, int upto) {
+    public static int RdAbsoluteRange(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells state, Port.Cells flow, Port.Cells icb, int avail, int room, int mode, int dir, int from, int upto) {
         // `rd-absolute`'s rows `from` to `upto`, appended to `placed` in
-        // row order (BG1b, D1637); `parents` is `po-parents`' index.
+        // row order (BG1b, D1637); `parents` is `po-parents`' index, `pix`
+        // the fragments' parent index (`rd-pix-ensure`, D1655), `fch` the
+        // flow's rows by box (`rd-flow-chain`).
         int i = from;
         while (i < upto) {
             int box = RdFxAt(abs, i, RdFxBox());
@@ -8041,11 +8220,11 @@ internal static class Round {
             // 5.3.1, `nome.lineclamp`).
             if (Blocklayout.BmClamped(model, box) == 0) {
                 if (cb >= 0) {
-                    int frag = Fragment.FrFirstOf(frags, cb);
+                    int frag = RdFirstIx(frags, fix, cb);
                     if (frag >= 0) {
                         wide = Positioned.PoCbInline(frags, model, frag);
                         int firstTall = Positioned.PoCbBlock(frags, model, frag);
-                        tall = RdAbsTall(frags, model, flow, cb, firstTall);
+                        tall = RdAbsTall(frags, model, flow, fch, cb, firstTall);
                     }
                 }
                 // AND THE PAGE IS BOUND FIRST, because Rust refuses two
@@ -8059,8 +8238,8 @@ internal static class Round {
                 // area's corner, so every absolute box sat as if its
                 // containing block were at the top of the page.
                 int page = RdAbsPage(placed, state, cb);
-                int oi = RdCbOrigin(frags, links, model, facts, placed, cb, 0);
-                int ob = RdCbOrigin(frags, links, model, facts, placed, cb, 1);
+                int oi = RdCbOrigin(frags, links, pix, fix, model, facts, placed, cb, 0);
+                int ob = RdCbOrigin(frags, links, pix, fix, model, facts, placed, cb, 1);
                 int irow = RdIcbRow(boxes, icb, cb);
                 // D1447: AN INLINE CONTAINING BLOCK has no fragment, and
                 // `ir-cb-rects` made its rectangle from its line pieces
@@ -8079,8 +8258,8 @@ internal static class Round {
                 // `rd-abs-page` found no page: its flow placement is both.
                 if ((irow < 0) && (cb >= 0)) {
                     if (Boxtree.BxAt(boxes, cb, Boxtree.BfOuter()) == Display.OtInline()) {
-                        int cf = Fragment.FrFirstOf(frags, cb);
-                        if ((cf >= 0) && (RdParentFrag(frags, links, cf) < 0)) {
+                        int cf = RdFirstIx(frags, fix, cb);
+                        if ((cf >= 0) && (RdParentIx(frags, links, pix, cf) < 0)) {
                             if (RdFirstPlacement(placed, cb) < 0) {
                                 int frow = RdFirstPlacement(flow, cb);
                                 if (frow >= 0) {
@@ -8103,7 +8282,7 @@ internal static class Round {
                 }
                 RdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob, avail, room);
                 int last = RdFpCount(placed) - 1;
-                RdAbsMove(frags, links, model, flow, placed, last, cb, ob, mode, Geom.GmWidth(avail, room, mode));
+                RdAbsMove(frags, links, pix, model, flow, fch, placed, last, cb, ob, mode, Geom.GmWidth(avail, room, mode));
             }
             i += 1;
         }
@@ -8120,7 +8299,9 @@ internal static class Round {
         Port.CellsDrop(placed, 0);
         Positioned.PoParents(boxes, kids, parents);
         int n = RdFxCount(abs);
-        return RdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, 0, n);
+        Port.Cells fch = Port.NewCells();
+        RdFlowChain(flow, fch);
+        return RdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, Port.NewCells(), Port.NewCells(), fch, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, 0, n);
     }
     public static int RdOofSource(Port.Cells state, int nbx, int pages, Port.Cells src) {
         // Per box, the flow page by which layout has reached it in tree
@@ -8231,11 +8412,15 @@ internal static class Round {
         Port.CellsDrop(placed, 0);
         Positioned.PoParents(boxes, kids, parents);
         Port.Cells deps = Port.NewCells();
+        Port.Cells pix = Port.NewCells();
+        Port.Cells fix = Port.NewCells();
+        Port.Cells fch = Port.NewCells();
         int n = RdFxCount(abs);
         int run = 0;
         int i = 0;
         int at = 0;
         int r = 0;
+        RdFlowChain(flow, fch);
         RdAbsDeps(boxes, state, flow, abs, posn, parents, pages, deps, depof);
         // The running maximum, in place.
         while (i < n) {
@@ -8251,7 +8436,7 @@ internal static class Round {
                 upto += 1;
             }
             if (upto > at) {
-                RdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, at, upto);
+                RdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, pix, fix, fch, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, at, upto);
             }
             at = upto;
             r += 1;
@@ -8438,7 +8623,7 @@ internal static class Round {
         }
         return -1;
     }
-    internal static int RdAbsInflow(Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells parents, Port.Cells oclip, Port.Cells state, Port.Cells flow, int box, int cb) {
+    internal static int RdAbsInflow(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells model, Port.Cells parents, Port.Cells oclip, Port.Cells state, Port.Cells flow, int box, int cb) {
         // D1493: 1 when containing block `cb` is IN THE FLOW, its
         // fragments the pages' only -- a box of the flow's pages (`state`),
         // placed, a fragment with a parent, no multicol container above
@@ -8455,21 +8640,20 @@ internal static class Round {
         if (RdPageOf(state, cb) < 0) {
             return 0;
         }
-        int cf = Fragment.FrFirstOf(frags, cb);
+        int cf = RdFirstIx(frags, fix, cb);
         if (cf < 0) {
             return 0;
         }
-        if (RdParentFrag(frags, links, cf) < 0) {
+        if (RdParentIx(frags, links, pix, cf) < 0) {
             return 0;
         }
-        int nf = RdFpCount(flow);
         int seen = 0;
-        int r = 0;
-        while (r < nf) {
+        int r = RdFchHead(fch, cb);
+        while (r >= 0) {
             if (RdFpAt(flow, r, RdFpBox()) == cb) {
                 seen += 1;
             }
-            r += 1;
+            r = RdFchNext(fch, r);
         }
         if (seen < 1) {
             return 0;
@@ -8541,12 +8725,17 @@ internal static class Round {
         // tall (`rd-abs-tall`); a box nested in it goes on with it.
         Positioned.PoParents(boxes, kids, parents);
         int n = RdFxCount(abs);
+        Port.Cells pix = Port.NewCells();
+        Port.Cells fix = Port.NewCells();
+        Port.Cells fch = Port.NewCells();
+        Port.Cells plx = Port.NewCells();
         int rows = RdFpCount(placed);
         Port.Cells nest = Port.NewCells();
         Port.Cells lims = Port.NewCells();
         int need = 0;
         int j = 0;
         int i = 0;
+        RdFlowChain(flow, fch);
         while (j < n) {
             int jbox = RdFxAt(abs, j, RdFxBox());
             int jcb = Positioned.PoContainer(parents, posn, jbox);
@@ -8556,21 +8745,21 @@ internal static class Round {
             int jnest = 0;
             int jlim = -1;
             if (jcb >= 0) {
-                int crow = RdFirstPlacement(placed, jcb);
-                int cf = Fragment.FrFirstOf(frags, jcb);
+                int crow = RdFirstRowIx(placed, plx, jcb);
+                int cf = RdFirstIx(frags, fix, jcb);
                 if ((((crow >= 0) && (crow < rows)) && (cf >= 0)) && (RdAbsUnclipped(parents, posn, abs, oclip, nest, jbox, jcb) == 1)) {
                     jnest = 1;
                     jlim = RdAbsCbLim(abs, lims, jcb);
-                    joi = RdCbOrigin(frags, links, model, facts, placed, jcb, 0);
+                    joi = RdCbOrigin(frags, links, pix, fix, model, facts, placed, jcb, 0);
                     jw = Positioned.PoCbInline(frags, model, cf);
                     jh = Positioned.PoCbBlock(frags, model, cf);
-                } else if ((crow < 0) && (RdAbsInflow(frags, links, model, parents, oclip, state, flow, jbox, jcb) == 1)) {
+                } else if ((crow < 0) && (RdAbsInflow(frags, links, pix, fix, fch, model, parents, oclip, state, flow, jbox, jcb) == 1)) {
                     jnest = 1;
                     jlim = RdAbsClipLast(parents, oclip, flow, jbox);
-                    joi = RdCbOrigin(frags, links, model, facts, placed, jcb, 0);
+                    joi = RdCbOrigin(frags, links, pix, fix, model, facts, placed, jcb, 0);
                     jw = Positioned.PoCbInline(frags, model, cf);
                     int firstJh = Positioned.PoCbBlock(frags, model, cf);
-                    jh = RdAbsTall(frags, model, flow, jcb, firstJh);
+                    jh = RdAbsTall(frags, model, flow, fch, jcb, firstJh);
                 }
             }
             Port.CellsPush(nest, jnest);
@@ -8583,7 +8772,7 @@ internal static class Round {
         while (i < n) {
             int box = RdFxAt(abs, i, RdFxBox());
             int cb = Positioned.PoContainer(parents, posn, box);
-            int row = RdFirstPlacement(placed, box);
+            int row = RdFirstRowIx(placed, plx, box);
             int nested = Port.CellsAt(nest, i * 4);
             int coi = Port.CellsAt(nest, (i * 4) + 1);
             int cw = Port.CellsAt(nest, (i * 4) + 2);
@@ -8705,7 +8894,7 @@ internal static class Round {
         }
         return 1;
     }
-    internal static int RdStaticLater(Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells brk, Port.Cells posn, Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells parents, Port.Cells rows, Port.Cells flow, Port.Cells sizes, int next, int i, int box, int parent) {
+    internal static int RdStaticLater(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells model, Port.Cells brk, Port.Cells posn, Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells parents, Port.Cells rows, Port.Cells flow, Port.Cells sizes, int next, int i, int box, int parent) {
         // Row `i`'s static position re-read in the parent fragment it falls
         // in. Answers 1 when the row changed.
         // D1493: IN EVERY WRITING MODE AND DIRECTION. The offsets here are
@@ -8718,8 +8907,7 @@ internal static class Round {
         // AND A CLONED CONTINUATION'S TOP EDGE: a line's fragment past the
         // first starts below the border and padding it repeats
         // (`bl-edge-start`, css-break-3 5.4).
-        int f0 = Fragment.FrFirstOf(frags, parent);
-        int nf = RdFpCount(flow);
+        int f0 = RdFirstIx(frags, fix, parent);
         int aline = Blocklayout.BmAt(model, box, Blocklayout.BmAnchorLine());
         int lcount = Blocklayout.BlLineCount(lines, parent);
         int fp = -1;
@@ -8727,7 +8915,7 @@ internal static class Round {
         int slot = -1;
         int from = 0;
         int lstart = 0;
-        int r = 0;
+        int r = RdFchHead(fch, parent);
         int cb0 = Positioned.PoContainer(parents, posn, box);
         int ltr = 1;
         int rcol = 0;
@@ -8747,17 +8935,17 @@ internal static class Round {
         if (cb0 < 0) {
             cbpage = 0;
         }
-        int cq = 0;
-        while ((cq < nf) && (cbpage < 0)) {
+        int cq = RdFchHead(fch, cb0);
+        while ((cq >= 0) && (cbpage < 0)) {
             if ((cb0 >= 0) && (RdFpAt(flow, cq, RdFpBox()) == cb0)) {
                 cbpage = RdFpAt(flow, cq, RdFpPage());
             }
-            cq += 1;
+            cq = RdFchNext(fch, cq);
         }
         if ((Adjoin.AfAt(facts, parent, Adjoin.AfDir()) != Wm.WmLtr()) || ((cb0 >= 0) && (Adjoin.AfAt(facts, cb0, Adjoin.AfDir()) != Wm.WmLtr()))) {
             ltr = 0;
         }
-        while (r < nf) {
+        while (r >= 0) {
             if ((RdFpAt(flow, r, RdFpBox()) == parent) && (RdFpCopy(frags, flow, r) == 0)) {
                 int f = RdFpAt(flow, r, RdFpFrag());
                 if (aline >= 0) {
@@ -8785,7 +8973,7 @@ internal static class Round {
                     }
                 }
             }
-            r += 1;
+            r = RdFchNext(fch, r);
         }
         // D1626: NO PREVIOUS IN-FLOW SIBLING: the first fragment's content
         // edge, re-read only where that fragment is on a later page than
@@ -8829,14 +9017,14 @@ internal static class Round {
         int mt = Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()));
         // THE INITIAL CONTAINING BLOCK: the page's rooms before it.
         if (cb < 0) {
-            int off = sb + RdCarry(frags, links, fp, -1, 1);
+            int off = sb + RdCarryIx(frags, links, pix, fp, -1, 1);
             int q = 0;
             while (q < fpage) {
                 off += RdPageRoom(sizes, q, next);
                 q += 1;
             }
             if (ltr == 1) {
-                Port.CellsSet(rows, at + RdFxInlineHypo(), si + RdCarry(frags, links, fp, -1, 0));
+                Port.CellsSet(rows, at + RdFxInlineHypo(), si + RdCarryIx(frags, links, pix, fp, -1, 0));
             } else {
                 int ih = Port.CellsAt(rows, at + RdFxInlineHypo()) + rcol;
                 Port.CellsSet(rows, at + RdFxInlineHypo(), ih);
@@ -8848,7 +9036,7 @@ internal static class Round {
         // the content extents of the ones before it (`rd-abs-move`'s).
         int cbk = fp;
         while ((cbk >= 0) && (Fragment.FrAt(frags, cbk, Fragment.FfBox()) != cb)) {
-            cbk = RdParentFrag(frags, links, cbk);
+            cbk = RdParentIx(frags, links, pix, cbk);
         }
         if (cbk < 0) {
             return 0;
@@ -8856,8 +9044,8 @@ internal static class Round {
         int bstart = Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
         int c = 0;
         int seen = 0;
-        int k = 0;
-        while (k < nf) {
+        int k = RdFchHead(fch, cb);
+        while (k >= 0) {
             if (RdFpAt(flow, k, RdFpBox()) == cb) {
                 int f = RdFpAt(flow, k, RdFpFrag());
                 int ext = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
@@ -8867,18 +9055,18 @@ internal static class Round {
                 }
                 if (f == cbk) {
                     if (ltr == 1) {
-                        Port.CellsSet(rows, at + RdFxInlineHypo(), (si + RdCarry(frags, links, fp, cbk, 0)) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart()));
+                        Port.CellsSet(rows, at + RdFxInlineHypo(), (si + RdCarryIx(frags, links, pix, fp, cbk, 0)) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart()));
                     } else {
                         int ih2 = Port.CellsAt(rows, at + RdFxInlineHypo()) + rcol;
                         Port.CellsSet(rows, at + RdFxInlineHypo(), ih2);
                     }
-                    Port.CellsSet(rows, at + RdFxBlockHypo(), ((c + (sb + RdCarry(frags, links, fp, cbk, 1))) - edge) - mt);
+                    Port.CellsSet(rows, at + RdFxBlockHypo(), ((c + (sb + RdCarryIx(frags, links, pix, fp, cbk, 1))) - edge) - mt);
                     return 1;
                 }
                 c += ext - edge;
                 seen += 1;
             }
-            k += 1;
+            k = RdFchNext(fch, k);
         }
         return 0;
     }
@@ -8893,16 +9081,20 @@ internal static class Round {
         // have one fragment, the first, and nothing is past it.
         Positioned.PoParents(boxes, kids, parents);
         int n = RdFxCount(rows);
+        Port.Cells pix = Port.NewCells();
+        Port.Cells fix = Port.NewCells();
+        Port.Cells fch = Port.NewCells();
         int moved = 0;
         int i = 0;
+        RdFlowChain(flow, fch);
         while (i < n) {
             int box = RdFxAt(rows, i, RdFxBox());
-            int parent = RdStaticParent(frags, model, parents, posn, box);
+            int parent = RdStaticParent(frags, fix, model, parents, posn, box);
             // D1557: a flex or grid container's child is its sole item,
             // in the first fragment (`rd-statics`).
             if ((parent >= 0) && (RdSole(boxes, parent) == 0)) {
                 if (RdOrthoRoot(model, parents, parent) < 0) {
-                    moved += RdStaticLater(frags, links, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent);
+                    moved += RdStaticLater(frags, links, pix, fix, fch, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent);
                 }
             }
             i += 1;

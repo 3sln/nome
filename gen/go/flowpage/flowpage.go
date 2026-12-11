@@ -1383,14 +1383,49 @@ func FgLayoutModel(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids 
 	return 0
 }
 
+func FgGeoMost() int32 {
+	return 16
+}
+
+func fgGeoFind(keys *port.Cells, width int32, height int32, side int32) int32 {
+	keysV := keys.V
+	// The row of a geometry in `keys` (three cells a row), or -1.
+	var i int32 = 0
+	for (i + 2) < int32(len(keysV)) {
+		if (keysV[i] == width) && ((keysV[i+1] == height) && (keysV[i+2] == side)) {
+			return i / 3
+		}
+		i += 3
+	}
+	return -1
+}
+
+func fgGeoKeep(boxes *port.Cells, actual *port.Cells, widths *port.Cells, vals *port.Cells) int32 {
+	widthsV := widths.V
+	// A geometry's three cells a box, appended to `vals`.
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		port.CellsPush(vals, blocklayout.BmAt(actual, b, blocklayout.BmEdgesInlineStart()))
+		port.CellsPush(vals, blocklayout.BmAt(actual, b, blocklayout.BmEdgesBlockStart()))
+		port.CellsPush(vals, widthsV[b])
+		b += 1
+	}
+	return 0
+}
+
 func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, base *port.Cells, frames *port.Cells, placed *port.Cells, lines *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, nominal int32, mode int32, dir int32, windows *port.Cells) int32 {
 	framesV := frames.V
 	windowsV := windows.V
 	var actual *port.Cells = port.NewCells()
 	var widths *port.Cells = port.NewCells()
+	var keys *port.Cells = port.NewCells()
+	var vals *port.Cells = port.NewCells()
+	var nb int32 = boxtree.BxCount(boxes)
 	var prevWidth int32 = -1
 	var prevHeight int32 = -1
 	var prevSide int32 = -1
+	var geo int32 = -1
 	var heads *port.Cells = port.NewCells()
 	var next *port.Cells = port.NewCells()
 	var count int32 = round.RdFpCount(placed)
@@ -1413,8 +1448,18 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 		var height int32 = framesV[at+pagectx.PcxGeoRoomField(mode)]
 		var side int32 = FgPageSide(insets, page, prog)
 		if ((width != prevWidth) || (height != prevHeight)) || (side != prevSide) {
-			FgLayoutModel(raw, base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual)
-			fgContent(actual, boxes, kids, root, width, dir, widths)
+			geo = fgGeoFind(keys, width, height, side)
+			if geo < 0 {
+				FgLayoutModel(raw, base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual)
+				fgContent(actual, boxes, kids, root, width, dir, widths)
+				if (port.CellsLen(keys) / 3) < FgGeoMost() {
+					geo = port.CellsLen(keys) / 3
+					port.CellsPush(keys, width)
+					port.CellsPush(keys, height)
+					port.CellsPush(keys, side)
+					fgGeoKeep(boxes, actual, widths, vals)
+				}
+			}
 			prevWidth = width
 			prevHeight = height
 			prevSide = side
@@ -1426,13 +1471,26 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 			if blocklayout.BlLineCount(lines, b) > 0 {
 				if (rules == 0) || (rules == -1) {
 					var row int32 = p * round.RdLwStride()
-					var dx int32 = blocklayout.BmAt(actual, b, blocklayout.BmEdgesInlineStart()) - blocklayout.BmAt(base, b, blocklayout.BmEdgesInlineStart())
+					var vb int32 = (geo * (nb * 3)) + (b * 3)
+					var ais int32 = 0
+					var abk int32 = 0
+					var aw int32 = 0
 					var dy int32 = 0
+					if geo >= 0 {
+						ais = port.CellsAt(vals, vb)
+						abk = port.CellsAt(vals, vb+1)
+						aw = port.CellsAt(vals, vb+2)
+					} else {
+						ais = blocklayout.BmAt(actual, b, blocklayout.BmEdgesInlineStart())
+						abk = blocklayout.BmAt(actual, b, blocklayout.BmEdgesBlockStart())
+						aw = port.CellsAt(widths, b)
+					}
+					var dx int32 = ais - blocklayout.BmAt(base, b, blocklayout.BmEdgesInlineStart())
 					if (round.RdLwContinues(windows, p) == 0) || (blocklayout.BlBreakAt(brk, b, blocklayout.BlDecoration()) == breaks.BkClone()) {
-						dy = blocklayout.BmAt(actual, b, blocklayout.BmEdgesBlockStart()) - blocklayout.BmAt(base, b, blocklayout.BmEdgesBlockStart())
+						dy = abk - blocklayout.BmAt(base, b, blocklayout.BmEdgesBlockStart())
 					}
 					windowsV[row+round.RdLwRuleX()] = dx
-					windowsV[row+round.RdLwRuleStep()] = (port.CellsAt(widths, b) + 1)
+					windowsV[row+round.RdLwRuleStep()] = (aw + 1)
 					var shift int32 = round.RdLwAt(windows, p, round.RdLwShift()) + dy
 					windowsV[row+round.RdLwShift()] = shift
 				}

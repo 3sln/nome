@@ -3,7 +3,7 @@
 (ns nome.footflow
   (:require [nome.lang :refer [I32 I64 Blob Blobs Bytes Cells new-cells i64]]
             [nome.port :refer [cells-len cells-at cells-push cells-set cells-drop cells-fill cells-append
-                               limit-of limit-breach]]
+                               cells-swap limit-of limit-breach]]
             [nome.dom :refer [node-count node-at flat-parent nf-start nf-span nf-parent nf-kind nk-element nk-text]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-outer bf-inner
                                   pg-footnote-node pg-footnote-call pg-footnote-marker]]
@@ -705,6 +705,38 @@
         (set b (+ b 1)))))
   (return 0))
 
+;; D1654 (B21 ST22): A LAID-OUT MODEL PER PAGE GEOMETRY. A page whose width,
+;; height or inset side differs from the page before laid the whole model out
+;; again (`fg-layout-model`), so named pages of alternating geometry cost the
+;; boxes x the pages (`scalegen.py --kind breaks`: 1.99 a doubling). The model
+;; is a function of the geometry alone (every other input of
+;; `fg-layout-model` is the run's own), so the last `fl-geo-slots` models
+;; besides the page's are kept, each with its geometry and its
+;; `rd-margins-safe-count` (four cells a slot in `geokeys`), and a page whose
+;; geometry one holds swaps it in (`cells-swap`, nothing copied); a geometry
+;; none holds is laid out into the model the page reads, the one it replaces
+;; kept in the next slot round. A document of one geometry keeps none.
+(defn ^:pub ^I32 fl-geo-slots [] (return 3))
+
+(defn ^I32 fl-geo-find [^Cells keys ^I32 width ^I32 height ^I32 side]
+  (comment "The slot holding a geometry's model, or -1.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (fl-geo-slots))
+      (do (if (and (== (cells-at keys (* i 4)) width)
+                   (and (== (cells-at keys (+ (* i 4) 1)) height)
+                        (== (cells-at keys (+ (* i 4) 2)) side)))
+            (return i))
+          (set i (+ i 1)))))
+  (return -1))
+
+(defn ^I32 fl-geo-swap [^:mut ^Cells main ^:mut ^Cells g0 ^:mut ^Cells g1 ^:mut ^Cells g2
+                        ^I32 slot]
+  (comment "Slot `slot`'s model and `main` exchanged.")
+  (if (== slot 0) (cells-swap main g0))
+  (if (== slot 1) (cells-swap main g1))
+  (if (== slot 2) (cells-swap main g2))
+  (return 0))
+
 (defn ^:pub ^I32 fl-run [^:mut ^Cells frags ^:mut ^Cells links
                          ^:mut ^Cells pagefrags ^:mut ^Cells pages
                          ^:mut ^Cells state ^Cells boxes ^Cells kids
@@ -747,6 +779,8 @@
         ^Cells cache (new-cells) ^Cells bodies (new-cells) ^Cells children (new-cells)
         ^:mut ^I32 pending 0 ^:mut ^I32 policy 0
         ^Cells main-model (new-cells) ^:mut ^I32 model-width -1 ^:mut ^I32 model-height -1 ^:mut ^I32 capped 0
+        ^Cells geo0 (new-cells) ^Cells geo1 (new-cells) ^Cells geo2 (new-cells)
+        ^Cells geokeys (new-cells) ^:mut ^I32 georr 0
         ^:mut ^I32 model-side -1 ^:mut ^I32 accepted-side -1
         ^Cells main-facts (new-cells) ^Cells current-tokens (new-cells)
         ^Cells progress-extents (new-cells) ^:mut ^I32 accepted-width -1 ^:mut ^I32 accepted-height -1
@@ -757,6 +791,7 @@
         ^:mut ^I32 prevmark 0 ^:mut ^I32 nprev 0
         ^I32 n (fn-record-count records)]
     (fl-index records 7 (bx-count boxes) note-heads note-next)
+    (cells-fill geokeys (* (fl-geo-slots) 4) -1)
     (cells-fill called n -1)
     (cells-fill call-ends n -1)
     (cells-fill costs n 0) (cells-fill complete n 0)
@@ -808,10 +843,25 @@
             (set mainroom (lu-min page-room (cells-at cuts page)))))
         (if (== done 0)
           (do
+            (comment "D1654: a geometry laid out before is swapped back in.")
             (if (or (or (!= pw model-width) (!= ph model-height)) (!= side model-side))
-              (do (fg-layout-model raw model boxes kids facts track-intr gridcols tracks tables width insets side root pw ph dir main-model)
-                  (set model-width pw) (set model-height ph) (set model-side side)
-                  (set capped (rd-margins-safe-count main-model (bx-count boxes)))))
+              (let [^I32 slot (fl-geo-find geokeys pw ph side)
+                    ^:mut ^I32 into slot]
+                (if (< slot 0)
+                  (do (set into georr)
+                      (set georr (+ georr 1))
+                      (if (>= georr (fl-geo-slots)) (set georr 0))))
+                (fl-geo-swap main-model geo0 geo1 geo2 into)
+                (let [^I32 kept (cells-at geokeys (+ (* into 4) 3))]
+                  (cells-set geokeys (* into 4) model-width)
+                  (cells-set geokeys (+ (* into 4) 1) model-height)
+                  (cells-set geokeys (+ (* into 4) 2) model-side)
+                  (cells-set geokeys (+ (* into 4) 3) capped)
+                  (set capped kept))
+                (if (< slot 0)
+                  (do (fg-layout-model raw model boxes kids facts track-intr gridcols tracks tables width insets side root pw ph dir main-model)
+                      (set capped (rd-margins-safe-count main-model (bx-count boxes)))))
+                (set model-width pw) (set model-height ph) (set model-side side)))
             (if (or (> tracks 0) (or (or (!= pw accepted-width) (!= ph accepted-height)) (!= side accepted-side)))
               (do (set transformed 1)
                   (fl-copy tokens current-tokens)

@@ -1212,19 +1212,75 @@ func PjPageCands(list *port.Cells, pbands *port.Cells, tbands *port.Cells, picke
 	return port.CellsLen(cand)
 }
 
+func pjRunAt(bands *port.Cells, para int32) int32 {
+	bandsV := bands.V
+	// The first row of `bands` (paragraph order) at or past `para`.
+	var w int32 = round.RdBandsStride()
+	var lo int32 = 0
+	var hi int32 = int32(len(bandsV)) / w
+	for lo < hi {
+		var mid int32 = (lo + hi) / 2
+		if bandsV[mid*w] < para {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo
+}
+
 func PjBandsReplace(tbands *port.Cells, nb *port.Cells, rowsof *port.Cells) int32 {
 	rowsofV := rowsof.V
 	// `tbands` with each paragraph's rows in `nb` (box, count, rows) put
 	// in; `rowsof` says which paragraphs have rows.
 	var prow *port.Cells = port.NewCells()
+	var ents *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var w int32 = round.RdBandsStride()
 	var at int32 = 0
 	var got int32 = 0
+	var whole int32 = 1
+	// Each paragraph's last entry, as (box, where its rows start, count),
+	// in paragraph order.
 	for at < port.CellsLen(nb) {
 		var box int32 = port.CellsAt(nb, at)
 		var cnt int32 = port.CellsAt(nb, at+1)
-		port.CellsDrop(prow, 0)
-		port.CellsAppend(prow, nb, at+2, cnt)
-		PjBandsPut(tbands, box, prow)
+		var r int32 = 0
+		var e int32 = 0
+		var found int32 = 0
+		if (cnt % w) != 0 {
+			whole = 0
+		}
+		for r < cnt {
+			if port.CellsAt(nb, (at+2)+r) != box {
+				whole = 0
+			}
+			r += w
+		}
+		for e < port.CellsLen(ents) {
+			if port.CellsAt(ents, e) == box {
+				port.CellsSet(ents, e+1, at+2)
+				port.CellsSet(ents, e+2, cnt)
+				found = 1
+			}
+			e += 3
+		}
+		if found == 0 {
+			var j int32 = port.CellsLen(ents)
+			port.CellsPush(ents, box)
+			port.CellsPush(ents, at+2)
+			port.CellsPush(ents, cnt)
+			for (j > 0) && (port.CellsAt(ents, j-3) > box) {
+				var c int32 = 0
+				for c < 3 {
+					var t int32 = port.CellsAt(ents, (j-3)+c)
+					port.CellsSet(ents, (j-3)+c, port.CellsAt(ents, j+c))
+					port.CellsSet(ents, j+c, t)
+					c += 1
+				}
+				j -= 3
+			}
+		}
 		rowsofV[box] = 0
 		if cnt > 0 {
 			rowsofV[box] = 1
@@ -1232,6 +1288,34 @@ func PjBandsReplace(tbands *port.Cells, nb *port.Cells, rowsof *port.Cells) int3
 		got += 1
 		at += 2 + cnt
 	}
+	if whole == 0 {
+		at = 0
+		for at < port.CellsLen(nb) {
+			var fbox int32 = port.CellsAt(nb, at)
+			var fcnt int32 = port.CellsAt(nb, at+1)
+			port.CellsDrop(prow, 0)
+			port.CellsAppend(prow, nb, at+2, fcnt)
+			PjBandsPut(tbands, fbox, prow)
+			at += 2 + fcnt
+		}
+		return got
+	}
+	var me int32 = 0
+	var from int32 = 0
+	for me < port.CellsLen(ents) {
+		var mbox int32 = port.CellsAt(ents, me)
+		var lo int32 = pjRunAt(tbands, mbox)
+		var hi int32 = lo
+		for ((hi * w) < port.CellsLen(tbands)) && (port.CellsAt(tbands, hi*w) == mbox) {
+			hi += 1
+		}
+		port.CellsAppend(out, tbands, from*w, (lo-from)*w)
+		port.CellsAppend(out, nb, port.CellsAt(ents, me+1), port.CellsAt(ents, me+2))
+		from = hi
+		me += 3
+	}
+	port.CellsAppend(out, tbands, from*w, port.CellsLen(tbands)-(from*w))
+	port.CellsSwap(tbands, out)
 	return got
 }
 

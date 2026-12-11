@@ -1248,12 +1248,42 @@ internal static class Flowpage {
         Blocklayout.BmResolveBlocks(@out, localFacts, boxes, kids, root, height);
         return 0;
     }
+    public static int FgGeoMost() {
+        return 16;
+    }
+    internal static int FgGeoFind(Port.Cells keys, int width, int height, int side) {
+        // The row of a geometry in `keys` (three cells a row), or -1.
+        int i = 0;
+        while ((i + 2) < Port.CellsLen(keys)) {
+            if ((Port.CellsAt(keys, i) == width) && ((Port.CellsAt(keys, i + 1) == height) && (Port.CellsAt(keys, i + 2) == side))) {
+                return i / 3;
+            }
+            i += 3;
+        }
+        return -1;
+    }
+    internal static int FgGeoKeep(Port.Cells boxes, Port.Cells actual, Port.Cells widths, Port.Cells vals) {
+        // A geometry's three cells a box, appended to `vals`.
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            Port.CellsPush(vals, Blocklayout.BmAt(actual, b, Blocklayout.BmEdgesInlineStart()));
+            Port.CellsPush(vals, Blocklayout.BmAt(actual, b, Blocklayout.BmEdgesBlockStart()));
+            Port.CellsPush(vals, Port.CellsAt(widths, b));
+            b += 1;
+        }
+        return 0;
+    }
     internal static int FgAdjust(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells @base, Port.Cells frames, Port.Cells placed, Port.Cells lines, Port.Cells brk, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int nominal, int mode, int dir, Port.Cells windows) {
         Port.Cells actual = Port.NewCells();
         Port.Cells widths = Port.NewCells();
+        Port.Cells keys = Port.NewCells();
+        Port.Cells vals = Port.NewCells();
+        int nb = Boxtree.BxCount(boxes);
         int prevWidth = -1;
         int prevHeight = -1;
         int prevSide = -1;
+        int geo = -1;
         Port.Cells heads = Port.NewCells();
         Port.Cells next = Port.NewCells();
         int count = Round.RdFpCount(placed);
@@ -1276,8 +1306,18 @@ internal static class Flowpage {
             int height = Port.CellsAt(frames, at + Pagectx.PcxGeoRoomField(mode));
             int side = FgPageSide(insets, page, prog);
             if (((width != prevWidth) || (height != prevHeight)) || (side != prevSide)) {
-                FgLayoutModel(raw, @base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual);
-                FgContent(actual, boxes, kids, root, width, dir, widths);
+                geo = FgGeoFind(keys, width, height, side);
+                if (geo < 0) {
+                    FgLayoutModel(raw, @base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual);
+                    FgContent(actual, boxes, kids, root, width, dir, widths);
+                    if ((Port.CellsLen(keys) / 3) < FgGeoMost()) {
+                        geo = Port.CellsLen(keys) / 3;
+                        Port.CellsPush(keys, width);
+                        Port.CellsPush(keys, height);
+                        Port.CellsPush(keys, side);
+                        FgGeoKeep(boxes, actual, widths, vals);
+                    }
+                }
                 prevWidth = width;
                 prevHeight = height;
                 prevSide = side;
@@ -1289,13 +1329,26 @@ internal static class Flowpage {
                 if (Blocklayout.BlLineCount(lines, b) > 0) {
                     if ((rules == 0) || (rules == -1)) {
                         int row = p * Round.RdLwStride();
-                        int dx = Blocklayout.BmAt(actual, b, Blocklayout.BmEdgesInlineStart()) - Blocklayout.BmAt(@base, b, Blocklayout.BmEdgesInlineStart());
+                        int vb = (geo * (nb * 3)) + (b * 3);
+                        int ais = 0;
+                        int abk = 0;
+                        int aw = 0;
                         int dy = 0;
+                        if (geo >= 0) {
+                            ais = Port.CellsAt(vals, vb);
+                            abk = Port.CellsAt(vals, vb + 1);
+                            aw = Port.CellsAt(vals, vb + 2);
+                        } else {
+                            ais = Blocklayout.BmAt(actual, b, Blocklayout.BmEdgesInlineStart());
+                            abk = Blocklayout.BmAt(actual, b, Blocklayout.BmEdgesBlockStart());
+                            aw = Port.CellsAt(widths, b);
+                        }
+                        int dx = ais - Blocklayout.BmAt(@base, b, Blocklayout.BmEdgesInlineStart());
                         if ((Round.RdLwContinues(windows, p) == 0) || (Blocklayout.BlBreakAt(brk, b, Blocklayout.BlDecoration()) == Breaks.BkClone())) {
-                            dy = Blocklayout.BmAt(actual, b, Blocklayout.BmEdgesBlockStart()) - Blocklayout.BmAt(@base, b, Blocklayout.BmEdgesBlockStart());
+                            dy = abk - Blocklayout.BmAt(@base, b, Blocklayout.BmEdgesBlockStart());
                         }
                         Port.CellsSet(windows, row + Round.RdLwRuleX(), dx);
-                        Port.CellsSet(windows, row + Round.RdLwRuleStep(), Port.CellsAt(widths, b) + 1);
+                        Port.CellsSet(windows, row + Round.RdLwRuleStep(), aw + 1);
                         int shift = Round.RdLwAt(windows, p, Round.RdLwShift()) + dy;
                         Port.CellsSet(windows, row + Round.RdLwShift(), shift);
                     }

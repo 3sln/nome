@@ -131,6 +131,17 @@ internal static class Port {
         c.N = 0;
     }
 
+    // @kin:link:form:cells-swap: {:template "Port.CellsSwap({0}, {1})" :arity 2}
+    // D1654: two arenas' contents exchanged, nothing copied (see port.go).
+    public static void CellsSwap(Cells a, Cells b) {
+        int[] v = a.V;
+        int n = a.N;
+        a.V = b.V;
+        a.N = b.N;
+        b.V = v;
+        b.N = n;
+    }
+
     // ---------------------------------------------------------- the Bytes
     //
     // HK.0's `Bytes` (`nome.lang`): an owned, growable byte run kin writes and

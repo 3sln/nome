@@ -34,7 +34,7 @@
             [nome.geom :refer [gm-width]]
             [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob
                                bytes-len bytes-at bytes-push blobs-at blobs-len]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill cells-append cells-release blob-u8 limit-of limit-breach]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill cells-append cells-release cells-swap blob-u8 limit-of limit-breach]]
             [nome.cssvalues :refer [ctx-fill vp-width vp-height vp-set]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.substitute :refer [su-text]]
@@ -106,7 +106,7 @@
             [nome.wm :refer [wm-vertical]]
             [nome.textpass :refer [tp-text-pass-inc tp-text-pass-defer tp-text-pass-inc-changes tp-refit tp-refit-in tp-refit-can tp-pack-text tp-plain-clusters tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
-            [kin.lang :refer [defn return let set while if do comment quot panic
+            [kin.lang :refer [defn return let set while if do comment quot rem panic
                               + - * < > <= >= == != and or]]))
 
 ;; ------------------------------------------------------------- the answer
@@ -1008,19 +1008,81 @@
         (set i (+ i 1)))))
   (return (cells-len cand)))
 
+;; D1655b (B21 ST23): ALL OF A PAGE'S PARAGRAPHS PUT IN AT ONCE. `pj-bands-put`
+;; copies the whole band table for each paragraph it replaces, row by row, so a
+;; page of k paragraphs beside floats cost k tables (`scalegen.py --kind
+;; floats`: 2.01 a doubling, 73% of the run in it). The table is in paragraph
+;; order and a paragraph's rows are one run of it (`pj-rows-for` halves for
+;; them), so the paragraphs, each with its last rows in `nb`, go in in one
+;; pass: the runs between them copied whole, each found by halving. Rows that
+;; are not all their paragraph's (never, by `pj-page-cands`) go one at a time
+;; as before.
+(defn ^I32 pj-run-at [^Cells bands ^I32 para]
+  (comment "The first row of `bands` (paragraph order) at or past `para`.")
+  (let [^I32 w (rd-bands-stride) ^:mut ^I32 lo 0 ^:mut ^I32 hi (quot (cells-len bands) w)]
+    (while (< lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2)]
+        (if (< (cells-at bands (* mid w)) para) (set lo (+ mid 1)) (set hi mid))))
+    (return lo)))
+
 (defn ^:pub ^I32 pj-bands-replace [^:mut ^Cells tbands ^Cells nb ^:mut ^Cells rowsof]
   (comment "`tbands` with each paragraph's rows in `nb` (box, count, rows) put")
   (comment "in; `rowsof` says which paragraphs have rows.")
-  (let [^Cells prow (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 got 0]
+  (let [^Cells prow (new-cells) ^Cells ents (new-cells) ^Cells out (new-cells)
+        ^I32 w (rd-bands-stride)
+        ^:mut ^I32 at 0 ^:mut ^I32 got 0 ^:mut ^I32 whole 1]
+    (comment "Each paragraph's last entry, as (box, where its rows start, count),")
+    (comment "in paragraph order.")
     (while (< at (cells-len nb))
-      (let [^I32 box (cells-at nb at) ^I32 cnt (cells-at nb (+ at 1))]
-        (cells-drop prow 0)
-        (cells-append prow nb (+ at 2) cnt)
-        (pj-bands-put tbands box prow)
+      (let [^I32 box (cells-at nb at) ^I32 cnt (cells-at nb (+ at 1))
+            ^:mut ^I32 r 0 ^:mut ^I32 e 0 ^:mut ^I32 found 0]
+        (if (!= (rem cnt w) 0) (set whole 0))
+        (while (< r cnt)
+          (do (if (!= (cells-at nb (+ (+ at 2) r)) box) (set whole 0))
+              (set r (+ r w))))
+        (while (< e (cells-len ents))
+          (do (if (== (cells-at ents e) box)
+                (do (cells-set ents (+ e 1) (+ at 2))
+                    (cells-set ents (+ e 2) cnt)
+                    (set found 1)))
+              (set e (+ e 3))))
+        (if (== found 0)
+          (let [^:mut ^I32 j (cells-len ents)]
+            (cells-push ents box) (cells-push ents (+ at 2)) (cells-push ents cnt)
+            (while (and (> j 0) (> (cells-at ents (- j 3)) box))
+              (do (let [^:mut ^I32 c 0]
+                    (while (< c 3)
+                      (do (let [^I32 t (cells-at ents (+ (- j 3) c))]
+                            (cells-set ents (+ (- j 3) c) (cells-at ents (+ j c)))
+                            (cells-set ents (+ j c) t))
+                          (set c (+ c 1)))))
+                  (set j (- j 3))))))
         (cells-set rowsof box 0)
         (if (> cnt 0) (cells-set rowsof box 1))
         (set got (+ got 1))
         (set at (+ at (+ 2 cnt)))))
+    (if (== whole 0)
+      (do (set at 0)
+          (while (< at (cells-len nb))
+            (let [^I32 fbox (cells-at nb at) ^I32 fcnt (cells-at nb (+ at 1))]
+              (cells-drop prow 0)
+              (cells-append prow nb (+ at 2) fcnt)
+              (pj-bands-put tbands fbox prow)
+              (set at (+ at (+ 2 fcnt)))))
+          (return got)))
+    (let [^:mut ^I32 me 0 ^:mut ^I32 from 0]
+      (while (< me (cells-len ents))
+        (let [^I32 mbox (cells-at ents me)
+              ^I32 lo (pj-run-at tbands mbox)
+              ^:mut ^I32 hi lo]
+          (while (and (< (* hi w) (cells-len tbands)) (== (cells-at tbands (* hi w)) mbox))
+            (set hi (+ hi 1)))
+          (cells-append out tbands (* from w) (* (- lo from) w))
+          (cells-append out nb (cells-at ents (+ me 1)) (cells-at ents (+ me 2)))
+          (set from hi)
+          (set me (+ me 3))))
+      (cells-append out tbands (* from w) (- (cells-len tbands) (* from w)))
+      (cells-swap tbands out))
     (return got)))
 
 (defn ^I32 pj-sort-cells [^:mut ^Cells a]

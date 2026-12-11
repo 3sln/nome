@@ -176,6 +176,13 @@ pub fn cells_release(c: &mut Cells) {
     c.v = Vec::new();
 }
 
+// @kin:link:form:cells-swap: {:template "crate::port::cells_swap({0}, {1})" :arity 2}
+//
+// D1654: two arenas' contents exchanged, nothing copied (see the Go half).
+pub fn cells_swap(a: &mut Cells, b: &mut Cells) {
+    std::mem::swap(&mut a.v, &mut b.v);
+}
+
 // @kin:link:form:cells-fill: {:template "crate::port::cells_fill({0}, {1}, {2})" :arity 3}
 //
 // `n` copies of `v` pushed at once, answering the new length (see the Go

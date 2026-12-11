@@ -343,7 +343,8 @@ public static class Measurecaptest {
         Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 3200, Sizing.SzAuto());
         Port.AssertEq(Blocklayout.BlOwnCap(model, lines, 0, Blocklayout.BlCapUpto(77), Lu.LuNone(), 0), 77, "a measure handed a cap keeps it");
         Port.AssertEq(Blocklayout.BlOwnCap(model, lines, 0, Blocklayout.BlCapUpto(77), 6400, 0), -1, "a walk with a room has none");
-        Port.AssertEq(Blocklayout.BlOwnCap(model, lines, 0, Blocklayout.BlCapUpto(77), Lu.LuNone(), 1), -1, "nor a multicol column");
+        Port.AssertEq(Blocklayout.BlOwnCap(model, lines, 0, Blocklayout.BlCapUpto(77), Lu.LuNone(), 1), 77, "a multicol column handed one keeps it (D1652's `bl-mc-cut`)");
+        Port.AssertEq(Blocklayout.BlOwnCap(model, lines, 0, -1, Lu.LuNone(), 1), -1, "and has none it is not handed");
         Port.AssertEq(Blocklayout.BlOwnCap(model, lines, 1, Blocklayout.BlCapUpto(77), Lu.LuNone(), 0), -1, "nor a box with a definite height");
         Blocklayout.BmSetBlockBounds(model, 0, 0, 6400);
         Port.AssertEq(Blocklayout.BlOwnCap(model, lines, 0, Blocklayout.BlCapUpto(77), Lu.LuNone(), 0), -1, "nor one with a maximum");

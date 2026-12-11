@@ -496,6 +496,97 @@ func main() {
 		check("D1629 flat body: children not walked on every page: the deepest spanning box found by its token", dverdict, "by its token")
 	}
 
+	// D1652, D1654, D1655 (B21 ST21, ST22, ST25; docs/research/scale-hunt-2026-12.md):
+	// THREE FEATURES THE SCALE HUNT FOUND QUADRATIC GROW LINEARLY. A long
+	// balanced multicol measured every column of all its content left, once
+	// or twice a page (`bl-mc-cut`); pages of alternating geometry laid the
+	// whole model out again a page (`fl-geo-*`, `fg-geo-*`); each absolute
+	// box scanned every fragment for its parent and every flow placement for
+	// its containing block's (`rd-pix-ensure`, `rd-first-ix`,
+	// `rd-flow-chain`). Each generated input at n and 4n, projected and
+	// emitted, process CPU min of three as D1611's rows: 4n must cost under
+	// `limit` x n. The quadratic forms measured (Go render CLI, this machine,
+	// min of three) multicol 12.2x, page geometry 11.0x, absolute boxes 7.5x
+	// (at 400); the linear ones 2.8x, 3.2x, 4.1x.
+	if filter == "" || strings.Contains("D1652 scale hunt: multicol, page geometry, absolute boxes scale linearly", filter) {
+		words := func(i, n int) string {
+			ws := []string{"ledger", "account", "balance", "quarter", "forecast", "budget", "the", "of", "and", "margin"}
+			var b strings.Builder
+			for k := 0; k < n; k++ {
+				if k > 0 {
+					b.WriteByte(' ')
+				}
+				b.WriteString(ws[(i*7+k*3)%len(ws)])
+			}
+			return b.String()
+		}
+		base := `@page{size:400px 300px;margin:20px}body{margin:0;font:10px/14px sans-serif}`
+		multicol := func(n int) string {
+			var b strings.Builder
+			b.WriteString(`<style>` + base + `.mc{columns:3;column-gap:10px;column-fill:balance}p{margin:4px 0}</style><div class=mc>`)
+			for i := 0; i < n; i++ {
+				fmt.Fprintf(&b, "<p>%d %s</p>", i, words(i, 12+i%9))
+			}
+			return b.String() + "</div>"
+		}
+		breaks := func(n int) string {
+			var b strings.Builder
+			b.WriteString(`<style>` + base + `@page wide{size:500px 300px}@page narrow{size:300px 400px}` +
+				`section{break-before:page}.w{page:wide}.n{page:narrow}</style>`)
+			cls := []string{"w", "n", "p"}
+			for i := 0; i < n; i++ {
+				fmt.Fprintf(&b, "<section class=%s><h2>Part %d</h2><p>%s</p></section>", cls[i%3], i, words(i, 20))
+			}
+			return b.String()
+		}
+		// One absolute box a section, eight blocks beside it: the scans were
+		// boxes x fragments, so the fragments outnumber the boxes.
+		positioned := func(n int) string {
+			var b strings.Builder
+			b.WriteString(`<style>` + base + `.rel{position:relative}.abs{position:absolute;width:30px;font-size:6px}</style>`)
+			for j := 0; j < n; j++ {
+				fmt.Fprintf(&b, "<div class=rel><div class=abs style=\"top:%dpx;left:%dpx\">A%d</div>%s</div>",
+					(j*13)%40, (j*37)%300, j, strings.Repeat("<div>x</div>", 8))
+			}
+			return b.String()
+		}
+		cost := func(src string) (float64, int) {
+			best, pages := math.Inf(1), 0
+			for i := 0; i < 3; i++ {
+				t0 := cpuNow()
+				e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+				d := mustNome(e.Expand(src))
+				mustNome(d.Resolve(e))
+				p := mustNome(e.Project(d, nomeapi.Medium{Inline: 360 * 64, FirstRoom: 260 * 64, NextRoom: 260 * 64}))
+				mustNome(e.Emit(p, d))
+				pages = int(p.Pages())
+				if c := cpuNow() - t0; c < best {
+					best = c
+				}
+			}
+			return best, pages
+		}
+		ratio := func(name string, gen func(int) string, n int, limit float64) {
+			small, sp := cost(gen(n))
+			large, lp := cost(gen(4 * n))
+			// The input must really be 4x as long: the pages say so (within one
+			// in eight), or the row measures nothing.
+			pagesOK := "4x the pages"
+			if lp*8 < sp*4*7 || lp*8 > sp*4*9 {
+				pagesOK = fmt.Sprintf("%d and %d pages", sp, lp)
+			}
+			check("D1652 scale hunt: "+name+": n and 4n", pagesOK, "4x the pages")
+			verdict := "linear"
+			if large >= limit*small {
+				verdict = fmt.Sprintf("%.1fx the CPU for 4x the input (%.3f s, %.3f s)", large/small, small, large)
+			}
+			check(fmt.Sprintf("D1652 scale hunt: %s: 4n costs under %.0fx n", name, limit), verdict, "linear")
+		}
+		ratio("multicol columns (ST21)", multicol, 250, 6)
+		ratio("alternating page geometry (ST22)", breaks, 100, 6)
+		ratio("absolute boxes (ST25)", positioned, 500, 6)
+	}
+
 	if filter == "" || strings.Contains("BA4 shaping", filter) {
 		font, err := os.ReadFile(filepath.Join(os.Args[1], "../fonts/LiberationSansBold.ttf"))
 		if err != nil {

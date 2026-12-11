@@ -854,6 +854,37 @@ func FlFixedInk(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 	return 0
 }
 
+func FlGeoSlots() int32 {
+	return 3
+}
+
+func flGeoFind(keys *port.Cells, width int32, height int32, side int32) int32 {
+	keysV := keys.V
+	// The slot holding a geometry's model, or -1.
+	var i int32 = 0
+	for i < FlGeoSlots() {
+		if (keysV[i*4] == width) && ((keysV[(i*4)+1] == height) && (keysV[(i*4)+2] == side)) {
+			return i
+		}
+		i += 1
+	}
+	return -1
+}
+
+func flGeoSwap(main *port.Cells, g0 *port.Cells, g1 *port.Cells, g2 *port.Cells, slot int32) int32 {
+	// Slot `slot`'s model and `main` exchanged.
+	if slot == 0 {
+		port.CellsSwap(main, g0)
+	}
+	if slot == 1 {
+		port.CellsSwap(main, g1)
+	}
+	if slot == 2 {
+		port.CellsSwap(main, g2)
+	}
+	return 0
+}
+
 func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells) int32 {
 	cutsV := cuts.V
 	port.CellsDrop(frags, 0)
@@ -911,6 +942,11 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var modelWidth int32 = -1
 	var modelHeight int32 = -1
 	var capped int32 = 0
+	var geo0 *port.Cells = port.NewCells()
+	var geo1 *port.Cells = port.NewCells()
+	var geo2 *port.Cells = port.NewCells()
+	var geokeys *port.Cells = port.NewCells()
+	var georr int32 = 0
 	var modelSide int32 = -1
 	var acceptedSide int32 = -1
 	var mainFacts *port.Cells = port.NewCells()
@@ -930,6 +966,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var nprev int32 = 0
 	var n int32 = footnote.FnRecordCount(records)
 	flIndex(records, 7, boxtree.BxCount(boxes), noteHeads, noteNext)
+	port.CellsFill(geokeys, FlGeoSlots()*4, -1)
 	port.CellsFill(called, n, -1)
 	port.CellsFill(callEnds, n, -1)
 	port.CellsFill(costs, n, 0)
@@ -999,12 +1036,31 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			}
 		}
 		if done == 0 {
+			// D1654: a geometry laid out before is swapped back in.
 			if ((pw != modelWidth) || (ph != modelHeight)) || (side != modelSide) {
-				flowpage.FgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel)
+				var slot int32 = flGeoFind(geokeys, pw, ph, side)
+				var into int32 = slot
+				if slot < 0 {
+					into = georr
+					georr += 1
+					if georr >= FlGeoSlots() {
+						georr = 0
+					}
+				}
+				flGeoSwap(mainModel, geo0, geo1, geo2, into)
+				var kept int32 = port.CellsAt(geokeys, (into*4)+3)
+				port.CellsSet(geokeys, into*4, modelWidth)
+				port.CellsSet(geokeys, (into*4)+1, modelHeight)
+				port.CellsSet(geokeys, (into*4)+2, modelSide)
+				port.CellsSet(geokeys, (into*4)+3, capped)
+				capped = kept
+				if slot < 0 {
+					flowpage.FgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel)
+					capped = round.RdMarginsSafeCount(mainModel, boxtree.BxCount(boxes))
+				}
 				modelWidth = pw
 				modelHeight = ph
 				modelSide = side
-				capped = round.RdMarginsSafeCount(mainModel, boxtree.BxCount(boxes))
 			}
 			if (tracks > 0) || (((pw != acceptedWidth) || (ph != acceptedHeight)) || (side != acceptedSide)) {
 				transformed = 1

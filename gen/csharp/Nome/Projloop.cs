@@ -1078,18 +1078,72 @@ internal static class Projloop {
         }
         return Port.CellsLen(cand);
     }
+    internal static int PjRunAt(Port.Cells bands, int para) {
+        // The first row of `bands` (paragraph order) at or past `para`.
+        int w = Round.RdBandsStride();
+        int lo = 0;
+        int hi = Port.CellsLen(bands) / w;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (Port.CellsAt(bands, mid * w) < para) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    }
     public static int PjBandsReplace(Port.Cells tbands, Port.Cells nb, Port.Cells rowsof) {
         // `tbands` with each paragraph's rows in `nb` (box, count, rows) put
         // in; `rowsof` says which paragraphs have rows.
         Port.Cells prow = Port.NewCells();
+        Port.Cells ents = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        int w = Round.RdBandsStride();
         int at = 0;
         int got = 0;
+        int whole = 1;
+        // Each paragraph's last entry, as (box, where its rows start, count),
+        // in paragraph order.
         while (at < Port.CellsLen(nb)) {
             int box = Port.CellsAt(nb, at);
             int cnt = Port.CellsAt(nb, at + 1);
-            Port.CellsDrop(prow, 0);
-            Port.CellsAppend(prow, nb, at + 2, cnt);
-            PjBandsPut(tbands, box, prow);
+            int r = 0;
+            int e = 0;
+            int found = 0;
+            if ((cnt % w) != 0) {
+                whole = 0;
+            }
+            while (r < cnt) {
+                if (Port.CellsAt(nb, (at + 2) + r) != box) {
+                    whole = 0;
+                }
+                r += w;
+            }
+            while (e < Port.CellsLen(ents)) {
+                if (Port.CellsAt(ents, e) == box) {
+                    Port.CellsSet(ents, e + 1, at + 2);
+                    Port.CellsSet(ents, e + 2, cnt);
+                    found = 1;
+                }
+                e += 3;
+            }
+            if (found == 0) {
+                int j = Port.CellsLen(ents);
+                Port.CellsPush(ents, box);
+                Port.CellsPush(ents, at + 2);
+                Port.CellsPush(ents, cnt);
+                while ((j > 0) && (Port.CellsAt(ents, j - 3) > box)) {
+                    int c = 0;
+                    while (c < 3) {
+                        int t = Port.CellsAt(ents, (j - 3) + c);
+                        Port.CellsSet(ents, (j - 3) + c, Port.CellsAt(ents, j + c));
+                        Port.CellsSet(ents, j + c, t);
+                        c += 1;
+                    }
+                    j -= 3;
+                }
+            }
             Port.CellsSet(rowsof, box, 0);
             if (cnt > 0) {
                 Port.CellsSet(rowsof, box, 1);
@@ -1097,6 +1151,34 @@ internal static class Projloop {
             got += 1;
             at += 2 + cnt;
         }
+        if (whole == 0) {
+            at = 0;
+            while (at < Port.CellsLen(nb)) {
+                int fbox = Port.CellsAt(nb, at);
+                int fcnt = Port.CellsAt(nb, at + 1);
+                Port.CellsDrop(prow, 0);
+                Port.CellsAppend(prow, nb, at + 2, fcnt);
+                PjBandsPut(tbands, fbox, prow);
+                at += 2 + fcnt;
+            }
+            return got;
+        }
+        int me = 0;
+        int from = 0;
+        while (me < Port.CellsLen(ents)) {
+            int mbox = Port.CellsAt(ents, me);
+            int lo = PjRunAt(tbands, mbox);
+            int hi = lo;
+            while (((hi * w) < Port.CellsLen(tbands)) && (Port.CellsAt(tbands, hi * w) == mbox)) {
+                hi += 1;
+            }
+            Port.CellsAppend(@out, tbands, from * w, (lo - from) * w);
+            Port.CellsAppend(@out, nb, Port.CellsAt(ents, me + 1), Port.CellsAt(ents, me + 2));
+            from = hi;
+            me += 3;
+        }
+        Port.CellsAppend(@out, tbands, from * w, Port.CellsLen(tbands) - (from * w));
+        Port.CellsSwap(tbands, @out);
         return got;
     }
     internal static int PjSortCells(Port.Cells a) {

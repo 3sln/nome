@@ -12413,6 +12413,97 @@
   (if (== room (lu-none)) (return room))
   (return (lu-max (lu-one) room)))
 
+;; D1652 (B21 ST21): A MULTICOL MEASURED WITH A CAP. A parent lays a child out
+;; with no room first and compares the measure with the room (D1064); a
+;; multicol container's measure balanced EVERYTHING LEFT in it -- one column
+;; of all of it for the height to search below, then a dozen or more runs of
+;; every column -- once or twice a page, so a long multicol cost its pages x
+;; its content (`scalegen.py --kind multicol`: 1.99 a doubling). Only one
+;; answer of that measure is needed past the cap: that it does not fit.
+;;
+;; THE BOUND. The measure's column height `hi` is one at which every column
+;; holds its share with none overflowing, or the one column's height `T`
+;; itself (`bl-multicol`'s search). Lay one unbounded column of the content
+;; out to a cap of its own (the column walk takes it, `bl-own-cap`): its
+;; children's last border edge `tp` is that column's prefix, a lower bound of
+;; `T` (D1064's argument, no negative margin anywhere). Poured into columns,
+;; the same prefix loses at each column break only the margin adjoining it,
+;; truncated (css-break-3 5.2): lines break at the same width, a sliced box
+;; draws its edges once, and what break rules push on (`widows`, `avoid`)
+;; moves content to a later column, not out of it. So the columns up to the
+;; one where the prefix ends hold `tp` less at most one margin a break --
+;; each no more than `mp`, the largest block margin among the prefix's boxes
+;; -- and no column is taller than `hi`: `ncol x hi >= tp - (ncol - 1) x mp`.
+;; Where that bound passes the cap the measure answers a cut fragment of it
+;; (`bl-cut-mark`, the start edge plus the bound, its margins the box's own),
+;; which its parent lays out again against the room, or in full
+;; (`bl-cut-keeps`), as any cut measure.
+;;
+;; NOT TAKEN, the full measure as before: a float placed in the prefix (its
+;; clearance and its column could make the columns shorter than the one
+;; column), page floats anywhere (`bl-pf-metadata`), a cap or column count
+;; too large to multiply, and a bound short of the cap.
+(defn ^I32 bl-mc-cut [^:mut ^Cells frags ^:mut ^Cells links
+                      ^:mut ^Cells results ^:mut ^Cells struts
+                      ^:mut ^Cells kidbuf
+                      ^Cells boxes ^Cells kids ^Cells facts
+                      ^:mut ^Cells cands
+                      ^Cells model ^:mut ^Cells flts ^Cells brk
+                      ^Cells lines ^:mut ^Cells tokens ^Cells intr
+                      ^Cells heights
+                      ^I32 box ^I32 avail ^I32 isize ^I32 ncol ^I32 ebs ^I32 mcap
+                      ^I32 mode ^I32 dir]
+  (comment "A cut fragment for `box`'s measure past `mcap`, or -1 (above).")
+  (let [^I32 nb (bx-count boxes)
+        ^I32 mf (cells-len frags) ^I32 ml (cells-len links)
+        ^I32 mr (cells-len results) ^I32 mk (cells-len kidbuf)
+        ^I32 mq (cells-len flts) ^I32 mt (cells-len tokens)
+        ^:mut ^I32 need (+ (- mcap ebs) 1)]
+    (if (< need 1) (set need 1))
+    (if (>= (bl-pf-metadata brk nb) 0) (return -1))
+    (if (> ncol 64) (return -1))
+    (if (> need 4000000) (return -1))
+    (let [^I32 pcap (* 2 (* ncol need))
+          ^I32 cf (bl-layout frags links results struts kidbuf boxes kids facts cands
+                             model flts brk lines tokens intr heights box avail (lu-none)
+                             (bl-cap-upto pcap) (bk-type-column) mode dir)
+          ^:mut ^I32 tp 0
+          ^:mut ^I32 mp 0
+          ^:mut ^I32 ok 1
+          ^:mut ^I32 j (fr-at frags cf (ff-first))
+          ^:mut ^I32 g (quot mf (fr-stride))]
+      (if (> (cells-len flts) mq) (set ok 0))
+      (while (< j (fl-count links))
+        (do (let [^I32 bottom (+ (fl-at links j (fl-block-offset))
+                                 (fr-at frags (fl-at links j (fl-frag)) (ff-block-size)))]
+              (if (> bottom tp) (set tp bottom)))
+            (set j (+ j 1))))
+      (while (< g (fr-count frags))
+        (do (let [^I32 b (fr-at frags g (ff-box))]
+              (if (and (>= b 0) (< b nb))
+                (let [^I32 m0 (bl-margin (bm-at model b (bm-margin-block-start)))
+                      ^I32 m1 (bl-margin (bm-at model b (bm-margin-block-end)))]
+                  (if (> m0 mp) (set mp m0))
+                  (if (> m1 mp) (set mp m1)))))
+            (set g (+ g 1))))
+      (cells-drop frags mf)
+      (cells-drop links ml)
+      (if (> (cells-len results) mr) (cells-drop results mr))
+      (cells-drop kidbuf mk)
+      (cells-drop flts mq)
+      (bl-tok-undo tokens mt)
+      (if (== ok 0) (return -1))
+      (if (> mp 4000000) (return -1))
+      (let [^I32 q (quot (- tp (* (- ncol 1) mp)) ncol)]
+        (if (< q need) (return -1))
+        (let [^I32 frag (bl-fragment model facts frags box isize (+ ebs q) mode
+                                     (fl-count links) 0 (fr-no-baseline)
+                                     (fr-no-baseline) (bl-cut-mark))]
+          (br-set results frag
+                  (bl-margin (bm-at model box (bm-margin-block-start)))
+                  (bl-margin (bm-at model box (bm-margin-block-end))) 0)
+          (return frag))))))
+
 (defn ^:pub ^I32 bl-multicol [^:mut ^Cells frags ^:mut ^Cells links
                               ^:mut ^Cells results ^:mut ^Cells struts
                               ^:mut ^Cells kidbuf
@@ -12421,8 +12512,9 @@
                               ^Cells model ^:mut ^Cells flts ^Cells brk
                               ^Cells lines ^:mut ^Cells tokens ^Cells intr
                               ^Cells heights
-                              ^I32 box ^I32 avail ^I32 room ^I32 mode
+                              ^I32 box ^I32 avail ^I32 room ^I32 upto ^I32 mode
                               ^I32 dir ^I32 kind]
+  (comment "`upto` carries only a measure cap here (D1652, `bl-mc-cut`).")
   (let [^I32 isize (bl-inline-size model box avail dir)
         ^I32 inner (bl-content-avail model box isize)
         ^:mut ^I32 ncol (bl-mc-columns model box inner)
@@ -12465,6 +12557,18 @@
     (set ocol ncol)
     (bl-tok-set tokens (+ (bx-count boxes) 1) box)
     (set tbase (cells-len tokens))
+    (comment "D1652: A MEASURE HANDED A CAP (D1064) and past it answers a cut")
+    (comment "fragment, not every column of everything left balanced.")
+    (if (== room (lu-none))
+      (let [^I32 ccap (bl-upto-cap upto)]
+        (if (>= ccap 0)
+          (let [^I32 cut (bl-mc-cut frags links results struts kidbuf boxes kids facts
+                                    cands model flts brk lines tokens intr heights box
+                                    avail isize ncol ebs ccap mode dir)]
+            (if (>= cut 0)
+              (do (bl-tok-undo tokens topen)
+                  (cells-drop tokens thad)
+                  (return cut)))))))
     (if (== (af-at facts box (af-height-auto)) 0)
       (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
         (set hcap (lu-clamp (bm-at model box (bm-block-size))))))
@@ -12679,6 +12783,8 @@
 ;; narrowing reads the measure's width), one with `clear` (clearance reads the
 ;; floats its measure placed), and a walk with a definite or maximum block
 ;; size, lines, or a multicol column -- those ignore a cap and hand none on.
+;; (Since D1652 a multicol container and a container of column sets take one
+;; where no float is in the arena, and `bl-mc-cut` hands one to the column.)
 ;; A cap travels in `upto` (`bl-cap-upto`), which a measure pass has unused.
 
 (defn ^:pub ^I32 bl-cut-mark [] (return -3))
@@ -12708,10 +12814,10 @@
                              ^I32 room ^I32 walking]
   (comment "The cap this walk stops at, or -1: a measure (no room) handed one,")
   (comment "of a box whose height is its content's -- `auto`, no maximum --")
-  (comment "and whose walk is of block children, not lines or a column.")
+  (comment "and whose walk is of block children, not lines. A multicol")
+  (comment "column's walk takes one only from `bl-mc-cut` (D1652), the one")
+  (comment "caller that hands a walking column a cap: its prefix is a bound.")
   (if (!= room (lu-none))
-    (return -1))
-  (if (== walking 1)
     (return -1))
   (if (> (bl-line-count lines box) 0)
     (return -1))
@@ -12760,9 +12866,23 @@
               (if (== (td-at model c (td-wrapper)) kid) (return 1))))
           (set k (+ k 1)))))
   (return 0))
+(defn ^I32 bl-mc-capped [^Cells boxes ^Cells kids ^Cells model ^I32 kid]
+  (comment "D1652: 1 for a multicol container, or a container of column sets")
+  (comment "(D1259) -- one of whose first two children is an anonymous set.")
+  (if (== (mu-is-multicol (bm-at model kid (bm-mc-width)) (bm-at model kid (bm-mc-count))) 1)
+    (return 1))
+  (let [^I32 n (bx-at boxes kid (bf-count)) ^:mut ^I32 k 0]
+    (while (and (< k n) (< k 2))
+      (do (let [^I32 c (bx-kid boxes kids kid k)]
+            (if (< (bx-at boxes c (bf-el)) 0)
+              (if (== (mu-is-multicol (bm-at model c (bm-mc-width)) (bm-at model c (bm-mc-count))) 1)
+                (return 1))))
+          (set k (+ k 1)))))
+  (return 0))
+
 (defn ^I32 bl-kid-cap-in [^Cells boxes ^Cells kids ^Cells facts ^Cells model ^Cells tokens
                          ^I32 box
-                         ^I32 kid ^I32 k ^I32 resumed ^I32 base ^I32 content]
+                         ^I32 kid ^I32 k ^I32 resumed ^I32 base ^I32 content ^I32 nflt]
   (comment "`bl-kid-cap`, and a GRID's too (D1431), although it establishes a")
   (comment "formatting context: what the walk reads of a formatting context's")
   (comment "measure past the cap -- its inline size for the floats beside it")
@@ -12779,6 +12899,24 @@
   (comment "holds it and its captions): its cut measure (`bl-table`) has the")
   (comment "whole one's inline size and margins too, and it takes the cap only")
   (comment "where its rows' least heights are a lower bound of its height.")
+  (comment "D1652: AND A MULTICOL'S, and a container of column sets', where")
+  (comment "no float is in the walk's arena (the band beside floats a context")
+  (comment "takes reads its whole measure) and it has no `clear`: a multicol")
+  (comment "cuts its measure by `bl-mc-cut`'s bound, and a container of sets")
+  (comment "is a block walk of sets and spanners, cut as any (D1064).")
+  (if (== (af-at facts kid (af-bfc)) 1)
+    (if (and (== nflt 0) (== (af-at facts kid (af-clear)) 0))
+      (if (and (or (== (bx-at boxes kid (bf-inner)) (it-flow))
+                   (== (bx-at boxes kid (bf-inner)) (it-flow-root)))
+               (== (bl-mc-capped boxes kids model kid) 1))
+        (do (if (== base (lu-none))
+              (return -1))
+            (if (> (bl-slice-in tokens boxes box kid k resumed) 0)
+              (return -1))
+            (let [^I32 mcc (- base content)]
+              (if (< mcc 0)
+                (return 0))
+              (return mcc))))))
   (if (== (af-at facts kid (af-bfc)) 1)
     (if (or (or (== (bx-at boxes kid (bf-inner)) (it-grid))
                 (== (bl-table-capped boxes kids model kid) 1))
@@ -15051,7 +15189,7 @@
       (if (== (bl-mc-walking model tokens boxes box) 0)
         (return (bl-multicol frags links results struts kidbuf boxes kids
                              facts cands model flts brk lines tokens intr
-                             heights box avail room mode dir kind)))))
+                             heights box avail room upto mode dir kind)))))
   (comment "Lay `box` out against an available inline size, and answer its")
   (comment "fragment row. Its escaping margins land in `results` at the")
   (comment "same row.")
@@ -15396,7 +15534,7 @@
                                                        entry-forced))
                                           resumed)
                         ^:mut ^I32 kcap (bl-kid-cap-in boxes kids facts model tokens box kid k resumed
-                                                            capbase content)
+                                                            capbase content (fl-n flts))
                         ^:mut ^I32 kidfrag (bl-kid frags links results
                                                 struts kidbuf boxes kids facts
                                                 cands model flts brk lines

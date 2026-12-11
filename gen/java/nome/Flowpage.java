@@ -1248,12 +1248,42 @@ final class Flowpage {
         Blocklayout.bmResolveBlocks(out, localFacts, boxes, kids, root, height);
         return 0;
     }
+    public static int fgGeoMost() {
+        return 16;
+    }
+    public static int fgGeoFind(Port.Cells keys, int width, int height, int side) {
+        // The row of a geometry in `keys` (three cells a row), or -1.
+        int i = 0;
+        while ((i + 2) < Port.cellsLen(keys)) {
+            if ((Port.cellsAt(keys, i) == width) && ((Port.cellsAt(keys, i + 1) == height) && (Port.cellsAt(keys, i + 2) == side))) {
+                return i / 3;
+            }
+            i += 3;
+        }
+        return -1;
+    }
+    public static int fgGeoKeep(Port.Cells boxes, Port.Cells actual, Port.Cells widths, Port.Cells vals) {
+        // A geometry's three cells a box, appended to `vals`.
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            Port.cellsPush(vals, Blocklayout.bmAt(actual, b, Blocklayout.bmEdgesInlineStart()));
+            Port.cellsPush(vals, Blocklayout.bmAt(actual, b, Blocklayout.bmEdgesBlockStart()));
+            Port.cellsPush(vals, Port.cellsAt(widths, b));
+            b += 1;
+        }
+        return 0;
+    }
     public static int fgAdjust(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells base, Port.Cells frames, Port.Cells placed, Port.Cells lines, Port.Cells brk, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int nominal, int mode, int dir, Port.Cells windows) {
         Port.Cells actual = Port.newCells();
         Port.Cells widths = Port.newCells();
+        Port.Cells keys = Port.newCells();
+        Port.Cells vals = Port.newCells();
+        int nb = Boxtree.bxCount(boxes);
         int prevWidth = -1;
         int prevHeight = -1;
         int prevSide = -1;
+        int geo = -1;
         Port.Cells heads = Port.newCells();
         Port.Cells next = Port.newCells();
         int count = Round.rdFpCount(placed);
@@ -1276,8 +1306,18 @@ final class Flowpage {
             int height = Port.cellsAt(frames, at + Pagectx.pcxGeoRoomField(mode));
             int side = fgPageSide(insets, page, prog);
             if (((width != prevWidth) || (height != prevHeight)) || (side != prevSide)) {
-                fgLayoutModel(raw, base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual);
-                fgContent(actual, boxes, kids, root, width, dir, widths);
+                geo = fgGeoFind(keys, width, height, side);
+                if (geo < 0) {
+                    fgLayoutModel(raw, base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual);
+                    fgContent(actual, boxes, kids, root, width, dir, widths);
+                    if ((Port.cellsLen(keys) / 3) < fgGeoMost()) {
+                        geo = Port.cellsLen(keys) / 3;
+                        Port.cellsPush(keys, width);
+                        Port.cellsPush(keys, height);
+                        Port.cellsPush(keys, side);
+                        fgGeoKeep(boxes, actual, widths, vals);
+                    }
+                }
                 prevWidth = width;
                 prevHeight = height;
                 prevSide = side;
@@ -1289,13 +1329,26 @@ final class Flowpage {
                 if (Blocklayout.blLineCount(lines, b) > 0) {
                     if ((rules == 0) || (rules == -1)) {
                         int row = p * Round.rdLwStride();
-                        int dx = Blocklayout.bmAt(actual, b, Blocklayout.bmEdgesInlineStart()) - Blocklayout.bmAt(base, b, Blocklayout.bmEdgesInlineStart());
+                        int vb = (geo * (nb * 3)) + (b * 3);
+                        int ais = 0;
+                        int abk = 0;
+                        int aw = 0;
                         int dy = 0;
+                        if (geo >= 0) {
+                            ais = Port.cellsAt(vals, vb);
+                            abk = Port.cellsAt(vals, vb + 1);
+                            aw = Port.cellsAt(vals, vb + 2);
+                        } else {
+                            ais = Blocklayout.bmAt(actual, b, Blocklayout.bmEdgesInlineStart());
+                            abk = Blocklayout.bmAt(actual, b, Blocklayout.bmEdgesBlockStart());
+                            aw = Port.cellsAt(widths, b);
+                        }
+                        int dx = ais - Blocklayout.bmAt(base, b, Blocklayout.bmEdgesInlineStart());
                         if ((Round.rdLwContinues(windows, p) == 0) || (Blocklayout.blBreakAt(brk, b, Blocklayout.blDecoration()) == Breaks.bkClone())) {
-                            dy = Blocklayout.bmAt(actual, b, Blocklayout.bmEdgesBlockStart()) - Blocklayout.bmAt(base, b, Blocklayout.bmEdgesBlockStart());
+                            dy = abk - Blocklayout.bmAt(base, b, Blocklayout.bmEdgesBlockStart());
                         }
                         Port.cellsSet(windows, row + Round.rdLwRuleX(), dx);
-                        Port.cellsSet(windows, row + Round.rdLwRuleStep(), Port.cellsAt(widths, b) + 1);
+                        Port.cellsSet(windows, row + Round.rdLwRuleStep(), aw + 1);
                         int shift = Round.rdLwAt(windows, p, Round.rdLwShift()) + dy;
                         Port.cellsSet(windows, row + Round.rdLwShift(), shift);
                     }

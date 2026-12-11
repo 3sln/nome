@@ -1078,18 +1078,72 @@ final class Projloop {
         }
         return Port.cellsLen(cand);
     }
+    public static int pjRunAt(Port.Cells bands, int para) {
+        // The first row of `bands` (paragraph order) at or past `para`.
+        int w = Round.rdBandsStride();
+        int lo = 0;
+        int hi = Port.cellsLen(bands) / w;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (Port.cellsAt(bands, mid * w) < para) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    }
     public static int pjBandsReplace(Port.Cells tbands, Port.Cells nb, Port.Cells rowsof) {
         // `tbands` with each paragraph's rows in `nb` (box, count, rows) put
         // in; `rowsof` says which paragraphs have rows.
         Port.Cells prow = Port.newCells();
+        Port.Cells ents = Port.newCells();
+        Port.Cells out = Port.newCells();
+        int w = Round.rdBandsStride();
         int at = 0;
         int got = 0;
+        int whole = 1;
+        // Each paragraph's last entry, as (box, where its rows start, count),
+        // in paragraph order.
         while (at < Port.cellsLen(nb)) {
             int box = Port.cellsAt(nb, at);
             int cnt = Port.cellsAt(nb, at + 1);
-            Port.cellsDrop(prow, 0);
-            Port.cellsAppend(prow, nb, at + 2, cnt);
-            pjBandsPut(tbands, box, prow);
+            int r = 0;
+            int e = 0;
+            int found = 0;
+            if ((cnt % w) != 0) {
+                whole = 0;
+            }
+            while (r < cnt) {
+                if (Port.cellsAt(nb, (at + 2) + r) != box) {
+                    whole = 0;
+                }
+                r += w;
+            }
+            while (e < Port.cellsLen(ents)) {
+                if (Port.cellsAt(ents, e) == box) {
+                    Port.cellsSet(ents, e + 1, at + 2);
+                    Port.cellsSet(ents, e + 2, cnt);
+                    found = 1;
+                }
+                e += 3;
+            }
+            if (found == 0) {
+                int j = Port.cellsLen(ents);
+                Port.cellsPush(ents, box);
+                Port.cellsPush(ents, at + 2);
+                Port.cellsPush(ents, cnt);
+                while ((j > 0) && (Port.cellsAt(ents, j - 3) > box)) {
+                    int c = 0;
+                    while (c < 3) {
+                        int t = Port.cellsAt(ents, (j - 3) + c);
+                        Port.cellsSet(ents, (j - 3) + c, Port.cellsAt(ents, j + c));
+                        Port.cellsSet(ents, j + c, t);
+                        c += 1;
+                    }
+                    j -= 3;
+                }
+            }
             Port.cellsSet(rowsof, box, 0);
             if (cnt > 0) {
                 Port.cellsSet(rowsof, box, 1);
@@ -1097,6 +1151,34 @@ final class Projloop {
             got += 1;
             at += 2 + cnt;
         }
+        if (whole == 0) {
+            at = 0;
+            while (at < Port.cellsLen(nb)) {
+                int fbox = Port.cellsAt(nb, at);
+                int fcnt = Port.cellsAt(nb, at + 1);
+                Port.cellsDrop(prow, 0);
+                Port.cellsAppend(prow, nb, at + 2, fcnt);
+                pjBandsPut(tbands, fbox, prow);
+                at += 2 + fcnt;
+            }
+            return got;
+        }
+        int me = 0;
+        int from = 0;
+        while (me < Port.cellsLen(ents)) {
+            int mbox = Port.cellsAt(ents, me);
+            int lo = pjRunAt(tbands, mbox);
+            int hi = lo;
+            while (((hi * w) < Port.cellsLen(tbands)) && (Port.cellsAt(tbands, hi * w) == mbox)) {
+                hi += 1;
+            }
+            Port.cellsAppend(out, tbands, from * w, (lo - from) * w);
+            Port.cellsAppend(out, nb, Port.cellsAt(ents, me + 1), Port.cellsAt(ents, me + 2));
+            from = hi;
+            me += 3;
+        }
+        Port.cellsAppend(out, tbands, from * w, Port.cellsLen(tbands) - (from * w));
+        Port.cellsSwap(tbands, out);
         return got;
     }
     public static int pjSortCells(Port.Cells a) {

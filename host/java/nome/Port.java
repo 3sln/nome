@@ -137,6 +137,17 @@ final class Port {
         c.n = 0;
     }
 
+    // @kin:link:form:cells-swap: {:template "Port.cellsSwap({0}, {1})" :arity 2}
+    // D1654: two arenas' contents exchanged, nothing copied (see port.go).
+    public static void cellsSwap(Cells a, Cells b) {
+        int[] v = a.v;
+        int n = a.n;
+        a.v = b.v;
+        a.n = b.n;
+        b.v = v;
+        b.n = n;
+    }
+
     // ---------------------------------------------------------- the Bytes
     //
     // HK.0's `Bytes` (`nome.lang`): an owned, growable byte run kin writes and
