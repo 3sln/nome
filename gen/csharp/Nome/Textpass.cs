@@ -5881,6 +5881,64 @@ internal static class Textpass {
         }
         return 1;
     }
+    internal static int TpRefitFill(Port.Cells a, int n, int v) {
+        // `a` as `n` cells of `v` when it is not `n` long: a call's first.
+        if (Port.CellsLen(a) != n) {
+            Port.CellsDrop(a, 0);
+            Port.CellsFill(a, n, v);
+        }
+        return n;
+    }
+    internal static int TpRefitUnwrite(Port.Cells boxes, Port.Cells kids, Port.Cells changes, Port.Cells walked, Port.Cells order, Port.Cells bface, Port.Cells seen, Port.Cells owidths, Port.Cells touched, Port.Cells mark) {
+        // Every cell a refit wrote put back to its fill: each broken
+        // paragraph's boxes and those below it, the boxes walked, `order`.
+        Port.Cells stack = Port.NewCells();
+        int i = 0;
+        while (i < Port.CellsLen(changes)) {
+            Port.CellsDrop(stack, 0);
+            Port.CellsPush(stack, Port.CellsAt(changes, i));
+            while (Port.CellsLen(stack) > 0) {
+                int x = Port.CellsAt(stack, Port.CellsLen(stack) - 1);
+                int k = 0;
+                Port.CellsDrop(stack, Port.CellsLen(stack) - 1);
+                Port.CellsSet(bface, x, 0);
+                Port.CellsSet(seen, x, -1);
+                Port.CellsSet(owidths, x, 0);
+                while (k < Boxtree.BxAt(boxes, x, Boxtree.BfCount())) {
+                    Port.CellsPush(stack, Boxtree.BxKid(boxes, kids, x, k));
+                    k += 1;
+                }
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.CellsLen(walked)) {
+            int x = Port.CellsAt(walked, i);
+            Port.CellsSet(touched, x, 0);
+            Port.CellsSet(owidths, x, 0);
+            i += 1;
+        }
+        i = 0;
+        while ((i < Port.CellsLen(order)) && (Port.CellsLen(mark) == Boxtree.BxCount(boxes))) {
+            Port.CellsSet(mark, Port.CellsAt(order, i), 0);
+            i += 1;
+        }
+        if (Running.RnBgOracle() == 1) {
+            int j = 0;
+            while (j < Boxtree.BxCount(boxes)) {
+                if (((Port.CellsAt(bface, j) != 0) || (Port.CellsAt(seen, j) != -1)) || ((Port.CellsAt(owidths, j) != 0) || (Port.CellsAt(touched, j) != 0))) {
+                    throw new System.ArgumentException("D1677 oracle: a refit left a cell it wrote");
+                }
+                if (j < Port.CellsLen(mark)) {
+                    if (Port.CellsAt(mark, j) != 0) {
+                        throw new System.ArgumentException("D1677 oracle: a refit left a mark");
+                    }
+                }
+                j += 1;
+            }
+        }
+        return 0;
+    }
     public static int TpRefitIn(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, byte[][] faces, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells intr, Port.Cells bands, Port.Cells auto, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tstat, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells pd, Port.Cells wc, int root, Port.Cells kept, Port.Cells lmpost, Port.Cells lbpost, Port.Cells rtexts, Port.Cells changes, Port.Cells only, Port.Cells widths, Port.Cells ubidi, Port.Cells up, Port.Cells bparents, Port.Cells bface, Port.Cells seen, Port.Cells owidths, Port.Cells touched, Port.Cells mark, Port.Cells bix, Port.Cells blist, int ixready) {
         // `tp-refit` with its per-box rows in arenas a caller keeps across
         // calls (BA10c', D1471): the kept rows are taken only into empty
@@ -5899,6 +5957,7 @@ internal static class Textpass {
         Port.Cells consumed = Port.NewCells();
         Port.Cells trace = Port.NewCells();
         Port.Cells order = Port.NewCells();
+        Port.Cells walked = Port.NewCells();
         int rmode = 0;
         int measured = 0;
         int b = 0;
@@ -5919,14 +5978,10 @@ internal static class Textpass {
             Port.CellsDrop(rtexts, 0);
             TpInitTexts(rtexts, n);
         }
-        Port.CellsDrop(bface, 0);
-        Port.CellsFill(bface, n, 0);
-        Port.CellsDrop(seen, 0);
-        Port.CellsFill(seen, n, -1);
-        Port.CellsDrop(owidths, 0);
-        Port.CellsFill(owidths, n, 0);
-        Port.CellsDrop(touched, 0);
-        Port.CellsFill(touched, n, 0);
+        TpRefitFill(bface, n, 0);
+        TpRefitFill(seen, n, -1);
+        TpRefitFill(owidths, n, 0);
+        TpRefitFill(touched, n, 0);
         while (Port.CellsLen(tdirty) < n) {
             Port.CellsPush(tdirty, 0);
         }
@@ -5950,8 +6005,7 @@ internal static class Textpass {
         }
         if (Port.CellsLen(only) > 0) {
             int oi = 0;
-            Port.CellsDrop(mark, 0);
-            Port.CellsFill(mark, n, 0);
+            TpRefitFill(mark, n, 0);
             while (oi < Port.CellsLen(only)) {
                 int oa = Port.CellsAt(only, oi);
                 while ((oa >= 0) && (Port.CellsAt(mark, oa) == 0)) {
@@ -5993,6 +6047,7 @@ internal static class Textpass {
                     int a = b;
                     while ((a >= 0) && (Port.CellsAt(touched, a) == 0)) {
                         Port.CellsSet(touched, a, 1);
+                        Port.CellsPush(walked, a);
                         a = Port.CellsAt(up, a);
                     }
                 }
@@ -6002,6 +6057,7 @@ internal static class Textpass {
             }
             step += 1;
         }
+        TpRefitUnwrite(boxes, kids, changes, walked, order, bface, seen, owidths, touched, mark);
         TcCompact(tc, tdata, tstat, n);
         return measured;
     }

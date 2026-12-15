@@ -46,6 +46,7 @@ use crate::nome::paintfill::*;
 use crate::nome::para::*;
 use crate::nome::round::*;
 use crate::nome::ruby::*;
+use crate::nome::running::*;
 use crate::nome::script::*;
 use crate::nome::segment::*;
 use crate::nome::shadowvalue::*;
@@ -5937,6 +5938,64 @@ pub fn tp_refit_can(boxes: &mut crate::port::Cells, faces: &[&[u8]], kept: &mut 
     }
     return 1;
 }
+pub(crate) fn tp_refit_fill(mut a: &mut crate::port::Cells, n: i32, v: i32) -> i32 {
+    // `a` as `n` cells of `v` when it is not `n` long: a call's first.
+    if crate::port::cells_len(a) != n {
+        crate::port::cells_drop(a, 0);
+        crate::port::cells_fill(a, n, v);
+    }
+    return n;
+}
+pub(crate) fn tp_refit_unwrite(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, changes: &mut crate::port::Cells, walked: &mut crate::port::Cells, order: &mut crate::port::Cells, mut bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, mut touched: &mut crate::port::Cells, mut mark: &mut crate::port::Cells) -> i32 {
+    // Every cell a refit wrote put back to its fill: each broken
+    // paragraph's boxes and those below it, the boxes walked, `order`.
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(changes) {
+        crate::port::cells_drop(stack, 0);
+        crate::port::cells_push(stack, crate::port::cells_at(changes, i));
+        while crate::port::cells_len(stack) > 0 {
+            let x: i32 = crate::port::cells_at(stack, crate::port::cells_len(stack) - 1);
+            let mut k: i32 = 0;
+            crate::port::cells_drop(stack, crate::port::cells_len(stack) - 1);
+            crate::port::cells_set(bface, x, 0);
+            crate::port::cells_set(seen, x, -1);
+            crate::port::cells_set(owidths, x, 0);
+            while k < bx_at(boxes, x, bf_count()) {
+                crate::port::cells_push(stack, bx_kid(boxes, kids, x, k));
+                k += 1;
+            }
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(walked) {
+        let x: i32 = crate::port::cells_at(walked, i);
+        crate::port::cells_set(touched, x, 0);
+        crate::port::cells_set(owidths, x, 0);
+        i += 1;
+    }
+    i = 0;
+    while (i < crate::port::cells_len(order)) && (crate::port::cells_len(mark) == bx_count(boxes)) {
+        crate::port::cells_set(mark, crate::port::cells_at(order, i), 0);
+        i += 1;
+    }
+    if rn_bg_oracle() == 1 {
+        let mut j: i32 = 0;
+        while j < bx_count(boxes) {
+            if ((crate::port::cells_at(bface, j) != 0) || (crate::port::cells_at(seen, j) != -1)) || ((crate::port::cells_at(owidths, j) != 0) || (crate::port::cells_at(touched, j) != 0)) {
+                panic!("{}", "D1677 oracle: a refit left a cell it wrote");
+            }
+            if j < crate::port::cells_len(mark) {
+                if crate::port::cells_at(mark, j) != 0 {
+                    panic!("{}", "D1677 oracle: a refit left a mark");
+                }
+            }
+            j += 1;
+        }
+    }
+    return 0;
+}
 pub fn tp_refit_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, faces: &[&[u8]], mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, root: i32, kept: &mut crate::port::Cells, mut lmpost: &mut crate::port::Cells, mut lbpost: &mut crate::port::Cells, mut rtexts: &mut crate::port::Cells, mut changes: &mut crate::port::Cells, only: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut ubidi: &mut crate::port::Cells, mut up: &mut crate::port::Cells, mut bparents: &mut crate::port::Cells, mut bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, mut touched: &mut crate::port::Cells, mut mark: &mut crate::port::Cells, mut bix: &mut crate::port::Cells, mut blist: &mut crate::port::Cells, ixready: i32) -> i32 {
     // `tp-refit` with its per-box rows in arenas a caller keeps across
     // calls (BA10c', D1471): the kept rows are taken only into empty
@@ -5955,6 +6014,7 @@ pub fn tp_refit_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
     let consumed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let trace: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let walked: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut rmode: i32 = 0;
     let mut measured: i32 = 0;
     let mut b: i32 = 0;
@@ -5975,14 +6035,10 @@ pub fn tp_refit_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
         crate::port::cells_drop(rtexts, 0);
         tp_init_texts(rtexts, n);
     }
-    crate::port::cells_drop(bface, 0);
-    crate::port::cells_fill(bface, n, 0);
-    crate::port::cells_drop(seen, 0);
-    crate::port::cells_fill(seen, n, -1);
-    crate::port::cells_drop(owidths, 0);
-    crate::port::cells_fill(owidths, n, 0);
-    crate::port::cells_drop(touched, 0);
-    crate::port::cells_fill(touched, n, 0);
+    tp_refit_fill(bface, n, 0);
+    tp_refit_fill(seen, n, -1);
+    tp_refit_fill(owidths, n, 0);
+    tp_refit_fill(touched, n, 0);
     while crate::port::cells_len(tdirty) < n {
         crate::port::cells_push(tdirty, 0);
     }
@@ -6006,8 +6062,7 @@ pub fn tp_refit_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
     }
     if crate::port::cells_len(only) > 0 {
         let mut oi: i32 = 0;
-        crate::port::cells_drop(mark, 0);
-        crate::port::cells_fill(mark, n, 0);
+        tp_refit_fill(mark, n, 0);
         while oi < crate::port::cells_len(only) {
             let mut oa: i32 = crate::port::cells_at(only, oi);
             while (oa >= 0) && (crate::port::cells_at(mark, oa) == 0) {
@@ -6049,6 +6104,7 @@ pub fn tp_refit_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
                 let mut a: i32 = b;
                 while (a >= 0) && (crate::port::cells_at(touched, a) == 0) {
                     crate::port::cells_set(touched, a, 1);
+                    crate::port::cells_push(walked, a);
                     a = crate::port::cells_at(up, a);
                 }
             }
@@ -6058,6 +6114,7 @@ pub fn tp_refit_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
         }
         step += 1;
     }
+    tp_refit_unwrite(boxes, kids, changes, walked, order, bface, seen, owidths, touched, mark);
     tc_compact(tc, tdata, tstat, n);
     return measured;
 }

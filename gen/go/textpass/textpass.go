@@ -50,6 +50,7 @@ import (
 	"nome/port"
 	"nome/round"
 	"nome/ruby"
+	"nome/running"
 	"nome/script"
 	"nome/segment"
 	"nome/shadowvalue"
@@ -6332,6 +6333,74 @@ func TpRefitCan(boxes *port.Cells, faces [][]byte, kept *port.Cells, lmpost *por
 	return 1
 }
 
+func tpRefitFill(a *port.Cells, n int32, v int32) int32 {
+	// `a` as `n` cells of `v` when it is not `n` long: a call's first.
+	if port.CellsLen(a) != n {
+		port.CellsDrop(a, 0)
+		port.CellsFill(a, n, v)
+	}
+	return n
+}
+
+func tpRefitUnwrite(boxes *port.Cells, kids *port.Cells, changes *port.Cells, walked *port.Cells, order *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, touched *port.Cells, mark *port.Cells) int32 {
+	changesV := changes.V
+	walkedV := walked.V
+	orderV := order.V
+	bfaceV := bface.V
+	seenV := seen.V
+	owidthsV := owidths.V
+	touchedV := touched.V
+	markV := mark.V
+	// Every cell a refit wrote put back to its fill: each broken
+	// paragraph's boxes and those below it, the boxes walked, `order`.
+	var stack *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < int32(len(changesV)) {
+		port.CellsDrop(stack, 0)
+		port.CellsPush(stack, changesV[i])
+		for port.CellsLen(stack) > 0 {
+			var x int32 = port.CellsAt(stack, port.CellsLen(stack)-1)
+			var k int32 = 0
+			port.CellsDrop(stack, port.CellsLen(stack)-1)
+			bfaceV[x] = 0
+			seenV[x] = -1
+			owidthsV[x] = 0
+			for k < boxtree.BxAt(boxes, x, boxtree.BfCount()) {
+				port.CellsPush(stack, boxtree.BxKid(boxes, kids, x, k))
+				k += 1
+			}
+		}
+		i += 1
+	}
+	i = 0
+	for i < int32(len(walkedV)) {
+		var x int32 = walkedV[i]
+		touchedV[x] = 0
+		owidthsV[x] = 0
+		i += 1
+	}
+	i = 0
+	for (i < int32(len(orderV))) && (int32(len(markV)) == boxtree.BxCount(boxes)) {
+		markV[orderV[i]] = 0
+		i += 1
+	}
+	if running.RnBgOracle() == 1 {
+		var j int32 = 0
+		for j < boxtree.BxCount(boxes) {
+			if ((bfaceV[j] != 0) || (seenV[j] != -1)) || ((owidthsV[j] != 0) || (touchedV[j] != 0)) {
+				panic("D1677 oracle: a refit left a cell it wrote")
+			}
+			if j < int32(len(markV)) {
+				if markV[j] != 0 {
+					panic("D1677 oracle: a refit left a mark")
+				}
+			}
+			j += 1
+		}
+	}
+	return 0
+}
+
 func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, faces [][]byte, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, pd *port.Cells, wc *port.Cells, root int32, kept *port.Cells, lmpost *port.Cells, lbpost *port.Cells, rtexts *port.Cells, changes *port.Cells, only *port.Cells, widths *port.Cells, ubidi *port.Cells, up *port.Cells, bparents *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, touched *port.Cells, mark *port.Cells, bix *port.Cells, blist *port.Cells, ixready int32) int32 {
 	onlyV := only.V
 	// `tp-refit` with its per-box rows in arenas a caller keeps across
@@ -6351,6 +6420,7 @@ func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	var consumed *port.Cells = port.NewCells()
 	var trace *port.Cells = port.NewCells()
 	var order *port.Cells = port.NewCells()
+	var walked *port.Cells = port.NewCells()
 	var rmode int32 = 0
 	var measured int32 = 0
 	var b int32 = 0
@@ -6371,14 +6441,10 @@ func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		port.CellsDrop(rtexts, 0)
 		tpInitTexts(rtexts, n)
 	}
-	port.CellsDrop(bface, 0)
-	port.CellsFill(bface, n, 0)
-	port.CellsDrop(seen, 0)
-	port.CellsFill(seen, n, -1)
-	port.CellsDrop(owidths, 0)
-	port.CellsFill(owidths, n, 0)
-	port.CellsDrop(touched, 0)
-	port.CellsFill(touched, n, 0)
+	tpRefitFill(bface, n, 0)
+	tpRefitFill(seen, n, -1)
+	tpRefitFill(owidths, n, 0)
+	tpRefitFill(touched, n, 0)
 	for port.CellsLen(tdirty) < n {
 		port.CellsPush(tdirty, 0)
 	}
@@ -6402,8 +6468,7 @@ func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	}
 	if int32(len(onlyV)) > 0 {
 		var oi int32 = 0
-		port.CellsDrop(mark, 0)
-		port.CellsFill(mark, n, 0)
+		tpRefitFill(mark, n, 0)
 		for oi < int32(len(onlyV)) {
 			var oa int32 = onlyV[oi]
 			for (oa >= 0) && (port.CellsAt(mark, oa) == 0) {
@@ -6445,6 +6510,7 @@ func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 				var a int32 = b
 				for (a >= 0) && (port.CellsAt(touched, a) == 0) {
 					port.CellsSet(touched, a, 1)
+					port.CellsPush(walked, a)
 					a = port.CellsAt(up, a)
 				}
 			}
@@ -6454,6 +6520,7 @@ func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		}
 		step += 1
 	}
+	tpRefitUnwrite(boxes, kids, changes, walked, order, bface, seen, owidths, touched, mark)
 	TcCompact(tc, tdata, tstat, n)
 	return measured
 }

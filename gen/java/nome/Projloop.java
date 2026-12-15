@@ -1587,6 +1587,7 @@ final class Projloop {
         Port.Cells nb = Port.newCells();
         Port.Cells pchanged = Port.newCells();
         Port.Cells work = Port.newCells();
+        Port.Cells pseen = Port.newCells();
         Port.Cells first = Port.newCells();
         Port.Cells flog = Port.newCells();
         Port.Cells fits = Port.newCells();
@@ -1807,7 +1808,16 @@ final class Projloop {
                             Port.cellsSet(pmark, Port.cellsAt(plist, j2), 1);
                             j2 += 1;
                         }
-                        Round.rdLineWindows(frags, sub, lines, heights, model, brk, pnext, pw);
+                        Round.rdLineWindowsX(frags, sub, lines, heights, model, brk, pnext, pw, pseen);
+                        // D1677: under the BG oracle, the kept arenas' windows
+                        // against a fresh call's, cell for cell.
+                        if (Running.rnBgOracle() == 1) {
+                            Port.Cells ow = Port.newCells();
+                            Round.rdLineWindows(frags, sub, lines, heights, model, brk, Port.newCells(), ow);
+                            if (pjCellsSame(ow, pw) == 0) {
+                                throw new IllegalArgumentException("D1677 oracle: the kept line windows differ from a fresh call's");
+                            }
+                        }
                         Round.rdParaBandsOfX(frags, sub, boxes, kids, facts, model, lines, pw, shapes, shix, parents, plist, pmark, pix, pb);
                         j2 = 0;
                         while (j2 < Port.cellsLen(plist)) {

@@ -2468,7 +2468,12 @@ final class Round {
         Port.cellsFill(next, Port.cellsLen(lines) / Blocklayout.blLinesStride(), 0);
         return rdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0);
     }
-    public static int rdPageOrder(Port.Cells placed, Port.Cells perm, Port.Cells starts) {
+    public static int rdPageOrderX(Port.Cells placed, Port.Cells perm, Port.Cells starts, Port.Cells seen) {
+        // `rd-page-order` with each box's last page in `seen`, a scratch the
+        // caller keeps across calls: -1 wherever it is not written, and put
+        // back to -1 at the boxes placed before it answers (D1677), so a
+        // page-local call costs its placements and not the boxes between
+        // its first and last -- the body is placed on every page.
         Port.cellsDrop(perm, 0);
         Port.cellsDrop(starts, 0);
         int n = rdFpCount(placed);
@@ -2507,17 +2512,28 @@ final class Round {
             blo = 0;
         }
         Port.cellsFill(starts, np + 1, 0);
-        Port.cellsFill(last, nbx - blo, -1);
+        // `seen` by box from `blo`: grown to the span, never cleared whole.
+        while (Port.cellsLen(seen) < (nbx - blo)) {
+            Port.cellsPush(seen, -1);
+        }
         i = 0;
         while (i < n) {
             int pg = rdFpAt(placed, i, rdFpPage());
             int bx = rdFpAt(placed, i, rdFpBox());
             Port.cellsSet(starts, pg + 1, Port.cellsAt(starts, pg + 1) + 1);
             if (bx >= 0) {
-                if (pg < Port.cellsAt(last, bx - blo)) {
+                if (pg < Port.cellsAt(seen, bx - blo)) {
                     ok = 0;
                 }
-                Port.cellsSet(last, bx - blo, pg);
+                Port.cellsSet(seen, bx - blo, pg);
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            int bx = rdFpAt(placed, i, rdFpBox());
+            if (bx >= 0) {
+                Port.cellsSet(seen, bx - blo, -1);
             }
             i += 1;
         }
@@ -2540,6 +2556,9 @@ final class Round {
             i += 1;
         }
         return ok;
+    }
+    public static int rdPageOrder(Port.Cells placed, Port.Cells perm, Port.Cells starts) {
+        return rdPageOrderX(placed, perm, starts, Port.newCells());
     }
     public static int rdPageOrderPages(Port.Cells starts) {
         // How many pages `rd-page-order` indexed.
@@ -2571,6 +2590,37 @@ final class Round {
         Port.Cells perm = Port.newCells();
         Port.Cells starts = Port.newCells();
         if (rdPageOrder(placed, perm, starts) == 0) {
+            return rdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0);
+        }
+        Port.cellsDrop(windows, 0);
+        Port.cellsFill(windows, rdFpCount(placed) * rdLwStride(), 0);
+        int np = rdPageOrderPages(starts);
+        int pg = 0;
+        int got = 0;
+        while (pg < np) {
+            got += rdLineWindowsPage(frags, placed, lines, heights, model, brk, next, windows, perm, starts, pg);
+            pg += 1;
+        }
+        return got;
+    }
+    public static int rdLineWindowsX(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows, Port.Cells seen) {
+        int nb = Port.cellsLen(lines) / Blocklayout.blLinesStride();
+        Port.Cells perm = Port.newCells();
+        Port.Cells starts = Port.newCells();
+        int i = 0;
+        if (Port.cellsLen(next) != nb) {
+            Port.cellsDrop(next, 0);
+            Port.cellsFill(next, nb, 0);
+        } else {
+            while (i < rdFpCount(placed)) {
+                int bx = rdFpAt(placed, i, rdFpBox());
+                if ((bx >= 0) && (bx < nb)) {
+                    Port.cellsSet(next, bx, 0);
+                }
+                i += 1;
+            }
+        }
+        if (rdPageOrderX(placed, perm, starts, seen) == 0) {
             return rdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0);
         }
         Port.cellsDrop(windows, 0);

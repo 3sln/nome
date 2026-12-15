@@ -1,0 +1,13 @@
+[
+ {
+  "name": "rd-page-order-x leaves its scratch (each box's last page) for the next call",
+  "rc": 1,
+  "verdict": "RED",
+  "fails": [
+   "  FAIL go",
+   "    --- FAIL: TestAKeptPageOrderScratchAnswersAsAFreshOne (0.00s)",
+   "    FAIL",
+   "    FAIL\tnome/bgpagetest\t0.167s"
+  ]
+ }
+]

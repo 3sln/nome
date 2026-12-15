@@ -20,7 +20,7 @@
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set]]
             [nome.running :refer [rn-of rn-of-cursor rn-cursor-begin rn-stride]]
-            [nome.round :refer [rd-page-order rd-page-order-pages rd-oof-source rd-abs-lag]]
+            [nome.round :refer [rd-page-order rd-page-order-x rd-page-order-pages rd-oof-source rd-abs-lag]]
             [nome.margin :refer [mg-table-lag]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == != and or quot rem]]))
@@ -139,6 +139,40 @@
     (assert-eq (rd-page-order placed perm starts) 0 "a late box falls too")
     (cells-set placed 6 2003)
     (assert-eq (rd-page-order placed perm starts) 1 "and two late boxes do not")))
+
+(deftest test-a-kept-page-order-scratch-answers-as-a-fresh-one
+  (comment "D1677: the page loop keeps `rd-page-order-x`'s scratch across")
+  (comment "calls, every list's boxes again from page 0 -- each answer, `perm`")
+  (comment "and `starts` are the fresh call's, and the scratch is -1 again.")
+  (let [^Cells placed (new-cells) ^Cells perm (new-cells) ^Cells starts (new-cells)
+        ^Cells perm2 (new-cells) ^Cells starts2 (new-cells) ^Cells seen (new-cells)
+        ^:mut ^I32 seed 3 ^:mut ^I32 wrong 0 ^:mut ^I32 falls 0]
+    (while (< seed 40)
+      (do (placements placed seed (rem seed 23))
+          (comment "Every fifth list has its first box's page after its last row's.")
+          (if (and (== (rem seed 5) 0) (> (cells-len placed) 5))
+            (cells-set placed 0 (+ (cells-at placed (- (cells-len placed) 5)) 1)))
+          (let [^I32 want (rd-page-order placed perm starts)
+                ^I32 got (rd-page-order-x placed perm2 starts2 seen)
+                ^:mut ^I32 i 0]
+            (if (== want 0) (set falls (+ falls 1)))
+            (if (!= want got) (set wrong (+ wrong 1)))
+            (if (!= (cells-len perm) (cells-len perm2)) (set wrong (+ wrong 1)))
+            (if (!= (cells-len starts) (cells-len starts2)) (set wrong (+ wrong 1)))
+            (while (and (< i (cells-len perm)) (< i (cells-len perm2)))
+              (do (if (!= (cells-at perm i) (cells-at perm2 i)) (set wrong (+ wrong 1)))
+                  (set i (+ i 1))))
+            (set i 0)
+            (while (and (< i (cells-len starts)) (< i (cells-len starts2)))
+              (do (if (!= (cells-at starts i) (cells-at starts2 i)) (set wrong (+ wrong 1)))
+                  (set i (+ i 1))))
+            (set i 0)
+            (while (< i (cells-len seen))
+              (do (if (!= (cells-at seen i) -1) (set wrong (+ wrong 1)))
+                  (set i (+ i 1)))))
+          (set seed (+ seed 1))))
+    (assert-eq wrong 0 "a kept scratch answers as a fresh one, and is put back")
+    (assert-that (and (> falls 0) (< falls 37)) "over lists that fall and lists that do not")))
 
 (deftest test-an-out-of-flow-box-s-source-page
   (let [^Cells state (new-cells) ^Cells src (new-cells)

@@ -2498,7 +2498,12 @@ pub fn rd_line_windows_whole(frags: &mut crate::port::Cells, placed: &mut crate:
     crate::port::cells_fill(next, crate::port::cells_len(lines) / bl_lines_stride(), 0);
     return rd_line_windows_core(frags, placed, lines, heights, model, brk, next, windows, 0);
 }
-pub fn rd_page_order(placed: &mut crate::port::Cells, mut perm: &mut crate::port::Cells, mut starts: &mut crate::port::Cells) -> i32 {
+pub fn rd_page_order_x(placed: &mut crate::port::Cells, mut perm: &mut crate::port::Cells, mut starts: &mut crate::port::Cells, mut seen: &mut crate::port::Cells) -> i32 {
+    // `rd-page-order` with each box's last page in `seen`, a scratch the
+    // caller keeps across calls: -1 wherever it is not written, and put
+    // back to -1 at the boxes placed before it answers (D1677), so a
+    // page-local call costs its placements and not the boxes between
+    // its first and last -- the body is placed on every page.
     crate::port::cells_drop(perm, 0);
     crate::port::cells_drop(starts, 0);
     let n: i32 = rd_fp_count(placed);
@@ -2537,17 +2542,28 @@ pub fn rd_page_order(placed: &mut crate::port::Cells, mut perm: &mut crate::port
         blo = 0;
     }
     crate::port::cells_fill(starts, np + 1, 0);
-    crate::port::cells_fill(last, nbx - blo, -1);
+    // `seen` by box from `blo`: grown to the span, never cleared whole.
+    while crate::port::cells_len(seen) < (nbx - blo) {
+        crate::port::cells_push(seen, -1);
+    }
     i = 0;
     while i < n {
         let pg: i32 = rd_fp_at(placed, i, rd_fp_page());
         let bx: i32 = rd_fp_at(placed, i, rd_fp_box());
         crate::port::cells_set(starts, pg + 1, crate::port::cells_at(starts, pg + 1) + 1);
         if bx >= 0 {
-            if pg < crate::port::cells_at(last, bx - blo) {
+            if pg < crate::port::cells_at(seen, bx - blo) {
                 ok = 0;
             }
-            crate::port::cells_set(last, bx - blo, pg);
+            crate::port::cells_set(seen, bx - blo, pg);
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < n {
+        let bx: i32 = rd_fp_at(placed, i, rd_fp_box());
+        if bx >= 0 {
+            crate::port::cells_set(seen, bx - blo, -1);
         }
         i += 1;
     }
@@ -2570,6 +2586,9 @@ pub fn rd_page_order(placed: &mut crate::port::Cells, mut perm: &mut crate::port
         i += 1;
     }
     return ok;
+}
+pub fn rd_page_order(placed: &mut crate::port::Cells, mut perm: &mut crate::port::Cells, mut starts: &mut crate::port::Cells) -> i32 {
+    return rd_page_order_x(placed, perm, starts, &mut crate::port::Cells::new());
 }
 pub fn rd_page_order_pages(starts: &mut crate::port::Cells) -> i32 {
     // How many pages `rd-page-order` indexed.
@@ -2601,6 +2620,37 @@ pub fn rd_line_windows(frags: &mut crate::port::Cells, placed: &mut crate::port:
     let perm: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let starts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if rd_page_order(placed, perm, starts) == 0 {
+        return rd_line_windows_core(frags, placed, lines, heights, model, brk, next, windows, 0);
+    }
+    crate::port::cells_drop(windows, 0);
+    crate::port::cells_fill(windows, rd_fp_count(placed) * rd_lw_stride(), 0);
+    let np: i32 = rd_page_order_pages(starts);
+    let mut pg: i32 = 0;
+    let mut got: i32 = 0;
+    while pg < np {
+        got += rd_line_windows_page(frags, placed, lines, heights, model, brk, next, windows, perm, starts, pg);
+        pg += 1;
+    }
+    return got;
+}
+pub fn rd_line_windows_x(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut seen: &mut crate::port::Cells) -> i32 {
+    let nb: i32 = crate::port::cells_len(lines) / bl_lines_stride();
+    let perm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let starts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    if crate::port::cells_len(next) != nb {
+        crate::port::cells_drop(next, 0);
+        crate::port::cells_fill(next, nb, 0);
+    } else {
+        while i < rd_fp_count(placed) {
+            let bx: i32 = rd_fp_at(placed, i, rd_fp_box());
+            if (bx >= 0) && (bx < nb) {
+                crate::port::cells_set(next, bx, 0);
+            }
+            i += 1;
+        }
+    }
+    if rd_page_order_x(placed, perm, starts, seen) == 0 {
         return rd_line_windows_core(frags, placed, lines, heights, model, brk, next, windows, 0);
     }
     crate::port::cells_drop(windows, 0);

@@ -182,6 +182,66 @@ public static class Bgpagetest {
         Port.AssertEq(Round.RdPageOrder(placed, perm, starts), 1, "and two late boxes do not");
     }
     [Xunit.Fact]
+    public static void TestAKeptPageOrderScratchAnswersAsAFreshOne() {
+        // D1677: the page loop keeps `rd-page-order-x`'s scratch across
+        // calls, every list's boxes again from page 0 -- each answer, `perm`
+        // and `starts` are the fresh call's, and the scratch is -1 again.
+        Port.Cells placed = Port.NewCells();
+        Port.Cells perm = Port.NewCells();
+        Port.Cells starts = Port.NewCells();
+        Port.Cells perm2 = Port.NewCells();
+        Port.Cells starts2 = Port.NewCells();
+        Port.Cells seen = Port.NewCells();
+        int seed = 3;
+        int wrong = 0;
+        int falls = 0;
+        while (seed < 40) {
+            Placements(placed, seed, seed % 23);
+            // Every fifth list has its first box's page after its last row's.
+            if (((seed % 5) == 0) && (Port.CellsLen(placed) > 5)) {
+                Port.CellsSet(placed, 0, Port.CellsAt(placed, Port.CellsLen(placed) - 5) + 1);
+            }
+            int want = Round.RdPageOrder(placed, perm, starts);
+            int got = Round.RdPageOrderX(placed, perm2, starts2, seen);
+            int i = 0;
+            if (want == 0) {
+                falls += 1;
+            }
+            if (want != got) {
+                wrong += 1;
+            }
+            if (Port.CellsLen(perm) != Port.CellsLen(perm2)) {
+                wrong += 1;
+            }
+            if (Port.CellsLen(starts) != Port.CellsLen(starts2)) {
+                wrong += 1;
+            }
+            while ((i < Port.CellsLen(perm)) && (i < Port.CellsLen(perm2))) {
+                if (Port.CellsAt(perm, i) != Port.CellsAt(perm2, i)) {
+                    wrong += 1;
+                }
+                i += 1;
+            }
+            i = 0;
+            while ((i < Port.CellsLen(starts)) && (i < Port.CellsLen(starts2))) {
+                if (Port.CellsAt(starts, i) != Port.CellsAt(starts2, i)) {
+                    wrong += 1;
+                }
+                i += 1;
+            }
+            i = 0;
+            while (i < Port.CellsLen(seen)) {
+                if (Port.CellsAt(seen, i) != -1) {
+                    wrong += 1;
+                }
+                i += 1;
+            }
+            seed += 1;
+        }
+        Port.AssertEq(wrong, 0, "a kept scratch answers as a fresh one, and is put back");
+        Port.AssertThat((falls > 0) && (falls < 37), "over lists that fall and lists that do not");
+    }
+    [Xunit.Fact]
     public static void TestAnOutOfFlowBoxSSourcePage() {
         Port.Cells state = Port.NewCells();
         Port.Cells src = Port.NewCells();

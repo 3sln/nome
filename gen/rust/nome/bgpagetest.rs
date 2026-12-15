@@ -182,6 +182,66 @@ fn test_each_page_s_placements_in_row_order() {
     crate::port::assert_eq(rd_page_order(placed, perm, starts), 1, "and two late boxes do not");
 }
 #[test]
+fn test_a_kept_page_order_scratch_answers_as_a_fresh_one() {
+    // D1677: the page loop keeps `rd-page-order-x`'s scratch across
+    // calls, every list's boxes again from page 0 -- each answer, `perm`
+    // and `starts` are the fresh call's, and the scratch is -1 again.
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let perm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let starts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let perm2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let starts2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut seed: i32 = 3;
+    let mut wrong: i32 = 0;
+    let mut falls: i32 = 0;
+    while seed < 40 {
+        placements(placed, seed, seed % 23);
+        // Every fifth list has its first box's page after its last row's.
+        if ((seed % 5) == 0) && (crate::port::cells_len(placed) > 5) {
+            crate::port::cells_set(placed, 0, crate::port::cells_at(placed, crate::port::cells_len(placed) - 5) + 1);
+        }
+        let want: i32 = rd_page_order(placed, perm, starts);
+        let got: i32 = rd_page_order_x(placed, perm2, starts2, seen);
+        let mut i: i32 = 0;
+        if want == 0 {
+            falls += 1;
+        }
+        if want != got {
+            wrong += 1;
+        }
+        if crate::port::cells_len(perm) != crate::port::cells_len(perm2) {
+            wrong += 1;
+        }
+        if crate::port::cells_len(starts) != crate::port::cells_len(starts2) {
+            wrong += 1;
+        }
+        while (i < crate::port::cells_len(perm)) && (i < crate::port::cells_len(perm2)) {
+            if crate::port::cells_at(perm, i) != crate::port::cells_at(perm2, i) {
+                wrong += 1;
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < crate::port::cells_len(starts)) && (i < crate::port::cells_len(starts2)) {
+            if crate::port::cells_at(starts, i) != crate::port::cells_at(starts2, i) {
+                wrong += 1;
+            }
+            i += 1;
+        }
+        i = 0;
+        while i < crate::port::cells_len(seen) {
+            if crate::port::cells_at(seen, i) != -1 {
+                wrong += 1;
+            }
+            i += 1;
+        }
+        seed += 1;
+    }
+    crate::port::assert_eq(wrong, 0, "a kept scratch answers as a fresh one, and is put back");
+    crate::port::assert_that((falls > 0) && (falls < 37), "over lists that fall and lists that do not");
+}
+#[test]
 fn test_an_out_of_flow_box_s_source_page() {
     let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let src: &mut crate::port::Cells = &mut crate::port::Cells::new();

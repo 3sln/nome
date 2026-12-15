@@ -2732,7 +2732,13 @@
 ;; in page order. A list where one falls (0) is visited in row order instead,
 ;; the deterministic fallback.
 
-(defn ^:pub ^I32 rd-page-order [^Cells placed ^:mut ^Cells perm ^:mut ^Cells starts]
+(defn ^:pub ^I32 rd-page-order-x [^Cells placed ^:mut ^Cells perm ^:mut ^Cells starts
+                                  ^:mut ^Cells seen]
+  (comment "`rd-page-order` with each box's last page in `seen`, a scratch the")
+  (comment "caller keeps across calls: -1 wherever it is not written, and put")
+  (comment "back to -1 at the boxes placed before it answers (D1677), so a")
+  (comment "page-local call costs its placements and not the boxes between")
+  (comment "its first and last -- the body is placed on every page.")
   (cells-drop perm 0)
   (cells-drop starts 0)
   (let [^I32 n (rd-fp-count placed)
@@ -2758,15 +2764,21 @@
     (comment "placements, whose boxes are late in a long document.")
     (if (< blo 0) (set blo 0))
     (cells-fill starts (+ np 1) 0)
-    (cells-fill last (- nbx blo) -1)
+    (comment "`seen` by box from `blo`: grown to the span, never cleared whole.")
+    (while (< (cells-len seen) (- nbx blo)) (cells-push seen -1))
     (set i 0)
     (while (< i n)
       (do (let [^I32 pg (rd-fp-at placed i (rd-fp-page))
                 ^I32 bx (rd-fp-at placed i (rd-fp-box))]
             (cells-set starts (+ pg 1) (+ (cells-at starts (+ pg 1)) 1))
             (if (>= bx 0)
-              (do (if (< pg (cells-at last (- bx blo))) (set ok 0))
-                  (cells-set last (- bx blo) pg))))
+              (do (if (< pg (cells-at seen (- bx blo))) (set ok 0))
+                  (cells-set seen (- bx blo) pg))))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i n)
+      (do (let [^I32 bx (rd-fp-at placed i (rd-fp-box))]
+            (if (>= bx 0) (cells-set seen (- bx blo) -1)))
           (set i (+ i 1))))
     (let [^:mut ^I32 q 0]
       (while (< q np)
@@ -2785,6 +2797,9 @@
             (cells-set last pg (+ at 1)))
           (set i (+ i 1))))
     (return ok)))
+
+(defn ^:pub ^I32 rd-page-order [^Cells placed ^:mut ^Cells perm ^:mut ^Cells starts]
+  (return (rd-page-order-x placed perm starts (new-cells))))
 
 (defn ^:pub ^I32 rd-page-order-pages [^Cells starts]
   (comment "How many pages `rd-page-order` indexed.")
@@ -2818,6 +2833,36 @@
   (cells-fill next (quot (cells-len lines) (bl-lines-stride)) 0)
   (let [^Cells perm (new-cells) ^Cells starts (new-cells)]
     (if (== (rd-page-order placed perm starts) 0)
+      (return (rd-line-windows-core frags placed lines heights model brk next windows 0)))
+    (cells-drop windows 0)
+    (cells-fill windows (* (rd-fp-count placed) (rd-lw-stride)) 0)
+    (let [^I32 np (rd-page-order-pages starts)
+          ^:mut ^I32 pg 0
+          ^:mut ^I32 got 0]
+      (while (< pg np)
+        (do (set got (+ got (rd-line-windows-page frags placed lines heights model brk
+                                                  next windows perm starts pg)))
+            (set pg (+ pg 1))))
+      (return got))))
+
+;; D1677: `rd-line-windows` for the page loop, which asks it of each page's
+;; placements: `next` and `seen` are the caller's, kept across calls. `next`
+;; is read and written only at the placements' boxes (`rd-line-window-one`),
+;; so those are the cells put to nought, where a fresh call fills one a box;
+;; `seen` is `rd-page-order-x`'s.
+(defn ^:pub ^I32 rd-line-windows-x [^Cells frags ^Cells placed ^Cells lines
+                                    ^Cells heights ^Cells model ^Cells brk
+                                    ^:mut ^Cells next ^:mut ^Cells windows
+                                    ^:mut ^Cells seen]
+  (let [^I32 nb (quot (cells-len lines) (bl-lines-stride))
+        ^Cells perm (new-cells) ^Cells starts (new-cells) ^:mut ^I32 i 0]
+    (if (!= (cells-len next) nb)
+      (do (cells-drop next 0) (cells-fill next nb 0))
+      (while (< i (rd-fp-count placed))
+        (let [^I32 bx (rd-fp-at placed i (rd-fp-box))]
+          (if (and (>= bx 0) (< bx nb)) (cells-set next bx 0))
+          (set i (+ i 1)))))
+    (if (== (rd-page-order-x placed perm starts seen) 0)
       (return (rd-line-windows-core frags placed lines heights model brk next windows 0)))
     (cells-drop windows 0)
     (cells-fill windows (* (rd-fp-count placed) (rd-lw-stride)) 0)

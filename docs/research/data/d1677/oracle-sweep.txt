@@ -1,0 +1,2 @@
+swept 1530 inputs, 0 oracle panics
+done

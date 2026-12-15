@@ -190,6 +190,66 @@ func TestEachPageSPlacementsInRowOrder(t *testing.T) {
 	port.AssertEq(t, round.RdPageOrder(placed, perm, starts), 1, "and two late boxes do not")
 }
 
+func TestAKeptPageOrderScratchAnswersAsAFreshOne(t *testing.T) {
+	// D1677: the page loop keeps `rd-page-order-x`'s scratch across
+	// calls, every list's boxes again from page 0 -- each answer, `perm`
+	// and `starts` are the fresh call's, and the scratch is -1 again.
+	var placed *port.Cells = port.NewCells()
+	var perm *port.Cells = port.NewCells()
+	var starts *port.Cells = port.NewCells()
+	var perm2 *port.Cells = port.NewCells()
+	var starts2 *port.Cells = port.NewCells()
+	var seen *port.Cells = port.NewCells()
+	var seed int32 = 3
+	var wrong int32 = 0
+	var falls int32 = 0
+	for seed < 40 {
+		placements(placed, seed, seed%23)
+		// Every fifth list has its first box's page after its last row's.
+		if ((seed % 5) == 0) && (port.CellsLen(placed) > 5) {
+			port.CellsSet(placed, 0, port.CellsAt(placed, port.CellsLen(placed)-5)+1)
+		}
+		var want int32 = round.RdPageOrder(placed, perm, starts)
+		var got int32 = round.RdPageOrderX(placed, perm2, starts2, seen)
+		var i int32 = 0
+		if want == 0 {
+			falls += 1
+		}
+		if want != got {
+			wrong += 1
+		}
+		if port.CellsLen(perm) != port.CellsLen(perm2) {
+			wrong += 1
+		}
+		if port.CellsLen(starts) != port.CellsLen(starts2) {
+			wrong += 1
+		}
+		for (i < port.CellsLen(perm)) && (i < port.CellsLen(perm2)) {
+			if port.CellsAt(perm, i) != port.CellsAt(perm2, i) {
+				wrong += 1
+			}
+			i += 1
+		}
+		i = 0
+		for (i < port.CellsLen(starts)) && (i < port.CellsLen(starts2)) {
+			if port.CellsAt(starts, i) != port.CellsAt(starts2, i) {
+				wrong += 1
+			}
+			i += 1
+		}
+		i = 0
+		for i < port.CellsLen(seen) {
+			if port.CellsAt(seen, i) != -1 {
+				wrong += 1
+			}
+			i += 1
+		}
+		seed += 1
+	}
+	port.AssertEq(t, wrong, 0, "a kept scratch answers as a fresh one, and is put back")
+	port.AssertThat(t, (falls > 0) && (falls < 37), "over lists that fall and lists that do not")
+}
+
 func TestAnOutOfFlowBoxSSourcePage(t *testing.T) {
 	var state *port.Cells = port.NewCells()
 	var src *port.Cells = port.NewCells()

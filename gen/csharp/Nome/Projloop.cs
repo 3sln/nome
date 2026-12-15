@@ -1587,6 +1587,7 @@ internal static class Projloop {
         Port.Cells nb = Port.NewCells();
         Port.Cells pchanged = Port.NewCells();
         Port.Cells work = Port.NewCells();
+        Port.Cells pseen = Port.NewCells();
         Port.Cells first = Port.NewCells();
         Port.Cells flog = Port.NewCells();
         Port.Cells fits = Port.NewCells();
@@ -1807,7 +1808,16 @@ internal static class Projloop {
                             Port.CellsSet(pmark, Port.CellsAt(plist, j2), 1);
                             j2 += 1;
                         }
-                        Round.RdLineWindows(frags, sub, lines, heights, model, brk, pnext, pw);
+                        Round.RdLineWindowsX(frags, sub, lines, heights, model, brk, pnext, pw, pseen);
+                        // D1677: under the BG oracle, the kept arenas' windows
+                        // against a fresh call's, cell for cell.
+                        if (Running.RnBgOracle() == 1) {
+                            Port.Cells ow = Port.NewCells();
+                            Round.RdLineWindows(frags, sub, lines, heights, model, brk, Port.NewCells(), ow);
+                            if (PjCellsSame(ow, pw) == 0) {
+                                throw new System.ArgumentException("D1677 oracle: the kept line windows differ from a fresh call's");
+                            }
+                        }
                         Round.RdParaBandsOfX(frags, sub, boxes, kids, facts, model, lines, pw, shapes, shix, parents, plist, pmark, pix, pb);
                         j2 = 0;
                         while (j2 < Port.CellsLen(plist)) {

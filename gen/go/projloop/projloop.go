@@ -1754,6 +1754,7 @@ func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	var nb *port.Cells = port.NewCells()
 	var pchanged *port.Cells = port.NewCells()
 	var work *port.Cells = port.NewCells()
+	var pseen *port.Cells = port.NewCells()
 	var first *port.Cells = port.NewCells()
 	var flog *port.Cells = port.NewCells()
 	var fits *port.Cells = port.NewCells()
@@ -1974,7 +1975,16 @@ func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 						port.CellsSet(pmark, port.CellsAt(plist, j2), 1)
 						j2 += 1
 					}
-					round.RdLineWindows(frags, sub, lines, heights, model, brk, pnext, pw)
+					round.RdLineWindowsX(frags, sub, lines, heights, model, brk, pnext, pw, pseen)
+					// D1677: under the BG oracle, the kept arenas' windows
+					// against a fresh call's, cell for cell.
+					if running.RnBgOracle() == 1 {
+						var ow *port.Cells = port.NewCells()
+						round.RdLineWindows(frags, sub, lines, heights, model, brk, port.NewCells(), ow)
+						if pjCellsSame(ow, pw) == 0 {
+							panic("D1677 oracle: the kept line windows differ from a fresh call's")
+						}
+					}
 					round.RdParaBandsOfX(frags, sub, boxes, kids, facts, model, lines, pw, shapes, shix, parents, plist, pmark, pix, pb)
 					j2 = 0
 					for j2 < port.CellsLen(plist) {

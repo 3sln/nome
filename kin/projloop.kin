@@ -78,7 +78,7 @@
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
-            [nome.round :refer [rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-para-bands-of-x rd-para-bands-x rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing
+            [nome.round :refer [rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-para-bands-of-x rd-para-bands-x rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing rd-line-windows-x
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
@@ -1401,7 +1401,7 @@
         ^Cells pall (new-cells) ^Cells poff (new-cells) ^Cells sub (new-cells)
         ^Cells pw (new-cells) ^Cells pnext (new-cells) ^Cells pb (new-cells)
         ^Cells plist (new-cells) ^Cells pcand (new-cells) ^Cells nb (new-cells)
-        ^Cells pchanged (new-cells) ^Cells work (new-cells)
+        ^Cells pchanged (new-cells) ^Cells work (new-cells) ^Cells pseen (new-cells)
         ^Cells first (new-cells) ^Cells flog (new-cells) ^Cells fits (new-cells)
         ^Cells tick (new-cells) ^Cells picked (new-cells) ^Cells hent (new-cells) ^Cells hrows (new-cells)
         ^Cells rowsof (new-cells) ^Cells parents (new-cells) ^Cells pmark (new-cells) ^Cells pix (new-cells)
@@ -1541,7 +1541,14 @@
                       (let [^:mut ^I32 j2 0]
                         (while (< j2 (cells-len plist))
                           (do (cells-set pmark (cells-at plist j2) 1) (set j2 (+ j2 1))))
-                        (rd-line-windows frags sub lines heights model brk pnext pw)
+                        (rd-line-windows-x frags sub lines heights model brk pnext pw pseen)
+                        (comment "D1677: under the BG oracle, the kept arenas' windows")
+                        (comment "against a fresh call's, cell for cell.")
+                        (if (== (rn-bg-oracle) 1)
+                          (let [^Cells ow (new-cells)]
+                            (rd-line-windows frags sub lines heights model brk (new-cells) ow)
+                            (if (== (pj-cells-same ow pw) 0)
+                              (panic "D1677 oracle: the kept line windows differ from a fresh call's"))))
                         (rd-para-bands-of-x frags sub boxes kids facts model lines pw shapes shix
                                           parents plist pmark pix pb)
                         (set j2 0)

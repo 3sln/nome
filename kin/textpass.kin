@@ -41,6 +41,7 @@
                                cells-set cells-append cells-fill blob-u8 text-inputs text-each]]
             [nome.boxtree :refer [ruby-mode-el bx-marker bx-count bx-at bx-kid bf-el bf-outer
                                   bf-inner bf-count bx-rank bx-ranked]]
+            [nome.running :refer [rn-bg-oracle]]
             [nome.dom :refer [node-at flat-parent node-count nf-kind nf-parent nf-prev nf-first nf-start nf-span
                               nf-attrs nk-text nk-element attr-at af-next
                               af-name af-name-span af-value af-value-span]]
@@ -166,7 +167,7 @@
             [nome.dlbuild :refer [tx-stride bg-none dk-stride dk-beneath
                                   dk-through dk-dotted dk-dashed dk-wavy]]
             [nome.displaylist :refer [dl-srgb]]
-            [kin.lang :refer [defn declarefn return let set while if do
+            [kin.lang :refer [defn declarefn return let set while if do panic
                               comment quot rem bit-or bit-and bit-xor + - * < > <=
                               >= == != and or]]))
 
@@ -5496,6 +5497,58 @@
     (if (== (cells-len memo) 0) (return 0))
     (return 1)))
 
+;; D1677 (B21 ST37): A REFIT CLEARS WHAT IT WROTE, NOT FIVE BOX-SIZED ARENAS.
+;; `bface`, `seen` and `owidths` are written only at a broken paragraph's own
+;; boxes (its characters' owners, `tp-para-faces`, `tp-object-width`'s cells,
+;; the text rows a paragraph has seen) and at the boxes the walk touched
+;; (`tp-inline-block-metrics`), `touched` along the walk, `mark` at `order`.
+;; Kept at their fills between calls, a call puts back just those cells, so
+;; the next one reads the arenas it read when it filled all five per refit --
+;; O(boxes) a refit, the cost of a document's refits once refits went one a
+;; page at a time (D1676). Under the BG oracle every cell is checked.
+
+(defn ^I32 tp-refit-fill [^:mut ^Cells a ^I32 n ^I32 v]
+  (comment "`a` as `n` cells of `v` when it is not `n` long: a call's first.")
+  (if (!= (cells-len a) n)
+    (do (cells-drop a 0) (cells-fill a n v)))
+  (return n))
+
+(defn ^I32 tp-refit-unwrite [^Cells boxes ^Cells kids ^Cells changes ^Cells walked
+                             ^Cells order ^:mut ^Cells bface ^:mut ^Cells seen
+                             ^:mut ^Cells owidths ^:mut ^Cells touched ^:mut ^Cells mark]
+  (comment "Every cell a refit wrote put back to its fill: each broken")
+  (comment "paragraph's boxes and those below it, the boxes walked, `order`.")
+  (let [^Cells stack (new-cells) ^:mut ^I32 i 0]
+    (while (< i (cells-len changes))
+      (do (cells-drop stack 0)
+          (cells-push stack (cells-at changes i))
+          (while (> (cells-len stack) 0)
+            (let [^I32 x (cells-at stack (- (cells-len stack) 1)) ^:mut ^I32 k 0]
+              (cells-drop stack (- (cells-len stack) 1))
+              (cells-set bface x 0) (cells-set seen x -1) (cells-set owidths x 0)
+              (while (< k (bx-at boxes x (bf-count)))
+                (do (cells-push stack (bx-kid boxes kids x k)) (set k (+ k 1))))))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len walked))
+      (let [^I32 x (cells-at walked i)]
+        (cells-set touched x 0) (cells-set owidths x 0)
+        (set i (+ i 1))))
+    (set i 0)
+    (while (and (< i (cells-len order)) (== (cells-len mark) (bx-count boxes)))
+      (do (cells-set mark (cells-at order i) 0) (set i (+ i 1)))))
+  (if (== (rn-bg-oracle) 1)
+    (let [^:mut ^I32 j 0]
+      (while (< j (bx-count boxes))
+        (do (if (or (or (!= (cells-at bface j) 0) (!= (cells-at seen j) -1))
+                    (or (!= (cells-at owidths j) 0) (!= (cells-at touched j) 0)))
+              (panic "D1677 oracle: a refit left a cell it wrote"))
+            (if (< j (cells-len mark))
+              (if (!= (cells-at mark j) 0)
+                (panic "D1677 oracle: a refit left a mark")))
+            (set j (+ j 1))))))
+  (return 0))
+
 (defn ^:pub ^I32 tp-refit-in [^Cells boxes ^Cells kids ^Cells nodes
                               ^Cells attrs ^Cells text ^Blob t
                               ^Cells rows ^Cells sizes ^Cells lens
@@ -5526,7 +5579,7 @@
         ^Cells lbs (new-cells) ^Cells wrote (new-cells)
         ^Cells runs (new-cells) ^Cells uni (new-cells) ^Cells atomics (new-cells)
         ^Cells links (new-cells) ^Cells rects (new-cells) ^Cells consumed (new-cells)
-        ^Cells trace (new-cells) ^Cells order (new-cells)
+        ^Cells trace (new-cells) ^Cells order (new-cells) ^Cells walked (new-cells)
         ^:mut ^I32 rmode 0
         ^:mut ^I32 measured 0 ^:mut ^I32 b 0 ^:mut ^I32 total n ^:mut ^I32 step 0]
     (if (== (tp-refit-can boxes faces kept lmpost lbpost memo) 0) (return -1))
@@ -5539,10 +5592,8 @@
           (tp-kept-take kept 4 bparents)))
     (if (!= (cells-len rtexts) (* n (tx-stride)))
       (do (cells-drop rtexts 0) (tp-init-texts rtexts n)))
-    (cells-drop bface 0) (cells-fill bface n 0)
-    (cells-drop seen 0) (cells-fill seen n -1)
-    (cells-drop owidths 0) (cells-fill owidths n 0)
-    (cells-drop touched 0) (cells-fill touched n 0)
+    (tp-refit-fill bface n 0) (tp-refit-fill seen n -1)
+    (tp-refit-fill owidths n 0) (tp-refit-fill touched n 0)
     (while (< (cells-len tdirty) n) (cells-push tdirty 0))
     (while (< (cells-len auto) n) (cells-push auto 0))
     (comment "`ixready` 1: the caller kept `bix`/`blist` `tp-band-index-sorted`'s")
@@ -5556,8 +5607,7 @@
     (if (== rmode 1) (cells-push rects (ir-image-marker)))
     (if (> (cells-len only) 0)
       (let [^:mut ^I32 oi 0]
-        (cells-drop mark 0)
-        (cells-fill mark n 0)
+        (tp-refit-fill mark n 0)
         (while (< oi (cells-len only))
           (let [^:mut ^I32 oa (cells-at only oi)]
             (while (and (>= oa 0) (== (cells-at mark oa) 0))
@@ -5600,11 +5650,13 @@
                   (let [^:mut ^I32 a b]
                     (while (and (>= a 0) (== (cells-at touched a) 0))
                       (do (cells-set touched a 1)
+                          (cells-push walked a)
                           (set a (cells-at up a))))))))
           (if (== (cells-at touched b) 1)
             (tp-inline-block-metrics boxes kids t rows wmd facts model lns
                                      heights intr lmpost lbpost owidths lens sizes up root b))
           (set step (+ step 1))))
+    (tp-refit-unwrite boxes kids changes walked order bface seen owidths touched mark)
     (tc-compact tc tdata tstat n)
     (return measured)))
 

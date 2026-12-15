@@ -1,0 +1,7 @@
+D1677 mutants, each baked into the tree alone (all RED)
+
+1. tp-refit-unwrite leaves `seen`                                   bg-stream RED (remote run 49461196011): "D1677 oracle: a refit left a cell it wrote" (floats-100, bg-mixed-24/150, bg-running-24/150)
+2. tp-refit-unwrite leaves `touched`                                bg-stream RED (run 49461204357): same oracle panic
+3. tp-refit-unwrite puts back the paragraph's own box, not below it bg-stream RED (run 49461214113): same oracle panic
+4. rd-page-order-x leaves its scratch for the next call             unit go RED (local): TestAKeptPageOrderScratchAnswersAsAFreshOne (mutant-pageorder.json)
+5. rd-line-windows-x keeps `next` (no placement's box put to nought) bg-stream RED (run 49463308110): "D1677 oracle: the kept line windows differ from a fresh call's"

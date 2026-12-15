@@ -2468,7 +2468,12 @@ internal static class Round {
         Port.CellsFill(next, Port.CellsLen(lines) / Blocklayout.BlLinesStride(), 0);
         return RdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0);
     }
-    public static int RdPageOrder(Port.Cells placed, Port.Cells perm, Port.Cells starts) {
+    public static int RdPageOrderX(Port.Cells placed, Port.Cells perm, Port.Cells starts, Port.Cells seen) {
+        // `rd-page-order` with each box's last page in `seen`, a scratch the
+        // caller keeps across calls: -1 wherever it is not written, and put
+        // back to -1 at the boxes placed before it answers (D1677), so a
+        // page-local call costs its placements and not the boxes between
+        // its first and last -- the body is placed on every page.
         Port.CellsDrop(perm, 0);
         Port.CellsDrop(starts, 0);
         int n = RdFpCount(placed);
@@ -2507,17 +2512,28 @@ internal static class Round {
             blo = 0;
         }
         Port.CellsFill(starts, np + 1, 0);
-        Port.CellsFill(last, nbx - blo, -1);
+        // `seen` by box from `blo`: grown to the span, never cleared whole.
+        while (Port.CellsLen(seen) < (nbx - blo)) {
+            Port.CellsPush(seen, -1);
+        }
         i = 0;
         while (i < n) {
             int pg = RdFpAt(placed, i, RdFpPage());
             int bx = RdFpAt(placed, i, RdFpBox());
             Port.CellsSet(starts, pg + 1, Port.CellsAt(starts, pg + 1) + 1);
             if (bx >= 0) {
-                if (pg < Port.CellsAt(last, bx - blo)) {
+                if (pg < Port.CellsAt(seen, bx - blo)) {
                     ok = 0;
                 }
-                Port.CellsSet(last, bx - blo, pg);
+                Port.CellsSet(seen, bx - blo, pg);
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            int bx = RdFpAt(placed, i, RdFpBox());
+            if (bx >= 0) {
+                Port.CellsSet(seen, bx - blo, -1);
             }
             i += 1;
         }
@@ -2540,6 +2556,9 @@ internal static class Round {
             i += 1;
         }
         return ok;
+    }
+    public static int RdPageOrder(Port.Cells placed, Port.Cells perm, Port.Cells starts) {
+        return RdPageOrderX(placed, perm, starts, Port.NewCells());
     }
     public static int RdPageOrderPages(Port.Cells starts) {
         // How many pages `rd-page-order` indexed.
@@ -2571,6 +2590,37 @@ internal static class Round {
         Port.Cells perm = Port.NewCells();
         Port.Cells starts = Port.NewCells();
         if (RdPageOrder(placed, perm, starts) == 0) {
+            return RdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0);
+        }
+        Port.CellsDrop(windows, 0);
+        Port.CellsFill(windows, RdFpCount(placed) * RdLwStride(), 0);
+        int np = RdPageOrderPages(starts);
+        int pg = 0;
+        int got = 0;
+        while (pg < np) {
+            got += RdLineWindowsPage(frags, placed, lines, heights, model, brk, next, windows, perm, starts, pg);
+            pg += 1;
+        }
+        return got;
+    }
+    public static int RdLineWindowsX(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows, Port.Cells seen) {
+        int nb = Port.CellsLen(lines) / Blocklayout.BlLinesStride();
+        Port.Cells perm = Port.NewCells();
+        Port.Cells starts = Port.NewCells();
+        int i = 0;
+        if (Port.CellsLen(next) != nb) {
+            Port.CellsDrop(next, 0);
+            Port.CellsFill(next, nb, 0);
+        } else {
+            while (i < RdFpCount(placed)) {
+                int bx = RdFpAt(placed, i, RdFpBox());
+                if ((bx >= 0) && (bx < nb)) {
+                    Port.CellsSet(next, bx, 0);
+                }
+                i += 1;
+            }
+        }
+        if (RdPageOrderX(placed, perm, starts, seen) == 0) {
             return RdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0);
         }
         Port.CellsDrop(windows, 0);

@@ -1,0 +1,10 @@
+pass1 base small=12494302371 smallcpu=.91 book=13325388405 bookcpu=0.9
+pass1 one small=12515526500 smallcpu=.93 book=13372246699 bookcpu=0.97
+pass1 fin small=12540245119 smallcpu=.92 book=13346014688 bookcpu=0.97
+pass2 base small=12525120040 smallcpu=.98 book=13327573376 bookcpu=0.94
+pass2 one small=12494581772 smallcpu=.93 book=13358670796 bookcpu=1.04
+pass2 fin small=12517308431 smallcpu=.97 book=13342977056 bookcpu=0.96
+base vs base: small identical 60/60, book identical
+one vs base: small identical 60/60, book identical
+fin vs base: small identical 60/60, book identical
+done

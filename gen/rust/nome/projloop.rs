@@ -1633,6 +1633,7 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
     let nb: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pchanged: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pseen: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let first: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let flog: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fits: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1853,7 +1854,16 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
                         crate::port::cells_set(pmark, crate::port::cells_at(plist, j2), 1);
                         j2 += 1;
                     }
-                    rd_line_windows(frags, sub, lines, heights, model, brk, pnext, pw);
+                    rd_line_windows_x(frags, sub, lines, heights, model, brk, pnext, pw, pseen);
+                    // D1677: under the BG oracle, the kept arenas' windows
+                    // against a fresh call's, cell for cell.
+                    if rn_bg_oracle() == 1 {
+                        let ow: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                        rd_line_windows(frags, sub, lines, heights, model, brk, &mut crate::port::Cells::new(), ow);
+                        if pj_cells_same(ow, pw) == 0 {
+                            panic!("{}", "D1677 oracle: the kept line windows differ from a fresh call's");
+                        }
+                    }
                     rd_para_bands_of_x(frags, sub, boxes, kids, facts, model, lines, pw, shapes, shix, parents, plist, pmark, pix, pb);
                     j2 = 0;
                     while j2 < crate::port::cells_len(plist) {

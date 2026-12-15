@@ -2706,7 +2706,12 @@ func RdLineWindowsWhole(frags *port.Cells, placed *port.Cells, lines *port.Cells
 	return rdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0)
 }
 
-func RdPageOrder(placed *port.Cells, perm *port.Cells, starts *port.Cells) int32 {
+func RdPageOrderX(placed *port.Cells, perm *port.Cells, starts *port.Cells, seen *port.Cells) int32 {
+	// `rd-page-order` with each box's last page in `seen`, a scratch the
+	// caller keeps across calls: -1 wherever it is not written, and put
+	// back to -1 at the boxes placed before it answers (D1677), so a
+	// page-local call costs its placements and not the boxes between
+	// its first and last -- the body is placed on every page.
 	port.CellsDrop(perm, 0)
 	port.CellsDrop(starts, 0)
 	var n int32 = RdFpCount(placed)
@@ -2745,17 +2750,28 @@ func RdPageOrder(placed *port.Cells, perm *port.Cells, starts *port.Cells) int32
 		blo = 0
 	}
 	port.CellsFill(starts, np+1, 0)
-	port.CellsFill(last, nbx-blo, -1)
+	// `seen` by box from `blo`: grown to the span, never cleared whole.
+	for port.CellsLen(seen) < (nbx - blo) {
+		port.CellsPush(seen, -1)
+	}
 	i = 0
 	for i < n {
 		var pg int32 = RdFpAt(placed, i, RdFpPage())
 		var bx int32 = RdFpAt(placed, i, RdFpBox())
 		port.CellsSet(starts, pg+1, port.CellsAt(starts, pg+1)+1)
 		if bx >= 0 {
-			if pg < port.CellsAt(last, bx-blo) {
+			if pg < port.CellsAt(seen, bx-blo) {
 				ok = 0
 			}
-			port.CellsSet(last, bx-blo, pg)
+			port.CellsSet(seen, bx-blo, pg)
+		}
+		i += 1
+	}
+	i = 0
+	for i < n {
+		var bx int32 = RdFpAt(placed, i, RdFpBox())
+		if bx >= 0 {
+			port.CellsSet(seen, bx-blo, -1)
 		}
 		i += 1
 	}
@@ -2778,6 +2794,10 @@ func RdPageOrder(placed *port.Cells, perm *port.Cells, starts *port.Cells) int32
 		i += 1
 	}
 	return ok
+}
+
+func RdPageOrder(placed *port.Cells, perm *port.Cells, starts *port.Cells) int32 {
+	return RdPageOrderX(placed, perm, starts, port.NewCells())
 }
 
 func RdPageOrderPages(starts *port.Cells) int32 {
@@ -2817,6 +2837,39 @@ func RdLineWindows(frags *port.Cells, placed *port.Cells, lines *port.Cells, hei
 	var perm *port.Cells = port.NewCells()
 	var starts *port.Cells = port.NewCells()
 	if RdPageOrder(placed, perm, starts) == 0 {
+		return rdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0)
+	}
+	port.CellsDrop(windows, 0)
+	port.CellsFill(windows, RdFpCount(placed)*RdLwStride(), 0)
+	var np int32 = RdPageOrderPages(starts)
+	var pg int32 = 0
+	var got int32 = 0
+	for pg < np {
+		got += RdLineWindowsPage(frags, placed, lines, heights, model, brk, next, windows, perm, starts, pg)
+		pg += 1
+	}
+	return got
+}
+
+func RdLineWindowsX(frags *port.Cells, placed *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, next *port.Cells, windows *port.Cells, seen *port.Cells) int32 {
+	linesV := lines.V
+	var nb int32 = int32(len(linesV)) / blocklayout.BlLinesStride()
+	var perm *port.Cells = port.NewCells()
+	var starts *port.Cells = port.NewCells()
+	var i int32 = 0
+	if port.CellsLen(next) != nb {
+		port.CellsDrop(next, 0)
+		port.CellsFill(next, nb, 0)
+	} else {
+		for i < RdFpCount(placed) {
+			var bx int32 = RdFpAt(placed, i, RdFpBox())
+			if (bx >= 0) && (bx < nb) {
+				port.CellsSet(next, bx, 0)
+			}
+			i += 1
+		}
+	}
+	if RdPageOrderX(placed, perm, starts, seen) == 0 {
 		return rdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0)
 	}
 	port.CellsDrop(windows, 0)

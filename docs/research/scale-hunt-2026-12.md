@@ -801,3 +801,84 @@ geometries, each asked twice); `intrinsictest`
 test-the-kept-fold-is-the-whole-fold (100 paragraphs, 42 refits, the last two
 past the saturation guard); `bgpagetest`'s late boxes for `rd-page-order`;
 and the oracle above.
+
+## 11. ST37: one changed paragraph a refit, and what a refit clears (D1676, D1677)
+
+**D1676, the band rounds (owner decision 2026-12-14, variant ONE).** The
+page-local fit (`pj-page-local`, BA10c') refitted every paragraph of a page
+whose rows moved, all at once, each at most four times a round. A page
+settles front to back: refitting the first changed paragraph moves every
+line after it, so the later paragraphs of the page had been refitted
+against rows that the earlier refits made stale, spent their four refits on
+them, and were left for the round loop -- and D1069's cycle-breaker, which
+pins a paragraph whose new rows it was broken with before, pinned them to
+the union of those stale rows (rows no float gives them). `pj-page-cands-x`
+now answers the page's FIRST changed paragraph only, in paragraph order;
+the pages are laid out again and the rest are banded from that layout.
+Go probe (`Engine.Project`, A4; `Projection.BandPins`, new, internal: the
+distinct paragraphs of the pins table at the end; data/d1676/probe-*.txt):
+
+| floats | rounds before | after | pinned before | after | pages before | after | Chrome |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 100 | 3 | 3 | 18 | 0 | 6 | 6 | |
+| 400 | 4 | 3 | 91 | 0 | 25 | 23 | |
+| 500 | 4 | 3 | 116 | 0 | 30 | 29 | 29 |
+| 1,000 | 4 | 3 | 213 | 0 | 60 | 57 | |
+| 2,000 | 4 | 3 | 427 | 1 | 119 | 114 | |
+| 4,000 | 6 | 3 | 897 | 2 | 238 | 226 | |
+| 8,000 | 7 | 3 | 1,951 | 4 | 475 | 452 | |
+
+(`Rounds()` counts the settling round; three is two band rounds.) THE BYTE
+CHANGE IS THE PIN ARTEFACT GOING AWAY. At 500 floats local headless Chrome
+prints 29 pages and 1,097 text lines (`pdftotext -raw`, footers dropped);
+nome before 30 pages and 1,179 lines, of which 611 (51.8%) are lines Chrome
+broke the same way; after 29 pages and 1,098 lines, 781 (71.1%) as Chrome
+breaks them (data/d1676/lines-500.txt). The 81 extra lines before were
+paragraphs wrapped short beside floats that were not there -- page 10
+(r-base-10.png, r-one-10.png, r-chrome-10.png): "Did he said ledger more
+these would liability in how made / balance between." wrapped at a stale
+row with nothing beside it; after, "Could hyphenation still deferral us much
+long see much from he entity what those / he." breaks where Chrome's does.
+The four-host inventory is byte-identical (no tracked input, small doc,
+book or invoice has a paragraph that refits twice on one page). Instructions
+fall with the rounds: 336 G -> 253 G at 8,000 floats, 128 G -> 94 G at
+4,000 (Go, data/d1676/scale-base-one.txt).
+
+**D1677, what a refit clears.** `tp-refit-in` filled five box-sized arenas
+(`bface`, `seen`, `owidths`, `touched`, `mark`) per call, O(boxes) a refit;
+one refit a paragraph made that O(paragraphs x boxes). They are now filled
+once (a call's first) and each call puts back what it wrote
+(`tp-refit-unwrite`): the broken paragraphs' boxes and those below them
+(the characters' owners `tp-para-faces`, `tp-object-width` and the text rows
+write at), the boxes the walk touched (`tp-inline-block-metrics`'s
+`owidths`), `order`'s marks. The page loop's line windows did the same per
+page: `rd-line-windows` filled `next` one a box and `rd-page-order` a box
+span from the body (placed on every page) to the last box;
+`rd-line-windows-x` and `rd-page-order-x` put to nought only the
+placements' boxes of caller-kept arenas. Under the BG oracle every refit
+checks every cell is back and every page's windows equal a fresh call's; an
+oracle Go build rendered all 1,526 tracked test inputs and floats
+100-2,000 with no panic (data/d1677/oracle-sweep.txt). Byte-identical
+(floats 500-8,000 `cmp`, 60 small docs, book 24).
+
+The exponents did not move: instructions per doubling 500 -> 8,000 floats,
+Go, interleaved (data/d1677/scale-one-after.txt):
+
+| | 1k/500 | 2k/1k | 4k/2k | 8k/4k | at 8,000 |
+| --- | --- | --- | --- | --- | --- |
+| before D1676 | 0.98 | 1.11 | 1.38 | 1.39 | 336 G, 23.9 s |
+| D1676 | 1.06 | 1.14 | 1.26 | 1.42 | 252 G, 19.0 s |
+| D1677 | 1.07 | 1.14 | 1.25 | 1.41 | 247 G, 17.5 s |
+
+The clears were memory traffic more than instructions (pprof: `CellsFill`
+2.0 s of 19.9 at 8,000 floats, mostly page faults; 247 G against 252 G).
+What grows now (pprof, 1,000 against 8,000 floats, time beyond 8x):
+`bl-layout-body`'s resumed walk scans every child before the one the body
+resumes at for a deferred float or pending paragraph whenever the path
+summary is not clear (`bl-pend-clear` 0, D1629) -- the body of a float
+document has a child a paragraph or float, so each page laid out again
+costs the children before it (2.1 s, and `rd-deepest`'s scan 0.7 s); the
+refit walk asks `pa-context` of every ancestor up to the body, which scans
+the body's children for an inline one (0.6 s); `tc-record`'s copies
+(0.6 s); `ex-rec-take`'s strips (1.0 s). The first two are the layout's
+page walk ST37 named; they are left as ST38.
