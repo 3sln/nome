@@ -15,9 +15,14 @@ import { pathToFileURL } from 'node:url';
 const [endpoint, siteURL, siteDir] = process.argv.slice(2);
 const origin = new URL(siteURL).origin;
 let failed = 0;
-const ok = (m) => console.log('  ok   ' + m);
-const fail = (m) => { failed++; console.log('  FAIL ' + m); };
-const timer = setTimeout(() => { console.log('  FAIL the playground check timed out'); process.exit(1); }, 240000);
+// A STALL BOUND, NOT A TOTAL (D1718): the timer is re-armed by every answer the page gives and every line printed, so a hang still fails in
+// 240 s while a check that is only slow -- every render on a loaded machine -- is not cut off part way (a `bb settings` run under heavy load
+// failed on demo.py's 300 s total with every step answering).
+let timer;
+const arm = () => { clearTimeout(timer); timer = setTimeout(() => { console.log('  FAIL the playground check stalled: no answer in 240 s'); process.exit(1); }, 240000); };
+arm();
+const ok = (m) => { arm(); console.log('  ok   ' + m); };
+const fail = (m) => { arm(); failed++; console.log('  FAIL ' + m); };
 
 // --- the reference: the staged SDK and module, in Node -----------------------------------------------------
 const sdk = await import(pathToFileURL(siteDir + '/sdk/js/nome.mjs').href);
@@ -25,6 +30,7 @@ const wasm = await readFile(siteDir + '/nome.wasm');
 const staged = JSON.parse(await readFile(siteDir + '/build.json', 'utf8'));
 // the Worker registers every staged script pack on each config; `packs` says which of them the reference registers, `css` is added to the document's style
 async function node(file, settings = {}, { packs = staged.packs, css = '' } = {}) {
+  arm();
   const n = await sdk.loadFrom(wasm);
   const config = n.config();
   for (const p of packs) config.fontPack(p);
@@ -66,6 +72,7 @@ function call(method, params = {}) {
 }
 async function page(expression) {
   const r = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  arm();
   if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
   return r.result.value;
 }

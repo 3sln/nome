@@ -1722,8 +1722,9 @@ fi
 # the default example's PDF must be the bytes Node renders, a refusal must reach the
 # page with its kind and code, the size and title controls must reach the PDF, and
 # nothing may be fetched from another origin. No Chrome SKIPs (NOME_CHROME names
-# one); NOME_REQUIRE_TOOLS=1 makes that a FAIL.
-if guarded 400 "$work/demo.out" "$work/demo.err" python3 "$repo/tools/demo.py" \
+# one); NOME_REQUIRE_TOOLS=1 makes that a FAIL. The check bounds a STALL (240 s with no
+# answer, tools/demo-check.mjs), not the total, so this guard is a backstop (D1718).
+if guarded 1300 "$work/demo.out" "$work/demo.err" python3 "$repo/tools/demo.py" \
      --out "$work/demo-site" --wasm "$work/wasm/nome.wasm" --check; then
   grep -E '^  (ok|SKIP)' "$work/demo.out"
 else

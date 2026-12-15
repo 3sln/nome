@@ -383,16 +383,39 @@ pub extern "C" fn nome_threads_churn(runs: i32, n: i32, work: i32) -> i32 {
 // runs a nested 4-unit loop. Answers how many distinct threads ran a unit, so
 // the gate sees the work spread; a skipped or repeated unit is `par_for`'s
 // `executor-contract`.
+//
+// NO UNIT ENDS UNTIL A SECOND THREAD HAS BEGUN ONE (D1718), or `SPREAD_WAIT`
+// has passed since the check began. Without it the spread was a race against
+// the scheduler: 64 units are about 13 ms of work, and on a loaded machine the
+// leader ran all of them before any pool Worker got a core, so the check
+// answered 1 thread and `bb wasm` (and `bb settings`, which runs it) failed
+// "the pool's contract: ... spread=1" -- 11 of 160 loops under 20 spinning
+// processes at load 50 to 90. Now a pool whose workers run at all spreads at
+// any load, and one whose workers never take a unit still answers 1, after
+// the bound.
+#[cfg(nome_threads_test)]
+const SPREAD_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
 #[cfg(nome_threads_test)]
 #[no_mangle]
 pub extern "C" fn nome_threads_check(n: i32, fail_a: i32, fail_b: i32, nested: i32) -> i32 {
     let n = n.max(0) as usize;
     let ran: Vec<AtomicU32> = (0..n).map(|_| AtomicU32::new(0)).collect();
     let threads = Mutex::new(Vec::<std::thread::ThreadId>::new());
+    let distinct = AtomicUsize::new(0);
+    let deadline = std::time::Instant::now() + SPREAD_WAIT;
     let was = crate::port::install_executor(executor());
     crate::port::par_for(n, &|i| {
         let id = std::thread::current().id();
-        { let mut t = threads.lock().unwrap(); if !t.contains(&id) { t.push(id); } }
+        {
+            let mut t = threads.lock().unwrap();
+            if !t.contains(&id) { t.push(id); distinct.store(t.len(), SeqCst); }
+        }
+        // One deadline for the whole check, so a pool that never spreads
+        // costs `SPREAD_WAIT` once and not once a unit.
+        while n > 1 && distinct.load(SeqCst) < 2 && std::time::Instant::now() < deadline {
+            std::thread::yield_now();
+        }
         // Enough work that every thread gets a unit; `fail_a` twenty times
         // more, so a higher failing unit (`fail_b`) fails FIRST and only the
         // lowest-index rule raises `fail_a`'s.

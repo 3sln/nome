@@ -58,6 +58,11 @@ else if (WebAssembly.Module.imports(sm).length !== 0 || exportsOf(sm).some(n => 
 else ok("the serial module stays import-free and poolless; the threaded one exports the pool");
 
 // --- 2. the pool's contract ---------------------------------------------------
+// The spread does not race the scheduler (D1718): `nome_threads_check` holds
+// every unit until a second thread has begun one (30 s at most), so on a
+// loaded machine the leader no longer runs all 64 units before a pool Worker
+// gets a core (`spread=1`, 3 of 60 loops at load 50), and a pool whose
+// workers never take a unit still answers 1.
 const tried = f => { try { return f(); } catch (e) { return e; } };
 {
   const n = await loadFrom(serial, { threads: 4, threadsModule: threaded });

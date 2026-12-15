@@ -211,10 +211,12 @@ def check(out):
             if not active.exists():
                 print('  FAIL Chrome did not start:\n' + (Path(profile) / 'chrome.log').read_text(errors='replace')[-2000:]); return 1
             endpoint = 'http://127.0.0.1:' + active.read_text().splitlines()[0]
-            r = subprocess.run([node, str(ROOT / 'tools/demo-check.mjs'), endpoint, origin + '/', str(out)], timeout=300)
+            # A backstop only (D1718): demo-check.mjs fails a stall itself in 240 s, and a check that is only slow -- every
+            # step answering on a loaded machine -- is not cut off by a total.
+            r = subprocess.run([node, str(ROOT / 'tools/demo-check.mjs'), endpoint, origin + '/', str(out)], timeout=1200)
             return r.returncode
         except subprocess.TimeoutExpired:
-            print('  FAIL the playground check did not finish in 300 s'); return 1
+            print('  FAIL the playground check did not finish in 1200 s'); return 1
         finally:
             chrome.terminate()
             try: chrome.wait(timeout=10)
