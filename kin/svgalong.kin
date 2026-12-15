@@ -1,11 +1,26 @@
-;; B17 (D1396): TEXT ON A PATH (SVG 2 §11.8.4, `textPath`) needs the path as a
-;; function of its length: where a distance along it lands and which way the
-;; path runs there. The path is `nome.vectorpath`'s tape (moves, lines,
-;; cubics, closes, 1/1024 px); a cubic becomes sixteen chords, which is what
-;; the glyphs' midpoints can tell apart at text sizes. A move starts a new
-;; subpath and adds no length (§11.8.4: `the path's length excludes moves`).
+;; B17 (D1396), B28 (D1711): TEXT ON A PATH (SVG 2 §11.8, `textPath`) needs
+;; the path as a function of its length: where a distance along it lands and
+;; which way the path runs there. The path is `nome.vectorpath`'s tape
+;; (moves, lines, cubics, closes, 1/1024 px). A move starts a new subpath and
+;; adds no length (§11.8.3: the distance along a path excludes moves).
 ;;
-;; THE TABLE is five cells a chord: x0 y0 x1 y1 and the length before it.
+;; ARC LENGTH (D1711). A cubic is cut by de Casteljau halving until a piece
+;; is FLAT: both inner control points within 1/64 px of its chord, and its
+;; control polygon at most 16/1024 px longer than the chord. A Bézier's arc
+;; lies between its chord and its control polygon, so each piece's length is
+;; known within (polygon - chord); the piece takes Gravesen's estimate
+;; (2 chord + polygon) / 3, whose error is fourth order in the piece's
+;; turning and never more than 2/3 (polygon - chord) <= 11/1024 px. A point
+;; on the piece is taken on its chord at the matching fraction (at most 3/4
+;; of 1/64 px off the curve) and the direction there between the curve's own
+;; tangents at the piece's two ends, so a glyph turns with the curve and not
+;; in steps from chord to chord. Halving stops at depth 10 (1,024 pieces a
+;; cubic). Each length rounds to 1/1024 px, so a distance d along the path
+;; is within (pieces before d) x 12/1024 px of the exact arc length -- in
+;; practice well under 1/64 px (`svgalongtest`).
+;;
+;; THE TABLE is ten cells a piece: x0 y0 x1 y1, the length before it, its
+;; length, and its unit tangents (x 16384) at the start and at the end.
 (ns nome.svgalong
   (:require [nome.lang :refer [I32 I64 i64 i32 Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
@@ -13,23 +28,92 @@
             [nome.convert :refer [cv-hypot cv-atan2]]
             [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
 
-(defn ^I32 ag-chord [^:mut ^Cells out ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1 ^:mut ^Cells total]
-  (let [^I32 n (cv-hypot (- x1 x0) (- y1 y0))]
+(defn ^:pub ^I32 ag-stride [] (return 10))
+
+(defn ^I32 ag-unit [^I32 dx ^I32 dy ^I32 axis]
+  (comment "Component `axis` of (dx, dy) at length 16384; 0 for no direction.")
+  (let [^I32 n (cv-hypot dx dy)]
     (if (<= n 0) (return 0))
-    (cells-push out x0) (cells-push out y0) (cells-push out x1) (cells-push out y1)
-    (cells-push out (cells-at total 0))
-    (cells-set total 0 (+ (cells-at total 0) n)))
+    (if (== axis 0) (return (vp-div (* (i64 dx) (i64 16384)) (i64 n))))
+    (return (vp-div (* (i64 dy) (i64 16384)) (i64 n)))))
+
+(defn ^I32 ag-piece [^:mut ^Cells out ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1 ^I32 span
+                     ^I32 ax ^I32 ay ^I32 bx ^I32 by ^:mut ^Cells total]
+  (if (<= span 0) (return 0))
+  (if (== (cv-hypot (- x1 x0) (- y1 y0)) 0) (return 0))
+  (cells-push out x0) (cells-push out y0) (cells-push out x1) (cells-push out y1)
+  (cells-push out (cells-at total 0)) (cells-push out span)
+  (cells-push out (ag-unit ax ay 0)) (cells-push out (ag-unit ax ay 1))
+  (cells-push out (ag-unit bx by 0)) (cells-push out (ag-unit bx by 1))
+  (cells-set total 0 (+ (cells-at total 0) span))
   (return 1))
 
-(defn ^I32 ag-bez [^I32 a ^I32 b ^I32 c ^I32 d ^I32 t]
-  (comment "One coordinate of a cubic at t/16.")
-  (let [^I64 s (i64 (- 16 t)) ^I64 u (i64 t)]
-    (return (i32 (quot (+ (+ (* (* (* s s) s) (i64 a)) (* (* (* (i64 3) s) s) (* u (i64 b))))
-                          (+ (* (* (* (i64 3) s) u) (* u (i64 c))) (* (* (* u u) u) (i64 d))))
-                       (i64 4096))))))
+(defn ^I32 ag-line [^:mut ^Cells out ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1 ^:mut ^Cells total]
+  (let [^I32 dx (- x1 x0) ^I32 dy (- y1 y0)]
+    (return (ag-piece out x0 y0 x1 y1 (cv-hypot dx dy) dx dy dx dy total))))
+
+(defn ^I64 ag-cross [^I32 ux ^I32 uy ^I32 vx ^I32 vy]
+  (let [^I64 c (- (* (i64 ux) (i64 vy)) (* (i64 uy) (i64 vx)))]
+    (if (< c (i64 0)) (return (- (i64 0) c)))
+    (return c)))
+
+(defn ^:pub ^I32 ag-flat [^Cells q ^I32 at]
+  (comment "Is the cubic at `at` (eight coordinates) one piece: its inner")
+  (comment "control points within 16/1024 px of its chord, and its control")
+  (comment "polygon within 16/1024 px of the chord's length?")
+  (let [^I32 x0 (cells-at q at) ^I32 y0 (cells-at q (+ at 1)) ^I32 x1 (cells-at q (+ at 2)) ^I32 y1 (cells-at q (+ at 3))
+        ^I32 x2 (cells-at q (+ at 4)) ^I32 y2 (cells-at q (+ at 5)) ^I32 x3 (cells-at q (+ at 6)) ^I32 y3 (cells-at q (+ at 7))
+        ^I32 chord (cv-hypot (- x3 x0) (- y3 y0))
+        ^I32 poly (+ (cv-hypot (- x1 x0) (- y1 y0)) (cv-hypot (- x2 x1) (- y2 y1)) (cv-hypot (- x3 x2) (- y3 y2)))]
+    (if (> (- poly chord) 16) (return 0))
+    (if (== chord 0) (return 1))
+    (if (> (ag-cross (- x3 x0) (- y3 y0) (- x1 x0) (- y1 y0)) (* (i64 16) (i64 chord))) (return 0))
+    (if (> (ag-cross (- x3 x0) (- y3 y0) (- x2 x0) (- y2 y0)) (* (i64 16) (i64 chord))) (return 0))
+    (return 1)))
+
+(defn ^I32 ag-half [^I32 a ^I32 b] (return (vp-div (+ (i64 a) (i64 b)) (i64 2))))
+
+(defn ^I32 ag-emit [^Cells q ^I32 at ^:mut ^Cells out ^:mut ^Cells total]
+  (comment "A flat piece: Gravesen's length, the curve's end tangents.")
+  (let [^I32 x0 (cells-at q at) ^I32 y0 (cells-at q (+ at 1)) ^I32 x1 (cells-at q (+ at 2)) ^I32 y1 (cells-at q (+ at 3))
+        ^I32 x2 (cells-at q (+ at 4)) ^I32 y2 (cells-at q (+ at 5)) ^I32 x3 (cells-at q (+ at 6)) ^I32 y3 (cells-at q (+ at 7))
+        ^I32 chord (cv-hypot (- x3 x0) (- y3 y0))
+        ^I32 poly (+ (cv-hypot (- x1 x0) (- y1 y0)) (cv-hypot (- x2 x1) (- y2 y1)) (cv-hypot (- x3 x2) (- y3 y2)))
+        ^:mut ^I32 ax (- x1 x0) ^:mut ^I32 ay (- y1 y0) ^:mut ^I32 bx (- x3 x2) ^:mut ^I32 by (- y3 y2)]
+    (if (and (== ax 0) (== ay 0)) (do (set ax (- x2 x0)) (set ay (- y2 y0))))
+    (if (and (== ax 0) (== ay 0)) (do (set ax (- x3 x0)) (set ay (- y3 y0))))
+    (if (and (== bx 0) (== by 0)) (do (set bx (- x3 x1)) (set by (- y3 y1))))
+    (if (and (== bx 0) (== by 0)) (do (set bx (- x3 x0)) (set by (- y3 y0))))
+    (return (ag-piece out x0 y0 x3 y3 (vp-div (+ (* (i64 2) (i64 chord)) (i64 poly)) (i64 3)) ax ay bx by total))))
+
+(defn ^:pub ^I32 ag-cubic [^:mut ^Cells out ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1 ^I32 x2 ^I32 y2 ^I32 x3 ^I32 y3 ^:mut ^Cells total]
+  (comment "The pieces of one cubic, in order along it.")
+  (let [^Cells stack (new-cells)]
+    (cells-push stack x0) (cells-push stack y0) (cells-push stack x1) (cells-push stack y1)
+    (cells-push stack x2) (cells-push stack y2) (cells-push stack x3) (cells-push stack y3) (cells-push stack 0)
+    (while (> (cells-len stack) 0)
+      (let [^I32 at (- (cells-len stack) 9) ^I32 depth (cells-at stack (+ at 8))]
+        (if (or (>= depth 10) (== (ag-flat stack at) 1))
+          (do (ag-emit stack at out total) (cells-drop stack at))
+          (let [^Cells p (new-cells) ^:mut ^I32 k 0]
+            (while (< k 8) (do (cells-push p (cells-at stack (+ at k))) (set k (+ k 1))))
+            (cells-drop stack at)
+            (let [^I32 ax (ag-half (cells-at p 0) (cells-at p 2)) ^I32 ay (ag-half (cells-at p 1) (cells-at p 3))
+                  ^I32 bx (ag-half (cells-at p 2) (cells-at p 4)) ^I32 by (ag-half (cells-at p 3) (cells-at p 5))
+                  ^I32 cx (ag-half (cells-at p 4) (cells-at p 6)) ^I32 cy (ag-half (cells-at p 5) (cells-at p 7))
+                  ^I32 dx (ag-half ax bx) ^I32 dy (ag-half ay by) ^I32 ex (ag-half bx cx) ^I32 ey (ag-half by cy)
+                  ^I32 mx (ag-half dx ex) ^I32 my (ag-half dy ey)]
+              (comment "The far half first, so the near one is taken next.")
+              (cells-push stack mx) (cells-push stack my) (cells-push stack ex) (cells-push stack ey)
+              (cells-push stack cx) (cells-push stack cy) (cells-push stack (cells-at p 6)) (cells-push stack (cells-at p 7))
+              (cells-push stack (+ depth 1))
+              (cells-push stack (cells-at p 0)) (cells-push stack (cells-at p 1)) (cells-push stack ax) (cells-push stack ay)
+              (cells-push stack dx) (cells-push stack dy) (cells-push stack mx) (cells-push stack my)
+              (cells-push stack (+ depth 1))))))))
+  (return 1))
 
 (defn ^:pub ^I32 ag-table [^Cells path ^Cells m ^:mut ^Cells out]
-  (comment "The chord table of `path` through the matrix `m`; answers the")
+  (comment "The piece table of `path` through the matrix `m`; answers the")
   (comment "path's length (1/1024 px), or -1 when a point overflows.")
   (cells-drop out 0)
   (let [^Cells total (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 cx 0 ^:mut ^I32 cy 0 ^:mut ^I32 sx 0 ^:mut ^I32 sy 0]
@@ -37,38 +121,57 @@
     (while (< (+ at 1) (cells-len path))
       (let [^I32 op (cells-at path at) ^I32 n (cells-at path (+ at 1))]
         (if (or (< n 0) (> (+ at 2 n) (cells-len path))) (return -1))
+        (if (> (cells-len out) 1048576) (return -1))
         (if (or (== op 1) (== op 2))
           (let [^I32 x (vp-transform m 0 (cells-at path (+ at 2)) (cells-at path (+ at 3)) 0)
                 ^I32 y (vp-transform m 0 (cells-at path (+ at 2)) (cells-at path (+ at 3)) 1)]
             (if (or (== x (vp-error)) (== y (vp-error))) (return -1))
-            (if (== op 2) (ag-chord out cx cy x y total) (do (set sx x) (set sy y)))
+            (if (== op 2) (ag-line out cx cy x y total) (do (set sx x) (set sy y)))
             (set cx x) (set cy y)))
         (if (== op 3)
-          (let [^Cells xs (new-cells) ^Cells ys (new-cells) ^:mut ^I32 k 0 ^:mut ^I32 t 1]
-            (cells-push xs cx) (cells-push ys cy)
+          (let [^Cells xs (new-cells) ^Cells ys (new-cells) ^:mut ^I32 k 0]
             (while (< k 3)
               (let [^I32 px (cells-at path (+ at 2 (* k 2))) ^I32 py (cells-at path (+ at 3 (* k 2)))
-                    ^I32 x (vp-transform m 0 px py 0) ^I32 y (vp-transform m 0 px py 1)]
-                (if (or (== x (vp-error)) (== y (vp-error))) (return -1))
-                (cells-push xs x) (cells-push ys y) (set k (+ k 1))))
-            (while (<= t 16)
-              (let [^I32 x (ag-bez (cells-at xs 0) (cells-at xs 1) (cells-at xs 2) (cells-at xs 3) t)
-                    ^I32 y (ag-bez (cells-at ys 0) (cells-at ys 1) (cells-at ys 2) (cells-at ys 3) t)]
-                (ag-chord out cx cy x y total) (set cx x) (set cy y) (set t (+ t 1))))))
+                    ^I32 tx (vp-transform m 0 px py 0) ^I32 ty (vp-transform m 0 px py 1)]
+                (if (or (== tx (vp-error)) (== ty (vp-error))) (return -1))
+                (cells-push xs tx) (cells-push ys ty) (set k (+ k 1))))
+            (ag-cubic out cx cy (cells-at xs 0) (cells-at ys 0) (cells-at xs 1) (cells-at ys 1) (cells-at xs 2) (cells-at ys 2) total)
+            (set cx (cells-at xs 2)) (set cy (cells-at ys 2))))
         (if (== op 4)
-          (do (ag-chord out cx cy sx sy total) (set cx sx) (set cy sy)))
+          (do (ag-line out cx cy sx sy total) (set cx sx) (set cy sy)))
         (set at (+ at 2 n))))
     (return (cells-at total 0))))
 
+(defn ^:pub ^I32 ag-closed [^Cells path]
+  (comment "Is the path ONE closed subpath (SVG 2 §11.5 step 8: its text")
+  (comment "wraps once round it)? One move that draws, the last drawing a close.")
+  (let [^:mut ^I32 at 0 ^:mut ^I32 moves 0 ^:mut ^I32 last 0 ^:mut ^I32 drawn 0]
+    (while (< (+ at 1) (cells-len path))
+      (let [^I32 op (cells-at path at) ^I32 n (cells-at path (+ at 1))]
+        (if (< n 0) (return 0))
+        (if (== op 1) (set drawn 0)
+          (do (if (== drawn 0) (set moves (+ moves 1))) (set drawn 1) (set last op)))
+        (set at (+ at 2 n))))
+    (if (and (== moves 1) (== last 4)) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 ag-end [^Cells table ^I32 axis]
+  (comment "Where the path ends (its last piece's end), 1/1024 px.")
+  (let [^I32 n (cells-len table)]
+    (if (< n (ag-stride)) (return 0))
+    (return (cells-at table (+ (- n (ag-stride)) 2 axis)))))
+
 (defn ^:pub ^I32 ag-reverse [^:mut ^Cells table ^I32 length]
-  (comment "SVG 2 `side=right`: the same chords walked from the far end.")
-  (let [^Cells flipped (new-cells) ^:mut ^I32 i (- (quot (cells-len table) 5) 1)]
+  (comment "SVG 2 `side=right`: the same pieces walked from the far end.")
+  (let [^Cells flipped (new-cells) ^:mut ^I32 i (- (quot (cells-len table) (ag-stride)) 1)]
     (while (>= i 0)
-      (let [^I32 at (* i 5) ^I32 n (cv-hypot (- (cells-at table (+ at 2)) (cells-at table at))
-                                              (- (cells-at table (+ at 3)) (cells-at table (+ at 1))))]
+      (let [^I32 at (* i (ag-stride))]
         (cells-push flipped (cells-at table (+ at 2))) (cells-push flipped (cells-at table (+ at 3)))
         (cells-push flipped (cells-at table at)) (cells-push flipped (cells-at table (+ at 1)))
-        (cells-push flipped (- length (+ (cells-at table (+ at 4)) n)))
+        (cells-push flipped (- length (+ (cells-at table (+ at 4)) (cells-at table (+ at 5)))))
+        (cells-push flipped (cells-at table (+ at 5)))
+        (cells-push flipped (- 0 (cells-at table (+ at 8)))) (cells-push flipped (- 0 (cells-at table (+ at 9))))
+        (cells-push flipped (- 0 (cells-at table (+ at 6)))) (cells-push flipped (- 0 (cells-at table (+ at 7))))
         (set i (- i 1))))
     (cells-drop table 0)
     (set i 0)
@@ -76,22 +179,28 @@
   (return 1))
 
 (defn ^:pub ^I32 ag-at [^Cells table ^I32 d ^:mut ^Cells out]
-  (comment "The point at distance `d` and the chord's direction there:")
-  (comment "x y dx dy (1/1024 px). 0 when `d` is off the path.")
+  (comment "The point at distance `d` and the path's direction there:")
+  (comment "x y dx dy (1/1024 px; the direction about 16384 long).")
+  (comment "0 when `d` is off the path.")
   (cells-drop out 0)
   (if (< d 0) (return 0))
-  (let [^I32 count (quot (cells-len table) 5) ^:mut ^I32 lo 0 ^:mut ^I32 hi (- count 1)]
+  (let [^I32 count (quot (cells-len table) (ag-stride)) ^:mut ^I32 lo 0 ^:mut ^I32 hi (- count 1)]
     (if (== count 0) (return 0))
     (while (< lo hi)
       (let [^I32 mid (quot (+ lo hi 1) 2)]
-        (if (<= (cells-at table (+ (* mid 5) 4)) d) (set lo mid) (set hi (- mid 1)))))
-    (let [^I32 at (* lo 5) ^I32 x0 (cells-at table at) ^I32 y0 (cells-at table (+ at 1))
+        (if (<= (cells-at table (+ (* mid (ag-stride)) 4)) d) (set lo mid) (set hi (- mid 1)))))
+    (let [^I32 at (* lo (ag-stride)) ^I32 x0 (cells-at table at) ^I32 y0 (cells-at table (+ at 1))
           ^I32 dx (- (cells-at table (+ at 2)) x0) ^I32 dy (- (cells-at table (+ at 3)) y0)
-          ^I32 n (cv-hypot dx dy) ^I32 into (- d (cells-at table (+ at 4)))]
+          ^I32 n (cells-at table (+ at 5)) ^I32 into (- d (cells-at table (+ at 4)))]
       (if (or (<= n 0) (> into n)) (return 0))
       (cells-push out (+ x0 (vp-div (* (i64 dx) (i64 into)) (i64 n))))
       (cells-push out (+ y0 (vp-div (* (i64 dy) (i64 into)) (i64 n))))
-      (cells-push out dx) (cells-push out dy)))
+      (let [^I32 tx (+ (cells-at table (+ at 6)) (vp-div (* (i64 (- (cells-at table (+ at 8)) (cells-at table (+ at 6)))) (i64 into)) (i64 n)))
+            ^I32 ty (+ (cells-at table (+ at 7)) (vp-div (* (i64 (- (cells-at table (+ at 9)) (cells-at table (+ at 7)))) (i64 into)) (i64 n)))]
+        (comment "A cusp's ends point opposite ways: the chord's way, then.")
+        (if (< (cv-hypot tx ty) 4096)
+          (do (cells-push out (ag-unit dx dy 0)) (cells-push out (ag-unit dx dy 1)))
+          (do (cells-push out tx) (cells-push out ty))))))
   (return 1))
 
 (defn ^:pub ^I32 ag-degrees [^I32 dx ^I32 dy]

@@ -2365,3 +2365,64 @@ point or a picture split.
 | (6) Links under any CSS transform (the general HTML gap) and `/QuadPoints` for rotated ones | 1 | — |
 
 The total left is about 8.5–10.5 agent-days. Fragmentation needs nothing (an inline SVG is monolithic). Standalone SVG images need nothing (inert by policy).
+
+## Slice: text on a path (B28, D1711)
+
+D1396 (B17) had placed glyphs on a `textPath`'s `href` path from
+`startOffset`; D1711 completes SVG 2 11.8 and the layout algorithm's
+steps 3 and 8 (SPEC "SVG text on a path"). What it adds:
+
+- **The path.** SVG 2's `path` attribute first (its valid prefix), then
+  `href`, then `xlink:href`; any basic shape through its equivalent path;
+  the referenced element's own transform. A textPath naming nothing with
+  geometry draws none of its content.
+- **Positioning.** A textPath starts an anchored chunk at `startOffset`
+  (percentage of the length, or a length scaled by the target's
+  `pathLength`); `x` inside is a distance along the path, `y` is ignored,
+  `dx`/`dy` move along and off it, `text-anchor` anchors each chunk on the
+  straight line before it is mapped. Text after the textPath continues from
+  the path's end point. Several textPaths in one `<text>` each start at their
+  own path.
+- **Hiding and wrapping.** A glyph whose midpoint is off an open path is not
+  drawn; on one closed subpath the text wraps once round, inside the range
+  text-anchor gives (step 8.9). `side="right"` reverses the path.
+- **Arc length.** `nome.svgalong` replaces D1396's sixteen uniform chords a
+  cubic (0.47 px short over the 405 px arch `M 20 200 C 60 20 240 20 280 200`,
+  0.75 px over an S of 263 px, and each glyph turned to its chord's direction,
+  in steps of up to eight degrees) with adaptive de Casteljau pieces (control
+  points within 1/64 px of the chord, polygon within 16/1024 px of it),
+  Gravesen's length a piece and the curve's own end tangents interpolated.
+  The arch is now 10/1024 px from its 4,096-step reference and the S
+  13/1024 px, a point within 1/64 px of the curve and its direction within
+  0.15 degree (`svgalongtest`). Bound: (pieces before d) x 12/1024 px.
+- **Extraction.** Each glyph on a path is turned on its own, so pdftotext
+  read D1396's per-glyph ActualText rotated glyph by glyph (`Hello curved
+  world` came out as `Hello c urv e d rld o w`). A run of glyphs drawn
+  together now carries its characters as one ActualText on its first glyph
+  (the rest an empty one): `Hello curved world` extracts as written. veraPDF
+  PDF/UA-1 passes with the text in the SVG's Figure.
+
+**Chrome comparison.** `kin/scripts/textpath-chrome` reads Chrome 159's
+getStartPositionOfChar/getRotationOfChar for 18 cases (lines, a cubic, an
+arc, a quadratic, two subpaths, every attribute above) in nome's bundled
+Arimo into `test/engine/textpath-chrome.json`; `bb engine`'s "svg b28" rows
+hold nome within 0.25 px and 0.5 degree of every drawn glyph (on the cubic
+nome is within 0.02 px of the exact position where Chrome, whose path
+measure flattens to half a pixel, is 0.1 px off). Where Chrome departs from
+SVG 2 the rows use the spec's arithmetic instead: Chrome draws nothing on a
+basic shape, stops at a closed path's end instead of wrapping, and turns a
+`rotate`d glyph about its middle rather than its origin; Chrome also lays an
+in-error textPath's content out invisibly and starts the text after it past
+it, where nome goes on from the content's straight-line end (SVG 2 says only
+that the content is not rendered).
+
+**Not done.** `method="stretch"` (drawn as `align`, as Chrome and Firefox
+do) and `spacing="auto"` (as `exact`): SVG 2 11.8.2 leaves both to the user
+agent; stretch would warp each glyph's outline along the path and so lose
+the native glyph. Vertical text on a path. **The resvg suite's
+`text/textPath` cases are not vendored**: they are rendered in resvg's Noto
+Sans test fonts, and the pinned subset's rule (test/resvg/README.md) is no
+`<text>` and no upstream font files; comparing anti-aliased text pixels
+under the suite's 400-pixel tolerance would also measure the rasterizer's
+glyph edges rather than positions. Chrome's glyph positions in a face nome
+bundles test the positions directly instead.

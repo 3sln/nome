@@ -5,9 +5,25 @@ namespace Nome;
 
 
 internal static class Svgalong {
-    internal static int AgChord(Port.Cells @out, int x0, int y0, int x1, int y1, Port.Cells total) {
-        int n = Convert.CvHypot(x1 - x0, y1 - y0);
+    public static int AgStride() {
+        return 10;
+    }
+    internal static int AgUnit(int dx, int dy, int axis) {
+        // Component `axis` of (dx, dy) at length 16384; 0 for no direction.
+        int n = Convert.CvHypot(dx, dy);
         if (n <= 0) {
+            return 0;
+        }
+        if (axis == 0) {
+            return Vectorpath.VpDiv(((long) dx) * ((long) 16384), (long) n);
+        }
+        return Vectorpath.VpDiv(((long) dy) * ((long) 16384), (long) n);
+    }
+    internal static int AgPiece(Port.Cells @out, int x0, int y0, int x1, int y1, int span, int ax, int ay, int bx, int by, Port.Cells total) {
+        if (span <= 0) {
+            return 0;
+        }
+        if (Convert.CvHypot(x1 - x0, y1 - y0) == 0) {
             return 0;
         }
         Port.CellsPush(@out, x0);
@@ -15,17 +31,154 @@ internal static class Svgalong {
         Port.CellsPush(@out, x1);
         Port.CellsPush(@out, y1);
         Port.CellsPush(@out, Port.CellsAt(total, 0));
-        Port.CellsSet(total, 0, Port.CellsAt(total, 0) + n);
+        Port.CellsPush(@out, span);
+        Port.CellsPush(@out, AgUnit(ax, ay, 0));
+        Port.CellsPush(@out, AgUnit(ax, ay, 1));
+        Port.CellsPush(@out, AgUnit(bx, by, 0));
+        Port.CellsPush(@out, AgUnit(bx, by, 1));
+        Port.CellsSet(total, 0, Port.CellsAt(total, 0) + span);
         return 1;
     }
-    internal static int AgBez(int a, int b, int c, int d, int t) {
-        // One coordinate of a cubic at t/16.
-        long s = (long) (16 - t);
-        long u = (long) t;
-        return (int) ((((((s * s) * s) * ((long) a)) + (((((long) 3) * s) * s) * (u * ((long) b)))) + ((((((long) 3) * s) * u) * (u * ((long) c))) + (((u * u) * u) * ((long) d)))) / ((long) 4096));
+    internal static int AgLine(Port.Cells @out, int x0, int y0, int x1, int y1, Port.Cells total) {
+        int dx = x1 - x0;
+        int dy = y1 - y0;
+        return AgPiece(@out, x0, y0, x1, y1, Convert.CvHypot(dx, dy), dx, dy, dx, dy, total);
+    }
+    internal static long AgCross(int ux, int uy, int vx, int vy) {
+        long c = (((long) ux) * ((long) vy)) - (((long) uy) * ((long) vx));
+        if (c < ((long) 0)) {
+            return ((long) 0) - c;
+        }
+        return c;
+    }
+    public static int AgFlat(Port.Cells q, int at) {
+        // Is the cubic at `at` (eight coordinates) one piece: its inner
+        // control points within 16/1024 px of its chord, and its control
+        // polygon within 16/1024 px of the chord's length?
+        int x0 = Port.CellsAt(q, at);
+        int y0 = Port.CellsAt(q, at + 1);
+        int x1 = Port.CellsAt(q, at + 2);
+        int y1 = Port.CellsAt(q, at + 3);
+        int x2 = Port.CellsAt(q, at + 4);
+        int y2 = Port.CellsAt(q, at + 5);
+        int x3 = Port.CellsAt(q, at + 6);
+        int y3 = Port.CellsAt(q, at + 7);
+        int chord = Convert.CvHypot(x3 - x0, y3 - y0);
+        int poly = Convert.CvHypot(x1 - x0, y1 - y0) + Convert.CvHypot(x2 - x1, y2 - y1) + Convert.CvHypot(x3 - x2, y3 - y2);
+        if ((poly - chord) > 16) {
+            return 0;
+        }
+        if (chord == 0) {
+            return 1;
+        }
+        if (AgCross(x3 - x0, y3 - y0, x1 - x0, y1 - y0) > (((long) 16) * ((long) chord))) {
+            return 0;
+        }
+        if (AgCross(x3 - x0, y3 - y0, x2 - x0, y2 - y0) > (((long) 16) * ((long) chord))) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int AgHalf(int a, int b) {
+        return Vectorpath.VpDiv(((long) a) + ((long) b), (long) 2);
+    }
+    internal static int AgEmit(Port.Cells q, int at, Port.Cells @out, Port.Cells total) {
+        // A flat piece: Gravesen's length, the curve's end tangents.
+        int x0 = Port.CellsAt(q, at);
+        int y0 = Port.CellsAt(q, at + 1);
+        int x1 = Port.CellsAt(q, at + 2);
+        int y1 = Port.CellsAt(q, at + 3);
+        int x2 = Port.CellsAt(q, at + 4);
+        int y2 = Port.CellsAt(q, at + 5);
+        int x3 = Port.CellsAt(q, at + 6);
+        int y3 = Port.CellsAt(q, at + 7);
+        int chord = Convert.CvHypot(x3 - x0, y3 - y0);
+        int poly = Convert.CvHypot(x1 - x0, y1 - y0) + Convert.CvHypot(x2 - x1, y2 - y1) + Convert.CvHypot(x3 - x2, y3 - y2);
+        int ax = x1 - x0;
+        int ay = y1 - y0;
+        int bx = x3 - x2;
+        int by = y3 - y2;
+        if ((ax == 0) && (ay == 0)) {
+            ax = x2 - x0;
+            ay = y2 - y0;
+        }
+        if ((ax == 0) && (ay == 0)) {
+            ax = x3 - x0;
+            ay = y3 - y0;
+        }
+        if ((bx == 0) && (by == 0)) {
+            bx = x3 - x1;
+            by = y3 - y1;
+        }
+        if ((bx == 0) && (by == 0)) {
+            bx = x3 - x0;
+            by = y3 - y0;
+        }
+        return AgPiece(@out, x0, y0, x3, y3, Vectorpath.VpDiv((((long) 2) * ((long) chord)) + ((long) poly), (long) 3), ax, ay, bx, by, total);
+    }
+    public static int AgCubic(Port.Cells @out, int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3, Port.Cells total) {
+        // The pieces of one cubic, in order along it.
+        Port.Cells stack = Port.NewCells();
+        Port.CellsPush(stack, x0);
+        Port.CellsPush(stack, y0);
+        Port.CellsPush(stack, x1);
+        Port.CellsPush(stack, y1);
+        Port.CellsPush(stack, x2);
+        Port.CellsPush(stack, y2);
+        Port.CellsPush(stack, x3);
+        Port.CellsPush(stack, y3);
+        Port.CellsPush(stack, 0);
+        while (Port.CellsLen(stack) > 0) {
+            int at = Port.CellsLen(stack) - 9;
+            int depth = Port.CellsAt(stack, at + 8);
+            if ((depth >= 10) || (AgFlat(stack, at) == 1)) {
+                AgEmit(stack, at, @out, total);
+                Port.CellsDrop(stack, at);
+            } else {
+                Port.Cells p = Port.NewCells();
+                int k = 0;
+                while (k < 8) {
+                    Port.CellsPush(p, Port.CellsAt(stack, at + k));
+                    k += 1;
+                }
+                Port.CellsDrop(stack, at);
+                int ax = AgHalf(Port.CellsAt(p, 0), Port.CellsAt(p, 2));
+                int ay = AgHalf(Port.CellsAt(p, 1), Port.CellsAt(p, 3));
+                int bx = AgHalf(Port.CellsAt(p, 2), Port.CellsAt(p, 4));
+                int by = AgHalf(Port.CellsAt(p, 3), Port.CellsAt(p, 5));
+                int cx = AgHalf(Port.CellsAt(p, 4), Port.CellsAt(p, 6));
+                int cy = AgHalf(Port.CellsAt(p, 5), Port.CellsAt(p, 7));
+                int dx = AgHalf(ax, bx);
+                int dy = AgHalf(ay, by);
+                int ex = AgHalf(bx, cx);
+                int ey = AgHalf(by, cy);
+                int mx = AgHalf(dx, ex);
+                int my = AgHalf(dy, ey);
+                // The far half first, so the near one is taken next.
+                Port.CellsPush(stack, mx);
+                Port.CellsPush(stack, my);
+                Port.CellsPush(stack, ex);
+                Port.CellsPush(stack, ey);
+                Port.CellsPush(stack, cx);
+                Port.CellsPush(stack, cy);
+                Port.CellsPush(stack, Port.CellsAt(p, 6));
+                Port.CellsPush(stack, Port.CellsAt(p, 7));
+                Port.CellsPush(stack, depth + 1);
+                Port.CellsPush(stack, Port.CellsAt(p, 0));
+                Port.CellsPush(stack, Port.CellsAt(p, 1));
+                Port.CellsPush(stack, ax);
+                Port.CellsPush(stack, ay);
+                Port.CellsPush(stack, dx);
+                Port.CellsPush(stack, dy);
+                Port.CellsPush(stack, mx);
+                Port.CellsPush(stack, my);
+                Port.CellsPush(stack, depth + 1);
+            }
+        }
+        return 1;
     }
     public static int AgTable(Port.Cells path, Port.Cells m, Port.Cells @out) {
-        // The chord table of `path` through the matrix `m`; answers the
+        // The piece table of `path` through the matrix `m`; answers the
         // path's length (1/1024 px), or -1 when a point overflows.
         Port.CellsDrop(@out, 0);
         Port.Cells total = Port.NewCells();
@@ -41,6 +194,9 @@ internal static class Svgalong {
             if ((n < 0) || ((at + 2 + n) > Port.CellsLen(path))) {
                 return -1;
             }
+            if (Port.CellsLen(@out) > 1048576) {
+                return -1;
+            }
             if ((op == 1) || (op == 2)) {
                 int x = Vectorpath.VpTransform(m, 0, Port.CellsAt(path, at + 2), Port.CellsAt(path, at + 3), 0);
                 int y = Vectorpath.VpTransform(m, 0, Port.CellsAt(path, at + 2), Port.CellsAt(path, at + 3), 1);
@@ -48,7 +204,7 @@ internal static class Svgalong {
                     return -1;
                 }
                 if (op == 2) {
-                    AgChord(@out, cx, cy, x, y, total);
+                    AgLine(@out, cx, cy, x, y, total);
                 } else {
                     sx = x;
                     sy = y;
@@ -60,32 +216,24 @@ internal static class Svgalong {
                 Port.Cells xs = Port.NewCells();
                 Port.Cells ys = Port.NewCells();
                 int k = 0;
-                int t = 1;
-                Port.CellsPush(xs, cx);
-                Port.CellsPush(ys, cy);
                 while (k < 3) {
                     int px = Port.CellsAt(path, at + 2 + (k * 2));
                     int py = Port.CellsAt(path, at + 3 + (k * 2));
-                    int x = Vectorpath.VpTransform(m, 0, px, py, 0);
-                    int y = Vectorpath.VpTransform(m, 0, px, py, 1);
-                    if ((x == Vectorpath.VpError()) || (y == Vectorpath.VpError())) {
+                    int tx = Vectorpath.VpTransform(m, 0, px, py, 0);
+                    int ty = Vectorpath.VpTransform(m, 0, px, py, 1);
+                    if ((tx == Vectorpath.VpError()) || (ty == Vectorpath.VpError())) {
                         return -1;
                     }
-                    Port.CellsPush(xs, x);
-                    Port.CellsPush(ys, y);
+                    Port.CellsPush(xs, tx);
+                    Port.CellsPush(ys, ty);
                     k += 1;
                 }
-                while (t <= 16) {
-                    int x = AgBez(Port.CellsAt(xs, 0), Port.CellsAt(xs, 1), Port.CellsAt(xs, 2), Port.CellsAt(xs, 3), t);
-                    int y = AgBez(Port.CellsAt(ys, 0), Port.CellsAt(ys, 1), Port.CellsAt(ys, 2), Port.CellsAt(ys, 3), t);
-                    AgChord(@out, cx, cy, x, y, total);
-                    cx = x;
-                    cy = y;
-                    t += 1;
-                }
+                AgCubic(@out, cx, cy, Port.CellsAt(xs, 0), Port.CellsAt(ys, 0), Port.CellsAt(xs, 1), Port.CellsAt(ys, 1), Port.CellsAt(xs, 2), Port.CellsAt(ys, 2), total);
+                cx = Port.CellsAt(xs, 2);
+                cy = Port.CellsAt(ys, 2);
             }
             if (op == 4) {
-                AgChord(@out, cx, cy, sx, sy, total);
+                AgLine(@out, cx, cy, sx, sy, total);
                 cx = sx;
                 cy = sy;
             }
@@ -93,18 +241,59 @@ internal static class Svgalong {
         }
         return Port.CellsAt(total, 0);
     }
+    public static int AgClosed(Port.Cells path) {
+        // Is the path ONE closed subpath (SVG 2 §11.5 step 8: its text
+        // wraps once round it)? One move that draws, the last drawing a close.
+        int at = 0;
+        int moves = 0;
+        int last = 0;
+        int drawn = 0;
+        while ((at + 1) < Port.CellsLen(path)) {
+            int op = Port.CellsAt(path, at);
+            int n = Port.CellsAt(path, at + 1);
+            if (n < 0) {
+                return 0;
+            }
+            if (op == 1) {
+                drawn = 0;
+            } else {
+                if (drawn == 0) {
+                    moves += 1;
+                }
+                drawn = 1;
+                last = op;
+            }
+            at = at + 2 + n;
+        }
+        if ((moves == 1) && (last == 4)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int AgEnd(Port.Cells table, int axis) {
+        // Where the path ends (its last piece's end), 1/1024 px.
+        int n = Port.CellsLen(table);
+        if (n < AgStride()) {
+            return 0;
+        }
+        return Port.CellsAt(table, (n - AgStride()) + 2 + axis);
+    }
     public static int AgReverse(Port.Cells table, int length) {
-        // SVG 2 `side=right`: the same chords walked from the far end.
+        // SVG 2 `side=right`: the same pieces walked from the far end.
         Port.Cells flipped = Port.NewCells();
-        int i = (Port.CellsLen(table) / 5) - 1;
+        int i = (Port.CellsLen(table) / AgStride()) - 1;
         while (i >= 0) {
-            int at = i * 5;
-            int n = Convert.CvHypot(Port.CellsAt(table, at + 2) - Port.CellsAt(table, at), Port.CellsAt(table, at + 3) - Port.CellsAt(table, at + 1));
+            int at = i * AgStride();
             Port.CellsPush(flipped, Port.CellsAt(table, at + 2));
             Port.CellsPush(flipped, Port.CellsAt(table, at + 3));
             Port.CellsPush(flipped, Port.CellsAt(table, at));
             Port.CellsPush(flipped, Port.CellsAt(table, at + 1));
-            Port.CellsPush(flipped, length - (Port.CellsAt(table, at + 4) + n));
+            Port.CellsPush(flipped, length - (Port.CellsAt(table, at + 4) + Port.CellsAt(table, at + 5)));
+            Port.CellsPush(flipped, Port.CellsAt(table, at + 5));
+            Port.CellsPush(flipped, 0 - Port.CellsAt(table, at + 8));
+            Port.CellsPush(flipped, 0 - Port.CellsAt(table, at + 9));
+            Port.CellsPush(flipped, 0 - Port.CellsAt(table, at + 6));
+            Port.CellsPush(flipped, 0 - Port.CellsAt(table, at + 7));
             i -= 1;
         }
         Port.CellsDrop(table, 0);
@@ -116,13 +305,14 @@ internal static class Svgalong {
         return 1;
     }
     public static int AgAt(Port.Cells table, int d, Port.Cells @out) {
-        // The point at distance `d` and the chord's direction there:
-        // x y dx dy (1/1024 px). 0 when `d` is off the path.
+        // The point at distance `d` and the path's direction there:
+        // x y dx dy (1/1024 px; the direction about 16384 long).
+        // 0 when `d` is off the path.
         Port.CellsDrop(@out, 0);
         if (d < 0) {
             return 0;
         }
-        int count = Port.CellsLen(table) / 5;
+        int count = Port.CellsLen(table) / AgStride();
         int lo = 0;
         int hi = count - 1;
         if (count == 0) {
@@ -130,26 +320,34 @@ internal static class Svgalong {
         }
         while (lo < hi) {
             int mid = (lo + hi + 1) / 2;
-            if (Port.CellsAt(table, (mid * 5) + 4) <= d) {
+            if (Port.CellsAt(table, (mid * AgStride()) + 4) <= d) {
                 lo = mid;
             } else {
                 hi = mid - 1;
             }
         }
-        int at = lo * 5;
+        int at = lo * AgStride();
         int x0 = Port.CellsAt(table, at);
         int y0 = Port.CellsAt(table, at + 1);
         int dx = Port.CellsAt(table, at + 2) - x0;
         int dy = Port.CellsAt(table, at + 3) - y0;
-        int n = Convert.CvHypot(dx, dy);
+        int n = Port.CellsAt(table, at + 5);
         int into = d - Port.CellsAt(table, at + 4);
         if ((n <= 0) || (into > n)) {
             return 0;
         }
         Port.CellsPush(@out, x0 + Vectorpath.VpDiv(((long) dx) * ((long) into), (long) n));
         Port.CellsPush(@out, y0 + Vectorpath.VpDiv(((long) dy) * ((long) into), (long) n));
-        Port.CellsPush(@out, dx);
-        Port.CellsPush(@out, dy);
+        int tx = Port.CellsAt(table, at + 6) + Vectorpath.VpDiv(((long) (Port.CellsAt(table, at + 8) - Port.CellsAt(table, at + 6))) * ((long) into), (long) n);
+        int ty = Port.CellsAt(table, at + 7) + Vectorpath.VpDiv(((long) (Port.CellsAt(table, at + 9) - Port.CellsAt(table, at + 7))) * ((long) into), (long) n);
+        // A cusp's ends point opposite ways: the chord's way, then.
+        if (Convert.CvHypot(tx, ty) < 4096) {
+            Port.CellsPush(@out, AgUnit(dx, dy, 0));
+            Port.CellsPush(@out, AgUnit(dx, dy, 1));
+        } else {
+            Port.CellsPush(@out, tx);
+            Port.CellsPush(@out, ty);
+        }
         return 1;
     }
     public static int AgDegrees(int dx, int dy) {

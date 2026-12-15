@@ -4,9 +4,25 @@
 use crate::nome::convert::*;
 use crate::nome::vectorpath::*;
 
-pub(crate) fn ag_chord(mut out: &mut crate::port::Cells, x0: i32, y0: i32, x1: i32, y1: i32, mut total: &mut crate::port::Cells) -> i32 {
-    let n: i32 = cv_hypot(x1 - x0, y1 - y0);
+pub fn ag_stride() -> i32 {
+    return 10;
+}
+pub(crate) fn ag_unit(dx: i32, dy: i32, axis: i32) -> i32 {
+    // Component `axis` of (dx, dy) at length 16384; 0 for no direction.
+    let n: i32 = cv_hypot(dx, dy);
     if n <= 0 {
+        return 0;
+    }
+    if axis == 0 {
+        return vp_div((dx as i64) * (16384 as i64), n as i64);
+    }
+    return vp_div((dy as i64) * (16384 as i64), n as i64);
+}
+pub(crate) fn ag_piece(mut out: &mut crate::port::Cells, x0: i32, y0: i32, x1: i32, y1: i32, span: i32, ax: i32, ay: i32, bx: i32, by: i32, mut total: &mut crate::port::Cells) -> i32 {
+    if span <= 0 {
+        return 0;
+    }
+    if cv_hypot(x1 - x0, y1 - y0) == 0 {
         return 0;
     }
     crate::port::cells_push(out, x0);
@@ -14,17 +30,154 @@ pub(crate) fn ag_chord(mut out: &mut crate::port::Cells, x0: i32, y0: i32, x1: i
     crate::port::cells_push(out, x1);
     crate::port::cells_push(out, y1);
     crate::port::cells_push(out, crate::port::cells_at(total, 0));
-    crate::port::cells_set(total, 0, crate::port::cells_at(total, 0) + n);
+    crate::port::cells_push(out, span);
+    crate::port::cells_push(out, ag_unit(ax, ay, 0));
+    crate::port::cells_push(out, ag_unit(ax, ay, 1));
+    crate::port::cells_push(out, ag_unit(bx, by, 0));
+    crate::port::cells_push(out, ag_unit(bx, by, 1));
+    crate::port::cells_set(total, 0, crate::port::cells_at(total, 0) + span);
     return 1;
 }
-pub(crate) fn ag_bez(a: i32, b: i32, c: i32, d: i32, t: i32) -> i32 {
-    // One coordinate of a cubic at t/16.
-    let s: i64 = (16 - t) as i64;
-    let u: i64 = t as i64;
-    return ((((((s * s) * s) * (a as i64)) + ((((3 as i64) * s) * s) * (u * (b as i64)))) + (((((3 as i64) * s) * u) * (u * (c as i64))) + (((u * u) * u) * (d as i64)))) / (4096 as i64)) as i32;
+pub(crate) fn ag_line(mut out: &mut crate::port::Cells, x0: i32, y0: i32, x1: i32, y1: i32, mut total: &mut crate::port::Cells) -> i32 {
+    let dx: i32 = x1 - x0;
+    let dy: i32 = y1 - y0;
+    return ag_piece(out, x0, y0, x1, y1, cv_hypot(dx, dy), dx, dy, dx, dy, total);
+}
+pub(crate) fn ag_cross(ux: i32, uy: i32, vx: i32, vy: i32) -> i64 {
+    let c: i64 = ((ux as i64) * (vy as i64)) - ((uy as i64) * (vx as i64));
+    if c < (0 as i64) {
+        return (0 as i64) - c;
+    }
+    return c;
+}
+pub fn ag_flat(q: &mut crate::port::Cells, at: i32) -> i32 {
+    // Is the cubic at `at` (eight coordinates) one piece: its inner
+    // control points within 16/1024 px of its chord, and its control
+    // polygon within 16/1024 px of the chord's length?
+    let x0: i32 = crate::port::cells_at(q, at);
+    let y0: i32 = crate::port::cells_at(q, at + 1);
+    let x1: i32 = crate::port::cells_at(q, at + 2);
+    let y1: i32 = crate::port::cells_at(q, at + 3);
+    let x2: i32 = crate::port::cells_at(q, at + 4);
+    let y2: i32 = crate::port::cells_at(q, at + 5);
+    let x3: i32 = crate::port::cells_at(q, at + 6);
+    let y3: i32 = crate::port::cells_at(q, at + 7);
+    let chord: i32 = cv_hypot(x3 - x0, y3 - y0);
+    let poly: i32 = cv_hypot(x1 - x0, y1 - y0) + cv_hypot(x2 - x1, y2 - y1) + cv_hypot(x3 - x2, y3 - y2);
+    if (poly - chord) > 16 {
+        return 0;
+    }
+    if chord == 0 {
+        return 1;
+    }
+    if ag_cross(x3 - x0, y3 - y0, x1 - x0, y1 - y0) > ((16 as i64) * (chord as i64)) {
+        return 0;
+    }
+    if ag_cross(x3 - x0, y3 - y0, x2 - x0, y2 - y0) > ((16 as i64) * (chord as i64)) {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn ag_half(a: i32, b: i32) -> i32 {
+    return vp_div((a as i64) + (b as i64), 2 as i64);
+}
+pub(crate) fn ag_emit(q: &mut crate::port::Cells, at: i32, mut out: &mut crate::port::Cells, mut total: &mut crate::port::Cells) -> i32 {
+    // A flat piece: Gravesen's length, the curve's end tangents.
+    let x0: i32 = crate::port::cells_at(q, at);
+    let y0: i32 = crate::port::cells_at(q, at + 1);
+    let x1: i32 = crate::port::cells_at(q, at + 2);
+    let y1: i32 = crate::port::cells_at(q, at + 3);
+    let x2: i32 = crate::port::cells_at(q, at + 4);
+    let y2: i32 = crate::port::cells_at(q, at + 5);
+    let x3: i32 = crate::port::cells_at(q, at + 6);
+    let y3: i32 = crate::port::cells_at(q, at + 7);
+    let chord: i32 = cv_hypot(x3 - x0, y3 - y0);
+    let poly: i32 = cv_hypot(x1 - x0, y1 - y0) + cv_hypot(x2 - x1, y2 - y1) + cv_hypot(x3 - x2, y3 - y2);
+    let mut ax: i32 = x1 - x0;
+    let mut ay: i32 = y1 - y0;
+    let mut bx: i32 = x3 - x2;
+    let mut by: i32 = y3 - y2;
+    if (ax == 0) && (ay == 0) {
+        ax = x2 - x0;
+        ay = y2 - y0;
+    }
+    if (ax == 0) && (ay == 0) {
+        ax = x3 - x0;
+        ay = y3 - y0;
+    }
+    if (bx == 0) && (by == 0) {
+        bx = x3 - x1;
+        by = y3 - y1;
+    }
+    if (bx == 0) && (by == 0) {
+        bx = x3 - x0;
+        by = y3 - y0;
+    }
+    return ag_piece(out, x0, y0, x3, y3, vp_div(((2 as i64) * (chord as i64)) + (poly as i64), 3 as i64), ax, ay, bx, by, total);
+}
+pub fn ag_cubic(mut out: &mut crate::port::Cells, x0: i32, y0: i32, x1: i32, y1: i32, x2: i32, y2: i32, x3: i32, y3: i32, mut total: &mut crate::port::Cells) -> i32 {
+    // The pieces of one cubic, in order along it.
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(stack, x0);
+    crate::port::cells_push(stack, y0);
+    crate::port::cells_push(stack, x1);
+    crate::port::cells_push(stack, y1);
+    crate::port::cells_push(stack, x2);
+    crate::port::cells_push(stack, y2);
+    crate::port::cells_push(stack, x3);
+    crate::port::cells_push(stack, y3);
+    crate::port::cells_push(stack, 0);
+    while crate::port::cells_len(stack) > 0 {
+        let at: i32 = crate::port::cells_len(stack) - 9;
+        let depth: i32 = crate::port::cells_at(stack, at + 8);
+        if (depth >= 10) || (ag_flat(stack, at) == 1) {
+            ag_emit(stack, at, out, total);
+            crate::port::cells_drop(stack, at);
+        } else {
+            let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut k: i32 = 0;
+            while k < 8 {
+                crate::port::cells_push(p, crate::port::cells_at(stack, at + k));
+                k += 1;
+            }
+            crate::port::cells_drop(stack, at);
+            let ax: i32 = ag_half(crate::port::cells_at(p, 0), crate::port::cells_at(p, 2));
+            let ay: i32 = ag_half(crate::port::cells_at(p, 1), crate::port::cells_at(p, 3));
+            let bx: i32 = ag_half(crate::port::cells_at(p, 2), crate::port::cells_at(p, 4));
+            let by: i32 = ag_half(crate::port::cells_at(p, 3), crate::port::cells_at(p, 5));
+            let cx: i32 = ag_half(crate::port::cells_at(p, 4), crate::port::cells_at(p, 6));
+            let cy: i32 = ag_half(crate::port::cells_at(p, 5), crate::port::cells_at(p, 7));
+            let dx: i32 = ag_half(ax, bx);
+            let dy: i32 = ag_half(ay, by);
+            let ex: i32 = ag_half(bx, cx);
+            let ey: i32 = ag_half(by, cy);
+            let mx: i32 = ag_half(dx, ex);
+            let my: i32 = ag_half(dy, ey);
+            // The far half first, so the near one is taken next.
+            crate::port::cells_push(stack, mx);
+            crate::port::cells_push(stack, my);
+            crate::port::cells_push(stack, ex);
+            crate::port::cells_push(stack, ey);
+            crate::port::cells_push(stack, cx);
+            crate::port::cells_push(stack, cy);
+            crate::port::cells_push(stack, crate::port::cells_at(p, 6));
+            crate::port::cells_push(stack, crate::port::cells_at(p, 7));
+            crate::port::cells_push(stack, depth + 1);
+            crate::port::cells_push(stack, crate::port::cells_at(p, 0));
+            crate::port::cells_push(stack, crate::port::cells_at(p, 1));
+            crate::port::cells_push(stack, ax);
+            crate::port::cells_push(stack, ay);
+            crate::port::cells_push(stack, dx);
+            crate::port::cells_push(stack, dy);
+            crate::port::cells_push(stack, mx);
+            crate::port::cells_push(stack, my);
+            crate::port::cells_push(stack, depth + 1);
+        }
+    }
+    return 1;
 }
 pub fn ag_table(path: &mut crate::port::Cells, m: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
-    // The chord table of `path` through the matrix `m`; answers the
+    // The piece table of `path` through the matrix `m`; answers the
     // path's length (1/1024 px), or -1 when a point overflows.
     crate::port::cells_drop(out, 0);
     let total: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -40,6 +193,9 @@ pub fn ag_table(path: &mut crate::port::Cells, m: &mut crate::port::Cells, mut o
         if (n < 0) || ((at + 2 + n) > crate::port::cells_len(path)) {
             return -1;
         }
+        if crate::port::cells_len(out) > 1048576 {
+            return -1;
+        }
         if (op == 1) || (op == 2) {
             let x: i32 = vp_transform(m, 0, crate::port::cells_at(path, at + 2), crate::port::cells_at(path, at + 3), 0);
             let y: i32 = vp_transform(m, 0, crate::port::cells_at(path, at + 2), crate::port::cells_at(path, at + 3), 1);
@@ -47,7 +203,7 @@ pub fn ag_table(path: &mut crate::port::Cells, m: &mut crate::port::Cells, mut o
                 return -1;
             }
             if op == 2 {
-                ag_chord(out, cx, cy, x, y, total);
+                ag_line(out, cx, cy, x, y, total);
             } else {
                 sx = x;
                 sy = y;
@@ -59,32 +215,24 @@ pub fn ag_table(path: &mut crate::port::Cells, m: &mut crate::port::Cells, mut o
             let xs: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let ys: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let mut k: i32 = 0;
-            let mut t: i32 = 1;
-            crate::port::cells_push(xs, cx);
-            crate::port::cells_push(ys, cy);
             while k < 3 {
                 let px: i32 = crate::port::cells_at(path, at + 2 + (k * 2));
                 let py: i32 = crate::port::cells_at(path, at + 3 + (k * 2));
-                let x: i32 = vp_transform(m, 0, px, py, 0);
-                let y: i32 = vp_transform(m, 0, px, py, 1);
-                if (x == vp_error()) || (y == vp_error()) {
+                let tx: i32 = vp_transform(m, 0, px, py, 0);
+                let ty: i32 = vp_transform(m, 0, px, py, 1);
+                if (tx == vp_error()) || (ty == vp_error()) {
                     return -1;
                 }
-                crate::port::cells_push(xs, x);
-                crate::port::cells_push(ys, y);
+                crate::port::cells_push(xs, tx);
+                crate::port::cells_push(ys, ty);
                 k += 1;
             }
-            while t <= 16 {
-                let x: i32 = ag_bez(crate::port::cells_at(xs, 0), crate::port::cells_at(xs, 1), crate::port::cells_at(xs, 2), crate::port::cells_at(xs, 3), t);
-                let y: i32 = ag_bez(crate::port::cells_at(ys, 0), crate::port::cells_at(ys, 1), crate::port::cells_at(ys, 2), crate::port::cells_at(ys, 3), t);
-                ag_chord(out, cx, cy, x, y, total);
-                cx = x;
-                cy = y;
-                t += 1;
-            }
+            ag_cubic(out, cx, cy, crate::port::cells_at(xs, 0), crate::port::cells_at(ys, 0), crate::port::cells_at(xs, 1), crate::port::cells_at(ys, 1), crate::port::cells_at(xs, 2), crate::port::cells_at(ys, 2), total);
+            cx = crate::port::cells_at(xs, 2);
+            cy = crate::port::cells_at(ys, 2);
         }
         if op == 4 {
-            ag_chord(out, cx, cy, sx, sy, total);
+            ag_line(out, cx, cy, sx, sy, total);
             cx = sx;
             cy = sy;
         }
@@ -92,18 +240,59 @@ pub fn ag_table(path: &mut crate::port::Cells, m: &mut crate::port::Cells, mut o
     }
     return crate::port::cells_at(total, 0);
 }
+pub fn ag_closed(path: &mut crate::port::Cells) -> i32 {
+    // Is the path ONE closed subpath (SVG 2 §11.5 step 8: its text
+    // wraps once round it)? One move that draws, the last drawing a close.
+    let mut at: i32 = 0;
+    let mut moves: i32 = 0;
+    let mut last: i32 = 0;
+    let mut drawn: i32 = 0;
+    while (at + 1) < crate::port::cells_len(path) {
+        let op: i32 = crate::port::cells_at(path, at);
+        let n: i32 = crate::port::cells_at(path, at + 1);
+        if n < 0 {
+            return 0;
+        }
+        if op == 1 {
+            drawn = 0;
+        } else {
+            if drawn == 0 {
+                moves += 1;
+            }
+            drawn = 1;
+            last = op;
+        }
+        at = at + 2 + n;
+    }
+    if (moves == 1) && (last == 4) {
+        return 1;
+    }
+    return 0;
+}
+pub fn ag_end(table: &mut crate::port::Cells, axis: i32) -> i32 {
+    // Where the path ends (its last piece's end), 1/1024 px.
+    let n: i32 = crate::port::cells_len(table);
+    if n < ag_stride() {
+        return 0;
+    }
+    return crate::port::cells_at(table, (n - ag_stride()) + 2 + axis);
+}
 pub fn ag_reverse(mut table: &mut crate::port::Cells, length: i32) -> i32 {
-    // SVG 2 `side=right`: the same chords walked from the far end.
+    // SVG 2 `side=right`: the same pieces walked from the far end.
     let flipped: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut i: i32 = (crate::port::cells_len(table) / 5) - 1;
+    let mut i: i32 = (crate::port::cells_len(table) / ag_stride()) - 1;
     while i >= 0 {
-        let at: i32 = i * 5;
-        let n: i32 = cv_hypot(crate::port::cells_at(table, at + 2) - crate::port::cells_at(table, at), crate::port::cells_at(table, at + 3) - crate::port::cells_at(table, at + 1));
+        let at: i32 = i * ag_stride();
         crate::port::cells_push(flipped, crate::port::cells_at(table, at + 2));
         crate::port::cells_push(flipped, crate::port::cells_at(table, at + 3));
         crate::port::cells_push(flipped, crate::port::cells_at(table, at));
         crate::port::cells_push(flipped, crate::port::cells_at(table, at + 1));
-        crate::port::cells_push(flipped, length - (crate::port::cells_at(table, at + 4) + n));
+        crate::port::cells_push(flipped, length - (crate::port::cells_at(table, at + 4) + crate::port::cells_at(table, at + 5)));
+        crate::port::cells_push(flipped, crate::port::cells_at(table, at + 5));
+        crate::port::cells_push(flipped, 0 - crate::port::cells_at(table, at + 8));
+        crate::port::cells_push(flipped, 0 - crate::port::cells_at(table, at + 9));
+        crate::port::cells_push(flipped, 0 - crate::port::cells_at(table, at + 6));
+        crate::port::cells_push(flipped, 0 - crate::port::cells_at(table, at + 7));
         i -= 1;
     }
     crate::port::cells_drop(table, 0);
@@ -115,13 +304,14 @@ pub fn ag_reverse(mut table: &mut crate::port::Cells, length: i32) -> i32 {
     return 1;
 }
 pub fn ag_at(table: &mut crate::port::Cells, d: i32, mut out: &mut crate::port::Cells) -> i32 {
-    // The point at distance `d` and the chord's direction there:
-    // x y dx dy (1/1024 px). 0 when `d` is off the path.
+    // The point at distance `d` and the path's direction there:
+    // x y dx dy (1/1024 px; the direction about 16384 long).
+    // 0 when `d` is off the path.
     crate::port::cells_drop(out, 0);
     if d < 0 {
         return 0;
     }
-    let count: i32 = crate::port::cells_len(table) / 5;
+    let count: i32 = crate::port::cells_len(table) / ag_stride();
     let mut lo: i32 = 0;
     let mut hi: i32 = count - 1;
     if count == 0 {
@@ -129,26 +319,34 @@ pub fn ag_at(table: &mut crate::port::Cells, d: i32, mut out: &mut crate::port::
     }
     while lo < hi {
         let mid: i32 = (lo + hi + 1) / 2;
-        if crate::port::cells_at(table, (mid * 5) + 4) <= d {
+        if crate::port::cells_at(table, (mid * ag_stride()) + 4) <= d {
             lo = mid;
         } else {
             hi = mid - 1;
         }
     }
-    let at: i32 = lo * 5;
+    let at: i32 = lo * ag_stride();
     let x0: i32 = crate::port::cells_at(table, at);
     let y0: i32 = crate::port::cells_at(table, at + 1);
     let dx: i32 = crate::port::cells_at(table, at + 2) - x0;
     let dy: i32 = crate::port::cells_at(table, at + 3) - y0;
-    let n: i32 = cv_hypot(dx, dy);
+    let n: i32 = crate::port::cells_at(table, at + 5);
     let into: i32 = d - crate::port::cells_at(table, at + 4);
     if (n <= 0) || (into > n) {
         return 0;
     }
     crate::port::cells_push(out, x0 + vp_div((dx as i64) * (into as i64), n as i64));
     crate::port::cells_push(out, y0 + vp_div((dy as i64) * (into as i64), n as i64));
-    crate::port::cells_push(out, dx);
-    crate::port::cells_push(out, dy);
+    let tx: i32 = crate::port::cells_at(table, at + 6) + vp_div(((crate::port::cells_at(table, at + 8) - crate::port::cells_at(table, at + 6)) as i64) * (into as i64), n as i64);
+    let ty: i32 = crate::port::cells_at(table, at + 7) + vp_div(((crate::port::cells_at(table, at + 9) - crate::port::cells_at(table, at + 7)) as i64) * (into as i64), n as i64);
+    // A cusp's ends point opposite ways: the chord's way, then.
+    if cv_hypot(tx, ty) < 4096 {
+        crate::port::cells_push(out, ag_unit(dx, dy, 0));
+        crate::port::cells_push(out, ag_unit(dx, dy, 1));
+    } else {
+        crate::port::cells_push(out, tx);
+        crate::port::cells_push(out, ty);
+    }
     return 1;
 }
 pub fn ag_degrees(dx: i32, dy: i32) -> i32 {

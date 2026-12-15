@@ -22648,6 +22648,134 @@ func main() {
 			"true")
 	}
 
+	// B28 (D1711): text on a path. Each drawn glyph's origin (px, y down)
+	// and turn (degrees) is read off the page: a turned glyph's `cm` (pt,
+	// in the flipped frame) and an upright one's `Tm` (pt up from 225).
+	// The reference is Chrome's getStartPositionOfChar/getRotationOfChar
+	// (`kin/scripts/textpath-chrome`, test/engine/textpath-chrome.json) in
+	// nome's bundled Arimo, within 0.25 px and 0.5 degree (Chrome's own path
+	// measure flattens to half a pixel; nome's arc length is to 1/64 px).
+	{
+		page := func(cfg *nomeapi.Config, body string) []byte {
+			return mustNome(mustNome(nomeapi.New(cfg)).Render(`<!doctype html><html lang="en"><title>T</title><style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="300" height="300" font-family="Arimo" role="img" aria-label="On a path">`+body+`</svg>`, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))
+		}
+		places := func(body string) [][3]float64 {
+			var out [][3]float64
+			tm := regexp.MustCompile(`^1 0 0 1 (\S+) (\S+) Tm\[`)
+			var cm []float64
+			for _, l := range strings.Split(string(inflated(page(nomeapi.NewConfig(), body))), "\n") {
+				if strings.HasSuffix(l, " cm") && l != "1 0 0 -1 0 225 cm" && l != "1 0 0 1 0 0 cm" && l != "225 0 0 225 0 0 cm" {
+					cm = nil
+					for _, f := range strings.Fields(l)[:6] {
+						v, _ := strconv.ParseFloat(f, 64)
+						cm = append(cm, v)
+					}
+					continue
+				}
+				if l == "Q" {
+					cm = nil
+				}
+				if m := tm.FindStringSubmatch(l); m != nil && strings.HasSuffix(l, "TJ") {
+					x, _ := strconv.ParseFloat(m[1], 64)
+					y, _ := strconv.ParseFloat(m[2], 64)
+					if cm != nil && x == 0 && y == 225 {
+						out = append(out, [3]float64{cm[4] / 0.75, cm[5] / 0.75, math.Atan2(cm[1], cm[0]) * 180 / math.Pi})
+					} else {
+						out = append(out, [3]float64{x / 0.75, (225 - y) / 0.75, 0})
+					}
+					cm = nil
+				}
+			}
+			return out
+		}
+		// "ok", or the first glyph off its place by more than the tolerance.
+		near := func(got, want [][3]float64, px, deg float64) string {
+			if len(got) != len(want) {
+				return fmt.Sprintf("%d glyphs, want %d: %v", len(got), len(want), got)
+			}
+			for i := range got {
+				turn := math.Mod(got[i][2]-want[i][2]+540, 360) - 180
+				if math.Hypot(got[i][0]-want[i][0], got[i][1]-want[i][1]) > px || math.Abs(turn) > deg {
+					return fmt.Sprintf("glyph %d at %.3f, want %.3f", i, got[i], want[i])
+				}
+			}
+			return "ok"
+		}
+		var reference struct {
+			Cases []struct {
+				Name   string
+				Svg    string
+				Glyphs [][3]float64
+			}
+		}
+		raw, err := os.ReadFile(filepath.Join(os.Args[1], "textpath-chrome.json"))
+		if err != nil {
+			panic(err)
+		}
+		if err := json.Unmarshal(raw, &reference); err != nil {
+			panic(err)
+		}
+		for _, c := range reference.Cases {
+			check("svg b28: as Chrome: "+c.Name, near(places(c.Svg), c.Glyphs, 0.25, 0.5), "ok")
+		}
+		// Where Chrome departs from SVG 2 the place is the spec's arithmetic.
+		// One closed subpath (11.5 step 8.9): the square's perimeter is 800,
+		// startOffset 700 is (50, 150) going up, and the seven glyphs that
+		// reach the corner (Arimo advances W R A P A R O = 101.906 px) leave
+		// U N D on the top edge from 1.906 px past it, the text wrapping
+		// once round where Chrome stops drawing at the path's end.
+		square := [][3]float64{{50, 150, -90}, {50, 131.109, -90}, {50, 116.656, -90}, {50, 103.313, -90}, {50, 91.453, -90},
+			{50, 78.109, -90}, {50, 63.656, -90}, {51.906, 50, 0}, {66.359, 50, 0}, {80.812, 50, 0}}
+		check("svg b28: on one closed subpath the text wraps once round (SVG 2 11.5 step 8)",
+			near(places(`<path id="p" d="M 50 50 L 250 50 L 250 250 L 50 250 Z"/><text font-size="20"><textPath href="#p" startOffset="700">WRAPAROUND</textPath></text>`), square, 0.25, 0.5), "ok")
+		// A basic shape (11.8.2 href): a circle's path starts at (cx + r, cy)
+		// and turns toward +y. Glyph k of advance a = 13.34375 has its middle
+		// m = (k + 1/2) a along, at angle m/r: the circle's point there less
+		// a/2 along its tangent, turned 90 degrees plus that angle.
+		check("svg b28: a basic shape is a path: a circle from (cx + r, cy) turning toward +y",
+			near(places(`<circle id="c" cx="150" cy="150" r="80"/><text font-size="20"><textPath href="#c">AB</textPath></text>`),
+				[][3]float64{{230.278, 150.015, 94.778}, {229.161, 163.343, 104.335}}, 0.25, 0.25), "ok")
+		check("svg b28: a textPath naming no path or shape draws none of its text, and text after it draws",
+			fmt.Sprint(len(places(`<g id="g"/><text font-size="20"><textPath href="#nope">AB</textPath><textPath href="#g">CD</textPath>E</text>`))), "1")
+		// rotate (11.5 step 8.10): the glyph's origin is the path's point
+		// less half its advance along the PATH's tangent; its rotate adds to
+		// the turn about that origin (Chrome turns it about its middle).
+		check("svg b28: rotate adds to a glyph's turn about its origin on the path",
+			near(places(`<path id="p" d="M 20 150 L 220 150"/><text font-size="20" rotate="30"><textPath href="#p">AB</textPath></text>`),
+				[][3]float64{{20, 150, 30}, {33.344, 150, 30}}, 0.05, 0.05), "ok")
+		check("svg b28: method=stretch is drawn as align and spacing=auto as exact (SVG 2 11.8.2 leaves both to the user agent)",
+			near(places(`<path id="p" d="M 20 150 L 220 150"/><text font-size="20"><textPath href="#p" method="stretch" spacing="auto">AB</textPath></text>`),
+				[][3]float64{{20, 150, 0}, {33.344, 150, 0}}, 0.05, 0.05), "ok")
+		curve := `<path id="p" d="M 20 200 C 60 20 240 20 280 200"/><text font-size="20" x="20" y="260">Before <textPath href="#p">Hello curved world</textPath></text>`
+		tagged := page(nomeapi.NewConfig().Setting("pdf-ua", "yes"), curve)
+		plain := string(inflated(tagged))
+		check("svg b28: a run of glyphs on a path is one ActualText, in order, on its first glyph; the rest carry none",
+			fmt.Sprint(strings.Contains(plain, "/Span << /ActualText <FEFF00480065006C006C006F002000630075007200760065006400200077006F0072006C0064> >> BDC"),
+				strings.Count(plain, "/Span << /ActualText <FEFF> >> BDC")), "true 17")
+		check("svg b28: under PDF/UA the text on the path is the SVG Figure's content",
+			fmt.Sprint(strings.Contains(plain, "/Figure <</MCID 0>> BDC"), strings.Contains(plain, "/S /Figure")), "true true")
+		if need("pdftotext", "svg b28: text on a path extracts in order, as words") {
+			f, _ := os.CreateTemp("", "nome-textpath-*.pdf")
+			f.Write(tagged)
+			f.Close()
+			out, _ := exec.Command("pdftotext", "-raw", f.Name(), "-").Output()
+			os.Remove(f.Name())
+			check("svg b28: text on a path extracts in order, as words", strings.Join(strings.Fields(string(out)), " "), "Before Hello curved world")
+		}
+		if need("verapdf", "svg b28: veraPDF PDF/UA-1 with text on a path") {
+			f, _ := os.CreateTemp("", "nome-textpath-*.pdf")
+			f.Write(tagged)
+			f.Close()
+			out, _ := exec.Command("verapdf", "--flavour", "ua1", f.Name()).CombinedOutput()
+			os.Remove(f.Name())
+			got := "no report"
+			if m := regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out); m != nil {
+				got = string(m[1])
+			}
+			check("svg b28: veraPDF PDF/UA-1 with text on a path", got, "true")
+		}
+	}
+
 	// B19 (D1396): feConvolveMatrix, feDiffuseLighting and feSpecularLighting
 	// on the raster island, read from PNG output at 96 dpi.
 	{

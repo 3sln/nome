@@ -1,0 +1,583 @@
+{
+ "chrome": "Google Chrome 159.0.8154.59",
+ "cases": [
+  {
+   "name": "startOffset is a distance along the path",
+   "svg": "<path id='p' d='M 20 150 L 120 150'/><text font-size='20'><textPath href='#p' startOffset='10'>AB</textPath></text>",
+   "glyphs": [
+    [
+     30,
+     150,
+     0
+    ],
+    [
+     43.344,
+     150,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "a textPath starts at its path, and text after it at the path's end",
+   "svg": "<path id='p' d='M 20 150 L 220 150'/><text x='50' y='30' font-size='20'>ab<textPath href='#p'>CD</textPath>ef</text>",
+   "glyphs": [
+    [
+     50,
+     30,
+     0
+    ],
+    [
+     61.109,
+     30,
+     0
+    ],
+    [
+     20,
+     150,
+     0
+    ],
+    [
+     34.453,
+     150,
+     0
+    ],
+    [
+     220,
+     150,
+     0
+    ],
+    [
+     231.109,
+     150,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "on a path x is a distance along it, dx and dy move along it and off it, y is ignored",
+   "svg": "<path id='p' d='M 20 150 L 220 150'/><text font-size='20'><textPath href='#p'>A<tspan x='100'>B</tspan><tspan dx='10' dy='5'>C</tspan><tspan y='10'>D</tspan></textPath></text>",
+   "glyphs": [
+    [
+     20,
+     150,
+     0
+    ],
+    [
+     120,
+     150,
+     0
+    ],
+    [
+     143.344,
+     155,
+     0
+    ],
+    [
+     157.797,
+     155,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "text-anchor middle centres the run on a percentage startOffset",
+   "svg": "<path id='p' d='M 20 150 L 220 150'/><text font-size='20' text-anchor='middle'><textPath href='#p' startOffset='50%'>ABC</textPath></text>",
+   "glyphs": [
+    [
+     99.43,
+     150,
+     0
+    ],
+    [
+     112.773,
+     150,
+     0
+    ],
+    [
+     126.117,
+     150,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "the text element's x is along the path and its y is ignored",
+   "svg": "<path id='p' d='M 20 150 L 220 150'/><text x='30' y='40' font-size='20'><textPath href='#p'>AB</textPath></text>",
+   "glyphs": [
+    [
+     50,
+     150,
+     0
+    ],
+    [
+     63.344,
+     150,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SVG 2's path attribute is the path",
+   "svg": "<text font-size='20'><textPath path='M 20 150 L 220 50'>AB</textPath></text>",
+   "glyphs": [
+    [
+     20,
+     150,
+     -26.565
+    ],
+    [
+     31.935,
+     144.032,
+     -26.565
+    ]
+   ]
+  },
+  {
+   "name": "side=right walks the path backwards",
+   "svg": "<path id='p' d='M 20 150 L 220 150'/><text font-size='20'><textPath href='#p' side='right'>AB</textPath></text>",
+   "glyphs": [
+    [
+     220,
+     150,
+     180
+    ],
+    [
+     206.656,
+     150,
+     180
+    ]
+   ]
+  },
+  {
+   "name": "pathLength scales startOffset",
+   "svg": "<path id='p' d='M 20 150 L 220 150' pathLength='10'/><text font-size='20'><textPath href='#p' startOffset='5'>AB</textPath></text>",
+   "glyphs": [
+    [
+     120,
+     150,
+     0
+    ],
+    [
+     133.344,
+     150,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "the path's own transform moves the text",
+   "svg": "<path id='p' d='M 20 150 L 120 150' transform='translate(10 20) rotate(30)'/><text font-size='20'><textPath href='#p'>AB</textPath></text>",
+   "glyphs": [
+    [
+     -47.679,
+     159.904,
+     30
+    ],
+    [
+     -36.123,
+     166.576,
+     30
+    ]
+   ]
+  },
+  {
+   "name": "a second textPath starts at its own path",
+   "svg": "<path id='p' d='M 20 150 L 120 150'/><path id='q' d='M 20 250 L 120 200'/><text font-size='20'><textPath href='#p'>AB</textPath><textPath href='#q'>CD</textPath></text>",
+   "glyphs": [
+    [
+     20,
+     150,
+     0
+    ],
+    [
+     33.344,
+     150,
+     0
+    ],
+    [
+     20,
+     250,
+     -26.565
+    ],
+    [
+     32.927,
+     243.536,
+     -26.565
+    ]
+   ]
+  },
+  {
+   "name": "glyphs follow a cubic, each turned to its tangent",
+   "svg": "<path id='p' d='M 20 200 C 60 20 240 20 280 200'/><text font-size='20'><textPath href='#p'>Curved text here</textPath></text>",
+   "glyphs": [
+    [
+     19.932,
+     199.878,
+     -75.993
+    ],
+    [
+     23.456,
+     185.898,
+     -73.266
+    ],
+    [
+     26.699,
+     175.244,
+     -71.232
+    ],
+    [
+     28.818,
+     168.913,
+     -69.226
+    ],
+    [
+     32.328,
+     159.612,
+     -66.547
+    ],
+    [
+     36.778,
+     149.35,
+     -63.49
+    ],
+    [
+     41.797,
+     139.417,
+     -61.061
+    ],
+    [
+     44.487,
+     134.551,
+     -59.368
+    ],
+    [
+     47.267,
+     129.727,
+     -56.709
+    ],
+    [
+     53.368,
+     120.459,
+     -53.14
+    ],
+    [
+     59.424,
+     112.47,
+     -50.332
+    ],
+    [
+     62.964,
+     108.199,
+     -48.248
+    ],
+    [
+     66.61,
+     103.992,
+     -44.972
+    ],
+    [
+     74.488,
+     96.116,
+     -40.327
+    ],
+    [
+     83.028,
+     88.964,
+     -36.38
+    ],
+    [
+     88.349,
+     84.941,
+     -32.239
+    ]
+   ]
+  },
+  {
+   "name": "text-anchor end on an arc ends the run at 100%",
+   "svg": "<path id='p' d='M 50 150 A 100 100 0 0 1 250 150'/><text font-size='20' text-anchor='end'><textPath href='#p' startOffset='100%'>Arc end</textPath></text>",
+   "glyphs": [
+    [
+     227.284,
+     86.19,
+     54.272
+    ],
+    [
+     234.969,
+     97.167,
+     60.038
+    ],
+    [
+     238.377,
+     102.941,
+     64.828
+    ],
+    [
+     242.543,
+     112.006,
+     69.272
+    ],
+    [
+     244.657,
+     117.273,
+     74.111
+    ],
+    [
+     247.692,
+     127.928,
+     80.452
+    ],
+    [
+     249.55,
+     139.008,
+     86.883
+    ]
+   ]
+  },
+  {
+   "name": "letter-spacing spaces glyphs along the path",
+   "svg": "<path id='p' d='M 20 150 L 220 150'/><text font-size='20' letter-spacing='5'><textPath href='#p'>AB C</textPath></text>",
+   "glyphs": [
+    [
+     20,
+     150,
+     0
+    ],
+    [
+     38.344,
+     150,
+     0
+    ],
+    [
+     56.688,
+     150,
+     0
+    ],
+    [
+     67.25,
+     150,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "a glyph whose midpoint is before the start is not drawn",
+   "svg": "<path id='p' d='M 20 150 Q 150 0 280 150'/><text font-size='20'><textPath href='#p' startOffset='-10'>ABCDEFGHIJKLMNOPQRS</textPath></text>",
+   "glyphs": [
+    [
+     22.296,
+     147.284,
+     -47.557
+    ],
+    [
+     31.148,
+     137.573,
+     -45.278
+    ],
+    [
+     41.448,
+     127.168,
+     -42.496
+    ],
+    [
+     52.091,
+     117.424,
+     -39.465
+    ],
+    [
+     62.331,
+     109.001,
+     -36.294
+    ],
+    [
+     72.223,
+     101.654,
+     -32.291
+    ],
+    [
+     85.38,
+     93.349,
+     -27.319
+    ],
+    [
+     98.186,
+     86.885,
+     -23.618
+    ],
+    [
+     103.341,
+     84.564,
+     -20.433
+    ],
+    [
+     112.631,
+     81.013,
+     -15.353
+    ],
+    [
+     125.538,
+     77.522,
+     -9.561
+    ],
+    [
+     136.502,
+     75.501,
+     -2.628
+    ],
+    [
+     153.155,
+     74.814,
+     5.25
+    ],
+    [
+     167.544,
+     76.11,
+     12.578
+    ],
+    [
+     182.706,
+     79.571,
+     19.099
+    ],
+    [
+     195.355,
+     83.908,
+     24.947
+    ],
+    [
+     209.518,
+     90.548,
+     30.27
+    ],
+    [
+     221.919,
+     97.82,
+     34.494
+    ]
+   ]
+  },
+  {
+   "name": "a move adds no length: the text jumps to the next subpath",
+   "svg": "<path id='p' d='M 20 150 L 120 150 M 150 100 L 250 100'/><text font-size='20'><textPath href='#p'>ABCDEFGHIJ</textPath></text>",
+   "glyphs": [
+    [
+     20,
+     150,
+     0
+    ],
+    [
+     33.344,
+     150,
+     0
+    ],
+    [
+     46.688,
+     150,
+     0
+    ],
+    [
+     61.141,
+     150,
+     0
+    ],
+    [
+     75.594,
+     150,
+     0
+    ],
+    [
+     88.938,
+     150,
+     0
+    ],
+    [
+     101.156,
+     150,
+     0
+    ],
+    [
+     146.719,
+     100,
+     0
+    ],
+    [
+     161.172,
+     100,
+     0
+    ],
+    [
+     166.734,
+     100,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "right-to-left text anchored at its start ends before the path, so is not drawn",
+   "svg": "<path id='p' d='M 20 150 L 220 150'/><text font-size='20' direction='rtl'><textPath href='#p'>ABC</textPath></text>",
+   "glyphs": []
+  },
+  {
+   "name": "xlink:href names the path",
+   "svg": "<path id='p' d='M 20 150 L 220 150'/><text font-size='20'><textPath xlink:href='#p' xmlns:xlink='http://www.w3.org/1999/xlink'>AB</textPath></text>",
+   "glyphs": [
+    [
+     20,
+     150,
+     0
+    ],
+    [
+     33.344,
+     150,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "a nested tspan's size advances along the path",
+   "svg": "<path id='p' d='M 20 150 L 220 150'/><text font-size='20'><textPath href='#p'>A<tspan font-size='40'>B</tspan>C</textPath></text>",
+   "glyphs": [
+    [
+     20,
+     150,
+     0
+    ],
+    [
+     33.344,
+     150,
+     0
+    ],
+    [
+     60.031,
+     150,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "a y inside a textPath starts no chunk: a middle-anchored run stays whole",
+   "svg": "<path id='p' d='M 20 150 L 220 150'/><text font-size='20' text-anchor='middle'><textPath href='#p' startOffset='50%'>AB<tspan y='10'>CD</tspan></textPath></text>",
+   "glyphs": [
+    [
+     92.203,
+     150,
+     0
+    ],
+    [
+     105.547,
+     150,
+     0
+    ],
+    [
+     118.891,
+     150,
+     0
+    ],
+    [
+     133.344,
+     150,
+     0
+    ]
+   ]
+  }
+ ]
+}

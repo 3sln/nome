@@ -1,0 +1,163 @@
+;; B28 (D1711): the textPath piece table against the curve itself. The
+;; reference is computed here, independently of `nome.svgalong`: the cubic
+;; evaluated at 4,096 even steps of t (each chord's sagitta is under 1e-4 px
+;; on these curves, so the chord sum is the arc length to well under 1/1024
+;; px), and the curve's own derivative for its direction.
+(ns nome.svgalongtest
+ (:require [nome.lang :refer [I32 I64 i64 i32 Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push]]
+           [nome.test :refer [deftest assert-eq assert-that]]
+           [nome.svgalong :refer [ag-table ag-at ag-reverse ag-closed ag-degrees ag-end]]
+           [nome.svgtext :refer [st-on-path]]
+           [nome.vectorpath :refer [vp-move vp-line vp-cubic vp-close vp-div]]
+           [nome.convert :refer [cv-hypot]]
+           [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+
+(defn ^I32 tg-identity [^:mut ^Cells m]
+  (cells-push m 65536) (cells-push m 0) (cells-push m 0) (cells-push m 65536) (cells-push m 0) (cells-push m 0) (return 0))
+
+(defn ^I32 tg-fine [^I32 a ^I32 b ^I32 c ^I32 d ^I32 k]
+  (comment "One coordinate of a cubic at t = k/4096, in 1/65536 px.")
+  (let [^I64 u (i64 (- 4096 k)) ^I64 s (i64 k)]
+    (return (vp-div (* (+ (* (* (* u u) u) (i64 a)) (* (* (* (i64 3) u) u) (* s (i64 b)))
+                          (* (* (* (i64 3) u) s) (* s (i64 c))) (* (* (* s s) s) (i64 d))) (i64 64))
+                    (* (* (i64 4096) (i64 4096)) (i64 4096))))))
+
+(defn ^I32 tg-bez [^I32 a ^I32 b ^I32 c ^I32 d ^I32 k]
+  (comment "And in 1/1024 px.")
+  (return (vp-div (i64 (tg-fine a b c d k)) (i64 64))))
+
+(defn ^I32 tg-slope [^I32 a ^I32 b ^I32 c ^I32 d ^I32 k]
+  (comment "That coordinate's derivative (over 3), at t = k/4096.")
+  (let [^I64 u (i64 (- 4096 k)) ^I64 s (i64 k)]
+    (return (i32 (quot (+ (* (* u u) (i64 (- b a))) (* (* (i64 2) (* u s)) (i64 (- c b))) (* (* s s) (i64 (- d c))))
+                       (* (i64 4096) (i64 4096)))))))
+
+(defn ^I32 tg-curve [^:mut ^Cells path ^Cells q]
+  (vp-move path (cells-at q 0) (cells-at q 1))
+  (vp-cubic path (cells-at q 2) (cells-at q 3) (cells-at q 4) (cells-at q 5) (cells-at q 6) (cells-at q 7))
+  (return 0))
+
+(defn ^I32 tg-reference [^Cells q ^:mut ^Cells sums]
+  (comment "The arc length up to each t = k/4096 (1/1024 px), summed in")
+  (comment "1/65536 px so the 4,096 roundings do not add up.")
+  (let [^:mut ^I32 k 1 ^:mut ^I32 px (* (cells-at q 0) 64) ^:mut ^I32 py (* (cells-at q 1) 64) ^:mut ^I64 total (i64 0)]
+    (cells-push sums 0)
+    (while (<= k 4096)
+      (let [^I32 x (tg-fine (cells-at q 0) (cells-at q 2) (cells-at q 4) (cells-at q 6) k)
+            ^I32 y (tg-fine (cells-at q 1) (cells-at q 3) (cells-at q 5) (cells-at q 7) k)]
+        (set total (+ total (i64 (cv-hypot (- x px) (- y py)))))
+        (cells-push sums (vp-div total (i64 64))) (set px x) (set py y) (set k (+ k 1))))
+    (return (vp-div total (i64 64)))))
+
+(defn ^I32 tg-arch [^:mut ^Cells q]
+  (comment "M 20 200 C 60 20 240 20 280 200, in 1/1024 px.")
+  (cells-push q 20480) (cells-push q 204800) (cells-push q 61440) (cells-push q 20480)
+  (cells-push q 245760) (cells-push q 20480) (cells-push q 286720) (cells-push q 204800) (return 0))
+
+(defn ^I32 tg-wave [^:mut ^Cells q]
+  (comment "An S with an inflection: M 10 100 C 120 -40 40 240 200 100.")
+  (cells-push q 10240) (cells-push q 102400) (cells-push q 122880) (cells-push q -40960)
+  (cells-push q 40960) (cells-push q 245760) (cells-push q 204800) (cells-push q 102400) (return 0))
+
+(defn ^I32 tg-length-error [^Cells q]
+  (let [^Cells path (new-cells) ^Cells m (new-cells) ^Cells table (new-cells) ^Cells sums (new-cells)]
+    (tg-curve path q) (tg-identity m)
+    (let [^I32 got (ag-table path m table) ^I32 want (tg-reference q sums) ^:mut ^I32 e (- got want)]
+      (if (< e 0) (set e (- 0 e)))
+      (return e))))
+
+(deftest test-a-cubics-table-length-is-its-arc-length-to-a-sixty-fourth-of-a-pixel
+  (let [^Cells a (new-cells) ^Cells w (new-cells)]
+    (tg-arch a) (tg-wave w)
+    (assert-that (<= (tg-length-error a) 16) "arch length within 16/1024 px")
+    (assert-that (<= (tg-length-error w) 16) "wave length within 16/1024 px")))
+
+(defn ^I32 tg-worst [^Cells q ^I32 which]
+  (comment "The worst error of the point (which 0, 1/1024 px) or of the")
+  (comment "direction (which 1, Q16 degrees) at 64 distances along the curve.")
+  (let [^Cells path (new-cells) ^Cells m (new-cells) ^Cells table (new-cells) ^Cells sums (new-cells)
+        ^:mut ^I32 worst 0 ^:mut ^I32 j 1]
+    (tg-curve path q) (tg-identity m)
+    (let [^I32 length (ag-table path m table) ^I32 reference (tg-reference q sums)]
+      (while (< j 64)
+        (let [^I32 d (i32 (quot (* (i64 reference) (i64 j)) (i64 64))) ^:mut ^I32 k 0 ^Cells at (new-cells)]
+          (while (and (< k 4096) (< (cells-at sums k) d)) (set k (+ k 1)))
+          (if (== (ag-at table d at) 0) (return 2147483647))
+          (if (== which 0)
+            (let [^I32 x1 (tg-bez (cells-at q 0) (cells-at q 2) (cells-at q 4) (cells-at q 6) k)
+                  ^I32 y1 (tg-bez (cells-at q 1) (cells-at q 3) (cells-at q 5) (cells-at q 7) k)
+                  ^I32 x0 (tg-bez (cells-at q 0) (cells-at q 2) (cells-at q 4) (cells-at q 6) (- k 1))
+                  ^I32 y0 (tg-bez (cells-at q 1) (cells-at q 3) (cells-at q 5) (cells-at q 7) (- k 1))
+                  ^I32 step (- (cells-at sums k) (cells-at sums (- k 1))) ^I32 into (- d (cells-at sums (- k 1)))
+                  ^I32 x (+ x0 (vp-div (* (i64 (- x1 x0)) (i64 into)) (i64 step)))
+                  ^I32 y (+ y0 (vp-div (* (i64 (- y1 y0)) (i64 into)) (i64 step)))
+                  ^I32 e (cv-hypot (- (cells-at at 0) x) (- (cells-at at 1) y))]
+              (if (> e worst) (set worst e)))
+            (let [^I32 sx0 (tg-slope (cells-at q 0) (cells-at q 2) (cells-at q 4) (cells-at q 6) (- k 1))
+                  ^I32 sy0 (tg-slope (cells-at q 1) (cells-at q 3) (cells-at q 5) (cells-at q 7) (- k 1))
+                  ^I32 sx1 (tg-slope (cells-at q 0) (cells-at q 2) (cells-at q 4) (cells-at q 6) k)
+                  ^I32 sy1 (tg-slope (cells-at q 1) (cells-at q 3) (cells-at q 5) (cells-at q 7) k)
+                  ^I32 span (- (cells-at sums k) (cells-at sums (- k 1))) ^I32 part (- d (cells-at sums (- k 1)))
+                  ^I32 want (ag-degrees (+ sx0 (vp-div (* (i64 (- sx1 sx0)) (i64 part)) (i64 span)))
+                                        (+ sy0 (vp-div (* (i64 (- sy1 sy0)) (i64 part)) (i64 span))))
+                  ^I32 got (ag-degrees (cells-at at 2) (cells-at at 3))
+                  ^:mut ^I32 e (- got want)]
+              (if (> e 11796480) (set e (- e 23592960)))
+              (if (< e -11796480) (set e (+ e 23592960)))
+              (if (< e 0) (set e (- 0 e)))
+              (if (> e worst) (set worst e)))))
+        (set j (+ j 1)))
+      (if (< length 0) (return 2147483647)))
+    (return worst)))
+
+(deftest test-the-point-at-a-distance-is-the-curves-point-there
+  (comment "Within 24/1024 px: a piece's sagitta is under 1/64 px, and the")
+  (comment "distance to the point is the arc length's, not the chords'.")
+  (let [^Cells a (new-cells) ^Cells w (new-cells)]
+    (tg-arch a) (tg-wave w)
+    (assert-that (<= (tg-worst a 0) 24) "arch point")
+    (assert-that (<= (tg-worst w 0) 24) "wave point")))
+
+(deftest test-the-direction-at-a-distance-is-the-curves-tangent-there
+  (comment "Within 0.15 degree (the reference's own step of t turns the")
+  (comment "arch 0.04 degree), which a piece's chord direction is not.")
+  (let [^Cells a (new-cells) ^Cells w (new-cells)]
+    (tg-arch a) (tg-wave w)
+    (assert-that (<= (tg-worst a 1) 9830) "arch direction")
+    (assert-that (<= (tg-worst w 1) 9830) "wave direction")))
+
+(deftest test-side-right-walks-the-same-path-from-its-end
+  (let [^Cells q (new-cells) ^Cells path (new-cells) ^Cells m (new-cells) ^Cells table (new-cells)
+        ^Cells back (new-cells) ^Cells p (new-cells) ^Cells r (new-cells)]
+    (tg-arch q) (tg-curve path q) (tg-identity m)
+    (let [^I32 length (ag-table path m table) ^I32 again (ag-table path m back) ^I32 d (quot length 3)]
+      (ag-reverse back again)
+      (ag-at table (- length d) p) (ag-at back d r)
+      (assert-that (<= (cv-hypot (- (cells-at p 0) (cells-at r 0)) (- (cells-at p 1) (cells-at r 1))) 2) "same point")
+      (assert-that (<= (+ (cells-at p 2) (cells-at r 2)) 2) "x direction reversed")
+      (assert-that (>= (+ (cells-at p 2) (cells-at r 2)) -2) "x direction reversed")
+      (assert-that (<= (+ (cells-at p 3) (cells-at r 3)) 2) "y direction reversed")
+      (assert-that (>= (+ (cells-at p 3) (cells-at r 3)) -2) "y direction reversed")
+      (assert-eq (ag-end back 0) (cells-at q 0) "reversed, it ends at the start"))))
+
+(deftest test-one-closed-subpath-is-closed-and-two-are-not
+  (let [^Cells a (new-cells) ^Cells b (new-cells) ^Cells c (new-cells)]
+    (vp-move a 0 0) (vp-line a 1024 0) (vp-line a 1024 1024) (vp-close a)
+    (vp-move b 0 0) (vp-line b 1024 0) (vp-line b 1024 1024)
+    (vp-move c 0 0) (vp-line c 1024 0) (vp-close c) (vp-move c 0 4096) (vp-line c 1024 4096) (vp-close c)
+    (assert-eq (ag-closed a) 1 "M L L Z")
+    (assert-eq (ag-closed b) 0 "open")
+    (assert-eq (ag-closed c) 0 "two subpaths")))
+
+(deftest test-on-one-closed-subpath-text-wraps-within-text-anchors-range
+  (comment "Length 800, startOffset 700: a midpoint 750 along the text from")
+  (comment "it (1450) draws at 650; 801 along is past the start anchor's end.")
+  (assert-eq (st-on-path 1450 800 1 700 0 0) 650 "start wraps")
+  (assert-eq (st-on-path 1501 800 1 700 0 0) -1 "start: past one circuit")
+  (assert-eq (st-on-path 1450 800 0 700 0 0) -1 "an open path does not wrap")
+  (assert-eq (st-on-path 299 800 1 700 1 0) -1 "middle: 401 before the offset is out")
+  (assert-eq (st-on-path 301 800 1 700 1 0) 301 "399 before it is in")
+  (assert-eq (st-on-path 1099 800 1 700 1 0) 299 "and 399 after it wraps")
+  (assert-eq (st-on-path 699 800 1 700 2 0) 699 "end runs back from the offset")
+  (assert-eq (st-on-path 701 800 1 700 2 0) -1 "and not past it"))

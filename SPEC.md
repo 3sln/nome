@@ -4964,15 +4964,64 @@ by the font's OS/2 offsets, else a fifth of the size down and a third up.
 `textLength` with `lengthAdjust` spacing spreads the difference over the
 gaps between an element's characters in its chunk, `spacingAndGlyphs` maps
 them onto the length and scales each glyph along x; following characters
-move by the difference (SVG 2 11.8.3). `textPath` (SVG 2 11.8.4) places each
-glyph's midpoint at its advance along the path named by `href` (with that
-element's transform) from `startOffset` (text-anchor moving the run about
-it), turned to the path's direction, its baseline offset along the normal;
-a glyph whose midpoint is off the path is not drawn; `side="right"` walks the
-path backwards; `method`, `spacing` and SVG 2's `path` attribute are not
-read. A radial gradient whose focal radius `fr` is larger than `r` (SVG 2
+move by the difference (SVG 2 11.8.3). A radial gradient whose focal radius `fr` is larger than `r` (SVG 2
 13.4.2) runs from the larger circle inward, as a PDF radial shading with
 r0 > r1 does; equal radii keep the focal circle a unit inside.
+
+**SVG text on a path (B28, D1711; SVG 2 11.8, 11.5 steps 3 and 8).** The
+path of a `<textPath>` is SVG 2's `path` attribute when its data has a valid
+segment (the valid prefix, as for `<path>`), else the element `href` (else
+`xlink:href`) names -- a `<path>` or any basic shape, through its equivalent
+path (a circle and an ellipse start at (cx + rx, cy) and turn toward +y; a
+rect at its top edge's start), with that element's own `transform` -- in the
+text element's user space. A textPath naming no such element (or none at
+all) is in error: none of its content is drawn and the text after it goes on
+as if it had been laid out on a line. A textPath's first character starts an
+anchored chunk laid out on a straight line whose start is `startOffset`
+along the path: a length (scaled by `length / pathLength` when the
+referenced element has a positive `pathLength`) or a percentage of the
+path's length, negative and past 100% allowed. Inside it `x` (on the text or
+any tspan) is a distance along the path from that start and starts a new
+anchored chunk, `y` is ignored, `dx` moves along the path and `dy` along its
+normal (accumulating, as off a path), and `text-anchor` moves each chunk
+about its start (on the straight line, before the path: SVG 2 step 7). Each
+glyph's midpoint (its start plus half its advance) goes to the point that
+distance along the path; the glyph is drawn there turned to the path's
+direction, its origin half an advance back along the tangent and its
+baseline offset (dy, baseline-shift, dominant-baseline) along the normal,
+the tangent turned 90 degrees clockwise in y-down user space; `rotate` adds
+to the turn about that origin. A move adds no length. A glyph whose midpoint
+is before the start or past the end of an open path is not drawn; on a path
+that is ONE closed subpath (a basic shape, or one subpath ending in `Z`)
+the text wraps once round: a glyph is drawn when its midpoint, measured from
+startOffset, is within the circuit text-anchor gives (start: 0 to the
+length; middle: half the length either side; end: the length before), at
+that distance modulo the length. `side="right"` reverses the path. Text
+after a valid textPath with no `x` or `y` of its own goes on from the path's
+end point, unanchored. Several textPaths in one `<text>` each start at their
+own path. `method="stretch"` is drawn as `align` and `spacing="auto"` as
+`exact`, which SVG 2 11.8.2 leaves to the user agent (Chrome and Firefox do
+the same); vertical text on a path is not done.
+
+The distance along the path is the arc length: a cubic (an arc or a
+quadratic is one or more cubics first) is cut by de Casteljau halving until
+each piece's inner control points are within 1/64 px of its chord and its
+control polygon is within 16/1024 px of the chord's length (at most 1,024
+pieces a cubic); a piece's length is Gravesen's (2 chord + polygon) / 3 (at this flatness it rounds to the chord),
+within 2/3 (polygon - chord) of its arc since a Bezier's arc lies between
+chord and polygon, rounded to 1/1024 px. A point is taken on the piece's
+chord (at most 3/4 of 1/64 px off the curve) and its direction between the
+curve's tangents at the piece's ends. A distance d is so within
+(pieces before d) x 12/1024 px of the exact arc length; on the law's curves
+the measured error is under 14/1024 px over 400 px, a point within 1/64 px
+of the curve's and its direction within 0.15 degree (`svgalongtest`).
+
+Every glyph on a path is its own native glyph (PDF `Tf`/`Tm` under its own
+`cm`, with ToUnicode), so PDF, PNG and SVG output draw it and tagged output
+keeps it in the SVG's `Figure`. Since each is turned separately, a run of
+glyphs drawn together on a path carries its characters as ONE ActualText on
+its first glyph, the rest an empty ActualText, so text extraction reads the
+run in order rather than glyph by glyph.
 
 `<foreignObject>` (SVG 2 23.2) in an INLINE SVG lays its HTML children out
 (D1461, owner decision 2026-12-02): the foreignObject is a block-level

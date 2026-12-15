@@ -5,9 +5,25 @@ package com._3sln.nome;
 
 
 final class Svgalong {
-    public static int agChord(Port.Cells out, int x0, int y0, int x1, int y1, Port.Cells total) {
-        int n = Convert.cvHypot(x1 - x0, y1 - y0);
+    public static int agStride() {
+        return 10;
+    }
+    public static int agUnit(int dx, int dy, int axis) {
+        // Component `axis` of (dx, dy) at length 16384; 0 for no direction.
+        int n = Convert.cvHypot(dx, dy);
         if (n <= 0) {
+            return 0;
+        }
+        if (axis == 0) {
+            return Vectorpath.vpDiv(((long) dx) * ((long) 16384), (long) n);
+        }
+        return Vectorpath.vpDiv(((long) dy) * ((long) 16384), (long) n);
+    }
+    public static int agPiece(Port.Cells out, int x0, int y0, int x1, int y1, int span, int ax, int ay, int bx, int by, Port.Cells total) {
+        if (span <= 0) {
+            return 0;
+        }
+        if (Convert.cvHypot(x1 - x0, y1 - y0) == 0) {
             return 0;
         }
         Port.cellsPush(out, x0);
@@ -15,17 +31,154 @@ final class Svgalong {
         Port.cellsPush(out, x1);
         Port.cellsPush(out, y1);
         Port.cellsPush(out, Port.cellsAt(total, 0));
-        Port.cellsSet(total, 0, Port.cellsAt(total, 0) + n);
+        Port.cellsPush(out, span);
+        Port.cellsPush(out, agUnit(ax, ay, 0));
+        Port.cellsPush(out, agUnit(ax, ay, 1));
+        Port.cellsPush(out, agUnit(bx, by, 0));
+        Port.cellsPush(out, agUnit(bx, by, 1));
+        Port.cellsSet(total, 0, Port.cellsAt(total, 0) + span);
         return 1;
     }
-    public static int agBez(int a, int b, int c, int d, int t) {
-        // One coordinate of a cubic at t/16.
-        long s = (long) (16 - t);
-        long u = (long) t;
-        return (int) ((((((s * s) * s) * ((long) a)) + (((((long) 3) * s) * s) * (u * ((long) b)))) + ((((((long) 3) * s) * u) * (u * ((long) c))) + (((u * u) * u) * ((long) d)))) / ((long) 4096));
+    public static int agLine(Port.Cells out, int x0, int y0, int x1, int y1, Port.Cells total) {
+        int dx = x1 - x0;
+        int dy = y1 - y0;
+        return agPiece(out, x0, y0, x1, y1, Convert.cvHypot(dx, dy), dx, dy, dx, dy, total);
+    }
+    public static long agCross(int ux, int uy, int vx, int vy) {
+        long c = (((long) ux) * ((long) vy)) - (((long) uy) * ((long) vx));
+        if (c < ((long) 0)) {
+            return ((long) 0) - c;
+        }
+        return c;
+    }
+    public static int agFlat(Port.Cells q, int at) {
+        // Is the cubic at `at` (eight coordinates) one piece: its inner
+        // control points within 16/1024 px of its chord, and its control
+        // polygon within 16/1024 px of the chord's length?
+        int x0 = Port.cellsAt(q, at);
+        int y0 = Port.cellsAt(q, at + 1);
+        int x1 = Port.cellsAt(q, at + 2);
+        int y1 = Port.cellsAt(q, at + 3);
+        int x2 = Port.cellsAt(q, at + 4);
+        int y2 = Port.cellsAt(q, at + 5);
+        int x3 = Port.cellsAt(q, at + 6);
+        int y3 = Port.cellsAt(q, at + 7);
+        int chord = Convert.cvHypot(x3 - x0, y3 - y0);
+        int poly = Convert.cvHypot(x1 - x0, y1 - y0) + Convert.cvHypot(x2 - x1, y2 - y1) + Convert.cvHypot(x3 - x2, y3 - y2);
+        if ((poly - chord) > 16) {
+            return 0;
+        }
+        if (chord == 0) {
+            return 1;
+        }
+        if (agCross(x3 - x0, y3 - y0, x1 - x0, y1 - y0) > (((long) 16) * ((long) chord))) {
+            return 0;
+        }
+        if (agCross(x3 - x0, y3 - y0, x2 - x0, y2 - y0) > (((long) 16) * ((long) chord))) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int agHalf(int a, int b) {
+        return Vectorpath.vpDiv(((long) a) + ((long) b), (long) 2);
+    }
+    public static int agEmit(Port.Cells q, int at, Port.Cells out, Port.Cells total) {
+        // A flat piece: Gravesen's length, the curve's end tangents.
+        int x0 = Port.cellsAt(q, at);
+        int y0 = Port.cellsAt(q, at + 1);
+        int x1 = Port.cellsAt(q, at + 2);
+        int y1 = Port.cellsAt(q, at + 3);
+        int x2 = Port.cellsAt(q, at + 4);
+        int y2 = Port.cellsAt(q, at + 5);
+        int x3 = Port.cellsAt(q, at + 6);
+        int y3 = Port.cellsAt(q, at + 7);
+        int chord = Convert.cvHypot(x3 - x0, y3 - y0);
+        int poly = Convert.cvHypot(x1 - x0, y1 - y0) + Convert.cvHypot(x2 - x1, y2 - y1) + Convert.cvHypot(x3 - x2, y3 - y2);
+        int ax = x1 - x0;
+        int ay = y1 - y0;
+        int bx = x3 - x2;
+        int by = y3 - y2;
+        if ((ax == 0) && (ay == 0)) {
+            ax = x2 - x0;
+            ay = y2 - y0;
+        }
+        if ((ax == 0) && (ay == 0)) {
+            ax = x3 - x0;
+            ay = y3 - y0;
+        }
+        if ((bx == 0) && (by == 0)) {
+            bx = x3 - x1;
+            by = y3 - y1;
+        }
+        if ((bx == 0) && (by == 0)) {
+            bx = x3 - x0;
+            by = y3 - y0;
+        }
+        return agPiece(out, x0, y0, x3, y3, Vectorpath.vpDiv((((long) 2) * ((long) chord)) + ((long) poly), (long) 3), ax, ay, bx, by, total);
+    }
+    public static int agCubic(Port.Cells out, int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3, Port.Cells total) {
+        // The pieces of one cubic, in order along it.
+        Port.Cells stack = Port.newCells();
+        Port.cellsPush(stack, x0);
+        Port.cellsPush(stack, y0);
+        Port.cellsPush(stack, x1);
+        Port.cellsPush(stack, y1);
+        Port.cellsPush(stack, x2);
+        Port.cellsPush(stack, y2);
+        Port.cellsPush(stack, x3);
+        Port.cellsPush(stack, y3);
+        Port.cellsPush(stack, 0);
+        while (Port.cellsLen(stack) > 0) {
+            int at = Port.cellsLen(stack) - 9;
+            int depth = Port.cellsAt(stack, at + 8);
+            if ((depth >= 10) || (agFlat(stack, at) == 1)) {
+                agEmit(stack, at, out, total);
+                Port.cellsDrop(stack, at);
+            } else {
+                Port.Cells p = Port.newCells();
+                int k = 0;
+                while (k < 8) {
+                    Port.cellsPush(p, Port.cellsAt(stack, at + k));
+                    k += 1;
+                }
+                Port.cellsDrop(stack, at);
+                int ax = agHalf(Port.cellsAt(p, 0), Port.cellsAt(p, 2));
+                int ay = agHalf(Port.cellsAt(p, 1), Port.cellsAt(p, 3));
+                int bx = agHalf(Port.cellsAt(p, 2), Port.cellsAt(p, 4));
+                int by = agHalf(Port.cellsAt(p, 3), Port.cellsAt(p, 5));
+                int cx = agHalf(Port.cellsAt(p, 4), Port.cellsAt(p, 6));
+                int cy = agHalf(Port.cellsAt(p, 5), Port.cellsAt(p, 7));
+                int dx = agHalf(ax, bx);
+                int dy = agHalf(ay, by);
+                int ex = agHalf(bx, cx);
+                int ey = agHalf(by, cy);
+                int mx = agHalf(dx, ex);
+                int my = agHalf(dy, ey);
+                // The far half first, so the near one is taken next.
+                Port.cellsPush(stack, mx);
+                Port.cellsPush(stack, my);
+                Port.cellsPush(stack, ex);
+                Port.cellsPush(stack, ey);
+                Port.cellsPush(stack, cx);
+                Port.cellsPush(stack, cy);
+                Port.cellsPush(stack, Port.cellsAt(p, 6));
+                Port.cellsPush(stack, Port.cellsAt(p, 7));
+                Port.cellsPush(stack, depth + 1);
+                Port.cellsPush(stack, Port.cellsAt(p, 0));
+                Port.cellsPush(stack, Port.cellsAt(p, 1));
+                Port.cellsPush(stack, ax);
+                Port.cellsPush(stack, ay);
+                Port.cellsPush(stack, dx);
+                Port.cellsPush(stack, dy);
+                Port.cellsPush(stack, mx);
+                Port.cellsPush(stack, my);
+                Port.cellsPush(stack, depth + 1);
+            }
+        }
+        return 1;
     }
     public static int agTable(Port.Cells path, Port.Cells m, Port.Cells out) {
-        // The chord table of `path` through the matrix `m`; answers the
+        // The piece table of `path` through the matrix `m`; answers the
         // path's length (1/1024 px), or -1 when a point overflows.
         Port.cellsDrop(out, 0);
         Port.Cells total = Port.newCells();
@@ -41,6 +194,9 @@ final class Svgalong {
             if ((n < 0) || ((at + 2 + n) > Port.cellsLen(path))) {
                 return -1;
             }
+            if (Port.cellsLen(out) > 1048576) {
+                return -1;
+            }
             if ((op == 1) || (op == 2)) {
                 int x = Vectorpath.vpTransform(m, 0, Port.cellsAt(path, at + 2), Port.cellsAt(path, at + 3), 0);
                 int y = Vectorpath.vpTransform(m, 0, Port.cellsAt(path, at + 2), Port.cellsAt(path, at + 3), 1);
@@ -48,7 +204,7 @@ final class Svgalong {
                     return -1;
                 }
                 if (op == 2) {
-                    agChord(out, cx, cy, x, y, total);
+                    agLine(out, cx, cy, x, y, total);
                 } else {
                     sx = x;
                     sy = y;
@@ -60,32 +216,24 @@ final class Svgalong {
                 Port.Cells xs = Port.newCells();
                 Port.Cells ys = Port.newCells();
                 int k = 0;
-                int t = 1;
-                Port.cellsPush(xs, cx);
-                Port.cellsPush(ys, cy);
                 while (k < 3) {
                     int px = Port.cellsAt(path, at + 2 + (k * 2));
                     int py = Port.cellsAt(path, at + 3 + (k * 2));
-                    int x = Vectorpath.vpTransform(m, 0, px, py, 0);
-                    int y = Vectorpath.vpTransform(m, 0, px, py, 1);
-                    if ((x == Vectorpath.vpError()) || (y == Vectorpath.vpError())) {
+                    int tx = Vectorpath.vpTransform(m, 0, px, py, 0);
+                    int ty = Vectorpath.vpTransform(m, 0, px, py, 1);
+                    if ((tx == Vectorpath.vpError()) || (ty == Vectorpath.vpError())) {
                         return -1;
                     }
-                    Port.cellsPush(xs, x);
-                    Port.cellsPush(ys, y);
+                    Port.cellsPush(xs, tx);
+                    Port.cellsPush(ys, ty);
                     k += 1;
                 }
-                while (t <= 16) {
-                    int x = agBez(Port.cellsAt(xs, 0), Port.cellsAt(xs, 1), Port.cellsAt(xs, 2), Port.cellsAt(xs, 3), t);
-                    int y = agBez(Port.cellsAt(ys, 0), Port.cellsAt(ys, 1), Port.cellsAt(ys, 2), Port.cellsAt(ys, 3), t);
-                    agChord(out, cx, cy, x, y, total);
-                    cx = x;
-                    cy = y;
-                    t += 1;
-                }
+                agCubic(out, cx, cy, Port.cellsAt(xs, 0), Port.cellsAt(ys, 0), Port.cellsAt(xs, 1), Port.cellsAt(ys, 1), Port.cellsAt(xs, 2), Port.cellsAt(ys, 2), total);
+                cx = Port.cellsAt(xs, 2);
+                cy = Port.cellsAt(ys, 2);
             }
             if (op == 4) {
-                agChord(out, cx, cy, sx, sy, total);
+                agLine(out, cx, cy, sx, sy, total);
                 cx = sx;
                 cy = sy;
             }
@@ -93,18 +241,59 @@ final class Svgalong {
         }
         return Port.cellsAt(total, 0);
     }
+    public static int agClosed(Port.Cells path) {
+        // Is the path ONE closed subpath (SVG 2 §11.5 step 8: its text
+        // wraps once round it)? One move that draws, the last drawing a close.
+        int at = 0;
+        int moves = 0;
+        int last = 0;
+        int drawn = 0;
+        while ((at + 1) < Port.cellsLen(path)) {
+            int op = Port.cellsAt(path, at);
+            int n = Port.cellsAt(path, at + 1);
+            if (n < 0) {
+                return 0;
+            }
+            if (op == 1) {
+                drawn = 0;
+            } else {
+                if (drawn == 0) {
+                    moves += 1;
+                }
+                drawn = 1;
+                last = op;
+            }
+            at = at + 2 + n;
+        }
+        if ((moves == 1) && (last == 4)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int agEnd(Port.Cells table, int axis) {
+        // Where the path ends (its last piece's end), 1/1024 px.
+        int n = Port.cellsLen(table);
+        if (n < agStride()) {
+            return 0;
+        }
+        return Port.cellsAt(table, (n - agStride()) + 2 + axis);
+    }
     public static int agReverse(Port.Cells table, int length) {
-        // SVG 2 `side=right`: the same chords walked from the far end.
+        // SVG 2 `side=right`: the same pieces walked from the far end.
         Port.Cells flipped = Port.newCells();
-        int i = (Port.cellsLen(table) / 5) - 1;
+        int i = (Port.cellsLen(table) / agStride()) - 1;
         while (i >= 0) {
-            int at = i * 5;
-            int n = Convert.cvHypot(Port.cellsAt(table, at + 2) - Port.cellsAt(table, at), Port.cellsAt(table, at + 3) - Port.cellsAt(table, at + 1));
+            int at = i * agStride();
             Port.cellsPush(flipped, Port.cellsAt(table, at + 2));
             Port.cellsPush(flipped, Port.cellsAt(table, at + 3));
             Port.cellsPush(flipped, Port.cellsAt(table, at));
             Port.cellsPush(flipped, Port.cellsAt(table, at + 1));
-            Port.cellsPush(flipped, length - (Port.cellsAt(table, at + 4) + n));
+            Port.cellsPush(flipped, length - (Port.cellsAt(table, at + 4) + Port.cellsAt(table, at + 5)));
+            Port.cellsPush(flipped, Port.cellsAt(table, at + 5));
+            Port.cellsPush(flipped, 0 - Port.cellsAt(table, at + 8));
+            Port.cellsPush(flipped, 0 - Port.cellsAt(table, at + 9));
+            Port.cellsPush(flipped, 0 - Port.cellsAt(table, at + 6));
+            Port.cellsPush(flipped, 0 - Port.cellsAt(table, at + 7));
             i -= 1;
         }
         Port.cellsDrop(table, 0);
@@ -116,13 +305,14 @@ final class Svgalong {
         return 1;
     }
     public static int agAt(Port.Cells table, int d, Port.Cells out) {
-        // The point at distance `d` and the chord's direction there:
-        // x y dx dy (1/1024 px). 0 when `d` is off the path.
+        // The point at distance `d` and the path's direction there:
+        // x y dx dy (1/1024 px; the direction about 16384 long).
+        // 0 when `d` is off the path.
         Port.cellsDrop(out, 0);
         if (d < 0) {
             return 0;
         }
-        int count = Port.cellsLen(table) / 5;
+        int count = Port.cellsLen(table) / agStride();
         int lo = 0;
         int hi = count - 1;
         if (count == 0) {
@@ -130,26 +320,34 @@ final class Svgalong {
         }
         while (lo < hi) {
             int mid = (lo + hi + 1) / 2;
-            if (Port.cellsAt(table, (mid * 5) + 4) <= d) {
+            if (Port.cellsAt(table, (mid * agStride()) + 4) <= d) {
                 lo = mid;
             } else {
                 hi = mid - 1;
             }
         }
-        int at = lo * 5;
+        int at = lo * agStride();
         int x0 = Port.cellsAt(table, at);
         int y0 = Port.cellsAt(table, at + 1);
         int dx = Port.cellsAt(table, at + 2) - x0;
         int dy = Port.cellsAt(table, at + 3) - y0;
-        int n = Convert.cvHypot(dx, dy);
+        int n = Port.cellsAt(table, at + 5);
         int into = d - Port.cellsAt(table, at + 4);
         if ((n <= 0) || (into > n)) {
             return 0;
         }
         Port.cellsPush(out, x0 + Vectorpath.vpDiv(((long) dx) * ((long) into), (long) n));
         Port.cellsPush(out, y0 + Vectorpath.vpDiv(((long) dy) * ((long) into), (long) n));
-        Port.cellsPush(out, dx);
-        Port.cellsPush(out, dy);
+        int tx = Port.cellsAt(table, at + 6) + Vectorpath.vpDiv(((long) (Port.cellsAt(table, at + 8) - Port.cellsAt(table, at + 6))) * ((long) into), (long) n);
+        int ty = Port.cellsAt(table, at + 7) + Vectorpath.vpDiv(((long) (Port.cellsAt(table, at + 9) - Port.cellsAt(table, at + 7))) * ((long) into), (long) n);
+        // A cusp's ends point opposite ways: the chord's way, then.
+        if (Convert.cvHypot(tx, ty) < 4096) {
+            Port.cellsPush(out, agUnit(dx, dy, 0));
+            Port.cellsPush(out, agUnit(dx, dy, 1));
+        } else {
+            Port.cellsPush(out, tx);
+            Port.cellsPush(out, ty);
+        }
         return 1;
     }
     public static int agDegrees(int dx, int dy) {

@@ -9,10 +9,28 @@ import (
 	"nome/vectorpath"
 )
 
-func agChord(out *port.Cells, x0 int32, y0 int32, x1 int32, y1 int32, total *port.Cells) int32 {
-	totalV := total.V
-	var n int32 = convert.CvHypot(x1-x0, y1-y0)
+func AgStride() int32 {
+	return 10
+}
+
+func agUnit(dx int32, dy int32, axis int32) int32 {
+	// Component `axis` of (dx, dy) at length 16384; 0 for no direction.
+	var n int32 = convert.CvHypot(dx, dy)
 	if n <= 0 {
+		return 0
+	}
+	if axis == 0 {
+		return vectorpath.VpDiv(int64(dx)*int64(16384), int64(n))
+	}
+	return vectorpath.VpDiv(int64(dy)*int64(16384), int64(n))
+}
+
+func agPiece(out *port.Cells, x0 int32, y0 int32, x1 int32, y1 int32, span int32, ax int32, ay int32, bx int32, by int32, total *port.Cells) int32 {
+	totalV := total.V
+	if span <= 0 {
+		return 0
+	}
+	if convert.CvHypot(x1-x0, y1-y0) == 0 {
 		return 0
 	}
 	port.CellsPush(out, x0)
@@ -20,20 +38,164 @@ func agChord(out *port.Cells, x0 int32, y0 int32, x1 int32, y1 int32, total *por
 	port.CellsPush(out, x1)
 	port.CellsPush(out, y1)
 	port.CellsPush(out, totalV[0])
-	totalV[0] = (totalV[0] + n)
+	port.CellsPush(out, span)
+	port.CellsPush(out, agUnit(ax, ay, 0))
+	port.CellsPush(out, agUnit(ax, ay, 1))
+	port.CellsPush(out, agUnit(bx, by, 0))
+	port.CellsPush(out, agUnit(bx, by, 1))
+	totalV[0] = (totalV[0] + span)
 	return 1
 }
 
-func agBez(a int32, b int32, c int32, d int32, t int32) int32 {
-	// One coordinate of a cubic at t/16.
-	var s int64 = int64(16 - t)
-	var u int64 = int64(t)
-	return int32((((((s * s) * s) * int64(a)) + (((int64(3) * s) * s) * (u * int64(b)))) + ((((int64(3) * s) * u) * (u * int64(c))) + (((u * u) * u) * int64(d)))) / int64(4096))
+func agLine(out *port.Cells, x0 int32, y0 int32, x1 int32, y1 int32, total *port.Cells) int32 {
+	var dx int32 = x1 - x0
+	var dy int32 = y1 - y0
+	return agPiece(out, x0, y0, x1, y1, convert.CvHypot(dx, dy), dx, dy, dx, dy, total)
+}
+
+func agCross(ux int32, uy int32, vx int32, vy int32) int64 {
+	var c int64 = (int64(ux) * int64(vy)) - (int64(uy) * int64(vx))
+	if c < int64(0) {
+		return int64(0) - c
+	}
+	return c
+}
+
+func AgFlat(q *port.Cells, at int32) int32 {
+	qV := q.V
+	// Is the cubic at `at` (eight coordinates) one piece: its inner
+	// control points within 16/1024 px of its chord, and its control
+	// polygon within 16/1024 px of the chord's length?
+	var x0 int32 = qV[at]
+	var y0 int32 = qV[at+1]
+	var x1 int32 = qV[at+2]
+	var y1 int32 = qV[at+3]
+	var x2 int32 = qV[at+4]
+	var y2 int32 = qV[at+5]
+	var x3 int32 = qV[at+6]
+	var y3 int32 = qV[at+7]
+	var chord int32 = convert.CvHypot(x3-x0, y3-y0)
+	var poly int32 = convert.CvHypot(x1-x0, y1-y0) + convert.CvHypot(x2-x1, y2-y1) + convert.CvHypot(x3-x2, y3-y2)
+	if (poly - chord) > 16 {
+		return 0
+	}
+	if chord == 0 {
+		return 1
+	}
+	if agCross(x3-x0, y3-y0, x1-x0, y1-y0) > (int64(16) * int64(chord)) {
+		return 0
+	}
+	if agCross(x3-x0, y3-y0, x2-x0, y2-y0) > (int64(16) * int64(chord)) {
+		return 0
+	}
+	return 1
+}
+
+func agHalf(a int32, b int32) int32 {
+	return vectorpath.VpDiv(int64(a)+int64(b), int64(2))
+}
+
+func agEmit(q *port.Cells, at int32, out *port.Cells, total *port.Cells) int32 {
+	qV := q.V
+	// A flat piece: Gravesen's length, the curve's end tangents.
+	var x0 int32 = qV[at]
+	var y0 int32 = qV[at+1]
+	var x1 int32 = qV[at+2]
+	var y1 int32 = qV[at+3]
+	var x2 int32 = qV[at+4]
+	var y2 int32 = qV[at+5]
+	var x3 int32 = qV[at+6]
+	var y3 int32 = qV[at+7]
+	var chord int32 = convert.CvHypot(x3-x0, y3-y0)
+	var poly int32 = convert.CvHypot(x1-x0, y1-y0) + convert.CvHypot(x2-x1, y2-y1) + convert.CvHypot(x3-x2, y3-y2)
+	var ax int32 = x1 - x0
+	var ay int32 = y1 - y0
+	var bx int32 = x3 - x2
+	var by int32 = y3 - y2
+	if (ax == 0) && (ay == 0) {
+		ax = x2 - x0
+		ay = y2 - y0
+	}
+	if (ax == 0) && (ay == 0) {
+		ax = x3 - x0
+		ay = y3 - y0
+	}
+	if (bx == 0) && (by == 0) {
+		bx = x3 - x1
+		by = y3 - y1
+	}
+	if (bx == 0) && (by == 0) {
+		bx = x3 - x0
+		by = y3 - y0
+	}
+	return agPiece(out, x0, y0, x3, y3, vectorpath.VpDiv((int64(2)*int64(chord))+int64(poly), int64(3)), ax, ay, bx, by, total)
+}
+
+func AgCubic(out *port.Cells, x0 int32, y0 int32, x1 int32, y1 int32, x2 int32, y2 int32, x3 int32, y3 int32, total *port.Cells) int32 {
+	// The pieces of one cubic, in order along it.
+	var stack *port.Cells = port.NewCells()
+	port.CellsPush(stack, x0)
+	port.CellsPush(stack, y0)
+	port.CellsPush(stack, x1)
+	port.CellsPush(stack, y1)
+	port.CellsPush(stack, x2)
+	port.CellsPush(stack, y2)
+	port.CellsPush(stack, x3)
+	port.CellsPush(stack, y3)
+	port.CellsPush(stack, 0)
+	for port.CellsLen(stack) > 0 {
+		var at int32 = port.CellsLen(stack) - 9
+		var depth int32 = port.CellsAt(stack, at+8)
+		if (depth >= 10) || (AgFlat(stack, at) == 1) {
+			agEmit(stack, at, out, total)
+			port.CellsDrop(stack, at)
+		} else {
+			var p *port.Cells = port.NewCells()
+			var k int32 = 0
+			for k < 8 {
+				port.CellsPush(p, port.CellsAt(stack, at+k))
+				k += 1
+			}
+			port.CellsDrop(stack, at)
+			var ax int32 = agHalf(port.CellsAt(p, 0), port.CellsAt(p, 2))
+			var ay int32 = agHalf(port.CellsAt(p, 1), port.CellsAt(p, 3))
+			var bx int32 = agHalf(port.CellsAt(p, 2), port.CellsAt(p, 4))
+			var by int32 = agHalf(port.CellsAt(p, 3), port.CellsAt(p, 5))
+			var cx int32 = agHalf(port.CellsAt(p, 4), port.CellsAt(p, 6))
+			var cy int32 = agHalf(port.CellsAt(p, 5), port.CellsAt(p, 7))
+			var dx int32 = agHalf(ax, bx)
+			var dy int32 = agHalf(ay, by)
+			var ex int32 = agHalf(bx, cx)
+			var ey int32 = agHalf(by, cy)
+			var mx int32 = agHalf(dx, ex)
+			var my int32 = agHalf(dy, ey)
+			// The far half first, so the near one is taken next.
+			port.CellsPush(stack, mx)
+			port.CellsPush(stack, my)
+			port.CellsPush(stack, ex)
+			port.CellsPush(stack, ey)
+			port.CellsPush(stack, cx)
+			port.CellsPush(stack, cy)
+			port.CellsPush(stack, port.CellsAt(p, 6))
+			port.CellsPush(stack, port.CellsAt(p, 7))
+			port.CellsPush(stack, depth+1)
+			port.CellsPush(stack, port.CellsAt(p, 0))
+			port.CellsPush(stack, port.CellsAt(p, 1))
+			port.CellsPush(stack, ax)
+			port.CellsPush(stack, ay)
+			port.CellsPush(stack, dx)
+			port.CellsPush(stack, dy)
+			port.CellsPush(stack, mx)
+			port.CellsPush(stack, my)
+			port.CellsPush(stack, depth+1)
+		}
+	}
+	return 1
 }
 
 func AgTable(path *port.Cells, m *port.Cells, out *port.Cells) int32 {
 	pathV := path.V
-	// The chord table of `path` through the matrix `m`; answers the
+	// The piece table of `path` through the matrix `m`; answers the
 	// path's length (1/1024 px), or -1 when a point overflows.
 	port.CellsDrop(out, 0)
 	var total *port.Cells = port.NewCells()
@@ -49,6 +211,9 @@ func AgTable(path *port.Cells, m *port.Cells, out *port.Cells) int32 {
 		if (n < 0) || ((at + 2 + n) > int32(len(pathV))) {
 			return -1
 		}
+		if port.CellsLen(out) > 1048576 {
+			return -1
+		}
 		if (op == 1) || (op == 2) {
 			var x int32 = vectorpath.VpTransform(m, 0, pathV[at+2], pathV[at+3], 0)
 			var y int32 = vectorpath.VpTransform(m, 0, pathV[at+2], pathV[at+3], 1)
@@ -56,7 +221,7 @@ func AgTable(path *port.Cells, m *port.Cells, out *port.Cells) int32 {
 				return -1
 			}
 			if op == 2 {
-				agChord(out, cx, cy, x, y, total)
+				agLine(out, cx, cy, x, y, total)
 			} else {
 				sx = x
 				sy = y
@@ -68,32 +233,24 @@ func AgTable(path *port.Cells, m *port.Cells, out *port.Cells) int32 {
 			var xs *port.Cells = port.NewCells()
 			var ys *port.Cells = port.NewCells()
 			var k int32 = 0
-			var t int32 = 1
-			port.CellsPush(xs, cx)
-			port.CellsPush(ys, cy)
 			for k < 3 {
 				var px int32 = pathV[at+2+(k*2)]
 				var py int32 = pathV[at+3+(k*2)]
-				var x int32 = vectorpath.VpTransform(m, 0, px, py, 0)
-				var y int32 = vectorpath.VpTransform(m, 0, px, py, 1)
-				if (x == vectorpath.VpError()) || (y == vectorpath.VpError()) {
+				var tx int32 = vectorpath.VpTransform(m, 0, px, py, 0)
+				var ty int32 = vectorpath.VpTransform(m, 0, px, py, 1)
+				if (tx == vectorpath.VpError()) || (ty == vectorpath.VpError()) {
 					return -1
 				}
-				port.CellsPush(xs, x)
-				port.CellsPush(ys, y)
+				port.CellsPush(xs, tx)
+				port.CellsPush(ys, ty)
 				k += 1
 			}
-			for t <= 16 {
-				var x int32 = agBez(port.CellsAt(xs, 0), port.CellsAt(xs, 1), port.CellsAt(xs, 2), port.CellsAt(xs, 3), t)
-				var y int32 = agBez(port.CellsAt(ys, 0), port.CellsAt(ys, 1), port.CellsAt(ys, 2), port.CellsAt(ys, 3), t)
-				agChord(out, cx, cy, x, y, total)
-				cx = x
-				cy = y
-				t += 1
-			}
+			AgCubic(out, cx, cy, port.CellsAt(xs, 0), port.CellsAt(ys, 0), port.CellsAt(xs, 1), port.CellsAt(ys, 1), port.CellsAt(xs, 2), port.CellsAt(ys, 2), total)
+			cx = port.CellsAt(xs, 2)
+			cy = port.CellsAt(ys, 2)
 		}
 		if op == 4 {
-			agChord(out, cx, cy, sx, sy, total)
+			agLine(out, cx, cy, sx, sy, total)
 			cx = sx
 			cy = sy
 		}
@@ -102,18 +259,63 @@ func AgTable(path *port.Cells, m *port.Cells, out *port.Cells) int32 {
 	return port.CellsAt(total, 0)
 }
 
+func AgClosed(path *port.Cells) int32 {
+	pathV := path.V
+	// Is the path ONE closed subpath (SVG 2 §11.5 step 8: its text
+	// wraps once round it)? One move that draws, the last drawing a close.
+	var at int32 = 0
+	var moves int32 = 0
+	var last int32 = 0
+	var drawn int32 = 0
+	for (at + 1) < int32(len(pathV)) {
+		var op int32 = pathV[at]
+		var n int32 = pathV[at+1]
+		if n < 0 {
+			return 0
+		}
+		if op == 1 {
+			drawn = 0
+		} else {
+			if drawn == 0 {
+				moves += 1
+			}
+			drawn = 1
+			last = op
+		}
+		at = at + 2 + n
+	}
+	if (moves == 1) && (last == 4) {
+		return 1
+	}
+	return 0
+}
+
+func AgEnd(table *port.Cells, axis int32) int32 {
+	tableV := table.V
+	// Where the path ends (its last piece's end), 1/1024 px.
+	var n int32 = int32(len(tableV))
+	if n < AgStride() {
+		return 0
+	}
+	return tableV[(n-AgStride())+2+axis]
+}
+
 func AgReverse(table *port.Cells, length int32) int32 {
-	// SVG 2 `side=right`: the same chords walked from the far end.
+	// SVG 2 `side=right`: the same pieces walked from the far end.
 	var flipped *port.Cells = port.NewCells()
-	var i int32 = (port.CellsLen(table) / 5) - 1
+	var i int32 = (port.CellsLen(table) / AgStride()) - 1
 	for i >= 0 {
-		var at int32 = i * 5
-		var n int32 = convert.CvHypot(port.CellsAt(table, at+2)-port.CellsAt(table, at), port.CellsAt(table, at+3)-port.CellsAt(table, at+1))
+		var at int32 = i * AgStride()
 		port.CellsPush(flipped, port.CellsAt(table, at+2))
 		port.CellsPush(flipped, port.CellsAt(table, at+3))
 		port.CellsPush(flipped, port.CellsAt(table, at))
 		port.CellsPush(flipped, port.CellsAt(table, at+1))
-		port.CellsPush(flipped, length-(port.CellsAt(table, at+4)+n))
+		port.CellsPush(flipped, length-(port.CellsAt(table, at+4)+port.CellsAt(table, at+5)))
+		port.CellsPush(flipped, port.CellsAt(table, at+5))
+		port.CellsPush(flipped, 0-port.CellsAt(table, at+8))
+		port.CellsPush(flipped, 0-port.CellsAt(table, at+9))
+		port.CellsPush(flipped, 0-port.CellsAt(table, at+6))
+		port.CellsPush(flipped, 0-port.CellsAt(table, at+7))
 		i -= 1
 	}
 	port.CellsDrop(table, 0)
@@ -127,13 +329,14 @@ func AgReverse(table *port.Cells, length int32) int32 {
 
 func AgAt(table *port.Cells, d int32, out *port.Cells) int32 {
 	tableV := table.V
-	// The point at distance `d` and the chord's direction there:
-	// x y dx dy (1/1024 px). 0 when `d` is off the path.
+	// The point at distance `d` and the path's direction there:
+	// x y dx dy (1/1024 px; the direction about 16384 long).
+	// 0 when `d` is off the path.
 	port.CellsDrop(out, 0)
 	if d < 0 {
 		return 0
 	}
-	var count int32 = int32(len(tableV)) / 5
+	var count int32 = int32(len(tableV)) / AgStride()
 	var lo int32 = 0
 	var hi int32 = count - 1
 	if count == 0 {
@@ -141,26 +344,34 @@ func AgAt(table *port.Cells, d int32, out *port.Cells) int32 {
 	}
 	for lo < hi {
 		var mid int32 = (lo + hi + 1) / 2
-		if tableV[(mid*5)+4] <= d {
+		if tableV[(mid*AgStride())+4] <= d {
 			lo = mid
 		} else {
 			hi = mid - 1
 		}
 	}
-	var at int32 = lo * 5
+	var at int32 = lo * AgStride()
 	var x0 int32 = tableV[at]
 	var y0 int32 = tableV[at+1]
 	var dx int32 = tableV[at+2] - x0
 	var dy int32 = tableV[at+3] - y0
-	var n int32 = convert.CvHypot(dx, dy)
+	var n int32 = tableV[at+5]
 	var into int32 = d - tableV[at+4]
 	if (n <= 0) || (into > n) {
 		return 0
 	}
 	port.CellsPush(out, x0+vectorpath.VpDiv(int64(dx)*int64(into), int64(n)))
 	port.CellsPush(out, y0+vectorpath.VpDiv(int64(dy)*int64(into), int64(n)))
-	port.CellsPush(out, dx)
-	port.CellsPush(out, dy)
+	var tx int32 = tableV[at+6] + vectorpath.VpDiv(int64(tableV[at+8]-tableV[at+6])*int64(into), int64(n))
+	var ty int32 = tableV[at+7] + vectorpath.VpDiv(int64(tableV[at+9]-tableV[at+7])*int64(into), int64(n))
+	// A cusp's ends point opposite ways: the chord's way, then.
+	if convert.CvHypot(tx, ty) < 4096 {
+		port.CellsPush(out, agUnit(dx, dy, 0))
+		port.CellsPush(out, agUnit(dx, dy, 1))
+	} else {
+		port.CellsPush(out, tx)
+		port.CellsPush(out, ty)
+	}
 	return 1
 }
 

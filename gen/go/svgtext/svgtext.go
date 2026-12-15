@@ -22,6 +22,7 @@ import (
 	"nome/svgdata"
 	"nome/svggradient"
 	"nome/svgparse"
+	"nome/svgpath"
 	"nome/svgpattern"
 	"nome/svgref"
 	"nome/svgshape"
@@ -933,32 +934,66 @@ func stById(nodes *port.Cells, attrs *port.Cells, text *port.Cells, id *port.Byt
 	return -1
 }
 
+func stDrawn(path *port.Cells) int32 {
+	pathV := path.V
+	// Does a path tape draw anything (a segment after its move)?
+	var at int32 = 0
+	for (at + 1) < int32(len(pathV)) {
+		if pathV[at] > 1 {
+			return 1
+		}
+		at = at + 2 + pathV[at+1]
+	}
+	return 0
+}
+
+func stPercent(raw *port.Bytes) int32 {
+	var end int32 = port.BytesLen(raw)
+	for (end > 0) && (svgdata.SdWhite(port.BlobU8(port.BytesBlob(raw), end-1)) == 1) {
+		end -= 1
+	}
+	if (end > 0) && (port.BlobU8(port.BytesBlob(raw), end-1) == 37) {
+		return 1
+	}
+	return 0
+}
+
 func stPathTable(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, along int32, vw int32, vh int32, table *port.Cells, info *port.Cells) int32 {
-	// The chord table of textPath `along`'s path: answers its length,
-	// -1 without one; `info` gets startOffset (LU).
+	// The piece table of textPath `along`'s path: answers its length,
+	// -1 without one; `info` gets startOffset (LU), 1 for one closed
+	// subpath, and the path's end point (LU).
 	port.CellsDrop(info, 0)
 	port.CellsDrop(table, 0)
-	var href *port.Bytes = port.NewBytes()
+	var inline *port.Bytes = port.NewBytes()
 	var path *port.Cells = port.NewCells()
 	var m *port.Cells = port.NewCells()
-	var transform *port.Bytes = port.NewBytes()
-	var side *port.Bytes = port.NewBytes()
-	var offset *port.Bytes = port.NewBytes()
-	svgref.SfHref(nodes, attrs, text, along, href)
-	var target int32 = stById(nodes, attrs, text, href)
-	if target < 0 {
-		return -1
+	var target int32 = -1
+	svgparse.SvMatrix(m, 65536, 0, 0, 65536, 0, 0)
+	if svgdata.SdAttr(nodes, attrs, text, along, svgdata.SnPath(), 0, inline) == 1 {
+		svgpath.SpPrefix(port.BytesBlob(inline), path, 4)
 	}
-	if svgshape.ShGeometry(styles, values, nodes, attrs, text, target, vw, vh, 16, path) == 0 {
-		return -1
-	}
-	svgdata.SdAttr(nodes, attrs, text, target, svgdata.SnTransform(), 0, transform)
-	if port.BytesLen(transform) == 0 {
-		svgparse.SvMatrix(m, 65536, 0, 0, 65536, 0, 0)
-	} else if svgparse.SvTransform(port.BytesBlob(transform), m) == 0 {
-		return -1
+	if stDrawn(path) == 0 {
+		var href *port.Bytes = port.NewBytes()
+		var transform *port.Bytes = port.NewBytes()
+		svgref.SfHref(nodes, attrs, text, along, href)
+		target = stById(nodes, attrs, text, href)
+		if target < 0 {
+			return -1
+		}
+		// Any other element has no geometry, so no length: in error.
+		if svgshape.ShGeometry(styles, values, nodes, attrs, text, target, vw, vh, 4, path) == 0 {
+			return -1
+		}
+		svgdata.SdAttr(nodes, attrs, text, target, svgdata.SnTransform(), 0, transform)
+		if port.BytesLen(transform) > 0 {
+			if svgparse.SvTransform(port.BytesBlob(transform), m) == 0 {
+				return -1
+			}
+		}
 	}
 	var length int32 = svgalong.AgTable(path, m, table)
+	var side *port.Bytes = port.NewBytes()
+	var offset *port.Bytes = port.NewBytes()
 	if length <= 0 {
 		return -1
 	}
@@ -969,11 +1004,54 @@ func stPathTable(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles 
 	svgdata.SdAttr(nodes, attrs, text, along, svgdata.SnStartOffset(), 0, offset)
 	var so int32 = svgparse.SvLength(port.BytesBlob(offset), length, 0)
 	if so == vectorpath.VpError() {
-		port.CellsPush(info, 0)
-	} else {
-		port.CellsPush(info, vectorpath.VpDiv(int64(so), int64(16)))
+		so = 0
 	}
+	// pathLength scales a length, not a percentage (SVG 2 9.2).
+	if (target >= 0) && (stPercent(offset) == 0) {
+		var scale *port.Bytes = port.NewBytes()
+		if svgdata.SdAttr(nodes, attrs, text, target, svgdata.SnPathLength(), 0, scale) == 1 {
+			var author int32 = svgparse.SvLength(port.BytesBlob(scale), -1, -1)
+			if (author > 0) && (author != vectorpath.VpError()) {
+				so = vectorpath.VpDiv(int64(so)*int64(length), int64(author))
+			}
+		}
+	}
+	port.CellsPush(info, vectorpath.VpDiv(int64(so), int64(16)))
+	port.CellsPush(info, svgalong.AgClosed(path))
+	port.CellsPush(info, vectorpath.VpDiv(int64(svgalong.AgEnd(table, 0)), int64(16)))
+	port.CellsPush(info, vectorpath.VpDiv(int64(svgalong.AgEnd(table, 1)), int64(16)))
 	return length
+}
+
+func StOnPath(mid int32, length int32, closed int32, so int32, anchor int32, rtl int32) int32 {
+	// Where midpoint `mid` (1/1024 px along) draws, or -1 when it is
+	// off the path. On one closed subpath the range is text-anchor's
+	// about startOffset `so` and the text wraps once round.
+	if closed == 0 {
+		if (mid < 0) || (mid > length) {
+			return -1
+		}
+		return mid
+	}
+	var rel int32 = mid - so
+	var lo int32 = 0
+	var hi int32 = length
+	if anchor == 1 {
+		lo = 0 - (length / 2)
+		hi = length / 2
+	}
+	if ((anchor == 2) && (rtl == 0)) || ((anchor == 0) && (rtl == 1)) {
+		lo = 0 - length
+		hi = 0
+	}
+	if (rel < lo) || (rel > hi) {
+		return -1
+	}
+	var at int32 = mid % length
+	if at < 0 {
+		at += length
+	}
+	return at
 }
 
 func stRender(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, offsets *port.Cells, computed *port.Cells, cps *port.Cells, glyphs *port.Cells, faces [][]byte, vw int32, vh int32, tape *port.Cells) int32 {
@@ -1201,8 +1279,26 @@ func StLayoutMode(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 	var x int32 = 0
 	var y int32 = 0
 	var lineOrigin int32 = 0
+	var tpaths *port.Cells = port.NewCells()
+	var tpEl int32 = -1
+	var tpLen int32 = -1
+	var tpTable *port.Cells = port.NewCells()
+	var tpInfo *port.Cells = port.NewCells()
+	var tpPen int32 = 0
+	var tpY0 int32 = 0
+	var prevPath int32 = -1
 	if StContent(nodes, attrs, text, styles, values, root, parent, vw, vh, offsets, computed, cps, who, positions) == 0 {
 		return 0
+	}
+	// Each character's textPath; on a path `y` is ignored (SVG 2 11.5 step 3).
+	var pc0 int32 = 0
+	for pc0 < port.CellsLen(who) {
+		var ownPath int32 = stTextPathOf(nodes, text, offsets, root, port.CellsAt(who, pc0))
+		port.CellsPush(tpaths, ownPath)
+		if ownPath >= 0 {
+			port.CellsSet(positions, (pc0*5)+1, vectorpath.VpError())
+		}
+		pc0 += 1
 	}
 	if silhouette == 1 {
 		var styleAt int32 = 0
@@ -1256,7 +1352,7 @@ func StLayoutMode(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 			var clusterOrigin int32 = 0
 			var minimum int32 = 134217728
 			var maximum int32 = -134217728
-			for (end < port.CellsLen(cps)) && ((port.CellsAt(cps, end) != 10) && (StChunk(positions, end) == 0)) {
+			for (end < port.CellsLen(cps)) && ((port.CellsAt(cps, end) != 10) && ((StChunk(positions, end) == 0) && (port.CellsAt(tpaths, end) == port.CellsAt(tpaths, end-1)))) {
 				end += 1
 			}
 			for c < end {
@@ -1396,23 +1492,50 @@ func StLayoutMode(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 					maximum += lengthened
 				}
 			}
-			if port.CellsAt(positions, start*5) != vectorpath.VpError() {
-				x = vectorpath.VpDiv(int64(port.CellsAt(positions, start*5)), int64(16))
-				lineOrigin = x
+			var pathHere int32 = port.CellsAt(tpaths, start)
+			var after int32 = 0
+			var u0 int32 = tpPen
+			// Text after a textPath goes on from the path's end (step 8).
+			if (pathHere < 0) && ((prevPath >= 0) && (tpLen >= 0)) {
+				if (port.CellsAt(positions, start*5) == vectorpath.VpError()) && (port.CellsAt(positions, (start*5)+1) == vectorpath.VpError()) {
+					x = port.CellsAt(tpInfo, 2)
+					y = port.CellsAt(tpInfo, 3)
+					lineOrigin = x
+					after = 1
+				}
 			}
-			if port.CellsAt(positions, (start*5)+1) != vectorpath.VpError() {
-				y = vectorpath.VpDiv(int64(port.CellsAt(positions, (start*5)+1)), int64(16))
+			if pathHere >= 0 {
+				if pathHere != tpEl {
+					tpEl = pathHere
+					tpPen = 0
+					u0 = 0
+					tpY0 = y
+					tpLen = stPathTable(nodes, attrs, text, styles, values, pathHere, vw, vh, tpTable, tpInfo)
+				}
+				// On a path `x` is a distance along it from startOffset.
+				if port.CellsAt(positions, start*5) != vectorpath.VpError() {
+					u0 = vectorpath.VpDiv(int64(port.CellsAt(positions, start*5)), int64(16))
+				}
+			} else {
+				if port.CellsAt(positions, start*5) != vectorpath.VpError() {
+					x = vectorpath.VpDiv(int64(port.CellsAt(positions, start*5)), int64(16))
+					lineOrigin = x
+				}
+				if port.CellsAt(positions, (start*5)+1) != vectorpath.VpError() {
+					y = vectorpath.VpDiv(int64(port.CellsAt(positions, (start*5)+1)), int64(16))
+				}
 			}
+			prevPath = pathHere
 			stStyle(offsets, computed, port.CellsAt(who, start), paint)
 			var anchor int32 = 0
 			var initial int32 = vectorpath.VpDiv(int64(port.CellsAt(positions, (start*5)+2)), int64(16))
-			var tpEl int32 = -1
-			var tpLen int32 = -1
-			var tpLeft int32 = 0
-			var tpTable *port.Cells = port.NewCells()
-			var tpInfo *port.Cells = port.NewCells()
+			var runAt int32 = -1
 			if maximum >= minimum {
-				anchor = StAnchorBounds(port.CellsAt(paint, 37), port.CellsAt(paint, 38), initial, minimum, maximum)
+				if after == 1 {
+					anchor = StAnchorBounds(0, 0, initial, minimum, maximum)
+				} else {
+					anchor = StAnchorBounds(port.CellsAt(paint, 37), port.CellsAt(paint, 38), initial, minimum, maximum)
+				}
 			}
 			g = 0
 			for g < shape.ShBufferLen(buf) {
@@ -1440,31 +1563,16 @@ func StLayoutMode(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 					var py int32 = (y + baseline + port.CellsAt(gy, g)) - raise
 					var angle int32 = port.CellsAt(positions, (character*5)+4)
 					var shown int32 = 1
-					var along int32 = stTextPathOf(nodes, text, offsets, root, port.CellsAt(who, character))
-					if along >= 0 {
-						if along != tpEl {
-							var q int32 = 0
-							tpEl = along
-							tpLen = stPathTable(nodes, attrs, text, styles, values, along, vw, vh, tpTable, tpInfo)
-							tpLeft = 134217728
-							for q < shape.ShBufferLen(buf) {
-								if stTextPathOf(nodes, text, offsets, root, port.CellsAt(who, start+shape.ShClusterAt(buf, q))) == along {
-									var left int32 = port.CellsAt(gx, q) - shape.ShXOffsetAt(buf, q)
-									if left < tpLeft {
-										tpLeft = left
-									}
-								}
-								q += 1
-							}
-						}
+					if pathHere >= 0 {
 						if tpLen < 0 {
 							shown = 0
 						} else {
 							var advance8 int32 = shape.ShAdvanceAt(buf, g) * 8
-							var mid int32 = ((((anchor + port.CellsAt(gx, g)) - tpLeft) + port.CellsAt(tpInfo, 0)) * 16) + advance8
-							var off int32 = (py - y) * 16
+							var so int32 = port.CellsAt(tpInfo, 0) * 16
+							var mid int32 = StOnPath(((u0+anchor+port.CellsAt(gx, g)+port.CellsAt(tpInfo, 0))*16)+advance8, tpLen, port.CellsAt(tpInfo, 1), so, port.CellsAt(paint, 37), port.CellsAt(paint, 38))
+							var off int32 = (py - tpY0) * 16
 							var at *port.Cells = port.NewCells()
-							if svgalong.AgAt(tpTable, mid, at) == 0 {
+							if (mid < 0) || (svgalong.AgAt(tpTable, mid, at) == 0) {
 								shown = 0
 							} else {
 								var dx int32 = port.CellsAt(at, 2)
@@ -1480,7 +1588,11 @@ func StLayoutMode(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 							}
 						}
 					}
+					if shown == 0 {
+						runAt = -1
+					}
 					if shown == 1 {
+						var limit int32 = start + para.PaSpan(buf, g, port.CellsLen(chunk))
 						port.CellsPush(glyphs, key)
 						port.CellsPush(glyphs, size)
 						port.CellsPush(glyphs, px)
@@ -1488,13 +1600,33 @@ func StLayoutMode(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 						port.CellsPush(glyphs, angle)
 						port.CellsPush(glyphs, port.CellsAt(who, character))
 						port.CellsPush(glyphs, shape.ShAdvanceAt(buf, g))
-						port.CellsPush(glyphs, character)
-						var chunkCharacters int32 = port.CellsLen(chunk)
-						port.CellsPush(glyphs, start+para.PaSpan(buf, g, chunkCharacters))
+						// B28 (D1711): each glyph on a path is turned on its own, so a
+						// run of them drawn together carries its characters as ONE
+						// ActualText on its first glyph (the rest carry none): text
+						// extraction reads the run in order, not glyph by rotated glyph.
+						if (pathHere < 0) || (runAt < 0) {
+							if pathHere >= 0 {
+								runAt = port.CellsLen(glyphs)
+							}
+							port.CellsPush(glyphs, character)
+							port.CellsPush(glyphs, limit)
+						} else {
+							if character < port.CellsAt(glyphs, runAt) {
+								port.CellsSet(glyphs, runAt, character)
+							}
+							if limit > port.CellsAt(glyphs, runAt+1) {
+								port.CellsSet(glyphs, runAt+1, limit)
+							}
+							port.CellsPush(glyphs, limit)
+							port.CellsPush(glyphs, limit)
+						}
 						port.CellsPush(glyphs, port.CellsAt(scales, g))
 					}
 				}
 				g += 1
+			}
+			if pathHere >= 0 {
+				tpPen = u0 + anchor + width
 			}
 			x += width
 			y += shift

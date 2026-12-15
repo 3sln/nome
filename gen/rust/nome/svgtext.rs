@@ -18,6 +18,7 @@ use crate::nome::svgasset::*;
 use crate::nome::svgdata::*;
 use crate::nome::svggradient::*;
 use crate::nome::svgparse::*;
+use crate::nome::svgpath::*;
 use crate::nome::svgpattern::*;
 use crate::nome::svgref::*;
 use crate::nome::svgshape::*;
@@ -872,32 +873,63 @@ pub(crate) fn st_by_id(nodes: &mut crate::port::Cells, attrs: &mut crate::port::
     }
     return -1;
 }
+pub(crate) fn st_drawn(path: &mut crate::port::Cells) -> i32 {
+    // Does a path tape draw anything (a segment after its move)?
+    let mut at: i32 = 0;
+    while (at + 1) < crate::port::cells_len(path) {
+        if crate::port::cells_at(path, at) > 1 {
+            return 1;
+        }
+        at = at + 2 + crate::port::cells_at(path, at + 1);
+    }
+    return 0;
+}
+pub(crate) fn st_percent(raw: &mut Vec<u8>) -> i32 {
+    let mut end: i32 = (raw).len() as i32;
+    while (end > 0) && (sd_white(crate::port::blob_u8(&(raw)[..], end - 1)) == 1) {
+        end -= 1;
+    }
+    if (end > 0) && (crate::port::blob_u8(&(raw)[..], end - 1) == 37) {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn st_path_table(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, along: i32, vw: i32, vh: i32, mut table: &mut crate::port::Cells, mut info: &mut crate::port::Cells) -> i32 {
-    // The chord table of textPath `along`'s path: answers its length,
-    // -1 without one; `info` gets startOffset (LU).
+    // The piece table of textPath `along`'s path: answers its length,
+    // -1 without one; `info` gets startOffset (LU), 1 for one closed
+    // subpath, and the path's end point (LU).
     crate::port::cells_drop(info, 0);
     crate::port::cells_drop(table, 0);
-    let href: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let inline: &mut Vec<u8> = &mut Vec::<u8>::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let m: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let transform: &mut Vec<u8> = &mut Vec::<u8>::new();
-    let side: &mut Vec<u8> = &mut Vec::<u8>::new();
-    let offset: &mut Vec<u8> = &mut Vec::<u8>::new();
-    sf_href(nodes, attrs, text, along, href);
-    let target: i32 = st_by_id(nodes, attrs, text, href);
-    if target < 0 {
-        return -1;
+    let mut target: i32 = -1;
+    sv_matrix(m, 65536, 0, 0, 65536, 0, 0);
+    if sd_attr(nodes, attrs, text, along, sn_path(), 0, inline) == 1 {
+        sp_prefix(&(inline)[..], path, 4);
     }
-    if sh_geometry(styles, values, nodes, attrs, text, target, vw, vh, 16, path) == 0 {
-        return -1;
-    }
-    sd_attr(nodes, attrs, text, target, sn_transform(), 0, transform);
-    if ((transform).len() as i32) == 0 {
-        sv_matrix(m, 65536, 0, 0, 65536, 0, 0);
-    } else if sv_transform(&(transform)[..], m) == 0 {
-        return -1;
+    if st_drawn(path) == 0 {
+        let href: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let transform: &mut Vec<u8> = &mut Vec::<u8>::new();
+        sf_href(nodes, attrs, text, along, href);
+        target = st_by_id(nodes, attrs, text, href);
+        if target < 0 {
+            return -1;
+        }
+        // Any other element has no geometry, so no length: in error.
+        if sh_geometry(styles, values, nodes, attrs, text, target, vw, vh, 4, path) == 0 {
+            return -1;
+        }
+        sd_attr(nodes, attrs, text, target, sn_transform(), 0, transform);
+        if ((transform).len() as i32) > 0 {
+            if sv_transform(&(transform)[..], m) == 0 {
+                return -1;
+            }
+        }
     }
     let length: i32 = ag_table(path, m, table);
+    let side: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let offset: &mut Vec<u8> = &mut Vec::<u8>::new();
     if length <= 0 {
         return -1;
     }
@@ -906,13 +938,55 @@ pub(crate) fn st_path_table(nodes: &mut crate::port::Cells, attrs: &mut crate::p
         ag_reverse(table, length);
     }
     sd_attr(nodes, attrs, text, along, sn_start_offset(), 0, offset);
-    let so: i32 = sv_length(&(offset)[..], length, 0);
+    let mut so: i32 = sv_length(&(offset)[..], length, 0);
     if so == vp_error() {
-        crate::port::cells_push(info, 0);
-    } else {
-        crate::port::cells_push(info, vp_div(so as i64, 16 as i64));
+        so = 0;
     }
+    // pathLength scales a length, not a percentage (SVG 2 9.2).
+    if (target >= 0) && (st_percent(offset) == 0) {
+        let scale: &mut Vec<u8> = &mut Vec::<u8>::new();
+        if sd_attr(nodes, attrs, text, target, sn_path_length(), 0, scale) == 1 {
+            let author: i32 = sv_length(&(scale)[..], -1, -1);
+            if (author > 0) && (author != vp_error()) {
+                so = vp_div((so as i64) * (length as i64), author as i64);
+            }
+        }
+    }
+    crate::port::cells_push(info, vp_div(so as i64, 16 as i64));
+    crate::port::cells_push(info, ag_closed(path));
+    crate::port::cells_push(info, vp_div(ag_end(table, 0) as i64, 16 as i64));
+    crate::port::cells_push(info, vp_div(ag_end(table, 1) as i64, 16 as i64));
     return length;
+}
+pub fn st_on_path(mid: i32, length: i32, closed: i32, so: i32, anchor: i32, rtl: i32) -> i32 {
+    // Where midpoint `mid` (1/1024 px along) draws, or -1 when it is
+    // off the path. On one closed subpath the range is text-anchor's
+    // about startOffset `so` and the text wraps once round.
+    if closed == 0 {
+        if (mid < 0) || (mid > length) {
+            return -1;
+        }
+        return mid;
+    }
+    let rel: i32 = mid - so;
+    let mut lo: i32 = 0;
+    let mut hi: i32 = length;
+    if anchor == 1 {
+        lo = 0 - (length / 2);
+        hi = length / 2;
+    }
+    if ((anchor == 2) && (rtl == 0)) || ((anchor == 0) && (rtl == 1)) {
+        lo = 0 - length;
+        hi = 0;
+    }
+    if (rel < lo) || (rel > hi) {
+        return -1;
+    }
+    let mut at: i32 = mid % length;
+    if at < 0 {
+        at += length;
+    }
+    return at;
 }
 pub(crate) fn st_render(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, offsets: &mut crate::port::Cells, computed: &mut crate::port::Cells, cps: &mut crate::port::Cells, glyphs: &mut crate::port::Cells, faces: &[&[u8]], vw: i32, vh: i32, mut tape: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 0;
@@ -1125,8 +1199,26 @@ pub fn st_layout_mode(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
     let mut x: i32 = 0;
     let mut y: i32 = 0;
     let mut line_origin: i32 = 0;
+    let tpaths: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut tp_el: i32 = -1;
+    let mut tp_len: i32 = -1;
+    let tp_table: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tp_info: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut tp_pen: i32 = 0;
+    let mut tp_y0: i32 = 0;
+    let mut prev_path: i32 = -1;
     if st_content(nodes, attrs, text, styles, values, root, parent, vw, vh, offsets, computed, cps, who, positions) == 0 {
         return 0;
+    }
+    // Each character's textPath; on a path `y` is ignored (SVG 2 11.5 step 3).
+    let mut pc0: i32 = 0;
+    while pc0 < crate::port::cells_len(who) {
+        let own_path: i32 = st_text_path_of(nodes, text, offsets, root, crate::port::cells_at(who, pc0));
+        crate::port::cells_push(tpaths, own_path);
+        if own_path >= 0 {
+            crate::port::cells_set(positions, (pc0 * 5) + 1, vp_error());
+        }
+        pc0 += 1;
     }
     if silhouette == 1 {
         let mut style_at: i32 = 0;
@@ -1180,7 +1272,7 @@ pub fn st_layout_mode(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
             let mut cluster_origin: i32 = 0;
             let mut minimum: i32 = 134217728;
             let mut maximum: i32 = -134217728;
-            while (end < crate::port::cells_len(cps)) && ((crate::port::cells_at(cps, end) != 10) && (st_chunk(positions, end) == 0)) {
+            while (end < crate::port::cells_len(cps)) && ((crate::port::cells_at(cps, end) != 10) && ((st_chunk(positions, end) == 0) && (crate::port::cells_at(tpaths, end) == crate::port::cells_at(tpaths, end - 1)))) {
                 end += 1;
             }
             while c < end {
@@ -1320,23 +1412,50 @@ pub fn st_layout_mode(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
                     maximum += lengthened;
                 }
             }
-            if crate::port::cells_at(positions, start * 5) != vp_error() {
-                x = vp_div(crate::port::cells_at(positions, start * 5) as i64, 16 as i64);
-                line_origin = x;
+            let path_here: i32 = crate::port::cells_at(tpaths, start);
+            let mut after: i32 = 0;
+            let mut u0: i32 = tp_pen;
+            // Text after a textPath goes on from the path's end (step 8).
+            if (path_here < 0) && ((prev_path >= 0) && (tp_len >= 0)) {
+                if (crate::port::cells_at(positions, start * 5) == vp_error()) && (crate::port::cells_at(positions, (start * 5) + 1) == vp_error()) {
+                    x = crate::port::cells_at(tp_info, 2);
+                    y = crate::port::cells_at(tp_info, 3);
+                    line_origin = x;
+                    after = 1;
+                }
             }
-            if crate::port::cells_at(positions, (start * 5) + 1) != vp_error() {
-                y = vp_div(crate::port::cells_at(positions, (start * 5) + 1) as i64, 16 as i64);
+            if path_here >= 0 {
+                if path_here != tp_el {
+                    tp_el = path_here;
+                    tp_pen = 0;
+                    u0 = 0;
+                    tp_y0 = y;
+                    tp_len = st_path_table(nodes, attrs, text, styles, values, path_here, vw, vh, tp_table, tp_info);
+                }
+                // On a path `x` is a distance along it from startOffset.
+                if crate::port::cells_at(positions, start * 5) != vp_error() {
+                    u0 = vp_div(crate::port::cells_at(positions, start * 5) as i64, 16 as i64);
+                }
+            } else {
+                if crate::port::cells_at(positions, start * 5) != vp_error() {
+                    x = vp_div(crate::port::cells_at(positions, start * 5) as i64, 16 as i64);
+                    line_origin = x;
+                }
+                if crate::port::cells_at(positions, (start * 5) + 1) != vp_error() {
+                    y = vp_div(crate::port::cells_at(positions, (start * 5) + 1) as i64, 16 as i64);
+                }
             }
+            prev_path = path_here;
             st_style(offsets, computed, crate::port::cells_at(who, start), paint);
             let mut anchor: i32 = 0;
             let initial: i32 = vp_div(crate::port::cells_at(positions, (start * 5) + 2) as i64, 16 as i64);
-            let mut tp_el: i32 = -1;
-            let mut tp_len: i32 = -1;
-            let mut tp_left: i32 = 0;
-            let tp_table: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            let tp_info: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut run_at: i32 = -1;
             if maximum >= minimum {
-                anchor = st_anchor_bounds(crate::port::cells_at(paint, 37), crate::port::cells_at(paint, 38), initial, minimum, maximum);
+                if after == 1 {
+                    anchor = st_anchor_bounds(0, 0, initial, minimum, maximum);
+                } else {
+                    anchor = st_anchor_bounds(crate::port::cells_at(paint, 37), crate::port::cells_at(paint, 38), initial, minimum, maximum);
+                }
             }
             g = 0;
             while g < sh_buffer_len(buf) {
@@ -1364,31 +1483,16 @@ pub fn st_layout_mode(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
                     let mut py: i32 = (y + baseline + crate::port::cells_at(gy, g)) - raise;
                     let mut angle: i32 = crate::port::cells_at(positions, (character * 5) + 4);
                     let mut shown: i32 = 1;
-                    let along: i32 = st_text_path_of(nodes, text, offsets, root, crate::port::cells_at(who, character));
-                    if along >= 0 {
-                        if along != tp_el {
-                            let mut q: i32 = 0;
-                            tp_el = along;
-                            tp_len = st_path_table(nodes, attrs, text, styles, values, along, vw, vh, tp_table, tp_info);
-                            tp_left = 134217728;
-                            while q < sh_buffer_len(buf) {
-                                if st_text_path_of(nodes, text, offsets, root, crate::port::cells_at(who, start + sh_cluster_at(buf, q))) == along {
-                                    let left: i32 = crate::port::cells_at(gx, q) - sh_x_offset_at(buf, q);
-                                    if left < tp_left {
-                                        tp_left = left;
-                                    }
-                                }
-                                q += 1;
-                            }
-                        }
+                    if path_here >= 0 {
                         if tp_len < 0 {
                             shown = 0;
                         } else {
                             let advance8: i32 = sh_advance_at(buf, g) * 8;
-                            let mid: i32 = ((((anchor + crate::port::cells_at(gx, g)) - tp_left) + crate::port::cells_at(tp_info, 0)) * 16) + advance8;
-                            let off: i32 = (py - y) * 16;
+                            let so: i32 = crate::port::cells_at(tp_info, 0) * 16;
+                            let mid: i32 = st_on_path(((u0 + anchor + crate::port::cells_at(gx, g) + crate::port::cells_at(tp_info, 0)) * 16) + advance8, tp_len, crate::port::cells_at(tp_info, 1), so, crate::port::cells_at(paint, 37), crate::port::cells_at(paint, 38));
+                            let off: i32 = (py - tp_y0) * 16;
                             let at: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                            if ag_at(tp_table, mid, at) == 0 {
+                            if (mid < 0) || (ag_at(tp_table, mid, at) == 0) {
                                 shown = 0;
                             } else {
                                 let dx: i32 = crate::port::cells_at(at, 2);
@@ -1404,7 +1508,11 @@ pub fn st_layout_mode(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
                             }
                         }
                     }
+                    if shown == 0 {
+                        run_at = -1;
+                    }
                     if shown == 1 {
+                        let limit: i32 = start + pa_span(buf, g, crate::port::cells_len(chunk));
                         crate::port::cells_push(glyphs, key);
                         crate::port::cells_push(glyphs, size);
                         crate::port::cells_push(glyphs, px);
@@ -1412,13 +1520,33 @@ pub fn st_layout_mode(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
                         crate::port::cells_push(glyphs, angle);
                         crate::port::cells_push(glyphs, crate::port::cells_at(who, character));
                         crate::port::cells_push(glyphs, sh_advance_at(buf, g));
-                        crate::port::cells_push(glyphs, character);
-                        let chunk_characters: i32 = crate::port::cells_len(chunk);
-                        crate::port::cells_push(glyphs, start + pa_span(buf, g, chunk_characters));
+                        // B28 (D1711): each glyph on a path is turned on its own, so a
+                        // run of them drawn together carries its characters as ONE
+                        // ActualText on its first glyph (the rest carry none): text
+                        // extraction reads the run in order, not glyph by rotated glyph.
+                        if (path_here < 0) || (run_at < 0) {
+                            if path_here >= 0 {
+                                run_at = crate::port::cells_len(glyphs);
+                            }
+                            crate::port::cells_push(glyphs, character);
+                            crate::port::cells_push(glyphs, limit);
+                        } else {
+                            if character < crate::port::cells_at(glyphs, run_at) {
+                                crate::port::cells_set(glyphs, run_at, character);
+                            }
+                            if limit > crate::port::cells_at(glyphs, run_at + 1) {
+                                crate::port::cells_set(glyphs, run_at + 1, limit);
+                            }
+                            crate::port::cells_push(glyphs, limit);
+                            crate::port::cells_push(glyphs, limit);
+                        }
                         crate::port::cells_push(glyphs, crate::port::cells_at(scales, g));
                     }
                 }
                 g += 1;
+            }
+            if path_here >= 0 {
+                tp_pen = u0 + anchor + width;
             }
             x += width;
             y += shift;

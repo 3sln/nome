@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>SVG text on a path</title>
+<style>
+@page { size: 360px 300px; margin: 10px }
+body { margin: 0; font: 14px sans-serif }
+svg { display: block }
+</style></head><body>
+<svg width="340" height="280" font-family="sans-serif" role="img" aria-label="Text set along curves">
+<path id="arch" d="M 20 200 C 60 20 280 20 320 200" fill="none" stroke="#bbb"/>
+<text font-size="20" fill="#000080"><textPath href="#arch" startOffset="50%" text-anchor="middle">Along the curve, centred</textPath></text>
+<circle id="ring" cx="170" cy="190" r="60" fill="none" stroke="#bbb"/>
+<text font-size="13" fill="#803010"><textPath href="#ring" side="right">inside a circle, reading round it</textPath></text>
+<text font-size="12" x="20" y="268">Before <textPath path="M 120 260 Q 200 230 280 260" fill="#006030">a quadratic</textPath> and after</text>
+</svg>
+</body></html>

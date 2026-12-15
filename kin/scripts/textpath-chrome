@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""B28 (D1711): Chrome's glyph positions for SVG text on a path.
+
+A REPORT, not a gate: it regenerates `test/engine/textpath-chrome.json`, the
+reference `bb engine`'s "svg b28" rows compare nome's glyph origins against.
+Each case is an SVG body drawn in a 300px inline <svg> in Arimo (nome's
+bundled face, given to Chrome by @font-face from host/go/resources/fonts so
+both lay out the same advances). In headless Chrome every character's
+SVGTextContentElement.getStartPositionOfChar and getRotationOfChar is read;
+a character Chrome does not draw (getExtentOfChar zero wide) is left out, so
+the list is the drawn glyphs in character order -- what nome's PDF draws.
+
+    kin/scripts/textpath-chrome            print the reference
+    kin/scripts/textpath-chrome --write    rewrite test/engine/textpath-chrome.json
+
+The cases are the file's own (`cases`: name and SVG); only `chrome` and each
+case's `glyphs` are rewritten. Chrome is not the oracle (where Chrome departs
+from SVG 2 -- text wrapping a closed path, basic shapes, `rotate` about the
+glyph's middle -- the engine rows derive their values from the spec instead,
+and those cases are not here).
+"""
+import html, json, os, subprocess, sys, tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "test/engine/textpath-chrome.json"
+FONT = ROOT / "host/go/resources/fonts/Arimo-Regular.ttf"
+CHROME = next((c for c in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                           "/usr/bin/google-chrome", "/usr/bin/chromium") if os.path.exists(c)), None)
+SCRIPT = """<pre id="out"></pre><script>
+document.fonts.load('20px Arimo').then(function(){ setTimeout(function(){
+var res=[];document.querySelectorAll('svg.case').forEach(function(s){var r=[];s.querySelectorAll('text').forEach(function(t){
+for(var i=0;i<t.getNumberOfChars();i++){var p=t.getStartPositionOfChar(i),q=t.getRotationOfChar(i),x=t.getExtentOfChar(i);
+if(x.width>0)r.push([+p.x.toFixed(3),+p.y.toFixed(3),+q.toFixed(3)]);}});res.push(r);});
+document.getElementById('out').textContent=JSON.stringify(res);},100);});
+</script>"""
+
+
+def main():
+    if CHROME is None:
+        sys.exit("textpath-chrome: no Chrome")
+    data = json.loads(DATA.read_text())
+    # One HTML document holds every case, so each case's ids are its own.
+    body = "".join('<svg class="case" width="300" height="300" xmlns="http://www.w3.org/2000/svg" font-family="Arimo">%s</svg>'
+                   % c["svg"].replace("id='", "id='k%d" % i).replace("href='#", "href='#k%d" % i)
+                   for i, c in enumerate(data["cases"]))
+    doc = ('<!doctype html><html><head><style>@font-face{font-family:Arimo;src:url(%s)}body{margin:0}svg{display:block}</style>'
+           '</head><body>%s%s</body></html>' % (FONT.as_uri(), body, SCRIPT))
+    with tempfile.TemporaryDirectory(prefix="nome-textpath-") as work:
+        page = Path(work) / "p.html"
+        page.write_text(doc)
+        out = subprocess.run([CHROME, "--headless", "--disable-features=MacAppCodeSignClone", "--disable-gpu", "--no-sandbox",
+                              "--allow-file-access-from-files", "--virtual-time-budget=5000", "--user-data-dir=" + work + "/u",
+                              "--dump-dom", page.as_uri()], capture_output=True, text=True, timeout=120).stdout
+        version = subprocess.run([CHROME, "--version"], capture_output=True, text=True).stdout.strip()
+    start = out.index('<pre id="out">') + len('<pre id="out">')
+    found = json.loads(html.unescape(out[start:out.index("</pre>", start)]))
+    data["chrome"] = version
+    for case, glyphs in zip(data["cases"], found):
+        case["glyphs"] = glyphs
+    text = json.dumps(data, indent=1, ensure_ascii=False) + "\n"
+    if "--write" in sys.argv:
+        DATA.write_text(text)
+    else:
+        sys.stdout.write(text)
+
+
+main()

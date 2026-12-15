@@ -848,32 +848,63 @@ internal static class Svgtext {
         }
         return -1;
     }
+    internal static int StDrawn(Port.Cells path) {
+        // Does a path tape draw anything (a segment after its move)?
+        int at = 0;
+        while ((at + 1) < Port.CellsLen(path)) {
+            if (Port.CellsAt(path, at) > 1) {
+                return 1;
+            }
+            at = at + 2 + Port.CellsAt(path, at + 1);
+        }
+        return 0;
+    }
+    internal static int StPercent(Port.Bytes raw) {
+        int end = Port.BytesLen(raw);
+        while ((end > 0) && (Svgdata.SdWhite(Port.BlobU8(Port.BytesBlob(raw), end - 1)) == 1)) {
+            end -= 1;
+        }
+        if ((end > 0) && (Port.BlobU8(Port.BytesBlob(raw), end - 1) == 37)) {
+            return 1;
+        }
+        return 0;
+    }
     internal static int StPathTable(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int along, int vw, int vh, Port.Cells table, Port.Cells info) {
-        // The chord table of textPath `along`'s path: answers its length,
-        // -1 without one; `info` gets startOffset (LU).
+        // The piece table of textPath `along`'s path: answers its length,
+        // -1 without one; `info` gets startOffset (LU), 1 for one closed
+        // subpath, and the path's end point (LU).
         Port.CellsDrop(info, 0);
         Port.CellsDrop(table, 0);
-        Port.Bytes href = Port.NewBytes();
+        Port.Bytes inline = Port.NewBytes();
         Port.Cells path = Port.NewCells();
         Port.Cells m = Port.NewCells();
-        Port.Bytes transform = Port.NewBytes();
-        Port.Bytes side = Port.NewBytes();
-        Port.Bytes offset = Port.NewBytes();
-        Svgref.SfHref(nodes, attrs, text, along, href);
-        int target = StById(nodes, attrs, text, href);
-        if (target < 0) {
-            return -1;
+        int target = -1;
+        Svgparse.SvMatrix(m, 65536, 0, 0, 65536, 0, 0);
+        if (Svgdata.SdAttr(nodes, attrs, text, along, Svgdata.SnPath(), 0, inline) == 1) {
+            Svgpath.SpPrefix(Port.BytesBlob(inline), path, 4);
         }
-        if (Svgshape.ShGeometry(styles, values, nodes, attrs, text, target, vw, vh, 16, path) == 0) {
-            return -1;
-        }
-        Svgdata.SdAttr(nodes, attrs, text, target, Svgdata.SnTransform(), 0, transform);
-        if (Port.BytesLen(transform) == 0) {
-            Svgparse.SvMatrix(m, 65536, 0, 0, 65536, 0, 0);
-        } else if (Svgparse.SvTransform(Port.BytesBlob(transform), m) == 0) {
-            return -1;
+        if (StDrawn(path) == 0) {
+            Port.Bytes href = Port.NewBytes();
+            Port.Bytes transform = Port.NewBytes();
+            Svgref.SfHref(nodes, attrs, text, along, href);
+            target = StById(nodes, attrs, text, href);
+            if (target < 0) {
+                return -1;
+            }
+            // Any other element has no geometry, so no length: in error.
+            if (Svgshape.ShGeometry(styles, values, nodes, attrs, text, target, vw, vh, 4, path) == 0) {
+                return -1;
+            }
+            Svgdata.SdAttr(nodes, attrs, text, target, Svgdata.SnTransform(), 0, transform);
+            if (Port.BytesLen(transform) > 0) {
+                if (Svgparse.SvTransform(Port.BytesBlob(transform), m) == 0) {
+                    return -1;
+                }
+            }
         }
         int length = Svgalong.AgTable(path, m, table);
+        Port.Bytes side = Port.NewBytes();
+        Port.Bytes offset = Port.NewBytes();
         if (length <= 0) {
             return -1;
         }
@@ -884,11 +915,53 @@ internal static class Svgtext {
         Svgdata.SdAttr(nodes, attrs, text, along, Svgdata.SnStartOffset(), 0, offset);
         int so = Svgparse.SvLength(Port.BytesBlob(offset), length, 0);
         if (so == Vectorpath.VpError()) {
-            Port.CellsPush(info, 0);
-        } else {
-            Port.CellsPush(info, Vectorpath.VpDiv((long) so, (long) 16));
+            so = 0;
         }
+        // pathLength scales a length, not a percentage (SVG 2 9.2).
+        if ((target >= 0) && (StPercent(offset) == 0)) {
+            Port.Bytes scale = Port.NewBytes();
+            if (Svgdata.SdAttr(nodes, attrs, text, target, Svgdata.SnPathLength(), 0, scale) == 1) {
+                int author = Svgparse.SvLength(Port.BytesBlob(scale), -1, -1);
+                if ((author > 0) && (author != Vectorpath.VpError())) {
+                    so = Vectorpath.VpDiv(((long) so) * ((long) length), (long) author);
+                }
+            }
+        }
+        Port.CellsPush(info, Vectorpath.VpDiv((long) so, (long) 16));
+        Port.CellsPush(info, Svgalong.AgClosed(path));
+        Port.CellsPush(info, Vectorpath.VpDiv((long) Svgalong.AgEnd(table, 0), (long) 16));
+        Port.CellsPush(info, Vectorpath.VpDiv((long) Svgalong.AgEnd(table, 1), (long) 16));
         return length;
+    }
+    public static int StOnPath(int mid, int length, int closed, int so, int anchor, int rtl) {
+        // Where midpoint `mid` (1/1024 px along) draws, or -1 when it is
+        // off the path. On one closed subpath the range is text-anchor's
+        // about startOffset `so` and the text wraps once round.
+        if (closed == 0) {
+            if ((mid < 0) || (mid > length)) {
+                return -1;
+            }
+            return mid;
+        }
+        int rel = mid - so;
+        int lo = 0;
+        int hi = length;
+        if (anchor == 1) {
+            lo = 0 - (length / 2);
+            hi = length / 2;
+        }
+        if (((anchor == 2) && (rtl == 0)) || ((anchor == 0) && (rtl == 1))) {
+            lo = 0 - length;
+            hi = 0;
+        }
+        if ((rel < lo) || (rel > hi)) {
+            return -1;
+        }
+        int at = mid % length;
+        if (at < 0) {
+            at += length;
+        }
+        return at;
     }
     internal static int StRender(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells offsets, Port.Cells computed, Port.Cells cps, Port.Cells glyphs, byte[][] faces, int vw, int vh, Port.Cells tape) {
         int at = 0;
@@ -1101,8 +1174,26 @@ internal static class Svgtext {
         int x = 0;
         int y = 0;
         int lineOrigin = 0;
+        Port.Cells tpaths = Port.NewCells();
+        int tpEl = -1;
+        int tpLen = -1;
+        Port.Cells tpTable = Port.NewCells();
+        Port.Cells tpInfo = Port.NewCells();
+        int tpPen = 0;
+        int tpY0 = 0;
+        int prevPath = -1;
         if (StContent(nodes, attrs, text, styles, values, root, parent, vw, vh, offsets, computed, cps, who, positions) == 0) {
             return 0;
+        }
+        // Each character's textPath; on a path `y` is ignored (SVG 2 11.5 step 3).
+        int pc0 = 0;
+        while (pc0 < Port.CellsLen(who)) {
+            int ownPath = StTextPathOf(nodes, text, offsets, root, Port.CellsAt(who, pc0));
+            Port.CellsPush(tpaths, ownPath);
+            if (ownPath >= 0) {
+                Port.CellsSet(positions, (pc0 * 5) + 1, Vectorpath.VpError());
+            }
+            pc0 += 1;
         }
         if (silhouette == 1) {
             int styleAt = 0;
@@ -1156,7 +1247,7 @@ internal static class Svgtext {
                 int clusterOrigin = 0;
                 int minimum = 134217728;
                 int maximum = -134217728;
-                while ((end < Port.CellsLen(cps)) && ((Port.CellsAt(cps, end) != 10) && (StChunk(positions, end) == 0))) {
+                while ((end < Port.CellsLen(cps)) && ((Port.CellsAt(cps, end) != 10) && ((StChunk(positions, end) == 0) && (Port.CellsAt(tpaths, end) == Port.CellsAt(tpaths, end - 1))))) {
                     end += 1;
                 }
                 while (c < end) {
@@ -1296,23 +1387,50 @@ internal static class Svgtext {
                         maximum += lengthened;
                     }
                 }
-                if (Port.CellsAt(positions, start * 5) != Vectorpath.VpError()) {
-                    x = Vectorpath.VpDiv((long) Port.CellsAt(positions, start * 5), (long) 16);
-                    lineOrigin = x;
+                int pathHere = Port.CellsAt(tpaths, start);
+                int after = 0;
+                int u0 = tpPen;
+                // Text after a textPath goes on from the path's end (step 8).
+                if ((pathHere < 0) && ((prevPath >= 0) && (tpLen >= 0))) {
+                    if ((Port.CellsAt(positions, start * 5) == Vectorpath.VpError()) && (Port.CellsAt(positions, (start * 5) + 1) == Vectorpath.VpError())) {
+                        x = Port.CellsAt(tpInfo, 2);
+                        y = Port.CellsAt(tpInfo, 3);
+                        lineOrigin = x;
+                        after = 1;
+                    }
                 }
-                if (Port.CellsAt(positions, (start * 5) + 1) != Vectorpath.VpError()) {
-                    y = Vectorpath.VpDiv((long) Port.CellsAt(positions, (start * 5) + 1), (long) 16);
+                if (pathHere >= 0) {
+                    if (pathHere != tpEl) {
+                        tpEl = pathHere;
+                        tpPen = 0;
+                        u0 = 0;
+                        tpY0 = y;
+                        tpLen = StPathTable(nodes, attrs, text, styles, values, pathHere, vw, vh, tpTable, tpInfo);
+                    }
+                    // On a path `x` is a distance along it from startOffset.
+                    if (Port.CellsAt(positions, start * 5) != Vectorpath.VpError()) {
+                        u0 = Vectorpath.VpDiv((long) Port.CellsAt(positions, start * 5), (long) 16);
+                    }
+                } else {
+                    if (Port.CellsAt(positions, start * 5) != Vectorpath.VpError()) {
+                        x = Vectorpath.VpDiv((long) Port.CellsAt(positions, start * 5), (long) 16);
+                        lineOrigin = x;
+                    }
+                    if (Port.CellsAt(positions, (start * 5) + 1) != Vectorpath.VpError()) {
+                        y = Vectorpath.VpDiv((long) Port.CellsAt(positions, (start * 5) + 1), (long) 16);
+                    }
                 }
+                prevPath = pathHere;
                 StStyle(offsets, computed, Port.CellsAt(who, start), paint);
                 int anchor = 0;
                 int initial = Vectorpath.VpDiv((long) Port.CellsAt(positions, (start * 5) + 2), (long) 16);
-                int tpEl = -1;
-                int tpLen = -1;
-                int tpLeft = 0;
-                Port.Cells tpTable = Port.NewCells();
-                Port.Cells tpInfo = Port.NewCells();
+                int runAt = -1;
                 if (maximum >= minimum) {
-                    anchor = StAnchorBounds(Port.CellsAt(paint, 37), Port.CellsAt(paint, 38), initial, minimum, maximum);
+                    if (after == 1) {
+                        anchor = StAnchorBounds(0, 0, initial, minimum, maximum);
+                    } else {
+                        anchor = StAnchorBounds(Port.CellsAt(paint, 37), Port.CellsAt(paint, 38), initial, minimum, maximum);
+                    }
                 }
                 g = 0;
                 while (g < Shape.ShBufferLen(buf)) {
@@ -1340,31 +1458,16 @@ internal static class Svgtext {
                         int py = (y + baseline + Port.CellsAt(gy, g)) - raise;
                         int angle = Port.CellsAt(positions, (character * 5) + 4);
                         int shown = 1;
-                        int along = StTextPathOf(nodes, text, offsets, root, Port.CellsAt(who, character));
-                        if (along >= 0) {
-                            if (along != tpEl) {
-                                int q = 0;
-                                tpEl = along;
-                                tpLen = StPathTable(nodes, attrs, text, styles, values, along, vw, vh, tpTable, tpInfo);
-                                tpLeft = 134217728;
-                                while (q < Shape.ShBufferLen(buf)) {
-                                    if (StTextPathOf(nodes, text, offsets, root, Port.CellsAt(who, start + Shape.ShClusterAt(buf, q))) == along) {
-                                        int left = Port.CellsAt(gx, q) - Shape.ShXOffsetAt(buf, q);
-                                        if (left < tpLeft) {
-                                            tpLeft = left;
-                                        }
-                                    }
-                                    q += 1;
-                                }
-                            }
+                        if (pathHere >= 0) {
                             if (tpLen < 0) {
                                 shown = 0;
                             } else {
                                 int advance8 = Shape.ShAdvanceAt(buf, g) * 8;
-                                int mid = ((((anchor + Port.CellsAt(gx, g)) - tpLeft) + Port.CellsAt(tpInfo, 0)) * 16) + advance8;
-                                int off = (py - y) * 16;
+                                int so = Port.CellsAt(tpInfo, 0) * 16;
+                                int mid = StOnPath(((u0 + anchor + Port.CellsAt(gx, g) + Port.CellsAt(tpInfo, 0)) * 16) + advance8, tpLen, Port.CellsAt(tpInfo, 1), so, Port.CellsAt(paint, 37), Port.CellsAt(paint, 38));
+                                int off = (py - tpY0) * 16;
                                 Port.Cells at = Port.NewCells();
-                                if (Svgalong.AgAt(tpTable, mid, at) == 0) {
+                                if ((mid < 0) || (Svgalong.AgAt(tpTable, mid, at) == 0)) {
                                     shown = 0;
                                 } else {
                                     int dx = Port.CellsAt(at, 2);
@@ -1380,7 +1483,11 @@ internal static class Svgtext {
                                 }
                             }
                         }
+                        if (shown == 0) {
+                            runAt = -1;
+                        }
                         if (shown == 1) {
+                            int limit = start + Para.PaSpan(buf, g, Port.CellsLen(chunk));
                             Port.CellsPush(glyphs, key);
                             Port.CellsPush(glyphs, size);
                             Port.CellsPush(glyphs, px);
@@ -1388,13 +1495,33 @@ internal static class Svgtext {
                             Port.CellsPush(glyphs, angle);
                             Port.CellsPush(glyphs, Port.CellsAt(who, character));
                             Port.CellsPush(glyphs, Shape.ShAdvanceAt(buf, g));
-                            Port.CellsPush(glyphs, character);
-                            int chunkCharacters = Port.CellsLen(chunk);
-                            Port.CellsPush(glyphs, start + Para.PaSpan(buf, g, chunkCharacters));
+                            // B28 (D1711): each glyph on a path is turned on its own, so a
+                            // run of them drawn together carries its characters as ONE
+                            // ActualText on its first glyph (the rest carry none): text
+                            // extraction reads the run in order, not glyph by rotated glyph.
+                            if ((pathHere < 0) || (runAt < 0)) {
+                                if (pathHere >= 0) {
+                                    runAt = Port.CellsLen(glyphs);
+                                }
+                                Port.CellsPush(glyphs, character);
+                                Port.CellsPush(glyphs, limit);
+                            } else {
+                                if (character < Port.CellsAt(glyphs, runAt)) {
+                                    Port.CellsSet(glyphs, runAt, character);
+                                }
+                                if (limit > Port.CellsAt(glyphs, runAt + 1)) {
+                                    Port.CellsSet(glyphs, runAt + 1, limit);
+                                }
+                                Port.CellsPush(glyphs, limit);
+                                Port.CellsPush(glyphs, limit);
+                            }
                             Port.CellsPush(glyphs, Port.CellsAt(scales, g));
                         }
                     }
                     g += 1;
+                }
+                if (pathHere >= 0) {
+                    tpPen = u0 + anchor + width;
                 }
                 x += width;
                 y += shift;

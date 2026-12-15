@@ -848,32 +848,63 @@ final class Svgtext {
         }
         return -1;
     }
+    public static int stDrawn(Port.Cells path) {
+        // Does a path tape draw anything (a segment after its move)?
+        int at = 0;
+        while ((at + 1) < Port.cellsLen(path)) {
+            if (Port.cellsAt(path, at) > 1) {
+                return 1;
+            }
+            at = at + 2 + Port.cellsAt(path, at + 1);
+        }
+        return 0;
+    }
+    public static int stPercent(Port.Bytes raw) {
+        int end = Port.bytesLen(raw);
+        while ((end > 0) && (Svgdata.sdWhite(Port.blobU8(Port.bytesBlob(raw), end - 1)) == 1)) {
+            end -= 1;
+        }
+        if ((end > 0) && (Port.blobU8(Port.bytesBlob(raw), end - 1) == 37)) {
+            return 1;
+        }
+        return 0;
+    }
     public static int stPathTable(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int along, int vw, int vh, Port.Cells table, Port.Cells info) {
-        // The chord table of textPath `along`'s path: answers its length,
-        // -1 without one; `info` gets startOffset (LU).
+        // The piece table of textPath `along`'s path: answers its length,
+        // -1 without one; `info` gets startOffset (LU), 1 for one closed
+        // subpath, and the path's end point (LU).
         Port.cellsDrop(info, 0);
         Port.cellsDrop(table, 0);
-        Port.Bytes href = Port.newBytes();
+        Port.Bytes inline = Port.newBytes();
         Port.Cells path = Port.newCells();
         Port.Cells m = Port.newCells();
-        Port.Bytes transform = Port.newBytes();
-        Port.Bytes side = Port.newBytes();
-        Port.Bytes offset = Port.newBytes();
-        Svgref.sfHref(nodes, attrs, text, along, href);
-        int target = stById(nodes, attrs, text, href);
-        if (target < 0) {
-            return -1;
+        int target = -1;
+        Svgparse.svMatrix(m, 65536, 0, 0, 65536, 0, 0);
+        if (Svgdata.sdAttr(nodes, attrs, text, along, Svgdata.snPath(), 0, inline) == 1) {
+            Svgpath.spPrefix(Port.bytesBlob(inline), path, 4);
         }
-        if (Svgshape.shGeometry(styles, values, nodes, attrs, text, target, vw, vh, 16, path) == 0) {
-            return -1;
-        }
-        Svgdata.sdAttr(nodes, attrs, text, target, Svgdata.snTransform(), 0, transform);
-        if (Port.bytesLen(transform) == 0) {
-            Svgparse.svMatrix(m, 65536, 0, 0, 65536, 0, 0);
-        } else if (Svgparse.svTransform(Port.bytesBlob(transform), m) == 0) {
-            return -1;
+        if (stDrawn(path) == 0) {
+            Port.Bytes href = Port.newBytes();
+            Port.Bytes transform = Port.newBytes();
+            Svgref.sfHref(nodes, attrs, text, along, href);
+            target = stById(nodes, attrs, text, href);
+            if (target < 0) {
+                return -1;
+            }
+            // Any other element has no geometry, so no length: in error.
+            if (Svgshape.shGeometry(styles, values, nodes, attrs, text, target, vw, vh, 4, path) == 0) {
+                return -1;
+            }
+            Svgdata.sdAttr(nodes, attrs, text, target, Svgdata.snTransform(), 0, transform);
+            if (Port.bytesLen(transform) > 0) {
+                if (Svgparse.svTransform(Port.bytesBlob(transform), m) == 0) {
+                    return -1;
+                }
+            }
         }
         int length = Svgalong.agTable(path, m, table);
+        Port.Bytes side = Port.newBytes();
+        Port.Bytes offset = Port.newBytes();
         if (length <= 0) {
             return -1;
         }
@@ -884,11 +915,53 @@ final class Svgtext {
         Svgdata.sdAttr(nodes, attrs, text, along, Svgdata.snStartOffset(), 0, offset);
         int so = Svgparse.svLength(Port.bytesBlob(offset), length, 0);
         if (so == Vectorpath.vpError()) {
-            Port.cellsPush(info, 0);
-        } else {
-            Port.cellsPush(info, Vectorpath.vpDiv((long) so, (long) 16));
+            so = 0;
         }
+        // pathLength scales a length, not a percentage (SVG 2 9.2).
+        if ((target >= 0) && (stPercent(offset) == 0)) {
+            Port.Bytes scale = Port.newBytes();
+            if (Svgdata.sdAttr(nodes, attrs, text, target, Svgdata.snPathLength(), 0, scale) == 1) {
+                int author = Svgparse.svLength(Port.bytesBlob(scale), -1, -1);
+                if ((author > 0) && (author != Vectorpath.vpError())) {
+                    so = Vectorpath.vpDiv(((long) so) * ((long) length), (long) author);
+                }
+            }
+        }
+        Port.cellsPush(info, Vectorpath.vpDiv((long) so, (long) 16));
+        Port.cellsPush(info, Svgalong.agClosed(path));
+        Port.cellsPush(info, Vectorpath.vpDiv((long) Svgalong.agEnd(table, 0), (long) 16));
+        Port.cellsPush(info, Vectorpath.vpDiv((long) Svgalong.agEnd(table, 1), (long) 16));
         return length;
+    }
+    public static int stOnPath(int mid, int length, int closed, int so, int anchor, int rtl) {
+        // Where midpoint `mid` (1/1024 px along) draws, or -1 when it is
+        // off the path. On one closed subpath the range is text-anchor's
+        // about startOffset `so` and the text wraps once round.
+        if (closed == 0) {
+            if ((mid < 0) || (mid > length)) {
+                return -1;
+            }
+            return mid;
+        }
+        int rel = mid - so;
+        int lo = 0;
+        int hi = length;
+        if (anchor == 1) {
+            lo = 0 - (length / 2);
+            hi = length / 2;
+        }
+        if (((anchor == 2) && (rtl == 0)) || ((anchor == 0) && (rtl == 1))) {
+            lo = 0 - length;
+            hi = 0;
+        }
+        if ((rel < lo) || (rel > hi)) {
+            return -1;
+        }
+        int at = mid % length;
+        if (at < 0) {
+            at += length;
+        }
+        return at;
     }
     public static int stRender(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells offsets, Port.Cells computed, Port.Cells cps, Port.Cells glyphs, byte[][] faces, int vw, int vh, Port.Cells tape) {
         int at = 0;
@@ -1101,8 +1174,26 @@ final class Svgtext {
         int x = 0;
         int y = 0;
         int lineOrigin = 0;
+        Port.Cells tpaths = Port.newCells();
+        int tpEl = -1;
+        int tpLen = -1;
+        Port.Cells tpTable = Port.newCells();
+        Port.Cells tpInfo = Port.newCells();
+        int tpPen = 0;
+        int tpY0 = 0;
+        int prevPath = -1;
         if (stContent(nodes, attrs, text, styles, values, root, parent, vw, vh, offsets, computed, cps, who, positions) == 0) {
             return 0;
+        }
+        // Each character's textPath; on a path `y` is ignored (SVG 2 11.5 step 3).
+        int pc0 = 0;
+        while (pc0 < Port.cellsLen(who)) {
+            int ownPath = stTextPathOf(nodes, text, offsets, root, Port.cellsAt(who, pc0));
+            Port.cellsPush(tpaths, ownPath);
+            if (ownPath >= 0) {
+                Port.cellsSet(positions, (pc0 * 5) + 1, Vectorpath.vpError());
+            }
+            pc0 += 1;
         }
         if (silhouette == 1) {
             int styleAt = 0;
@@ -1156,7 +1247,7 @@ final class Svgtext {
                 int clusterOrigin = 0;
                 int minimum = 134217728;
                 int maximum = -134217728;
-                while ((end < Port.cellsLen(cps)) && ((Port.cellsAt(cps, end) != 10) && (stChunk(positions, end) == 0))) {
+                while ((end < Port.cellsLen(cps)) && ((Port.cellsAt(cps, end) != 10) && ((stChunk(positions, end) == 0) && (Port.cellsAt(tpaths, end) == Port.cellsAt(tpaths, end - 1))))) {
                     end += 1;
                 }
                 while (c < end) {
@@ -1296,23 +1387,50 @@ final class Svgtext {
                         maximum += lengthened;
                     }
                 }
-                if (Port.cellsAt(positions, start * 5) != Vectorpath.vpError()) {
-                    x = Vectorpath.vpDiv((long) Port.cellsAt(positions, start * 5), (long) 16);
-                    lineOrigin = x;
+                int pathHere = Port.cellsAt(tpaths, start);
+                int after = 0;
+                int u0 = tpPen;
+                // Text after a textPath goes on from the path's end (step 8).
+                if ((pathHere < 0) && ((prevPath >= 0) && (tpLen >= 0))) {
+                    if ((Port.cellsAt(positions, start * 5) == Vectorpath.vpError()) && (Port.cellsAt(positions, (start * 5) + 1) == Vectorpath.vpError())) {
+                        x = Port.cellsAt(tpInfo, 2);
+                        y = Port.cellsAt(tpInfo, 3);
+                        lineOrigin = x;
+                        after = 1;
+                    }
                 }
-                if (Port.cellsAt(positions, (start * 5) + 1) != Vectorpath.vpError()) {
-                    y = Vectorpath.vpDiv((long) Port.cellsAt(positions, (start * 5) + 1), (long) 16);
+                if (pathHere >= 0) {
+                    if (pathHere != tpEl) {
+                        tpEl = pathHere;
+                        tpPen = 0;
+                        u0 = 0;
+                        tpY0 = y;
+                        tpLen = stPathTable(nodes, attrs, text, styles, values, pathHere, vw, vh, tpTable, tpInfo);
+                    }
+                    // On a path `x` is a distance along it from startOffset.
+                    if (Port.cellsAt(positions, start * 5) != Vectorpath.vpError()) {
+                        u0 = Vectorpath.vpDiv((long) Port.cellsAt(positions, start * 5), (long) 16);
+                    }
+                } else {
+                    if (Port.cellsAt(positions, start * 5) != Vectorpath.vpError()) {
+                        x = Vectorpath.vpDiv((long) Port.cellsAt(positions, start * 5), (long) 16);
+                        lineOrigin = x;
+                    }
+                    if (Port.cellsAt(positions, (start * 5) + 1) != Vectorpath.vpError()) {
+                        y = Vectorpath.vpDiv((long) Port.cellsAt(positions, (start * 5) + 1), (long) 16);
+                    }
                 }
+                prevPath = pathHere;
                 stStyle(offsets, computed, Port.cellsAt(who, start), paint);
                 int anchor = 0;
                 int initial = Vectorpath.vpDiv((long) Port.cellsAt(positions, (start * 5) + 2), (long) 16);
-                int tpEl = -1;
-                int tpLen = -1;
-                int tpLeft = 0;
-                Port.Cells tpTable = Port.newCells();
-                Port.Cells tpInfo = Port.newCells();
+                int runAt = -1;
                 if (maximum >= minimum) {
-                    anchor = stAnchorBounds(Port.cellsAt(paint, 37), Port.cellsAt(paint, 38), initial, minimum, maximum);
+                    if (after == 1) {
+                        anchor = stAnchorBounds(0, 0, initial, minimum, maximum);
+                    } else {
+                        anchor = stAnchorBounds(Port.cellsAt(paint, 37), Port.cellsAt(paint, 38), initial, minimum, maximum);
+                    }
                 }
                 g = 0;
                 while (g < Shape.shBufferLen(buf)) {
@@ -1340,31 +1458,16 @@ final class Svgtext {
                         int py = (y + baseline + Port.cellsAt(gy, g)) - raise;
                         int angle = Port.cellsAt(positions, (character * 5) + 4);
                         int shown = 1;
-                        int along = stTextPathOf(nodes, text, offsets, root, Port.cellsAt(who, character));
-                        if (along >= 0) {
-                            if (along != tpEl) {
-                                int q = 0;
-                                tpEl = along;
-                                tpLen = stPathTable(nodes, attrs, text, styles, values, along, vw, vh, tpTable, tpInfo);
-                                tpLeft = 134217728;
-                                while (q < Shape.shBufferLen(buf)) {
-                                    if (stTextPathOf(nodes, text, offsets, root, Port.cellsAt(who, start + Shape.shClusterAt(buf, q))) == along) {
-                                        int left = Port.cellsAt(gx, q) - Shape.shXOffsetAt(buf, q);
-                                        if (left < tpLeft) {
-                                            tpLeft = left;
-                                        }
-                                    }
-                                    q += 1;
-                                }
-                            }
+                        if (pathHere >= 0) {
                             if (tpLen < 0) {
                                 shown = 0;
                             } else {
                                 int advance8 = Shape.shAdvanceAt(buf, g) * 8;
-                                int mid = ((((anchor + Port.cellsAt(gx, g)) - tpLeft) + Port.cellsAt(tpInfo, 0)) * 16) + advance8;
-                                int off = (py - y) * 16;
+                                int so = Port.cellsAt(tpInfo, 0) * 16;
+                                int mid = stOnPath(((u0 + anchor + Port.cellsAt(gx, g) + Port.cellsAt(tpInfo, 0)) * 16) + advance8, tpLen, Port.cellsAt(tpInfo, 1), so, Port.cellsAt(paint, 37), Port.cellsAt(paint, 38));
+                                int off = (py - tpY0) * 16;
                                 Port.Cells at = Port.newCells();
-                                if (Svgalong.agAt(tpTable, mid, at) == 0) {
+                                if ((mid < 0) || (Svgalong.agAt(tpTable, mid, at) == 0)) {
                                     shown = 0;
                                 } else {
                                     int dx = Port.cellsAt(at, 2);
@@ -1380,7 +1483,11 @@ final class Svgtext {
                                 }
                             }
                         }
+                        if (shown == 0) {
+                            runAt = -1;
+                        }
                         if (shown == 1) {
+                            int limit = start + Para.paSpan(buf, g, Port.cellsLen(chunk));
                             Port.cellsPush(glyphs, key);
                             Port.cellsPush(glyphs, size);
                             Port.cellsPush(glyphs, px);
@@ -1388,13 +1495,33 @@ final class Svgtext {
                             Port.cellsPush(glyphs, angle);
                             Port.cellsPush(glyphs, Port.cellsAt(who, character));
                             Port.cellsPush(glyphs, Shape.shAdvanceAt(buf, g));
-                            Port.cellsPush(glyphs, character);
-                            int chunkCharacters = Port.cellsLen(chunk);
-                            Port.cellsPush(glyphs, start + Para.paSpan(buf, g, chunkCharacters));
+                            // B28 (D1711): each glyph on a path is turned on its own, so a
+                            // run of them drawn together carries its characters as ONE
+                            // ActualText on its first glyph (the rest carry none): text
+                            // extraction reads the run in order, not glyph by rotated glyph.
+                            if ((pathHere < 0) || (runAt < 0)) {
+                                if (pathHere >= 0) {
+                                    runAt = Port.cellsLen(glyphs);
+                                }
+                                Port.cellsPush(glyphs, character);
+                                Port.cellsPush(glyphs, limit);
+                            } else {
+                                if (character < Port.cellsAt(glyphs, runAt)) {
+                                    Port.cellsSet(glyphs, runAt, character);
+                                }
+                                if (limit > Port.cellsAt(glyphs, runAt + 1)) {
+                                    Port.cellsSet(glyphs, runAt + 1, limit);
+                                }
+                                Port.cellsPush(glyphs, limit);
+                                Port.cellsPush(glyphs, limit);
+                            }
                             Port.cellsPush(glyphs, Port.cellsAt(scales, g));
                         }
                     }
                     g += 1;
+                }
+                if (pathHere >= 0) {
+                    tpPen = u0 + anchor + width;
                 }
                 x += width;
                 y += shift;
