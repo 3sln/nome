@@ -5,7 +5,7 @@ import re,sys
 repo=Path(__file__).resolve().parents[2]
 s=(repo/'kin/limits.kin').read_text();m=re.search(r'\(defdata lk-table.*?:data \[([^]]+)\]',s,re.S);assert m
 v=list(map(int,m.group(1).split()));rows=[]
-scopes=[('rounds','Projection fixpoint rounds'),('levels','Expansion nesting'),('nodes','DOM nodes per document'),('bytes','Resource bytes admitted per document'),('pages','Output pages per document'),('bytes','Bytes in one resource / decompressed WOFF1 font'),('applications','Expansions applied per document'),('pixels','One bitmap header or allocated raster plane'),('pixels','Source bitmap pixels plus raster allocations per emission'),('attempts','Completed external resolver outcomes per document; cached/deferred/data excluded'),('levels','DOM links, parser open elements and SVG instancing'),('levels','Acyclic stylesheet import chain'),('milliseconds','Elapsed monotonic time per completed public stage'),('code points','Entity replacement text read per XHTML document, at every depth'),('fragments per box','Layout fragments one pagination pass pushes, per box (plus a base and a page allowance)')]
+scopes=[('rounds','Projection fixpoint rounds'),('levels','Expansion nesting'),('nodes','DOM nodes per document'),('bytes','Resource bytes admitted per document'),('pages','Output pages per document'),('bytes','Bytes in one resource / decompressed WOFF1 font'),('applications','Expansions applied per document'),('pixels','One bitmap header or allocated raster plane'),('pixels','Source bitmap pixels plus raster allocations per emission'),('attempts','Completed external resolver outcomes per document; cached/deferred/data excluded'),('levels','DOM links, parser open elements and SVG instancing'),('levels','Acyclic stylesheet import chain'),('milliseconds','Elapsed monotonic time per completed public stage'),('code points','Entity replacement text read per XHTML document, at every depth'),('fragments per box','Layout fragments one pagination pass pushes, per box (plus a base and a page allowance)'),('bytes','Markup a document\'s generators answer: frames and chunks (BG3a)')]
 assert v[0]==len(scopes)
 for i,(unit,scope) in enumerate(scopes):
  at,n,default=v[1+i*3:4+i*3];name=''.join(map(chr,v[at:at+n]));env=name.upper().replace('-','_')
@@ -87,6 +87,18 @@ area is laid out as a flow of its own at about 4.29 million nodes (that layout
 copies the computed-text table, 500 cells a node); one whose CSS `mask` or
 `filter` names SVG at about 5.19 million (its SVG cascade is 414 cells a
 node).
+
+`generated-bytes` bounds what a document's generators (`Config.generator`,
+BG3a) answer: every frame's head and tail and every chunk of rows, summed over
+the document's generators and charged as each arrives, so a row source that
+never ends is refused by name instead of exhausting memory. Each chunk also
+costs one unit of the `work` gas: a document may take `work` times (WORK_BASE
++ the KiB its generators have answered) chunks, so a source answering empty
+chunks forever is refused after WORK_BASE times `work` of them while chunks of
+real rows never come near it. Both are charged per document as the markup
+reaches it, a chunk replayed from the memo as a pulled one, so a memoised and
+a replayable generator are refused alike. Live nodes still count against
+`nodes`, and every generator expansion against `expansions`.
 '''.replace('WORK_BASE',f'{work_base:,}').replace('WORK_PAGE',f'{work_page}').replace('NODE_CEILING',f'{node_ceiling:,}').replace('ARENA_CEILING',f'{arena_ceiling:,}')
 text+=f'\nEffective safety ceilings are {tree_ceiling} for tree depth, {pixel_ceiling:,} pixels for one image, {node_ceiling:,} nodes and {arena_ceiling:,} cells in one arena. Larger configured values are clamped by kin; refusal text reports the effective bound.\n'
 p=repo/'docs/limits.md'

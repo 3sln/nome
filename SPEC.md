@@ -706,6 +706,79 @@ tree made must be numbered after everything that outlives it.
   emitted, every arena is truncated to the marks. The answer is memoised (in
   memory, or the spill) so a later round and emission replay it.
 
+#### 2.0.5 Generators: data-driven expanders (BG3a, D1698)
+
+A **generator** is an expander whose answer is data, pulled: the embedder
+registers it against a tag (`Config.generator` in Go, Rust, Java and C#; the
+C, pod, CLI and JavaScript bindings are BG3b), and when the element is expanded
+its open function is called with the element's context (§2.0.2) and answers a
+**frame** and a **row source**:
+
+    open(ctx)   -> { head, tail, state } and rows      | error
+    rows.next(want) -> a chunk of rows | end           | error
+    rows.close()    -> ()                              | error   (always called)
+
+* **What it means.** The element's answer is the shadow root
+  `head + chunk_0 + chunk_1 + ... + tail`, and `state` its recorded state;
+  the light children are not replaced. A generator is therefore exactly the
+  same document with the rows written as a declarative shadow root, and its PDF
+  is that document's byte for byte (`bb limits`, every host). Rows go into the
+  shadow root ONLY: outer selectors do not see them and the generator ships its
+  own sheet in `head` (or the host's `::part()` hooks), which is what lets a
+  later release lay a host out a window at a time (§2.0.4) without the outer
+  cascade ever holding its rows. A chunk is one or more COMPLETE rows -- markup
+  balanced at the insertion point the head leaves (inside a `<tbody>`, a run of
+  `<tr>`s) -- because BG2b-4 will parse chunks a window at a time; that is the
+  contract today, though the eager drain does not check it.
+* **Pull, with a hint.** `want` is the rows nome would like next: about one and
+  a half pages (`gr-want`, kin's `nome.bulkgen`: the rows a page measured, times
+  1.5, rounded up; 32 a page before one is measured, so 48 today). It is a hint,
+  not a contract: a chunk may hold fewer or more rows, and an empty chunk is a
+  chunk. `end` (Go `ok == false`, Rust `None`, Java and C# `null`) says the rows
+  have ended.
+* **When the rows are read.** Today the engine drains every chunk, in order, at
+  expansion, into the shadow root -- which is correct and is the eager form
+  (§2.0.4: `Expand` is still "expanded HTML is still just HTML"). The host
+  reads chunk *i* through one cursor that answers from the memo when it has the
+  chunk and from the generator when it does not, so when BG2b-4 pulls a host's
+  rows a window at a time it is the same cursor asked later, not a new API.
+* **Memoised unless replayable.** By default nome MEMOISES: each chunk is read
+  once a render, and a second pass over the document within the same render
+  replays the memo -- today the render a `Packs` answer runs again (D1462), and
+  BG2b-4's windows and later rounds. A registration may declare itself
+  `replayable` (it answers the same chunks every time it is opened for the same
+  element); nome then keeps nothing and opens it again for each pass. Either
+  way the chunks of one render must not depend on when they were pulled (§2.0,
+  property 4). The memo is in memory today; the owner's decision is memory by
+  default and disk only through an embedder spill port.
+* **Close always runs.** `close` is called exactly once for every row source
+  `open` answered: after the end, after an error from `next`, after a refusal
+  (a limit breach) and after a failure elsewhere in the expansion. A source
+  whose `open` failed has nothing to close. Provider acquisitions made through
+  the context are released as every expander's are (§2.0.2).
+* **Errors are values.** An error from `open`, `next` or `close` stops the
+  render with the refused diagnostic `generator-failed`, worded by kin
+  (`gr-failed`): `generator-failed: the generator for <x-ledger> failed at
+  chunk 3: CAUSE` (or `failed opening`, `failed closing`), the chunk being the
+  index, from 0, of the one asked for; the embedder's error is kept as the
+  failure's cause (Go `errors.Unwrap`/`errors.Is`, Rust `Error::source`, Java
+  `getCause`, C# `InnerException`). A `close` error while another failure is in
+  flight is dropped; that failure is the render's. No SDK panics or throws
+  anything but its error type at its caller.
+* **Limits.** Every byte of a frame and of every chunk counts against
+  `generated-bytes` (kind 15, default 1 GiB, configurable like every limit,
+  §5.5), summed over the document's generators as each arrives; every chunk is
+  one unit of ST5's `work` gas, a document taking at most `work` x (4,096 + the
+  KiB its generators answered) chunks, so a source that answers empty chunks
+  forever is refused after 32,769 pulls at the default. Both are charged per
+  document as the markup reaches it, a replayed chunk as a pulled one, so the
+  same document is refused alike memoised or replayable. Live nodes still count
+  against `nodes`, and the element against `expansions`.
+* **A generator is an expander** to everything else: it is in the registry
+  comment with its token (§2.0.1), a later registration of its tag replaces it,
+  `ctx.expand` forces it, and the lazy-eligibility rule (§2.0.4) treats its host
+  as any expanded host.
+
 #### 2.0.1 Two annotations, both comments
 
 Expansion records what it did **in the document**, so that expanded HTML is a
@@ -6251,6 +6324,12 @@ in 64 bits (`lk-arena-room`), so an arena a node count does not bound (the
 cascade's rows, a table's records, a footnote flow's or an SVG mask's dense
 copy) is refused, never wrapped.
 
+Generators (§2.0.5, D1698) are bounded by `generated-bytes` (kind 15, default
+1 GiB): every byte of a frame and a chunk a document's generators answer,
+summed as each arrives (`gr-charge`, `nome.bulkgen`); and each chunk is one
+unit of `work`, at most `work` x (`lk-work-base` + the KiB generated) chunks a
+document, so a source answering empty chunks forever is refused by name.
+
 Hosts measure monotonic elapsed nanoseconds at completed stage boundaries; kin
 checks `stage-ms` and reports the crossed threshold (`limit + 1`) so refusal
 sentences agree across hosts. This boundary check does not preempt a running
@@ -7082,7 +7161,7 @@ medium)` and decodes the hex bytes. The pod continues after a named refusal.
 Every main host accepts `Config.limit(name, integer)` (with its language's spelling).
 The names are `rounds`, `depth`, `nodes`, `bytes`, `pages`, `resource`,
 `expansions`, `pixels`, `pixels-total`, `fetches`, `tree-depth`, `import-depth`,
-`stage-ms`, `entities` and `work`; an unknown name is a named configuration error. A later assignment
+`stage-ms`, `entities`, `work` and `generated-bytes`; an unknown name is a named configuration error. A later assignment
 replaces that name's earlier value. Values reach the same kin checks as the
 `NOME_LIMIT_*` pokes, with the same defaults and named breach sentences. An
 engine's calls are made with them in force, with its settings (§5.5, D1495);

@@ -148,6 +148,15 @@ public final class Document {
     private final Port.Cells utSizes = Port.newCells();
     // Kin's viewport arena (`nome.cssvalues`' `vp-set`, D1226).
     final Port.Cells vp = Port.newCells();
+    /// The render's generator answers (BG3a): handed from pass to pass of one
+    /// render, so a memoised generator is read once; and this document's
+    /// generator account (`gr-init`).
+    Engine.GenMemo gens = new Engine.GenMemo();
+    private Port.Cells genSt;
+    Port.Cells genAcct() {
+        if (genSt == null) { genSt = Port.newCells(); Bulkgen.grInit(genSt); }
+        return genSt;
+    }
     private final Port.Cells utLens = Port.newCells();
     /// `nome.styleshare`'s four arenas over the table (D1091), then
     /// `su-fill`'s footer key (D1500).

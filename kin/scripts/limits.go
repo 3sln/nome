@@ -194,6 +194,10 @@ func main() {
 		msg = errorsScenario(os.Args[2])
 	case "sink":
 		msg = sinkScenario()
+	case "generators":
+		msg = generatorsScenario(os.Args[2])
+	case "generated-bytes":
+		msg = generatedBytesScenario()
 	default:
 		msg = caught(func() {
 			root := os.Args[2]
@@ -578,4 +582,188 @@ func memoryScenario() string {
 		return fmt.Sprintf("dense: %d bytes kept a node added, one dense computed row is %d", per, row)
 	}
 	return fmt.Sprintf("lean: %d bytes kept a node added, under one dense computed row (%d)", per, row)
+}
+
+// ---------------------------------------------------------- D1698 (BG3a)
+//
+// GENERATORS: a data-driven expander's rows equal the same rows written as a
+// declarative shadow root; a failing open, next or close is `generator-failed`
+// naming the tag and the place, its cause kept, and close ran; a memoised
+// generator is read once in a render its Packs renders twice, a replayable
+// one opened again; `generated-bytes` and the `work` gas refuse by name, and
+// close ran. Every host prints the same words (`kin/scripts/limits`).
+
+const genHead = `<style>table{border-collapse:collapse;width:100%}td{padding:1px 4px}td.n{text-align:right}tr:nth-child(even) td{background:#eee}</style><table><thead><tr><th>Account</th><th>FY</th></tr></thead><tbody>`
+const genTail = `</tbody></table>`
+
+func genRow(i int) string {
+	return fmt.Sprintf(`<tr><td>Account %d</td><td class="n">%d</td></tr>`, i, i*37%1000)
+}
+
+func genDoc(body string) string {
+	return `<!doctype html><html lang="en"><head><title>Ledger</title></head><body><h1>Report</h1>` + body + `<p>End.</p></body></html>`
+}
+
+// ledger is a row cursor over n rows: `want` rows a chunk (fewer at the end),
+// failing at the call failAt if it is >= 0, its Close failing if failClose;
+// empty chunks forever if endless.
+type ledger struct {
+	n, at, failAt, calls int
+	endless, failClose   bool
+	log                  *genLog
+}
+
+type genLog struct{ opens, nexts, closes int }
+
+var errCursor = errors.New("cursor lost")
+var errConn = errors.New("no connection")
+var errClose = errors.New("close refused")
+
+func (l *ledger) Next(want int) (string, bool, error) {
+	l.log.nexts++
+	call := l.calls
+	l.calls++
+	if call == l.failAt {
+		return "", false, errCursor
+	}
+	if l.endless {
+		return "", true, nil
+	}
+	if l.at >= l.n {
+		return "", false, nil
+	}
+	var b strings.Builder
+	for k := 0; k < want && l.at < l.n; k++ {
+		b.WriteString(genRow(l.at))
+		l.at++
+	}
+	return b.String(), true, nil
+}
+
+func (l *ledger) Close() error {
+	l.log.closes++
+	if l.failClose {
+		return errClose
+	}
+	return nil
+}
+
+func genConfig(log *genLog, n int, failAt int, endless, failClose, failOpen, replayable bool) *nome.Config {
+	return nome.NewConfig().Setting("pdf-ua", "no").Generator("x-ledger", func(ctx *nome.Context) (nome.Frame, nome.Generator, error) {
+		log.opens++
+		if failOpen {
+			return nome.Frame{}, nil, errConn
+		}
+		return nome.Frame{Head: genHead, Tail: genTail}, &ledger{n: n, failAt: failAt, endless: endless, failClose: failClose, log: log}, nil
+	}, nome.GenOptions{Token: "ledger@1", Replayable: replayable})
+}
+
+func generatorsScenario(root string) string {
+	m := nome.Medium{Inline: 19200, FirstRoom: 12800, NextRoom: 16000}
+	var out []string
+	word := func(err error) string {
+		var e *nome.Error
+		if errors.As(err, &e) {
+			return string(e.Kind) + ":" + e.Name
+		}
+		return fmt.Sprintf("no-error(%v)", err)
+	}
+	// (a) the rows as a generator == the rows as a declarative shadow root.
+	var rows strings.Builder
+	for i := 0; i < 300; i++ {
+		rows.WriteString(genRow(i))
+	}
+	dsd := genDoc(`<x-ledger><template shadowrootmode="open">` + genHead + rows.String() + genTail + `</template></x-ledger>`)
+	plain := mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "no")))
+	want := mustNome(plain.Render(dsd, m))
+	log := &genLog{}
+	gen := mustNome(nome.New(genConfig(log, 300, -1, false, false, false, false)))
+	got, err := gen.Render(genDoc(`<x-ledger></x-ledger>`), m)
+	var sink bytes.Buffer
+	err2 := gen.RenderTo(&sink, genDoc(`<x-ledger></x-ledger>`), m)
+	if err == nil && err2 == nil && bytes.Equal(got, want) && bytes.Equal(sink.Bytes(), want) && log.closes == 2 {
+		out = append(out, fmt.Sprintf("same(nexts=%d)", log.nexts))
+	} else {
+		out = append(out, fmt.Sprintf("differs(%v %v %d %d %d)", err, err2, len(got), len(want), log.closes))
+	}
+	// (b) a failing next, open and close.
+	fail := func(label, place string, cause error, wantCloses int, cfg *nome.Config, l *genLog) {
+		_, err := mustNome(nome.New(cfg)).Render(genDoc(`<x-ledger></x-ledger>`), m)
+		w := label + ":" + word(err)
+		var e *nome.Error
+		if errors.As(err, &e) && strings.Contains(e.Message, "the generator for <x-ledger> failed "+place+": "+cause.Error()) {
+			w += ":named"
+		}
+		if errors.Is(err, cause) {
+			w += ":cause"
+		}
+		w += fmt.Sprintf(":closes=%d", l.closes)
+		if l.closes != wantCloses {
+			w += "(wrong)"
+		}
+		out = append(out, w)
+	}
+	l1 := &genLog{}
+	fail("next", "at chunk 2", errCursor, 1, genConfig(l1, 300, 2, false, false, false, false), l1)
+	l2 := &genLog{}
+	fail("open", "opening", errConn, 0, genConfig(l2, 300, -1, false, false, true, false), l2)
+	l3 := &genLog{}
+	fail("close", "closing", errClose, 1, genConfig(l3, 300, -1, false, true, false, false), l3)
+	// (c) memoised and replayable, through a render its Packs runs twice.
+	cat, _ := os.ReadFile(filepath.Join(root, "gen-catalogue.tsv"))
+	dict, _ := os.ReadFile(filepath.Join(root, "gen-hyph.tex"))
+	packed := genDoc(`<p lang="pl" style="hyphens:auto;width:9em">Konstantynopolita&#324;czykowianeczka nied&#378;wiedziowatych przeciwdzia&#322;aj&#261;cych</p><x-ledger></x-ledger>`)
+	var pdfs [][]byte
+	for i, replayable := range []bool{false, true} {
+		l := &genLog{}
+		cache := filepath.Join(root, fmt.Sprintf("gen-cache-go-%d", i))
+		p := nome.NewPacks().Mode(nome.PacksCache).CacheDir(cache).Catalogue(cat).OnPackNeeded(func(r nome.PackRequest) nome.PackDecision {
+			return nome.PackDecision{Action: nome.PackProvide, Data: dict}
+		})
+		e := mustNome(nome.New(genConfig(l, 100, -1, false, false, false, replayable).Packs(p)))
+		b, err := e.Render(packed, m)
+		label := "memo"
+		if replayable {
+			label = "replay"
+		}
+		if err != nil {
+			out = append(out, label+":"+word(err))
+			continue
+		}
+		pdfs = append(pdfs, b)
+		out = append(out, fmt.Sprintf("%s:opens=%d:nexts=%d:closes=%d", label, l.opens, l.nexts, l.closes))
+	}
+	if len(pdfs) == 2 && bytes.Equal(pdfs[0], pdfs[1]) {
+		out = append(out, "equal")
+	} else {
+		out = append(out, "unequal")
+	}
+	// (d) the limits, by name, and close ran.
+	limit := func(label string, cfg *nome.Config, l *genLog) {
+		_, err := mustNome(nome.New(cfg)).Render(genDoc(`<x-ledger></x-ledger>`), m)
+		out = append(out, fmt.Sprintf("%s:%s:closes=%d", label, word(err), l.closes))
+	}
+	l4 := &genLog{}
+	limit("bytes", genConfig(l4, 300, -1, false, false, false, false).Limit("generated-bytes", 2000), l4)
+	l5 := &genLog{}
+	limit("gas", genConfig(l5, 0, -1, true, false, false, false).Limit("work", 1), l5)
+	l6 := &genLog{}
+	limit("endless", genConfig(l6, 0, -1, true, false, false, false), l6)
+	out = append(out, fmt.Sprintf("endless-nexts=%d", l6.nexts))
+	// and the engine that failed renders again, the same bytes.
+	if again, err := gen.Render(genDoc(`<x-ledger></x-ledger>`), m); err == nil && bytes.Equal(again, want) {
+		out = append(out, "reused")
+	} else {
+		out = append(out, "not-reused")
+	}
+	return strings.Join(out, " ")
+}
+
+// generatedBytesScenario is the NOME_LIMIT_GENERATED_BYTES row: three chunks
+// of rows, refused when the bound is low and quiet at the default.
+func generatedBytesScenario() string {
+	return caught(func() {
+		e := mustNome(nome.New(genConfig(&genLog{}, 3, -1, false, false, false, false)))
+		mustNome(e.Render(genDoc(`<x-ledger></x-ledger>`), nome.Medium{Inline: 19200, FirstRoom: 12800, NextRoom: 16000}))
+	})
 }

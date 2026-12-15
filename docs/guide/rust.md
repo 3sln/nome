@@ -145,6 +145,94 @@ The document input is a built DOM; `Expand(html)` is the HTML compiler and `Expa
 
 The library's version is `nome::version()` (version.edn's, as the crate was packaged; D1536).
 
+## Generators
+
+A **generator** is a data-driven expander for a custom element (BG3a, D1698;
+[SPEC 2.0.5](../../SPEC.md#205-generators-data-driven-expanders-bg3a-d1698)):
+`cfg.generator(tag, open, nome::GenOptions { token, replayable })` with `open: Fn(&mut nome::Context) -> Result<(nome::Frame, Box<dyn nome::Generator>), nome::GenError>` and the `nome::Generator` trait `next(&mut self, want) -> Result<Option<String>, GenError>` / `close(&mut self) -> Result<(), GenError>` (`GenError` is `Box<dyn std::error::Error + Send + Sync>`). Its open function is called with the element's context and answers a
+frame -- the `head` and `tail` of the element's shadow root, e.g.
+`<style>…</style><table><thead>…</thead><tbody>` and `</tbody></table>` -- and
+a row source, whose `next` is pulled for chunks of rows until it says they have
+ended. `want` is a hint, about one and a half pages of rows. The rows go into
+the shadow root only, between the head and the tail, so the generator ships its
+own sheet in `head`; the PDF is byte for byte the same document with the rows
+written as a declarative shadow root.
+
+- `close` (default: nothing to close) runs exactly once for every row source open answered: after the
+  last chunk, after an error and after a refusal alike.
+- An `Err` from `open`, `next` or `close` is the `nome::Error` `generator-failed` (`refused`), naming the tag and the place
+  (`failed at chunk 3`, `failed opening`, `failed closing`); the embedder's error is its `std::error::Error::source()`.
+- Each chunk is read once a render (memoised: the render a `Packs` answer runs again replays the chunks; with `replayable: true` nome keeps nothing and opens the generator again for each pass).
+- Every byte of the frames and chunks counts against the
+  [`generated-bytes` limit](../limits.md) (default 1 GiB) and every chunk
+  against the `work` gas, so a source that never ends is refused by name.
+
+The financial report from a row source, an in-memory list standing in for a
+database cursor (2,000 rows, 37 pages):
+
+```rust unverified: compiled and run in D1698; bb limits' generators scenario drives this API in every host
+use nome::{Config, Engine, Frame, GenError, GenOptions, Generator, Medium};
+
+/// A ledger row, as a database cursor scans it (amounts in cents).
+struct Row { code: String, name: String, q: [i64; 4] }
+
+/// Stands in for a database cursor: an in-memory vector read in order.
+struct Cursor { rows: Vec<Row>, at: usize }
+
+fn query(_year: &str) -> Cursor {
+    let rows = (0..2000).map(|i: i64| Row { code: format!("{:04}", 1000 + i), name: format!("Account {}", i),
+                                     q: [i * 1234, -i * 77, i * 501, i * 9] }).collect();
+    Cursor { rows, at: 0 }
+}
+
+fn money(c: i64) -> String {
+    let s = format!("{}.{:02}", c.abs() / 100, c.abs() % 100);
+    if c < 0 { format!("({})", s) } else { s }
+}
+
+fn escape(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;") }
+
+const HEAD: &str = "<style>table { border-collapse: collapse; width: 100% } th, td { padding: 1px 4px }\
+ td.n { text-align: right } tr:nth-child(even) td { background: #f4f4f4 }</style>\
+<table><thead><tr><th>Code</th><th>Account</th><th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th><th>FY</th></tr></thead><tbody>";
+const TAIL: &str = "</tbody></table>";
+
+/// The generator: `want` rows a chunk from the cursor.
+struct Ledger { cur: Cursor }
+
+impl Generator for Ledger {
+    fn next(&mut self, want: usize) -> Result<Option<String>, GenError> {
+        if self.cur.at >= self.cur.rows.len() { return Ok(None); }
+        let mut b = String::new();
+        for r in self.cur.rows.iter().skip(self.cur.at).take(want) {
+            let fy: i64 = r.q.iter().sum();
+            b.push_str(&format!("<tr><td>{}</td><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td>\
+<td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr>",
+                escape(&r.code), escape(&r.name), money(r.q[0]), money(r.q[1]), money(r.q[2]), money(r.q[3]), money(fy)));
+        }
+        self.cur.at = (self.cur.at + want).min(self.cur.rows.len());
+        Ok(Some(b))
+    }
+    fn close(&mut self) -> Result<(), GenError> { Ok(()) } // release the cursor
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut cfg = Config::new();
+    cfg.generator("x-ledger", |ctx: &mut nome::Context| {
+        let cur = query(&ctx.attr("year")); // the database query
+        Ok((Frame { head: HEAD.to_string(), tail: TAIL.to_string(), state: String::new() },
+            Box::new(Ledger { cur }) as Box<dyn Generator>))
+    }, GenOptions { token: Some("ledger@1".to_string()), replayable: false });
+    let engine = Engine::new(&cfg);
+    let source = "<!doctype html><html lang=\"en\"><head><title>Annual report</title></head>\
+<body><h1>Annual report 2026</h1><x-ledger year=\"2026\"></x-ledger></body></html>";
+    let medium = Medium { inline: 794 * 64, first_room: 1123 * 64, next_room: 1123 * 64, mode: 0, dir: 0 };
+    let pdf = engine.render(source, medium)?; // Err: generator-failed, generated-bytes, work ...
+    std::fs::write("report.pdf", pdf)?;
+    Ok(())
+}
+```
+
 ## Lazy expansion
 
 After the resolve phase, `doc.lazy_eligibility(&engine)` (a `String`) says which shadow hosts this engine expanded could be laid out lazily, as layout reaches them (BG2, ROADMAP): a line per host in the order it was expanded, its tag name, its node number and `lazy`, or `eager` and the first reason it is not (`x-ledger 12 eager intrinsic-ancestor`), and "" when the engine expanded none. The rule and the eight reasons are [SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642). Every render is still eager; the report says what a later release will do.

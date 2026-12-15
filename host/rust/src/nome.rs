@@ -476,6 +476,9 @@ struct Registration {
     // SPEC §2.0.1: no token is itself a token value.
     has_token: bool,
     f: Expander,
+    /// A generator's registration (BG3a, `Config::generator`), or none for an
+    /// expander.
+    rows: Option<GenReg>,
 }
 
 /// What an engine is built from.
@@ -696,13 +699,25 @@ impl ErrorKind {
 }
 
 /// Every failure a public entry point answers.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Error {
     kind: ErrorKind,
     name: String,
     message: String,
     backtrace: Option<String>,
+    /// What the embedder's code answered, for a failure it caused (BG3a: a
+    /// generator's error); `std::error::Error::source` answers it.
+    cause: Option<std::sync::Arc<dyn std::error::Error + Send + Sync>>,
 }
+
+/// Equal when kind, name, message and place are: a cause is the embedder's
+/// value, which nome cannot compare.
+impl PartialEq for Error {
+    fn eq(&self, o: &Error) -> bool {
+        self.kind == o.kind && self.name == o.name && self.message == o.message && self.backtrace == o.backtrace
+    }
+}
+impl Eq for Error {}
 
 
 impl Error {
@@ -716,7 +731,7 @@ impl Error {
         let mut name = Vec::new();
         crate::nome::diag::dg_name(message.as_bytes(), &mut name);
         Error { kind: ErrorKind::of(&word), name: String::from_utf8_lossy(&name).into_owned(),
-                message: message.to_string(), backtrace: None }
+                message: message.to_string(), backtrace: None, cause: None }
     }
     /// A configuration refusal: what a setter of `Config` answers.
     pub(crate) fn config(message: &str) -> Error {
@@ -727,7 +742,7 @@ impl Error {
     /// A tree refusal, worded `nome: tree: WHAT` as every host words one.
     pub(crate) fn tree(what: &str) -> Error {
         Error { kind: ErrorKind::Tree, name: String::new(),
-                message: format!("nome: tree: {}", what), backtrace: None }
+                message: format!("nome: tree: {}", what), backtrace: None, cause: None }
     }
     pub fn kind(&self) -> ErrorKind { self.kind }
     /// The named diagnostic (`pdf-ua-figure-alt`, `pixels-total`,
@@ -761,7 +776,12 @@ impl std::fmt::Display for ErrorKind {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.message) }
 }
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    /// The embedder's error a failure carries (a generator's, BG3a), or none.
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.cause.as_ref().map(|c| &**c as &(dyn std::error::Error + 'static))
+    }
+}
 impl From<TreeError> for Error {
     fn from(e: TreeError) -> Error { Error::tree(&e.0) }
 }
@@ -1417,7 +1437,12 @@ impl Config {
             token: token.unwrap_or("").to_string(),
             has_token: token.is_some(),
             f,
+            rows: None,
         };
+        self.register(r);
+    }
+
+    fn register(&mut self, r: Registration) {
         for e in self.expanders.iter_mut() {
             if e.name == r.name {
                 *e = r;
@@ -1426,7 +1451,173 @@ impl Config {
         }
         self.expanders.push(r);
     }
+
+    /// Registers a GENERATOR for a custom element name (BG3a, SPEC 2.0.5): a
+    /// data-driven expander. `open` is called with the element's context and
+    /// answers its [`Frame`] (the head and tail of the host's shadow root) and
+    /// its [`Generator`], whose `next` is pulled for chunks of rows until it
+    /// answers `None`; the rows go into the shadow root between the head and
+    /// the tail. An `Err` from `open`, `next` or `close` fails the render with
+    /// `generator-failed` naming the tag and the place, the error kept as the
+    /// failure's `source()`. A generator is an expander: a later expander or
+    /// generator of the same name replaces it, and `opts.token` works as an
+    /// expander's token.
+    pub fn generator<F>(&mut self, name: &str, open: F, opts: GenOptions)
+    where
+        F: Fn(&mut Context) -> std::result::Result<(Frame, Box<dyn Generator>), GenError> + 'static,
+    {
+        let r = Registration {
+            name: name.to_string(),
+            token: opts.token.clone().unwrap_or_default(),
+            has_token: opts.token.is_some(),
+            f: Rc::new(|_: &mut Context| Answer::default()),
+            rows: Some(GenReg { open: Rc::new(open), replayable: opts.replayable }),
+        };
+        self.register(r);
+    }
 }
+
+// ------------------------------------------------------- generators (BG3a)
+//
+// See the Go host's generator.go: the chunks are drained at expansion today,
+// byte for byte the rows written as a declarative shadow root; `GenCursor`
+// answers chunk i from the render's memo or the generator, whoever asks, so
+// BG2b-4's lazy windows need no API change. The hint, the charges and the
+// sentence are kin's (`nome.bulkgen`).
+
+/// An error a generator's code answers: any error, kept as the failure's cause.
+pub type GenError = Box<dyn std::error::Error + Send + Sync>;
+
+/// What a generator's `open` answers besides its rows: the markup before the
+/// rows (`head`, e.g. `<style>…</style><table><tbody>`) and after them
+/// (`tail`), and the state recorded in the element's `nome:expanded`
+/// annotation, as an [`Answer`]'s.
+#[derive(Default, Clone, Debug)]
+pub struct Frame {
+    pub head: String,
+    pub tail: String,
+    pub state: String,
+}
+
+/// One generator element's row source.
+pub trait Generator {
+    /// The next chunk -- one or more complete rows, markup -- or `None` once
+    /// the rows have ended. `want` is a hint: about one and a half pages of
+    /// rows.
+    fn next(&mut self, want: usize) -> std::result::Result<Option<String>, GenError>;
+    /// Called exactly once for every generator `open` answered: after the
+    /// last chunk, after an error and after a refusal alike. An `Err` fails a
+    /// render that was otherwise fine with `generator-failed`.
+    fn close(&mut self) -> std::result::Result<(), GenError> { Ok(()) }
+}
+
+/// A generator registration's options. `token` is the version token, as an
+/// expander's. `replayable` says the generator answers the same chunks every
+/// time it is opened for the same element: by default nome MEMOISES (each
+/// chunk read once a render; a second pass within the render -- the render a
+/// `Packs` answer runs again, BG2b-4's lazy windows -- replays the memo); a
+/// replayable generator is opened again for each pass and nothing is kept.
+#[derive(Default, Clone, Debug)]
+pub struct GenOptions {
+    pub token: Option<String>,
+    pub replayable: bool,
+}
+
+type GenOpen = Rc<dyn Fn(&mut Context) -> std::result::Result<(Frame, Box<dyn Generator>), GenError>>;
+
+#[derive(Clone)]
+struct GenReg {
+    open: GenOpen,
+    replayable: bool,
+}
+
+/// One generator element's answer in one render: its frame and the chunks
+/// read so far; `done` once the generator said the rows ended.
+#[derive(Default)]
+struct GenTake {
+    tag: String,
+    frame: Frame,
+    chunks: Vec<String>,
+    done: bool,
+}
+
+/// A render's generator answers in expansion order (kin's), shared by every
+/// pass of the render; `at` is the next element of the pass in progress.
+#[derive(Default)]
+pub(crate) struct GenMemo {
+    takes: Vec<Option<Rc<RefCell<GenTake>>>>,
+    at: usize,
+}
+
+/// The `generator-failed` refusal at `at` (a chunk, or `gr-at-open`/`gr-at-close`).
+fn gen_failure(tag: &str, at: i32, err: GenError) -> Error {
+    let mut out = Vec::new();
+    crate::nome::bulkgen::gr_failed(tag.as_bytes(), at, &mut out);
+    let msg = format!("{}{}", String::from_utf8_lossy(&out), err);
+    let mut e = Error::diagnosed(&msg);
+    e.cause = Some(std::sync::Arc::from(err));
+    e
+}
+
+/// Closes a generator exactly once: `finish` on the way out of a drain that
+/// went well (its error is the render's), `Drop` while a failure unwinds.
+struct GenCloser {
+    rows: Option<Box<dyn Generator>>,
+}
+
+impl GenCloser {
+    fn finish(&mut self, tag: &str) {
+        if let Some(mut g) = self.rows.take() {
+            if let Err(e) = g.close() {
+                std::panic::panic_any(gen_failure(tag, crate::nome::bulkgen::gr_at_close(), e));
+            }
+        }
+    }
+}
+
+impl Drop for GenCloser {
+    fn drop(&mut self) {
+        if let Some(mut g) = self.rows.take() {
+            let _ = g.close();
+        }
+    }
+}
+
+/// One generator element's rows in one pass: chunk i from the memo, else
+/// pulled from the generator.
+struct GenCursor {
+    tag: String,
+    take: Rc<RefCell<GenTake>>,
+    closer: GenCloser,
+    keep: bool,
+    ended: bool,
+}
+
+impl GenCursor {
+    fn chunk(&mut self, i: usize) -> Option<String> {
+        while i >= self.take.borrow().chunks.len() {
+            if self.ended { return None; }
+            let want = crate::nome::bulkgen::gr_want(0) as usize;
+            let at = self.take.borrow().chunks.len() as i32;
+            let answer = match self.closer.rows.as_mut() {
+                None => return None,
+                Some(g) => g.next(want),
+            };
+            match answer {
+                Err(e) => std::panic::panic_any(gen_failure(&self.tag, at, e)),
+                Ok(None) => {
+                    self.ended = true;
+                    self.take.borrow_mut().done = self.keep;
+                    return None;
+                }
+                Ok(Some(s)) => self.take.borrow_mut().chunks.push(s),
+            }
+        }
+        Some(self.take.borrow().chunks[i].clone())
+    }
+}
+
+fn size32(n: usize) -> i32 { n.min(i32::MAX as usize) as i32 }
 
 /// Holds the ports and the registry. A value: its registry does not change
 /// after construction.
@@ -1439,6 +1630,8 @@ pub struct Engine {
     svg_cache:std::sync::Mutex<port::Cells>,
     cfg: Config,
     by_name: HashMap<String, Expander>,
+    /// The generators among them (BG3a), by name.
+    gens: HashMap<String, GenReg>,
     /// The registered hyphenation dictionaries, packed (B15): installed on
     /// the thread by `new` and again by every stage that runs the text pass.
     hyph: &'static [u8],
@@ -1489,13 +1682,17 @@ impl Engine {
             }
         }
         let mut by_name = HashMap::new();
+        let mut gens = HashMap::new();
         for r in cfg.expanders.iter() {
             by_name.insert(r.name.clone(), r.f.clone());
+            if let Some(g) = &r.rows {
+                gens.insert(r.name.clone(), g.clone());
+            }
         }
         let mut pack = Vec::new();
         hyphenreg::hr_pack(&mut cfg.hyph, &mut pack);
         let hyph = port::intern_hyphenation(&pack);
-        Engine { cfg, by_name,svg_cache:std::sync::Mutex::new(port::Cells::new()), hyph,
+        Engine { cfg, by_name, gens, svg_cache:std::sync::Mutex::new(port::Cells::new()), hyph,
                  id: port::next_engine_id(), installed_settings, installed_limits }
     }
 }
@@ -1932,6 +2129,11 @@ pub struct Document {
     /// EVERYTHING AN EXPANDER TOOK FROM THE PROVIDER during this document's run,
     /// in the order it was taken -- SPEC §2.0.2's lifecycle.
     acquired: Vec<Acquisition>,
+    /// The render's generator answers (BG3a): handed from pass to pass of one
+    /// render, so a memoised generator is read once. `gen_st` is this
+    /// document's generator account (`gr-init`).
+    gens: GenMemo,
+    gen_st: port::Cells,
     /// THE DOCUMENT'S RESOURCE REGISTRY, built once and kept.
     ///
     /// ONE PER DOCUMENT AND NOT ONE PER CALL, which is SPEC §5.3 rule 4 read
@@ -2110,6 +2312,8 @@ impl Document {
             res_bytes: 0,
             limit_counters:Rc::new(RefCell::new(port::Cells::new())),
             acquired: Vec::new(),
+            gens: GenMemo::default(),
+            gen_st: port::Cells::new(),
             nodes: port::Cells::new(),
             attrs: port::Cells::new(),
             text: port::Cells::new(),
@@ -2473,8 +2677,14 @@ impl Engine {
     }
 
     fn render_to_unguarded(&self, w: &mut dyn std::io::Write, source: &str, m: Medium) {
+        self.render_to_with(w, source, m, GenMemo::default())
+    }
+
+    /// `render_to` with the render's generator memo (BG3a): the render a
+    /// `Packs` answer runs again shares it.
+    fn render_to_with(&self, w: &mut dyn std::io::Write, source: &str, m: Medium, memo: GenMemo) {
         let _scope=self.scope();
-        let mut d = self.expand_as_unguarded(source, true);
+        let mut d = self.expand_with(source, true, memo);
         d.resolve_unguarded(self);
         let mut p = self.project_unguarded(&mut d, m);
         if let Some(ps) = self.cfg.packs_answer.clone() {
@@ -2482,7 +2692,7 @@ impl Engine {
                 let mut next = self.cfg.clone();
                 next.packs_answer = None;
                 if ps.answer_unguarded(&mut next, &p) > 0 {
-                    return Engine::new(&next).render_to_unguarded(w, source, m);
+                    return Engine::new(&next).render_to_with(w, source, m, std::mem::take(&mut d.gens));
                 }
             }
         }
@@ -2591,8 +2801,14 @@ impl Engine {
     }
 
     fn render_unguarded(&self, source: &str, m: Medium) -> Vec<u8> {
+        self.render_with(source, m, GenMemo::default())
+    }
+
+    /// `render` with the render's generator memo (BG3a): the render a `Packs`
+    /// answer runs again shares it, so a memoised generator is read once.
+    fn render_with(&self, source: &str, m: Medium, memo: GenMemo) -> Vec<u8> {
         let _scope=self.scope();
-        let mut d = self.expand_as_unguarded(source, true);
+        let mut d = self.expand_with(source, true, memo);
         d.resolve_unguarded(self);
         let mut p = self.project_unguarded(&mut d, m);
         // D1462: what the config's `Packs` obtained for this render's
@@ -2603,7 +2819,7 @@ impl Engine {
                 let mut next = self.cfg.clone();
                 next.packs_answer = None;
                 if ps.answer_unguarded(&mut next, &p) > 0 {
-                    return Engine::new(&next).render_unguarded(source, m);
+                    return Engine::new(&next).render_with(source, m, std::mem::take(&mut d.gens));
                 }
             }
         }
@@ -2795,8 +3011,16 @@ impl Engine {
     /// `expand`, and with `lazily` the lazy render's: the node mark taken
     /// after the fixpoint (BG2b, D1660). `render` asks for it.
     fn expand_as_unguarded(&self, source: &str, lazily: bool) -> Document {
+        self.expand_with(source, lazily, GenMemo::default())
+    }
+
+    /// `expand_as` with the render's generator memo (BG3a): a new pass over
+    /// it, meeting the generators from the first in kin's order.
+    fn expand_with(&self, source: &str, lazily: bool, memo: GenMemo) -> Document {
         let _scope=self.scope();
         let mut d = self.parse_unguarded(source);
+        d.gens = memo;
+        d.gens.at = 0;
         // EVERY ACQUISITION RELEASED WHEN THE RUN ENDS, INCLUDING WHEN IT ENDS IN AN
         // ERROR -- SPEC §2.0.2. Rust has no `defer`, so the sweep is a Drop: a panic
         // inside an expander unwinds through this and the provider still gets its
@@ -2992,6 +3216,12 @@ impl Engine {
     fn step_unguarded(&self, d: &mut Document, dr: &mut Driver, el: i32) {
         let _scope=self.scope();
         let tag = d.tag_name(el);
+        if let Some(g) = self.gens.get(&tag).cloned() {
+            let answered = self.generated(d, dr, el, &tag, &g);
+            let a = if d.live(el) == 1 { answered } else { Answer::default() };
+            dr.apply(d, el, a.shadow.as_bytes(), a.children.as_bytes(), a.state.as_bytes());
+            return;
+        }
         let a = match self.by_name.get(&tag) {
             Some(f) => {
                 let mut ctx = Context { e: self, d, dr, el };
@@ -3020,6 +3250,53 @@ impl Engine {
             a.state.as_bytes().to_vec(),
         );
         dr.apply(d, el, &sh, &kd, &st);
+    }
+
+    /// A generator element's answer (BG3a): open (or the render's memo),
+    /// every chunk drained in order into the shadow root, close.
+    fn generated(&self, d: &mut Document, dr: &mut Driver, el: i32, tag: &str, g: &GenReg) -> Answer {
+        use crate::nome::bulkgen as gr;
+        let at = d.gens.at;
+        d.gens.at += 1;
+        while d.gens.takes.len() <= at {
+            d.gens.takes.push(None);
+        }
+        let keep = !g.replayable;
+        let memo = match &d.gens.takes[at] {
+            Some(t) if keep && t.borrow().tag == tag && t.borrow().done => Some(t.clone()),
+            _ => None,
+        };
+        let mut cur = match memo {
+            Some(take) => GenCursor { tag: tag.to_string(), take, closer: GenCloser { rows: None }, keep, ended: true },
+            None => {
+                let opened = {
+                    let mut ctx = Context { e: self, d: &mut *d, dr: &mut *dr, el };
+                    (g.open)(&mut ctx)
+                };
+                let (frame, rows) = match opened {
+                    Err(e) => std::panic::panic_any(gen_failure(tag, gr::gr_at_open(), e)),
+                    Ok(v) => v,
+                };
+                let take = Rc::new(RefCell::new(GenTake { tag: tag.to_string(), frame, chunks: Vec::new(), done: false }));
+                if keep {
+                    d.gens.takes[at] = Some(take.clone());
+                }
+                GenCursor { tag: tag.to_string(), take, closer: GenCloser { rows: Some(rows) }, keep, ended: false }
+            }
+        };
+        let frame = cur.take.borrow().frame.clone();
+        gr::gr_charge(&mut d.gen_st, size32(frame.head.len() + frame.tail.len()), 0);
+        let mut shadow = String::new();
+        shadow.push_str(&frame.head);
+        let mut i = 0;
+        while let Some(chunk) = cur.chunk(i) {
+            gr::gr_charge(&mut d.gen_st, size32(chunk.len()), 1);
+            shadow.push_str(&chunk);
+            i += 1;
+        }
+        shadow.push_str(&frame.tail);
+        cur.closer.finish(tag);
+        Answer { shadow, children: String::new(), state: frame.state }
     }
 
     /// THE EXPANSION LOOP'S STATE, for a host that owns the loop.

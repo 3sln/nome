@@ -494,6 +494,9 @@ public sealed class Engine {
             new System.Collections.Generic.List<string>();
         internal readonly System.Collections.Generic.List<bool>
             ExpanderHasToken = new System.Collections.Generic.List<bool>();
+        // A generator's registration (BG3a), or null for an expander, by row.
+        internal readonly System.Collections.Generic.List<GenReg>
+            ExpanderGen = new System.Collections.Generic.List<GenReg>();
         // AND THE PROVIDER, which is what `ctx.acquire` asks. One per engine,
         // because SPEC §2.0.2 gives the CONTEXT one way to ask and not a registry
         // of them.
@@ -505,6 +508,7 @@ public sealed class Engine {
             ExpanderFn.Add(fn);
             ExpanderToken.Add("");
             ExpanderHasToken.Add(false);
+            ExpanderGen.Add(null);
             return this;
         }
 
@@ -516,6 +520,27 @@ public sealed class Engine {
             ExpanderFn.Add(fn);
             ExpanderToken.Add(token);
             ExpanderHasToken.Add(true);
+            ExpanderGen.Add(null);
+            return this;
+        }
+
+        /// <summary>A GENERATOR for a tag name (BG3a, D1698; SPEC 2.0.5): a
+        /// data-driven expander. <paramref name="open"/> is called with the
+        /// element's context and answers its <see cref="Frame"/> -- the head and
+        /// tail of the host's shadow root and its <see cref="IGenerator"/>, whose
+        /// <c>Next</c> is pulled for chunks of rows until it answers null; the rows
+        /// go into the shadow root between the head and the tail. An exception from
+        /// the source, <c>Next</c> or <c>Dispose</c> fails the render with
+        /// <c>generator-failed</c> naming the tag and the place, the exception its
+        /// <c>InnerException</c>. A generator is an expander: a later expander or
+        /// generator of the same tag replaces it.</summary>
+        public Config Generator(string tag, Nome.GeneratorSource open, Nome.GenOptions opts = null) {
+            var o = opts ?? new Nome.GenOptions();
+            ExpanderName.Add(tag);
+            ExpanderFn.Add(ctx => Nome.Answer.Declined_());
+            ExpanderToken.Add(o.Token ?? "");
+            ExpanderHasToken.Add(o.Token != null);
+            ExpanderGen.Add(new GenReg(open, o.Replayable));
             return this;
         }
 
@@ -596,6 +621,7 @@ public sealed class Engine {
             n.ExpanderFn.AddRange(ExpanderFn);
             n.ExpanderToken.AddRange(ExpanderToken);
             n.ExpanderHasToken.AddRange(ExpanderHasToken);
+            n.ExpanderGen.AddRange(ExpanderGen);
             n.TheProvider = TheProvider;
             n.PacksAnswer = PacksAnswer;
             return n;
@@ -872,13 +898,15 @@ public sealed class Engine {
     private void StepOne(Nome.Document d, Run r, int el) {
         var ctx = new Nome.Context(d, el, r);
         Nome.Expander fn = null;
+        GenReg gen = null;
         string tag = ctx.TagName();
         for (int i = 0; i < cfg.ExpanderName.Count; i++) {
             if (cfg.ExpanderName[i] == tag) {
                 fn = cfg.ExpanderFn[i];
+                gen = cfg.ExpanderGen[i];
             }
         }
-        Nome.Answer a = fn == null ? Nome.Answer.Declined_() : fn(ctx);
+        Nome.Answer a = gen != null ? Generated(d, ctx, gen) : fn == null ? Nome.Answer.Declined_() : fn(ctx);
         if (!ctx.Live()) {
             a = Nome.Answer.Declined_();
         }
@@ -897,6 +925,114 @@ public sealed class Engine {
             Nome.Port.NewCells(), Nome.Port.NewCells(), el, flags,
             Utf8(a.Shadow), Utf8(a.Children), Utf8(a.State));
         Nome.Lazy.LzNote(d.Xr, el, flags);
+    }
+
+    // ------------------------------------------------- generators (BG3a)
+    //
+    // See the Go host's generator.go: the chunks are drained at expansion
+    // today, byte for byte the rows written as a declarative shadow root; the
+    // loop below answers chunk i from the render's memo or the generator, so
+    // BG2b-4's lazy windows need no API change. The hint, the charges and the
+    // sentence are kin's (`nome.bulkgen`).
+
+    internal sealed class GenReg {
+        internal readonly Nome.GeneratorSource Open;
+        internal readonly bool Replayable;
+        internal GenReg(Nome.GeneratorSource open, bool replayable) { Open = open; Replayable = replayable; }
+    }
+
+    // One generator element's answer in one render.
+    internal sealed class GenTake {
+        internal string Tag;
+        internal Nome.Frame Frame;
+        internal readonly System.Collections.Generic.List<string> Chunks = new System.Collections.Generic.List<string>();
+        internal bool Done;
+    }
+
+    // A render's generator answers in expansion order (kin's), shared by every
+    // pass of the render; At is the next element of this pass.
+    internal sealed class GenMemo {
+        internal readonly System.Collections.Generic.List<GenTake> Takes = new System.Collections.Generic.List<GenTake>();
+        internal int At;
+    }
+
+    // The `generator-failed` refusal at `at`, its cause kept.
+    static NomeException GenFailure(string tag, int at, System.Exception cause) {
+        var b = Nome.Port.NewBytes();
+        Nome.Bulkgen.GrFailed(Utf8(tag), at, b);
+        return NomeException.Diagnosed(System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(b)) + cause.Message, cause);
+    }
+
+    static int Utf8Length(string s) => (int)System.Math.Min((long)System.Text.Encoding.UTF8.GetByteCount(s), int.MaxValue);
+
+    // A generator element's answer: open (or the memo), every chunk drained in
+    // order into the shadow root, and Dispose -- which always runs.
+    private Nome.Answer Generated(Nome.Document d, Nome.Context ctx, GenReg g) {
+        string tag = ctx.TagName();
+        GenMemo m = d.Gens;
+        int at = m.At++;
+        while (m.Takes.Count <= at) m.Takes.Add(null);
+        bool keep = !g.Replayable;
+        GenTake take = m.Takes[at];
+        Nome.IGenerator rows = null;
+        bool ended;
+        if (keep && take != null && take.Tag == tag && take.Done) {
+            ended = true;
+        } else {
+            take = new GenTake { Tag = tag };
+            Nome.Frame f;
+            try {
+                f = g.Open(ctx);
+            } catch (System.Exception x) when (x is not System.OutOfMemoryException) {
+                throw GenFailure(tag, Nome.Bulkgen.GrAtOpen(), x);
+            }
+            f ??= new Nome.Frame("", "", null);
+            take.Frame = f;
+            rows = f.Rows;
+            ended = rows == null;
+            if (keep) m.Takes[at] = take;
+        }
+        bool finished = false;
+        try {
+            var f = take.Frame;
+            Nome.Bulkgen.GrCharge(d.GenAcct(), Utf8Length(f.Head) + Utf8Length(f.Tail), 0);
+            var sb = new System.Text.StringBuilder(f.Head);
+            for (int i = 0; ; i++) {
+                while (i >= take.Chunks.Count && !ended) {
+                    string s;
+                    try {
+                        s = rows.Next(Nome.Bulkgen.GrWant(0));
+                    } catch (System.Exception x) when (x is not System.OutOfMemoryException) {
+                        throw GenFailure(tag, take.Chunks.Count, x);
+                    }
+                    if (s == null) {
+                        ended = true;
+                        take.Done = keep;
+                    } else {
+                        take.Chunks.Add(s);
+                    }
+                }
+                if (i >= take.Chunks.Count) break;
+                string c = take.Chunks[i];
+                Nome.Bulkgen.GrCharge(d.GenAcct(), Utf8Length(c), 1);
+                sb.Append(c);
+            }
+            sb.Append(f.Tail);
+            finished = true;
+            var a = new Nome.Answer();
+            a.Shadow = sb.ToString();
+            a.State = f.State;
+            return a;
+        } finally {
+            if (rows != null) {
+                try {
+                    rows.Dispose();
+                } catch (System.Exception x) when (finished && x is not System.OutOfMemoryException) {
+                    throw GenFailure(tag, Nome.Bulkgen.GrAtClose(), x);
+                } catch (System.Exception) when (!finished) {
+                }
+            }
+        }
     }
 
     private static byte[] Utf8(string s) {
@@ -1046,17 +1182,19 @@ public sealed class Engine {
     /// <summary>SPEC 8's `render`, the file written to `output` as it is made
     /// (BG1a); see <see cref="EmitTo"/>.</summary>
     public void RenderTo(string source, Nome.Medium m, System.IO.Stream output) =>
-        NomeException.Guard(() => { using var scope = Scope(); RenderToStage(source, m, output); return 0; });
+        NomeException.Guard(() => { using var scope = Scope(); RenderToStage(source, m, output, new GenMemo()); return 0; });
 
-    private void RenderToStage(string source, Nome.Medium m, System.IO.Stream output) {
-        Nome.Document d = ExpandLazily(source);
+    // With the render's generator memo (BG3a): the render a Packs answer runs
+    // again shares it.
+    private void RenderToStage(string source, Nome.Medium m, System.IO.Stream output, GenMemo memo) {
+        Nome.Document d = ExpandLazily(source, memo);
         d.Resolve(this);
         Nome.Projection p = Project(d, m);
         var ps = cfg.PacksAnswer;
         if (ps != null && (ps.Mode() != Nome.Packs.Never || ps.Required())) {
             var next = cfg.Copy();
             next.PacksAnswer = null;
-            if (ps.Answer(next, p) > 0) { new Engine(next).RenderTo(source, m, output); return; }
+            if (ps.Answer(next, p) > 0) { var again = new Engine(next); using (var scope = again.Scope()) { again.RenderToStage(source, m, output, d.Gens); } return; }
         }
         EmitTo(p, d, output);
     }
@@ -1178,9 +1316,11 @@ public sealed class Engine {
     /// one call. A CONVENIENCE AND NOT A FIFTH STAGE. A refusal, a limit breach, a
     /// broken executor or a bug in nome is a <see cref="NomeException"/>, whose
     /// kind and name say which (D1484); the engine is reusable after one.</summary>
-    public byte[] Render(string source, Nome.Medium m) => NomeException.Guard(() => { using var scope = Scope(); return RenderStage(source, m); });
-    private byte[] RenderStage(string source, Nome.Medium m) {
-        Nome.Document d = ExpandLazily(source);
+    public byte[] Render(string source, Nome.Medium m) => NomeException.Guard(() => { using var scope = Scope(); return RenderStage(source, m, new GenMemo()); });
+    // With the render's generator memo (BG3a): the render a Packs answer runs
+    // again shares it, so a memoised generator is read once.
+    private byte[] RenderStage(string source, Nome.Medium m, GenMemo memo) {
+        Nome.Document d = ExpandLazily(source, memo);
         d.Resolve(this);
         Nome.Projection p = Project(d, m);
         // D1462: what the config's `Packs` obtained for this render's
@@ -1190,18 +1330,18 @@ public sealed class Engine {
         if (ps != null && (ps.Mode() != Nome.Packs.Never || ps.Required())) {
             var next = cfg.Copy();
             next.PacksAnswer = null;
-            if (ps.Answer(next, p) > 0) return new Engine(next).Render(source, m);
+            if (ps.Answer(next, p) > 0) { var again = new Engine(next); using (var scope = again.Scope()) { return again.RenderStage(source, m, d.Gens); } }
         }
         return Emit(p, d);
     }
 
     public Document Expand(string source) => NomeException.Guard(() => { using var scope = Scope(); return ExpandTimed(source); });
-    private Document ExpandTimed(string source) => ExpandTimed(source, false);
+    private Document ExpandTimed(string source) => ExpandTimed(source, false, new GenMemo());
     // The lazy render's expansion (BG2b, D1660): Render and RenderTo take the
     // node mark after the fixpoint; Expand is the eager form (SPEC 2.0.4).
-    private Document ExpandLazily(string source) => NomeException.Guard(() => { using var scope = Scope(); return ExpandTimed(source, true); });
-    private Document ExpandTimed(string source, bool lazily) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); Document result=ExpandStage(source, lazily);Nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
-    private Document ExpandStage(string source, bool lazily) {
+    private Document ExpandLazily(string source, GenMemo memo) => NomeException.Guard(() => { using var scope = Scope(); return ExpandTimed(source, true, memo); });
+    private Document ExpandTimed(string source, bool lazily, GenMemo memo) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); Document result=ExpandStage(source, lazily, memo);Nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
+    private Document ExpandStage(string source, bool lazily, GenMemo memo) {
         // THE REGISTRY COMMENT IS PREPENDED TO THE SOURCE rather than spliced into
         // the tree, because a comment is a NODE and building one by hand is DOM
         // surgery the parser already does correctly -- and because the comment then
@@ -1211,7 +1351,7 @@ public sealed class Engine {
         byte[] b = System.Text.Encoding.UTF8.GetBytes(withRecord);
         // AN HTML DOCUMENT IS THE HTML COMPILER'S DOM, EXPANDED (D1467), with the
         // registry comment parsed in rather than inserted.
-        return ExpandBuilt(TreeBuilder.CompileHtml(b), RegistryComment().Length > 0, false, lazily);
+        return ExpandBuilt(TreeBuilder.CompileHtml(b), RegistryComment().Length > 0, false, lazily, memo);
     }
 
     /// <summary>nome's own compiler for a content type (parameters ignored), or
@@ -1232,15 +1372,18 @@ public sealed class Engine {
     private Document ExpandTreeTimed(TreeBuilder t) {
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         t.Finish();
-        Document result = ExpandBuilt(t, false, true, false);
+        Document result = ExpandBuilt(t, false, true, false, new GenMemo());
         Nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks * 100);
         return result;
     }
 
-    private Document ExpandBuilt(TreeBuilder t, bool prepended, bool insert, bool lazily) {
+    private Document ExpandBuilt(TreeBuilder t, bool prepended, bool insert, bool lazily, GenMemo memo) {
         t.Take();
         var slotOf = Nome.Port.NewCells();
         var d = new Document(t.nodes, t.attrs, t.text, slotOf, t.doc, t.quirks, cfg);
+        // A NEW PASS OVER THE RENDER'S GENERATORS (BG3a), from the first.
+        memo.At = 0;
+        d.Gens = memo;
         string rc = RegistryComment();
         if (insert && rc.Length > 0) {
             byte[] payload = System.Text.Encoding.UTF8.GetBytes(rc.Substring(4, rc.Length - 7));

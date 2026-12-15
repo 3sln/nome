@@ -496,6 +496,9 @@ type registration struct {
 	// VALUE, so adding a token to an expander that had none has to
 	// invalidate what it expanded before.
 	hasToken bool
+	// gen is a generator's registration (BG3a, `Config.Generator`), nil
+	// for an expander.
+	gen *genReg
 }
 
 // A Config is what an engine is built from. Ports are supplied here with a
@@ -1029,12 +1032,42 @@ func (c *Config) Expander(name string, fn Expander, token ...string) *Config {
 	return c
 }
 
+// Generator registers a generator for a custom element name (BG3a, D1698;
+// generator.go has the types and the loop). open is
+// called with the element's context when the element is expanded and answers
+// its Frame and its Generator, or an error (`generator-failed`). A generator
+// is an expander: a later Expander or Generator of the same name replaces it,
+// and Token works as an expander's.
+//
+//	cfg.Generator("x-ledger", func(ctx *nome.Context) (nome.Frame, nome.Generator, error) {
+//		return nome.Frame{Head: head, Tail: tail}, &ledger{rows: rows}, nil
+//	}, nome.GenOptions{Token: "ledger@1"})
+func (c *Config) Generator(name string, open func(ctx *Context) (Frame, Generator, error), opts ...GenOptions) *Config {
+	var o GenOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	r := registration{name: name, gen: &genReg{open: open, replayable: o.Replayable}}
+	if len(opts) > 0 && o.Token != "" {
+		r.token, r.hasToken = o.Token, true
+	}
+	for i := range c.expanders {
+		if c.expanders[i].name == name {
+			c.expanders[i] = r
+			return c
+		}
+	}
+	c.expanders = append(c.expanders, r)
+	return c
+}
+
 // Engine keeps an immutable registry and synchronized parsed-asset storage.
 type Engine struct {
 	svgMu    sync.Mutex
 	svgCache *port.Cells
 	cfg      *Config
 	byName   map[string]Expander
+	gens     map[string]*genReg
 }
 
 // New builds an engine from a config. The config is copied, so that an
@@ -1339,8 +1372,15 @@ func newEngine(cfg *Config) *Engine {
 	// read -- never finds an earlier engine's.
 	copied.expanders = append([]registration(nil), cfg.expanders...)
 	copied.resolvers = append([]schemeResolver(nil), cfg.resolvers...)
-	e := &Engine{cfg: &copied, byName: map[string]Expander{}, svgCache: port.NewCells()}
+	e := &Engine{cfg: &copied, byName: map[string]Expander{}, gens: map[string]*genReg{}, svgCache: port.NewCells()}
 	for _, r := range copied.expanders {
+		if r.gen != nil {
+			// A GENERATOR IS AN EXPANDER to the fixpoint, which asks
+			// `byName` whether anything is registered at all.
+			e.gens[r.name] = r.gen
+			e.byName[r.name] = nil
+			continue
+		}
 		e.byName[r.name] = r.fn
 	}
 	return e

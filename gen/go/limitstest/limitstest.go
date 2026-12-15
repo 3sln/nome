@@ -17,7 +17,8 @@ import (
 )
 
 func TestLimitsCatalogIsCompleteAndStable(t *testing.T) {
-	port.AssertEq(t, limits.LkCount(), 15, "catalog includes six production bounds, D1478's entities and D1620's work")
+	port.AssertEq(t, limits.LkCount(), 16, "catalog includes six production bounds, D1478's entities, D1620's work and D1698's generated-bytes")
+	port.AssertEq(t, limits.LkFind(port.TextBlob("generated-bytes")), limits.LkGeneratedBytes(), "D1698's generator budget, by its name")
 	port.AssertEq(t, limits.LkFind(port.TextBlob("work")), limits.LkWork(), "D1620's work budget, by its name")
 	port.AssertEq(t, limits.LkDefault(limits.LkEntities()), 1048576, "a megabyte of entity replacement text")
 	port.AssertEq(t, limits.LkFind(port.TextBlob("entities")), 13, "the XHTML compiler's entity budget")

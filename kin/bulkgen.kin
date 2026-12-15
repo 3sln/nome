@@ -1,0 +1,125 @@
+;; BG3a (D1698): BULK GENERATORS -- the pure half of a data-driven expander.
+;;
+;; A GENERATOR is an expander whose answer is a FRAME (`head` and `tail`
+;; markup for the host's shadow root, e.g. `<style>...</style><table><tbody>`
+;; and `</tbody></table>`) and a stream of CHUNKS of rows pulled from the
+;; embedder with `next(want)` until it says the rows have ended (SPEC 2.0.5).
+;; The host owns the loop, the embedder's object and the memo of chunks (they
+;; are strings and closures, which kin does not hold); what the four hosts must
+;; agree about is here:
+;;
+;;   gr-want     the backpressure hint `next` is called with: rows for about
+;;               one and a half pages, from the rows a page measured so far
+;;               (none yet before BG2b-4 lays a host out a window at a time,
+;;               so `gr-rows-guess` a page today);
+;;   gr-charge   every byte of a frame or chunk against `generated-bytes`, and
+;;               every chunk one unit of the `work` gas (ST5), so a source that
+;;               answers empty chunks forever is refused as promptly as one
+;;               that answers a gigabyte;
+;;   gr-failed   the `generator-failed` sentence, naming the tag and where the
+;;               generator failed (opening, chunk N, closing), which the host
+;;               ends with the embedder's own error text.
+(ns nome.bulkgen
+  (:require [nome.lang :refer [I32 I64 Blob Cells Bytes i32 i64 bytes-push]]
+            [nome.port :refer [limit-breach-at blob-len blob-u8 cells-len cells-at cells-push cells-set]]
+            [nome.limits :refer [lk-generated-bytes lk-work lk-work-base lk-bound lk-actual]]
+            [kin.lang :refer [defdata defn return comment let set while if do
+                              + - * < > <= >= == != and or quot rem]]))
+
+;; ------------------------------------------------------------ the hint
+
+;; THE ROWS A PAGE IS ASSUMED TO HOLD before one is measured: the owner's
+;; financial report fits about 32 a page (bench/stress/financial.py).
+(defn ^:pub ^I32 gr-rows-guess [] (return 32))
+
+(defn ^:pub ^I32 gr-want [^I32 rows-per-page]
+  (comment "The `want` a generator's `next` is called with: one and a half")
+  (comment "pages of rows (rounded up), from `rows-per-page` when a page has")
+  (comment "been measured (> 0), else from `gr-rows-guess`. At least one row.")
+  (let [^:mut ^I32 rows rows-per-page]
+    (if (<= rows 0) (set rows (gr-rows-guess)))
+    (if (> rows 1000000) (set rows 1000000))
+    (return (quot (+ (* rows 3) 1) 2))))
+
+;; ------------------------------------------------------------ the charge
+
+;; A DOCUMENT'S GENERATOR ACCOUNT, two cells the host keeps on its document:
+;; the bytes generated so far and the chunks received so far.
+(defn ^:pub ^I32 gr-bytes [] (return 0))
+(defn ^:pub ^I32 gr-chunks [] (return 1))
+
+(defn ^:pub ^I32 gr-init [^:mut ^Cells st]
+  (while (< (cells-len st) 2) (cells-push st 0))
+  (return 0))
+
+(defn ^:pub ^I32 gr-charge-at [^:mut ^Cells st ^I32 n ^I32 chunk ^I32 bound ^I32 rate]
+  (comment "Charge `n` bytes of generated markup to the document's account")
+  (comment "`st`, and, when `chunk` is 1, one chunk to its gas. Refuses by")
+  (comment "name: `generated-bytes` once the bytes pass `bound`, `work` once")
+  (comment "the chunks pass `rate` x (WORK_BASE + the KiB generated) -- a")
+  (comment "chunk costs a call, a parse and a memo entry whatever its size, so")
+  (comment "the allowance grows with what the chunks carry and a stream of")
+  (comment "empty ones is refused after WORK_BASE x `rate` of them.")
+  (gr-init st)
+  (let [^I64 total (+ (i64 (cells-at st (gr-bytes))) (i64 n))]
+    (if (> total (i64 bound))
+      (limit-breach-at (lk-generated-bytes) (lk-actual total) bound))
+    (cells-set st (gr-bytes) (i32 total))
+    (if (== chunk 1)
+      (let [^I64 chunks (+ (i64 (cells-at st (gr-chunks))) (i64 1))
+            ^I64 size (+ (i64 (lk-work-base)) (quot total (i64 1024)))]
+        (cells-set st (gr-chunks) (lk-actual chunks))
+        (if (> chunks (* (i64 rate) size))
+          (limit-breach-at (lk-work) (lk-actual (quot (+ chunks (- size (i64 1))) size)) rate)))))
+  (return 0))
+
+(defn ^:pub ^I32 gr-charge [^:mut ^Cells st ^I32 n ^I32 chunk]
+  (comment "`gr-charge-at` against the bounds in force.")
+  (return (gr-charge-at st n chunk (lk-bound (lk-generated-bytes)) (lk-bound (lk-work)))))
+
+;; ------------------------------------------------------------ the sentence
+
+(defdata gr-phrases
+  :emitter nome.lang/phrases
+  :data ["generator-failed: the generator for <" "> failed "
+         "opening" "at chunk " "closing" ": "]
+  :accessors {^I32 gr-phrase-at [^I32 ignored ^I32 i]})
+
+;; Where a generator failed, as `gr-failed` takes it: a chunk index (>= 0),
+;; or one of these two.
+(defn ^:pub ^I32 gr-at-open [] (return -1))
+(defn ^:pub ^I32 gr-at-close [] (return -2))
+
+(defn ^I32 gr-say [^:mut ^Bytes out ^I32 k]
+  (let [^I32 start (gr-phrase-at 0 (+ 1 (* k 2)))
+        ^I32 n (gr-phrase-at 0 (+ 2 (* k 2)))
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (bytes-push out (gr-phrase-at 0 (+ start i)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 gr-say-int [^:mut ^Bytes out ^I32 v]
+  (if (>= v 10) (gr-say-int out (quot v 10)))
+  (bytes-push out (+ 48 (rem v 10)))
+  (return 0))
+
+(defn ^:pub ^I32 gr-failed [^Blob tag ^I32 at ^:mut ^Bytes out]
+  (comment "Writes `generator-failed: the generator for <TAG> failed WHERE: `")
+  (comment "to `out`, WHERE being `opening`, `at chunk N` (N from 0, the")
+  (comment "chunk that was asked for) or `closing`; the host appends the")
+  (comment "embedder's error. A `refused` diagnostic named `generator-failed`")
+  (comment "in every host (`nome.diag`).")
+  (gr-say out 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len tag))
+      (do (bytes-push out (blob-u8 tag i))
+          (set i (+ i 1)))))
+  (gr-say out 1)
+  (if (== at (gr-at-open))
+    (gr-say out 2)
+    (if (== at (gr-at-close))
+      (gr-say out 4)
+      (do (gr-say out 3) (gr-say-int out at))))
+  (gr-say out 5)
+  (return 0))

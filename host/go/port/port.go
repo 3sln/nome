@@ -1205,6 +1205,8 @@ func limitSpec(kind int32) (string, int32) {
 		return "ENTITIES", 1048576
 	case 14:
 		return "WORK", 8
+	case 15:
+		return "GENERATED_BYTES", 1073741824
 	}
 	return "UNKNOWN", 0
 }

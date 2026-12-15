@@ -22,6 +22,7 @@ bytes for a document that stays within it. A breach is a named error.
 | `stage-ms` | `NOME_LIMIT_STAGE_MS` | 300,000 | milliseconds | Elapsed monotonic time per completed public stage |
 | `entities` | `NOME_LIMIT_ENTITIES` | 1,048,576 | code points | Entity replacement text read per XHTML document, at every depth |
 | `work` | `NOME_LIMIT_WORK` | 8 | fragments per box | Layout fragments one pagination pass pushes, per box (plus a base and a page allowance) |
+| `generated-bytes` | `NOME_LIMIT_GENERATED_BYTES` | 1,073,741,824 | bytes | Markup a document's generators answer: frames and chunks (BG3a) |
 
 Bitmap dimensions are checked from PNG, WebP, GIF, JPEG and JP2 headers before
 pixel allocation. SVG stays vector where supported; allocated SVG/filter/mask
@@ -83,5 +84,17 @@ area is laid out as a flow of its own at about 4.29 million nodes (that layout
 copies the computed-text table, 500 cells a node); one whose CSS `mask` or
 `filter` names SVG at about 5.19 million (its SVG cascade is 414 cells a
 node).
+
+`generated-bytes` bounds what a document's generators (`Config.generator`,
+BG3a) answer: every frame's head and tail and every chunk of rows, summed over
+the document's generators and charged as each arrives, so a row source that
+never ends is refused by name instead of exhausting memory. Each chunk also
+costs one unit of the `work` gas: a document may take `work` times (4,096
++ the KiB its generators have answered) chunks, so a source answering empty
+chunks forever is refused after 4,096 times `work` of them while chunks of
+real rows never come near it. Both are charged per document as the markup
+reaches it, a chunk replayed from the memo as a pulled one, so a memoised and
+a replayable generator are refused alike. Live nodes still count against
+`nodes`, and every generator expansion against `expansions`.
 
 Effective safety ceilings are 256 for tree depth, 134,217,728 pixels for one image, 31,122,950 nodes and 2,147,483,591 cells in one arena. Larger configured values are clamped by kin; refusal text reports the effective bound.

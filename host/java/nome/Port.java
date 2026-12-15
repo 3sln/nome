@@ -882,6 +882,7 @@ final class Port {
             case 12: return "STAGE_MS";
             case 13: return "ENTITIES";
             case 14: return "WORK";
+            case 15: return "GENERATED_BYTES";
             default: return "UNKNOWN";
         }
     }
@@ -903,6 +904,7 @@ final class Port {
             case 12: return 300000;
             case 13: return 1048576;
             case 14: return 8;
+            case 15: return 1073741824;
             default: return 0;
         }
     }

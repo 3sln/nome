@@ -703,6 +703,15 @@ public sealed class Document {
     private readonly Nome.Port.Cells utSizes = Nome.Port.NewCells();
     // Kin's viewport arena (`nome.cssvalues`' `vp-set`, D1226).
     private readonly Nome.Port.Cells vp = Nome.Port.NewCells();
+    // The render's generator answers (BG3a): handed from pass to pass of one
+    // render, so a memoised generator is read once; and this document's
+    // generator account (`gr-init`).
+    internal Nome.Engine.GenMemo Gens = new Nome.Engine.GenMemo();
+    private Nome.Port.Cells genSt;
+    internal Nome.Port.Cells GenAcct() {
+        if (genSt == null) { genSt = Nome.Port.NewCells(); Nome.Bulkgen.GrInit(genSt); }
+        return genSt;
+    }
     private readonly Nome.Port.Cells utLens = Nome.Port.NewCells();
     // `nome.styleshare`'s four arenas over the table (D1091), then
     // `su-fill`'s footer key (D1500).

@@ -157,9 +157,9 @@ agree() {                       # agree <label> <expected-substring>
   esac
 }
 
-for name in ROUNDS DEPTH NODES BYTES PAGES RESOURCE EXPANSIONS PIXELS PIXELS_TOTAL FETCHES TREE_DEPTH IMPORT_DEPTH STAGE_MS ENTITIES WORK; do unset "NOME_LIMIT_$name"; done
+for name in ROUNDS DEPTH NODES BYTES PAGES RESOURCE EXPANSIONS PIXELS PIXELS_TOTAL FETCHES TREE_DEPTH IMPORT_DEPTH STAGE_MS ENTITIES WORK GENERATED_BYTES; do unset "NOME_LIMIT_$name"; done
 run_all catalog
-agree "all fifteen native defaults equal kin's catalog" "no breach"
+agree "all sixteen native defaults equal kin's catalog" "no breach"
 
 for pair in "rounds ROUNDS 1" "nodes NODES 10" "pages PAGES 2" \
             "bytes BYTES 10" "resource RESOURCE 10" \
@@ -171,7 +171,7 @@ for pair in "rounds ROUNDS 1" "nodes NODES 10" "pages PAGES 2" \
             "prod-pixels-total PIXELS_TOTAL 13" "prod-fetches FETCHES 1" \
             "prod-tree-depth TREE_DEPTH 0" "prod-import-depth IMPORT_DEPTH 0" \
             "prod-stage-ms STAGE_MS 0" "entities ENTITIES 10" \
-            "prod-work WORK 0"; do
+            "prod-work WORK 0" "generated-bytes GENERATED_BYTES 10"; do
   set -- $pair
   scenario=$1; name=$2; low=$3
   if [ -n "$selection" ] && [ "$selection" != "$scenario" ]; then continue; fi
@@ -227,6 +227,24 @@ if [ -z "$selection" ] || [ "$selection" = sink ]; then
   run_all sink
   agree "the writer path's bytes are the bytes path's, and a failing sink or spill is a named error" \
     "same same-held refused:sink-failed refused:spill-failed spilled reused"
+  [ "$fails" -eq 0 ] || exit 1
+fi
+# D1698 (BG3a): GENERATORS (`Config.generator`). In every host: a generator's
+# render is the same document with its rows written as a declarative shadow
+# root, byte for byte (Render and RenderTo; 300 rows in chunks of `want`, 16
+# pulls over the two renders); a failing next, open and close is the refusal
+# `generator-failed` naming the tag and the place (chunk 2, opening, closing)
+# with the embedder's error as its cause, and close ran once (never for a
+# source that failed to open); a render its Packs runs twice (a Polish
+# dictionary provided by the hook) reads a memoised generator once (one open,
+# 4 pulls) and opens a replayable one again (2 opens, 8 pulls), the same
+# bytes; `generated-bytes` and the `work` gas refuse by name and close ran; a
+# generator that never ends (empty chunks) is refused by `work` at its default
+# after 4,096 x 8 + 1 pulls; and the engine renders the same bytes after.
+if [ -z "$selection" ] || [ "$selection" = generators ]; then
+  run_all generators
+  agree "a generator is its rows as declarative shadow DOM; failures, memo, replay and limits by name" \
+    "same(nexts=16) next:refused:generator-failed:named:cause:closes=1 open:refused:generator-failed:named:cause:closes=0 close:refused:generator-failed:named:cause:closes=1 memo:opens=1:nexts=4:closes=1 replay:opens=2:nexts=8:closes=2 equal bytes:limit:generated-bytes:closes=1 gas:limit:work:closes=1 endless:limit:work:closes=1 endless-nexts=32769 reused"
   [ "$fails" -eq 0 ] || exit 1
 fi
 # D1495: AN ENGINE'S LIMITS AND SETTINGS ARE ITS OWN CALLS, not its thread's.

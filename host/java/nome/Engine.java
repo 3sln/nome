@@ -543,6 +543,9 @@ public final class Engine {
             new java.util.ArrayList<>();
         final java.util.List<Expander> expanderFn =
             new java.util.ArrayList<>();
+        /// A generator's registration (BG3a), or null for an expander, by row.
+        final java.util.List<GenReg> expanderGen =
+            new java.util.ArrayList<>();
 
         /// WHERE AN EXPANDER'S `acquire` GOES -- SPEC §2.0.2. None registered
         /// is not an error: it is a component asking for something this embedder
@@ -631,6 +634,7 @@ public final class Engine {
             n.expanderToken.addAll(expanderToken);
             n.expanderHasToken.addAll(expanderHasToken);
             n.expanderFn.addAll(expanderFn);
+            n.expanderGen.addAll(expanderGen);
             n.provider = provider;
             n.packsAnswer = packsAnswer;
             return n;
@@ -652,6 +656,7 @@ public final class Engine {
             expanderToken.add("");
             expanderHasToken.add(false);
             expanderFn.add(fn);
+            expanderGen.add(null);
             return this;
         }
 
@@ -667,7 +672,153 @@ public final class Engine {
             expanderToken.add(token);
             expanderHasToken.add(true);
             expanderFn.add(fn);
+            expanderGen.add(null);
             return this;
+        }
+
+        /// A GENERATOR for a tag name (BG3a, D1698; SPEC 2.0.5): a data-driven
+        /// expander. {@code open} is called with the element's context and
+        /// answers its {@link Frame} -- the head and tail of the host's shadow
+        /// root and its {@link Generator}, whose {@code next} is pulled for
+        /// chunks of rows until it answers null; the rows go into the shadow
+        /// root between the head and the tail. An exception from the source,
+        /// {@code next} or {@code close} fails the render with
+        /// {@code generator-failed} naming the tag and the place, the exception
+        /// its cause. A generator is an expander: a later expander or generator
+        /// of the same tag replaces it.
+        public Config generator(String tag, GenOptions opts, GeneratorSource open) {
+            GenOptions o = opts == null ? GenOptions.of() : opts;
+            expanderName.add(tag);
+            expanderToken.add(o.token == null ? "" : o.token);
+            expanderHasToken.add(o.token != null);
+            expanderFn.add(ctx -> Answer.declined());
+            expanderGen.add(new GenReg(open, o.replayable));
+            return this;
+        }
+
+        /// The same with no token and memoised.
+        public Config generator(String tag, GeneratorSource open) {
+            return generator(tag, GenOptions.of(), open);
+        }
+    }
+
+    // ------------------------------------------------- generators (BG3a)
+    //
+    // See the Go host's generator.go: the chunks are drained at expansion
+    // today, byte for byte the rows written as a declarative shadow root;
+    // GenCursor answers chunk i from the render's memo or the generator,
+    // whoever asks, so BG2b-4's lazy windows need no API change. The hint, the
+    // charges and the sentence are kin's (`nome.bulkgen`).
+
+    static final class GenReg {
+        final GeneratorSource open;
+        final boolean replayable;
+        GenReg(GeneratorSource open, boolean replayable) { this.open = open; this.replayable = replayable; }
+    }
+
+    /// One generator element's answer in one render.
+    static final class GenTake {
+        final String tag;
+        Frame frame;
+        final java.util.List<String> chunks = new java.util.ArrayList<>();
+        boolean done;
+        GenTake(String tag) { this.tag = tag; }
+    }
+
+    /// A render's generator answers in expansion order (kin's), shared by
+    /// every pass of the render; {@code at} is the next element of this pass.
+    static final class GenMemo {
+        final java.util.List<GenTake> takes = new java.util.ArrayList<>();
+        int at;
+    }
+
+    /// The {@code generator-failed} refusal at {@code at}, its cause kept.
+    static NomeException genFailure(String tag, int at, Throwable cause) {
+        Port.Bytes out = Port.newBytes();
+        Bulkgen.grFailed(utf8(tag), at, out);
+        String msg = new String(Port.bytesBlob(out), java.nio.charset.StandardCharsets.UTF_8) + cause.getMessage();
+        return NomeException.diagnosed(msg, cause);
+    }
+
+    /// A string's UTF-8 length, which is what kin charges.
+    static int utf8Length(String s) {
+        long n = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < 0x80) n += 1;
+            else if (c < 0x800) n += 2;
+            else if (Character.isHighSurrogate(c) && i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) { n += 4; i++; }
+            else n += 3;
+        }
+        return (int) Math.min(n, Integer.MAX_VALUE);
+    }
+
+    /// A generator element's answer: open (or the memo), every chunk drained
+    /// in order into the shadow root, close -- which always runs.
+    private Answer generated(Document d, Context ctx, GenReg g) {
+        String tag = ctx.tagName();
+        GenMemo m = d.gens;
+        int at = m.at++;
+        while (m.takes.size() <= at) m.takes.add(null);
+        boolean keep = !g.replayable;
+        GenTake take = m.takes.get(at);
+        Generator rows = null;
+        boolean ended;
+        if (keep && take != null && take.tag.equals(tag) && take.done) {
+            ended = true;
+        } else {
+            take = new GenTake(tag);
+            Frame f;
+            try {
+                f = g.open.open(ctx);
+            } catch (Exception x) {
+                throw genFailure(tag, Bulkgen.grAtOpen(), x);
+            }
+            if (f == null) f = new Frame("", "", null);
+            take.frame = f;
+            rows = f.rows;
+            ended = rows == null;
+            if (keep) m.takes.set(at, take);
+        }
+        boolean finished = false;
+        try {
+            Frame f = take.frame;
+            Bulkgen.grCharge(d.genAcct(), utf8Length(f.head) + utf8Length(f.tail), 0);
+            StringBuilder sb = new StringBuilder(f.head);
+            for (int i = 0; ; i++) {
+                while (i >= take.chunks.size() && !ended) {
+                    String s;
+                    try {
+                        s = rows.next(Bulkgen.grWant(0));
+                    } catch (Exception x) {
+                        throw genFailure(tag, take.chunks.size(), x);
+                    }
+                    if (s == null) {
+                        ended = true;
+                        take.done = keep;
+                    } else {
+                        take.chunks.add(s);
+                    }
+                }
+                if (i >= take.chunks.size()) break;
+                String s = take.chunks.get(i);
+                Bulkgen.grCharge(d.genAcct(), utf8Length(s), 1);
+                sb.append(s);
+            }
+            sb.append(f.tail);
+            finished = true;
+            Answer a = new Answer();
+            a.shadow = sb.toString();
+            a.state = f.state;
+            return a;
+        } finally {
+            if (rows != null) {
+                try {
+                    rows.close();
+                } catch (Exception x) {
+                    if (finished) throw genFailure(tag, Bulkgen.grAtClose(), x);
+                }
+            }
         }
     }
 
@@ -932,18 +1083,20 @@ public final class Engine {
 
     /** SPEC 8's {@code render}, the file written to {@code out} as it is made (BG1a); see {@link #emitTo}. */
     public void renderTo(String source, Medium m, java.io.OutputStream out) {
-        NomeException.guard(() -> { try (var scope = scope()) { renderToStage(source, m, out); return null; } });
+        NomeException.guard(() -> { try (var scope = scope()) { renderToStage(source, m, out, new GenMemo()); return null; } });
     }
 
-    private void renderToStage(String source, Medium m, java.io.OutputStream out) {
-        Document d = expandLazily(source);
+    /// With the render's generator memo (BG3a): the render a {@code Packs}
+    /// answer runs again shares it.
+    private void renderToStage(String source, Medium m, java.io.OutputStream out, GenMemo memo) {
+        Document d = expandLazily(source, memo);
         d.resolve(this);
         Projection p = project(d, m);
         Packs ps = cfg.packsAnswer;
         if (ps != null && (ps.mode() != Packs.NEVER || ps.required())) {
             Config next = cfg.copy();
             next.packsAnswer = null;
-            if (ps.answer(next, p) > 0) { new Engine(next).renderTo(source, m, out); return; }
+            if (ps.answer(next, p) > 0) { Engine again = new Engine(next); try (var scope = again.scope()) { again.renderToStage(source, m, out, d.gens); } return; }
         }
         emitTo(p, d, out);
     }
@@ -1068,9 +1221,11 @@ public final class Engine {
      * {@link NomeException}, whose kind and name say which (D1484); the engine
      * is reusable after one.
      */
-    public byte[] render(String source, Medium m) { return NomeException.guard(() -> { try (var scope = scope()) { return renderStage(source, m); } }); }
-    private byte[] renderStage(String source, Medium m) {
-        Document d = expandLazily(source);
+    public byte[] render(String source, Medium m) { return NomeException.guard(() -> { try (var scope = scope()) { return renderStage(source, m, new GenMemo()); } }); }
+    /// With the render's generator memo (BG3a): the render a {@code Packs}
+    /// answer runs again shares it, so a memoised generator is read once.
+    private byte[] renderStage(String source, Medium m, GenMemo memo) {
+        Document d = expandLazily(source, memo);
         d.resolve(this);
         Projection p = project(d, m);
         // D1462: what the config's `Packs` obtained for this render's
@@ -1080,18 +1235,18 @@ public final class Engine {
         if (ps != null && (ps.mode() != Packs.NEVER || ps.required())) {
             Config next = cfg.copy();
             next.packsAnswer = null;
-            if (ps.answer(next, p) > 0) return new Engine(next).render(source, m);
+            if (ps.answer(next, p) > 0) { Engine again = new Engine(next); try (var scope = again.scope()) { return again.renderStage(source, m, d.gens); } }
         }
         return emit(p, d);
     }
 
     public Document expand(String source) { return NomeException.guard(() -> { try (var scope = scope()) { return expandTimed(source); } }); }
-    private Document expandTimed(String source) { return expandTimed(source, false); }
+    private Document expandTimed(String source) { return expandTimed(source, false, new GenMemo()); }
     // The lazy render's expansion (BG2b, D1660): render and renderTo take the
     // node mark after the fixpoint; expand is the eager form (SPEC 2.0.4).
-    private Document expandLazily(String source) { return NomeException.guard(() -> { try (var scope = scope()) { return expandTimed(source, true); } }); }
-    private Document expandTimed(String source, boolean lazily) { long started=System.nanoTime(); Document result=expandStage(source, lazily);Limits.lkStage(System.nanoTime()-started); return result; }
-    private Document expandStage(String source, boolean lazily) {
+    private Document expandLazily(String source, GenMemo memo) { return NomeException.guard(() -> { try (var scope = scope()) { return expandTimed(source, true, memo); } }); }
+    private Document expandTimed(String source, boolean lazily, GenMemo memo) { long started=System.nanoTime(); Document result=expandStage(source, lazily, memo);Limits.lkStage(System.nanoTime()-started); return result; }
+    private Document expandStage(String source, boolean lazily, GenMemo memo) {
         // THE REGISTRY COMMENT IS PREPENDED TO THE SOURCE rather than spliced
         // into the tree (P7.1 slice 5), because a comment is a NODE and building
         // one by hand is DOM surgery the parser already does correctly -- and
@@ -1103,7 +1258,7 @@ public final class Engine {
         // AN HTML DOCUMENT IS THE HTML COMPILER'S DOM, EXPANDED (D1467), with
         // the registry comment parsed in rather than inserted.
         return expandBuilt(TreeBuilder.compileHtml(b),
-                           !registryComment().isEmpty(), false, lazily);
+                           !registryComment().isEmpty(), false, lazily, memo);
     }
 
     /**
@@ -1134,17 +1289,20 @@ public final class Engine {
     private Document expandTreeTimed(TreeBuilder t) {
         long started = System.nanoTime();
         t.finish();
-        Document result = expandBuilt(t, false, true, false);
+        Document result = expandBuilt(t, false, true, false, new GenMemo());
         Limits.lkStage(System.nanoTime() - started);
         return result;
     }
 
     private Document expandBuilt(TreeBuilder t, boolean prepended,
-                                 boolean insert, boolean lazily) {
+                                 boolean insert, boolean lazily, GenMemo memo) {
         t.take();
         Port.Cells slotOf = Port.newCells();
         Document d = new Document(t.nodes, t.attrs, t.text, slotOf, t.doc,
                                   t.quirks, cfg);
+        // A NEW PASS OVER THE RENDER'S GENERATORS (BG3a), from the first.
+        memo.at = 0;
+        d.gens = memo;
         String rc = registryComment();
         if (insert && !rc.isEmpty()) {
             byte[] payload = rc.substring(4, rc.length() - 3).getBytes(
@@ -1343,13 +1501,15 @@ public final class Engine {
     private void step(Document d, Run r, int el) {
         Context ctx = new Context(d, el, r);
         Expander fn = null;
+        GenReg gen = null;
         String tag = ctx.tagName();
         for (int i = 0; i < cfg.expanderName.size(); i++) {
             if (cfg.expanderName.get(i).equals(tag)) {
                 fn = cfg.expanderFn.get(i);
+                gen = cfg.expanderGen.get(i);
             }
         }
-        Answer a = fn == null ? Answer.declined() : fn.expand(ctx);
+        Answer a = gen != null ? generated(d, ctx, gen) : fn == null ? Answer.declined() : fn.expand(ctx);
         // AND A DEAD EXPANDER'S ANSWER IS DROPPED -- which NOTHING IN THIS ARM
         // CAN REACH YET, and that is the honest state of it: an element becomes
         // dead when another expansion replaces a subtree it was inside, and the

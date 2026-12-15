@@ -7,7 +7,8 @@ namespace Nome;
 public static class Limitstest {
     [Xunit.Fact]
     public static void TestLimitsCatalogIsCompleteAndStable() {
-        Port.AssertEq(Limits.LkCount(), 15, "catalog includes six production bounds, D1478's entities and D1620's work");
+        Port.AssertEq(Limits.LkCount(), 16, "catalog includes six production bounds, D1478's entities, D1620's work and D1698's generated-bytes");
+        Port.AssertEq(Limits.LkFind(Port.TextBlob("generated-bytes")), Limits.LkGeneratedBytes(), "D1698's generator budget, by its name");
         Port.AssertEq(Limits.LkFind(Port.TextBlob("work")), Limits.LkWork(), "D1620's work budget, by its name");
         Port.AssertEq(Limits.LkDefault(Limits.LkEntities()), 1048576, "a megabyte of entity replacement text");
         Port.AssertEq(Limits.LkFind(Port.TextBlob("entities")), 13, "the XHTML compiler's entity budget");

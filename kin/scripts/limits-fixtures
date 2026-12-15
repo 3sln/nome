@@ -43,3 +43,11 @@ cases['prod-template-100k']='<template>'*100000+'x'+'</template>'*100000
 # D1484: two images, so a resolve's decodes reach the executor (one unit is serial).
 cases['errors-images']=image('image/png',png(4,3))+image('image/png',png(5,2))
 for name,body in cases.items():(out/(name+'.html')).write_text('<!doctype html><html lang="en"><title>Limits</title>'+body+'</html>')
+# D1698 (BG3a): the generator scenario's pack: Swedish patterns under a test
+# id for Polish (as `bb packs` does), so a document asking for Polish
+# hyphenation is rendered twice in one Render -- once without, once with the
+# pack its hook provided -- which is the pass a memoised generator replays.
+import hashlib
+pl=(repo/'test/hyphen/tex/hyph-sv.tex').read_bytes()
+(out/'gen-hyph.tex').write_bytes(pl)
+(out/'gen-catalogue.tsv').write_text('# generator test catalogue\n'+'\t'.join(['hyphenation','test/pl','pl','tex',str(len(pl)),hashlib.sha256(pl).hexdigest(),'GPL-2.0-only','fetch-only','test','https://packs.invalid/hyph-pl.tex'])+'\n')

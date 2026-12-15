@@ -123,6 +123,87 @@ The document input is a built DOM; `Expand(html)` is the HTML compiler and `Expa
 
 The library's version is `Nome.Engine.Version` (version.edn's, as the package was packed; D1536).
 
+## Generators
+
+A **generator** is a data-driven expander for a custom element (BG3a, D1698;
+[SPEC 2.0.5](../../SPEC.md#205-generators-data-driven-expanders-bg3a-d1698)):
+`cfg.Generator(tag, open, new GenOptions { Token = t, Replayable = r })` with `GeneratorSource open` (`Frame (Context ctx)`) answering a `Frame(head, tail, rows)`, and `IGenerator : IDisposable`: `string Next(int want)` (null at the end) / `Dispose()`, the close. Its open function is called with the element's context and answers a
+frame -- the `head` and `tail` of the element's shadow root, e.g.
+`<style>…</style><table><thead>…</thead><tbody>` and `</tbody></table>` -- and
+a row source, whose `Next` is pulled for chunks of rows until it says they have
+ended. `want` is a hint, about one and a half pages of rows. The rows go into
+the shadow root only, between the head and the tail, so the generator ships its
+own sheet in `head`; the PDF is byte for byte the same document with the rows
+written as a declarative shadow root.
+
+- `Dispose` runs exactly once for every row source open answered: after the
+  last chunk, after an error and after a refusal alike.
+- An exception from `open`, `Next` or `Dispose` is the `NomeException` `generator-failed` (`refused`), naming the tag and the place
+  (`failed at chunk 3`, `failed opening`, `failed closing`); the embedder's exception is its `InnerException`.
+- Each chunk is read once a render (memoised: the render a `Packs` answer runs again replays the chunks; with `Replayable = true` nome keeps nothing and opens the generator again for each pass).
+- Every byte of the frames and chunks counts against the
+  [`generated-bytes` limit](../limits.md) (default 1 GiB) and every chunk
+  against the `work` gas, so a source that never ends is refused by name.
+
+The financial report from a row source, an in-memory list standing in for a
+database cursor (2,000 rows, 37 pages):
+
+```csharp unverified: compiled and run in D1698; bb limits' generators scenario drives this API in every host
+using Nome;
+
+var cfg = Engine.NewConfig().Generator("x-ledger",
+    ctx => new Frame(Ledger.Head, Ledger.Tail, new Ledger(Ledger.Query(ctx.Attr("year")))),
+    new GenOptions { Token = "ledger@1" });
+var engine = new Engine(cfg);
+string source = "<!doctype html><html lang=\"en\"><head><title>Annual report</title></head>"
+    + "<body><h1>Annual report 2026</h1><x-ledger year=\"2026\"></x-ledger></body></html>";
+byte[] pdf = engine.Render(source, new Medium(794 * 64, 1123 * 64, 1123 * 64, 0, 0)); // NomeException: generator-failed, ...
+System.IO.File.WriteAllBytes("report.pdf", pdf);
+
+/// A ledger row, as a database reader scans it (amounts in cents).
+record Row(string Code, string Name, long[] Q);
+
+/// The generator: `want` rows a chunk from the cursor; Dispose releases it.
+sealed class Ledger : IGenerator {
+    public const string Head = "<style>table { border-collapse: collapse; width: 100% } th, td { padding: 1px 4px }"
+        + " td.n { text-align: right } tr:nth-child(even) td { background: #f4f4f4 }</style>"
+        + "<table><thead><tr><th>Code</th><th>Account</th><th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th><th>FY</th></tr></thead><tbody>";
+    public const string Tail = "</tbody></table>";
+
+    /// Stands in for a DbDataReader: an in-memory list read in order.
+    public static System.Collections.Generic.List<Row> Query(string year) {
+        var rows = new System.Collections.Generic.List<Row>();
+        for (int i = 0; i < 2000; i++)
+            rows.Add(new Row($"{1000 + i:D4}", "Account " + i, new long[] { i * 1234L, -i * 77L, i * 501L, i * 9L }));
+        return rows;
+    }
+
+    static string Money(long c) {
+        string s = $"{System.Math.Abs(c) / 100}.{System.Math.Abs(c) % 100:D2}";
+        return c < 0 ? "(" + s + ")" : s;
+    }
+
+    readonly System.Collections.Generic.IEnumerator<Row> cursor;
+    bool more;
+    public Ledger(System.Collections.Generic.List<Row> rows) { cursor = rows.GetEnumerator(); more = cursor.MoveNext(); }
+
+    public string Next(int want) {
+        if (!more) return null;
+        var b = new System.Text.StringBuilder();
+        for (int i = 0; i < want && more; i++, more = cursor.MoveNext()) {
+            var r = cursor.Current;
+            b.Append("<tr><td>").Append(System.Net.WebUtility.HtmlEncode(r.Code)).Append("</td><td>")
+             .Append(System.Net.WebUtility.HtmlEncode(r.Name)).Append("</td>");
+            foreach (long v in r.Q) b.Append("<td class=\"n\">").Append(Money(v)).Append("</td>");
+            b.Append("<td class=\"n\">").Append(Money(r.Q[0] + r.Q[1] + r.Q[2] + r.Q[3])).Append("</td></tr>");
+        }
+        return b.ToString();
+    }
+
+    public void Dispose() => cursor.Dispose(); // reader.Dispose()
+}
+```
+
 ## Lazy expansion
 
 After the resolve phase, `doc.LazyEligibility(engine)` (a `string`) says which shadow hosts this engine expanded could be laid out lazily, as layout reaches them (BG2, ROADMAP): a line per host in the order it was expanded, its tag name, its node number and `lazy`, or `eager` and the first reason it is not (`x-ledger 12 eager intrinsic-ancestor`), and "" when the engine expanded none. The rule and the eight reasons are [SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642). Every render is still eager; the report says what a later release will do.

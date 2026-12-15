@@ -136,6 +136,93 @@ The document input is a built DOM; `Expand(html)` is the HTML compiler and `Expa
 
 The library's version is `com._3sln.nome.Engine.version()` (version.edn's, as the jar was packaged; D1536).
 
+## Generators
+
+A **generator** is a data-driven expander for a custom element (BG3a, D1698;
+[SPEC 2.0.5](../../SPEC.md#205-generators-data-driven-expanders-bg3a-d1698)):
+`cfg.generator(tag, GenOptions.of().token(t).replayable(r), open)` with `GeneratorSource open` (`Frame open(Context ctx) throws Exception`) answering a `Frame(head, tail, rows)`, and `Generator`, an `AutoCloseable` iterator: `String next(int want) throws Exception` (null at the end) / `close()`. Its open function is called with the element's context and answers a
+frame -- the `head` and `tail` of the element's shadow root, e.g.
+`<style>…</style><table><thead>…</thead><tbody>` and `</tbody></table>` -- and
+a row source, whose `next` is pulled for chunks of rows until it says they have
+ended. `want` is a hint, about one and a half pages of rows. The rows go into
+the shadow root only, between the head and the tail, so the generator ships its
+own sheet in `head`; the PDF is byte for byte the same document with the rows
+written as a declarative shadow root.
+
+- `close` runs exactly once for every row source open answered: after the
+  last chunk, after an error and after a refusal alike.
+- An exception from `open`, `next` or `close` is the `NomeException` `generator-failed` (`refused`), naming the tag and the place
+  (`failed at chunk 3`, `failed opening`, `failed closing`); the embedder's exception is its `getCause()`.
+- Each chunk is read once a render (memoised: the render a `Packs` answer runs again replays the chunks; with `replayable(true)` nome keeps nothing and opens the generator again for each pass).
+- Every byte of the frames and chunks counts against the
+  [`generated-bytes` limit](../limits.md) (default 1 GiB) and every chunk
+  against the `work` gas, so a source that never ends is refused by name.
+
+The financial report from a row source, an in-memory list standing in for a
+database cursor (2,000 rows, 37 pages):
+
+```java unverified: compiled and run in D1698; bb limits' generators scenario drives this API in every host
+import com._3sln.nome.*;
+import java.util.ArrayList;
+import java.util.List;
+
+public class Report {
+    /** A ledger row, as a database cursor scans it (amounts in cents). */
+    record Row(String code, String name, long[] q) { }
+
+    /** Stands in for a JDBC ResultSet: an in-memory list read in order. */
+    static List<Row> query(String year) {
+        List<Row> rows = new ArrayList<>();
+        for (int i = 0; i < 2000; i++)
+            rows.add(new Row(String.format("%04d", 1000 + i), "Account " + i, new long[]{i * 1234L, -i * 77L, i * 501L, i * 9L}));
+        return rows;
+    }
+
+    static String money(long c) {
+        String s = Math.abs(c) / 100 + "." + String.format("%02d", Math.abs(c) % 100);
+        return c < 0 ? "(" + s + ")" : s;
+    }
+
+    static String escape(String s) { return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"); }
+
+    static final String HEAD = "<style>table { border-collapse: collapse; width: 100% } th, td { padding: 1px 4px }"
+        + " td.n { text-align: right } tr:nth-child(even) td { background: #f4f4f4 }</style>"
+        + "<table><thead><tr><th>Code</th><th>Account</th><th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th><th>FY</th></tr></thead><tbody>";
+    static final String TAIL = "</tbody></table>";
+
+    /** The generator: {@code want} rows a chunk from the cursor; close releases it. */
+    static final class Ledger implements Generator {
+        private final java.util.Iterator<Row> cursor;
+        Ledger(List<Row> rows) { cursor = rows.iterator(); }
+
+        @Override public String next(int want) {
+            if (!cursor.hasNext()) return null;
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < want && cursor.hasNext(); i++) {
+                Row r = cursor.next();
+                long fy = r.q()[0] + r.q()[1] + r.q()[2] + r.q()[3];
+                b.append("<tr><td>").append(escape(r.code())).append("</td><td>").append(escape(r.name())).append("</td>");
+                for (long v : r.q()) b.append("<td class=\"n\">").append(money(v)).append("</td>");
+                b.append("<td class=\"n\">").append(money(fy)).append("</td></tr>");
+            }
+            return b.toString();
+        }
+
+        @Override public void close() { } // resultSet.close()
+    }
+
+    public static void main(String[] args) throws Exception {
+        Engine.Config cfg = Engine.newConfig().generator("x-ledger", GenOptions.of().token("ledger@1"),
+            ctx -> new Frame(HEAD, TAIL, new Ledger(query(ctx.attr("year")))));
+        Engine engine = new Engine(cfg);
+        String source = "<!doctype html><html lang=\"en\"><head><title>Annual report</title></head>"
+            + "<body><h1>Annual report 2026</h1><x-ledger year=\"2026\"></x-ledger></body></html>";
+        byte[] pdf = engine.render(source, new Medium(794 * 64, 1123 * 64, 1123 * 64, 0, 0)); // NomeException: generator-failed, ...
+        java.nio.file.Files.write(java.nio.file.Path.of("report.pdf"), pdf);
+    }
+}
+```
+
 ## Lazy expansion
 
 After the resolve phase, `doc.lazyEligibility(engine)` (a `String`) says which shadow hosts this engine expanded could be laid out lazily, as layout reaches them (BG2, ROADMAP): a line per host in the order it was expanded, its tag name, its node number and `lazy`, or `eager` and the first reason it is not (`x-ledger 12 eager intrinsic-ancestor`), and "" when the engine expanded none. The rule and the eight reasons are [SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642). Every render is still eager; the report says what a later release will do.

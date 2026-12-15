@@ -12,7 +12,8 @@ use crate::nome::textpass::*;
 
 #[test]
 fn test_limits_catalog_is_complete_and_stable() {
-    crate::port::assert_eq(lk_count(), 15, "catalog includes six production bounds, D1478's entities and D1620's work");
+    crate::port::assert_eq(lk_count(), 16, "catalog includes six production bounds, D1478's entities, D1620's work and D1698's generated-bytes");
+    crate::port::assert_eq(lk_find(&crate::port::text_blob("generated-bytes")[..]), lk_generated_bytes(), "D1698's generator budget, by its name");
     crate::port::assert_eq(lk_find(&crate::port::text_blob("work")[..]), lk_work(), "D1620's work budget, by its name");
     crate::port::assert_eq(lk_default(lk_entities()), 1048576, "a megabyte of entity replacement text");
     crate::port::assert_eq(lk_find(&crate::port::text_blob("entities")[..]), 13, "the XHTML compiler's entity budget");

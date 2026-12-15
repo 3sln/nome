@@ -298,6 +298,12 @@ switch (which) {
     case "sink":
         msg = Sink();
         break;
+    case "generators":
+        msg = Generators(System.Environment.GetCommandLineArgs()[2]);
+        break;
+    case "generated-bytes":
+        msg = Caught(() => new Nome.Engine(GenConfig(new GenLog(), 3, -1, false, false, false, false)).Render(GenDoc("<x-ledger></x-ledger>"), new Nome.Medium(19200, 12800, 16000, 0, 0)));
+        break;
     default:
         msg=Caught(()=>{
          string root=System.Environment.GetCommandLineArgs()[2];string src=System.IO.File.ReadAllText(System.IO.Path.Combine(root,which+".html"));
@@ -307,6 +313,90 @@ switch (which) {
         break;
 }
 System.Console.WriteLine(msg);
+
+// ---------------------------------------------------------- D1698 (BG3a)
+// GENERATORS, as the Go arm's `generatorsScenario` (same words).
+
+static string GenRow(int i) => "<tr><td>Account " + i + "</td><td class=\"n\">" + (i * 37 % 1000) + "</td></tr>";
+static string GenDoc(string body) => "<!doctype html><html lang=\"en\"><head><title>Ledger</title></head><body><h1>Report</h1>" + body + "<p>End.</p></body></html>";
+
+static Nome.Engine.Config GenConfig(GenLog log, int n, int failAt, bool endless, bool failClose, bool failOpen, bool replayable) =>
+    Nome.Engine.NewConfig().Setting("pdf-ua", "no").Generator("x-ledger", ctx => {
+        log.Opens++;
+        if (failOpen) throw new GenFailure("no connection");
+        return new Nome.Frame(Ledger.Head, Ledger.Tail, new Ledger(n, failAt, endless, failClose, log));
+    }, new Nome.GenOptions { Token = "ledger@1", Replayable = replayable });
+
+static string GenWord(System.Action f) {
+    try { f(); return "no-error"; }
+    catch (Nome.NomeException x) { return x.Kind + ":" + x.Name; }
+}
+
+static string Generators(string root) {
+    var m = new Nome.Medium(19200, 12800, 16000, 0, 0);
+    var output = new System.Collections.Generic.List<string>();
+    var rows = new System.Text.StringBuilder();
+    for (int i = 0; i < 300; i++) rows.Append(GenRow(i));
+    string dsd = GenDoc("<x-ledger><template shadowrootmode=\"open\">" + Ledger.Head + rows + Ledger.Tail + "</template></x-ledger>");
+    byte[] want = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no")).Render(dsd, m);
+    var log = new GenLog();
+    var gen = new Nome.Engine(GenConfig(log, 300, -1, false, false, false, false));
+    byte[] got = gen.Render(GenDoc("<x-ledger></x-ledger>"), m);
+    var sink = new System.IO.MemoryStream();
+    gen.RenderTo(GenDoc("<x-ledger></x-ledger>"), m, sink);
+    if (System.Linq.Enumerable.SequenceEqual(got, want) && System.Linq.Enumerable.SequenceEqual(sink.ToArray(), want) && log.Closes == 2) output.Add("same(nexts=" + log.Nexts + ")");
+    else output.Add("differs(" + got.Length + " " + want.Length + " " + log.Closes + ")");
+    // (b)
+    string[][] fails = { new[] { "next", "at chunk 2", "cursor lost", "1" }, new[] { "open", "opening", "no connection", "0" }, new[] { "close", "closing", "close refused", "1" } };
+    foreach (var f in fails) {
+        var l = new GenLog();
+        var c = GenConfig(l, 300, f[0] == "next" ? 2 : -1, false, f[0] == "close", f[0] == "open", false);
+        string w = f[0] + ":";
+        try {
+            new Nome.Engine(c).Render(GenDoc("<x-ledger></x-ledger>"), m);
+            w += "no-error";
+        } catch (Nome.NomeException x) {
+            w += x.Kind + ":" + x.Name;
+            if (x.Message.Contains("the generator for <x-ledger> failed " + f[1] + ": " + f[2])) w += ":named";
+            if (x.InnerException is GenFailure g && g.Message == f[2]) w += ":cause";
+        }
+        w += ":closes=" + l.Closes;
+        if (l.Closes != int.Parse(f[3])) w += "(wrong)";
+        output.Add(w);
+    }
+    // (c)
+    byte[] cat = System.IO.File.ReadAllBytes(System.IO.Path.Combine(root, "gen-catalogue.tsv"));
+    byte[] dict = System.IO.File.ReadAllBytes(System.IO.Path.Combine(root, "gen-hyph.tex"));
+    string packed = GenDoc("<p lang=\"pl\" style=\"hyphens:auto;width:9em\">Konstantynopolita&#324;czykowianeczka nied&#378;wiedziowatych przeciwdzia&#322;aj&#261;cych</p><x-ledger></x-ledger>");
+    var pdfs = new System.Collections.Generic.List<byte[]>();
+    for (int i = 0; i < 2; i++) {
+        bool replayable = i == 1;
+        var l = new GenLog();
+        var p = new Nome.Packs().Mode(Nome.Packs.Cache).CacheDir(System.IO.Path.Combine(root, "gen-cache-csharp-" + i)).Catalogue(cat)
+            .OnPackNeeded(r => Nome.Packs.PackDecision.Provide(dict));
+        string label = replayable ? "replay" : "memo";
+        try {
+            pdfs.Add(new Nome.Engine(GenConfig(l, 100, -1, false, false, false, replayable).Packs(p)).Render(packed, m));
+            output.Add(label + ":opens=" + l.Opens + ":nexts=" + l.Nexts + ":closes=" + l.Closes);
+        } catch (Nome.NomeException x) {
+            output.Add(label + ":" + x.Kind + ":" + x.Name);
+        }
+    }
+    output.Add(pdfs.Count == 2 && System.Linq.Enumerable.SequenceEqual(pdfs[0], pdfs[1]) ? "equal" : "unequal");
+    // (d)
+    var l4 = new GenLog();
+    var c4 = GenConfig(l4, 300, -1, false, false, false, false).Limit("generated-bytes", 2000);
+    output.Add("bytes:" + GenWord(() => new Nome.Engine(c4).Render(GenDoc("<x-ledger></x-ledger>"), m)) + ":closes=" + l4.Closes);
+    var l5 = new GenLog();
+    var c5 = GenConfig(l5, 0, -1, true, false, false, false).Limit("work", 1);
+    output.Add("gas:" + GenWord(() => new Nome.Engine(c5).Render(GenDoc("<x-ledger></x-ledger>"), m)) + ":closes=" + l5.Closes);
+    var l6 = new GenLog();
+    var c6 = GenConfig(l6, 0, -1, true, false, false, false);
+    output.Add("endless:" + GenWord(() => new Nome.Engine(c6).Render(GenDoc("<x-ledger></x-ledger>"), m)) + ":closes=" + l6.Closes);
+    output.Add("endless-nexts=" + l6.Nexts);
+    output.Add(System.Linq.Enumerable.SequenceEqual(gen.Render(GenDoc("<x-ledger></x-ledger>"), m), want) ? "reused" : "not-reused");
+    return string.Join(" ", output);
+}
 
 // BG1a (D1623): a memory stream that counts the writes it took.
 sealed class CountingStream : System.IO.MemoryStream {
@@ -347,4 +437,28 @@ sealed class CountingSpill : Nome.ISpill {
         Reads++; new System.ReadOnlySpan<byte>(b.GetBuffer(), (int) at, into.Length).CopyTo(into);
     }
     public void Dispose() { }
+}
+
+// D1698 (BG3a): the generator scenario's row cursor and its log.
+sealed class GenLog { public int Opens, Nexts, Closes; }
+sealed class GenFailure : System.Exception { public GenFailure(string m) : base(m) { } }
+sealed class Ledger : Nome.IGenerator {
+    public const string Head = "<style>table{border-collapse:collapse;width:100%}td{padding:1px 4px}td.n{text-align:right}tr:nth-child(even) td{background:#eee}</style><table><thead><tr><th>Account</th><th>FY</th></tr></thead><tbody>";
+    public const string Tail = "</tbody></table>";
+    readonly int n, failAt; readonly bool endless, failClose; readonly GenLog log; int at, calls;
+    public Ledger(int n, int failAt, bool endless, bool failClose, GenLog log) { this.n = n; this.failAt = failAt; this.endless = endless; this.failClose = failClose; this.log = log; }
+    public string Next(int want) {
+        log.Nexts++;
+        int call = calls++;
+        if (call == failAt) throw new GenFailure("cursor lost");
+        if (endless) return "";
+        if (at >= n) return null;
+        var b = new System.Text.StringBuilder();
+        for (int k = 0; k < want && at < n; k++) { b.Append("<tr><td>Account " + at + "</td><td class=\"n\">" + (at * 37 % 1000) + "</td></tr>"); at++; }
+        return b.ToString();
+    }
+    public void Dispose() {
+        log.Closes++;
+        if (failClose) throw new GenFailure("close refused");
+    }
 }

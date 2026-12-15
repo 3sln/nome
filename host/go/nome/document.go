@@ -122,6 +122,11 @@ type Document struct {
 	// blockOrdered: the block order was taken for this generation's records
 	// (`Generated` clears it when it makes them again).
 	blockOrdered bool
+	// gens is the render's generator answers (BG3a, generator.go): shared
+	// by every pass of one render, so a memoised generator is read once.
+	// genSt is this document's generator account (`gr-init`).
+	gens  *genMemo
+	genSt *port.Cells
 
 	sheets []*Sheet
 	// inline: one per element carrying a `style` attribute, indexed PAST
@@ -446,16 +451,16 @@ func (e *Engine) Expand(source string) (d *Document, err error) {
 }
 
 func (e *Engine) expand(source string) *Document {
-	return e.expandAs(source, false)
+	return e.expandAs(source, false, newGenMemo())
 }
 
 // expandAs is expand, and with lazily the lazy render's: the node mark taken
 // after the fixpoint (BG2b, D1660). Render and RenderTo ask for it.
-func (e *Engine) expandAs(source string, lazily bool) *Document {
+func (e *Engine) expandAs(source string, lazily bool, memo *genMemo) *Document {
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	started := time.Now()
-	result := e.expandStage(source, lazily)
+	result := e.expandStage(source, lazily, memo)
 	limits.LkStage(time.Since(started).Nanoseconds())
 	return result
 }
@@ -482,7 +487,7 @@ func (e *Engine) expandTree(t *TreeBuilder) *Document {
 	defer leave()
 	started := time.Now()
 	t.finish()
-	d := e.expandBuilt(t, false, true, false)
+	d := e.expandBuilt(t, false, true, false, newGenMemo())
 	limits.LkStage(time.Since(started).Nanoseconds())
 	return d
 }
@@ -505,7 +510,7 @@ func CompilerFor(contentType string) Compiler {
 	return nil
 }
 
-func (e *Engine) expandStage(source string, lazily bool) *Document {
+func (e *Engine) expandStage(source string, lazily bool, memo *genMemo) *Document {
 	// THE REGISTRY COMMENT GOES INTO THE DOCUMENT, and it has to: SPEC
 	// §2.0.1 makes staleness a comparison between the registry a document
 	// WAS expanded under and the one in force now, and a document carrying
@@ -527,7 +532,7 @@ func (e *Engine) expandStage(source string, lazily bool) *Document {
 	// same path `ExpandTree` takes, with the registry comment parsed in
 	// rather than inserted, which is what it has always been.
 	t := compileHTML([]byte(source))
-	return e.expandBuilt(t, e.registryComment() != "", false, lazily)
+	return e.expandBuilt(t, e.registryComment() != "", false, lazily, memo)
 }
 
 // newDocument is a Document around a built tree's arenas.
@@ -557,12 +562,16 @@ func (e *Engine) newDocument(t *TreeBuilder) *Document {
 // everything `Expand` did after its parse, unchanged. `insert` puts the
 // engine's registry comment in as the document's first child, which a
 // parsed document has instead had prepended to its source.
-func (e *Engine) expandBuilt(t *TreeBuilder, prepended, insert, lazily bool) *Document {
+func (e *Engine) expandBuilt(t *TreeBuilder, prepended, insert, lazily bool, memo *genMemo) *Document {
 	if t.used {
 		panic(treeErr(usedTree))
 	}
 	t.used = true
 	d := e.newDocument(t)
+	// A NEW PASS OVER THE RENDER'S GENERATORS (BG3a): this document meets
+	// them from the first, in kin's order.
+	memo.at = 0
+	d.gens = memo
 	if rc := e.registryComment(); insert && rc != "" {
 		payload := rc[len("<!--") : len(rc)-len("-->")]
 		c := dombuild.DbComment(d.Nodes, d.Text, []byte(payload))
@@ -695,7 +704,9 @@ func (r *run) step(d *Document, el int32) {
 	ctx := &Context{doc: d, el: el, run: r}
 	fn := r.e.byName[ctx.TagName()]
 	a := Answer{Declined: true}
-	if fn != nil {
+	if g := r.e.gens[ctx.TagName()]; g != nil {
+		a = d.generated(ctx, g)
+	} else if fn != nil {
 		a = fn(ctx)
 	}
 	if !ctx.Live() {
@@ -3530,16 +3541,22 @@ func (e *Engine) Render(source string, m Medium) (pdf []byte, err error) {
 }
 
 func (e *Engine) render(source string, m Medium) []byte {
+	return e.renderWith(source, m, newGenMemo())
+}
+
+// renderWith is render with the render's generator memo (BG3a): the render a
+// `Packs` answer runs again shares it, so a memoised generator is read once.
+func (e *Engine) renderWith(source string, m Medium, memo *genMemo) []byte {
 	leave := e.cfg.execution.Enter()
 	defer leave()
-	d := e.expandAs(source, true)
+	d := e.expandAs(source, true, memo)
 	d.resolve(e)
 	p := e.project(d, m)
 	// D1462: what a `Packs` obtained for this render's warnings, registered
 	// on a copy of the config, and the document rendered again by it. With
 	// no `Packs`, or nothing missing, this is the render it always was.
 	if next := e.packed(p); next != nil {
-		return next.render(source, m)
+		return next.renderWith(source, m, memo)
 	}
 	return e.emit(p, d)
 }
@@ -3771,16 +3788,21 @@ func (c *Config) Spill(open func() (Spill, error)) *Config {
 // `emit-incomplete`; Render answers such a file as no bytes.
 func (e *Engine) RenderTo(w io.Writer, source string, m Medium) (err error) {
 	defer recovered(&err)
+	e.renderTo(w, source, m, newGenMemo())
+	return nil
+}
+
+func (e *Engine) renderTo(w io.Writer, source string, m Medium, memo *genMemo) {
 	leave := e.cfg.execution.Enter()
 	defer leave()
-	d := e.expandAs(source, true)
+	d := e.expandAs(source, true, memo)
 	d.resolve(e)
 	p := e.project(d, m)
 	if next := e.packed(p); next != nil {
-		return next.RenderTo(w, source, m)
+		next.renderTo(w, source, m, memo)
+		return
 	}
 	e.emitTo(p, d, w, true)
-	return nil
 }
 
 // EmitTo is Emit with the file written to w as it is made (BG1a); see RenderTo.

@@ -1,0 +1,66 @@
+;; Laws for `nome.bulkgen` (BG3a, D1698).
+(ns nome.bulkgentest
+ (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-len bytes-blob]]
+  [nome.port :refer [cells-at blob-u8 blob-len]]
+  [nome.test :refer [deftest assert-eq assert-throws assert-no-throw text-blob]]
+  [nome.limits :refer [lk-work-base]]
+  [nome.diag :refer [dg-kind dg-refused dg-name]]
+  [nome.bulkgen :refer [gr-want gr-rows-guess gr-charge-at gr-bytes gr-chunks gr-failed gr-at-open gr-at-close]]
+  [kin.lang :refer [let set while do if * + < != return defn]]))
+
+;; THE HINT IS ONE AND A HALF PAGES, ROUNDED UP: 20 rows a page asks for 30,
+;; 21 for 32 (31.5 up), one row for 2; an unmeasured page is the guess's.
+(deftest test-want-is-a-page-and-a-half-of-rows
+ (assert-eq (gr-want 20) 30 "20 rows a page")
+ (assert-eq (gr-want 21) 32 "31.5 rounded up")
+ (assert-eq (gr-want 1) 2 "one row a page still asks for two")
+ (assert-eq (gr-want 0) (gr-want (gr-rows-guess)) "nothing measured is the guess")
+ (assert-eq (gr-want -5) (gr-want (gr-rows-guess)) "nor a negative count"))
+
+;; THE BYTES ARE SUMMED OVER EVERY CHARGE and refused one byte past the bound,
+;; frames (chunk 0) included; a frame is no chunk of gas.
+(deftest test-generated-bytes-sum-and-refuse-past-the-bound
+ (let [^Cells st (new-cells)]
+  (assert-no-throw (gr-charge-at st 60 0 100 8) "a frame of 60")
+  (assert-no-throw (gr-charge-at st 40 1 100 8) "and a chunk of 40: exactly the bound")
+  (assert-eq (cells-at st (gr-bytes)) 100 "summed")
+  (assert-eq (cells-at st (gr-chunks)) 1 "one chunk; the frame is not one")
+  (assert-throws (gr-charge-at st 1 1 100 8) "one byte more is refused")))
+
+;; THE GAS IS A CHUNK A UNIT against rate x (WORK_BASE + KiB generated): empty
+;; chunks are refused after rate x WORK_BASE of them, and every KiB the chunks
+;; carry buys rate more.
+(deftest test-empty-chunks-spend-the-work-budget
+ (let [^Cells st (new-cells) ^:mut ^I32 i 0]
+  (while (< i (* 2 (lk-work-base)))
+   (do (gr-charge-at st 0 1 1000000 2) (set i (+ i 1))))
+  (assert-eq (cells-at st (gr-chunks)) (* 2 (lk-work-base)) "exactly the budget at rate 2")
+  (assert-throws (gr-charge-at st 0 1 1000000 2) "one empty chunk more is refused")))
+(deftest test-generated-kilobytes-grow-the-gas-allowance
+ (let [^Cells st (new-cells) ^:mut ^I32 i 0]
+  (gr-charge-at st 10240 0 100000000 1)
+  (while (< i (+ (lk-work-base) 10))
+   (do (gr-charge-at st 0 1 100000000 1) (set i (+ i 1))))
+  (assert-throws (gr-charge-at st 0 1 100000000 1) "10 KiB buys ten chunks at rate 1, not eleven")))
+
+(defn ^I32 says [^Bytes b ^Blob want]
+ (if (!= (bytes-len b) (blob-len want)) (return 0))
+ (let [^:mut ^I32 i 0]
+  (while (< i (bytes-len b))
+   (do (if (!= (blob-u8 (bytes-blob b) i) (blob-u8 want i)) (return 0))
+       (set i (+ i 1)))))
+ (return 1))
+
+;; THE SENTENCE IS A NAMED REFUSAL, whatever the place it names.
+(deftest test-the-failure-is-generator-failed-naming-tag-and-place
+ (let [^Bytes a (new-bytes) ^Bytes b (new-bytes) ^Bytes c (new-bytes) ^Bytes name (new-bytes)]
+  (gr-failed (text-blob "x-ledger") 12 a)
+  (gr-failed (text-blob "x-ledger") (gr-at-open) b)
+  (gr-failed (text-blob "x-ledger") (gr-at-close) c)
+  (assert-eq (says a (text-blob "generator-failed: the generator for <x-ledger> failed at chunk 12: ")) 1 "chunk 12, its tag")
+  (assert-eq (says b (text-blob "generator-failed: the generator for <x-ledger> failed opening: ")) 1 "opening")
+  (assert-eq (says c (text-blob "generator-failed: the generator for <x-ledger> failed closing: ")) 1 "closing")
+  (assert-eq (dg-kind (bytes-blob a)) (dg-refused) "a refusal")
+  (assert-eq (dg-name (bytes-blob a) name) 16 "named generator-failed")
+  (assert-eq (dg-kind (bytes-blob b)) (dg-refused) "opening too")
+  (assert-eq (dg-kind (bytes-blob c)) (dg-refused) "closing too")))

@@ -1413,6 +1413,7 @@ fn limit_spec(kind: i32) -> (&'static str, i32) {
         12 => ("STAGE_MS", 300000),
         13 => ("ENTITIES", 1048576),
         14 => ("WORK", 8),
+        15 => ("GENERATED_BYTES", 1073741824),
         _ => ("UNKNOWN", 0),
     }
 }

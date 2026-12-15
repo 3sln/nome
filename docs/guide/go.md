@@ -182,6 +182,125 @@ The document input is a built DOM; `Expand(html)` is the HTML compiler and `Expa
 
 The library's version is `nome.Version()` (version.edn's, as the module was packaged; D1536).
 
+## Generators
+
+A **generator** is a data-driven expander for a custom element (BG3a, D1698;
+[SPEC 2.0.5](../../SPEC.md#205-generators-data-driven-expanders-bg3a-d1698)):
+`cfg.Generator(tag, open, nome.GenOptions{Token, Replayable})` with `open func(*nome.Context) (nome.Frame, nome.Generator, error)` and the `nome.Generator` interface `Next(want int) (chunk string, ok bool, err error)` / `Close() error`. Its open function is called with the element's context and answers a
+frame -- the `head` and `tail` of the element's shadow root, e.g.
+`<style>…</style><table><thead>…</thead><tbody>` and `</tbody></table>` -- and
+a row source, whose `Next` is pulled for chunks of rows until it says they have
+ended. `want` is a hint, about one and a half pages of rows. The rows go into
+the shadow root only, between the head and the tail, so the generator ships its
+own sheet in `head`; the PDF is byte for byte the same document with the rows
+written as a declarative shadow root.
+
+- `Close` runs exactly once for every row source open answered: after the
+  last chunk, after an error and after a refusal alike.
+- An error from `open`, `Next` or `Close` is the `*nome.Error` `generator-failed` (`refused`), naming the tag and the place
+  (`failed at chunk 3`, `failed opening`, `failed closing`); the embedder's error is its cause (`errors.Is`, `errors.Unwrap`).
+- Each chunk is read once a render (memoised: the render a `Packs` answer runs again replays the chunks; with `Replayable: true` nome keeps nothing and opens the generator again for each pass).
+- Every byte of the frames and chunks counts against the
+  [`generated-bytes` limit](../limits.md) (default 1 GiB) and every chunk
+  against the `work` gas, so a source that never ends is refused by name.
+
+The financial report from a row source, an in-memory list standing in for a
+database cursor (2,000 rows, 37 pages):
+
+```go unverified: compiled and run in D1698; bb limits' generators scenario drives this API in every host
+package main
+
+import (
+	"fmt"
+	"html"
+	"os"
+	"strings"
+
+	nome "github.com/3sln/nome/go"
+)
+
+// A ledger row, as a database cursor scans it.
+type Row struct {
+	Code, Name string
+	Q          [4]int64 // cents
+}
+
+// cursor stands in for *sql.Rows: an in-memory slice read in order.
+type cursor struct {
+	rows []Row
+	at   int
+}
+
+func query(year string) *cursor {
+	var rows []Row
+	for i := 0; i < 2000; i++ {
+		rows = append(rows, Row{Code: fmt.Sprintf("%04d", 1000+i), Name: fmt.Sprintf("Account %d", i),
+			Q: [4]int64{int64(i * 1234), int64(-i * 77), int64(i * 501), int64(i * 9)}})
+	}
+	return &cursor{rows: rows}
+}
+
+func money(c int64) string {
+	neg := c < 0
+	if neg {
+		c = -c
+	}
+	s := fmt.Sprintf("%d.%02d", c/100, c%100)
+	if neg {
+		return "(" + s + ")"
+	}
+	return s
+}
+
+const head = `<style>
+table { border-collapse: collapse; width: 100% }
+th, td { padding: 1px 4px; white-space: nowrap }
+td.n { text-align: right; font-variant-numeric: tabular-nums }
+tr:nth-child(even) td { background: #f4f4f4 }
+thead { display: table-header-group }
+</style><table><thead><tr><th>Code</th><th>Account</th><th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th><th>FY</th></tr></thead><tbody>`
+const tail = `</tbody></table>`
+
+// ledger is the generator: want rows a chunk from the cursor.
+type ledger struct{ cur *cursor }
+
+func (l *ledger) Next(want int) (string, bool, error) {
+	var b strings.Builder
+	for i := 0; i < want && l.cur.at < len(l.cur.rows); i++ {
+		r := l.cur.rows[l.cur.at]
+		l.cur.at++
+		fy := r.Q[0] + r.Q[1] + r.Q[2] + r.Q[3]
+		fmt.Fprintf(&b, `<tr><td>%s</td><td>%s</td><td class="n">%s</td><td class="n">%s</td><td class="n">%s</td><td class="n">%s</td><td class="n">%s</td></tr>`,
+			html.EscapeString(r.Code), html.EscapeString(r.Name),
+			money(r.Q[0]), money(r.Q[1]), money(r.Q[2]), money(r.Q[3]), money(fy))
+	}
+	return b.String(), b.Len() > 0, nil
+}
+
+func (l *ledger) Close() error { return nil } // rows.Close() for a real cursor
+
+func main() {
+	cfg := nome.NewConfig().Generator("x-ledger", func(ctx *nome.Context) (nome.Frame, nome.Generator, error) {
+		cur := query(ctx.Attr("year")) // db.Query(`SELECT ... WHERE year = $1`, ...)
+		return nome.Frame{Head: head, Tail: tail}, &ledger{cur: cur}, nil
+	}, nome.GenOptions{Token: "ledger@1"})
+	engine, err := nome.New(cfg)
+	if err != nil {
+		panic(err)
+	}
+	source := `<!doctype html><html lang="en"><head><title>Annual report</title></head>` +
+		`<body><h1>Annual report 2026</h1><x-ledger year="2026"></x-ledger></body></html>`
+	medium := nome.Medium{Inline: 794 * 64, FirstRoom: 1123 * 64, NextRoom: 1123 * 64}
+	pdf, err := engine.Render(source, medium)
+	if err != nil {
+		panic(err) // a *nome.Error: generator-failed, generated-bytes, work ...
+	}
+	if err := os.WriteFile("report.pdf", pdf, 0600); err != nil {
+		panic(err)
+	}
+}
+```
+
 ## Lazy expansion
 
 After the resolve phase, `doc.LazyEligibility(eng)` (a `string`) says which shadow hosts this engine expanded could be laid out lazily, as layout reaches them (BG2, ROADMAP): a line per host in the order it was expanded, its tag name, its node number and `lazy`, or `eager` and the first reason it is not (`x-ledger 12 eager intrinsic-ancestor`), and "" when the engine expanded none. The rule and the eight reasons are [SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642). Every render is still eager; the report says what a later release will do.

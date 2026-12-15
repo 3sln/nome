@@ -233,6 +233,8 @@ fn main() {
         "memory-peak" => memory_peak_scenario(),
         "errors" => errors_scenario(&std::env::args().nth(2).unwrap()),
         "sink" => sink_scenario(),
+        "generators" => generators_scenario(&std::env::args().nth(2).unwrap()),
+        "generated-bytes" => generated_bytes_scenario(),
         _ => caught(|| {
           let root=std::env::args().nth(2).unwrap();let which=std::env::args().nth(1).unwrap();
           let src=std::fs::read_to_string(format!("{root}/{which}.html")).unwrap();
@@ -500,4 +502,152 @@ fn sink_scenario() -> String {
         _ => out.push("not-reused".to_string()),
     }
     out.join(" ")
+}
+
+// ---------------------------------------------------------- D1698 (BG3a)
+// GENERATORS, as the Go arm's `generatorsScenario` (same words).
+
+const GEN_HEAD: &str = "<style>table{border-collapse:collapse;width:100%}td{padding:1px 4px}td.n{text-align:right}tr:nth-child(even) td{background:#eee}</style><table><thead><tr><th>Account</th><th>FY</th></tr></thead><tbody>";
+const GEN_TAIL: &str = "</tbody></table>";
+
+fn gen_row(i: usize) -> String { format!("<tr><td>Account {}</td><td class=\"n\">{}</td></tr>", i, i * 37 % 1000) }
+fn gen_doc(body: &str) -> String {
+    format!("<!doctype html><html lang=\"en\"><head><title>Ledger</title></head><body><h1>Report</h1>{}<p>End.</p></body></html>", body)
+}
+
+#[derive(Default)]
+struct GenLog { opens: usize, nexts: usize, closes: usize }
+
+#[derive(Debug)]
+struct Msg(&'static str);
+impl std::fmt::Display for Msg { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(self.0) } }
+impl std::error::Error for Msg {}
+
+struct Ledger { n: usize, at: usize, fail_at: i64, calls: i64, endless: bool, fail_close: bool, log: std::rc::Rc<std::cell::RefCell<GenLog>> }
+
+impl nome_api::Generator for Ledger {
+    fn next(&mut self, want: usize) -> Result<Option<String>, nome_api::GenError> {
+        self.log.borrow_mut().nexts += 1;
+        let call = self.calls;
+        self.calls += 1;
+        if call == self.fail_at { return Err(Box::new(Msg("cursor lost"))); }
+        if self.endless { return Ok(Some(String::new())); }
+        if self.at >= self.n { return Ok(None); }
+        let mut b = String::new();
+        let mut k = 0;
+        while k < want && self.at < self.n { b.push_str(&gen_row(self.at)); self.at += 1; k += 1; }
+        Ok(Some(b))
+    }
+    fn close(&mut self) -> Result<(), nome_api::GenError> {
+        self.log.borrow_mut().closes += 1;
+        if self.fail_close { return Err(Box::new(Msg("close refused"))); }
+        Ok(())
+    }
+}
+
+fn gen_config(log: &std::rc::Rc<std::cell::RefCell<GenLog>>, n: usize, fail_at: i64, endless: bool, fail_close: bool, fail_open: bool, replayable: bool) -> nome_api::Config {
+    let mut c = nome_api::Config::new();
+    c.setting("pdf-ua", "no").unwrap();
+    let log = log.clone();
+    c.generator("x-ledger", move |_ctx: &mut nome_api::Context| {
+        log.borrow_mut().opens += 1;
+        if fail_open { return Err(Box::new(Msg("no connection")) as nome_api::GenError); }
+        Ok((nome_api::Frame { head: GEN_HEAD.to_string(), tail: GEN_TAIL.to_string(), state: String::new() },
+            Box::new(Ledger { n, at: 0, fail_at, calls: 0, endless, fail_close, log: log.clone() }) as Box<dyn nome_api::Generator>))
+    }, nome_api::GenOptions { token: Some("ledger@1".to_string()), replayable });
+    c
+}
+
+fn generators_scenario(root: &str) -> String {
+    use nome_api::{Config, Engine, Medium};
+    use std::rc::Rc;
+    use std::cell::RefCell;
+    let m = || Medium { inline: 19200, first_room: 12800, next_room: 16000, mode: 0, dir: 0 };
+    let mut out: Vec<String> = Vec::new();
+    fn word<T>(r: &Result<T, nome_api::Error>) -> String {
+        match r { Ok(_) => "no-error".to_string(), Err(e) => format!("{}:{}", e.kind().as_str(), e.name()) }
+    }
+    let log = || Rc::new(RefCell::new(GenLog::default()));
+    // (a) the rows as a generator == the rows as a declarative shadow root.
+    let rows: String = (0..300).map(gen_row).collect();
+    let dsd = gen_doc(&format!("<x-ledger><template shadowrootmode=\"open\">{}{}{}</template></x-ledger>", GEN_HEAD, rows, GEN_TAIL));
+    let mut pc = Config::new(); pc.setting("pdf-ua", "no").unwrap();
+    let want = Engine::new(&pc).render(&dsd, m()).unwrap_or_default();
+    let l = log();
+    let gen_engine = Engine::new(&gen_config(&l, 300, -1, false, false, false, false));
+    let got = gen_engine.render(&gen_doc("<x-ledger></x-ledger>"), m());
+    let mut sink: Vec<u8> = Vec::new();
+    let got2 = gen_engine.render_to(&mut sink, &gen_doc("<x-ledger></x-ledger>"), m());
+    match (&got, &got2) {
+        (Ok(b), Ok(())) if *b == want && sink == want && l.borrow().closes == 2 => out.push(format!("same(nexts={})", l.borrow().nexts)),
+        _ => out.push(format!("differs({} {} {})", word(&got), word(&got2), l.borrow().closes)),
+    }
+    // (b) a failing next, open and close.
+    let fail = |out: &mut Vec<String>, label: &str, place: &str, cause: &str, want_closes: usize, cfg: Config, l: &Rc<RefCell<GenLog>>| {
+        let r = Engine::new(&cfg).render(&gen_doc("<x-ledger></x-ledger>"), m());
+        let mut w = format!("{}:{}", label, word(&r));
+        if let Err(e) = &r {
+            if e.message().contains(&format!("the generator for <x-ledger> failed {}: {}", place, cause)) { w.push_str(":named"); }
+            if let Some(src) = std::error::Error::source(e) {
+                if src.downcast_ref::<Msg>().map(|m| m.0 == cause).unwrap_or(false) { w.push_str(":cause"); }
+            }
+        }
+        w.push_str(&format!(":closes={}", l.borrow().closes));
+        if l.borrow().closes != want_closes { w.push_str("(wrong)"); }
+        out.push(w);
+    };
+    let l1 = log(); fail(&mut out, "next", "at chunk 2", "cursor lost", 1, gen_config(&l1, 300, 2, false, false, false, false), &l1);
+    let l2 = log(); fail(&mut out, "open", "opening", "no connection", 0, gen_config(&l2, 300, -1, false, false, true, false), &l2);
+    let l3 = log(); fail(&mut out, "close", "closing", "close refused", 1, gen_config(&l3, 300, -1, false, true, false, false), &l3);
+    // (c) memoised and replayable, through a render its Packs runs twice.
+    let cat = std::fs::read(format!("{}/gen-catalogue.tsv", root)).unwrap_or_default();
+    let dict = std::fs::read(format!("{}/gen-hyph.tex", root)).unwrap_or_default();
+    let packed = gen_doc("<p lang=\"pl\" style=\"hyphens:auto;width:9em\">Konstantynopolita&#324;czykowianeczka nied&#378;wiedziowatych przeciwdzia&#322;aj&#261;cych</p><x-ledger></x-ledger>");
+    let mut pdfs: Vec<Vec<u8>> = Vec::new();
+    for (i, replayable) in [false, true].iter().enumerate() {
+        let l = log();
+        let d2 = dict.clone();
+        let p = nome_api::packs::Packs::new().mode(nome_api::packs::Mode::Cache)
+            .cache_dir(Some(std::path::PathBuf::from(format!("{}/gen-cache-rust-{}", root, i))))
+            .catalogue(cat.clone())
+            .on_pack_needed(move |_r| nome_api::packs::PackDecision::Provide(d2.clone()));
+        let mut c = gen_config(&l, 100, -1, false, false, false, *replayable);
+        c.packs(Some(Rc::new(p)));
+        let label = if *replayable { "replay" } else { "memo" };
+        match Engine::new(&c).render(&packed, m()) {
+            Ok(b) => {
+                pdfs.push(b);
+                let g = l.borrow();
+                out.push(format!("{}:opens={}:nexts={}:closes={}", label, g.opens, g.nexts, g.closes));
+            }
+            Err(e) => out.push(format!("{}:{}:{}", label, e.kind().as_str(), e.name())),
+        }
+    }
+    out.push(if pdfs.len() == 2 && pdfs[0] == pdfs[1] { "equal".to_string() } else { "unequal".to_string() });
+    // (d) the limits, by name, and close ran.
+    let limit = |out: &mut Vec<String>, label: &str, cfg: Config, l: &Rc<RefCell<GenLog>>| {
+        let r = Engine::new(&cfg).render(&gen_doc("<x-ledger></x-ledger>"), m());
+        out.push(format!("{}:{}:closes={}", label, word(&r), l.borrow().closes));
+    };
+    let l4 = log(); let mut c4 = gen_config(&l4, 300, -1, false, false, false, false); c4.limit("generated-bytes", 2000).unwrap();
+    limit(&mut out, "bytes", c4, &l4);
+    let l5 = log(); let mut c5 = gen_config(&l5, 0, -1, true, false, false, false); c5.limit("work", 1).unwrap();
+    limit(&mut out, "gas", c5, &l5);
+    let l6 = log(); limit(&mut out, "endless", gen_config(&l6, 0, -1, true, false, false, false), &l6);
+    out.push(format!("endless-nexts={}", l6.borrow().nexts));
+    match gen_engine.render(&gen_doc("<x-ledger></x-ledger>"), m()) {
+        Ok(again) if again == want => out.push("reused".to_string()),
+        _ => out.push("not-reused".to_string()),
+    }
+    out.join(" ")
+}
+
+fn generated_bytes_scenario() -> String {
+    caught(|| {
+        let l = std::rc::Rc::new(std::cell::RefCell::new(GenLog::default()));
+        let e = nome_api::Engine::new(&gen_config(&l, 3, -1, false, false, false, false));
+        if let Err(x) = e.render(&gen_doc("<x-ledger></x-ledger>"), nome_api::Medium { inline: 19200, first_room: 12800, next_room: 16000, mode: 0, dir: 0 }) {
+            panic!("{}", x.message());
+        }
+    })
 }

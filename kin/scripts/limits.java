@@ -337,6 +337,12 @@ public class Main {
             case "sink":
                 msg = sink();
                 break;
+            case "generators":
+                try { msg = generators(args[1]); } catch (Exception x) { msg = "error(" + x + ")"; }
+                break;
+            case "generated-bytes":
+                msg = generatedBytes();
+                break;
             default:
                 msg=caught(()->{
                  String src;try {src=java.nio.file.Files.readString(java.nio.file.Path.of(args[1],args[0]+".html"));}catch(java.io.IOException err){throw new RuntimeException(err);}
@@ -345,5 +351,122 @@ public class Main {
                 });
         }
         System.out.println(msg);
+    }
+
+    // ------------------------------------------------------ D1698 (BG3a)
+    // GENERATORS, as the Go arm's `generatorsScenario` (same words).
+
+    static final String GEN_HEAD = "<style>table{border-collapse:collapse;width:100%}td{padding:1px 4px}td.n{text-align:right}tr:nth-child(even) td{background:#eee}</style><table><thead><tr><th>Account</th><th>FY</th></tr></thead><tbody>";
+    static final String GEN_TAIL = "</tbody></table>";
+
+    static String genRow(int i) { return "<tr><td>Account " + i + "</td><td class=\"n\">" + (i * 37 % 1000) + "</td></tr>"; }
+    static String genDoc(String body) {
+        return "<!doctype html><html lang=\"en\"><head><title>Ledger</title></head><body><h1>Report</h1>" + body + "<p>End.</p></body></html>";
+    }
+
+    static final class GenLog { int opens, nexts, closes; }
+    static final class GenFailure extends Exception { GenFailure(String m) { super(m); } }
+
+    static final class Ledger implements Generator {
+        final int n, failAt; final boolean endless, failClose; final GenLog log; int at, calls;
+        Ledger(int n, int failAt, boolean endless, boolean failClose, GenLog log) { this.n = n; this.failAt = failAt; this.endless = endless; this.failClose = failClose; this.log = log; }
+        @Override public String next(int want) throws Exception {
+            log.nexts++;
+            int call = calls++;
+            if (call == failAt) throw new GenFailure("cursor lost");
+            if (endless) return "";
+            if (at >= n) return null;
+            StringBuilder b = new StringBuilder();
+            for (int k = 0; k < want && at < n; k++) b.append(genRow(at++));
+            return b.toString();
+        }
+        @Override public void close() throws Exception {
+            log.closes++;
+            if (failClose) throw new GenFailure("close refused");
+        }
+    }
+
+    static Engine.Config genConfig(GenLog log, int n, int failAt, boolean endless, boolean failClose, boolean failOpen, boolean replayable) {
+        return Engine.newConfig().setting("pdf-ua", "no").generator("x-ledger", GenOptions.of().token("ledger@1").replayable(replayable), ctx -> {
+            log.opens++;
+            if (failOpen) throw new GenFailure("no connection");
+            return new Frame(GEN_HEAD, GEN_TAIL, new Ledger(n, failAt, endless, failClose, log));
+        });
+    }
+
+    static String genWord(Call c) {
+        try { c.run(); return "no-error"; }
+        catch (NomeException x) { return x.kind() + ":" + x.name(); }
+        catch (Exception x) { return "other(" + x + ")"; }
+    }
+
+    static String generators(String root) throws Exception {
+        Medium m = new Medium(19200, 12800, 16000, 0, 0);
+        java.util.List<String> out = new java.util.ArrayList<>();
+        StringBuilder rows = new StringBuilder();
+        for (int i = 0; i < 300; i++) rows.append(genRow(i));
+        String dsd = genDoc("<x-ledger><template shadowrootmode=\"open\">" + GEN_HEAD + rows + GEN_TAIL + "</template></x-ledger>");
+        byte[] want = new Engine(Engine.newConfig().setting("pdf-ua", "no")).render(dsd, m);
+        GenLog log = new GenLog();
+        Engine gen = new Engine(genConfig(log, 300, -1, false, false, false, false));
+        byte[] got = gen.render(genDoc("<x-ledger></x-ledger>"), m);
+        java.io.ByteArrayOutputStream sink = new java.io.ByteArrayOutputStream();
+        gen.renderTo(genDoc("<x-ledger></x-ledger>"), m, sink);
+        if (java.util.Arrays.equals(got, want) && java.util.Arrays.equals(sink.toByteArray(), want) && log.closes == 2) out.add("same(nexts=" + log.nexts + ")");
+        else out.add("differs(" + got.length + " " + want.length + " " + log.closes + ")");
+        // (b)
+        String[][] fails = {{"next", "at chunk 2", "cursor lost", "1"}, {"open", "opening", "no connection", "0"}, {"close", "closing", "close refused", "1"}};
+        for (String[] f : fails) {
+            GenLog l = new GenLog();
+            Engine.Config c = genConfig(l, 300, f[0].equals("next") ? 2 : -1, false, f[0].equals("close"), f[0].equals("open"), false);
+            String w = f[0] + ":";
+            try {
+                new Engine(c).render(genDoc("<x-ledger></x-ledger>"), m);
+                w += "no-error";
+            } catch (NomeException x) {
+                w += x.kind() + ":" + x.name();
+                if (x.getMessage().contains("the generator for <x-ledger> failed " + f[1] + ": " + f[2])) w += ":named";
+                if (x.getCause() instanceof GenFailure && f[2].equals(x.getCause().getMessage())) w += ":cause";
+            }
+            w += ":closes=" + l.closes;
+            if (l.closes != Integer.parseInt(f[3])) w += "(wrong)";
+            out.add(w);
+        }
+        // (c)
+        byte[] cat = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(root, "gen-catalogue.tsv"));
+        byte[] dict = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(root, "gen-hyph.tex"));
+        String packed = genDoc("<p lang=\"pl\" style=\"hyphens:auto;width:9em\">Konstantynopolita&#324;czykowianeczka nied&#378;wiedziowatych przeciwdzia&#322;aj&#261;cych</p><x-ledger></x-ledger>");
+        java.util.List<byte[]> pdfs = new java.util.ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            boolean replayable = i == 1;
+            GenLog l = new GenLog();
+            Packs p = new Packs().mode(Packs.CACHE).cacheDir(java.nio.file.Path.of(root, "gen-cache-java-" + i)).catalogue(cat)
+                .onPackNeeded(r -> Packs.PackDecision.provide(dict));
+            String label = replayable ? "replay" : "memo";
+            try {
+                pdfs.add(new Engine(genConfig(l, 100, -1, false, false, false, replayable).packs(p)).render(packed, m));
+                out.add(label + ":opens=" + l.opens + ":nexts=" + l.nexts + ":closes=" + l.closes);
+            } catch (NomeException x) {
+                out.add(label + ":" + x.kind() + ":" + x.name());
+            }
+        }
+        out.add(pdfs.size() == 2 && java.util.Arrays.equals(pdfs.get(0), pdfs.get(1)) ? "equal" : "unequal");
+        // (d)
+        GenLog l4 = new GenLog();
+        Engine.Config c4 = genConfig(l4, 300, -1, false, false, false, false).limit("generated-bytes", 2000);
+        out.add("bytes:" + genWord(() -> new Engine(c4).render(genDoc("<x-ledger></x-ledger>"), m)) + ":closes=" + l4.closes);
+        GenLog l5 = new GenLog();
+        Engine.Config c5 = genConfig(l5, 0, -1, true, false, false, false).limit("work", 1);
+        out.add("gas:" + genWord(() -> new Engine(c5).render(genDoc("<x-ledger></x-ledger>"), m)) + ":closes=" + l5.closes);
+        GenLog l6 = new GenLog();
+        Engine.Config c6 = genConfig(l6, 0, -1, true, false, false, false);
+        out.add("endless:" + genWord(() -> new Engine(c6).render(genDoc("<x-ledger></x-ledger>"), m)) + ":closes=" + l6.closes);
+        out.add("endless-nexts=" + l6.nexts);
+        out.add(java.util.Arrays.equals(gen.render(genDoc("<x-ledger></x-ledger>"), m), want) ? "reused" : "not-reused");
+        return String.join(" ", out);
+    }
+
+    static String generatedBytes() {
+        return caught(() -> new Engine(genConfig(new GenLog(), 3, -1, false, false, false, false)).render(genDoc("<x-ledger></x-ledger>"), new Medium(19200, 12800, 16000, 0, 0)));
     }
 }
