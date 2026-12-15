@@ -703,7 +703,7 @@ pub fn rp_natural(info: &mut crate::port::Cells, kind: &[u8], density: i32, el: 
         crate::port::cells_set(out, (el * 2) + 1, 0);
         let mut prefix: i32 = crate::port::cells_len(out);
         let mut i: i32 = 2;
-        if crate::port::cells_at(out, prefix - 1) == -17654321 {
+        if (crate::port::cells_at(out, prefix - 1) == -17654321) || (crate::port::cells_at(out, prefix - 1) == -17654320) {
             prefix = crate::port::cells_at(out, prefix - 2);
             crate::port::cells_drop(out, crate::port::cells_len(out) - 2);
         }
@@ -723,6 +723,53 @@ pub fn rp_natural(info: &mut crate::port::Cells, kind: &[u8], density: i32, el: 
         crate::port::cells_set(out, el * 2, rp_density(w, density));
         crate::port::cells_set(out, (el * 2) + 1, rp_density(h, density));
     }
+    return 0;
+}
+pub fn rp_natural_end(mut out: &mut crate::port::Cells) -> i32 {
+    let size: i32 = crate::port::cells_len(out);
+    if size < 2 {
+        return 0;
+    }
+    if crate::port::cells_at(out, size - 1) != -17654321 {
+        return 0;
+    }
+    let prefix: i32 = crate::port::cells_at(out, size - 2);
+    let nel: i32 = prefix / 2;
+    let first: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut at: i32 = prefix;
+    let mut el: i32 = 0;
+    if (prefix < 0) || (prefix > (size - 2)) {
+        return 0;
+    }
+    if (((size - 2) - prefix) % 5) != 0 {
+        return 0;
+    }
+    while at < (size - 2) {
+        if (crate::port::cells_at(out, at) < 0) || (crate::port::cells_at(out, at) >= nel) {
+            return 0;
+        }
+        at += 5;
+    }
+    crate::port::cells_fill(first, nel, -1);
+    at = prefix;
+    while at < (size - 2) {
+        if crate::port::cells_at(first, crate::port::cells_at(out, at)) < 0 {
+            crate::port::cells_set(first, crate::port::cells_at(out, at), at);
+        }
+        at += 5;
+    }
+    while el < nel {
+        let from: i32 = crate::port::cells_at(first, el);
+        if from >= 0 {
+            crate::port::cells_append(rows, out, from, 5);
+        }
+        el += 1;
+    }
+    crate::port::cells_drop(out, prefix);
+    crate::port::cells_append(out, rows, 0, crate::port::cells_len(rows));
+    crate::port::cells_push(out, prefix);
+    crate::port::cells_push(out, -17654320);
     return 0;
 }
 pub fn rp_image_head(info: &mut crate::port::Cells, kind: &[u8], mut out: &mut crate::port::Cells) -> i32 {

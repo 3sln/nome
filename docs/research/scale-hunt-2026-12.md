@@ -923,3 +923,90 @@ chapters, the same instructions either way. What is left beyond linear at
 8,000 floats (pprof against 2,000 x 4): the shape strips (`rd-strips-memo`,
 `ex-rec-take`, 0.55 s) and the intrinsic fold's `pa-context` of the body
 (`in-fill-pre`, 0.37 s), 1.3 s of 7.9 in all.
+
+## 13. Fixes: picture variants and natural sizes (ST36), grid row arrays (ST28's rest) (D1671, D1672)
+
+A new kind, `svg-shapes` (`scalegen.py`: n inline `<svg>` of one rectangle,
+each its own fill, twenty a paragraph -- the engine row's shape, n distinct
+pictures), showed §9's third term plainly: Rust 1.31/1.48/1.64, Go
+1.31/1.49/1.66, 155.6 G instructions and 14.8 s at 16,000. Profiled 2,000 ->
+16,000 (Rust): `si-prepared` 31% of the large run beyond linear, `si-parent`
+32%, `pf-natural` 10%, `si-variants-budget` 2%.
+
+Same harness, 1 thread, one process a render; base main 452bb3fa2, after
+the rebased tree (main 1c0a88bd1 with D1671/D1672; D1669/D1670's ST34 is in
+it, which is img-reused's change); `docs/research/data/d1671/scale-{base,after}.{jsonl,txt}`:
+
+| case | host | e(ins) before | e(ins) after | instructions at 8N | CPU at 8N |
+| --- | --- | --- | --- | --- | --- |
+| svg-shapes (2,000 -> 16,000) | rust | 1.31 1.48 1.64 | 0.99 1.00 0.99 | 155.6 G -> 43.5 G | 14.8 -> 3.2 s |
+| svg-shapes | go | 1.31 1.49 1.66 | 1.00 1.01 1.02 | 259.4 G -> 71.0 G | 20.1 -> 5.7 s |
+| grid (6,000 -> 48,000) | rust | 1.03 1.07 1.12 | 1.02 1.05 1.09 | 48.0 G -> 45.8 G | 3.55 -> 3.34 s |
+| grid | go | 1.03 1.10 1.17 | 1.02 1.07 1.14 | 86.9 G -> 82.0 G | 6.26 -> 5.65 s |
+| img-reused (8,000 -> 64,000) | rust | 1.03 1.06 1.12 | 0.99 0.99 1.00 | 38.4 G -> 32.1 G | (D1670) |
+| img-reused | go | 1.03 1.08 1.16 | 0.98 0.99 1.00 | 63.4 G -> 50.2 G | (D1670) |
+| img-distinct (2,000 -> 16,000) | rust | 0.96 0.99 1.02 | 0.96 0.98 0.99 | 11.1 G -> 10.7 G | 0.75 -> 0.71 s |
+| img-distinct | go | 0.96 1.00 1.03 | 0.95 0.98 0.99 | 17.4 G -> 16.6 G | 1.26 -> 1.20 s |
+
+Footprint exponents stay at or under ~1.1 except single noisy steps
+(img-distinct Rust 45 -> 98 MB, svg-shapes Go 662 -> 1,391 MB, both of which
+were 0.8-1.0 in a second run of the same binaries); PDF exponents unchanged.
+
+**Picture variants (D1671).** Three walks, each the arena's length a
+question. `si-prepared` (an image's projected tape, by picture, width and
+height) walked every prepared entry, both in projection (`si-project`, every
+picture drawn) and in emission (each variant not made yet); `si-variants`
+walked every image row for a vector row of the picture's source at the size
+drawn, and `si-parent` every row again for one with the same commands before
+appending one. The page loops now keep two hash arenas across their pages
+(`pidx` over the prepared entries, `vidx` over the image rows;
+`ep-pages-fields`' loop, `ef-raster-pages`, `ef-svg-pages`,
+`ef-svg-project`), and each lookup first indexes what was appended since --
+by any path, since nested scopes (masks, filters, groups) append rows through
+the walks they keep -- so the index is a cache of the arena, not a second
+writer. Each answer is the walk's: a chain holds every entry or row the walk
+could match (keys are cells that do not change in the page loop; a row's kind
+moves from vector to vector pattern at most, which the variant key does not
+read and the content chain re-checks), and each candidate is checked against
+the walk's whole question; the walk's FIRST answer is the smallest offset or
+id on the chain, its LAST the newest. `si-prepared`'s stop at a malformed
+entry is kept (the index stops there too).
+
+**Natural sizes (D1671).** With the variants gone `pf-natural` was 30% of
+the large run: a vector picture's natural size is a sparse row after the
+dense per-element pairs, appended in the order the host walks its pictures
+(a hash map's), and every replaced element's question walked them all.
+`rp-natural-end`, called by the four hosts once the table is written, puts
+the rows in element order keeping each element's first (the only one a walk
+answers) and marks the footer -17654320; `pf-vector-row` halves such a table
+and walks any other (a test's, one `rp-natural` reopened).
+
+**Grid rows (D1672).** `bl-grid-run`'s per-page arrays count the rows above
+the window too. Made cheaper, not proportional: the five runs are cleared in
+one growth (`cells-fill`), a grid with no row table skips the minimum loop
+(it sets nothing), the stretch and offset loops are skipped where there is no
+definite size to fill (`own` none: `ca-stretch-lines` and `ca-content-offset`
+answer 0 for every row; the offsets are one fill), and the copy of the rows is
+one append. Making the arrays the window's own would renumber every row a
+dozen helpers read (`bl-grid-stop`, the band and split paths, the tokens);
+it was not done. Go's last step is still 1.14: of what grows, `bl-grid-run`'s
+self time is now 5% of the large Go run (3.9x a unit; the read loops `rsum`,
+`bl-grid-span-apply` and `vis` remain), and the larger part is the text pass
+(`tp-para-runs` 3.6x a unit, `tc-copy`, `tc-at`), not the grid.
+
+Byte-identity: the four kinds at 4N, `svg` at N and `grid` at N rendered by
+main and the change are `cmp`-identical on Rust and Go; the remote inventory
+(D1671 row). Guards: `bb engine` "D1671 distinct pictures' variants and
+natural sizes scale linearly" (4,000 -> 16,000 distinct inline SVGs, CPU:
+4.3x, the walks 8.5x, bound 6x) and "D1671 vector natural sizes are found by
+halving" (3,000 -> 12,000 rows, the same 500,000 questions at both: 1.3x, the
+walk 4.0x, bound 2.5x -- log n against n a question, each a factor of two from
+the bound, which a shared runner's noise did not cross where the first forms,
+3,000 SVGs and n questions at n, sat within 1.4x of it); "D1672 grid align-content" (a definite
+height's rows centred and spread, which the skipped loops must not touch);
+`svgconsumertest` test-picture-indexes-answer-as-the-walks-do (40 random
+documents, six pages each through both paths, tapes, rows and data compared
+after every page, `si-px-find` against `si-prepared` as the arena grows,
+some with a malformed entry) and
+test-vector-rows-by-element-answer-as-the-walk-does (60 random tables, rows
+in any order and repeated).

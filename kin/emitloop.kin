@@ -43,7 +43,7 @@
             [nome.ellipsis :refer [el-hidden]]
             [nome.borderimage :refer [be-prefix be-stride]]
             [nome.overflowpaint :refer [ov-build]]
-            [nome.svgimage :refer [si-page-effects si-page-effects-budget si-variants si-variants-budget si-needed si-picture-refs si-drop-unused si-page-filter-tapes-budget]]
+            [nome.svgimage :refer [si-page-effects si-page-effects-budget si-variants si-variants-budget si-variants-index si-needed si-picture-refs si-drop-unused si-page-filter-tapes-budget]]
             [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len new-blobs new-bytes bytes-blob
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-fill cells-append
@@ -917,7 +917,9 @@
 (defn ^:pub ^I32 ep-lower-page [^:mut ^Cells tape ^Cells radii ^Cells images ^Cells geo
                              ^I32 prog ^I32 pg ^I32 pidbase ^I32 bgbase ^Blobs faces
                              ^Cells svgprepared ^I32 had-svg ^:mut ^Cells imgrows ^:mut ^Cells imgbytes
-                             ^:mut ^Cells limit-budget ^I32 island-dpi]
+                             ^:mut ^Cells limit-budget ^I32 island-dpi ^:mut ^Cells vidx ^:mut ^Cells pidx]
+  (comment "D1671: `vidx` and `pidx` are the page loop's picture indexes, empty")
+  (comment "before its first page (`si-variants-index`).")
   (let [^:mut ^I32 svg had-svg]
     (comment "CD29: the page background images, whose pictures are the last")
     (comment "of the pictures -- counted BEFORE the first page, since a vector")
@@ -929,7 +931,7 @@
                                                   (ep-flip geo prog pg) svgprepared bgbase imgbytes imgrows limit-budget)]
         (if (< lowered 0) (panic "HTML mask lowering failed"))
         (if (> lowered 0) (set svg 1))))
-    (if (== svg 1) (si-variants-budget tape imgbytes imgrows svgprepared bgbase limit-budget))
+    (if (== svg 1) (si-variants-index tape imgbytes imgrows svgprepared bgbase limit-budget vidx pidx))
     (if (< (ir-resolve tape 0 0 bgbase imgbytes imgrows) 0) (panic "image rendering scope failed"))
     (comment "D1409: an HTML element's feImage tapes, expanded as an SVG's are.")
     (if (== (fv-programs radii) 1)
@@ -1027,6 +1029,7 @@
         ^Cells pairs (new-cells)
         ^I32 gspan (pd-width-span)
         ^Cells pkeys (new-cells) ^Cells live (new-cells)
+        ^Cells vidx (new-cells) ^Cells pidx (new-cells)
         ^I32 pcount (ep-page-bg-keys geo pkeys)
         ^I32 pidbase (- (- (quot (cells-len imgrows) (pd-image-stride)) bgbase) pcount)
         ^:mut ^I32 pg 0]
@@ -1046,7 +1049,7 @@
           (cells-drop tape 0)
           (cells-append tape tapes (cells-at tspans wi) (cells-at tspans (+ wi 1))))
         (set svg (ep-lower-page tape radii images geo prog pg pidbase bgbase faces
-                                svgprepared svg imgrows imgbytes limit-budget (sk-of (sk-filter-dpi))))
+                                svgprepared svg imgrows imgbytes limit-budget (sk-of (sk-filter-dpi)) vidx pidx))
         (si-picture-refs tape 0 (cells-len tape) bgbase live)
         (while (< at (cells-len tape))
           (do (let [^I32 op (dl-op tape at)]

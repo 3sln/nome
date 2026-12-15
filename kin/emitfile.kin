@@ -811,7 +811,8 @@
   (cells-drop prepared 0)
   (let [^:mut ^I32 page 0 ^Cells ff (new-cells) ^Cells fnm (new-cells) ^Cells ftx (new-cells)
         ^Cells cover (new-cells) ^Cells ranges (new-cells) ^Cells memo (new-cells) ^Cells fontdata (new-cells)
-        ^Cells wc (new-cells) ^Cells pd (new-cells) ^Cells svglinks (new-cells) ^:mut ^I32 haslinks 0]
+        ^Cells wc (new-cells) ^Cells pd (new-cells) ^Cells svglinks (new-cells) ^:mut ^I32 haslinks 0
+        ^Cells pidx (new-cells)]
     (tf-face-set faces fdesc fspan 0 ff fnm ftx cover ranges memo)
     (st-font-pack ff fnm ftx cover ranges fontdata) (sh-pos-digest-start pd (blobs-len faces))
     (while (< page pages)
@@ -823,7 +824,7 @@
         (let [^Cells pkeys (new-cells) ^I32 pcount (ep-page-bg-keys geo pkeys)]
           (ep-page-bg-images geo page tape (- (- (quot (blobs-len pictures) 3) bgbase) pcount)))
         (let [^I32 before (cells-len prepared)]
-          (si-project faces fontdata uni wc pd tape pictures bgbase profiles prepared)
+          (si-project faces fontdata uni wc pd tape pictures bgbase profiles prepared pidx)
           (if (== haslinks 0) (set haslinks (sk-has prepared before (cells-len prepared))))
           (if (== haslinks 1) (sk-collect tape prepared (cells-len prepared) page svglinks)))
         (set page (+ page 1)))))
@@ -859,6 +860,7 @@
                          ^:mut ^Cells limit-budget]
   (cells-drop out 0)
   (let [^Cells data (new-cells) ^Cells rows (new-cells) ^Cells keys (new-cells) ^Cells plain (new-cells)
+        ^Cells vidx (new-cells) ^Cells pidx (new-cells)
         ^I32 page-pictures (ep-page-bg-keys geo keys)
         ^:mut ^I32 page 0 ^:mut ^I32 svg 0]
     (sl-apply svgprepared paintimages tags)
@@ -876,7 +878,7 @@
           (ep-tagged-page-tape steps placed windows frags colours borders radii texts runs paintimages
                                lattice page mode (new-cells) (new-cells) tape paintindex geo tags)
           (set svg (ep-lower-page tape radii paintimages geo prog page pidbase bgbase faces
-                                  svgprepared svg rows data limit-budget dpi))
+                                  svgprepared svg rows data limit-budget dpi vidx pidx))
           (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
           (cells-push matrix 65536) (cells-push matrix (* left 16)) (cells-push matrix (* top 16))
           (dl-put-transform shifted matrix) (ep-copy tape shifted) (dl-put-untransform shifted)
@@ -904,6 +906,7 @@
   (cells-drop out 0)
   (let [^Cells data (new-cells) ^Cells rows (new-cells) ^Cells keys (new-cells) ^Cells plain (new-cells)
         ^Cells annots (new-cells) ^Cells linkdata (new-cells) ^Cells unimap (new-cells)
+        ^Cells vidx (new-cells) ^Cells pidx (new-cells)
         ^I32 page-pictures (ep-page-bg-keys geo keys)
         ^:mut ^I32 page 0 ^:mut ^I32 svg 0]
     (sl-apply svgprepared paintimages tags)
@@ -923,7 +926,7 @@
           (ep-tagged-page-tape steps placed windows frags colours borders radii texts runs paintimages
                                lattice page mode (new-cells) (new-cells) tape paintindex geo tags)
           (set svg (ep-lower-page tape radii paintimages geo prog page pidbase bgbase faces
-                                  svgprepared svg rows data limit-budget (sk-of (sk-filter-dpi))))
+                                  svgprepared svg rows data limit-budget (sk-of (sk-filter-dpi)) vidx pidx))
           (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
           (cells-push matrix 65536) (cells-push matrix (* left 16)) (cells-push matrix (* top 16))
           (dl-put-transform shifted matrix) (ep-copy tape shifted) (dl-put-untransform shifted)

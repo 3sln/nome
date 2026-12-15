@@ -6,12 +6,15 @@ package svgconsumertest
 import (
 	"nome/boxtree"
 	"nome/display"
+	"nome/displaylist"
 	"nome/fragment"
 	"nome/imagemeta"
+	"nome/paintfill"
 	"nome/port"
 	"nome/resolveplan"
 	"nome/svgasset"
 	"nome/svgconsumerclip"
+	"nome/svgimage"
 	"nome/svgpaint"
 	"nome/svgref"
 	"nome/svgresolve"
@@ -192,4 +195,232 @@ func TestClipTailCannotAliasNegativeObjectPosition(t *testing.T) {
 	port.CellsPush(image, imagemeta.ImClipMagic())
 	port.AssertEq(t, imagemeta.ImPrefix(image, imagemeta.ImClipMagic()), 12, "dense image stays dense")
 	port.AssertEq(t, imagemeta.ImFind(image, imagemeta.ImClipMagic(), 0), -1, "no invented clip occurrence")
+}
+
+func vxNext(seed *port.Cells, m int32) int32 {
+	seedV := seed.V
+	var v int32 = ((seedV[0] * 1103) + 12345) % 1000003
+	seedV[0] = v
+	return v % m
+}
+
+func vxSame(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	if int32(len(aV)) != int32(len(bV)) {
+		return 0
+	}
+	var i int32 = 0
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func vxEntry(seed *port.Cells, prepared *port.Cells, id int32, w int32, h int32) int32 {
+	var ops int32 = vxNext(seed, 3)
+	var k int32 = 0
+	port.CellsPush(prepared, id)
+	port.CellsPush(prepared, w)
+	port.CellsPush(prepared, h)
+	port.CellsPush(prepared, (ops*3)+2)
+	port.CellsPush(prepared, 0)
+	port.CellsPush(prepared, 0)
+	port.CellsPush(prepared, w)
+	port.CellsPush(prepared, h)
+	for k < ops {
+		port.CellsPush(prepared, 18)
+		port.CellsPush(prepared, 1)
+		port.CellsPush(prepared, vxNext(seed, 2))
+		k += 1
+	}
+	port.CellsPush(prepared, 19)
+	port.CellsPush(prepared, 0)
+	return 0
+}
+
+func TestPictureIndexesAnswerAsTheWalksDo(t *testing.T) {
+	var seed *port.Cells = port.NewCells()
+	var trial int32 = 0
+	var asked int32 = 0
+	var hits int32 = 0
+	var made int32 = 0
+	port.CellsPush(seed, 1671)
+	for trial < 40 {
+		var rowsA *port.Cells = port.NewCells()
+		var dataA *port.Cells = port.NewCells()
+		var rowsB *port.Cells = port.NewCells()
+		var dataB *port.Cells = port.NewCells()
+		var prepared *port.Cells = port.NewCells()
+		var vidx *port.Cells = port.NewCells()
+		var pidx *port.Cells = port.NewCells()
+		var qidx *port.Cells = port.NewCells()
+		var pics int32 = 2 + vxNext(seed, 30)
+		var p int32 = 0
+		var e int32 = 0
+		var page int32 = 0
+		for p < pics {
+			var f int32 = 0
+			port.CellsPush(rowsA, port.CellsLen(dataA))
+			port.CellsPush(rowsA, 1+vxNext(seed, 3))
+			for f < 4 {
+				port.CellsPush(rowsA, 0)
+				f += 1
+			}
+			port.CellsPush(rowsA, 3)
+			f = 7
+			for f < 13 {
+				port.CellsPush(rowsA, 0)
+				f += 1
+			}
+			f = 0
+			for f < port.CellsAt(rowsA, port.CellsLen(rowsA)-12) {
+				port.CellsPush(dataA, p)
+				f += 1
+			}
+			p += 1
+		}
+		port.CellsAppend(rowsB, rowsA, 0, port.CellsLen(rowsA))
+		port.CellsAppend(dataB, dataA, 0, port.CellsLen(dataA))
+		for e < (pics * 2) {
+			var id int32 = vxNext(seed, pics)
+			var w int32 = 1 + vxNext(seed, 3)
+			var h int32 = 1 + vxNext(seed, 2)
+			vxEntry(seed, prepared, id, w, h)
+			// the walk and the index, asked as the arena grows
+			var qid int32 = vxNext(seed, pics)
+			var qw int32 = 1 + vxNext(seed, 3)
+			var qh int32 = 1 + vxNext(seed, 2)
+			var want int32 = svgimage.SiPrepared(prepared, qid, qw, qh)
+			port.AssertEq(t, svgimage.SiPxFind(qidx, prepared, qid, qw, qh), want, "a prepared entry from the index")
+			if want >= 0 {
+				hits += 1
+			}
+			asked += 1
+			e += 1
+		}
+		// a malformed entry (its count past the arena), then one the walk
+		// never reaches: neither is found, and earlier entries still are
+		if vxNext(seed, 4) == 0 {
+			var z int32 = 0
+			port.CellsPush(prepared, pics)
+			port.CellsPush(prepared, 1)
+			port.CellsPush(prepared, 1)
+			port.CellsPush(prepared, 999)
+			for z < 4 {
+				port.CellsPush(prepared, 0)
+				z += 1
+			}
+			vxEntry(seed, prepared, pics+1, 1, 1)
+			port.AssertEq(t, svgimage.SiPxFind(qidx, prepared, pics, 1, 1), svgimage.SiPrepared(prepared, pics, 1, 1), "the malformed entry")
+			port.AssertEq(t, svgimage.SiPxFind(qidx, prepared, pics+1, 1, 1), svgimage.SiPrepared(prepared, pics+1, 1, 1), "past the malformed entry")
+			port.AssertEq(t, svgimage.SiPxFind(qidx, prepared, 0, 1, 1), svgimage.SiPrepared(prepared, 0, 1, 1), "before the malformed entry")
+		}
+		for page < 6 {
+			var tapeA *port.Cells = port.NewCells()
+			var tapeB *port.Cells = port.NewCells()
+			var draws int32 = 1 + vxNext(seed, 12)
+			var d int32 = 0
+			for d < draws {
+				displaylist.DlPutImage(tapeA, vxNext(seed, pics), 0, 0, 1+vxNext(seed, 3), 1+vxNext(seed, 2))
+				d += 1
+			}
+			port.CellsAppend(tapeB, tapeA, 0, port.CellsLen(tapeA))
+			svgimage.SiVariantsBudget(tapeA, dataA, rowsA, prepared, 0, port.NewCells())
+			svgimage.SiVariantsIndex(tapeB, dataB, rowsB, prepared, 0, port.NewCells(), vidx, pidx)
+			port.AssertEq(t, vxSame(tapeA, tapeB), 1, "a page's pictures name the same rows")
+			port.AssertEq(t, vxSame(rowsA, rowsB), 1, "the same image rows")
+			port.AssertEq(t, vxSame(dataA, dataB), 1, "the same image data")
+			var r int32 = vxNext(seed, port.CellsLen(rowsA)/13)
+			var at int32 = (r * 13) + 6
+			if port.CellsAt(rowsA, at) == 4 {
+				port.CellsSet(rowsA, at, 5)
+				port.CellsSet(rowsB, at, 5)
+			}
+			page += 1
+		}
+		// the trials whose pages made vector rows
+		var v int32 = 0
+		var n int32 = 0
+		for v < (port.CellsLen(rowsA) / 13) {
+			if port.CellsAt(rowsA, (v*13)+6) >= 4 {
+				n += 1
+			}
+			v += 1
+		}
+		if n > 0 {
+			made += 1
+		}
+		trial += 1
+	}
+	port.AssertThat(t, hits > 40, "lookups found entries")
+	port.AssertThat(t, hits < asked, "and missed some")
+	port.AssertThat(t, made > 30, "pages made vector rows")
+}
+
+func vxPutVector(imgs *port.Cells, el int32, a int32) int32 {
+	var prefix int32 = port.CellsLen(imgs)
+	if port.CellsAt(imgs, prefix-1) == -17654321 {
+		prefix = port.CellsAt(imgs, prefix-2)
+		port.CellsDrop(imgs, port.CellsLen(imgs)-2)
+	}
+	port.CellsSet(imgs, el*2, 0)
+	port.CellsSet(imgs, (el*2)+1, 0)
+	port.CellsPush(imgs, el)
+	port.CellsPush(imgs, a)
+	port.CellsPush(imgs, a+1)
+	port.CellsPush(imgs, a+2)
+	port.CellsPush(imgs, a+3)
+	port.CellsPush(imgs, prefix)
+	port.CellsPush(imgs, -17654321)
+	return 0
+}
+
+func TestVectorRowsByElementAnswerAsTheWalkDoes(t *testing.T) {
+	var seed *port.Cells = port.NewCells()
+	var trial int32 = 0
+	var found int32 = 0
+	port.CellsPush(seed, 16712)
+	for trial < 60 {
+		var walk *port.Cells = port.NewCells()
+		var half *port.Cells = port.NewCells()
+		var nel int32 = 1 + vxNext(seed, 40)
+		var nvec int32 = vxNext(seed, 30)
+		var k int32 = 0
+		var el int32 = -1
+		resolveplan.RpNaturalBegin(walk, nel)
+		for k < nel {
+			if vxNext(seed, 3) == 0 {
+				port.CellsSet(walk, k*2, vxNext(seed, 50))
+				port.CellsSet(walk, (k*2)+1, 7)
+			}
+			k += 1
+		}
+		k = 0
+		// any order, an element twice (the walk answers its first row)
+		for k < nvec {
+			vxPutVector(walk, vxNext(seed, nel), k*10)
+			k += 1
+		}
+		port.CellsAppend(half, walk, 0, port.CellsLen(walk))
+		resolveplan.RpNaturalEnd(half)
+		port.AssertEq(t, paintfill.PfHasVector(half), paintfill.PfHasVector(walk), "a vector picture or none")
+		for el < nel {
+			var f int32 = 0
+			port.AssertEq(t, paintfill.PfVector(half, el), paintfill.PfVector(walk, el), "an element's vector row")
+			if paintfill.PfVector(walk, el) == 1 {
+				found += 1
+			}
+			for f < 4 {
+				port.AssertEq(t, paintfill.PfNatural(half, el, f), paintfill.PfNatural(walk, el, f), "a natural size")
+				f += 1
+			}
+			el += 1
+		}
+		trial += 1
+	}
+	port.AssertThat(t, found > 200, "elements had vector rows")
 }

@@ -933,6 +933,8 @@ public sealed class Document {
             int el=entry.Key; var im=entry.Value; if (im==null) continue;
             Nome.Resolveplan.RpNatural(im.Info,System.Text.Encoding.UTF8.GetBytes(im.Kind),(imgDensity.ContainsKey(el)?imgDensity[el]:0),el,utText,utRows,imgs);
         }
+        // D1671: the vector rows in element order, for `pf-natural` to halve.
+        Nome.Resolveplan.RpNaturalEnd(imgs);
         return imgs;
     }
 

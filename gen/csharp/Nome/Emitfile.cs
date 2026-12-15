@@ -956,6 +956,7 @@ internal static class Emitfile {
         Port.Cells pd = Port.NewCells();
         Port.Cells svglinks = Port.NewCells();
         int haslinks = 0;
+        Port.Cells pidx = Port.NewCells();
         Textfaces.TfFaceSet(faces, fdesc, fspan, 0, ff, fnm, ftx, cover, ranges, memo);
         Svgtext.StFontPack(ff, fnm, ftx, cover, ranges, fontdata);
         Shape.ShPosDigestStart(pd, (faces).Length);
@@ -968,7 +969,7 @@ internal static class Emitfile {
             int pcount = Emitloop.EpPageBgKeys(geo, pkeys);
             Emitloop.EpPageBgImages(geo, page, tape, (((pictures).Length / 3) - bgbase) - pcount);
             int before = Port.CellsLen(prepared);
-            Svgimage.SiProject(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, profiles, prepared);
+            Svgimage.SiProject(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, profiles, prepared, pidx);
             if (haslinks == 0) {
                 haslinks = Svglink.SkHas(prepared, before, Port.CellsLen(prepared));
             }
@@ -1018,6 +1019,8 @@ internal static class Emitfile {
         Port.Cells rows = Port.NewCells();
         Port.Cells keys = Port.NewCells();
         Port.Cells plain = Port.NewCells();
+        Port.Cells vidx = Port.NewCells();
+        Port.Cells pidx = Port.NewCells();
         int pagePictures = Emitloop.EpPageBgKeys(geo, keys);
         int page = 0;
         int svg = 0;
@@ -1037,7 +1040,7 @@ internal static class Emitfile {
             int w = EfRasterDimension(Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxWidth()), dpi);
             int h = EfRasterDimension(Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxHeight()), dpi);
             Emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, Port.NewCells(), Port.NewCells(), tape, paintindex, geo, tags);
-            svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, dpi);
+            svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, dpi, vidx, pidx);
             Port.CellsPush(matrix, 65536);
             Port.CellsPush(matrix, 0);
             Port.CellsPush(matrix, 0);
@@ -1067,6 +1070,8 @@ internal static class Emitfile {
         Port.Cells annots = Port.NewCells();
         Port.Cells linkdata = Port.NewCells();
         Port.Cells unimap = Port.NewCells();
+        Port.Cells vidx = Port.NewCells();
+        Port.Cells pidx = Port.NewCells();
         int pagePictures = Emitloop.EpPageBgKeys(geo, keys);
         int page = 0;
         int svg = 0;
@@ -1086,7 +1091,7 @@ internal static class Emitfile {
             int bw = Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxWidth());
             int bh = Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxHeight());
             Emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, Port.NewCells(), Port.NewCells(), tape, paintindex, geo, tags);
-            svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, Settings.SkOf(Settings.SkFilterDpi()));
+            svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, Settings.SkOf(Settings.SkFilterDpi()), vidx, pidx);
             Port.CellsPush(matrix, 65536);
             Port.CellsPush(matrix, 0);
             Port.CellsPush(matrix, 0);

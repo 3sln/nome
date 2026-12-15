@@ -676,7 +676,7 @@ final class Resolveplan {
             Port.cellsSet(out, (el * 2) + 1, 0);
             int prefix = Port.cellsLen(out);
             int i = 2;
-            if (Port.cellsAt(out, prefix - 1) == -17654321) {
+            if ((Port.cellsAt(out, prefix - 1) == -17654321) || (Port.cellsAt(out, prefix - 1) == -17654320)) {
                 prefix = Port.cellsAt(out, prefix - 2);
                 Port.cellsDrop(out, Port.cellsLen(out) - 2);
             }
@@ -696,6 +696,53 @@ final class Resolveplan {
             Port.cellsSet(out, el * 2, rpDensity(w, density));
             Port.cellsSet(out, (el * 2) + 1, rpDensity(h, density));
         }
+        return 0;
+    }
+    public static int rpNaturalEnd(Port.Cells out) {
+        int size = Port.cellsLen(out);
+        if (size < 2) {
+            return 0;
+        }
+        if (Port.cellsAt(out, size - 1) != -17654321) {
+            return 0;
+        }
+        int prefix = Port.cellsAt(out, size - 2);
+        int nel = prefix / 2;
+        Port.Cells first = Port.newCells();
+        Port.Cells rows = Port.newCells();
+        int at = prefix;
+        int el = 0;
+        if ((prefix < 0) || (prefix > (size - 2))) {
+            return 0;
+        }
+        if ((((size - 2) - prefix) % 5) != 0) {
+            return 0;
+        }
+        while (at < (size - 2)) {
+            if ((Port.cellsAt(out, at) < 0) || (Port.cellsAt(out, at) >= nel)) {
+                return 0;
+            }
+            at += 5;
+        }
+        Port.cellsFill(first, nel, -1);
+        at = prefix;
+        while (at < (size - 2)) {
+            if (Port.cellsAt(first, Port.cellsAt(out, at)) < 0) {
+                Port.cellsSet(first, Port.cellsAt(out, at), at);
+            }
+            at += 5;
+        }
+        while (el < nel) {
+            int from = Port.cellsAt(first, el);
+            if (from >= 0) {
+                Port.cellsAppend(rows, out, from, 5);
+            }
+            el += 1;
+        }
+        Port.cellsDrop(out, prefix);
+        Port.cellsAppend(out, rows, 0, Port.cellsLen(rows));
+        Port.cellsPush(out, prefix);
+        Port.cellsPush(out, -17654320);
         return 0;
     }
     public static int rpImageHead(Port.Cells info, byte[] kind, Port.Cells out) {

@@ -179,4 +179,225 @@ public static class Svgconsumertest {
         Port.AssertEq(Imagemeta.ImPrefix(image, Imagemeta.ImClipMagic()), 12, "dense image stays dense");
         Port.AssertEq(Imagemeta.ImFind(image, Imagemeta.ImClipMagic(), 0), -1, "no invented clip occurrence");
     }
+    internal static int VxNext(Port.Cells seed, int m) {
+        int v = ((Port.CellsAt(seed, 0) * 1103) + 12345) % 1000003;
+        Port.CellsSet(seed, 0, v);
+        return v % m;
+    }
+    internal static int VxSame(Port.Cells a, Port.Cells b) {
+        if (Port.CellsLen(a) != Port.CellsLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < Port.CellsLen(a)) {
+            if (Port.CellsAt(a, i) != Port.CellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int VxEntry(Port.Cells seed, Port.Cells prepared, int id, int w, int h) {
+        int ops = VxNext(seed, 3);
+        int k = 0;
+        Port.CellsPush(prepared, id);
+        Port.CellsPush(prepared, w);
+        Port.CellsPush(prepared, h);
+        Port.CellsPush(prepared, (ops * 3) + 2);
+        Port.CellsPush(prepared, 0);
+        Port.CellsPush(prepared, 0);
+        Port.CellsPush(prepared, w);
+        Port.CellsPush(prepared, h);
+        while (k < ops) {
+            Port.CellsPush(prepared, 18);
+            Port.CellsPush(prepared, 1);
+            Port.CellsPush(prepared, VxNext(seed, 2));
+            k += 1;
+        }
+        Port.CellsPush(prepared, 19);
+        Port.CellsPush(prepared, 0);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestPictureIndexesAnswerAsTheWalksDo() {
+        Port.Cells seed = Port.NewCells();
+        int trial = 0;
+        int asked = 0;
+        int hits = 0;
+        int made = 0;
+        Port.CellsPush(seed, 1671);
+        while (trial < 40) {
+            Port.Cells rowsA = Port.NewCells();
+            Port.Cells dataA = Port.NewCells();
+            Port.Cells rowsB = Port.NewCells();
+            Port.Cells dataB = Port.NewCells();
+            Port.Cells prepared = Port.NewCells();
+            Port.Cells vidx = Port.NewCells();
+            Port.Cells pidx = Port.NewCells();
+            Port.Cells qidx = Port.NewCells();
+            int pics = 2 + VxNext(seed, 30);
+            int p = 0;
+            int e = 0;
+            int page = 0;
+            while (p < pics) {
+                int f = 0;
+                Port.CellsPush(rowsA, Port.CellsLen(dataA));
+                Port.CellsPush(rowsA, 1 + VxNext(seed, 3));
+                while (f < 4) {
+                    Port.CellsPush(rowsA, 0);
+                    f += 1;
+                }
+                Port.CellsPush(rowsA, 3);
+                f = 7;
+                while (f < 13) {
+                    Port.CellsPush(rowsA, 0);
+                    f += 1;
+                }
+                f = 0;
+                while (f < Port.CellsAt(rowsA, Port.CellsLen(rowsA) - 12)) {
+                    Port.CellsPush(dataA, p);
+                    f += 1;
+                }
+                p += 1;
+            }
+            Port.CellsAppend(rowsB, rowsA, 0, Port.CellsLen(rowsA));
+            Port.CellsAppend(dataB, dataA, 0, Port.CellsLen(dataA));
+            while (e < (pics * 2)) {
+                int id = VxNext(seed, pics);
+                int w = 1 + VxNext(seed, 3);
+                int h = 1 + VxNext(seed, 2);
+                VxEntry(seed, prepared, id, w, h);
+                // the walk and the index, asked as the arena grows
+                int qid = VxNext(seed, pics);
+                int qw = 1 + VxNext(seed, 3);
+                int qh = 1 + VxNext(seed, 2);
+                int want = Svgimage.SiPrepared(prepared, qid, qw, qh);
+                Port.AssertEq(Svgimage.SiPxFind(qidx, prepared, qid, qw, qh), want, "a prepared entry from the index");
+                if (want >= 0) {
+                    hits += 1;
+                }
+                asked += 1;
+                e += 1;
+            }
+            // a malformed entry (its count past the arena), then one the walk
+            // never reaches: neither is found, and earlier entries still are
+            if (VxNext(seed, 4) == 0) {
+                int z = 0;
+                Port.CellsPush(prepared, pics);
+                Port.CellsPush(prepared, 1);
+                Port.CellsPush(prepared, 1);
+                Port.CellsPush(prepared, 999);
+                while (z < 4) {
+                    Port.CellsPush(prepared, 0);
+                    z += 1;
+                }
+                VxEntry(seed, prepared, pics + 1, 1, 1);
+                Port.AssertEq(Svgimage.SiPxFind(qidx, prepared, pics, 1, 1), Svgimage.SiPrepared(prepared, pics, 1, 1), "the malformed entry");
+                Port.AssertEq(Svgimage.SiPxFind(qidx, prepared, pics + 1, 1, 1), Svgimage.SiPrepared(prepared, pics + 1, 1, 1), "past the malformed entry");
+                Port.AssertEq(Svgimage.SiPxFind(qidx, prepared, 0, 1, 1), Svgimage.SiPrepared(prepared, 0, 1, 1), "before the malformed entry");
+            }
+            while (page < 6) {
+                Port.Cells tapeA = Port.NewCells();
+                Port.Cells tapeB = Port.NewCells();
+                int draws = 1 + VxNext(seed, 12);
+                int d = 0;
+                while (d < draws) {
+                    Displaylist.DlPutImage(tapeA, VxNext(seed, pics), 0, 0, 1 + VxNext(seed, 3), 1 + VxNext(seed, 2));
+                    d += 1;
+                }
+                Port.CellsAppend(tapeB, tapeA, 0, Port.CellsLen(tapeA));
+                Svgimage.SiVariantsBudget(tapeA, dataA, rowsA, prepared, 0, Port.NewCells());
+                Svgimage.SiVariantsIndex(tapeB, dataB, rowsB, prepared, 0, Port.NewCells(), vidx, pidx);
+                Port.AssertEq(VxSame(tapeA, tapeB), 1, "a page's pictures name the same rows");
+                Port.AssertEq(VxSame(rowsA, rowsB), 1, "the same image rows");
+                Port.AssertEq(VxSame(dataA, dataB), 1, "the same image data");
+                int r = VxNext(seed, Port.CellsLen(rowsA) / 13);
+                int at = (r * 13) + 6;
+                if (Port.CellsAt(rowsA, at) == 4) {
+                    Port.CellsSet(rowsA, at, 5);
+                    Port.CellsSet(rowsB, at, 5);
+                }
+                page += 1;
+            }
+            // the trials whose pages made vector rows
+            int v = 0;
+            int n = 0;
+            while (v < (Port.CellsLen(rowsA) / 13)) {
+                if (Port.CellsAt(rowsA, (v * 13) + 6) >= 4) {
+                    n += 1;
+                }
+                v += 1;
+            }
+            if (n > 0) {
+                made += 1;
+            }
+            trial += 1;
+        }
+        Port.AssertThat(hits > 40, "lookups found entries");
+        Port.AssertThat(hits < asked, "and missed some");
+        Port.AssertThat(made > 30, "pages made vector rows");
+    }
+    internal static int VxPutVector(Port.Cells imgs, int el, int a) {
+        int prefix = Port.CellsLen(imgs);
+        if (Port.CellsAt(imgs, prefix - 1) == -17654321) {
+            prefix = Port.CellsAt(imgs, prefix - 2);
+            Port.CellsDrop(imgs, Port.CellsLen(imgs) - 2);
+        }
+        Port.CellsSet(imgs, el * 2, 0);
+        Port.CellsSet(imgs, (el * 2) + 1, 0);
+        Port.CellsPush(imgs, el);
+        Port.CellsPush(imgs, a);
+        Port.CellsPush(imgs, a + 1);
+        Port.CellsPush(imgs, a + 2);
+        Port.CellsPush(imgs, a + 3);
+        Port.CellsPush(imgs, prefix);
+        Port.CellsPush(imgs, -17654321);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestVectorRowsByElementAnswerAsTheWalkDoes() {
+        Port.Cells seed = Port.NewCells();
+        int trial = 0;
+        int found = 0;
+        Port.CellsPush(seed, 16712);
+        while (trial < 60) {
+            Port.Cells walk = Port.NewCells();
+            Port.Cells half = Port.NewCells();
+            int nel = 1 + VxNext(seed, 40);
+            int nvec = VxNext(seed, 30);
+            int k = 0;
+            int el = -1;
+            Resolveplan.RpNaturalBegin(walk, nel);
+            while (k < nel) {
+                if (VxNext(seed, 3) == 0) {
+                    Port.CellsSet(walk, k * 2, VxNext(seed, 50));
+                    Port.CellsSet(walk, (k * 2) + 1, 7);
+                }
+                k += 1;
+            }
+            k = 0;
+            // any order, an element twice (the walk answers its first row)
+            while (k < nvec) {
+                VxPutVector(walk, VxNext(seed, nel), k * 10);
+                k += 1;
+            }
+            Port.CellsAppend(half, walk, 0, Port.CellsLen(walk));
+            Resolveplan.RpNaturalEnd(half);
+            Port.AssertEq(Paintfill.PfHasVector(half), Paintfill.PfHasVector(walk), "a vector picture or none");
+            while (el < nel) {
+                int f = 0;
+                Port.AssertEq(Paintfill.PfVector(half, el), Paintfill.PfVector(walk, el), "an element's vector row");
+                if (Paintfill.PfVector(walk, el) == 1) {
+                    found += 1;
+                }
+                while (f < 4) {
+                    Port.AssertEq(Paintfill.PfNatural(half, el, f), Paintfill.PfNatural(walk, el, f), "a natural size");
+                    f += 1;
+                }
+                el += 1;
+            }
+            trial += 1;
+        }
+        Port.AssertThat(found > 200, "elements had vector rows");
+    }
 }

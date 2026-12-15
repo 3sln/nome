@@ -1057,6 +1057,7 @@ func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 	var pd *port.Cells = port.NewCells()
 	var svglinks *port.Cells = port.NewCells()
 	var haslinks int32 = 0
+	var pidx *port.Cells = port.NewCells()
 	textfaces.TfFaceSet(faces, fdesc, fspan, 0, ff, fnm, ftx, cover, ranges, memo)
 	svgtext.StFontPack(ff, fnm, ftx, cover, ranges, fontdata)
 	shape.ShPosDigestStart(pd, int32(len(faces)))
@@ -1069,7 +1070,7 @@ func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 		var pcount int32 = emitloop.EpPageBgKeys(geo, pkeys)
 		emitloop.EpPageBgImages(geo, page, tape, ((int32(len(pictures))/3)-bgbase)-pcount)
 		var before int32 = port.CellsLen(prepared)
-		svgimage.SiProject(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, profiles, prepared)
+		svgimage.SiProject(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, profiles, prepared, pidx)
 		if haslinks == 0 {
 			haslinks = svglink.SkHas(prepared, before, port.CellsLen(prepared))
 		}
@@ -1121,6 +1122,8 @@ func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	var rows *port.Cells = port.NewCells()
 	var keys *port.Cells = port.NewCells()
 	var plain *port.Cells = port.NewCells()
+	var vidx *port.Cells = port.NewCells()
+	var pidx *port.Cells = port.NewCells()
 	var pagePictures int32 = emitloop.EpPageBgKeys(geo, keys)
 	var page int32 = 0
 	var svg int32 = 0
@@ -1140,7 +1143,7 @@ func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 		var w int32 = efRasterDimension(emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxWidth()), dpi)
 		var h int32 = efRasterDimension(emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxHeight()), dpi)
 		emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, port.NewCells(), port.NewCells(), tape, paintindex, geo, tags)
-		svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, dpi)
+		svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, dpi, vidx, pidx)
 		port.CellsPush(matrix, 65536)
 		port.CellsPush(matrix, 0)
 		port.CellsPush(matrix, 0)
@@ -1171,6 +1174,8 @@ func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	var annots *port.Cells = port.NewCells()
 	var linkdata *port.Cells = port.NewCells()
 	var unimap *port.Cells = port.NewCells()
+	var vidx *port.Cells = port.NewCells()
+	var pidx *port.Cells = port.NewCells()
 	var pagePictures int32 = emitloop.EpPageBgKeys(geo, keys)
 	var page int32 = 0
 	var svg int32 = 0
@@ -1190,7 +1195,7 @@ func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 		var bw int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxWidth())
 		var bh int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxHeight())
 		emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, port.NewCells(), port.NewCells(), tape, paintindex, geo, tags)
-		svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, settings.SkOf(settings.SkFilterDpi()))
+		svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, settings.SkOf(settings.SkFilterDpi()), vidx, pidx)
 		port.CellsPush(matrix, 65536)
 		port.CellsPush(matrix, 0)
 		port.CellsPush(matrix, 0)

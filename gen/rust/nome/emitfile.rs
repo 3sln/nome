@@ -1010,6 +1010,7 @@ pub fn ef_svg_project(steps: &mut crate::port::Cells, colours: &mut crate::port:
     let pd: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let svglinks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut haslinks: i32 = 0;
+    let pidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     tf_face_set(faces, fdesc, fspan, 0, ff, fnm, ftx, cover, ranges, memo);
     st_font_pack(ff, fnm, ftx, cover, ranges, fontdata);
     sh_pos_digest_start(pd, (faces).len() as i32);
@@ -1022,7 +1023,7 @@ pub fn ef_svg_project(steps: &mut crate::port::Cells, colours: &mut crate::port:
         let pcount: i32 = ep_page_bg_keys(geo, pkeys);
         ep_page_bg_images(geo, page, tape, ((((pictures).len() as i32) / 3) - bgbase) - pcount);
         let before: i32 = crate::port::cells_len(prepared);
-        si_project(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, profiles, prepared);
+        si_project(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, profiles, prepared, pidx);
         if haslinks == 0 {
             haslinks = sk_has(prepared, before, crate::port::cells_len(prepared));
         }
@@ -1072,6 +1073,8 @@ pub(crate) fn ef_raster_pages(steps: &mut crate::port::Cells, colours: &mut crat
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let plain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let page_pictures: i32 = ep_page_bg_keys(geo, keys);
     let mut page: i32 = 0;
     let mut svg: i32 = 0;
@@ -1091,7 +1094,7 @@ pub(crate) fn ef_raster_pages(steps: &mut crate::port::Cells, colours: &mut crat
         let w: i32 = ef_raster_dimension(ep_page_geo(geo, prog, page, pcx_geo_box_width()), dpi);
         let h: i32 = ef_raster_dimension(ep_page_geo(geo, prog, page, pcx_geo_box_height()), dpi);
         ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tape, paintindex, geo, tags);
-        svg = ep_lower_page(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limit_budget, dpi);
+        svg = ep_lower_page(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limit_budget, dpi, vidx, pidx);
         crate::port::cells_push(matrix, 65536);
         crate::port::cells_push(matrix, 0);
         crate::port::cells_push(matrix, 0);
@@ -1121,6 +1124,8 @@ pub(crate) fn ef_svg_pages(steps: &mut crate::port::Cells, colours: &mut crate::
     let annots: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let linkdata: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let unimap: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let page_pictures: i32 = ep_page_bg_keys(geo, keys);
     let mut page: i32 = 0;
     let mut svg: i32 = 0;
@@ -1140,7 +1145,7 @@ pub(crate) fn ef_svg_pages(steps: &mut crate::port::Cells, colours: &mut crate::
         let bw: i32 = ep_page_geo(geo, prog, page, pcx_geo_box_width());
         let bh: i32 = ep_page_geo(geo, prog, page, pcx_geo_box_height());
         ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tape, paintindex, geo, tags);
-        svg = ep_lower_page(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limit_budget, sk_of(sk_filter_dpi()));
+        svg = ep_lower_page(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limit_budget, sk_of(sk_filter_dpi()), vidx, pidx);
         crate::port::cells_push(matrix, 65536);
         crate::port::cells_push(matrix, 0);
         crate::port::cells_push(matrix, 0);

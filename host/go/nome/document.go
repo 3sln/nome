@@ -1978,6 +1978,8 @@ func (d *Document) imageTable() *port.Cells {
 		}
 		resolveplan.RpNatural(im.Info, []byte(im.Kind), d.imgDensity[el], el, t, r, imgs)
 	}
+	// D1671: the vector rows in element order, for `pf-natural` to halve.
+	resolveplan.RpNaturalEnd(imgs)
 	return imgs
 }
 

@@ -1134,8 +1134,10 @@ func EpPagesBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	return EpPagesFields(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, port.NewCells())
 }
 
-func EpLowerPage(tape *port.Cells, radii *port.Cells, images *port.Cells, geo *port.Cells, prog int32, pg int32, pidbase int32, bgbase int32, faces [][]byte, svgprepared *port.Cells, hadSvg int32, imgrows *port.Cells, imgbytes *port.Cells, limitBudget *port.Cells, islandDpi int32) int32 {
+func EpLowerPage(tape *port.Cells, radii *port.Cells, images *port.Cells, geo *port.Cells, prog int32, pg int32, pidbase int32, bgbase int32, faces [][]byte, svgprepared *port.Cells, hadSvg int32, imgrows *port.Cells, imgbytes *port.Cells, limitBudget *port.Cells, islandDpi int32, vidx *port.Cells, pidx *port.Cells) int32 {
 	radiiV := radii.V
+	// D1671: `vidx` and `pidx` are the page loop's picture indexes, empty
+	// before its first page (`si-variants-index`).
 	var svg int32 = hadSvg
 	// CD29: the page background images, whose pictures are the last
 	// of the pictures -- counted BEFORE the first page, since a vector
@@ -1154,7 +1156,7 @@ func EpLowerPage(tape *port.Cells, radii *port.Cells, images *port.Cells, geo *p
 		}
 	}
 	if svg == 1 {
-		svgimage.SiVariantsBudget(tape, imgbytes, imgrows, svgprepared, bgbase, limitBudget)
+		svgimage.SiVariantsIndex(tape, imgbytes, imgrows, svgprepared, bgbase, limitBudget, vidx, pidx)
 	}
 	if imagerender.IrResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0 {
 		panic("image rendering scope failed")
@@ -1230,6 +1232,8 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 	var gspan int32 = pdfdl.PdWidthSpan()
 	var pkeys *port.Cells = port.NewCells()
 	var live *port.Cells = port.NewCells()
+	var vidx *port.Cells = port.NewCells()
+	var pidx *port.Cells = port.NewCells()
 	var pcount int32 = EpPageBgKeys(geo, pkeys)
 	var pidbase int32 = ((port.CellsLen(imgrows) / pdfdl.PdImageStride()) - bgbase) - pcount
 	var pg int32 = 0
@@ -1250,7 +1254,7 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 		var wi int32 = 2 * (pg % EpWindowPages())
 		port.CellsDrop(tape, 0)
 		port.CellsAppend(tape, tapes, port.CellsAt(tspans, wi), port.CellsAt(tspans, wi+1))
-		svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget, settings.SkOf(settings.SkFilterDpi()))
+		svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget, settings.SkOf(settings.SkFilterDpi()), vidx, pidx)
 		svgimage.SiPictureRefs(tape, 0, port.CellsLen(tape), bgbase, live)
 		for at < port.CellsLen(tape) {
 			var op int32 = displaylist.DlOp(tape, at)

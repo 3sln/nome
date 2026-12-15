@@ -58,8 +58,10 @@ import (
 	nomeapi "nome/nome"
 	"nome/limits"
 	"nome/margin"
+	"nome/paintfill"
 	"nome/port"
 	"nome/fragment"
+	"nome/resolveplan"
 	"nome/segreg"
 	"nome/segthai"
 	"crypto/sha256"
@@ -262,7 +264,7 @@ func main() {
 	// for the grid's memory): the quadratic forms measured 6.7-8.9x the CPU
 	// and 8.5x the allocation here, the linear ones 3.9-4.9x and 3.7x. Six is
 	// the line, as for D1611.
-	if filter == "" || strings.Contains("D1656 D1657 D1658 scale hunt: grids, cut tables and inline SVG scale linearly", filter) {
+	if filter == "" || strings.Contains("D1656 D1657 D1658 D1671 scale hunt: grids, cut tables and inline SVG scale linearly", filter) {
 		cost := func(src string) (float64, float64) {
 			best, alloc := math.Inf(1), math.Inf(1)
 			for i := 0; i < 3; i++ {
@@ -339,6 +341,55 @@ func main() {
 			return b.String()
 		}
 		check("D1658 inline SVG presentation attributes and roots scale linearly: CPU (ST31)", ratio(svgs, 500, false), "linear")
+		// D1671 (ST36): the same pictures, more of them -- each a distinct
+		// picture, its variant and prepared entry found by index, its natural
+		// size by halving (`rp-natural-end`); with the walks 4,000 -> 16,000
+		// cost 8.5x (at 3,000 they measured 6.9x, too near the 6x bound
+		// to hold on a shared runner; the index, 4.1-4.4x).
+		check("D1671 distinct pictures' variants and natural sizes scale linearly: CPU (ST36)", ratio(svgs, 4000, false), "linear")
+		// D1671: the natural-size table alone -- n vector rows written last
+		// element first (a host's map order) and ended as the hosts end it,
+		// then the SAME number of questions (500,000, elements spread over the
+		// table) at n and at 4n. Halving costs log n a question, so 4n costs
+		// about 1.2x n; the walk costs n a question, 4x. Only the questions
+		// are timed (tens of milliseconds even halved, min of five), and the
+		// bound, 2.5x, sits a factor of two from both, so a shared runner's
+		// noise does not cross it (the first form timed n questions at n --
+		// 6 ms against 26 ms, 4.4x against a 6x bound).
+		natural := func(n int) float64 {
+			best := math.Inf(1)
+			info := port.NewCells()
+			for i := 0; i < 12; i++ {
+				port.CellsPush(info, int32(i+1))
+			}
+			imgs := port.NewCells()
+			resolveplan.RpNaturalBegin(imgs, int32(n))
+			for el := n - 1; el >= 0; el-- {
+				resolveplan.RpNatural(info, []byte("svg"), 0, int32(el), []byte{}, port.NewCells(), imgs)
+			}
+			resolveplan.RpNaturalEnd(imgs)
+			for r := 0; r < 5; r++ {
+				t0 := cpuNow()
+				for k := 0; k < 500000; k++ {
+					if paintfill.PfNatural(imgs, int32((k*7919)%n), 0) != 3 {
+						panic("D1671 natural-size row: a vector row's width was not read back")
+					}
+				}
+				if c := cpuNow() - t0; c < best {
+					best = c
+				}
+			}
+			return best
+		}
+		nsmall, nlarge := natural(3000), natural(12000)
+		if verbose == "-v" {
+			fmt.Printf("    %.2fx the CPU for the same questions of 4x the rows (%.3g, %.3g)\n", nlarge/nsmall, nsmall, nlarge)
+		}
+		nverdict := "halved"
+		if nlarge >= 2.5*nsmall {
+			nverdict = fmt.Sprintf("%.1fx the CPU for the same questions of 4x the rows (%.3g, %.3g)", nlarge/nsmall, nsmall, nlarge)
+		}
+		check("D1671 vector natural sizes are found by halving: CPU (ST36)", nverdict, "halved")
 	}
 
 	// D1618 (B21 ST11): MARGIN-BOX AND FLOW WORK GROWS LINEARLY WITH THE
@@ -1960,6 +2011,14 @@ func main() {
         check("table split: below the rows that fit, it starts on the same page",blue(table2,0)+" | "+red(table2,1),"0,3200,3200,9600 | 3200,9600,22400,1280")
         short:=`<table style="width:400px"><tr><td style="height:150px"></td></tr><tr><td class=b style="height:100px"></td></tr></table>`
         check("table split: a row a fresh page holds moved whole (D1128) -- D1581: a row whose cell's definite height outlasts its content breaks in that slack (Chrome the same)",blue(short,1),"0,0,25600,3200")
+        // D1672: `bl-grid-run` skips the offset loop only where no definite
+        // size is filled; a definite height's rows still move (css-align-3
+        // 5.3): two 20px rows in 100px, centred at (100 - 40) / 2 = 30px, or
+        // spread to 0 and 100 - 20 = 80px.
+        gac:=`<div style="display:grid;height:100px;align-content:center"><div class=b style="height:20px"></div><div class=r style="height:20px"></div></div>`
+        check("D1672 grid align-content: a definite height centres its rows",blue(gac,0)+" | "+red(gac,0),"0,1920,25600,1280 | 0,3200,25600,1280")
+        gas:=`<div style="display:grid;height:100px;align-content:space-between"><div class=b style="height:20px"></div><div class=r style="height:20px"></div></div>`
+        check("D1672 grid align-content: space-between puts the last row at the end",blue(gas,0)+" | "+red(gas,0),"0,0,25600,1280 | 0,5120,25600,1280")
     }
 
     // D1298 (B2): content crossing a page is never lost, the flows. Same

@@ -1069,7 +1069,9 @@ pub fn ep_one_up() -> i32 {
 pub fn ep_pages_budget(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     return ep_pages_fields(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, &mut crate::port::Cells::new());
 }
-pub fn ep_lower_page(mut tape: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, geo: &mut crate::port::Cells, prog: i32, pg: i32, pidbase: i32, bgbase: i32, faces: &[&[u8]], svgprepared: &mut crate::port::Cells, had_svg: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, island_dpi: i32) -> i32 {
+pub fn ep_lower_page(mut tape: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, geo: &mut crate::port::Cells, prog: i32, pg: i32, pidbase: i32, bgbase: i32, faces: &[&[u8]], svgprepared: &mut crate::port::Cells, had_svg: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, island_dpi: i32, mut vidx: &mut crate::port::Cells, mut pidx: &mut crate::port::Cells) -> i32 {
+    // D1671: `vidx` and `pidx` are the page loop's picture indexes, empty
+    // before its first page (`si-variants-index`).
     let mut svg: i32 = had_svg;
     // CD29: the page background images, whose pictures are the last
     // of the pictures -- counted BEFORE the first page, since a vector
@@ -1088,7 +1090,7 @@ pub fn ep_lower_page(mut tape: &mut crate::port::Cells, radii: &mut crate::port:
         }
     }
     if svg == 1 {
-        si_variants_budget(tape, imgbytes, imgrows, svgprepared, bgbase, limit_budget);
+        si_variants_index(tape, imgbytes, imgrows, svgprepared, bgbase, limit_budget, vidx, pidx);
     }
     if ir_resolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0 {
         panic!("{}", "image rendering scope failed");
@@ -1161,6 +1163,8 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
     let gspan: i32 = pd_width_span();
     let pkeys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let live: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pcount: i32 = ep_page_bg_keys(geo, pkeys);
     let pidbase: i32 = ((crate::port::cells_len(imgrows) / pd_image_stride()) - bgbase) - pcount;
     let mut pg: i32 = 0;
@@ -1181,7 +1185,7 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
         let wi: i32 = 2 * (pg % ep_window_pages());
         crate::port::cells_drop(tape, 0);
         crate::port::cells_append(tape, tapes, crate::port::cells_at(tspans, wi), crate::port::cells_at(tspans, wi + 1));
-        svg = ep_lower_page(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limit_budget, sk_of(sk_filter_dpi()));
+        svg = ep_lower_page(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limit_budget, sk_of(sk_filter_dpi()), vidx, pidx);
         si_picture_refs(tape, 0, crate::port::cells_len(tape), bgbase, live);
         while at < crate::port::cells_len(tape) {
             let op: i32 = dl_op(tape, at);

@@ -743,7 +743,7 @@ func RpNatural(info *port.Cells, kind []byte, density int32, el int32, t []byte,
 		port.CellsSet(out, (el*2)+1, 0)
 		var prefix int32 = port.CellsLen(out)
 		var i int32 = 2
-		if port.CellsAt(out, prefix-1) == -17654321 {
+		if (port.CellsAt(out, prefix-1) == -17654321) || (port.CellsAt(out, prefix-1) == -17654320) {
 			prefix = port.CellsAt(out, prefix-2)
 			port.CellsDrop(out, port.CellsLen(out)-2)
 		}
@@ -763,6 +763,54 @@ func RpNatural(info *port.Cells, kind []byte, density int32, el int32, t []byte,
 		port.CellsSet(out, el*2, RpDensity(w, density))
 		port.CellsSet(out, (el*2)+1, RpDensity(h, density))
 	}
+	return 0
+}
+
+func RpNaturalEnd(out *port.Cells) int32 {
+	var size int32 = port.CellsLen(out)
+	if size < 2 {
+		return 0
+	}
+	if port.CellsAt(out, size-1) != -17654321 {
+		return 0
+	}
+	var prefix int32 = port.CellsAt(out, size-2)
+	var nel int32 = prefix / 2
+	var first *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var at int32 = prefix
+	var el int32 = 0
+	if (prefix < 0) || (prefix > (size - 2)) {
+		return 0
+	}
+	if (((size - 2) - prefix) % 5) != 0 {
+		return 0
+	}
+	for at < (size - 2) {
+		if (port.CellsAt(out, at) < 0) || (port.CellsAt(out, at) >= nel) {
+			return 0
+		}
+		at += 5
+	}
+	port.CellsFill(first, nel, -1)
+	at = prefix
+	for at < (size - 2) {
+		if port.CellsAt(first, port.CellsAt(out, at)) < 0 {
+			port.CellsSet(first, port.CellsAt(out, at), at)
+		}
+		at += 5
+	}
+	for el < nel {
+		var from int32 = port.CellsAt(first, el)
+		if from >= 0 {
+			port.CellsAppend(rows, out, from, 5)
+		}
+		el += 1
+	}
+	port.CellsDrop(out, prefix)
+	port.CellsAppend(out, rows, 0, port.CellsLen(rows))
+	port.CellsPush(out, prefix)
+	port.CellsPush(out, -17654320)
 	return 0
 }
 

@@ -3,11 +3,14 @@
 
 use crate::nome::boxtree::*;
 use crate::nome::display::*;
+use crate::nome::displaylist::*;
 use crate::nome::fragment::*;
 use crate::nome::imagemeta::*;
+use crate::nome::paintfill::*;
 use crate::nome::resolveplan::*;
 use crate::nome::svgasset::*;
 use crate::nome::svgconsumerclip::*;
+use crate::nome::svgimage::*;
 use crate::nome::svgpaint::*;
 use crate::nome::svgref::*;
 use crate::nome::svgresolve::*;
@@ -187,4 +190,225 @@ fn test_clip_tail_cannot_alias_negative_object_position() {
     crate::port::cells_push(image, im_clip_magic());
     crate::port::assert_eq(im_prefix(image, im_clip_magic()), 12, "dense image stays dense");
     crate::port::assert_eq(im_find(image, im_clip_magic(), 0), -1, "no invented clip occurrence");
+}
+pub(crate) fn vx_next(mut seed: &mut crate::port::Cells, m: i32) -> i32 {
+    let v: i32 = ((crate::port::cells_at(seed, 0) * 1103) + 12345) % 1000003;
+    crate::port::cells_set(seed, 0, v);
+    return v % m;
+}
+pub(crate) fn vx_same(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(a) != crate::port::cells_len(b) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(a) {
+        if crate::port::cells_at(a, i) != crate::port::cells_at(b, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn vx_entry(mut seed: &mut crate::port::Cells, mut prepared: &mut crate::port::Cells, id: i32, w: i32, h: i32) -> i32 {
+    let ops: i32 = vx_next(seed, 3);
+    let mut k: i32 = 0;
+    crate::port::cells_push(prepared, id);
+    crate::port::cells_push(prepared, w);
+    crate::port::cells_push(prepared, h);
+    crate::port::cells_push(prepared, (ops * 3) + 2);
+    crate::port::cells_push(prepared, 0);
+    crate::port::cells_push(prepared, 0);
+    crate::port::cells_push(prepared, w);
+    crate::port::cells_push(prepared, h);
+    while k < ops {
+        crate::port::cells_push(prepared, 18);
+        crate::port::cells_push(prepared, 1);
+        crate::port::cells_push(prepared, vx_next(seed, 2));
+        k += 1;
+    }
+    crate::port::cells_push(prepared, 19);
+    crate::port::cells_push(prepared, 0);
+    return 0;
+}
+#[test]
+fn test_picture_indexes_answer_as_the_walks_do() {
+    let seed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut trial: i32 = 0;
+    let mut asked: i32 = 0;
+    let mut hits: i32 = 0;
+    let mut made: i32 = 0;
+    crate::port::cells_push(seed, 1671);
+    while trial < 40 {
+        let rows_a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let data_a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let rows_b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let data_b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let prepared: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let vidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let pidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let qidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let pics: i32 = 2 + vx_next(seed, 30);
+        let mut p: i32 = 0;
+        let mut e: i32 = 0;
+        let mut page: i32 = 0;
+        while p < pics {
+            let mut f: i32 = 0;
+            crate::port::cells_push(rows_a, crate::port::cells_len(data_a));
+            crate::port::cells_push(rows_a, 1 + vx_next(seed, 3));
+            while f < 4 {
+                crate::port::cells_push(rows_a, 0);
+                f += 1;
+            }
+            crate::port::cells_push(rows_a, 3);
+            f = 7;
+            while f < 13 {
+                crate::port::cells_push(rows_a, 0);
+                f += 1;
+            }
+            f = 0;
+            while f < crate::port::cells_at(rows_a, crate::port::cells_len(rows_a) - 12) {
+                crate::port::cells_push(data_a, p);
+                f += 1;
+            }
+            p += 1;
+        }
+        crate::port::cells_append(rows_b, rows_a, 0, crate::port::cells_len(rows_a));
+        crate::port::cells_append(data_b, data_a, 0, crate::port::cells_len(data_a));
+        while e < (pics * 2) {
+            let id: i32 = vx_next(seed, pics);
+            let w: i32 = 1 + vx_next(seed, 3);
+            let h: i32 = 1 + vx_next(seed, 2);
+            vx_entry(seed, prepared, id, w, h);
+            // the walk and the index, asked as the arena grows
+            let qid: i32 = vx_next(seed, pics);
+            let qw: i32 = 1 + vx_next(seed, 3);
+            let qh: i32 = 1 + vx_next(seed, 2);
+            let want: i32 = si_prepared(prepared, qid, qw, qh);
+            crate::port::assert_eq(si_px_find(qidx, prepared, qid, qw, qh), want, "a prepared entry from the index");
+            if want >= 0 {
+                hits += 1;
+            }
+            asked += 1;
+            e += 1;
+        }
+        // a malformed entry (its count past the arena), then one the walk
+        // never reaches: neither is found, and earlier entries still are
+        if vx_next(seed, 4) == 0 {
+            let mut z: i32 = 0;
+            crate::port::cells_push(prepared, pics);
+            crate::port::cells_push(prepared, 1);
+            crate::port::cells_push(prepared, 1);
+            crate::port::cells_push(prepared, 999);
+            while z < 4 {
+                crate::port::cells_push(prepared, 0);
+                z += 1;
+            }
+            vx_entry(seed, prepared, pics + 1, 1, 1);
+            crate::port::assert_eq(si_px_find(qidx, prepared, pics, 1, 1), si_prepared(prepared, pics, 1, 1), "the malformed entry");
+            crate::port::assert_eq(si_px_find(qidx, prepared, pics + 1, 1, 1), si_prepared(prepared, pics + 1, 1, 1), "past the malformed entry");
+            crate::port::assert_eq(si_px_find(qidx, prepared, 0, 1, 1), si_prepared(prepared, 0, 1, 1), "before the malformed entry");
+        }
+        while page < 6 {
+            let tape_a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let tape_b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let draws: i32 = 1 + vx_next(seed, 12);
+            let mut d: i32 = 0;
+            while d < draws {
+                dl_put_image(tape_a, vx_next(seed, pics), 0, 0, 1 + vx_next(seed, 3), 1 + vx_next(seed, 2));
+                d += 1;
+            }
+            crate::port::cells_append(tape_b, tape_a, 0, crate::port::cells_len(tape_a));
+            si_variants_budget(tape_a, data_a, rows_a, prepared, 0, &mut crate::port::Cells::new());
+            si_variants_index(tape_b, data_b, rows_b, prepared, 0, &mut crate::port::Cells::new(), vidx, pidx);
+            crate::port::assert_eq(vx_same(tape_a, tape_b), 1, "a page's pictures name the same rows");
+            crate::port::assert_eq(vx_same(rows_a, rows_b), 1, "the same image rows");
+            crate::port::assert_eq(vx_same(data_a, data_b), 1, "the same image data");
+            let r: i32 = vx_next(seed, crate::port::cells_len(rows_a) / 13);
+            let at: i32 = (r * 13) + 6;
+            if crate::port::cells_at(rows_a, at) == 4 {
+                crate::port::cells_set(rows_a, at, 5);
+                crate::port::cells_set(rows_b, at, 5);
+            }
+            page += 1;
+        }
+        // the trials whose pages made vector rows
+        let mut v: i32 = 0;
+        let mut n: i32 = 0;
+        while v < (crate::port::cells_len(rows_a) / 13) {
+            if crate::port::cells_at(rows_a, (v * 13) + 6) >= 4 {
+                n += 1;
+            }
+            v += 1;
+        }
+        if n > 0 {
+            made += 1;
+        }
+        trial += 1;
+    }
+    crate::port::assert_that(hits > 40, "lookups found entries");
+    crate::port::assert_that(hits < asked, "and missed some");
+    crate::port::assert_that(made > 30, "pages made vector rows");
+}
+pub(crate) fn vx_put_vector(mut imgs: &mut crate::port::Cells, el: i32, a: i32) -> i32 {
+    let mut prefix: i32 = crate::port::cells_len(imgs);
+    if crate::port::cells_at(imgs, prefix - 1) == -17654321 {
+        prefix = crate::port::cells_at(imgs, prefix - 2);
+        crate::port::cells_drop(imgs, crate::port::cells_len(imgs) - 2);
+    }
+    crate::port::cells_set(imgs, el * 2, 0);
+    crate::port::cells_set(imgs, (el * 2) + 1, 0);
+    crate::port::cells_push(imgs, el);
+    crate::port::cells_push(imgs, a);
+    crate::port::cells_push(imgs, a + 1);
+    crate::port::cells_push(imgs, a + 2);
+    crate::port::cells_push(imgs, a + 3);
+    crate::port::cells_push(imgs, prefix);
+    crate::port::cells_push(imgs, -17654321);
+    return 0;
+}
+#[test]
+fn test_vector_rows_by_element_answer_as_the_walk_does() {
+    let seed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut trial: i32 = 0;
+    let mut found: i32 = 0;
+    crate::port::cells_push(seed, 16712);
+    while trial < 60 {
+        let walk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let half: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let nel: i32 = 1 + vx_next(seed, 40);
+        let nvec: i32 = vx_next(seed, 30);
+        let mut k: i32 = 0;
+        let mut el: i32 = -1;
+        rp_natural_begin(walk, nel);
+        while k < nel {
+            if vx_next(seed, 3) == 0 {
+                crate::port::cells_set(walk, k * 2, vx_next(seed, 50));
+                crate::port::cells_set(walk, (k * 2) + 1, 7);
+            }
+            k += 1;
+        }
+        k = 0;
+        // any order, an element twice (the walk answers its first row)
+        while k < nvec {
+            vx_put_vector(walk, vx_next(seed, nel), k * 10);
+            k += 1;
+        }
+        crate::port::cells_append(half, walk, 0, crate::port::cells_len(walk));
+        rp_natural_end(half);
+        crate::port::assert_eq(pf_has_vector(half), pf_has_vector(walk), "a vector picture or none");
+        while el < nel {
+            let mut f: i32 = 0;
+            crate::port::assert_eq(pf_vector(half, el), pf_vector(walk, el), "an element's vector row");
+            if pf_vector(walk, el) == 1 {
+                found += 1;
+            }
+            while f < 4 {
+                crate::port::assert_eq(pf_natural(half, el, f), pf_natural(walk, el, f), "a natural size");
+                f += 1;
+            }
+            el += 1;
+        }
+        trial += 1;
+    }
+    crate::port::assert_that(found > 200, "elements had vector rows");
 }

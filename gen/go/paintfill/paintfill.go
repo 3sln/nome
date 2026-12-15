@@ -721,27 +721,55 @@ func PfHasVector(imgs *port.Cells) int32 {
 	if size < 2 {
 		return 0
 	}
-	if imgsV[size-1] == -17654321 {
+	if (imgsV[size-1] == -17654321) || (imgsV[size-1] == -17654320) {
 		return 1
 	}
 	return 0
 }
 
-func PfVector(imgs *port.Cells, el int32) int32 {
+func PfVectorRow(imgs *port.Cells, el int32) int32 {
 	imgsV := imgs.V
+	// D1671: where element `el`'s first vector row starts, or -1: by
+	// halving once `rp-natural-end` put the rows in element order, else
+	// by the walk.
 	var size int32 = int32(len(imgsV))
 	if size < 2 {
-		return 0
+		return -1
 	}
-	if imgsV[size-1] != -17654321 {
-		return 0
-	}
-	var at int32 = imgsV[size-2]
-	for at < (size - 2) {
-		if imgsV[at] == el {
-			return 1
+	var mark int32 = imgsV[size-1]
+	var prefix int32 = imgsV[size-2]
+	if mark == -17654320 {
+		var lo int32 = 0
+		var hi int32 = ((size - 2) - prefix) / 5
+		for lo < hi {
+			var mid int32 = (lo + hi) / 2
+			var got int32 = imgsV[prefix+(mid*5)]
+			if got == el {
+				return prefix + (mid * 5)
+			}
+			if got < el {
+				lo = mid + 1
+			} else {
+				hi = mid
+			}
 		}
-		at += 5
+		return -1
+	}
+	if mark == -17654321 {
+		var at int32 = prefix
+		for at < (size - 2) {
+			if imgsV[at] == el {
+				return at
+			}
+			at += 5
+		}
+	}
+	return -1
+}
+
+func PfVector(imgs *port.Cells, el int32) int32 {
+	if PfVectorRow(imgs, el) >= 0 {
+		return 1
 	}
 	return 0
 }
@@ -751,17 +779,9 @@ func PfNatural(imgs *port.Cells, el int32, field int32) int32 {
 	if el < 0 {
 		return -1
 	}
-	var size int32 = int32(len(imgsV))
-	if size >= 2 {
-		if imgsV[size-1] == -17654321 {
-			var at int32 = imgsV[size-2]
-			for at < (size - 2) {
-				if imgsV[at] == el {
-					return imgsV[(at+1)+field]
-				}
-				at += 5
-			}
-		}
+	var row int32 = PfVectorRow(imgs, el)
+	if row >= 0 {
+		return imgsV[(row+1)+field]
 	}
 	var pos int32 = (el * 2) + (field % 2)
 	if pos >= int32(len(imgsV)) {

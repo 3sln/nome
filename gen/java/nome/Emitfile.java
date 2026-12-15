@@ -956,6 +956,7 @@ final class Emitfile {
         Port.Cells pd = Port.newCells();
         Port.Cells svglinks = Port.newCells();
         int haslinks = 0;
+        Port.Cells pidx = Port.newCells();
         Textfaces.tfFaceSet(faces, fdesc, fspan, 0, ff, fnm, ftx, cover, ranges, memo);
         Svgtext.stFontPack(ff, fnm, ftx, cover, ranges, fontdata);
         Shape.shPosDigestStart(pd, (faces).length);
@@ -968,7 +969,7 @@ final class Emitfile {
             int pcount = Emitloop.epPageBgKeys(geo, pkeys);
             Emitloop.epPageBgImages(geo, page, tape, (((pictures).length / 3) - bgbase) - pcount);
             int before = Port.cellsLen(prepared);
-            Svgimage.siProject(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, profiles, prepared);
+            Svgimage.siProject(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, profiles, prepared, pidx);
             if (haslinks == 0) {
                 haslinks = Svglink.skHas(prepared, before, Port.cellsLen(prepared));
             }
@@ -1018,6 +1019,8 @@ final class Emitfile {
         Port.Cells rows = Port.newCells();
         Port.Cells keys = Port.newCells();
         Port.Cells plain = Port.newCells();
+        Port.Cells vidx = Port.newCells();
+        Port.Cells pidx = Port.newCells();
         int pagePictures = Emitloop.epPageBgKeys(geo, keys);
         int page = 0;
         int svg = 0;
@@ -1037,7 +1040,7 @@ final class Emitfile {
             int w = efRasterDimension(Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxWidth()), dpi);
             int h = efRasterDimension(Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxHeight()), dpi);
             Emitloop.epTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, Port.newCells(), Port.newCells(), tape, paintindex, geo, tags);
-            svg = Emitloop.epLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, dpi);
+            svg = Emitloop.epLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, dpi, vidx, pidx);
             Port.cellsPush(matrix, 65536);
             Port.cellsPush(matrix, 0);
             Port.cellsPush(matrix, 0);
@@ -1067,6 +1070,8 @@ final class Emitfile {
         Port.Cells annots = Port.newCells();
         Port.Cells linkdata = Port.newCells();
         Port.Cells unimap = Port.newCells();
+        Port.Cells vidx = Port.newCells();
+        Port.Cells pidx = Port.newCells();
         int pagePictures = Emitloop.epPageBgKeys(geo, keys);
         int page = 0;
         int svg = 0;
@@ -1086,7 +1091,7 @@ final class Emitfile {
             int bw = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxWidth());
             int bh = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxHeight());
             Emitloop.epTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, Port.newCells(), Port.newCells(), tape, paintindex, geo, tags);
-            svg = Emitloop.epLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, Settings.skOf(Settings.skFilterDpi()));
+            svg = Emitloop.epLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, Settings.skOf(Settings.skFilterDpi()), vidx, pidx);
             Port.cellsPush(matrix, 65536);
             Port.cellsPush(matrix, 0);
             Port.cellsPush(matrix, 0);

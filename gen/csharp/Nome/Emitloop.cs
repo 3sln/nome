@@ -1030,7 +1030,9 @@ internal static class Emitloop {
     public static int EpPagesBudget(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget) {
         return EpPagesFields(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, Port.NewCells());
     }
-    public static int EpLowerPage(Port.Cells tape, Port.Cells radii, Port.Cells images, Port.Cells geo, int prog, int pg, int pidbase, int bgbase, byte[][] faces, Port.Cells svgprepared, int hadSvg, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells limitBudget, int islandDpi) {
+    public static int EpLowerPage(Port.Cells tape, Port.Cells radii, Port.Cells images, Port.Cells geo, int prog, int pg, int pidbase, int bgbase, byte[][] faces, Port.Cells svgprepared, int hadSvg, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells limitBudget, int islandDpi, Port.Cells vidx, Port.Cells pidx) {
+        // D1671: `vidx` and `pidx` are the page loop's picture indexes, empty
+        // before its first page (`si-variants-index`).
         int svg = hadSvg;
         // CD29: the page background images, whose pictures are the last
         // of the pictures -- counted BEFORE the first page, since a vector
@@ -1049,7 +1051,7 @@ internal static class Emitloop {
             }
         }
         if (svg == 1) {
-            Svgimage.SiVariantsBudget(tape, imgbytes, imgrows, svgprepared, bgbase, limitBudget);
+            Svgimage.SiVariantsIndex(tape, imgbytes, imgrows, svgprepared, bgbase, limitBudget, vidx, pidx);
         }
         if (Imagerender.IrResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0) {
             throw new System.ArgumentException("image rendering scope failed");
@@ -1122,6 +1124,8 @@ internal static class Emitloop {
         int gspan = Pdfdl.PdWidthSpan();
         Port.Cells pkeys = Port.NewCells();
         Port.Cells live = Port.NewCells();
+        Port.Cells vidx = Port.NewCells();
+        Port.Cells pidx = Port.NewCells();
         int pcount = EpPageBgKeys(geo, pkeys);
         int pidbase = ((Port.CellsLen(imgrows) / Pdfdl.PdImageStride()) - bgbase) - pcount;
         int pg = 0;
@@ -1142,7 +1146,7 @@ internal static class Emitloop {
             int wi = 2 * (pg % EpWindowPages());
             Port.CellsDrop(tape, 0);
             Port.CellsAppend(tape, tapes, Port.CellsAt(tspans, wi), Port.CellsAt(tspans, wi + 1));
-            svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget, Settings.SkOf(Settings.SkFilterDpi()));
+            svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget, Settings.SkOf(Settings.SkFilterDpi()), vidx, pidx);
             Svgimage.SiPictureRefs(tape, 0, Port.CellsLen(tape), bgbase, live);
             while (at < Port.CellsLen(tape)) {
                 int op = Displaylist.DlOp(tape, at);

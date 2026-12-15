@@ -1,9 +1,11 @@
 (ns nome.svgconsumertest
   (:require [nome.lang :refer [I32 Blob Cells Bytes new-bytes bytes-blob]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-append]]
             [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
             [nome.imagemeta :refer [im-css-magic im-bg-magic im-clip-magic im-prefix im-open im-close im-find]]
-            [nome.resolveplan :refer [rp-css-natural rp-natural-begin rp-natural]]
+            [nome.resolveplan :refer [rp-css-natural rp-natural-begin rp-natural rp-natural-end]]
+            [nome.paintfill :refer [pf-natural pf-vector pf-has-vector]]
+            [nome.svgimage :refer [si-prepared si-px-find si-variants-budget si-variants-index]]
             [nome.svgconsumerclip :refer [vc-build]]
             [nome.boxtree :refer [box-stride bf-el bf-outer bf-inner bf-first bf-count]]
             [nome.display :refer [ot-inline ot-block it-flow it-flow-root]]
@@ -14,8 +16,8 @@
             [nome.svgresolve :refer [sr-step sr-link sr-discover]]
             [nome.svgref :refer [sf-catalog-find-mode sf-context]]
             [nome.svgpaint :refer [sg-paint]]
-            [nome.displaylist :refer [dl-op dl-next dl-instance dl-embedded-image dl-arg]]
-            [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == != and or]]))
+            [nome.displaylist :refer [dl-op dl-next dl-instance dl-embedded-image dl-arg dl-put-image]]
+            [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
 (deftest test-image-metadata-tail-preserves-dense-consumer-rows
   (let [^Cells data (new-cells) ^Cells meta (new-cells) ^Cells old (new-cells) ^:mut ^I32 i 0]
     (while (< i 12) (do (cells-push data i) (set i (+ i 1))))
@@ -119,3 +121,121 @@
     (cells-push image (im-clip-magic))
     (assert-eq (im-prefix image (im-clip-magic)) 12 "dense image stays dense")
     (assert-eq (im-find image (im-clip-magic) 0) -1 "no invented clip occurrence")))
+
+;; D1671 (B21 ST36): the picture indexes answer as the walks do. Random
+;; pictures (svg-source rows), prepared entries (repeats of a key and, in some
+;; trials, a malformed entry the walk stops at), and pages drawing them at a
+;; few sizes, run twice: once through `si-variants-budget`'s walks and once
+;; through `si-variants-index` with one pair of indexes kept across the pages;
+;; every page's tape and the rows and data after it must be the same, and
+;; `si-px-find` must answer each lookup as `si-prepared` does while the
+;; prepared arena grows. Between pages a vector row turns into a pattern one,
+;; as `si-mask-images-budget` turns them.
+(defn ^I32 vx-next [^:mut ^Cells seed ^I32 m]
+  (let [^I32 v (rem (+ (* (cells-at seed 0) 1103) 12345) 1000003)]
+    (cells-set seed 0 v)
+    (return (rem v m))))
+(defn ^I32 vx-same [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a)) (do (if (!= (cells-at a i) (cells-at b i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+(defn ^I32 vx-entry [^:mut ^Cells seed ^:mut ^Cells prepared ^I32 id ^I32 w ^I32 h]
+  (let [^I32 ops (vx-next seed 3) ^:mut ^I32 k 0]
+    (cells-push prepared id) (cells-push prepared w) (cells-push prepared h)
+    (cells-push prepared (+ (* ops 3) 2))
+    (cells-push prepared 0) (cells-push prepared 0) (cells-push prepared w) (cells-push prepared h)
+    (while (< k ops) (do (cells-push prepared 18) (cells-push prepared 1) (cells-push prepared (vx-next seed 2)) (set k (+ k 1))))
+    (cells-push prepared 19) (cells-push prepared 0))
+  (return 0))
+(deftest test-picture-indexes-answer-as-the-walks-do
+  (let [^Cells seed (new-cells) ^:mut ^I32 trial 0 ^:mut ^I32 asked 0 ^:mut ^I32 hits 0 ^:mut ^I32 made 0]
+    (cells-push seed 1671)
+    (while (< trial 40)
+      (let [^Cells rows-a (new-cells) ^Cells data-a (new-cells) ^Cells rows-b (new-cells) ^Cells data-b (new-cells)
+            ^Cells prepared (new-cells) ^Cells vidx (new-cells) ^Cells pidx (new-cells) ^Cells qidx (new-cells)
+            ^I32 pics (+ 2 (vx-next seed 30)) ^:mut ^I32 p 0 ^:mut ^I32 e 0 ^:mut ^I32 page 0]
+        (while (< p pics)
+          (let [^:mut ^I32 f 0]
+            (cells-push rows-a (cells-len data-a)) (cells-push rows-a (+ 1 (vx-next seed 3)))
+            (while (< f 4) (do (cells-push rows-a 0) (set f (+ f 1))))
+            (cells-push rows-a 3)
+            (set f 7) (while (< f 13) (do (cells-push rows-a 0) (set f (+ f 1))))
+            (set f 0) (while (< f (cells-at rows-a (- (cells-len rows-a) 12))) (do (cells-push data-a p) (set f (+ f 1))))
+            (set p (+ p 1))))
+        (cells-append rows-b rows-a 0 (cells-len rows-a)) (cells-append data-b data-a 0 (cells-len data-a))
+        (while (< e (* pics 2))
+          (let [^I32 id (vx-next seed pics) ^I32 w (+ 1 (vx-next seed 3)) ^I32 h (+ 1 (vx-next seed 2))]
+            (vx-entry seed prepared id w h)
+            (comment "the walk and the index, asked as the arena grows")
+            (let [^I32 qid (vx-next seed pics) ^I32 qw (+ 1 (vx-next seed 3)) ^I32 qh (+ 1 (vx-next seed 2))
+                  ^I32 want (si-prepared prepared qid qw qh)]
+              (assert-eq (si-px-find qidx prepared qid qw qh) want "a prepared entry from the index")
+              (if (>= want 0) (set hits (+ hits 1)))
+              (set asked (+ asked 1)))
+            (set e (+ e 1))))
+        (comment "a malformed entry (its count past the arena), then one the walk")
+        (comment "never reaches: neither is found, and earlier entries still are")
+        (if (== (vx-next seed 4) 0)
+          (let [^:mut ^I32 z 0]
+            (cells-push prepared pics) (cells-push prepared 1) (cells-push prepared 1) (cells-push prepared 999)
+            (while (< z 4) (do (cells-push prepared 0) (set z (+ z 1))))
+            (vx-entry seed prepared (+ pics 1) 1 1)
+            (assert-eq (si-px-find qidx prepared pics 1 1) (si-prepared prepared pics 1 1) "the malformed entry")
+            (assert-eq (si-px-find qidx prepared (+ pics 1) 1 1) (si-prepared prepared (+ pics 1) 1 1) "past the malformed entry")
+            (assert-eq (si-px-find qidx prepared 0 1 1) (si-prepared prepared 0 1 1) "before the malformed entry")))
+        (while (< page 6)
+          (let [^Cells tape-a (new-cells) ^Cells tape-b (new-cells) ^I32 draws (+ 1 (vx-next seed 12)) ^:mut ^I32 d 0]
+            (while (< d draws)
+              (do (dl-put-image tape-a (vx-next seed pics) 0 0 (+ 1 (vx-next seed 3)) (+ 1 (vx-next seed 2)))
+                  (set d (+ d 1))))
+            (cells-append tape-b tape-a 0 (cells-len tape-a))
+            (si-variants-budget tape-a data-a rows-a prepared 0 (new-cells))
+            (si-variants-index tape-b data-b rows-b prepared 0 (new-cells) vidx pidx)
+            (assert-eq (vx-same tape-a tape-b) 1 "a page's pictures name the same rows")
+            (assert-eq (vx-same rows-a rows-b) 1 "the same image rows")
+            (assert-eq (vx-same data-a data-b) 1 "the same image data")
+            (let [^I32 r (vx-next seed (quot (cells-len rows-a) 13)) ^I32 at (+ (* r 13) 6)]
+              (if (== (cells-at rows-a at) 4)
+                (do (cells-set rows-a at 5) (cells-set rows-b at 5))))
+            (set page (+ page 1))))
+        (comment "the trials whose pages made vector rows")
+        (let [^:mut ^I32 v 0 ^:mut ^I32 n 0]
+          (while (< v (quot (cells-len rows-a) 13))
+            (do (if (>= (cells-at rows-a (+ (* v 13) 6)) 4) (set n (+ n 1))) (set v (+ v 1))))
+          (if (> n 0) (set made (+ made 1))))
+        (set trial (+ trial 1))))
+    (assert-that (> hits 40) "lookups found entries")
+    (assert-that (< hits asked) "and missed some")
+    (assert-that (> made 30) "pages made vector rows")))
+
+(defn ^I32 vx-put-vector [^:mut ^Cells imgs ^I32 el ^I32 a]
+  (let [^:mut ^I32 prefix (cells-len imgs)]
+    (if (== (cells-at imgs (- prefix 1)) -17654321)
+      (do (set prefix (cells-at imgs (- prefix 2))) (cells-drop imgs (- (cells-len imgs) 2))))
+    (cells-set imgs (* el 2) 0) (cells-set imgs (+ (* el 2) 1) 0)
+    (cells-push imgs el) (cells-push imgs a) (cells-push imgs (+ a 1)) (cells-push imgs (+ a 2)) (cells-push imgs (+ a 3))
+    (cells-push imgs prefix) (cells-push imgs -17654321))
+  (return 0))
+(deftest test-vector-rows-by-element-answer-as-the-walk-does
+  (let [^Cells seed (new-cells) ^:mut ^I32 trial 0 ^:mut ^I32 found 0]
+    (cells-push seed 16712)
+    (while (< trial 60)
+      (let [^Cells walk (new-cells) ^Cells half (new-cells) ^I32 nel (+ 1 (vx-next seed 40)) ^I32 nvec (vx-next seed 30)
+            ^:mut ^I32 k 0 ^:mut ^I32 el -1]
+        (rp-natural-begin walk nel)
+        (while (< k nel) (do (if (== (vx-next seed 3) 0) (do (cells-set walk (* k 2) (vx-next seed 50)) (cells-set walk (+ (* k 2) 1) 7))) (set k (+ k 1))))
+        (set k 0)
+        (comment "any order, an element twice (the walk answers its first row)")
+        (while (< k nvec) (do (vx-put-vector walk (vx-next seed nel) (* k 10)) (set k (+ k 1))))
+        (cells-append half walk 0 (cells-len walk))
+        (rp-natural-end half)
+        (assert-eq (pf-has-vector half) (pf-has-vector walk) "a vector picture or none")
+        (while (< el nel)
+          (let [^:mut ^I32 f 0]
+            (assert-eq (pf-vector half el) (pf-vector walk el) "an element's vector row")
+            (if (== (pf-vector walk el) 1) (set found (+ found 1)))
+            (while (< f 4) (do (assert-eq (pf-natural half el f) (pf-natural walk el f) "a natural size") (set f (+ f 1))))
+            (set el (+ el 1))))
+        (set trial (+ trial 1))))
+    (assert-that (> found 200) "elements had vector rows")))

@@ -848,6 +848,8 @@ public final class Document {
             int el=entry.getKey(); Image im=entry.getValue(); if (im==null) continue;
             Resolveplan.rpNatural(im.info,im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8),imgDensity.getOrDefault(el,0),el,utText,utRows,imgs);
         }
+        // D1671: the vector rows in element order, for `pf-natural` to halve.
+        Resolveplan.rpNaturalEnd(imgs);
         return imgs;
     }
 

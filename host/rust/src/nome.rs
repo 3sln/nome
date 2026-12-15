@@ -4302,6 +4302,8 @@ impl Document {
             let im=&mut self.imgs[ix];
             resolveplan::rp_natural(&mut im.info,im.kind.as_bytes(),*self.img_density.get(&el).unwrap_or(&0),el,&self.ut_text,&mut self.ut_rows,&mut imgs);
         }
+        // D1671: the vector rows in element order, for `pf-natural` to halve.
+        resolveplan::rp_natural_end(&mut imgs);
         imgs
     }
 

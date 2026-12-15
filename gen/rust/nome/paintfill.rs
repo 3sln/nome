@@ -685,25 +685,52 @@ pub fn pf_has_vector(imgs: &mut crate::port::Cells) -> i32 {
     if size < 2 {
         return 0;
     }
-    if crate::port::cells_at(imgs, size - 1) == -17654321 {
+    if (crate::port::cells_at(imgs, size - 1) == -17654321) || (crate::port::cells_at(imgs, size - 1) == -17654320) {
         return 1;
     }
     return 0;
 }
-pub fn pf_vector(imgs: &mut crate::port::Cells, el: i32) -> i32 {
+pub fn pf_vector_row(imgs: &mut crate::port::Cells, el: i32) -> i32 {
+    // D1671: where element `el`'s first vector row starts, or -1: by
+    // halving once `rp-natural-end` put the rows in element order, else
+    // by the walk.
     let size: i32 = crate::port::cells_len(imgs);
     if size < 2 {
-        return 0;
+        return -1;
     }
-    if crate::port::cells_at(imgs, size - 1) != -17654321 {
-        return 0;
-    }
-    let mut at: i32 = crate::port::cells_at(imgs, size - 2);
-    while at < (size - 2) {
-        if crate::port::cells_at(imgs, at) == el {
-            return 1;
+    let mark: i32 = crate::port::cells_at(imgs, size - 1);
+    let prefix: i32 = crate::port::cells_at(imgs, size - 2);
+    if mark == -17654320 {
+        let mut lo: i32 = 0;
+        let mut hi: i32 = ((size - 2) - prefix) / 5;
+        while lo < hi {
+            let mid: i32 = (lo + hi) / 2;
+            let got: i32 = crate::port::cells_at(imgs, prefix + (mid * 5));
+            if got == el {
+                return prefix + (mid * 5);
+            }
+            if got < el {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
         }
-        at += 5;
+        return -1;
+    }
+    if mark == -17654321 {
+        let mut at: i32 = prefix;
+        while at < (size - 2) {
+            if crate::port::cells_at(imgs, at) == el {
+                return at;
+            }
+            at += 5;
+        }
+    }
+    return -1;
+}
+pub fn pf_vector(imgs: &mut crate::port::Cells, el: i32) -> i32 {
+    if pf_vector_row(imgs, el) >= 0 {
+        return 1;
     }
     return 0;
 }
@@ -711,17 +738,9 @@ pub fn pf_natural(imgs: &mut crate::port::Cells, el: i32, field: i32) -> i32 {
     if el < 0 {
         return -1;
     }
-    let size: i32 = crate::port::cells_len(imgs);
-    if size >= 2 {
-        if crate::port::cells_at(imgs, size - 1) == -17654321 {
-            let mut at: i32 = crate::port::cells_at(imgs, size - 2);
-            while at < (size - 2) {
-                if crate::port::cells_at(imgs, at) == el {
-                    return crate::port::cells_at(imgs, (at + 1) + field);
-                }
-                at += 5;
-            }
-        }
+    let row: i32 = pf_vector_row(imgs, el);
+    if row >= 0 {
+        return crate::port::cells_at(imgs, (row + 1) + field);
     }
     let pos: i32 = (el * 2) + (field % 2);
     if pos >= crate::port::cells_len(imgs) {

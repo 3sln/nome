@@ -36,7 +36,7 @@ func SiNeeded(rows *port.Cells) int32 {
 	return 0
 }
 
-func siPrepared(prepared *port.Cells, id int32, w int32, h int32) int32 {
+func SiPrepared(prepared *port.Cells, id int32, w int32, h int32) int32 {
 	preparedV := prepared.V
 	var at int32 = 0
 	var end int32 = imagemeta.ImPrefix(prepared, imagemeta.ImSvgAltMagic())
@@ -51,6 +51,108 @@ func siPrepared(prepared *port.Cells, id int32, w int32, h int32) int32 {
 		at = (at + 8) + count
 	}
 	return -1
+}
+
+func siHpart(h int32, v int32) int32 {
+	var r int32 = v % 1000003
+	if r < 0 {
+		r += 1000003
+	}
+	return ((h * 31) + r) % 1000003
+}
+
+func siPxKey(id int32, w int32, h int32) int32 {
+	return siHpart(siHpart(siHpart(5, id), w), h)
+}
+
+func siPxAdd(pidx *port.Cells, prepared *port.Cells, off int32) int32 {
+	preparedV := prepared.V
+	var b int32 = port.CellsAt(pidx, 0)
+	var slot int32 = 4 + (siPxKey(preparedV[off], preparedV[off+1], preparedV[off+2]) % b)
+	var head int32 = port.CellsAt(pidx, slot)
+	var j int32 = port.CellsAt(pidx, 1)
+	port.CellsPush(pidx, off)
+	port.CellsPush(pidx, head)
+	port.CellsSet(pidx, slot, j)
+	port.CellsSet(pidx, 1, j+1)
+	return 0
+}
+
+func siPxReset(pidx *port.Cells, prepared *port.Cells, buckets int32) int32 {
+	// Every entry indexed so far again, under `buckets` chains.
+	var offs *port.Cells = port.NewCells()
+	var j int32 = 0
+	var z int32 = 0
+	var next int32 = 0
+	var broken int32 = 0
+	if port.CellsLen(pidx) > 0 {
+		var old int32 = port.CellsAt(pidx, 0)
+		next = port.CellsAt(pidx, 2)
+		broken = port.CellsAt(pidx, 3)
+		for j < port.CellsAt(pidx, 1) {
+			port.CellsPush(offs, port.CellsAt(pidx, (4+old)+(2*j)))
+			j += 1
+		}
+	}
+	port.CellsDrop(pidx, 0)
+	port.CellsPush(pidx, buckets)
+	port.CellsPush(pidx, 0)
+	port.CellsPush(pidx, next)
+	port.CellsPush(pidx, broken)
+	for z < buckets {
+		port.CellsPush(pidx, -1)
+		z += 1
+	}
+	j = 0
+	for j < port.CellsLen(offs) {
+		siPxAdd(pidx, prepared, port.CellsAt(offs, j))
+		j += 1
+	}
+	return 0
+}
+
+func siPxSync(pidx *port.Cells, prepared *port.Cells) int32 {
+	preparedV := prepared.V
+	if port.CellsLen(pidx) == 0 {
+		siPxReset(pidx, prepared, 64)
+	}
+	var end int32 = imagemeta.ImPrefix(prepared, imagemeta.ImSvgAltMagic())
+	var at int32 = port.CellsAt(pidx, 2)
+	for (port.CellsAt(pidx, 3) == 0) && ((at + 7) < end) {
+		var count int32 = preparedV[at+3]
+		if (count < 0) || (count > ((end - at) - 8)) {
+			port.CellsSet(pidx, 3, 1)
+		} else {
+			if (port.CellsAt(pidx, 1) * 2) >= port.CellsAt(pidx, 0) {
+				var grown int32 = port.CellsAt(pidx, 0) * 4
+				siPxReset(pidx, prepared, grown)
+			}
+			siPxAdd(pidx, prepared, at)
+			at = (at + 8) + count
+			port.CellsSet(pidx, 2, at)
+		}
+	}
+	return 0
+}
+
+func SiPxFind(pidx *port.Cells, prepared *port.Cells, id int32, w int32, h int32) int32 {
+	preparedV := prepared.V
+	// `si-prepared`'s answer from the index: the first entry of `id` at
+	// `w` x `h`, the smallest offset its chain holds.
+	siPxSync(pidx, prepared)
+	var b int32 = port.CellsAt(pidx, 0)
+	var j int32 = port.CellsAt(pidx, 4+(siPxKey(id, w, h)%b))
+	var found int32 = -1
+	for j >= 0 {
+		var off int32 = port.CellsAt(pidx, (4+b)+(2*j))
+		if (preparedV[off] == id) && ((preparedV[off+1] == w) && (preparedV[off+2] == h)) {
+			if (found < 0) || (off < found) {
+				found = off
+			}
+		}
+		j = port.CellsAt(pidx, (5+b)+(2*j))
+	}
+	return found
 }
 
 func siProfiled(p int32) int32 {
@@ -131,7 +233,7 @@ func SiProfileColours(profiles *port.Cells, asset *port.Cells) int32 {
 	return svgasset.SaContextSet(asset, mode, port.BytesBlob(base), catalog, edges, variants)
 }
 
-func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells, from int32, end int32, gray int32, depth int32, pictures [][]byte, bgbase int32, profiles *port.Cells, prepared *port.Cells) int32 {
+func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells, from int32, end int32, gray int32, depth int32, pictures [][]byte, bgbase int32, profiles *port.Cells, prepared *port.Cells, pidx *port.Cells) int32 {
 	if depth > 64 {
 		return 0
 	}
@@ -154,8 +256,8 @@ func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *p
 			if (count < 0) || ((at + 2 + header + count) > next) {
 				return 0
 			}
-			siProjectScope(faces, fontdata, uni, wc, pd, tape, at+2+header, at+2+header+count, mg, depth+1, pictures, bgbase, profiles, prepared)
-			siProjectScope(faces, fontdata, uni, wc, pd, tape, at+2+header+count, next, gray, depth+1, pictures, bgbase, profiles, prepared)
+			siProjectScope(faces, fontdata, uni, wc, pd, tape, at+2+header, at+2+header+count, mg, depth+1, pictures, bgbase, profiles, prepared, pidx)
+			siProjectScope(faces, fontdata, uni, wc, pd, tape, at+2+header+count, next, gray, depth+1, pictures, bgbase, profiles, prepared, pidx)
 		} else if (op == displaylist.DlImage()) || ((op == displaylist.DlTile()) || (op == displaylist.DlCropTile())) {
 			var id int32 = displaylist.DlImageId(tape, at)
 			var w int32 = displaylist.DlImageW(tape, at)
@@ -181,7 +283,7 @@ func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *p
 				if (gray % 2) == 1 {
 					key = -2 - id
 				}
-				if siPrepared(prepared, key, w, h) < 0 {
+				if SiPxFind(pidx, prepared, key, w, h) < 0 {
 					if port.BlobLen(encoded) > 0 {
 						if svgasset.SaDecode(encoded, asset) == 1 {
 							if cssgradient.CgAsset(asset) == 1 {
@@ -240,8 +342,9 @@ func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *p
 	return 1
 }
 
-func SiProject(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells, pictures [][]byte, bgbase int32, profiles *port.Cells, prepared *port.Cells) int32 {
-	return siProjectScope(faces, fontdata, uni, wc, pd, tape, 0, port.CellsLen(tape), 0, 0, pictures, bgbase, profiles, prepared)
+func SiProject(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells, pictures [][]byte, bgbase int32, profiles *port.Cells, prepared *port.Cells, pidx *port.Cells) int32 {
+	// `pidx` (D1671): the page loop's index of `prepared` (`si-px-find`).
+	return siProjectScope(faces, fontdata, uni, wc, pd, tape, 0, port.CellsLen(tape), 0, 0, pictures, bgbase, profiles, prepared, pidx)
 }
 
 func siVectorKind(commands *port.Cells, rows *port.Cells) int32 {
@@ -733,6 +836,24 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, pre
 	return siExpandBudget(source, canvasW, canvasH, depth, prepared, bgbase, data, rows, out, port.NewCells())
 }
 
+func siParentNew(commands *port.Cells, w int32, h int32, source int32, count int32, kind int32, bounds *port.Cells, data *port.Cells, rows *port.Cells) int32 {
+	commandsV := commands.V
+	var offset int32 = port.CellsLen(data)
+	var id int32 = port.CellsLen(rows) / pdfdl.PdImageStride()
+	svgasset.SaCopy(commands, 0, int32(len(commandsV)), data)
+	port.CellsPush(rows, offset)
+	port.CellsPush(rows, int32(len(commandsV)))
+	port.CellsPush(rows, w)
+	port.CellsPush(rows, h)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, kind)
+	port.CellsPush(rows, source)
+	port.CellsPush(rows, count)
+	svgasset.SaCopy(bounds, 0, 4, rows)
+	return id
+}
+
 func siParent(commands *port.Cells, w int32, h int32, source int32, count int32, bounds *port.Cells, data *port.Cells, rows *port.Cells) int32 {
 	commandsV := commands.V
 	var stride int32 = pdfdl.PdImageStride()
@@ -753,23 +874,131 @@ func siParent(commands *port.Cells, w int32, h int32, source int32, count int32,
 		}
 		id += 1
 	}
-	var offset int32 = port.CellsLen(data)
-	svgasset.SaCopy(commands, 0, int32(len(commandsV)), data)
-	port.CellsPush(rows, offset)
-	port.CellsPush(rows, int32(len(commandsV)))
-	port.CellsPush(rows, w)
-	port.CellsPush(rows, h)
-	port.CellsPush(rows, 0)
-	port.CellsPush(rows, 0)
-	port.CellsPush(rows, kind)
-	port.CellsPush(rows, source)
-	port.CellsPush(rows, count)
-	svgasset.SaCopy(bounds, 0, 4, rows)
-	return id
+	return siParentNew(commands, w, h, source, count, kind, bounds, data, rows)
 }
 
-func SiVariantsBudget(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *port.Cells, bgbase int32, limitBudget *port.Cells) int32 {
+func siVxKey(source int32, count int32, w int32, h int32) int32 {
+	return siHpart(siHpart(siHpart(siHpart(7, source), count), w), h)
+}
+
+func siVxContent(cells *port.Cells, from int32, clen int32, w int32, h int32) int32 {
+	cellsV := cells.V
+	var k int32 = siHpart(siHpart(siHpart(11, w), h), clen)
+	var i int32 = 0
+	for i < clen {
+		k = siHpart(k, cellsV[from+i])
+		i += 1
+	}
+	return k
+}
+
+func siVxAdd(vidx *port.Cells, rows *port.Cells, data *port.Cells, r int32) int32 {
+	rowsV := rows.V
+	dataV := data.V
+	var b int32 = port.CellsAt(vidx, 0)
+	var at int32 = r * pdfdl.PdImageStride()
+	var off int32 = rowsV[at]
+	var clen int32 = rowsV[at+1]
+	if ((pdfdl.PdVectorKind(rowsV[at+6]) == 1) && (rowsV[at+7] >= 0)) && (((off >= 0) && (clen >= 0)) && ((off + clen) <= int32(len(dataV)))) {
+		var vs int32 = 2 + (siVxKey(rowsV[at+7], rowsV[at+8], rowsV[at+2], rowsV[at+3]) % b)
+		var ps int32 = (2 + b) + (siVxContent(data, off, clen, rowsV[at+2], rowsV[at+3]) % b)
+		var vh int32 = port.CellsAt(vidx, vs)
+		var ph int32 = port.CellsAt(vidx, ps)
+		port.CellsPush(vidx, vh)
+		port.CellsPush(vidx, ph)
+		port.CellsSet(vidx, vs, r)
+		port.CellsSet(vidx, ps, r)
+	} else {
+		port.CellsPush(vidx, -1)
+		port.CellsPush(vidx, -1)
+	}
+	port.CellsSet(vidx, 1, r+1)
+	return 0
+}
+
+func siVxSync(vidx *port.Cells, rows *port.Cells, data *port.Cells) int32 {
+	rowsV := rows.V
+	var total int32 = int32(len(rowsV)) / pdfdl.PdImageStride()
+	if (port.CellsLen(vidx) == 0) || (total > port.CellsAt(vidx, 0)) {
+		var b int32 = 64
+		var z int32 = 0
+		for b < (total * 2) {
+			b *= 2
+		}
+		port.CellsDrop(vidx, 0)
+		port.CellsPush(vidx, b)
+		port.CellsPush(vidx, 0)
+		for z < (b * 2) {
+			port.CellsPush(vidx, -1)
+			z += 1
+		}
+	}
+	var r int32 = port.CellsAt(vidx, 1)
+	for r < total {
+		siVxAdd(vidx, rows, data, r)
+		r += 1
+	}
+	return 0
+}
+
+func SiVxVariant(vidx *port.Cells, rows *port.Cells, data *port.Cells, source int32, count int32, w int32, h int32) int32 {
+	rowsV := rows.V
+	// `si-variants`' walk from the index: the LAST vector row of `source`
+	// at `w` x `h`, the newest its chain holds, or -1.
+	siVxSync(vidx, rows, data)
+	var b int32 = port.CellsAt(vidx, 0)
+	var stride int32 = pdfdl.PdImageStride()
+	var r int32 = port.CellsAt(vidx, 2+(siVxKey(source, count, w, h)%b))
+	for r >= 0 {
+		var v int32 = r * stride
+		if (pdfdl.PdVectorKind(rowsV[v+6]) == 1) && ((rowsV[v+7] == source) && (rowsV[v+8] == count)) {
+			if (rowsV[v+2] == w) && (rowsV[v+3] == h) {
+				return r
+			}
+		}
+		r = port.CellsAt(vidx, (2+(2*b))+(2*r))
+	}
+	return -1
+}
+
+func SiVxParent(vidx *port.Cells, commands *port.Cells, w int32, h int32, source int32, count int32, bounds *port.Cells, data *port.Cells, rows *port.Cells) int32 {
+	commandsV := commands.V
+	// `si-parent` from the index: the FIRST row of the same kind with a
+	// source and these very commands at `w` x `h`, the oldest its chain
+	// holds; else a new row.
+	siVxSync(vidx, rows, data)
+	var stride int32 = pdfdl.PdImageStride()
+	var kind int32 = siVectorKind(commands, rows)
+	var b int32 = port.CellsAt(vidx, 0)
+	var clen int32 = int32(len(commandsV))
+	var r int32 = port.CellsAt(vidx, (2+b)+(siVxContent(commands, 0, clen, w, h)%b))
+	var found int32 = -1
+	for r >= 0 {
+		var at int32 = r * stride
+		var i int32 = 0
+		if (port.CellsAt(rows, at+6) == kind) && (port.CellsAt(rows, at+7) >= 0) {
+			if ((port.CellsAt(rows, at+2) == w) && (port.CellsAt(rows, at+3) == h)) && (port.CellsAt(rows, at+1) == clen) {
+				for (i < clen) && (port.CellsAt(data, port.CellsAt(rows, at)+i) == commandsV[i]) {
+					i += 1
+				}
+				if i == clen {
+					found = r
+				}
+			}
+		}
+		r = port.CellsAt(vidx, (3+(2*b))+(2*r))
+	}
+	if found >= 0 {
+		return found
+	}
+	return siParentNew(commands, w, h, source, count, kind, bounds, data, rows)
+}
+
+func siVariantsAt(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *port.Cells, bgbase int32, limitBudget *port.Cells, indexed int32, vidx *port.Cells, pidx *port.Cells) int32 {
 	tapeV := tape.V
+	// D1671: with `indexed` 1 the rows and prepared entries are found
+	// through the page loop's indexes (`si-vx-variant`, `si-px-find`,
+	// `si-vx-parent`), else by the walks.
 	var at int32 = 0
 	var stride int32 = pdfdl.PdImageStride()
 	for at < int32(len(tapeV)) {
@@ -795,25 +1024,38 @@ func SiVariantsBudget(tape *port.Cells, data *port.Cells, rows *port.Cells, prep
 					}
 				}
 				if (w > 0) && (h > 0) {
-					for i < (port.CellsLen(rows) / stride) {
-						var v int32 = i * stride
-						if (pdfdl.PdVectorKind(port.CellsAt(rows, v+6)) == 1) && ((port.CellsAt(rows, v+7) == source) && (port.CellsAt(rows, v+8) == count)) {
-							if (port.CellsAt(rows, v+2) == w) && (port.CellsAt(rows, v+3) == h) {
-								variant = i
+					if indexed == 1 {
+						variant = SiVxVariant(vidx, rows, data, source, count, w, h)
+					} else {
+						for i < (port.CellsLen(rows) / stride) {
+							var v int32 = i * stride
+							if (pdfdl.PdVectorKind(port.CellsAt(rows, v+6)) == 1) && ((port.CellsAt(rows, v+7) == source) && (port.CellsAt(rows, v+8) == count)) {
+								if (port.CellsAt(rows, v+2) == w) && (port.CellsAt(rows, v+3) == h) {
+									variant = i
+								}
 							}
+							i += 1
 						}
-						i += 1
 					}
 					if variant < 0 {
 						var resolved *port.Cells = port.NewCells()
 						var expanded *port.Cells = port.NewCells()
 						var bounds *port.Cells = port.NewCells()
-						var ready int32 = siPrepared(prepared, id, w, h)
+						var ready int32 = -1
+						if indexed == 1 {
+							ready = SiPxFind(pidx, prepared, id, w, h)
+						} else {
+							ready = SiPrepared(prepared, id, w, h)
+						}
 						if ready >= 0 {
 							svgasset.SaCopy(prepared, ready+4, 4, bounds)
 							svgasset.SaCopy(prepared, ready+8, port.CellsAt(prepared, ready+3), resolved)
 							if siExpandBudget(resolved, w, h, 0, prepared, bgbase, data, rows, expanded, limitBudget) == 1 {
-								variant = siParent(expanded, w, h, source, count, bounds, data, rows)
+								if indexed == 1 {
+									variant = SiVxParent(vidx, expanded, w, h, source, count, bounds, data, rows)
+								} else {
+									variant = siParent(expanded, w, h, source, count, bounds, data, rows)
+								}
 							}
 						}
 					}
@@ -827,6 +1069,16 @@ func SiVariantsBudget(tape *port.Cells, data *port.Cells, rows *port.Cells, prep
 		at = displaylist.DlNext(tape, at)
 	}
 	return 0
+}
+
+func SiVariantsBudget(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *port.Cells, bgbase int32, limitBudget *port.Cells) int32 {
+	return siVariantsAt(tape, data, rows, prepared, bgbase, limitBudget, 0, port.NewCells(), port.NewCells())
+}
+
+func SiVariantsIndex(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *port.Cells, bgbase int32, limitBudget *port.Cells, vidx *port.Cells, pidx *port.Cells) int32 {
+	// D1671: `si-variants-budget` for a page loop that keeps `vidx` and
+	// `pidx` (both empty before its first page) across its pages.
+	return siVariantsAt(tape, data, rows, prepared, bgbase, limitBudget, 1, vidx, pidx)
 }
 
 func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *port.Cells, bgbase int32) int32 {
@@ -877,7 +1129,7 @@ func SiMaskImagesBudget(tape *port.Cells, mode int32, prepared *port.Cells, bgba
 					w = displaylist.DlTileTw(tape, at)
 					h = displaylist.DlTileTh(tape, at)
 				}
-				var ready int32 = siPrepared(prepared, -2-id, w, h)
+				var ready int32 = SiPrepared(prepared, -2-id, w, h)
 				if ready >= 0 {
 					var child *port.Cells = port.NewCells()
 					var resolved *port.Cells = port.NewCells()

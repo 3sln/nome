@@ -676,7 +676,7 @@ internal static class Resolveplan {
             Port.CellsSet(@out, (el * 2) + 1, 0);
             int prefix = Port.CellsLen(@out);
             int i = 2;
-            if (Port.CellsAt(@out, prefix - 1) == -17654321) {
+            if ((Port.CellsAt(@out, prefix - 1) == -17654321) || (Port.CellsAt(@out, prefix - 1) == -17654320)) {
                 prefix = Port.CellsAt(@out, prefix - 2);
                 Port.CellsDrop(@out, Port.CellsLen(@out) - 2);
             }
@@ -696,6 +696,53 @@ internal static class Resolveplan {
             Port.CellsSet(@out, el * 2, RpDensity(w, density));
             Port.CellsSet(@out, (el * 2) + 1, RpDensity(h, density));
         }
+        return 0;
+    }
+    public static int RpNaturalEnd(Port.Cells @out) {
+        int size = Port.CellsLen(@out);
+        if (size < 2) {
+            return 0;
+        }
+        if (Port.CellsAt(@out, size - 1) != -17654321) {
+            return 0;
+        }
+        int prefix = Port.CellsAt(@out, size - 2);
+        int nel = prefix / 2;
+        Port.Cells first = Port.NewCells();
+        Port.Cells rows = Port.NewCells();
+        int at = prefix;
+        int el = 0;
+        if ((prefix < 0) || (prefix > (size - 2))) {
+            return 0;
+        }
+        if ((((size - 2) - prefix) % 5) != 0) {
+            return 0;
+        }
+        while (at < (size - 2)) {
+            if ((Port.CellsAt(@out, at) < 0) || (Port.CellsAt(@out, at) >= nel)) {
+                return 0;
+            }
+            at += 5;
+        }
+        Port.CellsFill(first, nel, -1);
+        at = prefix;
+        while (at < (size - 2)) {
+            if (Port.CellsAt(first, Port.CellsAt(@out, at)) < 0) {
+                Port.CellsSet(first, Port.CellsAt(@out, at), at);
+            }
+            at += 5;
+        }
+        while (el < nel) {
+            int from = Port.CellsAt(first, el);
+            if (from >= 0) {
+                Port.CellsAppend(rows, @out, from, 5);
+            }
+            el += 1;
+        }
+        Port.CellsDrop(@out, prefix);
+        Port.CellsAppend(@out, rows, 0, Port.CellsLen(rows));
+        Port.CellsPush(@out, prefix);
+        Port.CellsPush(@out, -17654320);
         return 0;
     }
     public static int RpImageHead(Port.Cells info, byte[] kind, Port.Cells @out) {

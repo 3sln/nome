@@ -30,6 +30,99 @@ final class Svgimage {
         }
         return -1;
     }
+    public static int siHpart(int h, int v) {
+        int r = v % 1000003;
+        if (r < 0) {
+            r += 1000003;
+        }
+        return ((h * 31) + r) % 1000003;
+    }
+    public static int siPxKey(int id, int w, int h) {
+        return siHpart(siHpart(siHpart(5, id), w), h);
+    }
+    public static int siPxAdd(Port.Cells pidx, Port.Cells prepared, int off) {
+        int b = Port.cellsAt(pidx, 0);
+        int slot = 4 + (siPxKey(Port.cellsAt(prepared, off), Port.cellsAt(prepared, off + 1), Port.cellsAt(prepared, off + 2)) % b);
+        int head = Port.cellsAt(pidx, slot);
+        int j = Port.cellsAt(pidx, 1);
+        Port.cellsPush(pidx, off);
+        Port.cellsPush(pidx, head);
+        Port.cellsSet(pidx, slot, j);
+        Port.cellsSet(pidx, 1, j + 1);
+        return 0;
+    }
+    public static int siPxReset(Port.Cells pidx, Port.Cells prepared, int buckets) {
+        // Every entry indexed so far again, under `buckets` chains.
+        Port.Cells offs = Port.newCells();
+        int j = 0;
+        int z = 0;
+        int next = 0;
+        int broken = 0;
+        if (Port.cellsLen(pidx) > 0) {
+            int old = Port.cellsAt(pidx, 0);
+            next = Port.cellsAt(pidx, 2);
+            broken = Port.cellsAt(pidx, 3);
+            while (j < Port.cellsAt(pidx, 1)) {
+                Port.cellsPush(offs, Port.cellsAt(pidx, (4 + old) + (2 * j)));
+                j += 1;
+            }
+        }
+        Port.cellsDrop(pidx, 0);
+        Port.cellsPush(pidx, buckets);
+        Port.cellsPush(pidx, 0);
+        Port.cellsPush(pidx, next);
+        Port.cellsPush(pidx, broken);
+        while (z < buckets) {
+            Port.cellsPush(pidx, -1);
+            z += 1;
+        }
+        j = 0;
+        while (j < Port.cellsLen(offs)) {
+            siPxAdd(pidx, prepared, Port.cellsAt(offs, j));
+            j += 1;
+        }
+        return 0;
+    }
+    public static int siPxSync(Port.Cells pidx, Port.Cells prepared) {
+        if (Port.cellsLen(pidx) == 0) {
+            siPxReset(pidx, prepared, 64);
+        }
+        int end = Imagemeta.imPrefix(prepared, Imagemeta.imSvgAltMagic());
+        int at = Port.cellsAt(pidx, 2);
+        while ((Port.cellsAt(pidx, 3) == 0) && ((at + 7) < end)) {
+            int count = Port.cellsAt(prepared, at + 3);
+            if ((count < 0) || (count > ((end - at) - 8))) {
+                Port.cellsSet(pidx, 3, 1);
+            } else {
+                if ((Port.cellsAt(pidx, 1) * 2) >= Port.cellsAt(pidx, 0)) {
+                    int grown = Port.cellsAt(pidx, 0) * 4;
+                    siPxReset(pidx, prepared, grown);
+                }
+                siPxAdd(pidx, prepared, at);
+                at = (at + 8) + count;
+                Port.cellsSet(pidx, 2, at);
+            }
+        }
+        return 0;
+    }
+    public static int siPxFind(Port.Cells pidx, Port.Cells prepared, int id, int w, int h) {
+        // `si-prepared`'s answer from the index: the first entry of `id` at
+        // `w` x `h`, the smallest offset its chain holds.
+        siPxSync(pidx, prepared);
+        int b = Port.cellsAt(pidx, 0);
+        int j = Port.cellsAt(pidx, 4 + (siPxKey(id, w, h) % b));
+        int found = -1;
+        while (j >= 0) {
+            int off = Port.cellsAt(pidx, (4 + b) + (2 * j));
+            if ((Port.cellsAt(prepared, off) == id) && ((Port.cellsAt(prepared, off + 1) == w) && (Port.cellsAt(prepared, off + 2) == h))) {
+                if ((found < 0) || (off < found)) {
+                    found = off;
+                }
+            }
+            j = Port.cellsAt(pidx, (5 + b) + (2 * j));
+        }
+        return found;
+    }
     public static int siProfiled(int p) {
         // fill, stroke, stop-color and the fill and stroke inks.
         if (((p == 1) || (p == 2)) || ((p == 22) || ((p == 65) || (p == 66)))) {
@@ -106,7 +199,7 @@ final class Svgimage {
         Svgasset.saRestyle(asset, nodes, attrs, text, styles, values);
         return Svgasset.saContextSet(asset, mode, Port.bytesBlob(base), catalog, edges, variants);
     }
-    public static int siProjectScope(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells tape, int from, int end, int gray, int depth, byte[][] pictures, int bgbase, Port.Cells profiles, Port.Cells prepared) {
+    public static int siProjectScope(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells tape, int from, int end, int gray, int depth, byte[][] pictures, int bgbase, Port.Cells profiles, Port.Cells prepared, Port.Cells pidx) {
         if (depth > 64) {
             return 0;
         }
@@ -129,8 +222,8 @@ final class Svgimage {
                 if ((count < 0) || ((at + 2 + header + count) > next)) {
                     return 0;
                 }
-                siProjectScope(faces, fontdata, uni, wc, pd, tape, at + 2 + header, at + 2 + header + count, mg, depth + 1, pictures, bgbase, profiles, prepared);
-                siProjectScope(faces, fontdata, uni, wc, pd, tape, at + 2 + header + count, next, gray, depth + 1, pictures, bgbase, profiles, prepared);
+                siProjectScope(faces, fontdata, uni, wc, pd, tape, at + 2 + header, at + 2 + header + count, mg, depth + 1, pictures, bgbase, profiles, prepared, pidx);
+                siProjectScope(faces, fontdata, uni, wc, pd, tape, at + 2 + header + count, next, gray, depth + 1, pictures, bgbase, profiles, prepared, pidx);
             } else if ((op == Displaylist.dlImage()) || ((op == Displaylist.dlTile()) || (op == Displaylist.dlCropTile()))) {
                 int id = Displaylist.dlImageId(tape, at);
                 int w = Displaylist.dlImageW(tape, at);
@@ -156,7 +249,7 @@ final class Svgimage {
                     if ((gray % 2) == 1) {
                         key = -2 - id;
                     }
-                    if (siPrepared(prepared, key, w, h) < 0) {
+                    if (siPxFind(pidx, prepared, key, w, h) < 0) {
                         if (Port.blobLen(encoded) > 0) {
                             if (Svgasset.saDecode(encoded, asset) == 1) {
                                 if (Cssgradient.cgAsset(asset) == 1) {
@@ -214,8 +307,9 @@ final class Svgimage {
         }
         return 1;
     }
-    public static int siProject(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells tape, byte[][] pictures, int bgbase, Port.Cells profiles, Port.Cells prepared) {
-        return siProjectScope(faces, fontdata, uni, wc, pd, tape, 0, Port.cellsLen(tape), 0, 0, pictures, bgbase, profiles, prepared);
+    public static int siProject(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells tape, byte[][] pictures, int bgbase, Port.Cells profiles, Port.Cells prepared, Port.Cells pidx) {
+        // `pidx` (D1671): the page loop's index of `prepared` (`si-px-find`).
+        return siProjectScope(faces, fontdata, uni, wc, pd, tape, 0, Port.cellsLen(tape), 0, 0, pictures, bgbase, profiles, prepared, pidx);
     }
     public static int siVectorKind(Port.Cells commands, Port.Cells rows) {
         int at = 0;
@@ -689,6 +783,22 @@ final class Svgimage {
     public static int siExpand(Port.Cells source, int canvasW, int canvasH, int depth, Port.Cells prepared, int bgbase, Port.Cells data, Port.Cells rows, Port.Cells out) {
         return siExpandBudget(source, canvasW, canvasH, depth, prepared, bgbase, data, rows, out, Port.newCells());
     }
+    public static int siParentNew(Port.Cells commands, int w, int h, int source, int count, int kind, Port.Cells bounds, Port.Cells data, Port.Cells rows) {
+        int offset = Port.cellsLen(data);
+        int id = Port.cellsLen(rows) / Pdfdl.pdImageStride();
+        Svgasset.saCopy(commands, 0, Port.cellsLen(commands), data);
+        Port.cellsPush(rows, offset);
+        Port.cellsPush(rows, Port.cellsLen(commands));
+        Port.cellsPush(rows, w);
+        Port.cellsPush(rows, h);
+        Port.cellsPush(rows, 0);
+        Port.cellsPush(rows, 0);
+        Port.cellsPush(rows, kind);
+        Port.cellsPush(rows, source);
+        Port.cellsPush(rows, count);
+        Svgasset.saCopy(bounds, 0, 4, rows);
+        return id;
+    }
     public static int siParent(Port.Cells commands, int w, int h, int source, int count, Port.Cells bounds, Port.Cells data, Port.Cells rows) {
         int stride = Pdfdl.pdImageStride();
         int id = 0;
@@ -708,21 +818,117 @@ final class Svgimage {
             }
             id += 1;
         }
-        int offset = Port.cellsLen(data);
-        Svgasset.saCopy(commands, 0, Port.cellsLen(commands), data);
-        Port.cellsPush(rows, offset);
-        Port.cellsPush(rows, Port.cellsLen(commands));
-        Port.cellsPush(rows, w);
-        Port.cellsPush(rows, h);
-        Port.cellsPush(rows, 0);
-        Port.cellsPush(rows, 0);
-        Port.cellsPush(rows, kind);
-        Port.cellsPush(rows, source);
-        Port.cellsPush(rows, count);
-        Svgasset.saCopy(bounds, 0, 4, rows);
-        return id;
+        return siParentNew(commands, w, h, source, count, kind, bounds, data, rows);
     }
-    public static int siVariantsBudget(Port.Cells tape, Port.Cells data, Port.Cells rows, Port.Cells prepared, int bgbase, Port.Cells limitBudget) {
+    public static int siVxKey(int source, int count, int w, int h) {
+        return siHpart(siHpart(siHpart(siHpart(7, source), count), w), h);
+    }
+    public static int siVxContent(Port.Cells cells, int from, int clen, int w, int h) {
+        int k = siHpart(siHpart(siHpart(11, w), h), clen);
+        int i = 0;
+        while (i < clen) {
+            k = siHpart(k, Port.cellsAt(cells, from + i));
+            i += 1;
+        }
+        return k;
+    }
+    public static int siVxAdd(Port.Cells vidx, Port.Cells rows, Port.Cells data, int r) {
+        int b = Port.cellsAt(vidx, 0);
+        int at = r * Pdfdl.pdImageStride();
+        int off = Port.cellsAt(rows, at);
+        int clen = Port.cellsAt(rows, at + 1);
+        if (((Pdfdl.pdVectorKind(Port.cellsAt(rows, at + 6)) == 1) && (Port.cellsAt(rows, at + 7) >= 0)) && (((off >= 0) && (clen >= 0)) && ((off + clen) <= Port.cellsLen(data)))) {
+            int vs = 2 + (siVxKey(Port.cellsAt(rows, at + 7), Port.cellsAt(rows, at + 8), Port.cellsAt(rows, at + 2), Port.cellsAt(rows, at + 3)) % b);
+            int ps = (2 + b) + (siVxContent(data, off, clen, Port.cellsAt(rows, at + 2), Port.cellsAt(rows, at + 3)) % b);
+            int vh = Port.cellsAt(vidx, vs);
+            int ph = Port.cellsAt(vidx, ps);
+            Port.cellsPush(vidx, vh);
+            Port.cellsPush(vidx, ph);
+            Port.cellsSet(vidx, vs, r);
+            Port.cellsSet(vidx, ps, r);
+        } else {
+            Port.cellsPush(vidx, -1);
+            Port.cellsPush(vidx, -1);
+        }
+        Port.cellsSet(vidx, 1, r + 1);
+        return 0;
+    }
+    public static int siVxSync(Port.Cells vidx, Port.Cells rows, Port.Cells data) {
+        int total = Port.cellsLen(rows) / Pdfdl.pdImageStride();
+        if ((Port.cellsLen(vidx) == 0) || (total > Port.cellsAt(vidx, 0))) {
+            int b = 64;
+            int z = 0;
+            while (b < (total * 2)) {
+                b *= 2;
+            }
+            Port.cellsDrop(vidx, 0);
+            Port.cellsPush(vidx, b);
+            Port.cellsPush(vidx, 0);
+            while (z < (b * 2)) {
+                Port.cellsPush(vidx, -1);
+                z += 1;
+            }
+        }
+        int r = Port.cellsAt(vidx, 1);
+        while (r < total) {
+            siVxAdd(vidx, rows, data, r);
+            r += 1;
+        }
+        return 0;
+    }
+    public static int siVxVariant(Port.Cells vidx, Port.Cells rows, Port.Cells data, int source, int count, int w, int h) {
+        // `si-variants`' walk from the index: the LAST vector row of `source`
+        // at `w` x `h`, the newest its chain holds, or -1.
+        siVxSync(vidx, rows, data);
+        int b = Port.cellsAt(vidx, 0);
+        int stride = Pdfdl.pdImageStride();
+        int r = Port.cellsAt(vidx, 2 + (siVxKey(source, count, w, h) % b));
+        while (r >= 0) {
+            int v = r * stride;
+            if ((Pdfdl.pdVectorKind(Port.cellsAt(rows, v + 6)) == 1) && ((Port.cellsAt(rows, v + 7) == source) && (Port.cellsAt(rows, v + 8) == count))) {
+                if ((Port.cellsAt(rows, v + 2) == w) && (Port.cellsAt(rows, v + 3) == h)) {
+                    return r;
+                }
+            }
+            r = Port.cellsAt(vidx, (2 + (2 * b)) + (2 * r));
+        }
+        return -1;
+    }
+    public static int siVxParent(Port.Cells vidx, Port.Cells commands, int w, int h, int source, int count, Port.Cells bounds, Port.Cells data, Port.Cells rows) {
+        // `si-parent` from the index: the FIRST row of the same kind with a
+        // source and these very commands at `w` x `h`, the oldest its chain
+        // holds; else a new row.
+        siVxSync(vidx, rows, data);
+        int stride = Pdfdl.pdImageStride();
+        int kind = siVectorKind(commands, rows);
+        int b = Port.cellsAt(vidx, 0);
+        int clen = Port.cellsLen(commands);
+        int r = Port.cellsAt(vidx, (2 + b) + (siVxContent(commands, 0, clen, w, h) % b));
+        int found = -1;
+        while (r >= 0) {
+            int at = r * stride;
+            int i = 0;
+            if ((Port.cellsAt(rows, at + 6) == kind) && (Port.cellsAt(rows, at + 7) >= 0)) {
+                if (((Port.cellsAt(rows, at + 2) == w) && (Port.cellsAt(rows, at + 3) == h)) && (Port.cellsAt(rows, at + 1) == clen)) {
+                    while ((i < clen) && (Port.cellsAt(data, Port.cellsAt(rows, at) + i) == Port.cellsAt(commands, i))) {
+                        i += 1;
+                    }
+                    if (i == clen) {
+                        found = r;
+                    }
+                }
+            }
+            r = Port.cellsAt(vidx, (3 + (2 * b)) + (2 * r));
+        }
+        if (found >= 0) {
+            return found;
+        }
+        return siParentNew(commands, w, h, source, count, kind, bounds, data, rows);
+    }
+    public static int siVariantsAt(Port.Cells tape, Port.Cells data, Port.Cells rows, Port.Cells prepared, int bgbase, Port.Cells limitBudget, int indexed, Port.Cells vidx, Port.Cells pidx) {
+        // D1671: with `indexed` 1 the rows and prepared entries are found
+        // through the page loop's indexes (`si-vx-variant`, `si-px-find`,
+        // `si-vx-parent`), else by the walks.
         int at = 0;
         int stride = Pdfdl.pdImageStride();
         while (at < Port.cellsLen(tape)) {
@@ -748,25 +954,38 @@ final class Svgimage {
                         }
                     }
                     if ((w > 0) && (h > 0)) {
-                        while (i < (Port.cellsLen(rows) / stride)) {
-                            int v = i * stride;
-                            if ((Pdfdl.pdVectorKind(Port.cellsAt(rows, v + 6)) == 1) && ((Port.cellsAt(rows, v + 7) == source) && (Port.cellsAt(rows, v + 8) == count))) {
-                                if ((Port.cellsAt(rows, v + 2) == w) && (Port.cellsAt(rows, v + 3) == h)) {
-                                    variant = i;
+                        if (indexed == 1) {
+                            variant = siVxVariant(vidx, rows, data, source, count, w, h);
+                        } else {
+                            while (i < (Port.cellsLen(rows) / stride)) {
+                                int v = i * stride;
+                                if ((Pdfdl.pdVectorKind(Port.cellsAt(rows, v + 6)) == 1) && ((Port.cellsAt(rows, v + 7) == source) && (Port.cellsAt(rows, v + 8) == count))) {
+                                    if ((Port.cellsAt(rows, v + 2) == w) && (Port.cellsAt(rows, v + 3) == h)) {
+                                        variant = i;
+                                    }
                                 }
+                                i += 1;
                             }
-                            i += 1;
                         }
                         if (variant < 0) {
                             Port.Cells resolved = Port.newCells();
                             Port.Cells expanded = Port.newCells();
                             Port.Cells bounds = Port.newCells();
-                            int ready = siPrepared(prepared, id, w, h);
+                            int ready = -1;
+                            if (indexed == 1) {
+                                ready = siPxFind(pidx, prepared, id, w, h);
+                            } else {
+                                ready = siPrepared(prepared, id, w, h);
+                            }
                             if (ready >= 0) {
                                 Svgasset.saCopy(prepared, ready + 4, 4, bounds);
                                 Svgasset.saCopy(prepared, ready + 8, Port.cellsAt(prepared, ready + 3), resolved);
                                 if (siExpandBudget(resolved, w, h, 0, prepared, bgbase, data, rows, expanded, limitBudget) == 1) {
-                                    variant = siParent(expanded, w, h, source, count, bounds, data, rows);
+                                    if (indexed == 1) {
+                                        variant = siVxParent(vidx, expanded, w, h, source, count, bounds, data, rows);
+                                    } else {
+                                        variant = siParent(expanded, w, h, source, count, bounds, data, rows);
+                                    }
                                 }
                             }
                         }
@@ -780,6 +999,14 @@ final class Svgimage {
             at = Displaylist.dlNext(tape, at);
         }
         return 0;
+    }
+    public static int siVariantsBudget(Port.Cells tape, Port.Cells data, Port.Cells rows, Port.Cells prepared, int bgbase, Port.Cells limitBudget) {
+        return siVariantsAt(tape, data, rows, prepared, bgbase, limitBudget, 0, Port.newCells(), Port.newCells());
+    }
+    public static int siVariantsIndex(Port.Cells tape, Port.Cells data, Port.Cells rows, Port.Cells prepared, int bgbase, Port.Cells limitBudget, Port.Cells vidx, Port.Cells pidx) {
+        // D1671: `si-variants-budget` for a page loop that keeps `vidx` and
+        // `pidx` (both empty before its first page) across its pages.
+        return siVariantsAt(tape, data, rows, prepared, bgbase, limitBudget, 1, vidx, pidx);
     }
     public static int siVariants(Port.Cells tape, Port.Cells data, Port.Cells rows, Port.Cells prepared, int bgbase) {
         return siVariantsBudget(tape, data, rows, prepared, bgbase, Port.newCells());

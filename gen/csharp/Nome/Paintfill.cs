@@ -660,25 +660,52 @@ internal static class Paintfill {
         if (size < 2) {
             return 0;
         }
-        if (Port.CellsAt(imgs, size - 1) == -17654321) {
+        if ((Port.CellsAt(imgs, size - 1) == -17654321) || (Port.CellsAt(imgs, size - 1) == -17654320)) {
             return 1;
         }
         return 0;
     }
-    public static int PfVector(Port.Cells imgs, int el) {
+    public static int PfVectorRow(Port.Cells imgs, int el) {
+        // D1671: where element `el`'s first vector row starts, or -1: by
+        // halving once `rp-natural-end` put the rows in element order, else
+        // by the walk.
         int size = Port.CellsLen(imgs);
         if (size < 2) {
-            return 0;
+            return -1;
         }
-        if (Port.CellsAt(imgs, size - 1) != -17654321) {
-            return 0;
-        }
-        int at = Port.CellsAt(imgs, size - 2);
-        while (at < (size - 2)) {
-            if (Port.CellsAt(imgs, at) == el) {
-                return 1;
+        int mark = Port.CellsAt(imgs, size - 1);
+        int prefix = Port.CellsAt(imgs, size - 2);
+        if (mark == -17654320) {
+            int lo = 0;
+            int hi = ((size - 2) - prefix) / 5;
+            while (lo < hi) {
+                int mid = (lo + hi) / 2;
+                int got = Port.CellsAt(imgs, prefix + (mid * 5));
+                if (got == el) {
+                    return prefix + (mid * 5);
+                }
+                if (got < el) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
             }
-            at += 5;
+            return -1;
+        }
+        if (mark == -17654321) {
+            int at = prefix;
+            while (at < (size - 2)) {
+                if (Port.CellsAt(imgs, at) == el) {
+                    return at;
+                }
+                at += 5;
+            }
+        }
+        return -1;
+    }
+    public static int PfVector(Port.Cells imgs, int el) {
+        if (PfVectorRow(imgs, el) >= 0) {
+            return 1;
         }
         return 0;
     }
@@ -686,17 +713,9 @@ internal static class Paintfill {
         if (el < 0) {
             return -1;
         }
-        int size = Port.CellsLen(imgs);
-        if (size >= 2) {
-            if (Port.CellsAt(imgs, size - 1) == -17654321) {
-                int at = Port.CellsAt(imgs, size - 2);
-                while (at < (size - 2)) {
-                    if (Port.CellsAt(imgs, at) == el) {
-                        return Port.CellsAt(imgs, (at + 1) + field);
-                    }
-                    at += 5;
-                }
-            }
+        int row = PfVectorRow(imgs, el);
+        if (row >= 0) {
+            return Port.CellsAt(imgs, (row + 1) + field);
         }
         int pos = (el * 2) + (field % 2);
         if (pos >= Port.CellsLen(imgs)) {

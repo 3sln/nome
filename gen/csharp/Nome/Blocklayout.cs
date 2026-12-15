@@ -10436,18 +10436,21 @@ internal static class Blocklayout {
         // ones by span (D1537, `bl-grid-span-give`). A row whose minimum
         // is a length starts at it (12.4); its maximum, if a length, caps
         // what the items of span one give it before the spanning ones ask.
+        // D1672 (B21 ST28): `nrows` counts the rows above the window too, so
+        // every row loop here is O(rows of the grid) a page. The runs are
+        // cleared in one growth (`cells-fill`), and a grid with no row table
+        // (every row `auto`, `bl-grid-row-kind`) skips the minimum loop,
+        // which sets nothing then.
         Port.CellsDrop(cands, 0);
-        int r = 0;
-        while (r < (nrows * 5)) {
-            Port.CellsPush(cands, 0);
-            r += 1;
-        }
-        r = 0;
-        while (r < nrows) {
-            if (BlGridRowKind(model, gtab, gexp, r, 0) == Gridtrack.GtLength()) {
-                Port.CellsSet(cands, r, BlGridRowKind(model, gtab, gexp, r, 1));
+        Port.CellsFill(cands, nrows * 5, 0);
+        if (gtab >= 0) {
+            int r = 0;
+            while (r < nrows) {
+                if (BlGridRowKind(model, gtab, gexp, r, 0) == Gridtrack.GtLength()) {
+                    Port.CellsSet(cands, r, BlGridRowKind(model, gtab, gexp, r, 1));
+                }
+                r += 1;
             }
-            r += 1;
         }
         int pass = 0;
         int gspan = 2;
@@ -10629,47 +10632,52 @@ internal static class Blocklayout {
         // `dividing any remaining positive, definite free space equally
         // amongst them`): counted over every row, `20px auto` in a 150px
         // grid gave its `auto` row half of the 110px it was owed.
-        int nauto = 0;
-        int ai = 0;
-        while (ar < nrows) {
-            if (BlGridRowAuto(model, gtab, gexp, ar) == 1) {
-                nauto += 1;
+        // D1672: with no definite size to fill (`own` none) no row
+        // stretches (`ca-stretch-lines` answers 0) and no row moves
+        // (`ca-content-offset` answers 0): neither loop runs.
+        if (own != Flexcross.CaNone()) {
+            int nauto = 0;
+            int ai = 0;
+            while (ar < nrows) {
+                if (BlGridRowAuto(model, gtab, gexp, ar) == 1) {
+                    nauto += 1;
+                }
+                ar += 1;
             }
-            ar += 1;
-        }
-        ar = 0;
-        while (ar < nrows) {
-            // EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are
-            // the author's, and only `auto` tracks stretch (§12.8).
-            // A COLLAPSED ROW (D994) IS NEVER ONE: its track is the
-            // repeat's own length, not `auto`.
-            if (BlGridRowAuto(model, gtab, gexp, ar) == 1) {
-                Port.CellsSet(cands, ar, Port.CellsAt(cands, ar) + Flexcross.CaStretchLines(nauto, rsum, own, ac, ai));
-                ai += 1;
+            ar = 0;
+            while (ar < nrows) {
+                // EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are
+                // the author's, and only `auto` tracks stretch (§12.8).
+                // A COLLAPSED ROW (D994) IS NEVER ONE: its track is the
+                // repeat's own length, not `auto`.
+                if (BlGridRowAuto(model, gtab, gexp, ar) == 1) {
+                    Port.CellsSet(cands, ar, Port.CellsAt(cands, ar) + Flexcross.CaStretchLines(nauto, rsum, own, ac, ai));
+                    ai += 1;
+                }
+                ar += 1;
             }
-            ar += 1;
         }
         // AND THE OFFSETS, after the stretch -- which leaves none -- so
         // each row's shift is in the cells past the heights.
         ar = 0;
         vr = 0;
-        while (ar < nrows) {
-            Port.CellsPush(cands, Flexcross.CaContentOffset(vis, rsum, own, ac, vr));
-            if (BlGridRowCollapsed(model, gtab, gexp, ar) == 0) {
-                vr += 1;
+        if (own == Flexcross.CaNone()) {
+            Port.CellsFill(cands, nrows, 0);
+        } else {
+            while (ar < nrows) {
+                Port.CellsPush(cands, Flexcross.CaContentOffset(vis, rsum, own, ac, vr));
+                if (BlGridRowCollapsed(model, gtab, gexp, ar) == 0) {
+                    vr += 1;
+                }
+                ar += 1;
             }
-            ar += 1;
         }
         // D1539: the rows sized is all `bl-grid-band-rows` asks; and a
         // continuation inside a band takes the band's unfragmented rows.
         if (sizes == 1) {
             return nrows;
         }
-        int gq0 = 0;
-        while (gq0 < nrows) {
-            Port.CellsPush(gorig, Port.CellsAt(cands, gq0));
-            gq0 += 1;
-        }
+        Port.CellsAppend(gorig, cands, 0, nrows);
         // D1551: but one whose carried item broke at a forced break inside
         // it grew by it (css-grid-2 13: `effectively increases the size of
         // its contents`), so its rest sizes the rows here, as the sizing

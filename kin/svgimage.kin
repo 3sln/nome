@@ -24,13 +24,70 @@
 (defn ^:pub ^I32 si-needed [^Cells rows]
   (let [^:mut ^I32 at 6] (while (< at (cells-len rows))
     (do (if (== (cells-at rows at) (pd-kind-svg-source)) (return 1)) (set at (+ at (pd-image-stride)))))) (return 0))
-(defn ^I32 si-prepared [^Cells prepared ^I32 id ^I32 w ^I32 h]
+(defn ^:pub ^I32 si-prepared [^Cells prepared ^I32 id ^I32 w ^I32 h]
   (let [^:mut ^I32 at 0 ^I32 end (im-prefix prepared (im-svg-alt-magic))]
     (while (< (+ at 7) end)
       (let [^I32 count (cells-at prepared (+ at 3))]
         (if (or (< count 0) (> count (- (- end at) 8))) (return -1))
         (if (and (== (cells-at prepared at) id) (and (== (cells-at prepared (+ at 1)) w) (== (cells-at prepared (+ at 2)) h))) (return at))
         (set at (+ (+ at 8) count))))) (return -1))
+;; D1671 (B21 ST36): THE PICTURE INDEXES. `si-prepared` walked every prepared
+;; entry and `si-variants`/`si-parent` every image row for each picture a page
+;; drew -- pictures x distinct pictures. A page loop keeps two hash arenas that
+;; follow the arenas they index as they grow (each lookup first indexes what
+;; was appended since, by whichever path appended it) and answer exactly what
+;; the walks answer: a chain holds every entry or row the walk could match,
+;; and each candidate is checked against the walk's whole question.
+(defn ^I32 si-hpart [^I32 h ^I32 v]
+  (let [^:mut ^I32 r (rem v 1000003)]
+    (if (< r 0) (set r (+ r 1000003)))
+    (return (rem (+ (* h 31) r) 1000003))))
+(defn ^I32 si-px-key [^I32 id ^I32 w ^I32 h] (return (si-hpart (si-hpart (si-hpart 5 id) w) h)))
+;; `pidx`: [0] buckets, [1] entries, [2] the next prepared offset to index,
+;; [3] 1 once a malformed entry ended the walk (`si-prepared` answers -1 at
+;; it and never reads past it), the bucket heads, then (offset, next) an entry.
+(defn ^I32 si-px-add [^:mut ^Cells pidx ^Cells prepared ^I32 off]
+  (let [^I32 b (cells-at pidx 0) ^I32 slot (+ 4 (rem (si-px-key (cells-at prepared off) (cells-at prepared (+ off 1)) (cells-at prepared (+ off 2))) b))
+        ^I32 head (cells-at pidx slot) ^I32 j (cells-at pidx 1)]
+    (cells-push pidx off) (cells-push pidx head) (cells-set pidx slot j) (cells-set pidx 1 (+ j 1)))
+  (return 0))
+(defn ^I32 si-px-reset [^:mut ^Cells pidx ^Cells prepared ^I32 buckets]
+  (comment "Every entry indexed so far again, under `buckets` chains.")
+  (let [^Cells offs (new-cells) ^:mut ^I32 j 0 ^:mut ^I32 z 0 ^:mut ^I32 next 0 ^:mut ^I32 broken 0]
+    (if (> (cells-len pidx) 0)
+      (let [^I32 old (cells-at pidx 0)]
+        (set next (cells-at pidx 2)) (set broken (cells-at pidx 3))
+        (while (< j (cells-at pidx 1)) (do (cells-push offs (cells-at pidx (+ (+ 4 old) (* 2 j)))) (set j (+ j 1))))))
+    (cells-drop pidx 0)
+    (cells-push pidx buckets) (cells-push pidx 0) (cells-push pidx next) (cells-push pidx broken)
+    (while (< z buckets) (do (cells-push pidx -1) (set z (+ z 1))))
+    (set j 0)
+    (while (< j (cells-len offs)) (do (si-px-add pidx prepared (cells-at offs j)) (set j (+ j 1)))))
+  (return 0))
+(defn ^I32 si-px-sync [^:mut ^Cells pidx ^Cells prepared]
+  (if (== (cells-len pidx) 0) (si-px-reset pidx prepared 64))
+  (let [^I32 end (im-prefix prepared (im-svg-alt-magic)) ^:mut ^I32 at (cells-at pidx 2)]
+    (while (and (== (cells-at pidx 3) 0) (< (+ at 7) end))
+      (let [^I32 count (cells-at prepared (+ at 3))]
+        (if (or (< count 0) (> count (- (- end at) 8)))
+          (cells-set pidx 3 1)
+          (do (if (>= (* (cells-at pidx 1) 2) (cells-at pidx 0))
+                (let [^I32 grown (* (cells-at pidx 0) 4)] (si-px-reset pidx prepared grown)))
+              (si-px-add pidx prepared at)
+              (set at (+ (+ at 8) count))
+              (cells-set pidx 2 at))))))
+  (return 0))
+(defn ^:pub ^I32 si-px-find [^:mut ^Cells pidx ^Cells prepared ^I32 id ^I32 w ^I32 h]
+  (comment "`si-prepared`'s answer from the index: the first entry of `id` at")
+  (comment "`w` x `h`, the smallest offset its chain holds.")
+  (si-px-sync pidx prepared)
+  (let [^I32 b (cells-at pidx 0) ^:mut ^I32 j (cells-at pidx (+ 4 (rem (si-px-key id w h) b))) ^:mut ^I32 found -1]
+    (while (>= j 0)
+      (let [^I32 off (cells-at pidx (+ (+ 4 b) (* 2 j)))]
+        (if (and (== (cells-at prepared off) id) (and (== (cells-at prepared (+ off 1)) w) (== (cells-at prepared (+ off 2)) h)))
+          (if (or (< found 0) (< off found)) (set found off)))
+        (set j (cells-at pidx (+ (+ 5 b) (* 2 j))))))
+    (return found)))
 (defn ^I32 si-profiled [^I32 p]
   (comment "fill, stroke, stop-color and the fill and stroke inks.")
   (if (or (or (== p 1) (== p 2)) (or (== p 22) (or (== p 65) (== p 66)))) (return 1))
@@ -76,7 +133,7 @@
       (return (sa-context-set asset mode (bytes-blob base) catalog edges variants)))))
 
 (defn ^I32 si-project-scope [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd
- ^Cells tape ^I32 from ^I32 end ^I32 gray ^I32 depth ^Blobs pictures ^I32 bgbase ^:mut ^Cells profiles ^:mut ^Cells prepared]
+ ^Cells tape ^I32 from ^I32 end ^I32 gray ^I32 depth ^Blobs pictures ^I32 bgbase ^:mut ^Cells profiles ^:mut ^Cells prepared ^:mut ^Cells pidx]
  (if (> depth 64) (return 0))
  (let [^:mut ^I32 at from]
   (while (< at end)
@@ -85,8 +142,8 @@
      (let [^:mut ^I32 header 3 ^:mut ^I32 count (dl-arg tape at 2) ^:mut ^I32 mg 0]
       (if (== op 33) (do (set header 4) (set count (dl-arg tape at 3)) (set mg 2) (if (== (dl-arg tape at 2) 0) (set mg 3))))
       (if (or (< count 0) (> (+ at 2 header count) next)) (return 0))
-      (si-project-scope faces fontdata uni wc pd tape (+ at 2 header) (+ at 2 header count) mg (+ depth 1) pictures bgbase profiles prepared)
-      (si-project-scope faces fontdata uni wc pd tape (+ at 2 header count) next gray (+ depth 1) pictures bgbase profiles prepared))
+      (si-project-scope faces fontdata uni wc pd tape (+ at 2 header) (+ at 2 header count) mg (+ depth 1) pictures bgbase profiles prepared pidx)
+      (si-project-scope faces fontdata uni wc pd tape (+ at 2 header count) next gray (+ depth 1) pictures bgbase profiles prepared pidx))
      (if (or (== op (dl-image)) (or (== op (dl-tile)) (== op (dl-crop-tile))))
       (let [^:mut ^I32 id (dl-image-id tape at) ^:mut ^I32 w (dl-image-w tape at) ^:mut ^I32 h (dl-image-h tape at)]
        (if (or (== op (dl-tile)) (== op (dl-crop-tile)))
@@ -97,7 +154,7 @@
               ^:mut ^I32 key id ^Cells asset (new-cells) ^Cells resolved (new-cells) ^Cells bounds (new-cells)
               ^:mut ^I32 painted 0 ^:mut ^I32 valid 1]
          (if (== (rem gray 2) 1) (set key (- -2 id)))
-         (if (< (si-prepared prepared key w h) 0)
+         (if (< (si-px-find pidx prepared key w h) 0)
           (do (if (> (blob-len encoded) 0)
             (if (== (sa-decode encoded asset) 1)
              (if (== (cg-asset asset) 1) (set painted (cg-paint asset w h resolved))
@@ -120,8 +177,9 @@
                (cells-push prepared (cells-len resolved)) (sa-copy bounds 0 4 prepared)
                (sa-copy resolved 0 (cells-len resolved) prepared))))))))))))
     (set at next)))) (return 1))
-(defn ^:pub ^I32 si-project [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells tape ^Blobs pictures ^I32 bgbase ^:mut ^Cells profiles ^:mut ^Cells prepared]
- (return (si-project-scope faces fontdata uni wc pd tape 0 (cells-len tape) 0 0 pictures bgbase profiles prepared)))
+(defn ^:pub ^I32 si-project [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells tape ^Blobs pictures ^I32 bgbase ^:mut ^Cells profiles ^:mut ^Cells prepared ^:mut ^Cells pidx]
+ (comment "`pidx` (D1671): the page loop's index of `prepared` (`si-px-find`).")
+ (return (si-project-scope faces fontdata uni wc pd tape 0 (cells-len tape) 0 0 pictures bgbase profiles prepared pidx)))
 (declarefn si-expand)
 (declarefn si-expand-budget)
 (declarefn si-mask-images)
@@ -331,6 +389,12 @@
 (defn ^I32 si-expand [^Cells source ^I32 canvas-w ^I32 canvas-h ^I32 depth ^Cells prepared ^I32 bgbase ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
   (return (si-expand-budget source canvas-w canvas-h depth prepared bgbase data rows out (new-cells))))
 
+(defn ^I32 si-parent-new [^Cells commands ^I32 w ^I32 h ^I32 source ^I32 count ^I32 kind ^Cells bounds ^:mut ^Cells data ^:mut ^Cells rows]
+  (let [^I32 offset (cells-len data) ^I32 id (quot (cells-len rows) (pd-image-stride))]
+    (sa-copy commands 0 (cells-len commands) data)
+    (cells-push rows offset) (cells-push rows (cells-len commands)) (cells-push rows w) (cells-push rows h)
+    (cells-push rows 0) (cells-push rows 0) (cells-push rows kind) (cells-push rows source) (cells-push rows count)
+    (sa-copy bounds 0 4 rows) (return id)))
 (defn ^I32 si-parent [^Cells commands ^I32 w ^I32 h ^I32 source ^I32 count ^Cells bounds ^:mut ^Cells data ^:mut ^Cells rows]
   (let [^I32 stride (pd-image-stride) ^:mut ^I32 id 0 ^I32 kind (si-vector-kind commands rows)]
     (while (< id (quot (cells-len rows) stride))
@@ -340,13 +404,75 @@
             (do (while (and (< i (cells-len commands)) (== (cells-at data (+ (cells-at rows at) i)) (cells-at commands i))) (set i (+ i 1)))
                 (if (== i (cells-len commands)) (return id)))))
         (set id (+ id 1))))
-    (let [^I32 offset (cells-len data)]
-      (sa-copy commands 0 (cells-len commands) data)
-      (cells-push rows offset) (cells-push rows (cells-len commands)) (cells-push rows w) (cells-push rows h)
-      (cells-push rows 0) (cells-push rows 0) (cells-push rows kind) (cells-push rows source) (cells-push rows count)
-      (sa-copy bounds 0 4 rows)) (return id)))
+    (return (si-parent-new commands w h source count kind bounds data rows))))
+;; `vidx` (D1671): [0] buckets, [1] rows indexed, the heads of the variant
+;; chains (a row's source, source length, width and height), the heads of the
+;; content chains (width, height, length and the commands), then a row's two
+;; links. Only a vector row with a source (cell 7 >= 0) is chained: the only
+;; rows either walk can answer. A row's kind moves from vector to vector
+;; pattern at most (`si-mask-images-budget`), still a vector, and no cell a
+;; key reads changes before the page loop ends (`si-drop-unused` runs after).
+(defn ^I32 si-vx-key [^I32 source ^I32 count ^I32 w ^I32 h]
+  (return (si-hpart (si-hpart (si-hpart (si-hpart 7 source) count) w) h)))
+(defn ^I32 si-vx-content [^Cells cells ^I32 from ^I32 clen ^I32 w ^I32 h]
+  (let [^:mut ^I32 k (si-hpart (si-hpart (si-hpart 11 w) h) clen) ^:mut ^I32 i 0]
+    (while (< i clen) (do (set k (si-hpart k (cells-at cells (+ from i)))) (set i (+ i 1))))
+    (return k)))
+(defn ^I32 si-vx-add [^:mut ^Cells vidx ^Cells rows ^Cells data ^I32 r]
+  (let [^I32 b (cells-at vidx 0) ^I32 at (* r (pd-image-stride)) ^I32 off (cells-at rows at) ^I32 clen (cells-at rows (+ at 1))]
+    (if (and (and (== (pd-vector-kind (cells-at rows (+ at 6))) 1) (>= (cells-at rows (+ at 7)) 0))
+             (and (and (>= off 0) (>= clen 0)) (<= (+ off clen) (cells-len data))))
+      (let [^I32 vs (+ 2 (rem (si-vx-key (cells-at rows (+ at 7)) (cells-at rows (+ at 8)) (cells-at rows (+ at 2)) (cells-at rows (+ at 3))) b))
+            ^I32 ps (+ (+ 2 b) (rem (si-vx-content data off clen (cells-at rows (+ at 2)) (cells-at rows (+ at 3))) b))
+            ^I32 vh (cells-at vidx vs) ^I32 ph (cells-at vidx ps)]
+        (cells-push vidx vh) (cells-push vidx ph) (cells-set vidx vs r) (cells-set vidx ps r))
+      (do (cells-push vidx -1) (cells-push vidx -1)))
+    (cells-set vidx 1 (+ r 1)))
+  (return 0))
+(defn ^I32 si-vx-sync [^:mut ^Cells vidx ^Cells rows ^Cells data]
+  (let [^I32 total (quot (cells-len rows) (pd-image-stride))]
+    (if (or (== (cells-len vidx) 0) (> total (cells-at vidx 0)))
+      (let [^:mut ^I32 b 64 ^:mut ^I32 z 0]
+        (while (< b (* total 2)) (set b (* b 2)))
+        (cells-drop vidx 0) (cells-push vidx b) (cells-push vidx 0)
+        (while (< z (* b 2)) (do (cells-push vidx -1) (set z (+ z 1))))))
+    (let [^:mut ^I32 r (cells-at vidx 1)]
+      (while (< r total) (do (si-vx-add vidx rows data r) (set r (+ r 1))))))
+  (return 0))
+(defn ^:pub ^I32 si-vx-variant [^:mut ^Cells vidx ^Cells rows ^Cells data ^I32 source ^I32 count ^I32 w ^I32 h]
+  (comment "`si-variants`' walk from the index: the LAST vector row of `source`")
+  (comment "at `w` x `h`, the newest its chain holds, or -1.")
+  (si-vx-sync vidx rows data)
+  (let [^I32 b (cells-at vidx 0) ^I32 stride (pd-image-stride) ^:mut ^I32 r (cells-at vidx (+ 2 (rem (si-vx-key source count w h) b)))]
+    (while (>= r 0)
+      (let [^I32 v (* r stride)]
+        (if (and (== (pd-vector-kind (cells-at rows (+ v 6))) 1)
+                 (and (== (cells-at rows (+ v 7)) source) (== (cells-at rows (+ v 8)) count)))
+          (if (and (== (cells-at rows (+ v 2)) w) (== (cells-at rows (+ v 3)) h)) (return r)))
+        (set r (cells-at vidx (+ (+ 2 (* 2 b)) (* 2 r)))))))
+  (return -1))
+(defn ^:pub ^I32 si-vx-parent [^:mut ^Cells vidx ^Cells commands ^I32 w ^I32 h ^I32 source ^I32 count ^Cells bounds ^:mut ^Cells data ^:mut ^Cells rows]
+  (comment "`si-parent` from the index: the FIRST row of the same kind with a")
+  (comment "source and these very commands at `w` x `h`, the oldest its chain")
+  (comment "holds; else a new row.")
+  (si-vx-sync vidx rows data)
+  (let [^I32 stride (pd-image-stride) ^I32 kind (si-vector-kind commands rows) ^I32 b (cells-at vidx 0) ^I32 clen (cells-len commands)
+        ^:mut ^I32 r (cells-at vidx (+ (+ 2 b) (rem (si-vx-content commands 0 clen w h) b))) ^:mut ^I32 found -1]
+    (while (>= r 0)
+      (let [^I32 at (* r stride) ^:mut ^I32 i 0]
+        (if (and (== (cells-at rows (+ at 6)) kind) (>= (cells-at rows (+ at 7)) 0))
+          (if (and (and (== (cells-at rows (+ at 2)) w) (== (cells-at rows (+ at 3)) h)) (== (cells-at rows (+ at 1)) clen))
+            (do (while (and (< i clen) (== (cells-at data (+ (cells-at rows at) i)) (cells-at commands i))) (set i (+ i 1)))
+                (if (== i clen) (set found r)))))
+        (set r (cells-at vidx (+ (+ 3 (* 2 b)) (* 2 r))))))
+    (if (>= found 0) (return found))
+    (return (si-parent-new commands w h source count kind bounds data rows))))
 
-(defn ^:pub ^I32 si-variants-budget [^:mut ^Cells tape ^:mut ^Cells data ^:mut ^Cells rows ^Cells prepared ^I32 bgbase ^:mut ^Cells limit-budget]
+(defn ^I32 si-variants-at [^:mut ^Cells tape ^:mut ^Cells data ^:mut ^Cells rows ^Cells prepared ^I32 bgbase ^:mut ^Cells limit-budget
+                           ^I32 indexed ^:mut ^Cells vidx ^:mut ^Cells pidx]
+  (comment "D1671: with `indexed` 1 the rows and prepared entries are found")
+  (comment "through the page loop's indexes (`si-vx-variant`, `si-px-find`,")
+  (comment "`si-vx-parent`), else by the walks.")
   (let [^:mut ^I32 at 0 ^I32 stride (pd-image-stride)]
     (while (< at (cells-len tape))
       (do (if (or (== (dl-op tape at) (dl-image)) (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile))))
@@ -360,22 +486,36 @@
                   (if (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile))) (do (set w (dl-tile-tw tape at)) (set h (dl-tile-th tape at))
                     (if (== (dl-op tape at) (dl-crop-tile)) (do (set w (dl-arg tape at 11)) (set h (dl-arg tape at 12))))))
                   (if (and (> w 0) (> h 0))
-                    (do (while (< i (quot (cells-len rows) stride))
-                          (let [^I32 v (* i stride)]
-                            (if (and (== (pd-vector-kind (cells-at rows (+ v 6))) 1)
-                                     (and (== (cells-at rows (+ v 7)) source) (== (cells-at rows (+ v 8)) count)))
-                              (if (and (== (cells-at rows (+ v 2)) w) (== (cells-at rows (+ v 3)) h)) (set variant i)))
-                            (set i (+ i 1))))
+                    (do (if (== indexed 1)
+                          (set variant (si-vx-variant vidx rows data source count w h))
+                          (while (< i (quot (cells-len rows) stride))
+                            (let [^I32 v (* i stride)]
+                              (if (and (== (pd-vector-kind (cells-at rows (+ v 6))) 1)
+                                       (and (== (cells-at rows (+ v 7)) source) (== (cells-at rows (+ v 8)) count)))
+                                (if (and (== (cells-at rows (+ v 2)) w) (== (cells-at rows (+ v 3)) h)) (set variant i)))
+                              (set i (+ i 1)))))
                         (if (< variant 0)
-                          (let [^Cells resolved (new-cells) ^Cells expanded (new-cells) ^Cells bounds (new-cells) ^I32 ready (si-prepared prepared id w h)]
+                          (let [^Cells resolved (new-cells) ^Cells expanded (new-cells) ^Cells bounds (new-cells) ^:mut ^I32 ready -1]
+                            (if (== indexed 1) (set ready (si-px-find pidx prepared id w h)) (set ready (si-prepared prepared id w h)))
                             (if (>= ready 0)
                               (do (sa-copy prepared (+ ready 4) 4 bounds)
                                   (sa-copy prepared (+ ready 8) (cells-at prepared (+ ready 3)) resolved)
                                   (if (== (si-expand-budget resolved w h 0 prepared bgbase data rows expanded limit-budget) 1)
-                                    (set variant (si-parent expanded w h source count bounds data rows)))))))))
+                                    (if (== indexed 1)
+                                      (set variant (si-vx-parent vidx expanded w h source count bounds data rows))
+                                      (set variant (si-parent expanded w h source count bounds data rows))))))))))
                   (if (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile))) (set variant (- variant bgbase)))
                   (cells-set tape (+ at 2) variant))))))
           (set at (dl-next tape at))))) (return 0))
+
+(defn ^:pub ^I32 si-variants-budget [^:mut ^Cells tape ^:mut ^Cells data ^:mut ^Cells rows ^Cells prepared ^I32 bgbase ^:mut ^Cells limit-budget]
+  (return (si-variants-at tape data rows prepared bgbase limit-budget 0 (new-cells) (new-cells))))
+
+(defn ^:pub ^I32 si-variants-index [^:mut ^Cells tape ^:mut ^Cells data ^:mut ^Cells rows ^Cells prepared ^I32 bgbase ^:mut ^Cells limit-budget
+                                    ^:mut ^Cells vidx ^:mut ^Cells pidx]
+  (comment "D1671: `si-variants-budget` for a page loop that keeps `vidx` and")
+  (comment "`pidx` (both empty before its first page) across its pages.")
+  (return (si-variants-at tape data rows prepared bgbase limit-budget 1 vidx pidx)))
 
 (defn ^:pub ^I32 si-variants [^:mut ^Cells tape ^:mut ^Cells data ^:mut ^Cells rows ^Cells prepared ^I32 bgbase]
   (return (si-variants-budget tape data rows prepared bgbase (new-cells))))

@@ -31,6 +31,8 @@ renders the file alone, with no resolver). The kinds (ST17 (b)):
   img-reused    n <img> of ONE 24x24 PNG (the same data: URL each time)
   img-distinct  n distinct generated images, alternating 24x24 PNG and 32x32 baseline JPEG
   svg           n inline <svg> (a few shapes each) and n `<use>` of a 20-symbol sprite sheet
+  svg-shapes    n inline <svg> of one rectangle each, each its own fill (n distinct pictures;
+                D1671: picture variants, `si-variants-budget`)
   fonts         n paragraphs mixing Latin, Greek, Cyrillic, Hebrew, Arabic, Devanagari, Bengali,
                 Tamil and Thai, 7 @font-face files (test/fonts) behind fallback chains
   links         n paragraphs, each with internal links (`#id`) to targets everywhere,
@@ -390,6 +392,16 @@ def k_svg(n, rng):
     return doc(css, '\n'.join(out))
 
 
+def k_svg_shapes(n, rng):
+    css = BASE_CSS + 'svg { width: 6mm; height: 6mm; margin: 0.5mm; }\n'
+    out = []
+    for i in range(0, n, 20):
+        row = [f'<svg viewBox="0 0 4 4"><rect width="4" height="{1 + j % 3}" fill="#{(j * 7919) % 0x1000000:06x}"/></svg>'
+               for j in range(i, min(n, i + 20))]
+        out.append('<p>' + ''.join(row) + f' {words(rng, 4)}</p>')
+    return doc(css, '\n'.join(out))
+
+
 FONT_FILES = [('Inter', 'InterVariable.ttf'), ('NArabic', 'NotoSansArabicSubset.ttf'),
               ('NDeva', 'NotoSansDevanagari-Regular.ttf'), ('NBeng', 'NotoSansBengali-Regular.ttf'),
               ('NTamil', 'NotoSansTamil-Regular.ttf'), ('NThai', 'NotoSansThaiSubset.ttf'),
@@ -485,6 +497,7 @@ KINDS = {
     'img-reused': (k_img_reused, 'images', 8000, {}, {}),
     'img-distinct': (k_img_distinct, 'images', 2000, {}, {}),
     'svg': (k_svg, 'svg pairs', 250, {}, {}),
+    'svg-shapes': (k_svg_shapes, 'svgs', 1000, {}, {}),
     'fonts': (k_fonts, 'paragraphs', 300, {}, {}),
     'links': (k_links, 'paragraphs', 2000, {}, {}),
     'positioned': (k_positioned, 'abs boxes', 4000, {}, {}),

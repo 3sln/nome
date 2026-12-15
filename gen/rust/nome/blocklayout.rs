@@ -10458,18 +10458,21 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
     // ones by span (D1537, `bl-grid-span-give`). A row whose minimum
     // is a length starts at it (12.4); its maximum, if a length, caps
     // what the items of span one give it before the spanning ones ask.
+    // D1672 (B21 ST28): `nrows` counts the rows above the window too, so
+    // every row loop here is O(rows of the grid) a page. The runs are
+    // cleared in one growth (`cells-fill`), and a grid with no row table
+    // (every row `auto`, `bl-grid-row-kind`) skips the minimum loop,
+    // which sets nothing then.
     crate::port::cells_drop(cands, 0);
-    let mut r: i32 = 0;
-    while r < (nrows * 5) {
-        crate::port::cells_push(cands, 0);
-        r += 1;
-    }
-    r = 0;
-    while r < nrows {
-        if bl_grid_row_kind(model, gtab, gexp, r, 0) == gt_length() {
-            crate::port::cells_set(cands, r, bl_grid_row_kind(model, gtab, gexp, r, 1));
+    crate::port::cells_fill(cands, nrows * 5, 0);
+    if gtab >= 0 {
+        let mut r: i32 = 0;
+        while r < nrows {
+            if bl_grid_row_kind(model, gtab, gexp, r, 0) == gt_length() {
+                crate::port::cells_set(cands, r, bl_grid_row_kind(model, gtab, gexp, r, 1));
+            }
+            r += 1;
         }
-        r += 1;
     }
     let mut pass: i32 = 0;
     let mut gspan: i32 = 2;
@@ -10651,47 +10654,52 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
     // `dividing any remaining positive, definite free space equally
     // amongst them`): counted over every row, `20px auto` in a 150px
     // grid gave its `auto` row half of the 110px it was owed.
-    let mut nauto: i32 = 0;
-    let mut ai: i32 = 0;
-    while ar < nrows {
-        if bl_grid_row_auto(model, gtab, gexp, ar) == 1 {
-            nauto += 1;
+    // D1672: with no definite size to fill (`own` none) no row
+    // stretches (`ca-stretch-lines` answers 0) and no row moves
+    // (`ca-content-offset` answers 0): neither loop runs.
+    if own != ca_none() {
+        let mut nauto: i32 = 0;
+        let mut ai: i32 = 0;
+        while ar < nrows {
+            if bl_grid_row_auto(model, gtab, gexp, ar) == 1 {
+                nauto += 1;
+            }
+            ar += 1;
         }
-        ar += 1;
-    }
-    ar = 0;
-    while ar < nrows {
-        // EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are
-        // the author's, and only `auto` tracks stretch (§12.8).
-        // A COLLAPSED ROW (D994) IS NEVER ONE: its track is the
-        // repeat's own length, not `auto`.
-        if bl_grid_row_auto(model, gtab, gexp, ar) == 1 {
-            crate::port::cells_set(cands, ar, crate::port::cells_at(cands, ar) + ca_stretch_lines(nauto, rsum, own, ac, ai));
-            ai += 1;
+        ar = 0;
+        while ar < nrows {
+            // EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are
+            // the author's, and only `auto` tracks stretch (§12.8).
+            // A COLLAPSED ROW (D994) IS NEVER ONE: its track is the
+            // repeat's own length, not `auto`.
+            if bl_grid_row_auto(model, gtab, gexp, ar) == 1 {
+                crate::port::cells_set(cands, ar, crate::port::cells_at(cands, ar) + ca_stretch_lines(nauto, rsum, own, ac, ai));
+                ai += 1;
+            }
+            ar += 1;
         }
-        ar += 1;
     }
     // AND THE OFFSETS, after the stretch -- which leaves none -- so
     // each row's shift is in the cells past the heights.
     ar = 0;
     vr = 0;
-    while ar < nrows {
-        crate::port::cells_push(cands, ca_content_offset(vis, rsum, own, ac, vr));
-        if bl_grid_row_collapsed(model, gtab, gexp, ar) == 0 {
-            vr += 1;
+    if own == ca_none() {
+        crate::port::cells_fill(cands, nrows, 0);
+    } else {
+        while ar < nrows {
+            crate::port::cells_push(cands, ca_content_offset(vis, rsum, own, ac, vr));
+            if bl_grid_row_collapsed(model, gtab, gexp, ar) == 0 {
+                vr += 1;
+            }
+            ar += 1;
         }
-        ar += 1;
     }
     // D1539: the rows sized is all `bl-grid-band-rows` asks; and a
     // continuation inside a band takes the band's unfragmented rows.
     if sizes == 1 {
         return nrows;
     }
-    let mut gq0: i32 = 0;
-    while gq0 < nrows {
-        crate::port::cells_push(gorig, crate::port::cells_at(cands, gq0));
-        gq0 += 1;
-    }
+    crate::port::cells_append(gorig, cands, 0, nrows);
     // D1551: but one whose carried item broke at a forced break inside
     // it grew by it (css-grid-2 13: `effectively increases the size of
     // its contents`), so its rest sizes the rows here, as the sizing
