@@ -80,6 +80,14 @@ import (
 	"nome/wm"
 )
 
+// clip shortens a long measured value for the non-verbose failure line.
+func clip(s string) string {
+	if len(s) > 400 {
+		return s[:400] + fmt.Sprintf("... (%d bytes)", len(s))
+	}
+	return s
+}
+
 func main() {
 	filter, verbose := os.Args[2], os.Args[3]
 	pass, fail := 0, 0
@@ -122,9 +130,25 @@ func main() {
 			return
 		}
 		fail++
-		if verbose == "-v" {
-			fmt.Printf("    %s\n      want %q\n      got  %q\n",
-				name, want, got)
+		// D1693 (RQ6): a failing row always names itself and what it
+		// measured, so a remote flake can be attributed from the log alone;
+		// -v prints the whole of a long value.
+		w, g := want, got
+		if verbose != "-v" {
+			w, g = clip(w), clip(g)
+		}
+		fmt.Printf("  FAIL %s\n      want %q\n      got  %q\n", name, w, g)
+	}
+	// D1693 (RQ6): a scaling row that passes within 1.5x of its bound (the
+	// large run's cost over the small's against the line the row draws)
+	// prints its ratio, so a row drifting toward a flake is seen before it
+	// fails. It never counts as a failure.
+	near := func(name string, small, large, bound float64) {
+		if filter != "" && !strings.Contains(name, filter) {
+			return
+		}
+		if small > 0 && large < bound*small && 1.5*large >= bound*small {
+			fmt.Printf("  NEAR %s: %.2fx against a %.3gx bound (%.4g, %.4g)\n", name, large/small, bound, small, large)
 		}
 	}
 
@@ -234,22 +258,23 @@ func main() {
 			}
 			return b.String()
 		}
-		ratio := func(gen func(int) string, n int) string {
+		ratio := func(name string, gen func(int) string, n int) string {
 			small, large := cost(gen(n)), cost(gen(4*n))
+			near(name, small, large, 6)
 			if large < 6*small {
 				return "linear"
 			}
 			return fmt.Sprintf("%.1fx the CPU for 4x the input (%.3f s, %.3f s)", large/small, small, large)
 		}
-		check("D1611 D1612 table work scales linearly: collapsed borders of one wide table (ST2)", ratio(wide, 200), "linear")
-		check("D1611 D1612 table work scales linearly: repeated headers of many tables (ST3)", ratio(many, 100), "linear")
+		check("D1611 D1612 table work scales linearly: collapsed borders of one wide table (ST2)", ratio("D1611 D1612 table work scales linearly: collapsed borders of one wide table (ST2)", wide, 200), "linear")
+		check("D1611 D1612 table work scales linearly: repeated headers of many tables (ST3)", ratio("D1611 D1612 table work scales linearly: repeated headers of many tables (ST3)", many, 100), "linear")
 		// One collapsed table of four columns broken a row a page: its paint
 		// inputs were rebuilt from the whole table on every page (ST16).
 		single := func(rows int) string {
 			return `<style>@page{size:200px 40px;margin:0}body{margin:0;font:8px/10px sans-serif}table{border-collapse:collapse}td,th{border:1px solid;padding:0}</style><table><thead><tr><th>a<th>b<th>c<th>d</tr></thead><tbody>` +
 				strings.Repeat("<tr><td>1<td>2<td>3<td>4</tr>", rows) + "</tbody></table>"
 		}
-		check("D1611 D1612 table work scales linearly: collapsed paint inputs of one long table (ST16)", ratio(single, 250), "linear")
+		check("D1611 D1612 table work scales linearly: collapsed paint inputs of one long table (ST16)", ratio("D1611 D1612 table work scales linearly: collapsed paint inputs of one long table (ST16)", single, 250), "linear")
 	}
 
 	// D1656, D1657, D1658 (B21 ST28, ST30, ST31): THE SCALE HUNT'S GRID,
@@ -288,13 +313,14 @@ func main() {
 			}
 			return best, alloc
 		}
-		ratio := func(gen func(int) string, n int, memory bool) string {
+		ratio := func(name string, gen func(int) string, n int, memory bool) string {
 			sc, sa := cost(gen(n))
 			lc, la := cost(gen(4 * n))
 			small, large, what := sc, lc, "CPU"
 			if memory {
 				small, large, what = sa, la, "allocation"
 			}
+			near(name, small, large, 6)
 			if verbose == "-v" {
 				fmt.Printf("    %.2fx the %s for 4x the input (%.3g, %.3g)\n", large/small, what, small, large)
 			}
@@ -316,8 +342,8 @@ func main() {
 			}
 			return b.String() + "</div>"
 		}
-		check("D1656 grid placement and layout scale linearly: CPU (ST28)", ratio(grid, 4000, false), "linear")
-		check("D1656 grid placement and layout scale linearly: allocation (ST28)", ratio(grid, 4000, true), "linear")
+		check("D1656 grid placement and layout scale linearly: CPU (ST28)", ratio("D1656 grid placement and layout scale linearly: CPU (ST28)", grid, 4000, false), "linear")
+		check("D1656 grid placement and layout scale linearly: allocation (ST28)", ratio("D1656 grid placement and layout scale linearly: allocation (ST28)", grid, 4000, true), "linear")
 		// `n` collapsed tables of six rows, each cut by a page.
 		tables := func(n int) string {
 			var b strings.Builder
@@ -327,7 +353,7 @@ func main() {
 			}
 			return b.String()
 		}
-		check("D1657 cut collapsed tables scale linearly: CPU (ST30)", ratio(tables, 400, false), "linear")
+		check("D1657 cut collapsed tables scale linearly: CPU (ST30)", ratio("D1657 cut collapsed tables scale linearly: CPU (ST30)", tables, 400, false), "linear")
 		// `n` inline SVGs of one rectangle, each its own fill, twenty a paragraph.
 		svgs := func(n int) string {
 			var b strings.Builder
@@ -340,13 +366,13 @@ func main() {
 			}
 			return b.String()
 		}
-		check("D1658 inline SVG presentation attributes and roots scale linearly: CPU (ST31)", ratio(svgs, 500, false), "linear")
+		check("D1658 inline SVG presentation attributes and roots scale linearly: CPU (ST31)", ratio("D1658 inline SVG presentation attributes and roots scale linearly: CPU (ST31)", svgs, 500, false), "linear")
 		// D1671 (ST36): the same pictures, more of them -- each a distinct
 		// picture, its variant and prepared entry found by index, its natural
 		// size by halving (`rp-natural-end`); with the walks 4,000 -> 16,000
 		// cost 8.5x (at 3,000 they measured 6.9x, too near the 6x bound
 		// to hold on a shared runner; the index, 4.1-4.4x).
-		check("D1671 distinct pictures' variants and natural sizes scale linearly: CPU (ST36)", ratio(svgs, 4000, false), "linear")
+		check("D1671 distinct pictures' variants and natural sizes scale linearly: CPU (ST36)", ratio("D1671 distinct pictures' variants and natural sizes scale linearly: CPU (ST36)", svgs, 4000, false), "linear")
 		// D1671: the natural-size table alone -- n vector rows written last
 		// element first (a host's map order) and ended as the hosts end it,
 		// then the SAME number of questions (500,000, elements spread over the
@@ -385,6 +411,7 @@ func main() {
 		if verbose == "-v" {
 			fmt.Printf("    %.2fx the CPU for the same questions of 4x the rows (%.3g, %.3g)\n", nlarge/nsmall, nsmall, nlarge)
 		}
+		near("D1671 vector natural sizes are found by halving: CPU (ST36)", nsmall, nlarge, 2.5)
 		nverdict := "halved"
 		if nlarge >= 2.5*nsmall {
 			nverdict = fmt.Sprintf("%.1fx the CPU for the same questions of 4x the rows (%.3g, %.3g)", nlarge/nsmall, nsmall, nlarge)
@@ -443,6 +470,7 @@ func main() {
 		small, sp := cost(400)
 		large, lp := cost(1600)
 		check("D1618 margin work scales linearly: a page a chapter", fmt.Sprint(sp, lp), "400 1600")
+		near("D1618 margin work scales linearly: 1,600 chapters cost under 6x 400", small, large, 6)
 		verdict := "linear"
 		if large >= 6*small {
 			verdict = fmt.Sprintf("%.1fx the CPU for 4x the pages (%.3f s, %.3f s)", large/small, small, large)
@@ -496,6 +524,7 @@ func main() {
 		many, manySeen := walk(4096)
 		check("D1618 margin work scales linearly: first, next and last in-flow child", fewSeen+" / "+manySeen,
 			"1 2 64 / 1 2 4096")
+		near("D1618 margin work scales linearly: in-flow children found without walking them all", few, many, 8)
 		steps := "constant"
 		if many >= 8*few {
 			steps = fmt.Sprintf("%.1fx the CPU for 64x the children (%.3f s, %.3f s)", many/few, few, many)
@@ -541,6 +570,7 @@ func main() {
 		manyPages, manyAt := find(2048)
 		check("D1618 margin work scales linearly: a page's margin box row", fewAt+" / "+manyAt,
 			fmt.Sprint(32*16-1, -1)+" / "+fmt.Sprint(2048*16-1, -1))
+		near("D1618 margin work scales linearly: margin box rows found without walking every page's", fewPages, manyPages, 8)
 		search := "searched"
 		if manyPages >= 8*fewPages {
 			search = fmt.Sprintf("%.1fx the CPU for 64x the pages (%.3f s, %.3f s)", manyPages/fewPages, fewPages, manyPages)
@@ -583,6 +613,7 @@ func main() {
 		fsmall, fsp := flatCost(300)
 		flarge, flp := flatCost(2400)
 		check("D1629 flat body: children not walked on every page: a page a chapter", fmt.Sprint(fsp, flp), "300 2400")
+		near("D1629 flat body: children not walked on every page: 2,400 chapters cost under 11x 300", fsmall, flarge, 11)
 		fverdict := "linear"
 		if flarge >= 11*fsmall {
 			fverdict = fmt.Sprintf("%.1fx the CPU for 8x the pages (%.3f s, %.3f s)", flarge/fsmall, fsmall, flarge)
@@ -634,6 +665,7 @@ func main() {
 		dfew, dfewAt := deep(64)
 		dmany, dmanyAt := deep(4096)
 		check("D1629 flat body: children not walked on every page: the deepest spanning box", dfewAt+" / "+dmanyAt, "1 / 1")
+		near("D1629 flat body: children not walked on every page: the deepest spanning box found by its token", dfew, dmany, 8)
 		dverdict := "by its token"
 		if dmany >= 8*dfew {
 			dverdict = fmt.Sprintf("%.1fx the CPU for 64x the children (%.3f s, %.3f s)", dmany/dfew, dfew, dmany)
@@ -699,6 +731,7 @@ func main() {
 		lmany, lmanySeen := liveAsk(4096)
 		check("D1682 live list: a page reads its live children, not every child: the list's answers are the scan's",
 			lfewSeen+" / "+lmanySeen, "1 [5] 1 [5] true / 1 [5] 1 [5] true")
+		near("D1682 live list: a page reads its live children, not every child: the cost does not grow with the children", lfew, lmany, 8)
 		lverdict := "the live children"
 		if lmany >= 8*lfew {
 			lverdict = fmt.Sprintf("%.1fx the CPU for 64x the children (%.3f s, %.3f s)", lmany/lfew, lfew, lmany)
@@ -786,6 +819,7 @@ func main() {
 				pagesOK = fmt.Sprintf("%d and %d pages", sp, lp)
 			}
 			check("D1652 scale hunt: "+name+": n and 4n", pagesOK, "4x the pages")
+			near(fmt.Sprintf("D1652 scale hunt: %s: 4n costs under %.0fx n", name, limit), small, large, limit)
 			verdict := "linear"
 			if large >= limit*small {
 				verdict = fmt.Sprintf("%.1fx the CPU for 4x the input (%.3f s, %.3f s)", large/small, small, large)
@@ -879,7 +913,8 @@ func main() {
 			}
 			return best, pdf, pages
 		}
-		grows := func(small, large float64, line float64, what string) string {
+		grows := func(name string, small, large float64, line float64, what string) string {
+			near(name, small, large, line)
 			if large < line*small {
 				return "linear"
 			}
@@ -891,7 +926,7 @@ func main() {
 		_, rsmall, rpages := stage(pictures(2000, false), 2)
 		_, rlarge, _ := stage(pictures(8000, false), 2)
 		check("D1651 D1653 picture and footnote work scales linearly: one picture used 8,000 times, the file under 6x 2,000's",
-			grows(float64(len(rsmall)), float64(len(rlarge)), 6, "bytes"), "linear")
+			grows("D1651 D1653 picture and footnote work scales linearly: one picture used 8,000 times, the file under 6x 2,000's", float64(len(rsmall)), float64(len(rlarge)), 6, "bytes"), "linear")
 		dicts := regexp.MustCompile(`/XObject << ((?:/\S+ \d+ 0 R )*)>>`).FindAllSubmatch(rsmall, -1)
 		names, objects, twice, defined := 0, map[string]bool{}, 0, map[string]bool{}
 		for _, m := range dicts {
@@ -936,17 +971,17 @@ func main() {
 		esmall, _, _ := stage(pictures(8000, false), 2)
 		elarge, _, _ := stage(pictures(32000, false), 2)
 		check("D1651 D1653 picture and footnote work scales linearly: emitting 32,000 uses of one picture costs under 6x 8,000",
-			grows(esmall, elarge, 6, "CPU"), "linear")
+			grows("D1651 D1653 picture and footnote work scales linearly: emitting 32,000 uses of one picture costs under 6x 8,000", esmall, elarge, 6, "CPU"), "linear")
 		// D1653: resolving distinct image URLs (`rs-apply`'s pending set).
 		usmall, _, _ := stage(pictures(1000, true), 0)
 		ularge, _, _ := stage(pictures(8000, true), 0)
 		check("D1651 D1653 picture and footnote work scales linearly: resolving 8,000 distinct pictures costs under 16x 1,000",
-			grows(usmall, ularge, 16, "CPU"), "linear")
+			grows("D1651 D1653 picture and footnote work scales linearly: resolving 8,000 distinct pictures costs under 16x 1,000", usmall, ularge, 16, "CPU"), "linear")
 		// D1653: each note's pseudo-elements found among its own rows.
 		gsmall, _, _ := stage(notes(1000), 1)
 		glarge, _, _ := stage(notes(4000), 1)
 		check("D1651 D1653 picture and footnote work scales linearly: generated content for 4,000 footnotes costs under 6x 1,000",
-			grows(gsmall, glarge, 6, "CPU"), "linear")
+			grows("D1651 D1653 picture and footnote work scales linearly: generated content for 4,000 footnotes costs under 6x 1,000", gsmall, glarge, 6, "CPU"), "linear")
 	}
 
 	// D1676 (B21 ST37; SPEC 2.2.1): A FLOAT DOCUMENT'S BAND ROUNDS DO NOT GROW
@@ -1062,6 +1097,7 @@ func main() {
 				pagesOK = fmt.Sprintf("%d and %d pages", sp, lp)
 			}
 			check("D1664 scale hunt: "+name+": n and 4n", pagesOK, "4x the pages")
+			near(fmt.Sprintf("D1664 scale hunt: %s: 4n costs under %.1fx n", name, limit), small, large, limit)
 			verdict := "linear"
 			if large >= limit*small {
 				verdict = fmt.Sprintf("%.1fx the CPU for 4x the input (%.3f s, %.3f s)", large/small, small, large)
