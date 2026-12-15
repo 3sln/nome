@@ -4330,6 +4330,22 @@ final class Generated {
         }
         return Cascadeloop.cwElCount(cel);
     }
+    public static int gnHsumBoundsKind() {
+        return 4;
+    }
+    public static int gnHsumBounds(Port.Cells hsum, Port.Cells bounds, int nb, int nodesEnd, int rowsEnd) {
+        Port.cellsPush(hsum, gnHsumBoundsKind());
+        Port.cellsPush(hsum, Port.cellsLen(bounds) + 3);
+        Port.cellsPush(hsum, nb + 1);
+        int i = 0;
+        while (i < Port.cellsLen(bounds)) {
+            Port.cellsPush(hsum, Port.cellsAt(bounds, i));
+            i += 1;
+        }
+        Port.cellsPush(hsum, nodesEnd);
+        Port.cellsPush(hsum, rowsEnd);
+        return nb + 1;
+    }
     public static int gnGenerateAt(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cpp, Port.Cells cor, Port.Cells cwm, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells cimg, Port.Cells text, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells cpg, int mark, int check, Port.Cells hsum) {
         // `gn-generate` for the lazy render: `mark` its node mark (the node
         // count for none), `hsum` the host summaries (the section on host
@@ -4371,6 +4387,7 @@ final class Generated {
         Port.Cells qt = Port.newCells();
         Port.Cells qruns = Port.newCells();
         Port.Cells bfrom = Port.newCells();
+        Port.Cells bounds = Port.newCells();
         int paged = 0;
         int madeNotes = 0;
         Cascadeloop.cwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pb, Selectors.psBefore());
@@ -4416,13 +4433,21 @@ final class Generated {
                 }
             }
         }
-        // 3. BLOCK BY BLOCK.
+        // 3. BLOCK BY BLOCK, each block's first node and first
+        // style row noted in `bounds` (BG2b-4a, D1694).
         gnBlockStarts(bfrom, gb, cel);
         int k = 0;
         while (k <= nb) {
             int from = Port.cellsAt(bfrom, k);
             int to = Port.cellsAt(bfrom, k + 1);
             Port.Cells wraps = Port.newCells();
+            if (k == 0) {
+                Port.cellsPush(bounds, -1);
+            } else {
+                Port.cellsPush(bounds, Port.cellsAt(gb, 1 + k));
+            }
+            Port.cellsPush(bounds, Dom.nodeCount(nodes));
+            Port.cellsPush(bounds, Computed.svCount(style));
             Port.cellsDrop(scratch, 0);
             gnBaseWalk(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, scratch, cnm, cno, cx, gcx, ftree, wraps, gb, hsum, 1, from, to, only);
             if (drows > 0) {
@@ -4447,6 +4472,7 @@ final class Generated {
             gnCheckQuotes(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dcx, gcx, rk, erow, brow, arow, flags, qruns, drows, hsum);
         }
         gnHsumQuotes(hsum, qruns);
+        gnHsumBounds(hsum, bounds, nb, Dom.nodeCount(nodes), Computed.svCount(style));
         if (madeNotes > 0) {
             Port.cellsDrop(rows, 0);
         }

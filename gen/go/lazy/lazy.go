@@ -665,7 +665,7 @@ func lzOwn(owner *port.Cells, nodes *port.Cells, root int32, k int32) int32 {
 	return count
 }
 
-func lzContainer(kind int32) int32 {
+func LzContainer(kind int32) int32 {
 	// Does a node of this kind hold children in `nf-first`/`nf-last`
 	// (a doctype and a processing instruction hold text there)?
 	if (kind == dom.NkElement()) || (kind == dom.NkDocument()) {
@@ -677,7 +677,7 @@ func lzContainer(kind int32) int32 {
 	return 0
 }
 
-func lzRenum(newid *port.Cells, v int32) int32 {
+func LzRenum(newid *port.Cells, v int32) int32 {
 	newidV := newid.V
 	if v < 0 {
 		return v
@@ -685,8 +685,53 @@ func lzRenum(newid *port.Cells, v int32) int32 {
 	return newidV[v]
 }
 
-func LzMark(nodes *port.Cells, xr *port.Cells, attrs *port.Cells, text *port.Cells, marks *port.Cells) int32 {
+func LzRenumberNodes(nodes *port.Cells, newid *port.Cells) int32 {
 	nodesV := nodes.V
+	newidV := newid.V
+	// The node arena rewritten from a copy by `newid` (a permutation:
+	// node i becomes node `newid` i), every link field renumbered by
+	// kind -- parent, siblings, flat parent, a container's first and
+	// last child, an element's shadow root. `lz-mark`'s and
+	// `nome.lazyorder`'s. Answers how many nodes.
+	var old *port.Cells = port.NewCells()
+	var stride int32 = dom.NodeStride()
+	var total int32 = int32(len(nodesV))
+	var n int32 = dom.NodeCount(nodes)
+	var c int32 = 0
+	var i int32 = 0
+	for c < total {
+		port.CellsPush(old, nodesV[c])
+		c += 1
+	}
+	for i < n {
+		var from int32 = i * stride
+		var to int32 = newidV[i] * stride
+		var kind int32 = port.CellsAt(old, from)
+		var f int32 = 0
+		for f < stride {
+			var v int32 = port.CellsAt(old, from+f)
+			if (f == dom.NfParent()) || ((f == dom.NfNext()) || ((f == dom.NfPrev()) || (f == dom.NfFlatParent()))) {
+				v = LzRenum(newid, v)
+			}
+			if (f == dom.NfFirst()) || (f == dom.NfLast()) {
+				if LzContainer(kind) == 1 {
+					v = LzRenum(newid, v)
+				}
+			}
+			if f == dom.NfShadow() {
+				if kind == dom.NkElement() {
+					v = LzRenum(newid, v)
+				}
+			}
+			nodesV[to+f] = v
+			f += 1
+		}
+		i += 1
+	}
+	return n
+}
+
+func LzMark(nodes *port.Cells, xr *port.Cells, attrs *port.Cells, text *port.Cells, marks *port.Cells) int32 {
 	xrV := xr.V
 	// Every candidate host's shadow tree renumbered to the end of the
 	// arena (the section's head says why and in what order), the
@@ -761,43 +806,10 @@ func LzMark(nodes *port.Cells, xr *port.Cells, attrs *port.Cells, text *port.Cel
 		i += 1
 	}
 	// THE ARENA REWRITTEN from a copy, every link renumbered.
-	var old *port.Cells = port.NewCells()
-	var stride int32 = dom.NodeStride()
-	var total int32 = int32(len(nodesV))
-	var c int32 = 0
-	for c < total {
-		port.CellsPush(old, nodesV[c])
-		c += 1
-	}
-	i = 0
-	for i < n {
-		var from int32 = i * stride
-		var to int32 = port.CellsAt(newid, i) * stride
-		var kind int32 = port.CellsAt(old, from)
-		var f int32 = 0
-		for f < stride {
-			var v int32 = port.CellsAt(old, from+f)
-			if (f == dom.NfParent()) || ((f == dom.NfNext()) || ((f == dom.NfPrev()) || (f == dom.NfFlatParent()))) {
-				v = lzRenum(newid, v)
-			}
-			if (f == dom.NfFirst()) || (f == dom.NfLast()) {
-				if lzContainer(kind) == 1 {
-					v = lzRenum(newid, v)
-				}
-			}
-			if f == dom.NfShadow() {
-				if kind == dom.NkElement() {
-					v = lzRenum(newid, v)
-				}
-			}
-			nodesV[to+f] = v
-			f += 1
-		}
-		i += 1
-	}
+	LzRenumberNodes(nodes, newid)
 	i = 0
 	for i < int32(len(xrV)) {
-		xrV[i] = lzRenum(newid, xrV[i])
+		xrV[i] = LzRenum(newid, xrV[i])
 		i += 2
 	}
 	// Each host's three cells: where its tree now lies (`start` k

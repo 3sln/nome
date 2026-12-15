@@ -1,0 +1,209 @@
+;; BG2b-4a (D1694, D1695): the memo and the cut (kin/lazyorder.kin).
+;;
+;; THE MEMO: a host's shadow tree built by hand the way a parse leaves one --
+;; a shadow root whose parent is the host, elements with text children and
+;; attributes, every span naming its own stretch of the text arena -- is put
+;; in the memo and materialised from it into arenas that already hold other
+;; records. The laws read the expectations off the tree: the same number of
+;; nodes, each of the same kind, every link to the same node (moved by where
+;; the tree landed; the root's parent is still the host), every span naming
+;; the same text, every attribute chain the same names and values in order.
+;;
+;; THE CUT: a style arena of twenty elements' rows, packed (D1624) so that
+;; later elements share earlier ones' blocks and make blocks of their own, is
+;; cut at a unit's first row. Every row before it answers every field it did,
+;; every (element, property) before it is found at the same row through the
+;; index built again, and the rows after it are gone; the per-node tables are
+;; cut at the unit's first node.
+(ns nome.lazyordertest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-fill]]
+            [nome.dom :refer [new-node append-child node-put node-at node-count
+                              add-attr attr-at af-name af-name-span af-value
+                              af-value-span af-next nf-shadow nf-start nf-span
+                              nf-kind nf-parent nf-next nf-prev nf-first nf-last
+                              nf-attrs nk-element nk-text nk-shadow nk-document
+                              first-child]]
+            [nome.computed :refer [sv-add sv-pack sv-count sv-at sv-find
+                                   sv-stride sv-packed]]
+            [nome.display :refer [dp-size]]
+            [nome.lazyorder :refer [lz-memo-put lz-memo-get lz-memo-check
+                                    lo-memo-hosts lz-cut-dead]]
+            [kin.lang :refer [defn return let set while if do comment and or
+                              + - * < > <= >= == != quot]]))
+
+(defn ^I32 lot-text [^:mut ^Cells text ^I32 n]
+  (comment "`n` text cells, each its own: 7 * i + 3.")
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push text (+ (* i 7) 3))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 lot-tree [^:mut ^Cells nodes ^:mut ^Cells attrs ^I32 host
+                     ^I32 kids ^I32 at]
+  (comment "A shadow root on `host` with `kids` elements, each a text child,")
+  (comment "the element's name text at `at` + 10 i (4 cells), the text's at")
+  (comment "+ 5 (3 cells), every second element two attributes. Answers the")
+  (comment "root.")
+  (let [^I32 sr (new-node nodes (nk-shadow) 0 0)
+        ^:mut ^I32 i 0]
+    (node-put nodes host (nf-shadow) sr)
+    (node-put nodes sr (nf-parent) host)
+    (while (< i kids)
+      (let [^I32 base (+ at (* i 10))
+            ^I32 e (new-node nodes (nk-element) base 4)
+            ^I32 tx (new-node nodes (nk-text) (+ base 5) 3)]
+        (append-child nodes sr e)
+        (append-child nodes e tx)
+        (if (== (- i (* (quot i 2) 2)) 0)
+          (do (add-attr nodes attrs e base 2 (+ base 2) 2)
+              (add-attr nodes attrs e (+ base 4) 1 (+ base 8) 2)))
+        (set i (+ i 1))))
+    (return sr)))
+
+(deftest test-a-tree-comes-back-from-its-memo
+  (let [^Cells nodes (new-cells)
+        ^Cells attrs (new-cells)
+        ^Cells text (new-cells)
+        ^Cells memo (new-cells)
+        ^Cells marks (new-cells)
+        ^Cells n2 (new-cells)
+        ^Cells a2 (new-cells)
+        ^Cells t2 (new-cells)
+        ^I32 doc (new-node nodes (nk-document) 0 0)
+        ^I32 host (new-node nodes (nk-element) 900 4)
+        ^:mut ^I32 i 0]
+    (lot-text text 1200)
+    (append-child nodes doc host)
+    (let [^I32 first (node-count nodes)
+          ^I32 sr (lot-tree nodes attrs host 5 100)
+          ^I32 past (node-count nodes)]
+      (assert-eq sr first "the shadow root is the tree's first node")
+      (cells-push marks host)
+      (cells-push marks first)
+      (cells-push marks past)
+      (assert-eq (lz-memo-put memo nodes attrs text marks) 1 "one host in the memo")
+      (assert-eq (lo-memo-hosts memo) 1 "and the memo says so")
+      (assert-eq (lz-memo-check memo nodes attrs text marks) 0 "the memo is the tree")
+      (comment "Materialised after records of other trees: 3 nodes, an")
+      (comment "attribute record, 40 text cells already there.")
+      (new-node n2 (nk-document) 0 0)
+      (new-node n2 (nk-element) 0 0)
+      (new-node n2 (nk-element) 0 0)
+      (add-attr n2 a2 1 0 1 0 1)
+      (lot-text t2 40)
+      (let [^I32 got (lz-memo-get memo 0 n2 a2 t2)
+            ^I32 d (- got first)]
+        (assert-eq got 3 "the tree lands after the nodes there")
+        (assert-eq (node-count n2) (+ 3 (- past first)) "every node comes back")
+        (assert-eq (node-at n2 got (nf-parent)) host "the root's parent is still the host")
+        (assert-eq (node-at n2 got (nf-kind)) (nk-shadow) "the root is a shadow root")
+        (set i first)
+        (while (< i past)
+          (let [^I32 j (+ i d)
+                ^I32 kind (node-at nodes i (nf-kind))]
+            (assert-eq (node-at n2 j (nf-kind)) kind "each node's kind")
+            (if (>= (node-at nodes i (nf-parent)) first)
+              (assert-eq (node-at n2 j (nf-parent)) (+ (node-at nodes i (nf-parent)) d) "each parent"))
+            (if (>= (node-at nodes i (nf-next)) 0)
+              (assert-eq (node-at n2 j (nf-next)) (+ (node-at nodes i (nf-next)) d) "each next sibling"))
+            (if (>= (node-at nodes i (nf-prev)) 0)
+              (assert-eq (node-at n2 j (nf-prev)) (+ (node-at nodes i (nf-prev)) d) "each previous sibling"))
+            (if (and (!= kind (nk-text)) (>= (node-at nodes i (nf-first)) 0))
+              (assert-eq (node-at n2 j (nf-first)) (+ (node-at nodes i (nf-first)) d) "each first child"))
+            (if (and (!= kind (nk-text)) (>= (node-at nodes i (nf-last)) 0))
+              (assert-eq (node-at n2 j (nf-last)) (+ (node-at nodes i (nf-last)) d) "each last child"))
+            (if (or (== kind (nk-element)) (== kind (nk-text)))
+              (let [^I32 span (node-at nodes i (nf-span))
+                    ^:mut ^I32 c 0]
+                (assert-eq (node-at n2 j (nf-span)) span "each span's length")
+                (while (< c span)
+                  (do (assert-eq (cells-at t2 (+ (node-at n2 j (nf-start)) c))
+                                 (cells-at text (+ (node-at nodes i (nf-start)) c))
+                                 "each span's text")
+                      (set c (+ c 1))))))
+            (if (== kind (nk-element))
+              (let [^:mut ^I32 a (node-at nodes i (nf-attrs))
+                    ^:mut ^I32 b (node-at n2 j (nf-attrs))
+                    ^:mut ^I32 count 0]
+                (while (>= a 0)
+                  (do (assert-that (>= b 0) "an attribute for every one")
+                      (assert-eq (cells-at t2 (attr-at a2 b (af-name)))
+                                 (cells-at text (attr-at attrs a (af-name))) "its name")
+                      (assert-eq (cells-at t2 (+ (attr-at a2 b (af-value)) 1))
+                                 (cells-at text (+ (attr-at attrs a (af-value)) 1)) "its value")
+                      (assert-eq (attr-at a2 b (af-value-span)) (attr-at attrs a (af-value-span)) "its value's length")
+                      (set a (attr-at attrs a (af-next)))
+                      (set b (attr-at a2 b (af-next)))
+                      (set count (+ count 1))))
+                (assert-that (< b 0) "and no more")))
+            (set i (+ i 1))))
+        (comment "The records that were there are untouched.")
+        (assert-eq (cells-at t2 39) (+ (* 39 7) 3) "the old text")
+        (assert-eq (attr-at a2 0 (af-name-span)) 1 "the old attribute")))))
+
+(deftest test-the-cut-keeps-the-outer-rows
+  (let [^Cells dense (new-cells)
+        ^Cells style (new-cells)
+        ^Cells index (new-cells)
+        ^Cells keep (new-cells)
+        ^Cells bm (new-cells)
+        ^Cells disp (new-cells)
+        ^Cells cwm (new-cells)
+        ^Cells slotof (new-cells)
+        ^Cells sizes (new-cells)
+        ^I32 s (sv-stride)
+        ^:mut ^I32 el 0
+        ^:mut ^I32 r 0]
+    (comment "Twenty elements of four rows; elements in fives share a run")
+    (comment "(the element cell apart), so later ones share earlier blocks and")
+    (comment "the last ten make blocks of their own too.")
+    (while (< el 20)
+      (let [^:mut ^I32 p 0]
+        (while (< p 4)
+          (do (sv-add dense el p 2 1 (quot el 5) (+ p 10) -1 (quot el 5))
+              (set p (+ p 1))))
+        (set el (+ el 1))))
+    (sv-pack dense style index)
+    (assert-eq (sv-packed style) 1 "packed")
+    (set r 0)
+    (while (< r 40)
+      (let [^:mut ^I32 f 0]
+        (while (< f s)
+          (do (cells-push keep (sv-at style r f))
+              (set f (+ f 1))))
+        (set r (+ r 1))))
+    (comment "The unit: elements 10.. (nodes 10..), rows 40..80.")
+    (cells-push bm 1)
+    (cells-push bm 99)
+    (cells-push bm 10)
+    (cells-push bm 20)
+    (cells-push bm 40)
+    (cells-push bm 80)
+    (cells-fill disp (* 20 (dp-size)) 5)
+    (cells-fill cwm 40 1)
+    (cells-fill slotof 20 -1)
+    (cells-fill sizes 20 16)
+    (let [^I32 before (cells-len style)
+          ^I32 freed (lz-cut-dead bm style index disp cwm slotof sizes)]
+      (assert-that (> freed 0) "the cut gave cells back")
+      (assert-that (< (cells-len style) before) "the style arena is smaller")
+      (assert-eq (sv-count style) 40 "forty rows left")
+      (set r 0)
+      (while (< r 40)
+        (let [^:mut ^I32 f2 0]
+          (while (< f2 s)
+            (do (assert-eq (sv-at style r f2) (cells-at keep (+ (* r s) f2)) "every kept row's fields")
+                (set f2 (+ f2 1))))
+          (let [^I32 fel (sv-at style r 0)
+                ^I32 fprop (sv-at style r 1)]
+            (assert-eq (sv-find style index fel fprop 2 1) r
+                       "found at its row through the new index"))
+          (set r (+ r 1))))
+      (assert-eq (sv-find style index 12 1 2 1) -1 "a unit's row is gone")
+      (assert-eq (cells-len disp) (* 10 (dp-size)) "the display table cut at the unit's node")
+      (assert-eq (cells-len cwm) 20 "the writing-mode table too")
+      (assert-eq (cells-len slotof) 10 "the slot table too")
+      (assert-eq (cells-len sizes) 10 "and the font sizes"))))

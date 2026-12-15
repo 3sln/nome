@@ -4363,6 +4363,22 @@ pub fn gn_generate(mut style: &mut crate::port::Cells, mut index: &mut crate::po
     }
     return cw_el_count(cel);
 }
+pub fn gn_hsum_bounds_kind() -> i32 {
+    return 4;
+}
+pub(crate) fn gn_hsum_bounds(mut hsum: &mut crate::port::Cells, bounds: &mut crate::port::Cells, nb: i32, nodes_end: i32, rows_end: i32) -> i32 {
+    crate::port::cells_push(hsum, gn_hsum_bounds_kind());
+    crate::port::cells_push(hsum, crate::port::cells_len(bounds) + 3);
+    crate::port::cells_push(hsum, nb + 1);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(bounds) {
+        crate::port::cells_push(hsum, crate::port::cells_at(bounds, i));
+        i += 1;
+    }
+    crate::port::cells_push(hsum, nodes_end);
+    crate::port::cells_push(hsum, rows_end);
+    return nb + 1;
+}
 pub fn gn_generate_at(mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cpp: &mut crate::port::Cells, cor: &mut crate::port::Cells, cwm: &mut crate::port::Cells, t: &[u8], mut rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut gcx: &mut crate::port::Cells, cpg: &mut crate::port::Cells, mark: i32, check: i32, mut hsum: &mut crate::port::Cells) -> i32 {
     // `gn-generate` for the lazy render: `mark` its node mark (the node
     // count for none), `hsum` the host summaries (the section on host
@@ -4404,6 +4420,7 @@ pub fn gn_generate_at(mut style: &mut crate::port::Cells, mut index: &mut crate:
     let qt: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let qruns: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let bfrom: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut paged: i32 = 0;
     let mut made_notes: i32 = 0;
     cw_pseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pb, ps_before());
@@ -4449,13 +4466,21 @@ pub fn gn_generate_at(mut style: &mut crate::port::Cells, mut index: &mut crate:
             }
         }
     }
-    // 3. BLOCK BY BLOCK.
+    // 3. BLOCK BY BLOCK, each block's first node and first
+    // style row noted in `bounds` (BG2b-4a, D1694).
     gn_block_starts(bfrom, gb, cel);
     let mut k: i32 = 0;
     while k <= nb {
         let from: i32 = crate::port::cells_at(bfrom, k);
         let to: i32 = crate::port::cells_at(bfrom, k + 1);
         let wraps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if k == 0 {
+            crate::port::cells_push(bounds, -1);
+        } else {
+            crate::port::cells_push(bounds, crate::port::cells_at(gb, 1 + k));
+        }
+        crate::port::cells_push(bounds, node_count(nodes));
+        crate::port::cells_push(bounds, sv_count(style));
         crate::port::cells_drop(scratch, 0);
         gn_base_walk(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, scratch, cnm, cno, cx, gcx, ftree, wraps, gb, hsum, 1, from, to, only);
         if drows > 0 {
@@ -4480,6 +4505,7 @@ pub fn gn_generate_at(mut style: &mut crate::port::Cells, mut index: &mut crate:
         gn_check_quotes(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dcx, gcx, rk, erow, brow, arow, flags, qruns, drows, hsum);
     }
     gn_hsum_quotes(hsum, qruns);
+    gn_hsum_bounds(hsum, bounds, nb, node_count(nodes), sv_count(style));
     if made_notes > 0 {
         crate::port::cells_drop(rows, 0);
     }

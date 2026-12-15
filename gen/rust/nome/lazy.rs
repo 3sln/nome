@@ -603,7 +603,7 @@ pub(crate) fn lz_own(mut owner: &mut crate::port::Cells, nodes: &mut crate::port
     }
     return count;
 }
-pub(crate) fn lz_container(kind: i32) -> i32 {
+pub fn lz_container(kind: i32) -> i32 {
     // Does a node of this kind hold children in `nf-first`/`nf-last`
     // (a doctype and a processing instruction hold text there)?
     if (kind == nk_element()) || (kind == nk_document()) {
@@ -614,11 +614,54 @@ pub(crate) fn lz_container(kind: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn lz_renum(newid: &mut crate::port::Cells, v: i32) -> i32 {
+pub fn lz_renum(newid: &mut crate::port::Cells, v: i32) -> i32 {
     if v < 0 {
         return v;
     }
     return crate::port::cells_at(newid, v);
+}
+pub fn lz_renumber_nodes(mut nodes: &mut crate::port::Cells, newid: &mut crate::port::Cells) -> i32 {
+    // The node arena rewritten from a copy by `newid` (a permutation:
+    // node i becomes node `newid` i), every link field renumbered by
+    // kind -- parent, siblings, flat parent, a container's first and
+    // last child, an element's shadow root. `lz-mark`'s and
+    // `nome.lazyorder`'s. Answers how many nodes.
+    let old: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stride: i32 = node_stride();
+    let total: i32 = crate::port::cells_len(nodes);
+    let n: i32 = node_count(nodes);
+    let mut c: i32 = 0;
+    let mut i: i32 = 0;
+    while c < total {
+        crate::port::cells_push(old, crate::port::cells_at(nodes, c));
+        c += 1;
+    }
+    while i < n {
+        let from: i32 = i * stride;
+        let to: i32 = crate::port::cells_at(newid, i) * stride;
+        let kind: i32 = crate::port::cells_at(old, from);
+        let mut f: i32 = 0;
+        while f < stride {
+            let mut v: i32 = crate::port::cells_at(old, from + f);
+            if (f == nf_parent()) || ((f == nf_next()) || ((f == nf_prev()) || (f == nf_flat_parent()))) {
+                v = lz_renum(newid, v);
+            }
+            if (f == nf_first()) || (f == nf_last()) {
+                if lz_container(kind) == 1 {
+                    v = lz_renum(newid, v);
+                }
+            }
+            if f == nf_shadow() {
+                if kind == nk_element() {
+                    v = lz_renum(newid, v);
+                }
+            }
+            crate::port::cells_set(nodes, to + f, v);
+            f += 1;
+        }
+        i += 1;
+    }
+    return n;
 }
 pub fn lz_mark(mut nodes: &mut crate::port::Cells, mut xr: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut marks: &mut crate::port::Cells) -> i32 {
     // Every candidate host's shadow tree renumbered to the end of the
@@ -694,40 +737,7 @@ pub fn lz_mark(mut nodes: &mut crate::port::Cells, mut xr: &mut crate::port::Cel
         i += 1;
     }
     // THE ARENA REWRITTEN from a copy, every link renumbered.
-    let old: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let stride: i32 = node_stride();
-    let total: i32 = crate::port::cells_len(nodes);
-    let mut c: i32 = 0;
-    while c < total {
-        crate::port::cells_push(old, crate::port::cells_at(nodes, c));
-        c += 1;
-    }
-    i = 0;
-    while i < n {
-        let from: i32 = i * stride;
-        let to: i32 = crate::port::cells_at(newid, i) * stride;
-        let kind: i32 = crate::port::cells_at(old, from);
-        let mut f: i32 = 0;
-        while f < stride {
-            let mut v: i32 = crate::port::cells_at(old, from + f);
-            if (f == nf_parent()) || ((f == nf_next()) || ((f == nf_prev()) || (f == nf_flat_parent()))) {
-                v = lz_renum(newid, v);
-            }
-            if (f == nf_first()) || (f == nf_last()) {
-                if lz_container(kind) == 1 {
-                    v = lz_renum(newid, v);
-                }
-            }
-            if f == nf_shadow() {
-                if kind == nk_element() {
-                    v = lz_renum(newid, v);
-                }
-            }
-            crate::port::cells_set(nodes, to + f, v);
-            f += 1;
-        }
-        i += 1;
-    }
+    lz_renumber_nodes(nodes, newid);
     i = 0;
     while i < crate::port::cells_len(xr) {
         crate::port::cells_set(xr, i, lz_renum(newid, crate::port::cells_at(xr, i)));

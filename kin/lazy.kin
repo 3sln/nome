@@ -600,7 +600,7 @@
                       (set c (node-at nodes c (nf-next))))))))))
     (return count)))
 
-(defn ^I32 lz-container [^I32 kind]
+(defn ^:pub ^I32 lz-container [^I32 kind]
   (comment "Does a node of this kind hold children in `nf-first`/`nf-last`")
   (comment "(a doctype and a processing instruction hold text there)?")
   (if (or (== kind (nk-element)) (== kind (nk-document)))
@@ -609,10 +609,47 @@
     (return 1))
   (return 0))
 
-(defn ^I32 lz-renum [^Cells newid ^I32 v]
+(defn ^:pub ^I32 lz-renum [^Cells newid ^I32 v]
   (if (< v 0)
     (return v))
   (return (cells-at newid v)))
+
+(defn ^:pub ^I32 lz-renumber-nodes [^:mut ^Cells nodes ^Cells newid]
+  (comment "The node arena rewritten from a copy by `newid` (a permutation:")
+  (comment "node i becomes node `newid` i), every link field renumbered by")
+  (comment "kind -- parent, siblings, flat parent, a container's first and")
+  (comment "last child, an element's shadow root. `lz-mark`'s and")
+  (comment "`nome.lazyorder`'s. Answers how many nodes.")
+  (let [^Cells old (new-cells)
+        ^I32 stride (node-stride)
+        ^I32 total (cells-len nodes)
+        ^I32 n (node-count nodes)
+        ^:mut ^I32 c 0
+        ^:mut ^I32 i 0]
+    (while (< c total)
+      (do (cells-push old (cells-at nodes c))
+          (set c (+ c 1))))
+    (while (< i n)
+      (let [^I32 from (* i stride)
+            ^I32 to (* (cells-at newid i) stride)
+            ^I32 kind (cells-at old from)
+            ^:mut ^I32 f 0]
+        (while (< f stride)
+          (let [^:mut ^I32 v (cells-at old (+ from f))]
+            (if (or (== f (nf-parent))
+                    (or (== f (nf-next))
+                        (or (== f (nf-prev)) (== f (nf-flat-parent)))))
+              (set v (lz-renum newid v)))
+            (if (or (== f (nf-first)) (== f (nf-last)))
+              (if (== (lz-container kind) 1)
+                (set v (lz-renum newid v))))
+            (if (== f (nf-shadow))
+              (if (== kind (nk-element))
+                (set v (lz-renum newid v))))
+            (cells-set nodes (+ to f) v)
+            (set f (+ f 1))))
+        (set i (+ i 1))))
+    (return n)))
 
 (defn ^:pub ^I32 lz-mark [^:mut ^Cells nodes ^:mut ^Cells xr ^Cells attrs
                           ^Cells text ^:mut ^Cells marks]
@@ -677,34 +714,7 @@
                   (cells-set start o2 (+ (cells-at start o2) 1))))
             (set i (+ i 1)))))
       (comment "THE ARENA REWRITTEN from a copy, every link renumbered.")
-      (let [^Cells old (new-cells)
-            ^I32 stride (node-stride)
-            ^I32 total (cells-len nodes)
-            ^:mut ^I32 c 0]
-        (while (< c total)
-          (do (cells-push old (cells-at nodes c))
-              (set c (+ c 1))))
-        (set i 0)
-        (while (< i n)
-          (let [^I32 from (* i stride)
-                ^I32 to (* (cells-at newid i) stride)
-                ^I32 kind (cells-at old from)
-                ^:mut ^I32 f 0]
-            (while (< f stride)
-              (let [^:mut ^I32 v (cells-at old (+ from f))]
-                (if (or (== f (nf-parent))
-                        (or (== f (nf-next))
-                            (or (== f (nf-prev)) (== f (nf-flat-parent)))))
-                  (set v (lz-renum newid v)))
-                (if (or (== f (nf-first)) (== f (nf-last)))
-                  (if (== (lz-container kind) 1)
-                    (set v (lz-renum newid v))))
-                (if (== f (nf-shadow))
-                  (if (== kind (nk-element))
-                    (set v (lz-renum newid v))))
-                (cells-set nodes (+ to f) v)
-                (set f (+ f 1))))
-            (set i (+ i 1)))))
+      (lz-renumber-nodes nodes newid)
       (set i 0)
       (while (< i (cells-len xr))
         (do (cells-set xr i (lz-renum newid (cells-at xr i)))

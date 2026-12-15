@@ -646,15 +646,58 @@ tree made must be numbered after everything that outlives it.
   time (BG2b-4) and a round may skip a host whose entry state is unchanged
   (BG2c). A `target-counter()` outside a host naming an element inside it
   reads that element's counter row, which today's resolution still has.
-* **What is not yet a suffix (BG2b-4).** The computed-text rows, the display
-  arena and `pgen` are indexed by node, so a host's are a block where its tree
-  is (`lz-mark`), followed by the generated nodes'; the nodes, cascade rows
-  and generated records of a host are three blocks (its tree above the node
-  mark, its style rows after every outer element's, its generated records
-  after every outer element's generated records), not one suffix -- a window
-  materialised after the outer content makes them one; the multicol and
-  `order` fix-ups (`lo-wrap-multicol`) run after the host loop.
-* **Windows (not yet, BG2b-4).** Layout reaching a held host materialises its
+* **Every arena in unit order (BG2b-4a, D1694).** A UNIT is a held host (the
+  box mark's): its shadow tree and every host nested in it, the generated
+  content of its block, its light children's style rows and boxes. Once the
+  box tree's inputs are made the lazy render renumbers (`nome.lazyorder`'s
+  `lz-block-order`) so that each unit's records are one block after every
+  outer record and every earlier unit's, units in order, in every
+  node-numbered arena: the node arena -- [outer nodes][outer generated
+  nodes][unit 1's tree, unit 1's generated nodes][unit 2's ...] -- the style
+  arena's rows (a unit's cascade rows, then its generated rows), and every
+  table that names a node: the expansion record, the node marks, the slot
+  table, the element list's node table, the writing-mode table, `pgen`, the
+  generated image nodes, the resolved counters' per-node rows and
+  counter-style scopes, the display table, the host's own maps by element;
+  the computed-text table and the pseudo-elements' arenas are refilled in the
+  new order. A unit's light children keep their numbers (they are parsed with
+  the document; only their rows and boxes are the unit's). The fix-ups after
+  the box walk (a multi-column container's anonymous block and column sets)
+  are put back in their owners' blocks (`lz-box-block-order`, through
+  `bt-permute`, which keeps every rank), so the box and child arenas are in
+  unit order too. The BLOCK MARKS (five cells a unit: host, nodes, style rows)
+  say where each block starts. Three tables are packed -- an index a row or a
+  node, then shared blocks (the style arena, D1624; the computed-text and
+  used-length tables, D1616/D1617) -- so there a unit is a suffix of the
+  index and a suffix of the blocks, each block first used in unit order, not
+  one suffix of the arena. Not reordered, and so not cuttable: a unit holding
+  an SVG element (its inline pictures were built over node numbers), a
+  document whose container queries were measured (the measurements are by
+  node). Numbers carry no order (D1660, D1667), so the bytes cannot change;
+  `bb bglazy` reads every arena's unit blocks off its contents -- each
+  parsed node's unit off the tree, each generated record's off its origin
+  element -- and checks the block marks against them.
+* **The memo (BG2b-4a, D1694).** The expansion answer is no longer only the
+  tree in the node arena: each candidate host's shadow tree, as the node mark
+  left it, is copied into a store of its own (`lz-memo-put`: node rows with
+  every link relative to the tree, then its attribute records, then the text
+  every span names), from which `lz-memo-get` materialises it anywhere,
+  numbered from where it lands. One arena of cells, kept in memory (the
+  owner's default, 2026-12-10) and spillable as bytes through the embedder's
+  spill port; a cut does not touch it. `bb bglazy` materialises every host's
+  tree from its memo and compares it with the tree, node for node.
+* **The cut (BG2b-4a, D1695).** Unit k and every unit after it are given back
+  by cutting each arena at unit k's mark. The rounds hold every box until they
+  settle, and emission reads the nodes, boxes, child runs, computed text and
+  `pgen` through its last pass (the outline's bookmarks and the link targets
+  walk every box, `ef-file-early`), so the cut made today is of the arenas
+  emission never reads, at emission's start, after the paint inputs and every
+  computed-value read (`lz-cut-dead`: the style arena and its index, the
+  display, writing-mode and slot tables, each node's font size), and only
+  when the attempt is the last -- no face pending, or nothing emission draws
+  that could ask for one. The PDF is unchanged (`bb bglazy` renders every case
+  with the cut). It lowers no peak: the peak is the projection rounds'.
+* **Windows (not yet, BG2b-4b).** Layout reaching a held host materialises its
   shadow tree a page window at a time (its top-level children
   that fill the window): the nodes appended above the node mark, cascaded with
   the host's computed style as their inheritance parent, its own sheets and the

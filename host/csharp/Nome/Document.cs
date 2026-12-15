@@ -44,6 +44,15 @@ public sealed class Document {
     /// <summary>The lazy render's box mark (BG2b-3, D1678): `LzBoxTree` built
     /// every held host's boxes above it, `BtMarkStride` cells a host.</summary>
     internal readonly Nome.Port.Cells BoxMarks = Nome.Port.NewCells();
+    /// <summary>The lazy render's host summaries (BG2c, D1683) and block
+    /// marks (BG2b-4a, D1694): `LzBlockOrder` put each held host's nodes and
+    /// style rows in one block after every outer one, five cells a unit;
+    /// blockOrdered says it ran for this generation's records.</summary>
+    internal readonly Nome.Port.Cells HostSums = Nome.Port.NewCells();
+    internal readonly Nome.Port.Cells BlockMarks = Nome.Port.NewCells();
+    private bool blockOrdered;
+    /// <summary>The lazy render's memo (D1694): `LzMemoPut`'s store.</summary>
+    internal readonly Nome.Port.Cells Memo = Nome.Port.NewCells();
 
     private readonly bool quirks;
 
@@ -716,6 +725,9 @@ public sealed class Document {
         }
         Nome.Port.Cells d = Display(e);
         Nome.Port.Cells g = Generated(e);
+        if (LazyMark >= 0 && Nome.Port.CellsLen(Xr) > 0) {
+            BlockOrder();
+        }
         boxes = Nome.Port.NewCells();
         boxKids = Nome.Port.NewCells();
         if (LazyMark >= 0 && Nome.Port.CellsLen(Xr) > 0) {
@@ -733,8 +745,84 @@ public sealed class Document {
         Used();
         Nome.Layoutfill.LoWrapMulticol(boxes, boxKids, utText, utRows, utSizes, utLens,
             Cfg.RootFontSize, Nome.Port.NewCells());
+        if (LazyMark >= 0 && Nome.Port.CellsLen(BoxMarks) > 0) {
+            // D1694: the fix-ups' boxes put back in their owners' blocks.
+            boxRoot = Nome.Lazyorder.LzBoxBlockOrder(boxes, boxKids, BoxMarks, boxRoot);
+        }
         boxBuilt = true;
         return boxRoot;
+    }
+
+    /// <summary>BG2b-4a (D1694): each held host's records one block after
+    /// every outer one (`LzBlockOrder`): the node arena, the style arena and
+    /// every table naming a node. The maps this host keeps by node are moved
+    /// by kin's permutation; the computed-text table and the pseudo-elements'
+    /// arenas are dropped and refilled in the new order.</summary>
+    private void BlockOrder() {
+        if (blockOrdered || Nome.Port.CellsLen(HostSums) == 0) {
+            return;
+        }
+        blockOrdered = true;
+        Used();
+        int mark = LazyMark;
+        var newid = Nome.Port.NewCells();
+        int next = Nome.Lazyorder.LzBlockOrder(Nodes, Xr, LazyMarks, BlockMarks, SlotOf,
+            Style, StyleIndex, cw[0], cw[6], pgen, pimg, gcx, disp, Attrs, Text,
+            utText, utRows, HostSums, cq, mark, newid);
+        if (next < 0) {
+            return;
+        }
+        LazyMark = next;
+        int n = Nome.Port.CellsLen(newid);
+        System.Func<int, int> moved = el => el < mark || el >= n ? el : Nome.Port.CellsAt(newid, el);
+        Remap(images, moved);
+        Remap(imgDensity, moved);
+        Remap(objects, moved);
+        RemapKeyed(cssImages, moved);
+        RemapKeyed(cssDensity, moved);
+        pstyle.Clear();
+        Nome.Port.BytesDrop(utb, 0);
+        utText = new byte[0];
+        Nome.Port.CellsDrop(utRows, 0);
+        Nome.Port.CellsDrop(utSeen, 0);
+        Nome.Port.CellsDrop(utSizes, 0);
+        Nome.Port.CellsDrop(utLens, 0);
+        foreach (var c in utShare) {
+            Nome.Port.CellsDrop(c, 0);
+        }
+    }
+
+    private static void Remap<V>(System.Collections.Generic.Dictionary<int, V> m, System.Func<int, int> moved) {
+        var back = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<int, V>>();
+        foreach (var kv in new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<int, V>>(m)) {
+            int to = moved(kv.Key);
+            if (to != kv.Key) {
+                m.Remove(kv.Key);
+                back.Add(new System.Collections.Generic.KeyValuePair<int, V>(to, kv.Value));
+            }
+        }
+        foreach (var kv in back) {
+            m[kv.Key] = kv.Value;
+        }
+    }
+
+    private static void RemapKeyed<V>(System.Collections.Generic.Dictionary<string, V> m, System.Func<int, int> moved) {
+        var back = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, V>>();
+        foreach (var kv in new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, V>>(m)) {
+            string[] f = kv.Key.Split(':');
+            int el = int.Parse(f[0], System.Globalization.CultureInfo.InvariantCulture);
+            int to = moved(el);
+            if (to != el) {
+                m.Remove(kv.Key);
+                back.Add(new System.Collections.Generic.KeyValuePair<string, V>(Key(to,
+                    int.Parse(f[1], System.Globalization.CultureInfo.InvariantCulture),
+                    int.Parse(f[2], System.Globalization.CultureInfo.InvariantCulture),
+                    int.Parse(f[3], System.Globalization.CultureInfo.InvariantCulture)), kv.Value));
+            }
+        }
+        foreach (var kv in back) {
+            m[kv.Key] = kv.Value;
+        }
     }
 
     /// <summary>Fills the two arenas `rd-run` reads -- `nome.adjoin`'s facts and
@@ -1029,6 +1117,15 @@ public sealed class Document {
             Nome.Port.Cells own = Nome.Port.NewCells();
             Nome.Pdfjob.JbWithProfiles(job, profiles, own);
             job = own;
+        }
+        if (LazyMark >= 0 && Nome.Port.CellsLen(BlockMarks) > 0 && (PendingFaces() == 0
+                || Nome.Emitfile.EfSvgRequest(ImageTable(), CssImageTable()) == 0)) {
+            // THE CUT (BG2b-4a, D1695): every held host's records given back
+            // from the arenas emission does not read. Only when this attempt
+            // is the last: no face is pending, or nothing emission draws can
+            // ask for one (an SVG picture's text).
+            Nome.Lazyorder.LzCutDead(BlockMarks, Style, StyleIndex, disp ?? Nome.Port.NewCells(),
+                cw[6], SlotOf, utSizes);
         }
         return p.EmitFile(paint, pictures, bgBase, FaceBlobs(), boxes, Nodes, Attrs, Text, utText, utRows,
             System.Text.Encoding.UTF8.GetBytes(BaseURL()), LinkRows, output, LimitCounters, cw[8], job,
@@ -1689,7 +1786,8 @@ public sealed class Document {
         Nome.Generated.GnGenerateAt(Style, StyleIndex, Nodes, Cnames, Ctext, cdt,
             cw[3], cw[4], cw[0], cw[1], cw[2], cw[5], cw[7], cw[6], utText, utRows,
             Attrs, CssImageTable(), Text, outp, pimg, gcx, cw[8] ?? Nome.Port.NewCells(),
-            mark, 0, Nome.Port.NewCells());
+            mark, 0, HostSums);
+        blockOrdered = false;
         var keys = Nome.Port.NewCells();
         for (int i=0,n=Nome.Generated.GnImageKeys(Nodes,Text,pimg,keys); i<n; i++) {
             int a=i*Nome.Generated.GnImageKeyStride(), node=Nome.Port.CellsAt(keys,a);

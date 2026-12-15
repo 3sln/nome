@@ -38,6 +38,15 @@ public final class Document {
     /// The lazy render's box mark (BG2b-3, D1678): `Lazy.lzBoxTree` built
     /// every held host's boxes above it, `Boxtree.btMarkStride` cells a host.
     final Port.Cells boxMarks = Port.newCells();
+    /// The lazy render's host summaries (BG2c, D1683) and block marks
+    /// (BG2b-4a, D1694): `Lazyorder.lzBlockOrder` put each held host's nodes
+    /// and style rows in one block after every outer one, five cells a unit;
+    /// blockOrdered says it ran for this generation's records.
+    final Port.Cells hostSums = Port.newCells();
+    final Port.Cells blockMarks = Port.newCells();
+    boolean blockOrdered = false;
+    /// The lazy render's memo (D1694): `Lazyorder.lzMemoPut`'s store.
+    final Port.Cells memo = Port.newCells();
 
     private final boolean quirks;
     /** See `deferred`. Per RESOLVE call and not per document. */
@@ -621,6 +630,9 @@ public final class Document {
         }
         Port.Cells d = display(e);
         Port.Cells g = generated(e);
+        if (lazyMark >= 0 && Port.cellsLen(xr) > 0) {
+            blockOrder();
+        }
         boxes = Port.newCells();
         boxKids = Port.newCells();
         if (lazyMark >= 0 && Port.cellsLen(xr) > 0) {
@@ -638,9 +650,85 @@ public final class Document {
         used();
         Layoutfill.loWrapMulticol(boxes, boxKids, utText, utRows, utSizes, utLens,
             cfg.rootFontSize, Port.newCells());
+        if (lazyMark >= 0 && Port.cellsLen(boxMarks) > 0) {
+            // D1694: the fix-ups' boxes put back in their owners' blocks.
+            boxRoot = Lazyorder.lzBoxBlockOrder(boxes, boxKids, boxMarks, boxRoot);
+        }
         boxBuilt = true;
         return boxRoot;
     }}
+
+    /**
+     * BG2b-4a (D1694): each held host's records one block after every outer
+     * one ({@code Lazyorder.lzBlockOrder}): the node arena, the style arena
+     * and every table naming a node. The maps this host keeps by node are
+     * moved by kin's permutation; the computed-text table and the
+     * pseudo-elements' arenas are dropped and refilled in the new order.
+     */
+    private void blockOrder() {
+        if (blockOrdered || Port.cellsLen(hostSums) == 0) {
+            return;
+        }
+        blockOrdered = true;
+        used();
+        int mark = lazyMark;
+        Port.Cells newid = Port.newCells();
+        int next = Lazyorder.lzBlockOrder(nodes, xr, lazyMarks, blockMarks, slotOf,
+            style, styleIndex, cw[0], cw[6], pgen, pimg, gcx, disp, attrs, text,
+            utText, utRows, hostSums, cq, mark, newid);
+        if (next < 0) {
+            return;
+        }
+        lazyMark = next;
+        int n = Port.cellsLen(newid);
+        java.util.function.IntUnaryOperator moved = el ->
+            el < mark || el >= n ? el : Port.cellsAt(newid, el);
+        remap(images, moved);
+        remap(imgDensity, moved);
+        remap(objects, moved);
+        remapKeyed(cssImages, moved);
+        remapKeyed(cssDensity, moved);
+        pstyle.clear();
+        Port.bytesDrop(utb, 0);
+        utText = new byte[0];
+        Port.cellsDrop(utRows, 0);
+        Port.cellsDrop(utSeen, 0);
+        Port.cellsDrop(utSizes, 0);
+        Port.cellsDrop(utLens, 0);
+        for (Port.Cells c : utShare) {
+            Port.cellsDrop(c, 0);
+        }
+    }
+
+    private static <V> void remap(java.util.Map<Integer, V> m, java.util.function.IntUnaryOperator moved) {
+        java.util.Map<Integer, V> back = new java.util.HashMap<>();
+        java.util.Iterator<java.util.Map.Entry<Integer, V>> it = m.entrySet().iterator();
+        while (it.hasNext()) {
+            java.util.Map.Entry<Integer, V> en = it.next();
+            int to = moved.applyAsInt(en.getKey());
+            if (to != en.getKey()) {
+                back.put(to, en.getValue());
+                it.remove();
+            }
+        }
+        m.putAll(back);
+    }
+
+    private static <V> void remapKeyed(java.util.Map<String, V> m, java.util.function.IntUnaryOperator moved) {
+        java.util.Map<String, V> back = new java.util.HashMap<>();
+        java.util.Iterator<java.util.Map.Entry<String, V>> it = m.entrySet().iterator();
+        while (it.hasNext()) {
+            java.util.Map.Entry<String, V> en = it.next();
+            String[] f = en.getKey().split(":");
+            int el = Integer.parseInt(f[0]);
+            int to = moved.applyAsInt(el);
+            if (to != el) {
+                back.put(key(to, Integer.parseInt(f[1]), Integer.parseInt(f[2]), Integer.parseInt(f[3])), en.getValue());
+                it.remove();
+            }
+        }
+        m.putAll(back);
+    }
 
     /**
      * Fills the two arenas `rd-run` reads -- `nome.adjoin`'s facts and
@@ -945,6 +1033,15 @@ public final class Document {
             Port.Cells own = Port.newCells();
             Pdfjob.jbWithProfiles(job, profiles, own);
             job = own;
+        }
+        if (lazyMark >= 0 && Port.cellsLen(blockMarks) > 0 && (pendingFaces() == 0
+                || Emitfile.efSvgRequest(imageTable(), cssImageTable()) == 0)) {
+            // THE CUT (BG2b-4a, D1695): every held host's records given back
+            // from the arenas emission does not read. Only when this attempt
+            // is the last: no face is pending, or nothing emission draws can
+            // ask for one (an SVG picture's text).
+            Lazyorder.lzCutDead(blockMarks, style, styleIndex, disp == null ? Port.newCells() : disp,
+                cw[6], slotOf, utSizes);
         }
         return p.emitFile(paint, pictures, bgBase, faceBlobs(), boxes, nodes, attrs, text, utText, utRows,
             baseURL().getBytes(java.nio.charset.StandardCharsets.UTF_8), linkRows, out, limitCounters, cw[8], job,
@@ -1333,7 +1430,8 @@ public final class Document {
         Generated.gnGenerateAt(style, styleIndex, nodes, cnames, ctext, cdt,
             cw[3], cw[4], cw[0], cw[1], cw[2], cw[5], cw[7], cw[6], utText, utRows,
             attrs, cssImageTable(), text, out, pimg, gcx, cw[8]==null?Port.newCells():cw[8],
-            mark, 0, Port.newCells());
+            mark, 0, hostSums);
+        blockOrdered = false;
         Port.Cells keys = Port.newCells();
         for (int i=0,n=Generated.gnImageKeys(nodes,text,pimg,keys); i<n; i++) {
             int a=i*Generated.gnImageKeyStride(), node=Port.cellsAt(keys,a);

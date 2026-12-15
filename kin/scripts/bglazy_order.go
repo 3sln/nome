@@ -22,12 +22,14 @@ import (
 	"strings"
 
 	"nome/boxtree"
-	"nome/cascadeloop"
 	"nome/computed"
 	"nome/dom"
 	"nome/expand"
+	"nome/display"
 	"nome/lazy"
+	"nome/lazyorder"
 	"nome/port"
+	"nome/usedtext"
 )
 
 // BoxOrder is the probe's mode, read on every box tree built.
@@ -50,104 +52,19 @@ var (
 	BoxMarkHeld  []string
 	BoxMarkSizes []string
 	BoxMarkFail  []string
-	// BoxMarkCascade (D1679): each candidate host's share of the node arena,
-	// the cascade's element list and the style arena.
-	BoxMarkCascade []string
-	// BoxMarkGenerated (D1683): each candidate host's share of the generated
-	// nodes and generated style rows; HostSumChecked / HostSumDiffer what
-	// `gn-generate-at`'s check compared of the host summaries with the whole
-	// walk and how much differed, HostSumRecords the summaries by kind.
-	BoxMarkGenerated []string
-	HostSumChecked   int32
-	HostSumDiffer    int32
-	HostSumRecords   [4]int
+	// HostSumChecked / HostSumDiffer (D1683): what `gn-generate-at`'s check
+	// compared of the host summaries with the whole walk and how much
+	// differed, HostSumRecords the summaries by kind. (D1679's and D1683's
+	// per-host shares of the element list, the style arena and the generated
+	// records are now `checkUnits`' blocks, read off every arena, D1694.)
+	HostSumChecked int32
+	HostSumDiffer  int32
+	HostSumRecords [4]int
 )
 
-// checkGenerated (D1683, BG2c): every generated node and every generated style
-// row of a candidate host's block comes after every outer one, the hosts'
-// blocks back to back in the element list's order. A generated node's owner is
-// read off the tree, not the generation: up its parents to a node the document
-// had before (a wrapper's element, a split text's element), or, for a detached
-// chain, the element whose slot in `pgen` names the chain's head.
-func checkGenerated(d *Document, genFrom int32, owner func(int32) int32,
-	runs func(string, []int32) map[int32]int, fail func(string, ...interface{})) {
-	nn := dom.NodeCount(d.Nodes)
-	pgen := d.pgen
-	if pgen == nil || genFrom >= nn {
-		return
-	}
-	head := map[int32]int32{}
-	stride, size := boxtree.PgStride(), boxtree.PgSize()
-	for el := int32(0); el*stride < port.CellsLen(pgen) && el < genFrom; el++ {
-		for slot := int32(0); slot < boxtree.PgWrappers(); slot++ {
-			at := el*stride + slot*size + 2
-			if at >= port.CellsLen(pgen) {
-				continue
-			}
-			for c := port.CellsAt(pgen, at) - 1; c >= genFrom && c < nn; c = dom.NodeAt(d.Nodes, c, dom.NfNext()) {
-				head[c] = el
-			}
-		}
-		for slot := int32(0); slot < 3; slot++ {
-			at := el*stride + boxtree.PgWrappers()*size + slot
-			if at < port.CellsLen(pgen) {
-				if w := port.CellsAt(pgen, at) - 1; w >= genFrom {
-					head[w] = el
-				}
-			}
-		}
-	}
-	origin := func(g int32) int32 {
-		for at := g; at >= 0; {
-			if at < genFrom {
-				return at
-			}
-			if el, ok := head[at]; ok {
-				return el
-			}
-			at = dom.NodeAt(d.Nodes, at, dom.NfParent())
-		}
-		return -2
-	}
-	blockOf := func(g int32) int32 {
-		o := origin(g)
-		if o == -2 {
-			return -2
-		}
-		return owner(o)
-	}
-	var gnodes []int32
-	unknown := 0
-	for g := genFrom; g < nn; g++ {
-		b := blockOf(g)
-		if b == -2 {
-			unknown++
-			continue
-		}
-		gnodes = append(gnodes, b)
-	}
-	ns := runs("the generated nodes", gnodes)
-	var grows []int32
-	for r := int32(0); r < computed.SvCount(d.style); r++ {
-		el := computed.SvAt(d.style, r, computed.VfEl())
-		if el < genFrom || el >= nn {
-			continue
-		}
-		if b := blockOf(el); b != -2 {
-			grows = append(grows, b)
-		}
-	}
-	rs := runs("the generated style rows", grows)
-	lm := d.lazyMarks
-	for i := int32(0); i+2 < port.CellsLen(lm); i += 3 {
-		h := port.CellsAt(lm, i)
-		if owner(h) >= 0 {
-			continue
-		}
-		BoxMarkGenerated = append(BoxMarkGenerated, fmt.Sprintf("%s generated nodes %d of %d, generated style rows %d of %d (%d unowned)",
-			d.TagName(h), ns[h], len(gnodes), rs[h], len(grows), unknown))
-	}
-	// THE SUMMARIES: the check's tally, and the records by kind.
+// tallySummaries (D1683): what `gn-generate-at`'s check compared of the host
+// summaries with the whole walk, and the records by kind.
+func tallySummaries(d *Document, fail func(string, ...interface{})) {
 	if hs := d.hostSums; hs != nil && port.CellsLen(hs) >= 2 {
 		HostSumChecked += port.CellsAt(hs, 0)
 		HostSumDiffer += port.CellsAt(hs, 1)
@@ -162,96 +79,452 @@ func checkGenerated(d *Document, genFrom int32, owner func(int32) int32,
 	}
 }
 
-// checkCascadeMarks (D1679): each candidate host's flat descendants -- the
-// elements under it through shadow roots and light children -- are one block of
-// the cascade's element list after every outer element, and their style rows one
-// block after every outer element's (generated content's rows, made later,
-// follow). Read off the element list and the style arena, against owners walked
-// up the tree.
-func checkCascadeMarks(d *Document, fail func(string, ...interface{})) {
-	lm := d.lazyMarks
-	if lm == nil || port.CellsLen(lm) == 0 || d.cw[0] == nil {
+// THE BLOCK ORDER (D1694, BG2b-4a): `blockOrderProbe` notes, just before
+// `lz-block-order`, which nodes generation made (every node from the count
+// generation began at), and, just after, where the permutation put them; the
+// check reads every arena's unit blocks off its contents, not off the marks.
+var (
+	unitGenerated map[int32]bool // the generated nodes, in the new numbering
+	unitGenFrom   int32          // the node count generation began at (old numbering)
+	// UnitLines (D1694): each held host's share of every arena, for the gate's
+	// report; UnitOrdered how many renders the block order reached.
+	UnitLines   []string
+	UnitOrdered int
+	// MemoTrees / MemoDiffer / MemoCells (D1694): the memos checked against
+	// the trees they were taken from, the cells that differed, their size.
+	// CutRenders / CutCells (D1695): the renders whose units were cut at
+	// emission's start, and the cells it gave back.
+	CutRenders int
+	CutCells   int
+	MemoTrees  int
+	MemoDiffer int
+	MemoCells  int
+)
+
+// noteMemo (D1694): every memo, taken right after the node mark, is the tree:
+// each host's materialised from it into empty arenas equals the one the mark
+// left, node for node, span for span, attribute for attribute.
+func noteMemo(d *Document) {
+	if d.memo == nil {
 		return
 	}
-	cand := map[int32]bool{}
-	byRoot := map[int32]int32{}
-	genFrom := int32(0)
-	for i := int32(0); i+2 < port.CellsLen(lm); i += 3 {
-		h := port.CellsAt(lm, i)
-		if past := port.CellsAt(lm, i+2); past > genFrom {
-			genFrom = past
+	MemoTrees += int(lazyorder.LoMemoHosts(d.memo))
+	MemoDiffer += int(lazyorder.LzMemoCheck(d.memo, d.Nodes, d.Attrs, d.Text, d.lazyMarks))
+	MemoCells += int(port.CellsLen(d.memo))
+}
+
+func noteBlockOrder(d *Document, newid *port.Cells, mark int32) {
+	if newid == nil {
+		unitGenFrom = -1
+		if b := lazyorder.LoBoundsAt(d.hostSums); b >= 0 {
+			unitGenFrom = port.CellsAt(d.hostSums, b+2)
 		}
-		cand[h] = true
-		if sh := dom.NodeAt(d.Nodes, h, dom.NfShadow()); sh >= 0 {
-			byRoot[sh] = h
-		}
+		unitGenerated = nil
+		return
+	}
+	unitGenerated = map[int32]bool{}
+	if unitGenFrom < 0 {
+		return
 	}
 	nn := dom.NodeCount(d.Nodes)
-	owner := func(n int32) int32 {
-		got := int32(-1)
-		for at := n; at >= 0 && at < nn; {
-			up := dom.NodeAt(d.Nodes, at, dom.NfParent())
-			if h, ok := byRoot[at]; ok && up < 0 {
-				up = h
+	for i := unitGenFrom; i < nn; i++ {
+		to := i
+		if port.CellsLen(newid) > 0 {
+			to = port.CellsAt(newid, i)
+		}
+		unitGenerated[to] = true
+	}
+}
+
+// checkUnits (D1694): the units are the held hosts (the box mark's, in its
+// order) and the block marks must name the same hosts in the same order. Each
+// node's unit is read off the tree -- a parsed node's is the held host whose
+// shadow tree it is in (a light child is an outer node: parsed with the
+// document); a generated node's is the unit whose block its ORIGIN element is
+// in (up its parents to a parsed node, or the element whose `pgen` slot names
+// its detached chain; a host's light children are in its block) -- and every
+// arena must hold the outer records first and then each unit's as one block,
+// units in order, the last ending the arena: the nodes, the style rows, the
+// boxes, the child cells. The tables a node a row must be a row a node; the
+// packed style arena's and the computed-text table's shared blocks must come
+// in unit order too (each block first used by an outer row or node, or by an
+// earlier unit's).
+func checkUnits(d *Document, fail func(string, ...interface{})) {
+	bm := d.blockMarks
+	if bm == nil || lazyorder.LoBmUnits(bm) == 0 || d.boxMarks == nil {
+		return
+	}
+	UnitOrdered++
+	st := boxtree.BtMarkStride()
+	var held []int32
+	for k := int32(0); k+st <= port.CellsLen(d.boxMarks); k += st {
+		held = append(held, port.CellsAt(d.boxMarks, k))
+	}
+	units := lazyorder.LoBmUnits(bm)
+	var named []int32
+	for u := int32(0); u < units; u++ {
+		named = append(named, lazyorder.LoBmAt(bm, u, 0))
+	}
+	if fmt.Sprint(held) != fmt.Sprint(named) {
+		fail("the block marks name the hosts %v, the box mark %v", named, held)
+		return
+	}
+	ui := map[int32]int32{}
+	for k, h := range held {
+		ui[h] = int32(k)
+	}
+	cand := map[int32]bool{}
+	for i := int32(0); i+2 < port.CellsLen(d.lazyMarks); i += 3 {
+		cand[port.CellsAt(d.lazyMarks, i)] = true
+	}
+	nn := dom.NodeCount(d.Nodes)
+	shadowU := make([]int32, nn)
+	blockU := make([]int32, nn)
+	reached := make([]bool, nn)
+	var walk func(n, su, bu int32)
+	walk = func(n, su, bu int32) {
+		if n < 0 || n >= nn || reached[n] {
+			return
+		}
+		reached[n] = true
+		shadowU[n], blockU[n] = su, bu
+		csu, cbu := su, bu
+		ssu, sbu := su, bu
+		if k, ok := ui[n]; ok && bu < 0 {
+			ssu, sbu = k, k
+			csu, cbu = -1, k
+		} else if bu >= 0 && su < 0 && cand[n] {
+			// A candidate host among a unit's light children: its shadow
+			// tree, numbered above the node mark (`lz-mark`), is the unit's.
+			ssu = bu
+		}
+		if dom.NodeAt(d.Nodes, n, dom.NfKind()) == dom.NkElement() {
+			if sh := dom.NodeAt(d.Nodes, n, dom.NfShadow()); sh >= 0 {
+				walk(sh, ssu, sbu)
 			}
-			if up >= 0 && cand[up] {
-				got = up
+		}
+		for c := dom.FirstChild(d.Nodes, n); c >= 0; c = dom.NodeAt(d.Nodes, c, dom.NfNext()) {
+			walk(c, csu, cbu)
+		}
+	}
+	walk(d.Root, -1, -1)
+	gen := unitGenerated
+	// A detached chain's head names its element through `pgen`.
+	head := map[int32]int32{}
+	if pgen := d.pgen; pgen != nil {
+		stride, size := boxtree.PgStride(), boxtree.PgSize()
+		for el := int32(0); el*stride < port.CellsLen(pgen) && el < nn; el++ {
+			if gen[el] {
+				continue
 			}
-			at = up
+			for slot := int32(0); slot < boxtree.PgWrappers(); slot++ {
+				at := el*stride + slot*size + 2
+				if at >= port.CellsLen(pgen) {
+					continue
+				}
+				for c := port.CellsAt(pgen, at) - 1; c >= 0 && c < nn && gen[c]; c = dom.NodeAt(d.Nodes, c, dom.NfNext()) {
+					head[c] = el
+				}
+			}
+			for slot := int32(0); slot < 3; slot++ {
+				at := el*stride + boxtree.PgWrappers()*size + slot
+				if at < port.CellsLen(pgen) {
+					if w := port.CellsAt(pgen, at) - 1; w >= 0 && gen[w] {
+						head[w] = el
+					}
+				}
+			}
+		}
+	}
+	unowned := 0
+	origin := func(g int32) int32 {
+		for at, steps := g, 0; at >= 0 && at < nn && steps <= int(nn); steps++ {
+			if !gen[at] {
+				return at
+			}
+			if el, ok := head[at]; ok {
+				return el
+			}
+			at = dom.NodeAt(d.Nodes, at, dom.NfParent())
+		}
+		return -1
+	}
+	// elemOwner is an element's (or a generated node's) block: the unit
+	// whose layout reads it.
+	elemOwner := func(n int32) int32 {
+		if n < 0 || n >= nn {
+			return -1
+		}
+		if gen[n] {
+			o := origin(n)
+			if o < 0 {
+				return -2
+			}
+			n = o
+		}
+		if !reached[n] {
+			return -1
+		}
+		return blockU[n]
+	}
+	nodeOwner := func(n int32) int32 {
+		if gen[n] {
+			return elemOwner(n)
+		}
+		if !reached[n] {
+			return -1
+		}
+		return shadowU[n]
+	}
+	type span struct{ from, to int32 }
+	// blocks: the arena's sequence of owners must be outer (-1) first, then
+	// each unit's run in order, the last ending it; answers each unit's run.
+	describe := map[string]func(int32) string{}
+	blocks := func(what string, seq []int32) []span {
+		got := make([]span, units)
+		for u := range got {
+			got[u] = span{-1, -1}
+		}
+		cur := int32(-1)
+		for i, o := range seq {
+			if o == -2 {
+				unowned++
+				o = cur
+			}
+			if o < cur {
+				more := ""
+				if f := describe[what]; f != nil {
+					more = " (" + f(int32(i)) + ")"
+				}
+				fail("%s: record %d is unit %d's (or outer), after unit %d's block began%s", what, i, o, cur, more)
+				return got
+			}
+			if o > cur {
+				cur = o
+				got[o].from = int32(i)
+			}
+			if o >= 0 {
+				got[o].to = int32(i) + 1
+			}
+		}
+		for u := int32(0); u < units; u++ {
+			if got[u].from < 0 {
+				continue
+			}
+			if u+1 < units && got[u+1].from >= 0 && got[u].to != got[u+1].from {
+				fail("%s: unit %d's block ends at %d, unit %d's begins at %d", what, u, got[u].to, u+1, got[u+1].from)
+			}
+		}
+		if last := got[units-1]; last.from >= 0 && last.to != int32(len(seq)) {
+			fail("%s: the last unit's block ends at %d of %d", what, last.to, len(seq))
 		}
 		return got
 	}
-	runs := func(what string, seq []int32) map[int32]int {
-		size := map[int32]int{}
-		done := map[int32]bool{}
-		prev, outerDone := int32(-1), false
-		for _, o := range seq {
-			if o < 0 {
-				if outerDone {
-					fail("%s: an outer element after a host's block", what)
-					return size
-				}
-				continue
-			}
-			outerDone = true
-			if o != prev {
-				if done[o] {
-					fail("%s: host %d's block is split", what, o)
-					return size
-				}
-				done[prev] = true
-				prev = o
-			}
-			size[o]++
+	nseq := make([]int32, nn)
+	for n := int32(0); n < nn; n++ {
+		nseq[n] = nodeOwner(n)
+	}
+	nb := blocks("the node arena", nseq)
+	rn := computed.SvCount(d.style)
+	rseq := make([]int32, rn)
+	for r := int32(0); r < rn; r++ {
+		rseq[r] = elemOwner(computed.SvAt(d.style, r, computed.VfEl()))
+		if rseq[r] == -2 {
+			rseq[r] = -1
 		}
-		return size
 	}
-	cel := d.cw[0]
-	var pos []int32
-	for p := int32(0); p < cascadeloop.CwElCount(cel); p++ {
-		pos = append(pos, owner(cascadeloop.CwElAt(cel, p)))
+	rb := blocks("the style arena's rows", rseq)
+	// The marks agree with what the contents say.
+	for u := int32(0); u < units; u++ {
+		if nb[u].from >= 0 && (lazyorder.LoBmAt(bm, u, 1) != nb[u].from || lazyorder.LoBmAt(bm, u, 2) != nb[u].to) {
+			fail("unit %d: block marks nodes [%d,%d), the arena [%d,%d)", u,
+				lazyorder.LoBmAt(bm, u, 1), lazyorder.LoBmAt(bm, u, 2), nb[u].from, nb[u].to)
+		}
+		if rb[u].from >= 0 && (lazyorder.LoBmAt(bm, u, 3) != rb[u].from || lazyorder.LoBmAt(bm, u, 4) != rb[u].to) {
+			fail("unit %d: block marks rows [%d,%d), the arena [%d,%d)", u,
+				lazyorder.LoBmAt(bm, u, 3), lazyorder.LoBmAt(bm, u, 4), rb[u].from, rb[u].to)
+		}
 	}
-	ps := runs("the element list", pos)
-	var rows []int32
-	gen := int32(0)
-	for r := int32(0); r < computed.SvCount(d.style); r++ {
-		el := computed.SvAt(d.style, r, computed.VfEl())
-		if el >= genFrom {
-			gen++
+	// THE BOXES, by the element each makes (an anonymous box its parent's),
+	// boxes nothing reaches (made and dropped by a fix-up) the box before's.
+	nbx := boxtree.BxCount(d.boxes)
+	bown := make([]int32, nbx)
+	breach := make([]bool, nbx)
+	// A box is a unit's when it is in a held host's box subtree (the host's
+	// own box is outer): the host loop made it, whatever its element.
+	hostBox := map[int32]int32{}
+	for k := int32(0); k+st <= port.CellsLen(d.boxMarks); k += st {
+		hostBox[port.CellsAt(d.boxMarks, k+1)] = k / st
+	}
+	var bwalk func(b, up int32)
+	bwalk = func(b, up int32) {
+		if b < 0 || b >= nbx || breach[b] {
+			return
+		}
+		breach[b] = true
+		bown[b] = up
+		below := up
+		if k, ok := hostBox[b]; ok {
+			below = k
+		}
+		for c := int32(0); c < boxtree.BxAt(d.boxes, b, boxtree.BfCount()); c++ {
+			bwalk(boxtree.BxKid(d.boxes, d.boxKids, b, c), below)
+		}
+	}
+	bwalk(d.boxRoot, -1)
+	// And every box of a unit's subtree makes an element of the unit's block
+	// or its host's own generated content: read off the elements, the boxes
+	// agree with the nodes.
+	for b := int32(0); b < nbx; b++ {
+		if !breach[b] || bown[b] < 0 {
 			continue
 		}
-		rows = append(rows, owner(el))
-	}
-	rs := runs("the style arena", rows)
-	checkGenerated(d, genFrom, owner, runs, fail)
-	for i := int32(0); i+2 < port.CellsLen(lm); i += 3 {
-		h := port.CellsAt(lm, i)
-		if owner(h) >= 0 {
-			continue // inside another host's block: counted with it
+		if el := boxtree.BxAt(d.boxes, b, boxtree.BfEl()); el >= 0 && el < nn {
+			if o := elemOwner(el); o >= 0 && o != bown[b] {
+				fail("box %d of unit %d makes element %d of unit %d", b, bown[b], el, o)
+				break
+			}
 		}
-		BoxMarkCascade = append(BoxMarkCascade, fmt.Sprintf("%s nodes %d of %d, elements %d of %d, style rows %d of %d (+%d generated)",
-			d.TagName(h), port.CellsAt(lm, i+2)-port.CellsAt(lm, i+1), nn, ps[h], len(pos), rs[h], len(rows), gen))
 	}
+	dropped := 0
+	for b := int32(0); b < nbx; b++ {
+		if !breach[b] {
+			dropped++
+			if b > 0 {
+				bown[b] = bown[b-1]
+			} else {
+				bown[b] = -1
+			}
+		}
+	}
+	describe["the box arena"] = func(b int32) string {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		info := fmt.Sprintf("el %d reached %v", el, breach[b])
+		if el >= 0 && el < nn {
+			info += fmt.Sprintf(" gen %v kind %d tag %s parent %d shadowU %d blockU %d node-reached %v", gen[el],
+				dom.NodeAt(d.Nodes, el, dom.NfKind()), d.TagName(el), dom.NodeAt(d.Nodes, el, dom.NfParent()),
+				shadowU[el], blockU[el], reached[el])
+		}
+		return info
+	}
+	bb := blocks("the box arena", bown)
+	nk := port.CellsLen(d.boxKids)
+	kown := make([]int32, nk)
+	kset := make([]bool, nk)
+	// A child cell is the box it names'.
+	for b := int32(0); b < nbx; b++ {
+		f, cn := boxtree.BxAt(d.boxes, b, boxtree.BfFirst()), boxtree.BxAt(d.boxes, b, boxtree.BfCount())
+		for c := f; cn > 0 && c < f+cn && c < nk; c++ {
+			if kid := port.CellsAt(d.boxKids, c); kid >= 0 && kid < nbx {
+				kown[c], kset[c] = bown[kid], true
+			}
+		}
+	}
+	for c := int32(0); c < nk; c++ {
+		if !kset[c] {
+			if c > 0 {
+				kown[c] = kown[c-1]
+			} else {
+				kown[c] = -1
+			}
+		}
+	}
+	kb := blocks("the child arena", kown)
+	// TABLES A NODE A ROW: their rows are the nodes', so the node mark cuts
+	// them too -- if they have a row for every node.
+	rowsOf := func(what string, c *port.Cells, width int32) {
+		if c == nil || port.CellsLen(c) == 0 {
+			return
+		}
+		if rows := port.CellsLen(c) / width; rows != nn || port.CellsLen(c)%width != 0 {
+			fail("%s: %d rows of %d cells, the node arena %d nodes", what, rows, width, nn)
+		}
+	}
+	rowsOf("display", d.disp, display.DpSize())
+	rowsOf("pgen", d.pgen, boxtree.PgStride())
+	rowsOf("the writing-mode table", d.cw[6], 2)
+	// SHARED BLOCKS: the packed style arena's and the computed-text table's,
+	// each in the order its first user comes, and that user's unit monotone.
+	shared := func(what string, n int32, blockOf func(int32) int32, ownerOf func(int32) int32) int {
+		first := map[int32]int32{}
+		var offs []int32
+		for i := int32(0); i < n; i++ {
+			if at := blockOf(i); at >= 0 {
+				if _, ok := first[at]; !ok {
+					first[at] = ownerOf(i)
+					offs = append(offs, at)
+				}
+			}
+		}
+		sort.Slice(offs, func(a, b int) bool { return offs[a] < offs[b] })
+		cur := int32(-1)
+		user := map[int32]int32{}
+		for i := int32(0); i < n; i++ {
+			if at := blockOf(i); at >= 0 {
+				if _, ok := user[at]; !ok {
+					user[at] = i
+				}
+			}
+		}
+		for _, at := range offs {
+			o := first[at]
+			if o == -2 {
+				continue
+			}
+			if o < 0 {
+				o = -1
+			}
+			if o < cur {
+				more := ""
+				if f := describe[what]; f != nil {
+					more = " (" + f(user[at]) + ")"
+				}
+				fail("%s: the shared block at %d is first used by unit %d's record %d, after unit %d's blocks%s", what, at, o, user[at], cur, more)
+				return len(offs)
+			}
+			cur = o
+		}
+		return len(offs)
+	}
+	sb := 0
+	if computed.SvPacked(d.style) == 1 {
+		sb = shared("the style arena's blocks", rn, func(r int32) int32 {
+			return computed.SvRowBase(d.style, r)
+		}, func(r int32) int32 { return rseq[r] })
+	}
+	describe["the computed-text table's blocks"] = func(el int32) string {
+		if el < 0 || el >= nn {
+			return "past the nodes"
+		}
+		return fmt.Sprintf("node %d gen %v kind %d tag %s parent %d shadowU %d blockU %d reached %v", el, gen[el],
+			dom.NodeAt(d.Nodes, el, dom.NfKind()), d.TagName(el), dom.NodeAt(d.Nodes, el, dom.NfParent()),
+			shadowU[el], blockU[el], reached[el])
+	}
+	ub := 0
+	if d.utRows != nil && usedtext.UtIndexed(d.utRows) == 1 {
+		ub = shared("the computed-text table's blocks", usedtext.UtNodeCount(d.utRows), func(n int32) int32 {
+			return usedtext.UtNodeBlock(d.utRows, n)
+		}, func(n int32) int32 {
+			// A table a node a row: the node arena's owner (a light child is
+			// an outer node, whatever block reads it).
+			if n >= nn {
+				return -1
+			}
+			return nodeOwner(n)
+		})
+		if c := usedtext.UtNodeCount(d.utRows); c != nn {
+			fail("the computed-text table indexes %d nodes, the node arena %d", c, nn)
+		}
+	}
+	if unowned > 0 {
+		fail("%d generated records have no owner", unowned)
+	}
+	for u := int32(0); u < units; u++ {
+		UnitLines = append(UnitLines, fmt.Sprintf("%s nodes %d of %d, style rows %d of %d, boxes %d of %d, child cells %d of %d",
+			d.TagName(named[u]), nb[u].to-nb[u].from, nn, rb[u].to-rb[u].from, rn,
+			bb[u].to-bb[u].from, nbx, kb[u].to-kb[u].from, nk))
+	}
+	UnitLines = append(UnitLines, fmt.Sprintf("tables a node a row: display, pgen, writing modes; shared blocks in unit order: style %d, computed text %d; %d dropped boxes", sb, ub, dropped))
 }
 
 func checkBoxMarks(d *Document) {
@@ -261,8 +534,10 @@ func checkBoxMarks(d *Document) {
 	fail := func(f string, a ...interface{}) { BoxMarkFail = append(BoxMarkFail, fmt.Sprintf(f, a...)) }
 	// The last box tree built is the one reported (a document with
 	// container queries builds one a round).
-	BoxMarkHeld, BoxMarkSizes, BoxMarkCascade, BoxMarkGenerated = nil, nil, nil, nil
-	checkCascadeMarks(d, fail)
+	BoxMarkHeld, BoxMarkSizes = nil, nil
+	UnitLines = nil
+	tallySummaries(d, fail)
+	checkUnits(d, fail)
 	disp, pgen := d.disp, d.pgen
 	t, r := d.used()
 	root := d.DocumentElement()
@@ -396,6 +671,14 @@ func checkBoxMarks(d *Document) {
 func init() {
 	// D1683: every render in the gate checks its host summaries.
 	generatedCheck = 1
+	blockOrderProbe = noteBlockOrder
+	cutProbe = func(d *Document, freed int32) {
+		if freed > 0 {
+			CutRenders++
+			CutCells += int(freed)
+		}
+	}
+	memoProbe = noteMemo
 	boxOrderProbe = func(d *Document) int32 {
 		if BoxMarkCheck {
 			checkBoxMarks(d)

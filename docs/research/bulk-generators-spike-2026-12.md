@@ -950,3 +950,175 @@ chains, appending each new row at its chain's end -- the same answers), and the
 marker wrappers' per-node table (`gn-marker-wrap-block` keeps one table across
 the blocks and finds a block's list items from the `::marker` rows); first
 measured at +37% on that document before them.
+
+## 13. BG2b-4a: every arena in unit order, the memo, the cut (D1694, D1695)
+
+**What a unit is.** The units are the held hosts (D1678's box mark), in
+box-mark order: each host's shadow tree and every host nested in it, the
+generated content its block made (D1683), its light children's style rows and
+boxes. A unit's light children keep their numbers (parsed with the document,
+below the node mark); only their rows and boxes are the unit's.
+
+**The block order (D1694).** `gn-generate-at` now records where each block's
+generated nodes and style rows begin (`hsum`'s kind-4 record).
+`nome.lazyorder`'s `lz-block-order` runs at the start of the lazy box tree,
+after generated content and the display table exist, and renumbers so that the
+node arena is
+
+    [outer nodes][outer generated nodes][unit 1: tree, generated][unit 2: ...]
+
+and the style arena's rows likewise (a unit's cascade rows, then its generated
+rows), moving every arena that holds a node number with them: the DOM's links
+(`lz-renumber-nodes`, split out of `lz-mark`), the expansion record, the node
+marks, the slot table, the element list (`cel`: its elements and its node
+table, the key sections after it shifted), the writing-mode table, `pgen` (its
+rows and the nodes it names), the generated image nodes, the resolved counters
+(`gcx`'s per-node rows and a counter-style registry's two node vectors and
+sheet scopes), the display table, and the host's maps by element (images,
+densities, objects, CSS images). The packed style arena is rewritten, not
+repacked: the index in the new row order and each shared block copied at its
+first use in it, so blocks come in unit order too; the index is built again.
+The computed-text table and the pseudo-elements' arenas are dropped and
+refilled in the new order. Not reordered: a unit holding an SVG element, a
+document whose container queries were measured. `lz-box-block-order` then puts
+the box-walk fix-ups' boxes (`lo-wrap-multicol`'s anonymous blocks and column
+sets) back in their owners' blocks through `bt-permute` (ranks kept) and every
+child run with its cells, and rewrites the box mark. The BLOCK MARKS (five
+cells a unit: host, first node, past, first style row, past) say where each
+unit starts.
+
+**Suffix status, arena by arena** (`bb bglazy`'s Go arm reads each off its
+contents -- a parsed node's unit off the tree, a generated record's off its
+origin element -- and compares the block marks with it):
+
+| arena | in unit order | one suffix | cut today |
+| --- | --- | --- | --- |
+| node arena (incl. generated nodes) | yes: outer, outer generated, then each unit's tree and generated nodes | yes | no: emission reads it to the last byte |
+| style arena (packed) | rows yes; shared blocks first used in unit order | two: the index's tail and the blocks' tail | yes, at emission's start (the outer rows and blocks kept, the rest given back) |
+| style index | built again over the rows | (a row a link) | yes, built again over the outer rows |
+| display, writing-mode, slot tables, font sizes | a row a node | yes | yes, at emission's start |
+| `pgen` | a row a node, the nodes it names renumbered | yes | no: emission reads it |
+| resolved counters (`gcx`) | its per-node section a row a node | no (sections after it) | no |
+| computed-text table (indexed) | index a node; blocks first used in node order | two, plus the sparse footer (whole document) | no: emission reads it |
+| used lengths (indexed) | refilled in node order | two (index, blocks) | not cut (not read by emission; its format's cut is BG2b-4b's) |
+| box and child arenas | yes, the fix-ups' boxes in their owners' blocks | yes | no: emission reads them |
+| element list, matches, kept matches (`cel`, `cmt`, `cor`, `kn`) | `cel`'s positions in unit order (D1679); `cmt` sheet-major | no | no: dead after generated content (below) |
+| text and attribute arenas | parse order, generated text appended | no | no |
+| the memo | a host a record | -- | kept |
+| projection arenas (fragments, placements, runs, D1691's edge records) | page/box order | no | no |
+
+**The memo (D1694).** `lz-memo-put`, right after the node mark, copies each
+candidate host's tree into a store of its own -- node rows with links
+relative to the tree, attribute records with the chain relative, every text
+span copied after them -- and `lz-memo-get` materialises it at the end of any
+three arenas. `bb bglazy` materialises every host's tree from its memo into
+arenas that already hold records and compares it with the tree (34 trees, 0
+cells differ). Its cost is a copy of every candidate tree:
+for the one-host ledger 20.9 MB at 250 pages and 83.5 MB at 1,000 (0.08 MB a page, Go cells: the node rows, the attribute records and every span's text, which is more than the tree's own 53 MB of node rows because each span is copied whole); in the footprint it is inside the noise below.
+
+**The cut (D1695).** What can be cut, and when, read off the code: the projection rounds hold
+every box and node until they settle, and emission reads the nodes, boxes,
+child runs, computed text and `pgen` through its last pass -- `ef-file-early`
+walks every box for the outline's bookmarks and the link targets after the
+last page stream is written -- so with units as suffixes the one cut that is
+both safe and frees anything while the render still runs is of the arenas
+emission never reads, at emission's start, after the paint inputs, the
+pictures and every computed-value read: `lz-cut-dead` cuts every unit from
+the style arena (its index and its shared blocks; the outer rows and blocks
+copied into a right-sized arena) and its index (built again), and from the
+display, writing-mode and slot tables and the font sizes, giving the storage
+back (`cells-swap`, `cells-release`). Only on an attempt that is the last: no
+face pending, or nothing emission draws that could ask for one (an SVG
+picture's text, the one layout emission does), since a second attempt
+re-reads those arenas. `bb bglazy` renders every case with it (12 renders
+cut, 2.1 M cells given back, every PDF the eager one's bytes); a mutant that
+moves the cut style arena's blocks without their pointers is red in the laws.
+What it frees on the one-host ledger (Go): 38.8 MB at 250 pages, 129.8 MB at
+1,000 (0.13 MB a page) -- at emission's start, after the projection's peak, so
+the peak footprint does not move. What a cut after emission would free if
+nothing read it -- the units' share of the arenas emission does read -- is, at
+1,000 pages: nodes 53 MB, `pgen` 79.5, boxes 34.1 and child runs 3.7, the
+computed-text table 26.7, used lengths 3.8 (and the text and attribute arenas,
+not suffixes, 30.5): about 200 MB, 0.2 MB a page, available only once
+bookmarks, anchors and the structure tree come from per-host summaries
+(BG2c) and paint inputs are built per window (BG1c).
+
+FOUND on the way: the cascade's working arenas -- the element list, the
+matches, the matches by position and the kept matches (`cw` 0, 1, 7, 10) --
+are 181 MB at 1,000 pages (0.18 MB a page) and dead in a render once
+generated content is made (nothing but a later cascade and an embedder's
+pseudo-element query reads them), yet held through the projection rounds.
+Releasing them in `Render` before the projection would lower the PEAK by
+about that much (~5% of Go's, ~10% of Rust's footprint a page), on every
+document, shadow or not; it is not BG2b's and not done here (sized below).
+
+**Memory per page and CPU.** `/usr/bin/time -l` peak footprint and instructions retired, the one-host
+ledger (`financial.py --variant split --table-rows 60 --shadow expander`),
+the four-host drivers' `--stage=render` (lazy: `NOME_RENDER_LAZY=1`, eager:
+the staged path), Go with GOGC=25, main 45f1161de against this, interleaved,
+two rounds, every PDF the same bytes (md5) across modes and trees:
+
+| pages | Rust MB a page, eager / lazy (main lazy) | Rust G instr., lazy (main) | Go MB a page, eager / lazy (main lazy) | Go G instr., lazy (main) |
+| ---: | --- | --- | --- | --- |
+| 250 | 1.73-1.80 / 1.67-2.14 (1.67-1.69) | 79.1-79.2 (75.6) | 3.35-3.37 / 3.31-3.46 (3.31-3.33) | 153.8-153.9 (146.5-146.6) |
+| 500 | 1.74-1.79 / 1.70-1.77 (1.77-1.87) | 158.3-158.4 (150.9-151.1) | 3.42 / 3.48-3.73 (3.42-3.61) | 307.5-307.6 (292.7) |
+| 1,000 | 1.73-2.08 / 1.81-1.82 (1.74-2.18) | 316.8-317.0 (302.4-302.7) | 3.43-3.51 / 3.52-3.72 (3.48) | 615.4 (585.1-585.2) |
+
+Memory a page is unchanged, eager or lazy, before or after: linear, as it must
+be until windows exist (the peak is the projection rounds', which hold every
+unit). The eager form's instructions are main's (75.2-75.4, 150.4-150.5,
+300.9-301.3 G Rust). The lazy render costs +4.8% (Rust) and +5.1% (Go) on a
+shadow document: the computed-text table and the used lengths filled a second
+time in the new order (~3% of the render, `SuFill` and its style-share
+classification), the block order itself (1.2%, the style arena rewritten in
+place of a repack: the first version, which unpacked and repacked it, cost
+1.4% more and held two dense copies of every row), the memo (<0.5%).
+Permuting the computed-text, used-length and style-share tables instead of
+refilling them removes the larger part (BG2b-4b's first item). Non-shadow
+documents do not reorder: book 24 8.46-8.50 G either way, ten small documents
+1.254 / 1.250 G, PDFs `cmp`-equal.
+
+**BG2b-4b, sized.** What remains before a host's memory is given back while the render runs --
+windows -- read off the passes that today take every box:
+
+1. **Windowed materialisation (M-L).** `lz-memo-get` for a slice of a host's
+   top-level children (the memo keeps whole trees: a child-range directory, S);
+   the window's elements appended to the element list and cascaded against
+   every sheet (`cw-sheet` takes `lo hi`; `cw-modes` folds from the host's
+   writing mode; `cw-styles` writes a block), its generated content from the
+   unit's entry state (`gn-generate-at` per block already; per window the
+   entry is the last window's exit), the computed text, used lengths and
+   display extended (`su-fill` already fills only new nodes), its boxes by
+   `gather` over the slice above the box mark with ranks inserted
+   (`bt-rank-held` per window) and the fix-ups per window.
+2. **Packed formats cut at a mark (S-M).** The style arena (D1624), the
+   computed-text table (D1616) and the used lengths (D1617) are an index and
+   shared blocks: a cut is two truncations plus moving the outer blocks down
+   (what `lz-cut-dead` does for the style arena) or a segmented layout (a
+   directory of (first row, base) a unit, one more read a lookup); and the
+   tables refilled today are permuted instead (removes most of the +5%).
+3. **The projection over windows (L).** Every pass of `pj-run` before the
+   rounds (`tp-text-pass-*`, `in-fill-c`, the shrink/flex/grid width passes,
+   `tl-prepare` -- now with D1691's edge-record arena, another per-box arena to
+   window and cut -- `rd-segment-plan`, `pj-page-geometry`, `xp-*`) and of a
+   round (`rd-printed-break`, `rd-placements-in`, `rd-line-windows`,
+   `rd-para-bands`) takes the outer boxes plus one window's, laid out from the
+   unit's entry state (page, block offset, float bands, counters, strings);
+   the round's settle and cycle tests compare a unit's run-length page vector
+   (BG2c's), not its boxes'.
+4. **Emission a window at a time (M).** Paint inputs per page window (BG1c's
+   remaining part, incl. `tp-page-begin`'s whole-model copy), pages emitted in
+   the settling round, and the outline, anchors, links and structure tree from
+   per-unit records (BG2c: bookmarks, ids and `target-*`, string-set and
+   running elements, the footnote area) -- so `ef-file-early` no longer walks
+   every box and a window's records can be cut after its last page.
+5. **Not BG2b's, but the larger win today (S):** release the cascade's
+   working arenas in `Render` once generated content is made (0.18 MB a page
+   off the peak, above), and `pgen`'s 21 cells a node for every node (79.5 MB
+   at 1,000 pages for a document whose generated content is a few rows) as a
+   sparse table.
+
+With 1-4 the units' share of every arena (~0.2 MB a page in the arenas
+emission reads, the style rows' 0.13 MB, the projection's per-box rows) is
+given back a window at a time and the footprint is the outer document plus a
+window; memory flat. Size of BG2b-4b: L+ (1 M-L, 2 S-M, 3 L, 4 M).

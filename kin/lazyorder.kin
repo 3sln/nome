@@ -1,0 +1,1203 @@
+;; BG2b-4a (D1694): EACH HOST'S RECORDS ONE SUFFIX, IN HOST ORDER, IN EVERY
+;; NODE-NUMBERED ARENA.
+;;
+;; Every arena nome keeps only pushes, so a lazy host's memory can be given
+;; back only by truncating each arena to the host's mark -- which needs every
+;; record the host made numbered after every record that outlives it, and the
+;; hosts in one order in every arena, so that one cut (host k and every host
+;; after it) is a truncation of each. After the cascade and generated content
+;; the lazy render's node arena is
+;;
+;;     [outer nodes][host 1's tree][host 2's tree]...[outer generated]
+;;     [host 1's generated][host 2's generated]...
+;;
+;; (the trees above `lz-mark`'s node mark, D1660; generated content a block a
+;; host, outer first, D1683) and the style arena the same shape (the cascade's
+;; rows a block a host after every outer element's, D1679, then the generated
+;; rows a block a host). `lz-block-order` renumbers both so that a host's
+;; tree and its generated nodes, and its cascade rows and its generated rows,
+;; are one block each, after every outer one and after every earlier host's:
+;;
+;;     [outer nodes][outer generated][host 1: tree, generated][host 2: ...]
+;;
+;; and every arena that holds a node number with them: the DOM's links, the
+;; expansion record, the node marks, the slot assignment, the style rows'
+;; elements (and the rows' order: the arena is looked up by key, never walked
+;; in order but within one element, whose rows keep theirs), the element
+;; list's elements and its node-to-position table, the writing-mode table,
+;; `pgen` (its rows by node, the nodes it names), the generated image nodes
+;; and the resolved counters' per-node rows and counter-style scopes. Every
+;; table filled after it, a node a row (the computed text, which the host
+;; refills; `disp`; the box tree), is in the new order by construction.
+;;
+;; A HOST'S UNIT is a generated-content block (`gn-blocks`): the host whose
+;; shadow root is above the mark, its shadow tree, its light children and
+;; every host nested in either. Its light children are outer nodes -- below
+;; the mark, parsed with the document -- and keep their numbers; their style
+;; rows move with the unit, since only the host's layout reads them.
+;;
+;; NUMBERS CARRY NO ORDER, measured (D1660: nodes; D1667: boxes), so nothing
+;; can observe the renumbering: `bb bglazy` requires the lazy render's bytes to
+;; be the eager one's on four hosts, and reads every arena's unit blocks off
+;; its contents.
+;;
+;; WHEN IT DOES NOTHING (answers -1, every arena as it was): no host block (no
+;; candidate host, or the eager form); a unit holding an SVG element (its
+;; inline pictures were built in the resolve phase over node numbers); a
+;; container-query table measured (`cq`, by node, and a copy of it kept in the
+;; viewport arena). Those documents keep today's order, which is correct, and
+;; are not truncatable.
+(ns nome.lazyorder
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop cells-fill cells-swap cells-release]]
+            [nome.dom :refer [node-at node-count nf-kind nf-next nf-shadow
+                              nf-ns nk-element ns-svg first-child node-stride
+                              nf-parent nf-prev nf-flat-parent nf-first nf-last
+                              nf-start nf-span nf-attrs nf-attrs-last
+                              nf-text-alt-at nf-text-alt-span nk-text nk-comment
+                              attr-stride attr-at af-name af-name-span af-value
+                              af-value-span af-next af-ns]]
+            [nome.lazy :refer [lz-renumber-nodes lz-renum lz-holds lz-container]]
+            [nome.display :refer [dp-size]]
+            [nome.computed :refer [sv-count sv-stride sv-pack sv-unpack vf-el
+                                   sv-packed sv-pk-head sv-pk-width sv-index
+                                   sv-pk-magic sv-at]]
+            [nome.boxtree :refer [pg-stride pg-size pg-wrappers bt-mark-stride
+                                  bx-count bx-at bf-first bf-count box-stride
+                                  bt-permute]]
+            [nome.generated :refer [gn-hsum-bounds-kind]]
+            [nome.counterdata :refer [cr-base cr-stride]]
+            [kin.lang :refer [defn return let set while if do comment + - *
+                              < > <= >= == != and or quot]]))
+
+;; ------------------------------------------------------------ the marks
+;;
+;; `bm`, the BLOCK MARKS the lazy render keeps: [units, then five cells a
+;; unit -- its host, its first node, one past its last node, its first style
+;; row, one past its last]. Unit k's records are [first, past) of each arena
+;; and units follow one another to the arena's end, so cutting at unit k's
+;; first node (or row) gives back unit k and every unit after it.
+
+(defn ^:pub ^I32 lo-bm-stride [] (return 5))
+(defn ^:pub ^I32 lo-bm-units [^Cells bm]
+  (if (== (cells-len bm) 0)
+    (return 0))
+  (return (cells-at bm 0)))
+(defn ^:pub ^I32 lo-bm-at [^Cells bm ^I32 u ^I32 f]
+  (comment "Unit u's (0 the first) field f: 0 host, 1 first node, 2 past its")
+  (comment "nodes, 3 first style row, 4 past its rows.")
+  (return (cells-at bm (+ (+ 1 (* u (lo-bm-stride))) f))))
+
+(defn ^:pub ^I32 lo-bounds-at [^Cells hsum]
+  (comment "Where `gn-generate-at`'s block bounds record starts in `hsum` --")
+  (comment "its block count -- or -1 when it made none.")
+  (let [^:mut ^I32 at 2]
+    (while (< (+ at 1) (cells-len hsum))
+      (do (if (== (cells-at hsum at) (gn-hsum-bounds-kind))
+            (return (+ at 2)))
+          (set at (+ at (+ 2 (cells-at hsum (+ at 1)))))))
+    (return -1)))
+
+(defn ^I32 lo-walk-unit [^:mut ^Cells own ^Cells nodes ^I32 host ^I32 k]
+  (comment "Every node of host's unit -- its shadow tree, its light children,")
+  (comment "the shadow trees of every element in either -- owned by unit k")
+  (comment "(`gn-blocks`' walk). Answers how many.")
+  (let [^Cells stack (new-cells)
+        ^I32 nn (node-count nodes)
+        ^:mut ^I32 count 0
+        ^I32 sh (node-at nodes host (nf-shadow))]
+    (if (>= sh 0)
+      (cells-push stack sh))
+    (let [^:mut ^I32 c (first-child nodes host)]
+      (while (>= c 0)
+        (do (cells-push stack c)
+            (set c (node-at nodes c (nf-next))))))
+    (while (> (cells-len stack) 0)
+      (let [^I32 top (- (cells-len stack) 1)
+            ^I32 node (cells-at stack top)]
+        (cells-drop stack top)
+        (if (and (>= node 0) (< node nn))
+          (do (cells-set own node k)
+              (set count (+ count 1))
+              (if (== (node-at nodes node (nf-kind)) (nk-element))
+                (let [^I32 sh2 (node-at nodes node (nf-shadow))]
+                  (if (>= sh2 0)
+                    (cells-push stack sh2))))
+              (let [^:mut ^I32 c2 (first-child nodes node)]
+                (while (>= c2 0)
+                  (do (cells-push stack c2)
+                      (set c2 (node-at nodes c2 (nf-next))))))))))
+    (return count)))
+
+(defn ^I32 lo-owners [^:mut ^Cells own ^Cells nodes ^Cells hsum ^I32 b
+                      ^Cells bm]
+  (comment "Each node's unit (0 outer) from the bounds record at `b`: the")
+  (comment "units' walks, a unit's region of an earlier ordering (`bm`; a")
+  (comment "generation run again after a cascade), then each block's")
+  (comment "generated range, which wins -- a node is the block's that made it.")
+  (comment "Answers how many blocks, the outer one included.")
+  (let [^I32 nn (node-count nodes)
+        ^I32 nbk (cells-at hsum b)
+        ^:mut ^I32 k 1]
+    (cells-drop own 0)
+    (cells-fill own nn 0)
+    (while (< k nbk)
+      (do (lo-walk-unit own nodes (cells-at hsum (+ b (+ 1 (* k 3)))) k)
+          (set k (+ k 1))))
+    (let [^:mut ^I32 u 0]
+      (while (< u (lo-bm-units bm))
+        (let [^I32 hu (lo-bm-at bm u 0)
+              ^:mut ^I32 k2 1
+              ^:mut ^I32 found 0]
+          (while (< k2 nbk)
+            (do (if (== (cells-at hsum (+ b (+ 1 (* k2 3)))) hu)
+                  (set found k2))
+                (set k2 (+ k2 1))))
+          (if (> found 0)
+            (let [^:mut ^I32 n (lo-bm-at bm u 1)]
+              (while (and (< n (lo-bm-at bm u 2)) (< n nn))
+                (do (if (== (cells-at own n) 0)
+                      (cells-set own n found))
+                    (set n (+ n 1))))))
+          (set u (+ u 1)))))
+    (let [^:mut ^I32 k3 0]
+      (while (< k3 nbk)
+        (let [^I32 from (cells-at hsum (+ b (+ 2 (* k3 3))))
+              ^:mut ^I32 to (cells-at hsum (+ b (+ 1 (* nbk 3))))
+              ^:mut ^I32 g 0]
+          (if (< (+ k3 1) nbk)
+            (set to (cells-at hsum (+ b (+ 2 (* (+ k3 1) 3))))))
+          (set g from)
+          (while (and (< g to) (< g nn))
+            (do (cells-set own g k3)
+                (set g (+ g 1))))
+          (set k3 (+ k3 1)))))
+    (return nbk)))
+
+(defn ^I32 lo-sort [^:mut ^Cells newid ^Cells key ^I32 n ^I32 groups]
+  (comment "`newid` for a stable counting sort of 0..n-1 by `key` (0 to")
+  (comment "groups-1): group 0 first, each group in id order. Answers 1 when")
+  (comment "it is not the identity.")
+  (let [^Cells start (new-cells)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 moved 0]
+    (cells-fill start (+ groups 1) 0)
+    (while (< i n)
+      (let [^I32 g (cells-at key i)]
+        (cells-set start (+ g 1) (+ (cells-at start (+ g 1)) 1))
+        (set i (+ i 1))))
+    (set i 1)
+    (while (<= i groups)
+      (do (cells-set start i (+ (cells-at start i) (cells-at start (- i 1))))
+          (set i (+ i 1))))
+    (cells-drop newid 0)
+    (cells-fill newid n 0)
+    (set i 0)
+    (while (< i n)
+      (let [^I32 g2 (cells-at key i)
+            ^I32 to (cells-at start g2)]
+        (cells-set newid i to)
+        (if (!= to i)
+          (set moved 1))
+        (cells-set start g2 (+ to 1))
+        (set i (+ i 1))))
+    (return moved)))
+
+;; ------------------------------------------------------------ the tables
+
+(defn ^I32 lo-per-node [^:mut ^Cells cells ^Cells newid ^I32 nn ^I32 width
+                        ^I32 fill ^I32 renum-values]
+  (comment "A table of `width` cells a node, each row i moved to row")
+  (comment "`newid` i, out to `nn` rows (`fill` past the old end); with")
+  (comment "`renum-values` 1 every cell that is a node renumbered too.")
+  (let [^Cells old (new-cells)
+        ^I32 rows (quot (cells-len cells) width)
+        ^:mut ^I32 c 0]
+    (while (< c (cells-len cells))
+      (do (cells-push old (cells-at cells c))
+          (set c (+ c 1))))
+    (cells-drop cells 0)
+    (cells-fill cells (* nn width) fill)
+    (let [^:mut ^I32 i 0]
+      (while (< i rows)
+        (let [^I32 to (* (cells-at newid i) width)
+              ^:mut ^I32 f 0]
+          (while (< f width)
+            (let [^:mut ^I32 v (cells-at old (+ (* i width) f))]
+              (if (== renum-values 1)
+                (set v (lz-renum newid v)))
+              (cells-set cells (+ to f) v)
+              (set f (+ f 1))))
+          (set i (+ i 1)))))
+    (return rows)))
+
+
+(defn ^I32 lo-copy [^:mut ^Cells to ^Cells from]
+  (cells-drop to 0)
+  (let [^:mut ^I32 c 0]
+    (while (< c (cells-len from))
+      (do (cells-push to (cells-at from c))
+          (set c (+ c 1)))))
+  (return (cells-len to)))
+
+(defn ^I32 lo-cel [^:mut ^Cells cel ^Cells newid ^I32 nn]
+  (comment "The element list (`nome.cascadeloop`'s `cel`): its elements")
+  (comment "renumbered and its node-to-position table rebuilt out to `nn`")
+  (comment "nodes (a node made after the cascade is at no position); the")
+  (comment "sections after the table, by absolute offset, moved with it.")
+  (if (< (cells-len cel) 6)
+    (return 0))
+  (let [^Cells old (new-cells)
+        ^I32 n (cells-at cel 0)
+        ^I32 oldc (cells-at cel 2)
+        ^I32 d (- nn oldc)
+        ^:mut ^I32 p 0]
+    (lo-copy old cel)
+    (cells-drop cel 0)
+    (cells-push cel n)
+    (cells-push cel (lz-renum newid (cells-at old 1)))
+    (cells-push cel nn)
+    (cells-push cel (+ (cells-at old 3) d))
+    (cells-push cel (+ (cells-at old 4) d))
+    (cells-push cel (+ (cells-at old 5) d))
+    (while (< p n)
+      (do (cells-push cel (lz-renum newid (cells-at old (+ 6 p))))
+          (set p (+ p 1))))
+    (let [^I32 table (cells-len cel)
+          ^:mut ^I32 i 0]
+      (cells-fill cel (+ table nn) -1)
+      (while (< i oldc)
+        (do (cells-set cel (+ table (cells-at newid i))
+                       (cells-at old (+ (+ 6 n) i)))
+            (set i (+ i 1))))
+      (let [^:mut ^I32 c (+ (+ 6 n) oldc)]
+        (while (< c (cells-len old))
+          (do (cells-push cel (cells-at old c))
+              (set c (+ c 1))))))
+    (return n)))
+
+(defn ^I32 lo-pgen-ref [^Cells newid ^I32 v]
+  (comment "A `pgen` cell naming a node holds it plus one; 0 and -1 are not")
+  (comment "nodes.")
+  (if (> v 0)
+    (return (+ (lz-renum newid (- v 1)) 1)))
+  (return v))
+
+(defn ^I32 lo-pgen [^:mut ^Cells pgen ^Cells newid ^I32 nn]
+  (comment "`pgen`: a row a node moved, and the nodes it names -- each slot's")
+  (comment "content node, the wrappers -- renumbered.")
+  (if (== (cells-len pgen) 0)
+    (return 0))
+  (let [^I32 rows (lo-per-node pgen newid nn (pg-stride) 0 0)
+        ^:mut ^I32 r 0]
+    (while (< r nn)
+      (let [^I32 at (* r (pg-stride))
+            ^:mut ^I32 slot 0]
+        (while (< slot (pg-wrappers))
+          (let [^I32 c (+ (+ at (* slot (pg-size))) 2)]
+            (cells-set pgen c (lo-pgen-ref newid (cells-at pgen c)))
+            (set slot (+ slot 1))))
+        (let [^:mut ^I32 w 0]
+          (while (< w (pg-size))
+            (let [^I32 c2 (+ (+ at (* (pg-wrappers) (pg-size))) w)]
+              (cells-set pgen c2 (lo-pgen-ref newid (cells-at pgen c2)))
+              (set w (+ w 1)))))
+        (set r (+ r 1))))
+    (return rows)))
+
+(defn ^I32 lo-registry [^:mut ^Cells out ^Cells gcx ^I32 base ^I32 length
+                        ^Cells newid ^I32 nn]
+  (comment "A counter-style registry (`nome.counterdata`) at `base` of `gcx`")
+  (comment "onto `out`, its two node vectors (each node's scope, each scope's")
+  (comment "parent -- scopes are nodes) and its sheets' scopes renumbered, the")
+  (comment "vectors out to `nn` nodes; the trailer that finds it after them.")
+  (let [^I32 at (cells-len out)
+        ^I32 count (cells-at gcx (+ base 1))
+        ^I32 nodes (cells-at gcx (+ base 2))
+        ^I32 pool (cells-at gcx (+ base 4))
+        ^I32 sheets (cells-at gcx (+ base 5))
+        ^I32 sheet-at (cells-at gcx (+ base 6))
+        ^I32 end (+ 7 (* count (cr-stride)))
+        ^:mut ^I32 nodes2 0
+        ^:mut ^I32 c 0]
+    (if (> nodes 0)
+      (set nodes2 nn))
+    (cells-push out (cells-at gcx base))
+    (cells-push out count)
+    (cells-push out nodes2)
+    (cells-push out 7)
+    (cells-push out (+ (+ end (* nodes2 2)) sheets))
+    (cells-push out sheets)
+    (cells-push out (+ end (* nodes2 2)))
+    (set c 7)
+    (while (< c end)
+      (do (cells-push out (cells-at gcx (+ base c)))
+          (set c (+ c 1))))
+    (let [^I32 v1 (cells-len out)
+          ^:mut ^I32 i 0]
+      (cells-fill out (+ v1 (* nodes2 2)) -1)
+      (while (< i nodes)
+        (do (cells-set out (+ v1 (cells-at newid i))
+                       (lz-renum newid (cells-at gcx (+ (+ base end) i))))
+            (cells-set out (+ (+ v1 nodes2) (cells-at newid i))
+                       (lz-renum newid (cells-at gcx (+ (+ (+ base end) nodes) i))))
+            (set i (+ i 1)))))
+    (set c 0)
+    (while (< c sheets)
+      (do (cells-push out (lz-renum newid (cells-at gcx (+ (+ base sheet-at) c))))
+          (set c (+ c 1))))
+    (set c pool)
+    (while (< c length)
+      (do (cells-push out (cells-at gcx (+ base c)))
+          (set c (+ c 1))))
+    (let [^I32 len2 (- (cells-len out) at)]
+      (cells-push out at)
+      (cells-push out len2)
+      (cells-push out -1180003))
+    (return (cells-len out))))
+
+(defn ^I32 lo-gcx [^:mut ^Cells gcx ^Cells newid ^I32 nn]
+  (comment "The resolved counters (`gx-build`): each node's counter row moved,")
+  (comment "the section out to `nn` nodes, the sections after it shifted; and")
+  (comment "a counter-style registry after them (`cr-attach`) renumbered.")
+  (if (< (cells-len gcx) 8)
+    (return 0))
+  (let [^Cells old (new-cells)
+        ^I32 base (cr-base gcx)
+        ^:mut ^I32 gx-end (cells-len gcx)]
+    (lo-copy old gcx)
+    (if (>= base 0)
+      (set gx-end base))
+    (cells-drop gcx 0)
+    (if (== base 0)
+      (do (lo-registry gcx old 0 (cells-len old) newid nn)
+          (comment "A registry alone is found at nought, not by its trailer.")
+          (cells-drop gcx (- (cells-len gcx) 3))
+          (return 1)))
+    (let [^I32 ne (cells-at old 3)
+          ^I32 oe (cells-at old 2)]
+      (if (and (> ne 0) (== oe 8))
+        (let [^I32 d (- nn ne)
+              ^:mut ^I32 f 0]
+          (cells-push gcx (cells-at old 0))
+          (cells-push gcx (cells-at old 1))
+          (cells-push gcx 8)
+          (cells-push gcx nn)
+          (set f 4)
+          (while (< f 8)
+            (do (cells-push gcx (+ (cells-at old f) d))
+                (set f (+ f 1))))
+          (cells-fill gcx (+ 8 nn) -1)
+          (let [^:mut ^I32 i 0]
+            (while (< i ne)
+              (do (cells-set gcx (+ 8 (cells-at newid i)) (cells-at old (+ 8 i)))
+                  (set i (+ i 1)))))
+          (let [^:mut ^I32 c (+ 8 ne)]
+            (while (< c gx-end)
+              (do (cells-push gcx (cells-at old c))
+                  (set c (+ c 1))))))
+        (let [^:mut ^I32 c2 0]
+          (while (< c2 gx-end)
+            (do (cells-push gcx (cells-at old c2))
+                (set c2 (+ c2 1)))))))
+    (if (> base 0)
+      (lo-registry gcx old base (- (- (cells-len old) 3) base) newid nn))
+    (return 1)))
+
+(defn ^I32 lo-style [^:mut ^Cells style ^:mut ^Cells index ^Cells own
+                     ^Cells newid ^I32 nn ^I32 groups ^:mut ^Cells rstart]
+  (comment "The style arena: every row's element renumbered and the rows")
+  (comment "sorted by their element's unit, stably (an element's rows keep")
+  (comment "their order), and indexed again. A packed arena (D1624) is")
+  (comment "rewritten in place of a repack: the index in the new row order, and")
+  (comment "each shared block's rows copied at their first use in that order,")
+  (comment "so a block first used by a unit's row comes after every block an")
+  (comment "outer or earlier unit's row uses; a dense row after the pack (a")
+  (comment "generated one) becomes a block of its own. `rstart` gets each")
+  (comment "group's first row and the end. Answers how many rows.")
+  (let [^Cells key (new-cells)
+        ^Cells newrow (new-cells)
+        ^Cells order (new-cells)
+        ^I32 s (sv-stride)
+        ^I32 n (sv-count style)
+        ^:mut ^I32 r 0]
+    (while (< r n)
+      (let [^I32 el (sv-at style r (vf-el))
+            ^:mut ^I32 k 0]
+        (if (and (>= el 0) (< el nn))
+          (set k (cells-at own el)))
+        (cells-push key k)
+        (set r (+ r 1))))
+    (lo-sort newrow key n groups)
+    (cells-fill order n 0)
+    (set r 0)
+    (while (< r n)
+      (do (cells-set order (cells-at newrow r) r)
+          (set r (+ r 1))))
+    (cells-drop rstart 0)
+    (cells-fill rstart (+ groups 1) 0)
+    (set r 0)
+    (while (< r n)
+      (let [^I32 g (cells-at key r)]
+        (cells-set rstart (+ g 1) (+ (cells-at rstart (+ g 1)) 1))
+        (set r (+ r 1))))
+    (set r 1)
+    (while (<= r groups)
+      (do (cells-set rstart r (+ (cells-at rstart r) (cells-at rstart (- r 1))))
+          (set r (+ r 1))))
+    (if (== (sv-packed style) 1)
+      (let [^I32 rows (cells-at style 1)
+            ^I32 tail (cells-at style 2)
+            ^I32 w (sv-pk-width)
+            ^I32 bstart (+ (sv-pk-head) (* rows 2))
+            ^Cells slot (new-cells)
+            ^Cells out (new-cells)
+            ^:mut ^I32 i 0]
+        (cells-fill slot (- tail bstart) -1)
+        (cells-push out (sv-pk-magic))
+        (cells-push out n)
+        (cells-push out 0)
+        (cells-push out (cells-at style 3))
+        (cells-fill out (+ (sv-pk-head) (* n 2)) 0)
+        (while (< i n)
+          (let [^I32 ro (cells-at order i)
+                ^I32 at2 (+ (sv-pk-head) (* i 2))
+                ^:mut ^I32 el2 (sv-at style ro (vf-el))
+                ^:mut ^I32 where -1]
+            (if (and (>= el2 0) (< el2 nn))
+              (set el2 (cells-at newid el2)))
+            (if (< ro rows)
+              (let [^I32 old (cells-at style (+ (+ (sv-pk-head) (* ro 2)) 1))
+                    ^I32 sk (- old bstart)]
+                (if (< (cells-at slot sk) 0)
+                  (let [^:mut ^I32 c 0]
+                    (cells-set slot sk (cells-len out))
+                    (while (< c w)
+                      (do (cells-push out (cells-at style (+ old c)))
+                          (set c (+ c 1))))))
+                (set where (cells-at slot sk)))
+              (let [^I32 from (+ (+ tail (* (- ro rows) s)) 1)
+                    ^:mut ^I32 c2 0]
+                (set where (cells-len out))
+                (while (< c2 w)
+                  (do (cells-push out (cells-at style (+ from c2)))
+                      (set c2 (+ c2 1))))))
+            (cells-set out at2 el2)
+            (cells-set out (+ at2 1) where)
+            (set i (+ i 1))))
+        (cells-set out 2 (cells-len out))
+        (cells-swap style out)
+        (cells-release out)
+        (cells-release index)
+        (sv-index style index)
+        (return n)))
+    (let [^Cells dense (new-cells)
+          ^Cells dense2 (new-cells)]
+      (sv-unpack style dense)
+      (cells-fill dense2 (* n s) 0)
+      (set r 0)
+      (while (< r n)
+        (let [^I32 to (* (cells-at newrow r) s)
+              ^:mut ^I32 f 0]
+          (while (< f s)
+            (let [^:mut ^I32 v (cells-at dense (+ (* r s) f))]
+              (if (== f (vf-el))
+                (if (and (>= v 0) (< v nn))
+                  (set v (cells-at newid v))))
+              (cells-set dense2 (+ to f) v)
+              (set f (+ f 1))))
+          (set r (+ r 1))))
+      (sv-pack dense2 style index)
+      (return n))))
+
+(defn ^:pub ^I32 lz-block-order [^:mut ^Cells nodes ^:mut ^Cells xr
+                                 ^:mut ^Cells marks ^:mut ^Cells bm
+                                 ^:mut ^Cells slotof ^:mut ^Cells style
+                                 ^:mut ^Cells index ^:mut ^Cells cel
+                                 ^:mut ^Cells cwm ^:mut ^Cells pgen
+                                 ^:mut ^Cells pimg ^:mut ^Cells gcx
+                                 ^:mut ^Cells disp ^Cells attrs ^Cells text
+                                 ^Blob t ^Cells rows
+                                 ^Cells hsum ^Cells cq ^I32 mark
+                                 ^:mut ^Cells newid]
+  (comment "Every host unit's records one block, units in order after every")
+  (comment "outer record, in the node arena and the style arena and every")
+  (comment "table that names a node (the section's head). `marks` is the node")
+  (comment "mark's three cells a host (`lz-mark`), renumbered; `bm` gets the")
+  (comment "block marks; `newid` the permutation (node i is now `newid` i).")
+  (comment "Answers the new node mark -- unit 1's first node -- or -1 when")
+  (comment "nothing was done (`newid` empty).")
+  (cells-drop newid 0)
+  (let [^I32 b (lo-bounds-at hsum)
+        ^I32 nn (node-count nodes)]
+    (if (< b 0)
+      (return -1))
+    (if (> (cells-len cq) 0)
+      (return -1))
+    (let [^Cells own (new-cells)
+          ^Cells key (new-cells)
+          ^Cells nstart (new-cells)
+          ^Cells rstart (new-cells)
+          ^Cells gmap (new-cells)
+          ^I32 nbk (lo-owners own nodes hsum b bm)
+          ^:mut ^I32 ngroups 0
+          ^:mut ^I32 n 0]
+      (if (< nbk 2)
+        (return -1))
+      (comment "THE UNITS ARE THE HELD HOSTS (`lz-holds`, D1678): a block whose")
+      (comment "host the box tree builds in its place -- an eager one, a")
+      (comment "`display: contents` or `none` one, one in a list item -- is")
+      (comment "laid out with the outer boxes and is outer here too. `gmap`")
+      (comment "numbers the units 1.. in block order, 0 for every other block.")
+      (let [^Cells hold (new-cells)
+            ^:mut ^I32 k 1
+            ^:mut ^I32 units 0]
+        (lz-holds hold xr nodes attrs text t rows disp)
+        (cells-push gmap 0)
+        (while (< k nbk)
+          (let [^I32 hk (cells-at hsum (+ b (+ 1 (* k 3))))
+                ^:mut ^I32 held 0]
+            (if (and (>= hk 0) (< hk (cells-len hold)))
+              (set held (cells-at hold hk)))
+            (if (== held 1)
+              (do (set units (+ units 1))
+                  (cells-push gmap units))
+              (cells-push gmap 0))
+            (set k (+ k 1))))
+        (if (== units 0)
+          (return -1))
+        (set ngroups (+ units 1))
+        (let [^:mut ^I32 q 0]
+          (while (< q nn)
+            (do (cells-set own q (cells-at gmap (cells-at own q)))
+                (set q (+ q 1))))))
+      (comment "A tree's nodes the walk did not reach are its unit's too.")
+      (let [^:mut ^I32 m 0]
+        (while (< (+ m 2) (cells-len marks))
+          (let [^I32 h (cells-at marks m)
+                ^I32 sh (node-at nodes h (nf-shadow))]
+            (if (>= sh 0)
+              (let [^I32 u (cells-at own sh)
+                    ^:mut ^I32 tn (cells-at marks (+ m 1))]
+                (if (> u 0)
+                  (while (and (< tn (cells-at marks (+ m 2))) (< tn nn))
+                    (do (if (== (cells-at own tn) 0)
+                          (cells-set own tn u))
+                        (set tn (+ tn 1)))))))
+            (set m (+ m 3)))))
+      (comment "Only nodes above the mark move; an SVG element in a unit")
+      (comment "keeps the document as it is (the section's head).")
+      (while (< n nn)
+        (do (if (< n mark)
+              (cells-push key 0)
+              (do (cells-push key (cells-at own n))
+                  (if (> (cells-at own n) 0)
+                    (if (== (node-at nodes n (nf-kind)) (nk-element))
+                      (if (== (node-at nodes n (nf-ns)) (ns-svg))
+                        (do (cells-drop newid 0)
+                            (return -1)))))))
+            (set n (+ n 1))))
+      (lo-sort newid key nn ngroups)
+      (comment "Each group's first node, and the end.")
+      (cells-fill nstart (+ ngroups 1) 0)
+      (set n 0)
+      (while (< n nn)
+        (let [^I32 g (cells-at key n)]
+          (cells-set nstart (+ g 1) (+ (cells-at nstart (+ g 1)) 1))
+          (set n (+ n 1))))
+      (set n 1)
+      (while (<= n ngroups)
+        (do (cells-set nstart n (+ (cells-at nstart n) (cells-at nstart (- n 1))))
+            (set n (+ n 1))))
+      (lz-renumber-nodes nodes newid)
+      (let [^:mut ^I32 i 0]
+        (while (< i (cells-len xr))
+          (do (cells-set xr i (lz-renum newid (cells-at xr i)))
+              (set i (+ i 2)))))
+      (let [^:mut ^I32 m2 0]
+        (while (< (+ m2 2) (cells-len marks))
+          (let [^I32 first (cells-at marks (+ m2 1))
+                ^I32 past (cells-at marks (+ m2 2))]
+            (cells-set marks m2 (lz-renum newid (cells-at marks m2)))
+            (if (and (< first past) (<= past nn))
+              (do (cells-set marks (+ m2 1) (cells-at newid first))
+                  (cells-set marks (+ m2 2) (+ (cells-at newid (- past 1)) 1))))
+            (set m2 (+ m2 3)))))
+      (if (> (cells-len slotof) 0)
+        (lo-per-node slotof newid nn 1 -1 1))
+      (if (> (cells-len cwm) 0)
+        (lo-per-node cwm newid nn 2 0 0))
+      (lo-cel cel newid nn)
+      (lo-pgen pgen newid nn)
+      (let [^:mut ^I32 j 0]
+        (while (< j (cells-len pimg))
+          (do (cells-set pimg j (lz-renum newid (cells-at pimg j)))
+              (set j (+ j 1)))))
+      (lo-gcx gcx newid nn)
+      (if (> (cells-len disp) 0)
+        (lo-per-node disp newid nn (dp-size) 0 0))
+      (lo-style style index own newid nn ngroups rstart)
+      (comment "THE BLOCK MARKS, a unit a group.")
+      (cells-drop bm 0)
+      (cells-push bm (- ngroups 1))
+      (let [^:mut ^I32 k2 1]
+        (while (< k2 nbk)
+          (let [^I32 g2 (cells-at gmap k2)]
+            (if (> g2 0)
+              (do (cells-push bm (lz-renum newid (cells-at hsum (+ b (+ 1 (* k2 3))))))
+                  (cells-push bm (cells-at nstart g2))
+                  (cells-push bm (cells-at nstart (+ g2 1)))
+                  (cells-push bm (cells-at rstart g2))
+                  (cells-push bm (cells-at rstart (+ g2 1)))))
+            (set k2 (+ k2 1)))))
+      (return (cells-at nstart 1)))))
+
+;; ------------------------------------------------------------ the boxes
+;;
+;; D1678's host loop builds each held host's boxes and child runs after every
+;; other one -- above the box mark -- but the fix-ups after the box walk
+;; (`lo-wrap-multicol`: a multi-column container's anonymous block and its
+;; column sets) append theirs after every block, an outer container's too.
+;; `lz-box-block-order` puts each box back in its owner's block -- a box the
+;; walk made is its block's, one a fix-up made is its parent box's owner's --
+;; by `bt-permute`, which keeps every rank (box numbers carry no order,
+;; D1667), and each child run with its box; the box mark is rewritten to the
+;; blocks that result.
+
+(defn ^:pub ^I32 lz-box-block-order [^:mut ^Cells boxes ^:mut ^Cells kids
+                                     ^:mut ^Cells marks ^I32 root]
+  (comment "Answers the root's new number (`root` when nothing moved).")
+  (let [^I32 st (bt-mark-stride)
+        ^I32 hosts (quot (cells-len marks) st)
+        ^I32 n (bx-count boxes)
+        ^I32 nk (cells-len kids)]
+    (if (== hosts 0)
+      (return root))
+    (let [^I32 last (* (- hosts 1) st)
+          ^I32 end (+ (cells-at marks (+ last 3)) (cells-at marks (+ last 4)))
+          ^I32 kend (+ (cells-at marks (+ last 5)) (cells-at marks (+ last 6)))]
+      (if (and (== end n) (== kend nk))
+        (return root))
+      (let [^Cells own (new-cells)
+            ^Cells parent (new-cells)
+            ^Cells order (new-cells)
+            ^Cells newbox (new-cells)
+            ^Cells kown (new-cells)
+            ^Cells newcell (new-cells)
+            ^Cells count (new-cells)
+            ^Cells kcount (new-cells)
+            ^:mut ^I32 b 0
+            ^:mut ^I32 k 0]
+        (cells-fill own n 0)
+        (cells-fill parent n -1)
+        (while (< k hosts)
+          (let [^I32 base (cells-at marks (+ (* k st) 3))
+                ^I32 cnt (cells-at marks (+ (* k st) 4))
+                ^:mut ^I32 x base]
+            (while (< x (+ base cnt))
+              (do (cells-set own x (+ k 1))
+                  (set x (+ x 1))))
+            (set k (+ k 1))))
+        (while (< b n)
+          (let [^I32 f (bx-at boxes b (bf-first))
+                ^I32 c (bx-at boxes b (bf-count))
+                ^:mut ^I32 j 0]
+            (while (< j c)
+              (let [^I32 kid (cells-at kids (+ f j))]
+                (if (and (>= kid 0) (< kid n))
+                  (cells-set parent kid b))
+                (set j (+ j 1))))
+            (set b (+ b 1))))
+        (comment "The fix-ups' boxes take their parent's owner, made in order --")
+        (comment "a held host's own box gives its children its block.")
+        (let [^Cells hostof (new-cells)
+              ^:mut ^I32 h0 0]
+          (cells-fill hostof n 0)
+          (while (< h0 hosts)
+            (do (cells-set hostof (cells-at marks (+ (* h0 st) 1)) (+ h0 1))
+                (set h0 (+ h0 1))))
+          (set b end)
+          (while (< b n)
+            (let [^I32 up (cells-at parent b)]
+              (if (>= up 0)
+                (if (> (cells-at hostof up) 0)
+                  (cells-set own b (cells-at hostof up))
+                  (cells-set own b (cells-at own up))))
+              (set b (+ b 1)))))
+        (lo-sort newbox own n (+ hosts 1))
+        (cells-fill order n 0)
+        (set b 0)
+        (while (< b n)
+          (do (cells-set order (cells-at newbox b) b)
+              (set b (+ b 1))))
+        (comment "Each child cell the owner's of the box it names (a held")
+        (comment "host's own run is its block's; a cell no run covers, the one")
+        (comment "before's), the runs moved with their cells.")
+        (cells-fill kown nk -1)
+        (set b 0)
+        (while (< b n)
+          (let [^I32 f2 (bx-at boxes b (bf-first))
+                ^I32 c2 (bx-at boxes b (bf-count))
+                ^:mut ^I32 j2 0]
+            (while (< j2 c2)
+              (do (if (< (+ f2 j2) nk)
+                    (let [^I32 named (cells-at kids (+ f2 j2))]
+                      (if (and (>= named 0) (< named n))
+                        (cells-set kown (+ f2 j2) (cells-at own named)))))
+                  (set j2 (+ j2 1))))
+            (set b (+ b 1))))
+        (let [^:mut ^I32 q 0
+              ^:mut ^I32 prev 0]
+          (while (< q nk)
+            (do (if (< (cells-at kown q) 0)
+                  (cells-set kown q prev))
+                (set prev (cells-at kown q))
+                (set q (+ q 1)))))
+        (lo-sort newcell kown nk (+ hosts 1))
+        (let [^Cells oldk (new-cells)
+              ^:mut ^I32 q2 0]
+          (lo-copy oldk kids)
+          (while (< q2 nk)
+            (do (cells-set kids (cells-at newcell q2) (cells-at oldk q2))
+                (set q2 (+ q2 1)))))
+        (set b 0)
+        (while (< b n)
+          (let [^I32 f3 (bx-at boxes b (bf-first))]
+            (if (and (> (bx-at boxes b (bf-count)) 0) (and (>= f3 0) (< f3 nk)))
+              (cells-set boxes (+ (* b (box-stride)) (bf-first)) (cells-at newcell f3)))
+            (set b (+ b 1))))
+        (let [^I32 moved-root (bt-permute boxes kids order root)]
+          (comment "THE MARK REWRITTEN: each host's block and runs as they are.")
+          (cells-fill count (+ hosts 1) 0)
+          (cells-fill kcount (+ hosts 1) 0)
+          (set b 0)
+          (while (< b n)
+            (let [^I32 o (cells-at own b)]
+              (cells-set count o (+ (cells-at count o) 1))
+              (set b (+ b 1))))
+          (let [^:mut ^I32 q3 0]
+            (while (< q3 nk)
+              (let [^I32 o2 (cells-at kown q3)]
+                (cells-set kcount o2 (+ (cells-at kcount o2) 1))
+                (set q3 (+ q3 1)))))
+          (let [^:mut ^I32 at (cells-at count 0)
+                ^:mut ^I32 kat (cells-at kcount 0)
+                ^:mut ^I32 h 0]
+            (while (< h hosts)
+              (let [^I32 m (* h st)]
+                (cells-set marks (+ m 1) (cells-at newbox (cells-at marks (+ m 1))))
+                (cells-set marks (+ m 3) at)
+                (cells-set marks (+ m 4) (cells-at count (+ h 1)))
+                (cells-set marks (+ m 5) kat)
+                (cells-set marks (+ m 6) (cells-at kcount (+ h 1)))
+                (set at (+ at (cells-at count (+ h 1))))
+                (set kat (+ kat (cells-at kcount (+ h 1))))
+                (set h (+ h 1)))))
+          (return moved-root))))))
+
+;; ------------------------------------------------------------ the memo
+;;
+;; THE EXPANSION ANSWER OUT OF THE NODE ARENA (D1694). A cut gives a unit's
+;; nodes back; a later round or emission that needs the host again (BG2b-4b's
+;; windows) materialises it from the MEMO -- each candidate host's shadow tree
+;; as `lz-mark` left it, before slots, the cascade and generated content
+;; touched it, in a store of its own: its node rows with every link relative
+;; to the tree's first node, its attribute records with their chain relative,
+;; and every text span the nodes and attributes name copied after them. One
+;; flat arena of cells, so it can live in memory (the owner's default,
+;; 2026-12-10) or go to an embedder's spill port as bytes (BG1a's), and a
+;; materialised tree is the parsed one, node for node, numbered from where it
+;; lands.
+;;
+;;     [hosts][a directory entry a host: host, nodes, where its rows start,
+;;      where its attribute records start, how many, where its text starts,
+;;      how long][the payloads]
+;;
+;; A link out of the tree (none is made by a parse; kept so that nothing is
+;; lost) is held as -1000000 - v and comes back as v.
+
+(defn ^:pub ^I32 lo-memo-dir [] (return 7))
+(defn ^I32 lo-memo-out [] (return -1000000))
+
+(defn ^:pub ^I32 lo-memo-hosts [^Cells memo]
+  (if (== (cells-len memo) 0)
+    (return 0))
+  (return (cells-at memo 0)))
+
+(defn ^:pub ^I32 lo-memo-at [^Cells memo ^I32 k ^I32 f]
+  (comment "Host k's directory field f: 0 the host, 1 its nodes, 2 where its")
+  (comment "rows start, 3 its attribute records', 4 how many, 5 its text's, 6")
+  (comment "how long.")
+  (return (cells-at memo (+ (+ 1 (* k (lo-memo-dir))) f))))
+
+(defn ^I32 lo-rel [^I32 v ^I32 first ^I32 past]
+  (if (< v 0)
+    (return v))
+  (if (and (>= v first) (< v past))
+    (return (- v first)))
+  (return (- (lo-memo-out) v)))
+
+(defn ^I32 lo-unrel [^I32 v ^I32 base]
+  (if (>= v 0)
+    (return (+ v base)))
+  (if (<= v (lo-memo-out))
+    (return (- (lo-memo-out) v)))
+  (return v))
+
+(defn ^I32 lo-span-copy [^:mut ^Cells tsec ^Cells text ^I32 at ^I32 span]
+  (comment "Text cells [at, at+span) onto `tsec`; answers where they start.")
+  (let [^I32 start (cells-len tsec)
+        ^:mut ^I32 i 0]
+    (while (< i span)
+      (do (cells-push tsec (cells-at text (+ at i)))
+          (set i (+ i 1))))
+    (return start)))
+
+(defn ^I32 lo-has-text [^I32 kind]
+  (comment "Kinds whose `nf-start`/`nf-span` name text.")
+  (if (or (== kind (nk-element)) (== kind (nk-text)))
+    (return 1))
+  (if (== kind (nk-comment))
+    (return 1))
+  (return 0))
+
+(defn ^I32 lo-append [^:mut ^Cells to ^Cells from]
+  (let [^:mut ^I32 c 0]
+    (while (< c (cells-len from))
+      (do (cells-push to (cells-at from c))
+          (set c (+ c 1)))))
+  (return (cells-len to)))
+
+(defn ^:pub ^I32 lz-memo-put [^:mut ^Cells memo ^Cells nodes ^Cells attrs
+                              ^Cells text ^Cells marks]
+  (comment "Every candidate host's tree (`marks`, `lz-mark`'s three cells a")
+  (comment "host) into `memo`, as the section says. Answers how many hosts.")
+  (cells-drop memo 0)
+  (let [^I32 h (quot (cells-len marks) 3)
+        ^I32 stride (node-stride)
+        ^I32 astride (attr-stride)
+        ^:mut ^I32 k 0]
+    (cells-push memo h)
+    (cells-fill memo (+ 1 (* h (lo-memo-dir))) 0)
+    (while (< k h)
+      (let [^I32 first (cells-at marks (+ (* k 3) 1))
+            ^I32 past (cells-at marks (+ (* k 3) 2))
+            ^Cells rowsec (new-cells)
+            ^Cells asec (new-cells)
+            ^Cells tsec (new-cells)
+            ^:mut ^I32 n first]
+        (while (< n past)
+          (let [^I32 kind (node-at nodes n (nf-kind))
+                ^I32 container (lz-container kind)
+                ^I32 at (cells-len rowsec)
+                ^:mut ^I32 f 0]
+            (while (< f stride)
+              (do (cells-push rowsec (cells-at nodes (+ (* n stride) f)))
+                  (set f (+ f 1))))
+            (cells-set rowsec (+ at (nf-parent)) (lo-rel (node-at nodes n (nf-parent)) first past))
+            (cells-set rowsec (+ at (nf-next)) (lo-rel (node-at nodes n (nf-next)) first past))
+            (cells-set rowsec (+ at (nf-prev)) (lo-rel (node-at nodes n (nf-prev)) first past))
+            (cells-set rowsec (+ at (nf-flat-parent)) (lo-rel (node-at nodes n (nf-flat-parent)) first past))
+            (if (== container 1)
+              (do (cells-set rowsec (+ at (nf-first)) (lo-rel (node-at nodes n (nf-first)) first past))
+                  (cells-set rowsec (+ at (nf-last)) (lo-rel (node-at nodes n (nf-last)) first past))))
+            (if (== kind (nk-element))
+              (cells-set rowsec (+ at (nf-shadow)) (lo-rel (node-at nodes n (nf-shadow)) first past)))
+            (if (== (lo-has-text kind) 1)
+              (cells-set rowsec (+ at (nf-start))
+                         (lo-span-copy tsec text (node-at nodes n (nf-start))
+                                       (node-at nodes n (nf-span)))))
+            (if (== kind (nk-text))
+              (let [^I32 alt (node-at nodes n (nf-text-alt-at))]
+                (if (>= alt 0)
+                  (cells-set rowsec (+ at (nf-text-alt-at))
+                             (lo-span-copy tsec text alt (node-at nodes n (nf-text-alt-span)))))))
+            (if (== kind (nk-element))
+              (let [^:mut ^I32 a (node-at nodes n (nf-attrs))
+                    ^:mut ^I32 lasta -1]
+                (if (>= a 0)
+                  (cells-set rowsec (+ at (nf-attrs)) (quot (cells-len asec) astride)))
+                (while (>= a 0)
+                  (let [^I32 rec (quot (cells-len asec) astride)]
+                    (cells-push asec (lo-span-copy tsec text (attr-at attrs a (af-name))
+                                                   (attr-at attrs a (af-name-span))))
+                    (cells-push asec (attr-at attrs a (af-name-span)))
+                    (cells-push asec (lo-span-copy tsec text (attr-at attrs a (af-value))
+                                                   (attr-at attrs a (af-value-span))))
+                    (cells-push asec (attr-at attrs a (af-value-span)))
+                    (cells-push asec -1)
+                    (cells-push asec (attr-at attrs a (af-ns)))
+                    (if (>= lasta 0)
+                      (cells-set asec (+ (* lasta astride) (af-next)) rec))
+                    (set lasta rec)
+                    (set a (attr-at attrs a (af-next)))))
+                (if (>= lasta 0)
+                  (cells-set rowsec (+ at (nf-attrs-last)) lasta))))
+            (set n (+ n 1))))
+        (let [^I32 dir (+ 1 (* k (lo-memo-dir)))]
+          (cells-set memo dir (cells-at marks (* k 3)))
+          (cells-set memo (+ dir 1) (- past first))
+          (cells-set memo (+ dir 2) (cells-len memo))
+          (lo-append memo rowsec)
+          (cells-set memo (+ dir 3) (cells-len memo))
+          (cells-set memo (+ dir 4) (quot (cells-len asec) astride))
+          (lo-append memo asec)
+          (cells-set memo (+ dir 5) (cells-len memo))
+          (cells-set memo (+ dir 6) (cells-len tsec))
+          (lo-append memo tsec))
+        (set k (+ k 1))))
+    (return h)))
+
+(defn ^:pub ^I32 lz-memo-get [^Cells memo ^I32 k ^:mut ^Cells nodes
+                              ^:mut ^Cells attrs ^:mut ^Cells text]
+  (comment "Host k's tree materialised from `memo` at the ends of the three")
+  (comment "arenas: its text, its attribute records, its nodes, every link")
+  (comment "and span moved to where they land. Answers its first node.")
+  (let [^I32 nb (node-count nodes)
+        ^I32 stride (node-stride)
+        ^I32 astride (attr-stride)
+        ^I32 ab (quot (cells-len attrs) astride)
+        ^I32 tb (cells-len text)
+        ^I32 count (lo-memo-at memo k 1)
+        ^I32 rat (lo-memo-at memo k 2)
+        ^I32 aat (lo-memo-at memo k 3)
+        ^I32 na (lo-memo-at memo k 4)
+        ^I32 tat (lo-memo-at memo k 5)
+        ^I32 tlen (lo-memo-at memo k 6)
+        ^:mut ^I32 i 0]
+    (while (< i tlen)
+      (do (cells-push text (cells-at memo (+ tat i)))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i na)
+      (let [^I32 r (+ aat (* i astride))
+            ^I32 nx (cells-at memo (+ r (af-next)))]
+        (cells-push attrs (+ (cells-at memo (+ r (af-name))) tb))
+        (cells-push attrs (cells-at memo (+ r (af-name-span))))
+        (cells-push attrs (+ (cells-at memo (+ r (af-value))) tb))
+        (cells-push attrs (cells-at memo (+ r (af-value-span))))
+        (if (>= nx 0)
+          (cells-push attrs (+ nx ab))
+          (cells-push attrs nx))
+        (cells-push attrs (cells-at memo (+ r (af-ns))))
+        (set i (+ i 1))))
+    (set i 0)
+    (while (< i count)
+      (let [^I32 r2 (+ rat (* i stride))
+            ^I32 kind (cells-at memo r2)
+            ^I32 at (cells-len nodes)
+            ^:mut ^I32 f 0]
+        (while (< f stride)
+          (do (cells-push nodes (cells-at memo (+ r2 f)))
+              (set f (+ f 1))))
+        (cells-set nodes (+ at (nf-parent)) (lo-unrel (cells-at memo (+ r2 (nf-parent))) nb))
+        (cells-set nodes (+ at (nf-next)) (lo-unrel (cells-at memo (+ r2 (nf-next))) nb))
+        (cells-set nodes (+ at (nf-prev)) (lo-unrel (cells-at memo (+ r2 (nf-prev))) nb))
+        (cells-set nodes (+ at (nf-flat-parent)) (lo-unrel (cells-at memo (+ r2 (nf-flat-parent))) nb))
+        (if (== (lz-container kind) 1)
+          (do (cells-set nodes (+ at (nf-first)) (lo-unrel (cells-at memo (+ r2 (nf-first))) nb))
+              (cells-set nodes (+ at (nf-last)) (lo-unrel (cells-at memo (+ r2 (nf-last))) nb))))
+        (if (== kind (nk-element))
+          (do (cells-set nodes (+ at (nf-shadow)) (lo-unrel (cells-at memo (+ r2 (nf-shadow))) nb))
+              (if (>= (cells-at memo (+ r2 (nf-attrs))) 0)
+                (do (cells-set nodes (+ at (nf-attrs)) (+ (cells-at memo (+ r2 (nf-attrs))) ab))
+                    (cells-set nodes (+ at (nf-attrs-last)) (+ (cells-at memo (+ r2 (nf-attrs-last))) ab))))))
+        (if (== (lo-has-text kind) 1)
+          (cells-set nodes (+ at (nf-start)) (+ (cells-at memo (+ r2 (nf-start))) tb)))
+        (if (== kind (nk-text))
+          (if (>= (cells-at memo (+ r2 (nf-text-alt-at))) 0)
+            (cells-set nodes (+ at (nf-text-alt-at)) (+ (cells-at memo (+ r2 (nf-text-alt-at))) tb))))
+        (set i (+ i 1))))
+    (return nb)))
+
+(defn ^I32 lo-same-span [^Cells ta ^I32 a ^Cells tb ^I32 b ^I32 span]
+  (let [^:mut ^I32 i 0]
+    (while (< i span)
+      (do (if (!= (cells-at ta (+ a i)) (cells-at tb (+ b i)))
+            (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 lz-memo-check [^Cells memo ^Cells nodes ^Cells attrs ^Cells text
+                                ^Cells marks]
+  (comment "Each host's tree materialised from `memo` into empty arenas and")
+  (comment "compared with the tree `marks` names, node for node: every cell")
+  (comment "(links less the tree's first node), the text every span names, the")
+  (comment "attributes in chain order. Answers how many cells differ.")
+  (let [^I32 h (quot (cells-len marks) 3)
+        ^I32 stride (node-stride)
+        ^:mut ^I32 bad 0
+        ^:mut ^I32 k 0]
+    (if (!= (lo-memo-hosts memo) h)
+      (return 1))
+    (while (< k h)
+      (let [^Cells mn (new-cells)
+            ^Cells ma (new-cells)
+            ^Cells mt (new-cells)
+            ^I32 tb 3
+            ^I32 ab 1
+            ^I32 first (cells-at marks (+ (* k 3) 1))
+            ^I32 past (cells-at marks (+ (* k 3) 2))
+            ^:mut ^I32 i 0]
+        (comment "Into arenas already holding text and an attribute, so every")
+        (comment "span and chain must be moved to where it lands.")
+        (cells-fill mt tb -7)
+        (cells-fill ma (* ab (attr-stride)) -1)
+        (lz-memo-get memo k mn ma mt)
+        (if (!= (node-count mn) (- past first))
+          (set bad (+ bad 1)))
+        (while (and (< i (node-count mn)) (< (+ first i) past))
+          (let [^I32 n (+ first i)
+                ^I32 kind (node-at nodes n (nf-kind))
+                ^:mut ^I32 f 0]
+            (while (< f stride)
+              (let [^I32 want (node-at nodes n f)
+                    ^:mut ^I32 got (node-at mn i f)
+                    ^:mut ^I32 linked 0]
+                (if (or (== f (nf-parent)) (or (== f (nf-next)) (or (== f (nf-prev)) (== f (nf-flat-parent)))))
+                  (set linked 1))
+                (if (and (== (lz-container kind) 1) (or (== f (nf-first)) (== f (nf-last))))
+                  (set linked 1))
+                (if (and (== kind (nk-element)) (== f (nf-shadow)))
+                  (set linked 1))
+                (if (and (== linked 1) (and (>= got 0) (and (>= want first) (< want past))))
+                  (set got (+ got first)))
+                (if (and (== (lo-has-text kind) 1) (== f (nf-start)))
+                  (do (if (== (lo-same-span text want mt got (node-at nodes n (nf-span))) 0)
+                        (set bad (+ bad 1)))
+                      (set got want)))
+                (if (and (== kind (nk-text)) (and (== f (nf-text-alt-at)) (>= want 0)))
+                  (do (if (== (lo-same-span text want mt got (node-at nodes n (nf-text-alt-span))) 0)
+                        (set bad (+ bad 1)))
+                      (set got want)))
+                (if (and (== kind (nk-element)) (or (== f (nf-attrs)) (== f (nf-attrs-last))))
+                  (set got want))
+                (if (!= got want)
+                  (set bad (+ bad 1)))
+                (set f (+ f 1))))
+            (if (== kind (nk-element))
+              (let [^:mut ^I32 a (node-at nodes n (nf-attrs))
+                    ^:mut ^I32 b (node-at mn i (nf-attrs))]
+                (while (or (>= a 0) (>= b 0))
+                  (if (or (< a 0) (< b 0))
+                    (do (set bad (+ bad 1))
+                        (set a -1)
+                        (set b -1))
+                    (do (if (!= (attr-at attrs a (af-name-span)) (attr-at ma b (af-name-span)))
+                          (set bad (+ bad 1)))
+                        (if (!= (attr-at attrs a (af-value-span)) (attr-at ma b (af-value-span)))
+                          (set bad (+ bad 1)))
+                        (if (!= (attr-at attrs a (af-ns)) (attr-at ma b (af-ns)))
+                          (set bad (+ bad 1)))
+                        (if (== (lo-same-span text (attr-at attrs a (af-name)) mt (attr-at ma b (af-name))
+                                              (attr-at attrs a (af-name-span))) 0)
+                          (set bad (+ bad 1)))
+                        (if (== (lo-same-span text (attr-at attrs a (af-value)) mt (attr-at ma b (af-value))
+                                              (attr-at attrs a (af-value-span))) 0)
+                          (set bad (+ bad 1)))
+                        (set a (attr-at attrs a (af-next)))
+                        (set b (attr-at ma b (af-next))))))))
+            (set i (+ i 1))))
+        (set k (+ k 1))))
+    (return bad)))
+
+;; ------------------------------------------------------------ the cut
+;;
+;; D1695: CUTTING THE UNITS. With every unit's records a block after every
+;; outer one, giving back unit k and every unit after it is cutting each arena
+;; at unit k's mark. A cut is safe once nothing will read what it gives back.
+;; Today the projection rounds hold every box until they settle and emission
+;; reads every box, node, computed text and `pgen` row through its last pass
+;; (the outline's bookmarks and the link targets walk every box,
+;; `ef-file-early`), so the one cut that is safe -- and lowers anything -- is
+;; of the arenas emission never reads, made as emission begins (after the
+;; paint inputs, every computed-text and used-length read, the pictures): the
+;; style arena and its index, the display table, the writing-mode table, the
+;; slot table, each node's font size. `lz-cut-dead` cuts the units from them
+;; (all of them, unit 0's mark) and gives the storage back; the outer records
+;; stay as they were. Answers how many cells it gave back.
+
+(defn ^I32 lo-cut-prefix [^:mut ^Cells arena ^I32 keep]
+  (comment "`arena` cut to its first `keep` cells, its storage given back (a")
+  (comment "right-sized copy swapped in). Answers the cells given back.")
+  (let [^I32 n (cells-len arena)]
+    (if (or (< keep 0) (>= keep n))
+      (return 0))
+    (let [^Cells kept (new-cells)
+          ^:mut ^I32 c 0]
+      (while (< c keep)
+        (do (cells-push kept (cells-at arena c))
+            (set c (+ c 1))))
+      (cells-swap arena kept)
+      (cells-release kept)
+      (return (- n keep)))))
+
+(defn ^I32 lo-cut-style [^:mut ^Cells style ^:mut ^Cells index ^I32 r0]
+  (comment "The style arena cut to its first `r0` rows -- packed (D1624): the")
+  (comment "head, the index's first `r0` entries and the shared blocks they")
+  (comment "name, which come before every later row's (the block order) -- and")
+  (comment "its index built again over them. Answers the cells given back.")
+  (let [^I32 before (+ (cells-len style) (cells-len index))
+        ^I32 n (sv-count style)]
+    (if (>= r0 n)
+      (return 0))
+    (if (== (sv-packed style) 0)
+      (do (lo-cut-prefix style (* r0 (sv-stride)))
+          (cells-release index)
+          (sv-index style index)
+          (return (- before (+ (cells-len style) (cells-len index))))))
+    (let [^I32 rows (cells-at style 1)
+          ^I32 tail (cells-at style 2)
+          ^I32 w (sv-pk-width)]
+      (if (>= r0 rows)
+        (do (lo-cut-prefix style (+ tail (* (- r0 rows) (sv-stride))))
+            (cells-release index)
+            (sv-index style index)
+            (return (- before (+ (cells-len style) (cells-len index))))))
+      (let [^Cells kept (new-cells)
+            ^I32 bstart (+ (sv-pk-head) (* rows 2))
+            ^I32 delta (* (- rows r0) 2)
+            ^:mut ^I32 bend bstart
+            ^:mut ^I32 r 0]
+        (while (< r r0)
+          (let [^I32 at (cells-at style (+ (+ (sv-pk-head) (* r 2)) 1))]
+            (if (> (+ at w) bend)
+              (set bend (+ at w)))
+            (set r (+ r 1))))
+        (cells-push kept (cells-at style 0))
+        (cells-push kept r0)
+        (cells-push kept 0)
+        (cells-push kept (cells-at style 3))
+        (set r 0)
+        (while (< r r0)
+          (do (cells-push kept (cells-at style (+ (sv-pk-head) (* r 2))))
+              (cells-push kept (- (cells-at style (+ (+ (sv-pk-head) (* r 2)) 1)) delta))
+              (set r (+ r 1))))
+        (let [^:mut ^I32 c bstart]
+          (while (< c bend)
+            (do (cells-push kept (cells-at style c))
+                (set c (+ c 1)))))
+        (cells-set kept 2 (cells-len kept))
+        (cells-swap style kept)
+        (cells-release kept)
+        (cells-release index)
+        (sv-index style index)
+        (return (- before (+ (cells-len style) (cells-len index))))))))
+
+(defn ^:pub ^I32 lz-cut-dead [^Cells bm ^:mut ^Cells style ^:mut ^Cells index
+                              ^:mut ^Cells disp ^:mut ^Cells cwm
+                              ^:mut ^Cells slotof ^:mut ^Cells sizes]
+  (comment "Every unit cut from the arenas emission does not read (the")
+  (comment "section's head). Answers the cells given back.")
+  (if (== (lo-bm-units bm) 0)
+    (return 0))
+  (let [^I32 n0 (lo-bm-at bm 0 1)
+        ^I32 r0 (lo-bm-at bm 0 3)
+        ^:mut ^I32 freed 0]
+    (set freed (+ freed (lo-cut-style style index r0)))
+    (set freed (+ freed (lo-cut-prefix disp (* n0 (dp-size)))))
+    (set freed (+ freed (lo-cut-prefix cwm (* n0 2))))
+    (set freed (+ freed (lo-cut-prefix slotof n0)))
+    (set freed (+ freed (lo-cut-prefix sizes n0)))
+    (return freed)))

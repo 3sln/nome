@@ -4622,6 +4622,25 @@ func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 	return cascadeloop.CwElCount(cel)
 }
 
+func GnHsumBoundsKind() int32 {
+	return 4
+}
+
+func gnHsumBounds(hsum *port.Cells, bounds *port.Cells, nb int32, nodesEnd int32, rowsEnd int32) int32 {
+	boundsV := bounds.V
+	port.CellsPush(hsum, GnHsumBoundsKind())
+	port.CellsPush(hsum, int32(len(boundsV))+3)
+	port.CellsPush(hsum, nb+1)
+	var i int32 = 0
+	for i < int32(len(boundsV)) {
+		port.CellsPush(hsum, boundsV[i])
+		i += 1
+	}
+	port.CellsPush(hsum, nodesEnd)
+	port.CellsPush(hsum, rowsEnd)
+	return nb + 1
+}
+
 func GnGenerateAt(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cpp *port.Cells, cor *port.Cells, cwm *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, cpg *port.Cells, mark int32, check int32, hsum *port.Cells) int32 {
 	// `gn-generate` for the lazy render: `mark` its node mark (the node
 	// count for none), `hsum` the host summaries (the section on host
@@ -4663,6 +4682,7 @@ func GnGenerateAt(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 	var qt *port.Cells = port.NewCells()
 	var qruns *port.Cells = port.NewCells()
 	var bfrom *port.Cells = port.NewCells()
+	var bounds *port.Cells = port.NewCells()
 	var paged int32 = 0
 	var madeNotes int32 = 0
 	cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pb, selectors.PsBefore())
@@ -4708,13 +4728,21 @@ func GnGenerateAt(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 			}
 		}
 	}
-	// 3. BLOCK BY BLOCK.
+	// 3. BLOCK BY BLOCK, each block's first node and first
+	// style row noted in `bounds` (BG2b-4a, D1694).
 	gnBlockStarts(bfrom, gb, cel)
 	var k int32 = 0
 	for k <= nb {
 		var from int32 = port.CellsAt(bfrom, k)
 		var to int32 = port.CellsAt(bfrom, k+1)
 		var wraps *port.Cells = port.NewCells()
+		if k == 0 {
+			port.CellsPush(bounds, -1)
+		} else {
+			port.CellsPush(bounds, port.CellsAt(gb, 1+k))
+		}
+		port.CellsPush(bounds, dom.NodeCount(nodes))
+		port.CellsPush(bounds, computed.SvCount(style))
 		port.CellsDrop(scratch, 0)
 		gnBaseWalk(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, scratch, cnm, cno, cx, gcx, ftree, wraps, gb, hsum, 1, from, to, only)
 		if drows > 0 {
@@ -4739,6 +4767,7 @@ func GnGenerateAt(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 		gnCheckQuotes(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dcx, gcx, rk, erow, brow, arow, flags, qruns, drows, hsum)
 	}
 	gnHsumQuotes(hsum, qruns)
+	gnHsumBounds(hsum, bounds, nb, dom.NodeCount(nodes), computed.SvCount(style))
 	if madeNotes > 0 {
 		port.CellsDrop(rows, 0)
 	}

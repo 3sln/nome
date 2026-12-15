@@ -597,7 +597,7 @@ internal static class Lazy {
         }
         return count;
     }
-    internal static int LzContainer(int kind) {
+    public static int LzContainer(int kind) {
         // Does a node of this kind hold children in `nf-first`/`nf-last`
         // (a doctype and a processing instruction hold text there)?
         if ((kind == Dom.NkElement()) || (kind == Dom.NkDocument())) {
@@ -608,11 +608,54 @@ internal static class Lazy {
         }
         return 0;
     }
-    internal static int LzRenum(Port.Cells newid, int v) {
+    public static int LzRenum(Port.Cells newid, int v) {
         if (v < 0) {
             return v;
         }
         return Port.CellsAt(newid, v);
+    }
+    public static int LzRenumberNodes(Port.Cells nodes, Port.Cells newid) {
+        // The node arena rewritten from a copy by `newid` (a permutation:
+        // node i becomes node `newid` i), every link field renumbered by
+        // kind -- parent, siblings, flat parent, a container's first and
+        // last child, an element's shadow root. `lz-mark`'s and
+        // `nome.lazyorder`'s. Answers how many nodes.
+        Port.Cells old = Port.NewCells();
+        int stride = Dom.NodeStride();
+        int total = Port.CellsLen(nodes);
+        int n = Dom.NodeCount(nodes);
+        int c = 0;
+        int i = 0;
+        while (c < total) {
+            Port.CellsPush(old, Port.CellsAt(nodes, c));
+            c += 1;
+        }
+        while (i < n) {
+            int from = i * stride;
+            int to = Port.CellsAt(newid, i) * stride;
+            int kind = Port.CellsAt(old, from);
+            int f = 0;
+            while (f < stride) {
+                int v = Port.CellsAt(old, from + f);
+                if ((f == Dom.NfParent()) || ((f == Dom.NfNext()) || ((f == Dom.NfPrev()) || (f == Dom.NfFlatParent())))) {
+                    v = LzRenum(newid, v);
+                }
+                if ((f == Dom.NfFirst()) || (f == Dom.NfLast())) {
+                    if (LzContainer(kind) == 1) {
+                        v = LzRenum(newid, v);
+                    }
+                }
+                if (f == Dom.NfShadow()) {
+                    if (kind == Dom.NkElement()) {
+                        v = LzRenum(newid, v);
+                    }
+                }
+                Port.CellsSet(nodes, to + f, v);
+                f += 1;
+            }
+            i += 1;
+        }
+        return n;
     }
     public static int LzMark(Port.Cells nodes, Port.Cells xr, Port.Cells attrs, Port.Cells text, Port.Cells marks) {
         // Every candidate host's shadow tree renumbered to the end of the
@@ -688,40 +731,7 @@ internal static class Lazy {
             i += 1;
         }
         // THE ARENA REWRITTEN from a copy, every link renumbered.
-        Port.Cells old = Port.NewCells();
-        int stride = Dom.NodeStride();
-        int total = Port.CellsLen(nodes);
-        int c = 0;
-        while (c < total) {
-            Port.CellsPush(old, Port.CellsAt(nodes, c));
-            c += 1;
-        }
-        i = 0;
-        while (i < n) {
-            int from = i * stride;
-            int to = Port.CellsAt(newid, i) * stride;
-            int kind = Port.CellsAt(old, from);
-            int f = 0;
-            while (f < stride) {
-                int v = Port.CellsAt(old, from + f);
-                if ((f == Dom.NfParent()) || ((f == Dom.NfNext()) || ((f == Dom.NfPrev()) || (f == Dom.NfFlatParent())))) {
-                    v = LzRenum(newid, v);
-                }
-                if ((f == Dom.NfFirst()) || (f == Dom.NfLast())) {
-                    if (LzContainer(kind) == 1) {
-                        v = LzRenum(newid, v);
-                    }
-                }
-                if (f == Dom.NfShadow()) {
-                    if (kind == Dom.NkElement()) {
-                        v = LzRenum(newid, v);
-                    }
-                }
-                Port.CellsSet(nodes, to + f, v);
-                f += 1;
-            }
-            i += 1;
-        }
+        LzRenumberNodes(nodes, newid);
         i = 0;
         while (i < Port.CellsLen(xr)) {
             Port.CellsSet(xr, i, LzRenum(newid, Port.CellsAt(xr, i)));

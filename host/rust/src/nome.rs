@@ -25,6 +25,7 @@ use crate::nome::respack;
 use crate::nome::segreg;
 use crate::nome::prince;
 use crate::nome::lazy;
+use crate::nome::lazyorder;
 
 // THE BUNDLED DICTIONARIES (B15): the port builds the registry through these,
 // once, when a paragraph first hyphenates; a slim build (the `slim` feature)
@@ -1892,6 +1893,15 @@ pub struct Document {
     /// every held host's boxes above it, `boxtree::bt_mark_stride` cells a
     /// host.
     box_marks: port::Cells,
+    /// The lazy render's host summaries (BG2c, D1683) and block marks
+    /// (BG2b-4a, D1694): `lazyorder::lz_block_order` put each held host's
+    /// nodes and style rows in one block after every outer one, five cells a
+    /// unit; `block_ordered` says it ran for this generation's records.
+    host_sums: port::Cells,
+    block_marks: port::Cells,
+    block_ordered: bool,
+    /// The lazy render's memo (D1694): `lazyorder::lz_memo_put`'s store.
+    memo: port::Cells,
     pub root: i32,
     /// Whether the tree builder found no doctype. `tree::build` writes it
     /// into `st-doc-quirks` and this reads it -- the Go half's comment says
@@ -2108,6 +2118,10 @@ impl Document {
             lazy_mark: -1,
             lazy_marks: port::Cells::new(),
             box_marks: port::Cells::new(),
+            host_sums: port::Cells::new(),
+            block_marks: port::Cells::new(),
+            block_ordered: false,
+            memo: port::Cells::new(),
             root: 0,
             quirks: false,
             sheets: Vec::new(),
@@ -2513,6 +2527,22 @@ impl Engine {
         d.require_resolved();
         let (pictures,bg_base)=d.emission_pictures(self,&mut p.geo);
         let pb:Vec<&[u8]>=pictures.iter().flat_map(|(kind,bytes,vector)|[kind.as_slice(),bytes.as_slice(),vector.as_slice()]).collect();
+        let last_attempt = d.pending_faces() == 0 || {
+            let mut imgs = d.image_table();
+            let mut cimg = d.css_image_table();
+            emitfile::ef_svg_request(&mut imgs, &mut cimg) == 0
+        };
+        if d.lazy_mark >= 0 && last_attempt && port::cells_len(&d.block_marks) > 0 {
+            // THE CUT (BG2b-4a, D1695): every held host's records given back
+            // from the arenas emission does not read. Only when this attempt
+            // is the last: no face is pending, or nothing emission draws can
+            // ask for one (an SVG picture's text).
+            let [_, _, _, _, _, _, cwm, _, _, _, _] = &mut d.cw;
+            let mut disp = d.disp.take().unwrap_or_else(port::Cells::new);
+            lazyorder::lz_cut_dead(&mut d.block_marks, &mut d.style, &mut d.style_index,
+                &mut disp, cwm, &mut d.slot_of, &mut d.ut_sizes);
+            d.disp = Some(disp);
+        }
         let (mut boxes,mut kids,root)=d.boxes.take().unwrap();
         let fb: Vec<&[u8]> = d.faces.iter().chain(d.derived.iter()).map(|f| &f.sfnt[..]).collect();
         let mut out = port::Cells::new();
@@ -2894,6 +2924,10 @@ impl Engine {
             d.lazy_marks = port::Cells::new();
             d.lazy_mark = lazy::lz_mark(&mut d.nodes, &mut d.xr, &mut d.attrs, &mut d.text,
                                         &mut d.lazy_marks);
+            // THE MEMO (BG2b-4a, D1694): each candidate host's tree as the
+            // mark left it, in a store of its own.
+            lazyorder::lz_memo_put(&mut d.memo, &mut d.nodes, &mut d.attrs, &mut d.text,
+                                   &mut d.lazy_marks);
         }
         slots::assign(&mut d.slot_of, &mut d.nodes, &mut d.attrs, &mut d.text);
         // THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
@@ -4124,6 +4158,10 @@ impl Document {
         }
         let mut disp = self.display(e);
         let mut pgen = self.generated(e);
+        if self.lazy_mark >= 0 && port::cells_len(&self.xr) > 0 && self.block_order() {
+            disp = self.disp.clone().unwrap();
+            pgen = self.pgen.clone().unwrap();
+        }
         let mut boxes = port::Cells::new();
         let mut kids = port::Cells::new();
         let doc_el = self.document_element();
@@ -4150,8 +4188,71 @@ impl Document {
         layoutfill::lo_wrap_multicol(&mut boxes, &mut kids, &self.ut_text, &mut self.ut_rows,
             &mut self.ut_sizes, &mut self.ut_lens, self.cfg.root_font_size,
             &mut port::Cells::new());
+        // D1694: the fix-ups' boxes put back in their owners' blocks.
+        let root = if self.lazy_mark >= 0 && port::cells_len(&self.box_marks) > 0 {
+            lazyorder::lz_box_block_order(&mut boxes, &mut kids, &mut self.box_marks, root)
+        } else { root };
         self.boxes = Some((boxes, kids, root));
         root
+    }
+
+    /// BG2b-4a (D1694): each held host's records one block after every
+    /// outer one (`lazyorder::lz_block_order`): the node arena, the style
+    /// arena and every table naming a node. The maps this host keeps by node
+    /// are moved by kin's permutation; the computed-text table and the
+    /// pseudo-elements' arenas are dropped and refilled in the new order.
+    /// Answers whether anything moved.
+    fn block_order(&mut self) -> bool {
+        if self.block_ordered || port::cells_len(&self.host_sums) == 0 {
+            return false;
+        }
+        self.block_ordered = true;
+        self.used();
+        let mark = self.lazy_mark;
+        let mut newid = port::Cells::new();
+        let mut pgen = self.pgen.take().unwrap_or_else(port::Cells::new);
+        let mut disp = self.disp.take().unwrap_or_else(port::Cells::new);
+        let next = {
+            let [cel, _, _, _, _, _, cwm, _, _, _, _] = &mut self.cw;
+            lazyorder::lz_block_order(&mut self.nodes, &mut self.xr, &mut self.lazy_marks,
+                &mut self.block_marks, &mut self.slot_of, &mut self.style,
+                &mut self.style_index, cel, cwm, &mut pgen, &mut self.pimg, &mut self.gcx,
+                &mut disp, &mut self.attrs, &mut self.text, &self.ut_text, &mut self.ut_rows,
+                &mut self.host_sums, &mut self.cq, mark, &mut newid)
+        };
+        self.pgen = Some(pgen);
+        self.disp = Some(disp);
+        if next < 0 {
+            return false;
+        }
+        self.lazy_mark = next;
+        let n = port::cells_len(&newid);
+        let moved = |el: i32| -> Option<i32> {
+            if el < mark || el >= n { return None; }
+            let to = port::cells_at(&newid, el);
+            if to != el { Some(to) } else { None }
+        };
+        fn remap<K: std::hash::Hash + Eq + Copy, V>(m: &mut HashMap<K, V>, key: impl Fn(K) -> Option<K>) {
+            let moving: Vec<K> = m.keys().copied().filter(|k| key(*k).is_some()).collect();
+            let mut back = Vec::new();
+            for k in moving {
+                if let Some(v) = m.remove(&k) { back.push((key(k).unwrap(), v)); }
+            }
+            for (k, v) in back { m.insert(k, v); }
+        }
+        remap(&mut self.images, |el| moved(el));
+        remap(&mut self.img_density, |el| moved(el));
+        remap(&mut self.objects, |el| moved(el));
+        remap(&mut self.css_images, |k: (i32, i32, i32, i32)| moved(k.0).map(|to| (to, k.1, k.2, k.3)));
+        remap(&mut self.css_density, |k: (i32, i32, i32, i32)| moved(k.0).map(|to| (to, k.1, k.2, k.3)));
+        self.ut_text.clear();
+        port::cells_drop(&mut self.ut_rows, 0);
+        port::cells_drop(&mut self.ut_seen, 0);
+        port::cells_drop(&mut self.ut_sizes, 0);
+        port::cells_drop(&mut self.ut_lens, 0);
+        self.ut_share = Default::default();
+        self.pstyle.clear();
+        true
     }
 
     /// Fills the two arenas `rd_run` reads -- `nome.adjoin`'s facts and
@@ -4506,13 +4607,13 @@ impl Document {
             // every candidate host's generated content after the outer
             // elements', block by block; the eager form passes the node count.
             let mark = if self.lazy_mark >= 0 { self.lazy_mark } else { dom::node_count(&mut self.nodes) };
-            let mut hsum = port::Cells::new();
             let [cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, cpg, _, _] = &mut self.cw;
+            self.block_ordered = false;
             generated::gn_generate_at(&mut self.style, &mut self.style_index,
                 &mut self.nodes, &mut self.cnames, &mut self.ctext, &mut self.cdt,
                 cdx, cdb, cel, cmt, cdr, cpp, cor, cwm, &self.ut_text, &mut self.ut_rows,
                 &mut self.attrs, &mut cimg, &mut self.text, &mut pgen, &mut pimg,
-                &mut self.gcx, cpg, mark, 0, &mut hsum);
+                &mut self.gcx, cpg, mark, 0, &mut self.host_sums);
         }
         let mut keys = port::Cells::new();
         for i in 0..generated::gn_image_keys(&mut self.nodes, &mut self.text, &mut pimg, &mut keys) {

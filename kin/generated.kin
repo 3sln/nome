@@ -3965,6 +3965,28 @@
           (cells-drop rows 0)))
     (return (cw-el-count cel))))
 
+;; BG2b-4a (D1694): WHERE EACH BLOCK'S GENERATED RECORDS BEGIN. `hsum`'s
+;; last record, kind 4 (`gn-hsum-bounds-kind`): the blocks, then a triple a
+;; block -- its host (-1 for the outer block), the node count and the style
+;; row count when its generation began -- and the two counts when the last
+;; ended. So block k made nodes [its count, the next's) and style rows the
+;; same, which `nome.lazyorder` reads to put each host's records together.
+
+(defn ^:pub ^I32 gn-hsum-bounds-kind [] (return 4))
+
+(defn ^I32 gn-hsum-bounds [^:mut ^Cells hsum ^Cells bounds ^I32 nb ^I32 nodes-end
+                           ^I32 rows-end]
+  (cells-push hsum (gn-hsum-bounds-kind))
+  (cells-push hsum (+ (cells-len bounds) 3))
+  (cells-push hsum (+ nb 1))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len bounds))
+      (do (cells-push hsum (cells-at bounds i))
+          (set i (+ i 1)))))
+  (cells-push hsum nodes-end)
+  (cells-push hsum rows-end)
+  (return (+ nb 1)))
+
 ;; D1683 (BG2c): THE LAZY RENDER'S GENERATED CONTENT, A BLOCK A HOST. With
 ;; host blocks (`gn-blocks`), every slot is planned first, for every element
 ;; (`gn-base-walk` with `making` 0: which slots wait for the counters and which
@@ -4017,6 +4039,7 @@
           ^Cells flags (new-cells) ^Cells rblk (new-cells)
           ^Cells dcx (new-cells) ^Cells qt (new-cells)
           ^Cells qruns (new-cells) ^Cells bfrom (new-cells)
+          ^Cells bounds (new-cells)
           ^:mut ^I32 paged 0
           ^:mut ^I32 made-notes 0]
       (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pb (ps-before))
@@ -4065,13 +4088,19 @@
                       (cells-push qruns (cells-at qt 1))
                       (cells-push qruns 0)
                       (set r r1)))))))
-          (comment "3. BLOCK BY BLOCK.")
+          (comment "3. BLOCK BY BLOCK, each block's first node and first")
+          (comment "style row noted in `bounds` (BG2b-4a, D1694).")
           (gn-block-starts bfrom gb cel)
           (let [^:mut ^I32 k 0]
             (while (<= k nb)
               (let [^I32 from (cells-at bfrom k)
                     ^I32 to (cells-at bfrom (+ k 1))
                     ^Cells wraps (new-cells)]
+                (if (== k 0)
+                  (cells-push bounds -1)
+                  (cells-push bounds (cells-at gb (+ 1 k))))
+                (cells-push bounds (node-count nodes))
+                (cells-push bounds (sv-count style))
                 (cells-drop scratch 0)
                 (gn-base-walk style index nodes cnames ctext cdt cdx cdb cel pb ib
                               pa ia pm im t rows attrs cimg text pgen pimg livals
@@ -4104,6 +4133,7 @@
                              ia pm im attrs cimg text pgen pimg dcx gcx rk erow
                              brow arow flags qruns drows hsum))
           (gn-hsum-quotes hsum qruns)
+          (gn-hsum-bounds hsum bounds nb (node-count nodes) (sv-count style))
           (if (> made-notes 0)
             (cells-drop rows 0))
           (return (cw-el-count cel)))))))

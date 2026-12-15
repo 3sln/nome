@@ -1268,7 +1268,12 @@ public sealed class Engine {
         // THE LAZY RENDER'S NODE MARK (BG2b, D1660): every candidate host's
         // shadow tree numbered after every other node, before anything but the
         // expansion record has read a node number.
-        if (lazily) d.LazyMark = Nome.Lazy.LzMark(d.Nodes, d.Xr, d.Attrs, d.Text, d.LazyMarks);
+        if (lazily) {
+            d.LazyMark = Nome.Lazy.LzMark(d.Nodes, d.Xr, d.Attrs, d.Text, d.LazyMarks);
+            // THE MEMO (BG2b-4a, D1694): each candidate host's tree as the
+            // mark left it, in a store of its own.
+            Nome.Lazyorder.LzMemoPut(d.Memo, d.Nodes, d.Attrs, d.Text, d.LazyMarks);
+        }
         Nome.Slots.Assign(d.SlotOf, d.Nodes, d.Attrs, d.Text);
         // THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
         // cascade before the document's own and loses to it on origin.

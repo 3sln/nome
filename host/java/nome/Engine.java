@@ -1183,7 +1183,12 @@ public final class Engine {
         // THE LAZY RENDER'S NODE MARK (BG2b, D1660): every candidate host's
         // shadow tree numbered after every other node, before anything but the
         // expansion record has read a node number.
-        if (lazily) d.lazyMark = Lazy.lzMark(d.nodes, d.xr, d.attrs, d.text, d.lazyMarks);
+        if (lazily) {
+            d.lazyMark = Lazy.lzMark(d.nodes, d.xr, d.attrs, d.text, d.lazyMarks);
+            // THE MEMO (BG2b-4a, D1694): each candidate host's tree as the
+            // mark left it, in a store of its own.
+            Lazyorder.lzMemoPut(d.memo, d.nodes, d.attrs, d.text, d.lazyMarks);
+        }
         Slots.assign(d.slotOf, d.nodes, d.attrs, d.text);
         // THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
         // cascade before the document's own and loses to it on origin.

@@ -4330,6 +4330,22 @@ internal static class Generated {
         }
         return Cascadeloop.CwElCount(cel);
     }
+    public static int GnHsumBoundsKind() {
+        return 4;
+    }
+    internal static int GnHsumBounds(Port.Cells hsum, Port.Cells bounds, int nb, int nodesEnd, int rowsEnd) {
+        Port.CellsPush(hsum, GnHsumBoundsKind());
+        Port.CellsPush(hsum, Port.CellsLen(bounds) + 3);
+        Port.CellsPush(hsum, nb + 1);
+        int i = 0;
+        while (i < Port.CellsLen(bounds)) {
+            Port.CellsPush(hsum, Port.CellsAt(bounds, i));
+            i += 1;
+        }
+        Port.CellsPush(hsum, nodesEnd);
+        Port.CellsPush(hsum, rowsEnd);
+        return nb + 1;
+    }
     public static int GnGenerateAt(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cpp, Port.Cells cor, Port.Cells cwm, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells cimg, Port.Cells text, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells cpg, int mark, int check, Port.Cells hsum) {
         // `gn-generate` for the lazy render: `mark` its node mark (the node
         // count for none), `hsum` the host summaries (the section on host
@@ -4371,6 +4387,7 @@ internal static class Generated {
         Port.Cells qt = Port.NewCells();
         Port.Cells qruns = Port.NewCells();
         Port.Cells bfrom = Port.NewCells();
+        Port.Cells bounds = Port.NewCells();
         int paged = 0;
         int madeNotes = 0;
         Cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pb, Selectors.PsBefore());
@@ -4416,13 +4433,21 @@ internal static class Generated {
                 }
             }
         }
-        // 3. BLOCK BY BLOCK.
+        // 3. BLOCK BY BLOCK, each block's first node and first
+        // style row noted in `bounds` (BG2b-4a, D1694).
         GnBlockStarts(bfrom, gb, cel);
         int k = 0;
         while (k <= nb) {
             int from = Port.CellsAt(bfrom, k);
             int to = Port.CellsAt(bfrom, k + 1);
             Port.Cells wraps = Port.NewCells();
+            if (k == 0) {
+                Port.CellsPush(bounds, -1);
+            } else {
+                Port.CellsPush(bounds, Port.CellsAt(gb, 1 + k));
+            }
+            Port.CellsPush(bounds, Dom.NodeCount(nodes));
+            Port.CellsPush(bounds, Computed.SvCount(style));
             Port.CellsDrop(scratch, 0);
             GnBaseWalk(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, scratch, cnm, cno, cx, gcx, ftree, wraps, gb, hsum, 1, from, to, only);
             if (drows > 0) {
@@ -4447,6 +4472,7 @@ internal static class Generated {
             GnCheckQuotes(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dcx, gcx, rk, erow, brow, arow, flags, qruns, drows, hsum);
         }
         GnHsumQuotes(hsum, qruns);
+        GnHsumBounds(hsum, bounds, nb, Dom.NodeCount(nodes), Computed.SvCount(style));
         if (madeNotes > 0) {
             Port.CellsDrop(rows, 0);
         }

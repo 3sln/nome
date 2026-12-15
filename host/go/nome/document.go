@@ -31,6 +31,7 @@ import (
 	"nome/htmlfilter"
 	"nome/expand"
 	"nome/lazy"
+	"nome/lazyorder"
 	"nome/faceinstance"
 	"nome/generated"
 	"nome/hyphenreg"
@@ -109,6 +110,18 @@ type Document struct {
 	// quote depth -- entry and exit state -- headed by what the gate's check
 	// (generatedCheck) compared and how much of it differed.
 	hostSums *port.Cells
+	// blockMarks is the lazy render's block marks (BG2b-4a, D1694):
+	// `lazyorder/lz-block-order` put each host unit's nodes and style rows in
+	// one block after every outer one, five cells a unit (the host, its first
+	// node, one past its last, its first style row, one past its last).
+	blockMarks *port.Cells
+	// memo is the lazy render's memo (BG2b-4a, D1694): every candidate host's
+	// shadow tree as `lz-mark` left it, `lazyorder/lz-memo-put`'s store, from
+	// which `lz-memo-get` materialises it again.
+	memo *port.Cells
+	// blockOrdered: the block order was taken for this generation's records
+	// (`Generated` clears it when it makes them again).
+	blockOrdered bool
 
 	sheets []*Sheet
 	// inline: one per element carrying a `style` attribute, indexed PAST
@@ -717,7 +730,22 @@ func (d *Document) markLazy() {
 		return
 	}
 	d.lazyMark = lazy.LzMark(d.Nodes, d.xr, d.Attrs, d.Text, d.lazyMarks)
+	// THE MEMO (BG2b-4a, D1694): each candidate host's tree as the mark left
+	// it, in a store of its own, which a cut does not touch.
+	d.memo = port.NewCells()
+	lazyorder.LzMemoPut(d.memo, d.Nodes, d.Attrs, d.Text, d.lazyMarks)
+	if memoProbe != nil {
+		memoProbe(d)
+	}
 }
+
+// cutProbe is nil in every build but `bb bglazy`'s (D1695): what the cut at
+// emission's start gave back, in cells.
+var cutProbe func(d *Document, freed int32)
+
+// memoProbe is nil in every build but `bb bglazy`'s (D1694): a gate overlay
+// checks the memo against the trees it was taken from.
+var memoProbe func(d *Document)
 
 func (d *Document) noteExpansion(el, flags int32) {
 	if d.xr == nil {
@@ -1854,6 +1882,9 @@ func (d *Document) BoxTree(e *Engine) int32 {
 	}
 	disp := d.Display(e)
 	pgen := d.Generated(e)
+	if d.lazyMarks != nil && d.xr != nil {
+		d.blockOrder()
+	}
 	d.boxes = port.NewCells()
 	d.boxKids = port.NewCells()
 	if d.lazyMarks != nil && d.xr != nil {
@@ -1873,6 +1904,10 @@ func (d *Document) BoxTree(e *Engine) int32 {
 	t, r, sz, l := d.lens()
 	layoutfill.LoWrapMulticol(d.boxes, d.boxKids, t, r, sz, l, d.cfg.RootFontSize,
 		port.NewCells())
+	if d.boxMarks != nil && port.CellsLen(d.boxMarks) > 0 {
+		// D1694: the fix-ups' boxes put back in their owners' blocks.
+		d.boxRoot = lazyorder.LzBoxBlockOrder(d.boxes, d.boxKids, d.boxMarks, d.boxRoot)
+	}
 	if boxOrderProbe != nil {
 		d.boxRoot = boxOrderProbe(d)
 	}
@@ -1885,6 +1920,12 @@ func (d *Document) BoxTree(e *Engine) int32 {
 // it records with the whole walk's counters and quote depth at the host's
 // edges, tallying into hostSums' first two cells.
 var generatedCheck int32
+
+// blockOrderProbe is nil in every build but `bb bglazy`'s (D1694, BG2b-4a):
+// a gate overlay sees the document just before `lz-block-order` (newid nil)
+// and just after (the permutation it applied, empty when it applied none), so
+// it can tell the generated nodes from the parsed ones in the new numbering.
+var blockOrderProbe func(d *Document, newid *port.Cells, mark int32)
 
 // boxOrderProbe is nil in every build but `bb bglazy`'s (D1667, BG2b-2): a
 // gate overlay sets it to renumber the finished box tree (`boxtree.BtPermute`
@@ -2166,6 +2207,7 @@ func (d *Document) Generated(e *Engine) *port.Cells {
 		mark = d.lazyMark
 	}
 	d.hostSums = port.NewCells()
+	d.blockOrdered = false
 	generated.GnGenerateAt(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext,
 		d.cdt, d.cw[3], d.cw[4], d.cw[0], d.cw[1], d.cw[2], d.cw[5], d.cw[7], d.cw[6], t, r,
 		d.Attrs, d.cssImageTable(), d.Text, pgen, pimg, gcx, cpg, mark,
@@ -2178,6 +2220,119 @@ func (d *Document) Generated(e *Engine) *port.Cells {
 	}
 	d.pgen, d.pimg, d.gcx = pgen, pimg, gcx
 	return pgen
+}
+
+// blockOrder puts each host unit's records in one block after every outer
+// record and every earlier unit's (`lazyorder/lz-block-order`, BG2b-4a,
+// D1694): the node arena, the style arena and every table naming a node, so a
+// later step can cut each back to a unit's mark. The tables the host keeps by
+// node are moved by kin's permutation; the computed-text table and the
+// pseudo-elements' arenas, which name nodes and style rows, are dropped and
+// refilled on the next read, in the new order.
+func (d *Document) blockOrder() {
+	if d.hostSums == nil || d.blockOrdered {
+		return
+	}
+	d.blockOrdered = true
+	newid := port.NewCells()
+	if d.blockMarks == nil {
+		d.blockMarks = port.NewCells()
+	}
+	cq := d.cq
+	if cq == nil {
+		cq = port.NewCells()
+	}
+	mark := d.lazyMark
+	t, r := d.used()
+	if blockOrderProbe != nil {
+		blockOrderProbe(d, nil, mark)
+	}
+	next := lazyorder.LzBlockOrder(d.Nodes, d.xr, d.lazyMarks, d.blockMarks,
+		d.SlotOf, d.style, d.styleIndex, d.cw[0], d.cw[6], d.pgen, d.pimg,
+		d.gcx, d.disp, d.Attrs, d.Text, t, r, d.hostSums, cq, mark, newid)
+	if blockOrderProbe != nil {
+		blockOrderProbe(d, newid, mark)
+	}
+	if next < 0 {
+		return
+	}
+	d.lazyMark = next
+	n := port.CellsLen(newid)
+	moved := func(el int32) (int32, bool) {
+		if el < mark || el >= n {
+			return el, false
+		}
+		to := port.CellsAt(newid, el)
+		return to, to != el
+	}
+	remapInt := func(m map[int32]int32) {
+		re := map[int32]int32{}
+		for el, v := range m {
+			if to, ok := moved(el); ok {
+				delete(m, el)
+				re[to] = v
+			}
+		}
+		for el, v := range re {
+			m[el] = v
+		}
+	}
+	if d.images != nil {
+		re := map[int32]*Image{}
+		for el, v := range d.images {
+			if to, ok := moved(el); ok {
+				delete(d.images, el)
+				re[to] = v
+			}
+		}
+		for el, v := range re {
+			d.images[el] = v
+		}
+	}
+	remapInt(d.imgDensity)
+	if d.objects != nil {
+		re := map[int32]bool{}
+		for el, v := range d.objects {
+			if to, ok := moved(el); ok {
+				delete(d.objects, el)
+				re[to] = v
+			}
+		}
+		for el, v := range re {
+			d.objects[el] = v
+		}
+	}
+	if d.cssImages != nil {
+		re := map[imgKey]*Image{}
+		for k, v := range d.cssImages {
+			if to, ok := moved(k.el); ok {
+				delete(d.cssImages, k)
+				k.el = to
+				re[k] = v
+			}
+		}
+		for k, v := range re {
+			d.cssImages[k] = v
+		}
+	}
+	if d.cssDensity != nil {
+		re := map[imgKey]int32{}
+		for k, v := range d.cssDensity {
+			if to, ok := moved(k.el); ok {
+				delete(d.cssDensity, k)
+				k.el = to
+				re[k] = v
+			}
+		}
+		for k, v := range re {
+			d.cssDensity[k] = v
+		}
+	}
+	d.utb, d.utRows, d.utSeen = nil, nil, nil
+	d.utSizes, d.utLens = nil, nil
+	for code := range d.pstyle {
+		delete(d.pstyle, code)
+	}
 }
 
 // PseudoWinner is the winning DECLARATION for a property on one of an
@@ -3327,6 +3482,18 @@ func (e *Engine) emitStage(p *Projection, d *Document, sink *streamSink) int32 {
 	emission := &port.Emission{Sink: sink.put, Spill: spill}
 	restore := port.InstallEmission(emission)
 	defer restore()
+	if d.lazyMarks != nil && d.blockMarks != nil && (d.PendingFaces() == 0 ||
+		emitfile.EfSvgRequest(d.imageTable(), d.cssImageTable()) == 0) {
+		// THE CUT (BG2b-4a, D1695): every held host's records given back from
+		// the arenas emission does not read. Only when this attempt is the
+		// last: no face is pending, or nothing emission draws can ask for one
+		// (an SVG picture's text is the one place it lays text out).
+		freed := lazyorder.LzCutDead(d.blockMarks, d.style, d.styleIndex,
+			d.disp, d.cw[6], d.SlotOf, d.utSizes)
+		if cutProbe != nil {
+			cutProbe(d, freed)
+		}
+	}
 	answer := emitfile.EfEmitJob(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
 		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), pictures, p.svg, bgBase, faces,

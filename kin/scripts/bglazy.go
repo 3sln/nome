@@ -150,7 +150,7 @@ func main() {
 		// (kin/scripts/bglazy_order.go, `checkBoxMarks`).
 		nome.BoxMarkCheck = true
 		nome.BoxMarkHeld, nome.BoxMarkSizes, nome.BoxMarkFail = nil, nil, nil
-		nome.BoxMarkGenerated = nil
+		nome.UnitLines = nil
 		sumChecked, sumDiffer, sumRecords := nome.HostSumChecked, nome.HostSumDiffer, nome.HostSumRecords
 		lazy, err := eng.Render(k.doc, m)
 		nome.BoxMarkCheck = false
@@ -159,8 +159,7 @@ func main() {
 			continue
 		}
 		held, sizes, markFail := nome.BoxMarkHeld, nome.BoxMarkSizes, nome.BoxMarkFail
-		cascadeSizes := nome.BoxMarkCascade
-		generatedSizes := nome.BoxMarkGenerated
+		unitLines := nome.UnitLines
 		sumChecked, sumDiffer = nome.HostSumChecked-sumChecked, nome.HostSumDiffer-sumDiffer
 		for i := range sumRecords {
 			sumRecords[i] = nome.HostSumRecords[i] - sumRecords[i]
@@ -217,11 +216,8 @@ func main() {
 			for _, sz := range sizes {
 				fmt.Printf("         held %s\n", sz)
 			}
-			for _, sz := range cascadeSizes {
-				fmt.Printf("         cascade %s\n", sz)
-			}
-			for _, sz := range generatedSizes {
-				fmt.Printf("         generated %s\n", sz)
+			for _, sz := range unitLines {
+				fmt.Printf("         units %s\n", sz)
 			}
 			if sumRecords[1]+sumRecords[2]+sumRecords[3] > 0 {
 				fmt.Printf("         summaries: %d counter, %d list-item, %d quote runs; %d compared with the whole walk, %d differ\n",
@@ -229,7 +225,24 @@ func main() {
 			}
 		}
 	}
-	fmt.Printf("  bglazy: %d of %d (%d hosts held as placeholders, box mark checked)\n", pass, total, heldTotal)
+	fmt.Printf("  bglazy: %d of %d (%d hosts held as placeholders, box mark checked; %d box trees block-ordered, every arena's units read off it)\n", pass, total, heldTotal, nome.UnitOrdered)
+	fmt.Printf("  bglazy cut: %d renders cut every unit from the arenas emission does not read as it began (%d cells given back), and stayed the eager bytes\n",
+		nome.CutRenders, nome.CutCells)
+	if filter == "" && nome.CutRenders == 0 {
+		fmt.Printf("  FAIL cut: no render cut its units\n")
+		pass = -1
+	}
+	fmt.Printf("  bglazy memo: %d host trees materialised from their memo, %d cells differ (%d memo cells)\n",
+		nome.MemoTrees, nome.MemoDiffer, nome.MemoCells)
+	if nome.MemoDiffer != 0 || (filter == "" && nome.MemoTrees == 0) {
+		fmt.Printf("  FAIL memo: every host's tree must come back from its memo\n")
+		pass = -1
+	}
+	// D1694: the block order reached the cases that hold a host.
+	if filter == "" && nome.UnitOrdered == 0 {
+		fmt.Printf("  FAIL block order: no render put its units in block order\n")
+		pass = -1
+	}
 	fmt.Printf("  bglazy host summaries: %d counter, %d list-item, %d quote runs; %d comparisons with the whole walk, %d differ\n",
 		nome.HostSumRecords[1], nome.HostSumRecords[2], nome.HostSumRecords[3], nome.HostSumChecked, nome.HostSumDiffer)
 	bad := pass != total || total == 0 || (filter == "" && heldTotal == 0)

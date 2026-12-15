@@ -614,6 +614,49 @@ final class Lazy {
         }
         return Port.cellsAt(newid, v);
     }
+    public static int lzRenumberNodes(Port.Cells nodes, Port.Cells newid) {
+        // The node arena rewritten from a copy by `newid` (a permutation:
+        // node i becomes node `newid` i), every link field renumbered by
+        // kind -- parent, siblings, flat parent, a container's first and
+        // last child, an element's shadow root. `lz-mark`'s and
+        // `nome.lazyorder`'s. Answers how many nodes.
+        Port.Cells old = Port.newCells();
+        int stride = Dom.nodeStride();
+        int total = Port.cellsLen(nodes);
+        int n = Dom.nodeCount(nodes);
+        int c = 0;
+        int i = 0;
+        while (c < total) {
+            Port.cellsPush(old, Port.cellsAt(nodes, c));
+            c += 1;
+        }
+        while (i < n) {
+            int from = i * stride;
+            int to = Port.cellsAt(newid, i) * stride;
+            int kind = Port.cellsAt(old, from);
+            int f = 0;
+            while (f < stride) {
+                int v = Port.cellsAt(old, from + f);
+                if ((f == Dom.nfParent()) || ((f == Dom.nfNext()) || ((f == Dom.nfPrev()) || (f == Dom.nfFlatParent())))) {
+                    v = lzRenum(newid, v);
+                }
+                if ((f == Dom.nfFirst()) || (f == Dom.nfLast())) {
+                    if (lzContainer(kind) == 1) {
+                        v = lzRenum(newid, v);
+                    }
+                }
+                if (f == Dom.nfShadow()) {
+                    if (kind == Dom.nkElement()) {
+                        v = lzRenum(newid, v);
+                    }
+                }
+                Port.cellsSet(nodes, to + f, v);
+                f += 1;
+            }
+            i += 1;
+        }
+        return n;
+    }
     public static int lzMark(Port.Cells nodes, Port.Cells xr, Port.Cells attrs, Port.Cells text, Port.Cells marks) {
         // Every candidate host's shadow tree renumbered to the end of the
         // arena (the section's head says why and in what order), the
@@ -688,40 +731,7 @@ final class Lazy {
             i += 1;
         }
         // THE ARENA REWRITTEN from a copy, every link renumbered.
-        Port.Cells old = Port.newCells();
-        int stride = Dom.nodeStride();
-        int total = Port.cellsLen(nodes);
-        int c = 0;
-        while (c < total) {
-            Port.cellsPush(old, Port.cellsAt(nodes, c));
-            c += 1;
-        }
-        i = 0;
-        while (i < n) {
-            int from = i * stride;
-            int to = Port.cellsAt(newid, i) * stride;
-            int kind = Port.cellsAt(old, from);
-            int f = 0;
-            while (f < stride) {
-                int v = Port.cellsAt(old, from + f);
-                if ((f == Dom.nfParent()) || ((f == Dom.nfNext()) || ((f == Dom.nfPrev()) || (f == Dom.nfFlatParent())))) {
-                    v = lzRenum(newid, v);
-                }
-                if ((f == Dom.nfFirst()) || (f == Dom.nfLast())) {
-                    if (lzContainer(kind) == 1) {
-                        v = lzRenum(newid, v);
-                    }
-                }
-                if (f == Dom.nfShadow()) {
-                    if (kind == Dom.nkElement()) {
-                        v = lzRenum(newid, v);
-                    }
-                }
-                Port.cellsSet(nodes, to + f, v);
-                f += 1;
-            }
-            i += 1;
-        }
+        lzRenumberNodes(nodes, newid);
         i = 0;
         while (i < Port.cellsLen(xr)) {
             Port.cellsSet(xr, i, lzRenum(newid, Port.cellsAt(xr, i)));
