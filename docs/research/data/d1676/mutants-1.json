@@ -1,0 +1,20 @@
+[
+ {
+  "name": "first-changed rule dropped (every changed paragraph of a page refitted at once, the pre-D1676 loop)",
+  "rc": 1,
+  "verdict": "RED",
+  "fails": []
+ },
+ {
+  "name": "two changed paragraphs a refit, not one",
+  "rc": 0,
+  "verdict": "SURVIVED",
+  "fails": []
+ },
+ {
+  "name": "refit budget cut from four a round to one",
+  "rc": 1,
+  "verdict": "RED",
+  "fails": []
+ }
+]

@@ -830,6 +830,53 @@ func main() {
 			grows(gsmall, glarge, 6, "CPU"), "linear")
 	}
 
+	// D1676 (B21 ST37; SPEC 2.2.1): A FLOAT DOCUMENT'S BAND ROUNDS DO NOT GROW
+	// WITH IT, AND THE CYCLE-BREAKER PINS ALMOST NOTHING. The page-local fit
+	// refitted every changed paragraph of a page at once, each against rows the
+	// refits before it made stale, four refits a paragraph a round: a page
+	// settles front to back, so the later paragraphs ran out of refits, the
+	// round loop took another round (3 at 100 floats, 4 at 400, 6 at 4,000)
+	// and D1069 pinned a fifth of the paragraphs to the union of stale rows
+	// (18 of 100, 91 of 400). Refitting only a page's first changed paragraph,
+	// then laying the pages out again, settles in the same rounds at n and 4n
+	// (3 from 25 to 8,000 floats) and pins none at 100 or 400. scalegen.py's own float document, so the row is the
+	// measured one.
+	if filter == "" || strings.Contains("D1676 float bands: rounds do not grow, pins stay rare", filter) {
+		root := filepath.Join(os.Args[1], "..", "..")
+		probe := func(n int) (rounds int32, pins int32, paras int) {
+			src, err := exec.Command("python3", filepath.Join(root, "bench", "stress", "scalegen.py"),
+				"--kind", "floats", "--n", fmt.Sprint(n)).Output()
+			if err != nil {
+				return -1, -1, 0
+			}
+			e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+			d := mustNome(e.Expand(string(src)))
+			mustNome(d.Resolve(e))
+			p := mustNome(e.Project(d, nomeapi.Medium{Inline: 794 * 64, FirstRoom: 1123 * 64, NextRoom: 1123 * 64}))
+			if !p.Settled() {
+				return -1, -1, 0
+			}
+			return p.Rounds(), p.BandPins(), strings.Count(string(src), "<p>")
+		}
+		r1, p1, n1 := probe(100)
+		r4, p4, n4 := probe(400)
+		rounds := "the same rounds"
+		if r1 <= 0 || r1 != r4 {
+			rounds = fmt.Sprintf("%d and %d rounds", r1, r4)
+		}
+		check("D1676 float bands: rounds do not grow, pins stay rare: rounds at 100 and 400 floats",
+			rounds, "the same rounds")
+		// One paragraph at a time pins at most 4 of 8,000 (0.05%) at every
+		// size measured; two at a time pinned 1 of 100 and 3 of 400 (D1676's
+		// mutant), all at once 18 and 91. The bound is one in 400.
+		pinned := "at most one in 400"
+		if n1 == 0 || n4 == 0 || p1 < 0 || p4 < 0 || int(p1)*400 > n1 || int(p4)*400 > n4 {
+			pinned = fmt.Sprintf("%d of %d and %d of %d pinned", p1, n1, p4, n4)
+		}
+		check("D1676 float bands: rounds do not grow, pins stay rare: pinned paragraphs",
+			pinned, "at most one in 400")
+	}
+
 	// D1664, D1665, D1666 (B21 ST32, ST33, ST24; docs/research/scale-hunt-2026-12.md
 	// §8): WHAT STILL GREW. Pages of alternating geometry copied the token
 	// arena and carried progress over every box (`fl-tok-sync`,

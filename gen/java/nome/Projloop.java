@@ -1141,6 +1141,13 @@ final class Projloop {
         // `nb` as box, cell count, rows. A paragraph whose new rows it was
         // broken with before in this round is pinned to the union of its rows
         // since (D1069). Answers how many.
+        // D1676 (B21 ST37): THE FIRST CHANGED PARAGRAPH ONLY, in paragraph
+        // order. Its refit moves every line after it, so the later ones'
+        // rows are read again from the pages laid out after it, not fitted
+        // against floats placed before it: fitting them all at once spent
+        // the later paragraphs' refits on stale rows, and pinned them to the
+        // union of those rows (about a fifth of a float document's
+        // paragraphs, and a band round more each time the document doubled).
         Port.cellsDrop(cand, 0);
         Port.cellsDrop(nb, 0);
         int n = Port.cellsLen(list);
@@ -1151,7 +1158,7 @@ final class Projloop {
         Port.Cells un = Port.newCells();
         Port.Cells one = Port.newCells();
         int i = 0;
-        while (i < n) {
+        while ((i < n) && (Port.cellsLen(cand) == 0)) {
             int box = Port.cellsAt(list, i);
             pjRowsFor(boxes, pbands, box, a);
             // D1669: an appended table's rows through its index.
@@ -1929,6 +1936,25 @@ final class Projloop {
     }
     public static int pjLayoutStreamable(Port.Cells info) {
         return pjLayoutWork(info, 3);
+    }
+    public static int pjLayoutPinned(Port.Cells info) {
+        return pjLayoutWork(info, 4);
+    }
+    public static int pjPinnedParas(Port.Cells pins) {
+        // The distinct paragraphs of `pins`, which are in paragraph order.
+        int w = Round.rdBandsStride();
+        int r = 0;
+        int n = 0;
+        int last = -1;
+        while ((r * w) < Port.cellsLen(pins)) {
+            int para = Port.cellsAt(pins, r * w);
+            if ((para >= 0) && (para != last)) {
+                n += 1;
+                last = para;
+            }
+            r += 1;
+        }
+        return n;
     }
     public static int pjCellsCopy(Port.Cells to, Port.Cells from) {
         Port.cellsDrop(to, 0);
@@ -2850,6 +2876,7 @@ final class Projloop {
         } else {
             Port.cellsPush(info, 0);
         }
+        Port.cellsPush(info, pjPinnedParas(pins));
         return Port.cellsLen(pagefrags);
     }
     public static int pjProject(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, Port.Cells share, int vw, int vh, Port.Cells vp, Port.Cells cimg, Port.Cells skeys, byte[][] spics) {

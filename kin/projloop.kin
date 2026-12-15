@@ -849,10 +849,12 @@
 ;; serve, lays the document out a page at a time (`pj-page-local`): each page
 ;; is laid out (`rd-pages-step`) and placed; the paragraphs whole by its end
 ;; are banded by the floats of the pages they are on (`rd-para-bands-of`), in
-;; the round's own form, a pinned paragraph's pin first; those whose rows
-;; moved are put into the round's bands (`pj-bands-put`) and re-fitted alone
-;; (`tp-refit-in`), each at most four times a round, and the pages are laid
-;; out again from the start of the page before the first one's
+;; the round's own form, a pinned paragraph's pin first; the first of them
+;; (in paragraph order) whose rows moved is put into the round's bands
+;; (`pj-bands-put`) and re-fitted alone (`tp-refit-in`), at most four times a
+;; round (D1676: one at a time, so a later paragraph is never fitted against
+;; rows an earlier refit made stale), and the pages are laid
+;; out again from the start of the page before its first
 ;; (`rd-page-unwind`: a page's start is a mark in the tokens' log, D1490,
 ;; not a copy of the token arena). The pin rule (D1069) runs page by page. The round
 ;; still derives every band afterwards and settles when they are the ones it
@@ -1075,12 +1077,19 @@
   (comment "`nb` as box, cell count, rows. A paragraph whose new rows it was")
   (comment "broken with before in this round is pinned to the union of its rows")
   (comment "since (D1069). Answers how many.")
+  (comment "D1676 (B21 ST37): THE FIRST CHANGED PARAGRAPH ONLY, in paragraph")
+  (comment "order. Its refit moves every line after it, so the later ones'")
+  (comment "rows are read again from the pages laid out after it, not fitted")
+  (comment "against floats placed before it: fitting them all at once spent")
+  (comment "the later paragraphs' refits on stale rows, and pinned them to the")
+  (comment "union of those rows (about a fifth of a float document's")
+  (comment "paragraphs, and a band round more each time the document doubled).")
   (cells-drop cand 0) (cells-drop nb 0)
   (let [^I32 n (cells-len list) ^Cells a (new-cells) ^Cells b (new-cells)
         ^Cells pin (new-cells) ^Cells grown (new-cells) ^Cells un (new-cells)
         ^Cells one (new-cells)
         ^:mut ^I32 i 0]
-    (while (< i n)
+    (while (and (< i n) (== (cells-len cand) 0))
       (let [^I32 box (cells-at list i)]
         (pj-rows-for boxes pbands box a)
         (comment "D1669: an appended table's rows through its index.")
@@ -1645,6 +1654,22 @@
 
 (defn ^:pub ^I32 pj-layout-streamable [^Cells info]
   (return (pj-layout-work info 3)))
+
+;; D1676 (B21 ST37): HOW MANY PARAGRAPHS THE LOOP ENDED WITH PINNED (D1069),
+;; the distinct paragraphs of the pins table -- the cycle-breaker's reach, a
+;; diagnostic the engine gate holds to a fraction of the paragraphs.
+(defn ^:pub ^I32 pj-layout-pinned [^Cells info]
+  (return (pj-layout-work info 4)))
+
+(defn ^I32 pj-pinned-paras [^Cells pins]
+  (comment "The distinct paragraphs of `pins`, which are in paragraph order.")
+  (let [^I32 w (rd-bands-stride) ^:mut ^I32 r 0 ^:mut ^I32 n 0 ^:mut ^I32 last -1]
+    (while (< (* r w) (cells-len pins))
+      (let [^I32 para (cells-at pins (* r w))]
+        (if (and (>= para 0) (!= para last))
+          (do (set n (+ n 1)) (set last para)))
+        (set r (+ r 1))))
+    (return n)))
 
 (defn ^I32 pj-cells-copy [^:mut ^Cells to ^Cells from]
   (cells-drop to 0)
@@ -2483,6 +2508,7 @@
       (if (> (cells-len bglag) 0) (set lag (cells-at bglag 0)))
       (cells-push info lag)
       (if (<= lag (pj-lag-window)) (cells-push info 1) (cells-push info 0)))
+    (cells-push info (pj-pinned-paras pins))
     (return (cells-len pagefrags))))
 
 (defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^:mut ^Cells nodes

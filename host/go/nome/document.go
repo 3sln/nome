@@ -2917,6 +2917,7 @@ type Projection struct {
 	textBroken, textReplayed int32
 	layoutLaid               int32
 	layoutReused             int32
+	bandPins                 int32
 	sliced                   int32
 	// missing and missingText are the missing-glyph warning (D1299).
 	missing     int32
@@ -2999,6 +3000,14 @@ func (p *Projection) TextCache() (broken, replayed int32) {
 func (p *Projection) LayoutWork() (laid, reused int32) {
 	return p.layoutLaid, p.layoutReused
 }
+
+// BandPins is how many paragraphs the band loop ended with pinned (D1069's
+// cycle-breaker, SPEC 2.2.1): D1676's engine row holds it to a small
+// fraction of a float document's paragraphs.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
+func (p *Projection) BandPins() int32 { return p.bandPins }
 
 // Sliced is how many fragments a page shows only part of (B1, D1296): content
 // no rule could break -- an image, an `overflow: hidden` box, a row whose
@@ -3459,6 +3468,7 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 		textReplayed: port.CellsAt(info, projloop.PjInfoReplayed()),
 		layoutLaid:   projloop.PjLayoutLaid(info),
 		layoutReused: projloop.PjLayoutReused(info),
+		bandPins:     projloop.PjLayoutPinned(info),
 		sliced:       port.CellsAt(info, projloop.PjInfoSliced()),
 		missing:      port.CellsAt(info, projloop.PjInfoMissing()),
 	}

@@ -2671,13 +2671,25 @@ D1471, D1475). From round 1 on, where the text stage's re-fit can serve
 layout and text stages of a round interleave at page granularity
 (`pj-page-local`): each page is laid out; the paragraphs whole by its end are
 banded by the floats of the pages they are on, in the form the round carries
-(a pinned paragraph's pin first, `rd-bands-merge`); a paragraph whose rows
-differ from the ones it was broken with is broken again against them (at most
-four times a round), and the pages are laid out again from the start of the
-page before that paragraph's first, because where that page breaks depends
-on the paragraph after it. A paragraph whose new rows it was broken with
-earlier in the round is pinned to the union of its rows since (D1069's rule,
-inside one round). When a paragraph broken again has an ancestor outside
+(a pinned paragraph's pin first, `rd-bands-merge`); THE FIRST of them, in
+paragraph order, whose rows differ from the ones it was broken with is broken
+again against them (at most four times a round), and the pages are laid out
+again from the start of the page before that paragraph's first, because where
+that page breaks depends on the paragraph after it. ONE PARAGRAPH AT A TIME
+(D1676): breaking it again moves every line after it, so the paragraphs
+after it are banded again from the pages laid out after it, never broken
+against rows an earlier re-break made stale -- breaking a page's every
+changed paragraph at once spent the later ones' re-breaks on stale rows, so
+a float document took a band round more each time it grew four- to
+eightfold (3 rounds at 100 shape-outside floats, 6 at 4,000) and the
+cycle-breaker below pinned about a fifth of its paragraphs to unions of
+stale rows, rows no float gave them, which drew text around floats that
+were not there. A paragraph whose new rows it was broken with earlier in the
+round is pinned to the union of its rows since (D1069's rule, inside one
+round); with one paragraph at a time it is left to the self-break class
+(fixpoint.md §3) -- `scalegen.py --kind floats` settles in the same rounds
+from 25 to 8,000 floats, with at most 4 of 8,000 paragraphs pinned (1,951
+before). When a paragraph broken again has an ancestor outside
 normal block flow (a flex or grid container, a table, a column set, a
 float), the round lays the document out once more from its first page. The
 round then derives every paragraph's bands from its placements and compares

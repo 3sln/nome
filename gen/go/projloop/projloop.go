@@ -1290,6 +1290,13 @@ func PjPageCandsX(boxes *port.Cells, list *port.Cells, pbands *port.Cells, tband
 	// `nb` as box, cell count, rows. A paragraph whose new rows it was
 	// broken with before in this round is pinned to the union of its rows
 	// since (D1069). Answers how many.
+	// D1676 (B21 ST37): THE FIRST CHANGED PARAGRAPH ONLY, in paragraph
+	// order. Its refit moves every line after it, so the later ones'
+	// rows are read again from the pages laid out after it, not fitted
+	// against floats placed before it: fitting them all at once spent
+	// the later paragraphs' refits on stale rows, and pinned them to the
+	// union of those rows (about a fifth of a float document's
+	// paragraphs, and a band round more each time the document doubled).
 	port.CellsDrop(cand, 0)
 	port.CellsDrop(nb, 0)
 	var n int32 = int32(len(listV))
@@ -1300,7 +1307,7 @@ func PjPageCandsX(boxes *port.Cells, list *port.Cells, pbands *port.Cells, tband
 	var un *port.Cells = port.NewCells()
 	var one *port.Cells = port.NewCells()
 	var i int32 = 0
-	for i < n {
+	for (i < n) && (port.CellsLen(cand) == 0) {
 		var box int32 = listV[i]
 		PjRowsFor(boxes, pbands, box, a)
 		// D1669: an appended table's rows through its index.
@@ -2101,6 +2108,28 @@ func PjLayoutLag(info *port.Cells) int32 {
 
 func PjLayoutStreamable(info *port.Cells) int32 {
 	return pjLayoutWork(info, 3)
+}
+
+func PjLayoutPinned(info *port.Cells) int32 {
+	return pjLayoutWork(info, 4)
+}
+
+func pjPinnedParas(pins *port.Cells) int32 {
+	pinsV := pins.V
+	// The distinct paragraphs of `pins`, which are in paragraph order.
+	var w int32 = round.RdBandsStride()
+	var r int32 = 0
+	var n int32 = 0
+	var last int32 = -1
+	for (r * w) < int32(len(pinsV)) {
+		var para int32 = pinsV[r*w]
+		if (para >= 0) && (para != last) {
+			n += 1
+			last = para
+		}
+		r += 1
+	}
+	return n
 }
 
 func pjCellsCopy(to *port.Cells, from *port.Cells) int32 {
@@ -3025,6 +3054,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	} else {
 		port.CellsPush(info, 0)
 	}
+	port.CellsPush(info, pjPinnedParas(pins))
 	return port.CellsLen(pagefrags)
 }
 

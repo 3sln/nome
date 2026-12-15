@@ -1,0 +1,21 @@
+# scalegen.py --kind floats --n N, Go probe (Engine.Project, A4 medium): N, then pages rounds settled pinned-paragraphs
+# base = main f3c58dcc3 with the BandPins probe only; one = D1676; two = the two-at-a-time mutant
+base 25 2 3 true 2
+base 50 3 3 true 5
+base 100 6 3 true 18
+base 200 12 3 true 40
+base 400 25 4 true 91
+base 500 30 4 true 116
+base 1000 60 4 true 213
+one 25 2 3 true 0
+one 50 3 3 true 0
+one 100 6 3 true 0
+one 200 12 3 true 0
+one 400 23 3 true 0
+one 500 29 3 true 0
+one 1000 57 3 true 0
+two 25 2 3 true 0
+two 100 6 3 true 1
+two 400 23 3 true 3
+two 1000 57 3 true 3
+two 2000 114 3 true 9

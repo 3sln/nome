@@ -1,0 +1,8 @@
+[
+ {
+  "name": "two changed paragraphs a refit, not one (rerun after the bound became one in 400)",
+  "rc": 1,
+  "verdict": "RED",
+  "fails": []
+ }
+]

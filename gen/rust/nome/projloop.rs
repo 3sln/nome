@@ -1187,6 +1187,13 @@ pub fn pj_page_cands_x(boxes: &mut crate::port::Cells, list: &mut crate::port::C
     // `nb` as box, cell count, rows. A paragraph whose new rows it was
     // broken with before in this round is pinned to the union of its rows
     // since (D1069). Answers how many.
+    // D1676 (B21 ST37): THE FIRST CHANGED PARAGRAPH ONLY, in paragraph
+    // order. Its refit moves every line after it, so the later ones'
+    // rows are read again from the pages laid out after it, not fitted
+    // against floats placed before it: fitting them all at once spent
+    // the later paragraphs' refits on stale rows, and pinned them to the
+    // union of those rows (about a fifth of a float document's
+    // paragraphs, and a band round more each time the document doubled).
     crate::port::cells_drop(cand, 0);
     crate::port::cells_drop(nb, 0);
     let n: i32 = crate::port::cells_len(list);
@@ -1197,7 +1204,7 @@ pub fn pj_page_cands_x(boxes: &mut crate::port::Cells, list: &mut crate::port::C
     let un: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
-    while i < n {
+    while (i < n) && (crate::port::cells_len(cand) == 0) {
         let r#box: i32 = crate::port::cells_at(list, i);
         pj_rows_for(boxes, pbands, r#box, a);
         // D1669: an appended table's rows through its index.
@@ -1975,6 +1982,25 @@ pub fn pj_layout_lag(info: &mut crate::port::Cells) -> i32 {
 }
 pub fn pj_layout_streamable(info: &mut crate::port::Cells) -> i32 {
     return pj_layout_work(info, 3);
+}
+pub fn pj_layout_pinned(info: &mut crate::port::Cells) -> i32 {
+    return pj_layout_work(info, 4);
+}
+pub(crate) fn pj_pinned_paras(pins: &mut crate::port::Cells) -> i32 {
+    // The distinct paragraphs of `pins`, which are in paragraph order.
+    let w: i32 = rd_bands_stride();
+    let mut r: i32 = 0;
+    let mut n: i32 = 0;
+    let mut last: i32 = -1;
+    while (r * w) < crate::port::cells_len(pins) {
+        let para: i32 = crate::port::cells_at(pins, r * w);
+        if (para >= 0) && (para != last) {
+            n += 1;
+            last = para;
+        }
+        r += 1;
+    }
+    return n;
 }
 pub(crate) fn pj_cells_copy(mut to: &mut crate::port::Cells, from: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(to, 0);
@@ -2896,6 +2922,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     } else {
         crate::port::cells_push(info, 0);
     }
+    crate::port::cells_push(info, pj_pinned_paras(pins));
     return crate::port::cells_len(pagefrags);
 }
 pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, share: &mut crate::port::Cells, vw: i32, vh: i32, mut vp: &mut crate::port::Cells, cimg: &mut crate::port::Cells, skeys: &mut crate::port::Cells, spics: &[&[u8]]) -> i32 {

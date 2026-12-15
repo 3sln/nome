@@ -1,0 +1,3 @@
+chrome: 1097 lines
+base-f500.txt: 1179 lines, 611 broken as Chrome breaks them (51.8%), 568 not
+one-f500.txt: 1098 lines, 781 broken as Chrome breaks them (71.1%), 317 not
