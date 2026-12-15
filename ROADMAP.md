@@ -1050,7 +1050,10 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   table's `min-height` and `max-height` (D1673); a flex or grid item's
   own lines in a definite size broken in its slack, a column break inside a
   flex row's item, a grid item or a table cell in multicol, and a column's
-  slice continuation (D1674).
+  slice continuation (D1674); a flex-row or grid item's block-end margin
+  truncated where it breaks, not taken off its first fragment's room, and a
+  page group a table row or row group starts holding its pages (D1704,
+  D1705).
   Left (parking lot "B25 leftovers", one list since D1529/D1530, and slices 1
   and 2's lots): multicol baseline, scroll containers and min-content width,
   `wrap-flow` (`float-offset` done in D1419), wrapping orthogonal multicol, a split wrapping column's
@@ -18034,7 +18037,9 @@ issues if nome ever needs them.
   D1686; D1696 did (73) and dropped it, found (4)'s balanced form working
   at main and did the row item's spent margin found with it, D1697 (4)
   (c)'s page names and groups through a row item (kept for (b) and a
-  table row's group), logging (74); 22 items left after D1697).
+  table row's group), logging (74); 22 items left after D1697; D1704 did
+  (74) and dropped it, D1705 (4) (c)'s table row group (kept for (b), now
+  sized), logging (75) and (76); 23 items left after D1705).
   Slices 1
   and 2's lots above stay as they were. Roughly most valuable first for
   print.
@@ -18107,7 +18112,7 @@ issues if nome ever needs them.
     `-flex` nome does not read either (B24), so a reorder alone is rarely
     what such a document needs. (The zero-area paint found in D1557 by WPT
     `flexbox-abspos-child-002` DONE in D1559.)
-    (4) {IMPACT A, rank 5: misplaced -- the multicol forms DONE in D1640, D1674, D1686 and D1696; LEFT (b) a grid's spread value on the first page's side and a table row's page group; rare; not for 0.1.0} [slice 3 (a); its flex form found working at main in D1549 (D1449's
+    (4) {IMPACT A, rank 5: misplaced -- the multicol forms DONE in D1640, D1674, D1686 and D1696, (c) in D1553, D1554, D1697 and D1705; LEFT (b) a grid's spread value on the first page's side; rare; not for 0.1.0} [slice 3 (a); its flex form found working at main in D1549 (D1449's
     split reaches a nested row, a nested wrapping row's lines and a row in a
     grid); its grid form DONE in D1549 and D1550; a table cell's and a grid
     band's forced break DONE in D1551, the empty explicit last row in D1552;
@@ -18164,7 +18169,19 @@ issues if nome ever needs them.
     placed. Medium for a rare document (one opening with a grid whose
     first-row item says `break-before: left`): the prelude must run again
     with the carried root value when the second propagation changes
-    `rd-lead-blanks`. (c) DONE in D1553 (a grid's and a flex container's
+    `rd-lead-blanks`. RE-PROBED IN D1705 (data/d1704/chrome.txt s0-s6):
+    only the GRID forms show it (s1: a first-row item's `left`, s4: the
+    second item of the first row's) -- page one takes `:left`'s paint but
+    `:right`'s 0px margin where a block's (s0), a flex row's item's (s2), a
+    table row's (s3) and a flex column's (s5) first page has `:left`'s 50px;
+    local headless Chrome starts every form on a right page (it ignores a
+    first `left`). Sized: the projection's first page geometry, its medium
+    rows and the viewport are made once in `pj-page-geometry` before the
+    width passes; the fix carries a root spread value (a cell the prelude
+    applies after `rd-propagate-breaks`) and re-runs the projection from the
+    prelude when `rd-grid-breaks` moves `rd-projection-progression` -- about
+    40 lines in `nome.projloop` plus a second projection's cost for such a
+    document only. (c) DONE in D1553 (a grid's and a flex container's
     edge items' page values, a flex column's items as class A points),
     D1554 (table rows and row groups) and D1697: a page a grid or flex row
     resumes on is named on from the item it resumed inside
@@ -18173,8 +18190,11 @@ issues if nome ever needs them.
     or flex item with `page` and a forced `break-before` starts a page
     group holding its pages (`fg-groups-init`, `fg-group-item`; g7, g9:
     `wide:nth(2)` the group's second page as a block's, g8 -- Chrome reads
-    no `:nth()`). Its rest: a group a TABLE ROW starts (g4: the group walk
-    does not enter a table, `fg-groups` takes no model; small). Kept: a
+    no `:nth()`). D1705 did its rest: a group a TABLE ROW or row group
+    starts holds its pages (the group walk goes on into a table resumed at
+    a row, `fg-table-row`, through the row's group, `fg-row-group`; t1, t3,
+    t4, t5 equal the block forms t0 and t6, data/d1704/chrome.txt -- Chrome
+    reads no `:nth()`). Kept: a
     name between two grid rows forces nothing (n1, n3: Chrome neither, it
     names the grid's page from any item, D1553's kept difference); a name
     on a table cell's content is not the row's (n4, n5; spec: cells make
@@ -18560,18 +18580,37 @@ issues if nome ever needs them.
     a `margin-top: 150px` item drew 50px a page 150px down every page
     (a3, a15-a25, a27-a35, a37: four or five pages where Chrome takes two).
   - FOUND IN D1696 (data/d1696/chrome.txt).
-    (74) {IMPACT A, unranked: a row item's `margin-bottom` shortens its first fragment; rare} [a26, a38, a39] A flex-row or grid item with a
-    `margin-bottom` that breaks inside is laid out against the room less
-    that margin (`bl-room-less` with the item's end margin in
-    `bl-flex-row`, `bl-flex-line-split`, the wrapping window and
-    `bl-grid-run`), so its first fragment is short of the room by it (20px
-    of a 50px room with a 30px margin; local headless Chrome fills the room
-    and truncates the margin at the break, css-break-3 5.2), and a grid's
-    continuation repeats it (a38: 20, 20, 160px over four pages, Chrome 50
-    and 150px on two). A block and a flex column are right (a36, a37).
-    D1696 moved them from 10-11 pages to 3-4. Small to medium: the item's
-    room without its end margin where it breaks, the margin kept where it
-    finishes (a row's part past the room then truncated).
+    (74) DONE in D1704 and dropped (data/d1704/chrome.txt a26, a38, a39,
+    m1-m27): a flex-row or grid item that breaks inside is laid out against
+    the room its own top leaves, its block-end margin truncated at the break
+    (css-break-3 5.2; `bl-end-truncated`, none on a continuation it finished
+    before, `bl-end-spent`, and none in a stretched grid item that broke,
+    `bl-end-margin-here`), in `bl-flex-row`, `bl-flex-line-split`, the
+    wrapping window, `bl-grid-split`, `bl-grid-band-breaks`,
+    `bl-grid-carry-stops` and `bl-grid-run`'s window (whose room also took
+    the item's raw block-start margin where `bl-grid-top` had spent it).
+    24 fixtures that differed at main now equal Chrome (a26: 3 pages to 2,
+    a38: 4 to 2, an `auto`-height item moved whole now broken); kept: a
+    grid's `auto`-height item's continuation is its rest and its whole
+    margin (m6: block after it 90px down, Chrome's 80px, a flex row's and
+    a block's 90px).
+  - FOUND IN D1704 (data/d1704/chrome.txt).
+    (75) {IMPACT A, unranked: blank space -- a flex row with a `padding-bottom` no page holds moves whole; rare} [m18] A one-line flex row
+    with its own `padding-bottom: 30px` whose 200px item would break 150px
+    down a 200px page moves whole to the next page, leaving 50px blank, and
+    its padding then goes to a third page (local headless Chrome breaks the
+    item at the page end, the padding on the next page after its rest;
+    css-break-3 4.3 puts the end edge on the last fragment). D1547's
+    edge-only split (`bl-row-end-edge`) asks only a row whose items fit.
+    Small to medium: the edge kept back from the room only on the last
+    fragment, as a block's (m21 right).
+    (76) {IMPACT A, unranked: blank space -- a `flow-root` box whose child's margin passes the room moves whole; rare} [m20c] A
+    `display: flow-root` box (a block formatting context root, so its
+    child's margin does not collapse through it) whose 40px child fits the
+    50px room but whose `margin-bottom: 30px` passes it moves whole to the
+    next page (Chrome breaks after the child, the margin truncated; a plain
+    block is right, m20). Small: the margin truncated at a break after the
+    last child where the box's own content fits.
 
 - **What B23 (D1392, D1397) leaves.** (a) DONE in D1405: `@color-profile` with `color(--name
   ...)` (css-color-5): designed in docs/research/color-profile.md -- a sheet
@@ -20761,3 +20800,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1696 | A FLEX OR GRID ITEM WITH A DEFINITE HEIGHT WHOSE LINES BREAK INSIDE IT FILLS THE ROOM; AN ITEM THAT STARTED ON AN EARLIER FRAGMENT STARTS THE ROW'S CONTINUATION AT ITS TOP, ITS MARGIN SPENT | B25 leftovers (73) and (4)'s balanced form, each confirmed on main against local headless Chrome (data/d1696/chrome.txt, fx96.sh). (73): such an item's first fragment was sized by its lines (`bl-para-whole` asks the item path only on a continuation): 40px of a 50px room, its continuation 160px, on pages as in a multicol column (D1686 had logged the column form only; v1's room was its lines' exactly). `bl-item-broke-whole` (kin/blocklayout.kin): a paragraph whose `bl-size-broken` says 1 by `bl-item-carries` is sized by its box model there too, so it fills the room (css-break-3 4.4) and consumes it; `broken` is now computed before `whole` at the paragraph's sizing. Found with it, tier A: an item that STARTED on an earlier fragment (broke inside, or was sliced in its slack) was laid out on the row's continuation with its block-start margin again, so a `margin-top: 150px` 200px item drew 50px a page 150px down four or five pages (Chrome: 50px, then 150px at the next page's top; css-break-3 5.2 truncates it). Fixed in every row form: a one-line row (`bl-row-resumed-y` over `bl-row-pushed-y`), a wrapping row's first line (its items' offsets reset to the line top before the line split), a grid's first row (`bl-grid-top`, now with `boxes`: `bl-resumed` or `bl-row-slice-in`), a flex column's first item (`bl-col-margin-spent`, every row moved up by it, the column's content less it). (4)'s balanced form (c12, r4g) FOUND WORKING at main (b1-b8 equal Chrome's 125px columns). Of 183 fixtures, 33 that differed at main now equal Chrome, none worse; 3 still differ and are logged as (74) (a row item's `margin-bottom` shortens its first fragment; 10-11 pages at main, 3-4 now, Chrome 2). 15 engine rows (13 RED at main, 2 block controls); 6 of 6 mutants RED (data/d1696/mutations.txt m1-m6, m0 = main's code: 18 of D1696/D1697's 21 rows red). Inventory 1,833 inputs, 0 changed (run 49544942881; no corpus input has a sized item whose lines break or a resumed item with a margin); WPT unchanged at 269 of 321, reftest PASS. No kin problem. 22 B25 leftovers after D1697. |
 | [x] | D1697 | A PAGE A GRID OR FLEX ROW RESUMES ON IS NAMED FROM THE ITEM IT RESUMED INSIDE, AND SUCH AN ITEM STARTS A PAGE GROUP | B25 leftovers (4) (c)'s rest, against local headless Chrome (data/d1696/chrome.txt, fxc.sh, fxg.py). css-page-3 5.1: a box inside a `page: wide` grid or flex-row item broken across pages drew its second page unnamed -- `fg-pending` (kin/flowpage.kin) stopped at the resumed container and named the page by it (n8, n11, n13, n14; Chrome names it). `fg-row-resumed`: a resumed grid or flex container goes on into the first item in box order with a token of its own that applies `page`. And a grid or flex item with a `page` and a forced `break-before` now starts a page group (css-gcpm-3 3.2): `fg-groups-init` read only `applies` 1, which an item's `page` is not until placement (`fg-item-wait`), and `fg-groups` walked flow boxes only; `fg-group-item` walks into the item as `fg-pending` does, so `wide:nth(2)` is the group's second page (g7, g9, as the block form g8; it was the document's second page; Chrome reads no `:nth()`). Kept: a name between two grid rows forces nothing (n1, n3: Chrome neither; it names the grid's page from any item, D1553's kept difference); a name on a table cell's content is not the row's (n4, n5; spec, Chrome breaks). Left in (4): a group a table row starts (g4; `fg-groups` takes no model to read the table's rows) and (b). 6 engine rows (5 RED at main, a block control); 3 of 3 mutants RED (m7-m9). Inventory, WPT and gates with D1696 (run 49544942881: 0 changed). Gates on the rebased tree, green: engine (NOME_REQUIRE_TOOLS=1, 7,012 of 7,012), ci cheap, ci --self-test, textcomplete, fragassert, linebox, multicol, pagecol, fragmentainer, breakprop, footnote, pagefloat, flexline, gridplace, floats, driverboxtree, driverrows, tablepage, paint, settings, cli, conformsweep, acceptance --verify, dart, docs --check, package-check, research-index locally; positioned, absolute, bglazy, cascade, computed, shape (`bb ci reach`), unit, limits, identity, driver, check, harnesses, wpt, reftest, fuzz-replay, driverdocs cascade and computed remotely. 22 B25 leftovers left. |
 | [x] | D1698 | BG3a: `Config.generator` ON GO, RUST, JAVA AND C# -- A DATA-DRIVEN EXPANDER FOR A CUSTOM ELEMENT: A FRAME (HEAD/TAIL OF ITS SHADOW ROOT) PLUS ROW CHUNKS PULLED WITH `next(want)`, ROWS IN THE SHADOW ROOT ONLY, MEMOISED A RENDER UNLESS `replayable`, CLOSE ALWAYS RUN, `generator-failed` NAMING TAG AND CHUNK WITH THE CAUSE KEPT, A NEW `generated-bytes` LIMIT AND A `work` UNIT A CHUNK | B BG3a, owner decisions 2026-12-10 (rows styled by the generator's own sheet; memoise unless `replayable`; lazy automatic when eligible; memory spill by default). API: Go `cfg.Generator(tag, func(*Context) (Frame, Generator, error), GenOptions{Token, Replayable})`, `Generator` = `Next(want int) (string, bool, error)` / `Close() error`; Rust `cfg.generator(tag, \|ctx\| Ok((Frame, Box<dyn Generator>)), GenOptions)`, trait `next(&mut self, want) -> Result<Option<String>, GenError>` / `close` (`GenError` = `Box<dyn Error + Send + Sync>`; `nome::Error` gains a cause, `source()`); Java `cfg.generator(tag, GenOptions, GeneratorSource)` answering `Frame(head, tail, rows)`, `Generator extends AutoCloseable` (`String next(int)`, null at the end); C# `cfg.Generator(tag, GeneratorSource, GenOptions)`, `IGenerator : IDisposable`. Contract (SPEC 2.0.5, docs/limits.md, each host's guide with the financial report from an in-memory row source, 2,000 rows, 37 pages, compiled and run on all four): the answer is `head + chunks + tail` as the shadow root, so a generator's PDF is the same rows written as a declarative shadow root byte for byte; today the host drains every chunk at expansion through one cursor (chunk i from the render's memo, else pulled), which is what BG2b-4 can ask a window at a time without an API change; `want` is kin's `gr-want` (1.5 pages of rows, 32 a page unmeasured, so 48); the memo is per render and the `Packs` re-render (D1462) replays it, a `replayable` registration is opened again and nothing kept; close runs exactly once per opened source, also after an error or a breach (a close error during another failure is dropped); `generator-failed: the generator for <TAG> failed at chunk N: CAUSE` (or `opening`/`closing`), worded by kin (`gr-failed`), refused kind, the embedder's error as cause in every host. Limits: `generated-bytes` (kind 15, `NOME_LIMIT_GENERATED_BYTES`, default 1 GiB) on every frame and chunk byte summed a document, and one `work` unit a chunk against `work` x (4,096 + KiB generated) -- an endless stream of empty chunks is refused after 32,769 pulls at the default -- both charged as the markup reaches a document, a replayed chunk as a pulled one (kin `nome.bulkgen`, `gr-charge-at`; laws kin/bulkgentest.kin). Host code is the plumbing kin cannot hold: the embedder's objects, their strings, the memo and close-on-every-path (Go defer, Rust a Drop guard, Java/C# finally). Tests (`bb limits`, new `generators` scenario, all four hosts the same words): (a) Render and RenderTo of a 300-row generator equal the DSD document's bytes; (b) failing next at chunk 2, open and close are `refused:generator-failed`, named, cause kept, close ran once (never for a failed open); (c) a Polish page whose Packs hook provides a dictionary renders twice in one Render: memoised 1 open / 4 pulls, replayable 2 opens / 8 pulls, same bytes; (d) `generated-bytes` 2000 and `work` 1 refuse by name with close run; plus the NOME_LIMIT_GENERATED_BYTES row (breach at 10, quiet at the default) and sixteen catalogue defaults. Found: a kin module named `nome.generator` emits Java class `com._3sln.nome.Generator` and C# `Nome.Generator`, in the SDK's own package, colliding with the public `Generator` type; the module is `nome.bulkgen` (generated classes share the SDK namespace -- a naming hazard, not a kin bug). Mutants (each RED under `bb limits`): Go memo disabled, Rust close skipped on unwind, Java close only on success, kin `gr-want` one page: four mutants, all red. Byte-identical: inventory 1,833 inputs, 0 changed, four hosts agree (runs 49537687737 and, on the rebased tree, 49547249139; docs/research/data/d1698/). Gates (green = exit 0 and no FAIL), on the tree rebased onto D1694/D1695: local api-diff (written), seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index, engine (NOME_REQUIRE_TOOLS=1), limits, embedders, settings, cli, bglazy, bg-stream, capi, pod, xhtml, wasm, dart, docs --check, package-check, jp2, webp, fontrun; remote (run 49547249139) engine, unit, limits, identity, driver, check, harnesses and every other gate `bb ci reach --base main` names (driverdocs cascade and computed among them) PASS but fontrun, whose job uploaded no artifact (green locally); jp2 and webp run locally only, as the Linux runner lacks their reference tools (`dwebp` not on PATH, first run 49537687737); and again on the final tree, rebased onto D1696/D1697: the cheap sweep, limits and engine (NOME_REQUIRE_TOOLS=1, 7012 rows all passing) locally, engine, unit, limits, identity, driver, check, harnesses and bglazy remote (run 49557794050) PASS. No kin problems. Left: BG3b (C/C++, pod, CLI exec/csv, JS/Wasm, Dart), chunk balance (`generator-chunk`) when BG2b-4 parses windows, the memo to an embedder spill port. |
+| [x] | D1704 | A FLEX-ROW OR GRID ITEM'S BLOCK-END MARGIN NO LONGER SHORTENS ITS FIRST FRAGMENT: IT TRUNCATES AT THE BREAK | B25 leftovers (74), confirmed on main 05114eea8 against local headless Chrome (data/d1704/chrome.txt, fx.sh; 48 fixtures plus D1696's 183 re-run). css-break-3 5.2: a margin adjoining a break truncates, so a row item that breaks inside goes with its block-end margin on its last fragment; nome laid each item out against the room less its `margin-bottom` (`bl-room-less` with the end margin in `bl-flex-row`, `bl-flex-line-split`, the wrapping window, `bl-grid-split`, `bl-grid-band-breaks`, `bl-grid-carry-stops` and `bl-grid-run`'s window, whose room also took the item's raw block-start margin where `bl-grid-top` had spent it), so a 200px item with a 30px margin 350px down a 400px page drew 20px there (a26 three pages, a38 four, Chrome two) and an `auto`-height item whose two lines filled the room less the margin moved whole. Now the item's room is what its own top leaves; its margin box ends at the room where the box ends inside it and the margin passes it (`bl-end-truncated`); a continuation it finished before takes no margin (`bl-end-spent`; one sliced in its slack keeps its own, which ends with the slice's rest); a stretched grid item that broke fills its area without it (`bl-end-margin-here`). 24 fixtures that differed at main now equal Chrome (a26, a38, a39, m1-m5, m7-m9, m12-m15, m19, m22-m27), none worse; kept: m6, a grid's `auto`-height item's continuation is its rest and its whole margin (90px, a flex row's and a block's; Chrome's grid 80px). 15 engine rows, 13 RED at main (12 in run 49559906242; the last three's fixtures m14, m15, m26 differ at main), the block and flex-column controls green; 10 of 10 mutants red, each pushed as its own remote engine run (data/d1704/mutate.py: no truncation, the flex row's, grid split's and line split's rooms less the margin again, the grid window's raw start margin, a finished item's margin kept, a sliced one spent, a broken stretched grid item's margin kept, and D1705's two). Inventory 1,833 inputs, 0 changed (run 49568475776); WPT unchanged at 269 of 321. Logged (75) and (76) (a flex container's own `padding-bottom` and a `flow-root` child's crossing margin move a row or box whole, m18, m20c). Gates on the rebased tree (main 1b60892be): remote run 49568455772 -- engine, unit, limits, identity, driver, check, harnesses, wpt, reftest, fuzz-replay, positioned, absolute, bglazy, cascade, computed, shape, bg-stream, boxtree, capi, driverdocs cascade and computed, driverua, fonts, fragassert, fuzz, go-context, pod, repeat, settings, ua, wasm, textcomplete, linebox, multicol, pagecol, fragmentainer, breakprop, footnote, pagefloat, flexline, gridplace, floats, namedpage, pagesel, driverboxtree, driverrows, tablepage, paint, cli green (conformsweep there lacks veraPDF); local: conformsweep, acceptance --verify (72 of 72), docs --check, package-check, dart, the cheap sweep. Kin: E0499 (a margin read inside a `cells-set` of the same arena) worked around with a local, as the brief says; no new issue. |
+| [x] | D1705 | A PAGE GROUP A TABLE ROW OR ROW GROUP STARTS HOLDS ITS PAGES; THE FIRST PAGE'S SIDE FROM A GRID ITEM RE-PROBED AND SIZED | B25 leftovers (4) (c)'s rest and (b). css-gcpm-3 3.2: an element with `page` and a forced `break-before` starts a page group of the pages it creates; `fg-groups` stopped at a table resumed on a page (a table's token is a row index, which only `fg-pending` read, D1554), so a group a table row started lost its later pages (`wide:nth(2)` was the document's second page, 300px where the group's second is 200px). Now the walk goes on at the row the table resumed at, through that row's group (`fg-table-row`, new `fg-row-group`); `fg-groups`, `fg-nth-name` and `fg-nth-name-blank` take the model (their three callers in `nome.footflow` and `nome.projloop`). t1, t3, t4, t5 equal the block forms t0 and t6 (Chrome reads no `:nth()`); 4 engine rows, all RED at main. (b) re-probed (s0-s6): only the grid forms keep `:right`'s geometry on a first page `:left` paints (s1, s4), the block, flex-row, table and flex-column forms right; sized in the leftovers (about 40 lines in `nome.projloop`, a second projection for such documents), not done. With D1704's (74) dropped and (75), (76) logged: 23 B25 leftovers left. |

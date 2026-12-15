@@ -5330,7 +5330,7 @@ func blFlexLineSplit(frags *port.Cells, links *port.Cells, results *port.Cells, 
 		if BmAt(model, sbox, BmFlexLine()) == line {
 			var sy int32 = (port.CellsAt(kidbuf, (kmark+(sj*3))+2) - ebs) - top0
 			var sbot int32 = BlMargin(BmAt(model, sbox, BmMarginBlockEnd()))
-			var sroom int32 = BlRoomLess(rowroom, sy+sbot)
+			var sroom int32 = BlRoomLess(rowroom, sy)
 			var sdone int32 = inside * blRowFinished(tokens, sbox)
 			var syin int32 = inside * blRowSliceIn(tokens, boxes, sbox)
 			var spf int32 = -1
@@ -5371,7 +5371,7 @@ func blFlexLineSplit(frags *port.Cells, links *port.Cells, results *port.Cells, 
 					}
 				}
 			}
-			var send int32 = ((sy + ssize) + sbot) - lt
+			var send int32 = BlEndTruncated(rowroom, sy+ssize, sbot*(1-blEndSpent(tokens, boxes, sbox, inside))) - lt
 			if fragment.FrAt(frags, spf, fragment.FfBreak()) != fragment.FrComplete() {
 				sstop = 1
 			}
@@ -6061,7 +6061,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 							var fabove int32 = fpush * BlConsumedAt(tokens, boxes, fbox)
 							var fy int32 = blRowResumedY(tokens, boxes, fbox, blRowPushedY(blRowCarryY(fy0, rcarry, finside, own-rleft), fpush, fabove), finside, rcarry)
 							var fbot int32 = BlMargin(BmAt(model, fbox, BmMarginBlockEnd()))
-							var froom int32 = BlRoomLess(frowroom, (fy+fbot)+fcut)
+							var froom int32 = BlRoomLess(frowroom, fy+fcut)
 							var ff int32 = -1
 							var fyin int32 = 0
 							if fy != fy0 {
@@ -6098,7 +6098,11 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 							} else {
 								ff = blRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, fbox, inner, froom, finside, mode, dir)
 							}
-							var fend int32 = ((fy - fyin) + fragment.FrAt(frags, ff, fragment.FfBlockSize())) + fbot
+							// D1704 (B25 leftovers (74)): its block-end margin truncated
+							// where its box ends inside the room and the margin passes it
+							// (`bl-end-truncated`), and none on a continuation it finished
+							// before: the margin was the earlier fragment's, cut at the break.
+							var fend int32 = BlEndTruncated(frowroom, (fy-fyin)+fragment.FrAt(frags, ff, fragment.FfBlockSize()), fbot*(1-blEndSpent(tokens, boxes, fbox, finside)))
 							port.CellsSet(kidbuf, kmark+(fj*3), ff)
 							if blRowStops(frags, ff) == 1 {
 								fstopped = 1
@@ -6137,11 +6141,9 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 							if ((rsplit == 0) && (rspent == 0)) && ((finside == 0) || (rcarry == 1)) {
 								fj = 0
 								for fj < count {
-									var cbox int32 = port.CellsAt(kidbuf, fsave+fj)
 									var cfr int32 = port.CellsAt(kidbuf, kmark+(fj*3))
 									var cy int32 = port.CellsAt(kidbuf, (kmark+(fj*3))+2) - ebs
-									var cbot int32 = BlMargin(BmAt(model, cbox, BmMarginBlockEnd()))
-									blStretchCut(frags, links, tokens, boxes, cfr, BlRoomLess(frowroom, cy+cbot), 1)
+									blStretchCut(frags, links, tokens, boxes, cfr, BlRoomLess(frowroom, cy), 1)
 									fj += 1
 								}
 							}
@@ -6423,7 +6425,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 						var wsin int32 = 0
 						var wyin int32 = 0
 						var wfx int32 = lu.LuNone()
-						var wsroom int32 = BlRoomLess(blRowRoom(model, brk, box, room, ebs), (port.CellsAt(kidbuf, (kmark+(wi*3))+1)-ebs)+BlMargin(BmAt(model, wkid, BmMarginBlockEnd())))
+						var wsroom int32 = BlRoomLess(blRowRoom(model, brk, box, room, ebs), port.CellsAt(kidbuf, (kmark+(wi*3))+1)-ebs)
 						if wline == fsl {
 							wsin = fsin
 						}
@@ -10270,10 +10272,10 @@ func blGridSplit(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 			if BlGridCell(model, box, gkid, BmGridRow()) == row {
 				var gtop int32 = blGridTop(model, tokens, boxes, gkid, row, row, inside)
 				var gbot int32 = BlMargin(BmAt(model, gkid, BmMarginBlockEnd()))
-				var groom int32 = BlRoomLess(room, gtop+gbot)
+				var groom int32 = BlRoomLess(room, gtop)
 				var gpf int32 = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, gkid, inner, groom, inside, 0, mode, dir)
 				var gpush int32 = (1 - inside) * blGridPushes(room, 0, gtop)
-				var gouter int32 = (fragment.FrAt(frags, gpf, fragment.FfBlockSize()) - blBandLo(frags, gpf)) + (gtop + gbot)
+				var gouter int32 = BlEndTruncated(room, (fragment.FrAt(frags, gpf, fragment.FfBlockSize())-blBandLo(frags, gpf))+gtop, gbot*(1-blEndSpent(tokens, boxes, gkid, inside)))
 				// D1531: a slice's continuation is its rest.
 				if fragment.FrAt(frags, gpf, fragment.FfBreak()) != fragment.FrComplete() {
 					gstop = 1
@@ -10428,7 +10430,7 @@ func blGridBandBreaks(frags *port.Cells, links *port.Cells, results *port.Cells,
 		if adjoin.AfAt(facts, tkid, adjoin.AfFlow()) == 1 {
 			var trow int32 = BlGridCell(model, box, tkid, BmGridRow())
 			if (trow >= from) && (trow <= last) {
-				var tleft int32 = (room - port.CellsAt(offs, trow-from)) - (BlMargin(BmAt(model, tkid, BmMarginBlockStart())) + BlMargin(BmAt(model, tkid, BmMarginBlockEnd())))
+				var tleft int32 = (room - port.CellsAt(offs, trow-from)) - BlMargin(BmAt(model, tkid, BmMarginBlockStart()))
 				var tfrom int32 = fragment.FrCount(frags)
 				var tpf int32 = blRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, tkid, inner, tleft, 0, mode, dir)
 				var tv int32 = blItemBreaks(boxes, lines, heights, facts, brk, model, frags, links, tkid, tpf, tleft, 1)
@@ -11136,8 +11138,7 @@ func blGridCarryStops(frags *port.Cells, links *port.Cells, results *port.Cells,
 				if (cr + BlGridCell(model, box, ckid, BmGridRows())) > from {
 					if blInnerForced(boxes, kids, facts, brk, ckid, 0) == 1 {
 						var ctop int32 = BlMargin(BmAt(model, ckid, BmMarginBlockStart()))
-						var cbot int32 = BlMargin(BmAt(model, ckid, BmMarginBlockEnd()))
-						var cf int32 = blRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, ckid, inner, BlRoomLess(room, ctop+cbot), 1, mode, dir)
+						var cf int32 = blRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, ckid, inner, BlRoomLess(room, ctop), 1, mode, dir)
 						if fragment.FrAt(frags, cf, fragment.FfBreak()) != fragment.FrComplete() {
 							cstop = 1
 						}
@@ -12108,7 +12109,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 						var wsplit int32 = 0
 						var wfx int32 = lu.LuNone()
 						var wsin int32 = 0
-						var wroom int32 = BlRoomLess(BlRoomLess(blRowRoom(model, brk, box, room, ebs), blGridOff(kidbuf, kmark, r0, wrow, rgap)), BlMargin(BmAt(model, wkid, BmMarginBlockStart()))+BlMargin(BmAt(model, wkid, BmMarginBlockEnd())))
+						var wroom int32 = BlRoomLess(BlRoomLess(blRowRoom(model, brk, box, room, ebs), blGridOff(kidbuf, kmark, r0, wrow, rgap)), blGridTop(model, tokens, boxes, wkid, wrow, r0, ginside))
 						// D1545: a last row split for the end edge
 						// keeps it back.
 						if (gecut > 0) && (wrow == gsplit) {
@@ -12254,7 +12255,14 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		y -= blBandLo(frags, fq)
 		if (blGridBlockAlign(model, kq) == flexcross.CaStretch()) && ((gocut == 1) || (fragment.FrAt(frags, fq, fragment.FfBandSize()) < 0)) {
 			if adjoin.AfAt(facts, kq, adjoin.AfHeightAuto()) == 1 {
-				port.CellsSet(frags, (fq*fragment.FrStride())+fragment.FfBlockSize(), area-(top+bot))
+				// D1704 (B25 leftovers (74)): one that broke inside
+				// has no block-end margin here -- it truncates at
+				// the break (css-break-3 5.2) -- so it fills its
+				// area to the room (an `auto`-height item 30px
+				// short of a 50px room, Chrome's fills it).
+				// Rust E0499: the margin read before the write.
+				var qbot int32 = blEndMarginHere(frags, fq, bot)
+				port.CellsSet(frags, (fq*fragment.FrStride())+fragment.FfBlockSize(), area-(top+qbot))
 				// D1608: one whose area goes on past this fragment
 				// (a split row, or rows below the cut) goes on
 				// below it (s55g).
@@ -12266,7 +12274,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 				// the room, as `bl-row-item-cut` slices an item
 				// its own height does (its rows are the area's).
 				if gocut == 1 {
-					blStretchCut(frags, links, tokens, boxes, fq, BlRoomLess(BlRoomLess(blRowRoom(model, brk, box, room, ebs), y-shift), top+bot), 0)
+					blStretchCut(frags, links, tokens, boxes, fq, BlRoomLess(BlRoomLess(blRowRoom(model, brk, box, room, ebs), y-shift), top), 0)
 				}
 			}
 		}
@@ -12821,7 +12829,7 @@ func blRowBreaks(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 			// the same): it was taken as unable to break, the row moved whole.
 			if (line >= 0) || (ty < rowroom) {
 				if ((ty + tsize) + tbot) > rowroom {
-					var tleft int32 = rowroom - (ty + tbot)
+					var tleft int32 = rowroom - ty
 					var tforced int32 = blFlexRedoSize(boxes, facts, frags, model, tbox, tf, port.CellsAt(kidbuf, (kmark+(count*3))+tj), 0)
 					var tpf int32 = blRowItemAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, tbox, inner, tleft, tforced, mode, dir)
 					var tv int32 = blItemBreaks(boxes, lines, heights, facts, brk, model, frags, links, tbox, tpf, tleft, slack)
@@ -12929,6 +12937,34 @@ func BlRoomLess(room int32, v int32) int32 {
 	return room - v
 }
 
+func BlEndTruncated(room int32, boxend int32, bot int32) int32 {
+	// D1704 (B25 leftovers (74)): where a row item is laid out at the
+	// room its own top leaves (its block-end margin not taken off it:
+	// a break inside it truncates that margin, css-break-3 5.2), the end
+	// of its margin box -- `boxend` plus its margin `bot` -- but no
+	// further than `room` where the box ends inside it and the margin
+	// passes it: the margin adjoins the break and truncates there.
+	// Laid out against the room less the margin, an item breaking
+	// inside was short of the room by it (20px of a 50px room with a
+	// 30px margin; local headless Chrome fills it).
+	if room == lu.LuNone() {
+		return boxend + bot
+	}
+	if ((boxend + bot) > room) && (boxend <= room) {
+		return room
+	}
+	return boxend + bot
+}
+
+func blEndMarginHere(frags *port.Cells, f int32, bot int32) int32 {
+	// D1704: an item fragment's block-end margin `bot`, nought where the
+	// item breaks after it (not complete): the margin adjoins the break.
+	if fragment.FrAt(frags, f, fragment.FfBreak()) == fragment.FrComplete() {
+		return bot
+	}
+	return 0
+}
+
 func blRowRoom(model *port.Cells, brk *port.Cells, box int32, room int32, ebs int32) int32 {
 	// What a row's items have of `room` below the container's start
 	// edge, less a cloned end edge -- none where there is no room.
@@ -12984,6 +13020,19 @@ func blRowFinished(tokens *port.Cells, kid int32) int32 {
 		}
 	}
 	return 0
+}
+
+func blEndSpent(tokens *port.Cells, boxes *port.Cells, kid int32, inside int32) int32 {
+	if inside == 0 {
+		return 0
+	}
+	if blRowFinished(tokens, kid) == 0 {
+		return 0
+	}
+	if blRowSliceIn(tokens, boxes, kid) > 0 {
+		return 0
+	}
+	return 1
 }
 
 func blWalkKind(tokens *port.Cells, boxes *port.Cells, room int32) int32 {

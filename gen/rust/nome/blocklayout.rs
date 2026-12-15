@@ -4917,7 +4917,7 @@ pub(crate) fn bl_flex_line_split(mut frags: &mut crate::port::Cells, mut links: 
         if bm_at(model, sbox, bm_flex_line()) == line {
             let sy: i32 = (crate::port::cells_at(kidbuf, (kmark + (sj * 3)) + 2) - ebs) - top0;
             let sbot: i32 = bl_margin(bm_at(model, sbox, bm_margin_block_end()));
-            let sroom: i32 = bl_room_less(rowroom, sy + sbot);
+            let sroom: i32 = bl_room_less(rowroom, sy);
             let sdone: i32 = inside * bl_row_finished(tokens, sbox);
             let syin: i32 = inside * bl_row_slice_in(tokens, boxes, sbox);
             let mut spf: i32 = -1;
@@ -4958,7 +4958,7 @@ pub(crate) fn bl_flex_line_split(mut frags: &mut crate::port::Cells, mut links: 
                     }
                 }
             }
-            let send: i32 = ((sy + ssize) + sbot) - lt;
+            let send: i32 = bl_end_truncated(rowroom, sy + ssize, sbot * (1 - bl_end_spent(tokens, boxes, sbox, inside))) - lt;
             if fr_at(frags, spf, ff_break()) != fr_complete() {
                 sstop = 1;
             }
@@ -5634,7 +5634,7 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                             let fabove: i32 = fpush * bl_consumed_at(tokens, boxes, fbox);
                             let fy: i32 = bl_row_resumed_y(tokens, boxes, fbox, bl_row_pushed_y(bl_row_carry_y(fy0, rcarry, finside, own - rleft), fpush, fabove), finside, rcarry);
                             let fbot: i32 = bl_margin(bm_at(model, fbox, bm_margin_block_end()));
-                            let froom: i32 = bl_room_less(frowroom, (fy + fbot) + fcut);
+                            let froom: i32 = bl_room_less(frowroom, fy + fcut);
                             let mut ff: i32 = -1;
                             let mut fyin: i32 = 0;
                             if fy != fy0 {
@@ -5671,7 +5671,11 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                             } else {
                                 ff = bl_row_item(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, fbox, inner, froom, finside, mode, dir);
                             }
-                            let fend: i32 = ((fy - fyin) + fr_at(frags, ff, ff_block_size())) + fbot;
+                            // D1704 (B25 leftovers (74)): its block-end margin truncated
+                            // where its box ends inside the room and the margin passes it
+                            // (`bl-end-truncated`), and none on a continuation it finished
+                            // before: the margin was the earlier fragment's, cut at the break.
+                            let fend: i32 = bl_end_truncated(frowroom, (fy - fyin) + fr_at(frags, ff, ff_block_size()), fbot * (1 - bl_end_spent(tokens, boxes, fbox, finside)));
                             crate::port::cells_set(kidbuf, kmark + (fj * 3), ff);
                             if bl_row_stops(frags, ff) == 1 {
                                 fstopped = 1;
@@ -5710,11 +5714,9 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                             if ((rsplit == 0) && (rspent == 0)) && ((finside == 0) || (rcarry == 1)) {
                                 fj = 0;
                                 while fj < count {
-                                    let cbox: i32 = crate::port::cells_at(kidbuf, fsave + fj);
                                     let cfr: i32 = crate::port::cells_at(kidbuf, kmark + (fj * 3));
                                     let cy: i32 = crate::port::cells_at(kidbuf, (kmark + (fj * 3)) + 2) - ebs;
-                                    let cbot: i32 = bl_margin(bm_at(model, cbox, bm_margin_block_end()));
-                                    bl_stretch_cut(frags, links, tokens, boxes, cfr, bl_room_less(frowroom, cy + cbot), 1);
+                                    bl_stretch_cut(frags, links, tokens, boxes, cfr, bl_room_less(frowroom, cy), 1);
                                     fj += 1;
                                 }
                             }
@@ -5996,7 +5998,7 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                         let mut wsin: i32 = 0;
                         let mut wyin: i32 = 0;
                         let mut wfx: i32 = lu_none();
-                        let wsroom: i32 = bl_room_less(bl_row_room(model, brk, r#box, room, ebs), (crate::port::cells_at(kidbuf, (kmark + (wi * 3)) + 1) - ebs) + bl_margin(bm_at(model, wkid, bm_margin_block_end())));
+                        let wsroom: i32 = bl_room_less(bl_row_room(model, brk, r#box, room, ebs), crate::port::cells_at(kidbuf, (kmark + (wi * 3)) + 1) - ebs);
                         if wline == fsl {
                             wsin = fsin;
                         }
@@ -9677,10 +9679,10 @@ pub(crate) fn bl_grid_split(mut frags: &mut crate::port::Cells, mut links: &mut 
             if bl_grid_cell(model, r#box, gkid, bm_grid_row()) == row {
                 let gtop: i32 = bl_grid_top(model, tokens, boxes, gkid, row, row, inside);
                 let gbot: i32 = bl_margin(bm_at(model, gkid, bm_margin_block_end()));
-                let groom: i32 = bl_room_less(room, gtop + gbot);
+                let groom: i32 = bl_room_less(room, gtop);
                 let gpf: i32 = bl_row_item_cut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, gkid, inner, groom, inside, 0, mode, dir);
                 let gpush: i32 = (1 - inside) * bl_grid_pushes(room, 0, gtop);
-                let gouter: i32 = (fr_at(frags, gpf, ff_block_size()) - bl_band_lo(frags, gpf)) + (gtop + gbot);
+                let gouter: i32 = bl_end_truncated(room, (fr_at(frags, gpf, ff_block_size()) - bl_band_lo(frags, gpf)) + gtop, gbot * (1 - bl_end_spent(tokens, boxes, gkid, inside)));
                 // D1531: a slice's continuation is its rest.
                 if fr_at(frags, gpf, ff_break()) != fr_complete() {
                     gstop = 1;
@@ -9830,7 +9832,7 @@ pub(crate) fn bl_grid_band_breaks(mut frags: &mut crate::port::Cells, mut links:
         if af_at(facts, tkid, af_flow()) == 1 {
             let trow: i32 = bl_grid_cell(model, r#box, tkid, bm_grid_row());
             if (trow >= from) && (trow <= last) {
-                let tleft: i32 = (room - crate::port::cells_at(offs, trow - from)) - (bl_margin(bm_at(model, tkid, bm_margin_block_start())) + bl_margin(bm_at(model, tkid, bm_margin_block_end())));
+                let tleft: i32 = (room - crate::port::cells_at(offs, trow - from)) - bl_margin(bm_at(model, tkid, bm_margin_block_start()));
                 let tfrom: i32 = fr_count(frags);
                 let tpf: i32 = bl_row_item(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, tkid, inner, tleft, 0, mode, dir);
                 let tv: i32 = bl_item_breaks(boxes, lines, heights, facts, brk, model, frags, links, tkid, tpf, tleft, 1);
@@ -10499,8 +10501,7 @@ pub(crate) fn bl_grid_carry_stops(mut frags: &mut crate::port::Cells, mut links:
                 if (cr + bl_grid_cell(model, r#box, ckid, bm_grid_rows())) > from {
                     if bl_inner_forced(boxes, kids, facts, brk, ckid, 0) == 1 {
                         let ctop: i32 = bl_margin(bm_at(model, ckid, bm_margin_block_start()));
-                        let cbot: i32 = bl_margin(bm_at(model, ckid, bm_margin_block_end()));
-                        let cf: i32 = bl_row_item(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, ckid, inner, bl_room_less(room, ctop + cbot), 1, mode, dir);
+                        let cf: i32 = bl_row_item(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, ckid, inner, bl_room_less(room, ctop), 1, mode, dir);
                         if fr_at(frags, cf, ff_break()) != fr_complete() {
                             cstop = 1;
                         }
@@ -11470,7 +11471,7 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
                         let mut wsplit: i32 = 0;
                         let mut wfx: i32 = lu_none();
                         let mut wsin: i32 = 0;
-                        let mut wroom: i32 = bl_room_less(bl_room_less(bl_row_room(model, brk, r#box, room, ebs), bl_grid_off(kidbuf, kmark, r0, wrow, rgap)), bl_margin(bm_at(model, wkid, bm_margin_block_start())) + bl_margin(bm_at(model, wkid, bm_margin_block_end())));
+                        let mut wroom: i32 = bl_room_less(bl_room_less(bl_row_room(model, brk, r#box, room, ebs), bl_grid_off(kidbuf, kmark, r0, wrow, rgap)), bl_grid_top(model, tokens, boxes, wkid, wrow, r0, ginside));
                         // D1545: a last row split for the end edge
                         // keeps it back.
                         if (gecut > 0) && (wrow == gsplit) {
@@ -11616,7 +11617,14 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
         y -= bl_band_lo(frags, fq);
         if (bl_grid_block_align(model, kq) == ca_stretch()) && ((gocut == 1) || (fr_at(frags, fq, ff_band_size()) < 0)) {
             if af_at(facts, kq, af_height_auto()) == 1 {
-                crate::port::cells_set(frags, (fq * fr_stride()) + ff_block_size(), area - (top + bot));
+                // D1704 (B25 leftovers (74)): one that broke inside
+                // has no block-end margin here -- it truncates at
+                // the break (css-break-3 5.2) -- so it fills its
+                // area to the room (an `auto`-height item 30px
+                // short of a 50px room, Chrome's fills it).
+                // Rust E0499: the margin read before the write.
+                let qbot: i32 = bl_end_margin_here(frags, fq, bot);
+                crate::port::cells_set(frags, (fq * fr_stride()) + ff_block_size(), area - (top + qbot));
                 // D1608: one whose area goes on past this fragment
                 // (a split row, or rows below the cut) goes on
                 // below it (s55g).
@@ -11628,7 +11636,7 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
                 // the room, as `bl-row-item-cut` slices an item
                 // its own height does (its rows are the area's).
                 if gocut == 1 {
-                    bl_stretch_cut(frags, links, tokens, boxes, fq, bl_room_less(bl_room_less(bl_row_room(model, brk, r#box, room, ebs), y - shift), top + bot), 0);
+                    bl_stretch_cut(frags, links, tokens, boxes, fq, bl_room_less(bl_room_less(bl_row_room(model, brk, r#box, room, ebs), y - shift), top), 0);
                 }
             }
         }
@@ -12163,7 +12171,7 @@ pub(crate) fn bl_row_breaks(mut frags: &mut crate::port::Cells, mut links: &mut 
             // the same): it was taken as unable to break, the row moved whole.
             if (line >= 0) || (ty < rowroom) {
                 if ((ty + tsize) + tbot) > rowroom {
-                    let tleft: i32 = rowroom - (ty + tbot);
+                    let tleft: i32 = rowroom - ty;
                     let tforced: i32 = bl_flex_redo_size(boxes, facts, frags, model, tbox, tf, crate::port::cells_at(kidbuf, (kmark + (count * 3)) + tj), 0);
                     let tpf: i32 = bl_row_item_at(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, tbox, inner, tleft, tforced, mode, dir);
                     let tv: i32 = bl_item_breaks(boxes, lines, heights, facts, brk, model, frags, links, tbox, tpf, tleft, slack);
@@ -12265,6 +12273,32 @@ pub fn bl_room_less(room: i32, v: i32) -> i32 {
     }
     return room - v;
 }
+pub fn bl_end_truncated(room: i32, boxend: i32, bot: i32) -> i32 {
+    // D1704 (B25 leftovers (74)): where a row item is laid out at the
+    // room its own top leaves (its block-end margin not taken off it:
+    // a break inside it truncates that margin, css-break-3 5.2), the end
+    // of its margin box -- `boxend` plus its margin `bot` -- but no
+    // further than `room` where the box ends inside it and the margin
+    // passes it: the margin adjoins the break and truncates there.
+    // Laid out against the room less the margin, an item breaking
+    // inside was short of the room by it (20px of a 50px room with a
+    // 30px margin; local headless Chrome fills it).
+    if room == lu_none() {
+        return boxend + bot;
+    }
+    if ((boxend + bot) > room) && (boxend <= room) {
+        return room;
+    }
+    return boxend + bot;
+}
+pub(crate) fn bl_end_margin_here(frags: &mut crate::port::Cells, f: i32, bot: i32) -> i32 {
+    // D1704: an item fragment's block-end margin `bot`, nought where the
+    // item breaks after it (not complete): the margin adjoins the break.
+    if fr_at(frags, f, ff_break()) == fr_complete() {
+        return bot;
+    }
+    return 0;
+}
 pub(crate) fn bl_row_room(model: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, room: i32, ebs: i32) -> i32 {
     // What a row's items have of `room` below the container's start
     // edge, less a cloned end edge -- none where there is no room.
@@ -12316,6 +12350,18 @@ pub(crate) fn bl_row_finished(tokens: &mut crate::port::Cells, kid: i32) -> i32 
         }
     }
     return 0;
+}
+pub(crate) fn bl_end_spent(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kid: i32, inside: i32) -> i32 {
+    if inside == 0 {
+        return 0;
+    }
+    if bl_row_finished(tokens, kid) == 0 {
+        return 0;
+    }
+    if bl_row_slice_in(tokens, boxes, kid) > 0 {
+        return 0;
+    }
+    return 1;
 }
 pub(crate) fn bl_walk_kind(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, room: i32) -> i32 {
     if room == lu_none() {

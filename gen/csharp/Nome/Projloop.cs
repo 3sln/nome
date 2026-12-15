@@ -491,7 +491,7 @@ internal static class Projloop {
                 // conditions hold on it -- its area is the
                 // viewport, as a `:first` page's is.
                 if (Port.CellsLen(pgroups) > 0) {
-                    int v0 = Flowpage.FgNthName(cpg, boxes, kids, Port.BytesBlob(ptext), pnames, Port.NewCells(), Port.NewCells(), broot, pgroups, Port.NewCells(), 0, 1, pfirst);
+                    int v0 = Flowpage.FgNthName(cpg, boxes, kids, Port.BytesBlob(ptext), pnames, Port.NewCells(), Port.NewCells(), model, broot, pgroups, Port.NewCells(), 0, 1, pfirst);
                     Port.Cells g0 = Port.NewCells();
                     int c0 = 0;
                     if (v0 != pfirst) {

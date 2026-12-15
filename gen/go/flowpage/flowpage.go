@@ -576,7 +576,28 @@ func fgGroupItem(boxes *port.Cells, kids *port.Cells, pages *port.Cells, tokens 
 	return fgEdgeStart(boxes, kids, pages, tokens, at)
 }
 
-func FgGroups(boxes *port.Cells, kids *port.Cells, pages *port.Cells, lines *port.Cells, tokens *port.Cells, root int32, pgroups *port.Cells, gstart *port.Cells, page int32, open int32, out *port.Cells) int32 {
+func fgRowGroup(boxes *port.Cells, kids *port.Cells, table int32, row int32) int32 {
+	// D1705: the child of `table` that is row `row` or holds it (its row
+	// group); -1 for none.
+	var k int32 = 0
+	for k < boxtree.BxAt(boxes, table, boxtree.BfCount()) {
+		var g int32 = boxtree.BxKid(boxes, kids, table, k)
+		if g == row {
+			return g
+		}
+		var j int32 = 0
+		for j < boxtree.BxAt(boxes, g, boxtree.BfCount()) {
+			if boxtree.BxKid(boxes, kids, g, j) == row {
+				return g
+			}
+			j += 1
+		}
+		k += 1
+	}
+	return -1
+}
+
+func FgGroups(boxes *port.Cells, kids *port.Cells, pages *port.Cells, lines *port.Cells, tokens *port.Cells, model *port.Cells, root int32, pgroups *port.Cells, gstart *port.Cells, page int32, open int32, out *port.Cells) int32 {
 	tokensV := tokens.V
 	// The groups page `page` is in, as `nome.pagesel` reads them: the
 	// group's name span and the page's position in it. `open` says
@@ -591,7 +612,22 @@ func FgGroups(boxes *port.Cells, kids *port.Cells, pages *port.Cells, lines *por
 		if blocklayout.BlLineCount(lines, at) > 0 {
 			at = -1
 		} else if fgFlow(boxtree.BxAt(boxes, at, boxtree.BfInner())) == 0 {
-			at = fgGroupItem(boxes, kids, pages, tokens, at)
+			var trow int32 = fgTableRow(model, tokens, at)
+			// D1705 (B25 leftovers (4) (c)): a table resumed on
+			// this page goes on at the row it resumed at, through
+			// that row's group, as `fg-pending` names the page from
+			// it (D1554) -- so a group a table row or row group
+			// starts holds its later pages (`wide:nth(2)` was the
+			// document's second page, not the group's).
+			if trow >= 0 {
+				var tgroup int32 = fgRowGroup(boxes, kids, at, trow)
+				if (tgroup >= 0) && (tgroup != trow) {
+					fgGroupVisit(pgroups, pages, gstart, tgroup, page, open, out)
+				}
+				at = trow
+			} else {
+				at = fgGroupItem(boxes, kids, pages, tokens, at)
+			}
 		} else {
 			var k int32 = 0
 			var child int32 = -1
@@ -614,7 +650,7 @@ func FgGroups(boxes *port.Cells, kids *port.Cells, pages *port.Cells, lines *por
 	return port.CellsLen(out) / 3
 }
 
-func FgNthNameBlank(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, lines *port.Cells, tokens *port.Cells, root int32, pgroups *port.Cells, gstart *port.Cells, page int32, open int32, blank int32, name int32) int32 {
+func FgNthNameBlank(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, lines *port.Cells, tokens *port.Cells, model *port.Cells, root int32, pgroups *port.Cells, gstart *port.Cells, page int32, open int32, blank int32, name int32) int32 {
 	pgroupsV := pgroups.V
 	// `fg-nth-name` with `:blank` said apart from `open` (D1430): a page
 	// a spread break inserts opens no group, and is blank unless a
@@ -623,19 +659,19 @@ func FgNthNameBlank(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names 
 		return name
 	}
 	var groups *port.Cells = port.NewCells()
-	FgGroups(boxes, kids, pages, lines, tokens, root, pgroups, gstart, page, open, groups)
+	FgGroups(boxes, kids, pages, lines, tokens, model, root, pgroups, gstart, page, open, groups)
 	var id int32 = pagenames.PnVidId(cpg, name)
 	var mask int32 = pagesel.PmCondMask(cpg, page+1, blank, names, groups)
 	return pagenames.PnVid(cpg, id, mask)
 }
 
-func FgNthName(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, lines *port.Cells, tokens *port.Cells, root int32, pgroups *port.Cells, gstart *port.Cells, page int32, open int32, name int32) int32 {
+func FgNthName(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, lines *port.Cells, tokens *port.Cells, model *port.Cells, root int32, pgroups *port.Cells, gstart *port.Cells, page int32, open int32, name int32) int32 {
 	// Page `page`'s name id with the `:nth()` conditions that hold on
 	// it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
 	// one. The index is the page's place in the document from 1.
 	// D1426: a page that may not open a group is the blank page a
 	// spread break inserts (`open` 0), and `:blank` holds on it.
-	return FgNthNameBlank(cpg, boxes, kids, names, pages, lines, tokens, root, pgroups, gstart, page, open, 1-open, name)
+	return FgNthNameBlank(cpg, boxes, kids, names, pages, lines, tokens, model, root, pgroups, gstart, page, open, 1-open, name)
 }
 
 func FgVgeo(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgroups *port.Cells, mode int32, dir int32, prog int32, vid int32, geo *port.Cells) int32 {

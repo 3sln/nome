@@ -585,7 +585,7 @@ func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text
 			// conditions hold on it -- its area is the
 			// viewport, as a `:first` page's is.
 			if port.CellsLen(pgroups) > 0 {
-				var v0 int32 = flowpage.FgNthName(cpg, boxes, kids, port.BytesBlob(ptext), pnames, port.NewCells(), port.NewCells(), broot, pgroups, port.NewCells(), 0, 1, pfirst)
+				var v0 int32 = flowpage.FgNthName(cpg, boxes, kids, port.BytesBlob(ptext), pnames, port.NewCells(), port.NewCells(), model, broot, pgroups, port.NewCells(), 0, 1, pfirst)
 				var g0 *port.Cells = port.NewCells()
 				var c0 int32 = 0
 				if v0 != pfirst {

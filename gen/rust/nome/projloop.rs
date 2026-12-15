@@ -537,7 +537,7 @@ pub fn pj_page_geometry(boxes: &mut crate::port::Cells, kids: &mut crate::port::
             // conditions hold on it -- its area is the
             // viewport, as a `:first` page's is.
             if crate::port::cells_len(pgroups) > 0 {
-                let v0: i32 = fg_nth_name(cpg, boxes, kids, &(ptext)[..], pnames, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, pgroups, &mut crate::port::Cells::new(), 0, 1, pfirst);
+                let v0: i32 = fg_nth_name(cpg, boxes, kids, &(ptext)[..], pnames, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), model, broot, pgroups, &mut crate::port::Cells::new(), 0, 1, pfirst);
                 let g0: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let mut c0: i32 = 0;
                 if v0 != pfirst {

@@ -1089,7 +1089,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		if done == 0 {
 			name = flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, root)
 		}
-		name = flowpage.FgNthName(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, page, 1, name)
+		name = flowpage.FgNthName(cpg, boxes, kids, ptext, pnames, lines, tokens, model, root, pgroups, gstart, page, 1, name)
 		flowpage.FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, name, vcache)
 		pagenames.PnContext(cpg, name, pageCpg)
 		var pw int32 = flowpage.FgVcell(cpg, pcache, vcache, name, page, prog, pagectx.PcxGeoInlineField(mode))
@@ -1373,7 +1373,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				var blank int32 = port.CellsLen(pagefrags)
 				var inked int32 = FlFixedInk(boxes, kids, nodes, t, rows, text, imgs)
 				var pendingName int32 = flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, root)
-				var nextName int32 = flowpage.FgNthNameBlank(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, blank, 0, 1-inked, pendingName)
+				var nextName int32 = flowpage.FgNthNameBlank(cpg, boxes, kids, ptext, pnames, lines, tokens, model, root, pgroups, gstart, blank, 0, 1-inked, pendingName)
 				var bw int32 = flowpage.FgVblank(cpg, cdt, cdx, cdb, pcache, pgroups, mode, dir, prog, nextName, vcache, blank, pagectx.PcxGeoInlineField(mode))
 				var bh int32 = flowpage.FgVcell(cpg, pcache, vcache, nextName, blank, prog, pagectx.PcxGeoRoomField(mode))
 				port.CellsPush(pagefrags, -1)

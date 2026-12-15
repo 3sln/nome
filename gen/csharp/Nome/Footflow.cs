@@ -982,7 +982,7 @@ internal static class Footflow {
             if (done == 0) {
                 name = Flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, root);
             }
-            name = Flowpage.FgNthName(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, page, 1, name);
+            name = Flowpage.FgNthName(cpg, boxes, kids, ptext, pnames, lines, tokens, model, root, pgroups, gstart, page, 1, name);
             Flowpage.FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, name, vcache);
             Pagenames.PnContext(cpg, name, pageCpg);
             int pw = Flowpage.FgVcell(cpg, pcache, vcache, name, page, prog, Pagectx.PcxGeoInlineField(mode));
@@ -1266,7 +1266,7 @@ internal static class Footflow {
                     int blank = Port.CellsLen(pagefrags);
                     int inked = FlFixedInk(boxes, kids, nodes, t, rows, text, imgs);
                     int pendingName = Flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, root);
-                    int nextName = Flowpage.FgNthNameBlank(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, blank, 0, 1 - inked, pendingName);
+                    int nextName = Flowpage.FgNthNameBlank(cpg, boxes, kids, ptext, pnames, lines, tokens, model, root, pgroups, gstart, blank, 0, 1 - inked, pendingName);
                     int bw = Flowpage.FgVblank(cpg, cdt, cdx, cdb, pcache, pgroups, mode, dir, prog, nextName, vcache, blank, Pagectx.PcxGeoInlineField(mode));
                     int bh = Flowpage.FgVcell(cpg, pcache, vcache, nextName, blank, prog, Pagectx.PcxGeoRoomField(mode));
                     Port.CellsPush(pagefrags, -1);

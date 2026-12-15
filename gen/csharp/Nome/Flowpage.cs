@@ -511,7 +511,27 @@ internal static class Flowpage {
         }
         return FgEdgeStart(boxes, kids, pages, tokens, at);
     }
-    public static int FgGroups(Port.Cells boxes, Port.Cells kids, Port.Cells pages, Port.Cells lines, Port.Cells tokens, int root, Port.Cells pgroups, Port.Cells gstart, int page, int open, Port.Cells @out) {
+    internal static int FgRowGroup(Port.Cells boxes, Port.Cells kids, int table, int row) {
+        // D1705: the child of `table` that is row `row` or holds it (its row
+        // group); -1 for none.
+        int k = 0;
+        while (k < Boxtree.BxAt(boxes, table, Boxtree.BfCount())) {
+            int g = Boxtree.BxKid(boxes, kids, table, k);
+            if (g == row) {
+                return g;
+            }
+            int j = 0;
+            while (j < Boxtree.BxAt(boxes, g, Boxtree.BfCount())) {
+                if (Boxtree.BxKid(boxes, kids, g, j) == row) {
+                    return g;
+                }
+                j += 1;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    public static int FgGroups(Port.Cells boxes, Port.Cells kids, Port.Cells pages, Port.Cells lines, Port.Cells tokens, Port.Cells model, int root, Port.Cells pgroups, Port.Cells gstart, int page, int open, Port.Cells @out) {
         // The groups page `page` is in, as `nome.pagesel` reads them: the
         // group's name span and the page's position in it. `open` says
         // whether the page may open a group (one with content can).
@@ -525,7 +545,22 @@ internal static class Flowpage {
             if (Blocklayout.BlLineCount(lines, at) > 0) {
                 at = -1;
             } else if (FgFlow(Boxtree.BxAt(boxes, at, Boxtree.BfInner())) == 0) {
-                at = FgGroupItem(boxes, kids, pages, tokens, at);
+                int trow = FgTableRow(model, tokens, at);
+                // D1705 (B25 leftovers (4) (c)): a table resumed on
+                // this page goes on at the row it resumed at, through
+                // that row's group, as `fg-pending` names the page from
+                // it (D1554) -- so a group a table row or row group
+                // starts holds its later pages (`wide:nth(2)` was the
+                // document's second page, not the group's).
+                if (trow >= 0) {
+                    int tgroup = FgRowGroup(boxes, kids, at, trow);
+                    if ((tgroup >= 0) && (tgroup != trow)) {
+                        FgGroupVisit(pgroups, pages, gstart, tgroup, page, open, @out);
+                    }
+                    at = trow;
+                } else {
+                    at = FgGroupItem(boxes, kids, pages, tokens, at);
+                }
             } else {
                 int k = 0;
                 int child = -1;
@@ -547,7 +582,7 @@ internal static class Flowpage {
         }
         return Port.CellsLen(@out) / 3;
     }
-    public static int FgNthNameBlank(Port.Cells cpg, Port.Cells boxes, Port.Cells kids, byte[] names, Port.Cells pages, Port.Cells lines, Port.Cells tokens, int root, Port.Cells pgroups, Port.Cells gstart, int page, int open, int blank, int name) {
+    public static int FgNthNameBlank(Port.Cells cpg, Port.Cells boxes, Port.Cells kids, byte[] names, Port.Cells pages, Port.Cells lines, Port.Cells tokens, Port.Cells model, int root, Port.Cells pgroups, Port.Cells gstart, int page, int open, int blank, int name) {
         // `fg-nth-name` with `:blank` said apart from `open` (D1430): a page
         // a spread break inserts opens no group, and is blank unless a
         // fixed box repeats printable content onto it (`fl-fixed-ink`).
@@ -555,18 +590,18 @@ internal static class Flowpage {
             return name;
         }
         Port.Cells groups = Port.NewCells();
-        FgGroups(boxes, kids, pages, lines, tokens, root, pgroups, gstart, page, open, groups);
+        FgGroups(boxes, kids, pages, lines, tokens, model, root, pgroups, gstart, page, open, groups);
         int id = Pagenames.PnVidId(cpg, name);
         int mask = Pagesel.PmCondMask(cpg, page + 1, blank, names, groups);
         return Pagenames.PnVid(cpg, id, mask);
     }
-    public static int FgNthName(Port.Cells cpg, Port.Cells boxes, Port.Cells kids, byte[] names, Port.Cells pages, Port.Cells lines, Port.Cells tokens, int root, Port.Cells pgroups, Port.Cells gstart, int page, int open, int name) {
+    public static int FgNthName(Port.Cells cpg, Port.Cells boxes, Port.Cells kids, byte[] names, Port.Cells pages, Port.Cells lines, Port.Cells tokens, Port.Cells model, int root, Port.Cells pgroups, Port.Cells gstart, int page, int open, int name) {
         // Page `page`'s name id with the `:nth()` conditions that hold on
         // it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
         // one. The index is the page's place in the document from 1.
         // D1426: a page that may not open a group is the blank page a
         // spread break inserts (`open` 0), and `:blank` holds on it.
-        return FgNthNameBlank(cpg, boxes, kids, names, pages, lines, tokens, root, pgroups, gstart, page, open, 1 - open, name);
+        return FgNthNameBlank(cpg, boxes, kids, names, pages, lines, tokens, model, root, pgroups, gstart, page, open, 1 - open, name);
     }
     public static int FgVgeo(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgroups, int mode, int dir, int prog, int vid, Port.Cells geo) {
         // The three geometry rows `fg-cache` holds for a name, for a name

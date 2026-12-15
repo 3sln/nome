@@ -4895,7 +4895,7 @@ internal static class Blocklayout {
             if (BmAt(model, sbox, BmFlexLine()) == line) {
                 int sy = (Port.CellsAt(kidbuf, (kmark + (sj * 3)) + 2) - ebs) - top0;
                 int sbot = BlMargin(BmAt(model, sbox, BmMarginBlockEnd()));
-                int sroom = BlRoomLess(rowroom, sy + sbot);
+                int sroom = BlRoomLess(rowroom, sy);
                 int sdone = inside * BlRowFinished(tokens, sbox);
                 int syin = inside * BlRowSliceIn(tokens, boxes, sbox);
                 int spf = -1;
@@ -4936,7 +4936,7 @@ internal static class Blocklayout {
                         }
                     }
                 }
-                int send = ((sy + ssize) + sbot) - lt;
+                int send = BlEndTruncated(rowroom, sy + ssize, sbot * (1 - BlEndSpent(tokens, boxes, sbox, inside))) - lt;
                 if (Fragment.FrAt(frags, spf, Fragment.FfBreak()) != Fragment.FrComplete()) {
                     sstop = 1;
                 }
@@ -5612,7 +5612,7 @@ internal static class Blocklayout {
                                 int fabove = fpush * BlConsumedAt(tokens, boxes, fbox);
                                 int fy = BlRowResumedY(tokens, boxes, fbox, BlRowPushedY(BlRowCarryY(fy0, rcarry, finside, own - rleft), fpush, fabove), finside, rcarry);
                                 int fbot = BlMargin(BmAt(model, fbox, BmMarginBlockEnd()));
-                                int froom = BlRoomLess(frowroom, (fy + fbot) + fcut);
+                                int froom = BlRoomLess(frowroom, fy + fcut);
                                 int ff = -1;
                                 int fyin = 0;
                                 if (fy != fy0) {
@@ -5649,7 +5649,11 @@ internal static class Blocklayout {
                                 } else {
                                     ff = BlRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, fbox, inner, froom, finside, mode, dir);
                                 }
-                                int fend = ((fy - fyin) + Fragment.FrAt(frags, ff, Fragment.FfBlockSize())) + fbot;
+                                // D1704 (B25 leftovers (74)): its block-end margin truncated
+                                // where its box ends inside the room and the margin passes it
+                                // (`bl-end-truncated`), and none on a continuation it finished
+                                // before: the margin was the earlier fragment's, cut at the break.
+                                int fend = BlEndTruncated(frowroom, (fy - fyin) + Fragment.FrAt(frags, ff, Fragment.FfBlockSize()), fbot * (1 - BlEndSpent(tokens, boxes, fbox, finside)));
                                 Port.CellsSet(kidbuf, kmark + (fj * 3), ff);
                                 if (BlRowStops(frags, ff) == 1) {
                                     fstopped = 1;
@@ -5688,11 +5692,9 @@ internal static class Blocklayout {
                                 if (((rsplit == 0) && (rspent == 0)) && ((finside == 0) || (rcarry == 1))) {
                                     fj = 0;
                                     while (fj < count) {
-                                        int cbox = Port.CellsAt(kidbuf, fsave + fj);
                                         int cfr = Port.CellsAt(kidbuf, kmark + (fj * 3));
                                         int cy = Port.CellsAt(kidbuf, (kmark + (fj * 3)) + 2) - ebs;
-                                        int cbot = BlMargin(BmAt(model, cbox, BmMarginBlockEnd()));
-                                        BlStretchCut(frags, links, tokens, boxes, cfr, BlRoomLess(frowroom, cy + cbot), 1);
+                                        BlStretchCut(frags, links, tokens, boxes, cfr, BlRoomLess(frowroom, cy), 1);
                                         fj += 1;
                                     }
                                 }
@@ -5974,7 +5976,7 @@ internal static class Blocklayout {
                             int wsin = 0;
                             int wyin = 0;
                             int wfx = Lu.LuNone();
-                            int wsroom = BlRoomLess(BlRowRoom(model, brk, box, room, ebs), (Port.CellsAt(kidbuf, (kmark + (wi * 3)) + 1) - ebs) + BlMargin(BmAt(model, wkid, BmMarginBlockEnd())));
+                            int wsroom = BlRoomLess(BlRowRoom(model, brk, box, room, ebs), Port.CellsAt(kidbuf, (kmark + (wi * 3)) + 1) - ebs);
                             if (wline == fsl) {
                                 wsin = fsin;
                             }
@@ -9655,10 +9657,10 @@ internal static class Blocklayout {
                 if (BlGridCell(model, box, gkid, BmGridRow()) == row) {
                     int gtop = BlGridTop(model, tokens, boxes, gkid, row, row, inside);
                     int gbot = BlMargin(BmAt(model, gkid, BmMarginBlockEnd()));
-                    int groom = BlRoomLess(room, gtop + gbot);
+                    int groom = BlRoomLess(room, gtop);
                     int gpf = BlRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, gkid, inner, groom, inside, 0, mode, dir);
                     int gpush = (1 - inside) * BlGridPushes(room, 0, gtop);
-                    int gouter = (Fragment.FrAt(frags, gpf, Fragment.FfBlockSize()) - BlBandLo(frags, gpf)) + (gtop + gbot);
+                    int gouter = BlEndTruncated(room, (Fragment.FrAt(frags, gpf, Fragment.FfBlockSize()) - BlBandLo(frags, gpf)) + gtop, gbot * (1 - BlEndSpent(tokens, boxes, gkid, inside)));
                     // D1531: a slice's continuation is its rest.
                     if (Fragment.FrAt(frags, gpf, Fragment.FfBreak()) != Fragment.FrComplete()) {
                         gstop = 1;
@@ -9808,7 +9810,7 @@ internal static class Blocklayout {
             if (Adjoin.AfAt(facts, tkid, Adjoin.AfFlow()) == 1) {
                 int trow = BlGridCell(model, box, tkid, BmGridRow());
                 if ((trow >= from) && (trow <= last)) {
-                    int tleft = (room - Port.CellsAt(offs, trow - from)) - (BlMargin(BmAt(model, tkid, BmMarginBlockStart())) + BlMargin(BmAt(model, tkid, BmMarginBlockEnd())));
+                    int tleft = (room - Port.CellsAt(offs, trow - from)) - BlMargin(BmAt(model, tkid, BmMarginBlockStart()));
                     int tfrom = Fragment.FrCount(frags);
                     int tpf = BlRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, tkid, inner, tleft, 0, mode, dir);
                     int tv = BlItemBreaks(boxes, lines, heights, facts, brk, model, frags, links, tkid, tpf, tleft, 1);
@@ -10477,8 +10479,7 @@ internal static class Blocklayout {
                     if ((cr + BlGridCell(model, box, ckid, BmGridRows())) > from) {
                         if (BlInnerForced(boxes, kids, facts, brk, ckid, 0) == 1) {
                             int ctop = BlMargin(BmAt(model, ckid, BmMarginBlockStart()));
-                            int cbot = BlMargin(BmAt(model, ckid, BmMarginBlockEnd()));
-                            int cf = BlRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, ckid, inner, BlRoomLess(room, ctop + cbot), 1, mode, dir);
+                            int cf = BlRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, ckid, inner, BlRoomLess(room, ctop), 1, mode, dir);
                             if (Fragment.FrAt(frags, cf, Fragment.FfBreak()) != Fragment.FrComplete()) {
                                 cstop = 1;
                             }
@@ -11448,7 +11449,7 @@ internal static class Blocklayout {
                             int wsplit = 0;
                             int wfx = Lu.LuNone();
                             int wsin = 0;
-                            int wroom = BlRoomLess(BlRoomLess(BlRowRoom(model, brk, box, room, ebs), BlGridOff(kidbuf, kmark, r0, wrow, rgap)), BlMargin(BmAt(model, wkid, BmMarginBlockStart())) + BlMargin(BmAt(model, wkid, BmMarginBlockEnd())));
+                            int wroom = BlRoomLess(BlRoomLess(BlRowRoom(model, brk, box, room, ebs), BlGridOff(kidbuf, kmark, r0, wrow, rgap)), BlGridTop(model, tokens, boxes, wkid, wrow, r0, ginside));
                             // D1545: a last row split for the end edge
                             // keeps it back.
                             if ((gecut > 0) && (wrow == gsplit)) {
@@ -11594,7 +11595,14 @@ internal static class Blocklayout {
             y -= BlBandLo(frags, fq);
             if ((BlGridBlockAlign(model, kq) == Flexcross.CaStretch()) && ((gocut == 1) || (Fragment.FrAt(frags, fq, Fragment.FfBandSize()) < 0))) {
                 if (Adjoin.AfAt(facts, kq, Adjoin.AfHeightAuto()) == 1) {
-                    Port.CellsSet(frags, (fq * Fragment.FrStride()) + Fragment.FfBlockSize(), area - (top + bot));
+                    // D1704 (B25 leftovers (74)): one that broke inside
+                    // has no block-end margin here -- it truncates at
+                    // the break (css-break-3 5.2) -- so it fills its
+                    // area to the room (an `auto`-height item 30px
+                    // short of a 50px room, Chrome's fills it).
+                    // Rust E0499: the margin read before the write.
+                    int qbot = BlEndMarginHere(frags, fq, bot);
+                    Port.CellsSet(frags, (fq * Fragment.FrStride()) + Fragment.FfBlockSize(), area - (top + qbot));
                     // D1608: one whose area goes on past this fragment
                     // (a split row, or rows below the cut) goes on
                     // below it (s55g).
@@ -11606,7 +11614,7 @@ internal static class Blocklayout {
                     // the room, as `bl-row-item-cut` slices an item
                     // its own height does (its rows are the area's).
                     if (gocut == 1) {
-                        BlStretchCut(frags, links, tokens, boxes, fq, BlRoomLess(BlRoomLess(BlRowRoom(model, brk, box, room, ebs), y - shift), top + bot), 0);
+                        BlStretchCut(frags, links, tokens, boxes, fq, BlRoomLess(BlRoomLess(BlRowRoom(model, brk, box, room, ebs), y - shift), top), 0);
                     }
                 }
             }
@@ -12141,7 +12149,7 @@ internal static class Blocklayout {
                 // the same): it was taken as unable to break, the row moved whole.
                 if ((line >= 0) || (ty < rowroom)) {
                     if (((ty + tsize) + tbot) > rowroom) {
-                        int tleft = rowroom - (ty + tbot);
+                        int tleft = rowroom - ty;
                         int tforced = BlFlexRedoSize(boxes, facts, frags, model, tbox, tf, Port.CellsAt(kidbuf, (kmark + (count * 3)) + tj), 0);
                         int tpf = BlRowItemAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, tbox, inner, tleft, tforced, mode, dir);
                         int tv = BlItemBreaks(boxes, lines, heights, facts, brk, model, frags, links, tbox, tpf, tleft, slack);
@@ -12243,6 +12251,32 @@ internal static class Blocklayout {
         }
         return room - v;
     }
+    public static int BlEndTruncated(int room, int boxend, int bot) {
+        // D1704 (B25 leftovers (74)): where a row item is laid out at the
+        // room its own top leaves (its block-end margin not taken off it:
+        // a break inside it truncates that margin, css-break-3 5.2), the end
+        // of its margin box -- `boxend` plus its margin `bot` -- but no
+        // further than `room` where the box ends inside it and the margin
+        // passes it: the margin adjoins the break and truncates there.
+        // Laid out against the room less the margin, an item breaking
+        // inside was short of the room by it (20px of a 50px room with a
+        // 30px margin; local headless Chrome fills it).
+        if (room == Lu.LuNone()) {
+            return boxend + bot;
+        }
+        if (((boxend + bot) > room) && (boxend <= room)) {
+            return room;
+        }
+        return boxend + bot;
+    }
+    internal static int BlEndMarginHere(Port.Cells frags, int f, int bot) {
+        // D1704: an item fragment's block-end margin `bot`, nought where the
+        // item breaks after it (not complete): the margin adjoins the break.
+        if (Fragment.FrAt(frags, f, Fragment.FfBreak()) == Fragment.FrComplete()) {
+            return bot;
+        }
+        return 0;
+    }
     internal static int BlRowRoom(Port.Cells model, Port.Cells brk, int box, int room, int ebs) {
         // What a row's items have of `room` below the container's start
         // edge, less a cloned end edge -- none where there is no room.
@@ -12294,6 +12328,18 @@ internal static class Blocklayout {
             }
         }
         return 0;
+    }
+    internal static int BlEndSpent(Port.Cells tokens, Port.Cells boxes, int kid, int inside) {
+        if (inside == 0) {
+            return 0;
+        }
+        if (BlRowFinished(tokens, kid) == 0) {
+            return 0;
+        }
+        if (BlRowSliceIn(tokens, boxes, kid) > 0) {
+            return 0;
+        }
+        return 1;
     }
     internal static int BlWalkKind(Port.Cells tokens, Port.Cells boxes, int room) {
         if (room == Lu.LuNone()) {

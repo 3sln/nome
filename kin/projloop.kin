@@ -496,7 +496,7 @@
                   (comment "viewport, as a `:first` page's is.")
                   (if (> (cells-len pgroups) 0)
                     (let [^I32 v0 (fg-nth-name cpg boxes kids (bytes-blob ptext) pnames
-                                               (new-cells) (new-cells) broot pgroups
+                                               (new-cells) (new-cells) model broot pgroups
                                                (new-cells) 0 1 pfirst)
                           ^Cells g0 (new-cells)
                           ^:mut ^I32 c0 0]

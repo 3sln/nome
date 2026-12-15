@@ -3199,6 +3199,21 @@ first line, a grid's first row (`bl-grid-top`) and a flex column's first item
 (`bl-col-margin-spent`). The continuation laid the item out with its margin
 again, so a `margin-top: 150px` item drew 50px of itself 150px down every
 page (four pages for a 200px item where Chrome takes two).
+Since D1704 its BLOCK-END margin does not shorten it either: a flex-row or
+grid item is laid out against the room its own top leaves, not that room
+less its `margin-bottom` (`bl-room-less` took both), since a break inside
+it truncates the margin (§5.2), which goes with the item's last fragment.
+Where its box ends inside the room but its margin passes it, its margin box
+ends at the room (`bl-end-truncated`); on a continuation it finished
+before, it has none (`bl-end-spent`; one sliced in its slack keeps its own,
+which ends with the slice's rest); and a stretched grid item that broke
+fills its area without it (`bl-end-margin-here`). A 200px item with a 30px
+margin 350px down a 400px page drew 20px there (a grid's 20px again on the
+next page, four pages for Chrome's two), and an `auto`-height item whose two
+lines filled the room less the margin was moved whole: now 50px, then its
+150px rest and the margin, as a block's and Chrome's. An item that fits whose
+margin passes the room: a grid's row goes on with its rest, a flex row's
+moves whole (Chrome both).
 
 **A row a fresh page holds breaks at the page end too** (D1574; owner
 decision 2026-12-09, "break like Chrome", replacing D1128's rule for flex and
@@ -3424,9 +3439,12 @@ container's, unnamed, from the second; Chrome names it); and such an item
 with a `page` and a forced `break-before` starts a page group (css-gcpm-3
 §3.2) that holds its pages (`fg-groups-init` reads its waiting `page`,
 `fg-group-item` walks into it), so `wide:nth(2)` is the group's second page,
-as a block's (it was the document's). Not done: a name on a table cell
-(page applies to rows, not cells; Chrome breaks), and a group a table row
-starts (the group walk does not enter a table). A name between two grid
+as a block's (it was the document's). A group a table ROW or row group
+starts holds its pages too (D1705): the group walk goes on into a table
+resumed on a page at the row it resumed at, through that row's group
+(`fg-table-row`, `fg-row-group`), as the page's name is read (D1554). Not
+done: a name on a table cell (page applies to rows, not cells; Chrome
+breaks). A name between two grid
 rows forces nothing (as Chrome; Chrome names the grid's page from any
 item, D1553). A
 `column-reverse` container is cut the same way in visual order -- the

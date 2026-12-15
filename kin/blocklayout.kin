@@ -3333,6 +3333,9 @@
 (declarefn bl-row-breaks)
 (declarefn bl-row-forced-wants)
 (declarefn bl-room-less)
+(declarefn bl-end-truncated)
+(declarefn bl-end-margin-here)
+(declarefn bl-end-spent)
 (declarefn bl-row-room)
 (declarefn bl-row-end-edge)
 (declarefn bl-row-edge-cut)
@@ -5100,7 +5103,7 @@
             (if (== (bm-at model sbox (bm-flex-line)) line)
               (let [^I32 sy (- (- (cells-at kidbuf (+ (+ kmark (* sj 3)) 2)) ebs) top0)
                     ^I32 sbot (bl-margin (bm-at model sbox (bm-margin-block-end)))
-                    ^I32 sroom (bl-room-less rowroom (+ sy sbot))
+                    ^I32 sroom (bl-room-less rowroom sy)
                     ^I32 sdone (* inside (bl-row-finished tokens sbox))
                     ^I32 syin (* inside (bl-row-slice-in tokens boxes sbox))
                     ^:mut ^I32 spf -1
@@ -5149,7 +5152,7 @@
                                                  sbox spf sroom)
                                   1)
                             (set sstop 1))))))
-                (let [^I32 send (- (+ (+ sy ssize) sbot) lt)]
+                (let [^I32 send (- (bl-end-truncated rowroom (+ sy ssize) (* sbot (- 1 (bl-end-spent tokens boxes sbox inside)))) lt)]
                 (if (!= (fr-at frags spf (ff-break)) (fr-complete))
                   (set sstop 1))
                 (if (> send stall) (set stall send))
@@ -5773,7 +5776,7 @@
                                                                            fpush fabove)
                                                           finside rcarry)
                                 ^I32 fbot (bl-margin (bm-at model fbox (bm-margin-block-end)))
-                                ^I32 froom (bl-room-less frowroom (+ (+ fy fbot) fcut))
+                                ^I32 froom (bl-room-less frowroom (+ fy fcut))
                                 ^:mut ^I32 ff -1
                                 ^:mut ^I32 fyin 0]
                             (if (!= fy fy0)
@@ -5822,7 +5825,12 @@
                                                      boxes kids facts cands model flts
                                                      brk lines tokens intr heights fbox
                                                      inner froom finside mode dir)))))
-                            (let [^I32 fend (+ (+ (- fy fyin) (fr-at frags ff (ff-block-size))) fbot)]
+                            (comment "D1704 (B25 leftovers (74)): its block-end margin truncated")
+                            (comment "where its box ends inside the room and the margin passes it")
+                            (comment "(`bl-end-truncated`), and none on a continuation it finished")
+                            (comment "before: the margin was the earlier fragment's, cut at the break.")
+                            (let [^I32 fend (bl-end-truncated frowroom (+ (- fy fyin) (fr-at frags ff (ff-block-size)))
+                                                              (* fbot (- 1 (bl-end-spent tokens boxes fbox finside))))]
                             (cells-set kidbuf (+ kmark (* fj 3)) ff)
                             (if (== (bl-row-stops frags ff) 1)
                               (set fstopped 1))
@@ -5857,12 +5865,10 @@
                           (if (and (and (== rsplit 0) (== rspent 0)) (or (== finside 0) (== rcarry 1)))
                             (do (set fj 0)
                                 (while (< fj count)
-                                  (let [^I32 cbox (cells-at kidbuf (+ fsave fj))
-                                        ^I32 cfr (cells-at kidbuf (+ kmark (* fj 3)))
-                                        ^I32 cy (- (cells-at kidbuf (+ (+ kmark (* fj 3)) 2)) ebs)
-                                        ^I32 cbot (bl-margin (bm-at model cbox (bm-margin-block-end)))]
+                                  (let [^I32 cfr (cells-at kidbuf (+ kmark (* fj 3)))
+                                        ^I32 cy (- (cells-at kidbuf (+ (+ kmark (* fj 3)) 2)) ebs)]
                                     (bl-stretch-cut frags links tokens boxes cfr
-                                                    (bl-room-less frowroom (+ cy cbot)) 1)
+                                                    (bl-room-less frowroom cy) 1)
                                     (set fj (+ fj 1)))))))
                         (comment "D1449: a row split only for a forced break inside an")
                         (comment "item that fits ends with its tallest item's part here")
@@ -6132,8 +6138,7 @@
                                   ^:mut ^I32 wyin 0
                                   ^:mut ^I32 wfx (lu-none)
                                   ^I32 wsroom (bl-room-less (bl-row-room model brk box room ebs)
-                                                            (+ (- (cells-at kidbuf (+ (+ kmark (* wi 3)) 1)) ebs)
-                                                               (bl-margin (bm-at model wkid (bm-margin-block-end)))))]
+                                                            (- (cells-at kidbuf (+ (+ kmark (* wi 3)) 1)) ebs))]
                               (if (== wline fsl)
                                 (set wsin fsin))
                               (comment "AND A FLEXED OR STRETCHED ITEM THAT IS A FLEX")
@@ -9676,14 +9681,20 @@
               (if (== (bl-grid-cell model box gkid (bm-grid-row)) row)
                 (let [^I32 gtop (bl-grid-top model tokens boxes gkid row row inside)
                       ^I32 gbot (bl-margin (bm-at model gkid (bm-margin-block-end)))
-                      ^I32 groom (bl-room-less room (+ gtop gbot))
+                      ^I32 groom (bl-room-less room gtop)
                       ^I32 gpf (bl-row-item-cut frags links results struts kidbuf boxes
                                                 kids facts cands model flts brk lines
                                                 tokens intr heights gkid inner
                                                 groom inside 0 mode dir)
                       ^I32 gpush (* (- 1 inside) (bl-grid-pushes room 0 gtop))
-                      ^I32 gouter (+ (- (fr-at frags gpf (ff-block-size)) (bl-band-lo frags gpf))
-                                     (+ gtop gbot))]
+                      ;; D1704 (B25 leftovers (74)): laid out at the room its top
+                      ;; leaves, its block-end margin truncated at the break
+                      ;; (css-break-3 5.2) -- none on a continuation it finished
+                      ;; before (a 30px margin was a second fragment of its own).
+                      ^I32 gouter (bl-end-truncated room
+                                                    (+ (- (fr-at frags gpf (ff-block-size)) (bl-band-lo frags gpf))
+                                                       gtop)
+                                                    (* gbot (- 1 (bl-end-spent tokens boxes gkid inside))))]
                   (comment "D1531: a slice's continuation is its rest.")
                   (if (!= (fr-at frags gpf (ff-break)) (fr-complete))
                     (set gstop 1))
@@ -9825,8 +9836,7 @@
               (let [^I32 trow (bl-grid-cell model box tkid (bm-grid-row))]
                 (if (and (>= trow from) (<= trow last))
                   (let [^I32 tleft (- (- room (cells-at offs (- trow from)))
-                                      (+ (bl-margin (bm-at model tkid (bm-margin-block-start)))
-                                         (bl-margin (bm-at model tkid (bm-margin-block-end)))))
+                                      (bl-margin (bm-at model tkid (bm-margin-block-start))))
                         ^I32 tfrom (fr-count frags)
                         ^I32 tpf (bl-row-item frags links results struts kidbuf boxes kids
                                               facts cands model flts brk lines tokens intr
@@ -10490,11 +10500,10 @@
                   (if (> (+ cr (bl-grid-cell model box ckid (bm-grid-rows))) from)
                     (if (== (bl-inner-forced boxes kids facts brk ckid 0) 1)
                       (let [^I32 ctop (bl-margin (bm-at model ckid (bm-margin-block-start)))
-                            ^I32 cbot (bl-margin (bm-at model ckid (bm-margin-block-end)))
                             ^I32 cf (bl-row-item frags links results struts kidbuf boxes
                                                  kids facts cands model flts brk lines
                                                  tokens intr heights ckid inner
-                                                 (bl-room-less room (+ ctop cbot)) 1
+                                                 (bl-room-less room ctop) 1
                                                  mode dir)]
                         (if (!= (fr-at frags cf (ff-break)) (fr-complete))
                           (set cstop 1)))))))))
@@ -11420,8 +11429,7 @@
                                 ^:mut ^I32 wsin 0
                                 ^:mut ^I32 wroom (bl-room-less (bl-room-less (bl-row-room model brk box room ebs)
                                                                       (bl-grid-off kidbuf kmark r0 wrow rgap))
-                                                        (+ (bl-margin (bm-at model wkid (bm-margin-block-start)))
-                                                           (bl-margin (bm-at model wkid (bm-margin-block-end)))))]
+                                                        (bl-grid-top model tokens boxes wkid wrow r0 ginside))]
                             (comment "D1545: a last row split for the end edge")
                             (comment "keeps it back.")
                             (if (and (> gecut 0) (== wrow gsplit))
@@ -11572,8 +11580,15 @@
               (if (and (== (bl-grid-block-align model kq) (ca-stretch))
                        (or (== gocut 1) (< (fr-at frags fq (ff-band-size)) 0)))
                 (if (== (af-at facts kq (af-height-auto)) 1)
-                  (do (cells-set frags (+ (* fq (fr-stride)) (ff-block-size))
-                                 (- area (+ top bot)))
+                  (do (comment "D1704 (B25 leftovers (74)): one that broke inside")
+                      (comment "has no block-end margin here -- it truncates at")
+                      (comment "the break (css-break-3 5.2) -- so it fills its")
+                      (comment "area to the room (an `auto`-height item 30px")
+                      (comment "short of a 50px room, Chrome's fills it).")
+                      (comment "Rust E0499: the margin read before the write.")
+                      (let [^I32 qbot (bl-end-margin-here frags fq bot)]
+                        (cells-set frags (+ (* fq (fr-stride)) (ff-block-size))
+                                   (- area (+ top qbot))))
                       (comment "D1608: one whose area goes on past this fragment")
                       (comment "(a split row, or rows below the cut) goes on")
                       (comment "below it (s55g).")
@@ -11587,7 +11602,7 @@
                         (bl-stretch-cut frags links tokens boxes fq
                                         (bl-room-less (bl-room-less (bl-row-room model brk box room ebs)
                                                                     (- y shift))
-                                                      (+ top bot))
+                                                      top)
                                         0)))))
               (comment "AND ANY OTHER `align-self` (D963) moves the item in")
               (comment "its area -- the space its margin box leaves, all of")
@@ -12178,7 +12193,7 @@
                 (comment "the same): it was taken as unable to break, the row moved whole.")
                 (if (or (>= line 0) (< ty rowroom))
                 (if (> (+ (+ ty tsize) tbot) rowroom)
-                  (let [^I32 tleft (- rowroom (+ ty tbot))
+                  (let [^I32 tleft (- rowroom ty)
                         ;; D1603 (B25 leftovers (53)): a flex container item
                         ;; laid out again at its stretched size (CD11) is tried
                         ;; at it (D1591 moved such a wrapping line whole).
@@ -12283,6 +12298,29 @@
     (return room))
   (return (- room v)))
 
+(defn ^:pub ^I32 bl-end-truncated [^I32 room ^I32 boxend ^I32 bot]
+  (comment "D1704 (B25 leftovers (74)): where a row item is laid out at the")
+  (comment "room its own top leaves (its block-end margin not taken off it:")
+  (comment "a break inside it truncates that margin, css-break-3 5.2), the end")
+  (comment "of its margin box -- `boxend` plus its margin `bot` -- but no")
+  (comment "further than `room` where the box ends inside it and the margin")
+  (comment "passes it: the margin adjoins the break and truncates there.")
+  (comment "Laid out against the room less the margin, an item breaking")
+  (comment "inside was short of the room by it (20px of a 50px room with a")
+  (comment "30px margin; local headless Chrome fills it).")
+  (if (== room (lu-none))
+    (return (+ boxend bot)))
+  (if (and (> (+ boxend bot) room) (<= boxend room))
+    (return room))
+  (return (+ boxend bot)))
+
+(defn ^I32 bl-end-margin-here [^Cells frags ^I32 f ^I32 bot]
+  (comment "D1704: an item fragment's block-end margin `bot`, nought where the")
+  (comment "item breaks after it (not complete): the margin adjoins the break.")
+  (if (== (fr-at frags f (ff-break)) (fr-complete))
+    (return bot))
+  (return 0))
+
 (defn ^I32 bl-row-room [^Cells model ^Cells brk ^I32 box ^I32 room ^I32 ebs]
   (comment "What a row's items have of `room` below the container's start")
   (comment "edge, less a cloned end edge -- none where there is no room.")
@@ -12336,6 +12374,16 @@
       (if (!= (bl-token-at tokens kid) (bl-frame-unstarted))
         (return 1))))
   (return 0))
+
+;; D1704 (B25 leftovers (74)): whether item `kid` of a row's continuation
+;; (`inside`) has no block-end margin there: it finished on an earlier
+;; fragment, whose break truncated the margin (css-break-3 5.2) -- not one
+;; sliced in its slack, whose rest (`bl-row-slice-in`) ends here with it.
+(defn ^I32 bl-end-spent [^Cells tokens ^Cells boxes ^I32 kid ^I32 inside]
+  (if (== inside 0) (return 0))
+  (if (== (bl-row-finished tokens kid) 0) (return 0))
+  (if (> (bl-row-slice-in tokens boxes kid) 0) (return 0))
+  (return 1))
 
 ;; D1674 (B25 leftovers (4) (a)): THE KIND OF FRAGMENTAINER A ROOM-BOUND
 ;; ITEM IS LAID OUT FOR. A flex row's, grid's or table's items were laid out

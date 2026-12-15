@@ -537,7 +537,27 @@ pub(crate) fn fg_group_item(boxes: &mut crate::port::Cells, kids: &mut crate::po
     }
     return fg_edge_start(boxes, kids, pages, tokens, at);
 }
-pub fn fg_groups(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, pages: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, root: i32, pgroups: &mut crate::port::Cells, mut gstart: &mut crate::port::Cells, page: i32, open: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fg_row_group(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, table: i32, row: i32) -> i32 {
+    // D1705: the child of `table` that is row `row` or holds it (its row
+    // group); -1 for none.
+    let mut k: i32 = 0;
+    while k < bx_at(boxes, table, bf_count()) {
+        let g: i32 = bx_kid(boxes, kids, table, k);
+        if g == row {
+            return g;
+        }
+        let mut j: i32 = 0;
+        while j < bx_at(boxes, g, bf_count()) {
+            if bx_kid(boxes, kids, g, j) == row {
+                return g;
+            }
+            j += 1;
+        }
+        k += 1;
+    }
+    return -1;
+}
+pub fn fg_groups(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, pages: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, pgroups: &mut crate::port::Cells, mut gstart: &mut crate::port::Cells, page: i32, open: i32, mut out: &mut crate::port::Cells) -> i32 {
     // The groups page `page` is in, as `nome.pagesel` reads them: the
     // group's name span and the page's position in it. `open` says
     // whether the page may open a group (one with content can).
@@ -551,7 +571,22 @@ pub fn fg_groups(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
         if bl_line_count(lines, at) > 0 {
             at = -1;
         } else if fg_flow(bx_at(boxes, at, bf_inner())) == 0 {
-            at = fg_group_item(boxes, kids, pages, tokens, at);
+            let trow: i32 = fg_table_row(model, tokens, at);
+            // D1705 (B25 leftovers (4) (c)): a table resumed on
+            // this page goes on at the row it resumed at, through
+            // that row's group, as `fg-pending` names the page from
+            // it (D1554) -- so a group a table row or row group
+            // starts holds its later pages (`wide:nth(2)` was the
+            // document's second page, not the group's).
+            if trow >= 0 {
+                let tgroup: i32 = fg_row_group(boxes, kids, at, trow);
+                if (tgroup >= 0) && (tgroup != trow) {
+                    fg_group_visit(pgroups, pages, gstart, tgroup, page, open, out);
+                }
+                at = trow;
+            } else {
+                at = fg_group_item(boxes, kids, pages, tokens, at);
+            }
         } else {
             let mut k: i32 = 0;
             let mut child: i32 = -1;
@@ -573,7 +608,7 @@ pub fn fg_groups(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
     }
     return crate::port::cells_len(out) / 3;
 }
-pub fn fg_nth_name_blank(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, root: i32, pgroups: &mut crate::port::Cells, mut gstart: &mut crate::port::Cells, page: i32, open: i32, blank: i32, name: i32) -> i32 {
+pub fn fg_nth_name_blank(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, pgroups: &mut crate::port::Cells, mut gstart: &mut crate::port::Cells, page: i32, open: i32, blank: i32, name: i32) -> i32 {
     // `fg-nth-name` with `:blank` said apart from `open` (D1430): a page
     // a spread break inserts opens no group, and is blank unless a
     // fixed box repeats printable content onto it (`fl-fixed-ink`).
@@ -581,18 +616,18 @@ pub fn fg_nth_name_blank(cpg: &mut crate::port::Cells, boxes: &mut crate::port::
         return name;
     }
     let groups: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    fg_groups(boxes, kids, pages, lines, tokens, root, pgroups, gstart, page, open, groups);
+    fg_groups(boxes, kids, pages, lines, tokens, model, root, pgroups, gstart, page, open, groups);
     let id: i32 = pn_vid_id(cpg, name);
     let mask: i32 = pm_cond_mask(cpg, page + 1, blank, names, groups);
     return pn_vid(cpg, id, mask);
 }
-pub fn fg_nth_name(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, root: i32, pgroups: &mut crate::port::Cells, mut gstart: &mut crate::port::Cells, page: i32, open: i32, name: i32) -> i32 {
+pub fn fg_nth_name(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, pgroups: &mut crate::port::Cells, mut gstart: &mut crate::port::Cells, page: i32, open: i32, name: i32) -> i32 {
     // Page `page`'s name id with the `:nth()` conditions that hold on
     // it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
     // one. The index is the page's place in the document from 1.
     // D1426: a page that may not open a group is the blank page a
     // spread break inserts (`open` 0), and `:blank` holds on it.
-    return fg_nth_name_blank(cpg, boxes, kids, names, pages, lines, tokens, root, pgroups, gstart, page, open, 1 - open, name);
+    return fg_nth_name_blank(cpg, boxes, kids, names, pages, lines, tokens, model, root, pgroups, gstart, page, open, 1 - open, name);
 }
 pub fn fg_vgeo(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, mode: i32, dir: i32, prog: i32, vid: i32, mut geo: &mut crate::port::Cells) -> i32 {
     // The three geometry rows `fg-cache` holds for a name, for a name

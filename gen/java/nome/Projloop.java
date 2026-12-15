@@ -491,7 +491,7 @@ final class Projloop {
                 // conditions hold on it -- its area is the
                 // viewport, as a `:first` page's is.
                 if (Port.cellsLen(pgroups) > 0) {
-                    int v0 = Flowpage.fgNthName(cpg, boxes, kids, Port.bytesBlob(ptext), pnames, Port.newCells(), Port.newCells(), broot, pgroups, Port.newCells(), 0, 1, pfirst);
+                    int v0 = Flowpage.fgNthName(cpg, boxes, kids, Port.bytesBlob(ptext), pnames, Port.newCells(), Port.newCells(), model, broot, pgroups, Port.newCells(), 0, 1, pfirst);
                     Port.Cells g0 = Port.newCells();
                     int c0 = 0;
                     if (v0 != pfirst) {

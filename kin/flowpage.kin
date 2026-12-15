@@ -468,9 +468,23 @@
     (if (>= r 0) (return r)))
   (return (fg-edge-start boxes kids pages tokens at)))
 
+(defn ^I32 fg-row-group [^Cells boxes ^Cells kids ^I32 table ^I32 row]
+  (comment "D1705: the child of `table` that is row `row` or holds it (its row")
+  (comment "group); -1 for none.")
+  (let [^:mut ^I32 k 0]
+    (while (< k (bx-at boxes table (bf-count)))
+      (do (let [^I32 g (bx-kid boxes kids table k)]
+            (if (== g row) (return g))
+            (let [^:mut ^I32 j 0]
+              (while (< j (bx-at boxes g (bf-count)))
+                (do (if (== (bx-kid boxes kids g j) row) (return g))
+                    (set j (+ j 1))))))
+          (set k (+ k 1)))))
+  (return -1))
+
 (defn ^:pub ^I32 fg-groups [^Cells boxes ^Cells kids ^Cells pages ^Cells lines
-                            ^Cells tokens ^I32 root ^Cells pgroups ^:mut ^Cells gstart
-                            ^I32 page ^I32 open ^:mut ^Cells out]
+                            ^Cells tokens ^Cells model ^I32 root ^Cells pgroups
+                            ^:mut ^Cells gstart ^I32 page ^I32 open ^:mut ^Cells out]
   (comment "The groups page `page` is in, as `nome.pagesel` reads them: the")
   (comment "group's name span and the page's position in it. `open` says")
   (comment "whether the page may open a group (one with content can).")
@@ -481,7 +495,19 @@
       (do (fg-group-visit pgroups pages gstart at page open out)
           (if (> (bl-line-count lines at) 0) (set at -1)
             (if (== (fg-flow (bx-at boxes at (bf-inner))) 0)
-              (set at (fg-group-item boxes kids pages tokens at))
+              (let [^I32 trow (fg-table-row model tokens at)]
+                (comment "D1705 (B25 leftovers (4) (c)): a table resumed on")
+                (comment "this page goes on at the row it resumed at, through")
+                (comment "that row's group, as `fg-pending` names the page from")
+                (comment "it (D1554) -- so a group a table row or row group")
+                (comment "starts holds its later pages (`wide:nth(2)` was the")
+                (comment "document's second page, not the group's).")
+                (if (>= trow 0)
+                  (let [^I32 tgroup (fg-row-group boxes kids at trow)]
+                    (if (and (>= tgroup 0) (!= tgroup trow))
+                      (fg-group-visit pgroups pages gstart tgroup page open out))
+                    (set at trow))
+                  (set at (fg-group-item boxes kids pages tokens at))))
               (let [^:mut ^I32 k 0 ^:mut ^I32 child -1]
                 (if (< at (cells-len tokens)) (set k (cells-at tokens at)))
                 (if (< k 0) (set k 0))
@@ -494,7 +520,7 @@
   (return (quot (cells-len out) 3)))
 
 (defn ^:pub ^I32 fg-nth-name-blank [^Cells cpg ^Cells boxes ^Cells kids ^Blob names
-                                    ^Cells pages ^Cells lines ^Cells tokens ^I32 root
+                                    ^Cells pages ^Cells lines ^Cells tokens ^Cells model ^I32 root
                                     ^Cells pgroups ^:mut ^Cells gstart ^I32 page
                                     ^I32 open ^I32 blank ^I32 name]
   (comment "`fg-nth-name` with `:blank` said apart from `open` (D1430): a page")
@@ -502,13 +528,13 @@
   (comment "fixed box repeats printable content onto it (`fl-fixed-ink`).")
   (if (== (cells-len pgroups) 0) (return name))
   (let [^Cells groups (new-cells)]
-    (fg-groups boxes kids pages lines tokens root pgroups gstart page open groups)
+    (fg-groups boxes kids pages lines tokens model root pgroups gstart page open groups)
     (let [^I32 id (pn-vid-id cpg name)
           ^I32 mask (pm-cond-mask cpg (+ page 1) blank names groups)]
       (return (pn-vid cpg id mask)))))
 
 (defn ^:pub ^I32 fg-nth-name [^Cells cpg ^Cells boxes ^Cells kids ^Blob names
-                              ^Cells pages ^Cells lines ^Cells tokens ^I32 root
+                              ^Cells pages ^Cells lines ^Cells tokens ^Cells model ^I32 root
                               ^Cells pgroups ^:mut ^Cells gstart ^I32 page
                               ^I32 open ^I32 name]
   (comment "Page `page`'s name id with the `:nth()` conditions that hold on")
@@ -516,7 +542,7 @@
   (comment "one. The index is the page's place in the document from 1.")
   (comment "D1426: a page that may not open a group is the blank page a")
   (comment "spread break inserts (`open` 0), and `:blank` holds on it.")
-  (return (fg-nth-name-blank cpg boxes kids names pages lines tokens root pgroups gstart
+  (return (fg-nth-name-blank cpg boxes kids names pages lines tokens model root pgroups gstart
                              page open (- 1 open) name)))
 
 (defn ^:pub ^I32 fg-vgeo [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
