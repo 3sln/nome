@@ -1340,9 +1340,16 @@ pub fn rd_tokens_in(frags: &mut crate::port::Cells, mut tokens: &mut crate::port
         // D1591: AND A BOX PUSHED WHOLE to the next fragmentainer
         // (`bl-pushed`, an empty fragment) starts there from its
         // start: `bl-frame-unstarted`.
+        // D1686: and what its row took above it, in its consumed cell
+        // (`bl-row-pushed-y`; nought for any other pushed box).
         if stop == bl_pushed() {
             if r#box < boxes {
                 rd_tok_put(tokens, r#box, bl_frame_unstarted(), log, logon);
+                if r#box >= 0 {
+                    if crate::port::cells_len(tokens) >= ((boxes * 2) + 3) {
+                        rd_tok_put(tokens, (boxes + 3) + r#box, fr_at(frags, r, ff_consumed()), log, logon);
+                    }
+                }
             }
         }
         // AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its

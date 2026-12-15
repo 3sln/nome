@@ -3063,7 +3063,15 @@ D1574 a grid row's does the same (`bl-grid-split`). Since D1674 an item holding
 LINES OF ITS OWN inside a definite `height` (not an `auto` one its `min-height`
 sizes) does too where every line ends inside the room (`bl-item-para`): on its first fragment it is sized by its box model,
 not by its lines (`bl-para-whole`), and sliced in the slack below them; it was
-sized by its lines and finished there, its size below them lost.
+sized by its lines and finished there, its size below them lost. Since D1686
+such an item whose CONTENT BREAKS inside it (lines past the room, or a child
+that breaks) and whose size crosses the room carries its definite size as a
+block does (not a size-contained one, which is monolithic; `bl-item-carries`:
+`bl-size-broken`, and on its continuations `bl-para-whole` and
+`bl-size-splits`): it fills the room, consumes it, and its continuation is the
+rest of its size (a `height: 200px` item broken 60px down is 140px there; it
+showed its whole height again, or its lines' rest, and one whose only child
+broke moved whole), a grid's row on the continuation sized by that rest.
 
 **A row a fresh page holds breaks at the page end too** (D1574; owner
 decision 2026-12-09, "break like Chrome", replacing D1128's rule for flex and
@@ -3090,6 +3098,14 @@ that starts at or below the room is PUSHED whole to the row's next fragment
 (`bl-row-item-pushed`: nothing of it here, its break `bl-frame-unstarted`),
 a continuation of a row breaking in its own slack showing each item at its
 unfragmented offset less what earlier fragments consumed (`bl-row-carry-y`);
+since D1686 a pushed item of any flex row carries how far below the room it
+started in its consumed cell (`rd-tokens` and the column overlay copy it), and
+starts that far down the continuation -- its unfragmented offset less what the
+row took above it (`bl-row-pushed-y`; pushed again where it still starts below
+the room), and a grid item of a split row that starts at
+or below the room is pushed the same way (`bl-grid-pushes`) and starts at its
+row's top on the continuation, its margin truncated at the break
+(`bl-grid-top`, css-break-3 §5.2);
 a wrapping line whose crossing item breaks only in its slack is split, that
 item sliced at the room and shown on the continuation from the slice's end
 (`bl-flex-line-split`, `bl-row-item-cut` held); and a grid's (its
@@ -7664,9 +7680,9 @@ Carried into `ROADMAP.md` rather than guessed at here.
    headless Chrome takes none of the page breaks). A flex row's, grid's and
    table's room-bound items are laid out for the column walk too (D1674,
    `bl-walk-kind`), so a column break inside a flex row's item, a grid item
-   or a table cell is taken; a column break between grid or table rows, or
-   between a wrapping flex container's lines, is not yet (B25 leftovers
-   (4)). The column overlay carries what `rd-tokens` carries between pages:
+   or a table cell is taken; and since D1686 a column break between grid
+   or table rows, or between a wrapping flex container's lines, is forced
+   there too (the row and line forced checks ask `bl-walk-kind`). The column overlay carries what `rd-tokens` carries between pages:
    a slice's continuation (an item broken in its slack at the column's foot
    goes on from the band's end) and a pushed item (started afresh, D1591).
    `break-inside: avoid` on the container moves it whole rather than

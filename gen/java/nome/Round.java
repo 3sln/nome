@@ -1309,9 +1309,16 @@ final class Round {
             // D1591: AND A BOX PUSHED WHOLE to the next fragmentainer
             // (`bl-pushed`, an empty fragment) starts there from its
             // start: `bl-frame-unstarted`.
+            // D1686: and what its row took above it, in its consumed cell
+            // (`bl-row-pushed-y`; nought for any other pushed box).
             if (stop == Blocklayout.blPushed()) {
                 if (box < boxes) {
                     rdTokPut(tokens, box, Blocklayout.blFrameUnstarted(), log, logon);
+                    if (box >= 0) {
+                        if (Port.cellsLen(tokens) >= ((boxes * 2) + 3)) {
+                            rdTokPut(tokens, (boxes + 3) + box, Fragment.frAt(frags, r, Fragment.ffConsumed()), log, logon);
+                        }
+                    }
                 }
             }
             // AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its

@@ -4912,7 +4912,11 @@ func main() {
         check("D1564 and the item after it at the column's end",vi(oc,col+`<div style="display:flex;flex-direction:column;height:150px"><div class=r style="height:10px"></div><div class=y style="flex:1"></div><div class=k style="height:10px"></div></div>`),"2 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,8320] p1 [Y0,-2560,25600,8320 K0,5760,25600,640]")
         check("D1564 its block-end border below the rest",vi(oc,col+`<div style="display:flex;flex-direction:column;height:150px;border-bottom:10px solid red"><div class=r style="height:10px"></div><div class=y style="flex:1"><div class=k style="height:60px"></div></div></div>`),"2 p0 [B0,0,25600,9600 R0,19200,25600,640 R0,9600,25600,640 Y0,10240,25600,2560 K0,10240,25600,2560] p1 [R0,6400,25600,640 Y0,0,25600,6400 K0,0,25600,1280]")
         check("D1564 its background over the rest",vi(oc,col+`<div style="display:flex;flex-direction:column;height:150px;background:black"><div class=r style="height:10px"></div><div class=y style="flex:1"><div class=r style="height:60px"></div></div></div>`),"2 p0 [B0,0,25600,9600 K0,9600,25600,3200 R0,9600,25600,640 Y0,10240,25600,2560 R0,10240,25600,2560] p1 [K0,0,25600,6400 Y0,0,25600,6400 R0,0,25600,1280]")
-        check("D1564 a resumed item with a height of its own whose rest fits shows the rest of its size (D1569; it was drawn whole again)",vi(oc,col+`<div style="display:flex;flex-direction:column;height:150px"><div class=r style="height:10px"></div><div class=y style="height:130px"><div class=k style="height:50px"></div><div class=k style="height:50px"></div></div></div>`),"2 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,8320 K0,10240,25600,2560] p1 [Y0,0,25600,5760 K0,0,25600,640 K0,640,25600,3200]")
+        // D1686 (B25 leftovers (71)): its first fragment is the 40px of room
+        // it fills, its content broken inside it (`bl-item-carries`), not its
+        // whole 130px drawn past the page (the page shows the same; local
+        // headless Chrome's, data/d1686/chrome.txt e4).
+        check("D1564 a resumed item with a height of its own whose rest fits shows the rest of its size (D1569; it was drawn whole again)",vi(oc,col+`<div style="display:flex;flex-direction:column;height:150px"><div class=r style="height:10px"></div><div class=y style="height:130px"><div class=k style="height:50px"></div><div class=k style="height:50px"></div></div></div>`),"2 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,2560 K0,10240,25600,2560] p1 [Y0,0,25600,5760 K0,0,25600,640 K0,640,25600,3200]")
         check("D1564 a rest that breaks again keeps its flex:1 item's rest (D1569)",vi(oc,col+`<div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div class=y style="flex:1"><div class=k style="height:20px"></div></div><div class=b style="height:10px"></div></div>`),"3 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,17920 K0,10240,25600,1280] p1 [Y0,-2560,25600,17920 K0,-2560,25600,1280] p2 [Y0,-15360,25600,17920 K0,-15360,25600,1280 B0,2560,25600,640]")
         check("D1564 a resumed item with a height of its own over three pages, the column's rest on the third (D1569)",vi(oc,col+`<div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div class=y style="height:230px"><div class=k style="height:20px"></div></div><div class=b style="height:10px"></div></div>`),"3 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,14720 K0,10240,25600,1280] p1 [Y0,-2560,25600,14720 K0,-2560,25600,1280 B0,12160,25600,640] p2 []")
         // D1569 (B25 leftovers (36) and (1)): A DEFINITE COLUMN'S
@@ -5702,10 +5706,59 @@ func main() {
         check("D1674 multicol: a flex column item cut at the column's foot goes on once",orth(mc74+`<div style="display:flex;flex-direction:column">`+r74+`<div style="height:100px;background:blue"></div></div></div>`),"p0 [0,6400,12800,6400 12800,-3200,12800,6400]")
         // A pushed item (D1591) starts afresh in the next column (its empty
         // fragment where it was pushed from a 0px fill); it was lost.
-        // Its 160px offset there is B25 leftovers (72) (Chrome 10px).
-        check("D1674 multicol: an item pushed past the column's foot goes on in the next column",orth(mc74+`<div style="display:flex;align-items:flex-start"><div style="width:100px;height:200px;background:red"></div><div style="width:100px;margin-top:160px;height:20px;background:blue"></div></div></div>`),"p0 [6400,10240,6400,0 19200,10240,6400,1280]")
+        // D1686 (B25 leftovers (72)): 10px down the next column, the 150px the
+        // row took above it there taken off its 160px offset (Chrome's; it
+        // was 160px down).
+        check("D1674 multicol: an item pushed past the column's foot goes on in the next column",orth(mc74+`<div style="display:flex;align-items:flex-start"><div style="width:100px;height:200px;background:red"></div><div style="width:100px;margin-top:160px;height:20px;background:blue"></div></div></div>`),"p0 [6400,10240,6400,0 19200,640,6400,1280]")
         check("D1674 multicol: a column break inside a grid item",orth(mc74+`<div style="display:grid"><div><div style="height:20px;background:red"></div><div style="break-before:column;height:20px;background:blue"></div></div></div></div>`),"p0 [12800,0,12800,1280]")
         check("D1674 multicol: a column break inside a flex row's item",orth(mc74+`<div style="display:flex"><div style="width:100px"><div style="height:20px;background:red"></div><div style="break-before:column;height:20px;background:blue"></div></div></div></div>`),"p0 [12800,0,6400,1280]")
+        // D1686 (B25 leftovers (72)): AN ITEM PUSHED WHOLE TO A ROW'S NEXT
+        // FRAGMENT (D1591) starts there by what the row took above it: a
+        // flex row's at its offset less that (css-break-3 2.1, its items
+        // parallel flows; Chrome's), a grid's at the row's top, its margin
+        // truncated at the break (css-break-3 5.2; Chrome's in a column).
+        // It was placed at its full offset (160px down a page the row
+        // started 10px of), and lost where that was past a second page or in
+        // a grid on pages. 250px down a 400px page, a 300px red item beside.
+        sp86:=`<div style="height:250px"></div>`
+        rd86:=func(h string) string { return `<div style="width:100px;height:`+h+`;background:red"></div>` }
+        bl86:=func(m string) string { return `<div style="width:100px;margin-top:`+m+`;height:20px;background:blue"></div>` }
+        check("D1686 pushed row item: a flex row's, 10px down the next page",orth(sp86+`<div style="display:flex;align-items:flex-start">`+rd86("300px")+bl86("160px")+`</div>`),"p0 [6400,26240,6400,0] p1 [6400,640,6400,1280]")
+        check("D1686 pushed row item: a flex row's past a second page",orth(sp86+`<div style="display:flex;align-items:flex-start">`+rd86("700px")+bl86("560px")+`</div>`),"p0 [6400,51840,6400,0] p1 [6400,26240,6400,0] p2 [6400,640,6400,1280]")
+        check("D1686 pushed row item: below the row's padding",orth(sp86+`<div style="display:flex;align-items:flex-start;padding-top:10px">`+rd86("300px")+bl86("160px")+`</div>`),"p0 [6400,26880,6400,0] p1 [6400,1280,6400,1280]")
+        check("D1686 pushed row item: one with lines",orth(sp86+`<div style="display:flex;align-items:flex-start">`+rd86("300px")+`<div style="width:100px;margin-top:160px;background:blue">X<br>X<br>X</div></div>`),"p0 [6400,26240,6400,0] p1 [6400,640,6400,3840]")
+        check("D1686 pushed row item: a grid's, at the next page's top",orth(sp86+`<div style="display:grid;grid-template-columns:100px 100px"><div style="height:500px;background:red"></div>`+bl86("160px")+`</div>`),"p0 [6400,26240,6400,0] p1 [6400,0,6400,1280]")
+        check("D1686 pushed row item: (control) a grid row a fresh page holds moves whole",orth(sp86+`<div style="display:grid;grid-template-columns:100px 100px"><div style="height:300px;background:red"></div>`+bl86("160px")+`</div>`),"p0 [] p1 [6400,10240,6400,1280]")
+        check("D1686 pushed row item: a grid's, at the next column's top",orth(mc74+`<div style="display:grid;grid-template-columns:100px 100px"><div style="height:200px;background:red"></div>`+bl86("160px")+`</div></div>`),"p0 [6400,10240,6400,0 19200,0,6400,1280]")
+        check("D1686 pushed row item: (control) a flex-end item of a sized row",orth(sp86+`<div style="display:flex;align-items:flex-end;height:300px">`+rd86("300px")+`<div style="width:100px;height:20px;background:blue"></div></div>`),"p0 [6400,33920,6400,0] p1 [6400,8320,6400,1280]")
+        // D1686 (B25 leftovers (71)): A FLEX OR GRID ITEM WITH A DEFINITE
+        // HEIGHT WHOSE CONTENT BREAKS INSIDE IT carries that height as a block
+        // does: its continuation is the rest (200px broken 60px down: 140px),
+        // and a grid's row on the continuation is that rest. It showed its
+        // whole height again (200px) or its lines' rest (40px). Chrome's.
+        sp86b:=`<div style="height:340px"></div>`
+        x86:=`X<br>X<br>X<br>X<br>X`
+        it86:=`<div style="height:200px;background:blue">`+x86+`</div>`
+        check("D1686 sized item broken inside: a grid's",orth(sp86b+`<div style="display:grid">`+it86+`</div>`),"p0 [0,21760,25600,3840] p1 [0,0,25600,8960]")
+        check("D1686 sized item broken inside: a flex row's",orth(sp86b+`<div style="display:flex"><div style="width:100px;height:200px;background:blue">`+x86+`</div></div>`),"p0 [0,21760,6400,3840] p1 [0,0,6400,8960]")
+        check("D1686 sized item broken inside: a flex column's",orth(sp86b+`<div style="display:flex;flex-direction:column">`+it86+`</div>`),"p0 [0,21760,25600,3840] p1 [0,0,25600,8960]")
+        check("D1686 sized item broken inside: a grid row after it",orth(sp86b+`<div style="display:grid"><div style="height:200px;background:red">`+x86+`</div><div style="height:20px;background:blue"></div></div>`),"p0 [] p1 [0,8960,25600,1280]")
+        check("D1686 sized item broken inside: across three pages, its lines ending on the second",orth(sp86b+`<div style="display:grid"><div style="height:600px;background:blue">X<br>X<br>X<br>X<br>X<br>X<br>X<br>X<br>X<br>X<br>X<br>X</div></div>`),"p0 [0,21760,25600,3840] p1 [0,0,25600,25600] p2 [0,0,25600,8960]")
+        // A size-contained item is monolithic (css-contain-2 3.1, css-break-3
+        // 4.1; Chrome's, wpt monolithic-overflow-print): moved whole, not
+        // carried as a broken box.
+        check("D1686 sized item broken inside: (control) a size-contained one moves whole",orth(sp86b+`<div style="display:grid"><div style="contain:size;height:200px"><div style="height:200px;background:blue"></div></div></div>`),"p0 [] p1 [0,0,25600,12800]")
+        // D1686 (B25 leftovers (4)): A `column` BREAK BETWEEN GRID ROWS,
+        // TABLE ROWS OR WRAPPING FLEX LINES in a multicol column is forced
+        // (css-break-3 3.1; css-grid-2 13 and css-flexbox-1 10 carry an
+        // item's to its row or line): it was asked for pages only and
+        // ignored, the second row drawn below the first. Chrome's (c4, c9, c11).
+        rr86:=`<div style="height:20px;background:red"></div>`
+        check("D1686 multicol: a column break between grid rows",orth(mc74+`<div style="display:grid">`+rr86+`<div style="break-before:column;height:20px;background:blue"></div></div></div>`),"p0 [12800,0,12800,1280]")
+        check("D1686 multicol: a column break between table rows",orth(mc74+`<table style="border-spacing:0"><tr><td style="padding:0"><div style="height:20px;width:50px;background:red"></div></td></tr><tr style="break-before:column"><td style="padding:0"><div style="height:20px;width:50px;background:blue"></div></td></tr></table></div>`),"p0 [12800,0,3200,1280]")
+        check("D1686 multicol: a column break between wrapping flex lines",orth(mc74+`<div style="display:flex;flex-wrap:wrap"><div style="width:100%">`+rr86+`</div><div style="width:100%;break-before:column"><div style="height:20px;background:blue"></div></div></div></div>`),"p0 [12800,0,12800,1280]")
+        check("D1686 multicol: (control) a page break between grid rows on a page",orth(`<div style="display:grid">`+rr86+`<div style="break-before:page;height:20px;background:blue"></div></div>`),"p0 [] p1 [0,0,25600,1280]")
+        check("D1686 sized item broken inside: (control) a block's",orth(sp86b+it86),"p0 [0,21760,25600,3840] p1 [0,0,25600,8960]")
         check("D1674 multicol: a column break inside a table cell",orth(mc74+`<table style="border-spacing:0"><tr><td style="padding:0"><div style="height:20px;width:50px;background:red"></div><div style="break-before:column;height:20px;width:50px;background:blue"></div></td></tr></table></div>`),"p0 [12800,0,3200,1280]")
     }
     {

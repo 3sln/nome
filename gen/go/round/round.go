@@ -1411,9 +1411,16 @@ func RdTokensIn(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int3
 		// D1591: AND A BOX PUSHED WHOLE to the next fragmentainer
 		// (`bl-pushed`, an empty fragment) starts there from its
 		// start: `bl-frame-unstarted`.
+		// D1686: and what its row took above it, in its consumed cell
+		// (`bl-row-pushed-y`; nought for any other pushed box).
 		if stop == blocklayout.BlPushed() {
 			if box < boxes {
 				RdTokPut(tokens, box, blocklayout.BlFrameUnstarted(), log, logon)
+				if box >= 0 {
+					if port.CellsLen(tokens) >= ((boxes * 2) + 3) {
+						RdTokPut(tokens, (boxes+3)+box, fragment.FrAt(frags, r, fragment.FfConsumed()), log, logon)
+					}
+				}
 			}
 		}
 		// AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
