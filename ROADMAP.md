@@ -16253,7 +16253,7 @@ kin, with hosts doing I/O. Local gates run one at a time; CI remains suspended.
   pins, verify's guard and `NOT verified` verdict, C bundles as `.tar.gz` with the
   shared library, pub.yml + pub-guard/pub-dispatch + `bb publish pub`; host/dart/nome
   over the C API, `bb dart`. Gap table: [release-ci](docs/research/release-ci.md).
-- [ ] **PR.F — the browser playground on GitHub Pages (D1597).** `demo/` (emon's
+- [~] **PR.F — the browser playground on GitHub Pages (D1597).** Pages enabled (source: GitHub Actions) and custom domain `nome.3sln.me` set by the coordinator on 2026-12-10; deployed by dispatching pages.yml (Node 24 actions since D1601). Left: the owner's DNS record (`CNAME nome -> 3sln.github.io`, DNS only), then Enforce HTTPS. `demo/` (emon's
   demo/): an editor, a gallery, settings and the PDF, rendered by the serial
   `nome.wasm` in a Worker; `bb demo` stages it, `bb site` puts it at `/demo/` with a
   `CNAME` for nome.3sln.me, pages.yml builds it and `bb wasm` drives it in headless
