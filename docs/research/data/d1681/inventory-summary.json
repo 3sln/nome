@@ -1,0 +1,189 @@
+{
+ "baseline": "7a33a5d66c396039634970a94068efabebc153f0",
+ "before": "7a33a5d66c396039634970a94068efabebc153f0",
+ "after": "f7dce621b50b6052908b92ad187c684775625b6c",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "4": {
+   "file": "inventory-4.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "5": {
+   "file": "inventory-5.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "6": {
+   "file": "inventory-6.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "7": {
+   "file": "inventory-7.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "8": {
+   "file": "inventory-8.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "9": {
+   "file": "inventory-9.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "10": {
+   "file": "inventory-10.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "11": {
+   "file": "inventory-11.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "12": {
+   "file": "inventory-12.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "13": {
+   "file": "inventory-13.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "14": {
+   "file": "inventory-14.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "15": {
+   "file": "inventory-15.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "16": {
+   "file": "inventory-16.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "17": {
+   "file": "inventory-17.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "18": {
+   "file": "inventory-18.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "19": {
+   "file": "inventory-19.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "20": {
+   "file": "inventory-20.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "21": {
+   "file": "inventory-21.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "22": {
+   "file": "inventory-22.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "23": {
+   "file": "inventory-23.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "24": {
+   "file": "inventory-24.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "25": {
+   "file": "inventory-25.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "26": {
+   "file": "inventory-26.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "27": {
+   "file": "inventory-27.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "28": {
+   "file": "inventory-28.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "29": {
+   "file": "inventory-29.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "30": {
+   "file": "inventory-30.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "31": {
+   "file": "inventory-31.json",
+   "inputs": 57,
+   "identical": 57
+  }
+ },
+ "inputs": 1833,
+ "renders": 14664,
+ "identical": 1832,
+ "hosts_agree": true,
+ "changed": {
+  "test/svgout/filters.html": {
+   "before": "d7a42dc815f0277f8265bfb2227d57d1cbc1de0bffa746d83d69c715c22d57ee",
+   "after": "1fc3d6d965b185589a17e55291e272e59dd01c9b1f03c9ba95d8336857614d30",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": false,
+ "unbalanced": {},
+ "verdict": "PASS",
+ "reasons": []
+}

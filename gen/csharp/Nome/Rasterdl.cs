@@ -860,8 +860,14 @@ internal static class Rasterdl {
         }
         return 0;
     }
+    public static int RdlMaxSide() {
+        return 32768;
+    }
+    public static int RdlMaxPixels() {
+        return 16777216;
+    }
     public static int RdlRender(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int w, int h, int x, int y, Port.Cells pixels, Port.Cells budget) {
-        if ((dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > 32768) || (h > 32768) || (x < -131072) || (x > 131072) || (y < -131072) || (y > 131072) || ((((long) w) * ((long) h)) > ((long) 16777216))) {
+        if ((dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > RdlMaxSide()) || (h > RdlMaxSide()) || (x < -131072) || (x > 131072) || (y < -131072) || (y > 131072) || ((((long) w) * ((long) h)) > ((long) RdlMaxPixels()))) {
             return -1;
         }
         if (Displaylist.DlWalkable(tape) == 0) {

@@ -1037,7 +1037,7 @@ final class Emitfile {
             int w = efRasterDimension(Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxWidth()), dpi);
             int h = efRasterDimension(Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxHeight()), dpi);
             Emitloop.epTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, Port.newCells(), Port.newCells(), tape, paintindex, geo, tags);
-            svg = Emitloop.epLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget);
+            svg = Emitloop.epLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, dpi);
             Port.cellsPush(matrix, 65536);
             Port.cellsPush(matrix, 0);
             Port.cellsPush(matrix, 0);
@@ -1086,7 +1086,7 @@ final class Emitfile {
             int bw = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxWidth());
             int bh = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxHeight());
             Emitloop.epTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, Port.newCells(), Port.newCells(), tape, paintindex, geo, tags);
-            svg = Emitloop.epLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget);
+            svg = Emitloop.epLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, Settings.skOf(Settings.skFilterDpi()));
             Port.cellsPush(matrix, 65536);
             Port.cellsPush(matrix, 0);
             Port.cellsPush(matrix, 0);
@@ -1096,7 +1096,7 @@ final class Emitfile {
             Displaylist.dlPutTransform(shifted, matrix);
             Emitloop.epCopy(tape, shifted);
             Displaylist.dlPutUntransform(shifted);
-            if (Svgout.soPage(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, textSetting, out, limitBudget) < 0) {
+            if (Svgout.soPage(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, textSetting, out, limitBudget, Settings.skOf(Settings.skFilterDpi())) < 0) {
                 throw new IllegalArgumentException("SVG output failed for this page");
             }
             page += 1;

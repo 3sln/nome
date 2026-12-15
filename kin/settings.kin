@@ -85,7 +85,12 @@
 ;; name the bridge rewrites to is a `-nome-` one or a standard one.
 (defn ^:pub ^I32 sk-prince-compat [] (return 12))
 
-(defn ^:pub ^I32 sk-kinds [] (return 13))
+;; B27 RQ1 (D1681): the dpi a raster island (CSS `filter`/`backdrop-filter`,
+;; an SVG filter graph, SVG output's conic mesh) is sampled at in PDF and SVG
+;; output (`nome.island`); PNG output uses its own `raster-dpi`.
+(defn ^:pub ^I32 sk-filter-dpi [] (return 13))
+
+(defn ^:pub ^I32 sk-kinds [] (return 14))
 
 (defn ^:pub ^I32 sk-most-up []
   (comment "The most page boxes nome will put on one side of a sheet, which")
@@ -105,6 +110,7 @@
   (if (== kind (sk-mode)) (return (im-cut)))
   (if (== kind (sk-up)) (return 1))
   (if (== kind (sk-raster-dpi)) (return 1))
+  (if (== kind (sk-filter-dpi)) (return 1))
   (if (== kind (sk-duplex)) (return (xn-duplex-simplex)))
   (if (== kind (sk-forms)) (return (af-static)))
   (return 0))
@@ -122,6 +128,7 @@
   (if (== kind (sk-output-format)) (return 2))
   (if (== kind (sk-svg-text)) (return 1))
   (if (== kind (sk-raster-dpi)) (return 2400))
+  (if (== kind (sk-filter-dpi)) (return 2400))
   (if (== kind (sk-prince-compat)) (return 1))
   (return -1))
 

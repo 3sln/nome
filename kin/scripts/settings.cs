@@ -26,6 +26,7 @@ static int KindOf(string s) {
         case "forms": return Nome.Settings.SkForms();
         case "output-format": return Nome.Settings.SkOutputFormat();
         case "raster-dpi": return Nome.Settings.SkRasterDpi();
+        case "filter-dpi": return Nome.Settings.SkFilterDpi();
         case "svg-text": return Nome.Settings.SkSvgText();
         case "prince-compat": return Nome.Settings.SkPrinceCompat();
         case "extensions": return Nome.Settings.SkExtensions();
@@ -71,6 +72,7 @@ if (arg == "extensions-on") {
         new[] {"output-format", "png"},
         new[] {"output-format", "svg"},
         new[] {"raster-dpi", "192"},
+        new[] {"filter-dpi", "150"},
         new[] {"svg-text", "outline"},
         new[] {"prince-compat", "on"},
     };

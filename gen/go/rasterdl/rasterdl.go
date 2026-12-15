@@ -904,8 +904,16 @@ func rdlWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *por
 	return 0
 }
 
+func RdlMaxSide() int32 {
+	return 32768
+}
+
+func RdlMaxPixels() int32 {
+	return 16777216
+}
+
 func RdlRender(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, pixels *port.Cells, budget *port.Cells) int32 {
-	if (dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > 32768) || (h > 32768) || (x < -131072) || (x > 131072) || (y < -131072) || (y > 131072) || ((int64(w) * int64(h)) > int64(16777216)) {
+	if (dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > RdlMaxSide()) || (h > RdlMaxSide()) || (x < -131072) || (x > 131072) || (y < -131072) || (y > 131072) || ((int64(w) * int64(h)) > int64(RdlMaxPixels())) {
 		return -1
 	}
 	if displaylist.DlWalkable(tape) == 0 {

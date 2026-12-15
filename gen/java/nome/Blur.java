@@ -10,10 +10,12 @@ final class Blur {
         // radius`, in the same layout units the radius came in.
         return radius / 2;
     }
-    public static int buSumSquares(int r) {
+    public static long buSumSquares(int r) {
         // `1*1 + 2*2 + ... + r*r`, which is r(r+1)(2r+1)/6 and is the
-        // second moment of a box's whole pixels about its centre.
-        return ((r * (r + 1)) * ((2 * r) + 1)) / 6;
+        // second moment of a box's whole pixels about its centre. In 64
+        // bits (D1681): the product passes 2^31 at r = 1024, a deviation of
+        // about a thousand pixels, which a print-resolution island reaches.
+        return ((((long) r) * ((long) (r + 1))) * ((long) ((2 * r) + 1))) / ((long) 6);
     }
     public static int buTaps(Port.Cells out, int sigma) {
         // The window each of the three passes uses: how many whole
@@ -47,7 +49,7 @@ final class Blur {
         // pixel: any smaller and the two end taps would have to
         // weigh more than the pixels they sit beside.
         while (r < 4096) {
-            long s = (long) buSumSquares(r);
+            long s = buSumSquares(r);
             long wide = (long) ((2 * r) + 1);
             long edge = (long) ((r + 1) * (r + 1));
             long num = (q * wide) - (((long) 24576) * s);

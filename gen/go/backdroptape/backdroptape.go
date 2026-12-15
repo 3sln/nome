@@ -118,7 +118,7 @@ func btMatrix(prefix *port.Cells, stack *port.Cells, matrix *port.Cells) int32 {
 	return 0
 }
 
-func BtCapture(prefix *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, x int32, y int32, w int32, h int32, pixels *port.Cells, budget *port.Cells) int32 {
+func BtCapture(prefix *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, x int32, y int32, w int32, h int32, pixels *port.Cells, budget *port.Cells) int32 {
 	var stack *port.Cells = port.NewCells()
 	var matrix *port.Cells = port.NewCells()
 	var inverse *port.Cells = port.NewCells()
@@ -156,7 +156,7 @@ func BtCapture(prefix *port.Cells, faces [][]byte, data *port.Cells, rows *port.
 		i -= 1
 	}
 	displaylist.DlPutUntransform(commands)
-	return rasterdl.RdlRender(commands, faces, data, rows, bgbase, 96, w, h, x, y, pixels, budget)
+	return rasterdl.RdlRender(commands, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget)
 }
 
 func btIsolating(prefix *port.Cells, at int32) int32 {

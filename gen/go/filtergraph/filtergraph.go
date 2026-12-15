@@ -10,6 +10,7 @@ import (
 	"nome/convert"
 	"nome/displaylist"
 	"nome/filtermath"
+	"nome/island"
 	"nome/limits"
 	"nome/port"
 	"nome/pow"
@@ -42,15 +43,15 @@ func fqIsqrt(v int64) int64 {
 	return lo
 }
 
-func FqDpi(ctm *port.Cells) int32 {
+func FqDpiAt(ctm *port.Cells, base int32) int32 {
 	ctmV := ctm.V
-	// 96 dpi times the CTM's area scale, rounded; 1 to 2400.
+	// `base` dpi times the CTM's area scale, rounded; 1 to 2400.
 	var det int64 = (int64(ctmV[0]) * int64(ctmV[3])) - (int64(ctmV[1]) * int64(ctmV[2]))
 	if det < int64(0) {
 		det = int64(0) - det
 	}
 	var s int64 = fqIsqrt(det)
-	var dpi int64 = ((s * int64(96)) + int64(32768)) / int64(65536)
+	var dpi int64 = ((s * int64(base)) + int64(32768)) / int64(65536)
 	if dpi < int64(1) {
 		dpi = int64(1)
 	}
@@ -58,6 +59,11 @@ func FqDpi(ctm *port.Cells) int32 {
 		dpi = int64(2400)
 	}
 	return int32(dpi)
+}
+
+func FqDpi(ctm *port.Cells) int32 {
+	// 96 dpi times the CTM's area scale, rounded; 1 to 2400.
+	return FqDpiAt(ctm, 96)
 }
 
 func fqFloor(v int32, dpi int32) int32 {
@@ -69,6 +75,18 @@ func fqFloor(v int32, dpi int32) int32 {
 		q -= int64(1)
 	}
 	return int32(q)
+}
+
+func fqLuFloor(v int32) int32 {
+	// A 1/1024 px coordinate to the layout unit at or below it.
+	if v < 0 {
+		return 0 - (((0 - v) + 15) / 16)
+	}
+	return v / 16
+}
+
+func fqLuCeil(v int32) int32 {
+	return 0 - fqLuFloor(0-v)
 }
 
 func fqCeil(v int32, dpi int32) int32 {
@@ -1509,7 +1527,7 @@ func fqClamp(v int32, low int32, high int32) int32 {
 	return v
 }
 
-func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, ctm *port.Cells, canvas *port.Cells, prefix *port.Cells, pixels *port.Cells, geometry *port.Cells, budget *port.Cells) int32 {
+func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, ctm *port.Cells, canvas *port.Cells, prefix *port.Cells, pixels *port.Cells, geometry *port.Cells, budget *port.Cells, target int32) int32 {
 	canvasV := canvas.V
 	// 1 with the result in `pixels` (a surface) and `geometry` its grid
 	// (left top w h in pixels, then dpi), 0 when nothing is drawn, -1 refused.
@@ -1527,7 +1545,9 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 	var fill int32 = port.CellsAt(g, at+5)
 	var stroke int32 = port.CellsAt(g, at+6)
 	var count int32 = port.CellsAt(g, at+7)
-	var dpi int32 = FqDpi(ctm)
+	var dpi int32 = FqDpiAt(ctm, target)
+	var before int32 = FqDpi(ctm)
+	var cost *port.Cells = port.NewCells()
 	var left int32 = 0
 	var top int32 = 0
 	var right int32 = 0
@@ -1554,6 +1574,13 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 			return 0
 		}
 	}
+	// D1681: what the island costs a plane, measured (`nome.island`):
+	// the source's own planes, and two for each primitive and paint.
+	if dpi > before {
+		island.IxCostAt(budget, FqDpiAt(ctm, target), source, faces, data, rows, bgbase, fqLuFloor(fx), fqLuFloor(fy), fqLuCeil(fw), fqLuCeil(fh), 2+(count*2), cost)
+	} else {
+		island.IxFlat(2+(count*2), cost)
+	}
 	for fits == 0 {
 		left = fqFloor(fx, dpi)
 		top = fqFloor(fy, dpi)
@@ -1562,7 +1589,9 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 		if dpi < 12 {
 			return -1
 		}
-		if (dpi <= 1) || ((((right - left) <= 32768) && ((bottom - top) <= 32768)) && ((int64(right-left) * int64(bottom-top)) <= int64(FqMaxPixels()))) {
+		// D1681: the island must also fit the limits (`nome.island`):
+		// above 96 dpi of this space with half of what is left in reserve.
+		if (dpi <= 1) || ((((right - left) <= 32768) && ((bottom - top) <= 32768)) && (((int64(right-left) * int64(bottom-top)) <= int64(FqMaxPixels())) && (island.IxFits(budget, right-left, bottom-top, cost, island.IxReserve(dpi, before)) == 1))) {
 			fits = 1
 		} else {
 			dpi = (dpi * 9) / 10

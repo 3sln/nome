@@ -7,6 +7,7 @@ use crate::nome::blur::*;
 use crate::nome::convert::*;
 use crate::nome::displaylist::*;
 use crate::nome::filtermath::*;
+use crate::nome::island::*;
 use crate::nome::limits::*;
 use crate::nome::pow::*;
 use crate::nome::rasterdl::*;
@@ -35,14 +36,14 @@ pub(crate) fn fq_isqrt(v: i64) -> i64 {
     }
     return lo;
 }
-pub fn fq_dpi(ctm: &mut crate::port::Cells) -> i32 {
-    // 96 dpi times the CTM's area scale, rounded; 1 to 2400.
+pub fn fq_dpi_at(ctm: &mut crate::port::Cells, base: i32) -> i32 {
+    // `base` dpi times the CTM's area scale, rounded; 1 to 2400.
     let mut det: i64 = ((crate::port::cells_at(ctm, 0) as i64) * (crate::port::cells_at(ctm, 3) as i64)) - ((crate::port::cells_at(ctm, 1) as i64) * (crate::port::cells_at(ctm, 2) as i64));
     if det < (0 as i64) {
         det = (0 as i64) - det;
     }
     let s: i64 = fq_isqrt(det);
-    let mut dpi: i64 = ((s * (96 as i64)) + (32768 as i64)) / (65536 as i64);
+    let mut dpi: i64 = ((s * (base as i64)) + (32768 as i64)) / (65536 as i64);
     if dpi < (1 as i64) {
         dpi = 1 as i64;
     }
@@ -50,6 +51,10 @@ pub fn fq_dpi(ctm: &mut crate::port::Cells) -> i32 {
         dpi = 2400 as i64;
     }
     return dpi as i32;
+}
+pub fn fq_dpi(ctm: &mut crate::port::Cells) -> i32 {
+    // 96 dpi times the CTM's area scale, rounded; 1 to 2400.
+    return fq_dpi_at(ctm, 96);
 }
 pub(crate) fn fq_floor(v: i32, dpi: i32) -> i32 {
     // A 1/1024 px coordinate to the pixel at or below it.
@@ -60,6 +65,16 @@ pub(crate) fn fq_floor(v: i32, dpi: i32) -> i32 {
         q -= 1 as i64;
     }
     return q as i32;
+}
+pub(crate) fn fq_lu_floor(v: i32) -> i32 {
+    // A 1/1024 px coordinate to the layout unit at or below it.
+    if v < 0 {
+        return 0 - (((0 - v) + 15) / 16);
+    }
+    return v / 16;
+}
+pub(crate) fn fq_lu_ceil(v: i32) -> i32 {
+    return 0 - fq_lu_floor(0 - v);
 }
 pub(crate) fn fq_ceil(v: i32, dpi: i32) -> i32 {
     return 0 - fq_floor(0 - v, dpi);
@@ -1415,7 +1430,7 @@ pub(crate) fn fq_clamp(v: i32, low: i32, high: i32) -> i32 {
     }
     return v;
 }
-pub fn fq_run(source: &mut crate::port::Cells, g: &mut crate::port::Cells, at: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, ctm: &mut crate::port::Cells, canvas: &mut crate::port::Cells, prefix: &mut crate::port::Cells, mut pixels: &mut crate::port::Cells, mut geometry: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+pub fn fq_run(source: &mut crate::port::Cells, g: &mut crate::port::Cells, at: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, ctm: &mut crate::port::Cells, canvas: &mut crate::port::Cells, prefix: &mut crate::port::Cells, mut pixels: &mut crate::port::Cells, mut geometry: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, target: i32) -> i32 {
     // 1 with the result in `pixels` (a surface) and `geometry` its grid
     // (left top w h in pixels, then dpi), 0 when nothing is drawn, -1 refused.
     // `prefix`: the paint before the filtered element in its tape (D1409).
@@ -1432,7 +1447,9 @@ pub fn fq_run(source: &mut crate::port::Cells, g: &mut crate::port::Cells, at: i
     let fill: i32 = crate::port::cells_at(g, at + 5);
     let stroke: i32 = crate::port::cells_at(g, at + 6);
     let count: i32 = crate::port::cells_at(g, at + 7);
-    let mut dpi: i32 = fq_dpi(ctm);
+    let mut dpi: i32 = fq_dpi_at(ctm, target);
+    let before: i32 = fq_dpi(ctm);
+    let cost: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut left: i32 = 0;
     let mut top: i32 = 0;
     let mut right: i32 = 0;
@@ -1459,6 +1476,13 @@ pub fn fq_run(source: &mut crate::port::Cells, g: &mut crate::port::Cells, at: i
             return 0;
         }
     }
+    // D1681: what the island costs a plane, measured (`nome.island`):
+    // the source's own planes, and two for each primitive and paint.
+    if dpi > before {
+        ix_cost_at(budget, fq_dpi_at(ctm, target), source, faces, data, rows, bgbase, fq_lu_floor(fx), fq_lu_floor(fy), fq_lu_ceil(fw), fq_lu_ceil(fh), 2 + (count * 2), cost);
+    } else {
+        ix_flat(2 + (count * 2), cost);
+    }
     while fits == 0 {
         left = fq_floor(fx, dpi);
         top = fq_floor(fy, dpi);
@@ -1467,7 +1491,9 @@ pub fn fq_run(source: &mut crate::port::Cells, g: &mut crate::port::Cells, at: i
         if dpi < 12 {
             return -1;
         }
-        if (dpi <= 1) || ((((right - left) <= 32768) && ((bottom - top) <= 32768)) && ((((right - left) as i64) * ((bottom - top) as i64)) <= (fq_max_pixels() as i64))) {
+        // D1681: the island must also fit the limits (`nome.island`):
+        // above 96 dpi of this space with half of what is left in reserve.
+        if (dpi <= 1) || ((((right - left) <= 32768) && ((bottom - top) <= 32768)) && (((((right - left) as i64) * ((bottom - top) as i64)) <= (fq_max_pixels() as i64)) && (ix_fits(budget, right - left, bottom - top, cost, ix_reserve(dpi, before)) == 1))) {
             fits = 1;
         } else {
             dpi = (dpi * 9) / 10;

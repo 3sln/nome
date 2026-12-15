@@ -39,6 +39,7 @@ fn kind_of(s: &str) -> i32 {
         "forms" => settings::sk_forms(),
         "output-format" => settings::sk_output_format(),
         "raster-dpi" => settings::sk_raster_dpi(),
+        "filter-dpi" => settings::sk_filter_dpi(),
         "svg-text" => settings::sk_svg_text(),
         "prince-compat" => settings::sk_prince_compat(),
         _ => -1,
@@ -79,6 +80,7 @@ fn main() {
         ("output-format", "png"),
         ("output-format", "svg"),
         ("raster-dpi", "192"),
+        ("filter-dpi", "150"),
         ("svg-text", "outline"),
         ("prince-compat", "on"),
         ];

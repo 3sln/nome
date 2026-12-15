@@ -45,8 +45,11 @@ pub fn sk_svg_text() -> i32 {
 pub fn sk_prince_compat() -> i32 {
     return 12;
 }
-pub fn sk_kinds() -> i32 {
+pub fn sk_filter_dpi() -> i32 {
     return 13;
+}
+pub fn sk_kinds() -> i32 {
+    return 14;
 }
 pub fn sk_most_up() -> i32 {
     // The most page boxes nome will put on one side of a sheet, which
@@ -78,6 +81,9 @@ pub fn sk_least(kind: i32) -> i32 {
         return 1;
     }
     if kind == sk_raster_dpi() {
+        return 1;
+    }
+    if kind == sk_filter_dpi() {
         return 1;
     }
     if kind == sk_duplex() {
@@ -123,6 +129,9 @@ pub fn sk_most(kind: i32) -> i32 {
         return 1;
     }
     if kind == sk_raster_dpi() {
+        return 2400;
+    }
+    if kind == sk_filter_dpi() {
         return 2400;
     }
     if kind == sk_prince_compat() {

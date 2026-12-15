@@ -45,7 +45,7 @@ pub(crate) fn svt_square(mut ring: &mut crate::port::Cells) -> i32 {
     return 0;
 }
 pub(crate) fn svt_page(tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
-    return so_page(tape, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 640, 320, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 0, out, &mut crate::port::Cells::new());
+    return so_page(tape, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 640, 320, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 0, out, &mut crate::port::Cells::new(), 192);
 }
 #[test]
 fn test_svg_output_is_a_setting_value() {

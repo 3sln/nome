@@ -1,0 +1,192 @@
+;; B27 RQ1 (D1681): the resolution a raster island is sampled at.
+;;
+;; A RASTER ISLAND is paint PDF (or SVG) has no operator for, drawn by the kin
+;; raster backend and placed as an image: a CSS `filter` blur, a
+;; `backdrop-filter`, an SVG filter graph, SVG output's conic-gradient mesh.
+;; They were sampled at 96 dpi -- a screen's pixel -- which is soft on paper.
+;; The `filter-dpi` setting (default 300) names the TARGET; PNG output samples
+;; at its own `raster-dpi`, so an island's pixels are the page's.
+;;
+;; A TARGET, BOUNDED BY THE LIMITS AND NEVER BY SURPRISE. Nine times the
+;; pixels of 96 dpi is enough to meet `pixels` (one plane), `pixels-total`
+;; (what the emission has allocated so far plus this island's planes) or the
+;; raster backend's own surface bound with a page-sized filter, or with a few
+;; hundred filtered cards. Rather than refuse a document that rendered at 96
+;; dpi, an island that would not fit steps its dpi down by tenths,
+;; deterministically -- the same document and limits give the same dpi on
+;; every host. ABOVE the resolution it had before (96 dpi of its space; 192
+;; for SVG output's conic mesh) islands may spend only the first HALF of
+;; `pixels-total` -- an island steps down when it would reach into the second
+;; -- so a document whose 96 dpi paint fits in half the limit always renders;
+;; at or below that resolution an island may take what it needs. The steps stop at 24 dpi (or a lower target),
+;; where the limit applies as it always did: a document that breached at 96
+;; dpi may now finish with coarser islands late in it, and one that fit may,
+;; near the total, get an island below 96 rather than an error.
+(ns nome.island
+  (:require [nome.lang :refer [I32 I64 Cells Blobs i32 i64 new-cells]]
+            [nome.limits :refer [lk-bound lk-pixels lk-pixels-total lk-budget-value]]
+            [nome.rasterdl :refer [rdl-max-pixels rdl-max-side rdl-render]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.displaylist :refer [dl-op dl-next dl-arg]]
+            [kin.lang :refer [defn declarefn return let set while if comment do + - * quot < > <= >= == != and or]]))
+
+(defn ^:pub ^I32 ix-extent [^I32 lu ^I32 dpi]
+  (comment "An extent of `lu` layout units (1/64 CSS px) in pixels at `dpi`,")
+  (comment "rounded up, plus the pixel an unaligned origin can add.")
+  (if (<= lu 0) (return 0))
+  (return (i32 (+ (quot (+ (* (i64 lu) (i64 dpi)) (i64 6143)) (i64 6144)) (i64 1)))))
+
+(defn ^:pub ^I32 ix-origin [^I32 lu ^I32 dpi]
+  (comment "A layout-unit coordinate to the pixel at or below it at `dpi`.")
+  (let [^I64 n (* (i64 lu) (i64 dpi)) ^I64 d (i64 6144) ^:mut ^I64 q (quot n d)]
+    (if (and (< n (i64 0)) (!= (* q d) n)) (set q (- q (i64 1))))
+    (return (i32 q))))
+
+(defn ^:pub ^I32 ix-fits [^Cells budget ^I32 w ^I32 h ^Cells cost ^I32 reserve]
+  (comment "1 when a w x h island fits the raster backend's surface, the")
+  (comment "`pixels` limit, and -- charging `cost` (`ix-cost`: planes of the")
+  (comment "island's size, then a constant) -- what is left of `pixels-total`")
+  (comment "after what `budget` has already charged; with `reserve`, only what")
+  (comment "is left above HALF the total: the other half is kept for paint and")
+  (comment "islands at the resolution they always had.")
+  (if (or (> w (rdl-max-side)) (> h (rdl-max-side))) (return 0))
+  (let [^I64 area (* (i64 w) (i64 h)) ^I64 total (i64 (lk-bound (lk-pixels-total)))
+        ^:mut ^I64 left (- total (lk-budget-value budget 2))]
+    (if (> area (i64 (rdl-max-pixels))) (return 0))
+    (if (> area (i64 (lk-bound (lk-pixels)))) (return 0))
+    (if (== reserve 1) (set left (- left (quot total (i64 2)))))
+    (if (> (+ (* area (i64 (cells-at cost 0))) (i64 (cells-at cost 1))) left) (return 0)))
+  (return 1))
+
+(defn ^:pub ^I32 ix-least [] (return 24))
+
+(defn ^:pub ^I32 ix-floor [^I32 target]
+  (comment "The lowest dpi a step-down reaches: 24, or the target when lower.")
+  (if (< target (ix-least)) (return target))
+  (return (ix-least)))
+
+(defn ^:pub ^I32 ix-step [^I32 dpi ^I32 floor ^I32 before]
+  (comment "One step down: nine tenths, not below the floor, and landing on")
+  (comment "the old resolution `before` rather than stepping past it.")
+  (let [^I32 next (quot (* dpi 9) 10)]
+    (if (and (> dpi before) (< next before)) (return before))
+    (if (< next floor) (return floor))
+    (return next)))
+
+(defn ^:pub ^I32 ix-reserve [^I32 dpi ^I32 before]
+  (comment "Above the resolution the island had before D1681 (`before`), it")
+  (comment "leaves the second half of `pixels-total` alone; at or below it, it")
+  (comment "may take what it needs, as it always could.")
+  (if (> dpi before) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ix-dpi [^Cells budget ^I32 lw ^I32 lh ^I32 target ^I32 before ^Cells cost]
+  (comment "The dpi an island of lw x lh layout units is sampled at: `target`,")
+  (comment "stepped down by tenths while it does not fit, to the floor.")
+  (let [^I32 floor (ix-floor target) ^:mut ^I32 dpi target]
+    (while (and (> dpi floor)
+                (== (ix-fits budget (ix-extent lw dpi) (ix-extent lh dpi) cost (ix-reserve dpi before)) 0))
+      (set dpi (ix-step dpi floor before)))
+    (return dpi)))
+
+;; WHAT AN ISLAND COSTS is not one plane: the raster backend allocates a
+;; plane of the island's size for every clip, group, mask and placed picture
+;; it meets, one for every cell of a pattern, and some surfaces of their own
+;; size (a mask's image). Counting commands misses the cells, so the cost is
+;; MEASURED: the tape is drawn twice at a few dpi with a budget of its own,
+;; and the two totals fit `planes * area + constant` (`ix-cost`). The trial
+;; draws are tiny (12 and 24 dpi), deterministic, and their pixels are not
+;; charged to the document.
+(defn ^:pub ^I32 ix-trial [] (return 12))
+
+(defn ^I64 ix-spent [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                     ^I32 lx ^I32 ly ^I32 lw ^I32 lh ^I32 dpi]
+  (comment "Pixels drawing tape over the island at `dpi` charges; -1 refused.")
+  (let [^Cells pixels (new-cells) ^Cells own (new-cells)
+        ^I32 x (ix-origin lx dpi) ^I32 y (ix-origin ly dpi)]
+    (if (< (rdl-render tape faces data rows bgbase dpi (ix-extent lw dpi) (ix-extent lh dpi) x y pixels own) 0)
+      (return (i64 -1)))
+    (return (lk-budget-value own 2))))
+
+(defn ^:pub ^I32 ix-cost [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                          ^I32 lx ^I32 ly ^I32 lw ^I32 lh ^I32 extra ^:mut ^Cells out]
+  (comment "[planes constant] of drawing `tape` over the island at lx ly lw lh")
+  (comment "(layout units), plus `extra` planes the caller allocates itself.")
+  (cells-drop out 0)
+  (let [^I32 d1 (ix-trial) ^I32 d2 (* (ix-trial) 2)
+        ^I64 a1 (* (i64 (ix-extent lw d1)) (i64 (ix-extent lh d1)))
+        ^I64 a2 (* (i64 (ix-extent lw d2)) (i64 (ix-extent lh d2)))
+        ^I64 p1 (ix-spent tape faces data rows bgbase lx ly lw lh d1)
+        ^I64 p2 (ix-spent tape faces data rows bgbase lx ly lw lh d2)
+        ^:mut ^I64 planes (i64 1) ^:mut ^I64 rest (i64 0)]
+    (if (and (>= p1 (i64 0)) (>= p2 (i64 0)))
+      (do (if (> a2 a1)
+            (set planes (quot (+ (- p2 p1) (- (- a2 a1) (i64 1))) (- a2 a1)))
+            (set planes (quot (+ p2 (- a2 (i64 1))) a2)))
+          (if (< planes (i64 1)) (set planes (i64 1)))
+          (set rest (- p1 (* planes a1)))
+          (if (< rest (i64 0)) (set rest (i64 0)))))
+    (if (> planes (i64 1000000)) (set planes (i64 1000000)))
+    (if (> rest (i64 2000000000)) (set rest (i64 2000000000)))
+    (cells-push out (+ (i32 planes) extra)) (cells-push out (i32 rest)))
+  (return 0))
+
+(defn ^:pub ^I32 ix-flat [^I32 planes ^:mut ^Cells out]
+  (comment "A cost of `planes` planes and no constant.")
+  (cells-drop out 0) (cells-push out planes) (cells-push out 0)
+  (return 0))
+
+;; MEASURING COSTS A WALK OF THE TAPE, and a backdrop's tape is the page so
+;; far, so measuring every island is quadratic in a page of them. Most need
+;; no measurement: a bound from above -- three planes for a group or mask,
+;; two for a clip or placed picture, a pattern's 4,096-cell ceiling for a
+;; pattern, nested pictures walked -- that already fits at the target says
+;; the target fits, and only an island that bound cannot clear is measured.
+(defn ^I32 ix-planes-above [^I32 op]
+  (if (or (== op 7) (or (== op 21) (== op 41))) (return 3))
+  (if (or (or (== op 4) (== op 12)) (or (== op 3) (or (== op 6) (== op 32)))) (return 2))
+  (if (== op 31) (return 4097))
+  (return 0))
+
+(declarefn ix-bound-nested)
+(defn ^I32 ix-bound-picture [^Cells data ^Cells rows ^I32 id ^I32 depth]
+  (if (or (< id 0) (>= (+ (* id 13) 12) (cells-len rows))) (return 0))
+  (let [^I32 kind (cells-at rows (+ (* id 13) 6))]
+    (if (and (!= kind 4) (!= kind 5)) (return 0))
+    (let [^I32 from (cells-at rows (* id 13)) ^I32 end (+ from (cells-at rows (+ (* id 13) 1)))]
+      (if (or (< from 0) (> end (cells-len data))) (return 0))
+      (return (ix-bound-nested data rows from end (+ depth 1))))))
+
+(defn ^I32 ix-bound-nested [^Cells data ^Cells rows ^I32 from ^I32 end ^I32 depth]
+  (comment "Rust holds one mutable borrow per `Cells` argument, so a picture's")
+  (comment "tape, which lives in `data`, has this copy of the walk.")
+  (if (> depth 8) (return 1000000))
+  (let [^:mut ^I32 p from ^:mut ^I32 n 0]
+    (while (and (< p end) (< n 1000000))
+      (let [^I32 op (dl-op data p)]
+        (set n (+ n (ix-planes-above op)))
+        (if (or (== op 3) (== op 21))
+          (let [^I32 id (dl-arg data p 0)]
+            (set n (+ n (ix-bound-picture data rows id depth)))))
+        (set p (dl-next data p))))
+    (return n)))
+
+(defn ^:pub ^I32 ix-bound [^Cells tape ^Cells data ^Cells rows]
+  (comment "Planes drawing `tape` can allocate, from above (one for its own).")
+  (let [^:mut ^I32 p 0 ^:mut ^I32 n 1]
+    (while (and (< p (cells-len tape)) (< n 1000000))
+      (let [^I32 op (dl-op tape p)]
+        (set n (+ n (ix-planes-above op)))
+        (if (or (== op 3) (== op 21))
+          (let [^I32 id (dl-arg tape p 0)]
+            (set n (+ n (ix-bound-picture data rows id 0)))))
+        (set p (dl-next tape p))))
+    (return n)))
+
+(defn ^:pub ^I32 ix-cost-at [^Cells budget ^I32 target ^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                             ^I32 lx ^I32 ly ^I32 lw ^I32 lh ^I32 extra ^:mut ^Cells out]
+  (comment "`ix-cost`, skipped when the bound from above already fits at")
+  (comment "`target` with the reserve kept: then the bound is the cost.")
+  (ix-flat (+ (ix-bound tape data rows) extra) out)
+  (if (== (ix-fits budget (ix-extent lw target) (ix-extent lh target) out 1) 1) (return 0))
+  (return (ix-cost tape faces data rows bgbase lx ly lw lh extra out)))

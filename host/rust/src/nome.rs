@@ -907,6 +907,13 @@ fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
             }
             vec![(sk::sk_raster_dpi(), dpi)]
         }
+        "filter-dpi" => {
+            let dpi: i32 = value.parse().unwrap_or(0);
+            if sk::sk_holds(sk::sk_filter_dpi(), dpi) != 1 {
+                return bad("filter DPI", "an integer from 1 through 2400");
+            }
+            vec![(sk::sk_filter_dpi(), dpi)]
+        }
         "font-sources" => {
             let mode=crate::nome::bundledfonts::bf_mode(value.as_bytes());
             if mode<0 { bad("font-sources setting", "bundled, bundled+system, system+bundled"); }
@@ -948,7 +955,7 @@ fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
         _ => panic!("`{}` is not a setting nome has. It has: conformance, pdf-ua, \
                      duplex, imposition, extensions, prince-compat, n-up, font-sources, forms, \
                      encryption, user-password, owner-password, permissions, factur-x, \
-                     object-streams, output-format, raster-dpi, svg-text.", name),
+                     object-streams, output-format, raster-dpi, filter-dpi, svg-text.", name),
     }
 }
 

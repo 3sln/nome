@@ -8,6 +8,7 @@ import (
 	"nome/displaylist"
 	"nome/filtermath"
 	"nome/filterraster"
+	"nome/island"
 	"nome/pdfwrite"
 	"nome/png"
 	"nome/port"
@@ -435,14 +436,19 @@ func soEncodePng(pixels *port.Cells, out *port.Cells) int32 {
 	return 0
 }
 
-func soIsland(tape *port.Cells, at int32, next int32, from int32, end int32, strokeAt int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, alpha int32, blend int32, out *port.Cells, budget *port.Cells) int32 {
+func soIsland(tape *port.Cells, at int32, next int32, from int32, end int32, strokeAt int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, alpha int32, blend int32, out *port.Cells, budget *port.Cells, target int32) int32 {
 	// THE RASTER ISLAND: one command SVG cannot express (a mesh
-	// shading), rendered alone by `rdl-render` at 192 dpi over its
-	// path's bounds in the current user space and placed as an image.
-	// A pixel there is 512 path units, so the image's size is exact.
+	// shading), rendered alone by `rdl-render` over its path's bounds in
+	// the current user space and placed as an image. D1681: at the
+	// island dpi (`filter-dpi`, `nome.island`), stepped down toward the
+	// 192 dpi it had before when the limits ask. An island pixel is a
+	// whole number `u` of path units (98304/dpi, rounded), so the image
+	// is placed exactly; it is drawn at 192 dpi under a 512/u scale.
 	var path *port.Cells = port.NewCells()
 	var bounds *port.Cells = port.NewCells()
+	var cost *port.Cells = port.NewCells()
 	var pad int32 = 0
+	island.IxFlat(1, cost)
 	port.CellsAppend(path, tape, from, end-from)
 	if strokeAt >= 0 {
 		pad = vectorpath.VpStrokePad(port.CellsAt(tape, strokeAt), port.CellsAt(tape, strokeAt+1), port.CellsAt(tape, strokeAt+2), port.CellsAt(tape, strokeAt+3))
@@ -450,10 +456,14 @@ func soIsland(tape *port.Cells, at int32, next int32, from int32, end int32, str
 	if vectorpath.VpBounds(path, pad, bounds) == 0 {
 		return 0
 	}
-	var x0 int32 = displaylist.DlFloorDiv(port.CellsAt(bounds, 0), 512)
-	var y0 int32 = displaylist.DlFloorDiv(port.CellsAt(bounds, 1), 512)
-	var x1 int32 = displaylist.DlFloorDiv(port.CellsAt(bounds, 2)-1, 512) + 1
-	var y1 int32 = displaylist.DlFloorDiv(port.CellsAt(bounds, 3)-1, 512) + 1
+	var lw int32 = ((port.CellsAt(bounds, 2) - port.CellsAt(bounds, 0)) + 15) / 16
+	var lh int32 = ((port.CellsAt(bounds, 3) - port.CellsAt(bounds, 1)) + 15) / 16
+	var dpi int32 = island.IxDpi(budget, lw, lh, target, 192, cost)
+	var u int32 = vectorpath.VpDiv(int64(98304), int64(dpi))
+	var x0 int32 = displaylist.DlFloorDiv(port.CellsAt(bounds, 0), u)
+	var y0 int32 = displaylist.DlFloorDiv(port.CellsAt(bounds, 1), u)
+	var x1 int32 = displaylist.DlFloorDiv(port.CellsAt(bounds, 2)-1, u) + 1
+	var y1 int32 = displaylist.DlFloorDiv(port.CellsAt(bounds, 3)-1, u) + 1
 	var w int32 = x1 - x0
 	var h int32 = y1 - y0
 	if (w <= 0) || (h <= 0) {
@@ -465,10 +475,11 @@ func soIsland(tape *port.Cells, at int32, next int32, from int32, end int32, str
 	var sub *port.Cells = port.NewCells()
 	var matrix *port.Cells = port.NewCells()
 	var pixels *port.Cells = port.NewCells()
-	port.CellsPush(matrix, 65536)
+	var k int32 = vectorpath.VpDiv(int64(512)*int64(65536), int64(u))
+	port.CellsPush(matrix, k)
 	port.CellsPush(matrix, 0)
 	port.CellsPush(matrix, 0)
-	port.CellsPush(matrix, 65536)
+	port.CellsPush(matrix, k)
 	port.CellsPush(matrix, x0*-512)
 	port.CellsPush(matrix, y0*-512)
 	displaylist.DlPutTransform(sub, matrix)
@@ -478,13 +489,13 @@ func soIsland(tape *port.Cells, at int32, next int32, from int32, end int32, str
 		return -1
 	}
 	svgwords.SwWrite(out, svgwords.SwImageX())
-	soPx(out, x0*512)
+	soPx(out, x0*u)
 	svgwords.SwWrite(out, svgwords.SwCellY())
-	soPx(out, y0*512)
+	soPx(out, y0*u)
 	svgwords.SwWrite(out, svgwords.SwWidth())
-	soPx(out, w*512)
+	soPx(out, w*u)
 	svgwords.SwWrite(out, svgwords.SwHeight2())
-	soPx(out, h*512)
+	soPx(out, h*u)
 	svgwords.SwWrite(out, svgwords.SwPar())
 	svgwords.SwWrite(out, svgwords.SwHrefPng())
 	if soEncodePng(pixels, out) < 0 {
@@ -497,6 +508,7 @@ func soIsland(tape *port.Cells, at int32, next int32, from int32, end int32, str
 }
 
 func soGradient(tape *port.Cells, at int32, next int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, alpha int32, blend int32, st *port.Cells, out *port.Cells, budget *port.Cells) int32 {
+	stV := st.V
 	// `dl-gradient`: rule (2 a stroke), path, then the shading record.
 	var rule int32 = displaylist.DlArg(tape, at, 0)
 	var from int32 = at + 4
@@ -510,7 +522,7 @@ func soGradient(tape *port.Cells, at int32, next int32, faces [][]byte, data *po
 		strokeAt = end + 17 + (count * 3)
 	}
 	if kind == 4 {
-		return soIsland(tape, at, next, from, end, strokeAt, faces, data, rows, bgbase, alpha, blend, out, budget)
+		return soIsland(tape, at, next, from, end, strokeAt, faces, data, rows, bgbase, alpha, blend, out, budget, stV[2])
 	}
 	if count <= 0 {
 		return 0
@@ -2024,7 +2036,7 @@ func SoUnimap(uni *port.Cells, unimap *port.Cells) int32 {
 	return 0
 }
 
-func SoPage(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, bw int32, bh int32, annots *port.Cells, linkdata *port.Cells, unimap *port.Cells, page int32, textSetting int32, out *port.Cells, budget *port.Cells) int32 {
+func SoPage(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, bw int32, bh int32, annots *port.Cells, linkdata *port.Cells, unimap *port.Cells, page int32, textSetting int32, out *port.Cells, budget *port.Cells, islandDpi int32) int32 {
 	// One page as a whole SVG document APPENDED to `out`. `tape` is
 	// already in page-box coordinates; `bw` and `bh` are the box in
 	// layout units; `text-setting` is 0 for `<text>`, 1 for outlines;
@@ -2042,6 +2054,7 @@ func SoPage(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells
 	var n int32 = port.CellsLen(tape)
 	port.CellsPush(st, 1)
 	port.CellsPush(st, textSetting)
+	port.CellsPush(st, islandDpi)
 	SoTable(imgs, 16)
 	SoTable(glyphs, 64)
 	SoTable(chars, 64)

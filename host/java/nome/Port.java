@@ -828,6 +828,7 @@ final class Port {
             case 10: return "RASTER_DPI";
             case 11: return "SVG_TEXT";
             case 12: return "PRINCE_COMPAT";
+            case 13: return "FILTER_DPI";
             default: return "UNKNOWN";
         }
     }
@@ -836,6 +837,7 @@ final class Port {
         switch (kind) {
             case 5: return 1;
             case 10: return 96;
+            case 13: return 300;
             default: return 0;
         }
     }

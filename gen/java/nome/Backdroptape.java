@@ -105,7 +105,7 @@ final class Backdroptape {
         }
         return 0;
     }
-    public static int btCapture(Port.Cells prefix, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int x, int y, int w, int h, Port.Cells pixels, Port.Cells budget) {
+    public static int btCapture(Port.Cells prefix, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int x, int y, int w, int h, Port.Cells pixels, Port.Cells budget) {
         Port.Cells stack = Port.newCells();
         Port.Cells matrix = Port.newCells();
         Port.Cells inverse = Port.newCells();
@@ -143,7 +143,7 @@ final class Backdroptape {
             i -= 1;
         }
         Displaylist.dlPutUntransform(commands);
-        return Rasterdl.rdlRender(commands, faces, data, rows, bgbase, 96, w, h, x, y, pixels, budget);
+        return Rasterdl.rdlRender(commands, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget);
     }
     public static int btIsolating(Port.Cells prefix, int at) {
         int op = Displaylist.dlOp(prefix, at);

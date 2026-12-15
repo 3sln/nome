@@ -17,6 +17,15 @@ chosen so a shape's antialiased outline passes and a wrong fill, a missing
 element or a shifted shape does not (docs/conformance.md has the
 calibration). A case may not carry its own bound.
 
+FILTER ISLANDS AT THE COMPARISON'S RESOLUTION (D1681). The PDF is rasterised
+at 96 dpi, so the gate sets `filter-dpi=96`, the rule nome's own PNG output
+follows (islands sampled at `raster-dpi`): a 300 dpi island resampled onto a
+96 dpi grid adds a partial ring along its boundary that neither renderer's
+96 dpi pixels have (20 filter cases past the tolerance at the 300 default,
+docs/research/data/d1681/resvg-at-300dpi.txt; in feComposite operator=in, the
+one inspected, all 644 differing pixels are on that ring). The default
+resolution is held by `bb engine`'s island-dpi rows.
+
 THE RATCHET is WPT's: an expected pass that does not match is RED, an expected
 failure (with its reason) that does is reported as NEW PASS, a render error,
 a host disagreement, a bad pin or a missing file is RED whatever the row says.
@@ -37,6 +46,7 @@ ROOT = REPO / 'test/resvg'
 HOSTS = ('go', 'rust', 'java', 'csharp')
 BASE = 'https://resvg.invalid/'
 ref = runpy.run_path(str(Path(__file__).with_name('reftest')), run_name='resvg_reftest_api')
+ISLAND_ENV = dict(os.environ, NOME_SETTING_FILTER_DPI='96')
 run, edn, ppm = ref['run'], ref['edn'], ref['ppm']
 
 
@@ -204,7 +214,7 @@ def main():
             hashes = {}
             for host in HOSTS:
                 binary = drivers / ('render-java' if host == 'java' else 'driver-' + host)
-                stream = run([binary, '--stage=render', '--base=' + BASE, '--root=' + str(ROOT), source])
+                stream = run([binary, '--stage=render', '--base=' + BASE, '--root=' + str(ROOT), source], env=ISLAND_ENV)
                 cells = stream.split(); data = bytes(map(int, cells[1:]))
                 assert cells and int(cells[0]) == len(data) and data.startswith(b'%PDF-'), ('Malformed PDF', host, svg)
                 hashes[host] = hashlib.sha256(data).hexdigest()

@@ -1,0 +1,97 @@
+;; D1681: the island dpi steps down, by tenths and to its floor, only when the
+;; island does not fit; the dpi it answers fits, and the step above it did not.
+(ns nome.islandtest
+ (:require [nome.lang :refer [I32 I64 Cells Blobs new-cells new-blobs i32 i64]]
+  [nome.test :refer [deftest assert-eq]]
+  [nome.limits :refer [lk-bound lk-pixels-total lk-budget-set]]
+  [nome.island :refer [ix-dpi ix-extent ix-fits ix-floor ix-step ix-reserve ix-least ix-cost ix-flat ix-bound]]
+  [nome.displaylist :refer [dl-put-group dl-put-ungroup dl-put-clip dl-put-unclip dl-put-fill]]
+  [nome.port :refer [cells-push cells-len cells-at]]
+  [kin.lang :refer [let if quot * + - > < == return defn while set and comment do]]))
+
+(defn ^I32 ixt-below [^I32 a ^I32 b]
+  (comment "1 when a < b.")
+  (if (< a b) (return 1))
+  (return 0))
+
+(defn ^I32 ixt-fits-at [^Cells budget ^I32 lw ^I32 lh ^I32 dpi ^Cells cost]
+  (return (ix-fits budget (ix-extent lw dpi) (ix-extent lh dpi) cost (ix-reserve dpi 96))))
+
+(deftest test-island-dpi-keeps-the-target-when-it-fits
+  (let [^Cells budget (new-cells) ^Cells cost (new-cells)]
+    (ix-flat 3 cost)
+    (comment "A 100 x 50 CSS px island at 300 dpi: 314 x 158 pixels.")
+    (assert-eq (ix-extent 6400 300) 314 "100 px at 300 dpi, rounded up plus the unaligned pixel")
+    (assert-eq (ix-dpi budget 6400 3200 300 96 cost) 300 "nothing to step down for")
+    (assert-eq (ix-dpi budget 6400 3200 72 96 cost) 72 "a target below 96 is its own floor")))
+
+(deftest test-island-dpi-steps-down-to-what-is-left-of-the-total
+  (let [^Cells budget (new-cells) ^Cells cost (new-cells) ^I32 total (lk-bound (lk-pixels-total))
+        ^I32 lw (* 1000 64) ^I32 lh (* 1000 64)]
+    (ix-flat 3 cost)
+    (comment "Leave room for a 1000 x 1000 CSS px island charged three times at")
+    (comment "150 dpi: its 300 dpi size does not fit, and above 96 dpi it keeps")
+    (comment "half of the total in reserve, so the answer is coarser still.")
+    (let [^I64 at150 (* (i64 (ix-extent lw 150)) (i64 (ix-extent lh 150)))]
+      (lk-budget-set budget 2 (- (i64 total) (* at150 (i64 3))))
+      (let [^I32 dpi (ix-dpi budget lw lh 300 96 cost)]
+        (assert-eq (ixt-fits-at budget lw lh 300 cost) 0 "the target does not fit")
+        (assert-eq (ixt-fits-at budget lw lh dpi cost) 1 "the answer fits")
+        (assert-eq (ixt-below 150 dpi) 0 "and is no finer than the room left")
+        (assert-eq (ixt-below dpi 96) 0 "and, with that much room, not below 96")
+        (comment "Deterministic: the answer is a tenths step of the target, and")
+        (comment "the step before it did not fit.")
+        (let [^:mut ^I32 d 300 ^:mut ^I32 prev 300]
+          (while (> d dpi) (do (set prev d) (set d (ix-step d (ix-floor 300) 96))))
+          (assert-eq d dpi "reached by tenths from the target")
+          (assert-eq (ixt-fits-at budget lw lh prev cost) 0 "the step above it did not fit"))))))
+
+(deftest test-island-dpi-never-goes-below-its-floor
+  (let [^Cells budget (new-cells) ^Cells cost (new-cells) ^I32 total (lk-bound (lk-pixels-total))]
+    (ix-flat 1 cost)
+    (lk-budget-set budget 2 (i64 total))
+    (comment "Nothing is left: down to the floor, where the limit then breaches")
+    (comment "as it did before D1681.")
+    (assert-eq (ix-dpi budget 6400 6400 300 96 cost) (ix-least) "the floor")
+    (assert-eq (ix-floor 12) 12 "a lower target is its own floor")
+    (assert-eq (ix-step 30 24 96) 27 "nine tenths")
+    (assert-eq (ix-step 26 24 96) 24 "a step lands on the floor, not past it")
+    (assert-eq (ix-step 100 24 96) 96 "nor past the old resolution")))
+
+(deftest test-island-keeps-a-reserve-only-above-its-old-resolution
+  (let [^Cells budget (new-cells) ^Cells cost (new-cells) ^I32 total (lk-bound (lk-pixels-total))]
+    (ix-flat 1 cost)
+    (comment "Room for one 1000 x 1000 plane past half the total: it fits when")
+    (comment "the island may take it all (at or below 96 dpi) and not when the")
+    (comment "second half is reserved; spent below half, the first half's last")
+    (comment "plane fits and a row more does not.")
+    (lk-budget-set budget 2 (- (i64 total) (i64 1000000)))
+    (assert-eq (ix-fits budget 1000 1000 cost 0) 1 "all of what is left")
+    (assert-eq (ix-fits budget 1000 1000 cost 1) 0 "not the reserved half")
+    (lk-budget-set budget 2 (- (quot (i64 total) (i64 2)) (i64 1000000)))
+    (assert-eq (ix-fits budget 1000 1000 cost 1) 1 "the first half's last plane")
+    (assert-eq (ix-fits budget 1001 1000 cost 1) 0 "and not a row more")
+    (assert-eq (ix-reserve 300 96) 1 "300 dpi keeps the reserve")
+    (assert-eq (ix-reserve 96 96) 0 "96 dpi does not")))
+
+(deftest test-island-cost-is-measured
+  (let [^Cells plain (new-cells) ^Cells nested (new-cells) ^Cells path (new-cells)
+        ^Cells a (new-cells) ^Cells b (new-cells) ^Blobs faces (new-blobs)]
+    (comment "One contour of four points, as `fc-shadow` writes a rectangle.")
+    (cells-push path 1) (cells-push path 4)
+    (cells-push path 0) (cells-push path 0) (cells-push path 640) (cells-push path 0)
+    (cells-push path 640) (cells-push path 640) (cells-push path 0) (cells-push path 640)
+    (dl-put-fill plain 0 0 -16777216 path)
+    (dl-put-group nested 128) (dl-put-clip nested 0 path) (dl-put-fill nested 0 0 -16777216 path)
+    (dl-put-unclip nested) (dl-put-ungroup nested)
+    (ix-cost plain faces (new-cells) (new-cells) 0 0 0 6400 6400 0 a)
+    (ix-cost nested faces (new-cells) (new-cells) 0 0 0 6400 6400 0 b)
+    (comment "A fill is drawn into the island's one plane; a group and a clip")
+    (comment "allocate planes of the island's size of their own.")
+    (assert-eq (ixt-below 0 (cells-at a 0)) 1 "a plain fill costs a plane")
+    (assert-eq (ixt-below (cells-at a 0) (cells-at b 0)) 1 "a group around a clip costs more")
+    (comment "The bound that spares most islands the measurement is from above.")
+    (assert-eq (ixt-below (ix-bound nested (new-cells) (new-cells)) (cells-at b 0)) 0 "the bound is not below the cost")
+    (assert-eq (ixt-below (ix-bound plain (new-cells) (new-cells)) (cells-at a 0)) 0 "nor for a plain fill")
+    (ix-cost plain faces (new-cells) (new-cells) 0 0 0 6400 6400 2 b)
+    (assert-eq (cells-at b 0) (+ (cells-at a 0) 2) "and the caller's own planes are added")))

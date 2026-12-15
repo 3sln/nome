@@ -22653,12 +22653,13 @@ func main() {
 
 	// B19: SVG filter graphs (Filter Effects 1 §7-§15). A graph that only
 	// floods, offsets, stacks and clips is vector paint; anything else is the
-	// raster island, sampled at 96 dpi here (scale 1), whose samples are
-	// read back and checked against the spec's arithmetic.
+	// raster island, sampled at 96 dpi here (scale 1; `filter-dpi=96` since
+	// D1681 made 300 the default), whose samples are read back and checked
+	// against the spec's arithmetic.
 	{
 		b19raw := func(defs, body string) []byte {
 			page := `<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="200"><defs>` + defs + `</defs>` + body + `</svg>`
-			return mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))
+			return mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("filter-dpi", "96"))).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))
 		}
 		ops := func(s string) string {
 			var out []string
@@ -26762,7 +26763,8 @@ func main() {
     }
 
     if filter == "" || strings.Contains("raster filter: source halo, backdrop and zero", filter) {
-        eng := mustNome(nomeapi.New(nomeapi.NewConfig()))
+        // D1681: these rows read 96 dpi island pixels (one a CSS px).
+        eng := mustNome(nomeapi.New(nomeapi.NewConfig().Setting("filter-dpi", "96")))
         frame := `<!doctype html><style>html,body{margin:0}div{position:absolute}</style>`
         medium := nomeapi.Medium{Inline:40*64, FirstRoom:32*64, NextRoom:32*64}
         render := func(markup string) (*pdfImage, *pdfImage) {
@@ -26796,6 +26798,53 @@ func main() {
         check("raster filter: zero keeps the native path", fmt.Sprint(colour == nil && mask == nil), "true")
         colour, mask = render(`<input type=date value=2026-10-27>`)
         check("raster filter: static form stays vector", fmt.Sprint(colour == nil && mask == nil), "true")
+    }
+
+    // D1681 (B27 RQ1): the island dpi. The 16 x 12 px blur(2px) source above
+    // has a 34 x 30 CSS px island (the box plus four deviations and a pixel a
+    // side) from (3, 3); at d dpi it spans floor(3*d/96) to ceil(37*d/96) and
+    // floor(3*d/96) to ceil(33*d/96) pixels: 34 x 30 at 96, 54 x 48 at 150,
+    // 107 x 95 at the 300 default.
+    if filter == "" || strings.Contains("raster filter: island dpi", filter) {
+        frame := `<!doctype html><style>html,body{margin:0}div{position:absolute}</style>`
+        medium := nomeapi.Medium{Inline:40*64, FirstRoom:32*64, NextRoom:32*64}
+        size := func(cfg *nomeapi.Config) string {
+            _, shape := splitImages(imagesOf(mustNome(mustNome(nomeapi.New(cfg)).Render(frame+`<div style="left:12px;top:12px;width:16px;height:12px;background:red;filter:blur(2px)"></div>`,medium))))
+            if shape == nil { return "none" }
+            dim := func(key string) string {
+                m := regexp.MustCompile(`/` + key + ` (\d+)`).FindStringSubmatch(shape.dict)
+                if m == nil { return "?" }
+                return m[1]
+            }
+            return dim("Width") + "x" + dim("Height")
+        }
+        check("raster filter: island dpi default 300", size(nomeapi.NewConfig()), "107x95")
+        check("raster filter: island dpi 150", size(nomeapi.NewConfig().Setting("filter-dpi", "150")), "54x48")
+        check("raster filter: island dpi 96 is the old grid", size(nomeapi.NewConfig().Setting("filter-dpi", "96")), "34x30")
+        // The deviation is scaled to island pixels: 2 CSS px outside the box's
+        // left edge (CSS x 10, y 18) a 2 px Gaussian leaves about 16% alpha
+        // (Phi(-1)) at either resolution -- column 7 row 15 at 96 dpi, column
+        // floor(10*300/96) - 9 = 22, row floor(18*300/96) - 9 = 47 at 300.
+        halo := func(cfg *nomeapi.Config, x, y, w int) int {
+            _, shape := splitImages(imagesOf(mustNome(mustNome(nomeapi.New(cfg)).Render(frame+`<div style="left:12px;top:12px;width:16px;height:12px;background:red;filter:blur(2px)"></div>`,medium))))
+            if shape == nil || y*w+x >= len(shape.plain) { return -1 }
+            return int(shape.plain[y*w+x])
+        }
+        a96, a300 := halo(nomeapi.NewConfig().Setting("filter-dpi", "96"), 7, 15, 34), halo(nomeapi.NewConfig(), 22, 47, 107)
+        check("raster filter: island dpi scales the deviation", fmt.Sprint(a96 > 20 && a96 < 70 && a300 > 20 && a300 < 70 && a300-a96 < 20 && a96-a300 < 20), "true")
+        // Under a pixels-total of 20,000 the 300 dpi island (about 10,000
+        // pixels a plane, three planes) would take more than the first half;
+        // it steps down by tenths instead of breaching, and stays above 96.
+        small := size(nomeapi.NewConfig().Limit("pixels-total", 20000))
+        var w, h int
+        fmt.Sscanf(small, "%dx%d", &w, &h)
+        check("raster filter: island dpi steps down under pixels-total", fmt.Sprint(w > 34 && w < 107 && h > 30 && h < 95), "true")
+        refused := ""
+        func() {
+            defer func() { if r := recover(); r != nil { refused = fmt.Sprint(r) } }()
+            size(nomeapi.NewConfig().Setting("filter-dpi", "2401"))
+        }()
+        check("raster filter: filter-dpi past 2400 is refused", fmt.Sprint(strings.Contains(refused, "an integer from 1 through 2400")), "true")
     }
 
     // D1186: Filter Effects1 6.1/13.1. Expectations are independent

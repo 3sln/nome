@@ -24,14 +24,14 @@ final class Filtergraph {
         }
         return lo;
     }
-    public static int fqDpi(Port.Cells ctm) {
-        // 96 dpi times the CTM's area scale, rounded; 1 to 2400.
+    public static int fqDpiAt(Port.Cells ctm, int base) {
+        // `base` dpi times the CTM's area scale, rounded; 1 to 2400.
         long det = (((long) Port.cellsAt(ctm, 0)) * ((long) Port.cellsAt(ctm, 3))) - (((long) Port.cellsAt(ctm, 1)) * ((long) Port.cellsAt(ctm, 2)));
         if (det < ((long) 0)) {
             det = ((long) 0) - det;
         }
         long s = fqIsqrt(det);
-        long dpi = ((s * ((long) 96)) + ((long) 32768)) / ((long) 65536);
+        long dpi = ((s * ((long) base)) + ((long) 32768)) / ((long) 65536);
         if (dpi < ((long) 1)) {
             dpi = (long) 1;
         }
@@ -39,6 +39,10 @@ final class Filtergraph {
             dpi = (long) 2400;
         }
         return (int) dpi;
+    }
+    public static int fqDpi(Port.Cells ctm) {
+        // 96 dpi times the CTM's area scale, rounded; 1 to 2400.
+        return fqDpiAt(ctm, 96);
     }
     public static int fqFloor(int v, int dpi) {
         // A 1/1024 px coordinate to the pixel at or below it.
@@ -49,6 +53,16 @@ final class Filtergraph {
             q -= (long) 1;
         }
         return (int) q;
+    }
+    public static int fqLuFloor(int v) {
+        // A 1/1024 px coordinate to the layout unit at or below it.
+        if (v < 0) {
+            return 0 - (((0 - v) + 15) / 16);
+        }
+        return v / 16;
+    }
+    public static int fqLuCeil(int v) {
+        return 0 - fqLuFloor(0 - v);
     }
     public static int fqCeil(int v, int dpi) {
         return 0 - fqFloor(0 - v, dpi);
@@ -1404,7 +1418,7 @@ final class Filtergraph {
         }
         return v;
     }
-    public static int fqRun(Port.Cells source, Port.Cells g, int at, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, Port.Cells ctm, Port.Cells canvas, Port.Cells prefix, Port.Cells pixels, Port.Cells geometry, Port.Cells budget) {
+    public static int fqRun(Port.Cells source, Port.Cells g, int at, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, Port.Cells ctm, Port.Cells canvas, Port.Cells prefix, Port.Cells pixels, Port.Cells geometry, Port.Cells budget, int target) {
         // 1 with the result in `pixels` (a surface) and `geometry` its grid
         // (left top w h in pixels, then dpi), 0 when nothing is drawn, -1 refused.
         // `prefix`: the paint before the filtered element in its tape (D1409).
@@ -1421,7 +1435,9 @@ final class Filtergraph {
         int fill = Port.cellsAt(g, at + 5);
         int stroke = Port.cellsAt(g, at + 6);
         int count = Port.cellsAt(g, at + 7);
-        int dpi = fqDpi(ctm);
+        int dpi = fqDpiAt(ctm, target);
+        int before = fqDpi(ctm);
+        Port.Cells cost = Port.newCells();
         int left = 0;
         int top = 0;
         int right = 0;
@@ -1448,6 +1464,13 @@ final class Filtergraph {
                 return 0;
             }
         }
+        // D1681: what the island costs a plane, measured (`nome.island`):
+        // the source's own planes, and two for each primitive and paint.
+        if (dpi > before) {
+            Island.ixCostAt(budget, fqDpiAt(ctm, target), source, faces, data, rows, bgbase, fqLuFloor(fx), fqLuFloor(fy), fqLuCeil(fw), fqLuCeil(fh), 2 + (count * 2), cost);
+        } else {
+            Island.ixFlat(2 + (count * 2), cost);
+        }
         while (fits == 0) {
             left = fqFloor(fx, dpi);
             top = fqFloor(fy, dpi);
@@ -1456,7 +1479,9 @@ final class Filtergraph {
             if (dpi < 12) {
                 return -1;
             }
-            if ((dpi <= 1) || ((((right - left) <= 32768) && ((bottom - top) <= 32768)) && ((((long) (right - left)) * ((long) (bottom - top))) <= ((long) fqMaxPixels())))) {
+            // D1681: the island must also fit the limits (`nome.island`):
+            // above 96 dpi of this space with half of what is left in reserve.
+            if ((dpi <= 1) || ((((right - left) <= 32768) && ((bottom - top) <= 32768)) && (((((long) (right - left)) * ((long) (bottom - top))) <= ((long) fqMaxPixels())) && (Island.ixFits(budget, right - left, bottom - top, cost, Island.ixReserve(dpi, before)) == 1)))) {
                 fits = 1;
             } else {
                 dpi = (dpi * 9) / 10;

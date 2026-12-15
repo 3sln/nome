@@ -1,0 +1,11 @@
+D1681 inventory (remote run 49485322263, base 7a33a5d66, 1,833 inputs, four hosts agree):
+1,832 byte-identical; 1 changed: test/svgout/filters.html (B19 SVG filter graphs).
+  pages 4 -> 4; pdftotext identical; 5 island image XObjects (+5 soft masks),
+  108x108 -> 339x339, 120x120 -> 376x376 (twice), 108x108 -> 338x338, 150x150 -> 469x469:
+  3.13-3.14 = 300/96 plus edge rounding; file 98,777 -> 687,846 bytes (7.0x).
+  At 150 dpi (pdftoppm): page 1 identical, pages 2-4 differ only inside the island
+  regions (9,081 / 4,584 / 3,009 px); the drop-shadowed rounded rect's own edge is
+  sampled at 300 dpi instead of 96 (no 96 dpi stair under the 150 dpi raster).
+No other tracked input reaches a raster island at the 300 default (the other inputs
+that name blur or backdrop-filter do so in prose, or lower to vector paint).
+filter-dpi=96 writes main's bytes: the 240-card filter bench is byte-identical to main.

@@ -164,6 +164,7 @@ for row in "extensions EXTENSIONS 1 0 7 -1" \
            "forms FORMS 1 0 2 -1" \
            "output-format OUTPUT_FORMAT 2 0 3 -1" \
            "raster-dpi RASTER_DPI 192 96 2401 0" \
+           "filter-dpi FILTER_DPI 150 300 2401 0" \
            "svg-text SVG_TEXT 1 0 2 -1" \
            "prince-compat PRINCE_COMPAT 1 0 2 -1"; do
   set -- $row
@@ -203,7 +204,7 @@ done
 # whose part and level DIFFER was in the list -- and 1a is part 1, level 2.
 run_all "spellings"
 agree "an embedder's spelling is the owning module's number" \
-  "PDF/A-1a=0,1,2,0,0,1,0,0,0,0,96,0,0 PDF/A-2a=0,2,2,0,0,1,0,0,0,0,96,0,0 PDF/A-3u=0,3,1,0,0,1,0,0,0,0,96,0,0"
+  "PDF/A-1a=0,1,2,0,0,1,0,0,0,0,96,0,0,300 PDF/A-2a=0,2,2,0,0,1,0,0,0,0,96,0,0,300 PDF/A-3u=0,3,1,0,0,1,0,0,0,0,96,0,0,300"
 
 # AND WHAT AN EMBEDDER SAID, READ THE WAY KIN READS IT -- which is the whole of
 # P7.7's second leaf. `sk-claim` goes through the port, so an engine's call must
@@ -225,9 +226,9 @@ agree "an unknown duplex value is refused" "is not a duplex setting nome knows"
 run_all "bad-spelling-forms=fillable"
 agree "an unknown forms value is refused" "is not a forms setting nome knows"
 run_all "spellings"
-agree "forms spellings are acroform's values" "static=0,0,0,0,0,1,0,0,0,0,96,0,0 interactive=0,0,0,0,0,1,0,0,1,0,96,0,0"
-agree "PNG and SVG output, DPI and SVG text are installed independently" "png=0,0,0,0,0,1,0,0,0,1,96,0,0 svg=0,0,0,0,0,1,0,0,0,2,96,0,0 192=0,0,0,0,0,1,0,0,0,0,192,0,0 outline=0,0,0,0,0,1,0,0,0,0,96,1,0"
-agree "prince-compat is its own kind and does not write extensions (B26)" "outline=0,0,0,0,0,1,0,0,0,0,96,1,0 on=0,0,0,0,0,1,0,0,0,0,96,0,1"
+agree "forms spellings are acroform's values" "static=0,0,0,0,0,1,0,0,0,0,96,0,0,300 interactive=0,0,0,0,0,1,0,0,1,0,96,0,0,300"
+agree "PNG and SVG output, raster and filter DPI (D1681) and SVG text are installed independently" "png=0,0,0,0,0,1,0,0,0,1,96,0,0,300 svg=0,0,0,0,0,1,0,0,0,2,96,0,0,300 192=0,0,0,0,0,1,0,0,0,0,192,0,0,300 150=0,0,0,0,0,1,0,0,0,0,96,0,0,150 outline=0,0,0,0,0,1,0,0,0,0,96,1,0,300"
+agree "prince-compat is its own kind and does not write extensions (B26)" "outline=0,0,0,0,0,1,0,0,0,0,96,1,0,300 on=0,0,0,0,0,1,0,0,0,0,96,0,1,300"
 run_all "bad-spelling-prince-compat=yes"
 agree "an unknown prince-compat value is refused" "is not a prince-compat setting nome knows"
 run_all "bad-spelling-output-format=jpeg"
@@ -236,6 +237,8 @@ run_all "bad-spelling-raster-dpi=0"
 agree "zero raster DPI is refused" "an integer from 1 through 2400"
 run_all "bad-spelling-raster-dpi=1.5"
 agree "fractional raster DPI is refused" "an integer from 1 through 2400"
+run_all "bad-spelling-filter-dpi=0"
+agree "zero filter DPI is refused" "an integer from 1 through 2400"
 run_all "bad-spelling-n-up=65"
 agree "n-up beyond the grid is refused" "one side of a sheet"
 run_all "bad-spelling-paper=a4"
@@ -327,4 +330,4 @@ agree "an unknown AFRelationship is refused" "attachment-relationship"
 [ "$fails" -eq 0 ] || exit 1
 python3 kin/scripts/settings-proof
 echo "  ok   every setting is wired, configurable, defaulted and named alike"
-echo "    13 setting kinds, including B26's prince-compat, B2 source priorities, D1294 fillable forms and the P6 sheeting/profile/extension items, and D1300's six job settings and attachments"
+echo "    14 setting kinds, including D1681's filter-dpi, B26's prince-compat, B2 source priorities, D1294 fillable forms and the P6 sheeting/profile/extension items, and D1300's six job settings and attachments"

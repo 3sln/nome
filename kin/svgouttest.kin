@@ -34,7 +34,7 @@
 
 (defn ^I32 svt-page [^Cells tape ^:mut ^Cells out]
   (return (so-page tape (new-blobs) (new-cells) (new-cells) 0 640 320 (new-cells) (new-cells) (new-cells)
-                   0 0 out (new-cells))))
+                   0 0 out (new-cells) 192)))
 
 (deftest test-svg-output-is-a-setting-value
   (assert-eq (sk-holds 9 2) 1 "output-format 2 is SVG")

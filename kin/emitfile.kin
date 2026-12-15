@@ -3,7 +3,7 @@
 ;; Codecs, URL parsing, resource ordering and the whole PDF sequence are kin's.
 (ns nome.emitfile
   (:require [nome.sheetplan :refer [ip-check]]
-            [nome.settings :refer [sk-of sk-mode sk-up sk-forms-on sk-output-format sk-raster-dpi sk-svg-text]]
+            [nome.settings :refer [sk-of sk-mode sk-up sk-forms-on sk-output-format sk-raster-dpi sk-svg-text sk-filter-dpi]]
             [nome.pdfjob :refer [jb-option jb-sheet-of]]
             [nome.formfield :refer [fd-build]]
             [nome.acroform :refer [af-widgets af-w af-w-set afw-page afw-x afw-y afw-w afw-h afw-el afw-row af-margin]]
@@ -876,7 +876,7 @@
           (ep-tagged-page-tape steps placed windows frags colours borders radii texts runs paintimages
                                lattice page mode (new-cells) (new-cells) tape paintindex geo tags)
           (set svg (ep-lower-page tape radii paintimages geo prog page pidbase bgbase faces
-                                  svgprepared svg rows data limit-budget))
+                                  svgprepared svg rows data limit-budget dpi))
           (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
           (cells-push matrix 65536) (cells-push matrix (* left 16)) (cells-push matrix (* top 16))
           (dl-put-transform shifted matrix) (ep-copy tape shifted) (dl-put-untransform shifted)
@@ -923,11 +923,11 @@
           (ep-tagged-page-tape steps placed windows frags colours borders radii texts runs paintimages
                                lattice page mode (new-cells) (new-cells) tape paintindex geo tags)
           (set svg (ep-lower-page tape radii paintimages geo prog page pidbase bgbase faces
-                                  svgprepared svg rows data limit-budget))
+                                  svgprepared svg rows data limit-budget (sk-of (sk-filter-dpi))))
           (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
           (cells-push matrix 65536) (cells-push matrix (* left 16)) (cells-push matrix (* top 16))
           (dl-put-transform shifted matrix) (ep-copy tape shifted) (dl-put-untransform shifted)
-          (if (< (so-page shifted faces data rows bgbase bw bh annots linkdata unimap page text-setting out limit-budget) 0)
+          (if (< (so-page shifted faces data rows bgbase bw bh annots linkdata unimap page text-setting out limit-budget (sk-of (sk-filter-dpi))) 0)
             (panic "SVG output failed for this page"))
           (set page (+ page 1))))))
   (return (cells-len out)))

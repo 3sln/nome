@@ -15,10 +15,12 @@ func BuSigma(radius int32) int32 {
 	return radius / 2
 }
 
-func buSumSquares(r int32) int32 {
+func buSumSquares(r int32) int64 {
 	// `1*1 + 2*2 + ... + r*r`, which is r(r+1)(2r+1)/6 and is the
-	// second moment of a box's whole pixels about its centre.
-	return ((r * (r + 1)) * ((2 * r) + 1)) / 6
+	// second moment of a box's whole pixels about its centre. In 64
+	// bits (D1681): the product passes 2^31 at r = 1024, a deviation of
+	// about a thousand pixels, which a print-resolution island reaches.
+	return ((int64(r) * int64(r+1)) * int64((2*r)+1)) / int64(6)
 }
 
 func BuTaps(out *port.Cells, sigma int32) int32 {
@@ -53,7 +55,7 @@ func BuTaps(out *port.Cells, sigma int32) int32 {
 	// pixel: any smaller and the two end taps would have to
 	// weigh more than the pixels they sit beside.
 	for r < 4096 {
-		var s int64 = int64(buSumSquares(r))
+		var s int64 = buSumSquares(r)
 		var wide int64 = int64((2 * r) + 1)
 		var edge int64 = int64((r + 1) * (r + 1))
 		var num int64 = (q * wide) - (int64(24576) * s)

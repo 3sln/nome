@@ -56,7 +56,7 @@ func svtSquare(ring *port.Cells) int32 {
 }
 
 func svtPage(tape *port.Cells, out *port.Cells) int32 {
-	return svgout.SoPage(tape, [][]byte{}, port.NewCells(), port.NewCells(), 0, 640, 320, port.NewCells(), port.NewCells(), port.NewCells(), 0, 0, out, port.NewCells())
+	return svgout.SoPage(tape, [][]byte{}, port.NewCells(), port.NewCells(), 0, 640, 320, port.NewCells(), port.NewCells(), port.NewCells(), 0, 0, out, port.NewCells(), 192)
 }
 
 func TestSvgOutputIsASettingValue(t *testing.T) {

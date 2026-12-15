@@ -1,8 +1,9 @@
 ;; B19: a resolved SVG filter graph (`nome.svgfilter`) evaluated on a raster
 ;; island, the D1343 surface CSS blur already uses.
 ;;
-;; THE GRID. The filter region of the element's user space is sampled at 96
-;; dpi of the space the island is placed in, times the element's transform
+;; THE GRID. The filter region of the element's user space is sampled at the
+;; island dpi (`filter-dpi`, 300 by default; PNG output's `raster-dpi`; D1681)
+;; of the space the island is placed in, times the element's transform
 ;; scale (`fq-dpi`: the square root of the CTM's determinant, so a 1.5x SVG
 ;; viewBox is sampled at 144 dpi), at most 2400 dpi and 4,194,304 pixels; past
 ;; that the dpi steps down by tenths. Every primitive writes the same grid, so
@@ -29,6 +30,7 @@
            [nome.svggeom :refer [vg-sin vg-cos]]
            [nome.pow :refer [po-pow]]
            [nome.rasterdl :refer [rdl-render]]
+           [nome.island :refer [ix-fits ix-reserve ix-cost-at ix-flat]]
            [nome.limits :refer [lk-charge-pixels]]
            [nome.surface :refer [su-mul su-unpremul]]
            [nome.blur :refer [bu-blur-axes]]
@@ -50,21 +52,33 @@
         (if (<= (* mid mid) v) (set lo mid) (set hi (- mid (i64 1))))))
     (return lo)))
 
-(defn ^:pub ^I32 fq-dpi [^Cells ctm]
-  (comment "96 dpi times the CTM's area scale, rounded; 1 to 2400.")
+(defn ^:pub ^I32 fq-dpi-at [^Cells ctm ^I32 base]
+  (comment "`base` dpi times the CTM's area scale, rounded; 1 to 2400.")
   (let [^:mut ^I64 det (- (* (i64 (cells-at ctm 0)) (i64 (cells-at ctm 3)))
                           (* (i64 (cells-at ctm 1)) (i64 (cells-at ctm 2))))]
     (if (< det (i64 0)) (set det (- (i64 0) det)))
-    (let [^I64 s (fq-isqrt det) ^:mut ^I64 dpi (quot (+ (* s (i64 96)) (i64 32768)) (i64 65536))]
+    (let [^I64 s (fq-isqrt det) ^:mut ^I64 dpi (quot (+ (* s (i64 base)) (i64 32768)) (i64 65536))]
       (if (< dpi (i64 1)) (set dpi (i64 1)))
       (if (> dpi (i64 2400)) (set dpi (i64 2400)))
       (return (i32 dpi)))))
+
+(defn ^:pub ^I32 fq-dpi [^Cells ctm]
+  (comment "96 dpi times the CTM's area scale, rounded; 1 to 2400.")
+  (return (fq-dpi-at ctm 96)))
 
 (defn ^I32 fq-floor [^I32 v ^I32 dpi]
   (comment "A 1/1024 px coordinate to the pixel at or below it.")
   (let [^I64 n (* (i64 v) (i64 dpi)) ^I64 d (i64 98304) ^:mut ^I64 q (quot n d)]
     (if (and (< n (i64 0)) (!= (* q d) n)) (set q (- q (i64 1))))
     (return (i32 q))))
+
+(defn ^I32 fq-lu-floor [^I32 v]
+  (comment "A 1/1024 px coordinate to the layout unit at or below it.")
+  (if (< v 0) (return (- 0 (quot (+ (- 0 v) 15) 16))))
+  (return (quot v 16)))
+
+(defn ^I32 fq-lu-ceil [^I32 v]
+  (return (- 0 (fq-lu-floor (- 0 v)))))
 
 (defn ^I32 fq-ceil [^I32 v ^I32 dpi]
   (return (- 0 (fq-floor (- 0 v) dpi))))
@@ -877,7 +891,7 @@
   (if (< v low) (return low)) (if (> v high) (return high)) (return v))
 
 (defn ^:pub ^I32 fq-run [^Cells source ^Cells g ^I32 at ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase ^Cells ctm
-                         ^Cells canvas ^Cells prefix ^:mut ^Cells pixels ^:mut ^Cells geometry ^:mut ^Cells budget]
+                         ^Cells canvas ^Cells prefix ^:mut ^Cells pixels ^:mut ^Cells geometry ^:mut ^Cells budget ^I32 target]
   (comment "1 with the result in `pixels` (a surface) and `geometry` its grid")
   (comment "(left top w h in pixels, then dpi), 0 when nothing is drawn, -1 refused.")
   (comment "`prefix`: the paint before the filtered element in its tape (D1409).")
@@ -885,7 +899,7 @@
   (if (!= (cells-at g at) (sf-magic)) (return -1))
   (let [^:mut ^I32 fx (cells-at g (+ at 1)) ^:mut ^I32 fy (cells-at g (+ at 2)) ^:mut ^I32 fw (cells-at g (+ at 3)) ^:mut ^I32 fh (cells-at g (+ at 4))
         ^I32 fill (cells-at g (+ at 5)) ^I32 stroke (cells-at g (+ at 6)) ^I32 count (cells-at g (+ at 7))
-        ^:mut ^I32 dpi (fq-dpi ctm) ^:mut ^I32 left 0 ^:mut ^I32 top 0 ^:mut ^I32 right 0 ^:mut ^I32 bottom 0
+        ^:mut ^I32 dpi (fq-dpi-at ctm target) ^I32 before (fq-dpi ctm) ^Cells cost (new-cells) ^:mut ^I32 left 0 ^:mut ^I32 top 0 ^:mut ^I32 right 0 ^:mut ^I32 bottom 0
         ^:mut ^I32 fits 0]
     (if (or (<= fw 0) (<= fh 0)) (return 0))
     (if (or (< count 1) (> count 256)) (return -1))
@@ -896,12 +910,20 @@
             ^I32 x1 (fq-clamp (+ fx fw) (cells-at canvas 0) (cells-at canvas 2)) ^I32 y1 (fq-clamp (+ fy fh) (cells-at canvas 1) (cells-at canvas 3))]
         (set fx x0) (set fy y0) (set fw (- x1 x0)) (set fh (- y1 y0))
         (if (or (<= fw 0) (<= fh 0)) (return 0))))
+    (comment "D1681: what the island costs a plane, measured (`nome.island`):")
+    (comment "the source's own planes, and two for each primitive and paint.")
+    (if (> dpi before)
+      (ix-cost-at budget (fq-dpi-at ctm target) source faces data rows bgbase (fq-lu-floor fx) (fq-lu-floor fy) (fq-lu-ceil fw) (fq-lu-ceil fh) (+ 2 (* count 2)) cost)
+      (ix-flat (+ 2 (* count 2)) cost))
     (while (== fits 0)
       (do (set left (fq-floor fx dpi)) (set top (fq-floor fy dpi))
           (set right (fq-ceil (+ fx fw) dpi)) (set bottom (fq-ceil (+ fy fh) dpi))
           (if (< dpi 12) (return -1))
+          (comment "D1681: the island must also fit the limits (`nome.island`):")
+          (comment "above 96 dpi of this space with half of what is left in reserve.")
           (if (or (<= dpi 1) (and (and (<= (- right left) 32768) (<= (- bottom top) 32768))
-                                   (<= (* (i64 (- right left)) (i64 (- bottom top))) (i64 (fq-max-pixels)))))
+                                   (and (<= (* (i64 (- right left)) (i64 (- bottom top))) (i64 (fq-max-pixels)))
+                                        (== (ix-fits budget (- right left) (- bottom top) cost (ix-reserve dpi before)) 1))))
             (set fits 1)
             (set dpi (quot (* dpi 9) 10)))))
     (let [^I32 w (- right left) ^I32 h (- bottom top) ^I32 n (* (* w h) 4)

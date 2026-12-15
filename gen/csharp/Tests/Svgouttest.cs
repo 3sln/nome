@@ -42,7 +42,7 @@ public static class Svgouttest {
         return 0;
     }
     internal static int SvtPage(Port.Cells tape, Port.Cells @out) {
-        return Svgout.SoPage(tape, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 640, 320, Port.NewCells(), Port.NewCells(), Port.NewCells(), 0, 0, @out, Port.NewCells());
+        return Svgout.SoPage(tape, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 640, 320, Port.NewCells(), Port.NewCells(), Port.NewCells(), 0, 0, @out, Port.NewCells(), 192);
     }
     [Xunit.Fact]
     public static void TestSvgOutputIsASettingValue() {

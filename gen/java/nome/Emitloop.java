@@ -1030,7 +1030,7 @@ final class Emitloop {
     public static int epPagesBudget(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget) {
         return epPagesFields(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, Port.newCells());
     }
-    public static int epLowerPage(Port.Cells tape, Port.Cells radii, Port.Cells images, Port.Cells geo, int prog, int pg, int pidbase, int bgbase, byte[][] faces, Port.Cells svgprepared, int hadSvg, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells limitBudget) {
+    public static int epLowerPage(Port.Cells tape, Port.Cells radii, Port.Cells images, Port.Cells geo, int prog, int pg, int pidbase, int bgbase, byte[][] faces, Port.Cells svgprepared, int hadSvg, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells limitBudget, int islandDpi) {
         int svg = hadSvg;
         // CD29: the page background images, whose pictures are the last
         // of the pictures -- counted BEFORE the first page, since a vector
@@ -1061,7 +1061,7 @@ final class Emitloop {
             }
         }
         if ((svg == 1) || (Filtervalue.fvPrograms(radii) == 1)) {
-            if (Filterpaint.fcResolveBudget(tape, faces, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()), epFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget) < 0) {
+            if (Filterpaint.fcResolveBudget(tape, faces, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()), epFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget, islandDpi) < 0) {
                 throw new IllegalArgumentException("CSS filter lowering requires an admitted source composite");
             }
         }
@@ -1142,7 +1142,7 @@ final class Emitloop {
             int wi = 2 * (pg % epWindowPages());
             Port.cellsDrop(tape, 0);
             Port.cellsAppend(tape, tapes, Port.cellsAt(tspans, wi), Port.cellsAt(tspans, wi + 1));
-            svg = epLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget);
+            svg = epLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget, Settings.skOf(Settings.skFilterDpi()));
             Svgimage.siPictureRefs(tape, 0, Port.cellsLen(tape), bgbase, live);
             while (at < Port.cellsLen(tape)) {
                 int op = Displaylist.dlOp(tape, at);

@@ -1134,7 +1134,7 @@ func EpPagesBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	return EpPagesFields(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, port.NewCells())
 }
 
-func EpLowerPage(tape *port.Cells, radii *port.Cells, images *port.Cells, geo *port.Cells, prog int32, pg int32, pidbase int32, bgbase int32, faces [][]byte, svgprepared *port.Cells, hadSvg int32, imgrows *port.Cells, imgbytes *port.Cells, limitBudget *port.Cells) int32 {
+func EpLowerPage(tape *port.Cells, radii *port.Cells, images *port.Cells, geo *port.Cells, prog int32, pg int32, pidbase int32, bgbase int32, faces [][]byte, svgprepared *port.Cells, hadSvg int32, imgrows *port.Cells, imgbytes *port.Cells, limitBudget *port.Cells, islandDpi int32) int32 {
 	radiiV := radii.V
 	var svg int32 = hadSvg
 	// CD29: the page background images, whose pictures are the last
@@ -1166,7 +1166,7 @@ func EpLowerPage(tape *port.Cells, radii *port.Cells, images *port.Cells, geo *p
 		}
 	}
 	if (svg == 1) || (filtervalue.FvPrograms(radii) == 1) {
-		if filterpaint.FcResolveBudget(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget) < 0 {
+		if filterpaint.FcResolveBudget(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget, islandDpi) < 0 {
 			panic("CSS filter lowering requires an admitted source composite")
 		}
 	}
@@ -1250,7 +1250,7 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 		var wi int32 = 2 * (pg % EpWindowPages())
 		port.CellsDrop(tape, 0)
 		port.CellsAppend(tape, tapes, port.CellsAt(tspans, wi), port.CellsAt(tspans, wi+1))
-		svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget)
+		svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget, settings.SkOf(settings.SkFilterDpi()))
 		svgimage.SiPictureRefs(tape, 0, port.CellsLen(tape), bgbase, live)
 		for at < port.CellsLen(tape) {
 			var op int32 = displaylist.DlOp(tape, at)

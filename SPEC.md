@@ -4256,8 +4256,10 @@ Wasm write identical bytes.
   Axial and radial shadings are `userSpaceOnUse` gradients with their matrix
   and spread (`repeat`, `reflect`); SVG tiling patterns are `<pattern>`s. A
   mesh shading (CSS conic gradients) has no SVG form and is the one raster
-  island: that command alone, rendered by the kin raster backend at 192 dpi
-  over its path's bounds and placed as an `<image>`.
+  island: that command alone, rendered by the kin raster backend at the
+  island dpi (`filter-dpi`, below; an island pixel a whole number of 1/1024
+  px path units, 98304/dpi rounded, so the image lands exactly) over its
+  path's bounds and placed as an `<image>`.
 * **Images** are defined once a page at their pixel size and drawn through
   nested `<svg>` viewports (a crop tile's viewBox is its sample rectangle); a
   tile lattice is the raster backend's lattice inside a clip of its painting
@@ -4368,14 +4370,48 @@ and source-preserving image tint functions retain vector structure. Opacity and
 zero-sigma shadows use native isolated groups/alpha masks. Positive-sigma shadows
 reuse D1174 bounded alpha sampling; nonlinear translucent composites require a
 bounded sampled source before color mapping. Limits and explicit admission gaps
-are in [filter evidence](docs/research/css-filters.md). A positive
-`blur()` samples the filtered subtree at 96 dpi in local CSS coordinates
-before its outer transform. The offscreen surface includes four standard
+are in [filter evidence](docs/research/css-filters.md).
+
+**Island resolution (B27 RQ1, D1681).** A raster island -- paint the output
+format has no operator for, drawn by the kin raster backend and placed as an
+image: a positive `blur()`, `backdrop-filter`, an SVG filter graph evaluated
+on pixels, SVG output's conic mesh -- is sampled at the job's island dpi:
+the `filter-dpi` setting (1 to 2400, default 300) for PDF and SVG output,
+`raster-dpi` for PNG output, whose islands are then the page's own pixels.
+`filter-dpi` is a setting and not `raster-dpi` because PDF has no output
+resolution: one number would make every PDF's islands as coarse as a
+screen's PNG or every PNG as large as a print one. The dpi is a TARGET
+bounded by the limits (`nome.island`): an island whose planes (MEASURED:
+its tape drawn at 12 and 24 dpi against a budget of its own, the two totals
+fitted to planes times area plus a constant, since a pattern's every cell
+and a group's every surface is a plane of the island's size) would exceed
+`pixels`, the raster backend's
+16,777,216-pixel, 32,768-a-side surface, or what is left of `pixels-total`
+after the emission's earlier allocations is sampled at nine tenths of the
+dpi, repeatedly. Above the resolution it had before (96 dpi of its space;
+192 for the conic mesh) an island may spend only the first half of
+`pixels-total`, so a document whose paint at the old resolution fits in half
+the limit always renders; a step lands on that old resolution rather than
+passing it, and below it the island takes what it needs. The steps stop at
+24 dpi (or a lower target; an SVG graph keeps its own 12 dpi cut-off, below
+which it keeps the unfiltered paint), where the limit breaches as before.
+The steps depend only on the document, the limits and the order of
+allocation, so every host chooses the same dpi. At 96 dpi an island is
+placed in layout units as before (`filter-dpi=96` writes the earlier PDF
+bytes); at any other dpi it is drawn under a 96/dpi scale, as an SVG graph's
+island always was, inset one layout unit a side. Drop shadows and nonlinear
+colour composites sample on their own bounded pitch (`fc-pitch`, up to four
+samples a CSS pixel) and box shadows on theirs; neither reads the setting.
+
+A positive `blur()` samples the filtered subtree at the island dpi in local
+CSS coordinates before its outer transform. The offscreen surface includes four standard
 deviations plus one CSS pixel around the ink bounds. PDF embeds the image
 with a soft mask and retains the corresponding invisible text.
 A zero standard deviation keeps the source paint.
 
-`backdrop-filter` samples earlier paint on the same 96 dpi grid. Capture
+`backdrop-filter` samples earlier paint on the same island grid; its
+functions work on the island's pixels, with a blur's deviation and a drop
+shadow's radius and offsets scaled to them. Capture
 honors backdrop roots formed by ancestor filters, backdrop filters, opacity,
 blend modes and normalized masks. A clip path still clips paint, with
 clip-path backdrop isolation remaining open. Blur reflects samples at the
@@ -4400,10 +4436,11 @@ Effects 1, so none is followed. A graph that only floods, offsets, stacks
 (`fq-native`); a stack in linearRGB is admitted only when every layer above the
 lowest is opaque, where the two spaces agree. Every other graph is evaluated on
 a raster island (`kin/filtergraph.kin`): premultiplied RGBA8 in integer
-arithmetic over the filter region, sampled at 96 dpi of the space the island is
-placed in times the square root of the CTM's determinant (at most 2400 dpi and
-4,194,304 pixels; the dpi steps down by tenths past that, and an island below
-12 dpi keeps the unfiltered paint). The island is drawn under a 96/dpi scale so
+arithmetic over the filter region, sampled at the island dpi of the space the
+island is placed in times the square root of the CTM's determinant (at most
+2400 dpi and 4,194,304 pixels; the dpi steps down by tenths past that, and
+past the limits to the floor above; an island below 12 dpi keeps the
+unfiltered paint). The island is drawn under a 96/dpi scale so
 its pixels land on device pixels, inset by one layout unit a side so a
 rasterizer that rounds an image's far edge outward still maps it one to one.
 Implemented: feFlood, feOffset (a fractional island-pixel offset sampled
@@ -4476,7 +4513,7 @@ SourceGraphic are the same square. `enable-background` (Appendix A, deprecated)
 is not read (D1432 kept that decision: Filter Effects 1 defines BackgroundImage
 by isolation groups, and SVG 2 dropped the property). `backdrop-filter: url(#f)` (D1401) runs the
 graph over the backdrop the other backdrop functions read, its user space the
-border box's (as for `filter`), at 96 dpi; a graph that disables rendering
+border box's (as for `filter`), at the backdrop island's dpi; a graph that disables rendering
 leaves the backdrop unfiltered. The Forms only a filter scope reaches -- the
 unfiltered picture beside its lowered variant, and the SourceGraphic group the
 island reads -- are not written to the PDF (`si-drop-unused`). SVG output

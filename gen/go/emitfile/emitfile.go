@@ -1140,7 +1140,7 @@ func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 		var w int32 = efRasterDimension(emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxWidth()), dpi)
 		var h int32 = efRasterDimension(emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxHeight()), dpi)
 		emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, port.NewCells(), port.NewCells(), tape, paintindex, geo, tags)
-		svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget)
+		svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, dpi)
 		port.CellsPush(matrix, 65536)
 		port.CellsPush(matrix, 0)
 		port.CellsPush(matrix, 0)
@@ -1190,7 +1190,7 @@ func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 		var bw int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxWidth())
 		var bh int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxHeight())
 		emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, port.NewCells(), port.NewCells(), tape, paintindex, geo, tags)
-		svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget)
+		svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, settings.SkOf(settings.SkFilterDpi()))
 		port.CellsPush(matrix, 65536)
 		port.CellsPush(matrix, 0)
 		port.CellsPush(matrix, 0)
@@ -1200,7 +1200,7 @@ func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 		displaylist.DlPutTransform(shifted, matrix)
 		emitloop.EpCopy(tape, shifted)
 		displaylist.DlPutUntransform(shifted)
-		if svgout.SoPage(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, textSetting, out, limitBudget) < 0 {
+		if svgout.SoPage(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, textSetting, out, limitBudget, settings.SkOf(settings.SkFilterDpi())) < 0 {
 			panic("SVG output failed for this page")
 		}
 		page += 1

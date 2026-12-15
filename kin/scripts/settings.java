@@ -24,6 +24,7 @@ public class Main {
             case "forms": return Settings.skForms();
             case "output-format": return Settings.skOutputFormat();
             case "raster-dpi": return Settings.skRasterDpi();
+            case "filter-dpi": return Settings.skFilterDpi();
             case "svg-text": return Settings.skSvgText();
             case "prince-compat": return Settings.skPrinceCompat();
         case "extensions": return Settings.skExtensions();
@@ -70,6 +71,7 @@ public class Main {
         {"output-format", "png"},
         {"output-format", "svg"},
         {"raster-dpi", "192"},
+        {"filter-dpi", "150"},
         {"svg-text", "outline"},
         {"prince-compat", "on"},
             };

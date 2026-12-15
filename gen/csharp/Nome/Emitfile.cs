@@ -1037,7 +1037,7 @@ internal static class Emitfile {
             int w = EfRasterDimension(Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxWidth()), dpi);
             int h = EfRasterDimension(Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxHeight()), dpi);
             Emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, Port.NewCells(), Port.NewCells(), tape, paintindex, geo, tags);
-            svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget);
+            svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, dpi);
             Port.CellsPush(matrix, 65536);
             Port.CellsPush(matrix, 0);
             Port.CellsPush(matrix, 0);
@@ -1086,7 +1086,7 @@ internal static class Emitfile {
             int bw = Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxWidth());
             int bh = Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxHeight());
             Emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, Port.NewCells(), Port.NewCells(), tape, paintindex, geo, tags);
-            svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget);
+            svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, Settings.SkOf(Settings.SkFilterDpi()));
             Port.CellsPush(matrix, 65536);
             Port.CellsPush(matrix, 0);
             Port.CellsPush(matrix, 0);
@@ -1096,7 +1096,7 @@ internal static class Emitfile {
             Displaylist.DlPutTransform(shifted, matrix);
             Emitloop.EpCopy(tape, shifted);
             Displaylist.DlPutUntransform(shifted);
-            if (Svgout.SoPage(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, textSetting, @out, limitBudget) < 0) {
+            if (Svgout.SoPage(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, textSetting, @out, limitBudget, Settings.SkOf(Settings.SkFilterDpi())) < 0) {
                 throw new System.ArgumentException("SVG output failed for this page");
             }
             page += 1;

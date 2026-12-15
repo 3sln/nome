@@ -1,0 +1,11 @@
+{
+  "derivation": "settings/probe wrapping fold, seed 9973; kinds -1..kinds inclusive; range endpoints+2, holds(-2..65), then claim/extensions/mode/up/duplex defaults [0,0,0,1,0]",
+  "old_kinds": 13,
+  "new_kinds": 14,
+  "new_filter_dpi_range": [
+    1,
+    2400
+  ],
+  "old": -1022500320,
+  "new": -1336747040
+}

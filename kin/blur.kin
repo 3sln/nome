@@ -44,10 +44,12 @@
   (comment "radius`, in the same layout units the radius came in.")
   (return (quot radius 2)))
 
-(defn ^I32 bu-sum-squares [^I32 r]
+(defn ^I64 bu-sum-squares [^I32 r]
   (comment "`1*1 + 2*2 + ... + r*r`, which is r(r+1)(2r+1)/6 and is the")
-  (comment "second moment of a box's whole pixels about its centre.")
-  (return (quot (* (* r (+ r 1)) (+ (* 2 r) 1)) 6)))
+  (comment "second moment of a box's whole pixels about its centre. In 64")
+  (comment "bits (D1681): the product passes 2^31 at r = 1024, a deviation of")
+  (comment "about a thousand pixels, which a print-resolution island reaches.")
+  (return (quot (* (* (i64 r) (i64 (+ r 1))) (i64 (+ (* 2 r) 1))) (i64 6))))
 
 (defn ^:pub ^I32 bu-taps [^:mut ^Cells out ^I32 sigma]
   (comment "The window each of the three passes uses: how many whole")
@@ -81,7 +83,7 @@
     (comment "pixel: any smaller and the two end taps would have to")
     (comment "weigh more than the pixels they sit beside.")
     (while (< r 4096)
-      (do (let [^I64 s (i64 (bu-sum-squares r))
+      (do (let [^I64 s (bu-sum-squares r)
                 ^I64 wide (i64 (+ (* 2 r) 1))
                 ^I64 edge (i64 (* (+ r 1) (+ r 1)))]
             (let [^:mut ^I64 num (- (* q wide) (* (i64 24576) s))

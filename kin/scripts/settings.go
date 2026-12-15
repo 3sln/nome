@@ -36,6 +36,7 @@ var said = [][2]string{
 	{"output-format", "png"},
 	{"output-format", "svg"},
 	{"raster-dpi", "192"},
+	{"filter-dpi", "150"},
 	{"svg-text", "outline"},
 	{"prince-compat", "on"},
 }
@@ -73,6 +74,8 @@ func kindOf(s string) int32 {
 		return settings.SkOutputFormat()
 	case "raster-dpi":
 		return settings.SkRasterDpi()
+	case "filter-dpi":
+		return settings.SkFilterDpi()
 	case "svg-text":
 		return settings.SkSvgText()
 	case "prince-compat":

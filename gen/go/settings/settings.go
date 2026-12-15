@@ -63,8 +63,12 @@ func SkPrinceCompat() int32 {
 	return 12
 }
 
-func SkKinds() int32 {
+func SkFilterDpi() int32 {
 	return 13
+}
+
+func SkKinds() int32 {
+	return 14
 }
 
 func SkMostUp() int32 {
@@ -98,6 +102,9 @@ func SkLeast(kind int32) int32 {
 		return 1
 	}
 	if kind == SkRasterDpi() {
+		return 1
+	}
+	if kind == SkFilterDpi() {
 		return 1
 	}
 	if kind == SkDuplex() {
@@ -144,6 +151,9 @@ func SkMost(kind int32) int32 {
 		return 1
 	}
 	if kind == SkRasterDpi() {
+		return 2400
+	}
+	if kind == SkFilterDpi() {
 		return 2400
 	}
 	if kind == SkPrinceCompat() {

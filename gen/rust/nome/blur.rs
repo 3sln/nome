@@ -9,10 +9,12 @@ pub fn bu_sigma(radius: i32) -> i32 {
     // radius`, in the same layout units the radius came in.
     return radius / 2;
 }
-pub(crate) fn bu_sum_squares(r: i32) -> i32 {
+pub(crate) fn bu_sum_squares(r: i32) -> i64 {
     // `1*1 + 2*2 + ... + r*r`, which is r(r+1)(2r+1)/6 and is the
-    // second moment of a box's whole pixels about its centre.
-    return ((r * (r + 1)) * ((2 * r) + 1)) / 6;
+    // second moment of a box's whole pixels about its centre. In 64
+    // bits (D1681): the product passes 2^31 at r = 1024, a deviation of
+    // about a thousand pixels, which a print-resolution island reaches.
+    return (((r as i64) * ((r + 1) as i64)) * (((2 * r) + 1) as i64)) / (6 as i64);
 }
 pub fn bu_taps(mut out: &mut crate::port::Cells, sigma: i32) -> i32 {
     // The window each of the three passes uses: how many whole
@@ -46,7 +48,7 @@ pub fn bu_taps(mut out: &mut crate::port::Cells, sigma: i32) -> i32 {
     // pixel: any smaller and the two end taps would have to
     // weigh more than the pixels they sit beside.
     while r < 4096 {
-        let s: i64 = bu_sum_squares(r) as i64;
+        let s: i64 = bu_sum_squares(r);
         let wide: i64 = ((2 * r) + 1) as i64;
         let edge: i64 = ((r + 1) * (r + 1)) as i64;
         let mut num: i64 = (q * wide) - ((24576 as i64) * s);

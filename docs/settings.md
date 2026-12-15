@@ -11,6 +11,7 @@ variables; wasm uses configuration without an environment.
 | --- | --- | --- |
 | `output-format` | `pdf` | `png` writes one raster image per logical page; `svg` one SVG document per logical page |
 | `raster-dpi` | `96` | An integer from 1 through 2400 for PNG output |
+| `filter-dpi` | `300` | An integer from 1 through 2400: the resolution of [raster islands](#raster-islands) in PDF and SVG output |
 | `svg-text` | `text` | `outline` draws SVG glyphs as paths instead of `<text>` in an embedded font |
 | `conformance` | `none` | `PDF/A-1a`, `PDF/A-1b`, `PDF/A-2a`, `PDF/A-2b`, `PDF/A-2u`, `PDF/A-3a`, `PDF/A-3b`, `PDF/A-3u`; claims can refuse at preflight |
 | `pdf-ua` | `no` | `yes` adds PDF/UA-1 tagging/requirements independently of PDF/A |
@@ -85,8 +86,32 @@ pixels, with a maximum of 32,768 pixels on either axis. The ordinary pixel
 budgets also apply to clip masks, opacity groups and other working surfaces.
 PDF job settings such as imposition, attachments, encryption and conformance
 apply to PDF output. The PNG renderer accepts decoded image rows and vector
-image tapes. Sampled filter effects use their documented 96 dpi working
-surfaces before page output scales them to the requested resolution.
+image tapes. Sampled filter effects ([raster islands](#raster-islands)) are
+sampled at `raster-dpi` itself, so their pixels are the page's.
+
+## Raster islands
+
+Some paint has no PDF or SVG operator and is drawn by nome's own rasterizer
+and placed as an image: a CSS `filter` with `blur()`, `backdrop-filter`, an
+SVG `<filter>` graph that is not plain vector paint, and (SVG output only) a
+conic gradient. `filter-dpi` sets the resolution those islands are sampled
+at in PDF and SVG output; the default 300 is print resolution. A filter in
+an SVG drawn larger than its viewBox samples at that dpi times its scale, as
+before. PNG output ignores `filter-dpi` and samples islands at `raster-dpi`.
+
+```sh unverified: illustrative command for a built CLI
+nome input.html -o out.pdf --setting filter-dpi=150
+```
+
+Higher resolution costs memory, time and file size roughly with the square of
+the dpi. An island that would exceed the [`pixels` or `pixels-total`
+limits](limits.md), or the rasterizer's 16,777,216-pixel surface, is sampled
+at a lower dpi instead, nine tenths at a time and the same on every binding.
+Islands above 96 dpi (192 for SVG output's conic gradient) may use only the
+first half of `pixels-total`, so a document that fit the limits before this
+setting existed and used less than half of them still renders; one near the
+limit gets coarser islands, down to 24 dpi, before the limit applies.
+`filter-dpi=96` reproduces the earlier PDF output.
 
 ## SVG page output
 

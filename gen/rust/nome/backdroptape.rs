@@ -106,7 +106,7 @@ pub(crate) fn bt_matrix(prefix: &mut crate::port::Cells, stack: &mut crate::port
     }
     return 0;
 }
-pub fn bt_capture(prefix: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, x: i32, y: i32, w: i32, h: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+pub fn bt_capture(prefix: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, x: i32, y: i32, w: i32, h: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let matrix: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let inverse: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -144,7 +144,7 @@ pub fn bt_capture(prefix: &mut crate::port::Cells, faces: &[&[u8]], data: &mut c
         i -= 1;
     }
     dl_put_untransform(commands);
-    return rdl_render(commands, faces, data, rows, bgbase, 96, w, h, x, y, pixels, budget);
+    return rdl_render(commands, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget);
 }
 pub(crate) fn bt_isolating(prefix: &mut crate::port::Cells, at: i32) -> i32 {
     let op: i32 = dl_op(prefix, at);

@@ -1131,6 +1131,12 @@ func settingNamed(name, value string) map[int32]int32 {
 			return bad("raster DPI", "an integer from 1 through 2400")
 		}
 		return map[int32]int32{settings.SkRasterDpi(): int32(dpi)}
+	case "filter-dpi":
+		dpi, err := strconv.ParseInt(value, 10, 32)
+		if err != nil || settings.SkHolds(settings.SkFilterDpi(), int32(dpi)) != 1 {
+			return bad("filter DPI", "an integer from 1 through 2400")
+		}
+		return map[int32]int32{settings.SkFilterDpi(): int32(dpi)}
 	case "font-sources":
 		mode := bundledfonts.BfMode([]byte(value))
 		if mode < 0 {
@@ -1185,7 +1191,7 @@ func settingNamed(name, value string) map[int32]int32 {
 	panic(fmt.Sprintf("`%s` is not a setting nome has. It has: conformance, "+
 		"pdf-ua, duplex, imposition, extensions, prince-compat, n-up, font-sources, forms, "+
 		"encryption, user-password, owner-password, permissions, factur-x, "+
-		"object-streams, output-format, raster-dpi, svg-text.", name))
+		"object-streams, output-format, raster-dpi, filter-dpi, svg-text.", name))
 }
 
 // Setting records a job setting BY THE NAME AN EMBEDDER WOULD USE -- SPEC 2.2,

@@ -44,8 +44,11 @@ internal static class Settings {
     public static int SkPrinceCompat() {
         return 12;
     }
-    public static int SkKinds() {
+    public static int SkFilterDpi() {
         return 13;
+    }
+    public static int SkKinds() {
+        return 14;
     }
     public static int SkMostUp() {
         // The most page boxes nome will put on one side of a sheet, which
@@ -77,6 +80,9 @@ internal static class Settings {
             return 1;
         }
         if (kind == SkRasterDpi()) {
+            return 1;
+        }
+        if (kind == SkFilterDpi()) {
             return 1;
         }
         if (kind == SkDuplex()) {
@@ -122,6 +128,9 @@ internal static class Settings {
             return 1;
         }
         if (kind == SkRasterDpi()) {
+            return 2400;
+        }
+        if (kind == SkFilterDpi()) {
             return 2400;
         }
         if (kind == SkPrinceCompat()) {

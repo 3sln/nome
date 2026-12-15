@@ -244,6 +244,15 @@ public sealed class Engine {
                 outp[Nome.Settings.SkRasterDpi()] = dpi;
                 return outp;
             }
+            case "filter-dpi": {
+                if (value.Contains('\0')
+                    || !int.TryParse(value, System.Globalization.NumberStyles.AllowLeadingSign,
+                                  System.Globalization.CultureInfo.InvariantCulture, out int dpi)
+                    || Nome.Settings.SkHolds(Nome.Settings.SkFilterDpi(), dpi) != 1)
+                    throw Refused(value, "filter DPI", "an integer from 1 through 2400");
+                outp[Nome.Settings.SkFilterDpi()] = dpi;
+                return outp;
+            }
             case "font-sources": {
                 int mode=Nome.Bundledfonts.BfMode(System.Text.Encoding.UTF8.GetBytes(value));
                 if(mode<0)throw Refused(value,"font-sources setting","bundled, bundled+system, system+bundled");
@@ -306,7 +315,7 @@ public sealed class Engine {
             throw new System.ArgumentException("`" + name + "` is not a setting " +
                 "nome has. It has: conformance, pdf-ua, duplex, imposition, " +
                 "extensions, prince-compat, n-up, font-sources, forms, encryption, user-password, " +
-                "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, svg-text.");
+                "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, filter-dpi, svg-text.");
         }
 
         private static System.ArgumentException Refused(string value, string what,

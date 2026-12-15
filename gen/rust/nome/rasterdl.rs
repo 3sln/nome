@@ -867,8 +867,14 @@ pub(crate) fn rdl_walk(tape: &mut crate::port::Cells, start: i32, end: i32, face
     }
     return 0;
 }
+pub fn rdl_max_side() -> i32 {
+    return 32768;
+}
+pub fn rdl_max_pixels() -> i32 {
+    return 16777216;
+}
 pub fn rdl_render(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, w: i32, h: i32, x: i32, y: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
-    if (dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > 32768) || (h > 32768) || (x < -131072) || (x > 131072) || (y < -131072) || (y > 131072) || (((w as i64) * (h as i64)) > (16777216 as i64)) {
+    if (dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > rdl_max_side()) || (h > rdl_max_side()) || (x < -131072) || (x > 131072) || (y < -131072) || (y > 131072) || (((w as i64) * (h as i64)) > (rdl_max_pixels() as i64)) {
         return -1;
     }
     if dl_walkable(tape) == 0 {

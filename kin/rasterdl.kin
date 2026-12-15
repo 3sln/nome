@@ -553,14 +553,17 @@
       (return -1)))
   (return 0))
 
+(defn ^:pub ^I32 rdl-max-side [] (return 32768))
+(defn ^:pub ^I32 rdl-max-pixels [] (return 16777216))
+
 (defn ^:pub ^I32 rdl-render [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
                             ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y
                             ^:mut ^Cells pixels ^:mut ^Cells budget]
   ;; w, h and the viewport origin are device pixels. Keep coordinate products
   ;; and total cells within the shared arena range before allocating.
-  (if (or (<= dpi 0) (> dpi 2400) (<= w 0) (<= h 0) (> w 32768) (> h 32768)
+  (if (or (<= dpi 0) (> dpi 2400) (<= w 0) (<= h 0) (> w (rdl-max-side)) (> h (rdl-max-side))
           (< x -131072) (> x 131072) (< y -131072) (> y 131072)
-          (> (* (i64 w) (i64 h)) (i64 16777216))) (return -1))
+          (> (* (i64 w) (i64 h)) (i64 (rdl-max-pixels)))) (return -1))
   (if (== (dl-walkable tape) 0) (return -1))
   (let [^Cells matrix (new-cells)
         ^I32 scale (vp-div (* (i64 dpi) (i64 65536)) (i64 96))

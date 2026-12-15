@@ -1,0 +1,17 @@
+filters old cpu=12.2 rss=112MB
+filters new cpu=21.41 rss=176MB
+filters old cpu=12.07 rss=115MB
+filters new cpu=21.13 rss=181MB
+filters old cpu=12.21 rss=113MB
+filters new cpu=21.37 rss=175MB
+filters old bytes=3533581
+filters new bytes=9074294
+k0 old cpu=2.15 rss=121MB
+k0 new cpu=10.78 rss=353MB
+k0 old cpu=2.12 rss=122MB
+k0 new cpu=10.61 rss=353MB
+k0 old cpu=2.11 rss=133MB
+k0 new cpu=10.86 rss=356MB
+k0 old bytes=4076888
+k0 new bytes=19673592
+DONE

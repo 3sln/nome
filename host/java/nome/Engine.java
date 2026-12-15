@@ -266,6 +266,15 @@ public final class Engine {
                 out.put(Settings.skRasterDpi(), dpi);
                 return out;
             }
+            case "filter-dpi": {
+                int dpi;
+                try { dpi = value.matches("[+-]?[0-9]+") ? Integer.parseInt(value) : 0; }
+                catch (NumberFormatException ex) { dpi = 0; }
+                if (Settings.skHolds(Settings.skFilterDpi(), dpi) != 1)
+                    throw refused(value, "filter DPI", "an integer from 1 through 2400");
+                out.put(Settings.skFilterDpi(), dpi);
+                return out;
+            }
             case "font-sources": {
                 int mode=Bundledfonts.bfMode(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 if(mode<0)throw refused(value,"font-sources setting","bundled, bundled+system, system+bundled");
@@ -330,7 +339,7 @@ public final class Engine {
             throw new IllegalArgumentException("`" + name + "` is not a setting "
                 + "nome has. It has: conformance, pdf-ua, duplex, imposition, "
                 + "extensions, prince-compat, n-up, font-sources, forms, encryption, user-password, "
-                + "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, svg-text.");
+                + "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, filter-dpi, svg-text.");
         }
 
         private static IllegalArgumentException refused(String value, String what,

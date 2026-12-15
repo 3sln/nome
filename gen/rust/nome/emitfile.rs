@@ -1091,7 +1091,7 @@ pub(crate) fn ef_raster_pages(steps: &mut crate::port::Cells, colours: &mut crat
         let w: i32 = ef_raster_dimension(ep_page_geo(geo, prog, page, pcx_geo_box_width()), dpi);
         let h: i32 = ef_raster_dimension(ep_page_geo(geo, prog, page, pcx_geo_box_height()), dpi);
         ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tape, paintindex, geo, tags);
-        svg = ep_lower_page(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limit_budget);
+        svg = ep_lower_page(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limit_budget, dpi);
         crate::port::cells_push(matrix, 65536);
         crate::port::cells_push(matrix, 0);
         crate::port::cells_push(matrix, 0);
@@ -1140,7 +1140,7 @@ pub(crate) fn ef_svg_pages(steps: &mut crate::port::Cells, colours: &mut crate::
         let bw: i32 = ep_page_geo(geo, prog, page, pcx_geo_box_width());
         let bh: i32 = ep_page_geo(geo, prog, page, pcx_geo_box_height());
         ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tape, paintindex, geo, tags);
-        svg = ep_lower_page(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limit_budget);
+        svg = ep_lower_page(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limit_budget, sk_of(sk_filter_dpi()));
         crate::port::cells_push(matrix, 65536);
         crate::port::cells_push(matrix, 0);
         crate::port::cells_push(matrix, 0);
@@ -1150,7 +1150,7 @@ pub(crate) fn ef_svg_pages(steps: &mut crate::port::Cells, colours: &mut crate::
         dl_put_transform(shifted, matrix);
         ep_copy(tape, shifted);
         dl_put_untransform(shifted);
-        if so_page(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, text_setting, out, limit_budget) < 0 {
+        if so_page(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, text_setting, out, limit_budget, sk_of(sk_filter_dpi())) < 0 {
             panic!("{}", "SVG output failed for this page");
         }
         page += 1;

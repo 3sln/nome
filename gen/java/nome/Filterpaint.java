@@ -52,7 +52,7 @@ final class Filterpaint {
         Port.cellsPush(matrix, 0);
         return 0;
     }
-    public static int fcPictureOuter(int id, Port.Cells program, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells limitBudget, Port.Cells ctm, Port.Cells outer) {
+    public static int fcPictureOuter(int id, Port.Cells program, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells limitBudget, Port.Cells ctm, Port.Cells outer, int dpi) {
         if ((id < 0) || (((id * 13) + 12) >= Port.cellsLen(rows))) {
             return id;
         }
@@ -71,9 +71,9 @@ final class Filterpaint {
             int changed = 0;
             fcCopy(data, Port.cellsAt(rows, base), Port.cellsAt(rows, base) + Port.cellsAt(rows, base + 1), child);
             if (Port.cellsLen(program) == 0) {
-                changed = fcTapeOuter(child, faces, w, h, depth, bgbase, ctm, outer, data, rows, output, limitBudget);
+                changed = fcTapeOuter(child, faces, w, h, depth, bgbase, ctm, outer, data, rows, output, limitBudget, dpi);
             } else {
-                changed = fcMapBudget(child, program, depth, bgbase, faces, data, rows, output, limitBudget);
+                changed = fcMapBudget(child, program, depth, bgbase, faces, data, rows, output, limitBudget, dpi);
             }
             if (changed < 0) {
                 return -1;
@@ -94,8 +94,8 @@ final class Filterpaint {
         }
         return id;
     }
-    public static int fcPictureBudget(int id, Port.Cells program, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells limitBudget, Port.Cells ctm) {
-        return fcPictureOuter(id, program, depth, bgbase, faces, data, rows, limitBudget, ctm, Port.newCells());
+    public static int fcPictureBudget(int id, Port.Cells program, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells limitBudget, Port.Cells ctm, int dpi) {
+        return fcPictureOuter(id, program, depth, bgbase, faces, data, rows, limitBudget, ctm, Port.newCells(), dpi);
     }
     public static int fcScopeReads(Port.Cells source, int p) {
         // 1 when the filter scope at `p` has a url() graph reading the backdrop.
@@ -183,9 +183,9 @@ final class Filterpaint {
         return 1;
     }
     public static int fcPicture(int id, Port.Cells program, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows) {
-        return fcPictureBudget(id, program, depth, bgbase, faces, data, rows, Port.newCells(), Port.newCells());
+        return fcPictureBudget(id, program, depth, bgbase, faces, data, rows, Port.newCells(), Port.newCells(), 96);
     }
-    public static int fcMapBudget(Port.Cells source, Port.Cells program, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget) {
+    public static int fcMapBudget(Port.Cells source, Port.Cells program, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget, int dpi) {
         if (depth > 64) {
             return -1;
         }
@@ -217,7 +217,7 @@ final class Filterpaint {
                     if ((id >= 0) && ((op == 6) || (op == 32))) {
                         id += bgbase;
                     }
-                    int variant = fcPictureBudget(id, program, depth + 1, bgbase, faces, data, rows, limitBudget, Port.newCells());
+                    int variant = fcPictureBudget(id, program, depth + 1, bgbase, faces, data, rows, limitBudget, Port.newCells(), dpi);
                     if (variant < 0) {
                         if (id >= 0) {
                             return -1;
@@ -230,7 +230,7 @@ final class Filterpaint {
                 }
                 if (op == 31) {
                     int field = 2 + 12 + Displaylist.dlArg(source, p, 1);
-                    int variant = fcPictureBudget(Port.cellsAt(source, p + field), program, depth + 1, bgbase, faces, data, rows, limitBudget, Port.newCells());
+                    int variant = fcPictureBudget(Port.cellsAt(source, p + field), program, depth + 1, bgbase, faces, data, rows, limitBudget, Port.newCells(), dpi);
                     if (variant < 0) {
                         return -1;
                     }
@@ -242,7 +242,7 @@ final class Filterpaint {
         return 1;
     }
     public static int fcMap(Port.Cells source, Port.Cells program, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells out) {
-        return fcMapBudget(source, program, depth, bgbase, faces, data, rows, out, Port.newCells());
+        return fcMapBudget(source, program, depth, bgbase, faces, data, rows, out, Port.newCells(), 96);
     }
     public static int fcPlaced(Port.Cells source, int p, int id, Port.Cells rows, Port.Cells ctm, Port.Cells out) {
         // B19: the CTM a picture placed by `dl-image` is drawn under, so a url()
@@ -267,7 +267,7 @@ final class Filterpaint {
         }
         return 0;
     }
-    public static int fcReferencesBudget(Port.Cells source, int p, int at, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget, Port.Cells ctm, Port.Cells outer) {
+    public static int fcReferencesBudget(Port.Cells source, int p, int at, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget, Port.Cells ctm, Port.Cells outer, int dpi) {
         int op = Displaylist.dlOp(source, p);
         if ((op == 3) || ((op == 6) || ((op == 21) || (op == 32)))) {
             int id = Displaylist.dlArg(source, p, 0);
@@ -283,7 +283,7 @@ final class Filterpaint {
             if (((op == 3) || (op == 21)) && (fcOwnBackdrop(data, rows, id, 0) == 1)) {
                 fcOwnOuter(source, p, id, rows, outer, out, at, own);
             }
-            variant = fcPictureOuter(id, Port.newCells(), depth + 1, bgbase, faces, data, rows, limitBudget, placed, own);
+            variant = fcPictureOuter(id, Port.newCells(), depth + 1, bgbase, faces, data, rows, limitBudget, placed, own, dpi);
             if ((variant < 0) && (id >= 0)) {
                 return -1;
             }
@@ -304,7 +304,7 @@ final class Filterpaint {
                 mode = Displaylist.dlArg(source, p, 1);
             }
             int id = Displaylist.dlArg(source, p, field);
-            int variant = fcPictureBudget(id, Port.newCells(), depth + 1, bgbase, faces, data, rows, limitBudget, Port.newCells());
+            int variant = fcPictureBudget(id, Port.newCells(), depth + 1, bgbase, faces, data, rows, limitBudget, Port.newCells(), dpi);
             if ((variant < 0) && (id >= 0)) {
                 return -1;
             }
@@ -315,7 +315,7 @@ final class Filterpaint {
         }
         if (op == 31) {
             int field = 2 + 12 + Displaylist.dlArg(source, p, 1);
-            int variant = fcPictureBudget(Port.cellsAt(source, p + field), Port.newCells(), depth + 1, bgbase, faces, data, rows, limitBudget, Port.newCells());
+            int variant = fcPictureBudget(Port.cellsAt(source, p + field), Port.newCells(), depth + 1, bgbase, faces, data, rows, limitBudget, Port.newCells(), dpi);
             if (variant < 0) {
                 return -1;
             }
@@ -324,7 +324,7 @@ final class Filterpaint {
         return 0;
     }
     public static int fcReferences(Port.Cells source, int p, int at, int depth, int bgbase, byte[][] faces, Port.Cells data, Port.Cells rows, Port.Cells out) {
-        return fcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, out, Port.newCells(), Port.newCells(), Port.newCells());
+        return fcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, out, Port.newCells(), Port.newCells(), Port.newCells(), 96);
     }
     public static int fcRgbaImage(Port.Cells pixels, Port.Cells data, Port.Cells rows) {
         Port.Cells rgb = Port.newCells();
@@ -674,7 +674,7 @@ final class Filterpaint {
         }
         return 1;
     }
-    public static int fcRgbStepBudget(Port.Cells source, Port.Cells program, byte[][] faces, int w, int h, int depth, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget) {
+    public static int fcRgbStepBudget(Port.Cells source, Port.Cells program, byte[][] faces, int w, int h, int depth, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget, int dpi) {
         if (Filterresource.fiNoop(program) == 1) {
             fcCopy(source, 0, Port.cellsLen(source), out);
             return 1;
@@ -686,19 +686,58 @@ final class Filterpaint {
         if (raster == 1) {
             return fcCompositeBudget(source, program, faces, w, h, bgbase, owner, data, rows, out, limitBudget);
         }
-        return fcMapBudget(source, program, depth, bgbase, faces, data, rows, out, limitBudget);
+        return fcMapBudget(source, program, depth, bgbase, faces, data, rows, out, limitBudget, dpi);
     }
     public static int fcRgbStep(Port.Cells source, Port.Cells program, byte[][] faces, int w, int h, int depth, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells out) {
-        return fcRgbStepBudget(source, program, faces, w, h, depth, bgbase, owner, data, rows, out, Port.newCells());
+        return fcRgbStepBudget(source, program, faces, w, h, depth, bgbase, owner, data, rows, out, Port.newCells(), 96);
     }
-    public static int fcBlurBudget(Port.Cells source, int sigma, byte[][] faces, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget) {
+    public static int fcPxFloor(int lu, int dpi) {
+        // A layout-unit coordinate to the island pixel at or below it.
+        long n = ((long) lu) * ((long) dpi);
+        long d = (long) 6144;
+        long q = n / d;
+        if ((n < ((long) 0)) && ((q * d) != n)) {
+            q -= (long) 1;
+        }
+        return (int) q;
+    }
+    public static int fcPxCeil(int lu, int dpi) {
+        return 0 - fcPxFloor(0 - lu, dpi);
+    }
+    public static int fcPxScale(int v, int dpi) {
+        // A CSS length (layout units or 1/64 px) to island units, rounded.
+        return Vectorpath.vpDiv(((long) v) * ((long) dpi), (long) 96);
+    }
+    public static int fcIslandOpen(int dpi, Port.Cells out) {
+        Port.Cells scale = Port.newCells();
+        int linear = (int) (((((long) 96) * ((long) 65536)) + ((long) (dpi / 2))) / ((long) dpi));
+        Port.cellsPush(scale, linear);
+        Port.cellsPush(scale, 0);
+        Port.cellsPush(scale, 0);
+        Port.cellsPush(scale, linear);
+        Port.cellsPush(scale, 0);
+        Port.cellsPush(scale, 0);
+        Displaylist.dlPutTransform(out, scale);
+        return 0;
+    }
+    public static int fcIslandImage(int id, int x, int y, int w, int h, int dpi, Port.Cells out) {
+        // Image `id`, w x h island pixels at (x, y), as layout-unit paint.
+        if (dpi == 96) {
+            Displaylist.dlPutImage(out, id, x * 64, y * 64, w * 64, h * 64);
+            return 0;
+        }
+        fcIslandOpen(dpi, out);
+        Displaylist.dlPutImage(out, id, (x * 64) + 1, (y * 64) + 1, (w * 64) - 2, (h * 64) - 2);
+        Displaylist.dlPutUntransform(out);
+        return 0;
+    }
+    public static int fcBlurBudget(Port.Cells source, int sigma, byte[][] faces, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget, int target) {
         if (sigma == 0) {
             fcCopy(source, 0, Port.cellsLen(source), out);
             return 1;
         }
         Port.Cells bounds = Port.newCells();
         Port.Cells expanded = Port.newCells();
-        Port.Cells geometry = Port.newCells();
         Port.Cells pixels = Port.newCells();
         Port.Cells blurred = Port.newCells();
         if (Filterbounds.fbInk(source, faces, rows, bounds) < 0) {
@@ -714,25 +753,39 @@ final class Filterpaint {
         Shadow.shBlurBounds(expanded, left, top, width, height, Lu.luAdd(sigma, sigma));
         int ex = Port.cellsAt(expanded, 0);
         int ey = Port.cellsAt(expanded, 1);
-        int x = Displaylist.dlFloorDiv(ex, 64);
-        int y = Displaylist.dlFloorDiv(ey, 64);
-        int right = 0 - Displaylist.dlFloorDiv(0 - (ex + Port.cellsAt(expanded, 2)), 64);
-        int bottom = 0 - Displaylist.dlFloorDiv(0 - (ey + Port.cellsAt(expanded, 3)), 64);
+        Port.Cells cost = Port.newCells();
+        // D1681: the source's own planes, measured, and the blur's two.
+        if (target > 96) {
+            Island.ixCostAt(limitBudget, target, source, faces, data, rows, bgbase, ex, ey, Port.cellsAt(expanded, 2), Port.cellsAt(expanded, 3), 2, cost);
+        } else {
+            Island.ixFlat(3, cost);
+        }
+        int dpi = Island.ixDpi(limitBudget, Port.cellsAt(expanded, 2), Port.cellsAt(expanded, 3), target, 96, cost);
+        int x = fcPxFloor(ex, dpi);
+        int y = fcPxFloor(ey, dpi);
+        int right = fcPxCeil(ex + Port.cellsAt(expanded, 2), dpi);
+        int bottom = fcPxCeil(ey + Port.cellsAt(expanded, 3), dpi);
         int pw = right - x;
         int ph = bottom - y;
-        if (Rasterdl.rdlRender(source, faces, data, rows, bgbase, 96, pw, ph, x, y, pixels, limitBudget) < 0) {
+        if (Rasterdl.rdlRender(source, faces, data, rows, bgbase, dpi, pw, ph, x, y, pixels, limitBudget) < 0) {
             return -1;
         }
         Limits.lkChargePixels(limitBudget, pw, ph);
         Limits.lkChargePixels(limitBudget, pw, ph);
-        Blur.buBlur(blurred, pixels, Port.newCells(), sigma);
-        Port.cellsPush(geometry, x * 64);
-        Port.cellsPush(geometry, y * 64);
-        Port.cellsPush(geometry, pw * 64);
-        Port.cellsPush(geometry, ph * 64);
-        return fcEmitSurface(blurred, geometry, source, owner, data, rows, out);
+        Blur.buBlur(blurred, pixels, Port.newCells(), fcPxScale(sigma, dpi));
+        int id = fcRgbaImage(blurred, data, rows);
+        Displaylist.dlPutOwner(out, -1);
+        fcIslandImage(id, x, y, pw, ph, dpi, out);
+        Displaylist.dlPutOwner(out, owner);
+        Displaylist.dlPutTextMode(out, 3);
+        if (fcText(source, 0, owner, 0, data, rows, out) < 0) {
+            return -1;
+        }
+        Displaylist.dlPutUntextMode(out);
+        Displaylist.dlPutOwner(out, fcOwner(source, owner));
+        return 1;
     }
-    public static int fcStepBudget(Port.Cells source, Port.Cells program, int at, byte[][] faces, int w, int h, int depth, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget) {
+    public static int fcStepBudget(Port.Cells source, Port.Cells program, int at, byte[][] faces, int w, int h, int depth, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget, int dpi) {
         int kind = Port.cellsAt(program, at);
         int amount = Port.cellsAt(program, at + 1);
         if (kind == 7) {
@@ -745,17 +798,17 @@ final class Filterpaint {
             return fcShadowBudget(source, amount, Port.cellsAt(program, at + 2), Port.cellsAt(program, at + 3), Port.cellsAt(program, at + 4), faces, w, h, bgbase, owner, data, rows, out, limitBudget);
         }
         if (kind == 9) {
-            return fcBlurBudget(source, amount, faces, bgbase, owner, data, rows, out, limitBudget);
+            return fcBlurBudget(source, amount, faces, bgbase, owner, data, rows, out, limitBudget, dpi);
         }
         if ((kind < 0) || (kind > 6)) {
             return -1;
         }
         Port.Cells single = Port.newCells();
         fcCopy(program, at, at + 5, single);
-        return fcRgbStepBudget(source, single, faces, w, h, depth, bgbase, owner, data, rows, out, limitBudget);
+        return fcRgbStepBudget(source, single, faces, w, h, depth, bgbase, owner, data, rows, out, limitBudget, dpi);
     }
     public static int fcStep(Port.Cells source, Port.Cells program, int at, byte[][] faces, int w, int h, int depth, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells out) {
-        return fcStepBudget(source, program, at, faces, w, h, depth, bgbase, owner, data, rows, out, Port.newCells());
+        return fcStepBudget(source, program, at, faces, w, h, depth, bgbase, owner, data, rows, out, Port.newCells(), 96);
     }
     public static int fcCanvas(Port.Cells ctm, int w, int h, Port.Cells out) {
         // B19: the page or picture box (w h layout units) in the user space
@@ -790,7 +843,7 @@ final class Filterpaint {
         }
         return 1;
     }
-    public static int fcGraphBudget(Port.Cells source, Port.Cells tail, int at, int size, byte[][] faces, int bgbase, int owner, Port.Cells ctm, int w, int h, int export, Port.Cells prefix, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget) {
+    public static int fcGraphBudget(Port.Cells source, Port.Cells tail, int at, int size, byte[][] faces, int bgbase, int owner, Port.Cells ctm, int w, int h, int export, Port.Cells prefix, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget, int dpi) {
         // B19: one url() filter. A graph of size 0 is a filter that disables
         // rendering (Filter Effects 1 §8, §9.3); a source the raster island
         // refuses keeps its unfiltered paint.
@@ -804,7 +857,7 @@ final class Filterpaint {
         Port.Cells geometry = Port.newCells();
         Port.Cells canvas = Port.newCells();
         int framedStatus = fcCanvas(ctm, w, h, canvas);
-        int status = Filtergraph.fqRun(source, tail, at, faces, data, rows, bgbase, ctm, canvas, prefix, pixels, geometry, limitBudget);
+        int status = Filtergraph.fqRun(source, tail, at, faces, data, rows, bgbase, ctm, canvas, prefix, pixels, geometry, limitBudget, dpi);
         if ((status == 0) || (framedStatus < 0)) {
             return 1;
         }
@@ -863,15 +916,36 @@ final class Filterpaint {
         if ((kind >= 0) && (kind <= 6)) {
             Port.Cells run = Port.newCells();
             fcCopy(program, at, end, run);
-            if (fcRgbStepBudget(input, run, faces, w * 64, h * 64, 0, bgbase, -1, data, rows, output, budget) < 0) {
+            if (fcRgbStepBudget(input, run, faces, w * 64, h * 64, 0, bgbase, -1, data, rows, output, budget, 96) < 0) {
                 return -1;
             }
-        } else if (fcStepBudget(input, program, at, faces, w * 64, h * 64, 0, bgbase, -1, data, rows, output, budget) < 0) {
+        } else if (fcStepBudget(input, program, at, faces, w * 64, h * 64, 0, bgbase, -1, data, rows, output, budget, 96) < 0) {
             return -1;
         }
         return Rasterdl.rdlRender(output, faces, data, rows, bgbase, 96, w, h, x, y, next, budget);
     }
-    public static int fcBackdropBudget(Port.Cells source, int at, int next, byte[][] faces, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells budget) {
+    public static int fcIslandProgram(Port.Cells program, int count, int dpi, Port.Cells out) {
+        // `program` with its lengths in island pixels at `dpi`: a blur's
+        // deviation (9) and a drop shadow's radius and offsets (8).
+        fcCopy(program, 0, count * 5, out);
+        if (dpi == 96) {
+            return 0;
+        }
+        int f = 0;
+        while (f < count) {
+            int kind = Port.cellsAt(out, f * 5);
+            if ((kind == 8) || (kind == 9)) {
+                Port.cellsSet(out, (f * 5) + 1, fcPxScale(Port.cellsAt(out, (f * 5) + 1), dpi));
+            }
+            if (kind == 8) {
+                Port.cellsSet(out, (f * 5) + 2, fcPxScale(Port.cellsAt(out, (f * 5) + 2), dpi));
+                Port.cellsSet(out, (f * 5) + 3, fcPxScale(Port.cellsAt(out, (f * 5) + 3), dpi));
+            }
+            f += 1;
+        }
+        return 0;
+    }
+    public static int fcBackdropBudget(Port.Cells source, int at, int next, byte[][] faces, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells budget, int target) {
         int x = Displaylist.dlArg(source, at, 0);
         int y = Displaylist.dlArg(source, at, 1);
         int w = Displaylist.dlArg(source, at, 2);
@@ -883,10 +957,17 @@ final class Filterpaint {
         if ((count < 1) || (count > 64) || ((at + 7 + (count * 5)) > next)) {
             return -1;
         }
-        int left = Displaylist.dlFloorDiv(x, 64);
-        int top = Displaylist.dlFloorDiv(y, 64);
-        int right = 0 - Displaylist.dlFloorDiv(0 - (x + w), 64);
-        int bottom = 0 - Displaylist.dlFloorDiv(0 - (y + h), 64);
+        Port.Cells cost = Port.newCells();
+        if (target > 96) {
+            Island.ixCostAt(budget, target, out, faces, data, rows, bgbase, x, y, w, h, (count * 4) + 1, cost);
+        } else {
+            Island.ixFlat((count * 4) + 2, cost);
+        }
+        int dpi = Island.ixDpi(budget, w, h, target, 96, cost);
+        int left = fcPxFloor(x, dpi);
+        int top = fcPxFloor(y, dpi);
+        int right = fcPxCeil(x + w, dpi);
+        int bottom = fcPxCeil(y + h, dpi);
         Port.Cells pixels = Port.newCells();
         Port.Cells path = Port.newCells();
         Port.Cells program = Port.newCells();
@@ -896,10 +977,12 @@ final class Filterpaint {
         int graphs = 0;
         int pw = right - left;
         int ph = bottom - top;
-        if (Backdroptape.btCapture(out, faces, data, rows, bgbase, left, top, pw, ph, pixels, budget) < 0) {
+        if (Backdroptape.btCapture(out, faces, data, rows, bgbase, dpi, left, top, pw, ph, pixels, budget) < 0) {
             return -1;
         }
-        fcCopy(source, at + 7, at + 7 + (count * 5), program);
+        Port.Cells authored = Port.newCells();
+        fcCopy(source, at + 7, at + 7 + (count * 5), authored);
+        fcIslandProgram(authored, count, dpi, program);
         int k = 0;
         while (k < count) {
             if (Port.cellsAt(program, k * 5) == 10) {
@@ -930,19 +1013,25 @@ final class Filterpaint {
                 int size = Port.cellsAt(program, (i * 5) + 1);
                 Port.Cells input = Port.newCells();
                 Port.Cells output = Port.newCells();
-                Port.Cells identity = Port.newCells();
-                // D1401: a url() graph over the backdrop, its island at 96 dpi.
+                Port.Cells ctm = Port.newCells();
+                int linear = fcPxScale(65536, dpi);
+                // D1401: a url() graph over the backdrop; D1681: at the island's dpi.
                 if ((size < 0) || ((graph + size) > Port.cellsLen(tail))) {
                     return -1;
                 }
-                fcIdentity(identity);
-                Displaylist.dlPutImage(input, fcRgbaImage(pixels, data, rows), left * 64, top * 64, pw * 64, ph * 64);
+                Port.cellsPush(ctm, linear);
+                Port.cellsPush(ctm, 0);
+                Port.cellsPush(ctm, 0);
+                Port.cellsPush(ctm, linear);
+                Port.cellsPush(ctm, 0);
+                Port.cellsPush(ctm, 0);
+                fcIslandImage(fcRgbaImage(pixels, data, rows), left, top, pw, ph, dpi, input);
                 if (size == 0) {
                     fcCopy(input, 0, Port.cellsLen(input), output);
-                } else if (fcGraphBudget(input, tail, graph, size, faces, bgbase, -1, identity, 0, 0, 0, Port.newCells(), data, rows, output, budget) < 0) {
+                } else if (fcGraphBudget(input, tail, graph, size, faces, bgbase, -1, ctm, 0, 0, 0, Port.newCells(), data, rows, output, budget, 96) < 0) {
                     return -1;
                 }
-                if (Rasterdl.rdlRender(output, faces, data, rows, bgbase, 96, pw, ph, left, top, filtered, budget) < 0) {
+                if (Rasterdl.rdlRender(output, faces, data, rows, bgbase, dpi, pw, ph, left, top, filtered, budget) < 0) {
                     return -1;
                 }
                 graph += size;
@@ -957,7 +1046,7 @@ final class Filterpaint {
         int id = fcRgbaImage(pixels, data, rows);
         Displaylist.dlPutOwner(out, -1);
         Displaylist.dlPutClip(out, 0, path);
-        Displaylist.dlPutImage(out, id, left * 64, top * 64, pw * 64, ph * 64);
+        fcIslandImage(id, left, top, pw, ph, dpi, out);
         Displaylist.dlPutUnclip(out);
         Displaylist.dlPutOwner(out, owner);
         return 1;
@@ -1031,10 +1120,10 @@ final class Filterpaint {
         }
         return 1;
     }
-    public static int fcTapeBudget(Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, Port.Cells base, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget) {
-        return fcTapeOuter(source, faces, w, h, depth, bgbase, base, Port.newCells(), data, rows, out, limitBudget);
+    public static int fcTapeBudget(Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, Port.Cells base, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget, int dpi) {
+        return fcTapeOuter(source, faces, w, h, depth, bgbase, base, Port.newCells(), data, rows, out, limitBudget, dpi);
     }
-    public static int fcTapeOuter(Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, Port.Cells base, Port.Cells outer, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget) {
+    public static int fcTapeOuter(Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, Port.Cells base, Port.Cells outer, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget, int dpi) {
         // D1432: `outer` is the paint before this tape when it is an element's
         // own group (`fc-own-backdrop`), else empty.
         if (depth > 64) {
@@ -1071,7 +1160,7 @@ final class Filterpaint {
                 Port.cellsDrop(mats, Port.cellsLen(mats) - 6);
             }
             if (op == Displaylist.dlBackdrop()) {
-                if (fcBackdropBudget(source, p, next, faces, bgbase, owner, data, rows, out, limitBudget) < 0) {
+                if (fcBackdropBudget(source, p, next, faces, bgbase, owner, data, rows, out, limitBudget, dpi) < 0) {
                     return -1;
                 }
             }
@@ -1107,7 +1196,7 @@ final class Filterpaint {
                     Port.Cells one = Port.newCells();
                     Port.Cells low = Port.newCells();
                     fcCopy(tapes, t + 1, t + 1 + Port.cellsAt(tapes, t), one);
-                    if (fcTapeBudget(one, faces, w, h, depth + 1, bgbase, here, data, rows, low, limitBudget) < 0) {
+                    if (fcTapeBudget(one, faces, w, h, depth + 1, bgbase, here, data, rows, low, limitBudget, dpi) < 0) {
                         return -1;
                     }
                     Port.cellsPush(lowered, Port.cellsLen(low));
@@ -1117,7 +1206,7 @@ final class Filterpaint {
                 if (fcGraphRebuild(graphs, program, count, lowered, tail) < 0) {
                     return -1;
                 }
-                if (fcTapeBudget(child, faces, w, h, depth + 1, bgbase, here, data, rows, current, limitBudget) < 0) {
+                if (fcTapeBudget(child, faces, w, h, depth + 1, bgbase, here, data, rows, current, limitBudget, dpi) < 0) {
                     return -1;
                 }
                 while (filter < count) {
@@ -1129,14 +1218,14 @@ final class Filterpaint {
                             return -1;
                         }
                         if (Port.cellsLen(outer) == 0) {
-                            if (fcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, out, data, rows, result, limitBudget) < 0) {
+                            if (fcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, out, data, rows, result, limitBudget, dpi) < 0) {
                                 return -1;
                             }
                         } else {
                             Port.Cells before = Port.newCells();
                             fcCopy(outer, 0, Port.cellsLen(outer), before);
                             fcCopy(out, 0, Port.cellsLen(out), before);
-                            if (fcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, before, data, rows, result, limitBudget) < 0) {
+                            if (fcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, before, data, rows, result, limitBudget, dpi) < 0) {
                                 return -1;
                             }
                         }
@@ -1155,12 +1244,12 @@ final class Filterpaint {
                             }
                         }
                         fcCopy(program, filter * 5, runEnd * 5, run);
-                        if (fcRgbStepBudget(current, run, faces, w, h, depth, bgbase, owner, data, rows, result, limitBudget) < 0) {
+                        if (fcRgbStepBudget(current, run, faces, w, h, depth, bgbase, owner, data, rows, result, limitBudget, dpi) < 0) {
                             return -1;
                         }
                         filter = runEnd;
                     } else {
-                        if (fcStepBudget(current, program, filter * 5, faces, w, h, depth, bgbase, owner, data, rows, result, limitBudget) < 0) {
+                        if (fcStepBudget(current, program, filter * 5, faces, w, h, depth, bgbase, owner, data, rows, result, limitBudget, dpi) < 0) {
                             return -1;
                         }
                         filter += 1;
@@ -1176,7 +1265,7 @@ final class Filterpaint {
                 Port.Cells top = Port.newCells();
                 fcCopy(source, p, next, out);
                 fcCopy(mats, Port.cellsLen(mats) - 6, Port.cellsLen(mats), top);
-                if (fcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, out, limitBudget, top, outer) < 0) {
+                if (fcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, out, limitBudget, top, outer, dpi) < 0) {
                     return -1;
                 }
             }
@@ -1185,11 +1274,11 @@ final class Filterpaint {
         return 1;
     }
     public static int fcTape(Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, Port.Cells data, Port.Cells rows, Port.Cells out) {
-        return fcTapeBudget(source, faces, w, h, depth, bgbase, Port.newCells(), data, rows, out, Port.newCells());
+        return fcTapeBudget(source, faces, w, h, depth, bgbase, Port.newCells(), data, rows, out, Port.newCells(), 96);
     }
-    public static int fcResolveBudget(Port.Cells tape, byte[][] faces, int w, int h, int bgbase, Port.Cells data, Port.Cells rows, Port.Cells limitBudget) {
+    public static int fcResolveBudget(Port.Cells tape, byte[][] faces, int w, int h, int bgbase, Port.Cells data, Port.Cells rows, Port.Cells limitBudget, int dpi) {
         Port.Cells out = Port.newCells();
-        if (fcTapeBudget(tape, faces, w, h, 0, bgbase, Port.newCells(), data, rows, out, limitBudget) < 0) {
+        if (fcTapeBudget(tape, faces, w, h, 0, bgbase, Port.newCells(), data, rows, out, limitBudget, dpi) < 0) {
             return -1;
         }
         if (fcSame(tape, out) == 1) {
@@ -1200,6 +1289,6 @@ final class Filterpaint {
         return 1;
     }
     public static int fcResolve(Port.Cells tape, byte[][] faces, int w, int h, int bgbase, Port.Cells data, Port.Cells rows) {
-        return fcResolveBudget(tape, faces, w, h, bgbase, data, rows, Port.newCells());
+        return fcResolveBudget(tape, faces, w, h, bgbase, data, rows, Port.newCells(), 96);
     }
 }

@@ -74,7 +74,7 @@
             [nome.border :refer [bd-none]]
             [nome.sheetplan :refer [ip-sheeted ip-sheet-open ip-sheet-close ip-sheet-stride]]
             [nome.impose :refer [im-cut im-sheet-width im-sheet-height]]
-            [nome.settings :refer [sk-of sk-up]]
+            [nome.settings :refer [sk-of sk-up sk-filter-dpi]]
             [nome.round :refer [rd-page-left]]
             [nome.wm :refer [wm-horizontal-tb]]
             [kin.lang :refer [declarefn defn return let set while if do panic comment rem quot
@@ -917,7 +917,7 @@
 (defn ^:pub ^I32 ep-lower-page [^:mut ^Cells tape ^Cells radii ^Cells images ^Cells geo
                              ^I32 prog ^I32 pg ^I32 pidbase ^I32 bgbase ^Blobs faces
                              ^Cells svgprepared ^I32 had-svg ^:mut ^Cells imgrows ^:mut ^Cells imgbytes
-                             ^:mut ^Cells limit-budget]
+                             ^:mut ^Cells limit-budget ^I32 island-dpi]
   (let [^:mut ^I32 svg had-svg]
     (comment "CD29: the page background images, whose pictures are the last")
     (comment "of the pictures -- counted BEFORE the first page, since a vector")
@@ -938,7 +938,7 @@
         (panic "HTML filter image lowering failed")))
     (if (or (== svg 1) (== (fv-programs radii) 1))
       (if (< (fc-resolve-budget tape faces (ep-page-geo geo prog pg (pcx-geo-box-width))
-                               (ep-flip geo prog pg) bgbase imgbytes imgrows limit-budget) 0)
+                               (ep-flip geo prog pg) bgbase imgbytes imgrows limit-budget island-dpi) 0)
         (panic "CSS filter lowering requires an admitted source composite")))
     (return svg)))
 
@@ -1046,7 +1046,7 @@
           (cells-drop tape 0)
           (cells-append tape tapes (cells-at tspans wi) (cells-at tspans (+ wi 1))))
         (set svg (ep-lower-page tape radii images geo prog pg pidbase bgbase faces
-                                svgprepared svg imgrows imgbytes limit-budget))
+                                svgprepared svg imgrows imgbytes limit-budget (sk-of (sk-filter-dpi))))
         (si-picture-refs tape 0 (cells-len tape) bgbase live)
         (while (< at (cells-len tape))
           (do (let [^I32 op (dl-op tape at)]

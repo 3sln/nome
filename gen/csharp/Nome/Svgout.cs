@@ -388,14 +388,19 @@ internal static class Svgout {
         Base64.Encode(@out, encoded, 0, n);
         return 0;
     }
-    internal static int SoIsland(Port.Cells tape, int at, int next, int from, int end, int strokeAt, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int alpha, int blend, Port.Cells @out, Port.Cells budget) {
+    internal static int SoIsland(Port.Cells tape, int at, int next, int from, int end, int strokeAt, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int alpha, int blend, Port.Cells @out, Port.Cells budget, int target) {
         // THE RASTER ISLAND: one command SVG cannot express (a mesh
-        // shading), rendered alone by `rdl-render` at 192 dpi over its
-        // path's bounds in the current user space and placed as an image.
-        // A pixel there is 512 path units, so the image's size is exact.
+        // shading), rendered alone by `rdl-render` over its path's bounds in
+        // the current user space and placed as an image. D1681: at the
+        // island dpi (`filter-dpi`, `nome.island`), stepped down toward the
+        // 192 dpi it had before when the limits ask. An island pixel is a
+        // whole number `u` of path units (98304/dpi, rounded), so the image
+        // is placed exactly; it is drawn at 192 dpi under a 512/u scale.
         Port.Cells path = Port.NewCells();
         Port.Cells bounds = Port.NewCells();
+        Port.Cells cost = Port.NewCells();
         int pad = 0;
+        Island.IxFlat(1, cost);
         Port.CellsAppend(path, tape, from, end - from);
         if (strokeAt >= 0) {
             pad = Vectorpath.VpStrokePad(Port.CellsAt(tape, strokeAt), Port.CellsAt(tape, strokeAt + 1), Port.CellsAt(tape, strokeAt + 2), Port.CellsAt(tape, strokeAt + 3));
@@ -403,10 +408,14 @@ internal static class Svgout {
         if (Vectorpath.VpBounds(path, pad, bounds) == 0) {
             return 0;
         }
-        int x0 = Displaylist.DlFloorDiv(Port.CellsAt(bounds, 0), 512);
-        int y0 = Displaylist.DlFloorDiv(Port.CellsAt(bounds, 1), 512);
-        int x1 = Displaylist.DlFloorDiv(Port.CellsAt(bounds, 2) - 1, 512) + 1;
-        int y1 = Displaylist.DlFloorDiv(Port.CellsAt(bounds, 3) - 1, 512) + 1;
+        int lw = ((Port.CellsAt(bounds, 2) - Port.CellsAt(bounds, 0)) + 15) / 16;
+        int lh = ((Port.CellsAt(bounds, 3) - Port.CellsAt(bounds, 1)) + 15) / 16;
+        int dpi = Island.IxDpi(budget, lw, lh, target, 192, cost);
+        int u = Vectorpath.VpDiv((long) 98304, (long) dpi);
+        int x0 = Displaylist.DlFloorDiv(Port.CellsAt(bounds, 0), u);
+        int y0 = Displaylist.DlFloorDiv(Port.CellsAt(bounds, 1), u);
+        int x1 = Displaylist.DlFloorDiv(Port.CellsAt(bounds, 2) - 1, u) + 1;
+        int y1 = Displaylist.DlFloorDiv(Port.CellsAt(bounds, 3) - 1, u) + 1;
         int w = x1 - x0;
         int h = y1 - y0;
         if ((w <= 0) || (h <= 0)) {
@@ -418,10 +427,11 @@ internal static class Svgout {
         Port.Cells sub = Port.NewCells();
         Port.Cells matrix = Port.NewCells();
         Port.Cells pixels = Port.NewCells();
-        Port.CellsPush(matrix, 65536);
+        int k = Vectorpath.VpDiv(((long) 512) * ((long) 65536), (long) u);
+        Port.CellsPush(matrix, k);
         Port.CellsPush(matrix, 0);
         Port.CellsPush(matrix, 0);
-        Port.CellsPush(matrix, 65536);
+        Port.CellsPush(matrix, k);
         Port.CellsPush(matrix, x0 * -512);
         Port.CellsPush(matrix, y0 * -512);
         Displaylist.DlPutTransform(sub, matrix);
@@ -431,13 +441,13 @@ internal static class Svgout {
             return -1;
         }
         Svgwords.SwWrite(@out, Svgwords.SwImageX());
-        SoPx(@out, x0 * 512);
+        SoPx(@out, x0 * u);
         Svgwords.SwWrite(@out, Svgwords.SwCellY());
-        SoPx(@out, y0 * 512);
+        SoPx(@out, y0 * u);
         Svgwords.SwWrite(@out, Svgwords.SwWidth());
-        SoPx(@out, w * 512);
+        SoPx(@out, w * u);
         Svgwords.SwWrite(@out, Svgwords.SwHeight2());
-        SoPx(@out, h * 512);
+        SoPx(@out, h * u);
         Svgwords.SwWrite(@out, Svgwords.SwPar());
         Svgwords.SwWrite(@out, Svgwords.SwHrefPng());
         if (SoEncodePng(pixels, @out) < 0) {
@@ -462,7 +472,7 @@ internal static class Svgout {
             strokeAt = end + 17 + (count * 3);
         }
         if (kind == 4) {
-            return SoIsland(tape, at, next, from, end, strokeAt, faces, data, rows, bgbase, alpha, blend, @out, budget);
+            return SoIsland(tape, at, next, from, end, strokeAt, faces, data, rows, bgbase, alpha, blend, @out, budget, Port.CellsAt(st, 2));
         }
         if (count <= 0) {
             return 0;
@@ -1930,7 +1940,7 @@ internal static class Svgout {
         }
         return 0;
     }
-    public static int SoPage(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int bw, int bh, Port.Cells annots, Port.Cells linkdata, Port.Cells unimap, int page, int textSetting, Port.Cells @out, Port.Cells budget) {
+    public static int SoPage(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int bw, int bh, Port.Cells annots, Port.Cells linkdata, Port.Cells unimap, int page, int textSetting, Port.Cells @out, Port.Cells budget, int islandDpi) {
         // One page as a whole SVG document APPENDED to `out`. `tape` is
         // already in page-box coordinates; `bw` and `bh` are the box in
         // layout units; `text-setting` is 0 for `<text>`, 1 for outlines;
@@ -1948,6 +1958,7 @@ internal static class Svgout {
         int n = Port.CellsLen(tape);
         Port.CellsPush(st, 1);
         Port.CellsPush(st, textSetting);
+        Port.CellsPush(st, islandDpi);
         SoTable(imgs, 16);
         SoTable(glyphs, 64);
         SoTable(chars, 64);

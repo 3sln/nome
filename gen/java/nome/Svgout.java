@@ -388,14 +388,19 @@ final class Svgout {
         Base64.encode(out, encoded, 0, n);
         return 0;
     }
-    public static int soIsland(Port.Cells tape, int at, int next, int from, int end, int strokeAt, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int alpha, int blend, Port.Cells out, Port.Cells budget) {
+    public static int soIsland(Port.Cells tape, int at, int next, int from, int end, int strokeAt, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int alpha, int blend, Port.Cells out, Port.Cells budget, int target) {
         // THE RASTER ISLAND: one command SVG cannot express (a mesh
-        // shading), rendered alone by `rdl-render` at 192 dpi over its
-        // path's bounds in the current user space and placed as an image.
-        // A pixel there is 512 path units, so the image's size is exact.
+        // shading), rendered alone by `rdl-render` over its path's bounds in
+        // the current user space and placed as an image. D1681: at the
+        // island dpi (`filter-dpi`, `nome.island`), stepped down toward the
+        // 192 dpi it had before when the limits ask. An island pixel is a
+        // whole number `u` of path units (98304/dpi, rounded), so the image
+        // is placed exactly; it is drawn at 192 dpi under a 512/u scale.
         Port.Cells path = Port.newCells();
         Port.Cells bounds = Port.newCells();
+        Port.Cells cost = Port.newCells();
         int pad = 0;
+        Island.ixFlat(1, cost);
         Port.cellsAppend(path, tape, from, end - from);
         if (strokeAt >= 0) {
             pad = Vectorpath.vpStrokePad(Port.cellsAt(tape, strokeAt), Port.cellsAt(tape, strokeAt + 1), Port.cellsAt(tape, strokeAt + 2), Port.cellsAt(tape, strokeAt + 3));
@@ -403,10 +408,14 @@ final class Svgout {
         if (Vectorpath.vpBounds(path, pad, bounds) == 0) {
             return 0;
         }
-        int x0 = Displaylist.dlFloorDiv(Port.cellsAt(bounds, 0), 512);
-        int y0 = Displaylist.dlFloorDiv(Port.cellsAt(bounds, 1), 512);
-        int x1 = Displaylist.dlFloorDiv(Port.cellsAt(bounds, 2) - 1, 512) + 1;
-        int y1 = Displaylist.dlFloorDiv(Port.cellsAt(bounds, 3) - 1, 512) + 1;
+        int lw = ((Port.cellsAt(bounds, 2) - Port.cellsAt(bounds, 0)) + 15) / 16;
+        int lh = ((Port.cellsAt(bounds, 3) - Port.cellsAt(bounds, 1)) + 15) / 16;
+        int dpi = Island.ixDpi(budget, lw, lh, target, 192, cost);
+        int u = Vectorpath.vpDiv((long) 98304, (long) dpi);
+        int x0 = Displaylist.dlFloorDiv(Port.cellsAt(bounds, 0), u);
+        int y0 = Displaylist.dlFloorDiv(Port.cellsAt(bounds, 1), u);
+        int x1 = Displaylist.dlFloorDiv(Port.cellsAt(bounds, 2) - 1, u) + 1;
+        int y1 = Displaylist.dlFloorDiv(Port.cellsAt(bounds, 3) - 1, u) + 1;
         int w = x1 - x0;
         int h = y1 - y0;
         if ((w <= 0) || (h <= 0)) {
@@ -418,10 +427,11 @@ final class Svgout {
         Port.Cells sub = Port.newCells();
         Port.Cells matrix = Port.newCells();
         Port.Cells pixels = Port.newCells();
-        Port.cellsPush(matrix, 65536);
+        int k = Vectorpath.vpDiv(((long) 512) * ((long) 65536), (long) u);
+        Port.cellsPush(matrix, k);
         Port.cellsPush(matrix, 0);
         Port.cellsPush(matrix, 0);
-        Port.cellsPush(matrix, 65536);
+        Port.cellsPush(matrix, k);
         Port.cellsPush(matrix, x0 * -512);
         Port.cellsPush(matrix, y0 * -512);
         Displaylist.dlPutTransform(sub, matrix);
@@ -431,13 +441,13 @@ final class Svgout {
             return -1;
         }
         Svgwords.swWrite(out, Svgwords.swImageX());
-        soPx(out, x0 * 512);
+        soPx(out, x0 * u);
         Svgwords.swWrite(out, Svgwords.swCellY());
-        soPx(out, y0 * 512);
+        soPx(out, y0 * u);
         Svgwords.swWrite(out, Svgwords.swWidth());
-        soPx(out, w * 512);
+        soPx(out, w * u);
         Svgwords.swWrite(out, Svgwords.swHeight2());
-        soPx(out, h * 512);
+        soPx(out, h * u);
         Svgwords.swWrite(out, Svgwords.swPar());
         Svgwords.swWrite(out, Svgwords.swHrefPng());
         if (soEncodePng(pixels, out) < 0) {
@@ -462,7 +472,7 @@ final class Svgout {
             strokeAt = end + 17 + (count * 3);
         }
         if (kind == 4) {
-            return soIsland(tape, at, next, from, end, strokeAt, faces, data, rows, bgbase, alpha, blend, out, budget);
+            return soIsland(tape, at, next, from, end, strokeAt, faces, data, rows, bgbase, alpha, blend, out, budget, Port.cellsAt(st, 2));
         }
         if (count <= 0) {
             return 0;
@@ -1930,7 +1940,7 @@ final class Svgout {
         }
         return 0;
     }
-    public static int soPage(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int bw, int bh, Port.Cells annots, Port.Cells linkdata, Port.Cells unimap, int page, int textSetting, Port.Cells out, Port.Cells budget) {
+    public static int soPage(Port.Cells tape, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int bw, int bh, Port.Cells annots, Port.Cells linkdata, Port.Cells unimap, int page, int textSetting, Port.Cells out, Port.Cells budget, int islandDpi) {
         // One page as a whole SVG document APPENDED to `out`. `tape` is
         // already in page-box coordinates; `bw` and `bh` are the box in
         // layout units; `text-setting` is 0 for `<text>`, 1 for outlines;
@@ -1948,6 +1958,7 @@ final class Svgout {
         int n = Port.cellsLen(tape);
         Port.cellsPush(st, 1);
         Port.cellsPush(st, textSetting);
+        Port.cellsPush(st, islandDpi);
         soTable(imgs, 16);
         soTable(glyphs, 64);
         soTable(chars, 64);

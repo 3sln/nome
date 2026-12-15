@@ -62,6 +62,7 @@
             [nome.base64 :refer [encode]]
             [nome.png :refer [pn-encode pn-encode-rgba pn-crc]]
             [nome.rasterdl :refer [rdl-render]]
+            [nome.island :refer [ix-dpi ix-flat]]
             [nome.webfont :refer [wf-ready wf-build wf-compact]]
             [nome.svgwords :refer [sw-write sw-filter-open sw-filter-attrs sw-filter-close sw-filter-use sw-fe-x sw-fe-cif-srgb sw-fe-cif-linear sw-fe-result sw-fe-in sw-fe-in2 sw-fe-source sw-fe-alpha sw-fe-r sw-fe-end sw-fe-open-end sw-fe-flood sw-fe-offset sw-fe-blur sw-fe-composite sw-fe-merge sw-fe-matrix sw-fe-blend sw-fe-shadow sw-fe-transfer sw-fe-morph sw-fe-tile sw-fe-turbulence sw-fe-displace sw-flood-color sw-flood-opacity sw-fe-dx sw-fe-dy sw-std sw-edge-duplicate sw-edge-wrap sw-operator sw-op-over sw-op-in sw-op-out sw-op-atop sw-op-xor sw-op-arithmetic sw-op-lighter sw-k1 sw-k2 sw-k3 sw-k4 sw-merge-node sw-merge-close sw-matrix-values sw-fe-mode sw-func-r sw-func-g sw-func-b sw-func-a sw-transfer-close sw-op-dilate sw-op-erode sw-fe-radius sw-base-frequency sw-octaves sw-fe-seed sw-stitch sw-type-fractal sw-type-turbulence sw-fe-scale sw-x-channel sw-y-channel sw-channel-r sw-channel-g sw-channel-b sw-channel-a
                                    sw-head sw-height sw-viewbox sw-tag-end sw-svg-end
@@ -321,30 +322,39 @@
 
 (defn ^I32 so-island [^Cells tape ^I32 at ^I32 next ^I32 from ^I32 end ^I32 stroke-at
                       ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase ^I32 alpha ^I32 blend
-                      ^:mut ^Cells out ^:mut ^Cells budget]
+                      ^:mut ^Cells out ^:mut ^Cells budget ^I32 target]
   (comment "THE RASTER ISLAND: one command SVG cannot express (a mesh")
-  (comment "shading), rendered alone by `rdl-render` at 192 dpi over its")
-  (comment "path's bounds in the current user space and placed as an image.")
-  (comment "A pixel there is 512 path units, so the image's size is exact.")
-  (let [^Cells path (new-cells) ^Cells bounds (new-cells) ^:mut ^I32 pad 0]
+  (comment "shading), rendered alone by `rdl-render` over its path's bounds in")
+  (comment "the current user space and placed as an image. D1681: at the")
+  (comment "island dpi (`filter-dpi`, `nome.island`), stepped down toward the")
+  (comment "192 dpi it had before when the limits ask. An island pixel is a")
+  (comment "whole number `u` of path units (98304/dpi, rounded), so the image")
+  (comment "is placed exactly; it is drawn at 192 dpi under a 512/u scale.")
+  (let [^Cells path (new-cells) ^Cells bounds (new-cells) ^Cells cost (new-cells) ^:mut ^I32 pad 0]
+    (ix-flat 1 cost)
     (cells-append path tape from (- end from))
     (if (>= stroke-at 0)
       (set pad (vp-stroke-pad (cells-at tape stroke-at) (cells-at tape (+ stroke-at 1))
                               (cells-at tape (+ stroke-at 2)) (cells-at tape (+ stroke-at 3)))))
     (if (== (vp-bounds path pad bounds) 0) (return 0))
-    (let [^I32 x0 (dl-floor-div (cells-at bounds 0) 512) ^I32 y0 (dl-floor-div (cells-at bounds 1) 512)
-          ^I32 x1 (+ (dl-floor-div (- (cells-at bounds 2) 1) 512) 1)
-          ^I32 y1 (+ (dl-floor-div (- (cells-at bounds 3) 1) 512) 1)
+    (let [^I32 lw (quot (+ (- (cells-at bounds 2) (cells-at bounds 0)) 15) 16)
+          ^I32 lh (quot (+ (- (cells-at bounds 3) (cells-at bounds 1)) 15) 16)
+          ^I32 dpi (ix-dpi budget lw lh target 192 cost)
+          ^I32 u (vp-div (i64 98304) (i64 dpi))
+          ^I32 x0 (dl-floor-div (cells-at bounds 0) u) ^I32 y0 (dl-floor-div (cells-at bounds 1) u)
+          ^I32 x1 (+ (dl-floor-div (- (cells-at bounds 2) 1) u) 1)
+          ^I32 y1 (+ (dl-floor-div (- (cells-at bounds 3) 1) u) 1)
           ^I32 w (- x1 x0) ^I32 h (- y1 y0)]
       (if (or (<= w 0) (<= h 0)) (return 0))
       (if (or (> w 4096) (> h 4096)) (return -1))
-      (let [^Cells sub (new-cells) ^Cells matrix (new-cells) ^Cells pixels (new-cells)]
-        (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0) (cells-push matrix 65536)
+      (let [^Cells sub (new-cells) ^Cells matrix (new-cells) ^Cells pixels (new-cells)
+            ^I32 k (vp-div (* (i64 512) (i64 65536)) (i64 u))]
+        (cells-push matrix k) (cells-push matrix 0) (cells-push matrix 0) (cells-push matrix k)
         (cells-push matrix (* x0 -512)) (cells-push matrix (* y0 -512))
         (dl-put-transform sub matrix) (cells-append sub tape at (- next at)) (dl-put-untransform sub)
         (if (< (rdl-render sub faces data rows bgbase 192 w h 0 0 pixels budget) 0) (return -1))
-        (sw-write out (sw-image-x)) (so-px out (* x0 512)) (sw-write out (sw-cell-y)) (so-px out (* y0 512))
-        (sw-write out (sw-width)) (so-px out (* w 512)) (sw-write out (sw-height2)) (so-px out (* h 512))
+        (sw-write out (sw-image-x)) (so-px out (* x0 u)) (sw-write out (sw-cell-y)) (so-px out (* y0 u))
+        (sw-write out (sw-width)) (so-px out (* w u)) (sw-write out (sw-height2)) (so-px out (* h u))
         (sw-write out (sw-par)) (sw-write out (sw-href-png))
         (if (< (so-encode-png pixels out) 0) (return -1))
         (so-q out) (so-alpha-blend out alpha blend) (sw-write out (sw-empty-end)))))
@@ -359,7 +369,7 @@
         ^:mut ^I32 stroke-at -1]
     (if (== rule 2) (set stroke-at (+ end 17 (* count 3))))
     (if (== kind 4)
-      (return (so-island tape at next from end stroke-at faces data rows bgbase alpha blend out budget)))
+      (return (so-island tape at next from end stroke-at faces data rows bgbase alpha blend out budget (cells-at st 2))))
     (if (<= count 0) (return 0))
     (if (== (- (* (i64 (cells-at tape (+ end 8))) (i64 (cells-at tape (+ end 11))))
                (* (i64 (cells-at tape (+ end 9))) (i64 (cells-at tape (+ end 10))))) (i64 0))
@@ -1153,7 +1163,7 @@
 
 (defn ^:pub ^I32 so-page [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
                           ^I32 bw ^I32 bh ^Cells annots ^Cells linkdata ^Cells unimap ^I32 page ^I32 text-setting
-                          ^:mut ^Cells out ^:mut ^Cells budget]
+                          ^:mut ^Cells out ^:mut ^Cells budget ^I32 island-dpi]
   (comment "One page as a whole SVG document APPENDED to `out`. `tape` is")
   (comment "already in page-box coordinates; `bw` and `bh` are the box in")
   (comment "layout units; `text-setting` is 0 for `<text>`, 1 for outlines;")
@@ -1162,7 +1172,7 @@
   (let [^Cells body (new-cells) ^Cells st (new-cells) ^Cells imgs (new-cells) ^Cells glyphs (new-cells)
         ^Cells chars (new-cells) ^Cells used (new-cells) ^Cells finfo (new-cells) ^Cells patches (new-cells)
         ^I32 nf (blobs-len faces) ^I32 n (cells-len tape)]
-    (cells-push st 1) (cells-push st text-setting)
+    (cells-push st 1) (cells-push st text-setting) (cells-push st island-dpi)
     (so-table imgs 16) (so-table glyphs 64) (so-table chars 64) (so-table used 64)
     (comment "`finfo`: per face its next Private Use index and its mapped")
     (comment "count, then per face whether it embeds (-1 until asked).")

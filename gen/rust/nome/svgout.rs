@@ -5,6 +5,7 @@ use crate::nome::base64::*;
 use crate::nome::displaylist::*;
 use crate::nome::filtermath::*;
 use crate::nome::filterraster::*;
+use crate::nome::island::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::png::*;
 use crate::nome::rasterdl::*;
@@ -399,14 +400,19 @@ pub(crate) fn so_encode_png(pixels: &mut crate::port::Cells, mut out: &mut crate
     encode(out, encoded, 0, n);
     return 0;
 }
-pub(crate) fn so_island(tape: &mut crate::port::Cells, at: i32, next: i32, from: i32, end: i32, stroke_at: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, alpha: i32, blend: i32, mut out: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+pub(crate) fn so_island(tape: &mut crate::port::Cells, at: i32, next: i32, from: i32, end: i32, stroke_at: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, alpha: i32, blend: i32, mut out: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, target: i32) -> i32 {
     // THE RASTER ISLAND: one command SVG cannot express (a mesh
-    // shading), rendered alone by `rdl-render` at 192 dpi over its
-    // path's bounds in the current user space and placed as an image.
-    // A pixel there is 512 path units, so the image's size is exact.
+    // shading), rendered alone by `rdl-render` over its path's bounds in
+    // the current user space and placed as an image. D1681: at the
+    // island dpi (`filter-dpi`, `nome.island`), stepped down toward the
+    // 192 dpi it had before when the limits ask. An island pixel is a
+    // whole number `u` of path units (98304/dpi, rounded), so the image
+    // is placed exactly; it is drawn at 192 dpi under a 512/u scale.
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cost: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut pad: i32 = 0;
+    ix_flat(1, cost);
     crate::port::cells_append(path, tape, from, end - from);
     if stroke_at >= 0 {
         pad = vp_stroke_pad(crate::port::cells_at(tape, stroke_at), crate::port::cells_at(tape, stroke_at + 1), crate::port::cells_at(tape, stroke_at + 2), crate::port::cells_at(tape, stroke_at + 3));
@@ -414,10 +420,14 @@ pub(crate) fn so_island(tape: &mut crate::port::Cells, at: i32, next: i32, from:
     if vp_bounds(path, pad, bounds) == 0 {
         return 0;
     }
-    let x0: i32 = dl_floor_div(crate::port::cells_at(bounds, 0), 512);
-    let y0: i32 = dl_floor_div(crate::port::cells_at(bounds, 1), 512);
-    let x1: i32 = dl_floor_div(crate::port::cells_at(bounds, 2) - 1, 512) + 1;
-    let y1: i32 = dl_floor_div(crate::port::cells_at(bounds, 3) - 1, 512) + 1;
+    let lw: i32 = ((crate::port::cells_at(bounds, 2) - crate::port::cells_at(bounds, 0)) + 15) / 16;
+    let lh: i32 = ((crate::port::cells_at(bounds, 3) - crate::port::cells_at(bounds, 1)) + 15) / 16;
+    let dpi: i32 = ix_dpi(budget, lw, lh, target, 192, cost);
+    let u: i32 = vp_div(98304 as i64, dpi as i64);
+    let x0: i32 = dl_floor_div(crate::port::cells_at(bounds, 0), u);
+    let y0: i32 = dl_floor_div(crate::port::cells_at(bounds, 1), u);
+    let x1: i32 = dl_floor_div(crate::port::cells_at(bounds, 2) - 1, u) + 1;
+    let y1: i32 = dl_floor_div(crate::port::cells_at(bounds, 3) - 1, u) + 1;
     let w: i32 = x1 - x0;
     let h: i32 = y1 - y0;
     if (w <= 0) || (h <= 0) {
@@ -429,10 +439,11 @@ pub(crate) fn so_island(tape: &mut crate::port::Cells, at: i32, next: i32, from:
     let sub: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let matrix: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    crate::port::cells_push(matrix, 65536);
+    let k: i32 = vp_div((512 as i64) * (65536 as i64), u as i64);
+    crate::port::cells_push(matrix, k);
     crate::port::cells_push(matrix, 0);
     crate::port::cells_push(matrix, 0);
-    crate::port::cells_push(matrix, 65536);
+    crate::port::cells_push(matrix, k);
     crate::port::cells_push(matrix, x0 * -512);
     crate::port::cells_push(matrix, y0 * -512);
     dl_put_transform(sub, matrix);
@@ -442,13 +453,13 @@ pub(crate) fn so_island(tape: &mut crate::port::Cells, at: i32, next: i32, from:
         return -1;
     }
     sw_write(out, sw_image_x());
-    so_px(out, x0 * 512);
+    so_px(out, x0 * u);
     sw_write(out, sw_cell_y());
-    so_px(out, y0 * 512);
+    so_px(out, y0 * u);
     sw_write(out, sw_width());
-    so_px(out, w * 512);
+    so_px(out, w * u);
     sw_write(out, sw_height2());
-    so_px(out, h * 512);
+    so_px(out, h * u);
     sw_write(out, sw_par());
     sw_write(out, sw_href_png());
     if so_encode_png(pixels, out) < 0 {
@@ -473,7 +484,7 @@ pub(crate) fn so_gradient(tape: &mut crate::port::Cells, at: i32, next: i32, fac
         stroke_at = end + 17 + (count * 3);
     }
     if kind == 4 {
-        return so_island(tape, at, next, from, end, stroke_at, faces, data, rows, bgbase, alpha, blend, out, budget);
+        return so_island(tape, at, next, from, end, stroke_at, faces, data, rows, bgbase, alpha, blend, out, budget, crate::port::cells_at(st, 2));
     }
     if count <= 0 {
         return 0;
@@ -1941,7 +1952,7 @@ pub fn so_unimap(uni: &mut crate::port::Cells, mut unimap: &mut crate::port::Cel
     }
     return 0;
 }
-pub fn so_page(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, bw: i32, bh: i32, annots: &mut crate::port::Cells, linkdata: &mut crate::port::Cells, unimap: &mut crate::port::Cells, page: i32, text_setting: i32, mut out: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+pub fn so_page(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, bw: i32, bh: i32, annots: &mut crate::port::Cells, linkdata: &mut crate::port::Cells, unimap: &mut crate::port::Cells, page: i32, text_setting: i32, mut out: &mut crate::port::Cells, mut budget: &mut crate::port::Cells, island_dpi: i32) -> i32 {
     // One page as a whole SVG document APPENDED to `out`. `tape` is
     // already in page-box coordinates; `bw` and `bh` are the box in
     // layout units; `text-setting` is 0 for `<text>`, 1 for outlines;
@@ -1959,6 +1970,7 @@ pub fn so_page(tape: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate:
     let n: i32 = crate::port::cells_len(tape);
     crate::port::cells_push(st, 1);
     crate::port::cells_push(st, text_setting);
+    crate::port::cells_push(st, island_dpi);
     so_table(imgs, 16);
     so_table(glyphs, 64);
     so_table(chars, 64);
