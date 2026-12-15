@@ -242,6 +242,36 @@
               (set r (- r 1)))))))
   (return 0))
 
+(defn ^:pub ^I32 sv-index-more [^Cells style ^:mut ^Cells index]
+  (comment "The chains extended to the rows added since they were built")
+  (comment "(D1683: generated content adds rows a host block at a time) --")
+  (comment "each new row at its chain's END, so a chain stays in arena order")
+  (comment "-- or built again (`sv-index`) when there are none yet or the")
+  (comment "arena has outgrown its buckets. Either way every reader's answer")
+  (comment "is the one the scan gives, which is all an index is.")
+  (let [^I32 n (sv-count style)]
+    (if (== (cells-len index) 0)
+      (return (sv-index style index)))
+    (let [^I32 buckets (cells-at index 0)
+          ^I32 have (- (cells-len index) (+ buckets 1))]
+      (if (or (< buckets n) (> have n))
+        (return (sv-index style index)))
+      (let [^:mut ^I32 r have]
+        (while (< r n)
+          (let [^I32 h (+ (sv-bucket (sv-at style r (vf-el))
+                                     (sv-at style r (vf-prop))
+                                     buckets)
+                          1)]
+            (cells-push index -1)
+            (if (< (cells-at index h) 0)
+              (cells-set index h r)
+              (let [^:mut ^I32 at (cells-at index h)]
+                (while (>= (cells-at index (+ (+ buckets 1) at)) 0)
+                  (set at (cells-at index (+ (+ buckets 1) at))))
+                (cells-set index (+ (+ buckets 1) at) r)))
+            (set r (+ r 1)))))))
+  (return 0))
+
 (defn ^I32 sv-first [^Cells style ^Cells index ^I32 el ^I32 prop]
   (comment "The first candidate row for this key, or -1. With no index that")
   (comment "is row nought and every row is a candidate.")

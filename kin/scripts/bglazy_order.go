@@ -53,7 +53,114 @@ var (
 	// BoxMarkCascade (D1679): each candidate host's share of the node arena,
 	// the cascade's element list and the style arena.
 	BoxMarkCascade []string
+	// BoxMarkGenerated (D1683): each candidate host's share of the generated
+	// nodes and generated style rows; HostSumChecked / HostSumDiffer what
+	// `gn-generate-at`'s check compared of the host summaries with the whole
+	// walk and how much differed, HostSumRecords the summaries by kind.
+	BoxMarkGenerated []string
+	HostSumChecked   int32
+	HostSumDiffer    int32
+	HostSumRecords   [4]int
 )
+
+// checkGenerated (D1683, BG2c): every generated node and every generated style
+// row of a candidate host's block comes after every outer one, the hosts'
+// blocks back to back in the element list's order. A generated node's owner is
+// read off the tree, not the generation: up its parents to a node the document
+// had before (a wrapper's element, a split text's element), or, for a detached
+// chain, the element whose slot in `pgen` names the chain's head.
+func checkGenerated(d *Document, genFrom int32, owner func(int32) int32,
+	runs func(string, []int32) map[int32]int, fail func(string, ...interface{})) {
+	nn := dom.NodeCount(d.Nodes)
+	pgen := d.pgen
+	if pgen == nil || genFrom >= nn {
+		return
+	}
+	head := map[int32]int32{}
+	stride, size := boxtree.PgStride(), boxtree.PgSize()
+	for el := int32(0); el*stride < port.CellsLen(pgen) && el < genFrom; el++ {
+		for slot := int32(0); slot < boxtree.PgWrappers(); slot++ {
+			at := el*stride + slot*size + 2
+			if at >= port.CellsLen(pgen) {
+				continue
+			}
+			for c := port.CellsAt(pgen, at) - 1; c >= genFrom && c < nn; c = dom.NodeAt(d.Nodes, c, dom.NfNext()) {
+				head[c] = el
+			}
+		}
+		for slot := int32(0); slot < 3; slot++ {
+			at := el*stride + boxtree.PgWrappers()*size + slot
+			if at < port.CellsLen(pgen) {
+				if w := port.CellsAt(pgen, at) - 1; w >= genFrom {
+					head[w] = el
+				}
+			}
+		}
+	}
+	origin := func(g int32) int32 {
+		for at := g; at >= 0; {
+			if at < genFrom {
+				return at
+			}
+			if el, ok := head[at]; ok {
+				return el
+			}
+			at = dom.NodeAt(d.Nodes, at, dom.NfParent())
+		}
+		return -2
+	}
+	blockOf := func(g int32) int32 {
+		o := origin(g)
+		if o == -2 {
+			return -2
+		}
+		return owner(o)
+	}
+	var gnodes []int32
+	unknown := 0
+	for g := genFrom; g < nn; g++ {
+		b := blockOf(g)
+		if b == -2 {
+			unknown++
+			continue
+		}
+		gnodes = append(gnodes, b)
+	}
+	ns := runs("the generated nodes", gnodes)
+	var grows []int32
+	for r := int32(0); r < computed.SvCount(d.style); r++ {
+		el := computed.SvAt(d.style, r, computed.VfEl())
+		if el < genFrom || el >= nn {
+			continue
+		}
+		if b := blockOf(el); b != -2 {
+			grows = append(grows, b)
+		}
+	}
+	rs := runs("the generated style rows", grows)
+	lm := d.lazyMarks
+	for i := int32(0); i+2 < port.CellsLen(lm); i += 3 {
+		h := port.CellsAt(lm, i)
+		if owner(h) >= 0 {
+			continue
+		}
+		BoxMarkGenerated = append(BoxMarkGenerated, fmt.Sprintf("%s generated nodes %d of %d, generated style rows %d of %d (%d unowned)",
+			d.TagName(h), ns[h], len(gnodes), rs[h], len(grows), unknown))
+	}
+	// THE SUMMARIES: the check's tally, and the records by kind.
+	if hs := d.hostSums; hs != nil && port.CellsLen(hs) >= 2 {
+		HostSumChecked += port.CellsAt(hs, 0)
+		HostSumDiffer += port.CellsAt(hs, 1)
+		for at := int32(2); at+1 < port.CellsLen(hs); at += 2 + port.CellsAt(hs, at+1) {
+			if k := port.CellsAt(hs, at); k >= 1 && k <= 3 {
+				HostSumRecords[k]++
+			}
+		}
+		if port.CellsAt(hs, 1) != 0 {
+			fail("%d of %d host-summary comparisons differ from the whole walk", port.CellsAt(hs, 1), port.CellsAt(hs, 0))
+		}
+	}
+}
 
 // checkCascadeMarks (D1679): each candidate host's flat descendants -- the
 // elements under it through shadow roots and light children -- are one block of
@@ -136,6 +243,7 @@ func checkCascadeMarks(d *Document, fail func(string, ...interface{})) {
 		rows = append(rows, owner(el))
 	}
 	rs := runs("the style arena", rows)
+	checkGenerated(d, genFrom, owner, runs, fail)
 	for i := int32(0); i+2 < port.CellsLen(lm); i += 3 {
 		h := port.CellsAt(lm, i)
 		if owner(h) >= 0 {
@@ -153,7 +261,7 @@ func checkBoxMarks(d *Document) {
 	fail := func(f string, a ...interface{}) { BoxMarkFail = append(BoxMarkFail, fmt.Sprintf(f, a...)) }
 	// The last box tree built is the one reported (a document with
 	// container queries builds one a round).
-	BoxMarkHeld, BoxMarkSizes, BoxMarkCascade = nil, nil, nil
+	BoxMarkHeld, BoxMarkSizes, BoxMarkCascade, BoxMarkGenerated = nil, nil, nil, nil
 	checkCascadeMarks(d, fail)
 	disp, pgen := d.disp, d.pgen
 	t, r := d.used()
@@ -286,6 +394,8 @@ func checkBoxMarks(d *Document) {
 }
 
 func init() {
+	// D1683: every render in the gate checks its host summaries.
+	generatedCheck = 1
 	boxOrderProbe = func(d *Document) int32 {
 		if BoxMarkCheck {
 			checkBoxMarks(d)

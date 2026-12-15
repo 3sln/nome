@@ -183,6 +183,105 @@ func ctIsAncestorSibling(tree *port.Cells, creator int32, e int32) int32 {
 	return found
 }
 
+func ctRow(tree *port.Cells, implicit int32, sets *port.Cells, index *port.Cells, e int32, fromEx int32, ex *port.Cells) int32 {
+	exV := ex.V
+	// Element `e`'s counter set, the four steps below, appended to
+	// `sets` and its (start, count) to `index`. Its VALUES (step 3) come
+	// from the row before in tree order -- or, `from-ex` 1, from `ex`,
+	// (creator, value) pairs: the exit state of the host run that row
+	// ends (BG2c, D1683, `ct-resolve-runs`).
+	var start int32 = port.CellsLen(sets) / 2
+	var p int32 = CtParent(tree, e)
+	if p >= 0 {
+		var ps int32 = port.CellsAt(index, p*2)
+		var pn int32 = port.CellsAt(index, (p*2)+1)
+		var k int32 = 0
+		for k < pn {
+			port.CellsPush(sets, port.CellsAt(sets, (ps+k)*2))
+			port.CellsPush(sets, port.CellsAt(sets, ((ps+k)*2)+1))
+			k += 1
+		}
+	}
+	var s int32 = CtPrevSibling(tree, e)
+	var have int32 = (port.CellsLen(sets) / 2) - start
+	if s >= 0 {
+		if have == 0 {
+			var ss int32 = port.CellsAt(index, s*2)
+			var sn int32 = port.CellsAt(index, (s*2)+1)
+			if sn > 0 {
+				port.CellsPush(sets, port.CellsAt(sets, ss*2))
+				port.CellsPush(sets, port.CellsAt(sets, (ss*2)+1))
+			}
+		}
+	}
+	if fromEx == 1 {
+		var mine int32 = (port.CellsLen(sets) / 2) - start
+		var xn int32 = int32(len(exV)) / 2
+		var i int32 = 0
+		for i < mine {
+			var creator int32 = port.CellsAt(sets, (start+i)*2)
+			var j int32 = 0
+			for j < xn {
+				if exV[j*2] == creator {
+					port.CellsSet(sets, ((start+i)*2)+1, exV[(j*2)+1])
+				}
+				j += 1
+			}
+			i += 1
+		}
+	} else if e > 0 {
+		var vs int32 = port.CellsAt(index, (e-1)*2)
+		var vn int32 = port.CellsAt(index, ((e-1)*2)+1)
+		var mine int32 = (port.CellsLen(sets) / 2) - start
+		var i int32 = 0
+		for i < mine {
+			var creator int32 = port.CellsAt(sets, (start+i)*2)
+			var j int32 = 0
+			for j < vn {
+				if port.CellsAt(sets, (vs+j)*2) == creator {
+					port.CellsSet(sets, ((start+i)*2)+1, port.CellsAt(sets, ((vs+j)*2)+1))
+				}
+				j += 1
+			}
+			i += 1
+		}
+	}
+	if CtBoxed(tree, e) == 1 {
+		if CtHasReset(tree, e) >= 1 {
+			var mine int32 = (port.CellsLen(sets) / 2) - start
+			if mine > 0 {
+				var last int32 = start + (mine - 1)
+				if ctIsAncestorSibling(tree, port.CellsAt(sets, last*2), e) == 1 {
+					port.CellsDrop(sets, last*2)
+				}
+			}
+			port.CellsPush(sets, e)
+			port.CellsPush(sets, CtReset(tree, e))
+		}
+		var before int32 = (port.CellsLen(sets) / 2) - start
+		if before == 0 {
+			if (CtDoesIncrement(tree, e, implicit) + CtHasSet(tree, e)) > 0 {
+				port.CellsPush(sets, e)
+				port.CellsPush(sets, 0)
+			}
+		}
+		var after int32 = (port.CellsLen(sets) / 2) - start
+		if after > 0 {
+			var last int32 = start + (after - 1)
+			if CtDoesIncrement(tree, e, implicit) == 1 {
+				var by int32 = CtStep(tree, e, implicit, port.CellsAt(sets, last*2))
+				port.CellsSet(sets, (last*2)+1, port.CellsAt(sets, (last*2)+1)+by)
+			}
+			if CtHasSet(tree, e) == 1 {
+				port.CellsSet(sets, (last*2)+1, CtSetTo(tree, e))
+			}
+		}
+	}
+	port.CellsPush(index, start)
+	port.CellsPush(index, (port.CellsLen(sets)/2)-start)
+	return start
+}
+
 func ctResolveOnce(tree *port.Cells, implicit int32, sets *port.Cells, index *port.Cells) int32 {
 	// Every element's counters set, in tree order.
 	//
@@ -192,87 +291,57 @@ func ctResolveOnce(tree *port.Cells, implicit int32, sets *port.Cells, index *po
 	// else. A caller with a real box tree walks it once to lay the
 	// elements out flat, which it has to do anyway to paint them.
 	var n int32 = CtCount(tree)
+	var none *port.Cells = port.NewCells()
 	var e int32 = 0
 	port.CellsDrop(sets, 0)
 	port.CellsDrop(index, 0)
 	for e < n {
-		var start int32 = port.CellsLen(sets) / 2
-		var p int32 = CtParent(tree, e)
-		if p >= 0 {
-			var ps int32 = port.CellsAt(index, p*2)
-			var pn int32 = port.CellsAt(index, (p*2)+1)
-			var k int32 = 0
-			for k < pn {
-				port.CellsPush(sets, port.CellsAt(sets, (ps+k)*2))
-				port.CellsPush(sets, port.CellsAt(sets, ((ps+k)*2)+1))
-				k += 1
-			}
-		}
-		var s int32 = CtPrevSibling(tree, e)
-		var have int32 = (port.CellsLen(sets) / 2) - start
-		if s >= 0 {
-			if have == 0 {
-				var ss int32 = port.CellsAt(index, s*2)
-				var sn int32 = port.CellsAt(index, (s*2)+1)
-				if sn > 0 {
-					port.CellsPush(sets, port.CellsAt(sets, ss*2))
-					port.CellsPush(sets, port.CellsAt(sets, (ss*2)+1))
-				}
-			}
-		}
-		if e > 0 {
-			var vs int32 = port.CellsAt(index, (e-1)*2)
-			var vn int32 = port.CellsAt(index, ((e-1)*2)+1)
-			var mine int32 = (port.CellsLen(sets) / 2) - start
-			var i int32 = 0
-			for i < mine {
-				var creator int32 = port.CellsAt(sets, (start+i)*2)
-				var j int32 = 0
-				for j < vn {
-					if port.CellsAt(sets, (vs+j)*2) == creator {
-						port.CellsSet(sets, ((start+i)*2)+1, port.CellsAt(sets, ((vs+j)*2)+1))
-					}
-					j += 1
-				}
-				i += 1
-			}
-		}
-		if CtBoxed(tree, e) == 1 {
-			if CtHasReset(tree, e) >= 1 {
-				var mine int32 = (port.CellsLen(sets) / 2) - start
-				if mine > 0 {
-					var last int32 = start + (mine - 1)
-					if ctIsAncestorSibling(tree, port.CellsAt(sets, last*2), e) == 1 {
-						port.CellsDrop(sets, last*2)
-					}
-				}
-				port.CellsPush(sets, e)
-				port.CellsPush(sets, CtReset(tree, e))
-			}
-			var before int32 = (port.CellsLen(sets) / 2) - start
-			if before == 0 {
-				if (CtDoesIncrement(tree, e, implicit) + CtHasSet(tree, e)) > 0 {
-					port.CellsPush(sets, e)
-					port.CellsPush(sets, 0)
-				}
-			}
-			var after int32 = (port.CellsLen(sets) / 2) - start
-			if after > 0 {
-				var last int32 = start + (after - 1)
-				if CtDoesIncrement(tree, e, implicit) == 1 {
-					var by int32 = CtStep(tree, e, implicit, port.CellsAt(sets, last*2))
-					port.CellsSet(sets, (last*2)+1, port.CellsAt(sets, (last*2)+1)+by)
-				}
-				if CtHasSet(tree, e) == 1 {
-					port.CellsSet(sets, (last*2)+1, CtSetTo(tree, e))
-				}
-			}
-		}
-		port.CellsPush(index, start)
-		port.CellsPush(index, (port.CellsLen(sets)/2)-start)
+		ctRow(tree, implicit, sets, index, e, 0, none)
 		e += 1
 	}
 	return 0
+}
+
+func ctFoldRow(tree *port.Cells, implicit int32, sets *port.Cells, index *port.Cells, c int32, e int32, acc *port.Cells) int32 {
+	accV := acc.V
+	// One element's part in the start of the reversed counter `c`
+	// made (`ct-reversed-start`): `acc` holds the sum of the negated
+	// steps so far, the last non-zero one, whether a `counter-set` has
+	// ended the count and that set's value. Answers 1 when it has.
+	if CtBoxed(tree, e) == 1 {
+		var d int32 = CtDepth(index, e)
+		if d > 0 {
+			if CtNthCreator(index, sets, e, d-1) == c {
+				var inc int32 = CtDoesIncrement(tree, e, implicit)
+				var setsIt int32 = CtHasSet(tree, e)
+				if (inc + setsIt) > 0 {
+					var neg int32 = 0 - (inc * CtStep(tree, e, implicit, c))
+					if neg != 0 {
+						accV[1] = neg
+					}
+					if setsIt == 1 {
+						accV[2] = 1
+						accV[3] = CtSetTo(tree, e)
+						return 1
+					} else {
+						accV[0] = (accV[0] + neg)
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+func ctFoldTotal(acc *port.Cells) int32 {
+	accV := acc.V
+	// The start `acc` adds up to: the sum, the set that ended it, and
+	// the last non-zero step.
+	var num int32 = accV[0]
+	if accV[2] == 1 {
+		num += accV[3]
+	}
+	return num + accV[1]
 }
 
 func ctReversedStart(tree *port.Cells, implicit int32, sets *port.Cells, index *port.Cells, c int32) int32 {
@@ -283,34 +352,17 @@ func ctReversedStart(tree *port.Cells, implicit int32, sets *port.Cells, index *
 	// exactly when, after its own properties, its innermost list-item
 	// counter is the one `c` made.
 	var n int32 = CtCount(tree)
-	var num int32 = 0
-	var lastNz int32 = 0
+	var acc *port.Cells = port.NewCells()
 	var e int32 = c
+	port.CellsFill(acc, 4, 0)
 	for e < n {
-		if CtBoxed(tree, e) == 1 {
-			var d int32 = CtDepth(index, e)
-			if d > 0 {
-				if CtNthCreator(index, sets, e, d-1) == c {
-					var inc int32 = CtDoesIncrement(tree, e, implicit)
-					var setsIt int32 = CtHasSet(tree, e)
-					if (inc + setsIt) > 0 {
-						var neg int32 = 0 - (inc * CtStep(tree, e, implicit, c))
-						if neg != 0 {
-							lastNz = neg
-						}
-						if setsIt == 1 {
-							num += CtSetTo(tree, e)
-							e = n
-						} else {
-							num += neg
-						}
-					}
-				}
-			}
+		if ctFoldRow(tree, implicit, sets, index, c, e, acc) == 1 {
+			e = n
+		} else {
+			e += 1
 		}
-		e += 1
 	}
-	return num + lastNz
+	return ctFoldTotal(acc)
 }
 
 func CtResolve(tree *port.Cells, implicit int32, sets *port.Cells, index *port.Cells) int32 {
@@ -544,6 +596,328 @@ func Probe(tree *port.Cells, sets *port.Cells, index *port.Cells) int32 {
 	acc = (acc * 37) + (CtPgCount(tree) + 1)
 	acc = (acc * 37) + (CtPgStride() + 1)
 	return acc
+}
+
+func CtSumStride() int32 {
+	return 8
+}
+
+func ctRunOf(rr *port.Cells, r int32) int32 {
+	rrV := rr.V
+	if (r < 0) || (r >= int32(len(rrV))) {
+		return -1
+	}
+	return rrV[r]
+}
+
+func CtRunsValid(tree *port.Cells, runs *port.Cells, good *port.Cells) int32 {
+	runsV := runs.V
+	// `runs` (a, b pairs) kept in `good` where each is a run as the
+	// section says: in order, apart, its host row outside every run,
+	// nothing outside reading a row inside and nothing inside reading
+	// a row outside but h. Answers how many.
+	port.CellsDrop(good, 0)
+	var n int32 = CtCount(tree)
+	var nr int32 = int32(len(runsV)) / 2
+	var rr *port.Cells = port.NewCells()
+	var bad *port.Cells = port.NewCells()
+	var k int32 = 0
+	var last int32 = 0
+	port.CellsFill(rr, n, -1)
+	port.CellsFill(bad, nr, 0)
+	for k < nr {
+		var a int32 = runsV[k*2]
+		var b int32 = runsV[(k*2)+1]
+		if ((a < 1) || (b > n)) || ((b <= a) || (a <= last)) {
+			port.CellsSet(bad, k, 1)
+		} else {
+			var r int32 = a
+			last = b
+			for r < b {
+				port.CellsSet(rr, r, k)
+				r += 1
+			}
+		}
+		k += 1
+	}
+	var r2 int32 = 0
+	for r2 < n {
+		var own int32 = ctRunOf(rr, r2)
+		var p int32 = CtParent(tree, r2)
+		var q int32 = CtPrevSibling(tree, r2)
+		var pr int32 = ctRunOf(rr, p)
+		var qr int32 = ctRunOf(rr, q)
+		if (pr >= 0) && (pr != own) {
+			port.CellsSet(bad, pr, 1)
+		}
+		if (qr >= 0) && (qr != own) {
+			port.CellsSet(bad, qr, 1)
+		}
+		if own >= 0 {
+			var h int32 = runsV[own*2] - 1
+			if (p >= 0) && ((pr != own) && (p != h)) {
+				port.CellsSet(bad, own, 1)
+			}
+			if (q >= 0) && (qr != own) {
+				port.CellsSet(bad, own, 1)
+			}
+		}
+		r2 += 1
+	}
+	k = 0
+	for k < nr {
+		if port.CellsAt(bad, k) == 0 {
+			port.CellsPush(good, runsV[k*2])
+			port.CellsPush(good, runsV[(k*2)+1])
+		}
+		k += 1
+	}
+	return port.CellsLen(good) / 2
+}
+
+func ctRunLocal(tree *port.Cells, implicit int32, a int32, b int32, sets *port.Cells, index *port.Cells, sums *port.Cells, spairs *port.Cells) int32 {
+	treeV := tree.V
+	// Run [a, b) resolved from its entry state -- row a - 1's set,
+	// already in `sets` -- as a tree of its own (the section above),
+	// its rows' sets appended to `sets`/`index` with their creators
+	// named as the whole tree names them, its summary to `sums` and
+	// `spairs`, and the starts of the reversed counters it made written
+	// back into `tree`, as `ct-resolve` writes them. Answers E.
+	var h int32 = a - 1
+	var hs int32 = port.CellsAt(index, h*2)
+	var en int32 = port.CellsAt(index, (h*2)+1)
+	var m int32 = b - a
+	var lt *port.Cells = port.NewCells()
+	var ls *port.Cells = port.NewCells()
+	var li *port.Cells = port.NewCells()
+	var cre *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < en {
+		var c int32 = port.CellsAt(sets, (hs+i)*2)
+		var v int32 = port.CellsAt(sets, ((hs+i)*2)+1)
+		var hr int32 = 1
+		if CtHasReset(tree, c) >= 2 {
+			hr = 2
+		}
+		port.CellsPush(cre, c)
+		ctPush(lt, i-1, -1, 1, hr, v, 0, 0, 0, 0, 0)
+		i += 1
+	}
+	var r int32 = a
+	for r < b {
+		var p int32 = CtParent(tree, r)
+		var q int32 = CtPrevSibling(tree, r)
+		var lp int32 = -1
+		var lq int32 = -1
+		var f int32 = 2
+		if p == h {
+			lp = en - 1
+		}
+		if p >= a {
+			lp = en + (p - a)
+		}
+		if q >= a {
+			lq = en + (q - a)
+		}
+		port.CellsPush(lt, lp)
+		port.CellsPush(lt, lq)
+		for f < CtStride() {
+			port.CellsPush(lt, treeV[(r*CtStride())+f])
+			f += 1
+		}
+		r += 1
+	}
+	CtResolve(lt, implicit, ls, li)
+	var r2 int32 = a
+	for r2 < b {
+		var lr int32 = en + (r2 - a)
+		treeV[(r2*CtStride())+3] = port.CellsAt(lt, (lr*CtStride())+3)
+		treeV[(r2*CtStride())+4] = port.CellsAt(lt, (lr*CtStride())+4)
+		r2 += 1
+	}
+	var j int32 = 0
+	for j < m {
+		var lrow int32 = en + j
+		var l0 int32 = port.CellsAt(li, lrow*2)
+		var lc int32 = port.CellsAt(li, (lrow*2)+1)
+		var gs int32 = port.CellsLen(sets) / 2
+		var x int32 = 0
+		for x < lc {
+			var lcr int32 = port.CellsAt(ls, (l0+x)*2)
+			var lv int32 = port.CellsAt(ls, ((l0+x)*2)+1)
+			var g int32 = a + (lcr - en)
+			if lcr < en {
+				g = port.CellsAt(cre, lcr)
+			}
+			port.CellsPush(sets, g)
+			port.CellsPush(sets, lv)
+			x += 1
+		}
+		port.CellsPush(index, gs)
+		port.CellsPush(index, lc)
+		j += 1
+	}
+	// THE SUMMARY: h's counters, their entry and exit values, and the
+	// fold for the innermost.
+	var last int32 = en + (m - 1)
+	var l1 int32 = port.CellsAt(li, last*2)
+	var ln int32 = port.CellsAt(li, (last*2)+1)
+	var acc *port.Cells = port.NewCells()
+	var c2 int32 = 0
+	port.CellsPush(sums, a)
+	port.CellsPush(sums, b)
+	port.CellsPush(sums, en)
+	port.CellsPush(sums, port.CellsLen(spairs))
+	for c2 < en {
+		var entry int32 = port.CellsAt(lt, (c2*CtStride())+4)
+		var exit int32 = entry
+		var y int32 = 0
+		for y < ln {
+			if port.CellsAt(ls, (l1+y)*2) == c2 {
+				exit = port.CellsAt(ls, ((l1+y)*2)+1)
+			}
+			y += 1
+		}
+		port.CellsPush(spairs, port.CellsAt(cre, c2))
+		port.CellsPush(spairs, entry)
+		port.CellsPush(spairs, exit)
+		c2 += 1
+	}
+	port.CellsFill(acc, 4, 0)
+	if en > 0 {
+		var e int32 = en
+		for e < (en + m) {
+			if ctFoldRow(lt, implicit, ls, li, en-1, e, acc) == 1 {
+				e = en + m
+			} else {
+				e += 1
+			}
+		}
+	}
+	port.CellsPush(sums, port.CellsAt(acc, 0))
+	port.CellsPush(sums, port.CellsAt(acc, 1))
+	port.CellsPush(sums, port.CellsAt(acc, 2))
+	port.CellsPush(sums, port.CellsAt(acc, 3))
+	return en
+}
+
+func ctRunsOnce(tree *port.Cells, implicit int32, runs *port.Cells, sets *port.Cells, index *port.Cells, sums *port.Cells, spairs *port.Cells) int32 {
+	runsV := runs.V
+	// `ct-resolve-once` with each run resolved from its entry state
+	// where it starts and the row after it reading its exit state.
+	port.CellsDrop(sets, 0)
+	port.CellsDrop(index, 0)
+	port.CellsDrop(sums, 0)
+	port.CellsDrop(spairs, 0)
+	var n int32 = CtCount(tree)
+	var nr int32 = int32(len(runsV)) / 2
+	var ex *port.Cells = port.NewCells()
+	var e int32 = 0
+	var k int32 = 0
+	var after int32 = -1
+	for e < n {
+		if (k < nr) && (e == runsV[k*2]) {
+			var b int32 = runsV[(k*2)+1]
+			var s int32 = k * CtSumStride()
+			ctRunLocal(tree, implicit, e, b, sets, index, sums, spairs)
+			var en int32 = port.CellsAt(sums, s+2)
+			var sp int32 = port.CellsAt(sums, s+3)
+			var i int32 = 0
+			port.CellsDrop(ex, 0)
+			for i < en {
+				port.CellsPush(ex, port.CellsAt(spairs, sp+(i*3)))
+				port.CellsPush(ex, port.CellsAt(spairs, sp+((i*3)+2)))
+				i += 1
+			}
+			after = b
+			e = b
+			k += 1
+		} else {
+			if e == after {
+				ctRow(tree, implicit, sets, index, e, 1, ex)
+			} else {
+				ctRow(tree, implicit, sets, index, e, 0, ex)
+			}
+			e += 1
+		}
+	}
+	return 0
+}
+
+func ctReversedStartRuns(tree *port.Cells, implicit int32, sets *port.Cells, index *port.Cells, c int32, runs *port.Cells, sums *port.Cells, spairs *port.Cells) int32 {
+	runsV := runs.V
+	sumsV := sums.V
+	spairsV := spairs.V
+	// `ct-reversed-start` for a counter made outside every run: a run
+	// whose host's innermost counter is `c` adds its fold, any other
+	// nothing.
+	var n int32 = CtCount(tree)
+	var nr int32 = int32(len(runsV)) / 2
+	var acc *port.Cells = port.NewCells()
+	var e int32 = c
+	var k int32 = 0
+	port.CellsFill(acc, 4, 0)
+	for (k < nr) && (runsV[k*2] <= c) {
+		k += 1
+	}
+	for e < n {
+		if (k < nr) && (e == runsV[k*2]) {
+			var s int32 = k * CtSumStride()
+			var en int32 = sumsV[s+2]
+			e = runsV[(k*2)+1]
+			if en > 0 {
+				if spairsV[sumsV[s+3]+((en-1)*3)] == c {
+					if sumsV[s+5] != 0 {
+						port.CellsSet(acc, 1, sumsV[s+5])
+					}
+					port.CellsSet(acc, 0, port.CellsAt(acc, 0)+sumsV[s+4])
+					if sumsV[s+6] == 1 {
+						port.CellsSet(acc, 2, 1)
+						port.CellsSet(acc, 3, sumsV[s+7])
+						e = n
+					}
+				}
+			}
+			k += 1
+		} else if ctFoldRow(tree, implicit, sets, index, c, e, acc) == 1 {
+			e = n
+		} else {
+			e += 1
+		}
+	}
+	return ctFoldTotal(acc)
+}
+
+func CtResolveRuns(tree *port.Cells, implicit int32, runs *port.Cells, sets *port.Cells, index *port.Cells, sums *port.Cells, spairs *port.Cells) int32 {
+	treeV := tree.V
+	// `ct-resolve`, the host runs `runs` names summarised (above).
+	// Answers how many runs were.
+	var good *port.Cells = port.NewCells()
+	if CtRunsValid(tree, runs, good) == 0 {
+		port.CellsDrop(sums, 0)
+		port.CellsDrop(spairs, 0)
+		CtResolve(tree, implicit, sets, index)
+		return 0
+	}
+	ctRunsOnce(tree, implicit, good, sets, index, sums, spairs)
+	var n int32 = CtCount(tree)
+	var c int32 = 0
+	var fixed int32 = 0
+	// A RUN'S OWN reversed counters were started where it was
+	// resolved; those left are outside every run.
+	for c < n {
+		if CtHasReset(tree, c) == 3 {
+			var v int32 = ctReversedStartRuns(tree, implicit, sets, index, c, good, sums, spairs)
+			treeV[(c*CtStride())+4] = v
+			treeV[(c*CtStride())+3] = 2
+			fixed = 1
+		}
+		c += 1
+	}
+	if fixed == 1 {
+		ctRunsOnce(tree, implicit, good, sets, index, sums, spairs)
+	}
+	return port.CellsLen(good) / 2
 }
 
 func ctIsListItem(b []byte, toks *port.Cells, i int32) int32 {

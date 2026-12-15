@@ -150,6 +150,8 @@ func main() {
 		// (kin/scripts/bglazy_order.go, `checkBoxMarks`).
 		nome.BoxMarkCheck = true
 		nome.BoxMarkHeld, nome.BoxMarkSizes, nome.BoxMarkFail = nil, nil, nil
+		nome.BoxMarkGenerated = nil
+		sumChecked, sumDiffer, sumRecords := nome.HostSumChecked, nome.HostSumDiffer, nome.HostSumRecords
 		lazy, err := eng.Render(k.doc, m)
 		nome.BoxMarkCheck = false
 		if err != nil {
@@ -158,6 +160,11 @@ func main() {
 		}
 		held, sizes, markFail := nome.BoxMarkHeld, nome.BoxMarkSizes, nome.BoxMarkFail
 		cascadeSizes := nome.BoxMarkCascade
+		generatedSizes := nome.BoxMarkGenerated
+		sumChecked, sumDiffer = nome.HostSumChecked-sumChecked, nome.HostSumDiffer-sumDiffer
+		for i := range sumRecords {
+			sumRecords[i] = nome.HostSumRecords[i] - sumRecords[i]
+		}
 		heldTotal += len(held)
 		// THE STAGED PATH, the eager form: expand, resolve, the rule asked,
 		// project, emit -- on a second engine, so nothing is shared.
@@ -213,10 +220,25 @@ func main() {
 			for _, sz := range cascadeSizes {
 				fmt.Printf("         cascade %s\n", sz)
 			}
+			for _, sz := range generatedSizes {
+				fmt.Printf("         generated %s\n", sz)
+			}
+			if sumRecords[1]+sumRecords[2]+sumRecords[3] > 0 {
+				fmt.Printf("         summaries: %d counter, %d list-item, %d quote runs; %d compared with the whole walk, %d differ\n",
+					sumRecords[1], sumRecords[2], sumRecords[3], sumChecked, sumDiffer)
+			}
 		}
 	}
 	fmt.Printf("  bglazy: %d of %d (%d hosts held as placeholders, box mark checked)\n", pass, total, heldTotal)
+	fmt.Printf("  bglazy host summaries: %d counter, %d list-item, %d quote runs; %d comparisons with the whole walk, %d differ\n",
+		nome.HostSumRecords[1], nome.HostSumRecords[2], nome.HostSumRecords[3], nome.HostSumChecked, nome.HostSumDiffer)
 	bad := pass != total || total == 0 || (filter == "" && heldTotal == 0)
+	// D1683: the summaries were compared, and none differed.
+	if nome.HostSumDiffer != 0 || (filter == "" && (nome.HostSumChecked == 0 ||
+		nome.HostSumRecords[1] == 0 || nome.HostSumRecords[2] == 0 || nome.HostSumRecords[3] == 0)) {
+		fmt.Printf("  FAIL host summaries: every kind must be recorded and compared, none may differ\n")
+		bad = true
+	}
 	if !boxOrder(cases, filter, m) {
 		bad = true
 	}

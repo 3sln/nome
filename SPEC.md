@@ -595,15 +595,65 @@ tree made must be numbered after everything that outlives it.
   host, so its style rows are one block after every outer element's. Nothing
   reads positions as document order; `cw-modes` still meets each element's
   flat parent first.
-* **What is not yet a suffix (BG2b-4).** Generated content is made after the
-  cascade, for every element at once (`gn-generate`: counters, quotes and list
-  values run in flat-tree order across hosts, and outer content after a host
-  reads its counters), so its nodes and style rows follow every host's tree;
-  the computed-text rows, the display arena and `pgen` are indexed by node, so
-  a host's are a block where its tree is (`lz-mark`), followed by the generated
-  nodes'; the multicol and `order` fix-ups (`lo-wrap-multicol`) run after the
-  host loop. A cut needs generated content made per host with each host's
-  entry and exit counter state (BG2c's summary).
+* **Generated content a block a host, through host summaries (BG2c, D1683).**
+  The lazy render makes generated content (`nome.generated`'s
+  `gn-generate-at`, given the node mark) one BLOCK a candidate host, in the
+  element list's order: first every slot is PLANNED for every element (which
+  `content` waits for the counters, which counter names it reads -- interned
+  in the eager walk's order -- with no node made), then, the outer elements
+  first and each host after them, every step the eager walk takes for every
+  element at once: the `::before`/`::after`/`::marker` and own-`content` slots
+  made, the deferred slots built in tree order, the form values, the wrappers,
+  the marker wrappers, the placeholders, the first letters and first lines,
+  the footnote pseudo-elements. A host's own `::before` and `::after` are
+  outer content, made with its element; its flat descendants' are its block's.
+  So the generated nodes and generated style rows are blocks: the outer ones,
+  then each host's (`bb bglazy` reads the owners off the tree and checks it).
+  What runs in tree order across a host is read through its SUMMARY:
+  - *counters* (every name, `list-item` and `footnote` included): a host's
+    counter rows -- its `::before`, its flat descendants, its `::after` -- are
+    one RUN right after its own row, and css-lists-3 4.4's inheritance crosses
+    a run's edges only so: every row inside takes its sets from inside or from
+    the host's row, and no row after it reads a row inside but the next row,
+    which takes its values from the run's last row for counters that are all
+    the host's. So a host's ENTRY STATE is its own row's counter set, its EXIT
+    STATE that set with the values its last row holds, and a reversed
+    counter's start counts through it by a fold (the sum of the steps, the
+    last non-zero one, the `counter-set` that ends it). `nome.counters`'
+    `ct-resolve-runs` resolves the rows outside every run in order and each run
+    from its entry state alone, as a tree of its own, and continues from its
+    summary; the answer is `ct-resolve`'s cell for cell;
+  - *quote depth*: what a run of deferred slots does to the depth is
+    max(d - qa, 0) + qb whatever d is (a closer at nought is ignored,
+    css-content-3 2.4.2), read off the slots' `content` without making them
+    (`gn-qt-fold`); the outer pass moves the depth on by it where the host's
+    rows would be, and the host's slots are built from the depth it entered
+    at.
+  The summaries are kept on the document (`hsum`: per run the block, its rows,
+  the entry and exit state). `bb bglazy` compares every one with the whole
+  walk's state at the host's edges -- every row's counter sets cell for cell,
+  the entry against the host row's set, the exit against the last row's, the
+  quote depth at each run's first row and after its last -- and requires the
+  lazy PDF to be the eager one's bytes.
+* **What a summary does not yet carry (BG2b-4, BG2c).** The sequential state
+  layout and the rounds make, not generation: `string-set` values and running
+  elements (resolved after the loop over the winner, `mg-pass`), bookmark and
+  outline entries and the ids `target-*` and links resolve against
+  (`ef-bookmarks`, `ef-anchor-index`, read over every box), the footnote area a
+  host's pages use, and the run-length (page, count) vector a host
+  contributes to a round's state (§2.2.1; it orders as the expanded vector).
+  Those become a host's summary when its pages are laid out a window at a
+  time (BG2b-4) and a round may skip a host whose entry state is unchanged
+  (BG2c). A `target-counter()` outside a host naming an element inside it
+  reads that element's counter row, which today's resolution still has.
+* **What is not yet a suffix (BG2b-4).** The computed-text rows, the display
+  arena and `pgen` are indexed by node, so a host's are a block where its tree
+  is (`lz-mark`), followed by the generated nodes'; the nodes, cascade rows
+  and generated records of a host are three blocks (its tree above the node
+  mark, its style rows after every outer element's, its generated records
+  after every outer element's generated records), not one suffix -- a window
+  materialised after the outer content makes them one; the multicol and
+  `order` fix-ups (`lo-wrap-multicol`) run after the host loop.
 * **Windows (not yet, BG2b-4).** Layout reaching a held host materialises its
   shadow tree a page window at a time (its top-level children
   that fill the window): the nodes appended above the node mark, cascaded with

@@ -158,6 +158,39 @@ final class Computed {
         }
         return 0;
     }
+    public static int svIndexMore(Port.Cells style, Port.Cells index) {
+        // The chains extended to the rows added since they were built
+        // (D1683: generated content adds rows a host block at a time) --
+        // each new row at its chain's END, so a chain stays in arena order
+        // -- or built again (`sv-index`) when there are none yet or the
+        // arena has outgrown its buckets. Either way every reader's answer
+        // is the one the scan gives, which is all an index is.
+        int n = svCount(style);
+        if (Port.cellsLen(index) == 0) {
+            return svIndex(style, index);
+        }
+        int buckets = Port.cellsAt(index, 0);
+        int have = Port.cellsLen(index) - (buckets + 1);
+        if ((buckets < n) || (have > n)) {
+            return svIndex(style, index);
+        }
+        int r = have;
+        while (r < n) {
+            int h = svBucket(svAt(style, r, vfEl()), svAt(style, r, vfProp()), buckets) + 1;
+            Port.cellsPush(index, -1);
+            if (Port.cellsAt(index, h) < 0) {
+                Port.cellsSet(index, h, r);
+            } else {
+                int at = Port.cellsAt(index, h);
+                while (Port.cellsAt(index, (buckets + 1) + at) >= 0) {
+                    at = Port.cellsAt(index, (buckets + 1) + at);
+                }
+                Port.cellsSet(index, (buckets + 1) + at, r);
+            }
+            r += 1;
+        }
+        return 0;
+    }
     public static int svFirst(Port.Cells style, Port.Cells index, int el, int prop) {
         // The first candidate row for this key, or -1. With no index that
         // is row nought and every row is a candidate.

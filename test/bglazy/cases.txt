@@ -174,3 +174,19 @@ want x-cols lazy
 want x-gone lazy
 held x-g x-cols
 <style>x-gone{display:none}</style><x-g></x-g><x-cols></x-cols><x-gone></x-gone><p>after</p>
+
+# BG2c (D1683): what runs in tree order across a host -- a named counter, the
+# list-item counter (and a reversed list's start, which counts the items inside
+# a host), the quote depth, footnote numbers -- the outer content after a host
+# reads from the host's summary, and the host's own content is made from its
+# entry state; the first letters and markers of both sides with them. The host
+# closes a quote the page opened (a closer it enters with), opens two it leaves
+# open, and the page closes one after.
+case summaries-across-hosts
+expander x-sec shadow <style>:host{display:block}h2{counter-increment:sec}h2::before{content:counter(sec) ". " open-quote}h2::after{content:close-quote}.o::before{content:open-quote open-quote}.fn{float:footnote}p::first-letter{color:red}.cl::before{content:close-quote}</style><p class="cl">closing what the page opened</p><h2>Inside</h2><p>body <q>quoted <q>inner</q></q> and an open quote <span class="o"></span></p><p>a note<span class="fn">in the host</span> here</p>
+expander x-li shadow <style>:host{display:block}li::marker{color:green}li:nth-child(2){counter-increment:list-item 5}</style><li>host item</li><li>host item two</li>
+want x-sec lazy
+want x-li lazy
+want x-li lazy
+held x-sec x-li x-li
+<style>h2{counter-increment:sec}h2::before{content:counter(sec) ". "}p.c::after{content:close-quote " [" counter(sec) "]"}.fn{float:footnote}p::first-letter{color:blue}.op::after{content:open-quote}</style><h2>One</h2><p>first<span class="fn">outer note</span></p><p class="op">opening</p><x-sec></x-sec><p class="c">closing</p><h2>Three</h2><p>more<span class="fn">outer note two</span></p><ol reversed><li>a</li><x-li></x-li><li>b</li></ol><ol><li>c</li><x-li></x-li><li>d</li></ol>

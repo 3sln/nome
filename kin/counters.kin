@@ -22,7 +22,7 @@
 (ns nome.counters
   (:require [nome.lang :refer [I32 Cells Blob new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set blob-u8]]
+                               cells-set cells-fill blob-u8]]
             [nome.csstokens :refer [ct-ident ct-number ct-whitespace
                                     ct-comment ct-function ct-rparen]]
             [nome.dom :refer [node-at node-count nf-kind nf-ns nf-tag
@@ -185,6 +185,107 @@
           (set p (ct-prev-sibling tree p))))
     (return found)))
 
+(defn ^I32 ct-row [^Cells tree ^I32 implicit ^:mut ^Cells sets
+                 ^:mut ^Cells index ^I32 e ^I32 from-ex ^Cells ex]
+  (comment "Element `e`'s counter set, the four steps below, appended to")
+  (comment "`sets` and its (start, count) to `index`. Its VALUES (step 3) come")
+  (comment "from the row before in tree order -- or, `from-ex` 1, from `ex`,")
+  (comment "(creator, value) pairs: the exit state of the host run that row")
+  (comment "ends (BG2c, D1683, `ct-resolve-runs`).")
+  (let [^I32 start (quot (cells-len sets) 2)]
+    ;; 1. the parent's set, copied
+    (let [^I32 p (ct-parent tree e)]
+      (if (>= p 0)
+        (let [^I32 ps (cells-at index (* p 2))
+              ^I32 pn (cells-at index (+ (* p 2) 1))
+              ^:mut ^I32 k 0]
+          (while (< k pn)
+            (do (cells-push sets (cells-at sets (* (+ ps k) 2)))
+                (cells-push sets
+                            (cells-at sets (+ (* (+ ps k) 2) 1)))
+                (set k (+ k 1)))))))
+    ;; 2. and the preceding sibling's, for a name the parent has not
+    ;;    got -- which with one name means `if nothing was copied`
+    (let [^I32 s (ct-prev-sibling tree e)
+          ^I32 have (- (quot (cells-len sets) 2) start)]
+      (if (>= s 0)
+        (if (== have 0)
+          (let [^I32 ss (cells-at index (* s 2))
+                ^I32 sn (cells-at index (+ (* s 2) 1))]
+            (if (> sn 0)
+              (do (cells-push sets (cells-at sets (* ss 2)))
+                  (cells-push sets
+                              (cells-at sets (+ (* ss 2) 1)))))))))
+    ;; 3. THE VALUES COME FROM THE ELEMENT BEFORE IN TREE ORDER, for
+    ;;    every counter this one has that that one had too -- by
+    ;;    creator as well as by name, so a counter is only updated by
+    ;;    the same instantiation of it.
+    (if (== from-ex 1)
+      (let [^I32 mine (- (quot (cells-len sets) 2) start)
+            ^I32 xn (quot (cells-len ex) 2)
+            ^:mut ^I32 i 0]
+        (while (< i mine)
+          (do (let [^I32 creator (cells-at sets (* (+ start i) 2))
+                    ^:mut ^I32 j 0]
+                (while (< j xn)
+                  (do (if (== (cells-at ex (* j 2)) creator)
+                        (cells-set sets (+ (* (+ start i) 2) 1)
+                                   (cells-at ex (+ (* j 2) 1))))
+                      (set j (+ j 1)))))
+              (set i (+ i 1)))))
+      (if (> e 0)
+        (let [^I32 vs (cells-at index (* (- e 1) 2))
+              ^I32 vn (cells-at index (+ (* (- e 1) 2) 1))
+              ^I32 mine (- (quot (cells-len sets) 2) start)
+              ^:mut ^I32 i 0]
+          (while (< i mine)
+            (do (let [^I32 creator (cells-at sets (* (+ start i) 2))
+                      ^:mut ^I32 j 0]
+                  (while (< j vn)
+                    (do (if (== (cells-at sets (* (+ vs j) 2)) creator)
+                          (cells-set sets (+ (* (+ start i) 2) 1)
+                                     (cells-at sets
+                                               (+ (* (+ vs j) 2) 1))))
+                        (set j (+ j 1)))))
+                (set i (+ i 1)))))))
+    ;; 4. and then this element's own three properties
+    (if (== (ct-boxed tree e) 1)
+      (do (if (>= (ct-has-reset tree e) 1)
+            (let [^I32 mine (- (quot (cells-len sets) 2) start)]
+              ;; the innermost counter is replaced when it came from
+              ;; this element or a preceding sibling, and nested
+              ;; inside when it came from an ancestor
+              (if (> mine 0)
+                (let [^I32 last (+ start (- mine 1))]
+                  (if (== (ct-is-ancestor-sibling
+                            tree (cells-at sets (* last 2)) e) 1)
+                    (cells-drop sets (* last 2)))))
+              (cells-push sets e)
+              (cells-push sets (ct-reset tree e))))
+          ;; increment and set INSTANTIATE at zero when the name is
+          ;; not on the element yet, which is §4.4.2 again
+          (let [^I32 before (- (quot (cells-len sets) 2) start)]
+            (if (== before 0)
+              (if (> (+ (ct-does-increment tree e implicit)
+                        (ct-has-set tree e)) 0)
+                (do (cells-push sets e)
+                    (cells-push sets 0)))))
+          (let [^I32 after (- (quot (cells-len sets) 2) start)]
+            (if (> after 0)
+              (let [^I32 last (+ start (- after 1))]
+                (if (== (ct-does-increment tree e implicit) 1)
+                  (let [^I32 by (ct-step tree e implicit
+                                         (cells-at sets (* last 2)))]
+                    (cells-set sets (+ (* last 2) 1)
+                               (+ (cells-at sets (+ (* last 2) 1))
+                                  by))))
+                (if (== (ct-has-set tree e) 1)
+                  (cells-set sets (+ (* last 2) 1)
+                             (ct-set-to tree e))))))))
+    (cells-push index start)
+    (cells-push index (- (quot (cells-len sets) 2) start))
+    (return start)))
+
 (defn ^I32 ct-resolve-once [^Cells tree ^I32 implicit ^:mut ^Cells sets
                             ^:mut ^Cells index]
   (comment "Every element's counters set, in tree order.")
@@ -195,91 +296,45 @@
   (comment "else. A caller with a real box tree walks it once to lay the")
   (comment "elements out flat, which it has to do anyway to paint them.")
   (let [^I32 n (ct-count tree)
+        ^Cells none (new-cells)
         ^:mut ^I32 e 0]
     (cells-drop sets 0)
     (cells-drop index 0)
     (while (< e n)
-      (do (let [^I32 start (quot (cells-len sets) 2)]
-            ;; 1. the parent's set, copied
-            (let [^I32 p (ct-parent tree e)]
-              (if (>= p 0)
-                (let [^I32 ps (cells-at index (* p 2))
-                      ^I32 pn (cells-at index (+ (* p 2) 1))
-                      ^:mut ^I32 k 0]
-                  (while (< k pn)
-                    (do (cells-push sets (cells-at sets (* (+ ps k) 2)))
-                        (cells-push sets
-                                    (cells-at sets (+ (* (+ ps k) 2) 1)))
-                        (set k (+ k 1)))))))
-            ;; 2. and the preceding sibling's, for a name the parent has not
-            ;;    got -- which with one name means `if nothing was copied`
-            (let [^I32 s (ct-prev-sibling tree e)
-                  ^I32 have (- (quot (cells-len sets) 2) start)]
-              (if (>= s 0)
-                (if (== have 0)
-                  (let [^I32 ss (cells-at index (* s 2))
-                        ^I32 sn (cells-at index (+ (* s 2) 1))]
-                    (if (> sn 0)
-                      (do (cells-push sets (cells-at sets (* ss 2)))
-                          (cells-push sets
-                                      (cells-at sets (+ (* ss 2) 1)))))))))
-            ;; 3. THE VALUES COME FROM THE ELEMENT BEFORE IN TREE ORDER, for
-            ;;    every counter this one has that that one had too -- by
-            ;;    creator as well as by name, so a counter is only updated by
-            ;;    the same instantiation of it.
-            (if (> e 0)
-              (let [^I32 vs (cells-at index (* (- e 1) 2))
-                    ^I32 vn (cells-at index (+ (* (- e 1) 2) 1))
-                    ^I32 mine (- (quot (cells-len sets) 2) start)
-                    ^:mut ^I32 i 0]
-                (while (< i mine)
-                  (do (let [^I32 creator (cells-at sets (* (+ start i) 2))
-                            ^:mut ^I32 j 0]
-                        (while (< j vn)
-                          (do (if (== (cells-at sets (* (+ vs j) 2)) creator)
-                                (cells-set sets (+ (* (+ start i) 2) 1)
-                                           (cells-at sets
-                                                     (+ (* (+ vs j) 2) 1))))
-                              (set j (+ j 1)))))
-                      (set i (+ i 1))))))
-            ;; 4. and then this element's own three properties
-            (if (== (ct-boxed tree e) 1)
-              (do (if (>= (ct-has-reset tree e) 1)
-                    (let [^I32 mine (- (quot (cells-len sets) 2) start)]
-                      ;; the innermost counter is replaced when it came from
-                      ;; this element or a preceding sibling, and nested
-                      ;; inside when it came from an ancestor
-                      (if (> mine 0)
-                        (let [^I32 last (+ start (- mine 1))]
-                          (if (== (ct-is-ancestor-sibling
-                                    tree (cells-at sets (* last 2)) e) 1)
-                            (cells-drop sets (* last 2)))))
-                      (cells-push sets e)
-                      (cells-push sets (ct-reset tree e))))
-                  ;; increment and set INSTANTIATE at zero when the name is
-                  ;; not on the element yet, which is §4.4.2 again
-                  (let [^I32 before (- (quot (cells-len sets) 2) start)]
-                    (if (== before 0)
-                      (if (> (+ (ct-does-increment tree e implicit)
-                                (ct-has-set tree e)) 0)
-                        (do (cells-push sets e)
-                            (cells-push sets 0)))))
-                  (let [^I32 after (- (quot (cells-len sets) 2) start)]
-                    (if (> after 0)
-                      (let [^I32 last (+ start (- after 1))]
-                        (if (== (ct-does-increment tree e implicit) 1)
-                          (let [^I32 by (ct-step tree e implicit
-                                                 (cells-at sets (* last 2)))]
-                            (cells-set sets (+ (* last 2) 1)
-                                       (+ (cells-at sets (+ (* last 2) 1))
-                                          by))))
-                        (if (== (ct-has-set tree e) 1)
-                          (cells-set sets (+ (* last 2) 1)
-                                     (ct-set-to tree e))))))))
-            (cells-push index start)
-            (cells-push index (- (quot (cells-len sets) 2) start)))
+      (do (ct-row tree implicit sets index e 0 none)
           (set e (+ e 1)))))
   (return 0))
+
+(defn ^I32 ct-fold-row [^Cells tree ^I32 implicit ^Cells sets ^Cells index
+                        ^I32 c ^I32 e ^:mut ^Cells acc]
+  (comment "One element's part in the start of the reversed counter `c`")
+  (comment "made (`ct-reversed-start`): `acc` holds the sum of the negated")
+  (comment "steps so far, the last non-zero one, whether a `counter-set` has")
+  (comment "ended the count and that set's value. Answers 1 when it has.")
+  (if (== (ct-boxed tree e) 1)
+    (let [^I32 d (ct-depth index e)]
+      (if (> d 0)
+        (if (== (ct-nth-creator index sets e (- d 1)) c)
+          (let [^I32 inc (ct-does-increment tree e implicit)
+                ^I32 sets-it (ct-has-set tree e)]
+            (if (> (+ inc sets-it) 0)
+              (let [^I32 neg (- 0 (* inc (ct-step tree e implicit c)))]
+                (if (!= neg 0)
+                  (cells-set acc 1 neg))
+                (if (== sets-it 1)
+                  (do (cells-set acc 2 1)
+                      (cells-set acc 3 (ct-set-to tree e))
+                      (return 1))
+                  (cells-set acc 0 (+ (cells-at acc 0) neg))))))))))
+  (return 0))
+
+(defn ^I32 ct-fold-total [^Cells acc]
+  (comment "The start `acc` adds up to: the sum, the set that ended it, and")
+  (comment "the last non-zero step.")
+  (let [^:mut ^I32 num (cells-at acc 0)]
+    (if (== (cells-at acc 2) 1)
+      (set num (+ num (cells-at acc 3))))
+    (return (+ num (cells-at acc 1)))))
 
 (defn ^I32 ct-reversed-start [^Cells tree ^I32 implicit ^Cells sets
                               ^Cells index ^I32 c]
@@ -290,27 +345,14 @@
   (comment "exactly when, after its own properties, its innermost list-item")
   (comment "counter is the one `c` made.")
   (let [^I32 n (ct-count tree)
-        ^:mut ^I32 num 0
-        ^:mut ^I32 last-nz 0
+        ^Cells acc (new-cells)
         ^:mut ^I32 e c]
+    (cells-fill acc 4 0)
     (while (< e n)
-      (do (if (== (ct-boxed tree e) 1)
-            (let [^I32 d (ct-depth index e)]
-              (if (> d 0)
-                (if (== (ct-nth-creator index sets e (- d 1)) c)
-                  (let [^I32 inc (ct-does-increment tree e implicit)
-                        ^I32 sets-it (ct-has-set tree e)]
-                    (if (> (+ inc sets-it) 0)
-                      (let [^I32 neg (- 0 (* inc (ct-step tree e implicit
-                                                          c)))]
-                        (if (!= neg 0)
-                          (set last-nz neg))
-                        (if (== sets-it 1)
-                          (do (set num (+ num (ct-set-to tree e)))
-                              (set e n))
-                          (set num (+ num neg))))))))))
-          (set e (+ e 1))))
-    (return (+ num last-nz))))
+      (if (== (ct-fold-row tree implicit sets index c e acc) 1)
+        (set e n)
+        (set e (+ e 1))))
+    (return (ct-fold-total acc))))
 
 (defn ^:pub ^I32 ct-resolve [^:mut ^Cells tree ^I32 implicit
                              ^:mut ^Cells sets ^:mut ^Cells index]
@@ -549,6 +591,313 @@
     (set acc (+ (* acc 37) (+ (ct-pg-count tree) 1)))
     (set acc (+ (* acc 37) (+ (ct-pg-stride) 1)))
     (return acc)))
+
+;; ------------------------------------------------- host runs (BG2c, D1683)
+;;
+;; A HOST'S COUNTERS ARE A SUMMARY to everything outside it. The lazy render
+;; (SPEC 2.0.4) makes a shadow host's content after every outer element's, so
+;; the outer rows after a host must not read the host's rows: they read what
+;; the host does to the counters they can see, its EXIT STATE. A host's rows,
+;; in tree order, are one RUN [a, b) right after its own row h = a - 1 (its
+;; `::before`, its flat descendants, its `::after`), and §4.4's three
+;; inheritances cross the run's edges in exactly two places:
+;;
+;;   in   every row of the run takes its parent's set from inside the run or
+;;        from h, its sibling's from inside, its values from the row before
+;;        (h for the first): the run is a function of h's set -- its ENTRY
+;;        STATE -- and of its own rows;
+;;   out  no row after the run has a parent or a sibling inside it; the row
+;;        right after takes its VALUES from the run's last row, for the
+;;        counters it has -- all of them h's (nothing inside the run can
+;;        replace a counter it inherited from h: only a counter its own
+;;        preceding sibling made, and those are inside) -- so the EXIT STATE
+;;        is h's counters with the values the run's last row holds; and a
+;;        reversed counter's start (§4.4.2) counts the run's rows whose
+;;        innermost counter is h's innermost: a fold (the sum, the last
+;;        non-zero step, the set that ends it) the run gives once.
+;;
+;; `ct-resolve-runs` resolves the rows outside every run in order, and each
+;; run where it starts from its entry state alone -- a tree of its own: one
+;; row a counter of h's set, each nested in the one before and resetting it to
+;; its value (reversed if it was), then the run's rows -- and continues past
+;; it from the run's summary. The answer is `ct-resolve`'s, cell for cell (the
+;; laws in kin/lazytest.kin; `bb bglazy` checks it on every case), and a run
+;; without the shape above (a row outside it reading one inside, or the
+;; reverse) is resolved in place.
+;;
+;; `sums` gets `ct-sum-stride` cells a run summarised -- a, b, how many
+;; counters h had (E), where its E (creator, entry, exit) triples start in
+;; `spairs`, and the fold for h's innermost counter (sum, last step, ended,
+;; the set's value) -- in run order.
+
+(defn ^:pub ^I32 ct-sum-stride [] (return 8))
+
+(defn ^I32 ct-run-of [^Cells rr ^I32 r]
+  (if (or (< r 0) (>= r (cells-len rr)))
+    (return -1))
+  (return (cells-at rr r)))
+
+(defn ^:pub ^I32 ct-runs-valid [^Cells tree ^Cells runs ^:mut ^Cells good]
+  (comment "`runs` (a, b pairs) kept in `good` where each is a run as the")
+  (comment "section says: in order, apart, its host row outside every run,")
+  (comment "nothing outside reading a row inside and nothing inside reading")
+  (comment "a row outside but h. Answers how many.")
+  (cells-drop good 0)
+  (let [^I32 n (ct-count tree)
+        ^I32 nr (quot (cells-len runs) 2)
+        ^Cells rr (new-cells)
+        ^Cells bad (new-cells)
+        ^:mut ^I32 k 0
+        ^:mut ^I32 last 0]
+    (cells-fill rr n -1)
+    (cells-fill bad nr 0)
+    (while (< k nr)
+      (let [^I32 a (cells-at runs (* k 2))
+            ^I32 b (cells-at runs (+ (* k 2) 1))]
+        (if (or (or (< a 1) (> b n)) (or (<= b a) (<= a last)))
+          (cells-set bad k 1)
+          (let [^:mut ^I32 r a]
+            (set last b)
+            (while (< r b)
+              (do (cells-set rr r k)
+                  (set r (+ r 1))))))
+        (set k (+ k 1))))
+    (let [^:mut ^I32 r2 0]
+      (while (< r2 n)
+        (let [^I32 own (ct-run-of rr r2)
+              ^I32 p (ct-parent tree r2)
+              ^I32 q (ct-prev-sibling tree r2)
+              ^I32 pr (ct-run-of rr p)
+              ^I32 qr (ct-run-of rr q)]
+          (if (and (>= pr 0) (!= pr own))
+            (cells-set bad pr 1))
+          (if (and (>= qr 0) (!= qr own))
+            (cells-set bad qr 1))
+          (if (>= own 0)
+            (let [^I32 h (- (cells-at runs (* own 2)) 1)]
+              (if (and (>= p 0) (and (!= pr own) (!= p h)))
+                (cells-set bad own 1))
+              (if (and (>= q 0) (!= qr own))
+                (cells-set bad own 1))))
+          (set r2 (+ r2 1)))))
+    (set k 0)
+    (while (< k nr)
+      (do (if (== (cells-at bad k) 0)
+            (do (cells-push good (cells-at runs (* k 2)))
+                (cells-push good (cells-at runs (+ (* k 2) 1)))))
+          (set k (+ k 1))))
+    (return (quot (cells-len good) 2))))
+
+(defn ^I32 ct-run-local [^:mut ^Cells tree ^I32 implicit ^I32 a ^I32 b
+                         ^:mut ^Cells sets ^:mut ^Cells index
+                         ^:mut ^Cells sums ^:mut ^Cells spairs]
+  (comment "Run [a, b) resolved from its entry state -- row a - 1's set,")
+  (comment "already in `sets` -- as a tree of its own (the section above),")
+  (comment "its rows' sets appended to `sets`/`index` with their creators")
+  (comment "named as the whole tree names them, its summary to `sums` and")
+  (comment "`spairs`, and the starts of the reversed counters it made written")
+  (comment "back into `tree`, as `ct-resolve` writes them. Answers E.")
+  (let [^I32 h (- a 1)
+        ^I32 hs (cells-at index (* h 2))
+        ^I32 en (cells-at index (+ (* h 2) 1))
+        ^I32 m (- b a)
+        ^Cells lt (new-cells)
+        ^Cells ls (new-cells)
+        ^Cells li (new-cells)
+        ^Cells cre (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i en)
+      (let [^I32 c (cells-at sets (* (+ hs i) 2))
+            ^I32 v (cells-at sets (+ (* (+ hs i) 2) 1))
+            ^:mut ^I32 hr 1]
+        (if (>= (ct-has-reset tree c) 2)
+          (set hr 2))
+        (cells-push cre c)
+        (ct-push lt (- i 1) -1 1 hr v 0 0 0 0 0)
+        (set i (+ i 1))))
+    (let [^:mut ^I32 r a]
+      (while (< r b)
+        (let [^I32 p (ct-parent tree r)
+              ^I32 q (ct-prev-sibling tree r)
+              ^:mut ^I32 lp -1
+              ^:mut ^I32 lq -1
+              ^:mut ^I32 f 2]
+          (if (== p h)
+            (set lp (- en 1)))
+          (if (>= p a)
+            (set lp (+ en (- p a))))
+          (if (>= q a)
+            (set lq (+ en (- q a))))
+          (cells-push lt lp)
+          (cells-push lt lq)
+          (while (< f (ct-stride))
+            (do (cells-push lt (cells-at tree (+ (* r (ct-stride)) f)))
+                (set f (+ f 1))))
+          (set r (+ r 1)))))
+    (ct-resolve lt implicit ls li)
+    (let [^:mut ^I32 r2 a]
+      (while (< r2 b)
+        (let [^I32 lr (+ en (- r2 a))]
+          (cells-set tree (+ (* r2 (ct-stride)) 3)
+                     (cells-at lt (+ (* lr (ct-stride)) 3)))
+          (cells-set tree (+ (* r2 (ct-stride)) 4)
+                     (cells-at lt (+ (* lr (ct-stride)) 4)))
+          (set r2 (+ r2 1)))))
+    (let [^:mut ^I32 j 0]
+      (while (< j m)
+        (let [^I32 lrow (+ en j)
+              ^I32 l0 (cells-at li (* lrow 2))
+              ^I32 lc (cells-at li (+ (* lrow 2) 1))
+              ^I32 gs (quot (cells-len sets) 2)
+              ^:mut ^I32 x 0]
+          (while (< x lc)
+            (let [^I32 lcr (cells-at ls (* (+ l0 x) 2))
+                  ^I32 lv (cells-at ls (+ (* (+ l0 x) 2) 1))
+                  ^:mut ^I32 g (+ a (- lcr en))]
+              (if (< lcr en)
+                (set g (cells-at cre lcr)))
+              (cells-push sets g)
+              (cells-push sets lv)
+              (set x (+ x 1))))
+          (cells-push index gs)
+          (cells-push index lc)
+          (set j (+ j 1)))))
+    (comment "THE SUMMARY: h's counters, their entry and exit values, and the")
+    (comment "fold for the innermost.")
+    (let [^I32 last (+ en (- m 1))
+          ^I32 l1 (cells-at li (* last 2))
+          ^I32 ln (cells-at li (+ (* last 2) 1))
+          ^Cells acc (new-cells)
+          ^:mut ^I32 c2 0]
+      (cells-push sums a)
+      (cells-push sums b)
+      (cells-push sums en)
+      (cells-push sums (cells-len spairs))
+      (while (< c2 en)
+        (let [^I32 entry (cells-at lt (+ (* c2 (ct-stride)) 4))
+              ^:mut ^I32 exit entry
+              ^:mut ^I32 y 0]
+          (while (< y ln)
+            (do (if (== (cells-at ls (* (+ l1 y) 2)) c2)
+                  (set exit (cells-at ls (+ (* (+ l1 y) 2) 1))))
+                (set y (+ y 1))))
+          (cells-push spairs (cells-at cre c2))
+          (cells-push spairs entry)
+          (cells-push spairs exit)
+          (set c2 (+ c2 1))))
+      (cells-fill acc 4 0)
+      (if (> en 0)
+        (let [^:mut ^I32 e en]
+          (while (< e (+ en m))
+            (if (== (ct-fold-row lt implicit ls li (- en 1) e acc) 1)
+              (set e (+ en m))
+              (set e (+ e 1))))))
+      (cells-push sums (cells-at acc 0))
+      (cells-push sums (cells-at acc 1))
+      (cells-push sums (cells-at acc 2))
+      (cells-push sums (cells-at acc 3)))
+    (return en)))
+
+(defn ^I32 ct-runs-once [^:mut ^Cells tree ^I32 implicit ^Cells runs
+                         ^:mut ^Cells sets ^:mut ^Cells index
+                         ^:mut ^Cells sums ^:mut ^Cells spairs]
+  (comment "`ct-resolve-once` with each run resolved from its entry state")
+  (comment "where it starts and the row after it reading its exit state.")
+  (cells-drop sets 0)
+  (cells-drop index 0)
+  (cells-drop sums 0)
+  (cells-drop spairs 0)
+  (let [^I32 n (ct-count tree)
+        ^I32 nr (quot (cells-len runs) 2)
+        ^Cells ex (new-cells)
+        ^:mut ^I32 e 0
+        ^:mut ^I32 k 0
+        ^:mut ^I32 after -1]
+    (while (< e n)
+      (if (and (< k nr) (== e (cells-at runs (* k 2))))
+        (let [^I32 b (cells-at runs (+ (* k 2) 1))
+              ^I32 s (* k (ct-sum-stride))]
+          (ct-run-local tree implicit e b sets index sums spairs)
+          (let [^I32 en (cells-at sums (+ s 2))
+                ^I32 sp (cells-at sums (+ s 3))
+                ^:mut ^I32 i 0]
+            (cells-drop ex 0)
+            (while (< i en)
+              (do (cells-push ex (cells-at spairs (+ sp (* i 3))))
+                  (cells-push ex (cells-at spairs (+ sp (+ (* i 3) 2))))
+                  (set i (+ i 1)))))
+          (set after b)
+          (set e b)
+          (set k (+ k 1)))
+        (do (if (== e after)
+              (ct-row tree implicit sets index e 1 ex)
+              (ct-row tree implicit sets index e 0 ex))
+            (set e (+ e 1)))))
+    (return 0)))
+
+(defn ^I32 ct-reversed-start-runs [^Cells tree ^I32 implicit ^Cells sets
+                                   ^Cells index ^I32 c ^Cells runs
+                                   ^Cells sums ^Cells spairs]
+  (comment "`ct-reversed-start` for a counter made outside every run: a run")
+  (comment "whose host's innermost counter is `c` adds its fold, any other")
+  (comment "nothing.")
+  (let [^I32 n (ct-count tree)
+        ^I32 nr (quot (cells-len runs) 2)
+        ^Cells acc (new-cells)
+        ^:mut ^I32 e c
+        ^:mut ^I32 k 0]
+    (cells-fill acc 4 0)
+    (while (and (< k nr) (<= (cells-at runs (* k 2)) c))
+      (set k (+ k 1)))
+    (while (< e n)
+      (if (and (< k nr) (== e (cells-at runs (* k 2))))
+        (let [^I32 s (* k (ct-sum-stride))
+              ^I32 en (cells-at sums (+ s 2))]
+          (set e (cells-at runs (+ (* k 2) 1)))
+          (if (> en 0)
+            (if (== (cells-at spairs (+ (cells-at sums (+ s 3)) (* (- en 1) 3))) c)
+              (do (if (!= (cells-at sums (+ s 5)) 0)
+                    (cells-set acc 1 (cells-at sums (+ s 5))))
+                  (cells-set acc 0 (+ (cells-at acc 0) (cells-at sums (+ s 4))))
+                  (if (== (cells-at sums (+ s 6)) 1)
+                    (do (cells-set acc 2 1)
+                        (cells-set acc 3 (cells-at sums (+ s 7)))
+                        (set e n))))))
+          (set k (+ k 1)))
+        (if (== (ct-fold-row tree implicit sets index c e acc) 1)
+          (set e n)
+          (set e (+ e 1)))))
+    (return (ct-fold-total acc))))
+
+(defn ^:pub ^I32 ct-resolve-runs [^:mut ^Cells tree ^I32 implicit
+                                  ^Cells runs ^:mut ^Cells sets
+                                  ^:mut ^Cells index ^:mut ^Cells sums
+                                  ^:mut ^Cells spairs]
+  (comment "`ct-resolve`, the host runs `runs` names summarised (above).")
+  (comment "Answers how many runs were.")
+  (let [^Cells good (new-cells)]
+    (if (== (ct-runs-valid tree runs good) 0)
+      (do (cells-drop sums 0)
+          (cells-drop spairs 0)
+          (ct-resolve tree implicit sets index)
+          (return 0)))
+    (ct-runs-once tree implicit good sets index sums spairs)
+    (let [^I32 n (ct-count tree)
+          ^:mut ^I32 c 0
+          ^:mut ^I32 fixed 0]
+      (comment "A RUN'S OWN reversed counters were started where it was")
+      (comment "resolved; those left are outside every run.")
+      (while (< c n)
+        (do (if (== (ct-has-reset tree c) 3)
+              (let [^I32 v (ct-reversed-start-runs tree implicit sets index c
+                                                   good sums spairs)]
+                (cells-set tree (+ (* c (ct-stride)) 4) v)
+                (cells-set tree (+ (* c (ct-stride)) 3) 2)
+                (set fixed 1)))
+            (set c (+ c 1))))
+      (if (== fixed 1)
+        (ct-runs-once tree implicit good sets index sums spairs)))
+    (return (quot (cells-len good) 2))))
 
 ;; ------------------------------------------------ reading the list-item name
 ;;

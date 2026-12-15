@@ -39,7 +39,8 @@
                               node-count nf-kind nf-start nf-tag nf-parent nf-first nf-last nf-prev nf-next nf-attrs
                               nk-text nk-document attr-at af-name af-name-span af-value
                               af-value-span af-next utf8-size utf8-cp
-                              insert-before append-child detach nf-span nk-element]]
+                              insert-before append-child detach nf-span nk-element
+                              nf-shadow first-child]]
             [nome.csstokens :refer [css-tokenize css-tokenize-range ct-string
                                     ct-ident ct-function ct-rparen ct-number
                                     ct-comma ct-url ct-whitespace ct-comment name-cp
@@ -50,7 +51,7 @@
             [nome.counterwords :refer [ck-decode]]
             [nome.counterdata :refer [cr-count cr-scope cr-sheet-scope cr-lookup cr-attach cr-detach]]
             [nome.counterformat :refer [cf-text cf-marker]]
-            [nome.computed :refer [cv-specified vf-wide sv-find sv-at sv-index sv-count sv-stride vf-el vf-prop vf-sheet vf-decl]]
+            [nome.computed :refer [cv-specified vf-wide sv-find sv-at sv-index sv-index-more sv-count sv-stride vf-el vf-prop vf-sheet vf-decl]]
             [nome.substitute :refer [su-value su-text su-decl-text su-trimmed
                                      su-blank su-append su-pseudo-value]]
             [nome.cascadeloop :refer [cw-el-count cw-el-at cw-pos-of
@@ -84,7 +85,8 @@
             [nome.counters :refer [ct-push-row ct-resolve ct-implicit
                                    ct-not-implicit ct-value ct-depth ct-nth
                                    ct-names-list-item ct-reset-kind
-                                   ct-list-item-amount]]
+                                   ct-list-item-amount ct-resolve-runs
+                                   ct-sum-stride ct-count ct-nth-creator]]
             [nome.counterstyle :refer [cs-predefined cs-marker cs-text
                                        cs-name-none cs-format cs-symbolic cs-cyclic
                                        cs-fixed cs-numeric cs-alphabetic]]
@@ -1290,9 +1292,262 @@
             (set p2 (+ p2 1)))))
       (return (quot (cells-len plan) (gn-plan-stride))))))
 
+;; ---------------------------------------- host blocks and summaries (BG2c)
+;;
+;; D1683: THE LAZY RENDER MAKES GENERATED CONTENT ONE BLOCK A HOST, after the
+;; outer elements'. Each candidate host's flat descendants are one block of
+;; the cascade's element list (D1679, `cw-begin-at`), and generated content
+;; is made block by block in that order (`gn-generate-at`): every
+;; `::before`/`::after`/`::marker`, deferred slot, form value, wrapper,
+;; placeholder, first letter, first line and footnote pseudo-element of the
+;; outer elements, then each host's -- its nodes and style rows a block after
+;; the outer ones. What runs in tree order ACROSS a host -- the counters
+;; (`list-item`, `footnote` and every named one) and the quote depth -- the
+;; outer content reads from the host's SUMMARY, its exit state, never from its
+;; rows; the host's own content is made from its ENTRY STATE:
+;;
+;;   counters   a host's rows are one run after its own row, resolved from
+;;              that row's set (`ct-resolve-runs`, kin/counters.kin);
+;;   quotes     what a run of slots does to the depth is max(d - qa, 0) + qb
+;;              whatever d is (`gn-qt-fold`), read off the slots' content
+;;              without making it.
+;;
+;; `gb` holds the blocks: empty for the eager walk (every other caller), else
+;; [H, check, the H hosts in block order, then a cell per node: its block, 0
+;; outside every host]. `hsum` gets the summaries: two cells (how many things
+;; `check` compared, how many differed), then records [kind, length, ...]:
+;; 1 a counter's run [name, block, a, b, E, E (creator, entry, exit)], 2 the
+;; list-item values' run (name -1), 3 a quote run [block, first row, past its
+;; last, entry depth, exit depth, qa, qb].
+
+(defn ^:pub ^I32 gb-count [^Cells gb]
+  (comment "How many host blocks; 0 for the eager walk.")
+  (if (< (cells-len gb) 2)
+    (return 0))
+  (return (cells-at gb 0)))
+
+(defn ^I32 gb-check [^Cells gb]
+  (if (< (cells-len gb) 2)
+    (return 0))
+  (return (cells-at gb 1)))
+
+(defn ^:pub ^I32 gb-host [^Cells gb ^I32 k]
+  (comment "Block `k`'s host, `k` from 1.")
+  (return (cells-at gb (+ 1 k))))
+
+(defn ^:pub ^I32 gb-of [^Cells gb ^I32 node]
+  (comment "Node `node`'s block: 0 outside every host, and for every node")
+  (comment "of the eager walk.")
+  (if (< (cells-len gb) 2)
+    (return 0))
+  (if (< node 0)
+    (return 0))
+  (let [^I32 at (+ (+ 2 (cells-at gb 0)) node)]
+    (if (>= at (cells-len gb))
+      (return 0))
+    (return (cells-at gb at))))
+
+(defn ^I32 gb-in [^Cells gb ^I32 node ^I32 k]
+  (comment "Is `node` block `k`'s -- always, for the eager walk?")
+  (if (< (cells-len gb) 2)
+    (return 1))
+  (if (== (gb-of gb node) k)
+    (return 1))
+  (return 0))
+
+(defn ^I32 gn-tally [^:mut ^Cells hsum ^I32 checked ^I32 bad]
+  (if (< (cells-len hsum) 2)
+    (do (cells-drop hsum 0)
+        (cells-push hsum 0)
+        (cells-push hsum 0)))
+  (cells-set hsum 0 (+ (cells-at hsum 0) checked))
+  (cells-set hsum 1 (+ (cells-at hsum 1) bad))
+  (return bad))
+
+(defn ^I32 gn-sort-runs [^:mut ^Cells runs ^:mut ^Cells rblock]
+  (comment "The runs by their first row (hosts come in the element list's")
+  (comment "order, a slotted one maybe not in the tree's): an insertion sort,")
+  (comment "a few hosts.")
+  (let [^I32 n (cells-len rblock)
+        ^:mut ^I32 i 1]
+    (while (< i n)
+      (let [^:mut ^I32 j i]
+        (while (and (> j 0) (< (cells-at runs (* j 2)) (cells-at runs (* (- j 1) 2))))
+          (let [^I32 a (cells-at runs (* j 2))
+                ^I32 b (cells-at runs (+ (* j 2) 1))
+                ^I32 k (cells-at rblock j)]
+            (cells-set runs (* j 2) (cells-at runs (* (- j 1) 2)))
+            (cells-set runs (+ (* j 2) 1) (cells-at runs (+ (* (- j 1) 2) 1)))
+            (cells-set rblock j (cells-at rblock (- j 1)))
+            (cells-set runs (* (- j 1) 2) a)
+            (cells-set runs (+ (* (- j 1) 2) 1) b)
+            (cells-set rblock (- j 1) k)
+            (set j (- j 1))))
+        (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 gn-plan-runs [^Cells plan ^I32 rows ^Cells rowof ^Cells gb
+                         ^:mut ^Cells runs ^:mut ^Cells rblock]
+  (comment "Each host's run of the list-item rows (`gn-plan`'s, elements")
+  (comment "only): the rows after its own that are its block's.")
+  (cells-drop runs 0)
+  (cells-drop rblock 0)
+  (let [^I32 h (gb-count gb)
+        ^:mut ^I32 k 1]
+    (while (<= k h)
+      (let [^I32 host (gb-host gb k)]
+        (if (< host (cells-len rowof))
+          (let [^I32 r0 (cells-at rowof host)]
+            (if (>= r0 0)
+              (let [^:mut ^I32 r (+ r0 1)]
+                (while (and (< r rows)
+                            (== (gb-of gb (cells-at plan (* r (gn-plan-stride)))) k))
+                  (set r (+ r 1)))
+                (if (> r (+ r0 1))
+                  (do (cells-push runs (+ r0 1))
+                      (cells-push runs r)
+                      (cells-push rblock k)))))))
+        (set k (+ k 1))))
+    (gn-sort-runs runs rblock)
+    (return (cells-len rblock))))
+
+(defn ^I32 gn-hsum-runs [^:mut ^Cells hsum ^I32 kind ^I32 name ^Cells runs
+                         ^Cells rblock ^Cells sums ^Cells spairs]
+  (comment "A record a summarised run (the section above).")
+  (let [^I32 ns (quot (cells-len sums) (ct-sum-stride))
+        ^:mut ^I32 j 0]
+    (while (< j ns)
+      (let [^I32 s (* j (ct-sum-stride))
+            ^I32 a (cells-at sums s)
+            ^I32 en (cells-at sums (+ s 2))
+            ^I32 sp (cells-at sums (+ s 3))
+            ^:mut ^I32 blk 0
+            ^:mut ^I32 q 0
+            ^:mut ^I32 c 0]
+        (while (< q (cells-len rblock))
+          (do (if (== (cells-at runs (* q 2)) a)
+                (set blk (cells-at rblock q)))
+              (set q (+ q 1))))
+        (cells-push hsum kind)
+        (cells-push hsum (+ 5 (* en 3)))
+        (cells-push hsum name)
+        (cells-push hsum blk)
+        (cells-push hsum a)
+        (cells-push hsum (cells-at sums (+ s 1)))
+        (cells-push hsum en)
+        (while (< c (* en 3))
+          (do (cells-push hsum (cells-at spairs (+ sp c)))
+              (set c (+ c 1))))
+        (set j (+ j 1))))
+    (return ns)))
+
+(defn ^I32 gn-cells-differ [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b))
+    (return 1))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i))
+            (return 1))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 gn-check-runs [^:mut ^Cells hsum ^Cells before ^I32 implicit
+                          ^Cells tree ^Cells sets ^Cells index ^Cells sums
+                          ^Cells spairs]
+  (comment "THE ORACLE (`bb bglazy`, D1683): the whole walk over `before`, the")
+  (comment "rows as they were, against what the runs gave -- every row's set,")
+  (comment "the reversed starts written back -- and each summary against the")
+  (comment "whole walk's sets at its edges: the entry is the host row's set,")
+  (comment "the exit the values the run's last row holds. Tallied in `hsum`.")
+  (let [^Cells t1 (new-cells)
+        ^Cells s1 (new-cells)
+        ^Cells i1 (new-cells)
+        ^:mut ^I32 bad 0
+        ^:mut ^I32 checked 0
+        ^:mut ^I32 i 0]
+    (while (< i (cells-len before))
+      (do (cells-push t1 (cells-at before i))
+          (set i (+ i 1))))
+    (ct-resolve t1 implicit s1 i1)
+    (set bad (+ bad (gn-cells-differ s1 sets)))
+    (set bad (+ bad (gn-cells-differ i1 index)))
+    (set bad (+ bad (gn-cells-differ t1 tree)))
+    (set checked (+ checked 3))
+    (let [^I32 ns (quot (cells-len sums) (ct-sum-stride))
+          ^:mut ^I32 j 0]
+      (while (< j ns)
+        (let [^I32 s (* j (ct-sum-stride))
+              ^I32 h (- (cells-at sums s) 1)
+              ^I32 last (- (cells-at sums (+ s 1)) 1)
+              ^I32 en (cells-at sums (+ s 2))
+              ^I32 sp (cells-at sums (+ s 3))
+              ^:mut ^I32 c 0]
+          (if (!= (ct-depth i1 h) en)
+            (set bad (+ bad 1)))
+          (while (< c en)
+            (let [^I32 cr (cells-at spairs (+ sp (* c 3)))
+                  ^:mut ^I32 seen -999
+                  ^:mut ^I32 x 0]
+              (if (!= cr (ct-nth-creator i1 s1 h c))
+                (set bad (+ bad 1)))
+              (if (!= (cells-at spairs (+ sp (+ (* c 3) 1))) (ct-nth i1 s1 h c))
+                (set bad (+ bad 1)))
+              (while (< x (ct-depth i1 last))
+                (do (if (== (ct-nth-creator i1 s1 last x) cr)
+                      (set seen (ct-nth i1 s1 last x)))
+                    (set x (+ x 1))))
+              (if (!= (cells-at spairs (+ sp (+ (* c 3) 2))) seen)
+                (set bad (+ bad 1)))
+              (set checked (+ checked 1))
+              (set c (+ c 1))))
+          (set j (+ j 1)))))
+    (return (gn-tally hsum checked bad))))
+
+(defn ^I32 gn-runs-resolve [^:mut ^Cells tree ^I32 implicit ^Cells runs
+                            ^Cells rblock ^Cells gb ^:mut ^Cells hsum
+                            ^I32 kind ^I32 name ^:mut ^Cells sets
+                            ^:mut ^Cells idx]
+  (comment "One counter resolved with each host's run summarised, its")
+  (comment "records to `hsum` -- and, `check`, against the whole walk.")
+  (let [^Cells before (new-cells)
+        ^Cells sums (new-cells)
+        ^Cells spairs (new-cells)
+        ^:mut ^I32 i 0]
+    (if (== (gb-check gb) 1)
+      (while (< i (cells-len tree))
+        (do (cells-push before (cells-at tree i))
+            (set i (+ i 1)))))
+    (let [^I32 got (ct-resolve-runs tree implicit runs sets idx sums spairs)]
+      (gn-hsum-runs hsum kind name runs rblock sums spairs)
+      (if (== (gb-check gb) 1)
+        (gn-check-runs hsum before implicit tree sets idx sums spairs))
+      (return got))))
+
+(defn ^:pub ^I32 gn-qt-fold [^:mut ^Cells qt ^I32 which]
+  (comment "One quote item folded into a run's transfer (qa, qb): the depth")
+  (comment "after the run is max(d - qa, 0) + qb for any depth d before it.")
+  (comment "An opener (`qt-step` lifts nought) adds one to qb; a closer takes")
+  (comment "one from qb, what the run opened, or else from the depth it")
+  (comment "entered at (qa), never below nought.")
+  (if (== (qt-step 0 which) 1)
+    (do (cells-set qt 1 (+ (cells-at qt 1) 1))
+        (return 1)))
+  (if (> (cells-at qt 1) 0)
+    (cells-set qt 1 (- (cells-at qt 1) 1))
+    (cells-set qt 0 (+ (cells-at qt 0) 1)))
+  (return 0))
+
+(defn ^:pub ^I32 gn-qt-shift [^I32 qa ^I32 qb ^I32 depth]
+  (comment "The depth a run with transfer (qa, qb) leaves, entered at `depth`.")
+  (let [^:mut ^I32 d (- depth qa)]
+    (if (< d 0)
+      (set d 0))
+    (return (+ d qb))))
+
 (defn ^I32 gn-li-values [^Cells style ^Cells index ^Cells nodes ^Cells cnames
                          ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
-                         ^Cells cel ^Cells ftree ^:mut ^Cells out]
+                         ^Cells cel ^Cells ftree ^:mut ^Cells out
+                         ^Cells gb ^:mut ^Cells hsum]
   (comment "Every element's `list-item` counter value, css-lists-3 4, by its")
   (comment "position in `cel` (`listItemValue`): every element's row in TREE")
   (comment "ORDER (`gn-plan`, the flat tree's since D1641) -- its parent and")
@@ -1348,7 +1603,14 @@
     (let [^Cells sets (new-cells)
           ^Cells idx (new-cells)
           ^:mut ^I32 r 0]
-      (ct-resolve tree (ct-implicit) sets idx)
+      (comment "BG2c (D1683): with host blocks, each host's rows from its")
+      (comment "entry state and the rows after it from its summary.")
+      (if (== (gb-count gb) 0)
+        (ct-resolve tree (ct-implicit) sets idx)
+        (let [^Cells runs (new-cells)
+              ^Cells rblock (new-cells)]
+          (gn-plan-runs plan rows rowof gb runs rblock)
+          (gn-runs-resolve tree (ct-implicit) runs rblock gb hsum 2 -1 sets idx)))
       (cells-fill out n 0)
       (while (< r rows)
         (do (cells-set out (cw-pos-of cel (cells-at plan (* r (gn-plan-stride))))
@@ -1393,7 +1655,8 @@
                              ^Cells attrs ^Cells cimg ^:mut ^Cells text
                              ^:mut ^Cells pgen ^:mut ^Cells pimg
                              ^:mut ^Cells livals ^:mut ^Cells cx ^I32 el
-                             ^I32 base ^Cells gcx ^Cells ftree]
+                             ^I32 base ^Cells gcx ^Cells ftree ^Cells gb
+                             ^:mut ^Cells hsum]
   (comment "css-lists-3 3.2's THIRD condition (D862): `list-style-type` as")
   (comment "the marker's text (`markerString`). A `<string>` is itself, with")
   (comment "neither affix; a counter style is `cs-marker`'s representation of")
@@ -1431,7 +1694,7 @@
             (set srow 0))
           (if (== (cells-len livals) 0)
             (gn-li-values style index nodes cnames ctext cdt cdx cdb cel
-                          ftree livals))
+                          ftree livals gb hsum))
           (let [^I32 rtl (ut-rtl t rows el)
                 ^I32 mode (ut-writing-mode t rows el)
                 ^I32 value (cells-at livals (cw-pos-of cel el))
@@ -1491,7 +1754,7 @@
                     ^Cells cdb ^Cells attrs ^Cells cimg ^:mut ^Cells text
                     ^:mut ^Cells pgen ^:mut ^Cells pimg ^:mut ^Cells dfr
                     ^:mut ^Cells cnm ^:mut ^Cells cno ^:mut ^Cells cx
-                    ^I32 el]
+                    ^I32 el ^I32 making ^:mut ^Cells act]
   (comment "An element's own `content` (`generateSelf`): its descendants,")
   (comment "nothing at all, or the characters it names. Answers 1 when the")
   (comment "element KEPT its descendants -- `normal` is `contents` on an")
@@ -1518,6 +1781,11 @@
               (cells-set pgen base (pg-text))
               (if (== (gn-defers b toks n) 1)
                 (do (gn-defer dfr cnm cno b toks n el (pg-self))
+                    (return 0)))
+              (comment "`making` 0 (BG2c): the slot's plan only, no node -- and")
+              (comment "`act` told that making it would make one.")
+              (if (== making 0)
+                (do (cells-push act el)
                     (return 0)))
               (comment "AND THE PSEUDO IS 0: the element's own `content`,")
               (comment "filed under the element's key (D736).")
@@ -1555,7 +1823,7 @@
                       ^Cells cimg ^:mut ^Cells text ^:mut ^Cells pgen
                       ^:mut ^Cells pimg ^:mut ^Cells dfr ^:mut ^Cells cnm
                       ^:mut ^Cells cno ^:mut ^Cells cx ^I32 el ^I32 slot
-                      ^I32 code ^I32 free ^:mut ^Cells wraps]
+                      ^I32 code ^I32 free ^:mut ^Cells wraps ^I32 making]
   (comment "One `::before` or `::after` (`generate`): its content read, its")
   (comment "characters put in nodes, its row written. Nothing declared is no")
   (comment "box and so is `normal`, which css-content-3 2 computes to `none`")
@@ -1576,7 +1844,7 @@
       (let [^I32 n (cells-len toks)]
         (if (!= (cl-value b toks 0 n) (cl-list))
           (return 0))
-        (let [^I32 wrapper (gn-new-wrapper nodes text wraps el slot)
+        (let [^:mut ^I32 wrapper 0
               ^I32 later (gn-defers b toks n)
               ^:mut ^I32 node -1
               ^:mut ^I32 outer (ot-inline)
@@ -1584,9 +1852,16 @@
               ^Bytes dv (new-bytes)
               ^Bytes dt (new-bytes)
               ^I32 base (+ (* el (pg-stride)) (* slot (pg-size)))]
+          (comment "`making` 0 (BG2c): the slot's plan -- its display, whether")
+          (comment "it takes the element's contents, whether it waits -- and no")
+          (comment "node.")
+          (comment "(`wraps` tells `making` 0 that making it would make one.)")
+          (if (== making 1)
+            (set wrapper (gn-new-wrapper nodes text wraps el slot))
+            (cells-push wraps el))
           (if (< wrapper 0)
             (return 0))
-          (if (== later 0)
+          (if (and (== later 0) (== making 1))
             (set node (gn-content-node nodes text attrs cimg pimg b nb toks n
                                        el (prop-content) code cx (new-cells) (new-cells) (new-cells))))
           (if (>= node 0)
@@ -1629,7 +1904,9 @@
                       ^Cells rows ^Cells attrs ^Cells cimg ^:mut ^Cells text
                       ^:mut ^Cells pgen ^:mut ^Cells pimg ^:mut ^Cells livals
                       ^:mut ^Cells dfr ^:mut ^Cells cnm ^:mut ^Cells cno
-                      ^:mut ^Cells cx ^I32 el ^Cells gcx ^Cells ftree]
+                      ^:mut ^Cells cx ^I32 el ^Cells gcx ^Cells ftree
+                      ^Cells gb ^:mut ^Cells hsum ^I32 making
+                      ^:mut ^Cells act]
   (comment "The `::marker`'s content (`generateMarker`): css-lists-3 3.2's")
   (comment "first condition, its own `content`; failing that the second, the")
   (comment "marker image, chained to a single space (D749, D779); failing")
@@ -1665,6 +1942,9 @@
                 (if (== (gn-defers b toks n) 1)
                   (do (gn-defer dfr cnm cno b toks n el (pg-marker))
                       (return 1)))
+                (if (== making 0)
+                  (do (cells-push act el)
+                      (return 1)))
                 (let [^I32 node (gn-content-node nodes text attrs cimg pimg b
                                                  nb toks n el (prop-content)
                                                  (ps-marker) cx (new-cells) (new-cells) (new-cells))]
@@ -1672,12 +1952,16 @@
                   (return 1))))
           (if (!= kind (cl-normal))
             (return 0))
+          (if (== making 0)
+            (do (cells-push act el)
+                (return 0)))
           (let [^I32 img (gn-image-node nodes text cimg pimg el
                                         (row-list-style-image) (ps-marker) 0)]
             (if (< img 0)
               (return (gn-marker-string style index nodes cnames ctext cdt cdx
                                         cdb cel t rows attrs cimg text pgen
-                                        pimg livals cx el base gcx ftree)))
+                                        pimg livals cx el base gcx ftree gb
+                                        hsum)))
             (cells-set pgen base (+ (mk-image) 1))
             (cells-set pgen (+ base 2) (+ img 1))
             (let [^I32 at (cells-len text)]
@@ -1974,7 +2258,8 @@
 
 (defn ^:pub ^I32 gn-resolve-names [^Cells rk ^Bytes ptx ^Cells pto
                                    ^Cells cnm ^Cells cno ^:mut ^Cells cidx
-                                   ^:mut ^Cells csets]
+                                   ^:mut ^Cells csets ^Cells runs
+                                   ^Cells rblock ^Cells gb ^:mut ^Cells hsum]
   (comment "Every interned counter resolved over the rows (`ct-resolve`),")
   (comment "one name at a time: name `k`'s row `r` is entry `k * rows + r`")
   (comment "of `cidx`, its start ABSOLUTE in `csets`, so `ct-value`,")
@@ -2024,7 +2309,11 @@
             (ct-push-row tree (gn-rk rk r 2) (gn-rk rk r 3) (gn-rk rk r 4) hr
                          rv hi iv hs sv (gn-rk rk r 5))
             (set r (+ r 1))))
-        (ct-resolve tree implicit sets idx)
+        (comment "BG2c (D1683): each host's rows from its entry state, the")
+        (comment "rows after it from its summary (`ct-resolve-runs`).")
+        (if (== (cells-len runs) 0)
+          (ct-resolve tree implicit sets idx)
+          (gn-runs-resolve tree implicit runs rblock gb hsum 1 k sets idx))
         (let [^I32 off (quot (cells-len csets) 2)
               ^:mut ^I32 c 0
               ^:mut ^I32 q 0]
@@ -2153,6 +2442,209 @@
           (set r (+ r 1)))))
   (return 0))
 
+(defn ^I32 gn-row-blocks [^Cells rk ^Cells erow ^Cells gb ^:mut ^Cells rblk
+                          ^:mut ^Cells runs ^:mut ^Cells rblock]
+  (comment "BG2c (D1683): each counter row's block in `rblk`, its element's --")
+  (comment "a host's own `::before` and `::after` are outer content, made with")
+  (comment "the host's element -- and each host's run of counter rows in")
+  (comment "`runs`, its block in `rblock`: its `::before`, flat descendants")
+  (comment "and `::after`, right after its own row (kin/counters.kin's host")
+  (comment "runs). Nothing without blocks.")
+  (cells-drop rblk 0)
+  (cells-drop runs 0)
+  (cells-drop rblock 0)
+  (if (== (gb-count gb) 0)
+    (return 0))
+  (let [^I32 rows (quot (cells-len rk) (gn-rk-stride))
+        ^:mut ^I32 r 0]
+    (while (< r rows)
+      (do (cells-push rblk (gb-of gb (gn-rk rk r 0)))
+          (set r (+ r 1))))
+    (let [^:mut ^I32 k 1]
+      (while (<= k (gb-count gb))
+        (let [^I32 host (gb-host gb k)]
+          (if (< host (cells-len erow))
+            (let [^I32 r0 (cells-at erow host)]
+              (if (>= r0 0)
+                (let [^:mut ^I32 r1 (+ r0 1)]
+                  (while (and (< r1 rows)
+                              (or (== (cells-at rblk r1) k)
+                                  (and (!= (gn-rk rk r1 1) 0)
+                                       (== (gn-rk rk r1 0) host))))
+                    (set r1 (+ r1 1)))
+                  (if (> r1 (+ r0 1))
+                    (do (cells-push runs (+ r0 1))
+                        (cells-push runs r1)
+                        (cells-push rblock k)))))))
+          (set k (+ k 1)))))
+    (gn-sort-runs runs rblock)
+    (return (cells-len rblock))))
+
+(defn ^I32 gn-deferred-resolve [^Cells style ^Cells index ^Cells nodes
+                                ^Cells cnames ^Cells ctext ^Bytes cdt
+                                ^Cells cdx ^Cells cdb ^Cells cel ^Cells pb
+                                ^Cells pa ^Cells pgen ^Cells dfr ^Cells cnm
+                                ^Cells cno ^:mut ^Cells gcx ^I32 notes
+                                ^Cells quiet ^Cells ftree ^:mut ^Cells rk
+                                ^:mut ^Cells erow ^:mut ^Cells brow
+                                ^:mut ^Cells arow ^:mut ^Cells flags
+                                ^:mut ^Cells rblk ^Cells gb ^:mut ^Cells hsum]
+  (comment "The deferred pass's first half: the counters resolved over the")
+  (comment "rows into `gcx` -- the rows `rk` in tree order, each element's")
+  (comment "three row numbers, the deferred slots' bits in `flags`, and with")
+  (comment "host blocks each row's block in `rblk` and every host's rows")
+  (comment "summarised (BG2c). Answers how many rows, or -1 when no slot is")
+  (comment "deferred and no counter named.")
+  (let [^Cells registry (new-cells)]
+    (cr-detach gcx registry)
+    (cells-drop gcx 0)
+    (if (and (== (cells-len dfr) 0) (== (cells-len cno) 0))
+      (do (cr-attach gcx registry) (return -1)))
+    (let [^Bytes ptx (new-bytes)
+          ^Cells pto (new-cells)
+          ^Cells cidx (new-cells)
+          ^Cells csets (new-cells)
+          ^Cells runs (new-cells)
+          ^Cells rblock (new-cells)
+          ^:mut ^I32 i 0
+          ^I32 nn (node-count nodes)]
+      (cells-drop flags 0)
+      (while (< i nn)
+        (do (cells-push flags 0)
+            (set i (+ i 1))))
+      (set i 0)
+      (while (< i (cells-len dfr))
+        (let [^I32 de (cells-at dfr i)
+              ^I32 ds (cells-at dfr (+ i 1))
+              ^:mut ^I32 bit 1]
+          (if (== ds (pg-before)) (set bit 2))
+          (if (== ds (pg-self)) (set bit 4))
+          (if (== ds (pg-after)) (set bit 8))
+          (cells-set flags de (+ (cells-at flags de) bit))
+          (set i (+ i 2))))
+      (let [^I32 rows (gn-rows style index nodes cnames ctext cdt cdx cdb cel pb
+                               pa pgen rk erow brow arow ptx pto notes quiet
+                               ftree)]
+        (gn-row-blocks rk erow gb rblk runs rblock)
+        (gn-resolve-names rk ptx pto cnm cno cidx csets runs rblock gb hsum)
+        (gx-build rows erow cidx csets cnm cno gcx)
+        (cr-attach gcx registry)
+        (return rows)))))
+
+(defn ^I32 gn-build-dry [^Cells style ^Cells index ^Cells nodes ^Cells cnames
+                         ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
+                         ^Cells pstyle ^Cells pidx ^Cells pgen ^I32 el
+                         ^I32 slot ^:mut ^Cells qt]
+  (comment "What one deferred slot does to the quote depth, without making")
+  (comment "it (BG2c): its content's quote items, read as `gn-build` and")
+  (comment "`gn-content-node` read them, folded into `qt`.")
+  (let [^I32 base (+ (* el (pg-stride)) (* slot (pg-size)))
+        ^Bytes v (new-bytes)]
+    (if (== (cells-at pgen (+ base 2)) -1)
+      (return 0))
+    (gn-slot-text style index nodes cnames ctext cdt cdx cdb pstyle pidx el
+                  slot v)
+    (let [^Blob b (bytes-blob v)
+          ^Cells toks (new-cells)
+          ^Cells items (new-cells)]
+      (css-tokenize toks b)
+      (let [^I32 n (cells-len toks)
+            ^I32 alt (cl-alt-at b toks 0 n)
+            ^:mut ^I32 end n
+            ^:mut ^I32 i 0]
+        (if (>= alt 0)
+          (set end alt))
+        (cl-read b toks 0 end items)
+        (while (< i (cl-count items))
+          (do (if (== (cl-kind items i) (ci-quote))
+                (gn-qt-fold qt (cl-detail items i)))
+              (set i (+ i 1))))
+        (return 0)))))
+
+(defn ^I32 gn-slot-build [^Cells style ^Cells index ^:mut ^Cells nodes
+                          ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
+                          ^Cells cdb ^Cells pstyle ^Cells pidx ^Cells attrs
+                          ^Cells cimg ^:mut ^Cells text ^:mut ^Cells pgen
+                          ^:mut ^Cells pimg ^:mut ^Cells cx ^Cells gcx ^I32 el
+                          ^I32 slot ^I32 row ^I32 dry ^:mut ^Cells qt]
+  (comment "A deferred slot built (`gn-build`), or, `dry` 1, its quote")
+  (comment "depth folded into `qt` (`gn-build-dry`).")
+  (if (== dry 1)
+    (return (gn-build-dry style index nodes cnames ctext cdt cdx cdb pstyle
+                          pidx pgen el slot qt)))
+  (return (gn-build style index nodes cnames ctext cdt cdx cdb pstyle pidx
+                    attrs cimg text pgen pimg cx gcx el slot row)))
+
+(defn ^I32 gn-deferred-row [^Cells style ^Cells index ^:mut ^Cells nodes
+                            ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
+                            ^Cells cdb ^Cells pb ^Cells ib ^Cells pa ^Cells ia
+                            ^Cells pm ^Cells im ^Cells attrs ^Cells cimg
+                            ^:mut ^Cells text ^:mut ^Cells pgen
+                            ^:mut ^Cells pimg ^:mut ^Cells cx ^Cells gcx
+                            ^Cells rk ^Cells erow ^Cells brow ^Cells arow
+                            ^Cells flags ^I32 r ^I32 dry ^:mut ^Cells qt]
+  (comment "Row `r`'s deferred slots, in the order quote depth runs in: an")
+  (comment "element's `::marker`, `::before` and own content where its row")
+  (comment "opens, its `::after` where it closes. Answers how many built.")
+  (let [^I32 el (gn-rk rk r 0)
+        ^I32 kind (gn-rk rk r 1)
+        ^I32 f (cells-at flags el)
+        ^I32 er (cells-at erow el)
+        ^:mut ^I32 built 0]
+    (if (== kind 0)
+      (do (if (== (rem f 2) 1)
+            (set built (+ built (gn-slot-build style index nodes cnames ctext
+                                               cdt cdx cdb pm im attrs cimg
+                                               text pgen pimg cx gcx el
+                                               (pg-marker) er dry qt))))
+          (if (< (cells-at brow el) 0)
+            (do (if (== (rem (quot f 2) 2) 1)
+                  (set built (+ built (gn-slot-build style index nodes
+                                                     cnames ctext cdt cdx cdb
+                                                     pb ib attrs cimg text pgen
+                                                     pimg cx gcx el
+                                                     (pg-before) er dry qt))))
+                (if (== (rem (quot f 4) 2) 1)
+                  (set built (+ built (gn-slot-build style index nodes
+                                                     cnames ctext cdt cdx cdb
+                                                     pb ib attrs cimg text pgen
+                                                     pimg cx gcx el (pg-self)
+                                                     er dry qt))))))
+          (if (< (cells-at arow el) 0)
+            (if (== (rem (quot f 8) 2) 1)
+              (set built (+ built (gn-slot-build style index nodes cnames
+                                                 ctext cdt cdx cdb pa ia attrs
+                                                 cimg text pgen pimg cx gcx el
+                                                 (pg-after) er dry qt)))))))
+    (if (== kind 1)
+      (do (if (== (rem (quot f 2) 2) 1)
+            (set built (+ built (gn-slot-build style index nodes cnames ctext
+                                               cdt cdx cdb pb ib attrs cimg
+                                               text pgen pimg cx gcx el
+                                               (pg-before) r dry qt))))
+          (if (== (rem (quot f 4) 2) 1)
+            (set built (+ built (gn-slot-build style index nodes cnames ctext
+                                               cdt cdx cdb pb ib attrs cimg
+                                               text pgen pimg cx gcx el
+                                               (pg-self) er dry qt))))))
+    (if (== kind 2)
+      (if (== (rem (quot f 8) 2) 1)
+        (set built (+ built (gn-slot-build style index nodes cnames ctext cdt
+                                           cdx cdb pa ia attrs cimg text pgen
+                                           pimg cx gcx el (pg-after) r dry
+                                           qt)))))
+    (return built)))
+
+(defn ^I32 gn-deferred-cx [^:mut ^Cells cx ^Cells cel]
+  (comment "The deferred pass's context: the counter row, the quote depth,")
+  (comment "the document element a target is looked for under, the scope.")
+  (cells-drop cx 0)
+  (cells-push cx 0)
+  (cells-push cx 0)
+  (cells-push cx (cw-doc-el cel))
+  (cells-push cx -1)
+  (return 4))
+
 (defn ^:pub ^I32 gn-deferred [^Cells style ^Cells index ^:mut ^Cells nodes
                               ^Cells cnames ^Cells ctext ^Bytes cdt
                               ^Cells cdx ^Cells cdb ^Cells cel ^Cells pb
@@ -2167,96 +2659,170 @@
   (comment "`::before` and own content where its row opens, its `::after`")
   (comment "where it closes -- the order css-content-3 2.4.2's quote depth")
   (comment "runs in. Answers how many slots it built.")
-  (let [^Cells registry (new-cells)]
-  (cr-detach gcx registry)
-  (cells-drop gcx 0)
-  (if (and (== (cells-len dfr) 0) (== (cells-len cno) 0))
-    (do (cr-attach gcx registry) (return 0)))
   (let [^Cells rk (new-cells)
         ^Cells erow (new-cells)
         ^Cells brow (new-cells)
         ^Cells arow (new-cells)
-        ^Bytes ptx (new-bytes)
-        ^Cells pto (new-cells)
-        ^Cells cidx (new-cells)
-        ^Cells csets (new-cells)
         ^Cells flags (new-cells)
+        ^Cells rblk (new-cells)
         ^Cells cx (new-cells)
+        ^Cells qt (new-cells)
+        ^Cells hsum (new-cells)
         ^:mut ^I32 built 0
-        ^:mut ^I32 i 0
-        ^I32 nn (node-count nodes)]
-    (while (< i nn)
-      (do (cells-push flags 0)
-          (set i (+ i 1))))
-    (set i 0)
-    (while (< i (cells-len dfr))
-      (let [^I32 de (cells-at dfr i)
-            ^I32 ds (cells-at dfr (+ i 1))
-            ^:mut ^I32 bit 1]
-        (if (== ds (pg-before)) (set bit 2))
-        (if (== ds (pg-self)) (set bit 4))
-        (if (== ds (pg-after)) (set bit 8))
-        (cells-set flags de (+ (cells-at flags de) bit))
-        (set i (+ i 2))))
-    (let [^I32 rows (gn-rows style index nodes cnames ctext cdt cdx cdb cel pb
-                             pa pgen rk erow brow arow ptx pto notes quiet
-                             ftree)]
-      (gn-resolve-names rk ptx pto cnm cno cidx csets)
-      (gx-build rows erow cidx csets cnm cno gcx)
-      (cr-attach gcx registry)
-      (cells-push cx 0)
-      (cells-push cx 0)
-      (cells-push cx (cw-doc-el cel))
-      (cells-push cx -1)
-      (let [^:mut ^I32 r 0]
-        (while (< r rows)
-          (let [^I32 el (gn-rk rk r 0)
-                ^I32 kind (gn-rk rk r 1)
-                ^I32 f (cells-at flags el)
-                ^I32 er (cells-at erow el)]
-            (if (== kind 0)
-              (do (if (== (rem f 2) 1)
-                    (set built (+ built (gn-build style index nodes cnames ctext
-                                                  cdt cdx cdb pm im attrs cimg
-                                                  text pgen pimg cx gcx el
-                                                  (pg-marker) er))))
-                  (if (< (cells-at brow el) 0)
-                    (do (if (== (rem (quot f 2) 2) 1)
-                          (set built (+ built (gn-build style index nodes
-                                                        cnames ctext cdt cdx cdb
-                                                        pb ib attrs cimg text pgen
-                                                        pimg cx gcx el
-                                                        (pg-before) er))))
-                        (if (== (rem (quot f 4) 2) 1)
-                          (set built (+ built (gn-build style index nodes
-                                                        cnames ctext cdt cdx cdb
-                                                        pb ib attrs cimg text pgen
-                                                        pimg cx gcx el (pg-self)
-                                                        er))))))
-                  (if (< (cells-at arow el) 0)
-                    (if (== (rem (quot f 8) 2) 1)
-                      (set built (+ built (gn-build style index nodes cnames
-                                                    ctext cdt cdx cdb pa ia attrs
-                                                    cimg text pgen pimg cx gcx el
-                                                    (pg-after) er)))))))
-            (if (== kind 1)
-              (do (if (== (rem (quot f 2) 2) 1)
-                    (set built (+ built (gn-build style index nodes cnames ctext
-                                                  cdt cdx cdb pb ib attrs cimg
-                                                  text pgen pimg cx gcx el
-                                                  (pg-before) r))))
-                  (if (== (rem (quot f 4) 2) 1)
-                    (set built (+ built (gn-build style index nodes cnames ctext
-                                                  cdt cdx cdb pb ib attrs cimg
-                                                  text pgen pimg cx gcx el
-                                                  (pg-self) er))))))
-            (if (== kind 2)
-              (if (== (rem (quot f 8) 2) 1)
-                (set built (+ built (gn-build style index nodes cnames ctext cdt
-                                              cdx cdb pa ia attrs cimg text pgen
-                                              pimg cx gcx el (pg-after) r)))))
+        ^I32 rows (gn-deferred-resolve style index nodes cnames ctext cdt cdx
+                                       cdb cel pb pa pgen dfr cnm cno gcx
+                                       notes quiet ftree rk erow brow arow
+                                       flags rblk (new-cells) hsum)]
+    (if (< rows 0)
+      (return 0))
+    (gn-deferred-cx cx cel)
+    (let [^:mut ^I32 r 0]
+      (while (< r rows)
+        (do (set built (+ built (gn-deferred-row style index nodes cnames ctext
+                                                 cdt cdx cdb pb ib pa ia pm im
+                                                 attrs cimg text pgen pimg cx
+                                                 gcx rk erow brow arow flags r
+                                                 0 qt)))
             (set r (+ r 1)))))
-      (return built)))))
+    (return built)))
+
+(defn ^I32 gn-block-starts [^:mut ^Cells bfrom ^Cells gb ^Cells cel]
+  (comment "Where each block starts in the element list, and its end: H + 2")
+  (comment "cells (`gn-blocks` checked they are back to back).")
+  (cells-drop bfrom 0)
+  (let [^I32 h (gb-count gb)
+        ^I32 n (cw-el-count cel)
+        ^:mut ^I32 k 0
+        ^:mut ^I32 p 0]
+    (while (<= k h)
+      (do (while (and (< p n) (< (gb-of gb (cw-el-at cel p)) k))
+            (set p (+ p 1)))
+          (cells-push bfrom p)
+          (set k (+ k 1))))
+    (cells-push bfrom n)
+    (return (+ h 2))))
+
+(defn ^I32 gn-deferred-block [^Cells style ^Cells index ^:mut ^Cells nodes
+                              ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
+                              ^Cells cdb ^Cells pb ^Cells ib ^Cells pa
+                              ^Cells ia ^Cells pm ^Cells im ^Cells attrs
+                              ^Cells cimg ^:mut ^Cells text ^:mut ^Cells pgen
+                              ^:mut ^Cells pimg ^:mut ^Cells cx ^Cells gcx
+                              ^Cells rk ^Cells erow ^Cells brow ^Cells arow
+                              ^Cells flags ^Cells rblk ^:mut ^Cells qruns
+                              ^I32 drows ^I32 k ^Cells gb ^:mut ^Cells hsum]
+  (comment "Block `k`'s deferred slots built, in tree order. The outer block")
+  (comment "(0) walks every row but the hosts' and, where a host's run of")
+  (comment "rows would be, notes the depth it enters at (`qruns`' sixth cell)")
+  (comment "and moves the depth on by its summary; a host's block builds its")
+  (comment "runs from the depths they entered at -- and, `check`, compares")
+  (comment "the depth they leave with their summaries'. Answers how many")
+  (comment "slots it built.")
+  (let [^I32 nq (quot (cells-len qruns) 6)
+        ^Cells qt (new-cells)
+        ^:mut ^I32 built 0]
+    (if (== k 0)
+      (let [^:mut ^I32 r 0
+            ^:mut ^I32 j 0]
+        (cells-set cx 1 0)
+        (while (< r drows)
+          (if (and (< j nq) (== r (cells-at qruns (* j 6))))
+            (do (cells-set qruns (+ (* j 6) 5) (cells-at cx 1))
+                (cells-set cx 1 (gn-qt-shift (cells-at qruns (+ (* j 6) 3))
+                                             (cells-at qruns (+ (* j 6) 4))
+                                             (cells-at cx 1)))
+                (set r (cells-at qruns (+ (* j 6) 1)))
+                (set j (+ j 1)))
+            (do (set built (+ built (gn-deferred-row style index nodes cnames
+                                                     ctext cdt cdx cdb pb ib pa
+                                                     ia pm im attrs cimg text
+                                                     pgen pimg cx gcx rk erow
+                                                     brow arow flags r 0 qt)))
+                (set r (+ r 1))))))
+      (let [^:mut ^I32 j2 0]
+        (while (< j2 nq)
+          (do (if (== (cells-at qruns (+ (* j2 6) 2)) k)
+                (let [^:mut ^I32 r2 (cells-at qruns (* j2 6))
+                      ^I32 r1 (cells-at qruns (+ (* j2 6) 1))
+                      ^I32 entry (cells-at qruns (+ (* j2 6) 5))]
+                  (cells-set cx 1 entry)
+                  (while (< r2 r1)
+                    (do (set built (+ built (gn-deferred-row style index nodes
+                                                             cnames ctext cdt cdx
+                                                             cdb pb ib pa ia pm im
+                                                             attrs cimg text pgen
+                                                             pimg cx gcx rk erow
+                                                             brow arow flags r2 0
+                                                             qt)))
+                        (set r2 (+ r2 1))))
+                  (if (== (gb-check gb) 1)
+                    (if (== (cells-at cx 1)
+                            (gn-qt-shift (cells-at qruns (+ (* j2 6) 3))
+                                         (cells-at qruns (+ (* j2 6) 4)) entry))
+                      (gn-tally hsum 1 0)
+                      (gn-tally hsum 1 1)))))
+              (set j2 (+ j2 1))))))
+    (return built)))
+
+(defn ^I32 gn-check-quotes [^Cells style ^Cells index ^:mut ^Cells nodes
+                            ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
+                            ^Cells cdb ^Cells pb ^Cells ib ^Cells pa ^Cells ia
+                            ^Cells pm ^Cells im ^Cells attrs ^Cells cimg
+                            ^:mut ^Cells text ^:mut ^Cells pgen
+                            ^:mut ^Cells pimg ^:mut ^Cells cx ^Cells gcx
+                            ^Cells rk ^Cells erow ^Cells brow ^Cells arow
+                            ^Cells flags ^Cells qruns ^I32 drows
+                            ^:mut ^Cells hsum]
+  (comment "THE ORACLE for the quote depth (`bb bglazy`, D1683): the whole")
+  (comment "walk's depth, row by row from nought in tree order, at each host")
+  (comment "run's first row against the depth the run was entered at, and")
+  (comment "after its last against the exit its summary gives. Tallied.")
+  (let [^I32 nq (quot (cells-len qruns) 6)
+        ^Cells qt (new-cells)
+        ^:mut ^I32 d 0
+        ^:mut ^I32 j 0
+        ^:mut ^I32 bad 0
+        ^:mut ^I32 r 0]
+    (while (< r drows)
+      (do (if (and (< j nq) (== r (cells-at qruns (* j 6))))
+            (if (!= d (cells-at qruns (+ (* j 6) 5)))
+              (set bad (+ bad 1))))
+          (cells-drop qt 0)
+          (cells-push qt 0)
+          (cells-push qt 0)
+          (gn-deferred-row style index nodes cnames ctext cdt cdx cdb pb ib pa ia
+                           pm im attrs cimg text pgen pimg cx gcx rk erow brow
+                           arow flags r 1 qt)
+          (set d (gn-qt-shift (cells-at qt 0) (cells-at qt 1) d))
+          (if (and (< j nq) (== (+ r 1) (cells-at qruns (+ (* j 6) 1))))
+            (do (if (!= d (gn-qt-shift (cells-at qruns (+ (* j 6) 3))
+                                       (cells-at qruns (+ (* j 6) 4))
+                                       (cells-at qruns (+ (* j 6) 5))))
+                  (set bad (+ bad 1)))
+                (set j (+ j 1))))
+          (set r (+ r 1))))
+    (return (gn-tally hsum (* nq 2) bad))))
+
+(defn ^I32 gn-hsum-quotes [^:mut ^Cells hsum ^Cells qruns]
+  (comment "A record a host's quote run (the section on host blocks).")
+  (let [^I32 nq (quot (cells-len qruns) 6)
+        ^:mut ^I32 j 0]
+    (while (< j nq)
+      (let [^I32 at (* j 6)
+            ^I32 qa (cells-at qruns (+ at 3))
+            ^I32 qb (cells-at qruns (+ at 4))
+            ^I32 entry (cells-at qruns (+ at 5))]
+        (cells-push hsum 3)
+        (cells-push hsum 7)
+        (cells-push hsum (cells-at qruns (+ at 2)))
+        (cells-push hsum (cells-at qruns at))
+        (cells-push hsum (cells-at qruns (+ at 1)))
+        (cells-push hsum entry)
+        (cells-push hsum (gn-qt-shift qa qb entry))
+        (cells-push hsum qa)
+        (cells-push hsum qb)
+        (set j (+ j 1))))
+    (return nq)))
 
 ;; --------------------------------------------------------------- the walk
 
@@ -2276,21 +2842,16 @@
           (set n (node-at nodes n (nf-parent)))))
     (return 1)))
 
-(defn ^I32 gn-base [^Cells style ^Cells index ^:mut ^Cells nodes
-                              ^Cells cnames ^Cells ctext ^Bytes cdt
-                              ^Cells cdx ^Cells cdb ^Cells cel ^Cells pb
-                              ^Cells pa ^Cells pm ^Blob t ^Cells rows
-                              ^Cells attrs ^Cells cimg ^:mut ^Cells text
-                              ^:mut ^Cells pgen ^:mut ^Cells pimg
-                              ^:mut ^Cells gcx ^:mut ^Cells wraps]
+(defn ^I32 gn-base-init [^Cells nodes ^Bytes cdt ^Cells cdx ^Cells cel
+                         ^Cells pb ^Cells pa ^Cells pm ^Cells attrs
+                         ^Cells text ^:mut ^Cells pgen ^:mut ^Cells pimg
+                         ^:mut ^Cells gcx ^:mut ^Cells ib ^:mut ^Cells ia
+                         ^:mut ^Cells im ^:mut ^Cells ftree]
   (comment "The `pgen` arena (`Generated`): one row per node up to the last")
   (comment "element, `ot-none` in every cell -- what a node past the end")
-  (comment "reads -- and per element in document order its own `content`")
-  (comment "FIRST, although its slot is the third, then `::before`, `::after`")
-  (comment "and the `::marker`; then the deferred slots, in tree order. `pb`,")
-  (comment "`pa` and `pm` are the three pseudo-elements' arenas")
-  (comment "(`cw-pseudo`). `gcx` gets the resolved counters (empty where the")
-  (comment "document names none). Answers whether footnotes are active.")
+  (comment "reads; `gcx` the counter-style registry; the flat tree the rows")
+  (comment "follow; the three pseudo arenas indexed. Answers how many")
+  (comment "elements.")
   (cells-drop pgen 0)
   (cells-drop pimg 0)
   (cells-drop gcx 0)
@@ -2298,17 +2859,7 @@
     (cp-build cdt cdx nodes registry) (cr-attach gcx registry))
   (let [^:mut ^I32 n 0
         ^:mut ^I32 max 0
-        ^:mut ^I32 p 0
-        ^:mut ^I32 notes 0
-        ^Cells ib (new-cells)
-        ^Cells ia (new-cells)
-        ^Cells im (new-cells)
-        ^Cells livals (new-cells)
-        ^Cells dfr (new-cells)
-        ^Cells cnm (new-cells)
-        ^Cells cno (new-cells)
-        ^Cells cx (new-cells)
-        ^Cells ftree (new-cells)]
+        ^:mut ^I32 p 0]
     (if (> (cells-len cel) 0)
       (set n (cw-el-count cel)))
     (comment "D1641: the flat tree the rows follow, before any pseudo-element")
@@ -2330,31 +2881,77 @@
     (sv-index pb ib)
     (sv-index pa ia)
     (sv-index pm im)
-    (set p 0)
-    (while (< p n)
+    (return n)))
+
+(defn ^I32 gn-base-walk [^Cells style ^Cells index ^:mut ^Cells nodes
+                         ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
+                         ^Cells cdb ^Cells cel ^Cells pb ^Cells ib ^Cells pa
+                         ^Cells ia ^Cells pm ^Cells im ^Blob t ^Cells rows
+                         ^Cells attrs ^Cells cimg ^:mut ^Cells text
+                         ^:mut ^Cells pgen ^:mut ^Cells pimg
+                         ^:mut ^Cells livals ^:mut ^Cells dfr
+                         ^:mut ^Cells cnm ^:mut ^Cells cno ^:mut ^Cells cx
+                         ^Cells gcx ^Cells ftree ^:mut ^Cells wraps
+                         ^Cells gb ^:mut ^Cells hsum ^I32 making ^I32 from
+                         ^I32 to ^:mut ^Cells only]
+  (comment "Positions [from, to) of the element list: each element's own")
+  (comment "`content` FIRST, although its slot is the third, then `::before`,")
+  (comment "`::after` and the `::marker`. `making` 0 (BG2c) plans the slots --")
+  (comment "the display cells, which wait for the deferred pass, the counter")
+  (comment "names -- and makes no node, and `only` gets a cell a position: 1")
+  (comment "where making them would make a node; 1 makes them, passing over a")
+  (comment "position whose `only` cell is 0 (an element with nothing to make).")
+  (let [^:mut ^I32 p from
+        ^Cells act (new-cells)]
+    (if (== making 0)
+      (cells-drop only 0))
+    (while (< p to)
       (let [^I32 el (cw-el-at cel p)
+            ^I32 before (+ (cells-len act) (cells-len wraps))
             ^:mut ^I32 free 1]
+       (if (and (== making 1) (and (< p (cells-len only)) (== (cells-at only p) 0)))
+        (set p (+ p 1))
+        (do
         (comment "THE DESCENDANTS ARE FREE for a pseudo-element only where")
         (comment "the element's own `content` did not keep them.")
         (if (== (gn-self style index nodes cnames ctext cdt cdx cdb attrs cimg
-                         text pgen pimg dfr cnm cno cx el)
+                         text pgen pimg dfr cnm cno cx el making act)
                 1)
           (set free 0)
           (set free 1))
         (if (== (gn-pseudo pb ib nodes cdt cdx cdb attrs cimg text pgen pimg
-                           dfr cnm cno cx el (pg-before) (ps-before) free wraps)
+                           dfr cnm cno cx el (pg-before) (ps-before) free wraps
+                           making)
                 1)
           (set free 0))
         (gn-pseudo pa ia nodes cdt cdx cdb attrs cimg text pgen pimg dfr cnm cno
-                   cx el (pg-after) (ps-after) free wraps)
+                   cx el (pg-after) (ps-after) free wraps making)
         (gn-marker style index nodes cnames ctext cdt cdx cdb cel pm im t rows
-                   attrs cimg text pgen pimg livals dfr cnm cno cx el gcx ftree)
-        (set p (+ p 1))))
+                   attrs cimg text pgen pimg livals dfr cnm cno cx el gcx ftree
+                   gb hsum making act)
+        (if (== making 0)
+          (if (> (+ (cells-len act) (cells-len wraps)) before)
+            (cells-push only 1)
+            (cells-push only 0)))
+        (set p (+ p 1))))))
+    (return (- to from))))
+
+(defn ^I32 gn-base-names [^Cells style ^Cells nodes ^Cells cel ^Blob t
+                          ^Cells rows ^:mut ^Cells cnm ^:mut ^Cells cno
+                          ^:mut ^Cells quiet]
+  (comment "The counter names a `string-set` or a bookmark label reads, and")
+  (comment "`footnote` where a note is active; `quiet` the `float: footnote`")
+  (comment "elements that are not notes (D1419). Answers whether footnotes")
+  (comment "are active.")
+  (let [^:mut ^I32 n 0
+        ^:mut ^I32 p 0
+        ^:mut ^I32 notes 0]
+    (if (> (cells-len cel) 0)
+      (set n (cw-el-count cel)))
     (if (> n 0)
       (do (gn-string-set-names cel t rows cnm cno)
           (gn-bookmark-names style t rows cnm cno)))
     ;; Implicit GCPM counter exists even when no author pseudo names it.
-    (set p 0)
     (while (< p n)
       (do (if (== (gn-active-footnote nodes t rows (cw-el-at cel p)) 1)
             (let [^Bytes nv (new-bytes) ^Cells nt (new-cells)]
@@ -2364,24 +2961,64 @@
               (gn-name-intern (bytes-blob nv) nt 3 cnm cno)
               (set p n)))
           (set p (+ p 1))))
-    (let [^Cells quiet (new-cells)]
-      (comment "D1419: the `float: footnote` elements that are not notes.")
-      (set p 0)
-      (while (< p n)
-        (do (let [^I32 qe (cw-el-at cel p)]
-              (if (== (ut-footnote t rows qe) 1)
-                (if (== (gn-active-footnote nodes t rows qe) 0)
-                  (do (if (== (cells-len quiet) 0) (cells-fill quiet (node-count nodes) 0))
-                      (cells-set quiet qe 1)))))
-            (set p (+ p 1))))
-      (gn-deferred style index nodes cnames ctext cdt cdx cdb cel pb ib pa ia pm
-                   im attrs cimg text pgen pimg dfr cnm cno gcx notes quiet
-                   ftree))
+    (cells-drop quiet 0)
+    (comment "D1419: the `float: footnote` elements that are not notes.")
     (set p 0)
     (while (< p n)
-      (do (fc-generate nodes attrs text pgen (cw-el-at cel p))
+      (do (let [^I32 qe (cw-el-at cel p)]
+            (if (== (ut-footnote t rows qe) 1)
+              (if (== (gn-active-footnote nodes t rows qe) 0)
+                (do (if (== (cells-len quiet) 0) (cells-fill quiet (node-count nodes) 0))
+                    (cells-set quiet qe 1)))))
           (set p (+ p 1))))
     (return notes)))
+
+(defn ^I32 gn-fc-range [^:mut ^Cells nodes ^Cells attrs ^:mut ^Cells text
+                        ^:mut ^Cells pgen ^Cells cel ^I32 from ^I32 to]
+  (comment "Each form control's value as its own content, positions [from,")
+  (comment "to) of the element list.")
+  (let [^:mut ^I32 p from]
+    (while (< p to)
+      (do (fc-generate nodes attrs text pgen (cw-el-at cel p))
+          (set p (+ p 1))))
+    (return (- to from))))
+
+(defn ^I32 gn-base [^Cells style ^Cells index ^:mut ^Cells nodes
+                              ^Cells cnames ^Cells ctext ^Bytes cdt
+                              ^Cells cdx ^Cells cdb ^Cells cel ^Cells pb
+                              ^Cells pa ^Cells pm ^Blob t ^Cells rows
+                              ^Cells attrs ^Cells cimg ^:mut ^Cells text
+                              ^:mut ^Cells pgen ^:mut ^Cells pimg
+                              ^:mut ^Cells gcx ^:mut ^Cells wraps]
+  (comment "The `pgen` arena (`Generated`), every element's slots in")
+  (comment "document order (`gn-base-walk`), then the deferred slots in tree")
+  (comment "order (`gn-deferred`) and the form values. `pb`, `pa` and `pm` are")
+  (comment "the three pseudo-elements' arenas (`cw-pseudo`). `gcx` gets the")
+  (comment "resolved counters (empty where the document names none). Answers")
+  (comment "whether footnotes are active.")
+  (let [^Cells ib (new-cells)
+        ^Cells ia (new-cells)
+        ^Cells im (new-cells)
+        ^Cells livals (new-cells)
+        ^Cells dfr (new-cells)
+        ^Cells cnm (new-cells)
+        ^Cells cno (new-cells)
+        ^Cells cx (new-cells)
+        ^Cells ftree (new-cells)
+        ^Cells quiet (new-cells)
+        ^Cells none (new-cells)
+        ^Cells hsum (new-cells)
+        ^I32 n (gn-base-init nodes cdt cdx cel pb pa pm attrs text pgen pimg gcx
+                             ib ia im ftree)]
+    (gn-base-walk style index nodes cnames ctext cdt cdx cdb cel pb ib pa ia pm
+                  im t rows attrs cimg text pgen pimg livals dfr cnm cno cx gcx
+                  ftree wraps none hsum 1 0 n (new-cells))
+    (let [^I32 notes (gn-base-names style nodes cel t rows cnm cno quiet)]
+      (gn-deferred style index nodes cnames ctext cdt cdx cdb cel pb ib pa ia pm
+                   im attrs cimg text pgen pimg dfr cnm cno gcx notes quiet
+                   ftree)
+      (gn-fc-range nodes attrs text pgen cel 0 n)
+      (return notes))))
 
 (defn ^I32 gn-footnote-pseudo [^:mut ^Cells style ^Cells index
                                 ^:mut ^Cells nodes ^Cells cnames ^Cells ctext
@@ -2475,16 +3112,31 @@
 ;; its declarations as its own -- the same shape as the footnote pseudos --
 ;; and its content's nodes are the wrapper's children; `pg-wrappers` names it
 ;; for the box tree. `-1` (`contents`) keeps its meaning and keeps no wrapper.
+(defn ^I32 gn-wrap-of [^Cells wx ^Cells gb ^I32 k ^Cells pgen ^I32 el
+                       ^I32 which]
+  (comment "The wrapper this call of `gn-wrap` gave element `el`'s `::before`")
+  (comment "(`which` 0) or `::after` (1), or -1: from its table, or -- with")
+  (comment "host blocks (D1683), block `k`'s call, where a table a node a call")
+  (comment "would cost the blocks times the nodes -- from `pgen`, which the call")
+  (comment "wrote it to, for an element of the block.")
+  (if (== (gb-count gb) 0)
+    (return (cells-at wx el)))
+  (if (!= (gb-of gb el) k)
+    (return -1))
+  (return (pg-wrapper pgen el which)))
+
 (defn ^I32 gn-wrap [^:mut ^Cells style ^:mut ^Cells index ^:mut ^Cells nodes
-                    ^Cells text ^Cells pb ^Cells pa ^:mut ^Cells pgen ^Cells wraps]
+                    ^Cells text ^Cells pb ^Cells pa ^:mut ^Cells pgen ^Cells wraps
+                    ^Cells gb ^I32 k]
   (if (== (cells-len wraps) 0) (return 0))
   (let [^I32 count (node-count nodes)
         ^Cells wb (new-cells)
         ^Cells wa (new-cells)
         ^:mut ^I32 i 0
         ^:mut ^I32 made 0]
-    (while (< i count)
-      (do (cells-push wb -1) (cells-push wa -1) (set i (+ i 1))))
+    (if (== (gb-count gb) 0)
+      (while (< i count)
+        (do (cells-push wb -1) (cells-push wa -1) (set i (+ i 1)))))
     (set i 0)
     (while (< i (cells-len wraps))
       (do (let [^I32 el (cells-at wraps i)
@@ -2504,7 +3156,8 @@
                       (do (node-put nodes c (nf-parent) w)
                           (node-put nodes w (nf-last) c)
                           (set c (node-at nodes c (nf-next)))))
-                    (if (== slot (pg-before)) (cells-set wb el w) (cells-set wa el w))
+                    (if (== (gb-count gb) 0)
+                      (if (== slot (pg-before)) (cells-set wb el w) (cells-set wa el w)))
                     (set made (+ made 1)))))))
           (set i (+ i 3))))
     (if (== made 0) (return 0))
@@ -2514,7 +3167,7 @@
       (while (< r (sv-count pb))
         (do (let [^I32 el (sv-at pb r (vf-el))]
               (if (and (>= el 0) (< el count))
-                (let [^I32 w (cells-at wb el)]
+                (let [^I32 w (gn-wrap-of wb gb k pgen el 0)]
                   (if (>= w 0)
                     (let [^:mut ^I32 f 0]
                       (while (< f (sv-stride))
@@ -2526,7 +3179,7 @@
       (while (< r2 (sv-count pa))
         (do (let [^I32 el (sv-at pa r2 (vf-el))]
               (if (and (>= el 0) (< el count))
-                (let [^I32 w (cells-at wa el)]
+                (let [^I32 w (gn-wrap-of wa gb k pgen el 1)]
                   (if (>= w 0)
                     (let [^:mut ^I32 f 0]
                       (while (< f (sv-stride))
@@ -2534,7 +3187,7 @@
                               (cells-push style (sv-at pa r2 f)))
                             (set f (+ f 1)))))))))
             (set r2 (+ r2 1)))))
-    (sv-index style index)
+    (sv-index-more style index)
     (return made)))
 
 ;; ------------------------------------------------------ ::first-letter
@@ -2684,9 +3337,10 @@
 
 (defn ^I32 gn-first-letters [^:mut ^Cells style ^:mut ^Cells index
                              ^:mut ^Cells nodes ^:mut ^Cells text ^Blob t
-                             ^Cells rows ^Cells pfl ^:mut ^Cells pgen]
-  (comment "Every `::first-letter` in the document (see above). Answers how")
-  (comment "many it made.")
+                             ^Cells rows ^Cells pfl ^:mut ^Cells pgen
+                             ^Cells gb ^I32 k]
+  (comment "Every `::first-letter` in the document (see above) -- with")
+  (comment "host blocks, block `k`'s. Answers how many it made.")
   (if (== (sv-count pfl) 0) (return 0))
   (let [^I32 count (node-count nodes)
         ^:mut ^I32 made 0
@@ -2694,7 +3348,8 @@
         ^:mut ^I32 last -1]
     (while (< r (sv-count pfl))
       (do (let [^I32 el (sv-at pfl r (vf-el))]
-            (if (and (!= el last) (and (>= el 0) (< el count)))
+            (if (and (and (!= el last) (and (>= el 0) (< el count)))
+                     (== (gb-in gb el k) 1))
               (do (set last el)
                   (comment "A BLOCK CONTAINER'S, not an inline's: `display`")
                   (comment "blank or `inline` or an atomic inline has none, nor a")
@@ -2743,7 +3398,7 @@
                                           (set q (+ q 1)))))
                                   (set made (+ made 1)))))))))))))
           (set r (+ r 1))))
-    (if (> made 0) (sv-index style index))
+    (if (> made 0) (sv-index-more style index))
     (return made)))
 
 ;; ::first-line (P8.9 CD15, css-pseudo-4 2.1, 2.5): the inline-level content
@@ -2913,10 +3568,12 @@
 
 (defn ^I32 gn-first-lines [^:mut ^Cells style ^:mut ^Cells index
                            ^:mut ^Cells nodes ^:mut ^Cells text ^Blob t
-                           ^Cells rows ^Cells pfl ^:mut ^Cells pgen]
+                           ^Cells rows ^Cells pfl ^:mut ^Cells pgen
+                           ^Cells gb ^I32 k]
   (comment "Every `::first-line` in the document (see above): a block")
   (comment "container's (not `display` inline or an atomic inline), as")
-  (comment "`gn-first-letters` asks. Answers how many twins it made.")
+  (comment "`gn-first-letters` asks -- with host blocks, block `k`'s. Answers")
+  (comment "how many twins it made.")
   (if (== (sv-count pfl) 0) (return 0))
   (let [^I32 count (node-count nodes)
         ^Cells made (new-cells)
@@ -2925,7 +3582,8 @@
     (cells-push made 0)
     (while (< r (sv-count pfl))
       (do (let [^I32 el (sv-at pfl r (vf-el))]
-            (if (and (!= el last) (and (>= el 0) (< el count)))
+            (if (and (and (!= el last) (and (>= el 0) (< el count)))
+                     (== (gb-in gb el k) 1))
               (do (set last el)
                   (comment "AND NOT A FLEX OR GRID CONTAINER (P8.9 CD31; css-flexbox-1")
                   (comment "4: the pseudo-elements do not apply to one; css-grid-1 5):")
@@ -2951,7 +3609,7 @@
                                  (< (sv-find style index aw (prop-position) 0 1) 0))
                           (gn-fln-walk style index nodes text t rows pfl pgen el box aw 0 made))))))))
           (set r (+ r 1))))
-    (if (> (cells-at made 0) 0) (sv-index style index))
+    (if (> (cells-at made 0) 0) (sv-index-more style index))
     (return (cells-at made 0))))
 
 ;; A ::marker's TEXT IS ITS PSEUDO-ELEMENT'S, STYLED. css-lists-3 3.1 and
@@ -2979,9 +3637,9 @@
 
 (defn ^I32 gn-marker-wrap [^:mut ^Cells style ^:mut ^Cells index
                            ^:mut ^Cells nodes ^:mut ^Cells text ^Cells pm
-                           ^Cells pgen]
-  (comment "Every list item's `::marker` wrapper (see above). Answers how")
-  (comment "many it made.")
+                           ^Cells pgen ^Cells gb ^I32 k]
+  (comment "Every list item's `::marker` wrapper (see above) -- with host")
+  (comment "blocks, block `k`'s. Answers how many it made.")
   (if (== (sv-count pm) 0) (return 0))
   (let [^I32 count (node-count nodes)
         ^Cells want (new-cells)
@@ -2999,7 +3657,7 @@
           (set i (+ i 1))))
     (set i 0)
     (while (< i count)
-      (do (if (== (cells-at want i) 0)
+      (do (if (and (== (cells-at want i) 0) (== (gb-in gb i k) 1))
             (let [^I32 at (+ (+ (* i (pg-stride)) (* (pg-marker) (pg-size))) 2)]
               (if (< at (cells-len pgen))
                 (let [^I32 first (- (cells-at pgen at) 1)]
@@ -3027,7 +3685,67 @@
                             (cells-push style (sv-at pm i f)))
                           (set f (+ f 1)))))))))
           (set i (+ i 1))))
-    (sv-index style index)
+    (sv-index-more style index)
+    (return made)))
+
+(defn ^I32 gn-marker-wrap-block [^:mut ^Cells style ^:mut ^Cells index
+                                 ^:mut ^Cells nodes ^:mut ^Cells text ^Cells pm
+                                 ^Cells pgen ^Cells gb ^I32 k ^:mut ^Cells mw]
+  (comment "`gn-marker-wrap` for host block `k` (D1683): the same wrappers for")
+  (comment "the block's list items, the items found from the `::marker` rows")
+  (comment "rather than by a walk over every node, `mw` the per-node table")
+  (comment "kept across the blocks (every cell -1 between calls). Answers how")
+  (comment "many it made.")
+  (if (== (sv-count pm) 0) (return 0))
+  (let [^I32 n (cells-len mw)
+        ^Cells items (new-cells)
+        ^Cells wraps (new-cells)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 made 0]
+    (while (< i (sv-count pm))
+      (do (let [^I32 el (sv-at pm i (vf-el))]
+            (if (and (>= el 0) (< el n))
+              (if (and (== (gb-of gb el) k)
+                       (== (gn-marker-allows (sv-at pm i (vf-prop))) 1))
+                (if (== (cells-at mw el) -1)
+                  (do (cells-set mw el 0)
+                      (cells-push items el))))))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len items))
+      (let [^I32 el (cells-at items i)
+            ^I32 at (+ (+ (* el (pg-stride)) (* (pg-marker) (pg-size))) 2)]
+        (if (< at (cells-len pgen))
+          (let [^I32 first (- (cells-at pgen at) 1)]
+            (if (>= first 0)
+              (let [^I32 w (gn-new-wrapper nodes text wraps el (pg-marker))
+                    ^:mut ^I32 c first]
+                (cells-set mw el (+ w 1))
+                (while (>= c 0)
+                  (do (if (== (node-at nodes c (nf-kind)) (nk-text))
+                        (node-put nodes c (nf-parent) w))
+                      (set c (node-at nodes c (nf-next)))))
+                (set made (+ made 1))))))
+        (set i (+ i 1))))
+    (if (> made 0)
+      (do (set i 0)
+          (while (< i (sv-count pm))
+            (do (let [^I32 el (sv-at pm i (vf-el))]
+                  (if (and (>= el 0) (< el n))
+                    (if (> (cells-at mw el) 0)
+                      (if (== (gn-marker-allows (sv-at pm i (vf-prop))) 1)
+                        (let [^I32 w (- (cells-at mw el) 1)
+                              ^:mut ^I32 f 0]
+                          (while (< f (sv-stride))
+                            (do (if (== f (vf-el)) (cells-push style w)
+                                  (cells-push style (sv-at pm i f)))
+                                (set f (+ f 1)))))))))
+                (set i (+ i 1))))
+          (sv-index-more style index)))
+    (set i 0)
+    (while (< i (cells-len items))
+      (do (cells-set mw (cells-at items i) -1)
+          (set i (+ i 1))))
     (return made)))
 
 ;; D1452: `::placeholder` (css-pseudo-4 4.3). An empty text control with a
@@ -3042,13 +3760,15 @@
                             ^:mut ^Cells nodes ^:mut ^Cells text
                             ^:mut ^Cells pgen ^Cells attrs ^Cells cel
                             ^Cells cmt ^Cells cdr ^Cells cdx ^Cells cdb
-                            ^Cells cpp ^Cells cor ^Cells cwm]
+                            ^Cells cpp ^Cells cor ^Cells cwm ^I32 from
+                            ^I32 to]
+  (comment "Positions [from, to) of the element list.")
   (let [^Cells chars (new-cells)
         ^Cells pp (new-cells)
         ^Cells unused (new-cells)
         ^:mut ^I32 made 0
-        ^:mut ^I32 i 0]
-    (while (< i (cw-el-count cel))
+        ^:mut ^I32 i from]
+    (while (< i to)
       (do (let [^I32 el (cw-el-at cel i)
                 ^I32 tag (node-at nodes el (nf-tag))]
             (if (or (== tag (tag-input)) (== tag (tag-textarea)))
@@ -3090,8 +3810,118 @@
                       (set made (+ made 1))))))))
           (set i (+ i 1))))
     (if (> made 0)
-      (sv-index style index))
+      (sv-index-more style index))
     (return made)))
+
+(defn ^I32 gn-blocks [^:mut ^Cells gb ^Cells nodes ^Cells cel ^I32 mark
+                      ^I32 check]
+  (comment "BG2c (D1683): the host blocks of the element list (`cw-begin-at`")
+  (comment "with the node mark, D1679): each host whose shadow root is at or")
+  (comment "above `mark` and that no other such host holds -- its shadow tree")
+  (comment "and its light children, walked whole, its block -- in the list's")
+  (comment "order, into `gb` (the section on host blocks). Answers how many;")
+  (comment "0, and `gb` empty, with none or with a list whose blocks are not")
+  (comment "back to back after every outer element.")
+  (cells-drop gb 0)
+  (let [^I32 nn (node-count nodes)
+        ^I32 n (cw-el-count cel)
+        ^Cells blk (new-cells)
+        ^Cells hosts (new-cells)
+        ^Cells stack (new-cells)
+        ^:mut ^I32 p 0]
+    (if (>= mark nn)
+      (return 0))
+    (cells-fill blk nn 0)
+    (while (< p n)
+      (let [^I32 el (cw-el-at cel p)
+            ^I32 sh (node-at nodes el (nf-shadow))]
+        (if (and (== (cells-at blk el) 0) (and (>= sh 0) (>= sh mark)))
+          (let [^I32 k (+ (cells-len hosts) 1)]
+            (cells-push hosts el)
+            (cells-drop stack 0)
+            (cells-push stack sh)
+            (let [^:mut ^I32 c (first-child nodes el)]
+              (while (>= c 0)
+                (do (cells-push stack c)
+                    (set c (node-at nodes c (nf-next))))))
+            (while (> (cells-len stack) 0)
+              (let [^I32 top (- (cells-len stack) 1)
+                    ^I32 node (cells-at stack top)]
+                (cells-drop stack top)
+                (cells-set blk node k)
+                (if (== (node-at nodes node (nf-kind)) (nk-element))
+                  (let [^I32 sh2 (node-at nodes node (nf-shadow))]
+                    (if (>= sh2 0)
+                      (cells-push stack sh2))))
+                (let [^:mut ^I32 c2 (first-child nodes node)]
+                  (while (>= c2 0)
+                    (do (cells-push stack c2)
+                        (set c2 (node-at nodes c2 (nf-next))))))))))
+        (set p (+ p 1))))
+    (if (== (cells-len hosts) 0)
+      (return 0))
+    (comment "THE BLOCKS BACK TO BACK, in host order, after the outer ones.")
+    (let [^:mut ^I32 prev 0
+          ^:mut ^I32 q 0]
+      (while (< q n)
+        (let [^I32 b (cells-at blk (cw-el-at cel q))]
+          (if (< b prev)
+            (return 0))
+          (set prev b)
+          (set q (+ q 1)))))
+    (cells-push gb (cells-len hosts))
+    (cells-push gb check)
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len hosts))
+        (do (cells-push gb (cells-at hosts i))
+            (set i (+ i 1))))
+      (set i 0)
+      (while (< i nn)
+        (do (cells-push gb (cells-at blk i))
+            (set i (+ i 1)))))
+    (return (cells-len hosts))))
+
+(defn ^I32 gn-footnotes-range [^:mut ^Cells style ^Cells index
+                               ^:mut ^Cells nodes ^Cells cnames ^Cells ctext
+                               ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells cel
+                               ^Cells cmt ^Cells cdr ^Cells cpp ^Cells cor
+                               ^Cells cwm ^Blob t ^Cells rows ^Cells attrs
+                               ^Cells cimg ^:mut ^Cells text ^:mut ^Cells pgen
+                               ^:mut ^Cells pimg ^Cells gcx ^I32 paged
+                               ^I32 from ^I32 to]
+  (comment "Each active note's `::footnote-call` and `::footnote-marker`,")
+  (comment "positions [from, to) of the element list. Answers how many notes.")
+  (let [^Cells call (new-cells)
+        ^Cells marker (new-cells)
+        ^:mut ^I32 notes 0
+        ^:mut ^I32 i from]
+    (while (< i to)
+      (do (let [^I32 el (cw-el-at cel i)]
+            (if (== (gn-active-footnote nodes t rows el) 1)
+              (do (comment "ONLY A NOTE'S OWN ROWS (B21, D1398): every element")
+                  (comment "matches the sheet's `::footnote-call`, so `cw-pseudo`")
+                  (comment "cascaded both pseudo-elements for every element and")
+                  (comment "each note then scanned all of them for its own.")
+                  (comment "D1653 (B21 ST29): AND THE ARENAS HOLD THIS NOTE'S")
+                  (comment "ROWS ALONE. Every reader of them asks for `el`")
+                  (comment "(`su-pseudo-resolve`'s `sv-find`, `cv-specified`, the")
+                  (comment "copy into `style` below), so the rows of the notes")
+                  (comment "before it answered nothing but were scanned per note:")
+                  (comment "notes x rows. `el`'s rows keep their order, so every")
+                  (comment "lookup finds the row it found before.")
+                  (cells-drop call 0)
+                  (cells-drop marker 0)
+                  (cw-pseudo-at cel cmt cdr cdx cdb cpp cor cwm call (ps-footnote-call) i)
+                  (cw-pseudo-at cel cmt cdr cdx cdb cpp cor cwm marker (ps-footnote-marker) i)
+                  (gn-footnote-pseudo style index nodes cnames ctext cdt cdx cdb
+                                      call attrs cimg text pgen pimg gcx el
+                                      (pg-footnote-call) (ps-footnote-call) (cw-doc-el cel) paged)
+                  (gn-footnote-pseudo style index nodes cnames ctext cdt cdx cdb
+                                      marker attrs cimg text pgen pimg gcx el
+                                      (pg-footnote-marker) (ps-footnote-marker) (cw-doc-el cel) paged)
+                  (set notes (+ notes 1)))))
+          (set i (+ i 1))))
+    (return notes)))
 
 (defn ^:pub ^I32 gn-generate [^:mut ^Cells style ^:mut ^Cells index
                               ^:mut ^Cells nodes ^Cells cnames ^Cells ctext
@@ -3101,61 +3931,182 @@
                               ^Cells cimg ^:mut ^Cells text ^:mut ^Cells pgen
                               ^:mut ^Cells pimg ^:mut ^Cells gcx ^Cells cpg]
   (let [^Cells pb (new-cells) ^Cells pa (new-cells) ^Cells pm (new-cells)
-        ^:mut ^I32 i 0 ^:mut ^I32 notes 0 ^:mut ^I32 paged 0]
+        ^I32 nel (cw-el-count cel)
+        ^:mut ^I32 notes 0 ^:mut ^I32 paged 0]
     (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pb (ps-before))
     (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pa (ps-after))
     (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pm (ps-marker))
     ;; gn-base already checked for active notes while preparing counters.
     ;; Ordinary documents do not need a second source scan or pseudo arenas.
     (let [^Cells wraps (new-cells)
+          ^Cells none (new-cells)
           ^I32 any-notes (gn-base style index nodes cnames ctext cdt cdx cdb cel pb pa pm
                                   t rows attrs cimg text pgen pimg gcx wraps)]
-      (gn-wrap style index nodes text pb pa pgen wraps)
-      (gn-marker-wrap style index nodes text pm pgen)
+      (gn-wrap style index nodes text pb pa pgen wraps none 0)
+      (gn-marker-wrap style index nodes text pm pgen none 0)
       (gn-placeholders style index nodes text pgen attrs cel cmt cdr cdx cdb cpp
-                       cor cwm)
+                       cor cwm 0 nel)
       (comment "AND EACH ::first-letter (D1260), once the wrappers are made.")
       (let [^Cells pfl (new-cells)]
         (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pfl (ps-first-letter))
-        (gn-first-letters style index nodes text t rows pfl pgen))
+        (gn-first-letters style index nodes text t rows pfl pgen none 0))
       (comment "AND EACH ::first-line's twins (P8.9 CD15), around the letters.")
       (let [^Cells pfn (new-cells)]
         (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pfn (ps-first-line))
-        (gn-first-lines style index nodes text t rows pfn pgen))
+        (gn-first-lines style index nodes text t rows pfn pgen none 0))
       (if (== any-notes 0)
         (return (cw-el-count cel))))
     (set paged (gn-footnote-paged cpg cdx cdb cdt))
-    (let [^Cells call (new-cells) ^Cells marker (new-cells)]
-      (while (< i (cw-el-count cel))
-        (do (let [^I32 el (cw-el-at cel i)]
-              (if (== (gn-active-footnote nodes t rows el) 1)
-                (do (comment "ONLY A NOTE'S OWN ROWS (B21, D1398): every element")
-                    (comment "matches the sheet's `::footnote-call`, so `cw-pseudo`")
-                    (comment "cascaded both pseudo-elements for every element and")
-                    (comment "each note then scanned all of them for its own.")
-                    (comment "D1653 (B21 ST29): AND THE ARENAS HOLD THIS NOTE'S")
-                    (comment "ROWS ALONE. Every reader of them asks for `el`")
-                    (comment "(`su-pseudo-resolve`'s `sv-find`, `cv-specified`, the")
-                    (comment "copy into `style` below), so the rows of the notes")
-                    (comment "before it answered nothing but were scanned per note:")
-                    (comment "notes x rows. `el`'s rows keep their order, so every")
-                    (comment "lookup finds the row it found before.")
-                    (cells-drop call 0)
-                    (cells-drop marker 0)
-                    (cw-pseudo-at cel cmt cdr cdx cdb cpp cor cwm call (ps-footnote-call) i)
-                    (cw-pseudo-at cel cmt cdr cdx cdb cpp cor cwm marker (ps-footnote-marker) i)
-                    (gn-footnote-pseudo style index nodes cnames ctext cdt cdx cdb
-                                        call attrs cimg text pgen pimg gcx el
-                                        (pg-footnote-call) (ps-footnote-call) (cw-doc-el cel) paged)
-                    (gn-footnote-pseudo style index nodes cnames ctext cdt cdx cdb
-                                        marker attrs cimg text pgen pimg gcx el
-                                        (pg-footnote-marker) (ps-footnote-marker) (cw-doc-el cel) paged)
-                    (set notes (+ notes 1)))))
-            (set i (+ i 1))))
-      (if (> notes 0)
-        (do (sv-index style index)
-            (cells-drop rows 0)))
-      (return (cw-el-count cel)))))
+    (set notes (gn-footnotes-range style index nodes cnames ctext cdt cdx cdb cel
+                                   cmt cdr cpp cor cwm t rows attrs cimg text pgen
+                                   pimg gcx paged 0 nel))
+    (if (> notes 0)
+      (do (sv-index-more style index)
+          (cells-drop rows 0)))
+    (return (cw-el-count cel))))
+
+;; D1683 (BG2c): THE LAZY RENDER'S GENERATED CONTENT, A BLOCK A HOST. With
+;; host blocks (`gn-blocks`), every slot is planned first, for every element
+;; (`gn-base-walk` with `making` 0: which slots wait for the counters and which
+;; counter names they read, interned in the order the eager walk interns
+;; them), the names a `string-set`, a bookmark or a note reads after them,
+;; and the counters resolved with each host's rows summarised; then block by
+;; block -- the outer elements, then each host in the list's order -- every
+;; step the eager walk takes for every element at once: the slots made, the
+;; deferred slots built in tree order (the outer ones reading each host's
+;; quote-depth summary where its rows would be, each host's from the depth it
+;; entered at), the form values, the `::before`/`::after` wrappers, the
+;; marker wrappers, the placeholders, the first letters and lines, the
+;; footnote pseudo-elements. A block's nodes and style rows come after every
+;; block's before it; nothing the eager walk makes is made differently, only
+;; in another order, which nothing reads (`bb bglazy`: lazy == eager).
+
+(defn ^:pub ^I32 gn-generate-at [^:mut ^Cells style ^:mut ^Cells index
+                                 ^:mut ^Cells nodes ^Cells cnames ^Cells ctext
+                                 ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells cel
+                                 ^Cells cmt ^Cells cdr ^Cells cpp ^Cells cor
+                                 ^Cells cwm ^Blob t ^:mut ^Cells rows
+                                 ^Cells attrs ^Cells cimg ^:mut ^Cells text
+                                 ^:mut ^Cells pgen ^:mut ^Cells pimg
+                                 ^:mut ^Cells gcx ^Cells cpg ^I32 mark
+                                 ^I32 check ^:mut ^Cells hsum]
+  (comment "`gn-generate` for the lazy render: `mark` its node mark (the node")
+  (comment "count for none), `hsum` the host summaries (the section on host")
+  (comment "blocks), `check` 1 to compare them with the whole walk's (`bb")
+  (comment "bglazy`). Without a host block, `gn-generate`.")
+  (cells-drop hsum 0)
+  (cells-push hsum 0)
+  (cells-push hsum 0)
+  (let [^Cells gb (new-cells)
+        ^I32 nb (gn-blocks gb nodes cel mark check)]
+    (if (== nb 0)
+      (return (gn-generate style index nodes cnames ctext cdt cdx cdb cel cmt
+                           cdr cpp cor cwm t rows attrs cimg text pgen pimg gcx
+                           cpg)))
+    (let [^Cells pb (new-cells) ^Cells pa (new-cells) ^Cells pm (new-cells)
+          ^Cells ib (new-cells) ^Cells ia (new-cells) ^Cells im (new-cells)
+          ^Cells pfl (new-cells) ^Cells pfn (new-cells)
+          ^Cells livals (new-cells) ^Cells dfr (new-cells)
+          ^Cells cnm (new-cells) ^Cells cno (new-cells)
+          ^Cells cx (new-cells) ^Cells ftree (new-cells)
+          ^Cells quiet (new-cells) ^Cells scratch (new-cells)
+          ^Cells only (new-cells)
+          ^Cells mw (new-cells)
+          ^Cells rk (new-cells) ^Cells erow (new-cells)
+          ^Cells brow (new-cells) ^Cells arow (new-cells)
+          ^Cells flags (new-cells) ^Cells rblk (new-cells)
+          ^Cells dcx (new-cells) ^Cells qt (new-cells)
+          ^Cells qruns (new-cells) ^Cells bfrom (new-cells)
+          ^:mut ^I32 paged 0
+          ^:mut ^I32 made-notes 0]
+      (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pb (ps-before))
+      (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pa (ps-after))
+      (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pm (ps-marker))
+      (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pfl (ps-first-letter))
+      (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pfn (ps-first-line))
+      (cells-fill mw (node-count nodes) -1)
+      (let [^I32 n (gn-base-init nodes cdt cdx cel pb pa pm attrs text pgen pimg
+                                 gcx ib ia im ftree)]
+        (comment "1. EVERY SLOT PLANNED, no node made.")
+        (gn-base-walk style index nodes cnames ctext cdt cdx cdb cel pb ib pa ia
+                      pm im t rows attrs cimg text pgen pimg livals dfr cnm cno
+                      cx gcx ftree scratch gb hsum 0 0 n only)
+        (let [^I32 notes (gn-base-names style nodes cel t rows cnm cno quiet)
+              ^I32 drows (gn-deferred-resolve style index nodes cnames ctext cdt
+                                              cdx cdb cel pb pa pgen dfr cnm cno
+                                              gcx notes quiet ftree rk erow brow
+                                              arow flags rblk gb hsum)]
+          (if (> notes 0)
+            (set paged (gn-footnote-paged cpg cdx cdb cdt)))
+          (gn-deferred-cx dcx cel)
+          (comment "2. THE HOSTS' QUOTE RUNS: each maximal run of one host's")
+          (comment "rows, and what it does to the depth, five cells a run --")
+          (comment "first row, past its last, block, qa, qb -- and its entry.")
+          (if (> drows 0)
+            (let [^:mut ^I32 r 0]
+              (while (< r drows)
+                (let [^I32 rb (cells-at rblk r)]
+                  (if (== rb 0)
+                    (set r (+ r 1))
+                    (let [^:mut ^I32 r1 r]
+                      (cells-drop qt 0)
+                      (cells-push qt 0)
+                      (cells-push qt 0)
+                      (while (and (< r1 drows) (== (cells-at rblk r1) rb))
+                        (do (gn-deferred-row style index nodes cnames ctext cdt
+                                             cdx cdb pb ib pa ia pm im attrs
+                                             cimg text pgen pimg dcx gcx rk erow
+                                             brow arow flags r1 1 qt)
+                            (set r1 (+ r1 1))))
+                      (cells-push qruns r)
+                      (cells-push qruns r1)
+                      (cells-push qruns rb)
+                      (cells-push qruns (cells-at qt 0))
+                      (cells-push qruns (cells-at qt 1))
+                      (cells-push qruns 0)
+                      (set r r1)))))))
+          (comment "3. BLOCK BY BLOCK.")
+          (gn-block-starts bfrom gb cel)
+          (let [^:mut ^I32 k 0]
+            (while (<= k nb)
+              (let [^I32 from (cells-at bfrom k)
+                    ^I32 to (cells-at bfrom (+ k 1))
+                    ^Cells wraps (new-cells)]
+                (cells-drop scratch 0)
+                (gn-base-walk style index nodes cnames ctext cdt cdx cdb cel pb ib
+                              pa ia pm im t rows attrs cimg text pgen pimg livals
+                              scratch cnm cno cx gcx ftree wraps gb hsum 1 from to
+                              only)
+                (if (> drows 0)
+                  (gn-deferred-block style index nodes cnames ctext cdt cdx cdb pb
+                                     ib pa ia pm im attrs cimg text pgen pimg dcx
+                                     gcx rk erow brow arow flags rblk qruns drows
+                                     k gb hsum))
+                (gn-fc-range nodes attrs text pgen cel from to)
+                (gn-wrap style index nodes text pb pa pgen wraps gb k)
+                (gn-marker-wrap-block style index nodes text pm pgen gb k mw)
+                (gn-placeholders style index nodes text pgen attrs cel cmt cdr cdx
+                                 cdb cpp cor cwm from to)
+                (gn-first-letters style index nodes text t rows pfl pgen gb k)
+                (gn-first-lines style index nodes text t rows pfn pgen gb k)
+                (if (> notes 0)
+                  (let [^I32 made (gn-footnotes-range style index nodes cnames
+                                                      ctext cdt cdx cdb cel cmt
+                                                      cdr cpp cor cwm t rows attrs
+                                                      cimg text pgen pimg gcx
+                                                      paged from to)]
+                    (if (> made 0)
+                      (do (sv-index-more style index)
+                          (set made-notes (+ made-notes made))))))
+                (set k (+ k 1)))))
+          (if (and (== check 1) (> drows 0))
+            (gn-check-quotes style index nodes cnames ctext cdt cdx cdb pb ib pa
+                             ia pm im attrs cimg text pgen pimg dcx gcx rk erow
+                             brow arow flags qruns drows hsum))
+          (gn-hsum-quotes hsum qruns)
+          (if (> made-notes 0)
+            (cells-drop rows 0))
+          (return (cw-el-count cel)))))))
 
 ;; Replaced pictures have one numbering shared by painting and embedding.
 ;; Keep the existing box order; append pictures in running subtrees, which

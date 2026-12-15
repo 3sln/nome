@@ -160,6 +160,39 @@ pub fn sv_index(style: &mut crate::port::Cells, mut index: &mut crate::port::Cel
     }
     return 0;
 }
+pub fn sv_index_more(style: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
+    // The chains extended to the rows added since they were built
+    // (D1683: generated content adds rows a host block at a time) --
+    // each new row at its chain's END, so a chain stays in arena order
+    // -- or built again (`sv-index`) when there are none yet or the
+    // arena has outgrown its buckets. Either way every reader's answer
+    // is the one the scan gives, which is all an index is.
+    let n: i32 = sv_count(style);
+    if crate::port::cells_len(index) == 0 {
+        return sv_index(style, index);
+    }
+    let buckets: i32 = crate::port::cells_at(index, 0);
+    let have: i32 = crate::port::cells_len(index) - (buckets + 1);
+    if (buckets < n) || (have > n) {
+        return sv_index(style, index);
+    }
+    let mut r: i32 = have;
+    while r < n {
+        let h: i32 = sv_bucket(sv_at(style, r, vf_el()), sv_at(style, r, vf_prop()), buckets) + 1;
+        crate::port::cells_push(index, -1);
+        if crate::port::cells_at(index, h) < 0 {
+            crate::port::cells_set(index, h, r);
+        } else {
+            let mut at: i32 = crate::port::cells_at(index, h);
+            while crate::port::cells_at(index, (buckets + 1) + at) >= 0 {
+                at = crate::port::cells_at(index, (buckets + 1) + at);
+            }
+            crate::port::cells_set(index, (buckets + 1) + at, r);
+        }
+        r += 1;
+    }
+    return 0;
+}
 pub(crate) fn sv_first(style: &mut crate::port::Cells, index: &mut crate::port::Cells, el: i32, prop: i32) -> i32 {
     // The first candidate row for this key, or -1. With no index that
     // is row nought and every row is a candidate.

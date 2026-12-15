@@ -1683,9 +1683,13 @@ public sealed class Document {
         }
         Used();
         var outp = Nome.Port.NewCells();
-        Nome.Generated.GnGenerate(Style, StyleIndex, Nodes, Cnames, Ctext, cdt,
+        // THE LAZY RENDER'S HOST BLOCKS (BG2c, D1683): with the node mark,
+        // every candidate host's generated content after the outer elements'.
+        int mark = LazyMark >= 0 ? LazyMark : Nome.Dom.NodeCount(Nodes);
+        Nome.Generated.GnGenerateAt(Style, StyleIndex, Nodes, Cnames, Ctext, cdt,
             cw[3], cw[4], cw[0], cw[1], cw[2], cw[5], cw[7], cw[6], utText, utRows,
-            Attrs, CssImageTable(), Text, outp, pimg, gcx, cw[8] ?? Nome.Port.NewCells());
+            Attrs, CssImageTable(), Text, outp, pimg, gcx, cw[8] ?? Nome.Port.NewCells(),
+            mark, 0, Nome.Port.NewCells());
         var keys = Nome.Port.NewCells();
         for (int i=0,n=Nome.Generated.GnImageKeys(Nodes,Text,pimg,keys); i<n; i++) {
             int a=i*Nome.Generated.GnImageKeyStride(), node=Nome.Port.CellsAt(keys,a);

@@ -1327,9 +1327,13 @@ public final class Document {
         }
         used();
         Port.Cells out = Port.newCells();
-        Generated.gnGenerate(style, styleIndex, nodes, cnames, ctext, cdt,
+        // THE LAZY RENDER'S HOST BLOCKS (BG2c, D1683): with the node mark,
+        // every candidate host's generated content after the outer elements'.
+        int mark = lazyMark >= 0 ? lazyMark : Dom.nodeCount(nodes);
+        Generated.gnGenerateAt(style, styleIndex, nodes, cnames, ctext, cdt,
             cw[3], cw[4], cw[0], cw[1], cw[2], cw[5], cw[7], cw[6], utText, utRows,
-            attrs, cssImageTable(), text, out, pimg, gcx, cw[8]==null?Port.newCells():cw[8]);
+            attrs, cssImageTable(), text, out, pimg, gcx, cw[8]==null?Port.newCells():cw[8],
+            mark, 0, Port.newCells());
         Port.Cells keys = Port.newCells();
         for (int i=0,n=Generated.gnImageKeys(nodes,text,pimg,keys); i<n; i++) {
             int a=i*Generated.gnImageKeyStride(), node=Port.cellsAt(keys,a);

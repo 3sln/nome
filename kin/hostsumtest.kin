@@ -1,0 +1,249 @@
+;; BG2c (D1683): a host's summary is what the whole walk sees at its edges.
+;;
+;; `ct-resolve-runs` (kin/counters.kin) resolves a counter over every row
+;; outside the host runs it is given, each run from its ENTRY STATE alone and
+;; the rows after it from its EXIT STATE. The oracle is `ct-resolve` over the
+;; same rows, the whole walk: the laws build trees at random -- parents,
+;; siblings, rows without a box, resets (reversed, with and without a start),
+;; increments, sets, list items -- pick subtrees as runs, and require
+;;
+;;   * the same answer, cell for cell: every row's set (creators and values)
+;;     and every reversed start written back into the rows;
+;;   * the summary to be the whole walk's observation at the run's edges: the
+;;     entry state is the host row's set, the exit state the values the run's
+;;     last row holds for those counters;
+;;   * the fixtures to reach what they are about: runs whose exit differs
+;;     from their entry, and reversed starts counted through a run.
+(ns nome.hostsumtest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set
+                               cells-fill]]
+            [nome.counters :refer [ct-resolve ct-resolve-runs ct-stride
+                                   ct-sum-stride ct-depth ct-nth ct-nth-creator
+                                   ct-parent ct-count]]
+            [kin.lang :refer [defn return let set while if do comment and or
+                              + - * < > <= >= == != quot]]))
+
+(defn ^I32 hs-rand [^:mut ^Cells rng ^I32 below]
+  (comment "The next of a small congruential sequence (no 32-bit overflow on")
+  (comment "any target), reduced below `below`.")
+  (let [^I32 s (cells-at rng 0)
+        ^I32 next (- (+ (* s 75) 74) (* (quot (+ (* s 75) 74) 65537) 65537))]
+    (cells-set rng 0 next)
+    (return (- next (* (quot next below) below)))))
+
+(defn ^I32 hs-tree [^:mut ^Cells tree ^:mut ^Cells rng ^I32 n
+                    ^:mut ^Cells endof]
+  (comment "`n` rows in tree order, at random, and one past each row's last")
+  (comment "descendant in `endof`.")
+  (cells-drop tree 0)
+  (cells-drop endof 0)
+  (let [^Cells stack (new-cells)
+        ^Cells lastkid (new-cells)
+        ^:mut ^I32 lastroot -1
+        ^:mut ^I32 e 0]
+    (cells-fill lastkid n -1)
+    (while (< e n)
+      (let [^:mut ^I32 pops (hs-rand rng 4)
+            ^:mut ^I32 parent -1
+            ^:mut ^I32 prev -1
+            ^:mut ^I32 boxed 1
+            ^:mut ^I32 hr 0
+            ^:mut ^I32 rv 0
+            ^:mut ^I32 hi 0
+            ^:mut ^I32 iv 0
+            ^:mut ^I32 hs 0
+            ^:mut ^I32 sv 0
+            ^:mut ^I32 li 0]
+        (while (and (> pops 0) (> (cells-len stack) 0))
+          (do (cells-drop stack (- (cells-len stack) 1))
+              (set pops (- pops 1))))
+        (if (> (cells-len stack) 0)
+          (set parent (cells-at stack (- (cells-len stack) 1))))
+        (if (>= parent 0)
+          (do (set prev (cells-at lastkid parent))
+              (cells-set lastkid parent e))
+          (do (set prev lastroot)
+              (set lastroot e)))
+        (if (== (hs-rand rng 8) 0)
+          (set boxed 0))
+        (let [^I32 kind (hs-rand rng 7)]
+          (if (== kind 0)
+            (do (set hr 1) (set rv (- (hs-rand rng 6) 1))))
+          (if (== kind 1)
+            (do (set hr 2) (set rv (hs-rand rng 9))))
+          (if (== kind 2)
+            (set hr 3)))
+        (if (== (hs-rand rng 3) 0)
+          (do (set hi 1) (set iv (- (hs-rand rng 5) 1))))
+        (if (== (hs-rand rng 9) 0)
+          (do (set hs 1) (set sv (hs-rand rng 20))))
+        (if (== (hs-rand rng 3) 0)
+          (set li 1))
+        (cells-push tree parent) (cells-push tree prev) (cells-push tree boxed)
+        (cells-push tree hr) (cells-push tree rv)
+        (cells-push tree hi) (cells-push tree iv)
+        (cells-push tree hs) (cells-push tree sv)
+        (cells-push tree li)
+        (cells-push stack e)
+        (set e (+ e 1))))
+    (set e 0)
+    (while (< e n)
+      (do (cells-push endof (+ e 1))
+          (set e (+ e 1))))
+    (set e (- n 1))
+    (while (>= e 0)
+      (let [^I32 p (ct-parent tree e)]
+        (if (>= p 0)
+          (if (> (cells-at endof e) (cells-at endof p))
+            (cells-set endof p (cells-at endof e))))
+        (set e (- e 1))))
+    (return n)))
+
+(defn ^I32 hs-copy [^:mut ^Cells to ^Cells from]
+  (cells-drop to 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len from))
+      (do (cells-push to (cells-at from i))
+          (set i (+ i 1)))))
+  (return (cells-len to)))
+
+(defn ^I32 hs-same [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b))
+    (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i))
+            (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 hs-value-of [^Cells index ^Cells sets ^I32 e ^I32 creator]
+  (comment "The value row `e` holds for `creator`'s counter, or -999.")
+  (let [^I32 d (ct-depth index e)
+        ^:mut ^I32 k 0]
+    (while (< k d)
+      (do (if (== (ct-nth-creator index sets e k) creator)
+            (return (ct-nth index sets e k)))
+          (set k (+ k 1))))
+    (return -999)))
+
+(deftest test-runs-resolve-as-the-whole-walk
+  (let [^Cells rng (new-cells)
+        ^Cells tree (new-cells)
+        ^Cells endof (new-cells)
+        ^Cells t1 (new-cells)
+        ^Cells t2 (new-cells)
+        ^Cells s1 (new-cells)
+        ^Cells i1 (new-cells)
+        ^Cells s2 (new-cells)
+        ^Cells i2 (new-cells)
+        ^Cells runs (new-cells)
+        ^Cells sums (new-cells)
+        ^Cells spairs (new-cells)
+        ^:mut ^I32 trial 0
+        ^:mut ^I32 summarised 0
+        ^:mut ^I32 moved 0
+        ^:mut ^I32 reversed 0]
+    (cells-push rng 7)
+    (while (< trial 400)
+      (let [^I32 n (+ 6 (hs-rand rng 40))
+            ^I32 implicit (hs-rand rng 2)
+            ^:mut ^I32 h 0
+            ^:mut ^I32 lastb 0]
+        (hs-tree tree rng n endof)
+        (comment "Runs: subtrees, apart, picked at random.")
+        (cells-drop runs 0)
+        (while (< h n)
+          (do (if (and (>= h lastb) (> (cells-at endof h) (+ h 1)))
+                (if (< (hs-rand rng 4) 2)
+                  (do (cells-push runs (+ h 1))
+                      (cells-push runs (cells-at endof h))
+                      (set lastb (cells-at endof h)))))
+              (set h (+ h 1))))
+        (hs-copy t1 tree)
+        (hs-copy t2 tree)
+        (ct-resolve t1 implicit s1 i1)
+        (let [^I32 got (ct-resolve-runs t2 implicit runs s2 i2 sums spairs)]
+          (assert-eq got (quot (cells-len runs) 2) "every subtree is a run")
+          (set summarised (+ summarised got))
+          (assert-eq (hs-same s1 s2) 1 "every row's set is the whole walk's")
+          (assert-eq (hs-same i1 i2) 1 "and its index")
+          (assert-eq (hs-same t1 t2) 1 "and every reversed start written back")
+          (comment "The summary is the whole walk's observation at the edges.")
+          (let [^:mut ^I32 k 0]
+            (while (< k got)
+              (let [^I32 s (* k (ct-sum-stride))
+                    ^I32 a (cells-at sums s)
+                    ^I32 b (cells-at sums (+ s 1))
+                    ^I32 en (cells-at sums (+ s 2))
+                    ^I32 sp (cells-at sums (+ s 3))
+                    ^:mut ^I32 c 0]
+                (assert-eq en (ct-depth i1 (- a 1)) "the entry is the host row's set")
+                (while (< c en)
+                  (let [^I32 cr (cells-at spairs (+ sp (* c 3)))
+                        ^I32 entry (cells-at spairs (+ sp (+ (* c 3) 1)))
+                        ^I32 exit (cells-at spairs (+ sp (+ (* c 3) 2)))]
+                    (assert-eq cr (ct-nth-creator i1 s1 (- a 1) c) "its creators")
+                    (assert-eq entry (ct-nth i1 s1 (- a 1) c) "its values")
+                    (assert-eq exit (hs-value-of i1 s1 (- b 1) cr)
+                               "the exit is what the run's last row holds")
+                    (if (!= exit entry)
+                      (set moved (+ moved 1)))
+                    (set c (+ c 1))))
+                (set k (+ k 1)))))
+          (comment "A reversed start outside every run, counted through one.")
+          (let [^:mut ^I32 r 0]
+            (while (< r n)
+              (do (if (== (cells-at tree (+ (* r (ct-stride)) 3)) 3)
+                    (let [^:mut ^I32 k2 0
+                          ^:mut ^I32 inside 0]
+                      (while (< k2 (quot (cells-len runs) 2))
+                        (do (if (and (>= r (cells-at runs (* k2 2)))
+                                     (< r (cells-at runs (+ (* k2 2) 1))))
+                              (set inside 1))
+                            (set k2 (+ k2 1))))
+                      (set k2 0)
+                      (while (< k2 (quot (cells-len runs) 2))
+                        (do (if (and (== inside 0)
+                                     (and (< r (cells-at runs (* k2 2)))
+                                          (< (cells-at runs (* k2 2)) (cells-at endof r))))
+                              (set reversed (+ reversed 1)))
+                            (set k2 (+ k2 1))))))
+                  (set r (+ r 1))))))
+        (set trial (+ trial 1))))
+    (assert-that (> summarised 200) "the trials summarise runs")
+    (assert-that (> moved 100) "and runs that move the counters they can see")
+    (assert-that (> reversed 20) "and reversed starts that count through a run")))
+
+(deftest test-no-runs-is-the-whole-walk
+  (let [^Cells rng (new-cells)
+        ^Cells tree (new-cells)
+        ^Cells endof (new-cells)
+        ^Cells t1 (new-cells)
+        ^Cells s1 (new-cells)
+        ^Cells i1 (new-cells)
+        ^Cells s2 (new-cells)
+        ^Cells i2 (new-cells)
+        ^Cells sums (new-cells)
+        ^Cells spairs (new-cells)
+        ^Cells bad (new-cells)]
+    (cells-push rng 11)
+    (hs-tree tree rng 30 endof)
+    (hs-copy t1 tree)
+    (ct-resolve t1 1 s1 i1)
+    (comment "A subtree, then a span overlapping it and an empty one:")
+    (comment "neither of the last two is a run, and the answer is the whole")
+    (comment "walk's.")
+    (let [^:mut ^I32 h 0]
+      (while (and (< h 30) (<= (cells-at endof h) (+ h 1)))
+        (set h (+ h 1)))
+      (assert-that (< h 30) "the tree has a row with children")
+      (cells-push bad (+ h 1)) (cells-push bad (cells-at endof h))
+      (cells-push bad (+ h 2)) (cells-push bad (+ (cells-at endof h) 1))
+      (cells-push bad 29) (cells-push bad 29))
+    (assert-eq (ct-resolve-runs tree 1 bad s2 i2 sums spairs) 1
+               "only the first of three is a run")
+    (assert-eq (hs-same s1 s2) 1 "the sets are the whole walk's")
+    (assert-eq (hs-same i1 i2) 1 "and the index")))

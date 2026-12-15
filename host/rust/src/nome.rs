@@ -4502,12 +4502,17 @@ impl Document {
         let mut pgen = port::Cells::new();
         let mut pimg = port::Cells::new();
         {
+            // THE LAZY RENDER'S HOST BLOCKS (BG2c, D1683): with the node mark,
+            // every candidate host's generated content after the outer
+            // elements', block by block; the eager form passes the node count.
+            let mark = if self.lazy_mark >= 0 { self.lazy_mark } else { dom::node_count(&mut self.nodes) };
+            let mut hsum = port::Cells::new();
             let [cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, cpg, _, _] = &mut self.cw;
-            generated::gn_generate(&mut self.style, &mut self.style_index,
+            generated::gn_generate_at(&mut self.style, &mut self.style_index,
                 &mut self.nodes, &mut self.cnames, &mut self.ctext, &mut self.cdt,
                 cdx, cdb, cel, cmt, cdr, cpp, cor, cwm, &self.ut_text, &mut self.ut_rows,
                 &mut self.attrs, &mut cimg, &mut self.text, &mut pgen, &mut pimg,
-                &mut self.gcx, cpg);
+                &mut self.gcx, cpg, mark, 0, &mut hsum);
         }
         let mut keys = port::Cells::new();
         for i in 0..generated::gn_image_keys(&mut self.nodes, &mut self.text, &mut pimg, &mut keys) {

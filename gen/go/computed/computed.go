@@ -189,6 +189,40 @@ func SvIndex(style *port.Cells, index *port.Cells) int32 {
 	return 0
 }
 
+func SvIndexMore(style *port.Cells, index *port.Cells) int32 {
+	// The chains extended to the rows added since they were built
+	// (D1683: generated content adds rows a host block at a time) --
+	// each new row at its chain's END, so a chain stays in arena order
+	// -- or built again (`sv-index`) when there are none yet or the
+	// arena has outgrown its buckets. Either way every reader's answer
+	// is the one the scan gives, which is all an index is.
+	var n int32 = SvCount(style)
+	if port.CellsLen(index) == 0 {
+		return SvIndex(style, index)
+	}
+	var buckets int32 = port.CellsAt(index, 0)
+	var have int32 = port.CellsLen(index) - (buckets + 1)
+	if (buckets < n) || (have > n) {
+		return SvIndex(style, index)
+	}
+	var r int32 = have
+	for r < n {
+		var h int32 = svBucket(SvAt(style, r, VfEl()), SvAt(style, r, VfProp()), buckets) + 1
+		port.CellsPush(index, -1)
+		if port.CellsAt(index, h) < 0 {
+			port.CellsSet(index, h, r)
+		} else {
+			var at int32 = port.CellsAt(index, h)
+			for port.CellsAt(index, (buckets+1)+at) >= 0 {
+				at = port.CellsAt(index, (buckets+1)+at)
+			}
+			port.CellsSet(index, (buckets+1)+at, r)
+		}
+		r += 1
+	}
+	return 0
+}
+
 func svFirst(style *port.Cells, index *port.Cells, el int32, prop int32) int32 {
 	indexV := index.V
 	// The first candidate row for this key, or -1. With no index that

@@ -138,6 +138,103 @@ internal static class Counters {
         }
         return found;
     }
+    internal static int CtRow(Port.Cells tree, int @implicit, Port.Cells sets, Port.Cells index, int e, int fromEx, Port.Cells ex) {
+        // Element `e`'s counter set, the four steps below, appended to
+        // `sets` and its (start, count) to `index`. Its VALUES (step 3) come
+        // from the row before in tree order -- or, `from-ex` 1, from `ex`,
+        // (creator, value) pairs: the exit state of the host run that row
+        // ends (BG2c, D1683, `ct-resolve-runs`).
+        int start = Port.CellsLen(sets) / 2;
+        int p = CtParent(tree, e);
+        if (p >= 0) {
+            int ps = Port.CellsAt(index, p * 2);
+            int pn = Port.CellsAt(index, (p * 2) + 1);
+            int k = 0;
+            while (k < pn) {
+                Port.CellsPush(sets, Port.CellsAt(sets, (ps + k) * 2));
+                Port.CellsPush(sets, Port.CellsAt(sets, ((ps + k) * 2) + 1));
+                k += 1;
+            }
+        }
+        int s = CtPrevSibling(tree, e);
+        int have = (Port.CellsLen(sets) / 2) - start;
+        if (s >= 0) {
+            if (have == 0) {
+                int ss = Port.CellsAt(index, s * 2);
+                int sn = Port.CellsAt(index, (s * 2) + 1);
+                if (sn > 0) {
+                    Port.CellsPush(sets, Port.CellsAt(sets, ss * 2));
+                    Port.CellsPush(sets, Port.CellsAt(sets, (ss * 2) + 1));
+                }
+            }
+        }
+        if (fromEx == 1) {
+            int mine = (Port.CellsLen(sets) / 2) - start;
+            int xn = Port.CellsLen(ex) / 2;
+            int i = 0;
+            while (i < mine) {
+                int creator = Port.CellsAt(sets, (start + i) * 2);
+                int j = 0;
+                while (j < xn) {
+                    if (Port.CellsAt(ex, j * 2) == creator) {
+                        Port.CellsSet(sets, ((start + i) * 2) + 1, Port.CellsAt(ex, (j * 2) + 1));
+                    }
+                    j += 1;
+                }
+                i += 1;
+            }
+        } else if (e > 0) {
+            int vs = Port.CellsAt(index, (e - 1) * 2);
+            int vn = Port.CellsAt(index, ((e - 1) * 2) + 1);
+            int mine = (Port.CellsLen(sets) / 2) - start;
+            int i = 0;
+            while (i < mine) {
+                int creator = Port.CellsAt(sets, (start + i) * 2);
+                int j = 0;
+                while (j < vn) {
+                    if (Port.CellsAt(sets, (vs + j) * 2) == creator) {
+                        Port.CellsSet(sets, ((start + i) * 2) + 1, Port.CellsAt(sets, ((vs + j) * 2) + 1));
+                    }
+                    j += 1;
+                }
+                i += 1;
+            }
+        }
+        if (CtBoxed(tree, e) == 1) {
+            if (CtHasReset(tree, e) >= 1) {
+                int mine = (Port.CellsLen(sets) / 2) - start;
+                if (mine > 0) {
+                    int last = start + (mine - 1);
+                    if (CtIsAncestorSibling(tree, Port.CellsAt(sets, last * 2), e) == 1) {
+                        Port.CellsDrop(sets, last * 2);
+                    }
+                }
+                Port.CellsPush(sets, e);
+                Port.CellsPush(sets, CtReset(tree, e));
+            }
+            int before = (Port.CellsLen(sets) / 2) - start;
+            if (before == 0) {
+                if ((CtDoesIncrement(tree, e, @implicit) + CtHasSet(tree, e)) > 0) {
+                    Port.CellsPush(sets, e);
+                    Port.CellsPush(sets, 0);
+                }
+            }
+            int after = (Port.CellsLen(sets) / 2) - start;
+            if (after > 0) {
+                int last = start + (after - 1);
+                if (CtDoesIncrement(tree, e, @implicit) == 1) {
+                    int by = CtStep(tree, e, @implicit, Port.CellsAt(sets, last * 2));
+                    Port.CellsSet(sets, (last * 2) + 1, Port.CellsAt(sets, (last * 2) + 1) + by);
+                }
+                if (CtHasSet(tree, e) == 1) {
+                    Port.CellsSet(sets, (last * 2) + 1, CtSetTo(tree, e));
+                }
+            }
+        }
+        Port.CellsPush(index, start);
+        Port.CellsPush(index, (Port.CellsLen(sets) / 2) - start);
+        return start;
+    }
     internal static int CtResolveOnce(Port.Cells tree, int @implicit, Port.Cells sets, Port.Cells index) {
         // Every element's counters set, in tree order.
         // 
@@ -147,87 +244,53 @@ internal static class Counters {
         // else. A caller with a real box tree walks it once to lay the
         // elements out flat, which it has to do anyway to paint them.
         int n = CtCount(tree);
+        Port.Cells none = Port.NewCells();
         int e = 0;
         Port.CellsDrop(sets, 0);
         Port.CellsDrop(index, 0);
         while (e < n) {
-            int start = Port.CellsLen(sets) / 2;
-            int p = CtParent(tree, e);
-            if (p >= 0) {
-                int ps = Port.CellsAt(index, p * 2);
-                int pn = Port.CellsAt(index, (p * 2) + 1);
-                int k = 0;
-                while (k < pn) {
-                    Port.CellsPush(sets, Port.CellsAt(sets, (ps + k) * 2));
-                    Port.CellsPush(sets, Port.CellsAt(sets, ((ps + k) * 2) + 1));
-                    k += 1;
-                }
-            }
-            int s = CtPrevSibling(tree, e);
-            int have = (Port.CellsLen(sets) / 2) - start;
-            if (s >= 0) {
-                if (have == 0) {
-                    int ss = Port.CellsAt(index, s * 2);
-                    int sn = Port.CellsAt(index, (s * 2) + 1);
-                    if (sn > 0) {
-                        Port.CellsPush(sets, Port.CellsAt(sets, ss * 2));
-                        Port.CellsPush(sets, Port.CellsAt(sets, (ss * 2) + 1));
-                    }
-                }
-            }
-            if (e > 0) {
-                int vs = Port.CellsAt(index, (e - 1) * 2);
-                int vn = Port.CellsAt(index, ((e - 1) * 2) + 1);
-                int mine = (Port.CellsLen(sets) / 2) - start;
-                int i = 0;
-                while (i < mine) {
-                    int creator = Port.CellsAt(sets, (start + i) * 2);
-                    int j = 0;
-                    while (j < vn) {
-                        if (Port.CellsAt(sets, (vs + j) * 2) == creator) {
-                            Port.CellsSet(sets, ((start + i) * 2) + 1, Port.CellsAt(sets, ((vs + j) * 2) + 1));
-                        }
-                        j += 1;
-                    }
-                    i += 1;
-                }
-            }
-            if (CtBoxed(tree, e) == 1) {
-                if (CtHasReset(tree, e) >= 1) {
-                    int mine = (Port.CellsLen(sets) / 2) - start;
-                    if (mine > 0) {
-                        int last = start + (mine - 1);
-                        if (CtIsAncestorSibling(tree, Port.CellsAt(sets, last * 2), e) == 1) {
-                            Port.CellsDrop(sets, last * 2);
-                        }
-                    }
-                    Port.CellsPush(sets, e);
-                    Port.CellsPush(sets, CtReset(tree, e));
-                }
-                int before = (Port.CellsLen(sets) / 2) - start;
-                if (before == 0) {
-                    if ((CtDoesIncrement(tree, e, @implicit) + CtHasSet(tree, e)) > 0) {
-                        Port.CellsPush(sets, e);
-                        Port.CellsPush(sets, 0);
-                    }
-                }
-                int after = (Port.CellsLen(sets) / 2) - start;
-                if (after > 0) {
-                    int last = start + (after - 1);
-                    if (CtDoesIncrement(tree, e, @implicit) == 1) {
-                        int by = CtStep(tree, e, @implicit, Port.CellsAt(sets, last * 2));
-                        Port.CellsSet(sets, (last * 2) + 1, Port.CellsAt(sets, (last * 2) + 1) + by);
-                    }
-                    if (CtHasSet(tree, e) == 1) {
-                        Port.CellsSet(sets, (last * 2) + 1, CtSetTo(tree, e));
-                    }
-                }
-            }
-            Port.CellsPush(index, start);
-            Port.CellsPush(index, (Port.CellsLen(sets) / 2) - start);
+            CtRow(tree, @implicit, sets, index, e, 0, none);
             e += 1;
         }
         return 0;
+    }
+    internal static int CtFoldRow(Port.Cells tree, int @implicit, Port.Cells sets, Port.Cells index, int c, int e, Port.Cells acc) {
+        // One element's part in the start of the reversed counter `c`
+        // made (`ct-reversed-start`): `acc` holds the sum of the negated
+        // steps so far, the last non-zero one, whether a `counter-set` has
+        // ended the count and that set's value. Answers 1 when it has.
+        if (CtBoxed(tree, e) == 1) {
+            int d = CtDepth(index, e);
+            if (d > 0) {
+                if (CtNthCreator(index, sets, e, d - 1) == c) {
+                    int inc = CtDoesIncrement(tree, e, @implicit);
+                    int setsIt = CtHasSet(tree, e);
+                    if ((inc + setsIt) > 0) {
+                        int neg = 0 - (inc * CtStep(tree, e, @implicit, c));
+                        if (neg != 0) {
+                            Port.CellsSet(acc, 1, neg);
+                        }
+                        if (setsIt == 1) {
+                            Port.CellsSet(acc, 2, 1);
+                            Port.CellsSet(acc, 3, CtSetTo(tree, e));
+                            return 1;
+                        } else {
+                            Port.CellsSet(acc, 0, Port.CellsAt(acc, 0) + neg);
+                        }
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+    internal static int CtFoldTotal(Port.Cells acc) {
+        // The start `acc` adds up to: the sum, the set that ended it, and
+        // the last non-zero step.
+        int num = Port.CellsAt(acc, 0);
+        if (Port.CellsAt(acc, 2) == 1) {
+            num += Port.CellsAt(acc, 3);
+        }
+        return num + Port.CellsAt(acc, 1);
     }
     internal static int CtReversedStart(Port.Cells tree, int @implicit, Port.Cells sets, Port.Cells index, int c) {
         // The starting value of the reversed counter element `c`
@@ -237,34 +300,17 @@ internal static class Counters {
         // exactly when, after its own properties, its innermost list-item
         // counter is the one `c` made.
         int n = CtCount(tree);
-        int num = 0;
-        int lastNz = 0;
+        Port.Cells acc = Port.NewCells();
         int e = c;
+        Port.CellsFill(acc, 4, 0);
         while (e < n) {
-            if (CtBoxed(tree, e) == 1) {
-                int d = CtDepth(index, e);
-                if (d > 0) {
-                    if (CtNthCreator(index, sets, e, d - 1) == c) {
-                        int inc = CtDoesIncrement(tree, e, @implicit);
-                        int setsIt = CtHasSet(tree, e);
-                        if ((inc + setsIt) > 0) {
-                            int neg = 0 - (inc * CtStep(tree, e, @implicit, c));
-                            if (neg != 0) {
-                                lastNz = neg;
-                            }
-                            if (setsIt == 1) {
-                                num += CtSetTo(tree, e);
-                                e = n;
-                            } else {
-                                num += neg;
-                            }
-                        }
-                    }
-                }
+            if (CtFoldRow(tree, @implicit, sets, index, c, e, acc) == 1) {
+                e = n;
+            } else {
+                e += 1;
             }
-            e += 1;
         }
-        return num + lastNz;
+        return CtFoldTotal(acc);
     }
     public static int CtResolve(Port.Cells tree, int @implicit, Port.Cells sets, Port.Cells index) {
         // Every element's counter set, css-lists-3 §4.4. A reversed
@@ -482,6 +528,313 @@ internal static class Counters {
         acc = (acc * 37) + (CtPgCount(tree) + 1);
         acc = (acc * 37) + (CtPgStride() + 1);
         return acc;
+    }
+    public static int CtSumStride() {
+        return 8;
+    }
+    internal static int CtRunOf(Port.Cells rr, int r) {
+        if ((r < 0) || (r >= Port.CellsLen(rr))) {
+            return -1;
+        }
+        return Port.CellsAt(rr, r);
+    }
+    public static int CtRunsValid(Port.Cells tree, Port.Cells runs, Port.Cells good) {
+        // `runs` (a, b pairs) kept in `good` where each is a run as the
+        // section says: in order, apart, its host row outside every run,
+        // nothing outside reading a row inside and nothing inside reading
+        // a row outside but h. Answers how many.
+        Port.CellsDrop(good, 0);
+        int n = CtCount(tree);
+        int nr = Port.CellsLen(runs) / 2;
+        Port.Cells rr = Port.NewCells();
+        Port.Cells bad = Port.NewCells();
+        int k = 0;
+        int last = 0;
+        Port.CellsFill(rr, n, -1);
+        Port.CellsFill(bad, nr, 0);
+        while (k < nr) {
+            int a = Port.CellsAt(runs, k * 2);
+            int b = Port.CellsAt(runs, (k * 2) + 1);
+            if (((a < 1) || (b > n)) || ((b <= a) || (a <= last))) {
+                Port.CellsSet(bad, k, 1);
+            } else {
+                int r = a;
+                last = b;
+                while (r < b) {
+                    Port.CellsSet(rr, r, k);
+                    r += 1;
+                }
+            }
+            k += 1;
+        }
+        int r2 = 0;
+        while (r2 < n) {
+            int own = CtRunOf(rr, r2);
+            int p = CtParent(tree, r2);
+            int q = CtPrevSibling(tree, r2);
+            int pr = CtRunOf(rr, p);
+            int qr = CtRunOf(rr, q);
+            if ((pr >= 0) && (pr != own)) {
+                Port.CellsSet(bad, pr, 1);
+            }
+            if ((qr >= 0) && (qr != own)) {
+                Port.CellsSet(bad, qr, 1);
+            }
+            if (own >= 0) {
+                int h = Port.CellsAt(runs, own * 2) - 1;
+                if ((p >= 0) && ((pr != own) && (p != h))) {
+                    Port.CellsSet(bad, own, 1);
+                }
+                if ((q >= 0) && (qr != own)) {
+                    Port.CellsSet(bad, own, 1);
+                }
+            }
+            r2 += 1;
+        }
+        k = 0;
+        while (k < nr) {
+            if (Port.CellsAt(bad, k) == 0) {
+                Port.CellsPush(good, Port.CellsAt(runs, k * 2));
+                Port.CellsPush(good, Port.CellsAt(runs, (k * 2) + 1));
+            }
+            k += 1;
+        }
+        return Port.CellsLen(good) / 2;
+    }
+    internal static int CtRunLocal(Port.Cells tree, int @implicit, int a, int b, Port.Cells sets, Port.Cells index, Port.Cells sums, Port.Cells spairs) {
+        // Run [a, b) resolved from its entry state -- row a - 1's set,
+        // already in `sets` -- as a tree of its own (the section above),
+        // its rows' sets appended to `sets`/`index` with their creators
+        // named as the whole tree names them, its summary to `sums` and
+        // `spairs`, and the starts of the reversed counters it made written
+        // back into `tree`, as `ct-resolve` writes them. Answers E.
+        int h = a - 1;
+        int hs = Port.CellsAt(index, h * 2);
+        int en = Port.CellsAt(index, (h * 2) + 1);
+        int m = b - a;
+        Port.Cells lt = Port.NewCells();
+        Port.Cells ls = Port.NewCells();
+        Port.Cells li = Port.NewCells();
+        Port.Cells cre = Port.NewCells();
+        int i = 0;
+        while (i < en) {
+            int c = Port.CellsAt(sets, (hs + i) * 2);
+            int v = Port.CellsAt(sets, ((hs + i) * 2) + 1);
+            int hr = 1;
+            if (CtHasReset(tree, c) >= 2) {
+                hr = 2;
+            }
+            Port.CellsPush(cre, c);
+            CtPush(lt, i - 1, -1, 1, hr, v, 0, 0, 0, 0, 0);
+            i += 1;
+        }
+        int r = a;
+        while (r < b) {
+            int p = CtParent(tree, r);
+            int q = CtPrevSibling(tree, r);
+            int lp = -1;
+            int lq = -1;
+            int f = 2;
+            if (p == h) {
+                lp = en - 1;
+            }
+            if (p >= a) {
+                lp = en + (p - a);
+            }
+            if (q >= a) {
+                lq = en + (q - a);
+            }
+            Port.CellsPush(lt, lp);
+            Port.CellsPush(lt, lq);
+            while (f < CtStride()) {
+                Port.CellsPush(lt, Port.CellsAt(tree, (r * CtStride()) + f));
+                f += 1;
+            }
+            r += 1;
+        }
+        CtResolve(lt, @implicit, ls, li);
+        int r2 = a;
+        while (r2 < b) {
+            int lr = en + (r2 - a);
+            Port.CellsSet(tree, (r2 * CtStride()) + 3, Port.CellsAt(lt, (lr * CtStride()) + 3));
+            Port.CellsSet(tree, (r2 * CtStride()) + 4, Port.CellsAt(lt, (lr * CtStride()) + 4));
+            r2 += 1;
+        }
+        int j = 0;
+        while (j < m) {
+            int lrow = en + j;
+            int l0 = Port.CellsAt(li, lrow * 2);
+            int lc = Port.CellsAt(li, (lrow * 2) + 1);
+            int gs = Port.CellsLen(sets) / 2;
+            int x = 0;
+            while (x < lc) {
+                int lcr = Port.CellsAt(ls, (l0 + x) * 2);
+                int lv = Port.CellsAt(ls, ((l0 + x) * 2) + 1);
+                int g = a + (lcr - en);
+                if (lcr < en) {
+                    g = Port.CellsAt(cre, lcr);
+                }
+                Port.CellsPush(sets, g);
+                Port.CellsPush(sets, lv);
+                x += 1;
+            }
+            Port.CellsPush(index, gs);
+            Port.CellsPush(index, lc);
+            j += 1;
+        }
+        // THE SUMMARY: h's counters, their entry and exit values, and the
+        // fold for the innermost.
+        int last = en + (m - 1);
+        int l1 = Port.CellsAt(li, last * 2);
+        int ln = Port.CellsAt(li, (last * 2) + 1);
+        Port.Cells acc = Port.NewCells();
+        int c2 = 0;
+        Port.CellsPush(sums, a);
+        Port.CellsPush(sums, b);
+        Port.CellsPush(sums, en);
+        Port.CellsPush(sums, Port.CellsLen(spairs));
+        while (c2 < en) {
+            int entry = Port.CellsAt(lt, (c2 * CtStride()) + 4);
+            int exit = entry;
+            int y = 0;
+            while (y < ln) {
+                if (Port.CellsAt(ls, (l1 + y) * 2) == c2) {
+                    exit = Port.CellsAt(ls, ((l1 + y) * 2) + 1);
+                }
+                y += 1;
+            }
+            Port.CellsPush(spairs, Port.CellsAt(cre, c2));
+            Port.CellsPush(spairs, entry);
+            Port.CellsPush(spairs, exit);
+            c2 += 1;
+        }
+        Port.CellsFill(acc, 4, 0);
+        if (en > 0) {
+            int e = en;
+            while (e < (en + m)) {
+                if (CtFoldRow(lt, @implicit, ls, li, en - 1, e, acc) == 1) {
+                    e = en + m;
+                } else {
+                    e += 1;
+                }
+            }
+        }
+        Port.CellsPush(sums, Port.CellsAt(acc, 0));
+        Port.CellsPush(sums, Port.CellsAt(acc, 1));
+        Port.CellsPush(sums, Port.CellsAt(acc, 2));
+        Port.CellsPush(sums, Port.CellsAt(acc, 3));
+        return en;
+    }
+    internal static int CtRunsOnce(Port.Cells tree, int @implicit, Port.Cells runs, Port.Cells sets, Port.Cells index, Port.Cells sums, Port.Cells spairs) {
+        // `ct-resolve-once` with each run resolved from its entry state
+        // where it starts and the row after it reading its exit state.
+        Port.CellsDrop(sets, 0);
+        Port.CellsDrop(index, 0);
+        Port.CellsDrop(sums, 0);
+        Port.CellsDrop(spairs, 0);
+        int n = CtCount(tree);
+        int nr = Port.CellsLen(runs) / 2;
+        Port.Cells ex = Port.NewCells();
+        int e = 0;
+        int k = 0;
+        int after = -1;
+        while (e < n) {
+            if ((k < nr) && (e == Port.CellsAt(runs, k * 2))) {
+                int b = Port.CellsAt(runs, (k * 2) + 1);
+                int s = k * CtSumStride();
+                CtRunLocal(tree, @implicit, e, b, sets, index, sums, spairs);
+                int en = Port.CellsAt(sums, s + 2);
+                int sp = Port.CellsAt(sums, s + 3);
+                int i = 0;
+                Port.CellsDrop(ex, 0);
+                while (i < en) {
+                    Port.CellsPush(ex, Port.CellsAt(spairs, sp + (i * 3)));
+                    Port.CellsPush(ex, Port.CellsAt(spairs, sp + ((i * 3) + 2)));
+                    i += 1;
+                }
+                after = b;
+                e = b;
+                k += 1;
+            } else {
+                if (e == after) {
+                    CtRow(tree, @implicit, sets, index, e, 1, ex);
+                } else {
+                    CtRow(tree, @implicit, sets, index, e, 0, ex);
+                }
+                e += 1;
+            }
+        }
+        return 0;
+    }
+    internal static int CtReversedStartRuns(Port.Cells tree, int @implicit, Port.Cells sets, Port.Cells index, int c, Port.Cells runs, Port.Cells sums, Port.Cells spairs) {
+        // `ct-reversed-start` for a counter made outside every run: a run
+        // whose host's innermost counter is `c` adds its fold, any other
+        // nothing.
+        int n = CtCount(tree);
+        int nr = Port.CellsLen(runs) / 2;
+        Port.Cells acc = Port.NewCells();
+        int e = c;
+        int k = 0;
+        Port.CellsFill(acc, 4, 0);
+        while ((k < nr) && (Port.CellsAt(runs, k * 2) <= c)) {
+            k += 1;
+        }
+        while (e < n) {
+            if ((k < nr) && (e == Port.CellsAt(runs, k * 2))) {
+                int s = k * CtSumStride();
+                int en = Port.CellsAt(sums, s + 2);
+                e = Port.CellsAt(runs, (k * 2) + 1);
+                if (en > 0) {
+                    if (Port.CellsAt(spairs, Port.CellsAt(sums, s + 3) + ((en - 1) * 3)) == c) {
+                        if (Port.CellsAt(sums, s + 5) != 0) {
+                            Port.CellsSet(acc, 1, Port.CellsAt(sums, s + 5));
+                        }
+                        Port.CellsSet(acc, 0, Port.CellsAt(acc, 0) + Port.CellsAt(sums, s + 4));
+                        if (Port.CellsAt(sums, s + 6) == 1) {
+                            Port.CellsSet(acc, 2, 1);
+                            Port.CellsSet(acc, 3, Port.CellsAt(sums, s + 7));
+                            e = n;
+                        }
+                    }
+                }
+                k += 1;
+            } else if (CtFoldRow(tree, @implicit, sets, index, c, e, acc) == 1) {
+                e = n;
+            } else {
+                e += 1;
+            }
+        }
+        return CtFoldTotal(acc);
+    }
+    public static int CtResolveRuns(Port.Cells tree, int @implicit, Port.Cells runs, Port.Cells sets, Port.Cells index, Port.Cells sums, Port.Cells spairs) {
+        // `ct-resolve`, the host runs `runs` names summarised (above).
+        // Answers how many runs were.
+        Port.Cells good = Port.NewCells();
+        if (CtRunsValid(tree, runs, good) == 0) {
+            Port.CellsDrop(sums, 0);
+            Port.CellsDrop(spairs, 0);
+            CtResolve(tree, @implicit, sets, index);
+            return 0;
+        }
+        CtRunsOnce(tree, @implicit, good, sets, index, sums, spairs);
+        int n = CtCount(tree);
+        int c = 0;
+        int @fixed = 0;
+        // A RUN'S OWN reversed counters were started where it was
+        // resolved; those left are outside every run.
+        while (c < n) {
+            if (CtHasReset(tree, c) == 3) {
+                int v = CtReversedStartRuns(tree, @implicit, sets, index, c, good, sums, spairs);
+                Port.CellsSet(tree, (c * CtStride()) + 4, v);
+                Port.CellsSet(tree, (c * CtStride()) + 3, 2);
+                @fixed = 1;
+            }
+            c += 1;
+        }
+        if (@fixed == 1) {
+            CtRunsOnce(tree, @implicit, good, sets, index, sums, spairs);
+        }
+        return Port.CellsLen(good) / 2;
     }
     internal static int CtIsListItem(byte[] b, Port.Cells toks, int i) {
         if (Port.CellsAt(toks, i + 2) != 9) {

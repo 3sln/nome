@@ -140,6 +140,103 @@ pub(crate) fn ct_is_ancestor_sibling(tree: &mut crate::port::Cells, creator: i32
     }
     return found;
 }
+pub(crate) fn ct_row(tree: &mut crate::port::Cells, implicit: i32, mut sets: &mut crate::port::Cells, mut index: &mut crate::port::Cells, e: i32, from_ex: i32, ex: &mut crate::port::Cells) -> i32 {
+    // Element `e`'s counter set, the four steps below, appended to
+    // `sets` and its (start, count) to `index`. Its VALUES (step 3) come
+    // from the row before in tree order -- or, `from-ex` 1, from `ex`,
+    // (creator, value) pairs: the exit state of the host run that row
+    // ends (BG2c, D1683, `ct-resolve-runs`).
+    let start: i32 = crate::port::cells_len(sets) / 2;
+    let p: i32 = ct_parent(tree, e);
+    if p >= 0 {
+        let ps: i32 = crate::port::cells_at(index, p * 2);
+        let pn: i32 = crate::port::cells_at(index, (p * 2) + 1);
+        let mut k: i32 = 0;
+        while k < pn {
+            crate::port::cells_push(sets, crate::port::cells_at(sets, (ps + k) * 2));
+            crate::port::cells_push(sets, crate::port::cells_at(sets, ((ps + k) * 2) + 1));
+            k += 1;
+        }
+    }
+    let s: i32 = ct_prev_sibling(tree, e);
+    let have: i32 = (crate::port::cells_len(sets) / 2) - start;
+    if s >= 0 {
+        if have == 0 {
+            let ss: i32 = crate::port::cells_at(index, s * 2);
+            let sn: i32 = crate::port::cells_at(index, (s * 2) + 1);
+            if sn > 0 {
+                crate::port::cells_push(sets, crate::port::cells_at(sets, ss * 2));
+                crate::port::cells_push(sets, crate::port::cells_at(sets, (ss * 2) + 1));
+            }
+        }
+    }
+    if from_ex == 1 {
+        let mine: i32 = (crate::port::cells_len(sets) / 2) - start;
+        let xn: i32 = crate::port::cells_len(ex) / 2;
+        let mut i: i32 = 0;
+        while i < mine {
+            let creator: i32 = crate::port::cells_at(sets, (start + i) * 2);
+            let mut j: i32 = 0;
+            while j < xn {
+                if crate::port::cells_at(ex, j * 2) == creator {
+                    crate::port::cells_set(sets, ((start + i) * 2) + 1, crate::port::cells_at(ex, (j * 2) + 1));
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+    } else if e > 0 {
+        let vs: i32 = crate::port::cells_at(index, (e - 1) * 2);
+        let vn: i32 = crate::port::cells_at(index, ((e - 1) * 2) + 1);
+        let mine: i32 = (crate::port::cells_len(sets) / 2) - start;
+        let mut i: i32 = 0;
+        while i < mine {
+            let creator: i32 = crate::port::cells_at(sets, (start + i) * 2);
+            let mut j: i32 = 0;
+            while j < vn {
+                if crate::port::cells_at(sets, (vs + j) * 2) == creator {
+                    crate::port::cells_set(sets, ((start + i) * 2) + 1, crate::port::cells_at(sets, ((vs + j) * 2) + 1));
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+    }
+    if ct_boxed(tree, e) == 1 {
+        if ct_has_reset(tree, e) >= 1 {
+            let mine: i32 = (crate::port::cells_len(sets) / 2) - start;
+            if mine > 0 {
+                let last: i32 = start + (mine - 1);
+                if ct_is_ancestor_sibling(tree, crate::port::cells_at(sets, last * 2), e) == 1 {
+                    crate::port::cells_drop(sets, last * 2);
+                }
+            }
+            crate::port::cells_push(sets, e);
+            crate::port::cells_push(sets, ct_reset(tree, e));
+        }
+        let before: i32 = (crate::port::cells_len(sets) / 2) - start;
+        if before == 0 {
+            if (ct_does_increment(tree, e, implicit) + ct_has_set(tree, e)) > 0 {
+                crate::port::cells_push(sets, e);
+                crate::port::cells_push(sets, 0);
+            }
+        }
+        let after: i32 = (crate::port::cells_len(sets) / 2) - start;
+        if after > 0 {
+            let last: i32 = start + (after - 1);
+            if ct_does_increment(tree, e, implicit) == 1 {
+                let by: i32 = ct_step(tree, e, implicit, crate::port::cells_at(sets, last * 2));
+                crate::port::cells_set(sets, (last * 2) + 1, crate::port::cells_at(sets, (last * 2) + 1) + by);
+            }
+            if ct_has_set(tree, e) == 1 {
+                crate::port::cells_set(sets, (last * 2) + 1, ct_set_to(tree, e));
+            }
+        }
+    }
+    crate::port::cells_push(index, start);
+    crate::port::cells_push(index, (crate::port::cells_len(sets) / 2) - start);
+    return start;
+}
 pub(crate) fn ct_resolve_once(tree: &mut crate::port::Cells, implicit: i32, mut sets: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
     // Every element's counters set, in tree order.
     // 
@@ -149,87 +246,53 @@ pub(crate) fn ct_resolve_once(tree: &mut crate::port::Cells, implicit: i32, mut 
     // else. A caller with a real box tree walks it once to lay the
     // elements out flat, which it has to do anyway to paint them.
     let n: i32 = ct_count(tree);
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut e: i32 = 0;
     crate::port::cells_drop(sets, 0);
     crate::port::cells_drop(index, 0);
     while e < n {
-        let start: i32 = crate::port::cells_len(sets) / 2;
-        let p: i32 = ct_parent(tree, e);
-        if p >= 0 {
-            let ps: i32 = crate::port::cells_at(index, p * 2);
-            let pn: i32 = crate::port::cells_at(index, (p * 2) + 1);
-            let mut k: i32 = 0;
-            while k < pn {
-                crate::port::cells_push(sets, crate::port::cells_at(sets, (ps + k) * 2));
-                crate::port::cells_push(sets, crate::port::cells_at(sets, ((ps + k) * 2) + 1));
-                k += 1;
-            }
-        }
-        let s: i32 = ct_prev_sibling(tree, e);
-        let have: i32 = (crate::port::cells_len(sets) / 2) - start;
-        if s >= 0 {
-            if have == 0 {
-                let ss: i32 = crate::port::cells_at(index, s * 2);
-                let sn: i32 = crate::port::cells_at(index, (s * 2) + 1);
-                if sn > 0 {
-                    crate::port::cells_push(sets, crate::port::cells_at(sets, ss * 2));
-                    crate::port::cells_push(sets, crate::port::cells_at(sets, (ss * 2) + 1));
-                }
-            }
-        }
-        if e > 0 {
-            let vs: i32 = crate::port::cells_at(index, (e - 1) * 2);
-            let vn: i32 = crate::port::cells_at(index, ((e - 1) * 2) + 1);
-            let mine: i32 = (crate::port::cells_len(sets) / 2) - start;
-            let mut i: i32 = 0;
-            while i < mine {
-                let creator: i32 = crate::port::cells_at(sets, (start + i) * 2);
-                let mut j: i32 = 0;
-                while j < vn {
-                    if crate::port::cells_at(sets, (vs + j) * 2) == creator {
-                        crate::port::cells_set(sets, ((start + i) * 2) + 1, crate::port::cells_at(sets, ((vs + j) * 2) + 1));
-                    }
-                    j += 1;
-                }
-                i += 1;
-            }
-        }
-        if ct_boxed(tree, e) == 1 {
-            if ct_has_reset(tree, e) >= 1 {
-                let mine: i32 = (crate::port::cells_len(sets) / 2) - start;
-                if mine > 0 {
-                    let last: i32 = start + (mine - 1);
-                    if ct_is_ancestor_sibling(tree, crate::port::cells_at(sets, last * 2), e) == 1 {
-                        crate::port::cells_drop(sets, last * 2);
-                    }
-                }
-                crate::port::cells_push(sets, e);
-                crate::port::cells_push(sets, ct_reset(tree, e));
-            }
-            let before: i32 = (crate::port::cells_len(sets) / 2) - start;
-            if before == 0 {
-                if (ct_does_increment(tree, e, implicit) + ct_has_set(tree, e)) > 0 {
-                    crate::port::cells_push(sets, e);
-                    crate::port::cells_push(sets, 0);
-                }
-            }
-            let after: i32 = (crate::port::cells_len(sets) / 2) - start;
-            if after > 0 {
-                let last: i32 = start + (after - 1);
-                if ct_does_increment(tree, e, implicit) == 1 {
-                    let by: i32 = ct_step(tree, e, implicit, crate::port::cells_at(sets, last * 2));
-                    crate::port::cells_set(sets, (last * 2) + 1, crate::port::cells_at(sets, (last * 2) + 1) + by);
-                }
-                if ct_has_set(tree, e) == 1 {
-                    crate::port::cells_set(sets, (last * 2) + 1, ct_set_to(tree, e));
-                }
-            }
-        }
-        crate::port::cells_push(index, start);
-        crate::port::cells_push(index, (crate::port::cells_len(sets) / 2) - start);
+        ct_row(tree, implicit, sets, index, e, 0, none);
         e += 1;
     }
     return 0;
+}
+pub(crate) fn ct_fold_row(tree: &mut crate::port::Cells, implicit: i32, sets: &mut crate::port::Cells, index: &mut crate::port::Cells, c: i32, e: i32, mut acc: &mut crate::port::Cells) -> i32 {
+    // One element's part in the start of the reversed counter `c`
+    // made (`ct-reversed-start`): `acc` holds the sum of the negated
+    // steps so far, the last non-zero one, whether a `counter-set` has
+    // ended the count and that set's value. Answers 1 when it has.
+    if ct_boxed(tree, e) == 1 {
+        let d: i32 = ct_depth(index, e);
+        if d > 0 {
+            if ct_nth_creator(index, sets, e, d - 1) == c {
+                let inc: i32 = ct_does_increment(tree, e, implicit);
+                let sets_it: i32 = ct_has_set(tree, e);
+                if (inc + sets_it) > 0 {
+                    let neg: i32 = 0 - (inc * ct_step(tree, e, implicit, c));
+                    if neg != 0 {
+                        crate::port::cells_set(acc, 1, neg);
+                    }
+                    if sets_it == 1 {
+                        crate::port::cells_set(acc, 2, 1);
+                        crate::port::cells_set(acc, 3, ct_set_to(tree, e));
+                        return 1;
+                    } else {
+                        crate::port::cells_set(acc, 0, crate::port::cells_at(acc, 0) + neg);
+                    }
+                }
+            }
+        }
+    }
+    return 0;
+}
+pub(crate) fn ct_fold_total(acc: &mut crate::port::Cells) -> i32 {
+    // The start `acc` adds up to: the sum, the set that ended it, and
+    // the last non-zero step.
+    let mut num: i32 = crate::port::cells_at(acc, 0);
+    if crate::port::cells_at(acc, 2) == 1 {
+        num += crate::port::cells_at(acc, 3);
+    }
+    return num + crate::port::cells_at(acc, 1);
 }
 pub(crate) fn ct_reversed_start(tree: &mut crate::port::Cells, implicit: i32, sets: &mut crate::port::Cells, index: &mut crate::port::Cells, c: i32) -> i32 {
     // The starting value of the reversed counter element `c`
@@ -239,34 +302,17 @@ pub(crate) fn ct_reversed_start(tree: &mut crate::port::Cells, implicit: i32, se
     // exactly when, after its own properties, its innermost list-item
     // counter is the one `c` made.
     let n: i32 = ct_count(tree);
-    let mut num: i32 = 0;
-    let mut last_nz: i32 = 0;
+    let acc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut e: i32 = c;
+    crate::port::cells_fill(acc, 4, 0);
     while e < n {
-        if ct_boxed(tree, e) == 1 {
-            let d: i32 = ct_depth(index, e);
-            if d > 0 {
-                if ct_nth_creator(index, sets, e, d - 1) == c {
-                    let inc: i32 = ct_does_increment(tree, e, implicit);
-                    let sets_it: i32 = ct_has_set(tree, e);
-                    if (inc + sets_it) > 0 {
-                        let neg: i32 = 0 - (inc * ct_step(tree, e, implicit, c));
-                        if neg != 0 {
-                            last_nz = neg;
-                        }
-                        if sets_it == 1 {
-                            num += ct_set_to(tree, e);
-                            e = n;
-                        } else {
-                            num += neg;
-                        }
-                    }
-                }
-            }
+        if ct_fold_row(tree, implicit, sets, index, c, e, acc) == 1 {
+            e = n;
+        } else {
+            e += 1;
         }
-        e += 1;
     }
-    return num + last_nz;
+    return ct_fold_total(acc);
 }
 pub fn ct_resolve(mut tree: &mut crate::port::Cells, implicit: i32, mut sets: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
     // Every element's counter set, css-lists-3 §4.4. A reversed
@@ -484,6 +530,313 @@ pub fn probe(mut tree: &mut crate::port::Cells, mut sets: &mut crate::port::Cell
     acc = (acc * 37) + (ct_pg_count(tree) + 1);
     acc = (acc * 37) + (ct_pg_stride() + 1);
     return acc;
+}
+pub fn ct_sum_stride() -> i32 {
+    return 8;
+}
+pub(crate) fn ct_run_of(rr: &mut crate::port::Cells, r: i32) -> i32 {
+    if (r < 0) || (r >= crate::port::cells_len(rr)) {
+        return -1;
+    }
+    return crate::port::cells_at(rr, r);
+}
+pub fn ct_runs_valid(tree: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut good: &mut crate::port::Cells) -> i32 {
+    // `runs` (a, b pairs) kept in `good` where each is a run as the
+    // section says: in order, apart, its host row outside every run,
+    // nothing outside reading a row inside and nothing inside reading
+    // a row outside but h. Answers how many.
+    crate::port::cells_drop(good, 0);
+    let n: i32 = ct_count(tree);
+    let nr: i32 = crate::port::cells_len(runs) / 2;
+    let rr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    let mut last: i32 = 0;
+    crate::port::cells_fill(rr, n, -1);
+    crate::port::cells_fill(bad, nr, 0);
+    while k < nr {
+        let a: i32 = crate::port::cells_at(runs, k * 2);
+        let b: i32 = crate::port::cells_at(runs, (k * 2) + 1);
+        if ((a < 1) || (b > n)) || ((b <= a) || (a <= last)) {
+            crate::port::cells_set(bad, k, 1);
+        } else {
+            let mut r: i32 = a;
+            last = b;
+            while r < b {
+                crate::port::cells_set(rr, r, k);
+                r += 1;
+            }
+        }
+        k += 1;
+    }
+    let mut r2: i32 = 0;
+    while r2 < n {
+        let own: i32 = ct_run_of(rr, r2);
+        let p: i32 = ct_parent(tree, r2);
+        let q: i32 = ct_prev_sibling(tree, r2);
+        let pr: i32 = ct_run_of(rr, p);
+        let qr: i32 = ct_run_of(rr, q);
+        if (pr >= 0) && (pr != own) {
+            crate::port::cells_set(bad, pr, 1);
+        }
+        if (qr >= 0) && (qr != own) {
+            crate::port::cells_set(bad, qr, 1);
+        }
+        if own >= 0 {
+            let h: i32 = crate::port::cells_at(runs, own * 2) - 1;
+            if (p >= 0) && ((pr != own) && (p != h)) {
+                crate::port::cells_set(bad, own, 1);
+            }
+            if (q >= 0) && (qr != own) {
+                crate::port::cells_set(bad, own, 1);
+            }
+        }
+        r2 += 1;
+    }
+    k = 0;
+    while k < nr {
+        if crate::port::cells_at(bad, k) == 0 {
+            crate::port::cells_push(good, crate::port::cells_at(runs, k * 2));
+            crate::port::cells_push(good, crate::port::cells_at(runs, (k * 2) + 1));
+        }
+        k += 1;
+    }
+    return crate::port::cells_len(good) / 2;
+}
+pub(crate) fn ct_run_local(mut tree: &mut crate::port::Cells, implicit: i32, a: i32, b: i32, mut sets: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut sums: &mut crate::port::Cells, mut spairs: &mut crate::port::Cells) -> i32 {
+    // Run [a, b) resolved from its entry state -- row a - 1's set,
+    // already in `sets` -- as a tree of its own (the section above),
+    // its rows' sets appended to `sets`/`index` with their creators
+    // named as the whole tree names them, its summary to `sums` and
+    // `spairs`, and the starts of the reversed counters it made written
+    // back into `tree`, as `ct-resolve` writes them. Answers E.
+    let h: i32 = a - 1;
+    let hs: i32 = crate::port::cells_at(index, h * 2);
+    let en: i32 = crate::port::cells_at(index, (h * 2) + 1);
+    let m: i32 = b - a;
+    let lt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ls: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let li: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cre: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < en {
+        let c: i32 = crate::port::cells_at(sets, (hs + i) * 2);
+        let v: i32 = crate::port::cells_at(sets, ((hs + i) * 2) + 1);
+        let mut hr: i32 = 1;
+        if ct_has_reset(tree, c) >= 2 {
+            hr = 2;
+        }
+        crate::port::cells_push(cre, c);
+        ct_push(lt, i - 1, -1, 1, hr, v, 0, 0, 0, 0, 0);
+        i += 1;
+    }
+    let mut r: i32 = a;
+    while r < b {
+        let p: i32 = ct_parent(tree, r);
+        let q: i32 = ct_prev_sibling(tree, r);
+        let mut lp: i32 = -1;
+        let mut lq: i32 = -1;
+        let mut f: i32 = 2;
+        if p == h {
+            lp = en - 1;
+        }
+        if p >= a {
+            lp = en + (p - a);
+        }
+        if q >= a {
+            lq = en + (q - a);
+        }
+        crate::port::cells_push(lt, lp);
+        crate::port::cells_push(lt, lq);
+        while f < ct_stride() {
+            crate::port::cells_push(lt, crate::port::cells_at(tree, (r * ct_stride()) + f));
+            f += 1;
+        }
+        r += 1;
+    }
+    ct_resolve(lt, implicit, ls, li);
+    let mut r2: i32 = a;
+    while r2 < b {
+        let lr: i32 = en + (r2 - a);
+        crate::port::cells_set(tree, (r2 * ct_stride()) + 3, crate::port::cells_at(lt, (lr * ct_stride()) + 3));
+        crate::port::cells_set(tree, (r2 * ct_stride()) + 4, crate::port::cells_at(lt, (lr * ct_stride()) + 4));
+        r2 += 1;
+    }
+    let mut j: i32 = 0;
+    while j < m {
+        let lrow: i32 = en + j;
+        let l0: i32 = crate::port::cells_at(li, lrow * 2);
+        let lc: i32 = crate::port::cells_at(li, (lrow * 2) + 1);
+        let gs: i32 = crate::port::cells_len(sets) / 2;
+        let mut x: i32 = 0;
+        while x < lc {
+            let lcr: i32 = crate::port::cells_at(ls, (l0 + x) * 2);
+            let lv: i32 = crate::port::cells_at(ls, ((l0 + x) * 2) + 1);
+            let mut g: i32 = a + (lcr - en);
+            if lcr < en {
+                g = crate::port::cells_at(cre, lcr);
+            }
+            crate::port::cells_push(sets, g);
+            crate::port::cells_push(sets, lv);
+            x += 1;
+        }
+        crate::port::cells_push(index, gs);
+        crate::port::cells_push(index, lc);
+        j += 1;
+    }
+    // THE SUMMARY: h's counters, their entry and exit values, and the
+    // fold for the innermost.
+    let last: i32 = en + (m - 1);
+    let l1: i32 = crate::port::cells_at(li, last * 2);
+    let ln: i32 = crate::port::cells_at(li, (last * 2) + 1);
+    let acc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut c2: i32 = 0;
+    crate::port::cells_push(sums, a);
+    crate::port::cells_push(sums, b);
+    crate::port::cells_push(sums, en);
+    crate::port::cells_push(sums, crate::port::cells_len(spairs));
+    while c2 < en {
+        let entry: i32 = crate::port::cells_at(lt, (c2 * ct_stride()) + 4);
+        let mut exit: i32 = entry;
+        let mut y: i32 = 0;
+        while y < ln {
+            if crate::port::cells_at(ls, (l1 + y) * 2) == c2 {
+                exit = crate::port::cells_at(ls, ((l1 + y) * 2) + 1);
+            }
+            y += 1;
+        }
+        crate::port::cells_push(spairs, crate::port::cells_at(cre, c2));
+        crate::port::cells_push(spairs, entry);
+        crate::port::cells_push(spairs, exit);
+        c2 += 1;
+    }
+    crate::port::cells_fill(acc, 4, 0);
+    if en > 0 {
+        let mut e: i32 = en;
+        while e < (en + m) {
+            if ct_fold_row(lt, implicit, ls, li, en - 1, e, acc) == 1 {
+                e = en + m;
+            } else {
+                e += 1;
+            }
+        }
+    }
+    crate::port::cells_push(sums, crate::port::cells_at(acc, 0));
+    crate::port::cells_push(sums, crate::port::cells_at(acc, 1));
+    crate::port::cells_push(sums, crate::port::cells_at(acc, 2));
+    crate::port::cells_push(sums, crate::port::cells_at(acc, 3));
+    return en;
+}
+pub(crate) fn ct_runs_once(mut tree: &mut crate::port::Cells, implicit: i32, runs: &mut crate::port::Cells, mut sets: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut sums: &mut crate::port::Cells, mut spairs: &mut crate::port::Cells) -> i32 {
+    // `ct-resolve-once` with each run resolved from its entry state
+    // where it starts and the row after it reading its exit state.
+    crate::port::cells_drop(sets, 0);
+    crate::port::cells_drop(index, 0);
+    crate::port::cells_drop(sums, 0);
+    crate::port::cells_drop(spairs, 0);
+    let n: i32 = ct_count(tree);
+    let nr: i32 = crate::port::cells_len(runs) / 2;
+    let ex: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut e: i32 = 0;
+    let mut k: i32 = 0;
+    let mut after: i32 = -1;
+    while e < n {
+        if (k < nr) && (e == crate::port::cells_at(runs, k * 2)) {
+            let b: i32 = crate::port::cells_at(runs, (k * 2) + 1);
+            let s: i32 = k * ct_sum_stride();
+            ct_run_local(tree, implicit, e, b, sets, index, sums, spairs);
+            let en: i32 = crate::port::cells_at(sums, s + 2);
+            let sp: i32 = crate::port::cells_at(sums, s + 3);
+            let mut i: i32 = 0;
+            crate::port::cells_drop(ex, 0);
+            while i < en {
+                crate::port::cells_push(ex, crate::port::cells_at(spairs, sp + (i * 3)));
+                crate::port::cells_push(ex, crate::port::cells_at(spairs, sp + ((i * 3) + 2)));
+                i += 1;
+            }
+            after = b;
+            e = b;
+            k += 1;
+        } else {
+            if e == after {
+                ct_row(tree, implicit, sets, index, e, 1, ex);
+            } else {
+                ct_row(tree, implicit, sets, index, e, 0, ex);
+            }
+            e += 1;
+        }
+    }
+    return 0;
+}
+pub(crate) fn ct_reversed_start_runs(tree: &mut crate::port::Cells, implicit: i32, sets: &mut crate::port::Cells, index: &mut crate::port::Cells, c: i32, runs: &mut crate::port::Cells, sums: &mut crate::port::Cells, spairs: &mut crate::port::Cells) -> i32 {
+    // `ct-reversed-start` for a counter made outside every run: a run
+    // whose host's innermost counter is `c` adds its fold, any other
+    // nothing.
+    let n: i32 = ct_count(tree);
+    let nr: i32 = crate::port::cells_len(runs) / 2;
+    let acc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut e: i32 = c;
+    let mut k: i32 = 0;
+    crate::port::cells_fill(acc, 4, 0);
+    while (k < nr) && (crate::port::cells_at(runs, k * 2) <= c) {
+        k += 1;
+    }
+    while e < n {
+        if (k < nr) && (e == crate::port::cells_at(runs, k * 2)) {
+            let s: i32 = k * ct_sum_stride();
+            let en: i32 = crate::port::cells_at(sums, s + 2);
+            e = crate::port::cells_at(runs, (k * 2) + 1);
+            if en > 0 {
+                if crate::port::cells_at(spairs, crate::port::cells_at(sums, s + 3) + ((en - 1) * 3)) == c {
+                    if crate::port::cells_at(sums, s + 5) != 0 {
+                        crate::port::cells_set(acc, 1, crate::port::cells_at(sums, s + 5));
+                    }
+                    crate::port::cells_set(acc, 0, crate::port::cells_at(acc, 0) + crate::port::cells_at(sums, s + 4));
+                    if crate::port::cells_at(sums, s + 6) == 1 {
+                        crate::port::cells_set(acc, 2, 1);
+                        crate::port::cells_set(acc, 3, crate::port::cells_at(sums, s + 7));
+                        e = n;
+                    }
+                }
+            }
+            k += 1;
+        } else if ct_fold_row(tree, implicit, sets, index, c, e, acc) == 1 {
+            e = n;
+        } else {
+            e += 1;
+        }
+    }
+    return ct_fold_total(acc);
+}
+pub fn ct_resolve_runs(mut tree: &mut crate::port::Cells, implicit: i32, runs: &mut crate::port::Cells, mut sets: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut sums: &mut crate::port::Cells, mut spairs: &mut crate::port::Cells) -> i32 {
+    // `ct-resolve`, the host runs `runs` names summarised (above).
+    // Answers how many runs were.
+    let good: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if ct_runs_valid(tree, runs, good) == 0 {
+        crate::port::cells_drop(sums, 0);
+        crate::port::cells_drop(spairs, 0);
+        ct_resolve(tree, implicit, sets, index);
+        return 0;
+    }
+    ct_runs_once(tree, implicit, good, sets, index, sums, spairs);
+    let n: i32 = ct_count(tree);
+    let mut c: i32 = 0;
+    let mut fixed: i32 = 0;
+    // A RUN'S OWN reversed counters were started where it was
+    // resolved; those left are outside every run.
+    while c < n {
+        if ct_has_reset(tree, c) == 3 {
+            let v: i32 = ct_reversed_start_runs(tree, implicit, sets, index, c, good, sums, spairs);
+            crate::port::cells_set(tree, (c * ct_stride()) + 4, v);
+            crate::port::cells_set(tree, (c * ct_stride()) + 3, 2);
+            fixed = 1;
+        }
+        c += 1;
+    }
+    if fixed == 1 {
+        ct_runs_once(tree, implicit, good, sets, index, sums, spairs);
+    }
+    return crate::port::cells_len(good) / 2;
 }
 pub(crate) fn ct_is_list_item(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     if crate::port::cells_at(toks, i + 2) != 9 {

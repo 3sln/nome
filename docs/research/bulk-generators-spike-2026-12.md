@@ -852,3 +852,101 @@ anonymous blocks and `order` runs) run once after the host loop. (4) The memo:
 the host's tree stays in the node arena (it IS the memo); a cut needs it moved
 out (a spill or a re-parse of the answer). With those, materialising a window is
 `gather` over a slice of the host's children -- the host loop's call, per window.
+
+## 12. BG2c, first part: host summaries for what generation runs across a host (D1683)
+
+**The blocker D1678 found.** `gn-generate` made every element's generated
+content in one pass after the cascade, its counters, quote depth and list
+values running in flat-tree order across hosts, so the outer content after a
+host read the host's rows and a host's generated nodes could not be made after
+the outer ones. A host's generated records can follow the outer ones only if
+what the outer content needs of the host is a SUMMARY of it: its exit state as
+a function of its entry state and its own content.
+
+**What crosses a host, and where.** For the counters (every name: `list-item`,
+`footnote`, the author's), css-lists-3 4.4's three inheritances -- the
+parent's set, the preceding sibling's for a name the parent lacks, the values
+from the element before in tree order -- cross a host's rows (its `::before`,
+its flat descendants, its `::after`: one run right after its own row) at two
+edges only. In: every row inside takes its sets from inside or from the host's
+row, and the first row's values from the host's row -- the run is a function of
+the host row's set, the ENTRY STATE. Out: no row after the run has a parent or
+a sibling inside it; the next row takes its values from the run's last row for
+the counters it has, and those are all the host row's (a counter inside the run
+can replace an inherited one only if a preceding sibling inside made it). So
+the EXIT STATE is the host row's counters with the values the last row holds.
+A reversed counter without a start (4.4.2) counts every element that steps the
+same counter in the same scope: through a run, those whose innermost counter is
+the host row's innermost -- a fold of the sum of the steps, the last non-zero
+one and the `counter-set` that ends the count, which the run gives once. The
+quote depth (css-content-3 2.4.2): what a run of slots does to it is
+`max(d - qa, 0) + qb` for any depth d it enters at -- an opener adds to qb, a
+closer takes from qb, or from the entry (qa) when the run has opened nothing,
+and never goes below nought -- so a host's quote summary is entry-independent
+and read off its slots' `content` without making them.
+
+**What landed.** kin/counters.kin `ct-resolve-runs`: the rows outside every run
+resolved in order (`ct-row`, the old loop body, now also reading its values
+from a run's exit), each run from its entry alone as a tree of its own (one row
+a counter of the host row's set, each nested in the one before and resetting
+it to its value -- reversed where it was -- then the run's rows), its reversed
+starts written back, the rows after it from its summary, the outer reversed
+starts counted through each run by its fold; a run that does not have the shape
+(a row outside reading one inside, or the reverse) is resolved in place.
+kin/generated.kin `gn-generate-at` (the lazy render; `gn-generate`, the eager
+form, unchanged in what it does): the host blocks of the element list
+(`gn-blocks`: each host whose shadow root is above the node mark, the D1679
+blocks), every slot planned for every element first (`gn-base-walk` with
+`making` 0: which slots wait for the counters, the counter names interned in
+the eager walk's order, no node), the names `string-set`, bookmarks and notes
+read, the counters resolved with every host's rows summarised, each host's
+quote runs folded; then block by block, outer first, every step the eager walk
+takes for every element at once -- slots made, deferred slots built in tree
+order (the outer pass moving the depth on by each host's summary where its rows
+would be, each host's runs built from the depth they entered at), form values,
+wrappers, marker wrappers, placeholders, first letters and lines, footnote
+pseudo-elements. A host's own `::before` and `::after` are outer content (made
+with its element, its wrapper made by the outer walk). The summaries are kept
+on the Go document (`hostSums`; `hsum` records: kind, block, rows, entry, exit).
+
+**Checked.** kin/hostsumtest.kin: 400 random trees (rows without a box,
+resets, reversed with and without a start, increments, sets, list items, both
+implicit modes) with random subtrees as runs give `ct-resolve`'s answer cell for
+cell, their summaries the whole walk's sets at the run's edges; the fixtures
+reach runs whose exit moves (over 100) and reversed starts counted through a run
+(over 20). `bb bglazy`: with the gate's check on, `gn-generate-at` compares
+every summary with the whole walk -- every row's counter sets, the entry against
+the host row's set, the exit against the last row's, the quote depth at each
+run's first row (the whole walk's depth, row by row from nought) and after its
+last, and the depth a host's built runs actually leave -- and the Go arm reads
+the owners of every generated node and generated style row off the tree (up its
+parents to a node the document had, or the `pgen` slot naming a detached
+chain's head) and requires the outer ones first and each host's a block, in
+order; a new fixture, `summaries-across-hosts`, crosses hosts with a named
+counter, the list-item counter (a reversed list's start counted through a
+host's items), unbalanced quotes and footnote numbers.
+
+**What a summary does not carry yet.** The sequential state layout and the
+rounds make: `string-set` values and running elements (`mg-pass`, over the
+winner), bookmark and outline entries, the ids links and `target-*` resolve
+against (`ef-bookmarks`, `ef-anchor-index`, every box), the footnote area a
+host's pages use, the run-length (page, count) vector a host gives a round's
+state. Those become summaries when BG2b-4 lays a host out a window at a time
+and BG2c lets a round skip a host whose entry state did not change. A
+`target-counter()` outside a host naming an element inside reads that element's
+counter row, which the resolution still has.
+
+**What it costs.** Rust driver, main 7a33a5d66 against this, interleaved, three
+rounds, instructions retired, every PDF `cmp`-equal: non-shadow documents equal
+(book 24 2.84-2.87 / 2.84 G; financial split 120 pages 20.88-20.93 / 20.87-20.92
+G; ten small documents 0.030-0.065 G each, equal); the 120-page one-host ledger,
+lazy, 36.37-36.42 / 36.38-36.42 G (equal: the planning walk skips, when making,
+every element it found nothing to make for); 400 hosts each with numbered,
+quoted headings, styled markers and first letters, lazy, 9.36-9.38 / 9.50-9.51
+G (+1.5%; the eager form 9.34-9.36 / 9.33-9.35 G). Two costs a host block would
+have multiplied by the blocks were found on that document and removed: the style
+index rebuilt after each phase of each block (`sv-index-more` now extends the
+chains, appending each new row at its chain's end -- the same answers), and the
+marker wrappers' per-node table (`gn-marker-wrap-block` keeps one table across
+the blocks and finds a block's list items from the `::marker` rows); first
+measured at +37% on that document before them.

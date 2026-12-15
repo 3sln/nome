@@ -104,6 +104,11 @@ type Document struct {
 	// host (the host, its box, its insertion point, its first box, how many,
 	// where its child runs start, how many cells).
 	boxMarks *port.Cells
+	// hostSums is the lazy render's host summaries (BG2c, D1683): what
+	// `generated/gn-generate-at` recorded of each host block's counters and
+	// quote depth -- entry and exit state -- headed by what the gate's check
+	// (generatedCheck) compared and how much of it differed.
+	hostSums *port.Cells
 
 	sheets []*Sheet
 	// inline: one per element carrying a `style` attribute, indexed PAST
@@ -1875,6 +1880,12 @@ func (d *Document) BoxTree(e *Engine) int32 {
 	return d.boxRoot
 }
 
+// generatedCheck is 0 in every build but `bb bglazy`'s (D1683, BG2c): a gate
+// overlay sets it to 1, and `gn-generate-at` then compares every host summary
+// it records with the whole walk's counters and quote depth at the host's
+// edges, tallying into hostSums' first two cells.
+var generatedCheck int32
+
 // boxOrderProbe is nil in every build but `bb bglazy`'s (D1667, BG2b-2): a
 // gate overlay sets it to renumber the finished box tree (`boxtree.BtPermute`
 // -- every expanded host's descendant boxes to the end, or a random subtree's)
@@ -2146,9 +2157,19 @@ func (d *Document) Generated(e *Engine) *port.Cells {
 	if cpg == nil {
 		cpg = port.NewCells()
 	}
-	generated.GnGenerate(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext,
+	// THE LAZY RENDER'S HOST BLOCKS (BG2c, D1683): with the node mark, every
+	// candidate host's generated content is made after the outer elements',
+	// block by block, the counters and quote depth crossing each host by its
+	// summary. The eager form passes the node count: no block.
+	mark := dom.NodeCount(d.Nodes)
+	if d.lazyMarks != nil {
+		mark = d.lazyMark
+	}
+	d.hostSums = port.NewCells()
+	generated.GnGenerateAt(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext,
 		d.cdt, d.cw[3], d.cw[4], d.cw[0], d.cw[1], d.cw[2], d.cw[5], d.cw[7], d.cw[6], t, r,
-		d.Attrs, d.cssImageTable(), d.Text, pgen, pimg, gcx, cpg)
+		d.Attrs, d.cssImageTable(), d.Text, pgen, pimg, gcx, cpg, mark,
+		generatedCheck, d.hostSums)
 	keys := port.NewCells()
 	for i, n := int32(0), generated.GnImageKeys(d.Nodes, d.Text, pimg, keys); i < n; i++ {
 		a := i * generated.GnImageKeyStride()

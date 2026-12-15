@@ -138,6 +138,103 @@ final class Counters {
         }
         return found;
     }
+    public static int ctRow(Port.Cells tree, int implicit, Port.Cells sets, Port.Cells index, int e, int fromEx, Port.Cells ex) {
+        // Element `e`'s counter set, the four steps below, appended to
+        // `sets` and its (start, count) to `index`. Its VALUES (step 3) come
+        // from the row before in tree order -- or, `from-ex` 1, from `ex`,
+        // (creator, value) pairs: the exit state of the host run that row
+        // ends (BG2c, D1683, `ct-resolve-runs`).
+        int start = Port.cellsLen(sets) / 2;
+        int p = ctParent(tree, e);
+        if (p >= 0) {
+            int ps = Port.cellsAt(index, p * 2);
+            int pn = Port.cellsAt(index, (p * 2) + 1);
+            int k = 0;
+            while (k < pn) {
+                Port.cellsPush(sets, Port.cellsAt(sets, (ps + k) * 2));
+                Port.cellsPush(sets, Port.cellsAt(sets, ((ps + k) * 2) + 1));
+                k += 1;
+            }
+        }
+        int s = ctPrevSibling(tree, e);
+        int have = (Port.cellsLen(sets) / 2) - start;
+        if (s >= 0) {
+            if (have == 0) {
+                int ss = Port.cellsAt(index, s * 2);
+                int sn = Port.cellsAt(index, (s * 2) + 1);
+                if (sn > 0) {
+                    Port.cellsPush(sets, Port.cellsAt(sets, ss * 2));
+                    Port.cellsPush(sets, Port.cellsAt(sets, (ss * 2) + 1));
+                }
+            }
+        }
+        if (fromEx == 1) {
+            int mine = (Port.cellsLen(sets) / 2) - start;
+            int xn = Port.cellsLen(ex) / 2;
+            int i = 0;
+            while (i < mine) {
+                int creator = Port.cellsAt(sets, (start + i) * 2);
+                int j = 0;
+                while (j < xn) {
+                    if (Port.cellsAt(ex, j * 2) == creator) {
+                        Port.cellsSet(sets, ((start + i) * 2) + 1, Port.cellsAt(ex, (j * 2) + 1));
+                    }
+                    j += 1;
+                }
+                i += 1;
+            }
+        } else if (e > 0) {
+            int vs = Port.cellsAt(index, (e - 1) * 2);
+            int vn = Port.cellsAt(index, ((e - 1) * 2) + 1);
+            int mine = (Port.cellsLen(sets) / 2) - start;
+            int i = 0;
+            while (i < mine) {
+                int creator = Port.cellsAt(sets, (start + i) * 2);
+                int j = 0;
+                while (j < vn) {
+                    if (Port.cellsAt(sets, (vs + j) * 2) == creator) {
+                        Port.cellsSet(sets, ((start + i) * 2) + 1, Port.cellsAt(sets, ((vs + j) * 2) + 1));
+                    }
+                    j += 1;
+                }
+                i += 1;
+            }
+        }
+        if (ctBoxed(tree, e) == 1) {
+            if (ctHasReset(tree, e) >= 1) {
+                int mine = (Port.cellsLen(sets) / 2) - start;
+                if (mine > 0) {
+                    int last = start + (mine - 1);
+                    if (ctIsAncestorSibling(tree, Port.cellsAt(sets, last * 2), e) == 1) {
+                        Port.cellsDrop(sets, last * 2);
+                    }
+                }
+                Port.cellsPush(sets, e);
+                Port.cellsPush(sets, ctReset(tree, e));
+            }
+            int before = (Port.cellsLen(sets) / 2) - start;
+            if (before == 0) {
+                if ((ctDoesIncrement(tree, e, implicit) + ctHasSet(tree, e)) > 0) {
+                    Port.cellsPush(sets, e);
+                    Port.cellsPush(sets, 0);
+                }
+            }
+            int after = (Port.cellsLen(sets) / 2) - start;
+            if (after > 0) {
+                int last = start + (after - 1);
+                if (ctDoesIncrement(tree, e, implicit) == 1) {
+                    int by = ctStep(tree, e, implicit, Port.cellsAt(sets, last * 2));
+                    Port.cellsSet(sets, (last * 2) + 1, Port.cellsAt(sets, (last * 2) + 1) + by);
+                }
+                if (ctHasSet(tree, e) == 1) {
+                    Port.cellsSet(sets, (last * 2) + 1, ctSetTo(tree, e));
+                }
+            }
+        }
+        Port.cellsPush(index, start);
+        Port.cellsPush(index, (Port.cellsLen(sets) / 2) - start);
+        return start;
+    }
     public static int ctResolveOnce(Port.Cells tree, int implicit, Port.Cells sets, Port.Cells index) {
         // Every element's counters set, in tree order.
         // 
@@ -147,87 +244,53 @@ final class Counters {
         // else. A caller with a real box tree walks it once to lay the
         // elements out flat, which it has to do anyway to paint them.
         int n = ctCount(tree);
+        Port.Cells none = Port.newCells();
         int e = 0;
         Port.cellsDrop(sets, 0);
         Port.cellsDrop(index, 0);
         while (e < n) {
-            int start = Port.cellsLen(sets) / 2;
-            int p = ctParent(tree, e);
-            if (p >= 0) {
-                int ps = Port.cellsAt(index, p * 2);
-                int pn = Port.cellsAt(index, (p * 2) + 1);
-                int k = 0;
-                while (k < pn) {
-                    Port.cellsPush(sets, Port.cellsAt(sets, (ps + k) * 2));
-                    Port.cellsPush(sets, Port.cellsAt(sets, ((ps + k) * 2) + 1));
-                    k += 1;
-                }
-            }
-            int s = ctPrevSibling(tree, e);
-            int have = (Port.cellsLen(sets) / 2) - start;
-            if (s >= 0) {
-                if (have == 0) {
-                    int ss = Port.cellsAt(index, s * 2);
-                    int sn = Port.cellsAt(index, (s * 2) + 1);
-                    if (sn > 0) {
-                        Port.cellsPush(sets, Port.cellsAt(sets, ss * 2));
-                        Port.cellsPush(sets, Port.cellsAt(sets, (ss * 2) + 1));
-                    }
-                }
-            }
-            if (e > 0) {
-                int vs = Port.cellsAt(index, (e - 1) * 2);
-                int vn = Port.cellsAt(index, ((e - 1) * 2) + 1);
-                int mine = (Port.cellsLen(sets) / 2) - start;
-                int i = 0;
-                while (i < mine) {
-                    int creator = Port.cellsAt(sets, (start + i) * 2);
-                    int j = 0;
-                    while (j < vn) {
-                        if (Port.cellsAt(sets, (vs + j) * 2) == creator) {
-                            Port.cellsSet(sets, ((start + i) * 2) + 1, Port.cellsAt(sets, ((vs + j) * 2) + 1));
-                        }
-                        j += 1;
-                    }
-                    i += 1;
-                }
-            }
-            if (ctBoxed(tree, e) == 1) {
-                if (ctHasReset(tree, e) >= 1) {
-                    int mine = (Port.cellsLen(sets) / 2) - start;
-                    if (mine > 0) {
-                        int last = start + (mine - 1);
-                        if (ctIsAncestorSibling(tree, Port.cellsAt(sets, last * 2), e) == 1) {
-                            Port.cellsDrop(sets, last * 2);
-                        }
-                    }
-                    Port.cellsPush(sets, e);
-                    Port.cellsPush(sets, ctReset(tree, e));
-                }
-                int before = (Port.cellsLen(sets) / 2) - start;
-                if (before == 0) {
-                    if ((ctDoesIncrement(tree, e, implicit) + ctHasSet(tree, e)) > 0) {
-                        Port.cellsPush(sets, e);
-                        Port.cellsPush(sets, 0);
-                    }
-                }
-                int after = (Port.cellsLen(sets) / 2) - start;
-                if (after > 0) {
-                    int last = start + (after - 1);
-                    if (ctDoesIncrement(tree, e, implicit) == 1) {
-                        int by = ctStep(tree, e, implicit, Port.cellsAt(sets, last * 2));
-                        Port.cellsSet(sets, (last * 2) + 1, Port.cellsAt(sets, (last * 2) + 1) + by);
-                    }
-                    if (ctHasSet(tree, e) == 1) {
-                        Port.cellsSet(sets, (last * 2) + 1, ctSetTo(tree, e));
-                    }
-                }
-            }
-            Port.cellsPush(index, start);
-            Port.cellsPush(index, (Port.cellsLen(sets) / 2) - start);
+            ctRow(tree, implicit, sets, index, e, 0, none);
             e += 1;
         }
         return 0;
+    }
+    public static int ctFoldRow(Port.Cells tree, int implicit, Port.Cells sets, Port.Cells index, int c, int e, Port.Cells acc) {
+        // One element's part in the start of the reversed counter `c`
+        // made (`ct-reversed-start`): `acc` holds the sum of the negated
+        // steps so far, the last non-zero one, whether a `counter-set` has
+        // ended the count and that set's value. Answers 1 when it has.
+        if (ctBoxed(tree, e) == 1) {
+            int d = ctDepth(index, e);
+            if (d > 0) {
+                if (ctNthCreator(index, sets, e, d - 1) == c) {
+                    int inc = ctDoesIncrement(tree, e, implicit);
+                    int setsIt = ctHasSet(tree, e);
+                    if ((inc + setsIt) > 0) {
+                        int neg = 0 - (inc * ctStep(tree, e, implicit, c));
+                        if (neg != 0) {
+                            Port.cellsSet(acc, 1, neg);
+                        }
+                        if (setsIt == 1) {
+                            Port.cellsSet(acc, 2, 1);
+                            Port.cellsSet(acc, 3, ctSetTo(tree, e));
+                            return 1;
+                        } else {
+                            Port.cellsSet(acc, 0, Port.cellsAt(acc, 0) + neg);
+                        }
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+    public static int ctFoldTotal(Port.Cells acc) {
+        // The start `acc` adds up to: the sum, the set that ended it, and
+        // the last non-zero step.
+        int num = Port.cellsAt(acc, 0);
+        if (Port.cellsAt(acc, 2) == 1) {
+            num += Port.cellsAt(acc, 3);
+        }
+        return num + Port.cellsAt(acc, 1);
     }
     public static int ctReversedStart(Port.Cells tree, int implicit, Port.Cells sets, Port.Cells index, int c) {
         // The starting value of the reversed counter element `c`
@@ -237,34 +300,17 @@ final class Counters {
         // exactly when, after its own properties, its innermost list-item
         // counter is the one `c` made.
         int n = ctCount(tree);
-        int num = 0;
-        int lastNz = 0;
+        Port.Cells acc = Port.newCells();
         int e = c;
+        Port.cellsFill(acc, 4, 0);
         while (e < n) {
-            if (ctBoxed(tree, e) == 1) {
-                int d = ctDepth(index, e);
-                if (d > 0) {
-                    if (ctNthCreator(index, sets, e, d - 1) == c) {
-                        int inc = ctDoesIncrement(tree, e, implicit);
-                        int setsIt = ctHasSet(tree, e);
-                        if ((inc + setsIt) > 0) {
-                            int neg = 0 - (inc * ctStep(tree, e, implicit, c));
-                            if (neg != 0) {
-                                lastNz = neg;
-                            }
-                            if (setsIt == 1) {
-                                num += ctSetTo(tree, e);
-                                e = n;
-                            } else {
-                                num += neg;
-                            }
-                        }
-                    }
-                }
+            if (ctFoldRow(tree, implicit, sets, index, c, e, acc) == 1) {
+                e = n;
+            } else {
+                e += 1;
             }
-            e += 1;
         }
-        return num + lastNz;
+        return ctFoldTotal(acc);
     }
     public static int ctResolve(Port.Cells tree, int implicit, Port.Cells sets, Port.Cells index) {
         // Every element's counter set, css-lists-3 §4.4. A reversed
@@ -482,6 +528,313 @@ final class Counters {
         acc = (acc * 37) + (ctPgCount(tree) + 1);
         acc = (acc * 37) + (ctPgStride() + 1);
         return acc;
+    }
+    public static int ctSumStride() {
+        return 8;
+    }
+    public static int ctRunOf(Port.Cells rr, int r) {
+        if ((r < 0) || (r >= Port.cellsLen(rr))) {
+            return -1;
+        }
+        return Port.cellsAt(rr, r);
+    }
+    public static int ctRunsValid(Port.Cells tree, Port.Cells runs, Port.Cells good) {
+        // `runs` (a, b pairs) kept in `good` where each is a run as the
+        // section says: in order, apart, its host row outside every run,
+        // nothing outside reading a row inside and nothing inside reading
+        // a row outside but h. Answers how many.
+        Port.cellsDrop(good, 0);
+        int n = ctCount(tree);
+        int nr = Port.cellsLen(runs) / 2;
+        Port.Cells rr = Port.newCells();
+        Port.Cells bad = Port.newCells();
+        int k = 0;
+        int last = 0;
+        Port.cellsFill(rr, n, -1);
+        Port.cellsFill(bad, nr, 0);
+        while (k < nr) {
+            int a = Port.cellsAt(runs, k * 2);
+            int b = Port.cellsAt(runs, (k * 2) + 1);
+            if (((a < 1) || (b > n)) || ((b <= a) || (a <= last))) {
+                Port.cellsSet(bad, k, 1);
+            } else {
+                int r = a;
+                last = b;
+                while (r < b) {
+                    Port.cellsSet(rr, r, k);
+                    r += 1;
+                }
+            }
+            k += 1;
+        }
+        int r2 = 0;
+        while (r2 < n) {
+            int own = ctRunOf(rr, r2);
+            int p = ctParent(tree, r2);
+            int q = ctPrevSibling(tree, r2);
+            int pr = ctRunOf(rr, p);
+            int qr = ctRunOf(rr, q);
+            if ((pr >= 0) && (pr != own)) {
+                Port.cellsSet(bad, pr, 1);
+            }
+            if ((qr >= 0) && (qr != own)) {
+                Port.cellsSet(bad, qr, 1);
+            }
+            if (own >= 0) {
+                int h = Port.cellsAt(runs, own * 2) - 1;
+                if ((p >= 0) && ((pr != own) && (p != h))) {
+                    Port.cellsSet(bad, own, 1);
+                }
+                if ((q >= 0) && (qr != own)) {
+                    Port.cellsSet(bad, own, 1);
+                }
+            }
+            r2 += 1;
+        }
+        k = 0;
+        while (k < nr) {
+            if (Port.cellsAt(bad, k) == 0) {
+                Port.cellsPush(good, Port.cellsAt(runs, k * 2));
+                Port.cellsPush(good, Port.cellsAt(runs, (k * 2) + 1));
+            }
+            k += 1;
+        }
+        return Port.cellsLen(good) / 2;
+    }
+    public static int ctRunLocal(Port.Cells tree, int implicit, int a, int b, Port.Cells sets, Port.Cells index, Port.Cells sums, Port.Cells spairs) {
+        // Run [a, b) resolved from its entry state -- row a - 1's set,
+        // already in `sets` -- as a tree of its own (the section above),
+        // its rows' sets appended to `sets`/`index` with their creators
+        // named as the whole tree names them, its summary to `sums` and
+        // `spairs`, and the starts of the reversed counters it made written
+        // back into `tree`, as `ct-resolve` writes them. Answers E.
+        int h = a - 1;
+        int hs = Port.cellsAt(index, h * 2);
+        int en = Port.cellsAt(index, (h * 2) + 1);
+        int m = b - a;
+        Port.Cells lt = Port.newCells();
+        Port.Cells ls = Port.newCells();
+        Port.Cells li = Port.newCells();
+        Port.Cells cre = Port.newCells();
+        int i = 0;
+        while (i < en) {
+            int c = Port.cellsAt(sets, (hs + i) * 2);
+            int v = Port.cellsAt(sets, ((hs + i) * 2) + 1);
+            int hr = 1;
+            if (ctHasReset(tree, c) >= 2) {
+                hr = 2;
+            }
+            Port.cellsPush(cre, c);
+            ctPush(lt, i - 1, -1, 1, hr, v, 0, 0, 0, 0, 0);
+            i += 1;
+        }
+        int r = a;
+        while (r < b) {
+            int p = ctParent(tree, r);
+            int q = ctPrevSibling(tree, r);
+            int lp = -1;
+            int lq = -1;
+            int f = 2;
+            if (p == h) {
+                lp = en - 1;
+            }
+            if (p >= a) {
+                lp = en + (p - a);
+            }
+            if (q >= a) {
+                lq = en + (q - a);
+            }
+            Port.cellsPush(lt, lp);
+            Port.cellsPush(lt, lq);
+            while (f < ctStride()) {
+                Port.cellsPush(lt, Port.cellsAt(tree, (r * ctStride()) + f));
+                f += 1;
+            }
+            r += 1;
+        }
+        ctResolve(lt, implicit, ls, li);
+        int r2 = a;
+        while (r2 < b) {
+            int lr = en + (r2 - a);
+            Port.cellsSet(tree, (r2 * ctStride()) + 3, Port.cellsAt(lt, (lr * ctStride()) + 3));
+            Port.cellsSet(tree, (r2 * ctStride()) + 4, Port.cellsAt(lt, (lr * ctStride()) + 4));
+            r2 += 1;
+        }
+        int j = 0;
+        while (j < m) {
+            int lrow = en + j;
+            int l0 = Port.cellsAt(li, lrow * 2);
+            int lc = Port.cellsAt(li, (lrow * 2) + 1);
+            int gs = Port.cellsLen(sets) / 2;
+            int x = 0;
+            while (x < lc) {
+                int lcr = Port.cellsAt(ls, (l0 + x) * 2);
+                int lv = Port.cellsAt(ls, ((l0 + x) * 2) + 1);
+                int g = a + (lcr - en);
+                if (lcr < en) {
+                    g = Port.cellsAt(cre, lcr);
+                }
+                Port.cellsPush(sets, g);
+                Port.cellsPush(sets, lv);
+                x += 1;
+            }
+            Port.cellsPush(index, gs);
+            Port.cellsPush(index, lc);
+            j += 1;
+        }
+        // THE SUMMARY: h's counters, their entry and exit values, and the
+        // fold for the innermost.
+        int last = en + (m - 1);
+        int l1 = Port.cellsAt(li, last * 2);
+        int ln = Port.cellsAt(li, (last * 2) + 1);
+        Port.Cells acc = Port.newCells();
+        int c2 = 0;
+        Port.cellsPush(sums, a);
+        Port.cellsPush(sums, b);
+        Port.cellsPush(sums, en);
+        Port.cellsPush(sums, Port.cellsLen(spairs));
+        while (c2 < en) {
+            int entry = Port.cellsAt(lt, (c2 * ctStride()) + 4);
+            int exit = entry;
+            int y = 0;
+            while (y < ln) {
+                if (Port.cellsAt(ls, (l1 + y) * 2) == c2) {
+                    exit = Port.cellsAt(ls, ((l1 + y) * 2) + 1);
+                }
+                y += 1;
+            }
+            Port.cellsPush(spairs, Port.cellsAt(cre, c2));
+            Port.cellsPush(spairs, entry);
+            Port.cellsPush(spairs, exit);
+            c2 += 1;
+        }
+        Port.cellsFill(acc, 4, 0);
+        if (en > 0) {
+            int e = en;
+            while (e < (en + m)) {
+                if (ctFoldRow(lt, implicit, ls, li, en - 1, e, acc) == 1) {
+                    e = en + m;
+                } else {
+                    e += 1;
+                }
+            }
+        }
+        Port.cellsPush(sums, Port.cellsAt(acc, 0));
+        Port.cellsPush(sums, Port.cellsAt(acc, 1));
+        Port.cellsPush(sums, Port.cellsAt(acc, 2));
+        Port.cellsPush(sums, Port.cellsAt(acc, 3));
+        return en;
+    }
+    public static int ctRunsOnce(Port.Cells tree, int implicit, Port.Cells runs, Port.Cells sets, Port.Cells index, Port.Cells sums, Port.Cells spairs) {
+        // `ct-resolve-once` with each run resolved from its entry state
+        // where it starts and the row after it reading its exit state.
+        Port.cellsDrop(sets, 0);
+        Port.cellsDrop(index, 0);
+        Port.cellsDrop(sums, 0);
+        Port.cellsDrop(spairs, 0);
+        int n = ctCount(tree);
+        int nr = Port.cellsLen(runs) / 2;
+        Port.Cells ex = Port.newCells();
+        int e = 0;
+        int k = 0;
+        int after = -1;
+        while (e < n) {
+            if ((k < nr) && (e == Port.cellsAt(runs, k * 2))) {
+                int b = Port.cellsAt(runs, (k * 2) + 1);
+                int s = k * ctSumStride();
+                ctRunLocal(tree, implicit, e, b, sets, index, sums, spairs);
+                int en = Port.cellsAt(sums, s + 2);
+                int sp = Port.cellsAt(sums, s + 3);
+                int i = 0;
+                Port.cellsDrop(ex, 0);
+                while (i < en) {
+                    Port.cellsPush(ex, Port.cellsAt(spairs, sp + (i * 3)));
+                    Port.cellsPush(ex, Port.cellsAt(spairs, sp + ((i * 3) + 2)));
+                    i += 1;
+                }
+                after = b;
+                e = b;
+                k += 1;
+            } else {
+                if (e == after) {
+                    ctRow(tree, implicit, sets, index, e, 1, ex);
+                } else {
+                    ctRow(tree, implicit, sets, index, e, 0, ex);
+                }
+                e += 1;
+            }
+        }
+        return 0;
+    }
+    public static int ctReversedStartRuns(Port.Cells tree, int implicit, Port.Cells sets, Port.Cells index, int c, Port.Cells runs, Port.Cells sums, Port.Cells spairs) {
+        // `ct-reversed-start` for a counter made outside every run: a run
+        // whose host's innermost counter is `c` adds its fold, any other
+        // nothing.
+        int n = ctCount(tree);
+        int nr = Port.cellsLen(runs) / 2;
+        Port.Cells acc = Port.newCells();
+        int e = c;
+        int k = 0;
+        Port.cellsFill(acc, 4, 0);
+        while ((k < nr) && (Port.cellsAt(runs, k * 2) <= c)) {
+            k += 1;
+        }
+        while (e < n) {
+            if ((k < nr) && (e == Port.cellsAt(runs, k * 2))) {
+                int s = k * ctSumStride();
+                int en = Port.cellsAt(sums, s + 2);
+                e = Port.cellsAt(runs, (k * 2) + 1);
+                if (en > 0) {
+                    if (Port.cellsAt(spairs, Port.cellsAt(sums, s + 3) + ((en - 1) * 3)) == c) {
+                        if (Port.cellsAt(sums, s + 5) != 0) {
+                            Port.cellsSet(acc, 1, Port.cellsAt(sums, s + 5));
+                        }
+                        Port.cellsSet(acc, 0, Port.cellsAt(acc, 0) + Port.cellsAt(sums, s + 4));
+                        if (Port.cellsAt(sums, s + 6) == 1) {
+                            Port.cellsSet(acc, 2, 1);
+                            Port.cellsSet(acc, 3, Port.cellsAt(sums, s + 7));
+                            e = n;
+                        }
+                    }
+                }
+                k += 1;
+            } else if (ctFoldRow(tree, implicit, sets, index, c, e, acc) == 1) {
+                e = n;
+            } else {
+                e += 1;
+            }
+        }
+        return ctFoldTotal(acc);
+    }
+    public static int ctResolveRuns(Port.Cells tree, int implicit, Port.Cells runs, Port.Cells sets, Port.Cells index, Port.Cells sums, Port.Cells spairs) {
+        // `ct-resolve`, the host runs `runs` names summarised (above).
+        // Answers how many runs were.
+        Port.Cells good = Port.newCells();
+        if (ctRunsValid(tree, runs, good) == 0) {
+            Port.cellsDrop(sums, 0);
+            Port.cellsDrop(spairs, 0);
+            ctResolve(tree, implicit, sets, index);
+            return 0;
+        }
+        ctRunsOnce(tree, implicit, good, sets, index, sums, spairs);
+        int n = ctCount(tree);
+        int c = 0;
+        int fixed = 0;
+        // A RUN'S OWN reversed counters were started where it was
+        // resolved; those left are outside every run.
+        while (c < n) {
+            if (ctHasReset(tree, c) == 3) {
+                int v = ctReversedStartRuns(tree, implicit, sets, index, c, good, sums, spairs);
+                Port.cellsSet(tree, (c * ctStride()) + 4, v);
+                Port.cellsSet(tree, (c * ctStride()) + 3, 2);
+                fixed = 1;
+            }
+            c += 1;
+        }
+        if (fixed == 1) {
+            ctRunsOnce(tree, implicit, good, sets, index, sums, spairs);
+        }
+        return Port.cellsLen(good) / 2;
     }
     public static int ctIsListItem(byte[] b, Port.Cells toks, int i) {
         if (Port.cellsAt(toks, i + 2) != 9) {
