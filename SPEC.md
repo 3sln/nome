@@ -3792,6 +3792,57 @@ it waits for); the lag is the rule a streaming emitter will read. An oracle buil
 (`rd-line-windows-whole`, `rd-table-repeat-windows-whole`, `rd-absolute`,
 `rn-of-sorted`) on every document it renders.
 
+**The windowed projection: one page window of boxes, the rest summaries**
+(BG2b-4b, D1715-D1717; owner 2026-12-15: for every document, not only shadow
+hosts). After the cascade, which is done up front (its working arenas given
+back once the box tree is built, D1702), what layout and paint carry from one
+page to the next is sequential state -- the break token, counters, running
+strings and named strings, float bands, pending table headers and footers,
+footnotes, each paragraph's resume line -- which the passes after the loop
+already carry page to page (above) and which BG2c summarises per host for
+generation. The target is a projection that holds one WINDOW of `pw-pages`
+pages (64, `pj-lag-window`: the look-back a streaming emitter already holds)
+of layout-model rows, fragments, line records and paint inputs, emits it, and
+gives those arenas back, so that its footprint is the input (the DOM and the
+shared styles) plus a window.
+
+*The plan* (`nome.pjwindow`, `pw-plan`) says, from the settled placements,
+which boxes a window reads. A box is read on the pages its own placements are
+on, widened by every descendant's (an ancestor is read while anything inside
+it is); a box with no placement of its own, an inline-level box and a list
+item's marker take their parent's pages too (a block's line boxes, its markers
+among them, are painted on every page the block is on). For window `w` a box
+is RELEASED when its last page is before the window's first (nothing the
+window lays out or paints reads it), CARRIED when its pages straddle the
+window's start (the ancestors' path, a table's repeated header and footer
+groups, a running element), and OWN when its first page is in the window. The
+plan records each window's carried and own boxes, so "a window's footprint" is
+measured per document. *The oracle* (`rn-bg-oracle` 1, the BG gate build): for
+every emission window, the window's page tapes are built a second time from
+paint rows (backgrounds, borders) in which every released box's row is
+poisoned (`pw-poison`), and must be the same tapes; over every tracked test
+input this holds once markers and inline boxes take their block's pages (the
+oracle found both).
+
+*What keeps a window from being its own* (`pw-reasons`, a bit a feature, in
+the projection's `info`, reported by `bb bg-stream`): `1` lag -- out-of-flow
+boxes, running elements or named strings painting back further than a window
+(`pj-layout-lag`): a HARD fallback, the whole-document path, decided from the
+winner's own layout and so the same on every host; `2` page references
+(`target-counter()` and its kin, SPEC 13 question 9): round *n* reads round
+*n−1*'s pages, so a window's emission waits for the settle; `4` the loop laid
+out more than one round (bands or references moved the text): windows are laid
+out again each round, the settle and cycle tests comparing per-page digests;
+`8` a table, flex or grid container whose pages cross a window: its used sizes
+read every item's intrinsic ones, so its content is measured first (BG2d's
+measure pass) -- the financial report's one auto-layout table is this case;
+`16` a window would carry more than `pw-carried-most` boxes; `32` some window's
+own boxes do not follow the window before's in rank order. None but `1` is a
+fallback: each is work the windowed projection does differently. A
+`counter(pages)` in a page-margin box is not a reason: margin boxes are laid
+out after the loop from the final page count (D1110), and a window's page
+streams wait for it or for the settle, which a streaming emitter holds anyway.
+
 **Counters, list numbering and quote depth follow the FLAT tree** (D1641).
 css-lists-3 4.4 resolves counters over the element tree in tree order (an
 element's counters from its parent and preceding sibling, their values from the

@@ -1972,6 +1972,18 @@ internal static class Projloop {
     public static int PjLayoutPinned(Port.Cells info) {
         return PjLayoutWork(info, 4);
     }
+    public static int PjWindowReasons(Port.Cells info) {
+        return PjLayoutWork(info, 5);
+    }
+    public static int PjWindowCount(Port.Cells info) {
+        return PjLayoutWork(info, 6);
+    }
+    public static int PjWindowCarried(Port.Cells info) {
+        return PjLayoutWork(info, 7);
+    }
+    public static int PjWindowOwn(Port.Cells info) {
+        return PjLayoutWork(info, 8);
+    }
     internal static int PjPinnedParas(Port.Cells pins) {
         // The distinct paragraphs of `pins`, which are in paragraph order.
         int w = Round.RdBandsStride();
@@ -2160,6 +2172,7 @@ internal static class Projloop {
         int maxRounds = Port.LimitOf(Limits.LkRounds());
         int status = Settle.SeRunning();
         int chase = 0;
+        int layouts = 0;
         int going = 1;
         // AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
         // `break-before` and a last child's `break-after` are its
@@ -2392,6 +2405,7 @@ internal static class Projloop {
         }
         Round.RdBandsBegin(hist, hix);
         while (going == 1) {
+            layouts += 1;
             // `rd-printed-break`, not `rd-run` (D685): layout with a page's
             // ROOM, the token it gives back, and again.
             if (flow == 1) {
@@ -2914,6 +2928,26 @@ internal static class Projloop {
             Port.CellsPush(info, 0);
         }
         Port.CellsPush(info, PjPinnedParas(pins));
+        // BG2b-4b (D1715): the window plan over the settled placements,
+        // and what of the document keeps a window from being its own --
+        // in the BG gate build (`rn-bg-oracle`), which reports them; nought
+        // elsewhere, where nothing reads them yet.
+        Port.Cells plan = Port.NewCells();
+        int wlag = 0;
+        if (Port.CellsLen(bglag) > 0) {
+            wlag = Port.CellsAt(bglag, 0);
+        }
+        if (Running.RnBgOracle() == 1) {
+            Pjwindow.PwPlan(boxes, kids, placed, Port.CellsLen(pagefrags), Pjwindow.PwPages(), plan);
+        }
+        if (Port.CellsLen(plan) > 0) {
+            Port.CellsPush(info, Pjwindow.PwReasons(boxes, plan, wlag, Pageref.XpCount(xsave), layouts));
+            Port.CellsPush(info, Pjwindow.PwCount(plan, 4));
+            Port.CellsPush(info, Pjwindow.PwCount(plan, 5));
+            Port.CellsPush(info, Pjwindow.PwCount(plan, 6));
+        } else {
+            Port.CellsFill(info, 4, 0);
+        }
         return Port.CellsLen(pagefrags);
     }
     public static int PjProject(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells @out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, Port.Cells share, int vw, int vh, Port.Cells vp, Port.Cells cimg, Port.Cells skeys, byte[][] spics) {

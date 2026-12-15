@@ -32,6 +32,7 @@
             [nome.svgforeignbox :refer [fo-position]]
             [nome.inlinerect :refer [ir-image-place ir-cb-rects ir-block-strips]]
             [nome.geom :refer [gm-width]]
+            [nome.pjwindow :refer [pw-plan pw-pages pw-reasons pw-count]]
             [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob
                                bytes-len bytes-at bytes-push blobs-at blobs-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill cells-append cells-release blob-u8 limit-of limit-breach]]
@@ -1696,6 +1697,22 @@
 (defn ^:pub ^I32 pj-layout-pinned [^Cells info]
   (return (pj-layout-work info 4)))
 
+;; BG2b-4b (D1715): THE WINDOW PLAN'S SUMMARY (`nome.pjwindow`): what keeps a
+;; page window from being projected on its own (`pw-reasons`, a bit a
+;; feature), the windows, and the most boxes any window carries in from the
+;; windows before it and the most it lays out of its own.
+(defn ^:pub ^I32 pj-window-reasons [^Cells info]
+  (return (pj-layout-work info 5)))
+
+(defn ^:pub ^I32 pj-window-count [^Cells info]
+  (return (pj-layout-work info 6)))
+
+(defn ^:pub ^I32 pj-window-carried [^Cells info]
+  (return (pj-layout-work info 7)))
+
+(defn ^:pub ^I32 pj-window-own [^Cells info]
+  (return (pj-layout-work info 8)))
+
 (defn ^I32 pj-pinned-paras [^Cells pins]
   (comment "The distinct paragraphs of `pins`, which are in paragraph order.")
   (let [^I32 w (rd-bands-stride) ^:mut ^I32 r 0 ^:mut ^I32 n 0 ^:mut ^I32 last -1]
@@ -1845,6 +1862,7 @@
         ^I32 max-rounds (limit-of (lk-rounds))
         ^:mut ^I32 status (se-running)
         ^:mut ^I32 chase 0
+        ^:mut ^I32 layouts 0
         ^:mut ^I32 going 1]
     (comment "AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's")
     (comment "`break-before` and a last child's `break-after` are its")
@@ -2089,7 +2107,8 @@
       (pj-segment-dirty section-starts section-owner changed-paragraphs section-dirty))
     (rd-bands-begin hist hix)
     (while (== going 1)
-      (do (comment "`rd-printed-break`, not `rd-run` (D685): layout with a page's")
+      (do (set layouts (+ layouts 1))
+          (comment "`rd-printed-break`, not `rd-run` (D685): layout with a page's")
           (comment "ROOM, the token it gives back, and again.")
           (if (== flow 1)
             (let [^I32 note-prog (rd-projection-progression brk broot mode dir)]
@@ -2553,6 +2572,20 @@
       (cells-push info lag)
       (if (<= lag (pj-lag-window)) (cells-push info 1) (cells-push info 0)))
     (cells-push info (pj-pinned-paras pins))
+    (comment "BG2b-4b (D1715): the window plan over the settled placements,")
+    (comment "and what of the document keeps a window from being its own --")
+    (comment "in the BG gate build (`rn-bg-oracle`), which reports them; nought")
+    (comment "elsewhere, where nothing reads them yet.")
+    (let [^Cells plan (new-cells) ^:mut ^I32 wlag 0]
+      (if (> (cells-len bglag) 0) (set wlag (cells-at bglag 0)))
+      (if (== (rn-bg-oracle) 1)
+        (pw-plan boxes kids placed (cells-len pagefrags) (pw-pages) plan))
+      (if (> (cells-len plan) 0)
+        (do (cells-push info (pw-reasons boxes plan wlag (xp-count xsave) layouts))
+            (cells-push info (pw-count plan 4))
+            (cells-push info (pw-count plan 5))
+            (cells-push info (pw-count plan 6)))
+        (cells-fill info 4 0)))
     (return (cells-len pagefrags))))
 
 (defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^:mut ^Cells nodes

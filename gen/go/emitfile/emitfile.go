@@ -37,11 +37,13 @@ import (
 	"nome/pdfjob"
 	"nome/pdfprofile"
 	"nome/pdfwrite"
+	"nome/pjwindow"
 	"nome/png"
 	"nome/port"
 	"nome/props"
 	"nome/rasterdl"
 	"nome/round"
+	"nome/running"
 	"nome/settings"
 	"nome/shape"
 	"nome/sheet"
@@ -1310,7 +1312,12 @@ func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 		pdfwrite.PwBegin(out, fxref)
 	}
 	pdfdl.PdTransform(job, xform)
-	emitloop.EpPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job), out, fxref, pdfdl.PdStreamsFile(job), pics)
+	// BG2b-4b (D1715): the window plan, for the BG gate build's oracle.
+	var plan *port.Cells = port.NewCells()
+	if running.RnBgOracle() == 1 {
+		pjwindow.PwPlan(boxes, kids, placed, pages, pjwindow.PwPages(), plan)
+	}
+	emitloop.EpPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job), out, fxref, pdfdl.PdStreamsFile(job), pics, plan)
 	return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics)
 }
 

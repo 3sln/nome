@@ -53,6 +53,7 @@
             [nome.paintfill :refer [pf-paint-boxes pf-set-rules pf-canvas-fixed
                                     pf-box-rows pf-images pf-lattices pf-hidden]]
             [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
+            [nome.pjwindow :refer [pw-poison]]
             [nome.dlbuild :refer [bg-space bg-colour bg-none bg-stride bs-stride bs-side-stride bs-width bg-group-param bg-opacity db-resolved-edges db-index db-page-ix db-page-area db-page-area-owned tx-stride tx-deco-colour db-page-border]]
             [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
                                       dl-mask-push dl-group dl-group-alpha dl-glyphs
@@ -111,6 +112,14 @@
   (comment "margin -- so `flip - y` is the file's y of a point `y` down the area.")
   (return (- (ep-page-geo geo prog page (pcx-geo-box-height))
              (ep-page-geo geo prog page (pcx-geo-area-top)))))
+
+(defn ^I32 ep-cells-same [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
 
 (defn ^:pub ^I32 ep-copy [^Cells from ^:mut ^Cells to]
   (cells-append to from 0 (cells-len from))
@@ -975,7 +984,7 @@
   (return (ep-pages-file steps colours borders radii images lattice index placed windows
                          frags texts runs mode geo prog pages imgrows imgbytes svgprepared bgbase faces
                          streams pindex psizes patterns gforms gbytes alphas keeps kspan tags
-                         limit-budget fields xform psheet wrap (new-cells) (new-cells) 0 (new-cells))))
+                         limit-budget fields xform psheet wrap (new-cells) (new-cells) 0 (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 ep-pages-file [^Cells steps ^Cells colours ^Cells borders
                            ^Cells radii ^Cells images ^Cells lattice
@@ -989,7 +998,8 @@
                            ^:mut ^Cells alphas ^:mut ^Cells keeps
                            ^:mut ^Cells kspan ^:mut ^Cells tags ^:mut ^Cells limit-budget ^:mut ^Cells fields
                            ^:mut ^Cells xform ^:mut ^Cells psheet ^I32 wrap
-                           ^:mut ^Cells out ^:mut ^Cells xref ^I32 flush ^:mut ^Cells pics]
+                           ^:mut ^Cells out ^:mut ^Cells xref ^I32 flush ^:mut ^Cells pics
+                           ^Cells plan]
   (comment "`ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each")
   (comment "window's content streams written into it as the window flushes.")
   (comment "Every page's display list as a content stream: the area moved")
@@ -1044,7 +1054,21 @@
           (let [^:mut ^I32 wend (+ pg (ep-window-pages))]
             (if (> wend pages) (set wend pages))
             (ep-tape-window steps placed windows frags colours borders radii texts runs images
-                            lattice pg wend mode index geo tags tapes tspans path quad tape)))
+                            lattice pg wend mode index geo tags tapes tspans path quad tape)
+            (comment "BG2b-4b (D1715): THE WINDOW ORACLE. With a plan (the BG gate's")
+            (comment "oracle build), the window's tapes again from paint rows whose")
+            (comment "released boxes are poisoned (`pw-poison`): equal, or a page")
+            (comment "of the window read a box the plan says no page from here on")
+            (comment "reads.")
+            (if (> (cells-len plan) 0)
+              (let [^Cells pcol (new-cells) ^Cells pbor (new-cells)
+                    ^Cells ptapes (new-cells) ^Cells pspans (new-cells)]
+                (pw-poison plan colours (bg-stride) pg pcol)
+                (pw-poison plan borders (bs-stride) pg pbor)
+                (ep-tape-window steps placed windows frags pcol pbor radii texts runs images
+                                lattice pg wend mode index geo tags ptapes pspans path quad tape)
+                (if (or (== (ep-cells-same tapes ptapes) 0) (== (ep-cells-same tspans pspans) 0))
+                  (panic "BG2b-4b oracle: a page window read a paint row of a box the window plan released"))))))
         (let [^I32 wi (* 2 (rem pg (ep-window-pages)))]
           (cells-drop tape 0)
           (cells-append tape tapes (cells-at tspans wi) (cells-at tspans (+ wi 1))))

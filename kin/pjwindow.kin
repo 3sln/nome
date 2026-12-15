@@ -1,0 +1,269 @@
+;; BG2b-4b (D1715): THE WINDOWED PROJECTION'S PLAN -- which boxes a window of
+;; pages reads, which it carries in from the windows before it, and what of
+;; the document keeps a window from being laid out and emitted on its own.
+;;
+;; THE IDEA (SPEC 2.2.2). After the cascade (done up front, its working arenas
+;; given back since D1702), what layout and paint need from one page to the
+;; next is SEQUENTIAL STATE -- the break token, counters, running strings, the
+;; float bands, pending table headers, footnotes, each paragraph's resume line
+;; -- which BG1b already carries page to page in the passes after the loop,
+;; and BG2c summarises per host for generation. A WINDOW is `pw-pages` pages
+;; (`pj-lag-window`, the look-back a streaming emitter already holds). Each box
+;; is read on a range of pages: the pages its own placements are on, widened by
+;; every descendant's (an ancestor is read while anything inside it is), a box
+;; with no placement of its own (a column, an inline, a white-space run) taking
+;; its parent's. For window `w`, a box is
+;;
+;; An inline-level box takes its block's pages too, and a marker box its list
+;; item's: a block's line boxes are painted on every page the block is on.
+;;
+;;   RELEASED  when its last page is before the window's first: nothing the
+;;             window lays out or paints reads it again;
+;;   CARRIED   when its range straddles the window's start: the path of
+;;             ancestors, a table's repeated header and footer groups, a
+;;             running element -- what the window's entry state holds;
+;;   OWN       when its first page is in the window.
+;;
+;; A windowed projection holds one window's carried and own boxes; the plan
+;; measures both, every window, so the claim "the footprint is one window" is
+;; a number per document, not an assumption.
+;;
+;; THE ORACLE (`rn-bg-oracle`, the BG gate build): emission builds each
+;; window's page tapes a second time from paint rows whose released boxes are
+;; poisoned (`pw-poison`), and the tapes must be the same -- so a window's paint
+;; reads no box the plan released (`ep-pages-file`).
+;;
+;; WHAT STILL NEEDS THE WHOLE DOCUMENT is `pw-reasons`, a bit a feature; the
+;; projection writes it to `info` (`pj-window-reasons`).
+(ns nome.pjwindow
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill]]
+            [nome.boxtree :refer [bx-count bx-at bx-kid bx-rank bx-marker bf-count bf-inner bf-outer bf-el]]
+            [nome.display :refer [it-table it-flex it-grid ot-inline]]
+            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box]]
+            [kin.lang :refer [defn return let set while if do comment rem quot
+                              + - * < > <= >= == != and or]]))
+
+;; ------------------------------------------------------------ the plan arena
+;;
+;; [0] the magic, [1] pages, [2] pages a window, [3] boxes, [4] windows,
+;; [5] the most carried boxes of any window, [6] the most own boxes,
+;; [7] the windows whose own boxes do not follow the window before's in rank
+;; order (0 for a document laid out front to back), then, from `pw-head`, two
+;; cells a box (its first and last page, -1 for a box read on no page), then
+;; `pw-win-stride` cells a window: its first page, its end, its own boxes, its
+;; carried boxes, the least and the greatest rank of its own.
+
+(defn ^:pub ^I32 pw-magic [] (return -1715001))
+(defn ^:pub ^I32 pw-head [] (return 8))
+(defn ^:pub ^I32 pw-win-stride [] (return 6))
+(defn ^:pub ^I32 pw-pages [] (return 64))
+
+(defn ^:pub ^I32 pw-count [^Cells plan ^I32 k]
+  (if (< (cells-len plan) (pw-head)) (return 0))
+  (return (cells-at plan k)))
+
+(defn ^:pub ^I32 pw-first [^Cells plan ^I32 b]
+  (return (cells-at plan (+ (pw-head) (* b 2)))))
+
+(defn ^:pub ^I32 pw-last [^Cells plan ^I32 b]
+  (return (cells-at plan (+ (+ (pw-head) (* b 2)) 1))))
+
+(defn ^:pub ^I32 pw-win-at [^Cells plan ^I32 w ^I32 field]
+  (return (cells-at plan (+ (+ (pw-head) (* (cells-at plan 3) 2))
+                            (+ (* w (pw-win-stride)) field)))))
+
+(defn ^:pub ^I32 pw-released [^Cells plan ^I32 b ^I32 page]
+  (comment "1 when box `b` is read on no page from `page` on.")
+  (if (< b 0) (return 0))
+  (if (>= b (cells-at plan 3)) (return 0))
+  (let [^I32 last (pw-last plan b)]
+    (if (and (>= last 0) (< last page)) (return 1)))
+  (return 0))
+
+(defn ^I32 pw-widen [^:mut ^Cells plan ^I32 b ^I32 first ^I32 last]
+  (if (< first 0) (return 0))
+  (let [^I32 at (+ (pw-head) (* b 2)) ^I32 f (cells-at plan at) ^I32 l (cells-at plan (+ at 1))]
+    (if (or (< f 0) (< first f)) (cells-set plan at first))
+    (if (> last l) (cells-set plan (+ at 1) last)))
+  (return 1))
+
+(defn ^:pub ^I32 pw-plan [^Cells boxes ^Cells kids ^Cells placed ^I32 pages ^I32 wpages
+                          ^:mut ^Cells plan]
+  (comment "The plan of `pages` pages in windows of `wpages`, from the")
+  (comment "settled projection's placements. Answers the window count.")
+  (cells-drop plan 0)
+  (let [^I32 n (bx-count boxes) ^I32 m (rd-fp-count placed)
+        ^:mut ^I32 nw 0
+        ^Cells parent (new-cells) ^Cells order (new-cells) ^Cells stack (new-cells)
+        ^:mut ^I32 i 0]
+    (if (> pages 0) (set nw (quot (+ pages (- wpages 1)) wpages)))
+    (cells-push plan (pw-magic)) (cells-push plan pages) (cells-push plan wpages)
+    (cells-push plan n) (cells-push plan nw)
+    (cells-fill plan 3 0)
+    (cells-fill plan (* n 2) -1)
+    (comment "Each box's own pages.")
+    (while (< i m)
+      (do (let [^I32 b (rd-fp-at placed i (rd-fp-box)) ^I32 pg (rd-fp-at placed i (rd-fp-page))]
+            (if (and (and (>= b 0) (< b n)) (>= pg 0))
+              (pw-widen plan b pg pg)))
+          (set i (+ i 1))))
+    (comment "Each box's parent: the first box listing it.")
+    (cells-fill parent n -1)
+    (set i 0)
+    (while (< i n)
+      (do (let [^I32 count (bx-at boxes i (bf-count)) ^:mut ^I32 k 0]
+            (while (< k count)
+              (do (let [^I32 kid (bx-kid boxes kids i k)]
+                    (if (and (>= kid 0) (< kid n))
+                      (if (and (== (cells-at parent kid) -1) (!= kid i))
+                        (cells-set parent kid i))))
+                  (set k (+ k 1)))))
+          (set i (+ i 1))))
+    (comment "A pre-order of the forest (a box before its children), so the")
+    (comment "reverse visits every child before its parent: an anonymous box")
+    (comment "ranks after its contents, so rank order is not one.")
+    (set i 0)
+    (while (< i n)
+      (do (if (== (cells-at parent i) -1)
+            (do (cells-push stack i)
+                (while (> (cells-len stack) 0)
+                  (let [^I32 b (cells-at stack (- (cells-len stack) 1))
+                        ^I32 count (bx-at boxes b (bf-count)) ^:mut ^I32 k count]
+                    (cells-drop stack (- (cells-len stack) 1))
+                    (cells-push order b)
+                    (while (> k 0)
+                      (do (set k (- k 1))
+                          (let [^I32 kid (bx-kid boxes kids b k)]
+                            (if (and (>= kid 0) (< kid n))
+                              (if (== (cells-at parent kid) b)
+                                (cells-push stack kid))))))))))
+          (set i (+ i 1))))
+    (comment "Children into parents (an ancestor is read while a descendant")
+    (comment "is), then parents into children that have no page of their own")
+    (comment "and into inline-level ones: a line box is painted from its")
+    (comment "block's placements, and the paint walk of each page the block is")
+    (comment "on visits every inline box inside it (the oracle found an atomic")
+    (comment "inline placed on one page read on the next, filter-effects-1;")
+    (comment "a list item's outside marker is in its item's first line, so it")
+    (comment "and its text take the item's pages).")
+    (set i (- (cells-len order) 1))
+    (while (>= i 0)
+      (do (let [^I32 b (cells-at order i) ^I32 p (cells-at parent b)
+                ^I32 bf (pw-first plan b) ^I32 bl (pw-last plan b)]
+            (if (>= p 0) (pw-widen plan p bf bl)))
+          (set i (- i 1))))
+    (set i 0)
+    (while (< i (cells-len order))
+      (do (let [^I32 b (cells-at order i) ^I32 p (cells-at parent b)]
+            (if (and (>= p 0) (or (< (pw-first plan b) 0)
+                                  (or (== (bx-at boxes b (bf-outer)) (ot-inline))
+                                      (== (bx-at boxes b (bf-el)) (bx-marker)))))
+              (let [^I32 pf (pw-first plan p) ^I32 pl (pw-last plan p)]
+                (pw-widen plan b pf pl))))
+          (set i (+ i 1))))
+    (comment "The windows: own boxes by their first page's window, carried")
+    (comment "ones over every window after it up to their last page's.")
+    (let [^I32 wbase (cells-len plan) ^Cells carry (new-cells) ^:mut ^I32 w 0]
+      (while (< w nw)
+        (do (cells-push plan (* w wpages))
+            (let [^:mut ^I32 e (* (+ w 1) wpages)]
+              (if (> e pages) (set e pages))
+              (cells-push plan e))
+            (cells-push plan 0) (cells-push plan 0)
+            (cells-push plan -1) (cells-push plan -1)
+            (set w (+ w 1))))
+      (cells-fill carry (+ nw 1) 0)
+      (set i 0)
+      (while (< i n)
+        (do (let [^I32 f (pw-first plan i) ^I32 l (pw-last plan i)]
+              (if (>= f 0)
+                (let [^I32 fw (quot f wpages) ^I32 lw (quot l wpages)
+                      ^I32 at (+ wbase (* fw (pw-win-stride))) ^I32 r (bx-rank boxes i)]
+                  (cells-set plan (+ at 2) (+ (cells-at plan (+ at 2)) 1))
+                  (if (or (< (cells-at plan (+ at 4)) 0) (< r (cells-at plan (+ at 4))))
+                    (cells-set plan (+ at 4) r))
+                  (if (> r (cells-at plan (+ at 5))) (cells-set plan (+ at 5) r))
+                  (if (> lw fw)
+                    (do (cells-set carry (+ fw 1) (+ (cells-at carry (+ fw 1)) 1))
+                        (cells-set carry (+ lw 1) (- (cells-at carry (+ lw 1)) 1)))))))
+            (set i (+ i 1))))
+      (let [^:mut ^I32 run 0 ^:mut ^I32 most-c 0 ^:mut ^I32 most-o 0 ^:mut ^I32 back 0
+            ^:mut ^I32 prev-hi -1]
+        (set w 0)
+        (while (< w nw)
+          (do (set run (+ run (cells-at carry w)))
+              (let [^I32 at (+ wbase (* w (pw-win-stride)))]
+                (cells-set plan (+ at 3) run)
+                (if (> run most-c) (set most-c run))
+                (if (> (cells-at plan (+ at 2)) most-o) (set most-o (cells-at plan (+ at 2))))
+                (if (>= (cells-at plan (+ at 4)) 0)
+                  (do (if (< (cells-at plan (+ at 4)) prev-hi) (set back (+ back 1)))
+                      (set prev-hi (cells-at plan (+ at 5))))))
+              (set w (+ w 1))))
+        (cells-set plan 5 most-c) (cells-set plan 6 most-o) (cells-set plan 7 back)))
+    (return nw)))
+
+;; ---------------------------------------------------- what keeps a window whole
+;;
+;; Each reason is a feature whose answer for one window needs another window's
+;; layout. HARD (the windowed projection falls back to the whole-document
+;; path, deterministically): `pw-why-lag`. The others are work a windowed
+;; projection does differently, not a fallback: a round run again re-runs the
+;; windows (settling on per-page digests), page references and the page count
+;; hold a page's emission until the round settles, an intrinsic container
+;; spanning windows needs a measure pass over its content first, a carried set
+;; past `pw-carried-most` means a window would hold most of the document.
+(defn ^:pub ^I32 pw-why-lag [] (return 1))
+(defn ^:pub ^I32 pw-why-page-refs [] (return 2))
+(defn ^:pub ^I32 pw-why-rounds [] (return 4))
+(defn ^:pub ^I32 pw-why-intrinsic [] (return 8))
+(defn ^:pub ^I32 pw-why-carried [] (return 16))
+(defn ^:pub ^I32 pw-why-order [] (return 32))
+(defn ^:pub ^I32 pw-carried-most [] (return 4096))
+
+(defn ^:pub ^I32 pw-intrinsic-spans [^Cells boxes ^Cells plan]
+  (comment "Tables, flex and grid containers whose pages cross a window")
+  (comment "boundary: their used sizes read every item's intrinsic ones.")
+  (let [^I32 n (cells-at plan 3) ^I32 wp (cells-at plan 2) ^:mut ^I32 b 0 ^:mut ^I32 spans 0]
+    (while (< b n)
+      (do (let [^I32 inner (bx-at boxes b (bf-inner)) ^I32 f (pw-first plan b)]
+            (if (and (>= f 0) (or (== inner (it-table)) (or (== inner (it-flex)) (== inner (it-grid)))))
+              (if (> (quot (pw-last plan b) wp) (quot f wp)) (set spans (+ spans 1)))))
+          (set b (+ b 1))))
+    (return spans)))
+
+(defn ^:pub ^I32 pw-reasons [^Cells boxes ^Cells plan ^I32 lag ^I32 page-refs ^I32 layouts]
+  (comment "`layouts`: the rounds the loop laid out (a settled round's free")
+  (comment "repeat, which `pj-info-rounds` counts, lays nothing out).")
+  (let [^:mut ^I32 why 0]
+    (if (> lag (cells-at plan 2)) (set why (+ why (pw-why-lag))))
+    (if (> page-refs 0) (set why (+ why (pw-why-page-refs))))
+    (if (> layouts 1) (set why (+ why (pw-why-rounds))))
+    (if (> (pw-intrinsic-spans boxes plan) 0) (set why (+ why (pw-why-intrinsic))))
+    (if (> (cells-at plan 5) (pw-carried-most)) (set why (+ why (pw-why-carried))))
+    (if (> (cells-at plan 7) 0) (set why (+ why (pw-why-order))))
+    (return why)))
+
+;; --------------------------------------------------------------- the oracle
+;;
+;; A copy of a box-indexed paint arena (`stride` cells a box, the first
+;; `boxes` rows; anything after them -- shared segments a row points into --
+;; copied as it is) with every row of a box released before `page` overwritten
+;; by `pw-poison-cell`, a value no reader takes for a real one: a colour no
+;; style made and a border width of 0x15A5A5A layout units. A window's tapes
+;; built from the copies equal its tapes built from the originals only if no
+;; tape of the window read a released row.
+(defn ^:pub ^I32 pw-poison-cell [] (return 22698586))
+
+(defn ^:pub ^I32 pw-poison [^Cells plan ^Cells from ^I32 stride ^I32 page ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^I32 n (cells-at plan 3) ^I32 total (cells-len from) ^:mut ^I32 i 0 ^:mut ^I32 poisoned 0]
+    (while (< i total)
+      (do (let [^I32 b (quot i stride)]
+            (if (and (< b n) (== (pw-released plan b page) 1))
+              (do (cells-push out (pw-poison-cell))
+                  (if (== (rem i stride) 0) (set poisoned (+ poisoned 1))))
+              (cells-push out (cells-at from i))))
+          (set i (+ i 1))))
+    (return poisoned)))

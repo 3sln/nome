@@ -34,10 +34,12 @@ use crate::nome::pdfdl::*;
 use crate::nome::pdfjob::*;
 use crate::nome::pdfprofile::*;
 use crate::nome::pdfwrite::*;
+use crate::nome::pjwindow::*;
 use crate::nome::png::*;
 use crate::nome::props::*;
 use crate::nome::rasterdl::*;
 use crate::nome::round::*;
+use crate::nome::running::*;
 use crate::nome::settings::*;
 use crate::nome::shape::*;
 use crate::nome::sheet::*;
@@ -1254,7 +1256,12 @@ pub(crate) fn ef_emit_held(steps: &mut crate::port::Cells, colours: &mut crate::
         pw_begin(out, fxref);
     }
     pd_transform(job, xform);
-    ep_pages_file(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, fields, xform, psheet, ef_wrap_one_up(job), out, fxref, pd_streams_file(job), pics);
+    // BG2b-4b (D1715): the window plan, for the BG gate build's oracle.
+    let plan: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if rn_bg_oracle() == 1 {
+        pw_plan(boxes, kids, placed, pages, pw_pages(), plan);
+    }
+    ep_pages_file(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, fields, xform, psheet, ef_wrap_one_up(job), out, fxref, pd_streams_file(job), pics, plan);
     return ef_file_early(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics);
 }
 pub fn ef_emit(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {

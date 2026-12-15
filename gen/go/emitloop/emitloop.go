@@ -34,6 +34,7 @@ import (
 	"nome/pdfdl"
 	"nome/pdffont"
 	"nome/pdfwrite"
+	"nome/pjwindow"
 	"nome/port"
 	"nome/raster"
 	"nome/round"
@@ -91,6 +92,22 @@ func EpFlip(geo *port.Cells, prog int32, page int32) int32 {
 	// The height a page's y is flipped against: its box's, less the top
 	// margin -- so `flip - y` is the file's y of a point `y` down the area.
 	return EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxHeight()) - EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaTop())
+}
+
+func epCellsSame(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	if int32(len(aV)) != int32(len(bV)) {
+		return 0
+	}
+	var i int32 = 0
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
 }
 
 func EpCopy(from *port.Cells, to *port.Cells) int32 {
@@ -1180,10 +1197,11 @@ func EpPagesFields(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 }
 
 func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32) int32 {
-	return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, port.NewCells(), port.NewCells(), 0, port.NewCells())
+	return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells())
 }
 
-func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32, out *port.Cells, xref *port.Cells, flush int32, pics *port.Cells) int32 {
+func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32, out *port.Cells, xref *port.Cells, flush int32, pics *port.Cells, plan *port.Cells) int32 {
+	planV := plan.V
 	// `ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each
 	// window's content streams written into it as the window flushes.
 	// Every page's display list as a content stream: the area moved
@@ -1250,6 +1268,23 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 				wend = pages
 			}
 			EpTapeWindow(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, wend, mode, index, geo, tags, tapes, tspans, path, quad, tape)
+			// BG2b-4b (D1715): THE WINDOW ORACLE. With a plan (the BG gate's
+			// oracle build), the window's tapes again from paint rows whose
+			// released boxes are poisoned (`pw-poison`): equal, or a page
+			// of the window read a box the plan says no page from here on
+			// reads.
+			if int32(len(planV)) > 0 {
+				var pcol *port.Cells = port.NewCells()
+				var pbor *port.Cells = port.NewCells()
+				var ptapes *port.Cells = port.NewCells()
+				var pspans *port.Cells = port.NewCells()
+				pjwindow.PwPoison(plan, colours, dlbuild.BgStride(), pg, pcol)
+				pjwindow.PwPoison(plan, borders, dlbuild.BsStride(), pg, pbor)
+				EpTapeWindow(steps, placed, windows, frags, pcol, pbor, radii, texts, runs, images, lattice, pg, wend, mode, index, geo, tags, ptapes, pspans, path, quad, tape)
+				if (epCellsSame(tapes, ptapes) == 0) || (epCellsSame(tspans, pspans) == 0) {
+					panic("BG2b-4b oracle: a page window read a paint row of a box the window plan released")
+				}
+			}
 		}
 		var wi int32 = 2 * (pg % EpWindowPages())
 		port.CellsDrop(tape, 0)

@@ -1954,6 +1954,12 @@ var blockOrderProbe func(d *Document, newid *port.Cells, mark int32)
 // case with and without it.
 var boxOrderProbe func(d *Document) int32
 
+// projectionProbe is nil in every build but `bb bg-stream`'s (D1715, BG2b-4b):
+// a gate overlay (kin/scripts/bgstream_probe.go) reads the projection's info
+// -- the window plan's summary and whether the loop gave the text cache back
+// early and then needed it (`projloop.PjCacheMissed`) -- after each projection.
+var projectionProbe func(info *port.Cells)
+
 // LayoutFacts binds inputs to kin.
 //
 // Internal: for nome's own gates and tests, not part of the supported API;
@@ -3700,6 +3706,9 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 		placed, windows, texts, runs, uni, out, info, d.cw[8], d.cdt, d.cw[3],
 		d.cw[4], d.pgen, d.pimg, d.gcx, d.style, d.styleIndex, d.cnames, d.ctext, geo, rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
 		d.utShare[1], d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.vp, d.cssImageTable(), skeys, spics)
+	if projectionProbe != nil {
+		projectionProbe(info)
+	}
 	p := &Projection{
 		medium:    m,
 		svg:       port.NewCells(),

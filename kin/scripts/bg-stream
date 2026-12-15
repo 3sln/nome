@@ -82,6 +82,20 @@ for name, early in (('margins-early-late', True), ('margins-late', False)):
                     'Section %d.</div>' % (page, i, i))
     with open('%s/%s.html' % (sys.argv[1], name), 'w') as f:
         f.write('<!doctype html><style>%s</style>%s' % (' '.join(css), ''.join(body)))
+# LIST ITEMS ACROSS WINDOWS (D1715): items whose text runs from one page onto
+# the next, past the 64-page windows, each with an outside marker -- painted
+# in its item's first line, so the window plan gives a marker and every
+# inline box its block's pages (the oracle's `pw-poison` check).
+words = ('alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu '
+         'nu xi omicron pi rho sigma tau upsilon phi chi psi omega').split()
+items = []
+for i in range(900):
+    text = ' '.join(words[(i * 7 + k) % len(words)] for k in range(18 + i % 23))
+    items.append('<li><span style="background: #eef">%s</span> <b>%d</b></li>' % (text, i))
+with open('%s/list-markers.html' % sys.argv[1], 'w') as f:
+    f.write('<!doctype html><style>@page { size: 220px 200px; margin: 16px; } '
+            'li::marker { color: #a00 } body { font: 10px/1.3 sans-serif }</style>'
+            '<ol>%s</ol>' % ''.join(items))
 PY
 for d in report table-report footnote-report page-groups; do
   cp "test/driver/render/$d.html" "$work/in/driver-$d.html"
@@ -96,6 +110,7 @@ tree() {                        # tree <dir> <oracle 0|1>
   rm -f "$1"/*/*_test.go
   printf 'module nome\n\ngo 1.21\n' > "$1/go.mod"
   cp kin/scripts/bgstream.go "$1/main.go"
+  cp kin/scripts/bgstream_probe.go "$1/nome/"
   if [ "$2" = 1 ]; then
     perl -0pi -e 's/func RnBgOracle\(\) int32 \{\n\treturn 0/func RnBgOracle() int32 {\n\treturn 1/' "$1/running/running.go"
     grep -q 'return 1' "$1/running/running.go" || { echo "  FAIL the oracle switch is not where it was"; exit 1; }
@@ -115,6 +130,12 @@ else
   fails=$((fails+1))
 fi
 grep -q '^  FAIL' "$work/oracle.txt" && fails=$((fails+1))
+# THE WINDOW PLAN (D1715): each input's summary from the probe overlay
+# (`bgstream_probe.go`) -- what keeps a page window from being projected on
+# its own (`pw-reasons`: 1 lag, 2 page references, 4 another round, 8 an
+# intrinsic container across windows, 16 too much carried, 32 out of order),
+# the most boxes a window carries in and lays out of its own.
+awk '/^  window /{ if (w == "") w = $0; next } /^  /{ next } { if (w != "") { sub(/^  window /, "", w); printf "  info %s: %s\n", $1, w }; w = "" }' "$work/oracle.txt"
 
 # --- four hosts ----------------------------------------------------------
 drv=$("$nome_cap" 1800 kin/scripts/driver build | tail -1 | sed 's/.* in\(to\)* //')

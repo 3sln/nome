@@ -36,6 +36,7 @@ import (
 	"nome/pagesel"
 	"nome/pagesize"
 	"nome/pdfdl"
+	"nome/pjwindow"
 	"nome/pngread"
 	"nome/port"
 	"nome/props"
@@ -2149,6 +2150,22 @@ func PjLayoutPinned(info *port.Cells) int32 {
 	return pjLayoutWork(info, 4)
 }
 
+func PjWindowReasons(info *port.Cells) int32 {
+	return pjLayoutWork(info, 5)
+}
+
+func PjWindowCount(info *port.Cells) int32 {
+	return pjLayoutWork(info, 6)
+}
+
+func PjWindowCarried(info *port.Cells) int32 {
+	return pjLayoutWork(info, 7)
+}
+
+func PjWindowOwn(info *port.Cells) int32 {
+	return pjLayoutWork(info, 8)
+}
+
 func pjPinnedParas(pins *port.Cells) int32 {
 	pinsV := pins.V
 	// The distinct paragraphs of `pins`, which are in paragraph order.
@@ -2341,6 +2358,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var maxRounds int32 = port.LimitOf(limits.LkRounds())
 	var status int32 = settle.SeRunning()
 	var chase int32 = 0
+	var layouts int32 = 0
 	var going int32 = 1
 	// AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
 	// `break-before` and a last child's `break-after` are its
@@ -2573,6 +2591,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	}
 	round.RdBandsBegin(hist, hix)
 	for going == 1 {
+		layouts += 1
 		// `rd-printed-break`, not `rd-run` (D685): layout with a page's
 		// ROOM, the token it gives back, and again.
 		if flow == 1 {
@@ -3095,6 +3114,26 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		port.CellsPush(info, 0)
 	}
 	port.CellsPush(info, pjPinnedParas(pins))
+	// BG2b-4b (D1715): the window plan over the settled placements,
+	// and what of the document keeps a window from being its own --
+	// in the BG gate build (`rn-bg-oracle`), which reports them; nought
+	// elsewhere, where nothing reads them yet.
+	var plan *port.Cells = port.NewCells()
+	var wlag int32 = 0
+	if port.CellsLen(bglag) > 0 {
+		wlag = port.CellsAt(bglag, 0)
+	}
+	if running.RnBgOracle() == 1 {
+		pjwindow.PwPlan(boxes, kids, placed, port.CellsLen(pagefrags), pjwindow.PwPages(), plan)
+	}
+	if port.CellsLen(plan) > 0 {
+		port.CellsPush(info, pjwindow.PwReasons(boxes, plan, wlag, pageref.XpCount(xsave), layouts))
+		port.CellsPush(info, pjwindow.PwCount(plan, 4))
+		port.CellsPush(info, pjwindow.PwCount(plan, 5))
+		port.CellsPush(info, pjwindow.PwCount(plan, 6))
+	} else {
+		port.CellsFill(info, 4, 0)
+	}
 	return port.CellsLen(pagefrags)
 }
 
