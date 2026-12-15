@@ -4208,7 +4208,10 @@ The kin raster backend walks a prepared tape into a transparent, premultiplied
 8-bit sRGB surface. Device coordinates use a Q16 scale of the output DPI
 divided by 96. Polygon and curve coverage use the scan converter's 1/256-pixel
 coordinates and four vertical samples. Vector points round to the subpixel
-grid after the transform. Axial shadings retain fractional gradient-space
+grid after the transform. `bb rasteraa` (D1680) measures what that design
+covers: PNG edges at 96, 150 and 300 dpi against the exact area of each
+authored outline, held to the error of an ideal four-row sampler plus the
+integer pipeline's slack. Axial shadings retain fractional gradient-space
 coordinates when projecting the pixel center onto the axis. Glyph paint reads
 the positioned TrueType or CFF outlines. A resampled image takes its color from decoded
 samples and alpha at the device pixel center. The path and clip coverage

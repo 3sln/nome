@@ -1,0 +1,633 @@
+#!/usr/bin/env python3
+"""bb rasteraa -- B27 RQ3 (D1680): how well does nome's PNG output anti-alias?
+
+`bb raster` and the conformance suites check WHAT nome rasterises; this gate
+measures HOW WELL its edges are covered. nome renders (PNG output, through the
+Go driver, at 96, 150 and 300 dpi) one SVG page of isolated shapes: lines one
+CSS pixel wide and hairlines a quarter pixel wide at every angle from 0 to 90
+degrees in 2-degree steps, filled circles and rounded rectangles at fractional
+positions, and single glyphs of small text (Arimo, the bundled sans, at 7, 9
+and 12 px). Every pixel's alpha is compared with the ANALYTIC coverage of the
+authored shape, computed here and nowhere near nome: the exact signed area of
+the shape's outline inside each pixel square (a font-rs style area
+accumulator over the outline in floating point; circles and corners flattened
+to 2,048 and 512 segments, glyphs read from the TrueType file by the parser
+below with every quadratic split 32 ways), so the reference is the true
+area to about 1e-6.
+
+THE THRESHOLDS ARE THE DESIGN'S, DERIVED, NOT PINNED. nome's scan converter
+(kin/raster.kin) measures horizontal coverage exactly at 1/256 px and samples
+K rows a pixel at their centres (K = 4 today). The gate holds an independent
+model of exactly that design -- K centre sample lines per pixel row, exact
+span lengths, no quantisation -- and computes the model's own error against
+the analytic area on the same shapes. A shape's bound is the model's error
+plus the slack nome's integer pipeline adds and the model does not have: the
+final `floor(c * 255 / full)` (up to 1/255 low), the 1/256-px vertex
+rounding and the 1/1024-px SVG coordinate grid (an edge moved by d px moves a
+pixel's coverage by at most d), and, for curved outlines, nome's own curve
+flattening (its tolerance is a design choice too, `CURVE_SLACK`). So
+`--samples 4` (the default) is what the shipped rasteriser must meet; a
+rasteriser with fewer rows (or a broken one) exceeds it: with two sample rows
+a near-horizontal edge is off by up to a quarter of a pixel where the bound
+allows an eighth plus slack. `--exact` sets K to infinity -- the model's
+error is then zero -- and prints the bounds an exact-area rasteriser (RQ2)
+would need to meet, with nome's standing against them; RQ2 makes that the
+default.
+
+    bb rasteraa                   the gate (K = 4), exit 1 on any breach
+    bb rasteraa --exact           the bounds RQ2's exact coverage must meet
+    bb rasteraa --samples 16      the bounds of another sample-row count
+    bb rasteraa --self-test       negative controls: the model at K = 2 must
+                                  breach the K = 4 bounds, the reference
+                                  must pass them, shifted shapes must breach
+    bb rasteraa --dpi 300         one resolution
+    bb rasteraa --detail          every shape's row, not only the summary
+    bb rasteraa --chrome          also headless Chrome's error (context only)
+    bb rasteraa --drivers DIR     already built drivers
+    bb rasteraa --keep DIR        keep the HTML and PNGs
+
+tiny-skia (kin/scripts/rasteraa-skia, built offline from the local cargo
+registry when it can be; `--no-context` skips it) and Chrome (`--chrome`)
+are reported as CONTEXT: neither is a gate input and neither is the oracle
+-- the analytic area is. tiny-skia fills the very polygons the reference
+measures; Chrome draws the page itself, so its text column is mostly its
+own glyph placement (it positions and hints text its own way).
+"""
+import argparse, json, math, os, re, shutil, struct, subprocess, sys, tempfile, zlib
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+FONT = REPO/'host/go/resources/fonts/Arimo-Regular.ttf'
+DPIS = [96, 150, 300]
+CELL = 32                        # CSS px a shape's cell; a multiple of 16, so 150 and 300 dpi pages are whole pixels
+COLUMNS = 12
+ANGLES = list(range(0, 91, 2))
+LINE_LENGTH = 22.0
+LINE_WIDTHS = [('line', 1.0), ('hairline', 0.25)]
+CIRCLES = [(3.0, 0.37, 0.21), (7.3, 0.5, 0.5), (12.6, 0.13, 0.71)]          # radius, centre fraction x/y
+ROUNDRECTS = [(20.3, 14.7, 3.0, 0.29, 0.43), (24.1, 21.9, 6.5, 0.61, 0.17)]  # w h rx, origin fraction
+GLYPHS = [(7, 'e'), (7, 'H'), (9, 'e'), (9, 'o'), (9, 'x'), (12, 'a'), (12, 'g'), (12, 'H')]
+# The slack nome's integer pipeline adds and the ideal model has not (see the docstring), in coverage 0..1.
+# An edge moved by d device px changes any pixel's coverage by at most d, so each position error is a coverage bound.
+QUANT = 1/255                    # floor(c*255/full): never above, up to one level below
+SUBPIXEL = 1/512 + 1/256         # a vertex rounded to 1/256 px, a crossing truncated to the 1/256 below it
+STROKE = 1/256                   # a stroke's outline offset along an integer normal, rounded to the 1/256 px
+CURVE_SLACK = 0.005              # nome flattens curves to chords; a chord's sag inside a pixel
+
+
+# ------------------------------------------------------------------ shapes
+
+def shapes():
+    """Every shape: (kind, label, svg, outline) with the outline as closed
+    polygons in CSS px; cells are laid out row-major from the top left."""
+    out = []
+    def cell(i):
+        return (i % COLUMNS) * CELL, (i // COLUMNS) * CELL
+    i = 0
+    for kind, width in LINE_WIDTHS:
+        for a in ANGLES:
+            x, y = cell(i); i += 1
+            # The centre at a fraction of a pixel, different per angle, so the
+            # edges cross pixels at every phase rather than at one.
+            cx, cy = x + CELL/2 + 0.1 + (a % 7) * 0.083, y + CELL/2 + 0.27 + (a % 5) * 0.061
+            t = math.radians(a)
+            dx, dy = math.cos(t) * LINE_LENGTH/2, math.sin(t) * LINE_LENGTH/2
+            nx, ny = -math.sin(t) * width/2, math.cos(t) * width/2
+            poly = [(cx - dx + nx, cy - dy + ny), (cx + dx + nx, cy + dy + ny),
+                    (cx + dx - nx, cy + dy - ny), (cx - dx - nx, cy - dy - ny)]
+            svg = (f'<line x1="{cx-dx:.6f}" y1="{cy-dy:.6f}" x2="{cx+dx:.6f}" y2="{cy+dy:.6f}" '
+                   f'stroke="#000" stroke-width="{width}"/>')
+            out.append(dict(kind=kind, label=f'{a}deg', svg=svg, polys=[poly], curved=False, cell=(x, y)))
+    for r, fx, fy in CIRCLES:
+        x, y = cell(i); i += 1
+        cx, cy = x + CELL/2 + fx, y + CELL/2 + fy
+        poly = [(cx + r*math.cos(2*math.pi*k/2048), cy + r*math.sin(2*math.pi*k/2048)) for k in range(2048)]
+        out.append(dict(kind='circle', label=f'r{r}', svg=f'<circle cx="{cx:.6f}" cy="{cy:.6f}" r="{r}" fill="#000"/>',
+                        polys=[poly], curved=True, cell=(x, y)))
+    for w, h, rx, fx, fy in ROUNDRECTS:
+        x, y = cell(i); i += 1
+        ox, oy = x + (CELL - w)/2 + fx, y + (CELL - h)/2 + fy
+        poly = []
+        for (ccx, ccy, start) in ((ox+w-rx, oy+rx, -90), (ox+w-rx, oy+h-rx, 0), (ox+rx, oy+h-rx, 90), (ox+rx, oy+rx, 180)):
+            for k in range(513):
+                t = math.radians(start + 90*k/512)
+                poly.append((ccx + rx*math.cos(t), ccy + rx*math.sin(t)))
+        out.append(dict(kind='roundrect', label=f'{w}x{h}r{rx}',
+                        svg=f'<rect x="{ox:.6f}" y="{oy:.6f}" width="{w}" height="{h}" rx="{rx}" fill="#000"/>',
+                        polys=[poly], curved=True, cell=(x, y)))
+    font = TrueType(FONT.read_bytes())
+    for size, ch in GLYPHS:
+        x, y = cell(i); i += 1
+        # Origins on the 1/64 px layout grid nome positions glyphs on.
+        gx, gy = x + 9 + 11/64, y + 21 + 37/64
+        polys = [[(gx + px*size/font.upem, gy - py*size/font.upem) for px, py in c] for c in font.outline(ch)]
+        out.append(dict(kind='text', label=f'{ch}@{size}px', svg=f'<text x="{gx}" y="{gy}" font-family="Arimo" font-size="{size}" fill="#000">{ch}</text>',
+                        polys=polys, curved=True, cell=(x, y)))
+    return out
+
+
+def page(items):
+    rows = (len(items) + COLUMNS - 1) // COLUMNS
+    w, h = COLUMNS * CELL, rows * CELL
+    body = ''.join(s['svg'] for s in items)
+    html = ('<!doctype html><html><head><meta charset="utf-8"><style>'
+            f'@page{{size:{w}px {h}px;margin:0}}html,body{{margin:0}}svg{{display:block}}'
+            '@font-face{font-family:Arimo;src:url(Arimo-Regular.ttf)}</style></head><body>'
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{body}</svg></body></html>')
+    return html, w, h
+
+
+# ------------------------------------------------------------- TrueType
+
+class TrueType:
+    """Just enough of a TrueType font for outlines: head, maxp, cmap 4, loca, glyf (simple glyphs)."""
+    def __init__(self, data):
+        self.d = data
+        n = struct.unpack('>H', data[4:6])[0]
+        self.t = {data[12+16*i:16+16*i].decode('latin-1'): struct.unpack('>II', data[20+16*i:28+16*i]) for i in range(n)}
+        head = self.t['head'][0]
+        self.upem = struct.unpack('>H', data[head+18:head+20])[0]
+        self.long = struct.unpack('>h', data[head+50:head+52])[0] == 1
+        self.cmap = self._cmap()
+
+    def _cmap(self):
+        d, base = self.d, self.t['cmap'][0]
+        for i in range(struct.unpack('>H', d[base+2:base+4])[0]):
+            pid, eid, off = struct.unpack('>HHI', d[base+4+8*i:base+12+8*i])
+            if (pid, eid) in ((3, 1), (0, 3)) and struct.unpack('>H', d[base+off:base+off+2])[0] == 4:
+                return base + off
+        raise RuntimeError('no cmap format 4')
+
+    def glyph(self, cp):
+        d, s = self.d, self.cmap
+        seg = struct.unpack('>H', d[s+6:s+8])[0] // 2
+        ends, starts = s+14, s+16+2*seg
+        deltas, ranges = starts+2*seg, starts+4*seg
+        for i in range(seg):
+            end, start = struct.unpack('>H', d[ends+2*i:ends+2*i+2])[0], struct.unpack('>H', d[starts+2*i:starts+2*i+2])[0]
+            if start <= cp <= end:
+                delta = struct.unpack('>h', d[deltas+2*i:deltas+2*i+2])[0]
+                ro = struct.unpack('>H', d[ranges+2*i:ranges+2*i+2])[0]
+                if ro == 0:
+                    return (cp + delta) & 0xFFFF
+                at = ranges + 2*i + ro + 2*(cp - start)
+                g = struct.unpack('>H', d[at:at+2])[0]
+                return (g + delta) & 0xFFFF if g else 0
+        return 0
+
+    def outline(self, ch):
+        d, gid = self.d, self.glyph(ord(ch))
+        loca = self.t['loca'][0]
+        if self.long:
+            a, b = struct.unpack('>II', d[loca+4*gid:loca+4*gid+8])
+        else:
+            a, b = (2*v for v in struct.unpack('>HH', d[loca+2*gid:loca+2*gid+4]))
+        g = self.t['glyf'][0] + a
+        nc = struct.unpack('>h', d[g:g+2])[0]
+        if nc < 0:
+            raise RuntimeError(f'{ch!r} is a composite glyph')
+        ends = struct.unpack(f'>{nc}H', d[g+10:g+10+2*nc])
+        n = ends[-1] + 1
+        p = g + 10 + 2*nc
+        p += 2 + struct.unpack('>H', d[p:p+2])[0]
+        flags = []
+        while len(flags) < n:
+            f = d[p]; p += 1; flags.append(f)
+            if f & 8:
+                flags.extend([f] * d[p]); p += 1
+        def coords(short, same):
+            out, v = [], 0
+            nonlocal p
+            for f in flags:
+                if f & short:
+                    dv = d[p]; p += 1; v += dv if f & same else -dv
+                elif not f & same:
+                    v += struct.unpack('>h', d[p:p+2])[0]; p += 2
+                out.append(v)
+            return out
+        xs = coords(2, 16); ys = coords(4, 32)
+        contours, start = [], 0
+        for end in ends:
+            pts = [(xs[k], ys[k], flags[k] & 1) for k in range(start, end+1)]
+            start = end + 1
+            contours.append(flatten(pts))
+        return contours
+
+
+def flatten(pts):
+    """A closed quadratic contour (x, y, on-curve) into a fine polygon."""
+    n = len(pts)
+    first = next((k for k in range(n) if pts[k][2]), None)
+    if first is None:   # all off-curve: start at the midpoint of the first two
+        a, b = pts[0], pts[1]
+        pts = [((a[0]+b[0])/2, (a[1]+b[1])/2, 1)] + pts[1:] + pts[:1]
+        first, n = 0, len(pts)
+    seq = pts[first:] + pts[:first]
+    out = [(seq[0][0], seq[0][1])]
+    cur = seq[0]
+    k = 1
+    while k <= n:
+        p = seq[k % n]
+        if p[2]:
+            out.append((p[0], p[1])); cur = p; k += 1
+            continue
+        q = seq[(k+1) % n]
+        end = q if q[2] else ((p[0]+q[0])/2, (p[1]+q[1])/2, 1)
+        for s in range(1, 33):
+            t = s/32
+            out.append(((1-t)**2*cur[0] + 2*(1-t)*t*p[0] + t*t*end[0], (1-t)**2*cur[1] + 2*(1-t)*t*p[1] + t*t*end[1]))
+        cur = end
+        k += 1 if not q[2] else 2
+    return out[:-1] if out[-1] == out[0] else out
+
+
+# --------------------------------------------------------- the references
+
+def exact(polys, w, h):
+    """The exact area of the polygons (nonzero, winding at most one) inside
+    each pixel of a w x h grid in device px: font-rs's signed-area
+    accumulator, in doubles. Row-major list of floats in 0..1."""
+    a = [0.0] * (w * h + 2)
+    for poly in polys:
+        for i in range(len(poly)):
+            (x0, y0), (x1, y1) = poly[i], poly[(i+1) % len(poly)]
+            if y0 == y1:
+                continue
+            d0 = 1.0
+            if y0 > y1:
+                d0, x0, y0, x1, y1 = -1.0, x1, y1, x0, y0
+            dxdy = (x1 - x0) / (y1 - y0)
+            x = x0
+            if y0 < 0:
+                x -= y0 * dxdy
+            for y in range(max(0, int(y0)), min(h, math.ceil(y1))):
+                line = y * w
+                dy = min(y + 1, y1) - max(y, y0)
+                xn = x + dxdy * dy
+                d = dy * d0
+                lo, hi = (x, xn) if x < xn else (xn, x)
+                lof = math.floor(lo); loi = int(lof)
+                hic = math.ceil(hi); hii = int(hic)
+                if loi < 0 or hii >= w:
+                    raise RuntimeError('shape outside its cell')
+                if hii <= loi + 1:
+                    xmf = 0.5 * (x + xn) - lof
+                    a[line+loi] += d - d * xmf
+                    a[line+loi+1] += d * xmf
+                else:
+                    s = 1 / (hi - lo)
+                    x0f = lo - lof
+                    a0 = 0.5 * s * (1 - x0f) ** 2
+                    x1f = hi - hic + 1
+                    am = 0.5 * s * x1f * x1f
+                    a[line+loi] += d * a0
+                    if hii == loi + 2:
+                        a[line+loi+1] += d * (1 - a0 - am)
+                    else:
+                        a1 = s * (1.5 - x0f)
+                        a[line+loi+1] += d * (a1 - a0)
+                        for xi in range(loi + 2, hii - 1):
+                            a[line+xi] += d * s
+                        a2 = a1 + (hii - loi - 3) * s
+                        a[line+hii-1] += d * (1 - a2 - am)
+                    a[line+hii] += d * am
+                x = xn
+    out, acc = [], 0.0
+    for k in range(w * h):
+        acc += a[k]
+        out.append(min(1.0, abs(acc)))
+    return out
+
+
+def sampled(polys, w, h, k):
+    """The design under test, idealised: K sample lines a pixel row at the
+    centres of K equal bands, exact span lengths along each, nonzero."""
+    out = [0.0] * (w * h)
+    edges = []
+    for poly in polys:
+        for i in range(len(poly)):
+            (x0, y0), (x1, y1) = poly[i], poly[(i+1) % len(poly)]
+            if y0 != y1:
+                edges.append((x0, y0, x1, y1))
+    for py in range(h):
+        for s in range(k):
+            sy = py + (2*s + 1) / (2*k)
+            hits = []
+            for x0, y0, x1, y1 in edges:
+                lo, hi = (y0, y1) if y0 < y1 else (y1, y0)
+                if lo <= sy < hi:
+                    hits.append((x0 + (sy - y0) * (x1 - x0) / (y1 - y0), 1 if y0 < y1 else -1))
+            hits.sort()
+            wind = 0
+            for j in range(len(hits) - 1):
+                wind += hits[j][1]
+                if wind != 0:
+                    xa, xb = hits[j][0], hits[j+1][0]
+                    for px in range(max(0, int(math.floor(xa))), min(w, int(math.ceil(xb)))):
+                        cover = min(xb, px + 1) - max(xa, px)
+                        if cover > 0:
+                            out[py*w + px] += cover / k
+    return [min(1.0, v) for v in out]
+
+
+# ------------------------------------------------------------------ PNGs
+
+def png_alpha(data):
+    assert data[:8] == b'\x89PNG\r\n\x1a\n', 'not a PNG'
+    p, idat, w = 8, b'', 0
+    while p < len(data):
+        n = struct.unpack('>I', data[p:p+4])[0]; kind = data[p+4:p+8]; body = data[p+8:p+8+n]; p += 12 + n
+        if kind == b'IHDR':
+            w, h, depth, colour, _, _, interlace = struct.unpack('>IIBBBBB', body)
+            assert depth == 8 and colour in (2, 6) and interlace == 0, (depth, colour, interlace)
+            bpp = 4 if colour == 6 else 3
+        elif kind == b'IDAT':
+            idat += body
+    raw = zlib.decompress(idat)
+    stride = w * bpp
+    prev = bytearray(stride)
+    rows = []
+    for y in range(h):
+        f = raw[y*(stride+1)]
+        line = bytearray(raw[y*(stride+1)+1:(y+1)*(stride+1)])
+        for x in range(stride):
+            a = line[x-bpp] if x >= bpp else 0
+            b = prev[x]
+            c = prev[x-bpp] if x >= bpp else 0
+            if f == 1: line[x] = (line[x] + a) & 255
+            elif f == 2: line[x] = (line[x] + b) & 255
+            elif f == 3: line[x] = (line[x] + (a + b)//2) & 255
+            elif f == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2*c)
+                line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        rows.append(line); prev = line
+    if bpp == 4:
+        return w, h, [r[x*4+3] / 255 for r in rows for x in range(w)]
+    return w, h, [1 - (r[x*3] + r[x*3+1] + r[x*3+2]) / 765 for r in rows for x in range(w)]
+
+
+def run(args, env=None, timeout=600):
+    p = subprocess.run([str(a) for a in args], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+    if p.returncode != 0:
+        raise RuntimeError(f'{args[0]} failed: ' + p.stderr.decode(errors='replace')[-2000:])
+    return p.stdout
+
+
+def build_drivers():
+    output = run(['kin/scripts/driver', 'build-go'], timeout=1800).decode()
+    m = re.search(r'(?:into|in) (\S+)\s*$', output)
+    if not m:
+        raise RuntimeError('driver build did not return its directory')
+    return Path(m[1])
+
+
+def nome_png(drivers, html, dpi):
+    env = dict(os.environ, NOME_SETTING_OUTPUT_FORMAT='1', NOME_SETTING_RASTER_DPI=str(dpi))
+    cells = run([drivers/'driver-go', '--stage=render', '--base=https://rasteraa.invalid/', '--root='+str(html.parent), html], env=env).split()
+    data = bytes(map(int, cells[1:]))
+    assert int(cells[0]) == len(data), 'malformed driver frame'
+    assert data.count(b'IEND') == 1, 'expected one page'
+    return data
+
+
+def chrome_pngs(work, html_name, w, h, dpis):
+    """Context: headless Chrome's screenshot of the same page, transparent,
+    at each dpi as a device scale factor. None when Chrome is not here."""
+    sys.path.insert(0, str(REPO/'kin/scripts'))
+    import importlib.machinery, importlib.util
+    loader = importlib.machinery.SourceFileLoader('nome_acceptance', str(REPO/'kin/scripts/acceptance'))
+    spec = importlib.util.spec_from_loader('nome_acceptance', loader)
+    acc = importlib.util.module_from_spec(spec); loader.exec_module(acc)
+    from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+    import threading, functools
+    class Quiet(SimpleHTTPRequestHandler):
+        def log_message(self, *a): pass
+    server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(work)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        chrome = acc.Chrome(work, origin='http://127.0.0.1')
+    except RuntimeError as e:
+        server.shutdown(); print(f'  chrome: not available ({e})'); return None
+    try:
+        jobs = [dict(url=f'http://127.0.0.1:{server.server_port}/{html_name}', width=w, height=h,
+                     scale=dpi/96, output=str(work/f'chrome-{dpi}.png')) for dpi in dpis]
+        (work/'chrome-jobs.json').write_text(json.dumps(jobs))
+        run(['node', REPO/'kin/scripts/rasteraa-chrome.mjs', chrome.endpoint, work/'chrome-jobs.json'], timeout=600)
+        print(f'  chrome: {chrome.version}')
+        return {dpi: (work/f'chrome-{dpi}.png').read_bytes() for dpi in dpis}
+    finally:
+        chrome.close(); server.shutdown()
+
+
+def tiny_skia(work, items, w, h, dpis):
+    """Context: tiny-skia's anti-aliased fill of the same outlines (text
+    included, as polygons), from kin/scripts/rasteraa-skia, built offline from
+    the local cargo registry into .cache (or the program NOME_TINY_SKIA
+    names). None when neither is possible."""
+    program = os.environ.get('NOME_TINY_SKIA')
+    if not program:
+        if not shutil.which('cargo'):
+            return None
+        target = REPO/'.cache/rasteraa-skia'
+        p = subprocess.run(['cargo', 'build', '--offline', '--release', '--quiet', '--manifest-path',
+                            str(REPO/'kin/scripts/rasteraa-skia/Cargo.toml')], env=dict(os.environ, CARGO_TARGET_DIR=str(target)),
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=600)
+        if p.returncode != 0:
+            print('  tiny-skia: not available (no offline build)'); return None
+        program = target/'release/rasteraa-skia'
+    out = {}
+    for dpi in dpis:
+        lines = [f'{round(w*dpi/96)} {round(h*dpi/96)} {dpi/96}']
+        lines += [' '.join(f'{x:.6f} {y:.6f}' for x, y in poly) for item in items for poly in item['polys']]
+        (work/f'skia-{dpi}.txt').write_text('\n'.join(lines) + '\n')
+        run([program, work/f'skia-{dpi}.txt', work/f'skia-{dpi}.png'])
+        out[dpi] = (work/f'skia-{dpi}.png').read_bytes()
+    print('  tiny-skia: 0.11.4 (kin/scripts/rasteraa-skia)')
+    return out
+
+
+# -------------------------------------------------------------- measuring
+
+def window(item, dpi):
+    s = dpi / 96
+    x, y = item['cell']
+    return int(math.floor(x*s)), int(math.floor(y*s)), int(math.ceil((x+CELL)*s)) - int(math.floor(x*s)), int(math.ceil((y+CELL)*s)) - int(math.floor(y*s))
+
+
+def device(item, dpi, ox, oy, shift=0.0):
+    s = dpi / 96
+    return [[(px*s - ox + shift, py*s - oy + shift) for px, py in p] for p in item['polys']]
+
+
+def errors(got, want):
+    """(max, mean over edge pixels) of |got - want|: the max over every pixel of
+    the cell, the mean over the pixels the edge touches in either image."""
+    worst, total, n = 0.0, 0.0, 0
+    for g, e in zip(got, want):
+        err = abs(g - e)
+        if err > worst:
+            worst = err
+        if 1e-6 < e < 1 - 1e-6 or 0 < g < 1:
+            total += err; n += 1
+    return worst, (total / n if n else 0.0)
+
+
+def slack(item, dpi):
+    """What nome may add to the model's error at `dpi`: (max, mean)."""
+    stroke = STROKE if item['kind'] in ('line', 'hairline') else 0
+    curve = CURVE_SLACK if item['curved'] else 0
+    return QUANT + SUBPIXEL + stroke + curve, QUANT/2 + SUBPIXEL/2 + stroke/2 + curve/4
+
+
+def bounds(item, model, dpi):
+    """The bound a shape is held to: the K-row model's error plus nome's slack."""
+    top, mean = slack(item, dpi)
+    return model[0] + top, model[1] + mean
+
+
+def crop(alpha, pw, ox, oy, w, h):
+    return [alpha[(oy+j)*pw + ox + i] for j in range(h) for i in range(w)]
+
+
+def measure(items, pages, k, dpis, context):
+    """Every shape at every dpi: nome's error, the model's, the bounds, context."""
+    rows = []
+    for dpi in dpis:
+        pw, ph, alpha = png_alpha(pages[dpi])
+        ctx = {name: png_alpha(c[dpi]) for name, c in context.items()}
+        for item in items:
+            ox, oy, w, h = window(item, dpi)
+            poly = device(item, dpi, ox, oy)
+            want = exact(poly, w, h)
+            model = errors(sampled(poly, w, h, k), want) if k else (0.0, 0.0)
+            row = dict(dpi=dpi, kind=item['kind'], label=item['label'], nome=errors(crop(alpha, pw, ox, oy, w, h), want),
+                       model=model, bound=bounds(item, model, dpi))
+            for name, (cw, ch, ca) in ctx.items():
+                row[name] = errors(crop(ca, cw, ox, oy, w, h), want) if cw >= ox + w and ch >= oy + h else None
+            rows.append(row)
+    return rows
+
+
+def report(rows, detail, names, title):
+    """Per shape (with --detail) and per shape kind and dpi: nome's worst and
+    mean error, the bound (for a group: the bound of its worst row, and how
+    many rows are within theirs), the model's error and the context's."""
+    print(f'\n  {title}')
+    head = (f'  {"dpi":>4} {"shape":<10} {"case":<12} {"nome max":>8} {"mean":>7} {"bound max/mean":>14} {"within":>7}'
+            f' {"model max":>9} {"mean":>7}')
+    for name in names:
+        head += f' {name+" max":>14} {"mean":>7}'
+    def line(r, case, within):
+        s = (f'  {r["dpi"]:>4} {r["kind"]:<10} {case:<12} {r["nome"][0]:8.4f} {r["nome"][1]:7.4f} '
+             f'{r["bound"][0]:7.4f}/{r["bound"][1]:6.4f} {within:>7} {r["model"][0]:9.4f} {r["model"][1]:7.4f}')
+        for name in names:
+            v = r.get(name)
+            s += f' {v[0]:14.4f} {v[1]:7.4f}' if v else f' {"-":>14} {"-":>7}'
+        return s
+    print(head)
+    groups = {}
+    for r in rows:
+        groups.setdefault((r['dpi'], r['kind']), []).append(r)
+    for (dpi, kind), rs in groups.items():
+        if detail:
+            for r in rs:
+                print(line(r, r['label'], 'yes' if not breaches([r]) else 'NO'))
+        worst = max(rs, key=lambda r: r['nome'][0])
+        agg = dict(dpi=dpi, kind=kind, nome=(worst['nome'][0], sum(r['nome'][1] for r in rs)/len(rs)),
+                   bound=worst['bound'],
+                   model=(max(r['model'][0] for r in rs), sum(r['model'][1] for r in rs)/len(rs)))
+        for name in names:
+            vs = [r[name] for r in rs if r.get(name)]
+            agg[name] = (max(v[0] for v in vs), sum(v[1] for v in vs)/len(vs)) if vs else None
+        print(line(agg, f'all {len(rs)}', f'{len(rs) - len(breaches(rs))}/{len(rs)}'))
+
+
+def breaches(rows, key='nome'):
+    return [r for r in rows if r[key][0] > r['bound'][0] + 1e-9 or r[key][1] > r['bound'][1] + 1e-9]
+
+
+def self_test(items, dpis, k):
+    """Negative controls, on the gate's own arithmetic: the model at K/2 rows
+    must breach the K-row bounds somewhere at every dpi; the analytic
+    reference itself must not; a shape drawn half a pixel off must."""
+    bad = 0
+    for dpi in dpis:
+        coarse = shifted = 0
+        for item in items:
+            ox, oy, w, h = window(item, dpi)
+            poly = device(item, dpi, ox, oy)
+            want = exact(poly, w, h)
+            model = errors(sampled(poly, w, h, k), want)
+            b = bounds(item, model, dpi)
+            fewer = errors(sampled(poly, w, h, max(1, k // 2)), want)
+            coarse += fewer[0] > b[0] or fewer[1] > b[1]
+            same = errors(want, want)
+            if same[0] > b[0] or same[1] > b[1]:
+                print(f'  FAIL self-test: the reference breaches its own bound ({item["kind"]} {item["label"]} @{dpi})'); bad += 1
+            moved = errors(exact(device(item, dpi, ox, oy, 0.5), w, h), want)
+            shifted += moved[0] > b[0] or moved[1] > b[1]
+        ok = coarse > 0 and shifted == len(items)
+        print(f'  {"ok  " if ok else "FAIL"} self-test @{dpi}: K={max(1, k//2)} breaches {coarse} of {len(items)} K={k} bounds; '
+              f'a 1/2 px shift breaches {shifted} of {len(items)}')
+        bad += not ok
+    return bad
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--samples', type=int, default=4, help='sample rows per pixel of the design under test (default 4)')
+    ap.add_argument('--exact', action='store_true', help='bounds for exact area coverage (RQ2)')
+    ap.add_argument('--self-test', action='store_true')
+    ap.add_argument('--dpi', type=int, action='append')
+    ap.add_argument('--detail', action='store_true')
+    ap.add_argument('--chrome', action='store_true', help='also headless Chrome (context)')
+    ap.add_argument('--context', action=argparse.BooleanOptionalAction, default=True, help='tiny-skia context when it builds offline')
+    ap.add_argument('--drivers', type=Path)
+    ap.add_argument('--keep', type=Path)
+    a = ap.parse_args()
+    os.chdir(REPO)
+    dpis = a.dpi or DPIS
+    k = 0 if a.exact else a.samples
+    items = shapes()
+    controls = self_test(items, dpis, a.samples)
+    if a.self_test:
+        sys.exit(1 if controls else 0)
+    work = Path(tempfile.mkdtemp(prefix='nome-rasteraa.'))
+    try:
+        html, w, h = page(items)
+        (work/'aa.html').write_text(html)
+        shutil.copy(FONT, work/'Arimo-Regular.ttf')
+        drivers = a.drivers or build_drivers()
+        pages = {dpi: nome_png(drivers, work/'aa.html', dpi) for dpi in dpis}
+        for dpi, data in pages.items():
+            (work/f'nome-{dpi}.png').write_bytes(data)
+        context = {}
+        if a.chrome:
+            c = chrome_pngs(work, 'aa.html', w, h, dpis)
+            if c: context['chrome'] = c
+        if a.context:
+            s = tiny_skia(work, items, w, h, dpis)
+            if s: context['tiny-skia'] = s
+        rows = measure(items, pages, k, dpis, context)
+        title = ('bounds of EXACT area coverage (RQ2): quantisation and vertex slack only' if k == 0 else
+                 f'bounds of the {k}-row design: the {k}-row model\'s error + slack (floor {QUANT:.4f}, subpixel {SUBPIXEL:.4f}, '
+                 f'strokes {STROKE:.4f}, curves {CURVE_SLACK:.4f}; means half that, curves a quarter)')
+        report(rows, a.detail, list(context), title)
+        bad = breaches(rows)
+        for r in bad:
+            print(f'  FAIL {r["kind"]} {r["label"]} @{r["dpi"]} dpi: max {r["nome"][0]:.4f} mean {r["nome"][1]:.4f} '
+                  f'past {r["bound"][0]:.4f}/{r["bound"][1]:.4f}')
+        print(f'\n  {len(rows) - len(bad)} of {len(rows)} shape rows within the '
+              f'{"exact-coverage" if k == 0 else str(k) + "-row"} bounds ({len(items)} shapes x {len(dpis)} dpi)')
+        if a.keep:
+            a.keep.mkdir(parents=True, exist_ok=True)
+            for f in work.iterdir():
+                if f.is_file(): shutil.copy(f, a.keep/f.name)
+            (a.keep/'rows.json').write_text(json.dumps(rows, indent=1))
+        sys.exit(1 if bad or controls else 0)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+if __name__ == '__main__':
+    main()
