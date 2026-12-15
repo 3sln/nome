@@ -229,8 +229,10 @@ final class Paintfill {
         if (Boxtree.bxCount(boxes) < 2) {
             return -1;
         }
-        int root = 0;
-        int rel = Boxtree.bxAt(boxes, 0, Boxtree.bfEl());
+        // D1667: the root is the box ranked first, and the body the first
+        // `body` child in document order (ranks), whatever their numbers.
+        int root = Boxtree.bxRanked(boxes, 0);
+        int rel = Boxtree.bxAt(boxes, root, Boxtree.bfEl());
         int body = -1;
         int b = 1;
         if (rel < 0) {
@@ -256,9 +258,10 @@ final class Paintfill {
             return -1;
         }
         while ((b < Boxtree.bxCount(boxes)) && (body < 0)) {
-            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int rb = Boxtree.bxRanked(boxes, b);
+            int el = Boxtree.bxAt(boxes, rb, Boxtree.bfEl());
             if ((el >= 0) && ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && ((Dom.nodeAt(nodes, el, Dom.nfParent()) == rel) && (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagBody())))) {
-                body = b;
+                body = rb;
             }
             b += 1;
         }
@@ -314,7 +317,8 @@ final class Paintfill {
         if (Boxtree.bxCount(boxes) < 1) {
             return 0;
         }
-        int rel = Boxtree.bxAt(boxes, 0, Boxtree.bfEl());
+        int root = Boxtree.bxRanked(boxes, 0);
+        int rel = Boxtree.bxAt(boxes, root, Boxtree.bfEl());
         int marked = 0;
         int b = 1;
         int body = -1;
@@ -327,7 +331,7 @@ final class Paintfill {
         if (Dom.nodeAt(nodes, rel, Dom.nfTag()) != Tags.tagHtml()) {
             return 0;
         }
-        marked = pfCanvasMark(lattice, 0);
+        marked = pfCanvasMark(lattice, root);
         if (pfNoImage(t, rows, rel) == 0) {
             return marked;
         }
@@ -338,9 +342,10 @@ final class Paintfill {
             return marked;
         }
         while ((b < Boxtree.bxCount(boxes)) && (body < 0)) {
-            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int rb = Boxtree.bxRanked(boxes, b);
+            int el = Boxtree.bxAt(boxes, rb, Boxtree.bfEl());
             if ((el >= 0) && ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && ((Dom.nodeAt(nodes, el, Dom.nfParent()) == rel) && (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagBody())))) {
-                body = b;
+                body = rb;
             }
             b += 1;
         }
@@ -1101,10 +1106,12 @@ final class Paintfill {
         // and which of its value's pictures, for the host to name the
         // bytes by. Answers how many.
         Port.cellsDrop(out, 0);
+        // D1667: box order is RANK order, whatever the boxes' numbers.
         int n = Boxtree.bxCount(boxes);
         int b = 0;
         while (b < n) {
-            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int rb = Boxtree.bxRanked(boxes, b);
+            int el = Boxtree.bxAt(boxes, rb, Boxtree.bfEl());
             int cnt = pfLayerCount(bgx, el);
             if (cnt > 0) {
                 int start = Port.cellsAt(bgx, el * 2);
@@ -1121,7 +1128,8 @@ final class Paintfill {
         int box = 0;
         if (maskStart >= 0) {
             while (box < Boxtree.bxCount(boxes)) {
-                int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+                int rbox = Boxtree.bxRanked(boxes, box);
+                int el = Boxtree.bxAt(boxes, rbox, Boxtree.bfEl());
                 int at = maskStart + 1 + (el * 2);
                 int j = 0;
                 if (el >= 0) {
@@ -1383,17 +1391,32 @@ final class Paintfill {
         // or every later image would name the wrong stream. Answers how
         // many boxes it wrote.
         Port.cellsDrop(out, 0);
+        // D1667: the ordinals are taken in box ORDER (ranks) first; the rows
+        // are written a box a row, by number.
         int n = Boxtree.bxCount(boxes);
+        Port.Cells ids = Port.newCells();
         int next = 0;
         int b = 0;
+        while (b < n) {
+            Port.cellsPush(ids, -1);
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            int rb = Boxtree.bxRanked(boxes, b);
+            if (pfImageWidth(imgs, Boxtree.bxAt(boxes, rb, Boxtree.bfEl())) >= 0) {
+                Port.cellsSet(ids, rb, next);
+                next += 1;
+            }
+            b += 1;
+        }
+        b = 0;
         while (b < n) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int w = pfImageWidth(imgs, el);
             int ok = 0;
             if (w >= 0) {
-                if (pfHidden(t, rows, nodes, el) == 1) {
-                    next += 1;
-                } else {
+                if (pfHidden(t, rows, nodes, el) != 1) {
                     ok = 1;
                 }
             }
@@ -1408,8 +1431,7 @@ final class Paintfill {
                 int nw = pfNatural(imgs, el, 0);
                 int nh = pfNatural(imgs, el, 1);
                 Usedlen.ulBgPositionOf(t, rows, sizes, lens, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, Usedtext.usObjectPosition(), 0, pos);
-                Port.cellsPush(out, next);
-                next += 1;
+                Port.cellsPush(out, Port.cellsAt(ids, b));
                 Port.cellsPush(out, nw);
                 Port.cellsPush(out, nh);
                 Port.cellsPush(out, pfNatural(imgs, el, 2));
@@ -1438,11 +1460,20 @@ final class Paintfill {
         // their bytes in. `under` is scratch. Answers how many boxes.
         Port.cellsDrop(out, 0);
         Port.cellsDrop(under, 0);
+        // D1667: the boxes are visited in ORDER (ranks): ids, the rows under
+        // and the border records follow it; each box's top row is its own,
+        // by number.
         int n = Boxtree.bxCount(boxes);
         int next = 0;
         Port.Cells borderMeta = Port.newCells();
-        int b = 0;
-        while (b < n) {
+        int r = 0;
+        while (r < (n * Dlbuild.biStride())) {
+            Port.cellsPush(out, 0);
+            r += 1;
+        }
+        r = 0;
+        while (r < n) {
+            int b = Boxtree.bxRanked(boxes, r);
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int cnt = pfLayerCount(bgx, el);
             int borderRow = -1;
@@ -1454,12 +1485,7 @@ final class Paintfill {
                 }
             }
             if (cnt == 0) {
-                int c = 1;
-                Port.cellsPush(out, -1);
-                while (c < Dlbuild.biStride()) {
-                    Port.cellsPush(out, 0);
-                    c += 1;
-                }
+                Port.cellsSet(out, b * Dlbuild.biStride(), -1);
             } else {
                 int start = Port.cellsAt(bgx, el * 2);
                 int j = 0;
@@ -1520,7 +1546,7 @@ final class Paintfill {
                         int from = u * Dlbuild.biStride();
                         int c2 = 0;
                         while (c2 < Dlbuild.biStride()) {
-                            Port.cellsPush(out, Port.cellsAt(under, from + c2));
+                            Port.cellsSet(out, (b * Dlbuild.biStride()) + c2, Port.cellsAt(under, from + c2));
                             c2 += 1;
                         }
                         Port.cellsDrop(under, from);
@@ -1548,7 +1574,7 @@ final class Paintfill {
                 }
                 next += 1;
             }
-            b += 1;
+            r += 1;
         }
         int c3 = 0;
         while (c3 < Port.cellsLen(under)) {

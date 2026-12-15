@@ -1145,8 +1145,19 @@ func PaOrderRanked(boxes *port.Cells, ranks *port.Cells, out *port.Cells) int32 
 	port.CellsDrop(out, 0)
 	if PaCount(boxes) > 0 {
 		var ix *port.Cells = port.NewCells()
+		var root int32 = 0
+		var r int32 = 0
+		// D1667: the root is the box ranked first, whatever its number.
+		if port.CellsLen(ranks) == PaCount(boxes) {
+			for r < port.CellsLen(ranks) {
+				if port.CellsAt(ranks, r) == 0 {
+					root = r
+				}
+				r += 1
+			}
+		}
 		PaIndexRanked(boxes, ranks, ix)
-		PaUnit(boxes, ix, ranks, 0, 0, out)
+		PaUnit(boxes, ix, ranks, root, 0, out)
 	}
 	return 0
 }

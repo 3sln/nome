@@ -4,7 +4,7 @@
  (:require [nome.borderimage :refer [be-find]]
            [nome.lang :refer [I32 Blob Cells new-cells]]
            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-append]]
-           [nome.boxtree :refer [bx-at bx-kid bx-count bf-inner bf-count bf-el]]
+           [nome.boxtree :refer [bx-at bx-kid bx-count bf-inner bf-count bf-el bx-rank]]
            [nome.dom :refer [node-at nf-kind nf-start nf-span nk-text]]
            [nome.display :refer [it-table it-table-cell it-table-row it-table-column
                                  it-table-column-group it-table-row-group
@@ -365,19 +365,22 @@
     (set i 0)
     (while (< i nr) (do (cells-push rowmap -1) (set i (+ i 1)))))
   (return 0))
-(defn ^I32 tp-group-at [^Cells groups ^I32 g]
-  (comment "`g`'s position in the ascending `groups`, or -1.")
-  (let [^:mut ^I32 lo 0 ^:mut ^I32 hi (cells-len groups)]
+(defn ^I32 tp-group-at [^Cells boxes ^Cells groups ^I32 g]
+  (comment "`g`'s position in `groups`, ascending in source order (ranks,")
+  (comment "D1667), or -1.")
+  (if (< g 0) (return -1))
+  (let [^:mut ^I32 lo 0 ^:mut ^I32 hi (cells-len groups) ^I32 rg (bx-rank boxes g)]
     (while (< lo hi)
       (let [^I32 mid (quot (+ lo hi) 2) ^I32 v (cells-at groups mid)]
         (if (== v g) (return mid))
-        (if (< v g) (set lo (+ mid 1)) (set hi mid)))))
+        (if (< (bx-rank boxes v) rg) (set lo (+ mid 1)) (set hi mid)))))
   (return -1))
-(defn ^I32 tp-sorted-push [^:mut ^Cells list ^I32 b]
-  (comment "`b` into ascending `list` from its end: near-sorted input is linear.")
+(defn ^I32 tp-sorted-push [^Cells boxes ^:mut ^Cells list ^I32 b]
+  (comment "`b` into `list`, ascending in source order (ranks, D1667), from its")
+  (comment "end: near-sorted input is linear.")
   (cells-push list b)
   (let [^:mut ^I32 j (- (cells-len list) 1)]
-    (while (and (> j 0) (> (cells-at list (- j 1)) b))
+    (while (and (> j 0) (> (bx-rank boxes (cells-at list (- j 1))) (bx-rank boxes b)))
       (do (cells-set list j (cells-at list (- j 1)))
           (set j (- j 1))))
     (cells-set list j b))
@@ -421,9 +424,9 @@
                 (while (< at bend)
                   (do (let [^I32 b (cells-at objects (cells-at rbx at))]
                         (tp-restore model out b) (td-set out b (td-row) i)
-                        (cells-push dirty b) (tp-sorted-push items b))
+                        (cells-push dirty b) (tp-sorted-push boxes items b))
                       (set at (+ at 1))))))
-            (let [^I32 k (tp-group-at groups (td-at model rb (td-group)))]
+            (let [^I32 k (tp-group-at boxes groups (td-at model rb (td-group)))]
               (if (>= k 0)
                 (do (if (< (cells-at gcount (+ (* k 2) 1)) 0)
                       (do (cells-set gcount (+ (* k 2) 1) i) (cells-push touched k)))
@@ -436,13 +439,13 @@
             (td-set out b (td-row) (cells-at gcount (+ (* k 2) 1)))
             (td-set out b (td-rs) (cells-at gcount (* k 2)))
             (cells-set gcount (* k 2) 0) (cells-set gcount (+ (* k 2) 1) -1)
-            (cells-push dirty b) (tp-sorted-push items b))
+            (cells-push dirty b) (tp-sorted-push boxes items b))
           (set i (+ i 1))))
     (comment "The page's objects: the statics and the shown, merged ascending.")
     (cells-drop pobjs 0)
     (let [^:mut ^I32 a 0 ^:mut ^I32 c 0 ^I32 na (cells-len statics) ^I32 nc (cells-len items)]
       (while (or (< a na) (< c nc))
-        (if (and (< a na) (or (>= c nc) (< (cells-at statics a) (cells-at items c))))
+        (if (and (< a na) (or (>= c nc) (< (bx-rank boxes (cells-at statics a)) (bx-rank boxes (cells-at items c)))))
           (do (cells-push pobjs (cells-at statics a)) (set a (+ a 1)))
           (do (cells-push pobjs (cells-at items c)) (set c (+ c 1))))))
     (let [^I32 visible-count (cells-len visible) ^I32 row-base (cells-len out) ^:mut ^I32 q 0]

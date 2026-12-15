@@ -38,23 +38,23 @@ fn test_a_paragraph_s_rows_go_in_in_paragraph_order() {
     row(bands, 9, 0, 30);
     row(two, 5, 0, 40);
     row(two, 5, 50, 60);
-    crate::port::assert_eq(pj_bands_put(bands, 5, two), 5, "two rows in");
+    crate::port::assert_eq(pj_bands_put(&mut crate::port::Cells::new(), bands, 5, two), 5, "two rows in");
     crate::port::assert_eq(paras(bands), 35579, "before the first later paragraph");
-    crate::port::assert_eq(pj_rows_for(bands, 5, got), 12, "both of paragraph 5's rows");
+    crate::port::assert_eq(pj_rows_for(&mut crate::port::Cells::new(), bands, 5, got), 12, "both of paragraph 5's rows");
     crate::port::assert_eq(crate::port::cells_at(got, 11), 60, "in their order");
-    crate::port::assert_eq(pj_bands_put(bands, 7, none), 4, "no rows: paragraph 7's go");
+    crate::port::assert_eq(pj_bands_put(&mut crate::port::Cells::new(), bands, 7, none), 4, "no rows: paragraph 7's go");
     crate::port::assert_eq(paras(bands), 3559, "and nothing else moves");
     row(eight, 8, 0, 70);
     row(eight, 8, 80, 90);
-    crate::port::assert_eq(pj_bands_put(bands, 8, eight), 6, "a paragraph between");
+    crate::port::assert_eq(pj_bands_put(&mut crate::port::Cells::new(), bands, 8, eight), 6, "a paragraph between");
     crate::port::assert_eq(paras(bands), 355889, "lands between");
     row(none, 9, 0, 1);
-    crate::port::assert_eq(pj_bands_put(bands, 9, none), 6, "a paragraph's rows replaced");
-    crate::port::assert_eq(pj_rows_for(bands, 9, got), 6, "one row");
+    crate::port::assert_eq(pj_bands_put(&mut crate::port::Cells::new(), bands, 9, none), 6, "a paragraph's rows replaced");
+    crate::port::assert_eq(pj_rows_for(&mut crate::port::Cells::new(), bands, 9, got), 6, "one row");
     crate::port::assert_eq(crate::port::cells_at(got, 5), 1, "the new one");
-    crate::port::assert_eq(pj_rows_for(bands, 4, got), 0, "a paragraph with none");
-    crate::port::assert_eq(pj_rows_for(bands, 0, got), 0, "before every row");
-    crate::port::assert_eq(pj_rows_for(bands, 12, got), 0, "after every row");
+    crate::port::assert_eq(pj_rows_for(&mut crate::port::Cells::new(), bands, 4, got), 0, "a paragraph with none");
+    crate::port::assert_eq(pj_rows_for(&mut crate::port::Cells::new(), bands, 0, got), 0, "before every row");
+    crate::port::assert_eq(pj_rows_for(&mut crate::port::Cells::new(), bands, 12, got), 0, "after every row");
 }
 #[test]
 fn test_a_paragraph_that_comes_back_is_pinned_and_settles() {
@@ -77,33 +77,33 @@ fn test_a_paragraph_that_comes_back_is_pinned_and_settles() {
     row(tbands, 2, 0, 5);
     row(tbands, 4, 0, 10);
     row(pbands, 4, 0, 20);
-    crate::port::assert_eq(pj_page_cands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "B is not A");
+    crate::port::assert_eq(pj_page_cands(&mut crate::port::Cells::new(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "B is not A");
     crate::port::assert_eq(crate::port::cells_at(cand, 0), 4, "paragraph 4");
     crate::port::assert_eq(crate::port::cells_at(nb, 1), 6, "one row");
     crate::port::assert_eq(crate::port::cells_at(nb, 7), 20, "B");
     crate::port::assert_eq(crate::port::cells_len(pins), 0, "nothing pinned yet");
-    pj_bands_replace(tbands, nb, rowsof);
+    pj_bands_replace(&mut crate::port::Cells::new(), tbands, nb, rowsof);
     crate::port::assert_eq(crate::port::cells_at(rowsof, 4), 1, "paragraph 4 has rows");
     // BROKEN BESIDE B, THE PAGE SAYS A AGAIN: the self-break class.
     crate::port::cells_drop(pbands, 0);
     row(pbands, 4, 0, 10);
-    crate::port::assert_eq(pj_page_cands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "fitted once more");
+    crate::port::assert_eq(pj_page_cands(&mut crate::port::Cells::new(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "fitted once more");
     crate::port::assert_eq(crate::port::cells_at(nb, 1), 12, "against both rows");
-    crate::port::assert_eq(pj_rows_for(pins, 4, got), 12, "and pinned to both");
+    crate::port::assert_eq(pj_rows_for(&mut crate::port::Cells::new(), pins, 4, got), 12, "and pinned to both");
     crate::port::assert_eq(crate::port::cells_at(got, 5), 10, "A first, as it was first");
     crate::port::assert_eq(crate::port::cells_at(got, 11), 20, "then B");
-    pj_bands_replace(tbands, nb, rowsof);
+    pj_bands_replace(&mut crate::port::Cells::new(), tbands, nb, rowsof);
     crate::port::assert_eq(paras(tbands), 244, "in paragraph order");
     // AND IT SETTLES: whichever of the two the page says next, the
     // round's form of it is the pin, which is what it was broken with.
-    crate::port::assert_eq(pj_page_cands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "A again is no change");
+    crate::port::assert_eq(pj_page_cands(&mut crate::port::Cells::new(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "A again is no change");
     crate::port::cells_drop(pbands, 0);
     row(pbands, 4, 0, 20);
-    crate::port::assert_eq(pj_page_cands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "nor is B");
+    crate::port::assert_eq(pj_page_cands(&mut crate::port::Cells::new(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "nor is B");
     // A NEW ROW BESIDE THE PIN IS A CHANGE, the pin grown by it.
     crate::port::cells_drop(pbands, 0);
     row(pbands, 4, 0, 30);
-    crate::port::assert_eq(pj_page_cands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "C is new");
+    crate::port::assert_eq(pj_page_cands(&mut crate::port::Cells::new(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "C is new");
     crate::port::assert_eq(crate::port::cells_at(nb, 1), 18, "the pin, then C");
     crate::port::assert_eq(crate::port::cells_at(nb, 19), 30, "C last");
 }
@@ -123,11 +123,11 @@ fn test_a_paragraph_whose_rows_hold_is_left_alone() {
     crate::port::cells_push(list, 6);
     row(tbands, 3, 0, 10);
     row(pbands, 3, 0, 10);
-    crate::port::assert_eq(pj_page_cands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "the same rows, and no rows at all, are no change");
+    crate::port::assert_eq(pj_page_cands(&mut crate::port::Cells::new(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "the same rows, and no rows at all, are no change");
     crate::port::assert_eq(crate::port::cells_len(hent), 0, "and nothing is remembered");
     // A PARAGRAPH THAT LOSES ITS FLOAT is a change to no rows.
     crate::port::cells_drop(pbands, 0);
-    crate::port::assert_eq(pj_page_cands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "its rows are gone");
+    crate::port::assert_eq(pj_page_cands(&mut crate::port::Cells::new(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "its rows are gone");
     crate::port::assert_eq(crate::port::cells_at(nb, 1), 0, "to none");
 }
 pub(crate) fn pl_next(s: i32) -> i32 {
@@ -211,7 +211,7 @@ fn test_the_kept_band_index_is_the_index_built_again() {
         }
         crate::port::cells_drop(plain, 0);
         crate::port::cells_append(plain, tbands, 0, crate::port::cells_len(tbands));
-        if tp_band_index_sorted(tbands, nbx, ix, rl) < 0 {
+        if tp_band_index_sorted(&mut crate::port::Cells::new(), tbands, nbx, ix, rl) < 0 {
             ok = 0;
         }
         // Five refits, each putting in one to three paragraphs at or
@@ -243,7 +243,7 @@ fn test_the_kept_band_index_is_the_index_built_again() {
             let mut same: i32 = 1;
             let had: &mut crate::port::Cells = &mut crate::port::Cells::new();
             while at < crate::port::cells_len(nb) {
-                if pj_rows_for(tbands, crate::port::cells_at(nb, at), had) != crate::port::cells_at(nb, at + 1) {
+                if pj_rows_for(&mut crate::port::Cells::new(), tbands, crate::port::cells_at(nb, at), had) != crate::port::cells_at(nb, at + 1) {
                     same = 0;
                 }
                 at += 2 + crate::port::cells_at(nb, at + 1);
@@ -251,7 +251,7 @@ fn test_the_kept_band_index_is_the_index_built_again() {
             if same == 1 {
                 inplace += 1;
             }
-            ok = pj_ix_replace(tbands, nb, rowsof, nbx, ix, rl, ok);
+            ok = pj_ix_replace(&mut crate::port::Cells::new(), tbands, nb, rowsof, nbx, ix, rl, ok);
             // The reference: each paragraph put in alone (`pj-bands-put`).
             let mut at2: i32 = 0;
             let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -259,7 +259,7 @@ fn test_the_kept_band_index_is_the_index_built_again() {
                 let cnt2: i32 = crate::port::cells_at(nb, at2 + 1);
                 crate::port::cells_drop(one, 0);
                 crate::port::cells_append(one, nb, at2 + 2, cnt2);
-                pj_bands_put(plain, crate::port::cells_at(nb, at2), one);
+                pj_bands_put(&mut crate::port::Cells::new(), plain, crate::port::cells_at(nb, at2), one);
                 at2 += 2 + cnt2;
             }
             steps += 1;
@@ -268,7 +268,7 @@ fn test_the_kept_band_index_is_the_index_built_again() {
             }
             if ok == 1 {
                 kept += 1;
-                tp_band_index_sorted(plain, nbx, ix2, rl2);
+                tp_band_index_sorted(&mut crate::port::Cells::new(), plain, nbx, ix2, rl2);
                 if (pl_same(ix, ix2) == 1) && (pl_same(rl, rl2) == 1) {
                     holds += 1;
                 } else {
@@ -321,7 +321,7 @@ fn test_an_appended_table_is_the_table_put_in() {
         }
         crate::port::cells_drop(plain, 0);
         crate::port::cells_append(plain, tbands, 0, crate::port::cells_len(tbands));
-        crate::port::assert_that(tp_band_index_sorted(tbands, nbx, ix, rl) >= 0, "a table in paragraph order opens");
+        crate::port::assert_that(tp_band_index_sorted(&mut crate::port::Cells::new(), tbands, nbx, ix, rl) >= 0, "a table in paragraph order opens");
         let mut step: i32 = 0;
         while step < 6 {
             crate::port::cells_drop(nb, 0);
@@ -352,7 +352,7 @@ fn test_an_appended_table_is_the_table_put_in() {
                 let cnt2: i32 = crate::port::cells_at(nb, at2 + 1);
                 crate::port::cells_drop(one, 0);
                 crate::port::cells_append(one, nb, at2 + 2, cnt2);
-                pj_bands_put(plain, crate::port::cells_at(nb, at2), one);
+                pj_bands_put(&mut crate::port::Cells::new(), plain, crate::port::cells_at(nb, at2), one);
                 at2 += 2 + cnt2;
             }
             steps += 1;
@@ -361,7 +361,7 @@ fn test_an_appended_table_is_the_table_put_in() {
             let mut sc: i32 = 1;
             while r#box < nbx {
                 pj_xt_rows(tbands, ix, rl, r#box, a);
-                pj_rows_for(plain, r#box, b);
+                pj_rows_for(&mut crate::port::Cells::new(), plain, r#box, b);
                 if pl_same(a, b) == 0 {
                     same = 0;
                 }
@@ -381,7 +381,7 @@ fn test_an_appended_table_is_the_table_put_in() {
             scanok += sc;
             step += 1;
         }
-        pj_xt_close(tbands, ix, rl, nbx);
+        pj_xt_close(&mut crate::port::Cells::new(), tbands, ix, rl, nbx);
         if pl_same(tbands, plain) == 1 {
             closed += 1;
         }
@@ -390,7 +390,7 @@ fn test_an_appended_table_is_the_table_put_in() {
         crate::port::cells_push(nb, 1);
         crate::port::cells_push(nb, 6);
         row(nb, 2, 0, 10);
-        tp_band_index_sorted(tbands, nbx, ix, rl);
+        tp_band_index_sorted(&mut crate::port::Cells::new(), tbands, nbx, ix, rl);
         crate::port::cells_drop(a, 0);
         crate::port::cells_append(a, tbands, 0, crate::port::cells_len(tbands));
         if (pj_xt_put_nb(tbands, nb, rowsof, nbx, ix, rl) == 0) && (pl_same(a, tbands) == 1) {

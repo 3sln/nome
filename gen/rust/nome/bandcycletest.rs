@@ -37,20 +37,20 @@ fn test_a_flip_pins_the_union_and_then_settles() {
     // round 1: four lines' band; round 2: clipped to three; round 3:
     // four again -- which would repeat round 2's T, so it pins.
     bc_row(b, 3, 0, 4160);
-    crate::port::assert_eq(rd_bands_next(b, hist, hix, pins, next), 0, "round one pins nothing");
+    crate::port::assert_eq(rd_bands_next(&mut crate::port::Cells::new(), b, hist, hix, pins, next), 0, "round one pins nothing");
     crate::port::cells_drop(b, 0);
     bc_row(b, 3, 0, 3840);
-    crate::port::assert_eq(rd_bands_next(b, hist, hix, pins, next), 0, "nor round two");
+    crate::port::assert_eq(rd_bands_next(&mut crate::port::Cells::new(), b, hist, hix, pins, next), 0, "nor round two");
     crate::port::cells_drop(b, 0);
     bc_row(b, 3, 0, 4160);
-    crate::port::assert_eq(rd_bands_next(b, hist, hix, pins, next), 1, "round three repeats round two's bands, a round back: one pin");
+    crate::port::assert_eq(rd_bands_next(&mut crate::port::Cells::new(), b, hist, hix, pins, next), 1, "round three repeats round two's bands, a round back: one pin");
     bc_row(want, 3, 0, 4160);
     bc_row(want, 3, 0, 3840);
     crate::port::assert_eq(bc_ends(next), bc_ends(want), "and the next round reads the union of the cycle's rows");
     crate::port::assert_eq(bc_ends(pins), bc_ends(want), "which is the pin");
     crate::port::cells_drop(b, 0);
     bc_row(b, 3, 0, 3840);
-    crate::port::assert_eq(rd_bands_next(b, hist, hix, pins, next), 0, "a derived row the pin holds adds nothing");
+    crate::port::assert_eq(rd_bands_next(&mut crate::port::Cells::new(), b, hist, hix, pins, next), 0, "a derived row the pin holds adds nothing");
     crate::port::assert_eq(bc_ends(next), bc_ends(want), "so the bands repeat: settled");
     crate::port::assert_eq(rd_bh_rounds(hix), 5, "five T's: none, then four rounds'");
 }
@@ -63,9 +63,9 @@ fn test_a_settled_repeat_pins_nothing() {
     let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
     rd_bands_begin(hist, hix);
     bc_row(b, 3, 0, 4160);
-    rd_bands_next(b, hist, hix, pins, next);
-    rd_bands_next(b, hist, hix, pins, next);
-    crate::port::assert_eq(rd_bands_next(b, hist, hix, pins, next), 0, "the same bands three times is settling, not a cycle");
+    rd_bands_next(&mut crate::port::Cells::new(), b, hist, hix, pins, next);
+    rd_bands_next(&mut crate::port::Cells::new(), b, hist, hix, pins, next);
+    crate::port::assert_eq(rd_bands_next(&mut crate::port::Cells::new(), b, hist, hix, pins, next), 0, "the same bands three times is settling, not a cycle");
     crate::port::assert_eq(crate::port::cells_len(pins), 0, "and leaves no pin");
 }
 #[test]
@@ -85,7 +85,7 @@ fn test_only_the_paragraph_that_moves_is_pinned() {
         } else {
             bc_row(b, 5, 0, 3840);
         }
-        rd_bands_next(b, hist, hix, pins, next);
+        rd_bands_next(&mut crate::port::Cells::new(), b, hist, hix, pins, next);
         r += 1;
     }
     crate::port::assert_eq(rd_bands_count(pins), 2, "two rows pinned");
@@ -104,13 +104,13 @@ fn test_a_pin_only_grows() {
     bc_row(b, 4, 0, 200);
     bc_row(b, 4, 0, 100);
     bc_row(b, 9, 0, 70);
-    rd_bands_merge(b, pins, out);
+    rd_bands_merge(&mut crate::port::Cells::new(), b, pins, out);
     crate::port::assert_eq(rd_bands_count(out), 4, "every derived row, the pinned one once");
     crate::port::assert_eq(rd_bands_at(out, 1, rd_bands_block_end()), 100, "a pinned paragraph's pin comes first");
     crate::port::assert_eq(rd_bands_at(out, 2, rd_bands_block_end()), 200, "then the row it lacked");
     crate::port::assert_eq(rd_bands_count(pins), 2, "which the pin keeps");
     crate::port::cells_drop(b, 0);
-    rd_bands_merge(b, pins, out);
+    rd_bands_merge(&mut crate::port::Cells::new(), b, pins, out);
     crate::port::assert_eq(rd_bands_count(out), 2, "and a round that derives nothing still reads the pin");
 }
 #[test]
@@ -122,17 +122,17 @@ fn test_a_repeat_from_before_the_last_pin_is_not_a_cycle() {
     let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
     rd_bands_begin(hist, hix);
     bc_row(b, 3, 0, 4160);
-    rd_bands_next(b, hist, hix, pins, next);
+    rd_bands_next(&mut crate::port::Cells::new(), b, hist, hix, pins, next);
     crate::port::cells_drop(b, 0);
     bc_row(b, 3, 0, 3840);
-    rd_bands_next(b, hist, hix, pins, next);
+    rd_bands_next(&mut crate::port::Cells::new(), b, hist, hix, pins, next);
     crate::port::cells_drop(b, 0);
     bc_row(b, 3, 0, 4160);
-    rd_bands_next(b, hist, hix, pins, next);
+    rd_bands_next(&mut crate::port::Cells::new(), b, hist, hix, pins, next);
     // Pinned now. A derived set that empties is the pin alone -- a
     // T seen before the pin is not looked for.
     crate::port::cells_drop(b, 0);
-    crate::port::assert_eq(rd_bands_next(b, hist, hix, pins, next), 0, "the pin's own T is not a new cycle");
+    crate::port::assert_eq(rd_bands_next(&mut crate::port::Cells::new(), b, hist, hix, pins, next), 0, "the pin's own T is not a new cycle");
     crate::port::assert_eq(rd_bands_count(next), 2, "and the pin is what is read");
 }
 #[test]
@@ -150,10 +150,10 @@ fn test_a_frame_width_is_never_a_float_pin() {
     crate::port::cells_push(bands, 12800);
     crate::port::cells_push(bands, 0);
     crate::port::cells_push(bands, 1280);
-    rd_bands_next(bands, hist, hix, pins, next);
+    rd_bands_next(&mut crate::port::Cells::new(), bands, hist, hix, pins, next);
     // It moves whole to a 200px frame and needs no width correction.
     crate::port::cells_drop(bands, 0);
-    rd_bands_next(bands, hist, hix, pins, next);
+    rd_bands_next(&mut crate::port::Cells::new(), bands, hist, hix, pins, next);
     crate::port::assert_eq(rd_bands_count(pins), 0, "the earlier frame does not become a float pin");
     crate::port::assert_eq(rd_bands_count(next), 0, "text in the later frame reads its own width");
 }

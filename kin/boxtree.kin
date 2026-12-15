@@ -30,6 +30,11 @@
 ;; order over the rest, and a reader that needs tree order should walk the
 ;; tree.
 ;;
+;; THAT ORDER IS THE BOX'S RANK, NOT ITS NUMBER (D1667, BG2b-2): `bf-rank`
+;; holds it and survives a renumbering (`bt-permute`), so a reader that means
+;; document order asks `bx-rank`, or walks the ranks with `bx-ranked`, and a
+;; box's number is only its row.
+;;
 ;; WHAT DECIDES A BOX'S DISPLAY IS THE CALLER'S. kin cannot hold a collection
 ;; of stylesheets (D208) and a computed value is text until something parses
 ;; it, so the host hands in one `display` triple per element, already parsed
@@ -61,6 +66,7 @@
                               + - * < > <= >= == != quot rem]]))
 
 (declarefn bx-add)
+(declarefn bx-kid)
 (declarefn bx-at)
 (declarefn bx-count)
 (declarefn gather)
@@ -125,7 +131,7 @@
 ;; would cost a cell per box to save nothing, since nothing inserts into a
 ;; finished box tree.
 
-(defn ^:pub ^I32 box-stride [] (return 7))
+(defn ^:pub ^I32 box-stride [] (return 9))
 ;; WHICH ELEMENT, or -1 for an ANONYMOUS box, which has no element by
 ;; definition -- it exists because the tree needed one, not because the
 ;; document asked for one.
@@ -148,6 +154,21 @@
 ;; `bf-el` cannot answer either, because two sibling `<span>`s share an
 ;; element only when the document repeated it.
 (defn ^:pub ^I32 bf-split [] (return 6))
+;; BG2b-2 (D1667): THE BOX ORDER, so that a box's NUMBER carries none. A box's
+;; RANK is its place in the order every reader that means document order walks
+;; -- an element box before its children, an anonymous box after the contents
+;; it wraps (the allocation order `bt-build` has always had, which is what the
+;; readers were written against) -- and `bf-order` makes the inverse: row R
+;; names the box whose rank is R. BOTH ARE DELTAS (rank = number + cell, the
+;; box at rank R = R + cell), so a freshly allocated box, a zero-filled
+;; hand-built arena and every arena nobody renumbered read as identity: rank
+;; = number. `bt-permute` renumbers the boxes and keeps both, so a walk over
+;; ranks visits the boxes in the same order whatever their numbers -- the
+;; property BG2b's box mark needs (a lazy host's boxes numbered after every
+;; other box, SPEC 2.0.4). `bf-order` is POSITIONAL: it describes the arena,
+;; not the box in its row, and stays at its row when the boxes move.
+(defn ^:pub ^I32 bf-rank [] (return 7))
+(defn ^:pub ^I32 bf-order [] (return 8))
 
 ;; A TEXT BOX, which is what a text node becomes, holds the NODE in `bf-el`
 ;; -- so that field is really `which node`, and a reader tells a text box
@@ -184,7 +205,111 @@
     (cells-push boxes -1)
     (cells-push boxes 0)
     (cells-push boxes -1)
+    (cells-push boxes 0)
+    (cells-push boxes 0)
     (return i)))
+
+;; D1667: a box's RANK, its place in document order (`bf-rank` above), and the
+;; box at rank `r`. A box allocated after a renumbering gets rank = its number,
+;; past every other rank, as it would have without one.
+(defn ^:pub ^I32 bx-rank [^Cells boxes ^I32 b]
+  (comment "A box past the arena -- a caller's own table with no box tree")
+  (comment "behind it -- is ranked by its number.")
+  (if (< b 0) (return b))
+  (if (>= b (bx-count boxes)) (return b))
+  (return (+ b (cells-at boxes (+ (* b (box-stride)) (bf-rank))))))
+
+(defn ^:pub ^I32 bx-ranked [^Cells boxes ^I32 r]
+  (if (< r 0) (return r))
+  (if (>= r (bx-count boxes)) (return r))
+  (return (+ r (cells-at boxes (+ (* r (box-stride)) (bf-order))))))
+
+;; D1667: RENUMBER THE BOXES, keeping their order. `order` names the boxes in
+;; their NEW numbering: its i-th cell is the old number of the box that becomes
+;; box i (a permutation of 0..n-1). Every box link is mapped -- `bf-split`,
+;; the child arena -- and the ranks kept, so `bx-rank` and `bx-ranked` answer
+;; for each box what they answered before. Answers the new number of `root`.
+;; Nothing a reader computes may change (BG2b's box mark: the
+;; `bb bglazy` renumbering modes render every case both ways).
+(defn ^:pub ^I32 bt-permute [^:mut ^Cells boxes ^:mut ^Cells kids
+                             ^Cells order ^I32 root]
+  (let [^I32 n (bx-count boxes) ^Cells to (new-cells) ^Cells old (new-cells)
+        ^I32 s (box-stride) ^:mut ^I32 i 0]
+    (if (!= (cells-len order) n) (return root))
+    (while (< i n) (do (cells-push to 0) (set i (+ i 1))))
+    (set i 0)
+    (while (< i n)
+      (do (cells-set to (cells-at order i) i) (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len boxes))
+      (do (cells-push old (cells-at boxes i)) (set i (+ i 1))))
+    (set i 0)
+    (while (< i n)
+      (let [^I32 o (cells-at order i) ^:mut ^I32 f 0
+            ^I32 split (cells-at old (+ (* o s) (bf-split)))
+            ^I32 rank (+ o (cells-at old (+ (* o s) (bf-rank))))
+            ^I32 at (+ i (cells-at old (+ (* i s) (bf-order))))]
+        (while (< f s)
+          (do (cells-set boxes (+ (* i s) f) (cells-at old (+ (* o s) f)))
+              (set f (+ f 1))))
+        (if (>= split 0)
+          (cells-set boxes (+ (* i s) (bf-split)) (cells-at to split)))
+        (cells-set boxes (+ (* i s) (bf-rank)) (- rank i))
+        (cells-set boxes (+ (* i s) (bf-order)) (- (cells-at to at) i))
+        (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len kids))
+      (let [^I32 k (cells-at kids i)]
+        (if (and (>= k 0) (< k n)) (cells-set kids i (cells-at to k)))
+        (set i (+ i 1))))
+    (if (or (< root 0) (>= root n)) (return root))
+    (return (cells-at to root))))
+
+;; D1667: the renumbering BG2b's box mark makes, as an order for `bt-permute`:
+;; every box below a box `tops` flags (a cell per box, 1 = take its
+;; descendants) moves to the end, each such subtree's boxes together in their
+;; numbering, subtrees in the order of their tops, every other box keeping its
+;; place. A flagged box below another flagged box goes with the outer one.
+(defn ^:pub ^I32 bt-descendants-last [^Cells boxes ^Cells kids ^Cells tops
+                                      ^:mut ^Cells order]
+  (let [^I32 n (bx-count boxes) ^Cells moved (new-cells) ^Cells stack (new-cells)
+        ^Cells sub (new-cells) ^Cells tail (new-cells) ^:mut ^I32 b 0]
+    (while (< b n) (do (cells-push moved 0) (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (do (if (and (< b (cells-len tops)) (== (cells-at tops b) 1)
+                   (== (cells-at moved b) 0))
+            (let [^:mut ^I32 k 0 ^:mut ^I32 lo n ^:mut ^I32 j 0]
+              (cells-drop sub 0)
+              (while (< k (bx-at boxes b (bf-count)))
+                (do (cells-push stack (bx-kid boxes kids b k)) (set k (+ k 1))))
+              (while (> (cells-len stack) 0)
+                (let [^I32 x (cells-at stack (- (cells-len stack) 1))]
+                  (cells-drop stack (- (cells-len stack) 1))
+                  (if (and (>= x 0) (< x n) (== (cells-at moved x) 0))
+                    (let [^:mut ^I32 q 0]
+                      (cells-set moved x 1)
+                      (cells-push sub x)
+                      (if (< x lo) (set lo x))
+                      (while (< q (bx-at boxes x (bf-count)))
+                        (do (cells-push stack (bx-kid boxes kids x q))
+                            (set q (+ q 1))))))))
+              ;; in their numbering: mark, then sweep the range
+              (set j lo)
+              (while (and (< j n) (> (cells-len sub) 0))
+                (do (if (== (cells-at moved j) 1)
+                      (do (cells-set moved j 2) (cells-push tail j)
+                          (cells-drop sub (- (cells-len sub) 1))))
+                    (set j (+ j 1))))))
+          (set b (+ b 1))))
+    (cells-drop order 0)
+    (set b 0)
+    (while (< b n)
+      (do (if (== (cells-at moved b) 0) (cells-push order b)) (set b (+ b 1))))
+    (set b 0)
+    (while (< b (cells-len tail))
+      (do (cells-push order (cells-at tail b)) (set b (+ b 1))))
+    (return (cells-len order))))
 
 (defn ^:pub ^I32 bx-kid [^Cells boxes ^Cells kids ^I32 i ^I32 k]
   (comment "The `k`th child of a box, or -1.")

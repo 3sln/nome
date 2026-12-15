@@ -146,6 +146,8 @@ func TestGridColumns(t *testing.T) {
 	port.CellsPush(boxes, -1)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 1)
 	port.CellsPush(boxes, display.OtBlock())
 	port.CellsPush(boxes, display.ItFlow())
@@ -153,6 +155,8 @@ func TestGridColumns(t *testing.T) {
 	port.CellsPush(boxes, -1)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	layoutfill.LoGridColumns(boxes, txt, rows, sizes, names, text, toks, ctx, prog, ops, stack, pair, tracks, lines, 1024, 51200, 38400, out)
 	port.AssertEq(t, port.CellsAt(out, 0), 0, "the columns are filed under the box")
 	port.AssertEq(t, port.CellsAt(out, 1), 2, "two of them")
@@ -280,6 +284,8 @@ func TestLayoutFacts(t *testing.T) {
 		port.CellsPush(boxes, -1)
 		port.CellsPush(boxes, 0)
 		port.CellsPush(boxes, -1)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
 		b += 1
 	}
 	port.AssertEq(t, layoutfill.LoLayoutFacts(boxes, kids, nodes, port.NewCells(), txt, rows, sizes, lens, imgs, wmd, names, text, toks, 0, 1024, facts, model), 4, "four boxes")
@@ -470,6 +476,8 @@ func TestFactsByBoxRangeAreTheLoopsRows(t *testing.T) {
 		port.CellsPush(boxes, -1)
 		port.CellsPush(boxes, 0)
 		port.CellsPush(boxes, -1)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
 		if b == 3 {
 			port.CellsPush(parents, 0)
 		} else {

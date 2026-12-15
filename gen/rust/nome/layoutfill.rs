@@ -397,23 +397,27 @@ pub fn lo_order_ranks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     let sparse: i32 = ut_sparse_any(rows, us_order());
     let mut dealt: i32 = 0;
     let mut b: i32 = 0;
+    // D1667: a box's place starts as its RANK, not its number, and
+    // the containers are taken in rank order (outer first).
     while b < n {
-        crate::port::cells_push(ranks, b);
+        crate::port::cells_push(ranks, bx_rank(boxes, b));
         crate::port::cells_push(marks, 0);
         b += 1;
     }
     b = 0;
     while b < n {
-        let inner: i32 = bx_at(boxes, b, bf_inner());
-        let count: i32 = bx_at(boxes, b, bf_count());
+        let rb: i32 = bx_ranked(boxes, b);
+        let inner: i32 = bx_at(boxes, rb, bf_inner());
+        let count: i32 = bx_at(boxes, rb, bf_count());
         let mut any: i32 = 0;
         if (count > 1) && ((inner == it_flex()) || (inner == it_grid())) {
             let mut i: i32 = 0;
-            let keyed: i32 = 1 - ut_legacy_flexbox(t, rows, bx_at(boxes, b, bf_el()));
+            let keyed: i32 = 1 - ut_legacy_flexbox(t, rows, bx_at(boxes, rb, bf_el()));
             while i < count {
-                let ik: i32 = bx_kid(boxes, kids, b, i);
+                let ik: i32 = bx_kid(boxes, kids, rb, i);
+                let ip: i32 = bx_kid(boxes, kids, rb, i - 1);
                 // Bound first: Rust lends `boxes` once a call.
-                if (i > 0) && (ik < bx_kid(boxes, kids, b, i - 1)) {
+                if (i > 0) && (bx_rank(boxes, ik) < bx_rank(boxes, ip)) {
                     any = 1;
                 }
                 if (keyed == 1) && (sparse == 1) {
@@ -435,7 +439,7 @@ pub fn lo_order_ranks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
             while j < count {
                 let start: i32 = crate::port::cells_len(sub);
                 crate::port::cells_drop(stack, 0);
-                crate::port::cells_push(stack, bx_kid(boxes, kids, b, j));
+                crate::port::cells_push(stack, bx_kid(boxes, kids, rb, j));
                 while crate::port::cells_len(stack) > 0 {
                     let top: i32 = crate::port::cells_len(stack) - 1;
                     let x: i32 = crate::port::cells_at(stack, top);
@@ -495,7 +499,17 @@ pub fn lo_order_ranks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
         b += 1;
     }
     if dealt == 0 {
-        crate::port::cells_drop(ranks, 0);
+        let mut same: i32 = 1;
+        let mut q: i32 = 0;
+        while (q < n) && (same == 1) {
+            if crate::port::cells_at(ranks, q) != q {
+                same = 0;
+            }
+            q += 1;
+        }
+        if same == 1 {
+            crate::port::cells_drop(ranks, 0);
+        }
     }
     return dealt;
 }
@@ -509,7 +523,9 @@ pub fn lo_wrap_multicol(mut boxes: &mut crate::port::Cells, mut kids: &mut crate
     bm_push(probe, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
-    while b < n {
+    let mut rk: i32 = 0;
+    while rk < n {
+        b = bx_ranked(boxes, rk);
         let el: i32 = bx_at(boxes, b, bf_el());
         let inner: i32 = bx_at(boxes, b, bf_inner());
         let outer: i32 = bx_at(boxes, b, bf_outer());
@@ -523,7 +539,7 @@ pub fn lo_wrap_multicol(mut boxes: &mut crate::port::Cells, mut kids: &mut crate
                 }
             }
         }
-        b += 1;
+        rk += 1;
     }
     // D1555: AND EACH FLEX AND GRID CONTAINER'S ITEMS IN ORDER-MODIFIED
     // DOCUMENT ORDER -- the one other box-tree fix-up that needs the
@@ -693,6 +709,28 @@ pub(crate) fn lo_out_row(t: &[u8], rows: &mut crate::port::Cells, lens: &mut cra
     crate::port::cells_push(into, wm_ltr());
     return 0;
 }
+pub fn lo_rank_sort_rows(boxes: &mut crate::port::Cells, mut into: &mut crate::port::Cells, stride: i32) -> i32 {
+    // D1667: rows whose first cell is a box, in the boxes' ORDER (ranks):
+    // a stable insertion sort, linear on rows made in box-number order
+    // when the numbers carry the order, as they do unless renumbered.
+    let mut i: i32 = stride;
+    while i < crate::port::cells_len(into) {
+        let mut j: i32 = i;
+        while (j > 0) && (bx_rank(boxes, crate::port::cells_at(into, j - stride)) > bx_rank(boxes, crate::port::cells_at(into, j))) {
+            let mut k: i32 = 0;
+            while k < stride {
+                let v: i32 = crate::port::cells_at(into, j + k);
+                let prev: i32 = (j - stride) + k;
+                crate::port::cells_set(into, j + k, crate::port::cells_at(into, prev));
+                crate::port::cells_set(into, prev, v);
+                k += 1;
+            }
+            j -= stride;
+        }
+        i += stride;
+    }
+    return 0;
+}
 pub(crate) fn lo_el_clips(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     // 1 where element `el`'s `overflow-x` or `-y` is not `visible`.
     if ut_blank(t, rows, el, us_overflow_x()) == 0 {
@@ -831,6 +869,8 @@ pub fn lo_positioned_rows_in(boxes: &mut crate::port::Cells, t: &[u8], rows: &mu
         }
         b += 1;
     }
+    lo_rank_sort_rows(boxes, abs, 12);
+    lo_rank_sort_rows(boxes, fixed, 12);
     return n;
 }
 pub fn lo_positioned_rows(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut fixed: &mut crate::port::Cells, mut abs: &mut crate::port::Cells, mut posn: &mut crate::port::Cells, mut rel: &mut crate::port::Cells, mut relpct: &mut crate::port::Cells) -> i32 {

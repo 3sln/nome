@@ -49,7 +49,7 @@
                                cells-set cells-fill cells-append]]
             [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale lu-max lu-one]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer bf-inner
-                                  bx-count bf-el]]
+                                  bx-count bf-el bx-ranked]]
             [nome.display :refer [ot-inline ot-block it-flow it-flow-root it-flex it-grid it-table it-table-row it-table-cell
                                   it-table-column it-table-column-group]]
             [nome.flexmain :refer [mn-box]]
@@ -15017,9 +15017,11 @@
         ^Cells st (new-cells) ^Cells scratch (new-cells) ^Cells clean (new-cells)
         ^Cells candidates (new-cells) ^Cells isolated (new-cells)
         ^I32 n (bx-count boxes)
-        ^:mut ^I32 box 0]
-    (while (< box n)
-      (do (if (== (bl-pf-style-at brk base box 0) (+ kind 1))
+        ^:mut ^I32 box 0 ^:mut ^I32 rbx 0]
+    (comment "D1667: the page floats in document order (ranks).")
+    (while (< rbx n)
+      (do (set box (bx-ranked boxes rbx))
+          (if (== (bl-pf-style-at brk base box 0) (+ kind 1))
             (let [^I32 saved (bl-token-at tokens box)
                   ^:mut ^I32 side (- (cells-at anchors box) 1)]
               (if (== saved (fr-pf-deferred-start)) (set side (pf-block-start)))
@@ -15061,7 +15063,7 @@
                   (comment "the reference's room less the float's outer size.")
                   (cells-push floats (bl-pf-offset brk base box room size))
                   (cells-drop f 0) (cells-drop l 0) (cells-drop res 0)))))
-          (set box (+ box 1)))))
+          (set rbx (+ rbx 1)))))
   (if (> (+ (cells-len owners) (cells-len waits)) 0)
     (do (cells-push reservations room)
         (cells-push reservations 0)
@@ -16938,7 +16940,7 @@
   (cells-push boxes 0)
   (cells-push boxes first)
   (cells-push boxes count)
-  (cells-push boxes -1)
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
   (return 0))
 
 (defn ^:pub ^I32 probe [^:mut ^Cells frags ^:mut ^Cells links

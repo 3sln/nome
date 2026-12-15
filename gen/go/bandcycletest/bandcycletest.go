@@ -44,20 +44,20 @@ func TestAFlipPinsTheUnionAndThenSettles(t *testing.T) {
 	// round 1: four lines' band; round 2: clipped to three; round 3:
 	// four again -- which would repeat round 2's T, so it pins.
 	bcRow(b, 3, 0, 4160)
-	port.AssertEq(t, round.RdBandsNext(b, hist, hix, pins, next), 0, "round one pins nothing")
+	port.AssertEq(t, round.RdBandsNext(port.NewCells(), b, hist, hix, pins, next), 0, "round one pins nothing")
 	port.CellsDrop(b, 0)
 	bcRow(b, 3, 0, 3840)
-	port.AssertEq(t, round.RdBandsNext(b, hist, hix, pins, next), 0, "nor round two")
+	port.AssertEq(t, round.RdBandsNext(port.NewCells(), b, hist, hix, pins, next), 0, "nor round two")
 	port.CellsDrop(b, 0)
 	bcRow(b, 3, 0, 4160)
-	port.AssertEq(t, round.RdBandsNext(b, hist, hix, pins, next), 1, "round three repeats round two's bands, a round back: one pin")
+	port.AssertEq(t, round.RdBandsNext(port.NewCells(), b, hist, hix, pins, next), 1, "round three repeats round two's bands, a round back: one pin")
 	bcRow(want, 3, 0, 4160)
 	bcRow(want, 3, 0, 3840)
 	port.AssertEq(t, bcEnds(next), bcEnds(want), "and the next round reads the union of the cycle's rows")
 	port.AssertEq(t, bcEnds(pins), bcEnds(want), "which is the pin")
 	port.CellsDrop(b, 0)
 	bcRow(b, 3, 0, 3840)
-	port.AssertEq(t, round.RdBandsNext(b, hist, hix, pins, next), 0, "a derived row the pin holds adds nothing")
+	port.AssertEq(t, round.RdBandsNext(port.NewCells(), b, hist, hix, pins, next), 0, "a derived row the pin holds adds nothing")
 	port.AssertEq(t, bcEnds(next), bcEnds(want), "so the bands repeat: settled")
 	port.AssertEq(t, round.RdBhRounds(hix), 5, "five T's: none, then four rounds'")
 }
@@ -70,9 +70,9 @@ func TestASettledRepeatPinsNothing(t *testing.T) {
 	var next *port.Cells = port.NewCells()
 	round.RdBandsBegin(hist, hix)
 	bcRow(b, 3, 0, 4160)
-	round.RdBandsNext(b, hist, hix, pins, next)
-	round.RdBandsNext(b, hist, hix, pins, next)
-	port.AssertEq(t, round.RdBandsNext(b, hist, hix, pins, next), 0, "the same bands three times is settling, not a cycle")
+	round.RdBandsNext(port.NewCells(), b, hist, hix, pins, next)
+	round.RdBandsNext(port.NewCells(), b, hist, hix, pins, next)
+	port.AssertEq(t, round.RdBandsNext(port.NewCells(), b, hist, hix, pins, next), 0, "the same bands three times is settling, not a cycle")
 	port.AssertEq(t, port.CellsLen(pins), 0, "and leaves no pin")
 }
 
@@ -92,7 +92,7 @@ func TestOnlyTheParagraphThatMovesIsPinned(t *testing.T) {
 		} else {
 			bcRow(b, 5, 0, 3840)
 		}
-		round.RdBandsNext(b, hist, hix, pins, next)
+		round.RdBandsNext(port.NewCells(), b, hist, hix, pins, next)
 		r += 1
 	}
 	port.AssertEq(t, round.RdBandsCount(pins), 2, "two rows pinned")
@@ -111,13 +111,13 @@ func TestAPinOnlyGrows(t *testing.T) {
 	bcRow(b, 4, 0, 200)
 	bcRow(b, 4, 0, 100)
 	bcRow(b, 9, 0, 70)
-	round.RdBandsMerge(b, pins, out)
+	round.RdBandsMerge(port.NewCells(), b, pins, out)
 	port.AssertEq(t, round.RdBandsCount(out), 4, "every derived row, the pinned one once")
 	port.AssertEq(t, round.RdBandsAt(out, 1, round.RdBandsBlockEnd()), 100, "a pinned paragraph's pin comes first")
 	port.AssertEq(t, round.RdBandsAt(out, 2, round.RdBandsBlockEnd()), 200, "then the row it lacked")
 	port.AssertEq(t, round.RdBandsCount(pins), 2, "which the pin keeps")
 	port.CellsDrop(b, 0)
-	round.RdBandsMerge(b, pins, out)
+	round.RdBandsMerge(port.NewCells(), b, pins, out)
 	port.AssertEq(t, round.RdBandsCount(out), 2, "and a round that derives nothing still reads the pin")
 }
 
@@ -129,17 +129,17 @@ func TestARepeatFromBeforeTheLastPinIsNotACycle(t *testing.T) {
 	var next *port.Cells = port.NewCells()
 	round.RdBandsBegin(hist, hix)
 	bcRow(b, 3, 0, 4160)
-	round.RdBandsNext(b, hist, hix, pins, next)
+	round.RdBandsNext(port.NewCells(), b, hist, hix, pins, next)
 	port.CellsDrop(b, 0)
 	bcRow(b, 3, 0, 3840)
-	round.RdBandsNext(b, hist, hix, pins, next)
+	round.RdBandsNext(port.NewCells(), b, hist, hix, pins, next)
 	port.CellsDrop(b, 0)
 	bcRow(b, 3, 0, 4160)
-	round.RdBandsNext(b, hist, hix, pins, next)
+	round.RdBandsNext(port.NewCells(), b, hist, hix, pins, next)
 	// Pinned now. A derived set that empties is the pin alone -- a
 	// T seen before the pin is not looked for.
 	port.CellsDrop(b, 0)
-	port.AssertEq(t, round.RdBandsNext(b, hist, hix, pins, next), 0, "the pin's own T is not a new cycle")
+	port.AssertEq(t, round.RdBandsNext(port.NewCells(), b, hist, hix, pins, next), 0, "the pin's own T is not a new cycle")
 	port.AssertEq(t, round.RdBandsCount(next), 2, "and the pin is what is read")
 }
 
@@ -157,10 +157,10 @@ func TestAFrameWidthIsNeverAFloatPin(t *testing.T) {
 	port.CellsPush(bands, 12800)
 	port.CellsPush(bands, 0)
 	port.CellsPush(bands, 1280)
-	round.RdBandsNext(bands, hist, hix, pins, next)
+	round.RdBandsNext(port.NewCells(), bands, hist, hix, pins, next)
 	// It moves whole to a 200px frame and needs no width correction.
 	port.CellsDrop(bands, 0)
-	round.RdBandsNext(bands, hist, hix, pins, next)
+	round.RdBandsNext(port.NewCells(), bands, hist, hix, pins, next)
 	port.AssertEq(t, round.RdBandsCount(pins), 0, "the earlier frame does not become a float pin")
 	port.AssertEq(t, round.RdBandsCount(next), 0, "text in the later frame reads its own width")
 }

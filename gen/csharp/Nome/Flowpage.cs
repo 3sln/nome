@@ -158,8 +158,10 @@ internal static class Flowpage {
         // asks for its start value.
         int n = Boxtree.BxCount(boxes);
         int b = n - 1;
+        int rk = n - 1;
         int count = 0;
-        while (b >= 0) {
+        while (rk >= 0) {
+            b = Boxtree.BxRanked(boxes, rk);
             if (FgItemParent(Boxtree.BxAt(boxes, b, Boxtree.BfInner())) == 1) {
                 int gend = Round.RdPrGridEnd(boxes, kids, facts, model, b);
                 int fl = Round.RdPrFlex(boxes, model, b);
@@ -255,7 +257,7 @@ internal static class Flowpage {
                     }
                 }
             }
-            b -= 1;
+            rk -= 1;
         }
         return count;
     }

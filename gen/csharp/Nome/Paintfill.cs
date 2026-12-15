@@ -229,8 +229,10 @@ internal static class Paintfill {
         if (Boxtree.BxCount(boxes) < 2) {
             return -1;
         }
-        int root = 0;
-        int rel = Boxtree.BxAt(boxes, 0, Boxtree.BfEl());
+        // D1667: the root is the box ranked first, and the body the first
+        // `body` child in document order (ranks), whatever their numbers.
+        int root = Boxtree.BxRanked(boxes, 0);
+        int rel = Boxtree.BxAt(boxes, root, Boxtree.BfEl());
         int body = -1;
         int b = 1;
         if (rel < 0) {
@@ -256,9 +258,10 @@ internal static class Paintfill {
             return -1;
         }
         while ((b < Boxtree.BxCount(boxes)) && (body < 0)) {
-            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int rb = Boxtree.BxRanked(boxes, b);
+            int el = Boxtree.BxAt(boxes, rb, Boxtree.BfEl());
             if ((el >= 0) && ((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && ((Dom.NodeAt(nodes, el, Dom.NfParent()) == rel) && (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagBody())))) {
-                body = b;
+                body = rb;
             }
             b += 1;
         }
@@ -314,7 +317,8 @@ internal static class Paintfill {
         if (Boxtree.BxCount(boxes) < 1) {
             return 0;
         }
-        int rel = Boxtree.BxAt(boxes, 0, Boxtree.BfEl());
+        int root = Boxtree.BxRanked(boxes, 0);
+        int rel = Boxtree.BxAt(boxes, root, Boxtree.BfEl());
         int marked = 0;
         int b = 1;
         int body = -1;
@@ -327,7 +331,7 @@ internal static class Paintfill {
         if (Dom.NodeAt(nodes, rel, Dom.NfTag()) != Tags.TagHtml()) {
             return 0;
         }
-        marked = PfCanvasMark(lattice, 0);
+        marked = PfCanvasMark(lattice, root);
         if (PfNoImage(t, rows, rel) == 0) {
             return marked;
         }
@@ -338,9 +342,10 @@ internal static class Paintfill {
             return marked;
         }
         while ((b < Boxtree.BxCount(boxes)) && (body < 0)) {
-            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int rb = Boxtree.BxRanked(boxes, b);
+            int el = Boxtree.BxAt(boxes, rb, Boxtree.BfEl());
             if ((el >= 0) && ((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && ((Dom.NodeAt(nodes, el, Dom.NfParent()) == rel) && (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagBody())))) {
-                body = b;
+                body = rb;
             }
             b += 1;
         }
@@ -1101,10 +1106,12 @@ internal static class Paintfill {
         // and which of its value's pictures, for the host to name the
         // bytes by. Answers how many.
         Port.CellsDrop(@out, 0);
+        // D1667: box order is RANK order, whatever the boxes' numbers.
         int n = Boxtree.BxCount(boxes);
         int b = 0;
         while (b < n) {
-            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int rb = Boxtree.BxRanked(boxes, b);
+            int el = Boxtree.BxAt(boxes, rb, Boxtree.BfEl());
             int cnt = PfLayerCount(bgx, el);
             if (cnt > 0) {
                 int start = Port.CellsAt(bgx, el * 2);
@@ -1121,7 +1128,8 @@ internal static class Paintfill {
         int box = 0;
         if (maskStart >= 0) {
             while (box < Boxtree.BxCount(boxes)) {
-                int el = Boxtree.BxAt(boxes, box, Boxtree.BfEl());
+                int rbox = Boxtree.BxRanked(boxes, box);
+                int el = Boxtree.BxAt(boxes, rbox, Boxtree.BfEl());
                 int at = maskStart + 1 + (el * 2);
                 int j = 0;
                 if (el >= 0) {
@@ -1383,17 +1391,32 @@ internal static class Paintfill {
         // or every later image would name the wrong stream. Answers how
         // many boxes it wrote.
         Port.CellsDrop(@out, 0);
+        // D1667: the ordinals are taken in box ORDER (ranks) first; the rows
+        // are written a box a row, by number.
         int n = Boxtree.BxCount(boxes);
+        Port.Cells ids = Port.NewCells();
         int next = 0;
         int b = 0;
+        while (b < n) {
+            Port.CellsPush(ids, -1);
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            int rb = Boxtree.BxRanked(boxes, b);
+            if (PfImageWidth(imgs, Boxtree.BxAt(boxes, rb, Boxtree.BfEl())) >= 0) {
+                Port.CellsSet(ids, rb, next);
+                next += 1;
+            }
+            b += 1;
+        }
+        b = 0;
         while (b < n) {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             int w = PfImageWidth(imgs, el);
             int ok = 0;
             if (w >= 0) {
-                if (PfHidden(t, rows, nodes, el) == 1) {
-                    next += 1;
-                } else {
+                if (PfHidden(t, rows, nodes, el) != 1) {
                     ok = 1;
                 }
             }
@@ -1408,8 +1431,7 @@ internal static class Paintfill {
                 int nw = PfNatural(imgs, el, 0);
                 int nh = PfNatural(imgs, el, 1);
                 Usedlen.UlBgPositionOf(t, rows, sizes, lens, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, Usedtext.UsObjectPosition(), 0, pos);
-                Port.CellsPush(@out, next);
-                next += 1;
+                Port.CellsPush(@out, Port.CellsAt(ids, b));
                 Port.CellsPush(@out, nw);
                 Port.CellsPush(@out, nh);
                 Port.CellsPush(@out, PfNatural(imgs, el, 2));
@@ -1438,11 +1460,20 @@ internal static class Paintfill {
         // their bytes in. `under` is scratch. Answers how many boxes.
         Port.CellsDrop(@out, 0);
         Port.CellsDrop(under, 0);
+        // D1667: the boxes are visited in ORDER (ranks): ids, the rows under
+        // and the border records follow it; each box's top row is its own,
+        // by number.
         int n = Boxtree.BxCount(boxes);
         int next = 0;
         Port.Cells borderMeta = Port.NewCells();
-        int b = 0;
-        while (b < n) {
+        int r = 0;
+        while (r < (n * Dlbuild.BiStride())) {
+            Port.CellsPush(@out, 0);
+            r += 1;
+        }
+        r = 0;
+        while (r < n) {
+            int b = Boxtree.BxRanked(boxes, r);
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             int cnt = PfLayerCount(bgx, el);
             int borderRow = -1;
@@ -1454,12 +1485,7 @@ internal static class Paintfill {
                 }
             }
             if (cnt == 0) {
-                int c = 1;
-                Port.CellsPush(@out, -1);
-                while (c < Dlbuild.BiStride()) {
-                    Port.CellsPush(@out, 0);
-                    c += 1;
-                }
+                Port.CellsSet(@out, b * Dlbuild.BiStride(), -1);
             } else {
                 int start = Port.CellsAt(bgx, el * 2);
                 int j = 0;
@@ -1520,7 +1546,7 @@ internal static class Paintfill {
                         int from = u * Dlbuild.BiStride();
                         int c2 = 0;
                         while (c2 < Dlbuild.BiStride()) {
-                            Port.CellsPush(@out, Port.CellsAt(under, from + c2));
+                            Port.CellsSet(@out, (b * Dlbuild.BiStride()) + c2, Port.CellsAt(under, from + c2));
                             c2 += 1;
                         }
                         Port.CellsDrop(under, from);
@@ -1548,7 +1574,7 @@ internal static class Paintfill {
                 }
                 next += 1;
             }
-            b += 1;
+            r += 1;
         }
         int c3 = 0;
         while (c3 < Port.CellsLen(under)) {

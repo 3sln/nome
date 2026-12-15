@@ -13,7 +13,7 @@ import (
 )
 
 func BoxStride() int32 {
-	return 7
+	return 9
 }
 
 func BfEl() int32 {
@@ -42,6 +42,14 @@ func BfCount() int32 {
 
 func BfSplit() int32 {
 	return 6
+}
+
+func BfRank() int32 {
+	return 7
+}
+
+func BfOrder() int32 {
+	return 8
 }
 
 func BxMarker() int32 {
@@ -73,7 +81,158 @@ func bxAdd(boxes *port.Cells, el int32, outer int32, inner int32, marker int32) 
 	port.CellsPush(boxes, -1)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	return i
+}
+
+func BxRank(boxes *port.Cells, b int32) int32 {
+	boxesV := boxes.V
+	// A box past the arena -- a caller's own table with no box tree
+	// behind it -- is ranked by its number.
+	if b < 0 {
+		return b
+	}
+	if b >= BxCount(boxes) {
+		return b
+	}
+	return b + boxesV[(b*BoxStride())+BfRank()]
+}
+
+func BxRanked(boxes *port.Cells, r int32) int32 {
+	boxesV := boxes.V
+	if r < 0 {
+		return r
+	}
+	if r >= BxCount(boxes) {
+		return r
+	}
+	return r + boxesV[(r*BoxStride())+BfOrder()]
+}
+
+func BtPermute(boxes *port.Cells, kids *port.Cells, order *port.Cells, root int32) int32 {
+	boxesV := boxes.V
+	kidsV := kids.V
+	orderV := order.V
+	var n int32 = BxCount(boxes)
+	var to *port.Cells = port.NewCells()
+	var old *port.Cells = port.NewCells()
+	var s int32 = BoxStride()
+	var i int32 = 0
+	if int32(len(orderV)) != n {
+		return root
+	}
+	for i < n {
+		port.CellsPush(to, 0)
+		i += 1
+	}
+	i = 0
+	for i < n {
+		port.CellsSet(to, orderV[i], i)
+		i += 1
+	}
+	i = 0
+	for i < int32(len(boxesV)) {
+		port.CellsPush(old, boxesV[i])
+		i += 1
+	}
+	i = 0
+	for i < n {
+		var o int32 = orderV[i]
+		var f int32 = 0
+		var split int32 = port.CellsAt(old, (o*s)+BfSplit())
+		var rank int32 = o + port.CellsAt(old, (o*s)+BfRank())
+		var at int32 = i + port.CellsAt(old, (i*s)+BfOrder())
+		for f < s {
+			boxesV[(i*s)+f] = port.CellsAt(old, (o*s)+f)
+			f += 1
+		}
+		if split >= 0 {
+			boxesV[(i*s)+BfSplit()] = port.CellsAt(to, split)
+		}
+		boxesV[(i*s)+BfRank()] = (rank - i)
+		boxesV[(i*s)+BfOrder()] = (port.CellsAt(to, at) - i)
+		i += 1
+	}
+	i = 0
+	for i < int32(len(kidsV)) {
+		var k int32 = kidsV[i]
+		if (k >= 0) && (k < n) {
+			kidsV[i] = port.CellsAt(to, k)
+		}
+		i += 1
+	}
+	if (root < 0) || (root >= n) {
+		return root
+	}
+	return port.CellsAt(to, root)
+}
+
+func BtDescendantsLast(boxes *port.Cells, kids *port.Cells, tops *port.Cells, order *port.Cells) int32 {
+	topsV := tops.V
+	var n int32 = BxCount(boxes)
+	var moved *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var sub *port.Cells = port.NewCells()
+	var tail *port.Cells = port.NewCells()
+	var b int32 = 0
+	for b < n {
+		port.CellsPush(moved, 0)
+		b += 1
+	}
+	b = 0
+	for b < n {
+		if (b < int32(len(topsV))) && (topsV[b] == 1) && (port.CellsAt(moved, b) == 0) {
+			var k int32 = 0
+			var lo int32 = n
+			var j int32 = 0
+			port.CellsDrop(sub, 0)
+			for k < BxAt(boxes, b, BfCount()) {
+				port.CellsPush(stack, BxKid(boxes, kids, b, k))
+				k += 1
+			}
+			for port.CellsLen(stack) > 0 {
+				var x int32 = port.CellsAt(stack, port.CellsLen(stack)-1)
+				port.CellsDrop(stack, port.CellsLen(stack)-1)
+				if (x >= 0) && (x < n) && (port.CellsAt(moved, x) == 0) {
+					var q int32 = 0
+					port.CellsSet(moved, x, 1)
+					port.CellsPush(sub, x)
+					if x < lo {
+						lo = x
+					}
+					for q < BxAt(boxes, x, BfCount()) {
+						port.CellsPush(stack, BxKid(boxes, kids, x, q))
+						q += 1
+					}
+				}
+			}
+			j = lo
+			for (j < n) && (port.CellsLen(sub) > 0) {
+				if port.CellsAt(moved, j) == 1 {
+					port.CellsSet(moved, j, 2)
+					port.CellsPush(tail, j)
+					port.CellsDrop(sub, port.CellsLen(sub)-1)
+				}
+				j += 1
+			}
+		}
+		b += 1
+	}
+	port.CellsDrop(order, 0)
+	b = 0
+	for b < n {
+		if port.CellsAt(moved, b) == 0 {
+			port.CellsPush(order, b)
+		}
+		b += 1
+	}
+	b = 0
+	for b < port.CellsLen(tail) {
+		port.CellsPush(order, port.CellsAt(tail, b))
+		b += 1
+	}
+	return port.CellsLen(order)
 }
 
 func BxKid(boxes *port.Cells, kids *port.Cells, i int32, k int32) int32 {

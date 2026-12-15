@@ -41,7 +41,7 @@
                                cells-set cells-fill cells-append limit-of limit-breach]]
             [nome.dom :refer [node-count node-at nf-parent]]
             [nome.boxtree :refer [ruby-mode-el bt-build bx-count bx-at bx-kid bf-count
-                                  bf-outer bf-el bx-marker bf-inner bx-wrapper-grid]]
+                                  bf-outer bf-el bx-marker bf-inner bx-wrapper-grid bx-rank bx-ranked]]
             [nome.display :refer [it-table-caption it-table-header-group it-table-footer-group it-table it-table-cell it-table-row-group ot-inline it-flow it-flow-root it-flex it-grid it-ruby-segment]]
             [nome.gridtemplate :refer [tg-place-at tg-before-base tg-record tg-lines
                                        tg-subgrid-key tg-has
@@ -291,9 +291,10 @@
   (comment "has already written.")
   (let [^I32 total (bx-count boxes)
         ^:mut ^I32 filled 0
-        ^:mut ^I32 b 0]
-    (while (< b total)
-      (do (let [^I32 n (bx-at boxes b (bf-count))
+        ^:mut ^I32 rk 0 ^:mut ^I32 b 0]
+    (while (< rk total)
+      (do (set b (bx-ranked boxes rk))
+          (let [^I32 n (bx-at boxes b (bf-count))
                 ^:mut ^I32 k 0]
             (while (< k n)
               (do (let [^I32 kid (bx-kid boxes kids b k)]
@@ -304,7 +305,7 @@
                             (do (cells-set state kid (cells-at state b))
                                 (set filled (+ filled 1))))))))
                   (set k (+ k 1)))))
-          (set b (+ b 1))))
+          (set rk (+ rk 1))))
     (return filled)))
 
 ;; ------------------------------------------------------------- the round
@@ -3583,7 +3584,7 @@
                                   ^Cells boxes ^Cells kids ^Cells brk
                                   ^Cells lines ^Cells intr ^Cells heights
                                   ^I32 root ^I32 inline ^I32 mode ^I32 dir]
-  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 any 0]
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 rsp 0 ^:mut ^I32 any 0]
     (while (and (< b n) (== any 0))
       (do (if (== (bm-pending-pct model b) 1) (set any 1))
           (set b (+ b 1))))
@@ -3599,8 +3600,9 @@
       (while (< b n) (do (cells-push sizes -1) (set b (+ b 1))))
       (rd-sp-sizes sfrags slinks rf sizes)
       (set b 0)
-      (while (< b n)
-        (do (if (and (and (>= (cells-at sizes b) 0) (== (bm-pending-pct model b) 0))
+      (while (< rsp n)
+        (do (set b (bx-ranked boxes rsp))
+          (if (and (and (>= (cells-at sizes b) 0) (== (bm-pending-pct model b) 0))
                      (or (!= (bx-at boxes b (bf-outer)) (ot-inline))
                          (!= (bx-at boxes b (bf-inner)) (it-flow))))
               (let [^I32 nk (bx-at boxes b (bf-count)) ^:mut ^I32 k 0 ^:mut ^I32 has 0]
@@ -3610,7 +3612,7 @@
                 (if (== has 1)
                   (do (bm-resolve-stretched model facts boxes kids b (cells-at sizes b))
                       (set sized (+ sized 1))))))
-            (set b (+ b 1))))
+            (set rsp (+ rsp 1))))
       (bm-spend-pending model)
       (return sized))))
 
@@ -3701,7 +3703,7 @@
   (let [^I32 n (bx-count boxes)
         ^Cells parents (new-cells)
         ^:mut ^I32 any 0
-        ^:mut ^I32 b 0]
+        ^:mut ^I32 b 0 ^:mut ^I32 rst 0]
     (po-parents boxes kids parents)
     (while (and (< b n) (== any 0))
       (do (if (>= (rd-st-candidate model boxes kids parents b) 0) (set any 1))
@@ -3723,8 +3725,9 @@
         (comment "inline ancestor is laid out on its own, at its used width,")
         (comment "and walked the same.")
         (set b 0)
-        (while (< b n)
-          (do (if (== (cells-at done b) 0)
+        (while (< rst n)
+          (do (set b (bx-ranked boxes rst))
+          (if (== (cells-at done b) 0)
                 (if (>= (rd-st-candidate model boxes kids parents b) 0)
                   (let [^:mut ^I32 a (cells-at parents b) ^:mut ^I32 atom -1]
                     (while (and (>= a 0) (< atom 0))
@@ -3739,7 +3742,7 @@
                                                mode dir)]
                         (set grown (+ grown (rd-st-walk model boxes kids parents sfrags
                                                         slinks af done))))))))
-              (set b (+ b 1))))
+              (set rst (+ rst 1))))
         (return grown)))))
 
 ;; AN ABSOLUTELY POSITIONED BOX'S LINES ARE BROKEN AT ITS OWN WIDTH (D1240).
@@ -4032,7 +4035,7 @@
   (cells-drop widths 0)
   (cells-drop before 0)
   (let [^I32 n (bx-count boxes)
-        ^:mut ^I32 b 0
+        ^:mut ^I32 rss 0 ^:mut ^I32 b 0
         ^:mut ^I32 moved 0]
     (while (< b n)
       (do (cells-push widths 0)
@@ -4042,8 +4045,9 @@
       (return 0))
     (bl-content-inline model boxes kids root inline dir widths)
     (set b 0)
-    (while (< b n)
-      (do (if (== (bm-at model b (bm-shrunk)) 1)
+    (while (< rss n)
+      (do (set b (bx-ranked boxes rss))
+          (if (== (bm-at model b (bm-shrunk)) 1)
             (let [^:mut ^I32 shrinks 0]
               (if (== (bx-at boxes b (bf-outer)) (ot-inline))
                 (if (!= (bx-at boxes b (bf-inner)) (it-flow))
@@ -4052,7 +4056,7 @@
                 (set shrinks 1))
               (if (== shrinks 1)
                 (rd-refresh-under model boxes kids widths b dir))))
-          (set b (+ b 1))))
+          (set rss (+ rss 1))))
     (set b 0)
     (while (< b n)
       (do (if (!= (bm-at model b (bm-inline-size)) (cells-at before b))
@@ -4088,7 +4092,7 @@
   (comment "growing item flexed against the grid container's width before.")
   (cells-drop widths 0)
   (let [^I32 n (bx-count boxes)
-        ^:mut ^I32 b 0
+        ^:mut ^I32 rfx 0 ^:mut ^I32 b 0
         ^:mut ^I32 wrote 0]
     (while (< b n)
       (do (cells-push widths 0)
@@ -4100,25 +4104,27 @@
         (do (ar-inline-minimum model ratio-box (bl-in-at intr ratio-box (bl-in-min)))
             (set ratio-box (+ ratio-box 1)))))
     (bl-content-inline model boxes kids root inline dir widths)
-    (let [^Cells gridded (new-cells) ^:mut ^I32 gb 0]
+    (let [^Cells gridded (new-cells) ^:mut ^I32 gb 0 ^:mut ^I32 rgb 0]
       (while (< gb n)
         (do (cells-push gridded 0)
             (set gb (+ gb 1))))
       (comment "Boxes come after their ancestors, so one walk marks every")
       (comment "box under a grid container.")
       (set gb 0)
-      (while (< gb n)
-        (do (if (or (== (bx-at boxes gb (bf-inner)) (it-grid)) (== (cells-at gridded gb) 1))
+      (while (< rgb n)
+        (do (set gb (bx-ranked boxes rgb))
+          (if (or (== (bx-at boxes gb (bf-inner)) (it-grid)) (== (cells-at gridded gb) 1))
               (let [^I32 gcount (bx-at boxes gb (bf-count)) ^:mut ^I32 gk 0]
                 (while (< gk gcount)
                   (do (let [^I32 gkid (bx-kid boxes kids gb gk)]
                         (if (and (>= gkid 0) (< gkid n))
                           (cells-set gridded gkid 1)))
                       (set gk (+ gk 1))))))
-            (set gb (+ gb 1))))
+            (set rgb (+ rgb 1))))
     (set b 0)
-    (while (< b n)
-      (do (if (and (== (bx-at boxes b (bf-inner)) (it-flex)) (== (cells-at gridded b) phase))
+    (while (< rfx n)
+      (do (set b (bx-ranked boxes rfx))
+          (if (and (== (bx-at boxes b (bf-inner)) (it-flex)) (== (cells-at gridded b) phase))
             (if (< (bm-at model b (bm-flex-dir)) 2)
               (let [^I32 count (bx-at boxes b (bf-count))
                     ^:mut ^I32 got 0
@@ -4237,7 +4243,7 @@
               (do (set wrote (+ wrote (rd-flex-column-widths model boxes kids facts
                                                              intr widths b)))
                   (rd-refresh-under model boxes kids widths b dir))))
-          (set b (+ b 1)))))
+          (set rfx (+ rfx 1)))))
     (return wrote)))
 
 (defn ^I32 rd-grid-tracks [^Cells gridcols ^I32 b ^:mut ^Cells tracks]
@@ -4652,7 +4658,7 @@
   (comment "out; the arenas after `gridcols` are scratch.")
   (cells-drop widths 0)
   (let [^I32 n (bx-count boxes)
-        ^:mut ^I32 b 0
+        ^:mut ^I32 rgw 0 ^:mut ^I32 b 0
         ^:mut ^I32 wrote 0]
     (while (< b n)
       (do (cells-push widths 0)
@@ -4661,8 +4667,9 @@
       (return 0))
     (bl-content-inline model boxes kids root inline dir widths)
     (set b 0)
-    (while (< b n)
-      (do (if (== (bx-at boxes b (bf-inner)) (it-grid))
+    (while (< rgw n)
+      (do (set b (bx-ranked boxes rgw))
+          (if (== (bx-at boxes b (bf-inner)) (it-grid))
             (let [^:mut ^I32 explicit (rd-grid-tracks gridcols b tracks)
                   ^:mut ^I32 rowex (rd-grid-tracks gridcols (- -1 b) rtracks)
                   ^I32 acols (tg-area-span gridcols b 0 gitems)
@@ -5069,7 +5076,7 @@
                   (comment "their cells as an area from now on.")
                   (bm-set-grid-placed model b)
                   (set wrote (+ wrote 1))))))
-          (set b (+ b 1))))
+          (set rgw (+ rgw 1))))
     (return wrote)))
 
 (defn ^:pub ^I32 rd-is-inline-block [^Cells boxes ^Cells model ^I32 box]
@@ -5479,13 +5486,14 @@
     (while (< e nn)
       (do (cells-push own -1)
           (set e (+ e 1))))
+    (comment "D1667: `box order` is RANK order.")
     (set b 0)
     (while (< b nb)
-      (let [^I32 el (bx-at boxes b (bf-el))]
+      (let [^I32 rb (bx-ranked boxes b) ^I32 el (bx-at boxes rb (bf-el))]
         (if (>= el 0)
           (if (< el nn)
             (if (< (cells-at own el) 0)
-              (cells-set own el (cells-at fp b)))))
+              (cells-set own el (cells-at fp rb)))))
         (set b (+ b 1))))
     (cells-drop out 0)
     (set e 0)
@@ -5639,6 +5647,25 @@
 (defn ^:pub ^I32 rd-bix-float [^Cells ix ^I32 m]
   (return (cells-at ix (+ (cells-at ix 7) m))))
 
+(defn ^I32 rd-bix-floats-ranked [^Cells boxes ^:mut ^Cells ix]
+  (comment "D1667: each page's floats in DOCUMENT order, the boxes' ranks: an")
+  (comment "insertion sort of each page's list, filled in box-number order (a")
+  (comment "page's few floats; already in order unless the boxes were")
+  (comment "renumbered).")
+  (let [^I32 np (cells-at ix 1) ^:mut ^I32 pg 0]
+    (while (< pg np)
+      (let [^I32 lo (rd-bix-floats-lo ix pg) ^I32 hi (rd-bix-floats-hi ix pg)
+            ^I32 base (cells-at ix 7) ^:mut ^I32 i (+ lo 1)]
+        (while (< i hi)
+          (let [^I32 v (cells-at ix (+ base i)) ^:mut ^I32 j (- i 1)]
+            (while (and (>= j lo) (> (bx-rank boxes (cells-at ix (+ base j))) (bx-rank boxes v)))
+              (do (cells-set ix (+ (+ base j) 1) (cells-at ix (+ base j)))
+                  (set j (- j 1))))
+            (cells-set ix (+ (+ base j) 1) v)
+            (set i (+ i 1))))
+        (set pg (+ pg 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 rd-band-index [^Cells boxes ^Cells kids ^Cells facts
                                 ^Cells model ^Cells placed ^:mut ^Cells ix]
   (cells-drop ix 0)
@@ -5744,6 +5771,7 @@
                       (cells-set ix (+ fmem at2) i)
                       (rd-bix-bump ix (+ fcur pg))))))
               (set i (+ i 1)))))))
+  (rd-bix-floats-ranked boxes ix)
   (return 0))
 
 (defn ^I32 rd-bfc-of [^Cells ix ^Cells facts ^I32 box]
@@ -5763,13 +5791,13 @@
           (set p (rd-bix-parent ix p))))
     (return box)))
 
-(defn ^I32 rd-precedes [^Cells ix ^I32 f ^I32 para]
+(defn ^I32 rd-precedes [^Cells boxes ^Cells ix ^I32 f ^I32 para]
   (comment "Whether float `f` may band paragraph `para` by box order: it")
-  (comment "precedes it (a smaller id), or it is inside it -- an inline float")
-  (comment "the paragraph itself places (inline floats S2), whose id is")
-  (comment "larger, since an element's box is allocated before its")
-  (comment "children's.")
-  (if (< f para)
+  (comment "precedes it (a smaller rank, D1667), or it is inside it -- an")
+  (comment "inline float the paragraph itself places (inline floats S2),")
+  (comment "whose rank is larger, since an element's box is allocated before")
+  (comment "its children's.")
+  (if (< (bx-rank boxes f) (bx-rank boxes para))
     (return 1))
   (if (== f para)
     (return 0))
@@ -6106,7 +6134,7 @@
     (comment "first placement is on another page was never kept.")
     (while (< fm fhi)
       (do (let [^I32 f (rd-bix-float ix fm)]
-            (if (== (rd-precedes ix f para) 1)
+            (if (== (rd-precedes boxes ix f para) 1)
              (if (== (rd-bfc-of ix facts f) pbfc)
               (let [^I32 fp (rd-bix-first ix f)]
                 (if (>= fp 0)
@@ -6305,16 +6333,18 @@
   (let [^I32 n (bx-count boxes)
         ^Cells ix (new-cells)
         ^I32 framed (cells-len widths)
-        ^:mut ^I32 p 0]
+        ^:mut ^I32 p 0 ^:mut ^I32 rp 0]
+    (comment "D1667: paragraph order is RANK order.")
     (rd-band-index boxes kids facts model placed ix)
-    (while (< p n)
-      (do (if (> (bl-line-count lines p) 0)
+    (while (< rp n)
+      (do (set p (bx-ranked boxes rp))
+          (if (> (bl-line-count lines p) 0)
             (do (rd-para-bands-one frags placed boxes kids facts model windows
                                    shapes shix p ix out)
                 (if (> framed 0)
                   (rd-frame-bands-one frags placed boxes facts model lines heights windows
                                       widths budget ix p round origins out))))
-          (set p (+ p 1))))
+          (set rp (+ rp 1))))
     (return (rd-bands-count out))))
 
 (defn ^:pub ^I32 rd-frame-bands [^Cells frags ^Cells placed ^Cells boxes ^Cells kids
@@ -6464,7 +6494,8 @@
                             ^I32 at2 (cells-at ix (+ fcur pg2))]
                         (cells-set ix (+ fmem at2) b5)
                         (rd-bix-bump ix (+ fcur pg2))))))
-                (set b5 (+ b5 1)))))))
+                (set b5 (+ b5 1)))))
+      (rd-bix-floats-ranked boxes ix)))
     (let [^:mut ^I32 q 0]
       (while (< q (cells-len paras))
         (do (let [^I32 para (cells-at paras q)]
@@ -6756,7 +6787,7 @@
           (set i (+ i 1)))))
   (return 0))
 
-(defn ^:pub ^I32 rd-bands-merge [^Cells bands ^:mut ^Cells pins
+(defn ^:pub ^I32 rd-bands-merge [^Cells boxes ^Cells bands ^:mut ^Cells pins
                                  ^:mut ^Cells out]
   (comment "`T(n+1)` from `B(n)` and the pins: an unpinned paragraph's rows are")
   (comment "its own; a pinned one's are its pin, then each derived row the pin")
@@ -6777,7 +6808,8 @@
           (if (< k np)
             (let [^I32 pb (rd-bands-at bands i (rd-bands-para))
                   ^I32 pk (rd-bands-at pins k (rd-bands-para))]
-              (if (< pk pb)
+              (comment "D1667: paragraph order is the boxes' RANK order.")
+              (if (< (bx-rank boxes pk) (bx-rank boxes pb))
                 (set take 1))
               (if (== pk pb)
                 (set take 2)))))
@@ -6849,14 +6881,14 @@
           (set r (+ r 1)))))
   (return (rd-bands-count out)))
 
-(defn ^:pub ^I32 rd-bands-step [^Cells bands ^:mut ^Cells hist
+(defn ^:pub ^I32 rd-bands-step [^Cells boxes ^Cells bands ^:mut ^Cells hist
                                 ^:mut ^Cells hix ^:mut ^Cells pins
                                 ^:mut ^Cells next ^:mut ^Cells frame-cycles]
   (comment "`T(n+1)` into `next`, from the derived bands and the float pins.")
   (comment "An exact earlier repeat pins differing float rows and reports")
   (comment "the cycle's first round followed by the differing paragraphs.")
   (cells-drop frame-cycles 0)
-  (rd-bands-merge bands pins next)
+  (rd-bands-merge boxes bands pins next)
   (let [^I32 n (rd-bh-rounds hix)
         ^:mut ^I32 found -1
         ^:mut ^I32 pinned 0
@@ -6897,9 +6929,13 @@
                 (if (>= pq 0)
                   (cells-set marks pq 1)))
               (set r (+ r 1))))
-        (let [^:mut ^I32 p 0]
-          (while (<= p most)
-            (do (if (== (cells-at marks p) 1)
+        (comment "D1667: the paragraphs in RANK order; `marks` is by number.")
+        (let [^:mut ^I32 p 0 ^:mut ^I32 pr2 0 ^I32 nbx (bx-count boxes)
+              ^:mut ^I32 pend (+ most 1)]
+          (if (> nbx pend) (set pend nbx))
+          (while (< pr2 pend)
+            (do (set p (bx-ranked boxes pr2))
+                (if (and (<= p most) (== (cells-at marks p) 1))
                   (let [^:mut ^I32 floats-differ 0
                         ^:mut ^I32 frames-differ 0
                         ^:mut ^I32 rr (+ found 1)
@@ -6935,13 +6971,13 @@
                           (do (if (== (rd-bh-frame union u) 0)
                                 (rd-bh-push-row union u adds))
                               (set u (+ u 1))))))))
-                (set p (+ p 1)))))
+                (set pr2 (+ pr2 1)))))
         (comment "The new pins join the old in paragraph order -- a paragraph")
         (comment "that differs across a cycle is not pinned already, since a")
         (comment "pin only grows and the cycle returns to where it began.")
-        (rd-bands-merge adds pins merged)
+        (rd-bands-merge boxes adds pins merged)
         (rd-bh-copy merged pins)
-        (rd-bands-merge bands pins next)
+        (rd-bands-merge boxes bands pins next)
         (cells-set hix 0 (+ n 1))))
     (cells-push hix (rd-bands-count hist))
     (let [^:mut ^I32 c 0]
@@ -6950,9 +6986,9 @@
             (set c (+ c 1)))))
     (return pinned)))
 
-(defn ^:pub ^I32 rd-bands-next [^Cells bands ^:mut ^Cells hist
+(defn ^:pub ^I32 rd-bands-next [^Cells boxes ^Cells bands ^:mut ^Cells hist
                                 ^:mut ^Cells hix ^:mut ^Cells pins ^:mut ^Cells next]
-  (return (rd-bands-step bands hist hix pins next (new-cells))))
+  (return (rd-bands-step boxes bands hist hix pins next (new-cells))))
 
 (defn ^:pub ^I32 rd-link-stride [] (return 6))
 
@@ -7406,7 +7442,7 @@
           (return b))))
   (return (+ a b)))
 
-(defn ^:pub ^I32 rd-static-in [^Cells frags ^Cells links ^Cells model
+(defn ^:pub ^I32 rd-static-in [^Cells boxes ^Cells frags ^Cells links ^Cells model
                          ^Cells lines ^Cells heights ^I32 fp
                          ^I32 box ^I32 block]
   (comment "The static position inside the parent fragment `fp`, measured")
@@ -7441,8 +7477,9 @@
       (while (< k count)
         (do (let [^I32 kid (fr-child frags links fp k)
                   ^I32 kbox (fr-at frags kid (ff-box))]
-              (if (< kbox box)
-                (if (> kbox bestbox)
+              (comment "D1667: the previous sibling is the highest RANK below.")
+              (if (< (bx-rank boxes kbox) (bx-rank boxes box))
+                (if (> (bx-rank boxes kbox) (bx-rank boxes bestbox))
                   (do (set best k)
                       (set bestbox kbox)))))
             (set k (+ k 1))))
@@ -7474,7 +7511,7 @@
           (set steps (+ steps 1)))))
   (return -1))
 
-(defn ^I32 rd-static-edge [^Cells frags ^Cells links ^Cells model
+(defn ^I32 rd-static-edge [^Cells boxes ^Cells frags ^Cells links ^Cells model
                            ^Cells lines ^Cells heights ^I32 fp ^I32 box]
   (comment "D1424: `rd-static-in`'s block offset as the MARGIN edge, the")
   (comment "box's own margin not added: past the previous in-flow sibling's")
@@ -7483,7 +7520,7 @@
   (comment "horizontal page's inline one) adds the box's margin itself.")
   (let [^I32 pbox (fr-at frags fp (ff-box))]
     (if (>= (bm-at model box (bm-anchor-line)) 0)
-      (return (rd-static-in frags links model lines heights fp box 1)))
+      (return (rd-static-in boxes frags links model lines heights fp box 1)))
     (let [^I32 count (fr-at frags fp (ff-count))
           ^:mut ^I32 best -1
           ^:mut ^I32 bestbox -1
@@ -7491,7 +7528,7 @@
       (while (< k count)
         (do (let [^I32 kf (fr-child frags links fp k)
                   ^I32 kbox (fr-at frags kf (ff-box))]
-              (if (and (< kbox box) (> kbox bestbox))
+              (if (and (< (bx-rank boxes kbox) (bx-rank boxes box)) (> (bx-rank boxes kbox) (bx-rank boxes bestbox)))
                 (do (set best k)
                     (set bestbox kbox))))
             (set k (+ k 1))))
@@ -7573,13 +7610,13 @@
       (set code (- 2 code)))
     (return code)))
 
-(defn ^I32 rd-static-edge-sole [^Cells frags ^Cells links ^Cells model
+(defn ^I32 rd-static-edge-sole [^Cells boxes ^Cells frags ^Cells links ^Cells model
                                 ^Cells lines ^Cells heights ^I32 fp ^I32 box
                                 ^I32 sole]
   (comment "`rd-static-edge`, or a sole item's content edge (D1557).")
   (if (== sole 1)
     (return (bm-at model (fr-at frags fp (ff-box)) (bm-edges-block-start))))
-  (return (rd-static-edge frags links model lines heights fp box)))
+  (return (rd-static-edge boxes frags links model lines heights fp box)))
 
 (defn ^I32 rd-static-parent [^Cells frags ^:mut ^Cells fix ^Cells model ^Cells parents
                              ^Cells posn ^I32 box]
@@ -7635,9 +7672,9 @@
                 (if (>= fp 0)
                   (let [^:mut ^I32 cb -1
                         ^:mut ^I32 top -1
-                        ^:mut ^I32 si (rd-static-in frags links model lines
+                        ^:mut ^I32 si (rd-static-in boxes frags links model lines
                                                     heights fp box 0)
-                        ^:mut ^I32 sb (rd-static-in frags links model lines
+                        ^:mut ^I32 sb (rd-static-in boxes frags links model lines
                                                     heights fp box 1)
                         ^I32 sole (rd-sole boxes parent)
                         ^:mut ^I32 shi 0
@@ -7726,7 +7763,7 @@
                               ^I32 is (wm-physical (lg-inline-start) fm pdir)
                               ^I32 pbs (wm-physical (lg-block-start) mode (wm-ltr))]
                           (if (!= (wm-vertical fm) (wm-vertical mode))
-                            (do (set hi (- (+ (rd-static-edge-sole frags links model lines heights fp box sole)
+                            (do (set hi (- (+ (rd-static-edge-sole boxes frags links model lines heights fp box sole)
                                               (rd-carry-ix frags links pix fp top 1))
                                            (bm-at model cb (bm-border-block-start))))
                                 (set hb si)
@@ -7766,9 +7803,9 @@
                                    (== (af-at facts parent (af-dir)) (wm-ltr)))
                             (let [^I32 frf (rd-first-ix frags fix fr)]
                               (if (>= frf 0)
-                                (let [^I32 fib (+ (rd-static-in frags links model lines heights fp box 0)
+                                (let [^I32 fib (+ (rd-static-in boxes frags links model lines heights fp box 0)
                                                   (rd-carry-ix frags links pix fp frf 0))
-                                      ^I32 fbb (+ (rd-static-edge-sole frags links model lines heights fp box sole)
+                                      ^I32 fbb (+ (rd-static-edge-sole boxes frags links model lines heights fp box sole)
                                                   (rd-carry-ix frags links pix fp frf 1))
                                       ^I32 fx (rd-carry-ix frags links pix frf -1 0)
                                       ^I32 fy (rd-carry-ix frags links pix frf -1 1)
@@ -8620,26 +8657,29 @@
 ;; flow page r every box whose running dependency is r, in row order -- the
 ;; whole form's order exactly.
 
-(defn ^:pub ^I32 rd-oof-source [^Cells state ^I32 nbx ^I32 pages ^:mut ^Cells src]
+(defn ^:pub ^I32 rd-oof-source [^Cells boxes ^Cells state ^I32 nbx ^I32 pages ^:mut ^Cells src]
   (comment "Per box, the flow page by which layout has reached it in tree")
   (comment "order: the latest first page of a box before it, or the first page")
   (comment "of the first in-flow box after it, whichever is later; the last")
-  (comment "page when no in-flow box follows.")
+  (comment "page when no in-flow box follows. D1667: `before` and `after` in")
+  (comment "RANK order.")
   (cells-drop src 0)
   (cells-fill src nbx 0)
-  (let [^:mut ^I32 b 0 ^:mut ^I32 pre 0 ^:mut ^I32 nxt (- pages 1)]
-    (while (< b nbx)
-      (do (cells-set src b pre)
-          (let [^I32 pg (rd-page-of state b)]
-            (if (> pg pre) (set pre pg)))
-          (set b (+ b 1))))
+  (let [^:mut ^I32 r 0 ^:mut ^I32 pre 0 ^:mut ^I32 nxt (- pages 1)]
+    (while (< r nbx)
+      (let [^I32 b (bx-ranked boxes r)]
+        (cells-set src b pre)
+        (let [^I32 pg (rd-page-of state b)]
+          (if (> pg pre) (set pre pg)))
+        (set r (+ r 1))))
     (if (< nxt 0) (set nxt 0))
-    (set b (- nbx 1))
-    (while (>= b 0)
-      (do (if (> nxt (cells-at src b)) (cells-set src b nxt))
-          (let [^I32 pg (rd-page-of state b)]
-            (if (>= pg 0) (set nxt pg)))
-          (set b (- b 1)))))
+    (set r (- nbx 1))
+    (while (>= r 0)
+      (let [^I32 b2 (bx-ranked boxes r)]
+        (if (> nxt (cells-at src b2)) (cells-set src b2 nxt))
+        (let [^I32 pg2 (rd-page-of state b2)]
+          (if (>= pg2 0) (set nxt pg2)))
+        (set r (- r 1)))))
   (return nbx))
 
 (defn ^:pub ^I32 rd-last-pages [^Cells flow ^I32 nbx ^:mut ^Cells lastp]
@@ -8664,7 +8704,7 @@
   (let [^I32 nbx (bx-count boxes) ^I32 n (rd-fx-count abs)
         ^Cells src (new-cells) ^Cells lastp (new-cells)
         ^:mut ^I32 i 0 ^:mut ^I32 worst 0]
-    (rd-oof-source state nbx pages src)
+    (rd-oof-source boxes state nbx pages src)
     (rd-last-pages flow nbx lastp)
     (cells-drop deps 0)
     (cells-drop depof 0)
@@ -8741,7 +8781,7 @@
   (let [^I32 nbx (bx-count boxes) ^I32 n (rd-fx-count fixed)
         ^Cells src (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 worst 0]
     (if (== n 0) (return 0))
-    (rd-oof-source state nbx pages src)
+    (rd-oof-source boxes state nbx pages src)
     (while (< i n)
       (do (let [^I32 box (rd-fx-at fixed i (rd-fx-box))]
             (if (and (>= box 0) (< box nbx))
@@ -9130,7 +9170,7 @@
 ;; not in an orthogonal flow; every other row keeps `rd-statics`' answer, as
 ;; does one whose static position is in the first fragment after all.
 
-(defn ^I32 rd-sl-kid [^Cells frags ^Cells links ^I32 fp ^I32 box ^I32 last]
+(defn ^I32 rd-sl-kid [^Cells boxes ^Cells frags ^Cells links ^I32 fp ^I32 box ^I32 last]
   (comment "The child slot of `fp` whose box is the highest below `box` --")
   (comment "the previous in-flow sibling -- the LAST such slot when `last` is")
   (comment "1 (a multicol's split sibling has a fragment in each column), the")
@@ -9142,8 +9182,8 @@
     (while (< k count)
       (do (let [^I32 kf (fr-child frags links fp k)
                 ^I32 kbox (fr-at frags kf (ff-box))]
-            (if (< kbox box)
-              (if (or (> kbox bestbox) (and (== last 1) (== kbox bestbox)))
+            (if (< (bx-rank boxes kbox) (bx-rank boxes box))
+              (if (or (> (bx-rank boxes kbox) (bx-rank boxes bestbox)) (and (== last 1) (== kbox bestbox)))
                 (do (set best k)
                     (set bestbox kbox)))))
           (set k (+ k 1))))
@@ -9188,7 +9228,7 @@
   (if (== fp f0) (return 0))
   (return 1))
 
-(defn ^I32 rd-static-later [^Cells frags ^Cells links ^:mut ^Cells pix ^:mut ^Cells fix ^Cells fch ^Cells model
+(defn ^I32 rd-static-later [^Cells boxes ^Cells frags ^Cells links ^:mut ^Cells pix ^:mut ^Cells fix ^Cells fch ^Cells model
                             ^Cells brk ^Cells posn ^Cells lines ^Cells heights
                             ^Cells facts ^Cells parents ^:mut ^Cells rows
                             ^Cells flow ^Cells sizes ^I32 next ^I32 i
@@ -9253,7 +9293,7 @@
                     (let [^I32 stop (fr-at frags f (ff-break))]
                       (if (and (>= stop 0) (< stop lcount))
                         (set lstart stop))))
-                (let [^I32 s (rd-sl-kid frags links f box 1)]
+                (let [^I32 s (rd-sl-kid boxes frags links f box 1)]
                   (if (== f f0) (set f0page (rd-fp-at flow r (rd-fp-page))))
                   (if (>= s 0)
                     (do (set fp f)
@@ -9285,7 +9325,7 @@
         (let [^I32 col (rd-sl-column frags links model fp slot
                                      (- 1 (rd-ltr-of facts parent)))]
           (if (and (and (== fp f0) (== fpage cbpage))
-                   (and (== col 0) (== slot (rd-sl-kid frags links fp box 0))))
+                   (and (== col 0) (== slot (rd-sl-kid boxes frags links fp box 0))))
             (return 0))
           (comment "D1493: where the static position is `rtl` (`ltr` 0) the")
           (comment "row's inline offset is `rd-statics`' from the containing")
@@ -9378,7 +9418,7 @@
             (comment "in the first fragment (`rd-statics`).")
             (if (and (>= parent 0) (== (rd-sole boxes parent) 0))
               (if (< (rd-ortho-root model parents parent) 0)
-                (set moved (+ moved (rd-static-later frags links pix fix fch model brk posn lines
+                (set moved (+ moved (rd-static-later boxes frags links pix fix fch model brk posn lines
                                                      heights facts parents rows
                                                      flow sizes next i box
                                                      parent))))))

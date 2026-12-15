@@ -51,7 +51,9 @@ pub fn fl_in_columns(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate:
 pub fn fl_init(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, pgen: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut records: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(records, 0);
     let mut b: i32 = 0;
-    while b < bx_count(boxes) {
+    let mut rk: i32 = 0;
+    while rk < bx_count(boxes) {
+        b = bx_ranked(boxes, rk);
         let el: i32 = bx_at(boxes, b, bf_el());
         if (el >= 0) && (node_at(nodes, el, nf_kind()) == nk_element()) {
             if (ut_footnote(t, rows, el) == 1) && (pg_footnote_node(pgen, el, pg_footnote_call()) >= 0) {
@@ -74,7 +76,7 @@ pub fn fl_init(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t
                 }
             }
         }
-        b += 1;
+        rk += 1;
     }
     return fn_record_count(records);
 }
@@ -192,6 +194,7 @@ pub fn fl_bind(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, no
     let bound: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let arow: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
+    let mut rk: i32 = 0;
     let mut i: i32 = 0;
     let mut any: i32 = 0;
     if n == 0 {
@@ -214,7 +217,8 @@ pub fn fl_bind(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, no
         }
         ar += 6;
     }
-    while b < nb {
+    while rk < nb {
+        b = bx_ranked(boxes, rk);
         let el: i32 = bx_at(boxes, b, bf_el());
         let mut at: i32 = tx_runs_at(texts, b);
         let mut line: i32 = 0;
@@ -240,7 +244,7 @@ pub fn fl_bind(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, no
                 }
             }
         }
-        b += 1;
+        rk += 1;
     }
     while i < n {
         if crate::port::cells_at(bound, i) == 0 {

@@ -6,7 +6,7 @@
 (ns nome.transformlayout
   (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-set cells-push cells-drop]]
-            [nome.boxtree :refer [bx-count bx-at bf-el bf-outer bf-inner]]
+            [nome.boxtree :refer [bx-count bx-at bf-el bf-outer bf-inner bx-rank bx-ranked]]
             [nome.display :refer [ot-inline it-flow]]
             [nome.usedtext :refer [ut-word us-position]]
             [nome.kwtable :refer [kwt-positioned]]
@@ -23,12 +23,13 @@
   (let [^I32 parent (flat-parent nodes el)]
    (if (and (>= parent 0) (== (node-at nodes parent (nf-kind)) (nk-document))) (return 0)))
   (return (fv-active t rows el))))
-(defn ^I32 tl-sort-abs [^:mut ^Cells abs]
-  ;; Absolute placement consumes parent-before-child source order.
+(defn ^I32 tl-sort-abs [^Cells boxes ^:mut ^Cells abs]
+  ;; Absolute placement consumes parent-before-child source order: the boxes'
+  ;; RANKS (D1667), not their numbers.
   (let [^:mut ^I32 i (rd-fx-stride)]
     (while (< i (cells-len abs))
       (let [^:mut ^I32 j i]
-        (while (and (> j 0) (> (cells-at abs (- j (rd-fx-stride))) (cells-at abs j)))
+        (while (and (> j 0) (> (bx-rank boxes (cells-at abs (- j (rd-fx-stride)))) (bx-rank boxes (cells-at abs j))))
           (let [^:mut ^I32 k2 0]
             (while (< k2 (rd-fx-stride))
               (let [^I32 v (cells-at abs (+ j k2)) ^I32 prev (+ (- j (rd-fx-stride)) k2)]
@@ -63,7 +64,7 @@
           (set kept (+ kept (rd-fx-stride))))
         (set i (+ i (rd-fx-stride)))))
     (cells-drop fixed kept)
-    (tl-sort-abs abs)))
+    (tl-sort-abs boxes abs)))
   (return 0))
 
 ;; D1447: AN OUT-OF-FLOW BLOCK INSIDE AN INLINE. The box tree breaks an inline
@@ -127,10 +128,10 @@
         ^:mut ^I32 moved 0]
     (po-parents boxes kids parents)
     (while (< i (node-count nodes)) (do (cells-push elbox -1) (set i (+ i 1))))
-    (comment "An element's FIRST box (the lowest number), so walked down.")
+    (comment "An element's FIRST box (the lowest rank), so walked down the ranks.")
     (while (>= b 0)
-      (do (let [^I32 el (bx-at boxes b (bf-el))]
-            (if (and (>= el 0) (< el (cells-len elbox))) (cells-set elbox el b)))
+      (do (let [^I32 rb (bx-ranked boxes b) ^I32 el (bx-at boxes rb (bf-el))]
+            (if (and (>= el 0) (< el (cells-len elbox))) (cells-set elbox el rb)))
           (set b (- b 1))))
     (set i 0)
     (while (< i (cells-len abs))
@@ -157,5 +158,5 @@
           (set kept (+ kept (rd-fx-stride))))
         (set i (+ i (rd-fx-stride)))))
     (cells-drop fixed kept)
-    (if (> moved 0) (tl-sort-abs abs))
+    (if (> moved 0) (tl-sort-abs boxes abs))
     (return moved)))

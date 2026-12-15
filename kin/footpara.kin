@@ -8,7 +8,7 @@
             [nome.dom :refer [node-count node-at node-put new-element nf-kind
                               nf-first nf-last nf-next nf-prev nf-parent nf-span nk-text nk-element]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-el bf-count bf-outer
-                                  pg-stride pg-size pg-footnote-call]]
+                                  pg-stride pg-size pg-footnote-call bx-ranked]]
             [nome.display :refer [ot-inline ot-block dp-size dp-outer]]
             [nome.footnote :refer [fn-record-count fn-record-at]]
             [nome.margin :refer [mg-root-rows mg-box-rows mg-cands mg-context]]
@@ -45,7 +45,7 @@
             [nome.dlbuild :refer [db-page-ix db-index tx-owner]]
             [nome.displaylist :refer [dl-op dl-owner dl-next]]
             [nome.paint :refer [pa-box-at]]
-            [kin.lang :refer [defdata defn return let set while if do + - * < > <= >= == != and or quot]]))
+            [kin.lang :refer [defdata defn return let set while if do comment + - * < > <= >= == != and or quot]]))
 
 (defdata fp-words
   :emitter kin.lang/flat-array
@@ -143,7 +143,7 @@
                         ^Cells trace ^Cells cursor ^Cells oldstate
                         ^:mut ^Cells nextcursor ^:mut ^Cells nextstate]
   (let [^Cells bs (new-cells) ^Cells seen (new-cells) ^Cells ns (new-cells)
-        ^Cells totals (new-cells) ^:mut ^I32 i 0]
+        ^Cells totals (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 rk 0]
     (fp-copy oldstate nextstate) (fp-copy cursor totals)
     (while (< i (cells-len cursor))
       (do (cells-push seen 0) (cells-push ns 0) (set i (+ i 1))))
@@ -162,9 +162,11 @@
             (if (== (fr-is-complete frags f) 1) (set state 2))
             (cells-set bs box state))
           (set i (+ i 1))))
-    (set i (- (bx-count boxes) 1))
-    (while (>= i 0)
-      (do (let [^I32 el (bx-at boxes i (bf-el))]
+    (comment "D1667: down the RANKS, a box's children before it.")
+    (set rk (- (bx-count boxes) 1))
+    (while (>= rk 0)
+      (do (set i (bx-ranked boxes rk))
+          (let [^I32 el (bx-at boxes i (bf-el))]
             (if (and (>= el 0) (== (node-at nodes el (nf-kind)) (nk-text)))
               (if (>= (cells-at nextcursor el) (cells-at totals el))
                 (cells-set bs i 2)
@@ -193,7 +195,7 @@
                   (if (or (!= state 2) (!= (cells-at ns el) 2))
                     (if (or (> state 0) (> (cells-at ns el) 0))
                       (cells-set ns el 1) (cells-set ns el 0)))))))
-          (set i (- i 1))))
+          (set rk (- rk 1))))
     (set i 0)
     (while (< i (cells-len ns))
       (do (if (> (cells-at ns i) (cells-at nextstate i))
@@ -220,7 +222,7 @@
 (defn ^I32 fp-anchors [^Cells records ^I32 from ^I32 want ^Cells boxes
                          ^Cells nodes ^Cells texts ^Cells placed ^Cells cursor
                          ^Cells nextcursor ^I32 page ^:mut ^Cells out]
-  (let [^Cells seen (new-cells) ^:mut ^I32 i 0]
+  (let [^Cells seen (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 ri 0]
     (while (< i (cells-len cursor))
       (do (cells-push seen 0) (set i (+ i 1))))
     (set i 0)
@@ -232,8 +234,9 @@
                                (rd-fp-at placed i (rd-fp-block))))))
           (set i (+ i 1))))
     (set i 0)
-    (while (< i (bx-count boxes))
-      (do (let [^I32 el (bx-at boxes i (bf-el))]
+    (while (< ri (bx-count boxes))
+      (do (set i (bx-ranked boxes ri))
+          (let [^I32 el (bx-at boxes i (bf-el))]
             (if (and (>= el 0) (< el (cells-len cursor)))
               (if (> (cells-at nextcursor el) (cells-at cursor el))
                 (let [^I32 owner (fp-note records from want nodes el)
@@ -250,7 +253,7 @@
                                       (set node (node-at nodes node (nf-parent))))))
                               (set p (rd-fp-count placed))))
                           (set p (+ p 1)))))))))
-          (set i (+ i 1))))
+          (set ri (+ ri 1))))
     (return 0)))
 
 ;; info = [accepted content height, completed prefix, started prefix].
@@ -458,10 +461,12 @@
                       (let [^I32 b (cells-at tape (+ i 2)) ^:mut ^I32 owner -1]
                         (if (and (>= b 0) (< b (bx-count boxes)))
                           (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 k 0]
+                            (comment "D1667: the first such box in order (ranks).")
                             (while (< k (bx-count sourceboxes))
-                              (do (if (and (>= el 0) (== (bx-at sourceboxes k (bf-el)) el))
-                                    (do (set owner k) (set k (bx-count sourceboxes))))
-                                  (set k (+ k 1))))))
+                              (let [^I32 sk (bx-ranked sourceboxes k)]
+                                (if (and (>= el 0) (== (bx-at sourceboxes sk (bf-el)) el))
+                                  (do (set owner sk) (set k (bx-count sourceboxes))))
+                                (set k (+ k 1))))))
                         (cells-set tape (+ i 2) owner)))
                     (set i (dl-next tape i)))))))))
     (return started)))

@@ -503,6 +503,8 @@ internal static class Adjoin {
             Port.CellsPush(boxes, ProbeFirst(i));
             Port.CellsPush(boxes, ProbeCount(i));
             Port.CellsPush(boxes, -1);
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, 0);
             i += 1;
         }
         i = 0;

@@ -44,7 +44,7 @@
             [nome.dom :refer [node-at node-put node-count nf-kind nf-parent nf-start
                               nf-span nf-attrs nk-text attr-at af-name
                               af-name-span af-value af-value-span af-next]]
-            [nome.boxtree :refer [bx-count bx-at bf-el]]
+            [nome.boxtree :refer [bx-count bx-at bf-el bx-rank bx-ranked]]
             [nome.csstokens :refer [css-tokenize ct-ident ct-string ct-url
                                     ct-function ct-rparen name-cp name-next]]
             [nome.contentlist :refer [cl-alt-at cl-read cl-token]]
@@ -99,9 +99,10 @@
           ^:mut ^I32 b (- (bx-count boxes) 1) ^:mut ^I32 k 0]
       (if (== np 0) (return 0))
       (cells-fill first n -1)
+      (comment "D1667: an element's first box in ORDER: down the ranks.")
       (while (>= b 0)
-        (do (let [^I32 el (bx-at boxes b (bf-el))]
-              (if (>= el 0) (cells-set first el b)))
+        (do (let [^I32 rb (bx-ranked boxes b) ^I32 el (bx-at boxes rb (bf-el))]
+              (if (>= el 0) (cells-set first el rb)))
             (set b (- b 1))))
       (while (< k np)
         (do (let [^I32 node (xp-at xsave k 0)]
@@ -362,16 +363,18 @@
         ^:mut ^I32 first -1 ^:mut ^I32 visited 0
         ^:mut ^I32 a (- (cells-len anchors) 4)]
     (if (> b (cells-len state)) (set b (cells-len state)))
+    (comment "D1667: `box order` is RANK order: down the ranks, and the least")
+    (comment "rank kept.")
     (while (> b 0)
       (do (set b (- b 1))
-          (let [^I32 el (bx-at boxes b (bf-el))]
-            (if (and (>= el 0) (>= (cells-at state b) 0))
-              (cells-set index el b)))
+          (let [^I32 rb (bx-ranked boxes b) ^I32 el (bx-at boxes rb (bf-el))]
+            (if (and (>= el 0) (>= (cells-at state rb) 0))
+              (cells-set index el rb)))
           (set visited (+ visited 1))))
     (while (>= e 0)
       (do (let [^I32 box (cells-at index e)]
             (if (>= box 0)
-              (if (or (< first 0) (< box first)) (set first box)))
+              (if (or (< first 0) (< (bx-rank boxes box) (bx-rank boxes first))) (set first box)))
             (if (>= first 0)
               (cells-set index e (cells-at state first))
               (cells-set index e (- pages 1))))

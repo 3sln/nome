@@ -1142,21 +1142,24 @@ func tpFlnTwinOf(boxes *port.Cells, nodes *port.Cells, text *port.Cells, box int
 		return -1
 	}
 	var a int32 = dom.NodeAt(nodes, ps, dom.NfFirst())
-	var k int32 = box - 1
+	var k int32 = boxtree.BxRank(boxes, box) - 1
 	if a < 0 {
 		return -1
 	}
+	// D1667: the nearest in document order, by rank.
 	for k >= 0 {
-		if boxtree.BxAt(boxes, k, boxtree.BfEl()) == a {
-			return k
+		var rk int32 = boxtree.BxRanked(boxes, k)
+		if boxtree.BxAt(boxes, rk, boxtree.BfEl()) == a {
+			return rk
 		}
 		k -= 1
 	}
 	// A twin in a pseudo-element's content is boxed after it.
-	k = box + 1
+	k = boxtree.BxRank(boxes, box) + 1
 	for k < boxtree.BxCount(boxes) {
-		if boxtree.BxAt(boxes, k, boxtree.BfEl()) == a {
-			return k
+		var rk2 int32 = boxtree.BxRanked(boxes, k)
+		if boxtree.BxAt(boxes, rk2, boxtree.BfEl()) == a {
+			return rk2
 		}
 		k += 1
 	}
@@ -5353,9 +5356,10 @@ func tpBoxPostorder(boxes *port.Cells, kids *port.Cells, order *port.Cells) int3
 		i += 1
 	}
 	i = n - 1
+	// D1667: roots taken from the last RANK down, as the walk goes.
 	for i >= 0 {
-		if port.CellsAt(seen, i) == 0 {
-			port.CellsPush(stack, i)
+		if port.CellsAt(seen, boxtree.BxRanked(boxes, i)) == 0 {
+			port.CellsPush(stack, boxtree.BxRanked(boxes, i))
 			for port.CellsLen(stack) > 0 {
 				var at int32 = port.CellsLen(stack) - 1
 				var box int32 = port.CellsAt(stack, at)
@@ -5443,7 +5447,7 @@ func tpNeedsPostorder(boxes *port.Cells, kids *port.Cells) int32 {
 		}
 		for k < boxtree.BxAt(boxes, p, boxtree.BfCount()) {
 			var c int32 = boxtree.BxKid(boxes, kids, p, k)
-			if (c >= 0) && (c < p) {
+			if (c >= 0) && (boxtree.BxRank(boxes, c) < boxtree.BxRank(boxes, p)) {
 				if tpHoldsAtomic(boxes, kids, c) == 1 {
 					return 1
 				}
@@ -5781,7 +5785,7 @@ func TpLiftPlan(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *p
 	var cur int32 = start
 	port.CellsDrop(lifted, 0)
 	for cur >= 0 {
-		var pb int32 = cur
+		var pb int32 = boxtree.BxRanked(boxes, cur)
 		var takes int32 = 1
 		if int32(len(orderV)) == n {
 			pb = orderV[(n-1)-cur]
@@ -6181,6 +6185,10 @@ func TpTextPassLift(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 	cursor = b
 	for cursor >= -1 {
 		b = cursor
+		// D1667: the cursor is a RANK, the walk's order whatever the boxes' numbers.
+		if cursor >= 0 {
+			b = boxtree.BxRanked(boxes, cursor)
+		}
 		if (cursor >= 0) && (port.CellsLen(boxOrder) == n) {
 			b = port.CellsAt(boxOrder, (n-1)-cursor)
 		}
@@ -6265,7 +6273,7 @@ func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 	return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, changes, kept, lmpost, lbpost, 1, 0)
 }
 
-func TpBandIndexSorted(bands *port.Cells, n int32, ix *port.Cells, rowlist *port.Cells) int32 {
+func TpBandIndexSorted(boxes *port.Cells, bands *port.Cells, n int32, ix *port.Cells, rowlist *port.Cells) int32 {
 	// BA10c' (D1471): `tc-band-index` for rows already in paragraph
 	// order, each naming a box 0..n-1, as the rounds' bands are: a
 	// box's rows are one run, so the list is the rows themselves. -1,
@@ -6275,7 +6283,8 @@ func TpBandIndexSorted(bands *port.Cells, n int32, ix *port.Cells, rowlist *port
 	var last int32 = -1
 	for i < nr {
 		var pa int32 = round.RdBandsAt(bands, i, round.RdBandsPara())
-		if (pa < last) || (pa >= n) {
+		// D1667: paragraph order is RANK order.
+		if (boxtree.BxRank(boxes, pa) < boxtree.BxRank(boxes, last)) || (pa >= n) {
 			return -1
 		}
 		last = pa
@@ -6380,7 +6389,7 @@ func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	// answer for these bands (ST33, D1665, `pj-ix-replace`).
 	if ixready == 0 {
 		if int32(len(onlyV)) > 0 {
-			if TpBandIndexSorted(bands, n, bix, blist) < 0 {
+			if TpBandIndexSorted(boxes, bands, n, bix, blist) < 0 {
 				TcBandIndex(bands, n, bix, blist)
 			}
 		} else {
@@ -6409,7 +6418,7 @@ func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		for si < port.CellsLen(order) {
 			var sv int32 = port.CellsAt(order, si)
 			var sj int32 = si - 1
-			for (sj >= 0) && (port.CellsAt(order, sj) < sv) {
+			for (sj >= 0) && (boxtree.BxRank(boxes, port.CellsAt(order, sj)) < boxtree.BxRank(boxes, sv)) {
 				port.CellsSet(order, sj+1, port.CellsAt(order, sj))
 				sj -= 1
 			}
@@ -6419,7 +6428,7 @@ func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		total = port.CellsLen(order)
 	}
 	for step < total {
-		b = (n - 1) - step
+		b = boxtree.BxRanked(boxes, (n-1)-step)
 		if int32(len(onlyV)) > 0 {
 			b = port.CellsAt(order, step)
 		}
@@ -6506,7 +6515,7 @@ func TpPackText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 	}
 	i = n - 1
 	for i >= 0 {
-		var b int32 = i
+		var b int32 = boxtree.BxRanked(boxes, i)
 		if port.CellsLen(order) == n {
 			b = port.CellsAt(order, (n-1)-i)
 		}

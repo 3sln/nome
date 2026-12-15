@@ -79,18 +79,26 @@ func TeStyle(rank int32) int32 {
 }
 
 func TeGridIndex(boxes *port.Cells, model *port.Cells, out *port.Cells) int32 {
+	// D1667: each grid's objects in SOURCE order, which is rank order:
+	// the keys are listed by rank and the members turned back into boxes.
 	var keys *port.Cells = port.NewCells()
 	var n int32 = boxtree.BxCount(boxes)
-	var b int32 = 0
-	for b < n {
+	var r int32 = 0
+	for r < n {
+		var b int32 = boxtree.BxRanked(boxes, r)
 		var grid int32 = -1
 		if tabledata.TdBase(model, b) >= 0 {
 			grid = tabledata.TdAt(model, b, tabledata.TdGrid())
 		}
 		port.CellsPush(keys, grid)
-		b += 1
+		r += 1
 	}
 	tableindex.TiIndex(keys, n, out)
+	r = n + 2
+	for r < port.CellsLen(out) {
+		port.CellsSet(out, r, boxtree.BxRanked(boxes, port.CellsAt(out, r)))
+		r += 1
+	}
 	return 0
 }
 
@@ -108,14 +116,15 @@ func TeObjectList(ix *port.Cells, grid int32, out *port.Cells) int32 {
 
 func TeObjects(boxes *port.Cells, model *port.Cells, grid int32, out *port.Cells) int32 {
 	var n int32 = boxtree.BxCount(boxes)
-	var b int32 = 0
-	for b < n {
+	var r int32 = 0
+	for r < n {
+		var b int32 = boxtree.BxRanked(boxes, r)
 		if tabledata.TdBase(model, b) >= 0 {
 			if tabledata.TdAt(model, b, tabledata.TdGrid()) == grid {
 				port.CellsPush(out, b)
 			}
 		}
-		b += 1
+		r += 1
 	}
 	return port.CellsLen(out)
 }
@@ -393,11 +402,11 @@ func teNone(axis int32, r int32, c int32, out *port.Cells) int32 {
 	return 0
 }
 
-func teInsert(list *port.Cells, b int32) int32 {
-	// `b` into ascending `list`, once.
+func teInsert(boxes *port.Cells, list *port.Cells, b int32) int32 {
+	// `b` into `list`, ascending in source order (ranks, D1667), once.
 	var n int32 = port.CellsLen(list)
 	var i int32 = 0
-	for (i < n) && (port.CellsAt(list, i) < b) {
+	for (i < n) && (boxtree.BxRank(boxes, port.CellsAt(list, i)) < boxtree.BxRank(boxes, b)) {
 		i += 1
 	}
 	if i < n {
@@ -453,7 +462,7 @@ func teCollapsedEdge(boxes *port.Cells, ix *port.Cells, t []byte, rows *port.Cel
 		var at int32 = tableindex.TiLo(ix, key)
 		var end int32 = tableindex.TiHi(ix, key)
 		for at < end {
-			teInsert(run, ixV[at])
+			teInsert(boxes, run, ixV[at])
 			at += 1
 		}
 		k += 1

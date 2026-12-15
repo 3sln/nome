@@ -6,7 +6,7 @@
                                cells-swap limit-of limit-breach]]
             [nome.dom :refer [node-count node-at flat-parent nf-start nf-span nf-parent nf-kind nk-element nk-text]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-outer bf-inner
-                                  pg-footnote-node pg-footnote-call pg-footnote-marker]]
+                                  pg-footnote-node pg-footnote-call pg-footnote-marker bx-ranked]]
             [nome.usedtext :refer [ut-footnote ut-column-footnote ut-word ut-blank ut-has-byte ut-integer
                                   us-column-width us-column-count us-column-span us-position]]
             [nome.kwtable :refer [kwt-layout-word kwt-column-span kwt-positioned]]
@@ -79,9 +79,10 @@
 (defn ^:pub ^I32 fl-init [^Cells boxes ^Cells nodes ^Cells text ^Cells pgen ^Blob t
                           ^Cells rows ^:mut ^Cells facts ^:mut ^Cells records]
   (cells-drop records 0)
-  (let [^:mut ^I32 b 0]
-    (while (< b (bx-count boxes))
-      (do (let [^I32 el (bx-at boxes b (bf-el))]
+  (let [^:mut ^I32 b 0 ^:mut ^I32 rk 0]
+    (while (< rk (bx-count boxes))
+      (do (set b (bx-ranked boxes rk))
+          (let [^I32 el (bx-at boxes b (bf-el))]
             (if (and (>= el 0) (== (node-at nodes el (nf-kind)) (nk-element)))
               (if (and (== (ut-footnote t rows el) 1)
                        (>= (pg-footnote-node pgen el (pg-footnote-call)) 0))
@@ -104,7 +105,7 @@
                     ;; nor an abspos/side float placeholder (0).
                     (af-set facts b (af-flow) 2)
                     (af-set facts b (af-bfc) 1))))))
-          (set b (+ b 1))))
+          (set rk (+ rk 1))))
     (return (fn-record-count records))))
 
 (defn ^:pub ^I32 fl-body-mask [^Cells boxes ^Cells kids ^Cells records ^:mut ^Cells out]
@@ -196,7 +197,7 @@
   (let [^I32 n (fn-record-count records) ^I32 nb (bx-count boxes)
         ^Cells up (new-cells) ^Cells heads (new-cells) ^Cells next (new-cells)
         ^Cells bound (new-cells) ^Cells arow (new-cells)
-        ^:mut ^I32 b 0 ^:mut ^I32 i 0 ^:mut ^I32 any 0]
+        ^:mut ^I32 b 0 ^:mut ^I32 rk 0 ^:mut ^I32 i 0 ^:mut ^I32 any 0]
     (if (== n 0) (return 0))
     (tf-box-parents boxes kids up)
     (fl-index records 2 (node-count nodes) heads next)
@@ -210,8 +211,9 @@
                 (do (if (== any 0) (do (cells-fill arow nb -1) (set any 1)))
                     (cells-set arow ab ar))))
             (set ar (+ ar 6)))))
-    (while (< b nb)
-      (do (let [^I32 el (bx-at boxes b (bf-el))
+    (while (< rk nb)
+      (do (set b (bx-ranked boxes rk))
+          (let [^I32 el (bx-at boxes b (bf-el))
                 ^:mut ^I32 at (tx-runs-at texts b)
                 ^:mut ^I32 line 0 ^I32 count (tx-lines texts b)]
             (if (and (>= el 0) (>= at 0))
@@ -227,7 +229,7 @@
                     (fl-bind-owner records bound heads next nodes el para on)
                     (set line count))
                   (do (set at (+ at 1)) (set line (+ line 1)))))))
-          (set b (+ b 1))))
+          (set rk (+ rk 1))))
     ;; Suppressed or empty calls belong at the containing paragraph's end.
     (while (< i n)
       (do (if (== (cells-at bound i) 0)

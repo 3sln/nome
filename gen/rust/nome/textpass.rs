@@ -1084,21 +1084,24 @@ pub(crate) fn tp_fln_twin_of(boxes: &mut crate::port::Cells, nodes: &mut crate::
         return -1;
     }
     let a: i32 = node_at(nodes, ps, nf_first());
-    let mut k: i32 = r#box - 1;
+    let mut k: i32 = bx_rank(boxes, r#box) - 1;
     if a < 0 {
         return -1;
     }
+    // D1667: the nearest in document order, by rank.
     while k >= 0 {
-        if bx_at(boxes, k, bf_el()) == a {
-            return k;
+        let rk: i32 = bx_ranked(boxes, k);
+        if bx_at(boxes, rk, bf_el()) == a {
+            return rk;
         }
         k -= 1;
     }
     // A twin in a pseudo-element's content is boxed after it.
-    k = r#box + 1;
+    k = bx_rank(boxes, r#box) + 1;
     while k < bx_count(boxes) {
-        if bx_at(boxes, k, bf_el()) == a {
-            return k;
+        let rk2: i32 = bx_ranked(boxes, k);
+        if bx_at(boxes, rk2, bf_el()) == a {
+            return rk2;
         }
         k += 1;
     }
@@ -5006,9 +5009,10 @@ pub(crate) fn tp_box_postorder(boxes: &mut crate::port::Cells, kids: &mut crate:
         i += 1;
     }
     i = n - 1;
+    // D1667: roots taken from the last RANK down, as the walk goes.
     while i >= 0 {
-        if crate::port::cells_at(seen, i) == 0 {
-            crate::port::cells_push(stack, i);
+        if crate::port::cells_at(seen, bx_ranked(boxes, i)) == 0 {
+            crate::port::cells_push(stack, bx_ranked(boxes, i));
             while crate::port::cells_len(stack) > 0 {
                 let at: i32 = crate::port::cells_len(stack) - 1;
                 let r#box: i32 = crate::port::cells_at(stack, at);
@@ -5092,7 +5096,7 @@ pub(crate) fn tp_needs_postorder(boxes: &mut crate::port::Cells, kids: &mut crat
         }
         while k < bx_at(boxes, p, bf_count()) {
             let c: i32 = bx_kid(boxes, kids, p, k);
-            if (c >= 0) && (c < p) {
+            if (c >= 0) && (bx_rank(boxes, c) < bx_rank(boxes, p)) {
                 if tp_holds_atomic(boxes, kids, c) == 1 {
                     return 1;
                 }
@@ -5400,7 +5404,7 @@ pub fn tp_lift_plan(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let mut cur: i32 = start;
     crate::port::cells_drop(lifted, 0);
     while cur >= 0 {
-        let mut pb: i32 = cur;
+        let mut pb: i32 = bx_ranked(boxes, cur);
         let mut takes: i32 = 1;
         if crate::port::cells_len(order) == n {
             pb = crate::port::cells_at(order, (n - 1) - cur);
@@ -5794,6 +5798,10 @@ pub fn tp_text_pass_lift(boxes: &mut crate::port::Cells, kids: &mut crate::port:
     cursor = b;
     while cursor >= -1 {
         b = cursor;
+        // D1667: the cursor is a RANK, the walk's order whatever the boxes' numbers.
+        if cursor >= 0 {
+            b = bx_ranked(boxes, cursor);
+        }
         if (cursor >= 0) && (crate::port::cells_len(box_order) == n) {
             b = crate::port::cells_at(box_order, (n - 1) - cursor);
         }
@@ -5876,7 +5884,7 @@ pub fn tp_text_pass_inc_changes(boxes: &mut crate::port::Cells, kids: &mut crate
     // them (PP4).
     return tp_text_pass_lift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, changes, kept, lmpost, lbpost, 1, 0);
 }
-pub fn tp_band_index_sorted(bands: &mut crate::port::Cells, n: i32, mut ix: &mut crate::port::Cells, mut rowlist: &mut crate::port::Cells) -> i32 {
+pub fn tp_band_index_sorted(boxes: &mut crate::port::Cells, bands: &mut crate::port::Cells, n: i32, mut ix: &mut crate::port::Cells, mut rowlist: &mut crate::port::Cells) -> i32 {
     // BA10c' (D1471): `tc-band-index` for rows already in paragraph
     // order, each naming a box 0..n-1, as the rounds' bands are: a
     // box's rows are one run, so the list is the rows themselves. -1,
@@ -5886,7 +5894,8 @@ pub fn tp_band_index_sorted(bands: &mut crate::port::Cells, n: i32, mut ix: &mut
     let mut last: i32 = -1;
     while i < nr {
         let pa: i32 = rd_bands_at(bands, i, rd_bands_para());
-        if (pa < last) || (pa >= n) {
+        // D1667: paragraph order is RANK order.
+        if (bx_rank(boxes, pa) < bx_rank(boxes, last)) || (pa >= n) {
             return -1;
         }
         last = pa;
@@ -5984,7 +5993,7 @@ pub fn tp_refit_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
     // answer for these bands (ST33, D1665, `pj-ix-replace`).
     if ixready == 0 {
         if crate::port::cells_len(only) > 0 {
-            if tp_band_index_sorted(bands, n, bix, blist) < 0 {
+            if tp_band_index_sorted(boxes, bands, n, bix, blist) < 0 {
                 tc_band_index(bands, n, bix, blist);
             }
         } else {
@@ -6013,7 +6022,7 @@ pub fn tp_refit_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
         while si < crate::port::cells_len(order) {
             let sv: i32 = crate::port::cells_at(order, si);
             let mut sj: i32 = si - 1;
-            while (sj >= 0) && (crate::port::cells_at(order, sj) < sv) {
+            while (sj >= 0) && (bx_rank(boxes, crate::port::cells_at(order, sj)) < bx_rank(boxes, sv)) {
                 crate::port::cells_set(order, sj + 1, crate::port::cells_at(order, sj));
                 sj -= 1;
             }
@@ -6023,7 +6032,7 @@ pub fn tp_refit_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
         total = crate::port::cells_len(order);
     }
     while step < total {
-        b = (n - 1) - step;
+        b = bx_ranked(boxes, (n - 1) - step);
         if crate::port::cells_len(only) > 0 {
             b = crate::port::cells_at(order, step);
         }
@@ -6106,7 +6115,7 @@ pub fn tp_pack_text(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     }
     i = n - 1;
     while i >= 0 {
-        let mut b: i32 = i;
+        let mut b: i32 = bx_ranked(boxes, i);
         if crate::port::cells_len(order) == n {
             b = crate::port::cells_at(order, (n - 1) - i);
         }

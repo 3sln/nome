@@ -515,7 +515,7 @@
           (cells-push boxes 0)
           (cells-push boxes (probe-first i))
           (cells-push boxes (probe-count i))
-          (cells-push boxes -1)
+          (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
           (set i (+ i 1))))
     (set i 0)
     (while (< i 5)

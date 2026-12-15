@@ -43,10 +43,12 @@ final class Pageref {
             return 0;
         }
         Port.cellsFill(first, n, -1);
+        // D1667: an element's first box in ORDER: down the ranks.
         while (b >= 0) {
-            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int rb = Boxtree.bxRanked(boxes, b);
+            int el = Boxtree.bxAt(boxes, rb, Boxtree.bfEl());
             if (el >= 0) {
-                Port.cellsSet(first, el, b);
+                Port.cellsSet(first, el, rb);
             }
             b -= 1;
         }
@@ -394,18 +396,21 @@ final class Pageref {
         if (b > Port.cellsLen(state)) {
             b = Port.cellsLen(state);
         }
+        // D1667: `box order` is RANK order: down the ranks, and the least
+        // rank kept.
         while (b > 0) {
             b -= 1;
-            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
-            if ((el >= 0) && (Port.cellsAt(state, b) >= 0)) {
-                Port.cellsSet(index, el, b);
+            int rb = Boxtree.bxRanked(boxes, b);
+            int el = Boxtree.bxAt(boxes, rb, Boxtree.bfEl());
+            if ((el >= 0) && (Port.cellsAt(state, rb) >= 0)) {
+                Port.cellsSet(index, el, rb);
             }
             visited += 1;
         }
         while (e >= 0) {
             int box = Port.cellsAt(index, e);
             if (box >= 0) {
-                if ((first < 0) || (box < first)) {
+                if ((first < 0) || (Boxtree.bxRank(boxes, box) < Boxtree.bxRank(boxes, first))) {
                     first = box;
                 }
             }

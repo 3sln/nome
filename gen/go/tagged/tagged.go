@@ -1288,8 +1288,11 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 		i += 1
 	}
 	stSet(tree, nn-1, 1, roles.RoDocument())
+	// D1667: from the root, the box ranked first; a Lbl's and an alt
+	// wrapper's ids follow their box's RANK, so the structure elements
+	// are numbered in document order whatever the boxes' numbers.
 	if nb > 0 {
-		port.CellsPush(stack, 0)
+		port.CellsPush(stack, boxtree.BxRanked(boxes, 0))
 		port.CellsPush(stack, nn-1)
 		port.CellsPush(stack, 0)
 	}
@@ -1334,7 +1337,7 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 			}
 		}
 		if el == boxtree.BxMarker() {
-			var label int32 = (dom.NodeCount(nodes) * 2) + box
+			var label int32 = (dom.NodeCount(nodes) * 2) + boxtree.BxRank(boxes, box)
 			var body int32 = StAt(tree, owner, 14)
 			stChild(tree, label, owner, roles.RoLbl())
 			if body >= 0 {
@@ -1369,7 +1372,7 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 			if altNode >= 0 {
 				var start int32 = genalt.GaAltAt(nodes, text, altNode)
 				var span int32 = genalt.GaAltSpan(nodes, text, altNode)
-				var wrapper int32 = ((dom.NodeCount(nodes) * 2) + nb) + box
+				var wrapper int32 = ((dom.NodeCount(nodes) * 2) + nb) + boxtree.BxRank(boxes, box)
 				var wrapperRole int32 = roles.RoSpan()
 				var altParent int32 = owner
 				if span == 0 {

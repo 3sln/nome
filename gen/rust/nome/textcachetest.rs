@@ -3,6 +3,7 @@
 
 use crate::nome::adjoin::*;
 use crate::nome::blocklayout::*;
+use crate::nome::boxtree::*;
 use crate::nome::display::*;
 use crate::nome::dlbuild::*;
 use crate::nome::inlinerect::*;
@@ -39,6 +40,8 @@ pub(crate) fn ct_tree(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 2);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
@@ -46,6 +49,8 @@ pub(crate) fn ct_tree(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
     crate::port::cells_push(boxes, 2);
     crate::port::cells_push(boxes, 1);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
@@ -53,6 +58,8 @@ pub(crate) fn ct_tree(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
     crate::port::cells_push(boxes, 3);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
@@ -60,6 +67,8 @@ pub(crate) fn ct_tree(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
     crate::port::cells_push(boxes, 3);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     crate::port::cells_push(up, -1);
     crate::port::cells_push(up, 0);
     crate::port::cells_push(up, 0);
@@ -149,7 +158,7 @@ fn test_the_sorted_band_index_is_the_band_index_for_rows_in_order() {
     ct_row(bands, 3, 300, 400);
     ct_row(bands, 5, 0, 50);
     crate::port::assert_eq(tc_band_index(bands, 6, ix, rl), 4, "the counting sort");
-    crate::port::assert_eq(tp_band_index_sorted(bands, 6, ix2, rl2), 4, "and the run");
+    crate::port::assert_eq(tp_band_index_sorted(&mut crate::port::Cells::new(), bands, 6, ix2, rl2), 4, "and the run");
     crate::port::assert_eq(crate::port::cells_len(ix2), crate::port::cells_len(ix), "an index the same length");
     // Each box's count, and the first row of each box that has one
     // (a box with none is never read for it).
@@ -170,11 +179,11 @@ fn test_the_sorted_band_index_is_the_band_index_for_rows_in_order() {
     crate::port::assert_eq(crate::port::cells_at(ix2, 7), 2, "box 3 has two");
     crate::port::assert_eq(crate::port::cells_at(ix2, 6), 1, "from row 1");
     ct_row(bands, 2, 0, 10);
-    crate::port::assert_eq(tp_band_index_sorted(bands, 6, ix2, rl2), -1, "a row out of order");
+    crate::port::assert_eq(tp_band_index_sorted(&mut crate::port::Cells::new(), bands, 6, ix2, rl2), -1, "a row out of order");
     crate::port::assert_eq(crate::port::cells_at(ix2, 7), 2, "and the index is left as it was");
     crate::port::cells_drop(bands, 0);
     ct_row(bands, 7, 0, 10);
-    crate::port::assert_eq(tp_band_index_sorted(bands, 6, ix2, rl2), -1, "a row naming no box");
+    crate::port::assert_eq(tp_band_index_sorted(&mut crate::port::Cells::new(), bands, 6, ix2, rl2), -1, "a row naming no box");
 }
 #[test]
 fn test_the_key_is_a_box_s_own_rows_row_for_row() {
@@ -432,7 +441,7 @@ fn test_a_tainted_paragraph_s_record_gives_its_cells_to_the_next() {
     let lb: &mut crate::port::Cells = &mut crate::port::Cells::new();
     ct_tree(boxes, kids, up);
     // Box 3 an inline box (outer `ot-inline`, 3); every box in flow.
-    crate::port::cells_set(boxes, (3 * 7) + 1, 3);
+    crate::port::cells_set(boxes, (3 * box_stride()) + 1, 3);
     ct_fill(facts, 4 * af_stride(), 0);
     crate::port::cells_set(facts, 3 * af_stride(), 1);
     tc_band_index(bands, 4, ix, rl);
@@ -1002,14 +1011,14 @@ fn test_a_paragraph_measured_only_is_left_for_the_next_pass_to_break() {
     let td: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     ct_tree(boxes, kids, up);
-    crate::port::cells_set(boxes, (1 * 7) + 2, it_table_cell());
+    crate::port::cells_set(boxes, (1 * box_stride()) + 2, it_table_cell());
     crate::port::assert_eq(tp_defer_mark(boxes, &mut crate::port::Cells::new(), up, dmark), 2, "the cell and the box in it");
     crate::port::assert_eq(crate::port::cells_at(dmark, 1), 1, "the cell");
     crate::port::assert_eq(crate::port::cells_at(dmark, 3), 1, "the box under it");
     crate::port::assert_eq(crate::port::cells_at(dmark, 0), 0, "not the box holding the cell");
     crate::port::assert_eq(crate::port::cells_at(dmark, 2), 0, "nor its sibling");
-    crate::port::cells_set(boxes, (1 * 7) + 2, 0);
-    crate::port::cells_set(boxes, (3 * 7) + 2, it_table_cell());
+    crate::port::cells_set(boxes, (1 * box_stride()) + 2, 0);
+    crate::port::cells_set(boxes, (3 * box_stride()) + 2, it_table_cell());
     crate::port::assert_eq(tp_defer_mark(boxes, &mut crate::port::Cells::new(), up, dmark), 1, "a cell with no box under it");
     crate::port::assert_eq(crate::port::cells_at(dmark, 1), 0, "and its parent is not marked");
     tc_band_index(bands, 4, ix, rl);

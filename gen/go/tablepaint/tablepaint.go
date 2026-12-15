@@ -571,18 +571,23 @@ func TpPageBegin(boxes *port.Cells, model *port.Cells, objects *port.Cells, grid
 	return 0
 }
 
-func tpGroupAt(groups *port.Cells, g int32) int32 {
+func tpGroupAt(boxes *port.Cells, groups *port.Cells, g int32) int32 {
 	groupsV := groups.V
-	// `g`'s position in the ascending `groups`, or -1.
+	// `g`'s position in `groups`, ascending in source order (ranks,
+	// D1667), or -1.
+	if g < 0 {
+		return -1
+	}
 	var lo int32 = 0
 	var hi int32 = int32(len(groupsV))
+	var rg int32 = boxtree.BxRank(boxes, g)
 	for lo < hi {
 		var mid int32 = (lo + hi) / 2
 		var v int32 = groupsV[mid]
 		if v == g {
 			return mid
 		}
-		if v < g {
+		if boxtree.BxRank(boxes, v) < rg {
 			lo = mid + 1
 		} else {
 			hi = mid
@@ -591,11 +596,12 @@ func tpGroupAt(groups *port.Cells, g int32) int32 {
 	return -1
 }
 
-func tpSortedPush(list *port.Cells, b int32) int32 {
-	// `b` into ascending `list` from its end: near-sorted input is linear.
+func tpSortedPush(boxes *port.Cells, list *port.Cells, b int32) int32 {
+	// `b` into `list`, ascending in source order (ranks, D1667), from its
+	// end: near-sorted input is linear.
 	port.CellsPush(list, b)
 	var j int32 = port.CellsLen(list) - 1
-	for (j > 0) && (port.CellsAt(list, j-1) > b) {
+	for (j > 0) && (boxtree.BxRank(boxes, port.CellsAt(list, j-1)) > boxtree.BxRank(boxes, b)) {
 		port.CellsSet(list, j, port.CellsAt(list, j-1))
 		j -= 1
 	}
@@ -662,11 +668,11 @@ func TpPageModel(boxes *port.Cells, model *port.Cells, objects *port.Cells, plac
 				tpRestore(model, out, b)
 				tabledata.TdSet(out, b, tabledata.TdRow(), i)
 				port.CellsPush(dirty, b)
-				tpSortedPush(items, b)
+				tpSortedPush(boxes, items, b)
 				at += 1
 			}
 		}
-		var k int32 = tpGroupAt(groups, tabledata.TdAt(model, rb, tabledata.TdGroup()))
+		var k int32 = tpGroupAt(boxes, groups, tabledata.TdAt(model, rb, tabledata.TdGroup()))
 		if k >= 0 {
 			if gcountV[(k*2)+1] < 0 {
 				gcountV[(k*2)+1] = i
@@ -686,7 +692,7 @@ func TpPageModel(boxes *port.Cells, model *port.Cells, objects *port.Cells, plac
 		gcountV[k*2] = 0
 		gcountV[(k*2)+1] = -1
 		port.CellsPush(dirty, b)
-		tpSortedPush(items, b)
+		tpSortedPush(boxes, items, b)
 		i += 1
 	}
 	// The page's objects: the statics and the shown, merged ascending.
@@ -696,7 +702,7 @@ func TpPageModel(boxes *port.Cells, model *port.Cells, objects *port.Cells, plac
 	var na int32 = int32(len(staticsV))
 	var nc int32 = port.CellsLen(items)
 	for (a < na) || (c < nc) {
-		if (a < na) && ((c >= nc) || (staticsV[a] < port.CellsAt(items, c))) {
+		if (a < na) && ((c >= nc) || (boxtree.BxRank(boxes, staticsV[a]) < boxtree.BxRank(boxes, port.CellsAt(items, c)))) {
 			port.CellsPush(pobjs, staticsV[a])
 			a += 1
 		} else {

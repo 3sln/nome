@@ -375,6 +375,8 @@ func main() {
 			port.CellsPush(boxes, first)             // first kid
 			port.CellsPush(boxes, count)             // kid count
 			port.CellsPush(boxes, -1)                // split
+			port.CellsPush(boxes, 0)                 // rank (D1667: a delta, 0 = its number)
+			port.CellsPush(boxes, 0)                 // order (the same)
 			return row
 		}
 		// kids: [1] for the root, [2] for a, [3] for b, and d has none.

@@ -1195,8 +1195,11 @@ internal static class Tagged {
             i += 1;
         }
         StSet(tree, nn - 1, 1, Roles.RoDocument());
+        // D1667: from the root, the box ranked first; a Lbl's and an alt
+        // wrapper's ids follow their box's RANK, so the structure elements
+        // are numbered in document order whatever the boxes' numbers.
         if (nb > 0) {
-            Port.CellsPush(stack, 0);
+            Port.CellsPush(stack, Boxtree.BxRanked(boxes, 0));
             Port.CellsPush(stack, nn - 1);
             Port.CellsPush(stack, 0);
         }
@@ -1241,7 +1244,7 @@ internal static class Tagged {
                 }
             }
             if (el == Boxtree.BxMarker()) {
-                int label = (Dom.NodeCount(nodes) * 2) + box;
+                int label = (Dom.NodeCount(nodes) * 2) + Boxtree.BxRank(boxes, box);
                 int body = StAt(tree, owner, 14);
                 StChild(tree, label, owner, Roles.RoLbl());
                 if (body >= 0) {
@@ -1276,7 +1279,7 @@ internal static class Tagged {
                 if (altNode >= 0) {
                     int start = Genalt.GaAltAt(nodes, text, altNode);
                     int span = Genalt.GaAltSpan(nodes, text, altNode);
-                    int wrapper = ((Dom.NodeCount(nodes) * 2) + nb) + box;
+                    int wrapper = ((Dom.NodeCount(nodes) * 2) + nb) + Boxtree.BxRank(boxes, box);
                     int wrapperRole = Roles.RoSpan();
                     int altParent = owner;
                     if (span == 0) {

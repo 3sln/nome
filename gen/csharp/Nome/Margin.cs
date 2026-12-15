@@ -845,12 +845,14 @@ internal static class Margin {
         int page = -1;
         int leads = 1;
         int b = 0;
+        // D1667: the first such box in ORDER (ranks).
         while ((b < nb) && (page < 0)) {
-            int e = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int rb = Boxtree.BxRanked(boxes, b);
+            int e = Boxtree.BxAt(boxes, rb, Boxtree.BfEl());
             if (e >= el) {
-                if (b < Port.CellsLen(state)) {
-                    if (Port.CellsAt(state, b) >= 0) {
-                        page = Port.CellsAt(state, b);
+                if (rb < Port.CellsLen(state)) {
+                    if (Port.CellsAt(state, rb) >= 0) {
+                        page = Port.CellsAt(state, rb);
                     }
                 }
             }
@@ -917,12 +919,14 @@ internal static class Margin {
             Port.CellsPush(ax, -1);
             i0 += 1;
         }
+        // D1667: `box order` is RANK order: down the ranks, least rank kept.
         b = ns;
         while (b > 0) {
             b -= 1;
-            int e1 = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
-            if ((e1 >= 0) && (Port.CellsAt(state, b) >= 0)) {
-                Port.CellsSet(ax, 1 + e1, b);
+            int rb1 = Boxtree.BxRanked(boxes, b);
+            int e1 = Boxtree.BxAt(boxes, rb1, Boxtree.BfEl());
+            if ((e1 >= 0) && (Port.CellsAt(state, rb1) >= 0)) {
+                Port.CellsSet(ax, 1 + e1, rb1);
             }
         }
         int es = ne - 1;
@@ -930,7 +934,7 @@ internal static class Margin {
         while (es >= 0) {
             int v = Port.CellsAt(ax, 1 + es);
             if (v >= 0) {
-                if ((first < 0) || (v < first)) {
+                if ((first < 0) || (Boxtree.BxRank(boxes, v) < Boxtree.BxRank(boxes, first))) {
                     first = v;
                 }
             }
@@ -1359,9 +1363,11 @@ internal static class Margin {
         int nb = Boxtree.BxCount(boxes);
         int eb = -1;
         int b = 0;
+        // D1667: its first box in ORDER (ranks).
         while ((b < nb) && (eb < 0)) {
-            if (Boxtree.BxAt(boxes, b, Boxtree.BfEl()) == el) {
-                eb = b;
+            int rb = Boxtree.BxRanked(boxes, b);
+            if (Boxtree.BxAt(boxes, rb, Boxtree.BfEl()) == el) {
+                eb = rb;
             }
             b += 1;
         }
@@ -2817,7 +2823,10 @@ internal static class Margin {
         // EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
         int nb = Boxtree.BxCount(boxes);
         int bi = 0;
-        while (bi < nb) {
+        int ri = 0;
+        // D1667: an instance's box is its node's first in ORDER (ranks).
+        while (ri < nb) {
+            bi = Boxtree.BxRanked(boxes, ri);
             int el = Boxtree.BxAt(boxes, bi, Boxtree.BfEl());
             int j = 0;
             while (j < n) {
@@ -2834,7 +2843,7 @@ internal static class Margin {
                 }
                 j += 1;
             }
-            bi += 1;
+            ri += 1;
         }
         // THE FIXED DIMENSIONS FIRST: a side box's width is its margin's,
         // known before any text is broken.

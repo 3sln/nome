@@ -63,6 +63,8 @@ public static class Adjointest {
             }
             Port.CellsPush(boxes, count);
             Port.CellsPush(boxes, -1);
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, 0);
             j += 1;
         }
         return 0;

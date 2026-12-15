@@ -746,6 +746,7 @@ final class Tablelayout {
         return 0;
     }
     public static int tlWidths(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, int rootbox, int avail, int dir, Port.Cells model) {
+        int rk = 0;
         int n = Boxtree.bxCount(boxes);
         Port.Cells widths = Port.newCells();
         Port.Cells availables = Port.newCells();
@@ -763,7 +764,8 @@ final class Tablelayout {
         Blocklayout.blContentInlineCache(model, boxes, kids, rootbox, avail, dir, widths, availables);
         Tableedges.teGridIndex(boxes, model, members);
         b = 0;
-        while (b < n) {
+        while (rk < n) {
+            b = Boxtree.bxRanked(boxes, rk);
             if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) {
                 int wrap = Tabledata.tdAt(model, b, Tabledata.tdWrapper());
                 int cb = Port.cellsAt(widths, b);
@@ -784,7 +786,7 @@ final class Tablelayout {
                 Blocklayout.blContentInlineCache(model, boxes, kids, changedRoot, incoming, dir, widths, availables);
                 tlSettleCells(model, boxes, kids, widths, b, dir);
             }
-            b += 1;
+            rk += 1;
         }
         return changed;
     }

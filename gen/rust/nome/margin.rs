@@ -890,12 +890,14 @@ pub fn mg_assigned_scan(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
     let mut page: i32 = -1;
     let mut leads: i32 = 1;
     let mut b: i32 = 0;
+    // D1667: the first such box in ORDER (ranks).
     while (b < nb) && (page < 0) {
-        let e: i32 = bx_at(boxes, b, bf_el());
+        let rb: i32 = bx_ranked(boxes, b);
+        let e: i32 = bx_at(boxes, rb, bf_el());
         if e >= el {
-            if b < crate::port::cells_len(state) {
-                if crate::port::cells_at(state, b) >= 0 {
-                    page = crate::port::cells_at(state, b);
+            if rb < crate::port::cells_len(state) {
+                if crate::port::cells_at(state, rb) >= 0 {
+                    page = crate::port::cells_at(state, rb);
                 }
             }
         }
@@ -962,12 +964,14 @@ pub fn mg_assign_index(boxes: &mut crate::port::Cells, state: &mut crate::port::
         crate::port::cells_push(ax, -1);
         i0 += 1;
     }
+    // D1667: `box order` is RANK order: down the ranks, least rank kept.
     b = ns;
     while b > 0 {
         b -= 1;
-        let e1: i32 = bx_at(boxes, b, bf_el());
-        if (e1 >= 0) && (crate::port::cells_at(state, b) >= 0) {
-            crate::port::cells_set(ax, 1 + e1, b);
+        let rb1: i32 = bx_ranked(boxes, b);
+        let e1: i32 = bx_at(boxes, rb1, bf_el());
+        if (e1 >= 0) && (crate::port::cells_at(state, rb1) >= 0) {
+            crate::port::cells_set(ax, 1 + e1, rb1);
         }
     }
     let mut es: i32 = ne - 1;
@@ -975,7 +979,7 @@ pub fn mg_assign_index(boxes: &mut crate::port::Cells, state: &mut crate::port::
     while es >= 0 {
         let v: i32 = crate::port::cells_at(ax, 1 + es);
         if v >= 0 {
-            if (first < 0) || (v < first) {
+            if (first < 0) || (bx_rank(boxes, v) < bx_rank(boxes, first)) {
                 first = v;
             }
         }
@@ -1404,9 +1408,11 @@ pub fn mg_pseudo_box(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let nb: i32 = bx_count(boxes);
     let mut eb: i32 = -1;
     let mut b: i32 = 0;
+    // D1667: its first box in ORDER (ranks).
     while (b < nb) && (eb < 0) {
-        if bx_at(boxes, b, bf_el()) == el {
-            eb = b;
+        let rb: i32 = bx_ranked(boxes, b);
+        if bx_at(boxes, rb, bf_el()) == el {
+            eb = rb;
         }
         b += 1;
     }
@@ -2862,7 +2868,10 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     // EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
     let nb: i32 = bx_count(boxes);
     let mut bi: i32 = 0;
-    while bi < nb {
+    let mut ri: i32 = 0;
+    // D1667: an instance's box is its node's first in ORDER (ranks).
+    while ri < nb {
+        bi = bx_ranked(boxes, ri);
         let el: i32 = bx_at(boxes, bi, bf_el());
         let mut j: i32 = 0;
         while j < n {
@@ -2879,7 +2888,7 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
             }
             j += 1;
         }
-        bi += 1;
+        ri += 1;
     }
     // THE FIXED DIMENSIONS FIRST: a side box's width is its margin's,
     // known before any text is broken.

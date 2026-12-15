@@ -8,7 +8,7 @@ use crate::nome::marker::*;
 use crate::nome::tags::*;
 
 pub fn box_stride() -> i32 {
-    return 7;
+    return 9;
 }
 pub fn bf_el() -> i32 {
     return 0;
@@ -30,6 +30,12 @@ pub fn bf_count() -> i32 {
 }
 pub fn bf_split() -> i32 {
     return 6;
+}
+pub fn bf_rank() -> i32 {
+    return 7;
+}
+pub fn bf_order() -> i32 {
+    return 8;
 }
 pub fn bx_marker() -> i32 {
     return -2;
@@ -53,7 +59,148 @@ pub(crate) fn bx_add(mut boxes: &mut crate::port::Cells, el: i32, outer: i32, in
     crate::port::cells_push(boxes, -1);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     return i;
+}
+pub fn bx_rank(boxes: &mut crate::port::Cells, b: i32) -> i32 {
+    // A box past the arena -- a caller's own table with no box tree
+    // behind it -- is ranked by its number.
+    if b < 0 {
+        return b;
+    }
+    if b >= bx_count(boxes) {
+        return b;
+    }
+    return b + crate::port::cells_at(boxes, (b * box_stride()) + bf_rank());
+}
+pub fn bx_ranked(boxes: &mut crate::port::Cells, r: i32) -> i32 {
+    if r < 0 {
+        return r;
+    }
+    if r >= bx_count(boxes) {
+        return r;
+    }
+    return r + crate::port::cells_at(boxes, (r * box_stride()) + bf_order());
+}
+pub fn bt_permute(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, order: &mut crate::port::Cells, root: i32) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let to: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let old: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let s: i32 = box_stride();
+    let mut i: i32 = 0;
+    if crate::port::cells_len(order) != n {
+        return root;
+    }
+    while i < n {
+        crate::port::cells_push(to, 0);
+        i += 1;
+    }
+    i = 0;
+    while i < n {
+        crate::port::cells_set(to, crate::port::cells_at(order, i), i);
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(boxes) {
+        crate::port::cells_push(old, crate::port::cells_at(boxes, i));
+        i += 1;
+    }
+    i = 0;
+    while i < n {
+        let o: i32 = crate::port::cells_at(order, i);
+        let mut f: i32 = 0;
+        let split: i32 = crate::port::cells_at(old, (o * s) + bf_split());
+        let rank: i32 = o + crate::port::cells_at(old, (o * s) + bf_rank());
+        let at: i32 = i + crate::port::cells_at(old, (i * s) + bf_order());
+        while f < s {
+            crate::port::cells_set(boxes, (i * s) + f, crate::port::cells_at(old, (o * s) + f));
+            f += 1;
+        }
+        if split >= 0 {
+            crate::port::cells_set(boxes, (i * s) + bf_split(), crate::port::cells_at(to, split));
+        }
+        crate::port::cells_set(boxes, (i * s) + bf_rank(), rank - i);
+        crate::port::cells_set(boxes, (i * s) + bf_order(), crate::port::cells_at(to, at) - i);
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(kids) {
+        let k: i32 = crate::port::cells_at(kids, i);
+        if (k >= 0) && (k < n) {
+            crate::port::cells_set(kids, i, crate::port::cells_at(to, k));
+        }
+        i += 1;
+    }
+    if (root < 0) || (root >= n) {
+        return root;
+    }
+    return crate::port::cells_at(to, root);
+}
+pub fn bt_descendants_last(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, tops: &mut crate::port::Cells, mut order: &mut crate::port::Cells) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let moved: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sub: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tail: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = 0;
+    while b < n {
+        crate::port::cells_push(moved, 0);
+        b += 1;
+    }
+    b = 0;
+    while b < n {
+        if (b < crate::port::cells_len(tops)) && (crate::port::cells_at(tops, b) == 1) && (crate::port::cells_at(moved, b) == 0) {
+            let mut k: i32 = 0;
+            let mut lo: i32 = n;
+            let mut j: i32 = 0;
+            crate::port::cells_drop(sub, 0);
+            while k < bx_at(boxes, b, bf_count()) {
+                crate::port::cells_push(stack, bx_kid(boxes, kids, b, k));
+                k += 1;
+            }
+            while crate::port::cells_len(stack) > 0 {
+                let x: i32 = crate::port::cells_at(stack, crate::port::cells_len(stack) - 1);
+                crate::port::cells_drop(stack, crate::port::cells_len(stack) - 1);
+                if (x >= 0) && (x < n) && (crate::port::cells_at(moved, x) == 0) {
+                    let mut q: i32 = 0;
+                    crate::port::cells_set(moved, x, 1);
+                    crate::port::cells_push(sub, x);
+                    if x < lo {
+                        lo = x;
+                    }
+                    while q < bx_at(boxes, x, bf_count()) {
+                        crate::port::cells_push(stack, bx_kid(boxes, kids, x, q));
+                        q += 1;
+                    }
+                }
+            }
+            j = lo;
+            while (j < n) && (crate::port::cells_len(sub) > 0) {
+                if crate::port::cells_at(moved, j) == 1 {
+                    crate::port::cells_set(moved, j, 2);
+                    crate::port::cells_push(tail, j);
+                    crate::port::cells_drop(sub, crate::port::cells_len(sub) - 1);
+                }
+                j += 1;
+            }
+        }
+        b += 1;
+    }
+    crate::port::cells_drop(order, 0);
+    b = 0;
+    while b < n {
+        if crate::port::cells_at(moved, b) == 0 {
+            crate::port::cells_push(order, b);
+        }
+        b += 1;
+    }
+    b = 0;
+    while b < crate::port::cells_len(tail) {
+        crate::port::cells_push(order, crate::port::cells_at(tail, b));
+        b += 1;
+    }
+    return crate::port::cells_len(order);
 }
 pub fn bx_kid(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, i: i32, k: i32) -> i32 {
     // The `k`th child of a box, or -1.

@@ -124,6 +124,8 @@ public static class Layoutfilltest {
         Port.CellsPush(boxes, -1);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 1);
         Port.CellsPush(boxes, Display.OtBlock());
         Port.CellsPush(boxes, Display.ItFlow());
@@ -131,6 +133,8 @@ public static class Layoutfilltest {
         Port.CellsPush(boxes, -1);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Layoutfill.LoGridColumns(boxes, txt, rows, sizes, names, text, toks, ctx, prog, ops, stack, pair, tracks, lines, 1024, 51200, 38400, @out);
         Port.AssertEq(Port.CellsAt(@out, 0), 0, "the columns are filed under the box");
         Port.AssertEq(Port.CellsAt(@out, 1), 2, "two of them");
@@ -257,6 +261,8 @@ public static class Layoutfilltest {
             Port.CellsPush(boxes, -1);
             Port.CellsPush(boxes, 0);
             Port.CellsPush(boxes, -1);
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, 0);
             b += 1;
         }
         Port.AssertEq(Layoutfill.LoLayoutFacts(boxes, kids, nodes, Port.NewCells(), txt, rows, sizes, lens, imgs, wmd, names, text, toks, 0, 1024, facts, model), 4, "four boxes");
@@ -442,6 +448,8 @@ public static class Layoutfilltest {
             Port.CellsPush(boxes, -1);
             Port.CellsPush(boxes, 0);
             Port.CellsPush(boxes, -1);
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, 0);
             if (b == 3) {
                 Port.CellsPush(parents, 0);
             } else {

@@ -799,6 +799,7 @@ func TlRestoreWidths(boxes *port.Cells, raw *port.Cells, model *port.Cells) int3
 }
 
 func TlWidths(boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, rootbox int32, avail int32, dir int32, model *port.Cells) int32 {
+	var rk int32 = 0
 	var n int32 = boxtree.BxCount(boxes)
 	var widths *port.Cells = port.NewCells()
 	var availables *port.Cells = port.NewCells()
@@ -816,7 +817,8 @@ func TlWidths(boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port
 	blocklayout.BlContentInlineCache(model, boxes, kids, rootbox, avail, dir, widths, availables)
 	tableedges.TeGridIndex(boxes, model, members)
 	b = 0
-	for b < n {
+	for rk < n {
+		b = boxtree.BxRanked(boxes, rk)
 		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable() {
 			var wrap int32 = tabledata.TdAt(model, b, tabledata.TdWrapper())
 			var cb int32 = port.CellsAt(widths, b)
@@ -837,7 +839,7 @@ func TlWidths(boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port
 			blocklayout.BlContentInlineCache(model, boxes, kids, changedRoot, incoming, dir, widths, availables)
 			tlSettleCells(model, boxes, kids, widths, b, dir)
 		}
-		b += 1
+		rk += 1
 	}
 	return changed
 }

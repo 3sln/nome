@@ -152,7 +152,7 @@
               (set page (+ page (rem x 2)))
               (if (== (rem x 3) 0) (cells-push state -1) (cells-push state page))
               (set b (+ b 1))))
-        (rd-oof-source state nbx 9 src)
+        (rd-oof-source (new-cells) state nbx 9 src)
         (set b 0)
         (while (< b nbx)
           (let [^:mut ^I32 want 0 ^:mut ^I32 j 0 ^:mut ^I32 after -1]

@@ -3567,13 +3567,16 @@ final class Generated {
         // are walked in the order the scan walked them, so a node two chains
         // hold keeps the later owner, as the scan's last match did.
         Port.cellsDrop(out, 0);
+        // D1667: the boxes in ORDER (ranks).
         int b = 0;
+        int rb = 0;
         int el = 0;
         int n = Dom.nodeCount(nodes);
         Port.Cells listed = Port.newCells();
         Port.Cells owner = Port.newCells();
         Port.cellsFill(listed, n, 0);
-        while (b < Boxtree.bxCount(boxes)) {
+        while (rb < Boxtree.bxCount(boxes)) {
+            b = Boxtree.bxRanked(boxes, rb);
             int be = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             if (Paintfill.pfImageWidth(imgs, be) >= 0) {
                 Port.cellsPush(out, be);
@@ -3581,7 +3584,7 @@ final class Generated {
                     Port.cellsSet(listed, be, 1);
                 }
             }
-            b += 1;
+            rb += 1;
         }
         while (el < n) {
             if (Paintfill.pfImageWidth(imgs, el) >= 0) {

@@ -502,6 +502,8 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
         crate::port::cells_push(boxes, probe_first(i));
         crate::port::cells_push(boxes, probe_count(i));
         crate::port::cells_push(boxes, -1);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 0);
         i += 1;
     }
     i = 0;

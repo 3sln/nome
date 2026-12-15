@@ -66,18 +66,26 @@ internal static class Tableedges {
         return 9;
     }
     public static int TeGridIndex(Port.Cells boxes, Port.Cells model, Port.Cells @out) {
+        // D1667: each grid's objects in SOURCE order, which is rank order:
+        // the keys are listed by rank and the members turned back into boxes.
         Port.Cells keys = Port.NewCells();
         int n = Boxtree.BxCount(boxes);
-        int b = 0;
-        while (b < n) {
+        int r = 0;
+        while (r < n) {
+            int b = Boxtree.BxRanked(boxes, r);
             int grid = -1;
             if (Tabledata.TdBase(model, b) >= 0) {
                 grid = Tabledata.TdAt(model, b, Tabledata.TdGrid());
             }
             Port.CellsPush(keys, grid);
-            b += 1;
+            r += 1;
         }
         Tableindex.TiIndex(keys, n, @out);
+        r = n + 2;
+        while (r < Port.CellsLen(@out)) {
+            Port.CellsSet(@out, r, Boxtree.BxRanked(boxes, Port.CellsAt(@out, r)));
+            r += 1;
+        }
         return 0;
     }
     public static int TeObjectList(Port.Cells ix, int grid, Port.Cells @out) {
@@ -92,14 +100,15 @@ internal static class Tableedges {
     }
     public static int TeObjects(Port.Cells boxes, Port.Cells model, int grid, Port.Cells @out) {
         int n = Boxtree.BxCount(boxes);
-        int b = 0;
-        while (b < n) {
+        int r = 0;
+        while (r < n) {
+            int b = Boxtree.BxRanked(boxes, r);
             if (Tabledata.TdBase(model, b) >= 0) {
                 if (Tabledata.TdAt(model, b, Tabledata.TdGrid()) == grid) {
                     Port.CellsPush(@out, b);
                 }
             }
-            b += 1;
+            r += 1;
         }
         return Port.CellsLen(@out);
     }
@@ -363,11 +372,11 @@ internal static class Tableedges {
         Port.CellsPush(@out, 0);
         return 0;
     }
-    internal static int TeInsert(Port.Cells list, int b) {
-        // `b` into ascending `list`, once.
+    internal static int TeInsert(Port.Cells boxes, Port.Cells list, int b) {
+        // `b` into `list`, ascending in source order (ranks, D1667), once.
         int n = Port.CellsLen(list);
         int i = 0;
-        while ((i < n) && (Port.CellsAt(list, i) < b)) {
+        while ((i < n) && (Boxtree.BxRank(boxes, Port.CellsAt(list, i)) < Boxtree.BxRank(boxes, b))) {
             i += 1;
         }
         if (i < n) {
@@ -421,7 +430,7 @@ internal static class Tableedges {
             int at = Tableindex.TiLo(ix, key);
             int end = Tableindex.TiHi(ix, key);
             while (at < end) {
-                TeInsert(run, Port.CellsAt(ix, at));
+                TeInsert(boxes, run, Port.CellsAt(ix, at));
                 at += 1;
             }
             k += 1;

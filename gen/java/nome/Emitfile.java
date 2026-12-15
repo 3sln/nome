@@ -234,12 +234,15 @@ final class Emitfile {
     public static int efAnchorIndex(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells ids) {
         int slots = (Boxtree.bxCount(boxes) * 2) + 1;
         int i = 0;
+        int ri = 0;
+        // D1667: in document order (ranks): the first id wins.
         while (i < slots) {
             Port.cellsPush(ids, -1);
             i += 1;
         }
         i = 0;
-        while (i < Boxtree.bxCount(boxes)) {
+        while (ri < Boxtree.bxCount(boxes)) {
+            i = Boxtree.bxRanked(boxes, ri);
             int el = Boxtree.bxAt(boxes, i, Boxtree.bfEl());
             if (el >= 0) {
                 if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
@@ -270,7 +273,7 @@ final class Emitfile {
                     }
                 }
             }
-            i += 1;
+            ri += 1;
         }
         return 0;
     }
@@ -763,12 +766,15 @@ final class Emitfile {
         Port.Cells names = Port.newCells();
         Port.Cells values = Port.newCells();
         int b = 0;
+        int rb = 0;
+        // D1667: the bookmarks in document order (ranks).
         while (b < Dom.nodeCount(nodes)) {
             Port.cellsPush(seen, 0);
             b += 1;
         }
         b = 0;
-        while (b < Boxtree.bxCount(boxes)) {
+        while (rb < Boxtree.bxCount(boxes)) {
+            b = Boxtree.bxRanked(boxes, rb);
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             if (el >= 0) {
                 if ((Port.cellsAt(seen, el) == 0) && (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement())) {
@@ -791,7 +797,7 @@ final class Emitfile {
                     }
                 }
             }
-            b += 1;
+            rb += 1;
         }
         return 0;
     }

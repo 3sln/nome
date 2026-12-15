@@ -1,0 +1,120 @@
+# D1667 (BG2b-2): every loop over box numbers and every use of box-number order in kin/*.kin (not *test.kin, not `probe`),
+# classified on main 637f375bb. ORDER = the result depended on box numbers' order; the "now" column says what reads the
+# rank instead. UNSURE = resolved as stated. FREE sites are counted per module at the end (a per-box fill of a table
+# indexed by box, a count, an any/all test, a single unique match, a walk of the tree by its child lists, a loop over
+# fragments/placements/links in their own order, or a bound check). Line numbers are main's.
+# module	line	function	class	now
+textpass	1025	tp-fln-twin-of	ORDER	nearest box of the twin by RANK (down, then up)
+textpass	4637	tp-box-postorder	ORDER	roots taken from the last rank down (`bx-ranked`)
+textpass	4692	tp-needs-postorder	ORDER	"child before parent" compares ranks
+textpass	4949	tp-lift-plan	ORDER	the walk's cursor is a rank (`bx-ranked`)
+textpass	5310	tp-text-pass (main walk)	ORDER	cursor n-1..0 is a rank: arena append order, glyph first use (subsets), ToUnicode pairs, inline-block metrics
+textpass	5545	tp-refit-in (sort)	ORDER	`only` paragraphs sorted by descending rank
+textpass	5554	tp-refit-in (walk)	ORDER	`n-1-step` is a rank
+textpass	5691	tp-pack-text	ORDER	records replayed down the ranks
+paintfill	292	pf-canvas-propagate	ORDER	the root is the box ranked first
+paintfill	302	pf-canvas-propagate	ORDER	the first `body` child in rank order
+paintfill	347	pf-canvas-fixed	ORDER	the root is the box ranked first
+paintfill	359	pf-canvas-fixed	ORDER	the first `body` child in rank order
+paintfill	1016	pf-bg-pictures	ORDER	background pictures listed in rank order (embed order)
+paintfill	1029	pf-bg-pictures	ORDER	mask pictures listed in rank order
+paintfill	1235	pf-images	ORDER	image ids taken in rank order first; rows stay a box a row
+paintfill	1292	pf-lattices-base	ORDER	layer ids, `under` rows and border records in rank order; each box's top row at its own row
+paint	1011	pa-order-ranked	ORDER	the paint walk starts at the box ranked first (was box 0)
+layoutfill	431	lo-order-ranks	ORDER	ranks start as `bx-rank`; kept (not left empty) unless they are the numbers; `pa-order-ranked` reads them
+layoutfill	433	lo-order-ranks	ORDER	containers in rank order (outer first)
+layoutfill	443	lo-order-ranks	ORDER	"run out of order" compares ranks
+layoutfill	519	lo-wrap-multicol	ORDER	containers in rank order (new anonymous boxes are allocated in that order)
+layoutfill	770	lo-positioned-rows-in	ORDER	`abs`/`fixed` rows sorted by rank after the fill (`lo-rank-sort-rows`)
+transformlayout	26	tl-sort-abs	ORDER	parent-before-child order is rank order
+transformlayout	126	tl-inline-cb	ORDER	an element's first box is its least rank
+htmltransform	49	ht-element	ORDER	a wrapper's table box is the box ranked after it (was b+1)
+blocklayout	14712	bl-pf-plan	ORDER	page floats planned in rank order (owners, floats, waits; `pf-run` and frame output follow)
+flowpage	191	fg-item-flags	ORDER	last box first is last RANK first
+footflow	83	fl-init	ORDER	footnote records (and their numbers) in rank order
+footflow	213	fl-bind	ORDER	calls bound to paragraphs in rank order
+footpara	166	fp-states	ORDER	down the ranks, children before their inline parent
+footpara	235	fp-anchors	ORDER	anchors in rank order (first per node wins)
+footpara	461	fp-layout	ORDER	a display-list owner is the first source box in rank order
+tablelayout	535	tl-widths	ORDER	tables solved in rank order (an outer table before a nested one)
+tableedges	36	te-grid-index	ORDER	each grid's parts listed in rank order (source order for edge conflicts, `te-mode`, `tp-order`)
+tableedges	53	te-objects	ORDER	rank order
+tableedges	77	te-mode	ORDER	follows the object list (rank order)
+tableedges	96	te-edge-run	ORDER	follows the object list: `bc-resolve` keeps the first of equal candidates
+tableedges	175	te-index	ORDER	follows the object list
+tableedges	214	te-insert	ORDER	the run kept ascending by rank
+tablepaint	47	tp-order	ORDER	follows `te-grid-index`'s members (rank order)
+tablepaint	354	tp-page-begin	ORDER	statics and groups in object (rank) order
+tablepaint	371	tp-group-at	ORDER	binary search by rank
+tablepaint	380	tp-sorted-push	ORDER	insertion by rank
+tablepaint	444	tp-page-model	ORDER	statics and shown parts merged by rank
+formfield	409	fd-build	ORDER	the widget table, and a radio's group leader, in rank order
+formfield	484	fd-members	ORDER	controls claim their subtrees in rank order (outer first)
+round	295	rd-inline-state	ORDER	one forward pass in rank order (parent before child)
+round	3595	rd-stretch-pcts	ORDER (was UNSURE)	rank order
+round	3719	rd-stretch-tables	ORDER (was UNSURE)	rank order
+round	4026	rd-settle-shrunk	ORDER	ancestors first: rank order
+round	4091	rd-flex-widths (gridded)	ORDER	one pass marks what is under a grid: rank order
+round	4101	rd-flex-widths	ORDER	outer flex containers first: rank order
+round	4645	rd-grid-widths	ORDER	parent grid first (subgrids; row tables appended): rank order
+round	5414	rd-anchor-places	ORDER	a node's first box in rank order
+round	5669	rd-band-index	ORDER	each page's floats sorted by rank (`rd-bix-floats-ranked`)
+round	5703	rd-precedes	ORDER	"float before paragraph" compares ranks
+round	5915	rd-para-bands-one	ORDER	reads the page's floats (now rank order)
+round	6116	rd-frame-bands	ORDER	paragraphs in rank order: the band table's paragraph order is rank order
+round	6244	rd-para-bands-of	ORDER	each page's floats sorted by rank
+round	6254	rd-para-bands-of	ORDER	`paras` sorted by rank (`pj-sort-cells`)
+round	6535	rd-bands-merge	ORDER	merges by paragraph rank
+round	6656	rd-bands-step	ORDER	paragraphs in rank order (`adds`, `frame-cycles`)
+round	7199	rd-static-in	ORDER	previous in-flow sibling: the highest rank below
+round	7249	rd-static-edge	ORDER	the same
+round	8900	rd-sl-kid	ORDER	the same
+round	8386	rd-oof-source	ORDER	"before"/"after" in rank order
+round	8393	rd-oof-source	ORDER	the same, down the ranks
+round	2890	rd-trw-parents	FREE (was UNSURE)	a box has one parent in a tree
+round	5591	rd-band-index parents	FREE (was ORDER, latent)	a box has one parent
+round	6151	rd-bix-parents	FREE (was ORDER, latent)	the same
+round	5244	rd-inline-blocks-from	FREE (coupled)	reads `atomics` backwards; the text pass writes them in rank order now
+projloop	870	pj-rows-for	ORDER	binary search by paragraph rank
+projloop	927	pj-bands-put	ORDER	insertion before the first later RANK
+projloop	978	pj-page-cands	ORDER	follows the rank-sorted page list
+projloop	1023	pj-run-at	ORDER	binary search by rank
+projloop	1052	pj-bands-replace	ORDER	entries sorted by rank
+projloop	1074	pj-bands-replace	ORDER	runs spliced in rank order
+projloop	1093	pj-sort-cells	ORDER	sorts by rank
+projloop	1248	pj-page-local	ORDER	the page's paragraphs sorted by rank
+pageref	102	xp-begin-indexed	ORDER	an element's first box: down the ranks
+pageref	364	xp-page-index	ORDER	down the ranks
+pageref	374	xp-page-index	ORDER	suffix minimum by rank
+namedpage	125	np-resolve	ORDER	push-down in rank order
+namedpage	256	np-first-page	ORDER	the root is the box ranked first
+emitfile	244	ef-anchor-index	ORDER	ids hashed in rank order (first wins)
+emitfile	644	ef-bookmarks	ORDER	bookmarks in rank order (first box per element)
+emitfile	831	ef-svg-project (svg links)	FREE (was ORDER)	an image id names one box (`pf-images` ordinals)
+emitloop	127	ep-ellipsis-steps	FREE (was UNSURE)	a box has one parent
+tagged	947	st-build	ORDER	the walk starts at the box ranked first
+tagged	977	st-build (Lbl id)	ORDER	2N + rank: structure elements numbered in document order
+tagged	998	st-build (alt wrapper id)	ORDER	2N + nb + rank
+margin	680	mg-assigned-scan	ORDER	first box in rank order
+margin	731	mg-assign-index	ORDER	down the ranks
+margin	737	mg-assign-index	ORDER	suffix minimum by rank
+margin	1100	mg-pseudo-box	ORDER	first box in rank order
+margin	2383	mg-boxes	ORDER	an instance's box: first in rank order (the synthetic margin document, never renumbered; for uniformity)
+generated	3179	gn-picture-list	ORDER	pictures listed in rank order (keys, output order)
+shadowvalue	99/169	sv-last / sv-build	FREE (was UNSURE)	sorted by box number and searched by it, consistently; no reader's output follows the order (shuffle guard)
+filtervalue	192	fv-build	FREE (was UNSURE)	the same table
+formpaint	73	fp-build	FREE (was UNSURE)	merges into the same table
+htmlfilter	196	hl-build	FREE (was UNSURE, group C)	reads the same table in order; tapes found by box (shuffle guard)
+stickyposition	125	sp-resolve	FREE (was UNSURE)	ancestors first by its own walk
+layoutfill	574/1660/1731	grid line-name ids	FREE (was UNSURE)	ids compared for equality only
+layoutfill	1793	mp-attach	FREE (was UNSURE)	plan records addressed, not scanned
+tablegrid	244	tg-build	FREE (was UNSURE)	records addressed
+tablelayout	211	tl-prepare	FREE (was UNSURE)	records addressed; object order from te-grid-index
+footarea	65	fa-box	FREE (was UNSURE)	node 1 has one block box
+# FREE sites per module (approximate counts from the audit): round ~55, blocklayout ~80, textpass 18, layoutfill 13,
+# flowpage 13, footflow 8, paintfill 9, projloop 8, margin 9, tablelayout 7, layoutbreak 6, overflowpaint 5,
+# emitloop 4, inlinerect 4, tagged 3, footpara 3, tablepaint 3, para 3, ruby 3, emitfile 2, cq 2, textfaces 2,
+# formlayout 2, positioned 2, stickyposition 2, svgconsumerclip 2, transformlayout 2, boxtree 3, pageref 1,
+# namedpage 1, tablegrid 1, formfield 1, formpaint 1, lineclamp 1, transformpaint 1, svgforeignbox 1,
+# markerlayout 1; intrinsic, adjoin, stacking, svgforeignlink, htmlclip, htmlmask, mathpass, leaderlayout,
+# inlineflow, textcursor: no box-number order at all.

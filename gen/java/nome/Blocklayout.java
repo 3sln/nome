@@ -15188,7 +15188,10 @@ final class Blocklayout {
         Port.Cells isolated = Port.newCells();
         int n = Boxtree.bxCount(boxes);
         int box = 0;
-        while (box < n) {
+        int rbx = 0;
+        // D1667: the page floats in document order (ranks).
+        while (rbx < n) {
+            box = Boxtree.bxRanked(boxes, rbx);
             if (blPfStyleAt(brk, base, box, 0) == (kind + 1)) {
                 int saved = blTokenAt(tokens, box);
                 int side = Port.cellsAt(anchors, box) - 1;
@@ -15252,7 +15255,7 @@ final class Blocklayout {
                     Port.cellsDrop(res, 0);
                 }
             }
-            box += 1;
+            rbx += 1;
         }
         if ((Port.cellsLen(owners) + Port.cellsLen(waits)) > 0) {
             Port.cellsPush(reservations, room);
@@ -16571,6 +16574,8 @@ final class Blocklayout {
         Port.cellsPush(boxes, first);
         Port.cellsPush(boxes, count);
         Port.cellsPush(boxes, -1);
+        Port.cellsPush(boxes, 0);
+        Port.cellsPush(boxes, 0);
         return 0;
     }
     public static int probe(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells cands, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights) {

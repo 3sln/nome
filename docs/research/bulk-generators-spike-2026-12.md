@@ -729,3 +729,64 @@ render's numbers are the same within noise (Go 872 / 1,721 / 3,324 MB against 88
    skips unchanged hosts). This is where memory goes flat.
 4. `ctx.document()` (S): reads during expansion see the eager tree, which
    expansion keeps; nothing to record until (3) drops trees.
+
+## 10. BG2b-2: box numbers without document order (D1667)
+
+**The rank.** Each box row grows two cells (`box-stride` 7 -> 9): `bf-rank`,
+the box's place in document order, and `bf-order`, positional, the box at
+rank R in row R. Both are deltas from the row's number, so a freshly
+allocated box, a zero-filled hand-built arena and any arena nobody renumbered
+read rank = number; the order is the one `bt-build` has always allocated in
+(an element's box before its children's, an anonymous box after what it
+wraps), so on every real render the rank IS the number and nothing moves.
+`bx-rank`/`bx-ranked` read them (a box past the arena -- a caller's own
+table -- is ranked by its number). `bt-permute` renumbers the arena by any
+permutation, mapping `bf-split` and the child arena and keeping the ranks;
+`bt-descendants-last` is the renumbering BG2b-3's box mark needs (every
+flagged box's descendants last, everything else in place). A box allocated
+after a renumbering takes rank = its number, past every other, as it would
+have without one.
+
+**The audit** (`data/d1667/box-loops.tsv`, a line per site): about 390 places
+in 48 modules loop over box numbers or compare them. 91 depended on the order
+and now read the rank; ~300 do not (a per-box fill of a box-indexed table, a
+count, an any/all test, a unique match, a walk down the child lists, a loop
+over fragments or placements in their own order). The order-dependent ones,
+by what they decide:
+
+| what | where | now |
+| --- | --- | --- |
+| the text pass's walk (glyph first use, so subsets; ToUnicode pairs; arena order; inline-block metrics) | `tp-text-pass` cursor, `tp-box-postorder`, `tp-needs-postorder`, `tp-lift-plan`, `tp-refit-in`, `tp-pack-text`, `tp-fln-twin-of` | the cursor is a rank |
+| paint order and its root | `pa-order-ranked` (root was box 0), `lo-order-ranks` (ranks start as `bx-rank`) | rank |
+| picture, image and layer ids (embed order) | `pf-bg-pictures`, `pf-images`, `pf-lattices-base`, `gn-picture-list` | ids in rank order; rows a box a row |
+| a table's source order (border conflicts' first-of-equals, the anonymous parts' writing mode, part painting, a page's parts) | `te-grid-index`, `te-objects`, `te-insert`, `tp-group-at`, `tp-sorted-push`, `tp-page-model`, `tl-widths` | rank |
+| float bands (paragraph order; floats before a paragraph) | `rd-band-index`, `rd-para-bands-of` (each page's floats sorted by rank), `rd-precedes`, `rd-frame-bands`, `rd-bands-merge`, `rd-bands-step`, `pj-rows-for`, `pj-bands-put`, `pj-run-at`, `pj-bands-replace`, `pj-sort-cells` | the band table's paragraph order is rank order |
+| ancestors-first passes | `rd-inline-state`, `rd-settle-shrunk`, `rd-flex-widths`, `rd-grid-widths`, `rd-stretch-pcts`, `rd-stretch-tables`, `np-resolve`, `fg-item-flags`, `fp-states`, `fd-members`, `lo-wrap-multicol` | rank order |
+| "first box of an element", "previous sibling", "before/after" | `rd-anchor-places`, `rd-static-in`/`-edge`/`rd-sl-kid`, `rd-oof-source`, `xp-begin-indexed`, `xp-page-index`, `mg-assign-index`, `mg-assigned-scan`, `mg-pseudo-box`, `fp-layout`, `tl-inline-cb`, `ht-element` (b+1) | least / next rank |
+| document-order output | `ef-bookmarks`, `ef-anchor-index`, `fl-init`/`fl-bind` (footnote numbers), `fp-anchors`, `fd-build` (widgets, radio groups), `bl-pf-plan` (page floats), `lo-positioned-rows-in` / `tl-sort-abs` (absolute boxes) | rank |
+| structure tree | `st-build` (root was box 0; a Lbl's and an alt wrapper's ids were 2N + box) | 2N + rank |
+
+**The guard** is the experiment made permanent. `bb bglazy`'s Go arm now
+also renders every fixture and generated ledger, plain and PDF/UA, with every
+expanded host's descendant boxes moved to the end of the box arena (D1660's
+16-of-30 experiment), and every tenth tracked test input with three random
+subtrees' boxes moved last and with every box renumbered at random; each must
+be the unmoved render's bytes (a gate-only file in the Go `nome` package sets
+`boxOrderProbe`, which `Document.BoxTree` calls on the finished tree; no
+release build has it). Before the fixes the hosts mode changed 16 of 30
+renders and a full random renumbering 116 of 152 sampled inputs; after them,
+0 of 30, and a full random renumbering of EVERY tracked test input (1,526,
+plain with three seeds -- the last on the final rebased tree -- and PDF/UA with one) changes no byte.
+
+**What it costs.** Two cells a box, and an indirection per box on the walks
+that now go by rank. Rust driver, main 637f375bb against this, interleaved,
+five rounds, every PDF `cmp`-equal: book 24 (`benchbook.py`) 2.83 G
+instructions either way (2.83-2.86 / 2.83-2.84), CPU 0.17-0.24 / 0.18-0.20 s;
+the financial report split 120 pages 20.80-20.85 / 20.82-20.89 G (+0.1-0.2%),
+CPU 1.48-1.56 / 1.49-1.61 s; 20 small documents 0.85-0.86 / 0.85-0.87 G.
+
+**What BG2b-3 can now do.** Number a placeholder host's materialised boxes
+after every other box -- above a box mark -- and give them the ranks they
+would have had: the rank space is dense, so materialising inserts ranks
+(renumbering the ranks after the host's, one pass) rather than box numbers,
+which nothing reads for order any more.

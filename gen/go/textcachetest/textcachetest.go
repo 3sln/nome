@@ -6,6 +6,7 @@ package textcachetest
 import (
 	"nome/adjoin"
 	"nome/blocklayout"
+	"nome/boxtree"
 	"nome/display"
 	"nome/dlbuild"
 	"nome/inlinerect"
@@ -47,6 +48,8 @@ func ctTree(boxes *port.Cells, kids *port.Cells, up *port.Cells) int32 {
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 2)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
@@ -54,6 +57,8 @@ func ctTree(boxes *port.Cells, kids *port.Cells, up *port.Cells) int32 {
 	port.CellsPush(boxes, 2)
 	port.CellsPush(boxes, 1)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
@@ -61,6 +66,8 @@ func ctTree(boxes *port.Cells, kids *port.Cells, up *port.Cells) int32 {
 	port.CellsPush(boxes, 3)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
@@ -68,6 +75,8 @@ func ctTree(boxes *port.Cells, kids *port.Cells, up *port.Cells) int32 {
 	port.CellsPush(boxes, 3)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	port.CellsPush(up, -1)
 	port.CellsPush(up, 0)
 	port.CellsPush(up, 0)
@@ -158,7 +167,7 @@ func TestTheSortedBandIndexIsTheBandIndexForRowsInOrder(t *testing.T) {
 	ctRow(bands, 3, 300, 400)
 	ctRow(bands, 5, 0, 50)
 	port.AssertEq(t, textpass.TcBandIndex(bands, 6, ix, rl), 4, "the counting sort")
-	port.AssertEq(t, textpass.TpBandIndexSorted(bands, 6, ix2, rl2), 4, "and the run")
+	port.AssertEq(t, textpass.TpBandIndexSorted(port.NewCells(), bands, 6, ix2, rl2), 4, "and the run")
 	port.AssertEq(t, port.CellsLen(ix2), port.CellsLen(ix), "an index the same length")
 	// Each box's count, and the first row of each box that has one
 	// (a box with none is never read for it).
@@ -179,11 +188,11 @@ func TestTheSortedBandIndexIsTheBandIndexForRowsInOrder(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(ix2, 7), 2, "box 3 has two")
 	port.AssertEq(t, port.CellsAt(ix2, 6), 1, "from row 1")
 	ctRow(bands, 2, 0, 10)
-	port.AssertEq(t, textpass.TpBandIndexSorted(bands, 6, ix2, rl2), -1, "a row out of order")
+	port.AssertEq(t, textpass.TpBandIndexSorted(port.NewCells(), bands, 6, ix2, rl2), -1, "a row out of order")
 	port.AssertEq(t, port.CellsAt(ix2, 7), 2, "and the index is left as it was")
 	port.CellsDrop(bands, 0)
 	ctRow(bands, 7, 0, 10)
-	port.AssertEq(t, textpass.TpBandIndexSorted(bands, 6, ix2, rl2), -1, "a row naming no box")
+	port.AssertEq(t, textpass.TpBandIndexSorted(port.NewCells(), bands, 6, ix2, rl2), -1, "a row naming no box")
 }
 
 func TestTheKeyIsABoxSOwnRowsRowForRow(t *testing.T) {
@@ -441,7 +450,7 @@ func TestATaintedParagraphSRecordGivesItsCellsToTheNext(t *testing.T) {
 	var lb *port.Cells = port.NewCells()
 	ctTree(boxes, kids, up)
 	// Box 3 an inline box (outer `ot-inline`, 3); every box in flow.
-	port.CellsSet(boxes, (3*7)+1, 3)
+	port.CellsSet(boxes, (3*boxtree.BoxStride())+1, 3)
 	ctFill(facts, 4*adjoin.AfStride(), 0)
 	port.CellsSet(facts, 3*adjoin.AfStride(), 1)
 	textpass.TcBandIndex(bands, 4, ix, rl)
@@ -1019,14 +1028,14 @@ func TestAParagraphMeasuredOnlyIsLeftForTheNextPassToBreak(t *testing.T) {
 	var td *port.Cells = port.NewCells()
 	var ts *port.Cells = port.NewCells()
 	ctTree(boxes, kids, up)
-	port.CellsSet(boxes, (1*7)+2, display.ItTableCell())
+	port.CellsSet(boxes, (1*boxtree.BoxStride())+2, display.ItTableCell())
 	port.AssertEq(t, textpass.TpDeferMark(boxes, port.NewCells(), up, dmark), 2, "the cell and the box in it")
 	port.AssertEq(t, port.CellsAt(dmark, 1), 1, "the cell")
 	port.AssertEq(t, port.CellsAt(dmark, 3), 1, "the box under it")
 	port.AssertEq(t, port.CellsAt(dmark, 0), 0, "not the box holding the cell")
 	port.AssertEq(t, port.CellsAt(dmark, 2), 0, "nor its sibling")
-	port.CellsSet(boxes, (1*7)+2, 0)
-	port.CellsSet(boxes, (3*7)+2, display.ItTableCell())
+	port.CellsSet(boxes, (1*boxtree.BoxStride())+2, 0)
+	port.CellsSet(boxes, (3*boxtree.BoxStride())+2, display.ItTableCell())
 	port.AssertEq(t, textpass.TpDeferMark(boxes, port.NewCells(), up, dmark), 1, "a cell with no box under it")
 	port.AssertEq(t, port.CellsAt(dmark, 1), 0, "and its parent is not marked")
 	textpass.TcBandIndex(bands, 4, ix, rl)

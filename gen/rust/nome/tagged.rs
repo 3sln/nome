@@ -1212,8 +1212,11 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
         i += 1;
     }
     st_set(tree, nn - 1, 1, ro_document());
+    // D1667: from the root, the box ranked first; a Lbl's and an alt
+    // wrapper's ids follow their box's RANK, so the structure elements
+    // are numbered in document order whatever the boxes' numbers.
     if nb > 0 {
-        crate::port::cells_push(stack, 0);
+        crate::port::cells_push(stack, bx_ranked(boxes, 0));
         crate::port::cells_push(stack, nn - 1);
         crate::port::cells_push(stack, 0);
     }
@@ -1258,7 +1261,7 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
             }
         }
         if el == bx_marker() {
-            let label: i32 = (node_count(nodes) * 2) + r#box;
+            let label: i32 = (node_count(nodes) * 2) + bx_rank(boxes, r#box);
             let body: i32 = st_at(tree, owner, 14);
             st_child(tree, label, owner, ro_lbl());
             if body >= 0 {
@@ -1293,7 +1296,7 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
             if alt_node >= 0 {
                 let start: i32 = ga_alt_at(nodes, text, alt_node);
                 let span: i32 = ga_alt_span(nodes, text, alt_node);
-                let wrapper: i32 = ((node_count(nodes) * 2) + nb) + r#box;
+                let wrapper: i32 = ((node_count(nodes) * 2) + nb) + bx_rank(boxes, r#box);
                 let mut wrapper_role: i32 = ro_span();
                 let mut alt_parent: i32 = owner;
                 if span == 0 {

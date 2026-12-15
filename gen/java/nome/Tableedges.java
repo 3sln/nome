@@ -66,18 +66,26 @@ final class Tableedges {
         return 9;
     }
     public static int teGridIndex(Port.Cells boxes, Port.Cells model, Port.Cells out) {
+        // D1667: each grid's objects in SOURCE order, which is rank order:
+        // the keys are listed by rank and the members turned back into boxes.
         Port.Cells keys = Port.newCells();
         int n = Boxtree.bxCount(boxes);
-        int b = 0;
-        while (b < n) {
+        int r = 0;
+        while (r < n) {
+            int b = Boxtree.bxRanked(boxes, r);
             int grid = -1;
             if (Tabledata.tdBase(model, b) >= 0) {
                 grid = Tabledata.tdAt(model, b, Tabledata.tdGrid());
             }
             Port.cellsPush(keys, grid);
-            b += 1;
+            r += 1;
         }
         Tableindex.tiIndex(keys, n, out);
+        r = n + 2;
+        while (r < Port.cellsLen(out)) {
+            Port.cellsSet(out, r, Boxtree.bxRanked(boxes, Port.cellsAt(out, r)));
+            r += 1;
+        }
         return 0;
     }
     public static int teObjectList(Port.Cells ix, int grid, Port.Cells out) {
@@ -92,14 +100,15 @@ final class Tableedges {
     }
     public static int teObjects(Port.Cells boxes, Port.Cells model, int grid, Port.Cells out) {
         int n = Boxtree.bxCount(boxes);
-        int b = 0;
-        while (b < n) {
+        int r = 0;
+        while (r < n) {
+            int b = Boxtree.bxRanked(boxes, r);
             if (Tabledata.tdBase(model, b) >= 0) {
                 if (Tabledata.tdAt(model, b, Tabledata.tdGrid()) == grid) {
                     Port.cellsPush(out, b);
                 }
             }
-            b += 1;
+            r += 1;
         }
         return Port.cellsLen(out);
     }
@@ -363,11 +372,11 @@ final class Tableedges {
         Port.cellsPush(out, 0);
         return 0;
     }
-    public static int teInsert(Port.Cells list, int b) {
-        // `b` into ascending `list`, once.
+    public static int teInsert(Port.Cells boxes, Port.Cells list, int b) {
+        // `b` into `list`, ascending in source order (ranks, D1667), once.
         int n = Port.cellsLen(list);
         int i = 0;
-        while ((i < n) && (Port.cellsAt(list, i) < b)) {
+        while ((i < n) && (Boxtree.bxRank(boxes, Port.cellsAt(list, i)) < Boxtree.bxRank(boxes, b))) {
             i += 1;
         }
         if (i < n) {
@@ -421,7 +430,7 @@ final class Tableedges {
             int at = Tableindex.tiLo(ix, key);
             int end = Tableindex.tiHi(ix, key);
             while (at < end) {
-                teInsert(run, Port.cellsAt(ix, at));
+                teInsert(boxes, run, Port.cellsAt(ix, at));
                 at += 1;
             }
             k += 1;

@@ -81,10 +81,14 @@ pub fn ht_element(boxes: &mut crate::port::Cells, b: i32) -> i32 {
     if inner == it_table() {
         return -1;
     }
+    // D1667: the grid is the box RANKED after its wrapper (`table-kids`
+    // makes them in turn), whatever its number.
     if el < 0 {
-        if (b + 1) < bx_count(boxes) {
-            if bx_at(boxes, b + 1, bf_inner()) == it_table() {
-                return bx_at(boxes, b + 1, bf_el());
+        let rb: i32 = bx_rank(boxes, b);
+        if (rb + 1) < bx_count(boxes) {
+            let g: i32 = bx_ranked(boxes, rb + 1);
+            if bx_at(boxes, g, bf_inner()) == it_table() {
+                return bx_at(boxes, g, bf_el());
             }
         }
     }

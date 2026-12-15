@@ -31,7 +31,9 @@ final class Footflow {
     public static int flInit(Port.Cells boxes, Port.Cells nodes, Port.Cells text, Port.Cells pgen, byte[] t, Port.Cells rows, Port.Cells facts, Port.Cells records) {
         Port.cellsDrop(records, 0);
         int b = 0;
-        while (b < Boxtree.bxCount(boxes)) {
+        int rk = 0;
+        while (rk < Boxtree.bxCount(boxes)) {
+            b = Boxtree.bxRanked(boxes, rk);
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             if ((el >= 0) && (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement())) {
                 if ((Usedtext.utFootnote(t, rows, el) == 1) && (Boxtree.pgFootnoteNode(pgen, el, Boxtree.pgFootnoteCall()) >= 0)) {
@@ -54,7 +56,7 @@ final class Footflow {
                     }
                 }
             }
-            b += 1;
+            rk += 1;
         }
         return Footnote.fnRecordCount(records);
     }
@@ -172,6 +174,7 @@ final class Footflow {
         Port.Cells bound = Port.newCells();
         Port.Cells arow = Port.newCells();
         int b = 0;
+        int rk = 0;
         int i = 0;
         int any = 0;
         if (n == 0) {
@@ -194,7 +197,8 @@ final class Footflow {
             }
             ar += 6;
         }
-        while (b < nb) {
+        while (rk < nb) {
+            b = Boxtree.bxRanked(boxes, rk);
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int at = Dlbuild.txRunsAt(texts, b);
             int line = 0;
@@ -220,7 +224,7 @@ final class Footflow {
                     }
                 }
             }
-            b += 1;
+            rk += 1;
         }
         while (i < n) {
             if (Port.cellsAt(bound, i) == 0) {

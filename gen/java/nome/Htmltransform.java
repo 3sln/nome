@@ -75,10 +75,14 @@ final class Htmltransform {
         if (inner == Display.itTable()) {
             return -1;
         }
+        // D1667: the grid is the box RANKED after its wrapper (`table-kids`
+        // makes them in turn), whatever its number.
         if (el < 0) {
-            if ((b + 1) < Boxtree.bxCount(boxes)) {
-                if (Boxtree.bxAt(boxes, b + 1, Boxtree.bfInner()) == Display.itTable()) {
-                    return Boxtree.bxAt(boxes, b + 1, Boxtree.bfEl());
+            int rb = Boxtree.bxRank(boxes, b);
+            if ((rb + 1) < Boxtree.bxCount(boxes)) {
+                int g = Boxtree.bxRanked(boxes, rb + 1);
+                if (Boxtree.bxAt(boxes, g, Boxtree.bfInner()) == Display.itTable()) {
+                    return Boxtree.bxAt(boxes, g, Boxtree.bfEl());
                 }
             }
         }

@@ -40,7 +40,7 @@
             [nome.port :refer [hyphenation-pack cells-at cells-len cells-push cells-drop
                                cells-set cells-append cells-fill blob-u8 text-inputs text-each]]
             [nome.boxtree :refer [ruby-mode-el bx-marker bx-count bx-at bx-kid bf-el bf-outer
-                                  bf-inner bf-count]]
+                                  bf-inner bf-count bx-rank bx-ranked]]
             [nome.dom :refer [node-at flat-parent node-count nf-kind nf-parent nf-prev nf-first nf-start nf-span
                               nf-attrs nk-text nk-element attr-at af-next
                               af-name af-name-span af-value af-value-span]]
@@ -1022,16 +1022,19 @@
       (let [^I32 at (+ (node-at nodes ps (nf-start)) 4)]
         (if (>= at (cells-len text)) (return -1))
         (if (!= (cells-at text at) (tp-fln-marker)) (return -1)))
-      (let [^I32 a (node-at nodes ps (nf-first)) ^:mut ^I32 k (- box 1)]
+      (let [^I32 a (node-at nodes ps (nf-first)) ^:mut ^I32 k (- (bx-rank boxes box) 1)]
         (if (< a 0) (return -1))
+        (comment "D1667: the nearest in document order, by rank.")
         (while (>= k 0)
-          (do (if (== (bx-at boxes k (bf-el)) a) (return k))
-              (set k (- k 1))))
+          (let [^I32 rk (bx-ranked boxes k)]
+            (if (== (bx-at boxes rk (bf-el)) a) (return rk))
+            (set k (- k 1))))
         (comment "A twin in a pseudo-element's content is boxed after it.")
-        (set k (+ box 1))
+        (set k (+ (bx-rank boxes box) 1))
         (while (< k (bx-count boxes))
-          (do (if (== (bx-at boxes k (bf-el)) a) (return k))
-              (set k (+ k 1))))
+          (let [^I32 rk2 (bx-ranked boxes k)]
+            (if (== (bx-at boxes rk2 (bf-el)) a) (return rk2))
+            (set k (+ k 1))))
         (return -1)))))
 
 (defn ^:pub ^I32 tp-para-text [^Cells boxes ^Cells kids ^Cells nodes
@@ -4648,9 +4651,10 @@
   (let [^I32 n (bx-count boxes) ^Cells seen (new-cells) ^Cells stack (new-cells) ^:mut ^I32 i 0]
     (while (< i n) (do (cells-push seen 0) (set i (+ i 1))))
     (set i (- n 1))
+    (comment "D1667: roots taken from the last RANK down, as the walk goes.")
     (while (>= i 0)
-      (do (if (== (cells-at seen i) 0)
-            (do (cells-push stack i)
+      (do (if (== (cells-at seen (bx-ranked boxes i)) 0)
+            (do (cells-push stack (bx-ranked boxes i))
                 (while (> (cells-len stack) 0)
                   (let [^I32 at (- (cells-len stack) 1) ^I32 box (cells-at stack at)]
                     (cells-drop stack at)
@@ -4708,7 +4712,7 @@
           (return 1))
         (while (< k (bx-at boxes p (bf-count)))
           (let [^I32 c (bx-kid boxes kids p k)]
-            (if (and (>= c 0) (< c p))
+            (if (and (>= c 0) (< (bx-rank boxes c) (bx-rank boxes p)))
               (if (== (tp-holds-atomic boxes kids c) 1)
                 (return 1)))
             (set k (+ k 1))))
@@ -4960,7 +4964,7 @@
   (let [^I32 n (bx-count boxes) ^:mut ^I32 cur start]
     (cells-drop lifted 0)
     (while (>= cur 0)
-      (let [^:mut ^I32 pb cur ^:mut ^I32 takes 1]
+      (let [^:mut ^I32 pb (bx-ranked boxes cur) ^:mut ^I32 takes 1]
         (if (== (cells-len order) n) (set pb (cells-at order (- (- n 1) cur))))
         (if (> clamps 0)
           (if (or (>= (lc-start lcmap pb) 0) (>= (lc-owner lcmap pb) 0)) (set takes 0)))
@@ -5323,6 +5327,8 @@
     (set cursor b)
     (while (>= cursor -1)
       (do (set b cursor)
+          (comment "D1667: the cursor is a RANK, the walk's order whatever the boxes' numbers.")
+          (if (>= cursor 0) (set b (bx-ranked boxes cursor)))
           (if (and (>= cursor 0) (== (cells-len box-order) n)) (set b (cells-at box-order (- (- n 1) cursor))))
           (if (>= previous 0)
             (tp-inline-block-metrics boxes kids t rows wmd facts model lns
@@ -5453,7 +5459,7 @@
 ;; pass, where the last pass did not leave those rows or the document needs
 ;; a walk this does not do (`tp-refit-ok`).
 
-(defn ^:pub ^I32 tp-band-index-sorted [^Cells bands ^I32 n ^:mut ^Cells ix
+(defn ^:pub ^I32 tp-band-index-sorted [^Cells boxes ^Cells bands ^I32 n ^:mut ^Cells ix
                                  ^:mut ^Cells rowlist]
   (comment "BA10c' (D1471): `tc-band-index` for rows already in paragraph")
   (comment "order, each naming a box 0..n-1, as the rounds' bands are: a")
@@ -5462,7 +5468,8 @@
   (let [^I32 nr (rd-bands-count bands) ^:mut ^I32 i 0 ^:mut ^I32 last -1]
     (while (< i nr)
       (let [^I32 pa (rd-bands-at bands i (rd-bands-para))]
-        (if (or (< pa last) (>= pa n)) (return -1))
+        (comment "D1667: paragraph order is RANK order.")
+        (if (or (< (bx-rank boxes pa) (bx-rank boxes last)) (>= pa n)) (return -1))
         (set last pa)
         (set i (+ i 1))))
     (cells-drop ix 0)
@@ -5542,7 +5549,7 @@
     (comment "answer for these bands (ST33, D1665, `pj-ix-replace`).")
     (if (== ixready 0)
       (if (> (cells-len only) 0)
-        (if (< (tp-band-index-sorted bands n bix blist) 0)
+        (if (< (tp-band-index-sorted boxes bands n bix blist) 0)
           (tc-band-index bands n bix blist))
         (tc-band-index bands n bix blist)))
     (sh-pos-digest-start pd nf)
@@ -5562,14 +5569,14 @@
         (let [^:mut ^I32 si 1]
           (while (< si (cells-len order))
             (let [^I32 sv (cells-at order si) ^:mut ^I32 sj (- si 1)]
-              (while (and (>= sj 0) (< (cells-at order sj) sv))
+              (while (and (>= sj 0) (< (bx-rank boxes (cells-at order sj)) (bx-rank boxes sv)))
                 (do (cells-set order (+ sj 1) (cells-at order sj))
                     (set sj (- sj 1))))
               (cells-set order (+ sj 1) sv)
               (set si (+ si 1)))))
         (set total (cells-len order))))
     (while (< step total)
-      (do (set b (- (- n 1) step))
+      (do (set b (bx-ranked boxes (- (- n 1) step)))
           (if (> (cells-len only) 0) (set b (cells-at order step)))
           (if (== (pa-context boxes kids facts b) 1)
             (if (and (== (tc-at tc b (tc-valid)) 1)
@@ -5709,7 +5716,7 @@
       (tp-box-postorder boxes kids order))
     (set i (- n 1))
     (while (>= i 0)
-      (let [^:mut ^I32 b i]
+      (let [^:mut ^I32 b (bx-ranked boxes i)]
         (if (== (cells-len order) n) (set b (cells-at order (- (- n 1) i))))
         (if (== (tc-at tc b (tc-valid)) 1)
           (tc-replay tc tdata scratch-stats b heights runs uni atomics links

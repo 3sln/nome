@@ -1,0 +1,184 @@
+;; BG2b-2 (D1667): box numbers without document order (kin/boxtree.kin's
+;; `bf-rank`, `bf-order`, `bt-permute`, `bt-descendants-last`).
+;;
+;; Trees are made by hand from a seed: box 0 the root, every later box a child
+;; of an earlier one, each box's element its number plus 100 (so a box is
+;; known by its element after renumbering), a few boxes fragments of an earlier
+;; one (`bf-split`). The laws read the expectations off the tree BEFORE it is
+;; renumbered:
+;;
+;;   * walking the ranks visits the same elements in the same order, and
+;;     `bx-rank` inverts `bx-ranked`;
+;;   * every box keeps its children (by element, in order), its fragment link
+;;     and the root stays the root;
+;;   * renumbering twice is renumbering once by the composition;
+;;   * `bt-descendants-last` puts exactly the flagged boxes' descendants last
+;;     and leaves every other box in its old order, and the ranks still walk
+;;     the same tree after it.
+(ns nome.boxordertest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set
+                               cells-fill]]
+            [nome.boxtree :refer [box-stride bx-count bx-at bx-kid bf-el bf-count
+                                  bf-first bf-split bx-rank bx-ranked bt-permute
+                                  bt-descendants-last]]
+            [kin.lang :refer [defn return let set while if do comment and or
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^I32 bo-next [^I32 x]
+  (comment "A small linear congruential step, kept in 31 bits.")
+  (return (rem (+ (* (rem x 46341) 1103) 12345) 2147483647)))
+
+(defn ^I32 bo-tree [^:mut ^Cells boxes ^:mut ^Cells kids ^I32 n ^I32 seed]
+  (comment "`n` boxes, box 0 the root, box i a child of a box before it;")
+  (comment "every seventh box a fragment of the box before it. Answers 0.")
+  (let [^Cells parent (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 x seed]
+    (cells-drop boxes 0) (cells-drop kids 0)
+    (cells-push parent -1)
+    (set i 1)
+    (while (< i n)
+      (do (set x (bo-next x))
+          (cells-push parent (rem x i))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i n)
+      (let [^:mut ^I32 f 0 ^:mut ^I32 c 0 ^I32 first (cells-len kids)]
+        (while (< c n)
+          (do (if (== (cells-at parent c) i) (cells-push kids c))
+              (set c (+ c 1))))
+        (while (< f (box-stride))
+          (do (cells-push boxes 0) (set f (+ f 1))))
+        (cells-set boxes (+ (* i (box-stride)) (bf-el)) (+ 100 i))
+        (cells-set boxes (+ (* i (box-stride)) (bf-first)) first)
+        (cells-set boxes (+ (* i (box-stride)) (bf-count)) (- (cells-len kids) first))
+        (cells-set boxes (+ (* i (box-stride)) (bf-split)) -1)
+        (if (and (> i 0) (== (rem i 7) 0))
+          (cells-set boxes (+ (* i (box-stride)) (bf-split)) (- i 1)))
+        (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 bo-shuffle [^:mut ^Cells order ^I32 n ^I32 seed]
+  (comment "A permutation of 0..n-1 picked by `seed` (Fisher-Yates).")
+  (let [^:mut ^I32 i 0 ^:mut ^I32 x seed]
+    (cells-drop order 0)
+    (while (< i n) (do (cells-push order i) (set i (+ i 1))))
+    (set i (- n 1))
+    (while (> i 0)
+      (do (set x (bo-next x))
+          (let [^I32 j (rem x (+ i 1)) ^I32 a (cells-at order i)]
+            (cells-set order i (cells-at order j))
+            (cells-set order j a))
+          (set i (- i 1)))))
+  (return n))
+
+(defn ^I32 bo-walk [^Cells boxes ^Cells kids ^:mut ^Cells out]
+  (comment "Per rank: the element, its children's elements in order, and the")
+  (comment "element of the box it is a fragment of (-1), each list ended by")
+  (comment "-7. Answers its length.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 r 0]
+    (while (< r (bx-count boxes))
+      (let [^I32 b (bx-ranked boxes r) ^:mut ^I32 k 0 ^I32 sp (bx-at boxes b (bf-split))]
+        (cells-push out (bx-at boxes b (bf-el)))
+        (while (< k (bx-at boxes b (bf-count)))
+          (let [^I32 kb (bx-kid boxes kids b k)]
+            (cells-push out (bx-at boxes kb (bf-el)))
+            (set k (+ k 1))))
+        (if (>= sp 0) (cells-push out (bx-at boxes sp (bf-el))) (cells-push out -1))
+        (cells-push out -7)
+        (set r (+ r 1)))))
+  (return (cells-len out)))
+
+(defn ^I32 bo-same [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 bo-inverse [^Cells boxes]
+  (comment "1 when `bx-rank` and `bx-ranked` invert each other on every box.")
+  (let [^:mut ^I32 b 0]
+    (while (< b (bx-count boxes))
+      (let [^I32 rk (bx-rank boxes b) ^I32 at (bx-ranked boxes b)]
+        (if (!= (bx-ranked boxes rk) b) (return 0))
+        (if (!= (bx-rank boxes at) b) (return 0))
+        (set b (+ b 1)))))
+  (return 1))
+
+(deftest test-a-renumbering-keeps-every-box-s-place-children-and-fragment
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells order (new-cells)
+        ^Cells before (new-cells) ^Cells after (new-cells) ^:mut ^I32 seed 1
+        ^:mut ^I32 moved 0]
+    (while (<= seed 24)
+      (let [^I32 n (+ 2 (rem (* seed 13) 40))]
+        (bo-tree boxes kids n seed)
+        (bo-walk boxes kids before)
+        (bo-shuffle order n (+ seed 77))
+        (let [^I32 root (bt-permute boxes kids order 0)]
+          (assert-eq (bx-at boxes root (bf-el)) 100 "the root stays the root")
+          (assert-eq (bx-rank boxes root) 0 "and ranks first"))
+        (if (!= (bx-at boxes 0 (bf-el)) 100) (set moved (+ moved 1)))
+        (bo-walk boxes kids after)
+        (assert-eq (bo-same before after) 1 "the ranks walk the same tree")
+        (assert-eq (bo-inverse boxes) 1 "rank and ranked invert each other")
+        (comment "Again, on top: the composition.")
+        (bo-shuffle order n (+ seed 991))
+        (bt-permute boxes kids order 0)
+        (bo-walk boxes kids after)
+        (assert-eq (bo-same before after) 1 "twice is once")
+        (assert-eq (bo-inverse boxes) 1 "and still inverse")
+        (set seed (+ seed 1))))
+    (assert-that (> moved 12) "the fixtures renumber the root")))
+
+(deftest test-descendants-last-moves-exactly-the-flagged-subtrees
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells order (new-cells)
+        ^Cells tops (new-cells) ^Cells under (new-cells) ^Cells stack (new-cells)
+        ^Cells before (new-cells) ^Cells after (new-cells) ^:mut ^I32 seed 1
+        ^:mut ^I32 tested 0]
+    (while (<= seed 24)
+      (let [^I32 n (+ 4 (rem (* seed 17) 40)) ^:mut ^I32 i 0 ^:mut ^I32 want 0
+            ^:mut ^I32 x (+ seed 5) ^:mut ^I32 tail 0]
+        (bo-tree boxes kids n seed)
+        (bo-walk boxes kids before)
+        (comment "Two tops by the seed; which boxes are under one, by a walk.")
+        (cells-drop tops 0) (cells-fill tops n 0)
+        (set x (bo-next x)) (cells-set tops (rem x n) 1)
+        (set x (bo-next x)) (cells-set tops (rem x n) 1)
+        (cells-drop under 0) (cells-fill under n 0)
+        (set i 0)
+        (while (< i n)
+          (do (if (== (cells-at tops i) 1)
+                (do (cells-drop stack 0)
+                    (let [^:mut ^I32 k 0]
+                      (while (< k (bx-at boxes i (bf-count)))
+                        (do (cells-push stack (bx-kid boxes kids i k)) (set k (+ k 1)))))
+                    (while (> (cells-len stack) 0)
+                      (let [^I32 s (cells-at stack (- (cells-len stack) 1)) ^:mut ^I32 k2 0]
+                        (cells-drop stack (- (cells-len stack) 1))
+                        (cells-set under s 1)
+                        (while (< k2 (bx-at boxes s (bf-count)))
+                          (do (cells-push stack (bx-kid boxes kids s k2)) (set k2 (+ k2 1))))))))
+              (set i (+ i 1))))
+        (set i 0)
+        (while (< i n) (do (set want (+ want (cells-at under i))) (set i (+ i 1))))
+        (assert-eq (bt-descendants-last boxes kids tops order) n "every box once")
+        (comment "Unmoved first, ascending; then every moved box: the tail is")
+        (comment "exactly the boxes under a top, each run ascending.")
+        (set i 0)
+        (while (< i n)
+          (let [^I32 o (cells-at order i)]
+            (if (== (cells-at under o) 1) (set tail (+ tail 1))
+              (assert-eq tail 0 "no unmoved box after a moved one"))
+            (if (and (> i 0) (== (cells-at under o) 0))
+              (assert-that (> o (cells-at order (- i 1))) "unmoved boxes keep their order"))
+            (set i (+ i 1))))
+        (assert-eq tail want "the tail is the flagged subtrees")
+        (if (> want 0) (set tested (+ tested 1)))
+        (bt-permute boxes kids order 0)
+        (bo-walk boxes kids after)
+        (assert-eq (bo-same before after) 1 "and the ranks walk the same tree")
+        (set seed (+ seed 1))))
+    (assert-that (> tested 12) "the fixtures move something")))

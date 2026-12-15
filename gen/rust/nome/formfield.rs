@@ -593,6 +593,7 @@ pub fn fd_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     let forms: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut p: i32 = 0;
     let mut b: i32 = 0;
+    let mut rk: i32 = 0;
     crate::port::cells_fill(first, nb, -1);
     crate::port::cells_fill(seen, node_count(nodes), 0);
     while p < rd_fp_count(placed) {
@@ -604,7 +605,8 @@ pub fn fd_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
         }
         p += 1;
     }
-    while b < nb {
+    while rk < nb {
+        b = bx_ranked(boxes, rk);
         let el: i32 = bx_at(boxes, b, bf_el());
         if el >= 0 {
             if node_at(nodes, el, nf_kind()) == nk_element() {
@@ -648,7 +650,7 @@ pub fn fd_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                 }
             }
         }
-        b += 1;
+        rk += 1;
     }
     let nw: i32 = crate::port::cells_len(ws) / af_widget_stride();
     if nw == 0 {
@@ -721,13 +723,15 @@ pub fn fd_members(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     // element whose subtree it is in, or -1 -- so emission can tell a
     // control's value glyphs from the page around it. Answers how many
     // boxes belong to a control.
+    let mut rk: i32 = 0;
     let nb: i32 = bx_count(boxes);
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     let mut count: i32 = 0;
     crate::port::cells_drop(member, 0);
     crate::port::cells_fill(member, nb, -1);
-    while b < nb {
+    while rk < nb {
+        b = bx_ranked(boxes, rk);
         let el: i32 = bx_at(boxes, b, bf_el());
         if (crate::port::cells_at(member, b) < 0) && (fd_kind(nodes, attrs, text, el) > 0) {
             crate::port::cells_push(stack, b);
@@ -746,7 +750,7 @@ pub fn fd_members(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
                 }
             }
         }
-        b += 1;
+        rk += 1;
     }
     return count;
 }

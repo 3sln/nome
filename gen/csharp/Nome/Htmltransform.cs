@@ -75,10 +75,14 @@ internal static class Htmltransform {
         if (inner == Display.ItTable()) {
             return -1;
         }
+        // D1667: the grid is the box RANKED after its wrapper (`table-kids`
+        // makes them in turn), whatever its number.
         if (el < 0) {
-            if ((b + 1) < Boxtree.BxCount(boxes)) {
-                if (Boxtree.BxAt(boxes, b + 1, Boxtree.BfInner()) == Display.ItTable()) {
-                    return Boxtree.BxAt(boxes, b + 1, Boxtree.BfEl());
+            int rb = Boxtree.BxRank(boxes, b);
+            if ((rb + 1) < Boxtree.BxCount(boxes)) {
+                int g = Boxtree.BxRanked(boxes, rb + 1);
+                if (Boxtree.BxAt(boxes, g, Boxtree.BfInner()) == Display.ItTable()) {
+                    return Boxtree.BxAt(boxes, g, Boxtree.BfEl());
                 }
             }
         }

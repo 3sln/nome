@@ -132,8 +132,10 @@ internal static class Round {
         // has already written.
         int total = Boxtree.BxCount(boxes);
         int filled = 0;
+        int rk = 0;
         int b = 0;
-        while (b < total) {
+        while (rk < total) {
+            b = Boxtree.BxRanked(boxes, rk);
             int n = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
             int k = 0;
             while (k < n) {
@@ -150,7 +152,7 @@ internal static class Round {
                 }
                 k += 1;
             }
-            b += 1;
+            rk += 1;
         }
         return filled;
     }
@@ -3378,6 +3380,7 @@ internal static class Round {
     public static int RdStretchPcts(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells kids, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int root, int inline, int mode, int dir) {
         int n = Boxtree.BxCount(boxes);
         int b = 0;
+        int rsp = 0;
         int any = 0;
         while ((b < n) && (any == 0)) {
             if (Blocklayout.BmPendingPct(model, b) == 1) {
@@ -3406,7 +3409,8 @@ internal static class Round {
         }
         RdSpSizes(sfrags, slinks, rf, sizes);
         b = 0;
-        while (b < n) {
+        while (rsp < n) {
+            b = Boxtree.BxRanked(boxes, rsp);
             if (((Port.CellsAt(sizes, b) >= 0) && (Blocklayout.BmPendingPct(model, b) == 0)) && ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) != Display.OtInline()) || (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlow()))) {
                 int nk = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
                 int k = 0;
@@ -3422,7 +3426,7 @@ internal static class Round {
                     sized += 1;
                 }
             }
-            b += 1;
+            rsp += 1;
         }
         Blocklayout.BmSpendPending(model);
         return sized;
@@ -3521,6 +3525,7 @@ internal static class Round {
         Port.Cells parents = Port.NewCells();
         int any = 0;
         int b = 0;
+        int rst = 0;
         Positioned.PoParents(boxes, kids, parents);
         while ((b < n) && (any == 0)) {
             if (RdStCandidate(model, boxes, kids, parents, b) >= 0) {
@@ -3554,7 +3559,8 @@ internal static class Round {
         // inline ancestor is laid out on its own, at its used width,
         // and walked the same.
         b = 0;
-        while (b < n) {
+        while (rst < n) {
+            b = Boxtree.BxRanked(boxes, rst);
             if (Port.CellsAt(done, b) == 0) {
                 if (RdStCandidate(model, boxes, kids, parents, b) >= 0) {
                     int a = Port.CellsAt(parents, b);
@@ -3571,7 +3577,7 @@ internal static class Round {
                     }
                 }
             }
-            b += 1;
+            rst += 1;
         }
         return grown;
     }
@@ -3854,6 +3860,7 @@ internal static class Round {
         Port.CellsDrop(widths, 0);
         Port.CellsDrop(before, 0);
         int n = Boxtree.BxCount(boxes);
+        int rss = 0;
         int b = 0;
         int moved = 0;
         while (b < n) {
@@ -3866,7 +3873,8 @@ internal static class Round {
         }
         Blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths);
         b = 0;
-        while (b < n) {
+        while (rss < n) {
+            b = Boxtree.BxRanked(boxes, rss);
             if (Blocklayout.BmAt(model, b, Blocklayout.BmShrunk()) == 1) {
                 int shrinks = 0;
                 if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) {
@@ -3881,7 +3889,7 @@ internal static class Round {
                     RdRefreshUnder(model, boxes, kids, widths, b, dir);
                 }
             }
-            b += 1;
+            rss += 1;
         }
         b = 0;
         while (b < n) {
@@ -3914,6 +3922,7 @@ internal static class Round {
         // growing item flexed against the grid container's width before.
         Port.CellsDrop(widths, 0);
         int n = Boxtree.BxCount(boxes);
+        int rfx = 0;
         int b = 0;
         int wrote = 0;
         while (b < n) {
@@ -3931,6 +3940,7 @@ internal static class Round {
         Blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths);
         Port.Cells gridded = Port.NewCells();
         int gb = 0;
+        int rgb = 0;
         while (gb < n) {
             Port.CellsPush(gridded, 0);
             gb += 1;
@@ -3938,7 +3948,8 @@ internal static class Round {
         // Boxes come after their ancestors, so one walk marks every
         // box under a grid container.
         gb = 0;
-        while (gb < n) {
+        while (rgb < n) {
+            gb = Boxtree.BxRanked(boxes, rgb);
             if ((Boxtree.BxAt(boxes, gb, Boxtree.BfInner()) == Display.ItGrid()) || (Port.CellsAt(gridded, gb) == 1)) {
                 int gcount = Boxtree.BxAt(boxes, gb, Boxtree.BfCount());
                 int gk = 0;
@@ -3950,10 +3961,11 @@ internal static class Round {
                     gk += 1;
                 }
             }
-            gb += 1;
+            rgb += 1;
         }
         b = 0;
-        while (b < n) {
+        while (rfx < n) {
+            b = Boxtree.BxRanked(boxes, rfx);
             if ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItFlex()) && (Port.CellsAt(gridded, b) == phase)) {
                 if (Blocklayout.BmAt(model, b, Blocklayout.BmFlexDir()) < 2) {
                     int count = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
@@ -4091,7 +4103,7 @@ internal static class Round {
                     RdRefreshUnder(model, boxes, kids, widths, b, dir);
                 }
             }
-            b += 1;
+            rfx += 1;
         }
         return wrote;
     }
@@ -4531,6 +4543,7 @@ internal static class Round {
         // out; the arenas after `gridcols` are scratch.
         Port.CellsDrop(widths, 0);
         int n = Boxtree.BxCount(boxes);
+        int rgw = 0;
         int b = 0;
         int wrote = 0;
         while (b < n) {
@@ -4542,7 +4555,8 @@ internal static class Round {
         }
         Blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths);
         b = 0;
-        while (b < n) {
+        while (rgw < n) {
+            b = Boxtree.BxRanked(boxes, rgw);
             if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItGrid()) {
                 int @explicit = RdGridTracks(gridcols, b, tracks);
                 int rowex = RdGridTracks(gridcols, -1 - b, rtracks);
@@ -4996,7 +5010,7 @@ internal static class Round {
                     wrote += 1;
                 }
             }
-            b += 1;
+            rgw += 1;
         }
         return wrote;
     }
@@ -5446,13 +5460,15 @@ internal static class Round {
             Port.CellsPush(own, -1);
             e += 1;
         }
+        // D1667: `box order` is RANK order.
         b = 0;
         while (b < nb) {
-            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int rb = Boxtree.BxRanked(boxes, b);
+            int el = Boxtree.BxAt(boxes, rb, Boxtree.BfEl());
             if (el >= 0) {
                 if (el < nn) {
                     if (Port.CellsAt(own, el) < 0) {
-                        Port.CellsSet(own, el, Port.CellsAt(fp, b));
+                        Port.CellsSet(own, el, Port.CellsAt(fp, rb));
                     }
                 }
             }
@@ -5573,6 +5589,32 @@ internal static class Round {
     }
     public static int RdBixFloat(Port.Cells ix, int m) {
         return Port.CellsAt(ix, Port.CellsAt(ix, 7) + m);
+    }
+    internal static int RdBixFloatsRanked(Port.Cells boxes, Port.Cells ix) {
+        // D1667: each page's floats in DOCUMENT order, the boxes' ranks: an
+        // insertion sort of each page's list, filled in box-number order (a
+        // page's few floats; already in order unless the boxes were
+        // renumbered).
+        int np = Port.CellsAt(ix, 1);
+        int pg = 0;
+        while (pg < np) {
+            int lo = RdBixFloatsLo(ix, pg);
+            int hi = RdBixFloatsHi(ix, pg);
+            int @base = Port.CellsAt(ix, 7);
+            int i = lo + 1;
+            while (i < hi) {
+                int v = Port.CellsAt(ix, @base + i);
+                int j = i - 1;
+                while ((j >= lo) && (Boxtree.BxRank(boxes, Port.CellsAt(ix, @base + j)) > Boxtree.BxRank(boxes, v))) {
+                    Port.CellsSet(ix, (@base + j) + 1, Port.CellsAt(ix, @base + j));
+                    j -= 1;
+                }
+                Port.CellsSet(ix, (@base + j) + 1, v);
+                i += 1;
+            }
+            pg += 1;
+        }
+        return 0;
     }
     public static int RdBandIndex(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells placed, Port.Cells ix) {
         Port.CellsDrop(ix, 0);
@@ -5704,6 +5746,7 @@ internal static class Round {
             }
             i += 1;
         }
+        RdBixFloatsRanked(boxes, ix);
         return 0;
     }
     internal static int RdBfcOf(Port.Cells ix, Port.Cells facts, int box) {
@@ -5726,13 +5769,13 @@ internal static class Round {
         }
         return box;
     }
-    internal static int RdPrecedes(Port.Cells ix, int f, int para) {
+    internal static int RdPrecedes(Port.Cells boxes, Port.Cells ix, int f, int para) {
         // Whether float `f` may band paragraph `para` by box order: it
-        // precedes it (a smaller id), or it is inside it -- an inline float
-        // the paragraph itself places (inline floats S2), whose id is
-        // larger, since an element's box is allocated before its
-        // children's.
-        if (f < para) {
+        // precedes it (a smaller rank, D1667), or it is inside it -- an
+        // inline float the paragraph itself places (inline floats S2),
+        // whose rank is larger, since an element's box is allocated before
+        // its children's.
+        if (Boxtree.BxRank(boxes, f) < Boxtree.BxRank(boxes, para)) {
             return 1;
         }
         if (f == para) {
@@ -6129,7 +6172,7 @@ internal static class Round {
         // first placement is on another page was never kept.
         while (fm < fhi) {
             int f = RdBixFloat(ix, fm);
-            if (RdPrecedes(ix, f, para) == 1) {
+            if (RdPrecedes(boxes, ix, f, para) == 1) {
                 if (RdBfcOf(ix, facts, f) == pbfc) {
                     int fp = RdBixFirst(ix, f);
                     if (fp >= 0) {
@@ -6341,15 +6384,18 @@ internal static class Round {
         Port.Cells ix = Port.NewCells();
         int framed = Port.CellsLen(widths);
         int p = 0;
+        int rp = 0;
+        // D1667: paragraph order is RANK order.
         RdBandIndex(boxes, kids, facts, model, placed, ix);
-        while (p < n) {
+        while (rp < n) {
+            p = Boxtree.BxRanked(boxes, rp);
             if (Blocklayout.BlLineCount(lines, p) > 0) {
                 RdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, shix, p, ix, @out);
                 if (framed > 0) {
                     RdFrameBandsOne(frags, placed, boxes, facts, model, lines, heights, windows, widths, budget, ix, p, round, origins, @out);
                 }
             }
-            p += 1;
+            rp += 1;
         }
         return RdBandsCount(@out);
     }
@@ -6519,6 +6565,7 @@ internal static class Round {
             }
             b5 += 1;
         }
+        RdBixFloatsRanked(boxes, ix);
         int q = 0;
         while (q < Port.CellsLen(paras)) {
             int para = Port.CellsAt(paras, q);
@@ -6810,7 +6857,7 @@ internal static class Round {
         }
         return 0;
     }
-    public static int RdBandsMerge(Port.Cells bands, Port.Cells pins, Port.Cells @out) {
+    public static int RdBandsMerge(Port.Cells boxes, Port.Cells bands, Port.Cells pins, Port.Cells @out) {
         // `T(n+1)` from `B(n)` and the pins: an unpinned paragraph's rows are
         // its own; a pinned one's are its pin, then each derived row the pin
         // lacks -- which the pin then KEEPS, so a pin only grows. Both inputs
@@ -6830,7 +6877,8 @@ internal static class Round {
             } else if (k < np) {
                 int pb = RdBandsAt(bands, i, RdBandsPara());
                 int pk = RdBandsAt(pins, k, RdBandsPara());
-                if (pk < pb) {
+                // D1667: paragraph order is the boxes' RANK order.
+                if (Boxtree.BxRank(boxes, pk) < Boxtree.BxRank(boxes, pb)) {
                     take = 1;
                 }
                 if (pk == pb) {
@@ -6919,12 +6967,12 @@ internal static class Round {
         }
         return RdBandsCount(@out);
     }
-    public static int RdBandsStep(Port.Cells bands, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next, Port.Cells frameCycles) {
+    public static int RdBandsStep(Port.Cells boxes, Port.Cells bands, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next, Port.Cells frameCycles) {
         // `T(n+1)` into `next`, from the derived bands and the float pins.
         // An exact earlier repeat pins differing float rows and reports
         // the cycle's first round followed by the differing paragraphs.
         Port.CellsDrop(frameCycles, 0);
-        RdBandsMerge(bands, pins, next);
+        RdBandsMerge(boxes, bands, pins, next);
         int n = RdBhRounds(hix);
         int found = -1;
         int pinned = 0;
@@ -6974,9 +7022,17 @@ internal static class Round {
                 }
                 r += 1;
             }
+            // D1667: the paragraphs in RANK order; `marks` is by number.
             int p = 0;
-            while (p <= most) {
-                if (Port.CellsAt(marks, p) == 1) {
+            int pr2 = 0;
+            int nbx = Boxtree.BxCount(boxes);
+            int pend = most + 1;
+            if (nbx > pend) {
+                pend = nbx;
+            }
+            while (pr2 < pend) {
+                p = Boxtree.BxRanked(boxes, pr2);
+                if ((p <= most) && (Port.CellsAt(marks, p) == 1)) {
                     int floatsDiffer = 0;
                     int framesDiffer = 0;
                     int rr = found + 1;
@@ -7021,14 +7077,14 @@ internal static class Round {
                         }
                     }
                 }
-                p += 1;
+                pr2 += 1;
             }
             // The new pins join the old in paragraph order -- a paragraph
             // that differs across a cycle is not pinned already, since a
             // pin only grows and the cycle returns to where it began.
-            RdBandsMerge(adds, pins, merged);
+            RdBandsMerge(boxes, adds, pins, merged);
             RdBhCopy(merged, pins);
-            RdBandsMerge(bands, pins, next);
+            RdBandsMerge(boxes, bands, pins, next);
             Port.CellsSet(hix, 0, n + 1);
         }
         Port.CellsPush(hix, RdBandsCount(hist));
@@ -7039,8 +7095,8 @@ internal static class Round {
         }
         return pinned;
     }
-    public static int RdBandsNext(Port.Cells bands, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next) {
-        return RdBandsStep(bands, hist, hix, pins, next, Port.NewCells());
+    public static int RdBandsNext(Port.Cells boxes, Port.Cells bands, Port.Cells hist, Port.Cells hix, Port.Cells pins, Port.Cells next) {
+        return RdBandsStep(boxes, bands, hist, hix, pins, next, Port.NewCells());
     }
     public static int RdLinkStride() {
         return 6;
@@ -7520,7 +7576,7 @@ internal static class Round {
         }
         return a + b;
     }
-    public static int RdStaticIn(Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells lines, Port.Cells heights, int fp, int box, int block) {
+    public static int RdStaticIn(Port.Cells boxes, Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells lines, Port.Cells heights, int fp, int box, int block) {
         // The static position inside the parent fragment `fp`, measured
         // from its border box: the inline axis is the content edge, and the
         // block axis is past the previous in-flow sibling's margin box or
@@ -7553,8 +7609,9 @@ internal static class Round {
         while (k < count) {
             int kid = Fragment.FrChild(frags, links, fp, k);
             int kbox = Fragment.FrAt(frags, kid, Fragment.FfBox());
-            if (kbox < box) {
-                if (kbox > bestbox) {
+            // D1667: the previous sibling is the highest RANK below.
+            if (Boxtree.BxRank(boxes, kbox) < Boxtree.BxRank(boxes, box)) {
+                if (Boxtree.BxRank(boxes, kbox) > Boxtree.BxRank(boxes, bestbox)) {
                     best = k;
                     bestbox = kbox;
                 }
@@ -7590,7 +7647,7 @@ internal static class Round {
         }
         return -1;
     }
-    internal static int RdStaticEdge(Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells lines, Port.Cells heights, int fp, int box) {
+    internal static int RdStaticEdge(Port.Cells boxes, Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells lines, Port.Cells heights, int fp, int box) {
         // D1424: `rd-static-in`'s block offset as the MARGIN edge, the
         // box's own margin not added: past the previous in-flow sibling's
         // margin box, or the content edge. The inline ladder that takes it
@@ -7598,7 +7655,7 @@ internal static class Round {
         // horizontal page's inline one) adds the box's margin itself.
         int pbox = Fragment.FrAt(frags, fp, Fragment.FfBox());
         if (Blocklayout.BmAt(model, box, Blocklayout.BmAnchorLine()) >= 0) {
-            return RdStaticIn(frags, links, model, lines, heights, fp, box, 1);
+            return RdStaticIn(boxes, frags, links, model, lines, heights, fp, box, 1);
         }
         int count = Fragment.FrAt(frags, fp, Fragment.FfCount());
         int best = -1;
@@ -7607,7 +7664,7 @@ internal static class Round {
         while (k < count) {
             int kf = Fragment.FrChild(frags, links, fp, k);
             int kbox = Fragment.FrAt(frags, kf, Fragment.FfBox());
-            if ((kbox < box) && (kbox > bestbox)) {
+            if ((Boxtree.BxRank(boxes, kbox) < Boxtree.BxRank(boxes, box)) && (Boxtree.BxRank(boxes, kbox) > Boxtree.BxRank(boxes, bestbox))) {
                 best = k;
                 bestbox = kbox;
             }
@@ -7676,12 +7733,12 @@ internal static class Round {
         }
         return code;
     }
-    internal static int RdStaticEdgeSole(Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells lines, Port.Cells heights, int fp, int box, int sole) {
+    internal static int RdStaticEdgeSole(Port.Cells boxes, Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells lines, Port.Cells heights, int fp, int box, int sole) {
         // `rd-static-edge`, or a sole item's content edge (D1557).
         if (sole == 1) {
             return Blocklayout.BmAt(model, Fragment.FrAt(frags, fp, Fragment.FfBox()), Blocklayout.BmEdgesBlockStart());
         }
-        return RdStaticEdge(frags, links, model, lines, heights, fp, box);
+        return RdStaticEdge(boxes, frags, links, model, lines, heights, fp, box);
     }
     internal static int RdStaticParent(Port.Cells frags, Port.Cells fix, Port.Cells model, Port.Cells parents, Port.Cells posn, int box) {
         // The box whose fragment `box`'s static position is read in: its
@@ -7744,8 +7801,8 @@ internal static class Round {
                 if (fp >= 0) {
                     int cb = -1;
                     int top = -1;
-                    int si = RdStaticIn(frags, links, model, lines, heights, fp, box, 0);
-                    int sb = RdStaticIn(frags, links, model, lines, heights, fp, box, 1);
+                    int si = RdStaticIn(boxes, frags, links, model, lines, heights, fp, box, 0);
+                    int sb = RdStaticIn(boxes, frags, links, model, lines, heights, fp, box, 1);
                     int sole = RdSole(boxes, parent);
                     int shi = 0;
                     int shb = 0;
@@ -7834,7 +7891,7 @@ internal static class Round {
                         int @is = Wm.WmPhysical(Wm.LgInlineStart(), fm, pdir);
                         int pbs = Wm.WmPhysical(Wm.LgBlockStart(), mode, Wm.WmLtr());
                         if (Wm.WmVertical(fm) != Wm.WmVertical(mode)) {
-                            hi = (RdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + RdCarryIx(frags, links, pix, fp, top, 1)) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
+                            hi = (RdStaticEdgeSole(boxes, frags, links, model, lines, heights, fp, box, sole) + RdCarryIx(frags, links, pix, fp, top, 1)) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
                             hb = si;
                             turned = 1;
                             hd = Wm.WmLtr();
@@ -7869,8 +7926,8 @@ internal static class Round {
                         if (((Wm.WmVertical(mode) == 0) && (Wm.WmVertical(vfm) != 0)) && (Adjoin.AfAt(facts, parent, Adjoin.AfDir()) == Wm.WmLtr())) {
                             int frf = RdFirstIx(frags, fix, fr);
                             if (frf >= 0) {
-                                int fib = RdStaticIn(frags, links, model, lines, heights, fp, box, 0) + RdCarryIx(frags, links, pix, fp, frf, 0);
-                                int fbb = RdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + RdCarryIx(frags, links, pix, fp, frf, 1);
+                                int fib = RdStaticIn(boxes, frags, links, model, lines, heights, fp, box, 0) + RdCarryIx(frags, links, pix, fp, frf, 0);
+                                int fbb = RdStaticEdgeSole(boxes, frags, links, model, lines, heights, fp, box, sole) + RdCarryIx(frags, links, pix, fp, frf, 1);
                                 int fx = RdCarryIx(frags, links, pix, frf, -1, 0);
                                 int fy = RdCarryIx(frags, links, pix, frf, -1, 1);
                                 int fw = Geom.GmWidth(Fragment.FrAt(frags, frf, Fragment.FfInlineSize()), Fragment.FrAt(frags, frf, Fragment.FfBlockSize()), Fragment.FrAt(frags, frf, Fragment.FfMode()));
@@ -8583,37 +8640,40 @@ internal static class Round {
         RdFlowChain(flow, fch);
         return RdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, Port.NewCells(), Port.NewCells(), fch, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, 0, n);
     }
-    public static int RdOofSource(Port.Cells state, int nbx, int pages, Port.Cells src) {
+    public static int RdOofSource(Port.Cells boxes, Port.Cells state, int nbx, int pages, Port.Cells src) {
         // Per box, the flow page by which layout has reached it in tree
         // order: the latest first page of a box before it, or the first page
         // of the first in-flow box after it, whichever is later; the last
-        // page when no in-flow box follows.
+        // page when no in-flow box follows. D1667: `before` and `after` in
+        // RANK order.
         Port.CellsDrop(src, 0);
         Port.CellsFill(src, nbx, 0);
-        int b = 0;
+        int r = 0;
         int pre = 0;
         int nxt = pages - 1;
-        while (b < nbx) {
+        while (r < nbx) {
+            int b = Boxtree.BxRanked(boxes, r);
             Port.CellsSet(src, b, pre);
             int pg = RdPageOf(state, b);
             if (pg > pre) {
                 pre = pg;
             }
-            b += 1;
+            r += 1;
         }
         if (nxt < 0) {
             nxt = 0;
         }
-        b = nbx - 1;
-        while (b >= 0) {
-            if (nxt > Port.CellsAt(src, b)) {
-                Port.CellsSet(src, b, nxt);
+        r = nbx - 1;
+        while (r >= 0) {
+            int b2 = Boxtree.BxRanked(boxes, r);
+            if (nxt > Port.CellsAt(src, b2)) {
+                Port.CellsSet(src, b2, nxt);
             }
-            int pg = RdPageOf(state, b);
-            if (pg >= 0) {
-                nxt = pg;
+            int pg2 = RdPageOf(state, b2);
+            if (pg2 >= 0) {
+                nxt = pg2;
             }
-            b -= 1;
+            r -= 1;
         }
         return nbx;
     }
@@ -8647,7 +8707,7 @@ internal static class Round {
         Port.Cells lastp = Port.NewCells();
         int i = 0;
         int worst = 0;
-        RdOofSource(state, nbx, pages, src);
+        RdOofSource(boxes, state, nbx, pages, src);
         RdLastPages(flow, nbx, lastp);
         Port.CellsDrop(deps, 0);
         Port.CellsDrop(depof, 0);
@@ -8743,7 +8803,7 @@ internal static class Round {
         if (n == 0) {
             return 0;
         }
-        RdOofSource(state, nbx, pages, src);
+        RdOofSource(boxes, state, nbx, pages, src);
         while (i < n) {
             int box = RdFxAt(@fixed, i, RdFxBox());
             if ((box >= 0) && (box < nbx)) {
@@ -9113,7 +9173,7 @@ internal static class Round {
         }
         return need;
     }
-    internal static int RdSlKid(Port.Cells frags, Port.Cells links, int fp, int box, int last) {
+    internal static int RdSlKid(Port.Cells boxes, Port.Cells frags, Port.Cells links, int fp, int box, int last) {
         // The child slot of `fp` whose box is the highest below `box` --
         // the previous in-flow sibling -- the LAST such slot when `last` is
         // 1 (a multicol's split sibling has a fragment in each column), the
@@ -9125,8 +9185,8 @@ internal static class Round {
         while (k < count) {
             int kf = Fragment.FrChild(frags, links, fp, k);
             int kbox = Fragment.FrAt(frags, kf, Fragment.FfBox());
-            if (kbox < box) {
-                if ((kbox > bestbox) || ((last == 1) && (kbox == bestbox))) {
+            if (Boxtree.BxRank(boxes, kbox) < Boxtree.BxRank(boxes, box)) {
+                if ((Boxtree.BxRank(boxes, kbox) > Boxtree.BxRank(boxes, bestbox)) || ((last == 1) && (kbox == bestbox))) {
                     best = k;
                     bestbox = kbox;
                 }
@@ -9174,7 +9234,7 @@ internal static class Round {
         }
         return 1;
     }
-    internal static int RdStaticLater(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells model, Port.Cells brk, Port.Cells posn, Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells parents, Port.Cells rows, Port.Cells flow, Port.Cells sizes, int next, int i, int box, int parent) {
+    internal static int RdStaticLater(Port.Cells boxes, Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, Port.Cells fch, Port.Cells model, Port.Cells brk, Port.Cells posn, Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells parents, Port.Cells rows, Port.Cells flow, Port.Cells sizes, int next, int i, int box, int parent) {
         // Row `i`'s static position re-read in the parent fragment it falls
         // in. Answers 1 when the row changed.
         // D1493: IN EVERY WRITING MODE AND DIRECTION. The offsets here are
@@ -9242,7 +9302,7 @@ internal static class Round {
                         lstart = stop;
                     }
                 } else {
-                    int s = RdSlKid(frags, links, f, box, 1);
+                    int s = RdSlKid(boxes, frags, links, f, box, 1);
                     if (f == f0) {
                         f0page = RdFpAt(flow, r, RdFpPage());
                     }
@@ -9280,7 +9340,7 @@ internal static class Round {
             sb = Blocklayout.BlEdgeStart(model, brk, pbox, 0) + Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()));
         } else {
             int col = RdSlColumn(frags, links, model, fp, slot, 1 - RdLtrOf(facts, parent));
-            if (((fp == f0) && (fpage == cbpage)) && ((col == 0) && (slot == RdSlKid(frags, links, fp, box, 0)))) {
+            if (((fp == f0) && (fpage == cbpage)) && ((col == 0) && (slot == RdSlKid(boxes, frags, links, fp, box, 0)))) {
                 return 0;
             }
             // D1493: where the static position is `rtl` (`ltr` 0) the
@@ -9374,7 +9434,7 @@ internal static class Round {
             // in the first fragment (`rd-statics`).
             if ((parent >= 0) && (RdSole(boxes, parent) == 0)) {
                 if (RdOrthoRoot(model, parents, parent) < 0) {
-                    moved += RdStaticLater(frags, links, pix, fix, fch, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent);
+                    moved += RdStaticLater(boxes, frags, links, pix, fix, fch, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent);
                 }
             }
             i += 1;

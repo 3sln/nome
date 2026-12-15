@@ -28,6 +28,8 @@ func ttBox(boxes *port.Cells, kind int32, first int32, count int32) int32 {
 	port.CellsPush(boxes, first)
 	port.CellsPush(boxes, count)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	return 0
 }
 

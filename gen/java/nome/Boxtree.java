@@ -6,7 +6,7 @@ package com._3sln.nome;
 
 final class Boxtree {
     public static int boxStride() {
-        return 7;
+        return 9;
     }
     public static int bfEl() {
         return 0;
@@ -28,6 +28,12 @@ final class Boxtree {
     }
     public static int bfSplit() {
         return 6;
+    }
+    public static int bfRank() {
+        return 7;
+    }
+    public static int bfOrder() {
+        return 8;
     }
     public static int bxMarker() {
         return -2;
@@ -51,7 +57,148 @@ final class Boxtree {
         Port.cellsPush(boxes, -1);
         Port.cellsPush(boxes, 0);
         Port.cellsPush(boxes, -1);
+        Port.cellsPush(boxes, 0);
+        Port.cellsPush(boxes, 0);
         return i;
+    }
+    public static int bxRank(Port.Cells boxes, int b) {
+        // A box past the arena -- a caller's own table with no box tree
+        // behind it -- is ranked by its number.
+        if (b < 0) {
+            return b;
+        }
+        if (b >= bxCount(boxes)) {
+            return b;
+        }
+        return b + Port.cellsAt(boxes, (b * boxStride()) + bfRank());
+    }
+    public static int bxRanked(Port.Cells boxes, int r) {
+        if (r < 0) {
+            return r;
+        }
+        if (r >= bxCount(boxes)) {
+            return r;
+        }
+        return r + Port.cellsAt(boxes, (r * boxStride()) + bfOrder());
+    }
+    public static int btPermute(Port.Cells boxes, Port.Cells kids, Port.Cells order, int root) {
+        int n = bxCount(boxes);
+        Port.Cells to = Port.newCells();
+        Port.Cells old = Port.newCells();
+        int s = boxStride();
+        int i = 0;
+        if (Port.cellsLen(order) != n) {
+            return root;
+        }
+        while (i < n) {
+            Port.cellsPush(to, 0);
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            Port.cellsSet(to, Port.cellsAt(order, i), i);
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.cellsLen(boxes)) {
+            Port.cellsPush(old, Port.cellsAt(boxes, i));
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            int o = Port.cellsAt(order, i);
+            int f = 0;
+            int split = Port.cellsAt(old, (o * s) + bfSplit());
+            int rank = o + Port.cellsAt(old, (o * s) + bfRank());
+            int at = i + Port.cellsAt(old, (i * s) + bfOrder());
+            while (f < s) {
+                Port.cellsSet(boxes, (i * s) + f, Port.cellsAt(old, (o * s) + f));
+                f += 1;
+            }
+            if (split >= 0) {
+                Port.cellsSet(boxes, (i * s) + bfSplit(), Port.cellsAt(to, split));
+            }
+            Port.cellsSet(boxes, (i * s) + bfRank(), rank - i);
+            Port.cellsSet(boxes, (i * s) + bfOrder(), Port.cellsAt(to, at) - i);
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.cellsLen(kids)) {
+            int k = Port.cellsAt(kids, i);
+            if ((k >= 0) && (k < n)) {
+                Port.cellsSet(kids, i, Port.cellsAt(to, k));
+            }
+            i += 1;
+        }
+        if ((root < 0) || (root >= n)) {
+            return root;
+        }
+        return Port.cellsAt(to, root);
+    }
+    public static int btDescendantsLast(Port.Cells boxes, Port.Cells kids, Port.Cells tops, Port.Cells order) {
+        int n = bxCount(boxes);
+        Port.Cells moved = Port.newCells();
+        Port.Cells stack = Port.newCells();
+        Port.Cells sub = Port.newCells();
+        Port.Cells tail = Port.newCells();
+        int b = 0;
+        while (b < n) {
+            Port.cellsPush(moved, 0);
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            if ((b < Port.cellsLen(tops)) && (Port.cellsAt(tops, b) == 1) && (Port.cellsAt(moved, b) == 0)) {
+                int k = 0;
+                int lo = n;
+                int j = 0;
+                Port.cellsDrop(sub, 0);
+                while (k < bxAt(boxes, b, bfCount())) {
+                    Port.cellsPush(stack, bxKid(boxes, kids, b, k));
+                    k += 1;
+                }
+                while (Port.cellsLen(stack) > 0) {
+                    int x = Port.cellsAt(stack, Port.cellsLen(stack) - 1);
+                    Port.cellsDrop(stack, Port.cellsLen(stack) - 1);
+                    if ((x >= 0) && (x < n) && (Port.cellsAt(moved, x) == 0)) {
+                        int q = 0;
+                        Port.cellsSet(moved, x, 1);
+                        Port.cellsPush(sub, x);
+                        if (x < lo) {
+                            lo = x;
+                        }
+                        while (q < bxAt(boxes, x, bfCount())) {
+                            Port.cellsPush(stack, bxKid(boxes, kids, x, q));
+                            q += 1;
+                        }
+                    }
+                }
+                j = lo;
+                while ((j < n) && (Port.cellsLen(sub) > 0)) {
+                    if (Port.cellsAt(moved, j) == 1) {
+                        Port.cellsSet(moved, j, 2);
+                        Port.cellsPush(tail, j);
+                        Port.cellsDrop(sub, Port.cellsLen(sub) - 1);
+                    }
+                    j += 1;
+                }
+            }
+            b += 1;
+        }
+        Port.cellsDrop(order, 0);
+        b = 0;
+        while (b < n) {
+            if (Port.cellsAt(moved, b) == 0) {
+                Port.cellsPush(order, b);
+            }
+            b += 1;
+        }
+        b = 0;
+        while (b < Port.cellsLen(tail)) {
+            Port.cellsPush(order, Port.cellsAt(tail, b));
+            b += 1;
+        }
+        return Port.cellsLen(order);
     }
     public static int bxKid(Port.Cells boxes, Port.Cells kids, int i, int k) {
         // The `k`th child of a box, or -1.

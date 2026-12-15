@@ -630,6 +630,7 @@ func FdBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 	var forms *port.Cells = port.NewCells()
 	var p int32 = 0
 	var b int32 = 0
+	var rk int32 = 0
 	port.CellsFill(first, nb, -1)
 	port.CellsFill(seen, dom.NodeCount(nodes), 0)
 	for p < round.RdFpCount(placed) {
@@ -641,7 +642,8 @@ func FdBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 		}
 		p += 1
 	}
-	for b < nb {
+	for rk < nb {
+		b = boxtree.BxRanked(boxes, rk)
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		if el >= 0 {
 			if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
@@ -685,7 +687,7 @@ func FdBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				}
 			}
 		}
-		b += 1
+		rk += 1
 	}
 	var nw int32 = port.CellsLen(ws) / acroform.AfWidgetStride()
 	if nw == 0 {
@@ -760,13 +762,15 @@ func FdMembers(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	// element whose subtree it is in, or -1 -- so emission can tell a
 	// control's value glyphs from the page around it. Answers how many
 	// boxes belong to a control.
+	var rk int32 = 0
 	var nb int32 = boxtree.BxCount(boxes)
 	var stack *port.Cells = port.NewCells()
 	var b int32 = 0
 	var count int32 = 0
 	port.CellsDrop(member, 0)
 	port.CellsFill(member, nb, -1)
-	for b < nb {
+	for rk < nb {
+		b = boxtree.BxRanked(boxes, rk)
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		if (port.CellsAt(member, b) < 0) && (FdKind(nodes, attrs, text, el) > 0) {
 			port.CellsPush(stack, b)
@@ -785,7 +789,7 @@ func FdMembers(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 				}
 			}
 		}
-		b += 1
+		rk += 1
 	}
 	return count
 }

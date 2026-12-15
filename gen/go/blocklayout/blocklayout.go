@@ -15988,7 +15988,10 @@ func blPfPlan(anchors *port.Cells, brk *port.Cells, tokens *port.Cells, base int
 	var isolated *port.Cells = port.NewCells()
 	var n int32 = boxtree.BxCount(boxes)
 	var box int32 = 0
-	for box < n {
+	var rbx int32 = 0
+	// D1667: the page floats in document order (ranks).
+	for rbx < n {
+		box = boxtree.BxRanked(boxes, rbx)
 		if blPfStyleAt(brk, base, box, 0) == (kind + 1) {
 			var saved int32 = BlTokenAt(tokens, box)
 			var side int32 = anchorsV[box] - 1
@@ -16052,7 +16055,7 @@ func blPfPlan(anchors *port.Cells, brk *port.Cells, tokens *port.Cells, base int
 				port.CellsDrop(res, 0)
 			}
 		}
-		box += 1
+		rbx += 1
 	}
 	if (port.CellsLen(owners) + port.CellsLen(waits)) > 0 {
 		port.CellsPush(reservations, room)
@@ -17394,6 +17397,8 @@ func probeBox(boxes *port.Cells, first int32, count int32) int32 {
 	port.CellsPush(boxes, first)
 	port.CellsPush(boxes, count)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	return 0
 }
 

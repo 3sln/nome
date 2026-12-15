@@ -200,8 +200,10 @@ func FgItemFlags(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 	// asks for its start value.
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = n - 1
+	var rk int32 = n - 1
 	var count int32 = 0
-	for b >= 0 {
+	for rk >= 0 {
+		b = boxtree.BxRanked(boxes, rk)
 		if fgItemParent(boxtree.BxAt(boxes, b, boxtree.BfInner())) == 1 {
 			var gend int32 = round.RdPrGridEnd(boxes, kids, facts, model, b)
 			var fl int32 = round.RdPrFlex(boxes, model, b)
@@ -297,7 +299,7 @@ func FgItemFlags(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 				}
 			}
 		}
-		b -= 1
+		rk -= 1
 	}
 	return count
 }

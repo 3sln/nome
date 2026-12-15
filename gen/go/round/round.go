@@ -174,8 +174,10 @@ func RdInlineState(boxes *port.Cells, kids *port.Cells, state *port.Cells) int32
 	// has already written.
 	var total int32 = boxtree.BxCount(boxes)
 	var filled int32 = 0
+	var rk int32 = 0
 	var b int32 = 0
-	for b < total {
+	for rk < total {
+		b = boxtree.BxRanked(boxes, rk)
 		var n int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
 		var k int32 = 0
 		for k < n {
@@ -192,7 +194,7 @@ func RdInlineState(boxes *port.Cells, kids *port.Cells, state *port.Cells) int32
 			}
 			k += 1
 		}
-		b += 1
+		rk += 1
 	}
 	return filled
 }
@@ -3666,6 +3668,7 @@ func RdStretchWritten(model *port.Cells, auto *port.Cells, atomic *port.Cells) i
 func RdStretchPcts(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, root int32, inline int32, mode int32, dir int32) int32 {
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
+	var rsp int32 = 0
 	var any int32 = 0
 	for (b < n) && (any == 0) {
 		if blocklayout.BmPendingPct(model, b) == 1 {
@@ -3694,7 +3697,8 @@ func RdStretchPcts(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids
 	}
 	rdSpSizes(sfrags, slinks, rf, sizes)
 	b = 0
-	for b < n {
+	for rsp < n {
+		b = boxtree.BxRanked(boxes, rsp)
 		if ((port.CellsAt(sizes, b) >= 0) && (blocklayout.BmPendingPct(model, b) == 0)) && ((boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtInline()) || (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow())) {
 			var nk int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
 			var k int32 = 0
@@ -3710,7 +3714,7 @@ func RdStretchPcts(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids
 				sized += 1
 			}
 		}
-		b += 1
+		rsp += 1
 	}
 	blocklayout.BmSpendPending(model)
 	return sized
@@ -3815,6 +3819,7 @@ func RdStretchTables(model *port.Cells, facts *port.Cells, boxes *port.Cells, ki
 	var parents *port.Cells = port.NewCells()
 	var any int32 = 0
 	var b int32 = 0
+	var rst int32 = 0
 	positioned.PoParents(boxes, kids, parents)
 	for (b < n) && (any == 0) {
 		if rdStCandidate(model, boxes, kids, parents, b) >= 0 {
@@ -3848,7 +3853,8 @@ func RdStretchTables(model *port.Cells, facts *port.Cells, boxes *port.Cells, ki
 	// inline ancestor is laid out on its own, at its used width,
 	// and walked the same.
 	b = 0
-	for b < n {
+	for rst < n {
+		b = boxtree.BxRanked(boxes, rst)
 		if port.CellsAt(done, b) == 0 {
 			if rdStCandidate(model, boxes, kids, parents, b) >= 0 {
 				var a int32 = port.CellsAt(parents, b)
@@ -3865,7 +3871,7 @@ func RdStretchTables(model *port.Cells, facts *port.Cells, boxes *port.Cells, ki
 				}
 			}
 		}
-		b += 1
+		rst += 1
 	}
 	return grown
 }
@@ -4165,6 +4171,7 @@ func RdSettleShrunk(model *port.Cells, boxes *port.Cells, kids *port.Cells, widt
 	port.CellsDrop(widths, 0)
 	port.CellsDrop(before, 0)
 	var n int32 = boxtree.BxCount(boxes)
+	var rss int32 = 0
 	var b int32 = 0
 	var moved int32 = 0
 	for b < n {
@@ -4177,7 +4184,8 @@ func RdSettleShrunk(model *port.Cells, boxes *port.Cells, kids *port.Cells, widt
 	}
 	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
 	b = 0
-	for b < n {
+	for rss < n {
+		b = boxtree.BxRanked(boxes, rss)
 		if blocklayout.BmAt(model, b, blocklayout.BmShrunk()) == 1 {
 			var shrinks int32 = 0
 			if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
@@ -4192,7 +4200,7 @@ func RdSettleShrunk(model *port.Cells, boxes *port.Cells, kids *port.Cells, widt
 				rdRefreshUnder(model, boxes, kids, widths, b, dir)
 			}
 		}
-		b += 1
+		rss += 1
 	}
 	b = 0
 	for b < n {
@@ -4226,6 +4234,7 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 	// growing item flexed against the grid container's width before.
 	port.CellsDrop(widths, 0)
 	var n int32 = boxtree.BxCount(boxes)
+	var rfx int32 = 0
 	var b int32 = 0
 	var wrote int32 = 0
 	for b < n {
@@ -4243,6 +4252,7 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
 	var gridded *port.Cells = port.NewCells()
 	var gb int32 = 0
+	var rgb int32 = 0
 	for gb < n {
 		port.CellsPush(gridded, 0)
 		gb += 1
@@ -4250,7 +4260,8 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 	// Boxes come after their ancestors, so one walk marks every
 	// box under a grid container.
 	gb = 0
-	for gb < n {
+	for rgb < n {
+		gb = boxtree.BxRanked(boxes, rgb)
 		if (boxtree.BxAt(boxes, gb, boxtree.BfInner()) == display.ItGrid()) || (port.CellsAt(gridded, gb) == 1) {
 			var gcount int32 = boxtree.BxAt(boxes, gb, boxtree.BfCount())
 			var gk int32 = 0
@@ -4262,10 +4273,11 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				gk += 1
 			}
 		}
-		gb += 1
+		rgb += 1
 	}
 	b = 0
-	for b < n {
+	for rfx < n {
+		b = boxtree.BxRanked(boxes, rfx)
 		if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlex()) && (port.CellsAt(gridded, b) == phase) {
 			if blocklayout.BmAt(model, b, blocklayout.BmFlexDir()) < 2 {
 				var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
@@ -4403,7 +4415,7 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				rdRefreshUnder(model, boxes, kids, widths, b, dir)
 			}
 		}
-		b += 1
+		rfx += 1
 	}
 	return wrote
 }
@@ -4869,6 +4881,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 	// out; the arenas after `gridcols` are scratch.
 	port.CellsDrop(widths, 0)
 	var n int32 = boxtree.BxCount(boxes)
+	var rgw int32 = 0
 	var b int32 = 0
 	var wrote int32 = 0
 	for b < n {
@@ -4880,7 +4893,8 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 	}
 	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
 	b = 0
-	for b < n {
+	for rgw < n {
+		b = boxtree.BxRanked(boxes, rgw)
 		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItGrid() {
 			var explicit int32 = rdGridTracks(gridcols, b, tracks)
 			var rowex int32 = rdGridTracks(gridcols, -1-b, rtracks)
@@ -5334,7 +5348,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				wrote += 1
 			}
 		}
-		b += 1
+		rgw += 1
 	}
 	return wrote
 }
@@ -5814,13 +5828,15 @@ func RdAnchorPlaces(boxes *port.Cells, nodes *port.Cells, placed *port.Cells, ou
 		port.CellsPush(own, -1)
 		e += 1
 	}
+	// D1667: `box order` is RANK order.
 	b = 0
 	for b < nb {
-		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var rb int32 = boxtree.BxRanked(boxes, b)
+		var el int32 = boxtree.BxAt(boxes, rb, boxtree.BfEl())
 		if el >= 0 {
 			if el < nn {
 				if port.CellsAt(own, el) < 0 {
-					port.CellsSet(own, el, port.CellsAt(fp, b))
+					port.CellsSet(own, el, port.CellsAt(fp, rb))
 				}
 			}
 		}
@@ -5965,6 +5981,34 @@ func RdBixFloat(ix *port.Cells, m int32) int32 {
 	return ixV[ixV[7]+m]
 }
 
+func rdBixFloatsRanked(boxes *port.Cells, ix *port.Cells) int32 {
+	ixV := ix.V
+	// D1667: each page's floats in DOCUMENT order, the boxes' ranks: an
+	// insertion sort of each page's list, filled in box-number order (a
+	// page's few floats; already in order unless the boxes were
+	// renumbered).
+	var np int32 = ixV[1]
+	var pg int32 = 0
+	for pg < np {
+		var lo int32 = RdBixFloatsLo(ix, pg)
+		var hi int32 = RdBixFloatsHi(ix, pg)
+		var base int32 = ixV[7]
+		var i int32 = lo + 1
+		for i < hi {
+			var v int32 = ixV[base+i]
+			var j int32 = i - 1
+			for (j >= lo) && (boxtree.BxRank(boxes, ixV[base+j]) > boxtree.BxRank(boxes, v)) {
+				ixV[(base+j)+1] = ixV[base+j]
+				j -= 1
+			}
+			ixV[(base+j)+1] = v
+			i += 1
+		}
+		pg += 1
+	}
+	return 0
+}
+
 func RdBandIndex(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, placed *port.Cells, ix *port.Cells) int32 {
 	port.CellsDrop(ix, 0)
 	var n int32 = boxtree.BxCount(boxes)
@@ -6095,6 +6139,7 @@ func RdBandIndex(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 		}
 		i += 1
 	}
+	rdBixFloatsRanked(boxes, ix)
 	return 0
 }
 
@@ -6119,13 +6164,13 @@ func rdBfcOf(ix *port.Cells, facts *port.Cells, box int32) int32 {
 	return box
 }
 
-func rdPrecedes(ix *port.Cells, f int32, para int32) int32 {
+func rdPrecedes(boxes *port.Cells, ix *port.Cells, f int32, para int32) int32 {
 	// Whether float `f` may band paragraph `para` by box order: it
-	// precedes it (a smaller id), or it is inside it -- an inline float
-	// the paragraph itself places (inline floats S2), whose id is
-	// larger, since an element's box is allocated before its
-	// children's.
-	if f < para {
+	// precedes it (a smaller rank, D1667), or it is inside it -- an
+	// inline float the paragraph itself places (inline floats S2),
+	// whose rank is larger, since an element's box is allocated before
+	// its children's.
+	if boxtree.BxRank(boxes, f) < boxtree.BxRank(boxes, para) {
 		return 1
 	}
 	if f == para {
@@ -6544,7 +6589,7 @@ func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 	// first placement is on another page was never kept.
 	for fm < fhi {
 		var f int32 = RdBixFloat(ix, fm)
-		if rdPrecedes(ix, f, para) == 1 {
+		if rdPrecedes(boxes, ix, f, para) == 1 {
 			if rdBfcOf(ix, facts, f) == pbfc {
 				var fp int32 = RdBixFirst(ix, f)
 				if fp >= 0 {
@@ -6765,15 +6810,18 @@ func RdFrameBandsX(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 	var ix *port.Cells = port.NewCells()
 	var framed int32 = int32(len(widthsV))
 	var p int32 = 0
+	var rp int32 = 0
+	// D1667: paragraph order is RANK order.
 	RdBandIndex(boxes, kids, facts, model, placed, ix)
-	for p < n {
+	for rp < n {
+		p = boxtree.BxRanked(boxes, rp)
 		if blocklayout.BlLineCount(lines, p) > 0 {
 			rdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, shix, p, ix, out)
 			if framed > 0 {
 				rdFrameBandsOne(frags, placed, boxes, facts, model, lines, heights, windows, widths, budget, ix, p, round, origins, out)
 			}
 		}
-		p += 1
+		rp += 1
 	}
 	return RdBandsCount(out)
 }
@@ -6950,6 +6998,7 @@ func RdParaBandsOfX(frags *port.Cells, placed *port.Cells, boxes *port.Cells, ki
 		}
 		b5 += 1
 	}
+	rdBixFloatsRanked(boxes, ix)
 	var q int32 = 0
 	for q < int32(len(parasV)) {
 		var para int32 = parasV[q]
@@ -7268,7 +7317,7 @@ func rdBhCopy(from *port.Cells, to *port.Cells) int32 {
 	return 0
 }
 
-func RdBandsMerge(bands *port.Cells, pins *port.Cells, out *port.Cells) int32 {
+func RdBandsMerge(boxes *port.Cells, bands *port.Cells, pins *port.Cells, out *port.Cells) int32 {
 	// `T(n+1)` from `B(n)` and the pins: an unpinned paragraph's rows are
 	// its own; a pinned one's are its pin, then each derived row the pin
 	// lacks -- which the pin then KEEPS, so a pin only grows. Both inputs
@@ -7288,7 +7337,8 @@ func RdBandsMerge(bands *port.Cells, pins *port.Cells, out *port.Cells) int32 {
 		} else if k < np {
 			var pb int32 = RdBandsAt(bands, i, RdBandsPara())
 			var pk int32 = RdBandsAt(pins, k, RdBandsPara())
-			if pk < pb {
+			// D1667: paragraph order is the boxes' RANK order.
+			if boxtree.BxRank(boxes, pk) < boxtree.BxRank(boxes, pb) {
 				take = 1
 			}
 			if pk == pb {
@@ -7387,12 +7437,12 @@ func rdBhParaRows(hist *port.Cells, lo int32, hi int32, p int32, out *port.Cells
 	return RdBandsCount(out)
 }
 
-func RdBandsStep(bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells, frameCycles *port.Cells) int32 {
+func RdBandsStep(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells, frameCycles *port.Cells) int32 {
 	// `T(n+1)` into `next`, from the derived bands and the float pins.
 	// An exact earlier repeat pins differing float rows and reports
 	// the cycle's first round followed by the differing paragraphs.
 	port.CellsDrop(frameCycles, 0)
-	RdBandsMerge(bands, pins, next)
+	RdBandsMerge(boxes, bands, pins, next)
 	var n int32 = RdBhRounds(hix)
 	var found int32 = -1
 	var pinned int32 = 0
@@ -7442,9 +7492,17 @@ func RdBandsStep(bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *por
 			}
 			r += 1
 		}
+		// D1667: the paragraphs in RANK order; `marks` is by number.
 		var p int32 = 0
-		for p <= most {
-			if port.CellsAt(marks, p) == 1 {
+		var pr2 int32 = 0
+		var nbx int32 = boxtree.BxCount(boxes)
+		var pend int32 = most + 1
+		if nbx > pend {
+			pend = nbx
+		}
+		for pr2 < pend {
+			p = boxtree.BxRanked(boxes, pr2)
+			if (p <= most) && (port.CellsAt(marks, p) == 1) {
 				var floatsDiffer int32 = 0
 				var framesDiffer int32 = 0
 				var rr int32 = found + 1
@@ -7489,14 +7547,14 @@ func RdBandsStep(bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *por
 					}
 				}
 			}
-			p += 1
+			pr2 += 1
 		}
 		// The new pins join the old in paragraph order -- a paragraph
 		// that differs across a cycle is not pinned already, since a
 		// pin only grows and the cycle returns to where it began.
-		RdBandsMerge(adds, pins, merged)
+		RdBandsMerge(boxes, adds, pins, merged)
 		rdBhCopy(merged, pins)
-		RdBandsMerge(bands, pins, next)
+		RdBandsMerge(boxes, bands, pins, next)
 		port.CellsSet(hix, 0, n+1)
 	}
 	port.CellsPush(hix, RdBandsCount(hist))
@@ -7508,8 +7566,8 @@ func RdBandsStep(bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *por
 	return pinned
 }
 
-func RdBandsNext(bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells) int32 {
-	return RdBandsStep(bands, hist, hix, pins, next, port.NewCells())
+func RdBandsNext(boxes *port.Cells, bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells) int32 {
+	return RdBandsStep(boxes, bands, hist, hix, pins, next, port.NewCells())
 }
 
 func RdLinkStride() int32 {
@@ -8019,7 +8077,7 @@ func rdCollapse(a int32, b int32) int32 {
 	return a + b
 }
 
-func RdStaticIn(frags *port.Cells, links *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, fp int32, box int32, block int32) int32 {
+func RdStaticIn(boxes *port.Cells, frags *port.Cells, links *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, fp int32, box int32, block int32) int32 {
 	// The static position inside the parent fragment `fp`, measured
 	// from its border box: the inline axis is the content edge, and the
 	// block axis is past the previous in-flow sibling's margin box or
@@ -8052,8 +8110,9 @@ func RdStaticIn(frags *port.Cells, links *port.Cells, model *port.Cells, lines *
 	for k < count {
 		var kid int32 = fragment.FrChild(frags, links, fp, k)
 		var kbox int32 = fragment.FrAt(frags, kid, fragment.FfBox())
-		if kbox < box {
-			if kbox > bestbox {
+		// D1667: the previous sibling is the highest RANK below.
+		if boxtree.BxRank(boxes, kbox) < boxtree.BxRank(boxes, box) {
+			if boxtree.BxRank(boxes, kbox) > boxtree.BxRank(boxes, bestbox) {
 				best = k
 				bestbox = kbox
 			}
@@ -8092,7 +8151,7 @@ func rdOrthoRoot(model *port.Cells, parents *port.Cells, b int32) int32 {
 	return -1
 }
 
-func rdStaticEdge(frags *port.Cells, links *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, fp int32, box int32) int32 {
+func rdStaticEdge(boxes *port.Cells, frags *port.Cells, links *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, fp int32, box int32) int32 {
 	// D1424: `rd-static-in`'s block offset as the MARGIN edge, the
 	// box's own margin not added: past the previous in-flow sibling's
 	// margin box, or the content edge. The inline ladder that takes it
@@ -8100,7 +8159,7 @@ func rdStaticEdge(frags *port.Cells, links *port.Cells, model *port.Cells, lines
 	// horizontal page's inline one) adds the box's margin itself.
 	var pbox int32 = fragment.FrAt(frags, fp, fragment.FfBox())
 	if blocklayout.BmAt(model, box, blocklayout.BmAnchorLine()) >= 0 {
-		return RdStaticIn(frags, links, model, lines, heights, fp, box, 1)
+		return RdStaticIn(boxes, frags, links, model, lines, heights, fp, box, 1)
 	}
 	var count int32 = fragment.FrAt(frags, fp, fragment.FfCount())
 	var best int32 = -1
@@ -8109,7 +8168,7 @@ func rdStaticEdge(frags *port.Cells, links *port.Cells, model *port.Cells, lines
 	for k < count {
 		var kf int32 = fragment.FrChild(frags, links, fp, k)
 		var kbox int32 = fragment.FrAt(frags, kf, fragment.FfBox())
-		if (kbox < box) && (kbox > bestbox) {
+		if (boxtree.BxRank(boxes, kbox) < boxtree.BxRank(boxes, box)) && (boxtree.BxRank(boxes, kbox) > boxtree.BxRank(boxes, bestbox)) {
 			best = k
 			bestbox = kbox
 		}
@@ -8182,12 +8241,12 @@ func rdSoleAlign(boxes *port.Cells, model *port.Cells, parent int32, box int32, 
 	return code
 }
 
-func rdStaticEdgeSole(frags *port.Cells, links *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, fp int32, box int32, sole int32) int32 {
+func rdStaticEdgeSole(boxes *port.Cells, frags *port.Cells, links *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, fp int32, box int32, sole int32) int32 {
 	// `rd-static-edge`, or a sole item's content edge (D1557).
 	if sole == 1 {
 		return blocklayout.BmAt(model, fragment.FrAt(frags, fp, fragment.FfBox()), blocklayout.BmEdgesBlockStart())
 	}
-	return rdStaticEdge(frags, links, model, lines, heights, fp, box)
+	return rdStaticEdge(boxes, frags, links, model, lines, heights, fp, box)
 }
 
 func rdStaticParent(frags *port.Cells, fix *port.Cells, model *port.Cells, parents *port.Cells, posn *port.Cells, box int32) int32 {
@@ -8254,8 +8313,8 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 			if fp >= 0 {
 				var cb int32 = -1
 				var top int32 = -1
-				var si int32 = RdStaticIn(frags, links, model, lines, heights, fp, box, 0)
-				var sb int32 = RdStaticIn(frags, links, model, lines, heights, fp, box, 1)
+				var si int32 = RdStaticIn(boxes, frags, links, model, lines, heights, fp, box, 0)
+				var sb int32 = RdStaticIn(boxes, frags, links, model, lines, heights, fp, box, 1)
 				var sole int32 = rdSole(boxes, parent)
 				var shi int32 = 0
 				var shb int32 = 0
@@ -8344,7 +8403,7 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 					var is int32 = wm.WmPhysical(wm.LgInlineStart(), fm, pdir)
 					var pbs int32 = wm.WmPhysical(wm.LgBlockStart(), mode, wm.WmLtr())
 					if wm.WmVertical(fm) != wm.WmVertical(mode) {
-						hi = (rdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + rdCarryIx(frags, links, pix, fp, top, 1)) - blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
+						hi = (rdStaticEdgeSole(boxes, frags, links, model, lines, heights, fp, box, sole) + rdCarryIx(frags, links, pix, fp, top, 1)) - blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
 						hb = si
 						turned = 1
 						hd = wm.WmLtr()
@@ -8379,8 +8438,8 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 					if ((wm.WmVertical(mode) == 0) && (wm.WmVertical(vfm) != 0)) && (adjoin.AfAt(facts, parent, adjoin.AfDir()) == wm.WmLtr()) {
 						var frf int32 = RdFirstIx(frags, fix, fr)
 						if frf >= 0 {
-							var fib int32 = RdStaticIn(frags, links, model, lines, heights, fp, box, 0) + rdCarryIx(frags, links, pix, fp, frf, 0)
-							var fbb int32 = rdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + rdCarryIx(frags, links, pix, fp, frf, 1)
+							var fib int32 = RdStaticIn(boxes, frags, links, model, lines, heights, fp, box, 0) + rdCarryIx(frags, links, pix, fp, frf, 0)
+							var fbb int32 = rdStaticEdgeSole(boxes, frags, links, model, lines, heights, fp, box, sole) + rdCarryIx(frags, links, pix, fp, frf, 1)
 							var fx int32 = rdCarryIx(frags, links, pix, frf, -1, 0)
 							var fy int32 = rdCarryIx(frags, links, pix, frf, -1, 1)
 							var fw int32 = geom.GmWidth(fragment.FrAt(frags, frf, fragment.FfInlineSize()), fragment.FrAt(frags, frf, fragment.FfBlockSize()), fragment.FrAt(frags, frf, fragment.FfMode()))
@@ -9127,37 +9186,40 @@ func RdAbsolute(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	return RdAbsoluteRange(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, port.NewCells(), port.NewCells(), fch, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, 0, n)
 }
 
-func RdOofSource(state *port.Cells, nbx int32, pages int32, src *port.Cells) int32 {
+func RdOofSource(boxes *port.Cells, state *port.Cells, nbx int32, pages int32, src *port.Cells) int32 {
 	// Per box, the flow page by which layout has reached it in tree
 	// order: the latest first page of a box before it, or the first page
 	// of the first in-flow box after it, whichever is later; the last
-	// page when no in-flow box follows.
+	// page when no in-flow box follows. D1667: `before` and `after` in
+	// RANK order.
 	port.CellsDrop(src, 0)
 	port.CellsFill(src, nbx, 0)
-	var b int32 = 0
+	var r int32 = 0
 	var pre int32 = 0
 	var nxt int32 = pages - 1
-	for b < nbx {
+	for r < nbx {
+		var b int32 = boxtree.BxRanked(boxes, r)
 		port.CellsSet(src, b, pre)
 		var pg int32 = RdPageOf(state, b)
 		if pg > pre {
 			pre = pg
 		}
-		b += 1
+		r += 1
 	}
 	if nxt < 0 {
 		nxt = 0
 	}
-	b = nbx - 1
-	for b >= 0 {
-		if nxt > port.CellsAt(src, b) {
-			port.CellsSet(src, b, nxt)
+	r = nbx - 1
+	for r >= 0 {
+		var b2 int32 = boxtree.BxRanked(boxes, r)
+		if nxt > port.CellsAt(src, b2) {
+			port.CellsSet(src, b2, nxt)
 		}
-		var pg int32 = RdPageOf(state, b)
-		if pg >= 0 {
-			nxt = pg
+		var pg2 int32 = RdPageOf(state, b2)
+		if pg2 >= 0 {
+			nxt = pg2
 		}
-		b -= 1
+		r -= 1
 	}
 	return nbx
 }
@@ -9193,7 +9255,7 @@ func RdAbsDeps(boxes *port.Cells, state *port.Cells, flow *port.Cells, abs *port
 	var lastp *port.Cells = port.NewCells()
 	var i int32 = 0
 	var worst int32 = 0
-	RdOofSource(state, nbx, pages, src)
+	RdOofSource(boxes, state, nbx, pages, src)
 	RdLastPages(flow, nbx, lastp)
 	port.CellsDrop(deps, 0)
 	port.CellsDrop(depof, 0)
@@ -9292,7 +9354,7 @@ func RdFixedLag(boxes *port.Cells, state *port.Cells, fixed *port.Cells, pages i
 	if n == 0 {
 		return 0
 	}
-	RdOofSource(state, nbx, pages, src)
+	RdOofSource(boxes, state, nbx, pages, src)
 	for i < n {
 		var box int32 = RdFxAt(fixed, i, RdFxBox())
 		if (box >= 0) && (box < nbx) {
@@ -9682,7 +9744,7 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	return need
 }
 
-func rdSlKid(frags *port.Cells, links *port.Cells, fp int32, box int32, last int32) int32 {
+func rdSlKid(boxes *port.Cells, frags *port.Cells, links *port.Cells, fp int32, box int32, last int32) int32 {
 	// The child slot of `fp` whose box is the highest below `box` --
 	// the previous in-flow sibling -- the LAST such slot when `last` is
 	// 1 (a multicol's split sibling has a fragment in each column), the
@@ -9694,8 +9756,8 @@ func rdSlKid(frags *port.Cells, links *port.Cells, fp int32, box int32, last int
 	for k < count {
 		var kf int32 = fragment.FrChild(frags, links, fp, k)
 		var kbox int32 = fragment.FrAt(frags, kf, fragment.FfBox())
-		if kbox < box {
-			if (kbox > bestbox) || ((last == 1) && (kbox == bestbox)) {
+		if boxtree.BxRank(boxes, kbox) < boxtree.BxRank(boxes, box) {
+			if (boxtree.BxRank(boxes, kbox) > boxtree.BxRank(boxes, bestbox)) || ((last == 1) && (kbox == bestbox)) {
 				best = k
 				bestbox = kbox
 			}
@@ -9747,7 +9809,7 @@ func rdSlResumed(fp int32, f0 int32) int32 {
 	return 1
 }
 
-func rdStaticLater(frags *port.Cells, links *port.Cells, pix *port.Cells, fix *port.Cells, fch *port.Cells, model *port.Cells, brk *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, flow *port.Cells, sizes *port.Cells, next int32, i int32, box int32, parent int32) int32 {
+func rdStaticLater(boxes *port.Cells, frags *port.Cells, links *port.Cells, pix *port.Cells, fix *port.Cells, fch *port.Cells, model *port.Cells, brk *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, flow *port.Cells, sizes *port.Cells, next int32, i int32, box int32, parent int32) int32 {
 	rowsV := rows.V
 	// Row `i`'s static position re-read in the parent fragment it falls
 	// in. Answers 1 when the row changed.
@@ -9816,7 +9878,7 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, pix *port.Cells, fix *p
 					lstart = stop
 				}
 			} else {
-				var s int32 = rdSlKid(frags, links, f, box, 1)
+				var s int32 = rdSlKid(boxes, frags, links, f, box, 1)
 				if f == f0 {
 					f0page = RdFpAt(flow, r, RdFpPage())
 				}
@@ -9854,7 +9916,7 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, pix *port.Cells, fix *p
 		sb = blocklayout.BlEdgeStart(model, brk, pbox, 0) + blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()))
 	} else {
 		var col int32 = rdSlColumn(frags, links, model, fp, slot, 1-rdLtrOf(facts, parent))
-		if ((fp == f0) && (fpage == cbpage)) && ((col == 0) && (slot == rdSlKid(frags, links, fp, box, 0))) {
+		if ((fp == f0) && (fpage == cbpage)) && ((col == 0) && (slot == rdSlKid(boxes, frags, links, fp, box, 0))) {
 			return 0
 		}
 		// D1493: where the static position is `rtl` (`ltr` 0) the
@@ -9949,7 +10011,7 @@ func RdStaticsLater(frags *port.Cells, links *port.Cells, boxes *port.Cells, kid
 		// in the first fragment (`rd-statics`).
 		if (parent >= 0) && (rdSole(boxes, parent) == 0) {
 			if rdOrthoRoot(model, parents, parent) < 0 {
-				moved += rdStaticLater(frags, links, pix, fix, fch, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent)
+				moved += rdStaticLater(boxes, frags, links, pix, fix, fch, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent)
 			}
 		}
 		i += 1

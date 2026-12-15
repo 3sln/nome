@@ -3,7 +3,7 @@
 (ns nome.tableedges
  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
-           [nome.boxtree :refer [bx-count bx-at bf-inner bf-el]]
+           [nome.boxtree :refer [bx-count bx-at bf-inner bf-el bx-rank bx-ranked]]
            [nome.display :refer [it-table it-table-cell it-table-row
                                  it-table-column it-table-column-group]]
            [nome.tablegrid :refer [tg-group]]
@@ -32,13 +32,18 @@
   (if (== rank 2) (return 6)) (if (== rank 4) (return 7))
   (if (== rank 1) (return 8)) (return 9))
 (defn ^:pub ^I32 te-grid-index [^Cells boxes ^Cells model ^:mut ^Cells out]
-  (let [^Cells keys (new-cells) ^I32 n (bx-count boxes) ^:mut ^I32 b 0]
-    (while (< b n)
-      (do (let [^:mut ^I32 grid -1]
+  (comment "D1667: each grid's objects in SOURCE order, which is rank order:")
+  (comment "the keys are listed by rank and the members turned back into boxes.")
+  (let [^Cells keys (new-cells) ^I32 n (bx-count boxes) ^:mut ^I32 r 0]
+    (while (< r n)
+      (do (let [^I32 b (bx-ranked boxes r) ^:mut ^I32 grid -1]
             (if (>= (td-base model b) 0) (set grid (td-at model b (td-grid))))
             (cells-push keys grid))
-          (set b (+ b 1))))
-    (ti-index keys n out))
+          (set r (+ r 1))))
+    (ti-index keys n out)
+    (set r (+ n 2))
+    (while (< r (cells-len out))
+      (do (cells-set out r (bx-ranked boxes (cells-at out r))) (set r (+ r 1)))))
   (return 0))
 (defn ^:pub ^I32 te-object-list [^Cells ix ^I32 grid ^:mut ^Cells out]
   (cells-drop out 0)
@@ -49,11 +54,12 @@
 ;; Gather this grid's objects once. Edge conflicts retain global source
 ;; indices and their original order, without rescanning unrelated tables.
 (defn ^:pub ^I32 te-objects [^Cells boxes ^Cells model ^I32 grid ^:mut ^Cells out]
-  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
-    (while (< b n)
-      (do (if (>= (td-base model b) 0)
-            (if (== (td-at model b (td-grid)) grid) (cells-push out b)))
-          (set b (+ b 1)))))
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 r 0]
+    (while (< r n)
+      (do (let [^I32 b (bx-ranked boxes r)]
+            (if (>= (td-base model b) 0)
+              (if (== (td-at model b (td-grid)) grid) (cells-push out b))))
+          (set r (+ r 1)))))
   (return (cells-len out)))
 ;; D1434: THE GRID IS LOGICAL and a candidate's border is physical. Row
 ;; boundaries (axis 0) are the block-start/-end sides of what they bound and
@@ -208,10 +214,10 @@
   (cells-push out axis) (cells-push out r) (cells-push out c)
   (cells-push out 0) (cells-push out 0) (cells-push out -1) (cells-push out 0)
   (return 0))
-(defn ^I32 te-insert [^:mut ^Cells list ^I32 b]
-  (comment "`b` into ascending `list`, once.")
+(defn ^I32 te-insert [^Cells boxes ^:mut ^Cells list ^I32 b]
+  (comment "`b` into `list`, ascending in source order (ranks, D1667), once.")
   (let [^I32 n (cells-len list) ^:mut ^I32 i 0]
-    (while (and (< i n) (< (cells-at list i) b))
+    (while (and (< i n) (< (bx-rank boxes (cells-at list i)) (bx-rank boxes b)))
       (set i (+ i 1)))
     (if (< i n)
       (if (== (cells-at list i) b) (return 0)))
@@ -250,7 +256,7 @@
           (do (let [^I32 key (te-key nr nc axis r k) ^:mut ^I32 at (ti-lo ix key)
                     ^I32 end (ti-hi ix key)]
                 (while (< at end)
-                  (do (te-insert run (cells-at ix at))
+                  (do (te-insert boxes run (cells-at ix at))
                       (set at (+ at 1)))))
               (set k (+ k 1)))))
       (return (te-edge-run boxes run 0 (cells-len run) t rows lens model grid axis r a c

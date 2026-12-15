@@ -46,7 +46,7 @@
                               nf-tag nf-ns nf-attrs nf-attrs-last nf-text-alt-at nf-text-alt-span]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-el bf-count
                                   bx-before bx-after pg-stride pg-size
-                                  pg-before pg-after]]
+                                  pg-before pg-after bx-rank bx-ranked]]
             [nome.cascade :refer [cc-winner cand-at cand-count cf-sheet
                                   cf-decl]]
             [nome.cascadeloop :refer [cw-text-at cw-text-len cw-margin-code cw-page-inset cw-page-border cw-page-border-style cw-page-lh cw-page-lh-ctx]]
@@ -677,12 +677,13 @@
         ^:mut ^I32 page -1
         ^:mut ^I32 leads 1
         ^:mut ^I32 b 0]
+    (comment "D1667: the first such box in ORDER (ranks).")
     (while (and (< b nb) (< page 0))
-      (do (let [^I32 e (bx-at boxes b (bf-el))]
+      (do (let [^I32 rb (bx-ranked boxes b) ^I32 e (bx-at boxes rb (bf-el))]
             (if (>= e el)
-              (if (< b (cells-len state))
-                (if (>= (cells-at state b) 0)
-                  (set page (cells-at state b))))))
+              (if (< rb (cells-len state))
+                (if (>= (cells-at state rb) 0)
+                  (set page (cells-at state rb))))))
           (set b (+ b 1))))
     (if (< page 0)
       (set page (- pages 1)))
@@ -727,17 +728,18 @@
     (let [^:mut ^I32 i0 0]
       (while (< i0 ne)
         (do (cells-push ax -1) (set i0 (+ i0 1)))))
+    (comment "D1667: `box order` is RANK order: down the ranks, least rank kept.")
     (set b ns)
     (while (> b 0)
       (do (set b (- b 1))
-          (let [^I32 e1 (bx-at boxes b (bf-el))]
-            (if (and (>= e1 0) (>= (cells-at state b) 0))
-              (cells-set ax (+ 1 e1) b)))))
+          (let [^I32 rb1 (bx-ranked boxes b) ^I32 e1 (bx-at boxes rb1 (bf-el))]
+            (if (and (>= e1 0) (>= (cells-at state rb1) 0))
+              (cells-set ax (+ 1 e1) rb1)))))
     (let [^:mut ^I32 es (- ne 1) ^:mut ^I32 first -1]
       (while (>= es 0)
         (do (let [^I32 v (cells-at ax (+ 1 es))]
               (if (>= v 0)
-                (if (or (< first 0) (< v first)) (set first v)))
+                (if (or (< first 0) (< (bx-rank boxes v) (bx-rank boxes first))) (set first v)))
               (cells-set ax (+ 1 es) first))
             (set es (- es 1)))))
     (let [^I32 off (+ 2 ne) ^Cells cur (new-cells) ^:mut ^I32 pg 0]
@@ -1097,10 +1099,12 @@
   (let [^I32 nb (bx-count boxes)
         ^:mut ^I32 eb -1
         ^:mut ^I32 b 0]
+    (comment "D1667: its first box in ORDER (ranks).")
     (while (and (< b nb) (< eb 0))
-      (do (if (== (bx-at boxes b (bf-el)) el)
-            (set eb b))
-          (set b (+ b 1))))
+      (let [^I32 rb (bx-ranked boxes b)]
+        (if (== (bx-at boxes rb (bf-el)) el)
+          (set eb rb))
+        (set b (+ b 1))))
     (return (mg-pseudo-child boxes kids nodes text el eb which))))
 
 (defn ^:pub ^I32 mg-box-text [^Cells boxes ^Cells kids ^Cells nodes ^Cells text
@@ -2379,9 +2383,11 @@
                      model)
     (comment "EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.")
     (let [^I32 nb (bx-count boxes)
-          ^:mut ^I32 bi 0]
-      (while (< bi nb)
-        (do (let [^I32 el (bx-at boxes bi (bf-el))
+          ^:mut ^I32 bi 0 ^:mut ^I32 ri 0]
+      (comment "D1667: an instance's box is its node's first in ORDER (ranks).")
+      (while (< ri nb)
+        (do (set bi (bx-ranked boxes ri))
+            (let [^I32 el (bx-at boxes bi (bf-el))
                   ^:mut ^I32 j 0]
               (while (< j n)
                 (do (if (== (mi-at inst j (mi-node)) el)
@@ -2395,7 +2401,7 @@
                             (comment "through its edges.")
                             (af-set facts bi (af-bfc) 1))))
                     (set j (+ j 1)))))
-            (set bi (+ bi 1)))))
+            (set ri (+ ri 1)))))
     (comment "THE FIXED DIMENSIONS FIRST: a side box's width is its margin's,")
     (comment "known before any text is broken.")
     (set i 0)

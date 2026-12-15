@@ -13,6 +13,8 @@ public static class Tablelayouttest {
         Port.CellsPush(boxes, first);
         Port.CellsPush(boxes, count);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         return 0;
     }
     internal static int TtFixture(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model) {

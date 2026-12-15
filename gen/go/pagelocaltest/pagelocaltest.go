@@ -46,23 +46,23 @@ func TestAParagraphSRowsGoInInParagraphOrder(t *testing.T) {
 	row(bands, 9, 0, 30)
 	row(two, 5, 0, 40)
 	row(two, 5, 50, 60)
-	port.AssertEq(t, projloop.PjBandsPut(bands, 5, two), 5, "two rows in")
+	port.AssertEq(t, projloop.PjBandsPut(port.NewCells(), bands, 5, two), 5, "two rows in")
 	port.AssertEq(t, paras(bands), 35579, "before the first later paragraph")
-	port.AssertEq(t, projloop.PjRowsFor(bands, 5, got), 12, "both of paragraph 5's rows")
+	port.AssertEq(t, projloop.PjRowsFor(port.NewCells(), bands, 5, got), 12, "both of paragraph 5's rows")
 	port.AssertEq(t, port.CellsAt(got, 11), 60, "in their order")
-	port.AssertEq(t, projloop.PjBandsPut(bands, 7, none), 4, "no rows: paragraph 7's go")
+	port.AssertEq(t, projloop.PjBandsPut(port.NewCells(), bands, 7, none), 4, "no rows: paragraph 7's go")
 	port.AssertEq(t, paras(bands), 3559, "and nothing else moves")
 	row(eight, 8, 0, 70)
 	row(eight, 8, 80, 90)
-	port.AssertEq(t, projloop.PjBandsPut(bands, 8, eight), 6, "a paragraph between")
+	port.AssertEq(t, projloop.PjBandsPut(port.NewCells(), bands, 8, eight), 6, "a paragraph between")
 	port.AssertEq(t, paras(bands), 355889, "lands between")
 	row(none, 9, 0, 1)
-	port.AssertEq(t, projloop.PjBandsPut(bands, 9, none), 6, "a paragraph's rows replaced")
-	port.AssertEq(t, projloop.PjRowsFor(bands, 9, got), 6, "one row")
+	port.AssertEq(t, projloop.PjBandsPut(port.NewCells(), bands, 9, none), 6, "a paragraph's rows replaced")
+	port.AssertEq(t, projloop.PjRowsFor(port.NewCells(), bands, 9, got), 6, "one row")
 	port.AssertEq(t, port.CellsAt(got, 5), 1, "the new one")
-	port.AssertEq(t, projloop.PjRowsFor(bands, 4, got), 0, "a paragraph with none")
-	port.AssertEq(t, projloop.PjRowsFor(bands, 0, got), 0, "before every row")
-	port.AssertEq(t, projloop.PjRowsFor(bands, 12, got), 0, "after every row")
+	port.AssertEq(t, projloop.PjRowsFor(port.NewCells(), bands, 4, got), 0, "a paragraph with none")
+	port.AssertEq(t, projloop.PjRowsFor(port.NewCells(), bands, 0, got), 0, "before every row")
+	port.AssertEq(t, projloop.PjRowsFor(port.NewCells(), bands, 12, got), 0, "after every row")
 }
 
 func TestAParagraphThatComesBackIsPinnedAndSettles(t *testing.T) {
@@ -85,33 +85,33 @@ func TestAParagraphThatComesBackIsPinnedAndSettles(t *testing.T) {
 	row(tbands, 2, 0, 5)
 	row(tbands, 4, 0, 10)
 	row(pbands, 4, 0, 20)
-	port.AssertEq(t, projloop.PjPageCands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "B is not A")
+	port.AssertEq(t, projloop.PjPageCands(port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "B is not A")
 	port.AssertEq(t, port.CellsAt(cand, 0), 4, "paragraph 4")
 	port.AssertEq(t, port.CellsAt(nb, 1), 6, "one row")
 	port.AssertEq(t, port.CellsAt(nb, 7), 20, "B")
 	port.AssertEq(t, port.CellsLen(pins), 0, "nothing pinned yet")
-	projloop.PjBandsReplace(tbands, nb, rowsof)
+	projloop.PjBandsReplace(port.NewCells(), tbands, nb, rowsof)
 	port.AssertEq(t, port.CellsAt(rowsof, 4), 1, "paragraph 4 has rows")
 	// BROKEN BESIDE B, THE PAGE SAYS A AGAIN: the self-break class.
 	port.CellsDrop(pbands, 0)
 	row(pbands, 4, 0, 10)
-	port.AssertEq(t, projloop.PjPageCands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "fitted once more")
+	port.AssertEq(t, projloop.PjPageCands(port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "fitted once more")
 	port.AssertEq(t, port.CellsAt(nb, 1), 12, "against both rows")
-	port.AssertEq(t, projloop.PjRowsFor(pins, 4, got), 12, "and pinned to both")
+	port.AssertEq(t, projloop.PjRowsFor(port.NewCells(), pins, 4, got), 12, "and pinned to both")
 	port.AssertEq(t, port.CellsAt(got, 5), 10, "A first, as it was first")
 	port.AssertEq(t, port.CellsAt(got, 11), 20, "then B")
-	projloop.PjBandsReplace(tbands, nb, rowsof)
+	projloop.PjBandsReplace(port.NewCells(), tbands, nb, rowsof)
 	port.AssertEq(t, paras(tbands), 244, "in paragraph order")
 	// AND IT SETTLES: whichever of the two the page says next, the
 	// round's form of it is the pin, which is what it was broken with.
-	port.AssertEq(t, projloop.PjPageCands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "A again is no change")
+	port.AssertEq(t, projloop.PjPageCands(port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "A again is no change")
 	port.CellsDrop(pbands, 0)
 	row(pbands, 4, 0, 20)
-	port.AssertEq(t, projloop.PjPageCands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "nor is B")
+	port.AssertEq(t, projloop.PjPageCands(port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "nor is B")
 	// A NEW ROW BESIDE THE PIN IS A CHANGE, the pin grown by it.
 	port.CellsDrop(pbands, 0)
 	row(pbands, 4, 0, 30)
-	port.AssertEq(t, projloop.PjPageCands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "C is new")
+	port.AssertEq(t, projloop.PjPageCands(port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "C is new")
 	port.AssertEq(t, port.CellsAt(nb, 1), 18, "the pin, then C")
 	port.AssertEq(t, port.CellsAt(nb, 19), 30, "C last")
 }
@@ -131,11 +131,11 @@ func TestAParagraphWhoseRowsHoldIsLeftAlone(t *testing.T) {
 	port.CellsPush(list, 6)
 	row(tbands, 3, 0, 10)
 	row(pbands, 3, 0, 10)
-	port.AssertEq(t, projloop.PjPageCands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "the same rows, and no rows at all, are no change")
+	port.AssertEq(t, projloop.PjPageCands(port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "the same rows, and no rows at all, are no change")
 	port.AssertEq(t, port.CellsLen(hent), 0, "and nothing is remembered")
 	// A PARAGRAPH THAT LOSES ITS FLOAT is a change to no rows.
 	port.CellsDrop(pbands, 0)
-	port.AssertEq(t, projloop.PjPageCands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "its rows are gone")
+	port.AssertEq(t, projloop.PjPageCands(port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "its rows are gone")
 	port.AssertEq(t, port.CellsAt(nb, 1), 0, "to none")
 }
 
@@ -225,7 +225,7 @@ func TestTheKeptBandIndexIsTheIndexBuiltAgain(t *testing.T) {
 		}
 		port.CellsDrop(plain, 0)
 		port.CellsAppend(plain, tbands, 0, port.CellsLen(tbands))
-		if textpass.TpBandIndexSorted(tbands, nbx, ix, rl) < 0 {
+		if textpass.TpBandIndexSorted(port.NewCells(), tbands, nbx, ix, rl) < 0 {
 			ok = 0
 		}
 		// Five refits, each putting in one to three paragraphs at or
@@ -257,7 +257,7 @@ func TestTheKeptBandIndexIsTheIndexBuiltAgain(t *testing.T) {
 			var same int32 = 1
 			var had *port.Cells = port.NewCells()
 			for at < port.CellsLen(nb) {
-				if projloop.PjRowsFor(tbands, port.CellsAt(nb, at), had) != port.CellsAt(nb, at+1) {
+				if projloop.PjRowsFor(port.NewCells(), tbands, port.CellsAt(nb, at), had) != port.CellsAt(nb, at+1) {
 					same = 0
 				}
 				at += 2 + port.CellsAt(nb, at+1)
@@ -265,7 +265,7 @@ func TestTheKeptBandIndexIsTheIndexBuiltAgain(t *testing.T) {
 			if same == 1 {
 				inplace += 1
 			}
-			ok = projloop.PjIxReplace(tbands, nb, rowsof, nbx, ix, rl, ok)
+			ok = projloop.PjIxReplace(port.NewCells(), tbands, nb, rowsof, nbx, ix, rl, ok)
 			// The reference: each paragraph put in alone (`pj-bands-put`).
 			var at2 int32 = 0
 			var one *port.Cells = port.NewCells()
@@ -273,7 +273,7 @@ func TestTheKeptBandIndexIsTheIndexBuiltAgain(t *testing.T) {
 				var cnt2 int32 = port.CellsAt(nb, at2+1)
 				port.CellsDrop(one, 0)
 				port.CellsAppend(one, nb, at2+2, cnt2)
-				projloop.PjBandsPut(plain, port.CellsAt(nb, at2), one)
+				projloop.PjBandsPut(port.NewCells(), plain, port.CellsAt(nb, at2), one)
 				at2 += 2 + cnt2
 			}
 			steps += 1
@@ -282,7 +282,7 @@ func TestTheKeptBandIndexIsTheIndexBuiltAgain(t *testing.T) {
 			}
 			if ok == 1 {
 				kept += 1
-				textpass.TpBandIndexSorted(plain, nbx, ix2, rl2)
+				textpass.TpBandIndexSorted(port.NewCells(), plain, nbx, ix2, rl2)
 				if (plSame(ix, ix2) == 1) && (plSame(rl, rl2) == 1) {
 					holds += 1
 				} else {
@@ -335,7 +335,7 @@ func TestAnAppendedTableIsTheTablePutIn(t *testing.T) {
 		}
 		port.CellsDrop(plain, 0)
 		port.CellsAppend(plain, tbands, 0, port.CellsLen(tbands))
-		port.AssertThat(t, textpass.TpBandIndexSorted(tbands, nbx, ix, rl) >= 0, "a table in paragraph order opens")
+		port.AssertThat(t, textpass.TpBandIndexSorted(port.NewCells(), tbands, nbx, ix, rl) >= 0, "a table in paragraph order opens")
 		var step int32 = 0
 		for step < 6 {
 			port.CellsDrop(nb, 0)
@@ -366,7 +366,7 @@ func TestAnAppendedTableIsTheTablePutIn(t *testing.T) {
 				var cnt2 int32 = port.CellsAt(nb, at2+1)
 				port.CellsDrop(one, 0)
 				port.CellsAppend(one, nb, at2+2, cnt2)
-				projloop.PjBandsPut(plain, port.CellsAt(nb, at2), one)
+				projloop.PjBandsPut(port.NewCells(), plain, port.CellsAt(nb, at2), one)
 				at2 += 2 + cnt2
 			}
 			steps += 1
@@ -375,7 +375,7 @@ func TestAnAppendedTableIsTheTablePutIn(t *testing.T) {
 			var sc int32 = 1
 			for box < nbx {
 				projloop.PjXtRows(tbands, ix, rl, box, a)
-				projloop.PjRowsFor(plain, box, b)
+				projloop.PjRowsFor(port.NewCells(), plain, box, b)
 				if plSame(a, b) == 0 {
 					same = 0
 				}
@@ -395,7 +395,7 @@ func TestAnAppendedTableIsTheTablePutIn(t *testing.T) {
 			scanok += sc
 			step += 1
 		}
-		projloop.PjXtClose(tbands, ix, rl, nbx)
+		projloop.PjXtClose(port.NewCells(), tbands, ix, rl, nbx)
 		if plSame(tbands, plain) == 1 {
 			closed += 1
 		}
@@ -404,7 +404,7 @@ func TestAnAppendedTableIsTheTablePutIn(t *testing.T) {
 		port.CellsPush(nb, 1)
 		port.CellsPush(nb, 6)
 		row(nb, 2, 0, 10)
-		textpass.TpBandIndexSorted(tbands, nbx, ix, rl)
+		textpass.TpBandIndexSorted(port.NewCells(), tbands, nbx, ix, rl)
 		port.CellsDrop(a, 0)
 		port.CellsAppend(a, tbands, 0, port.CellsLen(tbands))
 		if (projloop.PjXtPutNb(tbands, nb, rowsof, nbx, ix, rl) == 0) && (plSame(a, tbands) == 1) {

@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"nome/nome"
@@ -189,7 +190,100 @@ func main() {
 		}
 	}
 	fmt.Printf("  bglazy: %d of %d\n", pass, total)
-	if pass != total || total == 0 {
+	bad := pass != total || total == 0
+	if !boxOrder(cases, filter, m) {
+		bad = true
+	}
+	if bad {
 		os.Exit(1)
 	}
+}
+
+// renderOrdered renders a case with the box-order probe in `mode`
+// (kin/scripts/bglazy_order.go), plain or PDF/UA, and answers the PDF and how
+// many boxes the probe renumbered.
+func renderOrdered(k kase, doc string, ua bool, mode string, m nome.Medium) (out []byte, moved int, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v", r)
+		}
+		nome.BoxOrder = ""
+	}()
+	cfg := config(k)
+	if ua {
+		cfg = cfg.Setting("pdf-ua", "yes")
+	}
+	nome.BoxOrder, nome.BoxOrderMoved = mode, 0
+	eng, err := nome.New(cfg)
+	if err != nil {
+		return nil, 0, err
+	}
+	out, err = eng.Render(doc, m)
+	return out, nome.BoxOrderMoved, err
+}
+
+// boxOrder (D1667, BG2b-2): BOX NUMBERS CARRY NO ORDER. Every case, plain and
+// PDF/UA, rendered with every expanded host's descendant boxes moved to the
+// end of the box arena (BG2b's box mark) must be the reference's bytes; and
+// the tracked inputs NOME_BGLAZY_SAMPLE lists (a sample of the inventory, no
+// shadow trees needed) rendered with three random subtrees' boxes moved to
+// the end, and with every box given a random new number, must be too.
+func boxOrder(cases []kase, filter string, m nome.Medium) bool {
+	ok, total, reached := 0, 0, 0
+	check := func(name string, k kase, doc string, ua bool, mode string) {
+		total++
+		a, _, err1 := renderOrdered(k, doc, ua, "", m)
+		b, moved, err2 := renderOrdered(k, doc, ua, mode, m)
+		tag := name + " [" + mode + "]"
+		if ua {
+			tag += " (pdf-ua)"
+		}
+		switch {
+		case err1 != nil && err2 != nil && err1.Error() == err2.Error():
+			ok++ // refused alike
+		case err1 != nil || err2 != nil:
+			fmt.Printf("  FAIL box order %s: %v / %v\n", tag, err1, err2)
+		case !bytes.Equal(a, b):
+			fmt.Printf("  FAIL box order %s: renumbering %d boxes changed the PDF (%d / %d bytes)\n",
+				tag, moved, len(a), len(b))
+		default:
+			ok++
+			if moved > 0 {
+				reached++
+			}
+		}
+	}
+	for _, k := range cases {
+		if filter != "" && !strings.Contains(k.name, filter) {
+			continue
+		}
+		for _, ua := range []bool{false, true} {
+			doc := k.doc
+			if ua {
+				doc = `<html lang="en"><title>T</title>` + doc
+			}
+			check(k.name, k, doc, ua, "hosts")
+		}
+	}
+	if list := os.Getenv("NOME_BGLAZY_SAMPLE"); list != "" && filter == "" {
+		raw, err := os.ReadFile(list)
+		if err != nil {
+			fmt.Printf("  FAIL box order: %v\n", err)
+			return false
+		}
+		for i, path := range strings.Fields(string(raw)) {
+			src, err := os.ReadFile(path)
+			if err != nil {
+				fmt.Printf("  FAIL box order %s: %v\n", path, err)
+				total++
+				continue
+			}
+			seed := strconv.Itoa(i + 1)
+			check(path, kase{name: path}, string(src), false, "subtree:"+seed)
+			check(path, kase{name: path}, string(src), false, "shuffle:"+seed)
+		}
+	}
+	fmt.Printf("  bglazy box order: %d of %d renders unchanged by renumbering (%d renumbered a box)\n",
+		ok, total, reached)
+	return ok == total && reached > 0
 }

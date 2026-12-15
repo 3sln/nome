@@ -1056,8 +1056,19 @@ internal static class Paint {
         Port.CellsDrop(@out, 0);
         if (PaCount(boxes) > 0) {
             Port.Cells ix = Port.NewCells();
+            int root = 0;
+            int r = 0;
+            // D1667: the root is the box ranked first, whatever its number.
+            if (Port.CellsLen(ranks) == PaCount(boxes)) {
+                while (r < Port.CellsLen(ranks)) {
+                    if (Port.CellsAt(ranks, r) == 0) {
+                        root = r;
+                    }
+                    r += 1;
+                }
+            }
             PaIndexRanked(boxes, ranks, ix);
-            PaUnit(boxes, ix, ranks, 0, 0, @out);
+            PaUnit(boxes, ix, ranks, root, 0, @out);
         }
         return 0;
     }

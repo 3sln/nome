@@ -73,6 +73,8 @@ pub(crate) fn bi_fixture(mut boxes: &mut crate::port::Cells, mut kids: &mut crat
         crate::port::cells_push(boxes, first);
         crate::port::cells_push(boxes, crate::port::cells_len(kids) - first);
         crate::port::cells_push(boxes, -1);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 0);
         i += 1;
     }
     i = 0;
@@ -222,6 +224,8 @@ fn test_the_first_lister_is_the_parent() {
             crate::port::cells_push(boxes, 0);
         }
         crate::port::cells_push(boxes, -1);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 0);
         af_push(facts, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         i += 1;

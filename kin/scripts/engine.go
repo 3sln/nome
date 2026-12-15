@@ -405,12 +405,12 @@ func main() {
 		// (the old last-child walk alone measured 56x), so 8x is the line.
 		kidsOf := func(n int) (*port.Cells, *port.Cells, *port.Cells) {
 			boxes, kids, facts := port.NewCells(), port.NewCells(), port.NewCells()
-			for _, v := range []int32{-1, 0, 0, 0, 0, int32(n), 0} {
+			for _, v := range []int32{-1, 0, 0, 0, 0, int32(n), 0, 0, 0} {
 				port.CellsPush(boxes, v)
 			}
 			adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0)
 			for i := 1; i <= n; i++ {
-				for _, v := range []int32{-1, 0, 0, 0, 0, 0, 0} {
+				for _, v := range []int32{-1, 0, 0, 0, 0, 0, 0, 0, 0} {
 					port.CellsPush(boxes, v)
 				}
 				port.CellsPush(kids, int32(i))
@@ -542,12 +542,12 @@ func main() {
 		// from the end reads every child); 8x is the line.
 		deepOf := func(n int) (*port.Cells, *port.Cells, *port.Cells) {
 			boxes, kids, tokens := port.NewCells(), port.NewCells(), port.NewCells()
-			for _, v := range []int32{-1, 0, 0, 0, 0, int32(n), -1} {
+			for _, v := range []int32{-1, 0, 0, 0, 0, int32(n), -1, 0, 0} {
 				port.CellsPush(boxes, v)
 			}
 			port.CellsPush(tokens, 0)
 			for i := 1; i <= n; i++ {
-				for _, v := range []int32{-1, 0, 0, 0, 0, 0, -1} {
+				for _, v := range []int32{-1, 0, 0, 0, 0, 0, -1, 0, 0} {
 					port.CellsPush(boxes, v)
 				}
 				port.CellsPush(kids, int32(i))

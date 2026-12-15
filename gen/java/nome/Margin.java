@@ -845,12 +845,14 @@ final class Margin {
         int page = -1;
         int leads = 1;
         int b = 0;
+        // D1667: the first such box in ORDER (ranks).
         while ((b < nb) && (page < 0)) {
-            int e = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int rb = Boxtree.bxRanked(boxes, b);
+            int e = Boxtree.bxAt(boxes, rb, Boxtree.bfEl());
             if (e >= el) {
-                if (b < Port.cellsLen(state)) {
-                    if (Port.cellsAt(state, b) >= 0) {
-                        page = Port.cellsAt(state, b);
+                if (rb < Port.cellsLen(state)) {
+                    if (Port.cellsAt(state, rb) >= 0) {
+                        page = Port.cellsAt(state, rb);
                     }
                 }
             }
@@ -917,12 +919,14 @@ final class Margin {
             Port.cellsPush(ax, -1);
             i0 += 1;
         }
+        // D1667: `box order` is RANK order: down the ranks, least rank kept.
         b = ns;
         while (b > 0) {
             b -= 1;
-            int e1 = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
-            if ((e1 >= 0) && (Port.cellsAt(state, b) >= 0)) {
-                Port.cellsSet(ax, 1 + e1, b);
+            int rb1 = Boxtree.bxRanked(boxes, b);
+            int e1 = Boxtree.bxAt(boxes, rb1, Boxtree.bfEl());
+            if ((e1 >= 0) && (Port.cellsAt(state, rb1) >= 0)) {
+                Port.cellsSet(ax, 1 + e1, rb1);
             }
         }
         int es = ne - 1;
@@ -930,7 +934,7 @@ final class Margin {
         while (es >= 0) {
             int v = Port.cellsAt(ax, 1 + es);
             if (v >= 0) {
-                if ((first < 0) || (v < first)) {
+                if ((first < 0) || (Boxtree.bxRank(boxes, v) < Boxtree.bxRank(boxes, first))) {
                     first = v;
                 }
             }
@@ -1359,9 +1363,11 @@ final class Margin {
         int nb = Boxtree.bxCount(boxes);
         int eb = -1;
         int b = 0;
+        // D1667: its first box in ORDER (ranks).
         while ((b < nb) && (eb < 0)) {
-            if (Boxtree.bxAt(boxes, b, Boxtree.bfEl()) == el) {
-                eb = b;
+            int rb = Boxtree.bxRanked(boxes, b);
+            if (Boxtree.bxAt(boxes, rb, Boxtree.bfEl()) == el) {
+                eb = rb;
             }
             b += 1;
         }
@@ -2817,7 +2823,10 @@ final class Margin {
         // EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
         int nb = Boxtree.bxCount(boxes);
         int bi = 0;
-        while (bi < nb) {
+        int ri = 0;
+        // D1667: an instance's box is its node's first in ORDER (ranks).
+        while (ri < nb) {
+            bi = Boxtree.bxRanked(boxes, ri);
             int el = Boxtree.bxAt(boxes, bi, Boxtree.bfEl());
             int j = 0;
             while (j < n) {
@@ -2834,7 +2843,7 @@ final class Margin {
                 }
                 j += 1;
             }
-            bi += 1;
+            ri += 1;
         }
         // THE FIXED DIMENSIONS FIRST: a side box's width is its margin's,
         // known before any text is broken.

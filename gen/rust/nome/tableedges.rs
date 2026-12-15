@@ -72,18 +72,26 @@ pub fn te_style(rank: i32) -> i32 {
     return 9;
 }
 pub fn te_grid_index(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // D1667: each grid's objects in SOURCE order, which is rank order:
+    // the keys are listed by rank and the members turned back into boxes.
     let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let n: i32 = bx_count(boxes);
-    let mut b: i32 = 0;
-    while b < n {
+    let mut r: i32 = 0;
+    while r < n {
+        let b: i32 = bx_ranked(boxes, r);
         let mut grid: i32 = -1;
         if td_base(model, b) >= 0 {
             grid = td_at(model, b, td_grid());
         }
         crate::port::cells_push(keys, grid);
-        b += 1;
+        r += 1;
     }
     ti_index(keys, n, out);
+    r = n + 2;
+    while r < crate::port::cells_len(out) {
+        crate::port::cells_set(out, r, bx_ranked(boxes, crate::port::cells_at(out, r)));
+        r += 1;
+    }
     return 0;
 }
 pub fn te_object_list(ix: &mut crate::port::Cells, grid: i32, mut out: &mut crate::port::Cells) -> i32 {
@@ -98,14 +106,15 @@ pub fn te_object_list(ix: &mut crate::port::Cells, grid: i32, mut out: &mut crat
 }
 pub fn te_objects(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, mut out: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
-    let mut b: i32 = 0;
-    while b < n {
+    let mut r: i32 = 0;
+    while r < n {
+        let b: i32 = bx_ranked(boxes, r);
         if td_base(model, b) >= 0 {
             if td_at(model, b, td_grid()) == grid {
                 crate::port::cells_push(out, b);
             }
         }
-        b += 1;
+        r += 1;
     }
     return crate::port::cells_len(out);
 }
@@ -369,11 +378,11 @@ pub(crate) fn te_none(axis: i32, r: i32, c: i32, mut out: &mut crate::port::Cell
     crate::port::cells_push(out, 0);
     return 0;
 }
-pub(crate) fn te_insert(mut list: &mut crate::port::Cells, b: i32) -> i32 {
-    // `b` into ascending `list`, once.
+pub(crate) fn te_insert(boxes: &mut crate::port::Cells, mut list: &mut crate::port::Cells, b: i32) -> i32 {
+    // `b` into `list`, ascending in source order (ranks, D1667), once.
     let n: i32 = crate::port::cells_len(list);
     let mut i: i32 = 0;
-    while (i < n) && (crate::port::cells_at(list, i) < b) {
+    while (i < n) && (bx_rank(boxes, crate::port::cells_at(list, i)) < bx_rank(boxes, b)) {
         i += 1;
     }
     if i < n {
@@ -427,7 +436,7 @@ pub(crate) fn te_collapsed_edge(boxes: &mut crate::port::Cells, ix: &mut crate::
         let mut at: i32 = ti_lo(ix, key);
         let end: i32 = ti_hi(ix, key);
         while at < end {
-            te_insert(run, crate::port::cells_at(ix, at));
+            te_insert(boxes, run, crate::port::cells_at(ix, at));
             at += 1;
         }
         k += 1;

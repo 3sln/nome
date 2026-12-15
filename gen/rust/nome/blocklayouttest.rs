@@ -43,6 +43,8 @@ pub(crate) fn push_box(mut boxes: &mut crate::port::Cells, mut facts: &mut crate
     crate::port::cells_push(boxes, first);
     crate::port::cells_push(boxes, count);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     af_push(facts, flow, 1, bfc, top_edge, bottom_edge, height_auto, height_zero, 1, 0, 0, root, clear);
     bm_push(model, ms, me, 0, 0, ebs, ebe, eis, eie, block_size, sz_auto());
     return 0;
@@ -55,6 +57,8 @@ pub(crate) fn push_box_inline(mut boxes: &mut crate::port::Cells, mut facts: &mu
     crate::port::cells_push(boxes, first);
     crate::port::cells_push(boxes, count);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     let mut auto: i32 = 0;
     if bsize == lu_none() {
         auto = 1;
@@ -71,6 +75,8 @@ pub(crate) fn push_box_bounded(mut boxes: &mut crate::port::Cells, mut facts: &m
     crate::port::cells_push(boxes, first);
     crate::port::cells_push(boxes, count);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     let mut auto: i32 = 0;
     if bsize == lu_none() {
         auto = 1;
@@ -1754,6 +1760,8 @@ pub(crate) fn push_float(mut boxes: &mut crate::port::Cells, mut facts: &mut cra
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     af_push(facts, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, clear);
     bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, bsize, isize);
     bm_set_float(model, me, side);
@@ -1951,6 +1959,8 @@ pub(crate) fn push_inline_float(mut boxes: &mut crate::port::Cells, mut facts: &
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     af_push(facts, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0);
     bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, bsize, isize);
     bm_set_float(model, me, 1);
@@ -1966,6 +1976,8 @@ pub(crate) fn anchored_para(mut boxes: &mut crate::port::Cells, mut kids: &mut c
     crate::port::cells_push(boxes, 2);
     crate::port::cells_push(boxes, 1);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     af_push(facts, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
     bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, lu_none(), sz_auto());
     push_inline_float(boxes, facts, model, 4800, ha, la, ba);

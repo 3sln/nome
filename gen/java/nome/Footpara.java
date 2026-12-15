@@ -129,6 +129,7 @@ final class Footpara {
         Port.Cells ns = Port.newCells();
         Port.Cells totals = Port.newCells();
         int i = 0;
+        int rk = 0;
         fpCopy(oldstate, nextstate);
         fpCopy(cursor, totals);
         while (i < Port.cellsLen(cursor)) {
@@ -161,8 +162,10 @@ final class Footpara {
             Port.cellsSet(bs, box, state);
             i += 1;
         }
-        i = Boxtree.bxCount(boxes) - 1;
-        while (i >= 0) {
+        // D1667: down the RANKS, a box's children before it.
+        rk = Boxtree.bxCount(boxes) - 1;
+        while (rk >= 0) {
+            i = Boxtree.bxRanked(boxes, rk);
             int el = Boxtree.bxAt(boxes, i, Boxtree.bfEl());
             if ((el >= 0) && (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText())) {
                 if (Port.cellsAt(nextcursor, el) >= Port.cellsAt(totals, el)) {
@@ -214,7 +217,7 @@ final class Footpara {
                     }
                 }
             }
-            i -= 1;
+            rk -= 1;
         }
         i = 0;
         while (i < Port.cellsLen(ns)) {
@@ -248,6 +251,7 @@ final class Footpara {
     public static int fpAnchors(Port.Cells records, int from, int want, Port.Cells boxes, Port.Cells nodes, Port.Cells texts, Port.Cells placed, Port.Cells cursor, Port.Cells nextcursor, int page, Port.Cells out) {
         Port.Cells seen = Port.newCells();
         int i = 0;
+        int ri = 0;
         while (i < Port.cellsLen(cursor)) {
             Port.cellsPush(seen, 0);
             i += 1;
@@ -263,7 +267,8 @@ final class Footpara {
             i += 1;
         }
         i = 0;
-        while (i < Boxtree.bxCount(boxes)) {
+        while (ri < Boxtree.bxCount(boxes)) {
+            i = Boxtree.bxRanked(boxes, ri);
             int el = Boxtree.bxAt(boxes, i, Boxtree.bfEl());
             if ((el >= 0) && (el < Port.cellsLen(cursor))) {
                 if (Port.cellsAt(nextcursor, el) > Port.cellsAt(cursor, el)) {
@@ -291,7 +296,7 @@ final class Footpara {
                     }
                 }
             }
-            i += 1;
+            ri += 1;
         }
         return 0;
     }
@@ -537,9 +542,11 @@ final class Footpara {
                 if ((b >= 0) && (b < Boxtree.bxCount(boxes))) {
                     int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
                     int k = 0;
+                    // D1667: the first such box in order (ranks).
                     while (k < Boxtree.bxCount(sourceboxes)) {
-                        if ((el >= 0) && (Boxtree.bxAt(sourceboxes, k, Boxtree.bfEl()) == el)) {
-                            owner = k;
+                        int sk = Boxtree.bxRanked(sourceboxes, k);
+                        if ((el >= 0) && (Boxtree.bxAt(sourceboxes, sk, Boxtree.bfEl()) == el)) {
+                            owner = sk;
                             k = Boxtree.bxCount(sourceboxes);
                         }
                         k += 1;

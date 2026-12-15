@@ -746,6 +746,7 @@ internal static class Tablelayout {
         return 0;
     }
     public static int TlWidths(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, int rootbox, int avail, int dir, Port.Cells model) {
+        int rk = 0;
         int n = Boxtree.BxCount(boxes);
         Port.Cells widths = Port.NewCells();
         Port.Cells availables = Port.NewCells();
@@ -763,7 +764,8 @@ internal static class Tablelayout {
         Blocklayout.BlContentInlineCache(model, boxes, kids, rootbox, avail, dir, widths, availables);
         Tableedges.TeGridIndex(boxes, model, members);
         b = 0;
-        while (b < n) {
+        while (rk < n) {
+            b = Boxtree.BxRanked(boxes, rk);
             if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTable()) {
                 int wrap = Tabledata.TdAt(model, b, Tabledata.TdWrapper());
                 int cb = Port.CellsAt(widths, b);
@@ -784,7 +786,7 @@ internal static class Tablelayout {
                 Blocklayout.BlContentInlineCache(model, boxes, kids, changedRoot, incoming, dir, widths, availables);
                 TlSettleCells(model, boxes, kids, widths, b, dir);
             }
-            b += 1;
+            rk += 1;
         }
         return changed;
     }

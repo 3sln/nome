@@ -79,13 +79,15 @@ final class Namedpage {
         // box tree needs no field this module would be the only reader of.
         int n = Boxtree.bxCount(boxes);
         int i = 0;
+        int ri = 0;
         Port.cellsDrop(out, 0);
         while (i < n) {
             Port.cellsPush(out, -1);
             i += 1;
         }
         i = 0;
-        while (i < n) {
+        while (ri < n) {
+            i = Boxtree.bxRanked(boxes, ri);
             if (npFrom(pages, i) != npAuto()) {
                 Port.cellsSet(out, i, i);
             }
@@ -107,7 +109,7 @@ final class Namedpage {
                 }
                 k += 1;
             }
-            i += 1;
+            ri += 1;
         }
         return n;
     }
@@ -237,7 +239,9 @@ final class Namedpage {
         // §8.1: `the first printed page's type is the start page value of
         // the root`. Which is a sentence about the root and not about the
         // first page, and is why it is here rather than in the page loop.
-        return npStart(boxes, kids, pages, out, 0);
+        // D1667: the root is the box ranked first.
+        int root = Boxtree.bxRanked(boxes, 0);
+        return npStart(boxes, kids, pages, out, root);
     }
     public static int probe(byte[] b, Port.Cells boxes, Port.Cells kids, Port.Cells pages, Port.Cells out) {
         // Through the identity gate: one tree of five boxes, named with
@@ -263,6 +267,8 @@ final class Namedpage {
         Port.cellsPush(boxes, 0);
         Port.cellsPush(boxes, 2);
         Port.cellsPush(boxes, -1);
+        Port.cellsPush(boxes, 0);
+        Port.cellsPush(boxes, 0);
         Port.cellsPush(boxes, -1);
         Port.cellsPush(boxes, 0);
         Port.cellsPush(boxes, 0);
@@ -270,6 +276,8 @@ final class Namedpage {
         Port.cellsPush(boxes, 2);
         Port.cellsPush(boxes, 2);
         Port.cellsPush(boxes, -1);
+        Port.cellsPush(boxes, 0);
+        Port.cellsPush(boxes, 0);
         int i = 0;
         while (i < 3) {
             Port.cellsPush(boxes, -1);
@@ -279,6 +287,8 @@ final class Namedpage {
             Port.cellsPush(boxes, 0);
             Port.cellsPush(boxes, 0);
             Port.cellsPush(boxes, -1);
+            Port.cellsPush(boxes, 0);
+            Port.cellsPush(boxes, 0);
             i += 1;
         }
         Port.cellsPush(pages, 1);

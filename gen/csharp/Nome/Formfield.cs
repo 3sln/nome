@@ -587,6 +587,7 @@ internal static class Formfield {
         Port.Cells forms = Port.NewCells();
         int p = 0;
         int b = 0;
+        int rk = 0;
         Port.CellsFill(first, nb, -1);
         Port.CellsFill(seen, Dom.NodeCount(nodes), 0);
         while (p < Round.RdFpCount(placed)) {
@@ -598,7 +599,8 @@ internal static class Formfield {
             }
             p += 1;
         }
-        while (b < nb) {
+        while (rk < nb) {
+            b = Boxtree.BxRanked(boxes, rk);
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             if (el >= 0) {
                 if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
@@ -642,7 +644,7 @@ internal static class Formfield {
                     }
                 }
             }
-            b += 1;
+            rk += 1;
         }
         int nw = Port.CellsLen(ws) / Acroform.AfWidgetStride();
         if (nw == 0) {
@@ -715,13 +717,15 @@ internal static class Formfield {
         // element whose subtree it is in, or -1 -- so emission can tell a
         // control's value glyphs from the page around it. Answers how many
         // boxes belong to a control.
+        int rk = 0;
         int nb = Boxtree.BxCount(boxes);
         Port.Cells stack = Port.NewCells();
         int b = 0;
         int count = 0;
         Port.CellsDrop(member, 0);
         Port.CellsFill(member, nb, -1);
-        while (b < nb) {
+        while (rk < nb) {
+            b = Boxtree.BxRanked(boxes, rk);
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             if ((Port.CellsAt(member, b) < 0) && (FdKind(nodes, attrs, text, el) > 0)) {
                 Port.CellsPush(stack, b);
@@ -740,7 +744,7 @@ internal static class Formfield {
                     }
                 }
             }
-            b += 1;
+            rk += 1;
         }
         return count;
     }

@@ -1028,21 +1028,24 @@ internal static class Textpass {
             return -1;
         }
         int a = Dom.NodeAt(nodes, ps, Dom.NfFirst());
-        int k = box - 1;
+        int k = Boxtree.BxRank(boxes, box) - 1;
         if (a < 0) {
             return -1;
         }
+        // D1667: the nearest in document order, by rank.
         while (k >= 0) {
-            if (Boxtree.BxAt(boxes, k, Boxtree.BfEl()) == a) {
-                return k;
+            int rk = Boxtree.BxRanked(boxes, k);
+            if (Boxtree.BxAt(boxes, rk, Boxtree.BfEl()) == a) {
+                return rk;
             }
             k -= 1;
         }
         // A twin in a pseudo-element's content is boxed after it.
-        k = box + 1;
+        k = Boxtree.BxRank(boxes, box) + 1;
         while (k < Boxtree.BxCount(boxes)) {
-            if (Boxtree.BxAt(boxes, k, Boxtree.BfEl()) == a) {
-                return k;
+            int rk2 = Boxtree.BxRanked(boxes, k);
+            if (Boxtree.BxAt(boxes, rk2, Boxtree.BfEl()) == a) {
+                return rk2;
             }
             k += 1;
         }
@@ -4950,9 +4953,10 @@ internal static class Textpass {
             i += 1;
         }
         i = n - 1;
+        // D1667: roots taken from the last RANK down, as the walk goes.
         while (i >= 0) {
-            if (Port.CellsAt(seen, i) == 0) {
-                Port.CellsPush(stack, i);
+            if (Port.CellsAt(seen, Boxtree.BxRanked(boxes, i)) == 0) {
+                Port.CellsPush(stack, Boxtree.BxRanked(boxes, i));
                 while (Port.CellsLen(stack) > 0) {
                     int at = Port.CellsLen(stack) - 1;
                     int box = Port.CellsAt(stack, at);
@@ -5036,7 +5040,7 @@ internal static class Textpass {
             }
             while (k < Boxtree.BxAt(boxes, p, Boxtree.BfCount())) {
                 int c = Boxtree.BxKid(boxes, kids, p, k);
-                if ((c >= 0) && (c < p)) {
+                if ((c >= 0) && (Boxtree.BxRank(boxes, c) < Boxtree.BxRank(boxes, p))) {
                     if (TpHoldsAtomic(boxes, kids, c) == 1) {
                         return 1;
                     }
@@ -5344,7 +5348,7 @@ internal static class Textpass {
         int cur = start;
         Port.CellsDrop(lifted, 0);
         while (cur >= 0) {
-            int pb = cur;
+            int pb = Boxtree.BxRanked(boxes, cur);
             int takes = 1;
             if (Port.CellsLen(order) == n) {
                 pb = Port.CellsAt(order, (n - 1) - cur);
@@ -5738,6 +5742,10 @@ internal static class Textpass {
         cursor = b;
         while (cursor >= -1) {
             b = cursor;
+            // D1667: the cursor is a RANK, the walk's order whatever the boxes' numbers.
+            if (cursor >= 0) {
+                b = Boxtree.BxRanked(boxes, cursor);
+            }
             if ((cursor >= 0) && (Port.CellsLen(boxOrder) == n)) {
                 b = Port.CellsAt(boxOrder, (n - 1) - cursor);
             }
@@ -5820,7 +5828,7 @@ internal static class Textpass {
         // them (PP4).
         return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, changes, kept, lmpost, lbpost, 1, 0);
     }
-    public static int TpBandIndexSorted(Port.Cells bands, int n, Port.Cells ix, Port.Cells rowlist) {
+    public static int TpBandIndexSorted(Port.Cells boxes, Port.Cells bands, int n, Port.Cells ix, Port.Cells rowlist) {
         // BA10c' (D1471): `tc-band-index` for rows already in paragraph
         // order, each naming a box 0..n-1, as the rounds' bands are: a
         // box's rows are one run, so the list is the rows themselves. -1,
@@ -5830,7 +5838,8 @@ internal static class Textpass {
         int last = -1;
         while (i < nr) {
             int pa = Round.RdBandsAt(bands, i, Round.RdBandsPara());
-            if ((pa < last) || (pa >= n)) {
+            // D1667: paragraph order is RANK order.
+            if ((Boxtree.BxRank(boxes, pa) < Boxtree.BxRank(boxes, last)) || (pa >= n)) {
                 return -1;
             }
             last = pa;
@@ -5928,7 +5937,7 @@ internal static class Textpass {
         // answer for these bands (ST33, D1665, `pj-ix-replace`).
         if (ixready == 0) {
             if (Port.CellsLen(only) > 0) {
-                if (TpBandIndexSorted(bands, n, bix, blist) < 0) {
+                if (TpBandIndexSorted(boxes, bands, n, bix, blist) < 0) {
                     TcBandIndex(bands, n, bix, blist);
                 }
             } else {
@@ -5957,7 +5966,7 @@ internal static class Textpass {
             while (si < Port.CellsLen(order)) {
                 int sv = Port.CellsAt(order, si);
                 int sj = si - 1;
-                while ((sj >= 0) && (Port.CellsAt(order, sj) < sv)) {
+                while ((sj >= 0) && (Boxtree.BxRank(boxes, Port.CellsAt(order, sj)) < Boxtree.BxRank(boxes, sv))) {
                     Port.CellsSet(order, sj + 1, Port.CellsAt(order, sj));
                     sj -= 1;
                 }
@@ -5967,7 +5976,7 @@ internal static class Textpass {
             total = Port.CellsLen(order);
         }
         while (step < total) {
-            b = (n - 1) - step;
+            b = Boxtree.BxRanked(boxes, (n - 1) - step);
             if (Port.CellsLen(only) > 0) {
                 b = Port.CellsAt(order, step);
             }
@@ -6050,7 +6059,7 @@ internal static class Textpass {
         }
         i = n - 1;
         while (i >= 0) {
-            int b = i;
+            int b = Boxtree.BxRanked(boxes, i);
             if (Port.CellsLen(order) == n) {
                 b = Port.CellsAt(order, (n - 1) - i);
             }

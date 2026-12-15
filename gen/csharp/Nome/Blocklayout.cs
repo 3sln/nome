@@ -15188,7 +15188,10 @@ internal static class Blocklayout {
         Port.Cells isolated = Port.NewCells();
         int n = Boxtree.BxCount(boxes);
         int box = 0;
-        while (box < n) {
+        int rbx = 0;
+        // D1667: the page floats in document order (ranks).
+        while (rbx < n) {
+            box = Boxtree.BxRanked(boxes, rbx);
             if (BlPfStyleAt(brk, @base, box, 0) == (kind + 1)) {
                 int saved = BlTokenAt(tokens, box);
                 int side = Port.CellsAt(anchors, box) - 1;
@@ -15252,7 +15255,7 @@ internal static class Blocklayout {
                     Port.CellsDrop(res, 0);
                 }
             }
-            box += 1;
+            rbx += 1;
         }
         if ((Port.CellsLen(owners) + Port.CellsLen(waits)) > 0) {
             Port.CellsPush(reservations, room);
@@ -16571,6 +16574,8 @@ internal static class Blocklayout {
         Port.CellsPush(boxes, first);
         Port.CellsPush(boxes, count);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         return 0;
     }
     public static int Probe(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells cands, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights) {

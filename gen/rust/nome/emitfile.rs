@@ -288,12 +288,15 @@ pub(crate) fn ef_text_hash(text: &mut crate::port::Cells, at: i32, n: i32) -> i3
 pub fn ef_anchor_index(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut ids: &mut crate::port::Cells) -> i32 {
     let slots: i32 = (bx_count(boxes) * 2) + 1;
     let mut i: i32 = 0;
+    let mut ri: i32 = 0;
+    // D1667: in document order (ranks): the first id wins.
     while i < slots {
         crate::port::cells_push(ids, -1);
         i += 1;
     }
     i = 0;
-    while i < bx_count(boxes) {
+    while ri < bx_count(boxes) {
+        i = bx_ranked(boxes, ri);
         let el: i32 = bx_at(boxes, i, bf_el());
         if el >= 0 {
             if node_at(nodes, el, nf_kind()) == nk_element() {
@@ -324,7 +327,7 @@ pub fn ef_anchor_index(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
                 }
             }
         }
-        i += 1;
+        ri += 1;
     }
     return 0;
 }
@@ -817,12 +820,15 @@ pub fn ef_bookmarks(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let values: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
+    let mut rb: i32 = 0;
+    // D1667: the bookmarks in document order (ranks).
     while b < node_count(nodes) {
         crate::port::cells_push(seen, 0);
         b += 1;
     }
     b = 0;
-    while b < bx_count(boxes) {
+    while rb < bx_count(boxes) {
+        b = bx_ranked(boxes, rb);
         let el: i32 = bx_at(boxes, b, bf_el());
         if el >= 0 {
             if (crate::port::cells_at(seen, el) == 0) && (node_at(nodes, el, nf_kind()) == nk_element()) {
@@ -845,7 +851,7 @@ pub fn ef_bookmarks(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                 }
             }
         }
-        b += 1;
+        rb += 1;
     }
     return 0;
 }

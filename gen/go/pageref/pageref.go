@@ -67,10 +67,12 @@ func XpBeginIndexed(nodes *port.Cells, text *port.Cells, boxes *port.Cells, xsav
 		return 0
 	}
 	port.CellsFill(first, n, -1)
+	// D1667: an element's first box in ORDER: down the ranks.
 	for b >= 0 {
-		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var rb int32 = boxtree.BxRanked(boxes, b)
+		var el int32 = boxtree.BxAt(boxes, rb, boxtree.BfEl())
 		if el >= 0 {
-			port.CellsSet(first, el, b)
+			port.CellsSet(first, el, rb)
 		}
 		b -= 1
 	}
@@ -435,18 +437,21 @@ func XpPageIndex(boxes *port.Cells, state *port.Cells, anchors *port.Cells, n in
 	if b > int32(len(stateV)) {
 		b = int32(len(stateV))
 	}
+	// D1667: `box order` is RANK order: down the ranks, and the least
+	// rank kept.
 	for b > 0 {
 		b -= 1
-		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
-		if (el >= 0) && (stateV[b] >= 0) {
-			port.CellsSet(index, el, b)
+		var rb int32 = boxtree.BxRanked(boxes, b)
+		var el int32 = boxtree.BxAt(boxes, rb, boxtree.BfEl())
+		if (el >= 0) && (stateV[rb] >= 0) {
+			port.CellsSet(index, el, rb)
 		}
 		visited += 1
 	}
 	for e >= 0 {
 		var box int32 = port.CellsAt(index, e)
 		if box >= 0 {
-			if (first < 0) || (box < first) {
+			if (first < 0) || (boxtree.BxRank(boxes, box) < boxtree.BxRank(boxes, first)) {
 				first = box
 			}
 		}

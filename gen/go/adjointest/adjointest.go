@@ -80,6 +80,8 @@ func buildTree(boxes *port.Cells, kids *port.Cells, n int32) int32 {
 		}
 		port.CellsPush(boxes, count)
 		port.CellsPush(boxes, -1)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
 		j += 1
 	}
 	return 0

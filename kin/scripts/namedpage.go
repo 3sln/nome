@@ -171,6 +171,8 @@ func build(c caseRow) (*port.Cells, *port.Cells, *port.Cells, []byte) {
 		port.CellsPush(boxes, first[i])         // bf-first
 		port.CellsPush(boxes, int32(len(children[i]))) // bf-count
 		port.CellsPush(boxes, -1)               // bf-split
+		port.CellsPush(boxes, 0)                // bf-rank (D1667)
+		port.CellsPush(boxes, 0)                // bf-order
 	}
 	for i, b := range c.boxes {
 		port.CellsPush(pages, b.applies)

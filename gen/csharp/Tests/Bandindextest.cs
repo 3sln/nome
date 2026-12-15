@@ -71,6 +71,8 @@ public static class Bandindextest {
             Port.CellsPush(boxes, first);
             Port.CellsPush(boxes, Port.CellsLen(kids) - first);
             Port.CellsPush(boxes, -1);
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, 0);
             i += 1;
         }
         i = 0;
@@ -220,6 +222,8 @@ public static class Bandindextest {
                 Port.CellsPush(boxes, 0);
             }
             Port.CellsPush(boxes, -1);
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, 0);
             Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
             Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
             i += 1;

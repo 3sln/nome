@@ -13,7 +13,7 @@
                               nf-span nf-attrs nk-element nk-text attr-at af-name
                               af-name-span af-value af-value-span af-next first-child nf-last nf-prev nf-next nf-shadow]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bx-marker
-                                  bx-generated-el]]
+                                  bx-generated-el bx-rank bx-ranked]]
             [nome.roles :refer [ro-of ro-named ro-span ro-document ro-li ro-lbl ro-lbody ro-l ro-name ro-div ro-form ro-figure ro-th ro-td ro-link ro-table ro-tr ro-thead ro-tbody ro-tfoot ro-formula ro-annot ro-h ro-caption ro-toc ro-toci ro-note ro-ruby ro-rb ro-wp ro-warichu]]
             [nome.kwtable :refer [kw-space]]
             [nome.flat :refer [fl-has-shadow fl-walk]]
@@ -943,8 +943,11 @@
     (while (< i (+ (* nn (st-stride)) nb))
       (do (cells-push tree -1) (set i (+ i 1))))
     (st-set tree (- nn 1) 1 (ro-document))
+    (comment "D1667: from the root, the box ranked first; a Lbl's and an alt")
+    (comment "wrapper's ids follow their box's RANK, so the structure elements")
+    (comment "are numbered in document order whatever the boxes' numbers.")
     (if (> nb 0)
-      (do (cells-push stack 0) (cells-push stack (- nn 1)) (cells-push stack 0)))
+      (do (cells-push stack (bx-ranked boxes 0)) (cells-push stack (- nn 1)) (cells-push stack 0)))
     (while (> (cells-len stack) 0)
       (let [^I32 last (- (cells-len stack) 3)
             ^I32 box (cells-at stack last)
@@ -974,7 +977,7 @@
           (if (== (st-container-whitespace nodes text el (st-at tree owner 1)) 1)
             (set decorative 1)))
         (if (== el (bx-marker))
-          (let [^I32 label (+ (* (node-count nodes) 2) box)
+          (let [^I32 label (+ (* (node-count nodes) 2) (bx-rank boxes box))
                 ^I32 body (st-at tree owner 14)]
             (st-child tree label owner (ro-lbl))
             (if (>= body 0)
@@ -995,7 +998,7 @@
             (if (>= alt-node 0)
               (let [^I32 start (ga-alt-at nodes text alt-node)
                     ^I32 span (ga-alt-span nodes text alt-node)
-                    ^I32 wrapper (+ (+ (* (node-count nodes) 2) nb) box)
+                    ^I32 wrapper (+ (+ (* (node-count nodes) 2) nb) (bx-rank boxes box))
                     ^:mut ^I32 wrapper-role (ro-span)
                     ^:mut ^I32 alt-parent owner]
                 (if (== span 0) (set decorative 1)

@@ -81,6 +81,8 @@ func biFixture(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 		port.CellsPush(boxes, first)
 		port.CellsPush(boxes, port.CellsLen(kids)-first)
 		port.CellsPush(boxes, -1)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
 		i += 1
 	}
 	i = 0
@@ -232,6 +234,8 @@ func TestTheFirstListerIsTheParent(t *testing.T) {
 			port.CellsPush(boxes, 0)
 		}
 		port.CellsPush(boxes, -1)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
 		adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 		blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 		i += 1

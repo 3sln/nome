@@ -3567,13 +3567,16 @@ internal static class Generated {
         // are walked in the order the scan walked them, so a node two chains
         // hold keeps the later owner, as the scan's last match did.
         Port.CellsDrop(@out, 0);
+        // D1667: the boxes in ORDER (ranks).
         int b = 0;
+        int rb = 0;
         int el = 0;
         int n = Dom.NodeCount(nodes);
         Port.Cells listed = Port.NewCells();
         Port.Cells owner = Port.NewCells();
         Port.CellsFill(listed, n, 0);
-        while (b < Boxtree.BxCount(boxes)) {
+        while (rb < Boxtree.BxCount(boxes)) {
+            b = Boxtree.BxRanked(boxes, rb);
             int be = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             if (Paintfill.PfImageWidth(imgs, be) >= 0) {
                 Port.CellsPush(@out, be);
@@ -3581,7 +3584,7 @@ internal static class Generated {
                     Port.CellsSet(listed, be, 1);
                 }
             }
-            b += 1;
+            rb += 1;
         }
         while (el < n) {
             if (Paintfill.PfImageWidth(imgs, el) >= 0) {

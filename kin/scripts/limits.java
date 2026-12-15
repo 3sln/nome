@@ -190,6 +190,8 @@ public class Main {
             Port.cellsPush(boxes, 0);
             Port.cellsPush(boxes, count);
             Port.cellsPush(boxes, -1);
+            Port.cellsPush(boxes, 0);
+            Port.cellsPush(boxes, 0);
             Adjoin.afPush(facts, 1, 1, 0, 0, 0, auto, 0, 1, 0, 0, root, 0);
             Blocklayout.bmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, size,
                 Lu.luNone());

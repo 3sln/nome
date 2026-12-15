@@ -15209,7 +15209,10 @@ pub(crate) fn bl_pf_plan(anchors: &mut crate::port::Cells, brk: &mut crate::port
     let isolated: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let n: i32 = bx_count(boxes);
     let mut r#box: i32 = 0;
-    while r#box < n {
+    let mut rbx: i32 = 0;
+    // D1667: the page floats in document order (ranks).
+    while rbx < n {
+        r#box = bx_ranked(boxes, rbx);
         if bl_pf_style_at(brk, base, r#box, 0) == (kind + 1) {
             let saved: i32 = bl_token_at(tokens, r#box);
             let mut side: i32 = crate::port::cells_at(anchors, r#box) - 1;
@@ -15273,7 +15276,7 @@ pub(crate) fn bl_pf_plan(anchors: &mut crate::port::Cells, brk: &mut crate::port
                 crate::port::cells_drop(res, 0);
             }
         }
-        r#box += 1;
+        rbx += 1;
     }
     if (crate::port::cells_len(owners) + crate::port::cells_len(waits)) > 0 {
         crate::port::cells_push(reservations, room);
@@ -16592,6 +16595,8 @@ pub(crate) fn probe_box(mut boxes: &mut crate::port::Cells, first: i32, count: i
     crate::port::cells_push(boxes, first);
     crate::port::cells_push(boxes, count);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     return 0;
 }
 pub fn probe(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells) -> i32 {

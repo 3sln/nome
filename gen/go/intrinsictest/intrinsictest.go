@@ -75,6 +75,8 @@ func fourBoxes(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 	port.CellsPush(boxes, 3)
 	port.CellsPush(boxes, -1)
 	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, display.OtBlock())
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
@@ -82,6 +84,8 @@ func fourBoxes(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 	port.CellsPush(boxes, 1)
 	port.CellsPush(boxes, -1)
 	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, display.OtBlock())
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
@@ -89,12 +93,16 @@ func fourBoxes(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
 	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, display.OtBlock())
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, display.OtInline())
 	port.CellsPush(boxes, 0)
@@ -102,6 +110,8 @@ func fourBoxes(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0)
 	adjoin.AfPush(facts, flow, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0)
 	adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0)
@@ -267,6 +277,8 @@ func floatRunBoxes(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model
 	port.CellsPush(boxes, 3)
 	port.CellsPush(boxes, -1)
 	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, display.OtBlock())
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
@@ -274,6 +286,8 @@ func floatRunBoxes(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
 	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, display.OtBlock())
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
@@ -281,12 +295,16 @@ func floatRunBoxes(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
 	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, display.OtBlock())
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0)
 	adjoin.AfPush(facts, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0)
 	adjoin.AfPush(facts, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, clear2)
@@ -471,7 +489,7 @@ func TestTheKeptFoldIsTheWholeFold(t *testing.T) {
 	var i int32 = 0
 	var same int32 = 0
 	var rounds int32 = 0
-	// Boxes: el outer inner marker first count split.
+	// Boxes: el outer inner marker first count split rank order.
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, display.OtBlock())
 	port.CellsPush(boxes, 0)
@@ -479,6 +497,8 @@ func TestTheKeptFoldIsTheWholeFold(t *testing.T) {
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, n)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	i = 1
 	for i <= n {
 		port.CellsPush(kids, i)
@@ -489,6 +509,8 @@ func TestTheKeptFoldIsTheWholeFold(t *testing.T) {
 		port.CellsPush(boxes, (n-1)+i)
 		port.CellsPush(boxes, 1)
 		port.CellsPush(boxes, -1)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
 		i += 1
 	}
 	i = 1
@@ -501,6 +523,8 @@ func TestTheKeptFoldIsTheWholeFold(t *testing.T) {
 		port.CellsPush(boxes, 0)
 		port.CellsPush(boxes, 0)
 		port.CellsPush(boxes, -1)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
 		i += 1
 	}
 	// Facts: the root, each paragraph (a float a third of the time, a

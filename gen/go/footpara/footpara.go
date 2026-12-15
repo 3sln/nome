@@ -173,6 +173,7 @@ func FpStates(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, frags *por
 	var ns *port.Cells = port.NewCells()
 	var totals *port.Cells = port.NewCells()
 	var i int32 = 0
+	var rk int32 = 0
 	FpCopy(oldstate, nextstate)
 	FpCopy(cursor, totals)
 	for i < int32(len(cursorV)) {
@@ -205,8 +206,10 @@ func FpStates(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, frags *por
 		port.CellsSet(bs, box, state)
 		i += 1
 	}
-	i = boxtree.BxCount(boxes) - 1
-	for i >= 0 {
+	// D1667: down the RANKS, a box's children before it.
+	rk = boxtree.BxCount(boxes) - 1
+	for rk >= 0 {
+		i = boxtree.BxRanked(boxes, rk)
 		var el int32 = boxtree.BxAt(boxes, i, boxtree.BfEl())
 		if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText()) {
 			if nextcursorV[el] >= port.CellsAt(totals, el) {
@@ -258,7 +261,7 @@ func FpStates(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, frags *por
 				}
 			}
 		}
-		i -= 1
+		rk -= 1
 	}
 	i = 0
 	for i < port.CellsLen(ns) {
@@ -298,6 +301,7 @@ func fpAnchors(records *port.Cells, from int32, want int32, boxes *port.Cells, n
 	nextcursorV := nextcursor.V
 	var seen *port.Cells = port.NewCells()
 	var i int32 = 0
+	var ri int32 = 0
 	for i < int32(len(cursorV)) {
 		port.CellsPush(seen, 0)
 		i += 1
@@ -313,7 +317,8 @@ func fpAnchors(records *port.Cells, from int32, want int32, boxes *port.Cells, n
 		i += 1
 	}
 	i = 0
-	for i < boxtree.BxCount(boxes) {
+	for ri < boxtree.BxCount(boxes) {
+		i = boxtree.BxRanked(boxes, ri)
 		var el int32 = boxtree.BxAt(boxes, i, boxtree.BfEl())
 		if (el >= 0) && (el < int32(len(cursorV))) {
 			if nextcursorV[el] > cursorV[el] {
@@ -341,7 +346,7 @@ func fpAnchors(records *port.Cells, from int32, want int32, boxes *port.Cells, n
 				}
 			}
 		}
-		i += 1
+		ri += 1
 	}
 	return 0
 }
@@ -590,9 +595,11 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 			if (b >= 0) && (b < boxtree.BxCount(boxes)) {
 				var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 				var k int32 = 0
+				// D1667: the first such box in order (ranks).
 				for k < boxtree.BxCount(sourceboxes) {
-					if (el >= 0) && (boxtree.BxAt(sourceboxes, k, boxtree.BfEl()) == el) {
-						owner = k
+					var sk int32 = boxtree.BxRanked(sourceboxes, k)
+					if (el >= 0) && (boxtree.BxAt(sourceboxes, sk, boxtree.BfEl()) == el) {
+						owner = sk
 						k = boxtree.BxCount(sourceboxes)
 					}
 					k += 1

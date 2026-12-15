@@ -756,6 +756,7 @@ pub fn tl_restore_widths(boxes: &mut crate::port::Cells, raw: &mut crate::port::
     return 0;
 }
 pub fn tl_widths(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, rootbox: i32, avail: i32, dir: i32, mut model: &mut crate::port::Cells) -> i32 {
+    let mut rk: i32 = 0;
     let n: i32 = bx_count(boxes);
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let availables: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -773,7 +774,8 @@ pub fn tl_widths(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
     bl_content_inline_cache(model, boxes, kids, rootbox, avail, dir, widths, availables);
     te_grid_index(boxes, model, members);
     b = 0;
-    while b < n {
+    while rk < n {
+        b = bx_ranked(boxes, rk);
         if bx_at(boxes, b, bf_inner()) == it_table() {
             let wrap: i32 = td_at(model, b, td_wrapper());
             let mut cb: i32 = crate::port::cells_at(widths, b);
@@ -794,7 +796,7 @@ pub fn tl_widths(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
             bl_content_inline_cache(model, boxes, kids, changed_root, incoming, dir, widths, availables);
             tl_settle_cells(model, boxes, kids, widths, b, dir);
         }
-        b += 1;
+        rk += 1;
     }
     return changed;
 }

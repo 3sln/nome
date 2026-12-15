@@ -33,6 +33,8 @@ public static class Blocklayouttest {
         Port.CellsPush(boxes, first);
         Port.CellsPush(boxes, count);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Adjoin.AfPush(facts, flow, 1, bfc, topEdge, bottomEdge, heightAuto, heightZero, 1, 0, 0, root, clear);
         Blocklayout.BmPush(model, ms, me, 0, 0, ebs, ebe, eis, eie, blockSize, Sizing.SzAuto());
         return 0;
@@ -45,6 +47,8 @@ public static class Blocklayouttest {
         Port.CellsPush(boxes, first);
         Port.CellsPush(boxes, count);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         int auto = 0;
         if (bsize == Lu.LuNone()) {
             auto = 1;
@@ -61,6 +65,8 @@ public static class Blocklayouttest {
         Port.CellsPush(boxes, first);
         Port.CellsPush(boxes, count);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         int auto = 0;
         if (bsize == Lu.LuNone()) {
             auto = 1;
@@ -1744,6 +1750,8 @@ public static class Blocklayouttest {
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Adjoin.AfPush(facts, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, clear);
         Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, bsize, isize);
         Blocklayout.BmSetFloat(model, me, side);
@@ -1941,6 +1949,8 @@ public static class Blocklayouttest {
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Adjoin.AfPush(facts, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0);
         Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, bsize, isize);
         Blocklayout.BmSetFloat(model, me, 1);
@@ -1956,6 +1966,8 @@ public static class Blocklayouttest {
         Port.CellsPush(boxes, 2);
         Port.CellsPush(boxes, 1);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Adjoin.AfPush(facts, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
         Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Lu.LuNone(), Sizing.SzAuto());
         PushInlineFloat(boxes, facts, model, 4800, ha, la, ba);

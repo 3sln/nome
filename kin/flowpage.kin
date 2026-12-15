@@ -4,7 +4,7 @@
   (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push bytes-drop
                                i64 i32 mul64 shr64]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill cells-append blob-u8]]
-            [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-inner bf-outer bx-wrapper-grid]]
+            [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-inner bf-outer bx-wrapper-grid bx-ranked]]
             [nome.dom :refer [node-at nf-kind nk-element]]
             [nome.display :refer [ot-block it-flow it-flow-root it-flex it-grid it-table it-table-row
                                   it-table-row-group it-table-header-group it-table-footer-group]]
@@ -187,9 +187,10 @@
   (comment "LAST BOX FIRST: a container's items have higher indices, so a")
   (comment "nested grid's edge items are turned on before its own container")
   (comment "asks for its start value.")
-  (let [^I32 n (bx-count boxes) ^:mut ^I32 b (- n 1) ^:mut ^I32 count 0]
-    (while (>= b 0)
-      (do (if (== (fg-item-parent (bx-at boxes b (bf-inner))) 1)
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b (- n 1) ^:mut ^I32 rk (- n 1) ^:mut ^I32 count 0]
+    (while (>= rk 0)
+      (do (set b (bx-ranked boxes rk))
+          (if (== (fg-item-parent (bx-at boxes b (bf-inner))) 1)
             (let [^I32 gend (rd-pr-grid-end boxes kids facts model b)
                   ^I32 fl (rd-pr-flex boxes model b)
                   ^I32 own (np-used used b)
@@ -256,7 +257,7 @@
                           (if (>= lastc 0)
                             (do (cells-set pages (* lastc (np-stride)) (np-end-only))
                                 (set count (+ count 1))))))))))
-          (set b (- b 1))))
+          (set rk (- rk 1))))
     (return count)))
 
 (defn ^:pub ^I32 fg-breaks [^Cells boxes ^Cells kids ^Blob names ^Cells pages

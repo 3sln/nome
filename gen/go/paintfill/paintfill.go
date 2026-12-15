@@ -272,8 +272,10 @@ func PfCanvasPropagate(boxes *port.Cells, nodes *port.Cells, t []byte, rows *por
 	if boxtree.BxCount(boxes) < 2 {
 		return -1
 	}
-	var root int32 = 0
-	var rel int32 = boxtree.BxAt(boxes, 0, boxtree.BfEl())
+	// D1667: the root is the box ranked first, and the body the first
+	// `body` child in document order (ranks), whatever their numbers.
+	var root int32 = boxtree.BxRanked(boxes, 0)
+	var rel int32 = boxtree.BxAt(boxes, root, boxtree.BfEl())
 	var body int32 = -1
 	var b int32 = 1
 	if rel < 0 {
@@ -299,9 +301,10 @@ func PfCanvasPropagate(boxes *port.Cells, nodes *port.Cells, t []byte, rows *por
 		return -1
 	}
 	for (b < boxtree.BxCount(boxes)) && (body < 0) {
-		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var rb int32 = boxtree.BxRanked(boxes, b)
+		var el int32 = boxtree.BxAt(boxes, rb, boxtree.BfEl())
 		if (el >= 0) && ((dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && ((dom.NodeAt(nodes, el, dom.NfParent()) == rel) && (dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagBody()))) {
-			body = b
+			body = rb
 		}
 		b += 1
 	}
@@ -360,7 +363,8 @@ func PfCanvasFixed(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 	if boxtree.BxCount(boxes) < 1 {
 		return 0
 	}
-	var rel int32 = boxtree.BxAt(boxes, 0, boxtree.BfEl())
+	var root int32 = boxtree.BxRanked(boxes, 0)
+	var rel int32 = boxtree.BxAt(boxes, root, boxtree.BfEl())
 	var marked int32 = 0
 	var b int32 = 1
 	var body int32 = -1
@@ -373,7 +377,7 @@ func PfCanvasFixed(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 	if dom.NodeAt(nodes, rel, dom.NfTag()) != tags.TagHtml() {
 		return 0
 	}
-	marked = pfCanvasMark(lattice, 0)
+	marked = pfCanvasMark(lattice, root)
 	if pfNoImage(t, rows, rel) == 0 {
 		return marked
 	}
@@ -384,9 +388,10 @@ func PfCanvasFixed(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 		return marked
 	}
 	for (b < boxtree.BxCount(boxes)) && (body < 0) {
-		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var rb int32 = boxtree.BxRanked(boxes, b)
+		var el int32 = boxtree.BxAt(boxes, rb, boxtree.BfEl())
 		if (el >= 0) && ((dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && ((dom.NodeAt(nodes, el, dom.NfParent()) == rel) && (dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagBody()))) {
-			body = b
+			body = rb
 		}
 		b += 1
 	}
@@ -1195,10 +1200,12 @@ func PfBgPictures(boxes *port.Cells, bgx *port.Cells, bgn *port.Cells, out *port
 	// and which of its value's pictures, for the host to name the
 	// bytes by. Answers how many.
 	port.CellsDrop(out, 0)
+	// D1667: box order is RANK order, whatever the boxes' numbers.
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
 	for b < n {
-		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var rb int32 = boxtree.BxRanked(boxes, b)
+		var el int32 = boxtree.BxAt(boxes, rb, boxtree.BfEl())
 		var cnt int32 = PfLayerCount(bgx, el)
 		if cnt > 0 {
 			var start int32 = bgxV[el*2]
@@ -1215,7 +1222,8 @@ func PfBgPictures(boxes *port.Cells, bgx *port.Cells, bgn *port.Cells, out *port
 	var box int32 = 0
 	if maskStart >= 0 {
 		for box < boxtree.BxCount(boxes) {
-			var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+			var rbox int32 = boxtree.BxRanked(boxes, box)
+			var el int32 = boxtree.BxAt(boxes, rbox, boxtree.BfEl())
 			var at int32 = maskStart + 1 + (el * 2)
 			var j int32 = 0
 			if el >= 0 {
@@ -1481,17 +1489,32 @@ func PfImages(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, 
 	// or every later image would name the wrong stream. Answers how
 	// many boxes it wrote.
 	port.CellsDrop(out, 0)
+	// D1667: the ordinals are taken in box ORDER (ranks) first; the rows
+	// are written a box a row, by number.
 	var n int32 = boxtree.BxCount(boxes)
+	var ids *port.Cells = port.NewCells()
 	var next int32 = 0
 	var b int32 = 0
+	for b < n {
+		port.CellsPush(ids, -1)
+		b += 1
+	}
+	b = 0
+	for b < n {
+		var rb int32 = boxtree.BxRanked(boxes, b)
+		if PfImageWidth(imgs, boxtree.BxAt(boxes, rb, boxtree.BfEl())) >= 0 {
+			port.CellsSet(ids, rb, next)
+			next += 1
+		}
+		b += 1
+	}
+	b = 0
 	for b < n {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var w int32 = PfImageWidth(imgs, el)
 		var ok int32 = 0
 		if w >= 0 {
-			if PfHidden(t, rows, nodes, el) == 1 {
-				next += 1
-			} else {
+			if PfHidden(t, rows, nodes, el) != 1 {
 				ok = 1
 			}
 		}
@@ -1506,8 +1529,7 @@ func PfImages(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, 
 			var nw int32 = PfNatural(imgs, el, 0)
 			var nh int32 = PfNatural(imgs, el, 1)
 			usedlen.UlBgPositionOf(t, rows, sizes, lens, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, usedtext.UsObjectPosition(), 0, pos)
-			port.CellsPush(out, next)
-			next += 1
+			port.CellsPush(out, port.CellsAt(ids, b))
 			port.CellsPush(out, nw)
 			port.CellsPush(out, nh)
 			port.CellsPush(out, PfNatural(imgs, el, 2))
@@ -1539,11 +1561,20 @@ func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.C
 	// their bytes in. `under` is scratch. Answers how many boxes.
 	port.CellsDrop(out, 0)
 	port.CellsDrop(under, 0)
+	// D1667: the boxes are visited in ORDER (ranks): ids, the rows under
+	// and the border records follow it; each box's top row is its own,
+	// by number.
 	var n int32 = boxtree.BxCount(boxes)
 	var next int32 = 0
 	var borderMeta *port.Cells = port.NewCells()
-	var b int32 = 0
-	for b < n {
+	var r int32 = 0
+	for r < (n * dlbuild.BiStride()) {
+		port.CellsPush(out, 0)
+		r += 1
+	}
+	r = 0
+	for r < n {
+		var b int32 = boxtree.BxRanked(boxes, r)
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var cnt int32 = PfLayerCount(bgx, el)
 		var borderRow int32 = -1
@@ -1555,12 +1586,7 @@ func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.C
 			}
 		}
 		if cnt == 0 {
-			var c int32 = 1
-			port.CellsPush(out, -1)
-			for c < dlbuild.BiStride() {
-				port.CellsPush(out, 0)
-				c += 1
-			}
+			port.CellsSet(out, b*dlbuild.BiStride(), -1)
 		} else {
 			var start int32 = bgxV[el*2]
 			var j int32 = 0
@@ -1621,7 +1647,7 @@ func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.C
 					var from int32 = u * dlbuild.BiStride()
 					var c2 int32 = 0
 					for c2 < dlbuild.BiStride() {
-						port.CellsPush(out, port.CellsAt(under, from+c2))
+						port.CellsSet(out, (b*dlbuild.BiStride())+c2, port.CellsAt(under, from+c2))
 						c2 += 1
 					}
 					port.CellsDrop(under, from)
@@ -1649,7 +1675,7 @@ func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.C
 			}
 			next += 1
 		}
-		b += 1
+		r += 1
 	}
 	var c3 int32 = 0
 	for c3 < port.CellsLen(under) {

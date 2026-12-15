@@ -158,8 +158,10 @@ final class Flowpage {
         // asks for its start value.
         int n = Boxtree.bxCount(boxes);
         int b = n - 1;
+        int rk = n - 1;
         int count = 0;
-        while (b >= 0) {
+        while (rk >= 0) {
+            b = Boxtree.bxRanked(boxes, rk);
             if (fgItemParent(Boxtree.bxAt(boxes, b, Boxtree.bfInner())) == 1) {
                 int gend = Round.rdPrGridEnd(boxes, kids, facts, model, b);
                 int fl = Round.rdPrFlex(boxes, model, b);
@@ -255,7 +257,7 @@ final class Flowpage {
                     }
                 }
             }
-            b -= 1;
+            rk -= 1;
         }
         return count;
     }

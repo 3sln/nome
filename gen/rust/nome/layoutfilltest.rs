@@ -136,6 +136,8 @@ fn test_grid_columns() {
     crate::port::cells_push(boxes, -1);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 1);
     crate::port::cells_push(boxes, ot_block());
     crate::port::cells_push(boxes, it_flow());
@@ -143,6 +145,8 @@ fn test_grid_columns() {
     crate::port::cells_push(boxes, -1);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     lo_grid_columns(boxes, txt, rows, sizes, names, text, toks, ctx, prog, ops, stack, pair, tracks, lines, 1024, 51200, 38400, out);
     crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "the columns are filed under the box");
     crate::port::assert_eq(crate::port::cells_at(out, 1), 2, "two of them");
@@ -269,6 +273,8 @@ fn test_layout_facts() {
         crate::port::cells_push(boxes, -1);
         crate::port::cells_push(boxes, 0);
         crate::port::cells_push(boxes, -1);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 0);
         b += 1;
     }
     crate::port::assert_eq(lo_layout_facts(boxes, kids, nodes, &mut crate::port::Cells::new(), txt, rows, sizes, lens, imgs, wmd, names, text, toks, 0, 1024, facts, model), 4, "four boxes");
@@ -454,6 +460,8 @@ fn test_facts_by_box_range_are_the_loops_rows() {
         crate::port::cells_push(boxes, -1);
         crate::port::cells_push(boxes, 0);
         crate::port::cells_push(boxes, -1);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 0);
         if b == 3 {
             crate::port::cells_push(parents, 0);
         } else {

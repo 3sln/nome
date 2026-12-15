@@ -68,6 +68,8 @@ pub(crate) fn ti_box(mut boxes: &mut crate::port::Cells, kind: i32) -> i32 {
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     return 0;
 }
 pub(crate) fn ti_place(mut placed: &mut crate::port::Cells, page: i32, r#box: i32) -> i32 {

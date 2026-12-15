@@ -36,6 +36,8 @@ public static class Textcachetest {
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 2);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
@@ -43,6 +45,8 @@ public static class Textcachetest {
         Port.CellsPush(boxes, 2);
         Port.CellsPush(boxes, 1);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
@@ -50,6 +54,8 @@ public static class Textcachetest {
         Port.CellsPush(boxes, 3);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
@@ -57,6 +63,8 @@ public static class Textcachetest {
         Port.CellsPush(boxes, 3);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Port.CellsPush(up, -1);
         Port.CellsPush(up, 0);
         Port.CellsPush(up, 0);
@@ -146,7 +154,7 @@ public static class Textcachetest {
         CtRow(bands, 3, 300, 400);
         CtRow(bands, 5, 0, 50);
         Port.AssertEq(Textpass.TcBandIndex(bands, 6, ix, rl), 4, "the counting sort");
-        Port.AssertEq(Textpass.TpBandIndexSorted(bands, 6, ix2, rl2), 4, "and the run");
+        Port.AssertEq(Textpass.TpBandIndexSorted(Port.NewCells(), bands, 6, ix2, rl2), 4, "and the run");
         Port.AssertEq(Port.CellsLen(ix2), Port.CellsLen(ix), "an index the same length");
         // Each box's count, and the first row of each box that has one
         // (a box with none is never read for it).
@@ -167,11 +175,11 @@ public static class Textcachetest {
         Port.AssertEq(Port.CellsAt(ix2, 7), 2, "box 3 has two");
         Port.AssertEq(Port.CellsAt(ix2, 6), 1, "from row 1");
         CtRow(bands, 2, 0, 10);
-        Port.AssertEq(Textpass.TpBandIndexSorted(bands, 6, ix2, rl2), -1, "a row out of order");
+        Port.AssertEq(Textpass.TpBandIndexSorted(Port.NewCells(), bands, 6, ix2, rl2), -1, "a row out of order");
         Port.AssertEq(Port.CellsAt(ix2, 7), 2, "and the index is left as it was");
         Port.CellsDrop(bands, 0);
         CtRow(bands, 7, 0, 10);
-        Port.AssertEq(Textpass.TpBandIndexSorted(bands, 6, ix2, rl2), -1, "a row naming no box");
+        Port.AssertEq(Textpass.TpBandIndexSorted(Port.NewCells(), bands, 6, ix2, rl2), -1, "a row naming no box");
     }
     [Xunit.Fact]
     public static void TestTheKeyIsABoxSOwnRowsRowForRow() {
@@ -429,7 +437,7 @@ public static class Textcachetest {
         Port.Cells lb = Port.NewCells();
         CtTree(boxes, kids, up);
         // Box 3 an inline box (outer `ot-inline`, 3); every box in flow.
-        Port.CellsSet(boxes, (3 * 7) + 1, 3);
+        Port.CellsSet(boxes, (3 * Boxtree.BoxStride()) + 1, 3);
         CtFill(facts, 4 * Adjoin.AfStride(), 0);
         Port.CellsSet(facts, 3 * Adjoin.AfStride(), 1);
         Textpass.TcBandIndex(bands, 4, ix, rl);
@@ -999,14 +1007,14 @@ public static class Textcachetest {
         Port.Cells td = Port.NewCells();
         Port.Cells ts = Port.NewCells();
         CtTree(boxes, kids, up);
-        Port.CellsSet(boxes, (1 * 7) + 2, Display.ItTableCell());
+        Port.CellsSet(boxes, (1 * Boxtree.BoxStride()) + 2, Display.ItTableCell());
         Port.AssertEq(Textpass.TpDeferMark(boxes, Port.NewCells(), up, dmark), 2, "the cell and the box in it");
         Port.AssertEq(Port.CellsAt(dmark, 1), 1, "the cell");
         Port.AssertEq(Port.CellsAt(dmark, 3), 1, "the box under it");
         Port.AssertEq(Port.CellsAt(dmark, 0), 0, "not the box holding the cell");
         Port.AssertEq(Port.CellsAt(dmark, 2), 0, "nor its sibling");
-        Port.CellsSet(boxes, (1 * 7) + 2, 0);
-        Port.CellsSet(boxes, (3 * 7) + 2, Display.ItTableCell());
+        Port.CellsSet(boxes, (1 * Boxtree.BoxStride()) + 2, 0);
+        Port.CellsSet(boxes, (3 * Boxtree.BoxStride()) + 2, Display.ItTableCell());
         Port.AssertEq(Textpass.TpDeferMark(boxes, Port.NewCells(), up, dmark), 1, "a cell with no box under it");
         Port.AssertEq(Port.CellsAt(dmark, 1), 0, "and its parent is not marked");
         Textpass.TcBandIndex(bands, 4, ix, rl);

@@ -27,6 +27,14 @@
 # into a grid, a page of hosts of several kinds, nested hosts and `<details>`
 # before hosts.
 #
+# BOX NUMBERS CARRY NO ORDER (D1667, BG2b-2): the Go arm also renders every
+# case, plain and PDF/UA, with every expanded host's descendant boxes moved to
+# the end of the box arena -- BG2b's box mark -- and every tenth tracked test
+# input with three random subtrees' boxes moved to the end and with every box
+# renumbered at random (kin/scripts/bglazy_order.go, `boxtree.BtPermute`);
+# each must be the unmoved render's bytes. A box's place in document order is
+# its RANK (`bx-rank`), and every walk that means that order reads it.
+#
 # THE FOUR HOSTS (D1660): every case again through the Go, Rust, C# and Java
 # drivers (`kin/scripts/driver build`, cached), each registering the case's
 # expanders from NOME_EXPANDERS and rendering with NOME_RENDER_LAZY=1
@@ -82,8 +90,13 @@ done
 printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
 mkdir -p "$work/go/bglazy"
 cp kin/scripts/bglazy.go "$work/go/bglazy/main.go"
+# THE BOX-ORDER PROBE (D1667): a gate-only file in the `nome` package that
+# renumbers the finished box tree when asked; and the inventory sample it is
+# asked of -- every tenth tracked test input.
+cp kin/scripts/bglazy_order.go "$work/go/nome/zz_bglazy_order.go"
+git ls-files 'test/*.html' | awk 'NR % 10 == 1 { print "'"$repo"'/" $0 }' > "$work/sample.txt"
 fails=0
-(cd "$work/go" && "$nome_cap" 1800 go run ./bglazy "$repo/test/bglazy/cases.txt,$work/ledgers.txt" "${1:-}" "${2:-}") \
+(cd "$work/go" && NOME_BGLAZY_SAMPLE="$work/sample.txt" "$nome_cap" 1800 go run ./bglazy "$repo/test/bglazy/cases.txt,$work/ledgers.txt" "${1:-}" "${2:-}") \
   || fails=$((fails+1))
 
 # --- the four hosts -------------------------------------------------------------

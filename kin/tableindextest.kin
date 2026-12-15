@@ -44,7 +44,7 @@
 
 (defn ^I32 ti-box [^:mut ^Cells boxes ^I32 kind]
   (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes kind)
-  (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes -1)
+  (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
   (return 0))
 (defn ^I32 ti-place [^:mut ^Cells placed ^I32 page ^I32 box]
   (cells-push placed page) (cells-push placed box) (cells-push placed 0)

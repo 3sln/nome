@@ -234,12 +234,15 @@ internal static class Emitfile {
     public static int EfAnchorIndex(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells ids) {
         int slots = (Boxtree.BxCount(boxes) * 2) + 1;
         int i = 0;
+        int ri = 0;
+        // D1667: in document order (ranks): the first id wins.
         while (i < slots) {
             Port.CellsPush(ids, -1);
             i += 1;
         }
         i = 0;
-        while (i < Boxtree.BxCount(boxes)) {
+        while (ri < Boxtree.BxCount(boxes)) {
+            i = Boxtree.BxRanked(boxes, ri);
             int el = Boxtree.BxAt(boxes, i, Boxtree.BfEl());
             if (el >= 0) {
                 if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
@@ -270,7 +273,7 @@ internal static class Emitfile {
                     }
                 }
             }
-            i += 1;
+            ri += 1;
         }
         return 0;
     }
@@ -763,12 +766,15 @@ internal static class Emitfile {
         Port.Cells names = Port.NewCells();
         Port.Cells values = Port.NewCells();
         int b = 0;
+        int rb = 0;
+        // D1667: the bookmarks in document order (ranks).
         while (b < Dom.NodeCount(nodes)) {
             Port.CellsPush(seen, 0);
             b += 1;
         }
         b = 0;
-        while (b < Boxtree.BxCount(boxes)) {
+        while (rb < Boxtree.BxCount(boxes)) {
+            b = Boxtree.BxRanked(boxes, rb);
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             if (el >= 0) {
                 if ((Port.CellsAt(seen, el) == 0) && (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement())) {
@@ -791,7 +797,7 @@ internal static class Emitfile {
                     }
                 }
             }
-            b += 1;
+            rb += 1;
         }
         return 0;
     }

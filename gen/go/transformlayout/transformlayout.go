@@ -29,12 +29,12 @@ func tlFilter(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, 
 	return filtervalue.FvActive(t, rows, el)
 }
 
-func tlSortAbs(abs *port.Cells) int32 {
+func tlSortAbs(boxes *port.Cells, abs *port.Cells) int32 {
 	absV := abs.V
 	var i int32 = round.RdFxStride()
 	for i < int32(len(absV)) {
 		var j int32 = i
-		for (j > 0) && (absV[j-round.RdFxStride()] > absV[j]) {
+		for (j > 0) && (boxtree.BxRank(boxes, absV[j-round.RdFxStride()]) > boxtree.BxRank(boxes, absV[j])) {
 			var k2 int32 = 0
 			for k2 < round.RdFxStride() {
 				var v int32 = absV[j+k2]
@@ -97,7 +97,7 @@ func TlPosition(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 		i += round.RdFxStride()
 	}
 	port.CellsDrop(fixed, kept)
-	tlSortAbs(abs)
+	tlSortAbs(boxes, abs)
 	return 0
 }
 
@@ -176,11 +176,12 @@ func TlInlineCb(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 		port.CellsPush(elbox, -1)
 		i += 1
 	}
-	// An element's FIRST box (the lowest number), so walked down.
+	// An element's FIRST box (the lowest rank), so walked down the ranks.
 	for b >= 0 {
-		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var rb int32 = boxtree.BxRanked(boxes, b)
+		var el int32 = boxtree.BxAt(boxes, rb, boxtree.BfEl())
 		if (el >= 0) && (el < port.CellsLen(elbox)) {
-			port.CellsSet(elbox, el, b)
+			port.CellsSet(elbox, el, rb)
 		}
 		b -= 1
 	}
@@ -221,7 +222,7 @@ func TlInlineCb(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 	}
 	port.CellsDrop(fixed, kept)
 	if moved > 0 {
-		tlSortAbs(abs)
+		tlSortAbs(boxes, abs)
 	}
 	return moved
 }

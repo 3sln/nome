@@ -309,12 +309,15 @@ func efTextHash(text *port.Cells, at int32, n int32) int32 {
 func EfAnchorIndex(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, ids *port.Cells) int32 {
 	var slots int32 = (boxtree.BxCount(boxes) * 2) + 1
 	var i int32 = 0
+	var ri int32 = 0
+	// D1667: in document order (ranks): the first id wins.
 	for i < slots {
 		port.CellsPush(ids, -1)
 		i += 1
 	}
 	i = 0
-	for i < boxtree.BxCount(boxes) {
+	for ri < boxtree.BxCount(boxes) {
+		i = boxtree.BxRanked(boxes, ri)
 		var el int32 = boxtree.BxAt(boxes, i, boxtree.BfEl())
 		if el >= 0 {
 			if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
@@ -345,7 +348,7 @@ func EfAnchorIndex(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text
 				}
 			}
 		}
-		i += 1
+		ri += 1
 	}
 	return 0
 }
@@ -854,12 +857,15 @@ func EfBookmarks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var names *port.Cells = port.NewCells()
 	var values *port.Cells = port.NewCells()
 	var b int32 = 0
+	var rb int32 = 0
+	// D1667: the bookmarks in document order (ranks).
 	for b < dom.NodeCount(nodes) {
 		port.CellsPush(seen, 0)
 		b += 1
 	}
 	b = 0
-	for b < boxtree.BxCount(boxes) {
+	for rb < boxtree.BxCount(boxes) {
+		b = boxtree.BxRanked(boxes, rb)
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		if el >= 0 {
 			if (port.CellsAt(seen, el) == 0) && (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) {
@@ -882,7 +888,7 @@ func EfBookmarks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 				}
 			}
 		}
-		b += 1
+		rb += 1
 	}
 	return 0
 }

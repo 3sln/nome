@@ -61,6 +61,8 @@ public static class Tableindextest {
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         return 0;
     }
     internal static int TiPlace(Port.Cells placed, int page, int box) {

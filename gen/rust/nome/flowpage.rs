@@ -184,8 +184,10 @@ pub fn fg_item_flags(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // asks for its start value.
     let n: i32 = bx_count(boxes);
     let mut b: i32 = n - 1;
+    let mut rk: i32 = n - 1;
     let mut count: i32 = 0;
-    while b >= 0 {
+    while rk >= 0 {
+        b = bx_ranked(boxes, rk);
         if fg_item_parent(bx_at(boxes, b, bf_inner())) == 1 {
             let gend: i32 = rd_pr_grid_end(boxes, kids, facts, model, b);
             let fl: i32 = rd_pr_flex(boxes, model, b);
@@ -281,7 +283,7 @@ pub fn fg_item_flags(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                 }
             }
         }
-        b -= 1;
+        rk -= 1;
     }
     return count;
 }

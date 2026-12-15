@@ -1483,10 +1483,10 @@ func TestAnAnchoredBoxsStaticPositionIsItsLine(t *testing.T) {
 	port.CellsPush(heights, 200)
 	port.CellsPush(heights, 150)
 	var fp int32 = fragment.FrPush(frags, 0, 0, 0, wm.WmHorizontalTb(), 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
-	port.AssertEq(t, round.RdStaticIn(frags, links, model, lines, heights, fp, 1, 0), 1200, "the content edge plus the advance before it on its line")
-	port.AssertEq(t, round.RdStaticIn(frags, links, model, lines, heights, fp, 1, 1), 500, "the content edge plus the one line before it")
-	port.AssertEq(t, round.RdStaticIn(frags, links, model, lines, heights, fp, 2, 0), 500, "an un-anchored box still reads the parent's content edge")
-	port.AssertEq(t, round.RdStaticIn(frags, links, model, lines, heights, fp, 2, 1), 300, "and the block axis falls through to the empty walk")
+	port.AssertEq(t, round.RdStaticIn(port.NewCells(), frags, links, model, lines, heights, fp, 1, 0), 1200, "the content edge plus the advance before it on its line")
+	port.AssertEq(t, round.RdStaticIn(port.NewCells(), frags, links, model, lines, heights, fp, 1, 1), 500, "the content edge plus the one line before it")
+	port.AssertEq(t, round.RdStaticIn(port.NewCells(), frags, links, model, lines, heights, fp, 2, 0), 500, "an un-anchored box still reads the parent's content edge")
+	port.AssertEq(t, round.RdStaticIn(port.NewCells(), frags, links, model, lines, heights, fp, 2, 1), 300, "and the block axis falls through to the empty walk")
 }
 
 func TestNoFixedBoxesIsNoPlacements(t *testing.T) {
@@ -2803,6 +2803,8 @@ func rpbBox(boxes *port.Cells, first int32, count int32) int32 {
 	port.CellsPush(boxes, first)
 	port.CellsPush(boxes, count)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	return 0
 }
 

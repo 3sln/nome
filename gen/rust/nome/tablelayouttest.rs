@@ -22,6 +22,8 @@ pub(crate) fn tt_box(mut boxes: &mut crate::port::Cells, kind: i32, first: i32, 
     crate::port::cells_push(boxes, first);
     crate::port::cells_push(boxes, count);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     return 0;
 }
 pub(crate) fn tt_fixture(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {

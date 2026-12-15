@@ -3600,13 +3600,16 @@ pub fn gn_picture_list(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     // are walked in the order the scan walked them, so a node two chains
     // hold keeps the later owner, as the scan's last match did.
     crate::port::cells_drop(out, 0);
+    // D1667: the boxes in ORDER (ranks).
     let mut b: i32 = 0;
+    let mut rb: i32 = 0;
     let mut el: i32 = 0;
     let n: i32 = node_count(nodes);
     let listed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_fill(listed, n, 0);
-    while b < bx_count(boxes) {
+    while rb < bx_count(boxes) {
+        b = bx_ranked(boxes, rb);
         let be: i32 = bx_at(boxes, b, bf_el());
         if pf_image_width(imgs, be) >= 0 {
             crate::port::cells_push(out, be);
@@ -3614,7 +3617,7 @@ pub fn gn_picture_list(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
                 crate::port::cells_set(listed, be, 1);
             }
         }
-        b += 1;
+        rb += 1;
     }
     while el < n {
         if pf_image_width(imgs, el) >= 0 {

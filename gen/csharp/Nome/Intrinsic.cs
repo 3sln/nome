@@ -834,6 +834,8 @@ internal static class Intrinsic {
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 3);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         int b = 0;
         while (b < 3) {
             Port.CellsPush(boxes, 0);
@@ -843,6 +845,8 @@ internal static class Intrinsic {
             Port.CellsPush(boxes, 0);
             Port.CellsPush(boxes, 0);
             Port.CellsPush(boxes, -1);
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, 0);
             b += 1;
         }
         Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0);

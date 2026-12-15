@@ -834,6 +834,8 @@ final class Intrinsic {
         Port.cellsPush(boxes, 0);
         Port.cellsPush(boxes, 3);
         Port.cellsPush(boxes, -1);
+        Port.cellsPush(boxes, 0);
+        Port.cellsPush(boxes, 0);
         int b = 0;
         while (b < 3) {
             Port.cellsPush(boxes, 0);
@@ -843,6 +845,8 @@ final class Intrinsic {
             Port.cellsPush(boxes, 0);
             Port.cellsPush(boxes, 0);
             Port.cellsPush(boxes, -1);
+            Port.cellsPush(boxes, 0);
+            Port.cellsPush(boxes, 0);
             b += 1;
         }
         Adjoin.afPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0);

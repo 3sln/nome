@@ -29,7 +29,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set cells-append blob-u8 rows-each]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-outer
-                                  bf-count bf-inner]]
+                                  bf-count bf-inner bx-ranked]]
             [nome.dom :refer [node-at flat-parent node-count nf-kind nf-parent nk-text
                               nk-element nf-tag nf-ns ns-html]]
             [nome.tags :refer [tag-html tag-body tag-iframe tag-video]]
@@ -289,7 +289,9 @@
   (comment "(`pf-canvas-fixed` paints them over the canvas). Answers the body")
   (comment "box that gave its colour, or -1.")
   (if (< (bx-count boxes) 2) (return -1))
-  (let [^I32 root 0 ^I32 rel (bx-at boxes 0 (bf-el))
+  (comment "D1667: the root is the box ranked first, and the body the first")
+  (comment "`body` child in document order (ranks), whatever their numbers.")
+  (let [^I32 root (bx-ranked boxes 0) ^I32 rel (bx-at boxes root (bf-el))
         ^:mut ^I32 body -1 ^:mut ^I32 b 1]
     (if (< rel 0) (return -1))
     (if (!= (node-at nodes rel (nf-kind)) (nk-element)) (return -1))
@@ -300,10 +302,10 @@
     (if (== (pf-clear-colour out root) 0) (return -1))
     (if (== (pf-no-image t rows rel) 0) (return -1))
     (while (and (< b (bx-count boxes)) (< body 0))
-      (let [^I32 el (bx-at boxes b (bf-el))]
+      (let [^I32 rb (bx-ranked boxes b) ^I32 el (bx-at boxes rb (bf-el))]
         (if (and (>= el 0) (and (== (node-at nodes el (nf-kind)) (nk-element))
                  (and (== (node-at nodes el (nf-parent)) rel) (== (node-at nodes el (nf-tag)) (tag-body)))))
-          (set body b))
+          (set body rb))
         (set b (+ b 1))))
     (if (< body 0) (return -1))
     (if (== (pf-clear-colour out body) 1) (return -1))
@@ -344,11 +346,11 @@
   (comment "positioned in it when `fixed` -- CSS 2.1 14.2.1's watermark,")
   (comment "`replicated on every page`. Answers how many layers it marked.")
   (if (< (bx-count boxes) 1) (return 0))
-  (let [^I32 rel (bx-at boxes 0 (bf-el)) ^:mut ^I32 marked 0 ^:mut ^I32 b 1 ^:mut ^I32 body -1]
+  (let [^I32 root (bx-ranked boxes 0) ^I32 rel (bx-at boxes root (bf-el)) ^:mut ^I32 marked 0 ^:mut ^I32 b 1 ^:mut ^I32 body -1]
     (if (< rel 0) (return 0))
     (if (!= (node-at nodes rel (nf-kind)) (nk-element)) (return 0))
     (if (!= (node-at nodes rel (nf-tag)) (tag-html)) (return 0))
-    (set marked (pf-canvas-mark lattice 0))
+    (set marked (pf-canvas-mark lattice root))
     (if (== (pf-no-image t rows rel) 0) (return marked))
     (comment "The root's OWN colour, not the row: `pf-canvas-propagate` may")
     (comment "have moved the body's there already.")
@@ -357,10 +359,10 @@
                          (new-cells) col rel (us-background-color)) 1)
         (return marked)))
     (while (and (< b (bx-count boxes)) (< body 0))
-      (let [^I32 el (bx-at boxes b (bf-el))]
+      (let [^I32 rb (bx-ranked boxes b) ^I32 el (bx-at boxes rb (bf-el))]
         (if (and (>= el 0) (and (== (node-at nodes el (nf-kind)) (nk-element))
                  (and (== (node-at nodes el (nf-parent)) rel) (== (node-at nodes el (nf-tag)) (tag-body)))))
-          (set body b))
+          (set body rb))
         (set b (+ b 1))))
     (if (< body 0) (return marked))
     (return (+ marked (pf-canvas-mark lattice body)))))
@@ -1011,10 +1013,11 @@
   (comment "and which of its value's pictures, for the host to name the")
   (comment "bytes by. Answers how many.")
   (cells-drop out 0)
+  (comment "D1667: box order is RANK order, whatever the boxes' numbers.")
   (let [^I32 n (bx-count boxes)
         ^:mut ^I32 b 0]
     (while (< b n)
-      (do (let [^I32 el (bx-at boxes b (bf-el))
+      (do (let [^I32 rb (bx-ranked boxes b) ^I32 el (bx-at boxes rb (bf-el))
                 ^I32 cnt (pf-layer-count bgx el)]
             (if (> cnt 0)
               (let [^I32 start (cells-at bgx (* el 2))
@@ -1027,7 +1030,7 @@
   (let [^I32 mask-start (mv-start bgx) ^:mut ^I32 box 0]
    (if (>= mask-start 0)
     (while (< box (bx-count boxes))
-     (let [^I32 el (bx-at boxes box (bf-el)) ^I32 at (+ mask-start 1 (* el 2)) ^:mut ^I32 j 0]
+     (let [^I32 rbox (bx-ranked boxes box) ^I32 el (bx-at boxes rbox (bf-el)) ^I32 at (+ mask-start 1 (* el 2)) ^:mut ^I32 j 0]
       (if (>= el 0)
        (while (< j (cells-at bgx (+ at 1)))
         (let [^I32 picture (cells-at bgn (+ (cells-at bgx at) j))]
@@ -1229,16 +1232,26 @@
   (comment "or every later image would name the wrong stream. Answers how")
   (comment "many boxes it wrote.")
   (cells-drop out 0)
+  (comment "D1667: the ordinals are taken in box ORDER (ranks) first; the rows")
+  (comment "are written a box a row, by number.")
   (let [^I32 n (bx-count boxes)
+        ^Cells ids (new-cells)
         ^:mut ^I32 next 0
         ^:mut ^I32 b 0]
+    (while (< b n) (do (cells-push ids -1) (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (let [^I32 rb (bx-ranked boxes b)]
+        (if (>= (pf-image-width imgs (bx-at boxes rb (bf-el))) 0)
+          (do (cells-set ids rb next) (set next (+ next 1))))
+        (set b (+ b 1))))
+    (set b 0)
     (while (< b n)
       (do (let [^I32 el (bx-at boxes b (bf-el))
                 ^I32 w (pf-image-width imgs el)
                 ^:mut ^I32 ok 0]
             (if (>= w 0)
-              (if (== (pf-hidden t rows nodes el) 1)
-                (set next (+ next 1))
+              (if (!= (pf-hidden t rows nodes el) 1)
                 (set ok 1)))
             (if (== ok 0)
               (let [^:mut ^I32 c 1]
@@ -1251,8 +1264,7 @@
                 (ul-bg-position-of t rows sizes lens item words group toks prog ops
                                    stack ctx root vw vh el
                                    (us-object-position) 0 pos)
-                (cells-push out next)
-                (set next (+ next 1))
+                (cells-push out (cells-at ids b))
                 (cells-push out nw)
                 (cells-push out nh)
                 (cells-push out (pf-natural imgs el 2))
@@ -1285,23 +1297,25 @@
   (comment "their bytes in. `under` is scratch. Answers how many boxes.")
   (cells-drop out 0)
   (cells-drop under 0)
+  (comment "D1667: the boxes are visited in ORDER (ranks): ids, the rows under")
+  (comment "and the border records follow it; each box's top row is its own,")
+  (comment "by number.")
   (let [^I32 n (bx-count boxes)
         ^:mut ^I32 next 0
         ^Cells border-meta (new-cells)
-        ^:mut ^I32 b 0]
-    (while (< b n)
-      (do (let [^I32 el (bx-at boxes b (bf-el))
+        ^:mut ^I32 r 0]
+    (while (< r (* n (bi-stride))) (do (cells-push out 0) (set r (+ r 1))))
+    (set r 0)
+    (while (< r n)
+      (do (let [^I32 b (bx-ranked boxes r)
+                ^I32 el (bx-at boxes b (bf-el))
                 ^:mut ^I32 cnt (pf-layer-count bgx el)
                 ^:mut ^I32 border-row -1]
             (if (> cnt 0)
               (let [^I32 last (+ (cells-at bgx (* el 2)) (- cnt 1))]
                 (if (< (cells-at bgl (* last 3)) 0) (do (set border-row last) (set cnt (- cnt 1))))))
             (if (== cnt 0)
-              (let [^:mut ^I32 c 1]
-                (cells-push out -1)
-                (while (< c (bi-stride))
-                  (do (cells-push out 0)
-                      (set c (+ c 1)))))
+              (cells-set out (* b (bi-stride)) -1)
               (let [^I32 start (cells-at bgx (* el 2))
                     ^:mut ^I32 j 0]
                 (while (< j cnt)
@@ -1362,7 +1376,7 @@
                           (let [^I32 from (* u (bi-stride))
                                 ^:mut ^I32 c2 0]
                             (while (< c2 (bi-stride))
-                              (do (cells-push out (cells-at under (+ from c2)))
+                              (do (cells-set out (+ (* b (bi-stride)) c2) (cells-at under (+ from c2)))
                                   (set c2 (+ c2 1))))
                             (cells-drop under from))))
                       (set j (+ j 1)))))))
@@ -1379,7 +1393,7 @@
                   (let [^:mut ^I32 edge 0] (while (< edge 4)
                     (do (cells-push border-meta 0) (set edge (+ edge 1)))))
                   (set next (+ next 1))))
-          (set b (+ b 1))))
+          (set r (+ r 1))))
     (let [^:mut ^I32 c3 0]
       (while (< c3 (cells-len under))
         (do (cells-push out (cells-at under c3))

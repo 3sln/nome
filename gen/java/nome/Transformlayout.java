@@ -16,11 +16,11 @@ final class Transformlayout {
         }
         return Filtervalue.fvActive(t, rows, el);
     }
-    public static int tlSortAbs(Port.Cells abs) {
+    public static int tlSortAbs(Port.Cells boxes, Port.Cells abs) {
         int i = Round.rdFxStride();
         while (i < Port.cellsLen(abs)) {
             int j = i;
-            while ((j > 0) && (Port.cellsAt(abs, j - Round.rdFxStride()) > Port.cellsAt(abs, j))) {
+            while ((j > 0) && (Boxtree.bxRank(boxes, Port.cellsAt(abs, j - Round.rdFxStride())) > Boxtree.bxRank(boxes, Port.cellsAt(abs, j)))) {
                 int k2 = 0;
                 while (k2 < Round.rdFxStride()) {
                     int v = Port.cellsAt(abs, j + k2);
@@ -80,7 +80,7 @@ final class Transformlayout {
             i += Round.rdFxStride();
         }
         Port.cellsDrop(fixed, kept);
-        tlSortAbs(abs);
+        tlSortAbs(boxes, abs);
         return 0;
     }
     public static int tlEstablishes(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, byte[] t, Port.Cells rows, int b, int el, int fixed) {
@@ -152,11 +152,12 @@ final class Transformlayout {
             Port.cellsPush(elbox, -1);
             i += 1;
         }
-        // An element's FIRST box (the lowest number), so walked down.
+        // An element's FIRST box (the lowest rank), so walked down the ranks.
         while (b >= 0) {
-            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int rb = Boxtree.bxRanked(boxes, b);
+            int el = Boxtree.bxAt(boxes, rb, Boxtree.bfEl());
             if ((el >= 0) && (el < Port.cellsLen(elbox))) {
-                Port.cellsSet(elbox, el, b);
+                Port.cellsSet(elbox, el, rb);
             }
             b -= 1;
         }
@@ -197,7 +198,7 @@ final class Transformlayout {
         }
         Port.cellsDrop(fixed, kept);
         if (moved > 0) {
-            tlSortAbs(abs);
+            tlSortAbs(boxes, abs);
         }
         return moved;
     }

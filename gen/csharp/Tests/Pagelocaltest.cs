@@ -37,23 +37,23 @@ public static class Pagelocaltest {
         Row(bands, 9, 0, 30);
         Row(two, 5, 0, 40);
         Row(two, 5, 50, 60);
-        Port.AssertEq(Projloop.PjBandsPut(bands, 5, two), 5, "two rows in");
+        Port.AssertEq(Projloop.PjBandsPut(Port.NewCells(), bands, 5, two), 5, "two rows in");
         Port.AssertEq(Paras(bands), 35579, "before the first later paragraph");
-        Port.AssertEq(Projloop.PjRowsFor(bands, 5, got), 12, "both of paragraph 5's rows");
+        Port.AssertEq(Projloop.PjRowsFor(Port.NewCells(), bands, 5, got), 12, "both of paragraph 5's rows");
         Port.AssertEq(Port.CellsAt(got, 11), 60, "in their order");
-        Port.AssertEq(Projloop.PjBandsPut(bands, 7, none), 4, "no rows: paragraph 7's go");
+        Port.AssertEq(Projloop.PjBandsPut(Port.NewCells(), bands, 7, none), 4, "no rows: paragraph 7's go");
         Port.AssertEq(Paras(bands), 3559, "and nothing else moves");
         Row(eight, 8, 0, 70);
         Row(eight, 8, 80, 90);
-        Port.AssertEq(Projloop.PjBandsPut(bands, 8, eight), 6, "a paragraph between");
+        Port.AssertEq(Projloop.PjBandsPut(Port.NewCells(), bands, 8, eight), 6, "a paragraph between");
         Port.AssertEq(Paras(bands), 355889, "lands between");
         Row(none, 9, 0, 1);
-        Port.AssertEq(Projloop.PjBandsPut(bands, 9, none), 6, "a paragraph's rows replaced");
-        Port.AssertEq(Projloop.PjRowsFor(bands, 9, got), 6, "one row");
+        Port.AssertEq(Projloop.PjBandsPut(Port.NewCells(), bands, 9, none), 6, "a paragraph's rows replaced");
+        Port.AssertEq(Projloop.PjRowsFor(Port.NewCells(), bands, 9, got), 6, "one row");
         Port.AssertEq(Port.CellsAt(got, 5), 1, "the new one");
-        Port.AssertEq(Projloop.PjRowsFor(bands, 4, got), 0, "a paragraph with none");
-        Port.AssertEq(Projloop.PjRowsFor(bands, 0, got), 0, "before every row");
-        Port.AssertEq(Projloop.PjRowsFor(bands, 12, got), 0, "after every row");
+        Port.AssertEq(Projloop.PjRowsFor(Port.NewCells(), bands, 4, got), 0, "a paragraph with none");
+        Port.AssertEq(Projloop.PjRowsFor(Port.NewCells(), bands, 0, got), 0, "before every row");
+        Port.AssertEq(Projloop.PjRowsFor(Port.NewCells(), bands, 12, got), 0, "after every row");
     }
     [Xunit.Fact]
     public static void TestAParagraphThatComesBackIsPinnedAndSettles() {
@@ -76,33 +76,33 @@ public static class Pagelocaltest {
         Row(tbands, 2, 0, 5);
         Row(tbands, 4, 0, 10);
         Row(pbands, 4, 0, 20);
-        Port.AssertEq(Projloop.PjPageCands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "B is not A");
+        Port.AssertEq(Projloop.PjPageCands(Port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "B is not A");
         Port.AssertEq(Port.CellsAt(cand, 0), 4, "paragraph 4");
         Port.AssertEq(Port.CellsAt(nb, 1), 6, "one row");
         Port.AssertEq(Port.CellsAt(nb, 7), 20, "B");
         Port.AssertEq(Port.CellsLen(pins), 0, "nothing pinned yet");
-        Projloop.PjBandsReplace(tbands, nb, rowsof);
+        Projloop.PjBandsReplace(Port.NewCells(), tbands, nb, rowsof);
         Port.AssertEq(Port.CellsAt(rowsof, 4), 1, "paragraph 4 has rows");
         // BROKEN BESIDE B, THE PAGE SAYS A AGAIN: the self-break class.
         Port.CellsDrop(pbands, 0);
         Row(pbands, 4, 0, 10);
-        Port.AssertEq(Projloop.PjPageCands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "fitted once more");
+        Port.AssertEq(Projloop.PjPageCands(Port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "fitted once more");
         Port.AssertEq(Port.CellsAt(nb, 1), 12, "against both rows");
-        Port.AssertEq(Projloop.PjRowsFor(pins, 4, got), 12, "and pinned to both");
+        Port.AssertEq(Projloop.PjRowsFor(Port.NewCells(), pins, 4, got), 12, "and pinned to both");
         Port.AssertEq(Port.CellsAt(got, 5), 10, "A first, as it was first");
         Port.AssertEq(Port.CellsAt(got, 11), 20, "then B");
-        Projloop.PjBandsReplace(tbands, nb, rowsof);
+        Projloop.PjBandsReplace(Port.NewCells(), tbands, nb, rowsof);
         Port.AssertEq(Paras(tbands), 244, "in paragraph order");
         // AND IT SETTLES: whichever of the two the page says next, the
         // round's form of it is the pin, which is what it was broken with.
-        Port.AssertEq(Projloop.PjPageCands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "A again is no change");
+        Port.AssertEq(Projloop.PjPageCands(Port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "A again is no change");
         Port.CellsDrop(pbands, 0);
         Row(pbands, 4, 0, 20);
-        Port.AssertEq(Projloop.PjPageCands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "nor is B");
+        Port.AssertEq(Projloop.PjPageCands(Port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "nor is B");
         // A NEW ROW BESIDE THE PIN IS A CHANGE, the pin grown by it.
         Port.CellsDrop(pbands, 0);
         Row(pbands, 4, 0, 30);
-        Port.AssertEq(Projloop.PjPageCands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "C is new");
+        Port.AssertEq(Projloop.PjPageCands(Port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "C is new");
         Port.AssertEq(Port.CellsAt(nb, 1), 18, "the pin, then C");
         Port.AssertEq(Port.CellsAt(nb, 19), 30, "C last");
     }
@@ -122,11 +122,11 @@ public static class Pagelocaltest {
         Port.CellsPush(list, 6);
         Row(tbands, 3, 0, 10);
         Row(pbands, 3, 0, 10);
-        Port.AssertEq(Projloop.PjPageCands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "the same rows, and no rows at all, are no change");
+        Port.AssertEq(Projloop.PjPageCands(Port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 0, "the same rows, and no rows at all, are no change");
         Port.AssertEq(Port.CellsLen(hent), 0, "and nothing is remembered");
         // A PARAGRAPH THAT LOSES ITS FLOAT is a change to no rows.
         Port.CellsDrop(pbands, 0);
-        Port.AssertEq(Projloop.PjPageCands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "its rows are gone");
+        Port.AssertEq(Projloop.PjPageCands(Port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "its rows are gone");
         Port.AssertEq(Port.CellsAt(nb, 1), 0, "to none");
     }
     internal static int PlNext(int s) {
@@ -210,7 +210,7 @@ public static class Pagelocaltest {
             }
             Port.CellsDrop(plain, 0);
             Port.CellsAppend(plain, tbands, 0, Port.CellsLen(tbands));
-            if (Textpass.TpBandIndexSorted(tbands, nbx, ix, rl) < 0) {
+            if (Textpass.TpBandIndexSorted(Port.NewCells(), tbands, nbx, ix, rl) < 0) {
                 ok = 0;
             }
             // Five refits, each putting in one to three paragraphs at or
@@ -242,7 +242,7 @@ public static class Pagelocaltest {
                 int same = 1;
                 Port.Cells had = Port.NewCells();
                 while (at < Port.CellsLen(nb)) {
-                    if (Projloop.PjRowsFor(tbands, Port.CellsAt(nb, at), had) != Port.CellsAt(nb, at + 1)) {
+                    if (Projloop.PjRowsFor(Port.NewCells(), tbands, Port.CellsAt(nb, at), had) != Port.CellsAt(nb, at + 1)) {
                         same = 0;
                     }
                     at += 2 + Port.CellsAt(nb, at + 1);
@@ -250,7 +250,7 @@ public static class Pagelocaltest {
                 if (same == 1) {
                     inplace += 1;
                 }
-                ok = Projloop.PjIxReplace(tbands, nb, rowsof, nbx, ix, rl, ok);
+                ok = Projloop.PjIxReplace(Port.NewCells(), tbands, nb, rowsof, nbx, ix, rl, ok);
                 // The reference: each paragraph put in alone (`pj-bands-put`).
                 int at2 = 0;
                 Port.Cells one = Port.NewCells();
@@ -258,7 +258,7 @@ public static class Pagelocaltest {
                     int cnt2 = Port.CellsAt(nb, at2 + 1);
                     Port.CellsDrop(one, 0);
                     Port.CellsAppend(one, nb, at2 + 2, cnt2);
-                    Projloop.PjBandsPut(plain, Port.CellsAt(nb, at2), one);
+                    Projloop.PjBandsPut(Port.NewCells(), plain, Port.CellsAt(nb, at2), one);
                     at2 += 2 + cnt2;
                 }
                 steps += 1;
@@ -267,7 +267,7 @@ public static class Pagelocaltest {
                 }
                 if (ok == 1) {
                     kept += 1;
-                    Textpass.TpBandIndexSorted(plain, nbx, ix2, rl2);
+                    Textpass.TpBandIndexSorted(Port.NewCells(), plain, nbx, ix2, rl2);
                     if ((PlSame(ix, ix2) == 1) && (PlSame(rl, rl2) == 1)) {
                         holds += 1;
                     } else {
@@ -320,7 +320,7 @@ public static class Pagelocaltest {
             }
             Port.CellsDrop(plain, 0);
             Port.CellsAppend(plain, tbands, 0, Port.CellsLen(tbands));
-            Port.AssertThat(Textpass.TpBandIndexSorted(tbands, nbx, ix, rl) >= 0, "a table in paragraph order opens");
+            Port.AssertThat(Textpass.TpBandIndexSorted(Port.NewCells(), tbands, nbx, ix, rl) >= 0, "a table in paragraph order opens");
             int step = 0;
             while (step < 6) {
                 Port.CellsDrop(nb, 0);
@@ -351,7 +351,7 @@ public static class Pagelocaltest {
                     int cnt2 = Port.CellsAt(nb, at2 + 1);
                     Port.CellsDrop(one, 0);
                     Port.CellsAppend(one, nb, at2 + 2, cnt2);
-                    Projloop.PjBandsPut(plain, Port.CellsAt(nb, at2), one);
+                    Projloop.PjBandsPut(Port.NewCells(), plain, Port.CellsAt(nb, at2), one);
                     at2 += 2 + cnt2;
                 }
                 steps += 1;
@@ -360,7 +360,7 @@ public static class Pagelocaltest {
                 int sc = 1;
                 while (box < nbx) {
                     Projloop.PjXtRows(tbands, ix, rl, box, a);
-                    Projloop.PjRowsFor(plain, box, b);
+                    Projloop.PjRowsFor(Port.NewCells(), plain, box, b);
                     if (PlSame(a, b) == 0) {
                         same = 0;
                     }
@@ -380,7 +380,7 @@ public static class Pagelocaltest {
                 scanok += sc;
                 step += 1;
             }
-            Projloop.PjXtClose(tbands, ix, rl, nbx);
+            Projloop.PjXtClose(Port.NewCells(), tbands, ix, rl, nbx);
             if (PlSame(tbands, plain) == 1) {
                 closed += 1;
             }
@@ -389,7 +389,7 @@ public static class Pagelocaltest {
             Port.CellsPush(nb, 1);
             Port.CellsPush(nb, 6);
             Row(nb, 2, 0, 10);
-            Textpass.TpBandIndexSorted(tbands, nbx, ix, rl);
+            Textpass.TpBandIndexSorted(Port.NewCells(), tbands, nbx, ix, rl);
             Port.CellsDrop(a, 0);
             Port.CellsAppend(a, tbands, 0, Port.CellsLen(tbands));
             if ((Projloop.PjXtPutNb(tbands, nb, rowsof, nbx, ix, rl) == 0) && (PlSame(a, tbands) == 1)) {

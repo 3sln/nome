@@ -520,17 +520,22 @@ internal static class Tablepaint {
         }
         return 0;
     }
-    internal static int TpGroupAt(Port.Cells groups, int g) {
-        // `g`'s position in the ascending `groups`, or -1.
+    internal static int TpGroupAt(Port.Cells boxes, Port.Cells groups, int g) {
+        // `g`'s position in `groups`, ascending in source order (ranks,
+        // D1667), or -1.
+        if (g < 0) {
+            return -1;
+        }
         int lo = 0;
         int hi = Port.CellsLen(groups);
+        int rg = Boxtree.BxRank(boxes, g);
         while (lo < hi) {
             int mid = (lo + hi) / 2;
             int v = Port.CellsAt(groups, mid);
             if (v == g) {
                 return mid;
             }
-            if (v < g) {
+            if (Boxtree.BxRank(boxes, v) < rg) {
                 lo = mid + 1;
             } else {
                 hi = mid;
@@ -538,11 +543,12 @@ internal static class Tablepaint {
         }
         return -1;
     }
-    internal static int TpSortedPush(Port.Cells list, int b) {
-        // `b` into ascending `list` from its end: near-sorted input is linear.
+    internal static int TpSortedPush(Port.Cells boxes, Port.Cells list, int b) {
+        // `b` into `list`, ascending in source order (ranks, D1667), from its
+        // end: near-sorted input is linear.
         Port.CellsPush(list, b);
         int j = Port.CellsLen(list) - 1;
-        while ((j > 0) && (Port.CellsAt(list, j - 1) > b)) {
+        while ((j > 0) && (Boxtree.BxRank(boxes, Port.CellsAt(list, j - 1)) > Boxtree.BxRank(boxes, b))) {
             Port.CellsSet(list, j, Port.CellsAt(list, j - 1));
             j -= 1;
         }
@@ -600,11 +606,11 @@ internal static class Tablepaint {
                     TpRestore(model, @out, b);
                     Tabledata.TdSet(@out, b, Tabledata.TdRow(), i);
                     Port.CellsPush(dirty, b);
-                    TpSortedPush(items, b);
+                    TpSortedPush(boxes, items, b);
                     at += 1;
                 }
             }
-            int k = TpGroupAt(groups, Tabledata.TdAt(model, rb, Tabledata.TdGroup()));
+            int k = TpGroupAt(boxes, groups, Tabledata.TdAt(model, rb, Tabledata.TdGroup()));
             if (k >= 0) {
                 if (Port.CellsAt(gcount, (k * 2) + 1) < 0) {
                     Port.CellsSet(gcount, (k * 2) + 1, i);
@@ -624,7 +630,7 @@ internal static class Tablepaint {
             Port.CellsSet(gcount, k * 2, 0);
             Port.CellsSet(gcount, (k * 2) + 1, -1);
             Port.CellsPush(dirty, b);
-            TpSortedPush(items, b);
+            TpSortedPush(boxes, items, b);
             i += 1;
         }
         // The page's objects: the statics and the shown, merged ascending.
@@ -634,7 +640,7 @@ internal static class Tablepaint {
         int na = Port.CellsLen(statics);
         int nc = Port.CellsLen(items);
         while ((a < na) || (c < nc)) {
-            if ((a < na) && ((c >= nc) || (Port.CellsAt(statics, a) < Port.CellsAt(items, c)))) {
+            if ((a < na) && ((c >= nc) || (Boxtree.BxRank(boxes, Port.CellsAt(statics, a)) < Boxtree.BxRank(boxes, Port.CellsAt(items, c))))) {
                 Port.CellsPush(pobjs, Port.CellsAt(statics, a));
                 a += 1;
             } else {

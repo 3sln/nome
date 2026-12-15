@@ -78,13 +78,15 @@ pub fn np_resolve(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     // box tree needs no field this module would be the only reader of.
     let n: i32 = bx_count(boxes);
     let mut i: i32 = 0;
+    let mut ri: i32 = 0;
     crate::port::cells_drop(out, 0);
     while i < n {
         crate::port::cells_push(out, -1);
         i += 1;
     }
     i = 0;
-    while i < n {
+    while ri < n {
+        i = bx_ranked(boxes, ri);
         if np_from(pages, i) != np_auto() {
             crate::port::cells_set(out, i, i);
         }
@@ -106,7 +108,7 @@ pub fn np_resolve(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
             }
             k += 1;
         }
-        i += 1;
+        ri += 1;
     }
     return n;
 }
@@ -236,7 +238,9 @@ pub fn np_first_page(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // §8.1: `the first printed page's type is the start page value of
     // the root`. Which is a sentence about the root and not about the
     // first page, and is why it is here rather than in the page loop.
-    return np_start(boxes, kids, pages, out, 0);
+    // D1667: the root is the box ranked first.
+    let root: i32 = bx_ranked(boxes, 0);
+    return np_start(boxes, kids, pages, out, root);
 }
 pub fn probe(b: &[u8], mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: one tree of five boxes, named with
@@ -262,6 +266,8 @@ pub fn probe(b: &[u8], mut boxes: &mut crate::port::Cells, mut kids: &mut crate:
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 2);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
@@ -269,6 +275,8 @@ pub fn probe(b: &[u8], mut boxes: &mut crate::port::Cells, mut kids: &mut crate:
     crate::port::cells_push(boxes, 2);
     crate::port::cells_push(boxes, 2);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     let mut i: i32 = 0;
     while i < 3 {
         crate::port::cells_push(boxes, -1);
@@ -278,6 +286,8 @@ pub fn probe(b: &[u8], mut boxes: &mut crate::port::Cells, mut kids: &mut crate:
         crate::port::cells_push(boxes, 0);
         crate::port::cells_push(boxes, 0);
         crate::port::cells_push(boxes, -1);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 0);
         i += 1;
     }
     crate::port::cells_push(pages, 1);

@@ -6,7 +6,7 @@ namespace Nome;
 
 internal static class Boxtree {
     public static int BoxStride() {
-        return 7;
+        return 9;
     }
     public static int BfEl() {
         return 0;
@@ -28,6 +28,12 @@ internal static class Boxtree {
     }
     public static int BfSplit() {
         return 6;
+    }
+    public static int BfRank() {
+        return 7;
+    }
+    public static int BfOrder() {
+        return 8;
     }
     public static int BxMarker() {
         return -2;
@@ -51,7 +57,148 @@ internal static class Boxtree {
         Port.CellsPush(boxes, -1);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         return i;
+    }
+    public static int BxRank(Port.Cells boxes, int b) {
+        // A box past the arena -- a caller's own table with no box tree
+        // behind it -- is ranked by its number.
+        if (b < 0) {
+            return b;
+        }
+        if (b >= BxCount(boxes)) {
+            return b;
+        }
+        return b + Port.CellsAt(boxes, (b * BoxStride()) + BfRank());
+    }
+    public static int BxRanked(Port.Cells boxes, int r) {
+        if (r < 0) {
+            return r;
+        }
+        if (r >= BxCount(boxes)) {
+            return r;
+        }
+        return r + Port.CellsAt(boxes, (r * BoxStride()) + BfOrder());
+    }
+    public static int BtPermute(Port.Cells boxes, Port.Cells kids, Port.Cells order, int root) {
+        int n = BxCount(boxes);
+        Port.Cells to = Port.NewCells();
+        Port.Cells old = Port.NewCells();
+        int s = BoxStride();
+        int i = 0;
+        if (Port.CellsLen(order) != n) {
+            return root;
+        }
+        while (i < n) {
+            Port.CellsPush(to, 0);
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            Port.CellsSet(to, Port.CellsAt(order, i), i);
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.CellsLen(boxes)) {
+            Port.CellsPush(old, Port.CellsAt(boxes, i));
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            int o = Port.CellsAt(order, i);
+            int f = 0;
+            int split = Port.CellsAt(old, (o * s) + BfSplit());
+            int rank = o + Port.CellsAt(old, (o * s) + BfRank());
+            int at = i + Port.CellsAt(old, (i * s) + BfOrder());
+            while (f < s) {
+                Port.CellsSet(boxes, (i * s) + f, Port.CellsAt(old, (o * s) + f));
+                f += 1;
+            }
+            if (split >= 0) {
+                Port.CellsSet(boxes, (i * s) + BfSplit(), Port.CellsAt(to, split));
+            }
+            Port.CellsSet(boxes, (i * s) + BfRank(), rank - i);
+            Port.CellsSet(boxes, (i * s) + BfOrder(), Port.CellsAt(to, at) - i);
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.CellsLen(kids)) {
+            int k = Port.CellsAt(kids, i);
+            if ((k >= 0) && (k < n)) {
+                Port.CellsSet(kids, i, Port.CellsAt(to, k));
+            }
+            i += 1;
+        }
+        if ((root < 0) || (root >= n)) {
+            return root;
+        }
+        return Port.CellsAt(to, root);
+    }
+    public static int BtDescendantsLast(Port.Cells boxes, Port.Cells kids, Port.Cells tops, Port.Cells order) {
+        int n = BxCount(boxes);
+        Port.Cells moved = Port.NewCells();
+        Port.Cells stack = Port.NewCells();
+        Port.Cells sub = Port.NewCells();
+        Port.Cells tail = Port.NewCells();
+        int b = 0;
+        while (b < n) {
+            Port.CellsPush(moved, 0);
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            if ((b < Port.CellsLen(tops)) && (Port.CellsAt(tops, b) == 1) && (Port.CellsAt(moved, b) == 0)) {
+                int k = 0;
+                int lo = n;
+                int j = 0;
+                Port.CellsDrop(sub, 0);
+                while (k < BxAt(boxes, b, BfCount())) {
+                    Port.CellsPush(stack, BxKid(boxes, kids, b, k));
+                    k += 1;
+                }
+                while (Port.CellsLen(stack) > 0) {
+                    int x = Port.CellsAt(stack, Port.CellsLen(stack) - 1);
+                    Port.CellsDrop(stack, Port.CellsLen(stack) - 1);
+                    if ((x >= 0) && (x < n) && (Port.CellsAt(moved, x) == 0)) {
+                        int q = 0;
+                        Port.CellsSet(moved, x, 1);
+                        Port.CellsPush(sub, x);
+                        if (x < lo) {
+                            lo = x;
+                        }
+                        while (q < BxAt(boxes, x, BfCount())) {
+                            Port.CellsPush(stack, BxKid(boxes, kids, x, q));
+                            q += 1;
+                        }
+                    }
+                }
+                j = lo;
+                while ((j < n) && (Port.CellsLen(sub) > 0)) {
+                    if (Port.CellsAt(moved, j) == 1) {
+                        Port.CellsSet(moved, j, 2);
+                        Port.CellsPush(tail, j);
+                        Port.CellsDrop(sub, Port.CellsLen(sub) - 1);
+                    }
+                    j += 1;
+                }
+            }
+            b += 1;
+        }
+        Port.CellsDrop(order, 0);
+        b = 0;
+        while (b < n) {
+            if (Port.CellsAt(moved, b) == 0) {
+                Port.CellsPush(order, b);
+            }
+            b += 1;
+        }
+        b = 0;
+        while (b < Port.CellsLen(tail)) {
+            Port.CellsPush(order, Port.CellsAt(tail, b));
+            b += 1;
+        }
+        return Port.CellsLen(order);
     }
     public static int BxKid(Port.Cells boxes, Port.Cells kids, int i, int k) {
         // The `k`th child of a box, or -1.

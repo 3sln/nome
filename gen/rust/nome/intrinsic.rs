@@ -843,6 +843,8 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 3);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     let mut b: i32 = 0;
     while b < 3 {
         crate::port::cells_push(boxes, 0);
@@ -852,6 +854,8 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
         crate::port::cells_push(boxes, 0);
         crate::port::cells_push(boxes, 0);
         crate::port::cells_push(boxes, -1);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 0);
         b += 1;
     }
     af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0);

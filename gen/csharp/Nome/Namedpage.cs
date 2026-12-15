@@ -79,13 +79,15 @@ internal static class Namedpage {
         // box tree needs no field this module would be the only reader of.
         int n = Boxtree.BxCount(boxes);
         int i = 0;
+        int ri = 0;
         Port.CellsDrop(@out, 0);
         while (i < n) {
             Port.CellsPush(@out, -1);
             i += 1;
         }
         i = 0;
-        while (i < n) {
+        while (ri < n) {
+            i = Boxtree.BxRanked(boxes, ri);
             if (NpFrom(pages, i) != NpAuto()) {
                 Port.CellsSet(@out, i, i);
             }
@@ -107,7 +109,7 @@ internal static class Namedpage {
                 }
                 k += 1;
             }
-            i += 1;
+            ri += 1;
         }
         return n;
     }
@@ -237,7 +239,9 @@ internal static class Namedpage {
         // §8.1: `the first printed page's type is the start page value of
         // the root`. Which is a sentence about the root and not about the
         // first page, and is why it is here rather than in the page loop.
-        return NpStart(boxes, kids, pages, @out, 0);
+        // D1667: the root is the box ranked first.
+        int root = Boxtree.BxRanked(boxes, 0);
+        return NpStart(boxes, kids, pages, @out, root);
     }
     public static int Probe(byte[] b, Port.Cells boxes, Port.Cells kids, Port.Cells pages, Port.Cells @out) {
         // Through the identity gate: one tree of five boxes, named with
@@ -263,6 +267,8 @@ internal static class Namedpage {
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 2);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
@@ -270,6 +276,8 @@ internal static class Namedpage {
         Port.CellsPush(boxes, 2);
         Port.CellsPush(boxes, 2);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         int i = 0;
         while (i < 3) {
             Port.CellsPush(boxes, -1);
@@ -279,6 +287,8 @@ internal static class Namedpage {
             Port.CellsPush(boxes, 0);
             Port.CellsPush(boxes, 0);
             Port.CellsPush(boxes, -1);
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, 0);
             i += 1;
         }
         Port.CellsPush(pages, 1);

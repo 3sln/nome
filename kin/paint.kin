@@ -1006,9 +1006,13 @@
   (comment "D1555: `tree order` is `ranks`' (empty: index order).")
   (cells-drop out 0)
   (if (> (pa-count boxes) 0)
-    (let [^Cells ix (new-cells)]
+    (let [^Cells ix (new-cells) ^:mut ^I32 root 0 ^:mut ^I32 r 0]
+      (comment "D1667: the root is the box ranked first, whatever its number.")
+      (if (== (cells-len ranks) (pa-count boxes))
+        (while (< r (cells-len ranks))
+          (do (if (== (cells-at ranks r) 0) (set root r)) (set r (+ r 1)))))
       (pa-index-ranked boxes ranks ix)
-      (pa-unit boxes ix ranks 0 0 out)))
+      (pa-unit boxes ix ranks root 0 out)))
   (return 0))
 
 (defn ^:pub ^I32 pa-order [^Cells boxes ^:mut ^Cells out]

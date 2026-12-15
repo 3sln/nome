@@ -66,6 +66,8 @@ pub(crate) fn four_boxes(mut boxes: &mut crate::port::Cells, mut kids: &mut crat
     crate::port::cells_push(boxes, 3);
     crate::port::cells_push(boxes, -1);
     crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, ot_block());
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
@@ -73,6 +75,8 @@ pub(crate) fn four_boxes(mut boxes: &mut crate::port::Cells, mut kids: &mut crat
     crate::port::cells_push(boxes, 1);
     crate::port::cells_push(boxes, -1);
     crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, ot_block());
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
@@ -80,12 +84,16 @@ pub(crate) fn four_boxes(mut boxes: &mut crate::port::Cells, mut kids: &mut crat
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
     crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, ot_block());
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, ot_inline());
     crate::port::cells_push(boxes, 0);
@@ -93,6 +101,8 @@ pub(crate) fn four_boxes(mut boxes: &mut crate::port::Cells, mut kids: &mut crat
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0);
     af_push(facts, flow, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
     af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
@@ -257,6 +267,8 @@ pub(crate) fn float_run_boxes(mut boxes: &mut crate::port::Cells, mut kids: &mut
     crate::port::cells_push(boxes, 3);
     crate::port::cells_push(boxes, -1);
     crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, ot_block());
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
@@ -264,6 +276,8 @@ pub(crate) fn float_run_boxes(mut boxes: &mut crate::port::Cells, mut kids: &mut
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
     crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, ot_block());
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
@@ -271,12 +285,16 @@ pub(crate) fn float_run_boxes(mut boxes: &mut crate::port::Cells, mut kids: &mut
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
     crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, ot_block());
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0);
     af_push(facts, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
     af_push(facts, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, clear2);
@@ -458,7 +476,7 @@ fn test_the_kept_fold_is_the_whole_fold() {
     let mut i: i32 = 0;
     let mut same: i32 = 0;
     let mut rounds: i32 = 0;
-    // Boxes: el outer inner marker first count split.
+    // Boxes: el outer inner marker first count split rank order.
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, ot_block());
     crate::port::cells_push(boxes, 0);
@@ -466,6 +484,8 @@ fn test_the_kept_fold_is_the_whole_fold() {
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, n);
     crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
     i = 1;
     while i <= n {
         crate::port::cells_push(kids, i);
@@ -476,6 +496,8 @@ fn test_the_kept_fold_is_the_whole_fold() {
         crate::port::cells_push(boxes, (n - 1) + i);
         crate::port::cells_push(boxes, 1);
         crate::port::cells_push(boxes, -1);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 0);
         i += 1;
     }
     i = 1;
@@ -488,6 +510,8 @@ fn test_the_kept_fold_is_the_whole_fold() {
         crate::port::cells_push(boxes, 0);
         crate::port::cells_push(boxes, 0);
         crate::port::cells_push(boxes, -1);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 0);
         i += 1;
     }
     // Facts: the root, each paragraph (a float a third of the time, a

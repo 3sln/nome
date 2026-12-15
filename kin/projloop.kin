@@ -60,7 +60,7 @@
             [nome.blocklayout :refer [bm-at bm-count bm-float bm-block-pct bm-block-bound-pct]]
             [nome.adjoin :refer [af-at af-flow]]
             [nome.sizing :refer [sz-auto]]
-            [nome.boxtree :refer [bx-count bx-at bf-el]]
+            [nome.boxtree :refer [bx-count bx-at bf-el bx-rank bx-ranked]]
             [nome.pagefloat :refer [pf-style-stride]]
             [nome.layoutbreak :refer [lb-fill lb-blank-blocks lb-page-floats lb-caption-pages lb-float-offset]]
             [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-raw-packed fg-raw-dense fg-inset-flow fg-insets
@@ -861,15 +861,17 @@
 
 (defn ^:pub ^I32 pj-page-local-on [] (return 1))
 
-(defn ^:pub ^I32 pj-rows-for [^Cells bands ^I32 para ^:mut ^Cells out]
+(defn ^:pub ^I32 pj-rows-for [^Cells boxes ^Cells bands ^I32 para ^:mut ^Cells out]
   (comment "Paragraph `para`'s rows of `bands`, which are in paragraph order,")
   (comment "into `out`: found by halving, so a page asks it of its paragraphs")
-  (comment "at the cost of the rows' logarithm.")
+  (comment "at the cost of the rows' logarithm. D1667: paragraph order is the")
+  (comment "boxes' RANK order.")
   (cells-drop out 0)
-  (let [^I32 w (rd-bands-stride) ^:mut ^I32 lo 0 ^:mut ^I32 hi (quot (cells-len bands) w)]
+  (let [^I32 w (rd-bands-stride) ^:mut ^I32 lo 0 ^:mut ^I32 hi (quot (cells-len bands) w)
+        ^I32 rp (bx-rank boxes para)]
     (while (< lo hi)
       (let [^I32 mid (quot (+ lo hi) 2)]
-        (if (< (cells-at bands (* mid w)) para) (set lo (+ mid 1)) (set hi mid))))
+        (if (< (bx-rank boxes (cells-at bands (* mid w))) rp) (set lo (+ mid 1)) (set hi mid))))
     (while (and (< (* lo w) (cells-len bands)) (== (cells-at bands (* lo w)) para))
       (do (cells-append out bands (* lo w) w)
           (set lo (+ lo 1)))))
@@ -919,14 +921,15 @@
           (set j (+ j 1)))))
   (return (cells-len into)))
 
-(defn ^:pub ^I32 pj-bands-put [^:mut ^Cells bands ^I32 para ^Cells rows]
+(defn ^:pub ^I32 pj-bands-put [^Cells boxes ^:mut ^Cells bands ^I32 para ^Cells rows]
   (comment "`bands` with paragraph `para`'s rows replaced by `rows`, kept in")
-  (comment "paragraph order: they go before the first row of a later paragraph.")
+  (comment "paragraph order (ranks, D1667): they go before the first row of a")
+  (comment "later paragraph.")
   (let [^Cells out (new-cells) ^I32 w (rd-bands-stride) ^I32 n (quot (cells-len bands) w)
-        ^:mut ^I32 put 0 ^:mut ^I32 i 0]
+        ^:mut ^I32 put 0 ^:mut ^I32 i 0 ^I32 rp (bx-rank boxes para)]
     (while (< i n)
       (let [^I32 pa (cells-at bands (* i w))]
-        (if (and (== put 0) (> pa para))
+        (if (and (== put 0) (> (bx-rank boxes pa) rp))
           (do (cells-append out rows 0 (cells-len rows)) (set put 1)))
         (if (!= pa para) (cells-append out bands (* i w) w))
         (set i (+ i 1))))
@@ -1019,16 +1022,18 @@
     (cells-set ix (+ (* box 2) 1) many)
     (return many)))
 
-(defn ^:pub ^I32 pj-xt-close [^:mut ^Cells table ^Cells ix ^Cells list ^I32 n]
+(defn ^:pub ^I32 pj-xt-close [^Cells boxes ^:mut ^Cells table ^Cells ix ^Cells list ^I32 n]
   (comment "An appended table written back in paragraph order: each box's")
-  (comment "rows, ascending by box, in their order. Answers the row count.")
-  (let [^Cells out (new-cells) ^I32 w (rd-bands-stride) ^:mut ^I32 b 0]
-    (while (< b n)
-      (let [^I32 lo (cells-at ix (* b 2)) ^I32 cnt (cells-at ix (+ (* b 2) 1)) ^:mut ^I32 k 0]
+  (comment "rows, ascending by box RANK (D1667), in their order. Answers the")
+  (comment "row count.")
+  (let [^Cells out (new-cells) ^I32 w (rd-bands-stride) ^:mut ^I32 r 0]
+    (while (< r n)
+      (let [^I32 b (bx-ranked boxes r)
+            ^I32 lo (cells-at ix (* b 2)) ^I32 cnt (cells-at ix (+ (* b 2) 1)) ^:mut ^I32 k 0]
         (while (< k cnt)
           (do (cells-append out table (* (cells-at list (+ lo k)) w) w)
               (set k (+ k 1))))
-        (set b (+ b 1))))
+        (set r (+ r 1))))
     (cells-drop table 0)
     (cells-append table out 0 (cells-len out))
     (return (quot (cells-len out) w))))
@@ -1057,7 +1062,7 @@
   (if (== (cells-len mode) 0) (return 0))
   (return (cells-at mode 0)))
 
-(defn ^:pub ^I32 pj-page-cands-x [^Cells list ^Cells pbands ^Cells tbands
+(defn ^:pub ^I32 pj-page-cands-x [^Cells boxes ^Cells list ^Cells pbands ^Cells tbands
                           ^:mut ^Cells picked ^I32 rnd ^:mut ^Cells pins
                           ^:mut ^Cells hent ^:mut ^Cells hrows
                           ^:mut ^Cells cand ^:mut ^Cells nb
@@ -1077,16 +1082,16 @@
         ^:mut ^I32 i 0]
     (while (< i n)
       (let [^I32 box (cells-at list i)]
-        (pj-rows-for pbands box a)
+        (pj-rows-for boxes pbands box a)
         (comment "D1669: an appended table's rows through its index.")
         (if (== (pj-xt-mode pmode) 1)
           (pj-xt-rows pins pix plist box pin)
-          (pj-rows-for pins box pin))
+          (pj-rows-for boxes pins box pin))
         (if (> (cells-len pin) 0)
-          (do (rd-bands-merge a pin grown) (cells-drop a 0) (cells-append a grown 0 (cells-len grown))))
+          (do (rd-bands-merge boxes a pin grown) (cells-drop a 0) (cells-append a grown 0 (cells-len grown))))
         (if (== tmode 1)
           (pj-xt-rows tbands tix tlist box b)
-          (pj-rows-for tbands box b))
+          (pj-rows-for boxes tbands box b))
         (if (== (pj-cells-same a b) 0)
           (do (if (!= (cells-at picked box) rnd)
                 (do (cells-set picked box rnd)
@@ -1107,10 +1112,10 @@
                     (if (== (pj-xt-mode pmode) 1)
                       (if (== (pj-xt-ok a 0 (cells-len a) box (quot (cells-len pix) 2)) 1)
                         (pj-xt-put pins pix plist box a 0 (cells-len a))
-                        (do (pj-xt-close pins pix plist (quot (cells-len pix) 2))
+                        (do (pj-xt-close boxes pins pix plist (quot (cells-len pix) 2))
                             (cells-set pmode 0 0)
-                            (pj-bands-put pins box a)))
-                      (pj-bands-put pins box a)))))
+                            (pj-bands-put boxes pins box a)))
+                      (pj-bands-put boxes pins box a)))))
               (if (== (pj-cells-same a b) 0)
                 (do (pj-page-hist-push hent hrows box a)
                     (cells-push cand box)
@@ -1120,14 +1125,14 @@
         (set i (+ i 1)))))
   (return (cells-len cand)))
 
-(defn ^:pub ^I32 pj-page-cands [^Cells list ^Cells pbands ^Cells tbands
+(defn ^:pub ^I32 pj-page-cands [^Cells boxes ^Cells list ^Cells pbands ^Cells tbands
                           ^:mut ^Cells picked ^I32 rnd ^:mut ^Cells pins
                           ^:mut ^Cells hent ^:mut ^Cells hrows
                           ^:mut ^Cells cand ^:mut ^Cells nb]
   (comment "`pj-page-cands-x` over tables in paragraph order (no index).")
   (let [^Cells tix (new-cells) ^Cells tlist (new-cells) ^Cells pix (new-cells)
         ^Cells plist (new-cells) ^Cells pmode (new-cells)]
-    (return (pj-page-cands-x list pbands tbands picked rnd pins hent hrows cand nb
+    (return (pj-page-cands-x boxes list pbands tbands picked rnd pins hent hrows cand nb
                              tix tlist 0 pix plist pmode))))
 
 ;; D1655b (B21 ST23): ALL OF A PAGE'S PARAGRAPHS PUT IN AT ONCE. `pj-bands-put`
@@ -1139,15 +1144,16 @@
 ;; pass: the runs between them copied whole, each found by halving. Rows that
 ;; are not all their paragraph's (never, by `pj-page-cands`) go one at a time
 ;; as before.
-(defn ^I32 pj-run-at [^Cells bands ^I32 para]
-  (comment "The first row of `bands` (paragraph order) at or past `para`.")
-  (let [^I32 w (rd-bands-stride) ^:mut ^I32 lo 0 ^:mut ^I32 hi (quot (cells-len bands) w)]
+(defn ^I32 pj-run-at [^Cells boxes ^Cells bands ^I32 para]
+  (comment "The first row of `bands` (paragraph order, ranks) at or past `para`.")
+  (let [^I32 w (rd-bands-stride) ^:mut ^I32 lo 0 ^:mut ^I32 hi (quot (cells-len bands) w)
+        ^I32 rp (bx-rank boxes para)]
     (while (< lo hi)
       (let [^I32 mid (quot (+ lo hi) 2)]
-        (if (< (cells-at bands (* mid w)) para) (set lo (+ mid 1)) (set hi mid))))
+        (if (< (bx-rank boxes (cells-at bands (* mid w))) rp) (set lo (+ mid 1)) (set hi mid))))
     (return lo)))
 
-(defn ^I32 pj-nb-in-place [^Cells tbands ^Cells nb]
+(defn ^I32 pj-nb-in-place [^Cells boxes ^Cells tbands ^Cells nb]
   (comment "1 when every entry of `nb` (box, count, rows) holds as many rows")
   (comment "as its paragraph's run in `tbands`, each row that paragraph's:")
   (comment "`pj-bands-replace` then overwrites the runs where they are, and")
@@ -1155,7 +1161,7 @@
   (let [^I32 w (rd-bands-stride) ^:mut ^I32 at 0]
     (while (< at (cells-len nb))
       (let [^I32 box (cells-at nb at) ^I32 cnt (cells-at nb (+ at 1))
-            ^I32 lo (pj-run-at tbands box) ^:mut ^I32 hi lo ^:mut ^I32 r 0]
+            ^I32 lo (pj-run-at boxes tbands box) ^:mut ^I32 hi lo ^:mut ^I32 r 0]
         (while (and (< (* hi w) (cells-len tbands)) (== (cells-at tbands (* hi w)) box))
           (set hi (+ hi 1)))
         (if (!= (* (- hi lo) w) cnt) (return 0))
@@ -1165,14 +1171,14 @@
         (set at (+ at (+ 2 cnt)))))
     (return 1)))
 
-(defn ^I32 pj-ents-ordered [^Cells tbands ^Cells ents]
+(defn ^I32 pj-ents-ordered [^Cells boxes ^Cells tbands ^Cells ents]
   (comment "1 when the runs of `ents`' boxes (ascending) lie in the table in")
   (comment "that order, none before the last one's end -- as they do in a")
   (comment "table in paragraph order, where the in-place write and the copy")
   (comment "are the same table.")
   (let [^I32 w (rd-bands-stride) ^:mut ^I32 e 0 ^:mut ^I32 prev 0]
     (while (< e (cells-len ents))
-      (let [^I32 box (cells-at ents e) ^I32 lo (pj-run-at tbands box) ^:mut ^I32 hi lo]
+      (let [^I32 box (cells-at ents e) ^I32 lo (pj-run-at boxes tbands box) ^:mut ^I32 hi lo]
         (if (< lo prev) (return 0))
         (while (and (< (* hi w) (cells-len tbands)) (== (cells-at tbands (* hi w)) box))
           (set hi (+ hi 1)))
@@ -1180,7 +1186,7 @@
         (set e (+ e 3))))
     (return 1)))
 
-(defn ^:pub ^I32 pj-bands-replace [^:mut ^Cells tbands ^Cells nb ^:mut ^Cells rowsof]
+(defn ^:pub ^I32 pj-bands-replace [^Cells boxes ^:mut ^Cells tbands ^Cells nb ^:mut ^Cells rowsof]
   (comment "`tbands` with each paragraph's rows in `nb` (box, count, rows) put")
   (comment "in; `rowsof` says which paragraphs have rows.")
   (let [^Cells prow (new-cells) ^Cells ents (new-cells) ^Cells out (new-cells)
@@ -1204,7 +1210,7 @@
         (if (== found 0)
           (let [^:mut ^I32 j (cells-len ents)]
             (cells-push ents box) (cells-push ents (+ at 2)) (cells-push ents cnt)
-            (while (and (> j 0) (> (cells-at ents (- j 3)) box))
+            (while (and (> j 0) (> (bx-rank boxes (cells-at ents (- j 3))) (bx-rank boxes box)))
               (do (let [^:mut ^I32 c 0]
                     (while (< c 3)
                       (do (let [^I32 t (cells-at ents (+ (- j 3) c))]
@@ -1222,7 +1228,7 @@
             (let [^I32 fbox (cells-at nb at) ^I32 fcnt (cells-at nb (+ at 1))]
               (cells-drop prow 0)
               (cells-append prow nb (+ at 2) fcnt)
-              (pj-bands-put tbands fbox prow)
+              (pj-bands-put boxes tbands fbox prow)
               (set at (+ at (+ 2 fcnt)))))
           (return got)))
     (comment "ST33 (D1665): IN PLACE where each paragraph's new rows are as")
@@ -1231,10 +1237,10 @@
     (comment "PARAGRAPH PUT IN, NOT FROM THE TABLE'S START: the rows before its")
     (comment "run are the table's as they are.")
     (if (== (cells-len ents) 0) (return got))
-    (if (and (== (pj-nb-in-place tbands nb) 1) (== (pj-ents-ordered tbands ents) 1))
+    (if (and (== (pj-nb-in-place boxes tbands nb) 1) (== (pj-ents-ordered boxes tbands ents) 1))
       (let [^:mut ^I32 ie 0]
         (while (< ie (cells-len ents))
-          (let [^I32 ilo (pj-run-at tbands (cells-at ents ie))
+          (let [^I32 ilo (pj-run-at boxes tbands (cells-at ents ie))
                 ^I32 ifrom (cells-at ents (+ ie 1))
                 ^I32 icnt (cells-at ents (+ ie 2))
                 ^:mut ^I32 ic 0]
@@ -1243,10 +1249,10 @@
                   (set ic (+ ic 1))))
             (set ie (+ ie 3))))
         (return got)))
-    (let [^:mut ^I32 me 0 ^I32 start (pj-run-at tbands (cells-at ents 0)) ^:mut ^I32 from start]
+    (let [^:mut ^I32 me 0 ^I32 start (pj-run-at boxes tbands (cells-at ents 0)) ^:mut ^I32 from start]
       (while (< me (cells-len ents))
         (let [^I32 mbox (cells-at ents me)
-              ^I32 lo (pj-run-at tbands mbox)
+              ^I32 lo (pj-run-at boxes tbands mbox)
               ^:mut ^I32 hi lo]
           (while (and (< (* hi w) (cells-len tbands)) (== (cells-at tbands (* hi w)) mbox))
             (set hi (+ hi 1)))
@@ -1259,7 +1265,7 @@
       (cells-append tbands out 0 (cells-len out)))
     (return got)))
 
-(defn ^I32 pj-nb-start [^Cells tbands ^Cells nb]
+(defn ^I32 pj-nb-start [^Cells boxes ^Cells tbands ^Cells nb]
   (comment "The row `pj-bands-replace` rewrites the table from: the run of")
   (comment "the smallest paragraph `nb` puts in (each entry box, count,")
   (comment "rows), or -1 for none. Rows before it are kept as they are, the")
@@ -1267,12 +1273,12 @@
   (let [^:mut ^I32 at 0 ^:mut ^I32 least -1]
     (while (< at (cells-len nb))
       (let [^I32 box (cells-at nb at)]
-        (if (or (< least 0) (< box least)) (set least box))
+        (if (or (< least 0) (< (bx-rank boxes box) (bx-rank boxes least))) (set least box))
         (set at (+ at (+ 2 (cells-at nb (+ at 1)))))))
     (if (< least 0) (return -1))
-    (return (pj-run-at tbands least))))
+    (return (pj-run-at boxes tbands least))))
 
-(defn ^:pub ^I32 pj-ix-replace [^:mut ^Cells tbands ^Cells nb ^:mut ^Cells rowsof
+(defn ^:pub ^I32 pj-ix-replace [^Cells boxes ^:mut ^Cells tbands ^Cells nb ^:mut ^Cells rowsof
                           ^I32 nbx ^:mut ^Cells bix ^:mut ^Cells blist ^I32 ixok]
   (comment "ST33 (D1665): `pj-bands-replace`, and `bix`/`blist` kept")
   (comment "`tp-band-index-sorted`'s answer for the table it leaves, where")
@@ -1289,13 +1295,13 @@
   (comment "answers 0 and the refit builds its own as before. A refit built")
   (comment "`tp-band-index-sorted` over every row and box once a refit: pages")
   (comment "x rows. Answers whether the index holds.")
-  (let [^I32 w (rd-bands-stride) ^I32 start (pj-nb-start tbands nb)
+  (let [^I32 w (rd-bands-stride) ^I32 start (pj-nb-start boxes tbands nb)
         ^Cells ents (new-cells) ^:mut ^I32 at 0]
-    (if (and (>= start 0) (== (pj-nb-in-place tbands nb) 1))
-      (do (pj-bands-replace tbands nb rowsof)
+    (if (and (>= start 0) (== (pj-nb-in-place boxes tbands nb) 1))
+      (do (pj-bands-replace boxes tbands nb rowsof)
           (return ixok)))
     (if (or (== ixok 0) (< start 0))
-      (do (pj-bands-replace tbands nb rowsof)
+      (do (pj-bands-replace boxes tbands nb rowsof)
           (if (< start 0) (return ixok))
           (return 0)))
     (comment "The boxes put in, ascending and once each.")
@@ -1303,10 +1309,10 @@
       (let [^I32 box (cells-at nb at) ^I32 cnt (cells-at nb (+ at 1)) ^:mut ^I32 k 0
             ^:mut ^I32 j (cells-len ents)]
         (if (or (or (< box 0) (>= box nbx)) (!= (rem cnt w) 0))
-          (do (pj-bands-replace tbands nb rowsof) (return 0)))
+          (do (pj-bands-replace boxes tbands nb rowsof) (return 0)))
         (while (< k cnt)
           (do (if (!= (cells-at nb (+ (+ at 2) k)) box)
-                (do (pj-bands-replace tbands nb rowsof) (return 0)))
+                (do (pj-bands-replace boxes tbands nb rowsof) (return 0)))
               (set k (+ k w))))
         (let [^:mut ^I32 seen 0 ^:mut ^I32 q 0]
           (while (< q (cells-len ents))
@@ -1314,7 +1320,7 @@
                 (set q (+ q 1))))
           (if (== seen 0)
             (do (cells-push ents box)
-                (while (and (> j 0) (> (cells-at ents (- j 1)) box))
+                (while (and (> j 0) (> (bx-rank boxes (cells-at ents (- j 1))) (bx-rank boxes box)))
                   (do (cells-set ents j (cells-at ents (- j 1)))
                       (cells-set ents (- j 1) box)
                       (set j (- j 1)))))))
@@ -1324,14 +1330,14 @@
         (do (cells-set bix (* (cells-at ents e) 2) 0)
             (cells-set bix (+ (* (cells-at ents e) 2) 1) 0)
             (set e (+ e 1)))))
-    (pj-bands-replace tbands nb rowsof)
+    (pj-bands-replace boxes tbands nb rowsof)
     (let [^I32 nr (quot (cells-len tbands) w) ^:mut ^I32 r start ^:mut ^I32 ei 0
           ^:mut ^I32 last -1]
       (if (> start 0) (set last (cells-at tbands (* (- start 1) w))))
       (while (< r nr)
         (let [^I32 rb (cells-at tbands (* r w)) ^:mut ^I32 cnt2 0]
-          (if (or (<= rb last) (>= rb nbx)) (return 0))
-          (while (and (< ei (cells-len ents)) (< (cells-at ents ei) rb))
+          (if (or (<= (bx-rank boxes rb) (bx-rank boxes last)) (>= rb nbx)) (return 0))
+          (while (and (< ei (cells-len ents)) (< (bx-rank boxes (cells-at ents ei)) (bx-rank boxes rb)))
             (set ei (+ ei 1)))
           (if (and (< ei (cells-len ents)) (== (cells-at ents ei) rb))
             (while (and (< (+ r cnt2) nr) (== (cells-at tbands (* (+ r cnt2) w)) rb))
@@ -1349,12 +1355,13 @@
       (while (< (cells-len blist) nr) (cells-push blist (cells-len blist)))
       (return 1))))
 
-(defn ^I32 pj-sort-cells [^:mut ^Cells a]
-  (comment "`a` in ascending order, in place: a page's few paragraphs.")
+(defn ^I32 pj-sort-cells [^Cells boxes ^:mut ^Cells a]
+  (comment "`a`, boxes, in ascending order (ranks, D1667), in place: a page's")
+  (comment "few paragraphs.")
   (let [^:mut ^I32 i 1]
     (while (< i (cells-len a))
       (let [^I32 v (cells-at a i) ^:mut ^I32 j (- i 1)]
-        (while (and (>= j 0) (> (cells-at a j) v))
+        (while (and (>= j 0) (> (bx-rank boxes (cells-at a j)) (bx-rank boxes v)))
           (do (cells-set a (+ j 1) (cells-at a j))
               (set j (- j 1))))
         (cells-set a (+ j 1) v)
@@ -1413,10 +1420,10 @@
             (set r (+ r 1)))))
     (comment "D1669: both tables appended to through their indexes while the")
     (comment "pages are fitted, written back in paragraph order at the end.")
-    (if (>= (tp-band-index-sorted tbands nbx rw-bix rw-blist) 0)
+    (if (>= (tp-band-index-sorted boxes tbands nbx rw-bix rw-blist) 0)
       (do (set tmode 1) (set ixok 1) (set tlive (cells-len tbands))))
     (cells-push pmode 0)
-    (if (>= (tp-band-index-sorted pins nbx pins-ix pins-list) 0)
+    (if (>= (tp-band-index-sorted boxes pins nbx pins-ix pins-list) 0)
       (cells-set pmode 0 1))
     (if (== (cells-len intr-parents) 0) (tf-box-parents boxes kids intr-parents))
     (set going (rd-pages-open frags links results struts kidbuf pagefrags cands tokens intr heights
@@ -1520,7 +1527,7 @@
               (if (> (cells-len plist) 0)
                 (do (cells-drop sub 0)
                     (cells-append sub pall (cells-at poff fmin) (- (cells-len pall) (cells-at poff fmin)))
-                    (pj-sort-cells plist)
+                    (pj-sort-cells boxes plist)
                     (if (== floats 1)
                       (let [^:mut ^I32 j2 0]
                         (while (< j2 (cells-len plist))
@@ -1532,22 +1539,22 @@
                         (while (< j2 (cells-len plist))
                           (do (cells-set pmark (cells-at plist j2) 0) (set j2 (+ j2 1)))))
                       (cells-drop pb 0))
-                    (if (> (pj-page-cands-x plist pb tbands picked rnd pins hent hrows pcand nb
+                    (if (> (pj-page-cands-x boxes plist pb tbands picked rnd pins hent hrows pcand nb
                                             rw-bix rw-blist tmode pins-ix pins-list pmode) 0)
                       (do (if (== tmode 1)
                             (if (== (pj-xt-put-nb tbands nb rowsof nbx rw-bix rw-blist) 0)
-                              (do (pj-xt-close tbands rw-bix rw-blist nbx)
+                              (do (pj-xt-close boxes tbands rw-bix rw-blist nbx)
                                   (set tmode 0)
-                                  (set ixok (pj-ix-replace tbands nb rowsof nbx rw-bix rw-blist 0)))
+                                  (set ixok (pj-ix-replace boxes tbands nb rowsof nbx rw-bix rw-blist 0)))
                               (do (comment "Written back once the dead rows pass the live ones")
                                   (comment "(and 4,096 rows), the index made again: memory.")
                                   (if (> (cells-len tbands) (+ (* 2 tlive) 24576))
-                                    (do (pj-xt-close tbands rw-bix rw-blist nbx)
-                                        (tp-band-index-sorted tbands nbx rw-bix rw-blist)
+                                    (do (pj-xt-close boxes tbands rw-bix rw-blist nbx)
+                                        (tp-band-index-sorted boxes tbands nbx rw-bix rw-blist)
                                         (set tlive (cells-len tbands))))))
-                            (set ixok (pj-ix-replace tbands nb rowsof nbx rw-bix rw-blist ixok)))
+                            (set ixok (pj-ix-replace boxes tbands nb rowsof nbx rw-bix rw-blist ixok)))
                           (if (== ixok 0)
-                            (if (>= (tp-band-index-sorted tbands nbx rw-bix rw-blist) 0)
+                            (if (>= (tp-band-index-sorted boxes tbands nbx rw-bix rw-blist) 0)
                               (set ixok 1)))
                           (if (< (tp-refit-in boxes kids nodes attrs text t rows sizes lens wmd faces
                                               facts model lines heights round-intr tbands auto
@@ -1593,8 +1600,8 @@
                                               states (cells-at sidx (- back sbase)))
                               (set going 1)
                               (set relaid (+ relaid 1))))))))))))
-    (if (== tmode 1) (pj-xt-close tbands rw-bix rw-blist nbx))
-    (if (== (pj-xt-mode pmode) 1) (pj-xt-close pins pins-ix pins-list nbx))
+    (if (== tmode 1) (pj-xt-close boxes tbands rw-bix rw-blist nbx))
+    (if (== (pj-xt-mode pmode) 1) (pj-xt-close boxes pins pins-ix pins-list nbx))
     (rd-pages-close frags links results struts kidbuf pagefrags cands tokens intr heights
                     boxes kids facts model flts brk lines psizes broot inline room mode dir
                     1 -1 (new-cells) (new-cells) (new-cells) prec (new-cells) (new-cells)
@@ -2054,7 +2061,7 @@
                 (rd-para-bands-x frags rplaced boxes kids facts model lines rwindows shapes shcache bands)))
           (comment "THE BANDS THE NEXT ROUND READS (D1069), with every pin;")
           (comment "the state's digest is of these.")
-          (rd-bands-step bands hist hix pins next frame-cycles)
+          (rd-bands-step boxes bands hist hix pins next frame-cycles)
           (rd-push-band-digests next (bx-count boxes) state)
           (comment "THE PAGE REFERENCES THE NEXT ROUND READS (D1113), from this")
           (comment "round's pages: a round is a pure function of its bands AND of")

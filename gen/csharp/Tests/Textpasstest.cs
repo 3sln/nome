@@ -185,6 +185,10 @@ public static class Textpasstest {
         Port.CellsSet(boxes, 5, 0);
         Port.CellsSet(boxes, Boxtree.BoxStride() + 4, 0);
         Port.CellsSet(boxes, Boxtree.BoxStride() + 5, 0);
+        Port.CellsSet(boxes, 7, 0);
+        Port.CellsSet(boxes, 8, 0);
+        Port.CellsSet(boxes, Boxtree.BoxStride() + 7, 0);
+        Port.CellsSet(boxes, Boxtree.BoxStride() + 8, 0);
         Port.CellsPush(links, 9);
         Port.AssertEq(Textpass.TpTextPass(boxes, kids, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.TextBlob("x"), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), new byte[0][], Port.TextBlob("x"), Port.NewCells(), Port.NewCells(), Port.NewCells(), lines, Port.NewCells(), texts, Port.NewCells(), Port.NewCells(), Port.NewCells(), intr, Port.NewCells(), auto, links, -1, 1000, 0, 1024), 0, "no paragraph is measured");
         Port.AssertEq(Port.CellsLen(texts), 2 * Dlbuild.TxStride(), "a text row a box");

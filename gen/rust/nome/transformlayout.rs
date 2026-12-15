@@ -23,11 +23,11 @@ pub(crate) fn tl_filter(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
     }
     return fv_active(t, rows, el);
 }
-pub(crate) fn tl_sort_abs(mut abs: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tl_sort_abs(boxes: &mut crate::port::Cells, mut abs: &mut crate::port::Cells) -> i32 {
     let mut i: i32 = rd_fx_stride();
     while i < crate::port::cells_len(abs) {
         let mut j: i32 = i;
-        while (j > 0) && (crate::port::cells_at(abs, j - rd_fx_stride()) > crate::port::cells_at(abs, j)) {
+        while (j > 0) && (bx_rank(boxes, crate::port::cells_at(abs, j - rd_fx_stride())) > bx_rank(boxes, crate::port::cells_at(abs, j))) {
             let mut k2: i32 = 0;
             while k2 < rd_fx_stride() {
                 let v: i32 = crate::port::cells_at(abs, j + k2);
@@ -87,7 +87,7 @@ pub fn tl_position(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
         i += rd_fx_stride();
     }
     crate::port::cells_drop(fixed, kept);
-    tl_sort_abs(abs);
+    tl_sort_abs(boxes, abs);
     return 0;
 }
 pub(crate) fn tl_establishes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32, el: i32, fixed: i32) -> i32 {
@@ -159,11 +159,12 @@ pub fn tl_inline_cb(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         crate::port::cells_push(elbox, -1);
         i += 1;
     }
-    // An element's FIRST box (the lowest number), so walked down.
+    // An element's FIRST box (the lowest rank), so walked down the ranks.
     while b >= 0 {
-        let el: i32 = bx_at(boxes, b, bf_el());
+        let rb: i32 = bx_ranked(boxes, b);
+        let el: i32 = bx_at(boxes, rb, bf_el());
         if (el >= 0) && (el < crate::port::cells_len(elbox)) {
-            crate::port::cells_set(elbox, el, b);
+            crate::port::cells_set(elbox, el, rb);
         }
         b -= 1;
     }
@@ -204,7 +205,7 @@ pub fn tl_inline_cb(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     }
     crate::port::cells_drop(fixed, kept);
     if moved > 0 {
-        tl_sort_abs(abs);
+        tl_sort_abs(boxes, abs);
     }
     return moved;
 }

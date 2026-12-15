@@ -520,17 +520,22 @@ final class Tablepaint {
         }
         return 0;
     }
-    public static int tpGroupAt(Port.Cells groups, int g) {
-        // `g`'s position in the ascending `groups`, or -1.
+    public static int tpGroupAt(Port.Cells boxes, Port.Cells groups, int g) {
+        // `g`'s position in `groups`, ascending in source order (ranks,
+        // D1667), or -1.
+        if (g < 0) {
+            return -1;
+        }
         int lo = 0;
         int hi = Port.cellsLen(groups);
+        int rg = Boxtree.bxRank(boxes, g);
         while (lo < hi) {
             int mid = (lo + hi) / 2;
             int v = Port.cellsAt(groups, mid);
             if (v == g) {
                 return mid;
             }
-            if (v < g) {
+            if (Boxtree.bxRank(boxes, v) < rg) {
                 lo = mid + 1;
             } else {
                 hi = mid;
@@ -538,11 +543,12 @@ final class Tablepaint {
         }
         return -1;
     }
-    public static int tpSortedPush(Port.Cells list, int b) {
-        // `b` into ascending `list` from its end: near-sorted input is linear.
+    public static int tpSortedPush(Port.Cells boxes, Port.Cells list, int b) {
+        // `b` into `list`, ascending in source order (ranks, D1667), from its
+        // end: near-sorted input is linear.
         Port.cellsPush(list, b);
         int j = Port.cellsLen(list) - 1;
-        while ((j > 0) && (Port.cellsAt(list, j - 1) > b)) {
+        while ((j > 0) && (Boxtree.bxRank(boxes, Port.cellsAt(list, j - 1)) > Boxtree.bxRank(boxes, b))) {
             Port.cellsSet(list, j, Port.cellsAt(list, j - 1));
             j -= 1;
         }
@@ -600,11 +606,11 @@ final class Tablepaint {
                     tpRestore(model, out, b);
                     Tabledata.tdSet(out, b, Tabledata.tdRow(), i);
                     Port.cellsPush(dirty, b);
-                    tpSortedPush(items, b);
+                    tpSortedPush(boxes, items, b);
                     at += 1;
                 }
             }
-            int k = tpGroupAt(groups, Tabledata.tdAt(model, rb, Tabledata.tdGroup()));
+            int k = tpGroupAt(boxes, groups, Tabledata.tdAt(model, rb, Tabledata.tdGroup()));
             if (k >= 0) {
                 if (Port.cellsAt(gcount, (k * 2) + 1) < 0) {
                     Port.cellsSet(gcount, (k * 2) + 1, i);
@@ -624,7 +630,7 @@ final class Tablepaint {
             Port.cellsSet(gcount, k * 2, 0);
             Port.cellsSet(gcount, (k * 2) + 1, -1);
             Port.cellsPush(dirty, b);
-            tpSortedPush(items, b);
+            tpSortedPush(boxes, items, b);
             i += 1;
         }
         // The page's objects: the statics and the shown, merged ascending.
@@ -634,7 +640,7 @@ final class Tablepaint {
         int na = Port.cellsLen(statics);
         int nc = Port.cellsLen(items);
         while ((a < na) || (c < nc)) {
-            if ((a < na) && ((c >= nc) || (Port.cellsAt(statics, a) < Port.cellsAt(items, c)))) {
+            if ((a < na) && ((c >= nc) || (Boxtree.bxRank(boxes, Port.cellsAt(statics, a)) < Boxtree.bxRank(boxes, Port.cellsAt(items, c))))) {
                 Port.cellsPush(pobjs, Port.cellsAt(statics, a));
                 a += 1;
             } else {

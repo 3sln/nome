@@ -154,6 +154,7 @@ pub fn fp_states(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
     let ns: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let totals: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
+    let mut rk: i32 = 0;
     fp_copy(oldstate, nextstate);
     fp_copy(cursor, totals);
     while i < crate::port::cells_len(cursor) {
@@ -186,8 +187,10 @@ pub fn fp_states(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
         crate::port::cells_set(bs, r#box, state);
         i += 1;
     }
-    i = bx_count(boxes) - 1;
-    while i >= 0 {
+    // D1667: down the RANKS, a box's children before it.
+    rk = bx_count(boxes) - 1;
+    while rk >= 0 {
+        i = bx_ranked(boxes, rk);
         let el: i32 = bx_at(boxes, i, bf_el());
         if (el >= 0) && (node_at(nodes, el, nf_kind()) == nk_text()) {
             if crate::port::cells_at(nextcursor, el) >= crate::port::cells_at(totals, el) {
@@ -239,7 +242,7 @@ pub fn fp_states(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
                 }
             }
         }
-        i -= 1;
+        rk -= 1;
     }
     i = 0;
     while i < crate::port::cells_len(ns) {
@@ -273,6 +276,7 @@ pub(crate) fn fp_anchor_put(mut seen: &mut crate::port::Cells, mut out: &mut cra
 pub(crate) fn fp_anchors(records: &mut crate::port::Cells, from: i32, want: i32, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, texts: &mut crate::port::Cells, placed: &mut crate::port::Cells, cursor: &mut crate::port::Cells, nextcursor: &mut crate::port::Cells, page: i32, mut out: &mut crate::port::Cells) -> i32 {
     let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
+    let mut ri: i32 = 0;
     while i < crate::port::cells_len(cursor) {
         crate::port::cells_push(seen, 0);
         i += 1;
@@ -288,7 +292,8 @@ pub(crate) fn fp_anchors(records: &mut crate::port::Cells, from: i32, want: i32,
         i += 1;
     }
     i = 0;
-    while i < bx_count(boxes) {
+    while ri < bx_count(boxes) {
+        i = bx_ranked(boxes, ri);
         let el: i32 = bx_at(boxes, i, bf_el());
         if (el >= 0) && (el < crate::port::cells_len(cursor)) {
             if crate::port::cells_at(nextcursor, el) > crate::port::cells_at(cursor, el) {
@@ -316,7 +321,7 @@ pub(crate) fn fp_anchors(records: &mut crate::port::Cells, from: i32, want: i32,
                 }
             }
         }
-        i += 1;
+        ri += 1;
     }
     return 0;
 }
@@ -562,9 +567,11 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
             if (b >= 0) && (b < bx_count(boxes)) {
                 let el: i32 = bx_at(boxes, b, bf_el());
                 let mut k: i32 = 0;
+                // D1667: the first such box in order (ranks).
                 while k < bx_count(sourceboxes) {
-                    if (el >= 0) && (bx_at(sourceboxes, k, bf_el()) == el) {
-                        owner = k;
+                    let sk: i32 = bx_ranked(sourceboxes, k);
+                    if (el >= 0) && (bx_at(sourceboxes, sk, bf_el()) == el) {
+                        owner = sk;
                         k = bx_count(sourceboxes);
                     }
                     k += 1;

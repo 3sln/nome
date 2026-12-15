@@ -537,17 +537,22 @@ pub fn tp_page_begin(boxes: &mut crate::port::Cells, model: &mut crate::port::Ce
     }
     return 0;
 }
-pub(crate) fn tp_group_at(groups: &mut crate::port::Cells, g: i32) -> i32 {
-    // `g`'s position in the ascending `groups`, or -1.
+pub(crate) fn tp_group_at(boxes: &mut crate::port::Cells, groups: &mut crate::port::Cells, g: i32) -> i32 {
+    // `g`'s position in `groups`, ascending in source order (ranks,
+    // D1667), or -1.
+    if g < 0 {
+        return -1;
+    }
     let mut lo: i32 = 0;
     let mut hi: i32 = crate::port::cells_len(groups);
+    let rg: i32 = bx_rank(boxes, g);
     while lo < hi {
         let mid: i32 = (lo + hi) / 2;
         let v: i32 = crate::port::cells_at(groups, mid);
         if v == g {
             return mid;
         }
-        if v < g {
+        if bx_rank(boxes, v) < rg {
             lo = mid + 1;
         } else {
             hi = mid;
@@ -555,11 +560,12 @@ pub(crate) fn tp_group_at(groups: &mut crate::port::Cells, g: i32) -> i32 {
     }
     return -1;
 }
-pub(crate) fn tp_sorted_push(mut list: &mut crate::port::Cells, b: i32) -> i32 {
-    // `b` into ascending `list` from its end: near-sorted input is linear.
+pub(crate) fn tp_sorted_push(boxes: &mut crate::port::Cells, mut list: &mut crate::port::Cells, b: i32) -> i32 {
+    // `b` into `list`, ascending in source order (ranks, D1667), from its
+    // end: near-sorted input is linear.
     crate::port::cells_push(list, b);
     let mut j: i32 = crate::port::cells_len(list) - 1;
-    while (j > 0) && (crate::port::cells_at(list, j - 1) > b) {
+    while (j > 0) && (bx_rank(boxes, crate::port::cells_at(list, j - 1)) > bx_rank(boxes, b)) {
         crate::port::cells_set(list, j, crate::port::cells_at(list, j - 1));
         j -= 1;
     }
@@ -617,11 +623,11 @@ pub fn tp_page_model(boxes: &mut crate::port::Cells, model: &mut crate::port::Ce
                 tp_restore(model, out, b);
                 td_set(out, b, td_row(), i);
                 crate::port::cells_push(dirty, b);
-                tp_sorted_push(items, b);
+                tp_sorted_push(boxes, items, b);
                 at += 1;
             }
         }
-        let k: i32 = tp_group_at(groups, td_at(model, rb, td_group()));
+        let k: i32 = tp_group_at(boxes, groups, td_at(model, rb, td_group()));
         if k >= 0 {
             if crate::port::cells_at(gcount, (k * 2) + 1) < 0 {
                 crate::port::cells_set(gcount, (k * 2) + 1, i);
@@ -641,7 +647,7 @@ pub fn tp_page_model(boxes: &mut crate::port::Cells, model: &mut crate::port::Ce
         crate::port::cells_set(gcount, k * 2, 0);
         crate::port::cells_set(gcount, (k * 2) + 1, -1);
         crate::port::cells_push(dirty, b);
-        tp_sorted_push(items, b);
+        tp_sorted_push(boxes, items, b);
         i += 1;
     }
     // The page's objects: the statics and the shown, merged ascending.
@@ -651,7 +657,7 @@ pub fn tp_page_model(boxes: &mut crate::port::Cells, model: &mut crate::port::Ce
     let na: i32 = crate::port::cells_len(statics);
     let nc: i32 = crate::port::cells_len(items);
     while (a < na) || (c < nc) {
-        if (a < na) && ((c >= nc) || (crate::port::cells_at(statics, a) < crate::port::cells_at(items, c))) {
+        if (a < na) && ((c >= nc) || (bx_rank(boxes, crate::port::cells_at(statics, a)) < bx_rank(boxes, crate::port::cells_at(items, c)))) {
             crate::port::cells_push(pobjs, crate::port::cells_at(statics, a));
             a += 1;
         } else {

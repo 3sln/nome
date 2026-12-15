@@ -51,22 +51,22 @@
         ^Cells got (new-cells) ^Cells eight (new-cells)]
     (row bands 3 0 10) (row bands 7 0 20) (row bands 9 0 30)
     (row two 5 0 40) (row two 5 50 60)
-    (assert-eq (pj-bands-put bands 5 two) 5 "two rows in")
+    (assert-eq (pj-bands-put (new-cells) bands 5 two) 5 "two rows in")
     (assert-eq (paras bands) 35579 "before the first later paragraph")
-    (assert-eq (pj-rows-for bands 5 got) 12 "both of paragraph 5's rows")
+    (assert-eq (pj-rows-for (new-cells) bands 5 got) 12 "both of paragraph 5's rows")
     (assert-eq (cells-at got 11) 60 "in their order")
-    (assert-eq (pj-bands-put bands 7 none) 4 "no rows: paragraph 7's go")
+    (assert-eq (pj-bands-put (new-cells) bands 7 none) 4 "no rows: paragraph 7's go")
     (assert-eq (paras bands) 3559 "and nothing else moves")
     (row eight 8 0 70) (row eight 8 80 90)
-    (assert-eq (pj-bands-put bands 8 eight) 6 "a paragraph between")
+    (assert-eq (pj-bands-put (new-cells) bands 8 eight) 6 "a paragraph between")
     (assert-eq (paras bands) 355889 "lands between")
     (row none 9 0 1)
-    (assert-eq (pj-bands-put bands 9 none) 6 "a paragraph's rows replaced")
-    (assert-eq (pj-rows-for bands 9 got) 6 "one row")
+    (assert-eq (pj-bands-put (new-cells) bands 9 none) 6 "a paragraph's rows replaced")
+    (assert-eq (pj-rows-for (new-cells) bands 9 got) 6 "one row")
     (assert-eq (cells-at got 5) 1 "the new one")
-    (assert-eq (pj-rows-for bands 4 got) 0 "a paragraph with none")
-    (assert-eq (pj-rows-for bands 0 got) 0 "before every row")
-    (assert-eq (pj-rows-for bands 12 got) 0 "after every row")))
+    (assert-eq (pj-rows-for (new-cells) bands 4 got) 0 "a paragraph with none")
+    (assert-eq (pj-rows-for (new-cells) bands 0 got) 0 "before every row")
+    (assert-eq (pj-rows-for (new-cells) bands 12 got) 0 "after every row")))
 
 (deftest test-a-paragraph-that-comes-back-is-pinned-and-settles
   (let [^Cells tbands (new-cells) ^Cells pbands (new-cells) ^Cells pins (new-cells)
@@ -80,34 +80,34 @@
     (comment "float now says B (0..20): a candidate, B its new rows.")
     (row tbands 2 0 5) (row tbands 4 0 10)
     (row pbands 4 0 20)
-    (assert-eq (pj-page-cands list pbands tbands picked 1 pins hent hrows cand nb) 1
+    (assert-eq (pj-page-cands (new-cells) list pbands tbands picked 1 pins hent hrows cand nb) 1
                "B is not A")
     (assert-eq (cells-at cand 0) 4 "paragraph 4")
     (assert-eq (cells-at nb 1) 6 "one row")
     (assert-eq (cells-at nb 7) 20 "B")
     (assert-eq (cells-len pins) 0 "nothing pinned yet")
-    (pj-bands-replace tbands nb rowsof)
+    (pj-bands-replace (new-cells) tbands nb rowsof)
     (assert-eq (cells-at rowsof 4) 1 "paragraph 4 has rows")
     (comment "BROKEN BESIDE B, THE PAGE SAYS A AGAIN: the self-break class.")
     (cells-drop pbands 0) (row pbands 4 0 10)
-    (assert-eq (pj-page-cands list pbands tbands picked 1 pins hent hrows cand nb) 1
+    (assert-eq (pj-page-cands (new-cells) list pbands tbands picked 1 pins hent hrows cand nb) 1
                "fitted once more")
     (assert-eq (cells-at nb 1) 12 "against both rows")
-    (assert-eq (pj-rows-for pins 4 got) 12 "and pinned to both")
+    (assert-eq (pj-rows-for (new-cells) pins 4 got) 12 "and pinned to both")
     (assert-eq (cells-at got 5) 10 "A first, as it was first")
     (assert-eq (cells-at got 11) 20 "then B")
-    (pj-bands-replace tbands nb rowsof)
+    (pj-bands-replace (new-cells) tbands nb rowsof)
     (assert-eq (paras tbands) 244 "in paragraph order")
     (comment "AND IT SETTLES: whichever of the two the page says next, the")
     (comment "round's form of it is the pin, which is what it was broken with.")
-    (assert-eq (pj-page-cands list pbands tbands picked 1 pins hent hrows cand nb) 0
+    (assert-eq (pj-page-cands (new-cells) list pbands tbands picked 1 pins hent hrows cand nb) 0
                "A again is no change")
     (cells-drop pbands 0) (row pbands 4 0 20)
-    (assert-eq (pj-page-cands list pbands tbands picked 1 pins hent hrows cand nb) 0
+    (assert-eq (pj-page-cands (new-cells) list pbands tbands picked 1 pins hent hrows cand nb) 0
                "nor is B")
     (comment "A NEW ROW BESIDE THE PIN IS A CHANGE, the pin grown by it.")
     (cells-drop pbands 0) (row pbands 4 0 30)
-    (assert-eq (pj-page-cands list pbands tbands picked 1 pins hent hrows cand nb) 1
+    (assert-eq (pj-page-cands (new-cells) list pbands tbands picked 1 pins hent hrows cand nb) 1
                "C is new")
     (assert-eq (cells-at nb 1) 18 "the pin, then C")
     (assert-eq (cells-at nb 19) 30 "C last")))
@@ -119,12 +119,12 @@
     (cells-fill picked 10 0)
     (cells-push list 3) (cells-push list 6)
     (row tbands 3 0 10) (row pbands 3 0 10)
-    (assert-eq (pj-page-cands list pbands tbands picked 1 pins hent hrows cand nb) 0
+    (assert-eq (pj-page-cands (new-cells) list pbands tbands picked 1 pins hent hrows cand nb) 0
                "the same rows, and no rows at all, are no change")
     (assert-eq (cells-len hent) 0 "and nothing is remembered")
     (comment "A PARAGRAPH THAT LOSES ITS FLOAT is a change to no rows.")
     (cells-drop pbands 0)
-    (assert-eq (pj-page-cands list pbands tbands picked 1 pins hent hrows cand nb) 1
+    (assert-eq (pj-page-cands (new-cells) list pbands tbands picked 1 pins hent hrows cand nb) 1
                "its rows are gone")
     (assert-eq (cells-at nb 1) 0 "to none")))
 
@@ -184,7 +184,7 @@
                       (set k (- k 1)))))
               (set p (+ p 1))))
         (cells-drop plain 0) (cells-append plain tbands 0 (cells-len tbands))
-        (if (< (tp-band-index-sorted tbands nbx ix rl) 0) (set ok 0))
+        (if (< (tp-band-index-sorted (new-cells) tbands nbx ix rl) 0) (set ok 0))
         (comment "Five refits, each putting in one to three paragraphs at or")
         (comment "past a random one, the rest of their rows new.")
         (let [^:mut ^I32 step 0]
@@ -207,24 +207,24 @@
                 (comment "replace then writes in place.")
                 (let [^:mut ^I32 at 0 ^:mut ^I32 same 1 ^Cells had (new-cells)]
                   (while (< at (cells-len nb))
-                    (do (if (!= (pj-rows-for tbands (cells-at nb at) had) (cells-at nb (+ at 1)))
+                    (do (if (!= (pj-rows-for (new-cells) tbands (cells-at nb at) had) (cells-at nb (+ at 1)))
                           (set same 0))
                         (set at (+ at (+ 2 (cells-at nb (+ at 1)))))))
                   (if (== same 1) (set inplace (+ inplace 1))))
-                (set ok (pj-ix-replace tbands nb rowsof nbx ix rl ok))
+                (set ok (pj-ix-replace (new-cells) tbands nb rowsof nbx ix rl ok))
                 (comment "The reference: each paragraph put in alone (`pj-bands-put`).")
                 (let [^:mut ^I32 at2 0 ^Cells one (new-cells)]
                   (while (< at2 (cells-len nb))
                     (let [^I32 cnt2 (cells-at nb (+ at2 1))]
                       (cells-drop one 0)
                       (cells-append one nb (+ at2 2) cnt2)
-                      (pj-bands-put plain (cells-at nb at2) one)
+                      (pj-bands-put (new-cells) plain (cells-at nb at2) one)
                       (set at2 (+ at2 (+ 2 cnt2))))))
                 (set steps (+ steps 1))
                 (if (== (pl-same tbands plain) 1) (set holds (+ holds 1)))
                 (if (== ok 1)
                   (do (set kept (+ kept 1))
-                      (tp-band-index-sorted plain nbx ix2 rl2)
+                      (tp-band-index-sorted (new-cells) plain nbx ix2 rl2)
                       (if (and (== (pl-same ix ix2) 1) (== (pl-same rl rl2) 1))
                         (set holds (+ holds 1))
                         (set holds (- holds 1000)))
@@ -265,7 +265,7 @@
                       (set k (- k 1)))))
               (set p (+ p 1))))
         (cells-drop plain 0) (cells-append plain tbands 0 (cells-len tbands))
-        (assert-that (>= (tp-band-index-sorted tbands nbx ix rl) 0) "a table in paragraph order opens")
+        (assert-that (>= (tp-band-index-sorted (new-cells) tbands nbx ix rl) 0) "a table in paragraph order opens")
         (let [^:mut ^I32 step 0]
           (while (< step 6)
             (do (cells-drop nb 0)
@@ -288,13 +288,13 @@
                     (let [^I32 cnt2 (cells-at nb (+ at2 1))]
                       (cells-drop one 0)
                       (cells-append one nb (+ at2 2) cnt2)
-                      (pj-bands-put plain (cells-at nb at2) one)
+                      (pj-bands-put (new-cells) plain (cells-at nb at2) one)
                       (set at2 (+ at2 (+ 2 cnt2))))))
                 (set steps (+ steps 1))
                 (let [^:mut ^I32 box 0 ^:mut ^I32 same 1 ^:mut ^I32 sc 1]
                   (while (< box nbx)
                     (do (pj-xt-rows tbands ix rl box a)
-                        (pj-rows-for plain box b)
+                        (pj-rows-for (new-cells) plain box b)
                         (if (== (pl-same a b) 0) (set same 0))
                         (rd-para-flts plain box 1 500 b)
                         (rd-para-flts-ix tbands ix rl box 1 500 a)
@@ -306,12 +306,12 @@
                   (set rowsok (+ rowsok same))
                   (set scanok (+ scanok sc)))
                 (set step (+ step 1)))))
-        (pj-xt-close tbands ix rl nbx)
+        (pj-xt-close (new-cells) tbands ix rl nbx)
         (if (== (pl-same tbands plain) 1) (set closed (+ closed 1)))
         (comment "A put whose rows are not all its box's is refused, nothing written.")
         (cells-drop nb 0)
         (cells-push nb 1) (cells-push nb 6) (row nb 2 0 10)
-        (tp-band-index-sorted tbands nbx ix rl)
+        (tp-band-index-sorted (new-cells) tbands nbx ix rl)
         (cells-drop a 0) (cells-append a tbands 0 (cells-len tbands))
         (if (and (== (pj-xt-put-nb tbands nb rowsof nbx ix rl) 0) (== (pl-same a tbands) 1))
           (set refused (+ refused 1)))

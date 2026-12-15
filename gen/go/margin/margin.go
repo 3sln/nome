@@ -929,12 +929,14 @@ func MgAssignedScan(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pag
 	var page int32 = -1
 	var leads int32 = 1
 	var b int32 = 0
+	// D1667: the first such box in ORDER (ranks).
 	for (b < nb) && (page < 0) {
-		var e int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var rb int32 = boxtree.BxRanked(boxes, b)
+		var e int32 = boxtree.BxAt(boxes, rb, boxtree.BfEl())
 		if e >= el {
-			if b < int32(len(stateV)) {
-				if stateV[b] >= 0 {
-					page = stateV[b]
+			if rb < int32(len(stateV)) {
+				if stateV[rb] >= 0 {
+					page = stateV[rb]
 				}
 			}
 		}
@@ -1003,12 +1005,14 @@ func MgAssignIndex(boxes *port.Cells, state *port.Cells, ax *port.Cells) int32 {
 		port.CellsPush(ax, -1)
 		i0 += 1
 	}
+	// D1667: `box order` is RANK order: down the ranks, least rank kept.
 	b = ns
 	for b > 0 {
 		b -= 1
-		var e1 int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
-		if (e1 >= 0) && (stateV[b] >= 0) {
-			port.CellsSet(ax, 1+e1, b)
+		var rb1 int32 = boxtree.BxRanked(boxes, b)
+		var e1 int32 = boxtree.BxAt(boxes, rb1, boxtree.BfEl())
+		if (e1 >= 0) && (stateV[rb1] >= 0) {
+			port.CellsSet(ax, 1+e1, rb1)
 		}
 	}
 	var es int32 = ne - 1
@@ -1016,7 +1020,7 @@ func MgAssignIndex(boxes *port.Cells, state *port.Cells, ax *port.Cells) int32 {
 	for es >= 0 {
 		var v int32 = port.CellsAt(ax, 1+es)
 		if v >= 0 {
-			if (first < 0) || (v < first) {
+			if (first < 0) || (boxtree.BxRank(boxes, v) < boxtree.BxRank(boxes, first)) {
 				first = v
 			}
 		}
@@ -1466,9 +1470,11 @@ func MgPseudoBox(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *p
 	var nb int32 = boxtree.BxCount(boxes)
 	var eb int32 = -1
 	var b int32 = 0
+	// D1667: its first box in ORDER (ranks).
 	for (b < nb) && (eb < 0) {
-		if boxtree.BxAt(boxes, b, boxtree.BfEl()) == el {
-			eb = b
+		var rb int32 = boxtree.BxRanked(boxes, b)
+		if boxtree.BxAt(boxes, rb, boxtree.BfEl()) == el {
+			eb = rb
 		}
 		b += 1
 	}
@@ -3018,7 +3024,10 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	// EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
 	var nb int32 = boxtree.BxCount(boxes)
 	var bi int32 = 0
-	for bi < nb {
+	var ri int32 = 0
+	// D1667: an instance's box is its node's first in ORDER (ranks).
+	for ri < nb {
+		bi = boxtree.BxRanked(boxes, ri)
 		var el int32 = boxtree.BxAt(boxes, bi, boxtree.BfEl())
 		var j int32 = 0
 		for j < n {
@@ -3035,7 +3044,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 			}
 			j += 1
 		}
-		bi += 1
+		ri += 1
 	}
 	// THE FIXED DIMENSIONS FIRST: a side box's width is its margin's,
 	// known before any text is broken.

@@ -907,6 +907,8 @@ func Probe(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.C
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 3)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	var b int32 = 0
 	for b < 3 {
 		port.CellsPush(boxes, 0)
@@ -916,6 +918,8 @@ func Probe(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.C
 		port.CellsPush(boxes, 0)
 		port.CellsPush(boxes, 0)
 		port.CellsPush(boxes, -1)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
 		b += 1
 	}
 	adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0)

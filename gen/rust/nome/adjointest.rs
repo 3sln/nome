@@ -61,6 +61,8 @@ pub(crate) fn build_tree(mut boxes: &mut crate::port::Cells, mut kids: &mut crat
         }
         crate::port::cells_push(boxes, count);
         crate::port::cells_push(boxes, -1);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 0);
         j += 1;
     }
     return 0;

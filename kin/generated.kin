@@ -69,7 +69,7 @@
                                xr-resolve]]
             [nome.boxtree :refer [pg-stride pg-size pg-before pg-after
                                   pg-self pg-empty pg-text pg-marker pg-footnote-call pg-footnote-marker pg-wrappers bx-count bx-at bf-el
-                                  pg-wrapper]]
+                                  pg-wrapper bx-ranked]]
             [nome.display :refer [dp-parse dp-marker ot-none ot-inline
                                   it-flow it-flow-root]]
             [nome.marker :refer [mk-content mk-image mk-string mk-space-cp]]
@@ -3170,18 +3170,20 @@
   (comment "are walked in the order the scan walked them, so a node two chains")
   (comment "hold keeps the later owner, as the scan's last match did.")
   (cells-drop out 0)
-  (let [^:mut ^I32 b 0
+  (comment "D1667: the boxes in ORDER (ranks).")
+  (let [^:mut ^I32 b 0 ^:mut ^I32 rb 0
         ^:mut ^I32 el 0
         ^I32 n (node-count nodes)
         ^Cells listed (new-cells)
         ^Cells owner (new-cells)]
     (cells-fill listed n 0)
-    (while (< b (bx-count boxes))
-      (do (let [^I32 be (bx-at boxes b (bf-el))]
+    (while (< rb (bx-count boxes))
+      (do (set b (bx-ranked boxes rb))
+          (let [^I32 be (bx-at boxes b (bf-el))]
             (if (>= (pf-image-width imgs be) 0)
               (do (cells-push out be)
                   (if (and (>= be 0) (< be n)) (cells-set listed be 1)))))
-          (set b (+ b 1))))
+          (set rb (+ rb 1))))
     (while (< el n)
       (do (if (>= (pf-image-width imgs el) 0)
             (let [^:mut ^I32 origin el]

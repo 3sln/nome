@@ -47,13 +47,13 @@
     (comment "round 1: four lines' band; round 2: clipped to three; round 3:")
     (comment "four again -- which would repeat round 2's T, so it pins.")
     (bc-row b 3 0 4160)
-    (assert-eq (rd-bands-next b hist hix pins next) 0 "round one pins nothing")
+    (assert-eq (rd-bands-next (new-cells) b hist hix pins next) 0 "round one pins nothing")
     (cells-drop b 0)
     (bc-row b 3 0 3840)
-    (assert-eq (rd-bands-next b hist hix pins next) 0 "nor round two")
+    (assert-eq (rd-bands-next (new-cells) b hist hix pins next) 0 "nor round two")
     (cells-drop b 0)
     (bc-row b 3 0 4160)
-    (assert-eq (rd-bands-next b hist hix pins next) 1
+    (assert-eq (rd-bands-next (new-cells) b hist hix pins next) 1
                "round three repeats round two's bands, a round back: one pin")
     (bc-row want 3 0 4160)
     (bc-row want 3 0 3840)
@@ -62,7 +62,7 @@
     (assert-eq (bc-ends pins) (bc-ends want) "which is the pin")
     (cells-drop b 0)
     (bc-row b 3 0 3840)
-    (assert-eq (rd-bands-next b hist hix pins next) 0
+    (assert-eq (rd-bands-next (new-cells) b hist hix pins next) 0
                "a derived row the pin holds adds nothing")
     (assert-eq (bc-ends next) (bc-ends want) "so the bands repeat: settled")
     (assert-eq (rd-bh-rounds hix) 5 "five T's: none, then four rounds'")))
@@ -72,9 +72,9 @@
         ^Cells b (new-cells) ^Cells next (new-cells)]
     (rd-bands-begin hist hix)
     (bc-row b 3 0 4160)
-    (rd-bands-next b hist hix pins next)
-    (rd-bands-next b hist hix pins next)
-    (assert-eq (rd-bands-next b hist hix pins next) 0
+    (rd-bands-next (new-cells) b hist hix pins next)
+    (rd-bands-next (new-cells) b hist hix pins next)
+    (assert-eq (rd-bands-next (new-cells) b hist hix pins next) 0
                "the same bands three times is settling, not a cycle")
     (assert-eq (cells-len pins) 0 "and leaves no pin")))
 
@@ -89,7 +89,7 @@
           (if (== (- r (* 2 (quot r 2))) 0)
             (bc-row b 5 0 4160)
             (bc-row b 5 0 3840))
-          (rd-bands-next b hist hix pins next)
+          (rd-bands-next (new-cells) b hist hix pins next)
           (set r (+ r 1))))
     (assert-eq (rd-bands-count pins) 2 "two rows pinned")
     (assert-eq (rd-bands-at pins 0 (rd-bands-para)) 5 "both paragraph five's")
@@ -105,7 +105,7 @@
     (bc-row b 4 0 200)
     (bc-row b 4 0 100)
     (bc-row b 9 0 70)
-    (rd-bands-merge b pins out)
+    (rd-bands-merge (new-cells) b pins out)
     (assert-eq (rd-bands-count out) 4 "every derived row, the pinned one once")
     (assert-eq (rd-bands-at out 1 (rd-bands-block-end)) 100
                "a pinned paragraph's pin comes first")
@@ -113,7 +113,7 @@
                "then the row it lacked")
     (assert-eq (rd-bands-count pins) 2 "which the pin keeps")
     (cells-drop b 0)
-    (rd-bands-merge b pins out)
+    (rd-bands-merge (new-cells) b pins out)
     (assert-eq (rd-bands-count out) 2
                "and a round that derives nothing still reads the pin")))
 
@@ -122,17 +122,17 @@
         ^Cells b (new-cells) ^Cells next (new-cells)]
     (rd-bands-begin hist hix)
     (bc-row b 3 0 4160)
-    (rd-bands-next b hist hix pins next)
+    (rd-bands-next (new-cells) b hist hix pins next)
     (cells-drop b 0)
     (bc-row b 3 0 3840)
-    (rd-bands-next b hist hix pins next)
+    (rd-bands-next (new-cells) b hist hix pins next)
     (cells-drop b 0)
     (bc-row b 3 0 4160)
-    (rd-bands-next b hist hix pins next)
+    (rd-bands-next (new-cells) b hist hix pins next)
     (comment "Pinned now. A derived set that empties is the pin alone -- a")
     (comment "T seen before the pin is not looked for.")
     (cells-drop b 0)
-    (assert-eq (rd-bands-next b hist hix pins next) 0
+    (assert-eq (rd-bands-next (new-cells) b hist hix pins next) 0
                "the pin's own T is not a new cycle")
     (assert-eq (rd-bands-count next) 2 "and the pin is what is read")))
 
@@ -147,9 +147,9 @@
     (cells-push bands 12800)
     (cells-push bands 0)
     (cells-push bands 1280)
-    (rd-bands-next bands hist hix pins next)
+    (rd-bands-next (new-cells) bands hist hix pins next)
     (comment "It moves whole to a 200px frame and needs no width correction.")
     (cells-drop bands 0)
-    (rd-bands-next bands hist hix pins next)
+    (rd-bands-next (new-cells) bands hist hix pins next)
     (assert-eq (rd-bands-count pins) 0 "the earlier frame does not become a float pin")
     (assert-eq (rd-bands-count next) 0 "text in the later frame reads its own width")))

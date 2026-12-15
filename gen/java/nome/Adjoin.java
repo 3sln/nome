@@ -503,6 +503,8 @@ final class Adjoin {
             Port.cellsPush(boxes, probeFirst(i));
             Port.cellsPush(boxes, probeCount(i));
             Port.cellsPush(boxes, -1);
+            Port.cellsPush(boxes, 0);
+            Port.cellsPush(boxes, 0);
             i += 1;
         }
         i = 0;

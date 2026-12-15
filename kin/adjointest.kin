@@ -99,7 +99,7 @@
           (let [^:mut ^I32 count 0]
             (if (== j 0) (set count (- n 1)))
             (cells-push boxes count))
-          (cells-push boxes -1)
+          (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
           (set j (+ j 1)))))
   (return 0))
 

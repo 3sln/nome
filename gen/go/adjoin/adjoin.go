@@ -544,6 +544,8 @@ func Probe(boxes *port.Cells, kids *port.Cells, facts *port.Cells) int32 {
 		port.CellsPush(boxes, probeFirst(i))
 		port.CellsPush(boxes, probeCount(i))
 		port.CellsPush(boxes, -1)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
 		i += 1
 	}
 	i = 0

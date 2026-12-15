@@ -1847,9 +1847,20 @@ func (d *Document) BoxTree(e *Engine) int32 {
 	t, r, sz, l := d.lens()
 	layoutfill.LoWrapMulticol(d.boxes, d.boxKids, t, r, sz, l, d.cfg.RootFontSize,
 		port.NewCells())
+	if boxOrderProbe != nil {
+		d.boxRoot = boxOrderProbe(d)
+	}
 	d.boxBuilt = true
 	return d.boxRoot
 }
+
+// boxOrderProbe is nil in every build but `bb bglazy`'s (D1667, BG2b-2): a
+// gate overlay sets it to renumber the finished box tree (`boxtree.BtPermute`
+// -- every expanded host's descendant boxes to the end, or a random subtree's)
+// and answers the new root. Box numbers carry no document order (the rank
+// does, `boxtree.BxRank`), so the PDF must not change; the gate renders every
+// case with and without it.
+var boxOrderProbe func(d *Document) int32
 
 // LayoutFacts binds inputs to kin.
 //

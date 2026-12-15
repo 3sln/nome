@@ -8,6 +8,7 @@
 ;; offset moved to where the segment now starts) -- on arenas written by hand.
 (ns nome.textcachetest
   (:require [nome.dlbuild :refer [tx-stride]]
+            [nome.boxtree :refer [box-stride]]
             [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-set
@@ -54,16 +55,16 @@
   (cells-push kids 3)
   (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
   (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 2)
-  (cells-push boxes -1)
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
   (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
   (cells-push boxes -1) (cells-push boxes 2) (cells-push boxes 1)
-  (cells-push boxes -1)
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
   (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
   (cells-push boxes -1) (cells-push boxes 3) (cells-push boxes 0)
-  (cells-push boxes -1)
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
   (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
   (cells-push boxes -1) (cells-push boxes 3) (cells-push boxes 0)
-  (cells-push boxes -1)
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
   (cells-push up -1)
   (cells-push up 0)
   (cells-push up 0)
@@ -146,7 +147,7 @@
     (ct-row bands 3 300 400)
     (ct-row bands 5 0 50)
     (assert-eq (tc-band-index bands 6 ix rl) 4 "the counting sort")
-    (assert-eq (tp-band-index-sorted bands 6 ix2 rl2) 4 "and the run")
+    (assert-eq (tp-band-index-sorted (new-cells) bands 6 ix2 rl2) 4 "and the run")
     (assert-eq (cells-len ix2) (cells-len ix) "an index the same length")
     (comment "Each box's count, and the first row of each box that has one")
     (comment "(a box with none is never read for it).")
@@ -164,11 +165,11 @@
     (assert-eq (cells-at ix2 7) 2 "box 3 has two")
     (assert-eq (cells-at ix2 6) 1 "from row 1")
     (ct-row bands 2 0 10)
-    (assert-eq (tp-band-index-sorted bands 6 ix2 rl2) -1 "a row out of order")
+    (assert-eq (tp-band-index-sorted (new-cells) bands 6 ix2 rl2) -1 "a row out of order")
     (assert-eq (cells-at ix2 7) 2 "and the index is left as it was")
     (cells-drop bands 0)
     (ct-row bands 7 0 10)
-    (assert-eq (tp-band-index-sorted bands 6 ix2 rl2) -1 "a row naming no box")))
+    (assert-eq (tp-band-index-sorted (new-cells) bands 6 ix2 rl2) -1 "a row naming no box")))
 
 (deftest test-the-key-is-a-box-s-own-rows-row-for-row
   (let [^Cells bands (new-cells) ^Cells ix (new-cells) ^Cells rl (new-cells)
@@ -395,7 +396,7 @@
         ^Cells lns (new-cells) ^Cells intr (new-cells) ^Cells lb (new-cells)]
     (ct-tree boxes kids up)
     (comment "Box 3 an inline box (outer `ot-inline`, 3); every box in flow.")
-    (cells-set boxes (+ (* 3 7) 1) 3)
+    (cells-set boxes (+ (* 3 (box-stride)) 1) 3)
     (ct-fill facts (* 4 (af-stride)) 0)
     (cells-set facts (* 3 (af-stride)) 1)
     (tc-band-index bands 4 ix rl)
@@ -803,14 +804,14 @@
         ^Cells bands (new-cells) ^Cells ix (new-cells) ^Cells rl (new-cells)
         ^Cells tc (new-cells) ^Cells td (new-cells) ^Cells ts (new-cells)]
     (ct-tree boxes kids up)
-    (cells-set boxes (+ (* 1 7) 2) (it-table-cell))
+    (cells-set boxes (+ (* 1 (box-stride)) 2) (it-table-cell))
     (assert-eq (tp-defer-mark boxes (new-cells) up dmark) 2 "the cell and the box in it")
     (assert-eq (cells-at dmark 1) 1 "the cell")
     (assert-eq (cells-at dmark 3) 1 "the box under it")
     (assert-eq (cells-at dmark 0) 0 "not the box holding the cell")
     (assert-eq (cells-at dmark 2) 0 "nor its sibling")
-    (cells-set boxes (+ (* 1 7) 2) 0)
-    (cells-set boxes (+ (* 3 7) 2) (it-table-cell))
+    (cells-set boxes (+ (* 1 (box-stride)) 2) 0)
+    (cells-set boxes (+ (* 3 (box-stride)) 2) (it-table-cell))
     (assert-eq (tp-defer-mark boxes (new-cells) up dmark) 1 "a cell with no box under it")
     (assert-eq (cells-at dmark 1) 0 "and its parent is not marked")
     (tc-band-index bands 4 ix rl)

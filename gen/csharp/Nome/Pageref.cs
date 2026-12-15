@@ -43,10 +43,12 @@ internal static class Pageref {
             return 0;
         }
         Port.CellsFill(first, n, -1);
+        // D1667: an element's first box in ORDER: down the ranks.
         while (b >= 0) {
-            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int rb = Boxtree.BxRanked(boxes, b);
+            int el = Boxtree.BxAt(boxes, rb, Boxtree.BfEl());
             if (el >= 0) {
-                Port.CellsSet(first, el, b);
+                Port.CellsSet(first, el, rb);
             }
             b -= 1;
         }
@@ -394,18 +396,21 @@ internal static class Pageref {
         if (b > Port.CellsLen(state)) {
             b = Port.CellsLen(state);
         }
+        // D1667: `box order` is RANK order: down the ranks, and the least
+        // rank kept.
         while (b > 0) {
             b -= 1;
-            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
-            if ((el >= 0) && (Port.CellsAt(state, b) >= 0)) {
-                Port.CellsSet(index, el, b);
+            int rb = Boxtree.BxRanked(boxes, b);
+            int el = Boxtree.BxAt(boxes, rb, Boxtree.BfEl());
+            if ((el >= 0) && (Port.CellsAt(state, rb) >= 0)) {
+                Port.CellsSet(index, el, rb);
             }
             visited += 1;
         }
         while (e >= 0) {
             int box = Port.CellsAt(index, e);
             if (box >= 0) {
-                if ((first < 0) || (box < first)) {
+                if ((first < 0) || (Boxtree.BxRank(boxes, box) < Boxtree.BxRank(boxes, first))) {
                     first = box;
                 }
             }

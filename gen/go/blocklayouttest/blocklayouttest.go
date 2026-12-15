@@ -50,6 +50,8 @@ func pushBox(boxes *port.Cells, facts *port.Cells, model *port.Cells, first int3
 	port.CellsPush(boxes, first)
 	port.CellsPush(boxes, count)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	adjoin.AfPush(facts, flow, 1, bfc, topEdge, bottomEdge, heightAuto, heightZero, 1, 0, 0, root, clear)
 	blocklayout.BmPush(model, ms, me, 0, 0, ebs, ebe, eis, eie, blockSize, sizing.SzAuto())
 	return 0
@@ -63,6 +65,8 @@ func pushBoxInline(boxes *port.Cells, facts *port.Cells, model *port.Cells, firs
 	port.CellsPush(boxes, first)
 	port.CellsPush(boxes, count)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	var auto int32 = 0
 	if bsize == lu.LuNone() {
 		auto = 1
@@ -80,6 +84,8 @@ func pushBoxBounded(boxes *port.Cells, facts *port.Cells, model *port.Cells, fir
 	port.CellsPush(boxes, first)
 	port.CellsPush(boxes, count)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	var auto int32 = 0
 	if bsize == lu.LuNone() {
 		auto = 1
@@ -1788,6 +1794,8 @@ func pushFloat(boxes *port.Cells, facts *port.Cells, model *port.Cells, isize in
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	adjoin.AfPush(facts, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, clear)
 	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, bsize, isize)
 	blocklayout.BmSetFloat(model, me, side)
@@ -1986,6 +1994,8 @@ func pushInlineFloat(boxes *port.Cells, facts *port.Cells, model *port.Cells, is
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	adjoin.AfPush(facts, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0)
 	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, bsize, isize)
 	blocklayout.BmSetFloat(model, me, 1)
@@ -2002,6 +2012,8 @@ func anchoredPara(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model 
 	port.CellsPush(boxes, 2)
 	port.CellsPush(boxes, 1)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	adjoin.AfPush(facts, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0)
 	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, lu.LuNone(), sizing.SzAuto())
 	pushInlineFloat(boxes, facts, model, 4800, ha, la, ba)

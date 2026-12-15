@@ -1028,21 +1028,24 @@ final class Textpass {
             return -1;
         }
         int a = Dom.nodeAt(nodes, ps, Dom.nfFirst());
-        int k = box - 1;
+        int k = Boxtree.bxRank(boxes, box) - 1;
         if (a < 0) {
             return -1;
         }
+        // D1667: the nearest in document order, by rank.
         while (k >= 0) {
-            if (Boxtree.bxAt(boxes, k, Boxtree.bfEl()) == a) {
-                return k;
+            int rk = Boxtree.bxRanked(boxes, k);
+            if (Boxtree.bxAt(boxes, rk, Boxtree.bfEl()) == a) {
+                return rk;
             }
             k -= 1;
         }
         // A twin in a pseudo-element's content is boxed after it.
-        k = box + 1;
+        k = Boxtree.bxRank(boxes, box) + 1;
         while (k < Boxtree.bxCount(boxes)) {
-            if (Boxtree.bxAt(boxes, k, Boxtree.bfEl()) == a) {
-                return k;
+            int rk2 = Boxtree.bxRanked(boxes, k);
+            if (Boxtree.bxAt(boxes, rk2, Boxtree.bfEl()) == a) {
+                return rk2;
             }
             k += 1;
         }
@@ -4950,9 +4953,10 @@ final class Textpass {
             i += 1;
         }
         i = n - 1;
+        // D1667: roots taken from the last RANK down, as the walk goes.
         while (i >= 0) {
-            if (Port.cellsAt(seen, i) == 0) {
-                Port.cellsPush(stack, i);
+            if (Port.cellsAt(seen, Boxtree.bxRanked(boxes, i)) == 0) {
+                Port.cellsPush(stack, Boxtree.bxRanked(boxes, i));
                 while (Port.cellsLen(stack) > 0) {
                     int at = Port.cellsLen(stack) - 1;
                     int box = Port.cellsAt(stack, at);
@@ -5036,7 +5040,7 @@ final class Textpass {
             }
             while (k < Boxtree.bxAt(boxes, p, Boxtree.bfCount())) {
                 int c = Boxtree.bxKid(boxes, kids, p, k);
-                if ((c >= 0) && (c < p)) {
+                if ((c >= 0) && (Boxtree.bxRank(boxes, c) < Boxtree.bxRank(boxes, p))) {
                     if (tpHoldsAtomic(boxes, kids, c) == 1) {
                         return 1;
                     }
@@ -5344,7 +5348,7 @@ final class Textpass {
         int cur = start;
         Port.cellsDrop(lifted, 0);
         while (cur >= 0) {
-            int pb = cur;
+            int pb = Boxtree.bxRanked(boxes, cur);
             int takes = 1;
             if (Port.cellsLen(order) == n) {
                 pb = Port.cellsAt(order, (n - 1) - cur);
@@ -5738,6 +5742,10 @@ final class Textpass {
         cursor = b;
         while (cursor >= -1) {
             b = cursor;
+            // D1667: the cursor is a RANK, the walk's order whatever the boxes' numbers.
+            if (cursor >= 0) {
+                b = Boxtree.bxRanked(boxes, cursor);
+            }
             if ((cursor >= 0) && (Port.cellsLen(boxOrder) == n)) {
                 b = Port.cellsAt(boxOrder, (n - 1) - cursor);
             }
@@ -5820,7 +5828,7 @@ final class Textpass {
         // them (PP4).
         return tpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, changes, kept, lmpost, lbpost, 1, 0);
     }
-    public static int tpBandIndexSorted(Port.Cells bands, int n, Port.Cells ix, Port.Cells rowlist) {
+    public static int tpBandIndexSorted(Port.Cells boxes, Port.Cells bands, int n, Port.Cells ix, Port.Cells rowlist) {
         // BA10c' (D1471): `tc-band-index` for rows already in paragraph
         // order, each naming a box 0..n-1, as the rounds' bands are: a
         // box's rows are one run, so the list is the rows themselves. -1,
@@ -5830,7 +5838,8 @@ final class Textpass {
         int last = -1;
         while (i < nr) {
             int pa = Round.rdBandsAt(bands, i, Round.rdBandsPara());
-            if ((pa < last) || (pa >= n)) {
+            // D1667: paragraph order is RANK order.
+            if ((Boxtree.bxRank(boxes, pa) < Boxtree.bxRank(boxes, last)) || (pa >= n)) {
                 return -1;
             }
             last = pa;
@@ -5928,7 +5937,7 @@ final class Textpass {
         // answer for these bands (ST33, D1665, `pj-ix-replace`).
         if (ixready == 0) {
             if (Port.cellsLen(only) > 0) {
-                if (tpBandIndexSorted(bands, n, bix, blist) < 0) {
+                if (tpBandIndexSorted(boxes, bands, n, bix, blist) < 0) {
                     tcBandIndex(bands, n, bix, blist);
                 }
             } else {
@@ -5957,7 +5966,7 @@ final class Textpass {
             while (si < Port.cellsLen(order)) {
                 int sv = Port.cellsAt(order, si);
                 int sj = si - 1;
-                while ((sj >= 0) && (Port.cellsAt(order, sj) < sv)) {
+                while ((sj >= 0) && (Boxtree.bxRank(boxes, Port.cellsAt(order, sj)) < Boxtree.bxRank(boxes, sv))) {
                     Port.cellsSet(order, sj + 1, Port.cellsAt(order, sj));
                     sj -= 1;
                 }
@@ -5967,7 +5976,7 @@ final class Textpass {
             total = Port.cellsLen(order);
         }
         while (step < total) {
-            b = (n - 1) - step;
+            b = Boxtree.bxRanked(boxes, (n - 1) - step);
             if (Port.cellsLen(only) > 0) {
                 b = Port.cellsAt(order, step);
             }
@@ -6050,7 +6059,7 @@ final class Textpass {
         }
         i = n - 1;
         while (i >= 0) {
-            int b = i;
+            int b = Boxtree.bxRanked(boxes, i);
             if (Port.cellsLen(order) == n) {
                 b = Port.cellsAt(order, (n - 1) - i);
             }

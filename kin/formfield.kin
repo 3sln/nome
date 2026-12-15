@@ -29,7 +29,7 @@
             [nome.tags :refer [tag-input tag-select tag-option tag-optgroup tag-textarea tag-button]]
             [nome.kwtable :refer [kw-fold kw-space]]
             [nome.formvalue :refer [fc-attr fc-type fc-value fc-checked fc-disabled fc-option fc-form fc-date fc-label]]
-            [nome.boxtree :refer [bx-count bx-at bf-el bf-first bf-count]]
+            [nome.boxtree :refer [bx-count bx-at bf-el bf-first bf-count bx-ranked]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block]]
             [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode]]
             [nome.geom :refer [gm-width gm-height]]
@@ -395,7 +395,7 @@
   (let [^I32 nb (bx-count boxes) ^Cells first (new-cells) ^Cells seen (new-cells)
         ^Cells ws (new-cells) ^Cells ns (new-cells) ^Cells os (new-cells) ^Cells ss (new-cells)
         ^Cells lead (new-cells) ^Cells nameat (new-cells) ^Cells namelen (new-cells)
-        ^Cells forms (new-cells) ^:mut ^I32 p 0 ^:mut ^I32 b 0]
+        ^Cells forms (new-cells) ^:mut ^I32 p 0 ^:mut ^I32 b 0 ^:mut ^I32 rk 0]
     (cells-fill first nb -1)
     (cells-fill seen (node-count nodes) 0)
     (while (< p (rd-fp-count placed))
@@ -403,8 +403,9 @@
             (if (and (>= pb 0) (< pb nb))
               (if (< (cells-at first pb) 0) (cells-set first pb p))))
           (set p (+ p 1))))
-    (while (< b nb)
-      (do (let [^I32 el (bx-at boxes b (bf-el))]
+    (while (< rk nb)
+      (do (set b (bx-ranked boxes rk))
+          (let [^I32 el (bx-at boxes b (bf-el))]
             (if (>= el 0)
               (if (== (node-at nodes el (nf-kind)) (nk-element))
                 (if (== (cells-at seen el) 0)
@@ -436,7 +437,7 @@
                                       (do (set leader j) (set j row))))
                                   (set j (+ j 1))))))
                         (cells-push lead leader) (cells-push nameat nat) (cells-push namelen nlen))))))))
-          (set b (+ b 1))))
+          (set rk (+ rk 1))))
     (let [^I32 nw (quot (cells-len ws) (af-widget-stride))]
       (if (== nw 0) (return 0))
       (fd-names ws ns ss lead nameat namelen)
@@ -475,11 +476,12 @@
   (comment "element whose subtree it is in, or -1 -- so emission can tell a")
   (comment "control's value glyphs from the page around it. Answers how many")
   (comment "boxes belong to a control.")
-  (let [^I32 nb (bx-count boxes) ^Cells stack (new-cells) ^:mut ^I32 b 0 ^:mut ^I32 count 0]
+  (let [^:mut ^I32 rk 0 ^I32 nb (bx-count boxes) ^Cells stack (new-cells) ^:mut ^I32 b 0 ^:mut ^I32 count 0]
     (cells-drop member 0)
     (cells-fill member nb -1)
-    (while (< b nb)
-      (do (let [^I32 el (bx-at boxes b (bf-el))]
+    (while (< rk nb)
+      (do (set b (bx-ranked boxes rk))
+          (let [^I32 el (bx-at boxes b (bf-el))]
             (if (and (< (cells-at member b) 0) (> (fd-kind nodes attrs text el) 0))
               (do (cells-push stack b)
                   (while (> (cells-len stack) 0)
@@ -489,5 +491,5 @@
                         (do (cells-set member x el) (set count (+ count 1))
                             (while (< k (bx-at boxes x (bf-count)))
                               (do (cells-push stack (cells-at kids (+ (bx-at boxes x (bf-first)) k))) (set k (+ k 1)))))))))))
-          (set b (+ b 1))))
+          (set rk (+ rk 1))))
     (return count)))

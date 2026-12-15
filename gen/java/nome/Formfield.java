@@ -587,6 +587,7 @@ final class Formfield {
         Port.Cells forms = Port.newCells();
         int p = 0;
         int b = 0;
+        int rk = 0;
         Port.cellsFill(first, nb, -1);
         Port.cellsFill(seen, Dom.nodeCount(nodes), 0);
         while (p < Round.rdFpCount(placed)) {
@@ -598,7 +599,8 @@ final class Formfield {
             }
             p += 1;
         }
-        while (b < nb) {
+        while (rk < nb) {
+            b = Boxtree.bxRanked(boxes, rk);
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             if (el >= 0) {
                 if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
@@ -642,7 +644,7 @@ final class Formfield {
                     }
                 }
             }
-            b += 1;
+            rk += 1;
         }
         int nw = Port.cellsLen(ws) / Acroform.afWidgetStride();
         if (nw == 0) {
@@ -715,13 +717,15 @@ final class Formfield {
         // element whose subtree it is in, or -1 -- so emission can tell a
         // control's value glyphs from the page around it. Answers how many
         // boxes belong to a control.
+        int rk = 0;
         int nb = Boxtree.bxCount(boxes);
         Port.Cells stack = Port.newCells();
         int b = 0;
         int count = 0;
         Port.cellsDrop(member, 0);
         Port.cellsFill(member, nb, -1);
-        while (b < nb) {
+        while (rk < nb) {
+            b = Boxtree.bxRanked(boxes, rk);
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             if ((Port.cellsAt(member, b) < 0) && (fdKind(nodes, attrs, text, el) > 0)) {
                 Port.cellsPush(stack, b);
@@ -740,7 +744,7 @@ final class Formfield {
                     }
                 }
             }
-            b += 1;
+            rk += 1;
         }
         return count;
     }

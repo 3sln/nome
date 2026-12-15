@@ -362,23 +362,27 @@ final class Layoutfill {
         int sparse = Usedtext.utSparseAny(rows, Usedtext.usOrder());
         int dealt = 0;
         int b = 0;
+        // D1667: a box's place starts as its RANK, not its number, and
+        // the containers are taken in rank order (outer first).
         while (b < n) {
-            Port.cellsPush(ranks, b);
+            Port.cellsPush(ranks, Boxtree.bxRank(boxes, b));
             Port.cellsPush(marks, 0);
             b += 1;
         }
         b = 0;
         while (b < n) {
-            int inner = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
-            int count = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+            int rb = Boxtree.bxRanked(boxes, b);
+            int inner = Boxtree.bxAt(boxes, rb, Boxtree.bfInner());
+            int count = Boxtree.bxAt(boxes, rb, Boxtree.bfCount());
             int any = 0;
             if ((count > 1) && ((inner == Display.itFlex()) || (inner == Display.itGrid()))) {
                 int i = 0;
-                int keyed = 1 - Usedtext.utLegacyFlexbox(t, rows, Boxtree.bxAt(boxes, b, Boxtree.bfEl()));
+                int keyed = 1 - Usedtext.utLegacyFlexbox(t, rows, Boxtree.bxAt(boxes, rb, Boxtree.bfEl()));
                 while (i < count) {
-                    int ik = Boxtree.bxKid(boxes, kids, b, i);
+                    int ik = Boxtree.bxKid(boxes, kids, rb, i);
+                    int ip = Boxtree.bxKid(boxes, kids, rb, i - 1);
                     // Bound first: Rust lends `boxes` once a call.
-                    if ((i > 0) && (ik < Boxtree.bxKid(boxes, kids, b, i - 1))) {
+                    if ((i > 0) && (Boxtree.bxRank(boxes, ik) < Boxtree.bxRank(boxes, ip))) {
                         any = 1;
                     }
                     if ((keyed == 1) && (sparse == 1)) {
@@ -400,7 +404,7 @@ final class Layoutfill {
                 while (j < count) {
                     int start = Port.cellsLen(sub);
                     Port.cellsDrop(stack, 0);
-                    Port.cellsPush(stack, Boxtree.bxKid(boxes, kids, b, j));
+                    Port.cellsPush(stack, Boxtree.bxKid(boxes, kids, rb, j));
                     while (Port.cellsLen(stack) > 0) {
                         int top = Port.cellsLen(stack) - 1;
                         int x = Port.cellsAt(stack, top);
@@ -460,7 +464,17 @@ final class Layoutfill {
             b += 1;
         }
         if (dealt == 0) {
-            Port.cellsDrop(ranks, 0);
+            int same = 1;
+            int q = 0;
+            while ((q < n) && (same == 1)) {
+                if (Port.cellsAt(ranks, q) != q) {
+                    same = 0;
+                }
+                q += 1;
+            }
+            if (same == 1) {
+                Port.cellsDrop(ranks, 0);
+            }
         }
         return dealt;
     }
@@ -474,7 +488,9 @@ final class Layoutfill {
         Blocklayout.bmPush(probe, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.szAuto(), Sizing.szAuto());
         int n = Boxtree.bxCount(boxes);
         int b = 0;
-        while (b < n) {
+        int rk = 0;
+        while (rk < n) {
+            b = Boxtree.bxRanked(boxes, rk);
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int inner = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
             int outer = Boxtree.bxAt(boxes, b, Boxtree.bfOuter());
@@ -488,7 +504,7 @@ final class Layoutfill {
                     }
                 }
             }
-            b += 1;
+            rk += 1;
         }
         // D1555: AND EACH FLEX AND GRID CONTAINER'S ITEMS IN ORDER-MODIFIED
         // DOCUMENT ORDER -- the one other box-tree fix-up that needs the
@@ -658,6 +674,28 @@ final class Layoutfill {
         Port.cellsPush(into, Wm.wmLtr());
         return 0;
     }
+    public static int loRankSortRows(Port.Cells boxes, Port.Cells into, int stride) {
+        // D1667: rows whose first cell is a box, in the boxes' ORDER (ranks):
+        // a stable insertion sort, linear on rows made in box-number order
+        // when the numbers carry the order, as they do unless renumbered.
+        int i = stride;
+        while (i < Port.cellsLen(into)) {
+            int j = i;
+            while ((j > 0) && (Boxtree.bxRank(boxes, Port.cellsAt(into, j - stride)) > Boxtree.bxRank(boxes, Port.cellsAt(into, j)))) {
+                int k = 0;
+                while (k < stride) {
+                    int v = Port.cellsAt(into, j + k);
+                    int prev = (j - stride) + k;
+                    Port.cellsSet(into, j + k, Port.cellsAt(into, prev));
+                    Port.cellsSet(into, prev, v);
+                    k += 1;
+                }
+                j -= stride;
+            }
+            i += stride;
+        }
+        return 0;
+    }
     public static int loElClips(byte[] t, Port.Cells rows, int el) {
         // 1 where element `el`'s `overflow-x` or `-y` is not `visible`.
         if (Usedtext.utBlank(t, rows, el, Usedtext.usOverflowX()) == 0) {
@@ -796,6 +834,8 @@ final class Layoutfill {
             }
             b += 1;
         }
+        loRankSortRows(boxes, abs, 12);
+        loRankSortRows(boxes, fixed, 12);
         return n;
     }
     public static int loPositionedRows(Port.Cells boxes, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells fixed, Port.Cells abs, Port.Cells posn, Port.Cells rel, Port.Cells relpct) {

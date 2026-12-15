@@ -1195,8 +1195,11 @@ final class Tagged {
             i += 1;
         }
         stSet(tree, nn - 1, 1, Roles.roDocument());
+        // D1667: from the root, the box ranked first; a Lbl's and an alt
+        // wrapper's ids follow their box's RANK, so the structure elements
+        // are numbered in document order whatever the boxes' numbers.
         if (nb > 0) {
-            Port.cellsPush(stack, 0);
+            Port.cellsPush(stack, Boxtree.bxRanked(boxes, 0));
             Port.cellsPush(stack, nn - 1);
             Port.cellsPush(stack, 0);
         }
@@ -1241,7 +1244,7 @@ final class Tagged {
                 }
             }
             if (el == Boxtree.bxMarker()) {
-                int label = (Dom.nodeCount(nodes) * 2) + box;
+                int label = (Dom.nodeCount(nodes) * 2) + Boxtree.bxRank(boxes, box);
                 int body = stAt(tree, owner, 14);
                 stChild(tree, label, owner, Roles.roLbl());
                 if (body >= 0) {
@@ -1276,7 +1279,7 @@ final class Tagged {
                 if (altNode >= 0) {
                     int start = Genalt.gaAltAt(nodes, text, altNode);
                     int span = Genalt.gaAltSpan(nodes, text, altNode);
-                    int wrapper = ((Dom.nodeCount(nodes) * 2) + nb) + box;
+                    int wrapper = ((Dom.nodeCount(nodes) * 2) + nb) + Boxtree.bxRank(boxes, box);
                     int wrapperRole = Roles.roSpan();
                     int altParent = owner;
                     if (span == 0) {

@@ -254,8 +254,10 @@ pub fn pf_canvas_propagate(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     if bx_count(boxes) < 2 {
         return -1;
     }
-    let root: i32 = 0;
-    let rel: i32 = bx_at(boxes, 0, bf_el());
+    // D1667: the root is the box ranked first, and the body the first
+    // `body` child in document order (ranks), whatever their numbers.
+    let root: i32 = bx_ranked(boxes, 0);
+    let rel: i32 = bx_at(boxes, root, bf_el());
     let mut body: i32 = -1;
     let mut b: i32 = 1;
     if rel < 0 {
@@ -281,9 +283,10 @@ pub fn pf_canvas_propagate(boxes: &mut crate::port::Cells, nodes: &mut crate::po
         return -1;
     }
     while (b < bx_count(boxes)) && (body < 0) {
-        let el: i32 = bx_at(boxes, b, bf_el());
+        let rb: i32 = bx_ranked(boxes, b);
+        let el: i32 = bx_at(boxes, rb, bf_el());
         if (el >= 0) && ((node_at(nodes, el, nf_kind()) == nk_element()) && ((node_at(nodes, el, nf_parent()) == rel) && (node_at(nodes, el, nf_tag()) == tag_body()))) {
-            body = b;
+            body = rb;
         }
         b += 1;
     }
@@ -339,7 +342,8 @@ pub fn pf_canvas_fixed(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     if bx_count(boxes) < 1 {
         return 0;
     }
-    let rel: i32 = bx_at(boxes, 0, bf_el());
+    let root: i32 = bx_ranked(boxes, 0);
+    let rel: i32 = bx_at(boxes, root, bf_el());
     let mut marked: i32 = 0;
     let mut b: i32 = 1;
     let mut body: i32 = -1;
@@ -352,7 +356,7 @@ pub fn pf_canvas_fixed(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     if node_at(nodes, rel, nf_tag()) != tag_html() {
         return 0;
     }
-    marked = pf_canvas_mark(lattice, 0);
+    marked = pf_canvas_mark(lattice, root);
     if pf_no_image(t, rows, rel) == 0 {
         return marked;
     }
@@ -363,9 +367,10 @@ pub fn pf_canvas_fixed(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
         return marked;
     }
     while (b < bx_count(boxes)) && (body < 0) {
-        let el: i32 = bx_at(boxes, b, bf_el());
+        let rb: i32 = bx_ranked(boxes, b);
+        let el: i32 = bx_at(boxes, rb, bf_el());
         if (el >= 0) && ((node_at(nodes, el, nf_kind()) == nk_element()) && ((node_at(nodes, el, nf_parent()) == rel) && (node_at(nodes, el, nf_tag()) == tag_body()))) {
-            body = b;
+            body = rb;
         }
         b += 1;
     }
@@ -1126,10 +1131,12 @@ pub fn pf_bg_pictures(boxes: &mut crate::port::Cells, bgx: &mut crate::port::Cel
     // and which of its value's pictures, for the host to name the
     // bytes by. Answers how many.
     crate::port::cells_drop(out, 0);
+    // D1667: box order is RANK order, whatever the boxes' numbers.
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
     while b < n {
-        let el: i32 = bx_at(boxes, b, bf_el());
+        let rb: i32 = bx_ranked(boxes, b);
+        let el: i32 = bx_at(boxes, rb, bf_el());
         let cnt: i32 = pf_layer_count(bgx, el);
         if cnt > 0 {
             let start: i32 = crate::port::cells_at(bgx, el * 2);
@@ -1146,7 +1153,8 @@ pub fn pf_bg_pictures(boxes: &mut crate::port::Cells, bgx: &mut crate::port::Cel
     let mut r#box: i32 = 0;
     if mask_start >= 0 {
         while r#box < bx_count(boxes) {
-            let el: i32 = bx_at(boxes, r#box, bf_el());
+            let rbox: i32 = bx_ranked(boxes, r#box);
+            let el: i32 = bx_at(boxes, rbox, bf_el());
             let at: i32 = mask_start + 1 + (el * 2);
             let mut j: i32 = 0;
             if el >= 0 {
@@ -1408,17 +1416,32 @@ pub fn pf_images(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells,
     // or every later image would name the wrong stream. Answers how
     // many boxes it wrote.
     crate::port::cells_drop(out, 0);
+    // D1667: the ordinals are taken in box ORDER (ranks) first; the rows
+    // are written a box a row, by number.
     let n: i32 = bx_count(boxes);
+    let ids: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut next: i32 = 0;
     let mut b: i32 = 0;
+    while b < n {
+        crate::port::cells_push(ids, -1);
+        b += 1;
+    }
+    b = 0;
+    while b < n {
+        let rb: i32 = bx_ranked(boxes, b);
+        if pf_image_width(imgs, bx_at(boxes, rb, bf_el())) >= 0 {
+            crate::port::cells_set(ids, rb, next);
+            next += 1;
+        }
+        b += 1;
+    }
+    b = 0;
     while b < n {
         let el: i32 = bx_at(boxes, b, bf_el());
         let w: i32 = pf_image_width(imgs, el);
         let mut ok: i32 = 0;
         if w >= 0 {
-            if pf_hidden(t, rows, nodes, el) == 1 {
-                next += 1;
-            } else {
+            if pf_hidden(t, rows, nodes, el) != 1 {
                 ok = 1;
             }
         }
@@ -1433,8 +1456,7 @@ pub fn pf_images(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells,
             let nw: i32 = pf_natural(imgs, el, 0);
             let nh: i32 = pf_natural(imgs, el, 1);
             ul_bg_position_of(t, rows, sizes, lens, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, us_object_position(), 0, pos);
-            crate::port::cells_push(out, next);
-            next += 1;
+            crate::port::cells_push(out, crate::port::cells_at(ids, b));
             crate::port::cells_push(out, nw);
             crate::port::cells_push(out, nh);
             crate::port::cells_push(out, pf_natural(imgs, el, 2));
@@ -1463,11 +1485,20 @@ pub(crate) fn pf_lattices_base(boxes: &mut crate::port::Cells, t: &[u8], rows: &
     // their bytes in. `under` is scratch. Answers how many boxes.
     crate::port::cells_drop(out, 0);
     crate::port::cells_drop(under, 0);
+    // D1667: the boxes are visited in ORDER (ranks): ids, the rows under
+    // and the border records follow it; each box's top row is its own,
+    // by number.
     let n: i32 = bx_count(boxes);
     let mut next: i32 = 0;
     let border_meta: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut b: i32 = 0;
-    while b < n {
+    let mut r: i32 = 0;
+    while r < (n * bi_stride()) {
+        crate::port::cells_push(out, 0);
+        r += 1;
+    }
+    r = 0;
+    while r < n {
+        let b: i32 = bx_ranked(boxes, r);
         let el: i32 = bx_at(boxes, b, bf_el());
         let mut cnt: i32 = pf_layer_count(bgx, el);
         let mut border_row: i32 = -1;
@@ -1479,12 +1510,7 @@ pub(crate) fn pf_lattices_base(boxes: &mut crate::port::Cells, t: &[u8], rows: &
             }
         }
         if cnt == 0 {
-            let mut c: i32 = 1;
-            crate::port::cells_push(out, -1);
-            while c < bi_stride() {
-                crate::port::cells_push(out, 0);
-                c += 1;
-            }
+            crate::port::cells_set(out, b * bi_stride(), -1);
         } else {
             let start: i32 = crate::port::cells_at(bgx, el * 2);
             let mut j: i32 = 0;
@@ -1545,7 +1571,7 @@ pub(crate) fn pf_lattices_base(boxes: &mut crate::port::Cells, t: &[u8], rows: &
                     let from: i32 = u * bi_stride();
                     let mut c2: i32 = 0;
                     while c2 < bi_stride() {
-                        crate::port::cells_push(out, crate::port::cells_at(under, from + c2));
+                        crate::port::cells_set(out, (b * bi_stride()) + c2, crate::port::cells_at(under, from + c2));
                         c2 += 1;
                     }
                     crate::port::cells_drop(under, from);
@@ -1573,7 +1599,7 @@ pub(crate) fn pf_lattices_base(boxes: &mut crate::port::Cells, t: &[u8], rows: &
             }
             next += 1;
         }
-        b += 1;
+        r += 1;
     }
     let mut c3: i32 = 0;
     while c3 < crate::port::cells_len(under) {

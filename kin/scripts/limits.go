@@ -76,6 +76,8 @@ func pageDoc() (*port.Cells, *port.Cells, *port.Cells, *port.Cells) {
 		port.CellsPush(boxes, 0)
 		port.CellsPush(boxes, count)
 		port.CellsPush(boxes, -1)
+		port.CellsPush(boxes, 0) // D1667: rank and order, deltas
+		port.CellsPush(boxes, 0)
 		adjoin.AfPush(facts, 1, 1, 0, 0, 0, auto, 0, 1, 0, 0, root, 0)
 		blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, size, lu.LuNone())
 	}

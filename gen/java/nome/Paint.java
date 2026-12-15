@@ -1056,8 +1056,19 @@ final class Paint {
         Port.cellsDrop(out, 0);
         if (paCount(boxes) > 0) {
             Port.Cells ix = Port.newCells();
+            int root = 0;
+            int r = 0;
+            // D1667: the root is the box ranked first, whatever its number.
+            if (Port.cellsLen(ranks) == paCount(boxes)) {
+                while (r < Port.cellsLen(ranks)) {
+                    if (Port.cellsAt(ranks, r) == 0) {
+                        root = r;
+                    }
+                    r += 1;
+                }
+            }
             paIndexRanked(boxes, ranks, ix);
-            paUnit(boxes, ix, ranks, 0, 0, out);
+            paUnit(boxes, ix, ranks, root, 0, out);
         }
         return 0;
     }

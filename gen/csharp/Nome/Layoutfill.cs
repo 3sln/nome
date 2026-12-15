@@ -362,23 +362,27 @@ internal static class Layoutfill {
         int sparse = Usedtext.UtSparseAny(rows, Usedtext.UsOrder());
         int dealt = 0;
         int b = 0;
+        // D1667: a box's place starts as its RANK, not its number, and
+        // the containers are taken in rank order (outer first).
         while (b < n) {
-            Port.CellsPush(ranks, b);
+            Port.CellsPush(ranks, Boxtree.BxRank(boxes, b));
             Port.CellsPush(marks, 0);
             b += 1;
         }
         b = 0;
         while (b < n) {
-            int inner = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
-            int count = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+            int rb = Boxtree.BxRanked(boxes, b);
+            int inner = Boxtree.BxAt(boxes, rb, Boxtree.BfInner());
+            int count = Boxtree.BxAt(boxes, rb, Boxtree.BfCount());
             int any = 0;
             if ((count > 1) && ((inner == Display.ItFlex()) || (inner == Display.ItGrid()))) {
                 int i = 0;
-                int keyed = 1 - Usedtext.UtLegacyFlexbox(t, rows, Boxtree.BxAt(boxes, b, Boxtree.BfEl()));
+                int keyed = 1 - Usedtext.UtLegacyFlexbox(t, rows, Boxtree.BxAt(boxes, rb, Boxtree.BfEl()));
                 while (i < count) {
-                    int ik = Boxtree.BxKid(boxes, kids, b, i);
+                    int ik = Boxtree.BxKid(boxes, kids, rb, i);
+                    int ip = Boxtree.BxKid(boxes, kids, rb, i - 1);
                     // Bound first: Rust lends `boxes` once a call.
-                    if ((i > 0) && (ik < Boxtree.BxKid(boxes, kids, b, i - 1))) {
+                    if ((i > 0) && (Boxtree.BxRank(boxes, ik) < Boxtree.BxRank(boxes, ip))) {
                         any = 1;
                     }
                     if ((keyed == 1) && (sparse == 1)) {
@@ -400,7 +404,7 @@ internal static class Layoutfill {
                 while (j < count) {
                     int start = Port.CellsLen(sub);
                     Port.CellsDrop(stack, 0);
-                    Port.CellsPush(stack, Boxtree.BxKid(boxes, kids, b, j));
+                    Port.CellsPush(stack, Boxtree.BxKid(boxes, kids, rb, j));
                     while (Port.CellsLen(stack) > 0) {
                         int top = Port.CellsLen(stack) - 1;
                         int x = Port.CellsAt(stack, top);
@@ -460,7 +464,17 @@ internal static class Layoutfill {
             b += 1;
         }
         if (dealt == 0) {
-            Port.CellsDrop(ranks, 0);
+            int same = 1;
+            int q = 0;
+            while ((q < n) && (same == 1)) {
+                if (Port.CellsAt(ranks, q) != q) {
+                    same = 0;
+                }
+                q += 1;
+            }
+            if (same == 1) {
+                Port.CellsDrop(ranks, 0);
+            }
         }
         return dealt;
     }
@@ -474,7 +488,9 @@ internal static class Layoutfill {
         Blocklayout.BmPush(probe, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
         int n = Boxtree.BxCount(boxes);
         int b = 0;
-        while (b < n) {
+        int rk = 0;
+        while (rk < n) {
+            b = Boxtree.BxRanked(boxes, rk);
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             int inner = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
             int outer = Boxtree.BxAt(boxes, b, Boxtree.BfOuter());
@@ -488,7 +504,7 @@ internal static class Layoutfill {
                     }
                 }
             }
-            b += 1;
+            rk += 1;
         }
         // D1555: AND EACH FLEX AND GRID CONTAINER'S ITEMS IN ORDER-MODIFIED
         // DOCUMENT ORDER -- the one other box-tree fix-up that needs the
@@ -658,6 +674,28 @@ internal static class Layoutfill {
         Port.CellsPush(into, Wm.WmLtr());
         return 0;
     }
+    public static int LoRankSortRows(Port.Cells boxes, Port.Cells into, int stride) {
+        // D1667: rows whose first cell is a box, in the boxes' ORDER (ranks):
+        // a stable insertion sort, linear on rows made in box-number order
+        // when the numbers carry the order, as they do unless renumbered.
+        int i = stride;
+        while (i < Port.CellsLen(into)) {
+            int j = i;
+            while ((j > 0) && (Boxtree.BxRank(boxes, Port.CellsAt(into, j - stride)) > Boxtree.BxRank(boxes, Port.CellsAt(into, j)))) {
+                int k = 0;
+                while (k < stride) {
+                    int v = Port.CellsAt(into, j + k);
+                    int prev = (j - stride) + k;
+                    Port.CellsSet(into, j + k, Port.CellsAt(into, prev));
+                    Port.CellsSet(into, prev, v);
+                    k += 1;
+                }
+                j -= stride;
+            }
+            i += stride;
+        }
+        return 0;
+    }
     internal static int LoElClips(byte[] t, Port.Cells rows, int el) {
         // 1 where element `el`'s `overflow-x` or `-y` is not `visible`.
         if (Usedtext.UtBlank(t, rows, el, Usedtext.UsOverflowX()) == 0) {
@@ -796,6 +834,8 @@ internal static class Layoutfill {
             }
             b += 1;
         }
+        LoRankSortRows(boxes, abs, 12);
+        LoRankSortRows(boxes, @fixed, 12);
         return n;
     }
     public static int LoPositionedRows(Port.Cells boxes, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells @fixed, Port.Cells abs, Port.Cells posn, Port.Cells rel, Port.Cells relpct) {

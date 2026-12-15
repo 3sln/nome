@@ -179,6 +179,8 @@
           (set f (+ f 1))))
     (cells-set boxes 4 0) (cells-set boxes 5 0)
     (cells-set boxes (+ (box-stride) 4) 0) (cells-set boxes (+ (box-stride) 5) 0)
+    (cells-set boxes 7 0) (cells-set boxes 8 0)
+    (cells-set boxes (+ (box-stride) 7) 0) (cells-set boxes (+ (box-stride) 8) 0)
     (cells-push links 9)
     (assert-eq (tp-text-pass boxes kids (new-cells) (new-cells) (new-cells)
                              (text-blob "x") (new-cells) (new-cells)

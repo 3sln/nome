@@ -155,6 +155,8 @@ void PageDoc(Nome.Port.Cells boxes, Nome.Port.Cells kids,
         Nome.Port.CellsPush(boxes, 0);
         Nome.Port.CellsPush(boxes, count);
         Nome.Port.CellsPush(boxes, -1);
+        Nome.Port.CellsPush(boxes, 0);
+        Nome.Port.CellsPush(boxes, 0);
         Nome.Adjoin.AfPush(facts, 1, 1, 0, 0, 0, auto, 0, 1, 0, 0, root, 0);
         Nome.Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, size,
             Nome.Lu.LuNone());

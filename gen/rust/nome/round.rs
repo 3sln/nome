@@ -162,8 +162,10 @@ pub fn rd_inline_state(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     // has already written.
     let total: i32 = bx_count(boxes);
     let mut filled: i32 = 0;
+    let mut rk: i32 = 0;
     let mut b: i32 = 0;
-    while b < total {
+    while rk < total {
+        b = bx_ranked(boxes, rk);
         let n: i32 = bx_at(boxes, b, bf_count());
         let mut k: i32 = 0;
         while k < n {
@@ -180,7 +182,7 @@ pub fn rd_inline_state(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
             }
             k += 1;
         }
-        b += 1;
+        rk += 1;
     }
     return filled;
 }
@@ -3408,6 +3410,7 @@ pub fn rd_stretch_written(model: &mut crate::port::Cells, mut auto: &mut crate::
 pub fn rd_stretch_pcts(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, root: i32, inline: i32, mode: i32, dir: i32) -> i32 {
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
+    let mut rsp: i32 = 0;
     let mut any: i32 = 0;
     while (b < n) && (any == 0) {
         if bm_pending_pct(model, b) == 1 {
@@ -3436,7 +3439,8 @@ pub fn rd_stretch_pcts(mut model: &mut crate::port::Cells, mut facts: &mut crate
     }
     rd_sp_sizes(sfrags, slinks, rf, sizes);
     b = 0;
-    while b < n {
+    while rsp < n {
+        b = bx_ranked(boxes, rsp);
         if ((crate::port::cells_at(sizes, b) >= 0) && (bm_pending_pct(model, b) == 0)) && ((bx_at(boxes, b, bf_outer()) != ot_inline()) || (bx_at(boxes, b, bf_inner()) != it_flow())) {
             let nk: i32 = bx_at(boxes, b, bf_count());
             let mut k: i32 = 0;
@@ -3452,7 +3456,7 @@ pub fn rd_stretch_pcts(mut model: &mut crate::port::Cells, mut facts: &mut crate
                 sized += 1;
             }
         }
-        b += 1;
+        rsp += 1;
     }
     bm_spend_pending(model);
     return sized;
@@ -3551,6 +3555,7 @@ pub fn rd_stretch_tables(mut model: &mut crate::port::Cells, facts: &mut crate::
     let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut any: i32 = 0;
     let mut b: i32 = 0;
+    let mut rst: i32 = 0;
     po_parents(boxes, kids, parents);
     while (b < n) && (any == 0) {
         if rd_st_candidate(model, boxes, kids, parents, b) >= 0 {
@@ -3584,7 +3589,8 @@ pub fn rd_stretch_tables(mut model: &mut crate::port::Cells, facts: &mut crate::
     // inline ancestor is laid out on its own, at its used width,
     // and walked the same.
     b = 0;
-    while b < n {
+    while rst < n {
+        b = bx_ranked(boxes, rst);
         if crate::port::cells_at(done, b) == 0 {
             if rd_st_candidate(model, boxes, kids, parents, b) >= 0 {
                 let mut a: i32 = crate::port::cells_at(parents, b);
@@ -3601,7 +3607,7 @@ pub fn rd_stretch_tables(mut model: &mut crate::port::Cells, facts: &mut crate::
                 }
             }
         }
-        b += 1;
+        rst += 1;
     }
     return grown;
 }
@@ -3884,6 +3890,7 @@ pub fn rd_settle_shrunk(mut model: &mut crate::port::Cells, boxes: &mut crate::p
     crate::port::cells_drop(widths, 0);
     crate::port::cells_drop(before, 0);
     let n: i32 = bx_count(boxes);
+    let mut rss: i32 = 0;
     let mut b: i32 = 0;
     let mut moved: i32 = 0;
     while b < n {
@@ -3896,7 +3903,8 @@ pub fn rd_settle_shrunk(mut model: &mut crate::port::Cells, boxes: &mut crate::p
     }
     bl_content_inline(model, boxes, kids, root, inline, dir, widths);
     b = 0;
-    while b < n {
+    while rss < n {
+        b = bx_ranked(boxes, rss);
         if bm_at(model, b, bm_shrunk()) == 1 {
             let mut shrinks: i32 = 0;
             if bx_at(boxes, b, bf_outer()) == ot_inline() {
@@ -3911,7 +3919,7 @@ pub fn rd_settle_shrunk(mut model: &mut crate::port::Cells, boxes: &mut crate::p
                 rd_refresh_under(model, boxes, kids, widths, b, dir);
             }
         }
-        b += 1;
+        rss += 1;
     }
     b = 0;
     while b < n {
@@ -3944,6 +3952,7 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
     // growing item flexed against the grid container's width before.
     crate::port::cells_drop(widths, 0);
     let n: i32 = bx_count(boxes);
+    let mut rfx: i32 = 0;
     let mut b: i32 = 0;
     let mut wrote: i32 = 0;
     while b < n {
@@ -3961,6 +3970,7 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
     bl_content_inline(model, boxes, kids, root, inline, dir, widths);
     let gridded: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut gb: i32 = 0;
+    let mut rgb: i32 = 0;
     while gb < n {
         crate::port::cells_push(gridded, 0);
         gb += 1;
@@ -3968,7 +3978,8 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
     // Boxes come after their ancestors, so one walk marks every
     // box under a grid container.
     gb = 0;
-    while gb < n {
+    while rgb < n {
+        gb = bx_ranked(boxes, rgb);
         if (bx_at(boxes, gb, bf_inner()) == it_grid()) || (crate::port::cells_at(gridded, gb) == 1) {
             let gcount: i32 = bx_at(boxes, gb, bf_count());
             let mut gk: i32 = 0;
@@ -3980,10 +3991,11 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 gk += 1;
             }
         }
-        gb += 1;
+        rgb += 1;
     }
     b = 0;
-    while b < n {
+    while rfx < n {
+        b = bx_ranked(boxes, rfx);
         if (bx_at(boxes, b, bf_inner()) == it_flex()) && (crate::port::cells_at(gridded, b) == phase) {
             if bm_at(model, b, bm_flex_dir()) < 2 {
                 let count: i32 = bx_at(boxes, b, bf_count());
@@ -4121,7 +4133,7 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 rd_refresh_under(model, boxes, kids, widths, b, dir);
             }
         }
-        b += 1;
+        rfx += 1;
     }
     return wrote;
 }
@@ -4561,6 +4573,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
     // out; the arenas after `gridcols` are scratch.
     crate::port::cells_drop(widths, 0);
     let n: i32 = bx_count(boxes);
+    let mut rgw: i32 = 0;
     let mut b: i32 = 0;
     let mut wrote: i32 = 0;
     while b < n {
@@ -4572,7 +4585,8 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
     }
     bl_content_inline(model, boxes, kids, root, inline, dir, widths);
     b = 0;
-    while b < n {
+    while rgw < n {
+        b = bx_ranked(boxes, rgw);
         if bx_at(boxes, b, bf_inner()) == it_grid() {
             let mut explicit: i32 = rd_grid_tracks(gridcols, b, tracks);
             let mut rowex: i32 = rd_grid_tracks(gridcols, -1 - b, rtracks);
@@ -5026,7 +5040,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 wrote += 1;
             }
         }
-        b += 1;
+        rgw += 1;
     }
     return wrote;
 }
@@ -5476,13 +5490,15 @@ pub fn rd_anchor_places(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
         crate::port::cells_push(own, -1);
         e += 1;
     }
+    // D1667: `box order` is RANK order.
     b = 0;
     while b < nb {
-        let el: i32 = bx_at(boxes, b, bf_el());
+        let rb: i32 = bx_ranked(boxes, b);
+        let el: i32 = bx_at(boxes, rb, bf_el());
         if el >= 0 {
             if el < nn {
                 if crate::port::cells_at(own, el) < 0 {
-                    crate::port::cells_set(own, el, crate::port::cells_at(fp, b));
+                    crate::port::cells_set(own, el, crate::port::cells_at(fp, rb));
                 }
             }
         }
@@ -5603,6 +5619,32 @@ pub fn rd_bix_floats_hi(ix: &mut crate::port::Cells, page: i32) -> i32 {
 }
 pub fn rd_bix_float(ix: &mut crate::port::Cells, m: i32) -> i32 {
     return crate::port::cells_at(ix, crate::port::cells_at(ix, 7) + m);
+}
+pub(crate) fn rd_bix_floats_ranked(boxes: &mut crate::port::Cells, mut ix: &mut crate::port::Cells) -> i32 {
+    // D1667: each page's floats in DOCUMENT order, the boxes' ranks: an
+    // insertion sort of each page's list, filled in box-number order (a
+    // page's few floats; already in order unless the boxes were
+    // renumbered).
+    let np: i32 = crate::port::cells_at(ix, 1);
+    let mut pg: i32 = 0;
+    while pg < np {
+        let lo: i32 = rd_bix_floats_lo(ix, pg);
+        let hi: i32 = rd_bix_floats_hi(ix, pg);
+        let base: i32 = crate::port::cells_at(ix, 7);
+        let mut i: i32 = lo + 1;
+        while i < hi {
+            let v: i32 = crate::port::cells_at(ix, base + i);
+            let mut j: i32 = i - 1;
+            while (j >= lo) && (bx_rank(boxes, crate::port::cells_at(ix, base + j)) > bx_rank(boxes, v)) {
+                crate::port::cells_set(ix, (base + j) + 1, crate::port::cells_at(ix, base + j));
+                j -= 1;
+            }
+            crate::port::cells_set(ix, (base + j) + 1, v);
+            i += 1;
+        }
+        pg += 1;
+    }
+    return 0;
 }
 pub fn rd_band_index(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut ix: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(ix, 0);
@@ -5734,6 +5776,7 @@ pub fn rd_band_index(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         }
         i += 1;
     }
+    rd_bix_floats_ranked(boxes, ix);
     return 0;
 }
 pub(crate) fn rd_bfc_of(ix: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32) -> i32 {
@@ -5756,13 +5799,13 @@ pub(crate) fn rd_bfc_of(ix: &mut crate::port::Cells, facts: &mut crate::port::Ce
     }
     return r#box;
 }
-pub(crate) fn rd_precedes(ix: &mut crate::port::Cells, f: i32, para: i32) -> i32 {
+pub(crate) fn rd_precedes(boxes: &mut crate::port::Cells, ix: &mut crate::port::Cells, f: i32, para: i32) -> i32 {
     // Whether float `f` may band paragraph `para` by box order: it
-    // precedes it (a smaller id), or it is inside it -- an inline float
-    // the paragraph itself places (inline floats S2), whose id is
-    // larger, since an element's box is allocated before its
-    // children's.
-    if f < para {
+    // precedes it (a smaller rank, D1667), or it is inside it -- an
+    // inline float the paragraph itself places (inline floats S2),
+    // whose rank is larger, since an element's box is allocated before
+    // its children's.
+    if bx_rank(boxes, f) < bx_rank(boxes, para) {
         return 1;
     }
     if f == para {
@@ -6159,7 +6202,7 @@ pub(crate) fn rd_para_bands_at(frags: &mut crate::port::Cells, placed: &mut crat
     // first placement is on another page was never kept.
     while fm < fhi {
         let f: i32 = rd_bix_float(ix, fm);
-        if rd_precedes(ix, f, para) == 1 {
+        if rd_precedes(boxes, ix, f, para) == 1 {
             if rd_bfc_of(ix, facts, f) == pbfc {
                 let fp: i32 = rd_bix_first(ix, f);
                 if fp >= 0 {
@@ -6371,15 +6414,18 @@ pub fn rd_frame_bands_x(frags: &mut crate::port::Cells, placed: &mut crate::port
     let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let framed: i32 = crate::port::cells_len(widths);
     let mut p: i32 = 0;
+    let mut rp: i32 = 0;
+    // D1667: paragraph order is RANK order.
     rd_band_index(boxes, kids, facts, model, placed, ix);
-    while p < n {
+    while rp < n {
+        p = bx_ranked(boxes, rp);
         if bl_line_count(lines, p) > 0 {
             rd_para_bands_one(frags, placed, boxes, kids, facts, model, windows, shapes, shix, p, ix, out);
             if framed > 0 {
                 rd_frame_bands_one(frags, placed, boxes, facts, model, lines, heights, windows, widths, budget, ix, p, round, origins, out);
             }
         }
-        p += 1;
+        rp += 1;
     }
     return rd_bands_count(out);
 }
@@ -6549,6 +6595,7 @@ pub fn rd_para_bands_of_x(frags: &mut crate::port::Cells, placed: &mut crate::po
         }
         b5 += 1;
     }
+    rd_bix_floats_ranked(boxes, ix);
     let mut q: i32 = 0;
     while q < crate::port::cells_len(paras) {
         let para: i32 = crate::port::cells_at(paras, q);
@@ -6840,7 +6887,7 @@ pub(crate) fn rd_bh_copy(from: &mut crate::port::Cells, mut to: &mut crate::port
     }
     return 0;
 }
-pub fn rd_bands_merge(bands: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn rd_bands_merge(boxes: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // `T(n+1)` from `B(n)` and the pins: an unpinned paragraph's rows are
     // its own; a pinned one's are its pin, then each derived row the pin
     // lacks -- which the pin then KEEPS, so a pin only grows. Both inputs
@@ -6860,7 +6907,8 @@ pub fn rd_bands_merge(bands: &mut crate::port::Cells, mut pins: &mut crate::port
         } else if k < np {
             let pb: i32 = rd_bands_at(bands, i, rd_bands_para());
             let pk: i32 = rd_bands_at(pins, k, rd_bands_para());
-            if pk < pb {
+            // D1667: paragraph order is the boxes' RANK order.
+            if bx_rank(boxes, pk) < bx_rank(boxes, pb) {
                 take = 1;
             }
             if pk == pb {
@@ -6949,12 +6997,12 @@ pub(crate) fn rd_bh_para_rows(hist: &mut crate::port::Cells, lo: i32, hi: i32, p
     }
     return rd_bands_count(out);
 }
-pub fn rd_bands_step(bands: &mut crate::port::Cells, mut hist: &mut crate::port::Cells, mut hix: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut frame_cycles: &mut crate::port::Cells) -> i32 {
+pub fn rd_bands_step(boxes: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut hist: &mut crate::port::Cells, mut hix: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut frame_cycles: &mut crate::port::Cells) -> i32 {
     // `T(n+1)` into `next`, from the derived bands and the float pins.
     // An exact earlier repeat pins differing float rows and reports
     // the cycle's first round followed by the differing paragraphs.
     crate::port::cells_drop(frame_cycles, 0);
-    rd_bands_merge(bands, pins, next);
+    rd_bands_merge(boxes, bands, pins, next);
     let n: i32 = rd_bh_rounds(hix);
     let mut found: i32 = -1;
     let mut pinned: i32 = 0;
@@ -7004,9 +7052,17 @@ pub fn rd_bands_step(bands: &mut crate::port::Cells, mut hist: &mut crate::port:
             }
             r += 1;
         }
+        // D1667: the paragraphs in RANK order; `marks` is by number.
         let mut p: i32 = 0;
-        while p <= most {
-            if crate::port::cells_at(marks, p) == 1 {
+        let mut pr2: i32 = 0;
+        let nbx: i32 = bx_count(boxes);
+        let mut pend: i32 = most + 1;
+        if nbx > pend {
+            pend = nbx;
+        }
+        while pr2 < pend {
+            p = bx_ranked(boxes, pr2);
+            if (p <= most) && (crate::port::cells_at(marks, p) == 1) {
                 let mut floats_differ: i32 = 0;
                 let mut frames_differ: i32 = 0;
                 let mut rr: i32 = found + 1;
@@ -7051,14 +7107,14 @@ pub fn rd_bands_step(bands: &mut crate::port::Cells, mut hist: &mut crate::port:
                     }
                 }
             }
-            p += 1;
+            pr2 += 1;
         }
         // The new pins join the old in paragraph order -- a paragraph
         // that differs across a cycle is not pinned already, since a
         // pin only grows and the cycle returns to where it began.
-        rd_bands_merge(adds, pins, merged);
+        rd_bands_merge(boxes, adds, pins, merged);
         rd_bh_copy(merged, pins);
-        rd_bands_merge(bands, pins, next);
+        rd_bands_merge(boxes, bands, pins, next);
         crate::port::cells_set(hix, 0, n + 1);
     }
     crate::port::cells_push(hix, rd_bands_count(hist));
@@ -7069,8 +7125,8 @@ pub fn rd_bands_step(bands: &mut crate::port::Cells, mut hist: &mut crate::port:
     }
     return pinned;
 }
-pub fn rd_bands_next(bands: &mut crate::port::Cells, mut hist: &mut crate::port::Cells, mut hix: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, mut next: &mut crate::port::Cells) -> i32 {
-    return rd_bands_step(bands, hist, hix, pins, next, &mut crate::port::Cells::new());
+pub fn rd_bands_next(boxes: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut hist: &mut crate::port::Cells, mut hix: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, mut next: &mut crate::port::Cells) -> i32 {
+    return rd_bands_step(boxes, bands, hist, hix, pins, next, &mut crate::port::Cells::new());
 }
 pub fn rd_link_stride() -> i32 {
     return 6;
@@ -7550,7 +7606,7 @@ pub(crate) fn rd_collapse(a: i32, b: i32) -> i32 {
     }
     return a + b;
 }
-pub fn rd_static_in(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, fp: i32, r#box: i32, block: i32) -> i32 {
+pub fn rd_static_in(boxes: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, fp: i32, r#box: i32, block: i32) -> i32 {
     // The static position inside the parent fragment `fp`, measured
     // from its border box: the inline axis is the content edge, and the
     // block axis is past the previous in-flow sibling's margin box or
@@ -7583,8 +7639,9 @@ pub fn rd_static_in(frags: &mut crate::port::Cells, links: &mut crate::port::Cel
     while k < count {
         let kid: i32 = fr_child(frags, links, fp, k);
         let kbox: i32 = fr_at(frags, kid, ff_box());
-        if kbox < r#box {
-            if kbox > bestbox {
+        // D1667: the previous sibling is the highest RANK below.
+        if bx_rank(boxes, kbox) < bx_rank(boxes, r#box) {
+            if bx_rank(boxes, kbox) > bx_rank(boxes, bestbox) {
                 best = k;
                 bestbox = kbox;
             }
@@ -7620,7 +7677,7 @@ pub(crate) fn rd_ortho_root(model: &mut crate::port::Cells, parents: &mut crate:
     }
     return -1;
 }
-pub(crate) fn rd_static_edge(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, fp: i32, r#box: i32) -> i32 {
+pub(crate) fn rd_static_edge(boxes: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, fp: i32, r#box: i32) -> i32 {
     // D1424: `rd-static-in`'s block offset as the MARGIN edge, the
     // box's own margin not added: past the previous in-flow sibling's
     // margin box, or the content edge. The inline ladder that takes it
@@ -7628,7 +7685,7 @@ pub(crate) fn rd_static_edge(frags: &mut crate::port::Cells, links: &mut crate::
     // horizontal page's inline one) adds the box's margin itself.
     let pbox: i32 = fr_at(frags, fp, ff_box());
     if bm_at(model, r#box, bm_anchor_line()) >= 0 {
-        return rd_static_in(frags, links, model, lines, heights, fp, r#box, 1);
+        return rd_static_in(boxes, frags, links, model, lines, heights, fp, r#box, 1);
     }
     let count: i32 = fr_at(frags, fp, ff_count());
     let mut best: i32 = -1;
@@ -7637,7 +7694,7 @@ pub(crate) fn rd_static_edge(frags: &mut crate::port::Cells, links: &mut crate::
     while k < count {
         let kf: i32 = fr_child(frags, links, fp, k);
         let kbox: i32 = fr_at(frags, kf, ff_box());
-        if (kbox < r#box) && (kbox > bestbox) {
+        if (bx_rank(boxes, kbox) < bx_rank(boxes, r#box)) && (bx_rank(boxes, kbox) > bx_rank(boxes, bestbox)) {
             best = k;
             bestbox = kbox;
         }
@@ -7706,12 +7763,12 @@ pub(crate) fn rd_sole_align(boxes: &mut crate::port::Cells, model: &mut crate::p
     }
     return code;
 }
-pub(crate) fn rd_static_edge_sole(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, fp: i32, r#box: i32, sole: i32) -> i32 {
+pub(crate) fn rd_static_edge_sole(boxes: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, fp: i32, r#box: i32, sole: i32) -> i32 {
     // `rd-static-edge`, or a sole item's content edge (D1557).
     if sole == 1 {
         return bm_at(model, fr_at(frags, fp, ff_box()), bm_edges_block_start());
     }
-    return rd_static_edge(frags, links, model, lines, heights, fp, r#box);
+    return rd_static_edge(boxes, frags, links, model, lines, heights, fp, r#box);
 }
 pub(crate) fn rd_static_parent(frags: &mut crate::port::Cells, mut fix: &mut crate::port::Cells, model: &mut crate::port::Cells, parents: &mut crate::port::Cells, posn: &mut crate::port::Cells, r#box: i32) -> i32 {
     // The box whose fragment `box`'s static position is read in: its
@@ -7774,8 +7831,8 @@ pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells
             if fp >= 0 {
                 let mut cb: i32 = -1;
                 let mut top: i32 = -1;
-                let mut si: i32 = rd_static_in(frags, links, model, lines, heights, fp, r#box, 0);
-                let mut sb: i32 = rd_static_in(frags, links, model, lines, heights, fp, r#box, 1);
+                let mut si: i32 = rd_static_in(boxes, frags, links, model, lines, heights, fp, r#box, 0);
+                let mut sb: i32 = rd_static_in(boxes, frags, links, model, lines, heights, fp, r#box, 1);
                 let sole: i32 = rd_sole(boxes, parent);
                 let mut shi: i32 = 0;
                 let mut shb: i32 = 0;
@@ -7864,7 +7921,7 @@ pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells
                     let is: i32 = wm_physical(lg_inline_start(), fm, pdir);
                     let pbs: i32 = wm_physical(lg_block_start(), mode, wm_ltr());
                     if wm_vertical(fm) != wm_vertical(mode) {
-                        hi = (rd_static_edge_sole(frags, links, model, lines, heights, fp, r#box, sole) + rd_carry_ix(frags, links, pix, fp, top, 1)) - bm_at(model, cb, bm_border_block_start());
+                        hi = (rd_static_edge_sole(boxes, frags, links, model, lines, heights, fp, r#box, sole) + rd_carry_ix(frags, links, pix, fp, top, 1)) - bm_at(model, cb, bm_border_block_start());
                         hb = si;
                         turned = 1;
                         hd = wm_ltr();
@@ -7899,8 +7956,8 @@ pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells
                     if ((wm_vertical(mode) == 0) && (wm_vertical(vfm) != 0)) && (af_at(facts, parent, af_dir()) == wm_ltr()) {
                         let frf: i32 = rd_first_ix(frags, fix, fr);
                         if frf >= 0 {
-                            let fib: i32 = rd_static_in(frags, links, model, lines, heights, fp, r#box, 0) + rd_carry_ix(frags, links, pix, fp, frf, 0);
-                            let fbb: i32 = rd_static_edge_sole(frags, links, model, lines, heights, fp, r#box, sole) + rd_carry_ix(frags, links, pix, fp, frf, 1);
+                            let fib: i32 = rd_static_in(boxes, frags, links, model, lines, heights, fp, r#box, 0) + rd_carry_ix(frags, links, pix, fp, frf, 0);
+                            let fbb: i32 = rd_static_edge_sole(boxes, frags, links, model, lines, heights, fp, r#box, sole) + rd_carry_ix(frags, links, pix, fp, frf, 1);
                             let fx: i32 = rd_carry_ix(frags, links, pix, frf, -1, 0);
                             let fy: i32 = rd_carry_ix(frags, links, pix, frf, -1, 1);
                             let fw: i32 = gm_width(fr_at(frags, frf, ff_inline_size()), fr_at(frags, frf, ff_block_size()), fr_at(frags, frf, ff_mode()));
@@ -8613,37 +8670,40 @@ pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     rd_flow_chain(flow, fch);
     return rd_absolute_range(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), fch, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, flow, icb, avail, room, mode, dir, 0, n);
 }
-pub fn rd_oof_source(state: &mut crate::port::Cells, nbx: i32, pages: i32, mut src: &mut crate::port::Cells) -> i32 {
+pub fn rd_oof_source(boxes: &mut crate::port::Cells, state: &mut crate::port::Cells, nbx: i32, pages: i32, mut src: &mut crate::port::Cells) -> i32 {
     // Per box, the flow page by which layout has reached it in tree
     // order: the latest first page of a box before it, or the first page
     // of the first in-flow box after it, whichever is later; the last
-    // page when no in-flow box follows.
+    // page when no in-flow box follows. D1667: `before` and `after` in
+    // RANK order.
     crate::port::cells_drop(src, 0);
     crate::port::cells_fill(src, nbx, 0);
-    let mut b: i32 = 0;
+    let mut r: i32 = 0;
     let mut pre: i32 = 0;
     let mut nxt: i32 = pages - 1;
-    while b < nbx {
+    while r < nbx {
+        let b: i32 = bx_ranked(boxes, r);
         crate::port::cells_set(src, b, pre);
         let pg: i32 = rd_page_of(state, b);
         if pg > pre {
             pre = pg;
         }
-        b += 1;
+        r += 1;
     }
     if nxt < 0 {
         nxt = 0;
     }
-    b = nbx - 1;
-    while b >= 0 {
-        if nxt > crate::port::cells_at(src, b) {
-            crate::port::cells_set(src, b, nxt);
+    r = nbx - 1;
+    while r >= 0 {
+        let b2: i32 = bx_ranked(boxes, r);
+        if nxt > crate::port::cells_at(src, b2) {
+            crate::port::cells_set(src, b2, nxt);
         }
-        let pg: i32 = rd_page_of(state, b);
-        if pg >= 0 {
-            nxt = pg;
+        let pg2: i32 = rd_page_of(state, b2);
+        if pg2 >= 0 {
+            nxt = pg2;
         }
-        b -= 1;
+        r -= 1;
     }
     return nbx;
 }
@@ -8677,7 +8737,7 @@ pub fn rd_abs_deps(boxes: &mut crate::port::Cells, state: &mut crate::port::Cell
     let lastp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
     let mut worst: i32 = 0;
-    rd_oof_source(state, nbx, pages, src);
+    rd_oof_source(boxes, state, nbx, pages, src);
     rd_last_pages(flow, nbx, lastp);
     crate::port::cells_drop(deps, 0);
     crate::port::cells_drop(depof, 0);
@@ -8773,7 +8833,7 @@ pub fn rd_fixed_lag(boxes: &mut crate::port::Cells, state: &mut crate::port::Cel
     if n == 0 {
         return 0;
     }
-    rd_oof_source(state, nbx, pages, src);
+    rd_oof_source(boxes, state, nbx, pages, src);
     while i < n {
         let r#box: i32 = rd_fx_at(fixed, i, rd_fx_box());
         if (r#box >= 0) && (r#box < nbx) {
@@ -9143,7 +9203,7 @@ pub fn rd_abs_pages(mut frags: &mut crate::port::Cells, mut links: &mut crate::p
     }
     return need;
 }
-pub(crate) fn rd_sl_kid(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, fp: i32, r#box: i32, last: i32) -> i32 {
+pub(crate) fn rd_sl_kid(boxes: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, fp: i32, r#box: i32, last: i32) -> i32 {
     // The child slot of `fp` whose box is the highest below `box` --
     // the previous in-flow sibling -- the LAST such slot when `last` is
     // 1 (a multicol's split sibling has a fragment in each column), the
@@ -9155,8 +9215,8 @@ pub(crate) fn rd_sl_kid(frags: &mut crate::port::Cells, links: &mut crate::port:
     while k < count {
         let kf: i32 = fr_child(frags, links, fp, k);
         let kbox: i32 = fr_at(frags, kf, ff_box());
-        if kbox < r#box {
-            if (kbox > bestbox) || ((last == 1) && (kbox == bestbox)) {
+        if bx_rank(boxes, kbox) < bx_rank(boxes, r#box) {
+            if (bx_rank(boxes, kbox) > bx_rank(boxes, bestbox)) || ((last == 1) && (kbox == bestbox)) {
                 best = k;
                 bestbox = kbox;
             }
@@ -9204,7 +9264,7 @@ pub(crate) fn rd_sl_resumed(fp: i32, f0: i32) -> i32 {
     }
     return 1;
 }
-pub(crate) fn rd_static_later(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, mut pix: &mut crate::port::Cells, mut fix: &mut crate::port::Cells, fch: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, posn: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, facts: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, flow: &mut crate::port::Cells, sizes: &mut crate::port::Cells, next: i32, i: i32, r#box: i32, parent: i32) -> i32 {
+pub(crate) fn rd_static_later(boxes: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, mut pix: &mut crate::port::Cells, mut fix: &mut crate::port::Cells, fch: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, posn: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, facts: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, flow: &mut crate::port::Cells, sizes: &mut crate::port::Cells, next: i32, i: i32, r#box: i32, parent: i32) -> i32 {
     // Row `i`'s static position re-read in the parent fragment it falls
     // in. Answers 1 when the row changed.
     // D1493: IN EVERY WRITING MODE AND DIRECTION. The offsets here are
@@ -9272,7 +9332,7 @@ pub(crate) fn rd_static_later(frags: &mut crate::port::Cells, links: &mut crate:
                     lstart = stop;
                 }
             } else {
-                let s: i32 = rd_sl_kid(frags, links, f, r#box, 1);
+                let s: i32 = rd_sl_kid(boxes, frags, links, f, r#box, 1);
                 if f == f0 {
                     f0page = rd_fp_at(flow, r, rd_fp_page());
                 }
@@ -9310,7 +9370,7 @@ pub(crate) fn rd_static_later(frags: &mut crate::port::Cells, links: &mut crate:
         sb = bl_edge_start(model, brk, pbox, 0) + bl_margin(bm_at(model, r#box, bm_margin_block_start()));
     } else {
         let col: i32 = rd_sl_column(frags, links, model, fp, slot, 1 - rd_ltr_of(facts, parent));
-        if ((fp == f0) && (fpage == cbpage)) && ((col == 0) && (slot == rd_sl_kid(frags, links, fp, r#box, 0))) {
+        if ((fp == f0) && (fpage == cbpage)) && ((col == 0) && (slot == rd_sl_kid(boxes, frags, links, fp, r#box, 0))) {
             return 0;
         }
         // D1493: where the static position is `rtl` (`ltr` 0) the
@@ -9404,7 +9464,7 @@ pub fn rd_statics_later(frags: &mut crate::port::Cells, links: &mut crate::port:
         // in the first fragment (`rd-statics`).
         if (parent >= 0) && (rd_sole(boxes, parent) == 0) {
             if rd_ortho_root(model, parents, parent) < 0 {
-                moved += rd_static_later(frags, links, pix, fix, fch, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, r#box, parent);
+                moved += rd_static_later(boxes, frags, links, pix, fix, fch, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, r#box, parent);
             }
         }
         i += 1;

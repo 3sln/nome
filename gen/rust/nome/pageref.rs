@@ -56,10 +56,12 @@ pub fn xp_begin_indexed(nodes: &mut crate::port::Cells, text: &mut crate::port::
         return 0;
     }
     crate::port::cells_fill(first, n, -1);
+    // D1667: an element's first box in ORDER: down the ranks.
     while b >= 0 {
-        let el: i32 = bx_at(boxes, b, bf_el());
+        let rb: i32 = bx_ranked(boxes, b);
+        let el: i32 = bx_at(boxes, rb, bf_el());
         if el >= 0 {
-            crate::port::cells_set(first, el, b);
+            crate::port::cells_set(first, el, rb);
         }
         b -= 1;
     }
@@ -407,18 +409,21 @@ pub fn xp_page_index(boxes: &mut crate::port::Cells, state: &mut crate::port::Ce
     if b > crate::port::cells_len(state) {
         b = crate::port::cells_len(state);
     }
+    // D1667: `box order` is RANK order: down the ranks, and the least
+    // rank kept.
     while b > 0 {
         b -= 1;
-        let el: i32 = bx_at(boxes, b, bf_el());
-        if (el >= 0) && (crate::port::cells_at(state, b) >= 0) {
-            crate::port::cells_set(index, el, b);
+        let rb: i32 = bx_ranked(boxes, b);
+        let el: i32 = bx_at(boxes, rb, bf_el());
+        if (el >= 0) && (crate::port::cells_at(state, rb) >= 0) {
+            crate::port::cells_set(index, el, rb);
         }
         visited += 1;
     }
     while e >= 0 {
         let r#box: i32 = crate::port::cells_at(index, e);
         if r#box >= 0 {
-            if (first < 0) || (r#box < first) {
+            if (first < 0) || (bx_rank(boxes, r#box) < bx_rank(boxes, first)) {
                 first = r#box;
             }
         }

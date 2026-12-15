@@ -873,12 +873,12 @@
   ;; el outer inner marker first count split -- only the span matters here
   (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
   (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 3)
-  (cells-push boxes -1)
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
   (let [^:mut ^I32 b 0]
     (while (< b 3)
       (do (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
           (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
-          (cells-push boxes -1)
+          (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
           (set b (+ b 1)))))
   ;; flow block bfc top bottom h-auto h-zero min-zero clearance line root clear
   (af-push facts 1 1 0 0 0 1 0 1 0 0 1 0)

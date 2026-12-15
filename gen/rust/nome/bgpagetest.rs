@@ -204,7 +204,7 @@ fn test_an_out_of_flow_box_s_source_page() {
             }
             b += 1;
         }
-        rd_oof_source(state, nbx, 9, src);
+        rd_oof_source(&mut crate::port::Cells::new(), state, nbx, 9, src);
         b = 0;
         while b < nbx {
             let mut want: i32 = 0;

@@ -1053,8 +1053,19 @@ pub fn pa_order_ranked(boxes: &mut crate::port::Cells, ranks: &mut crate::port::
     crate::port::cells_drop(out, 0);
     if pa_count(boxes) > 0 {
         let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut root: i32 = 0;
+        let mut r: i32 = 0;
+        // D1667: the root is the box ranked first, whatever its number.
+        if crate::port::cells_len(ranks) == pa_count(boxes) {
+            while r < crate::port::cells_len(ranks) {
+                if crate::port::cells_at(ranks, r) == 0 {
+                    root = r;
+                }
+                r += 1;
+            }
+        }
         pa_index_ranked(boxes, ranks, ix);
-        pa_unit(boxes, ix, ranks, 0, 0, out);
+        pa_unit(boxes, ix, ranks, root, 0, out);
     }
     return 0;
 }

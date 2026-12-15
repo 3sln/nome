@@ -3792,13 +3792,16 @@ func GnPictureList(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 	// are walked in the order the scan walked them, so a node two chains
 	// hold keeps the later owner, as the scan's last match did.
 	port.CellsDrop(out, 0)
+	// D1667: the boxes in ORDER (ranks).
 	var b int32 = 0
+	var rb int32 = 0
 	var el int32 = 0
 	var n int32 = dom.NodeCount(nodes)
 	var listed *port.Cells = port.NewCells()
 	var owner *port.Cells = port.NewCells()
 	port.CellsFill(listed, n, 0)
-	for b < boxtree.BxCount(boxes) {
+	for rb < boxtree.BxCount(boxes) {
+		b = boxtree.BxRanked(boxes, rb)
 		var be int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		if paintfill.PfImageWidth(imgs, be) >= 0 {
 			port.CellsPush(out, be)
@@ -3806,7 +3809,7 @@ func GnPictureList(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 				port.CellsSet(listed, be, 1)
 			}
 		}
-		b += 1
+		rb += 1
 	}
 	for el < n {
 		if paintfill.PfImageWidth(imgs, el) >= 0 {

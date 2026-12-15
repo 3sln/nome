@@ -16,11 +16,11 @@ internal static class Transformlayout {
         }
         return Filtervalue.FvActive(t, rows, el);
     }
-    internal static int TlSortAbs(Port.Cells abs) {
+    internal static int TlSortAbs(Port.Cells boxes, Port.Cells abs) {
         int i = Round.RdFxStride();
         while (i < Port.CellsLen(abs)) {
             int j = i;
-            while ((j > 0) && (Port.CellsAt(abs, j - Round.RdFxStride()) > Port.CellsAt(abs, j))) {
+            while ((j > 0) && (Boxtree.BxRank(boxes, Port.CellsAt(abs, j - Round.RdFxStride())) > Boxtree.BxRank(boxes, Port.CellsAt(abs, j)))) {
                 int k2 = 0;
                 while (k2 < Round.RdFxStride()) {
                     int v = Port.CellsAt(abs, j + k2);
@@ -80,7 +80,7 @@ internal static class Transformlayout {
             i += Round.RdFxStride();
         }
         Port.CellsDrop(@fixed, kept);
-        TlSortAbs(abs);
+        TlSortAbs(boxes, abs);
         return 0;
     }
     internal static int TlEstablishes(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, byte[] t, Port.Cells rows, int b, int el, int @fixed) {
@@ -152,11 +152,12 @@ internal static class Transformlayout {
             Port.CellsPush(elbox, -1);
             i += 1;
         }
-        // An element's FIRST box (the lowest number), so walked down.
+        // An element's FIRST box (the lowest rank), so walked down the ranks.
         while (b >= 0) {
-            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int rb = Boxtree.BxRanked(boxes, b);
+            int el = Boxtree.BxAt(boxes, rb, Boxtree.BfEl());
             if ((el >= 0) && (el < Port.CellsLen(elbox))) {
-                Port.CellsSet(elbox, el, b);
+                Port.CellsSet(elbox, el, rb);
             }
             b -= 1;
         }
@@ -197,7 +198,7 @@ internal static class Transformlayout {
         }
         Port.CellsDrop(@fixed, kept);
         if (moved > 0) {
-            TlSortAbs(abs);
+            TlSortAbs(boxes, abs);
         }
         return moved;
     }

@@ -1602,13 +1602,13 @@
     (cells-push heights 200) (cells-push heights 150)
     (let [^I32 fp (fr-push frags 0 0 0 (wm-horizontal-tb) 0 0
                            (fr-no-baseline) (fr-no-baseline) (fr-complete))]
-      (assert-eq (rd-static-in frags links model lines heights fp 1 0) 1200
+      (assert-eq (rd-static-in (new-cells) frags links model lines heights fp 1 0) 1200
                  "the content edge plus the advance before it on its line")
-      (assert-eq (rd-static-in frags links model lines heights fp 1 1) 500
+      (assert-eq (rd-static-in (new-cells) frags links model lines heights fp 1 1) 500
                  "the content edge plus the one line before it")
-      (assert-eq (rd-static-in frags links model lines heights fp 2 0) 500
+      (assert-eq (rd-static-in (new-cells) frags links model lines heights fp 2 0) 500
                  "an un-anchored box still reads the parent's content edge")
-      (assert-eq (rd-static-in frags links model lines heights fp 2 1) 300
+      (assert-eq (rd-static-in (new-cells) frags links model lines heights fp 2 1) 300
                  "and the block axis falls through to the empty walk"))))
 
 ;; AND A DOCUMENT WITH NO FIXED BOXES HAS NO PLACEMENTS, which is most documents
@@ -3015,7 +3015,7 @@
   (cells-push boxes 0)
   (cells-push boxes first)
   (cells-push boxes count)
-  (cells-push boxes -1)
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
   (return 0))
 
 ;; THE TREE: a root (box 0) over two siblings that each establish their own

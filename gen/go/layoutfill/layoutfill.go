@@ -413,23 +413,27 @@ func LoOrderRanks(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cell
 	var sparse int32 = usedtext.UtSparseAny(rows, usedtext.UsOrder())
 	var dealt int32 = 0
 	var b int32 = 0
+	// D1667: a box's place starts as its RANK, not its number, and
+	// the containers are taken in rank order (outer first).
 	for b < n {
-		port.CellsPush(ranks, b)
+		port.CellsPush(ranks, boxtree.BxRank(boxes, b))
 		port.CellsPush(marks, 0)
 		b += 1
 	}
 	b = 0
 	for b < n {
-		var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
-		var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+		var rb int32 = boxtree.BxRanked(boxes, b)
+		var inner int32 = boxtree.BxAt(boxes, rb, boxtree.BfInner())
+		var count int32 = boxtree.BxAt(boxes, rb, boxtree.BfCount())
 		var any int32 = 0
 		if (count > 1) && ((inner == display.ItFlex()) || (inner == display.ItGrid())) {
 			var i int32 = 0
-			var keyed int32 = 1 - usedtext.UtLegacyFlexbox(t, rows, boxtree.BxAt(boxes, b, boxtree.BfEl()))
+			var keyed int32 = 1 - usedtext.UtLegacyFlexbox(t, rows, boxtree.BxAt(boxes, rb, boxtree.BfEl()))
 			for i < count {
-				var ik int32 = boxtree.BxKid(boxes, kids, b, i)
+				var ik int32 = boxtree.BxKid(boxes, kids, rb, i)
+				var ip int32 = boxtree.BxKid(boxes, kids, rb, i-1)
 				// Bound first: Rust lends `boxes` once a call.
-				if (i > 0) && (ik < boxtree.BxKid(boxes, kids, b, i-1)) {
+				if (i > 0) && (boxtree.BxRank(boxes, ik) < boxtree.BxRank(boxes, ip)) {
 					any = 1
 				}
 				if (keyed == 1) && (sparse == 1) {
@@ -451,7 +455,7 @@ func LoOrderRanks(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cell
 			for j < count {
 				var start int32 = port.CellsLen(sub)
 				port.CellsDrop(stack, 0)
-				port.CellsPush(stack, boxtree.BxKid(boxes, kids, b, j))
+				port.CellsPush(stack, boxtree.BxKid(boxes, kids, rb, j))
 				for port.CellsLen(stack) > 0 {
 					var top int32 = port.CellsLen(stack) - 1
 					var x int32 = port.CellsAt(stack, top)
@@ -511,7 +515,17 @@ func LoOrderRanks(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cell
 		b += 1
 	}
 	if dealt == 0 {
-		port.CellsDrop(ranks, 0)
+		var same int32 = 1
+		var q int32 = 0
+		for (q < n) && (same == 1) {
+			if port.CellsAt(ranks, q) != q {
+				same = 0
+			}
+			q += 1
+		}
+		if same == 1 {
+			port.CellsDrop(ranks, 0)
+		}
 	}
 	return dealt
 }
@@ -526,7 +540,9 @@ func LoWrapMulticol(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Ce
 	blocklayout.BmPush(probe, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
-	for b < n {
+	var rk int32 = 0
+	for rk < n {
+		b = boxtree.BxRanked(boxes, rk)
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
 		var outer int32 = boxtree.BxAt(boxes, b, boxtree.BfOuter())
@@ -540,7 +556,7 @@ func LoWrapMulticol(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Ce
 				}
 			}
 		}
-		b += 1
+		rk += 1
 	}
 	// D1555: AND EACH FLEX AND GRID CONTAINER'S ITEMS IN ORDER-MODIFIED
 	// DOCUMENT ORDER -- the one other box-tree fix-up that needs the
@@ -722,6 +738,30 @@ func loOutRow(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, b i
 	return 0
 }
 
+func LoRankSortRows(boxes *port.Cells, into *port.Cells, stride int32) int32 {
+	intoV := into.V
+	// D1667: rows whose first cell is a box, in the boxes' ORDER (ranks):
+	// a stable insertion sort, linear on rows made in box-number order
+	// when the numbers carry the order, as they do unless renumbered.
+	var i int32 = stride
+	for i < int32(len(intoV)) {
+		var j int32 = i
+		for (j > 0) && (boxtree.BxRank(boxes, intoV[j-stride]) > boxtree.BxRank(boxes, intoV[j])) {
+			var k int32 = 0
+			for k < stride {
+				var v int32 = intoV[j+k]
+				var prev int32 = (j - stride) + k
+				intoV[j+k] = intoV[prev]
+				intoV[prev] = v
+				k += 1
+			}
+			j -= stride
+		}
+		i += stride
+	}
+	return 0
+}
+
 func loElClips(t []byte, rows *port.Cells, el int32) int32 {
 	// 1 where element `el`'s `overflow-x` or `-y` is not `visible`.
 	if usedtext.UtBlank(t, rows, el, usedtext.UsOverflowX()) == 0 {
@@ -865,6 +905,8 @@ func LoPositionedRowsIn(boxes *port.Cells, t []byte, rows *port.Cells, lens *por
 		}
 		b += 1
 	}
+	LoRankSortRows(boxes, abs, 12)
+	LoRankSortRows(boxes, fixed, 12)
 	return n
 }
 

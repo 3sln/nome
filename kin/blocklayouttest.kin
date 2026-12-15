@@ -106,7 +106,7 @@
     ;; element, outer, inner and marker are the box TREE's business.
     (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
     (cells-push boxes 0) (cells-push boxes first) (cells-push boxes count)
-    (cells-push boxes -1)
+    (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
     (af-push facts flow 1 bfc top-edge bottom-edge height-auto height-zero
              1 0 0 root clear)
     (bm-push model ms me 0 0 ebs ebe eis eie block-size (sz-auto))
@@ -122,7 +122,7 @@
                             ^I32 root ^I32 bfc ^I32 bsize ^I32 mbs]
   (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
   (cells-push boxes 0) (cells-push boxes first) (cells-push boxes count)
-  (cells-push boxes -1)
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
   (let [^:mut ^I32 auto 0]
     (if (== bsize (lu-none))
       (set auto 1))
@@ -139,7 +139,7 @@
                              ^I32 minsize ^I32 maxsize]
   (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
   (cells-push boxes 0) (cells-push boxes first) (cells-push boxes count)
-  (cells-push boxes -1)
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
   (let [^:mut ^I32 auto 0]
     (if (== bsize (lu-none))
       (set auto 1))
@@ -2151,7 +2151,7 @@
   (let [^I32 me (bm-count model)]
     (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
     (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
-    (cells-push boxes -1)
+    (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
     (af-push facts 0 1 1 0 0 0 0 1 0 0 0 clear)
     (bm-push model 0 0 0 0 0 0 0 0 bsize isize)
     (bm-set-float model me side)
@@ -2333,7 +2333,7 @@
     (cells-push boxes 0) (cells-push boxes (ot-inline))
     (cells-push boxes (it-flow-root))
     (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
-    (cells-push boxes -1)
+    (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
     (af-push facts 0 1 1 0 0 0 0 1 0 0 0 0)
     (bm-push model 0 0 0 0 0 0 0 0 bsize isize)
     (bm-set-float model me 1)
@@ -2347,7 +2347,7 @@
   (push-box boxes facts model 0 2 (lu-none) 0 0 0 0 0 0 1 1 1 0)
   (cells-push boxes 0) (cells-push boxes (ot-inline)) (cells-push boxes (it-flow))
   (cells-push boxes 0) (cells-push boxes 2) (cells-push boxes 1)
-  (cells-push boxes -1)
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
   (af-push facts 1 0 0 0 0 1 0 1 0 0 0 0)
   (bm-push model 0 0 0 0 0 0 0 0 (lu-none) (sz-auto))
   (push-inline-float boxes facts model 4800 ha la ba)

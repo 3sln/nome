@@ -38,20 +38,20 @@ public static class Bandcycletest {
         // round 1: four lines' band; round 2: clipped to three; round 3:
         // four again -- which would repeat round 2's T, so it pins.
         BcRow(b, 3, 0, 4160);
-        Port.AssertEq(Round.RdBandsNext(b, hist, hix, pins, next), 0, "round one pins nothing");
+        Port.AssertEq(Round.RdBandsNext(Port.NewCells(), b, hist, hix, pins, next), 0, "round one pins nothing");
         Port.CellsDrop(b, 0);
         BcRow(b, 3, 0, 3840);
-        Port.AssertEq(Round.RdBandsNext(b, hist, hix, pins, next), 0, "nor round two");
+        Port.AssertEq(Round.RdBandsNext(Port.NewCells(), b, hist, hix, pins, next), 0, "nor round two");
         Port.CellsDrop(b, 0);
         BcRow(b, 3, 0, 4160);
-        Port.AssertEq(Round.RdBandsNext(b, hist, hix, pins, next), 1, "round three repeats round two's bands, a round back: one pin");
+        Port.AssertEq(Round.RdBandsNext(Port.NewCells(), b, hist, hix, pins, next), 1, "round three repeats round two's bands, a round back: one pin");
         BcRow(want, 3, 0, 4160);
         BcRow(want, 3, 0, 3840);
         Port.AssertEq(BcEnds(next), BcEnds(want), "and the next round reads the union of the cycle's rows");
         Port.AssertEq(BcEnds(pins), BcEnds(want), "which is the pin");
         Port.CellsDrop(b, 0);
         BcRow(b, 3, 0, 3840);
-        Port.AssertEq(Round.RdBandsNext(b, hist, hix, pins, next), 0, "a derived row the pin holds adds nothing");
+        Port.AssertEq(Round.RdBandsNext(Port.NewCells(), b, hist, hix, pins, next), 0, "a derived row the pin holds adds nothing");
         Port.AssertEq(BcEnds(next), BcEnds(want), "so the bands repeat: settled");
         Port.AssertEq(Round.RdBhRounds(hix), 5, "five T's: none, then four rounds'");
     }
@@ -64,9 +64,9 @@ public static class Bandcycletest {
         Port.Cells next = Port.NewCells();
         Round.RdBandsBegin(hist, hix);
         BcRow(b, 3, 0, 4160);
-        Round.RdBandsNext(b, hist, hix, pins, next);
-        Round.RdBandsNext(b, hist, hix, pins, next);
-        Port.AssertEq(Round.RdBandsNext(b, hist, hix, pins, next), 0, "the same bands three times is settling, not a cycle");
+        Round.RdBandsNext(Port.NewCells(), b, hist, hix, pins, next);
+        Round.RdBandsNext(Port.NewCells(), b, hist, hix, pins, next);
+        Port.AssertEq(Round.RdBandsNext(Port.NewCells(), b, hist, hix, pins, next), 0, "the same bands three times is settling, not a cycle");
         Port.AssertEq(Port.CellsLen(pins), 0, "and leaves no pin");
     }
     [Xunit.Fact]
@@ -86,7 +86,7 @@ public static class Bandcycletest {
             } else {
                 BcRow(b, 5, 0, 3840);
             }
-            Round.RdBandsNext(b, hist, hix, pins, next);
+            Round.RdBandsNext(Port.NewCells(), b, hist, hix, pins, next);
             r += 1;
         }
         Port.AssertEq(Round.RdBandsCount(pins), 2, "two rows pinned");
@@ -105,13 +105,13 @@ public static class Bandcycletest {
         BcRow(b, 4, 0, 200);
         BcRow(b, 4, 0, 100);
         BcRow(b, 9, 0, 70);
-        Round.RdBandsMerge(b, pins, @out);
+        Round.RdBandsMerge(Port.NewCells(), b, pins, @out);
         Port.AssertEq(Round.RdBandsCount(@out), 4, "every derived row, the pinned one once");
         Port.AssertEq(Round.RdBandsAt(@out, 1, Round.RdBandsBlockEnd()), 100, "a pinned paragraph's pin comes first");
         Port.AssertEq(Round.RdBandsAt(@out, 2, Round.RdBandsBlockEnd()), 200, "then the row it lacked");
         Port.AssertEq(Round.RdBandsCount(pins), 2, "which the pin keeps");
         Port.CellsDrop(b, 0);
-        Round.RdBandsMerge(b, pins, @out);
+        Round.RdBandsMerge(Port.NewCells(), b, pins, @out);
         Port.AssertEq(Round.RdBandsCount(@out), 2, "and a round that derives nothing still reads the pin");
     }
     [Xunit.Fact]
@@ -123,17 +123,17 @@ public static class Bandcycletest {
         Port.Cells next = Port.NewCells();
         Round.RdBandsBegin(hist, hix);
         BcRow(b, 3, 0, 4160);
-        Round.RdBandsNext(b, hist, hix, pins, next);
+        Round.RdBandsNext(Port.NewCells(), b, hist, hix, pins, next);
         Port.CellsDrop(b, 0);
         BcRow(b, 3, 0, 3840);
-        Round.RdBandsNext(b, hist, hix, pins, next);
+        Round.RdBandsNext(Port.NewCells(), b, hist, hix, pins, next);
         Port.CellsDrop(b, 0);
         BcRow(b, 3, 0, 4160);
-        Round.RdBandsNext(b, hist, hix, pins, next);
+        Round.RdBandsNext(Port.NewCells(), b, hist, hix, pins, next);
         // Pinned now. A derived set that empties is the pin alone -- a
         // T seen before the pin is not looked for.
         Port.CellsDrop(b, 0);
-        Port.AssertEq(Round.RdBandsNext(b, hist, hix, pins, next), 0, "the pin's own T is not a new cycle");
+        Port.AssertEq(Round.RdBandsNext(Port.NewCells(), b, hist, hix, pins, next), 0, "the pin's own T is not a new cycle");
         Port.AssertEq(Round.RdBandsCount(next), 2, "and the pin is what is read");
     }
     [Xunit.Fact]
@@ -151,10 +151,10 @@ public static class Bandcycletest {
         Port.CellsPush(bands, 12800);
         Port.CellsPush(bands, 0);
         Port.CellsPush(bands, 1280);
-        Round.RdBandsNext(bands, hist, hix, pins, next);
+        Round.RdBandsNext(Port.NewCells(), bands, hist, hix, pins, next);
         // It moves whole to a 200px frame and needs no width correction.
         Port.CellsDrop(bands, 0);
-        Round.RdBandsNext(bands, hist, hix, pins, next);
+        Round.RdBandsNext(Port.NewCells(), bands, hist, hix, pins, next);
         Port.AssertEq(Round.RdBandsCount(pins), 0, "the earlier frame does not become a float pin");
         Port.AssertEq(Round.RdBandsCount(next), 0, "text in the later frame reads its own width");
     }

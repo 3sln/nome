@@ -63,6 +63,8 @@ public static class Intrinsictest {
         Port.CellsPush(boxes, 3);
         Port.CellsPush(boxes, -1);
         Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, Display.OtBlock());
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
@@ -70,6 +72,8 @@ public static class Intrinsictest {
         Port.CellsPush(boxes, 1);
         Port.CellsPush(boxes, -1);
         Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, Display.OtBlock());
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
@@ -77,12 +81,16 @@ public static class Intrinsictest {
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
         Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, Display.OtBlock());
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, Display.OtInline());
         Port.CellsPush(boxes, 0);
@@ -90,6 +98,8 @@ public static class Intrinsictest {
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0);
         Adjoin.AfPush(facts, flow, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
         Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
@@ -254,6 +264,8 @@ public static class Intrinsictest {
         Port.CellsPush(boxes, 3);
         Port.CellsPush(boxes, -1);
         Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, Display.OtBlock());
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
@@ -261,6 +273,8 @@ public static class Intrinsictest {
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
         Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, Display.OtBlock());
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
@@ -268,12 +282,16 @@ public static class Intrinsictest {
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
         Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, Display.OtBlock());
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0);
         Adjoin.AfPush(facts, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
         Adjoin.AfPush(facts, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, clear2);
@@ -455,7 +473,7 @@ public static class Intrinsictest {
         int i = 0;
         int same = 0;
         int rounds = 0;
-        // Boxes: el outer inner marker first count split.
+        // Boxes: el outer inner marker first count split rank order.
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, Display.OtBlock());
         Port.CellsPush(boxes, 0);
@@ -463,6 +481,8 @@ public static class Intrinsictest {
         Port.CellsPush(boxes, 0);
         Port.CellsPush(boxes, n);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         i = 1;
         while (i <= n) {
             Port.CellsPush(kids, i);
@@ -473,6 +493,8 @@ public static class Intrinsictest {
             Port.CellsPush(boxes, (n - 1) + i);
             Port.CellsPush(boxes, 1);
             Port.CellsPush(boxes, -1);
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, 0);
             i += 1;
         }
         i = 1;
@@ -485,6 +507,8 @@ public static class Intrinsictest {
             Port.CellsPush(boxes, 0);
             Port.CellsPush(boxes, 0);
             Port.CellsPush(boxes, -1);
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, 0);
             i += 1;
         }
         // Facts: the root, each paragraph (a float a third of the time, a

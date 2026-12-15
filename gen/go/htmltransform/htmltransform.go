@@ -91,10 +91,14 @@ func HtElement(boxes *port.Cells, b int32) int32 {
 	if inner == display.ItTable() {
 		return -1
 	}
+	// D1667: the grid is the box RANKED after its wrapper (`table-kids`
+	// makes them in turn), whatever its number.
 	if el < 0 {
-		if (b + 1) < boxtree.BxCount(boxes) {
-			if boxtree.BxAt(boxes, b+1, boxtree.BfInner()) == display.ItTable() {
-				return boxtree.BxAt(boxes, b+1, boxtree.BfEl())
+		var rb int32 = boxtree.BxRank(boxes, b)
+		if (rb + 1) < boxtree.BxCount(boxes) {
+			var g int32 = boxtree.BxRanked(boxes, rb+1)
+			if boxtree.BxAt(boxes, g, boxtree.BfInner()) == display.ItTable() {
+				return boxtree.BxAt(boxes, g, boxtree.BfEl())
 			}
 		}
 	}

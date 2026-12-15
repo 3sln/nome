@@ -129,6 +129,7 @@ internal static class Footpara {
         Port.Cells ns = Port.NewCells();
         Port.Cells totals = Port.NewCells();
         int i = 0;
+        int rk = 0;
         FpCopy(oldstate, nextstate);
         FpCopy(cursor, totals);
         while (i < Port.CellsLen(cursor)) {
@@ -161,8 +162,10 @@ internal static class Footpara {
             Port.CellsSet(bs, box, state);
             i += 1;
         }
-        i = Boxtree.BxCount(boxes) - 1;
-        while (i >= 0) {
+        // D1667: down the RANKS, a box's children before it.
+        rk = Boxtree.BxCount(boxes) - 1;
+        while (rk >= 0) {
+            i = Boxtree.BxRanked(boxes, rk);
             int el = Boxtree.BxAt(boxes, i, Boxtree.BfEl());
             if ((el >= 0) && (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkText())) {
                 if (Port.CellsAt(nextcursor, el) >= Port.CellsAt(totals, el)) {
@@ -214,7 +217,7 @@ internal static class Footpara {
                     }
                 }
             }
-            i -= 1;
+            rk -= 1;
         }
         i = 0;
         while (i < Port.CellsLen(ns)) {
@@ -248,6 +251,7 @@ internal static class Footpara {
     internal static int FpAnchors(Port.Cells records, int from, int want, Port.Cells boxes, Port.Cells nodes, Port.Cells texts, Port.Cells placed, Port.Cells cursor, Port.Cells nextcursor, int page, Port.Cells @out) {
         Port.Cells seen = Port.NewCells();
         int i = 0;
+        int ri = 0;
         while (i < Port.CellsLen(cursor)) {
             Port.CellsPush(seen, 0);
             i += 1;
@@ -263,7 +267,8 @@ internal static class Footpara {
             i += 1;
         }
         i = 0;
-        while (i < Boxtree.BxCount(boxes)) {
+        while (ri < Boxtree.BxCount(boxes)) {
+            i = Boxtree.BxRanked(boxes, ri);
             int el = Boxtree.BxAt(boxes, i, Boxtree.BfEl());
             if ((el >= 0) && (el < Port.CellsLen(cursor))) {
                 if (Port.CellsAt(nextcursor, el) > Port.CellsAt(cursor, el)) {
@@ -291,7 +296,7 @@ internal static class Footpara {
                     }
                 }
             }
-            i += 1;
+            ri += 1;
         }
         return 0;
     }
@@ -537,9 +542,11 @@ internal static class Footpara {
                 if ((b >= 0) && (b < Boxtree.BxCount(boxes))) {
                     int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
                     int k = 0;
+                    // D1667: the first such box in order (ranks).
                     while (k < Boxtree.BxCount(sourceboxes)) {
-                        if ((el >= 0) && (Boxtree.BxAt(sourceboxes, k, Boxtree.BfEl()) == el)) {
-                            owner = k;
+                        int sk = Boxtree.BxRanked(sourceboxes, k);
+                        if ((el >= 0) && (Boxtree.BxAt(sourceboxes, sk, Boxtree.BfEl()) == el)) {
+                            owner = sk;
                             k = Boxtree.BxCount(sourceboxes);
                         }
                         k += 1;

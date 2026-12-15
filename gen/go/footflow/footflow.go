@@ -58,7 +58,9 @@ func FlInit(boxes *port.Cells, nodes *port.Cells, text *port.Cells, pgen *port.C
 	textV := text.V
 	port.CellsDrop(records, 0)
 	var b int32 = 0
-	for b < boxtree.BxCount(boxes) {
+	var rk int32 = 0
+	for rk < boxtree.BxCount(boxes) {
+		b = boxtree.BxRanked(boxes, rk)
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) {
 			if (usedtext.UtFootnote(t, rows, el) == 1) && (boxtree.PgFootnoteNode(pgen, el, boxtree.PgFootnoteCall()) >= 0) {
@@ -81,7 +83,7 @@ func FlInit(boxes *port.Cells, nodes *port.Cells, text *port.Cells, pgen *port.C
 				}
 			}
 		}
-		b += 1
+		rk += 1
 	}
 	return footnote.FnRecordCount(records)
 }
@@ -214,6 +216,7 @@ func FlBind(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, texts *port.
 	var bound *port.Cells = port.NewCells()
 	var arow *port.Cells = port.NewCells()
 	var b int32 = 0
+	var rk int32 = 0
 	var i int32 = 0
 	var any int32 = 0
 	if n == 0 {
@@ -236,7 +239,8 @@ func FlBind(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, texts *port.
 		}
 		ar += 6
 	}
-	for b < nb {
+	for rk < nb {
+		b = boxtree.BxRanked(boxes, rk)
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var at int32 = dlbuild.TxRunsAt(texts, b)
 		var line int32 = 0
@@ -262,7 +266,7 @@ func FlBind(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, texts *port.
 				}
 			}
 		}
-		b += 1
+		rk += 1
 	}
 	for i < n {
 		if port.CellsAt(bound, i) == 0 {

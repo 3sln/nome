@@ -76,6 +76,8 @@ func tiBox(boxes *port.Cells, kind int32) int32 {
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	return 0
 }
 

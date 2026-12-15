@@ -1455,10 +1455,10 @@ public static class Roundtest {
         Port.CellsPush(heights, 200);
         Port.CellsPush(heights, 150);
         int fp = Fragment.FrPush(frags, 0, 0, 0, Wm.WmHorizontalTb(), 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
-        Port.AssertEq(Round.RdStaticIn(frags, links, model, lines, heights, fp, 1, 0), 1200, "the content edge plus the advance before it on its line");
-        Port.AssertEq(Round.RdStaticIn(frags, links, model, lines, heights, fp, 1, 1), 500, "the content edge plus the one line before it");
-        Port.AssertEq(Round.RdStaticIn(frags, links, model, lines, heights, fp, 2, 0), 500, "an un-anchored box still reads the parent's content edge");
-        Port.AssertEq(Round.RdStaticIn(frags, links, model, lines, heights, fp, 2, 1), 300, "and the block axis falls through to the empty walk");
+        Port.AssertEq(Round.RdStaticIn(Port.NewCells(), frags, links, model, lines, heights, fp, 1, 0), 1200, "the content edge plus the advance before it on its line");
+        Port.AssertEq(Round.RdStaticIn(Port.NewCells(), frags, links, model, lines, heights, fp, 1, 1), 500, "the content edge plus the one line before it");
+        Port.AssertEq(Round.RdStaticIn(Port.NewCells(), frags, links, model, lines, heights, fp, 2, 0), 500, "an un-anchored box still reads the parent's content edge");
+        Port.AssertEq(Round.RdStaticIn(Port.NewCells(), frags, links, model, lines, heights, fp, 2, 1), 300, "and the block axis falls through to the empty walk");
     }
     [Xunit.Fact]
     public static void TestNoFixedBoxesIsNoPlacements() {
@@ -2771,6 +2771,8 @@ public static class Roundtest {
         Port.CellsPush(boxes, first);
         Port.CellsPush(boxes, count);
         Port.CellsPush(boxes, -1);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
         return 0;
     }
     [Xunit.Fact]

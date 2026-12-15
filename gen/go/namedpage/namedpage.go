@@ -94,13 +94,15 @@ func NpResolve(boxes *port.Cells, kids *port.Cells, pages *port.Cells, out *port
 	// box tree needs no field this module would be the only reader of.
 	var n int32 = boxtree.BxCount(boxes)
 	var i int32 = 0
+	var ri int32 = 0
 	port.CellsDrop(out, 0)
 	for i < n {
 		port.CellsPush(out, -1)
 		i += 1
 	}
 	i = 0
-	for i < n {
+	for ri < n {
+		i = boxtree.BxRanked(boxes, ri)
 		if NpFrom(pages, i) != NpAuto() {
 			port.CellsSet(out, i, i)
 		}
@@ -122,7 +124,7 @@ func NpResolve(boxes *port.Cells, kids *port.Cells, pages *port.Cells, out *port
 			}
 			k += 1
 		}
-		i += 1
+		ri += 1
 	}
 	return n
 }
@@ -259,7 +261,9 @@ func NpFirstPage(boxes *port.Cells, kids *port.Cells, pages *port.Cells, out *po
 	// §8.1: `the first printed page's type is the start page value of
 	// the root`. Which is a sentence about the root and not about the
 	// first page, and is why it is here rather than in the page loop.
-	return NpStart(boxes, kids, pages, out, 0)
+	// D1667: the root is the box ranked first.
+	var root int32 = boxtree.BxRanked(boxes, 0)
+	return NpStart(boxes, kids, pages, out, root)
 }
 
 func Probe(b []byte, boxes *port.Cells, kids *port.Cells, pages *port.Cells, out *port.Cells) int32 {
@@ -286,6 +290,8 @@ func Probe(b []byte, boxes *port.Cells, kids *port.Cells, pages *port.Cells, out
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 2)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, -1)
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, 0)
@@ -293,6 +299,8 @@ func Probe(b []byte, boxes *port.Cells, kids *port.Cells, pages *port.Cells, out
 	port.CellsPush(boxes, 2)
 	port.CellsPush(boxes, 2)
 	port.CellsPush(boxes, -1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
 	var i int32 = 0
 	for i < 3 {
 		port.CellsPush(boxes, -1)
@@ -302,6 +310,8 @@ func Probe(b []byte, boxes *port.Cells, kids *port.Cells, pages *port.Cells, out
 		port.CellsPush(boxes, 0)
 		port.CellsPush(boxes, 0)
 		port.CellsPush(boxes, -1)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
 		i += 1
 	}
 	port.CellsPush(pages, 1)

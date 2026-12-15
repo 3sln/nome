@@ -552,14 +552,26 @@ tree made must be numbered after everything that outlives it.
   generated content: `::before`/`::after`/`::marker` nodes are made after it,
   so the truncatable suffix is the host's tree only once materialising it
   appends it after them (below).
-* **The box mark (not yet).** Box numbers DO carry document order: an
-  element's box is numbered before its children's, anonymous boxes after their
-  contents, and readers rely on it. Moving a host's descendant boxes to the end
-  of the box arena changes the PDF of 16 of 30 fixture renders (D1660): the
-  order the display list paints them, the ToUnicode table's order (the text
-  pass walks from the last box number down) and, for a ledger in an anonymous
-  table cell, the page count. So the host's boxes either take their numbers in
-  document order or every such reader asks a document-order rank instead.
+* **Box order is a rank, not a number (D1667).** Box numbers used to carry
+  document order -- an element's box numbered before its children's, an
+  anonymous box after the contents it wraps -- and readers relied on it: the
+  paint order, the text pass's walk from the last box down (the ToUnicode
+  table's order, the glyphs' first use), a table's source order (border
+  conflicts, its anonymous parts), the float bands' paragraph order, bookmark,
+  picture and structure-element order. Moving a host's descendant boxes to the
+  end of the box arena changed 16 of 30 renders (D1660). Now every box carries
+  its RANK -- its place in that order, the allocation order `bt-build` has
+  always had -- and the arena the inverse (`bf-rank`, `bf-order`, both deltas
+  so an arena nobody renumbered reads rank = number; `bx-rank`, `bx-ranked`);
+  every walk that means document order walks the ranks, every comparison that
+  means "before" compares them, and every table kept "in box order" (band
+  rows, a grid's parts, the paint lists) is in rank order. A box made after a
+  renumbering gets rank = its number, after every other. `bt-permute`
+  renumbers the boxes and keeps the ranks, so nothing can observe a box's
+  number: `bb bglazy` renders every case with every expanded host's descendant
+  boxes moved to the end (`bt-descendants-last`, the box mark BG2b-3 will
+  take), and every tenth tracked test input with three random subtrees moved
+  last and with every box renumbered at random, and requires the same bytes.
 * **Placeholders and windows (not yet).** The host is one box with no children
   in the box tree and the whole-document passes; layout reaching it
   materialises its shadow tree a page window at a time (its top-level children

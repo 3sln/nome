@@ -187,6 +187,10 @@ fn test_the_pass_with_no_font_widens_every_row() {
     crate::port::cells_set(boxes, 5, 0);
     crate::port::cells_set(boxes, box_stride() + 4, 0);
     crate::port::cells_set(boxes, box_stride() + 5, 0);
+    crate::port::cells_set(boxes, 7, 0);
+    crate::port::cells_set(boxes, 8, 0);
+    crate::port::cells_set(boxes, box_stride() + 7, 0);
+    crate::port::cells_set(boxes, box_stride() + 8, 0);
     crate::port::cells_push(links, 9);
     crate::port::assert_eq(tp_text_pass(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &crate::port::text_blob("x")[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &[] as &[&[u8]], &crate::port::text_blob("x")[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), lines, &mut crate::port::Cells::new(), texts, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), intr, &mut crate::port::Cells::new(), auto, links, -1, 1000, 0, 1024), 0, "no paragraph is measured");
     crate::port::assert_eq(crate::port::cells_len(texts), 2 * tx_stride(), "a text row a box");
