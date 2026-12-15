@@ -1065,6 +1065,7 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   - [x] **RQ3** (D1680: `bb rasteraa`) an edge-quality check: render rotated hairlines/lines at many angles, circles and small text at several DPIs; compare edge coverage profiles against an analytic reference (and tiny-skia/Chrome where available) with a tight tolerance, so AA quality is measured rather than only correctness. Land before RQ2 (it is RQ2's acceptance test). Size S.
   - [ ] **RQ4** (offered, not yet requested) real chart corpora: exported SVG charts from D3, Vega, Chart.js, Matplotlib, Plotly compared against Chrome; a doubling run on a report with hundreds of charts; `textPath` support if the corpus needs it.
   - [ ] **RQ5** (from D1681) tooling: `kin/scripts/driver`'s build stamp ignores untracked files, so a cached driver can carry stale emitted code for a new kin module until it is `git add -N`ed; include untracked kin/gen files in the stamp. Size XS.
+  - [ ] **RQ6** (from D1671) tooling: `bb engine` prints failing row names only in verbose mode, so two remote flakes could not be attributed; always print the name and measured value of a failing row (and of any scaling row within 1.5x of its bound). Size XS.
 - [x] **B26 — Prince compatibility** (owner-approved 2026-12-01; closed D1418). An opt-in
   bridge for stylesheets written for Prince, kept apart from SPEC §12.2's own
   extension surface. Leaves:
