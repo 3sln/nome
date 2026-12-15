@@ -14,7 +14,11 @@
 //   4. byte identity: a corpus subset and the books, threaded vs serial, at
 //      several thread counts, with units reaching the pool's workers;
 //   5. a stress: renders interleaved on one threaded instance and threaded
-//      instances in concurrent worker_threads, every one its serial bytes.
+//      instances in concurrent worker_threads, every one its serial bytes;
+//   6. the race probe (D1685): the pool's threads spun at the timings of a
+//      worker taking a job its run had finished with -- runs back to back
+//      through the pool, and books rendered again and again -- every unit run
+//      once by its own run and every render its serial bytes.
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -208,6 +212,68 @@ docs.push(["pages-200", execFileSync("python3", [`${repo}/kin/scripts/threads-do
   if (interleaved && concurrent)
     ok(`the stress is its serial bytes -- ${mixed.length} renders interleaved on one 4-thread instance, and 2-, 3- and 4-thread instances rendering ${wantTwice.length} documents each at once in worker_threads`);
   else fail(`the stress: interleaved=${interleaved} concurrent=${JSON.stringify(runs.map(r => r.error ?? r.out.filter((l, i) => l !== wantTwice[i]).slice(0, 3)))}`);
+}
+
+// --- 6. the race probe (D1685) -------------------------------------------------------
+// CI run 49467468503 trapped `memory access out of bounds` in `lo-facts-job` on
+// the leader, once in many runs: a worker woke late, took a run's job after the
+// leader had settled it and before it unpublished it, and claimed the NEXT
+// run's unit with the old closure, writing through its dead stack frame. The
+// probe (`_threadsProbe`, a gate-build hook) spins the threads at the race's
+// three timings -- a worker kept out of a run's start, a leader slow to return
+// after settling, a worker slow between taking a job and claiming -- so the
+// interleaving comes in most churns and some renders rather than in one CI run
+// of many.
+{
+  // Measured (D1685), 20 churns each: the unfixed order fails 16 (`pull`'s
+  // check), and the pool as it was, without that check, 15 (`par_for`'s
+  // executor-contract: the old closure read `n` 0 from the frame now where its
+  // own had been). Six are run, so either passes them all about once in
+  // 10,000 gate runs.
+  const PROBE = 500_000, RUNS = 100, TRIES = 3;
+  const churn = [];
+  let units = 0;
+  for (let k = 0; k < TRIES; k++)
+    for (const t of [4, 8]) {
+      const n = await loadFrom(serial, { threads: t, threadsModule: threaded });
+      if (!n._threadsProbe(PROBE)) { churn.push(`${t} threads: the module has no race probe`); continue; }
+      const got = tried(() => n._threadsChurn(RUNS, 8, 250_000));
+      if (got instanceof Error) churn.push(`${t} threads: ${got.message.split("\n")[0]}`);
+      else units += got;
+      n.terminate();
+    }
+  if (churn.length === 0 && units > 0)
+    ok(`under the race probe, ${TRIES * 2} churns of ${RUNS} runs back to back at 4 and 8 threads each ran every unit once, by its own run -- ${units} units on workers`);
+  else fail(`under the race probe, runs back to back: ${churn.join("; ")} (${units} worker units)`);
+  // Renders again and again under a longer probe: the unfixed order without
+  // `pull`'s check trapped or broke 2 of 34 such renders (D1685).
+  const RENDER_PROBE = 2_000_000;
+  const probeDocs = [docs.find(d => d[0] === "threads-doc"),
+                     ["book12", execFileSync("python3", [`${repo}/kin/scripts/benchbook.py`, "12"], { encoding: "utf8", maxBuffer: 1 << 26 })]];
+  const want = new Map();
+  for (const [name, html] of probeDocs) want.set(name, digest(await (await loadFrom(serial)).engine().render(html, A4)));
+  const wrong = [];
+  let renders = 0;
+  for (let r = 0; r < 6; r++)
+    for (const t of [2, 4, 8]) {
+      let nome = await loadFrom(serial, { threads: t, threadsModule: threaded });
+      nome._threadsProbe(RENDER_PROBE);
+      for (const [name, html] of probeDocs) {
+        try {
+          const got = digest(await nome.engine().render(html, A4));
+          renders++;
+          if (got !== want.get(name)) wrong.push(`${name} at ${t} threads: ${got}, serial ${want.get(name)}`);
+        } catch (e) {
+          wrong.push(`${name} at ${t} threads: ${e.message.split("\n")[0]}${e.cause ? ` (${e.cause.message})` : ""}`);
+          nome = await loadFrom(serial, { threads: t, threadsModule: threaded });
+          nome._threadsProbe(RENDER_PROBE);
+        }
+      }
+      nome.terminate();
+    }
+  if (wrong.length === 0)
+    ok(`under the race probe, ${renders} renders of threads-doc and book12 at 2, 4 and 8 threads are their serial bytes`);
+  else fail(`under the race probe, renders: ${wrong.slice(0, 4).join("; ")}`);
 }
 
 process.exit(bad ? 1 : 0);

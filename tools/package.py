@@ -276,8 +276,9 @@ def build(host, dist, target=None):
         assert ttc and reactor(ttc),'install wasm32-wasip1-threads for a rustup toolchain'
         run('rustup','run',ttc,'rustc','--target','wasm32-wasip1-threads','--crate-type','cdylib','--edition','2021','-O','-A','warnings','--cfg','feature="slim"',
             '-C','link-arg='+str(reactor(ttc)),'-C','link-arg=--export=_initialize','-C','link-arg=--max-memory=4294967296','-o',stage/'nome-threads.wasm',stage/'wasm/src/lib.rs')
-        # D1571: the gate's pool hooks are a `--cfg nome_threads_test` build's only.
-        for hook in [b'nome_threads_check',b'nome_threads_units']:
+        # D1571: the gate's pool hooks are a `--cfg nome_threads_test` build's only
+        # (D1685 added the race probe and the back-to-back runs).
+        for hook in [b'nome_threads_check',b'nome_threads_units',b'nome_threads_probe',b'nome_threads_churn']:
             assert hook not in (stage/'nome-threads.wasm').read_bytes(),('a test hook in the production module',hook)
         return npm_pack(stage,out)
     target=native_target(target)

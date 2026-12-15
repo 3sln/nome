@@ -92,12 +92,25 @@ fn signal() {
     SIGNAL.notify_all();
 }
 
-/// Claims and runs units until none are left.
-fn pull(job: Job, n: usize) {
+/// The generation of the run that is live, 0 between runs: what `pull`
+/// checks each claim against (D1685).
+static LIVE: AtomicU32 = AtomicU32::new(0);
+
+/// Claims and runs units of generation `gen`'s run until none are left.
+///
+/// A claim made while another run is live is that run's unit taken with this
+/// job -- a closure whose run has ended -- and is refused rather than run: the
+/// D1685 race, made a named failure of the unit it took instead of a write
+/// through a dead stack frame. `settle` keeps it from happening; this says so
+/// if it ever does.
+fn pull(job: Job, n: usize, gen: u32) {
     loop {
         let i = NEXT.fetch_add(1, SeqCst);
         if i >= n { return; }
         UNIT.with(|u| u.set(Some(i)));
+        if LIVE.load(SeqCst) != gen {
+            panic!("executor-contract: a pool thread claimed unit {} for the job of a run that had ended (D1685)", i);
+        }
         job(i);
         UNIT.with(|u| u.set(None));
         if WORKER.with(|w| w.get()) { WORKER_UNITS.fetch_add(1, SeqCst); }
@@ -119,27 +132,77 @@ pub extern "C" fn nome_threads_units() -> i32 {
     WORKER_UNITS.load(SeqCst).min(i32::MAX as usize) as i32
 }
 
+// THE RACE PROBE (D1685, gate builds only): `nome_threads_probe(k)` makes a
+// worker spin after leaving a run (so it misses the next one's start) and
+// between taking a job and claiming its first unit (so the leader can start
+// another run meanwhile), each a pseudo-random 0 to `4k` steps so every
+// alignment of the two comes up, and the leader spin `k` after a run settles,
+// before it returns. Those are the three timings of the D1685 race -- a
+// worker taking a job the leader has finished with -- which took one CI run
+// in many without them. 0, the default, spins nothing.
+#[cfg(nome_threads_test)]
+static PROBE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[cfg(nome_threads_test)]
+#[no_mangle]
+pub extern "C" fn nome_threads_probe(k: i32) {
+    PROBE.store(k.max(0) as u64, SeqCst);
+}
+
+#[cfg(nome_threads_test)]
+thread_local! {
+    /// The probe's xorshift state, per thread.
+    static PROBE_RNG: Cell<u64> = const { Cell::new(0) };
+}
+
+/// The probe's spin: `k` steps, or with `random` a pseudo-random 0 to `4k`.
+#[inline]
+fn probe_pause(random: bool) {
+    #[cfg(nome_threads_test)]
+    {
+        let k = PROBE.load(SeqCst);
+        if k == 0 { return; }
+        let steps = if random {
+            PROBE_RNG.with(|r| {
+                let mut x = r.get();
+                if x == 0 { x = (r as *const Cell<u64> as u64) | 1; }
+                x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+                r.set(x);
+                x % (4 * k)
+            })
+        } else { k };
+        let mut x = 0u64;
+        for s in 0..steps { x = std::hint::black_box(x.wrapping_add(s)); }
+    }
+    #[cfg(not(nome_threads_test))]
+    let _ = random;
+}
+
 fn worker_loop() {
     WORKER.with(|w| w.set(true));
     let mut seen = 0u32;
     loop {
-        let (job, n) = {
+        let (job, n, gen) = {
             let mut s = state();
             loop {
                 match s.job {
                     Some((job, n)) if s.gen != seen => {
                         seen = s.gen;
                         s.inside += 1;
-                        break (job, n);
+                        break (job, n, seen);
                     }
                     _ => s = WAKE.wait(s).unwrap_or_else(|p| p.into_inner()),
                 }
             }
         };
-        pull(job, n);
-        let mut s = state();
-        s.inside -= 1;
-        SIGNAL.notify_all();
+        probe_pause(true);
+        pull(job, n, gen);
+        {
+            let mut s = state();
+            s.inside -= 1;
+            SIGNAL.notify_all();
+        }
+        probe_pause(true);
     }
 }
 
@@ -198,12 +261,26 @@ pub fn unit_panicked(msg: &str) -> Option<String> {
     lowest_failure()
 }
 
-/// Waits until every unit of an `n`-unit run has ended and no worker holds it.
+/// Waits until every unit of an `n`-unit run has ended and no worker holds it,
+/// and UNPUBLISHES THE JOB UNDER THE SAME LOCK (D1685).
+///
+/// It used to be unpublished after this returned, under a second lock, and
+/// between the two a worker that woke late could still take the finished job:
+/// `inside` was 0 so nobody waited for it, the leader returned and the job's
+/// closure -- on the leader's stack -- was gone, and once the next run had set
+/// `NEXT` back to 0 the worker claimed that run's unit with the OLD closure.
+/// It wrote through dangling references into the stack frame the leader was
+/// now running: CI run 49467468503 trapped `memory access out of bounds` in
+/// `lo-facts-job` on the leader (book48), and the stale worker's unit of the
+/// new run never ran. Here the last moment a worker can take the job is the
+/// moment `inside` is 0 under this lock, and from then on it finds `None`.
 fn settle(n: usize) {
     let mut s = state();
     while STOPPED.load(SeqCst) == 0 && (DONE.load(SeqCst) < n || s.inside > 0) {
         s = SIGNAL.wait(s).unwrap_or_else(|p| p.into_inner());
     }
+    s.job = None;
+    LIVE.store(0, SeqCst);
 }
 
 fn lowest_failure() -> Option<String> {
@@ -226,22 +303,26 @@ impl crate::port::Executor for PoolExecutor {
         };
         if STOPPED.load(SeqCst) != 0 { panic!("{}", lowest_failure().unwrap_or_default()); }
         // SAFETY: the job outlives the run: no worker holds it after `settle`
-        // (every unit ended and `inside` is 0), and it is unpublished before
-        // this returns.
+        // (every unit ended and `inside` is 0) and `settle` unpublished it in
+        // the same critical section, so none can take it after.
         let job: Job = unsafe { std::mem::transmute::<&(dyn Fn(usize) + Sync), Job>(job) };
         FAILURES.lock().unwrap_or_else(|p| p.into_inner()).clear();
         DONE.store(0, SeqCst);
         NEXT.store(0, SeqCst);
-        {
+        let gen = {
             let mut s = state();
-            s.gen = s.gen.wrapping_add(1);
+            // Never 0, which `LIVE` reads as no run.
+            s.gen = s.gen.wrapping_add(1).max(1);
             s.job = Some((job, n));
+            LIVE.store(s.gen, SeqCst);
             WAKE.notify_all();
-        }
-        pull(job, n);
+            s.gen
+        };
+        pull(job, n, gen);
+        // Unpublished by `settle`, under the lock it waited with, so a worker
+        // waking late finds nothing (D1685).
         settle(n);
-        // Unpublished under the lock, so a worker waking late finds nothing.
-        state().job = None;
+        probe_pause(false);
         if let Some(msg) = lowest_failure() { panic!("{}", msg); }
     }
 }
@@ -249,6 +330,51 @@ impl crate::port::Executor for PoolExecutor {
 /// The pool's executor once `nome_threads_start` has run, else none.
 pub fn executor() -> Option<std::sync::Arc<dyn crate::port::Executor>> {
     if STARTED.load(SeqCst) > 0 { Some(std::sync::Arc::new(PoolExecutor)) } else { None }
+}
+
+// RUNS BACK TO BACK (D1685, `bb wasm`'s pool arm, under the race probe):
+// `runs` loops of `n` units through `par_for` one after another, each unit
+// `work` steps long (so workers take units, not only the leader), each loop's
+// counters in its own frame -- every other loop one frame deeper, below a pad,
+// so a closure whose run has ended finds no live frame of its own shape where
+// its captures were. A worker that takes a finished run's job claims the next
+// run's unit with it: `pull` refuses it (`executor-contract`), and without
+// that check the old closure reads and writes the deeper or shallower frame
+// now there, and the new run's unit never runs -- `par_for`'s own
+// `executor-contract`, a wrong count here, or a trap. Answers the units the
+// pool's workers ran.
+#[cfg(nome_threads_test)]
+fn churn_run(r: usize, n: usize, work: u64) {
+    let ran: Vec<AtomicU32> = (0..n).map(|_| AtomicU32::new(0)).collect();
+    crate::port::par_for(n, &|i| {
+        let mut x = i as u64;
+        for k in 0..work { x = std::hint::black_box(x.wrapping_add(k)); }
+        ran[i].fetch_add(1, SeqCst);
+    });
+    if let Some(i) = ran.iter().position(|c| c.load(SeqCst) != 1) {
+        panic!("threads-churn: unit {} of run {} ran {} times", i, r, ran[i].load(SeqCst));
+    }
+}
+
+#[cfg(nome_threads_test)]
+#[inline(never)]
+fn churn_deeper(r: usize, n: usize, work: u64) {
+    let pad = std::hint::black_box([r as u64; 96]);
+    churn_run(r, n, work);
+    std::hint::black_box(&pad);
+}
+
+#[cfg(nome_threads_test)]
+#[no_mangle]
+pub extern "C" fn nome_threads_churn(runs: i32, n: i32, work: i32) -> i32 {
+    let (n, work) = (n.max(0) as usize, work.max(0) as u64);
+    let before = WORKER_UNITS.load(SeqCst);
+    let was = crate::port::install_executor(executor());
+    for r in 0..runs.max(0) as usize {
+        if r % 2 == 0 { churn_run(r, n, work) } else { churn_deeper(r, n, work) }
+    }
+    crate::port::install_executor(was);
+    (WORKER_UNITS.load(SeqCst) - before).min(i32::MAX as usize) as i32
 }
 
 // A CHECK OF THE POOL ON ITS OWN (`bb wasm`'s pool arm): `n` units through

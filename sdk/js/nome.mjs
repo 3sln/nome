@@ -542,6 +542,19 @@ export class Nome {
   _threadsUnits() {
     return typeof this.#x.nome_threads_units === "function" ? this.#x.nome_threads_units() : 0;
   }
+  // `bb wasm`'s race probe (D1685): the pool's threads spin `k` steps at the
+  // timings of a worker taking a finished job; answers whether the module has it.
+  _threadsProbe(k) {
+    if (typeof this.#x.nome_threads_probe !== "function") return false;
+    this.#x.nome_threads_probe(k);
+    return true;
+  }
+  // `runs` loops of `n` units, `work` steps each, back to back through the
+  // pool; answers the units its workers ran (0 on the serial module).
+  _threadsChurn(runs, n, work) {
+    if (typeof this.#x.nome_threads_churn !== "function") return 0;
+    return this._guard(() => this.#x.nome_threads_churn(runs, n, work));
+  }
   _send(s) { return this.#send(s); }
   _said(n) { return this.#said(n); }
   _saidInts(n) { return this.#saidInts(n); }
