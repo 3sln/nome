@@ -1031,11 +1031,11 @@ final class Tablepaint {
         int q = 0;
         Port.Cells whole = Port.newCells();
         int wfor = -1;
-        b = 0;
-        while (b < n) {
-            Blocklayout.bmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.szAuto(), Sizing.szAuto());
-            b += 1;
-        }
+        // D1724: a cell a box, not a zero row a box (`td-new-slotted`);
+        // `zero` is the row every box had, which `tg-object` reads.
+        Port.Cells zero = Port.newCells();
+        Blocklayout.bmPush(zero, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.szAuto(), Sizing.szAuto());
+        Tabledata.tdNewSlotted(model, n, zero);
         while (q < Port.cellsLen(borders)) {
             Port.cellsPush(original, Port.cellsAt(borders, q));
             q += 1;

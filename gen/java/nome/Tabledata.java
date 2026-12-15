@@ -95,8 +95,61 @@ final class Tabledata {
     public static int tdEdgeStride() {
         return 7;
     }
+    public static int tdSlMagic() {
+        return -2147483000;
+    }
+    public static int tdSlHead() {
+        return 4;
+    }
+    public static int tdSlotted(Port.Cells model) {
+        if (Port.cellsLen(model) < tdSlHead()) {
+            return 0;
+        }
+        if (Port.cellsAt(model, 0) == tdSlMagic()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int tdNewSlotted(Port.Cells model, int n, Port.Cells zero) {
+        // `model` (emptied) as a slotted model of `n` boxes; `zero` is one
+        // dense row as `bm-push` writes it, which a box with no record of
+        // its own reads as.
+        Port.cellsDrop(model, 0);
+        Port.cellsPush(model, tdSlMagic());
+        Port.cellsPush(model, n);
+        Port.cellsPush(model, Port.cellsAt(zero, 9));
+        Port.cellsPush(model, Port.cellsAt(zero, 16));
+        Port.cellsFill(model, n, -1);
+        return n;
+    }
+    public static int tdAuthored(Port.Cells model, int box, int field) {
+        // Cell `field` (9 or 16) of box `box`'s row as the style left it.
+        if (tdSlotted(model) == 1) {
+            if (field == 9) {
+                return Port.cellsAt(model, 2);
+            }
+            return Port.cellsAt(model, 3);
+        }
+        return Port.cellsAt(model, (box * tdModelStride()) + field);
+    }
     public static int tdBase(Port.Cells model, int box) {
         if (box < 0) {
+            return -1;
+        }
+        if (tdSlotted(model) == 1) {
+            if (box >= Port.cellsAt(model, 1)) {
+                return -1;
+            }
+            int sp = Port.cellsAt(model, tdSlHead() + box);
+            if (sp < 0) {
+                return -1;
+            }
+            if ((sp + tdStride()) >= Port.cellsLen(model)) {
+                return -1;
+            }
+            if (Port.cellsAt(model, sp) == -17021) {
+                return sp + 1;
+            }
             return -1;
         }
         int slot = (box * tdModelStride()) + tdSlot();
@@ -186,7 +239,11 @@ final class Tabledata {
     public static int tdNew(Port.Cells model, int box, int grid) {
         int p = Port.cellsLen(model);
         int i = 0;
-        Modelmeta.mmSetBaseAt(model, (box * tdModelStride()) + tdSlot(), p);
+        if (tdSlotted(model) == 1) {
+            Port.cellsSet(model, tdSlHead() + box, p);
+        } else {
+            Modelmeta.mmSetBaseAt(model, (box * tdModelStride()) + tdSlot(), p);
+        }
         Port.cellsPush(model, -17021);
         while (i < tdStride()) {
             Port.cellsPush(model, 0);

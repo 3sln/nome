@@ -1031,11 +1031,11 @@ internal static class Tablepaint {
         int q = 0;
         Port.Cells whole = Port.NewCells();
         int wfor = -1;
-        b = 0;
-        while (b < n) {
-            Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
-            b += 1;
-        }
+        // D1724: a cell a box, not a zero row a box (`td-new-slotted`);
+        // `zero` is the row every box had, which `tg-object` reads.
+        Port.Cells zero = Port.NewCells();
+        Blocklayout.BmPush(zero, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+        Tabledata.TdNewSlotted(model, n, zero);
         while (q < Port.CellsLen(borders)) {
             Port.CellsPush(original, Port.CellsAt(borders, q));
             q += 1;

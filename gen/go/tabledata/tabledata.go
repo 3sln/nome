@@ -128,9 +128,70 @@ func TdEdgeStride() int32 {
 	return 7
 }
 
+func TdSlMagic() int32 {
+	return -2147483000
+}
+
+func TdSlHead() int32 {
+	return 4
+}
+
+func TdSlotted(model *port.Cells) int32 {
+	modelV := model.V
+	if int32(len(modelV)) < TdSlHead() {
+		return 0
+	}
+	if modelV[0] == TdSlMagic() {
+		return 1
+	}
+	return 0
+}
+
+func TdNewSlotted(model *port.Cells, n int32, zero *port.Cells) int32 {
+	zeroV := zero.V
+	// `model` (emptied) as a slotted model of `n` boxes; `zero` is one
+	// dense row as `bm-push` writes it, which a box with no record of
+	// its own reads as.
+	port.CellsDrop(model, 0)
+	port.CellsPush(model, TdSlMagic())
+	port.CellsPush(model, n)
+	port.CellsPush(model, zeroV[9])
+	port.CellsPush(model, zeroV[16])
+	port.CellsFill(model, n, -1)
+	return n
+}
+
+func TdAuthored(model *port.Cells, box int32, field int32) int32 {
+	modelV := model.V
+	// Cell `field` (9 or 16) of box `box`'s row as the style left it.
+	if TdSlotted(model) == 1 {
+		if field == 9 {
+			return modelV[2]
+		}
+		return modelV[3]
+	}
+	return modelV[(box*TdModelStride())+field]
+}
+
 func TdBase(model *port.Cells, box int32) int32 {
 	modelV := model.V
 	if box < 0 {
+		return -1
+	}
+	if TdSlotted(model) == 1 {
+		if box >= modelV[1] {
+			return -1
+		}
+		var sp int32 = modelV[TdSlHead()+box]
+		if sp < 0 {
+			return -1
+		}
+		if (sp + TdStride()) >= int32(len(modelV)) {
+			return -1
+		}
+		if modelV[sp] == -17021 {
+			return sp + 1
+		}
 		return -1
 	}
 	var slot int32 = (box * TdModelStride()) + TdSlot()
@@ -230,7 +291,11 @@ func TdLine(model *port.Cells, grid int32, c int32) int32 {
 func TdNew(model *port.Cells, box int32, grid int32) int32 {
 	var p int32 = port.CellsLen(model)
 	var i int32 = 0
-	modelmeta.MmSetBaseAt(model, (box*TdModelStride())+TdSlot(), p)
+	if TdSlotted(model) == 1 {
+		port.CellsSet(model, TdSlHead()+box, p)
+	} else {
+		modelmeta.MmSetBaseAt(model, (box*TdModelStride())+TdSlot(), p)
+	}
 	port.CellsPush(model, -17021)
 	for i < TdStride() {
 		port.CellsPush(model, 0)

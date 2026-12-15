@@ -95,8 +95,61 @@ internal static class Tabledata {
     public static int TdEdgeStride() {
         return 7;
     }
+    public static int TdSlMagic() {
+        return -2147483000;
+    }
+    public static int TdSlHead() {
+        return 4;
+    }
+    public static int TdSlotted(Port.Cells model) {
+        if (Port.CellsLen(model) < TdSlHead()) {
+            return 0;
+        }
+        if (Port.CellsAt(model, 0) == TdSlMagic()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int TdNewSlotted(Port.Cells model, int n, Port.Cells zero) {
+        // `model` (emptied) as a slotted model of `n` boxes; `zero` is one
+        // dense row as `bm-push` writes it, which a box with no record of
+        // its own reads as.
+        Port.CellsDrop(model, 0);
+        Port.CellsPush(model, TdSlMagic());
+        Port.CellsPush(model, n);
+        Port.CellsPush(model, Port.CellsAt(zero, 9));
+        Port.CellsPush(model, Port.CellsAt(zero, 16));
+        Port.CellsFill(model, n, -1);
+        return n;
+    }
+    public static int TdAuthored(Port.Cells model, int box, int field) {
+        // Cell `field` (9 or 16) of box `box`'s row as the style left it.
+        if (TdSlotted(model) == 1) {
+            if (field == 9) {
+                return Port.CellsAt(model, 2);
+            }
+            return Port.CellsAt(model, 3);
+        }
+        return Port.CellsAt(model, (box * TdModelStride()) + field);
+    }
     public static int TdBase(Port.Cells model, int box) {
         if (box < 0) {
+            return -1;
+        }
+        if (TdSlotted(model) == 1) {
+            if (box >= Port.CellsAt(model, 1)) {
+                return -1;
+            }
+            int sp = Port.CellsAt(model, TdSlHead() + box);
+            if (sp < 0) {
+                return -1;
+            }
+            if ((sp + TdStride()) >= Port.CellsLen(model)) {
+                return -1;
+            }
+            if (Port.CellsAt(model, sp) == -17021) {
+                return sp + 1;
+            }
             return -1;
         }
         int slot = (box * TdModelStride()) + TdSlot();
@@ -186,7 +239,11 @@ internal static class Tabledata {
     public static int TdNew(Port.Cells model, int box, int grid) {
         int p = Port.CellsLen(model);
         int i = 0;
-        Modelmeta.MmSetBaseAt(model, (box * TdModelStride()) + TdSlot(), p);
+        if (TdSlotted(model) == 1) {
+            Port.CellsSet(model, TdSlHead() + box, p);
+        } else {
+            Modelmeta.MmSetBaseAt(model, (box * TdModelStride()) + TdSlot(), p);
+        }
         Port.CellsPush(model, -17021);
         while (i < TdStride()) {
             Port.CellsPush(model, 0);

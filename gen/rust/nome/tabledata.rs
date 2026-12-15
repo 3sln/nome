@@ -93,8 +93,61 @@ pub fn td_bpct() -> i32 {
 pub fn td_edge_stride() -> i32 {
     return 7;
 }
+pub fn td_sl_magic() -> i32 {
+    return -2147483000;
+}
+pub fn td_sl_head() -> i32 {
+    return 4;
+}
+pub fn td_slotted(model: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(model) < td_sl_head() {
+        return 0;
+    }
+    if crate::port::cells_at(model, 0) == td_sl_magic() {
+        return 1;
+    }
+    return 0;
+}
+pub fn td_new_slotted(mut model: &mut crate::port::Cells, n: i32, zero: &mut crate::port::Cells) -> i32 {
+    // `model` (emptied) as a slotted model of `n` boxes; `zero` is one
+    // dense row as `bm-push` writes it, which a box with no record of
+    // its own reads as.
+    crate::port::cells_drop(model, 0);
+    crate::port::cells_push(model, td_sl_magic());
+    crate::port::cells_push(model, n);
+    crate::port::cells_push(model, crate::port::cells_at(zero, 9));
+    crate::port::cells_push(model, crate::port::cells_at(zero, 16));
+    crate::port::cells_fill(model, n, -1);
+    return n;
+}
+pub fn td_authored(model: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
+    // Cell `field` (9 or 16) of box `box`'s row as the style left it.
+    if td_slotted(model) == 1 {
+        if field == 9 {
+            return crate::port::cells_at(model, 2);
+        }
+        return crate::port::cells_at(model, 3);
+    }
+    return crate::port::cells_at(model, (r#box * td_model_stride()) + field);
+}
 pub fn td_base(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     if r#box < 0 {
+        return -1;
+    }
+    if td_slotted(model) == 1 {
+        if r#box >= crate::port::cells_at(model, 1) {
+            return -1;
+        }
+        let sp: i32 = crate::port::cells_at(model, td_sl_head() + r#box);
+        if sp < 0 {
+            return -1;
+        }
+        if (sp + td_stride()) >= crate::port::cells_len(model) {
+            return -1;
+        }
+        if crate::port::cells_at(model, sp) == -17021 {
+            return sp + 1;
+        }
         return -1;
     }
     let slot: i32 = (r#box * td_model_stride()) + td_slot();
@@ -184,7 +237,11 @@ pub fn td_line(model: &mut crate::port::Cells, grid: i32, c: i32) -> i32 {
 pub fn td_new(mut model: &mut crate::port::Cells, r#box: i32, grid: i32) -> i32 {
     let p: i32 = crate::port::cells_len(model);
     let mut i: i32 = 0;
-    mm_set_base_at(model, (r#box * td_model_stride()) + td_slot(), p);
+    if td_slotted(model) == 1 {
+        crate::port::cells_set(model, td_sl_head() + r#box, p);
+    } else {
+        mm_set_base_at(model, (r#box * td_model_stride()) + td_slot(), p);
+    }
     crate::port::cells_push(model, -17021);
     while i < td_stride() {
         crate::port::cells_push(model, 0);

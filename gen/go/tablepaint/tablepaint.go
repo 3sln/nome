@@ -1120,11 +1120,11 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	var q int32 = 0
 	var whole *port.Cells = port.NewCells()
 	var wfor int32 = -1
-	b = 0
-	for b < n {
-		blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
-		b += 1
-	}
+	// D1724: a cell a box, not a zero row a box (`td-new-slotted`);
+	// `zero` is the row every box had, which `tg-object` reads.
+	var zero *port.Cells = port.NewCells()
+	blocklayout.BmPush(zero, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+	tabledata.TdNewSlotted(model, n, zero)
 	for q < port.CellsLen(borders) {
 		port.CellsPush(original, port.CellsAt(borders, q))
 		q += 1

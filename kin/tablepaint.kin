@@ -13,7 +13,7 @@
            [nome.tagged :refer [st-table-span]]
            [nome.tableedges :refer [te-build-objects te-edge-records te-grid-index te-object-list]]
            [nome.tableindex :refer [ti-index ti-lo ti-hi]]
-           [nome.tabledata :refer [td-set td-at td-base td-grid td-row td-col td-rs td-cs
+           [nome.tabledata :refer [td-new-slotted td-set td-at td-base td-grid td-row td-col td-rs td-cs
                                    td-group td-collapse td-hide td-nrows td-ncols
                                    td-rows td-edges td-nedges td-stride
                                    td-vcollapse td-visible-span]]
@@ -698,9 +698,11 @@
           ;; D1657 (B21 ST30): the whole grid's edges for a cut between rows,
           ;; one copy of `model` for the document, not one a table.
           ^Cells whole (new-cells) ^:mut ^I32 wfor -1]
-      (set b 0)
-      (while (< b n)
-        (do (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto)) (set b (+ b 1))))
+      (comment "D1724: a cell a box, not a zero row a box (`td-new-slotted`);")
+      (comment "`zero` is the row every box had, which `tg-object` reads.")
+      (let [^Cells zero (new-cells)]
+        (bm-push zero 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+        (td-new-slotted model n zero))
       (while (< q (cells-len borders))
         (do (cells-push original (cells-at borders q)) (set q (+ q 1))))
       (tg-build boxes kids nodes attrs text t rows sizes root vw vh model)

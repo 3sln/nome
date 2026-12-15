@@ -624,3 +624,71 @@ func TestGridAndPlacementListsMatchFullScansWithUnrelatedBoxes(t *testing.T) {
 	}
 	port.AssertEq(t, same, 1, "metadata-free boxes and unrelated tables never enter a grid's source-ordered lists")
 }
+
+func TestASlottedTableModelAnswersWhatTheDenseOneDoes(t *testing.T) {
+	// D1724: the table painter's model a cell a box (`td-new-slotted`)
+	// and the dense one of a zero row a box, given the same records in
+	// the same order, answer every `td-base`, every field and each
+	// box's authored widths alike -- boxes with no record, past the
+	// count and negative among them -- and the slotted one holds a
+	// cell a box where the dense one holds a row.
+	var dense *port.Cells = port.NewCells()
+	var slot *port.Cells = port.NewCells()
+	var zero *port.Cells = port.NewCells()
+	var n int32 = 40
+	var b int32 = 0
+	var bad int32 = 0
+	var rows int32 = 0
+	blocklayout.BmPush(zero, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+	for b < n {
+		blocklayout.BmPush(dense, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+		b += 1
+	}
+	rows = port.CellsLen(dense)
+	tabledata.TdNewSlotted(slot, n, zero)
+	// Records for every third box, out of box order, fields set.
+	b = n - 1
+	for b >= 0 {
+		if (b - ((b / 3) * 3)) == 0 {
+			tabledata.TdNew(dense, b, b/2)
+			tabledata.TdNew(slot, b, b/2)
+			tabledata.TdSet(dense, b, tabledata.TdRow(), b+7)
+			tabledata.TdSet(slot, b, tabledata.TdRow(), b+7)
+			tabledata.TdSet(dense, b, tabledata.TdCs(), b*3)
+			tabledata.TdSet(slot, b, tabledata.TdCs(), b*3)
+		}
+		b -= 1
+	}
+	b = -2
+	for b < (n + 3) {
+		var hd int32 = 0
+		var hs int32 = 0
+		if tabledata.TdBase(dense, b) >= 0 {
+			hd = 1
+		}
+		if tabledata.TdBase(slot, b) >= 0 {
+			hs = 1
+		}
+		if hd != hs {
+			bad += 1
+		}
+		var f int32 = 0
+		for f < tabledata.TdStride() {
+			if tabledata.TdAt(dense, b, f) != tabledata.TdAt(slot, b, f) {
+				bad += 1
+			}
+			f += 1
+		}
+		if (b >= 0) && (b < n) {
+			if tabledata.TdAuthored(dense, b, 9) != tabledata.TdAuthored(slot, b, 9) {
+				bad += 1
+			}
+			if tabledata.TdAuthored(dense, b, 16) != tabledata.TdAuthored(slot, b, 16) {
+				bad += 1
+			}
+		}
+		b += 1
+	}
+	port.AssertEq(t, bad, 0, "every record, field and authored width alike")
+	port.AssertEq(t, port.CellsLen(slot)-(n+tabledata.TdSlHead()), port.CellsLen(dense)-rows, "a cell a box (and the header) where the dense model has a row")
+}

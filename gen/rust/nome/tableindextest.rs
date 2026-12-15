@@ -611,3 +611,71 @@ fn test_grid_and_placement_lists_match_full_scans_with_unrelated_boxes() {
     }
     crate::port::assert_eq(same, 1, "metadata-free boxes and unrelated tables never enter a grid's source-ordered lists");
 }
+#[test]
+fn test_a_slotted_table_model_answers_what_the_dense_one_does() {
+    // D1724: the table painter's model a cell a box (`td-new-slotted`)
+    // and the dense one of a zero row a box, given the same records in
+    // the same order, answer every `td-base`, every field and each
+    // box's authored widths alike -- boxes with no record, past the
+    // count and negative among them -- and the slotted one holds a
+    // cell a box where the dense one holds a row.
+    let dense: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slot: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zero: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = 40;
+    let mut b: i32 = 0;
+    let mut bad: i32 = 0;
+    let mut rows: i32 = 0;
+    bm_push(zero, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+    while b < n {
+        bm_push(dense, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+        b += 1;
+    }
+    rows = crate::port::cells_len(dense);
+    td_new_slotted(slot, n, zero);
+    // Records for every third box, out of box order, fields set.
+    b = n - 1;
+    while b >= 0 {
+        if (b - ((b / 3) * 3)) == 0 {
+            td_new(dense, b, b / 2);
+            td_new(slot, b, b / 2);
+            td_set(dense, b, td_row(), b + 7);
+            td_set(slot, b, td_row(), b + 7);
+            td_set(dense, b, td_cs(), b * 3);
+            td_set(slot, b, td_cs(), b * 3);
+        }
+        b -= 1;
+    }
+    b = -2;
+    while b < (n + 3) {
+        let mut hd: i32 = 0;
+        let mut hs: i32 = 0;
+        if td_base(dense, b) >= 0 {
+            hd = 1;
+        }
+        if td_base(slot, b) >= 0 {
+            hs = 1;
+        }
+        if hd != hs {
+            bad += 1;
+        }
+        let mut f: i32 = 0;
+        while f < td_stride() {
+            if td_at(dense, b, f) != td_at(slot, b, f) {
+                bad += 1;
+            }
+            f += 1;
+        }
+        if (b >= 0) && (b < n) {
+            if td_authored(dense, b, 9) != td_authored(slot, b, 9) {
+                bad += 1;
+            }
+            if td_authored(dense, b, 16) != td_authored(slot, b, 16) {
+                bad += 1;
+            }
+        }
+        b += 1;
+    }
+    crate::port::assert_eq(bad, 0, "every record, field and authored width alike");
+    crate::port::assert_eq(crate::port::cells_len(slot) - (n + td_sl_head()), crate::port::cells_len(dense) - rows, "a cell a box (and the header) where the dense model has a row");
+}

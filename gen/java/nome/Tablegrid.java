@@ -82,8 +82,8 @@ final class Tablegrid {
         Tabledata.tdNew(model, b, grid);
         Tabledata.tdSet(model, b, Tabledata.tdGroup(), group);
         // Remember authored widths before the sizing pass replaces them.
-        int w = Port.cellsAt(model, (b * Tabledata.tdModelStride()) + 9);
-        int p = Port.cellsAt(model, (b * Tabledata.tdModelStride()) + 16);
+        int w = Tabledata.tdAuthored(model, b, 9);
+        int p = Tabledata.tdAuthored(model, b, 16);
         Tabledata.tdSet(model, b, Tabledata.tdWant(), w);
         Tabledata.tdSet(model, b, Tabledata.tdPct(), p);
         return b;

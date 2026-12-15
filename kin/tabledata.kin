@@ -3,7 +3,7 @@
 (ns nome.tabledata
   (:require [nome.modelmeta :refer [mm-base-at mm-set-base-at]]
             [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-at cells-len cells-push cells-set]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill]]
             [kin.lang :refer [defn return let while set if do comment + - * < >= == and]]))
 (defn ^:pub ^I32 td-model-stride [] (return 69))
 (defn ^:pub ^I32 td-slot [] (return 57))
@@ -49,8 +49,51 @@
 ;; the table's (css-tables-3 3.10.5); 0 where it has none.
 (defn ^:pub ^I32 td-bpct [] (return 25))
 (defn ^:pub ^I32 td-edge-stride [] (return 7))
+;; D1724 (BG2b-4b): THE TABLE PAINTER'S MODEL, A CELL A BOX. Emission's table
+;; painter (`tp-paint-inputs`) built its own model of `td-model-stride` zero
+;; cells for EVERY box of the document -- 69 cells a box, 94 MB of the 457 MB
+;; live at emission's peak on the 500-page financial table -- only so that
+;; slot 57 of each row could hold where the box's table record is. A SLOTTED
+;; model holds that pointer alone: `td-sl-head` header cells (the magic, the
+;; box count, and what the zero row held in the two authored-width cells
+;; `tg-object` reads, 9 and 16), then one cell a box (-1: no record), then
+;; the records as before. Every reader goes through `td-base`/`td-new`/
+;; `td-authored`, so a record's fields, and the painter's every answer, are
+;; the dense model's. The magic is below any length (`lu-limit` is 1.2e9)
+;; and below any head a model of fewer than 2^31 cells can name, so a dense
+;; model's first cell (box 0's margin) is never it.
+(defn ^:pub ^I32 td-sl-magic [] (return -2147483000))
+(defn ^:pub ^I32 td-sl-head [] (return 4))
+(defn ^:pub ^I32 td-slotted [^Cells model]
+  (if (< (cells-len model) (td-sl-head)) (return 0))
+  (if (== (cells-at model 0) (td-sl-magic)) (return 1))
+  (return 0))
+(defn ^:pub ^I32 td-new-slotted [^:mut ^Cells model ^I32 n ^Cells zero]
+  (comment "`model` (emptied) as a slotted model of `n` boxes; `zero` is one")
+  (comment "dense row as `bm-push` writes it, which a box with no record of")
+  (comment "its own reads as.")
+  (cells-drop model 0)
+  (cells-push model (td-sl-magic))
+  (cells-push model n)
+  (cells-push model (cells-at zero 9))
+  (cells-push model (cells-at zero 16))
+  (cells-fill model n -1)
+  (return n))
+(defn ^:pub ^I32 td-authored [^Cells model ^I32 box ^I32 field]
+  (comment "Cell `field` (9 or 16) of box `box`'s row as the style left it.")
+  (if (== (td-slotted model) 1)
+    (do (if (== field 9) (return (cells-at model 2)))
+        (return (cells-at model 3))))
+  (return (cells-at model (+ (* box (td-model-stride)) field))))
 (defn ^:pub ^I32 td-base [^Cells model ^I32 box]
   (if (< box 0) (return -1))
+  (if (== (td-slotted model) 1)
+    (do (if (>= box (cells-at model 1)) (return -1))
+        (let [^I32 sp (cells-at model (+ (td-sl-head) box))]
+          (if (< sp 0) (return -1))
+          (if (>= (+ sp (td-stride)) (cells-len model)) (return -1))
+          (if (== (cells-at model sp) -17021) (return (+ sp 1))))
+        (return -1)))
   (let [^I32 slot (+ (* box (td-model-stride)) (td-slot))]
     (if (>= slot (cells-len model)) (return -1))
     (let [^I32 p (mm-base-at model slot)]
@@ -101,7 +144,9 @@
     (return b)))
 (defn ^:pub ^I32 td-new [^:mut ^Cells model ^I32 box ^I32 grid]
   (let [^I32 p (cells-len model) ^:mut ^I32 i 0]
-    (mm-set-base-at model (+ (* box (td-model-stride)) (td-slot)) p)
+    (if (== (td-slotted model) 1)
+      (cells-set model (+ (td-sl-head) box) p)
+      (mm-set-base-at model (+ (* box (td-model-stride)) (td-slot)) p))
     (cells-push model -17021)
     (while (< i (td-stride))
       (do (cells-push model 0) (set i (+ i 1))))

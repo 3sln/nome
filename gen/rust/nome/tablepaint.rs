@@ -1048,11 +1048,11 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     let mut q: i32 = 0;
     let whole: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut wfor: i32 = -1;
-    b = 0;
-    while b < n {
-        bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
-        b += 1;
-    }
+    // D1724: a cell a box, not a zero row a box (`td-new-slotted`);
+    // `zero` is the row every box had, which `tg-object` reads.
+    let zero: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    bm_push(zero, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+    td_new_slotted(model, n, zero);
     while q < crate::port::cells_len(borders) {
         crate::port::cells_push(original, crate::port::cells_at(borders, q));
         q += 1;
