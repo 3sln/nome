@@ -631,3 +631,115 @@ min/median, instructions median): `smalldoc.py` x 300 in one process, Rust
 29.69 -> 29.47 G. `benchbook.py` 48 chapters, Rust 1.75/1.78 -> 1.72/1.80 s,
 24.19 -> 24.24 G (+0.2%); Go 2.75/2.88 -> 2.68/2.91 s, 39.16 -> 39.15 G. The
 book PDFs were identical.
+
+## 11. Interim checkpoint, 2026-12-15 (D1688)
+
+An interim ST7 run, before BG2b-4 flattens memory; the final run waits for
+it. Measurement only, no engine change. Packaged Rust CLI at main `53b23802`
+(D1682, `profile.py build`'s `cargo build --release`, same flags), M1 Pro,
+`measure.sh`, one render a process, `--limit nodes=100000000`. The load
+average was 5-20 (other sessions), so CPU (user+sys) and instructions are the
+figures; wall is not. Inputs: `financial.py --pages P` (single) and `--pages P
+--variant split --table-rows 60` (split).
+
+**The generator's `--pages` is stale.** Rows a page fall as the table grows
+(32.3 rows a page at 2,000 rows, 22.3 at 32,800, 20.0 at 150,000: the Total
+row's figures widen the amount columns and the description wraps to two
+lines), so `--pages 1000` is 1,473 pages. The tables name the pages the PDF
+has.
+
+**A ceiling the plan did not know: the node count.** The effective `nodes`
+bound is clamped at 4,294,967 (docs/limits.md: the dense computed-text table's
+500 cells a node; ST4 was to lift it). The single table is about 28 nodes a
+row, so the clamp refuses any document above about 150,000 rows, about 8,000
+pages: `--pages 5000` (164,001 rows) and `--rows 160000` were refused after
+1.4 s ("the nodes limit is 4294967 and this document reached 4294968"),
+`--rows 150000` ran. So **the largest single-table run is 7,981 pages, and
+20,000 and 50,000 pages cannot be rendered at all today, whatever the memory
+or CPU**. 10,000 pages was not attempted for this reason as well as for
+footprint.
+
+### 11.1 Measurements (Rust, 1 thread, CPU = user + sys)
+
+| variant | pages | CPU s | wall s | peak footprint MB | MB/page | instr G | G/page | ms CPU/page | pages/CPU-s | PDF MB | load start/end |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| single | 1,473 | 23.11 | 30.95 | 1,998 | 1.36 | 312.8 | 0.212 | 15.7 | 63.7 | 26.3 | 18.2 / 20.0 |
+| single | 3,169 | 49.61 | 52.89 | 3,913 | 1.23 | 675.1 | 0.213 | 15.7 | 63.9 | 54.3 | 20.0 / 14.1 |
+| single | 7,981 | 133.50 | 134.86 | 8,945 | 1.12 | 1,841.3 | 0.231 | 16.7 | 59.8 | 126.7 | 10.9 / 5.5 |
+| split60 | 999 | 21.36 | 22.45 | 1,654 | 1.66 | 298.0 | 0.298 | 21.4 | 46.8 | 24.8 | 14.1 / 12.3 |
+| split60 | 1,996 | 42.92 | 48.93 | 4,148 | 2.08 | 598.8 | 0.300 | 21.5 | 46.5 | 49.5 | 12.3 / 12.7 |
+| split60 | 3,989 | 84.71 | 86.55 | 8,159 | 2.05 | 1,204.5 | 0.302 | 21.2 | 47.1 | 98.9 | 10.3 / 8.6 |
+
+8 threads, the largest of each (the PDFs are byte-identical to the 1-thread
+ones):
+
+| variant | pages | threads | CPU s | wall s | footprint MB | instr G | pages/CPU-s | wall speed-up |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| single | 7,981 | 1 | 133.50 | 134.86 | 8,945 | 1,841.3 | 59.8 | |
+| single | 7,981 | 8 | 158.89 | 87.36 | 8,993 | 1,870.0 | 50.2 | 1.54x |
+| split60 | 3,989 | 1 | 84.71 | 86.55 | 8,159 | 1,204.5 | 47.1 | |
+| split60 | 3,989 | 8 | 91.82 | 68.65 | 8,128 | 1,222.0 | 43.4 | 1.26x |
+
+Reading: the single table is **linear to within 8%** (instructions a page
+0.212, 0.213, 0.231 G; the local CPU exponent from 3,169 to 7,981 pages is
+1.07, the marginal cost 17.4 ms a page). Split60 is flat (0.298-0.302 G a
+page, 21.2-21.5 ms). Memory is linear: single marginal 1.05 MB a page on a
+fixed ~0.4 GB (1.12 MB a page at 7,981, from D1607's 6-10); split60's marginal
+cost is 2.0 MB a page, nearly twice the single table's, because every
+60-row table owns a caption, a thead, a tfoot and its own grid. Eight
+threads buy 1.26-1.54x wall for 8-19% more CPU: only the document's own
+fan-out stages run in parallel (the page loop is serial). Footprint does not
+change with threads.
+
+### 11.2 Validation (the 7,981-page single table, 1 thread)
+
+- Page count 7,981 (`qpdf --show-npages`); `qpdf --check`: no syntax or
+  stream encoding errors (the 3,989-page split too). 1-thread and 8-thread
+  PDFs `cmp` equal for both.
+- Repeated thead ("Account Description Entity Q1") on 7,980 of 7,980 pages
+  after the cover; "Page X of 7981" on 7,980 of 7,980 (pages 2, 3,991 and
+  7,981 read 2, 3,991 and 7,981 of 7,981); the repeated Total footer on
+  7,980 of 7,980. Split60: thead and "Page X of 3989" on 3,988 of 3,988.
+- Rasters (`pdftoppm`, 40-50 dpi) of pages 1, 3,991 and 7,981 inspected: the
+  cover, a mid-document page (thead, zebra rows, bold subtotals, red
+  parenthesised negatives, Total, running header and footer) and the last
+  page (final subtotal and Total) are correct.
+- Words (multiset inclusion of the source's whitespace tokens in the
+  `pdftotext` text): 2,688,974 source tokens; 15,814 short, all the word
+  `non-current` / `Non-current` (14,231 + 1,582) that the line breaker broke
+  after its hyphen (`Non-` / `current`, as `Subtotal: Non-` on a line) and
+  the `<title>`'s `plc:` (1); 0 missing otherwise.
+
+### 11.3 Projection (single from the 3,169 and 7,981-page points; split60 from 1,996 and 3,989)
+
+| document | pages | CPU (1 thread) | pages/CPU-s | peak footprint |
+| --- | ---: | --- | ---: | --- |
+| single | 20,000 | 342-359 s (about 6 min) | 56-58 | 21-22 GB (1.08 MB a page) |
+| single | 50,000 | 865-950 s (14-16 min) | 53-58 | about 53 GB |
+| split60 | 20,000 | about 425 s (7.1 min) | 47 | about 40 GB (2.0 MB a page) |
+| split60 | 50,000 | about 1,060 s (17.7 min) | 47 | about 100 GB |
+
+The low CPU figure is the marginal linear slope, the high one the local
+power law; 8 threads would cut wall by 1.3-1.5x. **Neither document can be
+rendered today**: the 4,294,967-node clamp stops the single table at about
+8,000 pages and the split variant at about 5,000 (it has more nodes a page),
+and memory (BG2b-4) is the next wall: 20,000 pages of the single table is
+21-22 GB on this 32 GB machine and 50,000 would not fit. The clamp, not
+memory, is what stands first between this and the owner's 20,000-page report;
+it needs its own item (the computed-text table has been shared since D1616,
+but the clamp was not revisited).
+
+### 11.4 Against D1607 (§0)
+
+| | D1607 (cd8511e9) | now (53b23802) |
+| --- | --- | --- |
+| single table CPU shape | cubic: 87 s at 62 pages, 1,059 s at ~124, then refused by `stage-ms` | linear: 133 s at 7,981 pages |
+| single table at 20,000 pages | about 79 years | about 6 min (if the node ceiling allowed it) |
+| single table at 50,000 pages | about 1,200 years | about 15 min |
+| split60 at 20,000 pages | about 1.1 h (21-25 pages/CPU-s, 0.59-0.79 G a page) | about 7 min (47 pages/CPU-s, 0.30 G a page) |
+| memory | ~6 MB a page (8-10 single); 124 GB at 20,000 | 1.1 MB a page single (22 GB), 2.0 split (40 GB) |
+| largest run that fit | 2,000 pages (12.4 GB) | 7,981 pages (8.9 GB), stopped by the node clamp, not by memory |
+
+Single-table CPU at 20,000 pages has fallen about 7 orders of magnitude;
+split60 per page by 2-3x at the sizes that were measurable; memory per page
+by 5x (single) and 3x (split).
