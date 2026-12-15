@@ -1,0 +1,27 @@
+{"res": "480", "mode": "docs", "frames": 10, "ms_per_frame": 315.8}
+{"res": "480", "mode": "pages", "variant": "serial", "frames": 60, "chunk": 10, "ms_per_frame": 302.1, "total_s": 18.13, "png_bytes_avg": 66050, "digest": "1b4014eccaf51e51"}
+{"res": "480", "mode": "pages", "variant": "threads8", "frames": 60, "chunk": 10, "ms_per_frame": 302.2, "total_s": 18.13, "png_bytes_avg": 66050, "digest": "1b4014eccaf51e51"}
+{"res": "480", "mode": "pages", "variant": "procs4", "frames": 60, "chunk": 10, "ms_per_frame": 102.3, "total_s": 6.14, "png_bytes_avg": 66050, "digest": "1b4014eccaf51e51"}
+{"res": "480", "mode": "pages-pdf", "frames": 60, "ms_per_frame": 3.4}
+{"res": "480", "variants_identical": true, "docs_equal_pages": true}
+{"res": "480", "encode": "gif", "frames": 60, "seconds": 0.21, "bytes": 119261}
+{"res": "480", "encode": "apng", "frames": 60, "seconds": 2.07, "bytes": 486203}
+{"res": "480", "encode": "mp4", "frames": 60, "seconds": 0.13, "bytes": 51852}
+{"res": "720", "mode": "docs", "frames": 10, "ms_per_frame": 584.2}
+{"res": "720", "mode": "pages", "variant": "serial", "frames": 60, "chunk": 10, "ms_per_frame": 577.1, "total_s": 34.63, "png_bytes_avg": 106656, "digest": "a0ea9320b7ef86a9"}
+{"res": "720", "mode": "pages", "variant": "threads8", "frames": 60, "chunk": 10, "ms_per_frame": 575.2, "total_s": 34.51, "png_bytes_avg": 106656, "digest": "a0ea9320b7ef86a9"}
+{"res": "720", "mode": "pages", "variant": "procs4", "frames": 60, "chunk": 10, "ms_per_frame": 193.8, "total_s": 11.63, "png_bytes_avg": 106656, "digest": "a0ea9320b7ef86a9"}
+{"res": "720", "mode": "pages-pdf", "frames": 60, "ms_per_frame": 3.2}
+{"res": "720", "variants_identical": true, "docs_equal_pages": true}
+{"res": "720", "encode": "gif", "frames": 60, "seconds": 0.22, "bytes": 120056}
+{"res": "720", "encode": "apng", "frames": 60, "seconds": 4.2, "bytes": 711758}
+{"res": "720", "encode": "mp4", "frames": 60, "seconds": 0.25, "bytes": 79571}
+{"res": "1080", "mode": "docs", "frames": 10, "ms_per_frame": 1201.8}
+{"res": "1080", "mode": "pages", "variant": "serial", "frames": 60, "chunk": 5, "ms_per_frame": 1315.0, "total_s": 78.9, "png_bytes_avg": 194886, "digest": "9ecea81d5823fd98"}
+{"res": "1080", "mode": "pages", "variant": "threads8", "frames": 60, "chunk": 5, "ms_per_frame": 1378.3, "total_s": 82.7, "png_bytes_avg": 194886, "digest": "9ecea81d5823fd98"}
+{"res": "1080", "mode": "pages", "variant": "procs4", "frames": 60, "chunk": 5, "ms_per_frame": 331.1, "total_s": 19.86, "png_bytes_avg": 194886, "digest": "9ecea81d5823fd98"}
+{"res": "1080", "mode": "pages-pdf", "frames": 60, "ms_per_frame": 5.6}
+{"res": "1080", "variants_identical": true, "docs_equal_pages": true}
+{"res": "1080", "encode": "gif", "frames": 60, "seconds": 0.39, "bytes": 120923}
+{"res": "1080", "encode": "apng", "frames": 60, "seconds": 9.4, "bytes": 1123338}
+{"res": "1080", "encode": "mp4", "frames": 60, "seconds": 0.47, "bytes": 118386}
