@@ -236,6 +236,131 @@ pub unsafe extern "C" fn nome_config_expander(cfg: *mut nome_api::Config,
     }
 }
 
+// --- generators (BG3b, SPEC §2.0.5) -----------------------------------------
+//
+// A C generator is three function pointers and a `void *user`, answering STATUS
+// CODES, because a C callback cannot raise (unwinding Rust through a C frame is
+// undefined): `open` answers 0 and fills the frame and its row source, `next` 1
+// with a chunk or 0 at the end, `close` 0; any of them answers -1 for an error,
+// its words given first with `nome_gen_fail` (or, in `open`, `nome_ctx_fail`).
+// The Rust host does the rest -- the memo, the hint, the charges, close exactly
+// once, the `generator-failed` sentence (kin's) -- as for every other host.
+
+#[repr(C)]
+pub struct NomeFrame {
+    head: *const u8,
+    head_len: i32,
+    tail: *const u8,
+    tail_len: i32,
+    state: *const u8,
+    state_len: i32,
+}
+
+pub type GenOpenFn = extern "C" fn(*mut nome_api::Context, *mut NomeFrame,
+                                   *mut *mut std::ffi::c_void, *mut std::ffi::c_void) -> i32;
+pub type GenNextFn = extern "C" fn(*mut std::ffi::c_void, i32, *mut *const u8, *mut i32,
+                                   *mut std::ffi::c_void) -> i32;
+pub type GenCloseFn = Option<extern "C" fn(*mut std::ffi::c_void, *mut std::ffi::c_void) -> i32>;
+
+/// The words of a callback that answered -1: what `nome_gen_fail` (or
+/// `nome_ctx_fail`) left, else a sentence saying it said nothing.
+fn gen_cause(what: &str) -> nome_api::GenError {
+    let why = FAILED.with(|f| f.borrow_mut().take());
+    why.unwrap_or_else(|| format!("its {} answered an error and said nothing", what)).into()
+}
+
+/// One C row source: the `rows` pointer `open` answered and the callbacks.
+struct CRows {
+    rows: *mut std::ffi::c_void,
+    next: GenNextFn,
+    close: GenCloseFn,
+    user: *mut std::ffi::c_void,
+}
+
+impl nome_api::Generator for CRows {
+    fn next(&mut self, want: usize) -> std::result::Result<Option<String>, nome_api::GenError> {
+        FAILED.with(|f| f.borrow_mut().take());
+        let mut ptr: *const u8 = std::ptr::null();
+        let mut len: i32 = 0;
+        let want = want.min(i32::MAX as usize) as i32;
+        match (self.next)(self.rows, want, &mut ptr, &mut len, self.user) {
+            1 => Ok(Some(unsafe { text(ptr, len) })),
+            0 => Ok(None),
+            _ => Err(gen_cause("next")),
+        }
+    }
+    fn close(&mut self) -> std::result::Result<(), nome_api::GenError> {
+        let Some(close) = self.close else { return Ok(()) };
+        FAILED.with(|f| f.borrow_mut().take());
+        if close(self.rows, self.user) < 0 { Err(gen_cause("close")) } else { Ok(()) }
+    }
+}
+
+/// Words for a generator callback's -1 (BG3b): kept as the cause in the
+/// `generator-failed` sentence the render then answers.
+#[no_mangle]
+pub unsafe extern "C" fn nome_gen_fail(why: *const u8, len: i32) {
+    let msg = text(why, len);
+    FAILED.with(|f| *f.borrow_mut() = Some(msg));
+}
+
+/// Registers a generator for a tag (BG3b, SPEC §2.0.5). `close` may be NULL.
+/// `token` NULL is no token (not an empty one, as `nome_config_expander`);
+/// `replayable` non-zero opens the source again for every pass of a render
+/// instead of memoising its chunks. Answers 0, or -1 for a NULL config or
+/// callback.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_generator(cfg: *mut nome_api::Config,
+                                               tag: *const u8, tag_len: i32,
+                                               open: Option<GenOpenFn>,
+                                               next: Option<GenNextFn>,
+                                               close: GenCloseFn,
+                                               user: *mut std::ffi::c_void,
+                                               token: *const u8, token_len: i32,
+                                               replayable: i32) -> i32 {
+    guard(-1, || {
+        let (Some(k), Some(open), Some(next)) = (cfg.as_mut(), open, next) else {
+            failed(&nome_api::Error::diagnosed("nome: config: a generator needs a config, an open and a next function"));
+            return -1;
+        };
+        let name = text(tag, tag_len);
+        let u = UserPtr(user);
+        let opts = nome_api::GenOptions {
+            token: if token.is_null() { None } else { Some(text(token, token_len)) },
+            replayable: replayable != 0,
+        };
+        k.generator(&name, move |ctx: &mut nome_api::Context| {
+            FAILED.with(|f| f.borrow_mut().take());
+            let mut frame = NomeFrame {
+                head: std::ptr::null(), head_len: 0,
+                tail: std::ptr::null(), tail_len: 0,
+                state: std::ptr::null(), state_len: 0,
+            };
+            let mut rows: *mut std::ffi::c_void = std::ptr::null_mut();
+            let rc = open(ctx as *mut nome_api::Context, &mut frame, &mut rows, u.0);
+            if rc < 0 {
+                return Err(gen_cause("open"));
+            }
+            // `nome_ctx_fail` inside an `open` that answered 0 fails the open too;
+            // the source it answered is still closed (its error dropped), so
+            // nothing an open allocated is lost.
+            if FAILED.with(|f| f.borrow().is_some()) {
+                let cause = gen_cause("open");
+                if let Some(c) = close { let _ = c(rows, u.0); }
+                FAILED.with(|f| f.borrow_mut().take());
+                return Err(cause);
+            }
+            let f = nome_api::Frame {
+                head: text(frame.head, frame.head_len),
+                tail: text(frame.tail, frame.tail_len),
+                state: text(frame.state, frame.state_len),
+            };
+            Ok((f, Box::new(CRows { rows, next, close, user: u.0 }) as Box<dyn nome_api::Generator>))
+        }, opts);
+        0
+    })
+}
+
 pub type ResolverFn = extern "C" fn(*const u8, i32, *mut i32,
                                     *mut std::ffi::c_void) -> *const u8;
 

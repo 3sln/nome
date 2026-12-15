@@ -1062,6 +1062,52 @@ pub unsafe extern "C" fn nome_driver_apply(dr: i32, h: i32, el: i32,
     });
 }
 
+// GENERATORS (BG3b, SPEC §2.0.5). The SDK owns the loop and the row source --
+// a JavaScript iterator, sync or async -- and the module assembles the answer
+// and charges it: `nome_gen_open` takes the frame and `nome_gen_chunk` each
+// chunk, each answering the `want` hint (kin's `gr-want`) and charging the
+// document's account under the engine's limits (a breach traps, as every
+// limit here does, with its name); `nome_gen_apply` applies the answer;
+// `nome_gen_failed` writes the `generator-failed` sentence (kin's words) for
+// the SDK to throw, without trapping. The tag is registered as an expander's.
+#[no_mangle]
+pub unsafe extern "C" fn nome_gen_open(eng: i32, h: i32, el: i32, hp: *const u8, hn: i32,
+                                       tp: *const u8, tn: i32, sp: *const u8, sn: i32) -> i32 {
+    let (head, tail, state) = (text(hp, hn), text(tp, tn), text(sp, sn));
+    ENGINES.with(|e| match e.borrow().get(eng as usize) {
+        Some(engine) => with(h, -1, |d| d.generator_open(engine, el, &head, &tail, &state) as i32),
+        None => -1,
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_gen_chunk(eng: i32, h: i32, el: i32, p: *const u8, n: i32) -> i32 {
+    let chunk = text(p, n);
+    ENGINES.with(|e| match e.borrow().get(eng as usize) {
+        Some(engine) => with(h, -1, |d| d.generator_chunk(engine, el, &chunk) as i32),
+        None => -1,
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn nome_gen_apply(dr: i32, h: i32, el: i32) {
+    with_driver(dr, (), |driver| {
+        with(h, (), |d| {
+            let (sh, st) = d.generator_answer(el).unwrap_or_default();
+            let (sh, st) = if d.live(el) == 1 { (sh, st) } else { (String::new(), String::new()) };
+            driver.apply(d, el, sh.as_bytes(), b"", st.as_bytes())
+        })
+    });
+}
+
+/// `at`: a chunk index, -1 opening, -2 closing (kin's `gr-at-open`/`gr-at-close`).
+#[no_mangle]
+pub unsafe extern "C" fn nome_gen_failed(h: i32, el: i32, at: i32, cp: *const u8, cn: i32) -> i32 {
+    let cause = text(cp, cn);
+    let tag = with(h, String::new(), |d| { d.generator_drop(el); d.tag_name(el) });
+    said(nome_api::generator_failed(&tag, at, &cause).message().to_string())
+}
+
 // `ctx.expand(node)`'s one step. The SDK loops it, because `xd-force` names ONE
 // element -- the outermost still waiting -- and every step it names may be an
 // expander that awaits.

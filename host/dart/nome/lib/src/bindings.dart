@@ -91,6 +91,72 @@ external int nome_render_to(ffi.Pointer<nome_engine> eng, ffi.Pointer<ffi.Uint8>
 @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
 external void nome_bytes_free(ffi.Pointer<ffi.Uint8> p, int len);
 
+// EXPANDERS AND GENERATORS (BG3b, D1706): an expander's answer and a generator's frame, read by nome after the callback
+// returns; the context an expander or a generator's open is called with.
+
+final class nome_context extends ffi.Opaque {}
+
+/// `nome_answer`: what an expander fills.
+final class nome_answer extends ffi.Struct {
+  external ffi.Pointer<ffi.Uint8> shadow;
+  @ffi.Int32()
+  external int shadow_len;
+  external ffi.Pointer<ffi.Uint8> children;
+  @ffi.Int32()
+  external int children_len;
+  external ffi.Pointer<ffi.Uint8> state;
+  @ffi.Int32()
+  external int state_len;
+}
+
+/// `nome_frame`: what a generator's open fills.
+final class nome_frame extends ffi.Struct {
+  external ffi.Pointer<ffi.Uint8> head;
+  @ffi.Int32()
+  external int head_len;
+  external ffi.Pointer<ffi.Uint8> tail;
+  @ffi.Int32()
+  external int tail_len;
+  external ffi.Pointer<ffi.Uint8> state;
+  @ffi.Int32()
+  external int state_len;
+}
+
+typedef nome_expander_fn = ffi.Pointer<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<nome_context>, ffi.Pointer<nome_answer>, ffi.Pointer<ffi.Void>)>>;
+typedef nome_gen_open_fn = ffi.Pointer<
+    ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<nome_context>, ffi.Pointer<nome_frame>, ffi.Pointer<ffi.Pointer<ffi.Void>>, ffi.Pointer<ffi.Void>)>>;
+typedef nome_gen_next_fn = ffi.Pointer<
+    ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Int32, ffi.Pointer<ffi.Pointer<ffi.Uint8>>, ffi.Pointer<ffi.Int32>, ffi.Pointer<ffi.Void>)>>;
+typedef nome_gen_close_fn = ffi.Pointer<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Void>)>>;
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<nome_config>, ffi.Pointer<ffi.Uint8>, ffi.Int32, nome_expander_fn, ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
+external void nome_config_expander(ffi.Pointer<nome_config> cfg, ffi.Pointer<ffi.Uint8> tag, int tagLen, nome_expander_fn f, ffi.Pointer<ffi.Void> user,
+    ffi.Pointer<ffi.Uint8> token, int tokenLen);
+
+@ffi.Native<
+    ffi.Int32 Function(ffi.Pointer<nome_config>, ffi.Pointer<ffi.Uint8>, ffi.Int32, nome_gen_open_fn, nome_gen_next_fn, nome_gen_close_fn, ffi.Pointer<ffi.Void>,
+        ffi.Pointer<ffi.Uint8>, ffi.Int32, ffi.Int32)>()
+external int nome_config_generator(ffi.Pointer<nome_config> cfg, ffi.Pointer<ffi.Uint8> tag, int tagLen, nome_gen_open_fn open, nome_gen_next_fn next,
+    nome_gen_close_fn close, ffi.Pointer<ffi.Void> user, ffi.Pointer<ffi.Uint8> token, int tokenLen, int replayable);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
+external void nome_gen_fail(ffi.Pointer<ffi.Uint8> why, int len);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_context>)>()
+external int nome_ctx_element(ffi.Pointer<nome_context> ctx);
+
+@ffi.Native<nome_str Function(ffi.Pointer<nome_context>)>()
+external nome_str nome_ctx_tag_name(ffi.Pointer<nome_context> ctx);
+
+@ffi.Native<nome_str Function(ffi.Pointer<nome_context>, ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
+external nome_str nome_ctx_attr(ffi.Pointer<nome_context> ctx, ffi.Pointer<ffi.Uint8> name, int len);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_context>)>()
+external int nome_ctx_live(ffi.Pointer<nome_context> ctx);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<nome_context>, ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
+external void nome_ctx_fail(ffi.Pointer<nome_context> ctx, ffi.Pointer<ffi.Uint8> why, int len);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_config>, ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
 external int nome_config_output_intent(ffi.Pointer<nome_config> cfg, ffi.Pointer<ffi.Uint8> profile, int len);
 

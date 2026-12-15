@@ -159,6 +159,18 @@ export declare class Config {
   expander(tag: string,
            f: (ctx: ExpandContext) => Answer | Promise<Answer>,
            token?: string): this;
+  /**
+   * A GENERATOR for a tag (BG3b, SPEC §2.0.5): a data-driven expander. `open`
+   * (may be async) answers the element's frame -- the `head` and `tail` of its
+   * shadow root -- and its `rows`, an iterator or async iterator whose
+   * `next(want)` answers chunks of complete rows (`want` a hint: about one and
+   * a half pages of rows). Its `close()` (else `return()`) runs exactly once,
+   * on every path. An error from `open`, `next` or close is `generator-failed`
+   * (kind refused) naming the tag and the place, the error as its `cause`.
+   */
+  generator(tag: string,
+            open: (ctx: ExpandContext) => GeneratorFrame | Promise<GeneratorFrame>,
+            options?: GeneratorOptions): this;
   /** What a relative URL in a sheet resolves against. */
   baseURL(url: string): this;
   /**
@@ -240,6 +252,29 @@ export declare class Config {
 export interface Provider {
   acquire(key: string, options?: unknown): unknown | Promise<unknown>;
   release(thing: unknown): void;
+}
+
+/** A generator's rows: what `next(want)` reads; `close` (else `return`) ends it. */
+export type GeneratorRows =
+  (Iterator<string, unknown, number> | AsyncIterator<string, unknown, number>) & { close?(): unknown };
+
+/** What a generator's `open` answers (BG3b). */
+export interface GeneratorFrame {
+  head?: string;
+  tail?: string;
+  state?: string;
+  rows: GeneratorRows;
+}
+
+/**
+ * A generator registration's options: the version token (as an expander's), and
+ * `replayable` -- the source answers the same chunks every time it is opened, so
+ * nome keeps nothing and opens it again for a render's second pass instead of
+ * memoising.
+ */
+export interface GeneratorOptions {
+  token?: string;
+  replayable?: boolean;
 }
 
 /** What an expander answers. Any part omitted is a part declined (SPEC §2.0.1). */

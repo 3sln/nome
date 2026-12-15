@@ -1690,6 +1690,16 @@ else
   bad=1
 fi
 
+# BG3b (D1706): generators through the SDK -- test/wasm/generators.mjs.
+if guarded 300 "$work/generators.out" "$work/generators.err" "$NODE" \
+     "$repo/test/wasm/generators.mjs" "$repo/sdk/js/nome.mjs" "$work/wasm/nome.wasm"; then
+  echo "  ok   $(cat "$work/generators.out")"
+else
+  echo "  FAIL generators through the SDK"
+  sed 's/^/    /' "$work/generators.out" "$work/generators.err" | head -12
+  bad=1
+fi
+
 if ! "$repo/kin/scripts/binding-render" wasm "$work"; then bad=1; fi
 
 # --- a render does not depend on what the instance rendered before (D1506) ------

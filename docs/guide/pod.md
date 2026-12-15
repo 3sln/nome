@@ -93,6 +93,33 @@ element's `lang` as the fallback does (`zh-Hant` Han asks for cjk-tc).
 (pod.nome/config-pack-status cfg) ; {"summary" "packs: 3 requested, 2 served (1 cached), ..." "status" "<JSON snapshot>"}
 ```
 
+## Generators
+
+The client owns the expansion loop, so a **generator** (BG3b, D1706;
+[SPEC 2.0.5](../../SPEC.md#205-generators-data-driven-expanders-bg3a-d1698)) is the client's row source and five vars:
+`(nome/config-generator cfg tag token)` registers the tag (as
+`config-expander` does); when `driver-next` names its element, open your
+source and call `(nome/generator-open eng doc el head tail state)` with the
+frame, then `(nome/generator-chunk eng doc el chunk)` for each chunk -- each
+answers `want`, the rows nome would like next, and charges the chunk against
+`generated-bytes` and `work` under the engine's limits (a breach is the call's
+error) -- close your source and call `(nome/generator-apply dr doc el)`. When
+the source fails, close it and call `(nome/generator-failed doc el at cause)`
+(`at` the chunk index, `"opening"` or `"closing"`), whose error is the
+`generator-failed` refusal in kin's words. Close is yours on every path
+(`finally`). The PDF is the same rows written as a declarative shadow root,
+byte for byte (`bb pod`).
+
+```clojure unverified: a sketch; bb pod's generator client (kin/scripts/pod, D1706) runs this shape
+(let [src (open-cursor db)]
+  (try
+    (loop [want (nome/generator-open eng doc el head tail "")]
+      (when-let [chunk (next-rows src want)]
+        (recur (nome/generator-chunk eng doc el chunk))))
+    (finally (close-cursor src)))
+  (nome/generator-apply dr doc el))
+```
+
 ## Lazy expansion
 
 After the resolve phase, `(nome/lazy-eligibility eng doc)` (a string) says which shadow hosts this engine expanded could be laid out lazily, as layout reaches them (BG2, ROADMAP): a line per host in the order it was expanded, its tag name, its node number and `lazy`, or `eager` and the first reason it is not (`x-ledger 12 eager intrinsic-ancestor`), and "" when the engine expanded none. The rule and the eight reasons are [SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642). Every render is still eager; the report says what a later release will do.

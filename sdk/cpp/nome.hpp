@@ -25,7 +25,9 @@
 #define NOME_HPP
 
 #include <functional>
+#include <cstring>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <stdexcept>
 #include <string>
@@ -91,6 +93,37 @@ struct Answer {
     std::string shadow;
     std::string children;
     std::string state;
+};
+
+/// A generator's frame (BG3b, SPEC §2.0.5): the markup before the rows
+/// (`head`, e.g. `<style>…</style><table><tbody>`), after them (`tail`), and the
+/// state recorded in the element's annotation, as an `Answer`'s.
+struct Frame {
+    std::string head;
+    std::string tail;
+    std::string state;
+};
+
+/// One generator element's row source. `next` answers a chunk of complete rows,
+/// or `std::nullopt` once they have ended (`want` is a hint: about one and a half
+/// pages of rows); `close` is called exactly once for every source `open`
+/// answered, after the end, an error or a refusal alike. Either may throw: the
+/// render then fails with `nome::Error` `generator-failed` naming the tag and the
+/// place, `what()` as its cause.
+class Generator {
+public:
+    virtual ~Generator() = default;
+    virtual std::optional<std::string> next(int32_t want) = 0;
+    virtual void close() {}
+};
+
+/// A generator registration's options: the version token (as an expander's;
+/// `std::nullopt` is no token, not an empty one) and `replayable` (the source
+/// answers the same chunks every time it is opened, so nome keeps nothing and
+/// opens it again for each pass of a render instead of memoising).
+struct GenOptions {
+    std::optional<std::string> token;
+    bool replayable = false;
 };
 
 /// What `ctx.expand` answers about the element it was asked for.
@@ -242,7 +275,7 @@ public:
     ~Config() { nome_config_free(raw_); }
     Config(const Config &) = delete;
     Config &operator=(const Config &) = delete;
-    Config(Config &&o) noexcept : raw_(o.raw_), packs_(std::move(o.packs_)), exec_(std::move(o.exec_)) { o.raw_ = nullptr; }
+    Config(Config &&o) noexcept : raw_(o.raw_), packs_(std::move(o.packs_)), exec_(std::move(o.exec_)), gens_(std::move(o.gens_)) { o.raw_ = nullptr; }
 
     Config &setting(std::string_view name, std::string_view value) {
         if (nome_config_setting(raw_, name.data(), static_cast<int32_t>(name.size()),
@@ -540,9 +573,89 @@ public:
         return *this;
     }
 
+    /// A GENERATOR for a tag (BG3b, SPEC §2.0.5): a data-driven expander. `open`
+    /// is called with the element's context and answers its `Frame` and its row
+    /// source; nome pulls the source's chunks into the shadow root between the
+    /// head and the tail and closes it. An exception from `open`, `next` or
+    /// `close` fails the render with `generator-failed` (kind `refused`). As for
+    /// `expander`, this config must outlive every engine built from it.
+    using GenOpen = std::function<std::pair<Frame, std::unique_ptr<Generator>>(Context &)>;
+    Config &generator(std::string_view tag, GenOpen open, GenOptions opts = {}) {
+        gens_.push_back(std::make_unique<GenOpen>(std::move(open)));
+        auto *slot = gens_.back().get();
+        int32_t rc = nome_config_generator(
+            raw_, tag.data(), static_cast<int32_t>(tag.size()),
+            [](nome_context *ctx, nome_frame *frame, void **rows, void *user) -> int32_t {
+                auto *fn = static_cast<GenOpen *>(user);
+                try {
+                    Context c(ctx);
+                    auto got = (*fn)(c);
+                    if (!got.second) return gen_fail("open answered no row source");
+                    // THE FRAME AND EVERY CHUNK LIVE IN THE SOURCE'S HOLDER, which
+                    // `close` frees: nome reads them after the callback returns.
+                    auto *h = new GenHeld{std::move(got.first), std::move(got.second), {}};
+                    frame->head = h->frame.head.data();
+                    frame->head_len = static_cast<int32_t>(h->frame.head.size());
+                    frame->tail = h->frame.tail.data();
+                    frame->tail_len = static_cast<int32_t>(h->frame.tail.size());
+                    frame->state = h->frame.state.data();
+                    frame->state_len = static_cast<int32_t>(h->frame.state.size());
+                    *rows = h;
+                    return 0;
+                } catch (const std::exception &e) {
+                    return gen_fail(e.what());
+                } catch (...) {
+                    return gen_fail("open threw something that is not a std::exception");
+                }
+            },
+            [](void *rows, int32_t want, const char **chunk, int32_t *len, void *) -> int32_t {
+                auto *h = static_cast<GenHeld *>(rows);
+                try {
+                    auto got = h->rows->next(want);
+                    if (!got) return NOME_GEN_END;
+                    h->chunk = std::move(*got);
+                    *chunk = h->chunk.data();
+                    *len = static_cast<int32_t>(h->chunk.size());
+                    return NOME_GEN_CHUNK;
+                } catch (const std::exception &e) {
+                    return gen_fail(e.what());
+                } catch (...) {
+                    return gen_fail("next threw something that is not a std::exception");
+                }
+            },
+            [](void *rows, void *) -> int32_t {
+                // CLOSE FREES THE HOLDER, and nome calls it exactly once a source.
+                std::unique_ptr<GenHeld> h(static_cast<GenHeld *>(rows));
+                try {
+                    h->rows->close();
+                    return 0;
+                } catch (const std::exception &e) {
+                    return gen_fail(e.what());
+                } catch (...) {
+                    return gen_fail("close threw something that is not a std::exception");
+                }
+            },
+            slot,
+            opts.token ? opts.token->data() : nullptr,
+            opts.token ? static_cast<int32_t>(opts.token->size()) : 0,
+            opts.replayable ? 1 : 0);
+        if (rc < 0) throw detail::last_failure();
+        return *this;
+    }
+
     nome_config *raw() const { return raw_; }
 
 private:
+    /// One opened row source and the strings nome reads after a callback returns.
+    struct GenHeld {
+        Frame frame;
+        std::unique_ptr<Generator> rows;
+        std::string chunk;
+    };
+    static int32_t gen_fail(const char *why) {
+        nome_gen_fail(why, static_cast<int32_t>(std::strlen(why)));
+        return NOME_GEN_ERROR;
+    }
     nome_config *raw_;
     struct PackHandlers {
         std::function<PackDecision(const nome_pack_request &)> hook;
@@ -567,6 +680,8 @@ private:
     std::vector<std::unique_ptr<
         std::function<std::pair<std::string, bool>(std::string_view)>>> rs_;
     std::unique_ptr<Provider> prov_;
+    /// A `unique_ptr` a generator, for `fns_`' reason: C holds each address.
+    std::vector<std::unique_ptr<GenOpen>> gens_;
 };
 
 /// A document. MOVE-ONLY, because two owners of one handle would free it twice --

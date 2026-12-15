@@ -113,6 +113,39 @@ The document input is a built DOM; `Expand(html)` is the HTML compiler and `Expa
 
 The library's version is `nome::version()`, `nome_version()`'s (D1536).
 
+## Generators
+
+`cfg.generator(tag, open, nome::GenOptions{token, replayable})` registers a
+**generator** (BG3b, D1706; [SPEC 2.0.5](../../SPEC.md#205-generators-data-driven-expanders-bg3a-d1698)): `open` is a
+`std::function<std::pair<nome::Frame, std::unique_ptr<nome::Generator>>(nome::Context &)>`,
+the frame being `{head, tail, state}` -- the markup around the rows in the
+element's shadow root -- and `nome::Generator` an interface with
+`std::optional<std::string> next(int32_t want)` (`std::nullopt` at the end;
+`want` about one and a half pages of rows) and `void close()`, called exactly
+once for every source `open` answered. Any of them may throw: the render then
+throws `nome::Error` `generator-failed` (kind `refused`) naming the tag, the
+place and `what()`. The PDF is the same rows written as a declarative shadow
+root, byte for byte (`bb capi`); chunks are memoised a render unless
+`replayable`; `generated-bytes` and `work` bound them ([limits](../limits.md)).
+As for `expander`, the config must outlive every engine built from it.
+
+```cpp unverified: a sketch; bb capi's C++ generator program (kin/scripts/capi, D1706) runs this shape
+struct Ledger : nome::Generator {
+    Cursor cur;
+    std::optional<std::string> next(int32_t want) override {
+        std::string b;
+        for (int32_t k = 0; k < want && cur.step(); k++) b += row_html(cur);
+        if (b.empty()) return std::nullopt;
+        return b;
+    }
+    void close() override { cur.release(); }
+};
+cfg.generator("x-ledger", [&](nome::Context &ctx) {
+    return std::make_pair(nome::Frame{HEAD, "</tbody></table>", ""},
+                          std::unique_ptr<nome::Generator>(new Ledger{db.query(ctx.attr("year"))}));
+}, nome::GenOptions{"ledger@1", false});
+```
+
 ## Lazy expansion
 
 After the resolve phase, `engine.lazy_eligibility(doc)` (a `std::string`) says which shadow hosts this engine expanded could be laid out lazily, as layout reaches them (BG2, ROADMAP): a line per host in the order it was expanded, its tag name, its node number and `lazy`, or `eager` and the first reason it is not (`x-ledger 12 eager intrinsic-ancestor`), and "" when the engine expanded none. The rule and the eight reasons are [SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642). Every render is still eager; the report says what a later release will do.

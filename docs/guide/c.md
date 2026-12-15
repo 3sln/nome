@@ -153,6 +153,47 @@ The document input is a built DOM; `Expand(html)` is the HTML compiler and `Expa
 
 The library's version is `nome_version()` (version.edn's, as the archive was packaged).
 
+## Generators
+
+A **generator** is a data-driven expander (BG3b, D1706; [SPEC 2.0.5](../../SPEC.md#205-generators-data-driven-expanders-bg3a-d1698)):
+`nome_config_generator(cfg, tag, tag_len, open, next, close, user, token, token_len, replayable)`.
+`open(ctx, &frame, &rows, user)` is called with the element's context and
+fills a `nome_frame` -- the `head` and `tail` of the element's shadow root and
+its `state` -- and `*rows`, a pointer of yours; `next(rows, want, &chunk, &len, user)`
+answers `NOME_GEN_CHUNK` with a chunk of complete rows, `NOME_GEN_END` once
+they have ended, or `NOME_GEN_ERROR`; `close(rows, user)` (may be NULL) runs
+exactly once for every source `open` answered -- after the end, an error or a
+refusal. A C callback cannot raise, so every one answers a status code: -1
+after `nome_gen_fail(why, len)` (in `open`, `nome_ctx_fail` too) fails the
+render with `generator-failed: the generator for <TAG> failed at chunk N: WHY`
+(or `opening`, `closing`), kind `refused`. The frame's strings and a chunk are
+read after the callback returns, so keep them in storage the row source owns.
+The rows go into the shadow root between the head and the tail: the PDF is the
+same rows written as a declarative shadow root, byte for byte (`bb capi`).
+Chunks are memoised a render unless `replayable` is non-zero; every byte counts
+against `generated-bytes` and every chunk against `work` ([limits](../limits.md)).
+
+```c unverified: a sketch; bb capi's generator program (kin/scripts/capi, D1706) runs this shape
+typedef struct { sqlite3_stmt *q; char *buf; size_t cap; } rows;
+static int32_t ledger_open(nome_context *ctx, nome_frame *f, void **out, void *user) {
+    rows *r = calloc(1, sizeof *r);
+    if (!(r->q = prepare(user))) { free(r); nome_gen_fail("no connection", 13); return -1; }
+    f->head = HEAD; f->head_len = (int32_t) strlen(HEAD);
+    f->tail = "</tbody></table>"; f->tail_len = 16;
+    *out = r; return 0;
+}
+static int32_t ledger_next(void *rp, int32_t want, const char **chunk, int32_t *len, void *user) {
+    rows *r = rp;
+    int32_t n = write_rows(r, want);            /* want rows into r->buf, -1 on a database error */
+    if (n < 0) { nome_gen_fail("cursor lost", 11); return NOME_GEN_ERROR; }
+    if (n == 0) return NOME_GEN_END;
+    *chunk = r->buf; *len = n; return NOME_GEN_CHUNK;
+}
+static int32_t ledger_close(void *rp, void *user) { rows *r = rp; finalize(r->q); free(r->buf); free(r); return 0; }
+
+nome_config_generator(cfg, "x-ledger", 8, ledger_open, ledger_next, ledger_close, db, "ledger@1", 8, 0);
+```
+
 ## Lazy expansion
 
 After the resolve phase, `nome_lazy_eligibility(doc, eng)` (a `nome_str`, freed with `nome_str_free`) says which shadow hosts this engine expanded could be laid out lazily, as layout reaches them (BG2, ROADMAP): a line per host in the order it was expanded, its tag name, its node number and `lazy`, or `eager` and the first reason it is not (`x-ledger 12 eager intrinsic-ancestor`), and "" when the engine expanded none. The rule and the eight reasons are [SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642). Every render is still eager; the report says what a later release will do.

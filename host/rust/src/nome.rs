@@ -1559,6 +1559,62 @@ fn gen_failure(tag: &str, at: i32, err: GenError) -> Error {
     e
 }
 
+/// The `generator-failed` refusal for a host that owns the expansion loop
+/// (BG3b: the pod, the wasm module), whose embedder's error is words: `at` a
+/// chunk index, or `gr-at-open`/`gr-at-close`.
+pub(crate) fn generator_failed(tag: &str, at: i32, cause: &str) -> Error {
+    gen_failure(tag, at, cause.to_string().into())
+}
+
+/// A generator element's answer, assembled by a host that owns the loop
+/// (BG3b): the frame and the chunks it hands over one at a time, each charged
+/// to the document's account as it arrives, as `Engine::generated` charges
+/// them; `generator_answer` takes the shadow root and the state to apply.
+pub(crate) struct GenAssembly {
+    el: i32,
+    shadow: String,
+    tail: String,
+    state: String,
+}
+
+impl Document {
+    /// Begins element `el`'s answer with its frame; answers the `want` hint.
+    /// A breach of `generated-bytes` panics with the limit, as in a render.
+    pub(crate) fn generator_open(&mut self, e: &Engine, el: i32, head: &str, tail: &str, state: &str) -> usize {
+        let _scope = e.scope();
+        use crate::nome::bulkgen as gr;
+        gr::gr_charge(&mut self.gen_st, size32(head.len() + tail.len()), 0);
+        self.gen_open.retain(|g| g.el != el);
+        self.gen_open.push(GenAssembly { el, shadow: head.to_string(), tail: tail.to_string(), state: state.to_string() });
+        gr::gr_want(0) as usize
+    }
+
+    /// One chunk of element `el`'s rows, charged (`generated-bytes`, one
+    /// `work` unit); answers the next `want`, or -1 for an element with no
+    /// answer begun.
+    pub(crate) fn generator_chunk(&mut self, e: &Engine, el: i32, chunk: &str) -> i64 {
+        let _scope = e.scope();
+        use crate::nome::bulkgen as gr;
+        let Some(at) = self.gen_open.iter().position(|g| g.el == el) else { return -1 };
+        gr::gr_charge(&mut self.gen_st, size32(chunk.len()), 1);
+        self.gen_open[at].shadow.push_str(chunk);
+        gr::gr_want(0) as i64
+    }
+
+    /// Element `el`'s finished answer: (shadow root, state), or none.
+    pub(crate) fn generator_answer(&mut self, el: i32) -> Option<(String, String)> {
+        let at = self.gen_open.iter().position(|g| g.el == el)?;
+        let mut g = self.gen_open.remove(at);
+        g.shadow.push_str(&g.tail);
+        Some((g.shadow, g.state))
+    }
+
+    /// Forgets element `el`'s answer in progress (its source failed).
+    pub(crate) fn generator_drop(&mut self, el: i32) {
+        self.gen_open.retain(|g| g.el != el);
+    }
+}
+
 /// Closes a generator exactly once: `finish` on the way out of a drain that
 /// went well (its error is the render's), `Drop` while a failure unwinds.
 struct GenCloser {
@@ -2134,6 +2190,8 @@ pub struct Document {
     /// document's generator account (`gr-init`).
     gens: GenMemo,
     gen_st: port::Cells,
+    /// Generator answers a host that owns the loop is assembling (BG3b).
+    gen_open: Vec<GenAssembly>,
     /// THE DOCUMENT'S RESOURCE REGISTRY, built once and kept.
     ///
     /// ONE PER DOCUMENT AND NOT ONE PER CALL, which is SPEC §5.3 rule 4 read
@@ -2314,6 +2372,7 @@ impl Document {
             acquired: Vec::new(),
             gens: GenMemo::default(),
             gen_st: port::Cells::new(),
+            gen_open: Vec::new(),
             nodes: port::Cells::new(),
             attrs: port::Cells::new(),
             text: port::Cells::new(),

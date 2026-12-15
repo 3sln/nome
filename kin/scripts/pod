@@ -659,6 +659,101 @@ if ! guarded 300 "$work/staged.txt" "$work/staged.err" bb "$work/staged.clj"; th
 fi
 cat "$work/staged.txt"
 
+# --- generators (BG3b, D1706) ----------------------------------------------------
+# The client owns the loop, so a generator is the client's row source and the
+# pod's `generator-*` messages: `generator-open` with the frame and
+# `generator-chunk` a chunk at a time (each answering `want`, charged under
+# the engine's limits), `generator-apply`; a source that fails is closed by
+# the client and named by `generator-failed`. The words are `bb limits`' and
+# `bb capi`'s: the rows as a generator are the DSD document's bytes (16 pulls
+# over two renders), a failing next/open/close is `generator-failed` naming
+# the tag and the place, close ran once (never for a failed open), and
+# `generated-bytes` 2000 / `work` 1 refuse by name with close run.
+cat > "$work/gen.clj" <<CLJ
+(require '[babashka.pods :as pods])
+(pods/load-pod "$work/pod/nome-pod")
+(require '[pod.nome :as nome])
+CLJ
+cat >> "$work/gen.clj" <<'CLJGEN'
+(require '[clojure.string :as str])
+(def head "<style>table{border-collapse:collapse;width:100%}td{padding:1px 4px}td.n{text-align:right}tr:nth-child(even) td{background:#eee}</style><table><thead><tr><th>Account</th><th>FY</th></tr></thead><tbody>")
+(def tail "</tbody></table>")
+(defn row [i] (str "<tr><td>Account " i "</td><td class=\"n\">" (mod (* i 37) 1000) "</td></tr>"))
+(defn doc-of [body] (str "<!doctype html><html lang=\"en\"><head><title>Ledger</title></head><body><h1>Report</h1>" body "<p>End.</p></body></html>"))
+(def m (nome/medium 19200 12800 16000 0 0))
+(def log (atom {}))
+;; A row source: next answers `want` rows a chunk, nil at the end.
+(defn open-rows [{:keys [n fail-at endless fail-close fail-open]}]
+  (swap! log update :opens (fnil inc 0))
+  (when fail-open (throw (ex-info "no connection" {})))
+  (let [at (atom 0) calls (atom 0)]
+    {:next (fn [want]
+             (swap! log update :nexts (fnil inc 0))
+             (let [call @calls]
+               (swap! calls inc)
+               (cond (= call fail-at) (throw (ex-info "cursor lost" {}))
+                     endless ""
+                     (>= @at n) nil
+                     :else (let [end (min n (+ @at want)) s (apply str (map row (range @at end)))] (reset! at end) s))))
+     :close (fn [] (swap! log update :closes (fnil inc 0)) (when fail-close (throw (ex-info "close refused" {}))))}))
+;; One generator element through the pod: open, chunks, close, apply -- and
+;; close on every path, its own error dropped when another is in flight.
+(defn generate! [eng doc dr el plan]
+  (let [src (try (open-rows plan) (catch Exception e (nome/generator-failed doc el "opening" (ex-message e))))
+        place (atom 0)]
+    (try
+      (loop [want (nome/generator-open eng doc el head tail "")]
+        (let [chunk (try ((:next src) want) (catch Exception e (nome/generator-failed doc el @place (ex-message e))))]
+          (when chunk
+            (swap! place inc)
+            (recur (nome/generator-chunk eng doc el chunk)))))
+      (catch Exception e
+        (try ((:close src)) (catch Exception _ nil))
+        (throw e)))
+    (try ((:close src)) (catch Exception e (nome/generator-failed doc el "closing" (ex-message e))))
+    (nome/generator-apply dr doc el)))
+(defn render-gen [plan limit]
+  (let [cfg (nome/config)]
+    (nome/config-setting cfg "pdf-ua" "no")
+    (when limit (nome/config-limit cfg (first limit) (second limit)))
+    (nome/config-generator cfg "x-ledger" "ledger@1")
+    (let [eng (nome/engine cfg) doc (nome/parse eng (doc-of "<x-ledger></x-ledger>")) dr (nome/driver eng doc)]
+      (try
+        (loop [] (let [el (nome/driver-next dr doc)] (when-not (neg? el) (generate! eng doc dr el plan) (recur))))
+        (finally (nome/driver-drop dr)))
+      (nome/settle eng doc)
+      (nome/resolve eng doc)
+      (let [p (nome/project eng doc m)] (nome/emit eng p doc)))))
+(defn word [label place plan want-closes & [limit]]
+  (reset! log {})
+  (let [msg (try (render-gen plan limit) "no-error" (catch Exception e (ex-message e)))
+        name (if-let [[_ n] (re-find #"^the (.*?) limit is " msg)] (str "limit:" (str/replace n " " "-"))
+                 (str "refused:" (first (str/split msg #":"))))
+        closes (or (:closes @log) 0)]
+    (str label ":" name (when (and place (str/includes? msg place)) ":named") ":closes=" closes (when (not= closes want-closes) "(wrong)"))))
+(let [plain (let [cfg (nome/config)] (nome/config-setting cfg "pdf-ua" "no") (nome/engine cfg))
+      want (nome/render plain (doc-of (str "<x-ledger><template shadowrootmode=\"open\">" head (apply str (map row (range 300))) tail "</template></x-ledger>")) m)
+      _ (reset! log {})
+      a (render-gen {:n 300} nil)
+      b (render-gen {:n 300} nil)
+      same (if (and (= want a b) (= 2 (:closes @log))) (str "same(nexts=" (:nexts @log) ")") "differs")
+      words [same
+             (word "next" "the generator for <x-ledger> failed at chunk 2: cursor lost" {:n 300 :fail-at 2} 1)
+             (word "open" "the generator for <x-ledger> failed opening: no connection" {:n 300 :fail-open true} 0)
+             (word "close" "the generator for <x-ledger> failed closing: close refused" {:n 300 :fail-close true} 1)
+             (word "bytes" nil {:n 300} 1 ["generated-bytes" 2000])
+             (word "gas" nil {:n 0 :endless true} 1 ["work" 1])]
+      got (str/join " " words)
+      expect "same(nexts=16) next:refused:generator-failed:named:closes=1 open:refused:generator-failed:named:closes=0 close:refused:generator-failed:named:closes=1 bytes:limit:generated-bytes:closes=1 gas:limit:work:closes=1"]
+  (println (if (= got expect) "  ok   pod: a generator through generator-open/-chunk/-apply is its rows as DSD; failures and limits by name, close once"
+               (str "  FAIL pod: generators answered\n    got:  " got "\n    want: " expect)))
+  (System/exit (if (= got expect) 0 1)))
+CLJGEN
+if ! guarded 300 "$work/gen.txt" "$work/gen.err" bb "$work/gen.clj"; then
+  sed 's/^/    /' < "$work/gen.err" | head -20; bad=1
+fi
+cat "$work/gen.txt"
+
 if ! "$repo/kin/scripts/binding-render" pod "$work"; then bad=1; fi
 
 [ -n "$bad" ] && exit 1

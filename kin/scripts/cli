@@ -37,7 +37,8 @@ if stage.exists(): shutil.rmtree(stage)
 lib = stage / 'rust'; lib.mkdir(parents=True)
 package.rust_tree(lib); package.common(lib); package.put(ROOT / 'release/pkg/rust/Cargo.toml', lib / 'Cargo.toml')
 package.cli_tree(stage / 'cli')
-env = dict(os.environ, CARGO_TARGET_DIR=str(WORK / 'target'))
+# D1706: the Arrow reader's unit test reads pyarrow's fixtures from here.
+env = dict(os.environ, CARGO_TARGET_DIR=str(WORK / 'target'), NOME_GENERATOR_FIXTURES=str(ROOT / 'test/generators'))
 for step in [['build', '--release', '--offline', '--quiet'], ['test', '--release', '--offline', '--quiet']]:
     r = subprocess.run(['cargo', *step], cwd=stage / 'cli', env=env, capture_output=True, text=True)
     out = r.stdout + r.stderr
@@ -110,6 +111,142 @@ with tempfile.TemporaryDirectory(prefix='nome-cli-xhtml-') as tmp:
     check(n.returncode != 0 and 'without the XHTML compiler' in n.stderr, 'a noxhtml CLI refuses .xhtml by name', n.stderr)
     m = run(noxhtml_binary, 'page.xhtml', '-o', 'm.pdf', '--input-format', 'html')
     check(m.returncode == 0 and (app / 'm.pdf').read_bytes() == hb, 'and reads it as HTML when asked', m.stderr)
+
+# --- D1706 (BG3b): --generator TAG=SOURCE ------------------------------------
+# A custom element's shadow root from rows: a file, standard input or a
+# program's output (argv, no shell), read as CSV (RFC 4180), JSON lines or an
+# Arrow IPC stream/file, each row through a template or the default table
+# row. Every render is compared with the same document with its rows written
+# as a declarative shadow root -- built here from Python's own csv and json
+# readers and pyarrow's values (test/generators/cells.expected.json) -- byte
+# for byte; a failing program is `generator-failed` naming the tag with its
+# exit status and stderr.
+import csv as _csv, html as _html, io as _io, sqlite3 as _sqlite3
+with tempfile.TemporaryDirectory(prefix='nome-cli-gen-') as tmp:
+    app = Path(tmp)
+    run = lambda *a, stdin=None: subprocess.run([binary, *a], cwd=app, capture_output=True, input=stdin)
+    esc = lambda s: _html.escape(s, quote=True)
+    page = lambda body: ('<!doctype html><html lang="en"><head><title>Rows</title></head><body><h1>Rows</h1>'
+                         + body + '<p>End.</p></body></html>')
+    def table(cols, rows):
+        head = '<table part="table"><thead><tr part="header">' + ''.join(f'<th>{esc(c)}</th>' for c in cols) + '</tr></thead><tbody>'
+        body = ''.join('<tr part="row">' + ''.join(f'<td>{esc(r[i] if i < len(r) else "")}</td>' for i in range(len(cols))) + '</tr>'
+                       for r in rows)
+        return head + body + '</tbody></table>'
+    def dsd(shadow, name):
+        (app / f'{name}.html').write_text(page(f'<x-rows><template shadowrootmode="open">{shadow}</template></x-rows>'))
+        r = run(f'{name}.html', '-o', f'{name}.pdf')
+        return (app / f'{name}.pdf').read_bytes() if r.returncode == 0 else b'dsd failed: ' + r.stderr
+    (app / 'gen.html').write_text(page('<x-rows></x-rows>'))
+    def gen(name, *args, stdin=None):
+        r = run('gen.html', '-o', f'{name}.pdf', *args, stdin=stdin)
+        return ((app / f'{name}.pdf').read_bytes() if r.returncode == 0 and (app / f'{name}.pdf').exists() else None), r
+    # CSV: quoted commas and quotes, embedded CRLF and LF, unicode, markup, empty and short records, a BOM, CRLF records.
+    text = ('﻿code,name,amount\r\n1001,"Ærø, & Co",1234.50\r\n1002,"two\r\nlines\nhere","-0.05"\r\n'
+            '1003,"say ""<b>hi</b>""",\r\n1004,東京 \'quoted\'\r\n\r\n"",,\r\n')
+    (app / 'rows.csv').write_bytes(text.encode())
+    parsed = list(_csv.reader(_io.StringIO(text.lstrip('﻿'), newline='')))
+    cols, rows = parsed[0], [r for r in parsed[1:] if r]
+    want = dsd(table(cols, rows), 'csv-dsd')
+    got, r = gen('csv', '--generator', 'x-rows=file:rows.csv')
+    check(got == want, 'a CSV file through the default table is its rows as a declarative shadow root, byte for byte', r.stderr[-800:])
+    got, r = gen('stdin', '--generator', 'x-rows=-', stdin=text.encode())
+    check(got == want, '- reads the same CSV from standard input', r.stderr[-800:])
+    got, r = gen('exec', '--generator', 'x-rows=exec:' + json.dumps(['cat', str(app / 'rows.csv')]))
+    check(got == want, 'exec:["cat", FILE] reads the same CSV from a program (argv, no shell)', r.stderr[-800:])
+    # JSON lines, a row template and a frame: values as written, null as nothing, nested as JSON.
+    lines = ['{"code":"A1","n":12345678901234567890.125,"note":"a & <b>","ok":true,"x":null,"o":{"k":[1,"x"]}}',
+             '{"code":"B2","n":-0.5,"note":"é\\u00e9 \\ud83d\\ude00\\nnext","ok":false}', '', '{"note":"only"}']
+    (app / 'rows.jsonl').write_text('\n'.join(lines) + '\n')
+    (app / 'row.html').write_text('<tr><td>{code}</td><td class="n">{n}</td><td>{note}</td><td>{ok}/{x}</td><td>{o}</td><td>{{lit}}</td></tr>')
+    (app / 'frame.html').write_text('<style>td{padding:2px}td.n{text-align:right}</style><table><tbody><!--rows--></tbody></table>')
+    objs = [json.loads(l, parse_float=str) for l in lines if l]
+    cell = lambda v: '' if v is None else ('true' if v is True else 'false' if v is False else v if isinstance(v, str)
+                                          else json.dumps(v, separators=(',', ':'), ensure_ascii=False))
+    rows_html = ''.join(f'<tr><td>{esc(cell(o.get("code")))}</td><td class="n">{esc(cell(o.get("n")))}</td><td>{esc(cell(o.get("note")))}</td>'
+                        f'<td>{esc(cell(o.get("ok")))}/{esc(cell(o.get("x")))}</td><td>{esc(cell(o.get("o")))}</td><td>{{lit}}</td></tr>' for o in objs)
+    want = dsd('<style>td{padding:2px}td.n{text-align:right}</style><table><tbody>' + rows_html + '</tbody></table>', 'jsonl-dsd')
+    got, r = gen('jsonl', '--generator', 'x-rows=file:rows.jsonl', '--row-template', 'row.html', '--frame', 'frame.html')
+    check(got == want, 'JSON lines through --row-template and --frame: values as written, HTML-escaped, null empty, nested as JSON', r.stderr[-800:])
+    # Arrow: pyarrow's stream and file (two batches, 17 typed columns, nulls, decimals, dates, a dictionary).
+    cells = json.loads((ROOT / 'test/generators/cells.expected.json').read_text())
+    want = dsd(table(cells['columns'], cells['rows']), 'arrow-dsd')
+    for f in ['cells.arrows', 'cells.arrow']:
+        got, r = gen('arrow', '--generator', f'x-rows=file:{ROOT / "test/generators" / f}')
+        check(got == want, f'Arrow IPC ({f}, pyarrow\'s) keeps decimals exact, dates ISO 8601, nulls empty: the DSD bytes', r.stderr[-800:])
+    got, r = gen('arrow-exec', '--generator', 'x-rows=exec:' + json.dumps(['cat', str(ROOT / 'test/generators/cells.arrows')]), '--rows-format', 'arrow')
+    check(got == want, 'and from a program with --rows-format arrow', r.stderr[-800:])
+    # sqlite3's CSV, the docs' recipe, against Python's own query.
+    if shutil.which('sqlite3'):
+        db = _sqlite3.connect(app / 'ledger.db')
+        db.execute('create table t(code text, name text, fy real)')
+        db.executemany('insert into t values (?,?,?)', [('1001', 'Cash, petty', 12.5), ('1002', 'Ærø "AS"', -3.25), ('1003', None, 0)])
+        db.commit()
+        q = 'select code, name, printf(\'%.2f\', fy) as fy from t order by code'
+        rows = [[('' if v is None else str(v)) for v in row] for row in db.execute(q)]
+        want = dsd(table(['code', 'name', 'fy'], rows), 'sqlite-dsd')
+        got, r = gen('sqlite', '--generator', 'x-rows=exec:' + json.dumps(['sqlite3', '-csv', '-header', 'ledger.db', q]))
+        check(got == want, 'the sqlite3 -csv -header recipe: the query\'s rows as DSD', r.stderr[-800:])
+    # Failures name the generator, the place and the cause; nothing is written.
+    failing = json.dumps(['sh', '-c', 'printf "a,b\\n1,2\\n"; echo "no such table: ledger" >&2; exit 3'])
+    got, r = gen('fail', '--generator', 'x-rows=exec:' + failing)
+    err = r.stderr.decode()
+    check(got is None and r.returncode != 0 and not (app / 'fail.pdf').exists()
+          and 'generator-failed: the generator for <x-rows> failed at chunk 0: sh exited with status 3: no such table: ledger' in err,
+          'a program that exits non-zero is generator-failed naming the tag, its status and its stderr; no file', err[-800:])
+    got, r = gen('missing', '--generator', 'x-rows=exec:["nome-no-such-program-d1706"]')
+    err = r.stderr.decode()
+    check(got is None and 'the generator for <x-rows> failed opening: cannot run nome-no-such-program-d1706' in err,
+          'a program that cannot run fails opening', err[-800:])
+    (app / 'bad.html').write_text('<tr><td>{nope}</td></tr>')
+    got, r = gen('badtpl', '--generator', 'x-rows=file:rows.csv', '--row-template', 'bad.html')
+    err = r.stderr.decode()
+    check(got is None and 'failed opening: --row-template names {nope}, which the source has no column for (it has code, name, amount)' in err,
+          'a template naming a column the source lacks fails opening, naming the columns', err[-800:])
+    (app / 'open.csv').write_text('a\n"never closed\n')
+    got, r = gen('badcsv', '--generator', 'x-rows=file:open.csv')
+    err = r.stderr.decode()
+    check(got is None and 'failed at chunk 0: CSV record at line 2: a quoted field is not closed' in err, 'malformed CSV fails at its chunk with the line', err[-800:])
+    for args, says in [(['--row-template', 'row.html'], '--row-template modifies a --generator, which must come before it'),
+                       (['--generator', 'x-rows=rows.csv'], 'SOURCE is file:PATH, - (standard input) or exec:'),
+                       (['--generator', 'rows=file:rows.csv'], 'is not a custom element name'),
+                       (['--generator', 'x-rows=exec:["sh",1]'], 'exec:[...] is a JSON array of strings'),
+                       (['--generator', 'x-rows=file:rows.csv', '--rows-format', 'xml'], '--rows-format xml: csv, jsonl or arrow')]:
+        got, r = gen('args', *args)
+        check(got is None and says in r.stderr.decode(), f'{" ".join(args)}: refused, saying so', r.stderr.decode()[-400:])
+
+# The guide's financial report from a CSV file (docs/guide/cli.md), its blocks
+# run as written: the sqlite3 command makes ledger.csv, the files are written,
+# the command renders; the PDF is the DSD document's (Python's csv reader, the
+# template applied here) and has the pages the guide says.
+blocks = re.findall(r'```(\w+) unverified: bb cli runs this block \(financial-report[^\n]*\n(.*?)```',
+                    (ROOT / 'docs/guide/cli.md').read_text(), re.S)
+if not shutil.which('sqlite3'):
+    print('  SKIP the guide\'s financial report: no sqlite3 on PATH')
+elif len(blocks) != 5:
+    check(False, 'the guide\'s financial report has its five blocks', str(len(blocks)))
+else:
+    with tempfile.TemporaryDirectory(prefix='nome-cli-fin-') as tmp:
+        app = Path(tmp)
+        (_, make), (_, report), (_, frame), (_, row), (_, command) = blocks
+        for name, text in [('report.html', report), ('frame.html', frame), ('row.html', row)]: (app / name).write_text(text)
+        envp = dict(os.environ, PATH=str(binary.parent) + os.pathsep + os.environ['PATH'])
+        m = subprocess.run(['sh', '-c', make], cwd=app, capture_output=True, text=True, env=envp)
+        c = subprocess.run(['sh', '-c', command], cwd=app, capture_output=True, text=True, env=envp)
+        got = (app / 'report.pdf').read_bytes() if c.returncode == 0 and (app / 'report.pdf').exists() else b''
+        recs = list(_csv.DictReader(_io.StringIO((app / 'ledger.csv').read_text() if m.returncode == 0 else '', newline='')))
+        head, tail = frame.split('<!--rows-->')
+        tpl = row
+        body = ''.join(re.sub(r'\{(\w+)\}', lambda x: _html.escape(r[x[1]], quote=True), tpl) for r in recs)
+        (app / 'dsd.html').write_text(report.replace('<x-ledger></x-ledger>',
+                                                     f'<x-ledger><template shadowrootmode="open">{head}{body}{tail}</template></x-ledger>'))
+        d = subprocess.run([binary, 'dsd.html', '-o', 'dsd.pdf'], cwd=app, capture_output=True, text=True)
+        want = (app / 'dsd.pdf').read_bytes() if d.returncode == 0 else b'no dsd'
+        pages = len(re.findall(rb'/Type\s*/Page\b', got))
+        guide = (ROOT / 'docs/guide/cli.md').read_text()
+        check(len(recs) == 2000 and got == want and f'Two thousand ledger rows ({pages} pages)' in guide,
+              f'the guide\'s financial report from a CSV file: 2,000 rows, {pages} pages, its DSD document\'s bytes',
+              (m.stderr + c.stderr + d.stderr)[-800:] + f' rows={len(recs)} same={got == want}')
 
 # --- the packaged CLI's argument checks -------------------------------------
 with tempfile.TemporaryDirectory(prefix='nome-cli-') as tmp:

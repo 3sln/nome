@@ -1803,6 +1803,236 @@ CXXTHREADS
   fi
 fi
 
+# --- generators (BG3b, D1706) ---------------------------------------------------
+#
+# `nome_config_generator` and the C++ `Config::generator` over it, in the words
+# `bb limits`' generators scenario uses for the four other hosts: the rows as a
+# generator are the rows as a declarative shadow root byte for byte (nome_render
+# and nome_render_to, 300 rows in chunks of `want`, 16 pulls over the two); a
+# failing next (chunk 2), open and close is `generator-failed` (kind refused)
+# naming the tag, the place and the callback's words, and close ran once (never
+# for a source that failed to open); `generated-bytes` 2000 and `work` 1 refuse
+# by name with close run; a source that never ends is refused by `work` at its
+# default after 32,769 pulls; and the engine renders the same bytes after. The
+# C++ arm throws from its callbacks instead of answering -1.
+if [ -z "$bad" ]; then
+gen_want="same(nexts=16) next:refused:generator-failed:named:closes=1 open:refused:generator-failed:named:closes=0 close:refused:generator-failed:named:closes=1 ctxfail:refused:generator-failed:named:closes=1 bytes:limit:generated-bytes:closes=1 gas:limit:work:closes=1 endless:limit:work:closes=1 endless-nexts=32769 reused"
+cat > "$work/carm/gen.c" <<'CGEN'
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "nome.h"
+
+#define HEAD "<style>table{border-collapse:collapse;width:100%}td{padding:1px 4px}td.n{text-align:right}tr:nth-child(even) td{background:#eee}</style><table><thead><tr><th>Account</th><th>FY</th></tr></thead><tbody>"
+#define TAIL "</tbody></table>"
+#define DOC(body) "<!doctype html><html lang=\"en\"><head><title>Ledger</title></head><body><h1>Report</h1>" body "<p>End.</p></body></html>"
+
+typedef struct { int n, fail_at, endless, fail_close, fail_open, ctx_fail; int opens, nexts, closes; } plan;
+typedef struct { plan *p; int at, calls; char *buf; size_t cap; } rows;
+
+static int row(char *out, int i) { return sprintf(out, "<tr><td>Account %d</td><td class=\"n\">%d</td></tr>", i, i * 37 % 1000); }
+
+static int32_t g_open(nome_context *ctx, nome_frame *f, void **out, void *user) {
+    plan *p = user; p->opens++;
+    if (p->fail_open) { nome_gen_fail("no connection", 13); return -1; }
+    rows *r = calloc(1, sizeof *r); r->p = p;
+    if (p->ctx_fail) nome_ctx_fail(ctx, "said through the context", 24);
+    f->head = HEAD; f->head_len = (int32_t) strlen(HEAD);
+    f->tail = TAIL; f->tail_len = (int32_t) strlen(TAIL);
+    *out = r; return 0;
+}
+static int32_t g_next(void *rp, int32_t want, const char **chunk, int32_t *len, void *user) {
+    rows *r = rp; (void) user; r->p->nexts++;
+    int call = r->calls++;
+    if (call == r->p->fail_at) { nome_gen_fail("cursor lost", 11); return NOME_GEN_ERROR; }
+    if (r->p->endless) { *chunk = ""; *len = 0; return NOME_GEN_CHUNK; }
+    if (r->at >= r->p->n) return NOME_GEN_END;
+    size_t need = (size_t) want * 96 + 1;
+    if (r->cap < need) { r->buf = realloc(r->buf, need); r->cap = need; }
+    int k = 0, o = 0;
+    while (k < want && r->at < r->p->n) { o += row(r->buf + o, r->at); r->at++; k++; }
+    *chunk = r->buf; *len = o; return NOME_GEN_CHUNK;
+}
+static int32_t g_close(void *rp, void *user) {
+    rows *r = rp; plan *p = user; p->closes++;
+    free(r->buf); free(r);
+    if (p->fail_close) { nome_gen_fail("close refused", 13); return -1; }
+    return 0;
+}
+static nome_engine *engine(plan *p, const char *limit, int64_t v) {
+    nome_config *c = nome_config_new();
+    nome_config_setting(c, "pdf-ua", 6, "no", 2);
+    if (limit) nome_config_limit(c, limit, (int32_t) strlen(limit), (int32_t) v);
+    if (p && nome_config_generator(c, "x-ledger", 8, g_open, g_next, g_close, p, "ledger@1", 8, 0) != 0) { fprintf(stderr, "refused\n"); exit(1); }
+    nome_engine *e = nome_engine_new(c); nome_config_free(c); return e;
+}
+static nome_medium M(void) { return nome_medium_new(19200, 12800, 16000, 0, 0); }
+static const uint8_t *render(nome_engine *e, const char *src, int32_t *n) { return nome_render(e, src, (int32_t) strlen(src), M(), n); }
+typedef struct { uint8_t *b; size_t n; } sink;
+static int32_t put(void *u, const uint8_t *b, int32_t n) { sink *s = u; s->b = realloc(s->b, s->n + n); memcpy(s->b + s->n, b, n); s->n += n; return 0; }
+static char out[4096];
+static void word(const char *label, const char *place, int want_closes, plan *p, nome_engine *e) {
+    int32_t n = 0; const uint8_t *b = render(e, DOC("<x-ledger></x-ledger>"), &n);
+    nome_str msg = nome_last_error(), kind = nome_last_error_kind();
+    /* The diagnostic's name: a refusal's sentence starts with it; a limit's
+     * says "the NAME limit is", its words hyphenated. */
+    char name[64] = {0}; const char *colon = strchr(msg.ptr, ':');
+    const char *lim = strstr(msg.ptr, " limit is ");
+    if (!strncmp(msg.ptr, "the ", 4) && lim && lim - msg.ptr - 4 < 63) {
+        memcpy(name, msg.ptr + 4, lim - msg.ptr - 4);
+        for (char *q = name; *q; q++) if (*q == ' ') *q = '-';
+    } else if (colon && colon - msg.ptr < 63) memcpy(name, msg.ptr, colon - msg.ptr);
+    sprintf(out + strlen(out), "%s%s:%s:%s", *out ? " " : "", label, b ? "no-error" : kind.ptr, name);
+    if (place && strstr(msg.ptr, place)) strcat(out, ":named");
+    sprintf(out + strlen(out), ":closes=%d", p->closes);
+    if (p->closes != want_closes) strcat(out, "(wrong)");
+    if (b) nome_bytes_free(b, n);
+    nome_str_free(msg); nome_str_free(kind);
+}
+int main(void) {
+    /* (a) the rows as a generator == the rows as a declarative shadow root. */
+    char *dsd = malloc(1 << 20); char *body = malloc(1 << 20); int o = 0;
+    o += sprintf(body + o, "<x-ledger><template shadowrootmode=\"open\">%s", HEAD);
+    for (int i = 0; i < 300; i++) o += row(body + o, i);
+    sprintf(body + o, "%s</template></x-ledger>", TAIL);
+    sprintf(dsd, "<!doctype html><html lang=\"en\"><head><title>Ledger</title></head><body><h1>Report</h1>%s<p>End.</p></body></html>", body);
+    nome_engine *pe = engine(NULL, NULL, 0);
+    int32_t wn = 0; const uint8_t *want = render(pe, dsd, &wn);
+    plan a = {300, -1, 0, 0, 0, 0, 0, 0, 0};
+    nome_engine *ge = engine(&a, NULL, 0);
+    int32_t gn = 0; const uint8_t *got = render(ge, DOC("<x-ledger></x-ledger>"), &gn);
+    sink s = {0};
+    int32_t rc = nome_render_to(ge, DOC("<x-ledger></x-ledger>"), (int32_t) strlen(DOC("<x-ledger></x-ledger>")), M(), put, &s);
+    if (want && got && rc == 0 && wn == gn && !memcmp(want, got, wn) && s.n == (size_t) wn && !memcmp(want, s.b, wn) && a.closes == 2)
+        sprintf(out, "same(nexts=%d)", a.nexts);
+    else sprintf(out, "differs(%d %d %d closes=%d)", want != NULL, got != NULL, rc, a.closes);
+    /* (b) a failing next, open, close, and nome_ctx_fail in open. */
+    plan b1 = {300, 2, 0, 0, 0, 0, 0, 0, 0}; word("next", "the generator for <x-ledger> failed at chunk 2: cursor lost", 1, &b1, engine(&b1, NULL, 0));
+    plan b2 = {300, -1, 0, 0, 1, 0, 0, 0, 0}; word("open", "the generator for <x-ledger> failed opening: no connection", 0, &b2, engine(&b2, NULL, 0));
+    plan b3 = {300, -1, 0, 1, 0, 0, 0, 0, 0}; word("close", "the generator for <x-ledger> failed closing: close refused", 1, &b3, engine(&b3, NULL, 0));
+    plan b4 = {300, -1, 0, 0, 0, 1, 0, 0, 0}; word("ctxfail", "the generator for <x-ledger> failed opening: said through the context", 1, &b4, engine(&b4, NULL, 0));
+    /* (d) the limits, by name, and close ran. */
+    plan d1 = {300, -1, 0, 0, 0, 0, 0, 0, 0}; word("bytes", NULL, 1, &d1, engine(&d1, "generated-bytes", 2000));
+    plan d2 = {0, -1, 1, 0, 0, 0, 0, 0, 0}; word("gas", NULL, 1, &d2, engine(&d2, "work", 1));
+    plan d3 = {0, -1, 1, 0, 0, 0, 0, 0, 0}; word("endless", NULL, 1, &d3, engine(&d3, NULL, 0));
+    sprintf(out + strlen(out), " endless-nexts=%d", d3.nexts);
+    int32_t an = 0; const uint8_t *again = render(ge, DOC("<x-ledger></x-ledger>"), &an);
+    strcat(out, again && an == wn && !memcmp(again, want, wn) ? " reused" : " not-reused");
+    printf("%s\n", out);
+    return 0;
+}
+CGEN
+if "$CC" -std=c11 -O1 -I"$repo/host/c" -o "$work/carm/gen" "$work/carm/gen.c" "$work/c/libnome.a" -lpthread -lm > "$work/gen.err" 2>&1; then
+  got=$(guarded 300 "$work/gen.out" "$work/gen.run.err" "$work/carm/gen" && cat "$work/gen.out")
+  if [ "$got" = "$gen_want" ]; then
+    echo "  ok   C: a generator is its rows as declarative shadow DOM; failures and limits by name, close once"
+  else
+    echo "  FAIL C: generators answered"; echo "    got:  $got"; echo "    want: $gen_want"; head -5 "$work/gen.run.err" | sed 's/^/    /'; bad=1
+  fi
+else
+  echo "  FAIL the C generator program does not build:"; sed 's/^/    /' < "$work/gen.err" | head -20; bad=1
+fi
+if [ -n "${CXX:-}" ] || command -v c++ > /dev/null; then
+  CXX=${CXX:-c++}
+  cat > "$work/carm/gen.cpp" <<'CXXGEN'
+#include <cstdio>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include "nome.hpp"
+
+static const std::string HEAD = "<style>table{border-collapse:collapse;width:100%}td{padding:1px 4px}td.n{text-align:right}tr:nth-child(even) td{background:#eee}</style><table><thead><tr><th>Account</th><th>FY</th></tr></thead><tbody>";
+static const std::string TAIL = "</tbody></table>";
+static std::string doc(const std::string &body) { return "<!doctype html><html lang=\"en\"><head><title>Ledger</title></head><body><h1>Report</h1>" + body + "<p>End.</p></body></html>"; }
+static std::string row(int i) { return "<tr><td>Account " + std::to_string(i) + "</td><td class=\"n\">" + std::to_string(i * 37 % 1000) + "</td></tr>"; }
+struct Plan { int n = 300, fail_at = -1; bool endless = false, fail_close = false, fail_open = false, ctx_fail = false; int opens = 0, nexts = 0, closes = 0; };
+struct Ledger : nome::Generator {
+    Plan *p; int at = 0, calls = 0;
+    explicit Ledger(Plan *p) : p(p) {}
+    std::optional<std::string> next(int32_t want) override {
+        p->nexts++;
+        if (calls++ == p->fail_at) throw std::runtime_error("cursor lost");
+        if (p->endless) return std::string();
+        if (at >= p->n) return std::nullopt;
+        std::string b;
+        for (int k = 0; k < want && at < p->n; k++) b += row(at++);
+        return b;
+    }
+    void close() override { p->closes++; if (p->fail_close) throw std::runtime_error("close refused"); }
+};
+static std::unique_ptr<nome::Config> config(Plan *p, const char *limit = nullptr, int32_t v = 0) {
+    auto c = std::make_unique<nome::Config>();
+    c->setting("pdf-ua", "no");
+    if (limit) c->limit(limit, v);
+    nome::GenOptions o; o.token = "ledger@1";
+    if (p) c->generator("x-ledger", [p](nome::Context &ctx) {
+        p->opens++;
+        if (p->fail_open) throw std::runtime_error("no connection");
+        if (p->ctx_fail) { ctx.fail("said through the context"); return std::make_pair(nome::Frame{}, std::unique_ptr<nome::Generator>(new Ledger(p))); }
+        return std::make_pair(nome::Frame{HEAD, TAIL, ""}, std::unique_ptr<nome::Generator>(new Ledger(p)));
+    }, o);
+    return c;
+}
+static const nome::Medium M(19200, 12800, 16000);
+static std::string out;
+static void word(const char *label, const char *place, int want_closes, Plan &p, const char *limit = nullptr, int32_t v = 0) {
+    auto c = config(&p, limit, v);
+    nome::Engine e(*c);
+    std::string w = std::string(label);
+    try { e.render(doc("<x-ledger></x-ledger>"), M); w += ":no-error:"; }
+    catch (const nome::Error &x) {
+        std::string m = x.what();
+        std::string name = m.substr(0, m.find(':'));
+        auto lim = m.find(" limit is ");
+        if (m.rfind("the ", 0) == 0 && lim != std::string::npos) {
+            name = m.substr(4, lim - 4);
+            for (auto &ch : name) if (ch == ' ') ch = '-';
+        }
+        w += ":" + x.kind() + ":" + name;
+        if (place && m.find(place) != std::string::npos) w += ":named";
+    }
+    w += ":closes=" + std::to_string(p.closes);
+    if (p.closes != want_closes) w += "(wrong)";
+    out += " " + w;
+}
+int main() {
+    std::string rows;
+    for (int i = 0; i < 300; i++) rows += row(i);
+    auto pc = config(nullptr);
+    auto want = nome::Engine(*pc).render(doc("<x-ledger><template shadowrootmode=\"open\">" + HEAD + rows + TAIL + "</template></x-ledger>"), M);
+    Plan a;
+    auto ac = config(&a);
+    nome::Engine ge(*ac);
+    auto got = ge.render(doc("<x-ledger></x-ledger>"), M);
+    std::string streamed;
+    ge.render_to(doc("<x-ledger></x-ledger>"), M, [&](const uint8_t *b, size_t n) { streamed.append(reinterpret_cast<const char *>(b), n); return true; });
+    out = (got == want && streamed == std::string(want.begin(), want.end()) && a.closes == 2) ? "same(nexts=" + std::to_string(a.nexts) + ")" : "differs";
+    Plan b1; b1.fail_at = 2; word("next", "the generator for <x-ledger> failed at chunk 2: cursor lost", 1, b1);
+    Plan b2; b2.fail_open = true; word("open", "the generator for <x-ledger> failed opening: no connection", 0, b2);
+    Plan b3; b3.fail_close = true; word("close", "the generator for <x-ledger> failed closing: close refused", 1, b3);
+    Plan b4; b4.ctx_fail = true; word("ctxfail", "the generator for <x-ledger> failed opening: said through the context", 1, b4);
+    Plan d1; word("bytes", nullptr, 1, d1, "generated-bytes", 2000);
+    Plan d2; d2.n = 0; d2.endless = true; word("gas", nullptr, 1, d2, "work", 1);
+    Plan d3; d3.n = 0; d3.endless = true; word("endless", nullptr, 1, d3);
+    out += " endless-nexts=" + std::to_string(d3.nexts);
+    out += ge.render(doc("<x-ledger></x-ledger>"), M) == want ? " reused" : " not-reused";
+    std::printf("%s\n", out.c_str());
+    return 0;
+}
+CXXGEN
+  if "$CXX" -std=c++17 -O1 -I"$repo/host/c" -I"$repo/sdk/cpp" -o "$work/carm/genxx" "$work/carm/gen.cpp" "$work/c/libnome.a" -lpthread > "$work/genxx.err" 2>&1; then
+    got=$(guarded 300 "$work/genxx.out" "$work/genxx.run.err" "$work/carm/genxx" && cat "$work/genxx.out")
+    if [ "$got" = "$gen_want" ]; then
+      echo "  ok   C++: Config::generator -- the same words, its callbacks throwing"
+    else
+      echo "  FAIL C++: generators answered"; echo "    got:  $got"; echo "    want: $gen_want"; head -5 "$work/genxx.run.err" | sed 's/^/    /'; bad=1
+    fi
+  else
+    echo "  FAIL the C++ generator program does not build:"; sed 's/^/    /' < "$work/genxx.err" | head -20; bad=1
+  fi
+fi
+fi
+
 if ! "$repo/kin/scripts/binding-render" capi "$work"; then bad=1; fi
 
 [ -n "$bad" ] && exit 1

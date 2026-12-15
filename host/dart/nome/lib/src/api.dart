@@ -10,13 +10,16 @@ import 'bindings.dart' as c;
 /// What nome refused, by name: a breached limit (SPEC 5.5), a refused document (SPEC 2.0.1), an unknown setting or a bad value.
 /// [message] is nome's own sentence, the one every binding reports.
 class NomeException implements Exception {
-  NomeException(this.message, {this.kind = 'internal'});
+  NomeException(this.message, {this.kind = 'internal', this.cause});
 
   final String message;
 
   /// What kind of failure it is (D1484), the words every SDK uses: `limit`, `refused`, `tree`, `config`, `executor` or
   /// `internal` (a bug in nome), read from the C API's `nome_last_error_kind`. A kind the library did not give is `internal`.
   final String kind;
+
+  /// What the embedder's code threw, for a failure it caused (BG3b: a generator's `generator-failed`, an expander's error).
+  final Object? cause;
 
   @override
   String toString() => 'NomeException: $message';
@@ -76,7 +79,17 @@ class NomeConfig {
     this.packs = const [],
     this.outputIntent,
     this.packHandler,
+    this.expanders = const {},
+    this.generators = const {},
   });
+
+  /// Expanders by custom element name (SPEC 2.0.2; D1706): each called with the element's [ExpandContext] during the
+  /// render, synchronously on this isolate, answering its shadow root, children and state. An exception stops the render
+  /// with a [NomeException] carrying it as [NomeException.cause].
+  final Map<String, Expander> expanders;
+
+  /// Generators by custom element name (BG3b, SPEC 2.0.5): data-driven expanders whose rows are pulled a chunk at a time.
+  final Map<String, Generator> generators;
 
   /// Settings by name, such as `{'pdf-ua': 'yes', 'pdf-a': 'PDF/A-2b'}`.
   final Map<String, String> settings;
@@ -195,6 +208,251 @@ class PackHandler {
   final void Function(PackStatus status)? onPackStatus;
 }
 
+/// What an expander may ask about the element it is expanding. Valid for the call only.
+class ExpandContext {
+  ExpandContext._(this._ctx);
+
+  final Pointer<c.nome_context> _ctx;
+
+  /// The element's node number.
+  int get element => c.nome_ctx_element(_ctx);
+
+  /// The element's tag name.
+  String get tagName => _str(c.nome_ctx_tag_name(_ctx));
+
+  /// An attribute's value, or '' when it has none.
+  String attr(String name) => using((arena) {
+        final (p, n) = _utf8(name, arena);
+        return _str(c.nome_ctx_attr(_ctx, p, n));
+      });
+
+  /// Whether the element is still in the tree; false means what is answered now is discarded (SPEC 2.0.2).
+  bool get live => c.nome_ctx_live(_ctx) != 0;
+}
+
+/// What an expander answers. An empty part is a part declined (SPEC 2.0.1).
+class ExpanderAnswer {
+  const ExpanderAnswer({this.shadow = '', this.children = '', this.state = ''});
+
+  final String shadow;
+  final String children;
+  final String state;
+}
+
+/// An expander: called with the element's context, answering its shadow root, children and state.
+typedef Expander = ExpanderAnswer Function(ExpandContext ctx);
+
+/// One generator element's row source (BG3b). [next] answers a chunk of complete rows -- markup -- or null once they have
+/// ended; `want` is a hint, about one and a half pages of rows. [close] is called exactly once for every source a
+/// generator's open answered: after the end, an error or a refusal alike. Either may throw: the render then fails with the
+/// [NomeException] `generator-failed` naming the tag and the place, the thrown object as its [NomeException.cause].
+abstract interface class GeneratorRows {
+  String? next(int want);
+  void close();
+}
+
+/// What a generator's open answers: the markup before the rows ([head], e.g. `<style>…</style><table><tbody>`), after them
+/// ([tail]), the state recorded in the element's annotation, and the [rows].
+class GeneratorFrame {
+  const GeneratorFrame({this.head = '', this.tail = '', this.state = '', required this.rows});
+
+  final String head;
+  final String tail;
+  final String state;
+  final GeneratorRows rows;
+}
+
+/// A generator (BG3b, SPEC 2.0.5): a data-driven expander. [open] is called with the element's context during the render;
+/// its rows go into the element's shadow root between the head and the tail, so the PDF is the same rows written as a
+/// declarative shadow root byte for byte. Each chunk is read once a render (memoised) unless [replayable]; [token] is the
+/// version token, as an expander's. Every byte counts against the `generated-bytes` limit and every chunk against `work`.
+class Generator {
+  const Generator(this.open, {this.token, this.replayable = false});
+
+  final GeneratorFrame Function(ExpandContext ctx) open;
+  final String? token;
+  final bool replayable;
+}
+
+/// The expanders' and generators' callbacks (isolate-local: the C library calls them on this thread, during a render), the
+/// strings nome reads after a callback returns, and the last thing an embedder's callback threw.
+class _Callbacks {
+  _Callbacks(Pointer<c.nome_config> cfg, NomeConfig config) {
+    expand.keepIsolateAlive = false;
+    open.keepIsolateAlive = false;
+    next.keepIsolateAlive = false;
+    closeRows.keepIsolateAlive = false;
+    using((arena) {
+      for (final e in config.expanders.entries) {
+        expanders.add(e.value);
+        final (tp, tn) = _utf8(e.key, arena);
+        c.nome_config_expander(cfg, tp, tn, expand.nativeFunction, Pointer.fromAddress(expanders.length - 1), nullptr, 0);
+      }
+      for (final g in config.generators.entries) {
+        generators.add(g.value);
+        final (tp, tn) = _utf8(g.key, arena);
+        final token = g.value.token;
+        final (kp, kn) = token == null ? (nullptr.cast<Uint8>(), 0) : _utf8(token, arena);
+        if (c.nome_config_generator(cfg, tp, tn, open.nativeFunction, next.nativeFunction, closeRows.nativeFunction,
+                Pointer.fromAddress(generators.length - 1), kp, kn, g.value.replayable ? 1 : 0) !=
+            0) {
+          throw _failure('generator ${g.key} refused');
+        }
+      }
+    });
+  }
+
+  final List<Expander> expanders = [];
+  final List<Generator> generators = [];
+  final Map<int, _OpenRows> opened = {};
+  int _nextRows = 1;
+  Pointer<Uint8> _answer = nullptr;
+  Object? thrown;
+
+  late final expand = NativeCallable<Void Function(Pointer<c.nome_context>, Pointer<c.nome_answer>, Pointer<Void>)>.isolateLocal(_expand);
+  late final open = NativeCallable<Int32 Function(Pointer<c.nome_context>, Pointer<c.nome_frame>, Pointer<Pointer<Void>>, Pointer<Void>)>.isolateLocal(
+      _open,
+      exceptionalReturn: -1);
+  late final next = NativeCallable<Int32 Function(Pointer<Void>, Int32, Pointer<Pointer<Uint8>>, Pointer<Int32>, Pointer<Void>)>.isolateLocal(_next,
+      exceptionalReturn: -1);
+  late final closeRows = NativeCallable<Int32 Function(Pointer<Void>, Pointer<Void>)>.isolateLocal(_close, exceptionalReturn: -1);
+
+  /// [strings] UTF-8 into one malloc block: each part's pointer and length.
+  static (Pointer<Uint8>, List<(Pointer<Uint8>, int)>) _block(List<String> strings) {
+    final parts = [for (final s in strings) utf8.encode(s)];
+    final total = parts.fold<int>(0, (n, p) => n + p.length);
+    final block = malloc<Uint8>(total == 0 ? 1 : total);
+    final out = <(Pointer<Uint8>, int)>[];
+    var at = 0;
+    for (final p in parts) {
+      block.asTypedList(total == 0 ? 1 : total).setRange(at, at + p.length, p);
+      out.add((block + at, p.length));
+      at += p.length;
+    }
+    return (block, out);
+  }
+
+  static void _say(String why) {
+    final bytes = utf8.encode(why);
+    final p = malloc<Uint8>(bytes.isEmpty ? 1 : bytes.length);
+    p.asTypedList(bytes.length).setAll(0, bytes);
+    c.nome_gen_fail(p, bytes.length);
+    malloc.free(p);
+  }
+
+  int _failed(Object e) {
+    thrown = e;
+    _say(e.toString());
+    return -1;
+  }
+
+  void _expand(Pointer<c.nome_context> ctx, Pointer<c.nome_answer> out, Pointer<Void> user) {
+    // THE ANSWER LIVES UNTIL THE NEXT EXPANDER CALL: nome copies it once this returns.
+    if (_answer != nullptr) malloc.free(_answer);
+    _answer = nullptr;
+    try {
+      final a = expanders[user.address](ExpandContext._(ctx));
+      final (block, parts) = _block([a.shadow, a.children, a.state]);
+      _answer = block;
+      out.ref
+        ..shadow = parts[0].$1
+        ..shadow_len = parts[0].$2
+        ..children = parts[1].$1
+        ..children_len = parts[1].$2
+        ..state = parts[2].$1
+        ..state_len = parts[2].$2;
+    } catch (e) {
+      thrown = e;
+      using((arena) {
+        final (p, n) = _utf8(e.toString(), arena);
+        c.nome_ctx_fail(ctx, p, n);
+      });
+    }
+  }
+
+  int _open(Pointer<c.nome_context> ctx, Pointer<c.nome_frame> frame, Pointer<Pointer<Void>> rows, Pointer<Void> user) {
+    try {
+      final f = generators[user.address].open(ExpandContext._(ctx));
+      final (block, parts) = _block([f.head, f.tail, f.state]);
+      final id = _nextRows++;
+      opened[id] = _OpenRows(f.rows, block);
+      frame.ref
+        ..head = parts[0].$1
+        ..head_len = parts[0].$2
+        ..tail = parts[1].$1
+        ..tail_len = parts[1].$2
+        ..state = parts[2].$1
+        ..state_len = parts[2].$2;
+      rows.value = Pointer.fromAddress(id);
+      return 0;
+    } catch (e) {
+      return _failed(e);
+    }
+  }
+
+  int _next(Pointer<Void> rows, int want, Pointer<Pointer<Uint8>> chunk, Pointer<Int32> len, Pointer<Void> user) {
+    final o = opened[rows.address];
+    if (o == null) return _failed(StateError('no such row source'));
+    try {
+      final s = o.rows.next(want);
+      o.freeChunk();
+      if (s == null) return 0;
+      final (block, parts) = _block([s]);
+      o.chunk = block;
+      chunk.value = parts[0].$1;
+      len.value = parts[0].$2;
+      return 1;
+    } catch (e) {
+      return _failed(e);
+    }
+  }
+
+  int _close(Pointer<Void> rows, Pointer<Void> user) {
+    final o = opened.remove(rows.address);
+    if (o == null) return 0;
+    try {
+      o.rows.close();
+      return 0;
+    } catch (e) {
+      return _failed(e);
+    } finally {
+      o.free();
+    }
+  }
+
+  void close() {
+    expand.close();
+    open.close();
+    next.close();
+    closeRows.close();
+    if (_answer != nullptr) malloc.free(_answer);
+    _answer = nullptr;
+    for (final o in opened.values) {
+      o.free();
+    }
+    opened.clear();
+  }
+}
+
+/// One opened row source and the strings nome reads after a callback returns.
+class _OpenRows {
+  _OpenRows(this.rows, this.frame);
+
+  final GeneratorRows rows;
+  final Pointer<Uint8> frame;
+  Pointer<Uint8> chunk = nullptr;
+
+  void freeChunk() {
+    if (chunk != nullptr) malloc.free(chunk);
+    chunk = nullptr;
+  }
+
+  void free() {
+    freeChunk();
+    malloc.free(frame);
+  }
+}
+
 /// An engine: configured once, then renders any number of documents. Call [close] when done (a finalizer frees it otherwise).
 class Nome implements Finalizable {
   Nome._(this._engine);
@@ -203,18 +461,22 @@ class Nome implements Finalizable {
   factory Nome([NomeConfig config = const NomeConfig()]) {
     final cfg = c.nome_config_new();
     _Packs? packs;
+    _Callbacks? callbacks;
     try {
       _configure(cfg, config);
+      if (config.expanders.isNotEmpty || config.generators.isNotEmpty) callbacks = _Callbacks(cfg, config);
       if (config.packHandler != null) packs = _Packs(cfg, config.packHandler!);
       final eng = c.nome_engine_new(cfg);
       if (eng == nullptr) throw _failure('the engine was not made');
       final nome = Nome._(eng);
       nome._packs = packs;
+      nome._callbacks = callbacks;
       _finalizer.attach(nome, eng.cast(), detach: nome);
       return nome;
     } catch (_) {
       packs?.close();
       packs = null;
+      callbacks?.close();
       rethrow;
     } finally {
       // With a pack handler the config lives on: its notes are read through it, and [close] frees it.
@@ -223,6 +485,15 @@ class Nome implements Finalizable {
   }
 
   _Packs? _packs;
+  _Callbacks? _callbacks;
+
+  /// The failure of a render, with what an embedder's callback threw during it as its cause.
+  NomeException _renderFailure(String fallback) {
+    final e = _failure(fallback);
+    final thrown = _callbacks?.thrown;
+    _callbacks?.thrown = null;
+    return thrown == null ? e : NomeException(e.message, kind: e.kind, cause: thrown);
+  }
 
   /// The notes pack requests left (`pack-WHAT:ID[: DETAIL]; fallback: ...`), drained; empty with no [PackHandler].
   List<String> takePackNotes() =>
@@ -248,8 +519,9 @@ class Nome implements Finalizable {
       final (src, len) = _utf8(html, arena);
       final outLen = arena<Int32>();
       final m = c.nome_medium_new(medium.inlineSize, medium.firstRoom, medium.nextRoom, medium.mode, medium.dir);
+      _callbacks?.thrown = null;
       final pdf = c.nome_render(_engine, src, len, m, outLen);
-      if (pdf == nullptr) throw _failure('the render produced no PDF');
+      if (pdf == nullptr) throw _renderFailure('the render produced no PDF');
       try {
         return Uint8List.fromList(pdf.asTypedList(outLen.value));
       } finally {
@@ -276,8 +548,9 @@ class Nome implements Finalizable {
       using((arena) {
         final (src, len) = _utf8(html, arena);
         final m = c.nome_medium_new(medium.inlineSize, medium.firstRoom, medium.nextRoom, medium.mode, medium.dir);
+        _callbacks?.thrown = null;
         if (c.nome_render_to(_engine, src, len, m, callback.nativeFunction, nullptr) != 0) {
-          throw _failure('the render wrote no PDF');
+          throw _renderFailure('the render wrote no PDF');
         }
       });
     } finally {
@@ -293,6 +566,8 @@ class Nome implements Finalizable {
     _engine = nullptr;
     _packs?.close();
     _packs = null;
+    _callbacks?.close();
+    _callbacks = null;
   }
 }
 

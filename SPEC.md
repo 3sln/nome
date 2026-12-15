@@ -709,8 +709,11 @@ tree made must be numbered after everything that outlives it.
 #### 2.0.5 Generators: data-driven expanders (BG3a, D1698)
 
 A **generator** is an expander whose answer is data, pulled: the embedder
-registers it against a tag (`Config.generator` in Go, Rust, Java and C#; the
-C, pod, CLI and JavaScript bindings are BG3b), and when the element is expanded
+registers it against a tag (`Config.generator` in Go, Rust, Java and C#, BG3a;
+`nome_config_generator` in C and C++, the JavaScript SDK's `config.generator`
+over iterators and async iterators, Dart's `NomeConfig.generators`, the pod's
+`generator-*` messages and the CLI's `--generator TAG=SOURCE`, BG3b, D1706),
+and when the element is expanded
 its open function is called with the element's context (§2.0.2) and answers a
 **frame** and a **row source**:
 
@@ -778,6 +781,22 @@ its open function is called with the element's context (§2.0.2) and answers a
   comment with its token (§2.0.1), a later registration of its tag replaces it,
   `ctx.expand` forces it, and the lazy-eligibility rule (§2.0.4) treats its host
   as any expanded host.
+* **Hosts that own the loop (BG3b).** Where the embedder steps expansion
+  (§2.0.3: the pod, the WebAssembly module), the embedder's row source is
+  drained by the embedder and handed over a chunk at a time: the host takes
+  the frame (`generator-open`, `nome_gen_open`) and each chunk
+  (`generator-chunk`, `nome_gen_chunk`), charging each by the rules above and
+  answering the next `want`, then applies `head + chunks + tail`
+  (`generator-apply`, `nome_gen_apply`); a source's failure is named by the
+  host in kin's words (`generator-failed`, `nome_gen_failed`), the place being
+  the chunk index or `opening`/`closing`. Closing the source on every path is
+  the embedder's (the JavaScript SDK does it); the rows still live in the
+  host, not twice. A C callback cannot raise, so the C API answers status
+  codes, a callback's words given with `nome_gen_fail` (§2.0.2's
+  `nome_ctx_fail` in `open`). The CLI's generators read a file, standard input
+  or a program's standard output (argv, no shell) as CSV, JSON lines or an
+  Arrow IPC stream; a program's non-zero exit is the source's failure, its
+  stderr's tail the cause.
 
 #### 2.0.1 Two annotations, both comments
 

@@ -143,6 +143,126 @@ void main() {
     expect(asked, 0);
     expect(String.fromCharCodes(pdf).contains('/GTS_PDFX'), isTrue);
   });
+
+  // BG3b (D1706): expanders and generators over the C API, in the words of the other hosts' generator checks.
+  const head = '<style>table{border-collapse:collapse;width:100%}td{padding:1px 4px}td.n{text-align:right}tr:nth-child(even) td{background:#eee}</style>'
+      '<table><thead><tr><th>Account</th><th>FY</th></tr></thead><tbody>';
+  const tail = '</tbody></table>';
+  String row(int i) => '<tr><td>Account $i</td><td class="n">${i * 37 % 1000}</td></tr>';
+  String doc(String body) => '<!doctype html><html lang="en"><head><title>Ledger</title></head><body><h1>Report</h1>$body<p>End.</p></body></html>';
+  const medium = Medium(inlineSize: 19200, firstRoom: 12800, nextRoom: 16000);
+  final dsd = doc('<x-ledger><template shadowrootmode="open">$head${List.generate(300, row).join()}$tail</template></x-ledger>');
+  const plain = NomeConfig(settings: {'pdf-ua': 'no'});
+
+  test('an expander\'s shadow root is the declarative shadow root\'s bytes; one that throws is its cause', () {
+    final want = renderPdf(dsd, config: plain, medium: medium);
+    final cfg = NomeConfig(settings: const {'pdf-ua': 'no'}, expanders: {
+      'x-ledger': (ctx) => ExpanderAnswer(shadow: '$head${List.generate(300, row).join()}$tail', state: ctx.tagName),
+    });
+    expect(renderPdf(doc('<x-ledger></x-ledger>'), config: cfg, medium: medium), want);
+    final boom = StateError('no table');
+    final failing = NomeConfig(expanders: {'x-ledger': (_) => throw boom});
+    expect(() => renderPdf(doc('<x-ledger></x-ledger>'), config: failing, medium: medium),
+        throwsA(isA<NomeException>().having((e) => e.message, 'message', contains('no table')).having((e) => e.cause, 'cause', same(boom))));
+  });
+
+  test('a generator is its rows as declarative shadow DOM; failures and limits by name, close once (BG3b)', () {
+    final want = renderPdf(dsd, config: plain, medium: medium);
+    final log = _Log();
+    NomeConfig cfg(_Plan plan, [Map<String, int> limits = const {}]) => NomeConfig(settings: const {'pdf-ua': 'no'}, limits: limits, generators: {
+          'x-ledger': Generator((ctx) {
+            log.opens++;
+            if (plan.failOpen) throw const _Said('no connection');
+            return GeneratorFrame(head: head, tail: tail, rows: _Ledger(plan, log, row));
+          }, token: 'ledger@1'),
+        });
+    final nome = Nome(cfg(_Plan(300)));
+    final got = nome.render(doc('<x-ledger></x-ledger>'), medium: medium);
+    final streamed = BytesBuilder();
+    nome.renderTo(doc('<x-ledger></x-ledger>'), streamed.add, medium: medium);
+    expect(got, want);
+    expect(streamed.takeBytes(), want);
+    expect((log.nexts, log.closes), (16, 2));
+    String word(String label, String? place, String? cause, _Plan plan, int wantCloses, [Map<String, int> limits = const {}]) {
+      log.closes = 0;
+      final n = Nome(cfg(plan, limits));
+      var w = label;
+      try {
+        n.render(doc('<x-ledger></x-ledger>'), medium: medium);
+        w += ':no-error:';
+      } on NomeException catch (e) {
+        final lim = RegExp(r'^the (.*?) limit is ').firstMatch(e.message);
+        w += ':${e.kind}:${lim != null ? lim[1]!.replaceAll(' ', '-') : e.message.split(':').first}';
+        if (place != null && e.message.contains(place)) w += ':named';
+        if (cause != null && e.cause is _Said && (e.cause as _Said).what == cause) w += ':cause';
+      } finally {
+        n.close();
+      }
+      return '$w:closes=${log.closes}${log.closes == wantCloses ? '' : '(wrong)'}';
+    }
+
+    final words = [
+      word('next', 'the generator for <x-ledger> failed at chunk 2: cursor lost', 'cursor lost', _Plan(300, failAt: 2), 1),
+      word('open', 'the generator for <x-ledger> failed opening: no connection', 'no connection', _Plan(300, failOpen: true), 0),
+      word('close', 'the generator for <x-ledger> failed closing: close refused', 'close refused', _Plan(300, failClose: true), 1),
+      word('bytes', null, null, _Plan(300), 1, const {'generated-bytes': 2000}),
+      word('gas', null, null, _Plan(0, endless: true), 1, const {'work': 1}),
+    ];
+    expect(words.join(' '),
+        'next:refused:generator-failed:named:cause:closes=1 open:refused:generator-failed:named:cause:closes=0 close:refused:generator-failed:named:cause:closes=1 '
+        'bytes:limit:generated-bytes:closes=1 gas:limit:work:closes=1');
+    expect(nome.render(doc('<x-ledger></x-ledger>'), medium: medium), want);
+    nome.close();
+  });
+}
+
+class _Log {
+  int opens = 0, nexts = 0, closes = 0;
+}
+
+class _Plan {
+  _Plan(this.n, {this.failAt = -1, this.endless = false, this.failClose = false, this.failOpen = false});
+
+  final int n, failAt;
+  final bool endless, failClose, failOpen;
+}
+
+/// An error whose words are exactly its text.
+class _Said implements Exception {
+  const _Said(this.what);
+
+  final String what;
+
+  @override
+  String toString() => what;
+}
+
+class _Ledger implements GeneratorRows {
+  _Ledger(this.plan, this.log, this.row);
+
+  final _Plan plan;
+  final _Log log;
+  final String Function(int) row;
+  int at = 0, calls = 0;
+
+  @override
+  String? next(int want) {
+    log.nexts++;
+    if (calls++ == plan.failAt) throw const _Said('cursor lost');
+    if (plan.endless) return '';
+    if (at >= plan.n) return null;
+    final b = StringBuffer();
+    for (var k = 0; k < want && at < plan.n; k++) {
+      b.write(row(at++));
+    }
+    return b.toString();
+  }
+
+  @override
+  void close() {
+    log.closes++;
+    if (plan.failClose) throw const _Said('close refused');
+  }
 }
 
 /// A [PackSource] over bytes that counts its reads; [size] may claim more than it holds.

@@ -595,6 +595,7 @@ export class Config {
     this._x = x;
     this._id = id;
     this._expanders = new Map();
+    this._generators = new Map();
     this._resolvers = new Map();
     this._fontPacks = new Map();
     this._provider = null;
@@ -625,6 +626,7 @@ export class Config {
     if (id < 0) throw kinded("nome: no such config", "config");
     const c = new Config(this._nome, this._x, id);
     for (const [k, v] of this._expanders) c._expanders.set(k, v);
+    for (const [k, v] of this._generators) c._generators.set(k, v);
     for (const [k, v] of this._resolvers) c._resolvers.set(k, v);
     for (const [k, v] of this._fontPacks) c._fontPacks.set(k, v);
     c._provider = this._provider;
@@ -649,6 +651,28 @@ export class Config {
     this._nome._free(np, nn);
     this._nome._free(tp, tn);
     this._expanders.set(tag, f);
+    this._generators.delete(tag);
+    return this;
+  }
+
+  // A GENERATOR for a tag (BG3b, SPEC §2.0.5): a data-driven expander.
+  // `open(ctx)` (may be async) answers `{ head, tail, state?, rows }`: the
+  // markup before and after the rows in the element's shadow root, and the
+  // rows -- an iterator or async iterator (a generator function's result, a
+  // database cursor's `for await` source) whose `next(want)` answers a chunk
+  // of complete rows as `{ value }` and `{ done: true }` at the end; `want` is
+  // a hint, about one and a half pages of rows. Its `close()`, or else its
+  // `return()`, is called exactly once, after the end, an error or a refusal
+  // alike. An error from `open`, `next` or close fails the render with
+  // `generator-failed` (kind refused) naming the tag and the place, the error
+  // as its `cause`. Chunks are read once a render (memoised: the render a
+  // `Packs` answer runs again replays them) unless `{ replayable: true }`.
+  // `{ token }` is the version token, as an expander's.
+  generator(tag, open, options = {}) {
+    if (typeof open !== "function") throw kinded("nome: a generator needs an open function", "config", "", TypeError);
+    this.expander(tag, null, options.token);
+    this._expanders.delete(tag);
+    this._generators.set(tag, { open, replayable: !!options.replayable });
     return this;
   }
 
@@ -844,6 +868,7 @@ export class Config {
     if (id < 0) throw kinded("nome: no such config", "config");
     const e = new Engine(this._nome, this._x, id);
     for (const [tag, f] of this._expanders) e._expanders.set(tag, f);
+    for (const [tag, g] of this._generators) e._generators.set(tag, g);
     for (const [scheme, f] of this._resolvers) e._resolvers.set(scheme, f);
     for (const [id, pack] of this._fontPacks) e._fontPacks.set(id, pack);
     e._provider = this._provider;
@@ -859,6 +884,7 @@ export class Engine {
     this._x = x;
     this._id = id;
     this._expanders = new Map();
+    this._generators = new Map();
     this._resolvers = new Map();
     this._fontPacks = new Map();
     this._provider = null;
@@ -882,13 +908,18 @@ export class Engine {
     this._nome._guardCall(()=>this._x.nome_stage_check(this._id,elapsed));
   }
 
-  async expand(source) {
-    if (this._expanders.size === 0) return this.expandSync(source);
+  async expand(source) { return this._expandWith(source, null); }
+
+  // `expand` with a render's generator memo (BG3b): the render a `Packs`
+  // answer runs again shares it, so a memoised generator is read once.
+  async _expandWith(source, memo) {
+    if (this._expanders.size === 0 && this._generators.size === 0) return this.expandSync(source);
     const started=performance.now();
     const [p, n] = this._nome._send(source);
     const h = this._nome._guardCall(() => this._x.nome_parse(this._id, p, n));
     this._nome._free(p, n);
-    return this._fixpoint(h, started);
+    if (memo) memo.at = 0;
+    return this._fixpoint(h, started, memo);
   }
 
   // nome's XHTML compiler (D1468) for THIS engine (D1534; the native SDKs'
@@ -921,7 +952,7 @@ export class Engine {
     return this._fixpoint(h, started);
   }
 
-  async _fixpoint(h, started) {
+  async _fixpoint(h, started, memo = null) {
     if (h < 0) throw kinded("nome: the engine refused the document", "internal");
     const doc = new Document(this._nome, this._x, h);
     const dr = this._x.nome_driver(this._id, h);
@@ -941,17 +972,22 @@ export class Engine {
           throw kinded("expansion-cycle: the expansion does not terminate", "refused", "expansion-cycle");
         }
         if (el < 0) break;
-        await this._step(doc, dr, el);
+        await this._step(doc, dr, el, memo);
       }
     } finally {
-      this._x.nome_driver_drop(dr);
-      // EVERY ACQUISITION RELEASED WHEN THE RUN ENDS, INCLUDING WHEN IT ENDS IN AN
-      // ERROR -- SPEC §2.0.2. In a `finally` for exactly that reason: an expander
-      // that throws, a cycle that is refused, anything at all, and the provider
-      // still gets its things back. The module decides the ORDER (newest first) and
-      // this runs the embedder's code for each.
-      this._x.nome_release_all(h);
-      this._giveBack();
+      // A TRAPPED MODULE IS NOT CALLED AGAIN (D1706): its tables may still be
+      // borrowed by the call that trapped, so a cleanup call would trap anew and
+      // throw over the named error (a generator's `generated-bytes` breach).
+      if (!this._nome.dead) {
+        this._x.nome_driver_drop(dr);
+        // EVERY ACQUISITION RELEASED WHEN THE RUN ENDS, INCLUDING WHEN IT ENDS IN AN
+        // ERROR -- SPEC §2.0.2. In a `finally` for exactly that reason: an expander
+        // that throws, a cycle that is refused, anything at all, and the provider
+        // still gets its things back. The module decides the ORDER (newest first) and
+        // this runs the embedder's code for each.
+        this._x.nome_release_all(h);
+        this._giveBack();
+      }
     }
     this._nome._guardCall(() => this._x.nome_settle(this._id, h));
     this._checkStage(started);
@@ -991,8 +1027,10 @@ export class Engine {
   // SPEC §8's stage 2: the positions a `<link>` or an `@import` reserved, filled.
   // AWAITED, in rounds -- see `resolveRounds`. Answers how many were filled, which
   // is the same number the four blocking hosts' `Resolve` answers.
-  async render(source, medium) {
-    const doc = await this.expand(source);
+  async render(source, medium) { return this._render(source, medium, { takes: [], at: 0 }); }
+
+  async _render(source, medium, memo) {
+    const doc = await this._expandWith(source, memo);
     try {
       await this.resolve(doc);
       const m = this._x.nome_medium(medium.inline, medium.firstRoom,
@@ -1023,7 +1061,7 @@ export class Engine {
           const next = this._packs ? await this._packs._answer(this, projection) : null;
           if (next) {
             const again = next.build();
-            const out = await again.render(source, medium);
+            const out = await again._render(source, medium, memo);
             this.missingHyphenation = again.missingHyphenation;
             this.missingSegmentation = again.missingSegmentation;
             this.princeCompat = again.princeCompat;
@@ -1090,7 +1128,9 @@ export class Engine {
   // or forget to count. The Go half factored this out for the same reason (D190) and
   // the reason is the same here: two copies of "run an expander" is two chances to
   // disagree about what running one means.
-  async _step(doc, dr, el) {
+  async _step(doc, dr, el, memo = null) {
+    const g = this._generators.get(doc.tagName(el));
+    if (g) return this._generate(doc, dr, el, g, memo);
     const f = this._expanders.get(doc.tagName(el));
     // AN UNREGISTERED TAG IS NOT PENDING, so this is unreachable -- and an empty
     // answer rather than a throw keeps it that way if it ever is.
@@ -1110,6 +1150,69 @@ export class Engine {
                                 parts[1][0], parts[1][1],
                                 parts[2][0], parts[2][1]));
     for (const [q, m] of parts) this._nome._free(q, m);
+  }
+
+  // A GENERATOR ELEMENT RUN (BG3b, SPEC §2.0.5): open (or the render's memo),
+  // every chunk handed to the module in order -- which charges it and answers
+  // the next `want` -- the source closed once on every path, the answer
+  // applied. The JS form drains at expansion, as every host does today; the
+  // module holds the rows, not this side. `memo` is the render's, else none.
+  async _generate(doc, dr, el, g, memo) {
+    const tag = doc.tagName(el), h = doc._h;
+    const at = memo ? memo.at++ : -1;
+    const keep = memo !== null && !g.replayable;
+    const kept = keep ? memo.takes[at] : undefined;
+    const failed = (where, e) => {
+      const why = e instanceof Error ? e.message : String(e);
+      const [p, n] = this._nome._send(why);
+      let message;
+      try { message = this._nome._said(this._x.nome_gen_failed(h, el, where, p, n)); } finally { this._nome._free(p, n); }
+      const err = kinded(message, "refused", "generator-failed");
+      err.cause = e;
+      return err;
+    };
+    let frame, rows = null, take = null;
+    if (kept && kept.tag === tag && kept.done) {
+      frame = kept.frame;
+    } else {
+      let got;
+      try { got = await g.open(new ExpandContext(this, doc, dr, el)); } catch (e) { throw failed(-1, e); }
+      frame = { head: String(got?.head ?? ""), tail: String(got?.tail ?? ""), state: String(got?.state ?? "") };
+      rows = got?.rows ?? null;
+      if (!rows || typeof rows.next !== "function") throw failed(-1, new TypeError("open answered no rows (an iterator)"));
+      if (keep) { take = { tag, frame, chunks: [], done: false }; memo.takes[at] = take; }
+    }
+    const close = () => {
+      const c = typeof rows.close === "function" ? rows.close : rows.return;
+      return typeof c === "function" ? c.call(rows) : undefined;
+    };
+    const send = (f, ...texts) => {
+      const parts = texts.map((t) => this._nome._send(t));
+      try { return this._nome._guardCall(() => f(...parts.flat())); }
+      finally { if (!this._nome.dead) for (const [q, m] of parts) this._nome._free(q, m); }
+    };
+    try {
+      let want = send((...a) => this._x.nome_gen_open(this._id, h, el, ...a), frame.head, frame.tail, frame.state);
+      if (rows === null) {
+        for (const c of kept.chunks) want = send((...a) => this._x.nome_gen_chunk(this._id, h, el, ...a), c);
+      } else {
+        for (let k = 0; ; k++) {
+          let r;
+          try { r = await rows.next(want); } catch (e) { throw failed(k, e); }
+          if (!r || r.done) break;
+          const c = String(r.value ?? "");
+          if (take) take.chunks.push(c);
+          want = send((...a) => this._x.nome_gen_chunk(this._id, h, el, ...a), c);
+        }
+        if (take) take.done = true;
+      }
+    } catch (e) {
+      // CLOSE ALWAYS RUNS; its own error is dropped while another is in flight.
+      if (rows) { try { await close(); } catch { /* dropped */ } }
+      throw e;
+    }
+    if (rows) { try { await close(); } catch (e) { throw failed(-2, e); } }
+    this._nome._guardCall(() => this._x.nome_gen_apply(dr, h, el));
   }
 
   // The one-call path, for an engine with no expanders: the whole of stage 0 and

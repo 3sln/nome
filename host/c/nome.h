@@ -309,6 +309,71 @@ void nome_config_expander(nome_config *cfg, const char *tag, int32_t tag_len,
                           nome_expander_fn f, void *user,
                           const char *token, int32_t token_len);
 
+/* --- generators (BG3b, SPEC §2.0.5) ----------------------------------------
+ *
+ * A GENERATOR is a data-driven expander: `open` is called with the element's
+ * context and answers its FRAME -- the `head` and `tail` of the element's
+ * shadow root, e.g. `<style>…</style><table><tbody>` and `</tbody></table>`,
+ * and the state recorded in its annotation -- and a row source `*rows` (any
+ * pointer of yours); `next` is then pulled for CHUNKS of complete rows until it
+ * says they have ended, and `close` is called EXACTLY ONCE for every source
+ * `open` answered: after the end, after an error, after a refusal alike. The
+ * element's shadow root is `head + chunks + tail`, so the PDF is byte for byte
+ * the same rows written as a declarative shadow root.
+ *
+ * STATUS CODES, because a C callback cannot raise: `open` answers 0 (or -1),
+ * `next` NOME_GEN_CHUNK with `*chunk`/`*chunk_len` set, NOME_GEN_END, or
+ * NOME_GEN_ERROR, `close` 0 (or -1). Before answering -1 a callback says why
+ * with `nome_gen_fail` (in `open`, `nome_ctx_fail` works too, and fails the
+ * open even when it answers 0 -- the source it answered is then closed, its
+ * error dropped, so nothing it allocated is lost); the render then fails with
+ * `generator-failed: the generator for <TAG> failed at chunk N: WHY` (or
+ * `opening`, `closing`), kind `refused`. `want` is a hint: about one and a half
+ * pages of rows.
+ *
+ * MEMORY, as an expander's answer: the frame's strings and a chunk are read
+ * right after the callback returns and copied before nome calls anything of
+ * yours again, so keep them in storage the row source owns (not the callback's
+ * stack) and reuse it at the next call. By default each chunk is read once a
+ * render (memoised: the render a pack request runs again replays it);
+ * `replayable` non-zero opens the source again for every pass instead. Every
+ * byte counts against the `generated-bytes` limit and every chunk against the
+ * `work` gas (docs/limits.md). */
+typedef struct {
+    const char *head;
+    int32_t head_len;
+    const char *tail;
+    int32_t tail_len;
+    const char *state;
+    int32_t state_len;
+} nome_frame;
+
+enum nome_gen_status {
+    NOME_GEN_ERROR = -1,
+    NOME_GEN_END = 0,
+    NOME_GEN_CHUNK = 1
+};
+
+typedef int32_t (*nome_gen_open_fn)(nome_context *ctx, nome_frame *frame,
+                                    void **rows, void *user);
+typedef int32_t (*nome_gen_next_fn)(void *rows, int32_t want,
+                                    const char **chunk, int32_t *chunk_len,
+                                    void *user);
+typedef int32_t (*nome_gen_close_fn)(void *rows, void *user);
+
+/* Registers a generator for a tag; `close` may be NULL (nothing to close).
+ * `token` NULL is no token, as for `nome_config_expander`. Answers 0, or -1
+ * (`nome_last_error`) for a NULL config, `open` or `next`. */
+int32_t nome_config_generator(nome_config *cfg, const char *tag, int32_t tag_len,
+                              nome_gen_open_fn open, nome_gen_next_fn next,
+                              nome_gen_close_fn close, void *user,
+                              const char *token, int32_t token_len,
+                              int32_t replayable);
+
+/* A generator callback's words for the -1 it is about to answer: the cause in
+ * the render's `generator-failed` sentence. */
+void nome_gen_fail(const char *why, int32_t len);
+
 /* A resolver for a scheme (SPEC §5.3). Answers the bytes, or NULL with
  * `*out_len` 0 for "there is nothing there" -- which is FINAL. `url` is borrowed
  * for the call and is NOT NUL-terminated (`url_len` is). The returned bytes are

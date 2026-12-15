@@ -155,6 +155,37 @@ The document input is a built DOM; `Expand(html)` is the HTML compiler and `Expa
 
 The package's version is `version` (`import {version} from "@3sln/nome"`; version.edn's, as the package was packed; D1536).
 
+## Generators
+
+`config.generator(tag, open, { token, replayable })` registers a **generator**
+(BG3b, D1706; [SPEC 2.0.5](../../SPEC.md#205-generators-data-driven-expanders-bg3a-d1698)): `open(ctx)`, which may be `async`, answers
+`{ head, tail, state, rows }` -- the markup around the rows in the element's
+shadow root, and the rows as an **iterator or async iterator** whose
+`next(want)` answers `{ value: chunk }` and `{ done: true }` at the end (a
+generator function's `yield` receives `want` from the second chunk on).
+`rows.close()`, else `rows.return()`, runs exactly once on every path. An error
+from `open`, `next` or close rejects the render with `generator-failed` (kind
+`refused`, `code` `generator-failed`) naming the tag and the place, the error
+as its `cause`. The rows are handed to the module a chunk at a time, which
+charges each against `generated-bytes` and `work` (a breach traps the module, as
+every limit does); the PDF is the same rows written as a declarative shadow
+root, byte for byte (`bb wasm`). Chunks are memoised a render unless
+`replayable`.
+
+```js unverified: a sketch; bb wasm runs test/wasm/generators.mjs (sync and async iterators, D1706)
+config.generator("x-ledger", async (ctx) => ({
+  head: HEAD, tail: "</tbody></table>",
+  rows: (async function* () {
+    for await (const page of db.query(sql, { year: ctx.attr("year") })) yield page.map(rowHtml).join("");
+  })(),
+}), { token: "ledger@1" });
+```
+
+Today every host drains a generator's rows at expansion. The JS form keeps a
+cursor-shaped contract for the lazy, windowed render (BG2b-4): the host will
+prefetch a window of rows before a page is laid out and lay the page out again
+when a window runs dry (ROADMAP BG3b).
+
 ## Lazy expansion
 
 After the resolve phase, `engine.lazyEligibility(doc)` (a string) says which shadow hosts this engine expanded could be laid out lazily, as layout reaches them (BG2, ROADMAP): a line per host in the order it was expanded, its tag name, its node number and `lazy`, or `eager` and the first reason it is not (`x-ledger 12 eager intrinsic-ancestor`), and "" when the engine expanded none. The rule and the eight reasons are [SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642). Every render is still eager; the report says what a later release will do.

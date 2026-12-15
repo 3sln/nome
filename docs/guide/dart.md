@@ -92,9 +92,41 @@ void main() {
 - `Nome.version` is the loaded library's version.
 
 Rendering is synchronous and holds the calling isolate; run it with `Isolate.run`
-to keep a Flutter UI responsive. The package covers the C API's basics; expanders,
-custom resolvers and DOM input are the C API's
-([C](c.md)) and not yet bound.
+to keep a Flutter UI responsive. The package covers the C API's basics, expanders
+and generators (below); `ctx.expand`, the provider, custom resolvers and DOM input
+are the C API's ([C](c.md)) and not yet bound.
+
+## Expanders and generators
+
+`NomeConfig(expanders: {'x-card': (ctx) => ExpanderAnswer(shadow: ...)})`
+registers expanders (D1706): each is called synchronously during `render` with
+an `ExpandContext` (`element`, `tagName`, `attr(name)`, `live`) and answers an
+`ExpanderAnswer` (`shadow`, `children`, `state`; an empty part is declined).
+`NomeConfig(generators: {'x-ledger': Generator(open, token: 'ledger@1')})`
+registers **generators** (BG3b; [SPEC 2.0.5](../../SPEC.md#205-generators-data-driven-expanders-bg3a-d1698)): `open(ctx)` answers a
+`GeneratorFrame(head:, tail:, state:, rows:)`, `rows` a `GeneratorRows` whose
+`next(want)` answers a chunk of complete rows or null at the end and whose
+`close()` runs exactly once on every path. An exception from an expander or a
+generator's `open`, `next` or `close` fails the render with a `NomeException`
+(`generator-failed`, kind `refused`, for a generator) whose `cause` is what was
+thrown. The PDF is the same rows written as a declarative shadow root, byte for
+byte (`bb dart`).
+
+```dart unverified: a sketch; bb dart's tests (host/dart/nome/test/nome_test.dart, D1706) run this shape
+class Ledger implements GeneratorRows {
+  Ledger(this.cursor);
+  final Cursor cursor;
+  @override
+  String? next(int want) => cursor.atEnd ? null : cursor.take(want).map(rowHtml).join();
+  @override
+  void close() => cursor.release();
+}
+
+final nome = Nome(NomeConfig(generators: {
+  'x-ledger': Generator((ctx) => GeneratorFrame(head: head, tail: '</tbody></table>', rows: Ledger(db.query(ctx.attr('year')))),
+      token: 'ledger@1'),
+}));
+```
 
 ## Writing to a stream
 

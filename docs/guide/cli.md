@@ -159,9 +159,157 @@ under the name `OUTPUT.part` beside it until the render succeeds, then renamed;
 a render that fails leaves neither. Page PNGs and SVGs are written whole, a
 file a page.
 
+## Generators: rows from a file, standard input or a program
+
+`--generator TAG=SOURCE` makes the custom element `<TAG>`'s shadow root from
+rows (BG3b, D1706; [SPEC 2.0.5](../../SPEC.md#205-generators-data-driven-expanders-bg3a-d1698)):
+the frame's head, a row per record, the frame's tail. The PDF is byte for byte
+the same document with those rows written as a declarative shadow root. It may
+repeat, one per tag. SOURCE is one of:
+
+| SOURCE | Rows from |
+| --- | --- |
+| `file:PATH` | a file |
+| `-` or `stdin:` | standard input |
+| `exec:["PROGRAM","ARG",...]` | a program's standard output: a JSON array of strings, the argv, run with **no shell** (so an SQL statement with commas and quotes is one argument); `exec:PROGRAM` for a program with no arguments |
+
+Three options modify the `--generator` before them:
+
+- `--rows-format csv|jsonl|arrow`: CSV (RFC 4180: the first record is the
+  header; quoted fields may hold commas, quotes as `""` and line breaks; CRLF
+  or LF; a UTF-8 BOM is skipped; a short record's missing fields are empty),
+  JSON lines (one object a line; the first object's member names are the
+  columns; a string is itself, a number as written, `true`/`false`, `null`
+  empty, an array or object its compact JSON) or an Arrow IPC stream or file
+  (flat columns, plain or dictionary-encoded, uncompressed: integers and
+  decimals exactly, floats shortest round-trip, dates and times ISO 8601 with
+  a zoned timestamp as a UTC instant ending `Z`, booleans `true`/`false`,
+  binary as hex, null empty). The default is the file's extension (`.csv`,
+  `.jsonl`/`.ndjson`, `.arrow`/`.arrows`/`.ipc`/`.feather`), else CSV.
+- `--row-template FILE`: one row's markup with `{column}` placeholders, each
+  replaced by that column's value HTML-escaped (`&`, `<`, `>`, `"`, `'`);
+  `{{` and `}}` are literal braces. A placeholder the source has no column for
+  fails the render, naming the columns. The default is
+  `<tr part="row"><td>{first}</td>...</tr>`, a cell a column.
+- `--frame FILE`: the head and the tail, split at a `<!--rows-->` marker. The
+  default is `<table part="table"><thead><tr part="header"><th>column</th>...</tr></thead><tbody>`
+  and `</tbody></table>`. The rows live in the shadow root, so the outer sheet
+  does not reach them: put a `<style>` in the frame, or style the default
+  table's parts (`x-ledger::part(row) { ... }`).
+
+Rows are read a chunk at a time (about one and a half pages of rows), every
+byte counted against the `generated-bytes` limit and every chunk against
+`work` ([limits](../limits.md)). A file is read again for each pass of a
+render; standard input and a program's output are read once, their rows kept
+for the second pass a [language resource](#language-resources) request takes.
+A program that exits non-zero fails the render with
+`generator-failed: the generator for <TAG> failed at chunk N: PROGRAM exited with status S: STDERR`
+(its stderr's last 2 KiB); one that cannot be started fails `opening`; a
+malformed record names its line. Nothing is written when a render fails.
+
+### Recipes
+
+sqlite3 (`-header` writes the column names the template uses):
+
+```sh unverified: bb cli runs this recipe's shape against sqlite3 (kin/scripts/cli, D1706)
+nome report.html -o report.pdf \
+  --generator 'x-ledger=exec:["sqlite3","-csv","-header","ledger.db","select code, name, printf(''%.2f'', fy) as fy from ledger order by code"]'
+```
+
+DuckDB, CSV to standard output (`/dev/stdout`; DuckDB writes decimals and dates as text already):
+
+```sh unverified: needs the duckdb command; D1706 checked DuckDB 2.0.1's CSV and Arrow output against the readers, not this command line
+nome report.html -o report.pdf \
+  --generator 'x-ledger=exec:["duckdb","-c","COPY (SELECT code, name, fy FROM read_csv(''ledger.csv'') ORDER BY code) TO ''/dev/stdout'' (FORMAT csv, HEADER)"]'
+```
+
+DuckDB reading Parquet on S3 (the `httpfs` extension and your S3 credentials,
+e.g. `CREATE SECRET (TYPE s3, PROVIDER credential_chain)`), keeping types as
+Arrow: DuckDB's own `COPY` has no Arrow format, so a few lines of Python
+(`duckdb` and `pyarrow`) write the IPC stream, or the `nanoarrow` community
+extension's `COPY ... TO '/dev/stdout' (FORMAT arrows)` does:
+
+```sh unverified: needs duckdb, pyarrow and S3 access; D1706 rendered this Python's IPC stream (decimal, date, timestamp, null and bool columns) byte for byte as its DSD
+cat > rows.py <<'EOF'
+import sys, duckdb, pyarrow as pa
+duckdb.sql("INSTALL httpfs; LOAD httpfs; CREATE SECRET (TYPE s3, PROVIDER credential_chain)")
+t = duckdb.sql("SELECT code, name, fy FROM read_parquet('s3://my-bucket/ledger/*.parquet') ORDER BY code").to_arrow_table()
+with pa.ipc.new_stream(sys.stdout.buffer, t.schema) as w:
+    w.write_table(t)
+EOF
+nome report.html -o report.pdf --generator 'x-ledger=exec:["python3","rows.py"]' --rows-format arrow
+```
+
+PostgreSQL (`psql --csv` writes a header row):
+
+```sh unverified: needs psql and a database
+nome report.html -o report.pdf \
+  --generator 'x-ledger=exec:["psql","--csv","-d","ledger","-c","select code, name, to_char(fy, ''FM999999990.00'') as fy from ledger order by code"]'
+```
+
+A file of JSON lines, and rows piped in: `--generator x-ledger=file:rows.jsonl`,
+`some-command | nome report.html -o report.pdf --generator x-ledger=-`.
+
+### The financial report from a CSV file
+
+Two thousand ledger rows (41 pages): the CSV, made here with sqlite3 so the
+example is self-contained (any CSV with these columns will do),
+
+```sh unverified: bb cli runs this block (financial-report, kin/scripts/cli, D1706)
+sqlite3 -csv -header :memory: "with recursive n(i) as (select 0 union all select i + 1 from n where i < 1999)
+  select printf('%04d', 1000 + i) as code, 'Account ' || i as name,
+         printf('%.2f', i * 12.34) as q1, printf('%.2f', -i * 0.77) as q2,
+         printf('%.2f', i * 5.01) as q3, printf('%.2f', i * 0.09) as q4,
+         printf('%.2f', i * 12.34 - i * 0.77 + i * 5.01 + i * 0.09) as fy from n" > ledger.csv
+```
+
+the document, `report.html`,
+
+```html unverified: bb cli runs this block (financial-report, kin/scripts/cli, D1706)
+<!doctype html>
+<html lang="en">
+<head>
+  <title>Annual report</title>
+  <style>@page { size: A4; margin: 15mm; @bottom-center { content: "Page " counter(page) " of " counter(pages) } }</style>
+</head>
+<body>
+  <h1>Annual report 2026</h1>
+  <x-ledger></x-ledger>
+</body>
+</html>
+```
+
+the frame, `frame.html` (its sheet styles the rows, which live in the shadow root),
+
+```html unverified: bb cli runs this block (financial-report, kin/scripts/cli, D1706)
+<style>
+  table { border-collapse: collapse; width: 100% }
+  th, td { padding: 1px 4px } td.n { text-align: right }
+  tr:nth-child(even) td { background: #f4f4f4 }
+</style>
+<table><thead><tr><th>Code</th><th>Account</th><th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th><th>FY</th></tr></thead><tbody>
+<!--rows-->
+</tbody></table>
+```
+
+a row, `row.html`,
+
+```html unverified: bb cli runs this block (financial-report, kin/scripts/cli, D1706)
+<tr><td>{code}</td><td>{name}</td><td class="n">{q1}</td><td class="n">{q2}</td><td class="n">{q3}</td><td class="n">{q4}</td><td class="n">{fy}</td></tr>
+```
+
+and the command:
+
+```sh unverified: bb cli runs this block (financial-report, kin/scripts/cli, D1706)
+nome report.html -o report.pdf --generator x-ledger=file:ledger.csv --row-template row.html --frame frame.html
+```
+
+The thead repeats on every page; the PDF is the same as `report.html` with
+the 2,000 rows written into `<x-ledger><template shadowrootmode="open">`.
+
 ## Lazy expansion
 
-`--lazy-report` writes a line per shadow host the render expanded to standard error, `nome: lazy-expansion: <tag> <node> lazy` or `... eager <reason>` ([SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642)). The command registers no expanders yet (BG3b), so today it reports nothing.
+`--lazy-report` writes a line per shadow host the render expanded to standard error, `nome: lazy-expansion: <tag> <node> lazy` or `... eager <reason>` ([SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642)), a `--generator` element among them.
 
 ## Supported API
 

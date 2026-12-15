@@ -518,6 +518,7 @@ const VARS: &[&str] = &[
     "config-hyphenation", "config-segmentation", "config-pack", "config-fixed-entropy", "config-threads",
     "config-packs", "config-pack-log", "config-pack-status",
     "driver", "driver-next", "driver-apply", "driver-drop",
+    "config-generator", "generator-open", "generator-chunk", "generator-apply", "generator-failed",
     "driver-force", "driver-pending", "driver-has-expander", "driver-path",
     "is-custom", "live", "resource",
     "deferred", "wanted", "supply", "supply-absent",
@@ -941,6 +942,74 @@ fn invoke(var: &str, a: &[Json]) -> Json {
                 })
             });
             Json::Null
+        }
+        // GENERATORS (BG3b, SPEC §2.0.5), for a client that owns the loop: the
+        // client's row source answers, the pod assembles and charges. The tag is
+        // registered as an expander's is (the registry, the token, `driver-next`
+        // pending it). When `driver-next` names a generator's element, the client
+        // opens its source and calls `generator-open` with the frame (answering
+        // `want`, the rows nome would like next), `generator-chunk` with each
+        // chunk (answering the next `want`; a `generated-bytes` or `work` breach
+        // is the call's error), closes its source and calls `generator-apply`;
+        // when its source fails it closes it and calls `generator-failed`, whose
+        // error is the `generator-failed` refusal in kin's words. Close is the
+        // client's, on every path (`finally`).
+        "config-generator" => {
+            let (cfg, tag) = (arg(0).i32(), arg(1).text());
+            let tok = match arg(2) {
+                Json::Str(s) => Some(s.clone()),
+                _ => None,
+            };
+            fn answers_nothing(_: &mut nome_api::Context) -> nome_api::Answer {
+                nome_api::Answer::default()
+            }
+            CONFIGS.with(|c| {
+                if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
+                    k.expander(&tag, answers_nothing, tok.as_deref());
+                }
+            });
+            Json::Null
+        }
+        // (generator-open engine doc el head tail state) and (generator-chunk
+        // engine doc el chunk): charged under the engine's limits.
+        "generator-open" => {
+            let (eng, h, el) = (arg(0).i32(), arg(1).i32(), arg(2).i32());
+            let (head, tail, state) = (arg(3).text(), arg(4).text(), arg(5).text());
+            Json::Num(ENGINES.with(|es| match es.borrow().get(eng as usize) {
+                Some(e) => with_doc(h, -1, |d| d.generator_open(e, el, &head, &tail, &state) as i64),
+                None => -1,
+            }) as f64)
+        }
+        "generator-chunk" => {
+            let (eng, h, el, chunk) = (arg(0).i32(), arg(1).i32(), arg(2).i32(), arg(3).text());
+            Json::Num(ENGINES.with(|es| match es.borrow().get(eng as usize) {
+                Some(e) => with_doc(h, -1, |d| d.generator_chunk(e, el, &chunk)),
+                None => -1,
+            }) as f64)
+        }
+        "generator-apply" => {
+            let (dr, h, el) = (arg(0).i32(), arg(1).i32(), arg(2).i32());
+            with_driver(dr, (), |x| {
+                with_doc(h, (), |d| {
+                    let (sh, st) = d.generator_answer(el).unwrap_or_default();
+                    let (sh, st) = if d.live(el) == 1 { (sh, st) } else { (String::new(), String::new()) };
+                    x.apply(d, el, sh.as_bytes(), b"", st.as_bytes())
+                })
+            });
+            Json::Null
+        }
+        // (generator-failed doc el at cause): `at` a chunk index, or "opening" /
+        // "closing"; never answers -- its error is the refusal.
+        "generator-failed" => {
+            let (h, el) = (arg(0).i32(), arg(1).i32());
+            let at = match arg(2) {
+                Json::Str(s) if s == "opening" => crate::nome::bulkgen::gr_at_open(),
+                Json::Str(s) if s == "closing" => crate::nome::bulkgen::gr_at_close(),
+                v => v.i32(),
+            };
+            let cause = arg(3).text();
+            let tag = with_doc(h, String::new(), |d| { d.generator_drop(el); d.tag_name(el) });
+            std::panic::panic_any(nome_api::generator_failed(&tag, at, &cause))
         }
         // `ctx.expand`'s ONE STEP, for a client that owns the loop: which element to
         // run now in order to satisfy a request for another. OUTERMOST FIRST (SPEC
