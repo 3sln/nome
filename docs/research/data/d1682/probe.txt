@@ -1,0 +1,3 @@
+D1682 probe (Go, scalegen floats --n 1000, base f9ec41356): bl-pend-clear reads
+summary unknown 10593, clear 317 (summary written 2183 times: 89 clear, 2094 unknown because a box of the page rows held fr-deferred, 0 because an off-path resume point)
+at 8000 floats: unknown 85812, clear 1336

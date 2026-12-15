@@ -882,3 +882,44 @@ refit walk asks `pa-context` of every ancestor up to the body, which scans
 the body's children for an inline one (0.6 s); `tc-record`'s copies
 (0.6 s); `ex-rec-take`'s strips (1.0 s). The first two are the layout's
 page walk ST37 named; they are left as ST38.
+
+## 12. ST38: the page walk reads the live children (D1682)
+
+**What grew.** D1629's path summary lets a resumed page skip the pending
+walk (`bl-layout-body`, every child before the resume point) and
+`rd-deepest`'s scan (every child after it) only when nothing beside the
+resume path is live. A float document's pages almost never are clear: a
+float that does not fit is deferred (`fr-deferred`) to the next page, so on
+1,000 floats 10,593 of 10,910 summary reads were "unknown" and both walks read
+the body's children again (Go probe, data/d1682/probe.txt). And the refit walk's
+`pa-context` of the body, one a refit, read every child too.
+
+**The fix.** (1) Past the summary cell the page loop (`rd-pend-summary`)
+writes a LIVE LIST: every box of the page's rows whose cell is `fr-deferred`
+or a resume point (the only cells either walk acts on), up to
+`bl-pend-slots` (64), none listed by two parents; and, once an arena
+(`bl-pend-open`), each box's parent and slot among that parent's children.
+`rd-tokens-in` sets the list's count to -1 with the tag, and an overlay over a
+box's cell hides it, as D1629's summary. The pending walk visits only the
+listed children of the box before its resume point, in slot order
+(`bl-pend-hits`); `rd-deepest` descends to the listed child with the highest
+slot that spans. (2) `tp-refit-in` keeps each box's `pa-context` answer in an
+arena the page-local fit holds across its refits (`tp-context-kept`). Under
+the BG oracle the walk's children, the deepest box and every kept context are
+checked against the full scans; an oracle Go build rendered all 1,526 tracked
+test inputs and floats 100-2,000 with no panic (data/d1682/oracle-sweep.txt).
+
+**Numbers** (Go render CLI, instructions, base and D1682 interleaved,
+data/d1682/scale-after.txt):
+
+| | 1k/500 | 2k/1k | 4k/2k | 8k/4k | at 8,000 |
+| --- | --- | --- | --- | --- | --- |
+| D1677 | 1.06 | 1.14 | 1.25 | 1.41 | 247 G, 17.8 s |
+| D1682 | 1.00 | 1.00 | 1.03 | 1.06 | 137 G, 10.7 s |
+
+The generated flat book (a page a chapter, a running head and a chapter
+string; D1618/D1629's shape) stays linear, 0.97/0.99/1.00 from 250 to 2,000
+chapters, the same instructions either way. What is left beyond linear at
+8,000 floats (pprof against 2,000 x 4): the shape strips (`rd-strips-memo`,
+`ex-rec-take`, 0.55 s) and the intrinsic fold's `pa-context` of the body
+(`in-fill-pre`, 0.37 s), 1.3 s of 7.9 in all.

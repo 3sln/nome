@@ -6401,7 +6401,29 @@ func tpRefitUnwrite(boxes *port.Cells, kids *port.Cells, changes *port.Cells, wa
 	return 0
 }
 
-func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, faces [][]byte, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, pd *port.Cells, wc *port.Cells, root int32, kept *port.Cells, lmpost *port.Cells, lbpost *port.Cells, rtexts *port.Cells, changes *port.Cells, only *port.Cells, widths *port.Cells, ubidi *port.Cells, up *port.Cells, bparents *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, touched *port.Cells, mark *port.Cells, bix *port.Cells, blist *port.Cells, ixready int32) int32 {
+func TpContextKept(boxes *port.Cells, kids *port.Cells, facts *port.Cells, ctxs *port.Cells, b int32) int32 {
+	var n int32 = boxtree.BxCount(boxes)
+	if (b < 0) || (b >= n) {
+		return para.PaContext(boxes, kids, facts, b)
+	}
+	if port.CellsLen(ctxs) != n {
+		port.CellsDrop(ctxs, 0)
+		port.CellsFill(ctxs, n, -1)
+	}
+	var v int32 = port.CellsAt(ctxs, b)
+	if v < 0 {
+		v = para.PaContext(boxes, kids, facts, b)
+		port.CellsSet(ctxs, b, v)
+	}
+	if running.RnBgOracle() == 1 {
+		if v != para.PaContext(boxes, kids, facts, b) {
+			panic("D1682 oracle: a kept paragraph context differs")
+		}
+	}
+	return v
+}
+
+func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, faces [][]byte, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, pd *port.Cells, wc *port.Cells, root int32, kept *port.Cells, lmpost *port.Cells, lbpost *port.Cells, rtexts *port.Cells, changes *port.Cells, only *port.Cells, widths *port.Cells, ubidi *port.Cells, up *port.Cells, bparents *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, touched *port.Cells, mark *port.Cells, bix *port.Cells, blist *port.Cells, ixready int32, ctxs *port.Cells) int32 {
 	onlyV := only.V
 	// `tp-refit` with its per-box rows in arenas a caller keeps across
 	// calls (BA10c', D1471): the kept rows are taken only into empty
@@ -6497,7 +6519,7 @@ func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		if int32(len(onlyV)) > 0 {
 			b = port.CellsAt(order, step)
 		}
-		if para.PaContext(boxes, kids, facts, b) == 1 {
+		if TpContextKept(boxes, kids, facts, ctxs, b) == 1 {
 			if (TcAt(tc, b, TcValid()) == 1) && (port.CellsAt(tdirty, b) == 0) && (TcBandsSame(tc, tdata, b, bands, bix, blist) == 1) && (TcAt(tc, b, TcRectsOn()) == rmode) {
 				tcBump(tstat, TcStatReplayed(), 1)
 				measured += TcAt(tc, b, TcResult())
@@ -6526,7 +6548,7 @@ func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 }
 
 func TpRefit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, faces [][]byte, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, pd *port.Cells, wc *port.Cells, root int32, kept *port.Cells, lmpost *port.Cells, lbpost *port.Cells, rtexts *port.Cells, changes *port.Cells) int32 {
-	return TpRefitIn(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lns, heights, intr, bands, auto, tc, tdata, tdirty, tstat, ff, fnm, ftx, cover, ranges, memo, pd, wc, root, kept, lmpost, lbpost, rtexts, changes, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0)
+	return TpRefitIn(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lns, heights, intr, bands, auto, tc, tdata, tdirty, tstat, ff, fnm, ftx, cover, ranges, memo, pd, wc, root, kept, lmpost, lbpost, rtexts, changes, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells())
 }
 
 func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32, reuse int32) int32 {

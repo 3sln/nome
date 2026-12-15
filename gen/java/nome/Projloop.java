@@ -1611,6 +1611,7 @@ final class Projloop {
         Port.Cells rwBix = Port.newCells();
         Port.Cells rwBlist = Port.newCells();
         int ixok = 0;
+        Port.Cells rwCtxs = Port.newCells();
         Port.Cells pinsIx = Port.newCells();
         Port.Cells pinsList = Port.newCells();
         Port.Cells pmode = Port.newCells();
@@ -1850,7 +1851,7 @@ final class Projloop {
                                 ixok = 1;
                             }
                         }
-                        if (Textpass.tpRefitIn(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, roundIntr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, pchanged, pcand, rwWidths, rwUbidi, rwUp, rwBparents, rwBface, rwSeen, rwOwidths, rwTouched, rwMark, rwBix, rwBlist, ixok) < 0) {
+                        if (Textpass.tpRefitIn(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, roundIntr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, pchanged, pcand, rwWidths, rwUbidi, rwUp, rwBparents, rwBface, rwSeen, rwOwidths, rwTouched, rwMark, rwBix, rwBlist, ixok, rwCtxs) < 0) {
                             live = 0;
                         } else {
                             int back = p;

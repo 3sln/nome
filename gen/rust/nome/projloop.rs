@@ -1657,6 +1657,7 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
     let rw_bix: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rw_blist: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut ixok: i32 = 0;
+    let rw_ctxs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pins_ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pins_list: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pmode: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1896,7 +1897,7 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
                             ixok = 1;
                         }
                     }
-                    if tp_refit_in(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, round_intr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, pchanged, pcand, rw_widths, rw_ubidi, rw_up, rw_bparents, rw_bface, rw_seen, rw_owidths, rw_touched, rw_mark, rw_bix, rw_blist, ixok) < 0 {
+                    if tp_refit_in(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, round_intr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, pchanged, pcand, rw_widths, rw_ubidi, rw_up, rw_bparents, rw_bface, rw_seen, rw_owidths, rw_touched, rw_mark, rw_bix, rw_blist, ixok, rw_ctxs) < 0 {
                         live = 0;
                     } else {
                         let mut back: i32 = p;

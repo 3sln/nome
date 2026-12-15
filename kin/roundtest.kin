@@ -36,8 +36,10 @@
                                       bm-edges-block-start
                                       bm-border-block-start
                                       bm-margin-block-start
-                                      bm-set-float bm-set-anchor bl-inside bl-stride]]
-            [nome.boxtree :refer [bx-count]]
+                                      bm-set-float bm-set-anchor bl-inside bl-stride
+                                      bl-pend-hits bl-pend-scan bl-pend-listed bl-pend-clear
+                                      bl-tok-set bl-tok-undo]]
+            [nome.boxtree :refer [bx-count bx-kid]]
             [nome.display :refer [ot-block it-flow lp-outside]]
             [nome.tags :refer [un-none]]
             [nome.fragment :refer [fr-push fr-attach fr-no-baseline
@@ -63,7 +65,8 @@
                                 rd-fx-dir
                                 rd-fp-count rd-fp-at rd-fp-page
                                 rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block
-                                rd-fx-stride rd-deepest rd-spans
+                                rd-fx-stride rd-deepest rd-spans rd-deepest-scan
+                                rd-pend-summary rd-tokens-in rd-token-room
                                 rd-margin-element rd-page-avail rd-page-room
                                 rd-pr-stride rd-pr-count rd-progression
                                 rd-page-first rd-page-left rd-page-right
@@ -1916,6 +1919,74 @@
         (comment "node 2 -- the document, the root element, and then it.")
         (assert-eq (rd-margin-element boxes kids tokens rootbox) 2
                    "the margin boxes inherit their counters from that element")))))
+
+;; ST38 (D1682): THE LIVE LIST ANSWERS WHAT READING EVERY CHILD ANSWERS. A
+;; root of 40 blocks resumes at child 30 with child 5 a float deferred and
+;; child 12 carried past its end (a float of its own pending): the path summary
+;; is not clear, and the layout's pending walk and `rd-deepest` read the list
+;; the page loop wrote (`rd-pend-summary`) instead of every child. Each answer
+;; is held to the full scan it replaces, on that page, on the next (one live
+;; child, the summary clear) and under an overlay over a box's cell (no list).
+(deftest test-the-live-list-answers-as-the-full-scan
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells tokens (new-cells) ^Cells log (new-cells)
+        ^Cells hits (new-cells) ^Cells full (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 40 3200)
+          ^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                 slotof text disp (new-cells) root)
+          ^I32 nb (bx-count boxes)]
+      (rd-token-room tokens nb 6400 0)
+      (fr-push frags rootbox 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 30)
+      (fr-push frags (bx-kid boxes kids rootbox 5) 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) (fr-deferred))
+      (fr-push frags (bx-kid boxes kids rootbox 12) 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 0)
+      (fr-push frags (bx-kid boxes kids rootbox 30) 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 2)
+      (rd-tokens-in frags tokens 0 0 nb log 0)
+      (rd-pend-summary frags tokens boxes kids 0 rootbox log 0)
+      (assert-eq (bl-pend-clear tokens boxes) 0 "a deferred float: the summary is not clear")
+      (assert-eq (bl-pend-listed tokens boxes) 4 "the root and three children are live")
+      (assert-eq (bl-pend-hits tokens boxes kids rootbox 30 hits)
+                 (bl-pend-scan tokens boxes kids rootbox 30 full)
+                 "before the resume point: as many live children as the scan finds")
+      (assert-eq (cells-len hits) 2 "the deferred float and the carried child")
+      (assert-eq (cells-at hits 0) (cells-at full 0) "the first at the scan's slot")
+      (assert-eq (cells-at hits 1) (cells-at full 1) "and the second")
+      (assert-eq (bl-pend-hits tokens boxes kids rootbox 40 hits)
+                 (bl-pend-scan tokens boxes kids rootbox 40 full)
+                 "every child: the resumed one too")
+      (assert-eq (cells-at hits 2) (cells-at full 2) "at the scan's slot")
+      (assert-eq (rd-deepest boxes kids tokens rootbox)
+                 (rd-deepest-scan boxes kids tokens rootbox)
+                 "the deepest spanning box is the scan's")
+      (assert-eq (rd-deepest boxes kids tokens rootbox) (bx-kid boxes kids rootbox 30)
+                 "the child resumed at, not the earlier one carried")
+      (comment "AN OVERLAY OVER A BOX'S CELL: the list no longer describes it.")
+      (let [^I32 umark (cells-len tokens)]
+        (bl-tok-set tokens (bx-kid boxes kids rootbox 3) 0)
+        (assert-eq (bl-pend-hits tokens boxes kids rootbox 30 hits) -1
+                   "an overlaid box cell: no list, every child read")
+        (assert-eq (bl-pend-scan tokens boxes kids rootbox 30 full) 3
+                   "and the scan sees the overlaid child")
+        (bl-tok-undo tokens umark))
+      (comment "THE NEXT PAGE: the root at child 35, which alone is live.")
+      (let [^I32 mark (fr-count frags)]
+        (fr-push frags rootbox 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 35)
+        (fr-push frags (bx-kid boxes kids rootbox 35) 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 1)
+        (rd-tokens-in frags tokens 0 mark nb log 0)
+        (assert-eq (bl-pend-listed tokens boxes) -1 "the cells moved: no list until summarised")
+        (rd-pend-summary frags tokens boxes kids mark rootbox log 0)
+        (assert-eq (bl-pend-clear tokens boxes) 1 "the path only: clear")
+        (assert-eq (bl-pend-hits tokens boxes kids rootbox 35 hits)
+                   (bl-pend-scan tokens boxes kids rootbox 35 full)
+                   "the earlier page's live children are complete again")
+        (assert-eq (cells-len hits) 0 "none before the resume point")
+        (assert-eq (bl-pend-hits tokens boxes kids rootbox 40 hits) 1 "the resumed child")
+        (assert-eq (cells-at hits 0) 35 "at its slot")))))
 
 ;; AND A DOCUMENT THAT FITS ON ONE PAGE HAS NOTHING SPANNING ANYTHING, so the
 ;; answer is the root -- which is `at the start of the page` for the first page

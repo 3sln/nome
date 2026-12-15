@@ -1,0 +1,6 @@
+M1 the live list never written: unit RED   FAIL go |     --- FAIL: TestTheLiveListAnswersAsTheFullScan (0.00s) |     FAIL	nome/roundtest	1.158s ;; engine RED 
+M2 hits not bounded by the resume point: unit RED   FAIL go |     --- FAIL: TestTheLiveListAnswersAsTheFullScan (0.00s) |     FAIL
+M3 deferred floats left off the list: unit RED   FAIL go |     --- FAIL: TestTheLiveListAnswersAsTheFullScan (0.00s) |     FAIL	nome/roundtest	1.407s
+M4 the deepest box at the lowest listed slot: unit RED   FAIL go |     --- FAIL: TestTheLiveListAnswersAsTheFullScan (0.00s) |     FAIL
+done
+M5 kept context filled 0 (not a paragraph): bg-stream RED (remote run 49481386521: D1682 oracle: a kept paragraph context differs)

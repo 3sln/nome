@@ -339,6 +339,54 @@ internal static class Round {
             }
             return on;
         }
+        // D1682: WITH THE LIVE LIST (`bl-pend-listed`) the children that
+        // span are among the listed boxes, so the last of them is the
+        // listed child at the highest slot: the list is read, not the
+        // children after the resume point.
+        int lc = Blocklayout.BlPendListed(tokens, boxes);
+        if (lc >= 0) {
+            int nb = Boxtree.BxCount(boxes);
+            int lat = Blocklayout.BlPendListAt(nb);
+            int pat = Blocklayout.BlPendParentAt(nb);
+            int sat = Blocklayout.BlPendSlotAt(nb);
+            int lon = root;
+            int ldown = 1;
+            while (ldown == 1) {
+                int li = 0;
+                int best = -1;
+                int bslot = -1;
+                while (li < lc) {
+                    int lb = Port.CellsAt(tokens, lat + li);
+                    if ((lb >= 0) && (lb < nb)) {
+                        if ((Port.CellsAt(tokens, pat + lb) == lon) && (RdSpans(tokens, lb) == 1)) {
+                            if (Port.CellsAt(tokens, sat + lb) > bslot) {
+                                best = lb;
+                                bslot = Port.CellsAt(tokens, sat + lb);
+                            }
+                        }
+                    }
+                    li += 1;
+                }
+                if (best < 0) {
+                    ldown = 0;
+                } else {
+                    lon = best;
+                }
+            }
+            if (Running.RnBgOracle() == 1) {
+                if (lon != RdDeepestScan(boxes, kids, tokens, root)) {
+                    throw new System.ArgumentException("D1682 oracle: the live list's deepest box differs");
+                }
+            }
+            return lon;
+        }
+        return RdDeepestScan(boxes, kids, tokens, root);
+    }
+    public static int RdDeepestScan(Port.Cells boxes, Port.Cells kids, Port.Cells tokens, int root) {
+        // `rd-deepest` by reading every child from the end.
+        if (root < 0) {
+            return -1;
+        }
         int at = root;
         int going = 1;
         while (going == 1) {
@@ -1207,6 +1255,8 @@ internal static class Round {
         // D1629: THE PATH SUMMARY no longer describes the arena.
         if (Blocklayout.BlPendTagged(tokens, boxes) == 1) {
             RdTokPut(tokens, Blocklayout.BlPendAt(boxes), Blocklayout.BlPendUnknownTag(), log, logon);
+            // D1682: and nor does the live list.
+            RdTokPut(tokens, Blocklayout.BlPendCountAt(boxes), -1, log, logon);
         }
         int u = prevmark;
         while (u < mark) {
@@ -1316,7 +1366,7 @@ internal static class Round {
         if (Port.CellsLen(tokens) >= ((boxes * 2) + 3)) {
             // D1629: the path summary, where there is one, is kept.
             if (Blocklayout.BlPendTagged(tokens, boxes) == 1) {
-                Port.CellsDrop(tokens, Blocklayout.BlPendAt(boxes) + 1);
+                Port.CellsDrop(tokens, Blocklayout.BlPendEnd(boxes));
             } else {
                 Port.CellsDrop(tokens, (boxes * 2) + 3);
             }
@@ -1355,30 +1405,56 @@ internal static class Round {
         // rows are the only ones whose cells can be either (`rd-tokens-in`
         // undoes the rest), so the check is a page's rows, not the
         // document's boxes. Past `rd-pend-most` such boxes it is not made.
+        // D1682: AND THE LIVE LIST, the same rows' boxes whose cell is
+        // either (`bl-pend-hits`), up to `bl-pend-slots` of them, none
+        // listed by two parents.
         int nb = Boxtree.BxCount(boxes);
         int at = Blocklayout.BlPendAt(nb);
+        int lat = Blocklayout.BlPendListAt(nb);
+        int pat = Blocklayout.BlPendParentAt(nb);
         int n = Fragment.FrCount(frags);
         Port.Cells open = Port.NewCells();
         Port.Cells heirs = Port.NewCells();
+        Port.Cells live = Port.NewCells();
         int clear = 1;
+        int listok = 1;
         int r = mark;
         if (Port.CellsLen(tokens) < at) {
             return 0;
         }
-        if (Port.CellsLen(tokens) == at) {
-            Port.CellsPush(tokens, Blocklayout.BlPendUnknownTag());
-        }
+        Blocklayout.BlPendOpen(tokens, boxes, kids);
         if (Blocklayout.BlPendTagged(tokens, nb) == 0) {
             return 0;
         }
-        while ((clear == 1) && (r < n)) {
+        while (((clear == 1) || (listok == 1)) && (r < n)) {
             int box = Fragment.FrAt(frags, r, Fragment.FfBox());
             if ((box >= 0) && (box < nb)) {
                 int t = Blocklayout.BlTokenAt(tokens, box);
+                if ((t == Fragment.FrDeferred()) || (t >= 0)) {
+                    if (listok == 1) {
+                        int q = 0;
+                        int dup = 0;
+                        while ((dup == 0) && (q < Port.CellsLen(live))) {
+                            if (Port.CellsAt(live, q) == box) {
+                                dup = 1;
+                            }
+                            q += 1;
+                        }
+                        if (dup == 0) {
+                            if (Port.CellsAt(tokens, pat + box) == -2) {
+                                listok = 0;
+                            }
+                            if (Port.CellsLen(live) >= Blocklayout.BlPendSlots()) {
+                                listok = 0;
+                            }
+                            Port.CellsPush(live, box);
+                        }
+                    }
+                }
                 if (t == Fragment.FrDeferred()) {
                     clear = 0;
                 }
-                if (t >= 0) {
+                if ((clear == 1) && (t >= 0)) {
                     if (box != rootbox) {
                         Port.CellsPush(open, box);
                     }
@@ -1413,6 +1489,16 @@ internal static class Round {
             RdTokPut(tokens, at, Blocklayout.BlPendClearTag(), log, logon);
         } else {
             RdTokPut(tokens, at, Blocklayout.BlPendUnknownTag(), log, logon);
+        }
+        if (listok == 1) {
+            int w = 0;
+            while (w < Port.CellsLen(live)) {
+                RdTokPut(tokens, lat + w, Port.CellsAt(live, w), log, logon);
+                w += 1;
+            }
+            RdTokPut(tokens, Blocklayout.BlPendCountAt(nb), Port.CellsLen(live), log, logon);
+        } else {
+            RdTokPut(tokens, Blocklayout.BlPendCountAt(nb), -1, log, logon);
         }
         return clear;
     }

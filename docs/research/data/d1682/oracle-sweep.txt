@@ -1,0 +1,3 @@
+D1682 oracle sweep (Go render CLI built with rn-bg-oracle 1, every tracked test/**/*.html plus scalegen floats 100/500/1000/2000)
+inputs 1530, oracle panics 0, other non-zero exits 0
+(floats-100 was missing from the first pass -- a file not generated -- and rendered alone after: rc 0)

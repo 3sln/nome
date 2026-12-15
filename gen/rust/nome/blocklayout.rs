@@ -20,6 +20,7 @@ use crate::nome::multicol::*;
 use crate::nome::pagecol::*;
 use crate::nome::pagefloat::*;
 use crate::nome::replacedsize::*;
+use crate::nome::running::*;
 use crate::nome::sizing::*;
 use crate::nome::strut::*;
 use crate::nome::tabledata::*;
@@ -1991,10 +1992,36 @@ pub fn bl_pend_at(nb: i32) -> i32 {
     // The summary cell's index in an arena of `nb` boxes.
     return (nb * 2) + 3;
 }
+pub fn bl_pend_slots() -> i32 {
+    return 64;
+}
+pub fn bl_pend_count_at(nb: i32) -> i32 {
+    // The live list's count cell.
+    return bl_pend_at(nb) + 1;
+}
+pub fn bl_pend_list_at(nb: i32) -> i32 {
+    // The live list's first box.
+    return bl_pend_at(nb) + 2;
+}
+pub fn bl_pend_parent_at(nb: i32) -> i32 {
+    // Box 0's parent cell; -1 no parent, -2 listed by more than one.
+    return bl_pend_list_at(nb) + bl_pend_slots();
+}
+pub fn bl_pend_slot_at(nb: i32) -> i32 {
+    // Box 0's slot among its parent's children.
+    return bl_pend_parent_at(nb) + nb;
+}
+pub fn bl_pend_end(nb: i32) -> i32 {
+    // One past the summary region: where overlays start.
+    return bl_pend_slot_at(nb) + nb;
+}
 pub fn bl_pend_tagged(tokens: &mut crate::port::Cells, nb: i32) -> i32 {
-    // 1 when the arena holds a summary cell (either tag).
+    // 1 when the arena holds a summary region (either tag).
     let at: i32 = bl_pend_at(nb);
     if at >= crate::port::cells_len(tokens) {
+        return 0;
+    }
+    if crate::port::cells_len(tokens) < bl_pend_end(nb) {
         return 0;
     }
     if crate::port::cells_at(tokens, at) == bl_pend_clear_tag() {
@@ -2005,6 +2032,61 @@ pub fn bl_pend_tagged(tokens: &mut crate::port::Cells, nb: i32) -> i32 {
     }
     return 0;
 }
+pub fn bl_pend_open(mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells) -> i32 {
+    // The summary region pushed onto an arena that ends at the summary
+    // cell: unknown, no list, and each box's parent and slot (the box
+    // tree is built once). Answers 1 when it pushed it.
+    let nb: i32 = bx_count(boxes);
+    let pat: i32 = bl_pend_parent_at(nb);
+    let sat: i32 = bl_pend_slot_at(nb);
+    let mut i: i32 = 0;
+    if crate::port::cells_len(tokens) != bl_pend_at(nb) {
+        return 0;
+    }
+    crate::port::cells_push(tokens, bl_pend_unknown_tag());
+    crate::port::cells_push(tokens, -1);
+    crate::port::cells_fill(tokens, bl_pend_slots(), -1);
+    crate::port::cells_fill(tokens, nb, -1);
+    crate::port::cells_fill(tokens, nb, -1);
+    while i < nb {
+        let count: i32 = bx_at(boxes, i, bf_count());
+        let mut k: i32 = 0;
+        while k < count {
+            let kid: i32 = bx_kid(boxes, kids, i, k);
+            if (kid >= 0) && (kid < nb) {
+                if crate::port::cells_at(tokens, pat + kid) == -1 {
+                    crate::port::cells_set(tokens, pat + kid, i);
+                    crate::port::cells_set(tokens, sat + kid, k);
+                } else {
+                    crate::port::cells_set(tokens, pat + kid, -2);
+                }
+            }
+            k += 1;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn bl_pend_overlaid(tokens: &mut crate::port::Cells, nb: i32) -> i32 {
+    // 1 when an overlay past the region is over a box's cell, or the
+    // cells past it are not overlay pairs.
+    let end: i32 = bl_pend_end(nb);
+    let n: i32 = crate::port::cells_len(tokens);
+    if n < end {
+        return 1;
+    }
+    if ((n - end) % 2) != 0 {
+        return 1;
+    }
+    let mut i: i32 = end;
+    while i < n {
+        if crate::port::cells_at(tokens, i) < nb {
+            return 1;
+        }
+        i += 2;
+    }
+    return 0;
+}
 pub fn bl_pend_clear(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells) -> i32 {
     // 1 when every box not `fr-complete` is on the resume path: the
     // summary says so and no overlay pushed past it (`bl-tok-set`'s
@@ -2012,24 +2094,106 @@ pub fn bl_pend_clear(tokens: &mut crate::port::Cells, boxes: &mut crate::port::C
     // page cell, the frame flags a walk at a page's top sets, is not.
     let nb: i32 = bx_count(boxes);
     let at: i32 = bl_pend_at(nb);
-    let n: i32 = crate::port::cells_len(tokens);
-    if n <= at {
+    if bl_pend_tagged(tokens, nb) == 0 {
         return 0;
     }
     if crate::port::cells_at(tokens, at) != bl_pend_clear_tag() {
         return 0;
     }
-    if ((n - (at + 1)) % 2) != 0 {
+    if bl_pend_overlaid(tokens, nb) == 1 {
         return 0;
     }
-    let mut i: i32 = at + 1;
-    while i < n {
-        if crate::port::cells_at(tokens, i) < nb {
-            return 0;
-        }
-        i += 2;
-    }
     return 1;
+}
+pub fn bl_pend_listed(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells) -> i32 {
+    // The live list's count, or -1 when the walks cannot read it: no
+    // region, no list, or an overlay over a box's cell.
+    let nb: i32 = bx_count(boxes);
+    if bl_pend_tagged(tokens, nb) == 0 {
+        return -1;
+    }
+    if bl_pend_overlaid(tokens, nb) == 1 {
+        return -1;
+    }
+    return crate::port::cells_at(tokens, bl_pend_count_at(nb));
+}
+pub fn bl_pend_live(tokens: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Whether a walk acts on `box`'s cell: a float deferred, or a
+    // resume point.
+    let t: i32 = bl_token_at(tokens, r#box);
+    if t == fr_deferred() {
+        return 1;
+    }
+    if t >= 0 {
+        return 1;
+    }
+    return 0;
+}
+pub fn bl_pend_scan(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, upto: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The slots before `upto` of `box`'s children that are live, by
+    // reading every one: what `bl-pend-hits` answers from the list.
+    crate::port::cells_drop(out, 0);
+    let mut j: i32 = 0;
+    while j < upto {
+        let kid: i32 = bx_kid(boxes, kids, r#box, j);
+        if kid >= 0 {
+            if bl_pend_live(tokens, kid) == 1 {
+                crate::port::cells_push(out, j);
+            }
+        }
+        j += 1;
+    }
+    return crate::port::cells_len(out);
+}
+pub fn bl_pend_hits(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, upto: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The slots before `upto` of `box`'s children that are live, in
+    // ascending order, read off the live list into `out`: answers how
+    // many, or -1 when there is no list to read (walk every child).
+    crate::port::cells_drop(out, 0);
+    let nb: i32 = bx_count(boxes);
+    let c: i32 = bl_pend_listed(tokens, boxes);
+    let lat: i32 = bl_pend_list_at(nb);
+    let pat: i32 = bl_pend_parent_at(nb);
+    let sat: i32 = bl_pend_slot_at(nb);
+    let mut i: i32 = 0;
+    if c < 0 {
+        return -1;
+    }
+    while i < c {
+        let b: i32 = crate::port::cells_at(tokens, lat + i);
+        if (b >= 0) && (b < nb) {
+            if crate::port::cells_at(tokens, pat + b) == r#box {
+                let j: i32 = crate::port::cells_at(tokens, sat + b);
+                if j < upto {
+                    if bl_pend_live(tokens, b) == 1 {
+                        let mut q: i32 = crate::port::cells_len(out);
+                        crate::port::cells_push(out, j);
+                        while (q > 0) && (crate::port::cells_at(out, q - 1) > j) {
+                            crate::port::cells_set(out, q, crate::port::cells_at(out, q - 1));
+                            q -= 1;
+                        }
+                        crate::port::cells_set(out, q, j);
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    if rn_bg_oracle() == 1 {
+        let full: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let m: i32 = bl_pend_scan(tokens, boxes, kids, r#box, upto, full);
+        let mut x: i32 = 0;
+        if m != crate::port::cells_len(out) {
+            panic!("{}", "D1682 oracle: the live list misses a live child");
+        }
+        while x < m {
+            if crate::port::cells_at(full, x) != crate::port::cells_at(out, x) {
+                panic!("{}", "D1682 oracle: the live list names another child");
+            }
+            x += 1;
+        }
+    }
+    return crate::port::cells_len(out);
 }
 pub fn bl_resume(tokens: &mut crate::port::Cells, r#box: i32) -> i32 {
     // Which child to start at: the box's token, or the first child for a
@@ -15932,9 +16096,21 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
             if pageroom != lu_none() {
                 let pavail: i32 = bl_walk_avail(model, tokens, boxes, r#box, isize);
                 let mut pend: i32 = k;
+                let phits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let mut plisted: i32 = -1;
+                let mut phi: i32 = 0;
                 let mut pj: i32 = 0;
                 if pend > n {
                     pend = n;
+                }
+                // D1682: only the live children, off the live list
+                // (`bl-pend-hits`), where there is one.
+                plisted = bl_pend_hits(tokens, boxes, kids, r#box, pend, phits);
+                if plisted == 0 {
+                    pj = pend;
+                }
+                if plisted > 0 {
+                    pj = crate::port::cells_at(phits, 0);
                 }
                 while pj < pend {
                     let pkid: i32 = bx_kid(boxes, kids, r#box, pj);
@@ -15978,7 +16154,16 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                             }
                         }
                     }
-                    pj += 1;
+                    if plisted < 0 {
+                        pj += 1;
+                    } else {
+                        phi += 1;
+                        if phi < plisted {
+                            pj = crate::port::cells_at(phits, phi);
+                        } else {
+                            pj = pend;
+                        }
+                    }
                 }
             }
         }

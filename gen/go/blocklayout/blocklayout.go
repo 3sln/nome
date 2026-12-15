@@ -24,6 +24,7 @@ import (
 	"nome/pagefloat"
 	"nome/port"
 	"nome/replacedsize"
+	"nome/running"
 	"nome/sizing"
 	"nome/strut"
 	"nome/tabledata"
@@ -2224,11 +2225,43 @@ func BlPendAt(nb int32) int32 {
 	return (nb * 2) + 3
 }
 
+func BlPendSlots() int32 {
+	return 64
+}
+
+func BlPendCountAt(nb int32) int32 {
+	// The live list's count cell.
+	return BlPendAt(nb) + 1
+}
+
+func BlPendListAt(nb int32) int32 {
+	// The live list's first box.
+	return BlPendAt(nb) + 2
+}
+
+func BlPendParentAt(nb int32) int32 {
+	// Box 0's parent cell; -1 no parent, -2 listed by more than one.
+	return BlPendListAt(nb) + BlPendSlots()
+}
+
+func BlPendSlotAt(nb int32) int32 {
+	// Box 0's slot among its parent's children.
+	return BlPendParentAt(nb) + nb
+}
+
+func BlPendEnd(nb int32) int32 {
+	// One past the summary region: where overlays start.
+	return BlPendSlotAt(nb) + nb
+}
+
 func BlPendTagged(tokens *port.Cells, nb int32) int32 {
 	tokensV := tokens.V
-	// 1 when the arena holds a summary cell (either tag).
+	// 1 when the arena holds a summary region (either tag).
 	var at int32 = BlPendAt(nb)
 	if at >= int32(len(tokensV)) {
+		return 0
+	}
+	if int32(len(tokensV)) < BlPendEnd(nb) {
 		return 0
 	}
 	if tokensV[at] == BlPendClearTag() {
@@ -2236,6 +2269,64 @@ func BlPendTagged(tokens *port.Cells, nb int32) int32 {
 	}
 	if tokensV[at] == BlPendUnknownTag() {
 		return 1
+	}
+	return 0
+}
+
+func BlPendOpen(tokens *port.Cells, boxes *port.Cells, kids *port.Cells) int32 {
+	// The summary region pushed onto an arena that ends at the summary
+	// cell: unknown, no list, and each box's parent and slot (the box
+	// tree is built once). Answers 1 when it pushed it.
+	var nb int32 = boxtree.BxCount(boxes)
+	var pat int32 = BlPendParentAt(nb)
+	var sat int32 = BlPendSlotAt(nb)
+	var i int32 = 0
+	if port.CellsLen(tokens) != BlPendAt(nb) {
+		return 0
+	}
+	port.CellsPush(tokens, BlPendUnknownTag())
+	port.CellsPush(tokens, -1)
+	port.CellsFill(tokens, BlPendSlots(), -1)
+	port.CellsFill(tokens, nb, -1)
+	port.CellsFill(tokens, nb, -1)
+	for i < nb {
+		var count int32 = boxtree.BxAt(boxes, i, boxtree.BfCount())
+		var k int32 = 0
+		for k < count {
+			var kid int32 = boxtree.BxKid(boxes, kids, i, k)
+			if (kid >= 0) && (kid < nb) {
+				if port.CellsAt(tokens, pat+kid) == -1 {
+					port.CellsSet(tokens, pat+kid, i)
+					port.CellsSet(tokens, sat+kid, k)
+				} else {
+					port.CellsSet(tokens, pat+kid, -2)
+				}
+			}
+			k += 1
+		}
+		i += 1
+	}
+	return 1
+}
+
+func blPendOverlaid(tokens *port.Cells, nb int32) int32 {
+	tokensV := tokens.V
+	// 1 when an overlay past the region is over a box's cell, or the
+	// cells past it are not overlay pairs.
+	var end int32 = BlPendEnd(nb)
+	var n int32 = int32(len(tokensV))
+	if n < end {
+		return 1
+	}
+	if ((n - end) % 2) != 0 {
+		return 1
+	}
+	var i int32 = end
+	for i < n {
+		if tokensV[i] < nb {
+			return 1
+		}
+		i += 2
 	}
 	return 0
 }
@@ -2248,24 +2339,112 @@ func BlPendClear(tokens *port.Cells, boxes *port.Cells) int32 {
 	// page cell, the frame flags a walk at a page's top sets, is not.
 	var nb int32 = boxtree.BxCount(boxes)
 	var at int32 = BlPendAt(nb)
-	var n int32 = int32(len(tokensV))
-	if n <= at {
+	if BlPendTagged(tokens, nb) == 0 {
 		return 0
 	}
 	if tokensV[at] != BlPendClearTag() {
 		return 0
 	}
-	if ((n - (at + 1)) % 2) != 0 {
+	if blPendOverlaid(tokens, nb) == 1 {
 		return 0
 	}
-	var i int32 = at + 1
-	for i < n {
-		if tokensV[i] < nb {
-			return 0
-		}
-		i += 2
-	}
 	return 1
+}
+
+func BlPendListed(tokens *port.Cells, boxes *port.Cells) int32 {
+	tokensV := tokens.V
+	// The live list's count, or -1 when the walks cannot read it: no
+	// region, no list, or an overlay over a box's cell.
+	var nb int32 = boxtree.BxCount(boxes)
+	if BlPendTagged(tokens, nb) == 0 {
+		return -1
+	}
+	if blPendOverlaid(tokens, nb) == 1 {
+		return -1
+	}
+	return tokensV[BlPendCountAt(nb)]
+}
+
+func BlPendLive(tokens *port.Cells, box int32) int32 {
+	// Whether a walk acts on `box`'s cell: a float deferred, or a
+	// resume point.
+	var t int32 = BlTokenAt(tokens, box)
+	if t == fragment.FrDeferred() {
+		return 1
+	}
+	if t >= 0 {
+		return 1
+	}
+	return 0
+}
+
+func BlPendScan(tokens *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, upto int32, out *port.Cells) int32 {
+	// The slots before `upto` of `box`'s children that are live, by
+	// reading every one: what `bl-pend-hits` answers from the list.
+	port.CellsDrop(out, 0)
+	var j int32 = 0
+	for j < upto {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, j)
+		if kid >= 0 {
+			if BlPendLive(tokens, kid) == 1 {
+				port.CellsPush(out, j)
+			}
+		}
+		j += 1
+	}
+	return port.CellsLen(out)
+}
+
+func BlPendHits(tokens *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, upto int32, out *port.Cells) int32 {
+	tokensV := tokens.V
+	// The slots before `upto` of `box`'s children that are live, in
+	// ascending order, read off the live list into `out`: answers how
+	// many, or -1 when there is no list to read (walk every child).
+	port.CellsDrop(out, 0)
+	var nb int32 = boxtree.BxCount(boxes)
+	var c int32 = BlPendListed(tokens, boxes)
+	var lat int32 = BlPendListAt(nb)
+	var pat int32 = BlPendParentAt(nb)
+	var sat int32 = BlPendSlotAt(nb)
+	var i int32 = 0
+	if c < 0 {
+		return -1
+	}
+	for i < c {
+		var b int32 = tokensV[lat+i]
+		if (b >= 0) && (b < nb) {
+			if tokensV[pat+b] == box {
+				var j int32 = tokensV[sat+b]
+				if j < upto {
+					if BlPendLive(tokens, b) == 1 {
+						var q int32 = port.CellsLen(out)
+						port.CellsPush(out, j)
+						for (q > 0) && (port.CellsAt(out, q-1) > j) {
+							port.CellsSet(out, q, port.CellsAt(out, q-1))
+							q -= 1
+						}
+						port.CellsSet(out, q, j)
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	if running.RnBgOracle() == 1 {
+		var full *port.Cells = port.NewCells()
+		var m int32 = BlPendScan(tokens, boxes, kids, box, upto, full)
+		var x int32 = 0
+		if m != port.CellsLen(out) {
+			panic("D1682 oracle: the live list misses a live child")
+		}
+		for x < m {
+			if port.CellsAt(full, x) != port.CellsAt(out, x) {
+				panic("D1682 oracle: the live list names another child")
+			}
+			x += 1
+		}
+	}
+	return port.CellsLen(out)
 }
 
 func BlResume(tokens *port.Cells, box int32) int32 {
@@ -16737,9 +16916,21 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 			if pageroom != lu.LuNone() {
 				var pavail int32 = blWalkAvail(model, tokens, boxes, box, isize)
 				var pend int32 = k
+				var phits *port.Cells = port.NewCells()
+				var plisted int32 = -1
+				var phi int32 = 0
 				var pj int32 = 0
 				if pend > n {
 					pend = n
+				}
+				// D1682: only the live children, off the live list
+				// (`bl-pend-hits`), where there is one.
+				plisted = BlPendHits(tokens, boxes, kids, box, pend, phits)
+				if plisted == 0 {
+					pj = pend
+				}
+				if plisted > 0 {
+					pj = port.CellsAt(phits, 0)
 				}
 				for pj < pend {
 					var pkid int32 = boxtree.BxKid(boxes, kids, box, pj)
@@ -16783,7 +16974,16 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 							}
 						}
 					}
-					pj += 1
+					if plisted < 0 {
+						pj += 1
+					} else {
+						phi += 1
+						if phi < plisted {
+							pj = port.CellsAt(phits, phi)
+						} else {
+							pj = pend
+						}
+					}
 				}
 			}
 		}

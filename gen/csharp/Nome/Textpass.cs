@@ -5939,7 +5939,28 @@ internal static class Textpass {
         }
         return 0;
     }
-    public static int TpRefitIn(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, byte[][] faces, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells intr, Port.Cells bands, Port.Cells auto, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tstat, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells pd, Port.Cells wc, int root, Port.Cells kept, Port.Cells lmpost, Port.Cells lbpost, Port.Cells rtexts, Port.Cells changes, Port.Cells only, Port.Cells widths, Port.Cells ubidi, Port.Cells up, Port.Cells bparents, Port.Cells bface, Port.Cells seen, Port.Cells owidths, Port.Cells touched, Port.Cells mark, Port.Cells bix, Port.Cells blist, int ixready) {
+    public static int TpContextKept(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells ctxs, int b) {
+        int n = Boxtree.BxCount(boxes);
+        if ((b < 0) || (b >= n)) {
+            return Para.PaContext(boxes, kids, facts, b);
+        }
+        if (Port.CellsLen(ctxs) != n) {
+            Port.CellsDrop(ctxs, 0);
+            Port.CellsFill(ctxs, n, -1);
+        }
+        int v = Port.CellsAt(ctxs, b);
+        if (v < 0) {
+            v = Para.PaContext(boxes, kids, facts, b);
+            Port.CellsSet(ctxs, b, v);
+        }
+        if (Running.RnBgOracle() == 1) {
+            if (v != Para.PaContext(boxes, kids, facts, b)) {
+                throw new System.ArgumentException("D1682 oracle: a kept paragraph context differs");
+            }
+        }
+        return v;
+    }
+    public static int TpRefitIn(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, byte[][] faces, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells intr, Port.Cells bands, Port.Cells auto, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tstat, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells pd, Port.Cells wc, int root, Port.Cells kept, Port.Cells lmpost, Port.Cells lbpost, Port.Cells rtexts, Port.Cells changes, Port.Cells only, Port.Cells widths, Port.Cells ubidi, Port.Cells up, Port.Cells bparents, Port.Cells bface, Port.Cells seen, Port.Cells owidths, Port.Cells touched, Port.Cells mark, Port.Cells bix, Port.Cells blist, int ixready, Port.Cells ctxs) {
         // `tp-refit` with its per-box rows in arenas a caller keeps across
         // calls (BA10c', D1471): the kept rows are taken only into empty
         // ones. `only`, when not empty, is the paragraphs a page found
@@ -6034,7 +6055,7 @@ internal static class Textpass {
             if (Port.CellsLen(only) > 0) {
                 b = Port.CellsAt(order, step);
             }
-            if (Para.PaContext(boxes, kids, facts, b) == 1) {
+            if (TpContextKept(boxes, kids, facts, ctxs, b) == 1) {
                 if ((TcAt(tc, b, TcValid()) == 1) && (Port.CellsAt(tdirty, b) == 0) && (TcBandsSame(tc, tdata, b, bands, bix, blist) == 1) && (TcAt(tc, b, TcRectsOn()) == rmode)) {
                     TcBump(tstat, TcStatReplayed(), 1);
                     measured += TcAt(tc, b, TcResult());
@@ -6062,7 +6083,7 @@ internal static class Textpass {
         return measured;
     }
     public static int TpRefit(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, byte[][] faces, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells intr, Port.Cells bands, Port.Cells auto, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tstat, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells pd, Port.Cells wc, int root, Port.Cells kept, Port.Cells lmpost, Port.Cells lbpost, Port.Cells rtexts, Port.Cells changes) {
-        return TpRefitIn(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lns, heights, intr, bands, auto, tc, tdata, tdirty, tstat, ff, fnm, ftx, cover, ranges, memo, pd, wc, root, kept, lmpost, lbpost, rtexts, changes, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), 0);
+        return TpRefitIn(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lns, heights, intr, bands, auto, tc, tdata, tdirty, tstat, ff, fnm, ftx, cover, ranges, memo, pd, wc, root, kept, lmpost, lbpost, rtexts, changes, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), 0, Port.NewCells());
     }
     public static int TpTextPassInc(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells atomics, Port.Cells intr, Port.Cells bands, Port.Cells auto, Port.Cells links, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tsnap, Port.Cells tstat, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lmemo, Port.Cells pd, Port.Cells wc, int broot, int inline, int dir, int root, int reuse) {
         return TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());

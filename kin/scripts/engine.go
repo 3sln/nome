@@ -59,6 +59,7 @@ import (
 	"nome/limits"
 	"nome/margin"
 	"nome/port"
+	"nome/fragment"
 	"nome/segreg"
 	"nome/segthai"
 	"crypto/sha256"
@@ -558,7 +559,9 @@ func main() {
 				}
 			}
 			round.RdTokenRoom(tokens, int32(n+1), 52800, 0)
-			port.CellsPush(tokens, blocklayout.BlPendClearTag())
+			// D1682: the summary region (tag, live list, parents, slots).
+			blocklayout.BlPendOpen(tokens, boxes, kids)
+			tokens.V[blocklayout.BlPendAt(int32(n+1))] = blocklayout.BlPendClearTag()
 			return boxes, kids, tokens
 		}
 		deep := func(n int) (float64, string) {
@@ -585,6 +588,71 @@ func main() {
 			dverdict = fmt.Sprintf("%.1fx the CPU for 64x the children (%.3f s, %.3f s)", dmany/dfew, dfew, dmany)
 		}
 		check("D1629 flat body: children not walked on every page: the deepest spanning box found by its token", dverdict, "by its token")
+	}
+
+	// D1682 (B21 ST38): A PAGE'S PENDING WALK AND ITS DEEPEST SPANNING BOX READ
+	// THE LIVE CHILDREN, NOT EVERY CHILD. A float document's pages almost
+	// always carry a float deferred, so D1629's path summary is not clear and
+	// `bl-layout-body`'s pending walk read every child before the resume point,
+	// `rd-deepest` every child after it: children x pages (about 3 s of 17.5
+	// beyond linear at 8,000 floats). The page loop now lists the live boxes of
+	// the page's rows (`rd-pend-summary`). A root of n children resuming at its
+	// last, child 5 deferred: the walk's children (`bl-pend-hits`) and the
+	// deepest box must be the full scan's, and asked 200,000 times must cost
+	// about the same at 64 children as at 4,096 (the scan reads every child,
+	// 64x; 8x is the line).
+	if filter == "" || strings.Contains("D1682 live list: a page reads its live children, not every child", filter) {
+		liveOf := func(n int) (*port.Cells, *port.Cells, *port.Cells) {
+			boxes, kids, tokens := port.NewCells(), port.NewCells(), port.NewCells()
+			frags, log := port.NewCells(), port.NewCells()
+			for _, v := range []int32{-1, 0, 0, 0, 0, int32(n), -1, 0, 0} {
+				port.CellsPush(boxes, v)
+			}
+			for i := 1; i <= n; i++ {
+				for _, v := range []int32{-1, 0, 0, 0, 0, 0, -1, 0, 0} {
+					port.CellsPush(boxes, v)
+				}
+				port.CellsPush(kids, int32(i))
+			}
+			nb := int32(n + 1)
+			round.RdTokenRoom(tokens, nb, 52800, 0)
+			nob := fragment.FrNoBaseline()
+			fragment.FrPush(frags, 0, 0, 0, 0, 0, 0, nob, nob, int32(n-1))
+			fragment.FrPush(frags, 6, 0, 0, 0, 0, 0, nob, nob, fragment.FrDeferred())
+			fragment.FrPush(frags, int32(n), 0, 0, 0, 0, 0, nob, nob, 0)
+			round.RdTokensIn(frags, tokens, 0, 0, nb, log, 0)
+			round.RdPendSummary(frags, tokens, boxes, kids, 0, 0, log, 0)
+			return boxes, kids, tokens
+		}
+		liveAsk := func(n int) (float64, string) {
+			boxes, kids, tokens := liveOf(n)
+			hits, full := port.NewCells(), port.NewCells()
+			h := blocklayout.BlPendHits(tokens, boxes, kids, 0, int32(n-1), hits)
+			f := blocklayout.BlPendScan(tokens, boxes, kids, 0, int32(n-1), full)
+			same := round.RdDeepest(boxes, kids, tokens, 0) == round.RdDeepestScan(boxes, kids, tokens, 0)
+			seen := fmt.Sprint(h, hits.V, f, full.V, same)
+			best := math.Inf(1)
+			for r := 0; r < 3; r++ {
+				t0 := cpuNow()
+				for i := 0; i < 200000; i++ {
+					blocklayout.BlPendHits(tokens, boxes, kids, 0, int32(n-1), hits)
+					round.RdDeepest(boxes, kids, tokens, 0)
+				}
+				if t := cpuNow() - t0; t < best {
+					best = t
+				}
+			}
+			return best, seen
+		}
+		lfew, lfewSeen := liveAsk(64)
+		lmany, lmanySeen := liveAsk(4096)
+		check("D1682 live list: a page reads its live children, not every child: the list's answers are the scan's",
+			lfewSeen+" / "+lmanySeen, "1 [5] 1 [5] true / 1 [5] 1 [5] true")
+		lverdict := "the live children"
+		if lmany >= 8*lfew {
+			lverdict = fmt.Sprintf("%.1fx the CPU for 64x the children (%.3f s, %.3f s)", lmany/lfew, lfew, lmany)
+		}
+		check("D1682 live list: a page reads its live children, not every child: the cost does not grow with the children", lverdict, "the live children")
 	}
 
 	// D1652, D1654, D1655 (B21 ST21, ST22, ST25; docs/research/scale-hunt-2026-12.md):

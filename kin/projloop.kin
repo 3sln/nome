@@ -1409,6 +1409,7 @@
         ^Cells rw-bparents (new-cells) ^Cells rw-bface (new-cells) ^Cells rw-seen (new-cells)
         ^Cells rw-owidths (new-cells) ^Cells rw-touched (new-cells) ^Cells rw-mark (new-cells)
         ^Cells rw-bix (new-cells) ^Cells rw-blist (new-cells) ^:mut ^I32 ixok 0
+        ^Cells rw-ctxs (new-cells)
         ^Cells pins-ix (new-cells) ^Cells pins-list (new-cells) ^Cells pmode (new-cells)
         ^Cells fdl (new-cells) ^Cells ffc (new-cells)
         ^:mut ^I32 tmode 0 ^:mut ^I32 tlive 0
@@ -1578,7 +1579,7 @@
                                               tmemo tpd twc root tkept tlmpost tlbpost trtexts
                                               pchanged pcand rw-widths rw-ubidi rw-up rw-bparents
                                               rw-bface rw-seen rw-owidths rw-touched rw-mark
-                                              rw-bix rw-blist ixok) 0)
+                                              rw-bix rw-blist ixok rw-ctxs) 0)
                             (set live 0)
                             (let [^:mut ^I32 back p ^:mut ^I32 c 0]
                               (while (< c (cells-len pcand))

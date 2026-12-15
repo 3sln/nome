@@ -5549,6 +5549,27 @@
             (set j (+ j 1))))))
   (return 0))
 
+;; ST38 (D1682): A REFIT'S WALK ASKS `pa-context` OF EVERY BOX ON IT, the
+;; paragraphs a page found banded otherwise and every box above them up to the
+;; root -- and of the body that is a read of every child, one a refit. The
+;; answer is a function of the box tree and the children's `af-flow`, which no
+;; refit writes, so a caller keeps it a box at a time (`ctxs`, -1 not asked
+;; yet) across its calls; under the BG oracle every kept answer is checked.
+(defn ^:pub ^I32 tp-context-kept [^Cells boxes ^Cells kids ^Cells facts
+                                  ^:mut ^Cells ctxs ^I32 b]
+  (let [^I32 n (bx-count boxes)]
+    (if (or (< b 0) (>= b n)) (return (pa-context boxes kids facts b)))
+    (if (!= (cells-len ctxs) n)
+      (do (cells-drop ctxs 0) (cells-fill ctxs n -1)))
+    (let [^:mut ^I32 v (cells-at ctxs b)]
+      (if (< v 0)
+        (do (set v (pa-context boxes kids facts b))
+            (cells-set ctxs b v)))
+      (if (== (rn-bg-oracle) 1)
+        (if (!= v (pa-context boxes kids facts b))
+          (panic "D1682 oracle: a kept paragraph context differs")))
+      (return v))))
+
 (defn ^:pub ^I32 tp-refit-in [^Cells boxes ^Cells kids ^Cells nodes
                               ^Cells attrs ^Cells text ^Blob t
                               ^Cells rows ^Cells sizes ^Cells lens
@@ -5568,7 +5589,8 @@
                               ^:mut ^Cells widths ^:mut ^Cells ubidi ^:mut ^Cells up
                               ^:mut ^Cells bparents ^:mut ^Cells bface ^:mut ^Cells seen
                               ^:mut ^Cells owidths ^:mut ^Cells touched ^:mut ^Cells mark
-                              ^:mut ^Cells bix ^:mut ^Cells blist ^I32 ixready]
+                              ^:mut ^Cells bix ^:mut ^Cells blist ^I32 ixready
+                              ^:mut ^Cells ctxs]
   (comment "`tp-refit` with its per-box rows in arenas a caller keeps across")
   (comment "calls (BA10c', D1471): the kept rows are taken only into empty")
   (comment "ones. `only`, when not empty, is the paragraphs a page found")
@@ -5628,7 +5650,7 @@
     (while (< step total)
       (do (set b (bx-ranked boxes (- (- n 1) step)))
           (if (> (cells-len only) 0) (set b (cells-at order step)))
-          (if (== (pa-context boxes kids facts b) 1)
+          (if (== (tp-context-kept boxes kids facts ctxs b) 1)
             (if (and (== (tc-at tc b (tc-valid)) 1)
                      (== (cells-at tdirty b) 0)
                      (== (tc-bands-same tc tdata b bands bix blist) 1)
@@ -5681,7 +5703,7 @@
                        ff fnm ftx cover ranges memo pd wc root kept lmpost lbpost rtexts
                        changes (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
                        (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
-                       (new-cells) (new-cells) 0)))
+                       (new-cells) (new-cells) 0 (new-cells))))
 
 (defn ^:pub ^I32 tp-text-pass-inc [^Cells boxes ^Cells kids ^Cells nodes
                                    ^Cells attrs ^Cells text ^Blob t

@@ -29,6 +29,7 @@ use crate::nome::modelmeta::*;
 use crate::nome::multicol::*;
 use crate::nome::ortho::*;
 use crate::nome::positioned::*;
+use crate::nome::running::*;
 use crate::nome::sizing::*;
 use crate::nome::subgrid::*;
 use crate::nome::tabledata::*;
@@ -368,6 +369,54 @@ pub fn rd_deepest(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
             }
         }
         return on;
+    }
+    // D1682: WITH THE LIVE LIST (`bl-pend-listed`) the children that
+    // span are among the listed boxes, so the last of them is the
+    // listed child at the highest slot: the list is read, not the
+    // children after the resume point.
+    let lc: i32 = bl_pend_listed(tokens, boxes);
+    if lc >= 0 {
+        let nb: i32 = bx_count(boxes);
+        let lat: i32 = bl_pend_list_at(nb);
+        let pat: i32 = bl_pend_parent_at(nb);
+        let sat: i32 = bl_pend_slot_at(nb);
+        let mut lon: i32 = root;
+        let mut ldown: i32 = 1;
+        while ldown == 1 {
+            let mut li: i32 = 0;
+            let mut best: i32 = -1;
+            let mut bslot: i32 = -1;
+            while li < lc {
+                let lb: i32 = crate::port::cells_at(tokens, lat + li);
+                if (lb >= 0) && (lb < nb) {
+                    if (crate::port::cells_at(tokens, pat + lb) == lon) && (rd_spans(tokens, lb) == 1) {
+                        if crate::port::cells_at(tokens, sat + lb) > bslot {
+                            best = lb;
+                            bslot = crate::port::cells_at(tokens, sat + lb);
+                        }
+                    }
+                }
+                li += 1;
+            }
+            if best < 0 {
+                ldown = 0;
+            } else {
+                lon = best;
+            }
+        }
+        if rn_bg_oracle() == 1 {
+            if lon != rd_deepest_scan(boxes, kids, tokens, root) {
+                panic!("{}", "D1682 oracle: the live list's deepest box differs");
+            }
+        }
+        return lon;
+    }
+    return rd_deepest_scan(boxes, kids, tokens, root);
+}
+pub fn rd_deepest_scan(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, tokens: &mut crate::port::Cells, root: i32) -> i32 {
+    // `rd-deepest` by reading every child from the end.
+    if root < 0 {
+        return -1;
     }
     let mut at: i32 = root;
     let mut going: i32 = 1;
@@ -1237,6 +1286,8 @@ pub fn rd_tokens_in(frags: &mut crate::port::Cells, mut tokens: &mut crate::port
     // D1629: THE PATH SUMMARY no longer describes the arena.
     if bl_pend_tagged(tokens, boxes) == 1 {
         rd_tok_put(tokens, bl_pend_at(boxes), bl_pend_unknown_tag(), log, logon);
+        // D1682: and nor does the live list.
+        rd_tok_put(tokens, bl_pend_count_at(boxes), -1, log, logon);
     }
     let mut u: i32 = prevmark;
     while u < mark {
@@ -1346,7 +1397,7 @@ pub fn rd_token_room_in(mut tokens: &mut crate::port::Cells, boxes: i32, room: i
     if crate::port::cells_len(tokens) >= ((boxes * 2) + 3) {
         // D1629: the path summary, where there is one, is kept.
         if bl_pend_tagged(tokens, boxes) == 1 {
-            crate::port::cells_drop(tokens, bl_pend_at(boxes) + 1);
+            crate::port::cells_drop(tokens, bl_pend_end(boxes));
         } else {
             crate::port::cells_drop(tokens, (boxes * 2) + 3);
         }
@@ -1385,30 +1436,56 @@ pub fn rd_pend_summary(frags: &mut crate::port::Cells, mut tokens: &mut crate::p
     // rows are the only ones whose cells can be either (`rd-tokens-in`
     // undoes the rest), so the check is a page's rows, not the
     // document's boxes. Past `rd-pend-most` such boxes it is not made.
+    // D1682: AND THE LIVE LIST, the same rows' boxes whose cell is
+    // either (`bl-pend-hits`), up to `bl-pend-slots` of them, none
+    // listed by two parents.
     let nb: i32 = bx_count(boxes);
     let at: i32 = bl_pend_at(nb);
+    let lat: i32 = bl_pend_list_at(nb);
+    let pat: i32 = bl_pend_parent_at(nb);
     let n: i32 = fr_count(frags);
     let open: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let heirs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let live: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut clear: i32 = 1;
+    let mut listok: i32 = 1;
     let mut r: i32 = mark;
     if crate::port::cells_len(tokens) < at {
         return 0;
     }
-    if crate::port::cells_len(tokens) == at {
-        crate::port::cells_push(tokens, bl_pend_unknown_tag());
-    }
+    bl_pend_open(tokens, boxes, kids);
     if bl_pend_tagged(tokens, nb) == 0 {
         return 0;
     }
-    while (clear == 1) && (r < n) {
+    while ((clear == 1) || (listok == 1)) && (r < n) {
         let r#box: i32 = fr_at(frags, r, ff_box());
         if (r#box >= 0) && (r#box < nb) {
             let t: i32 = bl_token_at(tokens, r#box);
+            if (t == fr_deferred()) || (t >= 0) {
+                if listok == 1 {
+                    let mut q: i32 = 0;
+                    let mut dup: i32 = 0;
+                    while (dup == 0) && (q < crate::port::cells_len(live)) {
+                        if crate::port::cells_at(live, q) == r#box {
+                            dup = 1;
+                        }
+                        q += 1;
+                    }
+                    if dup == 0 {
+                        if crate::port::cells_at(tokens, pat + r#box) == -2 {
+                            listok = 0;
+                        }
+                        if crate::port::cells_len(live) >= bl_pend_slots() {
+                            listok = 0;
+                        }
+                        crate::port::cells_push(live, r#box);
+                    }
+                }
+            }
             if t == fr_deferred() {
                 clear = 0;
             }
-            if t >= 0 {
+            if (clear == 1) && (t >= 0) {
                 if r#box != rootbox {
                     crate::port::cells_push(open, r#box);
                 }
@@ -1443,6 +1520,16 @@ pub fn rd_pend_summary(frags: &mut crate::port::Cells, mut tokens: &mut crate::p
         rd_tok_put(tokens, at, bl_pend_clear_tag(), log, logon);
     } else {
         rd_tok_put(tokens, at, bl_pend_unknown_tag(), log, logon);
+    }
+    if listok == 1 {
+        let mut w: i32 = 0;
+        while w < crate::port::cells_len(live) {
+            rd_tok_put(tokens, lat + w, crate::port::cells_at(live, w), log, logon);
+            w += 1;
+        }
+        rd_tok_put(tokens, bl_pend_count_at(nb), crate::port::cells_len(live), log, logon);
+    } else {
+        rd_tok_put(tokens, bl_pend_count_at(nb), -1, log, logon);
     }
     return clear;
 }

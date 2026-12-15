@@ -1760,6 +1760,64 @@ public static class Roundtest {
         Port.AssertEq(Round.RdMarginElement(boxes, kids, tokens, rootbox), 2, "the margin boxes inherit their counters from that element");
     }
     [Xunit.Fact]
+    public static void TestTheLiveListAnswersAsTheFullScan() {
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells disp = Port.NewCells();
+        Port.Cells facts = Port.NewCells();
+        Port.Cells model = Port.NewCells();
+        Port.Cells brk = Port.NewCells();
+        Port.Cells slotof = Port.NewCells();
+        Port.Cells text = Port.NewCells();
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells scratch = Port.NewCells();
+        Port.Cells fkids = Port.NewCells();
+        Port.Cells fstack = Port.NewCells();
+        Port.Cells frags = Port.NewCells();
+        Port.Cells tokens = Port.NewCells();
+        Port.Cells log = Port.NewCells();
+        Port.Cells hits = Port.NewCells();
+        Port.Cells full = Port.NewCells();
+        int root = BuildDoc(nodes, disp, facts, model, brk, 40, 3200);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, Port.NewCells(), root);
+        int nb = Boxtree.BxCount(boxes);
+        Round.RdTokenRoom(tokens, nb, 6400, 0);
+        Fragment.FrPush(frags, rootbox, 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), 30);
+        Fragment.FrPush(frags, Boxtree.BxKid(boxes, kids, rootbox, 5), 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrDeferred());
+        Fragment.FrPush(frags, Boxtree.BxKid(boxes, kids, rootbox, 12), 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), 0);
+        Fragment.FrPush(frags, Boxtree.BxKid(boxes, kids, rootbox, 30), 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), 2);
+        Round.RdTokensIn(frags, tokens, 0, 0, nb, log, 0);
+        Round.RdPendSummary(frags, tokens, boxes, kids, 0, rootbox, log, 0);
+        Port.AssertEq(Blocklayout.BlPendClear(tokens, boxes), 0, "a deferred float: the summary is not clear");
+        Port.AssertEq(Blocklayout.BlPendListed(tokens, boxes), 4, "the root and three children are live");
+        Port.AssertEq(Blocklayout.BlPendHits(tokens, boxes, kids, rootbox, 30, hits), Blocklayout.BlPendScan(tokens, boxes, kids, rootbox, 30, full), "before the resume point: as many live children as the scan finds");
+        Port.AssertEq(Port.CellsLen(hits), 2, "the deferred float and the carried child");
+        Port.AssertEq(Port.CellsAt(hits, 0), Port.CellsAt(full, 0), "the first at the scan's slot");
+        Port.AssertEq(Port.CellsAt(hits, 1), Port.CellsAt(full, 1), "and the second");
+        Port.AssertEq(Blocklayout.BlPendHits(tokens, boxes, kids, rootbox, 40, hits), Blocklayout.BlPendScan(tokens, boxes, kids, rootbox, 40, full), "every child: the resumed one too");
+        Port.AssertEq(Port.CellsAt(hits, 2), Port.CellsAt(full, 2), "at the scan's slot");
+        Port.AssertEq(Round.RdDeepest(boxes, kids, tokens, rootbox), Round.RdDeepestScan(boxes, kids, tokens, rootbox), "the deepest spanning box is the scan's");
+        Port.AssertEq(Round.RdDeepest(boxes, kids, tokens, rootbox), Boxtree.BxKid(boxes, kids, rootbox, 30), "the child resumed at, not the earlier one carried");
+        // AN OVERLAY OVER A BOX'S CELL: the list no longer describes it.
+        int umark = Port.CellsLen(tokens);
+        Blocklayout.BlTokSet(tokens, Boxtree.BxKid(boxes, kids, rootbox, 3), 0);
+        Port.AssertEq(Blocklayout.BlPendHits(tokens, boxes, kids, rootbox, 30, hits), -1, "an overlaid box cell: no list, every child read");
+        Port.AssertEq(Blocklayout.BlPendScan(tokens, boxes, kids, rootbox, 30, full), 3, "and the scan sees the overlaid child");
+        Blocklayout.BlTokUndo(tokens, umark);
+        // THE NEXT PAGE: the root at child 35, which alone is live.
+        int mark = Fragment.FrCount(frags);
+        Fragment.FrPush(frags, rootbox, 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), 35);
+        Fragment.FrPush(frags, Boxtree.BxKid(boxes, kids, rootbox, 35), 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), 1);
+        Round.RdTokensIn(frags, tokens, 0, mark, nb, log, 0);
+        Port.AssertEq(Blocklayout.BlPendListed(tokens, boxes), -1, "the cells moved: no list until summarised");
+        Round.RdPendSummary(frags, tokens, boxes, kids, mark, rootbox, log, 0);
+        Port.AssertEq(Blocklayout.BlPendClear(tokens, boxes), 1, "the path only: clear");
+        Port.AssertEq(Blocklayout.BlPendHits(tokens, boxes, kids, rootbox, 35, hits), Blocklayout.BlPendScan(tokens, boxes, kids, rootbox, 35, full), "the earlier page's live children are complete again");
+        Port.AssertEq(Port.CellsLen(hits), 0, "none before the resume point");
+        Port.AssertEq(Blocklayout.BlPendHits(tokens, boxes, kids, rootbox, 40, hits), 1, "the resumed child");
+        Port.AssertEq(Port.CellsAt(hits, 0), 35, "at its slot");
+    }
+    [Xunit.Fact]
     public static void TestNothingSpansABreakInAOnePageDocument() {
         Port.Cells nodes = Port.NewCells();
         Port.Cells disp = Port.NewCells();

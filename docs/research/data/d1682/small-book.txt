@@ -1,0 +1,7 @@
+pass1 base small=12514767162 book=13367186087 bookcpu=0.94
+pass1 new small=12515737030 book=13347844061 bookcpu=0.95
+pass2 base small=12481724105 book=13352649654 bookcpu=0.93
+pass2 new small=12492744338 book=13329100021 bookcpu=0.94
+base vs base: small identical 60/60, book identical
+new vs base: small identical 60/60, book identical
+done

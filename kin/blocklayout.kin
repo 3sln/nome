@@ -98,7 +98,8 @@
                                    mu-total]]
             [nome.pagecol :refer [pc-step pc-auto pc-balance-last
                                   pc-balance-all pc-page-end]]
-            [kin.lang :refer [defn declarefn return let set while if comment do
+            [nome.running :refer [rn-bg-oracle]]
+            [kin.lang :refer [defn declarefn return let set while if comment do panic
                               + - * < > <= >= == != quot rem bit-and bit-or and or]]))
 
 
@@ -2064,12 +2065,89 @@
   (comment "The summary cell's index in an arena of `nb` boxes.")
   (return (+ (* nb 2) 3)))
 
+;; THE LIVE LIST (B21 ST38, D1682). The summary is clear only when nothing
+;; beside the resume path is live, and a float document's pages almost never
+;; are: a float deferred to the next page holds `fr-deferred`, and both walks
+;; read every child again (children x pages). So past the summary cell the
+;; page loop (`rd-pend-summary`) also writes WHICH boxes are live -- every
+;; box of the page's rows whose cell is `fr-deferred` or a resume point, the
+;; only cells the walks act on -- and, once an arena, each box's parent and
+;; its slot among that parent's children (`bl-pend-parent-at`,
+;; `bl-pend-slot-at`). A walk then reads its children at the listed slots
+;; (`bl-pend-hits`) and `rd-deepest` the last listed one that spans, in
+;; place of every child. The region: the summary tag, the list's count (-1
+;; when there is none: too many boxes, a box two parents list, or
+;; `rd-tokens-in` wrote the cells since), `bl-pend-slots` boxes, then the
+;; parents and the slots, a cell per box each; overlays go past it.
+(defn ^:pub ^I32 bl-pend-slots [] (return 64))
+
+(defn ^:pub ^I32 bl-pend-count-at [^I32 nb]
+  (comment "The live list's count cell.")
+  (return (+ (bl-pend-at nb) 1)))
+
+(defn ^:pub ^I32 bl-pend-list-at [^I32 nb]
+  (comment "The live list's first box.")
+  (return (+ (bl-pend-at nb) 2)))
+
+(defn ^:pub ^I32 bl-pend-parent-at [^I32 nb]
+  (comment "Box 0's parent cell; -1 no parent, -2 listed by more than one.")
+  (return (+ (bl-pend-list-at nb) (bl-pend-slots))))
+
+(defn ^:pub ^I32 bl-pend-slot-at [^I32 nb]
+  (comment "Box 0's slot among its parent's children.")
+  (return (+ (bl-pend-parent-at nb) nb)))
+
+(defn ^:pub ^I32 bl-pend-end [^I32 nb]
+  (comment "One past the summary region: where overlays start.")
+  (return (+ (bl-pend-slot-at nb) nb)))
+
 (defn ^:pub ^I32 bl-pend-tagged [^Cells tokens ^I32 nb]
-  (comment "1 when the arena holds a summary cell (either tag).")
+  (comment "1 when the arena holds a summary region (either tag).")
   (let [^I32 at (bl-pend-at nb)]
     (if (>= at (cells-len tokens)) (return 0))
+    (if (< (cells-len tokens) (bl-pend-end nb)) (return 0))
     (if (== (cells-at tokens at) (bl-pend-clear-tag)) (return 1))
     (if (== (cells-at tokens at) (bl-pend-unknown-tag)) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 bl-pend-open [^:mut ^Cells tokens ^Cells boxes ^Cells kids]
+  (comment "The summary region pushed onto an arena that ends at the summary")
+  (comment "cell: unknown, no list, and each box's parent and slot (the box")
+  (comment "tree is built once). Answers 1 when it pushed it.")
+  (let [^I32 nb (bx-count boxes)
+        ^I32 pat (bl-pend-parent-at nb)
+        ^I32 sat (bl-pend-slot-at nb)
+        ^:mut ^I32 i 0]
+    (if (!= (cells-len tokens) (bl-pend-at nb)) (return 0))
+    (cells-push tokens (bl-pend-unknown-tag))
+    (cells-push tokens -1)
+    (cells-fill tokens (bl-pend-slots) -1)
+    (cells-fill tokens nb -1)
+    (cells-fill tokens nb -1)
+    (while (< i nb)
+      (do (let [^I32 count (bx-at boxes i (bf-count)) ^:mut ^I32 k 0]
+            (while (< k count)
+              (do (let [^I32 kid (bx-kid boxes kids i k)]
+                    (if (and (>= kid 0) (< kid nb))
+                      (if (== (cells-at tokens (+ pat kid)) -1)
+                        (do (cells-set tokens (+ pat kid) i)
+                            (cells-set tokens (+ sat kid) k))
+                        (cells-set tokens (+ pat kid) -2))))
+                  (set k (+ k 1)))))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 bl-pend-overlaid [^Cells tokens ^I32 nb]
+  (comment "1 when an overlay past the region is over a box's cell, or the")
+  (comment "cells past it are not overlay pairs.")
+  (let [^I32 end (bl-pend-end nb)
+        ^I32 n (cells-len tokens)]
+    (if (< n end) (return 1))
+    (if (!= (rem (- n end) 2) 0) (return 1))
+    (let [^:mut ^I32 i end]
+      (while (< i n)
+        (do (if (< (cells-at tokens i) nb) (return 1))
+            (set i (+ i 2)))))
     (return 0)))
 
 (defn ^:pub ^I32 bl-pend-clear [^Cells tokens ^Cells boxes]
@@ -2078,16 +2156,79 @@
   (comment "pairs of cell and old value) is over a box's cell -- one over a")
   (comment "page cell, the frame flags a walk at a page's top sets, is not.")
   (let [^I32 nb (bx-count boxes)
-        ^I32 at (bl-pend-at nb)
-        ^I32 n (cells-len tokens)]
-    (if (<= n at) (return 0))
+        ^I32 at (bl-pend-at nb)]
+    (if (== (bl-pend-tagged tokens nb) 0) (return 0))
     (if (!= (cells-at tokens at) (bl-pend-clear-tag)) (return 0))
-    (if (!= (rem (- n (+ at 1)) 2) 0) (return 0))
-    (let [^:mut ^I32 i (+ at 1)]
-      (while (< i n)
-        (do (if (< (cells-at tokens i) nb) (return 0))
-            (set i (+ i 2)))))
+    (if (== (bl-pend-overlaid tokens nb) 1) (return 0))
     (return 1)))
+
+(defn ^:pub ^I32 bl-pend-listed [^Cells tokens ^Cells boxes]
+  (comment "The live list's count, or -1 when the walks cannot read it: no")
+  (comment "region, no list, or an overlay over a box's cell.")
+  (let [^I32 nb (bx-count boxes)]
+    (if (== (bl-pend-tagged tokens nb) 0) (return -1))
+    (if (== (bl-pend-overlaid tokens nb) 1) (return -1))
+    (return (cells-at tokens (bl-pend-count-at nb)))))
+
+(defn ^:pub ^I32 bl-pend-live [^Cells tokens ^I32 box]
+  (comment "Whether a walk acts on `box`'s cell: a float deferred, or a")
+  (comment "resume point.")
+  (let [^I32 t (bl-token-at tokens box)]
+    (if (== t (fr-deferred)) (return 1))
+    (if (>= t 0) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 bl-pend-scan [^Cells tokens ^Cells boxes ^Cells kids ^I32 box
+                               ^I32 upto ^:mut ^Cells out]
+  (comment "The slots before `upto` of `box`'s children that are live, by")
+  (comment "reading every one: what `bl-pend-hits` answers from the list.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 j 0]
+    (while (< j upto)
+      (do (let [^I32 kid (bx-kid boxes kids box j)]
+            (if (>= kid 0)
+              (if (== (bl-pend-live tokens kid) 1)
+                (cells-push out j))))
+          (set j (+ j 1)))))
+  (return (cells-len out)))
+
+(defn ^:pub ^I32 bl-pend-hits [^Cells tokens ^Cells boxes ^Cells kids ^I32 box
+                               ^I32 upto ^:mut ^Cells out]
+  (comment "The slots before `upto` of `box`'s children that are live, in")
+  (comment "ascending order, read off the live list into `out`: answers how")
+  (comment "many, or -1 when there is no list to read (walk every child).")
+  (cells-drop out 0)
+  (let [^I32 nb (bx-count boxes)
+        ^I32 c (bl-pend-listed tokens boxes)
+        ^I32 lat (bl-pend-list-at nb)
+        ^I32 pat (bl-pend-parent-at nb)
+        ^I32 sat (bl-pend-slot-at nb)
+        ^:mut ^I32 i 0]
+    (if (< c 0) (return -1))
+    (while (< i c)
+      (do (let [^I32 b (cells-at tokens (+ lat i))]
+            (if (and (>= b 0) (< b nb))
+              (if (== (cells-at tokens (+ pat b)) box)
+                (let [^I32 j (cells-at tokens (+ sat b))]
+                  (if (< j upto)
+                    (if (== (bl-pend-live tokens b) 1)
+                      (let [^:mut ^I32 q (cells-len out)]
+                        (cells-push out j)
+                        (while (and (> q 0) (> (cells-at out (- q 1)) j))
+                          (do (cells-set out q (cells-at out (- q 1)))
+                              (set q (- q 1))))
+                        (cells-set out q j))))))))
+          (set i (+ i 1))))
+    (if (== (rn-bg-oracle) 1)
+      (let [^Cells full (new-cells) ^I32 m (bl-pend-scan tokens boxes kids box upto full)
+            ^:mut ^I32 x 0]
+        (if (!= m (cells-len out))
+          (panic "D1682 oracle: the live list misses a live child"))
+        (while (< x m)
+          (do (if (!= (cells-at full x) (cells-at out x))
+                (panic "D1682 oracle: the live list names another child"))
+              (set x (+ x 1))))))
+    (return (cells-len out))))
 
 (defn ^:pub ^I32 bl-resume [^Cells tokens ^I32 box]
   (comment "Which child to start at: the box's token, or the first child for a")
@@ -15746,9 +15887,19 @@
         (if (!= pageroom (lu-none))
           (let [^I32 pavail (bl-walk-avail model tokens boxes box isize)
                 ^:mut ^I32 pend k
+                ^Cells phits (new-cells)
+                ^:mut ^I32 plisted -1
+                ^:mut ^I32 phi 0
                 ^:mut ^I32 pj 0]
             (if (> pend n)
               (set pend n))
+            (comment "D1682: only the live children, off the live list")
+            (comment "(`bl-pend-hits`), where there is one.")
+            (set plisted (bl-pend-hits tokens boxes kids box pend phits))
+            (if (== plisted 0)
+              (set pj pend))
+            (if (> plisted 0)
+              (set pj (cells-at phits 0)))
             (while (< pj pend)
               (do (let [^I32 pkid (bx-kid boxes kids box pj)]
                     (if (!= (bx-at boxes pkid (bf-outer)) (ot-inline))
@@ -15808,7 +15959,12 @@
                                       (set lastborder content)
                                       (set lastbottom content)
                                       (set escaping 0))))))))))
-                  (set pj (+ pj 1))))))))
+                  (if (< plisted 0)
+                    (set pj (+ pj 1))
+                    (do (set phi (+ phi 1))
+                        (if (< phi plisted)
+                          (set pj (cells-at phits phi))
+                          (set pj pend))))))))))
     ;; B12: A CONTINUATION OF A TABLE DRAWS ITS `following` AND `all` TOP
     ;; CAPTIONS AGAIN (`-nome-caption-page`), at its top and before the rows
     ;; it resumes: whole and from their first line, the margin before each

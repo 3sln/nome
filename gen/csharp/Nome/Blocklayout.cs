@@ -1970,10 +1970,36 @@ internal static class Blocklayout {
         // The summary cell's index in an arena of `nb` boxes.
         return (nb * 2) + 3;
     }
+    public static int BlPendSlots() {
+        return 64;
+    }
+    public static int BlPendCountAt(int nb) {
+        // The live list's count cell.
+        return BlPendAt(nb) + 1;
+    }
+    public static int BlPendListAt(int nb) {
+        // The live list's first box.
+        return BlPendAt(nb) + 2;
+    }
+    public static int BlPendParentAt(int nb) {
+        // Box 0's parent cell; -1 no parent, -2 listed by more than one.
+        return BlPendListAt(nb) + BlPendSlots();
+    }
+    public static int BlPendSlotAt(int nb) {
+        // Box 0's slot among its parent's children.
+        return BlPendParentAt(nb) + nb;
+    }
+    public static int BlPendEnd(int nb) {
+        // One past the summary region: where overlays start.
+        return BlPendSlotAt(nb) + nb;
+    }
     public static int BlPendTagged(Port.Cells tokens, int nb) {
-        // 1 when the arena holds a summary cell (either tag).
+        // 1 when the arena holds a summary region (either tag).
         int at = BlPendAt(nb);
         if (at >= Port.CellsLen(tokens)) {
+            return 0;
+        }
+        if (Port.CellsLen(tokens) < BlPendEnd(nb)) {
             return 0;
         }
         if (Port.CellsAt(tokens, at) == BlPendClearTag()) {
@@ -1984,6 +2010,61 @@ internal static class Blocklayout {
         }
         return 0;
     }
+    public static int BlPendOpen(Port.Cells tokens, Port.Cells boxes, Port.Cells kids) {
+        // The summary region pushed onto an arena that ends at the summary
+        // cell: unknown, no list, and each box's parent and slot (the box
+        // tree is built once). Answers 1 when it pushed it.
+        int nb = Boxtree.BxCount(boxes);
+        int pat = BlPendParentAt(nb);
+        int sat = BlPendSlotAt(nb);
+        int i = 0;
+        if (Port.CellsLen(tokens) != BlPendAt(nb)) {
+            return 0;
+        }
+        Port.CellsPush(tokens, BlPendUnknownTag());
+        Port.CellsPush(tokens, -1);
+        Port.CellsFill(tokens, BlPendSlots(), -1);
+        Port.CellsFill(tokens, nb, -1);
+        Port.CellsFill(tokens, nb, -1);
+        while (i < nb) {
+            int count = Boxtree.BxAt(boxes, i, Boxtree.BfCount());
+            int k = 0;
+            while (k < count) {
+                int kid = Boxtree.BxKid(boxes, kids, i, k);
+                if ((kid >= 0) && (kid < nb)) {
+                    if (Port.CellsAt(tokens, pat + kid) == -1) {
+                        Port.CellsSet(tokens, pat + kid, i);
+                        Port.CellsSet(tokens, sat + kid, k);
+                    } else {
+                        Port.CellsSet(tokens, pat + kid, -2);
+                    }
+                }
+                k += 1;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int BlPendOverlaid(Port.Cells tokens, int nb) {
+        // 1 when an overlay past the region is over a box's cell, or the
+        // cells past it are not overlay pairs.
+        int end = BlPendEnd(nb);
+        int n = Port.CellsLen(tokens);
+        if (n < end) {
+            return 1;
+        }
+        if (((n - end) % 2) != 0) {
+            return 1;
+        }
+        int i = end;
+        while (i < n) {
+            if (Port.CellsAt(tokens, i) < nb) {
+                return 1;
+            }
+            i += 2;
+        }
+        return 0;
+    }
     public static int BlPendClear(Port.Cells tokens, Port.Cells boxes) {
         // 1 when every box not `fr-complete` is on the resume path: the
         // summary says so and no overlay pushed past it (`bl-tok-set`'s
@@ -1991,24 +2072,106 @@ internal static class Blocklayout {
         // page cell, the frame flags a walk at a page's top sets, is not.
         int nb = Boxtree.BxCount(boxes);
         int at = BlPendAt(nb);
-        int n = Port.CellsLen(tokens);
-        if (n <= at) {
+        if (BlPendTagged(tokens, nb) == 0) {
             return 0;
         }
         if (Port.CellsAt(tokens, at) != BlPendClearTag()) {
             return 0;
         }
-        if (((n - (at + 1)) % 2) != 0) {
+        if (BlPendOverlaid(tokens, nb) == 1) {
             return 0;
         }
-        int i = at + 1;
-        while (i < n) {
-            if (Port.CellsAt(tokens, i) < nb) {
-                return 0;
-            }
-            i += 2;
-        }
         return 1;
+    }
+    public static int BlPendListed(Port.Cells tokens, Port.Cells boxes) {
+        // The live list's count, or -1 when the walks cannot read it: no
+        // region, no list, or an overlay over a box's cell.
+        int nb = Boxtree.BxCount(boxes);
+        if (BlPendTagged(tokens, nb) == 0) {
+            return -1;
+        }
+        if (BlPendOverlaid(tokens, nb) == 1) {
+            return -1;
+        }
+        return Port.CellsAt(tokens, BlPendCountAt(nb));
+    }
+    public static int BlPendLive(Port.Cells tokens, int box) {
+        // Whether a walk acts on `box`'s cell: a float deferred, or a
+        // resume point.
+        int t = BlTokenAt(tokens, box);
+        if (t == Fragment.FrDeferred()) {
+            return 1;
+        }
+        if (t >= 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int BlPendScan(Port.Cells tokens, Port.Cells boxes, Port.Cells kids, int box, int upto, Port.Cells @out) {
+        // The slots before `upto` of `box`'s children that are live, by
+        // reading every one: what `bl-pend-hits` answers from the list.
+        Port.CellsDrop(@out, 0);
+        int j = 0;
+        while (j < upto) {
+            int kid = Boxtree.BxKid(boxes, kids, box, j);
+            if (kid >= 0) {
+                if (BlPendLive(tokens, kid) == 1) {
+                    Port.CellsPush(@out, j);
+                }
+            }
+            j += 1;
+        }
+        return Port.CellsLen(@out);
+    }
+    public static int BlPendHits(Port.Cells tokens, Port.Cells boxes, Port.Cells kids, int box, int upto, Port.Cells @out) {
+        // The slots before `upto` of `box`'s children that are live, in
+        // ascending order, read off the live list into `out`: answers how
+        // many, or -1 when there is no list to read (walk every child).
+        Port.CellsDrop(@out, 0);
+        int nb = Boxtree.BxCount(boxes);
+        int c = BlPendListed(tokens, boxes);
+        int lat = BlPendListAt(nb);
+        int pat = BlPendParentAt(nb);
+        int sat = BlPendSlotAt(nb);
+        int i = 0;
+        if (c < 0) {
+            return -1;
+        }
+        while (i < c) {
+            int b = Port.CellsAt(tokens, lat + i);
+            if ((b >= 0) && (b < nb)) {
+                if (Port.CellsAt(tokens, pat + b) == box) {
+                    int j = Port.CellsAt(tokens, sat + b);
+                    if (j < upto) {
+                        if (BlPendLive(tokens, b) == 1) {
+                            int q = Port.CellsLen(@out);
+                            Port.CellsPush(@out, j);
+                            while ((q > 0) && (Port.CellsAt(@out, q - 1) > j)) {
+                                Port.CellsSet(@out, q, Port.CellsAt(@out, q - 1));
+                                q -= 1;
+                            }
+                            Port.CellsSet(@out, q, j);
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        if (Running.RnBgOracle() == 1) {
+            Port.Cells full = Port.NewCells();
+            int m = BlPendScan(tokens, boxes, kids, box, upto, full);
+            int x = 0;
+            if (m != Port.CellsLen(@out)) {
+                throw new System.ArgumentException("D1682 oracle: the live list misses a live child");
+            }
+            while (x < m) {
+                if (Port.CellsAt(full, x) != Port.CellsAt(@out, x)) {
+                    throw new System.ArgumentException("D1682 oracle: the live list names another child");
+                }
+                x += 1;
+            }
+        }
+        return Port.CellsLen(@out);
     }
     public static int BlResume(Port.Cells tokens, int box) {
         // Which child to start at: the box's token, or the first child for a
@@ -15911,9 +16074,21 @@ internal static class Blocklayout {
                 if (pageroom != Lu.LuNone()) {
                     int pavail = BlWalkAvail(model, tokens, boxes, box, isize);
                     int pend = k;
+                    Port.Cells phits = Port.NewCells();
+                    int plisted = -1;
+                    int phi = 0;
                     int pj = 0;
                     if (pend > n) {
                         pend = n;
+                    }
+                    // D1682: only the live children, off the live list
+                    // (`bl-pend-hits`), where there is one.
+                    plisted = BlPendHits(tokens, boxes, kids, box, pend, phits);
+                    if (plisted == 0) {
+                        pj = pend;
+                    }
+                    if (plisted > 0) {
+                        pj = Port.CellsAt(phits, 0);
                     }
                     while (pj < pend) {
                         int pkid = Boxtree.BxKid(boxes, kids, box, pj);
@@ -15957,7 +16132,16 @@ internal static class Blocklayout {
                                 }
                             }
                         }
-                        pj += 1;
+                        if (plisted < 0) {
+                            pj += 1;
+                        } else {
+                            phi += 1;
+                            if (phi < plisted) {
+                                pj = Port.CellsAt(phits, phi);
+                            } else {
+                                pj = pend;
+                            }
+                        }
                     }
                 }
             }

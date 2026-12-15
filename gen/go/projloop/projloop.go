@@ -1778,6 +1778,7 @@ func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	var rwBix *port.Cells = port.NewCells()
 	var rwBlist *port.Cells = port.NewCells()
 	var ixok int32 = 0
+	var rwCtxs *port.Cells = port.NewCells()
 	var pinsIx *port.Cells = port.NewCells()
 	var pinsList *port.Cells = port.NewCells()
 	var pmode *port.Cells = port.NewCells()
@@ -2017,7 +2018,7 @@ func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 							ixok = 1
 						}
 					}
-					if textpass.TpRefitIn(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, roundIntr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, pchanged, pcand, rwWidths, rwUbidi, rwUp, rwBparents, rwBface, rwSeen, rwOwidths, rwTouched, rwMark, rwBix, rwBlist, ixok) < 0 {
+					if textpass.TpRefitIn(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, roundIntr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, pchanged, pcand, rwWidths, rwUbidi, rwUp, rwBparents, rwBface, rwSeen, rwOwidths, rwTouched, rwMark, rwBix, rwBlist, ixok, rwCtxs) < 0 {
 						live = 0
 					} else {
 						var back int32 = p

@@ -339,6 +339,54 @@ final class Round {
             }
             return on;
         }
+        // D1682: WITH THE LIVE LIST (`bl-pend-listed`) the children that
+        // span are among the listed boxes, so the last of them is the
+        // listed child at the highest slot: the list is read, not the
+        // children after the resume point.
+        int lc = Blocklayout.blPendListed(tokens, boxes);
+        if (lc >= 0) {
+            int nb = Boxtree.bxCount(boxes);
+            int lat = Blocklayout.blPendListAt(nb);
+            int pat = Blocklayout.blPendParentAt(nb);
+            int sat = Blocklayout.blPendSlotAt(nb);
+            int lon = root;
+            int ldown = 1;
+            while (ldown == 1) {
+                int li = 0;
+                int best = -1;
+                int bslot = -1;
+                while (li < lc) {
+                    int lb = Port.cellsAt(tokens, lat + li);
+                    if ((lb >= 0) && (lb < nb)) {
+                        if ((Port.cellsAt(tokens, pat + lb) == lon) && (rdSpans(tokens, lb) == 1)) {
+                            if (Port.cellsAt(tokens, sat + lb) > bslot) {
+                                best = lb;
+                                bslot = Port.cellsAt(tokens, sat + lb);
+                            }
+                        }
+                    }
+                    li += 1;
+                }
+                if (best < 0) {
+                    ldown = 0;
+                } else {
+                    lon = best;
+                }
+            }
+            if (Running.rnBgOracle() == 1) {
+                if (lon != rdDeepestScan(boxes, kids, tokens, root)) {
+                    throw new IllegalArgumentException("D1682 oracle: the live list's deepest box differs");
+                }
+            }
+            return lon;
+        }
+        return rdDeepestScan(boxes, kids, tokens, root);
+    }
+    public static int rdDeepestScan(Port.Cells boxes, Port.Cells kids, Port.Cells tokens, int root) {
+        // `rd-deepest` by reading every child from the end.
+        if (root < 0) {
+            return -1;
+        }
         int at = root;
         int going = 1;
         while (going == 1) {
@@ -1207,6 +1255,8 @@ final class Round {
         // D1629: THE PATH SUMMARY no longer describes the arena.
         if (Blocklayout.blPendTagged(tokens, boxes) == 1) {
             rdTokPut(tokens, Blocklayout.blPendAt(boxes), Blocklayout.blPendUnknownTag(), log, logon);
+            // D1682: and nor does the live list.
+            rdTokPut(tokens, Blocklayout.blPendCountAt(boxes), -1, log, logon);
         }
         int u = prevmark;
         while (u < mark) {
@@ -1316,7 +1366,7 @@ final class Round {
         if (Port.cellsLen(tokens) >= ((boxes * 2) + 3)) {
             // D1629: the path summary, where there is one, is kept.
             if (Blocklayout.blPendTagged(tokens, boxes) == 1) {
-                Port.cellsDrop(tokens, Blocklayout.blPendAt(boxes) + 1);
+                Port.cellsDrop(tokens, Blocklayout.blPendEnd(boxes));
             } else {
                 Port.cellsDrop(tokens, (boxes * 2) + 3);
             }
@@ -1355,30 +1405,56 @@ final class Round {
         // rows are the only ones whose cells can be either (`rd-tokens-in`
         // undoes the rest), so the check is a page's rows, not the
         // document's boxes. Past `rd-pend-most` such boxes it is not made.
+        // D1682: AND THE LIVE LIST, the same rows' boxes whose cell is
+        // either (`bl-pend-hits`), up to `bl-pend-slots` of them, none
+        // listed by two parents.
         int nb = Boxtree.bxCount(boxes);
         int at = Blocklayout.blPendAt(nb);
+        int lat = Blocklayout.blPendListAt(nb);
+        int pat = Blocklayout.blPendParentAt(nb);
         int n = Fragment.frCount(frags);
         Port.Cells open = Port.newCells();
         Port.Cells heirs = Port.newCells();
+        Port.Cells live = Port.newCells();
         int clear = 1;
+        int listok = 1;
         int r = mark;
         if (Port.cellsLen(tokens) < at) {
             return 0;
         }
-        if (Port.cellsLen(tokens) == at) {
-            Port.cellsPush(tokens, Blocklayout.blPendUnknownTag());
-        }
+        Blocklayout.blPendOpen(tokens, boxes, kids);
         if (Blocklayout.blPendTagged(tokens, nb) == 0) {
             return 0;
         }
-        while ((clear == 1) && (r < n)) {
+        while (((clear == 1) || (listok == 1)) && (r < n)) {
             int box = Fragment.frAt(frags, r, Fragment.ffBox());
             if ((box >= 0) && (box < nb)) {
                 int t = Blocklayout.blTokenAt(tokens, box);
+                if ((t == Fragment.frDeferred()) || (t >= 0)) {
+                    if (listok == 1) {
+                        int q = 0;
+                        int dup = 0;
+                        while ((dup == 0) && (q < Port.cellsLen(live))) {
+                            if (Port.cellsAt(live, q) == box) {
+                                dup = 1;
+                            }
+                            q += 1;
+                        }
+                        if (dup == 0) {
+                            if (Port.cellsAt(tokens, pat + box) == -2) {
+                                listok = 0;
+                            }
+                            if (Port.cellsLen(live) >= Blocklayout.blPendSlots()) {
+                                listok = 0;
+                            }
+                            Port.cellsPush(live, box);
+                        }
+                    }
+                }
                 if (t == Fragment.frDeferred()) {
                     clear = 0;
                 }
-                if (t >= 0) {
+                if ((clear == 1) && (t >= 0)) {
                     if (box != rootbox) {
                         Port.cellsPush(open, box);
                     }
@@ -1413,6 +1489,16 @@ final class Round {
             rdTokPut(tokens, at, Blocklayout.blPendClearTag(), log, logon);
         } else {
             rdTokPut(tokens, at, Blocklayout.blPendUnknownTag(), log, logon);
+        }
+        if (listok == 1) {
+            int w = 0;
+            while (w < Port.cellsLen(live)) {
+                rdTokPut(tokens, lat + w, Port.cellsAt(live, w), log, logon);
+                w += 1;
+            }
+            rdTokPut(tokens, Blocklayout.blPendCountAt(nb), Port.cellsLen(live), log, logon);
+        } else {
+            rdTokPut(tokens, Blocklayout.blPendCountAt(nb), -1, log, logon);
         }
         return clear;
     }

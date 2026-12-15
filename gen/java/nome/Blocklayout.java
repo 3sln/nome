@@ -1970,10 +1970,36 @@ final class Blocklayout {
         // The summary cell's index in an arena of `nb` boxes.
         return (nb * 2) + 3;
     }
+    public static int blPendSlots() {
+        return 64;
+    }
+    public static int blPendCountAt(int nb) {
+        // The live list's count cell.
+        return blPendAt(nb) + 1;
+    }
+    public static int blPendListAt(int nb) {
+        // The live list's first box.
+        return blPendAt(nb) + 2;
+    }
+    public static int blPendParentAt(int nb) {
+        // Box 0's parent cell; -1 no parent, -2 listed by more than one.
+        return blPendListAt(nb) + blPendSlots();
+    }
+    public static int blPendSlotAt(int nb) {
+        // Box 0's slot among its parent's children.
+        return blPendParentAt(nb) + nb;
+    }
+    public static int blPendEnd(int nb) {
+        // One past the summary region: where overlays start.
+        return blPendSlotAt(nb) + nb;
+    }
     public static int blPendTagged(Port.Cells tokens, int nb) {
-        // 1 when the arena holds a summary cell (either tag).
+        // 1 when the arena holds a summary region (either tag).
         int at = blPendAt(nb);
         if (at >= Port.cellsLen(tokens)) {
+            return 0;
+        }
+        if (Port.cellsLen(tokens) < blPendEnd(nb)) {
             return 0;
         }
         if (Port.cellsAt(tokens, at) == blPendClearTag()) {
@@ -1984,6 +2010,61 @@ final class Blocklayout {
         }
         return 0;
     }
+    public static int blPendOpen(Port.Cells tokens, Port.Cells boxes, Port.Cells kids) {
+        // The summary region pushed onto an arena that ends at the summary
+        // cell: unknown, no list, and each box's parent and slot (the box
+        // tree is built once). Answers 1 when it pushed it.
+        int nb = Boxtree.bxCount(boxes);
+        int pat = blPendParentAt(nb);
+        int sat = blPendSlotAt(nb);
+        int i = 0;
+        if (Port.cellsLen(tokens) != blPendAt(nb)) {
+            return 0;
+        }
+        Port.cellsPush(tokens, blPendUnknownTag());
+        Port.cellsPush(tokens, -1);
+        Port.cellsFill(tokens, blPendSlots(), -1);
+        Port.cellsFill(tokens, nb, -1);
+        Port.cellsFill(tokens, nb, -1);
+        while (i < nb) {
+            int count = Boxtree.bxAt(boxes, i, Boxtree.bfCount());
+            int k = 0;
+            while (k < count) {
+                int kid = Boxtree.bxKid(boxes, kids, i, k);
+                if ((kid >= 0) && (kid < nb)) {
+                    if (Port.cellsAt(tokens, pat + kid) == -1) {
+                        Port.cellsSet(tokens, pat + kid, i);
+                        Port.cellsSet(tokens, sat + kid, k);
+                    } else {
+                        Port.cellsSet(tokens, pat + kid, -2);
+                    }
+                }
+                k += 1;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int blPendOverlaid(Port.Cells tokens, int nb) {
+        // 1 when an overlay past the region is over a box's cell, or the
+        // cells past it are not overlay pairs.
+        int end = blPendEnd(nb);
+        int n = Port.cellsLen(tokens);
+        if (n < end) {
+            return 1;
+        }
+        if (((n - end) % 2) != 0) {
+            return 1;
+        }
+        int i = end;
+        while (i < n) {
+            if (Port.cellsAt(tokens, i) < nb) {
+                return 1;
+            }
+            i += 2;
+        }
+        return 0;
+    }
     public static int blPendClear(Port.Cells tokens, Port.Cells boxes) {
         // 1 when every box not `fr-complete` is on the resume path: the
         // summary says so and no overlay pushed past it (`bl-tok-set`'s
@@ -1991,24 +2072,106 @@ final class Blocklayout {
         // page cell, the frame flags a walk at a page's top sets, is not.
         int nb = Boxtree.bxCount(boxes);
         int at = blPendAt(nb);
-        int n = Port.cellsLen(tokens);
-        if (n <= at) {
+        if (blPendTagged(tokens, nb) == 0) {
             return 0;
         }
         if (Port.cellsAt(tokens, at) != blPendClearTag()) {
             return 0;
         }
-        if (((n - (at + 1)) % 2) != 0) {
+        if (blPendOverlaid(tokens, nb) == 1) {
             return 0;
         }
-        int i = at + 1;
-        while (i < n) {
-            if (Port.cellsAt(tokens, i) < nb) {
-                return 0;
-            }
-            i += 2;
-        }
         return 1;
+    }
+    public static int blPendListed(Port.Cells tokens, Port.Cells boxes) {
+        // The live list's count, or -1 when the walks cannot read it: no
+        // region, no list, or an overlay over a box's cell.
+        int nb = Boxtree.bxCount(boxes);
+        if (blPendTagged(tokens, nb) == 0) {
+            return -1;
+        }
+        if (blPendOverlaid(tokens, nb) == 1) {
+            return -1;
+        }
+        return Port.cellsAt(tokens, blPendCountAt(nb));
+    }
+    public static int blPendLive(Port.Cells tokens, int box) {
+        // Whether a walk acts on `box`'s cell: a float deferred, or a
+        // resume point.
+        int t = blTokenAt(tokens, box);
+        if (t == Fragment.frDeferred()) {
+            return 1;
+        }
+        if (t >= 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int blPendScan(Port.Cells tokens, Port.Cells boxes, Port.Cells kids, int box, int upto, Port.Cells out) {
+        // The slots before `upto` of `box`'s children that are live, by
+        // reading every one: what `bl-pend-hits` answers from the list.
+        Port.cellsDrop(out, 0);
+        int j = 0;
+        while (j < upto) {
+            int kid = Boxtree.bxKid(boxes, kids, box, j);
+            if (kid >= 0) {
+                if (blPendLive(tokens, kid) == 1) {
+                    Port.cellsPush(out, j);
+                }
+            }
+            j += 1;
+        }
+        return Port.cellsLen(out);
+    }
+    public static int blPendHits(Port.Cells tokens, Port.Cells boxes, Port.Cells kids, int box, int upto, Port.Cells out) {
+        // The slots before `upto` of `box`'s children that are live, in
+        // ascending order, read off the live list into `out`: answers how
+        // many, or -1 when there is no list to read (walk every child).
+        Port.cellsDrop(out, 0);
+        int nb = Boxtree.bxCount(boxes);
+        int c = blPendListed(tokens, boxes);
+        int lat = blPendListAt(nb);
+        int pat = blPendParentAt(nb);
+        int sat = blPendSlotAt(nb);
+        int i = 0;
+        if (c < 0) {
+            return -1;
+        }
+        while (i < c) {
+            int b = Port.cellsAt(tokens, lat + i);
+            if ((b >= 0) && (b < nb)) {
+                if (Port.cellsAt(tokens, pat + b) == box) {
+                    int j = Port.cellsAt(tokens, sat + b);
+                    if (j < upto) {
+                        if (blPendLive(tokens, b) == 1) {
+                            int q = Port.cellsLen(out);
+                            Port.cellsPush(out, j);
+                            while ((q > 0) && (Port.cellsAt(out, q - 1) > j)) {
+                                Port.cellsSet(out, q, Port.cellsAt(out, q - 1));
+                                q -= 1;
+                            }
+                            Port.cellsSet(out, q, j);
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        if (Running.rnBgOracle() == 1) {
+            Port.Cells full = Port.newCells();
+            int m = blPendScan(tokens, boxes, kids, box, upto, full);
+            int x = 0;
+            if (m != Port.cellsLen(out)) {
+                throw new IllegalArgumentException("D1682 oracle: the live list misses a live child");
+            }
+            while (x < m) {
+                if (Port.cellsAt(full, x) != Port.cellsAt(out, x)) {
+                    throw new IllegalArgumentException("D1682 oracle: the live list names another child");
+                }
+                x += 1;
+            }
+        }
+        return Port.cellsLen(out);
     }
     public static int blResume(Port.Cells tokens, int box) {
         // Which child to start at: the box's token, or the first child for a
@@ -15911,9 +16074,21 @@ final class Blocklayout {
                 if (pageroom != Lu.luNone()) {
                     int pavail = blWalkAvail(model, tokens, boxes, box, isize);
                     int pend = k;
+                    Port.Cells phits = Port.newCells();
+                    int plisted = -1;
+                    int phi = 0;
                     int pj = 0;
                     if (pend > n) {
                         pend = n;
+                    }
+                    // D1682: only the live children, off the live list
+                    // (`bl-pend-hits`), where there is one.
+                    plisted = blPendHits(tokens, boxes, kids, box, pend, phits);
+                    if (plisted == 0) {
+                        pj = pend;
+                    }
+                    if (plisted > 0) {
+                        pj = Port.cellsAt(phits, 0);
                     }
                     while (pj < pend) {
                         int pkid = Boxtree.bxKid(boxes, kids, box, pj);
@@ -15957,7 +16132,16 @@ final class Blocklayout {
                                 }
                             }
                         }
-                        pj += 1;
+                        if (plisted < 0) {
+                            pj += 1;
+                        } else {
+                            phi += 1;
+                            if (phi < plisted) {
+                                pj = Port.cellsAt(phits, phi);
+                            } else {
+                                pj = pend;
+                            }
+                        }
                     }
                 }
             }

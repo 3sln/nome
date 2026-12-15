@@ -1775,6 +1775,64 @@ fn test_the_deepest_box_spanning_a_break() {
     crate::port::assert_eq(rd_margin_element(boxes, kids, tokens, rootbox), 2, "the margin boxes inherit their counters from that element");
 }
 #[test]
+fn test_the_live_list_answers_as_the_full_scan() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let log: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let full: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let root: i32 = build_doc(nodes, disp, facts, model, brk, 40, 3200);
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
+    let nb: i32 = bx_count(boxes);
+    rd_token_room(tokens, nb, 6400, 0);
+    fr_push(frags, rootbox, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 30);
+    fr_push(frags, bx_kid(boxes, kids, rootbox, 5), 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_deferred());
+    fr_push(frags, bx_kid(boxes, kids, rootbox, 12), 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 0);
+    fr_push(frags, bx_kid(boxes, kids, rootbox, 30), 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 2);
+    rd_tokens_in(frags, tokens, 0, 0, nb, log, 0);
+    rd_pend_summary(frags, tokens, boxes, kids, 0, rootbox, log, 0);
+    crate::port::assert_eq(bl_pend_clear(tokens, boxes), 0, "a deferred float: the summary is not clear");
+    crate::port::assert_eq(bl_pend_listed(tokens, boxes), 4, "the root and three children are live");
+    crate::port::assert_eq(bl_pend_hits(tokens, boxes, kids, rootbox, 30, hits), bl_pend_scan(tokens, boxes, kids, rootbox, 30, full), "before the resume point: as many live children as the scan finds");
+    crate::port::assert_eq(crate::port::cells_len(hits), 2, "the deferred float and the carried child");
+    crate::port::assert_eq(crate::port::cells_at(hits, 0), crate::port::cells_at(full, 0), "the first at the scan's slot");
+    crate::port::assert_eq(crate::port::cells_at(hits, 1), crate::port::cells_at(full, 1), "and the second");
+    crate::port::assert_eq(bl_pend_hits(tokens, boxes, kids, rootbox, 40, hits), bl_pend_scan(tokens, boxes, kids, rootbox, 40, full), "every child: the resumed one too");
+    crate::port::assert_eq(crate::port::cells_at(hits, 2), crate::port::cells_at(full, 2), "at the scan's slot");
+    crate::port::assert_eq(rd_deepest(boxes, kids, tokens, rootbox), rd_deepest_scan(boxes, kids, tokens, rootbox), "the deepest spanning box is the scan's");
+    crate::port::assert_eq(rd_deepest(boxes, kids, tokens, rootbox), bx_kid(boxes, kids, rootbox, 30), "the child resumed at, not the earlier one carried");
+    // AN OVERLAY OVER A BOX'S CELL: the list no longer describes it.
+    let umark: i32 = crate::port::cells_len(tokens);
+    bl_tok_set(tokens, bx_kid(boxes, kids, rootbox, 3), 0);
+    crate::port::assert_eq(bl_pend_hits(tokens, boxes, kids, rootbox, 30, hits), -1, "an overlaid box cell: no list, every child read");
+    crate::port::assert_eq(bl_pend_scan(tokens, boxes, kids, rootbox, 30, full), 3, "and the scan sees the overlaid child");
+    bl_tok_undo(tokens, umark);
+    // THE NEXT PAGE: the root at child 35, which alone is live.
+    let mark: i32 = fr_count(frags);
+    fr_push(frags, rootbox, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 35);
+    fr_push(frags, bx_kid(boxes, kids, rootbox, 35), 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 1);
+    rd_tokens_in(frags, tokens, 0, mark, nb, log, 0);
+    crate::port::assert_eq(bl_pend_listed(tokens, boxes), -1, "the cells moved: no list until summarised");
+    rd_pend_summary(frags, tokens, boxes, kids, mark, rootbox, log, 0);
+    crate::port::assert_eq(bl_pend_clear(tokens, boxes), 1, "the path only: clear");
+    crate::port::assert_eq(bl_pend_hits(tokens, boxes, kids, rootbox, 35, hits), bl_pend_scan(tokens, boxes, kids, rootbox, 35, full), "the earlier page's live children are complete again");
+    crate::port::assert_eq(crate::port::cells_len(hits), 0, "none before the resume point");
+    crate::port::assert_eq(bl_pend_hits(tokens, boxes, kids, rootbox, 40, hits), 1, "the resumed child");
+    crate::port::assert_eq(crate::port::cells_at(hits, 0), 35, "at its slot");
+}
+#[test]
 fn test_nothing_spans_a_break_in_a_one_page_document() {
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();

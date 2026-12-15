@@ -63,7 +63,9 @@
             [nome.blocklayout :refer [bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-pend-clear bl-pend-clear-tag bl-pend-unknown-tag
-                                      bl-pend-at bl-pend-tagged
+                                      bl-pend-at bl-pend-tagged bl-pend-end bl-pend-open
+                                      bl-pend-listed bl-pend-count-at bl-pend-list-at
+                                      bl-pend-parent-at bl-pend-slot-at bl-pend-slots
                                       bl-root-room bl-root-block bl-root-inline bl-root-margin
                                       bm-at bm-inline-of bm-used-inline bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -124,7 +126,8 @@
                                         fg-block-count fg-block-height
                                         fg-start fg-blocks]]
             [nome.impose :refer [im-sheets im-sides im-slots im-order]]
-            [kin.lang :refer [defn return let set while if comment do or and
+            [nome.running :refer [rn-bg-oracle]]
+            [kin.lang :refer [defn declarefn return let set while if comment do or and panic
                               + - * < > <= >= == != quot bit-and rem]]))
 
 ;; ---------------------------------------------------- the blocks to paginate
@@ -520,6 +523,8 @@
     (return 1))
   (return 0))
 
+(declarefn rd-deepest-scan)
+
 (defn ^:pub ^I32 rd-deepest [^Cells boxes ^Cells kids ^Cells tokens ^I32 root]
   (comment "The deepest box in the normal flow that spans the break, which is")
   (comment "the end of the token arena's path -- or `root` when nothing spans")
@@ -546,6 +551,42 @@
             (set on c)
             (set descending 0))))
       (return on)))
+  (comment "D1682: WITH THE LIVE LIST (`bl-pend-listed`) the children that")
+  (comment "span are among the listed boxes, so the last of them is the")
+  (comment "listed child at the highest slot: the list is read, not the")
+  (comment "children after the resume point.")
+  (let [^I32 lc (bl-pend-listed tokens boxes)]
+    (if (>= lc 0)
+      (let [^I32 nb (bx-count boxes)
+            ^I32 lat (bl-pend-list-at nb)
+            ^I32 pat (bl-pend-parent-at nb)
+            ^I32 sat (bl-pend-slot-at nb)
+            ^:mut ^I32 lon root
+            ^:mut ^I32 ldown 1]
+        (while (== ldown 1)
+          (let [^:mut ^I32 li 0 ^:mut ^I32 best -1 ^:mut ^I32 bslot -1]
+            (while (< li lc)
+              (do (let [^I32 lb (cells-at tokens (+ lat li))]
+                    (if (and (>= lb 0) (< lb nb))
+                      (if (and (== (cells-at tokens (+ pat lb)) lon)
+                               (== (rd-spans tokens lb) 1))
+                        (if (> (cells-at tokens (+ sat lb)) bslot)
+                          (do (set best lb)
+                              (set bslot (cells-at tokens (+ sat lb))))))))
+                  (set li (+ li 1))))
+            (if (< best 0)
+              (set ldown 0)
+              (set lon best))))
+        (if (== (rn-bg-oracle) 1)
+          (if (!= lon (rd-deepest-scan boxes kids tokens root))
+            (panic "D1682 oracle: the live list's deepest box differs")))
+        (return lon))))
+  (return (rd-deepest-scan boxes kids tokens root)))
+
+(defn ^:pub ^I32 rd-deepest-scan [^Cells boxes ^Cells kids ^Cells tokens ^I32 root]
+  (comment "`rd-deepest` by reading every child from the end.")
+  (if (< root 0)
+    (return -1))
   (let [^:mut ^I32 at root
         ^:mut ^I32 going 1]
     (while (== going 1)
@@ -1402,7 +1443,9 @@
             (cells-push tokens 0)))))
   (comment "D1629: THE PATH SUMMARY no longer describes the arena.")
   (if (== (bl-pend-tagged tokens boxes) 1)
-    (rd-tok-put tokens (bl-pend-at boxes) (bl-pend-unknown-tag) log logon))
+    (do (rd-tok-put tokens (bl-pend-at boxes) (bl-pend-unknown-tag) log logon)
+        (comment "D1682: and nor does the live list.")
+        (rd-tok-put tokens (bl-pend-count-at boxes) -1 log logon)))
   (let [^:mut ^I32 u prevmark]
     (while (< u mark)
       (do (let [^I32 undobox (fr-at frags u (ff-box))]
@@ -1502,7 +1545,7 @@
   (if (>= (cells-len tokens) (+ (* boxes 2) 3))
     (do (comment "D1629: the path summary, where there is one, is kept.")
         (if (== (bl-pend-tagged tokens boxes) 1)
-          (cells-drop tokens (+ (bl-pend-at boxes) 1))
+          (cells-drop tokens (bl-pend-end boxes))
           (cells-drop tokens (+ (* boxes 2) 3)))
         (rd-tok-put tokens boxes room log logon)
         (rd-tok-put tokens (+ boxes 1) -1 log logon)
@@ -1537,26 +1580,44 @@
   (comment "rows are the only ones whose cells can be either (`rd-tokens-in`")
   (comment "undoes the rest), so the check is a page's rows, not the")
   (comment "document's boxes. Past `rd-pend-most` such boxes it is not made.")
+  (comment "D1682: AND THE LIVE LIST, the same rows' boxes whose cell is")
+  (comment "either (`bl-pend-hits`), up to `bl-pend-slots` of them, none")
+  (comment "listed by two parents.")
   (let [^I32 nb (bx-count boxes)
         ^I32 at (bl-pend-at nb)
+        ^I32 lat (bl-pend-list-at nb)
+        ^I32 pat (bl-pend-parent-at nb)
         ^I32 n (fr-count frags)
         ^Cells open (new-cells)
         ^Cells heirs (new-cells)
+        ^Cells live (new-cells)
         ^:mut ^I32 clear 1
+        ^:mut ^I32 listok 1
         ^:mut ^I32 r mark]
     (if (< (cells-len tokens) at)
       (return 0))
-    (if (== (cells-len tokens) at)
-      (cells-push tokens (bl-pend-unknown-tag)))
+    (bl-pend-open tokens boxes kids)
     (if (== (bl-pend-tagged tokens nb) 0)
       (return 0))
-    (while (and (== clear 1) (< r n))
+    (while (and (or (== clear 1) (== listok 1)) (< r n))
       (do (let [^I32 box (fr-at frags r (ff-box))]
             (if (and (>= box 0) (< box nb))
               (let [^I32 t (bl-token-at tokens box)]
+                (if (or (== t (fr-deferred)) (>= t 0))
+                  (if (== listok 1)
+                    (let [^:mut ^I32 q 0 ^:mut ^I32 dup 0]
+                      (while (and (== dup 0) (< q (cells-len live)))
+                        (do (if (== (cells-at live q) box) (set dup 1))
+                            (set q (+ q 1))))
+                      (if (== dup 0)
+                        (do (if (== (cells-at tokens (+ pat box)) -2)
+                              (set listok 0))
+                            (if (>= (cells-len live) (bl-pend-slots))
+                              (set listok 0))
+                            (cells-push live box))))))
                 (if (== t (fr-deferred))
                   (set clear 0))
-                (if (>= t 0)
+                (if (and (== clear 1) (>= t 0))
                   (do (if (!= box rootbox)
                         (cells-push open box))
                       (let [^I32 heir (bx-kid boxes kids box t)]
@@ -1580,6 +1641,13 @@
     (if (== clear 1)
       (rd-tok-put tokens at (bl-pend-clear-tag) log logon)
       (rd-tok-put tokens at (bl-pend-unknown-tag) log logon))
+    (if (== listok 1)
+      (let [^:mut ^I32 w 0]
+        (while (< w (cells-len live))
+          (do (rd-tok-put tokens (+ lat w) (cells-at live w) log logon)
+              (set w (+ w 1))))
+        (rd-tok-put tokens (bl-pend-count-at nb) (cells-len live) log logon))
+      (rd-tok-put tokens (bl-pend-count-at nb) -1 log logon))
     (return clear)))
 
 ;; Layout can resume at a forced break in the ordinary root flow. Keep the

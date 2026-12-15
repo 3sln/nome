@@ -33,6 +33,7 @@ import (
 	"nome/ortho"
 	"nome/port"
 	"nome/positioned"
+	"nome/running"
 	"nome/sizing"
 	"nome/subgrid"
 	"nome/tabledata"
@@ -392,6 +393,55 @@ func RdDeepest(boxes *port.Cells, kids *port.Cells, tokens *port.Cells, root int
 			}
 		}
 		return on
+	}
+	// D1682: WITH THE LIVE LIST (`bl-pend-listed`) the children that
+	// span are among the listed boxes, so the last of them is the
+	// listed child at the highest slot: the list is read, not the
+	// children after the resume point.
+	var lc int32 = blocklayout.BlPendListed(tokens, boxes)
+	if lc >= 0 {
+		var nb int32 = boxtree.BxCount(boxes)
+		var lat int32 = blocklayout.BlPendListAt(nb)
+		var pat int32 = blocklayout.BlPendParentAt(nb)
+		var sat int32 = blocklayout.BlPendSlotAt(nb)
+		var lon int32 = root
+		var ldown int32 = 1
+		for ldown == 1 {
+			var li int32 = 0
+			var best int32 = -1
+			var bslot int32 = -1
+			for li < lc {
+				var lb int32 = port.CellsAt(tokens, lat+li)
+				if (lb >= 0) && (lb < nb) {
+					if (port.CellsAt(tokens, pat+lb) == lon) && (RdSpans(tokens, lb) == 1) {
+						if port.CellsAt(tokens, sat+lb) > bslot {
+							best = lb
+							bslot = port.CellsAt(tokens, sat+lb)
+						}
+					}
+				}
+				li += 1
+			}
+			if best < 0 {
+				ldown = 0
+			} else {
+				lon = best
+			}
+		}
+		if running.RnBgOracle() == 1 {
+			if lon != RdDeepestScan(boxes, kids, tokens, root) {
+				panic("D1682 oracle: the live list's deepest box differs")
+			}
+		}
+		return lon
+	}
+	return RdDeepestScan(boxes, kids, tokens, root)
+}
+
+func RdDeepestScan(boxes *port.Cells, kids *port.Cells, tokens *port.Cells, root int32) int32 {
+	// `rd-deepest` by reading every child from the end.
+	if root < 0 {
+		return -1
 	}
 	var at int32 = root
 	var going int32 = 1
@@ -1307,6 +1357,8 @@ func RdTokensIn(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int3
 	// D1629: THE PATH SUMMARY no longer describes the arena.
 	if blocklayout.BlPendTagged(tokens, boxes) == 1 {
 		RdTokPut(tokens, blocklayout.BlPendAt(boxes), blocklayout.BlPendUnknownTag(), log, logon)
+		// D1682: and nor does the live list.
+		RdTokPut(tokens, blocklayout.BlPendCountAt(boxes), -1, log, logon)
 	}
 	var u int32 = prevmark
 	for u < mark {
@@ -1421,7 +1473,7 @@ func RdTokenRoomIn(tokens *port.Cells, boxes int32, room int32, capped int32, lo
 	if port.CellsLen(tokens) >= ((boxes * 2) + 3) {
 		// D1629: the path summary, where there is one, is kept.
 		if blocklayout.BlPendTagged(tokens, boxes) == 1 {
-			port.CellsDrop(tokens, blocklayout.BlPendAt(boxes)+1)
+			port.CellsDrop(tokens, blocklayout.BlPendEnd(boxes))
 		} else {
 			port.CellsDrop(tokens, (boxes*2)+3)
 		}
@@ -1463,30 +1515,56 @@ func RdPendSummary(frags *port.Cells, tokens *port.Cells, boxes *port.Cells, kid
 	// rows are the only ones whose cells can be either (`rd-tokens-in`
 	// undoes the rest), so the check is a page's rows, not the
 	// document's boxes. Past `rd-pend-most` such boxes it is not made.
+	// D1682: AND THE LIVE LIST, the same rows' boxes whose cell is
+	// either (`bl-pend-hits`), up to `bl-pend-slots` of them, none
+	// listed by two parents.
 	var nb int32 = boxtree.BxCount(boxes)
 	var at int32 = blocklayout.BlPendAt(nb)
+	var lat int32 = blocklayout.BlPendListAt(nb)
+	var pat int32 = blocklayout.BlPendParentAt(nb)
 	var n int32 = fragment.FrCount(frags)
 	var open *port.Cells = port.NewCells()
 	var heirs *port.Cells = port.NewCells()
+	var live *port.Cells = port.NewCells()
 	var clear int32 = 1
+	var listok int32 = 1
 	var r int32 = mark
 	if port.CellsLen(tokens) < at {
 		return 0
 	}
-	if port.CellsLen(tokens) == at {
-		port.CellsPush(tokens, blocklayout.BlPendUnknownTag())
-	}
+	blocklayout.BlPendOpen(tokens, boxes, kids)
 	if blocklayout.BlPendTagged(tokens, nb) == 0 {
 		return 0
 	}
-	for (clear == 1) && (r < n) {
+	for ((clear == 1) || (listok == 1)) && (r < n) {
 		var box int32 = fragment.FrAt(frags, r, fragment.FfBox())
 		if (box >= 0) && (box < nb) {
 			var t int32 = blocklayout.BlTokenAt(tokens, box)
+			if (t == fragment.FrDeferred()) || (t >= 0) {
+				if listok == 1 {
+					var q int32 = 0
+					var dup int32 = 0
+					for (dup == 0) && (q < port.CellsLen(live)) {
+						if port.CellsAt(live, q) == box {
+							dup = 1
+						}
+						q += 1
+					}
+					if dup == 0 {
+						if port.CellsAt(tokens, pat+box) == -2 {
+							listok = 0
+						}
+						if port.CellsLen(live) >= blocklayout.BlPendSlots() {
+							listok = 0
+						}
+						port.CellsPush(live, box)
+					}
+				}
+			}
 			if t == fragment.FrDeferred() {
 				clear = 0
 			}
-			if t >= 0 {
+			if (clear == 1) && (t >= 0) {
 				if box != rootbox {
 					port.CellsPush(open, box)
 				}
@@ -1521,6 +1599,16 @@ func RdPendSummary(frags *port.Cells, tokens *port.Cells, boxes *port.Cells, kid
 		RdTokPut(tokens, at, blocklayout.BlPendClearTag(), log, logon)
 	} else {
 		RdTokPut(tokens, at, blocklayout.BlPendUnknownTag(), log, logon)
+	}
+	if listok == 1 {
+		var w int32 = 0
+		for w < port.CellsLen(live) {
+			RdTokPut(tokens, lat+w, port.CellsAt(live, w), log, logon)
+			w += 1
+		}
+		RdTokPut(tokens, blocklayout.BlPendCountAt(nb), port.CellsLen(live), log, logon)
+	} else {
+		RdTokPut(tokens, blocklayout.BlPendCountAt(nb), -1, log, logon)
 	}
 	return clear
 }
