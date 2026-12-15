@@ -64,7 +64,7 @@ repo=$(pwd)
 kin_dir="$HOME/Projects/@3sln/kin"
 
 usage() {
-  echo "usage: kin/scripts/remote-gates [gate...] [--inventory --base <ref> [--after <ref>] [--after-threads N] [--expect-identical] [--jobs N] [--pdfs]] [--keep]" >&2
+  echo "usage: kin/scripts/remote-gates [gate...] [--inventory --base <ref> [--after <ref>] [--after-threads N] [--expect-identical] [--jobs N] [--pdfs]] [--keep] [--dry-run]" >&2
   exit 2
 }
 keep=0
@@ -76,6 +76,7 @@ inv_expect=0
 inv_jobs=8
 inv_pdfs=0
 inv_threads=0
+dry_run=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --keep) keep=1 ;;
@@ -86,6 +87,7 @@ while [ $# -gt 0 ]; do
     --jobs) [ $# -ge 2 ] || usage; inv_jobs=$2; shift ;;
     --after-threads) [ $# -ge 2 ] || usage; inv_threads=$2; shift ;;
     --pdfs) inv_pdfs=1 ;;
+    --dry-run) dry_run=1 ;;
     -*) usage ;;
     *) gates="${gates:+$gates }$1" ;;
   esac
@@ -103,6 +105,19 @@ case "$inv_jobs" in ''|*[!0-9]*|0) echo "FAIL --jobs takes a positive integer" >
 case "$inv_threads" in ''|*[!0-9]*) echo "FAIL --after-threads takes a worker count" >&2; exit 2 ;; esac
 if [ -z "$gates" ] && [ "$inventory" = 0 ]; then
   usage
+fi
+# A KINDED GATE RUNS ONCE PER KIND (D1687). `bb driverdocs` bare is its usage
+# line and exits 2, so a bare `driverdocs` here went red without running. Each
+# gate becomes its runnable tokens -- `gate`, or `gate:kind` per kind its script
+# reports (`bb ci forms`); a token that already names its kind is kept. gates.yml
+# runs `gate:kind` as `bb gate kind`. `--dry-run` prints the tokens and stops.
+if [ -n "$gates" ]; then
+  # shellcheck disable=SC2086 # $gates is a word list
+  gates=$(cd "$repo" && bb ci forms $gates) || { echo "FAIL bb ci forms could not expand: $gates" >&2; exit 2; }
+fi
+if [ "$dry_run" = 1 ]; then
+  echo "$gates"
+  exit 0
 fi
 
 # --- kin's HEAD must already be reachable from kin's origin -------------
@@ -309,7 +324,7 @@ print(int((b-a).total_seconds()))
     dur="${dur:-?}s"
   fi
 
-  out_file="$out_dir/gate-$gate-output/gate-output.txt"
+  out_file="$out_dir/gate-$(printf '%s' "$gate" | tr ':' '-')-output/gate-output.txt"
   if [ "$conclusion" = "missing" ]; then
     result="FAIL"; note="(no such job: gate ($gate) was not in this run)"
   elif [ ! -f "$out_file" ]; then

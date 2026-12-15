@@ -52,6 +52,11 @@
 (def kinds
   {"cascade"  {:corpus "test/cascade/cascade.json" :stage "winner"}
    "computed" {:corpus "test/computed/computed.json" :stage "resolved"}})
+;; `--kinds` names them, so `bb ci reach` and remote-gates run this once per
+;; kind instead of bare (D1687: a bare run is this script's usage line, red).
+(when (= "--kinds" (first argv))
+  (println (str/join " " (sort (keys kinds))))
+  (System/exit 0))
 (def kind
   (or (kinds (first argv))
       (do (println "  FAIL driverdocs wants a kind --"

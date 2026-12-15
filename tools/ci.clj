@@ -7,6 +7,8 @@
 ;;   bb ci verify-plan --head SHA --mode scoped|full
 ;;                                          scoped: the base is the newest first-parent ancestor with a green nome/verified status (D1459, emon D550)
 ;;   bb ci pr-plan --base REF [--head REF]  pr.yml's heavy gates: ci/gate-map.edn `:pr :rules` over the changed paths (D1459)
+;;   bb ci reach [--base REF] [kin/x.kin ...]  the module gates changed kin modules reach, in their runnable forms (D1659, D1687)
+;;   bb ci forms GATE...                    remote-gates' tokens for those gates: `gate` or `gate:kind` per kind (D1687)
 ;;   bb ci cheap                            the always-cheap sweep (docs/agent-brief.md), each gate green = exit 0 and no FAIL
 ;;   bb ci core                             the release core: coverage, version, api-diff, release-audit, release-check, release-policy
 (require '[clojure.edn :as edn] '[clojure.set] '[clojure.string :as str]
@@ -92,6 +94,29 @@
                          own-nome? (some #(re-find #"(?m)^package nome$" (slurp %)) gos)
                          im (apply clojure.set/union #{} (map go-imports gos))]]
                [g (if own-nome? (disj im "nome") im)]))))
+;; A GATE THAT WANTS A KIND (D1687). `bb driverdocs` with no argument prints `FAIL driverdocs wants a kind` and exits 2, so a
+;; reach list that names it bare sent remote-gates a gate that could only go red. A kinded gate's script answers `--kinds` with
+;; the kinds it runs under (read off its own table); its runnable forms are `gate kind` for each one, and every other gate's is
+;; itself. Which gates are kinded is read from the scripts too: one whose script handles `--kinds`.
+(defn gate-kinds
+  "The kinds a gate's script reports under `--kinds`, or nil for a gate that runs bare."
+  [g]
+  (when-let [t (get (:tasks (edn/read-string (slurp "bb.edn"))) (symbol g))]
+    (when (map? t)
+      (when-let [script (first (filter #(and (not (str/ends-with? % ".go")) (str/includes? (slurp %) "\"--kinds\""))
+                                       (task-files t)))]
+        (let [r (p/shell {:out :string :err :string :continue true} script "--kinds")
+              ks (remove str/blank? (str/split (str/trim (:out r)) #"\s+"))]
+          (when-not (and (zero? (:exit r)) (seq ks))
+            (throw (ex-info (str script " --kinds reported no kinds: " (:err r)) {})))
+          (vec ks))))))
+(defn runnable-forms "gate -> the argument vectors it runs under: [[]] for a bare gate, [[k] ...] for a kinded one." [g]
+  (if-let [ks (gate-kinds g)] (mapv vector ks) [[]]))
+(defn remote-tokens
+  "remote-gates' tokens for a gate list: `gate` or `gate:kind` (one token per runnable form; a token that already names its
+   kind stays as it is)."
+  [gates]
+  (vec (mapcat (fn [g] (if (str/includes? g ":") [g] (map #(str/join ":" (cons g %)) (runnable-forms g)))) gates)))
 (defn kin-modules "The generated modules a set of changed paths changes: kin/<m>.kin with a gen/go/<m>." [paths]
   (set (for [p paths :let [[_ m] (re-matches #"kin/([a-z0-9]+)\.kin" p)] :when (and m (.isDirectory (java.io.File. (str "gen/go/" m))))] m)))
 (defn reach
@@ -121,8 +146,14 @@
     (println "gates that render through the host (reach every module; the brief's change-kind rows pick among them):"
              (str/join " " (:engine r)))
     (when (seq (:modules r))
-      (println (str "run: the usual set, the change-kind rows, and bb "
-                    (str/join ", bb " (concat (:direct r) (:closure r))))))))
+      (let [named (concat (:direct r) (:closure r))
+            kinded (filter gate-kinds (:engine r))]
+        (println (str "run: the usual set, the change-kind rows, and "
+                      (str/join ", " (for [g named f (runnable-forms g)] (str/join " " (cons "bb" (cons g f)))))))
+        (when (seq kinded)
+          (println (str "kinded gates above run once per kind: "
+                        (str/join ", " (for [g kinded f (runnable-forms g)] (str/join " " (cons "bb" (cons g f))))))))
+        (println (str "remote: kin/scripts/remote-gates " (str/join " " (remote-tokens named))))))))
 (defn pr-plan [{:keys [base head]}]
   (let [paths (changed base (or head "HEAD")) gates (pr-gates (:pr (config)) paths)]
     (println (json/generate-string {:heavy gates :gates (str/join " " gates) :has_heavy (boolean (seq gates)) :paths (count paths)}))))
@@ -157,7 +188,20 @@
                          ["a styleshare change reaches them through gen/go's imports"
                           (every? (set (:closure (reach (kin-modules ["kin/styleshare.kin"])))) ["cascade" "computed"])]
                          ["a host-rendering harness is not mistaken for a module gate"
-                          (not-any? (set (:engine (reach #{}))) ["cascade" "computed"])]]]
+                          (not-any? (set (:engine (reach #{}))) ["cascade" "computed"])]
+                         ;; D1687: `ci reach` named `driverdocs` bare, remote-gates ran it bare, and it went red on its usage line.
+                         ["a gate whose script refuses a bare run reports its kinds"
+                          (every? (fn [g] (let [t (get (:tasks (edn/read-string (slurp "bb.edn"))) (symbol g))
+                                                refuses? (and (map? t) (some #(re-find #"wants a kind" (slurp %)) (task-files t)))]
+                                            (or (not refuses?) (seq (gate-kinds g)))))
+                                  (:gates (config)))]
+                         ["driverdocs expands to one remote token per kind, none bare"
+                          (let [ts (remote-tokens ["driverdocs"])]
+                            (and (= (count ts) (count (gate-kinds "driverdocs"))) (> (count ts) 1)
+                                 (every? #(str/starts-with? % "driverdocs:") ts)))]
+                         ["remote-gates sends the same tokens (its --dry-run)"
+                          (let [r (p/shell {:out :string :err :string :continue true} "kin/scripts/remote-gates" "--dry-run" "driverdocs" "engine")]
+                            (= (str/join " " (remote-tokens ["driverdocs" "engine"])) (str/trim (:out r))))]]]
       (assert ok? label) (println "ok" label))
     (println "ci self-test ok")))
 
@@ -168,6 +212,7 @@
     "verify-plan" (verify-plan (opts more))
     "pr-plan" (pr-plan (opts more))
     "reach" (reach-cmd more)
+    "forms" (println (str/join " " (remote-tokens more)))
     "cheap" (cheap)
     "--self-test" (self-test)
     "core" (do (coverage)

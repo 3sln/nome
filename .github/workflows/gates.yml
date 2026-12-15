@@ -259,6 +259,7 @@ jobs:
             cargo-
 
       - name: bb ${{ matrix.gate }}
+        id: run
         working-directory: nome
         env:
           NOME_JDK: ${{ env.JAVA_HOME }}
@@ -266,10 +267,15 @@ jobs:
           LC_ALL: en_US.UTF-8
         run: |
           set -o pipefail
-          if [[ '${{ matrix.gate }}' == docs ]]; then
+          # `gate:kind` is `bb gate kind` (D1687: remote-gates sends a kinded
+          # gate such as driverdocs once per kind, never bare).
+          token='${{ matrix.gate }}'
+          read -r -a gate_cmd <<< "${token//:/ }"
+          echo "artifact=gate-${token//:/-}-output" >> "$GITHUB_OUTPUT"
+          if [[ "$token" == docs ]]; then
             bb docs --check 2>&1 | tee gate-output.txt
           else
-            bb ${{ matrix.gate }} 2>&1 | tee gate-output.txt
+            bb "${gate_cmd[@]}" 2>&1 | tee gate-output.txt
           fi
           if grep -q 'FAIL' gate-output.txt; then
             echo "::error::bb ${{ matrix.gate }} reported FAIL in its output"
@@ -280,7 +286,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: gate-${{ matrix.gate }}-output
+          name: ${{ steps.run.outputs.artifact || format('gate-{0}-output', matrix.gate) }}
           path: nome/gate-output.txt
           retention-days: 14
 
