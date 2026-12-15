@@ -6,7 +6,7 @@ namespace Nome;
 
 internal static class Adjoin {
     public static int AfStride() {
-        return 15;
+        return 18;
     }
     public static int AfFlow() {
         return 0;
@@ -52,6 +52,15 @@ internal static class Adjoin {
     }
     public static int AfReplaced() {
         return 14;
+    }
+    public static int AfOof() {
+        return 15;
+    }
+    public static int AfOofTop() {
+        return 16;
+    }
+    public static int AfOofBottom() {
+        return 17;
     }
     public static int AfCount(Port.Cells facts) {
         return Port.CellsLen(facts) / AfStride();
@@ -101,6 +110,9 @@ internal static class Adjoin {
         Port.CellsPush(facts, root);
         Port.CellsPush(facts, clear);
         Port.CellsPush(facts, Wm.WmLtr());
+        Port.CellsPush(facts, 0);
+        Port.CellsPush(facts, 0);
+        Port.CellsPush(facts, 0);
         Port.CellsPush(facts, 0);
         Port.CellsPush(facts, 0);
         return row;

@@ -10,7 +10,7 @@ import (
 )
 
 func AfStride() int32 {
-	return 15
+	return 18
 }
 
 func AfFlow() int32 {
@@ -73,6 +73,18 @@ func AfReplaced() int32 {
 	return 14
 }
 
+func AfOof() int32 {
+	return 15
+}
+
+func AfOofTop() int32 {
+	return 16
+}
+
+func AfOofBottom() int32 {
+	return 17
+}
+
 func AfCount(facts *port.Cells) int32 {
 	factsV := facts.V
 	return int32(len(factsV)) / AfStride()
@@ -127,6 +139,9 @@ func AfPush(facts *port.Cells, flow int32, block int32, bfc int32, topEdge int32
 	port.CellsPush(facts, root)
 	port.CellsPush(facts, clear)
 	port.CellsPush(facts, wm.WmLtr())
+	port.CellsPush(facts, 0)
+	port.CellsPush(facts, 0)
+	port.CellsPush(facts, 0)
 	port.CellsPush(facts, 0)
 	port.CellsPush(facts, 0)
 	return row

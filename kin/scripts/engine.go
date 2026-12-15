@@ -6225,6 +6225,49 @@ func main() {
         check("D1719 end edge alone at a page's top: in a grid item",orth(`<div style="display:grid"><div style="padding-bottom:5px"><div style="margin-bottom:30px;height:390px;background:blue"></div></div></div>`+nx04),"p0 [0,0,25600,24960] p1 [0,320,25600,1280]")
         check("D1719 end edge alone at a page's top: below an ancestor's padding",orth(`<div style="padding-top:10px"><div style="display:flow-root;padding-bottom:5px"><div style="margin-bottom:30px;height:380px;background:blue"></div></div></div>`+nx04),"p0 [0,640,25600,24320] p1 [0,320,25600,1280]")
         check("D1719 end edge alone at a page's top: below other content it moves, no clipped copy of it after",orth(`<div style="height:20px"></div><div style="display:flow-root;padding-bottom:5px"><div style="margin-bottom:30px;height:370px;background:blue"></div></div>`+nx04),"p0 [] p1 [0,0,25600,23680] p2 [0,320,25600,1280]")
+        // D1730 (B25 leftovers (78)): A PENDING FLOAT'S CONTINUATION CARRIES
+        // THE END EDGE its box's finish could not keep on the page: the box
+        // ends after its last child, the margin truncated, past its end, so
+        // the next page holds the float and then the 5px padding (local
+        // headless Chrome's, data/d1730/chrome.txt f27, p1-p14). It stopped
+        // AT its end, its edge drawn past the page and none below the float,
+        // or was moved whole where something preceded it.
+        pf30:=`<div style="float:left;width:10px;height:10px"></div>`
+        e30:=`<div style="margin-bottom:30px;height:390px"></div>`
+        fr30:=`<div style="display:flow-root;padding-bottom:5px;background:blue`
+        check("D1730 a pending float's end edge: a flow-root's padding below the float",orth(fr30+`">`+e30+pf30+`</div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,960 0,960,25600,1280]")
+        check("D1730 a pending float's end edge: a plain block's padding beside it",orth(`<div style="padding-bottom:5px;background:blue">`+e30+pf30+`</div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,320 0,320,25600,1280]")
+        check("D1730 a pending float's end edge: below other content, not moved whole",orth(sp96+fr30+`"><div style="margin-bottom:30px;height:40px"></div>`+pf30+`</div>`+nx04),"p0 [0,22400,25600,3200] p1 [0,0,25600,960 0,960,25600,1280]")
+        check("D1730 a pending float's end edge: a cloned box's on every fragment",orth(fr30+`;box-decoration-break:clone">`+e30+pf30+`</div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,960 0,960,25600,1280]")
+        check("D1730 a pending float's end edge: below the taller of two floats",orth(fr30+`">`+e30+pf30+`<div style="float:left;width:10px;height:20px"></div></div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,1600 0,1600,25600,1280]")
+        check("D1730 a pending float's end edge: (control) one that fits stays on the page",orth(fr30+`"><div style="margin-bottom:5px;height:380px"></div>`+pf30+`</div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,1280]")
+        // D1731 (B25 leftovers (13), css-multicol-1 2: out-of-flow descendants
+        // "do affect column balancing"): AN ABSOLUTELY POSITIONED BOX REACHING
+        // PAST THE COLUMNS is balanced in: 100px and 40px balanced to 70px
+        // columns, the box 60px down its 40px parent 25px past the second
+        // column's foot; at 95px it fits (local headless Chrome's,
+        // data/d1730/chrome.txt mcabs, mcabs5, mc6, mc11, mc12, mc16, mc17).
+        mc31:=`<div style="columns:2;column-gap:0`
+        cb31:=`<div style="height:100px"></div><div style="position:relative;height:40px`
+        ab31:=func(st string) string {return `<div style="position:absolute;width:50px;background:blue;`+st+`"></div></div></div>`}
+        check("D1731 multicol abspos reach: a 150px container balances to hold it",orth(mc31+`;height:150px">`+cb31+`">`+ab31(`top:60px;height:30px`)),"p0 [12800,4160,3200,1920]")
+        check("D1731 multicol abspos reach: an auto-height container",orth(mc31+`">`+cb31+`">`+ab31(`top:60px;height:30px`)),"p0 [12800,4160,3200,1920]")
+        check("D1731 multicol abspos reach: from a negative bottom",orth(mc31+`">`+cb31+`">`+ab31(`bottom:-50px;height:30px`)),"p0 [12800,4160,3200,1920]")
+        check("D1731 multicol abspos reach: past its block-start margin",orth(mc31+`">`+cb31+`">`+ab31(`top:60px;height:30px;margin-top:10px`)),"p0 [12800,4480,3200,1920]")
+        check("D1731 multicol abspos reach: past its parent's border and its own",orth(mc31+`">`+cb31+`;border-top:10px solid transparent">`+ab31(`top:60px;height:20px;border:5px solid transparent`)),"p0 [12800,4480,3840,1920]")
+        check("D1731 multicol abspos reach: a parent inside a wrapper",orth(mc31+`"><div style="height:100px"></div><div><div style="position:relative;height:40px"><div style="position:absolute;width:50px;background:blue;top:60px;height:30px"></div></div></div></div>`),"p0 [12800,4160,3200,1920]")
+        check("D1731 multicol abspos reach: from the first column, its content kept there (330px in two 165px columns; still drawn down its own column, the rest of (13))",orth(mc31+`">`+cb31+`">`+ab31(`top:200px;height:30px`)),"p0 [0,19200,3200,1920]")
+        // A containing block RESUMED in the second column (its 40px height
+        // split there) is read from where it started, its consumed size above
+        // (local headless Chrome keeps the content in the first column, mcabs3).
+        check("D1731 multicol abspos reach: a containing block resumed in the next column, from where it started",orth(mc31+`;height:150px">`+cb31+`">`+ab31(`top:200px;height:30px`)),"p0 [0,19200,3200,1920]")
+        // And one split across the two (blue, 40px then 60px): its box 180px
+        // below its top fits the stitched flow at 140px columns; read from
+        // where it resumed, it would take 180px.
+        check("D1731 multicol abspos reach: a containing block split across the columns",orth(mc31+`"><div style="height:100px"></div><div style="position:relative;height:100px;background:blue"><div style="position:absolute;top:150px;width:50px;height:30px"></div></div></div>`),"p0 [0,6400,12800,2560 12800,0,12800,3840]")
+        check("D1731 multicol abspos reach: (control) one past its own column's foot only goes on into the next",orth(mc31+`"><div style="position:relative;height:40px"><div style="position:absolute;width:50px;background:blue;top:60px;height:30px"></div></div><div style="height:100px"></div></div>`),"p0 [0,3840,3200,1920]")
+        check("D1731 multicol abspos reach: (control) one inside its column",orth(mc31+`;height:150px">`+cb31+`">`+ab31(`top:10px;height:10px`)),"p0 [12800,2560,3200,640]")
+        check("D1731 multicol abspos reach: (control) an auto height with only top is not counted",orth(mc31+`">`+cb31+`">`+`<div style="position:absolute;width:50px;background:blue;top:60px"><div style="height:30px"></div></div></div></div>`),"p0 [12800,5760,3200,1920]")
         check("D1674 multicol: a column break inside a table cell",orth(mc74+`<table style="border-spacing:0"><tr><td style="padding:0"><div style="height:20px;width:50px;background:red"></div><div style="break-before:column;height:20px;width:50px;background:blue"></div></td></tr></table></div>`),"p0 [12800,0,3200,1280]")
     }
     {

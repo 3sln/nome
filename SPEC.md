@@ -3077,6 +3077,14 @@ continuation's (D1543); B1 sliced it whole, carrying the rest of the margin
 above the edge. A continuation shorter than the start edge it does not repeat
 is not lifted to that edge by `bl-block-size`'s minimum (a `padding-top`
 parent resumed with only its child's end edge was as tall as its padding).
+**And so does a finish with a float pending** (D1730): a box whose float went
+to the next fragmentainer and whose end edge passes the room has not finished
+either; it ends after its last child, the margin truncated, past its end, and
+the next fragment places the float and then the edge (css-break-3 §5.3 fills
+the first to the room). It stopped AT its end as a finished box, its edge drawn
+past the page's foot and none below the float, and below other content its
+parent moved it whole. A cloned box (`box-decoration-break: clone`) draws its
+end edge on a pending float's continuation too.
 
 **And the root's margins apply inside the page area** (css-page-3 §3.3, CSS
 2.1 §8.3, D1385). The page fragment is the root's: it is placed at its
@@ -8153,7 +8161,21 @@ Carried into `ROADMAP.md` rather than guessed at here.
    initial value) is §13.3's smallest column height at which the columns take
    all the content with no column overflowing and no paragraph broken where its
    orphans or widows refuse -- found by halving the interval, each candidate
-   laid out for real; where no height qualifies, the room's. Only
+   laid out for real; where no height qualifies, the room's. **An absolutely
+   positioned box counts too** (D1731; css-multicol-1 §2: out-of-flow
+   descendants "do affect column balancing, and the block-size of the
+   multi-column container"): a candidate at which such a box reaches past
+   what the columns from its own on hold -- placed against its containing
+   block as if the flow were continuous, css-position-3 §4.4 -- does not
+   qualify, and an unbounded measure is at least as tall as its reach. Only
+   the definite form is counted (`bl-mc-oof-reach`): a box whose containing
+   block is its parent box, a positioned block laid out whole in one column,
+   with a `top` that is a length and a definite `height`, or a `bottom` that
+   is a length, all `horizontal-tb`. A box whose containing block breaks
+   across columns, one of an `auto` height with only `top`, and a percentage
+   inset or height are not (B25 leftovers (13)'s rest), and a box reaching
+   past its own column's foot into the next is still drawn down its own
+   column. Only
    the container's **last fragment** is balanced — every earlier one fills its
    page; `column-fill: auto` fills each column in turn up to a definite block
    size, or on a page to the page's height -- what a page holds of it, its

@@ -31,7 +31,7 @@
 
 ;; --------------------------------------------------------------- the facts
 
-(defn ^:pub ^I32 af-stride [] (return 15))
+(defn ^:pub ^I32 af-stride [] (return 18))
 
 ;; IN-FLOW is not one property. 8.3.1's own note list says margins of floats
 ;; and of absolutely positioned boxes do not collapse, and both are "not in
@@ -111,6 +111,18 @@
 ;; D1296). 1 replaced, 0 not; `af-push` writes 0 and `nome.layoutfill`
 ;; corrects it with `af-set`.
 (defn ^:pub ^I32 af-replaced [] (return 14))
+;; D1731 (B25 leftovers (13)): AN ABSOLUTELY POSITIONED BOX'S REACH, which a
+;; multicol container's balancing must count (css-multicol-1 2: "Out-of-flow
+;; descendants of a multi-column container do affect column balancing, and
+;; the block-size of the multi-column container"). Bits of `af-oof`: 1 an
+;; absolutely positioned box whose `top` is a length (`af-oof-top`), 2 one
+;; whose `bottom` is (`af-oof-bottom`), 4 a positioned box that is the
+;; containing block of such a child, 8 a box with a 4 at or below it, so a
+;; column walk descends only where one is. Horizontal-tb boxes only; nought
+;; everywhere else. `af-push` writes nought; `nome.layoutfill` corrects it.
+(defn ^:pub ^I32 af-oof [] (return 15))
+(defn ^:pub ^I32 af-oof-top [] (return 16))
+(defn ^:pub ^I32 af-oof-bottom [] (return 17))
 
 (defn ^:pub ^I32 af-count [^Cells facts]
   (return (quot (cells-len facts) (af-stride))))
@@ -160,6 +172,9 @@
     (cells-push facts root)
     (cells-push facts clear)
     (cells-push facts (wm-ltr))
+    (cells-push facts 0)
+    (cells-push facts 0)
+    (cells-push facts 0)
     (cells-push facts 0)
     (cells-push facts 0)
     (return row)))

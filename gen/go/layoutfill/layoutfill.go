@@ -1746,6 +1746,49 @@ func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []by
 	return got
 }
 
+func loOofFacts(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, boxes *port.Cells, parents *port.Cells, facts *port.Cells) int32 {
+	parentsV := parents.V
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var p int32 = parentsV[b]
+		if (el >= 0) && (p >= 0) {
+			if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) == 1 {
+				var pel int32 = boxtree.BxAt(boxes, p, boxtree.BfEl())
+				var top int32 = loInset(t, rows, lens, el, wm.PxTop())
+				var bottom int32 = loInset(t, rows, lens, el, wm.PxBottom())
+				var bits int32 = 0
+				if sizing.SzIsAuto(top) == 0 {
+					bits = 1
+				}
+				if sizing.SzIsAuto(bottom) == 0 {
+					bits |= 2
+				}
+				if (bits > 0) && ((pel >= 0) && ((boxtree.BxAt(boxes, p, boxtree.BfOuter()) == display.OtBlock()) && ((usedtext.UtWord(t, rows, pel, usedtext.UsPosition(), kwtable.KwtPositioned()) >= 0) && ((wm.WmVertical(LoMode(wmd, el)) == 0) && (wm.WmVertical(LoMode(wmd, pel)) == 0))))) {
+					adjoin.AfSet(facts, b, adjoin.AfOof(), bits)
+					adjoin.AfSet(facts, b, adjoin.AfOofTop(), top)
+					adjoin.AfSet(facts, b, adjoin.AfOofBottom(), bottom)
+					var pbits int32 = adjoin.AfAt(facts, p, adjoin.AfOof()) | 4
+					var up int32 = p
+					adjoin.AfSet(facts, p, adjoin.AfOof(), pbits)
+					for up >= 0 {
+						var ubits int32 = adjoin.AfAt(facts, up, adjoin.AfOof())
+						if (ubits & 8) == 8 {
+							up = -1
+						} else {
+							adjoin.AfSet(facts, up, adjoin.AfOof(), ubits|8)
+							up = parentsV[up]
+						}
+					}
+				}
+			}
+		}
+		b += 1
+	}
+	return 0
+}
+
 func loTableDirs(t []byte, rows *port.Cells, wmd *port.Cells, boxes *port.Cells, parents *port.Cells, facts *port.Cells) int32 {
 	parentsV := parents.V
 	var n int32 = boxtree.BxCount(boxes)
@@ -2069,6 +2112,7 @@ func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, sourc
 	loOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model)
 	loTableDirs(t, rows, wmd, boxes, parents, facts)
 	loCellPctBlocks(t, rows, imgs, boxes, parents, facts, model)
+	loOofFacts(t, rows, lens, wmd, boxes, parents, facts)
 	// A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
 	// its column sets are. Each anonymous child of one -- every child
 	// but a spanner is in a set -- takes its column cells and becomes

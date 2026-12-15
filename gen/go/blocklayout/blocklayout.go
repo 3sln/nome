@@ -4854,10 +4854,17 @@ func blSpills(frags *port.Cells, results *port.Cells, f int32, top int32, room i
 	return 0
 }
 
-func blPendEdge(boxes *port.Cells, lines *port.Cells, tokens *port.Cells, box int32, edge int32) int32 {
+func blPendEdge(boxes *port.Cells, lines *port.Cells, tokens *port.Cells, brk *port.Cells, box int32, edge int32) int32 {
 	// A fragment resumed PAST ITS END holds only floats an earlier page
 	// deferred: the box's end edge was drawn where its flow ended, so
 	// this one carries none.
+	// D1730 (B25 leftovers (78)): but a CLONED box repeats its end edge on
+	// every fragment (css-break-3 5.4), this one too: its float's
+	// continuation drew no padding below the float (10px; local headless
+	// Chrome 15px, p10).
+	if BlBreakAt(brk, box, BlDecoration()) == breaks.BkClone() {
+		return edge
+	}
 	if BlAtEnd(boxes, lines, box, BlTokenAt(tokens, box)) == 1 {
 		return 0
 	}
@@ -14079,6 +14086,90 @@ func blCnPlace(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	return at
 }
 
+func blMcCbReach(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, cb int32, pbtop int32, pbend int32) int32 {
+	// The farthest block end of the marked absolutely positioned
+	// children of `cb`, whose padding box starts `pbtop` down the
+	// column (as if the flow were continuous) and ends `pbend` down it,
+	// or `lu-none` where its end is not in this column; nought for none.
+	var n int32 = boxtree.BxAt(boxes, cb, boxtree.BfCount())
+	var reach int32 = 0
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, cb, k)
+		var bits int32 = adjoin.AfAt(facts, kid, adjoin.AfOof())
+		var h int32 = BmAt(model, kid, BmBlockSize())
+		var end int32 = 0
+		if ((bits & 1) == 1) && ((sizing.SzIsAuto(h) == 0) && (h >= 0)) {
+			end = (pbtop + adjoin.AfAt(facts, kid, adjoin.AfOofTop())) + (BlMargin(BmAt(model, kid, BmMarginBlockStart())) + (lu.LuClamp(BmAt(model, kid, BmEdgesBlockStart())) + (h + lu.LuClamp(BmAt(model, kid, BmEdgesBlockEnd())))))
+		} else if ((bits & 2) == 2) && (pbend != lu.LuNone()) {
+			end = (pbend - adjoin.AfAt(facts, kid, adjoin.AfOofBottom())) - BlMargin(BmAt(model, kid, BmMarginBlockEnd()))
+		}
+		if end > reach {
+			reach = end
+		}
+		k += 1
+	}
+	return reach
+}
+
+func blMcOofReach(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, f int32, y int32) int32 {
+	// The farthest block end, down the column, of a marked absolutely
+	// positioned box whose containing block is fragment `f`'s box --
+	// placed `y` down the column -- or a box inside it; nought for
+	// none. Only fragments of boxes with a marked box below them are
+	// walked (`af-oof` 8). A containing block that STARTS here has its
+	// padding box's top below its border; one RESUMED here from an
+	// earlier column, as far above as its content took there (its
+	// consumed size, D1215: a definite height's; an `auto` one records
+	// none and is not counted); and only one that ends here has its
+	// foot, which a `bottom` reads.
+	var b int32 = fragment.FrAt(frags, f, fragment.FfBox())
+	var reach int32 = 0
+	if b < 0 {
+		return 0
+	}
+	if b >= boxtree.BxCount(boxes) {
+		return 0
+	}
+	if (adjoin.AfAt(facts, b, adjoin.AfOof()) & 8) == 0 {
+		return 0
+	}
+	if (adjoin.AfAt(facts, b, adjoin.AfOof()) & 4) == 4 {
+		var bstart int32 = lu.LuClamp(BmAt(model, b, BmBorderBlockStart()))
+		var pstart int32 = lu.LuClamp(BmAt(model, b, BmEdgesBlockStart())) - bstart
+		var used int32 = BlConsumedAt(tokens, boxes, b)
+		var pbtop int32 = y + bstart
+		var pbend int32 = lu.LuNone()
+		var known int32 = 1
+		if BlResumed(tokens, b) == 1 {
+			if used > 0 {
+				pbtop = (y - used) - pstart
+			} else {
+				known = 0
+			}
+		}
+		if fragment.FrAt(frags, f, fragment.FfBreak()) == fragment.FrComplete() {
+			pbend = (y + fragment.FrAt(frags, f, fragment.FfBlockSize())) - lu.LuClamp(BmAt(model, b, BmBorderBlockEnd()))
+		}
+		if known == 1 {
+			reach = blMcCbReach(boxes, kids, facts, model, b, pbtop, pbend)
+		}
+	}
+	var first int32 = fragment.FrAt(frags, f, fragment.FfFirst())
+	var last int32 = first + fragment.FrAt(frags, f, fragment.FfCount())
+	var j int32 = first
+	for j < last {
+		var jf int32 = fragment.FlAt(links, j, fragment.FlFrag())
+		var jy int32 = y + fragment.FlAt(links, j, fragment.FlBlockOffset())
+		var r int32 = blMcOofReach(frags, links, boxes, kids, facts, model, tokens, jf, jy)
+		if r > reach {
+			reach = r
+		}
+		j += 1
+	}
+	return reach
+}
+
 func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, h int32, ncol int32, pitch int32, ebs int32, lastfree int32, outer int32, retryRoom int32, mode int32, dir int32, hown int32) int32 {
 	// Up to `ncol` columns of `h`, from the overlay's state: each
 	// column the container's block walk, its children pushed onto
@@ -14086,11 +14177,13 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// container, block offset), its own fragment row dropped, and the
 	// overlay moved to where it stopped. `lastfree` gives the last
 	// column no room; an `outer` kind of nought or more ends the run at
-	// a forced break of that kind. Then four cells: whether the content
+	// a forced break of that kind. Then six cells: whether the content
 	// ran out, whether a column overflowed `h`, whether a forced
-	// `outer` break ended it, the tallest column, and whether a
+	// `outer` break ended it, the tallest column, whether a
 	// paragraph broke where its orphans or widows refuse (taken only
-	// because no legal break fitted). Answers how many columns it used.
+	// because no legal break fitted), and whether an absolutely
+	// positioned box reaches past its column (D1731). Answers how many
+	// columns it used.
 	var nb int32 = boxtree.BxCount(boxes)
 	var meta int32 = blPfMetadata(brk, nb)
 	var fl0 int32 = port.CellsLen(flts)
@@ -14102,6 +14195,7 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	var pageforced int32 = 0
 	var tallest int32 = 0
 	var illegal int32 = 0
+	var oofover int32 = 0
 	var rtl int32 = 0
 	var pagebehind int32 = BlPageRoom(tokens, boxes)
 	var notes *port.Cells = port.NewCells()
@@ -14158,6 +14252,7 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 		var j int32 = cfirst
 		var r int32 = fm
 		var skip int32 = 0
+		var oreach int32 = 0
 		port.CellsDrop(flts, fl0)
 		// D1561: A LATER COLUMN THAT OVERFLOWS A PAGE-BOUND HEIGHT --
 		// a monolithic box (a replaced element, a clipping box) at its
@@ -14241,6 +14336,22 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 				used = jbottom
 			}
 			j += 1
+		}
+		// D1731: AND HOW FAR ITS ABSOLUTELY POSITIONED BOXES REACH, read
+		// before the overlay below moves on (`bl-mc-oof-reach`).
+		if skip == 0 {
+			if (adjoin.AfAt(facts, box, adjoin.AfOof()) & 8) == 8 {
+				var oj int32 = cfirst
+				for oj < cend {
+					var ojf int32 = fragment.FlAt(links, oj, fragment.FlFrag())
+					var ojy int32 = fragment.FlAt(links, oj, fragment.FlBlockOffset())
+					var orr int32 = blMcOofReach(frags, links, boxes, kids, facts, model, tokens, ojf, ojy)
+					if orr > oreach {
+						oreach = orr
+					}
+					oj += 1
+				}
+			}
 		}
 		// THE OVERLAY: every row this column added names its box's
 		// cell, the last write winning -- a paragraph that finished
@@ -14338,6 +14449,31 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 				overflow = 1
 			}
 		}
+		// D1731: a reach counts in an unbounded column's height (the
+		// measure's) and, past the columns, as an overflow of its own
+		// the search refuses -- not as `overflow`, which says the
+		// content itself does not fit. PAST THE COLUMNS, not past its
+		// own: css-position-3 4.4 places the box against its containing
+		// block as if the flow were continuous and then breaks it over
+		// the fragmentainers, so a box reaching from column `col` past
+		// its foot goes on into the next (local headless Chrome draws
+		// it there, mc18, mc19), and only one reaching past what the
+		// columns left hold is refused (mcabs: from the last column;
+		// mc16: from the first, a 330px reach in two 165px columns).
+		// nome still draws such a box down its own column (the rest of
+		// (13)), as before. Divided, not multiplied, so no product
+		// can pass I32 (exact from the last column; within a unit a
+		// column left before it).
+		if croom == lu.LuNone() {
+			if oreach > tallest {
+				tallest = oreach
+			}
+		}
+		if croom != lu.LuNone() {
+			if (oreach / lu.LuMax(1, ncol-col)) > croom {
+				oofover = 1
+			}
+		}
 		if skip == 0 {
 			col += 1
 		}
@@ -14362,6 +14498,7 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	port.CellsPush(kidbuf, pageforced)
 	port.CellsPush(kidbuf, tallest)
 	port.CellsPush(kidbuf, illegal)
+	port.CellsPush(kidbuf, oofover)
 	return col
 }
 
@@ -14378,9 +14515,10 @@ func blMcReset(frags *port.Cells, links *port.Cells, results *port.Cells, kidbuf
 
 func blMcStat(kidbuf *port.Cells, field int32) int32 {
 	kidbufV := kidbuf.V
-	// One of `bl-mc-run`'s five answers, still on top of `kidbuf`:
-	// 0 ran out, 1 overflowed, 2 forced, 3 tallest, 4 illegal.
-	return kidbufV[(int32(len(kidbufV))-5)+field]
+	// One of `bl-mc-run`'s six answers, still on top of `kidbuf`:
+	// 0 ran out, 1 overflowed, 2 forced, 3 tallest, 4 illegal, 5 an
+	// absolutely positioned box past its column (D1731).
+	return kidbufV[(int32(len(kidbufV))-6)+field]
 }
 
 func BlMcOverflowCols() int32 {
@@ -14677,7 +14815,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 				var mid int32 = lo + ((hi - lo) / 2)
 				var ok int32 = 0
 				blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mid, ncol, pitch, ebs, 0, outer, floatRoom, mode, dir, hown)
-				if (blMcStat(kidbuf, 1) + blMcStat(kidbuf, 4)) == 0 {
+				if ((blMcStat(kidbuf, 1) + blMcStat(kidbuf, 4)) + blMcStat(kidbuf, 5)) == 0 {
 					if blMcStat(kidbuf, 2) == 0 {
 						if last == 1 {
 							if blMcStat(kidbuf, 0) == 1 {
@@ -14702,7 +14840,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	port.CellsDrop(kidbuf, kmark)
 	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, floatRoom, mode, dir, hown)
 	tallest = blMcStat(kidbuf, 3)
-	port.CellsDrop(kidbuf, port.CellsLen(kidbuf)-5)
+	port.CellsDrop(kidbuf, port.CellsLen(kidbuf)-6)
 	out = BlTokenAt(tokens, box)
 	BlTokUndo(tokens, topen)
 	port.CellsDrop(tokens, thad)
@@ -18481,6 +18619,18 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 		}
 	}
 	if retreat < 0 {
+		if pending == 1 {
+			if (endk >= 0) && (BmAt(model, box, BmMinBlock()) <= 0) {
+				if blEndRefused(boxes, lines, facts, model, brk, tokens, box, room, kidroom, walking, cut, stopped, 0, kind, lastborder, lastbottom, topEdge) == 1 {
+					strut.StReset(struts, oend)
+					lastbottom = lastborder
+					stopped = blEndToken(boxes, lines, box) + 1
+					pending = 0
+				}
+			}
+		}
+	}
+	if retreat < 0 {
 		if blEndRefused(boxes, lines, facts, model, brk, tokens, box, room, kidroom, walking, cut, stopped, pending, kind, lastborder, lastbottom, topEdge) == 1 {
 			var efrom int32 = BlResume(tokens, box)
 			var eedge int32 = BlEdgeEnd(model, brk, box, fragment.FrComplete())
@@ -18566,7 +18716,8 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 		}
 	}
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
-	var endEdge int32 = blWalkPick(blPendEdge(boxes, lines, tokens, box, BlEdgeEnd(model, brk, box, stopped)), 0, walking)
+	var endEdge0 int32 = BlEdgeEnd(model, brk, box, stopped)
+	var endEdge int32 = blWalkPick(blPendEdge(boxes, lines, tokens, brk, box, endEdge0), 0, walking)
 	var whole0 int32 = blParaWhole(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind)
 	var carried0 int32 = BlSizeCarried(tokens, boxes, box)
 	var maxonly int32 = blMaxOnly(facts, model, box)

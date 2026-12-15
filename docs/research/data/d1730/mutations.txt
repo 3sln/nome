@@ -1,0 +1,12 @@
+D1730/D1731 mutants (mutate.py index; `bb engine D173` locally on each, gen/ restored by git checkout after; each confirmed in gen/go by git diff):
+0  (78) pending-float edge-alone stop never taken          RED, 4 rows (the clone row is held by 3's fix alone)
+1  (78) the stop AT the end, not past it                    RED, 4 rows
+3  (78) a cloned box's edge dropped on the continuation     RED, 1 row
+4  (13) the reach never refused                             RED, 7 rows
+5  (13) refused past its own column, not past the columns   RED, 6 rows
+7  (13) the box's block-start margin not counted            RED, 1 row
+10 (13) a resumed containing block's top where it resumed   survived the first set; RED, 1 row, once the split-across-columns row was added (mc21's form)
+11 (13) descendants of a column's child not walked          RED, 1 row (the parent inside a wrapper)
+12 (13) layoutfill's containing-block bit not set           RED, 8 rows
+13 (13) the definite-height guard loosened                  SURVIVED, equivalent: an `auto` height is `lu-none`, so its sum is far below any reach and is never the maximum; the guard only saves the arithmetic
+not run (machine time): 2, 6, 8, 9

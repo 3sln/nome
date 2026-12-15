@@ -91,7 +91,7 @@ func TestTheDefinitionsOwnShape(t *testing.T) {
 	var boxes *port.Cells = port.NewCells()
 	var kids *port.Cells = port.NewCells()
 	var ff *port.Cells = port.NewCells()
-	port.AssertEq(t, adjoin.AfStride(), 15, "the stride is fifteen")
+	port.AssertEq(t, adjoin.AfStride(), 18, "the stride is eighteen")
 	pushBlock(ff)
 	pushBlock(ff)
 	buildTree(boxes, kids, 2)

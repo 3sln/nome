@@ -68,6 +68,7 @@
                                  fl-lowest]]
             [nome.adjoin :refer [af-at af-flow af-clear af-bfc af-push aj-through
                                  af-dir af-overflow af-root af-replaced
+                                 af-oof af-oof-top af-oof-bottom
                                  af-set af-height-auto af-height-zero
                                  af-min-height-zero
                                  aj-parent-first
@@ -4510,11 +4511,17 @@
     (return 1))
   (return 0))
 
-(defn ^I32 bl-pend-edge [^Cells boxes ^Cells lines ^Cells tokens ^I32 box
-                         ^I32 edge]
+(defn ^I32 bl-pend-edge [^Cells boxes ^Cells lines ^Cells tokens ^Cells brk
+                         ^I32 box ^I32 edge]
   (comment "A fragment resumed PAST ITS END holds only floats an earlier page")
   (comment "deferred: the box's end edge was drawn where its flow ended, so")
   (comment "this one carries none.")
+  (comment "D1730 (B25 leftovers (78)): but a CLONED box repeats its end edge on")
+  (comment "every fragment (css-break-3 5.4), this one too: its float's")
+  (comment "continuation drew no padding below the float (10px; local headless")
+  (comment "Chrome 15px, p10).")
+  (if (== (bl-break-at brk box (bl-decoration)) (bk-clone))
+    (return edge))
   (if (== (bl-at-end boxes lines box (bl-token-at tokens box)) 1)
     (return 0))
   (return edge))
@@ -13341,6 +13348,103 @@
           (set i (+ i 3))))
       (return at))))
 
+;; D1731 (B25 leftovers (13)): AN ABSOLUTELY POSITIONED BOX COUNTS IN ITS
+;; COLUMN'S BALANCE. css-multicol-1 2: "Out-of-flow descendants of a
+;; multi-column container do affect column balancing, and the block-size of
+;; the multi-column container." Such a box is placed after projection
+;; (`nome.round`'s ladder), so balancing never saw it: mcabs's 100px and 40px
+;; balanced to 70px columns, its box 60px down its 40px parent ending 25px
+;; past the second column's foot (local headless Chrome balances to 95px,
+;; where it fits). Each column now answers how far down it such a box
+;; reaches -- its REACH -- and the search takes the shortest height at which
+;; no column's reach passes it as well as no content.
+;;
+;; THE DEFINITE FORM ONLY, which needs no layout of the box: one whose
+;; containing block is its parent box, a positioned block, with a `top` that
+;; is a length and a definite `height` (its border box from its containing
+;; block's padding box top, past its block-start margin, the top found as if
+;; the flow were continuous where the containing block resumed here with a
+;; consumed size), or else a `bottom` that is a length (its margin box ends
+;; `bottom` above the padding box's foot, in the column holding that foot);
+;; both `horizontal-tb` (`nome.layoutfill`'s `lo-oof-facts` marks them). A
+;; box of an `auto` height with only `top`, a `calc()` inset, an `auto`
+;; containing block resumed from an earlier column, and a containing block
+;; further up are not counted (the general form, parked).
+
+(defn ^I32 bl-mc-cb-reach [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                           ^I32 cb ^I32 pbtop ^I32 pbend]
+  (comment "The farthest block end of the marked absolutely positioned")
+  (comment "children of `cb`, whose padding box starts `pbtop` down the")
+  (comment "column (as if the flow were continuous) and ends `pbend` down it,")
+  (comment "or `lu-none` where its end is not in this column; nought for none.")
+  (let [^I32 n (bx-at boxes cb (bf-count))
+        ^:mut ^I32 reach 0
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids cb k)
+                ^I32 bits (af-at facts kid (af-oof))
+                ^I32 h (bm-at model kid (bm-block-size))
+                ^:mut ^I32 end 0]
+            (if (and (== (bit-and bits 1) 1)
+                     (and (== (sz-is-auto h) 0) (>= h 0)))
+              (set end (+ (+ pbtop (af-at facts kid (af-oof-top)))
+                          (+ (bl-margin (bm-at model kid (bm-margin-block-start)))
+                             (+ (lu-clamp (bm-at model kid (bm-edges-block-start)))
+                                (+ h (lu-clamp (bm-at model kid (bm-edges-block-end))))))))
+              (if (and (== (bit-and bits 2) 2) (!= pbend (lu-none)))
+                (set end (- (- pbend (af-at facts kid (af-oof-bottom)))
+                            (bl-margin (bm-at model kid (bm-margin-block-end)))))))
+            (if (> end reach) (set reach end)))
+          (set k (+ k 1))))
+    (return reach)))
+
+(defn ^I32 bl-mc-oof-reach [^Cells frags ^Cells links ^Cells boxes ^Cells kids
+                            ^Cells facts ^Cells model ^Cells tokens ^I32 f ^I32 y]
+  (comment "The farthest block end, down the column, of a marked absolutely")
+  (comment "positioned box whose containing block is fragment `f`'s box --")
+  (comment "placed `y` down the column -- or a box inside it; nought for")
+  (comment "none. Only fragments of boxes with a marked box below them are")
+  (comment "walked (`af-oof` 8). A containing block that STARTS here has its")
+  (comment "padding box's top below its border; one RESUMED here from an")
+  (comment "earlier column, as far above as its content took there (its")
+  (comment "consumed size, D1215: a definite height's; an `auto` one records")
+  (comment "none and is not counted); and only one that ends here has its")
+  (comment "foot, which a `bottom` reads.")
+  (let [^I32 b (fr-at frags f (ff-box))
+        ^:mut ^I32 reach 0]
+    (if (< b 0) (return 0))
+    (if (>= b (bx-count boxes)) (return 0))
+    (if (== (bit-and (af-at facts b (af-oof)) 8) 0) (return 0))
+    (if (== (bit-and (af-at facts b (af-oof)) 4) 4)
+      (let [^I32 bstart (lu-clamp (bm-at model b (bm-border-block-start)))
+            ^I32 pstart (- (lu-clamp (bm-at model b (bm-edges-block-start))) bstart)
+            ^I32 used (bl-consumed-at tokens boxes b)
+            ^:mut ^I32 pbtop (+ y bstart)
+            ^:mut ^I32 pbend (lu-none)
+            ^:mut ^I32 known 1]
+        (if (== (bl-resumed tokens b) 1)
+          (if (> used 0)
+            (set pbtop (- (- y used) pstart))
+            (set known 0)))
+        (if (== (fr-at frags f (ff-break)) (fr-complete))
+          (set pbend (- (+ y (fr-at frags f (ff-block-size)))
+                        (lu-clamp (bm-at model b (bm-border-block-end))))))
+        (if (== known 1)
+          (set reach (bl-mc-cb-reach boxes kids facts model b pbtop pbend)))))
+    (let [^I32 first (fr-at frags f (ff-first))
+          ^I32 last (+ first (fr-at frags f (ff-count)))
+          ^:mut ^I32 j first]
+      (while (< j last)
+        ;; Bound to locals: Rust refuses `links` borrowed for the call and
+        ;; its arguments in one (E0499).
+        (do (let [^I32 jf (fl-at links j (fl-frag))
+                  ^I32 jy (+ y (fl-at links j (fl-block-offset)))
+                  ^I32 r (bl-mc-oof-reach frags links boxes kids facts model tokens
+                                          jf jy)]
+              (if (> r reach) (set reach r)))
+            (set j (+ j 1)))))
+    (return reach)))
+
 (defn ^I32 bl-mc-run [^:mut ^Cells frags ^:mut ^Cells links
                       ^:mut ^Cells results ^:mut ^Cells struts
                       ^:mut ^Cells kidbuf
@@ -13358,11 +13462,13 @@
   (comment "container, block offset), its own fragment row dropped, and the")
   (comment "overlay moved to where it stopped. `lastfree` gives the last")
   (comment "column no room; an `outer` kind of nought or more ends the run at")
-  (comment "a forced break of that kind. Then four cells: whether the content")
+  (comment "a forced break of that kind. Then six cells: whether the content")
   (comment "ran out, whether a column overflowed `h`, whether a forced")
-  (comment "`outer` break ended it, the tallest column, and whether a")
+  (comment "`outer` break ended it, the tallest column, whether a")
   (comment "paragraph broke where its orphans or widows refuse (taken only")
-  (comment "because no legal break fitted). Answers how many columns it used.")
+  (comment "because no legal break fitted), and whether an absolutely")
+  (comment "positioned box reaches past its column (D1731). Answers how many")
+  (comment "columns it used.")
   (let [^I32 nb (bx-count boxes)
         ^I32 meta (bl-pf-metadata brk nb)
         ^I32 fl0 (cells-len flts)
@@ -13374,6 +13480,7 @@
         ^:mut ^I32 pageforced 0
         ^:mut ^I32 tallest 0
         ^:mut ^I32 illegal 0
+        ^:mut ^I32 oofover 0
         ^:mut ^I32 rtl 0
         ^I32 pagebehind (bl-page-room tokens boxes)
         ^Cells notes (new-cells)]
@@ -13423,7 +13530,8 @@
               ^:mut ^I32 used 0
               ^:mut ^I32 j cfirst
               ^:mut ^I32 r fm
-              ^:mut ^I32 skip 0]
+              ^:mut ^I32 skip 0
+              ^:mut ^I32 oreach 0]
           (cells-drop flts fl0)
           (comment "D1561: A LATER COLUMN THAT OVERFLOWS A PAGE-BOUND HEIGHT --")
           (comment "a monolithic box (a replaced element, a clipping box) at its")
@@ -13494,6 +13602,20 @@
                   (if (> jbottom used)
                     (set used jbottom)))
                 (set j (+ j 1))))
+          (comment "D1731: AND HOW FAR ITS ABSOLUTELY POSITIONED BOXES REACH, read")
+          (comment "before the overlay below moves on (`bl-mc-oof-reach`).")
+          (if (== skip 0)
+            (if (== (bit-and (af-at facts box (af-oof)) 8) 8)
+              (let [^:mut ^I32 oj cfirst]
+                (while (< oj cend)
+                  ;; Bound to locals: Rust refuses `links` borrowed for the
+                  ;; call and its arguments in one (E0499).
+                  (do (let [^I32 ojf (fl-at links oj (fl-frag))
+                            ^I32 ojy (fl-at links oj (fl-block-offset))
+                            ^I32 orr (bl-mc-oof-reach frags links boxes kids facts model
+                                                      tokens ojf ojy)]
+                        (if (> orr oreach) (set oreach orr)))
+                      (set oj (+ oj 1)))))))
           (comment "THE OVERLAY: every row this column added names its box's")
           (comment "cell, the last write winning -- a paragraph that finished")
           (comment "here forgets the line it resumed at, and the container's")
@@ -13572,6 +13694,27 @@
           (if (!= croom (lu-none))
             (if (> used croom)
               (set overflow 1)))
+          (comment "D1731: a reach counts in an unbounded column's height (the")
+          (comment "measure's) and, past the columns, as an overflow of its own")
+          (comment "the search refuses -- not as `overflow`, which says the")
+          (comment "content itself does not fit. PAST THE COLUMNS, not past its")
+          (comment "own: css-position-3 4.4 places the box against its containing")
+          (comment "block as if the flow were continuous and then breaks it over")
+          (comment "the fragmentainers, so a box reaching from column `col` past")
+          (comment "its foot goes on into the next (local headless Chrome draws")
+          (comment "it there, mc18, mc19), and only one reaching past what the")
+          (comment "columns left hold is refused (mcabs: from the last column;")
+          (comment "mc16: from the first, a 330px reach in two 165px columns).")
+          (comment "nome still draws such a box down its own column (the rest of")
+          (comment "(13)), as before. Divided, not multiplied, so no product")
+          (comment "can pass I32 (exact from the last column; within a unit a")
+          (comment "column left before it).")
+          (if (== croom (lu-none))
+            (if (> oreach tallest)
+              (set tallest oreach)))
+          (if (!= croom (lu-none))
+            (if (> (quot oreach (lu-max 1 (- ncol col))) croom)
+              (set oofover 1)))
           (if (== skip 0)
             (set col (+ col 1)))
           (if (and (== skip 0) (== cstop (fr-complete)))
@@ -13590,6 +13733,7 @@
     (cells-push kidbuf pageforced)
     (cells-push kidbuf tallest)
     (cells-push kidbuf illegal)
+    (cells-push kidbuf oofover)
     (return col)))
 
 (defn ^I32 bl-mc-reset [^:mut ^Cells frags ^:mut ^Cells links
@@ -13606,9 +13750,10 @@
   (return 0))
 
 (defn ^I32 bl-mc-stat [^Cells kidbuf ^I32 field]
-  (comment "One of `bl-mc-run`'s five answers, still on top of `kidbuf`:")
-  (comment "0 ran out, 1 overflowed, 2 forced, 3 tallest, 4 illegal.")
-  (return (cells-at kidbuf (+ (- (cells-len kidbuf) 5) field))))
+  (comment "One of `bl-mc-run`'s six answers, still on top of `kidbuf`:")
+  (comment "0 ran out, 1 overflowed, 2 forced, 3 tallest, 4 illegal, 5 an")
+  (comment "absolutely positioned box past its column (D1731).")
+  (return (cells-at kidbuf (+ (- (cells-len kidbuf) 6) field))))
 
 (defn ^:pub ^I32 bl-mc-overflow-cols []
   (comment "How many columns a height-bound container may make in all: a")
@@ -13900,7 +14045,9 @@
                 (bl-mc-run frags links results struts kidbuf boxes kids facts
                            cands model flts brk lines tokens intr heights box
                            avail mid ncol pitch ebs 0 outer float-room mode dir hown)
-                (if (== (+ (bl-mc-stat kidbuf 1) (bl-mc-stat kidbuf 4)) 0)
+                (if (== (+ (+ (bl-mc-stat kidbuf 1) (bl-mc-stat kidbuf 4))
+                           (bl-mc-stat kidbuf 5))
+                        0)
                   (if (== (bl-mc-stat kidbuf 2) 0)
                     (if (== last 1)
                       (if (== (bl-mc-stat kidbuf 0) 1)
@@ -13921,7 +14068,7 @@
                flts brk lines tokens intr heights box avail h ocol pitch ebs
                lastfree outer float-room mode dir hown)
     (set tallest (bl-mc-stat kidbuf 3))
-    (cells-drop kidbuf (- (cells-len kidbuf) 5))
+    (cells-drop kidbuf (- (cells-len kidbuf) 6))
     (set out (bl-token-at tokens box))
     (bl-tok-undo tokens topen)
     (cells-drop tokens thad)
@@ -17685,6 +17832,30 @@
             (set floated (+ floated zn))
             (if (== (bl-deferred-since frags zdm) 1)
               (set pending 1)))))))
+    ;; D1730 (B25 leftovers (78)): A FINISH WITH A FLOAT PENDING WHOSE
+    ;; BLOCK-END EDGE PASSES THE ROOM has not finished either, and the float
+    ;; it deferred already carries it onto the next fragmentainer: it ends
+    ;; after its last child, the margin there truncated (css-break-3 5.2),
+    ;; PAST its end (`bl-end-token` plus one, D1214's size continuation), so
+    ;; the next fragment places the float and then the edge (`bl-pend-edge`
+    ;; keeps it), and fills this one (css-break-3 5.3). Stopped AT its end
+    ;; it was a box that finished here, its edge drawn past the page's foot
+    ;; and none below the float (f27: the float's continuation 10px, the 5px
+    ;; padding lost; local headless Chrome 15px), or moved whole by its
+    ;; parent where something preceded it (p7: page one empty). No retreat:
+    ;; moving content back gains nothing while the float goes on anyway. Not
+    ;; a box with a minimum (D1545's exclusion: D1215 carries its size on).
+    (if (< retreat 0)
+      (if (== pending 1)
+        (if (and (>= endk 0) (<= (bm-at model box (bm-min-block)) 0))
+          (if (== (bl-end-refused boxes lines facts model brk tokens box room kidroom
+                                  walking cut stopped 0 kind lastborder
+                                  lastbottom top-edge)
+                  1)
+            (do (st-reset struts oend)
+                (set lastbottom lastborder)
+                (set stopped (+ (bl-end-token boxes lines box) 1))
+                (set pending 0))))))
     ;; D1543: A FINISH WHOSE BLOCK-END EDGE PASSES THE ROOM IS REFUSED
     ;; (`bl-end-refused`): the walk breaks inside its last child, at that
     ;; child's last legal point, where it has one (an INSIDE upto), and before
@@ -17809,9 +17980,9 @@
     ;; Bound to a local: Rust refuses to borrow `model` for the edge and for
     ;; the size in one call, which is the same E0499 the strut has to dodge.
     (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
-          ^I32 end-edge (bl-walk-pick (bl-pend-edge boxes lines tokens box
-                                                    (bl-edge-end model brk box
-                                                                 stopped))
+          ^I32 end-edge0 (bl-edge-end model brk box stopped)
+          ^I32 end-edge (bl-walk-pick (bl-pend-edge boxes lines tokens brk box
+                                                    end-edge0)
                                       0 walking)
           ;; D1385: a paragraph whose size is carried is sized by the box
           ;; model, not by the lines this fragment took.

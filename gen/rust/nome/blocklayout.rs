@@ -4461,10 +4461,17 @@ pub(crate) fn bl_spills(frags: &mut crate::port::Cells, results: &mut crate::por
     }
     return 0;
 }
-pub(crate) fn bl_pend_edge(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, edge: i32) -> i32 {
+pub(crate) fn bl_pend_edge(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, edge: i32) -> i32 {
     // A fragment resumed PAST ITS END holds only floats an earlier page
     // deferred: the box's end edge was drawn where its flow ended, so
     // this one carries none.
+    // D1730 (B25 leftovers (78)): but a CLONED box repeats its end edge on
+    // every fragment (css-break-3 5.4), this one too: its float's
+    // continuation drew no padding below the float (10px; local headless
+    // Chrome 15px, p10).
+    if bl_break_at(brk, r#box, bl_decoration()) == bk_clone() {
+        return edge;
+    }
     if bl_at_end(boxes, lines, r#box, bl_token_at(tokens, r#box)) == 1 {
         return 0;
     }
@@ -13350,6 +13357,88 @@ pub(crate) fn bl_cn_place(mut frags: &mut crate::port::Cells, mut links: &mut cr
     }
     return at;
 }
+pub(crate) fn bl_mc_cb_reach(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, cb: i32, pbtop: i32, pbend: i32) -> i32 {
+    // The farthest block end of the marked absolutely positioned
+    // children of `cb`, whose padding box starts `pbtop` down the
+    // column (as if the flow were continuous) and ends `pbend` down it,
+    // or `lu-none` where its end is not in this column; nought for none.
+    let n: i32 = bx_at(boxes, cb, bf_count());
+    let mut reach: i32 = 0;
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, cb, k);
+        let bits: i32 = af_at(facts, kid, af_oof());
+        let h: i32 = bm_at(model, kid, bm_block_size());
+        let mut end: i32 = 0;
+        if ((bits & 1) == 1) && ((sz_is_auto(h) == 0) && (h >= 0)) {
+            end = (pbtop + af_at(facts, kid, af_oof_top())) + (bl_margin(bm_at(model, kid, bm_margin_block_start())) + (lu_clamp(bm_at(model, kid, bm_edges_block_start())) + (h + lu_clamp(bm_at(model, kid, bm_edges_block_end())))));
+        } else if ((bits & 2) == 2) && (pbend != lu_none()) {
+            end = (pbend - af_at(facts, kid, af_oof_bottom())) - bl_margin(bm_at(model, kid, bm_margin_block_end()));
+        }
+        if end > reach {
+            reach = end;
+        }
+        k += 1;
+    }
+    return reach;
+}
+pub(crate) fn bl_mc_oof_reach(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, f: i32, y: i32) -> i32 {
+    // The farthest block end, down the column, of a marked absolutely
+    // positioned box whose containing block is fragment `f`'s box --
+    // placed `y` down the column -- or a box inside it; nought for
+    // none. Only fragments of boxes with a marked box below them are
+    // walked (`af-oof` 8). A containing block that STARTS here has its
+    // padding box's top below its border; one RESUMED here from an
+    // earlier column, as far above as its content took there (its
+    // consumed size, D1215: a definite height's; an `auto` one records
+    // none and is not counted); and only one that ends here has its
+    // foot, which a `bottom` reads.
+    let b: i32 = fr_at(frags, f, ff_box());
+    let mut reach: i32 = 0;
+    if b < 0 {
+        return 0;
+    }
+    if b >= bx_count(boxes) {
+        return 0;
+    }
+    if (af_at(facts, b, af_oof()) & 8) == 0 {
+        return 0;
+    }
+    if (af_at(facts, b, af_oof()) & 4) == 4 {
+        let bstart: i32 = lu_clamp(bm_at(model, b, bm_border_block_start()));
+        let pstart: i32 = lu_clamp(bm_at(model, b, bm_edges_block_start())) - bstart;
+        let used: i32 = bl_consumed_at(tokens, boxes, b);
+        let mut pbtop: i32 = y + bstart;
+        let mut pbend: i32 = lu_none();
+        let mut known: i32 = 1;
+        if bl_resumed(tokens, b) == 1 {
+            if used > 0 {
+                pbtop = (y - used) - pstart;
+            } else {
+                known = 0;
+            }
+        }
+        if fr_at(frags, f, ff_break()) == fr_complete() {
+            pbend = (y + fr_at(frags, f, ff_block_size())) - lu_clamp(bm_at(model, b, bm_border_block_end()));
+        }
+        if known == 1 {
+            reach = bl_mc_cb_reach(boxes, kids, facts, model, b, pbtop, pbend);
+        }
+    }
+    let first: i32 = fr_at(frags, f, ff_first());
+    let last: i32 = first + fr_at(frags, f, ff_count());
+    let mut j: i32 = first;
+    while j < last {
+        let jf: i32 = fl_at(links, j, fl_frag());
+        let jy: i32 = y + fl_at(links, j, fl_block_offset());
+        let r: i32 = bl_mc_oof_reach(frags, links, boxes, kids, facts, model, tokens, jf, jy);
+        if r > reach {
+            reach = r;
+        }
+        j += 1;
+    }
+    return reach;
+}
 pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, h: i32, ncol: i32, pitch: i32, ebs: i32, lastfree: i32, outer: i32, retry_room: i32, mode: i32, dir: i32, hown: i32) -> i32 {
     // Up to `ncol` columns of `h`, from the overlay's state: each
     // column the container's block walk, its children pushed onto
@@ -13357,11 +13446,13 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // container, block offset), its own fragment row dropped, and the
     // overlay moved to where it stopped. `lastfree` gives the last
     // column no room; an `outer` kind of nought or more ends the run at
-    // a forced break of that kind. Then four cells: whether the content
+    // a forced break of that kind. Then six cells: whether the content
     // ran out, whether a column overflowed `h`, whether a forced
-    // `outer` break ended it, the tallest column, and whether a
+    // `outer` break ended it, the tallest column, whether a
     // paragraph broke where its orphans or widows refuse (taken only
-    // because no legal break fitted). Answers how many columns it used.
+    // because no legal break fitted), and whether an absolutely
+    // positioned box reaches past its column (D1731). Answers how many
+    // columns it used.
     let nb: i32 = bx_count(boxes);
     let meta: i32 = bl_pf_metadata(brk, nb);
     let fl0: i32 = crate::port::cells_len(flts);
@@ -13373,6 +13464,7 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
     let mut pageforced: i32 = 0;
     let mut tallest: i32 = 0;
     let mut illegal: i32 = 0;
+    let mut oofover: i32 = 0;
     let mut rtl: i32 = 0;
     let pagebehind: i32 = bl_page_room(tokens, boxes);
     let notes: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -13429,6 +13521,7 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
         let mut j: i32 = cfirst;
         let mut r: i32 = fm;
         let mut skip: i32 = 0;
+        let mut oreach: i32 = 0;
         crate::port::cells_drop(flts, fl0);
         // D1561: A LATER COLUMN THAT OVERFLOWS A PAGE-BOUND HEIGHT --
         // a monolithic box (a replaced element, a clipping box) at its
@@ -13512,6 +13605,22 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
                 used = jbottom;
             }
             j += 1;
+        }
+        // D1731: AND HOW FAR ITS ABSOLUTELY POSITIONED BOXES REACH, read
+        // before the overlay below moves on (`bl-mc-oof-reach`).
+        if skip == 0 {
+            if (af_at(facts, r#box, af_oof()) & 8) == 8 {
+                let mut oj: i32 = cfirst;
+                while oj < cend {
+                    let ojf: i32 = fl_at(links, oj, fl_frag());
+                    let ojy: i32 = fl_at(links, oj, fl_block_offset());
+                    let orr: i32 = bl_mc_oof_reach(frags, links, boxes, kids, facts, model, tokens, ojf, ojy);
+                    if orr > oreach {
+                        oreach = orr;
+                    }
+                    oj += 1;
+                }
+            }
         }
         // THE OVERLAY: every row this column added names its box's
         // cell, the last write winning -- a paragraph that finished
@@ -13609,6 +13718,31 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
                 overflow = 1;
             }
         }
+        // D1731: a reach counts in an unbounded column's height (the
+        // measure's) and, past the columns, as an overflow of its own
+        // the search refuses -- not as `overflow`, which says the
+        // content itself does not fit. PAST THE COLUMNS, not past its
+        // own: css-position-3 4.4 places the box against its containing
+        // block as if the flow were continuous and then breaks it over
+        // the fragmentainers, so a box reaching from column `col` past
+        // its foot goes on into the next (local headless Chrome draws
+        // it there, mc18, mc19), and only one reaching past what the
+        // columns left hold is refused (mcabs: from the last column;
+        // mc16: from the first, a 330px reach in two 165px columns).
+        // nome still draws such a box down its own column (the rest of
+        // (13)), as before. Divided, not multiplied, so no product
+        // can pass I32 (exact from the last column; within a unit a
+        // column left before it).
+        if croom == lu_none() {
+            if oreach > tallest {
+                tallest = oreach;
+            }
+        }
+        if croom != lu_none() {
+            if (oreach / lu_max(1, ncol - col)) > croom {
+                oofover = 1;
+            }
+        }
         if skip == 0 {
             col += 1;
         }
@@ -13633,6 +13767,7 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
     crate::port::cells_push(kidbuf, pageforced);
     crate::port::cells_push(kidbuf, tallest);
     crate::port::cells_push(kidbuf, illegal);
+    crate::port::cells_push(kidbuf, oofover);
     return col;
 }
 pub(crate) fn bl_mc_reset(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, fmark: i32, lmark: i32, rmark: i32, kmark: i32, tmark: i32) -> i32 {
@@ -13646,9 +13781,10 @@ pub(crate) fn bl_mc_reset(mut frags: &mut crate::port::Cells, mut links: &mut cr
     return 0;
 }
 pub(crate) fn bl_mc_stat(kidbuf: &mut crate::port::Cells, field: i32) -> i32 {
-    // One of `bl-mc-run`'s five answers, still on top of `kidbuf`:
-    // 0 ran out, 1 overflowed, 2 forced, 3 tallest, 4 illegal.
-    return crate::port::cells_at(kidbuf, (crate::port::cells_len(kidbuf) - 5) + field);
+    // One of `bl-mc-run`'s six answers, still on top of `kidbuf`:
+    // 0 ran out, 1 overflowed, 2 forced, 3 tallest, 4 illegal, 5 an
+    // absolutely positioned box past its column (D1731).
+    return crate::port::cells_at(kidbuf, (crate::port::cells_len(kidbuf) - 6) + field);
 }
 pub fn bl_mc_overflow_cols() -> i32 {
     // How many columns a height-bound container may make in all: a
@@ -13941,7 +14077,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
                 let mid: i32 = lo + ((hi - lo) / 2);
                 let mut ok: i32 = 0;
                 bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, mid, ncol, pitch, ebs, 0, outer, float_room, mode, dir, hown);
-                if (bl_mc_stat(kidbuf, 1) + bl_mc_stat(kidbuf, 4)) == 0 {
+                if ((bl_mc_stat(kidbuf, 1) + bl_mc_stat(kidbuf, 4)) + bl_mc_stat(kidbuf, 5)) == 0 {
                     if bl_mc_stat(kidbuf, 2) == 0 {
                         if last == 1 {
                             if bl_mc_stat(kidbuf, 0) == 1 {
@@ -13966,7 +14102,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     crate::port::cells_drop(kidbuf, kmark);
     bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ocol, pitch, ebs, lastfree, outer, float_room, mode, dir, hown);
     tallest = bl_mc_stat(kidbuf, 3);
-    crate::port::cells_drop(kidbuf, crate::port::cells_len(kidbuf) - 5);
+    crate::port::cells_drop(kidbuf, crate::port::cells_len(kidbuf) - 6);
     out = bl_token_at(tokens, r#box);
     bl_tok_undo(tokens, topen);
     crate::port::cells_drop(tokens, thad);
@@ -17616,6 +17752,18 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
         }
     }
     if retreat < 0 {
+        if pending == 1 {
+            if (endk >= 0) && (bm_at(model, r#box, bm_min_block()) <= 0) {
+                if bl_end_refused(boxes, lines, facts, model, brk, tokens, r#box, room, kidroom, walking, cut, stopped, 0, kind, lastborder, lastbottom, top_edge) == 1 {
+                    st_reset(struts, oend);
+                    lastbottom = lastborder;
+                    stopped = bl_end_token(boxes, lines, r#box) + 1;
+                    pending = 0;
+                }
+            }
+        }
+    }
+    if retreat < 0 {
         if bl_end_refused(boxes, lines, facts, model, brk, tokens, r#box, room, kidroom, walking, cut, stopped, pending, kind, lastborder, lastbottom, top_edge) == 1 {
             let efrom: i32 = bl_resume(tokens, r#box);
             let eedge: i32 = bl_edge_end(model, brk, r#box, fr_complete());
@@ -17701,7 +17849,8 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
         }
     }
     let span: i32 = bl_flush(links, kidbuf, kmark, frags, facts, r#box, isize);
-    let end_edge: i32 = bl_walk_pick(bl_pend_edge(boxes, lines, tokens, r#box, bl_edge_end(model, brk, r#box, stopped)), 0, walking);
+    let end_edge0: i32 = bl_edge_end(model, brk, r#box, stopped);
+    let end_edge: i32 = bl_walk_pick(bl_pend_edge(boxes, lines, tokens, brk, r#box, end_edge0), 0, walking);
     let whole0: i32 = bl_para_whole(boxes, lines, heights, facts, model, tokens, r#box, room, walking, cut, kind);
     let carried0: i32 = bl_size_carried(tokens, boxes, r#box);
     let maxonly: i32 = bl_max_only(facts, model, r#box);

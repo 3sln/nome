@@ -6,7 +6,7 @@ package com._3sln.nome;
 
 final class Adjoin {
     public static int afStride() {
-        return 15;
+        return 18;
     }
     public static int afFlow() {
         return 0;
@@ -52,6 +52,15 @@ final class Adjoin {
     }
     public static int afReplaced() {
         return 14;
+    }
+    public static int afOof() {
+        return 15;
+    }
+    public static int afOofTop() {
+        return 16;
+    }
+    public static int afOofBottom() {
+        return 17;
     }
     public static int afCount(Port.Cells facts) {
         return Port.cellsLen(facts) / afStride();
@@ -101,6 +110,9 @@ final class Adjoin {
         Port.cellsPush(facts, root);
         Port.cellsPush(facts, clear);
         Port.cellsPush(facts, Wm.wmLtr());
+        Port.cellsPush(facts, 0);
+        Port.cellsPush(facts, 0);
+        Port.cellsPush(facts, 0);
         Port.cellsPush(facts, 0);
         Port.cellsPush(facts, 0);
         return row;

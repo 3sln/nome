@@ -1657,6 +1657,47 @@ internal static class Layoutfill {
         }
         return got;
     }
+    internal static int LoOofFacts(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells boxes, Port.Cells parents, Port.Cells facts) {
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int p = Port.CellsAt(parents, b);
+            if ((el >= 0) && (p >= 0)) {
+                if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) == 1) {
+                    int pel = Boxtree.BxAt(boxes, p, Boxtree.BfEl());
+                    int top = LoInset(t, rows, lens, el, Wm.PxTop());
+                    int bottom = LoInset(t, rows, lens, el, Wm.PxBottom());
+                    int bits = 0;
+                    if (Sizing.SzIsAuto(top) == 0) {
+                        bits = 1;
+                    }
+                    if (Sizing.SzIsAuto(bottom) == 0) {
+                        bits |= 2;
+                    }
+                    if ((bits > 0) && ((pel >= 0) && ((Boxtree.BxAt(boxes, p, Boxtree.BfOuter()) == Display.OtBlock()) && ((Usedtext.UtWord(t, rows, pel, Usedtext.UsPosition(), Kwtable.KwtPositioned()) >= 0) && ((Wm.WmVertical(LoMode(wmd, el)) == 0) && (Wm.WmVertical(LoMode(wmd, pel)) == 0)))))) {
+                        Adjoin.AfSet(facts, b, Adjoin.AfOof(), bits);
+                        Adjoin.AfSet(facts, b, Adjoin.AfOofTop(), top);
+                        Adjoin.AfSet(facts, b, Adjoin.AfOofBottom(), bottom);
+                        int pbits = Adjoin.AfAt(facts, p, Adjoin.AfOof()) | 4;
+                        int up = p;
+                        Adjoin.AfSet(facts, p, Adjoin.AfOof(), pbits);
+                        while (up >= 0) {
+                            int ubits = Adjoin.AfAt(facts, up, Adjoin.AfOof());
+                            if ((ubits & 8) == 8) {
+                                up = -1;
+                            } else {
+                                Adjoin.AfSet(facts, up, Adjoin.AfOof(), ubits | 8);
+                                up = Port.CellsAt(parents, up);
+                            }
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
     internal static int LoTableDirs(byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells boxes, Port.Cells parents, Port.Cells facts) {
         int n = Boxtree.BxCount(boxes);
         int b = 0;
@@ -1962,6 +2003,7 @@ internal static class Layoutfill {
         LoOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
         LoTableDirs(t, rows, wmd, boxes, parents, facts);
         LoCellPctBlocks(t, rows, imgs, boxes, parents, facts, model);
+        LoOofFacts(t, rows, lens, wmd, boxes, parents, facts);
         // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
         // its column sets are. Each anonymous child of one -- every child
         // but a spanner is in a set -- takes its column cells and becomes

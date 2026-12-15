@@ -36,7 +36,7 @@
             [nome.paintfill :refer [pf-image-width pf-image-height pf-natural pf-frame]]
             [nome.lu :refer [lu-from-px lu-scale]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
-            [nome.adjoin :refer [af-push af-set af-at af-dir af-overflow af-replaced af-bfc af-flow aj-new-bfc af-height-auto af-height-zero af-stride]]
+            [nome.adjoin :refer [af-push af-set af-at af-dir af-overflow af-replaced af-oof af-oof-top af-oof-bottom af-bfc af-flow aj-new-bfc af-height-auto af-height-zero af-stride]]
             [nome.usedtext :refer [ut-row-kw ut-text-orientation ut-clamp-continue us-visibility ut-legacy-flexbox ut-container-type ut-word ut-from ut-to ut-blank ut-has-byte
                                    us-min-height us-min-width us-max-width ut-integer ut-writer ut-flex-align ut-items-align
                                    us-flex-grow us-flex-shrink us-flex-basis
@@ -1475,6 +1475,52 @@
 ;; still takes its cells in the table's inline order). Each such box takes
 ;; its table's direction; its cells keep their own for their content. And
 ;; the table's is its used direction (`lo-table-dir`).
+;; D1731 (B25 leftovers (13)): THE ABSOLUTELY POSITIONED BOXES A MULTICOL
+;; COLUMN'S BALANCING COUNTS (css-multicol-1 2: out-of-flow descendants
+;; "do affect column balancing, and the block-size of the multi-column
+;; container"). An `absolute` box whose PARENT BOX is a positioned block --
+;; its containing block (CSS 2.1 10.1) -- with a `top` or `bottom` that is a
+;; length is marked with that inset (`af-oof`, `af-oof-top`,
+;; `af-oof-bottom`), its parent as the containing block of one, and every
+;; ancestor as holding one, so `bl-mc-oof-reach` walks only those. Both in
+;; `horizontal-tb`; a percentage or `calc()` inset, and any other containing
+;; block, are not marked (the general form, parked).
+(defn ^I32 lo-oof-facts [^Blob t ^Cells rows ^Cells lens ^Cells wmd ^Cells boxes
+                         ^Cells parents ^:mut ^Cells facts]
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 el (bx-at boxes b (bf-el)) ^I32 p (cells-at parents b)]
+            (if (and (>= el 0) (>= p 0))
+              (if (== (ut-word t rows el (us-position) (kwt-positioned)) 1)
+                (let [^I32 pel (bx-at boxes p (bf-el))
+                      ^I32 top (lo-inset t rows lens el (px-top))
+                      ^I32 bottom (lo-inset t rows lens el (px-bottom))
+                      ^:mut ^I32 bits 0]
+                  (if (== (sz-is-auto top) 0) (set bits 1))
+                  (if (== (sz-is-auto bottom) 0) (set bits (bit-or bits 2)))
+                  (if (and (> bits 0)
+                           (and (>= pel 0)
+                                (and (== (bx-at boxes p (bf-outer)) (ot-block))
+                                     (and (>= (ut-word t rows pel (us-position) (kwt-positioned)) 0)
+                                          (and (== (wm-vertical (lo-mode wmd el)) 0)
+                                               (== (wm-vertical (lo-mode wmd pel)) 0))))))
+                    (do (af-set facts b (af-oof) bits)
+                        (af-set facts b (af-oof-top) top)
+                        (af-set facts b (af-oof-bottom) bottom)
+                        ;; Bound to locals: Rust refuses `facts` borrowed for
+                        ;; the write and the read in one call (E0499).
+                        (let [^I32 pbits (bit-or (af-at facts p (af-oof)) 4)
+                              ^:mut ^I32 up p]
+                          (af-set facts p (af-oof) pbits)
+                          (while (>= up 0)
+                            (let [^I32 ubits (af-at facts up (af-oof))]
+                              (if (== (bit-and ubits 8) 8)
+                                (set up -1)
+                                (do (af-set facts up (af-oof) (bit-or ubits 8))
+                                    (set up (cells-at parents up)))))))))))))
+          (set b (+ b 1)))))
+  (return 0))
+
 (defn ^I32 lo-table-dirs [^Blob t ^Cells rows ^Cells wmd ^Cells boxes ^Cells parents ^:mut ^Cells facts]
   (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
     (while (< b n)
@@ -1764,6 +1810,7 @@
     (lo-orthogonal boxes nodes imgs t rows lens wmd parents root-box facts model)
     (lo-table-dirs t rows wmd boxes parents facts)
     (lo-cell-pct-blocks t rows imgs boxes parents facts model)
+    (lo-oof-facts t rows lens wmd boxes parents facts)
     (comment "A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:")
     (comment "its column sets are. Each anonymous child of one -- every child")
     (comment "but a spanner is in a set -- takes its column cells and becomes")

@@ -1657,6 +1657,47 @@ final class Layoutfill {
         }
         return got;
     }
+    public static int loOofFacts(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells boxes, Port.Cells parents, Port.Cells facts) {
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int p = Port.cellsAt(parents, b);
+            if ((el >= 0) && (p >= 0)) {
+                if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) == 1) {
+                    int pel = Boxtree.bxAt(boxes, p, Boxtree.bfEl());
+                    int top = loInset(t, rows, lens, el, Wm.pxTop());
+                    int bottom = loInset(t, rows, lens, el, Wm.pxBottom());
+                    int bits = 0;
+                    if (Sizing.szIsAuto(top) == 0) {
+                        bits = 1;
+                    }
+                    if (Sizing.szIsAuto(bottom) == 0) {
+                        bits |= 2;
+                    }
+                    if ((bits > 0) && ((pel >= 0) && ((Boxtree.bxAt(boxes, p, Boxtree.bfOuter()) == Display.otBlock()) && ((Usedtext.utWord(t, rows, pel, Usedtext.usPosition(), Kwtable.kwtPositioned()) >= 0) && ((Wm.wmVertical(loMode(wmd, el)) == 0) && (Wm.wmVertical(loMode(wmd, pel)) == 0)))))) {
+                        Adjoin.afSet(facts, b, Adjoin.afOof(), bits);
+                        Adjoin.afSet(facts, b, Adjoin.afOofTop(), top);
+                        Adjoin.afSet(facts, b, Adjoin.afOofBottom(), bottom);
+                        int pbits = Adjoin.afAt(facts, p, Adjoin.afOof()) | 4;
+                        int up = p;
+                        Adjoin.afSet(facts, p, Adjoin.afOof(), pbits);
+                        while (up >= 0) {
+                            int ubits = Adjoin.afAt(facts, up, Adjoin.afOof());
+                            if ((ubits & 8) == 8) {
+                                up = -1;
+                            } else {
+                                Adjoin.afSet(facts, up, Adjoin.afOof(), ubits | 8);
+                                up = Port.cellsAt(parents, up);
+                            }
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
     public static int loTableDirs(byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells boxes, Port.Cells parents, Port.Cells facts) {
         int n = Boxtree.bxCount(boxes);
         int b = 0;
@@ -1962,6 +2003,7 @@ final class Layoutfill {
         loOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
         loTableDirs(t, rows, wmd, boxes, parents, facts);
         loCellPctBlocks(t, rows, imgs, boxes, parents, facts, model);
+        loOofFacts(t, rows, lens, wmd, boxes, parents, facts);
         // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
         // its column sets are. Each anonymous child of one -- every child
         // but a spanner is in a set -- takes its column cells and becomes

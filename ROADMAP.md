@@ -1057,7 +1057,9 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   page group a table row or row group starts holding its pages (D1704,
   D1705); a flex row's end edge after its broken item's rest, a formatting
   context root's last margin truncated at the room, and the first page's
-  side from a grid item in its geometry (D1708, D1709).
+  side from a grid item in its geometry (D1708, D1709); a pending float's
+  continuation carries its box's end edge, and a multicol balance counts an
+  absolutely positioned box's definite reach (D1730, D1731).
   Left (parking lot "B25 leftovers", one list since D1529/D1530, and slices 1
   and 2's lots): multicol baseline, scroll containers and min-content width,
   `wrap-flow` (`float-offset` done in D1419), wrapping orthogonal multicol, a split wrapping column's
@@ -18052,7 +18054,10 @@ issues if nome ever needs them.
   sized), logging (75) and (76); 23 items left after D1705; D1708 did
   (75) and (76) and D1709 (4) (b), dropping all three, logging (77); 21
   items left after D1709; D1719 did (19)'s rest and D1720 (77), both
-  dropped, (13) and (1) re-sized, logging (78); 20 items left after D1720).
+  dropped, (13) and (1) re-sized, logging (78); 20 items left after D1720;
+  D1730 did (78) and dropped it, D1731 (13)'s definite form (kept for its
+  rest, re-decided: css-multicol-1 2 requires it), logging (79) and (80); 21
+  items left after D1731).
   Slices 1
   and 2's lots above stay as they were. Roughly most valuable first for
   print.
@@ -18184,30 +18189,32 @@ issues if nome ever needs them.
     before the box's transforms; a CSS transform with an entry past 2048
     paints at scale 1 (small: widen `pd-vector-transform`'s bound).
   - ABSOLUTE BOXES ACROSS PAGES.
-    (13) {IMPACT A, rank 7: misplaced -- an absolute box in a multicol column past its foot (mcabs: 25px off, still on the page); rare; not for 0.1.0} [D1493 (a), D1503 (b)] An absolute box whose containing block is
+    (13) {IMPACT A, rank 7: misplaced -- an absolute box in a multicol column past its foot (the definite form DONE in D1731); LEFT the general form; rare; not for 0.1.0} [D1493 (a), D1503 (b)] An absolute box whose containing block is
     inside a multicol column, past that column, stays drawn past the column's
     foot: the next fragmentainer is the next column, and `rd-abs-pages` walks
-    pages only. Medium to large (the container's column geometry per
-    fragment); rare in print. RE-PROBED AND SIZED IN D1719 (data/d1719
-    mcabs-mcabs5, local headless Chrome): Chrome does not move the box to
-    the next column; it BALANCES THE COLUMNS SO THE BOX FITS -- mcabs's
-    100px + 40px content balances to 95px (the box's foot, 60px below its
-    5px-down parent plus its 30px), nome's 70px leaves it 25px past the
-    column's foot; with no height (mcabs5) the same; a box inside its
-    column (mcabs2) or a multicol that is itself the containing block
-    (mcabs4) equal at main; one no balance can hold (mcabs3, `top: 200px`)
-    is drawn by neither. css-multicol-1 7.1 balances content and says
-    nothing of out-of-flow boxes, so this is Chrome's choice, not a spec
-    one. SIZE: the balancing search (`bl-mc-run`'s probes in
-    `bl-multicol`) would need each column's out-of-flow reach -- the block
-    end of every absolutely positioned descendant whose containing block
-    is in the column, from its containing block's fragment, its resolved
-    `top`/`bottom`, and its used height -- as a sixth `bl-mc-stat`; those
-    are solved only after projection, in `round.kin`'s `rd-fx-one` ladder
-    (a later module than `blocklayout`), so the reach needs a pre-solve of
-    the ladder's block axis inside the column walk (definite insets and
-    heights alone are about 60 lines; the general form, `auto` heights
-    laid out, about 200) plus a probe predicate change. Large; parked.
+    pages only. RE-PROBED IN D1719 (mcabs-mcabs5): local headless Chrome
+    balances the columns so the box fits (mcabs: 95px, nome 70px). D1719
+    called that Chrome's choice; RE-DECIDED IN D1731 from the spec text:
+    css-multicol-1 2 is normative, "Out-of-flow descendants of a
+    multi-column container do affect column balancing, and the block-size of
+    the multi-column container". DONE in D1731 for the DEFINITE FORM
+    (`bl-mc-oof-reach`, `lo-oof-facts`; data/d1730/chrome.txt mcabs,
+    mcabs3, mcabs5, mc6, mc7, mc10, mc11, mc13, mc14, mc17 equal Chrome's,
+    mc12 but for a border's antialiasing): a box whose containing block is
+    its positioned parent block, with a length `top` and a definite height
+    or a length `bottom`, counts in the balancing search -- placed against
+    its containing block as if the flow were continuous (css-position-3
+    4.4), a candidate at which it reaches past what the columns from its
+    own on hold is refused, and an unbounded measure is as tall as its
+    reach. LEFT (the general form): a box of an `auto` height laid out for
+    its reach (mc9, Chrome 95px), a containing block further up than the
+    parent, an `auto`-height containing block resumed from an earlier
+    column, vertical modes, and DRAWING a box that reaches past its own
+    column's foot in the next column, as css-position-3 4.4 breaks it
+    (mc8, mc16, mc18, mc19: Chrome fragments the box into the next column;
+    nome draws it down its own) or on the next page (mc20: drawn nowhere).
+    The drawing is `rd-abs-pages`' column geometry per fragment; medium to
+    large.
     (14) {IMPACT A, rank 8: misplaced by an edge in `clone` and foot-exact cases; rare} [D1491 (b), D1493 (c)] A `clone` containing block's repeated top edge
     is not added on the stitched axis a broken containing block's box is
     walked on; a static position after a sibling ending exactly at a page's
@@ -18587,14 +18594,33 @@ issues if nome ever needs them.
     Chrome draws the padding at the cell's top and keeps the 20px below it
     in the cell).
   - FOUND IN D1719 (data/d1719/chrome.txt).
-    (78) {IMPACT B, unranked: a float's continuation a few px short; rare} [f27] A box at a page's top whose end edge goes on alone, with a
-    float after its last child that the margin pushes onto the next page,
-    stops AT its end for the pending float, so the float's continuation
-    there carries no end edge (`bl-pend-edge`): the float 10px, the block
-    after it 10px down, the 5px padding not drawn there (Chrome 15px, the
-    padding below the float). The same at main. Small: a pending-float
-    stop whose end edge passes the room keeps that edge for the float's
-    continuation.
+    (78) DONE in D1730 and dropped (data/d1730/chrome.txt f27, p1-p14): a
+    box whose float went to the next fragmentainer and whose end edge
+    passes the room ends after its last child, the margin truncated, PAST
+    its end, so the next fragment places the float and then the edge (f27,
+    p1, p2, p6-p8, p11, p13: Chrome's colour runs), and below other content
+    it is no longer moved whole (p7: page one empty at main); a cloned box
+    draws its end edge on a pending float's continuation (p10). Kept: p5 (a
+    30px end padding past the room after a placed float: the first
+    fragment fills to the room, css-break-3 5.3; Chrome stops it at the
+    float's foot, where it fills one with no float, f25).
+  - FOUND IN D1730 (data/d1730/chrome.txt).
+    (79) {IMPACT B, unranked: a float moved whole where Chrome breaks it; rare} [p9] A float that does not fit the room
+    goes whole to the next page (D986's deferral) where local headless
+    Chrome breaks it (a 40px float 20px from the page's foot: 30px there,
+    10px on the next page, as css-break-3 2 lets any block container
+    fragment). Medium: a float laid out against the room and its
+    continuation placed at the next page's top (`bl-pending`), the hold
+    rows (`fl-hold`) kept for the floats after it.
+    (80) {IMPACT B, unranked: a `min-height` box's float continuation too tall; rare} [p14] A `min-height` box whose float went to
+    the next page and whose end edge passes the room still finishes AT its
+    end (D1545's exclusion of a minimum) and its continuation is laid out
+    to the whole minimum again (100px; Chrome 15px, the float and the 5px
+    padding). Small to medium: the D1215 consumed size written for such a
+    stop so the continuation takes only what the minimum has left, then
+    D1730's past-the-end stop for it (tried without the consumed size: the
+    first fragment lost its fill and the continuation its float's
+    containment).
 
 - **What B23 (D1392, D1397) leaves.** (a) DONE in D1405: `@color-profile` with `color(--name
   ...)` (css-color-5): designed in docs/research/color-profile.md -- a sheet
@@ -20819,3 +20845,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1735 | BG2b-4b: THE WINDOWED ROUND'S ORACLE -- THE NAMED-PAGE FLOW LAID OUT AGAIN WITH EVERY BOX THE WINDOW PLAN RELEASED POISONED FROM EACH WINDOW'S FIRST PAGE (ITS FRAME-MODEL ROW, ITS FACTS, ITS LINES' HEIGHTS) PLACES EVERY FRAGMENT, PAGE AND PAGE SIZE AS THE UNPOISONED RUN DOES; THE WINDOWED ROUND'S FALLBACKS NAMED (`pw-reasons` 64 FOOTNOTES, 128 NOT THE NAMED-PAGE FLOW, 256 MORE THAN ONE ROUND POSSIBLE); THE WINDOWED ROUND ITSELF (ARENAS NUMBERED BY WINDOW AND GIVEN BACK) NOT BUILT | B BG2b-4b (rounds over windows); section 18.0 sizes the ask honestly (every binding arena is a dense table by document box, filled by the prelude's whole-document passes; giving rows back frees storage only once the arenas are numbered by window or the filling passes and emission run a window at a time -- several L slices), 17.2. kin/footflow.kin `fl-poison-window` and `fl-run`'s `wplan` (empty in production: no lend, no facts move, the poison at each window's first page, after a frame build, and every page with a track); kin/projloop.kin `pj-flow-replay` (the flow from the settled round's inputs, mutable ones copied, into fragments, page fragments, page sizes and per-box page state) run twice under `rn-bg-oracle` on the named-page flow over more than one window with no footnote and one layout, clean and poisoned, panicking on a difference; kin/pjwindow.kin `pw-why-footnotes`/`-unnamed-flow`/`-not-one` and `pw-reasons`' three new arguments (`bb bg-stream` reports them). A WINDOW ALSO CARRIES THE BOXES OF THE PAGE BEFORE IT: released at the window's first page, `bb bg-stream`'s margins-late and margins-early-late (one-page sections each `break-after: page`) laid out otherwise -- the window's first page reads the box its forced break followed -- so the poison releases before the window's first page less one. Oracle mutant: poisoning the boxes released 80 pages AHEAD of each window panics on the 500-page single table; the real poison passes it, the split report and the bg-stream inputs. SWEEP (Go oracle driver, every tracked test input, before the claim was narrowed to the class above, so the replay ran on every named-page document over a window): 1,527 inputs, 0 panics (data/d1734/sweep.txt). Production bytes unchanged (the replay is oracle-only; `wplan` empty): four-host inventory in D1736. Rust E0499 at `pw-reasons`' call (an arena read twice in one call) worked around by binding locals first (kin#10). |
 | [x] | D1736 | BG2b-4b/ST7 MEASURED AFTER D1734/D1735 -- RUST 10,724 PAGES OF THE SINGLE TABLE IN 6.7 GB (BASE 8.4, -20%); MARGINAL 0.50 MB A PAGE BETWEEN 4,639 AND 10,724 PAGES (BASE 0.71), 0.73 BETWEEN 1,977 AND 4,639 (BASE 0.86); EAGER 50,000 PAGES ~26 GB FROM THE TWO LARGEST POINTS (BASE ~36; ~37 FROM THE SMALLER PAIR), LAZY DSD LEDGER WITHIN 2% OF EAGER; TARGET 0.1 MB A PAGE NOT MET; CPU WITHIN NOISE | B BG2b-4b, ST7; section 18.3 (data/d1734/mem-d1736.txt, mem-1000.txt): Rust and Go drivers, lazy path, `/usr/bin/time -l`, base main ec7f210c3 against the three slices, one interleaved run each at 1,977 pages and above (two rounds at ~919), load 25-47, every PDF the same bytes. Rust: single 1,977 pp 1,758 -> 1,759 MB, 4,639 pp 4,057 -> 3,697, 10,724 pp 8,392 -> 6,739; split 1,892 pp 2,501 -> 2,396, 4,727 pp 6,118 -> 5,729; DSD ledger 1,977 pp 1,737 -> 1,650, 4,639 pp 4,056 -> 3,556; book 24 88 -> 82, book 96 263-328 -> 261-271; small docs 7-8 MB both. Go within noise except single 919/1,977 (-9%/-7%); Go 10,724 not run (above the 12 GB run cap). Instructions Rust -0.05% to -0.6%, Go -0.6% to -1.1%; CPU within noise (single 10,724 Rust 186.5 -> 182.3 s). The lazy generator (`--shadow expander`) still renders 2 pages through the driver and is left out. What binds now, per page: the input (~0.25 MB Go, the floor), the layout model (~0.2), the prelude's text-cache records (~0.18, prelude only), line runs, emission's paint rows and table model (~0.2) -- none windowed; the rounds over windows (text pass a window at a time, window-local numbering, speculative emission) are section 18.4's L slices under D1735's oracle. GATES on the final tree: final tree (main 4ceb780df + the three slices): remote run 49697976126 -- unit, limits, identity, driver, check, harnesses, settings, embedders, capi, pod, bglazy, bg-stream, textcomplete, fragassert, linebox, multicol, pagecol, fragmentainer, breakprop, footnote, pagefloat, positioned, floats, running, stringset, pagebox, namedpage, tablepage, paint, fonts, conform, roles, wpt, reftest, fuzz-replay, dart, wasm, boxtree, driverdocs cascade and computed, driverua, fuzz, go-context, repeat, ua PASS; cli FAIL remotely twice in `cargo build --release --offline` (a fresh runner without the crates main's D1727/D1728 raster port added; it passed remotely on the base before them, run 49688944820) and PASS locally on the final tree; four-host inventory 1,834 inputs byte-identical, the four hosts agree, VERDICT PASS (run 49702052247, data/d1734/inventory-summary-final.json; shard runners twice lost to apt). Local: engine (NOME_REQUIRE_TOOLS=1) 7106 of 7106, api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index, drift, conformsweep, acceptance --verify, docs --check, package-check, cli all green. The BG oracle's first catch (the page of look-back) came from `bb bg-stream` on run 49680699126 and is fixed in D1735. |
 | [x] | D1745 | THE CLI GATE FETCHES ITS LOCKED CRATES BEFORE THE OFFLINE BUILDS -- remote `bb cli` had been red on main since D1729 (`FAIL cargo build`, run 49706828105): CI restores `~/.cargo/registry` from an older cache key that lacks the newly added optional tiny-skia crates, and `cargo build --offline` cannot resolve the lockfile without them; it passed locally because this machine's registry already held them. `kin/scripts/cli` now runs `cargo fetch` in the staged CLI first (a failed fetch is ignored: the offline build then names what is missing). Remote `cli` PASS (run 49708007177). No product code changed. |
+| [x] | D1730 | B25 LEFTOVERS (78): A FINISH WITH A FLOAT PENDING WHOSE BLOCK-END EDGE PASSES THE ROOM ENDS PAST ITS END, SO THE NEXT FRAGMENT PLACES THE FLOAT AND THEN THE EDGE; BELOW OTHER CONTENT IT IS NO LONGER MOVED WHOLE; A CLONED BOX DRAWS ITS END EDGE ON A PENDING FLOAT'S CONTINUATION | Kin only (`blocklayout.kin`, about 30 lines). A box whose float went to the next fragmentainer (`pending`) finished AT its end (`bl-final-stop`, the pending float's token), its block-end edge counted on this page -- past the page's foot, drawn nowhere -- and `bl-pend-edge` gave the float's continuation none (f27: the float's continuation 10px, the 5px padding lost; local headless Chrome 15px); below other content its parent moved it whole (p7: page one empty). Now a walk that finished with a float pending and whose end edge `bl-end-refused` refuses (asked with `pending` 0; not a box with a minimum, D1545's exclusion) ends after its last child, the margin truncated (css-break-3 5.2), PAST its end (`bl-end-token` plus one, D1214's continuation), `pending` cleared so the first fragment fills to the room (5.3): the next fragment places the float (`bl-pending`) and then the edge, containing the float where it is a formatting context root. No retreat: the float carries the box on anyway. And `bl-pend-edge` keeps a CLONED box's end edge on a pending float's continuation (css-break-3 5.4; p10). 15 fixtures against local headless Chrome (data/d1730/chrome.txt f27, p1-p14): 9 that differed at main now equal (f27, p1, p2, p6, p7, p8, p10, p11 in a column, p13 nested), 3 equal at both (p3, p4, p12), 3 still differ: p5 by choice (a 30px end padding past the room after a placed float: nome fills the first fragment, css-break-3 5.3; Chrome stops at the float's foot where it fills one with no float, f25), p9 logged as (79) (Chrome breaks a 40px float across the page; nome defers it whole, D986), p14 as (80) (a `min-height` box's continuation laid out to the whole minimum again; lifting D1545's exclusion lost the first fragment's fill and the float's containment, so it is kept). 6 engine rows (5 RED at main, 1 control). Mutants (data/d1730/mutations.txt): 0, 1 and 3 RED (the stop never taken, taken AT the end, a cloned box's edge dropped). Gates on the rebased tree (with D1731): remote run 49699296118 -- engine, unit, limits, identity, driver, check, harnesses, wpt, reftest, fuzz-replay, repeat, positioned, absolute, bg-stream, bglazy, cascade, computed, shape, textcomplete, fragassert, linebox, multicol, pagecol, fragmentainer, breakprop, footnote, pagefloat, flexline, gridplace, floats, logical, driverboxtree, driverrows, paint, boxtree, capi, driverua, fonts, fuzz, go-context, pod, ua, wasm, settings, dart all green (fonts and cli failed there on the runner -- the wasm race probe out of memory, the cli gate's offline crates that D1745 fixed -- and pass locally; after the last rebase, onto D1745, run 49709669331 is green again for unit, limits, identity, driver, check, harnesses, cli, multicol, fragassert, positioned, absolute, bglazy and bg-stream); locally engine (NOME_REQUIRE_TOOLS=1, every row of 7124), tablepage, conformsweep, driverdocs cascade and computed, acceptance --verify, docs --check, package-check and the cheap sweep (api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index). WPT unchanged at 269 of 321 (docs/css-support.md not regenerated). Inventory (remote run 49706448630, four hosts, data/d1730/inventory-summary.json): 1,834 inputs, 0 changed. No byte changed: no tracked input has an abspos box in a multicol column, or a pending float whose box's end edge passes the page. |
+| [x] | D1731 | B25 LEFTOVERS (13)'S DEFINITE FORM, RE-DECIDED FROM THE SPEC TEXT: AN ABSOLUTELY POSITIONED BOX COUNTS IN ITS MULTICOL CONTAINER'S BALANCE (css-multicol-1 2: OUT-OF-FLOW DESCENDANTS "DO AFFECT COLUMN BALANCING, AND THE BLOCK-SIZE OF THE MULTI-COLUMN CONTAINER") -- A CANDIDATE HEIGHT AT WHICH ITS DEFINITE REACH PASSES WHAT THE COLUMNS FROM ITS OWN ON HOLD IS REFUSED | Kin only (`blocklayout.kin` about 110 lines, `layoutfill.kin` 40, `adjoin.kin` three facts; `af-stride` 15 to 18, `bb check`'s adjoin probe -1854438596 to -1854438593 as D1523/D1561's growths moved it). D1719 parked (13) as Chrome's choice ("css-multicol-1 7.1 balances content and says nothing of out-of-flow boxes"); css-multicol-1 2 says it normatively, so it is required, not Chrome's. THE CHANNEL: such a box is placed only after projection (`rd-fx-one`), so `nome.layoutfill`'s `lo-oof-facts` marks, in the facts layout already reads, an `absolute` box whose parent box is a positioned block -- its containing block -- with a length `top` or `bottom` (`af-oof` bits 1/2, `af-oof-top`, `af-oof-bottom`), the parent (bit 4) and every ancestor (bit 8, so a column walk descends only there); `horizontal-tb` only. THE REACH: `bl-mc-run` asks each column (`bl-mc-oof-reach`, a walk of the column's fragments under bit 8) how far down it such a box ends: from its containing block's padding box -- below its border where it starts in the column, as far above as its consumed size where it RESUMED there (D1215), its foot only in the column holding it -- past `top`, its margin and its definite border-box height, or `bottom` above the foot (`bl-mc-cb-reach`). A reach past what the columns from its own on hold (`(ncol - col)` columns, css-position-3 4.4: placed as if the flow were continuous, then broken over the fragmentainers) is a sixth `bl-mc-stat` the balancing search refuses -- not `overflow`, which the full-room run reads as content not fitting -- and an unbounded measure is as tall as its reach. 20 fixtures against local headless Chrome (data/d1730/chrome.txt mc6-mc20, mcabs-mcabs5): 10 that differed at main now equal (mcabs 70px to Chrome's 95px, mcabs3, mcabs5, mc6 a negative `bottom`, mc7, mc10 three columns, mc11 a margin, mc13, mc14 a percentage height, mc17 a parent in a wrapper), mc12 equal but for its 5px border's antialiased pixels (as at main), 3 equal at both (mc15 fixed, mcabs2 inside its column, mcabs4 the container itself), 6 the general form, unchanged from main: mc9 (`auto` height laid out), mc8, mc18, mc19 (Chrome breaks the box into the next column; nome draws it down its own), mc16 (content now placed as Chrome's, the box not drawn), mc20 (a box on the multicol's next page, drawn nowhere). 12 engine rows (9 RED at main, 3 controls; mc21, a containing block split across the columns, is the engine row whose 140px columns equal Chrome's, its box drawn down its own column). Mutants (data/d1730/mutations.txt): 4, 5, 7, 10, 11 and 12 RED (the reach never refused; refused past its own column; its margin dropped; a resumed containing block read where it resumed -- survived until the split-across-columns row, mc21's form, equal to Chrome's 140px columns, was added; descendants not walked; layoutfill's containing-block bit not set); 13 survived, equivalent (an `auto` height is `lu-none`, so its sum never wins the maximum; the guard only saves the arithmetic). Perf, interleaved driver-go CPU against main's build: a 12-chapter bench book 0.64 s to 0.63 s (min of 7), the same book in two columns 10.79 s to 10.71 s, 40 small documents 1.23 s to 1.19 s (min of 5): no change past noise. (13) kept for its general form, re-sized; (79) and (80) logged from D1730; 21 B25 leftovers left. |
