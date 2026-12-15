@@ -1,0 +1,18 @@
+D1673/D1674 mutants (mutate.py; mutrun.sh bakes each into the tree, runs the local
+engine filtered to D167 (m1-m8, first run) or D16 (m4 again, m9) with -v, restores and
+re-emits). Result: the filtered rows' score.
+
+m1-no-min     a table's min-height ignored (bl-table-want)               RED 13 of 20
+m2-no-max     a definite height not lowered to max-height                RED 19 of 20
+m3-no-band    the column overlay drops a slice's band end                RED 18 of 20
+m4-no-pushed  a pushed item's break written raw into the column overlay  SURVIVED 20 of 20
+              (no row had a pushed item in a column: under the mutant's build the item
+              is lost, data w1) -> row "an item pushed past the column's foot" added
+m4-no-pushed  (again, with that row)                                     RED 263 of 264
+m5-no-whole   a sized line item sized by its lines (bl-para-whole)       RED 17 of 20
+m6-no-slack   a line item never breaks in its slack (bl-slack-item)      RED 17 of 20
+m7-page-kind  room-bound items laid out for pages in a column walk       RED 17 of 20
+m8-no-fit     an item's lines not checked against the room               RED 19 of 20
+m9-min-item   an auto item sized by its min-height taken as a sized one  RED 263 of 264
+              (D1608's e55h: found when the whole engine ran after the first rebase;
+              the `bl-para-auto` test was added for it)

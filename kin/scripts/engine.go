@@ -5534,6 +5534,52 @@ func main() {
         check("D1663 percentage table: broken over a page",orth(`<div style="height:200px"></div>`+d63+`<table style="height:100%;border-spacing:0">`+rb63+`</table></div>`),"p0 [0,22400,1280,3200] p1 [0,0,1280,6400]")
         check("D1663 percentage table: its percentage row",orth(d63+`<table style="height:100%;border-spacing:0">`+r69("20%","red")+b69+`</table></div>`),"p0 [0,3840,1280,15360]")
         check("D1663 percentage table: (control) in an auto-height block, auto",orth(`<div><table style="height:50%;border-spacing:0">`+rb63+`</table></div>`),"p0 [0,1280,1280,1280]")
+        // D1673 (B25 leftovers (70), css-tables-3 3.10.1): A TABLE'S
+        // `min-height` RAISES ITS HEIGHT, and a definite `height` is lowered
+        // to its `max-height` first (CSS 2.1 10.7's order): both were ignored
+        // (a `min-height: 150px` table of two 20px rows was 40px). Local
+        // headless Chrome's on every row (data/d1673/chrome.txt m1-m22).
+        t70:=func(st string) string { return `<table style="`+st+`;border-spacing:0"><tr><td style="padding:0;background:red">X</td></tr>`+b69+`</table>` }
+        check("D1673 table min-height: its rows share it",orth(t70("min-height:150px")),"p0 [0,4800,1280,4800]")
+        check("D1673 table min-height: a percentage of a 300px block",orth(`<div style="height:300px">`+t70("min-height:50%")+`</div>`),"p0 [0,4800,1280,4800]")
+        check("D1673 table min-height: past its height",orth(t70("min-height:150px;height:100px")),"p0 [0,4800,1280,4800]")
+        check("D1673 table max-height: lowers its height",orth(t70("height:150px;max-height:100px")),"p0 [0,3200,1280,3200]")
+        check("D1673 table min-height: over max-height",orth(t70("min-height:150px;max-height:100px")),"p0 [0,4800,1280,4800]")
+        check("D1673 table min-height: less its outer spacings",orth(`<table style="min-height:150px;border-spacing:10px"><tr><td style="padding:0;background:red">X</td></tr>`+b69+`</table>`),"p0 [640,5120,1280,3840]")
+        check("D1673 table min-height: its percentage row",orth(`<table style="min-height:300px;border-spacing:0">`+r69("20%","red")+b69+`</table>`),"p0 [0,3840,1280,15360]")
+        check("D1673 table min-height: to its auto row",orth(`<table style="min-height:150px;border-spacing:0">`+r69("100px","red")+b69+`</table>`),"p0 [0,6400,1280,3200]")
+        check("D1673 table min-height: (control) under its rows, its rows",orth(t70("min-height:20px")),"p0 [0,1280,1280,1280]")
+        // D1674 (B25 leftovers (4)): A FLEX OR GRID ITEM WITH A DEFINITE
+        // HEIGHT AND LINES OF ITS OWN breaks in its slack below them, as one
+        // holding blocks does (D1562): it was sized by its lines (a 100px item
+        // of one line 60px above the page's foot drew 20px and finished, its
+        // 80px below lost; a flex row's single item moved whole). And a
+        // multicol column carries a slice's continuation and a pushed item as
+        // the page loop does between pages (a grid item cut at a column's foot
+        // lost its rest; a flex column item showed whole again), and lays a
+        // room-bound item out for columns, so a column break inside a flex
+        // row's item, a grid item or a table cell is taken. Local headless
+        // Chrome's (data/d1673/chrome.txt u*, v*, c*). A slice's fill is its
+        // whole box, placed that far up and clipped to the fragmentainer.
+        sp74:=`<div style="height:340px"></div>`
+        it74:=`<div style="height:100px;background:blue">X</div>`
+        mc74:=`<div style="columns:2;column-gap:0;column-fill:auto;height:150px">`
+        r74:=`<div style="height:100px;background:red"></div>`
+        check("D1674 sized line item: a grid's, across the page",orth(sp74+`<div style="display:grid">`+it74+`</div>`),"p0 [0,21760,25600,6400] p1 [0,-3840,25600,6400]")
+        check("D1674 sized line item: a flex row's only item",orth(sp74+`<div style="display:flex">`+it74+`</div>`),"p0 [0,21760,1280,6400] p1 [0,-3840,1280,6400]")
+        check("D1674 sized line item: a flex column's",orth(sp74+`<div style="display:flex;flex-direction:column">`+it74+`</div>`),"p0 [0,21760,25600,6400] p1 [0,-3840,25600,6400]")
+        check("D1674 sized line item: break-inside avoid moves it",orth(sp74+`<div style="display:grid"><div style="height:100px;background:blue;break-inside:avoid">X</div></div>`),"p0 [] p1 [0,0,25600,6400]")
+        check("D1674 sized line item: (control) an auto one breaks between its lines",orth(sp74+`<div style="display:grid"><div style="background:blue">X<br>X<br>X<br>X</div></div>`),"p0 [0,21760,25600,3840] p1 [0,0,25600,2560]")
+        check("D1674 sized line item: (control) lines past the room break between them",orth(`<div style="height:350px"></div><div style="display:grid"><div style="height:200px">X<br>X<br><span style="width:20px;height:20px;background:blue"></span><br>X</div></div>`),"p0 [] p1 [0,0,1280,1280]")
+        check("D1674 multicol: a grid item cut at the column's foot goes on",orth(mc74+`<div style="display:grid">`+r74+`<div style="height:100px;background:blue"></div></div></div>`),"p0 [0,6400,12800,6400 12800,-3200,12800,6400]")
+        check("D1674 multicol: a flex column item cut at the column's foot goes on once",orth(mc74+`<div style="display:flex;flex-direction:column">`+r74+`<div style="height:100px;background:blue"></div></div></div>`),"p0 [0,6400,12800,6400 12800,-3200,12800,6400]")
+        // A pushed item (D1591) starts afresh in the next column (its empty
+        // fragment where it was pushed from a 0px fill); it was lost.
+        // Its 160px offset there is B25 leftovers (72) (Chrome 10px).
+        check("D1674 multicol: an item pushed past the column's foot goes on in the next column",orth(mc74+`<div style="display:flex;align-items:flex-start"><div style="width:100px;height:200px;background:red"></div><div style="width:100px;margin-top:160px;height:20px;background:blue"></div></div></div>`),"p0 [6400,10240,6400,0 19200,10240,6400,1280]")
+        check("D1674 multicol: a column break inside a grid item",orth(mc74+`<div style="display:grid"><div><div style="height:20px;background:red"></div><div style="break-before:column;height:20px;background:blue"></div></div></div></div>`),"p0 [12800,0,12800,1280]")
+        check("D1674 multicol: a column break inside a flex row's item",orth(mc74+`<div style="display:flex"><div style="width:100px"><div style="height:20px;background:red"></div><div style="break-before:column;height:20px;background:blue"></div></div></div></div>`),"p0 [12800,0,6400,1280]")
+        check("D1674 multicol: a column break inside a table cell",orth(mc74+`<table style="border-spacing:0"><tr><td style="padding:0"><div style="height:20px;width:50px;background:red"></div><div style="break-before:column;height:20px;width:50px;background:blue"></div></td></tr></table></div>`),"p0 [12800,0,3200,1280]")
     }
     {
         e:=mustNome(nomeapi.New(nomeapi.NewConfig()))

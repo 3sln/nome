@@ -2086,7 +2086,10 @@ This stage owns:
   table each such row takes its base and its part of the gap (§3.10.5's
   weighted mean). A table's own percentage `height` resolves against its
   wrapper's containing block (D1663, §2.2.1, CSS 2.1 §9.2.1.1), its
-  captions' against the wrapper's. A collapsed row is removed
+  captions' against the wrapper's. The height a table is laid out to is its
+  `height` lowered to its `max-height` and then raised to its `min-height`
+  (D1673, css-tables-3 §3.10.1, CSS 2.1 §10.7's order; an `auto` one is its
+  rows', which a maximum does not cut). A collapsed row is removed
   (D1394). `docs/research/tables.md` records bounds and comparisons.
 
   **A spanning cell's width (D1442; css-tables-3 3.8.3, 3.9.3, 3.9.3.2).**
@@ -3006,7 +3009,11 @@ that content as block flow's sized box does (`bl-slack-item`; css-flexbox-1
 items', and since D1569 in a single-line one with a definite height, whose
 continuations show its unfragmented layout), and a row's stops the row there, so
 the row breaks where it starts instead of moving to the next page first; since
-D1574 a grid row's does the same (`bl-grid-split`).
+D1574 a grid row's does the same (`bl-grid-split`). Since D1674 an item holding
+LINES OF ITS OWN inside a definite `height` (not an `auto` one its `min-height`
+sizes) does too where every line ends inside the room (`bl-item-para`): on its first fragment it is sized by its box model,
+not by its lines (`bl-para-whole`), and sliced in the slack below them; it was
+sized by its lines and finished there, its size below them lost.
 
 **A row a fresh page holds breaks at the page end too** (D1574; owner
 decision 2026-12-09, "break like Chrome", replacing D1128's rule for flex and
@@ -7558,8 +7565,13 @@ Carried into `ROADMAP.md` rather than guessed at here.
    its items is taken, an item past the column's foot goes on in the next
    column, and a page value goes to the next page as a block's does (local
    headless Chrome takes none of the page breaks). A flex row's, grid's and
-   table's items are still laid out for pages, so a column break inside
-   them is not taken (B25 leftovers (4)).
+   table's room-bound items are laid out for the column walk too (D1674,
+   `bl-walk-kind`), so a column break inside a flex row's item, a grid item
+   or a table cell is taken; a column break between grid or table rows, or
+   between a wrapping flex container's lines, is not yet (B25 leftovers
+   (4)). The column overlay carries what `rd-tokens` carries between pages:
+   a slice's continuation (an item broken in its slack at the column's foot
+   goes on from the band's end) and a pushed item (started afresh, D1591).
    `break-inside: avoid` on the container moves it whole rather than
    breaking it, as for any block; on a child it keeps the child in one
    column, unless the child starts at the top of a whole fragmentainer (its
