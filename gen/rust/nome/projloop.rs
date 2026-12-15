@@ -2031,6 +2031,12 @@ pub fn pj_window_carried(info: &mut crate::port::Cells) -> i32 {
 pub fn pj_window_own(info: &mut crate::port::Cells) -> i32 {
     return pj_layout_work(info, 8);
 }
+pub fn pj_cache_early(info: &mut crate::port::Cells) -> i32 {
+    return pj_layout_work(info, 9);
+}
+pub fn pj_cache_missed(info: &mut crate::port::Cells) -> i32 {
+    return pj_layout_work(info, 10);
+}
 pub(crate) fn pj_pinned_paras(pins: &mut crate::port::Cells) -> i32 {
     // The distinct paragraphs of `pins`, which are in paragraph order.
     let w: i32 = rd_bands_stride();
@@ -2104,6 +2110,31 @@ pub(crate) fn pj_abs_oracle(frags: &mut crate::port::Cells, links: &mut crate::p
         panic!("{}", "BG1b oracle: the page-incremental absolute boxes differ");
     }
     return 0;
+}
+pub(crate) fn pj_one_layout(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, shapes: &mut crate::port::Cells, xsave: &mut crate::port::Cells, notes: &mut crate::port::Cells, flow: i32, pvary: i32, pfloats: i32) -> i32 {
+    if crate::port::cells_len(shapes) > 0 {
+        return 0;
+    }
+    if xp_count(xsave) > 0 {
+        return 0;
+    }
+    if fn_record_count(notes) > 0 {
+        return 0;
+    }
+    if pfloats > 0 {
+        return 0;
+    }
+    if (flow == 1) && (pvary != 0) {
+        return 0;
+    }
+    let mut b: i32 = 0;
+    while b < bx_count(boxes) {
+        if bm_at(model, b, bm_float()) != 0 {
+            return 0;
+        }
+        b += 1;
+    }
+    return 1;
 }
 pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, mut inline: i32, mut first_room: i32, mut next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, carry: i32) -> i32 {
     // SPEC 2.2's loop over a document already cascaded and boxed:
@@ -2220,6 +2251,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let mut status: i32 = se_running();
     let mut chase: i32 = 0;
     let mut layouts: i32 = 0;
+    let mut pfloats: i32 = 0;
+    let mut cache_early: i32 = 0;
+    let mut cache_missed: i32 = 0;
     let mut going: i32 = 1;
     // AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
     // `break-before` and a last child's `break-after` are its
@@ -2443,12 +2477,25 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let pf_base: i32 = crate::port::cells_len(brk) + 2;
     let page_floats: i32 = lb_page_floats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
     let caption_pages: i32 = lb_caption_pages(boxes, kids, t, rows, brk);
+    pfloats = page_floats;
     pj_float_offsets(boxes, nodes, style, sindex, cnames, ctext, cdt, cdx, cdb, sizes, root, vw, vh, brk, pf_base, page_floats);
     if (flow == 0) && ((page_floats == 0) && (caption_pages == 0)) {
         section_root = rd_segment_plan(boxes, kids, facts, model, brk, lines, broot, section_path, section_starts, section_owner);
     }
     if section_root >= 0 {
         pj_segment_dirty(section_starts, section_owner, changed_paragraphs, section_dirty);
+    }
+    if pj_one_layout(boxes, model, shapes, xsave, notes, flow, pvary, pfloats) == 1 {
+        crate::port::cells_release(tc);
+        crate::port::cells_release(tdata);
+        crate::port::cells_release(tdirty);
+        crate::port::cells_release(tsnap);
+        crate::port::cells_release(tkept);
+        crate::port::cells_release(tlmpost);
+        crate::port::cells_release(tlbpost);
+        crate::port::cells_release(trtexts);
+        crate::port::cells_release(tlmemo);
+        cache_early = 1;
     }
     rd_bands_begin(hist, hix);
     while going == 1 {
@@ -2545,6 +2592,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             if (rd_bands_same(next, tbands) == 0) || (xchanged > 0) {
                 let nb: i32 = crate::port::cells_len(next);
                 let mut i: i32 = 0;
+                if cache_early == 1 {
+                    cache_missed += 1;
+                }
                 crate::port::cells_drop(tbands, 0);
                 while i < nb {
                     crate::port::cells_push(tbands, crate::port::cells_at(next, i));
@@ -2995,6 +3045,8 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     } else {
         crate::port::cells_fill(info, 4, 0);
     }
+    crate::port::cells_push(info, cache_early);
+    crate::port::cells_push(info, cache_missed);
     return crate::port::cells_len(pagefrags);
 }
 pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, share: &mut crate::port::Cells, vw: i32, vh: i32, mut vp: &mut crate::port::Cells, cimg: &mut crate::port::Cells, skeys: &mut crate::port::Cells, spics: &[&[u8]]) -> i32 {

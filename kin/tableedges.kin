@@ -261,7 +261,7 @@
               (set k (+ k 1)))))
       (return (te-edge-run boxes run 0 (cells-len run) t rows lens model grid axis r a c
                            ltr mode out)))))
-(defn ^I32 te-edge-records [^Cells boxes ^Cells objects ^Blob t ^Cells rows ^Cells lens
+(defn ^:pub ^I32 te-edge-records [^Cells boxes ^Cells objects ^Blob t ^Cells rows ^Cells lens
                             ^I32 grid ^I32 ltr ^I32 mode ^Cells model ^:mut ^Cells all]
   (comment "Grid `grid`'s edge records, seven cells an edge in `te-key` order,")
   (comment "onto `all`; reads `model` and writes nothing in it.")

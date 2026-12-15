@@ -443,7 +443,7 @@ pub(crate) fn te_collapsed_edge(boxes: &mut crate::port::Cells, ix: &mut crate::
     }
     return te_edge_run(boxes, run, 0, crate::port::cells_len(run), t, rows, lens, model, grid, axis, r, a, c, ltr, mode, out);
 }
-pub(crate) fn te_edge_records(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, grid: i32, ltr: i32, mode: i32, model: &mut crate::port::Cells, mut all: &mut crate::port::Cells) -> i32 {
+pub fn te_edge_records(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, grid: i32, ltr: i32, mode: i32, model: &mut crate::port::Cells, mut all: &mut crate::port::Cells) -> i32 {
     // Grid `grid`'s edge records, seven cells an edge in `te-key` order,
     // onto `all`; reads `model` and writes nothing in it.
     let nr: i32 = td_at(model, grid, td_nrows());

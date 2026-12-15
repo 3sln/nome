@@ -437,7 +437,7 @@ internal static class Tableedges {
         }
         return TeEdgeRun(boxes, run, 0, Port.CellsLen(run), t, rows, lens, model, grid, axis, r, a, c, ltr, mode, @out);
     }
-    internal static int TeEdgeRecords(Port.Cells boxes, Port.Cells objects, byte[] t, Port.Cells rows, Port.Cells lens, int grid, int ltr, int mode, Port.Cells model, Port.Cells all) {
+    public static int TeEdgeRecords(Port.Cells boxes, Port.Cells objects, byte[] t, Port.Cells rows, Port.Cells lens, int grid, int ltr, int mode, Port.Cells model, Port.Cells all) {
         // Grid `grid`'s edge records, seven cells an edge in `te-key` order,
         // onto `all`; reads `model` and writes nothing in it.
         int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());

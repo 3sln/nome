@@ -174,6 +174,8 @@ public static class Tableindextest {
         Port.Cells dirty = Port.NewCells();
         Port.Cells prev = Port.NewCells();
         Port.Cells pobjs = Port.NewCells();
+        Port.Cells pristine = Port.NewCells();
+        Port.Cells orig = Port.NewCells();
         int b = 0;
         int same = 1;
         TiBox(boxes, Display.ItTable());
@@ -231,13 +233,21 @@ public static class Tableindextest {
         TiPlace(placed, 3, 8);
         Tablepaint.TpPlacementIndex(model, placed, 11, byBox, byGrid);
         Tablepaint.TpPageIndex(placed, byPage);
-        Tablepaint.TpPageBegin(boxes, model, objects, 0, reused, rbx, statics, groups, gcount, rowmap, dirty, prev);
+        // D1716: the page model is `model` itself, changed in place; the
+        // rebuild reads a copy of the source (`pristine`), and the end puts
+        // every cell back.
+        Port.CellsAppend(pristine, model, 0, Port.CellsLen(model));
+        int mlen = Port.CellsLen(model);
+        int p0 = Tablepaint.TpSaveRegion(model, objects, 0, orig);
+        Tablepaint.TpPageBegin(boxes, model, orig, p0, mlen, objects, 0, rbx, statics, groups, gcount, rowmap, dirty, prev);
         int turn = 0;
         while (turn < 9) {
             int page = (turn * 5) - (((turn * 5) / 4) * 4);
             Port.Cells fresh = Port.NewCells();
-            Tablepaint.TpPageModel(boxes, model, objects, placed, byPage, 0, page, reused, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs);
-            TiPageModelScan(boxes, model, objects, placed, byGrid, 0, page, fresh);
+            Tablepaint.TpPageModel(boxes, model, orig, p0, mlen, objects, placed, byPage, 0, page, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs);
+            Port.CellsDrop(reused, 0);
+            Port.CellsAppend(reused, model, 0, Port.CellsLen(model));
+            TiPageModelScan(boxes, pristine, objects, placed, byGrid, 0, page, fresh);
             if (Port.CellsLen(reused) != Port.CellsLen(fresh)) {
                 same = 0;
             }
@@ -265,11 +275,24 @@ public static class Tableindextest {
             if (k != Port.CellsLen(pobjs)) {
                 same = 0;
             }
-            Port.CellsPush(reused, -999);
-            Port.CellsPush(reused, -998);
+            Port.CellsPush(model, -999);
+            Port.CellsPush(model, -998);
             turn += 1;
         }
+        Tablepaint.TpPageEnd(model, orig, p0, mlen);
         Port.AssertEq(same, 1, "every page's arena and edge objects equal the full rebuild's");
+        int at = 0;
+        int back = 1;
+        if (Port.CellsLen(model) != Port.CellsLen(pristine)) {
+            back = 0;
+        }
+        while ((back == 1) && (at < Port.CellsLen(model))) {
+            if (Port.CellsAt(model, at) != Port.CellsAt(pristine, at)) {
+                back = 0;
+            }
+            at += 1;
+        }
+        Port.AssertEq(back, 1, "the table's end puts every cell of the model back");
         Port.AssertEq(Tabledata.TdAt(model, 3, Tabledata.TdRow()), 1, "the source topology is immutable");
         Port.AssertEq(Tabledata.TdAt(model, 2, Tabledata.TdGrid()), 0, "invisible rows never disable source records");
     }

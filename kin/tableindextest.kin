@@ -3,7 +3,7 @@
            [nome.test :refer [deftest assert-eq new-cells]]
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-append]]
            [nome.tableindex :refer [ti-index ti-lo ti-hi]]
-           [nome.tablepaint :refer [tp-page-model tp-page-begin tp-page-index tp-placement-index]]
+           [nome.tablepaint :refer [tp-page-model tp-page-begin tp-page-end tp-save-region tp-page-index tp-placement-index]]
            [nome.tableedges :refer [te-index te-key te-grid-index te-object-list te-objects]]
            [nome.tabledata :refer [td-new td-set td-at td-grid td-row td-col td-rs td-cs td-nrows td-ncols td-stride td-base td-group td-rows]]
            [nome.blocklayout :refer [bm-push bm-set-multicol bm-set-edge-pct bm-set-pct bm-stride bm-inline-size bl-content-inline bl-content-inline-cache]]
@@ -106,7 +106,8 @@
         ^Cells by-grid (new-cells) ^Cells by-page (new-cells)
         ^Cells rbx (new-cells) ^Cells statics (new-cells) ^Cells groups (new-cells)
         ^Cells gcount (new-cells) ^Cells rowmap (new-cells) ^Cells dirty (new-cells)
-        ^Cells prev (new-cells) ^Cells pobjs (new-cells) ^:mut ^I32 b 0 ^:mut ^I32 same 1]
+        ^Cells prev (new-cells) ^Cells pobjs (new-cells) ^Cells pristine (new-cells)
+        ^Cells orig (new-cells) ^:mut ^I32 b 0 ^:mut ^I32 same 1]
     (ti-box boxes (it-table)) (ti-box boxes (it-table-row-group))
     (ti-box boxes (it-table-row)) (ti-box boxes (it-table-row))
     (ti-box boxes (it-table-cell)) (ti-box boxes (it-table-cell)) (ti-box boxes (it-table-cell))
@@ -128,13 +129,20 @@
     (ti-place placed 3 0) (ti-place placed 3 2) (ti-place placed 3 8)
     (tp-placement-index model placed 11 by-box by-grid)
     (tp-page-index placed by-page)
-    (tp-page-begin boxes model objects 0 reused rbx statics groups gcount rowmap dirty prev)
+    (comment "D1716: the page model is `model` itself, changed in place; the")
+    (comment "rebuild reads a copy of the source (`pristine`), and the end puts")
+    (comment "every cell back.")
+    (cells-append pristine model 0 (cells-len model))
+    (let [^I32 mlen (cells-len model) ^I32 p0 (tp-save-region model objects 0 orig)]
+    (tp-page-begin boxes model orig p0 mlen objects 0 rbx statics groups gcount rowmap dirty prev)
     (let [^:mut ^I32 turn 0]
       (while (< turn 9)
         (do (let [^I32 page (- (* turn 5) (* (quot (* turn 5) 4) 4)) ^Cells fresh (new-cells)]
-              (tp-page-model boxes model objects placed by-page 0 page reused
+              (tp-page-model boxes model orig p0 mlen objects placed by-page 0 page
                              rbx statics groups gcount rowmap dirty prev pobjs)
-              (ti-page-model-scan boxes model objects placed by-grid 0 page fresh)
+              (cells-drop reused 0)
+              (cells-append reused model 0 (cells-len model))
+              (ti-page-model-scan boxes pristine objects placed by-grid 0 page fresh)
               (if (!= (cells-len reused) (cells-len fresh)) (set same 0))
               (let [^:mut ^I32 at 0 ^:mut ^I32 k 0]
                 (while (< at (cells-len fresh))
@@ -149,9 +157,16 @@
                             (set k (+ k 1))))
                       (set at (+ at 1))))
                 (if (!= k (cells-len pobjs)) (set same 0)))
-              (cells-push reused -999) (cells-push reused -998))
+              (cells-push model -999) (cells-push model -998))
             (set turn (+ turn 1)))))
+    (tp-page-end model orig p0 mlen))
     (assert-eq same 1 "every page's arena and edge objects equal the full rebuild's")
+    (let [^:mut ^I32 at 0 ^:mut ^I32 back 1]
+      (if (!= (cells-len model) (cells-len pristine)) (set back 0))
+      (while (and (== back 1) (< at (cells-len model)))
+        (do (if (!= (cells-at model at) (cells-at pristine at)) (set back 0))
+            (set at (+ at 1))))
+      (assert-eq back 1 "the table's end puts every cell of the model back"))
     (assert-eq (td-at model 3 (td-row)) 1 "the source topology is immutable")
     (assert-eq (td-at model 2 (td-grid)) 0 "invisible rows never disable source records")))
 

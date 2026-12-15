@@ -1713,6 +1713,12 @@
 (defn ^:pub ^I32 pj-window-own [^Cells info]
   (return (pj-layout-work info 8)))
 
+(defn ^:pub ^I32 pj-cache-early [^Cells info]
+  (return (pj-layout-work info 9)))
+
+(defn ^:pub ^I32 pj-cache-missed [^Cells info]
+  (return (pj-layout-work info 10)))
+
 (defn ^I32 pj-pinned-paras [^Cells pins]
   (comment "The distinct paragraphs of `pins`, which are in paragraph order.")
   (let [^I32 w (rd-bands-stride) ^:mut ^I32 r 0 ^:mut ^I32 n 0 ^:mut ^I32 last -1]
@@ -1757,6 +1763,31 @@
     (if (or (== (pj-cells-same o1 o2) 0) (or (== (pj-cells-same f1 f2) 0) (== (pj-cells-same l1 l2) 0)))
       (panic "BG1b oracle: the page-incremental absolute boxes differ")))
   (return 0))
+
+;; D1716 (BG2b-4b): WHEN THE LOOP CAN LAY OUT ONLY ONE ROUND, the text cache
+;; is done with before it starts. A round lays out again only when its bands
+;; or its page references moved the text (`rd-bands-same`, `xchanged`); with
+;; no float, no float shape, no page reference, no footnote and (on the
+;; named-page flow) no page geometry varying the frames, nothing makes a band
+;; or moves a reference, so round one settles and no pass after it reads the
+;; cache (`tp-pack-text` runs only after a second text pass). The cache's
+;; records were held through the round -- the main flow's copy of the model,
+;; its fragments and every page -- only to be given back after it. A guess
+;; that misses costs time, not bytes: the pass that would have replayed a
+;; paragraph from the cache breaks it again, as the first pass did from an
+;; empty one (`pj-info` counts the misses: `pj-cache-missed`).
+(defn ^I32 pj-one-layout [^Cells boxes ^Cells model ^Cells shapes ^Cells xsave ^Cells notes
+                          ^I32 flow ^I32 pvary ^I32 pfloats]
+  (if (> (cells-len shapes) 0) (return 0))
+  (if (> (xp-count xsave) 0) (return 0))
+  (if (> (fn-record-count notes) 0) (return 0))
+  (if (> pfloats 0) (return 0))
+  (if (and (== flow 1) (!= pvary 0)) (return 0))
+  (let [^:mut ^I32 b 0]
+    (while (< b (bx-count boxes))
+      (do (if (!= (bm-at model b (bm-float)) 0) (return 0))
+          (set b (+ b 1)))))
+  (return 1))
 
 (defn ^I32 pj-run [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
@@ -1863,6 +1894,7 @@
         ^:mut ^I32 status (se-running)
         ^:mut ^I32 chase 0
         ^:mut ^I32 layouts 0
+        ^:mut ^I32 pfloats 0 ^:mut ^I32 cache-early 0 ^:mut ^I32 cache-missed 0
         ^:mut ^I32 going 1]
     (comment "AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's")
     (comment "`break-before` and a last child's `break-after` are its")
@@ -2098,6 +2130,7 @@
     (let [^I32 pf-base (+ (cells-len brk) 2)
           ^I32 page-floats (lb-page-floats boxes nodes t rows sizes root vw vh brk)
           ^I32 caption-pages (lb-caption-pages boxes kids t rows brk)]
+      (set pfloats page-floats)
       (pj-float-offsets boxes nodes style sindex cnames ctext cdt cdx cdb
                         sizes root vw vh brk pf-base page-floats)
       (if (and (== flow 0) (and (== page-floats 0) (== caption-pages 0)))
@@ -2105,6 +2138,11 @@
                                           section-path section-starts section-owner))))
     (if (>= section-root 0)
       (pj-segment-dirty section-starts section-owner changed-paragraphs section-dirty))
+    (if (== (pj-one-layout boxes model shapes xsave notes flow pvary pfloats) 1)
+      (do (cells-release tc) (cells-release tdata) (cells-release tdirty) (cells-release tsnap)
+          (cells-release tkept) (cells-release tlmpost) (cells-release tlbpost)
+          (cells-release trtexts) (cells-release tlmemo)
+          (set cache-early 1)))
     (rd-bands-begin hist hix)
     (while (== going 1)
       (do (set layouts (+ layouts 1))
@@ -2206,6 +2244,7 @@
             (if (or (== (rd-bands-same next tbands) 0) (> xchanged 0))
               (let [^I32 nb (cells-len next)
                     ^:mut ^I32 i 0]
+                (if (== cache-early 1) (set cache-missed (+ cache-missed 1)))
                 (cells-drop tbands 0)
                 (while (< i nb)
                   (do (cells-push tbands (cells-at next i))
@@ -2586,6 +2625,8 @@
             (cells-push info (pw-count plan 5))
             (cells-push info (pw-count plan 6)))
         (cells-fill info 4 0)))
+    (cells-push info cache-early)
+    (cells-push info cache-missed)
     (return (cells-len pagefrags))))
 
 (defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^:mut ^Cells nodes

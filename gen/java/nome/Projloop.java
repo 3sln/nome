@@ -1984,6 +1984,12 @@ final class Projloop {
     public static int pjWindowOwn(Port.Cells info) {
         return pjLayoutWork(info, 8);
     }
+    public static int pjCacheEarly(Port.Cells info) {
+        return pjLayoutWork(info, 9);
+    }
+    public static int pjCacheMissed(Port.Cells info) {
+        return pjLayoutWork(info, 10);
+    }
     public static int pjPinnedParas(Port.Cells pins) {
         // The distinct paragraphs of `pins`, which are in paragraph order.
         int w = Round.rdBandsStride();
@@ -2057,6 +2063,31 @@ final class Projloop {
             throw new IllegalArgumentException("BG1b oracle: the page-incremental absolute boxes differ");
         }
         return 0;
+    }
+    public static int pjOneLayout(Port.Cells boxes, Port.Cells model, Port.Cells shapes, Port.Cells xsave, Port.Cells notes, int flow, int pvary, int pfloats) {
+        if (Port.cellsLen(shapes) > 0) {
+            return 0;
+        }
+        if (Pageref.xpCount(xsave) > 0) {
+            return 0;
+        }
+        if (Footnote.fnRecordCount(notes) > 0) {
+            return 0;
+        }
+        if (pfloats > 0) {
+            return 0;
+        }
+        if ((flow == 1) && (pvary != 0)) {
+            return 0;
+        }
+        int b = 0;
+        while (b < Boxtree.bxCount(boxes)) {
+            if (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0) {
+                return 0;
+            }
+            b += 1;
+        }
+        return 1;
     }
     public static int pjRun(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells shapes, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells cimg, int carry) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
@@ -2173,6 +2204,9 @@ final class Projloop {
         int status = Settle.seRunning();
         int chase = 0;
         int layouts = 0;
+        int pfloats = 0;
+        int cacheEarly = 0;
+        int cacheMissed = 0;
         int going = 1;
         // AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
         // `break-before` and a last child's `break-after` are its
@@ -2396,12 +2430,25 @@ final class Projloop {
         int pfBase = Port.cellsLen(brk) + 2;
         int pageFloats = Layoutbreak.lbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
         int captionPages = Layoutbreak.lbCaptionPages(boxes, kids, t, rows, brk);
+        pfloats = pageFloats;
         pjFloatOffsets(boxes, nodes, style, sindex, cnames, ctext, cdt, cdx, cdb, sizes, root, vw, vh, brk, pfBase, pageFloats);
         if ((flow == 0) && ((pageFloats == 0) && (captionPages == 0))) {
             sectionRoot = Round.rdSegmentPlan(boxes, kids, facts, model, brk, lines, broot, sectionPath, sectionStarts, sectionOwner);
         }
         if (sectionRoot >= 0) {
             pjSegmentDirty(sectionStarts, sectionOwner, changedParagraphs, sectionDirty);
+        }
+        if (pjOneLayout(boxes, model, shapes, xsave, notes, flow, pvary, pfloats) == 1) {
+            Port.cellsRelease(tc);
+            Port.cellsRelease(tdata);
+            Port.cellsRelease(tdirty);
+            Port.cellsRelease(tsnap);
+            Port.cellsRelease(tkept);
+            Port.cellsRelease(tlmpost);
+            Port.cellsRelease(tlbpost);
+            Port.cellsRelease(trtexts);
+            Port.cellsRelease(tlmemo);
+            cacheEarly = 1;
         }
         Round.rdBandsBegin(hist, hix);
         while (going == 1) {
@@ -2498,6 +2545,9 @@ final class Projloop {
                 if ((Round.rdBandsSame(next, tbands) == 0) || (xchanged > 0)) {
                     int nb = Port.cellsLen(next);
                     int i = 0;
+                    if (cacheEarly == 1) {
+                        cacheMissed += 1;
+                    }
                     Port.cellsDrop(tbands, 0);
                     while (i < nb) {
                         Port.cellsPush(tbands, Port.cellsAt(next, i));
@@ -2948,6 +2998,8 @@ final class Projloop {
         } else {
             Port.cellsFill(info, 4, 0);
         }
+        Port.cellsPush(info, cacheEarly);
+        Port.cellsPush(info, cacheMissed);
         return Port.cellsLen(pagefrags);
     }
     public static int pjProject(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, Port.Cells share, int vw, int vh, Port.Cells vp, Port.Cells cimg, Port.Cells skeys, byte[][] spics) {

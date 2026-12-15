@@ -3843,6 +3843,17 @@ fallback: each is work the windowed projection does differently. A
 out after the loop from the final page count (D1110), and a window's page
 streams wait for it or for the settle, which a streaming emitter holds anyway.
 
+*Given back now* (D1716): the text cache, before a loop that can lay out only
+one round (`pj-one-layout`: no float, float shape, page reference or footnote,
+and no varying page geometry on the named-page flow -- nothing then makes a
+band or moves a reference, so round one settles and no pass after it reads the
+cache; a guess that misses costs time, never bytes, and `bb bg-stream` fails on
+one), and the table painter's copy of the whole model: a page's model of a
+collapsed table is the model itself, changed in place from the table's saved
+records and put back after its last page (`tp-orig-at`, `tp-page-end`), and a
+cut between rows reads the whole grid's edge records from an arena of their
+own.
+
 **Counters, list numbering and quote depth follow the FLAT tree** (D1641).
 css-lists-3 4.4 resolves counters over the element tree in tree order (an
 element's counters from its parent and preceding sibling, their values from the

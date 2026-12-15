@@ -134,7 +134,8 @@ grep -q '^  FAIL' "$work/oracle.txt" && fails=$((fails+1))
 # (`bgstream_probe.go`) -- what keeps a page window from being projected on
 # its own (`pw-reasons`: 1 lag, 2 page references, 4 another round, 8 an
 # intrinsic container across windows, 16 too much carried, 32 out of order),
-# the most boxes a window carries in and lays out of its own.
+# the most boxes a window carries in and lays out of its own -- and, D1716,
+# a FAIL above when the text cache went back before a loop that needed it.
 awk '/^  window /{ if (w == "") w = $0; next } /^  /{ next } { if (w != "") { sub(/^  window /, "", w); printf "  info %s: %s\n", $1, w }; w = "" }' "$work/oracle.txt"
 
 # --- four hosts ----------------------------------------------------------

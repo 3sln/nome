@@ -403,7 +403,7 @@ final class Tablepaint {
         }
         return 0;
     }
-    public static int tpLines(Port.Cells boxes, Port.Cells model, Port.Cells sourceModel, Port.Cells placed, Port.Cells frags, Port.Cells byPage, Port.Cells origins, Port.Cells xc, int grid, int page, int ltr, int mode, Port.Cells xs, Port.Cells ys) {
+    public static int tpLines(Port.Cells boxes, Port.Cells model, Port.Cells placed, Port.Cells frags, Port.Cells byPage, Port.Cells origins, Port.Cells xc, int grid, int page, int ltr, int mode, Port.Cells xs, Port.Cells ys) {
         int nc = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
         int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
         int n = Tableindex.tiHi(byPage, page);
@@ -448,14 +448,73 @@ final class Tablepaint {
             }
             member += 1;
         }
-        tpXLines(sourceModel, origins, xc, grid, page, xs);
+        // D1716: the page model is the model, the columns its own.
+        tpXLines(model, origins, xc, grid, page, xs);
         return 0;
     }
-    public static int tpHideable(Port.Cells boxes, Port.Cells model, int grid, int b) {
+    public static int tpOrigAt(Port.Cells model, Port.Cells orig, int p0, int b, int f) {
+        // Field `f` of `b`'s record as the source has it: the saved cell
+        // where the table's region holds the record, else the model's.
+        int base = Tabledata.tdBase(model, b);
+        if (base < 0) {
+            return 0;
+        }
+        int at = (base + f) - p0;
+        if ((at >= 0) && (at < Port.cellsLen(orig))) {
+            return Port.cellsAt(orig, at);
+        }
+        return Port.cellsAt(model, base + f);
+    }
+    public static int tpSaveRegion(Port.Cells model, Port.Cells objects, int grid, Port.Cells orig) {
+        // The cells from the first record of `grid` and `objects` to past
+        // the last, saved into `orig`. Answers where they start (`p0`).
+        Port.cellsDrop(orig, 0);
+        int lo = Tabledata.tdBase(model, grid);
+        int hi = Tabledata.tdBase(model, grid);
+        int i = 0;
+        while (i < Port.cellsLen(objects)) {
+            int base = Tabledata.tdBase(model, Port.cellsAt(objects, i));
+            if (base >= 0) {
+                if ((lo < 0) || (base < lo)) {
+                    lo = base;
+                }
+                if (base > hi) {
+                    hi = base;
+                }
+            }
+            i += 1;
+        }
+        if (lo < 0) {
+            return 0;
+        }
+        Port.cellsAppend(orig, model, lo, (hi + Tabledata.tdStride()) - lo);
+        return lo;
+    }
+    public static int tpSwapRegion(Port.Cells model, Port.Cells orig, int p0) {
+        int i = 0;
+        while (i < Port.cellsLen(orig)) {
+            int v = Port.cellsAt(model, p0 + i);
+            Port.cellsSet(model, p0 + i, Port.cellsAt(orig, i));
+            Port.cellsSet(orig, i, v);
+            i += 1;
+        }
+        return 0;
+    }
+    public static int tpPageEnd(Port.Cells model, Port.Cells orig, int p0, int mlen) {
+        // The table's saved cells back, and the model its own length.
+        Port.cellsDrop(model, mlen);
+        int i = 0;
+        while (i < Port.cellsLen(orig)) {
+            Port.cellsSet(model, p0 + i, Port.cellsAt(orig, i));
+            i += 1;
+        }
+        return 0;
+    }
+    public static int tpHideable(Port.Cells boxes, Port.Cells model, Port.Cells orig, int p0, int grid, int b) {
         if (Tabledata.tdBase(model, b) < 0) {
             return 0;
         }
-        if (Tabledata.tdAt(model, b, Tabledata.tdGrid()) != grid) {
+        if (tpOrigAt(model, orig, p0, b, Tabledata.tdGrid()) != grid) {
             return 0;
         }
         int kind = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
@@ -467,24 +526,21 @@ final class Tablepaint {
         }
         return 0;
     }
-    public static int tpRestore(Port.Cells model, Port.Cells out, int b) {
+    public static int tpRestore(Port.Cells model, Port.Cells orig, int p0, int b) {
         int base = Tabledata.tdBase(model, b);
         int field = 0;
         while (field < Tabledata.tdStride()) {
-            Port.cellsSet(out, base + field, Port.cellsAt(model, base + field));
+            Port.cellsSet(model, base + field, Port.cellsAt(orig, (base + field) - p0));
             field += 1;
         }
         return 0;
     }
-    public static int tpPageBegin(Port.Cells boxes, Port.Cells model, Port.Cells objects, int grid, Port.Cells out, Port.Cells rbx, Port.Cells statics, Port.Cells groups, Port.Cells gcount, Port.Cells rowmap, Port.Cells dirty, Port.Cells prev) {
-        int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
+    public static int tpPageBegin(Port.Cells boxes, Port.Cells model, Port.Cells orig, int p0, int mlen, Port.Cells objects, int grid, Port.Cells rbx, Port.Cells statics, Port.Cells groups, Port.Cells gcount, Port.Cells rowmap, Port.Cells dirty, Port.Cells prev) {
+        int nr = tpOrigAt(model, orig, p0, grid, Tabledata.tdNrows());
         int nb = Port.cellsLen(objects);
         Port.Cells keys = Port.newCells();
         int i = 0;
-        if (Port.cellsLen(out) == 0) {
-            Port.cellsAppend(out, model, 0, Port.cellsLen(model));
-        }
-        Port.cellsDrop(out, Port.cellsLen(model));
+        Port.cellsDrop(model, mlen);
         Port.cellsDrop(statics, 0);
         Port.cellsDrop(groups, 0);
         Port.cellsDrop(gcount, 0);
@@ -493,16 +549,16 @@ final class Tablepaint {
         Port.cellsDrop(prev, 0);
         while (i < nb) {
             int b = Port.cellsAt(objects, i);
-            int h = tpHideable(boxes, model, grid, b);
+            int h = tpHideable(boxes, model, orig, p0, grid, b);
             int key = -1;
-            tpRestore(model, out, b);
+            tpRestore(model, orig, p0, b);
             if (h == 0) {
                 Port.cellsPush(statics, b);
             } else {
-                Tabledata.tdSet(out, b, Tabledata.tdGrid(), -1);
+                Tabledata.tdSet(model, b, Tabledata.tdGrid(), -1);
             }
             if (h == 1) {
-                key = Tabledata.tdAt(model, b, Tabledata.tdRow());
+                key = tpOrigAt(model, orig, p0, b, Tabledata.tdRow());
             }
             if (h == 2) {
                 Port.cellsPush(groups, b);
@@ -555,21 +611,21 @@ final class Tablepaint {
         Port.cellsSet(list, j, b);
         return 0;
     }
-    public static int tpPageModel(Port.Cells boxes, Port.Cells model, Port.Cells objects, Port.Cells placed, Port.Cells byPage, int grid, int page, Port.Cells out, Port.Cells rbx, Port.Cells statics, Port.Cells groups, Port.Cells gcount, Port.Cells rowmap, Port.Cells dirty, Port.Cells prev, Port.Cells pobjs) {
+    public static int tpPageModel(Port.Cells boxes, Port.Cells model, Port.Cells orig, int p0, int mlen, Port.Cells objects, Port.Cells placed, Port.Cells byPage, int grid, int page, Port.Cells rbx, Port.Cells statics, Port.Cells groups, Port.Cells gcount, Port.Cells rowmap, Port.Cells dirty, Port.Cells prev, Port.Cells pobjs) {
         Port.Cells visible = Port.newCells();
         Port.Cells items = Port.newCells();
         Port.Cells touched = Port.newCells();
         int i = 0;
         // Drop the previous fragment's appended rows/edges; undo what it showed.
-        Port.cellsDrop(out, Port.cellsLen(model));
+        Port.cellsDrop(model, mlen);
         while (i < Port.cellsLen(dirty)) {
             int b = Port.cellsAt(dirty, i);
-            tpRestore(model, out, b);
-            Tabledata.tdSet(out, b, Tabledata.tdGrid(), -1);
+            tpRestore(model, orig, p0, b);
+            Tabledata.tdSet(model, b, Tabledata.tdGrid(), -1);
             i += 1;
         }
         Port.cellsDrop(dirty, 0);
-        tpRestore(model, out, grid);
+        tpRestore(model, orig, p0, grid);
         i = 0;
         while (i < Port.cellsLen(prev)) {
             Port.cellsSet(rowmap, Port.cellsAt(prev, i), -1);
@@ -583,8 +639,8 @@ final class Tablepaint {
             int rb = Round.rdFpAt(placed, p, Round.rdFpBox());
             if (Round.rdFpAt(placed, p, Round.rdFpPage()) == page) {
                 if (Tabledata.tdBase(model, rb) >= 0) {
-                    if ((Tabledata.tdAt(model, rb, Tabledata.tdGrid()) == grid) && (Boxtree.bxAt(boxes, rb, Boxtree.bfInner()) == Display.itTableRow())) {
-                        int row = Tabledata.tdAt(model, rb, Tabledata.tdRow());
+                    if ((tpOrigAt(model, orig, p0, rb, Tabledata.tdGrid()) == grid) && (Boxtree.bxAt(boxes, rb, Boxtree.bfInner()) == Display.itTableRow())) {
+                        int row = tpOrigAt(model, orig, p0, rb, Tabledata.tdRow());
                         Port.cellsSet(rowmap, row, Port.cellsLen(visible));
                         Port.cellsPush(prev, row);
                         Port.cellsPush(visible, rb);
@@ -596,21 +652,21 @@ final class Tablepaint {
         i = 0;
         while (i < Port.cellsLen(visible)) {
             int rb = Port.cellsAt(visible, i);
-            int row = Tabledata.tdAt(model, rb, Tabledata.tdRow());
+            int row = tpOrigAt(model, orig, p0, rb, Tabledata.tdRow());
             // A row placed twice on the page takes its last position, once.
             if (Port.cellsAt(rowmap, row) == i) {
                 int at = Tableindex.tiLo(rbx, row);
                 int bend = Tableindex.tiHi(rbx, row);
                 while (at < bend) {
                     int b = Port.cellsAt(objects, Port.cellsAt(rbx, at));
-                    tpRestore(model, out, b);
-                    Tabledata.tdSet(out, b, Tabledata.tdRow(), i);
+                    tpRestore(model, orig, p0, b);
+                    Tabledata.tdSet(model, b, Tabledata.tdRow(), i);
                     Port.cellsPush(dirty, b);
                     tpSortedPush(boxes, items, b);
                     at += 1;
                 }
             }
-            int k = tpGroupAt(boxes, groups, Tabledata.tdAt(model, rb, Tabledata.tdGroup()));
+            int k = tpGroupAt(boxes, groups, tpOrigAt(model, orig, p0, rb, Tabledata.tdGroup()));
             if (k >= 0) {
                 if (Port.cellsAt(gcount, (k * 2) + 1) < 0) {
                     Port.cellsSet(gcount, (k * 2) + 1, i);
@@ -624,9 +680,9 @@ final class Tablepaint {
         while (i < Port.cellsLen(touched)) {
             int k = Port.cellsAt(touched, i);
             int b = Port.cellsAt(groups, k);
-            tpRestore(model, out, b);
-            Tabledata.tdSet(out, b, Tabledata.tdRow(), Port.cellsAt(gcount, (k * 2) + 1));
-            Tabledata.tdSet(out, b, Tabledata.tdRs(), Port.cellsAt(gcount, k * 2));
+            tpRestore(model, orig, p0, b);
+            Tabledata.tdSet(model, b, Tabledata.tdRow(), Port.cellsAt(gcount, (k * 2) + 1));
+            Tabledata.tdSet(model, b, Tabledata.tdRs(), Port.cellsAt(gcount, k * 2));
             Port.cellsSet(gcount, k * 2, 0);
             Port.cellsSet(gcount, (k * 2) + 1, -1);
             Port.cellsPush(dirty, b);
@@ -649,13 +705,13 @@ final class Tablepaint {
             }
         }
         int visibleCount = Port.cellsLen(visible);
-        int rowBase = Port.cellsLen(out);
+        int rowBase = Port.cellsLen(model);
         int q = 0;
-        Tabledata.tdSet(out, grid, Tabledata.tdNrows(), visibleCount);
-        Tabledata.tdSet(out, grid, Tabledata.tdRs(), visibleCount);
-        Tabledata.tdSet(out, grid, Tabledata.tdRows(), rowBase);
+        Tabledata.tdSet(model, grid, Tabledata.tdNrows(), visibleCount);
+        Tabledata.tdSet(model, grid, Tabledata.tdRs(), visibleCount);
+        Tabledata.tdSet(model, grid, Tabledata.tdRows(), rowBase);
         while (q < visibleCount) {
-            Port.cellsPush(out, Port.cellsAt(visible, q));
+            Port.cellsPush(model, Port.cellsAt(visible, q));
             q += 1;
         }
         return 0;
@@ -745,7 +801,7 @@ final class Tablepaint {
         }
         return Port.cellsAt(pb, k + 1);
     }
-    public static int tpCutKind(Port.Cells boxes, Port.Cells model, Port.Cells pmodel, int grid, int brk, int last) {
+    public static int tpCutKind(Port.Cells boxes, Port.Cells pmodel, int grid, int brk, int last) {
         // D1582: how a fragment of collapsed table `grid` is cut at its start
         // (`last` 0, `brk` the previous fragment's break) or end (`last` 1,
         // its own): 0 not, 1 between rows, 2 inside a row (`bl-split-base`
@@ -765,7 +821,7 @@ final class Tablepaint {
             }
             int prows = Tabledata.tdAt(pmodel, grid, Tabledata.tdRows());
             int rb = Port.cellsAt(pmodel, prows + at);
-            int group = Tabledata.tdAt(model, rb, Tabledata.tdGroup());
+            int group = Tabledata.tdAt(pmodel, rb, Tabledata.tdGroup());
             if (group >= 0) {
                 int gk = Boxtree.bxAt(boxes, group, Boxtree.bfInner());
                 if ((last == 0) && (gk == Display.itTableHeaderGroup())) {
@@ -781,24 +837,25 @@ final class Tablepaint {
         }
         return 1;
     }
-    public static int tpWholeAt(Port.Cells whole, int grid, int row, int c) {
+    public static int tpWholeAt(Port.Cells whole, int nc, int nr, int row, int c) {
         // D1591: the cell of the whole grid's row-boundary edge `row` at
-        // column `c` (`te-build-objects` writes seven cells an edge, row
+        // column `c` (`te-edge-records` writes seven cells an edge, row
         // boundaries first, row by row), or -1 where `whole` was not built.
+        // D1716: `whole` is the whole grid's edge records alone, an arena of
+        // their own (D1691's `te-build-into` for paint); `nc` and `nr` the
+        // source grid's columns and rows.
         if (row < 0) {
             return -1;
         }
         if (Port.cellsLen(whole) == 0) {
             return -1;
         }
-        int nc = Tabledata.tdAt(whole, grid, Tabledata.tdNcols());
-        int nr = Tabledata.tdAt(whole, grid, Tabledata.tdNrows());
         if (row > nr) {
             return -1;
         }
-        return Tabledata.tdAt(whole, grid, Tabledata.tdEdges()) + (7 * ((row * nc) + c));
+        return 7 * ((row * nc) + c);
     }
-    public static int tpPageEdges(Port.Cells model, Port.Cells xs, Port.Cells ys, int grid, int page, int mode, Port.Cells original, Port.Cells out, int topcut, int botcut, Port.Cells whole, int toprow, int botrow) {
+    public static int tpPageEdges(Port.Cells model, Port.Cells xs, Port.Cells ys, int grid, int page, int mode, Port.Cells original, Port.Cells out, int topcut, int botcut, int wnc, int wnr, Port.Cells whole, int toprow, int botrow) {
         int start = Tabledata.tdAt(model, grid, Tabledata.tdEdges());
         int end = start + Tabledata.tdAt(model, grid, Tabledata.tdNedges());
         int pnr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
@@ -838,7 +895,7 @@ final class Tablepaint {
                     wrow = botrow;
                     half = 1;
                 }
-                int wat = tpWholeAt(whole, grid, wrow, c);
+                int wat = tpWholeAt(whole, wnc, wnr, wrow, c);
                 if (wat >= 0) {
                     width = Port.cellsAt(whole, wat + 3);
                     style = Port.cellsAt(whole, wat + 4);
@@ -969,7 +1026,7 @@ final class Tablepaint {
         Port.Cells members = Port.newCells();
         Port.Cells byBox = Port.newCells();
         Port.Cells byGrid = Port.newCells();
-        Port.Cells fragmentModel = Port.newCells();
+        Port.Cells orig = Port.newCells();
         Port.Cells byPage = Port.newCells();
         int q = 0;
         Port.Cells whole = Port.newCells();
@@ -1044,6 +1101,10 @@ final class Tablepaint {
                     Port.Cells pb = Port.newCells();
                     Port.Cells origins = Port.newCells();
                     Port.Cells xc = Port.newCells();
+                    int wnc = 0;
+                    int wnr = 0;
+                    int mlen = 0;
+                    int p0 = 0;
                     int p = 0;
                     int count = 0;
                     if (Usedtext.utWord(t, rows, el, Usedtext.usDirection(), Kwtable.kwtDirection()) == 1) {
@@ -1056,7 +1117,25 @@ final class Tablepaint {
                         }
                     }
                     Tableedges.teObjectList(members, b, objects);
-                    tpPageBegin(boxes, model, objects, b, fragmentModel, rbx, statics, groups, gcount, rowmap, dirty, prev);
+                    // The table's mode is the one its grid was laid out in, read
+                    // off its first placement, and its column lines from the
+                    // source records before any page changes them (D1716).
+                    int first = placement;
+                    while ((first < pn) && (mode < 0)) {
+                        int fp = Port.cellsAt(byBox, first);
+                        if (Round.rdFpAt(placed, fp, Round.rdFpBox()) == b) {
+                            mode = Fragment.frAt(frags, Round.rdFpAt(placed, fp, Round.rdFpFrag()), Fragment.ffFlow());
+                        }
+                        first += 1;
+                    }
+                    if (mode >= 0) {
+                        tpXBegin(boxes, model, placed, frags, byGrid, b, ltr, mode, origins, xc);
+                    }
+                    wnc = Tabledata.tdAt(model, b, Tabledata.tdNcols());
+                    wnr = Tabledata.tdAt(model, b, Tabledata.tdNrows());
+                    mlen = Port.cellsLen(model);
+                    p0 = tpSaveRegion(model, objects, b, orig);
+                    tpPageBegin(boxes, model, orig, p0, mlen, objects, b, rbx, statics, groups, gcount, rowmap, dirty, prev);
                     tpPrevBegin(placed, frags, byBox, b, pb);
                     while (placement < pn) {
                         p = Port.cellsAt(byBox, placement);
@@ -1064,24 +1143,22 @@ final class Tablepaint {
                             int page = Round.rdFpAt(placed, p, Round.rdFpPage());
                             Port.Cells xs = Port.newCells();
                             Port.Cells ys = Port.newCells();
-                            tpPageModel(boxes, model, objects, placed, byPage, b, page, fragmentModel, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs);
-                            // The table's mode is the one its grid was laid out in.
-                            if (mode < 0) {
-                                mode = Fragment.frAt(frags, Round.rdFpAt(placed, p, Round.rdFpFrag()), Fragment.ffFlow());
-                                tpXBegin(boxes, model, placed, frags, byGrid, b, ltr, mode, origins, xc);
-                            }
-                            Tableedges.teBuildObjects(boxes, pobjs, t, rows, lens, b, ltr, mode, fragmentModel);
-                            tpLines(boxes, fragmentModel, model, placed, frags, byPage, origins, xc, b, page, ltr, mode, xs, ys);
+                            tpPageModel(boxes, model, orig, p0, mlen, objects, placed, byPage, b, page, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs);
+                            Tableedges.teBuildObjects(boxes, pobjs, t, rows, lens, b, ltr, mode, model);
+                            tpLines(boxes, model, placed, frags, byPage, origins, xc, b, page, ltr, mode, xs, ys);
                             int tbrk = Fragment.frAt(frags, Round.rdFpAt(placed, p, Round.rdFpFrag()), Fragment.ffBreak());
                             int pbrk = tpPrevBreak(pb, page);
-                            int topcut = tpCutKind(boxes, model, fragmentModel, b, pbrk, 0);
-                            int botcut = tpCutKind(boxes, model, fragmentModel, b, tbrk, 1);
-                            int pnr = Tabledata.tdAt(fragmentModel, b, Tabledata.tdNrows());
-                            int prows = Tabledata.tdAt(fragmentModel, b, Tabledata.tdRows());
+                            int topcut = tpCutKind(boxes, model, b, pbrk, 0);
+                            int botcut = tpCutKind(boxes, model, b, tbrk, 1);
+                            int pnr = Tabledata.tdAt(model, b, Tabledata.tdNrows());
+                            int prows = Tabledata.tdAt(model, b, Tabledata.tdRows());
                             int toprow = -1;
                             int botrow = -1;
                             // D1591: a cut between rows is drawn from the whole
                             // grid's edge there (built once, on the first cut).
+                            // D1716: `whole` is the grid's edge records alone, made
+                            // from `model` (which `te-edge-records` only reads) once a
+                            // table; it was a copy of `model` with them appended.
                             // D1657: `whole` is `model` copied once a document,
                             // then the previous table's edges dropped and its
                             // grid row restored -- the only cells
@@ -1090,22 +1167,24 @@ final class Tablepaint {
                             // was tables x boxes (3,200 tables, 92x a table).
                             if ((pnr > 0) && ((topcut == 1) || (botcut == 1))) {
                                 if (wfor != b) {
-                                    if (Port.cellsLen(whole) == 0) {
-                                        Port.cellsAppend(whole, model, 0, Port.cellsLen(model));
-                                    } else {
-                                        tpRestore(model, whole, wfor);
-                                        Port.cellsDrop(whole, Port.cellsLen(model));
-                                    }
-                                    Tableedges.teBuildObjects(boxes, objects, t, rows, lens, b, ltr, mode, whole);
+                                    // From the source records: swapped in for the
+                                    // read, the page's back after it.
+                                    Port.cellsDrop(whole, 0);
+                                    tpSwapRegion(model, orig, p0);
+                                    Tableedges.teEdgeRecords(boxes, objects, t, rows, lens, b, ltr, mode, model, whole);
+                                    tpSwapRegion(model, orig, p0);
                                     wfor = b;
                                 }
-                                toprow = Tabledata.tdAt(model, Port.cellsAt(fragmentModel, prows), Tabledata.tdRow());
-                                botrow = Tabledata.tdAt(model, Port.cellsAt(fragmentModel, prows + (pnr - 1)), Tabledata.tdRow()) + 1;
+                                int toprb = Port.cellsAt(model, prows);
+                                int botrb = Port.cellsAt(model, prows + (pnr - 1));
+                                toprow = tpOrigAt(model, orig, p0, toprb, Tabledata.tdRow());
+                                botrow = tpOrigAt(model, orig, p0, botrb, Tabledata.tdRow()) + 1;
                             }
-                            count += tpPageEdges(fragmentModel, xs, ys, b, page, mode, original, segments, topcut, botcut, whole, toprow, botrow);
+                            count += tpPageEdges(model, xs, ys, b, page, mode, original, segments, topcut, botcut, wnc, wnr, whole, toprow, botrow);
                         }
                         placement += 1;
                     }
+                    tpPageEnd(model, orig, p0, mlen);
                     int ref = Port.cellsLen(borders);
                     int j = 0;
                     Port.cellsPush(borders, count);

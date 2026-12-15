@@ -193,6 +193,8 @@ func TestIncrementalFragmentModelIsTheFullRebuildOnEveryPage(t *testing.T) {
 	var dirty *port.Cells = port.NewCells()
 	var prev *port.Cells = port.NewCells()
 	var pobjs *port.Cells = port.NewCells()
+	var pristine *port.Cells = port.NewCells()
+	var orig *port.Cells = port.NewCells()
 	var b int32 = 0
 	var same int32 = 1
 	tiBox(boxes, display.ItTable())
@@ -250,13 +252,21 @@ func TestIncrementalFragmentModelIsTheFullRebuildOnEveryPage(t *testing.T) {
 	tiPlace(placed, 3, 8)
 	tablepaint.TpPlacementIndex(model, placed, 11, byBox, byGrid)
 	tablepaint.TpPageIndex(placed, byPage)
-	tablepaint.TpPageBegin(boxes, model, objects, 0, reused, rbx, statics, groups, gcount, rowmap, dirty, prev)
+	// D1716: the page model is `model` itself, changed in place; the
+	// rebuild reads a copy of the source (`pristine`), and the end puts
+	// every cell back.
+	port.CellsAppend(pristine, model, 0, port.CellsLen(model))
+	var mlen int32 = port.CellsLen(model)
+	var p0 int32 = tablepaint.TpSaveRegion(model, objects, 0, orig)
+	tablepaint.TpPageBegin(boxes, model, orig, p0, mlen, objects, 0, rbx, statics, groups, gcount, rowmap, dirty, prev)
 	var turn int32 = 0
 	for turn < 9 {
 		var page int32 = (turn * 5) - (((turn * 5) / 4) * 4)
 		var fresh *port.Cells = port.NewCells()
-		tablepaint.TpPageModel(boxes, model, objects, placed, byPage, 0, page, reused, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs)
-		tiPageModelScan(boxes, model, objects, placed, byGrid, 0, page, fresh)
+		tablepaint.TpPageModel(boxes, model, orig, p0, mlen, objects, placed, byPage, 0, page, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs)
+		port.CellsDrop(reused, 0)
+		port.CellsAppend(reused, model, 0, port.CellsLen(model))
+		tiPageModelScan(boxes, pristine, objects, placed, byGrid, 0, page, fresh)
 		if port.CellsLen(reused) != port.CellsLen(fresh) {
 			same = 0
 		}
@@ -284,11 +294,24 @@ func TestIncrementalFragmentModelIsTheFullRebuildOnEveryPage(t *testing.T) {
 		if k != port.CellsLen(pobjs) {
 			same = 0
 		}
-		port.CellsPush(reused, -999)
-		port.CellsPush(reused, -998)
+		port.CellsPush(model, -999)
+		port.CellsPush(model, -998)
 		turn += 1
 	}
+	tablepaint.TpPageEnd(model, orig, p0, mlen)
 	port.AssertEq(t, same, 1, "every page's arena and edge objects equal the full rebuild's")
+	var at int32 = 0
+	var back int32 = 1
+	if port.CellsLen(model) != port.CellsLen(pristine) {
+		back = 0
+	}
+	for (back == 1) && (at < port.CellsLen(model)) {
+		if port.CellsAt(model, at) != port.CellsAt(pristine, at) {
+			back = 0
+		}
+		at += 1
+	}
+	port.AssertEq(t, back, 1, "the table's end puts every cell of the model back")
 	port.AssertEq(t, tabledata.TdAt(model, 3, tabledata.TdRow()), 1, "the source topology is immutable")
 	port.AssertEq(t, tabledata.TdAt(model, 2, tabledata.TdGrid()), 0, "invisible rows never disable source records")
 }

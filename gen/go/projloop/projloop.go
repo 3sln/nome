@@ -2166,6 +2166,14 @@ func PjWindowOwn(info *port.Cells) int32 {
 	return pjLayoutWork(info, 8)
 }
 
+func PjCacheEarly(info *port.Cells) int32 {
+	return pjLayoutWork(info, 9)
+}
+
+func PjCacheMissed(info *port.Cells) int32 {
+	return pjLayoutWork(info, 10)
+}
+
 func pjPinnedParas(pins *port.Cells) int32 {
 	pinsV := pins.V
 	// The distinct paragraphs of `pins`, which are in paragraph order.
@@ -2242,6 +2250,33 @@ func pjAbsOracle(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 		panic("BG1b oracle: the page-incremental absolute boxes differ")
 	}
 	return 0
+}
+
+func pjOneLayout(boxes *port.Cells, model *port.Cells, shapes *port.Cells, xsave *port.Cells, notes *port.Cells, flow int32, pvary int32, pfloats int32) int32 {
+	shapesV := shapes.V
+	if int32(len(shapesV)) > 0 {
+		return 0
+	}
+	if pageref.XpCount(xsave) > 0 {
+		return 0
+	}
+	if footnote.FnRecordCount(notes) > 0 {
+		return 0
+	}
+	if pfloats > 0 {
+		return 0
+	}
+	if (flow == 1) && (pvary != 0) {
+		return 0
+	}
+	var b int32 = 0
+	for b < boxtree.BxCount(boxes) {
+		if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
+			return 0
+		}
+		b += 1
+	}
+	return 1
 }
 
 func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells, carry int32) int32 {
@@ -2359,6 +2394,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var status int32 = settle.SeRunning()
 	var chase int32 = 0
 	var layouts int32 = 0
+	var pfloats int32 = 0
+	var cacheEarly int32 = 0
+	var cacheMissed int32 = 0
 	var going int32 = 1
 	// AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
 	// `break-before` and a last child's `break-after` are its
@@ -2582,12 +2620,25 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var pfBase int32 = port.CellsLen(brk) + 2
 	var pageFloats int32 = layoutbreak.LbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk)
 	var captionPages int32 = layoutbreak.LbCaptionPages(boxes, kids, t, rows, brk)
+	pfloats = pageFloats
 	pjFloatOffsets(boxes, nodes, style, sindex, cnames, ctext, cdt, cdx, cdb, sizes, root, vw, vh, brk, pfBase, pageFloats)
 	if (flow == 0) && ((pageFloats == 0) && (captionPages == 0)) {
 		sectionRoot = round.RdSegmentPlan(boxes, kids, facts, model, brk, lines, broot, sectionPath, sectionStarts, sectionOwner)
 	}
 	if sectionRoot >= 0 {
 		pjSegmentDirty(sectionStarts, sectionOwner, changedParagraphs, sectionDirty)
+	}
+	if pjOneLayout(boxes, model, shapes, xsave, notes, flow, pvary, pfloats) == 1 {
+		port.CellsRelease(tc)
+		port.CellsRelease(tdata)
+		port.CellsRelease(tdirty)
+		port.CellsRelease(tsnap)
+		port.CellsRelease(tkept)
+		port.CellsRelease(tlmpost)
+		port.CellsRelease(tlbpost)
+		port.CellsRelease(trtexts)
+		port.CellsRelease(tlmemo)
+		cacheEarly = 1
 	}
 	round.RdBandsBegin(hist, hix)
 	for going == 1 {
@@ -2684,6 +2735,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			if (round.RdBandsSame(next, tbands) == 0) || (xchanged > 0) {
 				var nb int32 = port.CellsLen(next)
 				var i int32 = 0
+				if cacheEarly == 1 {
+					cacheMissed += 1
+				}
 				port.CellsDrop(tbands, 0)
 				for i < nb {
 					port.CellsPush(tbands, port.CellsAt(next, i))
@@ -3134,6 +3188,8 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	} else {
 		port.CellsFill(info, 4, 0)
 	}
+	port.CellsPush(info, cacheEarly)
+	port.CellsPush(info, cacheMissed)
 	return port.CellsLen(pagefrags)
 }
 

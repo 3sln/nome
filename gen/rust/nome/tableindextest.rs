@@ -181,6 +181,8 @@ fn test_incremental_fragment_model_is_the_full_rebuild_on_every_page() {
     let dirty: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let prev: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pobjs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pristine: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let orig: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     let mut same: i32 = 1;
     ti_box(boxes, it_table());
@@ -238,13 +240,21 @@ fn test_incremental_fragment_model_is_the_full_rebuild_on_every_page() {
     ti_place(placed, 3, 8);
     tp_placement_index(model, placed, 11, by_box, by_grid);
     tp_page_index(placed, by_page);
-    tp_page_begin(boxes, model, objects, 0, reused, rbx, statics, groups, gcount, rowmap, dirty, prev);
+    // D1716: the page model is `model` itself, changed in place; the
+    // rebuild reads a copy of the source (`pristine`), and the end puts
+    // every cell back.
+    crate::port::cells_append(pristine, model, 0, crate::port::cells_len(model));
+    let mlen: i32 = crate::port::cells_len(model);
+    let p0: i32 = tp_save_region(model, objects, 0, orig);
+    tp_page_begin(boxes, model, orig, p0, mlen, objects, 0, rbx, statics, groups, gcount, rowmap, dirty, prev);
     let mut turn: i32 = 0;
     while turn < 9 {
         let page: i32 = (turn * 5) - (((turn * 5) / 4) * 4);
         let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        tp_page_model(boxes, model, objects, placed, by_page, 0, page, reused, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs);
-        ti_page_model_scan(boxes, model, objects, placed, by_grid, 0, page, fresh);
+        tp_page_model(boxes, model, orig, p0, mlen, objects, placed, by_page, 0, page, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs);
+        crate::port::cells_drop(reused, 0);
+        crate::port::cells_append(reused, model, 0, crate::port::cells_len(model));
+        ti_page_model_scan(boxes, pristine, objects, placed, by_grid, 0, page, fresh);
         if crate::port::cells_len(reused) != crate::port::cells_len(fresh) {
             same = 0;
         }
@@ -272,11 +282,24 @@ fn test_incremental_fragment_model_is_the_full_rebuild_on_every_page() {
         if k != crate::port::cells_len(pobjs) {
             same = 0;
         }
-        crate::port::cells_push(reused, -999);
-        crate::port::cells_push(reused, -998);
+        crate::port::cells_push(model, -999);
+        crate::port::cells_push(model, -998);
         turn += 1;
     }
+    tp_page_end(model, orig, p0, mlen);
     crate::port::assert_eq(same, 1, "every page's arena and edge objects equal the full rebuild's");
+    let mut at: i32 = 0;
+    let mut back: i32 = 1;
+    if crate::port::cells_len(model) != crate::port::cells_len(pristine) {
+        back = 0;
+    }
+    while (back == 1) && (at < crate::port::cells_len(model)) {
+        if crate::port::cells_at(model, at) != crate::port::cells_at(pristine, at) {
+            back = 0;
+        }
+        at += 1;
+    }
+    crate::port::assert_eq(back, 1, "the table's end puts every cell of the model back");
     crate::port::assert_eq(td_at(model, 3, td_row()), 1, "the source topology is immutable");
     crate::port::assert_eq(td_at(model, 2, td_grid()), 0, "invisible rows never disable source records");
 }

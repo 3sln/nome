@@ -403,7 +403,7 @@ internal static class Tablepaint {
         }
         return 0;
     }
-    internal static int TpLines(Port.Cells boxes, Port.Cells model, Port.Cells sourceModel, Port.Cells placed, Port.Cells frags, Port.Cells byPage, Port.Cells origins, Port.Cells xc, int grid, int page, int ltr, int mode, Port.Cells xs, Port.Cells ys) {
+    internal static int TpLines(Port.Cells boxes, Port.Cells model, Port.Cells placed, Port.Cells frags, Port.Cells byPage, Port.Cells origins, Port.Cells xc, int grid, int page, int ltr, int mode, Port.Cells xs, Port.Cells ys) {
         int nc = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
         int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
         int n = Tableindex.TiHi(byPage, page);
@@ -448,14 +448,73 @@ internal static class Tablepaint {
             }
             member += 1;
         }
-        TpXLines(sourceModel, origins, xc, grid, page, xs);
+        // D1716: the page model is the model, the columns its own.
+        TpXLines(model, origins, xc, grid, page, xs);
         return 0;
     }
-    internal static int TpHideable(Port.Cells boxes, Port.Cells model, int grid, int b) {
+    public static int TpOrigAt(Port.Cells model, Port.Cells orig, int p0, int b, int f) {
+        // Field `f` of `b`'s record as the source has it: the saved cell
+        // where the table's region holds the record, else the model's.
+        int @base = Tabledata.TdBase(model, b);
+        if (@base < 0) {
+            return 0;
+        }
+        int at = (@base + f) - p0;
+        if ((at >= 0) && (at < Port.CellsLen(orig))) {
+            return Port.CellsAt(orig, at);
+        }
+        return Port.CellsAt(model, @base + f);
+    }
+    public static int TpSaveRegion(Port.Cells model, Port.Cells objects, int grid, Port.Cells orig) {
+        // The cells from the first record of `grid` and `objects` to past
+        // the last, saved into `orig`. Answers where they start (`p0`).
+        Port.CellsDrop(orig, 0);
+        int lo = Tabledata.TdBase(model, grid);
+        int hi = Tabledata.TdBase(model, grid);
+        int i = 0;
+        while (i < Port.CellsLen(objects)) {
+            int @base = Tabledata.TdBase(model, Port.CellsAt(objects, i));
+            if (@base >= 0) {
+                if ((lo < 0) || (@base < lo)) {
+                    lo = @base;
+                }
+                if (@base > hi) {
+                    hi = @base;
+                }
+            }
+            i += 1;
+        }
+        if (lo < 0) {
+            return 0;
+        }
+        Port.CellsAppend(orig, model, lo, (hi + Tabledata.TdStride()) - lo);
+        return lo;
+    }
+    internal static int TpSwapRegion(Port.Cells model, Port.Cells orig, int p0) {
+        int i = 0;
+        while (i < Port.CellsLen(orig)) {
+            int v = Port.CellsAt(model, p0 + i);
+            Port.CellsSet(model, p0 + i, Port.CellsAt(orig, i));
+            Port.CellsSet(orig, i, v);
+            i += 1;
+        }
+        return 0;
+    }
+    public static int TpPageEnd(Port.Cells model, Port.Cells orig, int p0, int mlen) {
+        // The table's saved cells back, and the model its own length.
+        Port.CellsDrop(model, mlen);
+        int i = 0;
+        while (i < Port.CellsLen(orig)) {
+            Port.CellsSet(model, p0 + i, Port.CellsAt(orig, i));
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int TpHideable(Port.Cells boxes, Port.Cells model, Port.Cells orig, int p0, int grid, int b) {
         if (Tabledata.TdBase(model, b) < 0) {
             return 0;
         }
-        if (Tabledata.TdAt(model, b, Tabledata.TdGrid()) != grid) {
+        if (TpOrigAt(model, orig, p0, b, Tabledata.TdGrid()) != grid) {
             return 0;
         }
         int kind = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
@@ -467,24 +526,21 @@ internal static class Tablepaint {
         }
         return 0;
     }
-    internal static int TpRestore(Port.Cells model, Port.Cells @out, int b) {
+    internal static int TpRestore(Port.Cells model, Port.Cells orig, int p0, int b) {
         int @base = Tabledata.TdBase(model, b);
         int field = 0;
         while (field < Tabledata.TdStride()) {
-            Port.CellsSet(@out, @base + field, Port.CellsAt(model, @base + field));
+            Port.CellsSet(model, @base + field, Port.CellsAt(orig, (@base + field) - p0));
             field += 1;
         }
         return 0;
     }
-    public static int TpPageBegin(Port.Cells boxes, Port.Cells model, Port.Cells objects, int grid, Port.Cells @out, Port.Cells rbx, Port.Cells statics, Port.Cells groups, Port.Cells gcount, Port.Cells rowmap, Port.Cells dirty, Port.Cells prev) {
-        int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
+    public static int TpPageBegin(Port.Cells boxes, Port.Cells model, Port.Cells orig, int p0, int mlen, Port.Cells objects, int grid, Port.Cells rbx, Port.Cells statics, Port.Cells groups, Port.Cells gcount, Port.Cells rowmap, Port.Cells dirty, Port.Cells prev) {
+        int nr = TpOrigAt(model, orig, p0, grid, Tabledata.TdNrows());
         int nb = Port.CellsLen(objects);
         Port.Cells keys = Port.NewCells();
         int i = 0;
-        if (Port.CellsLen(@out) == 0) {
-            Port.CellsAppend(@out, model, 0, Port.CellsLen(model));
-        }
-        Port.CellsDrop(@out, Port.CellsLen(model));
+        Port.CellsDrop(model, mlen);
         Port.CellsDrop(statics, 0);
         Port.CellsDrop(groups, 0);
         Port.CellsDrop(gcount, 0);
@@ -493,16 +549,16 @@ internal static class Tablepaint {
         Port.CellsDrop(prev, 0);
         while (i < nb) {
             int b = Port.CellsAt(objects, i);
-            int h = TpHideable(boxes, model, grid, b);
+            int h = TpHideable(boxes, model, orig, p0, grid, b);
             int key = -1;
-            TpRestore(model, @out, b);
+            TpRestore(model, orig, p0, b);
             if (h == 0) {
                 Port.CellsPush(statics, b);
             } else {
-                Tabledata.TdSet(@out, b, Tabledata.TdGrid(), -1);
+                Tabledata.TdSet(model, b, Tabledata.TdGrid(), -1);
             }
             if (h == 1) {
-                key = Tabledata.TdAt(model, b, Tabledata.TdRow());
+                key = TpOrigAt(model, orig, p0, b, Tabledata.TdRow());
             }
             if (h == 2) {
                 Port.CellsPush(groups, b);
@@ -555,21 +611,21 @@ internal static class Tablepaint {
         Port.CellsSet(list, j, b);
         return 0;
     }
-    public static int TpPageModel(Port.Cells boxes, Port.Cells model, Port.Cells objects, Port.Cells placed, Port.Cells byPage, int grid, int page, Port.Cells @out, Port.Cells rbx, Port.Cells statics, Port.Cells groups, Port.Cells gcount, Port.Cells rowmap, Port.Cells dirty, Port.Cells prev, Port.Cells pobjs) {
+    public static int TpPageModel(Port.Cells boxes, Port.Cells model, Port.Cells orig, int p0, int mlen, Port.Cells objects, Port.Cells placed, Port.Cells byPage, int grid, int page, Port.Cells rbx, Port.Cells statics, Port.Cells groups, Port.Cells gcount, Port.Cells rowmap, Port.Cells dirty, Port.Cells prev, Port.Cells pobjs) {
         Port.Cells visible = Port.NewCells();
         Port.Cells items = Port.NewCells();
         Port.Cells touched = Port.NewCells();
         int i = 0;
         // Drop the previous fragment's appended rows/edges; undo what it showed.
-        Port.CellsDrop(@out, Port.CellsLen(model));
+        Port.CellsDrop(model, mlen);
         while (i < Port.CellsLen(dirty)) {
             int b = Port.CellsAt(dirty, i);
-            TpRestore(model, @out, b);
-            Tabledata.TdSet(@out, b, Tabledata.TdGrid(), -1);
+            TpRestore(model, orig, p0, b);
+            Tabledata.TdSet(model, b, Tabledata.TdGrid(), -1);
             i += 1;
         }
         Port.CellsDrop(dirty, 0);
-        TpRestore(model, @out, grid);
+        TpRestore(model, orig, p0, grid);
         i = 0;
         while (i < Port.CellsLen(prev)) {
             Port.CellsSet(rowmap, Port.CellsAt(prev, i), -1);
@@ -583,8 +639,8 @@ internal static class Tablepaint {
             int rb = Round.RdFpAt(placed, p, Round.RdFpBox());
             if (Round.RdFpAt(placed, p, Round.RdFpPage()) == page) {
                 if (Tabledata.TdBase(model, rb) >= 0) {
-                    if ((Tabledata.TdAt(model, rb, Tabledata.TdGrid()) == grid) && (Boxtree.BxAt(boxes, rb, Boxtree.BfInner()) == Display.ItTableRow())) {
-                        int row = Tabledata.TdAt(model, rb, Tabledata.TdRow());
+                    if ((TpOrigAt(model, orig, p0, rb, Tabledata.TdGrid()) == grid) && (Boxtree.BxAt(boxes, rb, Boxtree.BfInner()) == Display.ItTableRow())) {
+                        int row = TpOrigAt(model, orig, p0, rb, Tabledata.TdRow());
                         Port.CellsSet(rowmap, row, Port.CellsLen(visible));
                         Port.CellsPush(prev, row);
                         Port.CellsPush(visible, rb);
@@ -596,21 +652,21 @@ internal static class Tablepaint {
         i = 0;
         while (i < Port.CellsLen(visible)) {
             int rb = Port.CellsAt(visible, i);
-            int row = Tabledata.TdAt(model, rb, Tabledata.TdRow());
+            int row = TpOrigAt(model, orig, p0, rb, Tabledata.TdRow());
             // A row placed twice on the page takes its last position, once.
             if (Port.CellsAt(rowmap, row) == i) {
                 int at = Tableindex.TiLo(rbx, row);
                 int bend = Tableindex.TiHi(rbx, row);
                 while (at < bend) {
                     int b = Port.CellsAt(objects, Port.CellsAt(rbx, at));
-                    TpRestore(model, @out, b);
-                    Tabledata.TdSet(@out, b, Tabledata.TdRow(), i);
+                    TpRestore(model, orig, p0, b);
+                    Tabledata.TdSet(model, b, Tabledata.TdRow(), i);
                     Port.CellsPush(dirty, b);
                     TpSortedPush(boxes, items, b);
                     at += 1;
                 }
             }
-            int k = TpGroupAt(boxes, groups, Tabledata.TdAt(model, rb, Tabledata.TdGroup()));
+            int k = TpGroupAt(boxes, groups, TpOrigAt(model, orig, p0, rb, Tabledata.TdGroup()));
             if (k >= 0) {
                 if (Port.CellsAt(gcount, (k * 2) + 1) < 0) {
                     Port.CellsSet(gcount, (k * 2) + 1, i);
@@ -624,9 +680,9 @@ internal static class Tablepaint {
         while (i < Port.CellsLen(touched)) {
             int k = Port.CellsAt(touched, i);
             int b = Port.CellsAt(groups, k);
-            TpRestore(model, @out, b);
-            Tabledata.TdSet(@out, b, Tabledata.TdRow(), Port.CellsAt(gcount, (k * 2) + 1));
-            Tabledata.TdSet(@out, b, Tabledata.TdRs(), Port.CellsAt(gcount, k * 2));
+            TpRestore(model, orig, p0, b);
+            Tabledata.TdSet(model, b, Tabledata.TdRow(), Port.CellsAt(gcount, (k * 2) + 1));
+            Tabledata.TdSet(model, b, Tabledata.TdRs(), Port.CellsAt(gcount, k * 2));
             Port.CellsSet(gcount, k * 2, 0);
             Port.CellsSet(gcount, (k * 2) + 1, -1);
             Port.CellsPush(dirty, b);
@@ -649,13 +705,13 @@ internal static class Tablepaint {
             }
         }
         int visibleCount = Port.CellsLen(visible);
-        int rowBase = Port.CellsLen(@out);
+        int rowBase = Port.CellsLen(model);
         int q = 0;
-        Tabledata.TdSet(@out, grid, Tabledata.TdNrows(), visibleCount);
-        Tabledata.TdSet(@out, grid, Tabledata.TdRs(), visibleCount);
-        Tabledata.TdSet(@out, grid, Tabledata.TdRows(), rowBase);
+        Tabledata.TdSet(model, grid, Tabledata.TdNrows(), visibleCount);
+        Tabledata.TdSet(model, grid, Tabledata.TdRs(), visibleCount);
+        Tabledata.TdSet(model, grid, Tabledata.TdRows(), rowBase);
         while (q < visibleCount) {
-            Port.CellsPush(@out, Port.CellsAt(visible, q));
+            Port.CellsPush(model, Port.CellsAt(visible, q));
             q += 1;
         }
         return 0;
@@ -745,7 +801,7 @@ internal static class Tablepaint {
         }
         return Port.CellsAt(pb, k + 1);
     }
-    internal static int TpCutKind(Port.Cells boxes, Port.Cells model, Port.Cells pmodel, int grid, int brk, int last) {
+    internal static int TpCutKind(Port.Cells boxes, Port.Cells pmodel, int grid, int brk, int last) {
         // D1582: how a fragment of collapsed table `grid` is cut at its start
         // (`last` 0, `brk` the previous fragment's break) or end (`last` 1,
         // its own): 0 not, 1 between rows, 2 inside a row (`bl-split-base`
@@ -765,7 +821,7 @@ internal static class Tablepaint {
             }
             int prows = Tabledata.TdAt(pmodel, grid, Tabledata.TdRows());
             int rb = Port.CellsAt(pmodel, prows + at);
-            int group = Tabledata.TdAt(model, rb, Tabledata.TdGroup());
+            int group = Tabledata.TdAt(pmodel, rb, Tabledata.TdGroup());
             if (group >= 0) {
                 int gk = Boxtree.BxAt(boxes, group, Boxtree.BfInner());
                 if ((last == 0) && (gk == Display.ItTableHeaderGroup())) {
@@ -781,24 +837,25 @@ internal static class Tablepaint {
         }
         return 1;
     }
-    internal static int TpWholeAt(Port.Cells whole, int grid, int row, int c) {
+    internal static int TpWholeAt(Port.Cells whole, int nc, int nr, int row, int c) {
         // D1591: the cell of the whole grid's row-boundary edge `row` at
-        // column `c` (`te-build-objects` writes seven cells an edge, row
+        // column `c` (`te-edge-records` writes seven cells an edge, row
         // boundaries first, row by row), or -1 where `whole` was not built.
+        // D1716: `whole` is the whole grid's edge records alone, an arena of
+        // their own (D1691's `te-build-into` for paint); `nc` and `nr` the
+        // source grid's columns and rows.
         if (row < 0) {
             return -1;
         }
         if (Port.CellsLen(whole) == 0) {
             return -1;
         }
-        int nc = Tabledata.TdAt(whole, grid, Tabledata.TdNcols());
-        int nr = Tabledata.TdAt(whole, grid, Tabledata.TdNrows());
         if (row > nr) {
             return -1;
         }
-        return Tabledata.TdAt(whole, grid, Tabledata.TdEdges()) + (7 * ((row * nc) + c));
+        return 7 * ((row * nc) + c);
     }
-    internal static int TpPageEdges(Port.Cells model, Port.Cells xs, Port.Cells ys, int grid, int page, int mode, Port.Cells original, Port.Cells @out, int topcut, int botcut, Port.Cells whole, int toprow, int botrow) {
+    internal static int TpPageEdges(Port.Cells model, Port.Cells xs, Port.Cells ys, int grid, int page, int mode, Port.Cells original, Port.Cells @out, int topcut, int botcut, int wnc, int wnr, Port.Cells whole, int toprow, int botrow) {
         int start = Tabledata.TdAt(model, grid, Tabledata.TdEdges());
         int end = start + Tabledata.TdAt(model, grid, Tabledata.TdNedges());
         int pnr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
@@ -838,7 +895,7 @@ internal static class Tablepaint {
                     wrow = botrow;
                     half = 1;
                 }
-                int wat = TpWholeAt(whole, grid, wrow, c);
+                int wat = TpWholeAt(whole, wnc, wnr, wrow, c);
                 if (wat >= 0) {
                     width = Port.CellsAt(whole, wat + 3);
                     style = Port.CellsAt(whole, wat + 4);
@@ -969,7 +1026,7 @@ internal static class Tablepaint {
         Port.Cells members = Port.NewCells();
         Port.Cells byBox = Port.NewCells();
         Port.Cells byGrid = Port.NewCells();
-        Port.Cells fragmentModel = Port.NewCells();
+        Port.Cells orig = Port.NewCells();
         Port.Cells byPage = Port.NewCells();
         int q = 0;
         Port.Cells whole = Port.NewCells();
@@ -1044,6 +1101,10 @@ internal static class Tablepaint {
                     Port.Cells pb = Port.NewCells();
                     Port.Cells origins = Port.NewCells();
                     Port.Cells xc = Port.NewCells();
+                    int wnc = 0;
+                    int wnr = 0;
+                    int mlen = 0;
+                    int p0 = 0;
                     int p = 0;
                     int count = 0;
                     if (Usedtext.UtWord(t, rows, el, Usedtext.UsDirection(), Kwtable.KwtDirection()) == 1) {
@@ -1056,7 +1117,25 @@ internal static class Tablepaint {
                         }
                     }
                     Tableedges.TeObjectList(members, b, objects);
-                    TpPageBegin(boxes, model, objects, b, fragmentModel, rbx, statics, groups, gcount, rowmap, dirty, prev);
+                    // The table's mode is the one its grid was laid out in, read
+                    // off its first placement, and its column lines from the
+                    // source records before any page changes them (D1716).
+                    int first = placement;
+                    while ((first < pn) && (mode < 0)) {
+                        int fp = Port.CellsAt(byBox, first);
+                        if (Round.RdFpAt(placed, fp, Round.RdFpBox()) == b) {
+                            mode = Fragment.FrAt(frags, Round.RdFpAt(placed, fp, Round.RdFpFrag()), Fragment.FfFlow());
+                        }
+                        first += 1;
+                    }
+                    if (mode >= 0) {
+                        TpXBegin(boxes, model, placed, frags, byGrid, b, ltr, mode, origins, xc);
+                    }
+                    wnc = Tabledata.TdAt(model, b, Tabledata.TdNcols());
+                    wnr = Tabledata.TdAt(model, b, Tabledata.TdNrows());
+                    mlen = Port.CellsLen(model);
+                    p0 = TpSaveRegion(model, objects, b, orig);
+                    TpPageBegin(boxes, model, orig, p0, mlen, objects, b, rbx, statics, groups, gcount, rowmap, dirty, prev);
                     TpPrevBegin(placed, frags, byBox, b, pb);
                     while (placement < pn) {
                         p = Port.CellsAt(byBox, placement);
@@ -1064,24 +1143,22 @@ internal static class Tablepaint {
                             int page = Round.RdFpAt(placed, p, Round.RdFpPage());
                             Port.Cells xs = Port.NewCells();
                             Port.Cells ys = Port.NewCells();
-                            TpPageModel(boxes, model, objects, placed, byPage, b, page, fragmentModel, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs);
-                            // The table's mode is the one its grid was laid out in.
-                            if (mode < 0) {
-                                mode = Fragment.FrAt(frags, Round.RdFpAt(placed, p, Round.RdFpFrag()), Fragment.FfFlow());
-                                TpXBegin(boxes, model, placed, frags, byGrid, b, ltr, mode, origins, xc);
-                            }
-                            Tableedges.TeBuildObjects(boxes, pobjs, t, rows, lens, b, ltr, mode, fragmentModel);
-                            TpLines(boxes, fragmentModel, model, placed, frags, byPage, origins, xc, b, page, ltr, mode, xs, ys);
+                            TpPageModel(boxes, model, orig, p0, mlen, objects, placed, byPage, b, page, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs);
+                            Tableedges.TeBuildObjects(boxes, pobjs, t, rows, lens, b, ltr, mode, model);
+                            TpLines(boxes, model, placed, frags, byPage, origins, xc, b, page, ltr, mode, xs, ys);
                             int tbrk = Fragment.FrAt(frags, Round.RdFpAt(placed, p, Round.RdFpFrag()), Fragment.FfBreak());
                             int pbrk = TpPrevBreak(pb, page);
-                            int topcut = TpCutKind(boxes, model, fragmentModel, b, pbrk, 0);
-                            int botcut = TpCutKind(boxes, model, fragmentModel, b, tbrk, 1);
-                            int pnr = Tabledata.TdAt(fragmentModel, b, Tabledata.TdNrows());
-                            int prows = Tabledata.TdAt(fragmentModel, b, Tabledata.TdRows());
+                            int topcut = TpCutKind(boxes, model, b, pbrk, 0);
+                            int botcut = TpCutKind(boxes, model, b, tbrk, 1);
+                            int pnr = Tabledata.TdAt(model, b, Tabledata.TdNrows());
+                            int prows = Tabledata.TdAt(model, b, Tabledata.TdRows());
                             int toprow = -1;
                             int botrow = -1;
                             // D1591: a cut between rows is drawn from the whole
                             // grid's edge there (built once, on the first cut).
+                            // D1716: `whole` is the grid's edge records alone, made
+                            // from `model` (which `te-edge-records` only reads) once a
+                            // table; it was a copy of `model` with them appended.
                             // D1657: `whole` is `model` copied once a document,
                             // then the previous table's edges dropped and its
                             // grid row restored -- the only cells
@@ -1090,22 +1167,24 @@ internal static class Tablepaint {
                             // was tables x boxes (3,200 tables, 92x a table).
                             if ((pnr > 0) && ((topcut == 1) || (botcut == 1))) {
                                 if (wfor != b) {
-                                    if (Port.CellsLen(whole) == 0) {
-                                        Port.CellsAppend(whole, model, 0, Port.CellsLen(model));
-                                    } else {
-                                        TpRestore(model, whole, wfor);
-                                        Port.CellsDrop(whole, Port.CellsLen(model));
-                                    }
-                                    Tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, mode, whole);
+                                    // From the source records: swapped in for the
+                                    // read, the page's back after it.
+                                    Port.CellsDrop(whole, 0);
+                                    TpSwapRegion(model, orig, p0);
+                                    Tableedges.TeEdgeRecords(boxes, objects, t, rows, lens, b, ltr, mode, model, whole);
+                                    TpSwapRegion(model, orig, p0);
                                     wfor = b;
                                 }
-                                toprow = Tabledata.TdAt(model, Port.CellsAt(fragmentModel, prows), Tabledata.TdRow());
-                                botrow = Tabledata.TdAt(model, Port.CellsAt(fragmentModel, prows + (pnr - 1)), Tabledata.TdRow()) + 1;
+                                int toprb = Port.CellsAt(model, prows);
+                                int botrb = Port.CellsAt(model, prows + (pnr - 1));
+                                toprow = TpOrigAt(model, orig, p0, toprb, Tabledata.TdRow());
+                                botrow = TpOrigAt(model, orig, p0, botrb, Tabledata.TdRow()) + 1;
                             }
-                            count += TpPageEdges(fragmentModel, xs, ys, b, page, mode, original, segments, topcut, botcut, whole, toprow, botrow);
+                            count += TpPageEdges(model, xs, ys, b, page, mode, original, segments, topcut, botcut, wnc, wnr, whole, toprow, botrow);
                         }
                         placement += 1;
                     }
+                    TpPageEnd(model, orig, p0, mlen);
                     int @ref = Port.CellsLen(borders);
                     int j = 0;
                     Port.CellsPush(borders, count);
