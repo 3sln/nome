@@ -70,17 +70,35 @@ public static class Limitstest {
         Port.AssertEq(Limits.LkEffective(Limits.LkNodes(), 100000000), Limits.LkNodeCeiling(), "a nodes grant past what an i32 arena indexes is clamped");
         Port.AssertEq(Limits.LkEffective(Limits.LkNodes(), Limits.LkNodeCeiling()), Limits.LkNodeCeiling(), "the ceiling itself is honoured");
     }
-    internal static int LtWidestNodeArena() {
-        int text = Usedtext.UtSlotCount() * Usedtext.UtStride();
-        int lens = Usedlen.UlCount() * Usedlen.UlStride();
-        if (text > lens) {
-            return text;
+    internal static int LtWider(int a, int b) {
+        if (a > b) {
+            return a;
         }
-        return lens;
+        return b;
+    }
+    internal static int LtWidestNodeArena() {
+        return LtWider(LtWider(Dom.NodeStride(), Boxtree.BoxStride()), LtWider(Blocklayout.BmStride(), Textpass.TcStride()));
     }
     [Xunit.Fact]
     public static void TestTheNodeCeilingIsWhatAnI32ArenaIndexes() {
-        Port.AssertEq(Limits.LkNodeCeiling(), 2147483647 / LtWidestNodeArena(), "the largest node count whose widest per-node arena an i32 indexes");
+        Port.AssertEq(Limits.LkNodeCeiling(), Limits.LkArenaCeiling() / LtWidestNodeArena(), "the largest node count whose widest per-node arena one arena holds");
+    }
+    [Xunit.Fact]
+    public static void TestASizePastTheArenaCeilingIsRefused() {
+        Port.AssertEq(Limits.LkArenaRoom((long) Limits.LkArenaCeiling()), Limits.LkArenaCeiling(), "the ceiling itself is room");
+        Port.AssertThrows("one cell past it is refused", () => { _ = Limits.LkArenaRoom(((long) Limits.LkArenaCeiling()) + ((long) 1)); });
+    }
+    [Xunit.Fact]
+    public static void TestAnArenaNeverGrowsPastTheCeiling() {
+        Port.Cells c = Port.NewCells();
+        Port.CellsPush(c, 7);
+        Port.AssertThrows("the host refuses the cell past the ceiling", () => { _ = Port.CellsFill(c, Limits.LkArenaCeiling(), 0); });
+        Port.AssertEq(Port.CellsLen(c), 1, "and the arena is unchanged");
+    }
+    [Xunit.Fact]
+    public static void TestTheSvgCascadeSizeDoesNotWrap() {
+        Port.AssertEq(Svgstyle.SsTableCells(1000), 414000, "1,000 nodes");
+        Port.AssertThrows("a node count whose i32 product wraps to 356", () => { _ = Svgstyle.SsTableCells(10374318); });
     }
     [Xunit.Fact]
     public static void TestWorkGasIsRefusedPastTheRateTimesTheBoxesPlusTheBase() {

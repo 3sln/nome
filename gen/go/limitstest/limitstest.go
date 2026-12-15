@@ -4,13 +4,15 @@
 package limitstest
 
 import (
+	"nome/blocklayout"
+	"nome/boxtree"
 	"nome/dom"
 	"nome/limits"
 	"nome/pngread"
 	"nome/port"
 	"nome/resourcepolicy"
-	"nome/usedlen"
-	"nome/usedtext"
+	"nome/svgstyle"
+	"nome/textpass"
 	"testing"
 )
 
@@ -79,17 +81,36 @@ func TestSafetyCeilingsBoundEvenOversizedConfigurations(t *testing.T) {
 	port.AssertEq(t, limits.LkEffective(limits.LkNodes(), limits.LkNodeCeiling()), limits.LkNodeCeiling(), "the ceiling itself is honoured")
 }
 
-func ltWidestNodeArena() int32 {
-	var text int32 = usedtext.UtSlotCount() * usedtext.UtStride()
-	var lens int32 = usedlen.UlCount() * usedlen.UlStride()
-	if text > lens {
-		return text
+func ltWider(a int32, b int32) int32 {
+	if a > b {
+		return a
 	}
-	return lens
+	return b
+}
+
+func ltWidestNodeArena() int32 {
+	return ltWider(ltWider(dom.NodeStride(), boxtree.BoxStride()), ltWider(blocklayout.BmStride(), textpass.TcStride()))
 }
 
 func TestTheNodeCeilingIsWhatAnI32ArenaIndexes(t *testing.T) {
-	port.AssertEq(t, limits.LkNodeCeiling(), 2147483647/ltWidestNodeArena(), "the largest node count whose widest per-node arena an i32 indexes")
+	port.AssertEq(t, limits.LkNodeCeiling(), limits.LkArenaCeiling()/ltWidestNodeArena(), "the largest node count whose widest per-node arena one arena holds")
+}
+
+func TestASizePastTheArenaCeilingIsRefused(t *testing.T) {
+	port.AssertEq(t, limits.LkArenaRoom(int64(limits.LkArenaCeiling())), limits.LkArenaCeiling(), "the ceiling itself is room")
+	port.AssertThrows(t, "one cell past it is refused", func() { _ = limits.LkArenaRoom(int64(limits.LkArenaCeiling()) + int64(1)) })
+}
+
+func TestAnArenaNeverGrowsPastTheCeiling(t *testing.T) {
+	var c *port.Cells = port.NewCells()
+	port.CellsPush(c, 7)
+	port.AssertThrows(t, "the host refuses the cell past the ceiling", func() { _ = port.CellsFill(c, limits.LkArenaCeiling(), 0) })
+	port.AssertEq(t, port.CellsLen(c), 1, "and the arena is unchanged")
+}
+
+func TestTheSvgCascadeSizeDoesNotWrap(t *testing.T) {
+	port.AssertEq(t, svgstyle.SsTableCells(1000), 414000, "1,000 nodes")
+	port.AssertThrows(t, "a node count whose i32 product wraps to 356", func() { _ = svgstyle.SsTableCells(10374318) })
 }
 
 func TestWorkGasIsRefusedPastTheRateTimesTheBoxesPlusTheBase(t *testing.T) {

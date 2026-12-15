@@ -86,6 +86,9 @@ func CellsSet(c *Cells, i int32, v int32) {
 
 // @kin:link:form:cells-push: {:template "port.CellsPush({0}, {1})" :import "nome/port" :arity 2}
 func CellsPush(c *Cells, v int32) int32 {
+	if len(c.V) >= ArenaCeiling {
+		ArenaRefused(int64(len(c.V)) + 1)
+	}
 	c.V = append(c.V, v)
 	return int32(len(c.V) - 1)
 }
@@ -124,6 +127,9 @@ func CellsSwap(a *Cells, b *Cells) {
 func CellsFill(c *Cells, n int32, v int32) int32 {
 	if n > 0 {
 		at := len(c.V)
+		if int64(at)+int64(n) > ArenaCeiling {
+			ArenaRefused(int64(at) + int64(n))
+		}
 		c.V = append(c.V, make([]int32, n)...)
 		if v != 0 {
 			w := c.V[at:]
@@ -143,9 +149,36 @@ func CellsFill(c *Cells, n int32, v int32) int32 {
 // reads nothing. `c` and `from` are two arenas (Rust would refuse one twice).
 func CellsAppend(c *Cells, from *Cells, at int32, n int32) int32 {
 	if n > 0 {
+		if int64(len(c.V))+int64(n) > ArenaCeiling {
+			ArenaRefused(int64(len(c.V)) + int64(n))
+		}
 		c.V = append(c.V, from.V[at:at+n]...)
 	}
 	return int32(len(c.V))
+}
+
+// THE MOST CELLS ONE ARENA HOLDS (D1691): kin's `lk-arena-ceiling`, the
+// same number in all four hosts. An arena's index is an int32 in every
+// host, and C#'s Array.MaxLength (2,147,483,591) is the smallest array the
+// four can make, so a Cells or Bytes that would grow past it is refused BY
+// NAME here, where it grows -- never a length that wraps negative (Go's
+// `int32(len)`), a row read through a wrapped index, or (Java, C#) a
+// doubling that overflows. `ArenaRefused` is also the port form kin calls
+// when a size it computes in 64 bits is past it (`lk-arena-room`).
+const ArenaCeiling = 2147483591
+
+// arenaRoom refuses an arena of `have` cells that `n` more would carry past
+// the ceiling: the parallel stages' merges append a worker's output whole.
+func arenaRoom(have int, n int) {
+	if int64(have)+int64(n) > ArenaCeiling {
+		ArenaRefused(int64(have) + int64(n))
+	}
+}
+
+// @kin:link:form:arena-refused: {:template "port.ArenaRefused({0})" :import "nome/port" :arity 1}
+func ArenaRefused(cells int64) int32 {
+	panic(fmt.Sprintf("arena-ceiling: this document needs %d cells in one arena, past the %d "+
+		"one arena holds in every host -- render it as smaller documents.", cells, int64(ArenaCeiling)))
 }
 
 // ------------------------------------------------------------- the Bytes
@@ -163,6 +196,9 @@ func BytesLen(b *Bytes) int32 { return int32(len(b.V)) }
 func BytesAt(b *Bytes, i int32) int32 { return int32(b.V[i]) }
 
 func BytesPush(b *Bytes, v int32) int32 {
+	if len(b.V) >= ArenaCeiling {
+		ArenaRefused(int64(len(b.V)) + 1)
+	}
 	b.V = append(b.V, byte(v))
 	return int32(len(b.V) - 1)
 }
@@ -504,6 +540,7 @@ func ZlibEach(raw, spans, streams, lens *Cells) int32 {
 		outs[i] = append([]int32(nil), s.out.V...)
 	})
 	for _, o := range outs {
+		arenaRoom(len(streams.V), len(o))
 		streams.V = append(streams.V, o...)
 		lens.V = append(lens.V, int32(len(o)))
 	}
@@ -562,6 +599,7 @@ func TapeEach(lattice *Cells, first, end, mode int32, index, geo, tags, tapes, s
 	})
 	for _, o := range outs {
 		spans.V = append(spans.V, int32(len(tapes.V)), int32(len(o)))
+		arenaRoom(len(tapes.V), len(o))
 		tapes.V = append(tapes.V, o...)
 	}
 	return 1
@@ -592,6 +630,7 @@ func FontEach(faces [][]byte, keeps, kspan, uni *Cells, flate int32, recs, rspan
 	})
 	for _, o := range outs {
 		rspans.V = append(rspans.V, int32(len(recs.V)), int32(len(o)))
+		arenaRoom(len(recs.V), len(o))
 		recs.V = append(recs.V, o...)
 	}
 	return 1
@@ -622,6 +661,7 @@ func RowsEach(boxes, nodes *Cells, t []byte, rows, sizes, lens, dims *Cells, uni
 	})
 	for _, o := range outs {
 		rspans.V = append(rspans.V, int32(len(recs.V)), int32(len(o)))
+		arenaRoom(len(recs.V), len(o))
 		recs.V = append(recs.V, o...)
 	}
 	return 1
@@ -708,6 +748,7 @@ func TextEach(lifted *Cells, t []byte, faces [][]byte, root, rmode, units int32,
 	})
 	for _, o := range res {
 		ospans.V = append(ospans.V, int32(len(outs.V)), int32(len(o)))
+		arenaRoom(len(outs.V), len(o))
 		outs.V = append(outs.V, o...)
 	}
 	return 1
@@ -766,6 +807,7 @@ func FactsEach(parents *Cells, t []byte, dims *Cells, units int32, recs, rspans 
 	})
 	for _, o := range outs {
 		rspans.V = append(rspans.V, int32(len(recs.V)), int32(len(o)))
+		arenaRoom(len(recs.V), len(o))
 		recs.V = append(recs.V, o...)
 	}
 	return 1

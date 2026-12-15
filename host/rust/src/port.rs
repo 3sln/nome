@@ -155,8 +155,18 @@ pub fn cells_set(c: &mut Cells, i: i32, v: i32) {
 // IS its index, and an arena that made the caller ask for the length again
 // would be an arena with a race in every language that has one.
 pub fn cells_push(c: &mut Cells, v: i32) -> i32 {
-    c.v.push(v);
-    (c.v.len() - 1) as i32
+    let len = c.v.len();
+    if len == c.v.capacity() {
+        arena_reserve(&mut c.v, 1);
+    }
+    // D1691: `Vec::push` less its own capacity check, which the line above
+    // has made (and grown through `arena_reserve`, so the ceiling holds):
+    // one compare a push, as before the guard.
+    unsafe {
+        c.v.as_mut_ptr().add(len).write(v);
+        c.v.set_len(len + 1);
+    }
+    len as i32
 }
 
 // @kin:link:form:cells-drop: {:template "crate::port::cells_drop({0}, {1})" :arity 2}
@@ -190,6 +200,9 @@ pub fn cells_swap(a: &mut Cells, b: &mut Cells) {
 pub fn cells_fill(c: &mut Cells, n: i32, v: i32) -> i32 {
     if n > 0 {
         let len = c.v.len() + n as usize;
+        if len > c.v.capacity() {
+            arena_reserve(&mut c.v, n as usize);
+        }
         c.v.resize(len, v);
     }
     c.v.len() as i32
@@ -201,9 +214,50 @@ pub fn cells_fill(c: &mut Cells, n: i32, v: i32) -> i32 {
 // length; out of range panics as the loop's `cells_at` did.
 pub fn cells_append(c: &mut Cells, from: &Cells, at: i32, n: i32) -> i32 {
     if n > 0 {
-        c.v.extend_from_slice(&from.v[at as usize..(at + n) as usize]);
+        if c.v.len() + n as usize > c.v.capacity() {
+            arena_reserve(&mut c.v, n as usize);
+        }
+        c.v.extend_from_slice(&from.v[at as usize..(at as usize + n as usize)]);
     }
     c.v.len() as i32
+}
+
+// THE MOST CELLS ONE ARENA HOLDS (D1691): kin's `lk-arena-ceiling`, the same
+// number in all four hosts (see the Go half): C#'s `Array.MaxLength`, the
+// smallest array the four can make. A Cells or Bytes that would grow past it
+// is refused by name where it grows, never a length that wraps in `as i32`.
+pub const ARENA_CEILING: usize = 2147483591;
+
+// @kin:link:form:arena-refused: {:template "crate::port::arena_refused({0})" :arity 1}
+#[cold]
+#[inline(never)]
+pub fn arena_refused(cells: i64) -> i32 {
+    panic!(
+        "arena-ceiling: this document needs {} cells in one arena, past the {} \
+         one arena holds in every host -- render it as smaller documents.",
+        cells, ARENA_CEILING
+    )
+}
+
+// Room for `n` more cells, refused past the ceiling, and a capacity that
+// never passes it either (doubled, at least eight, at most the ceiling): a
+// `Vec` grown its own way could hold more than the ceiling, which a push then
+// filled unasked -- the arena would differ from C#'s and Java's at the edge.
+// A push asks only when it is about to grow (the check `Vec::push` makes
+// anyway), a fill or an append only when it will; the parallel stages'
+// merges append a worker's output whole. Cold and out of line, so the push
+// every kin call site inlines stays a compare.
+#[cold]
+#[inline(never)]
+pub fn arena_reserve<T>(v: &mut Vec<T>, n: usize) {
+    let (len, cap) = (v.len(), v.capacity());
+    if len + n > ARENA_CEILING {
+        arena_refused((len + n) as i64);
+    }
+    if len + n > cap {
+        let want = (len + n).max(cap.saturating_mul(2)).max(8).min(ARENA_CEILING);
+        v.reserve_exact(want - len);
+    }
 }
 
 // ---------------------------------------------------------------- the Bytes
@@ -212,8 +266,16 @@ pub fn cells_append(c: &mut Cells, from: &Cells, at: i32, n: i32) -> i32 {
 // reads -- a `Vec<u8>`, viewed as a `Blob` by slicing. Push keeps the low
 // eight bits, as every other target's does.
 pub fn bytes_push(b: &mut Vec<u8>, v: i32) -> i32 {
-    b.push(v as u8);
-    (b.len() - 1) as i32
+    let len = b.len();
+    if len == b.capacity() {
+        arena_reserve(b, 1);
+    }
+    // As `cells_push`: the capacity is checked once, here.
+    unsafe {
+        b.as_mut_ptr().add(len).write(v as u8);
+        b.set_len(len + 1);
+    }
+    len as i32
 }
 
 pub fn bytes_drop(b: &mut Vec<u8>, n: i32) -> i32 {
@@ -891,6 +953,7 @@ pub fn zlib_each(raw: &Cells, spans: &Cells, streams: &mut Cells, lens: &mut Cel
     for o in outs {
         let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
         lens.v.push(o.len() as i32);
+        arena_reserve(&mut streams.v, o.len());
         streams.v.extend_from_slice(&o);
     }
     1
@@ -976,6 +1039,7 @@ pub fn tape_each(lattice: &Cells, first: i32, end: i32, mode: i32, index: &Cells
         let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
         spans.v.push(tapes.v.len() as i32);
         spans.v.push(o.len() as i32);
+        arena_reserve(&mut tapes.v, o.len());
         tapes.v.extend_from_slice(&o);
     }
     1
@@ -1014,6 +1078,7 @@ pub fn font_each(faces: &[&[u8]], keeps: &Cells, kspan: &Cells, uni: &Cells, fla
         let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
         rspans.v.push(recs.v.len() as i32);
         rspans.v.push(o.len() as i32);
+        arena_reserve(&mut recs.v, o.len());
         recs.v.extend_from_slice(&o);
     }
     1
@@ -1132,6 +1197,7 @@ pub fn text_each(lifted: &Cells, t: &[u8], faces: &[&[u8]], root: i32, rmode: i3
         let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
         ospans.v.push(outs.v.len() as i32);
         ospans.v.push(o.len() as i32);
+        arena_reserve(&mut outs.v, o.len());
         outs.v.extend_from_slice(&o);
     }
     1
@@ -1171,6 +1237,7 @@ pub fn rows_each(boxes: &Cells, nodes: &Cells, t: &[u8], rows: &Cells, sizes: &C
         let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
         rspans.v.push(recs.v.len() as i32);
         rspans.v.push(o.len() as i32);
+        arena_reserve(&mut recs.v, o.len());
         recs.v.extend_from_slice(&o);
     }
     1
@@ -1238,6 +1305,7 @@ pub fn facts_each(parents: &Cells, t: &[u8], dims: &Cells, units: i32, recs: &mu
         let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
         rspans.v.push(recs.v.len() as i32);
         rspans.v.push(o.len() as i32);
+        arena_reserve(&mut recs.v, o.len());
         recs.v.extend_from_slice(&o);
     }
     1

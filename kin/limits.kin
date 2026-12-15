@@ -12,7 +12,7 @@
 ;; name a bound nothing reads and the breach would never come.
 (ns nome.limits
   (:require [nome.lang :refer [I32 I64 Blob Cells Bytes i32 i64 bytes-push]]
-            [nome.port :refer [limit-of limit-breach limit-breach-at blob-len blob-u8 cells-len cells-at cells-push cells-set]]
+            [nome.port :refer [limit-of limit-breach limit-breach-at arena-refused blob-len blob-u8 cells-len cells-at cells-push cells-set]]
             [kin.lang :refer [defn defdata return comment let set while if do + - * < > <= >= == != and or quot]]))
 
 ;; How many times the projection fixpoint may go round (SPEC 2.2).
@@ -91,14 +91,34 @@
   (return (i32 actual)))
 (defn ^:pub ^I32 lk-tree-ceiling [] (return 256))
 (defn ^:pub ^I32 lk-pixel-ceiling [] (return 134217728))
-;; THE NODES A 32-BIT ARENA CAN INDEX (D1620). Every host indexes an arena
-;; with an i32, and the widest arena a node owns is the dense computed-text
-;; table (`nome.usedtext`: 125 slots of 4 cells, 500 cells a node), so past
-;; 2,147,483,647 / 500 nodes its index would wrap -- a crash or a wrong row,
-;; never a named refusal. A `nodes` grant above this is clamped to it, and
-;; the refusal names the bound in force. `limitstest` derives it from the
-;; arenas' strides, so an arena that widens fails there first.
-(defn ^:pub ^I32 lk-node-ceiling [] (return 4294967))
+;; THE MOST CELLS ONE ARENA HOLDS (D1691). Every host indexes a `Cells` or a
+;; `Bytes` with an i32, and C#'s `Array.MaxLength` (2,147,483,591) is the
+;; smallest array the four hosts can make (Java's is 2^31 - 9, Go's and
+;; Rust's an i32's 2^31 - 1), so no arena holds more. Each host's port refuses
+;; an arena that would grow past it BY NAME (`arena-ceiling`, kind refused),
+;; where it grows: never a length that wraps negative, a row read through a
+;; wrapped index, or a doubling that overflows (Java and C# spun forever on
+;; one past 2^30 before D1691). A size kin computes before it allocates is
+;; computed in 64 bits and checked here (`lk-arena-room`), so a product of a
+;; node count and a stride cannot wrap on its way to the arena either.
+(defn ^:pub ^I32 lk-arena-ceiling [] (return 2147483591))
+(defn ^:pub ^I32 lk-arena-room [^I64 cells]
+  (if (> cells (i64 (lk-arena-ceiling))) (arena-refused cells))
+  (return (i32 cells)))
+;; THE NODES THE WIDEST PER-NODE ARENA CAN INDEX (D1620, re-derived by D1691).
+;; A `nodes` grant above this is clamped to it (`lk-effective`), so every
+;; node-or-box index times the widest dense per-box stride stays an i32. That
+;; stride is the layout model's row, 69 cells a box (`bm-stride`): D1616 made
+;; the computed-text table (500 cells a node, D1620's bound) one block a STYLE
+;; CLASS and D1617 the used lengths, and neither is indexed by node any more.
+;; `limitstest` derives the ceiling from the arenas' strides, so an arena that
+;; widens lowers it there first. What a node count cannot bound -- the
+;; cascade's rows (one a matched declaration), a table's records and edges in
+;; the model's tail, a class table with one class a node, a footnote area's
+;; dense copy of the computed text, the document-wide SVG cascade of a CSS
+;; mask or filter -- grows through the port and is refused at
+;; `lk-arena-ceiling` by name, not wrapped.
+(defn ^:pub ^I32 lk-node-ceiling [] (return 31122950))
 ;; A configured grant cannot exceed the recursion/cell-index representation.
 ;; Clamp in kin, so even a hostile environment cannot create a host stack
 ;; overflow or wrap a channel/scanline allocation before its bound is checked.

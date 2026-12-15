@@ -234,7 +234,7 @@ func SaUnpack(asset *port.Cells, nodes *port.Cells, attrs *port.Cells, text *por
 	SaCopy(asset, (12+n)+a, t, text)
 	SaCopy(asset, ((12+n)+a)+t, s, styles)
 	SaCopy(asset, (((12+n)+a)+t)+s, v, values)
-	if port.CellsLen(styles) != ((dom.NodeCount(nodes) * svgstyle.SsStride()) * 6) {
+	if int64(port.CellsLen(styles)) != ((int64(dom.NodeCount(nodes)) * int64(svgstyle.SsStride())) * int64(6)) {
 		return -1
 	}
 	return assetV[6]

@@ -437,11 +437,12 @@ internal static class Tableedges {
         }
         return TeEdgeRun(boxes, run, 0, Port.CellsLen(run), t, rows, lens, model, grid, axis, r, a, c, ltr, mode, @out);
     }
-    public static int TeBuildObjects(Port.Cells boxes, Port.Cells objects, byte[] t, Port.Cells rows, Port.Cells lens, int grid, int ltr, int mode, Port.Cells model) {
+    internal static int TeEdgeRecords(Port.Cells boxes, Port.Cells objects, byte[] t, Port.Cells rows, Port.Cells lens, int grid, int ltr, int mode, Port.Cells model, Port.Cells all) {
+        // Grid `grid`'s edge records, seven cells an edge in `te-key` order,
+        // onto `all`; reads `model` and writes nothing in it.
         int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
         int nc = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
         Port.Cells edge = Port.NewCells();
-        Port.Cells all = Port.NewCells();
         Port.Cells ix = Port.NewCells();
         Port.Cells run = Port.NewCells();
         int axis = 0;
@@ -477,14 +478,30 @@ internal static class Tableedges {
             }
             axis += 1;
         }
+        return Port.CellsLen(all);
+    }
+    public static int TeBuildObjects(Port.Cells boxes, Port.Cells objects, byte[] t, Port.Cells rows, Port.Cells lens, int grid, int ltr, int mode, Port.Cells model) {
+        // The edge records appended to `model` itself, the grid naming
+        // where: paint's per-page and whole-grid models.
+        Port.Cells all = Port.NewCells();
+        TeEdgeRecords(boxes, objects, t, rows, lens, grid, ltr, mode, model, all);
         int edgebase = Port.CellsLen(model);
         Tabledata.TdSet(model, grid, Tabledata.TdEdges(), edgebase);
         Tabledata.TdSet(model, grid, Tabledata.TdNedges(), Port.CellsLen(all));
-        int copyIndex = 0;
-        while (copyIndex < Port.CellsLen(all)) {
-            Port.CellsPush(model, Port.CellsAt(all, copyIndex));
-            copyIndex += 1;
-        }
+        Port.CellsAppend(model, all, 0, Port.CellsLen(all));
+        return Port.CellsLen(all);
+    }
+    public static int TeBuildInto(Port.Cells boxes, Port.Cells objects, byte[] t, Port.Cells rows, Port.Cells lens, int grid, int ltr, int mode, Port.Cells model, Port.Cells edges) {
+        // D1691: the edge records appended to `edges`, an arena of their own,
+        // the grid in `model` naming where in it -- so the layout model, the
+        // widest arena a long table has, never holds them (a single table's
+        // edges are 189 cells a row of its ~2,440 at the peak).
+        Port.Cells all = Port.NewCells();
+        int edgebase = Port.CellsLen(edges);
+        TeEdgeRecords(boxes, objects, t, rows, lens, grid, ltr, mode, model, all);
+        Tabledata.TdSet(model, grid, Tabledata.TdEdges(), edgebase);
+        Tabledata.TdSet(model, grid, Tabledata.TdNedges(), Port.CellsLen(all));
+        Port.CellsAppend(edges, all, 0, Port.CellsLen(all));
         return Port.CellsLen(all);
     }
     public static int TeBuild(Port.Cells boxes, byte[] t, Port.Cells rows, Port.Cells lens, int grid, int ltr, int mode, Port.Cells model) {

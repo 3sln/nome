@@ -875,6 +875,14 @@ internal static class Svgstyle {
         Shorthand.ShExpand(rules, decls, Port.NewCells(), toks, Port.BytesBlob(source), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
         return 0;
     }
+    public static int SsTableCells(int n) {
+        // D1691: the cells of `n` nodes' candidate rows, `ss-stride` six-cell
+        // candidates a node, computed in 64 bits: a CSS mask or filter that
+        // names SVG builds this over the WHOLE document (414 cells a node),
+        // which an i32 product wrapped past 5,187,158 nodes. Past the arena
+        // ceiling it is refused by name (`lk-arena-room`).
+        return Limits.LkArenaRoom((((long) n) * ((long) SsStride())) * ((long) 6));
+    }
     public static int SsBuild(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells styles, Port.Cells values) {
         Port.Bytes source = Port.NewBytes();
         Port.Cells rules = Port.NewCells();
@@ -882,13 +890,9 @@ internal static class Svgstyle {
         Port.Cells sels = Port.NewCells();
         Port.Cells toks = Port.NewCells();
         int el = 0;
-        int i = 0;
         Port.CellsDrop(styles, 0);
         Port.CellsDrop(values, 0);
-        while (i < ((Dom.NodeCount(nodes) * SsStride()) * 6)) {
-            Port.CellsPush(styles, 0);
-            i += 1;
-        }
+        Port.CellsFill(styles, SsTableCells(Dom.NodeCount(nodes)), 0);
         while (el < Dom.NodeCount(nodes)) {
             if ((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && (Dom.NodeAt(nodes, el, Dom.NfNs()) == 2)) {
                 if (Svgdata.SdIs(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), Svgdata.SnStyle()) == 1) {

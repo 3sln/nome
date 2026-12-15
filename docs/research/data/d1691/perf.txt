@@ -1,0 +1,9 @@
+small	before	min 0.921	median 0.972	0.92 0.97 0.99 0.98 0.97 0.98 0.97 0.97 0.98 0.96
+small	after	min 0.917	median 0.966	0.92 0.96 0.97 0.97 0.98 0.97 0.97 0.96 0.98 0.96
+small	after/before median 0.994  min 0.996  last-pdf-identical True
+book24	before	min 0.564	median 0.579	0.56 0.58 0.58 0.57 0.58 0.57 0.58 0.59 0.58 0.58
+book24	after	min 0.560	median 0.574	0.56 0.57 0.57 0.56 0.58 0.58 0.59 0.58 0.57 0.58
+book24	after/before median 0.990  min 0.992  last-pdf-identical True
+split	before	min 3.010	median 3.034	3.02 3.02 3.03 3.01 3.04 3.05 3.11 3.11 3.02 3.11
+split	after	min 2.925	median 2.997	2.99 3.05 2.97 2.93 3.00 2.97 3.07 3.07 2.93 3.09
+split	after/before median 0.988  min 0.972  last-pdf-identical True

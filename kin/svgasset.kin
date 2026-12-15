@@ -92,7 +92,7 @@
   (let [^I32 n (cells-at asset 7) ^I32 a (cells-at asset 8) ^I32 t (cells-at asset 9) ^I32 s (cells-at asset 10) ^I32 v (cells-at asset 11)]
     (sa-copy asset 12 n nodes) (sa-copy asset (+ 12 n) a attrs) (sa-copy asset (+ (+ 12 n) a) t text)
     (sa-copy asset (+ (+ (+ 12 n) a) t) s styles) (sa-copy asset (+ (+ (+ (+ 12 n) a) t) s) v values))
-  (if (!= (cells-len styles) (* (* (node-count nodes) (ss-stride)) 6)) (return -1))
+  (if (!= (i64 (cells-len styles)) (* (* (i64 (node-count nodes)) (i64 (ss-stride))) (i64 6))) (return -1))
   (return (cells-at asset 6)))
 (defn ^:pub ^I32 sa-encode [^Cells asset ^:mut ^Bytes out]
   (let [^:mut ^I32 i 0]

@@ -210,7 +210,7 @@ internal static class Svgasset {
         SaCopy(asset, (12 + n) + a, t, text);
         SaCopy(asset, ((12 + n) + a) + t, s, styles);
         SaCopy(asset, (((12 + n) + a) + t) + s, v, values);
-        if (Port.CellsLen(styles) != ((Dom.NodeCount(nodes) * Svgstyle.SsStride()) * 6)) {
+        if (((long) Port.CellsLen(styles)) != ((((long) Dom.NodeCount(nodes)) * ((long) Svgstyle.SsStride())) * ((long) 6))) {
             return -1;
         }
         return Port.CellsAt(asset, 6);

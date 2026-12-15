@@ -743,3 +743,55 @@ but the clamp was not revisited).
 Single-table CPU at 20,000 pages has fallen about 7 orders of magnitude;
 split60 per page by 2-3x at the sizes that were measurable; memory per page
 by 5x (single) and 3x (split).
+
+## 12. The node clamp lifted (D1691)
+
+**Which arenas bind.** An instrumented Go driver (`data/d1691/buildprobe.sh`:
+the port records each arena's length at every 1/32 of growth, with the kin
+functions that grew it) over the single table at 10,000, 20,000 and 40,000
+rows (27.5 nodes and 27.8 boxes a row) found the widest arena to be the
+LAYOUT MODEL, not the computed-text table D1620 named (one block a style
+class since D1616): 69 cells a box (`bm-stride`) plus each table's grid
+records and, at its peak in `tl-prepare`, the collapsed-border edge records,
+2,437 cells a row in all (88.7 a node). Next its whole copies (five in
+`flowpage`, `tablepaint`'s `whole`), 2,304 a row; the raw dense copy 1,925;
+the cascade's rows 1,490 (8 cells a matched declaration, 54 a node); emit's
+copy 1,081 (`data/d1691/arenas.tsv`). Every one is linear in rows.
+
+**What changed.** (1) Every host's port refuses an arena that would grow past
+2,147,483,591 cells (`lk-arena-ceiling`, C#'s `Array.MaxLength`) by name
+(`arena-ceiling`); Java's and C#'s doubling overflowed at 2^30 (a negative
+length, then a `cellsReserve` loop spinning on 0) and now saturates; Rust caps
+a `Vec`'s capacity at the ceiling so its pushes stop where C#'s do. (2) The
+edge records go to an arena of their own (`te-build-into`), so the model's
+peak is its copies' 2,304 cells a row. (3) `lk-node-ceiling` is 31,122,950 =
+2,147,483,591 / 69, derived in `limitstest` from the node, box, model and
+text-cache strides. (4) Sizes kin computes from a count and a stride are
+64-bit (`lk-arena-room`): the SVG cascade a CSS mask or filter builds over the
+whole document (414 cells a node) wrapped an i32 past 5,187,158 nodes.
+
+**Ceiling.** The owner's single table is now bounded by its widest arena at
+2,147,483,591 / 2,304 = about 932,000 rows -- about 48,000 A4 pages at the
+19.3 rows a page measured at 185,412 rows (rows a page keep falling as the
+Total row's figures widen) -- where it was 150,000 rows (~8,000 pages) by
+the clamp. Past it the render is refused by name, never wrapped. ST40 holds
+what is left: the model row itself (for 100M nodes), a footnote flow's dense
+copy of the computed text (500 cells a node, refused at ~4.29M nodes) and the
+document-wide SVG cascade (~5.19M).
+
+**Validation at 10,000 pages.** `financial.py --pages 10000` with the D1688
+calibration (185,412 rows, ~5.1M nodes): main's CLI refuses it after 4.4 s
+("the nodes limit is 4294967 and this document reached 4294968"). D1691's
+renders 9,587 pages: 179.7 s CPU (1 thread), 218 s wall, peak footprint
+11,769 MB (1.23 MB a page), 2,452 G instructions (0.256 G a page), PDF 155 MB.
+`qpdf --check` clean; the thead and "Page X of 9587" on 9,586 of 9,586 pages
+after the cover, the Total footer on 9,586 of 9,586; of 3,323,699 source
+tokens 20,220 are short, all `non-current`/`Non-current` broken after the
+hyphen (as D1688); rasters of pages 4,794 and 9,587 correct. The calibration
+is now a table of measured single-table points (`financial.py`'s
+`SINGLE_A4`, this point added).
+
+At 150,000 rows (7,981 pages, the most main renders) main and D1691 write the
+same PDF in 1,850.9 and 1,851.1 G instructions, 138.0 and 138.8 s CPU, 9,020
+and 8,712 MB footprint (the edge records out of the model): the 0.256 G a page
+at 9,587 pages, against 0.232 at 7,981, is main's own growth, not the change.

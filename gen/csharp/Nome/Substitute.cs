@@ -1303,7 +1303,7 @@ internal static class Substitute {
                 return 0;
             }
         }
-        if (SuDenseEnd(rows) == ((Dom.NodeCount(nodes) * Usedtext.UtSlotCount()) * Usedtext.UtStride())) {
+        if (((long) SuDenseEnd(rows)) == ((((long) Dom.NodeCount(nodes)) * ((long) Usedtext.UtSlotCount())) * ((long) Usedtext.UtStride()))) {
             return 1;
         }
         return 0;

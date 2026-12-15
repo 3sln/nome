@@ -43,6 +43,34 @@ internal static class Port {
         internal int N = 0;
     }
 
+    // THE MOST CELLS ONE ARENA HOLDS (D1691): kin's `lk-arena-ceiling`, the
+    // same number in all four hosts (see port.go) -- `Array.MaxLength`, the
+    // smallest array the four can make. A Cells or Bytes that would grow past
+    // it is refused by name; the doubling saturates at it instead of
+    // overflowing (an `int` doubled past 2^30 was a negative length, and
+    // `CellsReserve`'s loop spun on 0).
+    internal const int ArenaCeiling = 2147483591;
+
+    // @kin:link:form:arena-refused: {:template "Port.ArenaRefused({0})" :arity 1}
+    public static int ArenaRefused(long cells) {
+        throw new System.Exception("arena-ceiling: this document needs " + cells.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + " cells in one arena, past the " + ArenaCeiling.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + " one arena holds in every host -- render it as smaller documents.");
+    }
+
+    // The capacity an arena of `length` grows to so that it holds `need`:
+    // doubled, at least 16, at most the ceiling; past the ceiling, refused.
+    internal static int ArenaCapacity(int length, long need) {
+        if (need > ArenaCeiling) {
+            ArenaRefused(need);
+        }
+        long cap = System.Math.Max(length, 16);
+        while (cap < need) {
+            cap *= 2;
+        }
+        return (int) System.Math.Min(cap, ArenaCeiling);
+    }
+
     public static Cells NewCells() {
         return new Cells();
     }
@@ -71,7 +99,7 @@ internal static class Port {
     // @kin:link:form:cells-push: {:template "Port.CellsPush({0}, {1})" :arity 2}
     public static int CellsPush(Cells c, int v) {
         if (c.N == c.V.Length) {
-            var w = new int[c.V.Length * 2];
+            var w = new int[ArenaCapacity(c.V.Length, (long) c.N + 1)];
             System.Array.Copy(c.V, w, c.N);
             c.V = w;
         }
@@ -105,12 +133,8 @@ internal static class Port {
     }
 
     static void CellsReserve(Cells c, int n) {
-        if (c.N + n > c.V.Length) {
-            int cap = System.Math.Max(c.V.Length, 16);
-            while (cap < c.N + n) {
-                cap *= 2;
-            }
-            var w = new int[cap];
+        if ((long) c.N + n > c.V.Length) {
+            var w = new int[ArenaCapacity(c.V.Length, (long) c.N + n)];
             System.Array.Copy(c.V, w, c.N);
             c.V = w;
         }
@@ -169,7 +193,7 @@ internal static class Port {
 
     public static int BytesPush(Bytes b, int v) {
         if (b.N == b.V.Length) {
-            System.Array.Resize(ref b.V, b.V.Length * 2);
+            System.Array.Resize(ref b.V, ArenaCapacity(b.V.Length, (long) b.N + 1));
         }
         b.V[b.N] = (byte) v;
         return b.N++;

@@ -875,6 +875,14 @@ final class Svgstyle {
         Shorthand.shExpand(rules, decls, Port.newCells(), toks, Port.bytesBlob(source), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
         return 0;
     }
+    public static int ssTableCells(int n) {
+        // D1691: the cells of `n` nodes' candidate rows, `ss-stride` six-cell
+        // candidates a node, computed in 64 bits: a CSS mask or filter that
+        // names SVG builds this over the WHOLE document (414 cells a node),
+        // which an i32 product wrapped past 5,187,158 nodes. Past the arena
+        // ceiling it is refused by name (`lk-arena-room`).
+        return Limits.lkArenaRoom((((long) n) * ((long) ssStride())) * ((long) 6));
+    }
     public static int ssBuild(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells styles, Port.Cells values) {
         Port.Bytes source = Port.newBytes();
         Port.Cells rules = Port.newCells();
@@ -882,13 +890,9 @@ final class Svgstyle {
         Port.Cells sels = Port.newCells();
         Port.Cells toks = Port.newCells();
         int el = 0;
-        int i = 0;
         Port.cellsDrop(styles, 0);
         Port.cellsDrop(values, 0);
-        while (i < ((Dom.nodeCount(nodes) * ssStride()) * 6)) {
-            Port.cellsPush(styles, 0);
-            i += 1;
-        }
+        Port.cellsFill(styles, ssTableCells(Dom.nodeCount(nodes)), 0);
         while (el < Dom.nodeCount(nodes)) {
             if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) {
                 if (Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snStyle()) == 1) {

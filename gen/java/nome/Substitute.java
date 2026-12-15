@@ -1303,7 +1303,7 @@ final class Substitute {
                 return 0;
             }
         }
-        if (suDenseEnd(rows) == ((Dom.nodeCount(nodes) * Usedtext.utSlotCount()) * Usedtext.utStride())) {
+        if (((long) suDenseEnd(rows)) == ((((long) Dom.nodeCount(nodes)) * ((long) Usedtext.utSlotCount())) * ((long) Usedtext.utStride()))) {
             return 1;
         }
         return 0;

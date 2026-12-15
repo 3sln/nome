@@ -143,8 +143,19 @@ func LkPixelCeiling() int32 {
 	return 134217728
 }
 
+func LkArenaCeiling() int32 {
+	return 2147483591
+}
+
+func LkArenaRoom(cells int64) int32 {
+	if cells > int64(LkArenaCeiling()) {
+		port.ArenaRefused(cells)
+	}
+	return int32(cells)
+}
+
 func LkNodeCeiling() int32 {
-	return 4294967
+	return 31122950
 }
 
 func LkEffective(kind int32, value int32) int32 {

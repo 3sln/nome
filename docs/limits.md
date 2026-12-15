@@ -70,9 +70,18 @@ text reports the rate the pass reached, rounded up, so the named result is
 identical in every host. A refused document that is legitimate renders with a
 larger `work`; `stage-ms` remains the clock backstop at stage boundaries.
 
-`nodes` defaults to 100,000,000 (a 50,000-page single-table report is about
-46 million), but no arena may outgrow what a 32-bit index reaches: the widest
-arena a node owns (the dense computed-text table, 500 cells a node) caps the
-effective `nodes` bound at 4,294,967 until that table is shared (ST4).
+`nodes` defaults to 100,000,000, but no arena may outgrow what a 32-bit index
+reaches. One arena holds at most 2,147,483,591 cells (C#'s largest array, the
+smallest of the four hosts'); an arena that would grow past it is refused by
+name (`arena-ceiling`, kind refused), never wrapped. The widest arena a node
+or box owns a row of is the layout model's, 69 cells a box, which caps the
+effective `nodes` bound at 31,122,950. Arenas whose size a node count does
+not bound reach the arena ceiling first and are refused there: the owner's
+single-table report (about 27.5 nodes and 2,304 cells of its widest arena a
+row) at about 932,000 rows, about 52,000 A4 pages; a document whose footnote
+area is laid out as a flow of its own at about 4.29 million nodes (that layout
+copies the computed-text table, 500 cells a node); one whose CSS `mask` or
+`filter` names SVG at about 5.19 million (its SVG cascade is 414 cells a
+node).
 
-Effective safety ceilings are 256 for tree depth, 134,217,728 pixels for one image and 4,294,967 nodes. Larger configured values are clamped by kin; refusal text reports the effective bound.
+Effective safety ceilings are 256 for tree depth, 134,217,728 pixels for one image, 31,122,950 nodes and 2,147,483,591 cells in one arena. Larger configured values are clamped by kin; refusal text reports the effective bound.

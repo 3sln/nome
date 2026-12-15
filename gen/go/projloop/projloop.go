@@ -2386,17 +2386,12 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			pp += 1
 		}
 	}
-	tables = tablelayout.TlPrepare(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, root, vw, vh, facts, model)
 	// AND THE SAME TO THE NAMED-PAGE FLOW'S RAW COPY (P8.9 CD43), taken
 	// before it: `fg-rewidth` restores each page's margins and edges
 	// from it, so a table's margins left its wrapper and a collapsed
-	// cell's borders were whole again on every page.
-	if (flow == 1) && (tables > 0) {
-		tablelayout.TlRawParts(model, boxes, rawdense)
-	}
-	if tables > 0 {
-		tablelayout.TlDropEdges(boxes, model)
-	}
+	// cell's borders were whole again on every page. `tl-prepare` does
+	// both, its edge records an arena of their own (D1691).
+	tables = tablelayout.TlPrepare(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, root, vw, vh, facts, model, rawdense)
 	if flow == 1 {
 		flowpage.FgRawPacked(rawdense, boxtree.BxCount(boxes), praw)
 	}

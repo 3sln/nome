@@ -1382,7 +1382,7 @@ func suDenseComplete(rows *port.Cells, nodes *port.Cells) int32 {
 			return 0
 		}
 	}
-	if suDenseEnd(rows) == ((dom.NodeCount(nodes) * usedtext.UtSlotCount()) * usedtext.UtStride()) {
+	if int64(suDenseEnd(rows)) == ((int64(dom.NodeCount(nodes)) * int64(usedtext.UtSlotCount())) * int64(usedtext.UtStride())) {
 		return 1
 	}
 	return 0

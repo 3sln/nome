@@ -39,7 +39,7 @@ pub(crate) fn tl_border(mut model: &mut crate::port::Cells, b: i32, side: i32, w
     tl_set(model, b, border, w);
     return w;
 }
-pub(crate) fn tl_cell_borders_scan(model: &mut crate::port::Cells, grid: i32, b: i32, side: i32) -> i32 {
+pub(crate) fn tl_cell_borders_scan(model: &mut crate::port::Cells, edges: &mut crate::port::Cells, grid: i32, b: i32, side: i32) -> i32 {
     let start: i32 = td_at(model, grid, td_edges());
     let end: i32 = start + td_at(model, grid, td_nedges());
     let r: i32 = td_at(model, b, td_row());
@@ -51,9 +51,9 @@ pub(crate) fn tl_cell_borders_scan(model: &mut crate::port::Cells, grid: i32, b:
     let mut at: i32 = start;
     let mut w: i32 = 0;
     while at < end {
-        let axis: i32 = crate::port::cells_at(model, at);
-        let er: i32 = crate::port::cells_at(model, at + 1);
-        let ec: i32 = crate::port::cells_at(model, at + 2);
+        let axis: i32 = crate::port::cells_at(edges, at);
+        let er: i32 = crate::port::cells_at(edges, at + 1);
+        let ec: i32 = crate::port::cells_at(edges, at + 2);
         let mut take: i32 = 0;
         if (axis == 0) && ((ec >= c) && (ec < ce)) {
             if ((side == 0) && (er == r)) || ((side == 2) && (er == re)) {
@@ -73,7 +73,7 @@ pub(crate) fn tl_cell_borders_scan(model: &mut crate::port::Cells, grid: i32, b:
             }
         }
         if take == 1 {
-            let ew: i32 = crate::port::cells_at(model, at + 3);
+            let ew: i32 = crate::port::cells_at(edges, at + 3);
             if ew > w {
                 w = ew;
             }
@@ -85,7 +85,7 @@ pub(crate) fn tl_cell_borders_scan(model: &mut crate::port::Cells, grid: i32, b:
     }
     return bc_half_start(w);
 }
-pub(crate) fn tl_edge_max(model: &mut crate::port::Cells, start: i32, nr: i32, nc: i32, axis: i32, r0: i32, r1: i32, c0: i32, c1: i32, w: i32) -> i32 {
+pub(crate) fn tl_edge_max(edges: &mut crate::port::Cells, start: i32, nr: i32, nc: i32, axis: i32, r0: i32, r1: i32, c0: i32, c1: i32, w: i32) -> i32 {
     // The widest edge record of `axis` over rows [r0, r1) and columns
     // [c0, c1), clipped to the grid's dense record range (`te-key`).
     let mut rhi: i32 = nr;
@@ -106,7 +106,7 @@ pub(crate) fn tl_edge_max(model: &mut crate::port::Cells, start: i32, nr: i32, n
             c = 0;
         }
         while (c < c1) && (c < chi) {
-            let ew: i32 = crate::port::cells_at(model, (start + (7 * te_key(nr, nc, axis, r, c))) + 3);
+            let ew: i32 = crate::port::cells_at(edges, (start + (7 * te_key(nr, nc, axis, r, c))) + 3);
             if ew > best {
                 best = ew;
             }
@@ -116,7 +116,7 @@ pub(crate) fn tl_edge_max(model: &mut crate::port::Cells, start: i32, nr: i32, n
     }
     return best;
 }
-pub(crate) fn tl_cell_borders(model: &mut crate::port::Cells, grid: i32, b: i32, side: i32) -> i32 {
+pub(crate) fn tl_cell_borders(model: &mut crate::port::Cells, edges: &mut crate::port::Cells, grid: i32, b: i32, side: i32) -> i32 {
     // D1611 (ST2): `te-build-objects` writes one record per grid edge in
     // `te-key` order, so a cell side reads its own edges directly instead
     // of scanning the whole grid's (O(cells x edges) per table: 29-55% of
@@ -126,7 +126,7 @@ pub(crate) fn tl_cell_borders(model: &mut crate::port::Cells, grid: i32, b: i32,
     let nr: i32 = td_at(model, grid, td_nrows());
     let nc: i32 = td_at(model, grid, td_ncols());
     if nedges != (7 * (((nr + 1) * nc) + (nr * (nc + 1)))) {
-        return tl_cell_borders_scan(model, grid, b, side);
+        return tl_cell_borders_scan(model, edges, grid, b, side);
     }
     let r: i32 = td_at(model, b, td_row());
     let c: i32 = td_at(model, b, td_col());
@@ -139,18 +139,18 @@ pub(crate) fn tl_cell_borders(model: &mut crate::port::Cells, grid: i32, b: i32,
         vr1 = 1;
     }
     if side == 0 {
-        w = tl_edge_max(model, start, nr, nc, 0, r, r + 1, c, ce, 0);
+        w = tl_edge_max(edges, start, nr, nc, 0, r, r + 1, c, ce, 0);
     }
     if side == 2 {
-        w = tl_edge_max(model, start, nr, nc, 0, re, re + 1, c, ce, 0);
+        w = tl_edge_max(edges, start, nr, nc, 0, re, re + 1, c, ce, 0);
     }
     if side == 3 {
         let cl: i32 = td_line(model, grid, c);
-        w = tl_edge_max(model, start, nr, nc, 1, r, vr1, cl, cl + 1, 0);
+        w = tl_edge_max(edges, start, nr, nc, 1, r, vr1, cl, cl + 1, 0);
     }
     if side == 1 {
         let cel: i32 = td_line(model, grid, ce);
-        w = tl_edge_max(model, start, nr, nc, 1, r, vr1, cel, cel + 1, 0);
+        w = tl_edge_max(edges, start, nr, nc, 1, r, vr1, cel, cel + 1, 0);
     }
     if (side == 0) || (side == 3) {
         return bc_half_end(w);
@@ -203,7 +203,7 @@ pub(crate) fn tl_part(mut target: &mut crate::port::Cells, b: i32, kind: i32, wr
     }
     return 0;
 }
-pub(crate) fn tl_part_ws(source: &mut crate::port::Cells, boxes: &mut crate::port::Cells, b: i32, mut ws: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tl_part_ws(source: &mut crate::port::Cells, edges: &mut crate::port::Cells, boxes: &mut crate::port::Cells, b: i32, mut ws: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(ws, 0);
     let grid: i32 = td_at(source, b, td_grid());
     let kind: i32 = bx_at(boxes, b, bf_inner());
@@ -218,7 +218,7 @@ pub(crate) fn tl_part_ws(source: &mut crate::port::Cells, boxes: &mut crate::por
     crate::port::cells_push(ws, collapse);
     while k < 4 {
         if (collapse == 1) && ((kind == it_table()) || (kind == it_table_cell())) {
-            crate::port::cells_push(ws, tl_cell_borders(source, grid, b, k));
+            crate::port::cells_push(ws, tl_cell_borders(source, edges, grid, b, k));
         } else {
             crate::port::cells_push(ws, 0);
         }
@@ -229,75 +229,21 @@ pub(crate) fn tl_part_ws(source: &mut crate::port::Cells, boxes: &mut crate::por
 pub(crate) fn tl_part_from(mut target: &mut crate::port::Cells, b: i32, ws: &mut crate::port::Cells) -> i32 {
     return tl_part(target, b, crate::port::cells_at(ws, 0), crate::port::cells_at(ws, 1), crate::port::cells_at(ws, 2), crate::port::cells_at(ws, 3), crate::port::cells_at(ws, 4), crate::port::cells_at(ws, 5), crate::port::cells_at(ws, 6));
 }
-pub fn tl_raw_parts(model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut raw: &mut crate::port::Cells) -> i32 {
-    let mut b: i32 = 0;
-    let ws: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    while b < bx_count(boxes) {
-        if td_base(model, b) >= 0 {
-            tl_part_ws(model, boxes, b, ws);
-            tl_part_from(raw, b, ws);
-        }
-        b += 1;
-    }
-    return 0;
-}
-pub fn tl_drop_edges(boxes: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
-    // D1634 (B21 ST14 (b)): the collapsed-border edge records
-    // `te-build-objects` appended to the model are read only by
-    // `tl-cell-borders`, while `tl-prepare` and the named-page
-    // `tl-raw-parts` resolve each part's borders; paint builds its own per
-    // page (`tablepaint`, D1612) and `whole` again from the grid. Held in
-    // the model, they rode in every copy of it the rounds and emission
-    // make. They are its last cells, so the model is cut back to where
-    // the first starts, one cell kept past it so `td-base`'s bound (a
-    // record must end before the model does) answers every grid record
-    // as before, and each grid says it has none. Nothing is cut unless
-    // the records are exactly the model's tail. Answers the cells cut.
-    let n: i32 = bx_count(boxes);
-    let mlen: i32 = crate::port::cells_len(model);
-    let mut b: i32 = 0;
-    let mut mark: i32 = mlen;
-    let mut top: i32 = 0;
-    let mut total: i32 = 0;
-    while b < n {
-        if (bx_at(boxes, b, bf_inner()) == it_table()) && (td_base(model, b) >= 0) {
-            let ne: i32 = td_at(model, b, td_nedges());
-            let at: i32 = td_at(model, b, td_edges());
-            if ne > 0 {
-                if at < mark {
-                    mark = at;
-                }
-                if (at + ne) > top {
-                    top = at + ne;
-                }
-                total += ne;
-            }
-        }
-        b += 1;
-    }
-    if (total == 0) || ((top != mlen) || (total != (mlen - mark))) {
-        return 0;
-    }
-    b = 0;
-    while b < n {
-        if (bx_at(boxes, b, bf_inner()) == it_table()) && (td_base(model, b) >= 0) {
-            if td_at(model, b, td_nedges()) > 0 {
-                td_set(model, b, td_nedges(), 0);
-                td_set(model, b, td_edges(), 0);
-            }
-        }
-        b += 1;
-    }
-    crate::port::cells_drop(model, mark + 1);
-    crate::port::cells_set(model, mark, 0);
-    return total - 1;
-}
-pub fn tl_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+pub fn tl_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut raw: &mut crate::port::Cells) -> i32 {
+    // D1691: the collapsed-border edge records go to `edges`, an arena
+    // of their own, read here by `tl-cell-borders` and then dropped: in
+    // the model they made it the widest arena a long table has (D1634's
+    // `tl-drop-edges` cut them off its tail, but only after the peak).
+    // The model is left as that cut left it -- every grid naming no edges,
+    // one zero cell where they began -- and the named-page flow's raw
+    // copy `raw` (empty without one) takes the same parts here, the edges
+    // being gone after (`tl-raw-parts` did it after the prepare).
     let count: i32 = tg_build(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
     let n: i32 = bx_count(boxes);
     let members: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let objects: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ws: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let edges: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     if count == 0 {
         return 0;
@@ -312,7 +258,7 @@ pub fn tl_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
                 }
                 te_object_list(members, b, objects);
                 let tmode: i32 = te_mode(boxes, objects, t, rows, b);
-                te_build_objects(boxes, objects, t, rows, lens, b, ltr, tmode, model);
+                te_build_into(boxes, objects, t, rows, lens, b, ltr, tmode, model, edges);
             }
         }
         b += 1;
@@ -323,10 +269,26 @@ pub fn tl_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
             if bx_at(boxes, b, bf_inner()) != it_table() {
                 af_set(facts, b, af_bfc(), 1);
             }
-            tl_part_ws(model, boxes, b, ws);
+            tl_part_ws(model, edges, boxes, b, ws);
             tl_part_from(model, b, ws);
+            if crate::port::cells_len(raw) > 0 {
+                tl_part_from(raw, b, ws);
+            }
         }
         b += 1;
+    }
+    if crate::port::cells_len(edges) > 0 {
+        b = 0;
+        while b < n {
+            if (bx_at(boxes, b, bf_inner()) == it_table()) && (td_base(model, b) >= 0) {
+                if td_at(model, b, td_nedges()) > 0 {
+                    td_set(model, b, td_nedges(), 0);
+                    td_set(model, b, td_edges(), 0);
+                }
+            }
+            b += 1;
+        }
+        crate::port::cells_push(model, 0);
     }
     return count;
 }

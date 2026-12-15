@@ -210,7 +210,7 @@ final class Svgasset {
         saCopy(asset, (12 + n) + a, t, text);
         saCopy(asset, ((12 + n) + a) + t, s, styles);
         saCopy(asset, (((12 + n) + a) + t) + s, v, values);
-        if (Port.cellsLen(styles) != ((Dom.nodeCount(nodes) * Svgstyle.ssStride()) * 6)) {
+        if (((long) Port.cellsLen(styles)) != ((((long) Dom.nodeCount(nodes)) * ((long) Svgstyle.ssStride())) * ((long) 6))) {
             return -1;
         }
         return Port.cellsAt(asset, 6);

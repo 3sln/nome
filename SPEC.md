@@ -6157,7 +6157,14 @@ the highest rate measured over the inventory and the stress tables; a
 super-linear layout (a table measuring every row on every page) is refused
 within about twenty pages. `nodes` defaults to 100,000,000 and is clamped by
 kin to `lk-node-ceiling`, the node count whose widest per-node arena (the
-dense computed-text table, 500 cells) a 32-bit index still reaches.
+layout model's row, 69 cells a box, since D1616 shared the computed-text
+table per style class; D1691) still fits one arena. No arena holds more than
+`lk-arena-ceiling` cells (2,147,483,591, the smallest largest array of the
+four hosts): each host's port refuses an arena that would grow past it, by
+name (`arena-ceiling`), and kin sizes it computes from a count and a stride
+in 64 bits (`lk-arena-room`), so an arena a node count does not bound (the
+cascade's rows, a table's records, a footnote flow's or an SVG mask's dense
+copy) is refused, never wrapped.
 
 Hosts measure monotonic elapsed nanoseconds at completed stage boundaries; kin
 checks `stage-ms` and reports the crossed threshold (`limit + 1`) so refusal

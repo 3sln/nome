@@ -47,8 +47,8 @@ func tlBorder(model *port.Cells, b int32, side int32, w int32) int32 {
 	return w
 }
 
-func tlCellBordersScan(model *port.Cells, grid int32, b int32, side int32) int32 {
-	modelV := model.V
+func tlCellBordersScan(model *port.Cells, edges *port.Cells, grid int32, b int32, side int32) int32 {
+	edgesV := edges.V
 	var start int32 = tabledata.TdAt(model, grid, tabledata.TdEdges())
 	var end int32 = start + tabledata.TdAt(model, grid, tabledata.TdNedges())
 	var r int32 = tabledata.TdAt(model, b, tabledata.TdRow())
@@ -60,9 +60,9 @@ func tlCellBordersScan(model *port.Cells, grid int32, b int32, side int32) int32
 	var at int32 = start
 	var w int32 = 0
 	for at < end {
-		var axis int32 = modelV[at]
-		var er int32 = modelV[at+1]
-		var ec int32 = modelV[at+2]
+		var axis int32 = edgesV[at]
+		var er int32 = edgesV[at+1]
+		var ec int32 = edgesV[at+2]
 		var take int32 = 0
 		if (axis == 0) && ((ec >= c) && (ec < ce)) {
 			if ((side == 0) && (er == r)) || ((side == 2) && (er == re)) {
@@ -82,7 +82,7 @@ func tlCellBordersScan(model *port.Cells, grid int32, b int32, side int32) int32
 			}
 		}
 		if take == 1 {
-			var ew int32 = modelV[at+3]
+			var ew int32 = edgesV[at+3]
 			if ew > w {
 				w = ew
 			}
@@ -95,8 +95,8 @@ func tlCellBordersScan(model *port.Cells, grid int32, b int32, side int32) int32
 	return tableborder.BcHalfStart(w)
 }
 
-func tlEdgeMax(model *port.Cells, start int32, nr int32, nc int32, axis int32, r0 int32, r1 int32, c0 int32, c1 int32, w int32) int32 {
-	modelV := model.V
+func tlEdgeMax(edges *port.Cells, start int32, nr int32, nc int32, axis int32, r0 int32, r1 int32, c0 int32, c1 int32, w int32) int32 {
+	edgesV := edges.V
 	// The widest edge record of `axis` over rows [r0, r1) and columns
 	// [c0, c1), clipped to the grid's dense record range (`te-key`).
 	var rhi int32 = nr
@@ -117,7 +117,7 @@ func tlEdgeMax(model *port.Cells, start int32, nr int32, nc int32, axis int32, r
 			c = 0
 		}
 		for (c < c1) && (c < chi) {
-			var ew int32 = modelV[(start+(7*tableedges.TeKey(nr, nc, axis, r, c)))+3]
+			var ew int32 = edgesV[(start+(7*tableedges.TeKey(nr, nc, axis, r, c)))+3]
 			if ew > best {
 				best = ew
 			}
@@ -128,7 +128,7 @@ func tlEdgeMax(model *port.Cells, start int32, nr int32, nc int32, axis int32, r
 	return best
 }
 
-func tlCellBorders(model *port.Cells, grid int32, b int32, side int32) int32 {
+func tlCellBorders(model *port.Cells, edges *port.Cells, grid int32, b int32, side int32) int32 {
 	// D1611 (ST2): `te-build-objects` writes one record per grid edge in
 	// `te-key` order, so a cell side reads its own edges directly instead
 	// of scanning the whole grid's (O(cells x edges) per table: 29-55% of
@@ -138,7 +138,7 @@ func tlCellBorders(model *port.Cells, grid int32, b int32, side int32) int32 {
 	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
 	var nc int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
 	if nedges != (7 * (((nr + 1) * nc) + (nr * (nc + 1)))) {
-		return tlCellBordersScan(model, grid, b, side)
+		return tlCellBordersScan(model, edges, grid, b, side)
 	}
 	var r int32 = tabledata.TdAt(model, b, tabledata.TdRow())
 	var c int32 = tabledata.TdAt(model, b, tabledata.TdCol())
@@ -151,18 +151,18 @@ func tlCellBorders(model *port.Cells, grid int32, b int32, side int32) int32 {
 		vr1 = 1
 	}
 	if side == 0 {
-		w = tlEdgeMax(model, start, nr, nc, 0, r, r+1, c, ce, 0)
+		w = tlEdgeMax(edges, start, nr, nc, 0, r, r+1, c, ce, 0)
 	}
 	if side == 2 {
-		w = tlEdgeMax(model, start, nr, nc, 0, re, re+1, c, ce, 0)
+		w = tlEdgeMax(edges, start, nr, nc, 0, re, re+1, c, ce, 0)
 	}
 	if side == 3 {
 		var cl int32 = tabledata.TdLine(model, grid, c)
-		w = tlEdgeMax(model, start, nr, nc, 1, r, vr1, cl, cl+1, 0)
+		w = tlEdgeMax(edges, start, nr, nc, 1, r, vr1, cl, cl+1, 0)
 	}
 	if side == 1 {
 		var cel int32 = tabledata.TdLine(model, grid, ce)
-		w = tlEdgeMax(model, start, nr, nc, 1, r, vr1, cel, cel+1, 0)
+		w = tlEdgeMax(edges, start, nr, nc, 1, r, vr1, cel, cel+1, 0)
 	}
 	if (side == 0) || (side == 3) {
 		return tableborder.BcHalfEnd(w)
@@ -217,7 +217,7 @@ func tlPart(target *port.Cells, b int32, kind int32, wrap int32, collapse int32,
 	return 0
 }
 
-func tlPartWs(source *port.Cells, boxes *port.Cells, b int32, ws *port.Cells) int32 {
+func tlPartWs(source *port.Cells, edges *port.Cells, boxes *port.Cells, b int32, ws *port.Cells) int32 {
 	port.CellsDrop(ws, 0)
 	var grid int32 = tabledata.TdAt(source, b, tabledata.TdGrid())
 	var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
@@ -232,7 +232,7 @@ func tlPartWs(source *port.Cells, boxes *port.Cells, b int32, ws *port.Cells) in
 	port.CellsPush(ws, collapse)
 	for k < 4 {
 		if (collapse == 1) && ((kind == display.ItTable()) || (kind == display.ItTableCell())) {
-			port.CellsPush(ws, tlCellBorders(source, grid, b, k))
+			port.CellsPush(ws, tlCellBorders(source, edges, grid, b, k))
 		} else {
 			port.CellsPush(ws, 0)
 		}
@@ -246,77 +246,22 @@ func tlPartFrom(target *port.Cells, b int32, ws *port.Cells) int32 {
 	return tlPart(target, b, wsV[0], wsV[1], wsV[2], wsV[3], wsV[4], wsV[5], wsV[6])
 }
 
-func TlRawParts(model *port.Cells, boxes *port.Cells, raw *port.Cells) int32 {
-	var b int32 = 0
-	var ws *port.Cells = port.NewCells()
-	for b < boxtree.BxCount(boxes) {
-		if tabledata.TdBase(model, b) >= 0 {
-			tlPartWs(model, boxes, b, ws)
-			tlPartFrom(raw, b, ws)
-		}
-		b += 1
-	}
-	return 0
-}
-
-func TlDropEdges(boxes *port.Cells, model *port.Cells) int32 {
-	// D1634 (B21 ST14 (b)): the collapsed-border edge records
-	// `te-build-objects` appended to the model are read only by
-	// `tl-cell-borders`, while `tl-prepare` and the named-page
-	// `tl-raw-parts` resolve each part's borders; paint builds its own per
-	// page (`tablepaint`, D1612) and `whole` again from the grid. Held in
-	// the model, they rode in every copy of it the rounds and emission
-	// make. They are its last cells, so the model is cut back to where
-	// the first starts, one cell kept past it so `td-base`'s bound (a
-	// record must end before the model does) answers every grid record
-	// as before, and each grid says it has none. Nothing is cut unless
-	// the records are exactly the model's tail. Answers the cells cut.
-	var n int32 = boxtree.BxCount(boxes)
-	var mlen int32 = port.CellsLen(model)
-	var b int32 = 0
-	var mark int32 = mlen
-	var top int32 = 0
-	var total int32 = 0
-	for b < n {
-		if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable()) && (tabledata.TdBase(model, b) >= 0) {
-			var ne int32 = tabledata.TdAt(model, b, tabledata.TdNedges())
-			var at int32 = tabledata.TdAt(model, b, tabledata.TdEdges())
-			if ne > 0 {
-				if at < mark {
-					mark = at
-				}
-				if (at + ne) > top {
-					top = at + ne
-				}
-				total += ne
-			}
-		}
-		b += 1
-	}
-	if (total == 0) || ((top != mlen) || (total != (mlen - mark))) {
-		return 0
-	}
-	b = 0
-	for b < n {
-		if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable()) && (tabledata.TdBase(model, b) >= 0) {
-			if tabledata.TdAt(model, b, tabledata.TdNedges()) > 0 {
-				tabledata.TdSet(model, b, tabledata.TdNedges(), 0)
-				tabledata.TdSet(model, b, tabledata.TdEdges(), 0)
-			}
-		}
-		b += 1
-	}
-	port.CellsDrop(model, mark+1)
-	port.CellsSet(model, mark, 0)
-	return total - 1
-}
-
-func TlPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, vw int32, vh int32, facts *port.Cells, model *port.Cells) int32 {
+func TlPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, vw int32, vh int32, facts *port.Cells, model *port.Cells, raw *port.Cells) int32 {
+	rawV := raw.V
+	// D1691: the collapsed-border edge records go to `edges`, an arena
+	// of their own, read here by `tl-cell-borders` and then dropped: in
+	// the model they made it the widest arena a long table has (D1634's
+	// `tl-drop-edges` cut them off its tail, but only after the peak).
+	// The model is left as that cut left it -- every grid naming no edges,
+	// one zero cell where they began -- and the named-page flow's raw
+	// copy `raw` (empty without one) takes the same parts here, the edges
+	// being gone after (`tl-raw-parts` did it after the prepare).
 	var count int32 = tablegrid.TgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model)
 	var n int32 = boxtree.BxCount(boxes)
 	var members *port.Cells = port.NewCells()
 	var objects *port.Cells = port.NewCells()
 	var ws *port.Cells = port.NewCells()
+	var edges *port.Cells = port.NewCells()
 	var b int32 = 0
 	if count == 0 {
 		return 0
@@ -331,7 +276,7 @@ func TlPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 				}
 				tableedges.TeObjectList(members, b, objects)
 				var tmode int32 = tableedges.TeMode(boxes, objects, t, rows, b)
-				tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, tmode, model)
+				tableedges.TeBuildInto(boxes, objects, t, rows, lens, b, ltr, tmode, model, edges)
 			}
 		}
 		b += 1
@@ -342,10 +287,26 @@ func TlPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 			if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItTable() {
 				adjoin.AfSet(facts, b, adjoin.AfBfc(), 1)
 			}
-			tlPartWs(model, boxes, b, ws)
+			tlPartWs(model, edges, boxes, b, ws)
 			tlPartFrom(model, b, ws)
+			if int32(len(rawV)) > 0 {
+				tlPartFrom(raw, b, ws)
+			}
 		}
 		b += 1
+	}
+	if port.CellsLen(edges) > 0 {
+		b = 0
+		for b < n {
+			if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable()) && (tabledata.TdBase(model, b) >= 0) {
+				if tabledata.TdAt(model, b, tabledata.TdNedges()) > 0 {
+					tabledata.TdSet(model, b, tabledata.TdNedges(), 0)
+					tabledata.TdSet(model, b, tabledata.TdEdges(), 0)
+				}
+			}
+			b += 1
+		}
+		port.CellsPush(model, 0)
 	}
 	return count
 }

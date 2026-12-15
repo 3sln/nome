@@ -10,7 +10,8 @@
             [nome.propname :refer [property-row]]
             [nome.svgtextstyle :refer [sx-prop sx-default sx-decode]]
             [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-drop bytes-len bytes-blob]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-len blob-u8]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill blob-len blob-u8]]
+            [nome.limits :refer [lk-arena-room]]
             [nome.dom :refer [node-at node-put node-count attr-at nf-start nf-span nf-kind nk-element nf-first nf-last nf-next nf-parent nf-prev nf-ns nf-attrs af-name af-name-span af-value af-value-span af-next af-ns]]
             [nome.cmyk :refer [cy-of-cells]]
             [nome.svgdata :refer [sn-baseline-shift sn-sub sn-super sn-baseline sn-flood-color sn-flood-opacity sn-lighting-color sn-color-interpolation-filters sn-paint-order sn-vector-effect sn-transform-origin sn-markers sn-normal sn-non-scaling-stroke sn-filter sn-image-rendering sn-mix-blend-mode sn-isolation sd-row sd-byte sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-white-space sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity sn-fill-opacity sn-stroke-opacity sn-opacity sn-clip-reference sn-clip-rule sn-marker sn-marker-start sn-marker-mid sn-marker-end sn-context-fill sn-context-stroke sn-mask sn-mask-image sn-mask-type sn-mask-mode sn-alpha sn-luminance sn-match-source sn-color-interpolation sn-s-rgb sn-linear-rgb]]
@@ -345,11 +346,18 @@
   (let [^:mut ^I32 i 0] (while (< i (syn-text-len 0)) (do (bytes-push source (syn-byte-at 0 i)) (set i (+ i 1))))))
  (sh-expand rules decls (new-cells) toks (bytes-blob source) (new-cells) (new-cells) (new-cells)
             (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)) (return 0))
+(defn ^:pub ^I32 ss-table-cells [^I32 n]
+  (comment "D1691: the cells of `n` nodes' candidate rows, `ss-stride` six-cell")
+  (comment "candidates a node, computed in 64 bits: a CSS mask or filter that")
+  (comment "names SVG builds this over the WHOLE document (414 cells a node),")
+  (comment "which an i32 product wrapped past 5,187,158 nodes. Past the arena")
+  (comment "ceiling it is refused by name (`lk-arena-room`).")
+  (return (lk-arena-room (* (* (i64 n) (i64 (ss-stride))) (i64 6)))))
 (defn ^:pub ^I32 ss-build [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^:mut ^Cells styles ^:mut ^Cells values]
   (let [^Bytes source (new-bytes) ^Cells rules (new-cells) ^Cells decls (new-cells) ^Cells sels (new-cells) ^Cells toks (new-cells)
-        ^:mut ^I32 el 0 ^:mut ^I32 i 0]
+        ^:mut ^I32 el 0]
     (cells-drop styles 0) (cells-drop values 0)
-    (while (< i (* (* (node-count nodes) (ss-stride)) 6)) (do (cells-push styles 0) (set i (+ i 1))))
+    (cells-fill styles (ss-table-cells (node-count nodes)) 0)
     (while (< el (node-count nodes))
       (do (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
             (do (if (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-style)) 1)

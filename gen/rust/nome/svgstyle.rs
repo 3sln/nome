@@ -7,6 +7,7 @@ use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::imagerender::*;
+use crate::nome::limits::*;
 use crate::nome::paintcolor::*;
 use crate::nome::propname::*;
 use crate::nome::selectors::*;
@@ -888,6 +889,14 @@ pub(crate) fn ss_expand(mut source: &mut Vec<u8>, mut rules: &mut crate::port::C
     sh_expand(rules, decls, &mut crate::port::Cells::new(), toks, &(source)[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     return 0;
 }
+pub fn ss_table_cells(n: i32) -> i32 {
+    // D1691: the cells of `n` nodes' candidate rows, `ss-stride` six-cell
+    // candidates a node, computed in 64 bits: a CSS mask or filter that
+    // names SVG builds this over the WHOLE document (414 cells a node),
+    // which an i32 product wrapped past 5,187,158 nodes. Past the arena
+    // ceiling it is refused by name (`lk-arena-room`).
+    return lk_arena_room(((n as i64) * (ss_stride() as i64)) * (6 as i64));
+}
 pub fn ss_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells) -> i32 {
     let source: &mut Vec<u8> = &mut Vec::<u8>::new();
     let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -895,13 +904,9 @@ pub fn ss_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
     let sels: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut el: i32 = 0;
-    let mut i: i32 = 0;
     crate::port::cells_drop(styles, 0);
     crate::port::cells_drop(values, 0);
-    while i < ((node_count(nodes) * ss_stride()) * 6) {
-        crate::port::cells_push(styles, 0);
-        i += 1;
-    }
+    crate::port::cells_fill(styles, ss_table_cells(node_count(nodes)), 0);
     while el < node_count(nodes) {
         if (node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2) {
             if sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_style()) == 1 {

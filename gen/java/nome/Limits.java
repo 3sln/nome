@@ -117,8 +117,17 @@ final class Limits {
     public static int lkPixelCeiling() {
         return 134217728;
     }
+    public static int lkArenaCeiling() {
+        return 2147483591;
+    }
+    public static int lkArenaRoom(long cells) {
+        if (cells > ((long) lkArenaCeiling())) {
+            Port.arenaRefused(cells);
+        }
+        return (int) cells;
+    }
     public static int lkNodeCeiling() {
-        return 4294967;
+        return 31122950;
     }
     public static int lkEffective(int kind, int value) {
         if ((kind == lkTreeDepth()) && (value > lkTreeCeiling())) {

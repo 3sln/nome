@@ -2254,17 +2254,12 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             pp += 1;
         }
     }
-    tables = tl_prepare(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, root, vw, vh, facts, model);
     // AND THE SAME TO THE NAMED-PAGE FLOW'S RAW COPY (P8.9 CD43), taken
     // before it: `fg-rewidth` restores each page's margins and edges
     // from it, so a table's margins left its wrapper and a collapsed
-    // cell's borders were whole again on every page.
-    if (flow == 1) && (tables > 0) {
-        tl_raw_parts(model, boxes, rawdense);
-    }
-    if tables > 0 {
-        tl_drop_edges(boxes, model);
-    }
+    // cell's borders were whole again on every page. `tl-prepare` does
+    // both, its edge records an arena of their own (D1691).
+    tables = tl_prepare(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, root, vw, vh, facts, model, rawdense);
     if flow == 1 {
         fg_raw_packed(rawdense, bx_count(boxes), praw);
     }

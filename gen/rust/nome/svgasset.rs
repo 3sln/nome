@@ -214,7 +214,7 @@ pub fn sa_unpack(asset: &mut crate::port::Cells, mut nodes: &mut crate::port::Ce
     sa_copy(asset, (12 + n) + a, t, text);
     sa_copy(asset, ((12 + n) + a) + t, s, styles);
     sa_copy(asset, (((12 + n) + a) + t) + s, v, values);
-    if crate::port::cells_len(styles) != ((node_count(nodes) * ss_stride()) * 6) {
+    if (crate::port::cells_len(styles) as i64) != (((node_count(nodes) as i64) * (ss_stride() as i64)) * (6 as i64)) {
         return -1;
     }
     return crate::port::cells_at(asset, 6);

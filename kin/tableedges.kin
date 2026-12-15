@@ -2,7 +2,7 @@
 ;; pass can use the very same winner's colour as the layout pass's width.
 (ns nome.tableedges
  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
-           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-append]]
            [nome.boxtree :refer [bx-count bx-at bf-inner bf-el bx-rank bx-ranked]]
            [nome.display :refer [it-table it-table-cell it-table-row
                                  it-table-column it-table-column-group]]
@@ -261,10 +261,12 @@
               (set k (+ k 1)))))
       (return (te-edge-run boxes run 0 (cells-len run) t rows lens model grid axis r a c
                            ltr mode out)))))
-(defn ^:pub ^I32 te-build-objects [^Cells boxes ^Cells objects ^Blob t ^Cells rows ^Cells lens
-                            ^I32 grid ^I32 ltr ^I32 mode ^:mut ^Cells model]
+(defn ^I32 te-edge-records [^Cells boxes ^Cells objects ^Blob t ^Cells rows ^Cells lens
+                            ^I32 grid ^I32 ltr ^I32 mode ^Cells model ^:mut ^Cells all]
+  (comment "Grid `grid`'s edge records, seven cells an edge in `te-key` order,")
+  (comment "onto `all`; reads `model` and writes nothing in it.")
   (let [^I32 nr (td-at model grid (td-nrows)) ^I32 nc (td-at model grid (td-ncols))
-        ^Cells edge (new-cells) ^Cells all (new-cells) ^Cells ix (new-cells)
+        ^Cells edge (new-cells) ^Cells ix (new-cells)
         ^Cells run (new-cells) ^:mut ^I32 axis 0]
     (te-index boxes objects model grid ix)
     (while (< axis 2)
@@ -283,10 +285,30 @@
                           (set c (+ c 1)))))
                   (set r (+ r 1)))))
           (set axis (+ axis 1))))
+    (return (cells-len all))))
+
+(defn ^:pub ^I32 te-build-objects [^Cells boxes ^Cells objects ^Blob t ^Cells rows ^Cells lens
+                            ^I32 grid ^I32 ltr ^I32 mode ^:mut ^Cells model]
+  (comment "The edge records appended to `model` itself, the grid naming")
+  (comment "where: paint's per-page and whole-grid models.")
+  (let [^Cells all (new-cells)]
+    (te-edge-records boxes objects t rows lens grid ltr mode model all)
     (let [^I32 edgebase (cells-len model)] (td-set model grid (td-edges) edgebase))
     (td-set model grid (td-nedges) (cells-len all))
-    (let [^:mut ^I32 copy-index 0]
-      (while (< copy-index (cells-len all)) (do (cells-push model (cells-at all copy-index)) (set copy-index (+ copy-index 1)))))
+    (cells-append model all 0 (cells-len all))
+    (return (cells-len all))))
+
+(defn ^:pub ^I32 te-build-into [^Cells boxes ^Cells objects ^Blob t ^Cells rows ^Cells lens
+                                ^I32 grid ^I32 ltr ^I32 mode ^:mut ^Cells model ^:mut ^Cells edges]
+  (comment "D1691: the edge records appended to `edges`, an arena of their own,")
+  (comment "the grid in `model` naming where in it -- so the layout model, the")
+  (comment "widest arena a long table has, never holds them (a single table's")
+  (comment "edges are 189 cells a row of its ~2,440 at the peak).")
+  (let [^Cells all (new-cells) ^I32 edgebase (cells-len edges)]
+    (te-edge-records boxes objects t rows lens grid ltr mode model all)
+    (td-set model grid (td-edges) edgebase)
+    (td-set model grid (td-nedges) (cells-len all))
+    (cells-append edges all 0 (cells-len all))
     (return (cells-len all))))
 
 (defn ^:pub ^I32 te-build [^Cells boxes ^Blob t ^Cells rows ^Cells lens

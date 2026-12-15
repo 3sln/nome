@@ -1,0 +1,39 @@
+# D1691: the largest length (cells) of each Cells arena over one render of `financial.py --rows N` (single table), instrumented Go driver
+# (port.go CellsPush/Fill/Append record each arena's length at every 1/32 growth, keyed by arena, with the kin functions that grew it).
+# build	rows	cells	cells_per_row	grown_by
+main	20000	48749172	2437.5	blocklayout.BmPushBounded,tabledata.TdNew,tableedges.TeBuildObjects
+main	20000	46079913	2304.0	flowpage.fgCopy
+main	20000	46079913	2304.0	flowpage.fgCopy
+main	20000	46079913	2304.0	flowpage.fgCopy
+main	20000	46079913	2304.0	flowpage.fgCopy
+main	20000	46079913	2304.0	flowpage.fgCopy
+main	20000	46079912	2304.0	tablepaint.TpPageBegin
+main	20000	45839439	2292.0	blocklayout.BmPushBounded,tabledata.TdNew
+main	20000	38499033	1925.0	flowpage.fgCopy
+main	20000	38459427	1923.0	flowpage.FgRawDense
+main	20000	29795014	1489.8	computed.SvAdd
+main	20000	21610833	1080.5	emitloop.EpCopy
+main	40000	98932407	2473.3	blocklayout.BmPushBounded,tabledata.TdNew,tableedges.TeBuildObjects
+main	40000	92154461	2303.9	flowpage.fgCopy
+main	40000	92154461	2303.9	flowpage.fgCopy
+main	40000	92154461	2303.9	flowpage.fgCopy
+main	40000	92154461	2303.9	flowpage.fgCopy
+main	40000	92154461	2303.9	flowpage.fgCopy
+main	40000	92154460	2303.9	tablepaint.TpPageBegin
+main	40000	90208336	2255.2	blocklayout.BmPushBounded,tabledata.TdNew
+main	40000	76993581	1924.8	flowpage.fgCopy
+main	40000	75686100	1892.2	flowpage.FgRawDense
+main	40000	60466532	1511.7	computed.SvAdd
+main	40000	26977544	674.4	paintfill.PfBoxRows,tablepaint.TpPaintInputs
+d1691	20000	46079913	2304.0	flowpage.fgCopy
+d1691	20000	46079913	2304.0	flowpage.fgCopy
+d1691	20000	46079913	2304.0	flowpage.fgCopy
+d1691	20000	46079913	2304.0	flowpage.fgCopy
+d1691	20000	46079913	2304.0	flowpage.fgCopy
+d1691	20000	46079912	2304.0	tablepaint.TpPageBegin
+d1691	20000	45839439	2292.0	blocklayout.BmPushBounded,tabledata.TdNew
+d1691	20000	45839439	2292.0	blocklayout.BmPushBounded,tabledata.TdNew
+d1691	20000	38499033	1925.0	flowpage.fgCopy
+d1691	20000	38459427	1923.0	flowpage.FgRawDense
+d1691	20000	29795014	1489.8	computed.SvAdd
+d1691	20000	21610833	1080.5	emitloop.EpCopy

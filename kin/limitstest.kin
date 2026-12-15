@@ -1,13 +1,15 @@
 (ns nome.limitstest
  (:require [nome.pngread :refer [pr-rowbytes-for pr-sample-at pr-put-sample]]
-  [nome.dom :refer [new-node node-put node-at append-child nk-document nk-doctype nk-pi nk-comment nk-text nf-first nf-shadow nf-parent]]
+  [nome.dom :refer [node-stride new-node node-put node-at append-child nk-document nk-doctype nk-pi nk-comment nk-text nf-first nf-shadow nf-parent]]
   [nome.lang :refer [I32 I64 Cells new-cells i32 i64]]
-  [nome.port :refer [cells-at cells-len cells-fill]]
+  [nome.port :refer [cells-at cells-len cells-fill cells-push]]
   [nome.test :refer [deftest assert-eq assert-throws assert-no-throw text-blob]]
   [nome.limits :refer [lk-count lk-default lk-find lk-pixels lk-pixels-total lk-fetches lk-tree-depth lk-import-depth lk-stage-ms lk-entities lk-pixel-area lk-budget-init lk-budget-value lk-budget-set lk-charge-pixels lk-budget-copy lk-effective lk-nodes
-                       lk-work lk-work-charge lk-work-base lk-work-page lk-node-ceiling]]
-  [nome.usedtext :refer [ut-slot-count ut-stride]]
-  [nome.usedlen :refer [ul-count ul-stride]]
+                       lk-work lk-work-charge lk-work-base lk-work-page lk-node-ceiling lk-arena-ceiling lk-arena-room]]
+  [nome.boxtree :refer [box-stride]]
+  [nome.blocklayout :refer [bm-stride]]
+  [nome.textpass :refer [tc-stride]]
+  [nome.svgstyle :refer [ss-table-cells]]
   [nome.resourcepolicy :refer [rr-charge]]
   [kin.lang :refer [let if quot * + > return defn]]))
 (deftest test-limits-catalog-is-complete-and-stable
@@ -67,16 +69,38 @@
  (assert-eq (lk-effective (lk-nodes) 100000000) (lk-node-ceiling) "a nodes grant past what an i32 arena indexes is clamped")
  (assert-eq (lk-effective (lk-nodes) (lk-node-ceiling)) (lk-node-ceiling) "the ceiling itself is honoured"))
 
-;; D1620: THE NODE CEILING IS THE WIDEST PER-NODE ARENA'S. Derived from the
-;; arenas' own strides, not restated: an arena that widens past it, or a
-;; ceiling raised past what the widest one indexes, fails here.
+;; D1620, D1691: THE NODE CEILING IS THE WIDEST PER-NODE ARENA'S. Derived
+;; from the strides of the arenas every document holds one row of a node or
+;; a box in -- the node arena, the box arena, the layout model, the text
+;; cache -- not restated: an arena that widens past it, or a ceiling raised
+;; past what the widest one indexes, fails here. (D1620's widest, the
+;; computed-text table, has been one block a style class since D1616.)
+(defn ^I32 lt-wider [^I32 a ^I32 b]
+ (if (> a b) (return a))
+ (return b))
 (defn ^I32 lt-widest-node-arena []
- (let [^I32 text (* (ut-slot-count) (ut-stride)) ^I32 lens (* (ul-count) (ul-stride))]
-  (if (> text lens) (return text))
-  (return lens)))
+ (return (lt-wider (lt-wider (node-stride) (box-stride)) (lt-wider (bm-stride) (tc-stride)))))
 (deftest test-the-node-ceiling-is-what-an-i32-arena-indexes
- (assert-eq (lk-node-ceiling) (quot 2147483647 (lt-widest-node-arena))
-            "the largest node count whose widest per-node arena an i32 indexes"))
+ (assert-eq (lk-node-ceiling) (quot (lk-arena-ceiling) (lt-widest-node-arena))
+            "the largest node count whose widest per-node arena one arena holds"))
+
+;; D1691: THE ARENA CEILING. A size kin computes in 64 bits is refused past
+;; it and answered up to it; a host's arena refuses to grow past it -- one
+;; cell, then the ceiling more, which no host may allocate.
+(deftest test-a-size-past-the-arena-ceiling-is-refused
+ (assert-eq (lk-arena-room (i64 (lk-arena-ceiling))) (lk-arena-ceiling) "the ceiling itself is room")
+ (assert-throws (lk-arena-room (+ (i64 (lk-arena-ceiling)) (i64 1))) "one cell past it is refused"))
+(deftest test-an-arena-never-grows-past-the-ceiling
+ (let [^Cells c (new-cells)]
+  (cells-push c 7)
+  (assert-throws (cells-fill c (lk-arena-ceiling) 0) "the host refuses the cell past the ceiling")
+  (assert-eq (cells-len c) 1 "and the arena is unchanged")))
+;; The document-wide SVG cascade (a CSS mask or filter naming SVG) is 414
+;; cells a node: 10,374,318 nodes are 356 cells modulo 2^32, which an i32
+;; product answered; in 64 bits it is past the ceiling and refused.
+(deftest test-the-svg-cascade-size-does-not-wrap
+ (assert-eq (ss-table-cells 1000) 414000 "1,000 nodes")
+ (assert-throws (ss-table-cells 10374318) "a node count whose i32 product wraps to 356"))
 
 ;; D1620: THE WORK BUDGET. A pass's gas is kept in two cells (thirty bits and
 ;; the rest) and refused once past the rate times the boxes plus the base.

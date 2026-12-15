@@ -10,6 +10,7 @@ import (
 	"nome/cssvalues"
 	"nome/dom"
 	"nome/imagerender"
+	"nome/limits"
 	"nome/paintcolor"
 	"nome/port"
 	"nome/propname"
@@ -915,6 +916,15 @@ func ssExpand(source *port.Bytes, rules *port.Cells, decls *port.Cells, toks *po
 	return 0
 }
 
+func SsTableCells(n int32) int32 {
+	// D1691: the cells of `n` nodes' candidate rows, `ss-stride` six-cell
+	// candidates a node, computed in 64 bits: a CSS mask or filter that
+	// names SVG builds this over the WHOLE document (414 cells a node),
+	// which an i32 product wrapped past 5,187,158 nodes. Past the arena
+	// ceiling it is refused by name (`lk-arena-room`).
+	return limits.LkArenaRoom((int64(n) * int64(SsStride())) * int64(6))
+}
+
 func SsBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, styles *port.Cells, values *port.Cells) int32 {
 	var source *port.Bytes = port.NewBytes()
 	var rules *port.Cells = port.NewCells()
@@ -922,13 +932,9 @@ func SsBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32,
 	var sels *port.Cells = port.NewCells()
 	var toks *port.Cells = port.NewCells()
 	var el int32 = 0
-	var i int32 = 0
 	port.CellsDrop(styles, 0)
 	port.CellsDrop(values, 0)
-	for i < ((dom.NodeCount(nodes) * SsStride()) * 6) {
-		port.CellsPush(styles, 0)
-		i += 1
-	}
+	port.CellsFill(styles, SsTableCells(dom.NodeCount(nodes)), 0)
 	for el < dom.NodeCount(nodes) {
 		if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2) {
 			if svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnStyle()) == 1 {

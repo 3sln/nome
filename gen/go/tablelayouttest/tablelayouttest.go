@@ -103,7 +103,7 @@ func TestProductionGridAssignsRowsAndSharesTheSpecifiedAutoTableWidth(t *testing
 	var model *port.Cells = port.NewCells()
 	var empty []byte = port.TextBlob("")
 	ttFixture(boxes, kids, facts, model)
-	port.AssertEq(t, tablelayout.TlPrepare(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), empty, port.NewCells(), port.NewCells(), port.NewCells(), 1024, 38400, 48640, facts, model), 1, "the repaired table has one production grid")
+	port.AssertEq(t, tablelayout.TlPrepare(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), empty, port.NewCells(), port.NewCells(), port.NewCells(), 1024, 38400, 48640, facts, model, port.NewCells()), 1, "the repaired table has one production grid")
 	port.AssertEq(t, tabledata.TdAt(model, 0, tabledata.TdNrows()), 2, "two rows")
 	port.AssertEq(t, tabledata.TdAt(model, 0, tabledata.TdNcols()), 2, "two columns")
 	port.AssertEq(t, tabledata.TdAt(model, 6, tabledata.TdRow()), 1, "last cell is in the second row")
@@ -125,7 +125,7 @@ func TestTableTracksResolveAgainInThePhysicalPageModel(t *testing.T) {
 	ttFixture(boxes, kids, facts, model)
 	port.CellsSet(model, blocklayout.BmInlineSize(), sizing.SzAuto())
 	blocklayout.BmSetPct(model, 0, 6400)
-	tablelayout.TlPrepare(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), port.TextBlob(""), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 38400, 48640, facts, model)
+	tablelayout.TlPrepare(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), port.TextBlob(""), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 38400, 48640, facts, model, port.NewCells())
 	flowpage.FgRaw(model, raw)
 	tablelayout.TlWidths(boxes, kids, facts, intr, 0, 19200, 0, model)
 	flowpage.FgLayoutModel(raw, model, boxes, kids, facts, intr, port.NewCells(), 0, 1, 19200, port.NewCells(), 0, 0, 12800, 6400, 0, actual)
@@ -143,7 +143,7 @@ func TestProductionRowsUseTheLargestSingleCellHeight(t *testing.T) {
 	var frags *port.Cells = port.NewCells()
 	var links *port.Cells = port.NewCells()
 	ttFixture(boxes, kids, facts, model)
-	tablelayout.TlPrepare(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), empty, port.NewCells(), port.NewCells(), port.NewCells(), 1024, 38400, 48640, facts, model)
+	tablelayout.TlPrepare(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), empty, port.NewCells(), port.NewCells(), port.NewCells(), 1024, 38400, 48640, facts, model, port.NewCells())
 	tablelayout.TlWidths(boxes, kids, facts, port.NewCells(), 0, 19200, 0, model)
 	tabledata.TdSet(model, 3, tabledata.TdAlign(), 4)
 	var f int32 = blocklayout.BlLayout(frags, links, port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, port.NewCells(), model, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, 19200, lu.LuNone(), -1, breaks.BkTypePage(), 0, 0)
@@ -159,7 +159,7 @@ func TestProductionRowsUseTheLargestSingleCellHeight(t *testing.T) {
 
 func ttWindowFixture(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, cells *port.Cells, rh *port.Cells) int32 {
 	ttFixture(boxes, kids, facts, model)
-	tablelayout.TlPrepare(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), port.TextBlob(""), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 38400, 48640, facts, model)
+	tablelayout.TlPrepare(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), port.TextBlob(""), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 38400, 48640, facts, model, port.NewCells())
 	port.CellsPush(cells, 3)
 	port.CellsPush(cells, 4)
 	port.CellsPush(cells, 5)
@@ -288,55 +288,6 @@ func TestCollapsedEdgeCandidatesComeOnlyFromTheirOwnGrid(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(objects, 5), 5, "original source order survives collection")
 }
 
-func ttEdgeTail(model *port.Cells, grid int32, n int32) int32 {
-	// `n` cells of edge records appended as `te-build-objects` does:
-	// the grid names where they start and how many.
-	tabledata.TdSet(model, grid, tabledata.TdEdges(), port.CellsLen(model))
-	tabledata.TdSet(model, grid, tabledata.TdNedges(), n)
-	var i int32 = 0
-	for i < n {
-		port.CellsPush(model, 100+i)
-		i += 1
-	}
-	return n
-}
-
-func TestTheEdgeRecordsAreCutFromTheModelOnceThePartsAreResolved(t *testing.T) {
-	// D1634: the collapsed-border edge records are the model's tail,
-	// read only while the parts' borders are resolved; cut, the model is
-	// where it was before them and one cell, every grid record reads as it
-	// did (`td-base` wants a record to end before the model), and the grid
-	// has none. Anything after them, and nothing is cut.
-	var boxes *port.Cells = port.NewCells()
-	var kids *port.Cells = port.NewCells()
-	var facts *port.Cells = port.NewCells()
-	var model *port.Cells = port.NewCells()
-	var cells *port.Cells = port.NewCells()
-	var rh *port.Cells = port.NewCells()
-	var before *port.Cells = port.NewCells()
-	var b int32 = 0
-	ttWindowFixture(boxes, kids, facts, model, cells, rh)
-	var mark int32 = port.CellsLen(model)
-	for b < 7 {
-		port.CellsPush(before, tabledata.TdBase(model, b))
-		b += 1
-	}
-	ttEdgeTail(model, 0, 21)
-	port.AssertEq(t, tablelayout.TlDropEdges(boxes, model), 20, "the 21 cells but the one kept")
-	port.AssertEq(t, port.CellsLen(model), mark+1, "the model is where it was before them, and a cell")
-	port.AssertEq(t, tabledata.TdAt(model, 0, tabledata.TdNedges()), 0, "the grid has no records now")
-	b = 0
-	for b < 7 {
-		port.AssertEq(t, tabledata.TdBase(model, b), port.CellsAt(before, b), "each record where it was")
-		b += 1
-	}
-	port.AssertEq(t, tabledata.TdAt(model, 6, tabledata.TdCol()), 1, "and reads as it did")
-	ttEdgeTail(model, 0, 14)
-	port.CellsPush(model, 7)
-	port.AssertEq(t, tablelayout.TlDropEdges(boxes, model), 0, "a cell after the records: nothing cut")
-	port.AssertEq(t, port.CellsLen(model), (mark+1)+15, "the model as it was")
-}
-
 func ttTallFixture(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, n int32) int32 {
 	ttBox(boxes, display.ItTable(), 0, n)
 	var i int32 = 0
@@ -374,7 +325,7 @@ func ttTallFixture(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model
 		adjoin.AfPush(facts, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0)
 		i += 1
 	}
-	tablelayout.TlPrepare(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), port.TextBlob(""), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 38400, 48640, facts, model)
+	tablelayout.TlPrepare(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), port.TextBlob(""), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 38400, 48640, facts, model, port.NewCells())
 	tablelayout.TlWidths(boxes, kids, facts, port.NewCells(), 0, 19200, 0, model)
 	return 0
 }

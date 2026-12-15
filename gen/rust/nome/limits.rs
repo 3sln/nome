@@ -114,8 +114,17 @@ pub fn lk_tree_ceiling() -> i32 {
 pub fn lk_pixel_ceiling() -> i32 {
     return 134217728;
 }
+pub fn lk_arena_ceiling() -> i32 {
+    return 2147483591;
+}
+pub fn lk_arena_room(cells: i64) -> i32 {
+    if cells > (lk_arena_ceiling() as i64) {
+        crate::port::arena_refused(cells);
+    }
+    return cells as i32;
+}
 pub fn lk_node_ceiling() -> i32 {
-    return 4294967;
+    return 31122950;
 }
 pub fn lk_effective(kind: i32, value: i32) -> i32 {
     if (kind == lk_tree_depth()) && (value > lk_tree_ceiling()) {

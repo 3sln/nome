@@ -117,8 +117,17 @@ internal static class Limits {
     public static int LkPixelCeiling() {
         return 134217728;
     }
+    public static int LkArenaCeiling() {
+        return 2147483591;
+    }
+    public static int LkArenaRoom(long cells) {
+        if (cells > ((long) LkArenaCeiling())) {
+            Port.ArenaRefused(cells);
+        }
+        return (int) cells;
+    }
     public static int LkNodeCeiling() {
-        return 4294967;
+        return 31122950;
     }
     public static int LkEffective(int kind, int value) {
         if ((kind == LkTreeDepth()) && (value > LkTreeCeiling())) {

@@ -29,7 +29,7 @@ internal static class Tablelayout {
         TlSet(model, b, border, w);
         return w;
     }
-    internal static int TlCellBordersScan(Port.Cells model, int grid, int b, int side) {
+    internal static int TlCellBordersScan(Port.Cells model, Port.Cells edges, int grid, int b, int side) {
         int start = Tabledata.TdAt(model, grid, Tabledata.TdEdges());
         int end = start + Tabledata.TdAt(model, grid, Tabledata.TdNedges());
         int r = Tabledata.TdAt(model, b, Tabledata.TdRow());
@@ -41,9 +41,9 @@ internal static class Tablelayout {
         int at = start;
         int w = 0;
         while (at < end) {
-            int axis = Port.CellsAt(model, at);
-            int er = Port.CellsAt(model, at + 1);
-            int ec = Port.CellsAt(model, at + 2);
+            int axis = Port.CellsAt(edges, at);
+            int er = Port.CellsAt(edges, at + 1);
+            int ec = Port.CellsAt(edges, at + 2);
             int take = 0;
             if ((axis == 0) && ((ec >= c) && (ec < ce))) {
                 if (((side == 0) && (er == r)) || ((side == 2) && (er == re))) {
@@ -63,7 +63,7 @@ internal static class Tablelayout {
                 }
             }
             if (take == 1) {
-                int ew = Port.CellsAt(model, at + 3);
+                int ew = Port.CellsAt(edges, at + 3);
                 if (ew > w) {
                     w = ew;
                 }
@@ -75,7 +75,7 @@ internal static class Tablelayout {
         }
         return Tableborder.BcHalfStart(w);
     }
-    internal static int TlEdgeMax(Port.Cells model, int start, int nr, int nc, int axis, int r0, int r1, int c0, int c1, int w) {
+    internal static int TlEdgeMax(Port.Cells edges, int start, int nr, int nc, int axis, int r0, int r1, int c0, int c1, int w) {
         // The widest edge record of `axis` over rows [r0, r1) and columns
         // [c0, c1), clipped to the grid's dense record range (`te-key`).
         int rhi = nr;
@@ -96,7 +96,7 @@ internal static class Tablelayout {
                 c = 0;
             }
             while ((c < c1) && (c < chi)) {
-                int ew = Port.CellsAt(model, (start + (7 * Tableedges.TeKey(nr, nc, axis, r, c))) + 3);
+                int ew = Port.CellsAt(edges, (start + (7 * Tableedges.TeKey(nr, nc, axis, r, c))) + 3);
                 if (ew > best) {
                     best = ew;
                 }
@@ -106,7 +106,7 @@ internal static class Tablelayout {
         }
         return best;
     }
-    internal static int TlCellBorders(Port.Cells model, int grid, int b, int side) {
+    internal static int TlCellBorders(Port.Cells model, Port.Cells edges, int grid, int b, int side) {
         // D1611 (ST2): `te-build-objects` writes one record per grid edge in
         // `te-key` order, so a cell side reads its own edges directly instead
         // of scanning the whole grid's (O(cells x edges) per table: 29-55% of
@@ -116,7 +116,7 @@ internal static class Tablelayout {
         int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
         int nc = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
         if (nedges != (7 * (((nr + 1) * nc) + (nr * (nc + 1))))) {
-            return TlCellBordersScan(model, grid, b, side);
+            return TlCellBordersScan(model, edges, grid, b, side);
         }
         int r = Tabledata.TdAt(model, b, Tabledata.TdRow());
         int c = Tabledata.TdAt(model, b, Tabledata.TdCol());
@@ -129,18 +129,18 @@ internal static class Tablelayout {
             vr1 = 1;
         }
         if (side == 0) {
-            w = TlEdgeMax(model, start, nr, nc, 0, r, r + 1, c, ce, 0);
+            w = TlEdgeMax(edges, start, nr, nc, 0, r, r + 1, c, ce, 0);
         }
         if (side == 2) {
-            w = TlEdgeMax(model, start, nr, nc, 0, re, re + 1, c, ce, 0);
+            w = TlEdgeMax(edges, start, nr, nc, 0, re, re + 1, c, ce, 0);
         }
         if (side == 3) {
             int cl = Tabledata.TdLine(model, grid, c);
-            w = TlEdgeMax(model, start, nr, nc, 1, r, vr1, cl, cl + 1, 0);
+            w = TlEdgeMax(edges, start, nr, nc, 1, r, vr1, cl, cl + 1, 0);
         }
         if (side == 1) {
             int cel = Tabledata.TdLine(model, grid, ce);
-            w = TlEdgeMax(model, start, nr, nc, 1, r, vr1, cel, cel + 1, 0);
+            w = TlEdgeMax(edges, start, nr, nc, 1, r, vr1, cel, cel + 1, 0);
         }
         if ((side == 0) || (side == 3)) {
             return Tableborder.BcHalfEnd(w);
@@ -193,7 +193,7 @@ internal static class Tablelayout {
         }
         return 0;
     }
-    internal static int TlPartWs(Port.Cells source, Port.Cells boxes, int b, Port.Cells ws) {
+    internal static int TlPartWs(Port.Cells source, Port.Cells edges, Port.Cells boxes, int b, Port.Cells ws) {
         Port.CellsDrop(ws, 0);
         int grid = Tabledata.TdAt(source, b, Tabledata.TdGrid());
         int kind = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
@@ -208,7 +208,7 @@ internal static class Tablelayout {
         Port.CellsPush(ws, collapse);
         while (k < 4) {
             if ((collapse == 1) && ((kind == Display.ItTable()) || (kind == Display.ItTableCell()))) {
-                Port.CellsPush(ws, TlCellBorders(source, grid, b, k));
+                Port.CellsPush(ws, TlCellBorders(source, edges, grid, b, k));
             } else {
                 Port.CellsPush(ws, 0);
             }
@@ -219,75 +219,21 @@ internal static class Tablelayout {
     internal static int TlPartFrom(Port.Cells target, int b, Port.Cells ws) {
         return TlPart(target, b, Port.CellsAt(ws, 0), Port.CellsAt(ws, 1), Port.CellsAt(ws, 2), Port.CellsAt(ws, 3), Port.CellsAt(ws, 4), Port.CellsAt(ws, 5), Port.CellsAt(ws, 6));
     }
-    public static int TlRawParts(Port.Cells model, Port.Cells boxes, Port.Cells raw) {
-        int b = 0;
-        Port.Cells ws = Port.NewCells();
-        while (b < Boxtree.BxCount(boxes)) {
-            if (Tabledata.TdBase(model, b) >= 0) {
-                TlPartWs(model, boxes, b, ws);
-                TlPartFrom(raw, b, ws);
-            }
-            b += 1;
-        }
-        return 0;
-    }
-    public static int TlDropEdges(Port.Cells boxes, Port.Cells model) {
-        // D1634 (B21 ST14 (b)): the collapsed-border edge records
-        // `te-build-objects` appended to the model are read only by
-        // `tl-cell-borders`, while `tl-prepare` and the named-page
-        // `tl-raw-parts` resolve each part's borders; paint builds its own per
-        // page (`tablepaint`, D1612) and `whole` again from the grid. Held in
-        // the model, they rode in every copy of it the rounds and emission
-        // make. They are its last cells, so the model is cut back to where
-        // the first starts, one cell kept past it so `td-base`'s bound (a
-        // record must end before the model does) answers every grid record
-        // as before, and each grid says it has none. Nothing is cut unless
-        // the records are exactly the model's tail. Answers the cells cut.
-        int n = Boxtree.BxCount(boxes);
-        int mlen = Port.CellsLen(model);
-        int b = 0;
-        int mark = mlen;
-        int top = 0;
-        int total = 0;
-        while (b < n) {
-            if ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTable()) && (Tabledata.TdBase(model, b) >= 0)) {
-                int ne = Tabledata.TdAt(model, b, Tabledata.TdNedges());
-                int at = Tabledata.TdAt(model, b, Tabledata.TdEdges());
-                if (ne > 0) {
-                    if (at < mark) {
-                        mark = at;
-                    }
-                    if ((at + ne) > top) {
-                        top = at + ne;
-                    }
-                    total += ne;
-                }
-            }
-            b += 1;
-        }
-        if ((total == 0) || ((top != mlen) || (total != (mlen - mark)))) {
-            return 0;
-        }
-        b = 0;
-        while (b < n) {
-            if ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTable()) && (Tabledata.TdBase(model, b) >= 0)) {
-                if (Tabledata.TdAt(model, b, Tabledata.TdNedges()) > 0) {
-                    Tabledata.TdSet(model, b, Tabledata.TdNedges(), 0);
-                    Tabledata.TdSet(model, b, Tabledata.TdEdges(), 0);
-                }
-            }
-            b += 1;
-        }
-        Port.CellsDrop(model, mark + 1);
-        Port.CellsSet(model, mark, 0);
-        return total - 1;
-    }
-    public static int TlPrepare(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, int root, int vw, int vh, Port.Cells facts, Port.Cells model) {
+    public static int TlPrepare(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, int root, int vw, int vh, Port.Cells facts, Port.Cells model, Port.Cells raw) {
+        // D1691: the collapsed-border edge records go to `edges`, an arena
+        // of their own, read here by `tl-cell-borders` and then dropped: in
+        // the model they made it the widest arena a long table has (D1634's
+        // `tl-drop-edges` cut them off its tail, but only after the peak).
+        // The model is left as that cut left it -- every grid naming no edges,
+        // one zero cell where they began -- and the named-page flow's raw
+        // copy `raw` (empty without one) takes the same parts here, the edges
+        // being gone after (`tl-raw-parts` did it after the prepare).
         int count = Tablegrid.TgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
         int n = Boxtree.BxCount(boxes);
         Port.Cells members = Port.NewCells();
         Port.Cells objects = Port.NewCells();
         Port.Cells ws = Port.NewCells();
+        Port.Cells edges = Port.NewCells();
         int b = 0;
         if (count == 0) {
             return 0;
@@ -302,7 +248,7 @@ internal static class Tablelayout {
                     }
                     Tableedges.TeObjectList(members, b, objects);
                     int tmode = Tableedges.TeMode(boxes, objects, t, rows, b);
-                    Tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, tmode, model);
+                    Tableedges.TeBuildInto(boxes, objects, t, rows, lens, b, ltr, tmode, model, edges);
                 }
             }
             b += 1;
@@ -313,10 +259,26 @@ internal static class Tablelayout {
                 if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItTable()) {
                     Adjoin.AfSet(facts, b, Adjoin.AfBfc(), 1);
                 }
-                TlPartWs(model, boxes, b, ws);
+                TlPartWs(model, edges, boxes, b, ws);
                 TlPartFrom(model, b, ws);
+                if (Port.CellsLen(raw) > 0) {
+                    TlPartFrom(raw, b, ws);
+                }
             }
             b += 1;
+        }
+        if (Port.CellsLen(edges) > 0) {
+            b = 0;
+            while (b < n) {
+                if ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTable()) && (Tabledata.TdBase(model, b) >= 0)) {
+                    if (Tabledata.TdAt(model, b, Tabledata.TdNedges()) > 0) {
+                        Tabledata.TdSet(model, b, Tabledata.TdNedges(), 0);
+                        Tabledata.TdSet(model, b, Tabledata.TdEdges(), 0);
+                    }
+                }
+                b += 1;
+            }
+            Port.CellsPush(model, 0);
         }
         return count;
     }

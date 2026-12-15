@@ -1317,7 +1317,7 @@ pub(crate) fn su_dense_complete(rows: &mut crate::port::Cells, nodes: &mut crate
             return 0;
         }
     }
-    if su_dense_end(rows) == ((node_count(nodes) * ut_slot_count()) * ut_stride()) {
+    if (su_dense_end(rows) as i64) == (((node_count(nodes) as i64) * (ut_slot_count() as i64)) * (ut_stride() as i64)) {
         return 1;
     }
     return 0;

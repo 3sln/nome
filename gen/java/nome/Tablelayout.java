@@ -29,7 +29,7 @@ final class Tablelayout {
         tlSet(model, b, border, w);
         return w;
     }
-    public static int tlCellBordersScan(Port.Cells model, int grid, int b, int side) {
+    public static int tlCellBordersScan(Port.Cells model, Port.Cells edges, int grid, int b, int side) {
         int start = Tabledata.tdAt(model, grid, Tabledata.tdEdges());
         int end = start + Tabledata.tdAt(model, grid, Tabledata.tdNedges());
         int r = Tabledata.tdAt(model, b, Tabledata.tdRow());
@@ -41,9 +41,9 @@ final class Tablelayout {
         int at = start;
         int w = 0;
         while (at < end) {
-            int axis = Port.cellsAt(model, at);
-            int er = Port.cellsAt(model, at + 1);
-            int ec = Port.cellsAt(model, at + 2);
+            int axis = Port.cellsAt(edges, at);
+            int er = Port.cellsAt(edges, at + 1);
+            int ec = Port.cellsAt(edges, at + 2);
             int take = 0;
             if ((axis == 0) && ((ec >= c) && (ec < ce))) {
                 if (((side == 0) && (er == r)) || ((side == 2) && (er == re))) {
@@ -63,7 +63,7 @@ final class Tablelayout {
                 }
             }
             if (take == 1) {
-                int ew = Port.cellsAt(model, at + 3);
+                int ew = Port.cellsAt(edges, at + 3);
                 if (ew > w) {
                     w = ew;
                 }
@@ -75,7 +75,7 @@ final class Tablelayout {
         }
         return Tableborder.bcHalfStart(w);
     }
-    public static int tlEdgeMax(Port.Cells model, int start, int nr, int nc, int axis, int r0, int r1, int c0, int c1, int w) {
+    public static int tlEdgeMax(Port.Cells edges, int start, int nr, int nc, int axis, int r0, int r1, int c0, int c1, int w) {
         // The widest edge record of `axis` over rows [r0, r1) and columns
         // [c0, c1), clipped to the grid's dense record range (`te-key`).
         int rhi = nr;
@@ -96,7 +96,7 @@ final class Tablelayout {
                 c = 0;
             }
             while ((c < c1) && (c < chi)) {
-                int ew = Port.cellsAt(model, (start + (7 * Tableedges.teKey(nr, nc, axis, r, c))) + 3);
+                int ew = Port.cellsAt(edges, (start + (7 * Tableedges.teKey(nr, nc, axis, r, c))) + 3);
                 if (ew > best) {
                     best = ew;
                 }
@@ -106,7 +106,7 @@ final class Tablelayout {
         }
         return best;
     }
-    public static int tlCellBorders(Port.Cells model, int grid, int b, int side) {
+    public static int tlCellBorders(Port.Cells model, Port.Cells edges, int grid, int b, int side) {
         // D1611 (ST2): `te-build-objects` writes one record per grid edge in
         // `te-key` order, so a cell side reads its own edges directly instead
         // of scanning the whole grid's (O(cells x edges) per table: 29-55% of
@@ -116,7 +116,7 @@ final class Tablelayout {
         int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
         int nc = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
         if (nedges != (7 * (((nr + 1) * nc) + (nr * (nc + 1))))) {
-            return tlCellBordersScan(model, grid, b, side);
+            return tlCellBordersScan(model, edges, grid, b, side);
         }
         int r = Tabledata.tdAt(model, b, Tabledata.tdRow());
         int c = Tabledata.tdAt(model, b, Tabledata.tdCol());
@@ -129,18 +129,18 @@ final class Tablelayout {
             vr1 = 1;
         }
         if (side == 0) {
-            w = tlEdgeMax(model, start, nr, nc, 0, r, r + 1, c, ce, 0);
+            w = tlEdgeMax(edges, start, nr, nc, 0, r, r + 1, c, ce, 0);
         }
         if (side == 2) {
-            w = tlEdgeMax(model, start, nr, nc, 0, re, re + 1, c, ce, 0);
+            w = tlEdgeMax(edges, start, nr, nc, 0, re, re + 1, c, ce, 0);
         }
         if (side == 3) {
             int cl = Tabledata.tdLine(model, grid, c);
-            w = tlEdgeMax(model, start, nr, nc, 1, r, vr1, cl, cl + 1, 0);
+            w = tlEdgeMax(edges, start, nr, nc, 1, r, vr1, cl, cl + 1, 0);
         }
         if (side == 1) {
             int cel = Tabledata.tdLine(model, grid, ce);
-            w = tlEdgeMax(model, start, nr, nc, 1, r, vr1, cel, cel + 1, 0);
+            w = tlEdgeMax(edges, start, nr, nc, 1, r, vr1, cel, cel + 1, 0);
         }
         if ((side == 0) || (side == 3)) {
             return Tableborder.bcHalfEnd(w);
@@ -193,7 +193,7 @@ final class Tablelayout {
         }
         return 0;
     }
-    public static int tlPartWs(Port.Cells source, Port.Cells boxes, int b, Port.Cells ws) {
+    public static int tlPartWs(Port.Cells source, Port.Cells edges, Port.Cells boxes, int b, Port.Cells ws) {
         Port.cellsDrop(ws, 0);
         int grid = Tabledata.tdAt(source, b, Tabledata.tdGrid());
         int kind = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
@@ -208,7 +208,7 @@ final class Tablelayout {
         Port.cellsPush(ws, collapse);
         while (k < 4) {
             if ((collapse == 1) && ((kind == Display.itTable()) || (kind == Display.itTableCell()))) {
-                Port.cellsPush(ws, tlCellBorders(source, grid, b, k));
+                Port.cellsPush(ws, tlCellBorders(source, edges, grid, b, k));
             } else {
                 Port.cellsPush(ws, 0);
             }
@@ -219,75 +219,21 @@ final class Tablelayout {
     public static int tlPartFrom(Port.Cells target, int b, Port.Cells ws) {
         return tlPart(target, b, Port.cellsAt(ws, 0), Port.cellsAt(ws, 1), Port.cellsAt(ws, 2), Port.cellsAt(ws, 3), Port.cellsAt(ws, 4), Port.cellsAt(ws, 5), Port.cellsAt(ws, 6));
     }
-    public static int tlRawParts(Port.Cells model, Port.Cells boxes, Port.Cells raw) {
-        int b = 0;
-        Port.Cells ws = Port.newCells();
-        while (b < Boxtree.bxCount(boxes)) {
-            if (Tabledata.tdBase(model, b) >= 0) {
-                tlPartWs(model, boxes, b, ws);
-                tlPartFrom(raw, b, ws);
-            }
-            b += 1;
-        }
-        return 0;
-    }
-    public static int tlDropEdges(Port.Cells boxes, Port.Cells model) {
-        // D1634 (B21 ST14 (b)): the collapsed-border edge records
-        // `te-build-objects` appended to the model are read only by
-        // `tl-cell-borders`, while `tl-prepare` and the named-page
-        // `tl-raw-parts` resolve each part's borders; paint builds its own per
-        // page (`tablepaint`, D1612) and `whole` again from the grid. Held in
-        // the model, they rode in every copy of it the rounds and emission
-        // make. They are its last cells, so the model is cut back to where
-        // the first starts, one cell kept past it so `td-base`'s bound (a
-        // record must end before the model does) answers every grid record
-        // as before, and each grid says it has none. Nothing is cut unless
-        // the records are exactly the model's tail. Answers the cells cut.
-        int n = Boxtree.bxCount(boxes);
-        int mlen = Port.cellsLen(model);
-        int b = 0;
-        int mark = mlen;
-        int top = 0;
-        int total = 0;
-        while (b < n) {
-            if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) && (Tabledata.tdBase(model, b) >= 0)) {
-                int ne = Tabledata.tdAt(model, b, Tabledata.tdNedges());
-                int at = Tabledata.tdAt(model, b, Tabledata.tdEdges());
-                if (ne > 0) {
-                    if (at < mark) {
-                        mark = at;
-                    }
-                    if ((at + ne) > top) {
-                        top = at + ne;
-                    }
-                    total += ne;
-                }
-            }
-            b += 1;
-        }
-        if ((total == 0) || ((top != mlen) || (total != (mlen - mark)))) {
-            return 0;
-        }
-        b = 0;
-        while (b < n) {
-            if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) && (Tabledata.tdBase(model, b) >= 0)) {
-                if (Tabledata.tdAt(model, b, Tabledata.tdNedges()) > 0) {
-                    Tabledata.tdSet(model, b, Tabledata.tdNedges(), 0);
-                    Tabledata.tdSet(model, b, Tabledata.tdEdges(), 0);
-                }
-            }
-            b += 1;
-        }
-        Port.cellsDrop(model, mark + 1);
-        Port.cellsSet(model, mark, 0);
-        return total - 1;
-    }
-    public static int tlPrepare(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, int root, int vw, int vh, Port.Cells facts, Port.Cells model) {
+    public static int tlPrepare(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, int root, int vw, int vh, Port.Cells facts, Port.Cells model, Port.Cells raw) {
+        // D1691: the collapsed-border edge records go to `edges`, an arena
+        // of their own, read here by `tl-cell-borders` and then dropped: in
+        // the model they made it the widest arena a long table has (D1634's
+        // `tl-drop-edges` cut them off its tail, but only after the peak).
+        // The model is left as that cut left it -- every grid naming no edges,
+        // one zero cell where they began -- and the named-page flow's raw
+        // copy `raw` (empty without one) takes the same parts here, the edges
+        // being gone after (`tl-raw-parts` did it after the prepare).
         int count = Tablegrid.tgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
         int n = Boxtree.bxCount(boxes);
         Port.Cells members = Port.newCells();
         Port.Cells objects = Port.newCells();
         Port.Cells ws = Port.newCells();
+        Port.Cells edges = Port.newCells();
         int b = 0;
         if (count == 0) {
             return 0;
@@ -302,7 +248,7 @@ final class Tablelayout {
                     }
                     Tableedges.teObjectList(members, b, objects);
                     int tmode = Tableedges.teMode(boxes, objects, t, rows, b);
-                    Tableedges.teBuildObjects(boxes, objects, t, rows, lens, b, ltr, tmode, model);
+                    Tableedges.teBuildInto(boxes, objects, t, rows, lens, b, ltr, tmode, model, edges);
                 }
             }
             b += 1;
@@ -313,10 +259,26 @@ final class Tablelayout {
                 if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itTable()) {
                     Adjoin.afSet(facts, b, Adjoin.afBfc(), 1);
                 }
-                tlPartWs(model, boxes, b, ws);
+                tlPartWs(model, edges, boxes, b, ws);
                 tlPartFrom(model, b, ws);
+                if (Port.cellsLen(raw) > 0) {
+                    tlPartFrom(raw, b, ws);
+                }
             }
             b += 1;
+        }
+        if (Port.cellsLen(edges) > 0) {
+            b = 0;
+            while (b < n) {
+                if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) && (Tabledata.tdBase(model, b) >= 0)) {
+                    if (Tabledata.tdAt(model, b, Tabledata.tdNedges()) > 0) {
+                        Tabledata.tdSet(model, b, Tabledata.tdNedges(), 0);
+                        Tabledata.tdSet(model, b, Tabledata.tdEdges(), 0);
+                    }
+                }
+                b += 1;
+            }
+            Port.cellsPush(model, 0);
         }
         return count;
     }

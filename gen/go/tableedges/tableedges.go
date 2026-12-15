@@ -470,11 +470,12 @@ func teCollapsedEdge(boxes *port.Cells, ix *port.Cells, t []byte, rows *port.Cel
 	return teEdgeRun(boxes, run, 0, port.CellsLen(run), t, rows, lens, model, grid, axis, r, a, c, ltr, mode, out)
 }
 
-func TeBuildObjects(boxes *port.Cells, objects *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, grid int32, ltr int32, mode int32, model *port.Cells) int32 {
+func teEdgeRecords(boxes *port.Cells, objects *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, grid int32, ltr int32, mode int32, model *port.Cells, all *port.Cells) int32 {
+	// Grid `grid`'s edge records, seven cells an edge in `te-key` order,
+	// onto `all`; reads `model` and writes nothing in it.
 	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
 	var nc int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
 	var edge *port.Cells = port.NewCells()
-	var all *port.Cells = port.NewCells()
 	var ix *port.Cells = port.NewCells()
 	var run *port.Cells = port.NewCells()
 	var axis int32 = 0
@@ -510,14 +511,32 @@ func TeBuildObjects(boxes *port.Cells, objects *port.Cells, t []byte, rows *port
 		}
 		axis += 1
 	}
+	return port.CellsLen(all)
+}
+
+func TeBuildObjects(boxes *port.Cells, objects *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, grid int32, ltr int32, mode int32, model *port.Cells) int32 {
+	// The edge records appended to `model` itself, the grid naming
+	// where: paint's per-page and whole-grid models.
+	var all *port.Cells = port.NewCells()
+	teEdgeRecords(boxes, objects, t, rows, lens, grid, ltr, mode, model, all)
 	var edgebase int32 = port.CellsLen(model)
 	tabledata.TdSet(model, grid, tabledata.TdEdges(), edgebase)
 	tabledata.TdSet(model, grid, tabledata.TdNedges(), port.CellsLen(all))
-	var copyIndex int32 = 0
-	for copyIndex < port.CellsLen(all) {
-		port.CellsPush(model, port.CellsAt(all, copyIndex))
-		copyIndex += 1
-	}
+	port.CellsAppend(model, all, 0, port.CellsLen(all))
+	return port.CellsLen(all)
+}
+
+func TeBuildInto(boxes *port.Cells, objects *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, grid int32, ltr int32, mode int32, model *port.Cells, edges *port.Cells) int32 {
+	// D1691: the edge records appended to `edges`, an arena of their own,
+	// the grid in `model` naming where in it -- so the layout model, the
+	// widest arena a long table has, never holds them (a single table's
+	// edges are 189 cells a row of its ~2,440 at the peak).
+	var all *port.Cells = port.NewCells()
+	var edgebase int32 = port.CellsLen(edges)
+	teEdgeRecords(boxes, objects, t, rows, lens, grid, ltr, mode, model, all)
+	tabledata.TdSet(model, grid, tabledata.TdEdges(), edgebase)
+	tabledata.TdSet(model, grid, tabledata.TdNedges(), port.CellsLen(all))
+	port.CellsAppend(edges, all, 0, port.CellsLen(all))
 	return port.CellsLen(all)
 }
 

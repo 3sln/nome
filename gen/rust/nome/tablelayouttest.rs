@@ -96,7 +96,7 @@ fn test_production_grid_assigns_rows_and_shares_the_specified_auto_table_width()
     let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let empty: &[u8] = &crate::port::text_blob("")[..];
     tt_fixture(boxes, kids, facts, model);
-    crate::port::assert_eq(tl_prepare(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), empty, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 38400, 48640, facts, model), 1, "the repaired table has one production grid");
+    crate::port::assert_eq(tl_prepare(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), empty, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 38400, 48640, facts, model, &mut crate::port::Cells::new()), 1, "the repaired table has one production grid");
     crate::port::assert_eq(td_at(model, 0, td_nrows()), 2, "two rows");
     crate::port::assert_eq(td_at(model, 0, td_ncols()), 2, "two columns");
     crate::port::assert_eq(td_at(model, 6, td_row()), 1, "last cell is in the second row");
@@ -118,7 +118,7 @@ fn test_table_tracks_resolve_again_in_the_physical_page_model() {
     tt_fixture(boxes, kids, facts, model);
     crate::port::cells_set(model, bm_inline_size(), sz_auto());
     bm_set_pct(model, 0, 6400);
-    tl_prepare(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &crate::port::text_blob("")[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 38400, 48640, facts, model);
+    tl_prepare(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &crate::port::text_blob("")[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 38400, 48640, facts, model, &mut crate::port::Cells::new());
     fg_raw(model, raw);
     tl_widths(boxes, kids, facts, intr, 0, 19200, 0, model);
     fg_layout_model(raw, model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), 0, 1, 19200, &mut crate::port::Cells::new(), 0, 0, 12800, 6400, 0, actual);
@@ -136,7 +136,7 @@ fn test_production_rows_use_the_largest_single_cell_height() {
     let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
     tt_fixture(boxes, kids, facts, model);
-    tl_prepare(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), empty, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 38400, 48640, facts, model);
+    tl_prepare(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), empty, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 38400, 48640, facts, model, &mut crate::port::Cells::new());
     tl_widths(boxes, kids, facts, &mut crate::port::Cells::new(), 0, 19200, 0, model);
     td_set(model, 3, td_align(), 4);
     let f: i32 = bl_layout(frags, links, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, facts, &mut crate::port::Cells::new(), model, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 19200, lu_none(), -1, bk_type_page(), 0, 0);
@@ -151,7 +151,7 @@ fn test_production_rows_use_the_largest_single_cell_height() {
 }
 pub(crate) fn tt_window_fixture(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut cells: &mut crate::port::Cells, mut rh: &mut crate::port::Cells) -> i32 {
     tt_fixture(boxes, kids, facts, model);
-    tl_prepare(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &crate::port::text_blob("")[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 38400, 48640, facts, model);
+    tl_prepare(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &crate::port::text_blob("")[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 38400, 48640, facts, model, &mut crate::port::Cells::new());
     crate::port::cells_push(cells, 3);
     crate::port::cells_push(cells, 4);
     crate::port::cells_push(cells, 5);
@@ -279,54 +279,6 @@ fn test_collapsed_edge_candidates_come_only_from_their_own_grid() {
     crate::port::assert_eq(te_objects(boxes, model, 0, objects), 6, "another grid cannot contribute an edge");
     crate::port::assert_eq(crate::port::cells_at(objects, 5), 5, "original source order survives collection");
 }
-pub(crate) fn tt_edge_tail(mut model: &mut crate::port::Cells, grid: i32, n: i32) -> i32 {
-    // `n` cells of edge records appended as `te-build-objects` does:
-    // the grid names where they start and how many.
-    td_set(model, grid, td_edges(), crate::port::cells_len(model));
-    td_set(model, grid, td_nedges(), n);
-    let mut i: i32 = 0;
-    while i < n {
-        crate::port::cells_push(model, 100 + i);
-        i += 1;
-    }
-    return n;
-}
-#[test]
-fn test_the_edge_records_are_cut_from_the_model_once_the_parts_are_resolved() {
-    // D1634: the collapsed-border edge records are the model's tail,
-    // read only while the parts' borders are resolved; cut, the model is
-    // where it was before them and one cell, every grid record reads as it
-    // did (`td-base` wants a record to end before the model), and the grid
-    // has none. Anything after them, and nothing is cut.
-    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let cells: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let rh: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let before: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut b: i32 = 0;
-    tt_window_fixture(boxes, kids, facts, model, cells, rh);
-    let mark: i32 = crate::port::cells_len(model);
-    while b < 7 {
-        crate::port::cells_push(before, td_base(model, b));
-        b += 1;
-    }
-    tt_edge_tail(model, 0, 21);
-    crate::port::assert_eq(tl_drop_edges(boxes, model), 20, "the 21 cells but the one kept");
-    crate::port::assert_eq(crate::port::cells_len(model), mark + 1, "the model is where it was before them, and a cell");
-    crate::port::assert_eq(td_at(model, 0, td_nedges()), 0, "the grid has no records now");
-    b = 0;
-    while b < 7 {
-        crate::port::assert_eq(td_base(model, b), crate::port::cells_at(before, b), "each record where it was");
-        b += 1;
-    }
-    crate::port::assert_eq(td_at(model, 6, td_col()), 1, "and reads as it did");
-    tt_edge_tail(model, 0, 14);
-    crate::port::cells_push(model, 7);
-    crate::port::assert_eq(tl_drop_edges(boxes, model), 0, "a cell after the records: nothing cut");
-    crate::port::assert_eq(crate::port::cells_len(model), (mark + 1) + 15, "the model as it was");
-}
 pub(crate) fn tt_tall_fixture(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, n: i32) -> i32 {
     tt_box(boxes, it_table(), 0, n);
     let mut i: i32 = 0;
@@ -364,7 +316,7 @@ pub(crate) fn tt_tall_fixture(mut boxes: &mut crate::port::Cells, mut kids: &mut
         af_push(facts, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0);
         i += 1;
     }
-    tl_prepare(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &crate::port::text_blob("")[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 38400, 48640, facts, model);
+    tl_prepare(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &crate::port::text_blob("")[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 38400, 48640, facts, model, &mut crate::port::Cells::new());
     tl_widths(boxes, kids, facts, &mut crate::port::Cells::new(), 0, 19200, 0, model);
     return 0;
 }

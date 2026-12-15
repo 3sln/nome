@@ -443,11 +443,12 @@ pub(crate) fn te_collapsed_edge(boxes: &mut crate::port::Cells, ix: &mut crate::
     }
     return te_edge_run(boxes, run, 0, crate::port::cells_len(run), t, rows, lens, model, grid, axis, r, a, c, ltr, mode, out);
 }
-pub fn te_build_objects(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, grid: i32, ltr: i32, mode: i32, mut model: &mut crate::port::Cells) -> i32 {
+pub(crate) fn te_edge_records(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, grid: i32, ltr: i32, mode: i32, model: &mut crate::port::Cells, mut all: &mut crate::port::Cells) -> i32 {
+    // Grid `grid`'s edge records, seven cells an edge in `te-key` order,
+    // onto `all`; reads `model` and writes nothing in it.
     let nr: i32 = td_at(model, grid, td_nrows());
     let nc: i32 = td_at(model, grid, td_ncols());
     let edge: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let all: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut axis: i32 = 0;
@@ -483,14 +484,30 @@ pub fn te_build_objects(boxes: &mut crate::port::Cells, objects: &mut crate::por
         }
         axis += 1;
     }
+    return crate::port::cells_len(all);
+}
+pub fn te_build_objects(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, grid: i32, ltr: i32, mode: i32, mut model: &mut crate::port::Cells) -> i32 {
+    // The edge records appended to `model` itself, the grid naming
+    // where: paint's per-page and whole-grid models.
+    let all: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    te_edge_records(boxes, objects, t, rows, lens, grid, ltr, mode, model, all);
     let edgebase: i32 = crate::port::cells_len(model);
     td_set(model, grid, td_edges(), edgebase);
     td_set(model, grid, td_nedges(), crate::port::cells_len(all));
-    let mut copy_index: i32 = 0;
-    while copy_index < crate::port::cells_len(all) {
-        crate::port::cells_push(model, crate::port::cells_at(all, copy_index));
-        copy_index += 1;
-    }
+    crate::port::cells_append(model, all, 0, crate::port::cells_len(all));
+    return crate::port::cells_len(all);
+}
+pub fn te_build_into(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, grid: i32, ltr: i32, mode: i32, mut model: &mut crate::port::Cells, mut edges: &mut crate::port::Cells) -> i32 {
+    // D1691: the edge records appended to `edges`, an arena of their own,
+    // the grid in `model` naming where in it -- so the layout model, the
+    // widest arena a long table has, never holds them (a single table's
+    // edges are 189 cells a row of its ~2,440 at the peak).
+    let all: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let edgebase: i32 = crate::port::cells_len(edges);
+    te_edge_records(boxes, objects, t, rows, lens, grid, ltr, mode, model, all);
+    td_set(model, grid, td_edges(), edgebase);
+    td_set(model, grid, td_nedges(), crate::port::cells_len(all));
+    crate::port::cells_append(edges, all, 0, crate::port::cells_len(all));
     return crate::port::cells_len(all);
 }
 pub fn te_build(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, grid: i32, ltr: i32, mode: i32, mut model: &mut crate::port::Cells) -> i32 {

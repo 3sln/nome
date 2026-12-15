@@ -49,6 +49,33 @@ final class Port {
         int n = 0;
     }
 
+    // THE MOST CELLS ONE ARENA HOLDS (D1691): kin's `lk-arena-ceiling`, the
+    // same number in all four hosts (see the Go half) -- C#'s
+    // `Array.MaxLength`, the smallest array the four can make, and inside the
+    // JVM's own. A Cells or Bytes that would grow past it is refused by name;
+    // the doubling saturates at it instead of overflowing (an `int` doubled
+    // past 2^30 was a negative length, and `cellsReserve`'s loop spun on 0).
+    static final int ARENA_CEILING = 2147483591;
+
+    // @kin:link:form:arena-refused: {:template "Port.arenaRefused({0})" :arity 1}
+    public static int arenaRefused(long cells) {
+        throw new RuntimeException("arena-ceiling: this document needs " + cells + " cells in one arena, past the "
+            + ARENA_CEILING + " one arena holds in every host -- render it as smaller documents.");
+    }
+
+    // The capacity an arena of `length` grows to so that it holds `need`:
+    // doubled, at least 16, at most the ceiling; past the ceiling, refused.
+    static int arenaCapacity(int length, long need) {
+        if (need > ARENA_CEILING) {
+            arenaRefused(need);
+        }
+        long cap = Math.max(length, 16);
+        while (cap < need) {
+            cap *= 2;
+        }
+        return (int) Math.min(cap, ARENA_CEILING);
+    }
+
     public static Cells newCells() {
         return new Cells();
     }
@@ -77,7 +104,7 @@ final class Port {
     // @kin:link:form:cells-push: {:template "Port.cellsPush({0}, {1})" :arity 2}
     public static int cellsPush(Cells c, int v) {
         if (c.n == c.v.length) {
-            int[] w = new int[c.v.length * 2];
+            int[] w = new int[arenaCapacity(c.v.length, (long) c.n + 1)];
             System.arraycopy(c.v, 0, w, 0, c.n);
             c.v = w;
         }
@@ -111,12 +138,8 @@ final class Port {
     }
 
     private static void cellsReserve(Cells c, int n) {
-        if (c.n + n > c.v.length) {
-            int cap = Math.max(c.v.length, 16);
-            while (cap < c.n + n) {
-                cap *= 2;
-            }
-            int[] w = new int[cap];
+        if ((long) c.n + n > c.v.length) {
+            int[] w = new int[arenaCapacity(c.v.length, (long) c.n + n)];
             System.arraycopy(c.v, 0, w, 0, c.n);
             c.v = w;
         }
@@ -175,7 +198,7 @@ final class Port {
 
     public static int bytesPush(Bytes b, int v) {
         if (b.n == b.v.length) {
-            b.v = java.util.Arrays.copyOf(b.v, b.v.length * 2);
+            b.v = java.util.Arrays.copyOf(b.v, arenaCapacity(b.v.length, (long) b.n + 1));
         }
         b.v[b.n] = (byte) v;
         return b.n++;

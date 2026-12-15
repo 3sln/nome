@@ -34,12 +34,31 @@ Same arguments, same bytes: everything comes from one seeded PRNG and no
 clock. ROWS_PER_PAGE is measured (docs/research/stress-financial-2026-12.md):
 nome lays out about that many body rows, subtotals included, on a landscape
 page with this sheet (A4 measured: 2,000 rows -> 62 pages; letter estimated).
+It holds for the split and sections variants, whose tables stay short. ONE
+table lays out fewer rows a page the longer it is (the repeated Total row's
+figures widen the amount columns and the description wraps; D1688), so
+--pages with --variant single --size A4 inverts SINGLE_A4, the page counts
+measured for single-table row counts (D1688, D1691): linear between the
+points, and past the last at its rows a page (19.3 at 185,412 rows; the
+marginal rate between points is noisy, 17.5 to 22).
 """
 import argparse
 import random
 import sys
 
 ROWS_PER_PAGE = {'A4': 32.8, 'letter': 34.0}   # D1607 calibration; see the note
+# (rows, pages) of `--variant single --size A4`, measured (pages include the cover).
+SINGLE_A4 = [(0, 1), (2000, 62), (32800, 1473), (65600, 3169), (150000, 7981), (185412, 9587)]
+
+
+def single_rows(pages):
+    """Body rows whose single A4 table lays out about `pages` pages (SINGLE_A4)."""
+    pts = SINGLE_A4
+    for (r0, p0), (r1, p1) in zip(pts, pts[1:]):
+        if pages <= p1:
+            return r0 + (pages - p0) * (r1 - r0) / (p1 - p0)
+    r1, p1 = pts[-1]
+    return r1 * pages / p1   # past the last point, its rows a page (they keep falling)
 
 ENTITIES = ['Holdings plc', 'Northern Ltd', 'Southern GmbH', 'Pacific Pte', 'Atlantic Inc', 'Iberia SL',
             'Nordic AB', 'Alpine AG']
@@ -226,7 +245,12 @@ def main():
                     help="the tables in one <x-ledger> host's shadow tree (BG2b)")
     ap.add_argument('-o', '--output')
     a = ap.parse_args()
-    rows = a.rows if a.rows is not None else max(1, int(round(a.pages * ROWS_PER_PAGE[a.size])))
+    if a.rows is not None:
+        rows = a.rows
+    elif a.variant == 'single' and a.size == 'A4':
+        rows = max(1, int(round(single_rows(a.pages))))
+    else:
+        rows = max(1, int(round(a.pages * ROWS_PER_PAGE[a.size])))
     html, inner = document(rows, a.variant, a.size, a.seed, a.table_rows, a.shadow)
     if a.shadow == 'expander' and not a.output:
         raise SystemExit('--shadow expander writes <output>.shadow.html: give -o')
