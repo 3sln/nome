@@ -248,6 +248,7 @@ final class Shadowraster {
         Port.Cells edges = Port.newCells();
         Port.Cells row = Port.newCells();
         Port.Cells hits = Port.newCells();
+        Port.Cells sweep = Port.newCells();
         Port.Cells masks = Port.newCells();
         int depth = 0;
         while (at < end) {
@@ -264,6 +265,7 @@ final class Shadowraster {
                 int lo = 0;
                 int hi = w;
                 int stop = h;
+                Raster.raSweepClear(sweep);
                 if ((op == Displaylist.dlGlyphs()) || (op == 29)) {
                     lo = w;
                     hi = 0;
@@ -301,7 +303,7 @@ final class Shadowraster {
                     }
                 }
                 while ((py < stop) && (lo < hi)) {
-                    Raster.raRow(edges, rule, py, lo, hi - lo, row, hits);
+                    Raster.raRowSwept(edges, sweep, rule, py, lo, hi - lo, row, hits);
                     int px = lo;
                     while (px < hi) {
                         int alpha = Port.cellsAt(row, px - lo);

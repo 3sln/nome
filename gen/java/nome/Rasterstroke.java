@@ -277,7 +277,7 @@ final class Rasterstroke {
             if (op == 3) {
                 int x = Port.cellsAt(source, p + 6);
                 int y = Port.cellsAt(source, p + 7);
-                Glyphpath.gyCubic(lines, px, py, Port.cellsAt(source, p + 2), Port.cellsAt(source, p + 3), Port.cellsAt(source, p + 4), Port.cellsAt(source, p + 5), x, y);
+                Glyphpath.gyCubicDevice(lines, px, py, Port.cellsAt(source, p + 2), Port.cellsAt(source, p + 3), Port.cellsAt(source, p + 4), Port.cellsAt(source, p + 5), x, y);
                 px = x;
                 py = y;
             }

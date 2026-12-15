@@ -15,31 +15,34 @@ to 2,048 and 512 segments, glyphs read from the TrueType file by the parser
 below with every quadratic split 32 ways), so the reference is the true
 area to about 1e-6.
 
-THE THRESHOLDS ARE THE DESIGN'S, DERIVED, NOT PINNED. nome's scan converter
-(kin/raster.kin) measures horizontal coverage exactly at 1/256 px and samples
-K rows a pixel at their centres (K = 4 today). The gate holds an independent
+THE THRESHOLDS ARE THE DESIGN'S, DERIVED, NOT PINNED. A sample-row scan
+converter measures horizontal coverage exactly and samples K rows a pixel at
+their centres (nome's did, K = 4, until D1689). The gate holds an independent
 model of exactly that design -- K centre sample lines per pixel row, exact
 span lengths, no quantisation -- and computes the model's own error against
 the analytic area on the same shapes. A shape's bound is the model's error
 plus the slack nome's integer pipeline adds and the model does not have: the
-final `floor(c * 255 / full)` (up to 1/255 low), the 1/256-px vertex
-rounding and the 1/1024-px SVG coordinate grid (an edge moved by d px moves a
-pixel's coverage by at most d), and, for curved outlines, nome's own curve
-flattening (its tolerance is a design choice too, `CURVE_SLACK`). So
-`--samples 4` (the default) is what the shipped rasteriser must meet; a
-rasteriser with fewer rows (or a broken one) exceeds it: with two sample rows
-a near-horizontal edge is off by up to a quarter of a pixel where the bound
-allows an eighth plus slack. `--exact` sets K to infinity -- the model's
-error is then zero -- and prints the bounds an exact-area rasteriser (RQ2)
-would need to meet, with nome's standing against them; RQ2 makes that the
-default.
+final rounding to 0..255 (a level is kept as the bound, though since D1689
+the rounding is to the nearest), the 1/256-px vertex rounding and the
+1/1024-px SVG coordinate grid (an edge moved by d px moves a pixel's coverage
+by at most d), and, for curved outlines, nome's own curve flattening (its
+tolerance is a design choice too, `CURVE_SLACK`).
 
-    bb rasteraa                   the gate (K = 4), exit 1 on any breach
-    bb rasteraa --exact           the bounds RQ2's exact coverage must meet
+SINCE D1689 (B27 RQ2) THE SCAN CONVERTER IS EXACT -- K is infinity, the
+model's error is zero -- and the default bounds are the slack alone: what an
+exact-area rasteriser must meet. `--samples 4` holds nome to the bounds of
+the four-row design it shipped before (which an exact one meets with room to
+spare) and prints that design's own model error; with fewer rows (or a broken
+rasteriser) a near-horizontal edge is off by up to a quarter of a pixel.
+
+    bb rasteraa                   the gate (exact bounds), exit 1 on any breach
+    bb rasteraa --samples 4       the bounds of the pre-D1689 four-row design
     bb rasteraa --samples 16      the bounds of another sample-row count
-    bb rasteraa --self-test       negative controls: the model at K = 2 must
-                                  breach the K = 4 bounds, the reference
-                                  must pass them, shifted shapes must breach
+    bb rasteraa --self-test       negative controls: the four-row model must
+                                  breach the exact bounds (at --samples K,
+                                  the model at K/2 the K-row bounds), the
+                                  reference must pass them, shifted shapes
+                                  must breach
     bb rasteraa --dpi 300         one resolution
     bb rasteraa --detail          every shape's row, not only the summary
     bb rasteraa --chrome          also headless Chrome's error (context only)
@@ -69,7 +72,7 @@ ROUNDRECTS = [(20.3, 14.7, 3.0, 0.29, 0.43), (24.1, 21.9, 6.5, 0.61, 0.17)]  # w
 GLYPHS = [(7, 'e'), (7, 'H'), (9, 'e'), (9, 'o'), (9, 'x'), (12, 'a'), (12, 'g'), (12, 'H')]
 # The slack nome's integer pipeline adds and the ideal model has not (see the docstring), in coverage 0..1.
 # An edge moved by d device px changes any pixel's coverage by at most d, so each position error is a coverage bound.
-QUANT = 1/255                    # floor(c*255/full): never above, up to one level below
+QUANT = 1/255                    # the rounding to 0..255: half a level since D1689 (a floor's whole level, the old bound, kept)
 SUBPIXEL = 1/512 + 1/256         # a vertex rounded to 1/256 px, a crossing truncated to the 1/256 below it
 STROKE = 1/256                   # a stroke's outline offset along an integer normal, rounded to the 1/256 px
 CURVE_SLACK = 0.005              # nome flattens curves to chords; a chord's sag inside a pixel
@@ -547,19 +550,22 @@ def breaches(rows, key='nome'):
 
 
 def self_test(items, dpis, k):
-    """Negative controls, on the gate's own arithmetic: the model at K/2 rows
-    must breach the K-row bounds somewhere at every dpi; the analytic
-    reference itself must not; a shape drawn half a pixel off must."""
+    """Negative controls, on the gate's own arithmetic: a coarser design must
+    breach the bounds somewhere at every dpi -- for the exact bounds (K = 0,
+    the default since D1689) the four-row sampler nome shipped before, for
+    the K-row bounds the model at K/2 rows; the analytic reference itself
+    must not; a shape drawn half a pixel off must."""
     bad = 0
+    coarser = 4 if k == 0 else max(1, k // 2)
     for dpi in dpis:
         coarse = shifted = 0
         for item in items:
             ox, oy, w, h = window(item, dpi)
             poly = device(item, dpi, ox, oy)
             want = exact(poly, w, h)
-            model = errors(sampled(poly, w, h, k), want)
+            model = errors(sampled(poly, w, h, k), want) if k else (0.0, 0.0)
             b = bounds(item, model, dpi)
-            fewer = errors(sampled(poly, w, h, max(1, k // 2)), want)
+            fewer = errors(sampled(poly, w, h, coarser), want)
             coarse += fewer[0] > b[0] or fewer[1] > b[1]
             same = errors(want, want)
             if same[0] > b[0] or same[1] > b[1]:
@@ -567,7 +573,7 @@ def self_test(items, dpis, k):
             moved = errors(exact(device(item, dpi, ox, oy, 0.5), w, h), want)
             shifted += moved[0] > b[0] or moved[1] > b[1]
         ok = coarse > 0 and shifted == len(items)
-        print(f'  {"ok  " if ok else "FAIL"} self-test @{dpi}: K={max(1, k//2)} breaches {coarse} of {len(items)} K={k} bounds; '
+        print(f'  {"ok  " if ok else "FAIL"} self-test @{dpi}: K={coarser} breaches {coarse} of {len(items)} {"exact" if k == 0 else f"K={k}"} bounds; '
               f'a 1/2 px shift breaches {shifted} of {len(items)}')
         bad += not ok
     return bad
@@ -575,8 +581,9 @@ def self_test(items, dpis, k):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--samples', type=int, default=4, help='sample rows per pixel of the design under test (default 4)')
-    ap.add_argument('--exact', action='store_true', help='bounds for exact area coverage (RQ2)')
+    ap.add_argument('--samples', type=int, default=0,
+                    help="hold nome to the bounds of a K-sample-row design instead (4 shows the pre-D1689 design's numbers)")
+    ap.add_argument('--exact', action='store_true', help='the exact-area bounds (the default since D1689)')
     ap.add_argument('--self-test', action='store_true')
     ap.add_argument('--dpi', type=int, action='append')
     ap.add_argument('--detail', action='store_true')
@@ -589,7 +596,7 @@ def main():
     dpis = a.dpi or DPIS
     k = 0 if a.exact else a.samples
     items = shapes()
-    controls = self_test(items, dpis, a.samples)
+    controls = self_test(items, dpis, k)
     if a.self_test:
         sys.exit(1 if controls else 0)
     work = Path(tempfile.mkdtemp(prefix='nome-rasteraa.'))

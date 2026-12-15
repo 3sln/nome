@@ -4,7 +4,7 @@
 (ns nome.rasterstroke
   (:require [nome.lang :refer [I32 I64 Cells i32 i64 new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop]]
-            [nome.glyphpath :refer [gy-cubic]]
+            [nome.glyphpath :refer [gy-cubic-device]]
             [nome.lu :refer [lu-root]]
             [nome.vectorpath :refer [vp-valid vp-dash-period vp-dash-phase]]
             [nome.trig :refer [tg-cos tg-sin]]
@@ -167,7 +167,7 @@
             (rs-edge lines px py x y) (set px x) (set py y)))
         (if (== op 3)
           (let [^I32 x (cells-at source (+ p 6)) ^I32 y (cells-at source (+ p 7))]
-            (gy-cubic lines px py (cells-at source (+ p 2)) (cells-at source (+ p 3))
+            (gy-cubic-device lines px py (cells-at source (+ p 2)) (cells-at source (+ p 3))
                       (cells-at source (+ p 4)) (cells-at source (+ p 5)) x y)
             (set px x) (set py y)))
         (if (== op 4)

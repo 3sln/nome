@@ -74,12 +74,35 @@
     (return (- 0 v)))
   (return v))
 
+(defn ^:pub ^I32 gy-device-step []
+  (comment "The step for a curve flattened IN DEVICE SPACE -- an SVG or CSS")
+  (comment "path's, a stroke's -- rather than a glyph's, which is cut in")
+  (comment "font units at any size: a quarter of a pixel (D1689). Coverage")
+  (comment "is the exact area since then, so the chords' sag is most of what")
+  (comment "is left of a curve's error, and a chord's sag falls with the")
+  (comment "square of its length: a 3 px circle cut at whole pixels (seven")
+  (comment "chords a quarter) sagged 0.019 px, `bb rasteraa` holding it")
+  (comment "0.014 off at its edge, where at a quarter (25 chords) it sags")
+  (comment "0.0015 px.")
+  (return 64))
+
+(defn ^:pub ^I32 gy-device-max []
+  (comment "And the device cap: a 32-pixel control polygon at that step.")
+  (comment "Past it a curve is large and gentle -- a quarter circle of")
+  (comment "radius 300 px in 128 chords sags 0.0056 px.")
+  (return 128))
+
+(defn ^:pub ^I32 gy-cut-by [^I32 span ^I32 step ^I32 most]
+  (comment "A control-polygon length into a segment count, at a step and")
+  (comment "under a cap.")
+  (let [^I32 n (+ 1 (quot span step))]
+    (if (> n most)
+      (return most))
+    (return n)))
+
 (defn ^:pub ^I32 gy-cut [^I32 span]
   (comment "A control-polygon length into a segment count.")
-  (let [^I32 n (+ 1 (quot span (gy-step)))]
-    (if (> n (gy-max))
-      (return (gy-max)))
-    (return n)))
+  (return (gy-cut-by span (gy-step) (gy-max))))
 
 (defn ^I32 gy-div [^I64 num ^I64 den]
   (comment "Rounded division in sixty-four bits, half away from zero. The")
@@ -127,12 +150,14 @@
           (set k (+ k 1)))))
   (return 0))
 
-(defn ^:pub ^I32 gy-cubic [^:mut ^Cells edges ^I32 x0 ^I32 y0 ^I32 ax ^I32 ay
-                     ^I32 bx ^I32 by ^I32 x1 ^I32 y1]
-  (comment "And a cubic, which CFF charstrings draw and `glyf` never does.")
-  (let [^I32 n (gy-cut (+ (+ (+ (gy-abs (- ax x0)) (gy-abs (- ay y0)))
-                             (+ (gy-abs (- bx ax)) (gy-abs (- by ay))))
-                          (+ (gy-abs (- x1 bx)) (gy-abs (- y1 by)))))
+(defn ^:pub ^I32 gy-cubic-by [^:mut ^Cells edges ^I32 x0 ^I32 y0 ^I32 ax ^I32 ay
+                     ^I32 bx ^I32 by ^I32 x1 ^I32 y1 ^I32 step ^I32 most]
+  (comment "And a cubic, which CFF charstrings draw and `glyf` never does,")
+  (comment "at a given step and cap.")
+  (let [^I32 n (gy-cut-by (+ (+ (+ (gy-abs (- ax x0)) (gy-abs (- ay y0)))
+                                (+ (gy-abs (- bx ax)) (gy-abs (- by ay))))
+                             (+ (gy-abs (- x1 bx)) (gy-abs (- y1 by))))
+                          step most)
         ^:mut ^I32 px x0
         ^:mut ^I32 py y0
         ^:mut ^I32 k 1]
@@ -159,6 +184,16 @@
               (set py qy)))
           (set k (+ k 1)))))
   (return 0))
+
+(defn ^:pub ^I32 gy-cubic [^:mut ^Cells edges ^I32 x0 ^I32 y0 ^I32 ax ^I32 ay
+                     ^I32 bx ^I32 by ^I32 x1 ^I32 y1]
+  (comment "A glyph's cubic, at the glyph step.")
+  (return (gy-cubic-by edges x0 y0 ax ay bx by x1 y1 (gy-step) (gy-max))))
+
+(defn ^:pub ^I32 gy-cubic-device [^:mut ^Cells edges ^I32 x0 ^I32 y0 ^I32 ax ^I32 ay
+                     ^I32 bx ^I32 by ^I32 x1 ^I32 y1]
+  (comment "A device-space cubic, at the device step.")
+  (return (gy-cubic-by edges x0 y0 ax ay bx by x1 y1 (gy-device-step) (gy-device-max))))
 
 ;; ------------------------------------------------------------ TrueType
 

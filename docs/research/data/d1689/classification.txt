@@ -1,0 +1,35 @@
+test/acceptance/filterinput/case-59.html.pdf: pages 1=1 text same images 2=2 dims same non-image objects identical bytes 16281->16292
+test/acceptance/filterinput/case-60.html.pdf: pages 1=1 text same images 2=2 dims same non-image objects identical bytes 16013->16022
+test/acceptance/filterinput/case-76.html.pdf: pages 1=1 text same images 2=2 dims same non-image objects identical bytes 19104->19430
+test/acceptance/filterinput/case-88.html.pdf: pages 1=1 text same images 2=2 dims same non-image objects identical bytes 19104->19430
+test/acceptance/filterinput/case-89.html.pdf: pages 1=1 text same images 2=2 dims same non-image objects identical bytes 19104->19430
+test/acceptance/filterinput/case-90.html.pdf: pages 1=1 text same images 2=2 dims same non-image objects identical bytes 19104->19430
+test/acceptance/filterinput/case-94.html.pdf: pages 1=1 text same images 2=2 dims same non-image objects identical bytes 16697->16738
+test/acceptance/filterinput/case-95.html.pdf: pages 1=1 text same images 2=2 dims same non-image objects identical bytes 19041->19068
+test/acceptance/memo-text-shadows.html.pdf: pages 1=1 text same images 4=4 dims same non-image objects identical bytes 94586->94662
+test/acceptance/report-shadow-panels.html.pdf: pages 1=1 text same images 8=8 dims same non-image objects identical bytes 139081->139022
+test/acceptance/shadowinput/probes.html.pdf: pages 1=1 text same images 8=8 dims same non-image objects identical bytes 118441->118384
+test/acceptance/textshadowinput/probes.html.pdf: pages 1=1 text same images 8=8 dims same non-image objects identical bytes 65080->64814
+test/acceptance/textshadowinput/values.html.pdf: pages 1=1 text same images 6=6 dims same non-image objects identical bytes 32253->32322
+test/chromediff/fw-positioned-badges.html.pdf: pages 1=1 text same images 2=2 dims same non-image objects identical bytes 45974->45990
+test/chromediff/fw-pricing.html.pdf: pages 1=1 text same images 2=2 dims same non-image objects identical bytes 78240->78192
+test/flex/css-flexbox-1.html.pdf: pages 119=119 text same images 2=2 dims same non-image objects 1 differ bytes 3061073->3061052
+test/svgout/filters.html.pdf: pages 4=4 text same images 10=10 dims same non-image objects identical bytes 687846->688469
+
+test/acceptance/filterinput/case-59.html.pdf: page 1 at 150 dpi gray, 0 of 105750 pixels differ, max 0, mean of those 0.0
+test/acceptance/filterinput/case-60.html.pdf: page 1 at 150 dpi gray, 252 of 105750 pixels differ, max 13, mean of those 10.4
+test/acceptance/filterinput/case-76.html.pdf: page 1 at 150 dpi gray, 1415 of 105750 pixels differ, max 2, mean of those 1.0
+test/acceptance/filterinput/case-88.html.pdf: page 1 at 150 dpi gray, 1415 of 105750 pixels differ, max 2, mean of those 1.0
+test/acceptance/filterinput/case-89.html.pdf: page 1 at 150 dpi gray, 1415 of 105750 pixels differ, max 2, mean of those 1.0
+test/acceptance/filterinput/case-90.html.pdf: page 1 at 150 dpi gray, 1415 of 105750 pixels differ, max 2, mean of those 1.0
+test/acceptance/filterinput/case-94.html.pdf: page 1 at 150 dpi gray, 90 of 105750 pixels differ, max 57, mean of those 29.9
+test/acceptance/filterinput/case-95.html.pdf: page 1 at 150 dpi gray, 201 of 105750 pixels differ, max 24, mean of those 6.2
+test/acceptance/memo-text-shadows.html.pdf: page 1 at 150 dpi gray, 630 of 875000 pixels differ, max 1, mean of those 1.0
+test/acceptance/report-shadow-panels.html.pdf: page 1 at 150 dpi gray, 1702 of 875000 pixels differ, max 1, mean of those 1.0
+test/acceptance/shadowinput/probes.html.pdf: page 1 at 150 dpi gray, 36 of 813000 pixels differ, max 1, mean of those 1.0
+test/acceptance/textshadowinput/probes.html.pdf: page 1 at 150 dpi gray, 1947 of 813000 pixels differ, max 1, mean of those 1.0
+test/acceptance/textshadowinput/values.html.pdf: page 1 at 150 dpi gray, 192 of 625000 pixels differ, max 2, mean of those 1.2
+test/chromediff/fw-positioned-badges.html.pdf: page 1 at 150 dpi gray, 1128 of 2103750 pixels differ, max 1, mean of those 1.0
+test/chromediff/fw-pricing.html.pdf: page 1 at 150 dpi gray, 1683 of 2176714 pixels differ, max 1, mean of those 1.0
+test/flex/css-flexbox-1.html.pdf: page 1 at 150 dpi gray, 0 of 1286130 pixels differ, max 0, mean of those 0.0
+test/svgout/filters.html.pdf: page 1 at 150 dpi gray, 0 of 457719 pixels differ, max 0, mean of those 0.0

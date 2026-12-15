@@ -277,7 +277,7 @@ internal static class Rasterstroke {
             if (op == 3) {
                 int x = Port.CellsAt(source, p + 6);
                 int y = Port.CellsAt(source, p + 7);
-                Glyphpath.GyCubic(lines, px, py, Port.CellsAt(source, p + 2), Port.CellsAt(source, p + 3), Port.CellsAt(source, p + 4), Port.CellsAt(source, p + 5), x, y);
+                Glyphpath.GyCubicDevice(lines, px, py, Port.CellsAt(source, p + 2), Port.CellsAt(source, p + 3), Port.CellsAt(source, p + 4), Port.CellsAt(source, p + 5), x, y);
                 px = x;
                 py = y;
             }

@@ -40,13 +40,39 @@ func gyAbs(v int32) int32 {
 	return v
 }
 
-func GyCut(span int32) int32 {
-	// A control-polygon length into a segment count.
-	var n int32 = 1 + (span / GyStep())
-	if n > GyMax() {
-		return GyMax()
+func GyDeviceStep() int32 {
+	// The step for a curve flattened IN DEVICE SPACE -- an SVG or CSS
+	// path's, a stroke's -- rather than a glyph's, which is cut in
+	// font units at any size: a quarter of a pixel (D1689). Coverage
+	// is the exact area since then, so the chords' sag is most of what
+	// is left of a curve's error, and a chord's sag falls with the
+	// square of its length: a 3 px circle cut at whole pixels (seven
+	// chords a quarter) sagged 0.019 px, `bb rasteraa` holding it
+	// 0.014 off at its edge, where at a quarter (25 chords) it sags
+	// 0.0015 px.
+	return 64
+}
+
+func GyDeviceMax() int32 {
+	// And the device cap: a 32-pixel control polygon at that step.
+	// Past it a curve is large and gentle -- a quarter circle of
+	// radius 300 px in 128 chords sags 0.0056 px.
+	return 128
+}
+
+func GyCutBy(span int32, step int32, most int32) int32 {
+	// A control-polygon length into a segment count, at a step and
+	// under a cap.
+	var n int32 = 1 + (span / step)
+	if n > most {
+		return most
 	}
 	return n
+}
+
+func GyCut(span int32) int32 {
+	// A control-polygon length into a segment count.
+	return GyCutBy(span, GyStep(), GyMax())
 }
 
 func gyDiv(num int64, den int64) int32 {
@@ -93,9 +119,10 @@ func gyQuad(edges *port.Cells, x0 int32, y0 int32, cx int32, cy int32, x1 int32,
 	return 0
 }
 
-func GyCubic(edges *port.Cells, x0 int32, y0 int32, ax int32, ay int32, bx int32, by int32, x1 int32, y1 int32) int32 {
-	// And a cubic, which CFF charstrings draw and `glyf` never does.
-	var n int32 = GyCut(((gyAbs(ax-x0) + gyAbs(ay-y0)) + (gyAbs(bx-ax) + gyAbs(by-ay))) + (gyAbs(x1-bx) + gyAbs(y1-by)))
+func GyCubicBy(edges *port.Cells, x0 int32, y0 int32, ax int32, ay int32, bx int32, by int32, x1 int32, y1 int32, step int32, most int32) int32 {
+	// And a cubic, which CFF charstrings draw and `glyf` never does,
+	// at a given step and cap.
+	var n int32 = GyCutBy(((gyAbs(ax-x0)+gyAbs(ay-y0))+(gyAbs(bx-ax)+gyAbs(by-ay)))+(gyAbs(x1-bx)+gyAbs(y1-by)), step, most)
 	var px int32 = x0
 	var py int32 = y0
 	var k int32 = 1
@@ -111,6 +138,16 @@ func GyCubic(edges *port.Cells, x0 int32, y0 int32, ax int32, ay int32, bx int32
 		k += 1
 	}
 	return 0
+}
+
+func GyCubic(edges *port.Cells, x0 int32, y0 int32, ax int32, ay int32, bx int32, by int32, x1 int32, y1 int32) int32 {
+	// A glyph's cubic, at the glyph step.
+	return GyCubicBy(edges, x0, y0, ax, ay, bx, by, x1, y1, GyStep(), GyMax())
+}
+
+func GyCubicDevice(edges *port.Cells, x0 int32, y0 int32, ax int32, ay int32, bx int32, by int32, x1 int32, y1 int32) int32 {
+	// A device-space cubic, at the device step.
+	return GyCubicBy(edges, x0, y0, ax, ay, bx, by, x1, y1, GyDeviceStep(), GyDeviceMax())
 }
 
 func gyPx(pts *port.Cells, i int32, size int32, upem int32, ox int32) int32 {

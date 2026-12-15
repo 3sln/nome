@@ -12,7 +12,7 @@
             [nome.vectorpath :refer [vp-compose vp-div vp-move vp-line vp-close]]
             [nome.rasterstroke :refer [rs-outline]]
             [nome.rastergradient :refer [rg-sample]]
-            [nome.raster :refer [ra-row]]
+            [nome.raster :refer [ra-row-swept]]
             [nome.surface :refer [su-new-budget su-width su-height su-get su-mul
                                   su-group su-group-within su-through su-mask-at su-unpremul su-over su-blend]]
             [nome.limits :refer [lk-charge-pixels]]
@@ -109,12 +109,12 @@
                       ^Cells tape ^I32 gradient ^Cells matrix ^I64 determinant
                       ^:mut ^Cells clips ^I32 prior ^I32 store ^:mut ^Cells pixels]
   (let [^I32 w (su-width pixels) ^I32 h (su-height pixels) ^Cells bounds (new-cells)
-        ^Cells coverage (new-cells) ^Cells hits (new-cells)]
+        ^Cells coverage (new-cells) ^Cells hits (new-cells) ^Cells sweep (new-cells)]
     (rdl-bounds edges w h bounds)
     (let [^I32 left (cells-at bounds 0) ^I32 right (cells-at bounds 2)
           ^I32 bottom (cells-at bounds 3) ^:mut ^I32 y (cells-at bounds 1)]
       (while (and (< y bottom) (< left right))
-        (do (ra-row edges rule y left (- right left) coverage hits)
+        (do (ra-row-swept edges sweep rule y left (- right left) coverage hits)
             (let [^:mut ^I32 x left]
               (while (< x right)
                 (let [^I32 point (+ (* y w) x)
@@ -270,7 +270,7 @@
     (if (and (!= kind 1) (!= kind 2)) (return -1))
     (let [^Cells inverse (new-cells) ^Cells raw (new-cells) ^Cells opacity (new-cells)
           ^Cells info (new-cells) ^Cells path (new-cells) ^Cells edges (new-cells) ^Cells bounds (new-cells)
-          ^Cells coverage (new-cells) ^Cells hits (new-cells) ^:mut ^I32 smooth 0
+          ^Cells coverage (new-cells) ^Cells hits (new-cells) ^Cells sweep (new-cells) ^:mut ^I32 smooth 0
           ^:mut ^I32 sample-left 0 ^:mut ^I32 sample-top 0 ^:mut ^I32 sample-w iw ^:mut ^I32 sample-h ih]
       (if (< (fr-inverse matrix inverse) 0) (return 0))
       (if (< (fr-decode id data rows raw opacity info) 0) (return -1))
@@ -289,7 +289,7 @@
       (let [^I32 left (cells-at bounds 0) ^I32 right (cells-at bounds 2)
             ^I32 bottom (cells-at bounds 3) ^:mut ^I32 y (cells-at bounds 1)]
         (while (and (< y bottom) (< left right))
-          (do (ra-row edges 0 y left (- right left) coverage hits)
+          (do (ra-row-swept edges sweep 0 y left (- right left) coverage hits)
               (let [^:mut ^I32 x left]
                 (while (< x right)
                   (let [^I32 c (su-mul (rdl-clip clips clip (+ (* y w) x)) (cells-at coverage (- x left)))]

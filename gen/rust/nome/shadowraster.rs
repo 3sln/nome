@@ -257,6 +257,7 @@ pub fn sr_surface_budget(tape: &mut crate::port::Cells, from: i32, end: i32, fac
     let edges: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let row: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let hits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sweep: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let masks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut depth: i32 = 0;
     while at < end {
@@ -273,6 +274,7 @@ pub fn sr_surface_budget(tape: &mut crate::port::Cells, from: i32, end: i32, fac
             let mut lo: i32 = 0;
             let mut hi: i32 = w;
             let mut stop: i32 = h;
+            ra_sweep_clear(sweep);
             if (op == dl_glyphs()) || (op == 29) {
                 lo = w;
                 hi = 0;
@@ -310,7 +312,7 @@ pub fn sr_surface_budget(tape: &mut crate::port::Cells, from: i32, end: i32, fac
                 }
             }
             while (py < stop) && (lo < hi) {
-                ra_row(edges, rule, py, lo, hi - lo, row, hits);
+                ra_row_swept(edges, sweep, rule, py, lo, hi - lo, row, hits);
                 let mut px: i32 = lo;
                 while px < hi {
                     let mut alpha: i32 = crate::port::cells_at(row, px - lo);

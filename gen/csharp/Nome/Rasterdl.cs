@@ -140,13 +140,14 @@ internal static class Rasterdl {
         Port.Cells bounds = Port.NewCells();
         Port.Cells coverage = Port.NewCells();
         Port.Cells hits = Port.NewCells();
+        Port.Cells sweep = Port.NewCells();
         RdlBounds(edges, w, h, bounds);
         int left = Port.CellsAt(bounds, 0);
         int right = Port.CellsAt(bounds, 2);
         int bottom = Port.CellsAt(bounds, 3);
         int y = Port.CellsAt(bounds, 1);
         while ((y < bottom) && (left < right)) {
-            Raster.RaRow(edges, rule, y, left, right - left, coverage, hits);
+            Raster.RaRowSwept(edges, sweep, rule, y, left, right - left, coverage, hits);
             int x = left;
             while (x < right) {
                 int point = (y * w) + x;
@@ -387,6 +388,7 @@ internal static class Rasterdl {
         Port.Cells bounds = Port.NewCells();
         Port.Cells coverage = Port.NewCells();
         Port.Cells hits = Port.NewCells();
+        Port.Cells sweep = Port.NewCells();
         int smooth = 0;
         int sampleLeft = 0;
         int sampleTop = 0;
@@ -422,7 +424,7 @@ internal static class Rasterdl {
         int bottom = Port.CellsAt(bounds, 3);
         int y = Port.CellsAt(bounds, 1);
         while ((y < bottom) && (left < right)) {
-            Raster.RaRow(edges, 0, y, left, right - left, coverage, hits);
+            Raster.RaRowSwept(edges, sweep, 0, y, left, right - left, coverage, hits);
             int x = left;
             while (x < right) {
                 int c = Surface.SuMul(RdlClip(clips, clip, (y * w) + x), Port.CellsAt(coverage, x - left));

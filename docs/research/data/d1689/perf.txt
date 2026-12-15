@@ -1,0 +1,24 @@
+text base round=0 cpu=7.33 rc=0 out=15924051 sha=fc12dac2b0b7
+text new round=0 cpu=6.45 rc=0 out=16852490 sha=c4ab49d68929
+cards base round=0 cpu=21.27 rc=0 out=20262097 sha=8fd665c3bc28
+cards new round=0 cpu=18.35 rc=0 out=20302420 sha=a23718bd0f1d
+book base round=0 cpu=17.95 rc=0 out=55713385 sha=875a89e65c48
+book new round=0 cpu=17.24 rc=0 out=59559324 sha=f340bca1b5cb
+text base round=1 cpu=7.35 rc=0 out=15924051 sha=fc12dac2b0b7
+text new round=1 cpu=6.41 rc=0 out=16852490 sha=c4ab49d68929
+cards base round=1 cpu=21.21 rc=0 out=20262097 sha=8fd665c3bc28
+cards new round=1 cpu=18.34 rc=0 out=20302420 sha=a23718bd0f1d
+book base round=1 cpu=17.87 rc=0 out=55713385 sha=875a89e65c48
+book new round=1 cpu=16.94 rc=0 out=59559324 sha=f340bca1b5cb
+text base round=2 cpu=7.23 rc=0 out=15924051 sha=fc12dac2b0b7
+text new round=2 cpu=6.51 rc=0 out=16852490 sha=c4ab49d68929
+cards base round=2 cpu=21.17 rc=0 out=20262097 sha=8fd665c3bc28
+cards new round=2 cpu=18.27 rc=0 out=20302420 sha=a23718bd0f1d
+book base round=2 cpu=17.97 rc=0 out=55713385 sha=875a89e65c48
+book new round=2 cpu=17.18 rc=0 out=59559324 sha=f340bca1b5cb
+SUMMARY text base min=7.23 median=7.33 n=3
+SUMMARY text new min=6.41 median=6.45 n=3
+SUMMARY cards base min=21.17 median=21.21 n=3
+SUMMARY cards new min=18.27 median=18.34 n=3
+SUMMARY book base min=17.87 median=17.95 n=3
+SUMMARY book new min=16.94 median=17.18 n=3

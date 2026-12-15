@@ -72,7 +72,7 @@ internal static class Filterraster {
                 int by = FrDevicePoint(matrix, Port.CellsAt(source, p + 4), Port.CellsAt(source, p + 5), y, pitch, 1, nearest);
                 int qx = FrDevicePoint(matrix, Port.CellsAt(source, p + 6), Port.CellsAt(source, p + 7), x, pitch, 0, nearest);
                 int qy = FrDevicePoint(matrix, Port.CellsAt(source, p + 6), Port.CellsAt(source, p + 7), y, pitch, 1, nearest);
-                Glyphpath.GyCubic(edges, px, py, ax, ay, bx, by, qx, qy);
+                Glyphpath.GyCubicDevice(edges, px, py, ax, ay, bx, by, qx, qy);
                 px = qx;
                 py = qy;
             }
@@ -227,6 +227,7 @@ internal static class Filterraster {
                 Port.Cells edges = Port.NewCells();
                 Port.Cells coverage = Port.NewCells();
                 Port.Cells hits = Port.NewCells();
+                Port.Cells sweep = Port.NewCells();
                 int rule = FrEdges(source, at, faces, matrix, x, y, pitch, edges);
                 int py = 0;
                 int color = -1;
@@ -247,7 +248,7 @@ internal static class Filterraster {
                     return -1;
                 }
                 while (py < h) {
-                    Raster.RaRow(edges, rule, py, 0, w, coverage, hits);
+                    Raster.RaRowSwept(edges, sweep, rule, py, 0, w, coverage, hits);
                     int px = 0;
                     while (px < w) {
                         int cover = Surface.SuMul(Port.CellsAt(coverage, px), Port.CellsAt(masks, (maskDepth * area) + (py * w) + px));

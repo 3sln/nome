@@ -9,7 +9,7 @@
             [nome.vectorpath :refer [vp-move vp-line vp-close]]
             [nome.displaylist :refer [dl-put-stroke dl-put-tile]]
             [nome.shadowraster :refer [sr-zlib]]
-            [kin.lang :refer [defn return let set while if do + - * quot < <= == !=]]))
+            [kin.lang :refer [defn return let set while if do comment + - * quot < <= == !=]]))
 
 (deftest test-display-list-stroke-has-fractional-edge-coverage
  (let [^Cells tape (new-cells) ^Cells pixels (new-cells)
@@ -17,8 +17,10 @@
   (vp-move path 0 1024) (vp-line path 2048 1024)
   (dl-put-stroke tape 0 -65536 1024 0 0 65536 0 (new-cells) path)
   (assert-eq (rdl-render tape (new-blobs) (new-cells) (new-cells) 0 96 3 3 0 0 pixels (new-cells)) 0 "stroke renders")
-  (assert-eq (su-get pixels 1 0 0) 127 "one half of the top pixel")
-  (assert-eq (su-get pixels 1 1 3) 127 "one half of the bottom pixel")
+  (comment "Half a pixel is 255/2 = 127.5, which the exact-area converter")
+  (comment "rounds to 128 (D1689; the sample-row one's floor gave 127).")
+  (assert-eq (su-get pixels 1 0 0) 128 "one half of the top pixel")
+  (assert-eq (su-get pixels 1 1 3) 128 "one half of the bottom pixel")
   (assert-eq (su-get pixels 2 1 3) 0 "butt cap terminates at the endpoint")))
 (deftest test-display-list-group-is-clipped-once
   (assert-eq (rdl-probe) 8405056 "one compositor sees the occluded red and fractional blue"))

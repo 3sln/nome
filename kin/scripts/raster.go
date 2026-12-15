@@ -3,13 +3,13 @@
 // THERE IS NO SPECIFICATION FOR THIS, so the gate cannot transcribe one. It
 // does three things instead:
 //
-//   - a second reading of the same definition, structured differently: it
-//     accumulates coverage per PIXEL by intersecting each span with each
-//     pixel's own range, where the module walks the span and clamps;
+//   - a second reading of the same definition, structured differently: the
+//     module's coverage is the exact area (D1689), cut into bands per ROW
+//     and summed in integers; this cuts each PIXEL into slabs and
+//     integrates in floating point, and the two must agree within a level;
 //   - EXACT ANSWERS WHERE THE ANSWER MUST BE EXACT. A pixel-aligned
-//     rectangle covers whole pixels wholly, and horizontal coverage is
-//     exact within a sample row, so a rectangle whose y bounds are whole
-//     pixels has an area the coverage must reproduce to the unit;
+//     rectangle covers whole pixels wholly, so a rectangle whose bounds
+//     are whole pixels has an area the coverage must reproduce to the unit;
 //   - and the symmetries: reversing a polygon's winding cannot change what
 //     it covers under either rule, translating it by a whole pixel
 //     translates the coverage, and coverage never leaves 0..255.
@@ -22,6 +22,7 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -82,82 +83,142 @@ func coverage(p poly, py, left, wide int32) []int32 {
 }
 
 // --- the same definition, read again
+//
+// THE AREA, COMPUTED ANOTHER WAY (D1689). The module cuts a pixel row into
+// bands at edge ends and crossings and sums closed-form trapezoid columns in
+// integers; this cuts each PIXEL into slabs, in floating point, at every y
+// where anything about the pixel's cross-section can change -- an edge end,
+// a crossing of two edges, and an edge meeting either of the pixel's sides
+// -- and integrates the inside width at each slab's two ends and its middle
+// (Simpson's rule; the width is linear inside a slab, so any of the three
+// would do, and reading all three costs nothing worth saving).
+// Inside a slab the edges' order is fixed, so the fill rule read at the
+// slab's middle holds for all of it. Nothing is shared with the module but
+// the definition: the fill rules and what a pixel is.
 
-type crossing struct {
-	x    int32
-	wind int32
+type seg struct {
+	x0, y0, x1, y1 float64
+	wind           int
+}
+
+func segsOf(p poly) []seg {
+	var out []seg
+	for _, r := range p.rings {
+		n := len(r) / 2
+		for i := 0; i < n; i++ {
+			j := (i + 1) % n
+			x0, y0 := float64(r[i*2])/256, float64(r[i*2+1])/256
+			x1, y1 := float64(r[j*2])/256, float64(r[j*2+1])/256
+			if y0 == y1 {
+				continue
+			}
+			w := 1
+			if y0 > y1 {
+				x0, y0, x1, y1, w = x1, y1, x0, y0, -1
+			}
+			out = append(out, seg{x0, y0, x1, y1, w})
+		}
+	}
+	return out
+}
+
+func (e seg) at(y float64) float64 {
+	return e.x0 + (y-e.y0)*(e.x1-e.x0)/(e.y1-e.y0)
+}
+
+// the inside width at y between pixel sides a and b
+func insideWidth(ss []seg, rule int32, y, a, b float64) float64 {
+	type hit struct {
+		x    float64
+		wind int
+	}
+	var hits []hit
+	for _, e := range ss {
+		if e.y0 <= y && y < e.y1 {
+			hits = append(hits, hit{e.at(y), e.wind})
+		}
+	}
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].x < hits[j].x })
+	total, wind := 0.0, 0
+	for j := 0; j+1 < len(hits); j++ {
+		wind += hits[j].wind
+		inside := wind != 0
+		if rule == raster.RaEvenodd() {
+			inside = (j+1)%2 == 1
+		}
+		if !inside {
+			continue
+		}
+		lo, hi := math.Max(hits[j].x, a), math.Min(hits[j+1].x, b)
+		if hi > lo {
+			total += hi - lo
+		}
+	}
+	return total
 }
 
 func second(p poly, py, left, wide int32) []int32 {
-	sub := raster.RaSub()
-	rows := raster.RaRows()
-	acc := make([]int32, wide)
-	for k := int32(0); k < rows; k++ {
-		sy := raster.RaSampleY(py, k)
-		var hits []crossing
-		var flat [][4]int32
-		for _, r := range p.rings {
-			n := len(r) / 2
-			for i := 0; i < n; i++ {
-				j := (i + 1) % n
-				flat = append(flat, [4]int32{r[i*2], r[i*2+1], r[j*2],
-					r[j*2+1]})
+	ss := segsOf(p)
+	out := make([]int32, wide)
+	top, bottom := float64(py), float64(py+1)
+	for px := int32(0); px < wide; px++ {
+		a, b := float64(left+px), float64(left+px+1)
+		cuts := []float64{top, bottom}
+		add := func(y float64) {
+			if y > top && y < bottom {
+				cuts = append(cuts, y)
 			}
 		}
-		for _, e := range flat {
-			ax, ay, bx, by := e[0], e[1], e[2], e[3]
-			lo, hi, w := ay, by, int32(1)
-			if ay > by {
-				lo, hi, w = by, ay, -1
+		for i, e := range ss {
+			add(e.y0)
+			add(e.y1)
+			for _, side := range []float64{a, b} {
+				if e.x1 != e.x0 {
+					add(e.y0 + (side-e.x0)*(e.y1-e.y0)/(e.x1-e.x0))
+				}
 			}
-			if !(lo <= sy && sy < hi) {
+			for _, f := range ss[i+1:] {
+				// where e and f meet, if they do inside both
+				ea, eb := e.x0-e.y0*(e.x1-e.x0)/(e.y1-e.y0), (e.x1-e.x0)/(e.y1-e.y0)
+				fa, fb := f.x0-f.y0*(f.x1-f.x0)/(f.y1-f.y0), (f.x1-f.x0)/(f.y1-f.y0)
+				if eb != fb {
+					y := (fa - ea) / (eb - fb)
+					if y > math.Max(e.y0, f.y0) && y < math.Min(e.y1, f.y1) {
+						add(y)
+					}
+				}
+			}
+		}
+		sort.Float64s(cuts)
+		area := 0.0
+		for k := 0; k+1 < len(cuts); k++ {
+			y0, y1 := cuts[k], cuts[k+1]
+			if y1-y0 < 1e-12 {
 				continue
 			}
-			// from the LOWER end, so an edge and its reverse agree: a
-			// truncating division is not symmetric
-			px0, py0, px1, py1 := ax, ay, bx, by
-			if py0 > py1 {
-				px0, py0, px1, py1 = px1, py1, px0, py0
-			}
-			x := px0 + int32(int64(sy-py0)*int64(px1-px0)/int64(py1-py0))
-			hits = append(hits, crossing{x, w})
+			// the ends just inside the slab, so a half-open edge that ends
+			// at y0 or begins at y1 is read on the right side of its end
+			eps := (y1 - y0) * 1e-9
+			w0 := insideWidth(ss, p.rule, y0+eps, a, b)
+			wm := insideWidth(ss, p.rule, (y0+y1)/2, a, b)
+			w1 := insideWidth(ss, p.rule, y1-eps, a, b)
+			area += (y1 - y0) * (w0 + 4*wm + w1) / 6
 		}
-		sort.SliceStable(hits, func(a, b int) bool {
-			return hits[a].x < hits[b].x
-		})
-		wind := int32(0)
-		for j := 0; j+1 < len(hits); j++ {
-			wind += hits[j].wind
-			inside := wind != 0
-			if p.rule == raster.RaEvenodd() {
-				inside = (j+1)%2 == 1
-			}
-			if !inside {
-				continue
-			}
-			xa, xb := hits[j].x, hits[j+1].x
-			// per PIXEL rather than per span: ask each pixel how much of
-			// this span lies in it
-			for px := int32(0); px < wide; px++ {
-				lo := (left + px) * sub
-				hi := lo + sub
-				a, b := xa, xb
-				if a < lo {
-					a = lo
-				}
-				if b > hi {
-					b = hi
-				}
-				if b > a {
-					acc[px] += b - a
-				}
-			}
+		out[px] = int32(math.Floor(area*255 + 0.5))
+	}
+	return out
+}
+
+// within one level: the module rounds a band's edge ends to 1/1024 px and a
+// crossing's cut to the subpixel, and the float area lands on the other side
+// of a half level by less than that
+func near(got, want []int32) bool {
+	for i := range got {
+		if d := got[i] - want[i]; d > 1 || d < -1 {
+			return false
 		}
 	}
-	for i := range acc {
-		acc[i] = acc[i] * 255 / raster.RaFull()
-	}
-	return acc
+	return true
 }
 
 func readCases(path string) ([]caseRow, error) {
@@ -376,7 +437,7 @@ func main() {
 			for left := int32(-1); left <= 2; left++ {
 				swept++
 				got := coverage(p, py, left, 6)
-				if want := second(p, py, left, 6); show(got) != show(want) {
+				if want := second(p, py, left, 6); !near(got, want) {
 					bad = fmt.Sprintf("row %d from %d: %s and the second "+
 						"reading says %s", py, left, show(got), show(want))
 					break
@@ -411,8 +472,53 @@ func main() {
 		pass++
 	}
 
-	fmt.Printf("  %d rows, %d rectangles, %d swept\n", len(rows), exact,
-		swept)
+	// THE SWEEP FINDS THE SAME EDGES. `ra-row-swept` keeps a path's edges
+	// in order of upper y and the candidates for the current row; its rows
+	// must be `ra-row`'s exactly -- drawn top to bottom as a renderer does,
+	// drawn bottom to top (every row a restart), and with the sweep reused
+	// for the NEXT shape after `ra-sweep-clear`, as shadowraster reuses one.
+	// The shapes add a tall many-edged ring (a 64-gon, so edges join and
+	// leave the candidates row by row) to the ones above.
+	ring := []int32{}
+	for k := 0; k < 64; k++ {
+		t := 2 * math.Pi * float64(k) / 64
+		ring = append(ring, int32(900+800*math.Cos(t)), int32(1000+900*math.Sin(t)))
+	}
+	sweepShapes := append([]poly{{raster.RaNonzero(), [][]int32{ring}},
+		{raster.RaEvenodd(), [][]int32{ring, {500, 600, 1300, 700, 900, 1500}}}}, shapes...)
+	sweep := port.NewCells()
+	sweptRows, sweepBad := 0, ""
+	for _, p := range sweepShapes {
+		raster.RaSweepClear(sweep)
+		es := edgesOf(p)
+		for _, order := range []int{1, -1} {
+			for k := int32(0); k <= 9 && sweepBad == ""; k++ {
+				py := k - 1
+				if order < 0 {
+					py = 8 - k
+				}
+				want := coverage(p, py, -1, 9)
+				acc, hits := port.NewCells(), port.NewCells()
+				raster.RaRowSwept(es, sweep, p.rule, py, -1, 9, acc, hits)
+				var got []int32
+				for i := int32(0); i < 9; i++ {
+					got = append(got, port.CellsAt(acc, i))
+				}
+				sweptRows++
+				if show(got) != show(want) {
+					sweepBad = fmt.Sprintf("the sweep gives %s on row %d and ra-row %s", show(got), py, show(want))
+				}
+			}
+		}
+	}
+	if sweepBad != "" {
+		note(sweepBad)
+	} else {
+		pass++
+	}
+
+	fmt.Printf("  %d rows, %d rectangles, %d swept, %d through a sweep\n", len(rows), exact,
+		swept, sweptRows)
 	if len(rows) < 10 {
 		fmt.Printf("  FAIL only %d rows\n", len(rows))
 		fail++
@@ -438,7 +544,7 @@ func show(v []int32) string {
 
 func properties(p poly, py, left, wide int32) string {
 	got := coverage(p, py, left, wide)
-	if want := second(p, py, left, wide); show(got) != show(want) {
+	if want := second(p, py, left, wide); !near(got, want) {
 		return fmt.Sprintf("%s and the second reading says %s", show(got),
 			show(want))
 	}

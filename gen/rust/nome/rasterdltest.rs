@@ -18,8 +18,10 @@ fn test_display_list_stroke_has_fractional_edge_coverage() {
     vp_line(path, 2048, 1024);
     dl_put_stroke(tape, 0, -65536, 1024, 0, 0, 65536, 0, &mut crate::port::Cells::new(), path);
     crate::port::assert_eq(rdl_render(tape, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 96, 3, 3, 0, 0, pixels, &mut crate::port::Cells::new()), 0, "stroke renders");
-    crate::port::assert_eq(su_get(pixels, 1, 0, 0), 127, "one half of the top pixel");
-    crate::port::assert_eq(su_get(pixels, 1, 1, 3), 127, "one half of the bottom pixel");
+    // Half a pixel is 255/2 = 127.5, which the exact-area converter
+    // rounds to 128 (D1689; the sample-row one's floor gave 127).
+    crate::port::assert_eq(su_get(pixels, 1, 0, 0), 128, "one half of the top pixel");
+    crate::port::assert_eq(su_get(pixels, 1, 1, 3), 128, "one half of the bottom pixel");
     crate::port::assert_eq(su_get(pixels, 2, 1, 3), 0, "butt cap terminates at the endpoint");
 }
 #[test]

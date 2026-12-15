@@ -140,13 +140,14 @@ final class Rasterdl {
         Port.Cells bounds = Port.newCells();
         Port.Cells coverage = Port.newCells();
         Port.Cells hits = Port.newCells();
+        Port.Cells sweep = Port.newCells();
         rdlBounds(edges, w, h, bounds);
         int left = Port.cellsAt(bounds, 0);
         int right = Port.cellsAt(bounds, 2);
         int bottom = Port.cellsAt(bounds, 3);
         int y = Port.cellsAt(bounds, 1);
         while ((y < bottom) && (left < right)) {
-            Raster.raRow(edges, rule, y, left, right - left, coverage, hits);
+            Raster.raRowSwept(edges, sweep, rule, y, left, right - left, coverage, hits);
             int x = left;
             while (x < right) {
                 int point = (y * w) + x;
@@ -387,6 +388,7 @@ final class Rasterdl {
         Port.Cells bounds = Port.newCells();
         Port.Cells coverage = Port.newCells();
         Port.Cells hits = Port.newCells();
+        Port.Cells sweep = Port.newCells();
         int smooth = 0;
         int sampleLeft = 0;
         int sampleTop = 0;
@@ -422,7 +424,7 @@ final class Rasterdl {
         int bottom = Port.cellsAt(bounds, 3);
         int y = Port.cellsAt(bounds, 1);
         while ((y < bottom) && (left < right)) {
-            Raster.raRow(edges, 0, y, left, right - left, coverage, hits);
+            Raster.raRowSwept(edges, sweep, 0, y, left, right - left, coverage, hits);
             int x = left;
             while (x < right) {
                 int c = Surface.suMul(rdlClip(clips, clip, (y * w) + x), Port.cellsAt(coverage, x - left));

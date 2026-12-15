@@ -96,9 +96,13 @@ func secDiv(num, den int64) int32 {
 }
 
 func secCut(span int32) int32 {
-	n := 1 + span/glyphpath.GyStep()
-	if n > glyphpath.GyMax() {
-		return glyphpath.GyMax()
+	return secCutBy(span, glyphpath.GyStep(), glyphpath.GyMax())
+}
+
+func secCutBy(span, step, most int32) int32 {
+	n := 1 + span/step
+	if n > most {
+		return most
 	}
 	return n
 }
@@ -130,8 +134,12 @@ func secQuad(out *[][4]int32, x0, y0, cx, cy, x1, y1 int32) {
 }
 
 func secCubic(out *[][4]int32, x0, y0, ax, ay, bx, by, x1, y1 int32) {
-	n := secCut(secAbs(ax-x0) + secAbs(ay-y0) + secAbs(bx-ax) +
-		secAbs(by-ay) + secAbs(x1-bx) + secAbs(y1-by))
+	secCubicBy(out, x0, y0, ax, ay, bx, by, x1, y1, glyphpath.GyStep(), glyphpath.GyMax())
+}
+
+func secCubicBy(out *[][4]int32, x0, y0, ax, ay, bx, by, x1, y1, step, most int32) {
+	n := secCutBy(secAbs(ax-x0)+secAbs(ay-y0)+secAbs(bx-ax)+
+		secAbs(by-ay)+secAbs(x1-bx)+secAbs(y1-by), step, most)
 	px, py := x0, y0
 	for k := int32(1); k <= n; k++ {
 		u, t := int64(n-k), int64(k)
@@ -607,6 +615,45 @@ func main() {
 			continue
 		}
 		pass++
+	}
+	// THE DEVICE-SPACE CUBIC (D1689): an SVG or CSS path's curve and a
+	// stroke's, cut at `gy-device-step` under `gy-device-max` -- the walk
+	// read a second time at those constants, edge for edge, over a quarter
+	// circle at radii from a pixel to past the cap; and its chords' sag
+	// held to the bound the step gives (a chord whose control polygon is a
+	// step long falls short of it by at most step/8) plus a subpixel of
+	// rounding, or past the cap a circle's own sag at that many chords.
+	for _, r := range []int32{256, 768, 2400, 9000, 77000} {
+		k := r * 552 / 1000
+		got := port.NewCells()
+		glyphpath.GyCubicDevice(got, r, 0, r, k, k, r, 0, r)
+		var want [][4]int32
+		secCubicBy(&want, r, 0, r, k, k, r, 0, r, glyphpath.GyDeviceStep(), glyphpath.GyDeviceMax())
+		same := port.CellsLen(got) == int32(len(want)*4)
+		worst := 0.0
+		for i := 0; same && i < len(want); i++ {
+			for j := 0; j < 4; j++ {
+				if port.CellsAt(got, int32(i*4+j)) != want[i][j] {
+					same = false
+				}
+			}
+			mx, my := float64(want[i][0]+want[i][2])/2, float64(want[i][1]+want[i][3])/2
+			if sag := float64(r) - math.Hypot(mx, my); sag > worst {
+				worst = sag
+			}
+		}
+		bound := float64(glyphpath.GyDeviceStep())/8 + 1
+		if n := len(want); n == int(glyphpath.GyDeviceMax()) {
+			// the 0.552 control point keeps the arc within 0.03% of r
+			bound = float64(r)*(1-math.Cos(math.Pi/4/float64(n))) + float64(r)*0.0003 + 1
+		}
+		if !same {
+			note(fmt.Sprintf("a device cubic of radius %d is not the second reading's %d edges", r, len(want)))
+		} else if worst > bound {
+			note(fmt.Sprintf("a device cubic of radius %d sags %.2f subpixels, past %.2f", r, worst, bound))
+		} else {
+			pass++
+		}
 	}
 	if glyphpath.GyStep() <= 0 || glyphpath.GyMax() <= 0 {
 		note("the step or the cap is not positive")

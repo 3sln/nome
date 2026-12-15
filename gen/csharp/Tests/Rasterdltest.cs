@@ -14,8 +14,10 @@ public static class Rasterdltest {
         Vectorpath.VpLine(path, 2048, 1024);
         Displaylist.DlPutStroke(tape, 0, -65536, 1024, 0, 0, 65536, 0, Port.NewCells(), path);
         Port.AssertEq(Rasterdl.RdlRender(tape, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 96, 3, 3, 0, 0, pixels, Port.NewCells()), 0, "stroke renders");
-        Port.AssertEq(Surface.SuGet(pixels, 1, 0, 0), 127, "one half of the top pixel");
-        Port.AssertEq(Surface.SuGet(pixels, 1, 1, 3), 127, "one half of the bottom pixel");
+        // Half a pixel is 255/2 = 127.5, which the exact-area converter
+        // rounds to 128 (D1689; the sample-row one's floor gave 127).
+        Port.AssertEq(Surface.SuGet(pixels, 1, 0, 0), 128, "one half of the top pixel");
+        Port.AssertEq(Surface.SuGet(pixels, 1, 1, 3), 128, "one half of the bottom pixel");
         Port.AssertEq(Surface.SuGet(pixels, 2, 1, 3), 0, "butt cap terminates at the endpoint");
     }
     [Xunit.Fact]

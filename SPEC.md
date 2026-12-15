@@ -4272,12 +4272,18 @@ implicit inside the PDF writer because it is what makes a second backend cheap:
 
 The kin raster backend walks a prepared tape into a transparent, premultiplied
 8-bit sRGB surface. Device coordinates use a Q16 scale of the output DPI
-divided by 96. Polygon and curve coverage use the scan converter's 1/256-pixel
-coordinates and four vertical samples. Vector points round to the subpixel
-grid after the transform. `bb rasteraa` (D1680) measures what that design
-covers: PNG edges at 96, 150 and 300 dpi against the exact area of each
-authored outline, held to the error of an ideal four-row sampler plus the
-integer pipeline's slack. Axial shadings retain fractional gradient-space
+divided by 96. Polygon and curve coverage is the EXACT AREA of the outline
+inside each pixel (D1689): the scan converter takes 1/256-pixel coordinates,
+cuts each pixel row into clusters where no edge passes and each cluster into
+bands at every edge end and crossing, and adds, for every edge the fill rule
+(nonzero or evenodd) finds with the inside on one side only, the closed-form
+area right of it in each column -- in integers, edge ends interpolated to
+1/1024 pixel, the area rounded to 0..255. Overlapping subpaths cover their
+union. Curves are cut into chords a quarter pixel of control polygon long (at
+most 128 a curve). Vector points round to the subpixel grid after the
+transform. `bb rasteraa` (D1680, D1689) measures the result: PNG edges at 96,
+150 and 300 dpi against the exact area of each authored outline, held to the
+integer pipeline's slack alone (rounding, the subpixel grid, chord sag). Axial shadings retain fractional gradient-space
 coordinates when projecting the pixel center onto the axis. Glyph paint reads
 the positioned TrueType or CFF outlines. A resampled image takes its color from decoded
 samples and alpha at the device pixel center. The path and clip coverage

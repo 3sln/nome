@@ -168,13 +168,14 @@ func rdlShape(edges *port.Cells, rule int32, word int32, blend int32, alpha int3
 	var bounds *port.Cells = port.NewCells()
 	var coverage *port.Cells = port.NewCells()
 	var hits *port.Cells = port.NewCells()
+	var sweep *port.Cells = port.NewCells()
 	rdlBounds(edges, w, h, bounds)
 	var left int32 = port.CellsAt(bounds, 0)
 	var right int32 = port.CellsAt(bounds, 2)
 	var bottom int32 = port.CellsAt(bounds, 3)
 	var y int32 = port.CellsAt(bounds, 1)
 	for (y < bottom) && (left < right) {
-		raster.RaRow(edges, rule, y, left, right-left, coverage, hits)
+		raster.RaRowSwept(edges, sweep, rule, y, left, right-left, coverage, hits)
 		var x int32 = left
 		for x < right {
 			var point int32 = (y * w) + x
@@ -423,6 +424,7 @@ func rdlPicture(source *port.Cells, at int32, id int32, op int32, faces [][]byte
 	var bounds *port.Cells = port.NewCells()
 	var coverage *port.Cells = port.NewCells()
 	var hits *port.Cells = port.NewCells()
+	var sweep *port.Cells = port.NewCells()
 	var smooth int32 = 0
 	var sampleLeft int32 = 0
 	var sampleTop int32 = 0
@@ -458,7 +460,7 @@ func rdlPicture(source *port.Cells, at int32, id int32, op int32, faces [][]byte
 	var bottom int32 = port.CellsAt(bounds, 3)
 	var y int32 = port.CellsAt(bounds, 1)
 	for (y < bottom) && (left < right) {
-		raster.RaRow(edges, 0, y, left, right-left, coverage, hits)
+		raster.RaRowSwept(edges, sweep, 0, y, left, right-left, coverage, hits)
 		var x int32 = left
 		for x < right {
 			var c int32 = surface.SuMul(rdlClip(clips, clip, (y*w)+x), port.CellsAt(coverage, x-left))

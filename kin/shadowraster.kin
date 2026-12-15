@@ -4,7 +4,7 @@
  (:require [nome.lang :refer [I32 I64 Blob Cells Blobs blobs-len blobs-at new-cells i64 i32]]
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
            [nome.displaylist :refer [dl-put-text-mode dl-put-untext-mode dl-glyphs dl-glyph-font dl-glyph-size dl-glyph-count dl-glyph-id dl-glyph-x dl-glyph-y dl-clip-push dl-clip-pop dl-clip-path-at dl-clip-path-len dl-clip-rule dl-blur dl-unblur dl-op dl-next dl-arg dl-edges dl-fill dl-fill-rule dl-fill-path-at dl-fill-path-len dl-put-image dl-owner dl-put-owner]]
-           [nome.raster :refer [ra-row]]
+           [nome.raster :refer [ra-row-swept ra-sweep-clear]]
            [nome.metrics :refer [units-per-em]]
            [nome.outline :refer [og-outline]]
            [nome.cff :refer [cz-open cz-glyph]]
@@ -126,12 +126,13 @@
  (return 1))
 (defn ^:pub ^I32 sr-surface-budget [^Cells tape ^I32 from ^I32 end ^Blobs faces ^I32 x ^I32 y ^I32 pitch ^I32 w ^I32 h ^:mut ^Cells pixels ^:mut ^Cells limit-budget]
  (su-new-budget pixels w h limit-budget)
- (let [^:mut ^I32 at from ^Cells edges (new-cells) ^Cells row (new-cells) ^Cells hits (new-cells) ^Cells masks (new-cells) ^:mut ^I32 depth 0]
+ (let [^:mut ^I32 at from ^Cells edges (new-cells) ^Cells row (new-cells) ^Cells hits (new-cells) ^Cells sweep (new-cells) ^Cells masks (new-cells) ^:mut ^I32 depth 0]
   (while (< at end)
    (let [^I32 op (dl-op tape at)]
     (if (== op (dl-clip-pop)) (if (> depth 0) (do (set depth (- depth 1)) (cells-drop masks (* (* depth w) h)))))
     (if (or (== op (dl-clip-push)) (or (== op (dl-fill)) (or (== op (dl-glyphs)) (== op 29))))
      (let [^I32 rule (sr-edges tape at faces x y pitch edges) ^:mut ^I32 py 0 ^:mut ^I32 lo 0 ^:mut ^I32 hi w ^:mut ^I32 stop h]
+      (ra-sweep-clear sweep)
       ;; Glyphs occupy only a small part of a multiline mask. Restrict row work
       ;; to their conservative edge bounds; the box-shadow fill path is exact.
       (if (or (== op (dl-glyphs)) (== op 29))
@@ -144,7 +145,7 @@
         (if (< lo 0) (set lo 0)) (if (> hi w) (set hi w))
         (if (< py 0) (set py 0)) (if (> stop h) (set stop h))))
       (while (and (< py stop) (< lo hi))
-       (do (ra-row edges rule py lo (- hi lo) row hits)
+       (do (ra-row-swept edges sweep rule py lo (- hi lo) row hits)
         (let [^:mut ^I32 px lo]
          (while (< px hi)
           (let [^:mut ^I32 alpha (cells-at row (- px lo))]

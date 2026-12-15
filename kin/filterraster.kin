@@ -4,8 +4,8 @@
  (:require [nome.lang :refer [I32 I64 Blobs Cells new-cells i32 i64]]
            [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop]]
            [nome.shadowraster :refer [sr-edges sr-clip-point sr-zlib]]
-           [nome.glyphpath :refer [gy-cubic]]
-           [nome.raster :refer [ra-row]]
+           [nome.glyphpath :refer [gy-cubic-device]]
+           [nome.raster :refer [ra-row-swept]]
            [nome.surface :refer [su-new su-new-budget su-get su-set su-over su-group su-composite su-unpremul su-mul]]
            [nome.shadowvalue :refer [sv-alpha]]
            [nome.filtermath :refer [fm-component fm-tint fm-pack]]
@@ -54,7 +54,7 @@
            ^I32 by (fr-device-point matrix (cells-at source (+ p 4)) (cells-at source (+ p 5)) y pitch 1 nearest)
            ^I32 qx (fr-device-point matrix (cells-at source (+ p 6)) (cells-at source (+ p 7)) x pitch 0 nearest)
            ^I32 qy (fr-device-point matrix (cells-at source (+ p 6)) (cells-at source (+ p 7)) y pitch 1 nearest)]
-      (gy-cubic edges px py ax ay bx by qx qy) (set px qx) (set py qy)))
+      (gy-cubic-device edges px py ax ay bx by qx qy) (set px qx) (set py qy)))
     (if (== op 4) (do (fr-edge edges px py sx sy) (set px sx) (set py sy) (set open 0)))
     (set p (+ p 2 count))))
   (if (== open 1) (fr-edge edges px py sx sy))) (return 0))
@@ -123,7 +123,7 @@
         (su-group pixels child 0 0 alpha mode 3))
        (set next (dl-next source stop)))))
     (if (or (== op 1) (or (and (!= text-mode 3) (== op 2)) (or (and (!= text-mode 3) (== op 29)) (or (== op 4) (or (== op 10) (== op 12))))))
-     (let [^Cells edges (new-cells) ^Cells coverage (new-cells) ^Cells hits (new-cells)
+     (let [^Cells edges (new-cells) ^Cells coverage (new-cells) ^Cells hits (new-cells) ^Cells sweep (new-cells)
            ^I32 rule (fr-edges source at faces matrix x y pitch edges) ^:mut ^I32 py 0 ^:mut ^I32 color -1
            ^:mut ^I32 clipping 0]
       (if (< rule 0) (return -1))
@@ -132,7 +132,7 @@
       (if (or (== op 2) (== op 29)) (set color (dl-glyph-colour source at)))
       (if (and (== clipping 1) (>= mask-depth 16)) (return -1))
       (while (< py h)
-       (do (ra-row edges rule py 0 w coverage hits)
+       (do (ra-row-swept edges sweep rule py 0 w coverage hits)
         (let [^:mut ^I32 px 0]
          (while (< px w)
           (let [^I32 cover (su-mul (cells-at coverage px) (cells-at masks (+ (* mask-depth area) (* py w) px)))]

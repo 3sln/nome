@@ -72,7 +72,7 @@ final class Filterraster {
                 int by = frDevicePoint(matrix, Port.cellsAt(source, p + 4), Port.cellsAt(source, p + 5), y, pitch, 1, nearest);
                 int qx = frDevicePoint(matrix, Port.cellsAt(source, p + 6), Port.cellsAt(source, p + 7), x, pitch, 0, nearest);
                 int qy = frDevicePoint(matrix, Port.cellsAt(source, p + 6), Port.cellsAt(source, p + 7), y, pitch, 1, nearest);
-                Glyphpath.gyCubic(edges, px, py, ax, ay, bx, by, qx, qy);
+                Glyphpath.gyCubicDevice(edges, px, py, ax, ay, bx, by, qx, qy);
                 px = qx;
                 py = qy;
             }
@@ -227,6 +227,7 @@ final class Filterraster {
                 Port.Cells edges = Port.newCells();
                 Port.Cells coverage = Port.newCells();
                 Port.Cells hits = Port.newCells();
+                Port.Cells sweep = Port.newCells();
                 int rule = frEdges(source, at, faces, matrix, x, y, pitch, edges);
                 int py = 0;
                 int color = -1;
@@ -247,7 +248,7 @@ final class Filterraster {
                     return -1;
                 }
                 while (py < h) {
-                    Raster.raRow(edges, rule, py, 0, w, coverage, hits);
+                    Raster.raRowSwept(edges, sweep, rule, py, 0, w, coverage, hits);
                     int px = 0;
                     while (px < w) {
                         int cover = Surface.suMul(Port.cellsAt(coverage, px), Port.cellsAt(masks, (maskDepth * area) + (py * w) + px));

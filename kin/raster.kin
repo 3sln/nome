@@ -10,55 +10,62 @@
 ;; code:
 ;;
 ;;   * A COORDINATE IS IN 1/256 OF A PIXEL. A power of two, so the pixel a
-;;     subpixel belongs to is a shift and never a rounding question, and 256
-;;     is fine enough that the vertical sampling below is the larger error.
-;;   * FOUR SAMPLE ROWS PER PIXEL, at their centres rather than their edges
-;;     -- offsets 32, 96, 160 and 224 within the 256. Centres, because a
-;;     sample at the edge of a pixel belongs equally to the pixel on either
-;;     side of it and the tie has to be broken somewhere arbitrary.
-;;   * HORIZONTAL COVERAGE IS EXACT and vertical coverage is sampled. Within
-;;     a sample row the covered span is measured in subpixel units, so a
-;;     vertical edge anywhere in a pixel gives the right answer; a horizontal
-;;     edge is quantised to a quarter of a pixel. That asymmetry is the usual
-;;     trade and it is deliberate: exact in both axes means area arithmetic,
-;;     and area arithmetic in integers is where a rasteriser stops being
-;;     checkable.
-;;   * SO FULL COVERAGE IS 4 x 256 = 1024, scaled to 0..255 at the end.
+;;     subpixel belongs to is a shift and never a rounding question.
+;;   * COVERAGE IS THE EXACT AREA (D1689, B27 RQ2), in both axes. Until
+;;     D1689 the converter measured spans exactly along four sample lines a
+;;     pixel and so quantised every horizontal edge to a quarter of a
+;;     pixel: a shallow line stepped, a glyph's horizontals came out a
+;;     quarter-level grey or not at all, and `bb rasteraa --exact` found
+;;     87 of its 315 rows within the exact bounds. Now a row is cut into
+;;     CLUSTERS where no edge passes (below) and each cluster into BANDS at
+;;     every y where one of its edges starts or ends and every y where two
+;;     cross. Inside a band the edges keep one left-to-right order, the
+;;     fill rule (nonzero or evenodd, walked along that order exactly as
+;;     along a sample line) says which edges have the path on one side
+;;     only, and each of those adds the closed-form area right of it in
+;;     each pixel column -- with a sign, so the regions between them come
+;;     out as the differences and nothing is counted twice. Self-overlapping
+;;     outlines (a stroke's strips and joins filled together under nonzero)
+;;     are covered by their union, which a signed-area accumulator in the
+;;     style of font-rs gets wrong and the reason this is not one.
+;;   * ALL OF IT IN INTEGERS. A band's edge ends are interpolated to 1/1024
+;;     of a pixel (`ra-fine`), rounded half away from zero and always from
+;;     the edge's upper end, so an edge and its reverse land on the same
+;;     x; a band's ys stay on the 1/256 grid (a crossing is cut at the
+;;     subpixel at or below it, and a band is never thinner than one).
+;;     Area is in fine x times subpixel y, so a whole pixel is 1024 x 256 =
+;;     262144 (`ra-full`), and the last step rounds it to 0..255. Four
+;;     languages agree because every step is an integer one.
 ;;
-;; AND THE INTERSECTION NEEDS SIXTY-FOUR BITS. `x0 + (y - y0) * (x1 - x0) /
+;; AND THE INTERPOLATION NEEDS SIXTY-FOUR BITS. `x0 + (y - y0) * (x1 - x0) /
 ;; (y1 - y0)` has a product that is the SQUARE of the coordinate range,
 ;; whatever the answer turns out to be: at 1/256 of a pixel over a page at
 ;; 300 dpi that is forty-six bits and `I32` gives thirty-one. Bounding the
 ;; coordinates instead would bound the page, so the widening cast in
 ;; `nome.lang` exists for this line.
 (ns nome.raster
-  (:require [nome.lang :refer [I32 I64 Cells i64 i32]]
+  (:require [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [kin.lang :refer [defn return let set while if comment do
+            [kin.lang :refer [defn return let set while if comment do and or
                               + - * < > <= >= == != quot]]))
 
 (defn ^:pub ^I32 ra-sub []
   (comment "Subpixel units to the pixel.")
   (return 256))
 
-(defn ^:pub ^I32 ra-rows []
-  (comment "Sample rows to the pixel.")
-  (return 4))
+(defn ^:pub ^I32 ra-fine []
+  (comment "Fine x units to the pixel: where a band's edge ends are")
+  (comment "interpolated to, four to the subpixel.")
+  (return 1024))
 
 (defn ^:pub ^I32 ra-full []
-  (comment "What a wholly covered pixel accumulates: every sample row")
-  (comment "contributing its whole width.")
-  (return 1024))
+  (comment "What a wholly covered pixel accumulates: its whole width in")
+  (comment "fine units times its whole height in subpixels.")
+  (return 262144))
 
 (defn ^:pub ^I32 ra-nonzero [] (return 0))
 (defn ^:pub ^I32 ra-evenodd [] (return 1))
-
-(defn ^:pub ^I32 ra-sample-y [^I32 py ^I32 k]
-  (comment "The y of sample row `k` of pixel row `py`, in subpixel units:")
-  (comment "the row's top plus the CENTRE of the k-th quarter.")
-  (return (+ (* py (ra-sub))
-             (quot (* (+ (* k 2) 1) (ra-sub)) (* (ra-rows) 2)))))
 
 ;; An edge is FOUR CELLS: x0, y0, x1, y1, in subpixel units. A closed path
 ;; is a list of them and nothing here checks that it closes -- an open path
@@ -80,62 +87,6 @@
 (defn ^:pub ^I32 ra-y1 [^Cells edges ^I32 i]
   (return (cells-at edges (+ (* i 4) 3))))
 
-(defn ^:pub ^I32 ra-crosses [^Cells edges ^I32 i ^I32 sy]
-  (comment "Does edge `i` cross the sample line at `sy`?")
-  (comment "")
-  (comment "HALF-OPEN, and that is the whole of why shared vertices do not")
-  (comment "double-count: an edge owns the sample lines from its lower y")
-  (comment "up to BUT NOT INCLUDING its higher one, so two edges meeting")
-  (comment "at a vertex are crossed by the line through that vertex")
-  (comment "exactly once between them. A closed test would count it twice")
-  (comment "and a nonzero fill would see a winding of two where it should")
-  (comment "see one.")
-  (comment "")
-  (comment "A HORIZONTAL EDGE CROSSES NOTHING, which falls out of the")
-  (comment "same test rather than needing its own: its two y values are")
-  (comment "equal, so the half-open range between them is empty.")
-  (let [^I32 a (ra-y0 edges i)
-        ^I32 b (ra-y1 edges i)]
-    (if (< a b)
-      (do (if (<= a sy)
-            (if (< sy b)
-              (return 1)))
-          (return 0)))
-    (if (<= b sy)
-      (if (< sy a)
-        (return 1)))
-    (return 0)))
-
-(defn ^:pub ^I32 ra-at [^Cells edges ^I32 i ^I32 sy]
-  (comment "Where edge `i` crosses the sample line, in subpixel units.")
-  (comment "")
-  (comment "SIXTY-FOUR BITS FOR THE PRODUCT and not for the answer, which")
-  (comment "is back in range as soon as the division has run -- the")
-  (comment "intersection of an edge with a line inside its own span cannot")
-  (comment "leave the edge's own x range. The width is needed only in")
-  (comment "between.")
-  (comment "AND IT IS COMPUTED FROM THE LOWER END, always. Truncating")
-  (comment "division is not symmetric: `x0 + (sy-y0)*(x1-x0)/(y1-y0)` and")
-  (comment "the same expression with the endpoints swapped can differ by a")
-  (comment "subpixel, so an edge and its reverse would cross the sample")
-  (comment "line in two different places. Nothing about a path's WINDING")
-  (comment "should move it, and the fill rules already handle direction on")
-  (comment "their own, so the geometry is made direction-free here rather")
-  (comment "than apologised for later.")
-  (let [^:mut ^I32 ax (ra-x0 edges i)
-        ^:mut ^I32 ay (ra-y0 edges i)
-        ^:mut ^I32 bx (ra-x1 edges i)
-        ^:mut ^I32 by (ra-y1 edges i)]
-    (if (> ay by)
-      (do (let [^I32 tx ax
-                ^I32 ty ay]
-            (set ax bx) (set ay by)
-            (set bx tx) (set by ty))))
-    (if (== ay by)
-      (return ax))
-    (let [^I64 run (* (i64 (- sy ay)) (i64 (- bx ax)))]
-      (return (+ ax (i32 (quot run (i64 (- by ay)))))))))
-
 (defn ^:pub ^I32 ra-winding [^Cells edges ^I32 i]
   (comment "Which way the edge crosses: down the page is one way and up")
   (comment "is the other, and `nonzero` is the difference between them.")
@@ -143,46 +94,8 @@
     (return 1))
   (return -1))
 
-(defn ^I32 ra-gather [^Cells edges ^I32 sy ^:mut ^Cells hits]
-  (comment "Every crossing of one sample line, as pairs of x and winding,")
-  (comment "sorted by x. Selection sort, the counts being what they are --")
-  (comment "a scanline of a glyph crosses a handful of edges and a")
-  (comment "comparison sort would be more code than it saves.")
-  (comment "")
-  (comment "TIES KEEP THEIR EDGE ORDER, which matters only to the nonzero")
-  (comment "rule and only where two edges cross at exactly the same")
-  (comment "subpixel: the windings between them cancel either way, so the")
-  (comment "spans they bound are the same spans.")
-  (cells-drop hits 0)
-  (let [^I32 n (ra-edges edges)
-        ^:mut ^I32 i 0]
-    (while (< i n)
-      (do (if (== (ra-crosses edges i sy) 1)
-            (do (cells-push hits (ra-at edges i sy))
-                (cells-push hits (ra-winding edges i))))
-          (set i (+ i 1)))))
-  (let [^I32 m (quot (cells-len hits) 2)
-        ^:mut ^I32 a 0]
-    (while (< a m)
-      (do (let [^:mut ^I32 best a
-                ^:mut ^I32 b (+ a 1)]
-            (while (< b m)
-              (do (if (< (cells-at hits (* b 2)) (cells-at hits (* best 2)))
-                    (set best b))
-                  (set b (+ b 1))))
-            (if (!= best a)
-              (let [^I32 x (cells-at hits (* a 2))
-                    ^I32 w (cells-at hits (+ (* a 2) 1))]
-                (cells-set hits (* a 2) (cells-at hits (* best 2)))
-                (cells-set hits (+ (* a 2) 1)
-                           (cells-at hits (+ (* best 2) 1)))
-                (cells-set hits (* best 2) x)
-                (cells-set hits (+ (* best 2) 1) w))))
-          (set a (+ a 1)))))
-  (return 0))
-
 (defn ^I32 ra-inside [^I32 rule ^I32 wind ^I32 crossed]
-  (comment "Is the span after this crossing inside the path?")
+  (comment "Is the region after this crossing inside the path?")
   (comment "")
   (comment "`nonzero` asks whether the windings so far cancel; `evenodd`")
   (comment "asks only how MANY crossings there were. The two differ")
@@ -196,50 +109,792 @@
     (return 1))
   (return 0))
 
-(defn ^I32 ra-span [^:mut ^Cells acc ^I32 left ^I32 width ^I32 xa ^I32 xb]
-  (comment "Add a covered span, in subpixel units, to the accumulator --")
-  (comment "the whole of a pixel it covers wholly and the overlap of one")
-  (comment "it covers partly.")
+;; ------------------------------------------------------------ the scratch
+;;
+;; Everything a row needs lives in `hits`, which the caller keeps between
+;; rows and this clears at the start of each:
+;;
+;;   * two cells of STATE -- the winding and the crossing count to the left
+;;     of the cluster being drawn (below);
+;;   * `width + 1` COVER cells: what a boundary adds to every pixel right of
+;;     it, entered once where it starts and summed across the row at the end;
+;;   * an INDEX of the edges that reach into the row, three cells each: the
+;;     window column of the edge's least x inside the row, its number in
+;;     `edges`, and the column of its greatest x -- and the same again
+;;     sorted by the first column, after the counts that sorted it.
+;;     Everything read from an edge itself is read from its UPPER end, so
+;;     the geometry is direction-free and only its winding remembers the
+;;     direction;
+;;   * the cluster being drawn: its edges in order of upper y, and its live
+;;     records (below).
+
+(defn ^I64 ra-round [^I64 n ^I64 d]
+  (comment "n / d rounded half away from zero, d positive: the same answer")
+  (comment "for n and -n, as truncation gives too, but never more than half")
+  (comment "a unit off.")
+  (if (< n (i64 0))
+    (return (- (i64 0) (quot (+ (- (i64 0) n) (quot d (i64 2))) d))))
+  (return (quot (+ n (quot d (i64 2))) d)))
+
+(defn ^I32 ra-upper-y [^Cells edges ^I32 i]
+  (let [^I32 ay (ra-y0 edges i) ^I32 by (ra-y1 edges i)]
+    (if (< by ay) (return by))
+    (return ay)))
+
+(defn ^I32 ra-lower-y [^Cells edges ^I32 i]
+  (let [^I32 ay (ra-y0 edges i) ^I32 by (ra-y1 edges i)]
+    (if (> by ay) (return by))
+    (return ay)))
+
+(defn ^I32 ra-turn [^Cells edges ^I32 i]
+  (comment "The winding, or 0 for a horizontal edge.")
+  (let [^I32 ay (ra-y0 edges i) ^I32 by (ra-y1 edges i)]
+    (if (< ay by) (return 1))
+    (if (> ay by) (return -1))
+    (return 0)))
+
+(defn ^I32 ra-fine-x [^I32 x ^I32 left]
+  (comment "A subpixel x as fine units from the window's left edge,")
+  (comment "CLAMPED to 2^29 (half a million pixels) either side of it, so")
+  (comment "a record fits a cell and two of them still add. The clamp is")
+  (comment "monotonic, so it keeps every order a band needs; an end it")
+  (comment "moves lies far off the window, where a column inside sees the")
+  (comment "edge as wholly left or wholly right of it.")
+  (let [^I64 v (* (- (i64 x) (* (i64 left) (i64 256))) (i64 4))]
+    (if (> v (i64 536870912)) (return 536870912))
+    (if (< v (i64 -536870912)) (return -536870912))
+    (return (i32 v))))
+
+(defn ^I32 ra-fx [^Cells edges ^I32 i ^I32 y ^I32 left]
+  (comment "Edge `i`'s x at `y`, in fine units from the window's left edge")
+  (comment "and clamped as `ra-fine-x` says. From the UPPER end always, so")
+  (comment "an edge and its reverse cross every y at the same x. A")
+  (comment "horizontal edge answers its first end at its own y and its")
+  (comment "last past it.")
+  (let [^:mut ^I32 xt (ra-x0 edges i) ^:mut ^I32 yt (ra-y0 edges i)
+        ^:mut ^I32 xb (ra-x1 edges i) ^:mut ^I32 yb (ra-y1 edges i)]
+    (if (> yt yb)
+      (let [^I32 sx xt ^I32 sy yt]
+        (set xt xb) (set yt yb) (set xb sx) (set yb sy)))
+    (if (== yb yt)
+      (do (if (> y yt) (return (ra-fine-x xb left)))
+          (return (ra-fine-x xt left))))
+    (let [^I64 base (* (- (i64 xt) (* (i64 left) (i64 256))) (i64 4))
+          ^I64 run (* (* (i64 (- y yt)) (- (i64 xb) (i64 xt))) (i64 4))
+          ^I64 v (+ base (ra-round run (i64 (- yb yt))))]
+      (if (> v (i64 536870912)) (return 536870912))
+      (if (< v (i64 -536870912)) (return -536870912))
+      (return (i32 v)))))
+
+(defn ^I32 ra-clamp-column [^I64 c ^I32 width]
+  (if (< c (i64 -1)) (return -1))
+  (if (> c (i64 width)) (return width))
+  (return (i32 c)))
+
+(defn ^I32 ra-column [^I32 x ^I32 left ^I32 width]
+  (comment "The window column a subpixel x falls in, -1 for any left of")
+  (comment "the window and `width` for any right of it: floor division, so")
+  (comment "a negative x belongs to the column below it.")
+  (let [^I64 rel (- (i64 x) (* (i64 left) (i64 256)))
+        ^:mut ^I64 c (quot rel (i64 256))]
+    (if (and (< rel (i64 0)) (!= (* c (i64 256)) rel)) (set c (- c (i64 1))))
+    (return (ra-clamp-column c width))))
+
+(defn ^I32 ra-fine-column [^I32 fx ^I32 width]
+  (comment "The same, for a window-relative fine x.")
+  (let [^:mut ^I32 c (quot fx (ra-fine))]
+    (if (and (< fx 0) (!= (* c (ra-fine)) fx)) (set c (- c 1)))
+    (return (ra-clamp-column (i64 c) width))))
+
+(defn ^I32 ra-consider [^Cells edges ^I32 i ^I32 y-top ^I32 y-bottom ^I32 left ^I32 width
+                        ^:mut ^Cells hits]
+  (comment "The index of the edges that reach into the row: for each, the")
+  (comment "window column of its least x inside the row, its number and the")
+  (comment "column of its greatest x.")
   (comment "")
-  (comment "CLAMPED TO THE WINDOW FIRST, and then MEASURED FROM IT.")
+  (comment "A SHORT edge -- four pixels across or less, as a flattened")
+  (comment "curve's are -- gives its whole x range, which contains the")
+  (comment "row's part of it and costs no division; a cluster it widens")
+  (comment "is only a little larger than it need be. A long one is cut to")
+  (comment "the row, so a page-wide diagonal does not join a row's every")
+  (comment "glyph into one cluster.")
   (comment "")
-  (comment "The clamp alone is not enough. A window may begin at a")
-  (comment "negative pixel -- a glyph hanging left of its origin, a shape")
-  (comment "straddling the page edge -- and then a clamped coordinate is")
-  (comment "still negative, and `from / 256` truncates TOWARDS ZERO where")
-  (comment "the pixel it belongs to is the one BELOW. Every target agrees")
-  (comment "on that truncation, so all four would be wrong together, which")
-  (comment "is the kind of wrong the identity gate cannot see.")
+  (comment "A HORIZONTAL edge strictly inside the row bounds no band, but")
+  (comment "it does join what it spans into one cluster, so it is kept;")
+  (comment "its winding of 0 lets every band step pass over it.")
+  (let [^I32 ay (ra-y0 edges i) ^I32 by (ra-y1 edges i)
+        ^:mut ^I32 keep 0]
+    (comment "The ys first: most edges of a long path miss the row.")
+    (if (< ay by)
+      (if (and (< ay y-bottom) (> by y-top)) (set keep 1)))
+    (if (> ay by)
+      (if (and (< by y-bottom) (> ay y-top)) (set keep 1)))
+    (if (== ay by)
+      (if (and (> ay y-top) (< ay y-bottom)) (set keep 2)))
+    (if (> keep 0)
+      (let [^I32 ax (ra-x0 edges i) ^I32 bx (ra-x1 edges i)]
+        (if (and (== keep 2) (== ax bx)) (set keep 0))))
+    (if (> keep 0)
+      (let [^I32 ax (ra-x0 edges i) ^I32 bx (ra-x1 edges i)
+            ^:mut ^I32 lo (ra-column ax left width)
+            ^:mut ^I32 hi (ra-column bx left width)]
+        (if (or (> (- (i64 bx) (i64 ax)) (i64 1024)) (> (- (i64 ax) (i64 bx)) (i64 1024)))
+          (let [^:mut ^I32 ya (ra-upper-y edges i)
+                ^:mut ^I32 yb (ra-lower-y edges i)]
+            (if (< ya y-top) (set ya y-top))
+            (if (> yb y-bottom) (set yb y-bottom))
+            (if (== ya yb) (set yb (+ ya 1)))
+            (set lo (ra-fine-column (ra-fx edges i ya left) width))
+            (set hi (ra-fine-column (ra-fx edges i yb left) width))))
+        (if (> lo hi)
+          (let [^I32 t lo] (set lo hi) (set hi t)))
+        (cells-push hits lo) (cells-push hits i) (cells-push hits hi))))
+  (return 0))
+
+(defn ^I32 ra-active [^Cells edges ^I32 y-top ^I32 y-bottom ^I32 left ^I32 width
+                      ^:mut ^Cells hits]
+  (comment "Every edge considered: the stateless row.")
+  (let [^I32 n (ra-edges edges)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (ra-consider edges i y-top y-bottom left width hits)
+          (set i (+ i 1)))))
+  (return (cells-len hits)))
+
+;; ------------------------------------------------------------- the sweep
+;;
+;; A PATH DRAWN ROW BY ROW need not be read whole for every row. A page of
+;; text is one path of a hundred thousand edges and a row meets a few
+;; thousand of them, so a caller that draws one path's rows top to bottom
+;; keeps a SWEEP beside it -- empty to begin with -- and `ra-row-swept`
+;; keeps in it the path's edges in order of the row of their upper y (two
+;; cells each: the upper y and the number) and the edges that may still reach the current
+;; row: those taken on as the rows came down to them, less those the rows
+;; have passed. Each edge is taken on once and let go once, and a row
+;; considers only those, which is exactly the set `ra-active` finds by
+;; reading every edge. A row ABOVE the last one starts the walk again, so
+;; any order of rows is answered the same; it is only slower.
+;;
+;;   [0] the edge count it was made for, [1] the last row, [2] the next
+;;   edge in order to take on, [3] unused; then the order; then the
+;;   candidates, one edge number each.
+
+(defn ^I32 ra-row-of [^I32 y]
+  (comment "The pixel row a subpixel y lies in, by floor division.")
+  (let [^:mut ^I32 r (quot y 256)]
+    (if (and (< y 0) (!= (* r 256) y)) (set r (- r 1)))
+    (return r)))
+
+(defn ^I32 ra-sweep-after [^Cells sweep ^I32 a ^I32 b]
+  (comment "Does order entry `a` come after `b`: its upper y in a lower")
+  (comment "row, or in the same row and a later edge?")
+  (let [^I32 ya (ra-row-of (cells-at sweep (+ 4 (* a 2))))
+        ^I32 yb (ra-row-of (cells-at sweep (+ 4 (* b 2))))]
+    (if (> ya yb) (return 1))
+    (if (< ya yb) (return 0))
+    (if (> (cells-at sweep (+ 5 (* a 2))) (cells-at sweep (+ 5 (* b 2)))) (return 1))
+    (return 0)))
+
+(defn ^I32 ra-sweep-sift [^:mut ^Cells sweep ^I32 root ^I32 count]
+  (let [^:mut ^I32 r root
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (let [^I32 child (+ (* r 2) 1)]
+        (if (>= child count)
+          (set going 0)
+          (let [^:mut ^I32 big child
+                ^I32 right (+ child 1)]
+            (if (< right count)
+              (if (== (ra-sweep-after sweep right child) 1) (set big right)))
+            (if (== (ra-sweep-after sweep big r) 1)
+              (let [^I32 ra (+ 4 (* r 2)) ^I32 ba (+ 4 (* big 2))
+                    ^I32 ry (cells-at sweep ra) ^I32 rn (cells-at sweep (+ ra 1))
+                    ^I32 by (cells-at sweep ba) ^I32 bn (cells-at sweep (+ ba 1))]
+                (cells-set sweep ra by) (cells-set sweep (+ ra 1) bn)
+                (cells-set sweep ba ry) (cells-set sweep (+ ba 1) rn)
+                (set r big))
+              (set going 0)))))))
+  (return 0))
+
+(defn ^I32 ra-sweep-prepare [^Cells edges ^:mut ^Cells sweep]
+  (comment "The order, by the PIXEL ROW of each upper y and then by edge")
+  (comment "number -- a row is as fine as the sweep asks, since it takes")
+  (comment "on whole rows at a time. A counting sort over the rows the")
+  (comment "path spans when that is no more than a few times its edges, as")
+  (comment "it is for any page; a heap sort, in n log n, for a path of few")
+  (comment "edges spread over a vast height.")
+  (let [^I32 n (ra-edges edges)
+        ^:mut ^I32 lo 2147483647
+        ^:mut ^I32 hi -2147483647]
+    (cells-drop sweep 0)
+    (cells-push sweep n) (cells-push sweep -2147483647)
+    (cells-push sweep 0) (cells-push sweep 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (let [^I32 r (ra-row-of (ra-upper-y edges i))]
+          (cells-push sweep (ra-upper-y edges i))
+          (cells-push sweep i)
+          (if (< r lo) (set lo r))
+          (if (> r hi) (set hi r))
+          (set i (+ i 1)))))
+    (if (and (> n 0) (<= (- (i64 hi) (i64 lo)) (+ (* (i64 n) (i64 4)) (i64 4096))))
+      (let [^I32 span (+ (- hi lo) 1)
+            ^I32 counts (cells-len sweep)
+            ^:mut ^I32 c 0]
+        (while (< c span)
+          (do (cells-push sweep 0) (set c (+ c 1))))
+        (let [^:mut ^I32 t 0]
+          (while (< t n)
+            (let [^I32 slot (+ counts (- (ra-row-of (cells-at sweep (+ 4 (* t 2)))) lo))
+                  ^I32 had (cells-at sweep slot)]
+              (cells-set sweep slot (+ had 1))
+              (set t (+ t 1)))))
+        (let [^:mut ^I32 run 0
+              ^:mut ^I32 q 0]
+          (while (< q span)
+            (let [^I32 m (cells-at sweep (+ counts q))]
+              (cells-set sweep (+ counts q) run)
+              (set run (+ run m))
+              (set q (+ q 1)))))
+        (comment "Placed into a copy after the counts, then moved back over")
+        (comment "the unsorted pairs, so the layout is the heap sort's.")
+        (let [^I32 out (cells-len sweep)
+              ^:mut ^I32 z 0]
+          (while (< z (* n 2))
+            (do (cells-push sweep 0) (set z (+ z 1))))
+          (let [^:mut ^I32 e 0]
+            (while (< e n)
+              (let [^I32 yv (cells-at sweep (+ 4 (* e 2)))
+                    ^I32 slot (+ counts (- (ra-row-of yv) lo))
+                    ^I32 place (cells-at sweep slot)]
+                (cells-set sweep slot (+ place 1))
+                (cells-set sweep (+ out (* place 2)) yv)
+                (cells-set sweep (+ out (+ (* place 2) 1)) e)
+                (set e (+ e 1)))))
+          (let [^:mut ^I32 g 0]
+            (while (< g (* n 2))
+              (let [^I32 v (cells-at sweep (+ out g))]
+                (cells-set sweep (+ 4 g) v)
+                (set g (+ g 1)))))
+          (cells-drop sweep (+ 4 (* n 2)))))
+      (do (let [^:mut ^I32 r (- (quot n 2) 1)]
+            (while (>= r 0)
+              (do (ra-sweep-sift sweep r n)
+                  (set r (- r 1)))))
+          (let [^:mut ^I32 end (- n 1)]
+            (while (> end 0)
+              (let [^I32 ea (+ 4 (* end 2))
+                    ^I32 y0 (cells-at sweep 4) ^I32 n0 (cells-at sweep 5)
+                    ^I32 ye (cells-at sweep ea) ^I32 ne (cells-at sweep (+ ea 1))]
+                (cells-set sweep 4 ye) (cells-set sweep 5 ne)
+                (cells-set sweep ea y0) (cells-set sweep (+ ea 1) n0)
+                (ra-sweep-sift sweep 0 end)
+                (set end (- end 1))))))))
+  (return 0))
+
+(defn ^I32 ra-active-swept [^Cells edges ^:mut ^Cells sweep ^I32 py ^I32 y-top ^I32 y-bottom
+                            ^I32 left ^I32 width ^:mut ^Cells hits]
+  (comment "The row's index from the sweep: take on every edge whose upper")
+  (comment "y is above the row's bottom, let go every candidate whose lower")
+  (comment "y is at or above its top, and consider the rest.")
+  (if (or (== (cells-len sweep) 0) (!= (cells-at sweep 0) (ra-edges edges)))
+    (ra-sweep-prepare edges sweep))
+  (let [^I32 n (cells-at sweep 0)
+        ^I32 cands (+ 4 (* n 2))]
+    (if (< py (cells-at sweep 1))
+      (do (cells-drop sweep cands)
+          (cells-set sweep 2 0)))
+    (cells-set sweep 1 py)
+    (let [^:mut ^I32 next (cells-at sweep 2)]
+      (while (and (< next n) (< (cells-at sweep (+ 4 (* next 2))) y-bottom))
+        (do (cells-push sweep (cells-at sweep (+ 5 (* next 2))))
+            (set next (+ next 1))))
+      (cells-set sweep 2 next))
+    (let [^I32 end (cells-len sweep)
+          ^:mut ^I32 r cands
+          ^:mut ^I32 w cands]
+      (while (< r end)
+        (let [^I32 i (cells-at sweep r)]
+          (if (> (ra-lower-y edges i) y-top)
+            (do (cells-set sweep w i)
+                (set w (+ w 1))
+                (ra-consider edges i y-top y-bottom left width hits)))
+          (set r (+ r 1))))
+      (cells-drop sweep w)))
+  (return (cells-len hits)))
+
+;; ------------------------------------------------------------ the clusters
+;;
+;; A ROW IS CUT INTO CLUSTERS before it is cut into bands. A text run is one
+;; path whose row holds hundreds of edges, and a band cut at every vertex of
+;; every glyph would make each glyph pay for all the others; but no edge of
+;; one glyph comes near another's, so the row is first split, left to right,
+;; wherever a whole pixel column meets no edge inside the row, and each
+;; cluster is banded on its own.
+;;
+;; WHAT CROSSES THE GAP IS CONSTANT. Left of a gap the winding (and the
+;; count of crossings, evenodd's question) is the same at every y of the
+;; row: it changes only where an edge passes the gap, which none does, or
+;; where an edge ends, and a closed path carries on from that vertex either
+;; with an edge of the same winding or by turning back with one of the
+;; opposite -- the count changing by two, the winding by nothing. So one
+;; line through the row is enough to carry them, and the row's top is that
+;; line.
+
+(defn ^I32 ra-index [^:mut ^Cells hits ^I32 base ^I32 count ^I32 width]
+  (comment "The index again, in order of each edge's first column: a")
+  (comment "counting sort over the window's columns (and one either side),")
+  (comment "linear in the edges and the width whatever order the path")
+  (comment "drew them in. Returns where the sorted copy begins.")
+  (let [^I32 counts (cells-len hits)
+        ^I32 slots (+ width 3)
+        ^:mut ^I32 c 0]
+    (while (< c slots)
+      (do (cells-push hits 0) (set c (+ c 1))))
+    (let [^:mut ^I32 k 0]
+      (while (< k count)
+        (let [^I32 slot (+ counts (+ (cells-at hits (+ base (* k 3))) 1))
+              ^I32 had (cells-at hits slot)]
+          (cells-set hits slot (+ had 1))
+          (set k (+ k 1)))))
+    (comment "Each slot's count into where its first entry goes.")
+    (let [^:mut ^I32 run 0
+          ^:mut ^I32 q 0]
+      (while (< q slots)
+        (let [^I32 n (cells-at hits (+ counts q))]
+          (cells-set hits (+ counts q) run)
+          (set run (+ run n))
+          (set q (+ q 1)))))
+    (let [^I32 out (cells-len hits)
+          ^:mut ^I32 z 0]
+      (while (< z (* count 3))
+        (do (cells-push hits 0) (set z (+ z 1))))
+      (let [^:mut ^I32 e 0]
+        (while (< e count)
+          (let [^I32 from-at (+ base (* e 3))
+                ^I32 lo (cells-at hits from-at)
+                ^I32 slot (+ counts (+ lo 1))
+                ^I32 place (cells-at hits slot)
+                ^I32 to-at (+ out (* place 3))
+                ^I32 en (cells-at hits (+ from-at 1))
+                ^I32 hi (cells-at hits (+ from-at 2))]
+            (cells-set hits slot (+ place 1))
+            (cells-set hits to-at lo)
+            (cells-set hits (+ to-at 1) en)
+            (cells-set hits (+ to-at 2) hi)
+            (set e (+ e 1)))))
+      (return out))))
+
+;; ---------------------------------------------------------------- a band
+;;
+;; Inside a cluster the row is cut into BANDS at every y where one of its
+;; edges starts or ends and at every y where two of them cross. Inside a band
+;; no edge begins, ends or passes another, so the edges keep one order from
+;; its top to its bottom, and the fill rule walked along that order says, for
+;; each edge, whether the path is inside on its left, on its right, or on
+;; both sides or neither. Only an edge with the inside on ONE side bounds
+;; anything, and what it adds is the area right of it inside the band --
+;; plus for an edge with the inside on its right, minus for the other.
+
+(defn ^I32 ra-pair-after [^Cells hits ^I32 base ^I32 a ^I32 b]
+  (comment "Does pair `a` come after pair `b`: a greater first cell, or")
+  (comment "the same and a greater second?")
+  (let [^I32 fa (cells-at hits (+ base (* a 2))) ^I32 fb (cells-at hits (+ base (* b 2)))]
+    (if (> fa fb) (return 1))
+    (if (< fa fb) (return 0))
+    (if (> (cells-at hits (+ base (+ (* a 2) 1))) (cells-at hits (+ base (+ (* b 2) 1)))) (return 1))
+    (return 0)))
+
+(defn ^I32 ra-pair-swap [^:mut ^Cells hits ^I32 base ^I32 a ^I32 b]
+  (let [^I32 aa (+ base (* a 2)) ^I32 ba (+ base (* b 2))
+        ^I32 a0 (cells-at hits aa) ^I32 a1 (cells-at hits (+ aa 1))
+        ^I32 b0 (cells-at hits ba) ^I32 b1 (cells-at hits (+ ba 1))]
+    (cells-set hits aa b0) (cells-set hits (+ aa 1) b1)
+    (cells-set hits ba a0) (cells-set hits (+ ba 1) a1))
+  (return 0))
+
+(defn ^I32 ra-pair-sift [^:mut ^Cells hits ^I32 base ^I32 root ^I32 count]
+  (let [^:mut ^I32 r root
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (let [^I32 child (+ (* r 2) 1)]
+        (if (>= child count)
+          (set going 0)
+          (let [^:mut ^I32 big child
+                ^I32 right (+ child 1)]
+            (if (< right count)
+              (if (== (ra-pair-after hits base right child) 1) (set big right)))
+            (if (== (ra-pair-after hits base big r) 1)
+              (do (ra-pair-swap hits base r big)
+                  (set r big))
+              (set going 0)))))))
+  (return 0))
+
+(defn ^I32 ra-pair-sort [^:mut ^Cells hits ^I32 base ^I32 n]
+  (comment "Pairs of cells in order, by the first and then the second: an")
+  (comment "insertion sort for a handful, a heap sort past sixteen -- the")
+  (comment "answer is the one total order either way.")
+  (if (<= n 16)
+    (let [^:mut ^I32 j 1]
+      (while (< j n)
+        (let [^:mut ^I32 i j]
+          (while (and (> i 0) (== (ra-pair-after hits base (- i 1) i) 1))
+            (do (ra-pair-swap hits base (- i 1) i)
+                (set i (- i 1))))
+          (set j (+ j 1)))))
+    (do (let [^:mut ^I32 r (- (quot n 2) 1)]
+          (while (>= r 0)
+            (do (ra-pair-sift hits base r n)
+                (set r (- r 1)))))
+        (let [^:mut ^I32 end (- n 1)]
+          (while (> end 0)
+            (do (ra-pair-swap hits base 0 end)
+                (ra-pair-sift hits base 0 end)
+                (set end (- end 1)))))))
+  (return 0))
+
+(defn ^I32 ra-entering [^Cells edges ^:mut ^Cells hits ^I32 ix ^I32 from ^I32 to ^I32 y-top]
+  (comment "The cluster's edges that bound bands, as pairs of upper y and")
+  (comment "number, in order of the upper y: the order the sweep down the")
+  (comment "row takes them on in. Those already begun at the row's top")
+  (comment "come first, as one (they all join the first band); only the")
+  (comment "few that begin inside the row need sorting. Returns how many.")
+  (let [^I32 e0 (cells-len hits)
+        ^:mut ^I32 k from]
+    (while (< k to)
+      (let [^I32 a (cells-at hits (+ ix (+ (* k 3) 1)))]
+        (if (and (!= (ra-turn edges a) 0) (<= (ra-upper-y edges a) y-top))
+          (do (cells-push hits y-top)
+              (cells-push hits a)))
+        (set k (+ k 1))))
+    (let [^I32 s0 (cells-len hits)
+          ^:mut ^I32 q from]
+      (while (< q to)
+        (let [^I32 a (cells-at hits (+ ix (+ (* q 3) 1)))]
+          (if (and (!= (ra-turn edges a) 0) (> (ra-upper-y edges a) y-top))
+            (do (cells-push hits (ra-upper-y edges a))
+                (cells-push hits a)))
+          (set q (+ q 1))))
+      (ra-pair-sort hits s0 (quot (- (cells-len hits) s0) 2))))
+  (return (quot (- (cells-len hits) e0) 2)))
+
+;; THE LIVE RECORDS, five cells each from `live` to the end of `hits`: the
+;; edge's x at the band's top and at its bottom (fine, window-relative), its
+;; winding, its number and its lower y. A band takes over the last one's
+;; records: an edge that ended is dropped, its bottom x is the next top x,
+;; and an edge whose upper end has been reached joins -- each edge enters and
+;; leaves once, and a band reads only the edges that span it.
+
+(defn ^I32 ra-live [^Cells edges ^:mut ^Cells hits ^I32 live ^I32 e1 ^I32 ne ^I32 next
+                    ^I32 y ^I32 left]
+  (comment "Bring the live records to a band starting at `y`; returns the")
+  (comment "next edge still to enter.")
+  (let [^I32 end (cells-len hits)
+        ^:mut ^I32 r live
+        ^:mut ^I32 w live]
+    (while (< r end)
+      (do (if (> (cells-at hits (+ r 4)) y)
+            (let [^I32 xb (cells-at hits (+ r 1)) ^I32 tn (cells-at hits (+ r 2))
+                  ^I32 en (cells-at hits (+ r 3)) ^I32 lw (cells-at hits (+ r 4))]
+              (cells-set hits w xb)
+              (cells-set hits (+ w 1) xb)
+              (cells-set hits (+ w 2) tn)
+              (cells-set hits (+ w 3) en)
+              (cells-set hits (+ w 4) lw)
+              (set w (+ w 5))))
+          (set r (+ r 5))))
+    (cells-drop hits w))
+  (let [^:mut ^I32 k next]
+    (while (and (< k ne) (<= (cells-at hits (+ e1 (* k 2))) y))
+      (let [^I32 i (cells-at hits (+ e1 (+ (* k 2) 1)))
+            ^I32 x (ra-fx edges i y left)]
+        (cells-push hits x)
+        (cells-push hits x)
+        (cells-push hits (ra-turn edges i))
+        (cells-push hits i)
+        (cells-push hits (ra-lower-y edges i))
+        (set k (+ k 1))))
+    (return k)))
+
+(defn ^I32 ra-live-end [^Cells hits ^I32 live ^I32 y-bottom]
+  (comment "Where the first live record ends, or the row's bottom.")
+  (let [^I32 end (cells-len hits)
+        ^:mut ^I32 low y-bottom
+        ^:mut ^I32 r live]
+    (while (< r end)
+      (do (if (< (cells-at hits (+ r 4)) low) (set low (cells-at hits (+ r 4))))
+          (set r (+ r 5))))
+    (return low)))
+
+(defn ^I32 ra-bottoms [^Cells edges ^:mut ^Cells hits ^I32 live ^I32 yb ^I32 left]
+  (comment "Every live record's x at `yb`, then the records in order of")
+  (comment "their MIDPOINTS -- an insertion sort, the order being the last")
+  (comment "band's but for what joined. Ties keep their order; two edges")
+  (comment "tied at the midpoint either coincide or cross there, and a")
+  (comment "crossing cuts the band. Returns how many.")
+  (let [^I32 end (cells-len hits)
+        ^:mut ^I32 r live]
+    (while (< r end)
+      (let [^I32 x (ra-fx edges (cells-at hits (+ r 3)) yb left)]
+        (cells-set hits (+ r 1) x)
+        (set r (+ r 5)))))
+  (let [^I32 m (quot (- (cells-len hits) live) 5)
+        ^:mut ^I32 j 1]
+    (while (< j m)
+      (let [^I32 at (+ live (* j 5))
+            ^I32 c0 (cells-at hits at) ^I32 c1 (cells-at hits (+ at 1))
+            ^I32 c2 (cells-at hits (+ at 2)) ^I32 c3 (cells-at hits (+ at 3))
+            ^I32 c4 (cells-at hits (+ at 4))
+            ^I32 key (+ c0 c1)
+            ^:mut ^I32 k (- j 1)
+            ^:mut ^I32 going 1]
+        (while (and (>= k 0) (== going 1))
+          (let [^I32 kat (+ live (* k 5))
+                ^I32 k0 (cells-at hits kat) ^I32 k1 (cells-at hits (+ kat 1))]
+            (if (> (+ k0 k1) key)
+              (let [^I32 k2 (cells-at hits (+ kat 2)) ^I32 k3 (cells-at hits (+ kat 3))
+                    ^I32 k4 (cells-at hits (+ kat 4))]
+                (cells-set hits (+ kat 5) k0)
+                (cells-set hits (+ kat 6) k1)
+                (cells-set hits (+ kat 7) k2)
+                (cells-set hits (+ kat 8) k3)
+                (cells-set hits (+ kat 9) k4)
+                (set k (- k 1)))
+              (set going 0))))
+        (let [^I32 to-at (+ live (* (+ k 1) 5))]
+          (cells-set hits to-at c0)
+          (cells-set hits (+ to-at 1) c1)
+          (cells-set hits (+ to-at 2) c2)
+          (cells-set hits (+ to-at 3) c3)
+          (cells-set hits (+ to-at 4) c4))
+        (set j (+ j 1))))
+    (return m)))
+
+(defn ^I32 ra-crossing [^Cells hits ^I32 r0 ^I32 m ^I32 ya ^I32 yb]
+  (comment "The first y in the band at which two neighbouring records")
+  (comment "cross, on the subpixel grid -- or `yb` when none do.")
   (comment "")
-  (comment "Subtracting the window's own left edge first puts everything")
-  (comment "at or above zero, and then the division means what it looks")
-  (comment "like and the pixel index IS the slot.")
-  (let [^I32 lo-limit (* left (ra-sub))
-        ^I32 hi-limit (* (+ left width) (ra-sub))
-        ^:mut ^I32 from xa
-        ^:mut ^I32 to xb]
-    (if (< from lo-limit)
-      (set from lo-limit))
-    (if (> to hi-limit)
-      (set to hi-limit))
-    (if (>= from to)
-      (return 0))
-    (let [^I32 rel-from (- from lo-limit)
-          ^I32 rel-to (- to lo-limit)]
-      (let [^I32 last-px (quot (- rel-to 1) (ra-sub))
-            ^:mut ^I32 p (quot rel-from (ra-sub))]
-        (while (<= p last-px)
-          (do (let [^I32 edge-lo (* p (ra-sub))
-                    ^I32 edge-hi (* (+ p 1) (ra-sub))
-                    ^:mut ^I32 a rel-from
-                    ^:mut ^I32 b rel-to]
-                (if (< a edge-lo)
-                  (set a edge-lo))
-                (if (> b edge-hi)
-                  (set b edge-hi))
-                (if (> b a)
-                  (cells-set acc p (+ (cells-at acc p) (- b a)))))
-              (set p (+ p 1)))))))
+  (comment "NEIGHBOURS ARE ENOUGH. Sorted by midpoint, a pair out of order")
+  (comment "at either end crosses inside the band; and if any two records")
+  (comment "cross, some neighbouring pair is out of order at one end,")
+  (comment "because whatever lies between them in midpoint order is out of")
+  (comment "order with one of them there.")
+  (comment "")
+  (comment "The cut is at the subpixel AT OR ABOVE the crossing and never")
+  (comment "at the band's own top, so a band is at least one subpixel")
+  (comment "tall and a row has at most 256 of them however tangled the")
+  (comment "outline. Inside that last subpixel the order is the midpoint's")
+  (comment "and the error is under 1/256 of a pixel's area.")
+  (let [^:mut ^I32 cut yb
+        ^:mut ^I32 j 0]
+    (while (< j (- m 1))
+      (let [^I32 at (+ r0 (* j 5))
+            ^I64 d0 (- (i64 (cells-at hits at)) (i64 (cells-at hits (+ at 5))))
+            ^I64 d1 (- (i64 (cells-at hits (+ at 1))) (i64 (cells-at hits (+ at 6))))]
+        (if (or (> d0 (i64 0)) (> d1 (i64 0)))
+          (let [^I64 span (- d0 d1)
+                ^I64 h (i64 (- yb ya))
+                ^:mut ^I64 t (i64 0)]
+            (if (> d0 (i64 0))
+              (set t (quot (* h d0) span))
+              (set t (quot (* h (- (i64 0) d0)) (- (i64 0) span))))
+            (let [^:mut ^I32 y (+ ya (i32 t))]
+              (if (<= y ya) (set y (+ ya 1)))
+              (if (< y cut) (set cut y)))))
+        (set j (+ j 1))))
+    (return cut)))
+
+(defn ^I32 ra-right-of [^I32 a ^I32 b ^I32 h ^I32 c]
+  (comment "How much of pixel column `c` lies RIGHT of an edge that runs")
+  (comment "from fine x `a` at the band's top to `b` at its bottom, over a")
+  (comment "band `h` subpixels tall: in fine x times subpixel y, so a")
+  (comment "column wholly right of the edge is 1024 h.")
+  (comment "")
+  (comment "THE CLOSED FORM. x moves linearly with y, so the area is the")
+  (comment "band height times the MEAN, over the edge's x range, of how")
+  (comment "much of the column lies right of x: all of it left of the")
+  (comment "column, none of it right of the column, and a straight ramp")
+  (comment "across it. Twice the integral, so the ramp's half stays an")
+  (comment "integer until the one division at the end, which rounds.")
+  (let [^:mut ^I32 lo a ^:mut ^I32 hi b
+        ^I64 cl (* (i64 c) (i64 (ra-fine)))
+        ^I64 cr (+ cl (i64 (ra-fine)))]
+    (if (> lo hi) (do (set lo b) (set hi a)))
+    (if (<= (i64 hi) cl) (return (* (ra-fine) h)))
+    (if (>= (i64 lo) cr) (return 0))
+    (if (== lo hi) (return (i32 (* (i64 h) (- cr (i64 lo))))))
+    (comment "WHOLLY INSIDE THE COLUMN the mean is the midpoint's, and the")
+    (comment "division below reduces to a halving -- the same answer,")
+    (comment "rounded the same way, without dividing.")
+    (if (and (>= (i64 lo) cl) (<= (i64 hi) cr))
+      (return (i32 (quot (+ (* (i64 h) (- (- (* (i64 2) cr) (i64 lo)) (i64 hi))) (i64 1)) (i64 2)))))
+    (let [^:mut ^I64 twice (i64 0)
+          ^:mut ^I64 p (i64 lo)
+          ^:mut ^I64 q (i64 hi)]
+      (if (< p cl)
+        (do (set twice (* (* (i64 2) (- cl p)) (i64 (ra-fine))))
+            (set p cl)))
+      (if (> q cr) (set q cr))
+      (set twice (+ twice (* (- q p) (- (- (* (i64 2) cr) p) q))))
+      (let [^I64 den (* (i64 2) (- (i64 hi) (i64 lo)))]
+        (return (i32 (quot (+ (* (i64 h) twice) (quot den (i64 2))) den)))))))
+
+(defn ^I32 ra-boundary [^:mut ^Cells acc ^:mut ^Cells hits ^I32 width ^I32 h
+                        ^I32 a ^I32 b ^I32 sign]
+  (comment "Add `sign` times the area right of one edge inside the band:")
+  (comment "the columns the edge passes through get their share in `acc`,")
+  (comment "and every column right of them all of it, entered once in the")
+  (comment "cover cells (from cell 2) where it starts. Outside the window")
+  (comment "nothing is kept; an edge wholly left of it covers from column 0.")
+  (let [^:mut ^I32 lo a ^:mut ^I32 hi b
+        ^I32 fine (ra-fine)
+        ^I32 whole (* sign (* fine h))]
+    (if (> lo hi) (do (set lo b) (set hi a)))
+    (if (< hi 0)
+      (do (cells-set hits 2 (+ (cells-at hits 2) whole))
+          (return 0)))
+    (if (>= lo (* width fine)) (return 0))
+    (let [^:mut ^I32 c 0
+          ^:mut ^I32 last (quot hi fine)]
+      (if (> lo 0) (set c (quot lo fine)))
+      (if (> last (- width 1)) (set last (- width 1)))
+      (while (<= c last)
+        (let [^I32 part (ra-right-of a b h c)
+              ^I32 had (cells-at acc c)]
+          (cells-set acc c (+ had (* sign part)))
+          (set c (+ c 1))))
+      (let [^I32 after (+ (quot hi fine) 1)]
+        (if (< after width)
+          (let [^I32 had-cover (cells-at hits (+ 2 after))]
+            (cells-set hits (+ 2 after) (+ had-cover whole)))))))
+  (return 0))
+
+(defn ^I32 ra-band [^Cells edges ^:mut ^Cells hits ^I32 live ^I32 rule
+                    ^I32 ya ^I32 y-end ^I32 left ^I32 width ^:mut ^Cells acc]
+  (comment "One band of one cluster from `ya`, as far down as `y-end` or to")
+  (comment "the first crossing before it; returns where it stopped.")
+  (let [^:mut ^I32 yb y-end
+        ^:mut ^I32 m (ra-bottoms edges hits live yb left)
+        ^:mut ^I32 cut (ra-crossing hits live m ya yb)]
+    (while (< cut yb)
+      (do (set yb cut)
+          (set m (ra-bottoms edges hits live yb left))
+          (set cut (ra-crossing hits live m ya yb))))
+    (let [^I32 h (- yb ya)
+          ^:mut ^I32 wind (cells-at hits 0)
+          ^:mut ^I32 crossed (cells-at hits 1)
+          ^:mut ^I32 before (ra-inside rule (cells-at hits 0) (cells-at hits 1))
+          ^:mut ^I32 j 0]
+      (while (< j m)
+        (let [^I32 at (+ live (* j 5))]
+          (set wind (+ wind (cells-at hits (+ at 2))))
+          (set crossed (+ crossed 1))
+          (let [^I32 now (ra-inside rule wind crossed)]
+            (if (!= now before)
+              (let [^I32 xa (cells-at hits at) ^I32 xb (cells-at hits (+ at 1))]
+                (ra-boundary acc hits width h xa xb (- now before))))
+            (set before now))
+          (set j (+ j 1)))))
+    (return yb)))
+
+(defn ^I32 ra-cluster [^Cells edges ^:mut ^Cells hits ^I32 ix ^I32 from ^I32 to ^I32 r0 ^I32 rule
+                       ^I32 y-top ^I32 y-bottom ^I32 left ^I32 width ^:mut ^Cells acc
+                       ^I32 reach]
+  (comment "Draw one cluster's bands -- unless it lies wholly left of the")
+  (comment "window, where all it can change is whether column 0 starts")
+  (comment "inside, which is the state after it at every y -- then carry")
+  (comment "the state across it, read along the row's top.")
+  (let [^I32 rule-before (ra-inside rule (cells-at hits 0) (cells-at hits 1))
+        ^:mut ^I32 wind (cells-at hits 0)
+        ^:mut ^I32 crossed (cells-at hits 1)
+        ^:mut ^I32 k from]
+    (while (< k to)
+      (let [^I32 a (cells-at hits (+ ix (+ (* k 3) 1)))]
+        (if (and (<= (ra-upper-y edges a) y-top) (!= (ra-turn edges a) 0))
+          (do (set wind (+ wind (ra-turn edges a)))
+              (set crossed (+ crossed 1))))
+        (set k (+ k 1))))
+    (if (< reach 0)
+      (let [^I32 rule-after (ra-inside rule wind crossed)
+            ^I32 had (cells-at hits 2)]
+        (cells-set hits 2 (+ had (* (- rule-after rule-before) (ra-full)))))
+      (let [^I32 e1 r0
+            ^I32 ne (ra-entering edges hits ix from to y-top)
+            ^I32 live (+ e1 (* ne 2))
+            ^:mut ^I32 next 0
+            ^:mut ^I32 y y-top]
+        (comment "A band ends where the next edge joins or the first live")
+        (comment "one ends, whichever comes first.")
+        (while (< y y-bottom)
+          (do (set next (ra-live edges hits live e1 ne next y left))
+              (let [^:mut ^I32 ny (ra-live-end hits live y-bottom)]
+                (if (< next ne)
+                  (if (< (cells-at hits (+ e1 (* next 2))) ny)
+                    (set ny (cells-at hits (+ e1 (* next 2))))))
+                (let [^I32 got (ra-band edges hits live rule y ny left width acc)]
+                  (set y got)))))
+        (cells-drop hits r0)))
+    (cells-set hits 0 wind)
+    (cells-set hits 1 crossed))
+  (return 0))
+
+(defn ^I32 ra-row-in [^Cells edges ^:mut ^Cells sweep ^I32 swept ^I32 rule ^I32 py
+                     ^I32 left ^I32 width ^:mut ^Cells acc ^:mut ^Cells hits]
+  (cells-drop acc 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i width)
+      (do (cells-push acc 0)
+          (set i (+ i 1)))))
+  (cells-drop hits 0)
+  (let [^:mut ^I32 z 0]
+    (while (< z (+ width 3))
+      (do (cells-push hits 0)
+          (set z (+ z 1)))))
+  (let [^I32 y-top (* py (ra-sub))
+        ^I32 y-bottom (+ y-top (ra-sub))
+        ^I32 ix (+ width 3)
+        ^:mut ^I32 found 0]
+    (if (== swept 1)
+      (set found (ra-active-swept edges sweep py y-top y-bottom left width hits))
+      (set found (ra-active edges y-top y-bottom left width hits)))
+    (let [^I32 count (quot (- found ix) 3)]
+    (if (> count 0)
+      (let [^I32 sorted (ra-index hits ix count width)
+            ^I32 r0 (cells-len hits)
+            ^:mut ^I32 k 0]
+        (comment "A NEW CLUSTER where an edge's first column lies past")
+        (comment "every column the cluster so far reaches: a whole column")
+        (comment "between them, or more, that no edge of the row enters.")
+        (while (< k count)
+          (let [^I32 from k
+                ^:mut ^I32 reach (cells-at hits (+ sorted (+ (* k 3) 2)))]
+            (set k (+ k 1))
+            (while (and (< k count) (<= (cells-at hits (+ sorted (* k 3))) reach))
+              (do (if (> (cells-at hits (+ sorted (+ (* k 3) 2))) reach)
+                    (set reach (cells-at hits (+ sorted (+ (* k 3) 2)))))
+                  (set k (+ k 1))))
+            (comment "A cluster wholly right of the window ends the")
+            (comment "row: every one after it is further right still.")
+            (if (>= (cells-at hits (+ sorted (* from 3))) width)
+              (set k count)
+              (ra-cluster edges hits sorted from k r0 rule y-top y-bottom left
+                          width acc reach))))))))
+  (comment "And down to a byte, ROUNDED: a whole pixel is 262144 and")
+  (comment "262144 * 255 / 262144 is 255 exactly, an empty one stays 0, and")
+  (comment "a half-covered one is 128 rather than the 127 a floor gives.")
+  (comment "The clamp takes the band arithmetic's rounding, a unit or two")
+  (comment "of 262144 either way, off the ends.")
+  (let [^I32 full (ra-full)
+        ^:mut ^I32 cover 0
+        ^:mut ^I32 q 0]
+    (while (< q width)
+      (let [^:mut ^I32 v (cells-at acc q)]
+        (set cover (+ cover (cells-at hits (+ q 2))))
+        (set v (+ v cover))
+        (if (< v 0) (set v 0))
+        (if (> v full) (set v full))
+        (cells-set acc q (quot (+ (* v 255) (quot full 2)) full))
+        (set q (+ q 1)))))
   (return 0))
 
 (defn ^:pub ^I32 ra-row [^Cells edges ^I32 rule ^I32 py ^I32 left
@@ -250,48 +905,20 @@
   (comment "The accumulator is cleared here rather than by the caller,")
   (comment "because a row that added to what was already there would be a")
   (comment "different function with the same name.")
-  (cells-drop acc 0)
-  (let [^:mut ^I32 i 0]
-    (while (< i width)
-      (do (cells-push acc 0)
-          (set i (+ i 1)))))
-  (let [^:mut ^I32 k 0]
-    (while (< k (ra-rows))
-      (do (let [^I32 sy (ra-sample-y py k)]
-            (ra-gather edges sy hits)
-            (comment "PAIRS OF CROSSINGS, so the loop stops one short:")
-            (comment "the span after the LAST crossing runs to infinity")
-            (comment "and there is no crossing to end it with.")
-            (comment "")
-            (comment "A mutation running one further survives, and the")
-            (comment "reason is worth knowing rather than deleting the")
-            (comment "bound over: a CLOSED path returns to its starting")
-            (comment "winding, so the span after the last crossing is")
-            (comment "never inside under either rule and the read that")
-            (comment "would go past the arena never happens. Nothing here")
-            (comment "checks that a path closes, though, so the bound is")
-            (comment "what stands between an unclosed one and the end of")
-            (comment "the arena -- a different fact from the one that")
-            (comment "currently covers it.")
-            (let [^I32 m (quot (cells-len hits) 2)
-                  ^:mut ^I32 wind 0
-                  ^:mut ^I32 j 0]
-              (while (< j (- m 1))
-                (do (set wind (+ wind (cells-at hits (+ (* j 2) 1))))
-                    (if (== (ra-inside rule wind (+ j 1)) 1)
-                      (ra-span acc left width
-                               (cells-at hits (* j 2))
-                               (cells-at hits (* (+ j 1) 2))))
-                    (set j (+ j 1))))))
-          (set k (+ k 1)))))
-  (comment "And down to a byte. `ra-full` is 1024 and 1024 * 255 / 1024 is")
-  (comment "255 exactly, so a wholly covered pixel is wholly covered and")
-  (comment "nothing is lost at the top of the range.")
-  (let [^:mut ^I32 q 0]
-    (while (< q width)
-      (do (cells-set acc q (quot (* (cells-at acc q) 255) (ra-full)))
-          (set q (+ q 1)))))
+  (let [^Cells none (new-cells)]
+    (return (ra-row-in edges none 0 rule py left width acc hits))))
+
+(defn ^:pub ^I32 ra-sweep-clear [^:mut ^Cells sweep]
+  (comment "Empty a sweep for the next path.")
+  (cells-drop sweep 0)
   (return 0))
+
+(defn ^:pub ^I32 ra-row-swept [^Cells edges ^:mut ^Cells sweep ^I32 rule ^I32 py
+                               ^I32 left ^I32 width ^:mut ^Cells acc ^:mut ^Cells hits]
+  (comment "The same row, the same coverage, with the path's edges found")
+  (comment "through `sweep` (above). An empty sweep is made on first use;")
+  (comment "a caller drawing a DIFFERENT path empties it first.")
+  (return (ra-row-in edges sweep 1 rule py left width acc hits)))
 
 ;; ------------------------------------------------------------- the probe
 
@@ -303,8 +930,10 @@
 (defn ^:pub ^I32 probe [^:mut ^Cells edges ^:mut ^Cells acc
                         ^:mut ^Cells hits]
   (comment "Through the identity gate: a rectangle, a triangle whose")
-  (comment "hypotenuse is what anti-aliasing is for, and a rectangle with")
-  (comment "a hole -- each swept across pixel rows and window origins,")
+  (comment "hypotenuse is what anti-aliasing is for, a rectangle with")
+  (comment "a hole, a bow tie whose two edges cross inside a pixel row and")
+  (comment "two overlapping squares (a union under nonzero, a hole under")
+  (comment "evenodd) -- each swept across pixel rows and window origins,")
   (comment "including a NEGATIVE origin, which is where the pixel index")
   (comment "of a clamped coordinate stops being a plain division.")
   (comment "")
@@ -314,7 +943,7 @@
   (comment "measured.")
   (let [^:mut ^I32 acc-hash 3931
         ^:mut ^I32 shape 0]
-    (while (< shape 3)
+    (while (< shape 5)
       (do (cells-drop edges 0)
           (if (== shape 0)
             (do (ra-edge edges 100 40 1100 40)
@@ -334,6 +963,20 @@
                 (ra-edge edges 300 560 900 560)
                 (ra-edge edges 900 560 900 200)
                 (ra-edge edges 900 200 300 200)))
+          (if (== shape 3)
+            (do (ra-edge edges 0 0 1280 700)
+                (ra-edge edges 1280 700 1280 0)
+                (ra-edge edges 1280 0 0 700)
+                (ra-edge edges 0 700 0 0)))
+          (if (== shape 4)
+            (do (ra-edge edges 10 20 700 20)
+                (ra-edge edges 700 20 700 600)
+                (ra-edge edges 700 600 10 600)
+                (ra-edge edges 10 600 10 20)
+                (ra-edge edges 300 150 1100 250)
+                (ra-edge edges 1100 250 1000 900)
+                (ra-edge edges 1000 900 200 800)
+                (ra-edge edges 200 800 300 150)))
           (let [^:mut ^I32 rule 0]
             (while (<= rule 1)
               (do (let [^:mut ^I32 py -1]
@@ -352,10 +995,6 @@
                   (set rule (+ rule 1)))))
           (set shape (+ shape 1))))
     (set acc-hash (+ (* acc-hash 31) (+ (ra-sub) 1)))
-    (set acc-hash (+ (* acc-hash 31) (+ (ra-rows) 1)))
+    (set acc-hash (+ (* acc-hash 31) (+ (ra-fine) 1)))
     (set acc-hash (+ (* acc-hash 31) (+ (ra-full) 1)))
-    (let [^:mut ^I32 k 0]
-      (while (< k 4)
-        (do (set acc-hash (+ (* acc-hash 31) (+ (ra-sample-y 7 k) 1)))
-            (set k (+ k 1)))))
     (return acc-hash)))

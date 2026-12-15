@@ -278,7 +278,7 @@ pub fn rs_outline(source: &mut crate::port::Cells, from: i32, end: i32, style: &
         if op == 3 {
             let x: i32 = crate::port::cells_at(source, p + 6);
             let y: i32 = crate::port::cells_at(source, p + 7);
-            gy_cubic(lines, px, py, crate::port::cells_at(source, p + 2), crate::port::cells_at(source, p + 3), crate::port::cells_at(source, p + 4), crate::port::cells_at(source, p + 5), x, y);
+            gy_cubic_device(lines, px, py, crate::port::cells_at(source, p + 2), crate::port::cells_at(source, p + 3), crate::port::cells_at(source, p + 4), crate::port::cells_at(source, p + 5), x, y);
             px = x;
             py = y;
         }

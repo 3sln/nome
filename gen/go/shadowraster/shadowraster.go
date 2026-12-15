@@ -274,6 +274,7 @@ func SrSurfaceBudget(tape *port.Cells, from int32, end int32, faces [][]byte, x 
 	var edges *port.Cells = port.NewCells()
 	var row *port.Cells = port.NewCells()
 	var hits *port.Cells = port.NewCells()
+	var sweep *port.Cells = port.NewCells()
 	var masks *port.Cells = port.NewCells()
 	var depth int32 = 0
 	for at < end {
@@ -290,6 +291,7 @@ func SrSurfaceBudget(tape *port.Cells, from int32, end int32, faces [][]byte, x 
 			var lo int32 = 0
 			var hi int32 = w
 			var stop int32 = h
+			raster.RaSweepClear(sweep)
 			if (op == displaylist.DlGlyphs()) || (op == 29) {
 				lo = w
 				hi = 0
@@ -327,7 +329,7 @@ func SrSurfaceBudget(tape *port.Cells, from int32, end int32, faces [][]byte, x 
 				}
 			}
 			for (py < stop) && (lo < hi) {
-				raster.RaRow(edges, rule, py, lo, hi-lo, row, hits)
+				raster.RaRowSwept(edges, sweep, rule, py, lo, hi-lo, row, hits)
 				var px int32 = lo
 				for px < hi {
 					var alpha int32 = port.CellsAt(row, px-lo)

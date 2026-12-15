@@ -1,0 +1,24 @@
+  ok   self-test @96: K=4 breaches 71 of 105 exact bounds; a 1/2 px shift breaches 105 of 105
+  ok   self-test @150: K=4 breaches 72 of 105 exact bounds; a 1/2 px shift breaches 105 of 105
+  ok   self-test @300: K=4 breaches 77 of 105 exact bounds; a 1/2 px shift breaches 105 of 105
+  tiny-skia: 0.11.4 (kin/scripts/rasteraa-skia)
+
+  bounds of EXACT area coverage (RQ2): quantisation and vertex slack only
+   dpi shape      case         nome max    mean bound max/mean  within model max    mean  tiny-skia max    mean
+    96 line       all 46         0.0048  0.0012  0.0137/0.0068   46/46    0.0000  0.0000         0.1145  0.0256
+    96 hairline   all 46         0.0048  0.0013  0.0137/0.0068   46/46    0.0000  0.0000         0.1448  0.0212
+    96 circle     all 3          0.0040  0.0012  0.0148/0.0061     3/3    0.0000  0.0000         0.0908  0.0239
+    96 roundrect  all 2          0.0046  0.0014  0.0148/0.0061     2/2    0.0000  0.0000         0.1200  0.0494
+    96 text       all 8          0.0050  0.0012  0.0148/0.0061     8/8    0.0000  0.0000         0.2296  0.0392
+   150 line       all 46         0.0053  0.0013  0.0137/0.0068   46/46    0.0000  0.0000         0.1396  0.0248
+   150 hairline   all 46         0.0067  0.0016  0.0137/0.0068   46/46    0.0000  0.0000         0.1561  0.0326
+   150 circle     all 3          0.0044  0.0014  0.0148/0.0061     3/3    0.0000  0.0000         0.1198  0.0228
+   150 roundrect  all 2          0.0044  0.0010  0.0148/0.0061     2/2    0.0000  0.0000         0.1270  0.0575
+   150 text       all 8          0.0035  0.0012  0.0148/0.0061     8/8    0.0000  0.0000         0.1388  0.0370
+   300 line       all 46         0.0078  0.0016  0.0137/0.0068   46/46    0.0000  0.0000         0.1492  0.0246
+   300 hairline   all 46         0.0092  0.0020  0.0137/0.0068   46/46    0.0000  0.0000         0.2183  0.0247
+   300 circle     all 3          0.0060  0.0014  0.0148/0.0061     3/3    0.0000  0.0000         0.1221  0.0230
+   300 roundrect  all 2          0.0058  0.0016  0.0148/0.0061     2/2    0.0000  0.0000         0.1279  0.0491
+   300 text       all 8          0.0056  0.0014  0.0148/0.0061     8/8    0.0000  0.0000         0.1241  0.0334
+
+  315 of 315 shape rows within the exact-coverage bounds (105 shapes x 3 dpi)

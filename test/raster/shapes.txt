@@ -9,6 +9,10 @@
 # `<rule>` is nonzero or evenodd. A coordinate is in 1/256 of a pixel, so
 # 256 is the pixel boundary and 128 is halfway across a pixel. The polygon
 # closes itself: the last point joins the first.
+#
+# COVERAGE IS THE EXACT AREA (D1689), so every answer below is the shape's
+# area inside the pixel, times 255, ROUNDED: a covered fraction f is
+# floor(255 f + 1/2). Each is derived in its comment, not read off nome.
 
 # A PIXEL-ALIGNED RECTANGLE IS EXACT. Three pixels wide and one tall, from
 # the top-left corner of pixel 0 -- every pixel it covers is covered wholly
@@ -21,57 +25,58 @@ row 0 0 5
 row 1 0 5
 -> 0 0 0 0 0
 
-# HALF A PIXEL HORIZONTALLY IS HALF THE COVERAGE, because within a sample
-# row the span is measured exactly
+# HALF A PIXEL HORIZONTALLY IS HALF THE COVERAGE: 255/2 = 127.5, which
+# rounds to 128
 poly nonzero 128 0 384 0 384 256 128 256
 row 0 0 3
--> 127 127 0
+-> 128 128 0
 
-# HALF A PIXEL VERTICALLY IS TWO SAMPLE ROWS OF FOUR. The rectangle covers
-# the top half of the pixel row, and two of the four sample centres -- 32
-# and 96 -- fall inside it
+# AND HALF A PIXEL VERTICALLY IS TOO. The sample-line design (before
+# D1689) gave the same here only because two of its four sample centres
+# fell inside; the area does not care where the edge lands
 poly nonzero 0 0 512 0 512 128 0 128
 row 0 0 3
--> 127 127 0
+-> 128 128 0
 
-# A QUARTER OF A PIXEL VERTICALLY REACHES ONE SAMPLE ROW, the one at 32
+# A QUARTER OF A PIXEL VERTICALLY: 255/4 = 63.75, so 64
 poly nonzero 0 0 256 0 256 64 0 64
 row 0 0 2
--> 63 0
+-> 64 0
 
-# and an eighth of a pixel still reaches it, because the sample is at the
-# CENTRE of its quarter rather than at the top -- 32 is inside 0..32? no,
-# 32 is not below 32, so an eighth of a pixel covers nothing at all. The
-# first sample row a shape can reach starts above 32
+# and AN EIGHTH, which no sample line reached: the centres sat at 32, 96,
+# 160 and 224, and a shape ending at 32 covered nothing at all. 255/8 =
+# 31.875, so 32
 poly nonzero 0 0 256 0 256 32 0 32
 row 0 0 2
--> 0 0
+-> 32 0
 
 # A TRIANGLE'S HYPOTENUSE IS WHAT ANTI-ALIASING IS FOR: the coverage falls
-# off across the row rather than stepping
+# off across the row rather than stepping. The hypotenuse is x = 4(1 - y) in
+# pixels, so column c holds (3.5 - c)/4 of a pixel for c = 0..3: 7/8, 5/8,
+# 3/8 and 1/8, which are 223.1, 159.4, 95.6 and 31.9
 poly nonzero 0 0 1024 0 0 256
 row 0 0 5
--> 223 159 95 31 0
+-> 223 159 96 32 0
 
 # A PLAIN RECTANGLE, for the three that follow to be read against
 poly nonzero 0 0 1280 0 1280 256 0 256
 row 0 0 5
 -> 255 255 255 255 255
 
-# A SECOND RING WOUND THE OTHER WAY IS A HOLE. It covers pixel 2 exactly,
-# and it spans half the pixel row vertically -- from 64 to 192 -- so two of
-# the four sample rows miss it and pixel 2 keeps half its coverage
+# A SECOND RING WOUND THE OTHER WAY IS A HOLE. It covers pixel 2's whole
+# width and half the row's height -- from 64 to 192 -- so pixel 2 keeps
+# half its coverage, 127.5 and so 128
 poly nonzero 0 0 1280 0 1280 256 0 256
 ring 512 64 512 192 768 192 768 64
 row 0 0 5
--> 255 255 127 255 255
+-> 255 255 128 255 255
 
 # AND UNDER `evenodd` THE WINDING DOES NOT MATTER: a second ring is a hole
 # whichever way it goes round, because two crossings is an even number
 poly evenodd 0 0 1280 0 1280 256 0 256
 ring 512 64 768 64 768 192 512 192
 row 0 0 5
--> 255 255 127 255 255
+-> 255 255 128 255 255
 
 # WHICH IS WHERE THE TWO RULES PART. The same ring wound the SAME way as
 # the outer one: `nonzero` adds the windings and fills it in
@@ -91,38 +96,68 @@ poly nonzero -512 0 256 0 256 256 -512 256
 row 0 0 3
 -> 255 0 0
 
-# A HORIZONTAL EDGE CROSSES NO SAMPLE LINE, so a degenerate polygon with no
-# height covers nothing
+# A HORIZONTAL EDGE SPANS NO HEIGHT, so a degenerate polygon with no height
+# covers nothing
 poly nonzero 0 0 1024 0 1024 0 0 0
 row 0 0 4
 -> 0 0 0 0
 
-# A VERTEX EXACTLY ON A SAMPLE LINE is where the half-open crossing test
-# earns its keep. These edges begin at y=32 and end at y=224, the first and
-# last sample rows of pixel row 0: an edge owns the lines from its lower y
-# up to BUT NOT INCLUDING its higher one, so the row at 224 is not covered
-# and the coverage is three quarters
+# A VERTEX INSIDE THE ROW ENDS A BAND THERE. These edges begin at y=32 and
+# end at y=224, so the row is cut at both and the middle band, 192 of 256
+# subpixels tall, is the whole of the coverage: three quarters, 191.25
 poly nonzero 0 32 512 32 512 224 0 224
 row 0 0 3
 -> 191 191 0
 
-# AND ONE RING CANNOT SHOW THE WHOLE OF IT. A closed test would keep the
-# crossing at 224 for the DOWNWARD edge only -- the upward one fails a
-# different comparison -- so a single rectangle gains one unpaired crossing
-# at its right-hand edge, and a span that begins after the last crossing is
-# no span at all. It takes a SECOND ring further right for the spurious
-# crossing to land in the middle, where it opens a span that should not be
-# there: the short ring ends exactly at 224 and the tall one carries on, so
-# a closed test fills the gap between them
+# AND A BAND HOLDS ONLY THE EDGES THAT SPAN IT. The short ring ends at 224
+# and the tall one carries on to 352, so the last band of the row, 224 to
+# 256, holds the tall ring's two edges and nothing of the short one's --
+# an edge kept past its own end would open a region between the rings.
+# The short ring covers 3/4 of pixel 0 (191.25), the tall one 224/256 of
+# pixels 2 to 4 (223.1)
 poly nonzero 0 32 256 32 256 224 0 224
 ring 512 32 1280 32 1280 352 512 352
 row 0 0 5
--> 191 0 255 255 255
+-> 191 0 223 223 223
 
-# AND THE DENOMINATOR IS 1024 AND NOT 1023. This shape covers pixel 0
-# wholly in the first three sample rows and all but one subpixel in the
-# fourth, which accumulates 1023 of 1024 -- the one value where dividing by
-# the wrong one of the two changes the answer
-poly nonzero 0 0 256 0 256 192 255 192 255 256 0 256
+# AND THE LAST STEP ROUNDS rather than truncating. One subpixel of width
+# down the whole of pixel 0 is 1/256 of it, 0.996 of a level: a floor
+# would answer 0 and drop the sliver
+poly nonzero 0 0 1 0 1 256 0 256
 row 0 0 2
--> 254 0
+-> 1 0
+
+# TWO EDGES CROSSING INSIDE A BAND. A bow tie: (0,0) to (512,256) and
+# (512,0) to (0,256) cross at (256,128), so the band cuts there. Under
+# either rule the tie is two triangles, each with a side one pixel tall on
+# the outside and its apex one pixel in at the crossing: half a pixel each,
+# one in pixel 0 and one in pixel 1 -- 127.5, so 128. Without the cut the
+# two edges keep one order down the whole row and the answer is another
+poly nonzero 0 0 512 256 512 0 0 256
+row 0 0 3
+-> 128 128 0
+
+poly evenodd 0 0 512 256 512 0 0 256
+row 0 0 3
+-> 128 128 0
+
+# A RING DRAWN TWICE IS STILL ONE RING'S AREA under nonzero: a winding of
+# two is inside, not twice inside. The half pixel is 128, where a signed-area
+# accumulator (font-rs) would sum the two halves to a whole pixel
+poly nonzero 0 0 128 0 128 256 0 256
+ring 0 0 128 0 128 256 0 256
+row 0 0 2
+-> 128 0
+
+# AND OVERLAPPING RINGS, the same way round: nonzero covers their union and
+# evenodd leaves the overlap out. Rings over 0..384 and 128..512: the union
+# is pixels 0 and 1 whole; evenodd keeps 0..128 and 384..512, half of each
+poly nonzero 0 0 384 0 384 256 0 256
+ring 128 0 512 0 512 256 128 256
+row 0 0 3
+-> 255 255 0
+
+poly evenodd 0 0 384 0 384 256 0 256
+ring 128 0 512 0 512 256 128 256
+row 0 0 3
+-> 128 128 0

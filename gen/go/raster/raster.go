@@ -12,15 +12,16 @@ func RaSub() int32 {
 	return 256
 }
 
-func RaRows() int32 {
-	// Sample rows to the pixel.
-	return 4
+func RaFine() int32 {
+	// Fine x units to the pixel: where a band's edge ends are
+	// interpolated to, four to the subpixel.
+	return 1024
 }
 
 func RaFull() int32 {
-	// What a wholly covered pixel accumulates: every sample row
-	// contributing its whole width.
-	return 1024
+	// What a wholly covered pixel accumulates: its whole width in
+	// fine units times its whole height in subpixels.
+	return 262144
 }
 
 func RaNonzero() int32 {
@@ -29,12 +30,6 @@ func RaNonzero() int32 {
 
 func RaEvenodd() int32 {
 	return 1
-}
-
-func RaSampleY(py int32, k int32) int32 {
-	// The y of sample row `k` of pixel row `py`, in subpixel units:
-	// the row's top plus the CENTRE of the k-th quarter.
-	return (py * RaSub()) + ((((k * 2) + 1) * RaSub()) / (RaRows() * 2))
 }
 
 func RaEdges(edges *port.Cells) int32 {
@@ -62,73 +57,6 @@ func RaY1(edges *port.Cells, i int32) int32 {
 	return edgesV[(i*4)+3]
 }
 
-func RaCrosses(edges *port.Cells, i int32, sy int32) int32 {
-	// Does edge `i` cross the sample line at `sy`?
-	//
-	// HALF-OPEN, and that is the whole of why shared vertices do not
-	// double-count: an edge owns the sample lines from its lower y
-	// up to BUT NOT INCLUDING its higher one, so two edges meeting
-	// at a vertex are crossed by the line through that vertex
-	// exactly once between them. A closed test would count it twice
-	// and a nonzero fill would see a winding of two where it should
-	// see one.
-	//
-	// A HORIZONTAL EDGE CROSSES NOTHING, which falls out of the
-	// same test rather than needing its own: its two y values are
-	// equal, so the half-open range between them is empty.
-	var a int32 = RaY0(edges, i)
-	var b int32 = RaY1(edges, i)
-	if a < b {
-		if a <= sy {
-			if sy < b {
-				return 1
-			}
-		}
-		return 0
-	}
-	if b <= sy {
-		if sy < a {
-			return 1
-		}
-	}
-	return 0
-}
-
-func RaAt(edges *port.Cells, i int32, sy int32) int32 {
-	// Where edge `i` crosses the sample line, in subpixel units.
-	//
-	// SIXTY-FOUR BITS FOR THE PRODUCT and not for the answer, which
-	// is back in range as soon as the division has run -- the
-	// intersection of an edge with a line inside its own span cannot
-	// leave the edge's own x range. The width is needed only in
-	// between.
-	// AND IT IS COMPUTED FROM THE LOWER END, always. Truncating
-	// division is not symmetric: `x0 + (sy-y0)*(x1-x0)/(y1-y0)` and
-	// the same expression with the endpoints swapped can differ by a
-	// subpixel, so an edge and its reverse would cross the sample
-	// line in two different places. Nothing about a path's WINDING
-	// should move it, and the fill rules already handle direction on
-	// their own, so the geometry is made direction-free here rather
-	// than apologised for later.
-	var ax int32 = RaX0(edges, i)
-	var ay int32 = RaY0(edges, i)
-	var bx int32 = RaX1(edges, i)
-	var by int32 = RaY1(edges, i)
-	if ay > by {
-		var tx int32 = ax
-		var ty int32 = ay
-		ax = bx
-		ay = by
-		bx = tx
-		by = ty
-	}
-	if ay == by {
-		return ax
-	}
-	var run int64 = int64(sy-ay) * int64(bx-ax)
-	return ax + int32(run/int64(by-ay))
-}
-
 func RaWinding(edges *port.Cells, i int32) int32 {
 	// Which way the edge crosses: down the page is one way and up
 	// is the other, and `nonzero` is the difference between them.
@@ -138,52 +66,8 @@ func RaWinding(edges *port.Cells, i int32) int32 {
 	return -1
 }
 
-func raGather(edges *port.Cells, sy int32, hits *port.Cells) int32 {
-	// Every crossing of one sample line, as pairs of x and winding,
-	// sorted by x. Selection sort, the counts being what they are --
-	// a scanline of a glyph crosses a handful of edges and a
-	// comparison sort would be more code than it saves.
-	//
-	// TIES KEEP THEIR EDGE ORDER, which matters only to the nonzero
-	// rule and only where two edges cross at exactly the same
-	// subpixel: the windings between them cancel either way, so the
-	// spans they bound are the same spans.
-	port.CellsDrop(hits, 0)
-	var n int32 = RaEdges(edges)
-	var i int32 = 0
-	for i < n {
-		if RaCrosses(edges, i, sy) == 1 {
-			port.CellsPush(hits, RaAt(edges, i, sy))
-			port.CellsPush(hits, RaWinding(edges, i))
-		}
-		i += 1
-	}
-	var m int32 = port.CellsLen(hits) / 2
-	var a int32 = 0
-	for a < m {
-		var best int32 = a
-		var b int32 = a + 1
-		for b < m {
-			if port.CellsAt(hits, b*2) < port.CellsAt(hits, best*2) {
-				best = b
-			}
-			b += 1
-		}
-		if best != a {
-			var x int32 = port.CellsAt(hits, a*2)
-			var w int32 = port.CellsAt(hits, (a*2)+1)
-			port.CellsSet(hits, a*2, port.CellsAt(hits, best*2))
-			port.CellsSet(hits, (a*2)+1, port.CellsAt(hits, (best*2)+1))
-			port.CellsSet(hits, best*2, x)
-			port.CellsSet(hits, (best*2)+1, w)
-		}
-		a += 1
-	}
-	return 0
-}
-
 func raInside(rule int32, wind int32, crossed int32) int32 {
-	// Is the span after this crossing inside the path?
+	// Is the region after this crossing inside the path?
 	//
 	// `nonzero` asks whether the windings so far cancel; `evenodd`
 	// asks only how MANY crossings there were. The two differ
@@ -201,57 +85,979 @@ func raInside(rule int32, wind int32, crossed int32) int32 {
 	return 0
 }
 
-func raSpan(acc *port.Cells, left int32, width int32, xa int32, xb int32) int32 {
-	accV := acc.V
-	// Add a covered span, in subpixel units, to the accumulator --
-	// the whole of a pixel it covers wholly and the overlap of one
-	// it covers partly.
-	//
-	// CLAMPED TO THE WINDOW FIRST, and then MEASURED FROM IT.
-	//
-	// The clamp alone is not enough. A window may begin at a
-	// negative pixel -- a glyph hanging left of its origin, a shape
-	// straddling the page edge -- and then a clamped coordinate is
-	// still negative, and `from / 256` truncates TOWARDS ZERO where
-	// the pixel it belongs to is the one BELOW. Every target agrees
-	// on that truncation, so all four would be wrong together, which
-	// is the kind of wrong the identity gate cannot see.
-	//
-	// Subtracting the window's own left edge first puts everything
-	// at or above zero, and then the division means what it looks
-	// like and the pixel index IS the slot.
-	var loLimit int32 = left * RaSub()
-	var hiLimit int32 = (left + width) * RaSub()
-	var from int32 = xa
-	var to int32 = xb
-	if from < loLimit {
-		from = loLimit
+func raRound(n int64, d int64) int64 {
+	// n / d rounded half away from zero, d positive: the same answer
+	// for n and -n, as truncation gives too, but never more than half
+	// a unit off.
+	if n < int64(0) {
+		return int64(0) - (((int64(0) - n) + (d / int64(2))) / d)
 	}
-	if to > hiLimit {
-		to = hiLimit
+	return (n + (d / int64(2))) / d
+}
+
+func raUpperY(edges *port.Cells, i int32) int32 {
+	var ay int32 = RaY0(edges, i)
+	var by int32 = RaY1(edges, i)
+	if by < ay {
+		return by
 	}
-	if from >= to {
+	return ay
+}
+
+func raLowerY(edges *port.Cells, i int32) int32 {
+	var ay int32 = RaY0(edges, i)
+	var by int32 = RaY1(edges, i)
+	if by > ay {
+		return by
+	}
+	return ay
+}
+
+func raTurn(edges *port.Cells, i int32) int32 {
+	// The winding, or 0 for a horizontal edge.
+	var ay int32 = RaY0(edges, i)
+	var by int32 = RaY1(edges, i)
+	if ay < by {
+		return 1
+	}
+	if ay > by {
+		return -1
+	}
+	return 0
+}
+
+func raFineX(x int32, left int32) int32 {
+	// A subpixel x as fine units from the window's left edge,
+	// CLAMPED to 2^29 (half a million pixels) either side of it, so
+	// a record fits a cell and two of them still add. The clamp is
+	// monotonic, so it keeps every order a band needs; an end it
+	// moves lies far off the window, where a column inside sees the
+	// edge as wholly left or wholly right of it.
+	var v int64 = (int64(x) - (int64(left) * int64(256))) * int64(4)
+	if v > int64(536870912) {
+		return 536870912
+	}
+	if v < int64(-536870912) {
+		return -536870912
+	}
+	return int32(v)
+}
+
+func raFx(edges *port.Cells, i int32, y int32, left int32) int32 {
+	// Edge `i`'s x at `y`, in fine units from the window's left edge
+	// and clamped as `ra-fine-x` says. From the UPPER end always, so
+	// an edge and its reverse cross every y at the same x. A
+	// horizontal edge answers its first end at its own y and its
+	// last past it.
+	var xt int32 = RaX0(edges, i)
+	var yt int32 = RaY0(edges, i)
+	var xb int32 = RaX1(edges, i)
+	var yb int32 = RaY1(edges, i)
+	if yt > yb {
+		var sx int32 = xt
+		var sy int32 = yt
+		xt = xb
+		yt = yb
+		xb = sx
+		yb = sy
+	}
+	if yb == yt {
+		if y > yt {
+			return raFineX(xb, left)
+		}
+		return raFineX(xt, left)
+	}
+	var base int64 = (int64(xt) - (int64(left) * int64(256))) * int64(4)
+	var run int64 = (int64(y-yt) * (int64(xb) - int64(xt))) * int64(4)
+	var v int64 = base + raRound(run, int64(yb-yt))
+	if v > int64(536870912) {
+		return 536870912
+	}
+	if v < int64(-536870912) {
+		return -536870912
+	}
+	return int32(v)
+}
+
+func raClampColumn(c int64, width int32) int32 {
+	if c < int64(-1) {
+		return -1
+	}
+	if c > int64(width) {
+		return width
+	}
+	return int32(c)
+}
+
+func raColumn(x int32, left int32, width int32) int32 {
+	// The window column a subpixel x falls in, -1 for any left of
+	// the window and `width` for any right of it: floor division, so
+	// a negative x belongs to the column below it.
+	var rel int64 = int64(x) - (int64(left) * int64(256))
+	var c int64 = rel / int64(256)
+	if (rel < int64(0)) && ((c * int64(256)) != rel) {
+		c -= int64(1)
+	}
+	return raClampColumn(c, width)
+}
+
+func raFineColumn(fx int32, width int32) int32 {
+	// The same, for a window-relative fine x.
+	var c int32 = fx / RaFine()
+	if (fx < 0) && ((c * RaFine()) != fx) {
+		c -= 1
+	}
+	return raClampColumn(int64(c), width)
+}
+
+func raConsider(edges *port.Cells, i int32, yTop int32, yBottom int32, left int32, width int32, hits *port.Cells) int32 {
+	// The index of the edges that reach into the row: for each, the
+	// window column of its least x inside the row, its number and the
+	// column of its greatest x.
+	//
+	// A SHORT edge -- four pixels across or less, as a flattened
+	// curve's are -- gives its whole x range, which contains the
+	// row's part of it and costs no division; a cluster it widens
+	// is only a little larger than it need be. A long one is cut to
+	// the row, so a page-wide diagonal does not join a row's every
+	// glyph into one cluster.
+	//
+	// A HORIZONTAL edge strictly inside the row bounds no band, but
+	// it does join what it spans into one cluster, so it is kept;
+	// its winding of 0 lets every band step pass over it.
+	var ay int32 = RaY0(edges, i)
+	var by int32 = RaY1(edges, i)
+	var keep int32 = 0
+	// The ys first: most edges of a long path miss the row.
+	if ay < by {
+		if (ay < yBottom) && (by > yTop) {
+			keep = 1
+		}
+	}
+	if ay > by {
+		if (by < yBottom) && (ay > yTop) {
+			keep = 1
+		}
+	}
+	if ay == by {
+		if (ay > yTop) && (ay < yBottom) {
+			keep = 2
+		}
+	}
+	if keep > 0 {
+		var ax int32 = RaX0(edges, i)
+		var bx int32 = RaX1(edges, i)
+		if (keep == 2) && (ax == bx) {
+			keep = 0
+		}
+	}
+	if keep > 0 {
+		var ax int32 = RaX0(edges, i)
+		var bx int32 = RaX1(edges, i)
+		var lo int32 = raColumn(ax, left, width)
+		var hi int32 = raColumn(bx, left, width)
+		if ((int64(bx) - int64(ax)) > int64(1024)) || ((int64(ax) - int64(bx)) > int64(1024)) {
+			var ya int32 = raUpperY(edges, i)
+			var yb int32 = raLowerY(edges, i)
+			if ya < yTop {
+				ya = yTop
+			}
+			if yb > yBottom {
+				yb = yBottom
+			}
+			if ya == yb {
+				yb = ya + 1
+			}
+			lo = raFineColumn(raFx(edges, i, ya, left), width)
+			hi = raFineColumn(raFx(edges, i, yb, left), width)
+		}
+		if lo > hi {
+			var t int32 = lo
+			lo = hi
+			hi = t
+		}
+		port.CellsPush(hits, lo)
+		port.CellsPush(hits, i)
+		port.CellsPush(hits, hi)
+	}
+	return 0
+}
+
+func raActive(edges *port.Cells, yTop int32, yBottom int32, left int32, width int32, hits *port.Cells) int32 {
+	// Every edge considered: the stateless row.
+	var n int32 = RaEdges(edges)
+	var i int32 = 0
+	for i < n {
+		raConsider(edges, i, yTop, yBottom, left, width, hits)
+		i += 1
+	}
+	return port.CellsLen(hits)
+}
+
+func raRowOf(y int32) int32 {
+	// The pixel row a subpixel y lies in, by floor division.
+	var r int32 = y / 256
+	if (y < 0) && ((r * 256) != y) {
+		r -= 1
+	}
+	return r
+}
+
+func raSweepAfter(sweep *port.Cells, a int32, b int32) int32 {
+	sweepV := sweep.V
+	// Does order entry `a` come after `b`: its upper y in a lower
+	// row, or in the same row and a later edge?
+	var ya int32 = raRowOf(sweepV[4+(a*2)])
+	var yb int32 = raRowOf(sweepV[4+(b*2)])
+	if ya > yb {
+		return 1
+	}
+	if ya < yb {
 		return 0
 	}
-	var relFrom int32 = from - loLimit
-	var relTo int32 = to - loLimit
-	var lastPx int32 = (relTo - 1) / RaSub()
-	var p int32 = relFrom / RaSub()
-	for p <= lastPx {
-		var edgeLo int32 = p * RaSub()
-		var edgeHi int32 = (p + 1) * RaSub()
-		var a int32 = relFrom
-		var b int32 = relTo
-		if a < edgeLo {
-			a = edgeLo
+	if sweepV[5+(a*2)] > sweepV[5+(b*2)] {
+		return 1
+	}
+	return 0
+}
+
+func raSweepSift(sweep *port.Cells, root int32, count int32) int32 {
+	sweepV := sweep.V
+	var r int32 = root
+	var going int32 = 1
+	for going == 1 {
+		var child int32 = (r * 2) + 1
+		if child >= count {
+			going = 0
+		} else {
+			var big int32 = child
+			var right int32 = child + 1
+			if right < count {
+				if raSweepAfter(sweep, right, child) == 1 {
+					big = right
+				}
+			}
+			if raSweepAfter(sweep, big, r) == 1 {
+				var ra int32 = 4 + (r * 2)
+				var ba int32 = 4 + (big * 2)
+				var ry int32 = sweepV[ra]
+				var rn int32 = sweepV[ra+1]
+				var by int32 = sweepV[ba]
+				var bn int32 = sweepV[ba+1]
+				sweepV[ra] = by
+				sweepV[ra+1] = bn
+				sweepV[ba] = ry
+				sweepV[ba+1] = rn
+				r = big
+			} else {
+				going = 0
+			}
 		}
-		if b > edgeHi {
-			b = edgeHi
+	}
+	return 0
+}
+
+func raSweepPrepare(edges *port.Cells, sweep *port.Cells) int32 {
+	// The order, by the PIXEL ROW of each upper y and then by edge
+	// number -- a row is as fine as the sweep asks, since it takes
+	// on whole rows at a time. A counting sort over the rows the
+	// path spans when that is no more than a few times its edges, as
+	// it is for any page; a heap sort, in n log n, for a path of few
+	// edges spread over a vast height.
+	var n int32 = RaEdges(edges)
+	var lo int32 = 2147483647
+	var hi int32 = -2147483647
+	port.CellsDrop(sweep, 0)
+	port.CellsPush(sweep, n)
+	port.CellsPush(sweep, -2147483647)
+	port.CellsPush(sweep, 0)
+	port.CellsPush(sweep, 0)
+	var i int32 = 0
+	for i < n {
+		var r int32 = raRowOf(raUpperY(edges, i))
+		port.CellsPush(sweep, raUpperY(edges, i))
+		port.CellsPush(sweep, i)
+		if r < lo {
+			lo = r
 		}
-		if b > a {
-			accV[p] = (accV[p] + (b - a))
+		if r > hi {
+			hi = r
 		}
-		p += 1
+		i += 1
+	}
+	if (n > 0) && ((int64(hi) - int64(lo)) <= ((int64(n) * int64(4)) + int64(4096))) {
+		var span int32 = (hi - lo) + 1
+		var counts int32 = port.CellsLen(sweep)
+		var c int32 = 0
+		for c < span {
+			port.CellsPush(sweep, 0)
+			c += 1
+		}
+		var t int32 = 0
+		for t < n {
+			var slot int32 = counts + (raRowOf(port.CellsAt(sweep, 4+(t*2))) - lo)
+			var had int32 = port.CellsAt(sweep, slot)
+			port.CellsSet(sweep, slot, had+1)
+			t += 1
+		}
+		var run int32 = 0
+		var q int32 = 0
+		for q < span {
+			var m int32 = port.CellsAt(sweep, counts+q)
+			port.CellsSet(sweep, counts+q, run)
+			run += m
+			q += 1
+		}
+		// Placed into a copy after the counts, then moved back over
+		// the unsorted pairs, so the layout is the heap sort's.
+		var out int32 = port.CellsLen(sweep)
+		var z int32 = 0
+		for z < (n * 2) {
+			port.CellsPush(sweep, 0)
+			z += 1
+		}
+		var e int32 = 0
+		for e < n {
+			var yv int32 = port.CellsAt(sweep, 4+(e*2))
+			var slot int32 = counts + (raRowOf(yv) - lo)
+			var place int32 = port.CellsAt(sweep, slot)
+			port.CellsSet(sweep, slot, place+1)
+			port.CellsSet(sweep, out+(place*2), yv)
+			port.CellsSet(sweep, out+((place*2)+1), e)
+			e += 1
+		}
+		var g int32 = 0
+		for g < (n * 2) {
+			var v int32 = port.CellsAt(sweep, out+g)
+			port.CellsSet(sweep, 4+g, v)
+			g += 1
+		}
+		port.CellsDrop(sweep, 4+(n*2))
+	} else {
+		var r int32 = (n / 2) - 1
+		for r >= 0 {
+			raSweepSift(sweep, r, n)
+			r -= 1
+		}
+		var end int32 = n - 1
+		for end > 0 {
+			var ea int32 = 4 + (end * 2)
+			var y0 int32 = port.CellsAt(sweep, 4)
+			var n0 int32 = port.CellsAt(sweep, 5)
+			var ye int32 = port.CellsAt(sweep, ea)
+			var ne int32 = port.CellsAt(sweep, ea+1)
+			port.CellsSet(sweep, 4, ye)
+			port.CellsSet(sweep, 5, ne)
+			port.CellsSet(sweep, ea, y0)
+			port.CellsSet(sweep, ea+1, n0)
+			raSweepSift(sweep, 0, end)
+			end -= 1
+		}
+	}
+	return 0
+}
+
+func raActiveSwept(edges *port.Cells, sweep *port.Cells, py int32, yTop int32, yBottom int32, left int32, width int32, hits *port.Cells) int32 {
+	// The row's index from the sweep: take on every edge whose upper
+	// y is above the row's bottom, let go every candidate whose lower
+	// y is at or above its top, and consider the rest.
+	if (port.CellsLen(sweep) == 0) || (port.CellsAt(sweep, 0) != RaEdges(edges)) {
+		raSweepPrepare(edges, sweep)
+	}
+	var n int32 = port.CellsAt(sweep, 0)
+	var cands int32 = 4 + (n * 2)
+	if py < port.CellsAt(sweep, 1) {
+		port.CellsDrop(sweep, cands)
+		port.CellsSet(sweep, 2, 0)
+	}
+	port.CellsSet(sweep, 1, py)
+	var next int32 = port.CellsAt(sweep, 2)
+	for (next < n) && (port.CellsAt(sweep, 4+(next*2)) < yBottom) {
+		port.CellsPush(sweep, port.CellsAt(sweep, 5+(next*2)))
+		next += 1
+	}
+	port.CellsSet(sweep, 2, next)
+	var end int32 = port.CellsLen(sweep)
+	var r int32 = cands
+	var w int32 = cands
+	for r < end {
+		var i int32 = port.CellsAt(sweep, r)
+		if raLowerY(edges, i) > yTop {
+			port.CellsSet(sweep, w, i)
+			w += 1
+			raConsider(edges, i, yTop, yBottom, left, width, hits)
+		}
+		r += 1
+	}
+	port.CellsDrop(sweep, w)
+	return port.CellsLen(hits)
+}
+
+func raIndex(hits *port.Cells, base int32, count int32, width int32) int32 {
+	// The index again, in order of each edge's first column: a
+	// counting sort over the window's columns (and one either side),
+	// linear in the edges and the width whatever order the path
+	// drew them in. Returns where the sorted copy begins.
+	var counts int32 = port.CellsLen(hits)
+	var slots int32 = width + 3
+	var c int32 = 0
+	for c < slots {
+		port.CellsPush(hits, 0)
+		c += 1
+	}
+	var k int32 = 0
+	for k < count {
+		var slot int32 = counts + (port.CellsAt(hits, base+(k*3)) + 1)
+		var had int32 = port.CellsAt(hits, slot)
+		port.CellsSet(hits, slot, had+1)
+		k += 1
+	}
+	// Each slot's count into where its first entry goes.
+	var run int32 = 0
+	var q int32 = 0
+	for q < slots {
+		var n int32 = port.CellsAt(hits, counts+q)
+		port.CellsSet(hits, counts+q, run)
+		run += n
+		q += 1
+	}
+	var out int32 = port.CellsLen(hits)
+	var z int32 = 0
+	for z < (count * 3) {
+		port.CellsPush(hits, 0)
+		z += 1
+	}
+	var e int32 = 0
+	for e < count {
+		var fromAt int32 = base + (e * 3)
+		var lo int32 = port.CellsAt(hits, fromAt)
+		var slot int32 = counts + (lo + 1)
+		var place int32 = port.CellsAt(hits, slot)
+		var toAt int32 = out + (place * 3)
+		var en int32 = port.CellsAt(hits, fromAt+1)
+		var hi int32 = port.CellsAt(hits, fromAt+2)
+		port.CellsSet(hits, slot, place+1)
+		port.CellsSet(hits, toAt, lo)
+		port.CellsSet(hits, toAt+1, en)
+		port.CellsSet(hits, toAt+2, hi)
+		e += 1
+	}
+	return out
+}
+
+func raPairAfter(hits *port.Cells, base int32, a int32, b int32) int32 {
+	hitsV := hits.V
+	// Does pair `a` come after pair `b`: a greater first cell, or
+	// the same and a greater second?
+	var fa int32 = hitsV[base+(a*2)]
+	var fb int32 = hitsV[base+(b*2)]
+	if fa > fb {
+		return 1
+	}
+	if fa < fb {
+		return 0
+	}
+	if hitsV[base+((a*2)+1)] > hitsV[base+((b*2)+1)] {
+		return 1
+	}
+	return 0
+}
+
+func raPairSwap(hits *port.Cells, base int32, a int32, b int32) int32 {
+	hitsV := hits.V
+	var aa int32 = base + (a * 2)
+	var ba int32 = base + (b * 2)
+	var a0 int32 = hitsV[aa]
+	var a1 int32 = hitsV[aa+1]
+	var b0 int32 = hitsV[ba]
+	var b1 int32 = hitsV[ba+1]
+	hitsV[aa] = b0
+	hitsV[aa+1] = b1
+	hitsV[ba] = a0
+	hitsV[ba+1] = a1
+	return 0
+}
+
+func raPairSift(hits *port.Cells, base int32, root int32, count int32) int32 {
+	var r int32 = root
+	var going int32 = 1
+	for going == 1 {
+		var child int32 = (r * 2) + 1
+		if child >= count {
+			going = 0
+		} else {
+			var big int32 = child
+			var right int32 = child + 1
+			if right < count {
+				if raPairAfter(hits, base, right, child) == 1 {
+					big = right
+				}
+			}
+			if raPairAfter(hits, base, big, r) == 1 {
+				raPairSwap(hits, base, r, big)
+				r = big
+			} else {
+				going = 0
+			}
+		}
+	}
+	return 0
+}
+
+func raPairSort(hits *port.Cells, base int32, n int32) int32 {
+	// Pairs of cells in order, by the first and then the second: an
+	// insertion sort for a handful, a heap sort past sixteen -- the
+	// answer is the one total order either way.
+	if n <= 16 {
+		var j int32 = 1
+		for j < n {
+			var i int32 = j
+			for (i > 0) && (raPairAfter(hits, base, i-1, i) == 1) {
+				raPairSwap(hits, base, i-1, i)
+				i -= 1
+			}
+			j += 1
+		}
+	} else {
+		var r int32 = (n / 2) - 1
+		for r >= 0 {
+			raPairSift(hits, base, r, n)
+			r -= 1
+		}
+		var end int32 = n - 1
+		for end > 0 {
+			raPairSwap(hits, base, 0, end)
+			raPairSift(hits, base, 0, end)
+			end -= 1
+		}
+	}
+	return 0
+}
+
+func raEntering(edges *port.Cells, hits *port.Cells, ix int32, from int32, to int32, yTop int32) int32 {
+	// The cluster's edges that bound bands, as pairs of upper y and
+	// number, in order of the upper y: the order the sweep down the
+	// row takes them on in. Those already begun at the row's top
+	// come first, as one (they all join the first band); only the
+	// few that begin inside the row need sorting. Returns how many.
+	var e0 int32 = port.CellsLen(hits)
+	var k int32 = from
+	for k < to {
+		var a int32 = port.CellsAt(hits, ix+((k*3)+1))
+		if (raTurn(edges, a) != 0) && (raUpperY(edges, a) <= yTop) {
+			port.CellsPush(hits, yTop)
+			port.CellsPush(hits, a)
+		}
+		k += 1
+	}
+	var s0 int32 = port.CellsLen(hits)
+	var q int32 = from
+	for q < to {
+		var a int32 = port.CellsAt(hits, ix+((q*3)+1))
+		if (raTurn(edges, a) != 0) && (raUpperY(edges, a) > yTop) {
+			port.CellsPush(hits, raUpperY(edges, a))
+			port.CellsPush(hits, a)
+		}
+		q += 1
+	}
+	raPairSort(hits, s0, (port.CellsLen(hits)-s0)/2)
+	return (port.CellsLen(hits) - e0) / 2
+}
+
+func raLive(edges *port.Cells, hits *port.Cells, live int32, e1 int32, ne int32, next int32, y int32, left int32) int32 {
+	// Bring the live records to a band starting at `y`; returns the
+	// next edge still to enter.
+	var end int32 = port.CellsLen(hits)
+	var r int32 = live
+	var w int32 = live
+	for r < end {
+		if port.CellsAt(hits, r+4) > y {
+			var xb int32 = port.CellsAt(hits, r+1)
+			var tn int32 = port.CellsAt(hits, r+2)
+			var en int32 = port.CellsAt(hits, r+3)
+			var lw int32 = port.CellsAt(hits, r+4)
+			port.CellsSet(hits, w, xb)
+			port.CellsSet(hits, w+1, xb)
+			port.CellsSet(hits, w+2, tn)
+			port.CellsSet(hits, w+3, en)
+			port.CellsSet(hits, w+4, lw)
+			w += 5
+		}
+		r += 5
+	}
+	port.CellsDrop(hits, w)
+	var k int32 = next
+	for (k < ne) && (port.CellsAt(hits, e1+(k*2)) <= y) {
+		var i int32 = port.CellsAt(hits, e1+((k*2)+1))
+		var x int32 = raFx(edges, i, y, left)
+		port.CellsPush(hits, x)
+		port.CellsPush(hits, x)
+		port.CellsPush(hits, raTurn(edges, i))
+		port.CellsPush(hits, i)
+		port.CellsPush(hits, raLowerY(edges, i))
+		k += 1
+	}
+	return k
+}
+
+func raLiveEnd(hits *port.Cells, live int32, yBottom int32) int32 {
+	hitsV := hits.V
+	// Where the first live record ends, or the row's bottom.
+	var end int32 = int32(len(hitsV))
+	var low int32 = yBottom
+	var r int32 = live
+	for r < end {
+		if hitsV[r+4] < low {
+			low = hitsV[r+4]
+		}
+		r += 5
+	}
+	return low
+}
+
+func raBottoms(edges *port.Cells, hits *port.Cells, live int32, yb int32, left int32) int32 {
+	hitsV := hits.V
+	// Every live record's x at `yb`, then the records in order of
+	// their MIDPOINTS -- an insertion sort, the order being the last
+	// band's but for what joined. Ties keep their order; two edges
+	// tied at the midpoint either coincide or cross there, and a
+	// crossing cuts the band. Returns how many.
+	var end int32 = int32(len(hitsV))
+	var r int32 = live
+	for r < end {
+		var x int32 = raFx(edges, hitsV[r+3], yb, left)
+		hitsV[r+1] = x
+		r += 5
+	}
+	var m int32 = (int32(len(hitsV)) - live) / 5
+	var j int32 = 1
+	for j < m {
+		var at int32 = live + (j * 5)
+		var c0 int32 = hitsV[at]
+		var c1 int32 = hitsV[at+1]
+		var c2 int32 = hitsV[at+2]
+		var c3 int32 = hitsV[at+3]
+		var c4 int32 = hitsV[at+4]
+		var key int32 = c0 + c1
+		var k int32 = j - 1
+		var going int32 = 1
+		for (k >= 0) && (going == 1) {
+			var kat int32 = live + (k * 5)
+			var k0 int32 = hitsV[kat]
+			var k1 int32 = hitsV[kat+1]
+			if (k0 + k1) > key {
+				var k2 int32 = hitsV[kat+2]
+				var k3 int32 = hitsV[kat+3]
+				var k4 int32 = hitsV[kat+4]
+				hitsV[kat+5] = k0
+				hitsV[kat+6] = k1
+				hitsV[kat+7] = k2
+				hitsV[kat+8] = k3
+				hitsV[kat+9] = k4
+				k -= 1
+			} else {
+				going = 0
+			}
+		}
+		var toAt int32 = live + ((k + 1) * 5)
+		hitsV[toAt] = c0
+		hitsV[toAt+1] = c1
+		hitsV[toAt+2] = c2
+		hitsV[toAt+3] = c3
+		hitsV[toAt+4] = c4
+		j += 1
+	}
+	return m
+}
+
+func raCrossing(hits *port.Cells, r0 int32, m int32, ya int32, yb int32) int32 {
+	hitsV := hits.V
+	// The first y in the band at which two neighbouring records
+	// cross, on the subpixel grid -- or `yb` when none do.
+	//
+	// NEIGHBOURS ARE ENOUGH. Sorted by midpoint, a pair out of order
+	// at either end crosses inside the band; and if any two records
+	// cross, some neighbouring pair is out of order at one end,
+	// because whatever lies between them in midpoint order is out of
+	// order with one of them there.
+	//
+	// The cut is at the subpixel AT OR ABOVE the crossing and never
+	// at the band's own top, so a band is at least one subpixel
+	// tall and a row has at most 256 of them however tangled the
+	// outline. Inside that last subpixel the order is the midpoint's
+	// and the error is under 1/256 of a pixel's area.
+	var cut int32 = yb
+	var j int32 = 0
+	for j < (m - 1) {
+		var at int32 = r0 + (j * 5)
+		var d0 int64 = int64(hitsV[at]) - int64(hitsV[at+5])
+		var d1 int64 = int64(hitsV[at+1]) - int64(hitsV[at+6])
+		if (d0 > int64(0)) || (d1 > int64(0)) {
+			var span int64 = d0 - d1
+			var h int64 = int64(yb - ya)
+			var t int64 = int64(0)
+			if d0 > int64(0) {
+				t = (h * d0) / span
+			} else {
+				t = (h * (int64(0) - d0)) / (int64(0) - span)
+			}
+			var y int32 = ya + int32(t)
+			if y <= ya {
+				y = ya + 1
+			}
+			if y < cut {
+				cut = y
+			}
+		}
+		j += 1
+	}
+	return cut
+}
+
+func raRightOf(a int32, b int32, h int32, c int32) int32 {
+	// How much of pixel column `c` lies RIGHT of an edge that runs
+	// from fine x `a` at the band's top to `b` at its bottom, over a
+	// band `h` subpixels tall: in fine x times subpixel y, so a
+	// column wholly right of the edge is 1024 h.
+	//
+	// THE CLOSED FORM. x moves linearly with y, so the area is the
+	// band height times the MEAN, over the edge's x range, of how
+	// much of the column lies right of x: all of it left of the
+	// column, none of it right of the column, and a straight ramp
+	// across it. Twice the integral, so the ramp's half stays an
+	// integer until the one division at the end, which rounds.
+	var lo int32 = a
+	var hi int32 = b
+	var cl int64 = int64(c) * int64(RaFine())
+	var cr int64 = cl + int64(RaFine())
+	if lo > hi {
+		lo = b
+		hi = a
+	}
+	if int64(hi) <= cl {
+		return RaFine() * h
+	}
+	if int64(lo) >= cr {
+		return 0
+	}
+	if lo == hi {
+		return int32(int64(h) * (cr - int64(lo)))
+	}
+	// WHOLLY INSIDE THE COLUMN the mean is the midpoint's, and the
+	// division below reduces to a halving -- the same answer,
+	// rounded the same way, without dividing.
+	if (int64(lo) >= cl) && (int64(hi) <= cr) {
+		return int32(((int64(h) * (((int64(2) * cr) - int64(lo)) - int64(hi))) + int64(1)) / int64(2))
+	}
+	var twice int64 = int64(0)
+	var p int64 = int64(lo)
+	var q int64 = int64(hi)
+	if p < cl {
+		twice = (int64(2) * (cl - p)) * int64(RaFine())
+		p = cl
+	}
+	if q > cr {
+		q = cr
+	}
+	twice += (q - p) * (((int64(2) * cr) - p) - q)
+	var den int64 = int64(2) * (int64(hi) - int64(lo))
+	return int32(((int64(h) * twice) + (den / int64(2))) / den)
+}
+
+func raBoundary(acc *port.Cells, hits *port.Cells, width int32, h int32, a int32, b int32, sign int32) int32 {
+	accV := acc.V
+	hitsV := hits.V
+	// Add `sign` times the area right of one edge inside the band:
+	// the columns the edge passes through get their share in `acc`,
+	// and every column right of them all of it, entered once in the
+	// cover cells (from cell 2) where it starts. Outside the window
+	// nothing is kept; an edge wholly left of it covers from column 0.
+	var lo int32 = a
+	var hi int32 = b
+	var fine int32 = RaFine()
+	var whole int32 = sign * (fine * h)
+	if lo > hi {
+		lo = b
+		hi = a
+	}
+	if hi < 0 {
+		hitsV[2] = (hitsV[2] + whole)
+		return 0
+	}
+	if lo >= (width * fine) {
+		return 0
+	}
+	var c int32 = 0
+	var last int32 = hi / fine
+	if lo > 0 {
+		c = lo / fine
+	}
+	if last > (width - 1) {
+		last = width - 1
+	}
+	for c <= last {
+		var part int32 = raRightOf(a, b, h, c)
+		var had int32 = accV[c]
+		accV[c] = (had + (sign * part))
+		c += 1
+	}
+	var after int32 = (hi / fine) + 1
+	if after < width {
+		var hadCover int32 = hitsV[2+after]
+		hitsV[2+after] = (hadCover + whole)
+	}
+	return 0
+}
+
+func raBand(edges *port.Cells, hits *port.Cells, live int32, rule int32, ya int32, yEnd int32, left int32, width int32, acc *port.Cells) int32 {
+	hitsV := hits.V
+	// One band of one cluster from `ya`, as far down as `y-end` or to
+	// the first crossing before it; returns where it stopped.
+	var yb int32 = yEnd
+	var m int32 = raBottoms(edges, hits, live, yb, left)
+	var cut int32 = raCrossing(hits, live, m, ya, yb)
+	for cut < yb {
+		yb = cut
+		m = raBottoms(edges, hits, live, yb, left)
+		cut = raCrossing(hits, live, m, ya, yb)
+	}
+	var h int32 = yb - ya
+	var wind int32 = hitsV[0]
+	var crossed int32 = hitsV[1]
+	var before int32 = raInside(rule, hitsV[0], hitsV[1])
+	var j int32 = 0
+	for j < m {
+		var at int32 = live + (j * 5)
+		wind += hitsV[at+2]
+		crossed += 1
+		var now int32 = raInside(rule, wind, crossed)
+		if now != before {
+			var xa int32 = hitsV[at]
+			var xb int32 = hitsV[at+1]
+			raBoundary(acc, hits, width, h, xa, xb, now-before)
+		}
+		before = now
+		j += 1
+	}
+	return yb
+}
+
+func raCluster(edges *port.Cells, hits *port.Cells, ix int32, from int32, to int32, r0 int32, rule int32, yTop int32, yBottom int32, left int32, width int32, acc *port.Cells, reach int32) int32 {
+	// Draw one cluster's bands -- unless it lies wholly left of the
+	// window, where all it can change is whether column 0 starts
+	// inside, which is the state after it at every y -- then carry
+	// the state across it, read along the row's top.
+	var ruleBefore int32 = raInside(rule, port.CellsAt(hits, 0), port.CellsAt(hits, 1))
+	var wind int32 = port.CellsAt(hits, 0)
+	var crossed int32 = port.CellsAt(hits, 1)
+	var k int32 = from
+	for k < to {
+		var a int32 = port.CellsAt(hits, ix+((k*3)+1))
+		if (raUpperY(edges, a) <= yTop) && (raTurn(edges, a) != 0) {
+			wind += raTurn(edges, a)
+			crossed += 1
+		}
+		k += 1
+	}
+	if reach < 0 {
+		var ruleAfter int32 = raInside(rule, wind, crossed)
+		var had int32 = port.CellsAt(hits, 2)
+		port.CellsSet(hits, 2, had+((ruleAfter-ruleBefore)*RaFull()))
+	} else {
+		var e1 int32 = r0
+		var ne int32 = raEntering(edges, hits, ix, from, to, yTop)
+		var live int32 = e1 + (ne * 2)
+		var next int32 = 0
+		var y int32 = yTop
+		// A band ends where the next edge joins or the first live
+		// one ends, whichever comes first.
+		for y < yBottom {
+			next = raLive(edges, hits, live, e1, ne, next, y, left)
+			var ny int32 = raLiveEnd(hits, live, yBottom)
+			if next < ne {
+				if port.CellsAt(hits, e1+(next*2)) < ny {
+					ny = port.CellsAt(hits, e1+(next*2))
+				}
+			}
+			var got int32 = raBand(edges, hits, live, rule, y, ny, left, width, acc)
+			y = got
+		}
+		port.CellsDrop(hits, r0)
+	}
+	port.CellsSet(hits, 0, wind)
+	port.CellsSet(hits, 1, crossed)
+	return 0
+}
+
+func raRowIn(edges *port.Cells, sweep *port.Cells, swept int32, rule int32, py int32, left int32, width int32, acc *port.Cells, hits *port.Cells) int32 {
+	port.CellsDrop(acc, 0)
+	var i int32 = 0
+	for i < width {
+		port.CellsPush(acc, 0)
+		i += 1
+	}
+	port.CellsDrop(hits, 0)
+	var z int32 = 0
+	for z < (width + 3) {
+		port.CellsPush(hits, 0)
+		z += 1
+	}
+	var yTop int32 = py * RaSub()
+	var yBottom int32 = yTop + RaSub()
+	var ix int32 = width + 3
+	var found int32 = 0
+	if swept == 1 {
+		found = raActiveSwept(edges, sweep, py, yTop, yBottom, left, width, hits)
+	} else {
+		found = raActive(edges, yTop, yBottom, left, width, hits)
+	}
+	var count int32 = (found - ix) / 3
+	if count > 0 {
+		var sorted int32 = raIndex(hits, ix, count, width)
+		var r0 int32 = port.CellsLen(hits)
+		var k int32 = 0
+		// A NEW CLUSTER where an edge's first column lies past
+		// every column the cluster so far reaches: a whole column
+		// between them, or more, that no edge of the row enters.
+		for k < count {
+			var from int32 = k
+			var reach int32 = port.CellsAt(hits, sorted+((k*3)+2))
+			k += 1
+			for (k < count) && (port.CellsAt(hits, sorted+(k*3)) <= reach) {
+				if port.CellsAt(hits, sorted+((k*3)+2)) > reach {
+					reach = port.CellsAt(hits, sorted+((k*3)+2))
+				}
+				k += 1
+			}
+			// A cluster wholly right of the window ends the
+			// row: every one after it is further right still.
+			if port.CellsAt(hits, sorted+(from*3)) >= width {
+				k = count
+			} else {
+				raCluster(edges, hits, sorted, from, k, r0, rule, yTop, yBottom, left, width, acc, reach)
+			}
+		}
+	}
+	// And down to a byte, ROUNDED: a whole pixel is 262144 and
+	// 262144 * 255 / 262144 is 255 exactly, an empty one stays 0, and
+	// a half-covered one is 128 rather than the 127 a floor gives.
+	// The clamp takes the band arithmetic's rounding, a unit or two
+	// of 262144 either way, off the ends.
+	var full int32 = RaFull()
+	var cover int32 = 0
+	var q int32 = 0
+	for q < width {
+		var v int32 = port.CellsAt(acc, q)
+		cover += port.CellsAt(hits, q+2)
+		v += cover
+		if v < 0 {
+			v = 0
+		}
+		if v > full {
+			v = full
+		}
+		port.CellsSet(acc, q, ((v*255)+(full/2))/full)
+		q += 1
 	}
 	return 0
 }
@@ -263,51 +1069,21 @@ func RaRow(edges *port.Cells, rule int32, py int32, left int32, width int32, acc
 	// The accumulator is cleared here rather than by the caller,
 	// because a row that added to what was already there would be a
 	// different function with the same name.
-	port.CellsDrop(acc, 0)
-	var i int32 = 0
-	for i < width {
-		port.CellsPush(acc, 0)
-		i += 1
-	}
-	var k int32 = 0
-	for k < RaRows() {
-		var sy int32 = RaSampleY(py, k)
-		raGather(edges, sy, hits)
-		// PAIRS OF CROSSINGS, so the loop stops one short:
-		// the span after the LAST crossing runs to infinity
-		// and there is no crossing to end it with.
-		//
-		// A mutation running one further survives, and the
-		// reason is worth knowing rather than deleting the
-		// bound over: a CLOSED path returns to its starting
-		// winding, so the span after the last crossing is
-		// never inside under either rule and the read that
-		// would go past the arena never happens. Nothing here
-		// checks that a path closes, though, so the bound is
-		// what stands between an unclosed one and the end of
-		// the arena -- a different fact from the one that
-		// currently covers it.
-		var m int32 = port.CellsLen(hits) / 2
-		var wind int32 = 0
-		var j int32 = 0
-		for j < (m - 1) {
-			wind += port.CellsAt(hits, (j*2)+1)
-			if raInside(rule, wind, j+1) == 1 {
-				raSpan(acc, left, width, port.CellsAt(hits, j*2), port.CellsAt(hits, (j+1)*2))
-			}
-			j += 1
-		}
-		k += 1
-	}
-	// And down to a byte. `ra-full` is 1024 and 1024 * 255 / 1024 is
-	// 255 exactly, so a wholly covered pixel is wholly covered and
-	// nothing is lost at the top of the range.
-	var q int32 = 0
-	for q < width {
-		port.CellsSet(acc, q, (port.CellsAt(acc, q)*255)/RaFull())
-		q += 1
-	}
+	var none *port.Cells = port.NewCells()
+	return raRowIn(edges, none, 0, rule, py, left, width, acc, hits)
+}
+
+func RaSweepClear(sweep *port.Cells) int32 {
+	// Empty a sweep for the next path.
+	port.CellsDrop(sweep, 0)
 	return 0
+}
+
+func RaRowSwept(edges *port.Cells, sweep *port.Cells, rule int32, py int32, left int32, width int32, acc *port.Cells, hits *port.Cells) int32 {
+	// The same row, the same coverage, with the path's edges found
+	// through `sweep` (above). An empty sweep is made on first use;
+	// a caller drawing a DIFFERENT path empties it first.
+	return raRowIn(edges, sweep, 1, rule, py, left, width, acc, hits)
 }
 
 func raEdge(edges *port.Cells, ax int32, ay int32, bx int32, by int32) int32 {
@@ -320,8 +1096,10 @@ func raEdge(edges *port.Cells, ax int32, ay int32, bx int32, by int32) int32 {
 
 func Probe(edges *port.Cells, acc *port.Cells, hits *port.Cells) int32 {
 	// Through the identity gate: a rectangle, a triangle whose
-	// hypotenuse is what anti-aliasing is for, and a rectangle with
-	// a hole -- each swept across pixel rows and window origins,
+	// hypotenuse is what anti-aliasing is for, a rectangle with
+	// a hole, a bow tie whose two edges cross inside a pixel row and
+	// two overlapping squares (a union under nonzero, a hole under
+	// evenodd) -- each swept across pixel rows and window origins,
 	// including a NEGATIVE origin, which is where the pixel index
 	// of a clamped coordinate stops being a plain division.
 	//
@@ -331,7 +1109,7 @@ func Probe(edges *port.Cells, acc *port.Cells, hits *port.Cells) int32 {
 	// measured.
 	var accHash int32 = 3931
 	var shape int32 = 0
-	for shape < 3 {
+	for shape < 5 {
 		port.CellsDrop(edges, 0)
 		if shape == 0 {
 			raEdge(edges, 100, 40, 1100, 40)
@@ -354,6 +1132,22 @@ func Probe(edges *port.Cells, acc *port.Cells, hits *port.Cells) int32 {
 			raEdge(edges, 900, 560, 900, 200)
 			raEdge(edges, 900, 200, 300, 200)
 		}
+		if shape == 3 {
+			raEdge(edges, 0, 0, 1280, 700)
+			raEdge(edges, 1280, 700, 1280, 0)
+			raEdge(edges, 1280, 0, 0, 700)
+			raEdge(edges, 0, 700, 0, 0)
+		}
+		if shape == 4 {
+			raEdge(edges, 10, 20, 700, 20)
+			raEdge(edges, 700, 20, 700, 600)
+			raEdge(edges, 700, 600, 10, 600)
+			raEdge(edges, 10, 600, 10, 20)
+			raEdge(edges, 300, 150, 1100, 250)
+			raEdge(edges, 1100, 250, 1000, 900)
+			raEdge(edges, 1000, 900, 200, 800)
+			raEdge(edges, 200, 800, 300, 150)
+		}
 		var rule int32 = 0
 		for rule <= 1 {
 			var py int32 = -1
@@ -375,12 +1169,7 @@ func Probe(edges *port.Cells, acc *port.Cells, hits *port.Cells) int32 {
 		shape += 1
 	}
 	accHash = (accHash * 31) + (RaSub() + 1)
-	accHash = (accHash * 31) + (RaRows() + 1)
+	accHash = (accHash * 31) + (RaFine() + 1)
 	accHash = (accHash * 31) + (RaFull() + 1)
-	var k int32 = 0
-	for k < 4 {
-		accHash = (accHash * 31) + (RaSampleY(7, k) + 1)
-		k += 1
-	}
 	return accHash
 }

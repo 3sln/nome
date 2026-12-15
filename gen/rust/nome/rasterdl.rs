@@ -147,13 +147,14 @@ pub(crate) fn rdl_shape(edges: &mut crate::port::Cells, rule: i32, word: i32, bl
     let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let coverage: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let hits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sweep: &mut crate::port::Cells = &mut crate::port::Cells::new();
     rdl_bounds(edges, w, h, bounds);
     let left: i32 = crate::port::cells_at(bounds, 0);
     let right: i32 = crate::port::cells_at(bounds, 2);
     let bottom: i32 = crate::port::cells_at(bounds, 3);
     let mut y: i32 = crate::port::cells_at(bounds, 1);
     while (y < bottom) && (left < right) {
-        ra_row(edges, rule, y, left, right - left, coverage, hits);
+        ra_row_swept(edges, sweep, rule, y, left, right - left, coverage, hits);
         let mut x: i32 = left;
         while x < right {
             let point: i32 = (y * w) + x;
@@ -394,6 +395,7 @@ pub(crate) fn rdl_picture(source: &mut crate::port::Cells, at: i32, id: i32, op:
     let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let coverage: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let hits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sweep: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut smooth: i32 = 0;
     let mut sample_left: i32 = 0;
     let mut sample_top: i32 = 0;
@@ -429,7 +431,7 @@ pub(crate) fn rdl_picture(source: &mut crate::port::Cells, at: i32, id: i32, op:
     let bottom: i32 = crate::port::cells_at(bounds, 3);
     let mut y: i32 = crate::port::cells_at(bounds, 1);
     while (y < bottom) && (left < right) {
-        ra_row(edges, 0, y, left, right - left, coverage, hits);
+        ra_row_swept(edges, sweep, 0, y, left, right - left, coverage, hits);
         let mut x: i32 = left;
         while x < right {
             let c: i32 = su_mul(rdl_clip(clips, clip, (y * w) + x), crate::port::cells_at(coverage, x - left));

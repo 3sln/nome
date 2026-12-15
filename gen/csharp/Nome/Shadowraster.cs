@@ -248,6 +248,7 @@ internal static class Shadowraster {
         Port.Cells edges = Port.NewCells();
         Port.Cells row = Port.NewCells();
         Port.Cells hits = Port.NewCells();
+        Port.Cells sweep = Port.NewCells();
         Port.Cells masks = Port.NewCells();
         int depth = 0;
         while (at < end) {
@@ -264,6 +265,7 @@ internal static class Shadowraster {
                 int lo = 0;
                 int hi = w;
                 int stop = h;
+                Raster.RaSweepClear(sweep);
                 if ((op == Displaylist.DlGlyphs()) || (op == 29)) {
                     lo = w;
                     hi = 0;
@@ -301,7 +303,7 @@ internal static class Shadowraster {
                     }
                 }
                 while ((py < stop) && (lo < hi)) {
-                    Raster.RaRow(edges, rule, py, lo, hi - lo, row, hits);
+                    Raster.RaRowSwept(edges, sweep, rule, py, lo, hi - lo, row, hits);
                     int px = lo;
                     while (px < hi) {
                         int alpha = Port.CellsAt(row, px - lo);

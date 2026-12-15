@@ -296,7 +296,7 @@ func RsOutline(source *port.Cells, from int32, end int32, style *port.Cells, out
 		if op == 3 {
 			var x int32 = sourceV[p+6]
 			var y int32 = sourceV[p+7]
-			glyphpath.GyCubic(lines, px, py, sourceV[p+2], sourceV[p+3], sourceV[p+4], sourceV[p+5], x, y)
+			glyphpath.GyCubicDevice(lines, px, py, sourceV[p+2], sourceV[p+3], sourceV[p+4], sourceV[p+5], x, y)
 			px = x
 			py = y
 		}

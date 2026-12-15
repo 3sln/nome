@@ -31,13 +31,36 @@ pub(crate) fn gy_abs(v: i32) -> i32 {
     }
     return v;
 }
-pub fn gy_cut(span: i32) -> i32 {
-    // A control-polygon length into a segment count.
-    let n: i32 = 1 + (span / gy_step());
-    if n > gy_max() {
-        return gy_max();
+pub fn gy_device_step() -> i32 {
+    // The step for a curve flattened IN DEVICE SPACE -- an SVG or CSS
+    // path's, a stroke's -- rather than a glyph's, which is cut in
+    // font units at any size: a quarter of a pixel (D1689). Coverage
+    // is the exact area since then, so the chords' sag is most of what
+    // is left of a curve's error, and a chord's sag falls with the
+    // square of its length: a 3 px circle cut at whole pixels (seven
+    // chords a quarter) sagged 0.019 px, `bb rasteraa` holding it
+    // 0.014 off at its edge, where at a quarter (25 chords) it sags
+    // 0.0015 px.
+    return 64;
+}
+pub fn gy_device_max() -> i32 {
+    // And the device cap: a 32-pixel control polygon at that step.
+    // Past it a curve is large and gentle -- a quarter circle of
+    // radius 300 px in 128 chords sags 0.0056 px.
+    return 128;
+}
+pub fn gy_cut_by(span: i32, step: i32, most: i32) -> i32 {
+    // A control-polygon length into a segment count, at a step and
+    // under a cap.
+    let n: i32 = 1 + (span / step);
+    if n > most {
+        return most;
     }
     return n;
+}
+pub fn gy_cut(span: i32) -> i32 {
+    // A control-polygon length into a segment count.
+    return gy_cut_by(span, gy_step(), gy_max());
 }
 pub(crate) fn gy_div(num: i64, den: i64) -> i32 {
     // Rounded division in sixty-four bits, half away from zero. The
@@ -80,9 +103,10 @@ pub(crate) fn gy_quad(mut edges: &mut crate::port::Cells, x0: i32, y0: i32, cx: 
     }
     return 0;
 }
-pub fn gy_cubic(mut edges: &mut crate::port::Cells, x0: i32, y0: i32, ax: i32, ay: i32, bx: i32, by: i32, x1: i32, y1: i32) -> i32 {
-    // And a cubic, which CFF charstrings draw and `glyf` never does.
-    let n: i32 = gy_cut(((gy_abs(ax - x0) + gy_abs(ay - y0)) + (gy_abs(bx - ax) + gy_abs(by - ay))) + (gy_abs(x1 - bx) + gy_abs(y1 - by)));
+pub fn gy_cubic_by(mut edges: &mut crate::port::Cells, x0: i32, y0: i32, ax: i32, ay: i32, bx: i32, by: i32, x1: i32, y1: i32, step: i32, most: i32) -> i32 {
+    // And a cubic, which CFF charstrings draw and `glyf` never does,
+    // at a given step and cap.
+    let n: i32 = gy_cut_by(((gy_abs(ax - x0) + gy_abs(ay - y0)) + (gy_abs(bx - ax) + gy_abs(by - ay))) + (gy_abs(x1 - bx) + gy_abs(y1 - by)), step, most);
     let mut px: i32 = x0;
     let mut py: i32 = y0;
     let mut k: i32 = 1;
@@ -98,6 +122,14 @@ pub fn gy_cubic(mut edges: &mut crate::port::Cells, x0: i32, y0: i32, ax: i32, a
         k += 1;
     }
     return 0;
+}
+pub fn gy_cubic(mut edges: &mut crate::port::Cells, x0: i32, y0: i32, ax: i32, ay: i32, bx: i32, by: i32, x1: i32, y1: i32) -> i32 {
+    // A glyph's cubic, at the glyph step.
+    return gy_cubic_by(edges, x0, y0, ax, ay, bx, by, x1, y1, gy_step(), gy_max());
+}
+pub fn gy_cubic_device(mut edges: &mut crate::port::Cells, x0: i32, y0: i32, ax: i32, ay: i32, bx: i32, by: i32, x1: i32, y1: i32) -> i32 {
+    // A device-space cubic, at the device step.
+    return gy_cubic_by(edges, x0, y0, ax, ay, bx, by, x1, y1, gy_device_step(), gy_device_max());
 }
 pub(crate) fn gy_px(pts: &mut crate::port::Cells, i: i32, size: i32, upem: i32, ox: i32) -> i32 {
     return ox + gy_scale(og_x(pts, i), size, upem);

@@ -31,13 +31,36 @@ final class Glyphpath {
         }
         return v;
     }
-    public static int gyCut(int span) {
-        // A control-polygon length into a segment count.
-        int n = 1 + (span / gyStep());
-        if (n > gyMax()) {
-            return gyMax();
+    public static int gyDeviceStep() {
+        // The step for a curve flattened IN DEVICE SPACE -- an SVG or CSS
+        // path's, a stroke's -- rather than a glyph's, which is cut in
+        // font units at any size: a quarter of a pixel (D1689). Coverage
+        // is the exact area since then, so the chords' sag is most of what
+        // is left of a curve's error, and a chord's sag falls with the
+        // square of its length: a 3 px circle cut at whole pixels (seven
+        // chords a quarter) sagged 0.019 px, `bb rasteraa` holding it
+        // 0.014 off at its edge, where at a quarter (25 chords) it sags
+        // 0.0015 px.
+        return 64;
+    }
+    public static int gyDeviceMax() {
+        // And the device cap: a 32-pixel control polygon at that step.
+        // Past it a curve is large and gentle -- a quarter circle of
+        // radius 300 px in 128 chords sags 0.0056 px.
+        return 128;
+    }
+    public static int gyCutBy(int span, int step, int most) {
+        // A control-polygon length into a segment count, at a step and
+        // under a cap.
+        int n = 1 + (span / step);
+        if (n > most) {
+            return most;
         }
         return n;
+    }
+    public static int gyCut(int span) {
+        // A control-polygon length into a segment count.
+        return gyCutBy(span, gyStep(), gyMax());
     }
     public static int gyDiv(long num, long den) {
         // Rounded division in sixty-four bits, half away from zero. The
@@ -80,9 +103,10 @@ final class Glyphpath {
         }
         return 0;
     }
-    public static int gyCubic(Port.Cells edges, int x0, int y0, int ax, int ay, int bx, int by, int x1, int y1) {
-        // And a cubic, which CFF charstrings draw and `glyf` never does.
-        int n = gyCut(((gyAbs(ax - x0) + gyAbs(ay - y0)) + (gyAbs(bx - ax) + gyAbs(by - ay))) + (gyAbs(x1 - bx) + gyAbs(y1 - by)));
+    public static int gyCubicBy(Port.Cells edges, int x0, int y0, int ax, int ay, int bx, int by, int x1, int y1, int step, int most) {
+        // And a cubic, which CFF charstrings draw and `glyf` never does,
+        // at a given step and cap.
+        int n = gyCutBy(((gyAbs(ax - x0) + gyAbs(ay - y0)) + (gyAbs(bx - ax) + gyAbs(by - ay))) + (gyAbs(x1 - bx) + gyAbs(y1 - by)), step, most);
         int px = x0;
         int py = y0;
         int k = 1;
@@ -98,6 +122,14 @@ final class Glyphpath {
             k += 1;
         }
         return 0;
+    }
+    public static int gyCubic(Port.Cells edges, int x0, int y0, int ax, int ay, int bx, int by, int x1, int y1) {
+        // A glyph's cubic, at the glyph step.
+        return gyCubicBy(edges, x0, y0, ax, ay, bx, by, x1, y1, gyStep(), gyMax());
+    }
+    public static int gyCubicDevice(Port.Cells edges, int x0, int y0, int ax, int ay, int bx, int by, int x1, int y1) {
+        // A device-space cubic, at the device step.
+        return gyCubicBy(edges, x0, y0, ax, ay, bx, by, x1, y1, gyDeviceStep(), gyDeviceMax());
     }
     public static int gyPx(Port.Cells pts, int i, int size, int upem, int ox) {
         return ox + gyScale(Outline.ogX(pts, i), size, upem);

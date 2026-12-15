@@ -8,25 +8,21 @@ final class Raster {
         // Subpixel units to the pixel.
         return 256;
     }
-    public static int raRows() {
-        // Sample rows to the pixel.
-        return 4;
+    public static int raFine() {
+        // Fine x units to the pixel: where a band's edge ends are
+        // interpolated to, four to the subpixel.
+        return 1024;
     }
     public static int raFull() {
-        // What a wholly covered pixel accumulates: every sample row
-        // contributing its whole width.
-        return 1024;
+        // What a wholly covered pixel accumulates: its whole width in
+        // fine units times its whole height in subpixels.
+        return 262144;
     }
     public static int raNonzero() {
         return 0;
     }
     public static int raEvenodd() {
         return 1;
-    }
-    public static int raSampleY(int py, int k) {
-        // The y of sample row `k` of pixel row `py`, in subpixel units:
-        // the row's top plus the CENTRE of the k-th quarter.
-        return (py * raSub()) + ((((k * 2) + 1) * raSub()) / (raRows() * 2));
     }
     public static int raEdges(Port.Cells edges) {
         return Port.cellsLen(edges) / 4;
@@ -43,71 +39,6 @@ final class Raster {
     public static int raY1(Port.Cells edges, int i) {
         return Port.cellsAt(edges, (i * 4) + 3);
     }
-    public static int raCrosses(Port.Cells edges, int i, int sy) {
-        // Does edge `i` cross the sample line at `sy`?
-        // 
-        // HALF-OPEN, and that is the whole of why shared vertices do not
-        // double-count: an edge owns the sample lines from its lower y
-        // up to BUT NOT INCLUDING its higher one, so two edges meeting
-        // at a vertex are crossed by the line through that vertex
-        // exactly once between them. A closed test would count it twice
-        // and a nonzero fill would see a winding of two where it should
-        // see one.
-        // 
-        // A HORIZONTAL EDGE CROSSES NOTHING, which falls out of the
-        // same test rather than needing its own: its two y values are
-        // equal, so the half-open range between them is empty.
-        int a = raY0(edges, i);
-        int b = raY1(edges, i);
-        if (a < b) {
-            if (a <= sy) {
-                if (sy < b) {
-                    return 1;
-                }
-            }
-            return 0;
-        }
-        if (b <= sy) {
-            if (sy < a) {
-                return 1;
-            }
-        }
-        return 0;
-    }
-    public static int raAt(Port.Cells edges, int i, int sy) {
-        // Where edge `i` crosses the sample line, in subpixel units.
-        // 
-        // SIXTY-FOUR BITS FOR THE PRODUCT and not for the answer, which
-        // is back in range as soon as the division has run -- the
-        // intersection of an edge with a line inside its own span cannot
-        // leave the edge's own x range. The width is needed only in
-        // between.
-        // AND IT IS COMPUTED FROM THE LOWER END, always. Truncating
-        // division is not symmetric: `x0 + (sy-y0)*(x1-x0)/(y1-y0)` and
-        // the same expression with the endpoints swapped can differ by a
-        // subpixel, so an edge and its reverse would cross the sample
-        // line in two different places. Nothing about a path's WINDING
-        // should move it, and the fill rules already handle direction on
-        // their own, so the geometry is made direction-free here rather
-        // than apologised for later.
-        int ax = raX0(edges, i);
-        int ay = raY0(edges, i);
-        int bx = raX1(edges, i);
-        int by = raY1(edges, i);
-        if (ay > by) {
-            int tx = ax;
-            int ty = ay;
-            ax = bx;
-            ay = by;
-            bx = tx;
-            by = ty;
-        }
-        if (ay == by) {
-            return ax;
-        }
-        long run = ((long) (sy - ay)) * ((long) (bx - ax));
-        return ax + ((int) (run / ((long) (by - ay))));
-    }
     public static int raWinding(Port.Cells edges, int i) {
         // Which way the edge crosses: down the page is one way and up
         // is the other, and `nonzero` is the difference between them.
@@ -116,51 +47,8 @@ final class Raster {
         }
         return -1;
     }
-    public static int raGather(Port.Cells edges, int sy, Port.Cells hits) {
-        // Every crossing of one sample line, as pairs of x and winding,
-        // sorted by x. Selection sort, the counts being what they are --
-        // a scanline of a glyph crosses a handful of edges and a
-        // comparison sort would be more code than it saves.
-        // 
-        // TIES KEEP THEIR EDGE ORDER, which matters only to the nonzero
-        // rule and only where two edges cross at exactly the same
-        // subpixel: the windings between them cancel either way, so the
-        // spans they bound are the same spans.
-        Port.cellsDrop(hits, 0);
-        int n = raEdges(edges);
-        int i = 0;
-        while (i < n) {
-            if (raCrosses(edges, i, sy) == 1) {
-                Port.cellsPush(hits, raAt(edges, i, sy));
-                Port.cellsPush(hits, raWinding(edges, i));
-            }
-            i += 1;
-        }
-        int m = Port.cellsLen(hits) / 2;
-        int a = 0;
-        while (a < m) {
-            int best = a;
-            int b = a + 1;
-            while (b < m) {
-                if (Port.cellsAt(hits, b * 2) < Port.cellsAt(hits, best * 2)) {
-                    best = b;
-                }
-                b += 1;
-            }
-            if (best != a) {
-                int x = Port.cellsAt(hits, a * 2);
-                int w = Port.cellsAt(hits, (a * 2) + 1);
-                Port.cellsSet(hits, a * 2, Port.cellsAt(hits, best * 2));
-                Port.cellsSet(hits, (a * 2) + 1, Port.cellsAt(hits, (best * 2) + 1));
-                Port.cellsSet(hits, best * 2, x);
-                Port.cellsSet(hits, (best * 2) + 1, w);
-            }
-            a += 1;
-        }
-        return 0;
-    }
     public static int raInside(int rule, int wind, int crossed) {
-        // Is the span after this crossing inside the path?
+        // Is the region after this crossing inside the path?
         // 
         // `nonzero` asks whether the windings so far cancel; `evenodd`
         // asks only how MANY crossings there were. The two differ
@@ -177,56 +65,939 @@ final class Raster {
         }
         return 0;
     }
-    public static int raSpan(Port.Cells acc, int left, int width, int xa, int xb) {
-        // Add a covered span, in subpixel units, to the accumulator --
-        // the whole of a pixel it covers wholly and the overlap of one
-        // it covers partly.
-        // 
-        // CLAMPED TO THE WINDOW FIRST, and then MEASURED FROM IT.
-        // 
-        // The clamp alone is not enough. A window may begin at a
-        // negative pixel -- a glyph hanging left of its origin, a shape
-        // straddling the page edge -- and then a clamped coordinate is
-        // still negative, and `from / 256` truncates TOWARDS ZERO where
-        // the pixel it belongs to is the one BELOW. Every target agrees
-        // on that truncation, so all four would be wrong together, which
-        // is the kind of wrong the identity gate cannot see.
-        // 
-        // Subtracting the window's own left edge first puts everything
-        // at or above zero, and then the division means what it looks
-        // like and the pixel index IS the slot.
-        int loLimit = left * raSub();
-        int hiLimit = (left + width) * raSub();
-        int from = xa;
-        int to = xb;
-        if (from < loLimit) {
-            from = loLimit;
+    public static long raRound(long n, long d) {
+        // n / d rounded half away from zero, d positive: the same answer
+        // for n and -n, as truncation gives too, but never more than half
+        // a unit off.
+        if (n < ((long) 0)) {
+            return ((long) 0) - (((((long) 0) - n) + (d / ((long) 2))) / d);
         }
-        if (to > hiLimit) {
-            to = hiLimit;
+        return (n + (d / ((long) 2))) / d;
+    }
+    public static int raUpperY(Port.Cells edges, int i) {
+        int ay = raY0(edges, i);
+        int by = raY1(edges, i);
+        if (by < ay) {
+            return by;
         }
-        if (from >= to) {
+        return ay;
+    }
+    public static int raLowerY(Port.Cells edges, int i) {
+        int ay = raY0(edges, i);
+        int by = raY1(edges, i);
+        if (by > ay) {
+            return by;
+        }
+        return ay;
+    }
+    public static int raTurn(Port.Cells edges, int i) {
+        // The winding, or 0 for a horizontal edge.
+        int ay = raY0(edges, i);
+        int by = raY1(edges, i);
+        if (ay < by) {
+            return 1;
+        }
+        if (ay > by) {
+            return -1;
+        }
+        return 0;
+    }
+    public static int raFineX(int x, int left) {
+        // A subpixel x as fine units from the window's left edge,
+        // CLAMPED to 2^29 (half a million pixels) either side of it, so
+        // a record fits a cell and two of them still add. The clamp is
+        // monotonic, so it keeps every order a band needs; an end it
+        // moves lies far off the window, where a column inside sees the
+        // edge as wholly left or wholly right of it.
+        long v = (((long) x) - (((long) left) * ((long) 256))) * ((long) 4);
+        if (v > ((long) 536870912)) {
+            return 536870912;
+        }
+        if (v < ((long) -536870912)) {
+            return -536870912;
+        }
+        return (int) v;
+    }
+    public static int raFx(Port.Cells edges, int i, int y, int left) {
+        // Edge `i`'s x at `y`, in fine units from the window's left edge
+        // and clamped as `ra-fine-x` says. From the UPPER end always, so
+        // an edge and its reverse cross every y at the same x. A
+        // horizontal edge answers its first end at its own y and its
+        // last past it.
+        int xt = raX0(edges, i);
+        int yt = raY0(edges, i);
+        int xb = raX1(edges, i);
+        int yb = raY1(edges, i);
+        if (yt > yb) {
+            int sx = xt;
+            int sy = yt;
+            xt = xb;
+            yt = yb;
+            xb = sx;
+            yb = sy;
+        }
+        if (yb == yt) {
+            if (y > yt) {
+                return raFineX(xb, left);
+            }
+            return raFineX(xt, left);
+        }
+        long base = (((long) xt) - (((long) left) * ((long) 256))) * ((long) 4);
+        long run = (((long) (y - yt)) * (((long) xb) - ((long) xt))) * ((long) 4);
+        long v = base + raRound(run, (long) (yb - yt));
+        if (v > ((long) 536870912)) {
+            return 536870912;
+        }
+        if (v < ((long) -536870912)) {
+            return -536870912;
+        }
+        return (int) v;
+    }
+    public static int raClampColumn(long c, int width) {
+        if (c < ((long) -1)) {
+            return -1;
+        }
+        if (c > ((long) width)) {
+            return width;
+        }
+        return (int) c;
+    }
+    public static int raColumn(int x, int left, int width) {
+        // The window column a subpixel x falls in, -1 for any left of
+        // the window and `width` for any right of it: floor division, so
+        // a negative x belongs to the column below it.
+        long rel = ((long) x) - (((long) left) * ((long) 256));
+        long c = rel / ((long) 256);
+        if ((rel < ((long) 0)) && ((c * ((long) 256)) != rel)) {
+            c -= (long) 1;
+        }
+        return raClampColumn(c, width);
+    }
+    public static int raFineColumn(int fx, int width) {
+        // The same, for a window-relative fine x.
+        int c = fx / raFine();
+        if ((fx < 0) && ((c * raFine()) != fx)) {
+            c -= 1;
+        }
+        return raClampColumn((long) c, width);
+    }
+    public static int raConsider(Port.Cells edges, int i, int yTop, int yBottom, int left, int width, Port.Cells hits) {
+        // The index of the edges that reach into the row: for each, the
+        // window column of its least x inside the row, its number and the
+        // column of its greatest x.
+        // 
+        // A SHORT edge -- four pixels across or less, as a flattened
+        // curve's are -- gives its whole x range, which contains the
+        // row's part of it and costs no division; a cluster it widens
+        // is only a little larger than it need be. A long one is cut to
+        // the row, so a page-wide diagonal does not join a row's every
+        // glyph into one cluster.
+        // 
+        // A HORIZONTAL edge strictly inside the row bounds no band, but
+        // it does join what it spans into one cluster, so it is kept;
+        // its winding of 0 lets every band step pass over it.
+        int ay = raY0(edges, i);
+        int by = raY1(edges, i);
+        int keep = 0;
+        // The ys first: most edges of a long path miss the row.
+        if (ay < by) {
+            if ((ay < yBottom) && (by > yTop)) {
+                keep = 1;
+            }
+        }
+        if (ay > by) {
+            if ((by < yBottom) && (ay > yTop)) {
+                keep = 1;
+            }
+        }
+        if (ay == by) {
+            if ((ay > yTop) && (ay < yBottom)) {
+                keep = 2;
+            }
+        }
+        if (keep > 0) {
+            int ax = raX0(edges, i);
+            int bx = raX1(edges, i);
+            if ((keep == 2) && (ax == bx)) {
+                keep = 0;
+            }
+        }
+        if (keep > 0) {
+            int ax = raX0(edges, i);
+            int bx = raX1(edges, i);
+            int lo = raColumn(ax, left, width);
+            int hi = raColumn(bx, left, width);
+            if (((((long) bx) - ((long) ax)) > ((long) 1024)) || ((((long) ax) - ((long) bx)) > ((long) 1024))) {
+                int ya = raUpperY(edges, i);
+                int yb = raLowerY(edges, i);
+                if (ya < yTop) {
+                    ya = yTop;
+                }
+                if (yb > yBottom) {
+                    yb = yBottom;
+                }
+                if (ya == yb) {
+                    yb = ya + 1;
+                }
+                lo = raFineColumn(raFx(edges, i, ya, left), width);
+                hi = raFineColumn(raFx(edges, i, yb, left), width);
+            }
+            if (lo > hi) {
+                int t = lo;
+                lo = hi;
+                hi = t;
+            }
+            Port.cellsPush(hits, lo);
+            Port.cellsPush(hits, i);
+            Port.cellsPush(hits, hi);
+        }
+        return 0;
+    }
+    public static int raActive(Port.Cells edges, int yTop, int yBottom, int left, int width, Port.Cells hits) {
+        // Every edge considered: the stateless row.
+        int n = raEdges(edges);
+        int i = 0;
+        while (i < n) {
+            raConsider(edges, i, yTop, yBottom, left, width, hits);
+            i += 1;
+        }
+        return Port.cellsLen(hits);
+    }
+    public static int raRowOf(int y) {
+        // The pixel row a subpixel y lies in, by floor division.
+        int r = y / 256;
+        if ((y < 0) && ((r * 256) != y)) {
+            r -= 1;
+        }
+        return r;
+    }
+    public static int raSweepAfter(Port.Cells sweep, int a, int b) {
+        // Does order entry `a` come after `b`: its upper y in a lower
+        // row, or in the same row and a later edge?
+        int ya = raRowOf(Port.cellsAt(sweep, 4 + (a * 2)));
+        int yb = raRowOf(Port.cellsAt(sweep, 4 + (b * 2)));
+        if (ya > yb) {
+            return 1;
+        }
+        if (ya < yb) {
             return 0;
         }
-        int relFrom = from - loLimit;
-        int relTo = to - loLimit;
-        int lastPx = (relTo - 1) / raSub();
-        int p = relFrom / raSub();
-        while (p <= lastPx) {
-            int edgeLo = p * raSub();
-            int edgeHi = (p + 1) * raSub();
-            int a = relFrom;
-            int b = relTo;
-            if (a < edgeLo) {
-                a = edgeLo;
+        if (Port.cellsAt(sweep, 5 + (a * 2)) > Port.cellsAt(sweep, 5 + (b * 2))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int raSweepSift(Port.Cells sweep, int root, int count) {
+        int r = root;
+        int going = 1;
+        while (going == 1) {
+            int child = (r * 2) + 1;
+            if (child >= count) {
+                going = 0;
+            } else {
+                int big = child;
+                int right = child + 1;
+                if (right < count) {
+                    if (raSweepAfter(sweep, right, child) == 1) {
+                        big = right;
+                    }
+                }
+                if (raSweepAfter(sweep, big, r) == 1) {
+                    int ra = 4 + (r * 2);
+                    int ba = 4 + (big * 2);
+                    int ry = Port.cellsAt(sweep, ra);
+                    int rn = Port.cellsAt(sweep, ra + 1);
+                    int by = Port.cellsAt(sweep, ba);
+                    int bn = Port.cellsAt(sweep, ba + 1);
+                    Port.cellsSet(sweep, ra, by);
+                    Port.cellsSet(sweep, ra + 1, bn);
+                    Port.cellsSet(sweep, ba, ry);
+                    Port.cellsSet(sweep, ba + 1, rn);
+                    r = big;
+                } else {
+                    going = 0;
+                }
             }
-            if (b > edgeHi) {
-                b = edgeHi;
+        }
+        return 0;
+    }
+    public static int raSweepPrepare(Port.Cells edges, Port.Cells sweep) {
+        // The order, by the PIXEL ROW of each upper y and then by edge
+        // number -- a row is as fine as the sweep asks, since it takes
+        // on whole rows at a time. A counting sort over the rows the
+        // path spans when that is no more than a few times its edges, as
+        // it is for any page; a heap sort, in n log n, for a path of few
+        // edges spread over a vast height.
+        int n = raEdges(edges);
+        int lo = 2147483647;
+        int hi = -2147483647;
+        Port.cellsDrop(sweep, 0);
+        Port.cellsPush(sweep, n);
+        Port.cellsPush(sweep, -2147483647);
+        Port.cellsPush(sweep, 0);
+        Port.cellsPush(sweep, 0);
+        int i = 0;
+        while (i < n) {
+            int r = raRowOf(raUpperY(edges, i));
+            Port.cellsPush(sweep, raUpperY(edges, i));
+            Port.cellsPush(sweep, i);
+            if (r < lo) {
+                lo = r;
             }
-            if (b > a) {
-                Port.cellsSet(acc, p, Port.cellsAt(acc, p) + (b - a));
+            if (r > hi) {
+                hi = r;
             }
-            p += 1;
+            i += 1;
+        }
+        if ((n > 0) && ((((long) hi) - ((long) lo)) <= ((((long) n) * ((long) 4)) + ((long) 4096)))) {
+            int span = (hi - lo) + 1;
+            int counts = Port.cellsLen(sweep);
+            int c = 0;
+            while (c < span) {
+                Port.cellsPush(sweep, 0);
+                c += 1;
+            }
+            int t = 0;
+            while (t < n) {
+                int slot = counts + (raRowOf(Port.cellsAt(sweep, 4 + (t * 2))) - lo);
+                int had = Port.cellsAt(sweep, slot);
+                Port.cellsSet(sweep, slot, had + 1);
+                t += 1;
+            }
+            int run = 0;
+            int q = 0;
+            while (q < span) {
+                int m = Port.cellsAt(sweep, counts + q);
+                Port.cellsSet(sweep, counts + q, run);
+                run += m;
+                q += 1;
+            }
+            // Placed into a copy after the counts, then moved back over
+            // the unsorted pairs, so the layout is the heap sort's.
+            int out = Port.cellsLen(sweep);
+            int z = 0;
+            while (z < (n * 2)) {
+                Port.cellsPush(sweep, 0);
+                z += 1;
+            }
+            int e = 0;
+            while (e < n) {
+                int yv = Port.cellsAt(sweep, 4 + (e * 2));
+                int slot = counts + (raRowOf(yv) - lo);
+                int place = Port.cellsAt(sweep, slot);
+                Port.cellsSet(sweep, slot, place + 1);
+                Port.cellsSet(sweep, out + (place * 2), yv);
+                Port.cellsSet(sweep, out + ((place * 2) + 1), e);
+                e += 1;
+            }
+            int g = 0;
+            while (g < (n * 2)) {
+                int v = Port.cellsAt(sweep, out + g);
+                Port.cellsSet(sweep, 4 + g, v);
+                g += 1;
+            }
+            Port.cellsDrop(sweep, 4 + (n * 2));
+        } else {
+            int r = (n / 2) - 1;
+            while (r >= 0) {
+                raSweepSift(sweep, r, n);
+                r -= 1;
+            }
+            int end = n - 1;
+            while (end > 0) {
+                int ea = 4 + (end * 2);
+                int y0 = Port.cellsAt(sweep, 4);
+                int n0 = Port.cellsAt(sweep, 5);
+                int ye = Port.cellsAt(sweep, ea);
+                int ne = Port.cellsAt(sweep, ea + 1);
+                Port.cellsSet(sweep, 4, ye);
+                Port.cellsSet(sweep, 5, ne);
+                Port.cellsSet(sweep, ea, y0);
+                Port.cellsSet(sweep, ea + 1, n0);
+                raSweepSift(sweep, 0, end);
+                end -= 1;
+            }
+        }
+        return 0;
+    }
+    public static int raActiveSwept(Port.Cells edges, Port.Cells sweep, int py, int yTop, int yBottom, int left, int width, Port.Cells hits) {
+        // The row's index from the sweep: take on every edge whose upper
+        // y is above the row's bottom, let go every candidate whose lower
+        // y is at or above its top, and consider the rest.
+        if ((Port.cellsLen(sweep) == 0) || (Port.cellsAt(sweep, 0) != raEdges(edges))) {
+            raSweepPrepare(edges, sweep);
+        }
+        int n = Port.cellsAt(sweep, 0);
+        int cands = 4 + (n * 2);
+        if (py < Port.cellsAt(sweep, 1)) {
+            Port.cellsDrop(sweep, cands);
+            Port.cellsSet(sweep, 2, 0);
+        }
+        Port.cellsSet(sweep, 1, py);
+        int next = Port.cellsAt(sweep, 2);
+        while ((next < n) && (Port.cellsAt(sweep, 4 + (next * 2)) < yBottom)) {
+            Port.cellsPush(sweep, Port.cellsAt(sweep, 5 + (next * 2)));
+            next += 1;
+        }
+        Port.cellsSet(sweep, 2, next);
+        int end = Port.cellsLen(sweep);
+        int r = cands;
+        int w = cands;
+        while (r < end) {
+            int i = Port.cellsAt(sweep, r);
+            if (raLowerY(edges, i) > yTop) {
+                Port.cellsSet(sweep, w, i);
+                w += 1;
+                raConsider(edges, i, yTop, yBottom, left, width, hits);
+            }
+            r += 1;
+        }
+        Port.cellsDrop(sweep, w);
+        return Port.cellsLen(hits);
+    }
+    public static int raIndex(Port.Cells hits, int base, int count, int width) {
+        // The index again, in order of each edge's first column: a
+        // counting sort over the window's columns (and one either side),
+        // linear in the edges and the width whatever order the path
+        // drew them in. Returns where the sorted copy begins.
+        int counts = Port.cellsLen(hits);
+        int slots = width + 3;
+        int c = 0;
+        while (c < slots) {
+            Port.cellsPush(hits, 0);
+            c += 1;
+        }
+        int k = 0;
+        while (k < count) {
+            int slot = counts + (Port.cellsAt(hits, base + (k * 3)) + 1);
+            int had = Port.cellsAt(hits, slot);
+            Port.cellsSet(hits, slot, had + 1);
+            k += 1;
+        }
+        // Each slot's count into where its first entry goes.
+        int run = 0;
+        int q = 0;
+        while (q < slots) {
+            int n = Port.cellsAt(hits, counts + q);
+            Port.cellsSet(hits, counts + q, run);
+            run += n;
+            q += 1;
+        }
+        int out = Port.cellsLen(hits);
+        int z = 0;
+        while (z < (count * 3)) {
+            Port.cellsPush(hits, 0);
+            z += 1;
+        }
+        int e = 0;
+        while (e < count) {
+            int fromAt = base + (e * 3);
+            int lo = Port.cellsAt(hits, fromAt);
+            int slot = counts + (lo + 1);
+            int place = Port.cellsAt(hits, slot);
+            int toAt = out + (place * 3);
+            int en = Port.cellsAt(hits, fromAt + 1);
+            int hi = Port.cellsAt(hits, fromAt + 2);
+            Port.cellsSet(hits, slot, place + 1);
+            Port.cellsSet(hits, toAt, lo);
+            Port.cellsSet(hits, toAt + 1, en);
+            Port.cellsSet(hits, toAt + 2, hi);
+            e += 1;
+        }
+        return out;
+    }
+    public static int raPairAfter(Port.Cells hits, int base, int a, int b) {
+        // Does pair `a` come after pair `b`: a greater first cell, or
+        // the same and a greater second?
+        int fa = Port.cellsAt(hits, base + (a * 2));
+        int fb = Port.cellsAt(hits, base + (b * 2));
+        if (fa > fb) {
+            return 1;
+        }
+        if (fa < fb) {
+            return 0;
+        }
+        if (Port.cellsAt(hits, base + ((a * 2) + 1)) > Port.cellsAt(hits, base + ((b * 2) + 1))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int raPairSwap(Port.Cells hits, int base, int a, int b) {
+        int aa = base + (a * 2);
+        int ba = base + (b * 2);
+        int a0 = Port.cellsAt(hits, aa);
+        int a1 = Port.cellsAt(hits, aa + 1);
+        int b0 = Port.cellsAt(hits, ba);
+        int b1 = Port.cellsAt(hits, ba + 1);
+        Port.cellsSet(hits, aa, b0);
+        Port.cellsSet(hits, aa + 1, b1);
+        Port.cellsSet(hits, ba, a0);
+        Port.cellsSet(hits, ba + 1, a1);
+        return 0;
+    }
+    public static int raPairSift(Port.Cells hits, int base, int root, int count) {
+        int r = root;
+        int going = 1;
+        while (going == 1) {
+            int child = (r * 2) + 1;
+            if (child >= count) {
+                going = 0;
+            } else {
+                int big = child;
+                int right = child + 1;
+                if (right < count) {
+                    if (raPairAfter(hits, base, right, child) == 1) {
+                        big = right;
+                    }
+                }
+                if (raPairAfter(hits, base, big, r) == 1) {
+                    raPairSwap(hits, base, r, big);
+                    r = big;
+                } else {
+                    going = 0;
+                }
+            }
+        }
+        return 0;
+    }
+    public static int raPairSort(Port.Cells hits, int base, int n) {
+        // Pairs of cells in order, by the first and then the second: an
+        // insertion sort for a handful, a heap sort past sixteen -- the
+        // answer is the one total order either way.
+        if (n <= 16) {
+            int j = 1;
+            while (j < n) {
+                int i = j;
+                while ((i > 0) && (raPairAfter(hits, base, i - 1, i) == 1)) {
+                    raPairSwap(hits, base, i - 1, i);
+                    i -= 1;
+                }
+                j += 1;
+            }
+        } else {
+            int r = (n / 2) - 1;
+            while (r >= 0) {
+                raPairSift(hits, base, r, n);
+                r -= 1;
+            }
+            int end = n - 1;
+            while (end > 0) {
+                raPairSwap(hits, base, 0, end);
+                raPairSift(hits, base, 0, end);
+                end -= 1;
+            }
+        }
+        return 0;
+    }
+    public static int raEntering(Port.Cells edges, Port.Cells hits, int ix, int from, int to, int yTop) {
+        // The cluster's edges that bound bands, as pairs of upper y and
+        // number, in order of the upper y: the order the sweep down the
+        // row takes them on in. Those already begun at the row's top
+        // come first, as one (they all join the first band); only the
+        // few that begin inside the row need sorting. Returns how many.
+        int e0 = Port.cellsLen(hits);
+        int k = from;
+        while (k < to) {
+            int a = Port.cellsAt(hits, ix + ((k * 3) + 1));
+            if ((raTurn(edges, a) != 0) && (raUpperY(edges, a) <= yTop)) {
+                Port.cellsPush(hits, yTop);
+                Port.cellsPush(hits, a);
+            }
+            k += 1;
+        }
+        int s0 = Port.cellsLen(hits);
+        int q = from;
+        while (q < to) {
+            int a = Port.cellsAt(hits, ix + ((q * 3) + 1));
+            if ((raTurn(edges, a) != 0) && (raUpperY(edges, a) > yTop)) {
+                Port.cellsPush(hits, raUpperY(edges, a));
+                Port.cellsPush(hits, a);
+            }
+            q += 1;
+        }
+        raPairSort(hits, s0, (Port.cellsLen(hits) - s0) / 2);
+        return (Port.cellsLen(hits) - e0) / 2;
+    }
+    public static int raLive(Port.Cells edges, Port.Cells hits, int live, int e1, int ne, int next, int y, int left) {
+        // Bring the live records to a band starting at `y`; returns the
+        // next edge still to enter.
+        int end = Port.cellsLen(hits);
+        int r = live;
+        int w = live;
+        while (r < end) {
+            if (Port.cellsAt(hits, r + 4) > y) {
+                int xb = Port.cellsAt(hits, r + 1);
+                int tn = Port.cellsAt(hits, r + 2);
+                int en = Port.cellsAt(hits, r + 3);
+                int lw = Port.cellsAt(hits, r + 4);
+                Port.cellsSet(hits, w, xb);
+                Port.cellsSet(hits, w + 1, xb);
+                Port.cellsSet(hits, w + 2, tn);
+                Port.cellsSet(hits, w + 3, en);
+                Port.cellsSet(hits, w + 4, lw);
+                w += 5;
+            }
+            r += 5;
+        }
+        Port.cellsDrop(hits, w);
+        int k = next;
+        while ((k < ne) && (Port.cellsAt(hits, e1 + (k * 2)) <= y)) {
+            int i = Port.cellsAt(hits, e1 + ((k * 2) + 1));
+            int x = raFx(edges, i, y, left);
+            Port.cellsPush(hits, x);
+            Port.cellsPush(hits, x);
+            Port.cellsPush(hits, raTurn(edges, i));
+            Port.cellsPush(hits, i);
+            Port.cellsPush(hits, raLowerY(edges, i));
+            k += 1;
+        }
+        return k;
+    }
+    public static int raLiveEnd(Port.Cells hits, int live, int yBottom) {
+        // Where the first live record ends, or the row's bottom.
+        int end = Port.cellsLen(hits);
+        int low = yBottom;
+        int r = live;
+        while (r < end) {
+            if (Port.cellsAt(hits, r + 4) < low) {
+                low = Port.cellsAt(hits, r + 4);
+            }
+            r += 5;
+        }
+        return low;
+    }
+    public static int raBottoms(Port.Cells edges, Port.Cells hits, int live, int yb, int left) {
+        // Every live record's x at `yb`, then the records in order of
+        // their MIDPOINTS -- an insertion sort, the order being the last
+        // band's but for what joined. Ties keep their order; two edges
+        // tied at the midpoint either coincide or cross there, and a
+        // crossing cuts the band. Returns how many.
+        int end = Port.cellsLen(hits);
+        int r = live;
+        while (r < end) {
+            int x = raFx(edges, Port.cellsAt(hits, r + 3), yb, left);
+            Port.cellsSet(hits, r + 1, x);
+            r += 5;
+        }
+        int m = (Port.cellsLen(hits) - live) / 5;
+        int j = 1;
+        while (j < m) {
+            int at = live + (j * 5);
+            int c0 = Port.cellsAt(hits, at);
+            int c1 = Port.cellsAt(hits, at + 1);
+            int c2 = Port.cellsAt(hits, at + 2);
+            int c3 = Port.cellsAt(hits, at + 3);
+            int c4 = Port.cellsAt(hits, at + 4);
+            int key = c0 + c1;
+            int k = j - 1;
+            int going = 1;
+            while ((k >= 0) && (going == 1)) {
+                int kat = live + (k * 5);
+                int k0 = Port.cellsAt(hits, kat);
+                int k1 = Port.cellsAt(hits, kat + 1);
+                if ((k0 + k1) > key) {
+                    int k2 = Port.cellsAt(hits, kat + 2);
+                    int k3 = Port.cellsAt(hits, kat + 3);
+                    int k4 = Port.cellsAt(hits, kat + 4);
+                    Port.cellsSet(hits, kat + 5, k0);
+                    Port.cellsSet(hits, kat + 6, k1);
+                    Port.cellsSet(hits, kat + 7, k2);
+                    Port.cellsSet(hits, kat + 8, k3);
+                    Port.cellsSet(hits, kat + 9, k4);
+                    k -= 1;
+                } else {
+                    going = 0;
+                }
+            }
+            int toAt = live + ((k + 1) * 5);
+            Port.cellsSet(hits, toAt, c0);
+            Port.cellsSet(hits, toAt + 1, c1);
+            Port.cellsSet(hits, toAt + 2, c2);
+            Port.cellsSet(hits, toAt + 3, c3);
+            Port.cellsSet(hits, toAt + 4, c4);
+            j += 1;
+        }
+        return m;
+    }
+    public static int raCrossing(Port.Cells hits, int r0, int m, int ya, int yb) {
+        // The first y in the band at which two neighbouring records
+        // cross, on the subpixel grid -- or `yb` when none do.
+        // 
+        // NEIGHBOURS ARE ENOUGH. Sorted by midpoint, a pair out of order
+        // at either end crosses inside the band; and if any two records
+        // cross, some neighbouring pair is out of order at one end,
+        // because whatever lies between them in midpoint order is out of
+        // order with one of them there.
+        // 
+        // The cut is at the subpixel AT OR ABOVE the crossing and never
+        // at the band's own top, so a band is at least one subpixel
+        // tall and a row has at most 256 of them however tangled the
+        // outline. Inside that last subpixel the order is the midpoint's
+        // and the error is under 1/256 of a pixel's area.
+        int cut = yb;
+        int j = 0;
+        while (j < (m - 1)) {
+            int at = r0 + (j * 5);
+            long d0 = ((long) Port.cellsAt(hits, at)) - ((long) Port.cellsAt(hits, at + 5));
+            long d1 = ((long) Port.cellsAt(hits, at + 1)) - ((long) Port.cellsAt(hits, at + 6));
+            if ((d0 > ((long) 0)) || (d1 > ((long) 0))) {
+                long span = d0 - d1;
+                long h = (long) (yb - ya);
+                long t = (long) 0;
+                if (d0 > ((long) 0)) {
+                    t = (h * d0) / span;
+                } else {
+                    t = (h * (((long) 0) - d0)) / (((long) 0) - span);
+                }
+                int y = ya + ((int) t);
+                if (y <= ya) {
+                    y = ya + 1;
+                }
+                if (y < cut) {
+                    cut = y;
+                }
+            }
+            j += 1;
+        }
+        return cut;
+    }
+    public static int raRightOf(int a, int b, int h, int c) {
+        // How much of pixel column `c` lies RIGHT of an edge that runs
+        // from fine x `a` at the band's top to `b` at its bottom, over a
+        // band `h` subpixels tall: in fine x times subpixel y, so a
+        // column wholly right of the edge is 1024 h.
+        // 
+        // THE CLOSED FORM. x moves linearly with y, so the area is the
+        // band height times the MEAN, over the edge's x range, of how
+        // much of the column lies right of x: all of it left of the
+        // column, none of it right of the column, and a straight ramp
+        // across it. Twice the integral, so the ramp's half stays an
+        // integer until the one division at the end, which rounds.
+        int lo = a;
+        int hi = b;
+        long cl = ((long) c) * ((long) raFine());
+        long cr = cl + ((long) raFine());
+        if (lo > hi) {
+            lo = b;
+            hi = a;
+        }
+        if (((long) hi) <= cl) {
+            return raFine() * h;
+        }
+        if (((long) lo) >= cr) {
+            return 0;
+        }
+        if (lo == hi) {
+            return (int) (((long) h) * (cr - ((long) lo)));
+        }
+        // WHOLLY INSIDE THE COLUMN the mean is the midpoint's, and the
+        // division below reduces to a halving -- the same answer,
+        // rounded the same way, without dividing.
+        if ((((long) lo) >= cl) && (((long) hi) <= cr)) {
+            return (int) (((((long) h) * (((((long) 2) * cr) - ((long) lo)) - ((long) hi))) + ((long) 1)) / ((long) 2));
+        }
+        long twice = (long) 0;
+        long p = (long) lo;
+        long q = (long) hi;
+        if (p < cl) {
+            twice = (((long) 2) * (cl - p)) * ((long) raFine());
+            p = cl;
+        }
+        if (q > cr) {
+            q = cr;
+        }
+        twice += (q - p) * (((((long) 2) * cr) - p) - q);
+        long den = ((long) 2) * (((long) hi) - ((long) lo));
+        return (int) (((((long) h) * twice) + (den / ((long) 2))) / den);
+    }
+    public static int raBoundary(Port.Cells acc, Port.Cells hits, int width, int h, int a, int b, int sign) {
+        // Add `sign` times the area right of one edge inside the band:
+        // the columns the edge passes through get their share in `acc`,
+        // and every column right of them all of it, entered once in the
+        // cover cells (from cell 2) where it starts. Outside the window
+        // nothing is kept; an edge wholly left of it covers from column 0.
+        int lo = a;
+        int hi = b;
+        int fine = raFine();
+        int whole = sign * (fine * h);
+        if (lo > hi) {
+            lo = b;
+            hi = a;
+        }
+        if (hi < 0) {
+            Port.cellsSet(hits, 2, Port.cellsAt(hits, 2) + whole);
+            return 0;
+        }
+        if (lo >= (width * fine)) {
+            return 0;
+        }
+        int c = 0;
+        int last = hi / fine;
+        if (lo > 0) {
+            c = lo / fine;
+        }
+        if (last > (width - 1)) {
+            last = width - 1;
+        }
+        while (c <= last) {
+            int part = raRightOf(a, b, h, c);
+            int had = Port.cellsAt(acc, c);
+            Port.cellsSet(acc, c, had + (sign * part));
+            c += 1;
+        }
+        int after = (hi / fine) + 1;
+        if (after < width) {
+            int hadCover = Port.cellsAt(hits, 2 + after);
+            Port.cellsSet(hits, 2 + after, hadCover + whole);
+        }
+        return 0;
+    }
+    public static int raBand(Port.Cells edges, Port.Cells hits, int live, int rule, int ya, int yEnd, int left, int width, Port.Cells acc) {
+        // One band of one cluster from `ya`, as far down as `y-end` or to
+        // the first crossing before it; returns where it stopped.
+        int yb = yEnd;
+        int m = raBottoms(edges, hits, live, yb, left);
+        int cut = raCrossing(hits, live, m, ya, yb);
+        while (cut < yb) {
+            yb = cut;
+            m = raBottoms(edges, hits, live, yb, left);
+            cut = raCrossing(hits, live, m, ya, yb);
+        }
+        int h = yb - ya;
+        int wind = Port.cellsAt(hits, 0);
+        int crossed = Port.cellsAt(hits, 1);
+        int before = raInside(rule, Port.cellsAt(hits, 0), Port.cellsAt(hits, 1));
+        int j = 0;
+        while (j < m) {
+            int at = live + (j * 5);
+            wind += Port.cellsAt(hits, at + 2);
+            crossed += 1;
+            int now = raInside(rule, wind, crossed);
+            if (now != before) {
+                int xa = Port.cellsAt(hits, at);
+                int xb = Port.cellsAt(hits, at + 1);
+                raBoundary(acc, hits, width, h, xa, xb, now - before);
+            }
+            before = now;
+            j += 1;
+        }
+        return yb;
+    }
+    public static int raCluster(Port.Cells edges, Port.Cells hits, int ix, int from, int to, int r0, int rule, int yTop, int yBottom, int left, int width, Port.Cells acc, int reach) {
+        // Draw one cluster's bands -- unless it lies wholly left of the
+        // window, where all it can change is whether column 0 starts
+        // inside, which is the state after it at every y -- then carry
+        // the state across it, read along the row's top.
+        int ruleBefore = raInside(rule, Port.cellsAt(hits, 0), Port.cellsAt(hits, 1));
+        int wind = Port.cellsAt(hits, 0);
+        int crossed = Port.cellsAt(hits, 1);
+        int k = from;
+        while (k < to) {
+            int a = Port.cellsAt(hits, ix + ((k * 3) + 1));
+            if ((raUpperY(edges, a) <= yTop) && (raTurn(edges, a) != 0)) {
+                wind += raTurn(edges, a);
+                crossed += 1;
+            }
+            k += 1;
+        }
+        if (reach < 0) {
+            int ruleAfter = raInside(rule, wind, crossed);
+            int had = Port.cellsAt(hits, 2);
+            Port.cellsSet(hits, 2, had + ((ruleAfter - ruleBefore) * raFull()));
+        } else {
+            int e1 = r0;
+            int ne = raEntering(edges, hits, ix, from, to, yTop);
+            int live = e1 + (ne * 2);
+            int next = 0;
+            int y = yTop;
+            // A band ends where the next edge joins or the first live
+            // one ends, whichever comes first.
+            while (y < yBottom) {
+                next = raLive(edges, hits, live, e1, ne, next, y, left);
+                int ny = raLiveEnd(hits, live, yBottom);
+                if (next < ne) {
+                    if (Port.cellsAt(hits, e1 + (next * 2)) < ny) {
+                        ny = Port.cellsAt(hits, e1 + (next * 2));
+                    }
+                }
+                int got = raBand(edges, hits, live, rule, y, ny, left, width, acc);
+                y = got;
+            }
+            Port.cellsDrop(hits, r0);
+        }
+        Port.cellsSet(hits, 0, wind);
+        Port.cellsSet(hits, 1, crossed);
+        return 0;
+    }
+    public static int raRowIn(Port.Cells edges, Port.Cells sweep, int swept, int rule, int py, int left, int width, Port.Cells acc, Port.Cells hits) {
+        Port.cellsDrop(acc, 0);
+        int i = 0;
+        while (i < width) {
+            Port.cellsPush(acc, 0);
+            i += 1;
+        }
+        Port.cellsDrop(hits, 0);
+        int z = 0;
+        while (z < (width + 3)) {
+            Port.cellsPush(hits, 0);
+            z += 1;
+        }
+        int yTop = py * raSub();
+        int yBottom = yTop + raSub();
+        int ix = width + 3;
+        int found = 0;
+        if (swept == 1) {
+            found = raActiveSwept(edges, sweep, py, yTop, yBottom, left, width, hits);
+        } else {
+            found = raActive(edges, yTop, yBottom, left, width, hits);
+        }
+        int count = (found - ix) / 3;
+        if (count > 0) {
+            int sorted = raIndex(hits, ix, count, width);
+            int r0 = Port.cellsLen(hits);
+            int k = 0;
+            // A NEW CLUSTER where an edge's first column lies past
+            // every column the cluster so far reaches: a whole column
+            // between them, or more, that no edge of the row enters.
+            while (k < count) {
+                int from = k;
+                int reach = Port.cellsAt(hits, sorted + ((k * 3) + 2));
+                k += 1;
+                while ((k < count) && (Port.cellsAt(hits, sorted + (k * 3)) <= reach)) {
+                    if (Port.cellsAt(hits, sorted + ((k * 3) + 2)) > reach) {
+                        reach = Port.cellsAt(hits, sorted + ((k * 3) + 2));
+                    }
+                    k += 1;
+                }
+                // A cluster wholly right of the window ends the
+                // row: every one after it is further right still.
+                if (Port.cellsAt(hits, sorted + (from * 3)) >= width) {
+                    k = count;
+                } else {
+                    raCluster(edges, hits, sorted, from, k, r0, rule, yTop, yBottom, left, width, acc, reach);
+                }
+            }
+        }
+        // And down to a byte, ROUNDED: a whole pixel is 262144 and
+        // 262144 * 255 / 262144 is 255 exactly, an empty one stays 0, and
+        // a half-covered one is 128 rather than the 127 a floor gives.
+        // The clamp takes the band arithmetic's rounding, a unit or two
+        // of 262144 either way, off the ends.
+        int full = raFull();
+        int cover = 0;
+        int q = 0;
+        while (q < width) {
+            int v = Port.cellsAt(acc, q);
+            cover += Port.cellsAt(hits, q + 2);
+            v += cover;
+            if (v < 0) {
+                v = 0;
+            }
+            if (v > full) {
+                v = full;
+            }
+            Port.cellsSet(acc, q, ((v * 255) + (full / 2)) / full);
+            q += 1;
         }
         return 0;
     }
@@ -237,51 +1008,19 @@ final class Raster {
         // The accumulator is cleared here rather than by the caller,
         // because a row that added to what was already there would be a
         // different function with the same name.
-        Port.cellsDrop(acc, 0);
-        int i = 0;
-        while (i < width) {
-            Port.cellsPush(acc, 0);
-            i += 1;
-        }
-        int k = 0;
-        while (k < raRows()) {
-            int sy = raSampleY(py, k);
-            raGather(edges, sy, hits);
-            // PAIRS OF CROSSINGS, so the loop stops one short:
-            // the span after the LAST crossing runs to infinity
-            // and there is no crossing to end it with.
-            // 
-            // A mutation running one further survives, and the
-            // reason is worth knowing rather than deleting the
-            // bound over: a CLOSED path returns to its starting
-            // winding, so the span after the last crossing is
-            // never inside under either rule and the read that
-            // would go past the arena never happens. Nothing here
-            // checks that a path closes, though, so the bound is
-            // what stands between an unclosed one and the end of
-            // the arena -- a different fact from the one that
-            // currently covers it.
-            int m = Port.cellsLen(hits) / 2;
-            int wind = 0;
-            int j = 0;
-            while (j < (m - 1)) {
-                wind += Port.cellsAt(hits, (j * 2) + 1);
-                if (raInside(rule, wind, j + 1) == 1) {
-                    raSpan(acc, left, width, Port.cellsAt(hits, j * 2), Port.cellsAt(hits, (j + 1) * 2));
-                }
-                j += 1;
-            }
-            k += 1;
-        }
-        // And down to a byte. `ra-full` is 1024 and 1024 * 255 / 1024 is
-        // 255 exactly, so a wholly covered pixel is wholly covered and
-        // nothing is lost at the top of the range.
-        int q = 0;
-        while (q < width) {
-            Port.cellsSet(acc, q, (Port.cellsAt(acc, q) * 255) / raFull());
-            q += 1;
-        }
+        Port.Cells none = Port.newCells();
+        return raRowIn(edges, none, 0, rule, py, left, width, acc, hits);
+    }
+    public static int raSweepClear(Port.Cells sweep) {
+        // Empty a sweep for the next path.
+        Port.cellsDrop(sweep, 0);
         return 0;
+    }
+    public static int raRowSwept(Port.Cells edges, Port.Cells sweep, int rule, int py, int left, int width, Port.Cells acc, Port.Cells hits) {
+        // The same row, the same coverage, with the path's edges found
+        // through `sweep` (above). An empty sweep is made on first use;
+        // a caller drawing a DIFFERENT path empties it first.
+        return raRowIn(edges, sweep, 1, rule, py, left, width, acc, hits);
     }
     public static int raEdge(Port.Cells edges, int ax, int ay, int bx, int by) {
         Port.cellsPush(edges, ax);
@@ -292,8 +1031,10 @@ final class Raster {
     }
     public static int probe(Port.Cells edges, Port.Cells acc, Port.Cells hits) {
         // Through the identity gate: a rectangle, a triangle whose
-        // hypotenuse is what anti-aliasing is for, and a rectangle with
-        // a hole -- each swept across pixel rows and window origins,
+        // hypotenuse is what anti-aliasing is for, a rectangle with
+        // a hole, a bow tie whose two edges cross inside a pixel row and
+        // two overlapping squares (a union under nonzero, a hole under
+        // evenodd) -- each swept across pixel rows and window origins,
         // including a NEGATIVE origin, which is where the pixel index
         // of a clamped coordinate stops being a plain division.
         // 
@@ -303,7 +1044,7 @@ final class Raster {
         // measured.
         int accHash = 3931;
         int shape = 0;
-        while (shape < 3) {
+        while (shape < 5) {
             Port.cellsDrop(edges, 0);
             if (shape == 0) {
                 raEdge(edges, 100, 40, 1100, 40);
@@ -326,6 +1067,22 @@ final class Raster {
                 raEdge(edges, 900, 560, 900, 200);
                 raEdge(edges, 900, 200, 300, 200);
             }
+            if (shape == 3) {
+                raEdge(edges, 0, 0, 1280, 700);
+                raEdge(edges, 1280, 700, 1280, 0);
+                raEdge(edges, 1280, 0, 0, 700);
+                raEdge(edges, 0, 700, 0, 0);
+            }
+            if (shape == 4) {
+                raEdge(edges, 10, 20, 700, 20);
+                raEdge(edges, 700, 20, 700, 600);
+                raEdge(edges, 700, 600, 10, 600);
+                raEdge(edges, 10, 600, 10, 20);
+                raEdge(edges, 300, 150, 1100, 250);
+                raEdge(edges, 1100, 250, 1000, 900);
+                raEdge(edges, 1000, 900, 200, 800);
+                raEdge(edges, 200, 800, 300, 150);
+            }
             int rule = 0;
             while (rule <= 1) {
                 int py = -1;
@@ -347,13 +1104,8 @@ final class Raster {
             shape += 1;
         }
         accHash = (accHash * 31) + (raSub() + 1);
-        accHash = (accHash * 31) + (raRows() + 1);
+        accHash = (accHash * 31) + (raFine() + 1);
         accHash = (accHash * 31) + (raFull() + 1);
-        int k = 0;
-        while (k < 4) {
-            accHash = (accHash * 31) + (raSampleY(7, k) + 1);
-            k += 1;
-        }
         return accHash;
     }
 }

@@ -79,7 +79,7 @@ pub fn fr_device_path(source: &mut crate::port::Cells, from: i32, end: i32, matr
             let by: i32 = fr_device_point(matrix, crate::port::cells_at(source, p + 4), crate::port::cells_at(source, p + 5), y, pitch, 1, nearest);
             let qx: i32 = fr_device_point(matrix, crate::port::cells_at(source, p + 6), crate::port::cells_at(source, p + 7), x, pitch, 0, nearest);
             let qy: i32 = fr_device_point(matrix, crate::port::cells_at(source, p + 6), crate::port::cells_at(source, p + 7), y, pitch, 1, nearest);
-            gy_cubic(edges, px, py, ax, ay, bx, by, qx, qy);
+            gy_cubic_device(edges, px, py, ax, ay, bx, by, qx, qy);
             px = qx;
             py = qy;
         }
@@ -234,6 +234,7 @@ pub fn fr_render_budget(source: &mut crate::port::Cells, from: i32, end: i32, fa
             let edges: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let coverage: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let hits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let sweep: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let rule: i32 = fr_edges(source, at, faces, matrix, x, y, pitch, edges);
             let mut py: i32 = 0;
             let mut color: i32 = -1;
@@ -254,7 +255,7 @@ pub fn fr_render_budget(source: &mut crate::port::Cells, from: i32, end: i32, fa
                 return -1;
             }
             while py < h {
-                ra_row(edges, rule, py, 0, w, coverage, hits);
+                ra_row_swept(edges, sweep, rule, py, 0, w, coverage, hits);
                 let mut px: i32 = 0;
                 while px < w {
                     let cover: i32 = su_mul(crate::port::cells_at(coverage, px), crate::port::cells_at(masks, (mask_depth * area) + (py * w) + px));

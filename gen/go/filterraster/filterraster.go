@@ -92,7 +92,7 @@ func FrDevicePath(source *port.Cells, from int32, end int32, matrix *port.Cells,
 			var by int32 = FrDevicePoint(matrix, sourceV[p+4], sourceV[p+5], y, pitch, 1, nearest)
 			var qx int32 = FrDevicePoint(matrix, sourceV[p+6], sourceV[p+7], x, pitch, 0, nearest)
 			var qy int32 = FrDevicePoint(matrix, sourceV[p+6], sourceV[p+7], y, pitch, 1, nearest)
-			glyphpath.GyCubic(edges, px, py, ax, ay, bx, by, qx, qy)
+			glyphpath.GyCubicDevice(edges, px, py, ax, ay, bx, by, qx, qy)
 			px = qx
 			py = qy
 		}
@@ -252,6 +252,7 @@ func FrRenderBudget(source *port.Cells, from int32, end int32, faces [][]byte, d
 			var edges *port.Cells = port.NewCells()
 			var coverage *port.Cells = port.NewCells()
 			var hits *port.Cells = port.NewCells()
+			var sweep *port.Cells = port.NewCells()
 			var rule int32 = FrEdges(source, at, faces, matrix, x, y, pitch, edges)
 			var py int32 = 0
 			var color int32 = -1
@@ -272,7 +273,7 @@ func FrRenderBudget(source *port.Cells, from int32, end int32, faces [][]byte, d
 				return -1
 			}
 			for py < h {
-				raster.RaRow(edges, rule, py, 0, w, coverage, hits)
+				raster.RaRowSwept(edges, sweep, rule, py, 0, w, coverage, hits)
 				var px int32 = 0
 				for px < w {
 					var cover int32 = surface.SuMul(port.CellsAt(coverage, px), port.CellsAt(masks, (maskDepth*area)+(py*w)+px))

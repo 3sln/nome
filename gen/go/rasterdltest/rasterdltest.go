@@ -23,8 +23,10 @@ func TestDisplayListStrokeHasFractionalEdgeCoverage(t *testing.T) {
 	vectorpath.VpLine(path, 2048, 1024)
 	displaylist.DlPutStroke(tape, 0, -65536, 1024, 0, 0, 65536, 0, port.NewCells(), path)
 	port.AssertEq(t, rasterdl.RdlRender(tape, [][]byte{}, port.NewCells(), port.NewCells(), 0, 96, 3, 3, 0, 0, pixels, port.NewCells()), 0, "stroke renders")
-	port.AssertEq(t, surface.SuGet(pixels, 1, 0, 0), 127, "one half of the top pixel")
-	port.AssertEq(t, surface.SuGet(pixels, 1, 1, 3), 127, "one half of the bottom pixel")
+	// Half a pixel is 255/2 = 127.5, which the exact-area converter
+	// rounds to 128 (D1689; the sample-row one's floor gave 127).
+	port.AssertEq(t, surface.SuGet(pixels, 1, 0, 0), 128, "one half of the top pixel")
+	port.AssertEq(t, surface.SuGet(pixels, 1, 1, 3), 128, "one half of the bottom pixel")
 	port.AssertEq(t, surface.SuGet(pixels, 2, 1, 3), 0, "butt cap terminates at the endpoint")
 }
 
