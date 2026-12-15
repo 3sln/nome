@@ -28,6 +28,8 @@ public final class Engine {
         Port.rowsJob = Paintfill::pfRowsJob;
         // PP5 (D1501): the layout-facts jobs' unit.
         Port.factsJob = Layoutfill::loFactsJob;
+        // D1714: the page-raster jobs' unit.
+        Port.rasterJob = Emitfile::efRasterJob;
         // PP4 (D1496): the text pass's paragraph jobs' unit.
         Port.textJob = Textpass::tpLiftJob;
         // B15: the port merges an engine's registry with the bundled one.

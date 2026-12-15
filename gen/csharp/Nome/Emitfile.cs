@@ -1013,7 +1013,46 @@ internal static class Emitfile {
     internal static int EfRasterDimension(int lu, int dpi) {
         return (int) (((((long) lu) * ((long) dpi)) + ((long) 6143)) / ((long) 6144));
     }
+    public static int EfRasterStride() {
+        return 7;
+    }
+    public static int EfRasterWindow() {
+        return 16;
+    }
+    public static int EfRasterJob(Port.Cells tapes, Port.Cells spans, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int page, Port.Cells @out) {
+        // D1714: one page's rasterisation and PNG datastream, AN INDEPENDENT
+        // UNIT (`raster-each`): page `page` of the window's `spans` (tape
+        // start and length, width, height, then the three budget counters
+        // the page starts from), drawn under a budget of its own, encoded
+        // into `out`. It reads its inputs and writes nothing shared.
+        int at = page * EfRasterStride();
+        Port.Cells tape = Port.NewCells();
+        Port.Cells pixels = Port.NewCells();
+        Port.Cells budget = Port.NewCells();
+        Port.CellsAppend(tape, tapes, Port.CellsAt(spans, at), Port.CellsAt(spans, at + 1));
+        Port.CellsAppend(budget, spans, at + 4, 3);
+        Port.CellsDrop(@out, 0);
+        if (Rasterdl.RdlRender(tape, faces, data, rows, bgbase, dpi, Port.CellsAt(spans, at + 2), Port.CellsAt(spans, at + 3), 0, 0, pixels, budget) < 0) {
+            throw new System.ArgumentException("kin rasterisation failed for this page");
+        }
+        if (Png.PnEncode(pixels, dpi, @out, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells()) != 0) {
+            throw new System.ArgumentException("PNG encoding failed for this page");
+        }
+        return Port.CellsLen(@out);
+    }
     internal static int EfRasterPages(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, int dpi, Port.Cells boxes, byte[] t, Port.Cells styles, Port.Cells tags, Port.Cells @out, Port.Cells limitBudget) {
+        // D1714: PAGES ARE RASTERISED A WINDOW AT A TIME, each page AN
+        // INDEPENDENT UNIT through the host's executor (`raster-each`). The
+        // serial part -- each page's tape, its lowering (which appends picture
+        // rows) and its shift -- runs first for the window's pages in page
+        // order; then every page is drawn and encoded against the rows as
+        // they stand, which no later page's lowering changes for it, and the
+        // streams are appended in page order. EACH PAGE CHARGES A BUDGET OF
+        // ITS OWN, a copy of the document's (its source pixels) made before
+        // its lowering, so `pixels-total` bounds a page and the units do not
+        // depend on one another. The window is a constant, never the thread
+        // count; a host with no raster job answers 0 and the loop below draws
+        // the window's pages itself, one after another, with the same bytes.
         Port.CellsDrop(@out, 0);
         Port.Cells data = Port.NewCells();
         Port.Cells rows = Port.NewCells();
@@ -1021,6 +1060,11 @@ internal static class Emitfile {
         Port.Cells plain = Port.NewCells();
         Port.Cells vidx = Port.NewCells();
         Port.Cells pidx = Port.NewCells();
+        Port.Cells tapes = Port.NewCells();
+        Port.Cells spans = Port.NewCells();
+        Port.Cells outs = Port.NewCells();
+        Port.Cells ospans = Port.NewCells();
+        Port.Cells one = Port.NewCells();
         int pagePictures = Emitloop.EpPageBgKeys(geo, keys);
         int page = 0;
         int svg = 0;
@@ -1030,34 +1074,55 @@ internal static class Emitfile {
         svg = Svgimage.SiNeeded(rows);
         int pidbase = (Port.CellsLen(rows) / Pdfdl.PdImageStride()) - bgbase - pagePictures;
         while (page < pages) {
-            Port.Cells tape = Port.NewCells();
-            Port.Cells shifted = Port.NewCells();
-            Port.Cells matrix = Port.NewCells();
-            Port.Cells pixels = Port.NewCells();
-            Port.Cells encoded = Port.NewCells();
-            int left = Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoAreaLeft());
-            int top = Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoAreaTop());
-            int w = EfRasterDimension(Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxWidth()), dpi);
-            int h = EfRasterDimension(Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxHeight()), dpi);
-            Emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, Port.NewCells(), Port.NewCells(), tape, paintindex, geo, tags);
-            svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, dpi, vidx, pidx);
-            Port.CellsPush(matrix, 65536);
-            Port.CellsPush(matrix, 0);
-            Port.CellsPush(matrix, 0);
-            Port.CellsPush(matrix, 65536);
-            Port.CellsPush(matrix, left * 16);
-            Port.CellsPush(matrix, top * 16);
-            Displaylist.DlPutTransform(shifted, matrix);
-            Emitloop.EpCopy(tape, shifted);
-            Displaylist.DlPutUntransform(shifted);
-            if (Rasterdl.RdlRender(shifted, faces, data, rows, bgbase, dpi, w, h, 0, 0, pixels, limitBudget) < 0) {
-                throw new System.ArgumentException("kin rasterisation failed for this page");
+            int stop = page + EfRasterWindow();
+            if (stop > pages) {
+                stop = pages;
             }
-            if (Png.PnEncode(pixels, dpi, encoded, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells()) != 0) {
-                throw new System.ArgumentException("PNG encoding failed for this page");
+            Port.CellsDrop(tapes, 0);
+            Port.CellsDrop(spans, 0);
+            Port.CellsDrop(outs, 0);
+            Port.CellsDrop(ospans, 0);
+            while (page < stop) {
+                Port.Cells tape = Port.NewCells();
+                Port.Cells shifted = Port.NewCells();
+                Port.Cells matrix = Port.NewCells();
+                Port.Cells pageBudget = Port.NewCells();
+                int left = Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoAreaLeft());
+                int top = Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoAreaTop());
+                int w = EfRasterDimension(Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxWidth()), dpi);
+                int h = EfRasterDimension(Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxHeight()), dpi);
+                Limits.LkBudgetCopy(limitBudget, pageBudget);
+                Emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, Port.NewCells(), Port.NewCells(), tape, paintindex, geo, tags);
+                svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, pageBudget, dpi, vidx, pidx);
+                Port.CellsPush(matrix, 65536);
+                Port.CellsPush(matrix, 0);
+                Port.CellsPush(matrix, 0);
+                Port.CellsPush(matrix, 65536);
+                Port.CellsPush(matrix, left * 16);
+                Port.CellsPush(matrix, top * 16);
+                Displaylist.DlPutTransform(shifted, matrix);
+                Emitloop.EpCopy(tape, shifted);
+                Displaylist.DlPutUntransform(shifted);
+                Port.CellsPush(spans, Port.CellsLen(tapes));
+                Port.CellsPush(spans, Port.CellsLen(shifted));
+                Port.CellsPush(spans, w);
+                Port.CellsPush(spans, h);
+                Port.CellsAppend(spans, pageBudget, 0, 3);
+                Emitloop.EpCopy(shifted, tapes);
+                page += 1;
             }
-            Emitloop.EpCopy(encoded, @out);
-            page += 1;
+            int n = Port.CellsLen(spans) / EfRasterStride();
+            if (Port.RasterEach(tapes, spans, faces, data, rows, bgbase, dpi, n, outs, ospans) == 0) {
+                int j = 0;
+                while (j < n) {
+                    EfRasterJob(tapes, spans, faces, data, rows, bgbase, dpi, j, one);
+                    Port.CellsPush(ospans, Port.CellsLen(outs));
+                    Port.CellsPush(ospans, Port.CellsLen(one));
+                    Emitloop.EpCopy(one, outs);
+                    j += 1;
+                }
+            }
+            Emitloop.EpCopy(outs, @out);
         }
         return Port.CellsLen(@out);
     }
@@ -1090,8 +1155,11 @@ internal static class Emitfile {
             int top = Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoAreaTop());
             int bw = Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxWidth());
             int bh = Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxHeight());
+            Port.Cells pageBudget = Port.NewCells();
+            // D1714: a page's islands charge a budget of the page's own.
+            Limits.LkBudgetCopy(limitBudget, pageBudget);
             Emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, Port.NewCells(), Port.NewCells(), tape, paintindex, geo, tags);
-            svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, Settings.SkOf(Settings.SkFilterDpi()), vidx, pidx);
+            svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, pageBudget, Settings.SkOf(Settings.SkFilterDpi()), vidx, pidx);
             Port.CellsPush(matrix, 65536);
             Port.CellsPush(matrix, 0);
             Port.CellsPush(matrix, 0);
@@ -1101,7 +1169,7 @@ internal static class Emitfile {
             Displaylist.DlPutTransform(shifted, matrix);
             Emitloop.EpCopy(tape, shifted);
             Displaylist.DlPutUntransform(shifted);
-            if (Svgout.SoPage(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, textSetting, @out, limitBudget, Settings.SkOf(Settings.SkFilterDpi())) < 0) {
+            if (Svgout.SoPage(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, textSetting, @out, pageBudget, Settings.SkOf(Settings.SkFilterDpi())) < 0) {
                 throw new System.ArgumentException("SVG output failed for this page");
             }
             page += 1;

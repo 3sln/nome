@@ -671,6 +671,42 @@ final class Port {
         return 1;
     }
 
+    /** `nome.emitfile`'s `ef-raster-job` (D1714), registered by the engine layer. */
+    @FunctionalInterface
+    public interface RasterJob {
+        int run(Cells tapes, Cells spans, byte[][] faces, Cells data, Cells rows, int bgbase, int dpi, int page, Cells out);
+    }
+
+    /** The registered raster job; null leaves rasterEach answering 0. */
+    public static volatile RasterJob rasterJob;
+
+    // @kin:link:form:raster-each: {:template "Port.rasterEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    /**
+     * D1714's job form: pages 0 to n of a window, each one's `ef-raster-job`
+     * (its rasterisation under a budget of its own and its PNG datastream)
+     * made as an independent unit through the running executor (parFor),
+     * appended to `outs` IN PAGE ORDER with each stream's (start, length)
+     * pushed to `ospans`. The inputs are shared and only read. Answers 1, or
+     * 0 when no raster job is registered.
+     */
+    public static int rasterEach(Cells tapes, Cells spans, byte[][] faces, Cells data, Cells rows, int bgbase, int dpi,
+                                 int n, Cells outs, Cells ospans) {
+        RasterJob j = rasterJob;
+        if (j == null) return 0;
+        int[][] res = new int[Math.max(n, 0)][];
+        parFor(res.length, i -> {
+            Cells out = new Cells();
+            j.run(tapes, spans, faces, data, rows, bgbase, dpi, i, out);
+            res[i] = java.util.Arrays.copyOf(out.v, out.n);
+        });
+        for (int[] o : res) {
+            cellsPush(ospans, outs.n);
+            cellsPush(ospans, o.length);
+            for (int b : o) cellsPush(outs, b);
+        }
+        return 1;
+    }
+
     /**
      * Runs `n` independent units through parFor and answers their results IN
      * SUBMISSION ORDER: each unit writes its own slot, which is rule 3

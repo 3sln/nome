@@ -88,9 +88,11 @@
 ;; a walk frame's group and mask surfaces are kept and reused, op after op,
 ;; with only the last dirty box cleared (`rdl-surface`).
 ;;
-;; THE CHARGES ARE UNCHANGED: a clip, a group and a mask still charge a
-;; surface's pixels to `pixels-total`, so `nome.island`'s measured costs and
-;; every limit decision are main's.
+;; WHAT IS CHARGED (D1714) is what is allocated or redone: a surface when a
+;; frame first makes it, a reused one's cleared dirty box, a clip plane's
+;; converted rows when the clip pops; a rectangle clip charges nothing. A
+;; page's charges go to its own budget (`nome.emitfile`), so `pixels-total`
+;; bounds one page's raster memory and work.
 
 (defn ^I32 rdl-empty [^:mut ^Cells box]
   (cells-drop box 0)
@@ -266,10 +268,18 @@
             (set x (+ x 1))))))
   (return 0))
 
-(defn ^I32 rdl-clip-pop [^:mut ^Cells clips ^:mut ^Cells crows ^I32 clip]
+(defn ^I32 rdl-clip-pop [^:mut ^Cells clips ^:mut ^Cells crows ^I32 clip ^:mut ^Cells budget ^I32 area]
   (comment "Drops the top record and the rows converted since it was pushed;")
   (comment "a plane below it that converted a row in that time forgets it.")
-  (let [^I32 mark (cells-at clips (+ clip 11)) ^:mut ^I32 at (cells-at clips clip)]
+  (comment "D1714: those rows are what the clip allocated, and are charged to")
+  (comment "`pixels-total` here, a surface's area at a time at most.")
+  (let [^I32 mark (cells-at clips (+ clip 11)) ^:mut ^I32 at (cells-at clips clip)
+        ^:mut ^I32 rows (- (cells-len crows) mark)]
+    (while (> rows 0)
+      (let [^:mut ^I32 part rows]
+        (if (> part area) (set part area))
+        (lk-charge-pixels budget part 1)
+        (set rows (- rows part))))
     (cells-drop crows mark)
     (while (>= at 0)
       (do (if (== (cells-at clips (+ at 1)) 0)
@@ -292,10 +302,11 @@
 (defn ^I32 rdl-surface [^:mut ^Cells pixels ^I32 w ^I32 h ^:mut ^Cells budget ^:mut ^Cells dirty]
   (comment "A transparent w x h surface, charged as `su-new-budget` charges")
   (comment "one. A surface this frame already holds at that size is cleared")
-  (comment "over its dirty box only: everything outside it is still zero.")
+  (comment "over its dirty box only: everything outside it is still zero; and")
+  (comment "only that box is charged again (D1714): it is the work redone.")
   (if (and (== (cells-len dirty) 4) (== (su-width pixels) w) (== (su-height pixels) h)
            (== (cells-len pixels) (+ (su-head) (* (* w h) (su-channels)))))
-    (do (lk-charge-pixels budget w h)
+    (do (lk-charge-pixels budget (- (cells-at dirty 2) (cells-at dirty 0)) (- (cells-at dirty 3) (cells-at dirty 1)))
         (let [^:mut ^I32 y (cells-at dirty 1) ^I32 x0 (cells-at dirty 0)
               ^I32 x1 (cells-at dirty 2) ^I32 y1 (cells-at dirty 3)]
           (while (< y y1)
@@ -670,12 +681,11 @@
                       (set i (+ i 1))))
                 (set j (+ j 1)))))
           (cells-push paint 14) (cells-push paint 0)
-          (lk-charge-pixels budget w h)
           (rdl-shape edges fill-rule 0 0 255 tape -1 matrix (i64 0) clips crows clip store pixels dirty)
           (if (< (rdl-walk paint 0 (cells-len paint) faces data rows bgbase matrix w h (+ depth 1) group gdirty budget) 0)
-            (do (rdl-clip-pop clips crows store) (return -1)))
+            (do (rdl-clip-pop clips crows store budget (* w h)) (return -1)))
           (rdl-join pixels group gdirty clips crows store alpha blend dirty)
-          (rdl-clip-pop clips crows store)))))
+          (rdl-clip-pop clips crows store budget (* w h))))))
   (return 0))
 
 (defn ^I32 rdl-mask-image [^I32 id ^I32 width ^I32 height ^Blobs faces ^Cells data
@@ -764,12 +774,11 @@
         (return -1)))
     (let [^I32 mask-at (cells-len clips) ^I32 next (dl-next tape common)
           ^I32 op (dl-op tape common)]
-      (lk-charge-pixels budget w h)
       (if (< (rdl-vector tape common next op faces matrix 0 255 clips crows clip mask-at pixels dirty) 0)
         (return -1))
       (if (== (cells-len clips) mask-at) (rdl-clip-none clips crows clip))
       (rdl-join pixels child cdirty clips crows mask-at alpha blend dirty)
-      (rdl-clip-pop clips crows mask-at)))
+      (rdl-clip-pop clips crows mask-at budget (* w h))))
   (return 0))
 
 (defn ^I32 rdl-walk [^Cells tape ^I32 start ^I32 end ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
@@ -833,14 +842,13 @@
         (if (or (== op 4) (== op 12))
           (let [^I32 store (cells-len clips)]
             (if (>= levels 16) (return -1))
-            (lk-charge-pixels budget w h)
             (if (< (rdl-vector tape at next op faces matrix 0 255 clips crows clip store pixels dirty) 0) (return -1))
             (if (== (cells-len clips) store) (rdl-clip-none clips crows clip))
             (set top store) (set levels (+ levels 1))))
         (if (== op 5)
           (do (if (< clip 0) (return -1))
               (set top (cells-at clips clip)) (set levels (- levels 1))
-              (rdl-clip-pop clips crows clip)))
+              (rdl-clip-pop clips crows clip budget (* w h))))
         (if (or (== op 1) (== op 10) (== op 11) (== op 17)
                 (and (!= text-mode 3) (or (== op 2) (== op 29))))
           (if (< (rdl-vector tape at next op faces matrix blend alpha clips crows clip -1 pixels dirty) 0) (return -1)))

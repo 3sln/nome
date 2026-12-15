@@ -22,6 +22,7 @@ use crate::nome::htmlmask::*;
 use crate::nome::imagerender::*;
 use crate::nome::impose::*;
 use crate::nome::layoutfill::*;
+use crate::nome::limits::*;
 use crate::nome::maskeffect::*;
 use crate::nome::overflowpaint::*;
 use crate::nome::pagectx::*;
@@ -1179,6 +1180,7 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
     let live: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let vidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let page_budget: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pcount: i32 = ep_page_bg_keys(geo, pkeys);
     let pidbase: i32 = ((crate::port::cells_len(imgrows) / pd_image_stride()) - bgbase) - pcount;
     let mut pg: i32 = 0;
@@ -1216,7 +1218,10 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
         let wi: i32 = 2 * (pg % ep_window_pages());
         crate::port::cells_drop(tape, 0);
         crate::port::cells_append(tape, tapes, crate::port::cells_at(tspans, wi), crate::port::cells_at(tspans, wi + 1));
-        svg = ep_lower_page(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limit_budget, sk_of(sk_filter_dpi()), vidx, pidx);
+        // D1714: a page's islands charge a budget of the page's own, a
+        // copy of the document's source pixels, as a PNG page's do.
+        lk_budget_copy(limit_budget, page_budget);
+        svg = ep_lower_page(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, page_budget, sk_of(sk_filter_dpi()), vidx, pidx);
         si_picture_refs(tape, 0, crate::port::cells_len(tape), bgbase, live);
         while at < crate::port::cells_len(tape) {
             let op: i32 = dl_op(tape, at);

@@ -1425,6 +1425,50 @@ func main() {
 		}()
 	}
 
+	// D1714 (B27 RQ9): A PAGE IS A RASTER UNIT. Twelve 100 x 100 px pages, each
+	// an opacity group inside a rounded overflow clip: every page is drawn
+	// under a `pixels-total` budget of its own (the page surface's 10,000
+	// pixels, the group surface's 10,000 and the clip's converted rows, under
+	// 40,000), so 60,000 renders all twelve, where a budget for the document
+	// would pass it on the third page; 9,999, under the page surface alone,
+	// refuses the first. And the pages are executor units: eight threads give
+	// the serial bytes. What a walk charges is what it allocates: one page with
+	// one opacity group and no clip charges its page surface and its group
+	// surface, 2 x 100 x 100 = 20,000 exactly -- 20,000 renders, 19,999 does not.
+	if filter == "" || strings.Contains("D1714 a page is a raster unit", filter) {
+		doc := `<!doctype html><style>@page { size: 100px 100px; margin: 0 } html, body { margin: 0 }
+			section { height: 100px; break-after: page; position: relative }
+			.c { position: absolute; left: 10px; top: 10px; width: 80px; height: 70px; border-radius: 14px; overflow: hidden }
+			.g { opacity: .5; height: 100%; background: red }</style>` +
+			strings.Repeat(`<section><div class=c><div class=g></div></div></section>`, 12)
+		medium := nomeapi.Medium{Inline: 100 * 64, FirstRoom: 100 * 64, NextRoom: 100 * 64}
+		render := func(cfg *nomeapi.Config) ([]byte, error) {
+			return mustNome(nomeapi.New(cfg.Setting("output-format", "png"))).Render(doc, medium)
+		}
+		pages := func(raw []byte) int {
+			n, reader := 0, bytes.NewReader(raw)
+			for reader.Len() > 0 {
+				if _, err := png.Decode(reader); err != nil {
+					return -1
+				}
+				n++
+			}
+			return n
+		}
+		serial, err := render(nomeapi.NewConfig().Limit("pixels-total", 60000))
+		got := fmt.Sprint(pages(serial), err)
+		parallel, perr := render(nomeapi.NewConfig().Limit("pixels-total", 60000).Threads(8))
+		got += fmt.Sprint(" ", perr == nil && bytes.Equal(serial, parallel))
+		_, refused := render(nomeapi.NewConfig().Limit("pixels-total", 9999))
+		got += fmt.Sprint(" ", refused != nil && strings.Contains(refused.Error(), "pixels total"))
+		doc = `<!doctype html><style>@page { size: 100px 100px; margin: 0 } html, body { margin: 0 }
+			.g { opacity: .5; margin: 10px; height: 50px; background: red }</style><div class=g></div>`
+		_, fits := render(nomeapi.NewConfig().Limit("pixels-total", 20000))
+		_, short := render(nomeapi.NewConfig().Limit("pixels-total", 19999))
+		got += fmt.Sprint(" ", fits == nil && short != nil && strings.Contains(short.Error(), "pixels total"))
+		check("D1714 a page is a raster unit: pixels-total a page, parallel pages the serial bytes", got, "12 <nil> true true true")
+	}
+
 	if filter == "" || strings.Contains("public SVG: one document a page, in points and pixels", filter) {
 		got := func() (result string) {
 			defer func() {

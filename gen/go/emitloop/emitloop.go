@@ -25,6 +25,7 @@ import (
 	"nome/imagerender"
 	"nome/impose"
 	"nome/layoutfill"
+	"nome/limits"
 	"nome/maskeffect"
 	"nome/overflowpaint"
 	"nome/pagectx"
@@ -1252,6 +1253,7 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 	var live *port.Cells = port.NewCells()
 	var vidx *port.Cells = port.NewCells()
 	var pidx *port.Cells = port.NewCells()
+	var pageBudget *port.Cells = port.NewCells()
 	var pcount int32 = EpPageBgKeys(geo, pkeys)
 	var pidbase int32 = ((port.CellsLen(imgrows) / pdfdl.PdImageStride()) - bgbase) - pcount
 	var pg int32 = 0
@@ -1289,7 +1291,10 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 		var wi int32 = 2 * (pg % EpWindowPages())
 		port.CellsDrop(tape, 0)
 		port.CellsAppend(tape, tapes, port.CellsAt(tspans, wi), port.CellsAt(tspans, wi+1))
-		svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget, settings.SkOf(settings.SkFilterDpi()), vidx, pidx)
+		// D1714: a page's islands charge a budget of the page's own, a
+		// copy of the document's source pixels, as a PNG page's do.
+		limits.LkBudgetCopy(limitBudget, pageBudget)
+		svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, pageBudget, settings.SkOf(settings.SkFilterDpi()), vidx, pidx)
 		svgimage.SiPictureRefs(tape, 0, port.CellsLen(tape), bgbase, live)
 		for at < port.CellsLen(tape) {
 			var op int32 = displaylist.DlOp(tape, at)

@@ -397,11 +397,22 @@ func rdlClipRow(clips *port.Cells, crows *port.Cells, clip int32, y int32, x0 in
 	return 0
 }
 
-func rdlClipPop(clips *port.Cells, crows *port.Cells, clip int32) int32 {
+func rdlClipPop(clips *port.Cells, crows *port.Cells, clip int32, budget *port.Cells, area int32) int32 {
 	// Drops the top record and the rows converted since it was pushed;
 	// a plane below it that converted a row in that time forgets it.
+	// D1714: those rows are what the clip allocated, and are charged to
+	// `pixels-total` here, a surface's area at a time at most.
 	var mark int32 = port.CellsAt(clips, clip+11)
 	var at int32 = port.CellsAt(clips, clip)
+	var rows int32 = port.CellsLen(crows) - mark
+	for rows > 0 {
+		var part int32 = rows
+		if part > area {
+			part = area
+		}
+		limits.LkChargePixels(budget, part, 1)
+		rows -= part
+	}
 	port.CellsDrop(crows, mark)
 	for at >= 0 {
 		if port.CellsAt(clips, at+1) == 0 {
@@ -435,9 +446,10 @@ func rdlClipDepth(clips *port.Cells, clip int32) int32 {
 func rdlSurface(pixels *port.Cells, w int32, h int32, budget *port.Cells, dirty *port.Cells) int32 {
 	// A transparent w x h surface, charged as `su-new-budget` charges
 	// one. A surface this frame already holds at that size is cleared
-	// over its dirty box only: everything outside it is still zero.
+	// over its dirty box only: everything outside it is still zero; and
+	// only that box is charged again (D1714): it is the work redone.
 	if (port.CellsLen(dirty) == 4) && (surface.SuWidth(pixels) == w) && (surface.SuHeight(pixels) == h) && (port.CellsLen(pixels) == (surface.SuHead() + ((w * h) * surface.SuChannels()))) {
-		limits.LkChargePixels(budget, w, h)
+		limits.LkChargePixels(budget, port.CellsAt(dirty, 2)-port.CellsAt(dirty, 0), port.CellsAt(dirty, 3)-port.CellsAt(dirty, 1))
 		var y int32 = port.CellsAt(dirty, 1)
 		var x0 int32 = port.CellsAt(dirty, 0)
 		var x1 int32 = port.CellsAt(dirty, 2)
@@ -1042,14 +1054,13 @@ func rdlPatternForm(tape *port.Cells, at int32, next int32, faces [][]byte, data
 	}
 	port.CellsPush(paint, 14)
 	port.CellsPush(paint, 0)
-	limits.LkChargePixels(budget, w, h)
 	rdlShape(edges, fillRule, 0, 0, 255, tape, -1, matrix, int64(0), clips, crows, clip, store, pixels, dirty)
 	if rdlWalk(paint, 0, port.CellsLen(paint), faces, data, rows, bgbase, matrix, w, h, depth+1, group, gdirty, budget) < 0 {
-		rdlClipPop(clips, crows, store)
+		rdlClipPop(clips, crows, store, budget, w*h)
 		return -1
 	}
 	rdlJoin(pixels, group, gdirty, clips, crows, store, alpha, blend, dirty)
-	rdlClipPop(clips, crows, store)
+	rdlClipPop(clips, crows, store, budget, w*h)
 	return 0
 }
 
@@ -1172,7 +1183,6 @@ func rdlRenderGroup(tape *port.Cells, from int32, end int32, faces [][]byte, dat
 	var maskAt int32 = port.CellsLen(clips)
 	var next int32 = displaylist.DlNext(tape, common)
 	var op int32 = displaylist.DlOp(tape, common)
-	limits.LkChargePixels(budget, w, h)
 	if rdlVector(tape, common, next, op, faces, matrix, 0, 255, clips, crows, clip, maskAt, pixels, dirty) < 0 {
 		return -1
 	}
@@ -1180,7 +1190,7 @@ func rdlRenderGroup(tape *port.Cells, from int32, end int32, faces [][]byte, dat
 		rdlClipNone(clips, crows, clip)
 	}
 	rdlJoin(pixels, child, cdirty, clips, crows, maskAt, alpha, blend, dirty)
-	rdlClipPop(clips, crows, maskAt)
+	rdlClipPop(clips, crows, maskAt, budget, w*h)
 	return 0
 }
 
@@ -1298,7 +1308,6 @@ func rdlWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *por
 			if levels >= 16 {
 				return -1
 			}
-			limits.LkChargePixels(budget, w, h)
 			if rdlVector(tape, at, next, op, faces, matrix, 0, 255, clips, crows, clip, store, pixels, dirty) < 0 {
 				return -1
 			}
@@ -1314,7 +1323,7 @@ func rdlWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *por
 			}
 			top = port.CellsAt(clips, clip)
 			levels -= 1
-			rdlClipPop(clips, crows, clip)
+			rdlClipPop(clips, crows, clip, budget, w*h)
 		}
 		if (op == 1) || (op == 10) || (op == 11) || (op == 17) || ((textMode != 3) && ((op == 2) || (op == 29))) {
 			if rdlVector(tape, at, next, op, faces, matrix, blend, alpha, clips, crows, clip, -1, pixels, dirty) < 0 {

@@ -27,6 +27,7 @@ import (
 	"nome/kwtable"
 	"nome/layoutfill"
 	"nome/leader"
+	"nome/limits"
 	"nome/link"
 	"nome/margin"
 	"nome/overflowpaint"
@@ -1118,7 +1119,49 @@ func efRasterDimension(lu int32, dpi int32) int32 {
 	return int32(((int64(lu) * int64(dpi)) + int64(6143)) / int64(6144))
 }
 
+func EfRasterStride() int32 {
+	return 7
+}
+
+func EfRasterWindow() int32 {
+	return 16
+}
+
+func EfRasterJob(tapes *port.Cells, spans *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, page int32, out *port.Cells) int32 {
+	// D1714: one page's rasterisation and PNG datastream, AN INDEPENDENT
+	// UNIT (`raster-each`): page `page` of the window's `spans` (tape
+	// start and length, width, height, then the three budget counters
+	// the page starts from), drawn under a budget of its own, encoded
+	// into `out`. It reads its inputs and writes nothing shared.
+	var at int32 = page * EfRasterStride()
+	var tape *port.Cells = port.NewCells()
+	var pixels *port.Cells = port.NewCells()
+	var budget *port.Cells = port.NewCells()
+	port.CellsAppend(tape, tapes, port.CellsAt(spans, at), port.CellsAt(spans, at+1))
+	port.CellsAppend(budget, spans, at+4, 3)
+	port.CellsDrop(out, 0)
+	if rasterdl.RdlRender(tape, faces, data, rows, bgbase, dpi, port.CellsAt(spans, at+2), port.CellsAt(spans, at+3), 0, 0, pixels, budget) < 0 {
+		panic("kin rasterisation failed for this page")
+	}
+	if png.PnEncode(pixels, dpi, out, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) != 0 {
+		panic("PNG encoding failed for this page")
+	}
+	return port.CellsLen(out)
+}
+
 func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, dpi int32, boxes *port.Cells, t []byte, styles *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
+	// D1714: PAGES ARE RASTERISED A WINDOW AT A TIME, each page AN
+	// INDEPENDENT UNIT through the host's executor (`raster-each`). The
+	// serial part -- each page's tape, its lowering (which appends picture
+	// rows) and its shift -- runs first for the window's pages in page
+	// order; then every page is drawn and encoded against the rows as
+	// they stand, which no later page's lowering changes for it, and the
+	// streams are appended in page order. EACH PAGE CHARGES A BUDGET OF
+	// ITS OWN, a copy of the document's (its source pixels) made before
+	// its lowering, so `pixels-total` bounds a page and the units do not
+	// depend on one another. The window is a constant, never the thread
+	// count; a host with no raster job answers 0 and the loop below draws
+	// the window's pages itself, one after another, with the same bytes.
 	port.CellsDrop(out, 0)
 	var data *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
@@ -1126,6 +1169,11 @@ func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	var plain *port.Cells = port.NewCells()
 	var vidx *port.Cells = port.NewCells()
 	var pidx *port.Cells = port.NewCells()
+	var tapes *port.Cells = port.NewCells()
+	var spans *port.Cells = port.NewCells()
+	var outs *port.Cells = port.NewCells()
+	var ospans *port.Cells = port.NewCells()
+	var one *port.Cells = port.NewCells()
 	var pagePictures int32 = emitloop.EpPageBgKeys(geo, keys)
 	var page int32 = 0
 	var svg int32 = 0
@@ -1135,34 +1183,55 @@ func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	svg = svgimage.SiNeeded(rows)
 	var pidbase int32 = (port.CellsLen(rows) / pdfdl.PdImageStride()) - bgbase - pagePictures
 	for page < pages {
-		var tape *port.Cells = port.NewCells()
-		var shifted *port.Cells = port.NewCells()
-		var matrix *port.Cells = port.NewCells()
-		var pixels *port.Cells = port.NewCells()
-		var encoded *port.Cells = port.NewCells()
-		var left int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaLeft())
-		var top int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaTop())
-		var w int32 = efRasterDimension(emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxWidth()), dpi)
-		var h int32 = efRasterDimension(emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxHeight()), dpi)
-		emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, port.NewCells(), port.NewCells(), tape, paintindex, geo, tags)
-		svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, dpi, vidx, pidx)
-		port.CellsPush(matrix, 65536)
-		port.CellsPush(matrix, 0)
-		port.CellsPush(matrix, 0)
-		port.CellsPush(matrix, 65536)
-		port.CellsPush(matrix, left*16)
-		port.CellsPush(matrix, top*16)
-		displaylist.DlPutTransform(shifted, matrix)
-		emitloop.EpCopy(tape, shifted)
-		displaylist.DlPutUntransform(shifted)
-		if rasterdl.RdlRender(shifted, faces, data, rows, bgbase, dpi, w, h, 0, 0, pixels, limitBudget) < 0 {
-			panic("kin rasterisation failed for this page")
+		var stop int32 = page + EfRasterWindow()
+		if stop > pages {
+			stop = pages
 		}
-		if png.PnEncode(pixels, dpi, encoded, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) != 0 {
-			panic("PNG encoding failed for this page")
+		port.CellsDrop(tapes, 0)
+		port.CellsDrop(spans, 0)
+		port.CellsDrop(outs, 0)
+		port.CellsDrop(ospans, 0)
+		for page < stop {
+			var tape *port.Cells = port.NewCells()
+			var shifted *port.Cells = port.NewCells()
+			var matrix *port.Cells = port.NewCells()
+			var pageBudget *port.Cells = port.NewCells()
+			var left int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaLeft())
+			var top int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaTop())
+			var w int32 = efRasterDimension(emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxWidth()), dpi)
+			var h int32 = efRasterDimension(emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxHeight()), dpi)
+			limits.LkBudgetCopy(limitBudget, pageBudget)
+			emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, port.NewCells(), port.NewCells(), tape, paintindex, geo, tags)
+			svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, pageBudget, dpi, vidx, pidx)
+			port.CellsPush(matrix, 65536)
+			port.CellsPush(matrix, 0)
+			port.CellsPush(matrix, 0)
+			port.CellsPush(matrix, 65536)
+			port.CellsPush(matrix, left*16)
+			port.CellsPush(matrix, top*16)
+			displaylist.DlPutTransform(shifted, matrix)
+			emitloop.EpCopy(tape, shifted)
+			displaylist.DlPutUntransform(shifted)
+			port.CellsPush(spans, port.CellsLen(tapes))
+			port.CellsPush(spans, port.CellsLen(shifted))
+			port.CellsPush(spans, w)
+			port.CellsPush(spans, h)
+			port.CellsAppend(spans, pageBudget, 0, 3)
+			emitloop.EpCopy(shifted, tapes)
+			page += 1
 		}
-		emitloop.EpCopy(encoded, out)
-		page += 1
+		var n int32 = port.CellsLen(spans) / EfRasterStride()
+		if port.RasterEach(tapes, spans, faces, data, rows, bgbase, dpi, n, outs, ospans) == 0 {
+			var j int32 = 0
+			for j < n {
+				EfRasterJob(tapes, spans, faces, data, rows, bgbase, dpi, j, one)
+				port.CellsPush(ospans, port.CellsLen(outs))
+				port.CellsPush(ospans, port.CellsLen(one))
+				emitloop.EpCopy(one, outs)
+				j += 1
+			}
+		}
+		emitloop.EpCopy(outs, out)
 	}
 	return port.CellsLen(out)
 }
@@ -1196,8 +1265,11 @@ func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 		var top int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaTop())
 		var bw int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxWidth())
 		var bh int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxHeight())
+		var pageBudget *port.Cells = port.NewCells()
+		// D1714: a page's islands charge a budget of the page's own.
+		limits.LkBudgetCopy(limitBudget, pageBudget)
 		emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, port.NewCells(), port.NewCells(), tape, paintindex, geo, tags)
-		svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, settings.SkOf(settings.SkFilterDpi()), vidx, pidx)
+		svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, pageBudget, settings.SkOf(settings.SkFilterDpi()), vidx, pidx)
 		port.CellsPush(matrix, 65536)
 		port.CellsPush(matrix, 0)
 		port.CellsPush(matrix, 0)
@@ -1207,7 +1279,7 @@ func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 		displaylist.DlPutTransform(shifted, matrix)
 		emitloop.EpCopy(tape, shifted)
 		displaylist.DlPutUntransform(shifted)
-		if svgout.SoPage(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, textSetting, out, limitBudget, settings.SkOf(settings.SkFilterDpi())) < 0 {
+		if svgout.SoPage(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, textSetting, out, pageBudget, settings.SkOf(settings.SkFilterDpi())) < 0 {
 			panic("SVG output failed for this page")
 		}
 		page += 1

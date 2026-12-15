@@ -1084,6 +1084,45 @@ pub fn font_each(faces: &[&[u8]], keeps: &Cells, kspan: &Cells, uni: &Cells, fla
     1
 }
 
+/// `nome.emitfile`'s `ef-raster-job` (D1714), registered by the engine layer.
+/// Unset, `raster_each` answers 0 and kin rasterises the pages.
+pub type RasterJobFn = fn(&mut Cells, &mut Cells, &[&[u8]], &mut Cells, &mut Cells, i32, i32, i32, &mut Cells) -> i32;
+static RASTER_JOB: std::sync::OnceLock<RasterJobFn> = std::sync::OnceLock::new();
+
+pub fn set_raster_job(f: RasterJobFn) {
+    let _ = RASTER_JOB.set(f);
+}
+
+// @kin:link:form:raster-each: {:template "crate::port::raster_each({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+//
+// D1714's job form: pages 0 to n of a window, each one's `ef-raster-job` (its
+// rasterisation under a budget of its own and its PNG datastream) made as an
+// independent unit through the running executor (`par_for`), appended to
+// `outs` IN PAGE ORDER with each stream's (start, length) pushed to `ospans`.
+// The inputs are shared and only read (`shared_view`, D1480). Answers 1, or 0
+// when no raster job is registered.
+#[allow(clippy::too_many_arguments)]
+pub fn raster_each(tapes: &Cells, spans: &Cells, faces: &[&[u8]], data: &Cells, rows: &Cells, bgbase: i32,
+                   dpi: i32, n: i32, outs: &mut Cells, ospans: &mut Cells) -> i32 {
+    let Some(job) = RASTER_JOB.get().copied() else { return 0 };
+    let n = n.max(0) as usize;
+    let res: Vec<std::sync::Mutex<Vec<i32>>> = (0..n).map(|_| std::sync::Mutex::new(Vec::new())).collect();
+    par_for(n, &|i| {
+        let (mut ta, mut sp, mut da, mut ro) = (shared_view(tapes), shared_view(spans), shared_view(data), shared_view(rows));
+        let mut out = Cells::new();
+        job(&mut ta, &mut sp, faces, &mut da, &mut ro, bgbase, dpi, i as i32, &mut out);
+        *res[i].lock().unwrap_or_else(|p| p.into_inner()) = std::mem::take(&mut out.v);
+    });
+    for o in res {
+        let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
+        ospans.v.push(outs.v.len() as i32);
+        ospans.v.push(o.len() as i32);
+        arena_reserve(&mut outs.v, o.len());
+        outs.v.extend_from_slice(&o);
+    }
+    1
+}
+
 /// `nome.textpass`'s `tp-lift-job` (PP4, D1496), registered by the engine
 /// layer. Unset, `text_each` answers 0 and the walk breaks every paragraph.
 pub type TextJobFn = fn(&mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &[u8], &mut Cells, &mut Cells,

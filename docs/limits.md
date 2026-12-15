@@ -15,7 +15,7 @@ bytes for a document that stays within it. A breach is a named error.
 | `resource` | `NOME_LIMIT_RESOURCE` | 33,554,432 | bytes | Bytes in one resource / decompressed WOFF1 font |
 | `expansions` | `NOME_LIMIT_EXPANSIONS` | 100,000 | applications | Expansions applied per document |
 | `pixels` | `NOME_LIMIT_PIXELS` | 67,108,864 | pixels | One bitmap header or allocated raster plane |
-| `pixels-total` | `NOME_LIMIT_PIXELS_TOTAL` | 268,435,456 | pixels | Source bitmap pixels plus raster allocations per emission |
+| `pixels-total` | `NOME_LIMIT_PIXELS_TOTAL` | 268,435,456 | pixels | Source bitmap pixels plus one page's raster allocations (D1714) |
 | `fetches` | `NOME_LIMIT_FETCHES` | 1,024 | attempts | Completed external resolver outcomes per document; cached/deferred/data excluded |
 | `tree-depth` | `NOME_LIMIT_TREE_DEPTH` | 128 | levels | DOM links, parser open elements and SVG instancing |
 | `import-depth` | `NOME_LIMIT_IMPORT_DEPTH` | 32 | levels | Acyclic stylesheet import chain |
@@ -32,9 +32,19 @@ rounds and `ctx.resource` registries. Every completed external attempt counts,
 including Absent, Denied and Failed. Data URLs consume bytes and decoded pixels,
 with no external fetch charge.
 
-Each emission starts with the document's source-pixel total and counts its
-raster allocations, including nested filter planes. Repeating the same emission
-does not accumulate a previous emission's temporary allocations. Cache hits do
+`pixels-total` bounds ONE PAGE (D1714): each page of an emission starts from
+the document's source-pixel total and counts the raster allocations made for
+that page alone -- its filter, backdrop and SVG raster islands (PDF and SVG
+output), and for PNG output its rasterisation -- so the limit is the peak
+pixel memory and the raster work of one unit, and a long document or a video
+made of frames is not refused for its length. What a raster unit allocates is
+charged as it is made: a surface when a walk first needs it (the page, a
+group, a mask), a reused group or mask surface's cleared dirty box, a clip
+path's converted rows (a rectangle clip converts none, D1713), an island's
+filter planes. A document's whole raster work is then at most `pages` times
+the limit, and its time is `stage-ms`'s; with `--threads N` up to N pages are
+rasterised at once, so peak raster memory is up to N pages'. Repeating the same
+emission does not accumulate a previous emission's temporary allocations. Cache hits do
 not charge a source image again. Individual allocation guards apply even to
 standalone codec/surface entry points. Invalid dimensions are rejected by each
 codec before allocation.

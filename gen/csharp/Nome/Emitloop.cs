@@ -1139,6 +1139,7 @@ internal static class Emitloop {
         Port.Cells live = Port.NewCells();
         Port.Cells vidx = Port.NewCells();
         Port.Cells pidx = Port.NewCells();
+        Port.Cells pageBudget = Port.NewCells();
         int pcount = EpPageBgKeys(geo, pkeys);
         int pidbase = ((Port.CellsLen(imgrows) / Pdfdl.PdImageStride()) - bgbase) - pcount;
         int pg = 0;
@@ -1176,7 +1177,10 @@ internal static class Emitloop {
             int wi = 2 * (pg % EpWindowPages());
             Port.CellsDrop(tape, 0);
             Port.CellsAppend(tape, tapes, Port.CellsAt(tspans, wi), Port.CellsAt(tspans, wi + 1));
-            svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget, Settings.SkOf(Settings.SkFilterDpi()), vidx, pidx);
+            // D1714: a page's islands charge a budget of the page's own, a
+            // copy of the document's source pixels, as a PNG page's do.
+            Limits.LkBudgetCopy(limitBudget, pageBudget);
+            svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, pageBudget, Settings.SkOf(Settings.SkFilterDpi()), vidx, pidx);
             Svgimage.SiPictureRefs(tape, 0, Port.CellsLen(tape), bgbase, live);
             while (at < Port.CellsLen(tape)) {
                 int op = Displaylist.DlOp(tape, at);

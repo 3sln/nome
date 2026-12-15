@@ -1139,6 +1139,7 @@ final class Emitloop {
         Port.Cells live = Port.newCells();
         Port.Cells vidx = Port.newCells();
         Port.Cells pidx = Port.newCells();
+        Port.Cells pageBudget = Port.newCells();
         int pcount = epPageBgKeys(geo, pkeys);
         int pidbase = ((Port.cellsLen(imgrows) / Pdfdl.pdImageStride()) - bgbase) - pcount;
         int pg = 0;
@@ -1176,7 +1177,10 @@ final class Emitloop {
             int wi = 2 * (pg % epWindowPages());
             Port.cellsDrop(tape, 0);
             Port.cellsAppend(tape, tapes, Port.cellsAt(tspans, wi), Port.cellsAt(tspans, wi + 1));
-            svg = epLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget, Settings.skOf(Settings.skFilterDpi()), vidx, pidx);
+            // D1714: a page's islands charge a budget of the page's own, a
+            // copy of the document's source pixels, as a PNG page's do.
+            Limits.lkBudgetCopy(limitBudget, pageBudget);
+            svg = epLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, pageBudget, Settings.skOf(Settings.skFilterDpi()), vidx, pidx);
             Svgimage.siPictureRefs(tape, 0, Port.cellsLen(tape), bgbase, live);
             while (at < Port.cellsLen(tape)) {
                 int op = Displaylist.dlOp(tape, at);

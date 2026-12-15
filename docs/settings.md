@@ -110,7 +110,9 @@ at a lower dpi instead, nine tenths at a time and the same on every binding.
 Islands above 96 dpi (192 for SVG output's conic gradient) may use only the
 first half of `pixels-total`, so a document that fit the limits before this
 setting existed and used less than half of them still renders; one near the
-limit gets coarser islands, down to 24 dpi, before the limit applies.
+limit gets coarser islands, down to 24 dpi, before the limit applies. The
+budget is a page's (D1714): the islands of one page share it, and a later
+page starts again from the document's source pixels.
 `filter-dpi=96` reproduces the earlier PDF output.
 
 ## SVG page output

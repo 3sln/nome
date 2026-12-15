@@ -636,6 +636,36 @@ func FontEach(faces [][]byte, keeps, kspan, uni *Cells, flate int32, recs, rspan
 	return 1
 }
 
+// RasterJob is `nome.emitfile`'s `ef-raster-job`, set by the engine layer
+// (D1714). Nil leaves `RasterEach` answering 0, and kin rasterises the pages.
+var RasterJob func(tapes, spans *Cells, faces [][]byte, data, rows *Cells, bgbase, dpi, page int32, out *Cells) int32
+
+// @kin:link:form:raster-each: {:template "port.RasterEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :import "nome/port" :arity 10}
+//
+// RasterEach is D1714's job form: pages 0 to n of a window, each one's
+// `ef-raster-job` (its rasterisation under a budget of its own and its PNG
+// datastream) made as an independent unit through the running executor
+// (`ParallelFor`), appended to `outs` IN PAGE ORDER with each stream's
+// (start, length) pushed to `ospans`. Every input is shared and only read.
+// Answers 1, or 0 when no raster job is registered.
+func RasterEach(tapes, spans *Cells, faces [][]byte, data, rows *Cells, bgbase, dpi, n int32, outs, ospans *Cells) int32 {
+	if RasterJob == nil {
+		return 0
+	}
+	res := make([][]int32, n)
+	ParallelFor(int(n), func(i int) {
+		out := NewCells()
+		RasterJob(tapes, spans, faces, data, rows, bgbase, dpi, int32(i), out)
+		res[i] = out.V
+	})
+	for _, o := range res {
+		ospans.V = append(ospans.V, int32(len(outs.V)), int32(len(o)))
+		arenaRoom(len(outs.V), len(o))
+		outs.V = append(outs.V, o...)
+	}
+	return 1
+}
+
 // RowsJob is `nome.paintfill`'s `pf-rows-job`, set by the engine layer (PP3,
 // D1487). Nil leaves `RowsEach` answering 0, and kin runs the units itself.
 var RowsJob func(boxes, nodes *Cells, t []byte, rows, sizes, lens, dims *Cells, i int32, rec *Cells) int32

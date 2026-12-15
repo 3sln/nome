@@ -21,6 +21,8 @@ public sealed class Engine {
         Nome.Port.RowsJob = Nome.Paintfill.PfRowsJob;
         // PP5 (D1501): the layout-facts jobs' unit.
         Nome.Port.FactsJob = Nome.Layoutfill.LoFactsJob;
+        // D1714: the page-raster jobs' unit.
+        Nome.Port.RasterJob = Nome.Emitfile.EfRasterJob;
         // PP4 (D1496): the text pass's paragraph jobs' unit.
         Nome.Port.TextJob = Nome.Textpass.TpLiftJob;
         // B15: the port merges an engine's registry with the bundled one.

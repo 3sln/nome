@@ -1013,7 +1013,46 @@ final class Emitfile {
     public static int efRasterDimension(int lu, int dpi) {
         return (int) (((((long) lu) * ((long) dpi)) + ((long) 6143)) / ((long) 6144));
     }
+    public static int efRasterStride() {
+        return 7;
+    }
+    public static int efRasterWindow() {
+        return 16;
+    }
+    public static int efRasterJob(Port.Cells tapes, Port.Cells spans, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int page, Port.Cells out) {
+        // D1714: one page's rasterisation and PNG datastream, AN INDEPENDENT
+        // UNIT (`raster-each`): page `page` of the window's `spans` (tape
+        // start and length, width, height, then the three budget counters
+        // the page starts from), drawn under a budget of its own, encoded
+        // into `out`. It reads its inputs and writes nothing shared.
+        int at = page * efRasterStride();
+        Port.Cells tape = Port.newCells();
+        Port.Cells pixels = Port.newCells();
+        Port.Cells budget = Port.newCells();
+        Port.cellsAppend(tape, tapes, Port.cellsAt(spans, at), Port.cellsAt(spans, at + 1));
+        Port.cellsAppend(budget, spans, at + 4, 3);
+        Port.cellsDrop(out, 0);
+        if (Rasterdl.rdlRender(tape, faces, data, rows, bgbase, dpi, Port.cellsAt(spans, at + 2), Port.cellsAt(spans, at + 3), 0, 0, pixels, budget) < 0) {
+            throw new IllegalArgumentException("kin rasterisation failed for this page");
+        }
+        if (Png.pnEncode(pixels, dpi, out, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells()) != 0) {
+            throw new IllegalArgumentException("PNG encoding failed for this page");
+        }
+        return Port.cellsLen(out);
+    }
     public static int efRasterPages(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, int dpi, Port.Cells boxes, byte[] t, Port.Cells styles, Port.Cells tags, Port.Cells out, Port.Cells limitBudget) {
+        // D1714: PAGES ARE RASTERISED A WINDOW AT A TIME, each page AN
+        // INDEPENDENT UNIT through the host's executor (`raster-each`). The
+        // serial part -- each page's tape, its lowering (which appends picture
+        // rows) and its shift -- runs first for the window's pages in page
+        // order; then every page is drawn and encoded against the rows as
+        // they stand, which no later page's lowering changes for it, and the
+        // streams are appended in page order. EACH PAGE CHARGES A BUDGET OF
+        // ITS OWN, a copy of the document's (its source pixels) made before
+        // its lowering, so `pixels-total` bounds a page and the units do not
+        // depend on one another. The window is a constant, never the thread
+        // count; a host with no raster job answers 0 and the loop below draws
+        // the window's pages itself, one after another, with the same bytes.
         Port.cellsDrop(out, 0);
         Port.Cells data = Port.newCells();
         Port.Cells rows = Port.newCells();
@@ -1021,6 +1060,11 @@ final class Emitfile {
         Port.Cells plain = Port.newCells();
         Port.Cells vidx = Port.newCells();
         Port.Cells pidx = Port.newCells();
+        Port.Cells tapes = Port.newCells();
+        Port.Cells spans = Port.newCells();
+        Port.Cells outs = Port.newCells();
+        Port.Cells ospans = Port.newCells();
+        Port.Cells one = Port.newCells();
         int pagePictures = Emitloop.epPageBgKeys(geo, keys);
         int page = 0;
         int svg = 0;
@@ -1030,34 +1074,55 @@ final class Emitfile {
         svg = Svgimage.siNeeded(rows);
         int pidbase = (Port.cellsLen(rows) / Pdfdl.pdImageStride()) - bgbase - pagePictures;
         while (page < pages) {
-            Port.Cells tape = Port.newCells();
-            Port.Cells shifted = Port.newCells();
-            Port.Cells matrix = Port.newCells();
-            Port.Cells pixels = Port.newCells();
-            Port.Cells encoded = Port.newCells();
-            int left = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoAreaLeft());
-            int top = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoAreaTop());
-            int w = efRasterDimension(Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxWidth()), dpi);
-            int h = efRasterDimension(Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxHeight()), dpi);
-            Emitloop.epTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, Port.newCells(), Port.newCells(), tape, paintindex, geo, tags);
-            svg = Emitloop.epLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, dpi, vidx, pidx);
-            Port.cellsPush(matrix, 65536);
-            Port.cellsPush(matrix, 0);
-            Port.cellsPush(matrix, 0);
-            Port.cellsPush(matrix, 65536);
-            Port.cellsPush(matrix, left * 16);
-            Port.cellsPush(matrix, top * 16);
-            Displaylist.dlPutTransform(shifted, matrix);
-            Emitloop.epCopy(tape, shifted);
-            Displaylist.dlPutUntransform(shifted);
-            if (Rasterdl.rdlRender(shifted, faces, data, rows, bgbase, dpi, w, h, 0, 0, pixels, limitBudget) < 0) {
-                throw new IllegalArgumentException("kin rasterisation failed for this page");
+            int stop = page + efRasterWindow();
+            if (stop > pages) {
+                stop = pages;
             }
-            if (Png.pnEncode(pixels, dpi, encoded, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells()) != 0) {
-                throw new IllegalArgumentException("PNG encoding failed for this page");
+            Port.cellsDrop(tapes, 0);
+            Port.cellsDrop(spans, 0);
+            Port.cellsDrop(outs, 0);
+            Port.cellsDrop(ospans, 0);
+            while (page < stop) {
+                Port.Cells tape = Port.newCells();
+                Port.Cells shifted = Port.newCells();
+                Port.Cells matrix = Port.newCells();
+                Port.Cells pageBudget = Port.newCells();
+                int left = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoAreaLeft());
+                int top = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoAreaTop());
+                int w = efRasterDimension(Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxWidth()), dpi);
+                int h = efRasterDimension(Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxHeight()), dpi);
+                Limits.lkBudgetCopy(limitBudget, pageBudget);
+                Emitloop.epTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, Port.newCells(), Port.newCells(), tape, paintindex, geo, tags);
+                svg = Emitloop.epLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, pageBudget, dpi, vidx, pidx);
+                Port.cellsPush(matrix, 65536);
+                Port.cellsPush(matrix, 0);
+                Port.cellsPush(matrix, 0);
+                Port.cellsPush(matrix, 65536);
+                Port.cellsPush(matrix, left * 16);
+                Port.cellsPush(matrix, top * 16);
+                Displaylist.dlPutTransform(shifted, matrix);
+                Emitloop.epCopy(tape, shifted);
+                Displaylist.dlPutUntransform(shifted);
+                Port.cellsPush(spans, Port.cellsLen(tapes));
+                Port.cellsPush(spans, Port.cellsLen(shifted));
+                Port.cellsPush(spans, w);
+                Port.cellsPush(spans, h);
+                Port.cellsAppend(spans, pageBudget, 0, 3);
+                Emitloop.epCopy(shifted, tapes);
+                page += 1;
             }
-            Emitloop.epCopy(encoded, out);
-            page += 1;
+            int n = Port.cellsLen(spans) / efRasterStride();
+            if (Port.rasterEach(tapes, spans, faces, data, rows, bgbase, dpi, n, outs, ospans) == 0) {
+                int j = 0;
+                while (j < n) {
+                    efRasterJob(tapes, spans, faces, data, rows, bgbase, dpi, j, one);
+                    Port.cellsPush(ospans, Port.cellsLen(outs));
+                    Port.cellsPush(ospans, Port.cellsLen(one));
+                    Emitloop.epCopy(one, outs);
+                    j += 1;
+                }
+            }
+            Emitloop.epCopy(outs, out);
         }
         return Port.cellsLen(out);
     }
@@ -1090,8 +1155,11 @@ final class Emitfile {
             int top = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoAreaTop());
             int bw = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxWidth());
             int bh = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxHeight());
+            Port.Cells pageBudget = Port.newCells();
+            // D1714: a page's islands charge a budget of the page's own.
+            Limits.lkBudgetCopy(limitBudget, pageBudget);
             Emitloop.epTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, Port.newCells(), Port.newCells(), tape, paintindex, geo, tags);
-            svg = Emitloop.epLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget, Settings.skOf(Settings.skFilterDpi()), vidx, pidx);
+            svg = Emitloop.epLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, pageBudget, Settings.skOf(Settings.skFilterDpi()), vidx, pidx);
             Port.cellsPush(matrix, 65536);
             Port.cellsPush(matrix, 0);
             Port.cellsPush(matrix, 0);
@@ -1101,7 +1169,7 @@ final class Emitfile {
             Displaylist.dlPutTransform(shifted, matrix);
             Emitloop.epCopy(tape, shifted);
             Displaylist.dlPutUntransform(shifted);
-            if (Svgout.soPage(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, textSetting, out, limitBudget, Settings.skOf(Settings.skFilterDpi())) < 0) {
+            if (Svgout.soPage(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, textSetting, out, pageBudget, Settings.skOf(Settings.skFilterDpi())) < 0) {
                 throw new IllegalArgumentException("SVG output failed for this page");
             }
             page += 1;

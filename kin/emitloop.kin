@@ -48,6 +48,7 @@
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-fill cells-append
                                cells-set zlib-each tape-inputs tape-each font-each spill-put]]
+            [nome.limits :refer [lk-budget-copy]]
             [nome.tablepaint :refer [tp-paint-inputs]]
             [nome.paint :refer [pa-parent pa-makes-context pa-count pa-order pa-order-ranked pa-group-marks pa-steps pa-box-at pa-phase-at pa-outline pa-canvas-bg-color]]
             [nome.paintfill :refer [pf-paint-boxes pf-set-rules pf-canvas-fixed
@@ -1039,7 +1040,7 @@
         ^Cells pairs (new-cells)
         ^I32 gspan (pd-width-span)
         ^Cells pkeys (new-cells) ^Cells live (new-cells)
-        ^Cells vidx (new-cells) ^Cells pidx (new-cells)
+        ^Cells vidx (new-cells) ^Cells pidx (new-cells) ^Cells page-budget (new-cells)
         ^I32 pcount (ep-page-bg-keys geo pkeys)
         ^I32 pidbase (- (- (quot (cells-len imgrows) (pd-image-stride)) bgbase) pcount)
         ^:mut ^I32 pg 0]
@@ -1072,8 +1073,11 @@
         (let [^I32 wi (* 2 (rem pg (ep-window-pages)))]
           (cells-drop tape 0)
           (cells-append tape tapes (cells-at tspans wi) (cells-at tspans (+ wi 1))))
+        (comment "D1714: a page's islands charge a budget of the page's own, a")
+        (comment "copy of the document's source pixels, as a PNG page's do.")
+        (lk-budget-copy limit-budget page-budget)
         (set svg (ep-lower-page tape radii images geo prog pg pidbase bgbase faces
-                                svgprepared svg imgrows imgbytes limit-budget (sk-of (sk-filter-dpi)) vidx pidx))
+                                svgprepared svg imgrows imgbytes page-budget (sk-of (sk-filter-dpi)) vidx pidx))
         (si-picture-refs tape 0 (cells-len tape) bgbase live)
         (while (< at (cells-len tape))
           (do (let [^I32 op (dl-op tape at)]

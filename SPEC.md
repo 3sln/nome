@@ -4568,6 +4568,15 @@ mask surfaces and clears only the last dirty box before reusing one. The
 bytes are the full-plane walk's: every PNG page of the tracked test inputs
 and every PDF raster island of the four-host inventory are unchanged.
 
+**Pages are raster units (D1714).** PNG output rasterises its pages a window
+of 16 at a time (a constant, never the thread count): the serial loop builds,
+lowers and shifts each page's tape in page order, then every page of the
+window is drawn and encoded as an independent job through the executor (the
+`raster-each` port form; `ef-raster-job`), each under a `pixels-total` budget
+of its own, and the PNG streams are appended in page order. A host with no
+raster job, and the serial executor, draw the same pages one after another
+with the same bytes; any thread count gives the serial bytes.
+
 Native and Wasm configurations accept `output-format=png` and
 `raster-dpi`. PNG is an 8-bit sRGB RGBA image for each logical page,
 with the transparent page canvas and the authored margins. Its dimensions
@@ -4733,7 +4742,8 @@ fitted to planes times area plus a constant, since a pattern's every cell
 and a group's every surface is a plane of the island's size) would exceed
 `pixels`, the raster backend's
 16,777,216-pixel, 32,768-a-side surface, or what is left of `pixels-total`
-after the emission's earlier allocations is sampled at nine tenths of the
+after its PAGE's earlier allocations (D1714: each page charges a budget of its
+own) is sampled at nine tenths of the
 dpi, repeatedly. Above the resolution it had before (96 dpi of its space;
 192 for the conic mesh) an island may spend only the first half of
 `pixels-total`, so a document whose paint at the old resolution fits in half
@@ -6470,8 +6480,18 @@ Defaults, environment names, units and scopes are generated from kin in
 
 Bitmap PNG/WebP/GIF/JPEG/JP2 dimensions are admitted from headers before pixel
 allocation. `pixels` defaults to 67,108,864; `pixels-total` counts source images
-once per document and raster planes in a fresh emission budget, seeded from
-those source pixels. Vector SVG consumes pixels only when rasterized. `fetches`
+once per document and, since D1714, the raster allocations of ONE PAGE in a
+fresh page budget seeded from those source pixels: a page's raster islands
+(every output) and its rasterisation (PNG). What the limit protects is the
+peak pixel memory and the raster work of one unit, so a document is not
+refused for its length -- its whole raster work is at most `pages` times the
+limit, its time `stage-ms`'s, and with N executor threads its peak raster
+memory up to N pages'. A raster walk charges what it allocates or redoes: a
+surface the first time a walk frame needs it (the page, a group, a mask), a
+reused surface's cleared dirty box, a clip path's converted rows (a rectangle
+clip converts none), an island's filter planes. The D1710 chart frame charges
+1,334,196 pixels at 480p and 6,736,848 at 1080p (main: 57,798,720 and
+292,377,600, the latter past the default limit alone). Vector SVG consumes pixels only when rasterized. `fetches`
 is charged in `rr-charge` for completed resolver outcomes, including absence,
 denial and failure; cached outcomes, unresolved/deferred attempts and data URLs
 do not consume another external fetch. Native registries retain cached outcomes
@@ -6926,8 +6946,10 @@ tables -- are made `lo-fact-boxes` boxes at a time, each run an independent job
 (PP5, D1501, `facts-inputs`/`facts-each`), joined in box order; a box whose
 grid lines name a line has its rows made again by the join, in box order, with
 the document's grid names, since naming one interns it. With no executor
-configured the loop makes every box's rows itself. B21's later job (PP6) joins
-as it lands.
+configured the loop makes every box's rows itself. PNG output's pages are
+rasterised and encoded a window of 16 at a time, each page an independent job
+(D1714, `raster-each`) under a `pixels-total` budget of its own, the streams
+appended in page order. B21's later job (PP6) joins as it lands.
 
 ---
 

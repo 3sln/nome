@@ -48,6 +48,8 @@ fn install_hyphenation_hooks() {
     port::set_rows_job(crate::nome::paintfill::pf_rows_job);
     // PP5 (D1501): the layout-facts jobs' unit.
     port::set_facts_job(crate::nome::layoutfill::lo_facts_job);
+    // D1714: the page-raster jobs' unit.
+    port::set_raster_job(crate::nome::emitfile::ef_raster_job);
     // PP4 (D1496): the text pass's paragraph jobs' unit.
     port::set_text_job(crate::nome::textpass::tp_lift_job);
     #[cfg(not(feature = "slim"))]

@@ -40,6 +40,7 @@ import (
 	"nome/conform"
 	"nome/deflate"
 	"nome/dom"
+	"nome/emitfile"
 	"nome/emitloop"
 	"nome/expand"
 	"nome/extension"
@@ -697,6 +698,8 @@ func init() {
 	port.RowsJob = paintfill.PfRowsJob
 	// PP5 (D1501): the layout-facts jobs' unit.
 	port.FactsJob = layoutfill.LoFactsJob
+	// D1714: the page-raster jobs' unit.
+	port.RasterJob = emitfile.EfRasterJob
 	// PP4 (D1496): the text pass's paragraph jobs' unit.
 	port.TextJob = textpass.TpLiftJob
 	port.HyphenationMerge = func(first, then []byte) []byte {

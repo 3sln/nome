@@ -625,6 +625,38 @@ internal static class Port {
         return 1;
     }
 
+    /// `nome.emitfile`'s `ef-raster-job` (D1714), registered by the engine layer.
+    public delegate int RasterJobFn(Cells tapes, Cells spans, byte[][] faces, Cells data, Cells rows, int bgbase, int dpi, int page, Cells out_);
+
+    /// The registered raster job; null leaves RasterEach answering 0.
+    public static volatile RasterJobFn RasterJob;
+
+    // @kin:link:form:raster-each: {:template "Port.RasterEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    /// D1714's job form: pages 0 to n of a window, each one's `ef-raster-job`
+    /// (its rasterisation under a budget of its own and its PNG datastream)
+    /// made as an independent unit through the running executor (ParFor),
+    /// appended to `outs` IN PAGE ORDER with each stream's (start, length)
+    /// pushed to `ospans`. The inputs are shared and only read. Answers 1, or
+    /// 0 when no raster job is registered.
+    public static int RasterEach(Cells tapes, Cells spans, byte[][] faces, Cells data, Cells rows, int bgbase, int dpi,
+                                 int n, Cells outs, Cells ospans) {
+        var j = RasterJob;
+        if (j == null) return 0;
+        var res = new int[System.Math.Max(n, 0)][];
+        ParFor(res.Length, i => {
+            var out_ = new Cells();
+            j(tapes, spans, faces, data, rows, bgbase, dpi, i, out_);
+            res[i] = new int[out_.N];
+            System.Array.Copy(out_.V, res[i], out_.N);
+        });
+        foreach (var o in res) {
+            CellsPush(ospans, outs.N);
+            CellsPush(ospans, o.Length);
+            foreach (int b in o) CellsPush(outs, b);
+        }
+        return 1;
+    }
+
     /// Runs `n` independent units through ParFor and answers their results IN
     /// SUBMISSION ORDER: each unit writes its own slot, which is rule 3.
     public static System.Collections.Generic.IList<object> TaskRun(
