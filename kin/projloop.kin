@@ -64,7 +64,7 @@
             [nome.boxtree :refer [bx-count bx-at bf-el bx-rank bx-ranked]]
             [nome.pagefloat :refer [pf-style-stride]]
             [nome.layoutbreak :refer [lb-fill lb-blank-blocks lb-page-floats lb-caption-pages lb-float-offset]]
-            [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-raw-packed fg-raw-dense fg-inset-flow fg-insets
+            [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-raw-packed fg-raw-dense fg-raw-swap-in fg-raw-swap-out fg-inset-flow fg-insets
                                    fg-groups-init fg-nth-name fg-vgeo fg-past-frames fg-item-flags]]
             [nome.intrinsic :refer [in-fill-c in-fill-changed in-replace-changed in-fill-changed-x in-replace-changed-x]]
             [nome.footflow :refer [fl-init fl-widths fl-body-mask fl-run]]
@@ -1667,11 +1667,15 @@
 ;; D1625: the named-page flow's raw model is held packed (`fg-raw-packed`);
 ;; the intrinsic pass, which reads it whole, takes it whole for the call, in a
 ;; scratch arena freed when the call returns.
-(defn ^I32 pj-raw-intrinsic [^Cells boxes ^Cells kids ^Cells facts ^Cells praw
+(defn ^I32 pj-raw-intrinsic [^Cells boxes ^Cells kids ^Cells facts ^Cells praw ^:mut ^Cells model
                              ^:mut ^Cells intr ^Blob t ^Cells rows ^I32 root]
-  (let [^Cells dense (new-cells)]
-    (fg-raw-dense praw dense)
-    (return (in-fill-c boxes kids facts dense intr t rows root))))
+  (comment "D1725: over the live model with the raw cells swapped in")
+  (comment "(`fg-raw-swap-in`), not a dense copy, and swapped back.")
+  (let [^Cells log (new-cells) ^Cells extra (new-cells)]
+    (fg-raw-swap-in praw model log extra)
+    (let [^I32 r (in-fill-c boxes kids facts model intr t rows root)]
+      (fg-raw-swap-out model log extra)
+      (return r))))
 
 (defn ^I32 pj-lag-max [^:mut ^Cells lag ^I32 v]
   (if (== (cells-len lag) 0) (cells-push lag 0))
@@ -1992,7 +1996,7 @@
         (comment "(D967) -- capped, as every loop over passes is.")
         (if (== flow 1)
           (do (fg-raw intr track-intr)
-              (pj-raw-intrinsic boxes kids facts praw track-intr t rows broot)))
+              (pj-raw-intrinsic boxes kids facts praw model track-intr t rows broot)))
         (in-fill-c boxes kids facts model intr t rows broot)
         (comment "B9 (D1357): AN ORTHOGONAL FLOW ROOT'S INLINE SIZE first, which")
         (comment "reads its own intrinsic sizes and its parent's block size only.")
@@ -2303,7 +2307,7 @@
                 (if (and (>= broot 0) (or (== flow 1) (== rounds 1)))
                   (do (if (and (or (> tracks 0) (> tables 0)) (> xchanged 0))
                         (do (fg-raw intr track-intr)
-                            (pj-raw-intrinsic boxes kids facts praw track-intr t rows broot)))
+                            (pj-raw-intrinsic boxes kids facts praw model track-intr t rows broot)))
                       (in-fill-c boxes kids facts model intr t rows broot)))
                 (if (>= section-root 0)
                   (pj-segment-dirty section-starts section-owner changed-paragraphs section-dirty)))))))

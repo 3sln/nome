@@ -2118,10 +2118,15 @@ func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	return relaid
 }
 
-func pjRawIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, praw *port.Cells, intr *port.Cells, t []byte, rows *port.Cells, root int32) int32 {
-	var dense *port.Cells = port.NewCells()
-	flowpage.FgRawDense(praw, dense)
-	return intrinsic.InFillC(boxes, kids, facts, dense, intr, t, rows, root)
+func pjRawIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, praw *port.Cells, model *port.Cells, intr *port.Cells, t []byte, rows *port.Cells, root int32) int32 {
+	// D1725: over the live model with the raw cells swapped in
+	// (`fg-raw-swap-in`), not a dense copy, and swapped back.
+	var log *port.Cells = port.NewCells()
+	var extra *port.Cells = port.NewCells()
+	flowpage.FgRawSwapIn(praw, model, log, extra)
+	var r int32 = intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, root)
+	flowpage.FgRawSwapOut(model, log, extra)
+	return r
 }
 
 func pjLagMax(lag *port.Cells, v int32) int32 {
@@ -2511,7 +2516,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// (D967) -- capped, as every loop over passes is.
 		if flow == 1 {
 			flowpage.FgRaw(intr, trackIntr)
-			pjRawIntrinsic(boxes, kids, facts, praw, trackIntr, t, rows, broot)
+			pjRawIntrinsic(boxes, kids, facts, praw, model, trackIntr, t, rows, broot)
 		}
 		intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 		// B9 (D1357): AN ORTHOGONAL FLOW ROOT'S INLINE SIZE first, which
@@ -2793,7 +2798,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 				if (broot >= 0) && ((flow == 1) || (rounds == 1)) {
 					if ((tracks > 0) || (tables > 0)) && (xchanged > 0) {
 						flowpage.FgRaw(intr, trackIntr)
-						pjRawIntrinsic(boxes, kids, facts, praw, trackIntr, t, rows, broot)
+						pjRawIntrinsic(boxes, kids, facts, praw, model, trackIntr, t, rows, broot)
 					}
 					intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 				}

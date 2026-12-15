@@ -291,3 +291,91 @@ fn test_a_packed_raw_model_answers_every_cell_of_the_model() {
     crate::port::assert_eq(bad, 0, "whole again, cell for cell");
     crate::port::assert_that((crate::port::cells_len(packed) * 2) < crate::port::cells_len(model), "under half the cells");
 }
+pub(crate) fn fpt_copy(mut to: &mut crate::port::Cells, from: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(to, 0);
+    crate::port::cells_append(to, from, 0, crate::port::cells_len(from));
+    return crate::port::cells_len(to);
+}
+pub(crate) fn fpt_differ(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    // Cells where two arenas differ, a length mismatch counting one.
+    let mut i: i32 = 0;
+    let mut bad: i32 = 0;
+    if crate::port::cells_len(a) != crate::port::cells_len(b) {
+        bad = 1;
+    }
+    while (i < crate::port::cells_len(a)) && (i < crate::port::cells_len(b)) {
+        if crate::port::cells_at(a, i) != crate::port::cells_at(b, i) {
+            bad += 1;
+        }
+        i += 1;
+    }
+    return bad;
+}
+#[test]
+fn test_the_raw_model_swapped_into_the_live_one_is_its_dense_copy() {
+    // D1725: between `fg-raw-swap-in` and `fg-raw-swap-out` the live
+    // model is `fg-raw-dense` of the raw one cell for cell -- longer
+    // or shorter than it, packed or dense -- and after them it is the
+    // live model again; the log holds only the cells that differed.
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let packed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dense: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let live: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let keep: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let log: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let extra: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let s: i32 = bm_stride();
+    let mut b: i32 = 0;
+    let mut k: i32 = 0;
+    while b < 12 {
+        let mut f: i32 = 0;
+        while f < s {
+            crate::port::cells_push(raw, ((b - ((b / 3) * 3)) * 1000) + f);
+            f += 1;
+        }
+        b += 1;
+    }
+    // A tail of seven cells after the rows.
+    b = 0;
+    while b < 7 {
+        crate::port::cells_push(raw, 0 - b);
+        b += 1;
+    }
+    fg_raw_packed(raw, 12, packed);
+    fg_raw_dense(packed, dense);
+    // Three live models: rows written by layout and a longer tail,
+    // a tail cut short, and the very same cells.
+    while k < 3 {
+        fpt_copy(live, raw);
+        if k == 0 {
+            crate::port::cells_set(live, 5, 77);
+            crate::port::cells_set(live, s + 9, 88);
+            crate::port::cells_push(live, 41);
+            crate::port::cells_push(live, 42);
+        }
+        if k == 1 {
+            crate::port::cells_set(live, (4 * s) + 2, 99);
+            crate::port::cells_drop(live, (12 * s) + 3);
+        }
+        fpt_copy(keep, live);
+        let changed: i32 = fg_raw_swap_in(packed, live, log, extra);
+        crate::port::assert_eq(fpt_differ(live, dense), 0, "the live model is the dense copy");
+        if k == 0 {
+            crate::port::assert_eq(changed, 2, "two cells differed");
+        }
+        if k == 1 {
+            crate::port::assert_eq(changed, 1, "one cell differed and the tail was short");
+        }
+        if k == 2 {
+            crate::port::assert_eq(changed, 0, "no cell differed");
+        }
+        fg_raw_swap_out(live, log, extra);
+        crate::port::assert_eq(fpt_differ(live, keep), 0, "and swapped back it is the live one");
+        k += 1;
+    }
+    // A dense raw model swaps in the same.
+    fpt_copy(live, raw);
+    crate::port::cells_set(live, 3, 5);
+    fg_raw_swap_in(raw, live, log, extra);
+    crate::port::assert_eq(fpt_differ(live, raw), 0, "a dense raw model too");
+}

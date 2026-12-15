@@ -1993,10 +1993,15 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
     }
     return relaid;
 }
-pub(crate) fn pj_raw_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, praw: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, root: i32) -> i32 {
-    let dense: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    fg_raw_dense(praw, dense);
-    return in_fill_c(boxes, kids, facts, dense, intr, t, rows, root);
+pub(crate) fn pj_raw_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, praw: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, root: i32) -> i32 {
+    // D1725: over the live model with the raw cells swapped in
+    // (`fg-raw-swap-in`), not a dense copy, and swapped back.
+    let log: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let extra: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fg_raw_swap_in(praw, model, log, extra);
+    let r: i32 = in_fill_c(boxes, kids, facts, model, intr, t, rows, root);
+    fg_raw_swap_out(model, log, extra);
+    return r;
 }
 pub(crate) fn pj_lag_max(mut lag: &mut crate::port::Cells, v: i32) -> i32 {
     if crate::port::cells_len(lag) == 0 {
@@ -2368,7 +2373,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // (D967) -- capped, as every loop over passes is.
         if flow == 1 {
             fg_raw(intr, track_intr);
-            pj_raw_intrinsic(boxes, kids, facts, praw, track_intr, t, rows, broot);
+            pj_raw_intrinsic(boxes, kids, facts, praw, model, track_intr, t, rows, broot);
         }
         in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
         // B9 (D1357): AN ORTHOGONAL FLOW ROOT'S INLINE SIZE first, which
@@ -2650,7 +2655,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                 if (broot >= 0) && ((flow == 1) || (rounds == 1)) {
                     if ((tracks > 0) || (tables > 0)) && (xchanged > 0) {
                         fg_raw(intr, track_intr);
-                        pj_raw_intrinsic(boxes, kids, facts, praw, track_intr, t, rows, broot);
+                        pj_raw_intrinsic(boxes, kids, facts, praw, model, track_intr, t, rows, broot);
                     }
                     in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
                 }

@@ -909,6 +909,57 @@
         (return -1)))
   (return (* b (bm-stride))))
 
+;; D1725 (BG2b-4b/ST42): THE RAW MODEL WITHOUT ITS WHOLE COPY. The intrinsic
+;; pass over the named-page flow's raw model (`pj-raw-intrinsic`) took it
+;; whole for the call (`fg-raw-dense`): `bm-stride` cells a box, 145 MB of the
+;; 517 MB live at the projection's prelude peak on the 500-page financial
+;; table -- the run's highest point. The pass reads the model and writes
+;; nothing in it, so the LIVE model stands in for the copy: `fg-raw-swap-in`
+;; sets every cell where the two differ to the raw one, keeping (address,
+;; live value) in `log` (its first cell the live length), gives the live
+;; model the raw one's length (the raw cells past it appended, the live ones
+;; past the raw length moved to `extra`), and `fg-raw-swap-out` puts it all
+;; back. Between them the live model is the dense copy cell for cell, so the
+;; pass answers what it answered; what is held is the difference, which on
+;; the financial table is a few cells a box, not 69.
+(defn ^:pub ^I32 fg-raw-swap-in [^Cells raw ^:mut ^Cells model ^:mut ^Cells log ^:mut ^Cells extra]
+  (cells-drop log 0)
+  (cells-drop extra 0)
+  (let [^I32 mlen (cells-len model) ^I32 rlen (fg-raw-len raw) ^I32 s (bm-stride)
+        ^:mut ^I32 n (quot rlen s) ^:mut ^I32 b 0 ^:mut ^I32 i 0]
+    (cells-push log mlen)
+    (if (== (fg-packed raw) 1) (set n (cells-at raw 1)))
+    (while (< b n)
+      (let [^I32 rb (fg-raw-base raw b) ^I32 at (* b s) ^:mut ^I32 f 0]
+        (while (and (< f s) (< (+ at f) mlen))
+          (let [^I32 a (+ at f) ^I32 rv (cells-at raw (+ rb f)) ^I32 lv (cells-at model (+ at f))]
+            (if (!= rv lv)
+              (do (cells-push log a) (cells-push log lv) (cells-set model a rv)))
+            (set f (+ f 1))))
+        (set b (+ b 1))))
+    (set i (* n s))
+    (while (< i rlen)
+      (let [^I32 rv (fg-raw-cell raw i)]
+        (if (< i mlen)
+          (let [^I32 lv (cells-at model i)]
+            (if (!= rv lv)
+              (do (cells-push log i) (cells-push log lv) (cells-set model i rv))))
+          (cells-push model rv))
+        (set i (+ i 1))))
+    (if (> mlen rlen)
+      (do (cells-append extra model rlen (- mlen rlen))
+          (cells-drop model rlen)))
+    (return (quot (- (cells-len log) 1) 2))))
+
+(defn ^:pub ^I32 fg-raw-swap-out [^:mut ^Cells model ^Cells log ^Cells extra]
+  (let [^I32 mlen (cells-at log 0) ^:mut ^I32 k (- (cells-len log) 2)]
+    (if (> (cells-len model) mlen) (cells-drop model mlen))
+    (cells-append model extra 0 (cells-len extra))
+    (while (>= k 1)
+      (do (cells-set model (cells-at log k) (cells-at log (+ k 1)))
+          (set k (- k 2))))
+    (return (cells-len model))))
+
 (defn ^I32 fg-at-row [^Cells raw ^I32 rb ^I32 rn ^I32 b ^I32 field]
   (comment "`fg-at raw rn b field` with box b's row at `rb` (`fg-raw-base`).")
   (if (or (< b 0) (>= b rn)) (return 0))

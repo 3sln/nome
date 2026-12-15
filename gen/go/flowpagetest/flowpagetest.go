@@ -296,3 +296,95 @@ func TestAPackedRawModelAnswersEveryCellOfTheModel(t *testing.T) {
 	port.AssertEq(t, bad, 0, "whole again, cell for cell")
 	port.AssertThat(t, (port.CellsLen(packed)*2) < port.CellsLen(model), "under half the cells")
 }
+
+func fptCopy(to *port.Cells, from *port.Cells) int32 {
+	port.CellsDrop(to, 0)
+	port.CellsAppend(to, from, 0, port.CellsLen(from))
+	return port.CellsLen(to)
+}
+
+func fptDiffer(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	// Cells where two arenas differ, a length mismatch counting one.
+	var i int32 = 0
+	var bad int32 = 0
+	if int32(len(aV)) != int32(len(bV)) {
+		bad = 1
+	}
+	for (i < int32(len(aV))) && (i < int32(len(bV))) {
+		if aV[i] != bV[i] {
+			bad += 1
+		}
+		i += 1
+	}
+	return bad
+}
+
+func TestTheRawModelSwappedIntoTheLiveOneIsItsDenseCopy(t *testing.T) {
+	// D1725: between `fg-raw-swap-in` and `fg-raw-swap-out` the live
+	// model is `fg-raw-dense` of the raw one cell for cell -- longer
+	// or shorter than it, packed or dense -- and after them it is the
+	// live model again; the log holds only the cells that differed.
+	var raw *port.Cells = port.NewCells()
+	var packed *port.Cells = port.NewCells()
+	var dense *port.Cells = port.NewCells()
+	var live *port.Cells = port.NewCells()
+	var keep *port.Cells = port.NewCells()
+	var log *port.Cells = port.NewCells()
+	var extra *port.Cells = port.NewCells()
+	var s int32 = blocklayout.BmStride()
+	var b int32 = 0
+	var k int32 = 0
+	for b < 12 {
+		var f int32 = 0
+		for f < s {
+			port.CellsPush(raw, ((b-((b/3)*3))*1000)+f)
+			f += 1
+		}
+		b += 1
+	}
+	// A tail of seven cells after the rows.
+	b = 0
+	for b < 7 {
+		port.CellsPush(raw, 0-b)
+		b += 1
+	}
+	flowpage.FgRawPacked(raw, 12, packed)
+	flowpage.FgRawDense(packed, dense)
+	// Three live models: rows written by layout and a longer tail,
+	// a tail cut short, and the very same cells.
+	for k < 3 {
+		fptCopy(live, raw)
+		if k == 0 {
+			port.CellsSet(live, 5, 77)
+			port.CellsSet(live, s+9, 88)
+			port.CellsPush(live, 41)
+			port.CellsPush(live, 42)
+		}
+		if k == 1 {
+			port.CellsSet(live, (4*s)+2, 99)
+			port.CellsDrop(live, (12*s)+3)
+		}
+		fptCopy(keep, live)
+		var changed int32 = flowpage.FgRawSwapIn(packed, live, log, extra)
+		port.AssertEq(t, fptDiffer(live, dense), 0, "the live model is the dense copy")
+		if k == 0 {
+			port.AssertEq(t, changed, 2, "two cells differed")
+		}
+		if k == 1 {
+			port.AssertEq(t, changed, 1, "one cell differed and the tail was short")
+		}
+		if k == 2 {
+			port.AssertEq(t, changed, 0, "no cell differed")
+		}
+		flowpage.FgRawSwapOut(live, log, extra)
+		port.AssertEq(t, fptDiffer(live, keep), 0, "and swapped back it is the live one")
+		k += 1
+	}
+	// A dense raw model swaps in the same.
+	fptCopy(live, raw)
+	port.CellsSet(live, 3, 5)
+	flowpage.FgRawSwapIn(raw, live, log, extra)
+	port.AssertEq(t, fptDiffer(live, raw), 0, "a dense raw model too")
+}

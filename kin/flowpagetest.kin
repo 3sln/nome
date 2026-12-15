@@ -1,10 +1,10 @@
 (ns nome.flowpagetest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
-            [nome.port :refer [cells-push cells-at cells-set cells-len]]
+            [nome.port :refer [cells-push cells-at cells-set cells-len cells-drop cells-append]]
             [nome.flowpage :refer [fg-cell fg-frame fg-raw fg-rewidth fg-apply-insets fg-page-side
                                    fg-raw-packed fg-raw-dense fg-raw-cell fg-raw-count fg-raw-flags
-                                   fg-raw-len fg-packed]]
+                                   fg-raw-len fg-packed fg-raw-swap-in fg-raw-swap-out]]
             [nome.footpayload :refer [fpd-frame-stride]]
             [nome.blocklayout :refer [bm-push bm-set-edge-pct bm-set-pct bm-set-border-box bm-set-bound-pct bm-set-block-bound-pct
                                       bm-used-inline bm-margin-inline-start bm-margin-inline-end bm-edge-pct bm-block-size bm-max-inline-size bm-min-block bm-border-box bm-resolve-blocks bm-at bm-edges-block-start bm-edges-inline-start bm-inline-size bl-content-inline
@@ -18,7 +18,7 @@
             [nome.round :refer [rd-para-flts rd-lw-inline rd-lw-width rd-lw-stride]]
             [nome.layoutplans :refer [mp-address mp-flags]]
             [nome.modelmeta :refer [mm-create-at]]
-            [kin.lang :refer [defn return let set while if do comment + - * < != quot]]))
+            [kin.lang :refer [defn return let set while if do comment + - * < != == and quot]]))
 
 (deftest test-page-geometry-cache-distinguishes-name-first-and-parity
   (let [^Cells cache (new-cells) ^Cells frames (new-cells) ^:mut ^I32 i 0]
@@ -203,3 +203,61 @@
     (assert-eq (cells-len back) (cells-len model) "whole again, as long")
     (assert-eq bad 0 "whole again, cell for cell")
     (assert-that (< (* (cells-len packed) 2) (cells-len model)) "under half the cells")))
+
+(defn ^I32 fpt-copy [^:mut ^Cells to ^Cells from]
+  (cells-drop to 0)
+  (cells-append to from 0 (cells-len from))
+  (return (cells-len to)))
+
+(defn ^I32 fpt-differ [^Cells a ^Cells b]
+  (comment "Cells where two arenas differ, a length mismatch counting one.")
+  (let [^:mut ^I32 i 0 ^:mut ^I32 bad 0]
+    (if (!= (cells-len a) (cells-len b)) (set bad 1))
+    (while (and (< i (cells-len a)) (< i (cells-len b)))
+      (do (if (!= (cells-at a i) (cells-at b i)) (set bad (+ bad 1)))
+          (set i (+ i 1))))
+    (return bad)))
+
+(deftest test-the-raw-model-swapped-into-the-live-one-is-its-dense-copy
+  (comment "D1725: between `fg-raw-swap-in` and `fg-raw-swap-out` the live")
+  (comment "model is `fg-raw-dense` of the raw one cell for cell -- longer")
+  (comment "or shorter than it, packed or dense -- and after them it is the")
+  (comment "live model again; the log holds only the cells that differed.")
+  (let [^Cells raw (new-cells) ^Cells packed (new-cells) ^Cells dense (new-cells)
+        ^Cells live (new-cells) ^Cells keep (new-cells) ^Cells log (new-cells) ^Cells extra (new-cells)
+        ^I32 s (bm-stride) ^:mut ^I32 b 0 ^:mut ^I32 k 0]
+    (while (< b 12)
+      (let [^:mut ^I32 f 0]
+        (while (< f s)
+          (do (cells-push raw (+ (* (- b (* (quot b 3) 3)) 1000) f))
+              (set f (+ f 1))))
+        (set b (+ b 1))))
+    (comment "A tail of seven cells after the rows.")
+    (set b 0)
+    (while (< b 7) (do (cells-push raw (- 0 b)) (set b (+ b 1))))
+    (fg-raw-packed raw 12 packed)
+    (fg-raw-dense packed dense)
+    (comment "Three live models: rows written by layout and a longer tail,")
+    (comment "a tail cut short, and the very same cells.")
+    (while (< k 3)
+      (do (fpt-copy live raw)
+          (if (== k 0)
+            (do (cells-set live 5 77) (cells-set live (+ s 9) 88)
+                (cells-push live 41) (cells-push live 42)))
+          (if (== k 1)
+            (do (cells-set live (+ (* 4 s) 2) 99)
+                (cells-drop live (+ (* 12 s) 3))))
+          (fpt-copy keep live)
+          (let [^I32 changed (fg-raw-swap-in packed live log extra)]
+            (assert-eq (fpt-differ live dense) 0 "the live model is the dense copy")
+            (if (== k 0) (assert-eq changed 2 "two cells differed"))
+            (if (== k 1) (assert-eq changed 1 "one cell differed and the tail was short"))
+            (if (== k 2) (assert-eq changed 0 "no cell differed")))
+          (fg-raw-swap-out live log extra)
+          (assert-eq (fpt-differ live keep) 0 "and swapped back it is the live one")
+          (set k (+ k 1))))
+    (comment "A dense raw model swaps in the same.")
+    (fpt-copy live raw)
+    (cells-set live 3 5)
+    (fg-raw-swap-in raw live log extra)
+    (assert-eq (fpt-differ live raw) 0 "a dense raw model too")))

@@ -1171,6 +1171,74 @@ func fgRawBase(raw *port.Cells, b int32) int32 {
 	return b * blocklayout.BmStride()
 }
 
+func FgRawSwapIn(raw *port.Cells, model *port.Cells, log *port.Cells, extra *port.Cells) int32 {
+	rawV := raw.V
+	port.CellsDrop(log, 0)
+	port.CellsDrop(extra, 0)
+	var mlen int32 = port.CellsLen(model)
+	var rlen int32 = FgRawLen(raw)
+	var s int32 = blocklayout.BmStride()
+	var n int32 = rlen / s
+	var b int32 = 0
+	var i int32 = 0
+	port.CellsPush(log, mlen)
+	if FgPacked(raw) == 1 {
+		n = rawV[1]
+	}
+	for b < n {
+		var rb int32 = fgRawBase(raw, b)
+		var at int32 = b * s
+		var f int32 = 0
+		for (f < s) && ((at + f) < mlen) {
+			var a int32 = at + f
+			var rv int32 = rawV[rb+f]
+			var lv int32 = port.CellsAt(model, at+f)
+			if rv != lv {
+				port.CellsPush(log, a)
+				port.CellsPush(log, lv)
+				port.CellsSet(model, a, rv)
+			}
+			f += 1
+		}
+		b += 1
+	}
+	i = n * s
+	for i < rlen {
+		var rv int32 = FgRawCell(raw, i)
+		if i < mlen {
+			var lv int32 = port.CellsAt(model, i)
+			if rv != lv {
+				port.CellsPush(log, i)
+				port.CellsPush(log, lv)
+				port.CellsSet(model, i, rv)
+			}
+		} else {
+			port.CellsPush(model, rv)
+		}
+		i += 1
+	}
+	if mlen > rlen {
+		port.CellsAppend(extra, model, rlen, mlen-rlen)
+		port.CellsDrop(model, rlen)
+	}
+	return (port.CellsLen(log) - 1) / 2
+}
+
+func FgRawSwapOut(model *port.Cells, log *port.Cells, extra *port.Cells) int32 {
+	logV := log.V
+	var mlen int32 = logV[0]
+	var k int32 = int32(len(logV)) - 2
+	if port.CellsLen(model) > mlen {
+		port.CellsDrop(model, mlen)
+	}
+	port.CellsAppend(model, extra, 0, port.CellsLen(extra))
+	for k >= 1 {
+		port.CellsSet(model, logV[k], logV[k+1])
+		k -= 2
+	}
+	return port.CellsLen(model)
+}
+
 func fgAtRow(raw *port.Cells, rb int32, rn int32, b int32, field int32) int32 {
 	rawV := raw.V
 	// `fg-at raw rn b field` with box b's row at `rb` (`fg-raw-base`).

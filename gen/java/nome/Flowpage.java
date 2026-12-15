@@ -1060,6 +1060,70 @@ final class Flowpage {
         }
         return b * Blocklayout.bmStride();
     }
+    public static int fgRawSwapIn(Port.Cells raw, Port.Cells model, Port.Cells log, Port.Cells extra) {
+        Port.cellsDrop(log, 0);
+        Port.cellsDrop(extra, 0);
+        int mlen = Port.cellsLen(model);
+        int rlen = fgRawLen(raw);
+        int s = Blocklayout.bmStride();
+        int n = rlen / s;
+        int b = 0;
+        int i = 0;
+        Port.cellsPush(log, mlen);
+        if (fgPacked(raw) == 1) {
+            n = Port.cellsAt(raw, 1);
+        }
+        while (b < n) {
+            int rb = fgRawBase(raw, b);
+            int at = b * s;
+            int f = 0;
+            while ((f < s) && ((at + f) < mlen)) {
+                int a = at + f;
+                int rv = Port.cellsAt(raw, rb + f);
+                int lv = Port.cellsAt(model, at + f);
+                if (rv != lv) {
+                    Port.cellsPush(log, a);
+                    Port.cellsPush(log, lv);
+                    Port.cellsSet(model, a, rv);
+                }
+                f += 1;
+            }
+            b += 1;
+        }
+        i = n * s;
+        while (i < rlen) {
+            int rv = fgRawCell(raw, i);
+            if (i < mlen) {
+                int lv = Port.cellsAt(model, i);
+                if (rv != lv) {
+                    Port.cellsPush(log, i);
+                    Port.cellsPush(log, lv);
+                    Port.cellsSet(model, i, rv);
+                }
+            } else {
+                Port.cellsPush(model, rv);
+            }
+            i += 1;
+        }
+        if (mlen > rlen) {
+            Port.cellsAppend(extra, model, rlen, mlen - rlen);
+            Port.cellsDrop(model, rlen);
+        }
+        return (Port.cellsLen(log) - 1) / 2;
+    }
+    public static int fgRawSwapOut(Port.Cells model, Port.Cells log, Port.Cells extra) {
+        int mlen = Port.cellsAt(log, 0);
+        int k = Port.cellsLen(log) - 2;
+        if (Port.cellsLen(model) > mlen) {
+            Port.cellsDrop(model, mlen);
+        }
+        Port.cellsAppend(model, extra, 0, Port.cellsLen(extra));
+        while (k >= 1) {
+            Port.cellsSet(model, Port.cellsAt(log, k), Port.cellsAt(log, k + 1));
+            k -= 2;
+        }
+        return Port.cellsLen(model);
+    }
     public static int fgAtRow(Port.Cells raw, int rb, int rn, int b, int field) {
         // `fg-at raw rn b field` with box b's row at `rb` (`fg-raw-base`).
         if ((b < 0) || (b >= rn)) {

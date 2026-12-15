@@ -1060,6 +1060,70 @@ internal static class Flowpage {
         }
         return b * Blocklayout.BmStride();
     }
+    public static int FgRawSwapIn(Port.Cells raw, Port.Cells model, Port.Cells log, Port.Cells extra) {
+        Port.CellsDrop(log, 0);
+        Port.CellsDrop(extra, 0);
+        int mlen = Port.CellsLen(model);
+        int rlen = FgRawLen(raw);
+        int s = Blocklayout.BmStride();
+        int n = rlen / s;
+        int b = 0;
+        int i = 0;
+        Port.CellsPush(log, mlen);
+        if (FgPacked(raw) == 1) {
+            n = Port.CellsAt(raw, 1);
+        }
+        while (b < n) {
+            int rb = FgRawBase(raw, b);
+            int at = b * s;
+            int f = 0;
+            while ((f < s) && ((at + f) < mlen)) {
+                int a = at + f;
+                int rv = Port.CellsAt(raw, rb + f);
+                int lv = Port.CellsAt(model, at + f);
+                if (rv != lv) {
+                    Port.CellsPush(log, a);
+                    Port.CellsPush(log, lv);
+                    Port.CellsSet(model, a, rv);
+                }
+                f += 1;
+            }
+            b += 1;
+        }
+        i = n * s;
+        while (i < rlen) {
+            int rv = FgRawCell(raw, i);
+            if (i < mlen) {
+                int lv = Port.CellsAt(model, i);
+                if (rv != lv) {
+                    Port.CellsPush(log, i);
+                    Port.CellsPush(log, lv);
+                    Port.CellsSet(model, i, rv);
+                }
+            } else {
+                Port.CellsPush(model, rv);
+            }
+            i += 1;
+        }
+        if (mlen > rlen) {
+            Port.CellsAppend(extra, model, rlen, mlen - rlen);
+            Port.CellsDrop(model, rlen);
+        }
+        return (Port.CellsLen(log) - 1) / 2;
+    }
+    public static int FgRawSwapOut(Port.Cells model, Port.Cells log, Port.Cells extra) {
+        int mlen = Port.CellsAt(log, 0);
+        int k = Port.CellsLen(log) - 2;
+        if (Port.CellsLen(model) > mlen) {
+            Port.CellsDrop(model, mlen);
+        }
+        Port.CellsAppend(model, extra, 0, Port.CellsLen(extra));
+        while (k >= 1) {
+            Port.CellsSet(model, Port.CellsAt(log, k), Port.CellsAt(log, k + 1));
+            k -= 2;
+        }
+        return Port.CellsLen(model);
+    }
     internal static int FgAtRow(Port.Cells raw, int rb, int rn, int b, int field) {
         // `fg-at raw rn b field` with box b's row at `rb` (`fg-raw-base`).
         if ((b < 0) || (b >= rn)) {

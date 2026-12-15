@@ -1086,6 +1086,70 @@ pub(crate) fn fg_raw_base(raw: &mut crate::port::Cells, b: i32) -> i32 {
     }
     return b * bm_stride();
 }
+pub fn fg_raw_swap_in(raw: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut log: &mut crate::port::Cells, mut extra: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(log, 0);
+    crate::port::cells_drop(extra, 0);
+    let mlen: i32 = crate::port::cells_len(model);
+    let rlen: i32 = fg_raw_len(raw);
+    let s: i32 = bm_stride();
+    let mut n: i32 = rlen / s;
+    let mut b: i32 = 0;
+    let mut i: i32 = 0;
+    crate::port::cells_push(log, mlen);
+    if fg_packed(raw) == 1 {
+        n = crate::port::cells_at(raw, 1);
+    }
+    while b < n {
+        let rb: i32 = fg_raw_base(raw, b);
+        let at: i32 = b * s;
+        let mut f: i32 = 0;
+        while (f < s) && ((at + f) < mlen) {
+            let a: i32 = at + f;
+            let rv: i32 = crate::port::cells_at(raw, rb + f);
+            let lv: i32 = crate::port::cells_at(model, at + f);
+            if rv != lv {
+                crate::port::cells_push(log, a);
+                crate::port::cells_push(log, lv);
+                crate::port::cells_set(model, a, rv);
+            }
+            f += 1;
+        }
+        b += 1;
+    }
+    i = n * s;
+    while i < rlen {
+        let rv: i32 = fg_raw_cell(raw, i);
+        if i < mlen {
+            let lv: i32 = crate::port::cells_at(model, i);
+            if rv != lv {
+                crate::port::cells_push(log, i);
+                crate::port::cells_push(log, lv);
+                crate::port::cells_set(model, i, rv);
+            }
+        } else {
+            crate::port::cells_push(model, rv);
+        }
+        i += 1;
+    }
+    if mlen > rlen {
+        crate::port::cells_append(extra, model, rlen, mlen - rlen);
+        crate::port::cells_drop(model, rlen);
+    }
+    return (crate::port::cells_len(log) - 1) / 2;
+}
+pub fn fg_raw_swap_out(mut model: &mut crate::port::Cells, log: &mut crate::port::Cells, extra: &mut crate::port::Cells) -> i32 {
+    let mlen: i32 = crate::port::cells_at(log, 0);
+    let mut k: i32 = crate::port::cells_len(log) - 2;
+    if crate::port::cells_len(model) > mlen {
+        crate::port::cells_drop(model, mlen);
+    }
+    crate::port::cells_append(model, extra, 0, crate::port::cells_len(extra));
+    while k >= 1 {
+        crate::port::cells_set(model, crate::port::cells_at(log, k), crate::port::cells_at(log, k + 1));
+        k -= 2;
+    }
+    return crate::port::cells_len(model);
+}
 pub(crate) fn fg_at_row(raw: &mut crate::port::Cells, rb: i32, rn: i32, b: i32, field: i32) -> i32 {
     // `fg-at raw rn b field` with box b's row at `rb` (`fg-raw-base`).
     if (b < 0) || (b >= rn) {

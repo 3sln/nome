@@ -283,4 +283,92 @@ public static class Flowpagetest {
         Port.AssertEq(bad, 0, "whole again, cell for cell");
         Port.AssertThat((Port.CellsLen(packed) * 2) < Port.CellsLen(model), "under half the cells");
     }
+    internal static int FptCopy(Port.Cells to, Port.Cells from) {
+        Port.CellsDrop(to, 0);
+        Port.CellsAppend(to, from, 0, Port.CellsLen(from));
+        return Port.CellsLen(to);
+    }
+    internal static int FptDiffer(Port.Cells a, Port.Cells b) {
+        // Cells where two arenas differ, a length mismatch counting one.
+        int i = 0;
+        int bad = 0;
+        if (Port.CellsLen(a) != Port.CellsLen(b)) {
+            bad = 1;
+        }
+        while ((i < Port.CellsLen(a)) && (i < Port.CellsLen(b))) {
+            if (Port.CellsAt(a, i) != Port.CellsAt(b, i)) {
+                bad += 1;
+            }
+            i += 1;
+        }
+        return bad;
+    }
+    [Xunit.Fact]
+    public static void TestTheRawModelSwappedIntoTheLiveOneIsItsDenseCopy() {
+        // D1725: between `fg-raw-swap-in` and `fg-raw-swap-out` the live
+        // model is `fg-raw-dense` of the raw one cell for cell -- longer
+        // or shorter than it, packed or dense -- and after them it is the
+        // live model again; the log holds only the cells that differed.
+        Port.Cells raw = Port.NewCells();
+        Port.Cells packed = Port.NewCells();
+        Port.Cells dense = Port.NewCells();
+        Port.Cells live = Port.NewCells();
+        Port.Cells keep = Port.NewCells();
+        Port.Cells log = Port.NewCells();
+        Port.Cells extra = Port.NewCells();
+        int s = Blocklayout.BmStride();
+        int b = 0;
+        int k = 0;
+        while (b < 12) {
+            int f = 0;
+            while (f < s) {
+                Port.CellsPush(raw, ((b - ((b / 3) * 3)) * 1000) + f);
+                f += 1;
+            }
+            b += 1;
+        }
+        // A tail of seven cells after the rows.
+        b = 0;
+        while (b < 7) {
+            Port.CellsPush(raw, 0 - b);
+            b += 1;
+        }
+        Flowpage.FgRawPacked(raw, 12, packed);
+        Flowpage.FgRawDense(packed, dense);
+        // Three live models: rows written by layout and a longer tail,
+        // a tail cut short, and the very same cells.
+        while (k < 3) {
+            FptCopy(live, raw);
+            if (k == 0) {
+                Port.CellsSet(live, 5, 77);
+                Port.CellsSet(live, s + 9, 88);
+                Port.CellsPush(live, 41);
+                Port.CellsPush(live, 42);
+            }
+            if (k == 1) {
+                Port.CellsSet(live, (4 * s) + 2, 99);
+                Port.CellsDrop(live, (12 * s) + 3);
+            }
+            FptCopy(keep, live);
+            int changed = Flowpage.FgRawSwapIn(packed, live, log, extra);
+            Port.AssertEq(FptDiffer(live, dense), 0, "the live model is the dense copy");
+            if (k == 0) {
+                Port.AssertEq(changed, 2, "two cells differed");
+            }
+            if (k == 1) {
+                Port.AssertEq(changed, 1, "one cell differed and the tail was short");
+            }
+            if (k == 2) {
+                Port.AssertEq(changed, 0, "no cell differed");
+            }
+            Flowpage.FgRawSwapOut(live, log, extra);
+            Port.AssertEq(FptDiffer(live, keep), 0, "and swapped back it is the live one");
+            k += 1;
+        }
+        // A dense raw model swaps in the same.
+        FptCopy(live, raw);
+        Port.CellsSet(live, 3, 5);
+        Flowpage.FgRawSwapIn(raw, live, log, extra);
+        Port.AssertEq(FptDiffer(live, raw), 0, "a dense raw model too");
+    }
 }

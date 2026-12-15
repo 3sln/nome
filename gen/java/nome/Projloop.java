@@ -1946,10 +1946,15 @@ final class Projloop {
         }
         return relaid;
     }
-    public static int pjRawIntrinsic(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells praw, Port.Cells intr, byte[] t, Port.Cells rows, int root) {
-        Port.Cells dense = Port.newCells();
-        Flowpage.fgRawDense(praw, dense);
-        return Intrinsic.inFillC(boxes, kids, facts, dense, intr, t, rows, root);
+    public static int pjRawIntrinsic(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells praw, Port.Cells model, Port.Cells intr, byte[] t, Port.Cells rows, int root) {
+        // D1725: over the live model with the raw cells swapped in
+        // (`fg-raw-swap-in`), not a dense copy, and swapped back.
+        Port.Cells log = Port.newCells();
+        Port.Cells extra = Port.newCells();
+        Flowpage.fgRawSwapIn(praw, model, log, extra);
+        int r = Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, root);
+        Flowpage.fgRawSwapOut(model, log, extra);
+        return r;
     }
     public static int pjLagMax(Port.Cells lag, int v) {
         if (Port.cellsLen(lag) == 0) {
@@ -2321,7 +2326,7 @@ final class Projloop {
             // (D967) -- capped, as every loop over passes is.
             if (flow == 1) {
                 Flowpage.fgRaw(intr, trackIntr);
-                pjRawIntrinsic(boxes, kids, facts, praw, trackIntr, t, rows, broot);
+                pjRawIntrinsic(boxes, kids, facts, praw, model, trackIntr, t, rows, broot);
             }
             Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
             // B9 (D1357): AN ORTHOGONAL FLOW ROOT'S INLINE SIZE first, which
@@ -2603,7 +2608,7 @@ final class Projloop {
                     if ((broot >= 0) && ((flow == 1) || (rounds == 1))) {
                         if (((tracks > 0) || (tables > 0)) && (xchanged > 0)) {
                             Flowpage.fgRaw(intr, trackIntr);
-                            pjRawIntrinsic(boxes, kids, facts, praw, trackIntr, t, rows, broot);
+                            pjRawIntrinsic(boxes, kids, facts, praw, model, trackIntr, t, rows, broot);
                         }
                         Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
                     }
