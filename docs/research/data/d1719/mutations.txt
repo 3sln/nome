@@ -1,0 +1,13 @@
+D1719/D1720 mutants (mutate.py N; each baked into a snapshot and run as a remote `bb engine`, one GitHub run each):
+m0 red (4 rows: the avoided-root rows) -- bl-avoid-truncates never says yes
+m1 survived -- equivalent: bl-trunc-end's own-end-edge guard. A root with its own padding laid out again against the room still passes it by the padding (D1708's `bl-bfc-end-truncated` truncates the margin only), so its avoid refuses the break and it moves whole as before; the guard only saves that second layout (f15's row stays green either way)
+m2 red (2 rows: the avoided wrapper, the sibling before the root) -- children not truncated in turn
+m3 red (2 rows: the flex column item, the grid item) -- bl-end-at-top's whole-room clause off; survived the first run, before those rows existed (a block at the page's top is always `bl-top-box`, an item laid out by its flex or grid container is not)
+m4 red (1 row: below an ancestor's padding) -- bl-end-at-top's `bl-top-box` clause off (its first run failed in the runner's apt step, run again)
+m5 red (5 rows: the rtl frames) -- an rtl parent's offset not mirrored (first form left `ppw` unused, which Go refuses; replaced)
+m6 red (1 row: inside the ancestor's border) -- the containing block's block-start border not taken off
+m7 red (2 rows: the vertical pages) -- the frame's extents not swapped on a vertical page
+m8 red (5 rows: a positioned ancestor between) -- a containing block between not taken
+m9 red (2 rows: the horizontal frame on a vertical-rl page) -- the far-side flip of the block-axis bit off
+m10 red (5 rows: the rtl frames) -- the parent's extent read logically (the frame root's own fragment is in the page's mode: its inline size was the frame's 20px width, the box drawn at -10px)
+The rows at main (engine.go of this change over main 4aaa5b99f, run 49615207925): 21 of the 24 then written RED (the D1615 ltr control and the two avoid controls green); the flex and grid item rows, added after, were not run there -- main's driver keeps their 25px (f34, f35), so 23 of 26 RED. Plus engine.go's D1547 control re-derived (c1547: main's continuation was lifted to its 10px start border, Chrome's and this change's red border sits right below the 5px rest).

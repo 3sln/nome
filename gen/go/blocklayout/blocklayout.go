@@ -2144,8 +2144,15 @@ func blBlockSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 			}
 		}
 	}
+	// D1720: A CONTINUATION'S CONTENT SHORTER THAN THE START EDGE IT
+	// DOES NOT REPEAT is negative here (`raw` holds no such edge), and
+	// no minimum lifts it: a `padding-top: 10px` parent resumed with
+	// only its child's 5px end edge was 10px, the block after it 5px
+	// low (local headless Chrome 5px).
 	if inside < lo {
-		inside = lo
+		if (lo > 0) || (inside >= 0) {
+			inside = lo
+		}
 	}
 	return lu.LuAdd(lu.LuAdd(inside, top), bottomEdge)
 }
@@ -3447,6 +3454,87 @@ func blAvoidFirst(brk *port.Cells, kid int32, room int32, ksize int32, kind int3
 	return 1
 }
 
+func blTruncEnd(frags *port.Cells, links *port.Cells, boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, f int32) int32 {
+	// D1719 (B25 leftovers (77)): how tall fragment `f` is with the
+	// block-end margins that would adjoin a break after it truncated
+	// (css-break-3 5.2): a block container with an `auto` height, no
+	// minimum, no lines and no block-end edge of its own ends where
+	// its children's border boxes, so truncated, do; any other box
+	// at its size.
+	var size int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
+	var b int32 = fragment.FrAt(frags, f, fragment.FfBox())
+	var count int32 = fragment.FrAt(frags, f, fragment.FfCount())
+	var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+	if count == 0 {
+		return size
+	}
+	if (inner != display.ItFlow()) && (inner != display.ItFlowRoot()) {
+		return size
+	}
+	if adjoin.AfAt(facts, b, adjoin.AfHeightAuto()) != 1 {
+		return size
+	}
+	if adjoin.AfAt(facts, b, adjoin.AfMinHeightZero()) != 1 {
+		return size
+	}
+	if BlLineCount(lines, b) > 0 {
+		return size
+	}
+	if BmAt(model, b, BmEdgesBlockEnd()) != 0 {
+		return size
+	}
+	var end int32 = 0
+	var k int32 = 0
+	for k < count {
+		var c int32 = fragment.FrChild(frags, links, f, k)
+		var cend int32 = fragment.FrChildBlock(frags, links, f, k) + blTruncEnd(frags, links, boxes, lines, facts, model, c)
+		if cend > end {
+			end = cend
+		}
+		k += 1
+	}
+	if end < size {
+		return end
+	}
+	return size
+}
+
+func blAvoidTruncates(frags *port.Cells, links *port.Cells, boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, kid int32, kidfrag int32, left int32, kind int32) int32 {
+	// D1719 (B25 leftovers (77)): whether a `break-inside: avoid` block
+	// measured taller than `left` fits it once the margins ending it
+	// are truncated at the break after it -- a `flow-root` whose last
+	// child's margin passes the room (D1708's `bl-bfc-end-truncated`
+	// truncates it in the root's own walk, which only a room starts).
+	// Measured unbroken it was 70px against a 50px room and moved
+	// whole (local headless Chrome keeps it, the margin truncated). It
+	// is laid out again against the room; one that breaks there all
+	// the same is refused by its avoid and moves whole as before.
+	if kind != breaks.BkTypePage() {
+		if kind != breaks.BkTypeColumn() {
+			return 0
+		}
+	}
+	if left == lu.LuNone() {
+		return 0
+	}
+	if left <= 0 {
+		return 0
+	}
+	if BlBreakAt(brk, kid, BlInside()) <= -1173001 {
+		return 0
+	}
+	if breaks.BkAvoids(BlBreakAt(brk, kid, BlInside()), kind) == 0 {
+		return 0
+	}
+	if fragment.FrAt(frags, kidfrag, fragment.FfBlockSize()) <= left {
+		return 0
+	}
+	if blTruncEnd(frags, links, boxes, lines, facts, model, kidfrag) > left {
+		return 0
+	}
+	return 1
+}
+
 func blAgainOk(brk *port.Cells, kid int32, room int32, left int32, kind int32, floats int32) int32 {
 	// Whether to lay this child out again against the room that is
 	// left: where `bl-inside-ok` allows a break inside it, or where it
@@ -4620,6 +4708,33 @@ func blEndFrag(frags *port.Cells, links *port.Cells, results *port.Cells, kidbuf
 	var frag int32 = blFragment(model, facts, frags, box, isize, size, mode, span, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
 	return frag
+}
+
+func blEndAtTop(tokens *port.Cells, boxes *port.Cells, box int32, room int32) int32 {
+	// D1719 (B25 leftovers (77)): whether a box whose finish
+	// `bl-end-refused` refused starts at a fragmentainer's top -- its
+	// room the whole page's, or below only its ancestors' start edges
+	// (`bl-top-box`) -- so that moving it gains nothing: it ends after
+	// its last child, the margin there truncated (css-break-3 5.2), and
+	// its block-end edge goes on alone, as a continuation's does. B1
+	// sliced it whole instead, the rest of its last child's margin
+	// carried onto the next page above the edge (a `flow-root` 190px
+	// child's 30px margin and 5px padding: 25px there, local headless
+	// Chrome 5px). One below other content is its parent's to move.
+	var pageroom int32 = BlPageRoom(tokens, boxes)
+	if pageroom == lu.LuNone() {
+		return 0
+	}
+	if room == lu.LuNone() {
+		return 0
+	}
+	if room >= pageroom {
+		return 1
+	}
+	if blTopBox(tokens, boxes) == box {
+		return 1
+	}
+	return 0
 }
 
 func blEndRefused(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, tokens *port.Cells, box int32, room int32, kidroom int32, walking int32, cut int32, stopped int32, pending int32, kind int32, lastborder int32, lastbottom int32, top int32) int32 {
@@ -17659,7 +17774,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 						var left0 int32 = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart)
 						var left int32 = blInsideLeft(upto, k, ksize, left0, BlEdgeEnd(model, brk, box, fragment.FrComplete()))
 						var wattop int32 = blWalkAtTop(room, prev, BlPageRoom(tokens, boxes), tokens, boxes, box)
-						if (blAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) || (blAvoidRelaxed(brk, kid, kidroom, left, kind, BlPageRoom(tokens, boxes), blShortColumn(tokens, boxes), wattop) == 1) {
+						if ((blAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) || (blAvoidRelaxed(brk, kid, kidroom, left, kind, BlPageRoom(tokens, boxes), blShortColumn(tokens, boxes), wattop) == 1)) || (blAvoidTruncates(frags, links, boxes, lines, facts, model, brk, kid, kidfrag, left, kind) == 1) {
 							var tmark int32 = port.CellsLen(tokens)
 							port.CellsDrop(frags, fmark)
 							port.CellsDrop(results, rmark)
@@ -18007,7 +18122,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 			}
 			if retreat < 0 {
 				if (endk >= 0) && (BmAt(model, box, BmMinBlock()) <= 0) {
-					if BlResumed(tokens, box) == 1 {
+					if (BlResumed(tokens, box) == 1) || (blEndAtTop(tokens, boxes, box, room) == 1) {
 						strut.StReset(struts, oend)
 						lastbottom = lastborder
 						stopped = blEndToken(boxes, lines, box) + 1

@@ -8095,25 +8095,76 @@ pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells
                 // or its left (`vertical-lr`), the page's inline one. An
                 // `rtl` frame, a containing block between the frame and the
                 // page, and a vertical page stay as they were.
-                if ((cb < 0) && (fr >= 0)) && (turned == 0) {
+                // D1719 (B25 leftovers (19)'s rest): AND AN `rtl` FRAME,
+                // A CONTAINING BLOCK BETWEEN THE FRAME AND THE PAGE, AND A
+                // HORIZONTAL FRAME ON A VERTICAL PAGE. Each read the frame's
+                // offsets on the page's axes (an `rtl` `vertical-rl` frame's
+                // box was drawn nowhere; local headless Chrome 10,70). The
+                // box is placed in the frame from its line-left side (an
+                // `rtl` parent's start-relative offset mirrored in its
+                // size), carried to the containing block's padding box (the
+                // page's, or a positioned box's in the page's flow), and
+                // turned: the frame's block axis is the page's inline one,
+                // read from the far side where the frame's block-start is
+                // the page's inline-end; its inline axis the page's block
+                // one, where the box's margin box ENDS (`rd-fx-dir` bit 2,
+                // D1430's) when it runs against the page's block axis.
+                if ((fr >= 0) && (turned == 0)) && ((cb < 0) || ((top >= 0) && (rd_ortho_root(model, parents, cb) < 0))) {
                     let vfm: i32 = bm_ortho_mode(model, fr);
-                    if ((wm_vertical(mode) == 0) && (wm_vertical(vfm) != 0)) && (af_at(facts, parent, af_dir()) == wm_ltr()) {
+                    if wm_vertical(vfm) != wm_vertical(mode) {
                         let frf: i32 = rd_first_ix(frags, fix, fr);
                         if frf >= 0 {
-                            let fib: i32 = rd_static_in(boxes, frags, links, model, lines, heights, fp, r#box, 0) + rd_carry_ix(frags, links, pix, fp, frf, 0);
+                            let pdir: i32 = af_at(facts, parent, af_dir());
+                            let psi: i32 = rd_static_in(boxes, frags, links, model, lines, heights, fp, r#box, 0);
+                            let pci: i32 = rd_carry_ix(frags, links, pix, fp, frf, 0);
+                            let ppm: i32 = fr_at(frags, fp, ff_mode());
+                            let mut ppw: i32 = gm_width(fr_at(frags, fp, ff_inline_size()), fr_at(frags, fp, ff_block_size()), ppm);
                             let fbb: i32 = rd_static_edge_sole(boxes, frags, links, model, lines, heights, fp, r#box, sole) + rd_carry_ix(frags, links, pix, fp, frf, 1);
-                            let fx: i32 = rd_carry_ix(frags, links, pix, frf, -1, 0);
-                            let fy: i32 = rd_carry_ix(frags, links, pix, frf, -1, 1);
-                            let fw: i32 = gm_width(fr_at(frags, frf, ff_inline_size()), fr_at(frags, frf, ff_block_size()), fr_at(frags, frf, ff_mode()));
-                            let pw: i32 = rd_frame_inline_ix(frags, links, pix, frf, -1);
-                            hb = fy + fib;
+                            let fmode: i32 = fr_at(frags, frf, ff_mode());
+                            let fwide: i32 = gm_width(fr_at(frags, frf, ff_inline_size()), fr_at(frags, frf, ff_block_size()), fmode);
+                            let fhigh: i32 = gm_height(fr_at(frags, frf, ff_inline_size()), fr_at(frags, frf, ff_block_size()), fmode);
+                            let mut lline: i32 = pci + psi;
+                            let mut fpi: i32 = rd_carry_ix(frags, links, pix, frf, top, 0);
+                            let mut fpb: i32 = rd_carry_ix(frags, links, pix, frf, top, 1);
+                            let mut cbi: i32 = rd_frame_inline_ix(frags, links, pix, frf, top);
+                            let mut fpis: i32 = fwide;
+                            let mut fpbs: i32 = fhigh;
+                            let mut ebit: i32 = 0;
+                            // The parent's extent along the frame's inline axis,
+                            // physical: the frame root's own fragment is the page's.
+                            if wm_vertical(vfm) != 0 {
+                                ppw = gm_height(fr_at(frags, fp, ff_inline_size()), fr_at(frags, fp, ff_block_size()), ppm);
+                            }
+                            if pdir != wm_ltr() {
+                                lline = (pci + ppw) - psi;
+                                ebit = 2;
+                            }
+                            if wm_vertical(mode) != 0 {
+                                fpis = fhigh;
+                                fpbs = fwide;
+                            }
+                            if top >= 0 {
+                                if af_at(facts, cb, af_dir()) == wm_ltr() {
+                                    fpi -= bm_at(model, cb, bm_border_inline_start());
+                                } else {
+                                    fpi -= bm_at(model, cb, bm_border_inline_end());
+                                }
+                                fpb -= bm_at(model, cb, bm_border_block_start());
+                                cbi = (cbi - bm_at(model, cb, bm_border_inline_start())) - bm_at(model, cb, bm_border_inline_end());
+                            }
                             turned = 1;
-                            if wm_physical(lg_block_start(), vfm, wm_ltr()) == wm_physical(lg_inline_start(), mode, wm_ltr()) {
-                                hi = fx + fbb;
-                                hd = wm_ltr();
+                            if wm_physical(lg_inline_start(), vfm, wm_ltr()) == wm_physical(lg_block_start(), mode, wm_ltr()) {
+                                hb = fpb + lline;
                             } else {
-                                hi = (pw - (fx + fw)) + fbb;
-                                hd = wm_rtl();
+                                hb = (fpb + fpbs) - lline;
+                                ebit = 2 - ebit;
+                            }
+                            if wm_physical(lg_block_start(), vfm, wm_ltr()) == wm_physical(lg_inline_start(), mode, wm_ltr()) {
+                                hi = fpi + fbb;
+                                hd = wm_ltr() + ebit;
+                            } else {
+                                hi = (cbi - (fpi + fpis)) + fbb;
+                                hd = wm_rtl() + ebit;
                             }
                         }
                     }

@@ -1919,8 +1919,15 @@ pub(crate) fn bl_block_size(boxes: &mut crate::port::Cells, kids: &mut crate::po
             }
         }
     }
+    // D1720: A CONTINUATION'S CONTENT SHORTER THAN THE START EDGE IT
+    // DOES NOT REPEAT is negative here (`raw` holds no such edge), and
+    // no minimum lifts it: a `padding-top: 10px` parent resumed with
+    // only its child's 5px end edge was 10px, the block after it 5px
+    // low (local headless Chrome 5px).
     if inside < lo {
-        inside = lo;
+        if (lo > 0) || (inside >= 0) {
+            inside = lo;
+        }
     }
     return lu_add(lu_add(inside, top), bottom_edge);
 }
@@ -3124,6 +3131,85 @@ pub(crate) fn bl_avoid_first(brk: &mut crate::port::Cells, kid: i32, room: i32, 
     }
     return 1;
 }
+pub(crate) fn bl_trunc_end(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, f: i32) -> i32 {
+    // D1719 (B25 leftovers (77)): how tall fragment `f` is with the
+    // block-end margins that would adjoin a break after it truncated
+    // (css-break-3 5.2): a block container with an `auto` height, no
+    // minimum, no lines and no block-end edge of its own ends where
+    // its children's border boxes, so truncated, do; any other box
+    // at its size.
+    let size: i32 = fr_at(frags, f, ff_block_size());
+    let b: i32 = fr_at(frags, f, ff_box());
+    let count: i32 = fr_at(frags, f, ff_count());
+    let inner: i32 = bx_at(boxes, b, bf_inner());
+    if count == 0 {
+        return size;
+    }
+    if (inner != it_flow()) && (inner != it_flow_root()) {
+        return size;
+    }
+    if af_at(facts, b, af_height_auto()) != 1 {
+        return size;
+    }
+    if af_at(facts, b, af_min_height_zero()) != 1 {
+        return size;
+    }
+    if bl_line_count(lines, b) > 0 {
+        return size;
+    }
+    if bm_at(model, b, bm_edges_block_end()) != 0 {
+        return size;
+    }
+    let mut end: i32 = 0;
+    let mut k: i32 = 0;
+    while k < count {
+        let c: i32 = fr_child(frags, links, f, k);
+        let cend: i32 = fr_child_block(frags, links, f, k) + bl_trunc_end(frags, links, boxes, lines, facts, model, c);
+        if cend > end {
+            end = cend;
+        }
+        k += 1;
+    }
+    if end < size {
+        return end;
+    }
+    return size;
+}
+pub(crate) fn bl_avoid_truncates(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, kid: i32, kidfrag: i32, left: i32, kind: i32) -> i32 {
+    // D1719 (B25 leftovers (77)): whether a `break-inside: avoid` block
+    // measured taller than `left` fits it once the margins ending it
+    // are truncated at the break after it -- a `flow-root` whose last
+    // child's margin passes the room (D1708's `bl-bfc-end-truncated`
+    // truncates it in the root's own walk, which only a room starts).
+    // Measured unbroken it was 70px against a 50px room and moved
+    // whole (local headless Chrome keeps it, the margin truncated). It
+    // is laid out again against the room; one that breaks there all
+    // the same is refused by its avoid and moves whole as before.
+    if kind != bk_type_page() {
+        if kind != bk_type_column() {
+            return 0;
+        }
+    }
+    if left == lu_none() {
+        return 0;
+    }
+    if left <= 0 {
+        return 0;
+    }
+    if bl_break_at(brk, kid, bl_inside()) <= -1173001 {
+        return 0;
+    }
+    if bk_avoids(bl_break_at(brk, kid, bl_inside()), kind) == 0 {
+        return 0;
+    }
+    if fr_at(frags, kidfrag, ff_block_size()) <= left {
+        return 0;
+    }
+    if bl_trunc_end(frags, links, boxes, lines, facts, model, kidfrag) > left {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn bl_again_ok(brk: &mut crate::port::Cells, kid: i32, room: i32, left: i32, kind: i32, floats: i32) -> i32 {
     // Whether to lay this child out again against the room that is
     // left: where `bl-inside-ok` allows a break inside it, or where it
@@ -4237,6 +4323,32 @@ pub(crate) fn bl_end_frag(mut frags: &mut crate::port::Cells, mut links: &mut cr
     let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, size, mode, span, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
     return frag;
+}
+pub(crate) fn bl_end_at_top(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, r#box: i32, room: i32) -> i32 {
+    // D1719 (B25 leftovers (77)): whether a box whose finish
+    // `bl-end-refused` refused starts at a fragmentainer's top -- its
+    // room the whole page's, or below only its ancestors' start edges
+    // (`bl-top-box`) -- so that moving it gains nothing: it ends after
+    // its last child, the margin there truncated (css-break-3 5.2), and
+    // its block-end edge goes on alone, as a continuation's does. B1
+    // sliced it whole instead, the rest of its last child's margin
+    // carried onto the next page above the edge (a `flow-root` 190px
+    // child's 30px margin and 5px padding: 25px there, local headless
+    // Chrome 5px). One below other content is its parent's to move.
+    let pageroom: i32 = bl_page_room(tokens, boxes);
+    if pageroom == lu_none() {
+        return 0;
+    }
+    if room == lu_none() {
+        return 0;
+    }
+    if room >= pageroom {
+        return 1;
+    }
+    if bl_top_box(tokens, boxes) == r#box {
+        return 1;
+    }
+    return 0;
 }
 pub(crate) fn bl_end_refused(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, kidroom: i32, walking: i32, cut: i32, stopped: i32, pending: i32, kind: i32, lastborder: i32, lastbottom: i32, top: i32) -> i32 {
     // Whether a walk that took every child finished where its block-end
@@ -16824,7 +16936,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                         let left0: i32 = bl_room_left(struts, inner, kidroom, content, escaping, cleared, kstart);
                         let left: i32 = bl_inside_left(upto, k, ksize, left0, bl_edge_end(model, brk, r#box, fr_complete()));
                         let wattop: i32 = bl_walk_at_top(room, prev, bl_page_room(tokens, boxes), tokens, boxes, r#box);
-                        if (bl_again_ok(brk, kid, kidroom, left, kind, floatsonly) == 1) || (bl_avoid_relaxed(brk, kid, kidroom, left, kind, bl_page_room(tokens, boxes), bl_short_column(tokens, boxes), wattop) == 1) {
+                        if ((bl_again_ok(brk, kid, kidroom, left, kind, floatsonly) == 1) || (bl_avoid_relaxed(brk, kid, kidroom, left, kind, bl_page_room(tokens, boxes), bl_short_column(tokens, boxes), wattop) == 1)) || (bl_avoid_truncates(frags, links, boxes, lines, facts, model, brk, kid, kidfrag, left, kind) == 1) {
                             let tmark: i32 = crate::port::cells_len(tokens);
                             crate::port::cells_drop(frags, fmark);
                             crate::port::cells_drop(results, rmark);
@@ -17172,7 +17284,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
             }
             if retreat < 0 {
                 if (endk >= 0) && (bm_at(model, r#box, bm_min_block()) <= 0) {
-                    if bl_resumed(tokens, r#box) == 1 {
+                    if (bl_resumed(tokens, r#box) == 1) || (bl_end_at_top(tokens, boxes, r#box, room) == 1) {
                         st_reset(struts, oend);
                         lastbottom = lastborder;
                         stopped = bl_end_token(boxes, lines, r#box) + 1;

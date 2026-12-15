@@ -4483,7 +4483,10 @@ func main() {
         check("D1547 and a great-grandchild",vis(hz,`.o{background:yellow}.i{background:blue}.j{background:green;margin:0 20px}.k{background:red;margin:0 20px}`,`<div class=o style="border-bottom:10px solid black"><div style="height:50px"></div><div class=i><div class=j><div class=k><div style="height:60px"></div><div style="height:90px"></div></div></div></div></div>`,false),"2 p0 [Y0,0,25600,12800 B0,3200,25600,9600 Gr1280,3200,23040,9600 R2560,3200,20480,9600] p1 [Y0,0,25600,6400 K0,5760,25600,640 B0,0,25600,5760 Gr1280,0,23040,5760 R2560,0,20480,5760]")
         check("D1547 and with break-inside:avoid on the last one",vis(hz,`.o{background:yellow}.i{background:blue}.j{background:green;margin:0 20px}`,`<div class=o style="border-bottom:10px solid red"><div style="height:50px"></div><div class=i><div class=j><div style="height:60px"></div><div style="height:90px;break-inside:avoid"></div></div></div></div>`,false),"2 p0 [Y0,0,25600,12800 B0,3200,25600,9600 Gr1280,3200,23040,9600] p1 [Y0,0,25600,6400 R0,5760,25600,640 B0,0,25600,5760 Gr1280,0,23040,5760]")
         check("D1547 a sized box two levels inside an END retreat moves whole",vis(hz,bx+`.b{background:blue}.g{background:green}`,`<div class=x><div style="height:70px"></div><div><div><div class=b style="height:60px"></div><div class=g style="height:60px"></div></div></div></div>`,false),"2 p0 [K0,0,25600,640 B0,5120,25600,3840] p1 [R0,3840,25600,640 Gr0,0,25600,3840]")
-        check("D1547 (control) one whose content passes the room is cut as D1216 cuts it",vis(hz,bx+`.b{background:blue}.g{background:green}`,`<div class=x><div style="height:70px"></div><div><div class=b style="height:60px"></div><div class=g style="height:65px"></div></div></div>`,false),"2 p0 [K0,0,25600,640 B0,5120,25600,3840 Gr0,8960,25600,3840] p1 [R0,640,25600,640 Gr0,0,25600,320]")
+        // D1720: the red end border directly below the 5px rest (local
+        // headless Chrome's, data/d1719/chrome.txt c1547): the continuation
+        // was lifted to the 10px start border it does not repeat.
+        check("D1547 (control) one whose content passes the room is cut as D1216 cuts it",vis(hz,bx+`.b{background:blue}.g{background:green}`,`<div class=x><div style="height:70px"></div><div><div class=b style="height:60px"></div><div class=g style="height:65px"></div></div></div>`,false),"2 p0 [K0,0,25600,640 B0,5120,25600,3840 Gr0,8960,25600,3840] p1 [R0,320,25600,640 Gr0,0,25600,320]")
         // D1547 (B25 leftovers (30)): A FRESH ONE-LINE FLEX ROW WHOSE ITEMS FIT
         // BUT WHOSE END EDGE DOES NOT, where no page holds it with that edge, is
         // split as D1296's row: its items break at their last legal point where
@@ -5452,9 +5455,9 @@ func main() {
             b,err:=os.ReadFile(filepath.Join(os.Args[1],"..",strings.TrimPrefix(u,"https://example.org/f/")));if err!=nil {return resources.Outcome{}}
             return resources.Outcome{Kind:resources.Found,Bytes:b}})
         g:=mustNome(nomeapi.New(cfg))
-        orth:=func(body string) string {
+        orthOn:=func(med nomeapi.Medium,body string) string {
             d:=mustNome(g.Expand(`<!doctype html><style>@font-face{font-family:Ahem;src:url(wpt/fonts/Ahem.ttf)}body{margin:0;font:20px/1 Ahem;color:transparent}span{display:inline-block}</style>`+body));mustNome(d.Resolve(g))
-            pr:=mustNome(g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))
+            pr:=mustNome(g.Project(d,med))
             var all []string
             for pg:=int32(0);pg<pr.Pages();pg++ {
                 t:=port.NewCells();pr.DisplayList(g,d,pg,t);var out []string
@@ -5468,6 +5471,7 @@ func main() {
             }
             return strings.Join(all," ")
         }
+        orth:=func(body string) string {return orthOn(nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()},body)}
         vr:=`writing-mode:vertical-rl;`
         check("D1585 orthogonal inline-block: its text across the line, 20px by 60px",orth(`X<span style="`+vr+`background:blue">XXX</span>X`),"p0 [1280,0,1280,3840]")
         check("D1585 orthogonal inline-block: its line is 60px over the baseline and 4px under",orth(`X<span style="`+vr+`">XXX</span>X<br><span style="width:10px;height:10px;background:blue;vertical-align:top"></span>`),"p0 [0,4096,640,640]")
@@ -5697,6 +5701,28 @@ func main() {
         check("D1615 vertical static position: a block-level box past a block, left of the page as in Chrome",orth(vr2+`"><div style="width:30px;height:10px"></div><div style="position:absolute;width:10px;height:10px;background:blue"></div></div>`),"p0 [-640,0,640,640]")
         check("D1615 vertical static position: (control) at the line's start",orth(vr2+`">`+ax+`X</div>`),"p0 [320,0,640,640]")
         check("D1615 abspos in an inline: (control) a relative inline its containing block",orth(`<div style="width:100px">X`+ib("position:relative;padding:0 10px")+`</div>`),"p0 [1920,384,640,640]")
+        // D1719 (B25 leftovers (19)'s rest): AN ORTHOGONAL FRAME'S STATIC
+        // POSITION in an `rtl` frame, under a containing block between the
+        // frame and the page, and in a horizontal frame on a vertical page.
+        // Each read the frame's offsets on the page's axes: the `rtl` frame's
+        // box was drawn nowhere, the others sat at the frame's corner. Local
+        // headless Chrome's (data/d1719/chrome.txt o2-o13).
+        a19:=`<span style="position:absolute;width:10px;height:10px;background:blue"></span>`
+        pr19:=`<div style="position:relative;margin-left:50px;margin-top:30px`
+        check("D1719 orthogonal static position: an rtl vertical-rl frame, from its bottom",orth(`<div style="writing-mode:vertical-rl;direction:rtl;height:100px">X`+a19+`</div>`),"p0 [640,4480,640,640]")
+        check("D1719 orthogonal static position: an rtl vertical-lr frame",orth(`<div style="writing-mode:vertical-lr;direction:rtl;height:100px">X`+a19+`</div>`),"p0 [0,4480,640,640]")
+        check("D1719 orthogonal static position: an rtl frame off the page's corner",orth(`<div style="margin-left:30px;margin-top:20px;writing-mode:vertical-rl;direction:rtl;height:100px">XX`+a19+`</div>`),"p0 [2560,4480,640,640]")
+        check("D1719 orthogonal static position: an rtl frame's second line",orth(`<div style="writing-mode:vertical-rl;direction:rtl;height:100px">X<br>XX`+a19+`</div>`),"p0 [640,3200,640,640]")
+        check("D1719 orthogonal static position: a positioned horizontal ancestor between",orth(pr19+`"><div style="writing-mode:vertical-rl;height:100px">X`+a19+`</div></div>`),"p0 [3840,3200,640,640]")
+        check("D1719 orthogonal static position: an rtl frame in it",orth(pr19+`"><div style="writing-mode:vertical-rl;direction:rtl;height:100px">X`+a19+`</div></div>`),"p0 [3840,6400,640,640]")
+        check("D1719 orthogonal static position: inside the ancestor's border",orth(pr19+`;border:5px solid transparent"><div style="writing-mode:vertical-rl;height:100px">X`+a19+`</div></div>`),"p0 [4160,3520,640,640]")
+        check("D1719 orthogonal static position: a vertical-lr frame in it",orth(pr19+`"><div style="writing-mode:vertical-lr;height:100px">X`+a19+`</div></div>`),"p0 [3200,3200,640,640]")
+        check("D1719 orthogonal static position: past the ancestor's padding and the frame's margin",orth(`<div style="position:relative;padding:10px 0 0 20px"><div style="margin-left:40px;writing-mode:vertical-rl;height:100px">XX`+a19+`</div></div>`),"p0 [4480,3200,640,640]")
+        vp19:=func(m string) nomeapi.Medium {md:=wm.WmVerticalRl();if m=="lr" {md=wm.WmVerticalLr()};return nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:md,Dir:wm.WmLtr()}}
+        check("D1719 orthogonal static position: a horizontal frame on a vertical-rl page",orthOn(vp19("rl"),`<style>html{writing-mode:vertical-rl}</style><div style="writing-mode:horizontal-tb;width:100px">X`+a19+`</div>`),"p0 [20480,0,640,640]")
+        check("D1719 orthogonal static position: on a vertical-lr page",orthOn(vp19("lr"),`<style>html{writing-mode:vertical-lr}</style><div style="writing-mode:horizontal-tb;width:100px">X`+a19+`</div>`),"p0 [1280,0,640,640]")
+        check("D1719 orthogonal static position: its second line, off the page's right",orthOn(vp19("rl"),`<style>html{writing-mode:vertical-rl}</style><div style="writing-mode:horizontal-tb;width:100px;margin-right:30px">XX<br>X`+a19+`</div>`),"p0 [18560,1280,640,640]")
+        check("D1719 orthogonal static position: (control) the D1615 ltr form",orth(`<div style="writing-mode:vertical-rl;height:100px">X`+a19+`</div>`),"p0 [640,1280,640,640]")
         // D1626 (B25 leftovers (61), CSS 2.2 17.4): A TABLE'S OWN BREAK
         // PROPERTIES ARE ITS WRAPPER'S, which holds its captions. They were read
         // off the table box, so `break-before: page` left a top caption on the
@@ -6110,6 +6136,31 @@ func main() {
         check("D1708 root's last margin: at a page's top",orth(`<div style="display:flow-root"><div style="margin-bottom:30px;height:390px;background:blue"></div></div>`+nx04),"p0 [0,0,25600,24960] p1 [0,0,25600,1280]")
         check("D1708 root's last margin: (control) the root's own padding keeps it whole",orth(sp96+`<div style="display:flow-root;padding-bottom:5px">`+mb08+`</div>`+nx04),"p0 [] p1 [0,0,25600,2560 0,4800,25600,1280]")
         check("D1708 root's last margin: (control) a plain block's escapes and truncates",orth(sp96+`<div>`+mb08+`</div>`+nx04),"p0 [0,22400,25600,2560] p1 [0,0,25600,1280]")
+        // D1719 (B25 leftovers (77)): AND UNDER `break-inside: avoid`, whose
+        // parent measured the root unbroken (70px against the 50px room) and
+        // moved it whole: it is laid out again against the room, its margin
+        // truncated there. And a box at a page's top whose block-end edge goes
+        // on alone truncates its last child's margin at the break: B1 sliced
+        // it whole, the rest of the margin (20px) above its 5px padding on the
+        // next page. Local headless Chrome's (data/d1719/chrome.txt f12-f29).
+        av19:=`<div style="display:flow-root;break-inside:avoid`
+        check("D1719 avoided root's last margin: a flow-root's truncates at the room",orth(sp96+av19+`">`+mb08+`</div>`+nx04),"p0 [0,22400,25600,2560] p1 [0,0,25600,1280]")
+        check("D1719 avoided root's last margin: an overflow:hidden box's",orth(sp96+`<div style="overflow:hidden;break-inside:avoid">`+mb08+`</div>`+nx04),"p0 [0,22400,25600,2560] p1 [0,0,25600,1280]")
+        check("D1719 avoided root's last margin: an avoided wrapper round the root",orth(sp96+`<div style="break-inside:avoid"><div style="display:flow-root">`+mb08+`</div></div>`+nx04),"p0 [0,22400,25600,2560] p1 [0,0,25600,1280]")
+        check("D1719 avoided root's last margin: after a sibling in the avoided box",orth(sp96+`<div style="break-inside:avoid"><div style="height:20px;background:blue"></div><div style="display:flow-root"><div style="margin-bottom:30px;height:20px;background:blue"></div></div></div>`+nx04),"p0 [0,22400,25600,1280 0,23680,25600,1280] p1 [0,0,25600,1280]")
+        check("D1719 avoided root's last margin: (control) the root's own padding still moves it",orth(sp96+av19+`;padding-bottom:5px">`+mb08+`</div>`+nx04),"p0 [] p1 [0,0,25600,2560 0,4800,25600,1280]")
+        check("D1719 avoided root's last margin: (control) a child past the room still moves it",orth(sp96+av19+`"><div style="margin-bottom:30px;height:60px;background:blue"></div></div>`+nx04),"p0 [] p1 [0,0,25600,3840 0,5760,25600,1280]")
+        tp19:=`<div style="margin-bottom:30px;height:390px;background:blue"></div></div>`+nx04
+        check("D1719 end edge alone at a page's top: a flow-root's padding, the margin truncated",orth(`<div style="display:flow-root;padding-bottom:5px">`+tp19),"p0 [0,0,25600,24960] p1 [0,320,25600,1280]")
+        check("D1719 end edge alone at a page's top: its border",orth(`<div style="display:flow-root;border-bottom:5px solid red">`+tp19),"p0 [0,0,25600,24960] p1 [0,320,25600,1280]")
+        check("D1719 end edge alone at a page's top: a plain block's padding",orth(`<div style="padding-bottom:5px">`+tp19),"p0 [0,0,25600,24960] p1 [0,320,25600,1280]")
+        // In a flex or grid item too, the page's whole room its own (local
+        // headless Chrome keeps the 25px rest there, data/d1719 f34/f35,
+        // where it truncates a block's: nome truncates both, css-break-3 5.2).
+        check("D1719 end edge alone at a page's top: in a flex column's item",orth(`<div style="display:flex;flex-direction:column"><div style="padding-bottom:5px"><div style="margin-bottom:30px;height:390px;background:blue"></div></div></div>`+nx04),"p0 [0,0,25600,24960] p1 [0,320,25600,1280]")
+        check("D1719 end edge alone at a page's top: in a grid item",orth(`<div style="display:grid"><div style="padding-bottom:5px"><div style="margin-bottom:30px;height:390px;background:blue"></div></div></div>`+nx04),"p0 [0,0,25600,24960] p1 [0,320,25600,1280]")
+        check("D1719 end edge alone at a page's top: below an ancestor's padding",orth(`<div style="padding-top:10px"><div style="display:flow-root;padding-bottom:5px"><div style="margin-bottom:30px;height:380px;background:blue"></div></div></div>`+nx04),"p0 [0,640,25600,24320] p1 [0,320,25600,1280]")
+        check("D1719 end edge alone at a page's top: below other content it moves, no clipped copy of it after",orth(`<div style="height:20px"></div><div style="display:flow-root;padding-bottom:5px"><div style="margin-bottom:30px;height:370px;background:blue"></div></div>`+nx04),"p0 [] p1 [0,0,25600,23680] p2 [0,320,25600,1280]")
         check("D1674 multicol: a column break inside a table cell",orth(mc74+`<table style="border-spacing:0"><tr><td style="padding:0"><div style="height:20px;width:50px;background:red"></div><div style="break-before:column;height:20px;width:50px;background:blue"></div></td></tr></table></div>`),"p0 [12800,0,3200,1280]")
     }
     {

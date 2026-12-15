@@ -1602,8 +1602,15 @@ This stage owns:
   block axis ends (`sideways-lr`, a vertical `rtl` block under a horizontal
   root, an `ltr` horizontal one under `vertical-rl`) measures from that far
   edge: the static offset is where the box's margin box ends, and its
-  laid-out size and margins come off it. NOT YET: a box whose parent is in an
-  orthogonal flow but whose containing block is outside it. AN ATOMIC INLINE
+  laid-out size and margins come off it. A box whose parent is in an
+  orthogonal flow but whose containing block is outside it (D1615, D1719) is
+  placed in that flow's root frame from its line-left side (an `rtl`
+  parent's start offset mirrored in its physical extent), carried to the
+  containing block's padding box -- the page area's, or a positioned box's
+  in the page's flow -- and turned onto its axes the same way: an `rtl`
+  `vertical-rl` frame's box (drawn nowhere until D1719), one under a
+  positioned horizontal ancestor, and a horizontal frame's on a vertical
+  page, as local headless Chrome places each. AN ATOMIC INLINE
   IN AN ORTHOGONAL FLOW (D1430, css-writing-modes-3 7) is laid out in its own
   mode where that is parallel to its line's (the flow mode, `ff-flow`, of the
   fragment holding the line), as the text pass measures it, and placed along
@@ -3058,6 +3065,18 @@ padding or border of its own (with one, local headless Chrome moves the box
 whole too). A `flow-root` whose 40px child had a 30px margin in a 50px room
 was 70px and moved whole; now 50px, the block after it on the next page's
 top, as a plain block's (whose margin escapes and truncates) and Chrome's.
+Under `break-inside: avoid` too (D1720): a block its parent measured past the
+room that fits it once the margins ending it are truncated (`bl-trunc-end`:
+an `auto`, unminimised block container with no lines and no end edge ends
+where its children, so truncated, do) is laid out again against the room
+(`bl-avoid-truncates`); one that breaks there all the same is refused by its
+avoid and moves whole. **And a box at a fragmentainer's top whose end edge
+refuses its finish ends after its last child** (D1720, `bl-end-at-top`), that
+child's margin truncated and the edge alone on the next fragment, as a
+continuation's (D1543); B1 sliced it whole, carrying the rest of the margin
+above the edge. A continuation shorter than the start edge it does not repeat
+is not lifted to that edge by `bl-block-size`'s minimum (a `padding-top`
+parent resumed with only its child's end edge was as tall as its padding).
 
 **And the root's margins apply inside the page area** (css-page-3 §3.3, CSS
 2.1 §8.3, D1385). The page fragment is the root's: it is placed at its

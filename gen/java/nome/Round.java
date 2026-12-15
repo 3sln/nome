@@ -8064,25 +8064,76 @@ final class Round {
                     // or its left (`vertical-lr`), the page's inline one. An
                     // `rtl` frame, a containing block between the frame and the
                     // page, and a vertical page stay as they were.
-                    if (((cb < 0) && (fr >= 0)) && (turned == 0)) {
+                    // D1719 (B25 leftovers (19)'s rest): AND AN `rtl` FRAME,
+                    // A CONTAINING BLOCK BETWEEN THE FRAME AND THE PAGE, AND A
+                    // HORIZONTAL FRAME ON A VERTICAL PAGE. Each read the frame's
+                    // offsets on the page's axes (an `rtl` `vertical-rl` frame's
+                    // box was drawn nowhere; local headless Chrome 10,70). The
+                    // box is placed in the frame from its line-left side (an
+                    // `rtl` parent's start-relative offset mirrored in its
+                    // size), carried to the containing block's padding box (the
+                    // page's, or a positioned box's in the page's flow), and
+                    // turned: the frame's block axis is the page's inline one,
+                    // read from the far side where the frame's block-start is
+                    // the page's inline-end; its inline axis the page's block
+                    // one, where the box's margin box ENDS (`rd-fx-dir` bit 2,
+                    // D1430's) when it runs against the page's block axis.
+                    if (((fr >= 0) && (turned == 0)) && ((cb < 0) || ((top >= 0) && (rdOrthoRoot(model, parents, cb) < 0)))) {
                         int vfm = Blocklayout.bmOrthoMode(model, fr);
-                        if (((Wm.wmVertical(mode) == 0) && (Wm.wmVertical(vfm) != 0)) && (Adjoin.afAt(facts, parent, Adjoin.afDir()) == Wm.wmLtr())) {
+                        if (Wm.wmVertical(vfm) != Wm.wmVertical(mode)) {
                             int frf = rdFirstIx(frags, fix, fr);
                             if (frf >= 0) {
-                                int fib = rdStaticIn(boxes, frags, links, model, lines, heights, fp, box, 0) + rdCarryIx(frags, links, pix, fp, frf, 0);
+                                int pdir = Adjoin.afAt(facts, parent, Adjoin.afDir());
+                                int psi = rdStaticIn(boxes, frags, links, model, lines, heights, fp, box, 0);
+                                int pci = rdCarryIx(frags, links, pix, fp, frf, 0);
+                                int ppm = Fragment.frAt(frags, fp, Fragment.ffMode());
+                                int ppw = Geom.gmWidth(Fragment.frAt(frags, fp, Fragment.ffInlineSize()), Fragment.frAt(frags, fp, Fragment.ffBlockSize()), ppm);
                                 int fbb = rdStaticEdgeSole(boxes, frags, links, model, lines, heights, fp, box, sole) + rdCarryIx(frags, links, pix, fp, frf, 1);
-                                int fx = rdCarryIx(frags, links, pix, frf, -1, 0);
-                                int fy = rdCarryIx(frags, links, pix, frf, -1, 1);
-                                int fw = Geom.gmWidth(Fragment.frAt(frags, frf, Fragment.ffInlineSize()), Fragment.frAt(frags, frf, Fragment.ffBlockSize()), Fragment.frAt(frags, frf, Fragment.ffMode()));
-                                int pw = rdFrameInlineIx(frags, links, pix, frf, -1);
-                                hb = fy + fib;
+                                int fmode = Fragment.frAt(frags, frf, Fragment.ffMode());
+                                int fwide = Geom.gmWidth(Fragment.frAt(frags, frf, Fragment.ffInlineSize()), Fragment.frAt(frags, frf, Fragment.ffBlockSize()), fmode);
+                                int fhigh = Geom.gmHeight(Fragment.frAt(frags, frf, Fragment.ffInlineSize()), Fragment.frAt(frags, frf, Fragment.ffBlockSize()), fmode);
+                                int lline = pci + psi;
+                                int fpi = rdCarryIx(frags, links, pix, frf, top, 0);
+                                int fpb = rdCarryIx(frags, links, pix, frf, top, 1);
+                                int cbi = rdFrameInlineIx(frags, links, pix, frf, top);
+                                int fpis = fwide;
+                                int fpbs = fhigh;
+                                int ebit = 0;
+                                // The parent's extent along the frame's inline axis,
+                                // physical: the frame root's own fragment is the page's.
+                                if (Wm.wmVertical(vfm) != 0) {
+                                    ppw = Geom.gmHeight(Fragment.frAt(frags, fp, Fragment.ffInlineSize()), Fragment.frAt(frags, fp, Fragment.ffBlockSize()), ppm);
+                                }
+                                if (pdir != Wm.wmLtr()) {
+                                    lline = (pci + ppw) - psi;
+                                    ebit = 2;
+                                }
+                                if (Wm.wmVertical(mode) != 0) {
+                                    fpis = fhigh;
+                                    fpbs = fwide;
+                                }
+                                if (top >= 0) {
+                                    if (Adjoin.afAt(facts, cb, Adjoin.afDir()) == Wm.wmLtr()) {
+                                        fpi -= Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineStart());
+                                    } else {
+                                        fpi -= Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineEnd());
+                                    }
+                                    fpb -= Blocklayout.bmAt(model, cb, Blocklayout.bmBorderBlockStart());
+                                    cbi = (cbi - Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineStart())) - Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineEnd());
+                                }
                                 turned = 1;
-                                if (Wm.wmPhysical(Wm.lgBlockStart(), vfm, Wm.wmLtr()) == Wm.wmPhysical(Wm.lgInlineStart(), mode, Wm.wmLtr())) {
-                                    hi = fx + fbb;
-                                    hd = Wm.wmLtr();
+                                if (Wm.wmPhysical(Wm.lgInlineStart(), vfm, Wm.wmLtr()) == Wm.wmPhysical(Wm.lgBlockStart(), mode, Wm.wmLtr())) {
+                                    hb = fpb + lline;
                                 } else {
-                                    hi = (pw - (fx + fw)) + fbb;
-                                    hd = Wm.wmRtl();
+                                    hb = (fpb + fpbs) - lline;
+                                    ebit = 2 - ebit;
+                                }
+                                if (Wm.wmPhysical(Wm.lgBlockStart(), vfm, Wm.wmLtr()) == Wm.wmPhysical(Wm.lgInlineStart(), mode, Wm.wmLtr())) {
+                                    hi = fpi + fbb;
+                                    hd = Wm.wmLtr() + ebit;
+                                } else {
+                                    hi = (cbi - (fpi + fpis)) + fbb;
+                                    hd = Wm.wmRtl() + ebit;
                                 }
                             }
                         }

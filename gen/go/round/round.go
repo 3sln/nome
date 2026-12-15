@@ -8581,25 +8581,76 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 				// or its left (`vertical-lr`), the page's inline one. An
 				// `rtl` frame, a containing block between the frame and the
 				// page, and a vertical page stay as they were.
-				if ((cb < 0) && (fr >= 0)) && (turned == 0) {
+				// D1719 (B25 leftovers (19)'s rest): AND AN `rtl` FRAME,
+				// A CONTAINING BLOCK BETWEEN THE FRAME AND THE PAGE, AND A
+				// HORIZONTAL FRAME ON A VERTICAL PAGE. Each read the frame's
+				// offsets on the page's axes (an `rtl` `vertical-rl` frame's
+				// box was drawn nowhere; local headless Chrome 10,70). The
+				// box is placed in the frame from its line-left side (an
+				// `rtl` parent's start-relative offset mirrored in its
+				// size), carried to the containing block's padding box (the
+				// page's, or a positioned box's in the page's flow), and
+				// turned: the frame's block axis is the page's inline one,
+				// read from the far side where the frame's block-start is
+				// the page's inline-end; its inline axis the page's block
+				// one, where the box's margin box ENDS (`rd-fx-dir` bit 2,
+				// D1430's) when it runs against the page's block axis.
+				if ((fr >= 0) && (turned == 0)) && ((cb < 0) || ((top >= 0) && (rdOrthoRoot(model, parents, cb) < 0))) {
 					var vfm int32 = blocklayout.BmOrthoMode(model, fr)
-					if ((wm.WmVertical(mode) == 0) && (wm.WmVertical(vfm) != 0)) && (adjoin.AfAt(facts, parent, adjoin.AfDir()) == wm.WmLtr()) {
+					if wm.WmVertical(vfm) != wm.WmVertical(mode) {
 						var frf int32 = RdFirstIx(frags, fix, fr)
 						if frf >= 0 {
-							var fib int32 = RdStaticIn(boxes, frags, links, model, lines, heights, fp, box, 0) + rdCarryIx(frags, links, pix, fp, frf, 0)
+							var pdir int32 = adjoin.AfAt(facts, parent, adjoin.AfDir())
+							var psi int32 = RdStaticIn(boxes, frags, links, model, lines, heights, fp, box, 0)
+							var pci int32 = rdCarryIx(frags, links, pix, fp, frf, 0)
+							var ppm int32 = fragment.FrAt(frags, fp, fragment.FfMode())
+							var ppw int32 = geom.GmWidth(fragment.FrAt(frags, fp, fragment.FfInlineSize()), fragment.FrAt(frags, fp, fragment.FfBlockSize()), ppm)
 							var fbb int32 = rdStaticEdgeSole(boxes, frags, links, model, lines, heights, fp, box, sole) + rdCarryIx(frags, links, pix, fp, frf, 1)
-							var fx int32 = rdCarryIx(frags, links, pix, frf, -1, 0)
-							var fy int32 = rdCarryIx(frags, links, pix, frf, -1, 1)
-							var fw int32 = geom.GmWidth(fragment.FrAt(frags, frf, fragment.FfInlineSize()), fragment.FrAt(frags, frf, fragment.FfBlockSize()), fragment.FrAt(frags, frf, fragment.FfMode()))
-							var pw int32 = rdFrameInlineIx(frags, links, pix, frf, -1)
-							hb = fy + fib
+							var fmode int32 = fragment.FrAt(frags, frf, fragment.FfMode())
+							var fwide int32 = geom.GmWidth(fragment.FrAt(frags, frf, fragment.FfInlineSize()), fragment.FrAt(frags, frf, fragment.FfBlockSize()), fmode)
+							var fhigh int32 = geom.GmHeight(fragment.FrAt(frags, frf, fragment.FfInlineSize()), fragment.FrAt(frags, frf, fragment.FfBlockSize()), fmode)
+							var lline int32 = pci + psi
+							var fpi int32 = rdCarryIx(frags, links, pix, frf, top, 0)
+							var fpb int32 = rdCarryIx(frags, links, pix, frf, top, 1)
+							var cbi int32 = rdFrameInlineIx(frags, links, pix, frf, top)
+							var fpis int32 = fwide
+							var fpbs int32 = fhigh
+							var ebit int32 = 0
+							// The parent's extent along the frame's inline axis,
+							// physical: the frame root's own fragment is the page's.
+							if wm.WmVertical(vfm) != 0 {
+								ppw = geom.GmHeight(fragment.FrAt(frags, fp, fragment.FfInlineSize()), fragment.FrAt(frags, fp, fragment.FfBlockSize()), ppm)
+							}
+							if pdir != wm.WmLtr() {
+								lline = (pci + ppw) - psi
+								ebit = 2
+							}
+							if wm.WmVertical(mode) != 0 {
+								fpis = fhigh
+								fpbs = fwide
+							}
+							if top >= 0 {
+								if adjoin.AfAt(facts, cb, adjoin.AfDir()) == wm.WmLtr() {
+									fpi -= blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart())
+								} else {
+									fpi -= blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineEnd())
+								}
+								fpb -= blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
+								cbi = (cbi - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart())) - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineEnd())
+							}
 							turned = 1
-							if wm.WmPhysical(wm.LgBlockStart(), vfm, wm.WmLtr()) == wm.WmPhysical(wm.LgInlineStart(), mode, wm.WmLtr()) {
-								hi = fx + fbb
-								hd = wm.WmLtr()
+							if wm.WmPhysical(wm.LgInlineStart(), vfm, wm.WmLtr()) == wm.WmPhysical(wm.LgBlockStart(), mode, wm.WmLtr()) {
+								hb = fpb + lline
 							} else {
-								hi = (pw - (fx + fw)) + fbb
-								hd = wm.WmRtl()
+								hb = (fpb + fpbs) - lline
+								ebit = 2 - ebit
+							}
+							if wm.WmPhysical(wm.LgBlockStart(), vfm, wm.WmLtr()) == wm.WmPhysical(wm.LgInlineStart(), mode, wm.WmLtr()) {
+								hi = fpi + fbb
+								hd = wm.WmLtr() + ebit
+							} else {
+								hi = (cbi - (fpi + fpis)) + fbb
+								hd = wm.WmRtl() + ebit
 							}
 						}
 					}

@@ -1897,8 +1897,15 @@ final class Blocklayout {
                 }
             }
         }
+        // D1720: A CONTINUATION'S CONTENT SHORTER THAN THE START EDGE IT
+        // DOES NOT REPEAT is negative here (`raw` holds no such edge), and
+        // no minimum lifts it: a `padding-top: 10px` parent resumed with
+        // only its child's 5px end edge was 10px, the block after it 5px
+        // low (local headless Chrome 5px).
         if (inside < lo) {
-            inside = lo;
+            if ((lo > 0) || (inside >= 0)) {
+                inside = lo;
+            }
         }
         return Lu.luAdd(Lu.luAdd(inside, top), bottomEdge);
     }
@@ -3102,6 +3109,85 @@ final class Blocklayout {
         }
         return 1;
     }
+    public static int blTruncEnd(Port.Cells frags, Port.Cells links, Port.Cells boxes, Port.Cells lines, Port.Cells facts, Port.Cells model, int f) {
+        // D1719 (B25 leftovers (77)): how tall fragment `f` is with the
+        // block-end margins that would adjoin a break after it truncated
+        // (css-break-3 5.2): a block container with an `auto` height, no
+        // minimum, no lines and no block-end edge of its own ends where
+        // its children's border boxes, so truncated, do; any other box
+        // at its size.
+        int size = Fragment.frAt(frags, f, Fragment.ffBlockSize());
+        int b = Fragment.frAt(frags, f, Fragment.ffBox());
+        int count = Fragment.frAt(frags, f, Fragment.ffCount());
+        int inner = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
+        if (count == 0) {
+            return size;
+        }
+        if ((inner != Display.itFlow()) && (inner != Display.itFlowRoot())) {
+            return size;
+        }
+        if (Adjoin.afAt(facts, b, Adjoin.afHeightAuto()) != 1) {
+            return size;
+        }
+        if (Adjoin.afAt(facts, b, Adjoin.afMinHeightZero()) != 1) {
+            return size;
+        }
+        if (blLineCount(lines, b) > 0) {
+            return size;
+        }
+        if (bmAt(model, b, bmEdgesBlockEnd()) != 0) {
+            return size;
+        }
+        int end = 0;
+        int k = 0;
+        while (k < count) {
+            int c = Fragment.frChild(frags, links, f, k);
+            int cend = Fragment.frChildBlock(frags, links, f, k) + blTruncEnd(frags, links, boxes, lines, facts, model, c);
+            if (cend > end) {
+                end = cend;
+            }
+            k += 1;
+        }
+        if (end < size) {
+            return end;
+        }
+        return size;
+    }
+    public static int blAvoidTruncates(Port.Cells frags, Port.Cells links, Port.Cells boxes, Port.Cells lines, Port.Cells facts, Port.Cells model, Port.Cells brk, int kid, int kidfrag, int left, int kind) {
+        // D1719 (B25 leftovers (77)): whether a `break-inside: avoid` block
+        // measured taller than `left` fits it once the margins ending it
+        // are truncated at the break after it -- a `flow-root` whose last
+        // child's margin passes the room (D1708's `bl-bfc-end-truncated`
+        // truncates it in the root's own walk, which only a room starts).
+        // Measured unbroken it was 70px against a 50px room and moved
+        // whole (local headless Chrome keeps it, the margin truncated). It
+        // is laid out again against the room; one that breaks there all
+        // the same is refused by its avoid and moves whole as before.
+        if (kind != Breaks.bkTypePage()) {
+            if (kind != Breaks.bkTypeColumn()) {
+                return 0;
+            }
+        }
+        if (left == Lu.luNone()) {
+            return 0;
+        }
+        if (left <= 0) {
+            return 0;
+        }
+        if (blBreakAt(brk, kid, blInside()) <= -1173001) {
+            return 0;
+        }
+        if (Breaks.bkAvoids(blBreakAt(brk, kid, blInside()), kind) == 0) {
+            return 0;
+        }
+        if (Fragment.frAt(frags, kidfrag, Fragment.ffBlockSize()) <= left) {
+            return 0;
+        }
+        if (blTruncEnd(frags, links, boxes, lines, facts, model, kidfrag) > left) {
+            return 0;
+        }
+        return 1;
+    }
     public static int blAgainOk(Port.Cells brk, int kid, int room, int left, int kind, int floats) {
         // Whether to lay this child out again against the room that is
         // left: where `bl-inside-ok` allows a break inside it, or where it
@@ -4215,6 +4301,32 @@ final class Blocklayout {
         int frag = blFragment(model, facts, frags, box, isize, size, mode, span, 0, Fragment.frNoBaseline(), Fragment.frNoBaseline(), Fragment.frComplete());
         brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);
         return frag;
+    }
+    public static int blEndAtTop(Port.Cells tokens, Port.Cells boxes, int box, int room) {
+        // D1719 (B25 leftovers (77)): whether a box whose finish
+        // `bl-end-refused` refused starts at a fragmentainer's top -- its
+        // room the whole page's, or below only its ancestors' start edges
+        // (`bl-top-box`) -- so that moving it gains nothing: it ends after
+        // its last child, the margin there truncated (css-break-3 5.2), and
+        // its block-end edge goes on alone, as a continuation's does. B1
+        // sliced it whole instead, the rest of its last child's margin
+        // carried onto the next page above the edge (a `flow-root` 190px
+        // child's 30px margin and 5px padding: 25px there, local headless
+        // Chrome 5px). One below other content is its parent's to move.
+        int pageroom = blPageRoom(tokens, boxes);
+        if (pageroom == Lu.luNone()) {
+            return 0;
+        }
+        if (room == Lu.luNone()) {
+            return 0;
+        }
+        if (room >= pageroom) {
+            return 1;
+        }
+        if (blTopBox(tokens, boxes) == box) {
+            return 1;
+        }
+        return 0;
     }
     public static int blEndRefused(Port.Cells boxes, Port.Cells lines, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells tokens, int box, int room, int kidroom, int walking, int cut, int stopped, int pending, int kind, int lastborder, int lastbottom, int top) {
         // Whether a walk that took every child finished where its block-end
@@ -16802,7 +16914,7 @@ final class Blocklayout {
                             int left0 = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart);
                             int left = blInsideLeft(upto, k, ksize, left0, blEdgeEnd(model, brk, box, Fragment.frComplete()));
                             int wattop = blWalkAtTop(room, prev, blPageRoom(tokens, boxes), tokens, boxes, box);
-                            if ((blAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) || (blAvoidRelaxed(brk, kid, kidroom, left, kind, blPageRoom(tokens, boxes), blShortColumn(tokens, boxes), wattop) == 1)) {
+                            if (((blAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) || (blAvoidRelaxed(brk, kid, kidroom, left, kind, blPageRoom(tokens, boxes), blShortColumn(tokens, boxes), wattop) == 1)) || (blAvoidTruncates(frags, links, boxes, lines, facts, model, brk, kid, kidfrag, left, kind) == 1)) {
                                 int tmark = Port.cellsLen(tokens);
                                 Port.cellsDrop(frags, fmark);
                                 Port.cellsDrop(results, rmark);
@@ -17150,7 +17262,7 @@ final class Blocklayout {
                 }
                 if (retreat < 0) {
                     if ((endk >= 0) && (bmAt(model, box, bmMinBlock()) <= 0)) {
-                        if (blResumed(tokens, box) == 1) {
+                        if ((blResumed(tokens, box) == 1) || (blEndAtTop(tokens, boxes, box, room) == 1)) {
                             Strut.stReset(struts, oend);
                             lastbottom = lastborder;
                             stopped = blEndToken(boxes, lines, box) + 1;

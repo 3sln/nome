@@ -8064,25 +8064,76 @@ internal static class Round {
                     // or its left (`vertical-lr`), the page's inline one. An
                     // `rtl` frame, a containing block between the frame and the
                     // page, and a vertical page stay as they were.
-                    if (((cb < 0) && (fr >= 0)) && (turned == 0)) {
+                    // D1719 (B25 leftovers (19)'s rest): AND AN `rtl` FRAME,
+                    // A CONTAINING BLOCK BETWEEN THE FRAME AND THE PAGE, AND A
+                    // HORIZONTAL FRAME ON A VERTICAL PAGE. Each read the frame's
+                    // offsets on the page's axes (an `rtl` `vertical-rl` frame's
+                    // box was drawn nowhere; local headless Chrome 10,70). The
+                    // box is placed in the frame from its line-left side (an
+                    // `rtl` parent's start-relative offset mirrored in its
+                    // size), carried to the containing block's padding box (the
+                    // page's, or a positioned box's in the page's flow), and
+                    // turned: the frame's block axis is the page's inline one,
+                    // read from the far side where the frame's block-start is
+                    // the page's inline-end; its inline axis the page's block
+                    // one, where the box's margin box ENDS (`rd-fx-dir` bit 2,
+                    // D1430's) when it runs against the page's block axis.
+                    if (((fr >= 0) && (turned == 0)) && ((cb < 0) || ((top >= 0) && (RdOrthoRoot(model, parents, cb) < 0)))) {
                         int vfm = Blocklayout.BmOrthoMode(model, fr);
-                        if (((Wm.WmVertical(mode) == 0) && (Wm.WmVertical(vfm) != 0)) && (Adjoin.AfAt(facts, parent, Adjoin.AfDir()) == Wm.WmLtr())) {
+                        if (Wm.WmVertical(vfm) != Wm.WmVertical(mode)) {
                             int frf = RdFirstIx(frags, fix, fr);
                             if (frf >= 0) {
-                                int fib = RdStaticIn(boxes, frags, links, model, lines, heights, fp, box, 0) + RdCarryIx(frags, links, pix, fp, frf, 0);
+                                int pdir = Adjoin.AfAt(facts, parent, Adjoin.AfDir());
+                                int psi = RdStaticIn(boxes, frags, links, model, lines, heights, fp, box, 0);
+                                int pci = RdCarryIx(frags, links, pix, fp, frf, 0);
+                                int ppm = Fragment.FrAt(frags, fp, Fragment.FfMode());
+                                int ppw = Geom.GmWidth(Fragment.FrAt(frags, fp, Fragment.FfInlineSize()), Fragment.FrAt(frags, fp, Fragment.FfBlockSize()), ppm);
                                 int fbb = RdStaticEdgeSole(boxes, frags, links, model, lines, heights, fp, box, sole) + RdCarryIx(frags, links, pix, fp, frf, 1);
-                                int fx = RdCarryIx(frags, links, pix, frf, -1, 0);
-                                int fy = RdCarryIx(frags, links, pix, frf, -1, 1);
-                                int fw = Geom.GmWidth(Fragment.FrAt(frags, frf, Fragment.FfInlineSize()), Fragment.FrAt(frags, frf, Fragment.FfBlockSize()), Fragment.FrAt(frags, frf, Fragment.FfMode()));
-                                int pw = RdFrameInlineIx(frags, links, pix, frf, -1);
-                                hb = fy + fib;
+                                int fmode = Fragment.FrAt(frags, frf, Fragment.FfMode());
+                                int fwide = Geom.GmWidth(Fragment.FrAt(frags, frf, Fragment.FfInlineSize()), Fragment.FrAt(frags, frf, Fragment.FfBlockSize()), fmode);
+                                int fhigh = Geom.GmHeight(Fragment.FrAt(frags, frf, Fragment.FfInlineSize()), Fragment.FrAt(frags, frf, Fragment.FfBlockSize()), fmode);
+                                int lline = pci + psi;
+                                int fpi = RdCarryIx(frags, links, pix, frf, top, 0);
+                                int fpb = RdCarryIx(frags, links, pix, frf, top, 1);
+                                int cbi = RdFrameInlineIx(frags, links, pix, frf, top);
+                                int fpis = fwide;
+                                int fpbs = fhigh;
+                                int ebit = 0;
+                                // The parent's extent along the frame's inline axis,
+                                // physical: the frame root's own fragment is the page's.
+                                if (Wm.WmVertical(vfm) != 0) {
+                                    ppw = Geom.GmHeight(Fragment.FrAt(frags, fp, Fragment.FfInlineSize()), Fragment.FrAt(frags, fp, Fragment.FfBlockSize()), ppm);
+                                }
+                                if (pdir != Wm.WmLtr()) {
+                                    lline = (pci + ppw) - psi;
+                                    ebit = 2;
+                                }
+                                if (Wm.WmVertical(mode) != 0) {
+                                    fpis = fhigh;
+                                    fpbs = fwide;
+                                }
+                                if (top >= 0) {
+                                    if (Adjoin.AfAt(facts, cb, Adjoin.AfDir()) == Wm.WmLtr()) {
+                                        fpi -= Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart());
+                                    } else {
+                                        fpi -= Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineEnd());
+                                    }
+                                    fpb -= Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
+                                    cbi = (cbi - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart())) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineEnd());
+                                }
                                 turned = 1;
-                                if (Wm.WmPhysical(Wm.LgBlockStart(), vfm, Wm.WmLtr()) == Wm.WmPhysical(Wm.LgInlineStart(), mode, Wm.WmLtr())) {
-                                    hi = fx + fbb;
-                                    hd = Wm.WmLtr();
+                                if (Wm.WmPhysical(Wm.LgInlineStart(), vfm, Wm.WmLtr()) == Wm.WmPhysical(Wm.LgBlockStart(), mode, Wm.WmLtr())) {
+                                    hb = fpb + lline;
                                 } else {
-                                    hi = (pw - (fx + fw)) + fbb;
-                                    hd = Wm.WmRtl();
+                                    hb = (fpb + fpbs) - lline;
+                                    ebit = 2 - ebit;
+                                }
+                                if (Wm.WmPhysical(Wm.LgBlockStart(), vfm, Wm.WmLtr()) == Wm.WmPhysical(Wm.LgInlineStart(), mode, Wm.WmLtr())) {
+                                    hi = fpi + fbb;
+                                    hd = Wm.WmLtr() + ebit;
+                                } else {
+                                    hi = (cbi - (fpi + fpis)) + fbb;
+                                    hd = Wm.WmRtl() + ebit;
                                 }
                             }
                         }

@@ -1935,8 +1935,14 @@
       (if (!= hi (sz-no-max))
         (if (> inside hi)
           (set inside hi))))
+    (comment "D1720: A CONTINUATION'S CONTENT SHORTER THAN THE START EDGE IT")
+    (comment "DOES NOT REPEAT is negative here (`raw` holds no such edge), and")
+    (comment "no minimum lifts it: a `padding-top: 10px` parent resumed with")
+    (comment "only its child's 5px end edge was 10px, the block after it 5px")
+    (comment "low (local headless Chrome 5px).")
     (if (< inside lo)
-      (set inside lo))
+      (if (or (> lo 0) (>= inside 0))
+        (set inside lo)))
     (return (lu-add (lu-add inside top) bottom-edge))))
 
 
@@ -3180,6 +3186,59 @@
   (if (== (bk-avoids (bl-break-at brk kid (bl-inside)) kind) 0) (return 0))
   (return 1))
 
+(declarefn bl-trunc-end)
+
+(defn ^I32 bl-trunc-end [^Cells frags ^Cells links ^Cells boxes ^Cells lines
+                         ^Cells facts ^Cells model ^I32 f]
+  (comment "D1719 (B25 leftovers (77)): how tall fragment `f` is with the")
+  (comment "block-end margins that would adjoin a break after it truncated")
+  (comment "(css-break-3 5.2): a block container with an `auto` height, no")
+  (comment "minimum, no lines and no block-end edge of its own ends where")
+  (comment "its children's border boxes, so truncated, do; any other box")
+  (comment "at its size.")
+  (let [^I32 size (fr-at frags f (ff-block-size))
+        ^I32 b (fr-at frags f (ff-box))
+        ^I32 count (fr-at frags f (ff-count))
+        ^I32 inner (bx-at boxes b (bf-inner))]
+    (if (== count 0) (return size))
+    (if (and (!= inner (it-flow)) (!= inner (it-flow-root))) (return size))
+    (if (!= (af-at facts b (af-height-auto)) 1) (return size))
+    (if (!= (af-at facts b (af-min-height-zero)) 1) (return size))
+    (if (> (bl-line-count lines b) 0) (return size))
+    (if (!= (bm-at model b (bm-edges-block-end)) 0) (return size))
+    (let [^:mut ^I32 end 0
+          ^:mut ^I32 k 0]
+      (while (< k count)
+        (do (let [^I32 c (fr-child frags links f k)
+                  ^I32 cend (+ (fr-child-block frags links f k)
+                               (bl-trunc-end frags links boxes lines facts model c))]
+              (if (> cend end) (set end cend)))
+            (set k (+ k 1))))
+      (if (< end size) (return end))
+      (return size))))
+
+(defn ^I32 bl-avoid-truncates [^Cells frags ^Cells links ^Cells boxes ^Cells lines
+                               ^Cells facts ^Cells model ^Cells brk ^I32 kid
+                               ^I32 kidfrag ^I32 left ^I32 kind]
+  (comment "D1719 (B25 leftovers (77)): whether a `break-inside: avoid` block")
+  (comment "measured taller than `left` fits it once the margins ending it")
+  (comment "are truncated at the break after it -- a `flow-root` whose last")
+  (comment "child's margin passes the room (D1708's `bl-bfc-end-truncated`")
+  (comment "truncates it in the root's own walk, which only a room starts).")
+  (comment "Measured unbroken it was 70px against a 50px room and moved")
+  (comment "whole (local headless Chrome keeps it, the margin truncated). It")
+  (comment "is laid out again against the room; one that breaks there all")
+  (comment "the same is refused by its avoid and moves whole as before.")
+  (if (!= kind (bk-type-page))
+    (if (!= kind (bk-type-column)) (return 0)))
+  (if (== left (lu-none)) (return 0))
+  (if (<= left 0) (return 0))
+  (if (<= (bl-break-at brk kid (bl-inside)) -1173001) (return 0))
+  (if (== (bk-avoids (bl-break-at brk kid (bl-inside)) kind) 0) (return 0))
+  (if (<= (fr-at frags kidfrag (ff-block-size)) left) (return 0))
+  (if (> (bl-trunc-end frags links boxes lines facts model kidfrag) left) (return 0))
+  (return 1))
+
 (defn ^I32 bl-again-ok [^Cells brk ^I32 kid ^I32 room ^I32 left ^I32 kind
                         ^I32 floats]
   (comment "Whether to lay this child out again against the room that is")
@@ -4338,6 +4397,24 @@
             (bl-margin (bm-at model box (bm-margin-block-start)))
             (bl-margin (bm-at model box (bm-margin-block-end))) 0)
     (return frag)))
+
+(defn ^I32 bl-end-at-top [^Cells tokens ^Cells boxes ^I32 box ^I32 room]
+  (comment "D1719 (B25 leftovers (77)): whether a box whose finish")
+  (comment "`bl-end-refused` refused starts at a fragmentainer's top -- its")
+  (comment "room the whole page's, or below only its ancestors' start edges")
+  (comment "(`bl-top-box`) -- so that moving it gains nothing: it ends after")
+  (comment "its last child, the margin there truncated (css-break-3 5.2), and")
+  (comment "its block-end edge goes on alone, as a continuation's does. B1")
+  (comment "sliced it whole instead, the rest of its last child's margin")
+  (comment "carried onto the next page above the edge (a `flow-root` 190px")
+  (comment "child's 30px margin and 5px padding: 25px there, local headless")
+  (comment "Chrome 5px). One below other content is its parent's to move.")
+  (let [^I32 pageroom (bl-page-room tokens boxes)]
+    (if (== pageroom (lu-none)) (return 0))
+    (if (== room (lu-none)) (return 0))
+    (if (>= room pageroom) (return 1))
+    (if (== (bl-top-box tokens boxes) box) (return 1))
+    (return 0)))
 
 (defn ^I32 bl-end-refused [^Cells boxes ^Cells lines ^Cells facts ^Cells model ^Cells brk
                            ^Cells tokens ^I32 box ^I32 room ^I32 kidroom
@@ -16796,12 +16873,15 @@
                               ^I32 wattop (bl-walk-at-top room prev
                                                           (bl-page-room tokens boxes)
                                                           tokens boxes box)]
-                          (if (or (== (bl-again-ok brk kid kidroom left kind
-                                                   floatsonly) 1)
-                                  (== (bl-avoid-relaxed brk kid kidroom left kind
-                                                        (bl-page-room tokens boxes)
-                                                        (bl-short-column tokens boxes)
-                                                        wattop) 1))
+                          (if (or (or (== (bl-again-ok brk kid kidroom left kind
+                                                       floatsonly) 1)
+                                      (== (bl-avoid-relaxed brk kid kidroom left kind
+                                                            (bl-page-room tokens boxes)
+                                                            (bl-short-column tokens boxes)
+                                                            wattop) 1))
+                                  (== (bl-avoid-truncates frags links boxes lines facts
+                                                          model brk kid kidfrag left
+                                                          kind) 1))
                             (let [^I32 tmark (cells-len tokens)]
                                 (cells-drop frags fmark)
                                 (cells-drop results rmark)
@@ -17316,9 +17396,14 @@
           ;; pending float's. A box that starts here is its parent's to move
           ;; whole (`bl-defer`), or B1's to slice at a page's top.
           ;; D1545: not a box with a minimum, whose size D1215 carries on.
+          ;; D1719 (B25 leftovers (77)): AND A BOX THAT STARTS AT A
+          ;; FRAGMENTAINER'S TOP (`bl-end-at-top`), which no page holds any
+          ;; better: B1 sliced it whole, the rest of its last child's margin
+          ;; carried onto the next page above its edge (25px, Chrome 5px).
           (if (< retreat 0)
             (if (and (>= endk 0) (<= (bm-at model box (bm-min-block)) 0))
-              (if (== (bl-resumed tokens box) 1)
+              (if (or (== (bl-resumed tokens box) 1)
+                      (== (bl-end-at-top tokens boxes box room) 1))
                 (do (st-reset struts oend)
                     (set lastbottom lastborder)
                     (set stopped (+ (bl-end-token boxes lines box) 1)))))))))

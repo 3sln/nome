@@ -1897,8 +1897,15 @@ internal static class Blocklayout {
                 }
             }
         }
+        // D1720: A CONTINUATION'S CONTENT SHORTER THAN THE START EDGE IT
+        // DOES NOT REPEAT is negative here (`raw` holds no such edge), and
+        // no minimum lifts it: a `padding-top: 10px` parent resumed with
+        // only its child's 5px end edge was 10px, the block after it 5px
+        // low (local headless Chrome 5px).
         if (inside < lo) {
-            inside = lo;
+            if ((lo > 0) || (inside >= 0)) {
+                inside = lo;
+            }
         }
         return Lu.LuAdd(Lu.LuAdd(inside, top), bottomEdge);
     }
@@ -3102,6 +3109,85 @@ internal static class Blocklayout {
         }
         return 1;
     }
+    internal static int BlTruncEnd(Port.Cells frags, Port.Cells links, Port.Cells boxes, Port.Cells lines, Port.Cells facts, Port.Cells model, int f) {
+        // D1719 (B25 leftovers (77)): how tall fragment `f` is with the
+        // block-end margins that would adjoin a break after it truncated
+        // (css-break-3 5.2): a block container with an `auto` height, no
+        // minimum, no lines and no block-end edge of its own ends where
+        // its children's border boxes, so truncated, do; any other box
+        // at its size.
+        int size = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
+        int b = Fragment.FrAt(frags, f, Fragment.FfBox());
+        int count = Fragment.FrAt(frags, f, Fragment.FfCount());
+        int inner = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
+        if (count == 0) {
+            return size;
+        }
+        if ((inner != Display.ItFlow()) && (inner != Display.ItFlowRoot())) {
+            return size;
+        }
+        if (Adjoin.AfAt(facts, b, Adjoin.AfHeightAuto()) != 1) {
+            return size;
+        }
+        if (Adjoin.AfAt(facts, b, Adjoin.AfMinHeightZero()) != 1) {
+            return size;
+        }
+        if (BlLineCount(lines, b) > 0) {
+            return size;
+        }
+        if (BmAt(model, b, BmEdgesBlockEnd()) != 0) {
+            return size;
+        }
+        int end = 0;
+        int k = 0;
+        while (k < count) {
+            int c = Fragment.FrChild(frags, links, f, k);
+            int cend = Fragment.FrChildBlock(frags, links, f, k) + BlTruncEnd(frags, links, boxes, lines, facts, model, c);
+            if (cend > end) {
+                end = cend;
+            }
+            k += 1;
+        }
+        if (end < size) {
+            return end;
+        }
+        return size;
+    }
+    internal static int BlAvoidTruncates(Port.Cells frags, Port.Cells links, Port.Cells boxes, Port.Cells lines, Port.Cells facts, Port.Cells model, Port.Cells brk, int kid, int kidfrag, int left, int kind) {
+        // D1719 (B25 leftovers (77)): whether a `break-inside: avoid` block
+        // measured taller than `left` fits it once the margins ending it
+        // are truncated at the break after it -- a `flow-root` whose last
+        // child's margin passes the room (D1708's `bl-bfc-end-truncated`
+        // truncates it in the root's own walk, which only a room starts).
+        // Measured unbroken it was 70px against a 50px room and moved
+        // whole (local headless Chrome keeps it, the margin truncated). It
+        // is laid out again against the room; one that breaks there all
+        // the same is refused by its avoid and moves whole as before.
+        if (kind != Breaks.BkTypePage()) {
+            if (kind != Breaks.BkTypeColumn()) {
+                return 0;
+            }
+        }
+        if (left == Lu.LuNone()) {
+            return 0;
+        }
+        if (left <= 0) {
+            return 0;
+        }
+        if (BlBreakAt(brk, kid, BlInside()) <= -1173001) {
+            return 0;
+        }
+        if (Breaks.BkAvoids(BlBreakAt(brk, kid, BlInside()), kind) == 0) {
+            return 0;
+        }
+        if (Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize()) <= left) {
+            return 0;
+        }
+        if (BlTruncEnd(frags, links, boxes, lines, facts, model, kidfrag) > left) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int BlAgainOk(Port.Cells brk, int kid, int room, int left, int kind, int floats) {
         // Whether to lay this child out again against the room that is
         // left: where `bl-inside-ok` allows a break inside it, or where it
@@ -4215,6 +4301,32 @@ internal static class Blocklayout {
         int frag = BlFragment(model, facts, frags, box, isize, size, mode, span, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         return frag;
+    }
+    internal static int BlEndAtTop(Port.Cells tokens, Port.Cells boxes, int box, int room) {
+        // D1719 (B25 leftovers (77)): whether a box whose finish
+        // `bl-end-refused` refused starts at a fragmentainer's top -- its
+        // room the whole page's, or below only its ancestors' start edges
+        // (`bl-top-box`) -- so that moving it gains nothing: it ends after
+        // its last child, the margin there truncated (css-break-3 5.2), and
+        // its block-end edge goes on alone, as a continuation's does. B1
+        // sliced it whole instead, the rest of its last child's margin
+        // carried onto the next page above the edge (a `flow-root` 190px
+        // child's 30px margin and 5px padding: 25px there, local headless
+        // Chrome 5px). One below other content is its parent's to move.
+        int pageroom = BlPageRoom(tokens, boxes);
+        if (pageroom == Lu.LuNone()) {
+            return 0;
+        }
+        if (room == Lu.LuNone()) {
+            return 0;
+        }
+        if (room >= pageroom) {
+            return 1;
+        }
+        if (BlTopBox(tokens, boxes) == box) {
+            return 1;
+        }
+        return 0;
     }
     internal static int BlEndRefused(Port.Cells boxes, Port.Cells lines, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells tokens, int box, int room, int kidroom, int walking, int cut, int stopped, int pending, int kind, int lastborder, int lastbottom, int top) {
         // Whether a walk that took every child finished where its block-end
@@ -16802,7 +16914,7 @@ internal static class Blocklayout {
                             int left0 = BlRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart);
                             int left = BlInsideLeft(upto, k, ksize, left0, BlEdgeEnd(model, brk, box, Fragment.FrComplete()));
                             int wattop = BlWalkAtTop(room, prev, BlPageRoom(tokens, boxes), tokens, boxes, box);
-                            if ((BlAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) || (BlAvoidRelaxed(brk, kid, kidroom, left, kind, BlPageRoom(tokens, boxes), BlShortColumn(tokens, boxes), wattop) == 1)) {
+                            if (((BlAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) || (BlAvoidRelaxed(brk, kid, kidroom, left, kind, BlPageRoom(tokens, boxes), BlShortColumn(tokens, boxes), wattop) == 1)) || (BlAvoidTruncates(frags, links, boxes, lines, facts, model, brk, kid, kidfrag, left, kind) == 1)) {
                                 int tmark = Port.CellsLen(tokens);
                                 Port.CellsDrop(frags, fmark);
                                 Port.CellsDrop(results, rmark);
@@ -17150,7 +17262,7 @@ internal static class Blocklayout {
                 }
                 if (retreat < 0) {
                     if ((endk >= 0) && (BmAt(model, box, BmMinBlock()) <= 0)) {
-                        if (BlResumed(tokens, box) == 1) {
+                        if ((BlResumed(tokens, box) == 1) || (BlEndAtTop(tokens, boxes, box, room) == 1)) {
                             Strut.StReset(struts, oend);
                             lastbottom = lastborder;
                             stopped = BlEndToken(boxes, lines, box) + 1;
