@@ -1073,41 +1073,56 @@ func main() {
 		paragraph := func(n int) string {
 			return `<style>` + base + `p{text-align:justify}</style><p>` + words(1, n) + `</p>`
 		}
+		// D1693: THE PROJECTION ALONE, min of three. Both terms grew in
+		// projection (the named-page flow's walks; the lines' stretch
+		// scans), and the rest of the render -- expand, resolve, emit -- is
+		// linear work that only pulled the mutants' ratios toward the fixed
+		// code's. The whole render at 1,500 -> 6,000 pages measured 4.0x
+		// fixed against the mutant's 5.5x, the bound 4.7x between them, and a
+		// loaded machine read 5.1x (D1689).
 		cost := func(src string) (float64, int) {
 			best, pages := math.Inf(1), 0
 			for i := 0; i < 3; i++ {
-				t0 := cpuNow()
 				e := mustNome(nomeapi.New(nomeapi.NewConfig()))
 				d := mustNome(e.Expand(src))
 				mustNome(d.Resolve(e))
+				t0 := cpuNow()
 				p := mustNome(e.Project(d, nomeapi.Medium{Inline: 360 * 64, FirstRoom: 260 * 64, NextRoom: 260 * 64}))
+				c := cpuNow() - t0
 				mustNome(e.Emit(p, d))
 				pages = int(p.Pages())
-				if c := cpuNow() - t0; c < best {
+				if c < best {
 					best = c
 				}
 			}
 			return best, pages
 		}
-		ratio := func(name string, gen func(int) string, n int, limit float64) {
+		ratio := func(name string, gen func(int) string, n, k int, limit float64) {
 			small, sp := cost(gen(n))
-			large, lp := cost(gen(4 * n))
-			pagesOK := "4x the pages"
-			if lp*8 < sp*4*7 || lp*8 > sp*4*9 {
+			large, lp := cost(gen(k * n))
+			want := fmt.Sprintf("%dx the pages", k)
+			pagesOK := want
+			if lp*8 < sp*k*7 || lp*8 > sp*k*9 {
 				pagesOK = fmt.Sprintf("%d and %d pages", sp, lp)
 			}
-			check("D1664 scale hunt: "+name+": n and 4n", pagesOK, "4x the pages")
-			near(fmt.Sprintf("D1664 scale hunt: %s: 4n costs under %.1fx n", name, limit), small, large, limit)
+			check(fmt.Sprintf("D1664 scale hunt: %s: n and %dn", name, k), pagesOK, want)
+			row := fmt.Sprintf("D1664 scale hunt: %s: %dn projects under %.1fx n", name, k, limit)
+			near(row, small, large, limit)
 			verdict := "linear"
 			if large >= limit*small {
-				verdict = fmt.Sprintf("%.1fx the CPU for 4x the input (%.3f s, %.3f s)", large/small, small, large)
+				verdict = fmt.Sprintf("%.1fx the projection CPU for %dx the input (%.3f s, %.3f s)", large/small, k, small, large)
 			}
-			check(fmt.Sprintf("D1664 scale hunt: %s: 4n costs under %.1fx n", name, limit), verdict, "linear")
+			check(row, verdict, "linear")
 		}
-		// Before 5.9x, after 3.5x (1,500 and 6,000 pages).
-		ratio("alternating page geometry, its rest (ST32)", breaks, 1500, 4.7)
-		// Before 10.4x, after 2.6x (3,000 and 12,000 words).
-		ratio("one long paragraph (ST24)", paragraph, 3000, 5)
+		// D1693: 2,000 -> 16,000 pages, the projection 8.2x fixed and 19.8x
+		// with the path summary dropped (D1664's mutant; Go, this machine,
+		// min of three). The quadratic term's share grows with the size, and
+		// at 8x the input the two sit 2.4x apart, the bound their geometric
+		// mean, 1.55x from each (4x the pages left them 1.4x apart).
+		ratio("alternating page geometry, its rest (ST32)", breaks, 2000, 8, 12.7)
+		// D1693: 12,000 -> 48,000 words, the projection 4.2x fixed and 17.4x
+		// with the slices ignored (D1666's mutant), the bound 2x from each.
+		ratio("one long paragraph (ST24)", paragraph, 12000, 4, 8.5)
 	}
 
 	// D1664: D1652'S BOUND, HELD FROM ABOVE. `bl-mc-cut` answers a multicol
