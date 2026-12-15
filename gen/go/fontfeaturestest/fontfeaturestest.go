@@ -370,3 +370,131 @@ func TestUnusedFaceFeaturesDoNotChangeAParagraph(t *testing.T) {
 	port.CellsPush(used, 1)
 	port.AssertEq(t, fontfeatures.FfFaceUsed(memo, used), 1, "an actually used face activates features")
 }
+
+func memoSame(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	if int32(len(aV)) != int32(len(bV)) {
+		return 0
+	}
+	var i int32 = 0
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func memoNext(seed int32) int32 {
+	return ((seed * 75) + 74) % 65537
+}
+
+func TestD1701CachedFontVariantsAnswerAsTheFreshRead(t *testing.T) {
+	var blob []byte = port.TextBlob("tabular-nums|tabular-nums|  oldstyle-nums slashed-zero |normal|none|auto|small-caps|all-small-caps|petite-caps|all-petite-caps|unicase|titling-caps|lining-nums proportional-nums|diagonal-fractions ordinal|stacked-fractions|super|sub|jis78|jis83|jis90|jis04|simplified|traditional|full-width|proportional-width|ruby|historical-forms|common-ligatures no-discretionary-ligatures|no-common-ligatures historical-ligatures contextual|no-contextual|discretionary-ligatures|bogus words here|   |tabular-nums lining-nums slashed-zero ordinal diagonal-fractions small-caps|TABULAR-NUMS|tabular-nums oldstyle-nums tabular-nums|super sub|\"tnum\" off, \"liga\" 0|\"smcp\"|normal small-caps|")
+	var spans *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var memo *port.Cells = port.NewCells()
+	var defaults *port.Cells = port.NewCells()
+	var cdefaults *port.Cells = port.NewCells()
+	var wc *port.Cells = port.NewCells()
+	var cold *port.Cells = port.NewCells()
+	var key *port.Cells = port.NewCells()
+	var delta *port.Cells = port.NewCells()
+	var fresh *port.Cells = port.NewCells()
+	var kept *port.Cells = port.NewCells()
+	var once *port.Cells = port.NewCells()
+	var tnum *port.Cells = port.NewCells()
+	var seed int32 = 11
+	var i int32 = 0
+	var at int32 = 0
+	var records int32 = 0
+	var el int32 = 0
+	var differ int32 = 0
+	var changed int32 = 0
+	var styled int32 = 0
+	for i < port.BlobLen(blob) {
+		if port.BlobU8(blob, i) == 124 {
+			port.CellsPush(spans, at)
+			port.CellsPush(spans, i-at)
+			at = i + 1
+		}
+		i += 1
+	}
+	for el < 400 {
+		var s int32 = 129
+		for s <= 150 {
+			if (s == 130) || ((s == 150) || ((s >= 136) && (s <= 143))) {
+				seed = memoNext(seed)
+				if (seed % 5) < 2 {
+					var v int32 = memoNext(seed) % (port.CellsLen(spans) / 2)
+					port.CellsPush(rows, el)
+					port.CellsPush(rows, s)
+					port.CellsPush(rows, port.CellsAt(spans, v*2))
+					port.CellsPush(rows, port.CellsAt(spans, (v*2)+1))
+					port.CellsPush(rows, -1)
+					records += 1
+				}
+			}
+			s += 1
+		}
+		el += 1
+	}
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, records)
+	port.CellsPush(rows, -1156001)
+	fontfeatures.FfDefault(defaults)
+	fontfeatures.FfCanonical(defaults)
+	fontfeatures.FfDefaultMemo(wc, key, cdefaults)
+	port.AssertEq(t, memoSame(defaults, cdefaults), 1, "the defaults, first asked")
+	fontfeatures.FfDefaultMemo(wc, key, cdefaults)
+	port.AssertEq(t, memoSame(defaults, cdefaults), 1, "the defaults, kept")
+	el = 0
+	for el < 401 {
+		var script int32 = 0
+		var spacing int32 = el % 2
+		if (el % 3) == 0 {
+			script = shape.ShTagArab()
+		}
+		var a int32 = fontfeatures.FfStyleFrom(blob, rows, memo, 0, el, spacing, script, defaults, fresh)
+		var b int32 = fontfeatures.FfStyleMemo(blob, rows, memo, 0, el, spacing, script, defaults, wc, key, delta, kept)
+		port.CellsDrop(cold, 0)
+		var c int32 = fontfeatures.FfStyleMemo(blob, rows, memo, 0, el, spacing, script, defaults, cold, key, delta, once)
+		if (a != b) || ((a != c) || ((memoSame(fresh, kept) == 0) || (memoSame(fresh, once) == 0))) {
+			differ += 1
+		}
+		styled += a
+		// Element 400 holds no row: the features with no control.
+		fontfeatures.FfStyleFrom(blob, rows, memo, 0, 400, spacing, script, defaults, once)
+		if memoSame(fresh, once) == 0 {
+			changed += 1
+		}
+		el += 1
+	}
+	port.AssertEq(t, differ, 0, "every element's features, cached and afresh, as ff-style-from's")
+	if styled > 300 {
+		styled = 1
+	} else {
+		styled = 0
+	}
+	port.AssertEq(t, styled, 1, "most elements hold a font control")
+	// 133 of the 392 change them: a value of another property's
+	// keywords, or none, sets nothing.
+	if changed > 100 {
+		changed = 1
+	} else {
+		changed = 0
+	}
+	port.AssertEq(t, changed, 1, "and a third of them change the features")
+	i = 0
+	for i < 12 {
+		port.CellsPush(tnum, port.BlobU8(blob, i))
+		i += 1
+	}
+	at = wordcache.WcMemoFind(wc, 1, tnum)
+	if at >= 0 {
+		at = 1
+	}
+	port.AssertEq(t, at, 1, "a numeric value's answer is kept")
+}

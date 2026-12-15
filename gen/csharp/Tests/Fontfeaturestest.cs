@@ -356,4 +356,128 @@ public static class Fontfeaturestest {
         Port.CellsPush(used, 1);
         Port.AssertEq(Fontfeatures.FfFaceUsed(memo, used), 1, "an actually used face activates features");
     }
+    internal static int MemoSame(Port.Cells a, Port.Cells b) {
+        if (Port.CellsLen(a) != Port.CellsLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < Port.CellsLen(a)) {
+            if (Port.CellsAt(a, i) != Port.CellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int MemoNext(int seed) {
+        return ((seed * 75) + 74) % 65537;
+    }
+    [Xunit.Fact]
+    public static void TestD1701CachedFontVariantsAnswerAsTheFreshRead() {
+        byte[] blob = Port.TextBlob("tabular-nums|tabular-nums|  oldstyle-nums slashed-zero |normal|none|auto|small-caps|all-small-caps|petite-caps|all-petite-caps|unicase|titling-caps|lining-nums proportional-nums|diagonal-fractions ordinal|stacked-fractions|super|sub|jis78|jis83|jis90|jis04|simplified|traditional|full-width|proportional-width|ruby|historical-forms|common-ligatures no-discretionary-ligatures|no-common-ligatures historical-ligatures contextual|no-contextual|discretionary-ligatures|bogus words here|   |tabular-nums lining-nums slashed-zero ordinal diagonal-fractions small-caps|TABULAR-NUMS|tabular-nums oldstyle-nums tabular-nums|super sub|\"tnum\" off, \"liga\" 0|\"smcp\"|normal small-caps|");
+        Port.Cells spans = Port.NewCells();
+        Port.Cells rows = Port.NewCells();
+        Port.Cells memo = Port.NewCells();
+        Port.Cells defaults = Port.NewCells();
+        Port.Cells cdefaults = Port.NewCells();
+        Port.Cells wc = Port.NewCells();
+        Port.Cells cold = Port.NewCells();
+        Port.Cells key = Port.NewCells();
+        Port.Cells delta = Port.NewCells();
+        Port.Cells fresh = Port.NewCells();
+        Port.Cells kept = Port.NewCells();
+        Port.Cells once = Port.NewCells();
+        Port.Cells tnum = Port.NewCells();
+        int seed = 11;
+        int i = 0;
+        int at = 0;
+        int records = 0;
+        int el = 0;
+        int differ = 0;
+        int changed = 0;
+        int styled = 0;
+        while (i < Port.BlobLen(blob)) {
+            if (Port.BlobU8(blob, i) == 124) {
+                Port.CellsPush(spans, at);
+                Port.CellsPush(spans, i - at);
+                at = i + 1;
+            }
+            i += 1;
+        }
+        while (el < 400) {
+            int s = 129;
+            while (s <= 150) {
+                if ((s == 130) || ((s == 150) || ((s >= 136) && (s <= 143)))) {
+                    seed = MemoNext(seed);
+                    if ((seed % 5) < 2) {
+                        int v = MemoNext(seed) % (Port.CellsLen(spans) / 2);
+                        Port.CellsPush(rows, el);
+                        Port.CellsPush(rows, s);
+                        Port.CellsPush(rows, Port.CellsAt(spans, v * 2));
+                        Port.CellsPush(rows, Port.CellsAt(spans, (v * 2) + 1));
+                        Port.CellsPush(rows, -1);
+                        records += 1;
+                    }
+                }
+                s += 1;
+            }
+            el += 1;
+        }
+        Port.CellsPush(rows, 0);
+        Port.CellsPush(rows, records);
+        Port.CellsPush(rows, -1156001);
+        Fontfeatures.FfDefault(defaults);
+        Fontfeatures.FfCanonical(defaults);
+        Fontfeatures.FfDefaultMemo(wc, key, cdefaults);
+        Port.AssertEq(MemoSame(defaults, cdefaults), 1, "the defaults, first asked");
+        Fontfeatures.FfDefaultMemo(wc, key, cdefaults);
+        Port.AssertEq(MemoSame(defaults, cdefaults), 1, "the defaults, kept");
+        el = 0;
+        while (el < 401) {
+            int script = 0;
+            int spacing = el % 2;
+            if ((el % 3) == 0) {
+                script = Shape.ShTagArab();
+            }
+            int a = Fontfeatures.FfStyleFrom(blob, rows, memo, 0, el, spacing, script, defaults, fresh);
+            int b = Fontfeatures.FfStyleMemo(blob, rows, memo, 0, el, spacing, script, defaults, wc, key, delta, kept);
+            Port.CellsDrop(cold, 0);
+            int c = Fontfeatures.FfStyleMemo(blob, rows, memo, 0, el, spacing, script, defaults, cold, key, delta, once);
+            if ((a != b) || ((a != c) || ((MemoSame(fresh, kept) == 0) || (MemoSame(fresh, once) == 0)))) {
+                differ += 1;
+            }
+            styled += a;
+            // Element 400 holds no row: the features with no control.
+            Fontfeatures.FfStyleFrom(blob, rows, memo, 0, 400, spacing, script, defaults, once);
+            if (MemoSame(fresh, once) == 0) {
+                changed += 1;
+            }
+            el += 1;
+        }
+        Port.AssertEq(differ, 0, "every element's features, cached and afresh, as ff-style-from's");
+        if (styled > 300) {
+            styled = 1;
+        } else {
+            styled = 0;
+        }
+        Port.AssertEq(styled, 1, "most elements hold a font control");
+        // 133 of the 392 change them: a value of another property's
+        // keywords, or none, sets nothing.
+        if (changed > 100) {
+            changed = 1;
+        } else {
+            changed = 0;
+        }
+        Port.AssertEq(changed, 1, "and a third of them change the features");
+        i = 0;
+        while (i < 12) {
+            Port.CellsPush(tnum, Port.BlobU8(blob, i));
+            i += 1;
+        }
+        at = Wordcache.WcMemoFind(wc, 1, tnum);
+        if (at >= 0) {
+            at = 1;
+        }
+        Port.AssertEq(at, 1, "a numeric value's answer is kept");
+    }
 }

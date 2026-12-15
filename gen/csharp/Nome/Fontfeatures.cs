@@ -437,13 +437,13 @@ internal static class Fontfeatures {
         }
         return 0;
     }
-    internal static int FfStyledOwner(Port.Cells rows, int el) {
+    internal static int FfStyledFirst(Port.Cells rows, int el) {
         int n = Port.CellsLen(rows);
         if ((el < 0) || (n < 3)) {
-            return 0;
+            return -1;
         }
         if (Port.CellsAt(rows, n - 1) != -1156001) {
-            return 0;
+            return -1;
         }
         int start = Port.CellsAt(rows, n - 3);
         int count = Port.CellsAt(rows, n - 2);
@@ -463,8 +463,14 @@ internal static class Fontfeatures {
         if (lo < count) {
             int at = start + (lo * 5);
             if ((Port.CellsAt(rows, at) == el) && (Port.CellsAt(rows, at + 1) <= 143)) {
-                return 1;
+                return at;
             }
+        }
+        return -1;
+    }
+    internal static int FfStyledOwner(Port.Cells rows, int el) {
+        if (FfStyledFirst(rows, el) >= 0) {
+            return 1;
         }
         return 0;
     }
@@ -493,6 +499,126 @@ internal static class Fontfeatures {
             FfLow(t, Usedtext.UtFrom(t, rows, el, 141), Usedtext.UtTo(t, rows, el, 141), want);
         }
         return styled;
+    }
+    public static int FfSlotKind(int slot) {
+        // `ff-control`'s kind for font-control slot `slot` (not 141).
+        if (slot < 141) {
+            return slot - 136;
+        }
+        return slot - 137;
+    }
+    public static int FfVariantDelta(byte[] t, int from, int to, int kind, Port.Cells delta) {
+        // What `ff-variant` sets for the value `from`..`to` of kind `kind`,
+        // as `ff-control` sets it on a map holding only its marker cell.
+        Port.CellsDrop(delta, 0);
+        Port.CellsPush(delta, FfMarker());
+        Port.Cells toks = Port.NewCells();
+        int i = 0;
+        Csstokens.CssTokenizeRange(toks, t, from, to);
+        while (i < Port.CellsLen(toks)) {
+            if (Port.CellsAt(toks, i) == Csstokens.CtIdent()) {
+                int word = Featuretags.FtKeyword(t, toks, i);
+                FfControl(kind, word, delta);
+            }
+            i += 3;
+        }
+        return 0;
+    }
+    public static int FfVariantMemo(byte[] t, int from, int to, int kind, Port.Cells wc, Port.Cells key, Port.Cells delta, Port.Cells want) {
+        // `ff-variant` for the value `from`..`to` (trimmed, -1 for none),
+        // its answer from `wc` when kept. Answers 1 for a kept answer.
+        if (from < 0) {
+            return 0;
+        }
+        if (from >= to) {
+            return 0;
+        }
+        Port.CellsDrop(key, 0);
+        int i = from;
+        while (i < to) {
+            Port.CellsPush(key, Port.BlobU8(t, i));
+            i += 1;
+        }
+        int e = Wordcache.WcMemoFind(wc, kind, key);
+        if (e >= 0) {
+            int at = Wordcache.WcMemoVals(wc, e);
+            int count = Wordcache.WcMemoCount(wc, e);
+            int k = 1;
+            while (k < count) {
+                int tag = Port.CellsAt(wc, at + k);
+                int value = Port.CellsAt(wc, (at + k) + 1);
+                FfSet(want, tag, value);
+                k += 2;
+            }
+            return 1;
+        }
+        FfVariantDelta(t, from, to, kind, delta);
+        Wordcache.WcMemoPut(wc, kind, key, delta);
+        int q = 1;
+        while (q < Port.CellsLen(delta)) {
+            int dtag = Port.CellsAt(delta, q);
+            int dvalue = Port.CellsAt(delta, q + 1);
+            FfSet(want, dtag, dvalue);
+            q += 2;
+        }
+        return 0;
+    }
+    public static int FfDefaultMemo(Port.Cells wc, Port.Cells key, Port.Cells defaults) {
+        // `ff-default` then `ff-canonical` into `defaults`, kept in `wc` as
+        // kind 7 with no bytes: the same cells every time.
+        Port.CellsDrop(key, 0);
+        int e = Wordcache.WcMemoFind(wc, 7, key);
+        if (e >= 0) {
+            int at = Wordcache.WcMemoVals(wc, e);
+            int count = Wordcache.WcMemoCount(wc, e);
+            // Bound first: Rust refuses `wc` lent twice in one call (E0502).
+            Port.CellsDrop(defaults, 0);
+            Port.CellsAppend(defaults, wc, at, count);
+            return 1;
+        }
+        FfDefault(defaults);
+        FfCanonical(defaults);
+        Wordcache.WcMemoPut(wc, 7, key, defaults);
+        return 0;
+    }
+    public static int FfStyleMemo(byte[] t, Port.Cells rows, Port.Cells memo, int face, int el, int spacing, int script, Port.Cells defaults, Port.Cells wc, Port.Cells key, Port.Cells delta, Port.Cells want) {
+        FfCopy(defaults, want);
+        if (script == Shape.ShTagArab()) {
+            FfSet(want, 1819570785, 0);
+            FfSet(want, 1819570797, 0);
+        }
+        FfFaceApply(memo, face, want);
+        int first = FfStyledFirst(rows, el);
+        int lfrom = -1;
+        int lto = -1;
+        if (first >= 0) {
+            int n = Port.CellsLen(rows);
+            int end = Port.CellsAt(rows, n - 3) + (5 * Port.CellsAt(rows, n - 2));
+            int r = first;
+            while ((r < end) && ((Port.CellsAt(rows, r) == el) && (Port.CellsAt(rows, r + 1) <= 143))) {
+                int slot = Port.CellsAt(rows, r + 1);
+                int raw = Port.CellsAt(rows, r + 2);
+                int rawto = raw + Port.CellsAt(rows, r + 3);
+                int from = Kwtable.KwTrimLeft(t, raw, rawto);
+                int to = Kwtable.KwTrimRight(t, raw, rawto);
+                if (slot == 141) {
+                    lfrom = from;
+                    lto = to;
+                } else {
+                    FfVariantMemo(t, from, to, FfSlotKind(slot), wc, key, delta, want);
+                }
+                r += 5;
+            }
+        }
+        if (spacing != 0) {
+            FfSet(want, 1818847073, 0);
+            FfSet(want, 1668049255, 0);
+        }
+        if (first >= 0) {
+            FfLow(t, lfrom, lto, want);
+            return 1;
+        }
+        return 0;
     }
     public static int FfStyle(byte[] t, Port.Cells rows, Port.Cells memo, int face, int el, int spacing, int script, Port.Cells want) {
         Port.Cells defaults = Port.NewCells();

@@ -163,13 +163,15 @@ pub(crate) fn cs_script_at(scripts: &mut crate::port::Cells, start: i32) -> i32 
     }
     return sc_tag_dflt();
 }
-pub(crate) fn cs_configs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, memo: &mut crate::port::Cells, owner: &mut crate::port::Cells, el: i32, chface: &mut crate::port::Cells, sizes: &mut crate::port::Cells, letters: &mut crate::port::Cells, scripts: &mut crate::port::Cells, mut ids: &mut crate::port::Cells, mut configs: &mut crate::port::Cells) -> i32 {
+pub(crate) fn cs_configs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, memo: &mut crate::port::Cells, owner: &mut crate::port::Cells, el: i32, chface: &mut crate::port::Cells, sizes: &mut crate::port::Cells, letters: &mut crate::port::Cells, scripts: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut ids: &mut crate::port::Cells, mut configs: &mut crate::port::Cells) -> i32 {
     let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let previous: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let low: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let key: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let record: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let defaults: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mkey: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mdelta: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
     let mut last_owner: i32 = -1;
     let mut last_face: i32 = -1;
@@ -180,8 +182,9 @@ pub(crate) fn cs_configs(boxes: &mut crate::port::Cells, nodes: &mut crate::port
     let mut script_end: i32 = 0;
     let mut script_row: i32 = 0;
     let mut script_tag: i32 = sc_tag_dflt();
-    ff_default(defaults);
-    ff_canonical(defaults);
+    // D1701: the defaults and each owner's font-variant answers from
+    // the pass's word cache (`ff-default-memo`, `ff-style-memo`).
+    ff_default_memo(wc, mkey, defaults);
     while i < crate::port::cells_len(owner) {
         let r#box: i32 = crate::port::cells_at(owner, i);
         let face: i32 = crate::port::cells_at(chface, i);
@@ -213,7 +216,7 @@ pub(crate) fn cs_configs(boxes: &mut crate::port::Cells, nodes: &mut crate::port
             if language == 3 {
                 lang = 48;
             }
-            let styled: i32 = ff_style_from(t, rows, memo, face, oe, spacing, script_tag, defaults, want);
+            let styled: i32 = ff_style_memo(t, rows, memo, face, oe, spacing, script_tag, defaults, wc, mkey, mdelta, want);
             let mut caps: i32 = 0;
             let mut position: i32 = 0;
             let mut q: i32 = 0;
@@ -487,7 +490,7 @@ pub fn cs_shape(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     let n: i32 = crate::port::cells_len(cps);
     let mut start: i32 = 0;
     let mut direct: i32 = 0;
-    cs_configs(boxes, nodes, attrs, text, t, rows, memo, owner, el, chface, sizes, letters, scripts, ids, configs);
+    cs_configs(boxes, nodes, attrs, text, t, rows, memo, owner, el, chface, sizes, letters, scripts, wc, ids, configs);
     crate::port::cells_drop(buf, 0);
     crate::port::cells_drop(precision, 0);
     while start < n {

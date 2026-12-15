@@ -2,16 +2,17 @@
 (ns nome.fontfeaturestest
   (:require [nome.lang :refer [I32 Blob Cells Bytes new-bytes bytes-push bytes-blob]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
-            [nome.port :refer [cells-len cells-at cells-push cells-set]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set cells-drop blob-len blob-u8]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.featuretags :refer [ft-read]]
-            [nome.fontfeatures :refer [ff-style-active ff-default ff-default-script ff-set ff-apply ff-face-index ff-face-apply ff-face-active ff-face-used ff-canonical]]
+            [nome.fontfeatures :refer [ff-style-active ff-default ff-default-script ff-set ff-apply ff-face-index ff-face-apply ff-face-active ff-face-used ff-canonical
+                                       ff-style-from ff-style-memo ff-default-memo]]
             [nome.shape :refer [sh-feature-value sh-default-features sh-legacy-value sh-tag-arab]]
             [nome.cssshape :refer [cs-size]]
             [nome.para :refer [pa-run-source-v]]
-            [nome.wordcache :refer [wc-context-of]]
+            [nome.wordcache :refer [wc-context-of wc-memo-find]]
             [nome.fontpick :refer [fp-range-of]]
-            [kin.lang :refer [defn return let if != == set while do < +]]))
+            [kin.lang :refer [defn return let if != == set while do comment and or < > <= >= + - * rem quot]]))
 
 (defn ^I32 read-features [^Blob b ^:mut ^Cells out]
   (let [^Cells toks (new-cells)]
@@ -229,3 +230,82 @@
     (assert-eq (ff-face-used memo used) 0 "an unused face's feature suffix is inert")
     (cells-push used 1)
     (assert-eq (ff-face-used memo used) 1 "an actually used face activates features")))
+
+;; D1701: `ff-style-memo` (the font-control rows walked once, each value's
+;; features kept in the pass's word cache) answers as `ff-style-from` (each
+;; slot searched for, each value tokenized). 400 elements, each holding a
+;; pseudo-random subset of slots 130 and 136-143 and 150 (141 the low-level
+;; settings, 130 and 150 neighbours either side), each value one of the pool
+;; below -- valid, invalid, repeated keywords, case, white space, a value too
+;; long to keep, equal bytes at two offsets -- under two scripts, letter
+;; spacing on and off; once with one cache across the elements (hits) and
+;; once with an empty cache each time (misses). The defaults the same way.
+(defn ^I32 memo-same [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 memo-next [^I32 seed]
+  (return (rem (+ (* seed 75) 74) 65537)))
+
+(deftest test-d1701-cached-font-variants-answer-as-the-fresh-read
+  (let [^Blob blob (text-blob "tabular-nums|tabular-nums|  oldstyle-nums slashed-zero |normal|none|auto|small-caps|all-small-caps|petite-caps|all-petite-caps|unicase|titling-caps|lining-nums proportional-nums|diagonal-fractions ordinal|stacked-fractions|super|sub|jis78|jis83|jis90|jis04|simplified|traditional|full-width|proportional-width|ruby|historical-forms|common-ligatures no-discretionary-ligatures|no-common-ligatures historical-ligatures contextual|no-contextual|discretionary-ligatures|bogus words here|   |tabular-nums lining-nums slashed-zero ordinal diagonal-fractions small-caps|TABULAR-NUMS|tabular-nums oldstyle-nums tabular-nums|super sub|\"tnum\" off, \"liga\" 0|\"smcp\"|normal small-caps|")
+        ^Cells spans (new-cells) ^Cells rows (new-cells) ^Cells memo (new-cells)
+        ^Cells defaults (new-cells) ^Cells cdefaults (new-cells)
+        ^Cells wc (new-cells) ^Cells cold (new-cells) ^Cells key (new-cells) ^Cells delta (new-cells)
+        ^Cells fresh (new-cells) ^Cells kept (new-cells) ^Cells once (new-cells) ^Cells tnum (new-cells)
+        ^:mut ^I32 seed 11 ^:mut ^I32 i 0 ^:mut ^I32 at 0 ^:mut ^I32 records 0
+        ^:mut ^I32 el 0 ^:mut ^I32 differ 0 ^:mut ^I32 changed 0 ^:mut ^I32 styled 0]
+    (while (< i (blob-len blob))
+      (do (if (== (blob-u8 blob i) 124)
+            (do (cells-push spans at) (cells-push spans (- i at)) (set at (+ i 1))))
+          (set i (+ i 1))))
+    (while (< el 400)
+      (let [^:mut ^I32 s 129]
+        (while (<= s 150)
+          (do (if (or (== s 130) (or (== s 150) (and (>= s 136) (<= s 143))))
+                (do (set seed (memo-next seed))
+                    (if (< (rem seed 5) 2)
+                      (let [^I32 v (rem (memo-next seed) (quot (cells-len spans) 2))]
+                        (cells-push rows el) (cells-push rows s)
+                        (cells-push rows (cells-at spans (* v 2))) (cells-push rows (cells-at spans (+ (* v 2) 1)))
+                        (cells-push rows -1)
+                        (set records (+ records 1))))))
+              (set s (+ s 1))))
+        (set el (+ el 1))))
+    (cells-push rows 0) (cells-push rows records) (cells-push rows -1156001)
+    (ff-default defaults) (ff-canonical defaults)
+    (ff-default-memo wc key cdefaults)
+    (assert-eq (memo-same defaults cdefaults) 1 "the defaults, first asked")
+    (ff-default-memo wc key cdefaults)
+    (assert-eq (memo-same defaults cdefaults) 1 "the defaults, kept")
+    (set el 0)
+    (while (< el 401)
+      (let [^:mut ^I32 script 0 ^I32 spacing (rem el 2)]
+        (if (== (rem el 3) 0) (set script (sh-tag-arab)))
+        (let [^I32 a (ff-style-from blob rows memo 0 el spacing script defaults fresh)
+              ^I32 b (ff-style-memo blob rows memo 0 el spacing script defaults wc key delta kept)]
+          (cells-drop cold 0)
+          (let [^I32 c (ff-style-memo blob rows memo 0 el spacing script defaults cold key delta once)]
+            (if (or (!= a b) (or (!= a c) (or (== (memo-same fresh kept) 0) (== (memo-same fresh once) 0))))
+              (set differ (+ differ 1))))
+          (set styled (+ styled a))
+          (comment "Element 400 holds no row: the features with no control.")
+          (ff-style-from blob rows memo 0 400 spacing script defaults once)
+          (if (== (memo-same fresh once) 0) (set changed (+ changed 1)))
+          (set el (+ el 1)))))
+    (assert-eq differ 0 "every element's features, cached and afresh, as ff-style-from's")
+    (if (> styled 300) (set styled 1) (set styled 0))
+    (assert-eq styled 1 "most elements hold a font control")
+    (comment "133 of the 392 change them: a value of another property's")
+    (comment "keywords, or none, sets nothing.")
+    (if (> changed 100) (set changed 1) (set changed 0))
+    (assert-eq changed 1 "and a third of them change the features")
+    (set i 0)
+    (while (< i 12) (do (cells-push tnum (blob-u8 blob i)) (set i (+ i 1))))
+    (set at (wc-memo-find wc 1 tnum))
+    (if (>= at 0) (set at 1))
+    (assert-eq at 1 "a numeric value's answer is kept")))

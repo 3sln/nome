@@ -292,6 +292,46 @@
       (cells-set wc 4 (- (cells-at wc 4) 1)))
     (return e)))
 
+;; D1701: A COMPUTED FONT-FEATURE ANSWER, ONCE A PASS. `ff-variant` read a
+;; `font-variant-*` value again for every paragraph that inherits it (a
+;; financial table's `tabular-nums`, once a cell); its answer is a function of
+;; the value's bytes and the property alone, so it is kept here as a piece
+;; is: keyed as a unit, with `followed` 4, the property's kind for the
+;; context and the value's bytes for the code points, its answer's cells in
+;; the rows (padded to whole rows of twelve) and their count as the trail.
+;; Not counted as units; not kept past the same bounds (a value longer than
+;; `wc-max-unit` bytes, a full arena), where the caller computes it afresh.
+
+(defn ^:pub ^I32 wc-memo-followed [] (return 4))
+
+(defn ^:pub ^I32 wc-memo-find [^Cells wc ^I32 kind ^Cells key]
+  (comment "The record keeping the answer for (`kind`, `key`), or -1.")
+  (let [^I32 n (cells-len key)
+        ^I32 h (wc-hash kind (wc-memo-followed) key 0 n)]
+    (return (wc-find wc h kind (wc-memo-followed) key 0 n))))
+
+(defn ^:pub ^I32 wc-memo-put [^:mut ^Cells wc ^I32 kind ^Cells key ^Cells vals]
+  (comment "Keep `vals` as the answer for (`kind`, `key`): the record, or -1")
+  (comment "where it is not kept.")
+  (let [^I32 n (cells-len key)
+        ^I32 h (wc-hash kind (wc-memo-followed) key 0 n)
+        ^I32 count (cells-len vals)
+        ^I32 nrows (quot (+ count 11) 12)
+        ^Cells padded (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i (* nrows 12))
+      (do (if (< i count) (cells-push padded (cells-at vals i)) (cells-push padded 0))
+          (set i (+ i 1))))
+    (return (wc-aux-put wc h kind (wc-memo-followed) key 0 n padded nrows count))))
+
+(defn ^:pub ^I32 wc-memo-count [^Cells wc ^I32 e]
+  (comment "How many cells record `e`'s answer holds.")
+  (return (cells-at wc (+ e 6))))
+
+(defn ^:pub ^I32 wc-memo-vals [^Cells wc ^I32 e]
+  (comment "Where record `e`'s answer starts in the arena.")
+  (return (+ (+ e 7) (cells-at wc (+ e 4)))))
+
 (defn ^I32 wc-solo [^Blob b ^I32 f ^Cells cps ^I32 at ^I32 script ^I32 lang
                     ^Cells want ^:mut ^Cells norm ^:mut ^Cells work
                     ^:mut ^Cells plan ^I32 rtl ^:mut ^Cells pd ^:mut ^Cells wc

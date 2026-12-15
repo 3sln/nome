@@ -242,6 +242,42 @@ pub(crate) fn wc_aux_put(mut wc: &mut crate::port::Cells, h: i32, ctx: i32, foll
     }
     return e;
 }
+pub fn wc_memo_followed() -> i32 {
+    return 4;
+}
+pub fn wc_memo_find(wc: &mut crate::port::Cells, kind: i32, key: &mut crate::port::Cells) -> i32 {
+    // The record keeping the answer for (`kind`, `key`), or -1.
+    let n: i32 = crate::port::cells_len(key);
+    let h: i32 = wc_hash(kind, wc_memo_followed(), key, 0, n);
+    return wc_find(wc, h, kind, wc_memo_followed(), key, 0, n);
+}
+pub fn wc_memo_put(mut wc: &mut crate::port::Cells, kind: i32, key: &mut crate::port::Cells, vals: &mut crate::port::Cells) -> i32 {
+    // Keep `vals` as the answer for (`kind`, `key`): the record, or -1
+    // where it is not kept.
+    let n: i32 = crate::port::cells_len(key);
+    let h: i32 = wc_hash(kind, wc_memo_followed(), key, 0, n);
+    let count: i32 = crate::port::cells_len(vals);
+    let nrows: i32 = (count + 11) / 12;
+    let padded: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < (nrows * 12) {
+        if i < count {
+            crate::port::cells_push(padded, crate::port::cells_at(vals, i));
+        } else {
+            crate::port::cells_push(padded, 0);
+        }
+        i += 1;
+    }
+    return wc_aux_put(wc, h, kind, wc_memo_followed(), key, 0, n, padded, nrows, count);
+}
+pub fn wc_memo_count(wc: &mut crate::port::Cells, e: i32) -> i32 {
+    // How many cells record `e`'s answer holds.
+    return crate::port::cells_at(wc, e + 6);
+}
+pub fn wc_memo_vals(wc: &mut crate::port::Cells, e: i32) -> i32 {
+    // Where record `e`'s answer starts in the arena.
+    return (e + 7) + crate::port::cells_at(wc, e + 4);
+}
 pub(crate) fn wc_solo(b: &[u8], f: i32, cps: &mut crate::port::Cells, at: i32, script: i32, lang: i32, want: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, ctx: i32) -> i32 {
     // The record of character `at` of `cps`: its trail 1 when it is
     // solo, with its one row shaped alone; -1 where the arena is full.

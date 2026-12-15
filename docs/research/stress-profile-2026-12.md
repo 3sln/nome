@@ -1332,3 +1332,69 @@ thousands of the fits take each path (the law asserts both). A second law checks
 column test, the no-columns overflow test, the hard-character test, the end
 not mandatory, the index's tailoring not compared, CR not hard, an
 opportunity before the end ignored) all fail it.
+
+## 16. After D1701 (a computed font-variant value read once a pass)
+
+**The term** (§15's next one): `cs-configs` asked `ff-style-from` for every
+paragraph's owner, and that asked each of the seven `font-variant-*` slots
+(136-140, 142, 143) by a search of the sparse rows -- two searches a present
+slot, start and end -- and tokenized the value it found, then `ft-keyword`
+built a code-point list of each word to look it up. A financial table's
+cells all inherit one `font-variant-numeric: tabular-nums`, so the same
+twelve bytes were tokenized and looked up once a cell. Go pprof of the
+single table (250 pages): `csConfigs` 3.6% inclusive, `FfStyleFrom` 1.5%
+(`FfVariant` 1.2%, mostly `FtKeyword` and the tokenizer), `FfDefault` 0.9%
+(the shaping defaults rebuilt and sorted a paragraph).
+
+**The change** (kin/fontfeatures.kin, kin/wordcache.kin, kin/cssshape.kin;
+no host change):
+
+1. `ff-style-memo` walks `el`'s font-control rows from the one
+   `ff-styled-first` found (the lower bound `ff-styled-owner` already made):
+   the rows are sorted by (element, slot), so the walk meets them in
+   `ff-style-from`'s order, and slot 141 (`font-feature-settings`) is kept
+   for the low-level settings after -- no further search.
+2. Each value's answer comes from the pass's word cache `wc`, keyed by the
+   property (`ff-control`'s kind) and the value's trimmed bytes
+   (`wc-memo-find`/`wc-memo-put`: a record keyed as a unit is, `followed` 4,
+   the answer in its rows and its length as the trail; not counted as a
+   unit, not kept past `wc-max-unit` bytes or a full arena). The answer is
+   what `ff-control` sets on a map holding only its marker
+   (`ff-variant-delta`), set again on `want` in that order: a tag `want`
+   holds takes the last value set, a new one is appended where it was first
+   set, exactly as the sets themselves leave it.
+3. The shaping defaults (`ff-default` then `ff-canonical`) are kept the same
+   way (kind 7, no bytes): the same cells every paragraph.
+
+`ff-style-from` is unchanged and is the law's reference.
+
+**Counts** (four-host drivers' Rust and Go arms, `--stage=render`, a process
+a document, interleaved, median of three rounds; instructions retired, G;
+main 7b25b19e2 against D1701):
+
+| input | Rust | Go |
+| --- | --- | --- |
+| single table 250 | 51.49 -> 50.50 (-1.9%) | 99.17 -> 97.42 (-1.8%) |
+| split60 250 | 70.13 -> 68.78 (-1.9%) | 135.43 -> 132.87 (-1.9%) |
+| `benchbook.py 24` | 8.274 -> 8.269 (-0.1%) | 15.644 -> 15.631 (-0.1%) |
+| 60 `smalldoc.py` documents | 6.573 -> 6.563 (-0.2%) | 12.667 -> 12.660 (-0.1%) |
+
+CPU moved within the noise of a loaded machine (single table Go 6.72 s both,
+split60 Go 9.23 -> 8.95 s). Every output stream equal (sha256 of the
+driver's stream, both arms, every input above).
+
+**Guard.** `fontfeaturestest` test-d1701-cached-font-variants-answer-as-the-fresh-read:
+400 elements, each a pseudo-random subset of slots 130, 136-143 and 150, each
+value one of 40 (valid and invalid keywords, repeats, case, white space only,
+a value too long to keep, equal bytes at two offsets, feature settings),
+under two scripts and letter spacing on and off; `ff-style-memo` with one
+cache across all of them (hits) and with an empty cache each time (misses)
+against `ff-style-from`, every cell; and the kept defaults against
+`ff-default` + `ff-canonical`. Five mutants red (a kept answer replayed from
+its second pair, slot 141 not taken from the walk, slot 143 left out of the
+walk, the key without its kind, the kept defaults not sorted); one
+equivalent (the walk's values untrimmed: a key with white space, the same
+tokens).
+
+**Next by the same profile:** `tp-para-runs` (2.4% Rust / 1.0% Go) -- not
+taken here.

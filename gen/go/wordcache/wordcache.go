@@ -282,6 +282,52 @@ func wcAuxPut(wc *port.Cells, h int32, ctx int32, followed int32, cps *port.Cell
 	return e
 }
 
+func WcMemoFollowed() int32 {
+	return 4
+}
+
+func WcMemoFind(wc *port.Cells, kind int32, key *port.Cells) int32 {
+	keyV := key.V
+	// The record keeping the answer for (`kind`, `key`), or -1.
+	var n int32 = int32(len(keyV))
+	var h int32 = WcHash(kind, WcMemoFollowed(), key, 0, n)
+	return WcFind(wc, h, kind, WcMemoFollowed(), key, 0, n)
+}
+
+func WcMemoPut(wc *port.Cells, kind int32, key *port.Cells, vals *port.Cells) int32 {
+	keyV := key.V
+	valsV := vals.V
+	// Keep `vals` as the answer for (`kind`, `key`): the record, or -1
+	// where it is not kept.
+	var n int32 = int32(len(keyV))
+	var h int32 = WcHash(kind, WcMemoFollowed(), key, 0, n)
+	var count int32 = int32(len(valsV))
+	var nrows int32 = (count + 11) / 12
+	var padded *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < (nrows * 12) {
+		if i < count {
+			port.CellsPush(padded, valsV[i])
+		} else {
+			port.CellsPush(padded, 0)
+		}
+		i += 1
+	}
+	return wcAuxPut(wc, h, kind, WcMemoFollowed(), key, 0, n, padded, nrows, count)
+}
+
+func WcMemoCount(wc *port.Cells, e int32) int32 {
+	wcV := wc.V
+	// How many cells record `e`'s answer holds.
+	return wcV[e+6]
+}
+
+func WcMemoVals(wc *port.Cells, e int32) int32 {
+	wcV := wc.V
+	// Where record `e`'s answer starts in the arena.
+	return (e + 7) + wcV[e+4]
+}
+
 func wcSolo(b []byte, f int32, cps *port.Cells, at int32, script int32, lang int32, want *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, pd *port.Cells, wc *port.Cells, ctx int32) int32 {
 	cpsV := cps.V
 	// The record of character `at` of `cps`: its trail 1 when it is

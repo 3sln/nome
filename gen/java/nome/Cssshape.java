@@ -155,13 +155,15 @@ final class Cssshape {
         }
         return Script.scTagDflt();
     }
-    public static int csConfigs(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells memo, Port.Cells owner, int el, Port.Cells chface, Port.Cells sizes, Port.Cells letters, Port.Cells scripts, Port.Cells ids, Port.Cells configs) {
+    public static int csConfigs(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells memo, Port.Cells owner, int el, Port.Cells chface, Port.Cells sizes, Port.Cells letters, Port.Cells scripts, Port.Cells wc, Port.Cells ids, Port.Cells configs) {
         Port.Cells want = Port.newCells();
         Port.Cells previous = Port.newCells();
         Port.Cells low = Port.newCells();
         Port.Cells key = Port.newCells();
         Port.Cells record = Port.newCells();
         Port.Cells defaults = Port.newCells();
+        Port.Cells mkey = Port.newCells();
+        Port.Cells mdelta = Port.newCells();
         int i = 0;
         int lastOwner = -1;
         int lastFace = -1;
@@ -172,8 +174,9 @@ final class Cssshape {
         int scriptEnd = 0;
         int scriptRow = 0;
         int scriptTag = Script.scTagDflt();
-        Fontfeatures.ffDefault(defaults);
-        Fontfeatures.ffCanonical(defaults);
+        // D1701: the defaults and each owner's font-variant answers from
+        // the pass's word cache (`ff-default-memo`, `ff-style-memo`).
+        Fontfeatures.ffDefaultMemo(wc, mkey, defaults);
         while (i < Port.cellsLen(owner)) {
             int box = Port.cellsAt(owner, i);
             int face = Port.cellsAt(chface, i);
@@ -205,7 +208,7 @@ final class Cssshape {
                 if (language == 3) {
                     lang = 48;
                 }
-                int styled = Fontfeatures.ffStyleFrom(t, rows, memo, face, oe, spacing, scriptTag, defaults, want);
+                int styled = Fontfeatures.ffStyleMemo(t, rows, memo, face, oe, spacing, scriptTag, defaults, wc, mkey, mdelta, want);
                 int caps = 0;
                 int position = 0;
                 int q = 0;
@@ -479,7 +482,7 @@ final class Cssshape {
         int n = Port.cellsLen(cps);
         int start = 0;
         int direct = 0;
-        csConfigs(boxes, nodes, attrs, text, t, rows, memo, owner, el, chface, sizes, letters, scripts, ids, configs);
+        csConfigs(boxes, nodes, attrs, text, t, rows, memo, owner, el, chface, sizes, letters, scripts, wc, ids, configs);
         Port.cellsDrop(buf, 0);
         Port.cellsDrop(precision, 0);
         while (start < n) {

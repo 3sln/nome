@@ -242,6 +242,42 @@ internal static class Wordcache {
         }
         return e;
     }
+    public static int WcMemoFollowed() {
+        return 4;
+    }
+    public static int WcMemoFind(Port.Cells wc, int kind, Port.Cells key) {
+        // The record keeping the answer for (`kind`, `key`), or -1.
+        int n = Port.CellsLen(key);
+        int h = WcHash(kind, WcMemoFollowed(), key, 0, n);
+        return WcFind(wc, h, kind, WcMemoFollowed(), key, 0, n);
+    }
+    public static int WcMemoPut(Port.Cells wc, int kind, Port.Cells key, Port.Cells vals) {
+        // Keep `vals` as the answer for (`kind`, `key`): the record, or -1
+        // where it is not kept.
+        int n = Port.CellsLen(key);
+        int h = WcHash(kind, WcMemoFollowed(), key, 0, n);
+        int count = Port.CellsLen(vals);
+        int nrows = (count + 11) / 12;
+        Port.Cells padded = Port.NewCells();
+        int i = 0;
+        while (i < (nrows * 12)) {
+            if (i < count) {
+                Port.CellsPush(padded, Port.CellsAt(vals, i));
+            } else {
+                Port.CellsPush(padded, 0);
+            }
+            i += 1;
+        }
+        return WcAuxPut(wc, h, kind, WcMemoFollowed(), key, 0, n, padded, nrows, count);
+    }
+    public static int WcMemoCount(Port.Cells wc, int e) {
+        // How many cells record `e`'s answer holds.
+        return Port.CellsAt(wc, e + 6);
+    }
+    public static int WcMemoVals(Port.Cells wc, int e) {
+        // Where record `e`'s answer starts in the arena.
+        return (e + 7) + Port.CellsAt(wc, e + 4);
+    }
     internal static int WcSolo(byte[] b, int f, Port.Cells cps, int at, int script, int lang, Port.Cells want, Port.Cells norm, Port.Cells work, Port.Cells plan, int rtl, Port.Cells pd, Port.Cells wc, int ctx) {
         // The record of character `at` of `cps`: its trail 1 when it is
         // solo, with its one row shaped alone; -1 where the arena is full.

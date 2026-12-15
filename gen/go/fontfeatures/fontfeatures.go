@@ -6,9 +6,11 @@ package fontfeatures
 import (
 	"nome/csstokens"
 	"nome/featuretags"
+	"nome/kwtable"
 	"nome/port"
 	"nome/shape"
 	"nome/usedtext"
+	"nome/wordcache"
 )
 
 func FfMarker() int32 {
@@ -472,14 +474,14 @@ func FfStyleActive(rows *port.Cells) int32 {
 	return 0
 }
 
-func ffStyledOwner(rows *port.Cells, el int32) int32 {
+func ffStyledFirst(rows *port.Cells, el int32) int32 {
 	rowsV := rows.V
 	var n int32 = int32(len(rowsV))
 	if (el < 0) || (n < 3) {
-		return 0
+		return -1
 	}
 	if rowsV[n-1] != -1156001 {
-		return 0
+		return -1
 	}
 	var start int32 = rowsV[n-3]
 	var count int32 = rowsV[n-2]
@@ -499,8 +501,15 @@ func ffStyledOwner(rows *port.Cells, el int32) int32 {
 	if lo < count {
 		var at int32 = start + (lo * 5)
 		if (rowsV[at] == el) && (rowsV[at+1] <= 143) {
-			return 1
+			return at
 		}
+	}
+	return -1
+}
+
+func ffStyledOwner(rows *port.Cells, el int32) int32 {
+	if ffStyledFirst(rows, el) >= 0 {
+		return 1
 	}
 	return 0
 }
@@ -530,6 +539,132 @@ func FfStyleFrom(t []byte, rows *port.Cells, memo *port.Cells, face int32, el in
 		FfLow(t, usedtext.UtFrom(t, rows, el, 141), usedtext.UtTo(t, rows, el, 141), want)
 	}
 	return styled
+}
+
+func FfSlotKind(slot int32) int32 {
+	// `ff-control`'s kind for font-control slot `slot` (not 141).
+	if slot < 141 {
+		return slot - 136
+	}
+	return slot - 137
+}
+
+func FfVariantDelta(t []byte, from int32, to int32, kind int32, delta *port.Cells) int32 {
+	// What `ff-variant` sets for the value `from`..`to` of kind `kind`,
+	// as `ff-control` sets it on a map holding only its marker cell.
+	port.CellsDrop(delta, 0)
+	port.CellsPush(delta, FfMarker())
+	var toks *port.Cells = port.NewCells()
+	var i int32 = 0
+	csstokens.CssTokenizeRange(toks, t, from, to)
+	for i < port.CellsLen(toks) {
+		if port.CellsAt(toks, i) == csstokens.CtIdent() {
+			var word int32 = featuretags.FtKeyword(t, toks, i)
+			ffControl(kind, word, delta)
+		}
+		i += 3
+	}
+	return 0
+}
+
+func FfVariantMemo(t []byte, from int32, to int32, kind int32, wc *port.Cells, key *port.Cells, delta *port.Cells, want *port.Cells) int32 {
+	// `ff-variant` for the value `from`..`to` (trimmed, -1 for none),
+	// its answer from `wc` when kept. Answers 1 for a kept answer.
+	if from < 0 {
+		return 0
+	}
+	if from >= to {
+		return 0
+	}
+	port.CellsDrop(key, 0)
+	var i int32 = from
+	for i < to {
+		port.CellsPush(key, port.BlobU8(t, i))
+		i += 1
+	}
+	var e int32 = wordcache.WcMemoFind(wc, kind, key)
+	if e >= 0 {
+		var at int32 = wordcache.WcMemoVals(wc, e)
+		var count int32 = wordcache.WcMemoCount(wc, e)
+		var k int32 = 1
+		for k < count {
+			var tag int32 = port.CellsAt(wc, at+k)
+			var value int32 = port.CellsAt(wc, (at+k)+1)
+			FfSet(want, tag, value)
+			k += 2
+		}
+		return 1
+	}
+	FfVariantDelta(t, from, to, kind, delta)
+	wordcache.WcMemoPut(wc, kind, key, delta)
+	var q int32 = 1
+	for q < port.CellsLen(delta) {
+		var dtag int32 = port.CellsAt(delta, q)
+		var dvalue int32 = port.CellsAt(delta, q+1)
+		FfSet(want, dtag, dvalue)
+		q += 2
+	}
+	return 0
+}
+
+func FfDefaultMemo(wc *port.Cells, key *port.Cells, defaults *port.Cells) int32 {
+	// `ff-default` then `ff-canonical` into `defaults`, kept in `wc` as
+	// kind 7 with no bytes: the same cells every time.
+	port.CellsDrop(key, 0)
+	var e int32 = wordcache.WcMemoFind(wc, 7, key)
+	if e >= 0 {
+		var at int32 = wordcache.WcMemoVals(wc, e)
+		var count int32 = wordcache.WcMemoCount(wc, e)
+		// Bound first: Rust refuses `wc` lent twice in one call (E0502).
+		port.CellsDrop(defaults, 0)
+		port.CellsAppend(defaults, wc, at, count)
+		return 1
+	}
+	FfDefault(defaults)
+	FfCanonical(defaults)
+	wordcache.WcMemoPut(wc, 7, key, defaults)
+	return 0
+}
+
+func FfStyleMemo(t []byte, rows *port.Cells, memo *port.Cells, face int32, el int32, spacing int32, script int32, defaults *port.Cells, wc *port.Cells, key *port.Cells, delta *port.Cells, want *port.Cells) int32 {
+	rowsV := rows.V
+	FfCopy(defaults, want)
+	if script == shape.ShTagArab() {
+		FfSet(want, 1819570785, 0)
+		FfSet(want, 1819570797, 0)
+	}
+	FfFaceApply(memo, face, want)
+	var first int32 = ffStyledFirst(rows, el)
+	var lfrom int32 = -1
+	var lto int32 = -1
+	if first >= 0 {
+		var n int32 = int32(len(rowsV))
+		var end int32 = rowsV[n-3] + (5 * rowsV[n-2])
+		var r int32 = first
+		for (r < end) && ((rowsV[r] == el) && (rowsV[r+1] <= 143)) {
+			var slot int32 = rowsV[r+1]
+			var raw int32 = rowsV[r+2]
+			var rawto int32 = raw + rowsV[r+3]
+			var from int32 = kwtable.KwTrimLeft(t, raw, rawto)
+			var to int32 = kwtable.KwTrimRight(t, raw, rawto)
+			if slot == 141 {
+				lfrom = from
+				lto = to
+			} else {
+				FfVariantMemo(t, from, to, FfSlotKind(slot), wc, key, delta, want)
+			}
+			r += 5
+		}
+	}
+	if spacing != 0 {
+		FfSet(want, 1818847073, 0)
+		FfSet(want, 1668049255, 0)
+	}
+	if first >= 0 {
+		FfLow(t, lfrom, lto, want)
+		return 1
+	}
+	return 0
 }
 
 func FfStyle(t []byte, rows *port.Cells, memo *port.Cells, face int32, el int32, spacing int32, script int32, want *port.Cells) int32 {

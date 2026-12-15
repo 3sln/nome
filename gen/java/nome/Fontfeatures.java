@@ -437,13 +437,13 @@ final class Fontfeatures {
         }
         return 0;
     }
-    public static int ffStyledOwner(Port.Cells rows, int el) {
+    public static int ffStyledFirst(Port.Cells rows, int el) {
         int n = Port.cellsLen(rows);
         if ((el < 0) || (n < 3)) {
-            return 0;
+            return -1;
         }
         if (Port.cellsAt(rows, n - 1) != -1156001) {
-            return 0;
+            return -1;
         }
         int start = Port.cellsAt(rows, n - 3);
         int count = Port.cellsAt(rows, n - 2);
@@ -463,8 +463,14 @@ final class Fontfeatures {
         if (lo < count) {
             int at = start + (lo * 5);
             if ((Port.cellsAt(rows, at) == el) && (Port.cellsAt(rows, at + 1) <= 143)) {
-                return 1;
+                return at;
             }
+        }
+        return -1;
+    }
+    public static int ffStyledOwner(Port.Cells rows, int el) {
+        if (ffStyledFirst(rows, el) >= 0) {
+            return 1;
         }
         return 0;
     }
@@ -493,6 +499,126 @@ final class Fontfeatures {
             ffLow(t, Usedtext.utFrom(t, rows, el, 141), Usedtext.utTo(t, rows, el, 141), want);
         }
         return styled;
+    }
+    public static int ffSlotKind(int slot) {
+        // `ff-control`'s kind for font-control slot `slot` (not 141).
+        if (slot < 141) {
+            return slot - 136;
+        }
+        return slot - 137;
+    }
+    public static int ffVariantDelta(byte[] t, int from, int to, int kind, Port.Cells delta) {
+        // What `ff-variant` sets for the value `from`..`to` of kind `kind`,
+        // as `ff-control` sets it on a map holding only its marker cell.
+        Port.cellsDrop(delta, 0);
+        Port.cellsPush(delta, ffMarker());
+        Port.Cells toks = Port.newCells();
+        int i = 0;
+        Csstokens.cssTokenizeRange(toks, t, from, to);
+        while (i < Port.cellsLen(toks)) {
+            if (Port.cellsAt(toks, i) == Csstokens.ctIdent()) {
+                int word = Featuretags.ftKeyword(t, toks, i);
+                ffControl(kind, word, delta);
+            }
+            i += 3;
+        }
+        return 0;
+    }
+    public static int ffVariantMemo(byte[] t, int from, int to, int kind, Port.Cells wc, Port.Cells key, Port.Cells delta, Port.Cells want) {
+        // `ff-variant` for the value `from`..`to` (trimmed, -1 for none),
+        // its answer from `wc` when kept. Answers 1 for a kept answer.
+        if (from < 0) {
+            return 0;
+        }
+        if (from >= to) {
+            return 0;
+        }
+        Port.cellsDrop(key, 0);
+        int i = from;
+        while (i < to) {
+            Port.cellsPush(key, Port.blobU8(t, i));
+            i += 1;
+        }
+        int e = Wordcache.wcMemoFind(wc, kind, key);
+        if (e >= 0) {
+            int at = Wordcache.wcMemoVals(wc, e);
+            int count = Wordcache.wcMemoCount(wc, e);
+            int k = 1;
+            while (k < count) {
+                int tag = Port.cellsAt(wc, at + k);
+                int value = Port.cellsAt(wc, (at + k) + 1);
+                ffSet(want, tag, value);
+                k += 2;
+            }
+            return 1;
+        }
+        ffVariantDelta(t, from, to, kind, delta);
+        Wordcache.wcMemoPut(wc, kind, key, delta);
+        int q = 1;
+        while (q < Port.cellsLen(delta)) {
+            int dtag = Port.cellsAt(delta, q);
+            int dvalue = Port.cellsAt(delta, q + 1);
+            ffSet(want, dtag, dvalue);
+            q += 2;
+        }
+        return 0;
+    }
+    public static int ffDefaultMemo(Port.Cells wc, Port.Cells key, Port.Cells defaults) {
+        // `ff-default` then `ff-canonical` into `defaults`, kept in `wc` as
+        // kind 7 with no bytes: the same cells every time.
+        Port.cellsDrop(key, 0);
+        int e = Wordcache.wcMemoFind(wc, 7, key);
+        if (e >= 0) {
+            int at = Wordcache.wcMemoVals(wc, e);
+            int count = Wordcache.wcMemoCount(wc, e);
+            // Bound first: Rust refuses `wc` lent twice in one call (E0502).
+            Port.cellsDrop(defaults, 0);
+            Port.cellsAppend(defaults, wc, at, count);
+            return 1;
+        }
+        ffDefault(defaults);
+        ffCanonical(defaults);
+        Wordcache.wcMemoPut(wc, 7, key, defaults);
+        return 0;
+    }
+    public static int ffStyleMemo(byte[] t, Port.Cells rows, Port.Cells memo, int face, int el, int spacing, int script, Port.Cells defaults, Port.Cells wc, Port.Cells key, Port.Cells delta, Port.Cells want) {
+        ffCopy(defaults, want);
+        if (script == Shape.shTagArab()) {
+            ffSet(want, 1819570785, 0);
+            ffSet(want, 1819570797, 0);
+        }
+        ffFaceApply(memo, face, want);
+        int first = ffStyledFirst(rows, el);
+        int lfrom = -1;
+        int lto = -1;
+        if (first >= 0) {
+            int n = Port.cellsLen(rows);
+            int end = Port.cellsAt(rows, n - 3) + (5 * Port.cellsAt(rows, n - 2));
+            int r = first;
+            while ((r < end) && ((Port.cellsAt(rows, r) == el) && (Port.cellsAt(rows, r + 1) <= 143))) {
+                int slot = Port.cellsAt(rows, r + 1);
+                int raw = Port.cellsAt(rows, r + 2);
+                int rawto = raw + Port.cellsAt(rows, r + 3);
+                int from = Kwtable.kwTrimLeft(t, raw, rawto);
+                int to = Kwtable.kwTrimRight(t, raw, rawto);
+                if (slot == 141) {
+                    lfrom = from;
+                    lto = to;
+                } else {
+                    ffVariantMemo(t, from, to, ffSlotKind(slot), wc, key, delta, want);
+                }
+                r += 5;
+            }
+        }
+        if (spacing != 0) {
+            ffSet(want, 1818847073, 0);
+            ffSet(want, 1668049255, 0);
+        }
+        if (first >= 0) {
+            ffLow(t, lfrom, lto, want);
+            return 1;
+        }
+        return 0;
     }
     public static int ffStyle(byte[] t, Port.Cells rows, Port.Cells memo, int face, int el, int spacing, int script, Port.Cells want) {
         Port.Cells defaults = Port.newCells();

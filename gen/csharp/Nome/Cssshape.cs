@@ -155,13 +155,15 @@ internal static class Cssshape {
         }
         return Script.ScTagDflt();
     }
-    internal static int CsConfigs(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells memo, Port.Cells owner, int el, Port.Cells chface, Port.Cells sizes, Port.Cells letters, Port.Cells scripts, Port.Cells ids, Port.Cells configs) {
+    internal static int CsConfigs(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells memo, Port.Cells owner, int el, Port.Cells chface, Port.Cells sizes, Port.Cells letters, Port.Cells scripts, Port.Cells wc, Port.Cells ids, Port.Cells configs) {
         Port.Cells want = Port.NewCells();
         Port.Cells previous = Port.NewCells();
         Port.Cells low = Port.NewCells();
         Port.Cells key = Port.NewCells();
         Port.Cells record = Port.NewCells();
         Port.Cells defaults = Port.NewCells();
+        Port.Cells mkey = Port.NewCells();
+        Port.Cells mdelta = Port.NewCells();
         int i = 0;
         int lastOwner = -1;
         int lastFace = -1;
@@ -172,8 +174,9 @@ internal static class Cssshape {
         int scriptEnd = 0;
         int scriptRow = 0;
         int scriptTag = Script.ScTagDflt();
-        Fontfeatures.FfDefault(defaults);
-        Fontfeatures.FfCanonical(defaults);
+        // D1701: the defaults and each owner's font-variant answers from
+        // the pass's word cache (`ff-default-memo`, `ff-style-memo`).
+        Fontfeatures.FfDefaultMemo(wc, mkey, defaults);
         while (i < Port.CellsLen(owner)) {
             int box = Port.CellsAt(owner, i);
             int face = Port.CellsAt(chface, i);
@@ -205,7 +208,7 @@ internal static class Cssshape {
                 if (language == 3) {
                     lang = 48;
                 }
-                int styled = Fontfeatures.FfStyleFrom(t, rows, memo, face, oe, spacing, scriptTag, defaults, want);
+                int styled = Fontfeatures.FfStyleMemo(t, rows, memo, face, oe, spacing, scriptTag, defaults, wc, mkey, mdelta, want);
                 int caps = 0;
                 int position = 0;
                 int q = 0;
@@ -479,7 +482,7 @@ internal static class Cssshape {
         int n = Port.CellsLen(cps);
         int start = 0;
         int direct = 0;
-        CsConfigs(boxes, nodes, attrs, text, t, rows, memo, owner, el, chface, sizes, letters, scripts, ids, configs);
+        CsConfigs(boxes, nodes, attrs, text, t, rows, memo, owner, el, chface, sizes, letters, scripts, wc, ids, configs);
         Port.CellsDrop(buf, 0);
         Port.CellsDrop(precision, 0);
         while (start < n) {

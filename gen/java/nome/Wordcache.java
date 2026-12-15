@@ -242,6 +242,42 @@ final class Wordcache {
         }
         return e;
     }
+    public static int wcMemoFollowed() {
+        return 4;
+    }
+    public static int wcMemoFind(Port.Cells wc, int kind, Port.Cells key) {
+        // The record keeping the answer for (`kind`, `key`), or -1.
+        int n = Port.cellsLen(key);
+        int h = wcHash(kind, wcMemoFollowed(), key, 0, n);
+        return wcFind(wc, h, kind, wcMemoFollowed(), key, 0, n);
+    }
+    public static int wcMemoPut(Port.Cells wc, int kind, Port.Cells key, Port.Cells vals) {
+        // Keep `vals` as the answer for (`kind`, `key`): the record, or -1
+        // where it is not kept.
+        int n = Port.cellsLen(key);
+        int h = wcHash(kind, wcMemoFollowed(), key, 0, n);
+        int count = Port.cellsLen(vals);
+        int nrows = (count + 11) / 12;
+        Port.Cells padded = Port.newCells();
+        int i = 0;
+        while (i < (nrows * 12)) {
+            if (i < count) {
+                Port.cellsPush(padded, Port.cellsAt(vals, i));
+            } else {
+                Port.cellsPush(padded, 0);
+            }
+            i += 1;
+        }
+        return wcAuxPut(wc, h, kind, wcMemoFollowed(), key, 0, n, padded, nrows, count);
+    }
+    public static int wcMemoCount(Port.Cells wc, int e) {
+        // How many cells record `e`'s answer holds.
+        return Port.cellsAt(wc, e + 6);
+    }
+    public static int wcMemoVals(Port.Cells wc, int e) {
+        // Where record `e`'s answer starts in the arena.
+        return (e + 7) + Port.cellsAt(wc, e + 4);
+    }
     public static int wcSolo(byte[] b, int f, Port.Cells cps, int at, int script, int lang, Port.Cells want, Port.Cells norm, Port.Cells work, Port.Cells plan, int rtl, Port.Cells pd, Port.Cells wc, int ctx) {
         // The record of character `at` of `cps`: its trail 1 when it is
         // solo, with its one row shaped alone; -1 where the arena is full.

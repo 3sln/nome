@@ -361,3 +361,127 @@ fn test_unused_face_features_do_not_change_a_paragraph() {
     crate::port::cells_push(used, 1);
     crate::port::assert_eq(ff_face_used(memo, used), 1, "an actually used face activates features");
 }
+pub(crate) fn memo_same(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(a) != crate::port::cells_len(b) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(a) {
+        if crate::port::cells_at(a, i) != crate::port::cells_at(b, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn memo_next(seed: i32) -> i32 {
+    return ((seed * 75) + 74) % 65537;
+}
+#[test]
+fn test_d1701_cached_font_variants_answer_as_the_fresh_read() {
+    let blob: &[u8] = &crate::port::text_blob("tabular-nums|tabular-nums|  oldstyle-nums slashed-zero |normal|none|auto|small-caps|all-small-caps|petite-caps|all-petite-caps|unicase|titling-caps|lining-nums proportional-nums|diagonal-fractions ordinal|stacked-fractions|super|sub|jis78|jis83|jis90|jis04|simplified|traditional|full-width|proportional-width|ruby|historical-forms|common-ligatures no-discretionary-ligatures|no-common-ligatures historical-ligatures contextual|no-contextual|discretionary-ligatures|bogus words here|   |tabular-nums lining-nums slashed-zero ordinal diagonal-fractions small-caps|TABULAR-NUMS|tabular-nums oldstyle-nums tabular-nums|super sub|\"tnum\" off, \"liga\" 0|\"smcp\"|normal small-caps|")[..];
+    let spans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let defaults: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdefaults: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cold: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let key: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let delta: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let once: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tnum: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut seed: i32 = 11;
+    let mut i: i32 = 0;
+    let mut at: i32 = 0;
+    let mut records: i32 = 0;
+    let mut el: i32 = 0;
+    let mut differ: i32 = 0;
+    let mut changed: i32 = 0;
+    let mut styled: i32 = 0;
+    while i < crate::port::blob_len(blob) {
+        if crate::port::blob_u8(blob, i) == 124 {
+            crate::port::cells_push(spans, at);
+            crate::port::cells_push(spans, i - at);
+            at = i + 1;
+        }
+        i += 1;
+    }
+    while el < 400 {
+        let mut s: i32 = 129;
+        while s <= 150 {
+            if (s == 130) || ((s == 150) || ((s >= 136) && (s <= 143))) {
+                seed = memo_next(seed);
+                if (seed % 5) < 2 {
+                    let v: i32 = memo_next(seed) % (crate::port::cells_len(spans) / 2);
+                    crate::port::cells_push(rows, el);
+                    crate::port::cells_push(rows, s);
+                    crate::port::cells_push(rows, crate::port::cells_at(spans, v * 2));
+                    crate::port::cells_push(rows, crate::port::cells_at(spans, (v * 2) + 1));
+                    crate::port::cells_push(rows, -1);
+                    records += 1;
+                }
+            }
+            s += 1;
+        }
+        el += 1;
+    }
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, records);
+    crate::port::cells_push(rows, -1156001);
+    ff_default(defaults);
+    ff_canonical(defaults);
+    ff_default_memo(wc, key, cdefaults);
+    crate::port::assert_eq(memo_same(defaults, cdefaults), 1, "the defaults, first asked");
+    ff_default_memo(wc, key, cdefaults);
+    crate::port::assert_eq(memo_same(defaults, cdefaults), 1, "the defaults, kept");
+    el = 0;
+    while el < 401 {
+        let mut script: i32 = 0;
+        let spacing: i32 = el % 2;
+        if (el % 3) == 0 {
+            script = sh_tag_arab();
+        }
+        let a: i32 = ff_style_from(blob, rows, memo, 0, el, spacing, script, defaults, fresh);
+        let b: i32 = ff_style_memo(blob, rows, memo, 0, el, spacing, script, defaults, wc, key, delta, kept);
+        crate::port::cells_drop(cold, 0);
+        let c: i32 = ff_style_memo(blob, rows, memo, 0, el, spacing, script, defaults, cold, key, delta, once);
+        if (a != b) || ((a != c) || ((memo_same(fresh, kept) == 0) || (memo_same(fresh, once) == 0))) {
+            differ += 1;
+        }
+        styled += a;
+        // Element 400 holds no row: the features with no control.
+        ff_style_from(blob, rows, memo, 0, 400, spacing, script, defaults, once);
+        if memo_same(fresh, once) == 0 {
+            changed += 1;
+        }
+        el += 1;
+    }
+    crate::port::assert_eq(differ, 0, "every element's features, cached and afresh, as ff-style-from's");
+    if styled > 300 {
+        styled = 1;
+    } else {
+        styled = 0;
+    }
+    crate::port::assert_eq(styled, 1, "most elements hold a font control");
+    // 133 of the 392 change them: a value of another property's
+    // keywords, or none, sets nothing.
+    if changed > 100 {
+        changed = 1;
+    } else {
+        changed = 0;
+    }
+    crate::port::assert_eq(changed, 1, "and a third of them change the features");
+    i = 0;
+    while i < 12 {
+        crate::port::cells_push(tnum, crate::port::blob_u8(blob, i));
+        i += 1;
+    }
+    at = wc_memo_find(wc, 1, tnum);
+    if at >= 0 {
+        at = 1;
+    }
+    crate::port::assert_eq(at, 1, "a numeric value's answer is kept");
+}
