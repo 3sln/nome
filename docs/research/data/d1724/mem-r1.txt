@@ -1,0 +1,14 @@
+single-1000.html	rust	919p	base: fp 892-904 MB (0.971-0.983/p) cpu min 14.50 med 14.77 ins 193.11G	new: fp 847-938 MB (0.922-1.021/p) cpu min 14.27 med 14.49 ins 194.38G	fp new/base 0.994 (5 MB) ins 1.0066 same True
+single-1000.html	go	919p	base: fp 1509-1630 MB (1.642-1.773/p) cpu min 27.41 med 27.66 ins 371.66G	new: fp 1580-1583 MB (1.720-1.723/p) cpu min 27.34 med 27.47 ins 372.07G	fp new/base 1.008 (-12 MB) ins 1.0011 same True
+single-2000.html	rust	1977p	base: fp 1786-1829 MB (0.903-0.925/p) cpu min 29.20 med 29.32 ins 391.65G	new: fp 1738-1826 MB (0.879-0.923/p) cpu min 28.41 med 28.70 ins 394.14G	fp new/base 0.986 (25 MB) ins 1.0064 same True
+single-2000.html	go	1977p	base: fp 3126-3342 MB (1.581-1.690/p) cpu min 52.87 med 53.87 ins 742.82G	new: fp 2900-3032 MB (1.467-1.533/p) cpu min 49.39 med 50.54 ins 741.92G	fp new/base 0.917 (268 MB) ins 0.9988 same True
+split-1000.html	rust	999p	base: fp 1273-1528 MB (1.274-1.529/p) cpu min 19.17 med 19.26 ins 274.77G	new: fp 1245-1368 MB (1.246-1.369/p) cpu min 19.30 med 19.56 ins 276.93G	fp new/base 0.933 (94 MB) ins 1.0079 same True
+split-1000.html	go	999p	base: fp 2277-2439 MB (2.279-2.442/p) cpu min 36.68 med 36.91 ins 533.82G	new: fp 2069-2072 MB (2.072-2.074/p) cpu min 36.76 med 37.44 ins 534.85G	fp new/base 0.878 (287 MB) ins 1.0019 same True
+dsd-1000.html	rust	919p	base: fp 935-964 MB (1.017-1.049/p) cpu min 14.10 med 14.45 ins 195.73G	new: fp 864-957 MB (0.940-1.041/p) cpu min 13.82 med 14.24 ins 197.14G	fp new/base 0.959 (39 MB) ins 1.0072 same True
+dsd-1000.html	go	919p	base: fp 1616-1645 MB (1.758-1.790/p) cpu min 26.65 med 27.23 ins 376.31G	new: fp 1483-1566 MB (1.614-1.704/p) cpu min 25.55 med 26.69 ins 376.85G	fp new/base 0.935 (106 MB) ins 1.0015 same True
+expander-1000.html	rust	2p	base: fp 8-8 MB (4.016-4.227/p) cpu min 0.02 med 0.03 ins 0.17G	new: fp 8-9 MB (3.977-4.282/p) cpu min 0.02 med 0.03 ins 0.17G	fp new/base 1.002 (-0 MB) ins 1.0031 same True
+expander-1000.html	go	2p	base: fp 14-14 MB (6.774-6.993/p) cpu min 0.05 med 0.05 ins 0.31G	new: fp 13-14 MB (6.657-7.009/p) cpu min 0.04 med 0.06 ins 0.31G	fp new/base 0.993 (0 MB) ins 0.9795 same True
+book24.html	rust	170p	base: fp 77-84 MB (0.455-0.492/p) cpu min 0.60 med 0.60 ins 8.47G	new: fp 70-84 MB (0.412-0.494/p) cpu min 0.62 med 0.62 ins 8.47G	fp new/base 0.956 (4 MB) ins 0.9994 same True
+book24.html	go	170p	base: fp 111-115 MB (0.655-0.676/p) cpu min 1.18 med 1.22 ins 16.29G	new: fp 114-118 MB (0.673-0.693/p) cpu min 1.16 med 1.20 ins 16.21G	fp new/base 1.026 (-3 MB) ins 0.9953 same True
+book96.html	rust	675p	base: fp 268-284 MB (0.396-0.421/p) cpu min 2.39 med 2.46 ins 33.30G	new: fp 275-279 MB (0.408-0.413/p) cpu min 2.43 med 2.49 ins 33.26G	fp new/base 1.004 (-1 MB) ins 0.9986 same True
+book96.html	go	675p	base: fp 409-412 MB (0.606-0.610/p) cpu min 4.44 med 4.62 ins 63.12G	new: fp 420-432 MB (0.622-0.641/p) cpu min 4.33 med 4.59 ins 62.80G	fp new/base 1.038 (-16 MB) ins 0.9949 same True

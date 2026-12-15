@@ -1403,3 +1403,103 @@ Reason `8` is unchanged: it still names every table, flex or grid container
 that crosses a window, since the windowed projection that would call the pass
 does not exist yet (BG2b-4b (1), D1724); for an automatic table the pass is
 now there, for a fixed one only its first row is needed.
+## 16. BG2b-4b: two more whole-document copies given back, and why window-local numbering waits for rounds over windows (D1724, D1725, D1726)
+
+**Where the peak is now** (the D1715 harness, `Engine.Render`, single table
+at 500 pages, GOGC=10, most live heap a phase, MB; data/d1724/phases-*.txt,
+phase-folds.txt):
+
+| phase | main 4baa97b9d | D1725 |
+| --- | ---: | ---: |
+| `pj-run`'s prelude | 619.5 | 607.2 |
+| the rounds | 610.0 | 593.7 |
+| after the loop | 520.6 | 523.0 |
+| emission | 630.2 | 485.9 |
+
+THREE PEAKS OF A HEIGHT (14.1 found two): the prelude's (the text cache's
+records, 90 MB, live through the text passes before the one-round guess gives
+them back), the rounds' (the layout model 106 and the named-page flow's frame
+model, `fg-restore`'s copy, 102) and emission's. What each held that was a
+whole-document COPY, not state: emission's table painter built a model of a
+zero layout row (69 cells) for every box only to keep each box's table-record
+pointer (94 MB of 457); the prelude's intrinsic pass over the named-page
+flow's raw model densified the packed raw model whole (`fg-raw-dense` under
+`pj-raw-intrinsic`, 145 MB of 517).
+
+**D1724: the painter's model a cell a box.** `td-new-slotted`: a header (the
+magic, the box count, the zero row's two authored-width cells), one record
+pointer a box, then the records; `td-base`, `td-new` and `td-authored` read
+both forms, so every record field is the dense model's. Emission's phase
+peak 630 -> 486 MB.
+
+**D1725: the raw model swapped in, not copied.** `in-fill-c` only reads the
+model, so `fg-raw-swap-in` sets the live model's cells to the raw ones where
+they differ (logging address and live value), gives it the raw length, and
+`fg-raw-swap-out` restores it; between them the live model is the dense copy
+cell for cell. The dense copy is gone from the prelude; the prelude's peak
+moves only 619 -> 607 because the text cache now binds it.
+
+**Memory a page and CPU** (four-host drivers, `--stage=render`, lazy path,
+`/usr/bin/time -l`, two interleaved rounds, base = main 4baa97b9d; every PDF
+the same bytes; data/d1724/mem-r1.txt):
+
+| input | pages | Rust MB base -> new | Go MB base -> new | Rust instr. |
+| --- | ---: | --- | --- | --- |
+| single table | 919 | 892-904 -> 847-938 | 1,509-1,630 -> 1,580-1,583 | 193.11 -> 194.38 G (+0.7%) |
+| single table | 1,977 | 1,786-1,829 -> 1,738-1,826 | 3,126-3,342 -> 2,900-3,032 (-8%) | 391.65 -> 394.14 G (+0.6%) |
+| split60 | 999 | 1,273-1,528 -> 1,245-1,368 (-7%) | 2,277-2,439 -> 2,069-2,072 (-12%) | 274.77 -> 276.93 G (+0.8%) |
+| DSD ledger (lazy) | 919 | 935-964 -> 864-957 (-4%) | 1,616-1,645 -> 1,483-1,566 (-6%) | 195.73 -> 197.14 G (+0.7%) |
+| book 24 | 170 | 77-84 -> 70-84 | 111-115 -> 114-118 | 8.47 = 8.47 G |
+| book 96 | 675 | 268-284 -> 275-279 | 409-412 -> 420-432 | 33.30 -> 33.26 G |
+
+CPU (user+sys, min) within noise everywhere (single 1,977 Rust 29.20 ->
+28.41 s, Go 52.87 -> 49.39). The Rust instructions' +0.7% on the financial
+documents is the swap's compare of every raw row cell (the dense copy wrote
+them; the swap reads both sides) plus `td-base`'s one more test. Go moves
+more than Rust because Go's footprint carries the transients' garbage
+(GOGC=25) where Rust gives a copy back when it drops. The expander input
+(`--shadow expander` with the split variant) rendered 2 pages here and is
+left out.
+
+**The 50,000-page projection** (Rust, single table, linear through the 919-
+and 1,977-page medians: marginal 0.84 MB a page, main 0.86): eager ~42 GB
+(main ~43); the lazy DSD ledger the same within noise. Go ~1.31 MB a page
+marginal (main ~1.57). Still not on a 32 GB machine: the binding peaks are
+the prelude's text cache and the rounds' layout model and frame model, all
+per box.
+
+**D1726: why window-local numbering is not this slice.** The plan's carried
+and own sets (D1715) are made FROM THE SETTLED PLACEMENTS, after the rounds.
+So the only arenas a window-local numbering can number today are emission's,
+and every emission arena that is a dense table by box (`pf-box-rows`' 8 + 20
+cells, lattices, images, the paint order) is read by box number at about 230
+sites in `nome.dlbuild` alone; a window materialised as a renumbered
+sub-document (D1667: numbering is order-free) also needs the placements,
+fragments, line windows and runs remapped, and the tape's owners mapped
+back before `ep-structure-owners` reads `tags` by document box. That buys
+emission only -- which after D1724 no longer binds the peak (486 against the
+prelude's 607). The arenas that bind (the text cache's records, the layout
+model's rows, the flow's frame model, line runs) are filled by the prelude
+and the rounds, before any plan exists: numbering them by window needs the
+rounds to run window by window from carried state. The measure pass for
+reason 8 landed for tables as this was written (BG2d, D1723, section 15:
+`tm-fold-rows` folds one window's rows into a summary of 4 + 6 a column + 4
+a spanning cell, 82 cells for the financial table at any length, and
+`tm-hints`/`tm-resolve` give the columns and the used width), so the
+financial table's auto layout no longer needs every row at once; flex and
+grid summaries are sized there but not built, so reason 8 stays a FALLBACK
+for flex and grid containers crossing a window.
+Fallbacks: the two slices here have none (both forms answer every cell alike
+on every document); for the windowed rounds D1715's reason 1 (lag beyond the
+window) stays the one hard fallback, and no windowed path was built here to
+find another.
+
+**What is left, in order** (each byte-identical): (1) the rounds over windows
+from carried state, settling on per-page digests, a table's columns from
+D1723's per-window fold (L); (2) the
+arenas those rounds fill numbered by window -- the layout model's rows and
+table records, facts, line records, the text cache's records -- the plan's
+carried and own sets their map (L); (3) the flow's frame model as a delta of
+the source model (ST42: `fg-restore`'s whole copy, 102 MB at 500 pages, the
+rounds' second-largest item) (M); (4) emission's paint inputs a window at a
+time once the box arena itself is windowed (M).

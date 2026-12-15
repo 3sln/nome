@@ -1,0 +1,72 @@
+== base pj-run
+total 516.9 MB
+   145.5 MB  flowpage.FgRawDense < projloop.pjRawIntrinsic
+   106.1 MB  tabledata.TdNew < tablegrid.tgObject
+    38.5 MB  textpass.TcRecord < textpass.tpParagraphKept
+    19.7 MB  computed.SvIndex < computed.SvPack
+    19.7 MB  computed.SvPack < cascadeloop.CwCascade
+    19.7 MB  dom.NewNode < tree.InsertRun
+    18.5 MB  layoutfill.LoLayoutFacts < nome.(*Document).LayoutFacts
+    14.8 MB  textpass.tpInitTexts < textpass.TpTextPassLift
+    12.6 MB  textfaces.TfLineMetrics < textpass.TpTextPassLift
+    12.6 MB  boxtree.bxAdd < boxtree.kidsOf
+== base rounds
+total 520.4 MB
+   106.1 MB  tabledata.TdNew < tablegrid.tgObject
+    69.3 MB  textpass.TpParaRuns < textpass.TpParaLines
+    51.7 MB  textpass.tcCopy (inline) < textpass.TcRecord
+    38.5 MB  textpass.TcRecord < textpass.tpParagraphKept
+    23.7 MB  textfaces.TfLineMetrics < textpass.TpTextPassLift
+    19.7 MB  computed.SvIndex < computed.SvPack
+    19.7 MB  computed.SvPack < cascadeloop.CwCascade
+    19.7 MB  dom.NewNode < tree.InsertRun
+    18.5 MB  layoutfill.LoLayoutFacts < nome.(*Document).LayoutFacts
+    14.8 MB  textpass.tpInitTexts < textpass.TpTextPassLift
+== base emit
+total 457.2 MB
+    94.0 MB  blocklayout.BmPushBounded < blocklayout.BmPushBordered
+    61.2 MB  paintfill.PfBoxRows < emitloop.EpTaggedPaintInputs
+    38.5 MB  textpass.TpParaRuns < textpass.TpParaLines
+    24.6 MB  paintfill.pfLatticesBase < paintfill.PfLattices
+    21.2 MB  fragment.FrAppend < footflow.FlRun
+    19.7 MB  computed.SvIndex < computed.SvPack
+    19.7 MB  computed.SvPack < cascadeloop.CwCascade
+    19.7 MB  dom.NewNode < tree.InsertRun
+    18.1 MB  tablepaint.TpPaintInputs < emitloop.EpTablePaintInputs
+    15.8 MB  paintfill.PfImages < emitloop.EpTaggedPaintInputs
+== new pj-run
+total 520.4 MB
+   106.1 MB  tabledata.TdNew < tablegrid.tgObject
+    69.3 MB  textpass.TpParaRuns < textpass.TpParaLines
+    51.7 MB  textpass.tcCopy (inline) < textpass.TcRecord
+    38.5 MB  textpass.TcRecord < textpass.tpParagraphKept
+    23.7 MB  textfaces.TfLineMetrics < textpass.TpTextPassLift
+    19.7 MB  computed.SvIndex < computed.SvPack
+    19.7 MB  computed.SvPack < cascadeloop.CwCascade
+    19.7 MB  dom.NewNode < tree.InsertRun
+    18.5 MB  layoutfill.LoLayoutFacts < nome.(*Document).LayoutFacts
+    14.8 MB  textpass.tpInitTexts < textpass.TpTextPassLift
+== new rounds
+total 492.3 MB
+   106.1 MB  tabledata.TdNew < tablegrid.tgObject
+   101.6 MB  flowpage.fgCopy < flowpage.fgRestore
+    38.5 MB  textpass.TpParaRuns < textpass.TpParaLines
+    19.7 MB  computed.SvIndex < computed.SvPack
+    19.7 MB  computed.SvPack < cascadeloop.CwCascade
+    19.7 MB  dom.NewNode < tree.InsertRun
+    18.5 MB  footflow.flCopy < footflow.FlRun
+    18.5 MB  layoutfill.LoLayoutFacts < nome.(*Document).LayoutFacts
+    14.8 MB  textpass.tpInitTexts < textpass.TpTextPassLift
+    12.6 MB  boxtree.bxAdd < boxtree.kidsOf
+== new emit
+total 422.6 MB
+    61.2 MB  paintfill.PfBoxRows < emitloop.EpTaggedPaintInputs
+    38.5 MB  textpass.TpParaRuns < textpass.TpParaLines
+    24.6 MB  tablepaint.TpPaintInputs < emitloop.EpTablePaintInputs
+    24.6 MB  paintfill.pfLatticesBase < paintfill.PfLattices
+    21.2 MB  fragment.FrAppend < footflow.FlRun
+    19.7 MB  computed.SvIndex < computed.SvPack
+    19.7 MB  computed.SvPack < cascadeloop.CwCascade
+    19.7 MB  dom.NewNode < tree.InsertRun
+    18.2 MB  tabledata.TdNew < tablegrid.tgObject
+    16.7 MB  tablepaint.TpSaveRegion < tablepaint.TpPaintInputs

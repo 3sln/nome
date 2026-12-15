@@ -3890,6 +3890,18 @@ records and put back after its last page (`tp-orig-at`, `tp-page-end`), and a
 cut between rows reads the whole grid's edge records from an arena of their
 own.
 
+*And since D1724-D1726*: the table painter's own model is a cell a box (a
+SLOTTED model: a header, one record pointer a box, then the records;
+`td-new-slotted`, read through `td-base` like the dense one) where it was a
+zero layout-model row a box, and the intrinsic pass over the named-page
+flow's raw model runs over the live model with the raw cells swapped in and
+back (`fg-raw-swap-in`/`fg-raw-swap-out`, a log of the cells that differ)
+where it took a dense copy of the whole raw model. Both answer cell for cell
+what the copies answered. What a window-local numbering of the projection's
+own arenas needs first is in D1726: the plan is made from the settled
+placements, so the arenas the rounds fill can be numbered by window only once
+the rounds themselves run over windows.
+
 **Counters, list numbering and quote depth follow the FLAT tree** (D1641).
 css-lists-3 4.4 resolves counters over the element tree in tree order (an
 element's counters from its parent and preceding sibling, their values from the
