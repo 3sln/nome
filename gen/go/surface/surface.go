@@ -524,6 +524,26 @@ func SuMaskAt(mask *port.Cells, x int32, y int32, kind int32) int32 {
 	return SuLuminosity(SuGet(mask, x, y, 0), SuGet(mask, x, y, 1), SuGet(mask, x, y, 2))
 }
 
+func SuThroughWithin(dst *port.Cells, src *port.Cells, mask *port.Cells, dx int32, dy int32, x0 int32, y0 int32, x1 int32, y1 int32, alpha int32, kind int32, mode int32, op int32) int32 {
+	// `su-through` over the source's pixels x0..x1 by y0..y1 alone, for
+	// a caller that knows every other source pixel is transparent and
+	// the operator is source-over, which keeps the backdrop under a
+	// transparent source whatever the mask holds (D1713).
+	var ga int32 = suClamp(alpha, SuOpaque())
+	var y int32 = y0
+	for y < y1 {
+		var x int32 = x0
+		for x < x1 {
+			var sa int32 = SuGet(src, x, y, 3)
+			var qm int32 = SuMaskAt(mask, dx+x, dy+y, kind)
+			SuComposite(dst, dx+x, dy+y, SuUnpremul(SuGet(src, x, y, 0), sa), SuUnpremul(SuGet(src, x, y, 1), sa), SuUnpremul(SuGet(src, x, y, 2), sa), SuMul(SuMul(sa, ga), qm), mode, op)
+			x += 1
+		}
+		y += 1
+	}
+	return 0
+}
+
 func SuThrough(dst *port.Cells, src *port.Cells, mask *port.Cells, dx int32, dy int32, alpha int32, kind int32, mode int32, op int32) int32 {
 	// A group composited through a soft mask: 11.6.4.3's mask
 	// opacity, which multiplies into the source's alpha along with
@@ -537,19 +557,7 @@ func SuThrough(dst *port.Cells, src *port.Cells, mask *port.Cells, dx int32, dy 
 	// a texture instead.
 	var w int32 = SuWidth(src)
 	var h int32 = SuHeight(src)
-	var ga int32 = suClamp(alpha, SuOpaque())
-	var y int32 = 0
-	for y < h {
-		var x int32 = 0
-		for x < w {
-			var sa int32 = SuGet(src, x, y, 3)
-			var qm int32 = SuMaskAt(mask, dx+x, dy+y, kind)
-			SuComposite(dst, dx+x, dy+y, SuUnpremul(SuGet(src, x, y, 0), sa), SuUnpremul(SuGet(src, x, y, 1), sa), SuUnpremul(SuGet(src, x, y, 2), sa), SuMul(SuMul(sa, ga), qm), mode, op)
-			x += 1
-		}
-		y += 1
-	}
-	return 0
+	return SuThroughWithin(dst, src, mask, dx, dy, 0, 0, w, h, alpha, kind, mode, op)
 }
 
 func SuRow(buf *port.Cells, py int32, left int32, cov *port.Cells, r int32, g int32, b int32, a int32) int32 {

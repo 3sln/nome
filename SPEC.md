@@ -4551,6 +4551,23 @@ lands on its parent. Identical overflow clips that surround every step of a
 group also apply at its boundary. SVG output (below) consumes the same tape;
 XPS remains a possible consumer.
 
+**Bounded work (D1713).** An op's coverage and compositing are confined to
+its device box cut to the surface and the active clip's box, so a page costs
+the area its ops draw, not ops times the surface. A clip is a record, not a
+surface-sized plane: an axis-aligned rectangle is never converted (its exact
+area coverage is the column's share times the row's, which a law holds equal
+to the converter's), and any other clip path's rows are converted when an op
+first asks for them -- across the path's own box, the window the plane always
+had, since the converter's clusters depend on the window's columns -- and kept
+until the clip is popped (a path of more than 512 edges, a text clip, is
+converted whole at its push). An op skips the rows outside its cut and
+composites only its columns. Group, mask and pattern surfaces track the box
+their content touched and are joined over it alone (a transparent source
+pixel under source-over keeps the backdrop); a walk frame keeps its group and
+mask surfaces and clears only the last dirty box before reusing one. The
+bytes are the full-plane walk's: every PNG page of the tracked test inputs
+and every PDF raster island of the four-host inventory are unchanged.
+
 Native and Wasm configurations accept `output-format=png` and
 `raster-dpi`. PNG is an 8-bit sRGB RGBA image for each logical page,
 with the transparent page canvas and the authored margins. Its dimensions

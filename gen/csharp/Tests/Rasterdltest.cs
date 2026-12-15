@@ -5,6 +5,117 @@ namespace Nome;
 
 
 public static class Rasterdltest {
+    internal static int RdltNext(int seed) {
+        return ((seed * 75) + 74) % 65537;
+    }
+    internal static int RdltRectMisses(int shapes, int wantPartial) {
+        // D1713: the raster backend draws an axis-aligned rectangle (a clip,
+        // a background, an image's frame) by `rdl-rect-cover`'s closed form
+        // instead of converting it, so the two must agree at every pixel:
+        // random rectangles, both windings, both rules, pixel-aligned and
+        // not, left of, across and right of several windows, each column of
+        // each row compared with `ra-row`. Answers the columns that differ,
+        // or with `want-partial` the partially covered ones seen, so the law
+        // is known to reach the edges where the closed form could go wrong.
+        Port.Cells edges = Port.NewCells();
+        Port.Cells acc = Port.NewCells();
+        Port.Cells hits = Port.NewCells();
+        Port.Cells rect = Port.NewCells();
+        int seed = 4321;
+        int misses = 0;
+        int partial = 0;
+        int shape = 0;
+        while (shape < shapes) {
+            seed = RdltNext(seed);
+            int ax = (seed % 6000) - 2600;
+            seed = RdltNext(seed);
+            int bx = ax + (seed % 5000);
+            seed = RdltNext(seed);
+            int ay = (seed % 4000) - 300;
+            seed = RdltNext(seed);
+            int by = ay + (seed % 3000);
+            if ((shape % 7) == 0) {
+                ax = (ax / 256) * 256;
+                bx = (bx / 256) * 256;
+            }
+            Port.CellsDrop(edges, 0);
+            Port.CellsDrop(rect, 0);
+            if ((shape % 2) == 0) {
+                Port.CellsPush(edges, ax);
+                Port.CellsPush(edges, ay);
+                Port.CellsPush(edges, bx);
+                Port.CellsPush(edges, ay);
+                Port.CellsPush(edges, bx);
+                Port.CellsPush(edges, ay);
+                Port.CellsPush(edges, bx);
+                Port.CellsPush(edges, by);
+                Port.CellsPush(edges, bx);
+                Port.CellsPush(edges, by);
+                Port.CellsPush(edges, ax);
+                Port.CellsPush(edges, by);
+                Port.CellsPush(edges, ax);
+                Port.CellsPush(edges, by);
+                Port.CellsPush(edges, ax);
+                Port.CellsPush(edges, ay);
+            } else {
+                Port.CellsPush(edges, ax);
+                Port.CellsPush(edges, ay);
+                Port.CellsPush(edges, ax);
+                Port.CellsPush(edges, by);
+                Port.CellsPush(edges, ax);
+                Port.CellsPush(edges, by);
+                Port.CellsPush(edges, bx);
+                Port.CellsPush(edges, by);
+                Port.CellsPush(edges, bx);
+                Port.CellsPush(edges, by);
+                Port.CellsPush(edges, bx);
+                Port.CellsPush(edges, ay);
+                Port.CellsPush(edges, bx);
+                Port.CellsPush(edges, ay);
+                Port.CellsPush(edges, ax);
+                Port.CellsPush(edges, ay);
+            }
+            Port.CellsPush(rect, ax);
+            Port.CellsPush(rect, ay);
+            Port.CellsPush(rect, bx);
+            Port.CellsPush(rect, by);
+            int rule = 0;
+            while (rule <= 1) {
+                int row = -2;
+                while (row <= 16) {
+                    int left = -12;
+                    while (left <= 13) {
+                        Raster.RaRow(edges, rule, row, left, 20, acc, hits);
+                        int q = 0;
+                        while (q < 20) {
+                            int got = Port.CellsAt(acc, q);
+                            int want = Rasterdl.RdlRectCover(rect, 0, left + q, row);
+                            if (got != want) {
+                                misses += 1;
+                            }
+                            if ((want > 0) && (want < 255)) {
+                                partial += 1;
+                            }
+                            q += 1;
+                        }
+                        left += 5;
+                    }
+                    row += 1;
+                }
+                rule += 1;
+            }
+            shape += 1;
+        }
+        if (wantPartial == 1) {
+            return partial;
+        }
+        return misses;
+    }
+    [Xunit.Fact]
+    public static void TestRectangleCoverageIsTheConverters() {
+        Port.AssertEq(RdltRectMisses(300, 0), 0, "the closed form answers every column the converter does");
+        Port.AssertThat(RdltRectMisses(300, 1) > 1000, "and the rectangles reach partially covered pixels");
+    }
     [Xunit.Fact]
     public static void TestDisplayListStrokeHasFractionalEdgeCoverage() {
         Port.Cells tape = Port.NewCells();
@@ -136,5 +247,103 @@ public static class Rasterdltest {
         Port.AssertEq(Pdfjob.JbOption(job, 9), 1, "output choice survives a later DPI");
         Port.AssertEq(Pdfjob.JbOption(job, 10), 2400, "the last DPI wins");
         Port.AssertEq(Pdfjob.JbAttachments(job), 0, "the job contains only settings");
+    }
+    internal static int RdltBox(Port.Cells path, int x, int y, int w, int h) {
+        Vectorpath.VpMove(path, x, y);
+        Vectorpath.VpLine(path, x + w, y);
+        Vectorpath.VpLine(path, x + w, y + h);
+        Vectorpath.VpLine(path, x, y + h);
+        Vectorpath.VpClose(path);
+        return 0;
+    }
+    internal static int RdltOctagon(Port.Cells path, int x, int y, int side, int cut) {
+        Vectorpath.VpMove(path, x + cut, y);
+        Vectorpath.VpLine(path, (x + side) - cut, y);
+        Vectorpath.VpLine(path, x + side, y + cut);
+        Vectorpath.VpLine(path, x + side, (y + side) - cut);
+        Vectorpath.VpLine(path, (x + side) - cut, y + side);
+        Vectorpath.VpLine(path, x + cut, y + side);
+        Vectorpath.VpLine(path, x, (y + side) - cut);
+        Vectorpath.VpLine(path, x, y + cut);
+        Vectorpath.VpClose(path);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestSiblingGroupsEachJoinOnce() {
+        // D1713: a walk frame reuses one group surface for every group it
+        // meets, clearing only the box the last one drew. A first opacity
+        // group of opaque red in the middle, then a second whose two boxes
+        // lie either side of it, so the second's dirty box spans the first's
+        // pixels: each pixel gets one half-alpha composite (su-mul 255 128 =
+        // 128), not a second one from a surface left dirty.
+        Port.Cells tape = Port.NewCells();
+        Port.Cells a = Port.NewCells();
+        Port.Cells b = Port.NewCells();
+        Port.Cells c = Port.NewCells();
+        Port.Cells pixels = Port.NewCells();
+        RdltBox(a, 3072, 0, 2048, 2048);
+        RdltBox(b, 0, 0, 1024, 2048);
+        RdltBox(c, 7168, 0, 1024, 2048);
+        Displaylist.DlPutGroup(tape, 128);
+        Displaylist.DlPutCurve(tape, 0, 0, -65536, a);
+        Displaylist.DlPutUngroup(tape);
+        Displaylist.DlPutGroup(tape, 128);
+        Displaylist.DlPutCurve(tape, 0, 0, -65536, b);
+        Displaylist.DlPutCurve(tape, 0, 0, -65536, c);
+        Displaylist.DlPutUngroup(tape);
+        Port.AssertEq(Rasterdl.RdlRender(tape, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 96, 8, 2, 0, 0, pixels, Port.NewCells()), 0, "groups render");
+        Port.AssertEq(Surface.SuGet(pixels, 3, 1, 3), 128, "the first group's pixel is joined once");
+        Port.AssertEq(Surface.SuGet(pixels, 0, 1, 3), 128, "the second group's pixel is joined once");
+        Port.AssertEq(Surface.SuGet(pixels, 7, 1, 3), 128, "and its other box's");
+        Port.AssertEq(Surface.SuGet(pixels, 1, 1, 3), 0, "between them nothing");
+    }
+    [Xunit.Fact]
+    public static void TestAClipRowConvertedUnderAnInnerClipIsConvertedAgain() {
+        // D1713: a plane clip's rows are converted on demand and kept in a
+        // row store; popping an inner clip drops the rows converted since its
+        // push, the outer plane's among them. An op under the outer clip after
+        // the pop must see the outer clip exactly as a page without the inner
+        // clip shows it.
+        Port.Cells outer = Port.NewCells();
+        Port.Cells inner = Port.NewCells();
+        Port.Cells left = Port.NewCells();
+        Port.Cells right = Port.NewCells();
+        Port.Cells both = Port.NewCells();
+        Port.Cells alone = Port.NewCells();
+        Port.Cells pa = Port.NewCells();
+        Port.Cells pb = Port.NewCells();
+        int differ = 0;
+        int seen = 0;
+        int y = 0;
+        RdltOctagon(outer, 300, 200, 15000, 7000);
+        RdltBox(inner, 0, 0, 6000, 16000);
+        RdltBox(left, 0, 0, 6000, 16000);
+        RdltBox(right, 7000, 0, 9000, 16000);
+        Displaylist.DlPutCurveClip(both, 0, outer);
+        Displaylist.DlPutCurveClip(both, 0, inner);
+        Displaylist.DlPutCurve(both, 0, 0, -65536, left);
+        Displaylist.DlPutUnclip(both);
+        Displaylist.DlPutCurve(both, 0, 0, -16776961, right);
+        Displaylist.DlPutUnclip(both);
+        Displaylist.DlPutCurveClip(alone, 0, outer);
+        Displaylist.DlPutCurve(alone, 0, 0, -16776961, right);
+        Displaylist.DlPutUnclip(alone);
+        Port.AssertEq(Rasterdl.RdlRender(both, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 96, 16, 16, 0, 0, pa, Port.NewCells()), 0, "nested clips render");
+        Port.AssertEq(Rasterdl.RdlRender(alone, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 96, 16, 16, 0, 0, pb, Port.NewCells()), 0, "the outer clip alone renders");
+        while (y < 16) {
+            int x = 7;
+            while (x < 16) {
+                if (Surface.SuGet(pa, x, y, 3) != Surface.SuGet(pb, x, y, 3)) {
+                    differ += 1;
+                }
+                if ((Surface.SuGet(pb, x, y, 3) > 0) && (Surface.SuGet(pb, x, y, 3) < 255)) {
+                    seen += 1;
+                }
+                x += 1;
+            }
+            y += 1;
+        }
+        Port.AssertEq(differ, 0, "the op after the pop sees the outer clip unchanged");
+        Port.AssertThat(seen > 3, "and the outer clip's edge reaches the op");
     }
 }

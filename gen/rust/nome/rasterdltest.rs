@@ -3,12 +3,124 @@
 
 use crate::nome::displaylist::*;
 use crate::nome::pdfjob::*;
+use crate::nome::raster::*;
 use crate::nome::rasterdl::*;
 use crate::nome::settings::*;
 use crate::nome::shadowraster::*;
 use crate::nome::surface::*;
 use crate::nome::vectorpath::*;
 
+pub(crate) fn rdlt_next(seed: i32) -> i32 {
+    return ((seed * 75) + 74) % 65537;
+}
+pub(crate) fn rdlt_rect_misses(shapes: i32, want_partial: i32) -> i32 {
+    // D1713: the raster backend draws an axis-aligned rectangle (a clip,
+    // a background, an image's frame) by `rdl-rect-cover`'s closed form
+    // instead of converting it, so the two must agree at every pixel:
+    // random rectangles, both windings, both rules, pixel-aligned and
+    // not, left of, across and right of several windows, each column of
+    // each row compared with `ra-row`. Answers the columns that differ,
+    // or with `want-partial` the partially covered ones seen, so the law
+    // is known to reach the edges where the closed form could go wrong.
+    let edges: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let acc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rect: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut seed: i32 = 4321;
+    let mut misses: i32 = 0;
+    let mut partial: i32 = 0;
+    let mut shape: i32 = 0;
+    while shape < shapes {
+        seed = rdlt_next(seed);
+        let mut ax: i32 = (seed % 6000) - 2600;
+        seed = rdlt_next(seed);
+        let mut bx: i32 = ax + (seed % 5000);
+        seed = rdlt_next(seed);
+        let ay: i32 = (seed % 4000) - 300;
+        seed = rdlt_next(seed);
+        let by: i32 = ay + (seed % 3000);
+        if (shape % 7) == 0 {
+            ax = (ax / 256) * 256;
+            bx = (bx / 256) * 256;
+        }
+        crate::port::cells_drop(edges, 0);
+        crate::port::cells_drop(rect, 0);
+        if (shape % 2) == 0 {
+            crate::port::cells_push(edges, ax);
+            crate::port::cells_push(edges, ay);
+            crate::port::cells_push(edges, bx);
+            crate::port::cells_push(edges, ay);
+            crate::port::cells_push(edges, bx);
+            crate::port::cells_push(edges, ay);
+            crate::port::cells_push(edges, bx);
+            crate::port::cells_push(edges, by);
+            crate::port::cells_push(edges, bx);
+            crate::port::cells_push(edges, by);
+            crate::port::cells_push(edges, ax);
+            crate::port::cells_push(edges, by);
+            crate::port::cells_push(edges, ax);
+            crate::port::cells_push(edges, by);
+            crate::port::cells_push(edges, ax);
+            crate::port::cells_push(edges, ay);
+        } else {
+            crate::port::cells_push(edges, ax);
+            crate::port::cells_push(edges, ay);
+            crate::port::cells_push(edges, ax);
+            crate::port::cells_push(edges, by);
+            crate::port::cells_push(edges, ax);
+            crate::port::cells_push(edges, by);
+            crate::port::cells_push(edges, bx);
+            crate::port::cells_push(edges, by);
+            crate::port::cells_push(edges, bx);
+            crate::port::cells_push(edges, by);
+            crate::port::cells_push(edges, bx);
+            crate::port::cells_push(edges, ay);
+            crate::port::cells_push(edges, bx);
+            crate::port::cells_push(edges, ay);
+            crate::port::cells_push(edges, ax);
+            crate::port::cells_push(edges, ay);
+        }
+        crate::port::cells_push(rect, ax);
+        crate::port::cells_push(rect, ay);
+        crate::port::cells_push(rect, bx);
+        crate::port::cells_push(rect, by);
+        let mut rule: i32 = 0;
+        while rule <= 1 {
+            let mut row: i32 = -2;
+            while row <= 16 {
+                let mut left: i32 = -12;
+                while left <= 13 {
+                    ra_row(edges, rule, row, left, 20, acc, hits);
+                    let mut q: i32 = 0;
+                    while q < 20 {
+                        let got: i32 = crate::port::cells_at(acc, q);
+                        let want: i32 = rdl_rect_cover(rect, 0, left + q, row);
+                        if got != want {
+                            misses += 1;
+                        }
+                        if (want > 0) && (want < 255) {
+                            partial += 1;
+                        }
+                        q += 1;
+                    }
+                    left += 5;
+                }
+                row += 1;
+            }
+            rule += 1;
+        }
+        shape += 1;
+    }
+    if want_partial == 1 {
+        return partial;
+    }
+    return misses;
+}
+#[test]
+fn test_rectangle_coverage_is_the_converters() {
+    crate::port::assert_eq(rdlt_rect_misses(300, 0), 0, "the closed form answers every column the converter does");
+    crate::port::assert_that(rdlt_rect_misses(300, 1) > 1000, "and the rectangles reach partially covered pixels");
+}
 #[test]
 fn test_display_list_stroke_has_fractional_edge_coverage() {
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -140,4 +252,102 @@ fn test_raster_output_choices_share_the_job_records() {
     crate::port::assert_eq(jb_option(job, 9), 1, "output choice survives a later DPI");
     crate::port::assert_eq(jb_option(job, 10), 2400, "the last DPI wins");
     crate::port::assert_eq(jb_attachments(job), 0, "the job contains only settings");
+}
+pub(crate) fn rdlt_box(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32) -> i32 {
+    vp_move(path, x, y);
+    vp_line(path, x + w, y);
+    vp_line(path, x + w, y + h);
+    vp_line(path, x, y + h);
+    vp_close(path);
+    return 0;
+}
+pub(crate) fn rdlt_octagon(mut path: &mut crate::port::Cells, x: i32, y: i32, side: i32, cut: i32) -> i32 {
+    vp_move(path, x + cut, y);
+    vp_line(path, (x + side) - cut, y);
+    vp_line(path, x + side, y + cut);
+    vp_line(path, x + side, (y + side) - cut);
+    vp_line(path, (x + side) - cut, y + side);
+    vp_line(path, x + cut, y + side);
+    vp_line(path, x, (y + side) - cut);
+    vp_line(path, x, y + cut);
+    vp_close(path);
+    return 0;
+}
+#[test]
+fn test_sibling_groups_each_join_once() {
+    // D1713: a walk frame reuses one group surface for every group it
+    // meets, clearing only the box the last one drew. A first opacity
+    // group of opaque red in the middle, then a second whose two boxes
+    // lie either side of it, so the second's dirty box spans the first's
+    // pixels: each pixel gets one half-alpha composite (su-mul 255 128 =
+    // 128), not a second one from a surface left dirty.
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rdlt_box(a, 3072, 0, 2048, 2048);
+    rdlt_box(b, 0, 0, 1024, 2048);
+    rdlt_box(c, 7168, 0, 1024, 2048);
+    dl_put_group(tape, 128);
+    dl_put_curve(tape, 0, 0, -65536, a);
+    dl_put_ungroup(tape);
+    dl_put_group(tape, 128);
+    dl_put_curve(tape, 0, 0, -65536, b);
+    dl_put_curve(tape, 0, 0, -65536, c);
+    dl_put_ungroup(tape);
+    crate::port::assert_eq(rdl_render(tape, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 96, 8, 2, 0, 0, pixels, &mut crate::port::Cells::new()), 0, "groups render");
+    crate::port::assert_eq(su_get(pixels, 3, 1, 3), 128, "the first group's pixel is joined once");
+    crate::port::assert_eq(su_get(pixels, 0, 1, 3), 128, "the second group's pixel is joined once");
+    crate::port::assert_eq(su_get(pixels, 7, 1, 3), 128, "and its other box's");
+    crate::port::assert_eq(su_get(pixels, 1, 1, 3), 0, "between them nothing");
+}
+#[test]
+fn test_a_clip_row_converted_under_an_inner_clip_is_converted_again() {
+    // D1713: a plane clip's rows are converted on demand and kept in a
+    // row store; popping an inner clip drops the rows converted since its
+    // push, the outer plane's among them. An op under the outer clip after
+    // the pop must see the outer clip exactly as a page without the inner
+    // clip shows it.
+    let outer: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let inner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let left: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let right: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let both: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let alone: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pa: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut differ: i32 = 0;
+    let mut seen: i32 = 0;
+    let mut y: i32 = 0;
+    rdlt_octagon(outer, 300, 200, 15000, 7000);
+    rdlt_box(inner, 0, 0, 6000, 16000);
+    rdlt_box(left, 0, 0, 6000, 16000);
+    rdlt_box(right, 7000, 0, 9000, 16000);
+    dl_put_curve_clip(both, 0, outer);
+    dl_put_curve_clip(both, 0, inner);
+    dl_put_curve(both, 0, 0, -65536, left);
+    dl_put_unclip(both);
+    dl_put_curve(both, 0, 0, -16776961, right);
+    dl_put_unclip(both);
+    dl_put_curve_clip(alone, 0, outer);
+    dl_put_curve(alone, 0, 0, -16776961, right);
+    dl_put_unclip(alone);
+    crate::port::assert_eq(rdl_render(both, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 96, 16, 16, 0, 0, pa, &mut crate::port::Cells::new()), 0, "nested clips render");
+    crate::port::assert_eq(rdl_render(alone, &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 96, 16, 16, 0, 0, pb, &mut crate::port::Cells::new()), 0, "the outer clip alone renders");
+    while y < 16 {
+        let mut x: i32 = 7;
+        while x < 16 {
+            if su_get(pa, x, y, 3) != su_get(pb, x, y, 3) {
+                differ += 1;
+            }
+            if (su_get(pb, x, y, 3) > 0) && (su_get(pb, x, y, 3) < 255) {
+                seen += 1;
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    crate::port::assert_eq(differ, 0, "the op after the pop sees the outer clip unchanged");
+    crate::port::assert_that(seen > 3, "and the outer clip's edge reaches the op");
 }

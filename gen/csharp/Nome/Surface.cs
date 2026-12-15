@@ -471,6 +471,25 @@ internal static class Surface {
         }
         return SuLuminosity(SuGet(mask, x, y, 0), SuGet(mask, x, y, 1), SuGet(mask, x, y, 2));
     }
+    public static int SuThroughWithin(Port.Cells dst, Port.Cells src, Port.Cells mask, int dx, int dy, int x0, int y0, int x1, int y1, int alpha, int kind, int mode, int op) {
+        // `su-through` over the source's pixels x0..x1 by y0..y1 alone, for
+        // a caller that knows every other source pixel is transparent and
+        // the operator is source-over, which keeps the backdrop under a
+        // transparent source whatever the mask holds (D1713).
+        int ga = SuClamp(alpha, SuOpaque());
+        int y = y0;
+        while (y < y1) {
+            int x = x0;
+            while (x < x1) {
+                int sa = SuGet(src, x, y, 3);
+                int qm = SuMaskAt(mask, dx + x, dy + y, kind);
+                SuComposite(dst, dx + x, dy + y, SuUnpremul(SuGet(src, x, y, 0), sa), SuUnpremul(SuGet(src, x, y, 1), sa), SuUnpremul(SuGet(src, x, y, 2), sa), SuMul(SuMul(sa, ga), qm), mode, op);
+                x += 1;
+            }
+            y += 1;
+        }
+        return 0;
+    }
     public static int SuThrough(Port.Cells dst, Port.Cells src, Port.Cells mask, int dx, int dy, int alpha, int kind, int mode, int op) {
         // A group composited through a soft mask: 11.6.4.3's mask
         // opacity, which multiplies into the source's alpha along with
@@ -484,19 +503,7 @@ internal static class Surface {
         // a texture instead.
         int w = SuWidth(src);
         int h = SuHeight(src);
-        int ga = SuClamp(alpha, SuOpaque());
-        int y = 0;
-        while (y < h) {
-            int x = 0;
-            while (x < w) {
-                int sa = SuGet(src, x, y, 3);
-                int qm = SuMaskAt(mask, dx + x, dy + y, kind);
-                SuComposite(dst, dx + x, dy + y, SuUnpremul(SuGet(src, x, y, 0), sa), SuUnpremul(SuGet(src, x, y, 1), sa), SuUnpremul(SuGet(src, x, y, 2), sa), SuMul(SuMul(sa, ga), qm), mode, op);
-                x += 1;
-            }
-            y += 1;
-        }
-        return 0;
+        return SuThroughWithin(dst, src, mask, dx, dy, 0, 0, w, h, alpha, kind, mode, op);
     }
     public static int SuRow(Port.Cells buf, int py, int left, Port.Cells cov, int r, int g, int b, int a) {
         // A solid colour through one row of `nome.raster`'s coverage.

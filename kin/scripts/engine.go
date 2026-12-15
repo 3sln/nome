@@ -50,6 +50,7 @@ import (
 	"nome/display"
 	"nome/displaylist"
 	"nome/rasterdl"
+	"nome/vectorpath"
 	"nome/dom"
 	"nome/marker"
 	"nome/metrics"
@@ -1302,6 +1303,86 @@ func main() {
 		code := rasterdl.RdlRender(tape, nil, port.NewCells(), port.NewCells(), 0, 96, 4, 4, 0, 0, pixels, port.NewCells())
 		check("raster tape: clip at group boundary", fmt.Sprint(code, " ", surface.SuGet(pixels, 2, 1, 0), " ",
 			surface.SuGet(pixels, 2, 1, 2), " ", surface.SuGet(pixels, 2, 1, 3)), "0 0 64 64")
+	}
+
+	// D1713 (B27 RQ9): RASTER WORK IS THE DRAWN AREA, NOT OPS x SURFACE. 150
+	// small ops -- each under a page-sized rectangle clip, under a small
+	// eight-sided clip, or in an opacity group under the page clip, as the
+	// paint builder wraps them -- drawn on a 400 px and an 800 px square
+	// surface at the same places. Before D1713 every clip and group cleared,
+	// converted and joined a whole surface, so 4x the area cost about 4x;
+	// bounded, only the page surface and the first group surface are the
+	// surface's. Only `rdl-render` is timed (min of five), against a 2x bound.
+	if filter == "" || strings.Contains("D1713 raster work is the drawn area, not ops x surface", filter) {
+		rect := func(path *port.Cells, x, y, w, h int32) {
+			vectorpath.VpMove(path, x, y)
+			vectorpath.VpLine(path, x+w, y)
+			vectorpath.VpLine(path, x+w, y+h)
+			vectorpath.VpLine(path, x, y+h)
+			vectorpath.VpClose(path)
+		}
+		work := func(side int32) float64 {
+			const px = 1024
+			tape := port.NewCells()
+			page := port.NewCells()
+			rect(page, 0, 0, side*px, side*px)
+			for i := int32(0); i < 150; i++ {
+				x, y := (20+(i*37)%300)*px, (20+(i*53)%300)*px
+				box := port.NewCells()
+				rect(box, x, y, 48*px, 48*px)
+				switch i % 3 {
+				case 0:
+					displaylist.DlPutCurveClip(tape, 0, page)
+					displaylist.DlPutCurve(tape, 0, 0, -65536+i, box)
+					displaylist.DlPutUnclip(tape)
+				case 1:
+					oct := port.NewCells()
+					vectorpath.VpMove(oct, x+8*px, y)
+					vectorpath.VpLine(oct, x+40*px, y)
+					vectorpath.VpLine(oct, x+48*px, y+8*px)
+					vectorpath.VpLine(oct, x+48*px, y+40*px)
+					vectorpath.VpLine(oct, x+40*px, y+48*px)
+					vectorpath.VpLine(oct, x+8*px, y+48*px)
+					vectorpath.VpLine(oct, x, y+40*px)
+					vectorpath.VpLine(oct, x, y+8*px)
+					vectorpath.VpClose(oct)
+					displaylist.DlPutCurveClip(tape, 0, oct)
+					displaylist.DlPutCurve(tape, 0, 0, -16776961+i, box)
+					displaylist.DlPutUnclip(tape)
+				default:
+					displaylist.DlPutCurveClip(tape, 0, page)
+					displaylist.DlPutGroup(tape, 128)
+					displaylist.DlPutCurve(tape, 0, 0, -16711936+i, box)
+					displaylist.DlPutUngroup(tape)
+					displaylist.DlPutUnclip(tape)
+				}
+			}
+			best := math.Inf(1)
+			for r := 0; r < 5; r++ {
+				pixels := port.NewCells()
+				t0 := cpuNow()
+				if code := rasterdl.RdlRender(tape, nil, port.NewCells(), port.NewCells(), 0, 96, side, side, 0, 0, pixels, port.NewCells()); code != 0 {
+					panic("D1713 raster work row: the tape did not render")
+				}
+				if c := cpuNow() - t0; c < best {
+					best = c
+				}
+				if r == 0 && surface.SuGet(pixels, 30, 30, 3) == 0 {
+					panic("D1713 raster work row: the first op drew nothing")
+				}
+			}
+			return best
+		}
+		small, large := work(400), work(800)
+		if verbose == "-v" {
+			fmt.Printf("    %.2fx the CPU for the same ops on 4x the surface (%.3g, %.3g)\n", large/small, small, large)
+		}
+		near("D1713 raster work is the drawn area, not ops x surface", small, large, 2)
+		verdict := "bounded"
+		if large >= 2*small {
+			verdict = fmt.Sprintf("%.2fx the CPU for the same ops on 4x the surface (%.3g, %.3g)", large/small, small, large)
+		}
+		check("D1713 raster work is the drawn area, not ops x surface", verdict, "bounded")
 	}
 
 	if filter == "" || strings.Contains("kin raster pages: page geometry and paint", filter) {

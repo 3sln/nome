@@ -471,6 +471,25 @@ pub fn su_mask_at(mask: &mut crate::port::Cells, x: i32, y: i32, kind: i32) -> i
     }
     return su_luminosity(su_get(mask, x, y, 0), su_get(mask, x, y, 1), su_get(mask, x, y, 2));
 }
+pub fn su_through_within(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, mask: &mut crate::port::Cells, dx: i32, dy: i32, x0: i32, y0: i32, x1: i32, y1: i32, alpha: i32, kind: i32, mode: i32, op: i32) -> i32 {
+    // `su-through` over the source's pixels x0..x1 by y0..y1 alone, for
+    // a caller that knows every other source pixel is transparent and
+    // the operator is source-over, which keeps the backdrop under a
+    // transparent source whatever the mask holds (D1713).
+    let ga: i32 = su_clamp(alpha, su_opaque());
+    let mut y: i32 = y0;
+    while y < y1 {
+        let mut x: i32 = x0;
+        while x < x1 {
+            let sa: i32 = su_get(src, x, y, 3);
+            let qm: i32 = su_mask_at(mask, dx + x, dy + y, kind);
+            su_composite(dst, dx + x, dy + y, su_unpremul(su_get(src, x, y, 0), sa), su_unpremul(su_get(src, x, y, 1), sa), su_unpremul(su_get(src, x, y, 2), sa), su_mul(su_mul(sa, ga), qm), mode, op);
+            x += 1;
+        }
+        y += 1;
+    }
+    return 0;
+}
 pub fn su_through(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, mask: &mut crate::port::Cells, dx: i32, dy: i32, alpha: i32, kind: i32, mode: i32, op: i32) -> i32 {
     // A group composited through a soft mask: 11.6.4.3's mask
     // opacity, which multiplies into the source's alpha along with
@@ -484,19 +503,7 @@ pub fn su_through(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells
     // a texture instead.
     let w: i32 = su_width(src);
     let h: i32 = su_height(src);
-    let ga: i32 = su_clamp(alpha, su_opaque());
-    let mut y: i32 = 0;
-    while y < h {
-        let mut x: i32 = 0;
-        while x < w {
-            let sa: i32 = su_get(src, x, y, 3);
-            let qm: i32 = su_mask_at(mask, dx + x, dy + y, kind);
-            su_composite(dst, dx + x, dy + y, su_unpremul(su_get(src, x, y, 0), sa), su_unpremul(su_get(src, x, y, 1), sa), su_unpremul(su_get(src, x, y, 2), sa), su_mul(su_mul(sa, ga), qm), mode, op);
-            x += 1;
-        }
-        y += 1;
-    }
-    return 0;
+    return su_through_within(dst, src, mask, dx, dy, 0, 0, w, h, alpha, kind, mode, op);
 }
 pub fn su_row(mut buf: &mut crate::port::Cells, py: i32, left: i32, cov: &mut crate::port::Cells, r: i32, g: i32, b: i32, a: i32) -> i32 {
     // A solid colour through one row of `nome.raster`'s coverage.

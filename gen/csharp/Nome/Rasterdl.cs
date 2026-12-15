@@ -60,11 +60,362 @@ internal static class Rasterdl {
         Port.CellsPush(bounds, RdlBefore((bottom + 255) / 256, h));
         return 0;
     }
-    internal static int RdlClip(Port.Cells clips, int offset, int xy) {
-        if (offset < 0) {
-            return 255;
+    internal static int RdlEmpty(Port.Cells box) {
+        Port.CellsDrop(box, 0);
+        Port.CellsPush(box, 0);
+        Port.CellsPush(box, 0);
+        Port.CellsPush(box, 0);
+        Port.CellsPush(box, 0);
+        return 0;
+    }
+    internal static int RdlIsEmpty(Port.Cells box) {
+        if (Port.CellsLen(box) < 4) {
+            return 1;
         }
-        return Port.CellsAt(clips, offset + xy);
+        if ((Port.CellsAt(box, 0) >= Port.CellsAt(box, 2)) || (Port.CellsAt(box, 1) >= Port.CellsAt(box, 3))) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int RdlGrow(Port.Cells box, int x0, int y0, int x1, int y1) {
+        // The dirty box `box` grown to cover the window x0 y0 x1 y1.
+        if ((x0 >= x1) || (y0 >= y1)) {
+            return 0;
+        }
+        if (RdlIsEmpty(box) == 1) {
+            RdlEmpty(box);
+            Port.CellsSet(box, 0, x0);
+            Port.CellsSet(box, 1, y0);
+            Port.CellsSet(box, 2, x1);
+            Port.CellsSet(box, 3, y1);
+            return 0;
+        }
+        if (x0 < Port.CellsAt(box, 0)) {
+            Port.CellsSet(box, 0, x0);
+        }
+        if (y0 < Port.CellsAt(box, 1)) {
+            Port.CellsSet(box, 1, y0);
+        }
+        if (x1 > Port.CellsAt(box, 2)) {
+            Port.CellsSet(box, 2, x1);
+        }
+        if (y1 > Port.CellsAt(box, 3)) {
+            Port.CellsSet(box, 3, y1);
+        }
+        return 0;
+    }
+    internal static int RdlClipHead() {
+        return 13;
+    }
+    internal static int RdlCut(Port.Cells box, Port.Cells clips, int clip, Port.Cells @out) {
+        // `box` (x0 y0 x1 y1) cut to the clip's box: where an op may
+        // touch anything. Empty is 0 0 0 0.
+        Port.CellsDrop(@out, 0);
+        int x0 = Port.CellsAt(box, 0);
+        int y0 = Port.CellsAt(box, 1);
+        int x1 = Port.CellsAt(box, 2);
+        int y1 = Port.CellsAt(box, 3);
+        if (clip >= 0) {
+            if (Port.CellsAt(clips, clip + 2) > x0) {
+                x0 = Port.CellsAt(clips, clip + 2);
+            }
+            if (Port.CellsAt(clips, clip + 3) > y0) {
+                y0 = Port.CellsAt(clips, clip + 3);
+            }
+            if (Port.CellsAt(clips, clip + 4) < x1) {
+                x1 = Port.CellsAt(clips, clip + 4);
+            }
+            if (Port.CellsAt(clips, clip + 5) < y1) {
+                y1 = Port.CellsAt(clips, clip + 5);
+            }
+        }
+        if ((x0 >= x1) || (y0 >= y1)) {
+            x0 = 0;
+            y0 = 0;
+            x1 = 0;
+            y1 = 0;
+        }
+        Port.CellsPush(@out, x0);
+        Port.CellsPush(@out, y0);
+        Port.CellsPush(@out, x1);
+        Port.CellsPush(@out, y1);
+        return 0;
+    }
+    internal static int RdlRectOf(Port.Cells edges, Port.Cells rect) {
+        // 1, with the subpixel box ax ay bx by in `rect`, when the edges are
+        // exactly an axis-aligned rectangle's four sides (the two verticals
+        // opposite, so nonzero and evenodd both fill it once); else 0.
+        Port.CellsDrop(rect, 0);
+        if (Port.CellsLen(edges) != 16) {
+            return 0;
+        }
+        int ax = Port.CellsAt(edges, 0);
+        int bx = Port.CellsAt(edges, 0);
+        int ay = Port.CellsAt(edges, 1);
+        int by = Port.CellsAt(edges, 1);
+        int i = 0;
+        while (i < 16) {
+            int px = Port.CellsAt(edges, i);
+            int py = Port.CellsAt(edges, i + 1);
+            if (px < ax) {
+                ax = px;
+            }
+            if (px > bx) {
+                bx = px;
+            }
+            if (py < ay) {
+                ay = py;
+            }
+            if (py > by) {
+                by = py;
+            }
+            i += 2;
+        }
+        if ((ax >= bx) || (ay >= by)) {
+            return 0;
+        }
+        int e = 0;
+        int sides = 0;
+        long dy = (long) 0;
+        long dx = (long) 0;
+        while (e < 4) {
+            int ex0 = Port.CellsAt(edges, e * 4);
+            int ey0 = Port.CellsAt(edges, (e * 4) + 1);
+            int ex1 = Port.CellsAt(edges, (e * 4) + 2);
+            int ey1 = Port.CellsAt(edges, (e * 4) + 3);
+            if ((ex0 == ex1) && (((ey0 == ay) && (ey1 == by)) || ((ey0 == by) && (ey1 == ay)))) {
+                if (ex0 == ax) {
+                    sides += 1;
+                }
+                if (ex0 == bx) {
+                    sides += 16;
+                }
+                dy += ((long) ey1) - ((long) ey0);
+            }
+            if ((ey0 == ey1) && (((ex0 == ax) && (ex1 == bx)) || ((ex0 == bx) && (ex1 == ax)))) {
+                if (ey0 == ay) {
+                    sides += 256;
+                }
+                if (ey0 == by) {
+                    sides += 4096;
+                }
+                dx += ((long) ex1) - ((long) ex0);
+            }
+            e += 1;
+        }
+        if ((sides != 4369) || (dy != ((long) 0)) || (dx != ((long) 0))) {
+            return 0;
+        }
+        Port.CellsPush(rect, ax);
+        Port.CellsPush(rect, ay);
+        Port.CellsPush(rect, bx);
+        Port.CellsPush(rect, by);
+        return 1;
+    }
+    internal static long RdlShare(int a, int b, long lo) {
+        // Subpixels of [lo, lo + one pixel) inside [a, b).
+        long l = (long) a;
+        long r = (long) b;
+        long hi = lo + ((long) Raster.RaSub());
+        if (l < lo) {
+            l = lo;
+        }
+        if (r > hi) {
+            r = hi;
+        }
+        if (r <= l) {
+            return (long) 0;
+        }
+        return r - l;
+    }
+    public static int RdlRectCover(Port.Cells rect, int at, int x, int y) {
+        // The exact-area converter's coverage of pixel x y by the rectangle
+        // at `rect`[at..at+3]: area in 1/1024 x 1/256 px, rounded to a byte
+        // exactly as `ra-row` rounds it. A law holds the two equal.
+        long sub = (long) Raster.RaSub();
+        long full = (long) Raster.RaFull();
+        long across = RdlShare(Port.CellsAt(rect, at), Port.CellsAt(rect, at + 2), ((long) x) * sub) * (((long) Raster.RaFine()) / sub);
+        long down = RdlShare(Port.CellsAt(rect, at + 1), Port.CellsAt(rect, at + 3), ((long) y) * sub);
+        return (int) ((((across * down) * ((long) 255)) + (full / ((long) 2))) / full);
+    }
+    internal static int RdlCover(int isrect, Port.Cells rect, Port.Cells coverage, int left, int x, int y) {
+        // Pixel x y's coverage: a rectangle's exact product, else the row's
+        // converted coverage, whose window starts at column `left`.
+        if (isrect == 1) {
+            return RdlRectCover(rect, 0, x, y);
+        }
+        return Port.CellsAt(coverage, x - left);
+    }
+    internal static int RdlClipPlaneEdges() {
+        return 512;
+    }
+    internal static int RdlClipOpen(Port.Cells clips, Port.Cells crows, int prior, int kind, Port.Cells box, Port.Cells shape, int rule, Port.Cells edges) {
+        // Pushes a clip record (see above) at the arena's end. A plane's
+        // rows are converted when first asked for (`rdl-clip-row`).
+        Port.CellsPush(clips, prior);
+        Port.CellsPush(clips, kind);
+        Port.CellsAppend(clips, box, 0, 4);
+        Port.CellsAppend(clips, shape, 0, 4);
+        Port.CellsPush(clips, rule);
+        Port.CellsPush(clips, Port.CellsLen(crows));
+        if (kind == 1) {
+            Port.CellsPush(clips, 0);
+            return 0;
+        }
+        int n = Port.CellsLen(edges);
+        int rows = Port.CellsAt(box, 3) - Port.CellsAt(box, 1);
+        Port.CellsPush(clips, n);
+        Port.CellsAppend(clips, edges, 0, n);
+        Port.CellsFill(clips, rows, -1);
+        return 0;
+    }
+    internal static int RdlClipNone(Port.Cells clips, Port.Cells crows, int prior) {
+        // An empty clip record: 0 everywhere.
+        Port.Cells zero = Port.NewCells();
+        Port.Cells none = Port.NewCells();
+        Port.Cells noEdges = Port.NewCells();
+        RdlEmpty(zero);
+        RdlEmpty(none);
+        return RdlClipOpen(clips, crows, prior, 1, zero, none, 0, noEdges);
+    }
+    internal static int RdlClipEnsure(Port.Cells clips, Port.Cells crows, int clip, int y) {
+        // Where plane `clip`'s row y (inside its box) starts in `crows`,
+        // converting it first if no op has asked for it: the path's coverage
+        // over its OWN box's columns (the window its plane always had) times
+        // the enclosing clip, as the plane of D1403 held it.
+        int n = Port.CellsAt(clips, clip + 12);
+        int slot = clip + RdlClipHead() + n + (y - Port.CellsAt(clips, clip + 3));
+        int had = Port.CellsAt(clips, slot);
+        if (had >= 0) {
+            return had;
+        }
+        int x0 = Port.CellsAt(clips, clip + 2);
+        int x1 = Port.CellsAt(clips, clip + 4);
+        int left = Port.CellsAt(clips, clip + 6);
+        int right = Port.CellsAt(clips, clip + 8);
+        int rule = Port.CellsAt(clips, clip + 10);
+        int outer = Port.CellsAt(clips, clip);
+        Port.Cells edges = Port.NewCells();
+        Port.Cells cov = Port.NewCells();
+        Port.Cells hits = Port.NewCells();
+        Port.Cells above = Port.NewCells();
+        Port.CellsAppend(edges, clips, clip + RdlClipHead(), n);
+        Raster.RaRow(edges, rule, y, left, right - left, cov, hits);
+        RdlClipRow(clips, crows, outer, y, x0, x1, above);
+        int at = Port.CellsLen(crows);
+        int x = x0;
+        while (x < x1) {
+            int v = Surface.SuMul(Port.CellsAt(cov, x - left), Port.CellsAt(above, x - x0));
+            Port.CellsPush(crows, v);
+            x += 1;
+        }
+        Port.CellsSet(clips, slot, at);
+        return at;
+    }
+    internal static int RdlClipRow(Port.Cells clips, Port.Cells crows, int clip, int y, int x0, int x1, Port.Cells @out) {
+        // The clip along row y from x0 to x1 into `out`: 255 with none, 0
+        // outside its box, a plane's row, or a rectangle's coverage times
+        // the enclosing clip's row (`su-mul`, in the plane's order).
+        Port.CellsDrop(@out, 0);
+        if (clip < 0) {
+            Port.CellsFill(@out, x1 - x0, 255);
+            return 0;
+        }
+        int bx0 = Port.CellsAt(clips, clip + 2);
+        int by0 = Port.CellsAt(clips, clip + 3);
+        int bx1 = Port.CellsAt(clips, clip + 4);
+        int by1 = Port.CellsAt(clips, clip + 5);
+        if ((y < by0) || (y >= by1) || (x0 >= bx1) || (x1 <= bx0)) {
+            Port.CellsFill(@out, x1 - x0, 0);
+            return 0;
+        }
+        if (Port.CellsAt(clips, clip + 1) == 1) {
+            Port.Cells above = Port.NewCells();
+            int outer = Port.CellsAt(clips, clip);
+            int rx = x0;
+            RdlClipRow(clips, crows, outer, y, x0, x1, above);
+            while (rx < x1) {
+                int v = 0;
+                if ((rx >= bx0) && (rx < bx1)) {
+                    int c = RdlRectCover(clips, clip + 6, rx, y);
+                    if (c > 0) {
+                        v = Surface.SuMul(c, Port.CellsAt(above, rx - x0));
+                    }
+                }
+                Port.CellsPush(@out, v);
+                rx += 1;
+            }
+            return 0;
+        }
+        int at = RdlClipEnsure(clips, crows, clip, y);
+        int x = x0;
+        while (x < x1) {
+            if ((x >= bx0) && (x < bx1)) {
+                Port.CellsPush(@out, Port.CellsAt(crows, at + (x - bx0)));
+            } else {
+                Port.CellsPush(@out, 0);
+            }
+            x += 1;
+        }
+        return 0;
+    }
+    internal static int RdlClipPop(Port.Cells clips, Port.Cells crows, int clip) {
+        // Drops the top record and the rows converted since it was pushed;
+        // a plane below it that converted a row in that time forgets it.
+        int mark = Port.CellsAt(clips, clip + 11);
+        int at = Port.CellsAt(clips, clip);
+        Port.CellsDrop(crows, mark);
+        while (at >= 0) {
+            if (Port.CellsAt(clips, at + 1) == 0) {
+                int first = at + RdlClipHead() + Port.CellsAt(clips, at + 12);
+                int stop = first + (Port.CellsAt(clips, at + 5) - Port.CellsAt(clips, at + 3));
+                int r = first;
+                while (r < stop) {
+                    if (Port.CellsAt(clips, r) >= mark) {
+                        Port.CellsSet(clips, r, -1);
+                    }
+                    r += 1;
+                }
+            }
+            at = Port.CellsAt(clips, at);
+        }
+        Port.CellsDrop(clips, clip);
+        return 0;
+    }
+    internal static int RdlClipDepth(Port.Cells clips, int clip) {
+        int n = 0;
+        int at = clip;
+        while (at >= 0) {
+            n += 1;
+            at = Port.CellsAt(clips, at);
+        }
+        return n;
+    }
+    internal static int RdlSurface(Port.Cells pixels, int w, int h, Port.Cells budget, Port.Cells dirty) {
+        // A transparent w x h surface, charged as `su-new-budget` charges
+        // one. A surface this frame already holds at that size is cleared
+        // over its dirty box only: everything outside it is still zero.
+        if ((Port.CellsLen(dirty) == 4) && (Surface.SuWidth(pixels) == w) && (Surface.SuHeight(pixels) == h) && (Port.CellsLen(pixels) == (Surface.SuHead() + ((w * h) * Surface.SuChannels())))) {
+            Limits.LkChargePixels(budget, w, h);
+            int y = Port.CellsAt(dirty, 1);
+            int x0 = Port.CellsAt(dirty, 0);
+            int x1 = Port.CellsAt(dirty, 2);
+            int y1 = Port.CellsAt(dirty, 3);
+            while (y < y1) {
+                int at = Surface.SuHead() + (((y * w) + x0) * Surface.SuChannels());
+                int stop = Surface.SuHead() + (((y * w) + x1) * Surface.SuChannels());
+                while (at < stop) {
+                    Port.CellsSet(pixels, at, 0);
+                    at += 1;
+                }
+                y += 1;
+            }
+            RdlEmpty(dirty);
+            return 0;
+        }
+        Surface.SuNewBudget(pixels, w, h, budget);
+        RdlEmpty(dirty);
+        return 0;
     }
     internal static int RdlPut(Port.Cells pixels, int x, int y, int word, int coverage, int blend, int alpha) {
         int a = Surface.SuMul(Surface.SuMul(Shadowvalue.SvAlpha(word), alpha), coverage);
@@ -76,17 +427,18 @@ internal static class Rasterdl {
         }
         return Surface.SuBlend(pixels, x, y, Filtermath.FmComponent(word, 0), Filtermath.FmComponent(word, 1), Filtermath.FmComponent(word, 2), a, blend);
     }
-    internal static int RdlJoinWithin(Port.Cells dst, Port.Cells src, Port.Cells clips, int clip, int alpha, int blend, int x0, int y0, int x1, int y1) {
+    internal static int RdlJoinWithin(Port.Cells dst, Port.Cells src, Port.Cells clips, Port.Cells crows, int clip, int alpha, int blend, int x0, int y0, int x1, int y1) {
         if (clip < 0) {
             return Surface.SuGroupWithin(dst, src, 0, 0, x0, y0, x1, y1, alpha, blend, 3);
         }
-        int w = Surface.SuWidth(src);
+        Port.Cells crow = Port.NewCells();
         int y = y0;
         while (y < y1) {
             int x = x0;
+            RdlClipRow(clips, crows, clip, y, x0, x1, crow);
             while (x < x1) {
                 int sa = Surface.SuGet(src, x, y, 3);
-                int c = RdlClip(clips, clip, (y * w) + x);
+                int c = Port.CellsAt(crow, x - x0);
                 if ((sa > 0) && (c > 0)) {
                     RdlPut(dst, x, y, Filtermath.FmPack(Surface.SuUnpremul(Surface.SuGet(src, x, y, 0), sa), Surface.SuUnpremul(Surface.SuGet(src, x, y, 1), sa), Surface.SuUnpremul(Surface.SuGet(src, x, y, 2), sa), sa), c, blend, alpha);
                 }
@@ -96,10 +448,19 @@ internal static class Rasterdl {
         }
         return 0;
     }
-    internal static int RdlJoin(Port.Cells dst, Port.Cells src, Port.Cells clips, int clip, int alpha, int blend) {
-        int w = Surface.SuWidth(src);
-        int h = Surface.SuHeight(src);
-        return RdlJoinWithin(dst, src, clips, clip, alpha, blend, 0, 0, w, h);
+    internal static int RdlJoin(Port.Cells dst, Port.Cells src, Port.Cells sdirty, Port.Cells clips, Port.Cells crows, int clip, int alpha, int blend, Port.Cells ddirty) {
+        // D1713: `src` joined over its dirty box cut to the clip's.
+        if (RdlIsEmpty(sdirty) == 1) {
+            return 0;
+        }
+        Port.Cells window = Port.NewCells();
+        RdlCut(sdirty, clips, clip, window);
+        int x0 = Port.CellsAt(window, 0);
+        int y0 = Port.CellsAt(window, 1);
+        int x1 = Port.CellsAt(window, 2);
+        int y1 = Port.CellsAt(window, 3);
+        RdlGrow(ddirty, x0, y0, x1, y1);
+        return RdlJoinWithin(dst, src, clips, crows, clip, alpha, blend, x0, y0, x1, y1);
     }
     internal static int RdlCoordinate(Port.Cells matrix, Port.Cells inverse, int x, int y, int axis) {
         long dx = ((((long) x) * ((long) 1024)) + ((long) 512)) - ((long) Port.CellsAt(matrix, 4));
@@ -134,27 +495,65 @@ internal static class Rasterdl {
         }
         return (whole * ((long) 2097152)) + ((n * ((long) 2097152)) / d);
     }
-    internal static int RdlShape(Port.Cells edges, int rule, int word, int blend, int alpha, Port.Cells tape, int gradient, Port.Cells matrix, long determinant, Port.Cells clips, int prior, int store, Port.Cells pixels) {
+    internal static int RdlShape(Port.Cells edges, int rule, int word, int blend, int alpha, Port.Cells tape, int gradient, Port.Cells matrix, long determinant, Port.Cells clips, Port.Cells crows, int prior, int store, Port.Cells pixels, Port.Cells dirty) {
+        // Draws the path, or with `store` >= 0 (the arena's end) pushes it as
+        // a clip record inside `prior`. Only the path's box cut to the clip's
+        // is visited; outside it the clip is 0 and nothing was ever drawn.
         int w = Surface.SuWidth(pixels);
         int h = Surface.SuHeight(pixels);
         Port.Cells bounds = Port.NewCells();
+        Port.Cells window = Port.NewCells();
+        Port.Cells rect = Port.NewCells();
         Port.Cells coverage = Port.NewCells();
         Port.Cells hits = Port.NewCells();
         Port.Cells sweep = Port.NewCells();
+        Port.Cells crow = Port.NewCells();
         RdlBounds(edges, w, h, bounds);
+        RdlCut(bounds, clips, prior, window);
+        int isrect = RdlRectOf(edges, rect);
         int left = Port.CellsAt(bounds, 0);
         int right = Port.CellsAt(bounds, 2);
-        int bottom = Port.CellsAt(bounds, 3);
-        int y = Port.CellsAt(bounds, 1);
-        while ((y < bottom) && (left < right)) {
-            Raster.RaRowSwept(edges, sweep, rule, y, left, right - left, coverage, hits);
-            int x = left;
-            while (x < right) {
-                int point = (y * w) + x;
-                int c = Surface.SuMul(Port.CellsAt(coverage, x - left), RdlClip(clips, prior, point));
-                if (store >= 0) {
-                    Port.CellsSet(clips, store + point, c);
-                } else if (c > 0) {
+        int x0 = Port.CellsAt(window, 0);
+        int y0 = Port.CellsAt(window, 1);
+        int x1 = Port.CellsAt(window, 2);
+        int y1 = Port.CellsAt(window, 3);
+        int y = y0;
+        if (store >= 0) {
+            if (isrect == 1) {
+                RdlClipOpen(clips, crows, prior, 1, window, rect, rule, edges);
+            } else {
+                RdlClipOpen(clips, crows, prior, 0, window, bounds, rule, edges);
+            }
+            // A path of many edges (a text clip) is converted whole now,
+            // with the sweep, as its plane always was: a row on demand
+            // would read every edge again.
+            if ((isrect == 1) || (Port.CellsLen(edges) <= (RdlClipPlaneEdges() * 4))) {
+                y = y1;
+            }
+            while (y < y1) {
+                RdlClipRow(clips, crows, prior, y, x0, x1, crow);
+                Raster.RaRowSwept(edges, sweep, rule, y, left, right - left, coverage, hits);
+                int at = Port.CellsLen(crows);
+                int x = x0;
+                while (x < x1) {
+                    int v = Surface.SuMul(Port.CellsAt(coverage, x - left), Port.CellsAt(crow, x - x0));
+                    Port.CellsPush(crows, v);
+                    x += 1;
+                }
+                Port.CellsSet(clips, store + RdlClipHead() + Port.CellsLen(edges) + (y - y0), at);
+                y += 1;
+            }
+            return 0;
+        }
+        while (y < y1) {
+            if (isrect == 0) {
+                Raster.RaRowSwept(edges, sweep, rule, y, left, right - left, coverage, hits);
+            }
+            RdlClipRow(clips, crows, prior, y, x0, x1, crow);
+            int x = x0;
+            while (x < x1) {
+                int c = Surface.SuMul(RdlCover(isrect, rect, coverage, left, x, y), Port.CellsAt(crow, x - x0));
+                if (c > 0) {
                     int color = word;
                     if (gradient >= 0) {
                         long gx = RdlGradientPoint(matrix, determinant, x, y, 0);
@@ -167,6 +566,7 @@ internal static class Rasterdl {
             }
             y += 1;
         }
+        RdlGrow(dirty, x0, y0, x1, y1);
         return 0;
     }
     internal static int RdlStroke(Port.Cells tape, int from, int end, Port.Cells style, Port.Cells matrix, Port.Cells edges) {
@@ -183,7 +583,7 @@ internal static class Rasterdl {
         }
         return 0;
     }
-    internal static int RdlVector(Port.Cells tape, int at, int next, int op, byte[][] faces, Port.Cells matrix, int blend, int alpha, Port.Cells clips, int clip, int store, Port.Cells pixels) {
+    internal static int RdlVector(Port.Cells tape, int at, int next, int op, byte[][] faces, Port.Cells matrix, int blend, int alpha, Port.Cells clips, Port.Cells crows, int clip, int store, Port.Cells pixels, Port.Cells dirty) {
         Port.Cells edges = Port.NewCells();
         Port.Cells transform = Port.NewCells();
         long determinant = 0;
@@ -235,7 +635,7 @@ internal static class Rasterdl {
                 word = Displaylist.DlGlyphColour(tape, at);
             }
         }
-        return RdlShape(edges, rule, word, blend, alpha, tape, gradient, transform, determinant, clips, clip, store, pixels);
+        return RdlShape(edges, rule, word, blend, alpha, tape, gradient, transform, determinant, clips, crows, clip, store, pixels, dirty);
     }
     internal static int RdlTilePosition(int x, int origin, int step) {
         if (step <= 0) {
@@ -286,7 +686,7 @@ internal static class Rasterdl {
         int d = Filterraster.FrPixel(id, data, rows, raw, opacity, info, vx, vy, 0);
         return RdlMixWord(RdlMixWord(a, b, tx), RdlMixWord(c, d, tx), ty);
     }
-    internal static int RdlPicture(Port.Cells source, int at, int id, int op, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, Port.Cells matrix, Port.Cells clips, int clip, int alpha, int blend, int depth, int sampling, Port.Cells pixels, Port.Cells budget) {
+    internal static int RdlPicture(Port.Cells source, int at, int id, int op, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, Port.Cells matrix, Port.Cells clips, Port.Cells crows, int clip, int alpha, int blend, int depth, int sampling, Port.Cells pixels, Port.Cells dirty, Port.Cells group, Port.Cells gdirty, Port.Cells budget) {
         if ((id < 0) || (id >= (Port.CellsLen(rows) / 13))) {
             return 0;
         }
@@ -363,18 +763,37 @@ internal static class Rasterdl {
                 j += 1;
             }
             Displaylist.DlPutUnclip(paint);
-            Port.Cells group = Port.NewCells();
             int end = Port.CellsLen(paint);
             Port.Cells borderEdges = Port.NewCells();
             Port.Cells borderBox = Port.NewCells();
-            if (RdlWalk(paint, 0, end, faces, data, rows, bgbase, matrix, w, h, depth + 1, group, budget) < 0) {
+            Port.Cells window = Port.NewCells();
+            if (RdlWalk(paint, 0, end, faces, data, rows, bgbase, matrix, w, h, depth + 1, group, gdirty, budget) < 0) {
                 return -1;
             }
             if (Filterraster.FrDevicePath(border, 0, Port.CellsLen(border), matrix, 0, 0, 64, 1, borderEdges) < 0) {
-                return RdlJoin(pixels, group, clips, clip, alpha, blend);
+                return RdlJoin(pixels, group, gdirty, clips, crows, clip, alpha, blend, dirty);
             }
             RdlBounds(borderEdges, w, h, borderBox);
-            return RdlJoinWithin(pixels, group, clips, clip, alpha, blend, Port.CellsAt(borderBox, 0), Port.CellsAt(borderBox, 1), Port.CellsAt(borderBox, 2), Port.CellsAt(borderBox, 3));
+            // D1713: only where the group drew, inside the border box and the clip's.
+            RdlCut(gdirty, clips, clip, window);
+            int jx0 = Port.CellsAt(window, 0);
+            int jy0 = Port.CellsAt(window, 1);
+            int jx1 = Port.CellsAt(window, 2);
+            int jy1 = Port.CellsAt(window, 3);
+            if (jx0 < Port.CellsAt(borderBox, 0)) {
+                jx0 = Port.CellsAt(borderBox, 0);
+            }
+            if (jy0 < Port.CellsAt(borderBox, 1)) {
+                jy0 = Port.CellsAt(borderBox, 1);
+            }
+            if (jx1 > Port.CellsAt(borderBox, 2)) {
+                jx1 = Port.CellsAt(borderBox, 2);
+            }
+            if (jy1 > Port.CellsAt(borderBox, 3)) {
+                jy1 = Port.CellsAt(borderBox, 3);
+            }
+            RdlGrow(dirty, jx0, jy0, jx1, jy1);
+            return RdlJoinWithin(pixels, group, clips, crows, clip, alpha, blend, jx0, jy0, jx1, jy1);
         }
         if ((kind != 1) && (kind != 2)) {
             return -1;
@@ -390,6 +809,9 @@ internal static class Rasterdl {
         Port.Cells hits = Port.NewCells();
         Port.Cells sweep = Port.NewCells();
         int smooth = 0;
+        Port.Cells cut = Port.NewCells();
+        Port.Cells rect = Port.NewCells();
+        Port.Cells crow = Port.NewCells();
         int sampleLeft = 0;
         int sampleTop = 0;
         int sampleW = iw;
@@ -419,15 +841,23 @@ internal static class Rasterdl {
         int length = Port.CellsLen(path);
         Filterraster.FrDevicePath(path, 0, length, matrix, 0, 0, 64, 1, edges);
         RdlBounds(edges, w, h, bounds);
+        RdlCut(bounds, clips, clip, cut);
         int left = Port.CellsAt(bounds, 0);
         int right = Port.CellsAt(bounds, 2);
-        int bottom = Port.CellsAt(bounds, 3);
-        int y = Port.CellsAt(bounds, 1);
-        while ((y < bottom) && (left < right)) {
-            Raster.RaRowSwept(edges, sweep, 0, y, left, right - left, coverage, hits);
-            int x = left;
-            while (x < right) {
-                int c = Surface.SuMul(RdlClip(clips, clip, (y * w) + x), Port.CellsAt(coverage, x - left));
+        int isrect = RdlRectOf(edges, rect);
+        int x0 = Port.CellsAt(cut, 0);
+        int x1 = Port.CellsAt(cut, 2);
+        int bottom = Port.CellsAt(cut, 3);
+        int y = Port.CellsAt(cut, 1);
+        RdlGrow(dirty, x0, y, x1, bottom);
+        while (y < bottom) {
+            if (isrect == 0) {
+                Raster.RaRowSwept(edges, sweep, 0, y, left, right - left, coverage, hits);
+            }
+            RdlClipRow(clips, crows, clip, y, x0, x1, crow);
+            int x = x0;
+            while (x < x1) {
+                int c = Surface.SuMul(Port.CellsAt(crow, x - x0), RdlCover(isrect, rect, coverage, left, x, y));
                 if (c > 0) {
                     int px = RdlTilePosition(RdlCoordinate(matrix, inverse, x, y, 0), ox, sx);
                     int py = RdlTilePosition(RdlCoordinate(matrix, inverse, x, y, 1), oy, sy);
@@ -447,14 +877,13 @@ internal static class Rasterdl {
         }
         return 0;
     }
-    internal static int RdlPatternForm(Port.Cells tape, int at, int next, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, Port.Cells matrix, Port.Cells clips, int clip, int alpha, int blend, int depth, Port.Cells pixels, Port.Cells budget) {
+    internal static int RdlPatternForm(Port.Cells tape, int at, int next, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, Port.Cells matrix, Port.Cells clips, Port.Cells crows, int clip, int alpha, int blend, int depth, Port.Cells pixels, Port.Cells dirty, Port.Cells group, Port.Cells gdirty, Port.Cells budget) {
         int rule = Displaylist.DlArg(tape, at, 0);
         int n = Displaylist.DlArg(tape, at, 1);
         int from = at + 4;
         int record = at + 4 + n;
         int w = Surface.SuWidth(pixels);
         int h = Surface.SuHeight(pixels);
-        int area = w * h;
         Port.Cells edges = Port.NewCells();
         Port.Cells bounds = Port.NewCells();
         Port.Cells local = Port.NewCells();
@@ -528,12 +957,11 @@ internal static class Rasterdl {
         int j0 = Displaylist.DlFloorDiv(y0, ch) - 1;
         int j1 = Displaylist.DlFloorDiv(y1, ch) + 1;
         Port.Cells paint = Port.NewCells();
-        Port.Cells group = Port.NewCells();
         int store = Port.CellsLen(clips);
         if ((((long) ((i1 - i0) + 1)) * ((long) ((j1 - j0) + 1))) > ((long) 4096)) {
             return -1;
         }
-        if (store >= (area * 16)) {
+        if (RdlClipDepth(clips, clip) >= 16) {
             return -1;
         }
         Port.CellsPush(paint, 13);
@@ -556,34 +984,48 @@ internal static class Rasterdl {
         Port.CellsPush(paint, 14);
         Port.CellsPush(paint, 0);
         Limits.LkChargePixels(budget, w, h);
-        Port.CellsFill(clips, area, 0);
-        RdlShape(edges, fillRule, 0, 0, 255, tape, -1, matrix, (long) 0, clips, clip, store, pixels);
-        if (RdlWalk(paint, 0, Port.CellsLen(paint), faces, data, rows, bgbase, matrix, w, h, depth + 1, group, budget) < 0) {
-            Port.CellsDrop(clips, store);
+        RdlShape(edges, fillRule, 0, 0, 255, tape, -1, matrix, (long) 0, clips, crows, clip, store, pixels, dirty);
+        if (RdlWalk(paint, 0, Port.CellsLen(paint), faces, data, rows, bgbase, matrix, w, h, depth + 1, group, gdirty, budget) < 0) {
+            RdlClipPop(clips, crows, store);
             return -1;
         }
-        RdlJoin(pixels, group, clips, store, alpha, blend);
-        Port.CellsDrop(clips, store);
+        RdlJoin(pixels, group, gdirty, clips, crows, store, alpha, blend, dirty);
+        RdlClipPop(clips, crows, store);
         return 0;
     }
-    internal static int RdlMaskImage(int id, int width, int height, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, Port.Cells matrix, int w, int h, int depth, Port.Cells image, Port.Cells budget) {
+    internal static int RdlMaskImage(int id, int width, int height, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, Port.Cells matrix, int w, int h, int depth, Port.Cells image, Port.Cells idirty, Port.Cells group, Port.Cells gdirty, Port.Cells budget) {
         Port.Cells command = Port.NewCells();
+        Port.Cells none = Port.NewCells();
+        Port.Cells norows = Port.NewCells();
         Displaylist.DlPutImage(command, id, 0, 0, width, height);
-        Surface.SuNewBudget(image, w, h, budget);
-        return RdlPicture(command, 0, id, 3, faces, data, rows, bgbase, matrix, Port.NewCells(), -1, 255, 0, depth, 0, image, budget);
+        RdlSurface(image, w, h, budget, idirty);
+        return RdlPicture(command, 0, id, 3, faces, data, rows, bgbase, matrix, none, norows, -1, 255, 0, depth, 0, image, idirty, group, gdirty, budget);
     }
-    internal static int RdlJoinMasked(Port.Cells dst, Port.Cells src, Port.Cells mask, int kind, Port.Cells clips, int clip, int alpha, int blend) {
-        if (clip < 0) {
-            return Surface.SuThrough(dst, src, mask, 0, 0, alpha, kind, blend, 3);
+    internal static int RdlJoinMasked(Port.Cells dst, Port.Cells src, Port.Cells sdirty, Port.Cells mask, int kind, Port.Cells clips, Port.Cells crows, int clip, int alpha, int blend, Port.Cells ddirty) {
+        // D1713: over the source's dirty box cut to the clip's; a pixel
+        // the source never drew is transparent and source-over keeps the
+        // backdrop there, whatever the mask says.
+        if (RdlIsEmpty(sdirty) == 1) {
+            return 0;
         }
-        int w = Surface.SuWidth(src);
-        int h = Surface.SuHeight(src);
-        int y = 0;
-        while (y < h) {
-            int x = 0;
-            while (x < w) {
+        Port.Cells window = Port.NewCells();
+        Port.Cells crow = Port.NewCells();
+        RdlCut(sdirty, clips, clip, window);
+        int x0 = Port.CellsAt(window, 0);
+        int y0 = Port.CellsAt(window, 1);
+        int x1 = Port.CellsAt(window, 2);
+        int y1 = Port.CellsAt(window, 3);
+        int y = y0;
+        RdlGrow(ddirty, x0, y0, x1, y1);
+        if (clip < 0) {
+            return Surface.SuThroughWithin(dst, src, mask, 0, 0, x0, y0, x1, y1, alpha, kind, blend, 3);
+        }
+        while (y < y1) {
+            int x = x0;
+            RdlClipRow(clips, crows, clip, y, x0, x1, crow);
+            while (x < x1) {
                 int sa = Surface.SuGet(src, x, y, 3);
-                int c = Surface.SuMul(RdlClip(clips, clip, (y * w) + x), Surface.SuMaskAt(mask, x, y, kind));
+                int c = Surface.SuMul(Port.CellsAt(crow, x - x0), Surface.SuMaskAt(mask, x, y, kind));
                 if ((sa > 0) && (c > 0)) {
                     RdlPut(dst, x, y, Filtermath.FmPack(Surface.SuUnpremul(Surface.SuGet(src, x, y, 0), sa), Surface.SuUnpremul(Surface.SuGet(src, x, y, 1), sa), Surface.SuUnpremul(Surface.SuGet(src, x, y, 2), sa), sa), c, blend, alpha);
                 }
@@ -650,54 +1092,65 @@ internal static class Rasterdl {
         }
         return common;
     }
-    internal static int RdlRenderGroup(Port.Cells tape, int from, int end, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, Port.Cells matrix, int w, int h, int depth, int alpha, int blend, Port.Cells clips, int clip, Port.Cells pixels, Port.Cells budget) {
-        Port.Cells child = Port.NewCells();
+    internal static int RdlRenderGroup(Port.Cells tape, int from, int end, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, Port.Cells matrix, int w, int h, int depth, int alpha, int blend, Port.Cells clips, Port.Cells crows, int clip, Port.Cells pixels, Port.Cells dirty, Port.Cells child, Port.Cells cdirty, Port.Cells budget) {
         Port.Cells core = Port.NewCells();
         int common = RdlSharedClip(tape, from, end, core);
         if (common < 0) {
-            if (RdlWalk(tape, from, end, faces, data, rows, bgbase, matrix, w, h, depth, child, budget) < 0) {
+            if (RdlWalk(tape, from, end, faces, data, rows, bgbase, matrix, w, h, depth, child, cdirty, budget) < 0) {
                 return -1;
             }
-            return RdlJoin(pixels, child, clips, clip, alpha, blend);
+            return RdlJoin(pixels, child, cdirty, clips, crows, clip, alpha, blend, dirty);
         }
         int n = Port.CellsLen(core);
-        if (RdlWalk(core, 0, n, faces, data, rows, bgbase, matrix, w, h, depth, child, budget) < 0) {
+        if (RdlWalk(core, 0, n, faces, data, rows, bgbase, matrix, w, h, depth, child, cdirty, budget) < 0) {
             return -1;
         }
         int maskAt = Port.CellsLen(clips);
         int next = Displaylist.DlNext(tape, common);
         int op = Displaylist.DlOp(tape, common);
         Limits.LkChargePixels(budget, w, h);
-        Port.CellsFill(clips, w * h, 0);
-        if (RdlVector(tape, common, next, op, faces, matrix, 0, 255, clips, clip, maskAt, pixels) < 0) {
+        if (RdlVector(tape, common, next, op, faces, matrix, 0, 255, clips, crows, clip, maskAt, pixels, dirty) < 0) {
             return -1;
         }
-        RdlJoin(pixels, child, clips, maskAt, alpha, blend);
-        Port.CellsDrop(clips, maskAt);
+        if (Port.CellsLen(clips) == maskAt) {
+            RdlClipNone(clips, crows, clip);
+        }
+        RdlJoin(pixels, child, cdirty, clips, crows, maskAt, alpha, blend, dirty);
+        RdlClipPop(clips, crows, maskAt);
         return 0;
     }
-    internal static int RdlWalk(Port.Cells tape, int start, int end, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, Port.Cells parent, int w, int h, int depth, Port.Cells pixels, Port.Cells budget) {
+    internal static int RdlWalk(Port.Cells tape, int start, int end, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, Port.Cells parent, int w, int h, int depth, Port.Cells pixels, Port.Cells dirty, Port.Cells budget) {
         if (depth > 16) {
             return -1;
         }
-        Surface.SuNewBudget(pixels, w, h, budget);
+        RdlSurface(pixels, w, h, budget, dirty);
+        // D1713: this frame's group and mask surfaces, made on first use and
+        // then reused op after op with only their dirty boxes cleared.
         Port.Cells clips = Port.NewCells();
+        Port.Cells crows = Port.NewCells();
         Port.Cells matrices = Port.NewCells();
         Port.Cells blends = Port.NewCells();
         Port.Cells alphas = Port.NewCells();
         Port.Cells textModes = Port.NewCells();
         Port.Cells samplings = Port.NewCells();
-        int area = w * h;
+        Port.Cells child = Port.NewCells();
+        Port.Cells cdirty = Port.NewCells();
+        Port.Cells image = Port.NewCells();
+        Port.Cells idirty = Port.NewCells();
+        Port.Cells mask = Port.NewCells();
+        Port.Cells mdirty = Port.NewCells();
         int at = start;
         int blend = 0;
         int alpha = 255;
         int sampling = 0;
         int textMode = 0;
+        int top = -1;
+        int levels = 0;
         Port.CellsAppend(matrices, parent, 0, 6);
         while (at < end) {
             int op = Displaylist.DlOp(tape, at);
             int next = Displaylist.DlNext(tape, at);
-            int clip = Port.CellsLen(clips) - area;
+            int clip = top;
             Port.Cells matrix = Port.NewCells();
             int transformAt = Port.CellsLen(matrices) - 6;
             Port.CellsAppend(matrix, matrices, transformAt, 6);
@@ -770,30 +1223,36 @@ internal static class Rasterdl {
                 if (stop < 0) {
                     return -1;
                 }
-                if (RdlRenderGroup(tape, next, stop, faces, data, rows, bgbase, matrix, w, h, depth + 1, arg % 256, (arg / 256) % 16, clips, clip, pixels, budget) < 0) {
+                if (RdlRenderGroup(tape, next, stop, faces, data, rows, bgbase, matrix, w, h, depth + 1, arg % 256, (arg / 256) % 16, clips, crows, clip, pixels, dirty, child, cdirty, budget) < 0) {
                     return -1;
                 }
                 next = Displaylist.DlNext(tape, stop);
             }
             if ((op == 4) || (op == 12)) {
-                int store = clip + area;
-                if (store >= (area * 16)) {
+                int store = Port.CellsLen(clips);
+                if (levels >= 16) {
                     return -1;
                 }
                 Limits.LkChargePixels(budget, w, h);
-                Port.CellsFill(clips, area, 0);
-                if (RdlVector(tape, at, next, op, faces, matrix, 0, 255, clips, clip, store, pixels) < 0) {
+                if (RdlVector(tape, at, next, op, faces, matrix, 0, 255, clips, crows, clip, store, pixels, dirty) < 0) {
                     return -1;
                 }
+                if (Port.CellsLen(clips) == store) {
+                    RdlClipNone(clips, crows, clip);
+                }
+                top = store;
+                levels += 1;
             }
             if (op == 5) {
                 if (clip < 0) {
                     return -1;
                 }
-                Port.CellsDrop(clips, clip);
+                top = Port.CellsAt(clips, clip);
+                levels -= 1;
+                RdlClipPop(clips, crows, clip);
             }
             if ((op == 1) || (op == 10) || (op == 11) || (op == 17) || ((textMode != 3) && ((op == 2) || (op == 29)))) {
-                if (RdlVector(tape, at, next, op, faces, matrix, blend, alpha, clips, clip, -1, pixels) < 0) {
+                if (RdlVector(tape, at, next, op, faces, matrix, blend, alpha, clips, crows, clip, -1, pixels, dirty) < 0) {
                     return -1;
                 }
             }
@@ -802,7 +1261,7 @@ internal static class Rasterdl {
                 if (op != 3) {
                     id += bgbase;
                 }
-                if (RdlPicture(tape, at, id, op, faces, data, rows, bgbase, matrix, clips, clip, alpha, blend, depth, sampling, pixels, budget) < 0) {
+                if (RdlPicture(tape, at, id, op, faces, data, rows, bgbase, matrix, clips, crows, clip, alpha, blend, depth, sampling, pixels, dirty, child, cdirty, budget) < 0) {
                     return -1;
                 }
             }
@@ -811,44 +1270,40 @@ internal static class Rasterdl {
                 int maskId = Displaylist.DlArg(tape, at, 1);
                 int iw = Displaylist.DlArg(tape, at, 2);
                 int ih = Displaylist.DlArg(tape, at, 3);
-                Port.Cells image = Port.NewCells();
-                Port.Cells mask = Port.NewCells();
                 int kind = 0;
                 if (Displaylist.DlLen(tape, at) == 5) {
                     if (Displaylist.DlArg(tape, at, 4) == 0) {
                         kind = 1;
                     }
                 }
-                if (RdlMaskImage(imageId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, image, budget) < 0) {
+                if (RdlMaskImage(imageId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, image, idirty, child, cdirty, budget) < 0) {
                     return -1;
                 }
-                if (RdlMaskImage(maskId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, mask, budget) < 0) {
+                if (RdlMaskImage(maskId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, mask, mdirty, child, cdirty, budget) < 0) {
                     return -1;
                 }
-                RdlJoinMasked(pixels, image, mask, kind, clips, clip, alpha, blend);
+                RdlJoinMasked(pixels, image, idirty, mask, kind, clips, crows, clip, alpha, blend, dirty);
             }
             if (op == 41) {
                 int stop = Filterraster.FrMatch(tape, next, end, 41, 42);
                 int maskId = Displaylist.DlArg(tape, at, 0);
                 int maskKind = 1 - Displaylist.DlArg(tape, at, 1);
-                Port.Cells image = Port.NewCells();
-                Port.Cells mask = Port.NewCells();
                 if ((stop < 0) || (maskId < 0) || (maskId >= (Port.CellsLen(rows) / 13))) {
                     return -1;
                 }
                 int iw = Port.CellsAt(rows, (maskId * 13) + 2);
                 int ih = Port.CellsAt(rows, (maskId * 13) + 3);
-                if (RdlMaskImage(maskId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, mask, budget) < 0) {
+                if (RdlMaskImage(maskId, iw, ih, faces, data, rows, bgbase, matrix, w, h, depth + 1, mask, mdirty, child, cdirty, budget) < 0) {
                     return -1;
                 }
-                if (RdlWalk(tape, next, stop, faces, data, rows, bgbase, matrix, w, h, depth + 1, image, budget) < 0) {
+                if (RdlWalk(tape, next, stop, faces, data, rows, bgbase, matrix, w, h, depth + 1, image, idirty, budget) < 0) {
                     return -1;
                 }
-                RdlJoinMasked(pixels, image, mask, maskKind, clips, clip, alpha, blend);
+                RdlJoinMasked(pixels, image, idirty, mask, maskKind, clips, crows, clip, alpha, blend, dirty);
                 next = Displaylist.DlNext(tape, stop);
             }
             if (op == 31) {
-                if (RdlPatternForm(tape, at, next, faces, data, rows, bgbase, matrix, clips, clip, alpha, blend, depth, pixels, budget) < 0) {
+                if (RdlPatternForm(tape, at, next, faces, data, rows, bgbase, matrix, clips, crows, clip, alpha, blend, depth, pixels, dirty, child, cdirty, budget) < 0) {
                     return -1;
                 }
             }
@@ -879,7 +1334,7 @@ internal static class Rasterdl {
         int scale = Vectorpath.VpDiv(((long) dpi) * ((long) 65536), (long) 96);
         int n = Port.CellsLen(tape);
         RdlMatrix(matrix, scale, scale, x * -1024, y * -1024);
-        return RdlWalk(tape, 0, n, faces, data, rows, bgbase, matrix, w, h, 0, pixels, budget);
+        return RdlWalk(tape, 0, n, faces, data, rows, bgbase, matrix, w, h, 0, pixels, Port.NewCells(), budget);
     }
     public static int RdlProbe() {
         Port.Cells tape = Port.NewCells();

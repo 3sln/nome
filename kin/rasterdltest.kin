@@ -1,15 +1,75 @@
 (ns nome.rasterdltest
   (:require [nome.lang :refer [I32 Cells new-blobs]]
-            [nome.test :refer [deftest assert-eq new-cells text-blob]]
-            [nome.port :refer [cells-at cells-append cells-len cells-push]]
-            [nome.rasterdl :refer [rdl-render rdl-probe]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+            [nome.port :refer [cells-at cells-append cells-len cells-push cells-drop]]
+            [nome.rasterdl :refer [rdl-render rdl-probe rdl-rect-cover]]
             [nome.surface :refer [su-get]]
             [nome.settings :refer [sk-holds]]
             [nome.pdfjob :refer [jb-option jb-put-option jb-set jb-packed jb-attachments jb-object-streams]]
             [nome.vectorpath :refer [vp-move vp-line vp-close]]
-            [nome.displaylist :refer [dl-put-stroke dl-put-tile]]
+            [nome.displaylist :refer [dl-put-stroke dl-put-tile dl-put-curve dl-put-curve-clip dl-put-unclip dl-put-group dl-put-ungroup]]
             [nome.shadowraster :refer [sr-zlib]]
-            [kin.lang :refer [defn return let set while if do comment + - * quot < <= == !=]]))
+            [nome.raster :refer [ra-row]]
+            [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= == != and]]))
+
+(defn ^I32 rdlt-next [^I32 seed]
+  (return (rem (+ (* seed 75) 74) 65537)))
+
+(defn ^I32 rdlt-rect-misses [^I32 shapes ^I32 want-partial]
+  (comment "D1713: the raster backend draws an axis-aligned rectangle (a clip,")
+  (comment "a background, an image's frame) by `rdl-rect-cover`'s closed form")
+  (comment "instead of converting it, so the two must agree at every pixel:")
+  (comment "random rectangles, both windings, both rules, pixel-aligned and")
+  (comment "not, left of, across and right of several windows, each column of")
+  (comment "each row compared with `ra-row`. Answers the columns that differ,")
+  (comment "or with `want-partial` the partially covered ones seen, so the law")
+  (comment "is known to reach the edges where the closed form could go wrong.")
+  (let [^Cells edges (new-cells) ^Cells acc (new-cells) ^Cells hits (new-cells) ^Cells rect (new-cells)
+        ^:mut ^I32 seed 4321 ^:mut ^I32 misses 0 ^:mut ^I32 partial 0 ^:mut ^I32 shape 0]
+    (while (< shape shapes)
+      (set seed (rdlt-next seed))
+      (let [^:mut ^I32 ax (- (rem seed 6000) 2600)]
+        (set seed (rdlt-next seed))
+        (let [^:mut ^I32 bx (+ ax (rem seed 5000))]
+          (set seed (rdlt-next seed))
+          (let [^I32 ay (- (rem seed 4000) 300)]
+            (set seed (rdlt-next seed))
+            (let [^I32 by (+ ay (rem seed 3000))]
+              (if (== (rem shape 7) 0) (do (set ax (* (quot ax 256) 256)) (set bx (* (quot bx 256) 256))))
+              (cells-drop edges 0) (cells-drop rect 0)
+              (if (== (rem shape 2) 0)
+                (do (cells-push edges ax) (cells-push edges ay) (cells-push edges bx) (cells-push edges ay)
+                    (cells-push edges bx) (cells-push edges ay) (cells-push edges bx) (cells-push edges by)
+                    (cells-push edges bx) (cells-push edges by) (cells-push edges ax) (cells-push edges by)
+                    (cells-push edges ax) (cells-push edges by) (cells-push edges ax) (cells-push edges ay))
+                (do (cells-push edges ax) (cells-push edges ay) (cells-push edges ax) (cells-push edges by)
+                    (cells-push edges ax) (cells-push edges by) (cells-push edges bx) (cells-push edges by)
+                    (cells-push edges bx) (cells-push edges by) (cells-push edges bx) (cells-push edges ay)
+                    (cells-push edges bx) (cells-push edges ay) (cells-push edges ax) (cells-push edges ay)))
+              (cells-push rect ax) (cells-push rect ay) (cells-push rect bx) (cells-push rect by)
+              (let [^:mut ^I32 rule 0]
+                (while (<= rule 1)
+                  (let [^:mut ^I32 row -2]
+                    (while (<= row 16)
+                      (let [^:mut ^I32 left -12]
+                        (while (<= left 13)
+                          (do (ra-row edges rule row left 20 acc hits)
+                              (let [^:mut ^I32 q 0]
+                                (while (< q 20)
+                                  (let [^I32 got (cells-at acc q) ^I32 want (rdl-rect-cover rect 0 (+ left q) row)]
+                                    (if (!= got want) (set misses (+ misses 1)))
+                                    (if (and (> want 0) (< want 255)) (set partial (+ partial 1)))
+                                    (set q (+ q 1)))))
+                              (set left (+ left 5)))))
+                      (set row (+ row 1))))
+                  (set rule (+ rule 1))))))))
+      (set shape (+ shape 1)))
+    (if (== want-partial 1) (return partial))
+    (return misses)))
+
+(deftest test-rectangle-coverage-is-the-converters
+  (assert-eq (rdlt-rect-misses 300 0) 0 "the closed form answers every column the converter does")
+  (assert-that (> (rdlt-rect-misses 300 1) 1000) "and the rectangles reach partially covered pixels"))
 
 (deftest test-display-list-stroke-has-fractional-edge-coverage
  (let [^Cells tape (new-cells) ^Cells pixels (new-cells)
@@ -95,3 +155,59 @@
     (assert-eq (jb-option job 9) 1 "output choice survives a later DPI")
     (assert-eq (jb-option job 10) 2400 "the last DPI wins")
     (assert-eq (jb-attachments job) 0 "the job contains only settings")))
+
+(defn ^I32 rdlt-box [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h]
+  (vp-move path x y) (vp-line path (+ x w) y) (vp-line path (+ x w) (+ y h)) (vp-line path x (+ y h)) (vp-close path)
+  (return 0))
+
+(defn ^I32 rdlt-octagon [^:mut ^Cells path ^I32 x ^I32 y ^I32 side ^I32 cut]
+  (vp-move path (+ x cut) y) (vp-line path (- (+ x side) cut) y) (vp-line path (+ x side) (+ y cut))
+  (vp-line path (+ x side) (- (+ y side) cut)) (vp-line path (- (+ x side) cut) (+ y side))
+  (vp-line path (+ x cut) (+ y side)) (vp-line path x (- (+ y side) cut)) (vp-line path x (+ y cut)) (vp-close path)
+  (return 0))
+
+(deftest test-sibling-groups-each-join-once
+  (comment "D1713: a walk frame reuses one group surface for every group it")
+  (comment "meets, clearing only the box the last one drew. A first opacity")
+  (comment "group of opaque red in the middle, then a second whose two boxes")
+  (comment "lie either side of it, so the second's dirty box spans the first's")
+  (comment "pixels: each pixel gets one half-alpha composite (su-mul 255 128 =")
+  (comment "128), not a second one from a surface left dirty.")
+  (let [^Cells tape (new-cells) ^Cells a (new-cells) ^Cells b (new-cells) ^Cells c (new-cells)
+        ^Cells pixels (new-cells)]
+    (rdlt-box a 3072 0 2048 2048) (rdlt-box b 0 0 1024 2048) (rdlt-box c 7168 0 1024 2048)
+    (dl-put-group tape 128) (dl-put-curve tape 0 0 -65536 a) (dl-put-ungroup tape)
+    (dl-put-group tape 128) (dl-put-curve tape 0 0 -65536 b) (dl-put-curve tape 0 0 -65536 c) (dl-put-ungroup tape)
+    (assert-eq (rdl-render tape (new-blobs) (new-cells) (new-cells) 0 96 8 2 0 0 pixels (new-cells)) 0 "groups render")
+    (assert-eq (su-get pixels 3 1 3) 128 "the first group's pixel is joined once")
+    (assert-eq (su-get pixels 0 1 3) 128 "the second group's pixel is joined once")
+    (assert-eq (su-get pixels 7 1 3) 128 "and its other box's")
+    (assert-eq (su-get pixels 1 1 3) 0 "between them nothing")))
+
+(deftest test-a-clip-row-converted-under-an-inner-clip-is-converted-again
+  (comment "D1713: a plane clip's rows are converted on demand and kept in a")
+  (comment "row store; popping an inner clip drops the rows converted since its")
+  (comment "push, the outer plane's among them. An op under the outer clip after")
+  (comment "the pop must see the outer clip exactly as a page without the inner")
+  (comment "clip shows it.")
+  (let [^Cells outer (new-cells) ^Cells inner (new-cells) ^Cells left (new-cells) ^Cells right (new-cells)
+        ^Cells both (new-cells) ^Cells alone (new-cells) ^Cells pa (new-cells) ^Cells pb (new-cells)
+        ^:mut ^I32 differ 0 ^:mut ^I32 seen 0 ^:mut ^I32 y 0]
+    (rdlt-octagon outer 300 200 15000 7000)
+    (rdlt-box inner 0 0 6000 16000) (rdlt-box left 0 0 6000 16000) (rdlt-box right 7000 0 9000 16000)
+    (dl-put-curve-clip both 0 outer)
+    (dl-put-curve-clip both 0 inner) (dl-put-curve both 0 0 -65536 left) (dl-put-unclip both)
+    (dl-put-curve both 0 0 -16776961 right)
+    (dl-put-unclip both)
+    (dl-put-curve-clip alone 0 outer) (dl-put-curve alone 0 0 -16776961 right) (dl-put-unclip alone)
+    (assert-eq (rdl-render both (new-blobs) (new-cells) (new-cells) 0 96 16 16 0 0 pa (new-cells)) 0 "nested clips render")
+    (assert-eq (rdl-render alone (new-blobs) (new-cells) (new-cells) 0 96 16 16 0 0 pb (new-cells)) 0 "the outer clip alone renders")
+    (while (< y 16)
+      (let [^:mut ^I32 x 7]
+        (while (< x 16)
+          (do (if (!= (su-get pa x y 3) (su-get pb x y 3)) (set differ (+ differ 1)))
+              (if (and (> (su-get pb x y 3) 0) (< (su-get pb x y 3) 255)) (set seen (+ seen 1)))
+              (set x (+ x 1))))
+        (set y (+ y 1))))
+    (assert-eq differ 0 "the op after the pop sees the outer clip unchanged")
+    (assert-that (> seen 3) "and the outer clip's edge reaches the op")))

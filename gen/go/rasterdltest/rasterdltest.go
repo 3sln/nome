@@ -7,6 +7,7 @@ import (
 	"nome/displaylist"
 	"nome/pdfjob"
 	"nome/port"
+	"nome/raster"
 	"nome/rasterdl"
 	"nome/settings"
 	"nome/shadowraster"
@@ -14,6 +15,119 @@ import (
 	"nome/vectorpath"
 	"testing"
 )
+
+func rdltNext(seed int32) int32 {
+	return ((seed * 75) + 74) % 65537
+}
+
+func rdltRectMisses(shapes int32, wantPartial int32) int32 {
+	// D1713: the raster backend draws an axis-aligned rectangle (a clip,
+	// a background, an image's frame) by `rdl-rect-cover`'s closed form
+	// instead of converting it, so the two must agree at every pixel:
+	// random rectangles, both windings, both rules, pixel-aligned and
+	// not, left of, across and right of several windows, each column of
+	// each row compared with `ra-row`. Answers the columns that differ,
+	// or with `want-partial` the partially covered ones seen, so the law
+	// is known to reach the edges where the closed form could go wrong.
+	var edges *port.Cells = port.NewCells()
+	var acc *port.Cells = port.NewCells()
+	var hits *port.Cells = port.NewCells()
+	var rect *port.Cells = port.NewCells()
+	var seed int32 = 4321
+	var misses int32 = 0
+	var partial int32 = 0
+	var shape int32 = 0
+	for shape < shapes {
+		seed = rdltNext(seed)
+		var ax int32 = (seed % 6000) - 2600
+		seed = rdltNext(seed)
+		var bx int32 = ax + (seed % 5000)
+		seed = rdltNext(seed)
+		var ay int32 = (seed % 4000) - 300
+		seed = rdltNext(seed)
+		var by int32 = ay + (seed % 3000)
+		if (shape % 7) == 0 {
+			ax = (ax / 256) * 256
+			bx = (bx / 256) * 256
+		}
+		port.CellsDrop(edges, 0)
+		port.CellsDrop(rect, 0)
+		if (shape % 2) == 0 {
+			port.CellsPush(edges, ax)
+			port.CellsPush(edges, ay)
+			port.CellsPush(edges, bx)
+			port.CellsPush(edges, ay)
+			port.CellsPush(edges, bx)
+			port.CellsPush(edges, ay)
+			port.CellsPush(edges, bx)
+			port.CellsPush(edges, by)
+			port.CellsPush(edges, bx)
+			port.CellsPush(edges, by)
+			port.CellsPush(edges, ax)
+			port.CellsPush(edges, by)
+			port.CellsPush(edges, ax)
+			port.CellsPush(edges, by)
+			port.CellsPush(edges, ax)
+			port.CellsPush(edges, ay)
+		} else {
+			port.CellsPush(edges, ax)
+			port.CellsPush(edges, ay)
+			port.CellsPush(edges, ax)
+			port.CellsPush(edges, by)
+			port.CellsPush(edges, ax)
+			port.CellsPush(edges, by)
+			port.CellsPush(edges, bx)
+			port.CellsPush(edges, by)
+			port.CellsPush(edges, bx)
+			port.CellsPush(edges, by)
+			port.CellsPush(edges, bx)
+			port.CellsPush(edges, ay)
+			port.CellsPush(edges, bx)
+			port.CellsPush(edges, ay)
+			port.CellsPush(edges, ax)
+			port.CellsPush(edges, ay)
+		}
+		port.CellsPush(rect, ax)
+		port.CellsPush(rect, ay)
+		port.CellsPush(rect, bx)
+		port.CellsPush(rect, by)
+		var rule int32 = 0
+		for rule <= 1 {
+			var row int32 = -2
+			for row <= 16 {
+				var left int32 = -12
+				for left <= 13 {
+					raster.RaRow(edges, rule, row, left, 20, acc, hits)
+					var q int32 = 0
+					for q < 20 {
+						var got int32 = port.CellsAt(acc, q)
+						var want int32 = rasterdl.RdlRectCover(rect, 0, left+q, row)
+						if got != want {
+							misses += 1
+						}
+						if (want > 0) && (want < 255) {
+							partial += 1
+						}
+						q += 1
+					}
+					left += 5
+				}
+				row += 1
+			}
+			rule += 1
+		}
+		shape += 1
+	}
+	if wantPartial == 1 {
+		return partial
+	}
+	return misses
+}
+
+func TestRectangleCoverageIsTheConverters(t *testing.T) {
+	port.AssertEq(t, rdltRectMisses(300, 0), 0, "the closed form answers every column the converter does")
+	port.AssertThat(t, rdltRectMisses(300, 1) > 1000, "and the rectangles reach partially covered pixels")
+}
 
 func TestDisplayListStrokeHasFractionalEdgeCoverage(t *testing.T) {
 	var tape *port.Cells = port.NewCells()
@@ -146,4 +260,104 @@ func TestRasterOutputChoicesShareTheJobRecords(t *testing.T) {
 	port.AssertEq(t, pdfjob.JbOption(job, 9), 1, "output choice survives a later DPI")
 	port.AssertEq(t, pdfjob.JbOption(job, 10), 2400, "the last DPI wins")
 	port.AssertEq(t, pdfjob.JbAttachments(job), 0, "the job contains only settings")
+}
+
+func rdltBox(path *port.Cells, x int32, y int32, w int32, h int32) int32 {
+	vectorpath.VpMove(path, x, y)
+	vectorpath.VpLine(path, x+w, y)
+	vectorpath.VpLine(path, x+w, y+h)
+	vectorpath.VpLine(path, x, y+h)
+	vectorpath.VpClose(path)
+	return 0
+}
+
+func rdltOctagon(path *port.Cells, x int32, y int32, side int32, cut int32) int32 {
+	vectorpath.VpMove(path, x+cut, y)
+	vectorpath.VpLine(path, (x+side)-cut, y)
+	vectorpath.VpLine(path, x+side, y+cut)
+	vectorpath.VpLine(path, x+side, (y+side)-cut)
+	vectorpath.VpLine(path, (x+side)-cut, y+side)
+	vectorpath.VpLine(path, x+cut, y+side)
+	vectorpath.VpLine(path, x, (y+side)-cut)
+	vectorpath.VpLine(path, x, y+cut)
+	vectorpath.VpClose(path)
+	return 0
+}
+
+func TestSiblingGroupsEachJoinOnce(t *testing.T) {
+	// D1713: a walk frame reuses one group surface for every group it
+	// meets, clearing only the box the last one drew. A first opacity
+	// group of opaque red in the middle, then a second whose two boxes
+	// lie either side of it, so the second's dirty box spans the first's
+	// pixels: each pixel gets one half-alpha composite (su-mul 255 128 =
+	// 128), not a second one from a surface left dirty.
+	var tape *port.Cells = port.NewCells()
+	var a *port.Cells = port.NewCells()
+	var b *port.Cells = port.NewCells()
+	var c *port.Cells = port.NewCells()
+	var pixels *port.Cells = port.NewCells()
+	rdltBox(a, 3072, 0, 2048, 2048)
+	rdltBox(b, 0, 0, 1024, 2048)
+	rdltBox(c, 7168, 0, 1024, 2048)
+	displaylist.DlPutGroup(tape, 128)
+	displaylist.DlPutCurve(tape, 0, 0, -65536, a)
+	displaylist.DlPutUngroup(tape)
+	displaylist.DlPutGroup(tape, 128)
+	displaylist.DlPutCurve(tape, 0, 0, -65536, b)
+	displaylist.DlPutCurve(tape, 0, 0, -65536, c)
+	displaylist.DlPutUngroup(tape)
+	port.AssertEq(t, rasterdl.RdlRender(tape, [][]byte{}, port.NewCells(), port.NewCells(), 0, 96, 8, 2, 0, 0, pixels, port.NewCells()), 0, "groups render")
+	port.AssertEq(t, surface.SuGet(pixels, 3, 1, 3), 128, "the first group's pixel is joined once")
+	port.AssertEq(t, surface.SuGet(pixels, 0, 1, 3), 128, "the second group's pixel is joined once")
+	port.AssertEq(t, surface.SuGet(pixels, 7, 1, 3), 128, "and its other box's")
+	port.AssertEq(t, surface.SuGet(pixels, 1, 1, 3), 0, "between them nothing")
+}
+
+func TestAClipRowConvertedUnderAnInnerClipIsConvertedAgain(t *testing.T) {
+	// D1713: a plane clip's rows are converted on demand and kept in a
+	// row store; popping an inner clip drops the rows converted since its
+	// push, the outer plane's among them. An op under the outer clip after
+	// the pop must see the outer clip exactly as a page without the inner
+	// clip shows it.
+	var outer *port.Cells = port.NewCells()
+	var inner *port.Cells = port.NewCells()
+	var left *port.Cells = port.NewCells()
+	var right *port.Cells = port.NewCells()
+	var both *port.Cells = port.NewCells()
+	var alone *port.Cells = port.NewCells()
+	var pa *port.Cells = port.NewCells()
+	var pb *port.Cells = port.NewCells()
+	var differ int32 = 0
+	var seen int32 = 0
+	var y int32 = 0
+	rdltOctagon(outer, 300, 200, 15000, 7000)
+	rdltBox(inner, 0, 0, 6000, 16000)
+	rdltBox(left, 0, 0, 6000, 16000)
+	rdltBox(right, 7000, 0, 9000, 16000)
+	displaylist.DlPutCurveClip(both, 0, outer)
+	displaylist.DlPutCurveClip(both, 0, inner)
+	displaylist.DlPutCurve(both, 0, 0, -65536, left)
+	displaylist.DlPutUnclip(both)
+	displaylist.DlPutCurve(both, 0, 0, -16776961, right)
+	displaylist.DlPutUnclip(both)
+	displaylist.DlPutCurveClip(alone, 0, outer)
+	displaylist.DlPutCurve(alone, 0, 0, -16776961, right)
+	displaylist.DlPutUnclip(alone)
+	port.AssertEq(t, rasterdl.RdlRender(both, [][]byte{}, port.NewCells(), port.NewCells(), 0, 96, 16, 16, 0, 0, pa, port.NewCells()), 0, "nested clips render")
+	port.AssertEq(t, rasterdl.RdlRender(alone, [][]byte{}, port.NewCells(), port.NewCells(), 0, 96, 16, 16, 0, 0, pb, port.NewCells()), 0, "the outer clip alone renders")
+	for y < 16 {
+		var x int32 = 7
+		for x < 16 {
+			if surface.SuGet(pa, x, y, 3) != surface.SuGet(pb, x, y, 3) {
+				differ += 1
+			}
+			if (surface.SuGet(pb, x, y, 3) > 0) && (surface.SuGet(pb, x, y, 3) < 255) {
+				seen += 1
+			}
+			x += 1
+		}
+		y += 1
+	}
+	port.AssertEq(t, differ, 0, "the op after the pop sees the outer clip unchanged")
+	port.AssertThat(t, seen > 3, "and the outer clip's edge reaches the op")
 }
