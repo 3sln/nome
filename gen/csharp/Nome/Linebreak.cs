@@ -752,6 +752,20 @@ internal static class Linebreak {
         }
         return 0;
     }
+    public static int LbHardCp(int cp) {
+        // 1 when a character's class is LB6's (BK | CR | LF | NL) under
+        // any tailoring (`lb-class-t` rewrites only CJ, NU and AL): what
+        // LB4 and LB5 read to make a break mandatory (D1692). ASCII by
+        // value -- LF, VT, FF and CR -- and the rest by class.
+        if (cp < 128) {
+            if ((cp >= 10) && (cp <= 13)) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        return LbHard(LbClass(cp));
+    }
     internal static int LbIdeo(int c) {
         // LB23a's `(ID | EB | EM)`.
         if (c == LbId()) {

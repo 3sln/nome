@@ -369,6 +369,11 @@ final class Lines {
         // Builds `lx` for `text` shaped into `buf` under `tailor`; answers
         // 1, or 0 with `lx` empty when the buffer's clusters decrease or
         // leave the text.
+        return lnIndexO(text, buf, lx, tailor, 1);
+    }
+    public static int lnIndexO(Port.Cells text, Port.Cells buf, Port.Cells lx, int tailor, int opps) {
+        // `ln-index`; with `opps` 0 the opportunity column is left nought
+        // for a caller that writes it whole.
         Port.cellsDrop(lx, 0);
         int n = Port.cellsLen(text);
         int g = Shape.shBufferLen(buf);
@@ -397,6 +402,14 @@ final class Lines {
             }
             Port.cellsPush(lx, w);
             x += 1;
+        }
+        if (opps == 0) {
+            int z = 0;
+            while (z < n) {
+                Port.cellsPush(lx, 0);
+                z += 1;
+            }
+            return 1;
         }
         int at = 0;
         Port.Cells lbmemo = Port.newCells();
@@ -903,6 +916,57 @@ final class Lines {
         Port.Cells none = Port.newCells();
         return lnLineBreakAtX(text, buf, none, avail, start, tailor, overflow);
     }
+    public static int lnCssBase(Port.Cells lx) {
+        // Where `ln-css-at` reads position 0's white-space cell, or -1
+        // when the index has no white-space columns -- its own tests.
+        int total = lnCoreLen(lx);
+        if (total < 2) {
+            return -1;
+        }
+        if (Port.cellsAt(lx, total - 1) != lnCssMarker()) {
+            return -1;
+        }
+        int n = Port.cellsAt(lx, 0);
+        if ((total != ((n * 4) + 5)) && (total != ((n * 6) + 8))) {
+            return -1;
+        }
+        return total - ((n * 2) + 2);
+    }
+    public static int lnOneLineX(Port.Cells text, Port.Cells lx, int tailor, int overflow) {
+        // 1 when `ln-fit-ti-x` would answer the one line (0, n) at any room.
+        int n = Port.cellsLen(text);
+        if (n == 0) {
+            return 0;
+        }
+        if (lnIndexed(text, lx) == 0) {
+            return 0;
+        }
+        if (Port.cellsAt(lx, 1) != tailor) {
+            return 0;
+        }
+        if (Linebreak.lbTailorWords(tailor) == Linebreak.lbWbKeepAll()) {
+            return 0;
+        }
+        int base = lnCssBase(lx);
+        int opp = n + 3;
+        int at = 0;
+        if ((base < 0) && (overflow != lnOwNormal())) {
+            return 0;
+        }
+        while (at < (n - 1)) {
+            if (Port.cellsAt(lx, opp + at) != 0) {
+                return 0;
+            }
+            if (base >= 0) {
+                int ow = Port.cellsAt(lx, (base + (at * 2)) + 1);
+                if ((ow > 0) && (ow < lnCssNoWrap())) {
+                    return 0;
+                }
+            }
+            at += 1;
+        }
+        return 1;
+    }
     public static int lnFitTiX(Port.Cells text, Port.Cells buf, Port.Cells lx, int avail, Port.Cells out, int tailor, int overflow, int indent) {
         // The paragraph into lines: one row of (START, END, WIDTH) each,
         // where the two indices are into the TEXT and the width is what
@@ -919,6 +983,12 @@ final class Lines {
         int start = 0;
         Port.cellsDrop(out, 0);
         if (n == 0) {
+            return 0;
+        }
+        if (lnOneLineX(text, lx, tailor, overflow) == 1) {
+            Port.cellsPush(out, 0);
+            Port.cellsPush(out, n);
+            Port.cellsPush(out, lnWidthX(text, buf, lx, 0, n));
             return 0;
         }
         while (start < n) {

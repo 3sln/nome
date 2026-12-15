@@ -1,0 +1,261 @@
+;; D1692 (B21 ST6): THE ONE-LINE FAST PATH WRITES WHAT THE GENERAL PATH DOES.
+;; Three shortcuts serve a table cell that is provably one line: the index's
+;; opportunity column left nought where `cb-index-ws` writes it whole
+;; (`ln-index-o`), UAX #14 asked only where its answer can show
+;; (`cb-index-ws`, `lb-hard-cp`), and the fit's scans skipped where the fit is
+;; one line at any room (`ln-one-line-x`). Each is checked here against the
+;; general path it replaces, kept below as it was before D1692 -- the whole
+;; index and every fit compared cell for cell, on generated cells: digits and
+;; separators under `nowrap` (the report's cells), and the near misses --
+;; a soft hyphen, a `<br>`'s line feed, a carriage return, a line separator,
+;; a zero-width space, an atomic inline, bidi text and marks, ideographs under
+;; `keep-all`, `overflow-wrap` cuts, a boundary between white-space values,
+;; every white-space value, and every room around the text's own width (one
+;; unit too narrow, exact, one too wide).
+(ns nome.onelinetest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-at cells-push cells-drop cells-len cells-set]]
+            [nome.wspace :refer [ws-wraps]]
+            [nome.cssbreak :refer [cb-index-ws cb-opportunity-ws]]
+            [nome.lines :refer [ln-index ln-index-o ln-css-mode ln-css-no-wrap ln-css-marker
+                                ln-fit-ti-x ln-line-break-at-x ln-width-x ln-one-line-x]]
+            [nome.linebreak :refer [lb-hard-cp lb-class-t lb-bk lb-cr lb-lf lb-nl lb-tailor
+                                    lb-loose lb-strict lb-anywhere lb-wb-keep-all lb-wb-break-all]]
+            [nome.lu :refer [lu-limit]]
+            [kin.lang :refer [defn return let set while if do comment and or + - * < > <= >= == != rem]]))
+
+;; ------------------------------------------------ the general path, before D1692
+
+(defn ^I32 ref-cb-index-ws [^Cells text ^Cells controls ^Cells boundaries ^:mut ^Cells lx]
+  (comment "`cb-index-ws` as it was: UAX #14 asked at every position.")
+  (if (== (cells-len controls) 0) (return 0))
+  (if (== (cells-len lx) 0) (return 0))
+  (let [^I32 n (cells-len text) ^:mut ^I32 i 0 ^:mut ^I32 boundary 0]
+    (while (< i n)
+      (let [^:mut ^I32 wrap-ws (cells-at controls (* i 3))
+            ^:mut ^I32 overflow (cells-at controls (+ (* i 3) 2))]
+        (if (< boundary (cells-len boundaries))
+          (if (== (cells-at boundaries boundary) i)
+            (do (set wrap-ws (cells-at boundaries (+ boundary 1)))
+                (set boundary (+ boundary 2)))))
+        (cells-set lx (+ (+ n 3) i) (cb-opportunity-ws text controls i wrap-ws))
+        (cells-push lx (cells-at controls (* i 3)))
+        (if (== (ws-wraps wrap-ws) 0) (set overflow (+ overflow (ln-css-no-wrap))))
+        (cells-push lx overflow)
+        (set i (+ i 1))))
+    (cells-push lx 0) (cells-push lx (ln-css-marker)))
+  (return 1))
+
+(defn ^I32 ref-fit [^Cells text ^Cells buf ^Cells lx ^I32 avail ^:mut ^Cells broken
+                    ^I32 tailor ^I32 overflow ^I32 indent]
+  (comment "`ln-fit-ti-x` as it was: every line scanned.")
+  (let [^I32 n (cells-len text) ^:mut ^I32 start 0]
+    (cells-drop broken 0)
+    (if (== n 0) (return 0))
+    (while (< start n)
+      (let [^:mut ^I32 room avail]
+        (if (== start 0) (set room (- avail indent)))
+        (let [^I32 best (ln-line-break-at-x text buf lx room start tailor overflow)]
+          (cells-push broken start)
+          (cells-push broken best)
+          (cells-push broken (ln-width-x text buf lx start best))
+          (set start best)))))
+  (return 0))
+
+;; ------------------------------------------------------------ the generator
+
+(defn ^I32 step [^I32 seed]
+  (comment "A small linear congruence that stays inside 32 bits on every target.")
+  (return (rem (+ (* seed 75) 74) 65537)))
+
+(defn ^I32 pick-cp [^I32 r]
+  (comment "Mostly a number's characters; then the near misses.")
+  (let [^I32 k (rem r 40)]
+    (if (< k 10) (return (+ 48 k)))
+    (if (== k 10) (return 44))     ; ,
+    (if (== k 11) (return 46))     ; .
+    (if (== k 12) (return 40))     ; (
+    (if (== k 13) (return 41))     ; )
+    (if (== k 14) (return 37))     ; %
+    (if (== k 15) (return 45))     ; - HY
+    (if (== k 16) (return 32))     ; space
+    (if (== k 17) (return 32))
+    (if (== k 18) (return 97))     ; a
+    (if (== k 19) (return 90))     ; Z
+    (if (== k 20) (return 160))    ; NBSP
+    (if (== k 21) (return 173))    ; soft hyphen
+    (if (== k 22) (return 10))     ; a <br>'s line feed
+    (if (== k 23) (return 13))     ; CR
+    (if (== k 24) (return 8232))   ; LINE SEPARATOR (BK)
+    (if (== k 25) (return 8203))   ; ZWSP
+    (if (== k 26) (return 65532))  ; an atomic inline
+    (if (== k 27) (return 1488))   ; Hebrew alef
+    (if (== k 28) (return 1575))   ; Arabic alef
+    (if (== k 29) (return 8207))   ; RLM
+    (if (== k 30) (return 769))    ; combining acute
+    (if (== k 31) (return 26085))  ; ideograph
+    (if (== k 32) (return 26412))  ; ideograph
+    (if (== k 33) (return 12353))  ; small kana (CJ)
+    (if (== k 34) (return 12290))  ; ideographic full stop
+    (if (== k 35) (return 133))    ; NEL (NL)
+    (if (== k 36) (return 11))     ; VT (BK)
+    (if (== k 37) (return 47))     ; /
+    (if (== k 38) (return 36))     ; $
+    (return 9)))                   ; tab
+
+(defn ^I32 pick-ws [^I32 r]
+  (comment "Half `nowrap`, the rest every other white-space value.")
+  (let [^I32 k (rem r 15)]
+    (if (< k 7) (return 2))
+    (if (< k 9) (return 0))
+    (return (- k 8))))
+
+(defn ^I32 pick-tailor [^I32 r]
+  (let [^I32 k (rem r 9)]
+    (if (< k 4) (return 0))
+    (if (== k 4) (return (lb-tailor (lb-loose) 0 1)))
+    (if (== k 5) (return (lb-tailor (lb-strict) 0 1)))
+    (if (== k 6) (return (lb-tailor 0 (lb-wb-keep-all) 1)))
+    (if (== k 7) (return (lb-tailor 0 (lb-wb-break-all) 0)))
+    (return (lb-tailor (lb-anywhere) 0 0))))
+
+(defn ^I32 make-cell [^I32 seed ^:mut ^Cells text ^:mut ^Cells buf ^:mut ^Cells controls
+                      ^:mut ^Cells boundaries]
+  (comment "One generated cell: text, a glyph a character (ten units, a space")
+  (comment "five, a mark nought), per-character controls and maybe a boundary.")
+  (comment "Answers the next seed.")
+  (cells-drop text 0) (cells-drop buf 0) (cells-drop controls 0) (cells-drop boundaries 0)
+  (let [^:mut ^I32 r (step seed)
+        ^:mut ^I32 n 0 ^:mut ^I32 i 0
+        ^:mut ^I32 ws 2 ^:mut ^I32 tailor 0 ^:mut ^I32 ow 0 ^:mut ^I32 plain 0]
+    (set n (+ 1 (rem r 12)))
+    (set r (step r))
+    (set ws (pick-ws r))
+    (set r (step r))
+    (set tailor (pick-tailor r))
+    (set r (step r))
+    (set ow (rem r 5))
+    (if (> ow 2) (set ow 0))
+    (set r (step r))
+    (comment "A cell in four is plain digits, the common case; one in four")
+    (comment "CJK, where `keep-all` and the kana tailorings take breaks away.")
+    (set plain (rem r 4))
+    (while (< i n)
+      (do (set r (step r))
+          (let [^:mut ^I32 cp (pick-cp r) ^:mut ^I32 cws ws]
+            (if (== plain 0) (set cp (+ 48 (rem r 10))))
+            (if (== plain 1) (set cp (pick-cp (+ 31 (* 40 (rem r 7))))))
+            (if (and (== plain 1) (== (rem r 3) 0)) (set cp (pick-cp (+ (rem r 5) 31))))
+            (set r (step r))
+            (if (== (rem r 11) 0) (set cws (pick-ws (step r))))
+            (cells-push text cp)
+            (cells-push buf cp) (cells-push buf i) (cells-push buf 0)
+            (if (== cp 32) (cells-push buf 5)
+              (if (== cp 769) (cells-push buf 0) (cells-push buf 10)))
+            (let [^:mut ^I32 k 0]
+              (while (< k 8) (do (cells-push buf 0) (set k (+ k 1)))))
+            (cells-push controls cws) (cells-push controls tailor) (cells-push controls ow))
+          (set i (+ i 1))))
+    (set r (step r))
+    (if (== (rem r 4) 0)
+      (do (cells-push boundaries (rem (step r) n))
+          (cells-push boundaries (pick-ws (step (step r))))))
+    (return (step r))))
+
+(defn ^I32 same-cells [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 fits-agree [^Cells text ^Cells buf ^Cells fast ^Cells slow ^I32 tailor
+                       ^:mut ^Cells counts]
+  (comment "Every fit of the two indexes, at every room around the text's")
+  (comment "width, each `overflow-wrap`, two indents: 1 when all agree. Counts")
+  (comment "the fits `ln-one-line-x` took in `counts` 0 and the rest in 1.")
+  (let [^I32 n (cells-len text)
+        ^I32 whole (ln-width-x text buf slow 0 n)
+        ^Cells mine (new-cells) ^Cells theirs (new-cells)
+        ^:mut ^I32 k 0]
+    (while (< k 8)
+      (let [^:mut ^I32 room 0 ^:mut ^I32 ow 0]
+        (if (== k 1) (set room (- whole 10)))
+        (if (== k 2) (set room (- whole 1)))
+        (if (== k 3) (set room whole))
+        (if (== k 4) (set room (+ whole 1)))
+        (if (== k 5) (set room 15))
+        (if (== k 6) (set room (lu-limit)))
+        (if (== k 7) (set room 25))
+        (while (< ow 3)
+          (let [^:mut ^I32 indent 0]
+            (while (< indent 2)
+              (do (if (== (ln-one-line-x text fast tailor ow) 1)
+                    (cells-set counts 0 (+ (cells-at counts 0) 1))
+                    (cells-set counts 1 (+ (cells-at counts 1) 1)))
+                  (ln-fit-ti-x text buf fast room mine tailor ow (* indent 3))
+                  (ref-fit text buf slow room theirs tailor ow (* indent 3))
+                  (if (== (same-cells mine theirs) 0) (return 0))
+                  (set indent (+ indent 1))))
+            (set ow (+ ow 1))))
+        (set k (+ k 1)))))
+  (return 1))
+
+(deftest test-one-line-fast-path-matches-the-general-path
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells controls (new-cells)
+        ^Cells boundaries (new-cells) ^Cells fast (new-cells) ^Cells slow (new-cells)
+        ^Cells counts (new-cells)
+        ^:mut ^I32 seed 7 ^:mut ^I32 cell 0
+        ^:mut ^I32 index-bad 0 ^:mut ^I32 fit-bad 0 ^:mut ^I32 plain-bad 0]
+    (cells-push counts 0) (cells-push counts 0)
+    (while (< cell 600)
+      (do (set seed (make-cell seed text buf controls boundaries))
+          (comment "WITH THE CONTROLS, as the text pass builds the index.")
+          (ln-index-o text buf fast 0 0)
+          (cb-index-ws text controls boundaries fast)
+          (ln-index text buf slow 0)
+          (ref-cb-index-ws text controls boundaries slow)
+          (if (== (same-cells fast slow) 0) (set index-bad (+ index-bad 1)))
+          (let [^:mut ^I32 mode 0]
+            (while (< mode 3)
+              (do (ln-css-mode fast mode) (ln-css-mode slow mode)
+                  (if (== (fits-agree text buf fast slow 0 counts) 0) (set fit-bad (+ fit-bad 1)))
+                  (set mode (+ mode 1)))))
+          (comment "AND WITHOUT, under the cell's tailoring: no white-space")
+          (comment "columns, so only `overflow-wrap: normal` may skip the scans.")
+          (let [^I32 tailor (cells-at controls 1)]
+            (ln-index text buf fast tailor)
+            (ln-index text buf slow tailor)
+            (if (== (fits-agree text buf fast slow tailor counts) 0) (set plain-bad (+ plain-bad 1)))
+            (if (== (fits-agree text buf fast slow 0 counts) 0) (set plain-bad (+ plain-bad 1))))
+          (set cell (+ cell 1))))
+    (assert-eq index-bad 0 "the index with controls is the general path's, cell for cell")
+    (assert-eq fit-bad 0 "every fit over it is the general path's")
+    (assert-eq plain-bad 0 "and every fit of an index without controls")
+    (comment "THE FIXTURE DISCRIMINATES: both paths are taken, often.")
+    (let [^:mut ^I32 fast-often 0 ^:mut ^I32 slow-often 0]
+      (if (> (cells-at counts 0) 20000) (set fast-often 1))
+      (if (> (cells-at counts 1) 20000) (set slow-often 1))
+      (assert-eq fast-often 1 "the one-line path is taken")
+      (assert-eq slow-often 1 "and the general path is too"))))
+
+(deftest test-hard-characters-are-the-classes-lb4-and-lb5-read
+  ;; `lb-hard-cp` reads ASCII by value: it must be the class table's answer
+  ;; under every tailoring, for every character in the first planes'
+  ;; blocks a document holds.
+  (let [^:mut ^I32 cp 0 ^:mut ^I32 bad 0 ^:mut ^I32 hard 0]
+    (while (< cp 70000)
+      (let [^:mut ^I32 k 0]
+        (while (< k 9)
+          (let [^I32 c (lb-class-t cp (pick-tailor k))
+                ^:mut ^I32 want 0]
+            (if (or (== c (lb-bk)) (or (== c (lb-cr)) (or (== c (lb-lf)) (== c (lb-nl)))))
+              (set want 1))
+            (if (!= (lb-hard-cp cp) want) (set bad (+ bad 1)))
+            (if (== k 0) (set hard (+ hard want)))
+            (set k (+ k 1))))
+        (set cp (+ cp 1))))
+    (assert-eq bad 0 "lb-hard-cp is LB6's class test")
+    (assert-eq hard 7 "LF VT FF CR NEL LS PS")))

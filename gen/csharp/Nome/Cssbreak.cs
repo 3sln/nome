@@ -217,21 +217,39 @@ internal static class Cssbreak {
         if (Port.CellsLen(lx) == 0) {
             return 0;
         }
+        // D1692 (B21 ST6): UAX #14 ONLY WHERE ITS ANSWER CAN SHOW. The
+        // last position is LB3's mandatory break whatever the controls; one
+        // whose white space does not wrap answers 0 unless the rules make it
+        // mandatory, which only LB4/LB5 do before the end -- after a BK, CR,
+        // LF or NL (`lb-hard-cp`). So a `nowrap` cell of digits never builds
+        // the rules' table, and its column is the same.
         int n = Port.CellsLen(text);
         int i = 0;
         int boundary = 0;
         Port.Cells memo = Port.NewCells();
-        Linebreak.LbPrepare(text, memo);
+        int prepared = 0;
         while (i < n) {
             int wrapWs = Port.CellsAt(controls, i * 3);
             int overflow = Port.CellsAt(controls, (i * 3) + 2);
+            int opp = Linebreak.LbMandatory();
             if (boundary < Port.CellsLen(boundaries)) {
                 if (Port.CellsAt(boundaries, boundary) == i) {
                     wrapWs = Port.CellsAt(boundaries, boundary + 1);
                     boundary += 2;
                 }
             }
-            Port.CellsSet(lx, (n + 3) + i, CbOpportunityM(text, controls, memo, i, wrapWs));
+            if ((i + 1) < n) {
+                if ((Wspace.WsWraps(wrapWs) == 0) && (Linebreak.LbHardCp(Port.CellsAt(text, i)) == 0)) {
+                    opp = 0;
+                } else {
+                    if (prepared == 0) {
+                        Linebreak.LbPrepare(text, memo);
+                        prepared = 1;
+                    }
+                    opp = CbOpportunityM(text, controls, memo, i, wrapWs);
+                }
+            }
+            Port.CellsSet(lx, (n + 3) + i, opp);
             Port.CellsPush(lx, Port.CellsAt(controls, i * 3));
             if (Wspace.WsWraps(wrapWs) == 0) {
                 overflow += Lines.LnCssNoWrap();

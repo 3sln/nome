@@ -392,10 +392,16 @@ func LnAtomicBreak(text *port.Cells, at int32, answer int32) int32 {
 }
 
 func LnIndex(text *port.Cells, buf *port.Cells, lx *port.Cells, tailor int32) int32 {
-	textV := text.V
 	// Builds `lx` for `text` shaped into `buf` under `tailor`; answers
 	// 1, or 0 with `lx` empty when the buffer's clusters decrease or
 	// leave the text.
+	return LnIndexO(text, buf, lx, tailor, 1)
+}
+
+func LnIndexO(text *port.Cells, buf *port.Cells, lx *port.Cells, tailor int32, opps int32) int32 {
+	textV := text.V
+	// `ln-index`; with `opps` 0 the opportunity column is left nought
+	// for a caller that writes it whole.
 	port.CellsDrop(lx, 0)
 	var n int32 = int32(len(textV))
 	var g int32 = shape.ShBufferLen(buf)
@@ -424,6 +430,14 @@ func LnIndex(text *port.Cells, buf *port.Cells, lx *port.Cells, tailor int32) in
 		}
 		port.CellsPush(lx, w)
 		x += 1
+	}
+	if opps == 0 {
+		var z int32 = 0
+		for z < n {
+			port.CellsPush(lx, 0)
+			z += 1
+		}
+		return 1
 	}
 	var at int32 = 0
 	var lbmemo *port.Cells = port.NewCells()
@@ -985,6 +999,62 @@ func LnLineBreakAt(text *port.Cells, buf *port.Cells, avail int32, start int32, 
 	return LnLineBreakAtX(text, buf, none, avail, start, tailor, overflow)
 }
 
+func LnCssBase(lx *port.Cells) int32 {
+	lxV := lx.V
+	// Where `ln-css-at` reads position 0's white-space cell, or -1
+	// when the index has no white-space columns -- its own tests.
+	var total int32 = LnCoreLen(lx)
+	if total < 2 {
+		return -1
+	}
+	if lxV[total-1] != LnCssMarker() {
+		return -1
+	}
+	var n int32 = lxV[0]
+	if (total != ((n * 4) + 5)) && (total != ((n * 6) + 8)) {
+		return -1
+	}
+	return total - ((n * 2) + 2)
+}
+
+func LnOneLineX(text *port.Cells, lx *port.Cells, tailor int32, overflow int32) int32 {
+	textV := text.V
+	lxV := lx.V
+	// 1 when `ln-fit-ti-x` would answer the one line (0, n) at any room.
+	var n int32 = int32(len(textV))
+	if n == 0 {
+		return 0
+	}
+	if lnIndexed(text, lx) == 0 {
+		return 0
+	}
+	if lxV[1] != tailor {
+		return 0
+	}
+	if linebreak.LbTailorWords(tailor) == linebreak.LbWbKeepAll() {
+		return 0
+	}
+	var base int32 = LnCssBase(lx)
+	var opp int32 = n + 3
+	var at int32 = 0
+	if (base < 0) && (overflow != LnOwNormal()) {
+		return 0
+	}
+	for at < (n - 1) {
+		if lxV[opp+at] != 0 {
+			return 0
+		}
+		if base >= 0 {
+			var ow int32 = lxV[(base+(at*2))+1]
+			if (ow > 0) && (ow < LnCssNoWrap()) {
+				return 0
+			}
+		}
+		at += 1
+	}
+	return 1
+}
+
 func LnFitTiX(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32, indent int32) int32 {
 	// The paragraph into lines: one row of (START, END, WIDTH) each,
 	// where the two indices are into the TEXT and the width is what
@@ -1001,6 +1071,12 @@ func LnFitTiX(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, ou
 	var start int32 = 0
 	port.CellsDrop(out, 0)
 	if n == 0 {
+		return 0
+	}
+	if LnOneLineX(text, lx, tailor, overflow) == 1 {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, n)
+		port.CellsPush(out, LnWidthX(text, buf, lx, 0, n))
 		return 0
 	}
 	for start < n {

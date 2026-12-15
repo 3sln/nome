@@ -245,21 +245,39 @@ func CbIndexWs(text *port.Cells, controls *port.Cells, boundaries *port.Cells, l
 	if port.CellsLen(lx) == 0 {
 		return 0
 	}
+	// D1692 (B21 ST6): UAX #14 ONLY WHERE ITS ANSWER CAN SHOW. The
+	// last position is LB3's mandatory break whatever the controls; one
+	// whose white space does not wrap answers 0 unless the rules make it
+	// mandatory, which only LB4/LB5 do before the end -- after a BK, CR,
+	// LF or NL (`lb-hard-cp`). So a `nowrap` cell of digits never builds
+	// the rules' table, and its column is the same.
 	var n int32 = int32(len(textV))
 	var i int32 = 0
 	var boundary int32 = 0
 	var memo *port.Cells = port.NewCells()
-	linebreak.LbPrepare(text, memo)
+	var prepared int32 = 0
 	for i < n {
 		var wrapWs int32 = controlsV[i*3]
 		var overflow int32 = controlsV[(i*3)+2]
+		var opp int32 = linebreak.LbMandatory()
 		if boundary < int32(len(boundariesV)) {
 			if boundariesV[boundary] == i {
 				wrapWs = boundariesV[boundary+1]
 				boundary += 2
 			}
 		}
-		port.CellsSet(lx, (n+3)+i, cbOpportunityM(text, controls, memo, i, wrapWs))
+		if (i + 1) < n {
+			if (wspace.WsWraps(wrapWs) == 0) && (linebreak.LbHardCp(textV[i]) == 0) {
+				opp = 0
+			} else {
+				if prepared == 0 {
+					linebreak.LbPrepare(text, memo)
+					prepared = 1
+				}
+				opp = cbOpportunityM(text, controls, memo, i, wrapWs)
+			}
+		}
+		port.CellsSet(lx, (n+3)+i, opp)
 		port.CellsPush(lx, controlsV[i*3])
 		if wspace.WsWraps(wrapWs) == 0 {
 			overflow += lines.LnCssNoWrap()

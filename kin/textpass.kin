@@ -123,7 +123,7 @@
             [nome.markerlayout :refer [ml-position]]
             [nome.hyphen :refer [hy-left hy-right hy-alt-length hy-alt-letter]]
             [nome.words :refer [wb-next]]
-            [nome.lines :refer [ln-word-separator ln-index ln-refine ln-css-mode ln-render-lines ln-mark-transparent ln-render-transparent ln-visible-line-end ln-visible-end-x ln-paint-width-x ln-width-x ln-hy-none ln-hy-manual ln-hy-auto ln-hyphens-in ln-hyphen-unit
+            [nome.lines :refer [ln-word-separator ln-index ln-index-o ln-refine ln-css-mode ln-render-lines ln-mark-transparent ln-render-transparent ln-visible-line-end ln-visible-end-x ln-paint-width-x ln-width-x ln-hy-none ln-hy-manual ln-hy-auto ln-hyphens-in ln-hyphen-unit
                                 ln-hyphen-minima ln-hyphen-characters ln-fit-hyphens-controlled
                                 ln-spot-top ln-spot-inline ln-line-end
                                 ln-line-width ln-line-start ln-visible-end
@@ -2969,10 +2969,15 @@
             (if (== (ly-layout-bands boxes nodes cps owner levels letters buf avail indent flts lh) 1)
               (cells-drop precision 0))
             (tp-justify-boundaries boxes nodes t rows cps owner el buf)
-            (ln-index cps buf lx 0)
-            (if (== (bit-and gathered 3) 2) (ib-index boxes t rows model cps owner buf lx))
+            (comment "D1692 (B21 ST6): the white-space controls first, which read")
+            (comment "no index: where there are any, `cb-index-ws` writes the whole")
+            (comment "opportunity column, so `ln-index-o` leaves it nought.")
             (if (or (!= (bit-and gathered 4) 0) (== (cb-optional rows) 1))
               (cb-build boxes nodes attrs text t rows cps owner el controls boundaries))
+            (if (> (cells-len controls) 0)
+              (ln-index-o cps buf lx 0 0)
+              (ln-index cps buf lx 0))
+            (if (== (bit-and gathered 3) 2) (ib-index boxes t rows model cps owner buf lx))
             (cb-index-ws cps controls boundaries lx)
             (if (> rubies 0) (rb-break-tailor boxes cps owner lx controls))
             (if (== thai 1) (sg-break-tailor cps controls lx segreg))

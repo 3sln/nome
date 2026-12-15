@@ -375,6 +375,11 @@ pub fn ln_index(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut
     // Builds `lx` for `text` shaped into `buf` under `tailor`; answers
     // 1, or 0 with `lx` empty when the buffer's clusters decrease or
     // leave the text.
+    return ln_index_o(text, buf, lx, tailor, 1);
+}
+pub fn ln_index_o(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, tailor: i32, opps: i32) -> i32 {
+    // `ln-index`; with `opps` 0 the opportunity column is left nought
+    // for a caller that writes it whole.
     crate::port::cells_drop(lx, 0);
     let n: i32 = crate::port::cells_len(text);
     let g: i32 = sh_buffer_len(buf);
@@ -403,6 +408,14 @@ pub fn ln_index(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut
         }
         crate::port::cells_push(lx, w);
         x += 1;
+    }
+    if opps == 0 {
+        let mut z: i32 = 0;
+        while z < n {
+            crate::port::cells_push(lx, 0);
+            z += 1;
+        }
+        return 1;
     }
     let mut at: i32 = 0;
     let lbmemo: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -909,6 +922,57 @@ pub fn ln_line_break_at(text: &mut crate::port::Cells, buf: &mut crate::port::Ce
     let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
     return ln_line_break_at_x(text, buf, none, avail, start, tailor, overflow);
 }
+pub fn ln_css_base(lx: &mut crate::port::Cells) -> i32 {
+    // Where `ln-css-at` reads position 0's white-space cell, or -1
+    // when the index has no white-space columns -- its own tests.
+    let total: i32 = ln_core_len(lx);
+    if total < 2 {
+        return -1;
+    }
+    if crate::port::cells_at(lx, total - 1) != ln_css_marker() {
+        return -1;
+    }
+    let n: i32 = crate::port::cells_at(lx, 0);
+    if (total != ((n * 4) + 5)) && (total != ((n * 6) + 8)) {
+        return -1;
+    }
+    return total - ((n * 2) + 2);
+}
+pub fn ln_one_line_x(text: &mut crate::port::Cells, lx: &mut crate::port::Cells, tailor: i32, overflow: i32) -> i32 {
+    // 1 when `ln-fit-ti-x` would answer the one line (0, n) at any room.
+    let n: i32 = crate::port::cells_len(text);
+    if n == 0 {
+        return 0;
+    }
+    if ln_indexed(text, lx) == 0 {
+        return 0;
+    }
+    if crate::port::cells_at(lx, 1) != tailor {
+        return 0;
+    }
+    if lb_tailor_words(tailor) == lb_wb_keep_all() {
+        return 0;
+    }
+    let base: i32 = ln_css_base(lx);
+    let opp: i32 = n + 3;
+    let mut at: i32 = 0;
+    if (base < 0) && (overflow != ln_ow_normal()) {
+        return 0;
+    }
+    while at < (n - 1) {
+        if crate::port::cells_at(lx, opp + at) != 0 {
+            return 0;
+        }
+        if base >= 0 {
+            let ow: i32 = crate::port::cells_at(lx, (base + (at * 2)) + 1);
+            if (ow > 0) && (ow < ln_css_no_wrap()) {
+                return 0;
+            }
+        }
+        at += 1;
+    }
+    return 1;
+}
 pub fn ln_fit_ti_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32, indent: i32) -> i32 {
     // The paragraph into lines: one row of (START, END, WIDTH) each,
     // where the two indices are into the TEXT and the width is what
@@ -925,6 +989,12 @@ pub fn ln_fit_ti_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, 
     let mut start: i32 = 0;
     crate::port::cells_drop(out, 0);
     if n == 0 {
+        return 0;
+    }
+    if ln_one_line_x(text, lx, tailor, overflow) == 1 {
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, n);
+        crate::port::cells_push(out, ln_width_x(text, buf, lx, 0, n));
         return 0;
     }
     while start < n {

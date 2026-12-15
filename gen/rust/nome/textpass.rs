@@ -3273,12 +3273,19 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         crate::port::cells_drop(precision, 0);
     }
     tp_justify_boundaries(boxes, nodes, t, rows, cps, owner, el, buf);
-    ln_index(cps, buf, lx, 0);
-    if (gathered & 3) == 2 {
-        ib_index(boxes, t, rows, model, cps, owner, buf, lx);
-    }
+    // D1692 (B21 ST6): the white-space controls first, which read
+    // no index: where there are any, `cb-index-ws` writes the whole
+    // opportunity column, so `ln-index-o` leaves it nought.
     if ((gathered & 4) != 0) || (cb_optional(rows) == 1) {
         cb_build(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
+    }
+    if crate::port::cells_len(controls) > 0 {
+        ln_index_o(cps, buf, lx, 0, 0);
+    } else {
+        ln_index(cps, buf, lx, 0);
+    }
+    if (gathered & 3) == 2 {
+        ib_index(boxes, t, rows, model, cps, owner, buf, lx);
     }
     cb_index_ws(cps, controls, boundaries, lx);
     if rubies > 0 {

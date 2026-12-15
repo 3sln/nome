@@ -609,6 +609,15 @@
   (if (== c (lb-nl)) (return 1))
   (return 0))
 
+(defn ^:pub ^I32 lb-hard-cp [^I32 cp]
+  (comment "1 when a character's class is LB6's (BK | CR | LF | NL) under")
+  (comment "any tailoring (`lb-class-t` rewrites only CJ, NU and AL): what")
+  (comment "LB4 and LB5 read to make a break mandatory (D1692). ASCII by")
+  (comment "value -- LF, VT, FF and CR -- and the rest by class.")
+  (if (< cp 128)
+    (if (and (>= cp 10) (<= cp 13)) (return 1) (return 0)))
+  (return (lb-hard (lb-class cp))))
+
 (defn ^I32 lb-ideo [^I32 c]
   (comment "LB23a's `(ID | EB | EM)`.")
   (if (== c (lb-id)) (return 1))

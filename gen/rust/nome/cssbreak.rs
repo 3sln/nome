@@ -221,21 +221,39 @@ pub fn cb_index_ws(text: &mut crate::port::Cells, controls: &mut crate::port::Ce
     if crate::port::cells_len(lx) == 0 {
         return 0;
     }
+    // D1692 (B21 ST6): UAX #14 ONLY WHERE ITS ANSWER CAN SHOW. The
+    // last position is LB3's mandatory break whatever the controls; one
+    // whose white space does not wrap answers 0 unless the rules make it
+    // mandatory, which only LB4/LB5 do before the end -- after a BK, CR,
+    // LF or NL (`lb-hard-cp`). So a `nowrap` cell of digits never builds
+    // the rules' table, and its column is the same.
     let n: i32 = crate::port::cells_len(text);
     let mut i: i32 = 0;
     let mut boundary: i32 = 0;
     let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    lb_prepare(text, memo);
+    let mut prepared: i32 = 0;
     while i < n {
         let mut wrap_ws: i32 = crate::port::cells_at(controls, i * 3);
         let mut overflow: i32 = crate::port::cells_at(controls, (i * 3) + 2);
+        let mut opp: i32 = lb_mandatory();
         if boundary < crate::port::cells_len(boundaries) {
             if crate::port::cells_at(boundaries, boundary) == i {
                 wrap_ws = crate::port::cells_at(boundaries, boundary + 1);
                 boundary += 2;
             }
         }
-        crate::port::cells_set(lx, (n + 3) + i, cb_opportunity_m(text, controls, memo, i, wrap_ws));
+        if (i + 1) < n {
+            if (ws_wraps(wrap_ws) == 0) && (lb_hard_cp(crate::port::cells_at(text, i)) == 0) {
+                opp = 0;
+            } else {
+                if prepared == 0 {
+                    lb_prepare(text, memo);
+                    prepared = 1;
+                }
+                opp = cb_opportunity_m(text, controls, memo, i, wrap_ws);
+            }
+        }
+        crate::port::cells_set(lx, (n + 3) + i, opp);
         crate::port::cells_push(lx, crate::port::cells_at(controls, i * 3));
         if ws_wraps(wrap_ws) == 0 {
             overflow += ln_css_no_wrap();

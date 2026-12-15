@@ -314,11 +314,24 @@
           (return answer)))
       (return (lb-opportunity)))))
 
+(declarefn ln-index-o)
+
 (defn ^:pub ^I32 ln-index [^Cells text ^Cells buf ^:mut ^Cells lx
                            ^I32 tailor]
   (comment "Builds `lx` for `text` shaped into `buf` under `tailor`; answers")
   (comment "1, or 0 with `lx` empty when the buffer's clusters decrease or")
   (comment "leave the text.")
+  (return (ln-index-o text buf lx tailor 1)))
+
+;; D1692 (B21 ST6): AN OPPORTUNITY COLUMN NOBODY READS IS NOT COMPUTED. When
+;; the paragraph has white-space controls, `cb-index-ws` writes every cell of
+;; the column again before anything reads it (`ib-index` between them reads
+;; widths only), so the text pass asks for the index with `opps` 0 and the
+;; column is n noughts -- UAX #14 is not run twice for every table cell.
+(defn ^:pub ^I32 ln-index-o [^Cells text ^Cells buf ^:mut ^Cells lx
+                             ^I32 tailor ^I32 opps]
+  (comment "`ln-index`; with `opps` 0 the opportunity column is left nought")
+  (comment "for a caller that writes it whole.")
   (cells-drop lx 0)
   (let [^I32 n (cells-len text)
         ^I32 g (sh-buffer-len buf)
@@ -343,6 +356,12 @@
                   (set j (+ j 1))))
             (cells-push lx w)
             (set x (+ x 1)))))
+    (if (== opps 0)
+      (let [^:mut ^I32 z 0]
+        (while (< z n)
+          (do (cells-push lx 0)
+              (set z (+ z 1))))
+        (return 1)))
     (let [^:mut ^I32 at 0 ^Cells lbmemo (new-cells)
           ^:mut ^I32 prepared 0 ^:mut ^I32 pre -1]
       (comment "THE CHAIN'S TABLE ONLY WHEN THE CHAIN IS ASKED (D1398).")
@@ -798,6 +817,50 @@
   (let [^Cells none (new-cells)]
     (return (ln-line-break-at-x text buf none avail start tailor overflow))))
 
+;; D1692 (B21 ST6): A PARAGRAPH THAT IS PROVABLY ONE LINE IS NOT SCANNED.
+;; The greedy fit below ends the first line at `ln-line-break-at-x`'s answer,
+;; and that answer is the end of the text, at ANY room, when:
+;;   - the index is built under the tailoring asked (`ln-break-x` reads the
+;;     column) and offers no opportunity before the last character -- so
+;;     `ln-scan-line` finds none, or only the end's, and answers n;
+;;   - the tailoring is not `keep-all`, the only one whose relaxation
+;;     rescans with opportunities the column does not hold;
+;;   - and no `overflow-wrap` cut can be taken before the end: either
+;;     `ln-cluster-fit` is never asked (`overflow-wrap: normal` and no
+;;     white-space columns), or every position before the last has the
+;;     columns and is `nowrap` or `normal` there (`ln-cluster-fit`'s test,
+;;     less its grapheme half, which only narrows it).
+;; Then the fit is one row, (0, n, the width of the text), which is what
+;; `ln-one-line-x` lets `ln-fit-ti-x` write without the scans: a table cell
+;; of one number under `white-space: nowrap` -- the financial report's
+;; hundreds of thousands -- is fitted three times (min, max, its width).
+(defn ^:pub ^I32 ln-css-base [^Cells lx]
+  (comment "Where `ln-css-at` reads position 0's white-space cell, or -1")
+  (comment "when the index has no white-space columns -- its own tests.")
+  (let [^I32 total (ln-core-len lx)]
+    (if (< total 2) (return -1))
+    (if (!= (cells-at lx (- total 1)) (ln-css-marker)) (return -1))
+    (let [^I32 n (cells-at lx 0)]
+      (if (and (!= total (+ (* n 4) 5)) (!= total (+ (* n 6) 8))) (return -1))
+      (return (- total (+ (* n 2) 2))))))
+
+(defn ^:pub ^I32 ln-one-line-x [^Cells text ^Cells lx ^I32 tailor ^I32 overflow]
+  (comment "1 when `ln-fit-ti-x` would answer the one line (0, n) at any room.")
+  (let [^I32 n (cells-len text)]
+    (if (== n 0) (return 0))
+    (if (== (ln-indexed text lx) 0) (return 0))
+    (if (!= (cells-at lx 1) tailor) (return 0))
+    (if (== (lb-tailor-words tailor) (lb-wb-keep-all)) (return 0))
+    (let [^I32 base (ln-css-base lx) ^I32 opp (+ n 3) ^:mut ^I32 at 0]
+      (if (and (< base 0) (!= overflow (ln-ow-normal))) (return 0))
+      (while (< at (- n 1))
+        (do (if (!= (cells-at lx (+ opp at)) 0) (return 0))
+            (if (>= base 0)
+              (let [^I32 ow (cells-at lx (+ (+ base (* at 2)) 1))]
+                (if (and (> ow 0) (< ow (ln-css-no-wrap))) (return 0))))
+            (set at (+ at 1))))))
+  (return 1))
+
 (defn ^:pub ^I32 ln-fit-ti-x [^Cells text ^Cells buf ^Cells lx ^I32 avail
                               ^:mut ^Cells out ^I32 tailor ^I32 overflow
                               ^I32 indent]
@@ -817,6 +880,11 @@
     (cells-drop out 0)
     (if (== n 0)
       (return 0))
+    (if (== (ln-one-line-x text lx tailor overflow) 1)
+      (do (cells-push out 0)
+          (cells-push out n)
+          (cells-push out (ln-width-x text buf lx 0 n))
+          (return 0)))
     (while (< start n)
       (do (let [^:mut ^I32 room avail]
             (if (== start 0)

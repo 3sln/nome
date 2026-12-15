@@ -751,6 +751,20 @@ pub(crate) fn lb_hard(c: i32) -> i32 {
     }
     return 0;
 }
+pub fn lb_hard_cp(cp: i32) -> i32 {
+    // 1 when a character's class is LB6's (BK | CR | LF | NL) under
+    // any tailoring (`lb-class-t` rewrites only CJ, NU and AL): what
+    // LB4 and LB5 read to make a break mandatory (D1692). ASCII by
+    // value -- LF, VT, FF and CR -- and the rest by class.
+    if cp < 128 {
+        if (cp >= 10) && (cp <= 13) {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    return lb_hard(lb_class(cp));
+}
 pub(crate) fn lb_ideo(c: i32) -> i32 {
     // LB23a's `(ID | EB | EM)`.
     if c == lb_id() {

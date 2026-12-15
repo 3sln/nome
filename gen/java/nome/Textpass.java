@@ -3216,12 +3216,19 @@ final class Textpass {
             Port.cellsDrop(precision, 0);
         }
         tpJustifyBoundaries(boxes, nodes, t, rows, cps, owner, el, buf);
-        Lines.lnIndex(cps, buf, lx, 0);
-        if ((gathered & 3) == 2) {
-            Inlineflow.ibIndex(boxes, t, rows, model, cps, owner, buf, lx);
-        }
+        // D1692 (B21 ST6): the white-space controls first, which read
+        // no index: where there are any, `cb-index-ws` writes the whole
+        // opportunity column, so `ln-index-o` leaves it nought.
         if (((gathered & 4) != 0) || (Cssbreak.cbOptional(rows) == 1)) {
             Cssbreak.cbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
+        }
+        if (Port.cellsLen(controls) > 0) {
+            Lines.lnIndexO(cps, buf, lx, 0, 0);
+        } else {
+            Lines.lnIndex(cps, buf, lx, 0);
+        }
+        if ((gathered & 3) == 2) {
+            Inlineflow.ibIndex(boxes, t, rows, model, cps, owner, buf, lx);
         }
         Cssbreak.cbIndexWs(cps, controls, boundaries, lx);
         if (rubies > 0) {

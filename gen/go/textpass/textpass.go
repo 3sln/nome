@@ -3478,12 +3478,19 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		port.CellsDrop(precision, 0)
 	}
 	tpJustifyBoundaries(boxes, nodes, t, rows, cps, owner, el, buf)
-	lines.LnIndex(cps, buf, lx, 0)
-	if (gathered & 3) == 2 {
-		inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx)
-	}
+	// D1692 (B21 ST6): the white-space controls first, which read
+	// no index: where there are any, `cb-index-ws` writes the whole
+	// opportunity column, so `ln-index-o` leaves it nought.
 	if ((gathered & 4) != 0) || (cssbreak.CbOptional(rows) == 1) {
 		cssbreak.CbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries)
+	}
+	if port.CellsLen(controls) > 0 {
+		lines.LnIndexO(cps, buf, lx, 0, 0)
+	} else {
+		lines.LnIndex(cps, buf, lx, 0)
+	}
+	if (gathered & 3) == 2 {
+		inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx)
 	}
 	cssbreak.CbIndexWs(cps, controls, boundaries, lx)
 	if rubies > 0 {

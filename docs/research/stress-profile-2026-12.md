@@ -1220,3 +1220,115 @@ not a header), comparing every slot's head, base, row count, flags, a style
 and a plan, `bm-count`, and the packed copy's flags and count after every
 step. Four mutants (the head stored as -p-1, the tag test dropped, the
 head's base read from p, `fg-raw-head` decoding -v-1) all fail it.
+
+## 15. After D1692 (ST6: a one-line cell skips the line machinery)
+
+**The share, profiled on main 4b0391d4a** (`profile.py`, the single table at
+250 pages, 278 pages out; Rust `sample` 1 ms, 3,726 samples; Go pprof, 4,534).
+`tp-paragraph` is 26.6% of Rust CPU and 14.3% of Go's (Go's GC is 19% more,
+none attributed). Its children, as shares of ALL CPU (Rust / Go):
+
+| child | Rust | Go |
+| --- | ---: | ---: |
+| `cs-shape` (of which `ff-style-from` -> `ff-variant` 2.1 / `csConfigs` 2.3) | 8.7 | 3.8 |
+| `tp-para-lines` (`tp-para-runs` 2.4 / 1.0) | 4.5 | 2.2 |
+| `tp-para-intrinsic` (`in-para-min-x`'s room-0 fit 1.7 / 0.9) | 2.3 | 1.3 |
+| `cb-index-ws` (`cb-opportunity-m` -> UAX #14 2.0 / 1.2, `lb-prepare` 0.2 / 0.6) | 2.3 | 1.8 |
+| `tp-para-text` | 1.6 | 0.9 |
+| `ln-index` (`lb-prepare` and the ASCII pair rules) | 1.1 | 1.7 |
+| `ln-refine`, `hg-prepare`, `pa-lines-indent-x` | 0.7 | 0.3 |
+
+So after D1628 (solo words), D1635 and D1643 (cells broken once) the line
+machinery a one-line cell could skip is ~6% of Rust CPU and ~5% of Go's --
+not ST6's estimated 10-15%: shaping (`cs-shape`) and the line records
+(`tp-para-lines`) are the larger part of a cell, and both are output, not
+breaking.
+
+**What a cell paid for.** Every cell is `white-space: nowrap`, so
+`cb-build` writes controls for every character and `cb-index-ws` writes the
+whole opportunity column -- after `ln-index` had already filled it, so UAX #14
+ran twice for every character of every cell, and its answers under `nowrap`
+were all 0 but the end's. The fits (min-content at room 0, max-content, the
+column's width) then scanned the text: the room-0 fit asks `ln-cluster-fit`
+for an `overflow-wrap` cut at every grapheme boundary, each refused by the
+`nowrap` column.
+
+**The change (three exact shortcuts).**
+
+1. `ln-index-o ... 0`: where the paragraph has white-space controls (now
+   built before the index; `cb-build` reads no index), the opportunity column
+   is n noughts -- `cb-index-ws` writes every cell of it, and `ib-index`,
+   between them, reads widths only.
+2. `cb-index-ws` asks UAX #14 only where its answer can show: the last
+   position is LB3's mandatory break whatever the controls; a position whose
+   white space does not wrap answers 0 unless the rules make it mandatory,
+   which before the end only LB4/LB5 do, after a BK, CR, LF or NL
+   (`lb-hard-cp`; `lb-class-t`'s tailorings rewrite only CJ, NU and AL). The
+   rules' table (`lb-prepare`) is built only if some position asks.
+3. `ln-one-line-x`: `ln-fit-ti-x` writes the one row (0, n, width) without
+   the scans when the greedy fit provably ends the first line at the end at
+   ANY room -- the index is built under the tailoring asked and offers no
+   opportunity before the last character (so `ln-scan-line` answers n); the
+   tailoring is not `keep-all` (whose relaxation rescans with opportunities
+   the column does not hold); and no `overflow-wrap` cut can come before the
+   end: `ln-cluster-fit` is never asked (`overflow-wrap: normal`, no
+   white-space columns), or every position before the last has the columns
+   and is `nowrap` (no-wrap flag) or `overflow-wrap: normal` there. Floats,
+   hyphenation, `::first-line`, tabs, inline-box debts and bidi need no
+   condition: floats and `hyphens` take other fits (`pa-lines-band-x`, the
+   hyphen fits), `::first-line` and a retab call the general fit again on a
+   rebuilt index, an inline box's debts are columns the width read
+   (`ln-width-x`) already includes, and levels never enter the index.
+
+The line records are those the general path writes, cell for cell; every
+caller and every later stage is unchanged.
+
+**Counts** (four-host drivers' Rust and Go arms, `--stage=render`, one
+process a document, 1 thread, interleaved, median of three rounds, load
+5-12; CPU user+sys s / instructions retired G; main 4b0391d4a against D1692):
+
+| driver | main | D1692 |
+| --- | --- | --- |
+| single table 250, Rust | 5.11 / 73.5 | 4.95 / 69.5 (-5.4%) |
+| single table 250, Go | 8.63 / 125.7 | 8.19 / 118.7 (-5.6%) |
+| split60 250, Rust | 5.17 / 74.4 | 4.86 / 70.3 (-5.5%) |
+| split60 250, Go | 9.22 / 127.6 | 8.36 / 120.4 (-5.6%) |
+| `benchbook.py 24`, Rust | 0.62 / 8.5 | 0.61 / 8.5 (+0.1%) |
+| `benchbook.py 24`, Go | 0.98 / 14.0 | 1.00 / 14.0 (-0.1%) |
+| `benchbook.py 96`, Rust | 2.44 / 33.4 | 2.43 / 33.4 (+0.1%) |
+| `benchbook.py 96`, Go | 4.29 / 54.8 | 3.99 / 54.8 (-0.2%) |
+| 60 `smalldoc.py` documents, Rust | 0.60 / 7.50 | 0.60 / 7.49 (-0.1%) |
+| 60 `smalldoc.py` documents, Go | 1.00 / 13.14 | 1.01 / 13.15 (+0.0%) |
+| single table 1,000 (one round), Rust | 22.56 / 313.3 | 21.53 / 297.1 (-5.2%) |
+| single table 1,000, Go | 36.77 / 531.5 | 34.86 / 503.1 (-5.3%) |
+| split60 1,000, Rust | 21.54 / 297.4 | 20.77 / 281.1 (-5.5%) |
+| split60 1,000, Go | 36.93 / 511.1 | 35.51 / 481.8 (-5.7%) |
+
+About 16 M Rust instructions a page (28 M Go), the same share at 250 and
+1,000 pages (constant a cell, as §6 classed it) -- the ~6% / ~5% the
+profile put on the machinery, nearly all of it. NOT the 10% target: what is left of a cell's
+text pass is shaping and its records. The next terms, by the same profile:
+`ff-variant` re-tokenizes each cell's inherited `font-variant-numeric` text
+for every paragraph (2.1% Rust, `csConfigs` 2.3% Go) -- a per-span memo of
+the keywords would remove it; `tp-para-runs` (2.4% / 1.0%).
+
+**Byte-identical.** Every render above, both arms, Rust and Go: equal
+output streams (sha256 of the driver's `--stage=render` output), and the
+four-host inventory (below, in the D row).
+
+**Guard.** `kin/onelinetest.kin` keeps the general path as it was
+(`cb-index-ws` asking UAX #14 everywhere, the greedy fit scanning every line)
+and compares, over 600 generated cells (digits and separators, a CJK cell in
+four, and the near misses: a soft hyphen, a `<br>`'s line feed, CR, LS, NEL,
+VT, ZWSP, an atomic inline, Hebrew and Arabic letters, RLM, a combining mark,
+ideographs and small kana, a tab; every white-space value, a boundary
+between two, every tailoring, each `overflow-wrap`), the whole index cell for
+cell and every fit at eight rooms around the text's width (one unit too
+narrow, exact, one too wide, nought, unlimited) x three `overflow-wrap`s x
+two indents x three measurement modes, with and without controls; tens of
+thousands of the fits take each path (the law asserts both). A second law checks
+`lb-hard-cp` against the class table under every tailoring for the first
+70,000 code points. Eight mutants (keep-all check, the `overflow-wrap`
+column test, the no-columns overflow test, the hard-character test, the end
+not mandatory, the index's tailoring not compared, CR not hard, an
+opportunity before the end ignored) all fail it.

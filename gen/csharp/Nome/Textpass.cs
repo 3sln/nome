@@ -3216,12 +3216,19 @@ internal static class Textpass {
             Port.CellsDrop(precision, 0);
         }
         TpJustifyBoundaries(boxes, nodes, t, rows, cps, owner, el, buf);
-        Lines.LnIndex(cps, buf, lx, 0);
-        if ((gathered & 3) == 2) {
-            Inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx);
-        }
+        // D1692 (B21 ST6): the white-space controls first, which read
+        // no index: where there are any, `cb-index-ws` writes the whole
+        // opportunity column, so `ln-index-o` leaves it nought.
         if (((gathered & 4) != 0) || (Cssbreak.CbOptional(rows) == 1)) {
             Cssbreak.CbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
+        }
+        if (Port.CellsLen(controls) > 0) {
+            Lines.LnIndexO(cps, buf, lx, 0, 0);
+        } else {
+            Lines.LnIndex(cps, buf, lx, 0);
+        }
+        if ((gathered & 3) == 2) {
+            Inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx);
         }
         Cssbreak.CbIndexWs(cps, controls, boundaries, lx);
         if (rubies > 0) {
