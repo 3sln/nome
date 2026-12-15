@@ -29,7 +29,7 @@
            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box rd-fp-frag
                                rd-fp-inline rd-fp-block]]
            [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color pa-bg-image pa-border]]
-           [nome.dlbuild :refer [bs-stride bs-side-stride bs-rule bs-space bs-colour
+           [nome.dlbuild :refer [db-pages-seal bs-stride bs-side-stride bs-rule bs-space bs-colour
                                  bg-stride bg-none]]
            [nome.tableborder :refer [bc-half-start]]
            [kin.lang :refer [defn return let set while if do comment
@@ -208,7 +208,9 @@
                       (set count (+ count 1)))))
                 (set inner (+ inner 1))))))
         (set member (+ member 1))))
-    (cells-set colours ref count)
+    (comment "D1722: sealed in page order, for each page's walk.")
+    (let [^I32 seal (db-pages-seal colours (+ ref 1) 5 count)]
+      (cells-set colours ref seal))
     (cells-set colours (+ (* donor (bg-stride)) 3) (- -1 ref)))
   (return 0))
 ;; D1612 (ST16): the cross-page column lines are the same for every page of
@@ -822,6 +824,10 @@
                     (cells-push borders count)
                     (while (< j (cells-len segments))
                       (do (cells-push borders (cells-at segments j)) (set j (+ j 1))))
+                    (comment "D1722: sealed in page order, for each page's walk.")
+                    (comment "Rust E0499: the seal read before the write.")
+                    (let [^I32 seal (db-pages-seal borders (+ ref 1) 9 count)]
+                      (cells-set borders ref seal))
                     (cells-set borders (+ (* b (bs-stride)) (* (bs-rule) (bs-side-stride))) (- -1 ref)))))
               (if (and (!= kind (it-table)) (!= kind (it-table-cell)))
                 (tp-clips boxes kids nodes text imgs placed frags model by-box by-page b colours))

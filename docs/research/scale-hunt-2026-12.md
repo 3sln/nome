@@ -1010,3 +1010,73 @@ after every page, `si-px-find` against `si-prepared` as the arena grows,
 some with a malformed entry) and
 test-vector-rows-by-element-answer-as-the-walk-does (60 random tables, rows
 in any order and repeated).
+
+## 14. ST28's and ST16's last terms: an item's offset off a row prefix, a page's table records read from its page (D1722)
+
+D1700's table left two fixed paths worse than linear: the grid's projection
+(`grid`, six columns, dense: 10.4x at 8x the items, 54x at 32x) and one long
+collapsed table's emission (`single`, a row a page: 9.7x at 8x). Probed with a
+scratch Go harness over the engine rows' own fixtures (each stage alone, min
+of 1-3 runs, this machine). macOS `pprof` put 50% of the table's emission in
+`syscall.RawSyscall` under `tagged.StEnabled` -- three setting reads a page --
+which cumulative timers on the generated functions showed to be sampling bias
+(SIGPROF lands on syscall return): `StEnabled` was 3.7 ms of 4,000 pages. The
+timers found the terms instead.
+
+**The table (ST16's rest).** `db-page-draw` (kin/dlbuild.kin) grew 43 -> 129
+-> 260 us a page from 1,000 to 8,000 pages. Two of its callees grew per call:
+`db-table-borders` (1.5 -> 5.0 us, 16,000 -> 64,000 calls) and
+`db-table-background` (2.0 -> 5.7 us); the other ~50 `db-*` functions held
+4x for 4x. Both walk a table box's record list -- the edge segments
+`tablepaint` writes after a table's borders (nine cells, `tp-page-edges`) and
+a row group's clip records (five cells, `tp-clips`) -- for the records of the
+page being drawn, and the lists hold every page the box is on: pages x pages.
+Fix: the writer seals each list (`db-pages-sealed`): the count as it was when
+the pages never fall, `-1 - count` otherwise (placements are listed in page
+order, so the walk form has not been needed yet), and a sealed list is read
+from its first record on the page (`db-pages-first`, a binary search) to the
+first past it (`db-pages-past`) -- the same records in the same order.
+
+**The grid (ST28's rest).** `bl-grid-run` (kin/blocklayout.kin) placed each
+item on a page at the sum of the gaps and sizes of every row above its own
+(`for j < row`), and `bl-grid-items-reach` (D1527, a grid of definite height)
+did the same: the page's items x the grid's rows. Fix: `bl-grid-prefix` sums
+the rows once a page, in the walk's order (cell j is what the walk had added
+before row j), and an item reads its row's cell; a row past the page's rows
+walks on from the last cell as before.
+
+Go projection/emission CPU, min of 1-3 runs; exponents are log2 of each
+doubling (1.0 linear):
+
+| case | before | after | at the largest N |
+| --- | --- | --- | --- |
+| grid 2,000 -> 64,000 items (projection) | 0.97 1.04 1.11 1.24 1.28 | 0.98 1.04 1.03 1.06 1.02 | 3.25 -> 2.22 s |
+| one zero-height column, one page, 2,000 -> 16,000 (projection) | 22.9x at 8x | 8.1x at 8x | 0.67 -> 0.16 s |
+| collapsed table 500 -> 8,000 rows, a row a page (emission) | 1.11 1.24 1.37 1.62 | 0.92 1.02 1.00 1.01 | 3.12 -> 1.14 s |
+
+The grid's per-page arrays still hold every row above the window (§13), so a
+one-column grid (rows = items) is 9.5x at 8x after (11x before); the six-column
+grid's last steps are 1.03-1.06.
+
+Byte identity: the engine fixtures (grid 4,000 and 16,000, the table 300 and
+2,000 rows, 400 cut tables) `cmp`-identical against main; 60 small documents
+and benchbook 24 the same md5 (Go CPU min of 5 interleaved: 0.643 -> 0.652 s,
+1.056 -> 1.072 s, within noise); the remote inventory (the D1722 row).
+
+**Left, not fixed: a separated-border table broken over pages draws O(rows) a
+page.** The same table without `border-collapse` (`border-spacing` 2px,
+1.5 pages a row) emitted 0.13 / 0.55 / 2.4 s at 50 / 100 / 200 rows (4.2x a
+doubling), and its PDF grew 4x a doubling: every later page carries an empty
+clip group (`q ... re W n Q`, a rectangle of +-1,572,864) for each row placed
+before it. The output is quadratic, so the fix changes bytes; ST43.
+
+Guards (`bb engine`, kin/scripts/engine.go; Go, this machine, min of three,
+each bound the geometric mean of the fixed code's ratio and its mutant's):
+"D1611 D1612 ... collapsed paint inputs of one long table (ST16)" now
+emission at 250 -> 16,000 rows (64x): 52.7x, the records read from the first
+302.7x, D1612's `tp-page-begin` every page 3,912x, bound 126; "D1656 ...
+projection CPU (ST28)" 31.0x, D1656's dense search from the first cell
+147.9x, bound 68 (D1722's own mutant is 52.2x there, too near); new "D1722
+grid items placed off a prefix of the rows" (one page, one column of 2,000
+-> 32,000 zero-height items): 15.3x, both walks back 86.9x, `bl-grid-run`'s
+alone 73.2x, bound 36.

@@ -306,7 +306,9 @@ pub(crate) fn tp_clips(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         }
         member += 1;
     }
-    crate::port::cells_set(colours, r#ref, count);
+    // D1722: sealed in page order, for each page's walk.
+    let seal: i32 = db_pages_seal(colours, r#ref + 1, 5, count);
+    crate::port::cells_set(colours, r#ref, seal);
     crate::port::cells_set(colours, (donor * bg_stride()) + 3, -1 - r#ref);
     return 0;
 }
@@ -1209,6 +1211,10 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                     crate::port::cells_push(borders, crate::port::cells_at(segments, j));
                     j += 1;
                 }
+                // D1722: sealed in page order, for each page's walk.
+                // Rust E0499: the seal read before the write.
+                let seal: i32 = db_pages_seal(borders, r#ref + 1, 9, count);
+                crate::port::cells_set(borders, r#ref, seal);
                 crate::port::cells_set(borders, (b * bs_stride()) + (bs_rule() * bs_side_stride()), -1 - r#ref);
             }
             if (kind != it_table()) && (kind != it_table_cell()) {

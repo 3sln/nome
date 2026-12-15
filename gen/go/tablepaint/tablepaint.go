@@ -325,7 +325,9 @@ func tpClips(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.
 		}
 		member += 1
 	}
-	port.CellsSet(colours, ref, count)
+	// D1722: sealed in page order, for each page's walk.
+	var seal int32 = dlbuild.DbPagesSeal(colours, ref+1, 5, count)
+	port.CellsSet(colours, ref, seal)
 	port.CellsSet(colours, (donor*dlbuild.BgStride())+3, -1-ref)
 	return 0
 }
@@ -1281,6 +1283,10 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 					port.CellsPush(borders, port.CellsAt(segments, j))
 					j += 1
 				}
+				// D1722: sealed in page order, for each page's walk.
+				// Rust E0499: the seal read before the write.
+				var seal int32 = dlbuild.DbPagesSeal(borders, ref+1, 9, count)
+				port.CellsSet(borders, ref, seal)
 				port.CellsSet(borders, (b*dlbuild.BsStride())+(dlbuild.BsRule()*dlbuild.BsSideStride()), -1-ref)
 			}
 			if (kind != display.ItTable()) && (kind != display.ItTableCell()) {

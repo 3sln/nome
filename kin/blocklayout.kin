@@ -2236,6 +2236,29 @@
               (set x (+ x 1))))))
     (return (cells-len out))))
 
+;; D1721 (RQ10): WHAT THE PENDING WALK READS. `bl-layout-body` walks a resumed
+;; box's children before its resume point `k` for deferred floats unless the
+;; path summary is clear (`bl-pend-walks`), and then reads the live list's
+;; children there (`bl-pend-hits`) or, with no list, every one. `bl-pend-reads`
+;; answers how many children that walk reads, through the same two calls --
+;; the count `bb engine`'s D1629 row holds to linear, where CPU could not
+;; separate a walk of ~22 ns a child from ~20 us of layout a child.
+(defn ^:pub ^I32 bl-pend-walks [^Cells tokens ^Cells boxes ^I32 k]
+  (comment "1 when a box resumed at child `k` walks the children before it.")
+  (if (<= k 0) (return 0))
+  (if (== (bl-pend-clear tokens boxes) 1) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 bl-pend-reads [^Cells tokens ^Cells boxes ^Cells kids ^I32 box
+                                ^I32 k ^I32 n]
+  (comment "How many of `box`'s `n` children before `k` the walk reads.")
+  (if (== (bl-pend-walks tokens boxes k) 0) (return 0))
+  (let [^:mut ^I32 pend k ^Cells hits (new-cells)]
+    (if (> pend n) (set pend n))
+    (let [^I32 listed (bl-pend-hits tokens boxes kids box pend hits)]
+      (if (< listed 0) (return pend))
+      (return listed))))
+
 (defn ^:pub ^I32 bl-resume [^Cells tokens ^I32 box]
   (comment "Which child to start at: the box's token, or the first child for a")
   (comment "fragment that is the box's first. `fr-complete` -- -1 -- is what a")
@@ -10338,6 +10361,24 @@
 ;; room below its own top (`gocut`); the grid keeps its own height and
 ;; consumes it (`bl-overflows`), and its continuation (`bl-grid-spent`) has no
 ;; extent and lays out only the items that stopped, from their tokens.
+;; D1722 (B21 ST28): THE ROWS' PREFIX. An item's offset is the gaps and
+;; sizes of the rows above it, which `bl-grid-run` and `bl-grid-items-reach`
+;; summed for each item -- the page's items x the grid's rows, 20x the CPU
+;; for 8x a long grid's items. `out` gets `nrows + 1` cells: cell j is what
+;; that walk had added before row j, in its order.
+(defn ^I32 bl-grid-prefix [^Cells model ^Cells cands ^I32 gtab ^I32 gexp
+                           ^I32 nrows ^I32 rgap ^:mut ^Cells out]
+  (cells-drop out 0)
+  (cells-push out 0)
+  (let [^:mut ^I32 j 0 ^:mut ^I32 y 0]
+    (while (< j nrows)
+      (do (if (== (bl-grid-row-collapsed model gtab gexp j) 0)
+            (set y (+ y rgap)))
+          (set y (+ y (cells-at cands j)))
+          (cells-push out y)
+          (set j (+ j 1)))))
+  (return nrows))
+
 (defn ^I32 bl-grid-items-reach [^Cells frags ^Cells links ^Cells results
                                 ^Cells boxes ^Cells facts ^Cells model
                                 ^Cells kidbuf ^Cells cands ^I32 gtab ^I32 gexp
@@ -10347,8 +10388,12 @@
   (comment "reach below the first row's top, each at its area's top (and")
   (comment "`align-self` shift) as `bl-grid-run` places it, an item that does")
   (comment "not clip (`bl-flows-ctx`) as far as its content does.")
+  (comment "D1722: each item's offset off the rows' prefix (`bl-grid-prefix`).")
   (let [^:mut ^I32 reach 0
-        ^:mut ^I32 i 0]
+        ^:mut ^I32 i 0
+        ^Cells ypre (new-cells)]
+    (if (> count 0)
+      (bl-grid-prefix model cands gtab gexp nrows rgap ypre))
     (while (< i count)
       (do (let [^I32 f (cells-at kidbuf (+ kmark (* i 3)))
                 ^I32 kb (fr-at frags f (ff-box))
@@ -10360,6 +10405,12 @@
                 ^:mut ^I32 area (* rgap (- rows 1))
                 ^:mut ^I32 r (fr-at frags f (ff-block-size))
                 ^:mut ^I32 j 0]
+            (if (> row 0)
+              (if (<= row nrows)
+                (do (set y (cells-at ypre row))
+                    (set j row))
+                (do (set y (cells-at ypre nrows))
+                    (set j nrows))))
             (while (< j row)
               (do (if (== (bl-grid-row-collapsed model gtab gexp j) 0)
                     (set y (+ y rgap)))
@@ -11619,7 +11670,14 @@
     (comment "THE ITEMS, each to its area's corner, stretched where it may be;")
     (comment "their first block sizes go above them for `bl-grid-relay`.")
     (bl-flex-naturals kidbuf frags ibase linked)
-    (let [^:mut ^I32 q 0]
+    (comment "D1722 (B21 ST28): AN ITEM'S OFFSET IS ITS ROW'S PREFIX, summed")
+    (comment "once a page (`ypre`: the gaps and sizes of the rows above each")
+    (comment "row, in the order the walk added them): each item walked every")
+    (comment "row above its own, the page's items x the grid's rows, 20x the")
+    (comment "CPU for 8x a long grid's items.")
+    (let [^:mut ^I32 q 0 ^Cells ypre (new-cells)]
+      (if (> linked 0)
+        (bl-grid-prefix model cands gtab gexp nrows rgap ypre))
       (while (< q linked)
         (do (let [^I32 fq (cells-at kidbuf (+ ibase (* q 3)))
                   ^I32 kq (fr-at frags fq (ff-box))
@@ -11639,6 +11697,12 @@
                 (if (> (+ row rows) stop)
                   (do (set rows (- stop row))
                       (set area (* rgap (- rows 1))))))
+              (if (> row 0)
+                (if (<= row nrows)
+                  (do (set y (cells-at ypre row))
+                      (set j row))
+                  (do (set y (cells-at ypre nrows))
+                      (set j nrows))))
               (while (< j row)
                 (do (if (== (bl-grid-row-collapsed model gtab gexp j) 0)
                       (set y (+ y rgap)))
@@ -16284,7 +16348,7 @@
     ;; (`bl-inline-floats`). D1629: NONE WHEN THE PATH SUMMARY IS CLEAR -- a
     ;; child before `k` not `fr-complete` would be off the path -- so a flat
     ;; body does not read every child before its resume point on every page.
-    (if (and (> k 0) (== (bl-pend-clear tokens boxes) 0))
+    (if (== (bl-pend-walks tokens boxes k) 1)
       (if (== (bl-line-count lines box) 0)
         (if (!= pageroom (lu-none))
           (let [^I32 pavail (bl-walk-avail model tokens boxes box isize)

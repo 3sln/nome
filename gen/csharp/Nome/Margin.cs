@@ -824,12 +824,18 @@ internal static class Margin {
         }
         return 1;
     }
+    public static int MgTally(Port.Cells tally, int k) {
+        if (Port.CellsLen(tally) > 0) {
+            Port.CellsSet(tally, 0, Port.CellsAt(tally, 0) + k);
+        }
+        return k;
+    }
     internal static int MgFew() {
         // How many candidate elements a table walks the boxes for directly
         // rather than index them (`mg-assigned-scan`, D1618).
         return 4;
     }
-    public static int MgAssignedScan(Port.Cells boxes, Port.Cells nodes, Port.Cells state, int pages, int el, Port.Cells @out) {
+    public static int MgAssignedScan(Port.Cells boxes, Port.Cells nodes, Port.Cells state, int pages, int el, Port.Cells @out, Port.Cells tally) {
         // Where an assignment element `el` makes stands: `out` gets the page
         // of the first box, in box order, of a node at or after it in
         // document order -- the page it is on, or would have been on with no
@@ -858,9 +864,11 @@ internal static class Margin {
             }
             b += 1;
         }
+        MgTally(tally, b);
         if (page < 0) {
             page = pages - 1;
         }
+        MgTally(tally, nb);
         b = 0;
         while (b < nb) {
             int e2 = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
@@ -990,7 +998,7 @@ internal static class Margin {
         }
         return ne;
     }
-    public static int MgAssigned(Port.Cells boxes, Port.Cells nodes, Port.Cells state, int pages, int el, Port.Cells ax, Port.Cells @out) {
+    public static int MgAssigned(Port.Cells boxes, Port.Cells nodes, Port.Cells state, int pages, int el, Port.Cells ax, Port.Cells @out, Port.Cells tally) {
         // Where an assignment element `el` makes stands: `out` gets the page
         // of the first box, in box order, of a node at or after it in
         // document order -- the page it is on, or would have been on with no
@@ -1002,6 +1010,8 @@ internal static class Margin {
         Port.CellsDrop(@out, 0);
         if (Port.CellsLen(ax) == 0) {
             MgAssignIndex(boxes, state, ax);
+            // D1721: an index built here counts the cells it holds.
+            MgTally(tally, Port.CellsLen(ax));
         }
         int ne = Port.CellsAt(ax, 0);
         int off = 2 + ne;
@@ -1026,6 +1036,7 @@ internal static class Margin {
             int i = Port.CellsAt(ax, off + page);
             int to = Port.CellsAt(ax, (off + page) + 1);
             while (i < to) {
+                MgTally(tally, 1);
                 int e2 = Boxtree.BxAt(boxes, Port.CellsAt(ax, at + i), Boxtree.BfEl());
                 if (e2 < el) {
                     if (MgAncestorOf(nodes, e2, el) == 0) {
@@ -1039,6 +1050,7 @@ internal static class Margin {
         if (page < 0) {
             int nb = Boxtree.BxCount(boxes);
             int b = 0;
+            MgTally(tally, nb);
             while (b < nb) {
                 int e2 = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
                 if (e2 >= 0) {
@@ -1058,6 +1070,14 @@ internal static class Margin {
         Port.CellsPush(@out, page);
         Port.CellsPush(@out, leads);
         return page;
+    }
+    public static int MgAssignedOf(Port.Cells boxes, Port.Cells nodes, Port.Cells state, int pages, int el, int n, Port.Cells ax, Port.Cells @out, Port.Cells tally) {
+        // Where `el` stands, for a table of `n` candidates: the walk for a
+        // few (`mg-few`), the index for more (D1618).
+        if (n <= MgFew()) {
+            return MgAssignedScan(boxes, nodes, state, pages, el, @out, tally);
+        }
+        return MgAssigned(boxes, nodes, state, pages, el, ax, @out, tally);
     }
     internal static int MgCandidates(Port.Cells nodes, Port.Cells sp, int sets, Port.Cells @out) {
         // The nodes an assignment table walks, in document order (D1618):
@@ -1131,11 +1151,7 @@ internal static class Margin {
                             }
                         }
                     }
-                    if (n <= MgFew()) {
-                        MgAssignedScan(boxes, nodes, state, pages, el, pl);
-                    } else {
-                        MgAssigned(boxes, nodes, state, pages, el, ax, pl);
-                    }
+                    MgAssignedOf(boxes, nodes, state, pages, el, n, ax, pl, Port.NewCells());
                     page = Port.CellsAt(pl, 0);
                     leads = Port.CellsAt(pl, 1);
                     Port.CellsPush(run, el);
@@ -1237,13 +1253,14 @@ internal static class Margin {
         }
         return Port.CellsAt(gx, 0);
     }
-    internal static int MgGroupPick(byte[] b, Port.Cells toks, int a, Port.Cells names, Port.Cells gx, Port.Cells gc, int page, int which) {
+    internal static int MgGroupPick(byte[] b, Port.Cells toks, int a, Port.Cells names, Port.Cells gx, Port.Cells gc, int page, int which, Port.Cells tally) {
         // `rn-of`'s pick among the rows named by ident token `a`, through
         // `mg-name-groups`' `gx`: `rn-none` for a name no row has, -2 for a
         // group whose pages fall, which the caller filters as before.
         int ng = Port.CellsAt(gx, 0);
         int g = 0;
         while (g < ng) {
+            MgTally(tally, 1);
             int head = 1 + (g * 5);
             if (MgNameIs(b, toks, a, names, Port.CellsAt(gx, head), Port.CellsAt(gx, head + 1)) == 1) {
                 if (Port.CellsAt(gx, head + 3) == 0) {
@@ -1260,7 +1277,7 @@ internal static class Margin {
         }
         return Running.RnNone();
     }
-    public static int MgElementOfIn(byte[] b, Port.Cells toks, int t, int page, Port.Cells run, Port.Cells rnames, Port.Cells rx, Port.Cells rc) {
+    public static int MgElementOfIn(byte[] b, Port.Cells toks, int t, int page, Port.Cells run, Port.Cells rnames, Port.Cells rx, Port.Cells rc, Port.Cells tally) {
         // `element(<name>, <keyword>?)` at function token `t`, for
         // `page`: the running element's node, or `rn-none`.
         int n = Port.CellsLen(toks);
@@ -1292,13 +1309,14 @@ internal static class Margin {
         }
         // `rx` is `mg-name-groups` over `run`, or empty (D1618).
         if (Port.CellsLen(rx) > 0) {
-            int got = MgGroupPick(b, toks, a, rnames, rx, rc, page, which);
+            int got = MgGroupPick(b, toks, a, rnames, rx, rc, page, which, tally);
             if (got != -2) {
                 return got;
             }
         }
         int nr = Port.CellsLen(run) / MgRunStride();
         int r = 0;
+        MgTally(tally, nr);
         while (r < nr) {
             int @base = r * MgRunStride();
             if (MgNameIs(b, toks, a, rnames, Port.CellsAt(run, @base + 3), Port.CellsAt(run, @base + 4)) == 1) {
@@ -1313,7 +1331,7 @@ internal static class Margin {
     public static int MgElementOf(byte[] b, Port.Cells toks, int t, int page, Port.Cells run, Port.Cells rnames) {
         // `element(<name>, <keyword>?)` at function token `t`, for
         // `page`: the running element's node, or `rn-none`.
-        return MgElementOfIn(b, toks, t, page, run, rnames, Port.NewCells(), Port.NewCells());
+        return MgElementOfIn(b, toks, t, page, run, rnames, Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
     public static int MgStrStride() {
         return 7;
@@ -1507,11 +1525,7 @@ internal static class Margin {
                             Port.CellsDrop(toks, 0);
                             Csstokens.CssTokenize(toks, vb);
                             nt = Port.CellsLen(toks);
-                            if (n <= MgFew()) {
-                                MgAssignedScan(boxes, nodes, state, pages, el, pl);
-                            } else {
-                                MgAssigned(boxes, nodes, state, pages, el, ax, pl);
-                            }
+                            MgAssignedOf(boxes, nodes, state, pages, el, n, ax, pl, Port.NewCells());
                             j = MgSkip(toks, 0, nt);
                             while (j < nt) {
                                 int nat = Port.CellsLen(snames);
@@ -1568,7 +1582,7 @@ internal static class Margin {
         }
         return cnt;
     }
-    public static int MgStringOfIn(byte[] b, Port.Cells toks, int t, int page, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells sx, Port.Cells sc, Port.Cells @out) {
+    public static int MgStringOfIn(byte[] b, Port.Cells toks, int t, int page, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells sx, Port.Cells sc, Port.Cells @out, Port.Cells tally) {
         // `string(<name>, <keyword>)` at function token `t`, for `page`:
         // the value `rn-of` picks among that name's assignments appended to
         // `out` -- nothing for none (1.1.2: `the entry value may be empty`).
@@ -1604,7 +1618,7 @@ internal static class Margin {
         // pick is the row the filter's table would give.
         int got = -2;
         if (Port.CellsLen(sx) > 0) {
-            got = MgGroupPick(b, toks, a, snames, sx, sc, page, which);
+            got = MgGroupPick(b, toks, a, snames, sx, sc, page, which, tally);
         }
         if (got != -2) {
             if (got < 0) {
@@ -1614,6 +1628,7 @@ internal static class Margin {
         }
         int nr = Port.CellsLen(str) / MgStrStride();
         int r = 0;
+        MgTally(tally, nr);
         while (r < nr) {
             int @base = r * MgStrStride();
             if (MgNameIs(b, toks, a, snames, Port.CellsAt(str, @base + 3), Port.CellsAt(str, @base + 4)) == 1) {
@@ -1632,7 +1647,7 @@ internal static class Margin {
     public static int MgStringOf(byte[] b, Port.Cells toks, int t, int page, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells @out) {
         // `string(<name>, <keyword>)` at function token `t`, for `page`:
         // `mg-string-of-in` with no group index.
-        return MgStringOfIn(b, toks, t, page, str, snames, svals, Port.NewCells(), Port.NewCells(), @out);
+        return MgStringOfIn(b, toks, t, page, str, snames, svals, Port.NewCells(), Port.NewCells(), @out, Port.NewCells());
     }
     internal static int MgCounterText(byte[] b, Port.Cells toks, int t, int detail, int page, int total, Port.Cells pgc, Port.Cells @out, Port.Cells gcx) {
         // A `counter()` or `counters()` item's text onto `out`: the page
@@ -1734,14 +1749,14 @@ internal static class Margin {
                 MgCounterText(b, toks, t, Contentlist.ClDetail(items, i), page, total, pgc, @out, gcx);
             }
             if (kind == Contentlist.CiStringFn()) {
-                MgStringOfIn(b, toks, t, page, str, snames, svals, sx, sc, @out);
+                MgStringOfIn(b, toks, t, page, str, snames, svals, sx, sc, @out, Port.NewCells());
             }
             // AN UNKNOWN FUNCTION IS AN IMAGE to `cl-read`, and
             // `element()` is one of those (D730).
             if (kind == Contentlist.CiImage()) {
                 if (Port.CellsAt(toks, t) == Csstokens.CtFunction()) {
                     if (MgTokenIsCi(b, toks, t, 14, 1) == 1) {
-                        int r = MgElementOfIn(b, toks, t, page, run, rnames, rx, rc);
+                        int r = MgElementOfIn(b, toks, t, page, run, rnames, rx, rc, Port.NewCells());
                         if (r >= 0) {
                             Port.CellsPush(elems, r);
                         }

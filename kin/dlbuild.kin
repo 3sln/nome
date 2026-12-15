@@ -2146,6 +2146,50 @@
 ;; (`rd-column-rules`, on the placement's window row); what they look like is
 ;; the borders arena's fifth side, every `<line-style>` (`db-rules`).
 
+;; D1722 (B21 ST16): A TABLE'S PAGE RECORDS, READ FROM ITS PAGE. A table box's
+;; clip records (`tp-clips`, five cells each) and edge segments (`tp-page-edges`,
+;; nine) hold every page the box is on, a page cell first, and each page's
+;; draw walked all of them for its own: a table broken over n pages paid n^2
+;; (`db-table-background` 11.6x and `db-table-borders` 13.7x the CPU for 4x a
+;; one-table document's pages). The writer seals a list with its count
+;; (`db-pages-sealed`): as is when the pages never fall -- placements are
+;; listed in page order, so always so far -- else `-1 - count`, which is read
+;; as before. A sealed list is read from its first record on the page (a
+;; binary search) to the first past it: the same records, in the same order.
+(defn ^:pub ^I32 db-pages-seal [^Cells recs ^I32 from ^I32 stride ^I32 n]
+  (comment "`n`, or `-1 - n` when a page cell of the `n` records from `from`")
+  (comment "falls below the one before it.")
+  (let [^:mut ^I32 i 1]
+    (while (< i n)
+      (do (if (< (cells-at recs (+ from (* i stride))) (cells-at recs (+ from (* (- i 1) stride))))
+            (return (- -1 n)))
+          (set i (+ i 1)))))
+  (return n))
+
+(defn ^:pub ^I32 db-pages-count [^I32 seal]
+  (comment "How many records a sealed count names.")
+  (if (< seal 0) (return (- -1 seal)))
+  (return seal))
+
+(defn ^:pub ^I32 db-pages-first [^Cells recs ^I32 from ^I32 stride ^I32 seal ^I32 page]
+  (comment "Where a page's walk of the records starts: the first whose page")
+  (comment "is not below `page` in a list in page order, else the first.")
+  (if (< seal 0) (return 0))
+  (let [^:mut ^I32 lo 0 ^:mut ^I32 hi seal]
+    (while (< lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2)]
+        (if (< (cells-at recs (+ from (* mid stride))) page)
+          (set lo (+ mid 1))
+          (set hi mid))))
+    (return lo)))
+
+(defn ^:pub ^I32 db-pages-past [^Cells recs ^I32 at ^I32 seal ^I32 page]
+  (comment "1 when the record at `at` of a list in page order is past `page`,")
+  (comment "so no later record is on it.")
+  (if (< seal 0) (return 0))
+  (if (> (cells-at recs at) page) (return 1))
+  (return 0))
+
 ;; The table caller stores already resolved edge segments after the ordinary
 ;; border rows. A negative column-rule width names that table's segment list;
 ;; a table grid cannot also be a multicol container.
@@ -2154,13 +2198,18 @@
                                  ^I32 aw ^I32 ah
                                  ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
   (let [^I32 ref (- -1 (bg-clip-of colours box)) ^:mut ^I32 i 0 ^:mut ^I32 wrote 0
-        ^Cells image-commands (new-cells) ^:mut ^I32 image-count 0]
+        ^Cells image-commands (new-cells) ^:mut ^I32 image-count 0
+        ^I32 seal (cells-at colours ref) ^I32 nrec (db-pages-count seal)]
     (if (== phase (pa-bg-image))
       (do (set image-count (db-lattice lattice colours borders radii box x y w h aw ah path quad image-commands))
           (if (== image-count 0) (return 0))))
-    (while (< i (cells-at colours ref))
+    (comment "D1722: from the page's first record (`db-pages-first`).")
+    (set i (db-pages-first colours (+ ref 1) 5 seal page))
+    (while (< i nrec)
       (do
         (let [^I32 at (+ (+ ref 1) (* i 5))]
+          (if (== (db-pages-past colours at seal page) 1)
+            (set i nrec))
           (if (== (cells-at colours at) page)
             (let [^I32 cx (cells-at colours (+ at 1)) ^I32 cy (cells-at colours (+ at 2))
                   ^I32 cw (cells-at colours (+ at 3)) ^I32 ch (cells-at colours (+ at 4))]
@@ -2197,11 +2246,16 @@
                               ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
   (let [^I32 ref (bs-width borders box (bs-rule)) ^:mut ^I32 wrote 0]
     (if (>= ref 0) (return 0))
-    (let [^I32 start (- (- 0 ref) 1) ^:mut ^I32 i 0
+    (let [^I32 start (- (- 0 ref) 1)
+          ^I32 seal (cells-at borders start) ^I32 nrec (db-pages-count seal)
+          ^:mut ^I32 i (db-pages-first borders (+ start 1) 9 seal page)
           ^Cells edge (new-cells)]
-      (while (< i (cells-at borders start))
+      (comment "D1722: from the page's first segment (`db-pages-first`).")
+      (while (< i nrec)
         (do
           (let [^I32 at (+ (+ start 1) (* i 9))]
+            (if (== (db-pages-past borders at seal page) 1)
+              (set i nrec))
             (if (== (cells-at borders at) page)
               (let [^I32 x (cells-at borders (+ at 1)) ^I32 y (cells-at borders (+ at 2))
                     ^I32 w (cells-at borders (+ at 3)) ^I32 h (cells-at borders (+ at 4))

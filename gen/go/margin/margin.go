@@ -906,13 +906,21 @@ func mgNameIs(b []byte, toks *port.Cells, t int32, rnames *port.Cells, at int32,
 	return 1
 }
 
+func MgTally(tally *port.Cells, k int32) int32 {
+	tallyV := tally.V
+	if int32(len(tallyV)) > 0 {
+		tallyV[0] = (tallyV[0] + k)
+	}
+	return k
+}
+
 func mgFew() int32 {
 	// How many candidate elements a table walks the boxes for directly
 	// rather than index them (`mg-assigned-scan`, D1618).
 	return 4
 }
 
-func MgAssignedScan(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages int32, el int32, out *port.Cells) int32 {
+func MgAssignedScan(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages int32, el int32, out *port.Cells, tally *port.Cells) int32 {
 	stateV := state.V
 	// Where an assignment element `el` makes stands: `out` gets the page
 	// of the first box, in box order, of a node at or after it in
@@ -942,9 +950,11 @@ func MgAssignedScan(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pag
 		}
 		b += 1
 	}
+	MgTally(tally, b)
 	if page < 0 {
 		page = pages - 1
 	}
+	MgTally(tally, nb)
 	b = 0
 	for b < nb {
 		var e2 int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
@@ -1077,7 +1087,7 @@ func MgAssignIndex(boxes *port.Cells, state *port.Cells, ax *port.Cells) int32 {
 	return ne
 }
 
-func MgAssigned(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages int32, el int32, ax *port.Cells, out *port.Cells) int32 {
+func MgAssigned(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages int32, el int32, ax *port.Cells, out *port.Cells, tally *port.Cells) int32 {
 	stateV := state.V
 	// Where an assignment element `el` makes stands: `out` gets the page
 	// of the first box, in box order, of a node at or after it in
@@ -1090,6 +1100,8 @@ func MgAssigned(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages i
 	port.CellsDrop(out, 0)
 	if port.CellsLen(ax) == 0 {
 		MgAssignIndex(boxes, state, ax)
+		// D1721: an index built here counts the cells it holds.
+		MgTally(tally, port.CellsLen(ax))
 	}
 	var ne int32 = port.CellsAt(ax, 0)
 	var off int32 = 2 + ne
@@ -1114,6 +1126,7 @@ func MgAssigned(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages i
 		var i int32 = port.CellsAt(ax, off+page)
 		var to int32 = port.CellsAt(ax, (off+page)+1)
 		for i < to {
+			MgTally(tally, 1)
 			var e2 int32 = boxtree.BxAt(boxes, port.CellsAt(ax, at+i), boxtree.BfEl())
 			if e2 < el {
 				if mgAncestorOf(nodes, e2, el) == 0 {
@@ -1127,6 +1140,7 @@ func MgAssigned(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages i
 	if page < 0 {
 		var nb int32 = boxtree.BxCount(boxes)
 		var b int32 = 0
+		MgTally(tally, nb)
 		for b < nb {
 			var e2 int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 			if e2 >= 0 {
@@ -1146,6 +1160,15 @@ func MgAssigned(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages i
 	port.CellsPush(out, page)
 	port.CellsPush(out, leads)
 	return page
+}
+
+func MgAssignedOf(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages int32, el int32, n int32, ax *port.Cells, out *port.Cells, tally *port.Cells) int32 {
+	// Where `el` stands, for a table of `n` candidates: the walk for a
+	// few (`mg-few`), the index for more (D1618).
+	if n <= mgFew() {
+		return MgAssignedScan(boxes, nodes, state, pages, el, out, tally)
+	}
+	return MgAssigned(boxes, nodes, state, pages, el, ax, out, tally)
 }
 
 func mgCandidates(nodes *port.Cells, sp *port.Cells, sets int32, out *port.Cells) int32 {
@@ -1223,11 +1246,7 @@ func MgRunningTable(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.C
 						}
 					}
 				}
-				if n <= mgFew() {
-					MgAssignedScan(boxes, nodes, state, pages, el, pl)
-				} else {
-					MgAssigned(boxes, nodes, state, pages, el, ax, pl)
-				}
+				MgAssignedOf(boxes, nodes, state, pages, el, n, ax, pl, port.NewCells())
 				page = port.CellsAt(pl, 0)
 				leads = port.CellsAt(pl, 1)
 				port.CellsPush(run, el)
@@ -1333,7 +1352,7 @@ func MgNameGroups(rows *port.Cells, stride int32, names *port.Cells, byrow int32
 	return port.CellsAt(gx, 0)
 }
 
-func mgGroupPick(b []byte, toks *port.Cells, a int32, names *port.Cells, gx *port.Cells, gc *port.Cells, page int32, which int32) int32 {
+func mgGroupPick(b []byte, toks *port.Cells, a int32, names *port.Cells, gx *port.Cells, gc *port.Cells, page int32, which int32, tally *port.Cells) int32 {
 	gxV := gx.V
 	gcV := gc.V
 	// `rn-of`'s pick among the rows named by ident token `a`, through
@@ -1342,6 +1361,7 @@ func mgGroupPick(b []byte, toks *port.Cells, a int32, names *port.Cells, gx *por
 	var ng int32 = gxV[0]
 	var g int32 = 0
 	for g < ng {
+		MgTally(tally, 1)
 		var head int32 = 1 + (g * 5)
 		if mgNameIs(b, toks, a, names, gxV[head], gxV[head+1]) == 1 {
 			if gxV[head+3] == 0 {
@@ -1359,7 +1379,7 @@ func mgGroupPick(b []byte, toks *port.Cells, a int32, names *port.Cells, gx *por
 	return running.RnNone()
 }
 
-func MgElementOfIn(b []byte, toks *port.Cells, t int32, page int32, run *port.Cells, rnames *port.Cells, rx *port.Cells, rc *port.Cells) int32 {
+func MgElementOfIn(b []byte, toks *port.Cells, t int32, page int32, run *port.Cells, rnames *port.Cells, rx *port.Cells, rc *port.Cells, tally *port.Cells) int32 {
 	toksV := toks.V
 	runV := run.V
 	rxV := rx.V
@@ -1394,13 +1414,14 @@ func MgElementOfIn(b []byte, toks *port.Cells, t int32, page int32, run *port.Ce
 	}
 	// `rx` is `mg-name-groups` over `run`, or empty (D1618).
 	if int32(len(rxV)) > 0 {
-		var got int32 = mgGroupPick(b, toks, a, rnames, rx, rc, page, which)
+		var got int32 = mgGroupPick(b, toks, a, rnames, rx, rc, page, which, tally)
 		if got != -2 {
 			return got
 		}
 	}
 	var nr int32 = int32(len(runV)) / MgRunStride()
 	var r int32 = 0
+	MgTally(tally, nr)
 	for r < nr {
 		var base int32 = r * MgRunStride()
 		if mgNameIs(b, toks, a, rnames, runV[base+3], runV[base+4]) == 1 {
@@ -1416,7 +1437,7 @@ func MgElementOfIn(b []byte, toks *port.Cells, t int32, page int32, run *port.Ce
 func MgElementOf(b []byte, toks *port.Cells, t int32, page int32, run *port.Cells, rnames *port.Cells) int32 {
 	// `element(<name>, <keyword>?)` at function token `t`, for
 	// `page`: the running element's node, or `rn-none`.
-	return MgElementOfIn(b, toks, t, page, run, rnames, port.NewCells(), port.NewCells())
+	return MgElementOfIn(b, toks, t, page, run, rnames, port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func MgStrStride() int32 {
@@ -1619,11 +1640,7 @@ func MgStringTable(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 						port.CellsDrop(toks, 0)
 						csstokens.CssTokenize(toks, vb)
 						nt = port.CellsLen(toks)
-						if n <= mgFew() {
-							MgAssignedScan(boxes, nodes, state, pages, el, pl)
-						} else {
-							MgAssigned(boxes, nodes, state, pages, el, ax, pl)
-						}
+						MgAssignedOf(boxes, nodes, state, pages, el, n, ax, pl, port.NewCells())
 						j = mgSkip(toks, 0, nt)
 						for j < nt {
 							var nat int32 = port.CellsLen(snames)
@@ -1684,7 +1701,7 @@ func mgStringRow(str *port.Cells, svals *port.Cells, pick int32, out *port.Cells
 	return cnt
 }
 
-func MgStringOfIn(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells, snames *port.Cells, svals *port.Cells, sx *port.Cells, sc *port.Cells, out *port.Cells) int32 {
+func MgStringOfIn(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells, snames *port.Cells, svals *port.Cells, sx *port.Cells, sc *port.Cells, out *port.Cells, tally *port.Cells) int32 {
 	toksV := toks.V
 	strV := str.V
 	sxV := sx.V
@@ -1723,7 +1740,7 @@ func MgStringOfIn(b []byte, toks *port.Cells, t int32, page int32, str *port.Cel
 	// pick is the row the filter's table would give.
 	var got int32 = -2
 	if int32(len(sxV)) > 0 {
-		got = mgGroupPick(b, toks, a, snames, sx, sc, page, which)
+		got = mgGroupPick(b, toks, a, snames, sx, sc, page, which, tally)
 	}
 	if got != -2 {
 		if got < 0 {
@@ -1733,6 +1750,7 @@ func MgStringOfIn(b []byte, toks *port.Cells, t int32, page int32, str *port.Cel
 	}
 	var nr int32 = int32(len(strV)) / MgStrStride()
 	var r int32 = 0
+	MgTally(tally, nr)
 	for r < nr {
 		var base int32 = r * MgStrStride()
 		if mgNameIs(b, toks, a, snames, strV[base+3], strV[base+4]) == 1 {
@@ -1752,7 +1770,7 @@ func MgStringOfIn(b []byte, toks *port.Cells, t int32, page int32, str *port.Cel
 func MgStringOf(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells, snames *port.Cells, svals *port.Cells, out *port.Cells) int32 {
 	// `string(<name>, <keyword>)` at function token `t`, for `page`:
 	// `mg-string-of-in` with no group index.
-	return MgStringOfIn(b, toks, t, page, str, snames, svals, port.NewCells(), port.NewCells(), out)
+	return MgStringOfIn(b, toks, t, page, str, snames, svals, port.NewCells(), port.NewCells(), out, port.NewCells())
 }
 
 func mgCounterText(b []byte, toks *port.Cells, t int32, detail int32, page int32, total int32, pgc *port.Cells, out *port.Cells, gcx *port.Cells) int32 {
@@ -1857,14 +1875,14 @@ func MgContentIndexed(v *port.Bytes, page int32, total int32, pgc *port.Cells, r
 			mgCounterText(b, toks, t, contentlist.ClDetail(items, i), page, total, pgc, out, gcx)
 		}
 		if kind == contentlist.CiStringFn() {
-			MgStringOfIn(b, toks, t, page, str, snames, svals, sx, sc, out)
+			MgStringOfIn(b, toks, t, page, str, snames, svals, sx, sc, out, port.NewCells())
 		}
 		// AN UNKNOWN FUNCTION IS AN IMAGE to `cl-read`, and
 		// `element()` is one of those (D730).
 		if kind == contentlist.CiImage() {
 			if port.CellsAt(toks, t) == csstokens.CtFunction() {
 				if mgTokenIsCi(b, toks, t, 14, 1) == 1 {
-					var r int32 = MgElementOfIn(b, toks, t, page, run, rnames, rx, rc)
+					var r int32 = MgElementOfIn(b, toks, t, page, run, rnames, rx, rc, port.NewCells())
 					if r >= 0 {
 						port.CellsPush(elems, r)
 					}

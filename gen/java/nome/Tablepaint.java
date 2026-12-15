@@ -289,7 +289,9 @@ final class Tablepaint {
             }
             member += 1;
         }
-        Port.cellsSet(colours, ref, count);
+        // D1722: sealed in page order, for each page's walk.
+        int seal = Dlbuild.dbPagesSeal(colours, ref + 1, 5, count);
+        Port.cellsSet(colours, ref, seal);
         Port.cellsSet(colours, (donor * Dlbuild.bgStride()) + 3, -1 - ref);
         return 0;
     }
@@ -1192,6 +1194,10 @@ final class Tablepaint {
                         Port.cellsPush(borders, Port.cellsAt(segments, j));
                         j += 1;
                     }
+                    // D1722: sealed in page order, for each page's walk.
+                    // Rust E0499: the seal read before the write.
+                    int seal = Dlbuild.dbPagesSeal(borders, ref + 1, 9, count);
+                    Port.cellsSet(borders, ref, seal);
                     Port.cellsSet(borders, (b * Dlbuild.bsStride()) + (Dlbuild.bsRule() * Dlbuild.bsSideStride()), -1 - ref);
                 }
                 if ((kind != Display.itTable()) && (kind != Display.itTableCell())) {

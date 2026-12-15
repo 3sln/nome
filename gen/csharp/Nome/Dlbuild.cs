@@ -2512,20 +2512,75 @@ internal static class Dlbuild {
         }
         return 0;
     }
+    public static int DbPagesSeal(Port.Cells recs, int from, int stride, int n) {
+        // `n`, or `-1 - n` when a page cell of the `n` records from `from`
+        // falls below the one before it.
+        int i = 1;
+        while (i < n) {
+            if (Port.CellsAt(recs, from + (i * stride)) < Port.CellsAt(recs, from + ((i - 1) * stride))) {
+                return -1 - n;
+            }
+            i += 1;
+        }
+        return n;
+    }
+    public static int DbPagesCount(int seal) {
+        // How many records a sealed count names.
+        if (seal < 0) {
+            return -1 - seal;
+        }
+        return seal;
+    }
+    public static int DbPagesFirst(Port.Cells recs, int from, int stride, int seal, int page) {
+        // Where a page's walk of the records starts: the first whose page
+        // is not below `page` in a list in page order, else the first.
+        if (seal < 0) {
+            return 0;
+        }
+        int lo = 0;
+        int hi = seal;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (Port.CellsAt(recs, from + (mid * stride)) < page) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    }
+    public static int DbPagesPast(Port.Cells recs, int at, int seal, int page) {
+        // 1 when the record at `at` of a list in page order is past `page`,
+        // so no later record is on it.
+        if (seal < 0) {
+            return 0;
+        }
+        if (Port.CellsAt(recs, at) > page) {
+            return 1;
+        }
+        return 0;
+    }
     internal static int DbTableBackground(Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells lattice, int box, int page, int phase, int x, int y, int w, int h, int aw, int ah, Port.Cells path, Port.Cells quad, Port.Cells tape) {
         int @ref = -1 - BgClipOf(colours, box);
         int i = 0;
         int wrote = 0;
         Port.Cells imageCommands = Port.NewCells();
         int imageCount = 0;
+        int seal = Port.CellsAt(colours, @ref);
+        int nrec = DbPagesCount(seal);
         if (phase == Paint.PaBgImage()) {
             imageCount = DbLattice(lattice, colours, borders, radii, box, x, y, w, h, aw, ah, path, quad, imageCommands);
             if (imageCount == 0) {
                 return 0;
             }
         }
-        while (i < Port.CellsAt(colours, @ref)) {
+        // D1722: from the page's first record (`db-pages-first`).
+        i = DbPagesFirst(colours, @ref + 1, 5, seal, page);
+        while (i < nrec) {
             int at = (@ref + 1) + (i * 5);
+            if (DbPagesPast(colours, at, seal, page) == 1) {
+                i = nrec;
+            }
             if (Port.CellsAt(colours, at) == page) {
                 int cx = Port.CellsAt(colours, at + 1);
                 int cy = Port.CellsAt(colours, at + 2);
@@ -2577,10 +2632,16 @@ internal static class Dlbuild {
             return 0;
         }
         int start = (0 - @ref) - 1;
-        int i = 0;
+        int seal = Port.CellsAt(borders, start);
+        int nrec = DbPagesCount(seal);
+        int i = DbPagesFirst(borders, start + 1, 9, seal, page);
         Port.Cells edge = Port.NewCells();
-        while (i < Port.CellsAt(borders, start)) {
+        // D1722: from the page's first segment (`db-pages-first`).
+        while (i < nrec) {
             int at = (start + 1) + (i * 9);
+            if (DbPagesPast(borders, at, seal, page) == 1) {
+                i = nrec;
+            }
             if (Port.CellsAt(borders, at) == page) {
                 int x = Port.CellsAt(borders, at + 1);
                 int y = Port.CellsAt(borders, at + 2);

@@ -2687,20 +2687,82 @@ func dbCssOutline(radii *port.Cells, box int32, x int32, y int32, w int32, h int
 	return 0
 }
 
+func DbPagesSeal(recs *port.Cells, from int32, stride int32, n int32) int32 {
+	recsV := recs.V
+	// `n`, or `-1 - n` when a page cell of the `n` records from `from`
+	// falls below the one before it.
+	var i int32 = 1
+	for i < n {
+		if recsV[from+(i*stride)] < recsV[from+((i-1)*stride)] {
+			return -1 - n
+		}
+		i += 1
+	}
+	return n
+}
+
+func DbPagesCount(seal int32) int32 {
+	// How many records a sealed count names.
+	if seal < 0 {
+		return -1 - seal
+	}
+	return seal
+}
+
+func DbPagesFirst(recs *port.Cells, from int32, stride int32, seal int32, page int32) int32 {
+	recsV := recs.V
+	// Where a page's walk of the records starts: the first whose page
+	// is not below `page` in a list in page order, else the first.
+	if seal < 0 {
+		return 0
+	}
+	var lo int32 = 0
+	var hi int32 = seal
+	for lo < hi {
+		var mid int32 = (lo + hi) / 2
+		if recsV[from+(mid*stride)] < page {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo
+}
+
+func DbPagesPast(recs *port.Cells, at int32, seal int32, page int32) int32 {
+	recsV := recs.V
+	// 1 when the record at `at` of a list in page order is past `page`,
+	// so no later record is on it.
+	if seal < 0 {
+		return 0
+	}
+	if recsV[at] > page {
+		return 1
+	}
+	return 0
+}
+
 func dbTableBackground(colours *port.Cells, borders *port.Cells, radii *port.Cells, lattice *port.Cells, box int32, page int32, phase int32, x int32, y int32, w int32, h int32, aw int32, ah int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	var ref int32 = -1 - BgClipOf(colours, box)
 	var i int32 = 0
 	var wrote int32 = 0
 	var imageCommands *port.Cells = port.NewCells()
 	var imageCount int32 = 0
+	var seal int32 = port.CellsAt(colours, ref)
+	var nrec int32 = DbPagesCount(seal)
 	if phase == paint.PaBgImage() {
 		imageCount = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, aw, ah, path, quad, imageCommands)
 		if imageCount == 0 {
 			return 0
 		}
 	}
-	for i < port.CellsAt(colours, ref) {
+	// D1722: from the page's first record (`db-pages-first`).
+	i = DbPagesFirst(colours, ref+1, 5, seal, page)
+	for i < nrec {
 		var at int32 = (ref + 1) + (i * 5)
+		if DbPagesPast(colours, at, seal, page) == 1 {
+			i = nrec
+		}
 		if port.CellsAt(colours, at) == page {
 			var cx int32 = port.CellsAt(colours, at+1)
 			var cy int32 = port.CellsAt(colours, at+2)
@@ -2755,10 +2817,16 @@ func dbTableBorders(borders *port.Cells, box int32, page int32, path *port.Cells
 		return 0
 	}
 	var start int32 = (0 - ref) - 1
-	var i int32 = 0
+	var seal int32 = bordersV[start]
+	var nrec int32 = DbPagesCount(seal)
+	var i int32 = DbPagesFirst(borders, start+1, 9, seal, page)
 	var edge *port.Cells = port.NewCells()
-	for i < bordersV[start] {
+	// D1722: from the page's first segment (`db-pages-first`).
+	for i < nrec {
 		var at int32 = (start + 1) + (i * 9)
+		if DbPagesPast(borders, at, seal, page) == 1 {
+			i = nrec
+		}
 		if bordersV[at] == page {
 			var x int32 = bordersV[at+1]
 			var y int32 = bordersV[at+2]

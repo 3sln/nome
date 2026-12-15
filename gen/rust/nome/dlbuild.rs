@@ -2539,20 +2539,75 @@ pub(crate) fn db_css_outline(radii: &mut crate::port::Cells, r#box: i32, x: i32,
     }
     return 0;
 }
+pub fn db_pages_seal(recs: &mut crate::port::Cells, from: i32, stride: i32, n: i32) -> i32 {
+    // `n`, or `-1 - n` when a page cell of the `n` records from `from`
+    // falls below the one before it.
+    let mut i: i32 = 1;
+    while i < n {
+        if crate::port::cells_at(recs, from + (i * stride)) < crate::port::cells_at(recs, from + ((i - 1) * stride)) {
+            return -1 - n;
+        }
+        i += 1;
+    }
+    return n;
+}
+pub fn db_pages_count(seal: i32) -> i32 {
+    // How many records a sealed count names.
+    if seal < 0 {
+        return -1 - seal;
+    }
+    return seal;
+}
+pub fn db_pages_first(recs: &mut crate::port::Cells, from: i32, stride: i32, seal: i32, page: i32) -> i32 {
+    // Where a page's walk of the records starts: the first whose page
+    // is not below `page` in a list in page order, else the first.
+    if seal < 0 {
+        return 0;
+    }
+    let mut lo: i32 = 0;
+    let mut hi: i32 = seal;
+    while lo < hi {
+        let mid: i32 = (lo + hi) / 2;
+        if crate::port::cells_at(recs, from + (mid * stride)) < page {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+pub fn db_pages_past(recs: &mut crate::port::Cells, at: i32, seal: i32, page: i32) -> i32 {
+    // 1 when the record at `at` of a list in page order is past `page`,
+    // so no later record is on it.
+    if seal < 0 {
+        return 0;
+    }
+    if crate::port::cells_at(recs, at) > page {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn db_table_background(colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, lattice: &mut crate::port::Cells, r#box: i32, page: i32, phase: i32, x: i32, y: i32, w: i32, h: i32, aw: i32, ah: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let r#ref: i32 = -1 - bg_clip_of(colours, r#box);
     let mut i: i32 = 0;
     let mut wrote: i32 = 0;
     let image_commands: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut image_count: i32 = 0;
+    let seal: i32 = crate::port::cells_at(colours, r#ref);
+    let nrec: i32 = db_pages_count(seal);
     if phase == pa_bg_image() {
         image_count = db_lattice(lattice, colours, borders, radii, r#box, x, y, w, h, aw, ah, path, quad, image_commands);
         if image_count == 0 {
             return 0;
         }
     }
-    while i < crate::port::cells_at(colours, r#ref) {
+    // D1722: from the page's first record (`db-pages-first`).
+    i = db_pages_first(colours, r#ref + 1, 5, seal, page);
+    while i < nrec {
         let at: i32 = (r#ref + 1) + (i * 5);
+        if db_pages_past(colours, at, seal, page) == 1 {
+            i = nrec;
+        }
         if crate::port::cells_at(colours, at) == page {
             let cx: i32 = crate::port::cells_at(colours, at + 1);
             let cy: i32 = crate::port::cells_at(colours, at + 2);
@@ -2604,10 +2659,16 @@ pub(crate) fn db_table_borders(borders: &mut crate::port::Cells, r#box: i32, pag
         return 0;
     }
     let start: i32 = (0 - r#ref) - 1;
-    let mut i: i32 = 0;
+    let seal: i32 = crate::port::cells_at(borders, start);
+    let nrec: i32 = db_pages_count(seal);
+    let mut i: i32 = db_pages_first(borders, start + 1, 9, seal, page);
     let edge: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    while i < crate::port::cells_at(borders, start) {
+    // D1722: from the page's first segment (`db-pages-first`).
+    while i < nrec {
         let at: i32 = (start + 1) + (i * 9);
+        if db_pages_past(borders, at, seal, page) == 1 {
+            i = nrec;
+        }
         if crate::port::cells_at(borders, at) == page {
             let x: i32 = crate::port::cells_at(borders, at + 1);
             let y: i32 = crate::port::cells_at(borders, at + 2);

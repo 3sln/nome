@@ -289,7 +289,9 @@ internal static class Tablepaint {
             }
             member += 1;
         }
-        Port.CellsSet(colours, @ref, count);
+        // D1722: sealed in page order, for each page's walk.
+        int seal = Dlbuild.DbPagesSeal(colours, @ref + 1, 5, count);
+        Port.CellsSet(colours, @ref, seal);
         Port.CellsSet(colours, (donor * Dlbuild.BgStride()) + 3, -1 - @ref);
         return 0;
     }
@@ -1192,6 +1194,10 @@ internal static class Tablepaint {
                         Port.CellsPush(borders, Port.CellsAt(segments, j));
                         j += 1;
                     }
+                    // D1722: sealed in page order, for each page's walk.
+                    // Rust E0499: the seal read before the write.
+                    int seal = Dlbuild.DbPagesSeal(borders, @ref + 1, 9, count);
+                    Port.CellsSet(borders, @ref, seal);
                     Port.CellsSet(borders, (b * Dlbuild.BsStride()) + (Dlbuild.BsRule() * Dlbuild.BsSideStride()), -1 - @ref);
                 }
                 if ((kind != Display.ItTable()) && (kind != Display.ItTableCell())) {

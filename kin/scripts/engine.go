@@ -62,6 +62,8 @@ import (
 	"nome/paintfill"
 	"nome/port"
 	"nome/fragment"
+	"nome/csstokens"
+	"nome/running"
 	"nome/resolveplan"
 	"nome/segreg"
 	"nome/segthai"
@@ -340,7 +342,13 @@ func main() {
 		// a little worse than linear: 4.2x at 4x, 9.7x at 8x), `tp-page-begin`
 		// re-run every page (D1612's mutant) 156x; at 8x they were 1.75x
 		// from their mean.
-		scaleRow("D1611 D1612 table work scales linearly: collapsed paint inputs of one long table (ST16)", single, 250, 16, tableMedium, 3, 65)
+		// D1722: and each page's draw read the table's clip records and edge
+		// segments of every page (`db-table-background`, `db-table-borders`),
+		// now from its own page's first (`db-pages-first`): 250 -> 16,000
+		// rows, 64x the input -- fixed 52.7x, the records read from the first
+		// (D1722's mutant) 302.7x, `tp-page-begin` every page 3,912x;
+		// the bound their geometric mean with the fixed code, 2.4x from each.
+		scaleRow("D1611 D1612 table work scales linearly: collapsed paint inputs of one long table (ST16)", single, 250, 64, tableMedium, 3, 126)
 	}
 
 	// D1656, D1657, D1658 (B21 ST28, ST30, ST31): THE SCALE HUNT'S GRID,
@@ -355,7 +363,7 @@ func main() {
 	// bound the geometric mean of the fixed code's ratio and its mutant's
 	// (Go, this machine; the D1700 row). Before, the whole render at n and
 	// 4n against 6x: the fixed code 3.9-4.3x, the mutants 6.7-8.9x.
-	if filter == "" || strings.Contains("D1656 D1657 D1658 D1671 scale hunt: grids, cut tables and inline SVG scale linearly", filter) {
+	if filter == "" || strings.Contains("D1656 D1657 D1658 D1671 D1722 scale hunt: grids, cut tables and inline SVG scale linearly", filter) {
 		huntMedium := nomeapi.Medium{Inline: 200 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64,
 			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
 		// One dense grid of six columns, every seventh item two wide.
@@ -377,7 +385,21 @@ func main() {
 		// geometric mean, 1.84x from each. The quadratic share grows with the
 		// size: at 4,000 -> 16,000 the two were 4.5x and 7.1x. (The fixed
 		// projection of a long grid is itself worse than linear: 10.4x at 8x.)
-		scaleRow("D1656 grid placement and layout scale linearly: projection CPU (ST28)", grid, 2000, 32, huntMedium, 2, 99)
+		// D1722: the items' offsets off a prefix of the rows (`bl-grid-prefix`):
+		// fixed now 31.0x (54x before), the dense mutant 147.9x, the bound their mean, 2.2x from each
+		// (D1722's own mutant, 52.2x, is the next row's).
+		scaleRow("D1656 grid placement and layout scale linearly: projection CPU (ST28)", grid, 2000, 32, huntMedium, 2, 68)
+		// D1722 (ST28): AN ITEM'S OFFSET IS ITS ROW'S PREFIX. `bl-grid-run` and
+		// `bl-grid-items-reach` summed every row above each item: the page's
+		// items x the grid's rows. One page of n zero-height items, a column
+		// (n rows on one page, so the walk is n^2/2 and the rest linear): the
+		// projection, 2,000 -> 32,000 items -- fixed 15.3x, both walks back
+		// (D1722's mutant) 86.9x (`bl-grid-run`'s alone 73.2x), the bound their mean, 2.4x
+		// from each.
+		flatGrid := func(n int) string {
+			return `<style>body{margin:0}.g{display:grid}.g>div{height:0}</style><div class=g>` + strings.Repeat("<div></div>", n) + "</div>"
+		}
+		scaleRow("D1722 grid items placed off a prefix of the rows: projection CPU (ST28)", flatGrid, 2000, 16, huntMedium, 2, 36)
 		// Its allocation (one run: a function of the input): 4,000 -> 32,000
 		// items, fixed 8.6x, the occupancy array as wide as every span end to
 		// end (D1656's stride mutant) 37.7x. That mutant's CPU is 15.7x
@@ -475,52 +497,78 @@ func main() {
 	// process CPU, min of three, as D1611's row. Six is the line between the
 	// quadratic and the linear forms (measured in the D1618 row).
 	if filter == "" || strings.Contains("D1618 margin work scales linearly; D1629 flat body", filter) {
-		// n chapters, a page each, ten to a <div>: a running head, a chapter
-		// string and four more named strings, six margin boxes asking.
-		book := func(n int) string {
-			var b strings.Builder
-			b.WriteString(`<style>@page{size:300px 200px;margin:30px;@top-left{content:string(s1)}` +
-				`@top-center{content:string(ch)}@top-right{content:element(hd)}@bottom-left{content:string(s2)}` +
-				`@bottom-center{content:string(s3)}@bottom-right{content:string(s4)}}` +
-				`body{margin:0;font:8px/10px sans-serif}h2{string-set:ch content();break-before:page;font-size:9px;margin:0}` +
-				`.r{position:running(hd)}i.a{string-set:s1 content()}i.b{string-set:s2 content()}` +
-				`i.c{string-set:s3 content()}i.d{string-set:s4 content()}</style>`)
-			for g := 0; g < n; g += 10 {
-				b.WriteString("<div>")
-				for i := g; i < n && i < g+10; i++ {
-					fmt.Fprintf(&b, "<section><h2>Chapter %d</h2><div class=r>Head %d</div><p><i class=a>a%d</i> "+
-						"<i class=b>b%d</i> <i class=c>c%d</i> <i class=d>d%d</i> text</p></section>", i, i, i, i, i, i)
-				}
-				b.WriteString("</div>")
-			}
-			return b.String()
-		}
-		cost := func(n int) (float64, int) {
-			best, pages := math.Inf(1), 0
-			src := book(n)
-			for i := 0; i < 3; i++ {
-				t0 := cpuNow()
-				e := mustNome(nomeapi.New(nomeapi.NewConfig()))
-				d := mustNome(e.Expand(src))
-				mustNome(d.Resolve(e))
-				p := mustNome(e.Project(d, nomeapi.Medium{Inline: 240 * 64, FirstRoom: 140 * 64, NextRoom: 140 * 64}))
-				mustNome(e.Emit(p, d))
-				pages = int(p.Pages())
-				if c := cpuNow() - t0; c < best {
-					best = c
+		// D1721 (RQ10): THE MARGIN PASS'S WORK, COUNTED. A book's whole render
+		// at 400 and 1,600 chapters (4.06-4.08x against 6x, NEAR; its two
+		// mutants 6.6x and 7.2x) could not separate them, so the row holds what
+		// the two terms READ (`mg-tally`): the boxes an assignment's page search
+		// reads (`mg-assigned-of`, the pass's own dispatch, the index's cells
+		// counted once) and the assignment rows or name groups each margin
+		// box's lookup compares (`mg-string-of-in` through `mg-name-groups`
+		// and the page cursor), plus a unit a page. n pages of four boxes
+		// (elements 10p to 10p + 3), element 10p assigning five named strings
+		// on its page, and five `string()` margin boxes a page: the same
+		// questions the pass asks, at n and 8n.
+		marginWork := func(n int) (float64, string) {
+			boxes, state := port.NewCells(), port.NewCells()
+			for pg := 0; pg < n; pg++ {
+				for j := 0; j < 4; j++ {
+					for _, v := range []int32{int32(10*pg + j), 0, 0, 0, 0, 0, -1, 0, 0} {
+						port.CellsPush(boxes, v)
+					}
+					port.CellsPush(state, int32(pg))
 				}
 			}
-			return best, pages
+			tally := port.NewCells()
+			port.CellsPush(tally, 0)
+			nodes, ax, pl := port.NewCells(), port.NewCells(), port.NewCells()
+			str, snames, svals := port.NewCells(), port.NewCells(), port.NewCells()
+			for g := 0; g < 5; g++ {
+				port.CellsPush(snames, 's')
+				port.CellsPush(snames, int32('0'+g))
+			}
+			for pg := 0; pg < n; pg++ {
+				for g := 0; g < 5; g++ {
+					el := int32(10 * pg)
+					margin.MgAssignedOf(boxes, nodes, state, int32(n), el, int32(5*n), ax, pl, tally)
+					for _, v := range []int32{el, port.CellsAt(pl, 0), port.CellsAt(pl, 1), int32(2 * g), 2, int32(port.CellsLen(svals)), 1} {
+						port.CellsPush(str, v)
+					}
+					port.CellsPush(svals, int32('a'+g))
+				}
+			}
+			sx, sc, out := port.NewCells(), port.NewCells(), port.NewCells()
+			running.RnCursorBegin(sc, margin.MgNameGroups(str, margin.MgStrStride(), snames, 1, sx))
+			srcs, toks := [][]byte{}, []*port.Cells{}
+			for g := 0; g < 5; g++ {
+				src := []byte(fmt.Sprintf("string(s%d)", g))
+				tk := port.NewCells()
+				csstokens.CssTokenize(tk, src)
+				srcs, toks = append(srcs, src), append(toks, tk)
+			}
+			seen := ""
+			for pg := 0; pg < n; pg++ {
+				for g := 0; g < 5; g++ {
+					port.CellsDrop(out, 0)
+					margin.MgStringOfIn(srcs[g], toks[g], 0, int32(pg), str, snames, svals, sx, sc, out, tally)
+					if pg == n-1 && port.CellsLen(out) == 1 {
+						seen += string(rune(port.CellsAt(out, 0)))
+					}
+				}
+			}
+			return float64(port.CellsAt(tally, 0)) + float64(n), seen
 		}
-		small, sp := cost(400)
-		large, lp := cost(1600)
-		check("D1618 margin work scales linearly: a page a chapter", fmt.Sprint(sp, lp), "400 1600")
-		near("D1618 margin work scales linearly: 1,600 chapters cost under 6x 400", small, large, 6)
-		verdict := "linear"
-		if large >= 6*small {
-			verdict = fmt.Sprintf("%.1fx the CPU for 4x the pages (%.3f s, %.3f s)", large/small, small, large)
+		mwSmall, mwSmallSeen := marginWork(400)
+		mwLarge, mwLargeSeen := marginWork(3200)
+		check("D1618 margin work scales linearly: each page's five strings", mwSmallSeen+" / "+mwLargeSeen, "abcde / abcde")
+		if verbose == "-v" {
+			fmt.Printf("    %.2fx the margin work for 8x the pages (%.0f, %.0f)\n", mwLarge/mwSmall, mwSmall, mwLarge)
 		}
-		check("D1618 margin work scales linearly: 1,600 chapters cost under 6x 400", verdict, "linear")
+		near("D1618 margin work scales linearly: boxes and assignments read", mwSmall, mwLarge, 22)
+		mwVerdict := "linear"
+		if !(mwLarge < 22*mwSmall) {
+			mwVerdict = fmt.Sprintf("%.1fx the margin work for 8x the pages (%.0f, %.0f)", mwLarge/mwSmall, mwSmall, mwLarge)
+		}
+		check("D1618 margin work scales linearly: boxes and assignments read", mwVerdict, "linear")
 		// AND A BLOCK'S FIRST, NEXT AND LAST IN-FLOW CHILD STOP AT THE ANSWER
 		// (`aj-first-in-flow`, `aj-next-in-flow`, `aj-last-in-flow`): each
 		// walked every child, and the block walk asks for the body's on every
@@ -630,40 +678,56 @@ func main() {
 		// blocks, at 300 and 2,400 chapters (8x), projected, must cost under
 		// 11x: the walks measured 16.1x (Rust CLI, whole render), without them
 		// 8.2x.
-		flat := func(n int) string {
-			var b strings.Builder
-			b.WriteString(`<style>@page{size:300px 200px;margin:30px}body{margin:0;font:8px/10px sans-serif}` +
-				`h2{break-before:page;font-size:9px;margin:0}</style>`)
-			for i := 0; i < n; i++ {
-				fmt.Fprintf(&b, "<h2>Chapter %d</h2>%s", i, strings.Repeat("<div></div>", 100))
+		// D1721 (RQ10): COUNTED, NOT TIMED. The walk is ~22 ns a child against
+		// ~20 us of layout a child, so a projection's CPU could not separate it
+		// from linear at a gate's sizes (8.2x against 11x, NEAR). The row runs
+		// the page loop's own steps for a flat body -- n chapters of a heading
+		// and 100 blocks, all children of one root, a page a chapter: each page
+		// the root's row resumes at chapter p's heading after chapter p - 1's
+		// rows, `rd-tokens-in` and `rd-pend-summary` as the page loop calls
+		// them -- and counts the children `bl-layout-body`'s pending walk reads
+		// there (`bl-pend-reads`, through the walk's own `bl-pend-walks` and
+		// `bl-pend-hits`), plus a unit a page.
+		flatWork := func(n int) float64 {
+			nk := n * 101
+			boxes, kids := port.NewCells(), port.NewCells()
+			for _, v := range []int32{-1, 0, 0, 0, 0, int32(nk), -1, 0, 0} {
+				port.CellsPush(boxes, v)
 			}
-			return b.String()
-		}
-		flatCost := func(n int) (float64, int) {
-			best, pages := math.Inf(1), 0
-			src := flat(n)
-			for i := 0; i < 3; i++ {
-				t0 := cpuNow()
-				e := mustNome(nomeapi.New(nomeapi.NewConfig()))
-				d := mustNome(e.Expand(src))
-				mustNome(d.Resolve(e))
-				p := mustNome(e.Project(d, nomeapi.Medium{Inline: 240 * 64, FirstRoom: 140 * 64, NextRoom: 140 * 64}))
-				pages = int(p.Pages())
-				if c := cpuNow() - t0; c < best {
-					best = c
+			for i := 1; i <= nk; i++ {
+				for _, v := range []int32{-1, 0, 0, 0, 0, 0, -1, 0, 0} {
+					port.CellsPush(boxes, v)
 				}
+				port.CellsPush(kids, int32(i))
 			}
-			return best, pages
+			nb := int32(nk + 1)
+			tokens, frags, tlog := port.NewCells(), port.NewCells(), port.NewCells()
+			round.RdTokenRoom(tokens, nb, 52800, 0)
+			prev, work := int32(0), 0.0
+			for pg := 1; pg < n; pg++ {
+				mark := fragment.FrCount(frags)
+				k := int32(pg * 101)
+				fragment.FrPush(frags, 0, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), k)
+				for c := k - 101; c < k; c++ {
+					fragment.FrPush(frags, c+1, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+				}
+				round.RdTokensIn(frags, tokens, prev, mark, nb, tlog, 0)
+				round.RdPendSummary(frags, tokens, boxes, kids, mark, 0, tlog, 0)
+				work += 1 + float64(blocklayout.BlPendReads(tokens, boxes, kids, 0, k, int32(nk)))
+				prev = mark
+			}
+			return work
 		}
-		fsmall, fsp := flatCost(300)
-		flarge, flp := flatCost(2400)
-		check("D1629 flat body: children not walked on every page: a page a chapter", fmt.Sprint(fsp, flp), "300 2400")
-		near("D1629 flat body: children not walked on every page: 2,400 chapters cost under 11x 300", fsmall, flarge, 11)
+		fsmall, flarge := flatWork(300), flatWork(2400)
+		if verbose == "-v" {
+			fmt.Printf("    %.2fx the pages and children walked for 8x the chapters (%.0f, %.0f)\n", flarge/fsmall, fsmall, flarge)
+		}
+		near("D1629 flat body: children not walked on every page: pages and children walked", fsmall, flarge, 22)
 		fverdict := "linear"
-		if flarge >= 11*fsmall {
-			fverdict = fmt.Sprintf("%.1fx the CPU for 8x the pages (%.3f s, %.3f s)", flarge/fsmall, fsmall, flarge)
+		if !(flarge < 22*fsmall) {
+			fverdict = fmt.Sprintf("%.1fx the pages and children walked for 8x the chapters (%.0f, %.0f)", flarge/fsmall, fsmall, flarge)
 		}
-		check("D1629 flat body: children not walked on every page: 2,400 chapters cost under 11x 300", fverdict, "linear")
+		check("D1629 flat body: children not walked on every page: pages and children walked", fverdict, "linear")
 		// AND THE DEEPEST SPANNING BOX (`rd-deepest`) is found by its token: a
 		// root resuming at its first of n children, which spans, asked 200,000
 		// times, must cost about the same at 64 children as at 4,096 (the walk

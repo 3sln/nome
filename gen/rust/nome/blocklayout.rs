@@ -2202,6 +2202,32 @@ pub fn bl_pend_hits(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Ce
     }
     return crate::port::cells_len(out);
 }
+pub fn bl_pend_walks(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, k: i32) -> i32 {
+    // 1 when a box resumed at child `k` walks the children before it.
+    if k <= 0 {
+        return 0;
+    }
+    if bl_pend_clear(tokens, boxes) == 1 {
+        return 0;
+    }
+    return 1;
+}
+pub fn bl_pend_reads(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, k: i32, n: i32) -> i32 {
+    // How many of `box`'s `n` children before `k` the walk reads.
+    if bl_pend_walks(tokens, boxes, k) == 0 {
+        return 0;
+    }
+    let mut pend: i32 = k;
+    let hits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if pend > n {
+        pend = n;
+    }
+    let listed: i32 = bl_pend_hits(tokens, boxes, kids, r#box, pend, hits);
+    if listed < 0 {
+        return pend;
+    }
+    return listed;
+}
 pub fn bl_resume(tokens: &mut crate::port::Cells, r#box: i32) -> i32 {
     // Which child to start at: the box's token, or the first child for a
     // fragment that is the box's first. `fr-complete` -- -1 -- is what a
@@ -10391,13 +10417,33 @@ pub(crate) fn bl_grid_kept(boxes: &mut crate::port::Cells, facts: &mut crate::po
     }
     return 1;
 }
+pub(crate) fn bl_grid_prefix(model: &mut crate::port::Cells, cands: &mut crate::port::Cells, gtab: i32, gexp: i32, nrows: i32, rgap: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, 0);
+    let mut j: i32 = 0;
+    let mut y: i32 = 0;
+    while j < nrows {
+        if bl_grid_row_collapsed(model, gtab, gexp, j) == 0 {
+            y += rgap;
+        }
+        y += crate::port::cells_at(cands, j);
+        crate::port::cells_push(out, y);
+        j += 1;
+    }
+    return nrows;
+}
 pub(crate) fn bl_grid_items_reach(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, cands: &mut crate::port::Cells, gtab: i32, gexp: i32, r#box: i32, kmark: i32, count: i32, nrows: i32, rgap: i32) -> i32 {
     // D1527: how far the `count` item rows on `kidbuf` from `kmark`
     // reach below the first row's top, each at its area's top (and
     // `align-self` shift) as `bl-grid-run` places it, an item that does
     // not clip (`bl-flows-ctx`) as far as its content does.
+    // D1722: each item's offset off the rows' prefix (`bl-grid-prefix`).
     let mut reach: i32 = 0;
     let mut i: i32 = 0;
+    let ypre: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if count > 0 {
+        bl_grid_prefix(model, cands, gtab, gexp, nrows, rgap, ypre);
+    }
     while i < count {
         let f: i32 = crate::port::cells_at(kidbuf, kmark + (i * 3));
         let kb: i32 = fr_at(frags, f, ff_box());
@@ -10409,6 +10455,15 @@ pub(crate) fn bl_grid_items_reach(frags: &mut crate::port::Cells, links: &mut cr
         let mut area: i32 = rgap * (rows - 1);
         let mut r: i32 = fr_at(frags, f, ff_block_size());
         let mut j: i32 = 0;
+        if row > 0 {
+            if row <= nrows {
+                y = crate::port::cells_at(ypre, row);
+                j = row;
+            } else {
+                y = crate::port::cells_at(ypre, nrows);
+                j = nrows;
+            }
+        }
         while j < row {
             if bl_grid_row_collapsed(model, gtab, gexp, j) == 0 {
                 y += rgap;
@@ -11688,7 +11743,16 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
     // THE ITEMS, each to its area's corner, stretched where it may be;
     // their first block sizes go above them for `bl-grid-relay`.
     bl_flex_naturals(kidbuf, frags, ibase, linked);
+    // D1722 (B21 ST28): AN ITEM'S OFFSET IS ITS ROW'S PREFIX, summed
+    // once a page (`ypre`: the gaps and sizes of the rows above each
+    // row, in the order the walk added them): each item walked every
+    // row above its own, the page's items x the grid's rows, 20x the
+    // CPU for 8x a long grid's items.
     let mut q: i32 = 0;
+    let ypre: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if linked > 0 {
+        bl_grid_prefix(model, cands, gtab, gexp, nrows, rgap, ypre);
+    }
     while q < linked {
         let fq: i32 = crate::port::cells_at(kidbuf, ibase + (q * 3));
         let kq: i32 = fr_at(frags, fq, ff_box());
@@ -11706,6 +11770,15 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
             if (row + rows) > stop {
                 rows = stop - row;
                 area = rgap * (rows - 1);
+            }
+        }
+        if row > 0 {
+            if row <= nrows {
+                y = crate::port::cells_at(ypre, row);
+                j = row;
+            } else {
+                y = crate::port::cells_at(ypre, nrows);
+                j = nrows;
             }
         }
         while j < row {
@@ -16583,7 +16656,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     }
     st_append(struts, ostart, own_start);
     st_append(struts, oend, own_end);
-    if (k > 0) && (bl_pend_clear(tokens, boxes) == 0) {
+    if bl_pend_walks(tokens, boxes, k) == 1 {
         if bl_line_count(lines, r#box) == 0 {
             if pageroom != lu_none() {
                 let pavail: i32 = bl_walk_avail(model, tokens, boxes, r#box, isize);

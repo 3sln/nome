@@ -2180,6 +2180,32 @@ final class Blocklayout {
         }
         return Port.cellsLen(out);
     }
+    public static int blPendWalks(Port.Cells tokens, Port.Cells boxes, int k) {
+        // 1 when a box resumed at child `k` walks the children before it.
+        if (k <= 0) {
+            return 0;
+        }
+        if (blPendClear(tokens, boxes) == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blPendReads(Port.Cells tokens, Port.Cells boxes, Port.Cells kids, int box, int k, int n) {
+        // How many of `box`'s `n` children before `k` the walk reads.
+        if (blPendWalks(tokens, boxes, k) == 0) {
+            return 0;
+        }
+        int pend = k;
+        Port.Cells hits = Port.newCells();
+        if (pend > n) {
+            pend = n;
+        }
+        int listed = blPendHits(tokens, boxes, kids, box, pend, hits);
+        if (listed < 0) {
+            return pend;
+        }
+        return listed;
+    }
     public static int blResume(Port.Cells tokens, int box) {
         // Which child to start at: the box's token, or the first child for a
         // fragment that is the box's first. `fr-complete` -- -1 -- is what a
@@ -10369,13 +10395,33 @@ final class Blocklayout {
         }
         return 1;
     }
+    public static int blGridPrefix(Port.Cells model, Port.Cells cands, int gtab, int gexp, int nrows, int rgap, Port.Cells out) {
+        Port.cellsDrop(out, 0);
+        Port.cellsPush(out, 0);
+        int j = 0;
+        int y = 0;
+        while (j < nrows) {
+            if (blGridRowCollapsed(model, gtab, gexp, j) == 0) {
+                y += rgap;
+            }
+            y += Port.cellsAt(cands, j);
+            Port.cellsPush(out, y);
+            j += 1;
+        }
+        return nrows;
+    }
     public static int blGridItemsReach(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells kidbuf, Port.Cells cands, int gtab, int gexp, int box, int kmark, int count, int nrows, int rgap) {
         // D1527: how far the `count` item rows on `kidbuf` from `kmark`
         // reach below the first row's top, each at its area's top (and
         // `align-self` shift) as `bl-grid-run` places it, an item that does
         // not clip (`bl-flows-ctx`) as far as its content does.
+        // D1722: each item's offset off the rows' prefix (`bl-grid-prefix`).
         int reach = 0;
         int i = 0;
+        Port.Cells ypre = Port.newCells();
+        if (count > 0) {
+            blGridPrefix(model, cands, gtab, gexp, nrows, rgap, ypre);
+        }
         while (i < count) {
             int f = Port.cellsAt(kidbuf, kmark + (i * 3));
             int kb = Fragment.frAt(frags, f, Fragment.ffBox());
@@ -10387,6 +10433,15 @@ final class Blocklayout {
             int area = rgap * (rows - 1);
             int r = Fragment.frAt(frags, f, Fragment.ffBlockSize());
             int j = 0;
+            if (row > 0) {
+                if (row <= nrows) {
+                    y = Port.cellsAt(ypre, row);
+                    j = row;
+                } else {
+                    y = Port.cellsAt(ypre, nrows);
+                    j = nrows;
+                }
+            }
             while (j < row) {
                 if (blGridRowCollapsed(model, gtab, gexp, j) == 0) {
                     y += rgap;
@@ -11666,7 +11721,16 @@ final class Blocklayout {
         // THE ITEMS, each to its area's corner, stretched where it may be;
         // their first block sizes go above them for `bl-grid-relay`.
         blFlexNaturals(kidbuf, frags, ibase, linked);
+        // D1722 (B21 ST28): AN ITEM'S OFFSET IS ITS ROW'S PREFIX, summed
+        // once a page (`ypre`: the gaps and sizes of the rows above each
+        // row, in the order the walk added them): each item walked every
+        // row above its own, the page's items x the grid's rows, 20x the
+        // CPU for 8x a long grid's items.
         int q = 0;
+        Port.Cells ypre = Port.newCells();
+        if (linked > 0) {
+            blGridPrefix(model, cands, gtab, gexp, nrows, rgap, ypre);
+        }
         while (q < linked) {
             int fq = Port.cellsAt(kidbuf, ibase + (q * 3));
             int kq = Fragment.frAt(frags, fq, Fragment.ffBox());
@@ -11684,6 +11748,15 @@ final class Blocklayout {
                 if ((row + rows) > stop) {
                     rows = stop - row;
                     area = rgap * (rows - 1);
+                }
+            }
+            if (row > 0) {
+                if (row <= nrows) {
+                    y = Port.cellsAt(ypre, row);
+                    j = row;
+                } else {
+                    y = Port.cellsAt(ypre, nrows);
+                    j = nrows;
                 }
             }
             while (j < row) {
@@ -16561,7 +16634,7 @@ final class Blocklayout {
         }
         Strut.stAppend(struts, ostart, ownStart);
         Strut.stAppend(struts, oend, ownEnd);
-        if ((k > 0) && (blPendClear(tokens, boxes) == 0)) {
+        if (blPendWalks(tokens, boxes, k) == 1) {
             if (blLineCount(lines, box) == 0) {
                 if (pageroom != Lu.luNone()) {
                     int pavail = blWalkAvail(model, tokens, boxes, box, isize);

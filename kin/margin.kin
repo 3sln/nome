@@ -655,13 +655,24 @@
       (return 0))
     (return 1)))
 
+;; D1721 (RQ10): A WORK TALLY FOR THE ENGINE GATE. The assignment and lookup
+;; functions below add what they read to cell 0 of `tally` when it has one
+;; (`bb engine`'s D1618 row counts with it; every renderer passes an empty
+;; arena, which counts nothing): boxes an assignment's page search reads,
+;; and assignment rows or name groups a margin box's lookup compares.
+(defn ^:pub ^I32 mg-tally [^:mut ^Cells tally ^I32 k]
+  (if (> (cells-len tally) 0)
+    (cells-set tally 0 (+ (cells-at tally 0) k)))
+  (return k))
+
 (defn ^I32 mg-few []
   (comment "How many candidate elements a table walks the boxes for directly")
   (comment "rather than index them (`mg-assigned-scan`, D1618).")
   (return 4))
 
 (defn ^:pub ^I32 mg-assigned-scan [^Cells boxes ^Cells nodes ^Cells state
-                                   ^I32 pages ^I32 el ^:mut ^Cells out]
+                                   ^I32 pages ^I32 el ^:mut ^Cells out
+                                   ^:mut ^Cells tally]
   (comment "Where an assignment element `el` makes stands: `out` gets the page")
   (comment "of the first box, in box order, of a node at or after it in")
   (comment "document order -- the page it is on, or would have been on with no")
@@ -685,8 +696,10 @@
                 (if (>= (cells-at state rb) 0)
                   (set page (cells-at state rb))))))
           (set b (+ b 1))))
+    (mg-tally tally b)
     (if (< page 0)
       (set page (- pages 1)))
+    (mg-tally tally nb)
     (set b 0)
     (while (< b nb)
       (do (let [^I32 e2 (bx-at boxes b (bf-el))]
@@ -778,7 +791,7 @@
 
 (defn ^:pub ^I32 mg-assigned [^Cells boxes ^Cells nodes ^Cells state
                               ^I32 pages ^I32 el ^:mut ^Cells ax
-                              ^:mut ^Cells out]
+                              ^:mut ^Cells out ^:mut ^Cells tally]
   (comment "Where an assignment element `el` makes stands: `out` gets the page")
   (comment "of the first box, in box order, of a node at or after it in")
   (comment "document order -- the page it is on, or would have been on with no")
@@ -789,7 +802,9 @@
   (comment "`ax` is `mg-assign-index`'s, built here when empty (D1618).")
   (cells-drop out 0)
   (if (== (cells-len ax) 0)
-    (mg-assign-index boxes state ax))
+    (do (mg-assign-index boxes state ax)
+        (comment "D1721: an index built here counts the cells it holds.")
+        (mg-tally tally (cells-len ax))))
   (let [^I32 ne (cells-at ax 0)
         ^I32 off (+ 2 ne)
         ^I32 np (cells-at ax (+ 1 ne))
@@ -810,13 +825,15 @@
             ^:mut ^I32 i (cells-at ax (+ off page))
             ^I32 to (cells-at ax (+ (+ off page) 1))]
         (while (< i to)
-          (do (let [^I32 e2 (bx-at boxes (cells-at ax (+ at i)) (bf-el))]
+          (do (mg-tally tally 1)
+              (let [^I32 e2 (bx-at boxes (cells-at ax (+ at i)) (bf-el))]
                 (if (< e2 el)
                   (if (== (mg-ancestor-of nodes e2 el) 0)
                     (do (set leads 0) (set i to)))))
               (set i (+ i 1))))))
     (if (< page 0)
       (let [^I32 nb (bx-count boxes) ^:mut ^I32 b 0]
+        (mg-tally tally nb)
         (while (< b nb)
           (do (let [^I32 e2 (bx-at boxes b (bf-el))]
                 (if (>= e2 0)
@@ -829,6 +846,15 @@
     (cells-push out page)
     (cells-push out leads)
     (return page)))
+
+(defn ^:pub ^I32 mg-assigned-of [^Cells boxes ^Cells nodes ^Cells state
+                                 ^I32 pages ^I32 el ^I32 n ^:mut ^Cells ax
+                                 ^:mut ^Cells out ^:mut ^Cells tally]
+  (comment "Where `el` stands, for a table of `n` candidates: the walk for a")
+  (comment "few (`mg-few`), the index for more (D1618).")
+  (if (<= n (mg-few))
+    (return (mg-assigned-scan boxes nodes state pages el out tally)))
+  (return (mg-assigned boxes nodes state pages el ax out tally)))
 
 (defn ^I32 mg-candidates [^Cells nodes ^Cells sp ^I32 sets ^:mut ^Cells out]
   (comment "The nodes an assignment table walks, in document order (D1618):")
@@ -894,7 +920,7 @@
                         (while (< q end)
                           (do (cells-push rnames (name-cp vb q end))
                               (set q (name-next vb q end))))))))
-                (if (<= n (mg-few)) (mg-assigned-scan boxes nodes state pages el pl) (mg-assigned boxes nodes state pages el ax pl))
+                (mg-assigned-of boxes nodes state pages el n ax pl (new-cells))
                 (set page (cells-at pl 0))
                 (set leads (cells-at pl 1))
                 (cells-push run el)
@@ -979,13 +1005,14 @@
     (return (cells-at gx 0))))
 
 (defn ^I32 mg-group-pick [^Blob b ^Cells toks ^I32 a ^Cells names ^Cells gx
-                          ^:mut ^Cells gc ^I32 page ^I32 which]
+                          ^:mut ^Cells gc ^I32 page ^I32 which ^:mut ^Cells tally]
   (comment "`rn-of`'s pick among the rows named by ident token `a`, through")
   (comment "`mg-name-groups`' `gx`: `rn-none` for a name no row has, -2 for a")
   (comment "group whose pages fall, which the caller filters as before.")
   (let [^I32 ng (cells-at gx 0) ^:mut ^I32 g 0]
     (while (< g ng)
-      (do (let [^I32 head (+ 1 (* g 5))]
+      (do (mg-tally tally 1)
+          (let [^I32 head (+ 1 (* g 5))]
             (if (== (mg-name-is b toks a names (cells-at gx head) (cells-at gx (+ head 1))) 1)
               (do (if (== (cells-at gx (+ head 3)) 0)
                     (return -2))
@@ -1000,7 +1027,8 @@
     (return (rn-none))))
 
 (defn ^:pub ^I32 mg-element-of-in [^Blob b ^Cells toks ^I32 t ^I32 page
-                                   ^Cells run ^Cells rnames ^Cells rx ^:mut ^Cells rc]
+                                   ^Cells run ^Cells rnames ^Cells rx ^:mut ^Cells rc
+                                   ^:mut ^Cells tally]
   (comment "`element(<name>, <keyword>?)` at function token `t`, for")
   (comment "`page`: the running element's node, or `rn-none`.")
   (let [^I32 n (cells-len toks)
@@ -1024,11 +1052,12 @@
                     (set which 3))))))))
     (comment "`rx` is `mg-name-groups` over `run`, or empty (D1618).")
     (if (> (cells-len rx) 0)
-      (let [^I32 got (mg-group-pick b toks a rnames rx rc page which)]
+      (let [^I32 got (mg-group-pick b toks a rnames rx rc page which tally)]
         (if (!= got -2)
           (return got))))
     (let [^I32 nr (quot (cells-len run) (mg-run-stride))
           ^:mut ^I32 r 0]
+      (mg-tally tally nr)
       (while (< r nr)
         (do (let [^I32 base (* r (mg-run-stride))]
               (if (== (mg-name-is b toks a rnames (cells-at run (+ base 3))
@@ -1058,7 +1087,7 @@
                                 ^Cells run ^Cells rnames]
   (comment "`element(<name>, <keyword>?)` at function token `t`, for")
   (comment "`page`: the running element's node, or `rn-none`.")
-  (return (mg-element-of-in b toks t page run rnames (new-cells) (new-cells))))
+  (return (mg-element-of-in b toks t page run rnames (new-cells) (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 mg-str-stride [] (return 7))
 
@@ -1228,7 +1257,7 @@
                           (cells-drop toks 0)
                           (css-tokenize toks vb)
                           (set nt (cells-len toks))
-                          (if (<= n (mg-few)) (mg-assigned-scan boxes nodes state pages el pl) (mg-assigned boxes nodes state pages el ax pl))
+                          (mg-assigned-of boxes nodes state pages el n ax pl (new-cells))
                           (set j (mg-skip toks 0 nt))
                           (while (< j nt)
                             (let [^I32 nat (cells-len snames)
@@ -1277,7 +1306,8 @@
 
 (defn ^:pub ^I32 mg-string-of-in [^Blob b ^Cells toks ^I32 t ^I32 page
                                   ^Cells str ^Cells snames ^Cells svals
-                                  ^Cells sx ^:mut ^Cells sc ^:mut ^Cells out]
+                                  ^Cells sx ^:mut ^Cells sc ^:mut ^Cells out
+                                  ^:mut ^Cells tally]
   (comment "`string(<name>, <keyword>)` at function token `t`, for `page`:")
   (comment "the value `rn-of` picks among that name's assignments appended to")
   (comment "`out` -- nothing for none (1.1.2: `the entry value may be empty`).")
@@ -1305,13 +1335,14 @@
     (comment "pick is the row the filter's table would give.")
     (let [^:mut ^I32 got -2]
       (if (> (cells-len sx) 0)
-        (set got (mg-group-pick b toks a snames sx sc page which)))
+        (set got (mg-group-pick b toks a snames sx sc page which tally)))
       (if (!= got -2)
         (do (if (< got 0)
               (return 0))
             (return (mg-string-row str svals got out)))))
     (let [^I32 nr (quot (cells-len str) (mg-str-stride))
           ^:mut ^I32 r 0]
+      (mg-tally tally nr)
       (while (< r nr)
         (do (let [^I32 base (* r (mg-str-stride))]
               (if (== (mg-name-is b toks a snames (cells-at str (+ base 3))
@@ -1331,7 +1362,7 @@
                                ^:mut ^Cells out]
   (comment "`string(<name>, <keyword>)` at function token `t`, for `page`:")
   (comment "`mg-string-of-in` with no group index.")
-  (return (mg-string-of-in b toks t page str snames svals (new-cells) (new-cells) out)))
+  (return (mg-string-of-in b toks t page str snames svals (new-cells) (new-cells) out (new-cells))))
 
 ;; ------------------------------------------------------------ the content
 
@@ -1424,13 +1455,13 @@
                   (mg-counter-text b toks t (cl-detail items i) page total pgc
                                    out gcx))
                 (if (== kind (ci-string-fn))
-                  (mg-string-of-in b toks t page str snames svals sx sc out))
+                  (mg-string-of-in b toks t page str snames svals sx sc out (new-cells)))
                 (comment "AN UNKNOWN FUNCTION IS AN IMAGE to `cl-read`, and")
                 (comment "`element()` is one of those (D730).")
                 (if (== kind (ci-image))
                   (if (== (cells-at toks t) (ct-function))
                     (if (== (mg-token-is-ci b toks t 14 1) 1)
-                      (let [^I32 r (mg-element-of-in b toks t page run rnames rx rc)]
+                      (let [^I32 r (mg-element-of-in b toks t page run rnames rx rc (new-cells))]
                         (if (>= r 0)
                           (cells-push elems r)))))))
               (set i (+ i 1)))))

@@ -2454,6 +2454,34 @@ func BlPendHits(tokens *port.Cells, boxes *port.Cells, kids *port.Cells, box int
 	return port.CellsLen(out)
 }
 
+func BlPendWalks(tokens *port.Cells, boxes *port.Cells, k int32) int32 {
+	// 1 when a box resumed at child `k` walks the children before it.
+	if k <= 0 {
+		return 0
+	}
+	if BlPendClear(tokens, boxes) == 1 {
+		return 0
+	}
+	return 1
+}
+
+func BlPendReads(tokens *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, k int32, n int32) int32 {
+	// How many of `box`'s `n` children before `k` the walk reads.
+	if BlPendWalks(tokens, boxes, k) == 0 {
+		return 0
+	}
+	var pend int32 = k
+	var hits *port.Cells = port.NewCells()
+	if pend > n {
+		pend = n
+	}
+	var listed int32 = BlPendHits(tokens, boxes, kids, box, pend, hits)
+	if listed < 0 {
+		return pend
+	}
+	return listed
+}
+
 func BlResume(tokens *port.Cells, box int32) int32 {
 	// Which child to start at: the box's token, or the first child for a
 	// fragment that is the box's first. `fr-complete` -- -1 -- is what a
@@ -11021,6 +11049,23 @@ func blGridKept(boxes *port.Cells, facts *port.Cells, model *port.Cells, tokens 
 	return 1
 }
 
+func blGridPrefix(model *port.Cells, cands *port.Cells, gtab int32, gexp int32, nrows int32, rgap int32, out *port.Cells) int32 {
+	candsV := cands.V
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, 0)
+	var j int32 = 0
+	var y int32 = 0
+	for j < nrows {
+		if blGridRowCollapsed(model, gtab, gexp, j) == 0 {
+			y += rgap
+		}
+		y += candsV[j]
+		port.CellsPush(out, y)
+		j += 1
+	}
+	return nrows
+}
+
 func blGridItemsReach(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, facts *port.Cells, model *port.Cells, kidbuf *port.Cells, cands *port.Cells, gtab int32, gexp int32, box int32, kmark int32, count int32, nrows int32, rgap int32) int32 {
 	kidbufV := kidbuf.V
 	candsV := cands.V
@@ -11028,8 +11073,13 @@ func blGridItemsReach(frags *port.Cells, links *port.Cells, results *port.Cells,
 	// reach below the first row's top, each at its area's top (and
 	// `align-self` shift) as `bl-grid-run` places it, an item that does
 	// not clip (`bl-flows-ctx`) as far as its content does.
+	// D1722: each item's offset off the rows' prefix (`bl-grid-prefix`).
 	var reach int32 = 0
 	var i int32 = 0
+	var ypre *port.Cells = port.NewCells()
+	if count > 0 {
+		blGridPrefix(model, cands, gtab, gexp, nrows, rgap, ypre)
+	}
 	for i < count {
 		var f int32 = kidbufV[kmark+(i*3)]
 		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
@@ -11041,6 +11091,15 @@ func blGridItemsReach(frags *port.Cells, links *port.Cells, results *port.Cells,
 		var area int32 = rgap * (rows - 1)
 		var r int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
 		var j int32 = 0
+		if row > 0 {
+			if row <= nrows {
+				y = port.CellsAt(ypre, row)
+				j = row
+			} else {
+				y = port.CellsAt(ypre, nrows)
+				j = nrows
+			}
+		}
 		for j < row {
 			if blGridRowCollapsed(model, gtab, gexp, j) == 0 {
 				y += rgap
@@ -12329,7 +12388,16 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	// THE ITEMS, each to its area's corner, stretched where it may be;
 	// their first block sizes go above them for `bl-grid-relay`.
 	blFlexNaturals(kidbuf, frags, ibase, linked)
+	// D1722 (B21 ST28): AN ITEM'S OFFSET IS ITS ROW'S PREFIX, summed
+	// once a page (`ypre`: the gaps and sizes of the rows above each
+	// row, in the order the walk added them): each item walked every
+	// row above its own, the page's items x the grid's rows, 20x the
+	// CPU for 8x a long grid's items.
 	var q int32 = 0
+	var ypre *port.Cells = port.NewCells()
+	if linked > 0 {
+		blGridPrefix(model, cands, gtab, gexp, nrows, rgap, ypre)
+	}
 	for q < linked {
 		var fq int32 = port.CellsAt(kidbuf, ibase+(q*3))
 		var kq int32 = fragment.FrAt(frags, fq, fragment.FfBox())
@@ -12347,6 +12415,15 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			if (row + rows) > stop {
 				rows = stop - row
 				area = rgap * (rows - 1)
+			}
+		}
+		if row > 0 {
+			if row <= nrows {
+				y = port.CellsAt(ypre, row)
+				j = row
+			} else {
+				y = port.CellsAt(ypre, nrows)
+				j = nrows
 			}
 		}
 		for j < row {
@@ -17421,7 +17498,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	}
 	strut.StAppend(struts, ostart, ownStart)
 	strut.StAppend(struts, oend, ownEnd)
-	if (k > 0) && (BlPendClear(tokens, boxes) == 0) {
+	if BlPendWalks(tokens, boxes, k) == 1 {
 		if BlLineCount(lines, box) == 0 {
 			if pageroom != lu.LuNone() {
 				var pavail int32 = blWalkAvail(model, tokens, boxes, box, isize)
