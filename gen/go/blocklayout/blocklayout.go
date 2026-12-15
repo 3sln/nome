@@ -12910,7 +12910,16 @@ func blRowEndEdge(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model
 
 func blRowEdgeCut(need int32, edge int32, room int32, pageroom int32, frame int32) int32 {
 	// The edge an edge-only split keeps its items clear of, or nought.
+	// D1708 (B25 leftovers (75)): only where the items FIT the room
+	// (D1547's form, as `bl-grid-end-edge` asks of a grid's rows). Items
+	// that pass it break at it, D1574's fresh split, the edge on the last
+	// fragment (css-break-3 4.3); kept clear of the edge too, a 200px
+	// item with lines 150px down a 200px page under a 30px `padding-bottom`
+	// had 20px, too few for its orphans, and the row moved whole.
 	if edge <= 0 {
+		return 0
+	}
+	if (room != lu.LuNone()) && (need > (room - frame)) {
 		return 0
 	}
 	if BlSplitWants(need, room, pageroom, frame) == 1 {
@@ -12954,6 +12963,54 @@ func BlEndTruncated(room int32, boxend int32, bot int32) int32 {
 		return room
 	}
 	return boxend + bot
+}
+
+func blBfcEndTruncated(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, tokens *port.Cells, box int32, kidroom int32, kind int32, lastborder int32, lastbottom int32) int32 {
+	// D1708 (B25 leftovers (76)): where a formatting context's root
+	// finishes here (its last child's block-end margin held inside it,
+	// 8.3.1: it does not collapse through), the margin truncated at the
+	// room where the child's border box ends inside it and the margin
+	// passes it -- an `auto` height with no minimum, no lines: it adjoins
+	// the break after the root (css-break-3 5.2). `lastbottom`
+	// otherwise. Kept whole, the root passed the room by the margin and
+	// moved whole to the next page (a `flow-root` 40px child with a 30px
+	// margin in a 50px room; local headless Chrome breaks after it).
+	if kind != breaks.BkTypePage() {
+		if kind != breaks.BkTypeColumn() {
+			return lastbottom
+		}
+	}
+	if kidroom == lu.LuNone() {
+		return lastbottom
+	}
+	if BlPageRoom(tokens, boxes) == lu.LuNone() {
+		return lastbottom
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfBfc()) != 1 {
+		return lastbottom
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) != 1 {
+		return lastbottom
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfMinHeightZero()) != 1 {
+		return lastbottom
+	}
+	if BlLineCount(lines, box) > 0 {
+		return lastbottom
+	}
+	// A root with an end edge of its own still passes the room so (its
+	// parent moves it whole, as Chrome); one whose child passes it has
+	// stopped, and the root is never shorter than that child.
+	if lastborder < 0 {
+		return lastbottom
+	}
+	if lastborder > kidroom {
+		return lastbottom
+	}
+	if lastbottom <= kidroom {
+		return lastbottom
+	}
+	return kidroom
 }
 
 func blEndMarginHere(frags *port.Cells, f int32, bot int32) int32 {
@@ -18009,6 +18066,11 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 				var left int32 = strut.StValue(struts, inner)
 				strut.StAppend(struts, oend, left)
 			}
+		}
+	}
+	if stopped == fragment.FrComplete() {
+		if clrheld == 0 {
+			lastbottom = blBfcEndTruncated(boxes, lines, facts, model, brk, tokens, box, kidroom, kind, lastborder, lastbottom)
 		}
 	}
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)

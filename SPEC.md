@@ -3038,10 +3038,26 @@ earlier point ends past its last item, row or line (`bl-end-only-token`) and
 its next fragment holds its end edge alone (`bl-end-only`); a fresh one is its
 parent's to move whole or slice -- but a fresh one-line flex ROW no page holds
 with its end edge is split as D1296's row, its items laid out again against
-the room less the edge (D1547, `bl-row-edge-cut`). Inside an END retreat (and
+the room less the edge (D1547, `bl-row-edge-cut`) -- only where its items fit
+the room (D1708, as a grid's rows must): items that pass it break at it as a
+row a fresh page holds (D1574), the end edge on the last fragment (§4.3); kept
+clear of the edge too, a 380px item with lines 350px down a 400px page under
+a 30px `padding-bottom` had 20px, too few lines for its orphans, and the row
+moved whole (Chrome breaks it at the page end). Inside an END retreat (and
 such a row's items) a box with a definite size and no content left that
 crosses the cut room is not broken inside its slack (D1216) but moves whole,
 a class A break before it (`bl-end-pass`, D1547).
+
+**A formatting context root's last margin truncates at the room** (D1708,
+css-break-3 §5.2). A box whose last child's block-end margin stays inside it
+(a `flow-root`, an `overflow` other than `visible`: CSS 2.2 §8.3.1) and that
+finishes with that child's border box inside the room but its margin past it
+ends at the room (`bl-bfc-end-truncated`): the margin adjoins the break after
+the box. Only an `auto` height with no minimum, no lines and no block-end
+padding or border of its own (with one, local headless Chrome moves the box
+whole too). A `flow-root` whose 40px child had a 30px margin in a 50px room
+was 70px and moved whole; now 50px, the block after it on the next page's
+top, as a plain block's (whose margin escapes and truncates) and Chrome's.
 
 **And the root's margins apply inside the page area** (css-page-3 §3.3, CSS
 2.1 §8.3, D1385). The page fragment is the root's: it is placed at its
@@ -3414,7 +3430,13 @@ parent looks for them in any item, `bl-forced-within`); the first row's
 items' `break-before` and the last row's `break-after` are the grid's own
 (the last row counting the explicit rows, an empty one included, D1552),
 carried on outwards (§3.1.1) -- grids are placed only in the round, so the
-propagation runs again once they are (`rd-grid-breaks`). A FORCED ROW LINE A
+propagation runs again once they are (`rd-grid-breaks`). Where that moves
+the progression (a spread value carried to the root says which side the
+first page is on), the projection stops and runs again from its prelude with
+the root's value carried (D1709, `pj-carry-root`): the first page's geometry,
+the page sizes and the viewport are fixed there, before any grid is placed,
+so page one took `:left`'s paint but `:right`'s margins (a block's `left`
+gave it `:left`'s). A second projection, for such a document only. A FORCED ROW LINE A
 SPANNING ITEM CROSSES is taken (D1604, decided; D1001 had ignored it): css-grid-2
 §13 propagates the value to the row and makes every line between rows a class
 A break opportunity, and css-break-3 §4 requires a forced break to be taken,

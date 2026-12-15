@@ -12283,7 +12283,14 @@
 
 (defn ^I32 bl-row-edge-cut [^I32 need ^I32 edge ^I32 room ^I32 pageroom ^I32 frame]
   (comment "The edge an edge-only split keeps its items clear of, or nought.")
+  (comment "D1708 (B25 leftovers (75)): only where the items FIT the room")
+  (comment "(D1547's form, as `bl-grid-end-edge` asks of a grid's rows). Items")
+  (comment "that pass it break at it, D1574's fresh split, the edge on the last")
+  (comment "fragment (css-break-3 4.3); kept clear of the edge too, a 200px")
+  (comment "item with lines 150px down a 200px page under a 30px `padding-bottom`")
+  (comment "had 20px, too few for its orphans, and the row moved whole.")
   (if (<= edge 0) (return 0))
+  (if (and (!= room (lu-none)) (> need (- room frame))) (return 0))
   (if (== (bl-split-wants need room pageroom frame) 1) (return 0))
   (if (== (bl-split-wants (+ need edge) room pageroom frame) 0) (return 0))
   (return edge))
@@ -12313,6 +12320,34 @@
   (if (and (> (+ boxend bot) room) (<= boxend room))
     (return room))
   (return (+ boxend bot)))
+
+(defn ^I32 bl-bfc-end-truncated [^Cells boxes ^Cells lines ^Cells facts ^Cells model
+                                 ^Cells brk ^Cells tokens ^I32 box ^I32 kidroom
+                                 ^I32 kind ^I32 lastborder ^I32 lastbottom]
+  (comment "D1708 (B25 leftovers (76)): where a formatting context's root")
+  (comment "finishes here (its last child's block-end margin held inside it,")
+  (comment "8.3.1: it does not collapse through), the margin truncated at the")
+  (comment "room where the child's border box ends inside it and the margin")
+  (comment "passes it -- an `auto` height with no minimum, no lines: it adjoins")
+  (comment "the break after the root (css-break-3 5.2). `lastbottom`")
+  (comment "otherwise. Kept whole, the root passed the room by the margin and")
+  (comment "moved whole to the next page (a `flow-root` 40px child with a 30px")
+  (comment "margin in a 50px room; local headless Chrome breaks after it).")
+  (if (!= kind (bk-type-page))
+    (if (!= kind (bk-type-column)) (return lastbottom)))
+  (if (== kidroom (lu-none)) (return lastbottom))
+  (if (== (bl-page-room tokens boxes) (lu-none)) (return lastbottom))
+  (if (!= (af-at facts box (af-bfc)) 1) (return lastbottom))
+  (if (!= (af-at facts box (af-height-auto)) 1) (return lastbottom))
+  (if (!= (af-at facts box (af-min-height-zero)) 1) (return lastbottom))
+  (if (> (bl-line-count lines box) 0) (return lastbottom))
+  (comment "A root with an end edge of its own still passes the room so (its")
+  (comment "parent moves it whole, as Chrome); one whose child passes it has")
+  (comment "stopped, and the root is never shorter than that child.")
+  (if (< lastborder 0) (return lastbottom))
+  (if (> lastborder kidroom) (return lastbottom))
+  (if (<= lastbottom kidroom) (return lastbottom))
+  (return kidroom))
 
 (defn ^I32 bl-end-margin-here [^Cells frags ^I32 f ^I32 bot]
   (comment "D1704: an item fragment's block-end margin `bot`, nought where the")
@@ -17357,6 +17392,12 @@
         ;; `st-value` borrows it again, which Rust refuses in one call.
         (let [^I32 left (st-value struts inner)]
           (st-append struts oend left)))))
+    ;; D1708 (B25 leftovers (76)): A FORMATTING CONTEXT ROOT'S LAST MARGIN
+    ;; past the room truncates at it (`bl-bfc-end-truncated`).
+    (if (== stopped (fr-complete))
+      (if (== clrheld 0)
+        (set lastbottom (bl-bfc-end-truncated boxes lines facts model brk tokens box
+                                              kidroom kind lastborder lastbottom))))
     ;; Bound to a local: Rust refuses to borrow `model` for the edge and for
     ;; the size in one call, which is the same E0499 the strut has to dodge.
     (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)

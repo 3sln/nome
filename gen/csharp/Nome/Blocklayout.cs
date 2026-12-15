@@ -12227,7 +12227,16 @@ internal static class Blocklayout {
     }
     internal static int BlRowEdgeCut(int need, int edge, int room, int pageroom, int frame) {
         // The edge an edge-only split keeps its items clear of, or nought.
+        // D1708 (B25 leftovers (75)): only where the items FIT the room
+        // (D1547's form, as `bl-grid-end-edge` asks of a grid's rows). Items
+        // that pass it break at it, D1574's fresh split, the edge on the last
+        // fragment (css-break-3 4.3); kept clear of the edge too, a 200px
+        // item with lines 150px down a 200px page under a 30px `padding-bottom`
+        // had 20px, too few for its orphans, and the row moved whole.
         if (edge <= 0) {
+            return 0;
+        }
+        if ((room != Lu.LuNone()) && (need > (room - frame))) {
             return 0;
         }
         if (BlSplitWants(need, room, pageroom, frame) == 1) {
@@ -12268,6 +12277,53 @@ internal static class Blocklayout {
             return room;
         }
         return boxend + bot;
+    }
+    internal static int BlBfcEndTruncated(Port.Cells boxes, Port.Cells lines, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells tokens, int box, int kidroom, int kind, int lastborder, int lastbottom) {
+        // D1708 (B25 leftovers (76)): where a formatting context's root
+        // finishes here (its last child's block-end margin held inside it,
+        // 8.3.1: it does not collapse through), the margin truncated at the
+        // room where the child's border box ends inside it and the margin
+        // passes it -- an `auto` height with no minimum, no lines: it adjoins
+        // the break after the root (css-break-3 5.2). `lastbottom`
+        // otherwise. Kept whole, the root passed the room by the margin and
+        // moved whole to the next page (a `flow-root` 40px child with a 30px
+        // margin in a 50px room; local headless Chrome breaks after it).
+        if (kind != Breaks.BkTypePage()) {
+            if (kind != Breaks.BkTypeColumn()) {
+                return lastbottom;
+            }
+        }
+        if (kidroom == Lu.LuNone()) {
+            return lastbottom;
+        }
+        if (BlPageRoom(tokens, boxes) == Lu.LuNone()) {
+            return lastbottom;
+        }
+        if (Adjoin.AfAt(facts, box, Adjoin.AfBfc()) != 1) {
+            return lastbottom;
+        }
+        if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) != 1) {
+            return lastbottom;
+        }
+        if (Adjoin.AfAt(facts, box, Adjoin.AfMinHeightZero()) != 1) {
+            return lastbottom;
+        }
+        if (BlLineCount(lines, box) > 0) {
+            return lastbottom;
+        }
+        // A root with an end edge of its own still passes the room so (its
+        // parent moves it whole, as Chrome); one whose child passes it has
+        // stopped, and the root is never shorter than that child.
+        if (lastborder < 0) {
+            return lastbottom;
+        }
+        if (lastborder > kidroom) {
+            return lastbottom;
+        }
+        if (lastbottom <= kidroom) {
+            return lastbottom;
+        }
+        return kidroom;
     }
     internal static int BlEndMarginHere(Port.Cells frags, int f, int bot) {
         // D1704: an item fragment's block-end margin `bot`, nought where the
@@ -17153,6 +17209,11 @@ internal static class Blocklayout {
                     int left = Strut.StValue(struts, inner);
                     Strut.StAppend(struts, oend, left);
                 }
+            }
+        }
+        if (stopped == Fragment.FrComplete()) {
+            if (clrheld == 0) {
+                lastbottom = BlBfcEndTruncated(boxes, lines, facts, model, brk, tokens, box, kidroom, kind, lastborder, lastbottom);
             }
         }
         int span = BlFlush(links, kidbuf, kmark, frags, facts, box, isize);

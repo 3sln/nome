@@ -544,7 +544,29 @@ func pjVaryingBlock(geo *port.Cells, model *port.Cells, facts *port.Cells, mode 
 	return 0
 }
 
-func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, pgen *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, brk *port.Cells, notes *port.Cells, ptext *port.Bytes, pnames *port.Cells, pused *port.Cells, pcache *port.Cells, pgroups *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32) int32 {
+func PjNoCarry() int32 {
+	return -1
+}
+
+func pjCarryRoot(brk *port.Cells, broot int32, carry int32) int32 {
+	brkV := brk.V
+	// The carried root `break-before` (`pj-no-carry`: none) written
+	// over the root's after the prelude's propagation.
+	if carry == PjNoCarry() {
+		return 0
+	}
+	if broot < 0 {
+		return 0
+	}
+	var at int32 = (broot * blocklayout.BlStride()) + blocklayout.BlBefore()
+	if at >= int32(len(brkV)) {
+		return 0
+	}
+	brkV[at] = carry
+	return 1
+}
+
+func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, pgen *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, brk *port.Cells, notes *port.Cells, ptext *port.Bytes, pnames *port.Cells, pused *port.Cells, pcache *port.Cells, pgroups *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, carry int32) int32 {
 	// The page geometry rows a projection takes (D1124): the break
 	// values, carried to where they can happen (D1068: a first child's
 	// `break-before` and a last child's `break-after` are its
@@ -552,7 +574,8 @@ func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text
 	// first page is on; then `@page`'s rows against the medium's box,
 	// and a named first page's. `pj-project`'s and `pj-viewport`'s one
 	// prelude. Answers the first page's name id (0 with no footnote or
-	// named flow).
+	// named flow). D1709: `carry` is the root's `break-before` a first
+	// projection found once its grids were placed (`pj-run`), or -1.
 	var mbox *port.Cells = port.NewCells()
 	var blank *port.Cells = port.NewCells()
 	var pfirst int32 = 0
@@ -571,6 +594,7 @@ func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text
 		flowpage.FgBreaks(boxes, kids, port.BytesBlob(ptext), pnames, pused, brk)
 	}
 	round.RdPropagateBreaks(boxes, kids, facts, model, broot, blank, brk)
+	pjCarryRoot(brk, broot, carry)
 	var prog int32 = round.RdProjectionProgression(brk, broot, mode, dir)
 	var mw int32 = port.CellsAt(mbox, 0)
 	var mh int32 = port.CellsAt(mbox, 1)
@@ -620,7 +644,7 @@ func PjViewportGuess(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *por
 	return cssvalues.VpSet(vp, 0, port.CellsAt(garea, 0), port.CellsAt(garea, 1))
 }
 
-func PjViewport(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, pgen *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, vp *port.Cells) int32 {
+func PjViewport(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, pgen *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, vp *port.Cells, carry int32) int32 {
 	factsV := facts.V
 	// The projection's viewport, the first page's area as
 	// `pj-project` will lay it out, into `vp` (D1226). Answers 1 when
@@ -644,7 +668,7 @@ func PjViewport(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *po
 		port.CellsPush(vfacts, factsV[c])
 		c += 1
 	}
-	PjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vpgroups, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root)
+	PjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vpgroups, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root, carry)
 	PjFirstArea(vgeo, mode, varea)
 	if (cssvalues.VpWidth(vp, vw) != port.CellsAt(varea, 0)) || (cssvalues.VpHeight(vp, vh) != port.CellsAt(varea, 1)) {
 		changed = 1
@@ -2203,7 +2227,7 @@ func pjAbsOracle(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	return 0
 }
 
-func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells) int32 {
+func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells, carry int32) int32 {
 	// SPEC 2.2's loop over a document already cascaded and boxed:
 	// the text, the shrink passes, then rounds until `nome.settle`
 	// says the state settled or cycled, then every placement the
@@ -2324,7 +2348,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	if broot >= 0 {
 		relem = boxtree.BxAt(boxes, broot, boxtree.BfEl())
 	}
-	pfirst = PjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, firstRoom, nextRoom, mode, dir, root)
+	pfirst = PjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, carry)
 	if port.CellsLen(pcache) > 0 {
 		flow = 1
 	}
@@ -2472,8 +2496,18 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// 13): the propagation runs again once, where one is pending.
 		if round.RdGridBreaks(boxes, kids, facts, model, brk) == 1 {
 			var gblank *port.Cells = port.NewCells()
+			var gprog int32 = round.RdProjectionProgression(brk, broot, mode, dir)
 			layoutbreak.LbBlankBlocks(boxes, kids, nodes, text, t, rows, gblank)
 			round.RdPropagateBreaks(boxes, kids, facts, model, broot, gblank, brk)
+			// D1709: and where that moves the first page's side, the
+			// projection stops for `pj-project` to run it again from
+			// the prelude with the root's value carried.
+			if (carry == PjNoCarry()) && (round.RdProjectionProgression(brk, broot, mode, dir) != gprog) {
+				pageref.XpEnd(nodes, text, xsave)
+				port.CellsDrop(info, 0)
+				port.CellsPush(info, blocklayout.BlBreakAt(brk, broot, blocklayout.BlBefore()))
+				return -1
+			}
 		}
 		if flow == 1 {
 			tracks = (flexed + gridded) + gridflexed
@@ -3073,15 +3107,26 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	// moves it -- a `:left`/`:right` or named first page -- the used
 	// lengths and the facts are filled again here, once. Then the float
 	// shapes, and the loop at that viewport.
-	if PjViewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, firstRoom, nextRoom, mode, dir, root, vw, vh, vp) == 1 {
-		unitfaces.UfViewportFill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, share, root, vw, vh, vp)
-		port.CellsDrop(facts, 0)
-		port.CellsDrop(model, 0)
-		layoutfill.LoLayoutFacts(boxes, kids, nodes, text, t, rows, sizes, lens, imgs, wmd, gnames, gtext, port.NewCells(), broot, root, facts, model)
+	var carry int32 = PjNoCarry()
+	var got int32 = -1
+	var tries int32 = 0
+	// D1709: twice where the first run stops for a carried root value.
+	for (got < 0) && (tries < 2) {
+		if (PjViewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, firstRoom, nextRoom, mode, dir, root, vw, vh, vp, carry) == 1) || (tries > 0) {
+			unitfaces.UfViewportFill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, share, root, vw, vh, vp)
+			port.CellsDrop(facts, 0)
+			port.CellsDrop(model, 0)
+			layoutfill.LoLayoutFacts(boxes, kids, nodes, text, t, rows, sizes, lens, imgs, wmd, gnames, gtext, port.NewCells(), broot, root, facts, model)
+		}
+		var w int32 = cssvalues.VpWidth(vp, vw)
+		var h int32 = cssvalues.VpHeight(vp, vh)
+		var shapes *port.Cells = port.NewCells()
+		PjFloatShapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, skeys, spics, shapes)
+		got = pjRun(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg, carry)
+		if got < 0 {
+			carry = port.CellsAt(info, 0)
+		}
+		tries += 1
 	}
-	var w int32 = cssvalues.VpWidth(vp, vw)
-	var h int32 = cssvalues.VpHeight(vp, vh)
-	var shapes *port.Cells = port.NewCells()
-	PjFloatShapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, skeys, spics, shapes)
-	return pjRun(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg)
+	return got
 }

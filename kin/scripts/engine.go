@@ -4511,6 +4511,18 @@ func main() {
         check("D1705 a page group a table row group starts: its second page is nth(2)",vis(hz,`.b{background:blue}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} @page wide:nth(2){margin:0 0 0 200px} .w{page:wide}`,`<div class=b style="height:20px"></div>`+tb05+`<tbody class=w style="break-before:page"><tr>`+td05+`<div class=r style="height:20px"></div><div class=y style="break-before:page;height:20px"></div></td></tr></tbody></table>`,false),"3 p0 [B0,0,25600,1280] p1 [R0,0,19200,1280] p2 [Y0,0,12800,1280]")
         check("D1705 a page group a later table row starts",vis(hz,`.b{background:blue}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} @page wide:nth(2){margin:0 0 0 200px} .w{page:wide}`,tb05+`<tr>`+td05+`<div class=b style="height:20px"></div></td></tr><tr class=w style="break-before:page">`+td05+`<div class=r style="height:20px"></div><div class=y style="break-before:page;height:20px"></div></td></tr></table>`,false),"3 p0 [B0,0,25600,1280] p1 [R0,0,19200,1280] p2 [Y0,0,12800,1280]")
         check("D1705 a page group a table row starts: a row broken over two pages",vis(hz,`.b{background:blue}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} @page wide:nth(2){margin:0 0 0 200px} .w{page:wide}`,`<div class=b style="height:20px"></div>`+tb05+`<tr class=w style="break-before:page">`+td05+`<div class=r style="height:300px"></div></td></tr></table>`,false),"3 p0 [B0,0,25600,1280] p1 [R0,0,19200,12800] p2 [R0,0,12800,6400]")
+        // D1709 (B25 leftovers (4) (b)): A SPREAD VALUE A GRID'S FIRST-ROW
+        // ITEM CARRIES TO THE ROOT MOVES THE FIRST PAGE'S GEOMETRY. Placed
+        // after the prelude fixed page one's geometry, the value moved only
+        // its paint: `:left`'s 50px margin was missing on the first page (a
+        // block's `left` has it). Now the projection runs again with the
+        // root's value carried, the first page 350px wide as the block form's.
+        sl08:=`.b{background:blue}@page :left{margin-left:50px}`
+        check("D1709 first page's side from a grid item: its geometry",vis(hz,sl08,`<div style="display:grid"><div style="break-before:left"><div class=b style="height:20px"></div><div class=b style="break-before:page;height:20px"></div></div></div>`,false),"2 p0 [B0,0,22400,1280] p1 [B0,0,25600,1280]")
+        check("D1709 first page's side from a grid item: the first row's second item",vis(hz,sl08,`<div style="display:grid;grid-template-columns:1fr 1fr"><div></div><div class=b style="break-before:left;height:20px"></div></div><div class=b style="break-before:page;height:20px"></div>`,false),"2 p0 [B11200,0,11200,1280] p1 [B0,0,25600,1280]")
+        check("D1709 first page's side from a grid item: verso",vis(hz,sl08,`<div style="display:grid"><div class=b style="break-before:verso;height:20px"></div></div><div class=b style="break-before:page;height:20px"></div>`,false),"2 p0 [B0,0,22400,1280] p1 [B0,0,25600,1280]")
+        check("D1709 first page's side from a grid item: (control) right",vis(hz,sl08,`<div style="display:grid"><div class=b style="break-before:right;height:20px"></div></div><div class=b style="break-before:page;height:20px"></div>`,false),"2 p0 [B0,0,25600,1280] p1 [B0,0,22400,1280]")
+        check("D1709 first page's side from a grid item: (control) a block's",vis(hz,sl08,`<div class=b style="break-before:left;height:20px"></div><div class=b style="break-before:page;height:20px"></div>`,false),"2 p0 [B0,0,22400,1280] p1 [B0,0,25600,1280]")
         check("D1553 a name inside a grid item is the item's start value and the grid's",vis(hz,`.b{background:blue}.g{background:green}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} .w{page:wide}`,`<div class=b style="height:20px"></div><div style="display:grid"><div><div class="w r" style="height:40px"></div></div></div>`,false),"2 p0 [B0,0,25600,1280] p1 [R0,0,19200,2560]")
         check("D1553 named content before a grid whose first item names the same page: no break (main broke)",vis(hz,`.b{background:blue}.g{background:green}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} .w{page:wide}`,`<div class="w b" style="height:20px"></div><div style="display:grid"><div class="w r" style="height:40px"></div><div class="y" style="height:30px"></div></div>`,false),"1 p0 [B0,0,19200,1280 R0,1280,19200,2560 Y0,3840,19200,1920]")
         check("D1553 a document opening with such a grid: the first page is the named one",vis(hz,`.b{background:blue}.g{background:green}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} .w{page:wide}`,`<div style="display:grid"><div class="w r" style="height:40px"></div></div><div class=b style="height:20px"></div>`,false),"2 p0 [R0,0,19200,2560] p1 [B0,0,25600,1280]")
@@ -5939,6 +5951,40 @@ func main() {
         check("D1704 item's end margin past the room: a flex row's moves whole",orth(sp96+`<div style="display:flex"><div style="width:100px;margin-bottom:30px;height:40px;background:blue"></div></div>`+nx04),"p0 [] p1 [0,4480,25600,1280 0,0,6400,2560]")
         check("D1704 item's end margin where it breaks: (control) a block's",orth(sp96+`<div style="`+mb04+`">`+x96+`</div>`+nx04),"p0 [0,22400,25600,3200] p1 [0,0,25600,9600 0,11520,25600,1280]")
         check("D1704 item's end margin where it breaks: (control) a flex column's",orth(sp96+`<div style="display:flex;flex-direction:column"><div style="`+mb04+`">`+x96+`</div></div>`+nx04),"p0 [0,22400,25600,3200] p1 [0,11520,25600,1280 0,0,25600,9600]")
+        // D1708 (B25 leftovers (75)): A ROW CONTAINER'S OWN BLOCK-END EDGE
+        // GOES ON ITS LAST FRAGMENT. A one-line flex row with
+        // `padding-bottom: 30px` (or a border) whose 200px item a fresh page
+        // holds but not with the edge was split D1547's edge-only way, its
+        // item laid out against the 50px room less the 30px edge -- 20px, too
+        // few lines for its orphans -- and the row moved whole, 50px blank
+        // (a 380px item on these 400px pages: 380px fits one, 410px not).
+        // Now the item breaks at the room (D1574), the edge after its rest
+        // (css-break-3 4.3). Local headless Chrome's (data/d1708/chrome.txt
+        // p1, p2, p4, p7, p3 and p8 the controls).
+        it08:=`<div style="width:100px;height:380px;background:blue">`+x96+`</div>`
+        check("D1708 row's end edge: a flex row's padding-bottom goes after its rest",orth(sp96+`<div style="display:flex;padding-bottom:30px">`+it08+`</div>`+nx04),"p0 [0,22400,6400,3200] p1 [0,23040,25600,1280 0,0,6400,21120]")
+        check("D1708 row's end edge: a flex row's border-bottom goes after its rest",orth(sp96+`<div style="display:flex;border-bottom:30px solid red">`+it08+`</div>`+nx04),"p0 [0,22400,6400,3200] p1 [0,23040,25600,1280 0,0,6400,21120]")
+        check("D1708 row's end edge: a wrapping row's padding-bottom goes after its rest",orth(sp96+`<div style="display:flex;flex-wrap:wrap;padding-bottom:30px">`+it08+`</div>`+nx04),"p0 [0,22400,6400,3200] p1 [0,23040,25600,1280 0,0,6400,21120]")
+        check("D1708 row's end edge: and the row's own margin after it",orth(sp96+`<div style="display:flex;padding-bottom:30px;margin-bottom:20px">`+it08+`</div>`+nx04),"p0 [0,22400,6400,3200] p1 [0,24320,25600,1280 0,0,6400,21120]")
+        check("D1708 row's end edge: (control) a grid's padding-bottom",orth(sp96+`<div style="display:grid;padding-bottom:30px"><div style="height:380px;background:blue">`+x96+`</div></div>`+nx04),"p0 [0,22400,25600,3200] p1 [0,23040,25600,1280 0,0,25600,21120]")
+        check("D1708 row's end edge: (control) an item that fits, its edge not, moves whole",orth(sp96+`<div style="display:flex;padding-bottom:30px"><div style="width:100px;height:40px;background:blue"></div></div>`+nx04),"p0 [] p1 [0,4480,25600,1280 0,0,6400,2560]")
+        // D1708 (B25 leftovers (76)): A FORMATTING CONTEXT ROOT'S LAST CHILD'S
+        // MARGIN PAST THE ROOM TRUNCATES THERE. A `flow-root` box (its child's
+        // margin held inside it, CSS 2.2 8.3.1) whose 40px child fits the 50px
+        // room but whose 30px `margin-bottom` passes it was 70px and moved
+        // whole; the margin adjoins the break after the root (css-break-3
+        // 5.2), so the root is 50px here and the block after it on the next
+        // page's top. Local headless Chrome's (f1, f2, f6, f9, f11, f13; f4,
+        // a root with its own padding, the control).
+        mb08:=`<div style="margin-bottom:30px;height:40px;background:blue"></div>`
+        check("D1708 root's last margin: a flow-root's truncates at the room",orth(sp96+`<div style="display:flow-root">`+mb08+`</div>`+nx04),"p0 [0,22400,25600,2560] p1 [0,0,25600,1280]")
+        check("D1708 root's last margin: an overflow:hidden box's",orth(sp96+`<div style="overflow:hidden">`+mb08+`</div>`+nx04),"p0 [0,22400,25600,2560] p1 [0,0,25600,1280]")
+        check("D1708 root's last margin: through a wrapper the margin collapses out of",orth(sp96+`<div style="display:flow-root"><div>`+mb08+`</div></div>`+nx04),"p0 [0,22400,25600,2560] p1 [0,0,25600,1280]")
+        check("D1708 root's last margin: longer than the room",orth(sp96+`<div style="display:flow-root"><div style="margin-bottom:60px;height:40px;background:blue"></div></div>`+nx04),"p0 [0,22400,25600,2560] p1 [0,0,25600,1280]")
+        check("D1708 root's last margin: in a multicol column",orth(mc74+`<div style="height:100px"></div><div style="display:flow-root">`+mb08+`</div>`+nx04+`</div>`),"p0 [0,6400,12800,2560 12800,0,12800,1280]")
+        check("D1708 root's last margin: at a page's top",orth(`<div style="display:flow-root"><div style="margin-bottom:30px;height:390px;background:blue"></div></div>`+nx04),"p0 [0,0,25600,24960] p1 [0,0,25600,1280]")
+        check("D1708 root's last margin: (control) the root's own padding keeps it whole",orth(sp96+`<div style="display:flow-root;padding-bottom:5px">`+mb08+`</div>`+nx04),"p0 [] p1 [0,0,25600,2560 0,4800,25600,1280]")
+        check("D1708 root's last margin: (control) a plain block's escapes and truncates",orth(sp96+`<div>`+mb08+`</div>`+nx04),"p0 [0,22400,25600,2560] p1 [0,0,25600,1280]")
         check("D1674 multicol: a column break inside a table cell",orth(mc74+`<table style="border-spacing:0"><tr><td style="padding:0"><div style="height:20px;width:50px;background:red"></div><div style="break-before:column;height:20px;width:50px;background:blue"></div></td></tr></table></div>`),"p0 [12800,0,3200,1280]")
     }
     {

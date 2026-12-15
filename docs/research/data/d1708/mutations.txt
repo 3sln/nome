@@ -1,0 +1,10 @@
+D1708/D1709 mutants (mutate.py N; bb engine "D1708" each, local):
+m0 red (4 rows: the (75) rows)
+m1 red (6 rows: the (76) rows)
+m2 survived -- equivalent: a child whose border box passes the room has stopped, so the root never completes there and the guard never acts (f15, f17 probed)
+m3 red (3 rows: the (4)(b) rows)
+m4 red (3 rows)
+m5 survived -- the refill before the second projection: where the carried value does not move the viewport the partial run's model gives the same layout (kept as the safe order)
+m6 red (1 row: the multicol form)
+Found equivalent and removed before these: a guard on the root's own end edge (a root with one still passes the room once truncated, so its parent moves it whole either way).
+chrome.txt: base = main b3c988e53, new = this change, chrome = local headless Chrome; fx.sh writes the fixtures (S=dir), run.sh out.txt label=driverdir ... compares.

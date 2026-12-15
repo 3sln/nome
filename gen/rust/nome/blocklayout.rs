@@ -12249,7 +12249,16 @@ pub(crate) fn bl_row_end_edge(boxes: &mut crate::port::Cells, lines: &mut crate:
 }
 pub(crate) fn bl_row_edge_cut(need: i32, edge: i32, room: i32, pageroom: i32, frame: i32) -> i32 {
     // The edge an edge-only split keeps its items clear of, or nought.
+    // D1708 (B25 leftovers (75)): only where the items FIT the room
+    // (D1547's form, as `bl-grid-end-edge` asks of a grid's rows). Items
+    // that pass it break at it, D1574's fresh split, the edge on the last
+    // fragment (css-break-3 4.3); kept clear of the edge too, a 200px
+    // item with lines 150px down a 200px page under a 30px `padding-bottom`
+    // had 20px, too few for its orphans, and the row moved whole.
     if edge <= 0 {
+        return 0;
+    }
+    if (room != lu_none()) && (need > (room - frame)) {
         return 0;
     }
     if bl_split_wants(need, room, pageroom, frame) == 1 {
@@ -12290,6 +12299,53 @@ pub fn bl_end_truncated(room: i32, boxend: i32, bot: i32) -> i32 {
         return room;
     }
     return boxend + bot;
+}
+pub(crate) fn bl_bfc_end_truncated(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, kidroom: i32, kind: i32, lastborder: i32, lastbottom: i32) -> i32 {
+    // D1708 (B25 leftovers (76)): where a formatting context's root
+    // finishes here (its last child's block-end margin held inside it,
+    // 8.3.1: it does not collapse through), the margin truncated at the
+    // room where the child's border box ends inside it and the margin
+    // passes it -- an `auto` height with no minimum, no lines: it adjoins
+    // the break after the root (css-break-3 5.2). `lastbottom`
+    // otherwise. Kept whole, the root passed the room by the margin and
+    // moved whole to the next page (a `flow-root` 40px child with a 30px
+    // margin in a 50px room; local headless Chrome breaks after it).
+    if kind != bk_type_page() {
+        if kind != bk_type_column() {
+            return lastbottom;
+        }
+    }
+    if kidroom == lu_none() {
+        return lastbottom;
+    }
+    if bl_page_room(tokens, boxes) == lu_none() {
+        return lastbottom;
+    }
+    if af_at(facts, r#box, af_bfc()) != 1 {
+        return lastbottom;
+    }
+    if af_at(facts, r#box, af_height_auto()) != 1 {
+        return lastbottom;
+    }
+    if af_at(facts, r#box, af_min_height_zero()) != 1 {
+        return lastbottom;
+    }
+    if bl_line_count(lines, r#box) > 0 {
+        return lastbottom;
+    }
+    // A root with an end edge of its own still passes the room so (its
+    // parent moves it whole, as Chrome); one whose child passes it has
+    // stopped, and the root is never shorter than that child.
+    if lastborder < 0 {
+        return lastbottom;
+    }
+    if lastborder > kidroom {
+        return lastbottom;
+    }
+    if lastbottom <= kidroom {
+        return lastbottom;
+    }
+    return kidroom;
 }
 pub(crate) fn bl_end_margin_here(frags: &mut crate::port::Cells, f: i32, bot: i32) -> i32 {
     // D1704: an item fragment's block-end margin `bot`, nought where the
@@ -17175,6 +17231,11 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                 let left: i32 = st_value(struts, inner);
                 st_append(struts, oend, left);
             }
+        }
+    }
+    if stopped == fr_complete() {
+        if clrheld == 0 {
+            lastbottom = bl_bfc_end_truncated(boxes, lines, facts, model, brk, tokens, r#box, kidroom, kind, lastborder, lastbottom);
         }
     }
     let span: i32 = bl_flush(links, kidbuf, kmark, frags, facts, r#box, isize);

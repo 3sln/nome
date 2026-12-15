@@ -450,7 +450,26 @@ internal static class Projloop {
         }
         return 0;
     }
-    public static int PjPageGeometry(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells facts, Port.Cells model, Port.Cells pgen, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells brk, Port.Cells notes, Port.Bytes ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pcache, Port.Cells pgroups, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root) {
+    public static int PjNoCarry() {
+        return -1;
+    }
+    internal static int PjCarryRoot(Port.Cells brk, int broot, int carry) {
+        // The carried root `break-before` (`pj-no-carry`: none) written
+        // over the root's after the prelude's propagation.
+        if (carry == PjNoCarry()) {
+            return 0;
+        }
+        if (broot < 0) {
+            return 0;
+        }
+        int at = (broot * Blocklayout.BlStride()) + Blocklayout.BlBefore();
+        if (at >= Port.CellsLen(brk)) {
+            return 0;
+        }
+        Port.CellsSet(brk, at, carry);
+        return 1;
+    }
+    public static int PjPageGeometry(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells facts, Port.Cells model, Port.Cells pgen, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells brk, Port.Cells notes, Port.Bytes ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pcache, Port.Cells pgroups, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int carry) {
         // The page geometry rows a projection takes (D1124): the break
         // values, carried to where they can happen (D1068: a first child's
         // `break-before` and a last child's `break-after` are its
@@ -458,7 +477,8 @@ internal static class Projloop {
         // first page is on; then `@page`'s rows against the medium's box,
         // and a named first page's. `pj-project`'s and `pj-viewport`'s one
         // prelude. Answers the first page's name id (0 with no footnote or
-        // named flow).
+        // named flow). D1709: `carry` is the root's `break-before` a first
+        // projection found once its grids were placed (`pj-run`), or -1.
         Port.Cells mbox = Port.NewCells();
         Port.Cells blank = Port.NewCells();
         int pfirst = 0;
@@ -477,6 +497,7 @@ internal static class Projloop {
             Flowpage.FgBreaks(boxes, kids, Port.BytesBlob(ptext), pnames, pused, brk);
         }
         Round.RdPropagateBreaks(boxes, kids, facts, model, broot, blank, brk);
+        PjCarryRoot(brk, broot, carry);
         int prog = Round.RdProjectionProgression(brk, broot, mode, dir);
         int mw = Port.CellsAt(mbox, 0);
         int mh = Port.CellsAt(mbox, 1);
@@ -524,7 +545,7 @@ internal static class Projloop {
         PjFirstArea(ggeo, mode, garea);
         return Cssvalues.VpSet(vp, 0, Port.CellsAt(garea, 0), Port.CellsAt(garea, 1));
     }
-    public static int PjViewport(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells facts, Port.Cells model, Port.Cells pgen, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells vp) {
+    public static int PjViewport(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells facts, Port.Cells model, Port.Cells pgen, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells vp, int carry) {
         // The projection's viewport, the first page's area as
         // `pj-project` will lay it out, into `vp` (D1226). Answers 1 when
         // it differs from the viewport `vp` held -- the guess the used
@@ -547,7 +568,7 @@ internal static class Projloop {
             Port.CellsPush(vfacts, Port.CellsAt(facts, c));
             c += 1;
         }
-        PjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vpgroups, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root);
+        PjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vpgroups, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root, carry);
         PjFirstArea(vgeo, mode, varea);
         if ((Cssvalues.VpWidth(vp, vw) != Port.CellsAt(varea, 0)) || (Cssvalues.VpHeight(vp, vh) != Port.CellsAt(varea, 1))) {
             changed = 1;
@@ -2025,7 +2046,7 @@ internal static class Projloop {
         }
         return 0;
     }
-    internal static int PjRun(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells shapes, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells @out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells cimg) {
+    internal static int PjRun(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells shapes, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells @out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells cimg, int carry) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
         // says the state settled or cycled, then every placement the
@@ -2146,7 +2167,7 @@ internal static class Projloop {
         if (broot >= 0) {
             relem = Boxtree.BxAt(boxes, broot, Boxtree.BfEl());
         }
-        pfirst = PjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, firstRoom, nextRoom, mode, dir, root);
+        pfirst = PjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, carry);
         if (Port.CellsLen(pcache) > 0) {
             flow = 1;
         }
@@ -2294,8 +2315,18 @@ internal static class Projloop {
             // 13): the propagation runs again once, where one is pending.
             if (Round.RdGridBreaks(boxes, kids, facts, model, brk) == 1) {
                 Port.Cells gblank = Port.NewCells();
+                int gprog = Round.RdProjectionProgression(brk, broot, mode, dir);
                 Layoutbreak.LbBlankBlocks(boxes, kids, nodes, text, t, rows, gblank);
                 Round.RdPropagateBreaks(boxes, kids, facts, model, broot, gblank, brk);
+                // D1709: and where that moves the first page's side, the
+                // projection stops for `pj-project` to run it again from
+                // the prelude with the root's value carried.
+                if ((carry == PjNoCarry()) && (Round.RdProjectionProgression(brk, broot, mode, dir) != gprog)) {
+                    Pageref.XpEnd(nodes, text, xsave);
+                    Port.CellsDrop(info, 0);
+                    Port.CellsPush(info, Blocklayout.BlBreakAt(brk, broot, Blocklayout.BlBefore()));
+                    return -1;
+                }
             }
             if (flow == 1) {
                 tracks = (flexed + gridded) + gridflexed;
@@ -2894,16 +2925,27 @@ internal static class Projloop {
         // moves it -- a `:left`/`:right` or named first page -- the used
         // lengths and the facts are filled again here, once. Then the float
         // shapes, and the loop at that viewport.
-        if (PjViewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, firstRoom, nextRoom, mode, dir, root, vw, vh, vp) == 1) {
-            Unitfaces.UfViewportFill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, share, root, vw, vh, vp);
-            Port.CellsDrop(facts, 0);
-            Port.CellsDrop(model, 0);
-            Layoutfill.LoLayoutFacts(boxes, kids, nodes, text, t, rows, sizes, lens, imgs, wmd, gnames, gtext, Port.NewCells(), broot, root, facts, model);
+        int carry = PjNoCarry();
+        int got = -1;
+        int tries = 0;
+        // D1709: twice where the first run stops for a carried root value.
+        while ((got < 0) && (tries < 2)) {
+            if ((PjViewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, firstRoom, nextRoom, mode, dir, root, vw, vh, vp, carry) == 1) || (tries > 0)) {
+                Unitfaces.UfViewportFill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, share, root, vw, vh, vp);
+                Port.CellsDrop(facts, 0);
+                Port.CellsDrop(model, 0);
+                Layoutfill.LoLayoutFacts(boxes, kids, nodes, text, t, rows, sizes, lens, imgs, wmd, gnames, gtext, Port.NewCells(), broot, root, facts, model);
+            }
+            int w = Cssvalues.VpWidth(vp, vw);
+            int h = Cssvalues.VpHeight(vp, vh);
+            Port.Cells shapes = Port.NewCells();
+            PjFloatShapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, skeys, spics, shapes);
+            got = PjRun(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, @out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg, carry);
+            if (got < 0) {
+                carry = Port.CellsAt(info, 0);
+            }
+            tries += 1;
         }
-        int w = Cssvalues.VpWidth(vp, vw);
-        int h = Cssvalues.VpHeight(vp, vh);
-        Port.Cells shapes = Port.NewCells();
-        PjFloatShapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, skeys, spics, shapes);
-        return PjRun(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, @out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg);
+        return got;
     }
 }

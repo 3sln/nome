@@ -496,7 +496,26 @@ pub(crate) fn pj_varying_block(geo: &mut crate::port::Cells, model: &mut crate::
     }
     return 0;
 }
-pub fn pj_page_geometry(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, model: &mut crate::port::Cells, pgen: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut notes: &mut crate::port::Cells, mut ptext: &mut Vec<u8>, mut pnames: &mut crate::port::Cells, mut pused: &mut crate::port::Cells, mut pcache: &mut crate::port::Cells, mut pgroups: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32) -> i32 {
+pub fn pj_no_carry() -> i32 {
+    return -1;
+}
+pub(crate) fn pj_carry_root(mut brk: &mut crate::port::Cells, broot: i32, carry: i32) -> i32 {
+    // The carried root `break-before` (`pj-no-carry`: none) written
+    // over the root's after the prelude's propagation.
+    if carry == pj_no_carry() {
+        return 0;
+    }
+    if broot < 0 {
+        return 0;
+    }
+    let at: i32 = (broot * bl_stride()) + bl_before();
+    if at >= crate::port::cells_len(brk) {
+        return 0;
+    }
+    crate::port::cells_set(brk, at, carry);
+    return 1;
+}
+pub fn pj_page_geometry(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, model: &mut crate::port::Cells, pgen: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut notes: &mut crate::port::Cells, mut ptext: &mut Vec<u8>, mut pnames: &mut crate::port::Cells, mut pused: &mut crate::port::Cells, mut pcache: &mut crate::port::Cells, mut pgroups: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, carry: i32) -> i32 {
     // The page geometry rows a projection takes (D1124): the break
     // values, carried to where they can happen (D1068: a first child's
     // `break-before` and a last child's `break-after` are its
@@ -504,7 +523,8 @@ pub fn pj_page_geometry(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     // first page is on; then `@page`'s rows against the medium's box,
     // and a named first page's. `pj-project`'s and `pj-viewport`'s one
     // prelude. Answers the first page's name id (0 with no footnote or
-    // named flow).
+    // named flow). D1709: `carry` is the root's `break-before` a first
+    // projection found once its grids were placed (`pj-run`), or -1.
     let mbox: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let blank: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut pfirst: i32 = 0;
@@ -523,6 +543,7 @@ pub fn pj_page_geometry(boxes: &mut crate::port::Cells, kids: &mut crate::port::
         fg_breaks(boxes, kids, &(ptext)[..], pnames, pused, brk);
     }
     rd_propagate_breaks(boxes, kids, facts, model, broot, blank, brk);
+    pj_carry_root(brk, broot, carry);
     let prog: i32 = rd_projection_progression(brk, broot, mode, dir);
     let mw: i32 = crate::port::cells_at(mbox, 0);
     let mh: i32 = crate::port::cells_at(mbox, 1);
@@ -570,7 +591,7 @@ pub fn pj_viewport_guess(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &
     pj_first_area(ggeo, mode, garea);
     return vp_set(vp, 0, crate::port::cells_at(garea, 0), crate::port::cells_at(garea, 1));
 }
-pub fn pj_viewport(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, pgen: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, mut vp: &mut crate::port::Cells) -> i32 {
+pub fn pj_viewport(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, pgen: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, mut vp: &mut crate::port::Cells, carry: i32) -> i32 {
     // The projection's viewport, the first page's area as
     // `pj-project` will lay it out, into `vp` (D1226). Answers 1 when
     // it differs from the viewport `vp` held -- the guess the used
@@ -593,7 +614,7 @@ pub fn pj_viewport(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
         crate::port::cells_push(vfacts, crate::port::cells_at(facts, c));
         c += 1;
     }
-    pj_page_geometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vpgroups, vgeo, broot, inline, first_room, next_room, mode, dir, root);
+    pj_page_geometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vpgroups, vgeo, broot, inline, first_room, next_room, mode, dir, root, carry);
     pj_first_area(vgeo, mode, varea);
     if (vp_width(vp, vw) != crate::port::cells_at(varea, 0)) || (vp_height(vp, vh) != crate::port::cells_at(varea, 1)) {
         changed = 1;
@@ -2071,7 +2092,7 @@ pub(crate) fn pj_abs_oracle(frags: &mut crate::port::Cells, links: &mut crate::p
     }
     return 0;
 }
-pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, mut inline: i32, mut first_room: i32, mut next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, mut inline: i32, mut first_room: i32, mut next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, carry: i32) -> i32 {
     // SPEC 2.2's loop over a document already cascaded and boxed:
     // the text, the shrink passes, then rounds until `nome.settle`
     // says the state settled or cycled, then every placement the
@@ -2192,7 +2213,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     if broot >= 0 {
         relem = bx_at(boxes, broot, bf_el());
     }
-    pfirst = pj_page_geometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, first_room, next_room, mode, dir, root);
+    pfirst = pj_page_geometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, first_room, next_room, mode, dir, root, carry);
     if crate::port::cells_len(pcache) > 0 {
         flow = 1;
     }
@@ -2340,8 +2361,18 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // 13): the propagation runs again once, where one is pending.
         if rd_grid_breaks(boxes, kids, facts, model, brk) == 1 {
             let gblank: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let gprog: i32 = rd_projection_progression(brk, broot, mode, dir);
             lb_blank_blocks(boxes, kids, nodes, text, t, rows, gblank);
             rd_propagate_breaks(boxes, kids, facts, model, broot, gblank, brk);
+            // D1709: and where that moves the first page's side, the
+            // projection stops for `pj-project` to run it again from
+            // the prelude with the root's value carried.
+            if (carry == pj_no_carry()) && (rd_projection_progression(brk, broot, mode, dir) != gprog) {
+                xp_end(nodes, text, xsave);
+                crate::port::cells_drop(info, 0);
+                crate::port::cells_push(info, bl_break_at(brk, broot, bl_before()));
+                return -1;
+            }
         }
         if flow == 1 {
             tracks = (flexed + gridded) + gridflexed;
@@ -2940,15 +2971,26 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     // moves it -- a `:left`/`:right` or named first page -- the used
     // lengths and the facts are filled again here, once. Then the float
     // shapes, and the loop at that viewport.
-    if pj_viewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, first_room, next_room, mode, dir, root, vw, vh, vp) == 1 {
-        uf_viewport_fill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, share, root, vw, vh, vp);
-        crate::port::cells_drop(facts, 0);
-        crate::port::cells_drop(model, 0);
-        lo_layout_facts(boxes, kids, nodes, text, t, rows, sizes, lens, imgs, wmd, gnames, gtext, &mut crate::port::Cells::new(), broot, root, facts, model);
+    let mut carry: i32 = pj_no_carry();
+    let mut got: i32 = -1;
+    let mut tries: i32 = 0;
+    // D1709: twice where the first run stops for a carried root value.
+    while (got < 0) && (tries < 2) {
+        if (pj_viewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, first_room, next_room, mode, dir, root, vw, vh, vp, carry) == 1) || (tries > 0) {
+            uf_viewport_fill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, share, root, vw, vh, vp);
+            crate::port::cells_drop(facts, 0);
+            crate::port::cells_drop(model, 0);
+            lo_layout_facts(boxes, kids, nodes, text, t, rows, sizes, lens, imgs, wmd, gnames, gtext, &mut crate::port::Cells::new(), broot, root, facts, model);
+        }
+        let w: i32 = vp_width(vp, vw);
+        let h: i32 = vp_height(vp, vh);
+        let shapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        pj_float_shapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, skeys, spics, shapes);
+        got = pj_run(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, first_room, next_room, mode, dir, root, w, h, cimg, carry);
+        if got < 0 {
+            carry = crate::port::cells_at(info, 0);
+        }
+        tries += 1;
     }
-    let w: i32 = vp_width(vp, vw);
-    let h: i32 = vp_height(vp, vh);
-    let shapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    pj_float_shapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, skeys, spics, shapes);
-    return pj_run(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, first_room, next_room, mode, dir, root, w, h, cimg);
+    return got;
 }
