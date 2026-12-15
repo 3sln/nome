@@ -626,6 +626,7 @@ def main():
                   f'past {r["bound"][0]:.4f}/{r["bound"][1]:.4f}')
         print(f'\n  {len(rows) - len(bad)} of {len(rows)} shape rows within the '
               f'{"exact-coverage" if k == 0 else str(k) + "-row"} bounds ({len(items)} shapes x {len(dpis)} dpi)')
+        print(f'rasteraa: {len(rows) - len(bad)} of {len(rows)}')
         if a.keep:
             a.keep.mkdir(parents=True, exist_ok=True)
             for f in work.iterdir():
