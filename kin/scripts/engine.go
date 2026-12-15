@@ -4449,6 +4449,20 @@ func main() {
         check("D1553 a single-line flex row's item names a page: the row starts it",vis(hz,`.b{background:blue}.g{background:green}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} .w{page:wide}`,`<div class=b style="height:20px"></div><div style="display:flex"><div class="w r" style="height:40px;width:100px"></div></div>`,false),"2 p0 [B0,0,25600,1280] p1 [R0,0,6400,2560]")
         check("D1553 a second-row item's name is the grid's end value only: no break before the grid (spec; Chrome breaks)",vis(hz,`.b{background:blue}.g{background:green}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} .w{page:wide}`,`<div class=b style="height:20px"></div><div style="display:grid"><div class="y" style="height:30px"></div><div class="w r" style="height:40px"></div></div><div class=g style="height:20px"></div>`,false),"2 p0 [B0,0,25600,1280 Y0,1280,25600,1920 R0,3200,25600,2560] p1 [Gr0,0,25600,1280]")
         check("D1553 (control) an item placed in a later row, nothing after: no break",vis(hz,`.b{background:blue}.g{background:green}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} .w{page:wide}`,`<div class=b style="height:20px"></div><div style="display:grid"><div class="w r" style="height:40px;grid-row:2"></div><div class="y" style="height:30px"></div></div>`,false),"1 p0 [B0,0,25600,1280 R0,3200,25600,2560 Y0,1280,25600,1920]")
+        // D1697 (B25 leftovers (4) (c)): A PAGE INSIDE A NAMED BOX IN A GRID OR
+        // FLEX-ROW ITEM keeps the name on the item's later pages: the page
+        // name walk stopped at the resumed container and named the page by it
+        // (unnamed; local headless Chrome names it, data/d1696/chrome.txt
+        // n8, n11, n13, n14). And a group such an item starts (its `page` and
+        // a forced `break-before`, css-gcpm-3 3.2) holds its pages, so
+        // `wide:nth(2)` is the group's second page as a block's is (it was the
+        // document's second page; Chrome reads no `:nth()`).
+        check("D1697 a name inside a grid item goes on to its next page",vis(hz,`.b{background:blue}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} .w{page:wide}`,`<div style="display:grid"><div class=w><div class=r style="height:20px"></div><div class=y style="break-before:page;height:20px"></div></div></div>`,false),"2 p0 [R0,0,19200,1280] p1 [Y0,0,19200,1280]")
+        check("D1697 a name inside a flex row's item goes on to its next page",vis(hz,`.b{background:blue}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} .w{page:wide}`,`<div style="display:flex"><div class=w style="width:50%"><div class=r style="height:20px"></div><div class=y style="break-before:page;height:20px"></div></div></div>`,false),"2 p0 [R0,0,9600,1280] p1 [Y0,0,9600,1280]")
+        check("D1697 a name on a box inside a grid item goes on to its next page",vis(hz,`.b{background:blue}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} .w{page:wide}`,`<div style="display:grid"><div><div class=w><div class=r style="height:20px"></div><div class=y style="break-before:page;height:20px"></div></div></div></div>`,false),"2 p0 [R0,0,19200,1280] p1 [Y0,0,19200,1280]")
+        check("D1697 a page group a grid item starts: its second page is nth(2)",vis(hz,`.b{background:blue}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} @page wide:nth(2){margin:0 0 0 200px} .w{page:wide}`,`<div class=b style="height:20px"></div><div style="display:grid"><div class=w style="break-before:page"><div class=r style="height:20px"></div><div class=y style="break-before:page;height:20px"></div></div></div>`,false),"3 p0 [B0,0,25600,1280] p1 [R0,0,19200,1280] p2 [Y0,0,12800,1280]")
+        check("D1697 a page group a flex row's item starts: its second page is nth(2)",vis(hz,`.b{background:blue}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} @page wide:nth(2){margin:0 0 0 200px} .w{page:wide}`,`<div class=b style="height:20px"></div><div style="display:flex"><div class=w style="width:50%;break-before:page"><div class=r style="height:20px"></div><div class=y style="break-before:page;height:20px"></div></div></div>`,false),"3 p0 [B0,0,25600,1280] p1 [R0,0,9600,1280] p2 [Y0,0,6400,1280]")
+        check("D1697 (control) a page group a block starts",vis(hz,`.b{background:blue}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} @page wide:nth(2){margin:0 0 0 200px} .w{page:wide}`,`<div class=b style="height:20px"></div><div class=w style="break-before:page"><div class=r style="height:20px"></div><div class=y style="break-before:page;height:20px"></div></div>`,false),"3 p0 [B0,0,25600,1280] p1 [R0,0,19200,1280] p2 [Y0,0,12800,1280]")
         check("D1553 a name inside a grid item is the item's start value and the grid's",vis(hz,`.b{background:blue}.g{background:green}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} .w{page:wide}`,`<div class=b style="height:20px"></div><div style="display:grid"><div><div class="w r" style="height:40px"></div></div></div>`,false),"2 p0 [B0,0,25600,1280] p1 [R0,0,19200,2560]")
         check("D1553 named content before a grid whose first item names the same page: no break (main broke)",vis(hz,`.b{background:blue}.g{background:green}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} .w{page:wide}`,`<div class="w b" style="height:20px"></div><div style="display:grid"><div class="w r" style="height:40px"></div><div class="y" style="height:30px"></div></div>`,false),"1 p0 [B0,0,19200,1280 R0,1280,19200,2560 Y0,3840,19200,1920]")
         check("D1553 a document opening with such a grid: the first page is the named one",vis(hz,`.b{background:blue}.g{background:green}.r{background:red}.y{background:yellow}@page wide{margin:0 0 0 100px} .w{page:wide}`,`<div style="display:grid"><div class="w r" style="height:40px"></div></div><div class=b style="height:20px"></div>`,false),"2 p0 [R0,0,19200,2560] p1 [B0,0,25600,1280]")
@@ -5810,6 +5824,40 @@ func main() {
         check("D1686 multicol: a column break between wrapping flex lines",orth(mc74+`<div style="display:flex;flex-wrap:wrap"><div style="width:100%">`+rr86+`</div><div style="width:100%;break-before:column"><div style="height:20px;background:blue"></div></div></div></div>`),"p0 [12800,0,12800,1280]")
         check("D1686 multicol: (control) a page break between grid rows on a page",orth(`<div style="display:grid">`+rr86+`<div style="break-before:page;height:20px;background:blue"></div></div>`),"p0 [] p1 [0,0,25600,1280]")
         check("D1686 sized item broken inside: (control) a block's",orth(sp86b+it86),"p0 [0,21760,25600,3840] p1 [0,0,25600,8960]")
+        // D1696 (B25 leftovers (73)): A FLEX OR GRID ITEM WITH A DEFINITE
+        // HEIGHT WHOSE LINES BREAK INSIDE IT FILLS THE ROOM (css-break-3 4.4,
+        // as a block's): 350px down a 400px page, two of its five 20px lines
+        // take 40px of the 50px room and it is 50px there, its 150px rest on
+        // the next page. It was its lines' 40px, then 160px. In a multicol
+        // column the same 50px and 150px. Local headless Chrome's
+        // (data/d1696/chrome.txt a1, a10, a11).
+        sp96:=`<div style="height:350px"></div>`
+        x96:=`X<br>X<br>X<br>X<br>X`
+        check("D1696 sized item whose lines break: a grid's fills the room",orth(sp96+`<div style="display:grid"><div style="height:200px;background:blue">`+x96+`</div></div>`),"p0 [0,22400,25600,3200] p1 [0,0,25600,9600]")
+        check("D1696 sized item whose lines break: a flex row's fills the room",orth(sp96+`<div style="display:flex"><div style="width:100px;height:200px;background:blue">`+x96+`</div></div>`),"p0 [0,22400,6400,3200] p1 [0,0,6400,9600]")
+        check("D1696 sized item whose lines break: a flex column's fills the room",orth(sp96+`<div style="display:flex;flex-direction:column"><div style="height:200px;background:blue">`+x96+`</div></div>`),"p0 [0,22400,25600,3200] p1 [0,0,25600,9600]")
+        check("D1696 sized item whose lines break: a grid's in a multicol column",orth(mc74+`<div style="display:grid"><div style="height:100px"></div><div style="height:200px;background:blue">`+x96+`</div></div></div>`),"p0 [0,6400,12800,3200 12800,0,12800,9600]")
+        check("D1696 sized item whose lines break: a second item's share past it",orth(sp96+`<div style="display:grid;grid-template-columns:100px 100px"><div style="height:200px">`+x96+`</div><div style="height:120px;background:blue">`+x96+`</div></div>`),"p0 [6400,22400,6400,3200] p1 [6400,0,6400,4480]")
+        check("D1696 sized item whose lines break: (control) a block's",orth(sp96+`<div style="height:200px;background:blue">`+x96+`</div>`),"p0 [0,22400,25600,3200] p1 [0,0,25600,9600]")
+        // D1696: A ROW ITEM THAT BROKE INSIDE ITSELF STARTS ITS CONTINUATION AT
+        // THE TOP: its block-start margin was spent on the first fragment and
+        // truncates at the break (css-break-3 5.2). The continuation laid
+        // the item out with its margin again, so a `margin-top: 350px` item
+        // drew 50px of itself 350px down every page (four pages of 50px for a
+        // 200px item; Chrome's 50px, then 150px at the next page's top;
+        // data/d1696/chrome.txt a15-a35).
+        // A box sliced in its slack is drawn whole, clipped to its band:
+        // 200px from 350px down, then from 50px above the next page's top.
+        mt96:=`margin-top:350px;height:200px;background:blue`
+        check("D1696 resumed item's margin: a flex row's",orth(`<div style="display:flex"><div style="width:100px;`+mt96+`">`+x96+`</div></div>`),"p0 [0,22400,6400,3200] p1 [0,0,6400,9600]")
+        check("D1696 resumed item's margin: a flex row's sliced in its slack",orth(`<div style="display:flex"><div style="width:100px;`+mt96+`"></div></div>`),"p0 [0,22400,6400,12800] p1 [0,-3200,6400,12800]")
+        check("D1696 resumed item's margin: a grid's",orth(`<div style="display:grid"><div style="`+mt96+`">`+x96+`</div></div>`),"p0 [0,22400,25600,3200] p1 [0,0,25600,9600]")
+        check("D1696 resumed item's margin: a grid's sliced in its slack",orth(`<div style="display:grid"><div style="`+mt96+`"></div></div>`),"p0 [0,22400,25600,12800] p1 [0,-3200,25600,12800]")
+        check("D1696 resumed item's margin: a wrapping row's first line",orth(`<div style="display:flex;flex-wrap:wrap"><div style="width:100px;`+mt96+`">`+x96+`</div><div style="width:100%;height:20px;background:blue"></div></div>`),"p0 [0,22400,6400,3200] p1 [0,0,6400,9600 0,9600,25600,1280]")
+        check("D1696 resumed item's margin: a flex column's",orth(`<div style="display:flex;flex-direction:column"><div style="`+mt96+`">`+x96+`</div><div style="height:20px;background:blue"></div></div>`),"p0 [0,22400,25600,3200] p1 [0,0,25600,9600 0,9600,25600,1280]")
+        check("D1696 resumed item's margin: a flex column's sliced in its slack",orth(`<div style="display:flex;flex-direction:column"><div style="`+mt96+`"></div><div style="height:20px;background:blue"></div></div>`),"p0 [0,22400,25600,12800] p1 [0,-3200,25600,12800 0,9600,25600,1280]")
+        check("D1696 resumed item's margin: a flex column's in a multicol column",orth(mc74+`<div style="display:flex;flex-direction:column"><div style="margin-top:100px;height:200px;background:blue">`+x96+`</div></div></div>`),"p0 [0,6400,12800,3200 12800,0,12800,9600]")
+        check("D1696 resumed item's margin: (control) a block's",orth(`<div style="`+mt96+`">`+x96+`</div>`),"p0 [0,22400,25600,3200] p1 [0,0,25600,9600]")
         check("D1674 multicol: a column break inside a table cell",orth(mc74+`<table style="border-spacing:0"><tr><td style="padding:0"><div style="height:20px;width:50px;background:red"></div><div style="break-before:column;height:20px;width:50px;background:blue"></div></td></tr></table></div>`),"p0 [12800,0,3200,1280]")
     }
     {

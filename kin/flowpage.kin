@@ -333,6 +333,28 @@
     (let [^I32 rp (td-at model at (td-rows))]
       (return (cells-at model (+ rp r))))))
 
+;; D1697 (B25 leftovers (4) (c)): a grid or flex row RESUMED on this page
+;; goes on inside the item that broke there, so the page is named on from it
+;; (css-page-3 5.1: the page a box's content is on takes its used value).
+;; The walk stopped at the container, so a `page: wide` box inside a grid or
+;; flex-row item broken by a forced break drew its second page unnamed (local
+;; headless Chrome names it). The first item in box order with a token of its
+;; own (a point inside it) that applies `page`; -1 for none, or for a box that
+;; is no row container resumed.
+(defn ^I32 fg-row-resumed [^Cells boxes ^Cells kids ^Cells pages ^Cells tokens
+                           ^I32 at]
+  (if (== (fg-item-parent (bx-at boxes at (bf-inner))) 0) (return -1))
+  (if (>= at (cells-len tokens)) (return -1))
+  (if (< (cells-at tokens at) 0) (return -1))
+  (let [^:mut ^I32 k 0]
+    (while (< k (bx-at boxes at (bf-count)))
+      (do (let [^I32 c (bx-kid boxes kids at k)]
+            (if (and (< c (cells-len tokens)) (>= (cells-at tokens c) 0))
+              (if (== (np-applies pages c) 1)
+                (return c))))
+          (set k (+ k 1)))))
+  (return -1))
+
 (defn ^:pub ^I32 fg-pending [^Cells cpg ^Cells boxes ^Cells kids ^Blob names
                               ^Cells pages ^Cells used ^Cells lines ^Cells tokens
                               ^Cells model ^I32 root]
@@ -341,10 +363,13 @@
       (do (if (> (bl-line-count lines at) 0) (return (fg-name cpg names pages used at)))
           (if (== (fg-walks boxes model at) 0)
             (let [^I32 trow (fg-table-row model tokens at)
+                  ^I32 ritem (fg-row-resumed boxes kids pages tokens at)
                   ^I32 edge (fg-edge-start boxes kids pages tokens at)]
               (if (>= trow 0) (return (fg-name cpg names pages used trow)))
-              (if (< edge 0) (return (fg-name cpg names pages used at)))
-              (set at edge))
+              (if (>= ritem 0)
+                (set at ritem)
+                (do (if (< edge 0) (return (fg-name cpg names pages used at)))
+                    (set at edge))))
             (let [^:mut ^I32 k 0 ^:mut ^I32 child -1]
               (if (< at (cells-len tokens)) (set k (cells-at tokens at)))
               (if (< k 0) (set k 0))
@@ -403,8 +428,13 @@
   (cells-push out inline) (cells-push out first) (cells-push out next)
   (let [^:mut ^I32 b 0]
     (while (< b (bx-count boxes))
-      (do (let [^:mut ^I32 starts 0]
-            (if (and (== (np-applies pages b) 1) (>= (np-from pages b) 0))
+      (do (let [^:mut ^I32 starts 0
+                ^I32 applies (np-applies pages b)]
+            (comment "D1697: and a grid or flex item, whose `page` waits for")
+            (comment "placement here (`fg-item-wait`): the walk visits it only")
+            (comment "where it applies it (`fg-group-item`).")
+            (if (and (or (== applies 1) (== applies (fg-item-wait)))
+                     (>= (np-from pages b) 0))
               (if (== (bk-forces (bl-break-at brk b (bl-before)) (bk-type-page)) 1)
                 (set starts 1)))
             (cells-push out starts))
@@ -425,6 +455,19 @@
   (cells-push out (+ (- page (cells-at gstart at)) 1))
   (return 1))
 
+(defn ^I32 fg-group-item [^Cells boxes ^Cells kids ^Cells pages ^Cells tokens
+                          ^I32 at]
+  (comment "D1697 (B25 leftovers (4) (c)): the walk goes on into a grid's or")
+  (comment "flex container's item as `fg-pending` does -- the item it resumed")
+  (comment "inside (`fg-row-resumed`), else a fresh one's start item")
+  (comment "(`fg-edge-start`) -- so a group an item starts (its `page` and its")
+  (comment "forced `break-before`, css-gcpm-3 3.2) holds its pages: its second")
+  (comment "page was counted in the document (`wide:nth(2)` on the group's first")
+  (comment "page, not its second). -1 for none, which ends the walk.")
+  (let [^I32 r (fg-row-resumed boxes kids pages tokens at)]
+    (if (>= r 0) (return r)))
+  (return (fg-edge-start boxes kids pages tokens at)))
+
 (defn ^:pub ^I32 fg-groups [^Cells boxes ^Cells kids ^Cells pages ^Cells lines
                             ^Cells tokens ^I32 root ^Cells pgroups ^:mut ^Cells gstart
                             ^I32 page ^I32 open ^:mut ^Cells out]
@@ -437,7 +480,8 @@
     (while (>= at 0)
       (do (fg-group-visit pgroups pages gstart at page open out)
           (if (> (bl-line-count lines at) 0) (set at -1)
-            (if (== (fg-flow (bx-at boxes at (bf-inner))) 0) (set at -1)
+            (if (== (fg-flow (bx-at boxes at (bf-inner))) 0)
+              (set at (fg-group-item boxes kids pages tokens at))
               (let [^:mut ^I32 k 0 ^:mut ^I32 child -1]
                 (if (< at (cells-len tokens)) (set k (cells-at tokens at)))
                 (if (< k 0) (set k 0))

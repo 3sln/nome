@@ -3115,6 +3115,17 @@ block does (not a size-contained one, which is monolithic; `bl-item-carries`:
 rest of its size (a `height: 200px` item broken 60px down is 140px there; it
 showed its whole height again, or its lines' rest, and one whose only child
 broke moved whole), a grid's row on the continuation sized by that rest.
+Since D1696 one whose LINES break there is sized by its box model on that
+first fragment too (`bl-item-broke-whole`), so it fills the room rather than
+its lines' height (40px of a 50px room, its continuation 160px; a block's and
+Chrome's 50px and 150px). And an item that STARTED on an earlier fragment --
+it broke inside, or was sliced in its slack -- starts the row's continuation
+at its top, its block-start margin spent there and truncated at the break
+(css-break-3 §5.2): a one-line row's (`bl-row-resumed-y`), a wrapping row's
+first line, a grid's first row (`bl-grid-top`) and a flex column's first item
+(`bl-col-margin-spent`). The continuation laid the item out with its margin
+again, so a `margin-top: 150px` item drew 50px of itself 150px down every
+page (four pages for a 200px item where Chrome takes two).
 
 **A row a fresh page holds breaks at the page end too** (D1574; owner
 decision 2026-12-09, "break like Chrome", replacing D1128's rule for flex and
@@ -3332,10 +3343,19 @@ own forced `break-before`/`break-after` is its first row's/last row's
 a named page or an `avoid` takes the captions with the rows; the values
 its first and last rows propagate stay the table box's, breaks between a
 caption and the rows. One before a
-later body group was never taken. Not done: a
-name on a table cell (page applies to rows, not cells; Chrome breaks),
-`:nth()` page groups opened by such an item, and a name between two grid
-rows. A
+later body group was never taken. A page a grid or flex row RESUMES on is
+named on from the item it resumed inside (D1697, `fg-row-resumed`: the first
+in box order with a token of its own that applies `page`), so a named box
+inside an item broken across pages names each of its pages (it was the
+container's, unnamed, from the second; Chrome names it); and such an item
+with a `page` and a forced `break-before` starts a page group (css-gcpm-3
+§3.2) that holds its pages (`fg-groups-init` reads its waiting `page`,
+`fg-group-item` walks into it), so `wide:nth(2)` is the group's second page,
+as a block's (it was the document's). Not done: a name on a table cell
+(page applies to rows, not cells; Chrome breaks), and a group a table row
+starts (the group walk does not enter a table). A name between two grid
+rows forces nothing (as Chrome; Chrome names the grid's page from any
+item, D1553). A
 `column-reverse` container is cut the same way in visual order -- the
 unfragmented picture cut where the page ends, its continuation laying out
 the children up to the cut one, its visually first item (its last child)

@@ -384,6 +384,28 @@ pub(crate) fn fg_table_row(model: &mut crate::port::Cells, tokens: &mut crate::p
     let rp: i32 = td_at(model, at, td_rows());
     return crate::port::cells_at(model, rp + r);
 }
+pub(crate) fn fg_row_resumed(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, pages: &mut crate::port::Cells, tokens: &mut crate::port::Cells, at: i32) -> i32 {
+    if fg_item_parent(bx_at(boxes, at, bf_inner())) == 0 {
+        return -1;
+    }
+    if at >= crate::port::cells_len(tokens) {
+        return -1;
+    }
+    if crate::port::cells_at(tokens, at) < 0 {
+        return -1;
+    }
+    let mut k: i32 = 0;
+    while k < bx_at(boxes, at, bf_count()) {
+        let c: i32 = bx_kid(boxes, kids, at, k);
+        if (c < crate::port::cells_len(tokens)) && (crate::port::cells_at(tokens, c) >= 0) {
+            if np_applies(pages, c) == 1 {
+                return c;
+            }
+        }
+        k += 1;
+    }
+    return -1;
+}
 pub fn fg_pending(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, used: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32) -> i32 {
     let mut at: i32 = root;
     while at >= 0 {
@@ -392,14 +414,19 @@ pub fn fg_pending(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, 
         }
         if fg_walks(boxes, model, at) == 0 {
             let trow: i32 = fg_table_row(model, tokens, at);
+            let ritem: i32 = fg_row_resumed(boxes, kids, pages, tokens, at);
             let edge: i32 = fg_edge_start(boxes, kids, pages, tokens, at);
             if trow >= 0 {
                 return fg_name(cpg, names, pages, used, trow);
             }
-            if edge < 0 {
-                return fg_name(cpg, names, pages, used, at);
+            if ritem >= 0 {
+                at = ritem;
+            } else {
+                if edge < 0 {
+                    return fg_name(cpg, names, pages, used, at);
+                }
+                at = edge;
             }
-            at = edge;
         } else {
             let mut k: i32 = 0;
             let mut child: i32 = -1;
@@ -460,7 +487,11 @@ pub fn fg_groups_init(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cel
     let mut b: i32 = 0;
     while b < bx_count(boxes) {
         let mut starts: i32 = 0;
-        if (np_applies(pages, b) == 1) && (np_from(pages, b) >= 0) {
+        let applies: i32 = np_applies(pages, b);
+        // D1697: and a grid or flex item, whose `page` waits for
+        // placement here (`fg-item-wait`): the walk visits it only
+        // where it applies it (`fg-group-item`).
+        if ((applies == 1) || (applies == fg_item_wait())) && (np_from(pages, b) >= 0) {
             if bk_forces(bl_break_at(brk, b, bl_before()), bk_type_page()) == 1 {
                 starts = 1;
             }
@@ -492,6 +523,20 @@ pub(crate) fn fg_group_visit(pgroups: &mut crate::port::Cells, pages: &mut crate
     crate::port::cells_push(out, (page - crate::port::cells_at(gstart, at)) + 1);
     return 1;
 }
+pub(crate) fn fg_group_item(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, pages: &mut crate::port::Cells, tokens: &mut crate::port::Cells, at: i32) -> i32 {
+    // D1697 (B25 leftovers (4) (c)): the walk goes on into a grid's or
+    // flex container's item as `fg-pending` does -- the item it resumed
+    // inside (`fg-row-resumed`), else a fresh one's start item
+    // (`fg-edge-start`) -- so a group an item starts (its `page` and its
+    // forced `break-before`, css-gcpm-3 3.2) holds its pages: its second
+    // page was counted in the document (`wide:nth(2)` on the group's first
+    // page, not its second). -1 for none, which ends the walk.
+    let r: i32 = fg_row_resumed(boxes, kids, pages, tokens, at);
+    if r >= 0 {
+        return r;
+    }
+    return fg_edge_start(boxes, kids, pages, tokens, at);
+}
 pub fn fg_groups(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, pages: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, root: i32, pgroups: &mut crate::port::Cells, mut gstart: &mut crate::port::Cells, page: i32, open: i32, mut out: &mut crate::port::Cells) -> i32 {
     // The groups page `page` is in, as `nome.pagesel` reads them: the
     // group's name span and the page's position in it. `open` says
@@ -506,7 +551,7 @@ pub fn fg_groups(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
         if bl_line_count(lines, at) > 0 {
             at = -1;
         } else if fg_flow(bx_at(boxes, at, bf_inner())) == 0 {
-            at = -1;
+            at = fg_group_item(boxes, kids, pages, tokens, at);
         } else {
             let mut k: i32 = 0;
             let mut child: i32 = -1;

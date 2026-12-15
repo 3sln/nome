@@ -3875,6 +3875,27 @@ pub(crate) fn bl_para_whole(boxes: &mut crate::port::Cells, lines: &mut crate::p
     let presumed: i32 = bl_resumed(tokens, r#box);
     return bl_size_box_of(boxes, lines, heights, facts, model, tokens, r#box, room, walking, cut, kind, presumed);
 }
+pub(crate) fn bl_item_broke_whole(lines: &mut crate::port::Cells, r#box: i32, whole: i32, broken: i32) -> i32 {
+    // D1696 (B25 leftovers (73)): whether a paragraph's fragment is
+    // sized by its box model: `bl-para-whole`'s answer, or a flex or
+    // grid item's whose LINES BROKE inside its definite size on this
+    // fragment (`bl-size-broken` by `bl-item-carries`, the only way it
+    // says 1 where `bl-para-whole` says 0). Such a box fills the room
+    // (css-break-3 4.4, `bl-broken-size`) and its continuation takes the
+    // rest: a 200px item whose two lines took 40px of a 50px room was
+    // 40px tall there and 160px on its continuation (local headless
+    // Chrome 50px and 150px, as a block's).
+    if whole == 1 {
+        return 1;
+    }
+    if broken == 0 {
+        return 0;
+    }
+    if bl_line_count(lines, r#box) <= 0 {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn bl_size_splits(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, walking: i32, cut: i32, stopped: i32, pending: i32, content: i32, size: i32, kind: i32) -> i32 {
     // Whether this fragment ends at the room with its definite size
     // (or minimum) carried on: every child laid out and the content
@@ -5193,6 +5214,30 @@ pub(crate) fn bl_row_pushed_y(y: i32, pushed: i32, left: i32) -> i32 {
     }
     return left - 1;
 }
+pub(crate) fn bl_row_resumed_y(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kid: i32, y: i32, finside: i32, rcarry: i32) -> i32 {
+    // D1696: where item `kid` of a row's continuation starts when it
+    // STARTED ON AN EARLIER FRAGMENT and broke inside (its token a point
+    // inside it, `bl-resumed`): at the continuation's top, its block-start
+    // margin spent there and truncated at the break (css-break-3 5.2). The
+    // continuation's line was laid out again with the margin, so a
+    // `margin-top: 150px` item broken on the first page drew 150px down
+    // every later page, its 200px shown 50px a page over four pages (local
+    // headless Chrome 50px, then 150px at the next page's top). A row
+    // breaking in its own slack places its items itself (`bl-row-carry-y`).
+    if (finside == 0) || (rcarry == 1) {
+        return y;
+    }
+    if bl_resumed(tokens, kid) == 1 {
+        return 0;
+    }
+    // And for one sliced in its slack at the break (D1562), which
+    // finished there with what it showed in its consumed cell
+    // (`bl-row-slice-in`): the continuation shows it from there.
+    if bl_row_slice_in(tokens, boxes, kid) > 0 {
+        return 0;
+    }
+    return y;
+}
 pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32, reverse: i32, forced: i32) -> i32 {
     // D1545: one resumed past its last line holds its end edge alone.
     let ronly: i32 = bl_end_only(frags, links, results, kidbuf, boxes, facts, model, brk, tokens, r#box, avail, mode, dir);
@@ -5437,6 +5482,26 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
     let mut rcarry: i32 = 0;
     let mut rleft: i32 = 0;
     let mut rtall: i32 = 0;
+    // D1696: A WRAPPING ROW'S CONTINUATION starts each item of its
+    // first line that started on an earlier fragment at the line's
+    // top (`bl-row-resumed-y`, the one-line row's rule): its
+    // block-start margin was spent there. The line was laid out again
+    // with it, so the item drew that far down every later page.
+    if (finside == 1) && (single == 0) {
+        if l0 < nlines {
+            let rtop: i32 = ebs + crate::port::cells_at(kidbuf, lbase + (l0 * 2));
+            let mut rj: i32 = 0;
+            while rj < count {
+                let rbox: i32 = fr_at(frags, crate::port::cells_at(kidbuf, kmark + (rj * 3)), ff_box());
+                if bm_at(model, rbox, bm_flex_line()) == l0 {
+                    if bl_row_resumed_y(tokens, boxes, rbox, 1, finside, 0) == 0 {
+                        crate::port::cells_set(kidbuf, (kmark + (rj * 3)) + 2, rtop);
+                    }
+                }
+                rj += 1;
+            }
+        }
+    }
     // D1528: an `auto`-height one's only where it consumed something
     // (`bl-auto-spent`): a row no page holds split as D1296's has not.
     if (finside == 1) && (single == 1) {
@@ -5567,7 +5632,7 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                             let fy0: i32 = crate::port::cells_at(kidbuf, (kmark + (fj * 3)) + 2) - ebs;
                             let fpush: i32 = (finside * (1 - rcarry)) * bl_row_unstarted(tokens, fbox);
                             let fabove: i32 = fpush * bl_consumed_at(tokens, boxes, fbox);
-                            let fy: i32 = bl_row_pushed_y(bl_row_carry_y(fy0, rcarry, finside, own - rleft), fpush, fabove);
+                            let fy: i32 = bl_row_resumed_y(tokens, boxes, fbox, bl_row_pushed_y(bl_row_carry_y(fy0, rcarry, finside, own - rleft), fpush, fabove), finside, rcarry);
                             let fbot: i32 = bl_margin(bm_at(model, fbox, bm_margin_block_end()));
                             let froom: i32 = bl_room_less(frowroom, (fy + fbot) + fcut);
                             let mut ff: i32 = -1;
@@ -6778,6 +6843,44 @@ pub(crate) fn bl_col_slice_in(mut frags: &mut crate::port::Cells, links: &mut cr
     bl_band(frags, links, f0, yin, fsize);
     return yin;
 }
+pub(crate) fn bl_col_margin_spent(frags: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, tokens: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, kmark: i32, count: i32, k0: i32, cresumed: i32, crev: i32, ebs: i32) -> i32 {
+    // D1696: a column continuation that resumes INSIDE item `k0` -- its
+    // content broke there (`bl-resumed`) or it was sliced in its slack
+    // (`bl-slice-in`) -- starts it at the content box's top: its
+    // block-start margin was spent on the page before and truncates at
+    // the break (css-break-3 5.2), as a block's child's. The items were
+    // laid out again with it, so a `margin-top: 150px` item broken on the
+    // first page drew 150px down every later page (four pages for local
+    // headless Chrome's two). Every row moves up by it; answers how far.
+    if count == 0 {
+        return 0;
+    }
+    if cresumed == 0 {
+        return 0;
+    }
+    if crev != 0 {
+        return 0;
+    }
+    let f0: i32 = crate::port::cells_at(kidbuf, kmark);
+    let kb: i32 = fr_at(frags, f0, ff_box());
+    if kb != bx_kid(boxes, kids, r#box, k0) {
+        return 0;
+    }
+    if (bl_resumed(tokens, kb) == 0) && (bl_slice_in(tokens, boxes, r#box, kb, k0, cresumed) <= 0) {
+        return 0;
+    }
+    let mar: i32 = lu_min(bl_margin(bm_at(model, kb, bm_margin_block_start())), crate::port::cells_at(kidbuf, kmark + 2) - ebs);
+    if mar <= 0 {
+        return 0;
+    }
+    let mut r: i32 = 0;
+    while r < count {
+        let at: i32 = (kmark + (r * 3)) + 2;
+        crate::port::cells_set(kidbuf, at, crate::port::cells_at(kidbuf, at) - mar);
+        r += 1;
+    }
+    return mar;
+}
 pub(crate) fn bl_col_big(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, inner: i32, kmark: i32, row: i32, room: i32, mode: i32, dir: i32, reverse: i32) -> i32 {
     // D1351: item row `row` of a wrapping column split into stacks of
     // lines (D1349) is a line taller than the room: it breaks against
@@ -7980,6 +8083,16 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
     }
     bl_flex_relay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, emark_f, emark_l, emark_r, inner, mode, dir);
     crate::port::cells_drop(kidbuf, kmark + (count * 3));
+    // D1696: a continuation resuming INSIDE an item spent its
+    // block-start margin on the page before (`bl-col-margin-spent`).
+    if (wfirst > 0) && (wn == 0) {
+        let cmar: i32 = bl_col_margin_spent(frags, boxes, kids, tokens, kidbuf, model, r#box, kmark, wfirst, k0, cresumed, crev, ebs);
+        if cmar > 0 {
+            if definite == 0 {
+                content -= cmar;
+            }
+        }
+    }
     // D1351: a continuation resuming at an item an earlier page
     // sliced shows it from where that slice ended.
     if wfirst > 0 {
@@ -9470,7 +9583,7 @@ pub(crate) fn bl_grid_own_rest(size: i32, inside: i32, reach: i32) -> i32 {
     }
     return size;
 }
-pub(crate) fn bl_grid_top(model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, kb: i32, row: i32, r0: i32, ginside: i32) -> i32 {
+pub(crate) fn bl_grid_top(model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kb: i32, row: i32, r0: i32, ginside: i32) -> i32 {
     // D1686 (B25 leftovers (72)): an item's block-start margin in a grid
     // fragment -- nought for one PUSHED WHOLE from the fragment before
     // into this continuation's first row (`bl-row-item-pushed`): the
@@ -9478,6 +9591,16 @@ pub(crate) fn bl_grid_top(model: &mut crate::port::Cells, tokens: &mut crate::po
     // item starts at the row's top here (local headless Chrome the same).
     if (ginside == 1) && (row == r0) {
         if bl_row_unstarted(tokens, kb) == 1 {
+            return 0;
+        }
+    }
+    // D1696: and for one that STARTED on an earlier fragment and broke
+    // inside (`bl-resumed`) or was sliced in its slack there
+    // (`bl-row-slice-in`): its margin was spent there (a `margin-top:
+    // 150px` item drew 150px down every later page, four pages for
+    // Chrome's two).
+    if (ginside == 1) && (row == r0) {
+        if (bl_resumed(tokens, kb) == 1) || (bl_row_slice_in(tokens, boxes, kb) > 0) {
             return 0;
         }
     }
@@ -9552,7 +9675,7 @@ pub(crate) fn bl_grid_split(mut frags: &mut crate::port::Cells, mut links: &mut 
         let gkid: i32 = bx_kid(boxes, kids, r#box, gk2);
         if af_at(facts, gkid, af_flow()) == 1 {
             if bl_grid_cell(model, r#box, gkid, bm_grid_row()) == row {
-                let gtop: i32 = bl_grid_top(model, tokens, gkid, row, row, inside);
+                let gtop: i32 = bl_grid_top(model, tokens, boxes, gkid, row, row, inside);
                 let gbot: i32 = bl_margin(bm_at(model, gkid, bm_margin_block_end()));
                 let groom: i32 = bl_room_less(room, gtop + gbot);
                 let gpf: i32 = bl_row_item_cut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, gkid, inner, groom, inside, 0, mode, dir);
@@ -10631,7 +10754,7 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
             let kb: i32 = fr_at(frags, f, ff_box());
             let row: i32 = bl_grid_start_in(model, r#box, kb, r0, gcarry);
             let rows: i32 = (bl_grid_cell(model, r#box, kb, bm_grid_row()) + bl_grid_cell(model, r#box, kb, bm_grid_rows())) - row;
-            let outer: i32 = fr_at(frags, f, ff_block_size()) + (bl_grid_top(model, tokens, kb, row, r0, ginside) + bl_margin(bm_at(model, kb, bm_margin_block_end())));
+            let outer: i32 = fr_at(frags, f, ff_block_size()) + (bl_grid_top(model, tokens, boxes, kb, row, r0, ginside) + bl_margin(bm_at(model, kb, bm_margin_block_end())));
             let sub: i32 = bl_sub_rows(model, kb);
             // D1407: a row subgrid's items in its place.
             if (pass == 0) && (rows > gspan) {
@@ -10678,7 +10801,7 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
             let fkb: i32 = fr_at(frags, ff, ff_box());
             let frow: i32 = bl_grid_start_in(model, r#box, fkb, r0, gcarry);
             let frows: i32 = (bl_grid_cell(model, r#box, fkb, bm_grid_row()) + bl_grid_cell(model, r#box, fkb, bm_grid_rows())) - frow;
-            let fouter: i32 = fr_at(frags, ff, ff_block_size()) + (bl_grid_top(model, tokens, fkb, frow, r0, ginside) + bl_margin(bm_at(model, fkb, bm_margin_block_end())));
+            let fouter: i32 = fr_at(frags, ff, ff_block_size()) + (bl_grid_top(model, tokens, boxes, fkb, frow, r0, ginside) + bl_margin(bm_at(model, fkb, bm_margin_block_end())));
             if bl_sub_rows(model, fkb) == 0 {
                 let ghyp: i32 = bl_grid_fr_item(model, cands, gtab, gexp, nrows, rgap, frow, frows, fouter);
                 if ghyp > gfrac {
@@ -11458,7 +11581,7 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
         let kq: i32 = fr_at(frags, fq, ff_box());
         let row: i32 = bl_grid_start_in(model, r#box, kq, r0, gcarry);
         let mut rows: i32 = (bl_grid_cell(model, r#box, kq, bm_grid_row()) + bl_grid_cell(model, r#box, kq, bm_grid_rows())) - row;
-        let top: i32 = bl_grid_top(model, tokens, kq, row, r0, ginside);
+        let top: i32 = bl_grid_top(model, tokens, boxes, kq, row, r0, ginside);
         let bot: i32 = bl_margin(bm_at(model, kq, bm_margin_block_end()));
         let mut y: i32 = 0;
         let mut area: i32 = rgap * (rows - 1);
@@ -17010,20 +17133,21 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     }
     let span: i32 = bl_flush(links, kidbuf, kmark, frags, facts, r#box, isize);
     let end_edge: i32 = bl_walk_pick(bl_pend_edge(boxes, lines, tokens, r#box, bl_edge_end(model, brk, r#box, stopped)), 0, walking);
-    let whole: i32 = bl_para_whole(boxes, lines, heights, facts, model, tokens, r#box, room, walking, cut, kind);
-    let para_size: i32 = bl_para_size(boxes, kids, facts, model, lines, heights, r#box, content, lastborder, lastbottom, top_edge, end_edge, escaping, parafrom, paralines, whole);
-    let raw_size: i32 = bl_past_end_size(boxes, lines, tokens, r#box, para_size, top_edge, end_edge);
-    let bsize0: i32 = bl_cut_size(cut, lastborder, bl_contain(facts, model, flts, r#box, raw_size, top_edge, end_edge, emark_q / 5));
+    let whole0: i32 = bl_para_whole(boxes, lines, heights, facts, model, tokens, r#box, room, walking, cut, kind);
     let carried0: i32 = bl_size_carried(tokens, boxes, r#box);
     let maxonly: i32 = bl_max_only(facts, model, r#box);
     let carried: i32 = carried0 * (1 - maxonly);
+    let broken: i32 = bl_size_broken(boxes, lines, heights, facts, model, tokens, r#box, room, walking, cut, stopped, kind, carried);
+    let whole: i32 = bl_item_broke_whole(lines, r#box, whole0, broken);
+    let para_size: i32 = bl_para_size(boxes, kids, facts, model, lines, heights, r#box, content, lastborder, lastbottom, top_edge, end_edge, escaping, parafrom, paralines, whole);
+    let raw_size: i32 = bl_past_end_size(boxes, lines, tokens, r#box, para_size, top_edge, end_edge);
+    let bsize0: i32 = bl_cut_size(cut, lastborder, bl_contain(facts, model, flts, r#box, raw_size, top_edge, end_edge, emark_q / 5));
     let maxcarried: i32 = bl_max_carried(tokens, boxes, facts, model, r#box);
     let sized_less: i32 = bl_size_less(bsize0, lu_clamp(bm_at(model, r#box, bm_edges_block_start())), top_edge, end_edge, carried);
     let sized_floor: i32 = bl_size_floor(boxes, kids, facts, model, r#box, content, lastborder, lastbottom, end_edge, escaping, attached, sized_less, carried);
     let sized_para: i32 = bl_para_floor(lines, heights, facts, model, r#box, whole, sized_floor, parafrom, paralines, top_edge, end_edge);
     let sized: i32 = bl_max_left(facts, model, r#box, sized_para, maxcarried, top_edge, end_edge, stopped, bl_page_room(tokens, boxes));
     let splits: i32 = bl_size_splits(boxes, lines, heights, facts, model, tokens, r#box, room, walking, cut, stopped, pending, content, sized, kind);
-    let broken: i32 = bl_size_broken(boxes, lines, heights, facts, model, tokens, r#box, room, walking, cut, stopped, kind, carried);
     let spent: i32 = bl_size_spent(boxes, lines, facts, model, brk, tokens, r#box, carried);
     let ends: i32 = bl_size_ends(boxes, lines, facts, model, brk, r#box, broken, spent, room, top_edge, carried);
     let mover: i32 = bl_max_over(model, r#box, maxonly, maxcarried, stopped, lu_max(sized_para, lu_add(content, end_edge)), top_edge, end_edge);

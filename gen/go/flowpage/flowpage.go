@@ -411,6 +411,30 @@ func fgTableRow(model *port.Cells, tokens *port.Cells, at int32) int32 {
 	return modelV[rp+r]
 }
 
+func fgRowResumed(boxes *port.Cells, kids *port.Cells, pages *port.Cells, tokens *port.Cells, at int32) int32 {
+	tokensV := tokens.V
+	if fgItemParent(boxtree.BxAt(boxes, at, boxtree.BfInner())) == 0 {
+		return -1
+	}
+	if at >= int32(len(tokensV)) {
+		return -1
+	}
+	if tokensV[at] < 0 {
+		return -1
+	}
+	var k int32 = 0
+	for k < boxtree.BxAt(boxes, at, boxtree.BfCount()) {
+		var c int32 = boxtree.BxKid(boxes, kids, at, k)
+		if (c < int32(len(tokensV))) && (tokensV[c] >= 0) {
+			if namedpage.NpApplies(pages, c) == 1 {
+				return c
+			}
+		}
+		k += 1
+	}
+	return -1
+}
+
 func FgPending(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, used *port.Cells, lines *port.Cells, tokens *port.Cells, model *port.Cells, root int32) int32 {
 	tokensV := tokens.V
 	var at int32 = root
@@ -420,14 +444,19 @@ func FgPending(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byt
 		}
 		if fgWalks(boxes, model, at) == 0 {
 			var trow int32 = fgTableRow(model, tokens, at)
+			var ritem int32 = fgRowResumed(boxes, kids, pages, tokens, at)
 			var edge int32 = fgEdgeStart(boxes, kids, pages, tokens, at)
 			if trow >= 0 {
 				return FgName(cpg, names, pages, used, trow)
 			}
-			if edge < 0 {
-				return FgName(cpg, names, pages, used, at)
+			if ritem >= 0 {
+				at = ritem
+			} else {
+				if edge < 0 {
+					return FgName(cpg, names, pages, used, at)
+				}
+				at = edge
 			}
-			at = edge
 		} else {
 			var k int32 = 0
 			var child int32 = -1
@@ -491,7 +520,11 @@ func FgGroupsInit(cpg *port.Cells, boxes *port.Cells, brk *port.Cells, pages *po
 	var b int32 = 0
 	for b < boxtree.BxCount(boxes) {
 		var starts int32 = 0
-		if (namedpage.NpApplies(pages, b) == 1) && (namedpage.NpFrom(pages, b) >= 0) {
+		var applies int32 = namedpage.NpApplies(pages, b)
+		// D1697: and a grid or flex item, whose `page` waits for
+		// placement here (`fg-item-wait`): the walk visits it only
+		// where it applies it (`fg-group-item`).
+		if ((applies == 1) || (applies == FgItemWait())) && (namedpage.NpFrom(pages, b) >= 0) {
 			if breaks.BkForces(blocklayout.BlBreakAt(brk, b, blocklayout.BlBefore()), breaks.BkTypePage()) == 1 {
 				starts = 1
 			}
@@ -528,6 +561,21 @@ func fgGroupVisit(pgroups *port.Cells, pages *port.Cells, gstart *port.Cells, at
 	return 1
 }
 
+func fgGroupItem(boxes *port.Cells, kids *port.Cells, pages *port.Cells, tokens *port.Cells, at int32) int32 {
+	// D1697 (B25 leftovers (4) (c)): the walk goes on into a grid's or
+	// flex container's item as `fg-pending` does -- the item it resumed
+	// inside (`fg-row-resumed`), else a fresh one's start item
+	// (`fg-edge-start`) -- so a group an item starts (its `page` and its
+	// forced `break-before`, css-gcpm-3 3.2) holds its pages: its second
+	// page was counted in the document (`wide:nth(2)` on the group's first
+	// page, not its second). -1 for none, which ends the walk.
+	var r int32 = fgRowResumed(boxes, kids, pages, tokens, at)
+	if r >= 0 {
+		return r
+	}
+	return fgEdgeStart(boxes, kids, pages, tokens, at)
+}
+
 func FgGroups(boxes *port.Cells, kids *port.Cells, pages *port.Cells, lines *port.Cells, tokens *port.Cells, root int32, pgroups *port.Cells, gstart *port.Cells, page int32, open int32, out *port.Cells) int32 {
 	tokensV := tokens.V
 	// The groups page `page` is in, as `nome.pagesel` reads them: the
@@ -543,7 +591,7 @@ func FgGroups(boxes *port.Cells, kids *port.Cells, pages *port.Cells, lines *por
 		if blocklayout.BlLineCount(lines, at) > 0 {
 			at = -1
 		} else if fgFlow(boxtree.BxAt(boxes, at, boxtree.BfInner())) == 0 {
-			at = -1
+			at = fgGroupItem(boxes, kids, pages, tokens, at)
 		} else {
 			var k int32 = 0
 			var child int32 = -1

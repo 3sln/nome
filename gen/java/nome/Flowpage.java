@@ -358,6 +358,28 @@ final class Flowpage {
         int rp = Tabledata.tdAt(model, at, Tabledata.tdRows());
         return Port.cellsAt(model, rp + r);
     }
+    public static int fgRowResumed(Port.Cells boxes, Port.Cells kids, Port.Cells pages, Port.Cells tokens, int at) {
+        if (fgItemParent(Boxtree.bxAt(boxes, at, Boxtree.bfInner())) == 0) {
+            return -1;
+        }
+        if (at >= Port.cellsLen(tokens)) {
+            return -1;
+        }
+        if (Port.cellsAt(tokens, at) < 0) {
+            return -1;
+        }
+        int k = 0;
+        while (k < Boxtree.bxAt(boxes, at, Boxtree.bfCount())) {
+            int c = Boxtree.bxKid(boxes, kids, at, k);
+            if ((c < Port.cellsLen(tokens)) && (Port.cellsAt(tokens, c) >= 0)) {
+                if (Namedpage.npApplies(pages, c) == 1) {
+                    return c;
+                }
+            }
+            k += 1;
+        }
+        return -1;
+    }
     public static int fgPending(Port.Cells cpg, Port.Cells boxes, Port.Cells kids, byte[] names, Port.Cells pages, Port.Cells used, Port.Cells lines, Port.Cells tokens, Port.Cells model, int root) {
         int at = root;
         while (at >= 0) {
@@ -366,14 +388,19 @@ final class Flowpage {
             }
             if (fgWalks(boxes, model, at) == 0) {
                 int trow = fgTableRow(model, tokens, at);
+                int ritem = fgRowResumed(boxes, kids, pages, tokens, at);
                 int edge = fgEdgeStart(boxes, kids, pages, tokens, at);
                 if (trow >= 0) {
                     return fgName(cpg, names, pages, used, trow);
                 }
-                if (edge < 0) {
-                    return fgName(cpg, names, pages, used, at);
+                if (ritem >= 0) {
+                    at = ritem;
+                } else {
+                    if (edge < 0) {
+                        return fgName(cpg, names, pages, used, at);
+                    }
+                    at = edge;
                 }
-                at = edge;
             } else {
                 int k = 0;
                 int child = -1;
@@ -434,7 +461,11 @@ final class Flowpage {
         int b = 0;
         while (b < Boxtree.bxCount(boxes)) {
             int starts = 0;
-            if ((Namedpage.npApplies(pages, b) == 1) && (Namedpage.npFrom(pages, b) >= 0)) {
+            int applies = Namedpage.npApplies(pages, b);
+            // D1697: and a grid or flex item, whose `page` waits for
+            // placement here (`fg-item-wait`): the walk visits it only
+            // where it applies it (`fg-group-item`).
+            if (((applies == 1) || (applies == fgItemWait())) && (Namedpage.npFrom(pages, b) >= 0)) {
                 if (Breaks.bkForces(Blocklayout.blBreakAt(brk, b, Blocklayout.blBefore()), Breaks.bkTypePage()) == 1) {
                     starts = 1;
                 }
@@ -466,6 +497,20 @@ final class Flowpage {
         Port.cellsPush(out, (page - Port.cellsAt(gstart, at)) + 1);
         return 1;
     }
+    public static int fgGroupItem(Port.Cells boxes, Port.Cells kids, Port.Cells pages, Port.Cells tokens, int at) {
+        // D1697 (B25 leftovers (4) (c)): the walk goes on into a grid's or
+        // flex container's item as `fg-pending` does -- the item it resumed
+        // inside (`fg-row-resumed`), else a fresh one's start item
+        // (`fg-edge-start`) -- so a group an item starts (its `page` and its
+        // forced `break-before`, css-gcpm-3 3.2) holds its pages: its second
+        // page was counted in the document (`wide:nth(2)` on the group's first
+        // page, not its second). -1 for none, which ends the walk.
+        int r = fgRowResumed(boxes, kids, pages, tokens, at);
+        if (r >= 0) {
+            return r;
+        }
+        return fgEdgeStart(boxes, kids, pages, tokens, at);
+    }
     public static int fgGroups(Port.Cells boxes, Port.Cells kids, Port.Cells pages, Port.Cells lines, Port.Cells tokens, int root, Port.Cells pgroups, Port.Cells gstart, int page, int open, Port.Cells out) {
         // The groups page `page` is in, as `nome.pagesel` reads them: the
         // group's name span and the page's position in it. `open` says
@@ -480,7 +525,7 @@ final class Flowpage {
             if (Blocklayout.blLineCount(lines, at) > 0) {
                 at = -1;
             } else if (fgFlow(Boxtree.bxAt(boxes, at, Boxtree.bfInner())) == 0) {
-                at = -1;
+                at = fgGroupItem(boxes, kids, pages, tokens, at);
             } else {
                 int k = 0;
                 int child = -1;

@@ -3853,6 +3853,27 @@ internal static class Blocklayout {
         int presumed = BlResumed(tokens, box);
         return BlSizeBoxOf(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind, presumed);
     }
+    internal static int BlItemBrokeWhole(Port.Cells lines, int box, int whole, int broken) {
+        // D1696 (B25 leftovers (73)): whether a paragraph's fragment is
+        // sized by its box model: `bl-para-whole`'s answer, or a flex or
+        // grid item's whose LINES BROKE inside its definite size on this
+        // fragment (`bl-size-broken` by `bl-item-carries`, the only way it
+        // says 1 where `bl-para-whole` says 0). Such a box fills the room
+        // (css-break-3 4.4, `bl-broken-size`) and its continuation takes the
+        // rest: a 200px item whose two lines took 40px of a 50px room was
+        // 40px tall there and 160px on its continuation (local headless
+        // Chrome 50px and 150px, as a block's).
+        if (whole == 1) {
+            return 1;
+        }
+        if (broken == 0) {
+            return 0;
+        }
+        if (BlLineCount(lines, box) <= 0) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int BlSizeSplits(Port.Cells boxes, Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells model, Port.Cells tokens, int box, int room, int walking, int cut, int stopped, int pending, int content, int size, int kind) {
         // Whether this fragment ends at the room with its definite size
         // (or minimum) carried on: every child laid out and the content
@@ -5171,6 +5192,30 @@ internal static class Blocklayout {
         }
         return left - 1;
     }
+    internal static int BlRowResumedY(Port.Cells tokens, Port.Cells boxes, int kid, int y, int finside, int rcarry) {
+        // D1696: where item `kid` of a row's continuation starts when it
+        // STARTED ON AN EARLIER FRAGMENT and broke inside (its token a point
+        // inside it, `bl-resumed`): at the continuation's top, its block-start
+        // margin spent there and truncated at the break (css-break-3 5.2). The
+        // continuation's line was laid out again with the margin, so a
+        // `margin-top: 150px` item broken on the first page drew 150px down
+        // every later page, its 200px shown 50px a page over four pages (local
+        // headless Chrome 50px, then 150px at the next page's top). A row
+        // breaking in its own slack places its items itself (`bl-row-carry-y`).
+        if ((finside == 0) || (rcarry == 1)) {
+            return y;
+        }
+        if (BlResumed(tokens, kid) == 1) {
+            return 0;
+        }
+        // And for one sliced in its slack at the break (D1562), which
+        // finished there with what it showed in its consumed cell
+        // (`bl-row-slice-in`): the continuation shows it from there.
+        if (BlRowSliceIn(tokens, boxes, kid) > 0) {
+            return 0;
+        }
+        return y;
+    }
     internal static int BlFlexRow(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int room, int mode, int dir, int reverse, int forced) {
         // D1545: one resumed past its last line holds its end edge alone.
         int ronly = BlEndOnly(frags, links, results, kidbuf, boxes, facts, model, brk, tokens, box, avail, mode, dir);
@@ -5415,6 +5460,26 @@ internal static class Blocklayout {
         int rcarry = 0;
         int rleft = 0;
         int rtall = 0;
+        // D1696: A WRAPPING ROW'S CONTINUATION starts each item of its
+        // first line that started on an earlier fragment at the line's
+        // top (`bl-row-resumed-y`, the one-line row's rule): its
+        // block-start margin was spent there. The line was laid out again
+        // with it, so the item drew that far down every later page.
+        if ((finside == 1) && (single == 0)) {
+            if (l0 < nlines) {
+                int rtop = ebs + Port.CellsAt(kidbuf, lbase + (l0 * 2));
+                int rj = 0;
+                while (rj < count) {
+                    int rbox = Fragment.FrAt(frags, Port.CellsAt(kidbuf, kmark + (rj * 3)), Fragment.FfBox());
+                    if (BmAt(model, rbox, BmFlexLine()) == l0) {
+                        if (BlRowResumedY(tokens, boxes, rbox, 1, finside, 0) == 0) {
+                            Port.CellsSet(kidbuf, (kmark + (rj * 3)) + 2, rtop);
+                        }
+                    }
+                    rj += 1;
+                }
+            }
+        }
         // D1528: an `auto`-height one's only where it consumed something
         // (`bl-auto-spent`): a row no page holds split as D1296's has not.
         if ((finside == 1) && (single == 1)) {
@@ -5545,7 +5610,7 @@ internal static class Blocklayout {
                                 int fy0 = Port.CellsAt(kidbuf, (kmark + (fj * 3)) + 2) - ebs;
                                 int fpush = (finside * (1 - rcarry)) * BlRowUnstarted(tokens, fbox);
                                 int fabove = fpush * BlConsumedAt(tokens, boxes, fbox);
-                                int fy = BlRowPushedY(BlRowCarryY(fy0, rcarry, finside, own - rleft), fpush, fabove);
+                                int fy = BlRowResumedY(tokens, boxes, fbox, BlRowPushedY(BlRowCarryY(fy0, rcarry, finside, own - rleft), fpush, fabove), finside, rcarry);
                                 int fbot = BlMargin(BmAt(model, fbox, BmMarginBlockEnd()));
                                 int froom = BlRoomLess(frowroom, (fy + fbot) + fcut);
                                 int ff = -1;
@@ -6756,6 +6821,44 @@ internal static class Blocklayout {
         BlBand(frags, links, f0, yin, fsize);
         return yin;
     }
+    internal static int BlColMarginSpent(Port.Cells frags, Port.Cells boxes, Port.Cells kids, Port.Cells tokens, Port.Cells kidbuf, Port.Cells model, int box, int kmark, int count, int k0, int cresumed, int crev, int ebs) {
+        // D1696: a column continuation that resumes INSIDE item `k0` -- its
+        // content broke there (`bl-resumed`) or it was sliced in its slack
+        // (`bl-slice-in`) -- starts it at the content box's top: its
+        // block-start margin was spent on the page before and truncates at
+        // the break (css-break-3 5.2), as a block's child's. The items were
+        // laid out again with it, so a `margin-top: 150px` item broken on the
+        // first page drew 150px down every later page (four pages for local
+        // headless Chrome's two). Every row moves up by it; answers how far.
+        if (count == 0) {
+            return 0;
+        }
+        if (cresumed == 0) {
+            return 0;
+        }
+        if (crev != 0) {
+            return 0;
+        }
+        int f0 = Port.CellsAt(kidbuf, kmark);
+        int kb = Fragment.FrAt(frags, f0, Fragment.FfBox());
+        if (kb != Boxtree.BxKid(boxes, kids, box, k0)) {
+            return 0;
+        }
+        if ((BlResumed(tokens, kb) == 0) && (BlSliceIn(tokens, boxes, box, kb, k0, cresumed) <= 0)) {
+            return 0;
+        }
+        int mar = Lu.LuMin(BlMargin(BmAt(model, kb, BmMarginBlockStart())), Port.CellsAt(kidbuf, kmark + 2) - ebs);
+        if (mar <= 0) {
+            return 0;
+        }
+        int r = 0;
+        while (r < count) {
+            int at = (kmark + (r * 3)) + 2;
+            Port.CellsSet(kidbuf, at, Port.CellsAt(kidbuf, at) - mar);
+            r += 1;
+        }
+        return mar;
+    }
     internal static int BlColBig(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int inner, int kmark, int row, int room, int mode, int dir, int reverse) {
         // D1351: item row `row` of a wrapping column split into stacks of
         // lines (D1349) is a line taller than the room: it breaks against
@@ -7958,6 +8061,16 @@ internal static class Blocklayout {
         }
         BlFlexRelay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, emarkF, emarkL, emarkR, inner, mode, dir);
         Port.CellsDrop(kidbuf, kmark + (count * 3));
+        // D1696: a continuation resuming INSIDE an item spent its
+        // block-start margin on the page before (`bl-col-margin-spent`).
+        if ((wfirst > 0) && (wn == 0)) {
+            int cmar = BlColMarginSpent(frags, boxes, kids, tokens, kidbuf, model, box, kmark, wfirst, k0, cresumed, crev, ebs);
+            if (cmar > 0) {
+                if (definite == 0) {
+                    content -= cmar;
+                }
+            }
+        }
         // D1351: a continuation resuming at an item an earlier page
         // sliced shows it from where that slice ended.
         if (wfirst > 0) {
@@ -9448,7 +9561,7 @@ internal static class Blocklayout {
         }
         return size;
     }
-    internal static int BlGridTop(Port.Cells model, Port.Cells tokens, int kb, int row, int r0, int ginside) {
+    internal static int BlGridTop(Port.Cells model, Port.Cells tokens, Port.Cells boxes, int kb, int row, int r0, int ginside) {
         // D1686 (B25 leftovers (72)): an item's block-start margin in a grid
         // fragment -- nought for one PUSHED WHOLE from the fragment before
         // into this continuation's first row (`bl-row-item-pushed`): the
@@ -9456,6 +9569,16 @@ internal static class Blocklayout {
         // item starts at the row's top here (local headless Chrome the same).
         if ((ginside == 1) && (row == r0)) {
             if (BlRowUnstarted(tokens, kb) == 1) {
+                return 0;
+            }
+        }
+        // D1696: and for one that STARTED on an earlier fragment and broke
+        // inside (`bl-resumed`) or was sliced in its slack there
+        // (`bl-row-slice-in`): its margin was spent there (a `margin-top:
+        // 150px` item drew 150px down every later page, four pages for
+        // Chrome's two).
+        if ((ginside == 1) && (row == r0)) {
+            if ((BlResumed(tokens, kb) == 1) || (BlRowSliceIn(tokens, boxes, kb) > 0)) {
                 return 0;
             }
         }
@@ -9530,7 +9653,7 @@ internal static class Blocklayout {
             int gkid = Boxtree.BxKid(boxes, kids, box, gk2);
             if (Adjoin.AfAt(facts, gkid, Adjoin.AfFlow()) == 1) {
                 if (BlGridCell(model, box, gkid, BmGridRow()) == row) {
-                    int gtop = BlGridTop(model, tokens, gkid, row, row, inside);
+                    int gtop = BlGridTop(model, tokens, boxes, gkid, row, row, inside);
                     int gbot = BlMargin(BmAt(model, gkid, BmMarginBlockEnd()));
                     int groom = BlRoomLess(room, gtop + gbot);
                     int gpf = BlRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, gkid, inner, groom, inside, 0, mode, dir);
@@ -10609,7 +10732,7 @@ internal static class Blocklayout {
                 int kb = Fragment.FrAt(frags, f, Fragment.FfBox());
                 int row = BlGridStartIn(model, box, kb, r0, gcarry);
                 int rows = (BlGridCell(model, box, kb, BmGridRow()) + BlGridCell(model, box, kb, BmGridRows())) - row;
-                int outer = Fragment.FrAt(frags, f, Fragment.FfBlockSize()) + (BlGridTop(model, tokens, kb, row, r0, ginside) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())));
+                int outer = Fragment.FrAt(frags, f, Fragment.FfBlockSize()) + (BlGridTop(model, tokens, boxes, kb, row, r0, ginside) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())));
                 int sub = BlSubRows(model, kb);
                 // D1407: a row subgrid's items in its place.
                 if ((pass == 0) && (rows > gspan)) {
@@ -10656,7 +10779,7 @@ internal static class Blocklayout {
                 int fkb = Fragment.FrAt(frags, ff, Fragment.FfBox());
                 int frow = BlGridStartIn(model, box, fkb, r0, gcarry);
                 int frows = (BlGridCell(model, box, fkb, BmGridRow()) + BlGridCell(model, box, fkb, BmGridRows())) - frow;
-                int fouter = Fragment.FrAt(frags, ff, Fragment.FfBlockSize()) + (BlGridTop(model, tokens, fkb, frow, r0, ginside) + BlMargin(BmAt(model, fkb, BmMarginBlockEnd())));
+                int fouter = Fragment.FrAt(frags, ff, Fragment.FfBlockSize()) + (BlGridTop(model, tokens, boxes, fkb, frow, r0, ginside) + BlMargin(BmAt(model, fkb, BmMarginBlockEnd())));
                 if (BlSubRows(model, fkb) == 0) {
                     int ghyp = BlGridFrItem(model, cands, gtab, gexp, nrows, rgap, frow, frows, fouter);
                     if (ghyp > gfrac) {
@@ -11436,7 +11559,7 @@ internal static class Blocklayout {
             int kq = Fragment.FrAt(frags, fq, Fragment.FfBox());
             int row = BlGridStartIn(model, box, kq, r0, gcarry);
             int rows = (BlGridCell(model, box, kq, BmGridRow()) + BlGridCell(model, box, kq, BmGridRows())) - row;
-            int top = BlGridTop(model, tokens, kq, row, r0, ginside);
+            int top = BlGridTop(model, tokens, boxes, kq, row, r0, ginside);
             int bot = BlMargin(BmAt(model, kq, BmMarginBlockEnd()));
             int y = 0;
             int area = rgap * (rows - 1);
@@ -16988,20 +17111,21 @@ internal static class Blocklayout {
         }
         int span = BlFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int endEdge = BlWalkPick(BlPendEdge(boxes, lines, tokens, box, BlEdgeEnd(model, brk, box, stopped)), 0, walking);
-        int whole = BlParaWhole(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind);
-        int paraSize = BlParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines, whole);
-        int rawSize = BlPastEndSize(boxes, lines, tokens, box, paraSize, topEdge, endEdge);
-        int bsize0 = BlCutSize(cut, lastborder, BlContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ / 5));
+        int whole0 = BlParaWhole(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind);
         int carried0 = BlSizeCarried(tokens, boxes, box);
         int maxonly = BlMaxOnly(facts, model, box);
         int carried = carried0 * (1 - maxonly);
+        int broken = BlSizeBroken(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, stopped, kind, carried);
+        int whole = BlItemBrokeWhole(lines, box, whole0, broken);
+        int paraSize = BlParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines, whole);
+        int rawSize = BlPastEndSize(boxes, lines, tokens, box, paraSize, topEdge, endEdge);
+        int bsize0 = BlCutSize(cut, lastborder, BlContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ / 5));
         int maxcarried = BlMaxCarried(tokens, boxes, facts, model, box);
         int sizedLess = BlSizeLess(bsize0, Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart())), topEdge, endEdge, carried);
         int sizedFloor = BlSizeFloor(boxes, kids, facts, model, box, content, lastborder, lastbottom, endEdge, escaping, attached, sizedLess, carried);
         int sizedPara = BlParaFloor(lines, heights, facts, model, box, whole, sizedFloor, parafrom, paralines, topEdge, endEdge);
         int sized = BlMaxLeft(facts, model, box, sizedPara, maxcarried, topEdge, endEdge, stopped, BlPageRoom(tokens, boxes));
         int splits = BlSizeSplits(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, stopped, pending, content, sized, kind);
-        int broken = BlSizeBroken(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, stopped, kind, carried);
         int spent = BlSizeSpent(boxes, lines, facts, model, brk, tokens, box, carried);
         int ends = BlSizeEnds(boxes, lines, facts, model, brk, box, broken, spent, room, topEdge, carried);
         int mover = BlMaxOver(model, box, maxonly, maxcarried, stopped, Lu.LuMax(sizedPara, Lu.LuAdd(content, endEdge)), topEdge, endEdge);
