@@ -300,16 +300,16 @@ func TestIncrementalFragmentModelIsTheFullRebuildOnEveryPage(t *testing.T) {
 	}
 	tablepaint.TpPageEnd(model, orig, p0, mlen)
 	port.AssertEq(t, same, 1, "every page's arena and edge objects equal the full rebuild's")
-	var at int32 = 0
+	var ci int32 = 0
 	var back int32 = 1
 	if port.CellsLen(model) != port.CellsLen(pristine) {
 		back = 0
 	}
-	for (back == 1) && (at < port.CellsLen(model)) {
-		if port.CellsAt(model, at) != port.CellsAt(pristine, at) {
+	for (back == 1) && (ci < port.CellsLen(model)) {
+		if port.CellsAt(model, ci) != port.CellsAt(pristine, ci) {
 			back = 0
 		}
-		at += 1
+		ci += 1
 	}
 	port.AssertEq(t, back, 1, "the table's end puts every cell of the model back")
 	port.AssertEq(t, tabledata.TdAt(model, 3, tabledata.TdRow()), 1, "the source topology is immutable")

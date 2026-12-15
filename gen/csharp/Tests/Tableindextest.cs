@@ -281,16 +281,16 @@ public static class Tableindextest {
         }
         Tablepaint.TpPageEnd(model, orig, p0, mlen);
         Port.AssertEq(same, 1, "every page's arena and edge objects equal the full rebuild's");
-        int at = 0;
+        int ci = 0;
         int back = 1;
         if (Port.CellsLen(model) != Port.CellsLen(pristine)) {
             back = 0;
         }
-        while ((back == 1) && (at < Port.CellsLen(model))) {
-            if (Port.CellsAt(model, at) != Port.CellsAt(pristine, at)) {
+        while ((back == 1) && (ci < Port.CellsLen(model))) {
+            if (Port.CellsAt(model, ci) != Port.CellsAt(pristine, ci)) {
                 back = 0;
             }
-            at += 1;
+            ci += 1;
         }
         Port.AssertEq(back, 1, "the table's end puts every cell of the model back");
         Port.AssertEq(Tabledata.TdAt(model, 3, Tabledata.TdRow()), 1, "the source topology is immutable");

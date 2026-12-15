@@ -1122,3 +1122,173 @@ With 1-4 the units' share of every arena (~0.2 MB a page in the arenas
 emission reads, the style rows' 0.13 MB, the projection's per-box rows) is
 given back a window at a time and the footprint is the outer document plus a
 window; memory flat. Size of BG2b-4b: L+ (1 M-L, 2 S-M, 3 L, 4 M).
+
+## 14. BG2b-4b widened: the window plan, its oracle, two whole copies given back, and speculative emission revisited (D1715, D1716, D1717)
+
+**The ask** (owner, 2026-12-15): the windowed projection for ALL documents,
+not only shadow hosts -- after the cascade, layout and paint need only
+sequential state across a page boundary -- so that an eager light-DOM table
+holds the DOM, the shared styles and one page window. This section is where
+that stands: the plan and its oracle (D1715), two whole-document holdings
+given back (D1716), and why speculative emission still does not lower the
+peak (D1717). Memory is LOWER, not yet FLAT; 14.6 is the ordered rest.
+
+### 14.1 What a render holds, phase by phase
+
+A Go harness (`data/d1715/heapmain.go`, `marks.py`, `buildheap.sh`,
+`fold.py`: `port.Mark` at `pj-run`'s entry, the loop's entry and end,
+`pj-run`'s end, emission's entry and end; a 20 ms poller of the live heap; a
+heap profile at each phase's 5% growth steps; GOGC=10), `Engine.Render` of
+the financial single table at 919 pages (`financial.py --pages 1000`), the
+most live heap in each phase (MB; garbage up to GOGC's 10% included):
+
+| phase | main | D1716 |
+| --- | ---: | ---: |
+| before `pj-run` (expansion, cascade, box tree, facts and model) | 617 | 659 |
+| `pj-run`'s prelude (text passes, widths) | 1,193 | 1,137 |
+| the rounds | 1,354 | 1,137 |
+| after the loop (placements, windows, margin boxes) | 1,073 | 994 |
+| held after `pj-run` | 503 | 505 |
+| emission | 1,524 | 1,167 |
+
+TWO PEAKS OF A HEIGHT, not one: the rounds' and emission's. Emission's own
+transient is ~0.7 MB a page on top of what the projection hands it (0.55 MB
+a page), so lowering either alone moves the run's peak only to the other.
+What each held (live at the phase's profile, by the allocating kin function):
+at the rounds' peak the layout model (`td-new` growing it: 206 MB), the
+named-page flow's model for the page geometry (`fg-restore`'s copy: 198), the
+text cache's records (`tc-record`: 202), the line runs (75), the line metrics
+and texts (~70), the facts and the flow's copy of them (36 + 36), and the input
+(DOM 58, packed styles 63, used lengths 32, display 20, style sharing 25, boxes
+25: ~0.25 MB a page in Go); at emission's, the table painter's own model
+(`tg-build` over a zero box row a box: 230), its copy of that model for each
+page's view (`tp-page-begin`: 198), the paint rows (`pf-box-rows`: 120),
+lattices (48), images (31), and the projection's line runs and fragments.
+
+### 14.2 D1715: the plan, the reasons, the oracle
+
+`nome.pjwindow` (SPEC 2.2, "The windowed projection"): from the settled
+placements, each box's pages -- its own, widened by its descendants', a box
+with no placement, an inline-level box and a list marker taking their
+block's -- and for each window of 64 pages (`pj-lag-window`) the boxes it
+CARRIES in (straddling its start) and its OWN (first page inside it);
+`pw-reasons` names what keeps a window from being projected on its own
+(1 lag beyond the window, the one hard fallback; 2 page references; 4 more
+than one layout round; 8 a table, flex or grid container crossing a window --
+needs a measure pass; 16 too much carried; 32 windows out of rank order).
+The ORACLE (BG gate build): every emission window's tapes are built again from
+paint rows in which every released box's background and border rows are
+poisoned, and must be the same tapes.
+
+**The sweep** (the oracle Go driver over all 1,526 tracked test inputs,
+`Render`): one failure, `test/clip/filter-effects-1.html` (146 pages) --
+bisected to the text box of an outside `::marker` placed on page 63 and read
+by the window from page 64: a marker hangs in its item's first line, and the
+paint walk of a block's every page visits its inline boxes. With markers and
+inline boxes given their block's pages, 0 failures; the stress input
+`list-markers` (900 items, 471 pages, now in `bb bg-stream`) fails without
+it. Reasons over the 1,526: 1,476 none; 37 `4`; 4 `6`; 7 `32`; 2 `40`. Only 9
+inputs span more than one window (the corpus is small documents); the most
+any window carries is 444 boxes (filter-effects-1).
+
+**The financial report's plan**: reasons `8` alone -- its one auto-layout
+table crosses every window, so its column widths need every cell's intrinsic
+widths before the first window is laid out -- and at most 59 boxes carried
+into any window (the path, the repeated thead and tfoot rows, the row
+straddling the cut); at 202 pages 4 windows, 52,581 boxes the most own of
+340,694; at 919 pages 15 windows, 42,843 of 1,253,998. A window's boxes are
+1/24 of the document's at 919 pages and fall as 1/pages.
+
+### 14.3 D1716: two whole copies given back
+
+(1) The text cache, before a loop that can lay out only one round
+(`pj-one-layout`: no float, float shape, page reference, footnote or page
+float, no varying geometry on the named-page flow) -- the cache had been
+held through the round only to be given back after it (D1633). (2) The table
+painter's per-page model is the model itself, changed in place from the
+table's saved record region and put back after its last page, its pointers
+where the copy put them; a cut between rows reads the whole grid's edges from
+an arena of their own. Phase peaks after: the rounds 1,354 -> 1,137 MB,
+emission 1,524 -> 1,167 (the table above).
+
+### 14.4 D1717: speculative emission, paint inputs a window, per-page records -- revisited
+
+D1638 found speculative emission (pages emitted inside the settling round)
+RAISED the peak: the emission transient added to the rounds', and the arenas
+only pushed. Read again against 14.1 after D1716:
+
+* **Speculative emission inside the round still raises the peak.** A document
+  that settles in one round would emit during it: the round's arenas (1,137 MB
+  at their peak) plus emission's transient. With today's whole-document paint
+  inputs (~660 MB at 919 pages) that is ~1.8 GB against today's 1,167 (+57%).
+  Even with paint inputs a window at a time (1/15 of them here, ~45 MB) it is
+  ~1,180 -- today's peak, not lower -- because the round itself still holds
+  the whole model, the flow's model copy, every fragment and every line
+  record. Speculative emission lowers the peak only once the round holds a
+  window (14.6 (1)); it is not built.
+* **Paint inputs a window at a time** need window-local box numbers: every
+  paint arena (`pf-box-rows`' 8 + 20 cells a box, lattices, images, the table
+  painter's model) is a dense table indexed by box number, so filling only a
+  window's rows still allocates the document's. The plan's carried and own
+  sets are the box map such numbering needs; without it a per-window fill
+  saves nothing. Not built.
+* **Outline, anchors, links and the structure tree from per-page records.**
+  `ef-file-early` walks every box after the last page (`ef-bookmarks`,
+  `ef-anchor-index`, `ef-links`), but what it reads -- the box rows, the
+  nodes, the computed styles, the placements -- is the input floor a windowed
+  projection keeps anyway, and the placements a page are 5 cells a fragment.
+  Per-page records free nothing until the box arena itself goes by windows
+  (a lazy host's, BG2b-4b (1)); the plan's own boxes a window are the record
+  set when they do. Not built.
+
+### 14.5 Memory a page and CPU, before and after
+
+Rust and Go drivers, `--stage=render` with `NOME_RENDER_LAZY=1`, `/usr/bin/time
+-l` peak footprint, two interleaved rounds against main ed38ca285 (load 6-70;
+data/d1716/mem-r1.txt; the 4,639-page points one run each, data/d1716/big.txt), every PDF the same bytes base and new:
+
+| input | pages | Rust MB (a page) main -> D1716 | Go MB main -> D1716 | instructions (Rust) |
+| --- | ---: | --- | --- | --- |
+| single table | 919 | 1,044-1,084 (1.14-1.18) -> 900-930 (0.98-1.01) | 1,761-1,811 -> 1,598-1,651 | 196.76 -> 196.64 G |
+| single table | 1,977 | 1,942-2,113 (0.98-1.07) -> 1,705-1,764 (0.86-0.89) | 3,535-3,540 -> 3,213-3,264 | 398.03 -> 397.72 G |
+| single table | 4,639 | 4,688 (1.01) -> 4,330 (0.93), one run each | -- | 1,011.94 -> 1,014.98 G (+0.3%) |
+| one-host DSD ledger | 4,639 | -> 4,419 (0.95), one run | -- | 1,026.02 G |
+| split60 | 999 | 1,546-1,764 -> 1,465-1,666 | 2,903-3,203 -> 2,532-2,811 | 280.57 = 280.57 G |
+| one-host DSD ledger | 919 | 1,000-1,113 -> 927-953 | 1,779-1,872 -> 1,637-1,643 | 199.14 = 199.14 G |
+| book 24 | 170 | 80-85 -> 80-83 | 113-115 -> 115-117 | 8.50 -> 8.48 G |
+| book 96 | 675 | 267-272 -> 234-273 | 409 -> 409 | 33.35 -> 33.30 G |
+
+CPU (user+sys, min) within noise everywhere; instructions within -0.2% to
++0.2%. **The 50,000-page projection** (Rust, the single table, linear from
+the 1,977- and 4,639-page points: 0.97 MB a page marginal, D1716; main 1.00): eager ~48 GB (main ~50) at 50,000 pages, the lazy DSD
+ledger the same within noise (its tree is in the node arena until windows
+cut it, 14.6 (1)) -- not under 16 GB, and not on a 32 GB machine. What is
+per page now: about 0.25 MB the input (DOM, styles, boxes, display, used
+lengths, facts), 0.2 the layout model, 0.2 emission's table model and paint
+rows, the rest line records, fragments and placements (Go proportions, 14.1).
+
+### 14.6 What is left before memory is flat
+
+In order, each byte-identical and gated by the D1715 oracle:
+
+1. **Window-local box numbering (L+)**: a window's carried and own boxes (the
+   plan's sets) renumbered into window arenas -- the layout model's rows and
+   table records, facts, line records, paint rows -- with a map to document
+   numbers, materialised per window from the box tree (and, for a lazy host,
+   from the memo, BG2b-4a); every per-box reader indexes the window arena.
+   This is what makes the per-box arenas window-sized; nothing else does,
+   since every one of them is a dense table indexed by box number.
+2. **The measure pass for reason 8 (M)**: the auto table's column widths from
+   a pass over its cells that keeps only each column's minimum and maximum
+   (BG2d), so the text pass's line records are made a window at a time.
+3. **Rounds over windows (L)**: each round lays out window after window from
+   the carried state, settles and detects cycles on per-page digests (BG2c's
+   run-length page vector), and holds page references (reason 2) until the
+   settle; then speculative emission lowers the peak (14.4).
+4. **Emission a window at a time (M)**: paint inputs over the window's boxes
+   (the table painter's model a window's rows), page streams handed over as
+   now, `ef-file-early`'s walks over the windows' per-page records.
+
+With 1-4 the footprint is the input (~0.25 MB a page in Go, ~0.1 in Rust for
+the financial table) plus one window; eager 50,000 pages would then project to
+a few GB. Until then the ceiling is memory: ~48 GB at 50,000 pages (Rust).

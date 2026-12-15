@@ -1,0 +1,6 @@
+new single-5000 fp=4539905664        91.95 real        68.90 user         5.53 sys ins=1014975397750 sha=bd3d18808804
+base single-5000 fp=4915361856        87.42 real        70.30 user         5.14 sys ins=1011944614095 sha=bd3d18808804
+new dsd-5000 fp=4633179648       107.87 real        71.30 user         5.68 sys ins=1026024154163 sha=bd3d18808804
+new-single-5000 pages 4639
+new-dsd-5000 pages 4639
+done

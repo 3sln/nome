@@ -288,16 +288,16 @@ fn test_incremental_fragment_model_is_the_full_rebuild_on_every_page() {
     }
     tp_page_end(model, orig, p0, mlen);
     crate::port::assert_eq(same, 1, "every page's arena and edge objects equal the full rebuild's");
-    let mut at: i32 = 0;
+    let mut ci: i32 = 0;
     let mut back: i32 = 1;
     if crate::port::cells_len(model) != crate::port::cells_len(pristine) {
         back = 0;
     }
-    while (back == 1) && (at < crate::port::cells_len(model)) {
-        if crate::port::cells_at(model, at) != crate::port::cells_at(pristine, at) {
+    while (back == 1) && (ci < crate::port::cells_len(model)) {
+        if crate::port::cells_at(model, ci) != crate::port::cells_at(pristine, ci) {
             back = 0;
         }
-        at += 1;
+        ci += 1;
     }
     crate::port::assert_eq(back, 1, "the table's end puts every cell of the model back");
     crate::port::assert_eq(td_at(model, 3, td_row()), 1, "the source topology is immutable");

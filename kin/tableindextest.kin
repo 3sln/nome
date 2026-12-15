@@ -161,11 +161,11 @@
             (set turn (+ turn 1)))))
     (tp-page-end model orig p0 mlen))
     (assert-eq same 1 "every page's arena and edge objects equal the full rebuild's")
-    (let [^:mut ^I32 at 0 ^:mut ^I32 back 1]
+    (let [^:mut ^I32 ci 0 ^:mut ^I32 back 1]
       (if (!= (cells-len model) (cells-len pristine)) (set back 0))
-      (while (and (== back 1) (< at (cells-len model)))
-        (do (if (!= (cells-at model at) (cells-at pristine at)) (set back 0))
-            (set at (+ at 1))))
+      (while (and (== back 1) (< ci (cells-len model)))
+        (do (if (!= (cells-at model ci) (cells-at pristine ci)) (set back 0))
+            (set ci (+ ci 1))))
       (assert-eq back 1 "the table's end puts every cell of the model back"))
     (assert-eq (td-at model 3 (td-row)) 1 "the source topology is immutable")
     (assert-eq (td-at model 2 (td-grid)) 0 "invisible rows never disable source records")))
