@@ -112,13 +112,20 @@ esac
 # and what `kin/scripts/drift` already uses: an untracked `.rs` in `host/` is
 # not part of the build, and hashing it would make the cache miss on a scratch
 # file. `shasum` over the LIST AND THE CONTENTS, so a deletion moves it too.
+# EXCEPT `gen/` (D1690, RQ5): an emitted file IS the build, tracked or not --
+# a new kin module's `gen/*/<module>.*` is untracked until it is committed
+# (or `git add -N`ed), and every arm compiles it anyway (each copies
+# `gen/<lang>/...` by glob below), so leaving it out reused a cached driver
+# built from the module's previous emission (D1681). Untracked files
+# under `gen/` not ignored by .gitignore join the list; `host/` scratch files
+# still do not.
 srcs="gen/ host/ kin/scripts/driver.go kin/scripts/driver.rs kin/scripts/driver.cs
       kin/scripts/render.java kin/scripts/driver.java kin/scripts/driver"
 vers=$(go version)
 case "$arms" in *rust*) vers="$vers $(rustc --version)" ;; esac
 case "$arms" in *csharp*) vers="$vers $(dotnet --version)" ;; esac
 case "$arms" in *java*) vers="$vers $("$JDK/bin/javac" -encoding UTF-8 -version 2>&1)" ;; esac
-stamp=$(git ls-files $srcs | LC_ALL=C sort | xargs shasum 2>/dev/null |
+stamp=$({ git ls-files $srcs; git ls-files --others --exclude-standard gen/; } | LC_ALL=C sort | xargs shasum 2>/dev/null |
         { cat; echo "$vers"; echo "arms $arms"; echo "slim ${NOME_SLIM:-0}"; } | shasum | cut -d' ' -f1)
 # NOME_SLIM=1 BUILDS THE SLIM VARIANT (B15, SPEC "Bundled dictionaries"):
 # every arm without the ten bundled hyphenation dictionaries -- Go's
