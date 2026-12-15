@@ -17,6 +17,8 @@
            [nome.tableborder :refer [bc-half-start bc-half-end]]
            [nome.tableauto :refer [ta-browser ta-auto]]
            [nome.tablefix :refer [tf-layout]]
+           [nome.tablemeasure :refer [tm-want tm-cell-edges tm-measure tm-hints tm-resolve]]
+           [nome.running :refer [rn-bg-oracle]]
            [nome.adjoin :refer [af-at af-set af-bfc af-block af-height-auto af-dir]]
            [nome.blocklayout :refer [bm-at bm-stride bm-inline-size bm-inline-pct bm-block-size
                                      bm-margin-inline-start bm-margin-inline-end
@@ -29,8 +31,7 @@
                                      bm-align-self bm-justify-self bm-flex-dir bm-flex-wrap
                                      bm-max-of]]
            [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
-           [nome.lu :refer [lu-scale]]
-           [kin.lang :refer [defn return let set while if do comment
+           [kin.lang :refer [defn return let set while if do comment panic
                              + - * < > <= >= == != and or]]))
 (defn ^I32 tl-set [^:mut ^Cells model ^I32 b ^I32 f ^I32 v]
   (cells-set model (+ (* b (bm-stride)) f) v) (return v))
@@ -202,11 +203,6 @@
                 (set b (+ b 1))))
           (cells-push model 0)))
     (return count)))
-(defn ^I32 tl-want [^Cells model ^I32 b ^I32 basis ^I32 edges]
-  (let [^I32 want (td-at model b (td-want)) ^I32 pct (td-at model b (td-pct))]
-    (if (== (sz-is-auto pct) 0) (return (lu-scale basis pct 6400)))
-    (if (== (sz-is-auto want) 1) (return (ta-auto)))
-    (return (+ want edges))))
 (defn ^I32 tl-columns [^Cells model ^I32 grid ^I32 basis ^:mut ^Cells out]
   (let [^I32 n (td-at model grid (td-ncols))
         ^I32 base (td-at model grid (td-cols)) ^:mut ^I32 i 0]
@@ -214,20 +210,13 @@
       (do
         (let [^I32 col (cells-at model (+ base i)) ^:mut ^I32 w -1]
           (if (>= col 0)
-            (do (set w (tl-want model col basis 0))
+            (do (set w (tm-want model col basis 0))
                 (if (< w 0)
                   (let [^I32 group (td-at model col (td-group))]
-                    (if (>= group 0) (set w (tl-want model group basis 0)))))))
+                    (if (>= group 0) (set w (tm-want model group basis 0)))))))
           (cells-push out w))
         (set i (+ i 1)))))
   (return 0))
-(defn ^I32 tl-cell-edges [^Cells model ^I32 cell]
-  (comment "A cell's inline edges, which its contribution comes without --")
-  (comment "but for an ORTHOGONAL cell (D1359): its row is its turned border")
-  (comment "box (`in-turn`), its own block size, edges included.")
-  (if (>= (bm-ortho-mode model cell) 0) (return 0))
-  (return (+ (bm-at model cell (bm-edges-inline-start))
-             (bm-at model cell (bm-edges-inline-end)))))
 (defn ^I32 tl-constraints [^Cells boxes ^Cells kids ^Cells model ^Cells intr
                              ^I32 grid ^I32 basis ^I32 fixed ^:mut ^Cells out ^:mut ^Cells first]
   (let [^I32 nr (td-at model grid (td-nrows))
@@ -240,10 +229,10 @@
             (do
               (let [^I32 cell (bx-kid boxes kids rb q)
                     ^I32 c (td-at model cell (td-col)) ^I32 cs (td-at model cell (td-cs))
-                    ^I32 edges (tl-cell-edges model cell)
+                    ^I32 edges (tm-cell-edges model cell)
                     ^I32 lo (+ edges (bl-in-at intr cell (bl-in-min)))
                     ^I32 hi (+ edges (bl-in-at intr cell (bl-in-max)))
-                    ^:mut ^I32 w (tl-want model cell basis edges)]
+                    ^:mut ^I32 w (tm-want model cell basis edges)]
                 (if (and (== fixed 0) (== (sz-is-auto (td-at model cell (td-pct))) 0))
                   (set w (ta-auto)))
                 (cells-push out c) (cells-push out cs) (cells-push out lo)
@@ -252,6 +241,23 @@
                   (do (cells-push first c) (cells-push first cs) (cells-push first w))))
               (set q (+ q 1)))))
         (set r (+ r 1)))))
+  (return 0))
+;; A fixed-layout table's columns read the column elements and its first
+;; row only (CSS 2.2 17.5.2.1): each cell's column, span and `width`.
+(defn ^I32 tl-first-row [^Cells boxes ^Cells kids ^Cells model ^I32 grid ^I32 basis
+                         ^:mut ^Cells first]
+  (if (< (td-at model grid (td-nrows)) 1) (return 0))
+  (let [^I32 rp (td-at model grid (td-rows))
+        ^I32 rb (cells-at model rp)
+        ^I32 nn (bx-at boxes rb (bf-count)) ^:mut ^I32 q 0]
+    (while (< q nn)
+      (do (let [^I32 cell (bx-kid boxes kids rb q)
+                ^I32 edges (tm-cell-edges model cell)
+                ^I32 w (tm-want model cell basis edges)]
+            (cells-push first (td-at model cell (td-col)))
+            (cells-push first (td-at model cell (td-cs)))
+            (cells-push first w))
+          (set q (+ q 1)))))
   (return 0))
 (defn ^I32 tl-place-cell [^Cells result ^I32 cell ^I32 sx ^:mut ^Cells model ^I32 grid]
   (comment "D1438: a collapsed column (css-tables-3 3.11) is not a visible")
@@ -309,6 +315,30 @@
                 (set q (+ q 1)))))
         (set r (+ r 1)))))
   (return 0))
+;; Column/group constraints apply to each represented column, including
+;; a group spanning several columns. Percent totals cap in column order.
+(defn ^I32 tl-hint-columns [^Cells model ^I32 grid ^:mut ^Cells cols
+                            ^:mut ^Cells pcts ^:mut ^Cells kinds]
+  (let [^I32 n (td-at model grid (td-ncols))]
+    (let [^:mut ^I32 c 0 ^:mut ^I32 left 6400]
+      (while (< c n)
+        (do (let [^I32 base (td-at model grid (td-cols))
+                  ^I32 col (cells-at model (+ base c))
+                  ^:mut ^I32 pct (cells-at pcts c)]
+              (if (>= col 0)
+                (let [^I32 group (td-at model col (td-group))
+                      ^:mut ^I32 pc (td-at model col (td-pct))
+                      ^:mut ^I32 wc (td-at model col (td-want))]
+                  (if (and (== (sz-is-auto pc) 1) (and (== (sz-is-auto wc) 1) (>= group 0)))
+                    (do (set pc (td-at model group (td-pct)))
+                        (set wc (td-at model group (td-want)))))
+                  (if (== (sz-is-auto pc) 0)
+                    (do (if (> pc pct) (set pct pc)) (cells-set cols c (ta-auto)))
+                    (if (== (sz-is-auto wc) 0) (cells-set kinds c 1)))))
+              (if (> pct left) (set pct left))
+              (cells-set pcts c pct) (set left (- left pct)))
+            (set c (+ c 1))))))
+  (return 0))
 ;; Preserve column sizing classes instead of turning percentages into fixed
 ;; min-content floors. Fixed layout keeps its resolved first-row constraints.
 (defn ^I32 tl-auto-hints [^Cells boxes ^Cells objects ^Cells model ^I32 grid
@@ -331,27 +361,46 @@
                         (let [^I32 had (cells-at pcts column)]
                           (if (> pct had) (cells-set pcts column pct)))
                         (if (== (sz-is-auto want) 0) (cells-set kinds column 1))))))))
-            (set object (+ object 1)))))
-    ;; Column/group constraints apply to each represented column, including
-    ;; a group spanning several columns. Percent totals cap in column order.
-    (let [^:mut ^I32 c 0 ^:mut ^I32 left 6400]
-      (while (< c n)
-        (do (let [^I32 base (td-at model grid (td-cols))
-                  ^I32 col (cells-at model (+ base c))
-                  ^:mut ^I32 pct (cells-at pcts c)]
-              (if (>= col 0)
-                (let [^I32 group (td-at model col (td-group))
-                      ^:mut ^I32 pc (td-at model col (td-pct))
-                      ^:mut ^I32 wc (td-at model col (td-want))]
-                  (if (and (== (sz-is-auto pc) 1) (and (== (sz-is-auto wc) 1) (>= group 0)))
-                    (do (set pc (td-at model group (td-pct)))
-                        (set wc (td-at model group (td-want)))))
-                  (if (== (sz-is-auto pc) 0)
-                    (do (if (> pc pct) (set pct pc)) (cells-set cols c (ta-auto)))
-                    (if (== (sz-is-auto wc) 0) (cells-set kinds c 1)))))
-              (if (> pct left) (set pct left))
-              (cells-set pcts c pct) (set left (- left pct)))
-            (set c (+ c 1))))))
+            (set object (+ object 1))))))
+  (return (tl-hint-columns model grid cols pcts kinds)))
+;; THE BG2d ORACLE (D1723; `rn-bg-oracle`, the BG gate build): the table's
+;; columns solved again the way they were before the measure pass -- every
+;; cell's constraints at once (`tl-constraints`), the hints from the table's
+;; objects (`tl-auto-hints`), `ta-browser` or `tf-layout` -- and the used
+;; width, every column's width and (automatic layout) each column's
+;; percentage and constrained bit must be what the pass gave, else a panic.
+(defn ^I32 tl-measure-oracle [^Cells boxes ^Cells kids ^Cells model ^Cells intr
+                              ^Cells objects ^I32 grid ^I32 basis ^I32 fixed ^I32 want
+                              ^I32 capmin ^I32 room ^I32 used ^Cells result
+                              ^Cells pcts ^Cells kinds]
+  (let [^Cells cols (new-cells) ^Cells cells (new-cells) ^Cells first (new-cells)
+        ^Cells out (new-cells) ^Cells rp (new-cells) ^Cells rk (new-cells)
+        ^I32 sx (td-at model grid (td-sx))
+        ^:mut ^I32 assignable (- basis (* sx (+ (td-at model grid (td-ncols)) 1)))
+        ^:mut ^I32 got 0 ^:mut ^I32 i 0]
+    (if (< assignable 0) (set assignable 0))
+    (tl-columns model grid assignable cols)
+    (tl-constraints boxes kids model intr grid basis fixed cells first)
+    (if (== fixed 1)
+      (set got (tf-layout cols first want sx out))
+      (do (tl-auto-hints boxes objects model grid cols rp rk)
+          (set got (ta-browser cols cells rp rk sx want capmin room out))
+          (if (!= (cells-len rp) (cells-len pcts))
+            (panic "BG2d oracle: the measured table's hints have another column count"))
+          (while (< i (cells-len rp))
+            (do (if (!= (cells-at rp i) (cells-at pcts i))
+                  (panic "BG2d oracle: a measured column's percentage differs"))
+                (if (!= (cells-at rk i) (cells-at kinds i))
+                  (panic "BG2d oracle: a measured column's constrained bit differs"))
+                (set i (+ i 1))))))
+    (if (!= got used) (panic "BG2d oracle: the measured table's used width differs"))
+    (if (!= (cells-len out) (cells-len result))
+      (panic "BG2d oracle: the measured table has another column count"))
+    (set i 0)
+    (while (< i (cells-len out))
+      (do (if (!= (cells-at out i) (cells-at result i))
+            (panic "BG2d oracle: a measured column's width differs"))
+          (set i (+ i 1)))))
   (return 0))
 ;; D1631 (B25 leftovers (60)'s rest, the inline axis): A TABLE WRAPPER THAT
 ;; IS A STRETCHED ITEM ACROSS ITS INLINE AXIS -- a column flex container's
@@ -406,13 +455,13 @@
   (return 0))
 (defn ^I32 tl-one-width [^Cells boxes ^Cells kids ^Cells intr ^Cells objects ^I32 grid
                            ^I32 cb ^Cells parents ^:mut ^Cells model]
-  (let [^:mut ^I32 want (tl-want model grid cb 0)
+  (let [^:mut ^I32 want (tm-want model grid cb 0)
         ^I32 outer-edges (+ (bm-at model grid (bm-edges-inline-start))
                             (bm-at model grid (bm-edges-inline-end)))
         ^I32 inner-room (- cb outer-edges) ^I32 sx (td-at model grid (td-sx))
         ^I32 wrap (td-at model grid (td-wrapper))
         ^:mut ^I32 basis inner-room ^:mut ^I32 capmin 0 ^:mut ^I32 fixed 0
-        ^:mut ^I32 used 0 ^Cells cols (new-cells) ^Cells cells (new-cells)
+        ^:mut ^I32 used 0 ^Cells cols (new-cells)
         ^Cells first (new-cells) ^Cells result (new-cells)]
     (if (< want 0) (set want (tl-stretch-want boxes model parents grid wrap cb)))
     (if (>= want 0) (do (set want (- want outer-edges)) (set basis want)))
@@ -429,12 +478,26 @@
     (let [^:mut ^I32 assignable (- basis (* sx (+ (td-at model grid (td-ncols)) 1)))]
       (if (< assignable 0) (set assignable 0))
       (tl-columns model grid assignable cols))
-    (tl-constraints boxes kids model intr grid basis fixed cells first)
+    (comment "BG2d (D1723): a fixed table reads its first row; an automatic")
+    (comment "one the summary its rows fold into (`nome.tablemeasure`), not")
+    (comment "every cell at once -- what a windowed projection folds a window")
+    (comment "of rows at a time. The BG oracle checks both against the")
+    (comment "every-cell solve (`tl-measure-oracle`).")
     (if (== fixed 1)
-      (set used (tf-layout cols first want sx result))
-      (let [^Cells pcts (new-cells) ^Cells kinds (new-cells)]
-        (tl-auto-hints boxes objects model grid cols pcts kinds)
-        (set used (ta-browser cols cells pcts kinds sx want capmin inner-room result))))
+      (let [^Cells no-pcts (new-cells) ^Cells no-kinds (new-cells)]
+        (tl-first-row boxes kids model grid basis first)
+        (set used (tf-layout cols first want sx result))
+        (if (== (rn-bg-oracle) 1)
+          (tl-measure-oracle boxes kids model intr objects grid basis fixed want capmin
+                             inner-room used result no-pcts no-kinds)))
+      (let [^Cells pcts (new-cells) ^Cells kinds (new-cells) ^Cells sum (new-cells)]
+        (tm-measure boxes kids model intr grid basis sum)
+        (tm-hints sum pcts kinds)
+        (tl-hint-columns model grid cols pcts kinds)
+        (set used (tm-resolve sum cols pcts kinds want capmin inner-room result))
+        (if (== (rn-bg-oracle) 1)
+          (tl-measure-oracle boxes kids model intr objects grid basis fixed want capmin
+                             inner-room used result pcts kinds))))
     (if (> (td-at model grid (td-vcollapse)) 0)
       (set used (tl-collapsed-width model grid result sx used)))
     (tl-set model grid (bm-inline-size) used)

@@ -1,0 +1,4 @@
+fin200     base min 3.77 med 3.90  new min 3.69 med 3.82  (-2.0% min)
+book48     base min 1.42 med 1.45  new min 1.41 med 1.50  (-0.2% min)
+smalldocs  base min 0.45 med 0.47  new min 0.44 med 0.51  (-2.9% min)
+pdfs same 42 differ 0

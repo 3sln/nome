@@ -282,17 +282,6 @@ final class Tablelayout {
         }
         return count;
     }
-    public static int tlWant(Port.Cells model, int b, int basis, int edges) {
-        int want = Tabledata.tdAt(model, b, Tabledata.tdWant());
-        int pct = Tabledata.tdAt(model, b, Tabledata.tdPct());
-        if (Sizing.szIsAuto(pct) == 0) {
-            return Lu.luScale(basis, pct, 6400);
-        }
-        if (Sizing.szIsAuto(want) == 1) {
-            return Tableauto.taAuto();
-        }
-        return want + edges;
-    }
     public static int tlColumns(Port.Cells model, int grid, int basis, Port.Cells out) {
         int n = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
         int base = Tabledata.tdAt(model, grid, Tabledata.tdCols());
@@ -301,11 +290,11 @@ final class Tablelayout {
             int col = Port.cellsAt(model, base + i);
             int w = -1;
             if (col >= 0) {
-                w = tlWant(model, col, basis, 0);
+                w = Tablemeasure.tmWant(model, col, basis, 0);
                 if (w < 0) {
                     int group = Tabledata.tdAt(model, col, Tabledata.tdGroup());
                     if (group >= 0) {
-                        w = tlWant(model, group, basis, 0);
+                        w = Tablemeasure.tmWant(model, group, basis, 0);
                     }
                 }
             }
@@ -313,15 +302,6 @@ final class Tablelayout {
             i += 1;
         }
         return 0;
-    }
-    public static int tlCellEdges(Port.Cells model, int cell) {
-        // A cell's inline edges, which its contribution comes without --
-        // but for an ORTHOGONAL cell (D1359): its row is its turned border
-        // box (`in-turn`), its own block size, edges included.
-        if (Blocklayout.bmOrthoMode(model, cell) >= 0) {
-            return 0;
-        }
-        return Blocklayout.bmAt(model, cell, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, cell, Blocklayout.bmEdgesInlineEnd());
     }
     public static int tlConstraints(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr, int grid, int basis, int fixed, Port.Cells out, Port.Cells first) {
         int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
@@ -335,10 +315,10 @@ final class Tablelayout {
                 int cell = Boxtree.bxKid(boxes, kids, rb, q);
                 int c = Tabledata.tdAt(model, cell, Tabledata.tdCol());
                 int cs = Tabledata.tdAt(model, cell, Tabledata.tdCs());
-                int edges = tlCellEdges(model, cell);
+                int edges = Tablemeasure.tmCellEdges(model, cell);
                 int lo = edges + Blocklayout.blInAt(intr, cell, Blocklayout.blInMin());
                 int hi = edges + Blocklayout.blInAt(intr, cell, Blocklayout.blInMax());
-                int w = tlWant(model, cell, basis, edges);
+                int w = Tablemeasure.tmWant(model, cell, basis, edges);
                 if ((fixed == 0) && (Sizing.szIsAuto(Tabledata.tdAt(model, cell, Tabledata.tdPct())) == 0)) {
                     w = Tableauto.taAuto();
                 }
@@ -355,6 +335,25 @@ final class Tablelayout {
                 q += 1;
             }
             r += 1;
+        }
+        return 0;
+    }
+    public static int tlFirstRow(Port.Cells boxes, Port.Cells kids, Port.Cells model, int grid, int basis, Port.Cells first) {
+        if (Tabledata.tdAt(model, grid, Tabledata.tdNrows()) < 1) {
+            return 0;
+        }
+        int rp = Tabledata.tdAt(model, grid, Tabledata.tdRows());
+        int rb = Port.cellsAt(model, rp);
+        int nn = Boxtree.bxAt(boxes, rb, Boxtree.bfCount());
+        int q = 0;
+        while (q < nn) {
+            int cell = Boxtree.bxKid(boxes, kids, rb, q);
+            int edges = Tablemeasure.tmCellEdges(model, cell);
+            int w = Tablemeasure.tmWant(model, cell, basis, edges);
+            Port.cellsPush(first, Tabledata.tdAt(model, cell, Tabledata.tdCol()));
+            Port.cellsPush(first, Tabledata.tdAt(model, cell, Tabledata.tdCs()));
+            Port.cellsPush(first, w);
+            q += 1;
         }
         return 0;
     }
@@ -442,6 +441,40 @@ final class Tablelayout {
         }
         return 0;
     }
+    public static int tlHintColumns(Port.Cells model, int grid, Port.Cells cols, Port.Cells pcts, Port.Cells kinds) {
+        int n = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
+        int c = 0;
+        int left = 6400;
+        while (c < n) {
+            int base = Tabledata.tdAt(model, grid, Tabledata.tdCols());
+            int col = Port.cellsAt(model, base + c);
+            int pct = Port.cellsAt(pcts, c);
+            if (col >= 0) {
+                int group = Tabledata.tdAt(model, col, Tabledata.tdGroup());
+                int pc = Tabledata.tdAt(model, col, Tabledata.tdPct());
+                int wc = Tabledata.tdAt(model, col, Tabledata.tdWant());
+                if ((Sizing.szIsAuto(pc) == 1) && ((Sizing.szIsAuto(wc) == 1) && (group >= 0))) {
+                    pc = Tabledata.tdAt(model, group, Tabledata.tdPct());
+                    wc = Tabledata.tdAt(model, group, Tabledata.tdWant());
+                }
+                if (Sizing.szIsAuto(pc) == 0) {
+                    if (pc > pct) {
+                        pct = pc;
+                    }
+                    Port.cellsSet(cols, c, Tableauto.taAuto());
+                } else if (Sizing.szIsAuto(wc) == 0) {
+                    Port.cellsSet(kinds, c, 1);
+                }
+            }
+            if (pct > left) {
+                pct = left;
+            }
+            Port.cellsSet(pcts, c, pct);
+            left -= pct;
+            c += 1;
+        }
+        return 0;
+    }
     public static int tlAutoHints(Port.Cells boxes, Port.Cells objects, Port.Cells model, int grid, Port.Cells cols, Port.Cells pcts, Port.Cells kinds) {
         int n = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
         int i = 0;
@@ -476,35 +509,54 @@ final class Tablelayout {
             }
             object += 1;
         }
-        int c = 0;
-        int left = 6400;
-        while (c < n) {
-            int base = Tabledata.tdAt(model, grid, Tabledata.tdCols());
-            int col = Port.cellsAt(model, base + c);
-            int pct = Port.cellsAt(pcts, c);
-            if (col >= 0) {
-                int group = Tabledata.tdAt(model, col, Tabledata.tdGroup());
-                int pc = Tabledata.tdAt(model, col, Tabledata.tdPct());
-                int wc = Tabledata.tdAt(model, col, Tabledata.tdWant());
-                if ((Sizing.szIsAuto(pc) == 1) && ((Sizing.szIsAuto(wc) == 1) && (group >= 0))) {
-                    pc = Tabledata.tdAt(model, group, Tabledata.tdPct());
-                    wc = Tabledata.tdAt(model, group, Tabledata.tdWant());
-                }
-                if (Sizing.szIsAuto(pc) == 0) {
-                    if (pc > pct) {
-                        pct = pc;
-                    }
-                    Port.cellsSet(cols, c, Tableauto.taAuto());
-                } else if (Sizing.szIsAuto(wc) == 0) {
-                    Port.cellsSet(kinds, c, 1);
-                }
+        return tlHintColumns(model, grid, cols, pcts, kinds);
+    }
+    public static int tlMeasureOracle(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr, Port.Cells objects, int grid, int basis, int fixed, int want, int capmin, int room, int used, Port.Cells result, Port.Cells pcts, Port.Cells kinds) {
+        Port.Cells cols = Port.newCells();
+        Port.Cells cells = Port.newCells();
+        Port.Cells first = Port.newCells();
+        Port.Cells out = Port.newCells();
+        Port.Cells rp = Port.newCells();
+        Port.Cells rk = Port.newCells();
+        int sx = Tabledata.tdAt(model, grid, Tabledata.tdSx());
+        int assignable = basis - (sx * (Tabledata.tdAt(model, grid, Tabledata.tdNcols()) + 1));
+        int got = 0;
+        int i = 0;
+        if (assignable < 0) {
+            assignable = 0;
+        }
+        tlColumns(model, grid, assignable, cols);
+        tlConstraints(boxes, kids, model, intr, grid, basis, fixed, cells, first);
+        if (fixed == 1) {
+            got = Tablefix.tfLayout(cols, first, want, sx, out);
+        } else {
+            tlAutoHints(boxes, objects, model, grid, cols, rp, rk);
+            got = Tableauto.taBrowser(cols, cells, rp, rk, sx, want, capmin, room, out);
+            if (Port.cellsLen(rp) != Port.cellsLen(pcts)) {
+                throw new IllegalArgumentException("BG2d oracle: the measured table's hints have another column count");
             }
-            if (pct > left) {
-                pct = left;
+            while (i < Port.cellsLen(rp)) {
+                if (Port.cellsAt(rp, i) != Port.cellsAt(pcts, i)) {
+                    throw new IllegalArgumentException("BG2d oracle: a measured column's percentage differs");
+                }
+                if (Port.cellsAt(rk, i) != Port.cellsAt(kinds, i)) {
+                    throw new IllegalArgumentException("BG2d oracle: a measured column's constrained bit differs");
+                }
+                i += 1;
             }
-            Port.cellsSet(pcts, c, pct);
-            left -= pct;
-            c += 1;
+        }
+        if (got != used) {
+            throw new IllegalArgumentException("BG2d oracle: the measured table's used width differs");
+        }
+        if (Port.cellsLen(out) != Port.cellsLen(result)) {
+            throw new IllegalArgumentException("BG2d oracle: the measured table has another column count");
+        }
+        i = 0;
+        while (i < Port.cellsLen(out)) {
+            if (Port.cellsAt(out, i) != Port.cellsAt(result, i)) {
+                throw new IllegalArgumentException("BG2d oracle: a measured column's width differs");
+            }
+            i += 1;
         }
         return 0;
     }
@@ -585,7 +637,7 @@ final class Tablelayout {
         return 0;
     }
     public static int tlOneWidth(Port.Cells boxes, Port.Cells kids, Port.Cells intr, Port.Cells objects, int grid, int cb, Port.Cells parents, Port.Cells model) {
-        int want = tlWant(model, grid, cb, 0);
+        int want = Tablemeasure.tmWant(model, grid, cb, 0);
         int outerEdges = Blocklayout.bmAt(model, grid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, grid, Blocklayout.bmEdgesInlineEnd());
         int innerRoom = cb - outerEdges;
         int sx = Tabledata.tdAt(model, grid, Tabledata.tdSx());
@@ -595,7 +647,6 @@ final class Tablelayout {
         int fixed = 0;
         int used = 0;
         Port.Cells cols = Port.newCells();
-        Port.Cells cells = Port.newCells();
         Port.Cells first = Port.newCells();
         Port.Cells result = Port.newCells();
         if (want < 0) {
@@ -627,14 +678,30 @@ final class Tablelayout {
             assignable = 0;
         }
         tlColumns(model, grid, assignable, cols);
-        tlConstraints(boxes, kids, model, intr, grid, basis, fixed, cells, first);
+        // BG2d (D1723): a fixed table reads its first row; an automatic
+        // one the summary its rows fold into (`nome.tablemeasure`), not
+        // every cell at once -- what a windowed projection folds a window
+        // of rows at a time. The BG oracle checks both against the
+        // every-cell solve (`tl-measure-oracle`).
         if (fixed == 1) {
+            Port.Cells noPcts = Port.newCells();
+            Port.Cells noKinds = Port.newCells();
+            tlFirstRow(boxes, kids, model, grid, basis, first);
             used = Tablefix.tfLayout(cols, first, want, sx, result);
+            if (Running.rnBgOracle() == 1) {
+                tlMeasureOracle(boxes, kids, model, intr, objects, grid, basis, fixed, want, capmin, innerRoom, used, result, noPcts, noKinds);
+            }
         } else {
             Port.Cells pcts = Port.newCells();
             Port.Cells kinds = Port.newCells();
-            tlAutoHints(boxes, objects, model, grid, cols, pcts, kinds);
-            used = Tableauto.taBrowser(cols, cells, pcts, kinds, sx, want, capmin, innerRoom, result);
+            Port.Cells sum = Port.newCells();
+            Tablemeasure.tmMeasure(boxes, kids, model, intr, grid, basis, sum);
+            Tablemeasure.tmHints(sum, pcts, kinds);
+            tlHintColumns(model, grid, cols, pcts, kinds);
+            used = Tablemeasure.tmResolve(sum, cols, pcts, kinds, want, capmin, innerRoom, result);
+            if (Running.rnBgOracle() == 1) {
+                tlMeasureOracle(boxes, kids, model, intr, objects, grid, basis, fixed, want, capmin, innerRoom, used, result, pcts, kinds);
+            }
         }
         if (Tabledata.tdAt(model, grid, Tabledata.tdVcollapse()) > 0) {
             used = tlCollapsedWidth(model, grid, result, sx, used);

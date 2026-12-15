@@ -9,8 +9,8 @@ import (
 	"nome/boxtree"
 	"nome/display"
 	"nome/flexcross"
-	"nome/lu"
 	"nome/port"
+	"nome/running"
 	"nome/sizing"
 	"nome/tableauto"
 	"nome/tableborder"
@@ -18,6 +18,7 @@ import (
 	"nome/tableedges"
 	"nome/tablefix"
 	"nome/tablegrid"
+	"nome/tablemeasure"
 )
 
 func tlSet(model *port.Cells, b int32, f int32, v int32) int32 {
@@ -311,18 +312,6 @@ func TlPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	return count
 }
 
-func tlWant(model *port.Cells, b int32, basis int32, edges int32) int32 {
-	var want int32 = tabledata.TdAt(model, b, tabledata.TdWant())
-	var pct int32 = tabledata.TdAt(model, b, tabledata.TdPct())
-	if sizing.SzIsAuto(pct) == 0 {
-		return lu.LuScale(basis, pct, 6400)
-	}
-	if sizing.SzIsAuto(want) == 1 {
-		return tableauto.TaAuto()
-	}
-	return want + edges
-}
-
 func tlColumns(model *port.Cells, grid int32, basis int32, out *port.Cells) int32 {
 	modelV := model.V
 	var n int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
@@ -332,11 +321,11 @@ func tlColumns(model *port.Cells, grid int32, basis int32, out *port.Cells) int3
 		var col int32 = modelV[base+i]
 		var w int32 = -1
 		if col >= 0 {
-			w = tlWant(model, col, basis, 0)
+			w = tablemeasure.TmWant(model, col, basis, 0)
 			if w < 0 {
 				var group int32 = tabledata.TdAt(model, col, tabledata.TdGroup())
 				if group >= 0 {
-					w = tlWant(model, group, basis, 0)
+					w = tablemeasure.TmWant(model, group, basis, 0)
 				}
 			}
 		}
@@ -344,16 +333,6 @@ func tlColumns(model *port.Cells, grid int32, basis int32, out *port.Cells) int3
 		i += 1
 	}
 	return 0
-}
-
-func tlCellEdges(model *port.Cells, cell int32) int32 {
-	// A cell's inline edges, which its contribution comes without --
-	// but for an ORTHOGONAL cell (D1359): its row is its turned border
-	// box (`in-turn`), its own block size, edges included.
-	if blocklayout.BmOrthoMode(model, cell) >= 0 {
-		return 0
-	}
-	return blocklayout.BmAt(model, cell, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, cell, blocklayout.BmEdgesInlineEnd())
 }
 
 func tlConstraints(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr *port.Cells, grid int32, basis int32, fixed int32, out *port.Cells, first *port.Cells) int32 {
@@ -369,10 +348,10 @@ func tlConstraints(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr 
 			var cell int32 = boxtree.BxKid(boxes, kids, rb, q)
 			var c int32 = tabledata.TdAt(model, cell, tabledata.TdCol())
 			var cs int32 = tabledata.TdAt(model, cell, tabledata.TdCs())
-			var edges int32 = tlCellEdges(model, cell)
+			var edges int32 = tablemeasure.TmCellEdges(model, cell)
 			var lo int32 = edges + blocklayout.BlInAt(intr, cell, blocklayout.BlInMin())
 			var hi int32 = edges + blocklayout.BlInAt(intr, cell, blocklayout.BlInMax())
-			var w int32 = tlWant(model, cell, basis, edges)
+			var w int32 = tablemeasure.TmWant(model, cell, basis, edges)
 			if (fixed == 0) && (sizing.SzIsAuto(tabledata.TdAt(model, cell, tabledata.TdPct())) == 0) {
 				w = tableauto.TaAuto()
 			}
@@ -389,6 +368,27 @@ func tlConstraints(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr 
 			q += 1
 		}
 		r += 1
+	}
+	return 0
+}
+
+func tlFirstRow(boxes *port.Cells, kids *port.Cells, model *port.Cells, grid int32, basis int32, first *port.Cells) int32 {
+	modelV := model.V
+	if tabledata.TdAt(model, grid, tabledata.TdNrows()) < 1 {
+		return 0
+	}
+	var rp int32 = tabledata.TdAt(model, grid, tabledata.TdRows())
+	var rb int32 = modelV[rp]
+	var nn int32 = boxtree.BxAt(boxes, rb, boxtree.BfCount())
+	var q int32 = 0
+	for q < nn {
+		var cell int32 = boxtree.BxKid(boxes, kids, rb, q)
+		var edges int32 = tablemeasure.TmCellEdges(model, cell)
+		var w int32 = tablemeasure.TmWant(model, cell, basis, edges)
+		port.CellsPush(first, tabledata.TdAt(model, cell, tabledata.TdCol()))
+		port.CellsPush(first, tabledata.TdAt(model, cell, tabledata.TdCs()))
+		port.CellsPush(first, w)
+		q += 1
 	}
 	return 0
 }
@@ -483,10 +483,47 @@ func tlPlaceWidths(boxes *port.Cells, kids *port.Cells, result *port.Cells, grid
 	return 0
 }
 
-func tlAutoHints(boxes *port.Cells, objects *port.Cells, model *port.Cells, grid int32, cols *port.Cells, pcts *port.Cells, kinds *port.Cells) int32 {
-	objectsV := objects.V
+func tlHintColumns(model *port.Cells, grid int32, cols *port.Cells, pcts *port.Cells, kinds *port.Cells) int32 {
 	modelV := model.V
 	colsV := cols.V
+	pctsV := pcts.V
+	kindsV := kinds.V
+	var n int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
+	var c int32 = 0
+	var left int32 = 6400
+	for c < n {
+		var base int32 = tabledata.TdAt(model, grid, tabledata.TdCols())
+		var col int32 = modelV[base+c]
+		var pct int32 = pctsV[c]
+		if col >= 0 {
+			var group int32 = tabledata.TdAt(model, col, tabledata.TdGroup())
+			var pc int32 = tabledata.TdAt(model, col, tabledata.TdPct())
+			var wc int32 = tabledata.TdAt(model, col, tabledata.TdWant())
+			if (sizing.SzIsAuto(pc) == 1) && ((sizing.SzIsAuto(wc) == 1) && (group >= 0)) {
+				pc = tabledata.TdAt(model, group, tabledata.TdPct())
+				wc = tabledata.TdAt(model, group, tabledata.TdWant())
+			}
+			if sizing.SzIsAuto(pc) == 0 {
+				if pc > pct {
+					pct = pc
+				}
+				colsV[c] = tableauto.TaAuto()
+			} else if sizing.SzIsAuto(wc) == 0 {
+				kindsV[c] = 1
+			}
+		}
+		if pct > left {
+			pct = left
+		}
+		pctsV[c] = pct
+		left -= pct
+		c += 1
+	}
+	return 0
+}
+
+func tlAutoHints(boxes *port.Cells, objects *port.Cells, model *port.Cells, grid int32, cols *port.Cells, pcts *port.Cells, kinds *port.Cells) int32 {
+	objectsV := objects.V
 	var n int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
 	var i int32 = 0
 	for i < n {
@@ -520,35 +557,58 @@ func tlAutoHints(boxes *port.Cells, objects *port.Cells, model *port.Cells, grid
 		}
 		object += 1
 	}
-	var c int32 = 0
-	var left int32 = 6400
-	for c < n {
-		var base int32 = tabledata.TdAt(model, grid, tabledata.TdCols())
-		var col int32 = modelV[base+c]
-		var pct int32 = port.CellsAt(pcts, c)
-		if col >= 0 {
-			var group int32 = tabledata.TdAt(model, col, tabledata.TdGroup())
-			var pc int32 = tabledata.TdAt(model, col, tabledata.TdPct())
-			var wc int32 = tabledata.TdAt(model, col, tabledata.TdWant())
-			if (sizing.SzIsAuto(pc) == 1) && ((sizing.SzIsAuto(wc) == 1) && (group >= 0)) {
-				pc = tabledata.TdAt(model, group, tabledata.TdPct())
-				wc = tabledata.TdAt(model, group, tabledata.TdWant())
-			}
-			if sizing.SzIsAuto(pc) == 0 {
-				if pc > pct {
-					pct = pc
-				}
-				colsV[c] = tableauto.TaAuto()
-			} else if sizing.SzIsAuto(wc) == 0 {
-				port.CellsSet(kinds, c, 1)
-			}
+	return tlHintColumns(model, grid, cols, pcts, kinds)
+}
+
+func tlMeasureOracle(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr *port.Cells, objects *port.Cells, grid int32, basis int32, fixed int32, want int32, capmin int32, room int32, used int32, result *port.Cells, pcts *port.Cells, kinds *port.Cells) int32 {
+	resultV := result.V
+	pctsV := pcts.V
+	kindsV := kinds.V
+	var cols *port.Cells = port.NewCells()
+	var cells *port.Cells = port.NewCells()
+	var first *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var rp *port.Cells = port.NewCells()
+	var rk *port.Cells = port.NewCells()
+	var sx int32 = tabledata.TdAt(model, grid, tabledata.TdSx())
+	var assignable int32 = basis - (sx * (tabledata.TdAt(model, grid, tabledata.TdNcols()) + 1))
+	var got int32 = 0
+	var i int32 = 0
+	if assignable < 0 {
+		assignable = 0
+	}
+	tlColumns(model, grid, assignable, cols)
+	tlConstraints(boxes, kids, model, intr, grid, basis, fixed, cells, first)
+	if fixed == 1 {
+		got = tablefix.TfLayout(cols, first, want, sx, out)
+	} else {
+		tlAutoHints(boxes, objects, model, grid, cols, rp, rk)
+		got = tableauto.TaBrowser(cols, cells, rp, rk, sx, want, capmin, room, out)
+		if port.CellsLen(rp) != int32(len(pctsV)) {
+			panic("BG2d oracle: the measured table's hints have another column count")
 		}
-		if pct > left {
-			pct = left
+		for i < port.CellsLen(rp) {
+			if port.CellsAt(rp, i) != pctsV[i] {
+				panic("BG2d oracle: a measured column's percentage differs")
+			}
+			if port.CellsAt(rk, i) != kindsV[i] {
+				panic("BG2d oracle: a measured column's constrained bit differs")
+			}
+			i += 1
 		}
-		port.CellsSet(pcts, c, pct)
-		left -= pct
-		c += 1
+	}
+	if got != used {
+		panic("BG2d oracle: the measured table's used width differs")
+	}
+	if port.CellsLen(out) != int32(len(resultV)) {
+		panic("BG2d oracle: the measured table has another column count")
+	}
+	i = 0
+	for i < port.CellsLen(out) {
+		if port.CellsAt(out, i) != resultV[i] {
+			panic("BG2d oracle: a measured column's width differs")
+		}
+		i += 1
 	}
 	return 0
 }
@@ -634,7 +694,7 @@ func tlParents(boxes *port.Cells, kids *port.Cells, out *port.Cells) int32 {
 
 func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *port.Cells, grid int32, cb int32, parents *port.Cells, model *port.Cells) int32 {
 	objectsV := objects.V
-	var want int32 = tlWant(model, grid, cb, 0)
+	var want int32 = tablemeasure.TmWant(model, grid, cb, 0)
 	var outerEdges int32 = blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineEnd())
 	var innerRoom int32 = cb - outerEdges
 	var sx int32 = tabledata.TdAt(model, grid, tabledata.TdSx())
@@ -644,7 +704,6 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 	var fixed int32 = 0
 	var used int32 = 0
 	var cols *port.Cells = port.NewCells()
-	var cells *port.Cells = port.NewCells()
 	var first *port.Cells = port.NewCells()
 	var result *port.Cells = port.NewCells()
 	if want < 0 {
@@ -676,14 +735,30 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 		assignable = 0
 	}
 	tlColumns(model, grid, assignable, cols)
-	tlConstraints(boxes, kids, model, intr, grid, basis, fixed, cells, first)
+	// BG2d (D1723): a fixed table reads its first row; an automatic
+	// one the summary its rows fold into (`nome.tablemeasure`), not
+	// every cell at once -- what a windowed projection folds a window
+	// of rows at a time. The BG oracle checks both against the
+	// every-cell solve (`tl-measure-oracle`).
 	if fixed == 1 {
+		var noPcts *port.Cells = port.NewCells()
+		var noKinds *port.Cells = port.NewCells()
+		tlFirstRow(boxes, kids, model, grid, basis, first)
 		used = tablefix.TfLayout(cols, first, want, sx, result)
+		if running.RnBgOracle() == 1 {
+			tlMeasureOracle(boxes, kids, model, intr, objects, grid, basis, fixed, want, capmin, innerRoom, used, result, noPcts, noKinds)
+		}
 	} else {
 		var pcts *port.Cells = port.NewCells()
 		var kinds *port.Cells = port.NewCells()
-		tlAutoHints(boxes, objects, model, grid, cols, pcts, kinds)
-		used = tableauto.TaBrowser(cols, cells, pcts, kinds, sx, want, capmin, innerRoom, result)
+		var sum *port.Cells = port.NewCells()
+		tablemeasure.TmMeasure(boxes, kids, model, intr, grid, basis, sum)
+		tablemeasure.TmHints(sum, pcts, kinds)
+		tlHintColumns(model, grid, cols, pcts, kinds)
+		used = tablemeasure.TmResolve(sum, cols, pcts, kinds, want, capmin, innerRoom, result)
+		if running.RnBgOracle() == 1 {
+			tlMeasureOracle(boxes, kids, model, intr, objects, grid, basis, fixed, want, capmin, innerRoom, used, result, pcts, kinds)
+		}
 	}
 	if tabledata.TdAt(model, grid, tabledata.TdVcollapse()) > 0 {
 		used = tlCollapsedWidth(model, grid, result, sx, used)

@@ -1,0 +1,9 @@
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+gen/go/tablemeasure/tablemeasure.go:1
+gen/go/tablelayout/tablelayout.go:0
+ok  	nome/tablemeasuretest	0.187s
+panics: 12 of      163
+test/chromediff/receipt-hotel-folio.html rc=2 panic: BG2d oracle: the measured table's used width differs
+test/chromediff/table-vertical-align.html rc=2 panic: BG2d oracle: a measured column's width differs
+test/floats/css2-visuren.html rc=2 panic: BG2d oracle: a measured column's width differs
+ M docs/research/bulk-generators-spike-2026-12.md

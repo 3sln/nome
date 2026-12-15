@@ -63,6 +63,11 @@ python3 bench/stress/financial.py --pages 100 --variant split --table-rows 60 -o
 # time, and under the oracle each refit checks that it put back every cell
 # of its five box-sized arenas it wrote (`tp-refit-unwrite`).
 python3 bench/stress/scalegen.py --kind floats --n 100 -o "$work/in/floats-100.html"
+# GENERATED TABLES (D1723): automatic and fixed layout with spans, column
+# lengths and percentages, `min-width`, captions -- under the oracle each
+# table's measured columns are checked against the every-cell solve
+# (`tl-measure-oracle`).
+python3 bench/stress/measuretables.py 1 40 "$work/in/measure-tables.html"
 # MARGIN BOXES ON SOME WINDOWS ONLY: on the first ten pages and from page 131
 # (`margins-early-late`), or from page 131 only (`margins-late`), so a window
 # of 64 pages may paint none before, between or after windows that do.

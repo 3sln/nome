@@ -6,7 +6,7 @@ use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::display::*;
 use crate::nome::flexcross::*;
-use crate::nome::lu::*;
+use crate::nome::running::*;
 use crate::nome::sizing::*;
 use crate::nome::tableauto::*;
 use crate::nome::tableborder::*;
@@ -14,6 +14,7 @@ use crate::nome::tabledata::*;
 use crate::nome::tableedges::*;
 use crate::nome::tablefix::*;
 use crate::nome::tablegrid::*;
+use crate::nome::tablemeasure::*;
 
 pub(crate) fn tl_set(mut model: &mut crate::port::Cells, b: i32, f: i32, v: i32) -> i32 {
     crate::port::cells_set(model, (b * bm_stride()) + f, v);
@@ -292,17 +293,6 @@ pub fn tl_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     }
     return count;
 }
-pub(crate) fn tl_want(model: &mut crate::port::Cells, b: i32, basis: i32, edges: i32) -> i32 {
-    let want: i32 = td_at(model, b, td_want());
-    let pct: i32 = td_at(model, b, td_pct());
-    if sz_is_auto(pct) == 0 {
-        return lu_scale(basis, pct, 6400);
-    }
-    if sz_is_auto(want) == 1 {
-        return ta_auto();
-    }
-    return want + edges;
-}
 pub(crate) fn tl_columns(model: &mut crate::port::Cells, grid: i32, basis: i32, mut out: &mut crate::port::Cells) -> i32 {
     let n: i32 = td_at(model, grid, td_ncols());
     let base: i32 = td_at(model, grid, td_cols());
@@ -311,11 +301,11 @@ pub(crate) fn tl_columns(model: &mut crate::port::Cells, grid: i32, basis: i32, 
         let col: i32 = crate::port::cells_at(model, base + i);
         let mut w: i32 = -1;
         if col >= 0 {
-            w = tl_want(model, col, basis, 0);
+            w = tm_want(model, col, basis, 0);
             if w < 0 {
                 let group: i32 = td_at(model, col, td_group());
                 if group >= 0 {
-                    w = tl_want(model, group, basis, 0);
+                    w = tm_want(model, group, basis, 0);
                 }
             }
         }
@@ -323,15 +313,6 @@ pub(crate) fn tl_columns(model: &mut crate::port::Cells, grid: i32, basis: i32, 
         i += 1;
     }
     return 0;
-}
-pub(crate) fn tl_cell_edges(model: &mut crate::port::Cells, cell: i32) -> i32 {
-    // A cell's inline edges, which its contribution comes without --
-    // but for an ORTHOGONAL cell (D1359): its row is its turned border
-    // box (`in-turn`), its own block size, edges included.
-    if bm_ortho_mode(model, cell) >= 0 {
-        return 0;
-    }
-    return bm_at(model, cell, bm_edges_inline_start()) + bm_at(model, cell, bm_edges_inline_end());
 }
 pub(crate) fn tl_constraints(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, grid: i32, basis: i32, fixed: i32, mut out: &mut crate::port::Cells, mut first: &mut crate::port::Cells) -> i32 {
     let nr: i32 = td_at(model, grid, td_nrows());
@@ -345,10 +326,10 @@ pub(crate) fn tl_constraints(boxes: &mut crate::port::Cells, kids: &mut crate::p
             let cell: i32 = bx_kid(boxes, kids, rb, q);
             let c: i32 = td_at(model, cell, td_col());
             let cs: i32 = td_at(model, cell, td_cs());
-            let edges: i32 = tl_cell_edges(model, cell);
+            let edges: i32 = tm_cell_edges(model, cell);
             let lo: i32 = edges + bl_in_at(intr, cell, bl_in_min());
             let hi: i32 = edges + bl_in_at(intr, cell, bl_in_max());
-            let mut w: i32 = tl_want(model, cell, basis, edges);
+            let mut w: i32 = tm_want(model, cell, basis, edges);
             if (fixed == 0) && (sz_is_auto(td_at(model, cell, td_pct())) == 0) {
                 w = ta_auto();
             }
@@ -365,6 +346,25 @@ pub(crate) fn tl_constraints(boxes: &mut crate::port::Cells, kids: &mut crate::p
             q += 1;
         }
         r += 1;
+    }
+    return 0;
+}
+pub(crate) fn tl_first_row(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, basis: i32, mut first: &mut crate::port::Cells) -> i32 {
+    if td_at(model, grid, td_nrows()) < 1 {
+        return 0;
+    }
+    let rp: i32 = td_at(model, grid, td_rows());
+    let rb: i32 = crate::port::cells_at(model, rp);
+    let nn: i32 = bx_at(boxes, rb, bf_count());
+    let mut q: i32 = 0;
+    while q < nn {
+        let cell: i32 = bx_kid(boxes, kids, rb, q);
+        let edges: i32 = tm_cell_edges(model, cell);
+        let w: i32 = tm_want(model, cell, basis, edges);
+        crate::port::cells_push(first, td_at(model, cell, td_col()));
+        crate::port::cells_push(first, td_at(model, cell, td_cs()));
+        crate::port::cells_push(first, w);
+        q += 1;
     }
     return 0;
 }
@@ -452,6 +452,40 @@ pub(crate) fn tl_place_widths(boxes: &mut crate::port::Cells, kids: &mut crate::
     }
     return 0;
 }
+pub(crate) fn tl_hint_columns(model: &mut crate::port::Cells, grid: i32, mut cols: &mut crate::port::Cells, mut pcts: &mut crate::port::Cells, mut kinds: &mut crate::port::Cells) -> i32 {
+    let n: i32 = td_at(model, grid, td_ncols());
+    let mut c: i32 = 0;
+    let mut left: i32 = 6400;
+    while c < n {
+        let base: i32 = td_at(model, grid, td_cols());
+        let col: i32 = crate::port::cells_at(model, base + c);
+        let mut pct: i32 = crate::port::cells_at(pcts, c);
+        if col >= 0 {
+            let group: i32 = td_at(model, col, td_group());
+            let mut pc: i32 = td_at(model, col, td_pct());
+            let mut wc: i32 = td_at(model, col, td_want());
+            if (sz_is_auto(pc) == 1) && ((sz_is_auto(wc) == 1) && (group >= 0)) {
+                pc = td_at(model, group, td_pct());
+                wc = td_at(model, group, td_want());
+            }
+            if sz_is_auto(pc) == 0 {
+                if pc > pct {
+                    pct = pc;
+                }
+                crate::port::cells_set(cols, c, ta_auto());
+            } else if sz_is_auto(wc) == 0 {
+                crate::port::cells_set(kinds, c, 1);
+            }
+        }
+        if pct > left {
+            pct = left;
+        }
+        crate::port::cells_set(pcts, c, pct);
+        left -= pct;
+        c += 1;
+    }
+    return 0;
+}
 pub(crate) fn tl_auto_hints(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, mut cols: &mut crate::port::Cells, mut pcts: &mut crate::port::Cells, mut kinds: &mut crate::port::Cells) -> i32 {
     let n: i32 = td_at(model, grid, td_ncols());
     let mut i: i32 = 0;
@@ -486,35 +520,54 @@ pub(crate) fn tl_auto_hints(boxes: &mut crate::port::Cells, objects: &mut crate:
         }
         object += 1;
     }
-    let mut c: i32 = 0;
-    let mut left: i32 = 6400;
-    while c < n {
-        let base: i32 = td_at(model, grid, td_cols());
-        let col: i32 = crate::port::cells_at(model, base + c);
-        let mut pct: i32 = crate::port::cells_at(pcts, c);
-        if col >= 0 {
-            let group: i32 = td_at(model, col, td_group());
-            let mut pc: i32 = td_at(model, col, td_pct());
-            let mut wc: i32 = td_at(model, col, td_want());
-            if (sz_is_auto(pc) == 1) && ((sz_is_auto(wc) == 1) && (group >= 0)) {
-                pc = td_at(model, group, td_pct());
-                wc = td_at(model, group, td_want());
-            }
-            if sz_is_auto(pc) == 0 {
-                if pc > pct {
-                    pct = pc;
-                }
-                crate::port::cells_set(cols, c, ta_auto());
-            } else if sz_is_auto(wc) == 0 {
-                crate::port::cells_set(kinds, c, 1);
-            }
+    return tl_hint_columns(model, grid, cols, pcts, kinds);
+}
+pub(crate) fn tl_measure_oracle(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, objects: &mut crate::port::Cells, grid: i32, basis: i32, fixed: i32, want: i32, capmin: i32, room: i32, used: i32, result: &mut crate::port::Cells, pcts: &mut crate::port::Cells, kinds: &mut crate::port::Cells) -> i32 {
+    let cols: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cells: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let first: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sx: i32 = td_at(model, grid, td_sx());
+    let mut assignable: i32 = basis - (sx * (td_at(model, grid, td_ncols()) + 1));
+    let mut got: i32 = 0;
+    let mut i: i32 = 0;
+    if assignable < 0 {
+        assignable = 0;
+    }
+    tl_columns(model, grid, assignable, cols);
+    tl_constraints(boxes, kids, model, intr, grid, basis, fixed, cells, first);
+    if fixed == 1 {
+        got = tf_layout(cols, first, want, sx, out);
+    } else {
+        tl_auto_hints(boxes, objects, model, grid, cols, rp, rk);
+        got = ta_browser(cols, cells, rp, rk, sx, want, capmin, room, out);
+        if crate::port::cells_len(rp) != crate::port::cells_len(pcts) {
+            panic!("{}", "BG2d oracle: the measured table's hints have another column count");
         }
-        if pct > left {
-            pct = left;
+        while i < crate::port::cells_len(rp) {
+            if crate::port::cells_at(rp, i) != crate::port::cells_at(pcts, i) {
+                panic!("{}", "BG2d oracle: a measured column's percentage differs");
+            }
+            if crate::port::cells_at(rk, i) != crate::port::cells_at(kinds, i) {
+                panic!("{}", "BG2d oracle: a measured column's constrained bit differs");
+            }
+            i += 1;
         }
-        crate::port::cells_set(pcts, c, pct);
-        left -= pct;
-        c += 1;
+    }
+    if got != used {
+        panic!("{}", "BG2d oracle: the measured table's used width differs");
+    }
+    if crate::port::cells_len(out) != crate::port::cells_len(result) {
+        panic!("{}", "BG2d oracle: the measured table has another column count");
+    }
+    i = 0;
+    while i < crate::port::cells_len(out) {
+        if crate::port::cells_at(out, i) != crate::port::cells_at(result, i) {
+            panic!("{}", "BG2d oracle: a measured column's width differs");
+        }
+        i += 1;
     }
     return 0;
 }
@@ -595,7 +648,7 @@ pub(crate) fn tl_parents(boxes: &mut crate::port::Cells, kids: &mut crate::port:
     return 0;
 }
 pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, objects: &mut crate::port::Cells, grid: i32, cb: i32, parents: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
-    let mut want: i32 = tl_want(model, grid, cb, 0);
+    let mut want: i32 = tm_want(model, grid, cb, 0);
     let outer_edges: i32 = bm_at(model, grid, bm_edges_inline_start()) + bm_at(model, grid, bm_edges_inline_end());
     let inner_room: i32 = cb - outer_edges;
     let sx: i32 = td_at(model, grid, td_sx());
@@ -605,7 +658,6 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
     let mut fixed: i32 = 0;
     let mut used: i32 = 0;
     let cols: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let cells: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let first: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let result: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if want < 0 {
@@ -637,14 +689,30 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
         assignable = 0;
     }
     tl_columns(model, grid, assignable, cols);
-    tl_constraints(boxes, kids, model, intr, grid, basis, fixed, cells, first);
+    // BG2d (D1723): a fixed table reads its first row; an automatic
+    // one the summary its rows fold into (`nome.tablemeasure`), not
+    // every cell at once -- what a windowed projection folds a window
+    // of rows at a time. The BG oracle checks both against the
+    // every-cell solve (`tl-measure-oracle`).
     if fixed == 1 {
+        let no_pcts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let no_kinds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        tl_first_row(boxes, kids, model, grid, basis, first);
         used = tf_layout(cols, first, want, sx, result);
+        if rn_bg_oracle() == 1 {
+            tl_measure_oracle(boxes, kids, model, intr, objects, grid, basis, fixed, want, capmin, inner_room, used, result, no_pcts, no_kinds);
+        }
     } else {
         let pcts: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let kinds: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        tl_auto_hints(boxes, objects, model, grid, cols, pcts, kinds);
-        used = ta_browser(cols, cells, pcts, kinds, sx, want, capmin, inner_room, result);
+        let sum: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        tm_measure(boxes, kids, model, intr, grid, basis, sum);
+        tm_hints(sum, pcts, kinds);
+        tl_hint_columns(model, grid, cols, pcts, kinds);
+        used = tm_resolve(sum, cols, pcts, kinds, want, capmin, inner_room, result);
+        if rn_bg_oracle() == 1 {
+            tl_measure_oracle(boxes, kids, model, intr, objects, grid, basis, fixed, want, capmin, inner_room, used, result, pcts, kinds);
+        }
     }
     if td_at(model, grid, td_vcollapse()) > 0 {
         used = tl_collapsed_width(model, grid, result, sx, used);

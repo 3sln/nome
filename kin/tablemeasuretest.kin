@@ -1,0 +1,121 @@
+;; BG2d (D1723): the measure pass of an automatic table (`nome.tablemeasure`).
+;;
+;; The column widths the summary gives must be what `ta-browser` gives from
+;; every cell at once -- the solve every table took before the pass and the
+;; one the BG oracle (`tl-measure-oracle`) still runs on real documents. Here
+;; on generated tables: up to eight columns, column elements with and
+;; without a width, cells spanning one column, several or more than the
+;; table has, starting outside it, minimums above their maximums, lengths,
+;; percentage and constrained columns, spacing, a table width or none,
+;; captions, every room from nothing to more than the table wants. And the
+;; fold must not care in what order the rows come: the same cells folded
+;; last first give the same widths.
+(ns nome.tablemeasuretest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.tableauto :refer [ta-auto ta-browser]]
+            [nome.tablemeasure :refer [tm-begin tm-fold-cell tm-resolve tm-spans tm-columns]]
+            [nome.sizing :refer [sz-auto]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != and or quot rem]]))
+
+(defn ^I32 next-rand [^I32 x]
+  (return (rem (+ (* x 75) 74) 65537)))
+
+(defn ^I32 fold-all [^:mut ^Cells sum ^Cells cells ^I32 n ^I32 spacing ^I32 backward]
+  (comment "Every five-cell row of `cells` into `sum`, first to last or last")
+  (comment "to first.")
+  (tm-begin sum n spacing)
+  (let [^I32 m (quot (cells-len cells) 5) ^:mut ^I32 i 0]
+    (while (< i m)
+      (do (let [^:mut ^I32 k i]
+            (if (== backward 1) (set k (- (- m 1) i)))
+            (let [^I32 at (* k 5)]
+              (tm-fold-cell sum (cells-at cells at) (cells-at cells (+ at 1))
+                            (cells-at cells (+ at 2)) (cells-at cells (+ at 3))
+                            (cells-at cells (+ at 4)) (sz-auto) (sz-auto))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 same-widths [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(deftest test-the-measured-summary-gives-every-cells-column-widths
+  (let [^Cells cols (new-cells) ^Cells cells (new-cells) ^Cells pcts (new-cells)
+        ^Cells kinds (new-cells) ^Cells sum (new-cells) ^Cells back (new-cells)
+        ^Cells want-out (new-cells) ^Cells got-out (new-cells) ^Cells back-out (new-cells)
+        ^:mut ^I32 x 7 ^:mut ^I32 trial 0 ^:mut ^I32 wrong 0 ^:mut ^I32 unordered 0
+        ^:mut ^I32 spanned 0 ^:mut ^I32 widened 0]
+    (while (< trial 2400)
+      (let [^I32 n (+ 1 (rem trial 8)) ^:mut ^I32 c 0 ^:mut ^I32 left 6400
+            ^:mut ^I32 spacing 0 ^:mut ^I32 want (ta-auto) ^:mut ^I32 capmin 0
+            ^:mut ^I32 room 0 ^:mut ^I32 m 0]
+        (cells-drop cols 0) (cells-drop pcts 0) (cells-drop kinds 0) (cells-drop cells 0)
+        (set x (next-rand x)) (set spacing (* 64 (rem x 4)))
+        (while (< c n)
+          (do (set x (next-rand x))
+              (if (== (rem x 3) 0) (cells-push cols (* 64 (rem x 90))) (cells-push cols (ta-auto)))
+              (set x (next-rand x))
+              (let [^:mut ^I32 pct 0]
+                (if (== (rem x 4) 0) (set pct (* 64 (rem x 40))))
+                (if (> pct left) (set pct left))
+                (set left (- left pct))
+                (cells-push pcts pct))
+              (set x (next-rand x))
+              (cells-push kinds (rem x 2))
+              (set c (+ c 1))))
+        (set x (next-rand x)) (set m (+ 1 (rem x 24)))
+        (set c 0)
+        (while (< c m)
+          (do (set x (next-rand x))
+              (let [^I32 from (- (rem x (+ n 2)) 1) ^:mut ^I32 span 1
+                    ^:mut ^I32 lo 0 ^:mut ^I32 hi 0 ^:mut ^I32 w (ta-auto)]
+                (set x (next-rand x))
+                (if (< (rem x 10) 4) (set span (+ 1 (rem x (+ n 1)))))
+                (if (== (rem x 17) 0) (set span 0))
+                (set x (next-rand x)) (set lo (* 64 (rem x 160)))
+                (set x (next-rand x)) (set hi (* 64 (rem x 400)))
+                (if (> span 1) (do (set lo (+ lo (* 64 (* span 60)))) (set hi (+ hi (* 64 (* span 120))))))
+                (set x (next-rand x))
+                (if (== (rem x 4) 0) (set w (* 64 (rem x 220))))
+                (cells-push cells from) (cells-push cells span) (cells-push cells lo)
+                (cells-push cells hi) (cells-push cells w))
+              (set c (+ c 1))))
+        (set x (next-rand x))
+        (if (== (rem x 5) 0) (set want (* 64 (rem x 900))))
+        (set x (next-rand x))
+        (if (== (rem x 6) 0) (set capmin (* 64 (rem x 300))))
+        (set room (* 64 (rem trial 1100)))
+        (let [^I32 expected (ta-browser cols cells pcts kinds spacing want capmin room want-out)]
+          (fold-all sum cells n spacing 0)
+          (fold-all back cells n spacing 1)
+          (if (> (tm-spans sum) 0) (set spanned (+ spanned 1)))
+          (let [^I32 got (tm-resolve sum cols pcts kinds want capmin room got-out)
+                ^I32 got-back (tm-resolve back cols pcts kinds want capmin room back-out)]
+            (if (or (!= got expected) (== (same-widths got-out want-out) 0))
+              (set wrong (+ wrong 1)))
+            (if (or (!= got-back expected) (== (same-widths back-out want-out) 0))
+              (set unordered (+ unordered 1)))
+            (if (!= (tm-columns sum) (cells-len want-out)) (set wrong (+ wrong 1)))))
+        (comment "A spanning cell that changed what the columns would")
+        (comment "otherwise be: the same table without its spanning cells.")
+        (let [^Cells single (new-cells) ^Cells plain (new-cells) ^:mut ^I32 j 0]
+          (while (< j (quot (cells-len cells) 5))
+            (do (if (<= (cells-at cells (+ (* j 5) 1)) 1)
+                  (let [^:mut ^I32 f 0]
+                    (while (< f 5)
+                      (do (cells-push single (cells-at cells (+ (* j 5) f))) (set f (+ f 1))))))
+                (set j (+ j 1))))
+          (ta-browser cols single pcts kinds spacing want capmin room plain)
+          (if (== (same-widths plain want-out) 0) (set widened (+ widened 1))))
+        (set trial (+ trial 1))))
+    (assert-eq wrong 0 "the summary's column widths and used width are ta-browser's from every cell")
+    (assert-eq unordered 0 "and the same when the rows are folded last first")
+    (assert-that (> spanned 1000) "most tables kept a spanning cell (1,208 of 2,400)")
+    (assert-that (> widened 600) "and in many a spanning cell moved the columns (767)")))

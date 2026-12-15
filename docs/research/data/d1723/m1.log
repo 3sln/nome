@@ -1,0 +1,11 @@
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+gen/go/tablemeasure/tablemeasure.go:1
+gen/go/tablelayout/tablelayout.go:0
+FAIL
+panics: 8 of      163
+test/counters/css-counter-styles-3.html rc=2 panic: BG2d oracle: the measured table's used width differs
+test/wm/css-writing-modes-4.html rc=2 panic: BG2d oracle: the measured table's used width differs
+generated/t1.html rc=2 panic: BG2d oracle: the measured table's used width differs
+ M ROADMAP.md
+ M SPEC.md
+ M docs/research/bulk-generators-spike-2026-12.md

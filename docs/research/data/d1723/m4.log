@@ -1,0 +1,11 @@
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+gen/go/tablemeasure/tablemeasure.go:1
+gen/go/tablelayout/tablelayout.go:0
+ok  	nome/tablemeasuretest	0.184s
+panics: 29 of      163
+test/acceptance/outlineinput/contexts.html rc=2 panic: BG2d oracle: a measured column's constrained bit differs
+test/acceptance/transforminput/objects.html rc=2 panic: BG2d oracle: a measured column's constrained bit differs
+test/acceptance/transforminput/probes.html rc=2 panic: BG2d oracle: a measured column's constrained bit differs
+ M ROADMAP.md
+ M SPEC.md
+ M docs/research/bulk-generators-spike-2026-12.md

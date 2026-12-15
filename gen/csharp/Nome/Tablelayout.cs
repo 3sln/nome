@@ -282,17 +282,6 @@ internal static class Tablelayout {
         }
         return count;
     }
-    internal static int TlWant(Port.Cells model, int b, int basis, int edges) {
-        int want = Tabledata.TdAt(model, b, Tabledata.TdWant());
-        int pct = Tabledata.TdAt(model, b, Tabledata.TdPct());
-        if (Sizing.SzIsAuto(pct) == 0) {
-            return Lu.LuScale(basis, pct, 6400);
-        }
-        if (Sizing.SzIsAuto(want) == 1) {
-            return Tableauto.TaAuto();
-        }
-        return want + edges;
-    }
     internal static int TlColumns(Port.Cells model, int grid, int basis, Port.Cells @out) {
         int n = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
         int @base = Tabledata.TdAt(model, grid, Tabledata.TdCols());
@@ -301,11 +290,11 @@ internal static class Tablelayout {
             int col = Port.CellsAt(model, @base + i);
             int w = -1;
             if (col >= 0) {
-                w = TlWant(model, col, basis, 0);
+                w = Tablemeasure.TmWant(model, col, basis, 0);
                 if (w < 0) {
                     int group = Tabledata.TdAt(model, col, Tabledata.TdGroup());
                     if (group >= 0) {
-                        w = TlWant(model, group, basis, 0);
+                        w = Tablemeasure.TmWant(model, group, basis, 0);
                     }
                 }
             }
@@ -313,15 +302,6 @@ internal static class Tablelayout {
             i += 1;
         }
         return 0;
-    }
-    internal static int TlCellEdges(Port.Cells model, int cell) {
-        // A cell's inline edges, which its contribution comes without --
-        // but for an ORTHOGONAL cell (D1359): its row is its turned border
-        // box (`in-turn`), its own block size, edges included.
-        if (Blocklayout.BmOrthoMode(model, cell) >= 0) {
-            return 0;
-        }
-        return Blocklayout.BmAt(model, cell, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, cell, Blocklayout.BmEdgesInlineEnd());
     }
     internal static int TlConstraints(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr, int grid, int basis, int @fixed, Port.Cells @out, Port.Cells first) {
         int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
@@ -335,10 +315,10 @@ internal static class Tablelayout {
                 int cell = Boxtree.BxKid(boxes, kids, rb, q);
                 int c = Tabledata.TdAt(model, cell, Tabledata.TdCol());
                 int cs = Tabledata.TdAt(model, cell, Tabledata.TdCs());
-                int edges = TlCellEdges(model, cell);
+                int edges = Tablemeasure.TmCellEdges(model, cell);
                 int lo = edges + Blocklayout.BlInAt(intr, cell, Blocklayout.BlInMin());
                 int hi = edges + Blocklayout.BlInAt(intr, cell, Blocklayout.BlInMax());
-                int w = TlWant(model, cell, basis, edges);
+                int w = Tablemeasure.TmWant(model, cell, basis, edges);
                 if ((@fixed == 0) && (Sizing.SzIsAuto(Tabledata.TdAt(model, cell, Tabledata.TdPct())) == 0)) {
                     w = Tableauto.TaAuto();
                 }
@@ -355,6 +335,25 @@ internal static class Tablelayout {
                 q += 1;
             }
             r += 1;
+        }
+        return 0;
+    }
+    internal static int TlFirstRow(Port.Cells boxes, Port.Cells kids, Port.Cells model, int grid, int basis, Port.Cells first) {
+        if (Tabledata.TdAt(model, grid, Tabledata.TdNrows()) < 1) {
+            return 0;
+        }
+        int rp = Tabledata.TdAt(model, grid, Tabledata.TdRows());
+        int rb = Port.CellsAt(model, rp);
+        int nn = Boxtree.BxAt(boxes, rb, Boxtree.BfCount());
+        int q = 0;
+        while (q < nn) {
+            int cell = Boxtree.BxKid(boxes, kids, rb, q);
+            int edges = Tablemeasure.TmCellEdges(model, cell);
+            int w = Tablemeasure.TmWant(model, cell, basis, edges);
+            Port.CellsPush(first, Tabledata.TdAt(model, cell, Tabledata.TdCol()));
+            Port.CellsPush(first, Tabledata.TdAt(model, cell, Tabledata.TdCs()));
+            Port.CellsPush(first, w);
+            q += 1;
         }
         return 0;
     }
@@ -442,6 +441,40 @@ internal static class Tablelayout {
         }
         return 0;
     }
+    internal static int TlHintColumns(Port.Cells model, int grid, Port.Cells cols, Port.Cells pcts, Port.Cells kinds) {
+        int n = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
+        int c = 0;
+        int left = 6400;
+        while (c < n) {
+            int @base = Tabledata.TdAt(model, grid, Tabledata.TdCols());
+            int col = Port.CellsAt(model, @base + c);
+            int pct = Port.CellsAt(pcts, c);
+            if (col >= 0) {
+                int group = Tabledata.TdAt(model, col, Tabledata.TdGroup());
+                int pc = Tabledata.TdAt(model, col, Tabledata.TdPct());
+                int wc = Tabledata.TdAt(model, col, Tabledata.TdWant());
+                if ((Sizing.SzIsAuto(pc) == 1) && ((Sizing.SzIsAuto(wc) == 1) && (group >= 0))) {
+                    pc = Tabledata.TdAt(model, group, Tabledata.TdPct());
+                    wc = Tabledata.TdAt(model, group, Tabledata.TdWant());
+                }
+                if (Sizing.SzIsAuto(pc) == 0) {
+                    if (pc > pct) {
+                        pct = pc;
+                    }
+                    Port.CellsSet(cols, c, Tableauto.TaAuto());
+                } else if (Sizing.SzIsAuto(wc) == 0) {
+                    Port.CellsSet(kinds, c, 1);
+                }
+            }
+            if (pct > left) {
+                pct = left;
+            }
+            Port.CellsSet(pcts, c, pct);
+            left -= pct;
+            c += 1;
+        }
+        return 0;
+    }
     internal static int TlAutoHints(Port.Cells boxes, Port.Cells objects, Port.Cells model, int grid, Port.Cells cols, Port.Cells pcts, Port.Cells kinds) {
         int n = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
         int i = 0;
@@ -476,35 +509,54 @@ internal static class Tablelayout {
             }
             @object += 1;
         }
-        int c = 0;
-        int left = 6400;
-        while (c < n) {
-            int @base = Tabledata.TdAt(model, grid, Tabledata.TdCols());
-            int col = Port.CellsAt(model, @base + c);
-            int pct = Port.CellsAt(pcts, c);
-            if (col >= 0) {
-                int group = Tabledata.TdAt(model, col, Tabledata.TdGroup());
-                int pc = Tabledata.TdAt(model, col, Tabledata.TdPct());
-                int wc = Tabledata.TdAt(model, col, Tabledata.TdWant());
-                if ((Sizing.SzIsAuto(pc) == 1) && ((Sizing.SzIsAuto(wc) == 1) && (group >= 0))) {
-                    pc = Tabledata.TdAt(model, group, Tabledata.TdPct());
-                    wc = Tabledata.TdAt(model, group, Tabledata.TdWant());
-                }
-                if (Sizing.SzIsAuto(pc) == 0) {
-                    if (pc > pct) {
-                        pct = pc;
-                    }
-                    Port.CellsSet(cols, c, Tableauto.TaAuto());
-                } else if (Sizing.SzIsAuto(wc) == 0) {
-                    Port.CellsSet(kinds, c, 1);
-                }
+        return TlHintColumns(model, grid, cols, pcts, kinds);
+    }
+    internal static int TlMeasureOracle(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells intr, Port.Cells objects, int grid, int basis, int @fixed, int want, int capmin, int room, int used, Port.Cells result, Port.Cells pcts, Port.Cells kinds) {
+        Port.Cells cols = Port.NewCells();
+        Port.Cells cells = Port.NewCells();
+        Port.Cells first = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        Port.Cells rp = Port.NewCells();
+        Port.Cells rk = Port.NewCells();
+        int sx = Tabledata.TdAt(model, grid, Tabledata.TdSx());
+        int assignable = basis - (sx * (Tabledata.TdAt(model, grid, Tabledata.TdNcols()) + 1));
+        int got = 0;
+        int i = 0;
+        if (assignable < 0) {
+            assignable = 0;
+        }
+        TlColumns(model, grid, assignable, cols);
+        TlConstraints(boxes, kids, model, intr, grid, basis, @fixed, cells, first);
+        if (@fixed == 1) {
+            got = Tablefix.TfLayout(cols, first, want, sx, @out);
+        } else {
+            TlAutoHints(boxes, objects, model, grid, cols, rp, rk);
+            got = Tableauto.TaBrowser(cols, cells, rp, rk, sx, want, capmin, room, @out);
+            if (Port.CellsLen(rp) != Port.CellsLen(pcts)) {
+                throw new System.ArgumentException("BG2d oracle: the measured table's hints have another column count");
             }
-            if (pct > left) {
-                pct = left;
+            while (i < Port.CellsLen(rp)) {
+                if (Port.CellsAt(rp, i) != Port.CellsAt(pcts, i)) {
+                    throw new System.ArgumentException("BG2d oracle: a measured column's percentage differs");
+                }
+                if (Port.CellsAt(rk, i) != Port.CellsAt(kinds, i)) {
+                    throw new System.ArgumentException("BG2d oracle: a measured column's constrained bit differs");
+                }
+                i += 1;
             }
-            Port.CellsSet(pcts, c, pct);
-            left -= pct;
-            c += 1;
+        }
+        if (got != used) {
+            throw new System.ArgumentException("BG2d oracle: the measured table's used width differs");
+        }
+        if (Port.CellsLen(@out) != Port.CellsLen(result)) {
+            throw new System.ArgumentException("BG2d oracle: the measured table has another column count");
+        }
+        i = 0;
+        while (i < Port.CellsLen(@out)) {
+            if (Port.CellsAt(@out, i) != Port.CellsAt(result, i)) {
+                throw new System.ArgumentException("BG2d oracle: a measured column's width differs");
+            }
+            i += 1;
         }
         return 0;
     }
@@ -585,7 +637,7 @@ internal static class Tablelayout {
         return 0;
     }
     internal static int TlOneWidth(Port.Cells boxes, Port.Cells kids, Port.Cells intr, Port.Cells objects, int grid, int cb, Port.Cells parents, Port.Cells model) {
-        int want = TlWant(model, grid, cb, 0);
+        int want = Tablemeasure.TmWant(model, grid, cb, 0);
         int outerEdges = Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineEnd());
         int innerRoom = cb - outerEdges;
         int sx = Tabledata.TdAt(model, grid, Tabledata.TdSx());
@@ -595,7 +647,6 @@ internal static class Tablelayout {
         int @fixed = 0;
         int used = 0;
         Port.Cells cols = Port.NewCells();
-        Port.Cells cells = Port.NewCells();
         Port.Cells first = Port.NewCells();
         Port.Cells result = Port.NewCells();
         if (want < 0) {
@@ -627,14 +678,30 @@ internal static class Tablelayout {
             assignable = 0;
         }
         TlColumns(model, grid, assignable, cols);
-        TlConstraints(boxes, kids, model, intr, grid, basis, @fixed, cells, first);
+        // BG2d (D1723): a fixed table reads its first row; an automatic
+        // one the summary its rows fold into (`nome.tablemeasure`), not
+        // every cell at once -- what a windowed projection folds a window
+        // of rows at a time. The BG oracle checks both against the
+        // every-cell solve (`tl-measure-oracle`).
         if (@fixed == 1) {
+            Port.Cells noPcts = Port.NewCells();
+            Port.Cells noKinds = Port.NewCells();
+            TlFirstRow(boxes, kids, model, grid, basis, first);
             used = Tablefix.TfLayout(cols, first, want, sx, result);
+            if (Running.RnBgOracle() == 1) {
+                TlMeasureOracle(boxes, kids, model, intr, objects, grid, basis, @fixed, want, capmin, innerRoom, used, result, noPcts, noKinds);
+            }
         } else {
             Port.Cells pcts = Port.NewCells();
             Port.Cells kinds = Port.NewCells();
-            TlAutoHints(boxes, objects, model, grid, cols, pcts, kinds);
-            used = Tableauto.TaBrowser(cols, cells, pcts, kinds, sx, want, capmin, innerRoom, result);
+            Port.Cells sum = Port.NewCells();
+            Tablemeasure.TmMeasure(boxes, kids, model, intr, grid, basis, sum);
+            Tablemeasure.TmHints(sum, pcts, kinds);
+            TlHintColumns(model, grid, cols, pcts, kinds);
+            used = Tablemeasure.TmResolve(sum, cols, pcts, kinds, want, capmin, innerRoom, result);
+            if (Running.RnBgOracle() == 1) {
+                TlMeasureOracle(boxes, kids, model, intr, objects, grid, basis, @fixed, want, capmin, innerRoom, used, result, pcts, kinds);
+            }
         }
         if (Tabledata.TdAt(model, grid, Tabledata.TdVcollapse()) > 0) {
             used = TlCollapsedWidth(model, grid, result, sx, used);

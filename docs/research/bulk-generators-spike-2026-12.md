@@ -1292,3 +1292,114 @@ In order, each byte-identical and gated by the D1715 oracle:
 With 1-4 the footprint is the input (~0.25 MB a page in Go, ~0.1 in Rust for
 the financial table) plus one window; eager 50,000 pages would then project to
 a few GB. Until then the ceiling is memory: ~48 GB at 50,000 pages (Rust).
+
+## 15. BG2d: the measure pass -- an automatic table's columns from a summary its rows fold into (D1723)
+
+**The ask**: reason `8` of the window plan (14.2) -- a table, flex or grid
+container crossing a window -- is the financial report's only reason. Its one
+automatic-layout table's column widths read every cell's intrinsic widths, so
+before D1723 the projection had to hold every row's layout to size it. BG2d is
+a pass that computes what such a container needs from all its rows WITHOUT
+holding them: each row's cells measured, folded into a summary, the row given
+back; the widths then resolved from the summary alone, byte-identical.
+
+### 15.1 The table's summary
+
+`nome.tablemeasure` (SPEC 2.2, "The windowed projection", *the measure
+pass*). What `ta-browser` (css-tables-3 3.8-3.9 as this engine decided them;
+CSS 2.2 17.5.2.2 disowns its own algorithm) reads of the cells is, per column:
+
+| field | fold | from |
+| --- | --- | --- |
+| minimum | max of `ta-cell-min` over cells spanning only it | 3.8.2 |
+| maximum | max of the cell's max (its width or minimum if it has a length `width`) | 3.8.2 (D1442) |
+| seen | or | -- |
+| origin | or over cells starting in it | 3.9.3.2 |
+| percentage | max over single-column cells | `tl-auto-hints` |
+| constrained | or: a single-column cell with a length `width` | `tl-auto-hints` |
+
+and every cell spanning two columns or more as four cells -- first column,
+span, minimum and maximum less the spacing it crosses -- in the order the rows
+come. The spanning cells are KEPT, not folded: 3.8.3 distributes each one over
+the columns as the narrower spans left them, by `ta-distribute`, and that
+distribution is not monotone in the cell's width once the shares round, so the
+widest of two cells over the same columns is not what both give. Every column
+fold is a maximum or an or, so the summary does not depend on the order or
+grouping of the rows (the law folds every generated table last row first too).
+SIZE: 4 + 6 cells a column + 4 a spanning cell. The financial table (13
+columns, no spanning cell) is 82 cells at any length; the every-cell solve
+built 5 cells a CELL (`tl-constraints`: 13 x 5,000 rows x 5 = 325,000 cells
+at 200 pages) on top of the rows' whole layout, which is what a window would
+otherwise have to hold.
+
+The API a windowed projection calls per table: `tm-begin` (columns, spacing),
+`tm-fold-rows sum boxes kids model intr grid basis from to` (rows `from`..`to`
+of the table's row list -- the rows one window materialised; it reads those
+rows' cells' table records, edges and `intr` sizes only), `tm-hints`, and
+`tm-resolve sum cols pcts kinds want capmin room out` (the column widths and
+the used width). `tm-measure` is the pass over rows already built, which is
+what `tl-one-width` now runs for every automatic table: production sizes its
+columns FROM THE SUMMARY, and the old every-cell solve (`tl-constraints`,
+`tl-auto-hints`, `ta-browser`) is kept as the BG oracle's reference
+(`tl-measure-oracle`). A FIXED-layout table needs no pass: its columns read the
+column elements and the first row (17.5.2.1), so `tl-first-row` replaces the
+every-row walk whose cells the fixed solve never read.
+
+### 15.2 The guards
+
+* **The law** (`nome.tablemeasuretest`, three hosts): 2,400 generated tables at
+  the cell level -- one to eight columns, column floors, percentage and
+  constrained hints, cells spanning one column, several, more than the table
+  has, none, starting outside it, minimums above maximums, lengths, spacing, a
+  table width or none, a caption minimum, rooms from 0 to 1,100 px -- each
+  solved by `ta-browser` from every cell and by `tm-resolve` from the summary
+  folded first-to-last and last-to-first: equal used width and every column;
+  1,208 of them kept a spanning cell, in 767 a spanning cell moved the columns.
+* **The oracle** (`rn-bg-oracle` 1): every table `tl-widths` sizes is solved
+  again the old way and the used width, every column and each column's
+  percentage and constrained bit must match, else a panic. THE SWEEP (oracle
+  Go driver, `--stage=render`, every tracked test input -- 1,527, 155 with a
+  table -- plus six `bench/stress/measuretables.py` documents of 40 generated
+  tables each (automatic and fixed, spans and rowspans, column lengths and
+  percentages, a column group width, cell lengths, percentages and
+  `min-width`, captions with a `min-width`, table widths, collapsed borders,
+  nested tables), the financial single table at 200 pages and the split report
+  at 100): 1,535 inputs, 0 panics (data/d1723/sweep.txt). `bb bg-stream` gains
+  `measure-tables` (seed 1, 40 tables), so the oracle is in a gate.
+* **Byte-identity**: the four-host inventory, expect identical (the D row).
+
+### 15.3 Flex and grid: sized, not built
+
+* **Flex.** A ROW flex container crossing windows needs no measure pass:
+  line breaking (`fx-collect`, css-flexbox-1 9.3) is greedy and sequential --
+  the state across a cut is the open line -- and a line's flexible lengths
+  (9.7) and cross size read that line's items only; a single line cannot cross
+  a window except as one carried box. A COLUMN flex container crossing pages
+  is single-line or breaks lines by the available block size (sequential
+  again); what it needs from all its items is (a) its own inline size when it
+  is shrink-to-fit (inline-flex, a float, absolute; else the containing block
+  gives it): a maximum fold of the items' max-content contributions, one cell;
+  and (b) with a DEFINITE main size and flexible items, 9.7's freeze loop over
+  the whole line: six cells an item (base, hypothetical size, grow, shrink,
+  min, max) -- the loop is iterative (min/max violations freeze items and the
+  rest are re-shared), so it is a list, not a fold, but a few cells an item
+  instead of its layout. Size: S (a) + S-M (b), production code in
+  `round.kin`/`blocklayout.kin` (`fx-resolve-at`).
+* **Grid.** Column tracks (12.5's intrinsic sizes, `nome.gridtrack`
+  `gt-intrinsic-sizes` over five-cell items: track, span, minimum, min- and
+  max-content contributions) have exactly the table's shape: a three-way
+  maximum fold a track for single-span items plus the spanning items kept for
+  12.5.4's span-ordered distribution. Row tracks are the production
+  `bl-grid-row-*`/`bl-grid-fr-*` code in `blocklayout.kin`: an auto row reads
+  only the items in it, a row-spanning item the rows it spans (a window
+  boundary inside it carries it), but `fr` rows under an indefinite height
+  need 12.7.1's flex fraction, a maximum over every row and fr item, and
+  auto-placement (dense packing) reads earlier rows' occupancy. Size: M --
+  the summary is mechanical, the work is threading it through the row
+  sizing in `blocklayout.kin`, which today reads every item's candidates at
+  once.
+
+Reason `8` is unchanged: it still names every table, flex or grid container
+that crosses a window, since the windowed projection that would call the pass
+does not exist yet (BG2b-4b (1), D1724); for an automatic table the pass is
+now there, for a fixed one only its first row is needed.

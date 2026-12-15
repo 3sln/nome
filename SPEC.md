@@ -3862,6 +3862,23 @@ fallback: each is work the windowed projection does differently. A
 out after the loop from the final page count (D1110), and a window's page
 streams wait for it or for the settle, which a streaming emitter holds anyway.
 
+*The measure pass* (BG2d, D1723; `nome.tablemeasure`): an automatic-layout
+table's column widths read, of its cells, only a SUMMARY its rows fold into a
+row at a time -- per column the largest minimum and maximum of the cells
+spanning only it, whether a cell originates in it, the largest percentage and
+whether a length `width` names it (each a maximum or an or, so the order and
+grouping of the rows do not matter), and every cell spanning two columns or
+more (first column, span, minimum and maximum less the spacing crossed), kept
+in row order because css-tables-3 3.8.3 distributes each over the columns as
+the narrower spans left them. The widths are resolved from the summary
+(`tm-resolve`) exactly as from every cell at once; production sizes every
+automatic table this way (`tm-measure` over its built rows), and a windowed
+projection folds the rows a window holds (`tm-fold-rows`) and gives their
+layout back. A fixed-layout table reads its first row only (CSS 2.2
+17.5.2.1). The BG oracle solves every table again from every cell and panics
+on any difference. Flex and grid containers are not summarised yet (reason `8`
+still names them).
+
 *Given back now* (D1716): the text cache, before a loop that can lay out only
 one round (`pj-one-layout`: no float, float shape, page reference or footnote,
 and no varying page geometry on the named-page flow -- nothing then makes a
