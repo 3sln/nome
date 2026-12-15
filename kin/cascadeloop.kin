@@ -177,12 +177,22 @@
 (defn ^:pub ^I32 cw-class-key [^Cells cel ^I32 k]
   (return (cells-at cel (+ (cells-at cel 4) k))))
 
-(defn ^I32 cw-walk [^:mut ^Cells cel ^Cells nodes ^I32 root]
-  (comment "Every element, shadow trees included, in DOCUMENT ORDER: a node,")
-  (comment "then its shadow root's children, then its own -- the order every")
-  (comment "host's `Elements` walked, and the order a cascade walks. An")
-  (comment "explicit stack, a node's children pushed in reverse so the first")
-  (comment "is popped first. Answers how many.")
+;; BG2b-3 (D1679): A LAZY HOST'S ELEMENTS AFTER EVERY OTHER. The lazy render
+;; numbers every candidate host's shadow tree above a node mark (`nome.lazy`'s
+;; `lz-mark`, D1660); `cw-walk` given that mark lists each such host's own
+;; element in its place and its FLAT descendants -- its shadow tree, then its
+;; light children, nested hosts with them -- after every element outside them,
+;; host by host in the walk's order. The positions are the cascade's arena
+;; order (the style rows come out in it, `cw-styles`), so a host's rows are a
+;; block above every other element's, the cascade's half of the mark; nothing
+;; reads the positions as document order (the generated content's walk is the
+;; flat tree, D1641), and the one top-down step, `cw-modes`, still finds each
+;; element's flat parent before it: a host before its shadow tree, a slot
+;; before the light children it takes. With the mark at the node count (every
+;; other caller) nothing is deferred and the list is document order.
+
+(defn ^I32 cw-walk-from [^:mut ^Cells cel ^Cells nodes ^I32 root ^I32 mark
+                         ^:mut ^Cells later]
   (let [^Cells stack (new-cells)
         ^Cells kids (new-cells)
         ^:mut ^I32 n 0]
@@ -196,26 +206,58 @@
           (do (cells-push cel node)
               (set n (+ n 1))))
         (cells-drop kids 0)
-        (if (>= sh 0)
-          (let [^:mut ^I32 c (first-child nodes sh)]
-            (while (>= c 0)
-              (do (cells-push kids c)
-                  (set c (node-at nodes c (nf-next)))))))
-        (let [^:mut ^I32 c2 (first-child nodes node)]
-          (while (>= c2 0)
-            (do (cells-push kids c2)
-                (set c2 (node-at nodes c2 (nf-next))))))
+        ;; A CANDIDATE HOST: its flat descendants after the rest.
+        (if (and (>= sh 0) (>= sh mark))
+          (cells-push later node)
+          (do (if (>= sh 0)
+                (let [^:mut ^I32 c (first-child nodes sh)]
+                  (while (>= c 0)
+                    (do (cells-push kids c)
+                        (set c (node-at nodes c (nf-next)))))))
+              (let [^:mut ^I32 c2 (first-child nodes node)]
+                (while (>= c2 0)
+                  (do (cells-push kids c2)
+                      (set c2 (node-at nodes c2 (nf-next))))))))
         (let [^:mut ^I32 k (- (cells-len kids) 1)]
           (while (>= k 0)
             (do (cells-push stack (cells-at kids k))
                 (set k (- k 1)))))))
     (return n)))
 
-(defn ^:pub ^I32 cw-begin [^:mut ^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
-                           ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
-                           ^:mut ^Cells cwm ^:mut ^Cells cor ^:mut ^Bytes cdt
-                           ^:mut ^Cells cpg ^:mut ^Cells kp ^:mut ^Cells kn
-                           ^Cells nodes ^Cells attrs ^Cells text ^I32 root]
+(defn ^I32 cw-walk [^:mut ^Cells cel ^Cells nodes ^I32 root ^I32 mark]
+  (comment "Every element, shadow trees included: a node, then its shadow")
+  (comment "root's children, then its own -- DOCUMENT ORDER, the order every")
+  (comment "host's `Elements` walked -- except that a host whose shadow root")
+  (comment "is at or above `mark` has its flat descendants listed after every")
+  (comment "other element (above). An explicit stack, a node's children pushed")
+  (comment "in reverse so the first is popped first. Answers how many.")
+  (let [^Cells later (new-cells)
+        ^Cells none (new-cells)
+        ^I32 all (node-count nodes)
+        ^:mut ^I32 n (cw-walk-from cel nodes root mark later)
+        ^:mut ^I32 i 0]
+    (while (< i (cells-len later))
+      (let [^I32 host (cells-at later i)
+            ^I32 sh (node-at nodes host (nf-shadow))]
+        (comment "Its shadow tree, then its light children, each walked whole")
+        (comment "(a host inside is listed with it), so its block is contiguous.")
+        (let [^:mut ^I32 c (first-child nodes sh)]
+          (while (>= c 0)
+            (do (set n (+ n (cw-walk-from cel nodes c all none)))
+                (set c (node-at nodes c (nf-next))))))
+        (let [^:mut ^I32 c2 (first-child nodes host)]
+          (while (>= c2 0)
+            (do (set n (+ n (cw-walk-from cel nodes c2 all none)))
+                (set c2 (node-at nodes c2 (nf-next))))))
+        (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 cw-begin-at [^:mut ^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
+                              ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
+                              ^:mut ^Cells cwm ^:mut ^Cells cor ^:mut ^Bytes cdt
+                              ^:mut ^Cells cpg ^:mut ^Cells kp ^:mut ^Cells kn
+                              ^Cells nodes ^Cells attrs ^Cells text ^I32 root
+                              ^I32 mark]
   (comment "A cascade starts: every arena emptied, the elements listed in")
   (comment "document order with each node's position and each element's")
   (comment "keys, the document element found (the first element child of the")
@@ -252,7 +294,7 @@
         (do (cells-set cel 1 c)
             (set more 0))
         (set c (node-at nodes c (nf-next))))))
-  (let [^I32 n (cw-walk cel nodes root)
+  (let [^I32 n (cw-walk cel nodes root mark)
         ^I32 count (node-count nodes)
         ^:mut ^I32 i 0]
     (cells-set cel 0 n)
@@ -326,6 +368,16 @@
             (set q2 (+ q2 1))))))
     (cells-push cpp 0)
     (return n)))
+
+(defn ^:pub ^I32 cw-begin [^:mut ^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
+                           ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
+                           ^:mut ^Cells cwm ^:mut ^Cells cor ^:mut ^Bytes cdt
+                           ^:mut ^Cells cpg ^:mut ^Cells kp ^:mut ^Cells kn
+                           ^Cells nodes ^Cells attrs ^Cells text ^I32 root]
+  (comment "`cw-begin-at` with no host's elements deferred: document order.")
+  (let [^I32 all (node-count nodes)]
+    (return (cw-begin-at cel cmt cdr cdx cdb cpp cwm cor cdt cpg kp kn nodes
+                         attrs text root all))))
 
 ;; ------------------------------------------------------- the property order
 

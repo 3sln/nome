@@ -448,6 +448,100 @@ final class Lazy {
         }
         return Port.cellsLen(out) / 2;
     }
+    public static int lzListItemAbove(Port.Cells disp, Port.Cells fpar, Port.Cells nodes, int n) {
+        int up = lzFlatParent(fpar, nodes, n);
+        while (up >= 0) {
+            if (Dom.nodeAt(nodes, up, Dom.nfKind()) == Dom.nkElement()) {
+                int at = up * Display.dpSize();
+                if ((at + Display.dpMarker()) < Port.cellsLen(disp)) {
+                    if (Port.cellsAt(disp, at + Display.dpMarker()) != 0) {
+                        return 1;
+                    }
+                }
+            }
+            up = lzFlatParent(fpar, nodes, up);
+        }
+        return 0;
+    }
+    public static int lzHolds(Port.Cells hold, Port.Cells xr, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells disp) {
+        // `hold`: a cell per node, 1 for each host the box tree holds as a
+        // placeholder (above). Answers how many.
+        Port.cellsDrop(hold, 0);
+        if (Port.cellsLen(xr) == 0) {
+            return 0;
+        }
+        Port.Cells slotof = Port.newCells();
+        Port.Cells order = Port.newCells();
+        Port.Cells fpar = Port.newCells();
+        Port.Cells seen = Port.newCells();
+        Port.Cells inside = Port.newCells();
+        int nn = Dom.nodeCount(nodes);
+        int held = 0;
+        int i = 0;
+        Slots.assignSlots(slotof, nodes, attrs, text);
+        Flat.flWalk(order, fpar, nodes, slotof, 0);
+        Port.cellsFill(seen, nn, 0);
+        Port.cellsFill(hold, nn, 0);
+        while (i < Port.cellsLen(xr)) {
+            int el = Port.cellsAt(xr, i);
+            int f = Port.cellsAt(xr, i + 1);
+            if ((f >= 0) && ((el >= 0) && (el < nn))) {
+                if (Port.cellsAt(seen, el) == 0) {
+                    Port.cellsSet(seen, el, 1);
+                    if (lzHas(f, Expand.xaShadow()) == 1) {
+                        if (lzOuter(disp, el) == Display.otBlock()) {
+                            if (lzReason(xr, nodes, attrs, text, t, rows, disp, fpar, el) == lzEligible()) {
+                                if (lzListItemAbove(disp, fpar, nodes, el) == 0) {
+                                    Port.cellsSet(hold, el, 1);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            i += 2;
+        }
+        // One mark a tree: a held host inside another is built with it.
+        Port.cellsFill(inside, nn, 0);
+        i = 0;
+        while (i < nn) {
+            if (Port.cellsAt(hold, i) == 1) {
+                int up = lzFlatParent(fpar, nodes, i);
+                while (up >= 0) {
+                    if (Port.cellsAt(hold, up) == 1) {
+                        Port.cellsSet(inside, i, 1);
+                        up = -1;
+                    } else {
+                        up = lzFlatParent(fpar, nodes, up);
+                    }
+                }
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < nn) {
+            if (Port.cellsAt(inside, i) == 1) {
+                Port.cellsSet(hold, i, 0);
+            }
+            if (Port.cellsAt(hold, i) == 1) {
+                held += 1;
+            }
+            i += 1;
+        }
+        return held;
+    }
+    public static int lzBoxTree(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, Port.Cells pgen, int root, Port.Cells xr, Port.Cells attrs, byte[] t, Port.Cells rows, Port.Cells marks) {
+        // The lazy render's box tree (BG2b-3, D1678): `bt-build` with every
+        // host `lz-holds` names held as a placeholder and its boxes built
+        // above the box mark by the host loop (`bt-build-held`); `marks` its
+        // `bt-mark-stride` cells a host. With no host held, `bt-build`.
+        Port.Cells hold = Port.newCells();
+        Port.cellsDrop(marks, 0);
+        if (lzHolds(hold, xr, nodes, attrs, text, t, rows, disp) == 0) {
+            return Boxtree.btBuild(boxes, kids, Port.newCells(), Port.newCells(), Port.newCells(), nodes, slotof, text, disp, pgen, root);
+        }
+        return Boxtree.btBuildHeld(boxes, kids, Port.newCells(), Port.newCells(), Port.newCells(), nodes, slotof, text, disp, pgen, root, hold, marks);
+    }
     public static int lzCandidate(Port.Cells xr, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int host) {
         // 1 when `host` got a shadow answer this run, its light children
         // were not replaced, nothing reached into it and its shadow tree

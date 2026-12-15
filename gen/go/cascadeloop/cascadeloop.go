@@ -81,12 +81,7 @@ func CwClassKey(cel *port.Cells, k int32) int32 {
 	return celV[celV[4]+k]
 }
 
-func cwWalk(cel *port.Cells, nodes *port.Cells, root int32) int32 {
-	// Every element, shadow trees included, in DOCUMENT ORDER: a node,
-	// then its shadow root's children, then its own -- the order every
-	// host's `Elements` walked, and the order a cascade walks. An
-	// explicit stack, a node's children pushed in reverse so the first
-	// is popped first. Answers how many.
+func cwWalkFrom(cel *port.Cells, nodes *port.Cells, root int32, mark int32, later *port.Cells) int32 {
 	var stack *port.Cells = port.NewCells()
 	var kids *port.Cells = port.NewCells()
 	var n int32 = 0
@@ -101,17 +96,21 @@ func cwWalk(cel *port.Cells, nodes *port.Cells, root int32) int32 {
 			n += 1
 		}
 		port.CellsDrop(kids, 0)
-		if sh >= 0 {
-			var c int32 = dom.FirstChild(nodes, sh)
-			for c >= 0 {
-				port.CellsPush(kids, c)
-				c = dom.NodeAt(nodes, c, dom.NfNext())
+		if (sh >= 0) && (sh >= mark) {
+			port.CellsPush(later, node)
+		} else {
+			if sh >= 0 {
+				var c int32 = dom.FirstChild(nodes, sh)
+				for c >= 0 {
+					port.CellsPush(kids, c)
+					c = dom.NodeAt(nodes, c, dom.NfNext())
+				}
 			}
-		}
-		var c2 int32 = dom.FirstChild(nodes, node)
-		for c2 >= 0 {
-			port.CellsPush(kids, c2)
-			c2 = dom.NodeAt(nodes, c2, dom.NfNext())
+			var c2 int32 = dom.FirstChild(nodes, node)
+			for c2 >= 0 {
+				port.CellsPush(kids, c2)
+				c2 = dom.NodeAt(nodes, c2, dom.NfNext())
+			}
 		}
 		var k int32 = port.CellsLen(kids) - 1
 		for k >= 0 {
@@ -122,7 +121,39 @@ func cwWalk(cel *port.Cells, nodes *port.Cells, root int32) int32 {
 	return n
 }
 
-func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, cor *port.Cells, cdt *port.Bytes, cpg *port.Cells, kp *port.Cells, kn *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32) int32 {
+func cwWalk(cel *port.Cells, nodes *port.Cells, root int32, mark int32) int32 {
+	// Every element, shadow trees included: a node, then its shadow
+	// root's children, then its own -- DOCUMENT ORDER, the order every
+	// host's `Elements` walked -- except that a host whose shadow root
+	// is at or above `mark` has its flat descendants listed after every
+	// other element (above). An explicit stack, a node's children pushed
+	// in reverse so the first is popped first. Answers how many.
+	var later *port.Cells = port.NewCells()
+	var none *port.Cells = port.NewCells()
+	var all int32 = dom.NodeCount(nodes)
+	var n int32 = cwWalkFrom(cel, nodes, root, mark, later)
+	var i int32 = 0
+	for i < port.CellsLen(later) {
+		var host int32 = port.CellsAt(later, i)
+		var sh int32 = dom.NodeAt(nodes, host, dom.NfShadow())
+		// Its shadow tree, then its light children, each walked whole
+		// (a host inside is listed with it), so its block is contiguous.
+		var c int32 = dom.FirstChild(nodes, sh)
+		for c >= 0 {
+			n += cwWalkFrom(cel, nodes, c, all, none)
+			c = dom.NodeAt(nodes, c, dom.NfNext())
+		}
+		var c2 int32 = dom.FirstChild(nodes, host)
+		for c2 >= 0 {
+			n += cwWalkFrom(cel, nodes, c2, all, none)
+			c2 = dom.NodeAt(nodes, c2, dom.NfNext())
+		}
+		i += 1
+	}
+	return n
+}
+
+func CwBeginAt(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, cor *port.Cells, cdt *port.Bytes, cpg *port.Cells, kp *port.Cells, kn *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, mark int32) int32 {
 	// A cascade starts: every arena emptied, the elements listed in
 	// document order with each node's position and each element's
 	// keys, the document element found (the first element child of the
@@ -163,7 +194,7 @@ func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 			c = dom.NodeAt(nodes, c, dom.NfNext())
 		}
 	}
-	var n int32 = cwWalk(cel, nodes, root)
+	var n int32 = cwWalk(cel, nodes, root, mark)
 	var count int32 = dom.NodeCount(nodes)
 	var i int32 = 0
 	port.CellsSet(cel, 0, n)
@@ -248,6 +279,12 @@ func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	}
 	port.CellsPush(cpp, 0)
 	return n
+}
+
+func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, cor *port.Cells, cdt *port.Bytes, cpg *port.Cells, kp *port.Cells, kn *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32) int32 {
+	// `cw-begin-at` with no host's elements deferred: document order.
+	var all int32 = dom.NodeCount(nodes)
+	return CwBeginAt(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, cdt, cpg, kp, kn, nodes, attrs, text, root, all)
 }
 
 func cwPropSlot(key int32) int32 {

@@ -99,6 +99,11 @@ type Document struct {
 	// past its last) and lazyMark the first moved node.
 	lazyMark  int32
 	lazyMarks *port.Cells
+	// boxMarks is the lazy render's box mark (BG2b-3, D1678): `lazy/lz-box-tree`
+	// built every held host's boxes above it, `boxtree/bt-mark-stride` cells a
+	// host (the host, its box, its insertion point, its first box, how many,
+	// where its child runs start, how many cells).
+	boxMarks *port.Cells
 
 	sheets []*Sheet
 	// inline: one per element carrying a `style` attribute, indexed PAST
@@ -1672,8 +1677,14 @@ func (e *Engine) cascadeOnce(d *Document) {
 	}
 	reg := e.definedRegistry(d)
 	c := d.cw
-	n := cascadeloop.CwBegin(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
-		d.cdt, c[8], c[9], c[10], d.Nodes, d.Attrs, d.Text, d.Root)
+	// THE NODE MARK (D1679): the lazy render lists each candidate host's flat
+	// descendants after every other element, so their style rows are a block.
+	mark := dom.NodeCount(d.Nodes)
+	if d.lazyMarks != nil {
+		mark = d.lazyMark
+	}
+	n := cascadeloop.CwBeginAt(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
+		d.cdt, c[8], c[9], c[10], d.Nodes, d.Attrs, d.Text, d.Root, mark)
 	for _, s := range d.sheets {
 		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], d.cdt, c[8],
 			c[9], c[10], s.Rules,
@@ -1840,9 +1851,19 @@ func (d *Document) BoxTree(e *Engine) int32 {
 	pgen := d.Generated(e)
 	d.boxes = port.NewCells()
 	d.boxKids = port.NewCells()
-	d.boxRoot = boxtree.BtBuild(d.boxes, d.boxKids, port.NewCells(),
-		port.NewCells(), port.NewCells(), d.Nodes, d.SlotOf, d.Text,
-		disp, pgen, d.DocumentElement())
+	if d.lazyMarks != nil && d.xr != nil {
+		// THE LAZY RENDER'S PLACEHOLDERS (BG2b-3, D1678): every held host's
+		// boxes built after every other box, by kin's host loop.
+		t, r := d.used()
+		d.boxMarks = port.NewCells()
+		d.boxRoot = lazy.LzBoxTree(d.boxes, d.boxKids, d.Nodes, d.SlotOf,
+			d.Text, disp, pgen, d.DocumentElement(), d.xr, d.Attrs, t, r,
+			d.boxMarks)
+	} else {
+		d.boxRoot = boxtree.BtBuild(d.boxes, d.boxKids, port.NewCells(),
+			port.NewCells(), port.NewCells(), d.Nodes, d.SlotOf, d.Text,
+			disp, pgen, d.DocumentElement())
+	}
 	// A multicol container's own text moves into an anonymous block (D1016).
 	t, r, sz, l := d.lens()
 	layoutfill.LoWrapMulticol(d.boxes, d.boxKids, t, r, sz, l, d.cfg.RootFontSize,

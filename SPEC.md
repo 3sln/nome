@@ -572,9 +572,40 @@ tree made must be numbered after everything that outlives it.
   boxes moved to the end (`bt-descendants-last`, the box mark BG2b-3 will
   take), and every tenth tracked test input with three random subtrees moved
   last and with every box renumbered at random, and requires the same bytes.
-* **Placeholders and windows (not yet).** The host is one box with no children
-  in the box tree and the whole-document passes; layout reaching it
-  materialises its shadow tree a page window at a time (its top-level children
+* **Placeholder boxes and the host loop (D1678).** The lazy render's box tree
+  HOLDS every eligible host that makes a block box of its own (`nome.lazy`'s
+  `lz-holds`): the box walk makes the host's box, in its place, and no
+  children; then a host loop builds each held host's children -- the same
+  walk (`gather`) -- after every other box and child run, above the BOX MARK
+  (`bt-build-held`), and sets every box's rank to the one the whole walk
+  would have given it: a held host's boxes rank right after the boxes made
+  before its children would have been, and every box made after that point
+  ranks past them (`bt-rank-held`). Not held, though eligible: a host with
+  `display: contents` or `none` (no box of its own), a host inside another
+  held host (built with it: one mark a tree), and a host inside a list item
+  (an outside marker hangs in the first line of its item's first block, which
+  may be the host's). `bb bglazy` reads the mark off the arenas -- each held
+  host's subtree walked, its boxes and runs one block above the mark, the
+  blocks back to back to the arenas' ends -- and compares the arena with the
+  whole walk's, each held host's allocation run moved last: box for box, rank
+  for rank, child list for child list.
+* **The cascade's element list (D1679).** `cw-begin-at` with the node mark lists
+  each candidate host's own element in its place and its flat descendants (its
+  shadow tree, then its light children) after every other element, host by
+  host, so its style rows are one block after every outer element's. Nothing
+  reads positions as document order; `cw-modes` still meets each element's
+  flat parent first.
+* **What is not yet a suffix (BG2b-4).** Generated content is made after the
+  cascade, for every element at once (`gn-generate`: counters, quotes and list
+  values run in flat-tree order across hosts, and outer content after a host
+  reads its counters), so its nodes and style rows follow every host's tree;
+  the computed-text rows, the display arena and `pgen` are indexed by node, so
+  a host's are a block where its tree is (`lz-mark`), followed by the generated
+  nodes'; the multicol and `order` fix-ups (`lo-wrap-multicol`) run after the
+  host loop. A cut needs generated content made per host with each host's
+  entry and exit counter state (BG2c's summary).
+* **Windows (not yet, BG2b-4).** Layout reaching a held host materialises its
+  shadow tree a page window at a time (its top-level children
   that fill the window): the nodes appended above the node mark, cascaded with
   the host's computed style as their inheritance parent, its own sheets and the
   outer `::part` rules, their boxes above the box mark, the per-box passes run

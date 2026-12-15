@@ -448,6 +448,100 @@ internal static class Lazy {
         }
         return Port.CellsLen(@out) / 2;
     }
+    internal static int LzListItemAbove(Port.Cells disp, Port.Cells fpar, Port.Cells nodes, int n) {
+        int up = LzFlatParent(fpar, nodes, n);
+        while (up >= 0) {
+            if (Dom.NodeAt(nodes, up, Dom.NfKind()) == Dom.NkElement()) {
+                int at = up * Display.DpSize();
+                if ((at + Display.DpMarker()) < Port.CellsLen(disp)) {
+                    if (Port.CellsAt(disp, at + Display.DpMarker()) != 0) {
+                        return 1;
+                    }
+                }
+            }
+            up = LzFlatParent(fpar, nodes, up);
+        }
+        return 0;
+    }
+    public static int LzHolds(Port.Cells hold, Port.Cells xr, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells disp) {
+        // `hold`: a cell per node, 1 for each host the box tree holds as a
+        // placeholder (above). Answers how many.
+        Port.CellsDrop(hold, 0);
+        if (Port.CellsLen(xr) == 0) {
+            return 0;
+        }
+        Port.Cells slotof = Port.NewCells();
+        Port.Cells order = Port.NewCells();
+        Port.Cells fpar = Port.NewCells();
+        Port.Cells seen = Port.NewCells();
+        Port.Cells inside = Port.NewCells();
+        int nn = Dom.NodeCount(nodes);
+        int held = 0;
+        int i = 0;
+        Slots.AssignSlots(slotof, nodes, attrs, text);
+        Flat.FlWalk(order, fpar, nodes, slotof, 0);
+        Port.CellsFill(seen, nn, 0);
+        Port.CellsFill(hold, nn, 0);
+        while (i < Port.CellsLen(xr)) {
+            int el = Port.CellsAt(xr, i);
+            int f = Port.CellsAt(xr, i + 1);
+            if ((f >= 0) && ((el >= 0) && (el < nn))) {
+                if (Port.CellsAt(seen, el) == 0) {
+                    Port.CellsSet(seen, el, 1);
+                    if (LzHas(f, Expand.XaShadow()) == 1) {
+                        if (LzOuter(disp, el) == Display.OtBlock()) {
+                            if (LzReason(xr, nodes, attrs, text, t, rows, disp, fpar, el) == LzEligible()) {
+                                if (LzListItemAbove(disp, fpar, nodes, el) == 0) {
+                                    Port.CellsSet(hold, el, 1);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            i += 2;
+        }
+        // One mark a tree: a held host inside another is built with it.
+        Port.CellsFill(inside, nn, 0);
+        i = 0;
+        while (i < nn) {
+            if (Port.CellsAt(hold, i) == 1) {
+                int up = LzFlatParent(fpar, nodes, i);
+                while (up >= 0) {
+                    if (Port.CellsAt(hold, up) == 1) {
+                        Port.CellsSet(inside, i, 1);
+                        up = -1;
+                    } else {
+                        up = LzFlatParent(fpar, nodes, up);
+                    }
+                }
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < nn) {
+            if (Port.CellsAt(inside, i) == 1) {
+                Port.CellsSet(hold, i, 0);
+            }
+            if (Port.CellsAt(hold, i) == 1) {
+                held += 1;
+            }
+            i += 1;
+        }
+        return held;
+    }
+    public static int LzBoxTree(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, Port.Cells pgen, int root, Port.Cells xr, Port.Cells attrs, byte[] t, Port.Cells rows, Port.Cells marks) {
+        // The lazy render's box tree (BG2b-3, D1678): `bt-build` with every
+        // host `lz-holds` names held as a placeholder and its boxes built
+        // above the box mark by the host loop (`bt-build-held`); `marks` its
+        // `bt-mark-stride` cells a host. With no host held, `bt-build`.
+        Port.Cells hold = Port.NewCells();
+        Port.CellsDrop(marks, 0);
+        if (LzHolds(hold, xr, nodes, attrs, text, t, rows, disp) == 0) {
+            return Boxtree.BtBuild(boxes, kids, Port.NewCells(), Port.NewCells(), Port.NewCells(), nodes, slotof, text, disp, pgen, root);
+        }
+        return Boxtree.BtBuildHeld(boxes, kids, Port.NewCells(), Port.NewCells(), Port.NewCells(), nodes, slotof, text, disp, pgen, root, hold, marks);
+    }
     public static int LzCandidate(Port.Cells xr, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int host) {
         // 1 when `host` got a shadow answer this run, its light children
         // were not replaced, nothing reached into it and its shadow tree

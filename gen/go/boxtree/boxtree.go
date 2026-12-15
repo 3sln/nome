@@ -270,9 +270,89 @@ func BxWrapperGrid(boxes *port.Cells, kids *port.Cells, b int32) int32 {
 	return -1
 }
 
+func BtMarkStride() int32 {
+	return 7
+}
+
+func btHeld(hold *port.Cells, nodes *port.Cells, n int32) int32 {
+	holdV := hold.V
+	if n < 0 {
+		return 0
+	}
+	if n >= dom.NodeCount(nodes) {
+		return 0
+	}
+	if n >= int32(len(holdV)) {
+		return 0
+	}
+	if holdV[n] == 1 {
+		return 1
+	}
+	return 0
+}
+
+func btHoldNote(hold *port.Cells, nodes *port.Cells, n int32, b int32, ins int32) int32 {
+	port.CellsSet(hold, n, 2)
+	port.CellsPush(hold, n)
+	port.CellsPush(hold, b)
+	port.CellsPush(hold, ins)
+	return 0
+}
+
+func btRankHeld(boxes *port.Cells, marks *port.Cells, nouter int32) int32 {
+	boxesV := boxes.V
+	marksV := marks.V
+	// Every box's rank in the walk's order: an outer box after every
+	// host whose insertion point it is at or past moves up by that
+	// host's boxes, and a host's box goes at its insertion point plus
+	// the boxes of the hosts inserted before it. Insertion points rise
+	// with the notes, which are in walk order.
+	var n int32 = BxCount(boxes)
+	var hosts int32 = int32(len(marksV)) / BtMarkStride()
+	var b int32 = 0
+	var k int32 = 0
+	var shift int32 = 0
+	for b < nouter {
+		for (k < hosts) && (marksV[(k*BtMarkStride())+2] <= b) {
+			shift += marksV[(k*BtMarkStride())+4]
+			k += 1
+		}
+		var r int32 = b + shift
+		boxesV[(b*BoxStride())+BfRank()] = (r - b)
+		boxesV[(r*BoxStride())+BfOrder()] = (b - r)
+		b += 1
+	}
+	k = 0
+	shift = 0
+	for k < hosts {
+		var at int32 = k * BtMarkStride()
+		var ins int32 = marksV[at+2]
+		var base int32 = marksV[at+3]
+		var count int32 = marksV[at+4]
+		var y int32 = 0
+		for y < count {
+			var bb int32 = base + y
+			var r2 int32 = (ins + shift) + y
+			boxesV[(bb*BoxStride())+BfRank()] = (r2 - bb)
+			boxesV[(r2*BoxStride())+BfOrder()] = (bb - r2)
+			y += 1
+		}
+		shift += count
+		k += 1
+	}
+	return n
+}
+
 func BtBuild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, root int32) int32 {
 	// The box tree for a document. Answers the root box, or -1 when
-	// the root generates none.
+	// the root generates none: every box built, no host held.
+	var hold *port.Cells = port.NewCells()
+	return btBuildOuter(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, hold)
+}
+
+func btBuildOuter(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, root int32, hold *port.Cells) int32 {
+	// The box tree with every host `hold` flags left a placeholder
+	// (`bt-held`), each noted after the flags (`bt-hold-note`).
 	//
 	// `disp` IS `dp-size` CELLS PER NODE -- FOUR -- indexed by node,
 	// holding what `nome.display` answered for it: the outer type, the
@@ -306,11 +386,11 @@ func BtBuild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *po
 	if tbRoot(inner) == 1 {
 		var wrap int32 = bxAdd(boxes, -1, display.OtBlock(), display.ItFlowRoot(), 0)
 		var grid int32 = bxAdd(boxes, root, display.OtBlock(), display.ItTable(), marksNode(disp, pgen, root))
-		tableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, grid, wrap)
+		tableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, grid, wrap, hold)
 		return wrap
 	}
 	var b int32 = bxAdd(boxes, root, display.OtBlock(), inner, marksNode(disp, pgen, root))
-	gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, b)
+	gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, b, hold)
 	return b
 }
 
@@ -1731,7 +1811,7 @@ func generatedSubtrees(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t
 	return 0
 }
 
-func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, pgen *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, node int32, which int32) int32 {
+func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, pgen *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, node int32, which int32, hold *port.Cells) int32 {
 	// The box one pseudo-element of `node` generates, pushed onto the
 	// child list. Answers 1 when there was one.
 	//
@@ -1755,7 +1835,7 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids
 		if pseudo >= 0 {
 			var pb int32 = bxAdd(boxes, pseudo, outer, display.ItFlow(), 0)
 			port.CellsPush(scratch, pb)
-			gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, pseudo, pb)
+			gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, pseudo, pb, hold)
 		}
 		return 1
 	}
@@ -1798,7 +1878,7 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids
 	// its own are built above it and dropped.
 	if pgKeepsHere(pgen, node, which) == 1 {
 		var mark int32 = port.CellsLen(scratch)
-		kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node)
+		kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node, hold)
 		var n int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, inner, display.OtBlock())
 		// AND AN INLINE ONE IS BROKEN AROUND A BLOCK, which is
 		// CSS2 9.2.1.1 and is the same rule an inline ELEMENT
@@ -1838,7 +1918,7 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids
 	return 1
 }
 
-func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, node int32, box int32) int32 {
+func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, node int32, box int32, hold *port.Cells) int32 {
 	// One box's children, built and attached.
 	//
 	// TWO PASSES OVER THE CHILDREN, and the first is why: a run of
@@ -1852,8 +1932,8 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	// taken first and dropped to at the end, which is how one arena
 	// serves a whole tree without an allocation per level.
 	var mark int32 = port.CellsLen(scratch)
-	pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgFootnoteMarker())
-	pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgBefore())
+	pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgFootnoteMarker(), hold)
+	pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgBefore(), hold)
 	// AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its
 	// descendants by default, nothing when `content` is `none`, and one
 	// text box when the content was replaced by text. The three go in
@@ -1862,7 +1942,7 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	// has to know which of the three happened.
 	var mine int32 = pgCell(pgen, node, PgSelf(), 0)
 	if mine == PgKeeps() {
-		kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node)
+		kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node, hold)
 	}
 	// AND THE ELEMENT'S OWN CONTENT IS A LIST TOO, whose boxes go
 	// straight into the child list: they are the element's children,
@@ -1871,7 +1951,7 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	if mine == PgText() {
 		contentRun(boxes, scratch, nodes, disp, PgTextNode(pgen, node, PgSelf()))
 	}
-	pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgAfter())
+	pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgAfter(), hold)
 	var nt int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, innerOf(disp, node), display.OtBlock())
 	var n0 int32 = rubyFix(boxes, kids, scratch, text, nodes, disp, node, mark, nt)
 	var mb int32 = markerBox(boxes, kids, disp, pgen, nodes, node)
@@ -2422,7 +2502,7 @@ func splitInline(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, mark 
 	return 0
 }
 
-func tableKids(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, node int32, grid int32, wrap int32) int32 {
+func tableKids(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, node int32, grid int32, wrap int32, hold *port.Cells) int32 {
 	// A table-root's children, split between the GRID and its WRAPPER.
 	//
 	// CSS 2.2 17.4: the wrapper box "contains the table box itself and
@@ -2439,7 +2519,7 @@ func tableKids(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *
 	// Until D875 the grid went where the first non-caption was, so a
 	// caption written after the rows drew below under the initial `top`.
 	var mark int32 = port.CellsLen(scratch)
-	kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node)
+	kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node, hold)
 	var n int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, display.ItTable(), display.OtBlock())
 	var gfirst int32 = port.CellsLen(kids)
 	var innerCount int32 = 0
@@ -2490,7 +2570,7 @@ func UnForeignHost() int32 {
 	return 3
 }
 
-func foreignWalk(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, node int32, depth int32) int32 {
+func foreignWalk(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, node int32, depth int32, hold *port.Cells) int32 {
 	if depth > 128 {
 		return 0
 	}
@@ -2501,10 +2581,10 @@ func foreignWalk(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids
 				if outerOf(disp, c) != display.OtNone() {
 					var b int32 = bxAdd(boxes, c, display.OtBlock(), display.ItFlowRoot(), marksNode(disp, pgen, c))
 					port.CellsPush(scratch, b)
-					gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b)
+					gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, hold)
 				}
 			} else {
-				foreignWalk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, depth+1)
+				foreignWalk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, depth+1, hold)
 			}
 		}
 		c = dom.NodeAt(nodes, c, dom.NfNext())
@@ -2512,15 +2592,15 @@ func foreignWalk(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids
 	return 0
 }
 
-func foreignKids(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, host int32, box int32) int32 {
+func foreignKids(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, host int32, box int32, hold *port.Cells) int32 {
 	var mark int32 = port.CellsLen(scratch)
-	foreignWalk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, host, 0)
+	foreignWalk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, host, 0, hold)
 	attachRun(boxes, kids, scratch, mark, port.CellsLen(scratch)-mark, box, -1)
 	port.CellsDrop(scratch, mark)
 	return 0
 }
 
-func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, node int32) int32 {
+func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, node int32, hold *port.Cells) int32 {
 	// Every box one node contributes, pushed onto `scratch`.
 	//
 	// `display: contents` IS WHY THIS RECURSES rather than looping:
@@ -2539,11 +2619,11 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 			var outer int32 = outerOf(disp, c)
 			if outer != display.OtNone() {
 				if outer == display.OtContents() {
-					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c)
+					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, hold)
 				} else if childless(disp, c) == 1 {
 					var rb int32 = bxAdd(boxes, c, outerOf(disp, c), innerOf(disp, c), marksNode(disp, pgen, c))
 					if unusualOfNode(disp, c) == UnForeignHost() {
-						foreignKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, rb)
+						foreignKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, rb, hold)
 					}
 					port.CellsPush(scratch, rb)
 				} else if splitsAround(disp, c) == 1 {
@@ -2554,10 +2634,10 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 					// pseudo-elements belong to the ELEMENT and
 					// not to a fragment, and the first fragment
 					// is where the child list starts.
-					pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgFootnoteMarker())
-					pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgBefore())
-					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c)
-					pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgAfter())
+					pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgFootnoteMarker(), hold)
+					pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgBefore(), hold)
+					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, hold)
+					pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgAfter(), hold)
 					var kt int32 = tableFix(boxes, kids, scratch, text, nodes, kmark, port.CellsLen(scratch)-kmark, display.ItFlow(), display.OtInline())
 					var kn int32 = rubyFix(boxes, kids, scratch, text, nodes, disp, c, kmark, kt)
 					var mb int32 = markerBox(boxes, kids, disp, pgen, nodes, c)
@@ -2572,12 +2652,16 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 					var wrap int32 = bxAdd(boxes, -1, outer, display.ItFlowRoot(), 0)
 					var b int32 = bxAdd(boxes, c, display.OtBlock(), display.ItTable(), marksNode(disp, pgen, c))
 					port.CellsPush(scratch, wrap)
-					tableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, wrap)
+					tableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, wrap, hold)
 				} else {
 					var b int32 = bxAdd(boxes, c, outer, innerOf(disp, c), marksNode(disp, pgen, c))
-					pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgFootnoteCall())
+					pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgFootnoteCall(), hold)
 					port.CellsPush(scratch, b)
-					gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b)
+					if btHeld(hold, nodes, c) == 1 {
+						btHoldNote(hold, nodes, c, b, BxCount(boxes))
+					} else {
+						gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, hold)
+					}
 				}
 			}
 		}
@@ -2585,6 +2669,44 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	}
 	port.CellsDrop(fkids, fmark)
 	return 0
+}
+
+func BtBuildHeld(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, root int32, hold *port.Cells, marks *port.Cells) int32 {
+	// BG2b-3 (D1678): the box tree with every host `hold` flags built
+	// as a placeholder, then the host loop: each host's children built
+	// above the box mark, in walk order, and the ranks set so every box
+	// has the rank `bt-build` would have given it. `marks` gets
+	// `bt-mark-stride` cells a host: the host, its box, its insertion
+	// point, its box mark, how many boxes it made, where its child runs
+	// start in `kids` and how many cells they take. Answers the root.
+	port.CellsDrop(marks, 0)
+	var nn int32 = dom.NodeCount(nodes)
+	var rootBox int32 = btBuildOuter(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, hold)
+	var nouter int32 = BxCount(boxes)
+	var at int32 = nn
+	if port.CellsLen(hold) < nn {
+		return rootBox
+	}
+	for at < port.CellsLen(hold) {
+		var el int32 = port.CellsAt(hold, at)
+		var b int32 = port.CellsAt(hold, at+1)
+		var ins int32 = port.CellsAt(hold, at+2)
+		var base int32 = BxCount(boxes)
+		var kbase int32 = port.CellsLen(kids)
+		gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, el, b, hold)
+		port.CellsPush(marks, el)
+		port.CellsPush(marks, b)
+		port.CellsPush(marks, ins)
+		port.CellsPush(marks, base)
+		port.CellsPush(marks, BxCount(boxes)-base)
+		port.CellsPush(marks, kbase)
+		port.CellsPush(marks, port.CellsLen(kids)-kbase)
+		at += 3
+	}
+	if port.CellsLen(marks) > 0 {
+		btRankHeld(boxes, marks, nouter)
+	}
+	return rootBox
 }
 
 func probeOuter(r int32) int32 {

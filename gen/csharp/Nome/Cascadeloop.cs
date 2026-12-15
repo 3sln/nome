@@ -38,12 +38,7 @@ internal static class Cascadeloop {
     public static int CwClassKey(Port.Cells cel, int k) {
         return Port.CellsAt(cel, Port.CellsAt(cel, 4) + k);
     }
-    internal static int CwWalk(Port.Cells cel, Port.Cells nodes, int root) {
-        // Every element, shadow trees included, in DOCUMENT ORDER: a node,
-        // then its shadow root's children, then its own -- the order every
-        // host's `Elements` walked, and the order a cascade walks. An
-        // explicit stack, a node's children pushed in reverse so the first
-        // is popped first. Answers how many.
+    internal static int CwWalkFrom(Port.Cells cel, Port.Cells nodes, int root, int mark, Port.Cells later) {
         Port.Cells stack = Port.NewCells();
         Port.Cells kids = Port.NewCells();
         int n = 0;
@@ -58,17 +53,21 @@ internal static class Cascadeloop {
                 n += 1;
             }
             Port.CellsDrop(kids, 0);
-            if (sh >= 0) {
-                int c = Dom.FirstChild(nodes, sh);
-                while (c >= 0) {
-                    Port.CellsPush(kids, c);
-                    c = Dom.NodeAt(nodes, c, Dom.NfNext());
+            if ((sh >= 0) && (sh >= mark)) {
+                Port.CellsPush(later, node);
+            } else {
+                if (sh >= 0) {
+                    int c = Dom.FirstChild(nodes, sh);
+                    while (c >= 0) {
+                        Port.CellsPush(kids, c);
+                        c = Dom.NodeAt(nodes, c, Dom.NfNext());
+                    }
                 }
-            }
-            int c2 = Dom.FirstChild(nodes, node);
-            while (c2 >= 0) {
-                Port.CellsPush(kids, c2);
-                c2 = Dom.NodeAt(nodes, c2, Dom.NfNext());
+                int c2 = Dom.FirstChild(nodes, node);
+                while (c2 >= 0) {
+                    Port.CellsPush(kids, c2);
+                    c2 = Dom.NodeAt(nodes, c2, Dom.NfNext());
+                }
             }
             int k = Port.CellsLen(kids) - 1;
             while (k >= 0) {
@@ -78,7 +77,38 @@ internal static class Cascadeloop {
         }
         return n;
     }
-    public static int CwBegin(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Cells cwm, Port.Cells cor, Port.Bytes cdt, Port.Cells cpg, Port.Cells kp, Port.Cells kn, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root) {
+    internal static int CwWalk(Port.Cells cel, Port.Cells nodes, int root, int mark) {
+        // Every element, shadow trees included: a node, then its shadow
+        // root's children, then its own -- DOCUMENT ORDER, the order every
+        // host's `Elements` walked -- except that a host whose shadow root
+        // is at or above `mark` has its flat descendants listed after every
+        // other element (above). An explicit stack, a node's children pushed
+        // in reverse so the first is popped first. Answers how many.
+        Port.Cells later = Port.NewCells();
+        Port.Cells none = Port.NewCells();
+        int all = Dom.NodeCount(nodes);
+        int n = CwWalkFrom(cel, nodes, root, mark, later);
+        int i = 0;
+        while (i < Port.CellsLen(later)) {
+            int host = Port.CellsAt(later, i);
+            int sh = Dom.NodeAt(nodes, host, Dom.NfShadow());
+            // Its shadow tree, then its light children, each walked whole
+            // (a host inside is listed with it), so its block is contiguous.
+            int c = Dom.FirstChild(nodes, sh);
+            while (c >= 0) {
+                n += CwWalkFrom(cel, nodes, c, all, none);
+                c = Dom.NodeAt(nodes, c, Dom.NfNext());
+            }
+            int c2 = Dom.FirstChild(nodes, host);
+            while (c2 >= 0) {
+                n += CwWalkFrom(cel, nodes, c2, all, none);
+                c2 = Dom.NodeAt(nodes, c2, Dom.NfNext());
+            }
+            i += 1;
+        }
+        return n;
+    }
+    public static int CwBeginAt(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Cells cwm, Port.Cells cor, Port.Bytes cdt, Port.Cells cpg, Port.Cells kp, Port.Cells kn, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, int mark) {
         // A cascade starts: every arena emptied, the elements listed in
         // document order with each node's position and each element's
         // keys, the document element found (the first element child of the
@@ -119,7 +149,7 @@ internal static class Cascadeloop {
                 c = Dom.NodeAt(nodes, c, Dom.NfNext());
             }
         }
-        int n = CwWalk(cel, nodes, root);
+        int n = CwWalk(cel, nodes, root, mark);
         int count = Dom.NodeCount(nodes);
         int i = 0;
         Port.CellsSet(cel, 0, n);
@@ -204,6 +234,11 @@ internal static class Cascadeloop {
         }
         Port.CellsPush(cpp, 0);
         return n;
+    }
+    public static int CwBegin(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Cells cwm, Port.Cells cor, Port.Bytes cdt, Port.Cells cpg, Port.Cells kp, Port.Cells kn, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root) {
+        // `cw-begin-at` with no host's elements deferred: document order.
+        int all = Dom.NodeCount(nodes);
+        return CwBeginAt(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, cdt, cpg, kp, kn, nodes, attrs, text, root, all);
     }
     internal static int CwPropSlot(int key) {
         // A property key's slot in `cpp`: rows at even slots, custom

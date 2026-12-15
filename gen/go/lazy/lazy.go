@@ -4,6 +4,7 @@
 package lazy
 
 import (
+	"nome/boxtree"
 	"nome/display"
 	"nome/dom"
 	"nome/expand"
@@ -505,6 +506,105 @@ func LzHosts(out *port.Cells, xr *port.Cells, nodes *port.Cells, attrs *port.Cel
 		i += 2
 	}
 	return port.CellsLen(out) / 2
+}
+
+func lzListItemAbove(disp *port.Cells, fpar *port.Cells, nodes *port.Cells, n int32) int32 {
+	dispV := disp.V
+	var up int32 = lzFlatParent(fpar, nodes, n)
+	for up >= 0 {
+		if dom.NodeAt(nodes, up, dom.NfKind()) == dom.NkElement() {
+			var at int32 = up * display.DpSize()
+			if (at + display.DpMarker()) < int32(len(dispV)) {
+				if dispV[at+display.DpMarker()] != 0 {
+					return 1
+				}
+			}
+		}
+		up = lzFlatParent(fpar, nodes, up)
+	}
+	return 0
+}
+
+func LzHolds(hold *port.Cells, xr *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, disp *port.Cells) int32 {
+	xrV := xr.V
+	// `hold`: a cell per node, 1 for each host the box tree holds as a
+	// placeholder (above). Answers how many.
+	port.CellsDrop(hold, 0)
+	if int32(len(xrV)) == 0 {
+		return 0
+	}
+	var slotof *port.Cells = port.NewCells()
+	var order *port.Cells = port.NewCells()
+	var fpar *port.Cells = port.NewCells()
+	var seen *port.Cells = port.NewCells()
+	var inside *port.Cells = port.NewCells()
+	var nn int32 = dom.NodeCount(nodes)
+	var held int32 = 0
+	var i int32 = 0
+	slots.AssignSlots(slotof, nodes, attrs, text)
+	flat.FlWalk(order, fpar, nodes, slotof, 0)
+	port.CellsFill(seen, nn, 0)
+	port.CellsFill(hold, nn, 0)
+	for i < int32(len(xrV)) {
+		var el int32 = xrV[i]
+		var f int32 = xrV[i+1]
+		if (f >= 0) && ((el >= 0) && (el < nn)) {
+			if port.CellsAt(seen, el) == 0 {
+				port.CellsSet(seen, el, 1)
+				if lzHas(f, expand.XaShadow()) == 1 {
+					if lzOuter(disp, el) == display.OtBlock() {
+						if LzReason(xr, nodes, attrs, text, t, rows, disp, fpar, el) == LzEligible() {
+							if lzListItemAbove(disp, fpar, nodes, el) == 0 {
+								port.CellsSet(hold, el, 1)
+							}
+						}
+					}
+				}
+			}
+		}
+		i += 2
+	}
+	// One mark a tree: a held host inside another is built with it.
+	port.CellsFill(inside, nn, 0)
+	i = 0
+	for i < nn {
+		if port.CellsAt(hold, i) == 1 {
+			var up int32 = lzFlatParent(fpar, nodes, i)
+			for up >= 0 {
+				if port.CellsAt(hold, up) == 1 {
+					port.CellsSet(inside, i, 1)
+					up = -1
+				} else {
+					up = lzFlatParent(fpar, nodes, up)
+				}
+			}
+		}
+		i += 1
+	}
+	i = 0
+	for i < nn {
+		if port.CellsAt(inside, i) == 1 {
+			port.CellsSet(hold, i, 0)
+		}
+		if port.CellsAt(hold, i) == 1 {
+			held += 1
+		}
+		i += 1
+	}
+	return held
+}
+
+func LzBoxTree(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, root int32, xr *port.Cells, attrs *port.Cells, t []byte, rows *port.Cells, marks *port.Cells) int32 {
+	// The lazy render's box tree (BG2b-3, D1678): `bt-build` with every
+	// host `lz-holds` names held as a placeholder and its boxes built
+	// above the box mark by the host loop (`bt-build-held`); `marks` its
+	// `bt-mark-stride` cells a host. With no host held, `bt-build`.
+	var hold *port.Cells = port.NewCells()
+	port.CellsDrop(marks, 0)
+	if LzHolds(hold, xr, nodes, attrs, text, t, rows, disp) == 0 {
+		return boxtree.BtBuild(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), nodes, slotof, text, disp, pgen, root)
+	}
+	return boxtree.BtBuildHeld(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), nodes, slotof, text, disp, pgen, root, hold, marks)
 }
 
 func LzCandidate(xr *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, host int32) int32 {

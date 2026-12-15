@@ -234,9 +234,81 @@ pub fn bx_wrapper_grid(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     }
     return -1;
 }
+pub fn bt_mark_stride() -> i32 {
+    return 7;
+}
+pub(crate) fn bt_held(hold: &mut crate::port::Cells, nodes: &mut crate::port::Cells, n: i32) -> i32 {
+    if n < 0 {
+        return 0;
+    }
+    if n >= node_count(nodes) {
+        return 0;
+    }
+    if n >= crate::port::cells_len(hold) {
+        return 0;
+    }
+    if crate::port::cells_at(hold, n) == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn bt_hold_note(mut hold: &mut crate::port::Cells, nodes: &mut crate::port::Cells, n: i32, b: i32, ins: i32) -> i32 {
+    crate::port::cells_set(hold, n, 2);
+    crate::port::cells_push(hold, n);
+    crate::port::cells_push(hold, b);
+    crate::port::cells_push(hold, ins);
+    return 0;
+}
+pub(crate) fn bt_rank_held(mut boxes: &mut crate::port::Cells, marks: &mut crate::port::Cells, nouter: i32) -> i32 {
+    // Every box's rank in the walk's order: an outer box after every
+    // host whose insertion point it is at or past moves up by that
+    // host's boxes, and a host's box goes at its insertion point plus
+    // the boxes of the hosts inserted before it. Insertion points rise
+    // with the notes, which are in walk order.
+    let n: i32 = bx_count(boxes);
+    let hosts: i32 = crate::port::cells_len(marks) / bt_mark_stride();
+    let mut b: i32 = 0;
+    let mut k: i32 = 0;
+    let mut shift: i32 = 0;
+    while b < nouter {
+        while (k < hosts) && (crate::port::cells_at(marks, (k * bt_mark_stride()) + 2) <= b) {
+            shift += crate::port::cells_at(marks, (k * bt_mark_stride()) + 4);
+            k += 1;
+        }
+        let r: i32 = b + shift;
+        crate::port::cells_set(boxes, (b * box_stride()) + bf_rank(), r - b);
+        crate::port::cells_set(boxes, (r * box_stride()) + bf_order(), b - r);
+        b += 1;
+    }
+    k = 0;
+    shift = 0;
+    while k < hosts {
+        let at: i32 = k * bt_mark_stride();
+        let ins: i32 = crate::port::cells_at(marks, at + 2);
+        let base: i32 = crate::port::cells_at(marks, at + 3);
+        let count: i32 = crate::port::cells_at(marks, at + 4);
+        let mut y: i32 = 0;
+        while y < count {
+            let bb: i32 = base + y;
+            let r2: i32 = (ins + shift) + y;
+            crate::port::cells_set(boxes, (bb * box_stride()) + bf_rank(), r2 - bb);
+            crate::port::cells_set(boxes, (r2 * box_stride()) + bf_order(), bb - r2);
+            y += 1;
+        }
+        shift += count;
+        k += 1;
+    }
+    return n;
+}
 pub fn bt_build(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, root: i32) -> i32 {
     // The box tree for a document. Answers the root box, or -1 when
-    // the root generates none.
+    // the root generates none: every box built, no host held.
+    let hold: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return bt_build_outer(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, hold);
+}
+pub(crate) fn bt_build_outer(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, root: i32, mut hold: &mut crate::port::Cells) -> i32 {
+    // The box tree with every host `hold` flags left a placeholder
+    // (`bt-held`), each noted after the flags (`bt-hold-note`).
     // 
     // `disp` IS `dp-size` CELLS PER NODE -- FOUR -- indexed by node,
     // holding what `nome.display` answered for it: the outer type, the
@@ -270,11 +342,11 @@ pub fn bt_build(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::
     if tb_root(inner) == 1 {
         let wrap: i32 = bx_add(boxes, -1, ot_block(), it_flow_root(), 0);
         let grid: i32 = bx_add(boxes, root, ot_block(), it_table(), marks_node(disp, pgen, root));
-        table_kids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, grid, wrap);
+        table_kids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, grid, wrap, hold);
         return wrap;
     }
     let b: i32 = bx_add(boxes, root, ot_block(), inner, marks_node(disp, pgen, root));
-    gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, b);
+    gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, b, hold);
     return b;
 }
 pub(crate) fn root_inner(disp: &mut crate::port::Cells, root: i32) -> i32 {
@@ -1598,7 +1670,7 @@ pub(crate) fn generated_subtrees(mut boxes: &mut crate::port::Cells, mut kids: &
     }
     return 0;
 }
-pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, pgen: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
+pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, pgen: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, node: i32, which: i32, mut hold: &mut crate::port::Cells) -> i32 {
     // The box one pseudo-element of `node` generates, pushed onto the
     // child list. Answers 1 when there was one.
     // 
@@ -1622,7 +1694,7 @@ pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut cr
         if pseudo >= 0 {
             let pb: i32 = bx_add(boxes, pseudo, outer, it_flow(), 0);
             crate::port::cells_push(scratch, pb);
-            gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, pseudo, pb);
+            gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, pseudo, pb, hold);
         }
         return 1;
     }
@@ -1665,7 +1737,7 @@ pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut cr
     // its own are built above it and dropped.
     if pg_keeps_here(pgen, node, which) == 1 {
         let mark: i32 = crate::port::cells_len(scratch);
-        kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
+        kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node, hold);
         let n: i32 = table_fix(boxes, kids, scratch, text, nodes, mark, crate::port::cells_len(scratch) - mark, inner, ot_block());
         // AND AN INLINE ONE IS BROKEN AROUND A BLOCK, which is
         // CSS2 9.2.1.1 and is the same rule an inline ELEMENT
@@ -1704,7 +1776,7 @@ pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut cr
     }
     return 1;
 }
-pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, node: i32, r#box: i32) -> i32 {
+pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, node: i32, r#box: i32, mut hold: &mut crate::port::Cells) -> i32 {
     // One box's children, built and attached.
     // 
     // TWO PASSES OVER THE CHILDREN, and the first is why: a run of
@@ -1718,8 +1790,8 @@ pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::p
     // taken first and dropped to at the end, which is how one arena
     // serves a whole tree without an allocation per level.
     let mark: i32 = crate::port::cells_len(scratch);
-    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pg_footnote_marker());
-    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pg_before());
+    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pg_footnote_marker(), hold);
+    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pg_before(), hold);
     // AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its
     // descendants by default, nothing when `content` is `none`, and one
     // text box when the content was replaced by text. The three go in
@@ -1728,7 +1800,7 @@ pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::p
     // has to know which of the three happened.
     let mine: i32 = pg_cell(pgen, node, pg_self(), 0);
     if mine == pg_keeps() {
-        kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
+        kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node, hold);
     }
     // AND THE ELEMENT'S OWN CONTENT IS A LIST TOO, whose boxes go
     // straight into the child list: they are the element's children,
@@ -1737,7 +1809,7 @@ pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::p
     if mine == pg_text() {
         content_run(boxes, scratch, nodes, disp, pg_text_node(pgen, node, pg_self()));
     }
-    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pg_after());
+    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pg_after(), hold);
     let nt: i32 = table_fix(boxes, kids, scratch, text, nodes, mark, crate::port::cells_len(scratch) - mark, inner_of(disp, node), ot_block());
     let n0: i32 = ruby_fix(boxes, kids, scratch, text, nodes, disp, node, mark, nt);
     let mb: i32 = marker_box(boxes, kids, disp, pgen, nodes, node);
@@ -2273,7 +2345,7 @@ pub(crate) fn split_inline(mut boxes: &mut crate::port::Cells, mut kids: &mut cr
     crate::port::cells_drop(scratch, mark + m);
     return 0;
 }
-pub(crate) fn table_kids(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, node: i32, grid: i32, wrap: i32) -> i32 {
+pub(crate) fn table_kids(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, node: i32, grid: i32, wrap: i32, mut hold: &mut crate::port::Cells) -> i32 {
     // A table-root's children, split between the GRID and its WRAPPER.
     // 
     // CSS 2.2 17.4: the wrapper box "contains the table box itself and
@@ -2290,7 +2362,7 @@ pub(crate) fn table_kids(mut boxes: &mut crate::port::Cells, mut kids: &mut crat
     // Until D875 the grid went where the first non-caption was, so a
     // caption written after the rows drew below under the initial `top`.
     let mark: i32 = crate::port::cells_len(scratch);
-    kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
+    kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node, hold);
     let n: i32 = table_fix(boxes, kids, scratch, text, nodes, mark, crate::port::cells_len(scratch) - mark, it_table(), ot_block());
     let gfirst: i32 = crate::port::cells_len(kids);
     let mut inner_count: i32 = 0;
@@ -2339,7 +2411,7 @@ pub(crate) fn table_kids(mut boxes: &mut crate::port::Cells, mut kids: &mut crat
 pub fn un_foreign_host() -> i32 {
     return 3;
 }
-pub(crate) fn foreign_walk(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, node: i32, depth: i32) -> i32 {
+pub(crate) fn foreign_walk(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, node: i32, depth: i32, mut hold: &mut crate::port::Cells) -> i32 {
     if depth > 128 {
         return 0;
     }
@@ -2350,24 +2422,24 @@ pub(crate) fn foreign_walk(mut boxes: &mut crate::port::Cells, mut kids: &mut cr
                 if outer_of(disp, c) != ot_none() {
                     let b: i32 = bx_add(boxes, c, ot_block(), it_flow_root(), marks_node(disp, pgen, c));
                     crate::port::cells_push(scratch, b);
-                    gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b);
+                    gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, hold);
                 }
             } else {
-                foreign_walk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, depth + 1);
+                foreign_walk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, depth + 1, hold);
             }
         }
         c = node_at(nodes, c, nf_next());
     }
     return 0;
 }
-pub(crate) fn foreign_kids(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, host: i32, r#box: i32) -> i32 {
+pub(crate) fn foreign_kids(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, host: i32, r#box: i32, mut hold: &mut crate::port::Cells) -> i32 {
     let mark: i32 = crate::port::cells_len(scratch);
-    foreign_walk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, host, 0);
+    foreign_walk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, host, 0, hold);
     attach_run(boxes, kids, scratch, mark, crate::port::cells_len(scratch) - mark, r#box, -1);
     crate::port::cells_drop(scratch, mark);
     return 0;
 }
-pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, node: i32) -> i32 {
+pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, node: i32, mut hold: &mut crate::port::Cells) -> i32 {
     // Every box one node contributes, pushed onto `scratch`.
     // 
     // `display: contents` IS WHY THIS RECURSES rather than looping:
@@ -2386,11 +2458,11 @@ pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
             let outer: i32 = outer_of(disp, c);
             if outer != ot_none() {
                 if outer == ot_contents() {
-                    kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
+                    kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, hold);
                 } else if childless(disp, c) == 1 {
                     let rb: i32 = bx_add(boxes, c, outer_of(disp, c), inner_of(disp, c), marks_node(disp, pgen, c));
                     if unusual_of_node(disp, c) == un_foreign_host() {
-                        foreign_kids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, rb);
+                        foreign_kids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, rb, hold);
                     }
                     crate::port::cells_push(scratch, rb);
                 } else if splits_around(disp, c) == 1 {
@@ -2401,10 +2473,10 @@ pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
                     // pseudo-elements belong to the ELEMENT and
                     // not to a fragment, and the first fragment
                     // is where the child list starts.
-                    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pg_footnote_marker());
-                    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pg_before());
-                    kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
-                    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pg_after());
+                    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pg_footnote_marker(), hold);
+                    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pg_before(), hold);
+                    kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, hold);
+                    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pg_after(), hold);
                     let kt: i32 = table_fix(boxes, kids, scratch, text, nodes, kmark, crate::port::cells_len(scratch) - kmark, it_flow(), ot_inline());
                     let kn: i32 = ruby_fix(boxes, kids, scratch, text, nodes, disp, c, kmark, kt);
                     let mb: i32 = marker_box(boxes, kids, disp, pgen, nodes, c);
@@ -2419,12 +2491,16 @@ pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
                     let wrap: i32 = bx_add(boxes, -1, outer, it_flow_root(), 0);
                     let b: i32 = bx_add(boxes, c, ot_block(), it_table(), marks_node(disp, pgen, c));
                     crate::port::cells_push(scratch, wrap);
-                    table_kids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, wrap);
+                    table_kids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, wrap, hold);
                 } else {
                     let b: i32 = bx_add(boxes, c, outer, inner_of(disp, c), marks_node(disp, pgen, c));
-                    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pg_footnote_call());
+                    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pg_footnote_call(), hold);
                     crate::port::cells_push(scratch, b);
-                    gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b);
+                    if bt_held(hold, nodes, c) == 1 {
+                        bt_hold_note(hold, nodes, c, b, bx_count(boxes));
+                    } else {
+                        gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, hold);
+                    }
                 }
             }
         }
@@ -2432,6 +2508,43 @@ pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
     }
     crate::port::cells_drop(fkids, fmark);
     return 0;
+}
+pub fn bt_build_held(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, root: i32, mut hold: &mut crate::port::Cells, mut marks: &mut crate::port::Cells) -> i32 {
+    // BG2b-3 (D1678): the box tree with every host `hold` flags built
+    // as a placeholder, then the host loop: each host's children built
+    // above the box mark, in walk order, and the ranks set so every box
+    // has the rank `bt-build` would have given it. `marks` gets
+    // `bt-mark-stride` cells a host: the host, its box, its insertion
+    // point, its box mark, how many boxes it made, where its child runs
+    // start in `kids` and how many cells they take. Answers the root.
+    crate::port::cells_drop(marks, 0);
+    let nn: i32 = node_count(nodes);
+    let root_box: i32 = bt_build_outer(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, hold);
+    let nouter: i32 = bx_count(boxes);
+    let mut at: i32 = nn;
+    if crate::port::cells_len(hold) < nn {
+        return root_box;
+    }
+    while at < crate::port::cells_len(hold) {
+        let el: i32 = crate::port::cells_at(hold, at);
+        let b: i32 = crate::port::cells_at(hold, at + 1);
+        let ins: i32 = crate::port::cells_at(hold, at + 2);
+        let base: i32 = bx_count(boxes);
+        let kbase: i32 = crate::port::cells_len(kids);
+        gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, el, b, hold);
+        crate::port::cells_push(marks, el);
+        crate::port::cells_push(marks, b);
+        crate::port::cells_push(marks, ins);
+        crate::port::cells_push(marks, base);
+        crate::port::cells_push(marks, bx_count(boxes) - base);
+        crate::port::cells_push(marks, kbase);
+        crate::port::cells_push(marks, crate::port::cells_len(kids) - kbase);
+        at += 3;
+    }
+    if crate::port::cells_len(marks) > 0 {
+        bt_rank_held(boxes, marks, nouter);
+    }
+    return root_box;
 }
 pub(crate) fn probe_outer(r: i32) -> i32 {
     // The probe's made-up outer type for a node, by index modulo

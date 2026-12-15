@@ -57,7 +57,8 @@
             [nome.tags :refer [tag-link tag-style tag-a]]
             [nome.flat :refer [fl-walk]]
             [nome.slots :refer [assign-slots]]
-            [nome.display :refer [dp-outer dp-inner dp-size ot-none ot-contents
+            [nome.boxtree :refer [bt-build bt-build-held]]
+            [nome.display :refer [dp-outer dp-inner dp-marker dp-size ot-none ot-contents
                                   ot-block ot-inline it-flow it-flow-root
                                   it-table-cell it-table-caption]]
             [nome.usedtext :refer [ut-out-of-flow ut-word us-float]]
@@ -423,6 +424,101 @@
                     (cells-push out why))))))
         (set i (+ i 2))))
     (return (quot (cells-len out) 2))))
+
+;; ------------------------------------------------- placeholders (BG2b-3)
+;;
+;; D1678: WHICH HOSTS THE BOX TREE HOLDS. Every eligible host (`lz-reason`)
+;; that makes a block box of its own is a PLACEHOLDER: the box walk makes its
+;; box and leaves it childless, and `bt-build-held`'s host loop builds its
+;; children after every other box -- above the box mark. Not held, though
+;; eligible: a host with `display: contents` or `none` (no box of its own to
+;; hold: a contents host's children join its parent's run), a host inside
+;; another held host (it is built with that one: one mark a tree), and a host
+;; inside a list item (an outside marker hangs in the first line of its item's
+;; first block, down first children -- possibly the host's own; the box walk
+;; reads the host's children for it before the host loop could build them).
+
+(defn ^I32 lz-list-item-above [^Cells disp ^Cells fpar ^Cells nodes ^I32 n]
+  (let [^:mut ^I32 up (lz-flat-parent fpar nodes n)]
+    (while (>= up 0)
+      (do (if (== (node-at nodes up (nf-kind)) (nk-element))
+            (let [^I32 at (* up (dp-size))]
+              (if (< (+ at (dp-marker)) (cells-len disp))
+                (if (!= (cells-at disp (+ at (dp-marker))) 0)
+                  (return 1)))))
+          (set up (lz-flat-parent fpar nodes up))))
+    (return 0)))
+
+(defn ^:pub ^I32 lz-holds [^:mut ^Cells hold ^Cells xr ^Cells nodes
+                           ^Cells attrs ^Cells text ^Blob t ^Cells rows
+                           ^Cells disp]
+  (comment "`hold`: a cell per node, 1 for each host the box tree holds as a")
+  (comment "placeholder (above). Answers how many.")
+  (cells-drop hold 0)
+  (if (== (cells-len xr) 0)
+    (return 0))
+  (let [^Cells slotof (new-cells)
+        ^Cells order (new-cells)
+        ^Cells fpar (new-cells)
+        ^Cells seen (new-cells)
+        ^Cells inside (new-cells)
+        ^I32 nn (node-count nodes)
+        ^:mut ^I32 held 0
+        ^:mut ^I32 i 0]
+    (assign-slots slotof nodes attrs text)
+    (fl-walk order fpar nodes slotof 0)
+    (cells-fill seen nn 0)
+    (cells-fill hold nn 0)
+    (while (< i (cells-len xr))
+      (let [^I32 el (cells-at xr i)
+            ^I32 f (cells-at xr (+ i 1))]
+        (if (and (>= f 0) (and (>= el 0) (< el nn)))
+          (if (== (cells-at seen el) 0)
+            (do (cells-set seen el 1)
+                (if (== (lz-has f (xa-shadow)) 1)
+                  (if (== (lz-outer disp el) (ot-block))
+                    (if (== (lz-reason xr nodes attrs text t rows disp fpar el)
+                            (lz-eligible))
+                      (if (== (lz-list-item-above disp fpar nodes el) 0)
+                        (cells-set hold el 1))))))))
+        (set i (+ i 2))))
+    (comment "One mark a tree: a held host inside another is built with it.")
+    (cells-fill inside nn 0)
+    (set i 0)
+    (while (< i nn)
+      (do (if (== (cells-at hold i) 1)
+            (let [^:mut ^I32 up (lz-flat-parent fpar nodes i)]
+              (while (>= up 0)
+                (do (if (== (cells-at hold up) 1)
+                      (do (cells-set inside i 1)
+                          (set up -1))
+                      (set up (lz-flat-parent fpar nodes up)))))))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i nn)
+      (do (if (== (cells-at inside i) 1)
+            (cells-set hold i 0))
+          (if (== (cells-at hold i) 1)
+            (set held (+ held 1)))
+          (set i (+ i 1))))
+    (return held)))
+
+(defn ^:pub ^I32 lz-box-tree [^:mut ^Cells boxes ^:mut ^Cells kids
+                              ^Cells nodes ^Cells slotof ^Cells text
+                              ^Cells disp ^Cells pgen ^I32 root ^Cells xr
+                              ^Cells attrs ^Blob t ^Cells rows
+                              ^:mut ^Cells marks]
+  (comment "The lazy render's box tree (BG2b-3, D1678): `bt-build` with every")
+  (comment "host `lz-holds` names held as a placeholder and its boxes built")
+  (comment "above the box mark by the host loop (`bt-build-held`); `marks` its")
+  (comment "`bt-mark-stride` cells a host. With no host held, `bt-build`.")
+  (let [^Cells hold (new-cells)]
+    (cells-drop marks 0)
+    (if (== (lz-holds hold xr nodes attrs text t rows disp) 0)
+      (return (bt-build boxes kids (new-cells) (new-cells) (new-cells) nodes
+                        slotof text disp pgen root)))
+    (return (bt-build-held boxes kids (new-cells) (new-cells) (new-cells)
+                           nodes slotof text disp pgen root hold marks))))
 
 ;; ------------------------------------------------------------ the node mark
 ;;

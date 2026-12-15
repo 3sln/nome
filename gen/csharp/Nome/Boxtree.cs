@@ -232,9 +232,81 @@ internal static class Boxtree {
         }
         return -1;
     }
+    public static int BtMarkStride() {
+        return 7;
+    }
+    internal static int BtHeld(Port.Cells hold, Port.Cells nodes, int n) {
+        if (n < 0) {
+            return 0;
+        }
+        if (n >= Dom.NodeCount(nodes)) {
+            return 0;
+        }
+        if (n >= Port.CellsLen(hold)) {
+            return 0;
+        }
+        if (Port.CellsAt(hold, n) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int BtHoldNote(Port.Cells hold, Port.Cells nodes, int n, int b, int ins) {
+        Port.CellsSet(hold, n, 2);
+        Port.CellsPush(hold, n);
+        Port.CellsPush(hold, b);
+        Port.CellsPush(hold, ins);
+        return 0;
+    }
+    internal static int BtRankHeld(Port.Cells boxes, Port.Cells marks, int nouter) {
+        // Every box's rank in the walk's order: an outer box after every
+        // host whose insertion point it is at or past moves up by that
+        // host's boxes, and a host's box goes at its insertion point plus
+        // the boxes of the hosts inserted before it. Insertion points rise
+        // with the notes, which are in walk order.
+        int n = BxCount(boxes);
+        int hosts = Port.CellsLen(marks) / BtMarkStride();
+        int b = 0;
+        int k = 0;
+        int shift = 0;
+        while (b < nouter) {
+            while ((k < hosts) && (Port.CellsAt(marks, (k * BtMarkStride()) + 2) <= b)) {
+                shift += Port.CellsAt(marks, (k * BtMarkStride()) + 4);
+                k += 1;
+            }
+            int r = b + shift;
+            Port.CellsSet(boxes, (b * BoxStride()) + BfRank(), r - b);
+            Port.CellsSet(boxes, (r * BoxStride()) + BfOrder(), b - r);
+            b += 1;
+        }
+        k = 0;
+        shift = 0;
+        while (k < hosts) {
+            int at = k * BtMarkStride();
+            int ins = Port.CellsAt(marks, at + 2);
+            int @base = Port.CellsAt(marks, at + 3);
+            int count = Port.CellsAt(marks, at + 4);
+            int y = 0;
+            while (y < count) {
+                int bb = @base + y;
+                int r2 = (ins + shift) + y;
+                Port.CellsSet(boxes, (bb * BoxStride()) + BfRank(), r2 - bb);
+                Port.CellsSet(boxes, (r2 * BoxStride()) + BfOrder(), bb - r2);
+                y += 1;
+            }
+            shift += count;
+            k += 1;
+        }
+        return n;
+    }
     public static int BtBuild(Port.Cells boxes, Port.Cells kids, Port.Cells scratch, Port.Cells fkids, Port.Cells fstack, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, Port.Cells pgen, int root) {
         // The box tree for a document. Answers the root box, or -1 when
-        // the root generates none.
+        // the root generates none: every box built, no host held.
+        Port.Cells hold = Port.NewCells();
+        return BtBuildOuter(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, hold);
+    }
+    internal static int BtBuildOuter(Port.Cells boxes, Port.Cells kids, Port.Cells scratch, Port.Cells fkids, Port.Cells fstack, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, Port.Cells pgen, int root, Port.Cells hold) {
+        // The box tree with every host `hold` flags left a placeholder
+        // (`bt-held`), each noted after the flags (`bt-hold-note`).
         // 
         // `disp` IS `dp-size` CELLS PER NODE -- FOUR -- indexed by node,
         // holding what `nome.display` answered for it: the outer type, the
@@ -268,11 +340,11 @@ internal static class Boxtree {
         if (TbRoot(inner) == 1) {
             int wrap = BxAdd(boxes, -1, Display.OtBlock(), Display.ItFlowRoot(), 0);
             int grid = BxAdd(boxes, root, Display.OtBlock(), Display.ItTable(), MarksNode(disp, pgen, root));
-            TableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, grid, wrap);
+            TableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, grid, wrap, hold);
             return wrap;
         }
         int b = BxAdd(boxes, root, Display.OtBlock(), inner, MarksNode(disp, pgen, root));
-        Gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, b);
+        Gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, b, hold);
         return b;
     }
     internal static int RootInner(Port.Cells disp, int root) {
@@ -1596,7 +1668,7 @@ internal static class Boxtree {
         }
         return 0;
     }
-    internal static int PseudoChild(Port.Cells boxes, Port.Cells kids, Port.Cells scratch, Port.Cells fkids, Port.Cells fstack, Port.Cells pgen, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, int node, int which) {
+    internal static int PseudoChild(Port.Cells boxes, Port.Cells kids, Port.Cells scratch, Port.Cells fkids, Port.Cells fstack, Port.Cells pgen, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, int node, int which, Port.Cells hold) {
         // The box one pseudo-element of `node` generates, pushed onto the
         // child list. Answers 1 when there was one.
         // 
@@ -1620,7 +1692,7 @@ internal static class Boxtree {
             if (pseudo >= 0) {
                 int pb = BxAdd(boxes, pseudo, outer, Display.ItFlow(), 0);
                 Port.CellsPush(scratch, pb);
-                Gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, pseudo, pb);
+                Gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, pseudo, pb, hold);
             }
             return 1;
         }
@@ -1663,7 +1735,7 @@ internal static class Boxtree {
         // its own are built above it and dropped.
         if (PgKeepsHere(pgen, node, which) == 1) {
             int mark = Port.CellsLen(scratch);
-            KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
+            KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node, hold);
             int n = TableFix(boxes, kids, scratch, text, nodes, mark, Port.CellsLen(scratch) - mark, inner, Display.OtBlock());
             // AND AN INLINE ONE IS BROKEN AROUND A BLOCK, which is
             // CSS2 9.2.1.1 and is the same rule an inline ELEMENT
@@ -1702,7 +1774,7 @@ internal static class Boxtree {
         }
         return 1;
     }
-    internal static int Gather(Port.Cells boxes, Port.Cells kids, Port.Cells scratch, Port.Cells fkids, Port.Cells fstack, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, Port.Cells pgen, int node, int box) {
+    internal static int Gather(Port.Cells boxes, Port.Cells kids, Port.Cells scratch, Port.Cells fkids, Port.Cells fstack, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, Port.Cells pgen, int node, int box, Port.Cells hold) {
         // One box's children, built and attached.
         // 
         // TWO PASSES OVER THE CHILDREN, and the first is why: a run of
@@ -1716,8 +1788,8 @@ internal static class Boxtree {
         // taken first and dropped to at the end, which is how one arena
         // serves a whole tree without an allocation per level.
         int mark = Port.CellsLen(scratch);
-        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgFootnoteMarker());
-        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgBefore());
+        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgFootnoteMarker(), hold);
+        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgBefore(), hold);
         // AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its
         // descendants by default, nothing when `content` is `none`, and one
         // text box when the content was replaced by text. The three go in
@@ -1726,7 +1798,7 @@ internal static class Boxtree {
         // has to know which of the three happened.
         int mine = PgCell(pgen, node, PgSelf(), 0);
         if (mine == PgKeeps()) {
-            KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
+            KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node, hold);
         }
         // AND THE ELEMENT'S OWN CONTENT IS A LIST TOO, whose boxes go
         // straight into the child list: they are the element's children,
@@ -1735,7 +1807,7 @@ internal static class Boxtree {
         if (mine == PgText()) {
             ContentRun(boxes, scratch, nodes, disp, PgTextNode(pgen, node, PgSelf()));
         }
-        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgAfter());
+        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgAfter(), hold);
         int nt = TableFix(boxes, kids, scratch, text, nodes, mark, Port.CellsLen(scratch) - mark, InnerOf(disp, node), Display.OtBlock());
         int n0 = RubyFix(boxes, kids, scratch, text, nodes, disp, node, mark, nt);
         int mb = MarkerBox(boxes, kids, disp, pgen, nodes, node);
@@ -2271,7 +2343,7 @@ internal static class Boxtree {
         Port.CellsDrop(scratch, mark + m);
         return 0;
     }
-    internal static int TableKids(Port.Cells boxes, Port.Cells kids, Port.Cells scratch, Port.Cells fkids, Port.Cells fstack, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, Port.Cells pgen, int node, int grid, int wrap) {
+    internal static int TableKids(Port.Cells boxes, Port.Cells kids, Port.Cells scratch, Port.Cells fkids, Port.Cells fstack, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, Port.Cells pgen, int node, int grid, int wrap, Port.Cells hold) {
         // A table-root's children, split between the GRID and its WRAPPER.
         // 
         // CSS 2.2 17.4: the wrapper box "contains the table box itself and
@@ -2288,7 +2360,7 @@ internal static class Boxtree {
         // Until D875 the grid went where the first non-caption was, so a
         // caption written after the rows drew below under the initial `top`.
         int mark = Port.CellsLen(scratch);
-        KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
+        KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node, hold);
         int n = TableFix(boxes, kids, scratch, text, nodes, mark, Port.CellsLen(scratch) - mark, Display.ItTable(), Display.OtBlock());
         int gfirst = Port.CellsLen(kids);
         int innerCount = 0;
@@ -2337,7 +2409,7 @@ internal static class Boxtree {
     public static int UnForeignHost() {
         return 3;
     }
-    internal static int ForeignWalk(Port.Cells boxes, Port.Cells kids, Port.Cells scratch, Port.Cells fkids, Port.Cells fstack, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, Port.Cells pgen, int node, int depth) {
+    internal static int ForeignWalk(Port.Cells boxes, Port.Cells kids, Port.Cells scratch, Port.Cells fkids, Port.Cells fstack, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, Port.Cells pgen, int node, int depth, Port.Cells hold) {
         if (depth > 128) {
             return 0;
         }
@@ -2348,24 +2420,24 @@ internal static class Boxtree {
                     if (OuterOf(disp, c) != Display.OtNone()) {
                         int b = BxAdd(boxes, c, Display.OtBlock(), Display.ItFlowRoot(), MarksNode(disp, pgen, c));
                         Port.CellsPush(scratch, b);
-                        Gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b);
+                        Gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, hold);
                     }
                 } else {
-                    ForeignWalk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, depth + 1);
+                    ForeignWalk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, depth + 1, hold);
                 }
             }
             c = Dom.NodeAt(nodes, c, Dom.NfNext());
         }
         return 0;
     }
-    internal static int ForeignKids(Port.Cells boxes, Port.Cells kids, Port.Cells scratch, Port.Cells fkids, Port.Cells fstack, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, Port.Cells pgen, int host, int box) {
+    internal static int ForeignKids(Port.Cells boxes, Port.Cells kids, Port.Cells scratch, Port.Cells fkids, Port.Cells fstack, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, Port.Cells pgen, int host, int box, Port.Cells hold) {
         int mark = Port.CellsLen(scratch);
-        ForeignWalk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, host, 0);
+        ForeignWalk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, host, 0, hold);
         AttachRun(boxes, kids, scratch, mark, Port.CellsLen(scratch) - mark, box, -1);
         Port.CellsDrop(scratch, mark);
         return 0;
     }
-    internal static int KidsOf(Port.Cells boxes, Port.Cells kids, Port.Cells scratch, Port.Cells fkids, Port.Cells fstack, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, Port.Cells pgen, int node) {
+    internal static int KidsOf(Port.Cells boxes, Port.Cells kids, Port.Cells scratch, Port.Cells fkids, Port.Cells fstack, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, Port.Cells pgen, int node, Port.Cells hold) {
         // Every box one node contributes, pushed onto `scratch`.
         // 
         // `display: contents` IS WHY THIS RECURSES rather than looping:
@@ -2384,11 +2456,11 @@ internal static class Boxtree {
                 int outer = OuterOf(disp, c);
                 if (outer != Display.OtNone()) {
                     if (outer == Display.OtContents()) {
-                        KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
+                        KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, hold);
                     } else if (Childless(disp, c) == 1) {
                         int rb = BxAdd(boxes, c, OuterOf(disp, c), InnerOf(disp, c), MarksNode(disp, pgen, c));
                         if (UnusualOfNode(disp, c) == UnForeignHost()) {
-                            ForeignKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, rb);
+                            ForeignKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, rb, hold);
                         }
                         Port.CellsPush(scratch, rb);
                     } else if (SplitsAround(disp, c) == 1) {
@@ -2399,10 +2471,10 @@ internal static class Boxtree {
                         // pseudo-elements belong to the ELEMENT and
                         // not to a fragment, and the first fragment
                         // is where the child list starts.
-                        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgFootnoteMarker());
-                        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgBefore());
-                        KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
-                        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgAfter());
+                        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgFootnoteMarker(), hold);
+                        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgBefore(), hold);
+                        KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, hold);
+                        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgAfter(), hold);
                         int kt = TableFix(boxes, kids, scratch, text, nodes, kmark, Port.CellsLen(scratch) - kmark, Display.ItFlow(), Display.OtInline());
                         int kn = RubyFix(boxes, kids, scratch, text, nodes, disp, c, kmark, kt);
                         int mb = MarkerBox(boxes, kids, disp, pgen, nodes, c);
@@ -2417,12 +2489,16 @@ internal static class Boxtree {
                         int wrap = BxAdd(boxes, -1, outer, Display.ItFlowRoot(), 0);
                         int b = BxAdd(boxes, c, Display.OtBlock(), Display.ItTable(), MarksNode(disp, pgen, c));
                         Port.CellsPush(scratch, wrap);
-                        TableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, wrap);
+                        TableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, wrap, hold);
                     } else {
                         int b = BxAdd(boxes, c, outer, InnerOf(disp, c), MarksNode(disp, pgen, c));
-                        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgFootnoteCall());
+                        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgFootnoteCall(), hold);
                         Port.CellsPush(scratch, b);
-                        Gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b);
+                        if (BtHeld(hold, nodes, c) == 1) {
+                            BtHoldNote(hold, nodes, c, b, BxCount(boxes));
+                        } else {
+                            Gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, hold);
+                        }
                     }
                 }
             }
@@ -2430,6 +2506,43 @@ internal static class Boxtree {
         }
         Port.CellsDrop(fkids, fmark);
         return 0;
+    }
+    public static int BtBuildHeld(Port.Cells boxes, Port.Cells kids, Port.Cells scratch, Port.Cells fkids, Port.Cells fstack, Port.Cells nodes, Port.Cells slotof, Port.Cells text, Port.Cells disp, Port.Cells pgen, int root, Port.Cells hold, Port.Cells marks) {
+        // BG2b-3 (D1678): the box tree with every host `hold` flags built
+        // as a placeholder, then the host loop: each host's children built
+        // above the box mark, in walk order, and the ranks set so every box
+        // has the rank `bt-build` would have given it. `marks` gets
+        // `bt-mark-stride` cells a host: the host, its box, its insertion
+        // point, its box mark, how many boxes it made, where its child runs
+        // start in `kids` and how many cells they take. Answers the root.
+        Port.CellsDrop(marks, 0);
+        int nn = Dom.NodeCount(nodes);
+        int rootBox = BtBuildOuter(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, hold);
+        int nouter = BxCount(boxes);
+        int at = nn;
+        if (Port.CellsLen(hold) < nn) {
+            return rootBox;
+        }
+        while (at < Port.CellsLen(hold)) {
+            int el = Port.CellsAt(hold, at);
+            int b = Port.CellsAt(hold, at + 1);
+            int ins = Port.CellsAt(hold, at + 2);
+            int @base = BxCount(boxes);
+            int kbase = Port.CellsLen(kids);
+            Gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, el, b, hold);
+            Port.CellsPush(marks, el);
+            Port.CellsPush(marks, b);
+            Port.CellsPush(marks, ins);
+            Port.CellsPush(marks, @base);
+            Port.CellsPush(marks, BxCount(boxes) - @base);
+            Port.CellsPush(marks, kbase);
+            Port.CellsPush(marks, Port.CellsLen(kids) - kbase);
+            at += 3;
+        }
+        if (Port.CellsLen(marks) > 0) {
+            BtRankHeld(boxes, marks, nouter);
+        }
+        return rootBox;
     }
     internal static int ProbeOuter(int r) {
         // The probe's made-up outer type for a node, by index modulo

@@ -35,6 +35,9 @@ public final class Document {
     /// node, one past its last); lazyMark is the first moved node, -1 untaken.
     int lazyMark = -1;
     final Port.Cells lazyMarks = Port.newCells();
+    /// The lazy render's box mark (BG2b-3, D1678): `Lazy.lzBoxTree` built
+    /// every held host's boxes above it, `Boxtree.btMarkStride` cells a host.
+    final Port.Cells boxMarks = Port.newCells();
 
     private final boolean quirks;
     /** See `deferred`. Per RESOLVE call and not per document. */
@@ -620,9 +623,17 @@ public final class Document {
         Port.Cells g = generated(e);
         boxes = Port.newCells();
         boxKids = Port.newCells();
-        boxRoot = Boxtree.btBuild(boxes, boxKids, Port.newCells(),
-            Port.newCells(), Port.newCells(), nodes, slotOf, text,
-            d, g, documentElement());
+        if (lazyMark >= 0 && Port.cellsLen(xr) > 0) {
+            // THE LAZY RENDER'S PLACEHOLDERS (BG2b-3, D1678): every held
+            // host's boxes built after every other box, by kin's host loop.
+            used();
+            boxRoot = Lazy.lzBoxTree(boxes, boxKids, nodes, slotOf, text, d, g,
+                documentElement(), xr, attrs, utText, utRows, boxMarks);
+        } else {
+            boxRoot = Boxtree.btBuild(boxes, boxKids, Port.newCells(),
+                Port.newCells(), Port.newCells(), nodes, slotOf, text,
+                d, g, documentElement());
+        }
         // A multicol container's own text moves into an anonymous block (D1016).
         used();
         Layoutfill.loWrapMulticol(boxes, boxKids, utText, utRows, utSizes, utLens,
@@ -1426,8 +1437,11 @@ public final class Document {
         // `nome.cascadeloop` (HK.6): each sheet in the cascade's order, then
         // each attribute, then the loop. The Go half has why.
         Port.Cells[] c = cw;
-        int n = Cascadeloop.cwBegin(c[0], c[1], c[2], c[3], c[4], c[5],
-            c[6], c[7], cdt, c[8], c[9], c[10], nodes, attrs, text, root);
+        // THE NODE MARK (D1679): the lazy render lists each candidate host's
+        // flat descendants after every other element.
+        int mark = lazyMark >= 0 ? lazyMark : Dom.nodeCount(nodes);
+        int n = Cascadeloop.cwBeginAt(c[0], c[1], c[2], c[3], c[4], c[5],
+            c[6], c[7], cdt, c[8], c[9], c[10], nodes, attrs, text, root, mark);
         for (StyleSheet sh : sheets) {
             layerArenas(sh.origin);
             Cascadeloop.cwSheet(c[0], c[1], c[2], c[3], c[4], c[5], cdt,

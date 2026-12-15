@@ -1881,6 +1881,10 @@ pub struct Document {
     /// last; `lazy_mark` is the first moved node.
     lazy_mark: i32,
     lazy_marks: port::Cells,
+    /// The lazy render's box mark (BG2b-3, D1678): `lazy::lz_box_tree` built
+    /// every held host's boxes above it, `boxtree::bt_mark_stride` cells a
+    /// host.
+    box_marks: port::Cells,
     pub root: i32,
     /// Whether the tree builder found no doctype. `tree::build` writes it
     /// into `st-doc-quirks` and this reads it -- the Go half's comment says
@@ -2096,6 +2100,7 @@ impl Document {
             xr: port::Cells::new(),
             lazy_mark: -1,
             lazy_marks: port::Cells::new(),
+            box_marks: port::Cells::new(),
             root: 0,
             quirks: false,
             sheets: Vec::new(),
@@ -3446,9 +3451,12 @@ impl Engine {
         // `nome.cascadeloop` (HK.6): each sheet in the cascade's order, then
         // each attribute, then the loop. The Go half has why.
         let [cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, cpg, ckp, ckn] = &mut d.cw;
-        let n = cascadeloop::cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor,
+        // THE NODE MARK (D1679): the lazy render lists each candidate host's
+        // flat descendants after every other element.
+        let mark = if d.lazy_mark >= 0 { d.lazy_mark } else { dom::node_count(&mut d.nodes) };
+        let n = cascadeloop::cw_begin_at(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor,
                                       &mut d.cdt, cpg, ckp, ckn, &mut d.nodes,
-                                      &mut d.attrs, &mut d.text, d.root);
+                                      &mut d.attrs, &mut d.text, d.root, mark);
         for i in 0..d.sheets.len() {
             let Sheet {
                 src, rules, decls, sels, toks, owner, applies, origin, ctx,
@@ -4112,13 +4120,24 @@ impl Document {
         let mut boxes = port::Cells::new();
         let mut kids = port::Cells::new();
         let doc_el = self.document_element();
-        let root = boxtree::bt_build(&mut boxes, &mut kids,
-                                     &mut port::Cells::new(),
-                                     &mut port::Cells::new(),
-                                     &mut port::Cells::new(),
-                                     &mut self.nodes, &mut self.slot_of,
-                                     &mut self.text, &mut disp, &mut pgen,
-                                     doc_el);
+        let root = if self.lazy_mark >= 0 && port::cells_len(&self.xr) > 0 {
+            // THE LAZY RENDER'S PLACEHOLDERS (BG2b-3, D1678): every held
+            // host's boxes built after every other box, by kin's host loop.
+            self.used();
+            lazy::lz_box_tree(&mut boxes, &mut kids, &mut self.nodes,
+                              &mut self.slot_of, &mut self.text, &mut disp,
+                              &mut pgen, doc_el, &mut self.xr, &mut self.attrs,
+                              &self.ut_text, &mut self.ut_rows,
+                              &mut self.box_marks)
+        } else {
+            boxtree::bt_build(&mut boxes, &mut kids,
+                              &mut port::Cells::new(),
+                              &mut port::Cells::new(),
+                              &mut port::Cells::new(),
+                              &mut self.nodes, &mut self.slot_of,
+                              &mut self.text, &mut disp, &mut pgen,
+                              doc_el)
+        };
         // A multicol container's own text moves into an anonymous block (D1016).
         self.used();
         layoutfill::lo_wrap_multicol(&mut boxes, &mut kids, &self.ut_text, &mut self.ut_rows,

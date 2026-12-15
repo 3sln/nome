@@ -41,6 +41,9 @@ public sealed class Document {
     /// node, one past its last); LazyMark is the first moved node, -1 untaken.</summary>
     internal int LazyMark = -1;
     internal readonly Nome.Port.Cells LazyMarks = Nome.Port.NewCells();
+    /// <summary>The lazy render's box mark (BG2b-3, D1678): `LzBoxTree` built
+    /// every held host's boxes above it, `BtMarkStride` cells a host.</summary>
+    internal readonly Nome.Port.Cells BoxMarks = Nome.Port.NewCells();
 
     private readonly bool quirks;
 
@@ -715,9 +718,17 @@ public sealed class Document {
         Nome.Port.Cells g = Generated(e);
         boxes = Nome.Port.NewCells();
         boxKids = Nome.Port.NewCells();
-        boxRoot = Nome.Boxtree.BtBuild(boxes, boxKids, Nome.Port.NewCells(),
-            Nome.Port.NewCells(), Nome.Port.NewCells(), Nodes, SlotOf, Text,
-            d, g, DocumentElement());
+        if (LazyMark >= 0 && Nome.Port.CellsLen(Xr) > 0) {
+            // THE LAZY RENDER'S PLACEHOLDERS (BG2b-3, D1678): every held
+            // host's boxes built after every other box, by kin's host loop.
+            Used();
+            boxRoot = Nome.Lazy.LzBoxTree(boxes, boxKids, Nodes, SlotOf, Text, d, g,
+                DocumentElement(), Xr, Attrs, utText, utRows, BoxMarks);
+        } else {
+            boxRoot = Nome.Boxtree.BtBuild(boxes, boxKids, Nome.Port.NewCells(),
+                Nome.Port.NewCells(), Nome.Port.NewCells(), Nodes, SlotOf, Text,
+                d, g, DocumentElement());
+        }
         // A multicol container's own text moves into an anonymous block (D1016).
         Used();
         Nome.Layoutfill.LoWrapMulticol(boxes, boxKids, utText, utRows, utSizes, utLens,
@@ -1366,8 +1377,11 @@ public sealed class Document {
         // `nome.cascadeloop` (HK.6): each sheet in the cascade's order, then
         // each attribute, then the loop. The Go half has why.
         Nome.Port.Cells[] c = cw;
-        int n = Nome.Cascadeloop.CwBegin(c[0], c[1], c[2], c[3], c[4], c[5],
-            c[6], c[7], cdt, c[8], c[9], c[10], Nodes, Attrs, Text, Root);
+        // THE NODE MARK (D1679): the lazy render lists each candidate host's
+        // flat descendants after every other element.
+        int mark = LazyMark >= 0 ? LazyMark : Nome.Dom.NodeCount(Nodes);
+        int n = Nome.Cascadeloop.CwBeginAt(c[0], c[1], c[2], c[3], c[4], c[5],
+            c[6], c[7], cdt, c[8], c[9], c[10], Nodes, Attrs, Text, Root, mark);
         foreach (Nome.StyleSheet sh in Sheets) {
             LayerArenas(sh.Origin);
             Nome.Cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], cdt,

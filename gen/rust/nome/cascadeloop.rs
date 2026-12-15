@@ -63,12 +63,7 @@ pub fn cw_el_key(cel: &mut crate::port::Cells, p: i32, f: i32) -> i32 {
 pub fn cw_class_key(cel: &mut crate::port::Cells, k: i32) -> i32 {
     return crate::port::cells_at(cel, crate::port::cells_at(cel, 4) + k);
 }
-pub(crate) fn cw_walk(mut cel: &mut crate::port::Cells, nodes: &mut crate::port::Cells, root: i32) -> i32 {
-    // Every element, shadow trees included, in DOCUMENT ORDER: a node,
-    // then its shadow root's children, then its own -- the order every
-    // host's `Elements` walked, and the order a cascade walks. An
-    // explicit stack, a node's children pushed in reverse so the first
-    // is popped first. Answers how many.
+pub(crate) fn cw_walk_from(mut cel: &mut crate::port::Cells, nodes: &mut crate::port::Cells, root: i32, mark: i32, mut later: &mut crate::port::Cells) -> i32 {
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut n: i32 = 0;
@@ -83,17 +78,21 @@ pub(crate) fn cw_walk(mut cel: &mut crate::port::Cells, nodes: &mut crate::port:
             n += 1;
         }
         crate::port::cells_drop(kids, 0);
-        if sh >= 0 {
-            let mut c: i32 = first_child(nodes, sh);
-            while c >= 0 {
-                crate::port::cells_push(kids, c);
-                c = node_at(nodes, c, nf_next());
+        if (sh >= 0) && (sh >= mark) {
+            crate::port::cells_push(later, node);
+        } else {
+            if sh >= 0 {
+                let mut c: i32 = first_child(nodes, sh);
+                while c >= 0 {
+                    crate::port::cells_push(kids, c);
+                    c = node_at(nodes, c, nf_next());
+                }
             }
-        }
-        let mut c2: i32 = first_child(nodes, node);
-        while c2 >= 0 {
-            crate::port::cells_push(kids, c2);
-            c2 = node_at(nodes, c2, nf_next());
+            let mut c2: i32 = first_child(nodes, node);
+            while c2 >= 0 {
+                crate::port::cells_push(kids, c2);
+                c2 = node_at(nodes, c2, nf_next());
+            }
         }
         let mut k: i32 = crate::port::cells_len(kids) - 1;
         while k >= 0 {
@@ -103,7 +102,38 @@ pub(crate) fn cw_walk(mut cel: &mut crate::port::Cells, nodes: &mut crate::port:
     }
     return n;
 }
-pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cwm: &mut crate::port::Cells, mut cor: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, mut cpg: &mut crate::port::Cells, mut kp: &mut crate::port::Cells, mut kn: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32) -> i32 {
+pub(crate) fn cw_walk(mut cel: &mut crate::port::Cells, nodes: &mut crate::port::Cells, root: i32, mark: i32) -> i32 {
+    // Every element, shadow trees included: a node, then its shadow
+    // root's children, then its own -- DOCUMENT ORDER, the order every
+    // host's `Elements` walked -- except that a host whose shadow root
+    // is at or above `mark` has its flat descendants listed after every
+    // other element (above). An explicit stack, a node's children pushed
+    // in reverse so the first is popped first. Answers how many.
+    let later: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let all: i32 = node_count(nodes);
+    let mut n: i32 = cw_walk_from(cel, nodes, root, mark, later);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(later) {
+        let host: i32 = crate::port::cells_at(later, i);
+        let sh: i32 = node_at(nodes, host, nf_shadow());
+        // Its shadow tree, then its light children, each walked whole
+        // (a host inside is listed with it), so its block is contiguous.
+        let mut c: i32 = first_child(nodes, sh);
+        while c >= 0 {
+            n += cw_walk_from(cel, nodes, c, all, none);
+            c = node_at(nodes, c, nf_next());
+        }
+        let mut c2: i32 = first_child(nodes, host);
+        while c2 >= 0 {
+            n += cw_walk_from(cel, nodes, c2, all, none);
+            c2 = node_at(nodes, c2, nf_next());
+        }
+        i += 1;
+    }
+    return n;
+}
+pub fn cw_begin_at(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cwm: &mut crate::port::Cells, mut cor: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, mut cpg: &mut crate::port::Cells, mut kp: &mut crate::port::Cells, mut kn: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, mark: i32) -> i32 {
     // A cascade starts: every arena emptied, the elements listed in
     // document order with each node's position and each element's
     // keys, the document element found (the first element child of the
@@ -144,7 +174,7 @@ pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cel
             c = node_at(nodes, c, nf_next());
         }
     }
-    let n: i32 = cw_walk(cel, nodes, root);
+    let n: i32 = cw_walk(cel, nodes, root, mark);
     let count: i32 = node_count(nodes);
     let mut i: i32 = 0;
     crate::port::cells_set(cel, 0, n);
@@ -229,6 +259,11 @@ pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cel
     }
     crate::port::cells_push(cpp, 0);
     return n;
+}
+pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cwm: &mut crate::port::Cells, mut cor: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, mut cpg: &mut crate::port::Cells, mut kp: &mut crate::port::Cells, mut kn: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32) -> i32 {
+    // `cw-begin-at` with no host's elements deferred: document order.
+    let all: i32 = node_count(nodes);
+    return cw_begin_at(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, cdt, cpg, kp, kn, nodes, attrs, text, root, all);
 }
 pub(crate) fn cw_prop_slot(key: i32) -> i32 {
     // A property key's slot in `cpp`: rows at even slots, custom

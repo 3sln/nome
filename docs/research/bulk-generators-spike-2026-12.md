@@ -790,3 +790,65 @@ after every other box -- above a box mark -- and give them the ranks they
 would have had: the rank space is dense, so materialising inserts ranks
 (renumbering the ranks after the host's, one pass) rather than box numbers,
 which nothing reads for order any more.
+
+## 11. BG2b-3: placeholder boxes and the cascade's element list (D1678, D1679)
+
+**The box mark (D1678).** The lazy render's box tree holds every eligible host
+that makes a block box of its own (`lz-holds`): the box walk (`kids-of`) makes
+the host's box in its place and calls nothing for its children, noting the host,
+its box and how many boxes the walk had made by then -- its INSERTION point.
+After the walk, the host loop (`bt-build-held`) calls `gather` on each noted
+host in walk order, so its boxes and child runs are appended after every other
+box and run: above the box mark. `bt-rank-held` then gives every box the rank
+the whole walk would have: an outer box moves up by the boxes of every host
+whose insertion point it is at or past, and a host's box n ranks at its
+insertion point plus the boxes inserted before it plus n. This is exact because
+the whole walk makes a host's children in one uninterrupted `gather` right after
+its box (and any `::footnote-call` box), so a held host's boxes are one run of
+the walk's allocation order. Not held, though eligible: `display: contents`
+or `none` hosts (no box of their own), a host inside another held host (built
+with it: one mark a tree), a host inside a list item (an outside marker hangs
+in the first line of its item's first block, `marker-target`, which reads the
+first child's children while the walk is still in the item -- the one place
+the walk reads a sibling's subtree; held, the marker moves, measured: the
+mutant that holds such a host changes `placeholder-list-items`' PDF).
+
+**The cascade's element list (D1679).** `cw-begin-at` with the node mark lists a
+candidate host's own element in place and its flat descendants (shadow tree,
+then light children, nested hosts with them) after every outer element, so the
+style rows (`cw-styles` writes in position order) are one block a host after
+every outer element's. A slotted light child stays after its slot, which
+`cw-modes`' top-down fold needs (the mutant that leaves light children out of
+the block changes three fixtures' PDFs).
+
+**What the arenas hold per host** (`bb bglazy`, Go arm; nodes = the host's
+shadow tree as `lz-mark` numbered it, elements = its block of the element
+list, style rows = its block of the style arena, boxes = its box-mark block;
+"in its tree" = reachable from the host box, the rest are boxes its walk made
+and dropped, white space a table fix-up left out):
+
+| case | nodes | elements | style rows | boxes (in its tree) | child cells |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| generated-ledger-split (30 pages) | 28,434 of 28,463 | 14,338 of 14,352 | 200,274 of 200,369 | 28,448 of 28,464 (27,447) | 27,447 of 27,462 |
+| generated-ledger-single (240 rows) | 6,752 of 6,781 | 3,393 of 3,407 | 46,520 of 46,615 | 6,750 of 6,766 (6,509) | 6,509 of 6,524 |
+| generated-ledger-sections (12 pages) | 13,795 of 13,820 | 7,113 of 7,125 | 111,722 of 111,795 | 13,840 of 13,852 (13,398) | 13,398 of 13,409 |
+
+The box and child arenas are suffixes (the last host's block ends them, checked);
+the element list's and style arena's host blocks follow every outer one, the
+style rows of generated content (made later, for every element at once) after
+them; the node block is `lz-mark`'s, followed by the generated nodes.
+
+**What BG2b-4 still needs before a cut frees anything.** (1) Generated content
+per host: `gn-generate` makes every element's `::before`/`::after`/`::marker`
+nodes, wrappers and their style rows in one pass after the cascade, and its
+counters, quote depth and list values run in flat-tree order ACROSS hosts --
+outer content after a host reads the host's counters (`hosts-after-details`:
+`O1`, `S2`, `O3`) -- so a host's generated nodes cannot be made after the outer
+ones without the host's exit counter state (BG2c's summary). (2) The node-indexed
+tables (computed text rows, display, `pgen`, writing modes) are blocks where
+the host's tree is, which `lz-mark` puts after every outer node but before the
+generated nodes. (3) The fix-ups after the box walk (`lo-wrap-multicol`'s
+anonymous blocks and `order` runs) run once after the host loop. (4) The memo:
+the host's tree stays in the node arena (it IS the memo); a cut needs it moved
+out (a spill or a re-parse of the answer). With those, materialising a window is
+`gather` over a slice of the host's children -- the host loop's call, per window.

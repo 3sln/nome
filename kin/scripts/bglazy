@@ -72,6 +72,7 @@ for name in ('split', 'single', 'sections'):
     print('case generated-ledger-%s' % name)
     print('expander x-ledger shadow %s' % shadow)
     print('want x-ledger lazy')
+    print('held x-ledger')
     print(doc.strip())
     print()
 PY
@@ -111,7 +112,7 @@ for path in sys.argv[1:3]:
     name, exp = None, []
     for raw in open(path, encoding='utf-8'):
         t = raw.strip()
-        if not t or t.startswith('#') or t.startswith('want '):
+        if not t or t.startswith('#') or t.startswith('want ') or t.startswith('held '):
             continue
         if t.startswith('case '):
             name, exp = t[5:].strip(), []

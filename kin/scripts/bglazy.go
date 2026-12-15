@@ -23,6 +23,7 @@ type kase struct {
 	name  string
 	parts []part
 	want  []string
+	held  []string
 	doc   string
 }
 
@@ -55,6 +56,8 @@ func read(path string) []kase {
 			cur.parts = append(cur.parts, p)
 		case strings.HasPrefix(t, "want "):
 			cur.want = append(cur.want, strings.TrimSpace(t[5:]))
+		case strings.HasPrefix(t, "held "):
+			cur.held = append(cur.held, strings.TrimSpace(t[5:]))
 		default:
 			cur.doc = t
 			out = append(out, cur)
@@ -129,7 +132,7 @@ func main() {
 		cases = append(cases, read(path)...)
 	}
 	m := nome.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}
-	pass, total := 0, 0
+	pass, total, heldTotal := 0, 0, 0
 	for _, k := range cases {
 		if filter != "" && !strings.Contains(k.name, filter) {
 			continue
@@ -143,11 +146,19 @@ func main() {
 			fail(err.Error())
 			continue
 		}
+		// D1678: and the box mark checked on every box tree it builds
+		// (kin/scripts/bglazy_order.go, `checkBoxMarks`).
+		nome.BoxMarkCheck = true
+		nome.BoxMarkHeld, nome.BoxMarkSizes, nome.BoxMarkFail = nil, nil, nil
 		lazy, err := eng.Render(k.doc, m)
+		nome.BoxMarkCheck = false
 		if err != nil {
 			fail("lazy render: " + err.Error())
 			continue
 		}
+		held, sizes, markFail := nome.BoxMarkHeld, nome.BoxMarkSizes, nome.BoxMarkFail
+		cascadeSizes := nome.BoxMarkCascade
+		heldTotal += len(held)
 		// THE STAGED PATH, the eager form: expand, resolve, the rule asked,
 		// project, emit -- on a second engine, so nothing is shared.
 		eng2, _ := nome.New(config(k))
@@ -181,16 +192,31 @@ func main() {
 			fail("the eligibility report differs")
 			ok = false
 		}
+		// D1678: the hosts the box tree held, in mark order, and the mark.
+		if h := held; strings.Join(h, " ") != strings.Join(k.held, " ") {
+			fail(fmt.Sprintf("held %q, want %q", h, k.held))
+			ok = false
+		}
+		for _, f := range markFail {
+			fail("box mark: " + f)
+			ok = false
+		}
 		if !ok || verbose == "-v" {
 			fmt.Printf("    want %q\n    got  %q\n", k.want, got)
 		}
 		if ok {
 			pass++
 			fmt.Printf("  ok   %s: %s\n", k.name, strings.Join(got, "; "))
+			for _, sz := range sizes {
+				fmt.Printf("         held %s\n", sz)
+			}
+			for _, sz := range cascadeSizes {
+				fmt.Printf("         cascade %s\n", sz)
+			}
 		}
 	}
-	fmt.Printf("  bglazy: %d of %d\n", pass, total)
-	bad := pass != total || total == 0
+	fmt.Printf("  bglazy: %d of %d (%d hosts held as placeholders, box mark checked)\n", pass, total, heldTotal)
+	bad := pass != total || total == 0 || (filter == "" && heldTotal == 0)
 	if !boxOrder(cases, filter, m) {
 		bad = true
 	}

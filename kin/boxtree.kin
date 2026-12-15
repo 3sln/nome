@@ -123,6 +123,7 @@
 (declarefn raw-inner)
 (declarefn unusual-of-node)
 (declarefn ruby-fix)
+(declarefn bt-build-outer)
 
 ;; ------------------------------------------------------------- the boxes
 ;;
@@ -334,6 +335,78 @@
           (set k (+ k 1)))))
   (return -1))
 
+;; ---------------------------------------------- placeholders (BG2b-3)
+;;
+;; D1678: A LAZY HOST'S BOXES ABOVE A BOX MARK. `bt-build-held` builds the box
+;; tree with every host `hold` flags as a PLACEHOLDER -- its own box, in its
+;; place, with no children -- and then, host by host, builds each one's
+;; children (`gather`, exactly as the walk would have) at the end of the box
+;; and child arenas: everything the host's tree makes numbered after every box
+;; that outlives it, so that freeing it (BG2b-4) is truncating both arenas to
+;; the host's mark. Box numbers carry no order (D1667); the RANKS put the
+;; host's boxes back where the walk would have made them, right after the
+;; boxes made before its children would have been: the rank space is the walk's
+;; allocation order, and a host's descendants were one contiguous run of it.
+;;
+;; `hold` is a cell per node (1 = hold this host), and the walk appends a note
+;; per placeholder after them: the host, its box and how many boxes were made
+;; before its children would have been (its INSERTION point), setting the
+;; host's cell to 2.
+
+(defn ^:pub ^I32 bt-mark-stride [] (return 7))
+
+(defn ^I32 bt-held [^Cells hold ^Cells nodes ^I32 n]
+  (if (< n 0) (return 0))
+  (if (>= n (node-count nodes)) (return 0))
+  (if (>= n (cells-len hold)) (return 0))
+  (if (== (cells-at hold n) 1) (return 1))
+  (return 0))
+
+(defn ^I32 bt-hold-note [^:mut ^Cells hold ^Cells nodes ^I32 n ^I32 b ^I32 ins]
+  (cells-set hold n 2)
+  (cells-push hold n)
+  (cells-push hold b)
+  (cells-push hold ins)
+  (return 0))
+
+(defn ^I32 bt-rank-held [^:mut ^Cells boxes ^Cells marks ^I32 nouter]
+  (comment "Every box's rank in the walk's order: an outer box after every")
+  (comment "host whose insertion point it is at or past moves up by that")
+  (comment "host's boxes, and a host's box goes at its insertion point plus")
+  (comment "the boxes of the hosts inserted before it. Insertion points rise")
+  (comment "with the notes, which are in walk order.")
+  (let [^I32 n (bx-count boxes)
+        ^I32 hosts (quot (cells-len marks) (bt-mark-stride))
+        ^:mut ^I32 b 0
+        ^:mut ^I32 k 0
+        ^:mut ^I32 shift 0]
+    (while (< b nouter)
+      (do (while (and (< k hosts)
+                      (<= (cells-at marks (+ (* k (bt-mark-stride)) 2)) b))
+            (do (set shift (+ shift (cells-at marks (+ (* k (bt-mark-stride)) 4))))
+                (set k (+ k 1))))
+          (let [^I32 r (+ b shift)]
+            (cells-set boxes (+ (* b (box-stride)) (bf-rank)) (- r b))
+            (cells-set boxes (+ (* r (box-stride)) (bf-order)) (- b r)))
+          (set b (+ b 1))))
+    (set k 0)
+    (set shift 0)
+    (while (< k hosts)
+      (let [^I32 at (* k (bt-mark-stride))
+            ^I32 ins (cells-at marks (+ at 2))
+            ^I32 base (cells-at marks (+ at 3))
+            ^I32 count (cells-at marks (+ at 4))
+            ^:mut ^I32 y 0]
+        (while (< y count)
+          (let [^I32 bb (+ base y)
+                ^I32 r2 (+ (+ ins shift) y)]
+            (cells-set boxes (+ (* bb (box-stride)) (bf-rank)) (- r2 bb))
+            (cells-set boxes (+ (* r2 (box-stride)) (bf-order)) (- bb r2))
+            (set y (+ y 1))))
+        (set shift (+ shift count))
+        (set k (+ k 1))))
+    (return n)))
+
 ;; ------------------------------------------------------------- the walk
 
 (defn ^:pub ^I32 bt-build [^:mut ^Cells boxes ^:mut ^Cells kids
@@ -341,7 +414,18 @@
                            ^:mut ^Cells fstack ^Cells nodes ^Cells slotof
                            ^Cells text ^Cells disp ^Cells pgen ^I32 root]
   (comment "The box tree for a document. Answers the root box, or -1 when")
-  (comment "the root generates none.")
+  (comment "the root generates none: every box built, no host held.")
+  (let [^Cells hold (new-cells)]
+    (return (bt-build-outer boxes kids scratch fkids fstack nodes slotof text
+                            disp pgen root hold))))
+
+(defn ^I32 bt-build-outer [^:mut ^Cells boxes ^:mut ^Cells kids
+                           ^:mut ^Cells scratch ^:mut ^Cells fkids
+                           ^:mut ^Cells fstack ^Cells nodes ^Cells slotof
+                           ^Cells text ^Cells disp ^Cells pgen ^I32 root
+                           ^:mut ^Cells hold]
+  (comment "The box tree with every host `hold` flags left a placeholder")
+  (comment "(`bt-held`), each noted after the flags (`bt-hold-note`).")
   (comment "")
   (comment "`disp` IS `dp-size` CELLS PER NODE -- FOUR -- indexed by node,")
   (comment "holding what `nome.display` answered for it: the outer type, the")
@@ -387,11 +471,11 @@
             ^I32 grid (bx-add boxes root (ot-block) (it-table)
                               (marks-node disp pgen root))]
         (table-kids boxes kids scratch fkids fstack nodes slotof text disp
-                    pgen root grid wrap)
+                    pgen root grid wrap hold)
         (return wrap)))
     (let [^I32 b (bx-add boxes root (ot-block) inner (marks-node disp pgen root))]
       (gather boxes kids scratch fkids fstack nodes slotof text disp pgen
-              root b)
+              root b hold)
       (return b))))
 
 (defn ^I32 root-inner [^Cells disp ^I32 root]
@@ -1623,7 +1707,7 @@
                          ^:mut ^Cells scratch ^:mut ^Cells fkids
                          ^:mut ^Cells fstack ^Cells pgen
                          ^Cells nodes ^Cells slotof ^Cells text ^Cells disp
-                         ^I32 node ^I32 which]
+                         ^I32 node ^I32 which ^:mut ^Cells hold]
   (comment "The box one pseudo-element of `node` generates, pushed onto the")
   (comment "child list. Answers 1 when there was one.")
   (comment "")
@@ -1648,7 +1732,7 @@
         (if (>= pseudo 0)
           (let [^I32 pb (bx-add boxes pseudo outer (it-flow) 0)]
             (cells-push scratch pb)
-            (gather boxes kids scratch fkids fstack nodes slotof text disp pgen pseudo pb)))
+            (gather boxes kids scratch fkids fstack nodes slotof text disp pgen pseudo pb hold)))
         (return 1)))
     (let [^I32 inner (pg-cell pgen node which 1)
           ^I32 wrapper (pg-wrapper pgen node which)
@@ -1688,7 +1772,7 @@
       (if (== (pg-keeps-here pgen node which) 1)
         (let [^I32 mark (cells-len scratch)]
           (kids-of boxes kids scratch fkids fstack nodes slotof text disp pgen
-                   node)
+                   node hold)
           (let [^I32 n (table-fix boxes kids scratch text nodes mark
                                   (- (cells-len scratch) mark)
                                   inner (ot-block))]
@@ -1726,7 +1810,7 @@
 (defn ^I32 gather [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
                    ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes
                    ^Cells slotof ^Cells text ^Cells disp ^Cells pgen
-                   ^I32 node ^I32 box]
+                   ^I32 node ^I32 box ^:mut ^Cells hold]
   (comment "One box's children, built and attached.")
   (comment "")
   (comment "TWO PASSES OVER THE CHILDREN, and the first is why: a run of")
@@ -1741,9 +1825,9 @@
   (comment "serves a whole tree without an allocation per level.")
   (let [^I32 mark (cells-len scratch)]
     (pseudo-child boxes kids scratch fkids fstack pgen nodes slotof text
-                  disp node (pg-footnote-marker))
+                  disp node (pg-footnote-marker) hold)
     (pseudo-child boxes kids scratch fkids fstack pgen nodes slotof text
-                  disp node (pg-before))
+                  disp node (pg-before) hold)
     (comment "AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its")
     (comment "descendants by default, nothing when `content` is `none`, and one")
     (comment "text box when the content was replaced by text. The three go in")
@@ -1753,7 +1837,7 @@
     (let [^I32 mine (pg-cell pgen node (pg-self) 0)]
       (if (== mine (pg-keeps))
         (kids-of boxes kids scratch fkids fstack nodes slotof text disp pgen
-                 node))
+                 node hold))
       (comment "AND THE ELEMENT'S OWN CONTENT IS A LIST TOO, whose boxes go")
       (comment "straight into the child list: they are the element's children,")
       (comment "so the anonymous-block pass groups them with its siblings and")
@@ -1762,7 +1846,7 @@
         (content-run boxes scratch nodes disp
                      (pg-text-node pgen node (pg-self)))))
     (pseudo-child boxes kids scratch fkids fstack pgen nodes slotof text
-                  disp node (pg-after))
+                  disp node (pg-after) hold)
     ;; THE TABLE FIXUP FIRST, because it decides what the children ARE and
     ;; the anonymous-block pass decides how to group them. A `<div>` holding
     ;; three `table-cell`s has one child after fixup -- an anonymous table --
@@ -2283,7 +2367,7 @@
                        ^:mut ^Cells scratch ^:mut ^Cells fkids
                        ^:mut ^Cells fstack ^Cells nodes ^Cells slotof
                        ^Cells text ^Cells disp ^Cells pgen ^I32 node ^I32 grid
-                       ^I32 wrap]
+                       ^I32 wrap ^:mut ^Cells hold]
   (comment "A table-root's children, split between the GRID and its WRAPPER.")
   (comment "")
   (comment "CSS 2.2 17.4: the wrapper box \"contains the table box itself and")
@@ -2301,7 +2385,7 @@
   (comment "caption written after the rows drew below under the initial `top`.")
   (let [^I32 mark (cells-len scratch)]
     (kids-of boxes kids scratch fkids fstack nodes slotof text disp pgen
-             node)
+             node hold)
     (let [^I32 n (table-fix boxes kids scratch text nodes mark
                             (- (cells-len scratch) mark)
                             (it-table) (ot-block))
@@ -2361,7 +2445,7 @@
 (defn ^I32 foreign-walk [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
                          ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes
                          ^Cells slotof ^Cells text ^Cells disp ^Cells pgen
-                         ^I32 node ^I32 depth]
+                         ^I32 node ^I32 depth ^:mut ^Cells hold]
   (if (> depth 128) (return 0))
   (let [^:mut ^I32 c (node-at nodes node (nf-first))]
     (while (>= c 0)
@@ -2370,17 +2454,17 @@
               (if (!= (outer-of disp c) (ot-none))
                 (let [^I32 b (bx-add boxes c (ot-block) (it-flow-root) (marks-node disp pgen c))]
                   (cells-push scratch b)
-                  (gather boxes kids scratch fkids fstack nodes slotof text disp pgen c b)))
-              (foreign-walk boxes kids scratch fkids fstack nodes slotof text disp pgen c (+ depth 1))))
+                  (gather boxes kids scratch fkids fstack nodes slotof text disp pgen c b hold)))
+              (foreign-walk boxes kids scratch fkids fstack nodes slotof text disp pgen c (+ depth 1) hold)))
           (set c (node-at nodes c (nf-next))))))
   (return 0))
 
 (defn ^I32 foreign-kids [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
                          ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes
                          ^Cells slotof ^Cells text ^Cells disp ^Cells pgen
-                         ^I32 host ^I32 box]
+                         ^I32 host ^I32 box ^:mut ^Cells hold]
   (let [^I32 mark (cells-len scratch)]
-    (foreign-walk boxes kids scratch fkids fstack nodes slotof text disp pgen host 0)
+    (foreign-walk boxes kids scratch fkids fstack nodes slotof text disp pgen host 0 hold)
     (attach-run boxes kids scratch mark (- (cells-len scratch) mark) box -1)
     (cells-drop scratch mark))
   (return 0))
@@ -2388,7 +2472,7 @@
 (defn ^I32 kids-of [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
                     ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes
                     ^Cells slotof ^Cells text ^Cells disp ^Cells pgen
-                    ^I32 node]
+                    ^I32 node ^:mut ^Cells hold]
   (comment "Every box one node contributes, pushed onto `scratch`.")
   (comment "")
   (comment "`display: contents` IS WHY THIS RECURSES rather than looping:")
@@ -2412,7 +2496,7 @@
                     (if (== outer (ot-contents))
                       ;; NO BOX, AND ITS CHILDREN TAKE ITS PLACE.
                       (kids-of boxes kids scratch fkids fstack nodes
-                               slotof text disp pgen c)
+                               slotof text disp pgen c hold)
                       ;; AND `content-visibility: hidden` IS THE SAME SHAPE
                       ;; FOR A THIRD REASON: css-contain-2 §4, `the element
                       ;; skips its contents` -- a box, and nothing inside it
@@ -2436,7 +2520,7 @@
                           ;; out in the SVG's user space (SVG 2 23.2).
                           (if (== (unusual-of-node disp c) (un-foreign-host))
                             (foreign-kids boxes kids scratch fkids fstack nodes
-                                          slotof text disp pgen c rb))
+                                          slotof text disp pgen c rb hold))
                           (cells-push scratch rb))
                         (if (== (splits-around disp c) 1)
                         ;; AN INLINE BOX MAY BECOME SEVERAL. Its first
@@ -2454,13 +2538,13 @@
                           (comment "not to a fragment, and the first fragment")
                           (comment "is where the child list starts.")
                           (pseudo-child boxes kids scratch fkids fstack pgen nodes slotof
-                                        text disp c (pg-footnote-marker))
+                                        text disp c (pg-footnote-marker) hold)
                           (pseudo-child boxes kids scratch fkids fstack pgen nodes slotof
-                                        text disp c (pg-before))
+                                        text disp c (pg-before) hold)
                           (kids-of boxes kids scratch fkids fstack nodes
-                                   slotof text disp pgen c)
+                                   slotof text disp pgen c hold)
                           (pseudo-child boxes kids scratch fkids fstack pgen nodes slotof
-                                        text disp c (pg-after))
+                                        text disp c (pg-after) hold)
                           ;; THE FIXUP RUNS HERE TOO, and with `inline` as
                           ;; the outer to give a generated table: Tables 3
                           ;; 2.2.1 says a misparented proper table child
@@ -2515,17 +2599,62 @@
                                                (marks-node disp pgen c))]
                             (cells-push scratch wrap)
                             (table-kids boxes kids scratch fkids fstack nodes
-                                        slotof text disp pgen c b wrap))
+                                        slotof text disp pgen c b wrap hold))
                           (let [^I32 b (bx-add boxes c outer (inner-of disp c)
                                                (marks-node disp pgen c))]
                             (pseudo-child boxes kids scratch fkids fstack pgen
-                                          nodes slotof text disp c (pg-footnote-call))
+                                          nodes slotof text disp c (pg-footnote-call) hold)
                             (cells-push scratch b)
-                            (gather boxes kids scratch fkids fstack nodes
-                                    slotof text disp pgen c b)))))))))))
+                            ;; BG2b-3 (D1678): A HELD HOST IS A PLACEHOLDER --
+                            ;; its box, no children yet; `bt-build-held`
+                            ;; builds them above the box mark.
+                            (if (== (bt-held hold nodes c) 1)
+                              (bt-hold-note hold nodes c b (bx-count boxes))
+                              (gather boxes kids scratch fkids fstack nodes
+                                      slotof text disp pgen c b hold))))))))))))
           (set i (+ i 1))))
     (cells-drop fkids fmark)
     (return 0)))
+
+(defn ^:pub ^I32 bt-build-held [^:mut ^Cells boxes ^:mut ^Cells kids
+                                ^:mut ^Cells scratch ^:mut ^Cells fkids
+                                ^:mut ^Cells fstack ^Cells nodes ^Cells slotof
+                                ^Cells text ^Cells disp ^Cells pgen ^I32 root
+                                ^:mut ^Cells hold ^:mut ^Cells marks]
+  (comment "BG2b-3 (D1678): the box tree with every host `hold` flags built")
+  (comment "as a placeholder, then the host loop: each host's children built")
+  (comment "above the box mark, in walk order, and the ranks set so every box")
+  (comment "has the rank `bt-build` would have given it. `marks` gets")
+  (comment "`bt-mark-stride` cells a host: the host, its box, its insertion")
+  (comment "point, its box mark, how many boxes it made, where its child runs")
+  (comment "start in `kids` and how many cells they take. Answers the root.")
+  (cells-drop marks 0)
+  (let [^I32 nn (node-count nodes)
+        ^I32 root-box (bt-build-outer boxes kids scratch fkids fstack nodes
+                                      slotof text disp pgen root hold)
+        ^I32 nouter (bx-count boxes)
+        ^:mut ^I32 at nn]
+    (if (< (cells-len hold) nn)
+      (return root-box))
+    (while (< at (cells-len hold))
+      (let [^I32 el (cells-at hold at)
+            ^I32 b (cells-at hold (+ at 1))
+            ^I32 ins (cells-at hold (+ at 2))
+            ^I32 base (bx-count boxes)
+            ^I32 kbase (cells-len kids)]
+        (gather boxes kids scratch fkids fstack nodes slotof text disp pgen el
+                b hold)
+        (cells-push marks el)
+        (cells-push marks b)
+        (cells-push marks ins)
+        (cells-push marks base)
+        (cells-push marks (- (bx-count boxes) base))
+        (cells-push marks kbase)
+        (cells-push marks (- (cells-len kids) kbase))
+        (set at (+ at 3))))
+    (if (> (cells-len marks) 0)
+      (bt-rank-held boxes marks nouter))
+    (return root-box)))
 
 ;; ------------------------------------------------------------- the probe
 

@@ -38,12 +38,7 @@ final class Cascadeloop {
     public static int cwClassKey(Port.Cells cel, int k) {
         return Port.cellsAt(cel, Port.cellsAt(cel, 4) + k);
     }
-    public static int cwWalk(Port.Cells cel, Port.Cells nodes, int root) {
-        // Every element, shadow trees included, in DOCUMENT ORDER: a node,
-        // then its shadow root's children, then its own -- the order every
-        // host's `Elements` walked, and the order a cascade walks. An
-        // explicit stack, a node's children pushed in reverse so the first
-        // is popped first. Answers how many.
+    public static int cwWalkFrom(Port.Cells cel, Port.Cells nodes, int root, int mark, Port.Cells later) {
         Port.Cells stack = Port.newCells();
         Port.Cells kids = Port.newCells();
         int n = 0;
@@ -58,17 +53,21 @@ final class Cascadeloop {
                 n += 1;
             }
             Port.cellsDrop(kids, 0);
-            if (sh >= 0) {
-                int c = Dom.firstChild(nodes, sh);
-                while (c >= 0) {
-                    Port.cellsPush(kids, c);
-                    c = Dom.nodeAt(nodes, c, Dom.nfNext());
+            if ((sh >= 0) && (sh >= mark)) {
+                Port.cellsPush(later, node);
+            } else {
+                if (sh >= 0) {
+                    int c = Dom.firstChild(nodes, sh);
+                    while (c >= 0) {
+                        Port.cellsPush(kids, c);
+                        c = Dom.nodeAt(nodes, c, Dom.nfNext());
+                    }
                 }
-            }
-            int c2 = Dom.firstChild(nodes, node);
-            while (c2 >= 0) {
-                Port.cellsPush(kids, c2);
-                c2 = Dom.nodeAt(nodes, c2, Dom.nfNext());
+                int c2 = Dom.firstChild(nodes, node);
+                while (c2 >= 0) {
+                    Port.cellsPush(kids, c2);
+                    c2 = Dom.nodeAt(nodes, c2, Dom.nfNext());
+                }
             }
             int k = Port.cellsLen(kids) - 1;
             while (k >= 0) {
@@ -78,7 +77,38 @@ final class Cascadeloop {
         }
         return n;
     }
-    public static int cwBegin(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Cells cwm, Port.Cells cor, Port.Bytes cdt, Port.Cells cpg, Port.Cells kp, Port.Cells kn, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root) {
+    public static int cwWalk(Port.Cells cel, Port.Cells nodes, int root, int mark) {
+        // Every element, shadow trees included: a node, then its shadow
+        // root's children, then its own -- DOCUMENT ORDER, the order every
+        // host's `Elements` walked -- except that a host whose shadow root
+        // is at or above `mark` has its flat descendants listed after every
+        // other element (above). An explicit stack, a node's children pushed
+        // in reverse so the first is popped first. Answers how many.
+        Port.Cells later = Port.newCells();
+        Port.Cells none = Port.newCells();
+        int all = Dom.nodeCount(nodes);
+        int n = cwWalkFrom(cel, nodes, root, mark, later);
+        int i = 0;
+        while (i < Port.cellsLen(later)) {
+            int host = Port.cellsAt(later, i);
+            int sh = Dom.nodeAt(nodes, host, Dom.nfShadow());
+            // Its shadow tree, then its light children, each walked whole
+            // (a host inside is listed with it), so its block is contiguous.
+            int c = Dom.firstChild(nodes, sh);
+            while (c >= 0) {
+                n += cwWalkFrom(cel, nodes, c, all, none);
+                c = Dom.nodeAt(nodes, c, Dom.nfNext());
+            }
+            int c2 = Dom.firstChild(nodes, host);
+            while (c2 >= 0) {
+                n += cwWalkFrom(cel, nodes, c2, all, none);
+                c2 = Dom.nodeAt(nodes, c2, Dom.nfNext());
+            }
+            i += 1;
+        }
+        return n;
+    }
+    public static int cwBeginAt(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Cells cwm, Port.Cells cor, Port.Bytes cdt, Port.Cells cpg, Port.Cells kp, Port.Cells kn, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, int mark) {
         // A cascade starts: every arena emptied, the elements listed in
         // document order with each node's position and each element's
         // keys, the document element found (the first element child of the
@@ -119,7 +149,7 @@ final class Cascadeloop {
                 c = Dom.nodeAt(nodes, c, Dom.nfNext());
             }
         }
-        int n = cwWalk(cel, nodes, root);
+        int n = cwWalk(cel, nodes, root, mark);
         int count = Dom.nodeCount(nodes);
         int i = 0;
         Port.cellsSet(cel, 0, n);
@@ -204,6 +234,11 @@ final class Cascadeloop {
         }
         Port.cellsPush(cpp, 0);
         return n;
+    }
+    public static int cwBegin(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Cells cwm, Port.Cells cor, Port.Bytes cdt, Port.Cells cpg, Port.Cells kp, Port.Cells kn, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root) {
+        // `cw-begin-at` with no host's elements deferred: document order.
+        int all = Dom.nodeCount(nodes);
+        return cwBeginAt(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, cdt, cpg, kp, kn, nodes, attrs, text, root, all);
     }
     public static int cwPropSlot(int key) {
         // A property key's slot in `cpp`: rows at even slots, custom

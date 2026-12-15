@@ -4,6 +4,9 @@
 # host in the order they were expanded -- node numbers are left out), and ends with
 # the document on one line. Every case is also rendered twice, eagerly and by the
 # staged path the lazy strategy will take, and the two PDFs must be the same bytes.
+# BG2b-3 (D1678): `held <tag> ...` names the hosts the lazy render's box tree holds
+# as placeholders, in mark order (none when the line is absent) -- each eligible
+# host with a block box of its own, not inside another held host or a list item.
 #
 # THE SHAPES ARE BG3's (docs/research/bulk-generators-spike-2026-12.md 3.2): a
 # ledger whose shadow tree is the whole table -- the recommended generator shape --
@@ -14,6 +17,7 @@
 case ledger-in-block-flow
 expander x-ledger shadow <style>table{border-collapse:collapse;width:100%}td,th{border:1px solid #888;padding:2px 4px}</style><table><thead><tr><th>Account</th><th>Amount</th></tr></thead><tbody><tr><td>Account 1</td><td>37.00</td></tr><tr><td>Account 2</td><td>74.00</td></tr><tr><td>Account 3</td><td>111.00</td></tr><tr><td>Account 4</td><td>148.00</td></tr><tr><td>Account 5</td><td>185.00</td></tr><tr><td>Account 6</td><td>222.00</td></tr><tr><td>Account 7</td><td>259.00</td></tr><tr><td>Account 8</td><td>296.00</td></tr><tr><td>Account 9</td><td>333.00</td></tr><tr><td>Account 10</td><td>370.00</td></tr><tr><td>Account 11</td><td>407.00</td></tr><tr><td>Account 12</td><td>444.00</td></tr><tr><td>Account 13</td><td>481.00</td></tr><tr><td>Account 14</td><td>518.00</td></tr><tr><td>Account 15</td><td>555.00</td></tr><tr><td>Account 16</td><td>592.00</td></tr><tr><td>Account 17</td><td>629.00</td></tr><tr><td>Account 18</td><td>666.00</td></tr><tr><td>Account 19</td><td>703.00</td></tr><tr><td>Account 20</td><td>740.00</td></tr><tr><td>Account 21</td><td>777.00</td></tr><tr><td>Account 22</td><td>814.00</td></tr><tr><td>Account 23</td><td>851.00</td></tr><tr><td>Account 24</td><td>888.00</td></tr><tr><td>Account 25</td><td>925.00</td></tr><tr><td>Account 26</td><td>962.00</td></tr><tr><td>Account 27</td><td>999.00</td></tr><tr><td>Account 28</td><td>36.00</td></tr><tr><td>Account 29</td><td>73.00</td></tr><tr><td>Account 30</td><td>110.00</td></tr><tr><td>Account 31</td><td>147.00</td></tr><tr><td>Account 32</td><td>184.00</td></tr><tr><td>Account 33</td><td>221.00</td></tr><tr><td>Account 34</td><td>258.00</td></tr><tr><td>Account 35</td><td>295.00</td></tr><tr><td>Account 36</td><td>332.00</td></tr><tr><td>Account 37</td><td>369.00</td></tr><tr><td>Account 38</td><td>406.00</td></tr><tr><td>Account 39</td><td>443.00</td></tr><tr><td>Account 40</td><td>480.00</td></tr><tr><td>Account 41</td><td>517.00</td></tr><tr><td>Account 42</td><td>554.00</td></tr><tr><td>Account 43</td><td>591.00</td></tr><tr><td>Account 44</td><td>628.00</td></tr><tr><td>Account 45</td><td>665.00</td></tr><tr><td>Account 46</td><td>702.00</td></tr><tr><td>Account 47</td><td>739.00</td></tr><tr><td>Account 48</td><td>776.00</td></tr><tr><td>Account 49</td><td>813.00</td></tr><tr><td>Account 50</td><td>850.00</td></tr><tr><td>Account 51</td><td>887.00</td></tr><tr><td>Account 52</td><td>924.00</td></tr><tr><td>Account 53</td><td>961.00</td></tr><tr><td>Account 54</td><td>998.00</td></tr><tr><td>Account 55</td><td>35.00</td></tr><tr><td>Account 56</td><td>72.00</td></tr><tr><td>Account 57</td><td>109.00</td></tr><tr><td>Account 58</td><td>146.00</td></tr><tr><td>Account 59</td><td>183.00</td></tr><tr><td>Account 60</td><td>220.00</td></tr></tbody></table>
 want x-ledger lazy
+held x-ledger
 <style>x-ledger{display:block}</style><h1>Annual report</h1><p>The ledger follows.</p><x-ledger></x-ledger><p>End.</p>
 
 # Unstyled, a custom element is inline: its box is not block-level.
@@ -62,6 +66,7 @@ expander x-frame shadow <div style="display:grid;grid-template-columns:1fr 1fr">
 expander x-ledger shadow <style>table{border-collapse:collapse;width:100%}td,th{border:1px solid #888;padding:2px 4px}</style><table><thead><tr><th>Account</th><th>Amount</th></tr></thead><tbody><tr><td>Account 1</td><td>37.00</td></tr><tr><td>Account 2</td><td>74.00</td></tr><tr><td>Account 3</td><td>111.00</td></tr><tr><td>Account 4</td><td>148.00</td></tr><tr><td>Account 5</td><td>185.00</td></tr><tr><td>Account 6</td><td>222.00</td></tr><tr><td>Account 7</td><td>259.00</td></tr><tr><td>Account 8</td><td>296.00</td></tr><tr><td>Account 9</td><td>333.00</td></tr><tr><td>Account 10</td><td>370.00</td></tr><tr><td>Account 11</td><td>407.00</td></tr><tr><td>Account 12</td><td>444.00</td></tr><tr><td>Account 13</td><td>481.00</td></tr><tr><td>Account 14</td><td>518.00</td></tr><tr><td>Account 15</td><td>555.00</td></tr><tr><td>Account 16</td><td>592.00</td></tr><tr><td>Account 17</td><td>629.00</td></tr><tr><td>Account 18</td><td>666.00</td></tr><tr><td>Account 19</td><td>703.00</td></tr><tr><td>Account 20</td><td>740.00</td></tr><tr><td>Account 21</td><td>777.00</td></tr><tr><td>Account 22</td><td>814.00</td></tr><tr><td>Account 23</td><td>851.00</td></tr><tr><td>Account 24</td><td>888.00</td></tr><tr><td>Account 25</td><td>925.00</td></tr><tr><td>Account 26</td><td>962.00</td></tr><tr><td>Account 27</td><td>999.00</td></tr><tr><td>Account 28</td><td>36.00</td></tr><tr><td>Account 29</td><td>73.00</td></tr><tr><td>Account 30</td><td>110.00</td></tr><tr><td>Account 31</td><td>147.00</td></tr><tr><td>Account 32</td><td>184.00</td></tr><tr><td>Account 33</td><td>221.00</td></tr><tr><td>Account 34</td><td>258.00</td></tr><tr><td>Account 35</td><td>295.00</td></tr><tr><td>Account 36</td><td>332.00</td></tr><tr><td>Account 37</td><td>369.00</td></tr><tr><td>Account 38</td><td>406.00</td></tr><tr><td>Account 39</td><td>443.00</td></tr><tr><td>Account 40</td><td>480.00</td></tr><tr><td>Account 41</td><td>517.00</td></tr><tr><td>Account 42</td><td>554.00</td></tr><tr><td>Account 43</td><td>591.00</td></tr><tr><td>Account 44</td><td>628.00</td></tr><tr><td>Account 45</td><td>665.00</td></tr><tr><td>Account 46</td><td>702.00</td></tr><tr><td>Account 47</td><td>739.00</td></tr><tr><td>Account 48</td><td>776.00</td></tr><tr><td>Account 49</td><td>813.00</td></tr><tr><td>Account 50</td><td>850.00</td></tr><tr><td>Account 51</td><td>887.00</td></tr><tr><td>Account 52</td><td>924.00</td></tr><tr><td>Account 53</td><td>961.00</td></tr><tr><td>Account 54</td><td>998.00</td></tr><tr><td>Account 55</td><td>35.00</td></tr><tr><td>Account 56</td><td>72.00</td></tr><tr><td>Account 57</td><td>109.00</td></tr><tr><td>Account 58</td><td>146.00</td></tr><tr><td>Account 59</td><td>183.00</td></tr><tr><td>Account 60</td><td>220.00</td></tr></tbody></table>
 want x-frame lazy
 want x-ledger eager parent-not-in-order
+held x-frame
 <style>x-frame,x-ledger{display:block}</style><x-frame><x-ledger></x-ledger></x-frame>
 
 # Slotted into a block: still in block flow, through the slot (`display: contents`).
@@ -70,6 +75,7 @@ expander x-frame shadow <section><h2>Ledger</h2><slot></slot></section>
 expander x-ledger shadow <style>table{border-collapse:collapse;width:100%}td,th{border:1px solid #888;padding:2px 4px}</style><table><thead><tr><th>Account</th><th>Amount</th></tr></thead><tbody><tr><td>Account 1</td><td>37.00</td></tr><tr><td>Account 2</td><td>74.00</td></tr><tr><td>Account 3</td><td>111.00</td></tr><tr><td>Account 4</td><td>148.00</td></tr><tr><td>Account 5</td><td>185.00</td></tr><tr><td>Account 6</td><td>222.00</td></tr><tr><td>Account 7</td><td>259.00</td></tr><tr><td>Account 8</td><td>296.00</td></tr><tr><td>Account 9</td><td>333.00</td></tr><tr><td>Account 10</td><td>370.00</td></tr><tr><td>Account 11</td><td>407.00</td></tr><tr><td>Account 12</td><td>444.00</td></tr><tr><td>Account 13</td><td>481.00</td></tr><tr><td>Account 14</td><td>518.00</td></tr><tr><td>Account 15</td><td>555.00</td></tr><tr><td>Account 16</td><td>592.00</td></tr><tr><td>Account 17</td><td>629.00</td></tr><tr><td>Account 18</td><td>666.00</td></tr><tr><td>Account 19</td><td>703.00</td></tr><tr><td>Account 20</td><td>740.00</td></tr><tr><td>Account 21</td><td>777.00</td></tr><tr><td>Account 22</td><td>814.00</td></tr><tr><td>Account 23</td><td>851.00</td></tr><tr><td>Account 24</td><td>888.00</td></tr><tr><td>Account 25</td><td>925.00</td></tr><tr><td>Account 26</td><td>962.00</td></tr><tr><td>Account 27</td><td>999.00</td></tr><tr><td>Account 28</td><td>36.00</td></tr><tr><td>Account 29</td><td>73.00</td></tr><tr><td>Account 30</td><td>110.00</td></tr><tr><td>Account 31</td><td>147.00</td></tr><tr><td>Account 32</td><td>184.00</td></tr><tr><td>Account 33</td><td>221.00</td></tr><tr><td>Account 34</td><td>258.00</td></tr><tr><td>Account 35</td><td>295.00</td></tr><tr><td>Account 36</td><td>332.00</td></tr><tr><td>Account 37</td><td>369.00</td></tr><tr><td>Account 38</td><td>406.00</td></tr><tr><td>Account 39</td><td>443.00</td></tr><tr><td>Account 40</td><td>480.00</td></tr><tr><td>Account 41</td><td>517.00</td></tr><tr><td>Account 42</td><td>554.00</td></tr><tr><td>Account 43</td><td>591.00</td></tr><tr><td>Account 44</td><td>628.00</td></tr><tr><td>Account 45</td><td>665.00</td></tr><tr><td>Account 46</td><td>702.00</td></tr><tr><td>Account 47</td><td>739.00</td></tr><tr><td>Account 48</td><td>776.00</td></tr><tr><td>Account 49</td><td>813.00</td></tr><tr><td>Account 50</td><td>850.00</td></tr><tr><td>Account 51</td><td>887.00</td></tr><tr><td>Account 52</td><td>924.00</td></tr><tr><td>Account 53</td><td>961.00</td></tr><tr><td>Account 54</td><td>998.00</td></tr><tr><td>Account 55</td><td>35.00</td></tr><tr><td>Account 56</td><td>72.00</td></tr><tr><td>Account 57</td><td>109.00</td></tr><tr><td>Account 58</td><td>146.00</td></tr><tr><td>Account 59</td><td>183.00</td></tr><tr><td>Account 60</td><td>220.00</td></tr></tbody></table>
 want x-frame lazy
 want x-ledger lazy
+held x-frame
 <style>x-frame,x-ledger{display:block}</style><x-frame><x-ledger></x-ledger></x-frame>
 
 # An expander that replaces the light children changes outer nodes.
@@ -106,6 +112,7 @@ want x-wrap lazy
 want x-ledger lazy
 want x-badge eager not-block-level
 want x-ledger eager intrinsic-ancestor
+held x-ledger
 <style>x-wrap{display:contents}x-ledger{display:block}</style><x-wrap><x-ledger></x-ledger></x-wrap><p>Status <x-badge></x-badge></p><div style="display:inline-block"><x-ledger></x-ledger></div>
 
 # BG2b (D1660): the lazy render numbers each candidate host's shadow tree above a
@@ -120,6 +127,7 @@ expander x-loose shadow <style>:host{display:block}</style><slot></slot>
 want x-loose eager replaces-children
 want x-ledger lazy
 want x-note lazy
+held x-ledger x-note
 <style>h2::before{content:"O" counter(sec) ". ";counter-increment:sec}</style><details open><summary>Sum</summary><p>Detail body</p></details><h2 id="out">Outer</h2><x-loose>loose</x-loose><x-ledger></x-ledger><x-note><b>light</b></x-note><details><summary>Two</summary>x</details><h2>After</h2><p><a href="#in">back</a></p><ul><li>a</li><li>b</li></ul>
 
 # A host inside another's shadow tree moves with it; the same tag outside moves
@@ -130,4 +138,39 @@ expander x-inner shadow <style>:host{display:block}</style><h2>Inner</h2><p>inne
 want x-outer lazy
 want x-inner lazy
 want x-inner lazy
+held x-outer x-inner
 <details open><summary>S</summary>d</details><x-outer><p>light one</p></x-outer><p>tail</p><x-inner></x-inner>
+
+# BG2b-3 (D1678): PLACEHOLDERS. Two held hosts among inline runs: the anonymous
+# blocks around the runs are made after the hosts' boxes would have been, so their
+# ranks come after the hosts' boxes, which are built last.
+case placeholders-among-inline-runs
+expander x-a shadow <style>:host{display:block;border:1px solid}</style><p>A one</p>a loose run<p>A two <b>bold</b></p>
+expander x-b shadow <style>:host{display:block}</style>only text <i>and italic</i> <span style="display:block">a block</span> tail
+want x-a lazy
+want x-b lazy
+want x-a lazy
+held x-a x-b x-a
+<div>text before <x-a></x-a> between <x-b></x-b> after <span>s</span></div><p>end</p><x-a></x-a>
+
+# A list-item host is held, its marker hung in its own first block; a host inside
+# a list item is not (its item's marker may hang in the host's first line).
+case placeholder-list-items
+expander x-item shadow <style>:host{display:list-item;margin-left:2em}</style><p>first block</p><p>second</p>
+expander x-led shadow <style>:host{display:block}</style><p>in an item</p>
+want x-item lazy
+want x-led lazy
+held x-item
+<x-item></x-item><ol><li><x-led></x-led></li><li>two</li></ol>
+
+# Generated content on the host and in its tree, a multi-column host whose own text
+# the column walk wraps, and a host with `display: none`.
+case placeholder-generated-and-columns
+expander x-g shadow <style>:host{display:block}:host::before{content:"Before " counter(n);counter-increment:n}:host::after{content:" after"}p::before{content:"> "}</style><p>body one</p><p>body two</p>
+expander x-cols shadow <style>:host{display:block;column-count:2;column-gap:1em}</style>column text that the walk wraps in an anonymous block <b>with a bold run</b> and more words to fill two columns of a short page
+expander x-gone shadow <p>never laid out</p>
+want x-g lazy
+want x-cols lazy
+want x-gone lazy
+held x-g x-cols
+<style>x-gone{display:none}</style><x-g></x-g><x-cols></x-cols><x-gone></x-gone><p>after</p>
