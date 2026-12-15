@@ -665,11 +665,15 @@ internal static class Paintfill {
         }
         return 0;
     }
-    public static int PfVectorRow(Port.Cells imgs, int el) {
+    public static int PfVectorSearch(Port.Cells imgs, int el, int counting) {
         // D1671: where element `el`'s first vector row starts, or -1: by
         // halving once `rp-natural-end` put the rows in element order, else
-        // by the walk.
+        // by the walk. D1700: with `counting` 1 the same search answers how
+        // many rows it read instead, so `bb engine` holds the halving to its
+        // work (log n a question) rather than to a timing a shared runner's
+        // caches can move.
         int size = Port.CellsLen(imgs);
+        int probes = 0;
         if (size < 2) {
             return -1;
         }
@@ -681,7 +685,11 @@ internal static class Paintfill {
             while (lo < hi) {
                 int mid = (lo + hi) / 2;
                 int got = Port.CellsAt(imgs, prefix + (mid * 5));
+                probes += 1;
                 if (got == el) {
+                    if (counting == 1) {
+                        return probes;
+                    }
                     return prefix + (mid * 5);
                 }
                 if (got < el) {
@@ -690,18 +698,31 @@ internal static class Paintfill {
                     hi = mid;
                 }
             }
+            if (counting == 1) {
+                return probes;
+            }
             return -1;
         }
         if (mark == -17654321) {
             int at = prefix;
             while (at < (size - 2)) {
+                probes += 1;
                 if (Port.CellsAt(imgs, at) == el) {
+                    if (counting == 1) {
+                        return probes;
+                    }
                     return at;
                 }
                 at += 5;
             }
         }
+        if (counting == 1) {
+            return probes;
+        }
         return -1;
+    }
+    public static int PfVectorRow(Port.Cells imgs, int el) {
+        return PfVectorSearch(imgs, el, 0);
     }
     public static int PfVector(Port.Cells imgs, int el) {
         if (PfVectorRow(imgs, el) >= 0) {

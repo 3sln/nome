@@ -690,11 +690,15 @@ pub fn pf_has_vector(imgs: &mut crate::port::Cells) -> i32 {
     }
     return 0;
 }
-pub fn pf_vector_row(imgs: &mut crate::port::Cells, el: i32) -> i32 {
+pub fn pf_vector_search(imgs: &mut crate::port::Cells, el: i32, counting: i32) -> i32 {
     // D1671: where element `el`'s first vector row starts, or -1: by
     // halving once `rp-natural-end` put the rows in element order, else
-    // by the walk.
+    // by the walk. D1700: with `counting` 1 the same search answers how
+    // many rows it read instead, so `bb engine` holds the halving to its
+    // work (log n a question) rather than to a timing a shared runner's
+    // caches can move.
     let size: i32 = crate::port::cells_len(imgs);
+    let mut probes: i32 = 0;
     if size < 2 {
         return -1;
     }
@@ -706,7 +710,11 @@ pub fn pf_vector_row(imgs: &mut crate::port::Cells, el: i32) -> i32 {
         while lo < hi {
             let mid: i32 = (lo + hi) / 2;
             let got: i32 = crate::port::cells_at(imgs, prefix + (mid * 5));
+            probes += 1;
             if got == el {
+                if counting == 1 {
+                    return probes;
+                }
                 return prefix + (mid * 5);
             }
             if got < el {
@@ -715,18 +723,31 @@ pub fn pf_vector_row(imgs: &mut crate::port::Cells, el: i32) -> i32 {
                 hi = mid;
             }
         }
+        if counting == 1 {
+            return probes;
+        }
         return -1;
     }
     if mark == -17654321 {
         let mut at: i32 = prefix;
         while at < (size - 2) {
+            probes += 1;
             if crate::port::cells_at(imgs, at) == el {
+                if counting == 1 {
+                    return probes;
+                }
                 return at;
             }
             at += 5;
         }
     }
+    if counting == 1 {
+        return probes;
+    }
     return -1;
+}
+pub fn pf_vector_row(imgs: &mut crate::port::Cells, el: i32) -> i32 {
+    return pf_vector_search(imgs, el, 0);
 }
 pub fn pf_vector(imgs: &mut crate::port::Cells, el: i32) -> i32 {
     if pf_vector_row(imgs, el) >= 0 {

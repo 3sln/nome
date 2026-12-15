@@ -701,24 +701,39 @@
   (let [^I32 size (cells-len imgs)]
     (if (< size 2) (return 0))
     (if (or (== (cells-at imgs (- size 1)) -17654321) (== (cells-at imgs (- size 1)) -17654320)) (return 1))) (return 0))
-(defn ^:pub ^I32 pf-vector-row [^Cells imgs ^I32 el]
+(defn ^:pub ^I32 pf-vector-search [^Cells imgs ^I32 el ^I32 counting]
   (comment "D1671: where element `el`'s first vector row starts, or -1: by")
   (comment "halving once `rp-natural-end` put the rows in element order, else")
-  (comment "by the walk.")
-  (let [^I32 size (cells-len imgs)]
+  (comment "by the walk. D1700: with `counting` 1 the same search answers how")
+  (comment "many rows it read instead, so `bb engine` holds the halving to its")
+  (comment "work (log n a question) rather than to a timing a shared runner's")
+  (comment "caches can move.")
+  (let [^I32 size (cells-len imgs) ^:mut ^I32 probes 0]
     (if (< size 2) (return -1))
     (let [^I32 mark (cells-at imgs (- size 1)) ^I32 prefix (cells-at imgs (- size 2))]
       (if (== mark -17654320)
         (let [^:mut ^I32 lo 0 ^:mut ^I32 hi (quot (- (- size 2) prefix) 5)]
           (while (< lo hi)
             (let [^I32 mid (quot (+ lo hi) 2) ^I32 got (cells-at imgs (+ prefix (* mid 5)))]
-              (if (== got el) (return (+ prefix (* mid 5))))
+              (set probes (+ probes 1))
+              (if (== got el)
+                (do (if (== counting 1) (return probes))
+                    (return (+ prefix (* mid 5)))))
               (if (< got el) (set lo (+ mid 1)) (set hi mid))))
+          (if (== counting 1) (return probes))
           (return -1)))
       (if (== mark -17654321)
         (let [^:mut ^I32 at prefix]
-          (while (< at (- size 2)) (do (if (== (cells-at imgs at) el) (return at)) (set at (+ at 5))))))))
+          (while (< at (- size 2))
+            (do (set probes (+ probes 1))
+                (if (== (cells-at imgs at) el)
+                  (do (if (== counting 1) (return probes))
+                      (return at)))
+                (set at (+ at 5)))))))
+    (if (== counting 1) (return probes)))
   (return -1))
+(defn ^:pub ^I32 pf-vector-row [^Cells imgs ^I32 el]
+  (return (pf-vector-search imgs el 0)))
 (defn ^:pub ^I32 pf-vector [^Cells imgs ^I32 el]
   (if (>= (pf-vector-row imgs el) 0) (return 1)) (return 0))
 (defn ^:pub ^I32 pf-natural [^Cells imgs ^I32 el ^I32 field]

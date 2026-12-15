@@ -727,12 +727,16 @@ func PfHasVector(imgs *port.Cells) int32 {
 	return 0
 }
 
-func PfVectorRow(imgs *port.Cells, el int32) int32 {
+func PfVectorSearch(imgs *port.Cells, el int32, counting int32) int32 {
 	imgsV := imgs.V
 	// D1671: where element `el`'s first vector row starts, or -1: by
 	// halving once `rp-natural-end` put the rows in element order, else
-	// by the walk.
+	// by the walk. D1700: with `counting` 1 the same search answers how
+	// many rows it read instead, so `bb engine` holds the halving to its
+	// work (log n a question) rather than to a timing a shared runner's
+	// caches can move.
 	var size int32 = int32(len(imgsV))
+	var probes int32 = 0
 	if size < 2 {
 		return -1
 	}
@@ -744,7 +748,11 @@ func PfVectorRow(imgs *port.Cells, el int32) int32 {
 		for lo < hi {
 			var mid int32 = (lo + hi) / 2
 			var got int32 = imgsV[prefix+(mid*5)]
+			probes += 1
 			if got == el {
+				if counting == 1 {
+					return probes
+				}
 				return prefix + (mid * 5)
 			}
 			if got < el {
@@ -753,18 +761,32 @@ func PfVectorRow(imgs *port.Cells, el int32) int32 {
 				hi = mid
 			}
 		}
+		if counting == 1 {
+			return probes
+		}
 		return -1
 	}
 	if mark == -17654321 {
 		var at int32 = prefix
 		for at < (size - 2) {
+			probes += 1
 			if imgsV[at] == el {
+				if counting == 1 {
+					return probes
+				}
 				return at
 			}
 			at += 5
 		}
 	}
+	if counting == 1 {
+		return probes
+	}
 	return -1
+}
+
+func PfVectorRow(imgs *port.Cells, el int32) int32 {
+	return PfVectorSearch(imgs, el, 0)
 }
 
 func PfVector(imgs *port.Cells, el int32) int32 {

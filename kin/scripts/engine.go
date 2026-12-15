@@ -210,6 +210,85 @@ func main() {
 		}
 		return float64(r.Utime.Sec+r.Stime.Sec) + float64(r.Utime.Usec+r.Stime.Usec)/1e6
 	}
+	// D1700 (RQ7): THE STAGE A SCALING ROW'S TERM LIVES IN, MEASURED ALONE.
+	// A whole render's linear stages pulled a quadratic mutant's ratio
+	// toward the fixed code's (1.6-2.1x apart), so each row measures only
+	// the stage its term is in -- -1 expansion (the cascade), 0 resolve, 1
+	// generated content, 2 projection, 3 emission -- after a collection so
+	// the garbage of the stages before it is not charged to it; a stage after
+	// the one measured is not run. Answers the stage's CPU (min of `runs`),
+	// the bytes it allocated (Go TotalAlloc, min of `runs`: a function of
+	// the input, so no noise), the pages and the file (emission only).
+	type staged struct {
+		cpu, alloc float64
+		pages      int
+		pdf        []byte
+	}
+	stageCPU := func(src string, m nomeapi.Medium, which, runs int) staged {
+		out := staged{cpu: math.Inf(1), alloc: math.Inf(1)}
+		var m0, m1 runtime.MemStats
+		begin := func() float64 {
+			runtime.GC()
+			runtime.ReadMemStats(&m0)
+			return cpuNow()
+		}
+		end := func(t0 float64) (float64, float64) {
+			c := cpuNow() - t0
+			runtime.ReadMemStats(&m1)
+			return c, float64(m1.TotalAlloc - m0.TotalAlloc)
+		}
+		for r := 0; r < runs; r++ {
+			e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+			t0 := begin()
+			d := mustNome(e.Expand(src))
+			c, a := end(t0)
+			if which >= 0 {
+				t0 = begin()
+				mustNome(d.Resolve(e))
+				c, a = end(t0)
+			}
+			if which == 1 {
+				t0 = begin()
+				d.Generated(e)
+				c, a = end(t0)
+			}
+			if which >= 2 {
+				t0 = begin()
+				p := mustNome(e.Project(d, m))
+				c, a = end(t0)
+				out.pages = int(p.Pages())
+				if which == 3 {
+					t0 = begin()
+					out.pdf = mustNome(e.Emit(p, d))
+					c, a = end(t0)
+				}
+			}
+			out.cpu = math.Min(out.cpu, c)
+			out.alloc = math.Min(out.alloc, a)
+		}
+		return out
+	}
+	// A scaling row's verdict: the large input's measure under `bound`
+	// times the small's. Each bound is the geometric mean of the fixed
+	// code's ratio and its recorded mutant's, measured here (D1700), so a
+	// shared runner's noise must move a ratio about 2x to cross it.
+	judge := func(name string, small, large float64, k int, what string, bound float64) {
+		near(name, small, large, bound)
+		if verbose == "-v" {
+			fmt.Printf("    %.2fx the %s for %dx the input (%.3g, %.3g)\n", large/small, what, k, small, large)
+		}
+		verdict := "linear"
+		if !(large < bound*small) {
+			verdict = fmt.Sprintf("%.1fx the %s for %dx the input (%.3g, %.3g)", large/small, what, k, small, large)
+		}
+		check(name, verdict, "linear")
+	}
+	scaleRow := func(name string, gen func(int) string, n, k int, m nomeapi.Medium, which int, bound float64) (staged, staged) {
+		small := stageCPU(gen(n), m, which, 3)
+		large := stageCPU(gen(k*n), m, which, 3)
+		judge(name, small.cpu, large.cpu, k, "CPU", bound)
+		return small, large
+	}
 
 	// D1611, D1612 (B21 ST2, ST3): TABLE WORK GROWS LINEARLY WITH THE
 	// DOCUMENT. Collapsed-border resolution (`tl-cell-borders`) scanned every
@@ -217,27 +296,12 @@ func main() {
 	// copy (`rd-table-repeat-windows`) scanned every earlier placed fragment
 	// for its original: both quadratic, 29-55% and up to ~80% of a 20,000-page
 	// financial report's CPU (docs/research/stress-financial-2026-12.md).
-	// The same generated input at n and 4n must cost about 4x, not 16x: the
-	// row compares process CPU (min of three, load-independent enough), and
-	// the quadratic versions measured 7.3x (wide), 8.7x (many) and 8.9x
-	// (single, ST16) here, the linear ones 4.2-4.3x. Six is the line between them.
+	// D1700 (RQ7): each row measures the stage its term is in (`stageCPU`),
+	// at n and 8n, the bound the geometric mean of the fixed code's ratio and
+	// its mutant's (measured in the D1700 row; Go, this machine, min of three).
 	if filter == "" || strings.Contains("D1611 D1612 table work scales linearly", filter) {
-		cost := func(src string) float64 {
-			best := math.Inf(1)
-			for i := 0; i < 3; i++ {
-				t0 := cpuNow()
-				e := mustNome(nomeapi.New(nomeapi.NewConfig()))
-				d := mustNome(e.Expand(src))
-				mustNome(d.Resolve(e))
-				p := mustNome(e.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
-					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
-				mustNome(e.Emit(p, d))
-				if c := cpuNow() - t0; c < best {
-					best = c
-				}
-			}
-			return best
-		}
+		tableMedium := nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
 		// One collapsed table, 16 rows of `cols` cells: cells and edges both grow with cols.
 		wide := func(cols int) string {
 			var b strings.Builder
@@ -258,23 +322,24 @@ func main() {
 			}
 			return b.String()
 		}
-		ratio := func(name string, gen func(int) string, n int) string {
-			small, large := cost(gen(n)), cost(gen(4*n))
-			near(name, small, large, 6)
-			if large < 6*small {
-				return "linear"
-			}
-			return fmt.Sprintf("%.1fx the CPU for 4x the input (%.3f s, %.3f s)", large/small, small, large)
-		}
-		check("D1611 D1612 table work scales linearly: collapsed borders of one wide table (ST2)", ratio("D1611 D1612 table work scales linearly: collapsed borders of one wide table (ST2)", wide, 200), "linear")
-		check("D1611 D1612 table work scales linearly: repeated headers of many tables (ST3)", ratio("D1611 D1612 table work scales linearly: repeated headers of many tables (ST3)", many, 100), "linear")
+		// The projection (`tl-cell-borders`): 200 -> 1,600 columns, fixed
+		// 10.2x, every edge scanned (D1611's mutant) 38.9x.
+		scaleRow("D1611 D1612 table work scales linearly: collapsed borders of one wide table (ST2)", wide, 200, 8, tableMedium, 2, 20)
+		// The projection (`rd-trw-copy`): 100 -> 800 tables, fixed 8.0x, every
+		// earlier placement scanned for each copy 41.7x.
+		scaleRow("D1611 D1612 table work scales linearly: repeated headers of many tables (ST3)", many, 100, 8, tableMedium, 2, 18)
 		// One collapsed table of four columns broken a row a page: its paint
 		// inputs were rebuilt from the whole table on every page (ST16).
 		single := func(rows int) string {
 			return `<style>@page{size:200px 40px;margin:0}body{margin:0;font:8px/10px sans-serif}table{border-collapse:collapse}td,th{border:1px solid;padding:0}</style><table><thead><tr><th>a<th>b<th>c<th>d</tr></thead><tbody>` +
 				strings.Repeat("<tr><td>1<td>2<td>3<td>4</tr>", rows) + "</tbody></table>"
 		}
-		check("D1611 D1612 table work scales linearly: collapsed paint inputs of one long table (ST16)", ratio("D1611 D1612 table work scales linearly: collapsed paint inputs of one long table (ST16)", single, 250), "linear")
+		// The emission (`tp-page-begin` once a table): 250 -> 4,000 rows, 16x
+		// the input -- fixed 26.8x (the emission of one long table is itself
+		// a little worse than linear: 4.2x at 4x, 9.7x at 8x), `tp-page-begin`
+		// re-run every page (D1612's mutant) 156x; at 8x they were 1.75x
+		// from their mean.
+		scaleRow("D1611 D1612 table work scales linearly: collapsed paint inputs of one long table (ST16)", single, 250, 16, tableMedium, 3, 65)
 	}
 
 	// D1656, D1657, D1658 (B21 ST28, ST30, ST31): THE SCALE HUNT'S GRID,
@@ -284,51 +349,14 @@ func main() {
 	// each collapsed table cut by a page copied the whole table model for its
 	// edges; each distinct SVG presentation attribute was a rule every element
 	// with that attribute was matched against, and each inline SVG walked the
-	// whole document for the roots its references reach. The same generated
-	// input at n and 4n, rendered (min of three, process CPU; Go allocation
-	// for the grid's memory): the quadratic forms measured 6.7-8.9x the CPU
-	// and 8.5x the allocation here, the linear ones 3.9-4.9x and 3.7x. Six is
-	// the line, as for D1611.
+	// whole document for the roots its references reach. D1700 (RQ7): each
+	// row measures the stage its term is in (`stageCPU`, min of three), the
+	// bound the geometric mean of the fixed code's ratio and its mutant's
+	// (Go, this machine; the D1700 row). Before, the whole render at n and
+	// 4n against 6x: the fixed code 3.9-4.3x, the mutants 6.7-8.9x.
 	if filter == "" || strings.Contains("D1656 D1657 D1658 D1671 scale hunt: grids, cut tables and inline SVG scale linearly", filter) {
-		cost := func(src string) (float64, float64) {
-			best, alloc := math.Inf(1), math.Inf(1)
-			for i := 0; i < 3; i++ {
-				var m0, m1 runtime.MemStats
-				runtime.ReadMemStats(&m0)
-				t0 := cpuNow()
-				e := mustNome(nomeapi.New(nomeapi.NewConfig()))
-				d := mustNome(e.Expand(src))
-				mustNome(d.Resolve(e))
-				p := mustNome(e.Project(d, nomeapi.Medium{Inline: 200 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64,
-					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
-				mustNome(e.Emit(p, d))
-				c := cpuNow() - t0
-				runtime.ReadMemStats(&m1)
-				if c < best {
-					best = c
-				}
-				if a := float64(m1.TotalAlloc - m0.TotalAlloc); a < alloc {
-					alloc = a
-				}
-			}
-			return best, alloc
-		}
-		ratio := func(name string, gen func(int) string, n int, memory bool) string {
-			sc, sa := cost(gen(n))
-			lc, la := cost(gen(4 * n))
-			small, large, what := sc, lc, "CPU"
-			if memory {
-				small, large, what = sa, la, "allocation"
-			}
-			near(name, small, large, 6)
-			if verbose == "-v" {
-				fmt.Printf("    %.2fx the %s for 4x the input (%.3g, %.3g)\n", large/small, what, small, large)
-			}
-			if large < 6*small {
-				return "linear"
-			}
-			return fmt.Sprintf("%.1fx the %s for 4x the input (%.3g, %.3g)", large/small, what, small, large)
-		}
+		huntMedium := nomeapi.Medium{Inline: 200 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64,
+			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
 		// One dense grid of six columns, every seventh item two wide.
 		grid := func(n int) string {
 			var b strings.Builder
@@ -342,8 +370,20 @@ func main() {
 			}
 			return b.String() + "</div>"
 		}
-		check("D1656 grid placement and layout scale linearly: CPU (ST28)", ratio("D1656 grid placement and layout scale linearly: CPU (ST28)", grid, 4000, false), "linear")
-		check("D1656 grid placement and layout scale linearly: allocation (ST28)", ratio("D1656 grid placement and layout scale linearly: allocation (ST28)", grid, 4000, true), "linear")
+		// The projection's CPU (placement and layout): 2,000 -> 64,000 items,
+		// 32x the input -- fixed 54x, dense packing searching from the grid's
+		// first cell for each item (D1656's walk) 182x, the bound their
+		// geometric mean, 1.84x from each. The quadratic share grows with the
+		// size: at 4,000 -> 16,000 the two were 4.5x and 7.1x. (The fixed
+		// projection of a long grid is itself worse than linear: 10.4x at 8x.)
+		scaleRow("D1656 grid placement and layout scale linearly: projection CPU (ST28)", grid, 2000, 32, huntMedium, 2, 99)
+		// Its allocation (one run: a function of the input): 4,000 -> 32,000
+		// items, fixed 8.6x, the occupancy array as wide as every span end to
+		// end (D1656's stride mutant) 37.7x. That mutant's CPU is 15.7x
+		// against 10.4x, too near to judge by.
+		gsmall := stageCPU(grid(4000), huntMedium, 2, 1)
+		glarge := stageCPU(grid(32000), huntMedium, 2, 1)
+		judge("D1656 grid placement and layout scale linearly: projection allocation (ST28)", gsmall.alloc, glarge.alloc, 8, "allocation", 18)
 		// `n` collapsed tables of six rows, each cut by a page.
 		tables := func(n int) string {
 			var b strings.Builder
@@ -353,7 +393,10 @@ func main() {
 			}
 			return b.String()
 		}
-		check("D1657 cut collapsed tables scale linearly: CPU (ST30)", ratio("D1657 cut collapsed tables scale linearly: CPU (ST30)", tables, 400, false), "linear")
+		// The emission (`whole` restored, not copied, a table): 400 -> 6,400
+		// tables, 16x the input -- fixed 16.1-16.3x, `whole` copied for every
+		// table (D1657's mutant) 47-63x (two runs); at 8x, 8.0x and 24.2x.
+		scaleRow("D1657 cut collapsed tables scale linearly: emission CPU (ST30)", tables, 400, 16, huntMedium, 3, 29)
 		// `n` inline SVGs of one rectangle, each its own fill, twenty a paragraph.
 		svgs := func(n int) string {
 			var b strings.Builder
@@ -366,24 +409,28 @@ func main() {
 			}
 			return b.String()
 		}
-		check("D1658 inline SVG presentation attributes and roots scale linearly: CPU (ST31)", ratio("D1658 inline SVG presentation attributes and roots scale linearly: CPU (ST31)", svgs, 500, false), "linear")
+		// The expansion (the cascade: an `[a=v]` rule keyed by its name and
+		// value): 500 -> 2,000 SVGs, fixed 3.6x, keyed by the name alone
+		// (D1658's mutant) 15.1x.
+		scaleRow("D1658 inline SVG presentation attributes and roots scale linearly: expansion CPU (ST31)", svgs, 500, 4, huntMedium, -1, 7.4)
 		// D1671 (ST36): the same pictures, more of them -- each a distinct
 		// picture, its variant and prepared entry found by index, its natural
-		// size by halving (`rp-natural-end`); with the walks 4,000 -> 16,000
-		// cost 8.5x (at 3,000 they measured 6.9x, too near the 6x bound
-		// to hold on a shared runner; the index, 4.1-4.4x).
-		check("D1671 distinct pictures' variants and natural sizes scale linearly: CPU (ST36)", ratio("D1671 distinct pictures' variants and natural sizes scale linearly: CPU (ST36)", svgs, 4000, false), "linear")
+		// size by halving (`rp-natural-end`). The emission: 2,000 -> 16,000.
+		// Fixed 6.8x, `si-variants-index` walking again (D1671's mutant)
+		// 32.9x; the whole render at 4,000 -> 16,000 was 4.1-4.4x against 8.5x.
+		scaleRow("D1671 distinct pictures' variants and natural sizes scale linearly: emission CPU (ST36)", svgs, 2000, 8, huntMedium, 3, 15)
 		// D1671: the natural-size table alone -- n vector rows written last
 		// element first (a host's map order) and ended as the hosts end it,
-		// then the SAME number of questions (500,000, elements spread over the
-		// table) at n and at 4n. Halving costs log n a question, so 4n costs
-		// about 1.2x n; the walk costs n a question, 4x. Only the questions
-		// are timed (tens of milliseconds even halved, min of five), and the
-		// bound, 2.5x, sits a factor of two from both, so a shared runner's
-		// noise does not cross it (the first form timed n questions at n --
-		// 6 ms against 26 ms, 4.4x against a 6x bound).
+		// then the SAME questions (20,000, elements spread over the table) at
+		// n and at 64n. D1700: held to the ROWS THE SEARCH READS
+		// (`pf-vector-search`'s count, the one search `pf-vector-row` runs),
+		// not to its CPU: timed at 3,000 and 12,000 rows the halving read
+		// 1.3x here and 4.0-4.5x on shared runners (the larger table out of
+		// their caches; D1702's runs), the walk's own ratio. Halving reads
+		// log n rows a question -- 1,000 -> 64,000 rows, 1.6x -- the walk n/2
+		// (the table left unmarked, D1671's mutant), 64x; the bound, 10x, is
+		// their geometric mean, 6x from each, and a count has no noise.
 		natural := func(n int) float64 {
-			best := math.Inf(1)
 			info := port.NewCells()
 			for i := 0; i < 12; i++ {
 				port.CellsPush(info, int32(i+1))
@@ -394,29 +441,26 @@ func main() {
 				resolveplan.RpNatural(info, []byte("svg"), 0, int32(el), []byte{}, port.NewCells(), imgs)
 			}
 			resolveplan.RpNaturalEnd(imgs)
-			for r := 0; r < 5; r++ {
-				t0 := cpuNow()
-				for k := 0; k < 500000; k++ {
-					if paintfill.PfNatural(imgs, int32((k*7919)%n), 0) != 3 {
-						panic("D1671 natural-size row: a vector row's width was not read back")
-					}
+			read := 0.0
+			for k := 0; k < 20000; k++ {
+				el := int32((k * 7919) % n)
+				if paintfill.PfNatural(imgs, el, 0) != 3 {
+					panic("D1671 natural-size row: a vector row's width was not read back")
 				}
-				if c := cpuNow() - t0; c < best {
-					best = c
-				}
+				read += float64(paintfill.PfVectorSearch(imgs, el, 1))
 			}
-			return best
+			return read
 		}
-		nsmall, nlarge := natural(3000), natural(12000)
+		nsmall, nlarge := natural(1000), natural(64000)
 		if verbose == "-v" {
-			fmt.Printf("    %.2fx the CPU for the same questions of 4x the rows (%.3g, %.3g)\n", nlarge/nsmall, nsmall, nlarge)
+			fmt.Printf("    %.2fx the rows read for the same questions of 64x the rows (%.0f, %.0f)\n", nlarge/nsmall, nsmall, nlarge)
 		}
-		near("D1671 vector natural sizes are found by halving: CPU (ST36)", nsmall, nlarge, 2.5)
+		near("D1671 vector natural sizes are found by halving: rows read (ST36)", nsmall, nlarge, 10)
 		nverdict := "halved"
-		if nlarge >= 2.5*nsmall {
-			nverdict = fmt.Sprintf("%.1fx the CPU for the same questions of 4x the rows (%.3g, %.3g)", nlarge/nsmall, nsmall, nlarge)
+		if !(nlarge < 10*nsmall) {
+			nverdict = fmt.Sprintf("%.1fx the rows read for the same questions of 64x the rows (%.0f, %.0f)", nlarge/nsmall, nsmall, nlarge)
 		}
-		check("D1671 vector natural sizes are found by halving: CPU (ST36)", nverdict, "halved")
+		check("D1671 vector natural sizes are found by halving: rows read (ST36)", nverdict, "halved")
 	}
 
 	// D1618 (B21 ST11): MARGIN-BOX AND FLOW WORK GROWS LINEARLY WITH THE
@@ -746,11 +790,9 @@ func main() {
 	// whole model out again a page (`fl-geo-*`, `fg-geo-*`); each absolute
 	// box scanned every fragment for its parent and every flow placement for
 	// its containing block's (`rd-pix-ensure`, `rd-first-ix`,
-	// `rd-flow-chain`). Each generated input at n and 4n, projected and
-	// emitted, process CPU min of three as D1611's rows: 4n must cost under
-	// `limit` x n. The quadratic forms measured (Go render CLI, this machine,
-	// min of three) multicol 12.2x, page geometry 11.0x, absolute boxes 7.5x
-	// (at 400); the linear ones 2.8x, 3.2x, 4.1x.
+	// `rd-flow-chain`). Each generated input at n and kn, its projection's
+	// CPU (D1700; the whole render at n and 4n against 6x read 3.4-4.1x fixed,
+	// too near the bound to hold on a shared runner).
 	if filter == "" || strings.Contains("D1652 scale hunt: multicol, page geometry, absolute boxes scale linearly", filter) {
 		words := func(i, n int) string {
 			ws := []string{"ledger", "account", "balance", "quarter", "forecast", "budget", "the", "of", "and", "margin"}
@@ -793,42 +835,32 @@ func main() {
 			}
 			return b.String()
 		}
-		cost := func(src string) (float64, int) {
-			best, pages := math.Inf(1), 0
-			for i := 0; i < 3; i++ {
-				t0 := cpuNow()
-				e := mustNome(nomeapi.New(nomeapi.NewConfig()))
-				d := mustNome(e.Expand(src))
-				mustNome(d.Resolve(e))
-				p := mustNome(e.Project(d, nomeapi.Medium{Inline: 360 * 64, FirstRoom: 260 * 64, NextRoom: 260 * 64}))
-				mustNome(e.Emit(p, d))
-				pages = int(p.Pages())
-				if c := cpuNow() - t0; c < best {
-					best = c
-				}
-			}
-			return best, pages
-		}
-		ratio := func(name string, gen func(int) string, n int, limit float64) {
-			small, sp := cost(gen(n))
-			large, lp := cost(gen(4 * n))
-			// The input must really be 4x as long: the pages say so (within one
-			// in eight), or the row measures nothing.
-			pagesOK := "4x the pages"
-			if lp*8 < sp*4*7 || lp*8 > sp*4*9 {
+		// D1700 (RQ7): the projection alone (`stageCPU`), where all three
+		// terms are, at n and kn; each bound the geometric mean of the fixed
+		// code's ratio and its mutant's (Go, this machine; the D1700 row).
+		scaleMedium := nomeapi.Medium{Inline: 360 * 64, FirstRoom: 260 * 64, NextRoom: 260 * 64}
+		ratio := func(name string, gen func(int) string, n, k int, limit float64) {
+			row := fmt.Sprintf("D1652 scale hunt: %s: %dn projects under %.3gx n", name, k, limit)
+			small, large := scaleRow(row, gen, n, k, scaleMedium, 2, limit)
+			// The input must really be k times as long: the pages say so
+			// (within one in eight), or the row measures nothing.
+			sp, lp := small.pages, large.pages
+			want := fmt.Sprintf("%dx the pages", k)
+			pagesOK := want
+			if lp*8 < sp*k*7 || lp*8 > sp*k*9 {
 				pagesOK = fmt.Sprintf("%d and %d pages", sp, lp)
 			}
-			check("D1652 scale hunt: "+name+": n and 4n", pagesOK, "4x the pages")
-			near(fmt.Sprintf("D1652 scale hunt: %s: 4n costs under %.0fx n", name, limit), small, large, limit)
-			verdict := "linear"
-			if large >= limit*small {
-				verdict = fmt.Sprintf("%.1fx the CPU for 4x the input (%.3f s, %.3f s)", large/small, small, large)
-			}
-			check(fmt.Sprintf("D1652 scale hunt: %s: 4n costs under %.0fx n", name, limit), verdict, "linear")
+			check(fmt.Sprintf("D1652 scale hunt: %s: n and %dn", name, k), pagesOK, want)
 		}
-		ratio("multicol columns (ST21)", multicol, 250, 6)
-		ratio("alternating page geometry (ST22)", breaks, 100, 6)
-		ratio("absolute boxes (ST25)", positioned, 500, 6)
+		// 250 -> 1,000 paragraphs: fixed 3.8x, `bl-mc-cut` never cutting
+		// (D1652's mutant) 15.1x.
+		ratio("multicol columns (ST21)", multicol, 250, 4, 7.6)
+		// 100 -> 800 sections: fixed 7.4x, the geometry slots never found
+		// (D1654's mutant) 31.2x.
+		ratio("alternating page geometry (ST22)", breaks, 100, 8, 15.2)
+		// 500 -> 4,000 boxes: fixed 8.2-8.4x, the parent index bypassed
+		// (D1655's mutant) 28-35x (two runs).
+		ratio("absolute boxes (ST25)", positioned, 500, 8, 16)
 	}
 
 	// D1651 (B21 ST26), D1653 (B21 ST27, ST29): PICTURE AND FOOTNOTE WORK
@@ -842,7 +874,8 @@ func main() {
 	// input at n and 4n (8n for the URLs), as D1611's rows: measured before
 	// (Go, scratch stage timer) 14.3x the bytes, 9.3x the emission CPU, 26x
 	// the resolve CPU (8n), 9.4x the generated-content CPU; after 3.1x,
-	// 3.8x, 5.7x, 4.4x.
+	// 3.8x, 5.7x, 4.4x. D1700 (RQ7): the emission and generated-content rows
+	// were 1.4x under their 6x bound and are now at 16n and 8n (see each).
 	if filter == "" || strings.Contains("D1651 D1653 picture and footnote work scales linearly", filter) {
 		pngURL := func(seed int) string {
 			img := image.NewRGBA(image.Rect(0, 0, 24, 24))
@@ -884,6 +917,8 @@ func main() {
 			}
 			return b.String()
 		}
+		pageMedium := nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
 		// stage: 0 resolve, 1 generated content, 2 emission; the min of three
 		// runs, and the file.
 		stage := func(src string, which int) (float64, []byte, int) {
@@ -968,20 +1003,23 @@ func main() {
 			fmt.Sprintf("%d names drawn, %d undefined", len(drawn), undefined), fmt.Sprintf("%d names drawn, 0 undefined", rpages))
 		// D1653: emission's picture list (`gn-picture-list` by `ef-picture-keys`)
 		// and the resources, for the same picture 8,000 and 32,000 times.
-		esmall, _, _ := stage(pictures(8000, false), 2)
-		elarge, _, _ := stage(pictures(32000, false), 2)
-		check("D1651 D1653 picture and footnote work scales linearly: emitting 32,000 uses of one picture costs under 6x 8,000",
-			grows("D1651 D1653 picture and footnote work scales linearly: emitting 32,000 uses of one picture costs under 6x 8,000", esmall, elarge, 6, "CPU"), "linear")
+		// D1700 (RQ7): 4,000 -> 64,000 uses, 16x the input -- fixed 14.6x, the
+		// list scanned for `listed` (D1653's mutant) 57.9x; 8,000 -> 32,000
+		// was 3.9x and 7.9x.
+		one := func(n int) string { return pictures(n, false) }
+		scaleRow("D1651 D1653 picture and footnote work scales linearly: emitting 64,000 uses of one picture costs under 29x 4,000",
+			one, 4000, 16, pageMedium, 3, 29)
 		// D1653: resolving distinct image URLs (`rs-apply`'s pending set).
 		usmall, _, _ := stage(pictures(1000, true), 0)
 		ularge, _, _ := stage(pictures(8000, true), 0)
 		check("D1651 D1653 picture and footnote work scales linearly: resolving 8,000 distinct pictures costs under 16x 1,000",
 			grows("D1651 D1653 picture and footnote work scales linearly: resolving 8,000 distinct pictures costs under 16x 1,000", usmall, ularge, 16, "CPU"), "linear")
 		// D1653: each note's pseudo-elements found among its own rows.
-		gsmall, _, _ := stage(notes(1000), 1)
-		glarge, _, _ := stage(notes(4000), 1)
-		check("D1651 D1653 picture and footnote work scales linearly: generated content for 4,000 footnotes costs under 6x 1,000",
-			grows("D1651 D1653 picture and footnote work scales linearly: generated content for 4,000 footnotes costs under 6x 1,000", gsmall, glarge, 6, "CPU"), "linear")
+		// D1700 (RQ7): 1,000 -> 8,000 notes, 8x the input -- fixed 7.8x, the
+		// arenas keeping every note (D1653's mutant) 30.1x, the bound their
+		// geometric mean.
+		scaleRow("D1651 D1653 picture and footnote work scales linearly: generated content for 8,000 footnotes costs under 15x 1,000",
+			notes, 1000, 8, pageMedium, 1, 15.4)
 	}
 
 	// D1676 (B21 ST37; SPEC 2.2.1): A FLOAT DOCUMENT'S BAND ROUNDS DO NOT GROW
