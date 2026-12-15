@@ -4543,18 +4543,26 @@ pub fn gn_picture_list(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
             let mut origin: i32 = el;
             if crate::port::cells_at(listed, el) == 0 {
                 if node_at(nodes, origin, nf_parent()) < 0 {
+                    // D1702: every slot's chain, node by node, through
+                    // `pg-cell` (`pgen` is packed once the box tree is).
                     if crate::port::cells_len(owner) == 0 {
-                        let mut at: i32 = 2;
+                        let mut on: i32 = 0;
+                        let rn: i32 = pg_row_count(pgen);
+                        let slots: i32 = pg_stride() / pg_size();
                         crate::port::cells_fill(owner, n, -1);
-                        while at < crate::port::cells_len(pgen) {
-                            let mut c: i32 = crate::port::cells_at(pgen, at) - 1;
-                            while c >= 0 {
-                                if c < n {
-                                    crate::port::cells_set(owner, c, at / pg_stride());
+                        while on < rn {
+                            let mut w: i32 = 0;
+                            while w < slots {
+                                let mut c: i32 = pg_cell(pgen, on, w, 2) - 1;
+                                while c >= 0 {
+                                    if c < n {
+                                        crate::port::cells_set(owner, c, on);
+                                    }
+                                    c = node_at(nodes, c, nf_next());
                                 }
-                                c = node_at(nodes, c, nf_next());
+                                w += 1;
                             }
-                            at += pg_size();
+                            on += 1;
                         }
                     }
                     if crate::port::cells_at(owner, el) >= 0 {

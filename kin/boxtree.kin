@@ -42,7 +42,7 @@
 (ns nome.boxtree
   (:require [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
-                               cells-drop]]
+                               cells-drop cells-swap cells-release cells-fill cells-append]]
             [nome.dom :refer [nf-kind nf-tag nf-start nf-span nf-next nf-first nf-parent nf-ns nk-element
                               nk-text node-at node-count node-put new-node
                               new-element]]
@@ -1550,23 +1550,92 @@
 (defn ^:pub ^I32 pg-wrappers [] (return 6))
 (defn ^:pub ^I32 pg-footnote-call [] (return 4))
 (defn ^:pub ^I32 pg-footnote-marker [] (return 5))
-(defn ^:pub ^I32 pg-footnote-node [^Cells pgen ^I32 el ^I32 slot]
-  (let [^I32 at (+ (* el (pg-stride)) (* slot (pg-size)))]
-    (if (< el 0) (return -1))
-    (if (>= (+ at 2) (cells-len pgen)) (return -1))
-    (return (- (cells-at pgen (+ at 2)) 1))))
 
+;; D1702 (B21 ST41): `pgen` PACKED, ONE CELL A NODE. A dense `pgen` is
+;; `pg-stride` cells for every node up to the last element (`gn-base-init`),
+;; 79.5 MB at 1,000 pages of the owner's report, and nearly every row is all
+;; nought -- no generated content, which is what an empty arena reads as.
+;; Once the box tree is built a host packs it (`pg-pack`):
+;;
+;;     [magic n]   n node rows, as the dense arena had
+;;     n cells     each node's row's address, nought for an all-nought row
+;;     the rows    `pg-stride` cells each, a row with any cell set
+;;
+;; Every reader answers through `pg-cell` (and `pg-row-count`), which
+;; answers either form the same, so a caller with an arena of its own (a
+;; margin box's, a law's) passes it dense as before.
+(defn ^:pub ^I32 pg-pk-magic [] (return -1702001))
 
-(defn ^I32 pg-cell [^Cells pgen ^I32 node ^I32 which ^I32 f]
+(defn ^:pub ^I32 pg-packed [^Cells pgen]
+  (if (< (cells-len pgen) 2) (return 0))
+  (if (== (cells-at pgen 0) (pg-pk-magic)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pg-row-count [^Cells pgen]
+  (comment "How many node rows the arena holds, packed or dense.")
+  (if (== (pg-packed pgen) 1) (return (cells-at pgen 1)))
+  (return (quot (cells-len pgen) (pg-stride))))
+
+(defn ^:pub ^I32 pg-cell [^Cells pgen ^I32 node ^I32 which ^I32 f]
   (comment "One cell of one pseudo-element's row, or 0 past the end -- and 0")
   (comment "is `ot-none`, which is why an empty arena is a document with no")
   (comment "generated content rather than a document that breaks.")
+  (if (== (pg-packed pgen) 1)
+    (do (if (< node 0) (return 0))
+        (if (>= node (cells-at pgen 1)) (return 0))
+        (let [^I32 row (cells-at pgen (+ 2 node))]
+          (if (== row 0) (return 0))
+          (return (cells-at pgen (+ (+ row (* which (pg-size))) f))))))
   (let [^I32 at (+ (+ (* node (pg-stride)) (* which (pg-size))) f)]
     (if (< at 0)
       (return 0))
     (if (>= at (cells-len pgen))
       (return 0))
     (return (cells-at pgen at))))
+
+(defn ^:pub ^I32 pg-footnote-node [^Cells pgen ^I32 el ^I32 slot]
+  (if (< el 0) (return -1))
+  (return (- (pg-cell pgen el slot 2) 1)))
+
+(defn ^:pub ^I32 pg-clear-slot [^:mut ^Cells pgen ^I32 el ^I32 slot]
+  (comment "A slot's three cells made nought (a footnote flow's copy drops")
+  (comment "its calls, D1702 for the packed form): a packed node with no row")
+  (comment "already reads nought.")
+  (if (== (pg-packed pgen) 1)
+    (do (if (< el 0) (return 0))
+        (if (>= el (cells-at pgen 1)) (return 0))
+        (let [^I32 row (cells-at pgen (+ 2 el))]
+          (if (== row 0) (return 0))
+          (let [^I32 pa (+ row (* slot (pg-size)))]
+            (cells-set pgen pa 0) (cells-set pgen (+ pa 1) 0) (cells-set pgen (+ pa 2) 0))
+          (return 1))))
+  (let [^I32 at (+ (* el (pg-stride)) (* slot (pg-size)))]
+    (cells-set pgen at 0) (cells-set pgen (+ at 1) 0) (cells-set pgen (+ at 2) 0))
+  (return 1))
+
+(defn ^:pub ^I32 pg-pack [^:mut ^Cells pgen]
+  (comment "The arena packed in place (D1702): answers its cells.")
+  (if (== (pg-packed pgen) 1) (return (cells-len pgen)))
+  (let [^I32 s (pg-stride)
+        ^I32 n (quot (cells-len pgen) s)
+        ^Cells out (new-cells)
+        ^:mut ^I32 node 0]
+    (cells-push out (pg-pk-magic))
+    (cells-push out n)
+    (cells-fill out n 0)
+    (while (< node n)
+      (do (let [^I32 at (* node s)
+                ^:mut ^I32 f 0 ^:mut ^I32 any 0]
+            (while (and (< f s) (== any 0))
+              (do (if (!= (cells-at pgen (+ at f)) 0) (set any 1))
+                  (set f (+ f 1))))
+            (if (== any 1)
+              (do (cells-set out (+ 2 node) (cells-len out))
+                  (cells-append out pgen at s))))
+          (set node (+ node 1))))
+    (cells-swap pgen out)
+    (cells-release out)
+    (return (cells-len pgen))))
 
 (defn ^I32 pg-keeps-here [^Cells pgen ^I32 node ^I32 which]
   (comment "Whether this pseudo-element holds the ELEMENT'S DESCENDANTS, which")

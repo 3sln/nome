@@ -13,8 +13,10 @@
 ;;     ELEMENT's only where the property inherits (D778).
 (ns nome.generatedtest
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes bytes-push]]
-            [nome.test :refer [deftest assert-eq new-cells text-blob]]
-            [nome.port :refer [cells-push cells-len cells-at blob-len blob-u8]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+            [nome.port :refer [cells-push cells-len cells-at cells-set blob-len blob-u8]]
+            [nome.boxtree :refer [pg-stride pg-size pg-pack pg-packed pg-row-count pg-cell
+                                  pg-footnote-node pg-footnote-call pg-clear-slot]]
             [nome.dom :refer [new-node node-at nk-element nk-text nf-kind
                               nf-start nf-span nf-next nf-tag]]
             [nome.csstokens :refer [css-tokenize]]
@@ -27,7 +29,7 @@
             [nome.leader :refer [ld-node-tag]]
             [nome.genalt :refer [ga-alt-at ga-alt-span]]
             [kin.lang :refer [defn return let set while if do comment
-                              + - * < > <= >= == !=]]))
+                              + - * < > <= >= == != quot rem]]))
 
 (defn ^I32 picture [^Cells cimg ^I32 el ^I32 prop ^I32 nth ^I32 pseudo
                     ^I32 w]
@@ -236,3 +238,77 @@
       (assert-eq (node-at nodes first (nf-span)) 2 "line break removed")
       (assert-eq (cells-at text (node-at nodes first (nf-start))) 46 "the dot")
       (assert-eq (node-at nodes after (nf-span)) 1 "following content has its own node"))))
+
+(defn ^I32 pk-next [^I32 x]
+  (return (rem (+ (* x 1103) 12345) 65536)))
+
+(deftest test-a-packed-pgen-answers-every-cell-as-the-dense-one
+  (comment "D1702: `pg-pack` keeps a cell a node and a row a node with any")
+  (comment "cell set; every cell of every slot, the row count, a footnote")
+  (comment "node and a cleared slot read the same through the packed arena")
+  (comment "as through the dense one, past the end too; packing twice is")
+  (comment "packing once; and the arena is a fraction of the dense one when")
+  (comment "few nodes have generated content.")
+  (let [^Cells dense (new-cells) ^Cells packed (new-cells)
+        ^I32 n 400 ^I32 s (pg-stride)
+        ^:mut ^I32 x 7 ^:mut ^I32 node 0 ^:mut ^I32 bad 0 ^:mut ^I32 rows 0]
+    (while (< node n)
+      (do (set x (pk-next x))
+          (if (< (rem x 16) 1)
+            (let [^:mut ^I32 f 0]
+              (set rows (+ rows 1))
+              (while (< f s)
+                (do (set x (pk-next x))
+                    (if (< (rem x 4) 1)
+                      (cells-push dense (- (rem x 9) 1))
+                      (cells-push dense 0))
+                    (set f (+ f 1)))))
+            (let [^:mut ^I32 g 0]
+              (while (< g s) (do (cells-push dense 0) (set g (+ g 1))))))
+          (set node (+ node 1))))
+    (comment "One row whose only set cell is its last: a row is kept for any cell.")
+    (cells-set dense (- (* 3 s) 1) 5)
+    (let [^:mut ^I32 c 0]
+      (while (< c (cells-len dense)) (do (cells-push packed (cells-at dense c)) (set c (+ c 1)))))
+    (pg-pack packed)
+    (assert-eq (pg-packed packed) 1 "packed")
+    (assert-eq (pg-packed dense) 0 "the dense one is not")
+    (assert-eq (pg-row-count packed) (pg-row-count dense) "the same rows")
+    (let [^I32 size (cells-len packed)]
+      (pg-pack packed)
+      (assert-eq (cells-len packed) size "packing twice is packing once"))
+    (set node -2)
+    (while (< node (+ n 3))
+      (do (let [^:mut ^I32 w 0]
+            (while (< w (quot s (pg-size)))
+              (do (let [^:mut ^I32 f2 0]
+                    (while (< f2 (pg-size))
+                      (do (if (!= (pg-cell packed node w f2) (pg-cell dense node w f2))
+                            (set bad (+ bad 1)))
+                          (set f2 (+ f2 1)))))
+                  (if (!= (pg-footnote-node packed node w) (pg-footnote-node dense node w))
+                    (set bad (+ bad 1)))
+                  (set w (+ w 1)))))
+          (set node (+ node 1))))
+    (assert-eq bad 0 "every cell, every footnote node")
+    (assert-eq (pg-cell packed 2 6 2) 5 "the row kept for its last cell")
+    (set node 0)
+    (while (< node n)
+      (do (if (== (rem node 3) 0)
+            (do (pg-clear-slot packed node (pg-footnote-call))
+                (pg-clear-slot dense node (pg-footnote-call))))
+          (set node (+ node 1))))
+    (set node 0)
+    (while (< node n)
+      (do (let [^:mut ^I32 f3 0]
+            (while (< f3 s)
+              (do (if (!= (pg-cell packed node (quot f3 (pg-size)) (rem f3 (pg-size)))
+                          (pg-cell dense node (quot f3 (pg-size)) (rem f3 (pg-size))))
+                    (set bad (+ bad 1)))
+                  (set f3 (+ f3 1)))))
+          (set node (+ node 1))))
+    (assert-eq bad 0 "and after the footnote slots are cleared")
+    (assert-that (<= (cells-len packed) (+ (+ 2 n) (* (+ rows 1) s)))
+                 "a cell a node and a row a node with generated content")
+    (assert-that (< (* 4 (cells-len packed)) (cells-len dense))
+                 "under a quarter of the dense arena")))

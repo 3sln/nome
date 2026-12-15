@@ -1842,4 +1842,14 @@ internal static class Cascadeloop {
         // for a pseudo-element only some elements have. Answers how many.
         return CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, p, p + 1, want);
     }
+    public static int CwReleaseWorking(Port.Cells cel, Port.Cells cmt, Port.Cells cor, Port.Cells kn, int keepKept) {
+        Port.CellsRelease(cel);
+        Port.CellsRelease(cmt);
+        Port.CellsRelease(cor);
+        if (keepKept == 1) {
+            return 3;
+        }
+        Port.CellsRelease(kn);
+        return 4;
+    }
 }

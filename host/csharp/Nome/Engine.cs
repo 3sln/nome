@@ -1128,6 +1128,7 @@ public sealed class Engine {
         // The viewport is the first page's page area (D1225); see the Go host.
         d.ViewportGuess(m);
         d.BoxTree(this);
+        if (d.RenderOwned) d.ReleaseCascade();
         // Kin selects geometry after root break propagation (D1124).
         Nome.Port.Cells geo = Nome.Port.NewCells();
         Nome.Port.Cells facts = Nome.Port.NewCells();
@@ -1188,6 +1189,7 @@ public sealed class Engine {
     // again shares it.
     private void RenderToStage(string source, Nome.Medium m, System.IO.Stream output, GenMemo memo) {
         Nome.Document d = ExpandLazily(source, memo);
+        d.RenderOwned = true;
         d.Resolve(this);
         Nome.Projection p = Project(d, m);
         var ps = cfg.PacksAnswer;
@@ -1321,6 +1323,7 @@ public sealed class Engine {
     // again shares it, so a memoised generator is read once.
     private byte[] RenderStage(string source, Nome.Medium m, GenMemo memo) {
         Nome.Document d = ExpandLazily(source, memo);
+        d.RenderOwned = true;
         d.Resolve(this);
         Nome.Projection p = Project(d, m);
         // D1462: what the config's `Packs` obtained for this render's

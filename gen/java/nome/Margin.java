@@ -2200,15 +2200,17 @@ final class Margin {
                 Port.cellsPush(pgen, 0);
             }
             while (slot < 4) {
-                int src = (orig * Boxtree.pgStride()) + (slot * Boxtree.pgSize());
                 int dst = (c * Boxtree.pgStride()) + (slot * Boxtree.pgSize());
-                if ((src + 2) < Port.cellsLen(dpgen)) {
+                // D1702: the document's `pgen` is packed by now, so read
+                // through `pg-cell`; a node past its rows reads nought, which
+                // copies nothing and names no chain, as the dense test skipped.
+                if (orig < Boxtree.pgRowCount(dpgen)) {
                     int k = 0;
-                    int old = Port.cellsAt(dpgen, src + 2) - 1;
+                    int old = Boxtree.pgCell(dpgen, orig, slot, 2) - 1;
                     int first = -1;
                     int prev = -1;
                     while (k < 3) {
-                        Port.cellsSet(pgen, dst + k, Port.cellsAt(dpgen, src + k));
+                        Port.cellsSet(pgen, dst + k, Boxtree.pgCell(dpgen, orig, slot, k));
                         k += 1;
                     }
                     while (old >= 0) {

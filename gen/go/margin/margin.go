@@ -2336,7 +2336,6 @@ func mgCloneSparse(dnodes *port.Cells, t []byte, rows *port.Cells, nodes *port.C
 }
 
 func mgCloneGenerated(dnodes *port.Cells, t []byte, rows *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, nodes *port.Cells, mrows *port.Cells, mt *port.Bytes, icache *port.Cells, pairs *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells) int32 {
-	dpgenV := dpgen.V
 	dpimgV := dpimg.V
 	// Remap generated slots and image sizes through the clone pairs.
 	var i int32 = 0
@@ -2348,15 +2347,17 @@ func mgCloneGenerated(dnodes *port.Cells, t []byte, rows *port.Cells, dpgen *por
 			port.CellsPush(pgen, 0)
 		}
 		for slot < 4 {
-			var src int32 = (orig * boxtree.PgStride()) + (slot * boxtree.PgSize())
 			var dst int32 = (c * boxtree.PgStride()) + (slot * boxtree.PgSize())
-			if (src + 2) < int32(len(dpgenV)) {
+			// D1702: the document's `pgen` is packed by now, so read
+			// through `pg-cell`; a node past its rows reads nought, which
+			// copies nothing and names no chain, as the dense test skipped.
+			if orig < boxtree.PgRowCount(dpgen) {
 				var k int32 = 0
-				var old int32 = dpgenV[src+2] - 1
+				var old int32 = boxtree.PgCell(dpgen, orig, slot, 2) - 1
 				var first int32 = -1
 				var prev int32 = -1
 				for k < 3 {
-					port.CellsSet(pgen, dst+k, dpgenV[src+k])
+					port.CellsSet(pgen, dst+k, boxtree.PgCell(dpgen, orig, slot, k))
 					k += 1
 				}
 				for old >= 0 {

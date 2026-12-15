@@ -4,6 +4,7 @@
 package generatedtest
 
 import (
+	"nome/boxtree"
 	"nome/csstokens"
 	"nome/dom"
 	"nome/genalt"
@@ -217,4 +218,104 @@ func TestALeaderIsATaggedTextNodeWithACleanPattern(t *testing.T) {
 	port.AssertEq(t, dom.NodeAt(nodes, first, dom.NfSpan()), 2, "line break removed")
 	port.AssertEq(t, port.CellsAt(text, dom.NodeAt(nodes, first, dom.NfStart())), 46, "the dot")
 	port.AssertEq(t, dom.NodeAt(nodes, after, dom.NfSpan()), 1, "following content has its own node")
+}
+
+func pkNext(x int32) int32 {
+	return ((x * 1103) + 12345) % 65536
+}
+
+func TestAPackedPgenAnswersEveryCellAsTheDenseOne(t *testing.T) {
+	// D1702: `pg-pack` keeps a cell a node and a row a node with any
+	// cell set; every cell of every slot, the row count, a footnote
+	// node and a cleared slot read the same through the packed arena
+	// as through the dense one, past the end too; packing twice is
+	// packing once; and the arena is a fraction of the dense one when
+	// few nodes have generated content.
+	var dense *port.Cells = port.NewCells()
+	var packed *port.Cells = port.NewCells()
+	var n int32 = 400
+	var s int32 = boxtree.PgStride()
+	var x int32 = 7
+	var node int32 = 0
+	var bad int32 = 0
+	var rows int32 = 0
+	for node < n {
+		x = pkNext(x)
+		if (x % 16) < 1 {
+			var f int32 = 0
+			rows += 1
+			for f < s {
+				x = pkNext(x)
+				if (x % 4) < 1 {
+					port.CellsPush(dense, (x%9)-1)
+				} else {
+					port.CellsPush(dense, 0)
+				}
+				f += 1
+			}
+		} else {
+			var g int32 = 0
+			for g < s {
+				port.CellsPush(dense, 0)
+				g += 1
+			}
+		}
+		node += 1
+	}
+	// One row whose only set cell is its last: a row is kept for any cell.
+	port.CellsSet(dense, (3*s)-1, 5)
+	var c int32 = 0
+	for c < port.CellsLen(dense) {
+		port.CellsPush(packed, port.CellsAt(dense, c))
+		c += 1
+	}
+	boxtree.PgPack(packed)
+	port.AssertEq(t, boxtree.PgPacked(packed), 1, "packed")
+	port.AssertEq(t, boxtree.PgPacked(dense), 0, "the dense one is not")
+	port.AssertEq(t, boxtree.PgRowCount(packed), boxtree.PgRowCount(dense), "the same rows")
+	var size int32 = port.CellsLen(packed)
+	boxtree.PgPack(packed)
+	port.AssertEq(t, port.CellsLen(packed), size, "packing twice is packing once")
+	node = -2
+	for node < (n + 3) {
+		var w int32 = 0
+		for w < (s / boxtree.PgSize()) {
+			var f2 int32 = 0
+			for f2 < boxtree.PgSize() {
+				if boxtree.PgCell(packed, node, w, f2) != boxtree.PgCell(dense, node, w, f2) {
+					bad += 1
+				}
+				f2 += 1
+			}
+			if boxtree.PgFootnoteNode(packed, node, w) != boxtree.PgFootnoteNode(dense, node, w) {
+				bad += 1
+			}
+			w += 1
+		}
+		node += 1
+	}
+	port.AssertEq(t, bad, 0, "every cell, every footnote node")
+	port.AssertEq(t, boxtree.PgCell(packed, 2, 6, 2), 5, "the row kept for its last cell")
+	node = 0
+	for node < n {
+		if (node % 3) == 0 {
+			boxtree.PgClearSlot(packed, node, boxtree.PgFootnoteCall())
+			boxtree.PgClearSlot(dense, node, boxtree.PgFootnoteCall())
+		}
+		node += 1
+	}
+	node = 0
+	for node < n {
+		var f3 int32 = 0
+		for f3 < s {
+			if boxtree.PgCell(packed, node, f3/boxtree.PgSize(), f3%boxtree.PgSize()) != boxtree.PgCell(dense, node, f3/boxtree.PgSize(), f3%boxtree.PgSize()) {
+				bad += 1
+			}
+			f3 += 1
+		}
+		node += 1
+	}
+	port.AssertEq(t, bad, 0, "and after the footnote slots are cleared")
+	port.AssertThat(t, port.CellsLen(packed) <= ((2+n)+((rows+1)*s)), "a cell a node and a row a node with generated content")
+	port.AssertThat(t, (4*port.CellsLen(packed)) < port.CellsLen(dense), "under a quarter of the dense arena")
 }

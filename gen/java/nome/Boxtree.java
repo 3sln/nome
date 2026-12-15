@@ -1488,20 +1488,42 @@ final class Boxtree {
     public static int pgFootnoteMarker() {
         return 5;
     }
-    public static int pgFootnoteNode(Port.Cells pgen, int el, int slot) {
-        int at = (el * pgStride()) + (slot * pgSize());
-        if (el < 0) {
-            return -1;
+    public static int pgPkMagic() {
+        return -1702001;
+    }
+    public static int pgPacked(Port.Cells pgen) {
+        if (Port.cellsLen(pgen) < 2) {
+            return 0;
         }
-        if ((at + 2) >= Port.cellsLen(pgen)) {
-            return -1;
+        if (Port.cellsAt(pgen, 0) == pgPkMagic()) {
+            return 1;
         }
-        return Port.cellsAt(pgen, at + 2) - 1;
+        return 0;
+    }
+    public static int pgRowCount(Port.Cells pgen) {
+        // How many node rows the arena holds, packed or dense.
+        if (pgPacked(pgen) == 1) {
+            return Port.cellsAt(pgen, 1);
+        }
+        return Port.cellsLen(pgen) / pgStride();
     }
     public static int pgCell(Port.Cells pgen, int node, int which, int f) {
         // One cell of one pseudo-element's row, or 0 past the end -- and 0
         // is `ot-none`, which is why an empty arena is a document with no
         // generated content rather than a document that breaks.
+        if (pgPacked(pgen) == 1) {
+            if (node < 0) {
+                return 0;
+            }
+            if (node >= Port.cellsAt(pgen, 1)) {
+                return 0;
+            }
+            int row = Port.cellsAt(pgen, 2 + node);
+            if (row == 0) {
+                return 0;
+            }
+            return Port.cellsAt(pgen, (row + (which * pgSize())) + f);
+        }
         int at = ((node * pgStride()) + (which * pgSize())) + f;
         if (at < 0) {
             return 0;
@@ -1510,6 +1532,71 @@ final class Boxtree {
             return 0;
         }
         return Port.cellsAt(pgen, at);
+    }
+    public static int pgFootnoteNode(Port.Cells pgen, int el, int slot) {
+        if (el < 0) {
+            return -1;
+        }
+        return pgCell(pgen, el, slot, 2) - 1;
+    }
+    public static int pgClearSlot(Port.Cells pgen, int el, int slot) {
+        // A slot's three cells made nought (a footnote flow's copy drops
+        // its calls, D1702 for the packed form): a packed node with no row
+        // already reads nought.
+        if (pgPacked(pgen) == 1) {
+            if (el < 0) {
+                return 0;
+            }
+            if (el >= Port.cellsAt(pgen, 1)) {
+                return 0;
+            }
+            int row = Port.cellsAt(pgen, 2 + el);
+            if (row == 0) {
+                return 0;
+            }
+            int pa = row + (slot * pgSize());
+            Port.cellsSet(pgen, pa, 0);
+            Port.cellsSet(pgen, pa + 1, 0);
+            Port.cellsSet(pgen, pa + 2, 0);
+            return 1;
+        }
+        int at = (el * pgStride()) + (slot * pgSize());
+        Port.cellsSet(pgen, at, 0);
+        Port.cellsSet(pgen, at + 1, 0);
+        Port.cellsSet(pgen, at + 2, 0);
+        return 1;
+    }
+    public static int pgPack(Port.Cells pgen) {
+        // The arena packed in place (D1702): answers its cells.
+        if (pgPacked(pgen) == 1) {
+            return Port.cellsLen(pgen);
+        }
+        int s = pgStride();
+        int n = Port.cellsLen(pgen) / s;
+        Port.Cells out = Port.newCells();
+        int node = 0;
+        Port.cellsPush(out, pgPkMagic());
+        Port.cellsPush(out, n);
+        Port.cellsFill(out, n, 0);
+        while (node < n) {
+            int at = node * s;
+            int f = 0;
+            int any = 0;
+            while ((f < s) && (any == 0)) {
+                if (Port.cellsAt(pgen, at + f) != 0) {
+                    any = 1;
+                }
+                f += 1;
+            }
+            if (any == 1) {
+                Port.cellsSet(out, 2 + node, Port.cellsLen(out));
+                Port.cellsAppend(out, pgen, at, s);
+            }
+            node += 1;
+        }
+        Port.cellsSwap(pgen, out);
+        Port.cellsRelease(out);
+        return Port.cellsLen(pgen);
     }
     public static int pgKeepsHere(Port.Cells pgen, int node, int which) {
         // Whether this pseudo-element holds the ELEMENT'S DESCENDANTS, which

@@ -387,10 +387,7 @@ internal static class Footpara {
         i = 0;
         while (i < Footnote.FnRecordCount(records)) {
             int el = Footnote.FnRecordAt(records, i, 1);
-            int at = (el * Boxtree.PgStride()) + (Boxtree.PgFootnoteCall() * Boxtree.PgSize());
-            Port.CellsSet(pg, at, 0);
-            Port.CellsSet(pg, at + 1, 0);
-            Port.CellsSet(pg, at + 2, 0);
+            Boxtree.PgClearSlot(pg, el, Boxtree.PgFootnoteCall());
             i += 1;
         }
         i = from;

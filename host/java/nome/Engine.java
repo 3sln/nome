@@ -1025,6 +1025,7 @@ public final class Engine {
         // The viewport is the first page's page area (D1225); see the Go host.
         d.viewportGuess(m);
         d.boxTree(this);
+        if (d.renderOwned) d.releaseCascade();
         // Kin selects geometry after root break propagation (D1124).
         Port.Cells geo = Port.newCells();
         Port.Cells facts = Port.newCells();
@@ -1090,6 +1091,7 @@ public final class Engine {
     /// answer runs again shares it.
     private void renderToStage(String source, Medium m, java.io.OutputStream out, GenMemo memo) {
         Document d = expandLazily(source, memo);
+        d.renderOwned = true;
         d.resolve(this);
         Projection p = project(d, m);
         Packs ps = cfg.packsAnswer;
@@ -1226,6 +1228,7 @@ public final class Engine {
     /// answer runs again shares it, so a memoised generator is read once.
     private byte[] renderStage(String source, Medium m, GenMemo memo) {
         Document d = expandLazily(source, memo);
+        d.renderOwned = true;
         d.resolve(this);
         Projection p = project(d, m);
         // D1462: what the config's `Packs` obtained for this render's

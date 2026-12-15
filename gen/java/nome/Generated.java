@@ -4510,18 +4510,26 @@ final class Generated {
                 int origin = el;
                 if (Port.cellsAt(listed, el) == 0) {
                     if (Dom.nodeAt(nodes, origin, Dom.nfParent()) < 0) {
+                        // D1702: every slot's chain, node by node, through
+                        // `pg-cell` (`pgen` is packed once the box tree is).
                         if (Port.cellsLen(owner) == 0) {
-                            int at = 2;
+                            int on = 0;
+                            int rn = Boxtree.pgRowCount(pgen);
+                            int slots = Boxtree.pgStride() / Boxtree.pgSize();
                             Port.cellsFill(owner, n, -1);
-                            while (at < Port.cellsLen(pgen)) {
-                                int c = Port.cellsAt(pgen, at) - 1;
-                                while (c >= 0) {
-                                    if (c < n) {
-                                        Port.cellsSet(owner, c, at / Boxtree.pgStride());
+                            while (on < rn) {
+                                int w = 0;
+                                while (w < slots) {
+                                    int c = Boxtree.pgCell(pgen, on, w, 2) - 1;
+                                    while (c >= 0) {
+                                        if (c < n) {
+                                            Port.cellsSet(owner, c, on);
+                                        }
+                                        c = Dom.nodeAt(nodes, c, Dom.nfNext());
                                     }
-                                    c = Dom.nodeAt(nodes, c, Dom.nfNext());
+                                    w += 1;
                                 }
-                                at += Boxtree.pgSize();
+                                on += 1;
                             }
                         }
                         if (Port.cellsAt(owner, el) >= 0) {

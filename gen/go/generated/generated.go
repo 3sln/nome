@@ -4775,7 +4775,6 @@ func GnGenerateAt(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 }
 
 func GnPictureList(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, imgs *port.Cells, pgen *port.Cells, out *port.Cells) int32 {
-	pgenV := pgen.V
 	// D1653 (B21 ST27): `listed` marks an element already in `out` and
 	// `owner` is each generated chain node's owning element, built once
 	// on the first detached picture: a picture asked `out` and walked
@@ -4807,18 +4806,26 @@ func GnPictureList(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 			var origin int32 = el
 			if port.CellsAt(listed, el) == 0 {
 				if dom.NodeAt(nodes, origin, dom.NfParent()) < 0 {
+					// D1702: every slot's chain, node by node, through
+					// `pg-cell` (`pgen` is packed once the box tree is).
 					if port.CellsLen(owner) == 0 {
-						var at int32 = 2
+						var on int32 = 0
+						var rn int32 = boxtree.PgRowCount(pgen)
+						var slots int32 = boxtree.PgStride() / boxtree.PgSize()
 						port.CellsFill(owner, n, -1)
-						for at < int32(len(pgenV)) {
-							var c int32 = pgenV[at] - 1
-							for c >= 0 {
-								if c < n {
-									port.CellsSet(owner, c, at/boxtree.PgStride())
+						for on < rn {
+							var w int32 = 0
+							for w < slots {
+								var c int32 = boxtree.PgCell(pgen, on, w, 2) - 1
+								for c >= 0 {
+									if c < n {
+										port.CellsSet(owner, c, on)
+									}
+									c = dom.NodeAt(nodes, c, dom.NfNext())
 								}
-								c = dom.NodeAt(nodes, c, dom.NfNext())
+								w += 1
 							}
-							at += boxtree.PgSize()
+							on += 1
 						}
 					}
 					if port.CellsAt(owner, el) >= 0 {

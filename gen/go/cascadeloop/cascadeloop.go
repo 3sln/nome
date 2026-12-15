@@ -1999,3 +1999,14 @@ func CwPseudoAt(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cel
 	// for a pseudo-element only some elements have. Answers how many.
 	return CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, p, p+1, want)
 }
+
+func CwReleaseWorking(cel *port.Cells, cmt *port.Cells, cor *port.Cells, kn *port.Cells, keepKept int32) int32 {
+	port.CellsRelease(cel)
+	port.CellsRelease(cmt)
+	port.CellsRelease(cor)
+	if keepKept == 1 {
+		return 3
+	}
+	port.CellsRelease(kn)
+	return 4
+}

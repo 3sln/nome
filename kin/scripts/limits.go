@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"nome/adjoin"
 	"nome/blocklayout"
+	"nome/boxtree"
 	"nome/bundle"
 	"nome/computed"
 	"nome/dom"
@@ -569,6 +570,21 @@ func memoryScenario() string {
 		rows, cells := computed.SvCount(st), port.CellsLen(st)
 		if rows == 0 || 2*int64(cells) >= int64(rows)*int64(computed.SvStride()) {
 			return fmt.Sprintf("dense style: %d cells for %d rows, half the dense arena is %d", cells, rows, int64(rows)*int64(computed.SvStride())/2)
+		}
+	}
+	// D1702: and `pgen`, as a projected document holds it, is packed -- a
+	// cell a node and a row only a node with generated content has (these
+	// tables have none) -- against the dense `pg-stride` cells a node.
+	{
+		e := mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "no")))
+		d := mustNome(e.Expand(doc(800)))
+		if _, err := d.Resolve(e); err != nil {
+			panic(err)
+		}
+		mustNome(e.Project(d, nome.Medium{Inline: 794 * 64, FirstRoom: 1123 * 64, NextRoom: 1123 * 64}))
+		cells, n := port.CellsLen(d.Generated(e)), dom.NodeCount(d.Nodes)
+		if n == 0 || 2*int64(cells) >= int64(n)*int64(boxtree.PgStride()) {
+			return fmt.Sprintf("dense pgen: %d cells for %d nodes, half the dense arena is %d", cells, n, int64(n)*int64(boxtree.PgStride())/2)
 		}
 	}
 	small, ns := retained(200)

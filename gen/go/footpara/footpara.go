@@ -440,10 +440,7 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	i = 0
 	for i < footnote.FnRecordCount(records) {
 		var el int32 = footnote.FnRecordAt(records, i, 1)
-		var at int32 = (el * boxtree.PgStride()) + (boxtree.PgFootnoteCall() * boxtree.PgSize())
-		port.CellsSet(pg, at, 0)
-		port.CellsSet(pg, at+1, 0)
-		port.CellsSet(pg, at+2, 0)
+		boxtree.PgClearSlot(pg, el, boxtree.PgFootnoteCall())
 		i += 1
 	}
 	i = from

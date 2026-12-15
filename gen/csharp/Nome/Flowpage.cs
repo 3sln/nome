@@ -1442,21 +1442,17 @@ internal static class Flowpage {
         return 0;
     }
     public static int FgWindows(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells placed, Port.Cells frags, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int mode, int dir, Port.Cells windows) {
-        Port.Cells @base = Port.NewCells();
         Port.Cells widths = Port.NewCells();
-        FgCopy(model, @base);
-        FgContent(@base, boxes, kids, root, width, dir, widths);
-        Round.RdLineWindows(frags, placed, lines, heights, @base, brk, Port.NewCells(), windows);
-        FgAdjust(boxes, kids, facts, raw, @base, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows);
+        FgContent(model, boxes, kids, root, width, dir, widths);
+        Round.RdLineWindows(frags, placed, lines, heights, model, brk, Port.NewCells(), windows);
+        FgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows);
         return 0;
     }
     public static int FgBands(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells budget, Port.Cells placed, Port.Cells frags, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells shapes, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int mode, int dir, int ordinal, Port.Cells windows, Port.Cells origins, Port.Cells bands) {
-        Port.Cells @base = Port.NewCells();
         Port.Cells widths = Port.NewCells();
-        FgCopy(model, @base);
-        FgContent(@base, boxes, kids, root, width, dir, widths);
-        Round.RdLineWindows(frags, placed, lines, heights, @base, brk, Port.NewCells(), windows);
-        FgAdjust(boxes, kids, facts, raw, @base, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows);
-        return Round.RdFrameBands(frags, placed, boxes, kids, facts, @base, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
+        FgContent(model, boxes, kids, root, width, dir, widths);
+        Round.RdLineWindows(frags, placed, lines, heights, model, brk, Port.NewCells(), windows);
+        FgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows);
+        return Round.RdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
     }
 }

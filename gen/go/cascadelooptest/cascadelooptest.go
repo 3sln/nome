@@ -990,3 +990,61 @@ func TestAPackedStyleArenaAnswersWhatTheDenseOneDid(t *testing.T) {
 	port.AssertEq(t, computed.SvFind(style, index, 50, 7, 2, 1), n, "and is found")
 	port.AssertEq(t, computed.SvFind(style, index, 4, 2, 2, 1), computed.SvFind(dense, didx, 4, 2, 2, 1), "the packed rows still are")
 }
+
+func TestARenderGivesBackOnlyTheWorkingArenas(t *testing.T) {
+	// D1702: `cw-release-working` empties the element list, the
+	// matches and their order -- and the kept matches unless a later
+	// cascade replays them -- and leaves every arena the box tree, the
+	// projection and emission read (the declaration facts, the property
+	// order, the writing modes); a cascade after it begins as on fresh
+	// arenas, replaying the kept matches only when they were kept.
+	var nodes *port.Cells = port.NewCells()
+	var cel *port.Cells = port.NewCells()
+	var cmt *port.Cells = port.NewCells()
+	var cdr *port.Cells = port.NewCells()
+	var cdx *port.Cells = port.NewCells()
+	var cdb *port.Cells = port.NewCells()
+	var cpp *port.Cells = port.NewCells()
+	var cwm *port.Cells = port.NewCells()
+	var cor *port.Cells = port.NewCells()
+	var kp *port.Cells = port.NewCells()
+	var kn *port.Cells = port.NewCells()
+	var fresh *port.Cells = port.NewCells()
+	ltDoc(nodes)
+	ltBegin(nodes, cel, cmt, cdr, cdx, cdb, cpp, cwm, cor)
+	ltBegin(nodes, fresh, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	port.CellsPush(cmt, 4)
+	port.CellsPush(cor, 2)
+	port.CellsPush(cdx, 9)
+	port.CellsPush(cdb, 8)
+	port.CellsPush(cpp, 7)
+	port.CellsPush(kn, 3)
+	port.CellsPush(kn, 1)
+	var nwm int32 = port.CellsLen(cwm)
+	var npp int32 = port.CellsLen(cpp)
+	port.AssertEq(t, cascadeloop.CwReleaseWorking(cel, cmt, cor, kn, 1), 3, "three, the kept matches kept")
+	port.AssertEq(t, port.CellsLen(cel)+(port.CellsLen(cmt)+port.CellsLen(cor)), 0, "the three empty")
+	port.AssertEq(t, port.CellsLen(kn), 2, "the kept matches kept")
+	port.AssertEq(t, port.CellsAt(cdx, port.CellsLen(cdx)-1), 9, "the declaration facts stay")
+	port.AssertEq(t, port.CellsAt(cdb, port.CellsLen(cdb)-1), 8, "...")
+	port.AssertEq(t, port.CellsLen(cpp), npp, "the property order stays")
+	port.AssertEq(t, port.CellsAt(cpp, npp-1), 7, "...")
+	port.AssertEq(t, port.CellsLen(cwm), nwm, "the writing modes stay")
+	cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, port.NewBytes(), port.NewCells(), kp, kn, nodes, port.NewCells(), port.NewCells(), 0)
+	port.AssertEq(t, port.CellsLen(kp), 2, "the next cascade replays what was kept")
+	port.AssertEq(t, port.CellsLen(cel), port.CellsLen(fresh), "and lists the elements again")
+	var i int32 = 0
+	var bad int32 = 0
+	for i < port.CellsLen(fresh) {
+		if port.CellsAt(cel, i) != port.CellsAt(fresh, i) {
+			bad += 1
+		}
+		i += 1
+	}
+	port.AssertEq(t, bad, 0, "as a cascade on fresh arenas does")
+	port.CellsPush(kn, 5)
+	port.AssertEq(t, cascadeloop.CwReleaseWorking(cel, cmt, cor, kn, 0), 4, "four, nothing kept")
+	port.AssertEq(t, port.CellsLen(kn), 0, "the kept matches gone")
+	cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, port.NewBytes(), port.NewCells(), kp, kn, nodes, port.NewCells(), port.NewCells(), 0)
+	port.AssertEq(t, port.CellsLen(kp), 0, "so the next cascade matches every sheet again")
+}

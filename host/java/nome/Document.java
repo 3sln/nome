@@ -45,6 +45,9 @@ public final class Document {
     final Port.Cells hostSums = Port.newCells();
     final Port.Cells blockMarks = Port.newCells();
     boolean blockOrdered = false;
+    /// The document is render's own (D1702): the cascade's working arenas go
+    /// once the box tree is built; see the Go host's renderOwned.
+    boolean renderOwned = false;
     /// The lazy render's memo (D1694): `Lazyorder.lzMemoPut`'s store.
     final Port.Cells memo = Port.newCells();
 
@@ -663,6 +666,8 @@ public final class Document {
             // D1694: the fix-ups' boxes put back in their owners' blocks.
             boxRoot = Lazyorder.lzBoxBlockOrder(boxes, boxKids, boxMarks, boxRoot);
         }
+        // D1702: pgen packed, one cell a node; see the Go host.
+        Boxtree.pgPack(g);
         boxBuilt = true;
         return boxRoot;
     }}
@@ -1659,6 +1664,12 @@ public final class Document {
     final Port.Cells cq = Port.newCells();
 
     /// Does any sheet hold a rule under `@container` (D1323)?
+    /// D1702: the cascade's working arenas given back once the box tree is
+    /// built (kin's cw-release-working); see the Go host.
+    void releaseCascade() {
+        Cascadeloop.cwReleaseWorking(cw[0], cw[1], cw[7], cw[10], containerRules() ? 1 : 0);
+    }
+
     boolean containerRules() {
         for (StyleSheet s : sheets) if (Cq.cqAny(s.applies) == 1) return true;
         // B24: a `cq*` length also reads the containers' sizes.

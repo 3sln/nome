@@ -206,4 +206,103 @@ public static class Generatedtest {
         Port.AssertEq(Port.CellsAt(text, Dom.NodeAt(nodes, first, Dom.NfStart())), 46, "the dot");
         Port.AssertEq(Dom.NodeAt(nodes, after, Dom.NfSpan()), 1, "following content has its own node");
     }
+    internal static int PkNext(int x) {
+        return ((x * 1103) + 12345) % 65536;
+    }
+    [Xunit.Fact]
+    public static void TestAPackedPgenAnswersEveryCellAsTheDenseOne() {
+        // D1702: `pg-pack` keeps a cell a node and a row a node with any
+        // cell set; every cell of every slot, the row count, a footnote
+        // node and a cleared slot read the same through the packed arena
+        // as through the dense one, past the end too; packing twice is
+        // packing once; and the arena is a fraction of the dense one when
+        // few nodes have generated content.
+        Port.Cells dense = Port.NewCells();
+        Port.Cells packed = Port.NewCells();
+        int n = 400;
+        int s = Boxtree.PgStride();
+        int x = 7;
+        int node = 0;
+        int bad = 0;
+        int rows = 0;
+        while (node < n) {
+            x = PkNext(x);
+            if ((x % 16) < 1) {
+                int f = 0;
+                rows += 1;
+                while (f < s) {
+                    x = PkNext(x);
+                    if ((x % 4) < 1) {
+                        Port.CellsPush(dense, (x % 9) - 1);
+                    } else {
+                        Port.CellsPush(dense, 0);
+                    }
+                    f += 1;
+                }
+            } else {
+                int g = 0;
+                while (g < s) {
+                    Port.CellsPush(dense, 0);
+                    g += 1;
+                }
+            }
+            node += 1;
+        }
+        // One row whose only set cell is its last: a row is kept for any cell.
+        Port.CellsSet(dense, (3 * s) - 1, 5);
+        int c = 0;
+        while (c < Port.CellsLen(dense)) {
+            Port.CellsPush(packed, Port.CellsAt(dense, c));
+            c += 1;
+        }
+        Boxtree.PgPack(packed);
+        Port.AssertEq(Boxtree.PgPacked(packed), 1, "packed");
+        Port.AssertEq(Boxtree.PgPacked(dense), 0, "the dense one is not");
+        Port.AssertEq(Boxtree.PgRowCount(packed), Boxtree.PgRowCount(dense), "the same rows");
+        int size = Port.CellsLen(packed);
+        Boxtree.PgPack(packed);
+        Port.AssertEq(Port.CellsLen(packed), size, "packing twice is packing once");
+        node = -2;
+        while (node < (n + 3)) {
+            int w = 0;
+            while (w < (s / Boxtree.PgSize())) {
+                int f2 = 0;
+                while (f2 < Boxtree.PgSize()) {
+                    if (Boxtree.PgCell(packed, node, w, f2) != Boxtree.PgCell(dense, node, w, f2)) {
+                        bad += 1;
+                    }
+                    f2 += 1;
+                }
+                if (Boxtree.PgFootnoteNode(packed, node, w) != Boxtree.PgFootnoteNode(dense, node, w)) {
+                    bad += 1;
+                }
+                w += 1;
+            }
+            node += 1;
+        }
+        Port.AssertEq(bad, 0, "every cell, every footnote node");
+        Port.AssertEq(Boxtree.PgCell(packed, 2, 6, 2), 5, "the row kept for its last cell");
+        node = 0;
+        while (node < n) {
+            if ((node % 3) == 0) {
+                Boxtree.PgClearSlot(packed, node, Boxtree.PgFootnoteCall());
+                Boxtree.PgClearSlot(dense, node, Boxtree.PgFootnoteCall());
+            }
+            node += 1;
+        }
+        node = 0;
+        while (node < n) {
+            int f3 = 0;
+            while (f3 < s) {
+                if (Boxtree.PgCell(packed, node, f3 / Boxtree.PgSize(), f3 % Boxtree.PgSize()) != Boxtree.PgCell(dense, node, f3 / Boxtree.PgSize(), f3 % Boxtree.PgSize())) {
+                    bad += 1;
+                }
+                f3 += 1;
+            }
+            node += 1;
+        }
+        Port.AssertEq(bad, 0, "and after the footnote slots are cleared");
+        Port.AssertThat(Port.CellsLen(packed) <= ((2 + n) + ((rows + 1) * s)), "a cell a node and a row a node with generated content");
+        Port.AssertThat((4 * Port.CellsLen(packed)) < Port.CellsLen(dense), "under a quarter of the dense arena");
+    }
 }

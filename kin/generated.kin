@@ -68,7 +68,7 @@
             [nome.xref :refer [xr-placeholder xr-fn-at xr-fn-counter
                                xr-fn-counters xr-arg-at xr-style-at xr-sep-at
                                xr-resolve]]
-            [nome.boxtree :refer [pg-stride pg-size pg-before pg-after
+            [nome.boxtree :refer [pg-stride pg-size pg-before pg-after pg-cell pg-row-count
                                   pg-self pg-empty pg-text pg-marker pg-footnote-call pg-footnote-marker pg-wrappers bx-count bx-at bf-el
                                   pg-wrapper bx-ranked]]
             [nome.display :refer [dp-parse dp-marker ot-none ot-inline
@@ -4170,16 +4170,22 @@
             (let [^:mut ^I32 origin el]
               (if (== (cells-at listed el) 0)
                 (do (if (< (node-at nodes origin (nf-parent)) 0)
-                      (do (if (== (cells-len owner) 0)
-                            (let [^:mut ^I32 at 2]
+                      (do (comment "D1702: every slot's chain, node by node, through")
+                          (comment "`pg-cell` (`pgen` is packed once the box tree is).")
+                          (if (== (cells-len owner) 0)
+                            (let [^:mut ^I32 on 0 ^I32 rn (pg-row-count pgen)
+                                  ^I32 slots (quot (pg-stride) (pg-size))]
                               (cells-fill owner n -1)
-                              (while (< at (cells-len pgen))
-                                (let [^:mut ^I32 c (- (cells-at pgen at) 1)]
-                                  (while (>= c 0)
-                                    (do (if (< c n)
-                                          (cells-set owner c (quot at (pg-stride))))
-                                        (set c (node-at nodes c (nf-next)))))
-                                  (set at (+ at (pg-size)))))))
+                              (while (< on rn)
+                                (let [^:mut ^I32 w 0]
+                                  (while (< w slots)
+                                    (let [^:mut ^I32 c (- (pg-cell pgen on w 2) 1)]
+                                      (while (>= c 0)
+                                        (do (if (< c n)
+                                              (cells-set owner c on))
+                                            (set c (node-at nodes c (nf-next)))))
+                                      (set w (+ w 1))))
+                                  (set on (+ on 1))))))
                           (if (>= (cells-at owner el) 0)
                             (set origin (cells-at owner el)))))
                     (while (>= origin 0)

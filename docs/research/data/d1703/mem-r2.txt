@@ -1,0 +1,11 @@
+# D1702+D1703 vs main 77c18b48f: Render path, /usr/bin/time -l, 2 interleaved rounds
+single250.html	rust	base: fp 290-322 MB cpu min 3.63 med 3.84 ins 51.36G sha 2619c28c4dd0	new: fp 273-286 MB cpu min 3.64 med 3.74 ins 51.37G sha 2619c28c4dd0	fp new/base 0.915 (26 MB) ins 1.0001 same True
+single250.html	go	base: fp 872-910 MB cpu min 6.65 med 6.68 ins 99.20G sha 2619c28c4dd0	new: fp 710-829 MB cpu min 6.78 med 6.89 ins 99.19G sha 2619c28c4dd0	fp new/base 0.863 (122 MB) ins 0.9999 same True
+single1000.html	rust	base: fp 1129-1232 MB cpu min 14.14 med 14.50 ins 196.81G sha 967116e93932	new: fp 942-1109 MB cpu min 13.69 med 13.88 ins 196.39G sha 967116e93932	fp new/base 0.869 (155 MB) ins 0.9979 same True
+single1000.html	go	base: fp 3001-3020 MB cpu min 25.09 med 25.64 ins 376.73G sha 967116e93932	new: fp 2581-2668 MB cpu min 25.36 med 25.90 ins 376.04G sha 967116e93932	fp new/base 0.872 (386 MB) ins 0.9982 same True
+split250.html	rust	base: fp 406-421 MB cpu min 4.74 med 4.74 ins 70.15G sha 028351552b44	new: fp 336-417 MB cpu min 4.68 med 4.74 ins 70.13G sha 028351552b44	fp new/base 0.910 (37 MB) ins 0.9998 same True
+split250.html	go	base: fp 1206-1270 MB cpu min 8.79 med 8.91 ins 135.49G sha 028351552b44	new: fp 978-980 MB cpu min 9.01 med 9.04 ins 135.46G sha 028351552b44	fp new/base 0.791 (259 MB) ins 0.9998 same True
+split1000.html	rust	base: fp 1747-2084 MB cpu min 19.62 med 19.79 ins 280.55G sha 1c9d65209591	new: fp 1437-1484 MB cpu min 19.40 med 19.56 ins 280.20G sha 1c9d65209591	fp new/base 0.763 (455 MB) ins 0.9987 same True
+split1000.html	go	base: fp 4517-4520 MB cpu min 36.88 med 37.19 ins 542.45G sha 1c9d65209591	new: fp 4413-4425 MB cpu min 35.60 med 35.91 ins 542.47G sha 1c9d65209591	fp new/base 0.978 (100 MB) ins 1.0000 same True
+book96.html	rust	base: fp 259-298 MB cpu min 2.46 med 2.58 ins 33.35G sha 1f813b327d23	new: fp 268-271 MB cpu min 2.42 med 2.55 ins 33.40G sha 1f813b327d23	fp new/base 0.968 (9 MB) ins 1.0014 same True
+book96.html	go	base: fp 602-613 MB cpu min 4.21 med 4.24 ins 62.76G sha 1f813b327d23	new: fp 614-619 MB cpu min 4.35 med 4.36 ins 62.83G sha 1f813b327d23	fp new/base 1.014 (-9 MB) ins 1.0012 same True

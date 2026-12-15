@@ -8,7 +8,7 @@
             [nome.dom :refer [node-count node-at node-put new-element nf-kind
                               nf-first nf-last nf-next nf-prev nf-parent nf-span nk-text nk-element]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-el bf-count bf-outer
-                                  pg-stride pg-size pg-footnote-call bx-ranked]]
+                                  pg-footnote-call pg-clear-slot bx-ranked]]
             [nome.display :refer [ot-inline ot-block dp-size dp-outer]]
             [nome.footnote :refer [fn-record-count fn-record-at]]
             [nome.margin :refer [mg-root-rows mg-box-rows mg-cands mg-context]]
@@ -310,9 +310,8 @@
             (set i (+ i 1))))
       (set i 0)
       (while (< i (fn-record-count records))
-        (do (let [^I32 el (fn-record-at records i 1)
-                  ^I32 at (+ (* el (pg-stride)) (* (pg-footnote-call) (pg-size)))]
-              (cells-set pg at 0) (cells-set pg (+ at 1) 0) (cells-set pg (+ at 2) 0))
+        (do (let [^I32 el (fn-record-at records i 1)]
+              (pg-clear-slot pg el (pg-footnote-call)))
             (set i (+ i 1))))
       (set i from)
       (while (< i (+ from want))

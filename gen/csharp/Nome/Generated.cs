@@ -4510,18 +4510,26 @@ internal static class Generated {
                 int origin = el;
                 if (Port.CellsAt(listed, el) == 0) {
                     if (Dom.NodeAt(nodes, origin, Dom.NfParent()) < 0) {
+                        // D1702: every slot's chain, node by node, through
+                        // `pg-cell` (`pgen` is packed once the box tree is).
                         if (Port.CellsLen(owner) == 0) {
-                            int at = 2;
+                            int on = 0;
+                            int rn = Boxtree.PgRowCount(pgen);
+                            int slots = Boxtree.PgStride() / Boxtree.PgSize();
                             Port.CellsFill(owner, n, -1);
-                            while (at < Port.CellsLen(pgen)) {
-                                int c = Port.CellsAt(pgen, at) - 1;
-                                while (c >= 0) {
-                                    if (c < n) {
-                                        Port.CellsSet(owner, c, at / Boxtree.PgStride());
+                            while (on < rn) {
+                                int w = 0;
+                                while (w < slots) {
+                                    int c = Boxtree.PgCell(pgen, on, w, 2) - 1;
+                                    while (c >= 0) {
+                                        if (c < n) {
+                                            Port.CellsSet(owner, c, on);
+                                        }
+                                        c = Dom.NodeAt(nodes, c, Dom.NfNext());
                                     }
-                                    c = Dom.NodeAt(nodes, c, Dom.NfNext());
+                                    w += 1;
                                 }
-                                at += Boxtree.PgSize();
+                                on += 1;
                             }
                         }
                         if (Port.CellsAt(owner, el) >= 0) {

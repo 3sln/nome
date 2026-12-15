@@ -75,7 +75,7 @@
                               bytes-len bytes-at bytes-push bytes-drop
                               bytes-blob]]
             [nome.port :refer [blob-u8 blob-len cells-len cells-at cells-push
-                               cells-set cells-drop]]
+                               cells-set cells-drop cells-release]]
             [nome.dom :refer [node-count node-at first-child nf-kind nf-next
                               nf-parent flat-parent nf-shadow nf-ns ns-html nk-element name-folds doc-xml
                               nf-tag nk-document nf-attrs attr-at af-next]]
@@ -1885,3 +1885,28 @@
   (comment "the rows `cw-pseudo` writes for that element, in the same order,")
   (comment "for a pseudo-element only some elements have. Answers how many.")
   (return (cw-styles cel cmt cdr cdx cdb cpp cor cwm style p (+ p 1) want)))
+
+;; D1702 (B21 ST41): THE WORKING ARENAS A RENDER IS DONE WITH. Once the
+;; generated content is made (`gn-generate-at`) and, in a lazy render, the
+;; records are in unit order (`lz-block-order`, which reads the element list),
+;; nothing in a render reads the element list, the matches or their order
+;; again: the box tree, the projection and emission read the packed style
+;; arena, the declaration facts and texts (`cdx`, `cdb`, `cdt`), the page
+;; contexts (`cpg`) and the writing modes (`cwm`), which stay. They were held
+;; to the last byte -- 0.18 MB a page of the owner's report, ~5% of Go's peak
+;; and ~10% of Rust's (D1695). A host gives them back where its render owns
+;; the document (never under `Project`, whose caller may still ask a
+;; pseudo-element's winner). A cascade after this one (`@container`, B24)
+;; refills them from the sheets (`cw-begin-at` drops each); `keep-kept` 1
+;; keeps the kept matches (`kn`), which that cascade replays instead of
+;; matching every sheet again -- only a cache, so dropping them changes no
+;; answer, only that cascade's cost. Answers how many arenas it gave back.
+(defn ^:pub ^I32 cw-release-working [^:mut ^Cells cel ^:mut ^Cells cmt
+                                     ^:mut ^Cells cor ^:mut ^Cells kn
+                                     ^I32 keep-kept]
+  (cells-release cel)
+  (cells-release cmt)
+  (cells-release cor)
+  (if (== keep-kept 1) (return 3))
+  (cells-release kn)
+  (return 4))

@@ -1490,20 +1490,42 @@ pub fn pg_footnote_call() -> i32 {
 pub fn pg_footnote_marker() -> i32 {
     return 5;
 }
-pub fn pg_footnote_node(pgen: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
-    let at: i32 = (el * pg_stride()) + (slot * pg_size());
-    if el < 0 {
-        return -1;
-    }
-    if (at + 2) >= crate::port::cells_len(pgen) {
-        return -1;
-    }
-    return crate::port::cells_at(pgen, at + 2) - 1;
+pub fn pg_pk_magic() -> i32 {
+    return -1702001;
 }
-pub(crate) fn pg_cell(pgen: &mut crate::port::Cells, node: i32, which: i32, f: i32) -> i32 {
+pub fn pg_packed(pgen: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(pgen) < 2 {
+        return 0;
+    }
+    if crate::port::cells_at(pgen, 0) == pg_pk_magic() {
+        return 1;
+    }
+    return 0;
+}
+pub fn pg_row_count(pgen: &mut crate::port::Cells) -> i32 {
+    // How many node rows the arena holds, packed or dense.
+    if pg_packed(pgen) == 1 {
+        return crate::port::cells_at(pgen, 1);
+    }
+    return crate::port::cells_len(pgen) / pg_stride();
+}
+pub fn pg_cell(pgen: &mut crate::port::Cells, node: i32, which: i32, f: i32) -> i32 {
     // One cell of one pseudo-element's row, or 0 past the end -- and 0
     // is `ot-none`, which is why an empty arena is a document with no
     // generated content rather than a document that breaks.
+    if pg_packed(pgen) == 1 {
+        if node < 0 {
+            return 0;
+        }
+        if node >= crate::port::cells_at(pgen, 1) {
+            return 0;
+        }
+        let row: i32 = crate::port::cells_at(pgen, 2 + node);
+        if row == 0 {
+            return 0;
+        }
+        return crate::port::cells_at(pgen, (row + (which * pg_size())) + f);
+    }
     let at: i32 = ((node * pg_stride()) + (which * pg_size())) + f;
     if at < 0 {
         return 0;
@@ -1512,6 +1534,71 @@ pub(crate) fn pg_cell(pgen: &mut crate::port::Cells, node: i32, which: i32, f: i
         return 0;
     }
     return crate::port::cells_at(pgen, at);
+}
+pub fn pg_footnote_node(pgen: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    if el < 0 {
+        return -1;
+    }
+    return pg_cell(pgen, el, slot, 2) - 1;
+}
+pub fn pg_clear_slot(mut pgen: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    // A slot's three cells made nought (a footnote flow's copy drops
+    // its calls, D1702 for the packed form): a packed node with no row
+    // already reads nought.
+    if pg_packed(pgen) == 1 {
+        if el < 0 {
+            return 0;
+        }
+        if el >= crate::port::cells_at(pgen, 1) {
+            return 0;
+        }
+        let row: i32 = crate::port::cells_at(pgen, 2 + el);
+        if row == 0 {
+            return 0;
+        }
+        let pa: i32 = row + (slot * pg_size());
+        crate::port::cells_set(pgen, pa, 0);
+        crate::port::cells_set(pgen, pa + 1, 0);
+        crate::port::cells_set(pgen, pa + 2, 0);
+        return 1;
+    }
+    let at: i32 = (el * pg_stride()) + (slot * pg_size());
+    crate::port::cells_set(pgen, at, 0);
+    crate::port::cells_set(pgen, at + 1, 0);
+    crate::port::cells_set(pgen, at + 2, 0);
+    return 1;
+}
+pub fn pg_pack(mut pgen: &mut crate::port::Cells) -> i32 {
+    // The arena packed in place (D1702): answers its cells.
+    if pg_packed(pgen) == 1 {
+        return crate::port::cells_len(pgen);
+    }
+    let s: i32 = pg_stride();
+    let n: i32 = crate::port::cells_len(pgen) / s;
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut node: i32 = 0;
+    crate::port::cells_push(out, pg_pk_magic());
+    crate::port::cells_push(out, n);
+    crate::port::cells_fill(out, n, 0);
+    while node < n {
+        let at: i32 = node * s;
+        let mut f: i32 = 0;
+        let mut any: i32 = 0;
+        while (f < s) && (any == 0) {
+            if crate::port::cells_at(pgen, at + f) != 0 {
+                any = 1;
+            }
+            f += 1;
+        }
+        if any == 1 {
+            crate::port::cells_set(out, 2 + node, crate::port::cells_len(out));
+            crate::port::cells_append(out, pgen, at, s);
+        }
+        node += 1;
+    }
+    crate::port::cells_swap(pgen, out);
+    crate::port::cells_release(out);
+    return crate::port::cells_len(pgen);
 }
 pub(crate) fn pg_keeps_here(pgen: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
     // Whether this pseudo-element holds the ELEMENT'S DESCENDANTS, which

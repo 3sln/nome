@@ -1,0 +1,22 @@
+# D1703 probe: fg-content run in place, model compared cell for cell before/after each call; every tracked test/**/*.html + the stress inputs (1,593 inputs); only inputs taking the flow path print calls
+in/single1000.html	   2 FGPROBE same 
+in/single250.html	   2 FGPROBE same 
+in/split1000.html	   2 FGPROBE same 
+in/split250.html	   2 FGPROBE same 
+test/acceptance/report-footnotes.html	   2 FGPROBE same 
+test/chromediff/report-cover-page.html	   3 FGPROBE same 
+test/chromediff/report-footnotes.html	   2 FGPROBE same 
+test/chromediff/report-landscape-appendix.html	   4 FGPROBE same 
+test/chromediff/repro/named-page-grid-width.html	   3 FGPROBE same 
+test/chromediff/repro/named-page-margins.html	   3 FGPROBE same 
+test/chromediff/repro/named-page-table.html	   3 FGPROBE same 
+test/chromediff/repro/named-page.html	   3 FGPROBE same 
+test/chromediff/repro/result-rows-margins.html	   2 FGPROBE same 
+test/driver/render/blank-pages.html	   3 FGPROBE same 
+test/driver/render/doc.html	   8 FGPROBE same 
+test/driver/render/footnote-report.html	   4 FGPROBE same 
+test/driver/render/page-groups.html	   3 FGPROBE same 
+test/driver/render/root-break.html	   3 FGPROBE same 
+test/wpt/css/css-page/layers-001-print.html	   2 FGPROBE same 
+test/wpt/css/css-page/layers-003-print.html	   2 FGPROBE same 
+# total: 20 flow-path inputs, 58 calls, 0 differ

@@ -1,0 +1,13 @@
+# D1702 alone vs main 77c18b48f: Render path (NOME_RENDER_LAZY=1 drivers), /usr/bin/time -l, 2 interleaved rounds
+single250.html	rust	base: fp 287-307 MB cpu min 3.51 med 3.53 ins 51.34G sha 2619c28c4dd0	new: fp 257-295 MB cpu min 3.56 med 3.57 ins 51.38G sha 2619c28c4dd0	fp new/base 0.929 (21 MB) ins 1.0006 same True
+single250.html	go	base: fp 861-910 MB cpu min 6.47 med 6.73 ins 99.12G sha 2619c28c4dd0	new: fp 804-817 MB cpu min 6.55 med 7.07 ins 99.41G sha 2619c28c4dd0	fp new/base 0.915 (75 MB) ins 1.0030 same True
+single1000.html	rust	base: fp 1091-1262 MB cpu min 13.60 med 14.21 ins 196.58G sha 967116e93932	new: fp 977-1061 MB cpu min 14.60 med 14.62 ins 196.82G sha 967116e93932	fp new/base 0.866 (157 MB) ins 1.0012 same True
+single1000.html	go	base: fp 2988-2995 MB cpu min 25.51 med 26.42 ins 376.23G sha 967116e93932	new: fp 2873-2891 MB cpu min 27.42 med 27.51 ins 376.84G sha 967116e93932	fp new/base 0.963 (109 MB) ins 1.0016 same True
+split250.html	rust	base: fp 423-476 MB cpu min 4.72 med 5.08 ins 70.14G sha 028351552b44	new: fp 344-444 MB cpu min 4.91 med 4.97 ins 70.20G sha 028351552b44	fp new/base 0.876 (56 MB) ins 1.0009 same True
+split250.html	go	base: fp 1136-1253 MB cpu min 9.45 med 10.12 ins 135.45G sha 028351552b44	new: fp 1100-1102 MB cpu min 9.05 med 9.17 ins 135.49G sha 028351552b44	fp new/base 0.921 (94 MB) ins 1.0004 same True
+split1000.html	rust	base: fp 2032-2046 MB cpu min 20.52 med 20.64 ins 280.57G sha 1c9d65209591	new: fp 1417-1583 MB cpu min 19.51 med 20.06 ins 280.55G sha 1c9d65209591	fp new/base 0.736 (539 MB) ins 0.9999 same True
+split1000.html	go	base: fp 5086-5116 MB cpu min 38.11 med 38.68 ins 543.24G sha 1c9d65209591	new: fp 3999-4008 MB cpu min 39.10 med 39.71 ins 542.27G sha 1c9d65209591	fp new/base 0.785 (1097 MB) ins 0.9982 same True
+book24.html	rust	base: fp 80-86 MB cpu min 0.62 med 0.66 ins 8.52G sha bbfcccbfdc88	new: fp 79-82 MB cpu min 0.64 med 0.68 ins 8.52G sha bbfcccbfdc88	fp new/base 0.970 (2 MB) ins 0.9998 same True
+book24.html	go	base: fp 172-173 MB cpu min 1.11 med 1.24 ins 16.06G sha bbfcccbfdc88	new: fp 162-182 MB cpu min 1.14 med 1.21 ins 16.03G sha bbfcccbfdc88	fp new/base 0.998 (0 MB) ins 0.9982 same True
+book96.html	rust	base: fp 300-308 MB cpu min 2.37 med 2.40 ins 33.36G sha 1f813b327d23	new: fp 234-307 MB cpu min 2.39 med 2.42 ins 33.36G sha 1f813b327d23	fp new/base 0.891 (33 MB) ins 0.9999 same True
+book96.html	go	base: fp 614-636 MB cpu min 4.23 med 4.24 ins 62.68G sha 1f813b327d23	new: fp 602-618 MB cpu min 4.23 med 4.24 ins 62.78G sha 1f813b327d23	fp new/base 0.977 (15 MB) ins 1.0015 same True

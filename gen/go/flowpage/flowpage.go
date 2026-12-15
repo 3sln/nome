@@ -1589,21 +1589,17 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 }
 
 func FgWindows(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, width int32, mode int32, dir int32, windows *port.Cells) int32 {
-	var base *port.Cells = port.NewCells()
 	var widths *port.Cells = port.NewCells()
-	fgCopy(model, base)
-	fgContent(base, boxes, kids, root, width, dir, widths)
-	round.RdLineWindows(frags, placed, lines, heights, base, brk, port.NewCells(), windows)
-	fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows)
+	fgContent(model, boxes, kids, root, width, dir, widths)
+	round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
+	fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows)
 	return 0
 }
 
 func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, width int32, mode int32, dir int32, ordinal int32, windows *port.Cells, origins *port.Cells, bands *port.Cells) int32 {
-	var base *port.Cells = port.NewCells()
 	var widths *port.Cells = port.NewCells()
-	fgCopy(model, base)
-	fgContent(base, boxes, kids, root, width, dir, widths)
-	round.RdLineWindows(frags, placed, lines, heights, base, brk, port.NewCells(), windows)
-	fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows)
-	return round.RdFrameBands(frags, placed, boxes, kids, facts, base, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands)
+	fgContent(model, boxes, kids, root, width, dir, widths)
+	round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
+	fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows)
+	return round.RdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands)
 }

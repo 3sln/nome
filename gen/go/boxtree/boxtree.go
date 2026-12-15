@@ -1618,23 +1618,48 @@ func PgFootnoteMarker() int32 {
 	return 5
 }
 
-func PgFootnoteNode(pgen *port.Cells, el int32, slot int32) int32 {
-	pgenV := pgen.V
-	var at int32 = (el * PgStride()) + (slot * PgSize())
-	if el < 0 {
-		return -1
-	}
-	if (at + 2) >= int32(len(pgenV)) {
-		return -1
-	}
-	return pgenV[at+2] - 1
+func PgPkMagic() int32 {
+	return -1702001
 }
 
-func pgCell(pgen *port.Cells, node int32, which int32, f int32) int32 {
+func PgPacked(pgen *port.Cells) int32 {
+	pgenV := pgen.V
+	if int32(len(pgenV)) < 2 {
+		return 0
+	}
+	if pgenV[0] == PgPkMagic() {
+		return 1
+	}
+	return 0
+}
+
+func PgRowCount(pgen *port.Cells) int32 {
+	pgenV := pgen.V
+	// How many node rows the arena holds, packed or dense.
+	if PgPacked(pgen) == 1 {
+		return pgenV[1]
+	}
+	return int32(len(pgenV)) / PgStride()
+}
+
+func PgCell(pgen *port.Cells, node int32, which int32, f int32) int32 {
 	pgenV := pgen.V
 	// One cell of one pseudo-element's row, or 0 past the end -- and 0
 	// is `ot-none`, which is why an empty arena is a document with no
 	// generated content rather than a document that breaks.
+	if PgPacked(pgen) == 1 {
+		if node < 0 {
+			return 0
+		}
+		if node >= pgenV[1] {
+			return 0
+		}
+		var row int32 = pgenV[2+node]
+		if row == 0 {
+			return 0
+		}
+		return pgenV[(row+(which*PgSize()))+f]
+	}
 	var at int32 = ((node * PgStride()) + (which * PgSize())) + f
 	if at < 0 {
 		return 0
@@ -1645,11 +1670,80 @@ func pgCell(pgen *port.Cells, node int32, which int32, f int32) int32 {
 	return pgenV[at]
 }
 
+func PgFootnoteNode(pgen *port.Cells, el int32, slot int32) int32 {
+	if el < 0 {
+		return -1
+	}
+	return PgCell(pgen, el, slot, 2) - 1
+}
+
+func PgClearSlot(pgen *port.Cells, el int32, slot int32) int32 {
+	pgenV := pgen.V
+	// A slot's three cells made nought (a footnote flow's copy drops
+	// its calls, D1702 for the packed form): a packed node with no row
+	// already reads nought.
+	if PgPacked(pgen) == 1 {
+		if el < 0 {
+			return 0
+		}
+		if el >= pgenV[1] {
+			return 0
+		}
+		var row int32 = pgenV[2+el]
+		if row == 0 {
+			return 0
+		}
+		var pa int32 = row + (slot * PgSize())
+		pgenV[pa] = 0
+		pgenV[pa+1] = 0
+		pgenV[pa+2] = 0
+		return 1
+	}
+	var at int32 = (el * PgStride()) + (slot * PgSize())
+	pgenV[at] = 0
+	pgenV[at+1] = 0
+	pgenV[at+2] = 0
+	return 1
+}
+
+func PgPack(pgen *port.Cells) int32 {
+	// The arena packed in place (D1702): answers its cells.
+	if PgPacked(pgen) == 1 {
+		return port.CellsLen(pgen)
+	}
+	var s int32 = PgStride()
+	var n int32 = port.CellsLen(pgen) / s
+	var out *port.Cells = port.NewCells()
+	var node int32 = 0
+	port.CellsPush(out, PgPkMagic())
+	port.CellsPush(out, n)
+	port.CellsFill(out, n, 0)
+	for node < n {
+		var at int32 = node * s
+		var f int32 = 0
+		var any int32 = 0
+		for (f < s) && (any == 0) {
+			if port.CellsAt(pgen, at+f) != 0 {
+				any = 1
+			}
+			f += 1
+		}
+		if any == 1 {
+			port.CellsSet(out, 2+node, port.CellsLen(out))
+			port.CellsAppend(out, pgen, at, s)
+		}
+		node += 1
+	}
+	port.CellsSwap(pgen, out)
+	port.CellsRelease(out)
+	return port.CellsLen(pgen)
+}
+
 func pgKeepsHere(pgen *port.Cells, node int32, which int32) int32 {
 	// Whether this pseudo-element holds the ELEMENT'S DESCENDANTS, which
 	// is `content: contents` on it (D780). The cell is -1, which no node
 	// and no empty arena can be.
-	if pgCell(pgen, node, which, 2) == -1 {
+	if PgCell(pgen, node, which, 2) == -1 {
 		return 1
 	}
 	return 0
@@ -1697,7 +1791,7 @@ func PgWrapper(pgen *port.Cells, node int32, which int32) int32 {
 	if which > 1 {
 		return -1
 	}
-	return pgCell(pgen, node, PgWrappers(), which) - 1
+	return PgCell(pgen, node, PgWrappers(), which) - 1
 }
 
 func PgTextNode(pgen *port.Cells, node int32, which int32) int32 {
@@ -1708,7 +1802,7 @@ func PgTextNode(pgen *port.Cells, node int32, which int32) int32 {
 	// THE FIRST OF A CHAIN (D779). What follows it follows by `nf-next`,
 	// which is how a `content` list of more than one item -- a string, an
 	// image, another string -- says so; `content-run` is the walk.
-	return pgCell(pgen, node, which, 2) - 1
+	return PgCell(pgen, node, which, 2) - 1
 }
 
 func PgMarkerFill(pgen *port.Cells, node int32) int32 {
@@ -1716,7 +1810,7 @@ func PgMarkerFill(pgen *port.Cells, node int32) int32 {
 	// for a caller that did not say. The cell is the fill PLUS ONE, so
 	// an empty arena answers `mk-unsaid` -- which is -1 by the same
 	// arithmetic and by `nome.marker`'s own definition.
-	return pgCell(pgen, node, PgMarker(), 0) - 1
+	return PgCell(pgen, node, PgMarker(), 0) - 1
 }
 
 func contentBox(boxes *port.Cells, nodes *port.Cells, disp *port.Cells, tn int32) int32 {
@@ -1826,7 +1920,7 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids
 	// anonymous box is made by the grouping pass, which runs after this.
 	// A guard against a negative node was a line no mutation could turn
 	// red, which is a line that says nothing.
-	var outer int32 = pgCell(pgen, node, which, 0)
+	var outer int32 = PgCell(pgen, node, which, 0)
 	if outer == display.OtNone() {
 		return 0
 	}
@@ -1839,7 +1933,7 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids
 		}
 		return 1
 	}
-	var inner int32 = pgCell(pgen, node, which, 1)
+	var inner int32 = PgCell(pgen, node, which, 1)
 	var wrapper int32 = PgWrapper(pgen, node, which)
 	var el int32 = BxAfter()
 	var b int32 = -1
@@ -1940,7 +2034,7 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	// the same child list the pseudo-elements went in, so the
 	// anonymous-block pass groups them together and nothing else here
 	// has to know which of the three happened.
-	var mine int32 = pgCell(pgen, node, PgSelf(), 0)
+	var mine int32 = PgCell(pgen, node, PgSelf(), 0)
 	if mine == PgKeeps() {
 		kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node, hold)
 	}

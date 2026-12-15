@@ -2153,6 +2153,9 @@ pub struct Document {
     host_sums: port::Cells,
     block_marks: port::Cells,
     block_ordered: bool,
+    /// The document is `render`'s own (D1702): the cascade's working arenas
+    /// go once the box tree is built; see the Go host's `renderOwned`.
+    render_owned: bool,
     /// The lazy render's memo (D1694): `lazyorder::lz_memo_put`'s store.
     memo: port::Cells,
     pub root: i32,
@@ -2384,6 +2387,7 @@ impl Document {
             host_sums: port::Cells::new(),
             block_marks: port::Cells::new(),
             block_ordered: false,
+            render_owned: false,
             memo: port::Cells::new(),
             root: 0,
             quirks: false,
@@ -2744,6 +2748,7 @@ impl Engine {
     fn render_to_with(&self, w: &mut dyn std::io::Write, source: &str, m: Medium, memo: GenMemo) {
         let _scope=self.scope();
         let mut d = self.expand_with(source, true, memo);
+        d.render_owned = true;
         d.resolve_unguarded(self);
         let mut p = self.project_unguarded(&mut d, m);
         if let Some(ps) = self.cfg.packs_answer.clone() {
@@ -2868,6 +2873,7 @@ impl Engine {
     fn render_with(&self, source: &str, m: Medium, memo: GenMemo) -> Vec<u8> {
         let _scope=self.scope();
         let mut d = self.expand_with(source, true, memo);
+        d.render_owned = true;
         d.resolve_unguarded(self);
         let mut p = self.project_unguarded(&mut d, m);
         // D1462: what the config's `Packs` obtained for this render's
@@ -2911,10 +2917,8 @@ impl Engine {
     fn project_stage(&self, d: &mut Document, m: Medium) -> Projection {
         let mut p = self.project_once(d, m);
         // B24: a `cq*` length also reads the containers' sizes.
-        if !d.sheets.iter_mut().any(|s| cq::cq_any(&mut s.applies) == 1) {
-            if cq::cq_units_in(&d.ut_text) == 0 {
-                return p;
-            }
+        if !d.projects_again() {
+            return p;
         }
         for _ in 0..cq::cq_rounds() {
             d.used();
@@ -2957,6 +2961,7 @@ impl Engine {
                 m.first_room, m.next_room, m.mode, m.dir, d.cfg.root_font_size, &mut d.vp);
         }
         d.box_tree(self);
+        if d.render_owned { d.release_cascade(); }
         // Kin selects geometry after root break propagation (D1124).
         let mut geo = port::Cells::new();
         let mut facts = port::Cells::new();
@@ -3869,6 +3874,31 @@ fn pseudo_code(name: &str) -> i32 {
 }
 
 impl Document {
+    /// Whether the projection may run the cascade again (`project_stage`'s
+    /// test): a sheet with `@container` rules, or a `cq*` length in the
+    /// computed text.
+    fn projects_again(&mut self) -> bool {
+        self.sheets.iter_mut().any(|s| cq::cq_any(&mut s.applies) == 1)
+            || cq::cq_units_in(&self.ut_text) == 1
+    }
+
+    /// D1702: the document as `render`'s own, for a gate: a staged pipeline
+    /// that will not read the document after emission gives back the
+    /// cascade's working arenas as `render` does (`bb limits memory-peak`
+    /// weighs the difference). Not part of the supported API.
+    #[doc(hidden)]
+    pub fn own_as_render(&mut self) {
+        self.render_owned = true;
+    }
+
+    /// D1702: the cascade's working arenas given back once the box tree is
+    /// built (kin's `cw-release-working`); see the Go host.
+    fn release_cascade(&mut self) {
+        let keep = if self.projects_again() { 1 } else { 0 };
+        let [cel, cmt, _, _, _, _, _, cor, _, _, ckn] = &mut self.cw;
+        cascadeloop::cw_release_working(cel, cmt, cor, ckn, keep);
+    }
+
     /// AN ATTRIBUTE IS NOT A STYLESHEET, so it does not go in `sheets`: an
     /// embedder asking a document for its stylesheets should not be handed
     /// one per styled element, and SPEC §9.1's bundle would grow a pair of
@@ -4528,6 +4558,9 @@ impl Document {
         let root = if self.lazy_mark >= 0 && port::cells_len(&self.box_marks) > 0 {
             lazyorder::lz_box_block_order(&mut boxes, &mut kids, &mut self.box_marks, root)
         } else { root };
+        // D1702: `pgen` packed, one cell a node; see the Go host.
+        drop(pgen);
+        if let Some(p) = self.pgen.as_mut() { boxtree::pg_pack(p); }
         self.boxes = Some((boxes, kids, root));
         root
     }

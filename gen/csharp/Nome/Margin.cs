@@ -2200,15 +2200,17 @@ internal static class Margin {
                 Port.CellsPush(pgen, 0);
             }
             while (slot < 4) {
-                int src = (orig * Boxtree.PgStride()) + (slot * Boxtree.PgSize());
                 int dst = (c * Boxtree.PgStride()) + (slot * Boxtree.PgSize());
-                if ((src + 2) < Port.CellsLen(dpgen)) {
+                // D1702: the document's `pgen` is packed by now, so read
+                // through `pg-cell`; a node past its rows reads nought, which
+                // copies nothing and names no chain, as the dense test skipped.
+                if (orig < Boxtree.PgRowCount(dpgen)) {
                     int k = 0;
-                    int old = Port.CellsAt(dpgen, src + 2) - 1;
+                    int old = Boxtree.PgCell(dpgen, orig, slot, 2) - 1;
                     int first = -1;
                     int prev = -1;
                     while (k < 3) {
-                        Port.CellsSet(pgen, dst + k, Port.CellsAt(dpgen, src + k));
+                        Port.CellsSet(pgen, dst + k, Boxtree.PgCell(dpgen, orig, slot, k));
                         k += 1;
                     }
                     while (old >= 0) {

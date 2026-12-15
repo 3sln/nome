@@ -1467,21 +1467,17 @@ pub(crate) fn fg_adjust(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     }
     return 0;
 }
-pub fn fg_windows(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, model: &mut crate::port::Cells, frames: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, prog: i32, root: i32, width: i32, mode: i32, dir: i32, mut windows: &mut crate::port::Cells) -> i32 {
-    let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
+pub fn fg_windows(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, mut model: &mut crate::port::Cells, frames: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, prog: i32, root: i32, width: i32, mode: i32, dir: i32, mut windows: &mut crate::port::Cells) -> i32 {
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    fg_copy(model, base);
-    fg_content(base, boxes, kids, root, width, dir, widths);
-    rd_line_windows(frags, placed, lines, heights, base, brk, &mut crate::port::Cells::new(), windows);
-    fg_adjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows);
+    fg_content(model, boxes, kids, root, width, dir, widths);
+    rd_line_windows(frags, placed, lines, heights, model, brk, &mut crate::port::Cells::new(), windows);
+    fg_adjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows);
     return 0;
 }
-pub fn fg_bands(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, model: &mut crate::port::Cells, frames: &mut crate::port::Cells, budget: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, prog: i32, root: i32, width: i32, mode: i32, dir: i32, ordinal: i32, mut windows: &mut crate::port::Cells, mut origins: &mut crate::port::Cells, mut bands: &mut crate::port::Cells) -> i32 {
-    let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
+pub fn fg_bands(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, mut model: &mut crate::port::Cells, frames: &mut crate::port::Cells, budget: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, prog: i32, root: i32, width: i32, mode: i32, dir: i32, ordinal: i32, mut windows: &mut crate::port::Cells, mut origins: &mut crate::port::Cells, mut bands: &mut crate::port::Cells) -> i32 {
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    fg_copy(model, base);
-    fg_content(base, boxes, kids, root, width, dir, widths);
-    rd_line_windows(frags, placed, lines, heights, base, brk, &mut crate::port::Cells::new(), windows);
-    fg_adjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows);
-    return rd_frame_bands(frags, placed, boxes, kids, facts, base, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
+    fg_content(model, boxes, kids, root, width, dir, widths);
+    rd_line_windows(frags, placed, lines, heights, model, brk, &mut crate::port::Cells::new(), windows);
+    fg_adjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows);
+    return rd_frame_bands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
 }

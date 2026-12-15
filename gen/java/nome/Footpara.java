@@ -387,10 +387,7 @@ final class Footpara {
         i = 0;
         while (i < Footnote.fnRecordCount(records)) {
             int el = Footnote.fnRecordAt(records, i, 1);
-            int at = (el * Boxtree.pgStride()) + (Boxtree.pgFootnoteCall() * Boxtree.pgSize());
-            Port.cellsSet(pg, at, 0);
-            Port.cellsSet(pg, at + 1, 0);
-            Port.cellsSet(pg, at + 2, 0);
+            Boxtree.pgClearSlot(pg, el, Boxtree.pgFootnoteCall());
             i += 1;
         }
         i = from;

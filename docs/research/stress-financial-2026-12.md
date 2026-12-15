@@ -795,3 +795,86 @@ At 150,000 rows (7,981 pages, the most main renders) main and D1691 write the
 same PDF in 1,850.9 and 1,851.1 G instructions, 138.0 and 138.8 s CPU, 9,020
 and 8,712 MB footprint (the edge records out of the model): the 0.256 G a page
 at 9,587 pages, against 0.232 at 7,981, is main's own growth, not the change.
+
+## 13. What a render holds at its peak, and what binds the row ceiling (D1702, D1703)
+
+**D1702 (ST41): the cascade's working arenas and `pgen`.** `Render` held the
+element list, the matches, their order and the kept matches (`cw` 0/1/7/10)
+to the last byte, though nothing reads them once the box tree is built
+(D1695). Each host's `render`/`render_to` now marks its document as its own
+and gives them back after the box tree (`cw-release-working`, kin); the kept
+matches stay when the projection may cascade again (`@container`, a `cq*`
+length), since that cascade replays them. Never under `Project`: its caller
+may still ask a pseudo-element's winner. `pgen` (21 cells a node, nearly all
+nought) is packed once the box tree is built, in every path (`pg-pack`:
+`[magic n]`, a cell a node naming its row or nought, a row a node with
+generated content); every reader goes through `pg-cell`/`pg-row-count`, which
+answer either form, so a margin box's or a law's dense arena reads as before.
+
+**D1703 (ST40 (a)): the base copy.** `fg-windows` and `fg-bands` copied the
+whole model each call to apply `fg-content` to the copy -- the text pass's
+own `bl-content-inline` on a model nothing writes between the text pass and
+the bands, and idempotent (a percentage resolved into its cell is cleared).
+D1633 found the copy equal to the model on every flow-path input; a probe
+driver (`data/d1703/fgprobe.sh`) that ran the walk on the model in place and
+compared every cell before and after, over every tracked test input and the
+stress inputs (1,593; the 20 that take the flow path make 58 calls), found it
+equal on every call (`data/d1703/fgprobe.txt`). The
+walk now runs on the model itself. The probe's five `fg-copy` arenas the
+model's length are three now (the frame's, `fg-restore`, a layout per page
+geometry, among them), beside table paint's `whole`.
+
+**Measured** (Render path: the drivers with `NOME_RENDER_LAZY=1`, peak
+footprint by `/usr/bin/time -l`, two interleaved rounds, main 77c18b48 against
+each change; `data/d1702/mem-r1.txt` is D1702 alone, `data/d1703/mem-r2.txt`
+both; pages: single 202 / 919, split60 251 / 999, book 96 675). The
+footprint is noisy on a loaded macOS machine (freed large regions stay dirty
+until reused, §11 of stress-profile), so ranges:
+
+| input | Rust main | Rust D1702+D1703 | Go main | Go D1702+D1703 |
+| --- | ---: | ---: | ---: | ---: |
+| single, 919 pages | 1,129-1,232 MB (1.23-1.34 a page) | 942-1,109 (1.03-1.21) | 3,001-3,020 (3.27-3.29) | 2,581-2,668 (2.81-2.90) |
+| split60, 999 pages | 1,747-2,084 (1.75-2.09) | 1,437-1,484 (1.44-1.49) | 4,517-4,520 (4.52) | 4,413-4,425 (D1702 alone 3,999-4,008) |
+| single, 202 pages | 290-322 | 273-286 | 872-910 | 710-829 |
+| split60, 251 pages | 406-421 | 336-417 | 1,206-1,270 | 978-980 |
+| book 96, 675 pages | 259-298 | 268-271 | 602-613 | 614-619 |
+
+The deterministic measure is Rust's live heap (`bb limits memory-peak`, a
+counting allocator): the named-page table report's projection peak a box
+added beyond what it keeps is 772 bytes, 2.8 model rows (D1633: 3.3, 911
+bytes), and `render`'s peak is 5,434 bytes a table row below the staged
+pipeline's, which keeps the cascade's arenas. Instructions (min of two):
+within -0.2% to +0.3% everywhere (single 919 Rust 196.81 -> 196.39 G, Go
+376.73 -> 376.04; split 999 Rust 280.55 -> 280.20, Go 542.45 -> 542.47; book
+96 Rust 33.35 -> 33.40; 60 small documents Rust 7.456 -> 7.450, Go 14.307
+-> 14.315); every PDF identical.
+
+**The row ceiling did not move, and why.** The arena ceiling is per arena
+(2,147,483,591 cells, `lk-arena-ceiling`), and the widest arena of the
+single table is the LIVE layout model itself: 2,292 cells a row by the
+probe's growth steps (`bm-stride` 69 cells x 27.6 boxes, 1,906, plus the
+table records, 27 cells a table box, 386), 2,304 at its largest -- which is
+also what every whole copy measures, since a copy is the model's length.
+Removing copies lowers the peak footprint, not the widest arena. The probe at
+20,000 rows after D1703 (`data/d1703/arenas.tsv`) lists, widest first, the
+arenas a larger ceiling would have to shrink, each with the rows it admits:
+
+| arena | cells a row | rows at the ceiling |
+| --- | ---: | ---: |
+| the layout model (and the frame's, paint's copies) | 2,304 | 932,067 |
+| the named-page raw dense copy (`fg-raw-dense`) and its copy | 1,925 | 1,115,575 |
+| the cascade's dense rows before `sv-pack` (`cw-styles`) | 1,490 | 1,441,264 |
+| emission's copy (`ep-copy`) | 1,081 | 1,986,571 |
+| paint inputs (`tp-paint-inputs`, `pf-box-rows`) | 665 | 3,229,298 |
+
+So about 932,000 rows (about 48,000 A4 pages at the 19.3 rows a page last
+measured) stands. 2 million rows needs every row of that table under 1,073
+cells a row: the model's box rows packed (an index cell a box, a row a
+distinct row, a box's own row on first write) and its table records out of
+it, the raw dense copy gone (the intrinsic pass reading the packed raw copy),
+the cascade's scratch written per block, and emission's copy windowed.
+Packing the live model puts a dependent load on every `bm-at` and on the 159
+sites that address a row directly, the hot path D1644 measured at 4.4-5.2%
+of instructions for a single such load on table reads; it is ST40 (a)'s
+remaining part, not done here. The practical bound today is memory, not the
+ceiling: at 1.0-1.2 MB a page (Rust), 48,000 pages are ~50-58 GB.

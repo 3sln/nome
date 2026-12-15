@@ -2245,15 +2245,17 @@ pub(crate) fn mg_clone_generated(dnodes: &mut crate::port::Cells, t: &[u8], rows
             crate::port::cells_push(pgen, 0);
         }
         while slot < 4 {
-            let src: i32 = (orig * pg_stride()) + (slot * pg_size());
             let dst: i32 = (c * pg_stride()) + (slot * pg_size());
-            if (src + 2) < crate::port::cells_len(dpgen) {
+            // D1702: the document's `pgen` is packed by now, so read
+            // through `pg-cell`; a node past its rows reads nought, which
+            // copies nothing and names no chain, as the dense test skipped.
+            if orig < pg_row_count(dpgen) {
                 let mut k: i32 = 0;
-                let mut old: i32 = crate::port::cells_at(dpgen, src + 2) - 1;
+                let mut old: i32 = pg_cell(dpgen, orig, slot, 2) - 1;
                 let mut first: i32 = -1;
                 let mut prev: i32 = -1;
                 while k < 3 {
-                    crate::port::cells_set(pgen, dst + k, crate::port::cells_at(dpgen, src + k));
+                    crate::port::cells_set(pgen, dst + k, pg_cell(dpgen, orig, slot, k));
                     k += 1;
                 }
                 while old >= 0 {

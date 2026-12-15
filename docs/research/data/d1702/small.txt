@@ -1,0 +1,3 @@
+# 60 small documents (bench/path10x/smalldoc.py 0..59), Render path, main vs D1702+D1703, 2 interleaved rounds, sums
+rust base cpu min 0.60 ins 7.456G  new cpu min 0.60 ins 7.450G  ins ratio 0.9992 cpu ratio 1.000 identical True
+go base cpu min 0.97 ins 14.307G  new cpu min 0.95 ins 14.315G  ins ratio 1.0005 cpu ratio 0.979 identical True

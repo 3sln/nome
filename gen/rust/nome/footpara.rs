@@ -412,10 +412,7 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     i = 0;
     while i < fn_record_count(records) {
         let el: i32 = fn_record_at(records, i, 1);
-        let at: i32 = (el * pg_stride()) + (pg_footnote_call() * pg_size());
-        crate::port::cells_set(pg, at, 0);
-        crate::port::cells_set(pg, at + 1, 0);
-        crate::port::cells_set(pg, at + 2, 0);
+        pg_clear_slot(pg, el, pg_footnote_call());
         i += 1;
     }
     i = from;

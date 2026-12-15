@@ -396,18 +396,60 @@ fn memory_peak_scenario() -> String {
     let (tl, _, bl) = run(800);
     if bl <= bs || tl <= ts { return format!("no growth: {} boxes {} bytes, then {} boxes {} bytes", bs, ts, bl, tl); }
     // THE BUDGET, in the layout's own unit: the model is a row a box
-    // (`bm-stride` cells), and the flow holds two more whole copies of it
-    // at its peak (`fg-bands`' base and the frame's model) -- three rows.
-    // Everything else the rounds hold beyond what the projection keeps (the
-    // text cache's records, per-box scratch) gets half a row more. Main
-    // before D1633 held 4.4 rows (the named-page raw copy to the end, the
-    // tainted records beside their replacements); D1633 holds 3.3.
+    // (`bm-stride` cells), and the flow holds one more whole copy of it at
+    // its peak (the frame's model, `fg-restore`) -- two rows; `fg-bands`'
+    // base copy is gone (D1703). Everything else the rounds hold beyond
+    // what the projection keeps (the text cache's records, per-box scratch)
+    // gets one row more. Main before D1633 held 4.4 rows (the named-page raw
+    // copy to the end, the tainted records beside their replacements);
+    // D1633 held 3.3, D1703 2.8.
     let row = nome::blocklayout::bm_stride() as i64 * 4;
     let per = (tl - ts) / (bl - bs);
-    if per * 2 >= row * 7 {
-        return format!("heavy: the projection's peak holds {} bytes a box added beyond what it keeps, 3.5 model rows are {}", per, row * 7 / 2);
+    if per >= row * 3 {
+        return format!("heavy: the projection's peak holds {} bytes a box added beyond what it keeps, 3 model rows are {}", per, row * 3);
     }
-    format!("lean: the projection's peak holds {} bytes a box added beyond what it keeps, under 3.5 model rows ({})", per, row * 7 / 2)
+    // D1702: AND `render` GIVES THE CASCADE'S WORKING ARENAS BACK once the
+    // box tree is built (`cw-release-working`: the element list, the
+    // matches, their order and the kept matches). The same staged pipeline
+    // twice, once with the document marked as `render` marks its own
+    // (`own_as_render`), differs in nothing else, so the difference of the
+    // two peaks a table row added is what the release takes off the peak.
+    // The bound is derived from the arenas' layout: every element of a row
+    // (a `tr` and six cells) matches at least one rule -- the UA sheet's
+    // display -- so the matches are at least `cw-match-stride` cells an
+    // element and the kept matches as many again; the element list holds a
+    // cell a node (13 a row: seven elements, six texts) and five key cells
+    // an element. Half of that a row must be gone. Rust's allocation is
+    // deterministic, so the difference is exact.
+    let medium = || nome_api::Medium { inline: 794 * 64, first_room: 1123 * 64, next_room: 1123 * 64, mode: 0, dir: 0 };
+    let staged = |rows: usize, owned: bool| -> i64 {
+        let mut c = nome_api::Config::new();
+        ok(c.setting("pdf-ua", "no"));
+        let e = nome_api::Engine::new(&c);
+        let src = doc(rows);
+        let before = peak_reset();
+        let mut d = ok(e.expand(&src));
+        ok(d.resolve(&e));
+        if owned { d.own_as_render(); }
+        let mut p = ok(e.project(&mut d, medium()));
+        ok(e.emit(&mut p, &mut d));
+        (PEAK.load(Ordering::Relaxed) - before) as i64
+    };
+    // What a run leaves warm (the port's scratch pool, the engine's caches)
+    // lowers the next run's peak, so the two are measured in both orders and
+    // the smaller difference is taken: an order effect cannot pass for a
+    // release, it shows in one order and against it in the other.
+    staged(200, false);
+    let held = staged(800, false) - staged(200, false);
+    let owned = staged(800, true) - staged(200, true);
+    let owned2 = staged(800, true) - staged(200, true);
+    let held2 = staged(800, false) - staged(200, false);
+    let gone = ((held - owned) / 600).min((held2 - owned2) / 600);
+    let bound = (13 + 7 * 5 + 2 * 7 * nome::cascadeloop::cw_match_stride() as i64) * 4 / 2;
+    if gone < bound {
+        return format!("held: render's peak holds {} bytes a table row fewer than a caller's document's, the cascade's working arenas are over {} a row (halved)", gone, bound);
+    }
+    format!("lean: the projection's peak holds {} bytes a box added beyond what it keeps, under 3 model rows ({}); render's peak {} bytes a table row under a caller's document's, the cascade's working arenas given back (over {})", per, row * 3, gone, bound)
 }
 
 /// nome's entry points answer `Result`s (D1484); a harness raises the error as

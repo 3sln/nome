@@ -51,6 +51,10 @@ public sealed class Document {
     internal readonly Nome.Port.Cells HostSums = Nome.Port.NewCells();
     internal readonly Nome.Port.Cells BlockMarks = Nome.Port.NewCells();
     private bool blockOrdered;
+    /// <summary>The document is Render's own (D1702): the cascade's working
+    /// arenas go once the box tree is built; see the Go host's
+    /// renderOwned.</summary>
+    internal bool RenderOwned;
     /// <summary>The lazy render's memo (D1694): `LzMemoPut`'s store.</summary>
     internal readonly Nome.Port.Cells Memo = Nome.Port.NewCells();
 
@@ -117,6 +121,12 @@ public sealed class Document {
     private readonly Nome.Port.Cells cq = Nome.Port.NewCells();
 
     // Does any sheet hold a rule under `@container` (D1323)?
+    /// <summary>D1702: the cascade's working arenas given back once the box
+    /// tree is built (kin's cw-release-working); see the Go host.</summary>
+    internal void ReleaseCascade() {
+        Nome.Cascadeloop.CwReleaseWorking(cw[0], cw[1], cw[7], cw[10], ContainerRules() ? 1 : 0);
+    }
+
     internal bool ContainerRules() {
         foreach (var s in Sheets) if (Nome.Cq.CqAny(s.Applies) == 1) return true;
         // B24: a `cq*` length also reads the containers' sizes.
@@ -758,6 +768,8 @@ public sealed class Document {
             // D1694: the fix-ups' boxes put back in their owners' blocks.
             boxRoot = Nome.Lazyorder.LzBoxBlockOrder(boxes, boxKids, BoxMarks, boxRoot);
         }
+        // D1702: pgen packed, one cell a node; see the Go host.
+        Nome.Boxtree.PgPack(g);
         boxBuilt = true;
         return boxRoot;
     }

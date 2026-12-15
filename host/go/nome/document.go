@@ -127,6 +127,11 @@ type Document struct {
 	// genSt is this document's generator account (`gr-init`).
 	gens  *genMemo
 	genSt *port.Cells
+	// renderOwned: the document is `Render`'s own (D1702): nothing reads it
+	// after the file, so the cascade's working arenas go once the box tree
+	// is built (`releaseCascade`). Never a `Project` caller's document,
+	// which may still ask a pseudo-element's winner.
+	renderOwned bool
 
 	sheets []*Sheet
 	// inline: one per element carrying a `style` attribute, indexed PAST
@@ -1922,6 +1927,9 @@ func (d *Document) BoxTree(e *Engine) int32 {
 	if boxOrderProbe != nil {
 		d.boxRoot = boxOrderProbe(d)
 	}
+	// D1702: `pgen` packed, one cell a node and a row a node with generated
+	// content; everything after the box tree reads it through `pg-cell`.
+	boxtree.PgPack(pgen)
 	d.boxBuilt = true
 	return d.boxRoot
 }
@@ -3550,6 +3558,7 @@ func (e *Engine) renderWith(source string, m Medium, memo *genMemo) []byte {
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	d := e.expandAs(source, true, memo)
+	d.renderOwned = true
 	d.resolve(e)
 	p := e.project(d, m)
 	// D1462: what a `Packs` obtained for this render's warnings, registered
@@ -3594,6 +3603,33 @@ func (d *Document) cqTable() *port.Cells {
 	return d.cq
 }
 
+// projectsAgain is whether the projection may run the cascade again
+// (`projectStage`'s test: a sheet with `@container` rules, or a `cq*` length
+// in the computed text).
+func (d *Document) projectsAgain() bool {
+	for _, s := range d.sheets {
+		if cq.CqAny(s.Applies) == 1 {
+			return true
+		}
+	}
+	return d.utb != nil && cq.CqUnitsIn(d.utb.V) == 1
+}
+
+// releaseCascade gives back the cascade's working arenas once the box tree
+// is built (D1702, kin's `cw-release-working`): the element list, the
+// matches and their order, and the kept matches unless a later cascade of
+// this projection would replay them. A cascade after it refills them.
+func (d *Document) releaseCascade() {
+	if d.cw[0] == nil {
+		return
+	}
+	keep := int32(0)
+	if d.projectsAgain() {
+		keep = 1
+	}
+	cascadeloop.CwReleaseWorking(d.cw[0], d.cw[1], d.cw[7], d.cw[10], keep)
+}
+
 // projectStage runs one projection and, for a document with `@container`
 // rules, SPEC 2.2's loop one level out (D1323): the containers that layout
 // measured (`cq-measure`, kin) decide which of those rules apply, so where
@@ -3601,21 +3637,11 @@ func (d *Document) cqTable() *port.Cells {
 // `cq-rounds` times. A document without one projects once, as before.
 func (e *Engine) projectStage(d *Document, m Medium) *Projection {
 	p := e.projectOnce(d, m)
-	any := false
-	for _, s := range d.sheets {
-		if cq.CqAny(s.Applies) == 1 {
-			any = true
-			break
-		}
-	}
 	// B24: a `cq*` length also reads the containers' sizes.
 	// The text the projection used, not refreshed: `used` would extend
 	// the tables for the nodes the projection generated, and the next
 	// stage does that in its own order.
-	if !any && d.utb != nil {
-		any = cq.CqUnitsIn(d.utb.V) == 1
-	}
-	if !any {
+	if !d.projectsAgain() {
 		return p
 	}
 	for round := int32(0); round < cq.CqRounds(); round++ {
@@ -3644,6 +3670,9 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 	projloop.PjViewportGuess(d.cw[8], d.cdt, d.cw[3], d.cw[4], m.Inline,
 		m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize, d.vp)
 	d.BoxTree(e)
+	if d.renderOwned {
+		d.releaseCascade()
+	}
 	// Kin selects page geometry after root break propagation (D1124).
 	geo := port.NewCells()
 	facts, model := port.NewCells(), port.NewCells()
@@ -3796,6 +3825,7 @@ func (e *Engine) renderTo(w io.Writer, source string, m Medium, memo *genMemo) {
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	d := e.expandAs(source, true, memo)
+	d.renderOwned = true
 	d.resolve(e)
 	p := e.project(d, m)
 	if next := e.packed(p); next != nil {

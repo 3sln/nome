@@ -1867,3 +1867,13 @@ pub fn cw_pseudo_at(cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, 
     // for a pseudo-element only some elements have. Answers how many.
     return cw_styles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, p, p + 1, want);
 }
+pub fn cw_release_working(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cor: &mut crate::port::Cells, mut kn: &mut crate::port::Cells, keep_kept: i32) -> i32 {
+    crate::port::cells_release(cel);
+    crate::port::cells_release(cmt);
+    crate::port::cells_release(cor);
+    if keep_kept == 1 {
+        return 3;
+    }
+    crate::port::cells_release(kn);
+    return 4;
+}

@@ -46,7 +46,7 @@
                               nf-tag nf-ns nf-attrs nf-attrs-last nf-text-alt-at nf-text-alt-span]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-el bf-count
                                   bx-before bx-after pg-stride pg-size
-                                  pg-before pg-after bx-rank bx-ranked]]
+                                  pg-before pg-after pg-cell pg-row-count bx-rank bx-ranked]]
             [nome.cascade :refer [cc-winner cand-at cand-count cf-sheet
                                   cf-decl]]
             [nome.cascadeloop :refer [cw-text-at cw-text-len cw-margin-code cw-page-inset cw-page-border cw-page-border-style cw-page-lh cw-page-lh-ctx]]
@@ -1847,15 +1847,17 @@
         (while (< (cells-len pgen) (* (+ c 1) (pg-stride)))
           (cells-push pgen 0))
         (while (< slot 4)
-          (let [^I32 src (+ (* orig (pg-stride)) (* slot (pg-size)))
-                ^I32 dst (+ (* c (pg-stride)) (* slot (pg-size)))]
-            (if (< (+ src 2) (cells-len dpgen))
+          (let [^I32 dst (+ (* c (pg-stride)) (* slot (pg-size)))]
+            (comment "D1702: the document's `pgen` is packed by now, so read")
+            (comment "through `pg-cell`; a node past its rows reads nought, which")
+            (comment "copies nothing and names no chain, as the dense test skipped.")
+            (if (< orig (pg-row-count dpgen))
               (let [^:mut ^I32 k 0
-                    ^:mut ^I32 old (- (cells-at dpgen (+ src 2)) 1)
+                    ^:mut ^I32 old (- (pg-cell dpgen orig slot 2) 1)
                     ^:mut ^I32 first -1 ^:mut ^I32 prev -1]
 
                 (while (< k 3)
-                  (do (cells-set pgen (+ dst k) (cells-at dpgen (+ src k)))
+                  (do (cells-set pgen (+ dst k) (pg-cell dpgen orig slot k))
                       (set k (+ k 1))))
 
                 (while (>= old 0)

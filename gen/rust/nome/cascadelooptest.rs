@@ -971,3 +971,61 @@ fn test_a_packed_style_arena_answers_what_the_dense_one_did() {
     crate::port::assert_eq(sv_find(style, index, 50, 7, 2, 1), n, "and is found");
     crate::port::assert_eq(sv_find(style, index, 4, 2, 2, 1), sv_find(dense, didx, 4, 2, 2, 1), "the packed rows still are");
 }
+#[test]
+fn test_a_render_gives_back_only_the_working_arenas() {
+    // D1702: `cw-release-working` empties the element list, the
+    // matches and their order -- and the kept matches unless a later
+    // cascade replays them -- and leaves every arena the box tree, the
+    // projection and emission read (the declaration facts, the property
+    // order, the writing modes); a cascade after it begins as on fresh
+    // arenas, replaying the kept matches only when they were kept.
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cmt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cpp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cwm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cor: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    lt_doc(nodes);
+    lt_begin(nodes, cel, cmt, cdr, cdx, cdb, cpp, cwm, cor);
+    lt_begin(nodes, fresh, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    crate::port::cells_push(cmt, 4);
+    crate::port::cells_push(cor, 2);
+    crate::port::cells_push(cdx, 9);
+    crate::port::cells_push(cdb, 8);
+    crate::port::cells_push(cpp, 7);
+    crate::port::cells_push(kn, 3);
+    crate::port::cells_push(kn, 1);
+    let nwm: i32 = crate::port::cells_len(cwm);
+    let npp: i32 = crate::port::cells_len(cpp);
+    crate::port::assert_eq(cw_release_working(cel, cmt, cor, kn, 1), 3, "three, the kept matches kept");
+    crate::port::assert_eq(crate::port::cells_len(cel) + (crate::port::cells_len(cmt) + crate::port::cells_len(cor)), 0, "the three empty");
+    crate::port::assert_eq(crate::port::cells_len(kn), 2, "the kept matches kept");
+    crate::port::assert_eq(crate::port::cells_at(cdx, crate::port::cells_len(cdx) - 1), 9, "the declaration facts stay");
+    crate::port::assert_eq(crate::port::cells_at(cdb, crate::port::cells_len(cdb) - 1), 8, "...");
+    crate::port::assert_eq(crate::port::cells_len(cpp), npp, "the property order stays");
+    crate::port::assert_eq(crate::port::cells_at(cpp, npp - 1), 7, "...");
+    crate::port::assert_eq(crate::port::cells_len(cwm), nwm, "the writing modes stay");
+    cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, &mut Vec::<u8>::new(), &mut crate::port::Cells::new(), kp, kn, nodes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
+    crate::port::assert_eq(crate::port::cells_len(kp), 2, "the next cascade replays what was kept");
+    crate::port::assert_eq(crate::port::cells_len(cel), crate::port::cells_len(fresh), "and lists the elements again");
+    let mut i: i32 = 0;
+    let mut bad: i32 = 0;
+    while i < crate::port::cells_len(fresh) {
+        if crate::port::cells_at(cel, i) != crate::port::cells_at(fresh, i) {
+            bad += 1;
+        }
+        i += 1;
+    }
+    crate::port::assert_eq(bad, 0, "as a cascade on fresh arenas does");
+    crate::port::cells_push(kn, 5);
+    crate::port::assert_eq(cw_release_working(cel, cmt, cor, kn, 0), 4, "four, nothing kept");
+    crate::port::assert_eq(crate::port::cells_len(kn), 0, "the kept matches gone");
+    cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, &mut Vec::<u8>::new(), &mut crate::port::Cells::new(), kp, kn, nodes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
+    crate::port::assert_eq(crate::port::cells_len(kp), 0, "so the next cascade matches every sheet again");
+}
