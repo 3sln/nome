@@ -23,6 +23,7 @@ import (
 	"nome/pagectx"
 	"nome/pagenames"
 	"nome/paintfill"
+	"nome/pjwindow"
 	"nome/port"
 	"nome/round"
 	"nome/running"
@@ -928,6 +929,47 @@ func FlFixedInk(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 	return 0
 }
 
+func FlPoisonWindow(plan *port.Cells, page int32, model *port.Cells, facts *port.Cells, lines *port.Cells, heights *port.Cells) int32 {
+	modelV := model.V
+	factsV := facts.V
+	heightsV := heights.V
+	var n int32 = pjwindow.PwCount(plan, 3)
+	var s int32 = blocklayout.BmStride()
+	var fs int32 = adjoin.AfStride()
+	var b int32 = 0
+	var poisoned int32 = 0
+	for b < n {
+		if pjwindow.PwReleased(plan, b, page) == 1 {
+			var k int32 = 0
+			var lc int32 = blocklayout.BlLineCount(lines, b)
+			var lf int32 = blocklayout.BlLineFirst(lines, b)
+			for k < s {
+				if ((b * s) + k) < int32(len(modelV)) {
+					modelV[(b*s)+k] = pjwindow.PwPoisonCell()
+				}
+				k += 1
+			}
+			k = 0
+			for k < fs {
+				if ((b * fs) + k) < int32(len(factsV)) {
+					factsV[(b*fs)+k] = pjwindow.PwPoisonCell()
+				}
+				k += 1
+			}
+			k = 0
+			for k < lc {
+				if ((lf + k) >= 0) && ((lf + k) < int32(len(heightsV))) {
+					heightsV[lf+k] = pjwindow.PwPoisonCell()
+				}
+				k += 1
+			}
+			poisoned += 1
+		}
+		b += 1
+	}
+	return poisoned
+}
+
 func flSrcPending(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, used *port.Cells, lines *port.Cells, tokens *port.Cells, model *port.Cells, frame *port.Cells, lent int32, root int32) int32 {
 	if lent == 1 {
 		return flowpage.FgPending(cpg, boxes, kids, names, pages, used, lines, tokens, frame, root)
@@ -1001,8 +1043,9 @@ func flGeoSwap(main *port.Cells, g0 *port.Cells, g1 *port.Cells, g2 *port.Cells,
 	return 0
 }
 
-func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells, hkeys *port.Cells, hvals *port.Cells) int32 {
+func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells, hkeys *port.Cells, hvals *port.Cells, wplan *port.Cells) int32 {
 	cutsV := cuts.V
+	wplanV := wplan.V
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
 	port.CellsDrop(pagefrags, 0)
@@ -1081,6 +1124,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var lent int32 = 0
 	var lendable int32 = 1
 	var factsMoved int32 = 0
+	var built int32 = 0
 	var consumed *port.Cells = port.NewCells()
 	var parents *port.Cells = port.NewCells()
 	var previous *port.Cells = port.NewCells()
@@ -1097,6 +1141,9 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	if n > 0 {
 		lendable = 0
 	}
+	if int32(len(wplanV)) > 0 {
+		lendable = 0
+	}
 	port.CellsFill(geokeys, FlGeoSlots()*4, -1)
 	port.CellsFill(called, n, -1)
 	port.CellsFill(callEnds, n, -1)
@@ -1107,7 +1154,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	// D1734: with no track to size and no footnote, nothing writes the
 	// flow's facts, so they are the run's own, moved in and back, not a
 	// copy (`fl-size-continuation` writes them only for a track).
-	if (tracks == 0) && (n == 0) {
+	if ((tracks == 0) && (n == 0)) && (int32(len(wplanV)) == 0) {
 		port.CellsSwap(facts, mainFacts)
 		factsMoved = 1
 	} else {
@@ -1207,6 +1254,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 						flowpage.FgFrameKeep(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals)
 					}
 					capped = round.RdMarginsSafeCount(mainModel, boxtree.BxCount(boxes))
+					built = 1
 					if lendable == 1 {
 						lendable = 0
 						if running.RnBgOracle() == 1 {
@@ -1237,6 +1285,17 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				}
 			}
 		}
+		// D1735: the windowed round's oracle run poisons, from each
+		// window's first page, every box the window plan released
+		// before the page ahead of the window: the window's first page
+		// reads the boxes of the page before it (the box a forced break
+		// followed: `bb bg-stream`'s margins inputs), so it carries them.
+		if (int32(len(wplanV)) > 0) && (page >= pjwindow.PwPages()) {
+			if (((page % pjwindow.PwPages()) == 0) || (built == 1)) || (tracks > 0) {
+				FlPoisonWindow(wplan, ((page/pjwindow.PwPages())*pjwindow.PwPages())-1, mainModel, mainFacts, lines, heights)
+			}
+		}
+		built = 0
 		port.CellsPush(sizes, pw)
 		port.CellsPush(sizes, ph)
 		flowpage.FgVframe(cpg, pcache, vcache, name, page, prog, pframes)

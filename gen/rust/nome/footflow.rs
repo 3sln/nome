@@ -20,6 +20,7 @@ use crate::nome::margin::*;
 use crate::nome::pagectx::*;
 use crate::nome::pagenames::*;
 use crate::nome::paintfill::*;
+use crate::nome::pjwindow::*;
 use crate::nome::round::*;
 use crate::nome::running::*;
 use crate::nome::sizing::*;
@@ -846,6 +847,43 @@ pub fn fl_fixed_ink(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     }
     return 0;
 }
+pub fn fl_poison_window(plan: &mut crate::port::Cells, page: i32, mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut heights: &mut crate::port::Cells) -> i32 {
+    let n: i32 = pw_count(plan, 3);
+    let s: i32 = bm_stride();
+    let fs: i32 = af_stride();
+    let mut b: i32 = 0;
+    let mut poisoned: i32 = 0;
+    while b < n {
+        if pw_released(plan, b, page) == 1 {
+            let mut k: i32 = 0;
+            let lc: i32 = bl_line_count(lines, b);
+            let lf: i32 = bl_line_first(lines, b);
+            while k < s {
+                if ((b * s) + k) < crate::port::cells_len(model) {
+                    crate::port::cells_set(model, (b * s) + k, pw_poison_cell());
+                }
+                k += 1;
+            }
+            k = 0;
+            while k < fs {
+                if ((b * fs) + k) < crate::port::cells_len(facts) {
+                    crate::port::cells_set(facts, (b * fs) + k, pw_poison_cell());
+                }
+                k += 1;
+            }
+            k = 0;
+            while k < lc {
+                if ((lf + k) >= 0) && ((lf + k) < crate::port::cells_len(heights)) {
+                    crate::port::cells_set(heights, lf + k, pw_poison_cell());
+                }
+                k += 1;
+            }
+            poisoned += 1;
+        }
+        b += 1;
+    }
+    return poisoned;
+}
 pub(crate) fn fl_src_pending(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, used: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, model: &mut crate::port::Cells, frame: &mut crate::port::Cells, lent: i32, root: i32) -> i32 {
     if lent == 1 {
         return fg_pending(cpg, boxes, kids, names, pages, used, lines, tokens, frame, root);
@@ -909,7 +947,7 @@ pub(crate) fn fl_geo_swap(mut main: &mut crate::port::Cells, mut g0: &mut crate:
     }
     return 0;
 }
-pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, cuts: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut noteout: &mut crate::port::Cells, mut arects: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut footer: &mut crate::port::Cells, mut flinks: &mut crate::port::Cells, mut fanchors: &mut crate::port::Cells, mut funi: &mut crate::port::Cells, raw: &mut crate::port::Cells, pcache: &mut crate::port::Cells, ptext: &[u8], pnames: &mut crate::port::Cells, pused: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, mut pframes: &mut crate::port::Cells, mut pbudget: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, track_intr: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, first_name: i32, force_reflow: i32, rel: i32, font: i32, vw: i32, vh: i32, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32, atomics: &mut crate::port::Cells, mut fcalled: &mut crate::port::Cells, mut hkeys: &mut crate::port::Cells, mut hvals: &mut crate::port::Cells) -> i32 {
+pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, cuts: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut noteout: &mut crate::port::Cells, mut arects: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut footer: &mut crate::port::Cells, mut flinks: &mut crate::port::Cells, mut fanchors: &mut crate::port::Cells, mut funi: &mut crate::port::Cells, raw: &mut crate::port::Cells, pcache: &mut crate::port::Cells, ptext: &[u8], pnames: &mut crate::port::Cells, pused: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, mut pframes: &mut crate::port::Cells, mut pbudget: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, track_intr: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, first_name: i32, force_reflow: i32, rel: i32, font: i32, vw: i32, vh: i32, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32, atomics: &mut crate::port::Cells, mut fcalled: &mut crate::port::Cells, mut hkeys: &mut crate::port::Cells, mut hvals: &mut crate::port::Cells, wplan: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(frags, 0);
     crate::port::cells_drop(links, 0);
     crate::port::cells_drop(pagefrags, 0);
@@ -988,6 +1026,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let mut lent: i32 = 0;
     let mut lendable: i32 = 1;
     let mut facts_moved: i32 = 0;
+    let mut built: i32 = 0;
     let consumed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let previous: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1004,6 +1043,9 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     if n > 0 {
         lendable = 0;
     }
+    if crate::port::cells_len(wplan) > 0 {
+        lendable = 0;
+    }
     crate::port::cells_fill(geokeys, fl_geo_slots() * 4, -1);
     crate::port::cells_fill(called, n, -1);
     crate::port::cells_fill(call_ends, n, -1);
@@ -1014,7 +1056,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     // D1734: with no track to size and no footnote, nothing writes the
     // flow's facts, so they are the run's own, moved in and back, not a
     // copy (`fl-size-continuation` writes them only for a track).
-    if (tracks == 0) && (n == 0) {
+    if ((tracks == 0) && (n == 0)) && (crate::port::cells_len(wplan) == 0) {
         crate::port::cells_swap(facts, main_facts);
         facts_moved = 1;
     } else {
@@ -1114,6 +1156,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                         fg_frame_keep(raw, model, boxes, kids, facts, track_intr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, main_model, hkeys, hvals);
                     }
                     capped = rd_margins_safe_count(main_model, bx_count(boxes));
+                    built = 1;
                     if lendable == 1 {
                         lendable = 0;
                         if rn_bg_oracle() == 1 {
@@ -1144,6 +1187,17 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                 }
             }
         }
+        // D1735: the windowed round's oracle run poisons, from each
+        // window's first page, every box the window plan released
+        // before the page ahead of the window: the window's first page
+        // reads the boxes of the page before it (the box a forced break
+        // followed: `bb bg-stream`'s margins inputs), so it carries them.
+        if (crate::port::cells_len(wplan) > 0) && (page >= pw_pages()) {
+            if (((page % pw_pages()) == 0) || (built == 1)) || (tracks > 0) {
+                fl_poison_window(wplan, ((page / pw_pages()) * pw_pages()) - 1, main_model, main_facts, lines, heights);
+            }
+        }
+        built = 0;
         crate::port::cells_push(sizes, pw);
         crate::port::cells_push(sizes, ph);
         fg_vframe(cpg, pcache, vcache, name, page, prog, pframes);

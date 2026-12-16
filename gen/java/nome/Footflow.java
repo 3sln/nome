@@ -825,6 +825,43 @@ final class Footflow {
         }
         return 0;
     }
+    public static int flPoisonWindow(Port.Cells plan, int page, Port.Cells model, Port.Cells facts, Port.Cells lines, Port.Cells heights) {
+        int n = Pjwindow.pwCount(plan, 3);
+        int s = Blocklayout.bmStride();
+        int fs = Adjoin.afStride();
+        int b = 0;
+        int poisoned = 0;
+        while (b < n) {
+            if (Pjwindow.pwReleased(plan, b, page) == 1) {
+                int k = 0;
+                int lc = Blocklayout.blLineCount(lines, b);
+                int lf = Blocklayout.blLineFirst(lines, b);
+                while (k < s) {
+                    if (((b * s) + k) < Port.cellsLen(model)) {
+                        Port.cellsSet(model, (b * s) + k, Pjwindow.pwPoisonCell());
+                    }
+                    k += 1;
+                }
+                k = 0;
+                while (k < fs) {
+                    if (((b * fs) + k) < Port.cellsLen(facts)) {
+                        Port.cellsSet(facts, (b * fs) + k, Pjwindow.pwPoisonCell());
+                    }
+                    k += 1;
+                }
+                k = 0;
+                while (k < lc) {
+                    if (((lf + k) >= 0) && ((lf + k) < Port.cellsLen(heights))) {
+                        Port.cellsSet(heights, lf + k, Pjwindow.pwPoisonCell());
+                    }
+                    k += 1;
+                }
+                poisoned += 1;
+            }
+            b += 1;
+        }
+        return poisoned;
+    }
     public static int flSrcPending(Port.Cells cpg, Port.Cells boxes, Port.Cells kids, byte[] names, Port.Cells pages, Port.Cells used, Port.Cells lines, Port.Cells tokens, Port.Cells model, Port.Cells frame, int lent, int root) {
         if (lent == 1) {
             return Flowpage.fgPending(cpg, boxes, kids, names, pages, used, lines, tokens, frame, root);
@@ -888,7 +925,7 @@ final class Footflow {
         }
         return 0;
     }
-    public static int flRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled, Port.Cells hkeys, Port.Cells hvals) {
+    public static int flRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled, Port.Cells hkeys, Port.Cells hvals, Port.Cells wplan) {
         Port.cellsDrop(frags, 0);
         Port.cellsDrop(links, 0);
         Port.cellsDrop(pagefrags, 0);
@@ -967,6 +1004,7 @@ final class Footflow {
         int lent = 0;
         int lendable = 1;
         int factsMoved = 0;
+        int built = 0;
         Port.Cells consumed = Port.newCells();
         Port.Cells parents = Port.newCells();
         Port.Cells previous = Port.newCells();
@@ -983,6 +1021,9 @@ final class Footflow {
         if (n > 0) {
             lendable = 0;
         }
+        if (Port.cellsLen(wplan) > 0) {
+            lendable = 0;
+        }
         Port.cellsFill(geokeys, flGeoSlots() * 4, -1);
         Port.cellsFill(called, n, -1);
         Port.cellsFill(callEnds, n, -1);
@@ -993,7 +1034,7 @@ final class Footflow {
         // D1734: with no track to size and no footnote, nothing writes the
         // flow's facts, so they are the run's own, moved in and back, not a
         // copy (`fl-size-continuation` writes them only for a track).
-        if ((tracks == 0) && (n == 0)) {
+        if (((tracks == 0) && (n == 0)) && (Port.cellsLen(wplan) == 0)) {
             Port.cellsSwap(facts, mainFacts);
             factsMoved = 1;
         } else {
@@ -1093,6 +1134,7 @@ final class Footflow {
                             Flowpage.fgFrameKeep(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals);
                         }
                         capped = Round.rdMarginsSafeCount(mainModel, Boxtree.bxCount(boxes));
+                        built = 1;
                         if (lendable == 1) {
                             lendable = 0;
                             if (Running.rnBgOracle() == 1) {
@@ -1123,6 +1165,17 @@ final class Footflow {
                     }
                 }
             }
+            // D1735: the windowed round's oracle run poisons, from each
+            // window's first page, every box the window plan released
+            // before the page ahead of the window: the window's first page
+            // reads the boxes of the page before it (the box a forced break
+            // followed: `bb bg-stream`'s margins inputs), so it carries them.
+            if ((Port.cellsLen(wplan) > 0) && (page >= Pjwindow.pwPages())) {
+                if ((((page % Pjwindow.pwPages()) == 0) || (built == 1)) || (tracks > 0)) {
+                    flPoisonWindow(wplan, ((page / Pjwindow.pwPages()) * Pjwindow.pwPages()) - 1, mainModel, mainFacts, lines, heights);
+                }
+            }
+            built = 0;
             Port.cellsPush(sizes, pw);
             Port.cellsPush(sizes, ph);
             Flowpage.fgVframe(cpg, pcache, vcache, name, page, prog, pframes);

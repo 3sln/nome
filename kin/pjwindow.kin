@@ -221,6 +221,17 @@
 (defn ^:pub ^I32 pw-why-carried [] (return 16))
 (defn ^:pub ^I32 pw-why-order [] (return 32))
 (defn ^:pub ^I32 pw-carried-most [] (return 4096))
+;; D1735: what keeps the windowed round itself -- the named-page flow laid out
+;; a window at a time, its oracle `pj-window-replay` -- from a document, each
+;; a fallback to today's whole-document round: 64 a footnote (its costs and
+;; bodies read the source model and every call's record); 128 the document
+;; is not on the named-page flow (`rd-printed-break`'s path: no windowed
+;; round yet); 256 the loop may lay out more than one round (`pj-one-layout`
+;; 0: a float, a float shape, a page reference, a page float, or page
+;; geometry that varies on the named-page flow).
+(defn ^:pub ^I32 pw-why-footnotes [] (return 64))
+(defn ^:pub ^I32 pw-why-unnamed-flow [] (return 128))
+(defn ^:pub ^I32 pw-why-not-one [] (return 256))
 
 (defn ^:pub ^I32 pw-intrinsic-spans [^Cells boxes ^Cells plan]
   (comment "Tables, flex and grid containers whose pages cross a window")
@@ -233,7 +244,8 @@
           (set b (+ b 1))))
     (return spans)))
 
-(defn ^:pub ^I32 pw-reasons [^Cells boxes ^Cells plan ^I32 lag ^I32 page-refs ^I32 layouts]
+(defn ^:pub ^I32 pw-reasons [^Cells boxes ^Cells plan ^I32 lag ^I32 page-refs ^I32 layouts
+                             ^I32 footnotes ^I32 flow ^I32 one]
   (comment "`layouts`: the rounds the loop laid out (a settled round's free")
   (comment "repeat, which `pj-info-rounds` counts, lays nothing out).")
   (let [^:mut ^I32 why 0]
@@ -243,6 +255,9 @@
     (if (> (pw-intrinsic-spans boxes plan) 0) (set why (+ why (pw-why-intrinsic))))
     (if (> (cells-at plan 5) (pw-carried-most)) (set why (+ why (pw-why-carried))))
     (if (> (cells-at plan 7) 0) (set why (+ why (pw-why-order))))
+    (if (> footnotes 0) (set why (+ why (pw-why-footnotes))))
+    (if (== flow 0) (set why (+ why (pw-why-unnamed-flow))))
+    (if (== one 0) (set why (+ why (pw-why-not-one))))
     (return why)))
 
 ;; --------------------------------------------------------------- the oracle

@@ -285,6 +285,18 @@ func PwCarriedMost() int32 {
 	return 4096
 }
 
+func PwWhyFootnotes() int32 {
+	return 64
+}
+
+func PwWhyUnnamedFlow() int32 {
+	return 128
+}
+
+func PwWhyNotOne() int32 {
+	return 256
+}
+
 func PwIntrinsicSpans(boxes *port.Cells, plan *port.Cells) int32 {
 	planV := plan.V
 	// Tables, flex and grid containers whose pages cross a window
@@ -306,7 +318,7 @@ func PwIntrinsicSpans(boxes *port.Cells, plan *port.Cells) int32 {
 	return spans
 }
 
-func PwReasons(boxes *port.Cells, plan *port.Cells, lag int32, pageRefs int32, layouts int32) int32 {
+func PwReasons(boxes *port.Cells, plan *port.Cells, lag int32, pageRefs int32, layouts int32, footnotes int32, flow int32, one int32) int32 {
 	planV := plan.V
 	// `layouts`: the rounds the loop laid out (a settled round's free
 	// repeat, which `pj-info-rounds` counts, lays nothing out).
@@ -328,6 +340,15 @@ func PwReasons(boxes *port.Cells, plan *port.Cells, lag int32, pageRefs int32, l
 	}
 	if planV[7] > 0 {
 		why += PwWhyOrder()
+	}
+	if footnotes > 0 {
+		why += PwWhyFootnotes()
+	}
+	if flow == 0 {
+		why += PwWhyUnnamedFlow()
+	}
+	if one == 0 {
+		why += PwWhyNotOne()
 	}
 	return why
 }

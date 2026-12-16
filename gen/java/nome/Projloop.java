@@ -2094,6 +2094,33 @@ final class Projloop {
         }
         return 1;
     }
+    public static int pjFlowReplay(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells notes, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells praw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells pinsets, int pfirst, int pvary, int relem, int root, int vw, int vh, int prog, int broot, int inline, int nextRoom, int mode, int dir, Port.Cells atomics, Port.Cells wplan, Port.Cells out) {
+        Port.Cells frags = Port.newCells();
+        Port.Cells links = Port.newCells();
+        Port.Cells pagefrags = Port.newCells();
+        Port.Cells pages = Port.newCells();
+        Port.Cells state = Port.newCells();
+        Port.Cells psizes = Port.newCells();
+        Port.Cells rfacts = Port.newCells();
+        Port.Cells rmodel = Port.newCells();
+        Port.Cells rheights = Port.newCells();
+        Port.Cells rnotes = Port.newCells();
+        pjCellsCopy(rfacts, facts);
+        pjCellsCopy(rmodel, model);
+        pjCellsCopy(rheights, heights);
+        pjCellsCopy(rnotes, notes);
+        Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, lines, intr, rheights, psizes, cuts, texts, runs, rnotes, Port.newCells(), Port.newCells(), cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), praw, pcache, ptext, pnames, pused, pgroups, Port.newCells(), Port.newCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, Port.newCells(), Port.newCells(), Port.newCells(), wplan);
+        Port.cellsDrop(out, 0);
+        Port.cellsPush(out, Port.cellsLen(frags));
+        Port.cellsAppend(out, frags, 0, Port.cellsLen(frags));
+        Port.cellsPush(out, Port.cellsLen(pagefrags));
+        Port.cellsAppend(out, pagefrags, 0, Port.cellsLen(pagefrags));
+        Port.cellsPush(out, Port.cellsLen(psizes));
+        Port.cellsAppend(out, psizes, 0, Port.cellsLen(psizes));
+        Port.cellsPush(out, Port.cellsLen(state));
+        Port.cellsAppend(out, state, 0, Port.cellsLen(state));
+        return Port.cellsLen(pagefrags);
+    }
     public static int pjRun(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells shapes, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells cimg, int carry) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
@@ -2464,7 +2491,7 @@ final class Projloop {
             // ROOM, the token it gives back, and again.
             if (flow == 1) {
                 int noteProg = Round.rdProjectionProgression(brk, broot, mode, dir);
-                Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, Port.bytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals);
+                Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, Port.bytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, Port.newCells());
             } else if (((pjPageLocalOn() == 1) && ((flow == 0) && (rounds >= 1))) && (Textpass.tpRefitCan(boxes, faces, tkept, tlmpost, tlbpost, tmemo) == 1)) {
                 pjPageLocal(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, roundIntr, intrParents, intrDirty, pins, rounds, shcache);
             } else if (sectionRoot >= 0) {
@@ -2997,8 +3024,27 @@ final class Projloop {
         if (Running.rnBgOracle() == 1) {
             Pjwindow.pwPlan(boxes, kids, placed, Port.cellsLen(pagefrags), Pjwindow.pwPages(), plan);
         }
+        // D1735: and, on the named-page flow over more than one window
+        // where the windowed round claims the document (no footnote, one
+        // layout: `pw-reasons` 64 and 256 are its fallbacks, 128 the other flow),
+        // the windowed round's oracle: the flow laid out again with every
+        // released box poisoned from each window on places what it placed.
+        if (((flow == 1) && (Pjwindow.pwCount(plan, 4) > 1)) && ((Footnote.fnRecordCount(notes) == 0) && (pjOneLayout(boxes, model, shapes, xsave, notes, flow, pvary, pfloats) == 1))) {
+            Port.Cells clean = Port.newCells();
+            Port.Cells dirty = Port.newCells();
+            int rprog = Round.rdProjectionProgression(brk, broot, mode, dir);
+            pjFlowReplay(boxes, kids, nodes, facts, model, brk, lines, intr, heights, cuts, texts, runs, notes, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, praw, pcache, Port.bytesBlob(ptext), pnames, pused, pgroups, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, rprog, broot, inline, nextRoom, mode, dir, atomics, Port.newCells(), clean);
+            pjFlowReplay(boxes, kids, nodes, facts, model, brk, lines, intr, heights, cuts, texts, runs, notes, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, praw, pcache, Port.bytesBlob(ptext), pnames, pused, pgroups, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, rprog, broot, inline, nextRoom, mode, dir, atomics, plan, dirty);
+            if (pjCellsSame(clean, dirty) == 0) {
+                throw new IllegalArgumentException("D1735 oracle: a window laid out with its released boxes poisoned places otherwise");
+            }
+        }
         if (Port.cellsLen(plan) > 0) {
-            Port.cellsPush(info, Pjwindow.pwReasons(boxes, plan, wlag, Pageref.xpCount(xsave), layouts));
+            int wone = pjOneLayout(boxes, model, shapes, xsave, notes, flow, pvary, pfloats);
+            int wnotes = Footnote.fnRecordCount(notes);
+            int wrefs = Pageref.xpCount(xsave);
+            int why = Pjwindow.pwReasons(boxes, plan, wlag, wrefs, layouts, wnotes, flow, wone);
+            Port.cellsPush(info, why);
             Port.cellsPush(info, Pjwindow.pwCount(plan, 4));
             Port.cellsPush(info, Pjwindow.pwCount(plan, 5));
             Port.cellsPush(info, Pjwindow.pwCount(plan, 6));

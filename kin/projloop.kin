@@ -1793,6 +1793,41 @@
           (set b (+ b 1)))))
   (return 1))
 
+;; D1735 (BG2b-4b): THE WINDOWED ROUND'S ORACLE -- the named-page flow laid out
+;; once more from the settled round's inputs (their mutable ones copied), with
+;; `wplan` the window plan (`fl-poison-window` poisons, from each window's
+;; first page, every box the plan released) or empty, into `out`: its
+;; fragments, page fragments, page sizes and per-box page state, the
+;; per-page results two such runs are compared on.
+(defn ^I32 pj-flow-replay [^Cells boxes ^Cells kids ^Cells nodes ^Cells facts ^Cells model ^Cells brk
+                           ^Cells lines ^Cells intr ^Cells heights ^Cells cuts ^Cells texts ^Cells runs
+                           ^Cells notes ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                           ^Blob t ^Cells rows ^Cells attrs ^Cells text ^Cells wmd ^Cells imgs
+                           ^Cells pgen ^Cells pimg ^Blobs faces ^Blob fdesc ^Cells fspan
+                           ^Cells praw ^Cells pcache ^Blob ptext ^Cells pnames ^Cells pused ^Cells pgroups
+                           ^Cells gridcols ^Cells track-intr ^I32 tracks ^I32 tables ^Cells pinsets
+                           ^I32 pfirst ^I32 pvary ^I32 relem ^I32 root ^I32 vw ^I32 vh
+                           ^I32 prog ^I32 broot ^I32 inline ^I32 next-room ^I32 mode ^I32 dir
+                           ^Cells atomics ^Cells wplan ^:mut ^Cells out]
+  (let [^Cells frags (new-cells) ^Cells links (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells) ^Cells psizes (new-cells)
+        ^Cells rfacts (new-cells) ^Cells rmodel (new-cells) ^Cells rheights (new-cells)
+        ^Cells rnotes (new-cells)]
+    (pj-cells-copy rfacts facts) (pj-cells-copy rmodel model)
+    (pj-cells-copy rheights heights) (pj-cells-copy rnotes notes)
+    (fl-run frags links pagefrags pages state boxes kids nodes rfacts
+            rmodel brk lines intr rheights psizes cuts texts runs rnotes (new-cells) (new-cells)
+            cpg cdt cdx cdb t rows attrs text wmd imgs pgen pimg faces fdesc fspan
+            (new-cells) (new-cells) (new-cells) (new-cells) praw pcache ptext pnames pused
+            pgroups (new-cells) (new-cells) gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
+            prog broot inline next-room mode dir atomics (new-cells) (new-cells) (new-cells) wplan)
+    (cells-drop out 0)
+    (cells-push out (cells-len frags)) (cells-append out frags 0 (cells-len frags))
+    (cells-push out (cells-len pagefrags)) (cells-append out pagefrags 0 (cells-len pagefrags))
+    (cells-push out (cells-len psizes)) (cells-append out psizes 0 (cells-len psizes))
+    (cells-push out (cells-len state)) (cells-append out state 0 (cells-len state))
+    (return (cells-len pagefrags))))
+
 (defn ^I32 pj-run [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                              ^Cells sizes ^Cells lens ^Cells wmd ^Cells imgs
@@ -2160,7 +2195,7 @@
                       cpg cdt cdx cdb t rows attrs text wmd imgs pgen pimg faces fdesc fspan
                       footer flinks fanchors funi praw pcache (bytes-blob ptext) pnames pused
                       pgroups pframes pbudget gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
-                      note-prog broot inline next-room mode dir atomics fcalled hkeys hvals))
+                      note-prog broot inline next-room mode dir atomics fcalled hkeys hvals (new-cells)))
           (if (and (and (== (pj-page-local-on) 1) (and (== flow 0) (>= rounds 1)))
                    (== (tp-refit-can boxes faces tkept tlmpost tlbpost tmemo) 1))
             (pj-page-local frags links results struts kidbuf pagefrags cands tokens intr heights
@@ -2624,8 +2659,33 @@
       (if (> (cells-len bglag) 0) (set wlag (cells-at bglag 0)))
       (if (== (rn-bg-oracle) 1)
         (pw-plan boxes kids placed (cells-len pagefrags) (pw-pages) plan))
+      (comment "D1735: and, on the named-page flow over more than one window")
+      (comment "where the windowed round claims the document (no footnote, one")
+      (comment "layout: `pw-reasons` 64 and 256 are its fallbacks, 128 the other flow),")
+      (comment "the windowed round's oracle: the flow laid out again with every")
+      (comment "released box poisoned from each window on places what it placed.")
+      (if (and (and (== flow 1) (> (pw-count plan 4) 1))
+               (and (== (fn-record-count notes) 0)
+                    (== (pj-one-layout boxes model shapes xsave notes flow pvary pfloats) 1)))
+        (let [^Cells clean (new-cells) ^Cells dirty (new-cells)
+              ^I32 rprog (rd-projection-progression brk broot mode dir)]
+          (pj-flow-replay boxes kids nodes facts model brk lines intr heights cuts texts runs notes
+                          cpg cdt cdx cdb t rows attrs text wmd imgs pgen pimg faces fdesc fspan
+                          praw pcache (bytes-blob ptext) pnames pused pgroups gridcols track-intr tracks tables
+                          pinsets pfirst pvary relem root vw vh rprog broot inline next-room mode dir
+                          atomics (new-cells) clean)
+          (pj-flow-replay boxes kids nodes facts model brk lines intr heights cuts texts runs notes
+                          cpg cdt cdx cdb t rows attrs text wmd imgs pgen pimg faces fdesc fspan
+                          praw pcache (bytes-blob ptext) pnames pused pgroups gridcols track-intr tracks tables
+                          pinsets pfirst pvary relem root vw vh rprog broot inline next-room mode dir
+                          atomics plan dirty)
+          (if (== (pj-cells-same clean dirty) 0)
+            (panic "D1735 oracle: a window laid out with its released boxes poisoned places otherwise"))))
       (if (> (cells-len plan) 0)
-        (do (cells-push info (pw-reasons boxes plan wlag (xp-count xsave) layouts))
+        (let [^I32 wone (pj-one-layout boxes model shapes xsave notes flow pvary pfloats)
+              ^I32 wnotes (fn-record-count notes) ^I32 wrefs (xp-count xsave)
+              ^I32 why (pw-reasons boxes plan wlag wrefs layouts wnotes flow wone)]
+            (cells-push info why)
             (cells-push info (pw-count plan 4))
             (cells-push info (pw-count plan 5))
             (cells-push info (pw-count plan 6)))

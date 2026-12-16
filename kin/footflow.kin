@@ -21,7 +21,8 @@
             [nome.margin :refer [mg-context]]
             [nome.footpara :refer [fp-layout fp-costs]]
             [nome.display :refer [ot-block it-grid it-flex]]
-            [nome.adjoin :refer [af-set af-at af-flow af-bfc af-height-auto]]
+            [nome.adjoin :refer [af-set af-at af-flow af-bfc af-height-auto af-stride]]
+            [nome.pjwindow :refer [pw-pages pw-count pw-released pw-poison-cell]]
             [nome.blocklayout :refer [bm-at bm-count bm-stride bm-inline-size bm-inline-pct
                                       bm-block-size bm-min-block bm-max-block
                                       bm-edges-inline-start bm-edges-inline-end
@@ -54,7 +55,7 @@
             [nome.limits :refer [lk-pages lk-work lk-bound lk-work-charge]]
             [nome.running :refer [rn-bg-oracle]]
             [kin.lang :refer [defn return let set while if do comment panic
-                              + - * < > <= >= == != and or quot]]))
+                              + - * < > <= >= == != and or quot rem]]))
 
 ;; SPEC 12.2: a column footnote's fragmentainer is its column, so it needs a
 ;; multicol ancestor to have one -- `column-count` a positive integer or
@@ -764,6 +765,42 @@
         (set b (+ b 1)))))
   (return 0))
 
+;; D1735 (BG2b-4b): THE WINDOWED ROUND'S ORACLE. A round laid out a window of
+;; pages at a time holds, of the layout model, the facts and the line
+;; records, only the rows of the boxes the window carries in and owns; every
+;; box whose pages are all before the window's first (`pw-released`) is gone.
+;; Its oracle run of the flow (`pj-flow-replay`) overwrites those rows with
+;; `pw-poison-cell` from each window's first page on -- the frame model's
+;; row, the box's facts and its lines' heights -- and the run must place
+;; every fragment of every page where the run without poison does. A window
+;; also CARRIES the boxes of the page before it: its first page reads the box
+;; a forced break followed (the oracle found it, `bb bg-stream`'s
+;; margins-late), so `page` is the window's first page less one.
+(defn ^:pub ^I32 fl-poison-window [^Cells plan ^I32 page ^:mut ^Cells model ^:mut ^Cells facts
+                                   ^Cells lines ^:mut ^Cells heights]
+  (let [^I32 n (pw-count plan 3) ^I32 s (bm-stride) ^I32 fs (af-stride)
+        ^:mut ^I32 b 0 ^:mut ^I32 poisoned 0]
+    (while (< b n)
+      (do (if (== (pw-released plan b page) 1)
+            (let [^:mut ^I32 k 0 ^I32 lc (bl-line-count lines b) ^I32 lf (bl-line-first lines b)]
+              (while (< k s)
+                (do (if (< (+ (* b s) k) (cells-len model))
+                      (cells-set model (+ (* b s) k) (pw-poison-cell)))
+                    (set k (+ k 1))))
+              (set k 0)
+              (while (< k fs)
+                (do (if (< (+ (* b fs) k) (cells-len facts))
+                      (cells-set facts (+ (* b fs) k) (pw-poison-cell)))
+                    (set k (+ k 1))))
+              (set k 0)
+              (while (< k lc)
+                (do (if (and (>= (+ lf k) 0) (< (+ lf k) (cells-len heights)))
+                      (cells-set heights (+ lf k) (pw-poison-cell)))
+                    (set k (+ k 1))))
+              (set poisoned (+ poisoned 1))))
+          (set b (+ b 1))))
+    (return poisoned)))
+
 ;; D1734: what the flow reads of the source model, read of the lent frame
 ;; while the frame stands for it (`fg-frame-lend`: none of those cells differ).
 (defn ^I32 fl-src-pending [^Cells cpg ^Cells boxes ^Cells kids ^Blob names ^Cells pages ^Cells used
@@ -834,7 +871,7 @@
                          ^:mut ^Cells pagefrags ^:mut ^Cells pages
                          ^:mut ^Cells state ^Cells boxes ^Cells kids
                          ^Cells nodes ^:mut ^Cells facts ^:mut ^Cells model ^Cells brk
-                         ^Cells lines ^Cells intr ^Cells heights ^:mut ^Cells sizes
+                         ^Cells lines ^Cells intr ^:mut ^Cells heights ^:mut ^Cells sizes
                          ^Cells cuts ^Cells texts ^Cells runs ^:mut ^Cells records
                          ^:mut ^Cells noteout ^:mut ^Cells arects
                          ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
@@ -849,7 +886,7 @@
                          ^I32 rel ^I32 font ^I32 vw ^I32 vh
                          ^I32 prog ^I32 root ^I32 width ^I32 room
                          ^I32 mode ^I32 dir ^Cells atomics ^:mut ^Cells fcalled
-                         ^:mut ^Cells hkeys ^:mut ^Cells hvals]
+                         ^:mut ^Cells hkeys ^:mut ^Cells hvals ^Cells wplan]
   (cells-drop frags 0) (cells-drop links 0) (cells-drop pagefrags 0)
   (cells-drop fcalled 0) (cells-drop hkeys 0) (cells-drop hvals 0)
   (cells-drop noteout 0) (cells-drop arects 0)
@@ -881,7 +918,7 @@
         ^Cells cstamp (new-cells) ^Cells tdirty (new-cells) ^Cells tlog (new-cells)
         ^Cells gas (new-cells)
         ^Cells mlog (new-cells) ^Cells moracle (new-cells) ^:mut ^I32 lent 0 ^:mut ^I32 lendable 1
-        ^:mut ^I32 facts-moved 0
+        ^:mut ^I32 facts-moved 0 ^:mut ^I32 built 0
         ^Cells consumed (new-cells) ^Cells parents (new-cells)
         ^Cells previous (new-cells) ^Cells regrouped (new-cells)
         ^:mut ^I32 i 0 ^:mut ^I32 from 0 ^:mut ^I32 done 0
@@ -891,6 +928,7 @@
     (comment "D1734: a footnote's costs read the source's margins, so a flow")
     (comment "that lays one out keeps the source dense.")
     (if (> n 0) (set lendable 0))
+    (if (> (cells-len wplan) 0) (set lendable 0))
     (cells-fill geokeys (* (fl-geo-slots) 4) -1)
     (cells-fill called n -1)
     (cells-fill call-ends n -1)
@@ -900,7 +938,7 @@
     (comment "D1734: with no track to size and no footnote, nothing writes the")
     (comment "flow's facts, so they are the run's own, moved in and back, not a")
     (comment "copy (`fl-size-continuation` writes them only for a track).")
-    (if (and (== tracks 0) (== n 0))
+    (if (and (and (== tracks 0) (== n 0)) (== (cells-len wplan) 0))
       (do (cells-swap facts main-facts) (set facts-moved 1))
       (fl-copy facts main-facts))
     (comment "THE PASS'S WORK (D1620, `lk-work`): two gas cells and the bound,")
@@ -976,6 +1014,7 @@
                         (fg-frame-keep raw model boxes kids facts track-intr gridcols tracks tables width insets side root pw ph dir main-model
                                        hkeys hvals))
                       (set capped (rd-margins-safe-count main-model (bx-count boxes)))
+                      (set built 1)
                       (if (== lendable 1)
                         (do (set lendable 0)
                             (if (== (rn-bg-oracle) 1) (fl-copy model moracle))
@@ -995,6 +1034,15 @@
                       (fl-progress-carry boxes main-model progress-extents current-tokens)
                       (fl-progress-carry-rows frags prevmark boxes main-model progress-extents
                                               current-tokens cstamp page tdirty)))))))
+        (comment "D1735: the windowed round's oracle run poisons, from each")
+        (comment "window's first page, every box the window plan released")
+        (comment "before the page ahead of the window: the window's first page")
+        (comment "reads the boxes of the page before it (the box a forced break")
+        (comment "followed: `bb bg-stream`'s margins inputs), so it carries them.")
+        (if (and (> (cells-len wplan) 0) (>= page (pw-pages)))
+          (if (or (or (== (rem page (pw-pages)) 0) (== built 1)) (> tracks 0))
+            (fl-poison-window wplan (- (* (quot page (pw-pages)) (pw-pages)) 1) main-model main-facts lines heights)))
+        (set built 0)
         (cells-push sizes pw) (cells-push sizes ph)
         (fg-vframe cpg pcache vcache name page prog pframes)
         (let [^:mut ^I32 want 0]

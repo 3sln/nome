@@ -2284,6 +2284,34 @@ func pjOneLayout(boxes *port.Cells, model *port.Cells, shapes *port.Cells, xsave
 	return 1
 }
 
+func pjFlowReplay(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, notes *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, praw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, pinsets *port.Cells, pfirst int32, pvary int32, relem int32, root int32, vw int32, vh int32, prog int32, broot int32, inline int32, nextRoom int32, mode int32, dir int32, atomics *port.Cells, wplan *port.Cells, out *port.Cells) int32 {
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var pages *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var psizes *port.Cells = port.NewCells()
+	var rfacts *port.Cells = port.NewCells()
+	var rmodel *port.Cells = port.NewCells()
+	var rheights *port.Cells = port.NewCells()
+	var rnotes *port.Cells = port.NewCells()
+	pjCellsCopy(rfacts, facts)
+	pjCellsCopy(rmodel, model)
+	pjCellsCopy(rheights, heights)
+	pjCellsCopy(rnotes, notes)
+	footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, lines, intr, rheights, psizes, cuts, texts, runs, rnotes, port.NewCells(), port.NewCells(), cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), praw, pcache, ptext, pnames, pused, pgroups, port.NewCells(), port.NewCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, port.NewCells(), port.NewCells(), port.NewCells(), wplan)
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, port.CellsLen(frags))
+	port.CellsAppend(out, frags, 0, port.CellsLen(frags))
+	port.CellsPush(out, port.CellsLen(pagefrags))
+	port.CellsAppend(out, pagefrags, 0, port.CellsLen(pagefrags))
+	port.CellsPush(out, port.CellsLen(psizes))
+	port.CellsAppend(out, psizes, 0, port.CellsLen(psizes))
+	port.CellsPush(out, port.CellsLen(state))
+	port.CellsAppend(out, state, 0, port.CellsLen(state))
+	return port.CellsLen(pagefrags)
+}
+
 func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells, carry int32) int32 {
 	// SPEC 2.2's loop over a document already cascaded and boxed:
 	// the text, the shrink passes, then rounds until `nome.settle`
@@ -2654,7 +2682,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// ROOM, the token it gives back, and again.
 		if flow == 1 {
 			var noteProg int32 = round.RdProjectionProgression(brk, broot, mode, dir)
-			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals)
+			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, port.NewCells())
 		} else if ((PjPageLocalOn() == 1) && ((flow == 0) && (rounds >= 1))) && (textpass.TpRefitCan(boxes, faces, tkept, tlmpost, tlbpost, tmemo) == 1) {
 			pjPageLocal(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, roundIntr, intrParents, intrDirty, pins, rounds, shcache)
 		} else if sectionRoot >= 0 {
@@ -3187,8 +3215,27 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	if running.RnBgOracle() == 1 {
 		pjwindow.PwPlan(boxes, kids, placed, port.CellsLen(pagefrags), pjwindow.PwPages(), plan)
 	}
+	// D1735: and, on the named-page flow over more than one window
+	// where the windowed round claims the document (no footnote, one
+	// layout: `pw-reasons` 64 and 256 are its fallbacks, 128 the other flow),
+	// the windowed round's oracle: the flow laid out again with every
+	// released box poisoned from each window on places what it placed.
+	if ((flow == 1) && (pjwindow.PwCount(plan, 4) > 1)) && ((footnote.FnRecordCount(notes) == 0) && (pjOneLayout(boxes, model, shapes, xsave, notes, flow, pvary, pfloats) == 1)) {
+		var clean *port.Cells = port.NewCells()
+		var dirty *port.Cells = port.NewCells()
+		var rprog int32 = round.RdProjectionProgression(brk, broot, mode, dir)
+		pjFlowReplay(boxes, kids, nodes, facts, model, brk, lines, intr, heights, cuts, texts, runs, notes, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, rprog, broot, inline, nextRoom, mode, dir, atomics, port.NewCells(), clean)
+		pjFlowReplay(boxes, kids, nodes, facts, model, brk, lines, intr, heights, cuts, texts, runs, notes, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, rprog, broot, inline, nextRoom, mode, dir, atomics, plan, dirty)
+		if pjCellsSame(clean, dirty) == 0 {
+			panic("D1735 oracle: a window laid out with its released boxes poisoned places otherwise")
+		}
+	}
 	if port.CellsLen(plan) > 0 {
-		port.CellsPush(info, pjwindow.PwReasons(boxes, plan, wlag, pageref.XpCount(xsave), layouts))
+		var wone int32 = pjOneLayout(boxes, model, shapes, xsave, notes, flow, pvary, pfloats)
+		var wnotes int32 = footnote.FnRecordCount(notes)
+		var wrefs int32 = pageref.XpCount(xsave)
+		var why int32 = pjwindow.PwReasons(boxes, plan, wlag, wrefs, layouts, wnotes, flow, wone)
+		port.CellsPush(info, why)
 		port.CellsPush(info, pjwindow.PwCount(plan, 4))
 		port.CellsPush(info, pjwindow.PwCount(plan, 5))
 		port.CellsPush(info, pjwindow.PwCount(plan, 6))

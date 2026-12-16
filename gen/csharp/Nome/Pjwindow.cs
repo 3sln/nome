@@ -256,6 +256,15 @@ internal static class Pjwindow {
     public static int PwCarriedMost() {
         return 4096;
     }
+    public static int PwWhyFootnotes() {
+        return 64;
+    }
+    public static int PwWhyUnnamedFlow() {
+        return 128;
+    }
+    public static int PwWhyNotOne() {
+        return 256;
+    }
     public static int PwIntrinsicSpans(Port.Cells boxes, Port.Cells plan) {
         // Tables, flex and grid containers whose pages cross a window
         // boundary: their used sizes read every item's intrinsic ones.
@@ -275,7 +284,7 @@ internal static class Pjwindow {
         }
         return spans;
     }
-    public static int PwReasons(Port.Cells boxes, Port.Cells plan, int lag, int pageRefs, int layouts) {
+    public static int PwReasons(Port.Cells boxes, Port.Cells plan, int lag, int pageRefs, int layouts, int footnotes, int flow, int one) {
         // `layouts`: the rounds the loop laid out (a settled round's free
         // repeat, which `pj-info-rounds` counts, lays nothing out).
         int why = 0;
@@ -296,6 +305,15 @@ internal static class Pjwindow {
         }
         if (Port.CellsAt(plan, 7) > 0) {
             why += PwWhyOrder();
+        }
+        if (footnotes > 0) {
+            why += PwWhyFootnotes();
+        }
+        if (flow == 0) {
+            why += PwWhyUnnamedFlow();
+        }
+        if (one == 0) {
+            why += PwWhyNotOne();
         }
         return why;
     }

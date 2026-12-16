@@ -256,6 +256,15 @@ pub fn pw_why_order() -> i32 {
 pub fn pw_carried_most() -> i32 {
     return 4096;
 }
+pub fn pw_why_footnotes() -> i32 {
+    return 64;
+}
+pub fn pw_why_unnamed_flow() -> i32 {
+    return 128;
+}
+pub fn pw_why_not_one() -> i32 {
+    return 256;
+}
 pub fn pw_intrinsic_spans(boxes: &mut crate::port::Cells, plan: &mut crate::port::Cells) -> i32 {
     // Tables, flex and grid containers whose pages cross a window
     // boundary: their used sizes read every item's intrinsic ones.
@@ -275,7 +284,7 @@ pub fn pw_intrinsic_spans(boxes: &mut crate::port::Cells, plan: &mut crate::port
     }
     return spans;
 }
-pub fn pw_reasons(boxes: &mut crate::port::Cells, plan: &mut crate::port::Cells, lag: i32, page_refs: i32, layouts: i32) -> i32 {
+pub fn pw_reasons(boxes: &mut crate::port::Cells, plan: &mut crate::port::Cells, lag: i32, page_refs: i32, layouts: i32, footnotes: i32, flow: i32, one: i32) -> i32 {
     // `layouts`: the rounds the loop laid out (a settled round's free
     // repeat, which `pj-info-rounds` counts, lays nothing out).
     let mut why: i32 = 0;
@@ -296,6 +305,15 @@ pub fn pw_reasons(boxes: &mut crate::port::Cells, plan: &mut crate::port::Cells,
     }
     if crate::port::cells_at(plan, 7) > 0 {
         why += pw_why_order();
+    }
+    if footnotes > 0 {
+        why += pw_why_footnotes();
+    }
+    if flow == 0 {
+        why += pw_why_unnamed_flow();
+    }
+    if one == 0 {
+        why += pw_why_not_one();
     }
     return why;
 }
