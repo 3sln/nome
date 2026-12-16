@@ -2094,6 +2094,46 @@ final class Projloop {
         }
         return 1;
     }
+    public static int pjTextFinalOk(Port.Cells boxes, Port.Cells model, Port.Cells rows, Port.Cells shapes, Port.Cells xsave, Port.Cells notes, Port.Cells pabs, Port.Cells pfixed, int flow, int pvary) {
+        if (flow != 1) {
+            return 0;
+        }
+        if (pvary != 0) {
+            return 0;
+        }
+        if (Port.cellsLen(shapes) > 0) {
+            return 0;
+        }
+        if (Pageref.xpCount(xsave) > 0) {
+            return 0;
+        }
+        if (Footnote.fnRecordCount(notes) > 0) {
+            return 0;
+        }
+        if ((Port.cellsLen(pabs) > 0) || (Port.cellsLen(pfixed) > 0)) {
+            return 0;
+        }
+        if (Usedtext.utSparseCount(rows, Usedtext.usFloatReference()) > 0) {
+            return 0;
+        }
+        int b = 0;
+        while (b < Boxtree.bxCount(boxes)) {
+            if (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0) {
+                return 0;
+            }
+            if ((Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) && (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlow())) {
+                return 0;
+            }
+            b += 1;
+        }
+        return 1;
+    }
+    public static int pjTextFinal(Port.Cells info) {
+        return pjLayoutWork(info, 11);
+    }
+    public static int pjTextFinalMissed(Port.Cells info) {
+        return pjLayoutWork(info, 12);
+    }
     public static int pjFlowReplay(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells notes, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells praw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells pinsets, int pfirst, int pvary, int relem, int root, int vw, int vh, int prog, int broot, int inline, int nextRoom, int mode, int dir, Port.Cells atomics, Port.Cells wplan, Port.Cells out) {
         Port.Cells frags = Port.newCells();
         Port.Cells links = Port.newCells();
@@ -2105,11 +2145,18 @@ final class Projloop {
         Port.Cells rmodel = Port.newCells();
         Port.Cells rheights = Port.newCells();
         Port.Cells rnotes = Port.newCells();
+        Port.Cells rlines = Port.newCells();
+        Port.Cells rintr = Port.newCells();
+        Port.Cells rtexts = Port.newCells();
         pjCellsCopy(rfacts, facts);
         pjCellsCopy(rmodel, model);
         pjCellsCopy(rheights, heights);
         pjCellsCopy(rnotes, notes);
-        Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, lines, intr, rheights, psizes, cuts, texts, runs, rnotes, Port.newCells(), Port.newCells(), cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), praw, pcache, ptext, pnames, pused, pgroups, Port.newCells(), Port.newCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, Port.newCells(), Port.newCells(), Port.newCells(), wplan);
+        // D1743: the text pass's rows too, which the poisoned run poisons.
+        pjCellsCopy(rlines, lines);
+        pjCellsCopy(rintr, intr);
+        pjCellsCopy(rtexts, texts);
+        Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, Port.newCells(), Port.newCells(), cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), praw, pcache, ptext, pnames, pused, pgroups, Port.newCells(), Port.newCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, Port.newCells(), Port.newCells(), Port.newCells(), wplan);
         Port.cellsDrop(out, 0);
         Port.cellsPush(out, Port.cellsLen(frags));
         Port.cellsAppend(out, frags, 0, Port.cellsLen(frags));
@@ -2241,6 +2288,8 @@ final class Projloop {
         int pfloats = 0;
         int cacheEarly = 0;
         int cacheMissed = 0;
+        int textFinal = 0;
+        int finalMissed = 0;
         int going = 1;
         // AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
         // `break-before` and a last child's `break-after` are its
@@ -2419,7 +2468,16 @@ final class Projloop {
             moved = (((((((shrunk + absw) + flexed) + gridded) + gridflexed) + tabled) + legends) + orthow) + deferred;
             while ((moved > 0) && (pass < 4)) {
                 pjClearText(lines, heights, texts, runs, uni, atomics);
-                Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+                // D1743: the prelude's last pass, foreseen, keeps no record.
+                if ((pass == 0) && (pjTextFinalOk(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary) == 1)) {
+                    Textpass.tpTextPassFinal(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root);
+                    textFinal = 1;
+                } else {
+                    if (textFinal == 1) {
+                        finalMissed += 1;
+                    }
+                    Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+                }
                 Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
                 Round.rdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
                 moved = Round.rdShrinkInlineBlocks(model, boxes, kids, facts, intr, Port.newCells(), broot, inline, dir);
@@ -2430,6 +2488,9 @@ final class Projloop {
             // CD25): settled once the widths are, and the text measured again
             // -- one more pass of the loop's body -- only when one moved.
             if (Round.rdSettleShrunk(model, boxes, kids, Port.newCells(), Port.newCells(), broot, inline, dir) > 0) {
+                if (textFinal == 1) {
+                    finalMissed += 1;
+                }
                 pjClearText(lines, heights, texts, runs, uni, atomics);
                 Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
                 Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
@@ -2454,6 +2515,9 @@ final class Projloop {
         Port.Cells satomic = Port.newCells();
         Round.rdStretchAtomic(model, boxes, satomic);
         if ((Round.rdStretchPcts(model, facts, boxes, kids, brk, lines, intr, heights, broot, inline, mode, dir) > 0) && (Round.rdStretchWritten(model, auto, satomic) > 0)) {
+            if (textFinal == 1) {
+                finalMissed += 1;
+            }
             pjClearText(lines, heights, texts, runs, uni, atomics);
             Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
             Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
@@ -2581,6 +2645,9 @@ final class Projloop {
                     int i = 0;
                     if (cacheEarly == 1) {
                         cacheMissed += 1;
+                    }
+                    if (textFinal == 1) {
+                        finalMissed += 1;
                     }
                     Port.cellsDrop(tbands, 0);
                     while (i < nb) {
@@ -3053,6 +3120,11 @@ final class Projloop {
         }
         Port.cellsPush(info, cacheEarly);
         Port.cellsPush(info, cacheMissed);
+        Port.cellsPush(info, textFinal);
+        Port.cellsPush(info, finalMissed);
+        if ((Running.rnBgOracle() == 1) && (finalMissed > 0)) {
+            throw new IllegalArgumentException("D1743 oracle: a text pass ran after the one foreseen as the prelude's last");
+        }
         return Port.cellsLen(pagefrags);
     }
     public static int pjProject(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, Port.Cells share, int vw, int vh, Port.Cells vp, Port.Cells cimg, Port.Cells skeys, byte[][] spics) {

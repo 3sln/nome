@@ -50,7 +50,7 @@
             [nome.usedlen :refer [ul-font-size ul-lh-ctx ul-pct-add ul-length ul-shape-margin
                                   ul-radius-half-lh]]
             [nome.bundledfonts :refer [bf-pack-script bs-han]]
-            [nome.usedtext :refer [ut-writer us-shape-outside ut-from ut-to us-font-family ut-cjk-region
+            [nome.usedtext :refer [ut-sparse-count us-float-reference ut-writer us-shape-outside ut-from ut-to us-font-family ut-cjk-region
                                    us-border-top-left-radius us-border-top-right-radius
                                    us-border-bottom-right-radius
                                    us-border-bottom-left-radius]]
@@ -61,7 +61,8 @@
             [nome.blocklayout :refer [bm-at bm-count bm-float bm-block-pct bm-block-bound-pct]]
             [nome.adjoin :refer [af-at af-flow]]
             [nome.sizing :refer [sz-auto]]
-            [nome.boxtree :refer [bx-count bx-at bf-el bx-rank bx-ranked]]
+            [nome.boxtree :refer [bx-count bx-at bf-el bf-outer bf-inner bx-rank bx-ranked]]
+            [nome.display :refer [ot-inline it-flow]]
             [nome.pagefloat :refer [pf-style-stride]]
             [nome.layoutbreak :refer [lb-fill lb-blank-blocks lb-page-floats lb-caption-pages lb-float-offset]]
             [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-raw-packed fg-raw-dense fg-raw-swap-in fg-raw-swap-out fg-inset-flow fg-insets
@@ -105,7 +106,7 @@
             [nome.pagesize :refer [pz-used-bleed]]
             [nome.cascadeloop :refer [cw-page-geometry-progression cw-root-el]]
             [nome.wm :refer [wm-vertical]]
-            [nome.textpass :refer [tp-text-pass-inc tp-text-pass-defer tp-text-pass-inc-changes tp-refit tp-refit-in tp-refit-can tp-band-index-sorted tp-pack-text tp-plain-clusters tc-stat-broken
+            [nome.textpass :refer [tp-text-pass-inc tp-text-pass-defer tp-text-pass-final tp-text-pass-inc-changes tp-refit tp-refit-in tp-refit-can tp-band-index-sorted tp-pack-text tp-plain-clusters tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
             [kin.lang :refer [defn return let set while if do comment quot rem panic
                               + - * < > <= >= == != and or]]))
@@ -1793,6 +1794,42 @@
           (set b (+ b 1)))))
   (return 1))
 
+;; D1743 (BG2b-4b, 18.4's step 1): THE PRELUDE'S LAST TEXT PASS, foreseen. On
+;; the named-page flow with what `pj-one-layout` asks before the passes (no
+;; float shape, page reference, footnote, varying geometry or float) and
+;; nothing a later prelude pass is run for -- no atomic inline (the shrink
+;; passes' and the stretched atomics' boxes, `rd-shrink-inline-blocks`,
+;; `rd-settle-shrunk`, `rd-stretch-atomic`), no absolutely positioned or fixed
+;; box (`pj-abs-widths`), no page float (`lb-page-floats`) -- the pass after
+;; the column widths is the prelude's last, and the loop lays out one round
+;; with the cache already given back (D1716). So that pass keeps no record
+;; (`tp-text-pass-final`). A guess that misses costs time, never bytes: a pass
+;; after it breaks again what it would have replayed, and `pj-info` counts
+;; those (`pj-text-final-missed`), which the BG oracle refuses.
+(defn ^I32 pj-text-final-ok [^Cells boxes ^Cells model ^Cells rows ^Cells shapes ^Cells xsave
+                             ^Cells notes ^Cells pabs ^Cells pfixed ^I32 flow ^I32 pvary]
+  (if (!= flow 1) (return 0))
+  (if (!= pvary 0) (return 0))
+  (if (> (cells-len shapes) 0) (return 0))
+  (if (> (xp-count xsave) 0) (return 0))
+  (if (> (fn-record-count notes) 0) (return 0))
+  (if (or (> (cells-len pabs) 0) (> (cells-len pfixed) 0)) (return 0))
+  (if (> (ut-sparse-count rows (us-float-reference)) 0) (return 0))
+  (let [^:mut ^I32 b 0]
+    (while (< b (bx-count boxes))
+      (do (if (!= (bm-at model b (bm-float)) 0) (return 0))
+          (if (and (== (bx-at boxes b (bf-outer)) (ot-inline))
+                   (!= (bx-at boxes b (bf-inner)) (it-flow)))
+            (return 0))
+          (set b (+ b 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 pj-text-final [^Cells info]
+  (return (pj-layout-work info 11)))
+
+(defn ^:pub ^I32 pj-text-final-missed [^Cells info]
+  (return (pj-layout-work info 12)))
+
 ;; D1735 (BG2b-4b): THE WINDOWED ROUND'S ORACLE -- the named-page flow laid out
 ;; once more from the settled round's inputs (their mutable ones copied), with
 ;; `wplan` the window plan (`fl-poison-window` poisons, from each window's
@@ -1812,11 +1849,14 @@
   (let [^Cells frags (new-cells) ^Cells links (new-cells) ^Cells pagefrags (new-cells)
         ^Cells pages (new-cells) ^Cells state (new-cells) ^Cells psizes (new-cells)
         ^Cells rfacts (new-cells) ^Cells rmodel (new-cells) ^Cells rheights (new-cells)
-        ^Cells rnotes (new-cells)]
+        ^Cells rnotes (new-cells) ^Cells rlines (new-cells) ^Cells rintr (new-cells)
+        ^Cells rtexts (new-cells)]
     (pj-cells-copy rfacts facts) (pj-cells-copy rmodel model)
     (pj-cells-copy rheights heights) (pj-cells-copy rnotes notes)
+    (comment "D1743: the text pass's rows too, which the poisoned run poisons.")
+    (pj-cells-copy rlines lines) (pj-cells-copy rintr intr) (pj-cells-copy rtexts texts)
     (fl-run frags links pagefrags pages state boxes kids nodes rfacts
-            rmodel brk lines intr rheights psizes cuts texts runs rnotes (new-cells) (new-cells)
+            rmodel brk rlines rintr rheights psizes cuts rtexts runs rnotes (new-cells) (new-cells)
             cpg cdt cdx cdb t rows attrs text wmd imgs pgen pimg faces fdesc fspan
             (new-cells) (new-cells) (new-cells) (new-cells) praw pcache ptext pnames pused
             pgroups (new-cells) (new-cells) gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
@@ -1935,6 +1975,7 @@
         ^:mut ^I32 chase 0
         ^:mut ^I32 layouts 0
         ^:mut ^I32 pfloats 0 ^:mut ^I32 cache-early 0 ^:mut ^I32 cache-missed 0
+        ^:mut ^I32 text-final 0 ^:mut ^I32 final-missed 0
         ^:mut ^I32 going 1]
     (comment "AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's")
     (comment "`break-before` and a last child's `break-after` are its")
@@ -2110,12 +2151,23 @@
                           deferred))))
         (while (and (> moved 0) (< pass 4))
           (do (pj-clear-text lines heights texts runs uni atomics)
-              (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
-                                wmd imgs faces fdesc fspan facts model lines
-                                heights texts runs uni atomics intr tbands auto
-                                tlinks tc tdata tdirty tsnap tstat tff tfnm
-                                tftx tcover tranges tmemo tlmemo tpd twc broot inline
-                                dir root 1)
+              (comment "D1743: the prelude's last pass, foreseen, keeps no record.")
+              (if (and (== pass 0)
+                       (== (pj-text-final-ok boxes model rows shapes xsave notes pabs pfixed flow pvary) 1))
+                (do (tp-text-pass-final boxes kids nodes attrs text t rows sizes lens
+                                        wmd imgs faces fdesc fspan facts model lines
+                                        heights texts runs uni atomics intr tbands auto
+                                        tlinks tc tdata tdirty tsnap tstat tff tfnm
+                                        tftx tcover tranges tmemo tlmemo tpd twc broot inline
+                                        dir root)
+                    (set text-final 1))
+                (do (if (== text-final 1) (set final-missed (+ final-missed 1)))
+                    (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
+                                      wmd imgs faces fdesc fspan facts model lines
+                                      heights texts runs uni atomics intr tbands auto
+                                      tlinks tc tdata tdirty tsnap tstat tff tfnm
+                                      tftx tcover tranges tmemo tlmemo tpd twc broot inline
+                                      dir root 1)))
               (in-fill-c boxes kids facts model intr t rows broot)
               (rd-ortho-turn intr boxes kids facts model brk lines heights t rows inline)
               (set moved (rd-shrink-inline-blocks model boxes kids facts intr
@@ -2127,7 +2179,8 @@
         (comment "CD25): settled once the widths are, and the text measured again")
         (comment "-- one more pass of the loop's body -- only when one moved.")
         (if (> (rd-settle-shrunk model boxes kids (new-cells) (new-cells) broot inline dir) 0)
-          (do (pj-clear-text lines heights texts runs uni atomics)
+          (do (if (== text-final 1) (set final-missed (+ final-missed 1)))
+              (pj-clear-text lines heights texts runs uni atomics)
               (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
                                 wmd imgs faces fdesc fspan facts model lines
                                 heights texts runs uni atomics intr tbands auto
@@ -2156,7 +2209,8 @@
       (rd-stretch-atomic model boxes satomic)
       (if (and (> (rd-stretch-pcts model facts boxes kids brk lines intr heights broot inline mode dir) 0)
                (> (rd-stretch-written model auto satomic) 0))
-        (do (pj-clear-text lines heights texts runs uni atomics)
+        (do (if (== text-final 1) (set final-missed (+ final-missed 1)))
+            (pj-clear-text lines heights texts runs uni atomics)
             (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
                               wmd imgs faces fdesc fspan facts model lines
                               heights texts runs uni atomics intr tbands auto
@@ -2285,6 +2339,7 @@
               (let [^I32 nb (cells-len next)
                     ^:mut ^I32 i 0]
                 (if (== cache-early 1) (set cache-missed (+ cache-missed 1)))
+                (if (== text-final 1) (set final-missed (+ final-missed 1)))
                 (cells-drop tbands 0)
                 (while (< i nb)
                   (do (cells-push tbands (cells-at next i))
@@ -2692,6 +2747,10 @@
         (cells-fill info 4 0)))
     (cells-push info cache-early)
     (cells-push info cache-missed)
+    (cells-push info text-final)
+    (cells-push info final-missed)
+    (if (and (== (rn-bg-oracle) 1) (> final-missed 0))
+      (panic "D1743 oracle: a text pass ran after the one foreseen as the prelude's last"))
     (return (cells-len pagefrags))))
 
 (defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^:mut ^Cells nodes

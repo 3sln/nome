@@ -33,13 +33,13 @@
                                       bl-consumed-at bl-consumed-cell bl-fragment-room bl-tok-undo bl-lines-stride
                                       bl-inline-offset bl-layout-frame bl-line-count
                                       bl-line-first bl-line-height-at bl-lines-span bl-break-at
-                                      bl-orphans bl-widows bl-root-room]]
+                                      bl-orphans bl-widows bl-root-room bl-in-stride]]
             [nome.footnote :refer [fn-record fn-record-count fn-record-at fn-bind-line
                                    fn-policy-auto fn-display-block fn-record-stride fn-take fn-units
                                    fn-height-through fn-calls-through fn-place
                                    fn-area-height fn-placed-height
                                    fn-used-max-height fn-break-at]]
-            [nome.dlbuild :refer [tx-runs-at tx-lines tx-owner]]
+            [nome.dlbuild :refer [tx-runs-at tx-lines tx-owner tx-stride]]
             [nome.fragment :refer [fr-count fr-at ff-block-size ff-break ff-box ff-consumed fr-band-out
                                    fr-complete fr-is-complete fr-box-state fr-append fl-count]]
             [nome.round :refer [rd-place-page-in rd-line-windows-trial rd-fp-count rd-fp-at
@@ -776,9 +776,17 @@
 ;; also CARRIES the boxes of the page before it: its first page reads the box
 ;; a forced break followed (the oracle found it, `bb bg-stream`'s
 ;; margins-late), so `page` is the window's first page less one.
+;; D1743: AND THE TEXT PASS'S ROWS OF THE BOX -- what a text pass run a window
+;; at a time would hand the window and give back behind it: its line index
+;; (`lines`: how many lines, where their heights start), its text row (`texts`:
+;; where its runs start, the face, size, colour and word they are drawn with)
+;; and its intrinsic sizes (`intr`). The heights go first, while the index
+;; still says where they are; a box already poisoned is passed by.
 (defn ^:pub ^I32 fl-poison-window [^Cells plan ^I32 page ^:mut ^Cells model ^:mut ^Cells facts
-                                   ^Cells lines ^:mut ^Cells heights]
+                                   ^:mut ^Cells lines ^:mut ^Cells heights
+                                   ^:mut ^Cells texts ^:mut ^Cells intr]
   (let [^I32 n (pw-count plan 3) ^I32 s (bm-stride) ^I32 fs (af-stride)
+        ^I32 ls (bl-lines-stride) ^I32 xs (tx-stride) ^I32 is (bl-in-stride)
         ^:mut ^I32 b 0 ^:mut ^I32 poisoned 0]
     (while (< b n)
       (do (if (== (pw-released plan b page) 1)
@@ -793,9 +801,25 @@
                       (cells-set facts (+ (* b fs) k) (pw-poison-cell)))
                     (set k (+ k 1))))
               (set k 0)
-              (while (< k lc)
-                (do (if (and (>= (+ lf k) 0) (< (+ lf k) (cells-len heights)))
-                      (cells-set heights (+ lf k) (pw-poison-cell)))
+              (if (!= lc (pw-poison-cell))
+                (while (< k lc)
+                  (do (if (and (>= (+ lf k) 0) (< (+ lf k) (cells-len heights)))
+                        (cells-set heights (+ lf k) (pw-poison-cell)))
+                      (set k (+ k 1)))))
+              (set k 0)
+              (while (< k ls)
+                (do (if (< (+ (* b ls) k) (cells-len lines))
+                      (cells-set lines (+ (* b ls) k) (pw-poison-cell)))
+                    (set k (+ k 1))))
+              (set k 0)
+              (while (< k xs)
+                (do (if (< (+ (* b xs) k) (cells-len texts))
+                      (cells-set texts (+ (* b xs) k) (pw-poison-cell)))
+                    (set k (+ k 1))))
+              (set k 0)
+              (while (< k is)
+                (do (if (< (+ (* b is) k) (cells-len intr))
+                      (cells-set intr (+ (* b is) k) (pw-poison-cell)))
                     (set k (+ k 1))))
               (set poisoned (+ poisoned 1))))
           (set b (+ b 1))))
@@ -871,8 +895,8 @@
                          ^:mut ^Cells pagefrags ^:mut ^Cells pages
                          ^:mut ^Cells state ^Cells boxes ^Cells kids
                          ^Cells nodes ^:mut ^Cells facts ^:mut ^Cells model ^Cells brk
-                         ^Cells lines ^Cells intr ^:mut ^Cells heights ^:mut ^Cells sizes
-                         ^Cells cuts ^Cells texts ^Cells runs ^:mut ^Cells records
+                         ^:mut ^Cells lines ^:mut ^Cells intr ^:mut ^Cells heights ^:mut ^Cells sizes
+                         ^Cells cuts ^:mut ^Cells texts ^Cells runs ^:mut ^Cells records
                          ^:mut ^Cells noteout ^:mut ^Cells arects
                          ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                          ^Blob t ^Cells rows ^Cells attrs ^Cells text ^Cells wmd ^Cells imgs
@@ -1041,7 +1065,8 @@
         (comment "followed: `bb bg-stream`'s margins inputs), so it carries them.")
         (if (and (> (cells-len wplan) 0) (>= page (pw-pages)))
           (if (or (or (== (rem page (pw-pages)) 0) (== built 1)) (> tracks 0))
-            (fl-poison-window wplan (- (* (quot page (pw-pages)) (pw-pages)) 1) main-model main-facts lines heights)))
+            (fl-poison-window wplan (- (* (quot page (pw-pages)) (pw-pages)) 1) main-model main-facts lines heights
+                              texts intr)))
         (set built 0)
         (cells-push sizes pw) (cells-push sizes ph)
         (fg-vframe cpg pcache vcache name page prog pframes)

@@ -1,0 +1,144 @@
+# D1744 runs (mem.sh lines). base = main 801a5e638, new = D1743 on it; pk-* = the counting-allocator Rust driver
+## 449 pages
+single500 rust base r1	rc=0	pages=0	fp=454MB	cpu=6.59	wall=7.6	ins=95.53G	sha=9844eea396ac	load=12.25
+single500 rust new r1	rc=0	pages=0	fp=419MB	cpu=6.61	wall=9.6	ins=95.45G	sha=9844eea396ac	load=13.70
+  same single500.html rust
+single500 go base r1	rc=0	pages=0	fp=1222MB	cpu=12.39	wall=13.3	ins=182.89G	sha=9844eea396ac	load=17.25
+single500 go new r1	rc=0	pages=0	fp=1013MB	cpu=12.38	wall=21.0	ins=182.45G	sha=9844eea396ac	load=15.28
+  same single500.html go
+split500 rust base r1	rc=0	pages=0	fp=626MB	cpu=9.12	wall=12.0	ins=134.40G	sha=44e82526d69a	load=17.97
+split500 rust new r1	rc=0	pages=0	fp=551MB	cpu=9.03	wall=11.1	ins=134.13G	sha=44e82526d69a	load=19.71
+  same split500.html rust
+split500 go base r1	rc=0	pages=0	fp=1453MB	cpu=17.27	wall=19.5	ins=256.67G	sha=44e82526d69a	load=18.56
+split500 go new r1	rc=0	pages=0	fp=1388MB	cpu=17.08	wall=18.7	ins=256.48G	sha=44e82526d69a	load=17.77
+  same split500.html go
+dsd500 rust base r1	rc=0	pages=0	fp=407MB	cpu=6.58	wall=6.8	ins=96.93G	sha=9844eea396ac	load=18.66
+dsd500 rust new r1	rc=0	pages=0	fp=510MB	cpu=6.53	wall=6.7	ins=96.76G	sha=9844eea396ac	load=17.90
+  same dsd500.html rust
+dsd500 go base r1	rc=0	pages=0	fp=1202MB	cpu=12.30	wall=12.5	ins=185.50G	sha=9844eea396ac	load=18.23
+dsd500 go new r1	rc=0	pages=0	fp=1013MB	cpu=12.32	wall=15.6	ins=185.23G	sha=9844eea396ac	load=16.34
+  same dsd500.html go
+ROUND-DONE
+## queue 1
+single2000 rust base	rc=0	pages=1977	fp=1586MB	cpu=24.41	wall=26.2	ins=360.05G	sha=3803f3cde494	load=7.84
+single2000 rust new	rc=0	pages=1977	fp=1714MB	cpu=24.07	wall=24.6	ins=357.54G	sha=3803f3cde494	load=10.50
+  same single2000 rust
+single2000 go base	rc=0	pages=1977	fp=3815MB	cpu=45.81	wall=49.9	ins=687.56G	sha=3803f3cde494	load=9.54
+single2000 go new	rc=0	pages=1977	fp=3571MB	cpu=45.74	wall=60.7	ins=682.26G	sha=3803f3cde494	load=12.60
+  same single2000 go
+single5000 rust base	rc=0	pages=4639	fp=3646MB	cpu=57.92	wall=63.9	ins=824.53G	sha=bd3d18808804	load=17.72
+single5000 rust new	rc=0	pages=4639	fp=4177MB	cpu=57.91	wall=65.6	ins=820.30G	sha=bd3d18808804	load=17.90
+  same single5000 rust
+single5000 go base	rc=0	pages=4639	fp=9670MB	cpu=107.72	wall=112.6	ins=1578.73G	sha=bd3d18808804	load=15.03
+single5000 go new	rc=0	pages=4639	fp=8169MB	cpu=103.86	wall=108.3	ins=1563.64G	sha=bd3d18808804	load=14.44
+  same single5000 go
+dsd5000 rust base	rc=0	pages=4639	fp=3623MB	cpu=57.57	wall=58.0	ins=834.18G	sha=bd3d18808804	load=8.06
+dsd5000 rust new	rc=0	pages=4639	fp=4192MB	cpu=59.42	wall=72.6	ins=830.19G	sha=bd3d18808804	load=8.55
+  same dsd5000 rust
+dsd5000 go base	rc=0	pages=4639	fp=9670MB	cpu=108.13	wall=124.7	ins=1601.72G	sha=bd3d18808804	load=8.64
+dsd5000 go new	rc=0	pages=4639	fp=7905MB	cpu=105.62	wall=108.7	ins=1584.63G	sha=bd3d18808804	load=14.25
+  same dsd5000 go
+split5000 rust base	rc=0	pages=4727	fp=5881MB	cpu=95.37	wall=96.3	ins=1360.23G	sha=249aea4f004e	load=10.04	heap=MB
+split5000 rust new	rc=0	pages=4727	fp=6341MB	cpu=97.26	wall=115.8	ins=1347.43G	sha=249aea4f004e	load=8.81	heap=MB
+  same split5000 rust
+book24 rust base	rc=0	pages=170	fp=77MB	cpu=0.60	wall=0.6	ins=8.49G	sha=2aaf652d23c5	load=13.98	heap=MB
+book24 rust new	rc=0	pages=170	fp=84MB	cpu=0.60	wall=0.6	ins=8.49G	sha=2aaf652d23c5	load=13.98	heap=MB
+  same book24 rust
+book24 go base	rc=0	pages=170	fp=182MB	cpu=1.08	wall=1.1	ins=16.02G	sha=2aaf652d23c5	load=13.50	heap=MB
+book24 go new	rc=0	pages=170	fp=208MB	cpu=1.07	wall=1.1	ins=15.98G	sha=2aaf652d23c5	load=13.50	heap=MB
+  same book24 go
+book96 rust base	rc=0	pages=675	fp=274MB	cpu=2.41	wall=2.4	ins=33.27G	sha=3f88350786ac	load=13.50	heap=MB
+book96 rust new	rc=0	pages=675	fp=263MB	cpu=2.37	wall=2.4	ins=33.23G	sha=3f88350786ac	load=12.90	heap=MB
+  same book96 rust
+book96 go base	rc=0	pages=675	fp=588MB	cpu=4.29	wall=4.3	ins=62.48G	sha=3f88350786ac	load=12.90	heap=MB
+book96 go new	rc=0	pages=675	fp=617MB	cpu=4.24	wall=4.2	ins=62.40G	sha=3f88350786ac	load=12.19	heap=MB
+  same book96 go
+small1 rust base	rc=0	pages=1	fp=6MB	cpu=0.01	wall=0.0	ins=0.12G	sha=cd87711a4e4a	load=11.69	heap=MB
+small1 rust new	rc=0	pages=1	fp=6MB	cpu=0.01	wall=0.0	ins=0.12G	sha=cd87711a4e4a	load=11.69	heap=MB
+  same small1 rust
+small1 go base	rc=0	pages=1	fp=21MB	cpu=0.01	wall=0.0	ins=0.21G	sha=cd87711a4e4a	load=11.69	heap=MB
+small1 go new	rc=0	pages=1	fp=21MB	cpu=0.01	wall=0.0	ins=0.21G	sha=cd87711a4e4a	load=11.69	heap=MB
+  same small1 go
+small2 rust base	rc=0	pages=1	fp=7MB	cpu=0.01	wall=0.0	ins=0.15G	sha=17b032441636	load=11.69	heap=MB
+small2 rust new	rc=0	pages=1	fp=7MB	cpu=0.01	wall=0.0	ins=0.15G	sha=17b032441636	load=11.69	heap=MB
+  same small2 rust
+small2 go base	rc=0	pages=1	fp=24MB	cpu=0.02	wall=0.0	ins=0.27G	sha=17b032441636	load=11.48	heap=MB
+small2 go new	rc=0	pages=1	fp=24MB	cpu=0.02	wall=0.0	ins=0.27G	sha=17b032441636	load=11.48	heap=MB
+  same small2 go
+small3 rust base	rc=0	pages=1	fp=6MB	cpu=0.01	wall=0.0	ins=0.12G	sha=2d69f68d9cea	load=11.48	heap=MB
+small3 rust new	rc=0	pages=1	fp=7MB	cpu=0.01	wall=0.0	ins=0.12G	sha=2d69f68d9cea	load=11.48	heap=MB
+  same small3 rust
+small3 go base	rc=0	pages=1	fp=22MB	cpu=0.01	wall=0.0	ins=0.21G	sha=2d69f68d9cea	load=11.48	heap=MB
+small3 go new	rc=0	pages=1	fp=21MB	cpu=0.01	wall=0.0	ins=0.21G	sha=2d69f68d9cea	load=11.48	heap=MB
+  same small3 go
+QUEUE-DONE
+## repeats
+single2000 rust base rep1 fp=1719MB; new rep1 fp=2014MB; base rep2 fp=1806MB; new rep2 fp=1690MB
+single2000 peakl (counting allocator, net realloc): base heap=2321.7MB fp=1801MB; new heap=2195.5MB fp=1816MB
+single5000 peakl: base heap=5218.5MB fp=4029MB; new heap=4733.3MB fp=4324MB
+single5000 MallocLargeCache=0: base fp=3485MB, new fp=3656MB
+single5000 variants (counting allocator): nofinal (slotted rows only) fp=3631MB heap=4872.9MB; norel (last pass keeps no record, cache released at pj-one-layout) fp=3963MB heap=4733.3MB
+## queue 2
+single10000 rust pk-base	rc=0	pages=10724	fp=7327MB	cpu=138.07	wall=180.3	ins=1674.77G	sha=9e63b2a6d28e	load=15.31	heap=10428.6MB
+single10000 rust pk-new	rc=0	pages=10724	fp=7754MB	cpu=136.41	wall=186.7	ins=1658.28G	sha=9e63b2a6d28e	load=14.05	heap=9439.1MB
+dsd10000 rust pk-base	rc=0	pages=10724	fp=7310MB	cpu=142.85	wall=206.7	ins=1701.14G	sha=9e63b2a6d28e	load=25.58	heap=10428.6MB
+dsd10000 rust pk-new	rc=0	pages=10724	fp=7271MB	cpu=130.61	wall=166.1	ins=1680.92G	sha=9e63b2a6d28e	load=13.50	heap=9439.1MB
+single20000 rust pk-new	rc=101	pages=0	fp=14721MB	cpu=272.75	wall=485.3	ins=2716.77G	sha=da39a3ee5e6b	load=19.85	heap=18877.2MB
+thread 'main' (540935865) panicked at main.rs:2856:26:
+split5000 rust pk-base	rc=0	pages=4727	fp=6180MB	cpu=109.87	wall=142.3	ins=1377.67G	sha=249aea4f004e	load=11.17	heap=8565.6MB
+split5000 rust pk-new	rc=0	pages=4727	fp=6082MB	cpu=112.94	wall=160.6	ins=1374.88G	sha=249aea4f004e	load=13.09	heap=7800.7MB
+## queue 3 (20,000 pages, NOME_LIMIT_STAGE_MS and NOME_LIMIT_NODES raised)
+single20000 rust pk-new	rc=0	pages=30312	fp=15129MB	cpu=316.67	wall=458.3	ins=3566.19G	sha=1cb7328ff967	load=16.14	heap=18877.2MB
+QUEUE-DONE
+## Go phase maxima
+# phases-base.txt
+phase start        max live 322.4 MB
+phase pj-run       max live 607.2 MB
+phase rounds       max live 593.6 MB
+phase rounds-done  max live 441.7 MB
+phase pj-run-end   max live 389.5 MB
+phase emit         max live 485.9 MB
+phase emit-end     max live 465.4 MB
+{"cpu": 13.243, "peak_heap_objects_mb": 607.2}
+# phases-new.txt
+phase start        max live 319.5 MB
+phase pj-run       max live 486.1 MB
+phase rounds       max live 507.7 MB
+phase rounds-done  max live 435.9 MB
+phase pj-run-end   max live 398.4 MB
+phase emit         max live 485.8 MB
+phase emit-end     max live 465.7 MB
+{"cpu": 13.106, "peak_heap_objects_mb": 507.7}
+# phases-base-2k.txt
+phase start        max live 1278.9 MB
+phase pj-run       max live 2153.8 MB
+phase rounds       max live 2170.1 MB
+phase rounds-done  max live 1589.0 MB
+phase pj-run-end   max live 1502.3 MB
+phase emit         max live 1803.7 MB
+phase emit-end     max live 1540.6 MB
+{"cpu": 45.705, "peak_heap_objects_mb": 2170.1}
+# phases-new-2k.txt
+phase start        max live 1160.3 MB
+phase pj-run       max live 1791.0 MB
+phase rounds       max live 1873.6 MB
+phase rounds-done  max live 1607.6 MB
+phase pj-run-end   max live 1505.6 MB
+phase emit         max live 1716.4 MB
+phase emit-end     max live 1536.9 MB
+{"cpu": 45.702, "peak_heap_objects_mb": 1873.6}
+SAME
+HEAP-DONE
+## small docs and book CPU (cpu.sh)
+rust round 1 docs=40 base=.40 new=.40 differ=0
+rust round 2 docs=40 base=.40 new=.40 differ=0
+rust round 3 docs=40 base=.40 new=.40 differ=0
+CPU-DONE
+go round 1 docs=40 base=.63 new=.62 differ=0
+go round 2 docs=40 base=.61 new=.60 differ=0
+go round 3 docs=40 base=.63 new=.63 differ=0
+CPU-DONE
+rust round 1 docs=1 base=2.43 new=2.43 differ=0
+rust round 2 docs=1 base=2.47 new=2.35 differ=0
+rust round 3 docs=1 base=2.33 new=2.36 differ=0
+CPU-DONE

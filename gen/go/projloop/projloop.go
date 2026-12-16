@@ -11,6 +11,7 @@ import (
 	"nome/cascadeloop"
 	"nome/csstokens"
 	"nome/cssvalues"
+	"nome/display"
 	"nome/exclusion"
 	"nome/filterraster"
 	"nome/flowpage"
@@ -2284,6 +2285,52 @@ func pjOneLayout(boxes *port.Cells, model *port.Cells, shapes *port.Cells, xsave
 	return 1
 }
 
+func pjTextFinalOk(boxes *port.Cells, model *port.Cells, rows *port.Cells, shapes *port.Cells, xsave *port.Cells, notes *port.Cells, pabs *port.Cells, pfixed *port.Cells, flow int32, pvary int32) int32 {
+	shapesV := shapes.V
+	pabsV := pabs.V
+	pfixedV := pfixed.V
+	if flow != 1 {
+		return 0
+	}
+	if pvary != 0 {
+		return 0
+	}
+	if int32(len(shapesV)) > 0 {
+		return 0
+	}
+	if pageref.XpCount(xsave) > 0 {
+		return 0
+	}
+	if footnote.FnRecordCount(notes) > 0 {
+		return 0
+	}
+	if (int32(len(pabsV)) > 0) || (int32(len(pfixedV)) > 0) {
+		return 0
+	}
+	if usedtext.UtSparseCount(rows, usedtext.UsFloatReference()) > 0 {
+		return 0
+	}
+	var b int32 = 0
+	for b < boxtree.BxCount(boxes) {
+		if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
+			return 0
+		}
+		if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow()) {
+			return 0
+		}
+		b += 1
+	}
+	return 1
+}
+
+func PjTextFinal(info *port.Cells) int32 {
+	return pjLayoutWork(info, 11)
+}
+
+func PjTextFinalMissed(info *port.Cells) int32 {
+	return pjLayoutWork(info, 12)
+}
+
 func pjFlowReplay(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, notes *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, praw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, pinsets *port.Cells, pfirst int32, pvary int32, relem int32, root int32, vw int32, vh int32, prog int32, broot int32, inline int32, nextRoom int32, mode int32, dir int32, atomics *port.Cells, wplan *port.Cells, out *port.Cells) int32 {
 	var frags *port.Cells = port.NewCells()
 	var links *port.Cells = port.NewCells()
@@ -2295,11 +2342,18 @@ func pjFlowReplay(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts 
 	var rmodel *port.Cells = port.NewCells()
 	var rheights *port.Cells = port.NewCells()
 	var rnotes *port.Cells = port.NewCells()
+	var rlines *port.Cells = port.NewCells()
+	var rintr *port.Cells = port.NewCells()
+	var rtexts *port.Cells = port.NewCells()
 	pjCellsCopy(rfacts, facts)
 	pjCellsCopy(rmodel, model)
 	pjCellsCopy(rheights, heights)
 	pjCellsCopy(rnotes, notes)
-	footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, lines, intr, rheights, psizes, cuts, texts, runs, rnotes, port.NewCells(), port.NewCells(), cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), praw, pcache, ptext, pnames, pused, pgroups, port.NewCells(), port.NewCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, port.NewCells(), port.NewCells(), port.NewCells(), wplan)
+	// D1743: the text pass's rows too, which the poisoned run poisons.
+	pjCellsCopy(rlines, lines)
+	pjCellsCopy(rintr, intr)
+	pjCellsCopy(rtexts, texts)
+	footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, port.NewCells(), port.NewCells(), cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), praw, pcache, ptext, pnames, pused, pgroups, port.NewCells(), port.NewCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, port.NewCells(), port.NewCells(), port.NewCells(), wplan)
 	port.CellsDrop(out, 0)
 	port.CellsPush(out, port.CellsLen(frags))
 	port.CellsAppend(out, frags, 0, port.CellsLen(frags))
@@ -2432,6 +2486,8 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var pfloats int32 = 0
 	var cacheEarly int32 = 0
 	var cacheMissed int32 = 0
+	var textFinal int32 = 0
+	var finalMissed int32 = 0
 	var going int32 = 1
 	// AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
 	// `break-before` and a last child's `break-after` are its
@@ -2610,7 +2666,16 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		moved = (((((((shrunk + absw) + flexed) + gridded) + gridflexed) + tabled) + legends) + orthow) + deferred
 		for (moved > 0) && (pass < 4) {
 			pjClearText(lines, heights, texts, runs, uni, atomics)
-			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
+			// D1743: the prelude's last pass, foreseen, keeps no record.
+			if (pass == 0) && (pjTextFinalOk(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary) == 1) {
+				textpass.TpTextPassFinal(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root)
+				textFinal = 1
+			} else {
+				if textFinal == 1 {
+					finalMissed += 1
+				}
+				textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
+			}
 			intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 			round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline)
 			moved = round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, port.NewCells(), broot, inline, dir)
@@ -2621,6 +2686,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// CD25): settled once the widths are, and the text measured again
 		// -- one more pass of the loop's body -- only when one moved.
 		if round.RdSettleShrunk(model, boxes, kids, port.NewCells(), port.NewCells(), broot, inline, dir) > 0 {
+			if textFinal == 1 {
+				finalMissed += 1
+			}
 			pjClearText(lines, heights, texts, runs, uni, atomics)
 			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
 			intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
@@ -2645,6 +2713,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var satomic *port.Cells = port.NewCells()
 	round.RdStretchAtomic(model, boxes, satomic)
 	if (round.RdStretchPcts(model, facts, boxes, kids, brk, lines, intr, heights, broot, inline, mode, dir) > 0) && (round.RdStretchWritten(model, auto, satomic) > 0) {
+		if textFinal == 1 {
+			finalMissed += 1
+		}
 		pjClearText(lines, heights, texts, runs, uni, atomics)
 		textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
 		intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
@@ -2772,6 +2843,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 				var i int32 = 0
 				if cacheEarly == 1 {
 					cacheMissed += 1
+				}
+				if textFinal == 1 {
+					finalMissed += 1
 				}
 				port.CellsDrop(tbands, 0)
 				for i < nb {
@@ -3244,6 +3318,11 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	}
 	port.CellsPush(info, cacheEarly)
 	port.CellsPush(info, cacheMissed)
+	port.CellsPush(info, textFinal)
+	port.CellsPush(info, finalMissed)
+	if (running.RnBgOracle() == 1) && (finalMissed > 0) {
+		panic("D1743 oracle: a text pass ran after the one foreseen as the prelude's last")
+	}
 	return port.CellsLen(pagefrags)
 }
 

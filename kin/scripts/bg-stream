@@ -107,6 +107,25 @@ with open('%s/list-markers.html' % sys.argv[1], 'w') as f:
     f.write('<!doctype html><style>@page { size: 220px 200px; margin: 16px; } '
             'li::marker { color: #a00 } body { font: 10px/1.3 sans-serif }</style>'
             '<ol>%s</ol>' % ''.join(items))
+# THE PRELUDE'S LAST TEXT PASS (D1743): named pages over two tables of 400
+# rows, one with plain cells (the pass after the column widths is foreseen as
+# the last and keeps no record, `tp-text-pass-final`) and one whose cells hold
+# a shrink-to-fit inline-block (`atomic`: its width moves once the columns
+# are solved, so a shrink pass runs after it and the guess must not be
+# taken). Under the oracle a text pass after a foreseen last one panics.
+for name, atomic in (('final-plain', False), ('final-atomic', True)):
+    rows = []
+    for i in range(400):
+        text = ' '.join(words[(i * 5 + k) % len(words)] for k in range(6 + i % 11))
+        if atomic:
+            text = '<span style="display: inline-block">%s</span>' % text
+        rows.append('<tr><td>%d</td><td>%s</td><td>%d.%02d</td></tr>' % (i, text, i * 37 % 1000, i % 100))
+    with open('%s/%s.html' % (sys.argv[1], name), 'w') as f:
+        f.write('<!doctype html><style>@page { size: 260px 200px; margin: 16px; } '
+                '@page ledger { @top-center { content: counter(page); } } '
+                'body { font: 10px/1.3 sans-serif } table { page: ledger; border-collapse: collapse } '
+                'td { border: 1px solid #888 }</style>'
+                '<h1>Ledger</h1><table>%s</table>' % ''.join(rows))
 PY
 for d in report table-report footnote-report page-groups; do
   cp "test/driver/render/$d.html" "$work/in/driver-$d.html"
@@ -147,7 +166,20 @@ grep -q '^  FAIL' "$work/oracle.txt" && fails=$((fails+1))
 # intrinsic container across windows, 16 too much carried, 32 out of order),
 # the most boxes a window carries in and lays out of its own -- and, D1716,
 # a FAIL above when the text cache went back before a loop that needed it.
-awk '/^  window /{ if (w == "") w = $0; next } /^  /{ next } { if (w != "") { sub(/^  window /, "", w); printf "  info %s: %s\n", $1, w }; w = "" }' "$work/oracle.txt"
+awk '/^  window /{ if (w == "") w = $0; next } /^  /{ next } { if (w != "") { sub(/^  window /, "", w); printf "  info %s: %s\n", $1, w }; w = "" }' "$work/oracle.txt" > "$work/info.txt"
+cat "$work/info.txt"
+# D1743: the plain ledger's pass after its column widths is foreseen as the
+# prelude's last (it keeps no record), the ledger of inline-blocks' is not
+# (a shrink pass follows it; were it taken, the oracle above panics).
+for want in final-plain:1 final-atomic:0; do
+  wname=${want%:*}; wbit=${want#*:}
+  if grep -q "^  info [^ ]*$wname[^ ]*: .* text-final=$wbit " "$work/info.txt"; then
+    echo "  ok   $wname: text-final=$wbit"
+  else
+    echo "  FAIL $wname: the prelude's last text pass not foreseen as it should be (want text-final=$wbit)"
+    fails=$((fails+1))
+  fi
+done
 
 # --- four hosts ----------------------------------------------------------
 drv=$("$nome_cap" 1800 kin/scripts/driver build | tail -1 | sed 's/.* in\(to\)* //')

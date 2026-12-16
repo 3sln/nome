@@ -929,13 +929,19 @@ func FlFixedInk(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 	return 0
 }
 
-func FlPoisonWindow(plan *port.Cells, page int32, model *port.Cells, facts *port.Cells, lines *port.Cells, heights *port.Cells) int32 {
+func FlPoisonWindow(plan *port.Cells, page int32, model *port.Cells, facts *port.Cells, lines *port.Cells, heights *port.Cells, texts *port.Cells, intr *port.Cells) int32 {
 	modelV := model.V
 	factsV := facts.V
+	linesV := lines.V
 	heightsV := heights.V
+	textsV := texts.V
+	intrV := intr.V
 	var n int32 = pjwindow.PwCount(plan, 3)
 	var s int32 = blocklayout.BmStride()
 	var fs int32 = adjoin.AfStride()
+	var ls int32 = blocklayout.BlLinesStride()
+	var xs int32 = dlbuild.TxStride()
+	var is int32 = blocklayout.BlInStride()
 	var b int32 = 0
 	var poisoned int32 = 0
 	for b < n {
@@ -957,9 +963,32 @@ func FlPoisonWindow(plan *port.Cells, page int32, model *port.Cells, facts *port
 				k += 1
 			}
 			k = 0
-			for k < lc {
-				if ((lf + k) >= 0) && ((lf + k) < int32(len(heightsV))) {
-					heightsV[lf+k] = pjwindow.PwPoisonCell()
+			if lc != pjwindow.PwPoisonCell() {
+				for k < lc {
+					if ((lf + k) >= 0) && ((lf + k) < int32(len(heightsV))) {
+						heightsV[lf+k] = pjwindow.PwPoisonCell()
+					}
+					k += 1
+				}
+			}
+			k = 0
+			for k < ls {
+				if ((b * ls) + k) < int32(len(linesV)) {
+					linesV[(b*ls)+k] = pjwindow.PwPoisonCell()
+				}
+				k += 1
+			}
+			k = 0
+			for k < xs {
+				if ((b * xs) + k) < int32(len(textsV)) {
+					textsV[(b*xs)+k] = pjwindow.PwPoisonCell()
+				}
+				k += 1
+			}
+			k = 0
+			for k < is {
+				if ((b * is) + k) < int32(len(intrV)) {
+					intrV[(b*is)+k] = pjwindow.PwPoisonCell()
 				}
 				k += 1
 			}
@@ -1292,7 +1321,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		// followed: `bb bg-stream`'s margins inputs), so it carries them.
 		if (int32(len(wplanV)) > 0) && (page >= pjwindow.PwPages()) {
 			if (((page % pjwindow.PwPages()) == 0) || (built == 1)) || (tracks > 0) {
-				FlPoisonWindow(wplan, ((page/pjwindow.PwPages())*pjwindow.PwPages())-1, mainModel, mainFacts, lines, heights)
+				FlPoisonWindow(wplan, ((page/pjwindow.PwPages())*pjwindow.PwPages())-1, mainModel, mainFacts, lines, heights, texts, intr)
 			}
 		}
 		built = 0

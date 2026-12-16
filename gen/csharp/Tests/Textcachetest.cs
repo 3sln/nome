@@ -1033,4 +1033,69 @@ public static class Textcachetest {
         Textpass.TcDefer(tc, ts, dirty, up, 0);
         Port.AssertEq(Port.CellsAt(dirty, 0), 1, "a box with no record is tainted all the same");
     }
+    internal static int CtSlotRecord(Port.Cells tc, Port.Cells td, Port.Cells ts, Port.Cells ix, Port.Cells rl, Port.Cells lns, Port.Cells intr, Port.Cells lb, int b) {
+        Port.Cells heights = Port.NewCells();
+        Port.Cells texts = Port.NewCells();
+        Port.Cells wrote = Port.NewCells();
+        Port.CellsPush(heights, (b * 3) + 1);
+        Port.CellsPush(heights, (b * 3) + 2);
+        Port.CellsSet(lns, b * 2, 2);
+        Port.CellsSet(lns, (b * 2) + 1, 0);
+        Port.CellsSet(intr, b * 2, (b * 10) + 1);
+        Port.CellsSet(intr, (b * 2) + 1, (b * 10) + 2);
+        Port.CellsSet(lb, b, b + 7);
+        return Textpass.TcRecord(tc, td, ts, b, b + 100, Port.NewCells(), ix, rl, heights, 0, Port.NewCells(), 0, Port.NewCells(), 0, Port.NewCells(), 0, Port.NewCells(), 0, texts, wrote, lns, intr, lb, Port.NewCells(), 0);
+    }
+    [Xunit.Fact]
+    public static void TestTheCacheRowsAreSlottedAndSurviveTheIndexGrowing() {
+        Port.Cells tc = Port.NewCells();
+        Port.Cells td = Port.NewCells();
+        Port.Cells ts = Port.NewCells();
+        Port.Cells ix = Port.NewCells();
+        Port.Cells rl = Port.NewCells();
+        Port.Cells lns = Port.NewCells();
+        Port.Cells intr = Port.NewCells();
+        Port.Cells lb = Port.NewCells();
+        Port.Cells heights = Port.NewCells();
+        Port.Cells order = Port.NewCells();
+        int i = 0;
+        Textpass.TcBandIndex(Port.NewCells(), 5001, ix, rl);
+        CtFill(lns, 5001 * 2, 0);
+        CtFill(intr, 5001 * 2, 0);
+        CtFill(lb, 5001, -1);
+        Port.CellsPush(order, 2);
+        Port.CellsPush(order, 900);
+        Port.CellsPush(order, 5000);
+        Port.CellsPush(order, 0);
+        while (i < 4) {
+            CtSlotRecord(tc, td, ts, ix, rl, lns, intr, lb, Port.CellsAt(order, i));
+            i += 1;
+        }
+        i = 0;
+        while (i < 4) {
+            int b = Port.CellsAt(order, i);
+            Port.AssertEq(Textpass.TcAt(tc, b, Textpass.TcValid()), 1, "recorded");
+            Port.AssertEq(Textpass.TcAt(tc, b, Textpass.TcResult()), b + 100, "its own answer");
+            Port.AssertEq(Textpass.TcAt(tc, b, Textpass.TcIntrMin()), (b * 10) + 1, "its own minimum");
+            Port.AssertEq(Textpass.TcAt(tc, b, Textpass.TcIntrMax()), (b * 10) + 2, "its own maximum");
+            Port.AssertEq(Textpass.TcAt(tc, b, Textpass.TcLastBase()), b + 7, "its own baseline");
+            Port.AssertEq(Textpass.TcAt(tc, b, Textpass.TcHeightsLen()), 2, "two heights");
+            i += 1;
+        }
+        Port.AssertEq(Textpass.TcAt(tc, 1, Textpass.TcValid()), 0, "box 1 never recorded");
+        Port.AssertEq(Textpass.TcAt(tc, 899, Textpass.TcIntrMin()), 0, "nor 899");
+        Port.AssertEq(Textpass.TcAt(tc, 4999, Textpass.TcResult()), 0, "nor 4999");
+        Port.AssertEq(Textpass.TcAt(tc, 9000, Textpass.TcValid()), 0, "nor a box past the index");
+        Port.AssertThat(Port.CellsLen(tc) <= ((1 + (2 * 5001)) + (4 * Textpass.TcStride())), "an index and four rows, not a row a box");
+        CtFill(lns, 5001 * 2, 0);
+        Textpass.TcReplay(tc, td, ts, 2, heights, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), lns, intr, lb, Port.NewCells());
+        Port.AssertEq(Port.CellsAt(heights, 0), 7, "box 2's first height, recorded before two growths");
+        Port.AssertEq(Port.CellsAt(heights, 1), 8, "and its second");
+        int broken = Port.CellsAt(ts, Textpass.TcStatBroken());
+        Port.AssertEq(Textpass.TcUnrecord(tc, ts, 900), 1, "box 900's record forgotten");
+        Port.AssertEq(Textpass.TcAt(tc, 900, Textpass.TcValid()), 0, "it holds no more");
+        Port.AssertEq(Textpass.TcAt(tc, 5000, Textpass.TcValid()), 1, "box 5000's still does");
+        Port.AssertEq(Port.CellsAt(ts, Textpass.TcStatBroken()), broken + 1, "counted broken as a record would be");
+        Port.AssertEq(Textpass.TcUnrecord(tc, ts, 1), 0, "a box with no record has none to forget");
+    }
 }

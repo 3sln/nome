@@ -8,6 +8,7 @@ use crate::nome::bundledfonts::*;
 use crate::nome::cascadeloop::*;
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
+use crate::nome::display::*;
 use crate::nome::exclusion::*;
 use crate::nome::filterraster::*;
 use crate::nome::flowpage::*;
@@ -2141,6 +2142,46 @@ pub(crate) fn pj_one_layout(boxes: &mut crate::port::Cells, model: &mut crate::p
     }
     return 1;
 }
+pub(crate) fn pj_text_final_ok(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, rows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, xsave: &mut crate::port::Cells, notes: &mut crate::port::Cells, pabs: &mut crate::port::Cells, pfixed: &mut crate::port::Cells, flow: i32, pvary: i32) -> i32 {
+    if flow != 1 {
+        return 0;
+    }
+    if pvary != 0 {
+        return 0;
+    }
+    if crate::port::cells_len(shapes) > 0 {
+        return 0;
+    }
+    if xp_count(xsave) > 0 {
+        return 0;
+    }
+    if fn_record_count(notes) > 0 {
+        return 0;
+    }
+    if (crate::port::cells_len(pabs) > 0) || (crate::port::cells_len(pfixed) > 0) {
+        return 0;
+    }
+    if ut_sparse_count(rows, us_float_reference()) > 0 {
+        return 0;
+    }
+    let mut b: i32 = 0;
+    while b < bx_count(boxes) {
+        if bm_at(model, b, bm_float()) != 0 {
+            return 0;
+        }
+        if (bx_at(boxes, b, bf_outer()) == ot_inline()) && (bx_at(boxes, b, bf_inner()) != it_flow()) {
+            return 0;
+        }
+        b += 1;
+    }
+    return 1;
+}
+pub fn pj_text_final(info: &mut crate::port::Cells) -> i32 {
+    return pj_layout_work(info, 11);
+}
+pub fn pj_text_final_missed(info: &mut crate::port::Cells) -> i32 {
+    return pj_layout_work(info, 12);
+}
 pub(crate) fn pj_flow_replay(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, cuts: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, notes: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, praw: &mut crate::port::Cells, pcache: &mut crate::port::Cells, ptext: &[u8], pnames: &mut crate::port::Cells, pused: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, track_intr: &mut crate::port::Cells, tracks: i32, tables: i32, pinsets: &mut crate::port::Cells, pfirst: i32, pvary: i32, relem: i32, root: i32, vw: i32, vh: i32, prog: i32, broot: i32, inline: i32, next_room: i32, mode: i32, dir: i32, atomics: &mut crate::port::Cells, wplan: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -2152,11 +2193,18 @@ pub(crate) fn pj_flow_replay(boxes: &mut crate::port::Cells, kids: &mut crate::p
     let rmodel: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rheights: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rnotes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rlines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rintr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rtexts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     pj_cells_copy(rfacts, facts);
     pj_cells_copy(rmodel, model);
     pj_cells_copy(rheights, heights);
     pj_cells_copy(rnotes, notes);
-    fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, lines, intr, rheights, psizes, cuts, texts, runs, rnotes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), praw, pcache, ptext, pnames, pused, pgroups, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), gridcols, track_intr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, next_room, mode, dir, atomics, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), wplan);
+    // D1743: the text pass's rows too, which the poisoned run poisons.
+    pj_cells_copy(rlines, lines);
+    pj_cells_copy(rintr, intr);
+    pj_cells_copy(rtexts, texts);
+    fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), praw, pcache, ptext, pnames, pused, pgroups, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), gridcols, track_intr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, next_room, mode, dir, atomics, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), wplan);
     crate::port::cells_drop(out, 0);
     crate::port::cells_push(out, crate::port::cells_len(frags));
     crate::port::cells_append(out, frags, 0, crate::port::cells_len(frags));
@@ -2288,6 +2336,8 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let mut pfloats: i32 = 0;
     let mut cache_early: i32 = 0;
     let mut cache_missed: i32 = 0;
+    let mut text_final: i32 = 0;
+    let mut final_missed: i32 = 0;
     let mut going: i32 = 1;
     // AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
     // `break-before` and a last child's `break-after` are its
@@ -2466,7 +2516,16 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         moved = (((((((shrunk + absw) + flexed) + gridded) + gridflexed) + tabled) + legends) + orthow) + deferred;
         while (moved > 0) && (pass < 4) {
             pj_clear_text(lines, heights, texts, runs, uni, atomics);
-            tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+            // D1743: the prelude's last pass, foreseen, keeps no record.
+            if (pass == 0) && (pj_text_final_ok(boxes, model, rows, shapes, xsave, notes, pabs, pfixed, flow, pvary) == 1) {
+                tp_text_pass_final(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root);
+                text_final = 1;
+            } else {
+                if text_final == 1 {
+                    final_missed += 1;
+                }
+                tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+            }
             in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
             rd_ortho_turn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
             moved = rd_shrink_inline_blocks(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), broot, inline, dir);
@@ -2477,6 +2536,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // CD25): settled once the widths are, and the text measured again
         // -- one more pass of the loop's body -- only when one moved.
         if rd_settle_shrunk(model, boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir) > 0 {
+            if text_final == 1 {
+                final_missed += 1;
+            }
             pj_clear_text(lines, heights, texts, runs, uni, atomics);
             tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
             in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
@@ -2501,6 +2563,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let satomic: &mut crate::port::Cells = &mut crate::port::Cells::new();
     rd_stretch_atomic(model, boxes, satomic);
     if (rd_stretch_pcts(model, facts, boxes, kids, brk, lines, intr, heights, broot, inline, mode, dir) > 0) && (rd_stretch_written(model, auto, satomic) > 0) {
+        if text_final == 1 {
+            final_missed += 1;
+        }
         pj_clear_text(lines, heights, texts, runs, uni, atomics);
         tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
         in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
@@ -2628,6 +2693,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                 let mut i: i32 = 0;
                 if cache_early == 1 {
                     cache_missed += 1;
+                }
+                if text_final == 1 {
+                    final_missed += 1;
                 }
                 crate::port::cells_drop(tbands, 0);
                 while i < nb {
@@ -3100,6 +3168,11 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     }
     crate::port::cells_push(info, cache_early);
     crate::port::cells_push(info, cache_missed);
+    crate::port::cells_push(info, text_final);
+    crate::port::cells_push(info, final_missed);
+    if (rn_bg_oracle() == 1) && (final_missed > 0) {
+        panic!("{}", "D1743 oracle: a text pass ran after the one foreseen as the prelude's last");
+    }
     return crate::port::cells_len(pagefrags);
 }
 pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, share: &mut crate::port::Cells, vw: i32, vh: i32, mut vp: &mut crate::port::Cells, cimg: &mut crate::port::Cells, skeys: &mut crate::port::Cells, spics: &[&[u8]]) -> i32 {

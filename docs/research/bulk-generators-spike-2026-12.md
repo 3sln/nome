@@ -1809,3 +1809,232 @@ table model (~0.2); none of them is windowed (18.0).
    reason 2 or 4 applies), then **paint inputs a window** (M): emission's paint
    rows, lattices and the table painter's model by window.
 4. **The general block flow** (reason 128): the same for `rd-printed-break`.
+
+## 19. BG2b-4b: the text pass a window at a time -- the prelude's last pass keeps no record, the cache's rows slotted, and 30,312 pages measured (D1743, D1744)
+
+### 19.0 What "a window at a time" came to, said first
+
+The ask (18.4's step 1): text-cache records produced for a window's boxes
+just before the window is laid out and released once its pages are behind,
+instead of all filled in the prelude; every whole-document prelude reader of
+the cache enumerated and either moved to per-window, replaced by a
+per-document summary, or named as a fallback.
+
+Enumerating the readers first settled what the window needs. A RECORD (the
+paragraph's bands, heights, runs, glyph table, atomics, links, text rows and
+rectangles, copied into `tdata` behind its `tc` row) has exactly one reader:
+the NEXT text pass, which replays a paragraph whose key holds instead of
+breaking it (`tc-replay`, `tc-reuse-geometry`, the refit's replay). Nothing
+in the round, after it or in emission reads a record. And in the class the
+windowed round claims (the named-page flow, no footnote, one layout), the
+cache is already given back before the round (D1716) -- so the set of records
+a window needs is EMPTY. What made the records the prelude's largest item
+(`tc-record`, ~0.2 MB a page, 18.1) was the prelude's own last pass: the one
+after the column widths broke every cell of the table (D1643) and recorded
+each for a next pass that, in this class, never comes; and the cache's `tc`
+table, a row of 26 cells for EVERY box up to the highest one recorded, so one
+record of a box numbered near the end held a row for each box of the
+document. Neither needs windowing: the last pass need not record, and the
+table need not be dense.
+
+What the text pass hands the rounds is not its cache but its ARENAS -- every
+box's line index (`lines`), line heights, text row (`texts`), runs, glyph
+table, atomics and intrinsic sizes -- and those are whole-document for
+readers that are not the text pass's to change: the prelude's folds (the
+intrinsic sizes up the tree, `in-fill-c`; the table pass, `tl-widths`;
+`rd-stretch-tables`), the round (heights, line index and intrinsic sizes of
+the boxes it lays out), `fg-bands` after the loop, and EMISSION, which draws
+every page's runs once the loop is done. Producing those a window at a time
+needs a window's pages emitted inside the round (18.4 (3), speculative
+emission, SPEC 2.2.1's rules) -- that is the prerequisite, and the round's
+half of it is now checked: the windowed round's oracle poisons a released
+box's line index, text row and intrinsic sizes too (19.1), and the round lays
+out every page alike.
+
+| reader of the text cache | where | the windowed class | handled |
+| --- | --- | --- | --- |
+| the first pass (`tp-text-pass-defer`) | prelude, with a table | records the paragraphs outside cells; reads the snapshot | kept: its records are the last pass's replay inputs; rows slotted |
+| the orthogonal pass (`rd-ortho-widths` > 0) | prelude, before the tables | records; the last pass replays | kept |
+| the pass after the column widths (`moved` loop, first pass) | prelude | the LAST pass | `tp-text-pass-final`: replays, records nothing, forgets an old record, gives the cache back when it ends |
+| the shrink loop's later passes, the settled-shrink and stretched-atomic passes | prelude | only with an atomic inline, an absolutely positioned, fixed or floating box | named: `pj-text-final-ok` does not take the guess there |
+| a round's pass (bands or page references moved) | rounds | only past one layout (a float, float shape, page float, page reference, footnote, varying geometry) | named: `pw-reasons` 256 / 64; D1716's `pj-one-layout` |
+| `tp-refit`, the page-local fit, `tp-pack-text`, the mode 2/3 passes | rounds, flow 0 | not the named-page flow | named: `pw-reasons` 128 |
+| the snapshot (`tsnap`, 6 cells a box) | each pass's end, read by the next | the last pass's had no reader | not taken by the last pass; given back |
+| the job plan (`tp-lift-plan`, PP4) | each pass | reads which paragraphs replay | per pass, unchanged |
+| the counters (`tstat`) | `pj-info` | broken, replayed, forgotten | a per-document summary already: kept, `tc-unrecord` counts a paragraph broken as `tc-record` did |
+
+### 19.1 D1743: the last pass keeps nothing, the rows are slotted
+
+* `pj-text-final-ok` (projloop): the named-page flow; no float shape, page
+  reference, footnote or varying geometry (what `pj-one-layout` asks before
+  the passes); no float (`bm-float`), no atomic inline (outer inline, inner
+  not flow: the boxes `rd-shrink-inline-blocks`, `rd-settle-shrunk` and
+  `rd-stretch-atomic` act on), no absolutely positioned or fixed box
+  (`pj-abs-widths`' lists), no page float (`us-float-reference` unused) --
+  every pass the prelude runs after the column widths is run for one of
+  those, so then the first pass of the `moved` loop is the prelude's last, and
+  the loop lays out one round with the cache given back.
+* `tp-text-pass-final` (textpass): `tp-text-pass-inc` with the cache kept
+  (`reuse` 1) and `record` 0 through `tp-text-pass-lift` to
+  `tp-paragraph-kept`: a paragraph whose key holds is replayed, every other
+  broken -- the same walk, the same glyph-table cut -- and no record made; an
+  old record of it is forgotten and the paragraph counted broken
+  (`tc-unrecord`). At its end the cache (records, index, taint, snapshot) is
+  released, where it waited for `pj-one-layout`. Its arenas are the
+  recording pass's cell for cell.
+* THE ROWS ARE SLOTTED: `tc` is `[n][n index cells][rows]`, a row only for a
+  box ever recorded (`tc-row-at`, `tc-row`, `tc-put`; the index grows to
+  twice its size at least when a box past it is recorded, the rows moved
+  behind it). Every cell `tc-at` answers is the dense table's. Every
+  document, every flow.
+* A GUESS THAT MISSES costs time, never bytes: a pass after a foreseen last
+  one finds no snapshot, forgets the cache and breaks again what it would have
+  replayed. `pj-info` counts such passes (`pj-text-final-missed`, and
+  `pj-text-final` whether the guess was taken); the BG oracle panics on one
+  ("D1743 oracle: a text pass ran after the one foreseen as the prelude's
+  last"), and `bb bg-stream` holds two new inputs to it: `final-plain` (named
+  pages over a 400-row table; the guess must be taken, `text-final=1`) and
+  `final-atomic` (the same rows, each description in an inline-block, whose
+  shrink-to-fit width moves once the columns are solved, so a shrink pass
+  follows; the guess must not be taken).
+* THE ORACLE EXTENDED (`fl-poison-window`, `pj-flow-replay`): a released box's
+  line index (both cells), text row (12 cells) and intrinsic sizes (2) are
+  poisoned beside its frame-model row, facts and line heights; the heights go
+  first, while the index still says where they are, and a box already
+  poisoned is passed by. The replay copies `lines`, `intr` and `texts` (the
+  flow's `lines`, `intr` and `texts` are now mutable parameters).
+
+Guards (data/d1743/mutants.txt, the Go oracle driver, lazy path): the guess
+taken with an atomic inline (`pj-text-final-ok`'s atomic test dropped) ->
+"D1743 oracle: a text pass ran after the one foreseen as the prelude's last"
+on `final-atomic`, `final-plain` unchanged; the oracle's "missed" test asked
+of "taken" instead -> panics on `final-plain` and the 449-page single table,
+passes `final-atomic` (the guess is taken exactly where it should be);
+poisoning ONLY the new rows of the boxes released 80 pages AHEAD of each
+window (boxes the window still lays out): the line index alone panics on the
+split report ("D1735 oracle: a window laid out with its released boxes
+poisoned places otherwise") and runs the 449-page single table past the
+300 s cap (a live box's poisoned line count); the intrinsic sizes alone and
+the text row alone SURVIVE on both -- the flow reads neither of a box it lays
+out on these documents (the tables are sized in the prelude, the runs drawn
+by emission), so those two poisons guard against a future reader only, and
+say so. Unit mutants (`mutunit.sh`): the index growth dropping the old index
+cells -> `test-compacting-keeps-what-a-replay-writes` fails; `tc-unrecord`
+forgetting and counting nothing -> the slotted rows' law fails.
+The slotted rows' law (`textcachetest`): boxes 2, 900 and 5000 recorded in
+that order grow the index twice, each answers its own cells after, a box
+never recorded answers nought, a row made before two growths replays its own
+heights, `tc-unrecord` forgets and counts, and the arena is an index and four
+rows, not 5,001 rows.
+
+Byte-identity: every PDF base and new the same bytes in every measured run
+(19.2); the four-host inventory (every tracked test input, 200 small
+documents, books, SVG invoices) on D1743's tree against main 672abbf2f: 1,834
+inputs byte-identical, the four hosts agreeing on every PDF, VERDICT PASS
+(data/d1743/inventory-summary.json), and again on the tree rebased on
+ad9cd5f89 (run 49717046707: 1,834 identical, VERDICT PASS,
+data/d1743/inventory-summary-rebased.json) and on the final tree rebased
+on b50245010 (run 49727879377, inventory-summary-final.json); the oracle sweep over every tracked test input
+(data/d1743/sweep.txt, the D1715 script, the Go oracle driver: the
+extended poison, the D1743 refusal, D1735's replay): 1,527 inputs, 0 panics.
+
+### 19.2 D1744: memory a page, CPU, and 50,000 pages
+
+Base = main 801a5e638 (D1736), new = D1743 on it; Rust and Go drivers,
+`--stage=render`, lazy path, `/usr/bin/time -l` peak footprint and CPU
+(user+sys), base and new interleaved, one run each unless a range is given
+(data/d1743/mem.txt; load 6-26). Every PDF base and new the same bytes. Two
+more numbers, because the footprint alone misled here: the RUST LIVE-HEAP
+PEAK (the Rust driver rebuilt with a counting global allocator,
+data/d1743/peakalloc.rs: the most bytes ever allocated and not freed --
+deterministic, run to run the same to the byte) and the GO PHASE MAXIMA (18.1's
+harness, live heap, GOGC=10).
+
+| input | pages | Rust footprint MB base -> new | Rust live-heap peak MB | Go footprint MB | Rust CPU s | Rust instr. |
+| --- | ---: | --- | --- | --- | --- | --- |
+| single table | 449 | 454 -> 419 | 635 -> 600 (-5%) | 1,222 -> 1,013 (-17%) | 6.59 -> 6.61 | 95.53 -> 95.45 G |
+| single table | 1,977 | 1,586-1,806 -> 1,690-2,014 (3 runs each) | 2,322 -> 2,196 (-5%) | 3,815 -> 3,571 (-6%) | 24.41 -> 24.07 | 360.05 -> 357.54 G |
+| single table | 4,639 | 3,590-4,029 -> 3,980-4,324 (3 runs each) | 5,218 -> 4,733 (-9%) | 9,670 -> 8,169 (-16%) | 57.92 -> 57.91 | 824.53 -> 820.30 G |
+| single table | 10,724 | 7,327 -> 7,754 | 10,429 -> 9,439 (-9.5%) | -- (above the run cap) | 138.07 -> 136.41 | 1,674.77 -> 1,658.28 G |
+| single table (`--pages 20000`) | 30,312 | -- -> 15,129 (base not run: above the run cap) | -- -> 18,877 | -- | -- -> 316.67 | -- -> 3,566.19 G |
+| DSD ledger (lazy) | 4,639 | 3,623 -> 4,192 | (the single table's) | 9,670 -> 7,905 (-18%) | 57.57 -> 59.42 | 834.18 -> 830.19 G |
+| DSD ledger (lazy) | 10,724 | 7,310 -> 7,271 | 10,429 -> 9,439 (-9.5%) | -- | 142.85 -> 130.61 | 1,701.14 -> 1,680.92 G |
+| split report | 449 | 626 -> 551 | -- | 1,453 -> 1,388 | 9.12 -> 9.03 | 134.40 -> 134.13 G |
+| split report | 4,727 | 5,881-6,180 -> 6,082-6,341 (2 runs) | 8,566 -> 7,801 (-9%) | -- | 95.37 -> 97.26 | 1,360.23 -> 1,347.43 G |
+| book 24 | 170 | 77 -> 84 | -- | 182 -> 208 | 0.60 -> 0.60 | 8.49 = 8.49 G |
+| book 96 | 675 | 274 -> 263 | -- | 588 -> 617 | 2.41 -> 2.37 (3 rounds: 2.33-2.47 both) | 33.27 -> 33.23 G |
+| small docs (3; 40 more for CPU) | 1 | 6-7 -> 6-7 | -- | 21-24 -> 21-24 | 0.40 s for 40, equal (3 rounds) | 0.12-0.15 G, equal |
+
+The Go phase maxima (MB; GOGC=10, live heap incl. at most 10% garbage):
+
+| phase | 449 pp base -> new | 1,977 pp base -> new |
+| --- | --- | --- |
+| `pj-run`'s prelude | 607 -> 486 (-20%) | 2,154 -> 1,791 (-17%) |
+| the rounds | 594 -> 508 | 2,170 -> 1,874 (-14%) |
+| emission | 486 -> 486 | 1,804 -> 1,716 |
+| the run | 607 -> 508 (-16%) | 2,170 -> 1,874 (-14%) |
+
+**What moved.** The records and the dense `tc` table are gone from the
+prelude: Go's prelude -17% to -20%, the Rust live-heap peak -5% to -9.5%
+(-990 MB at 10,724 pages), and the run's peak is now set AFTER the prelude
+-- in Go by the rounds (1,874 MB at 1,977 pages, the prelude 1,791,
+emission 1,716), in Rust by the same stretch (the counting allocator's log of
+large allocations, data/d1743/rust-large-5k.txt: base's peak is reached
+during the last prelude pass as the records' arena doubles to 456 MB; new's
+at the round and emission, ~4,420 MB live plus a 256 MB arena doubling, the
+same in both builds). **What did not.** Rust's FOOTPRINT on macOS moved within
+-2% to +15% either way at the same live heap -- the DSD ledger at 10,724 pages
+(the single table's PDF and memory, byte for byte) 7,310 -> 7,271 where the
+single table 7,327 -> 7,754, three runs of one binary at 1,977 pages
+1,586-1,806 -- because macOS's footprint counts touched pages and the
+allocator's placement of a late doubling arena (copied or grown in place,
+the log's `moved` flag differs run to run) changes it by a few hundred MB;
+with `MallocLargeCache=0` the 4,639-page gap is 3,485 -> 3,656. The
+footprint is not the gain's measure on this machine; the live heap and Go's
+phases are, and say the change gave back what it was built to.
+
+CPU within noise (load 6-26): Rust instructions -0.0% to -1.0%, Go -0.4% to
+-1.1% (no record copied in the last pass); small documents and books equal.
+
+**The 50,000-page projection** (Rust, the single table; new only at
+30,312 pages: base's run there would be above the run cap, ~16 GB). `--pages
+20000` lays out 30,312 pages (`financial.py`'s calibration stops at 9,587
+pages and undercounts past it); the run took 316.7 s of CPU (10.4 ms, 0.118 G
+instructions a page) and 15,129 MB at its peak. Linear from the two largest
+points (10,724 and 30,312 pages): footprint marginal 0.377 MB a page (0.401
+from the DSD ledger's 10,724-page point), so EAGER 50,000 PAGES ~22.5-23 GB;
+the live heap's marginal 0.482 MB a page (18,877 MB at 30,312), ~28.4 GB of
+allocation, of which the footprint touches less. The marginal falls as the
+document grows (footprint 0.51-0.62 between 4,639 and 10,724 pages, 0.38-0.40
+between 10,724 and 30,312; the live heap 0.773 -> 0.482) -- D1736's question
+answered: its pessimistic ~37 GB bound does not hold, its ~26 GB from the
+two largest points was the right side, and the projection is now ~23 GB on a
+32 GB machine. The lazy DSD ledger tracks the single table within the
+footprint's noise at every size (the same PDF and the same live heap), so the
+lazy form projects the same. TARGET ~0.1 MB a page: NOT MET (0.38 at the
+large end).
+
+**What sets the peak now** (Go's profiles at 1,977 pages, MB at the rounds'
+peak): the layout model (`td-new`, ~395, 0.20 MB a page), the input (DOM,
+packed styles, used lengths, display, style sharing, boxes, facts: ~450,
+0.23 a page, the floor), the text pass's arenas (line runs `tp-para-runs`
+~150-260, texts ~55, line metrics ~50-90: ~0.15 a page), and the flow's own
+fragments and frame cells. None of them is windowed; the text pass's arenas are
+read whole by emission after the loop (19.0).
+
+### 19.3 What is left, in order
+
+1. **Speculative emission inside the round** (18.4 (3); M-L): a window's
+   pages emitted once the round's state for them is final, so the text pass's
+   arenas (lines, heights, texts, runs, glyph table) can be made a window at a
+   time and given back behind it -- the round side is checked (19.1's poison);
+   emission's side is the step. Then paint inputs a window.
+2. **Window-local numbering of the layout model, facts and line records**
+   (18.4 (2); L+): the model is the largest single arena at the rounds' peak.
+3. **Reserve the arenas that grow in the round** where their size is known
+   from the plan, so a doubling copy of a ~1 GB arena (the Rust footprint's
+   run-to-run swing, 19.2) is not a transient as large as a step's gain.
+4. **The general block flow** (reason 128) and the guess's fallbacks (an
+   atomic inline, an absolutely positioned or floating box after the column
+   widths: the shrink passes there could keep records for the boxes they will
+   break again only).

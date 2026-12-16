@@ -22,7 +22,8 @@
                                    tp-kept-ready tp-kept-store tp-kept-take
                                    tp-kept-math tp-kept-header tp-uni-settle tp-refit-ok tp-uni-cut-order
                                    tp-band-index-sorted tp-lift-adopt tp-lift-size tp-lift-head
-                                   tp-defer-mark tc-defer]]
+                                   tp-defer-mark tc-defer tc-unrecord tc-stride tc-result
+                                   tc-intr-min tc-intr-max tc-last-base tc-heights-len]]
             [nome.inlinerect :refer [ir-image-marker]]
             [nome.display :refer [it-table-cell]]
             [nome.blocklayout :refer [bm-stride bm-border-box]]
@@ -829,3 +830,61 @@
       (assert-eq (tc-at tc 2 (tc-valid)) 1 "whose record still holds")
       (tc-defer tc ts dirty up 0)
       (assert-eq (cells-at dirty 0) 1 "a box with no record is tainted all the same"))))
+
+;; D1743: THE ROWS ARE SLOTTED -- a row only for a recorded box, behind an index
+;; that grows when a box past it is recorded. Boxes 2, 900 and 5000 recorded
+;; in that order grow the index twice, moving the rows made before each
+;; growth; then box 0, inside it. Each box answers what it was recorded with,
+;; a box never recorded answers nought, `tc-unrecord` forgets a record and
+;; counts the paragraph broken, a row made before two growths replays its own
+;; heights, and the arena holds an index and four rows -- not 5,001 rows.
+(defn ^I32 ct-slot-record [^:mut ^Cells tc ^:mut ^Cells td ^:mut ^Cells ts
+                           ^Cells ix ^Cells rl ^:mut ^Cells lns ^:mut ^Cells intr
+                           ^:mut ^Cells lb ^I32 b]
+  (let [^Cells heights (new-cells) ^Cells texts (new-cells) ^Cells wrote (new-cells)]
+    (cells-push heights (+ (* b 3) 1)) (cells-push heights (+ (* b 3) 2))
+    (cells-set lns (* b 2) 2) (cells-set lns (+ (* b 2) 1) 0)
+    (cells-set intr (* b 2) (+ (* b 10) 1)) (cells-set intr (+ (* b 2) 1) (+ (* b 10) 2))
+    (cells-set lb b (+ b 7))
+    (return (tc-record tc td ts b (+ b 100) (new-cells) ix rl heights 0 (new-cells) 0
+                       (new-cells) 0 (new-cells) 0 (new-cells) 0 texts wrote lns intr
+                       lb (new-cells) 0))))
+
+(deftest test-the-cache-rows-are-slotted-and-survive-the-index-growing
+  (let [^Cells tc (new-cells) ^Cells td (new-cells) ^Cells ts (new-cells)
+        ^Cells ix (new-cells) ^Cells rl (new-cells) ^Cells lns (new-cells)
+        ^Cells intr (new-cells) ^Cells lb (new-cells) ^Cells heights (new-cells)
+        ^Cells order (new-cells) ^:mut ^I32 i 0]
+    (tc-band-index (new-cells) 5001 ix rl)
+    (ct-fill lns (* 5001 2) 0) (ct-fill intr (* 5001 2) 0) (ct-fill lb 5001 -1)
+    (cells-push order 2) (cells-push order 900) (cells-push order 5000) (cells-push order 0)
+    (while (< i 4)
+      (do (ct-slot-record tc td ts ix rl lns intr lb (cells-at order i))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i 4)
+      (let [^I32 b (cells-at order i)]
+        (assert-eq (tc-at tc b (tc-valid)) 1 "recorded")
+        (assert-eq (tc-at tc b (tc-result)) (+ b 100) "its own answer")
+        (assert-eq (tc-at tc b (tc-intr-min)) (+ (* b 10) 1) "its own minimum")
+        (assert-eq (tc-at tc b (tc-intr-max)) (+ (* b 10) 2) "its own maximum")
+        (assert-eq (tc-at tc b (tc-last-base)) (+ b 7) "its own baseline")
+        (assert-eq (tc-at tc b (tc-heights-len)) 2 "two heights")
+        (set i (+ i 1))))
+    (assert-eq (tc-at tc 1 (tc-valid)) 0 "box 1 never recorded")
+    (assert-eq (tc-at tc 899 (tc-intr-min)) 0 "nor 899")
+    (assert-eq (tc-at tc 4999 (tc-result)) 0 "nor 4999")
+    (assert-eq (tc-at tc 9000 (tc-valid)) 0 "nor a box past the index")
+    (assert-that (<= (cells-len tc) (+ (+ 1 (* 2 5001)) (* 4 (tc-stride))))
+                 "an index and four rows, not a row a box")
+    (ct-fill lns (* 5001 2) 0)
+    (tc-replay tc td ts 2 heights (new-cells) (new-cells) (new-cells) (new-cells)
+               (new-cells) lns intr lb (new-cells))
+    (assert-eq (cells-at heights 0) 7 "box 2's first height, recorded before two growths")
+    (assert-eq (cells-at heights 1) 8 "and its second")
+    (let [^I32 broken (cells-at ts (tc-stat-broken))]
+      (assert-eq (tc-unrecord tc ts 900) 1 "box 900's record forgotten")
+      (assert-eq (tc-at tc 900 (tc-valid)) 0 "it holds no more")
+      (assert-eq (tc-at tc 5000 (tc-valid)) 1 "box 5000's still does")
+      (assert-eq (cells-at ts (tc-stat-broken)) (+ broken 1) "counted broken as a record would be")
+      (assert-eq (tc-unrecord tc ts 1) 0 "a box with no record has none to forget"))))

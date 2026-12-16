@@ -3981,6 +3981,30 @@ than one round (floats, float shapes, page references, page floats, varying
 geometry); each is today's whole-document round. The windowed round itself --
 arenas numbered by window and given back behind it -- is not built (D1736).
 
+*And since D1743*: the text cache is given back by the prelude's LAST pass,
+not after it. A record has one reader -- the next text pass, which replays
+a paragraph whose key holds -- and where the loop lays out one round the
+cache goes before the round (D1716), so the records the prelude's last pass
+made were never read. On the named-page flow with nothing a later prelude
+pass is run for (no atomic inline, absolutely positioned, fixed or floating
+box, page float, float shape, page reference, footnote or varying geometry:
+`pj-text-final-ok`), the pass after the column widths is that last pass
+(`tp-text-pass-final`): it replays what the passes before it recorded, breaks
+the rest, records nothing (an old record is forgotten, `tc-unrecord`) and
+gives the cache back when it ends -- records, index, taint and snapshot. Its
+arenas are the recording pass's cell for cell; a pass after it that was not
+foreseen breaks again what it would have replayed (time, never bytes), is
+counted (`pj-text-final-missed`) and refused by the BG oracle. The cache's
+rows are SLOTTED: one index cell a box and a `tc-stride` row only for a box
+ever recorded (`tc-row-at`), where a record of a box numbered near the end
+held a row for every box. So, in the windowed class, a window needs no
+text-cache record at all: what the text pass hands the rounds is its arenas
+-- every box's line index, line heights, text row, runs and intrinsic sizes
+-- and the windowed round's oracle poisons a released box's line index, text
+row and intrinsic sizes too. Those arenas stay whole-document while emission
+reads every page's runs after the loop: producing them a window at a time
+waits for speculative emission inside the round (BG2b-4b (3)).
+
 **Counters, list numbering and quote depth follow the FLAT tree** (D1641).
 css-lists-3 4.4 resolves counters over the element tree in tree order (an
 element's counters from its parent and preceding sibling, their values from the

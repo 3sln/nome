@@ -825,10 +825,13 @@ internal static class Footflow {
         }
         return 0;
     }
-    public static int FlPoisonWindow(Port.Cells plan, int page, Port.Cells model, Port.Cells facts, Port.Cells lines, Port.Cells heights) {
+    public static int FlPoisonWindow(Port.Cells plan, int page, Port.Cells model, Port.Cells facts, Port.Cells lines, Port.Cells heights, Port.Cells texts, Port.Cells intr) {
         int n = Pjwindow.PwCount(plan, 3);
         int s = Blocklayout.BmStride();
         int fs = Adjoin.AfStride();
+        int ls = Blocklayout.BlLinesStride();
+        int xs = Dlbuild.TxStride();
+        int @is = Blocklayout.BlInStride();
         int b = 0;
         int poisoned = 0;
         while (b < n) {
@@ -850,9 +853,32 @@ internal static class Footflow {
                     k += 1;
                 }
                 k = 0;
-                while (k < lc) {
-                    if (((lf + k) >= 0) && ((lf + k) < Port.CellsLen(heights))) {
-                        Port.CellsSet(heights, lf + k, Pjwindow.PwPoisonCell());
+                if (lc != Pjwindow.PwPoisonCell()) {
+                    while (k < lc) {
+                        if (((lf + k) >= 0) && ((lf + k) < Port.CellsLen(heights))) {
+                            Port.CellsSet(heights, lf + k, Pjwindow.PwPoisonCell());
+                        }
+                        k += 1;
+                    }
+                }
+                k = 0;
+                while (k < ls) {
+                    if (((b * ls) + k) < Port.CellsLen(lines)) {
+                        Port.CellsSet(lines, (b * ls) + k, Pjwindow.PwPoisonCell());
+                    }
+                    k += 1;
+                }
+                k = 0;
+                while (k < xs) {
+                    if (((b * xs) + k) < Port.CellsLen(texts)) {
+                        Port.CellsSet(texts, (b * xs) + k, Pjwindow.PwPoisonCell());
+                    }
+                    k += 1;
+                }
+                k = 0;
+                while (k < @is) {
+                    if (((b * @is) + k) < Port.CellsLen(intr)) {
+                        Port.CellsSet(intr, (b * @is) + k, Pjwindow.PwPoisonCell());
                     }
                     k += 1;
                 }
@@ -1172,7 +1198,7 @@ internal static class Footflow {
             // followed: `bb bg-stream`'s margins inputs), so it carries them.
             if ((Port.CellsLen(wplan) > 0) && (page >= Pjwindow.PwPages())) {
                 if ((((page % Pjwindow.PwPages()) == 0) || (built == 1)) || (tracks > 0)) {
-                    FlPoisonWindow(wplan, ((page / Pjwindow.PwPages()) * Pjwindow.PwPages()) - 1, mainModel, mainFacts, lines, heights);
+                    FlPoisonWindow(wplan, ((page / Pjwindow.PwPages()) * Pjwindow.PwPages()) - 1, mainModel, mainFacts, lines, heights, texts, intr);
                 }
             }
             built = 0;

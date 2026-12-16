@@ -3927,13 +3927,73 @@ pub fn tc_stat_replayed() -> i32 {
 pub fn tc_stat_forgot() -> i32 {
     return 3;
 }
+pub(crate) fn tc_row_at(tc: &mut crate::port::Cells, b: i32) -> i32 {
+    // Where box `b`'s row starts in `tc`, or -1 for a box with none.
+    if (b < 0) || (crate::port::cells_len(tc) == 0) {
+        return -1;
+    }
+    let n: i32 = crate::port::cells_at(tc, 0);
+    if b >= n {
+        return -1;
+    }
+    let slot: i32 = crate::port::cells_at(tc, 1 + b);
+    if slot == 0 {
+        return -1;
+    }
+    return (1 + n) + ((slot - 1) * tc_stride());
+}
 pub fn tc_at(tc: &mut crate::port::Cells, b: i32, field: i32) -> i32 {
-    // One cell of box `b`'s cache row; nought past the end.
-    let at: i32 = (b * tc_stride()) + field;
-    if at >= crate::port::cells_len(tc) {
+    // One cell of box `b`'s cache row; nought for a box with none.
+    let at: i32 = tc_row_at(tc, b);
+    if at < 0 {
         return 0;
     }
-    return crate::port::cells_at(tc, at);
+    return crate::port::cells_at(tc, at + field);
+}
+pub(crate) fn tc_grow(mut tc: &mut crate::port::Cells, want: i32) -> i32 {
+    // The index made to cover `want` boxes at least, the rows moved
+    // behind it; answers how many it covers.
+    let mut n: i32 = 0;
+    if crate::port::cells_len(tc) > 0 {
+        n = crate::port::cells_at(tc, 0);
+    }
+    if want <= n {
+        return n;
+    }
+    let mut n2: i32 = n * 2;
+    let tail: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if n2 < want {
+        n2 = want;
+    }
+    if crate::port::cells_len(tc) > 0 {
+        crate::port::cells_append(tail, tc, 1, crate::port::cells_len(tc) - 1);
+        crate::port::cells_drop(tc, 0);
+    }
+    crate::port::cells_push(tc, n2);
+    crate::port::cells_append(tc, tail, 0, n);
+    crate::port::cells_fill(tc, n2 - n, 0);
+    crate::port::cells_append(tc, tail, n, crate::port::cells_len(tail) - n);
+    return n2;
+}
+pub(crate) fn tc_row(mut tc: &mut crate::port::Cells, b: i32) -> i32 {
+    // Where box `b`'s row starts, made (every cell nought) if it has
+    // none.
+    tc_grow(tc, b + 1);
+    let at: i32 = tc_row_at(tc, b);
+    if at >= 0 {
+        return at;
+    }
+    let n: i32 = crate::port::cells_at(tc, 0);
+    let made: i32 = ((crate::port::cells_len(tc) - 1) - n) / tc_stride();
+    crate::port::cells_set(tc, 1 + b, made + 1);
+    crate::port::cells_fill(tc, tc_stride(), 0);
+    return (1 + n) + (made * tc_stride());
+}
+pub(crate) fn tc_put(mut tc: &mut crate::port::Cells, b: i32, field: i32, v: i32) -> i32 {
+    // One cell of box `b`'s row set, the row made if it has none.
+    let at: i32 = tc_row(tc, b);
+    crate::port::cells_set(tc, at + field, v);
+    return v;
 }
 pub(crate) fn tc_bump(mut tstat: &mut crate::port::Cells, field: i32, by: i32) -> i32 {
     while crate::port::cells_len(tstat) < 4 {
@@ -4057,7 +4117,6 @@ pub fn tc_record(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::C
     // `l0` and `x0`: its record appended to `tdata` and its row of `tc`
     // set. `rects` keeps rows only when it opens with the marker.
     // Answers the record's size in cells, its head included.
-    let stride: i32 = tc_stride();
     let w: i32 = rd_bands_stride();
     let start: i32 = crate::port::cells_len(tdata);
     let first: i32 = crate::port::cells_at(ix, b * 2);
@@ -4065,10 +4124,8 @@ pub fn tc_record(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::C
     let lrow: i32 = b * bl_lines_stride();
     let lcount: i32 = crate::port::cells_at(lns, lrow);
     let irow: i32 = b * in_stride();
+    let crow: i32 = tc_row(tc, b);
     let mut k: i32 = 0;
-    while crate::port::cells_len(tc) < ((b + 1) * stride) {
-        crate::port::cells_push(tc, 0);
-    }
     // THE OLD RECORD'S CELLS ARE GARBAGE NOW: `live` loses them.
     if tc_at(tc, b, tc_valid()) == 1 {
         tc_bump(tstat, tc_stat_live(), 0 - tc_record_size(tc, b));
@@ -4076,25 +4133,25 @@ pub fn tc_record(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::C
     // D1633: THE HEAD, so `tc-compact` can walk the records in place.
     crate::port::cells_push(tdata, b);
     crate::port::cells_push(tdata, 0);
-    crate::port::cells_set(tc, (b * stride) + tc_bands_at(), crate::port::cells_len(tdata));
+    crate::port::cells_set(tc, crow + tc_bands_at(), crate::port::cells_len(tdata));
     while k < many {
         let r: i32 = crate::port::cells_at(rowlist, first + k);
         tc_copy(bands, r * w, (r + 1) * w, tdata);
         k += 1;
     }
-    crate::port::cells_set(tc, (b * stride) + tc_bands_len(), many * w);
-    crate::port::cells_set(tc, (b * stride) + tc_heights_at(), crate::port::cells_len(tdata));
-    crate::port::cells_set(tc, (b * stride) + tc_heights_len(), tc_copy(heights, h0, crate::port::cells_len(heights), tdata));
-    crate::port::cells_set(tc, (b * stride) + tc_runs_at(), crate::port::cells_len(tdata));
-    crate::port::cells_set(tc, (b * stride) + tc_runs_len(), tc_copy(runs, r0, crate::port::cells_len(runs), tdata));
-    crate::port::cells_set(tc, (b * stride) + tc_uni_at(), crate::port::cells_len(tdata));
-    crate::port::cells_set(tc, (b * stride) + tc_uni_len(), tc_copy(uni, u0, crate::port::cells_len(uni), tdata));
-    crate::port::cells_set(tc, (b * stride) + tc_atomics_at(), crate::port::cells_len(tdata));
-    crate::port::cells_set(tc, (b * stride) + tc_atomics_len(), tc_copy(atomics, a0, crate::port::cells_len(atomics), tdata));
-    crate::port::cells_set(tc, (b * stride) + tc_links_at(), crate::port::cells_len(tdata));
-    crate::port::cells_set(tc, (b * stride) + tc_links_len(), tc_copy(links, l0, crate::port::cells_len(links), tdata));
-    crate::port::cells_set(tc, (b * stride) + tc_texts_at(), crate::port::cells_len(tdata));
-    crate::port::cells_set(tc, (b * stride) + tc_texts_count(), crate::port::cells_len(wrote));
+    crate::port::cells_set(tc, crow + tc_bands_len(), many * w);
+    crate::port::cells_set(tc, crow + tc_heights_at(), crate::port::cells_len(tdata));
+    crate::port::cells_set(tc, crow + tc_heights_len(), tc_copy(heights, h0, crate::port::cells_len(heights), tdata));
+    crate::port::cells_set(tc, crow + tc_runs_at(), crate::port::cells_len(tdata));
+    crate::port::cells_set(tc, crow + tc_runs_len(), tc_copy(runs, r0, crate::port::cells_len(runs), tdata));
+    crate::port::cells_set(tc, crow + tc_uni_at(), crate::port::cells_len(tdata));
+    crate::port::cells_set(tc, crow + tc_uni_len(), tc_copy(uni, u0, crate::port::cells_len(uni), tdata));
+    crate::port::cells_set(tc, crow + tc_atomics_at(), crate::port::cells_len(tdata));
+    crate::port::cells_set(tc, crow + tc_atomics_len(), tc_copy(atomics, a0, crate::port::cells_len(atomics), tdata));
+    crate::port::cells_set(tc, crow + tc_links_at(), crate::port::cells_len(tdata));
+    crate::port::cells_set(tc, crow + tc_links_len(), tc_copy(links, l0, crate::port::cells_len(links), tdata));
+    crate::port::cells_set(tc, crow + tc_texts_at(), crate::port::cells_len(tdata));
+    crate::port::cells_set(tc, crow + tc_texts_count(), crate::port::cells_len(wrote));
     let mut q: i32 = 0;
     while q < crate::port::cells_len(wrote) {
         let tb: i32 = crate::port::cells_at(wrote, q);
@@ -4103,30 +4160,43 @@ pub fn tc_record(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::C
         tc_copy(texts, trow, trow + tx_stride(), tdata);
         q += 1;
     }
-    crate::port::cells_set(tc, (b * stride) + tc_rects_at(), crate::port::cells_len(tdata));
-    crate::port::cells_set(tc, (b * stride) + tc_rects_len(), tc_copy(rects, x0, crate::port::cells_len(rects), tdata));
+    crate::port::cells_set(tc, crow + tc_rects_at(), crate::port::cells_len(tdata));
+    crate::port::cells_set(tc, crow + tc_rects_len(), tc_copy(rects, x0, crate::port::cells_len(rects), tdata));
     if (crate::port::cells_len(rects) > 0) && (crate::port::cells_at(rects, 0) == ir_image_marker()) {
-        crate::port::cells_set(tc, (b * stride) + tc_rects_on(), 1);
+        crate::port::cells_set(tc, crow + tc_rects_on(), 1);
     } else {
-        crate::port::cells_set(tc, (b * stride) + tc_rects_on(), 0);
+        crate::port::cells_set(tc, crow + tc_rects_on(), 0);
     }
-    crate::port::cells_set(tc, (b * stride) + tc_lines_count(), lcount);
+    crate::port::cells_set(tc, crow + tc_lines_count(), lcount);
     if lcount > 0 {
-        crate::port::cells_set(tc, (b * stride) + tc_lines_rel(), crate::port::cells_at(lns, lrow + 1) - h0);
+        crate::port::cells_set(tc, crow + tc_lines_rel(), crate::port::cells_at(lns, lrow + 1) - h0);
     } else {
-        crate::port::cells_set(tc, (b * stride) + tc_lines_rel(), 0);
+        crate::port::cells_set(tc, crow + tc_lines_rel(), 0);
     }
-    crate::port::cells_set(tc, (b * stride) + tc_intr_min(), crate::port::cells_at(intr, irow + in_min()));
-    crate::port::cells_set(tc, (b * stride) + tc_intr_max(), crate::port::cells_at(intr, irow + in_max()));
-    crate::port::cells_set(tc, (b * stride) + tc_last_base(), crate::port::cells_at(last_base, b));
-    crate::port::cells_set(tc, (b * stride) + tc_runs_base(), r0);
-    crate::port::cells_set(tc, (b * stride) + tc_result(), got);
-    crate::port::cells_set(tc, (b * stride) + tc_valid(), 1);
+    crate::port::cells_set(tc, crow + tc_intr_min(), crate::port::cells_at(intr, irow + in_min()));
+    crate::port::cells_set(tc, crow + tc_intr_max(), crate::port::cells_at(intr, irow + in_max()));
+    crate::port::cells_set(tc, crow + tc_last_base(), crate::port::cells_at(last_base, b));
+    crate::port::cells_set(tc, crow + tc_runs_base(), r0);
+    crate::port::cells_set(tc, crow + tc_result(), got);
+    crate::port::cells_set(tc, crow + tc_valid(), 1);
     let size: i32 = crate::port::cells_len(tdata) - start;
     crate::port::cells_set(tdata, start + 1, size - 2);
     tc_bump(tstat, tc_stat_live(), size);
     tc_bump(tstat, tc_stat_broken(), 1);
     return size;
+}
+pub fn tc_unrecord(mut tc: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, b: i32) -> i32 {
+    // D1743: box `b` was just broken by a pass that keeps no record
+    // (`tp-text-pass-final`): counted broken as `tc-record` counts it,
+    // and an old record of it forgotten, so no later pass replays a
+    // paragraph broken against other rows. Answers 1 when it forgot one.
+    tc_bump(tstat, tc_stat_broken(), 1);
+    if tc_at(tc, b, tc_valid()) == 1 {
+        tc_bump(tstat, tc_stat_live(), 0 - tc_record_size(tc, b));
+        tc_put(tc, b, tc_valid(), 0);
+        return 1;
+    }
+    return 0;
 }
 pub(crate) fn tc_uni_replay(tc: &mut crate::port::Cells, tdata: &mut crate::port::Cells, b: i32, mut uni: &mut crate::port::Cells) -> i32 {
     // D1470: a record's glyph table into the pass's: the cells it was
@@ -4251,7 +4321,6 @@ pub fn tc_compact(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::
     if crate::port::cells_len(tdata) <= ((2 * crate::port::cells_at(tstat, tc_stat_live())) + 4096) {
         return 0;
     }
-    let stride: i32 = tc_stride();
     let tlen: i32 = crate::port::cells_len(tdata);
     let mut p: i32 = 0;
     let mut w: i32 = 0;
@@ -4260,7 +4329,7 @@ pub fn tc_compact(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::
         let span: i32 = crate::port::cells_at(tdata, p + 1) + 2;
         if ((b >= 0) && (b < n)) && ((tc_at(tc, b, tc_valid()) == 1) && (tc_at(tc, b, tc_bands_at()) == (p + 2))) {
             if w < p {
-                let row: i32 = b * stride;
+                let row: i32 = tc_row_at(tc, b);
                 let by: i32 = w - p;
                 let mut i: i32 = 0;
                 let mut f: i32 = 0;
@@ -4302,13 +4371,12 @@ pub fn tc_drop_tainted(mut tc: &mut crate::port::Cells, mut tstat: &mut crate::p
     // walk over every box with the cache kept. Answers how many.
     let mut b: i32 = 0;
     let mut dropped: i32 = 0;
-    let stride: i32 = tc_stride();
     while b < n {
         if ((b < crate::port::cells_len(tdirty)) && (crate::port::cells_at(tdirty, b) == 1)) && (tc_at(tc, b, tc_valid()) == 1) {
             if pa_context(boxes, kids, facts, b) == 1 {
                 if (clamps == 0) || ((lc_start(lcmap, b) < 0) && (lc_owner(lcmap, b) < 0)) {
                     tc_bump(tstat, tc_stat_live(), 0 - tc_record_size(tc, b));
-                    crate::port::cells_set(tc, (b * stride) + tc_valid(), 0);
+                    tc_put(tc, b, tc_valid(), 0);
                     dropped += 1;
                 }
             }
@@ -4783,11 +4851,14 @@ pub fn tp_lift_adopt(lout: &mut crate::port::Cells, at: i32, mut lns: &mut crate
     }
     return crate::port::cells_at(lout, at + 1);
 }
-pub(crate) fn tp_paragraph_kept(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, widths: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells, up: &mut crate::port::Cells, bparents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, mut bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, bix: &mut crate::port::Cells, blist: &mut crate::port::Cells, b: i32, root: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, consumed: &mut crate::port::Cells, mut trace: &mut crate::port::Cells, mut rects: &mut crate::port::Cells, lc_limit: i32, lc_follow: i32, known: i32, lout: &mut crate::port::Cells, lat: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tp_paragraph_kept(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, widths: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells, up: &mut crate::port::Cells, bparents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, mut bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, bix: &mut crate::port::Cells, blist: &mut crate::port::Cells, b: i32, root: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, consumed: &mut crate::port::Cells, mut trace: &mut crate::port::Cells, mut rects: &mut crate::port::Cells, lc_limit: i32, lc_follow: i32, known: i32, lout: &mut crate::port::Cells, lat: &mut crate::port::Cells, record: i32) -> i32 {
     // Paragraph `b` broken afresh, its record kept, and every box
     // above it tainted: what it wrote may be what one of them reads.
     // A paragraph a job broke before the walk (`lat`, PP4) is adopted
     // from its record (`tp-lift-adopt`) where it would be broken.
+    // `record` 0 (D1743, the prelude's last pass): no record is kept --
+    // nothing after the pass reads one -- and an old one is forgotten;
+    // the arenas the pass fills are the same cell for cell.
     let h0: i32 = crate::port::cells_len(heights);
     let r0: i32 = crate::port::cells_len(runs);
     let u0: i32 = crate::port::cells_len(uni);
@@ -4809,8 +4880,12 @@ pub(crate) fn tp_paragraph_kept(boxes: &mut crate::port::Cells, kids: &mut crate
     if known == 1 {
         cut = tp_uni_cut_order(uni, u0);
     }
-    tc_record(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, last_base, rects, x0);
-    crate::port::cells_set(tc, (b * tc_stride()) + tc_uni_cut(), cut + 1);
+    if record == 1 {
+        tc_record(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, last_base, rects, x0);
+        tc_put(tc, b, tc_uni_cut(), cut + 1);
+    } else {
+        tc_unrecord(tc, tstat, b);
+    }
     if known == 1 {
         crate::port::cells_drop(uni, u0 + cut);
     }
@@ -4885,7 +4960,7 @@ pub(crate) fn tp_clamp_break(boxes: &mut crate::port::Cells, kids: &mut crate::p
         crate::port::cells_set(lns, p * bl_lines_stride(), 0);
         crate::port::cells_set(lns, (p * bl_lines_stride()) + 1, 0);
     }
-    return tp_paragraph_kept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, p, root, pd, wc, consumed, trace, rects, limit, follow, 1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    return tp_paragraph_kept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, p, root, pd, wc, consumed, trace, rects, limit, follow, 1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1);
 }
 pub(crate) fn tp_clamp_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, widths: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells, up: &mut crate::port::Cells, bparents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, mut bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, bix: &mut crate::port::Cells, blist: &mut crate::port::Cells, root: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, consumed: &mut crate::port::Cells, mut trace: &mut crate::port::Cells, mut rects: &mut crate::port::Cells, keep: i32, reuse: i32, mut changes: &mut crate::port::Cells, lcmap: &mut crate::port::Cells, lcplan: &mut crate::port::Cells, c: i32) -> i32 {
     // LINE-CLAMP CONTAINER `c`'s paragraphs (D1428, `nome.lineclamp`),
@@ -5338,7 +5413,7 @@ pub fn tc_defer(mut tc: &mut crate::port::Cells, mut tstat: &mut crate::port::Ce
     // every paragraph holding it after it.
     if tc_at(tc, b, tc_valid()) == 1 {
         tc_bump(tstat, tc_stat_live(), 0 - tc_record_size(tc, b));
-        crate::port::cells_set(tc, (b * tc_stride()) + tc_valid(), 0);
+        tc_put(tc, b, tc_valid(), 0);
     }
     if b < crate::port::cells_len(tdirty) {
         crate::port::cells_set(tdirty, b, 1);
@@ -5576,7 +5651,7 @@ pub fn tp_lift_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
     }
     return units;
 }
-pub fn tp_text_pass_lift(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tsnap: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut lmemo: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, broot: i32, inline: i32, dir: i32, root: i32, reuse: i32, mut changes: &mut crate::port::Cells, mut kept: &mut crate::port::Cells, mut lmpost: &mut crate::port::Cells, mut lbpost: &mut crate::port::Cells, lift: i32, defer_cells: i32) -> i32 {
+pub fn tp_text_pass_lift(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tsnap: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut lmemo: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, broot: i32, inline: i32, dir: i32, root: i32, reuse: i32, mut changes: &mut crate::port::Cells, mut kept: &mut crate::port::Cells, mut lmpost: &mut crate::port::Cells, mut lbpost: &mut crate::port::Cells, lift: i32, defer_cells: i32, record: i32) -> i32 {
     // SPEC 2.2.1's text stage over the whole box tree -- every host's
     // `TextPass`. Answers how many paragraphs it measured.
     // `defer-cells` 1 (D1643, `tp-text-pass-defer`): a paragraph in a table
@@ -5849,7 +5924,7 @@ pub fn tp_text_pass_lift(boxes: &mut crate::port::Cells, kids: &mut crate::port:
                         crate::port::cells_set(lns, b * bl_lines_stride(), 0);
                         crate::port::cells_set(lns, (b * bl_lines_stride()) + 1, 0);
                     }
-                    measured += tp_paragraph_kept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root, pd, wc, consumed, trace, rects, -1, 0, 1, lout, lat);
+                    measured += tp_paragraph_kept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root, pd, wc, consumed, trace, rects, -1, 0, 1, lout, lat, record);
                 }
             }
         }
@@ -5857,10 +5932,23 @@ pub fn tp_text_pass_lift(boxes: &mut crate::port::Cells, kids: &mut crate::port:
         cursor -= 1;
     }
     if keep >= 0 {
-        if reuse < 3 {
-            tc_snap(tsnap, model, facts, auto, up);
+        if record == 0 {
+            // D1743: the last pass's cache goes with it -- its records,
+            // the index, the taint and the snapshot -- given back, not
+            // kept for a pass that is not to come; one that comes
+            // finds no snapshot and forgets the cache, as on a model
+            // of another shape.
+            crate::port::cells_release(tc);
+            crate::port::cells_release(tdata);
+            crate::port::cells_release(tdirty);
+            crate::port::cells_release(tsnap);
+            tc_bump(tstat, tc_stat_live(), 0 - crate::port::cells_at(tstat, tc_stat_live()));
+        } else {
+            if reuse < 3 {
+                tc_snap(tsnap, model, facts, auto, up);
+            }
+            tc_compact(tc, tdata, tstat, n);
         }
-        tc_compact(tc, tdata, tstat, n);
     }
     if cursor_active == 1 {
         tcx_state_finish(tstat, trace, rects);
@@ -5890,7 +5978,7 @@ pub fn tp_text_pass_lift(boxes: &mut crate::port::Cells, kids: &mut crate::port:
 pub fn tp_text_pass_inc_changes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tsnap: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut lmemo: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, broot: i32, inline: i32, dir: i32, root: i32, reuse: i32, mut changes: &mut crate::port::Cells, mut kept: &mut crate::port::Cells, mut lmpost: &mut crate::port::Cells, mut lbpost: &mut crate::port::Cells) -> i32 {
     // `tp-text-pass-lift` with the host's paragraph jobs, where it has
     // them (PP4).
-    return tp_text_pass_lift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, changes, kept, lmpost, lbpost, 1, 0);
+    return tp_text_pass_lift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, changes, kept, lmpost, lbpost, 1, 0, 1);
 }
 pub fn tp_band_index_sorted(boxes: &mut crate::port::Cells, bands: &mut crate::port::Cells, n: i32, mut ix: &mut crate::port::Cells, mut rowlist: &mut crate::port::Cells) -> i32 {
     // BA10c' (D1471): `tc-band-index` for rows already in paragraph
@@ -6127,7 +6215,7 @@ pub fn tp_refit_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
                 crate::port::cells_push(changes, b);
                 crate::port::cells_set(lns, b * bl_lines_stride(), 0);
                 crate::port::cells_set(lns, (b * bl_lines_stride()) + 1, 0);
-                measured += tp_paragraph_kept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, rtexts, runs, uni, atomics, intr, bands, auto, links, widths, lmpost, lbs, lbpost, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root, pd, wc, consumed, trace, rects, -1, 0, 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+                measured += tp_paragraph_kept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, rtexts, runs, uni, atomics, intr, bands, auto, links, widths, lmpost, lbs, lbpost, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root, pd, wc, consumed, trace, rects, -1, 0, 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1);
                 tp_texts_reset(rtexts, wrote);
                 let mut a: i32 = b;
                 while (a >= 0) && (crate::port::cells_at(touched, a) == 0) {
@@ -6158,7 +6246,10 @@ pub fn tp_text_pass_defer(boxes: &mut crate::port::Cells, kids: &mut crate::port
     // only and left tainted, with no record, for the next pass -- for a
     // caller that runs one after the tables are solved. Answers how
     // many paragraphs it left.
-    return tp_text_pass_lift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, 1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1, 1);
+    return tp_text_pass_lift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, 1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1, 1, 1);
+}
+pub fn tp_text_pass_final(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tsnap: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut lmemo: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, broot: i32, inline: i32, dir: i32, root: i32) -> i32 {
+    return tp_text_pass_lift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, 1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1, 0, 0);
 }
 pub fn tp_pack_text(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, model: &mut crate::port::Cells, faces: &[&[u8]], tc: &mut crate::port::Cells, tdata: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut links: &mut crate::port::Cells) -> i32 {
     // The settled round's cached paint rows in their usual text-pass

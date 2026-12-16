@@ -1037,3 +1037,68 @@ fn test_a_paragraph_measured_only_is_left_for_the_next_pass_to_break() {
     tc_defer(tc, ts, dirty, up, 0);
     crate::port::assert_eq(crate::port::cells_at(dirty, 0), 1, "a box with no record is tainted all the same");
 }
+pub(crate) fn ct_slot_record(mut tc: &mut crate::port::Cells, mut td: &mut crate::port::Cells, mut ts: &mut crate::port::Cells, ix: &mut crate::port::Cells, rl: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut lb: &mut crate::port::Cells, b: i32) -> i32 {
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wrote: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(heights, (b * 3) + 1);
+    crate::port::cells_push(heights, (b * 3) + 2);
+    crate::port::cells_set(lns, b * 2, 2);
+    crate::port::cells_set(lns, (b * 2) + 1, 0);
+    crate::port::cells_set(intr, b * 2, (b * 10) + 1);
+    crate::port::cells_set(intr, (b * 2) + 1, (b * 10) + 2);
+    crate::port::cells_set(lb, b, b + 7);
+    return tc_record(tc, td, ts, b, b + 100, &mut crate::port::Cells::new(), ix, rl, heights, 0, &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), 0, texts, wrote, lns, intr, lb, &mut crate::port::Cells::new(), 0);
+}
+#[test]
+fn test_the_cache_rows_are_slotted_and_survive_the_index_growing() {
+    let tc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let td: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lns: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    tc_band_index(&mut crate::port::Cells::new(), 5001, ix, rl);
+    ct_fill(lns, 5001 * 2, 0);
+    ct_fill(intr, 5001 * 2, 0);
+    ct_fill(lb, 5001, -1);
+    crate::port::cells_push(order, 2);
+    crate::port::cells_push(order, 900);
+    crate::port::cells_push(order, 5000);
+    crate::port::cells_push(order, 0);
+    while i < 4 {
+        ct_slot_record(tc, td, ts, ix, rl, lns, intr, lb, crate::port::cells_at(order, i));
+        i += 1;
+    }
+    i = 0;
+    while i < 4 {
+        let b: i32 = crate::port::cells_at(order, i);
+        crate::port::assert_eq(tc_at(tc, b, tc_valid()), 1, "recorded");
+        crate::port::assert_eq(tc_at(tc, b, tc_result()), b + 100, "its own answer");
+        crate::port::assert_eq(tc_at(tc, b, tc_intr_min()), (b * 10) + 1, "its own minimum");
+        crate::port::assert_eq(tc_at(tc, b, tc_intr_max()), (b * 10) + 2, "its own maximum");
+        crate::port::assert_eq(tc_at(tc, b, tc_last_base()), b + 7, "its own baseline");
+        crate::port::assert_eq(tc_at(tc, b, tc_heights_len()), 2, "two heights");
+        i += 1;
+    }
+    crate::port::assert_eq(tc_at(tc, 1, tc_valid()), 0, "box 1 never recorded");
+    crate::port::assert_eq(tc_at(tc, 899, tc_intr_min()), 0, "nor 899");
+    crate::port::assert_eq(tc_at(tc, 4999, tc_result()), 0, "nor 4999");
+    crate::port::assert_eq(tc_at(tc, 9000, tc_valid()), 0, "nor a box past the index");
+    crate::port::assert_that(crate::port::cells_len(tc) <= ((1 + (2 * 5001)) + (4 * tc_stride())), "an index and four rows, not a row a box");
+    ct_fill(lns, 5001 * 2, 0);
+    tc_replay(tc, td, ts, 2, heights, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), lns, intr, lb, &mut crate::port::Cells::new());
+    crate::port::assert_eq(crate::port::cells_at(heights, 0), 7, "box 2's first height, recorded before two growths");
+    crate::port::assert_eq(crate::port::cells_at(heights, 1), 8, "and its second");
+    let broken: i32 = crate::port::cells_at(ts, tc_stat_broken());
+    crate::port::assert_eq(tc_unrecord(tc, ts, 900), 1, "box 900's record forgotten");
+    crate::port::assert_eq(tc_at(tc, 900, tc_valid()), 0, "it holds no more");
+    crate::port::assert_eq(tc_at(tc, 5000, tc_valid()), 1, "box 5000's still does");
+    crate::port::assert_eq(crate::port::cells_at(ts, tc_stat_broken()), broken + 1, "counted broken as a record would be");
+    crate::port::assert_eq(tc_unrecord(tc, ts, 1), 0, "a box with no record has none to forget");
+}

@@ -1,0 +1,9 @@
+lines single500.html rc=124  marks=1
+lines split500.html rc=2 panic: D1735 oracle: a window laid out with its released boxes poisoned places otherwise marks=1
+intr single500.html rc=0  marks=1
+intr split500.html rc=0  marks=1
+texts single500.html rc=0  marks=1
+texts split500.html rc=0  marks=1
+realtext single500.html rc=124  marks=1
+realtext split500.html rc=2 panic: D1735 oracle: a window laid out with its released boxes poisoned places otherwise marks=1
+MUTX-DONE

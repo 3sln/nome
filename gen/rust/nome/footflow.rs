@@ -847,10 +847,13 @@ pub fn fl_fixed_ink(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     }
     return 0;
 }
-pub fn fl_poison_window(plan: &mut crate::port::Cells, page: i32, mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut heights: &mut crate::port::Cells) -> i32 {
+pub fn fl_poison_window(plan: &mut crate::port::Cells, page: i32, mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut lines: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut intr: &mut crate::port::Cells) -> i32 {
     let n: i32 = pw_count(plan, 3);
     let s: i32 = bm_stride();
     let fs: i32 = af_stride();
+    let ls: i32 = bl_lines_stride();
+    let xs: i32 = tx_stride();
+    let is: i32 = bl_in_stride();
     let mut b: i32 = 0;
     let mut poisoned: i32 = 0;
     while b < n {
@@ -872,9 +875,32 @@ pub fn fl_poison_window(plan: &mut crate::port::Cells, page: i32, mut model: &mu
                 k += 1;
             }
             k = 0;
-            while k < lc {
-                if ((lf + k) >= 0) && ((lf + k) < crate::port::cells_len(heights)) {
-                    crate::port::cells_set(heights, lf + k, pw_poison_cell());
+            if lc != pw_poison_cell() {
+                while k < lc {
+                    if ((lf + k) >= 0) && ((lf + k) < crate::port::cells_len(heights)) {
+                        crate::port::cells_set(heights, lf + k, pw_poison_cell());
+                    }
+                    k += 1;
+                }
+            }
+            k = 0;
+            while k < ls {
+                if ((b * ls) + k) < crate::port::cells_len(lines) {
+                    crate::port::cells_set(lines, (b * ls) + k, pw_poison_cell());
+                }
+                k += 1;
+            }
+            k = 0;
+            while k < xs {
+                if ((b * xs) + k) < crate::port::cells_len(texts) {
+                    crate::port::cells_set(texts, (b * xs) + k, pw_poison_cell());
+                }
+                k += 1;
+            }
+            k = 0;
+            while k < is {
+                if ((b * is) + k) < crate::port::cells_len(intr) {
+                    crate::port::cells_set(intr, (b * is) + k, pw_poison_cell());
                 }
                 k += 1;
             }
@@ -947,7 +973,7 @@ pub(crate) fn fl_geo_swap(mut main: &mut crate::port::Cells, mut g0: &mut crate:
     }
     return 0;
 }
-pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, cuts: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut noteout: &mut crate::port::Cells, mut arects: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut footer: &mut crate::port::Cells, mut flinks: &mut crate::port::Cells, mut fanchors: &mut crate::port::Cells, mut funi: &mut crate::port::Cells, raw: &mut crate::port::Cells, pcache: &mut crate::port::Cells, ptext: &[u8], pnames: &mut crate::port::Cells, pused: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, mut pframes: &mut crate::port::Cells, mut pbudget: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, track_intr: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, first_name: i32, force_reflow: i32, rel: i32, font: i32, vw: i32, vh: i32, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32, atomics: &mut crate::port::Cells, mut fcalled: &mut crate::port::Cells, mut hkeys: &mut crate::port::Cells, mut hvals: &mut crate::port::Cells, wplan: &mut crate::port::Cells) -> i32 {
+pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut lines: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, cuts: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut noteout: &mut crate::port::Cells, mut arects: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut footer: &mut crate::port::Cells, mut flinks: &mut crate::port::Cells, mut fanchors: &mut crate::port::Cells, mut funi: &mut crate::port::Cells, raw: &mut crate::port::Cells, pcache: &mut crate::port::Cells, ptext: &[u8], pnames: &mut crate::port::Cells, pused: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, mut pframes: &mut crate::port::Cells, mut pbudget: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, track_intr: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, first_name: i32, force_reflow: i32, rel: i32, font: i32, vw: i32, vh: i32, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32, atomics: &mut crate::port::Cells, mut fcalled: &mut crate::port::Cells, mut hkeys: &mut crate::port::Cells, mut hvals: &mut crate::port::Cells, wplan: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(frags, 0);
     crate::port::cells_drop(links, 0);
     crate::port::cells_drop(pagefrags, 0);
@@ -1194,7 +1220,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
         // followed: `bb bg-stream`'s margins inputs), so it carries them.
         if (crate::port::cells_len(wplan) > 0) && (page >= pw_pages()) {
             if (((page % pw_pages()) == 0) || (built == 1)) || (tracks > 0) {
-                fl_poison_window(wplan, ((page / pw_pages()) * pw_pages()) - 1, main_model, main_facts, lines, heights);
+                fl_poison_window(wplan, ((page / pw_pages()) * pw_pages()) - 1, main_model, main_facts, lines, heights, texts, intr);
             }
         }
         built = 0;

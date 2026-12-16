@@ -1,0 +1,24 @@
+# D1743 mutants: each baked into a Go oracle driver (rn-bg-oracle 1, lazy path; mut1.sh, mutx.sh),
+# never into gen/. Inputs: final-plain / final-atomic (gen_final.py, the `bb bg-stream` inputs),
+# the 449-page single table and split report (financial.py --pages 500 [--variant split]).
+#
+# 1. pj-text-final-ok's atomic-inline test dropped (the guess taken with an inline-block):
+atomicok final-atomic.html rc=2 panic: D1743 oracle: a text pass ran after the one foreseen as the prelude's last
+atomicok final-plain.html rc=0 (unchanged bytes)
+# 2. the oracle's test asked of "taken" (text-final) instead of "missed": where the guess is taken
+taken final-atomic.html rc=0 (not taken: correct)
+taken final-plain.html rc=2 panic: D1743 oracle: ...   (taken: correct)
+taken single500.html rc=2 panic: D1743 oracle: ...     (taken: correct)
+# 3. fl-poison-window poisoning ONLY the new rows, of the boxes released 80 pages AHEAD of each
+#    window (boxes the window still lays out); the frame-model, facts and heights loops off:
+#    see mutants-poison.txt. The line index: the 449-page single table runs past the 300 s cap
+#    (a poisoned line count of a live box), the split report panics "D1735 oracle: a window laid
+#    out with its released boxes poisoned places otherwise". The intrinsic sizes and the text row:
+#    SURVIVE on both -- the flow reads neither of a box it lays out on these documents (the
+#    tables are sized in the prelude; the runs are drawn by emission), so those two poisons
+#    guard only against a future reader.
+# 4. textcachetest (unit): the slotted rows' law over boxes recorded past the index twice.
+#    (mutunit.sh: textcachetest's Go laws over gen/go with one generated file patched)
+control: ok nome/textcachetest
+growidx (tc-grow drops the old index cells instead of moving them): --- FAIL: TestCompactingKeepsWhatAReplayWrites
+unrec (tc-unrecord forgets nothing and counts nothing): --- FAIL: TestTheCacheRowsAreSlottedAndSurviveTheIndexGrowing

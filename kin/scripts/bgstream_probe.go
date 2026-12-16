@@ -19,9 +19,10 @@ import (
 
 func init() {
 	projectionProbe = func(info *port.Cells) {
-		fmt.Fprintf(os.Stderr, "  window reasons=%d windows=%d carried=%d own=%d cache-early=%d pages=%d\n",
+		fmt.Fprintf(os.Stderr, "  window reasons=%d windows=%d carried=%d own=%d cache-early=%d text-final=%d pages=%d\n",
 			projloop.PjWindowReasons(info), projloop.PjWindowCount(info), projloop.PjWindowCarried(info),
-			projloop.PjWindowOwn(info), projloop.PjCacheEarly(info), port.CellsAt(info, projloop.PjInfoPages()))
+			projloop.PjWindowOwn(info), projloop.PjCacheEarly(info), projloop.PjTextFinal(info),
+			port.CellsAt(info, projloop.PjInfoPages()))
 		if projloop.PjCacheMissed(info) > 0 {
 			fmt.Fprintf(os.Stderr, "  FAIL window: the text cache was given back before a loop that laid out %d more round(s)\n",
 				projloop.PjCacheMissed(info))

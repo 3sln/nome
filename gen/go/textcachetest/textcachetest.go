@@ -1054,3 +1054,72 @@ func TestAParagraphMeasuredOnlyIsLeftForTheNextPassToBreak(t *testing.T) {
 	textpass.TcDefer(tc, ts, dirty, up, 0)
 	port.AssertEq(t, port.CellsAt(dirty, 0), 1, "a box with no record is tainted all the same")
 }
+
+func ctSlotRecord(tc *port.Cells, td *port.Cells, ts *port.Cells, ix *port.Cells, rl *port.Cells, lns *port.Cells, intr *port.Cells, lb *port.Cells, b int32) int32 {
+	lnsV := lns.V
+	intrV := intr.V
+	lbV := lb.V
+	var heights *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var wrote *port.Cells = port.NewCells()
+	port.CellsPush(heights, (b*3)+1)
+	port.CellsPush(heights, (b*3)+2)
+	lnsV[b*2] = 2
+	lnsV[(b*2)+1] = 0
+	intrV[b*2] = ((b * 10) + 1)
+	intrV[(b*2)+1] = ((b * 10) + 2)
+	lbV[b] = (b + 7)
+	return textpass.TcRecord(tc, td, ts, b, b+100, port.NewCells(), ix, rl, heights, 0, port.NewCells(), 0, port.NewCells(), 0, port.NewCells(), 0, port.NewCells(), 0, texts, wrote, lns, intr, lb, port.NewCells(), 0)
+}
+
+func TestTheCacheRowsAreSlottedAndSurviveTheIndexGrowing(t *testing.T) {
+	var tc *port.Cells = port.NewCells()
+	var td *port.Cells = port.NewCells()
+	var ts *port.Cells = port.NewCells()
+	var ix *port.Cells = port.NewCells()
+	var rl *port.Cells = port.NewCells()
+	var lns *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var lb *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var order *port.Cells = port.NewCells()
+	var i int32 = 0
+	textpass.TcBandIndex(port.NewCells(), 5001, ix, rl)
+	ctFill(lns, 5001*2, 0)
+	ctFill(intr, 5001*2, 0)
+	ctFill(lb, 5001, -1)
+	port.CellsPush(order, 2)
+	port.CellsPush(order, 900)
+	port.CellsPush(order, 5000)
+	port.CellsPush(order, 0)
+	for i < 4 {
+		ctSlotRecord(tc, td, ts, ix, rl, lns, intr, lb, port.CellsAt(order, i))
+		i += 1
+	}
+	i = 0
+	for i < 4 {
+		var b int32 = port.CellsAt(order, i)
+		port.AssertEq(t, textpass.TcAt(tc, b, textpass.TcValid()), 1, "recorded")
+		port.AssertEq(t, textpass.TcAt(tc, b, textpass.TcResult()), b+100, "its own answer")
+		port.AssertEq(t, textpass.TcAt(tc, b, textpass.TcIntrMin()), (b*10)+1, "its own minimum")
+		port.AssertEq(t, textpass.TcAt(tc, b, textpass.TcIntrMax()), (b*10)+2, "its own maximum")
+		port.AssertEq(t, textpass.TcAt(tc, b, textpass.TcLastBase()), b+7, "its own baseline")
+		port.AssertEq(t, textpass.TcAt(tc, b, textpass.TcHeightsLen()), 2, "two heights")
+		i += 1
+	}
+	port.AssertEq(t, textpass.TcAt(tc, 1, textpass.TcValid()), 0, "box 1 never recorded")
+	port.AssertEq(t, textpass.TcAt(tc, 899, textpass.TcIntrMin()), 0, "nor 899")
+	port.AssertEq(t, textpass.TcAt(tc, 4999, textpass.TcResult()), 0, "nor 4999")
+	port.AssertEq(t, textpass.TcAt(tc, 9000, textpass.TcValid()), 0, "nor a box past the index")
+	port.AssertThat(t, port.CellsLen(tc) <= ((1+(2*5001))+(4*textpass.TcStride())), "an index and four rows, not a row a box")
+	ctFill(lns, 5001*2, 0)
+	textpass.TcReplay(tc, td, ts, 2, heights, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), lns, intr, lb, port.NewCells())
+	port.AssertEq(t, port.CellsAt(heights, 0), 7, "box 2's first height, recorded before two growths")
+	port.AssertEq(t, port.CellsAt(heights, 1), 8, "and its second")
+	var broken int32 = port.CellsAt(ts, textpass.TcStatBroken())
+	port.AssertEq(t, textpass.TcUnrecord(tc, ts, 900), 1, "box 900's record forgotten")
+	port.AssertEq(t, textpass.TcAt(tc, 900, textpass.TcValid()), 0, "it holds no more")
+	port.AssertEq(t, textpass.TcAt(tc, 5000, textpass.TcValid()), 1, "box 5000's still does")
+	port.AssertEq(t, port.CellsAt(ts, textpass.TcStatBroken()), broken+1, "counted broken as a record would be")
+	port.AssertEq(t, textpass.TcUnrecord(tc, ts, 1), 0, "a box with no record has none to forget")
+}
