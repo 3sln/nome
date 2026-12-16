@@ -2170,6 +2170,8 @@ internal static class Projloop {
         Port.Cells praw = Port.NewCells();
         Port.Cells pmask = Port.NewCells();
         Port.Cells pinsets = Port.NewCells();
+        Port.Cells hkeys = Port.NewCells();
+        Port.Cells hvals = Port.NewCells();
         Port.Cells pview = Port.NewCells();
         int pfirst = 0;
         int pvary = 0;
@@ -2462,7 +2464,7 @@ internal static class Projloop {
             // ROOM, the token it gives back, and again.
             if (flow == 1) {
                 int noteProg = Round.RdProjectionProgression(brk, broot, mode, dir);
-                Footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, Port.BytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled);
+                Footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, Port.BytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals);
             } else if (((PjPageLocalOn() == 1) && ((flow == 0) && (rounds >= 1))) && (Textpass.TpRefitCan(boxes, faces, tkept, tlmpost, tlbpost, tmemo) == 1)) {
                 PjPageLocal(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, roundIntr, intrParents, intrDirty, pins, rounds, shcache);
             } else if (sectionRoot >= 0) {
@@ -2477,7 +2479,7 @@ internal static class Projloop {
             Round.RdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, rplaced);
             if (flow == 1) {
                 int bandProg = Round.RdProjectionProgression(brk, broot, mode, dir);
-                Flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, pinsets, bandProg, broot, inline, mode, dir, rounds + 1, rwindows, origins, bands);
+                Flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, pinsets, bandProg, broot, inline, mode, dir, hkeys, hvals, rounds + 1, rwindows, origins, bands);
             } else {
                 Round.RdLineWindows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
                 Round.RdParaBandsX(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, shcache, bands);
@@ -2656,7 +2658,7 @@ internal static class Projloop {
         Round.RdPlaceOut(frags, links, noteout, placed);
         if (flow == 1) {
             int windowProg = Round.RdProjectionProgression(brk, broot, mode, dir);
-            Flowpage.FgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, pinsets, windowProg, broot, inline, mode, dir, windows);
+            Flowpage.FgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, pinsets, windowProg, broot, inline, mode, dir, hkeys, hvals, windows);
         } else {
             Round.RdLineWindows(frags, placed, lines, heights, model, brk, Port.NewCells(), windows);
             if (Running.RnBgOracle() == 1) {

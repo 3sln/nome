@@ -21,6 +21,7 @@ use crate::nome::pagectx::*;
 use crate::nome::pagenames::*;
 use crate::nome::paintfill::*;
 use crate::nome::round::*;
+use crate::nome::running::*;
 use crate::nome::sizing::*;
 use crate::nome::textfaces::*;
 use crate::nome::usedtext::*;
@@ -845,6 +846,42 @@ pub fn fl_fixed_ink(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     }
     return 0;
 }
+pub(crate) fn fl_src_pending(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, used: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, model: &mut crate::port::Cells, frame: &mut crate::port::Cells, lent: i32, root: i32) -> i32 {
+    if lent == 1 {
+        return fg_pending(cpg, boxes, kids, names, pages, used, lines, tokens, frame, root);
+    }
+    return fg_pending(cpg, boxes, kids, names, pages, used, lines, tokens, model, root);
+}
+pub(crate) fn fl_src_nth(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, model: &mut crate::port::Cells, frame: &mut crate::port::Cells, lent: i32, root: i32, pgroups: &mut crate::port::Cells, mut gstart: &mut crate::port::Cells, page: i32, open: i32, blank: i32, name: i32) -> i32 {
+    // `fg-nth-name-blank`; `fg-nth-name` is it with `blank` 1 - `open`.
+    if lent == 1 {
+        return fg_nth_name_blank(cpg, boxes, kids, names, pages, lines, tokens, frame, root, pgroups, gstart, page, open, blank, name);
+    }
+    return fg_nth_name_blank(cpg, boxes, kids, names, pages, lines, tokens, model, root, pgroups, gstart, page, open, blank, name);
+}
+pub(crate) fn fl_src_blank(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, model: &mut crate::port::Cells, frame: &mut crate::port::Cells, lent: i32, root: i32, page: i32, progression: i32) -> i32 {
+    if lent == 1 {
+        return rd_table_blank_before(boxes, kids, brk, tokens, frame, root, page, progression);
+    }
+    return rd_table_blank_before(boxes, kids, brk, tokens, model, root, page, progression);
+}
+pub(crate) fn fl_lend_oracle(model: &mut crate::port::Cells, kept: &mut crate::port::Cells) -> i32 {
+    // BG oracle (D1734): the source made again is the one lent.
+    if rn_bg_oracle() == 0 {
+        return 0;
+    }
+    if crate::port::cells_len(model) != crate::port::cells_len(kept) {
+        panic!("{}", "D1734 oracle: the source made again from the frame differs in length");
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(kept) {
+        if crate::port::cells_at(model, i) != crate::port::cells_at(kept, i) {
+            panic!("{}", "D1734 oracle: the source made again from the frame differs");
+        }
+        i += 1;
+    }
+    return 1;
+}
 pub fn fl_geo_slots() -> i32 {
     return 3;
 }
@@ -872,11 +909,13 @@ pub(crate) fn fl_geo_swap(mut main: &mut crate::port::Cells, mut g0: &mut crate:
     }
     return 0;
 }
-pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, cuts: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut noteout: &mut crate::port::Cells, mut arects: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut footer: &mut crate::port::Cells, mut flinks: &mut crate::port::Cells, mut fanchors: &mut crate::port::Cells, mut funi: &mut crate::port::Cells, raw: &mut crate::port::Cells, pcache: &mut crate::port::Cells, ptext: &[u8], pnames: &mut crate::port::Cells, pused: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, mut pframes: &mut crate::port::Cells, mut pbudget: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, track_intr: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, first_name: i32, force_reflow: i32, rel: i32, font: i32, vw: i32, vh: i32, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32, atomics: &mut crate::port::Cells, mut fcalled: &mut crate::port::Cells) -> i32 {
+pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, cuts: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut noteout: &mut crate::port::Cells, mut arects: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut footer: &mut crate::port::Cells, mut flinks: &mut crate::port::Cells, mut fanchors: &mut crate::port::Cells, mut funi: &mut crate::port::Cells, raw: &mut crate::port::Cells, pcache: &mut crate::port::Cells, ptext: &[u8], pnames: &mut crate::port::Cells, pused: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, mut pframes: &mut crate::port::Cells, mut pbudget: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, track_intr: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, first_name: i32, force_reflow: i32, rel: i32, font: i32, vw: i32, vh: i32, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32, atomics: &mut crate::port::Cells, mut fcalled: &mut crate::port::Cells, mut hkeys: &mut crate::port::Cells, mut hvals: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(frags, 0);
     crate::port::cells_drop(links, 0);
     crate::port::cells_drop(pagefrags, 0);
     crate::port::cells_drop(fcalled, 0);
+    crate::port::cells_drop(hkeys, 0);
+    crate::port::cells_drop(hvals, 0);
     crate::port::cells_drop(noteout, 0);
     crate::port::cells_drop(arects, 0);
     crate::port::cells_drop(sizes, 0);
@@ -944,6 +983,11 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let tdirty: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tlog: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let gas: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mlog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let moracle: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut lent: i32 = 0;
+    let mut lendable: i32 = 1;
+    let mut facts_moved: i32 = 0;
     let consumed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let previous: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -955,6 +999,11 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let mut nprev: i32 = 0;
     let n: i32 = fn_record_count(records);
     fl_index(records, 7, bx_count(boxes), note_heads, note_next);
+    // D1734: a footnote's costs read the source's margins, so a flow
+    // that lays one out keeps the source dense.
+    if n > 0 {
+        lendable = 0;
+    }
     crate::port::cells_fill(geokeys, fl_geo_slots() * 4, -1);
     crate::port::cells_fill(called, n, -1);
     crate::port::cells_fill(call_ends, n, -1);
@@ -962,7 +1011,15 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     crate::port::cells_fill(complete, n, 0);
     fl_cache_init(cache, n);
     crate::port::cells_fill(line_next, line_count, 0);
-    fl_copy(facts, main_facts);
+    // D1734: with no track to size and no footnote, nothing writes the
+    // flow's facts, so they are the run's own, moved in and back, not a
+    // copy (`fl-size-continuation` writes them only for a track).
+    if (tracks == 0) && (n == 0) {
+        crate::port::cells_swap(facts, main_facts);
+        facts_moved = 1;
+    } else {
+        fl_copy(facts, main_facts);
+    }
     // THE PASS'S WORK (D1620, `lk-work`): two gas cells and the bound,
     // charged the fragments of each trial layout of the main flow; then
     // the page limit, read once a pass rather than once a step (D1636:
@@ -1000,9 +1057,9 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
         let mut name: i32 = last_name;
         let page_cpg: &mut crate::port::Cells = &mut crate::port::Cells::new();
         if done == 0 {
-            name = fg_pending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, root);
+            name = fl_src_pending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, main_model, lent, root);
         }
-        name = fg_nth_name(cpg, boxes, kids, ptext, pnames, lines, tokens, model, root, pgroups, gstart, page, 1, name);
+        name = fl_src_nth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, main_model, lent, root, pgroups, gstart, page, 1, 0, name);
         fg_vensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, name, vcache);
         pn_context(cpg, name, page_cpg);
         let pw: i32 = fg_vcell(cpg, pcache, vcache, name, page, prog, pcx_geo_inline_field(mode));
@@ -1036,6 +1093,13 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                         georr = 0;
                     }
                 }
+                // D1734: a second geometry takes the source back dense.
+                if lent == 1 {
+                    fg_frame_unlend(model, main_model, mlog);
+                    fl_lend_oracle(model, moracle);
+                    crate::port::cells_drop(mlog, 0);
+                    lent = 0;
+                }
                 fl_geo_swap(main_model, geo0, geo1, geo2, into);
                 let kept: i32 = crate::port::cells_at(geokeys, (into * 4) + 3);
                 crate::port::cells_set(geokeys, into * 4, model_width);
@@ -1044,8 +1108,19 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                 crate::port::cells_set(geokeys, (into * 4) + 3, capped);
                 capped = kept;
                 if slot < 0 {
-                    fg_layout_model(raw, model, boxes, kids, facts, track_intr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, main_model);
+                    if facts_moved == 1 {
+                        fg_frame_keep(raw, model, boxes, kids, main_facts, track_intr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, main_model, hkeys, hvals);
+                    } else {
+                        fg_frame_keep(raw, model, boxes, kids, facts, track_intr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, main_model, hkeys, hvals);
+                    }
                     capped = rd_margins_safe_count(main_model, bx_count(boxes));
+                    if lendable == 1 {
+                        lendable = 0;
+                        if rn_bg_oracle() == 1 {
+                            fl_copy(model, moracle);
+                        }
+                        lent = fg_frame_lend(model, main_model, boxes, mlog);
+                    }
                 }
                 model_width = pw;
                 model_height = ph;
@@ -1282,11 +1357,11 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
         }
         if done == 0 {
             let lead: i32 = rd_lead_blanks(brk, root, rd_progression(mode, dir));
-            if rd_table_blank_before(boxes, kids, brk, tokens, model, root, (page + 1) + lead, rd_progression(mode, dir)) == 1 {
+            if fl_src_blank(boxes, kids, brk, tokens, model, main_model, lent, root, (page + 1) + lead, rd_progression(mode, dir)) == 1 {
                 let blank: i32 = crate::port::cells_len(pagefrags);
                 let inked: i32 = fl_fixed_ink(boxes, kids, nodes, t, rows, text, imgs);
-                let pending_name: i32 = fg_pending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, root);
-                let next_name: i32 = fg_nth_name_blank(cpg, boxes, kids, ptext, pnames, lines, tokens, model, root, pgroups, gstart, blank, 0, 1 - inked, pending_name);
+                let pending_name: i32 = fl_src_pending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, main_model, lent, root);
+                let next_name: i32 = fl_src_nth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, main_model, lent, root, pgroups, gstart, blank, 0, 1 - inked, pending_name);
                 let bw: i32 = fg_vblank(cpg, cdt, cdx, cdb, pcache, pgroups, mode, dir, prog, next_name, vcache, blank, pcx_geo_inline_field(mode));
                 let bh: i32 = fg_vcell(cpg, pcache, vcache, next_name, blank, prog, pcx_geo_room_field(mode));
                 crate::port::cells_push(pagefrags, -1);
@@ -1296,6 +1371,14 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                 fg_vframe(cpg, pcache, vcache, next_name, blank, prog, pframes);
             }
         }
+    }
+    // D1734: and the source made again from the lent frame.
+    if lent == 1 {
+        fg_frame_return(model, main_model, mlog);
+        fl_lend_oracle(model, moracle);
+    }
+    if facts_moved == 1 {
+        crate::port::cells_swap(facts, main_facts);
     }
     // D1419: the page each record's call was accepted on.
     let mut ci: i32 = 0;

@@ -2217,6 +2217,8 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let praw: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pmask: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pinsets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hkeys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hvals: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pview: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut pfirst: i32 = 0;
     let mut pvary: i32 = 0;
@@ -2509,7 +2511,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // ROOM, the token it gives back, and again.
         if flow == 1 {
             let note_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
-            fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, &(ptext)[..], pnames, pused, pgroups, pframes, pbudget, gridcols, track_intr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, note_prog, broot, inline, next_room, mode, dir, atomics, fcalled);
+            fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, &(ptext)[..], pnames, pused, pgroups, pframes, pbudget, gridcols, track_intr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, note_prog, broot, inline, next_room, mode, dir, atomics, fcalled, hkeys, hvals);
         } else if ((pj_page_local_on() == 1) && ((flow == 0) && (rounds >= 1))) && (tp_refit_can(boxes, faces, tkept, tlmpost, tlbpost, tmemo) == 1) {
             pj_page_local(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, next_room, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, round_intr, intr_parents, intr_dirty, pins, rounds, shcache);
         } else if section_root >= 0 {
@@ -2524,7 +2526,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         rd_placements_in(frags, links, pagefrags, psizes, model, facts, inline, next_room, rplaced);
         if flow == 1 {
             let band_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
-            fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, pinsets, band_prog, broot, inline, mode, dir, rounds + 1, rwindows, origins, bands);
+            fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, pinsets, band_prog, broot, inline, mode, dir, hkeys, hvals, rounds + 1, rwindows, origins, bands);
         } else {
             rd_line_windows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
             rd_para_bands_x(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, shcache, bands);
@@ -2703,7 +2705,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     rd_place_out(frags, links, noteout, placed);
     if flow == 1 {
         let window_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
-        fg_windows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, track_intr, gridcols, tracks, tables, pinsets, window_prog, broot, inline, mode, dir, windows);
+        fg_windows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, track_intr, gridcols, tracks, tables, pinsets, window_prog, broot, inline, mode, dir, hkeys, hvals, windows);
     } else {
         rd_line_windows(frags, placed, lines, heights, model, brk, &mut crate::port::Cells::new(), windows);
         if rn_bg_oracle() == 1 {

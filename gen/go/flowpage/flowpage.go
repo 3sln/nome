@@ -25,6 +25,7 @@ import (
 	"nome/port"
 	"nome/props"
 	"nome/round"
+	"nome/running"
 	"nome/settings"
 	"nome/sizing"
 	"nome/substitute"
@@ -1568,8 +1569,165 @@ func fgGeoKeep(boxes *port.Cells, actual *port.Cells, widths *port.Cells, vals *
 	return 0
 }
 
-func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, base *port.Cells, frames *port.Cells, placed *port.Cells, lines *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, nominal int32, mode int32, dir int32, windows *port.Cells) int32 {
+func FgDelta(a *port.Cells, b *port.Cells, log *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	// Where `b` differs from `a`: (address, b's cell) pairs into `log`
+	// (cleared first), in address order. Answers the pairs, or -1 for
+	// lengths that differ or more pairs than an eighth of the cells.
+	port.CellsDrop(log, 0)
+	var n int32 = int32(len(aV))
+	var most int32 = int32(len(aV)) / 8
+	var i int32 = 0
+	var k int32 = 0
+	if n != int32(len(bV)) {
+		return -1
+	}
+	for i < n {
+		if aV[i] != bV[i] {
+			if k >= most {
+				return -1
+			}
+			port.CellsPush(log, i)
+			port.CellsPush(log, bV[i])
+			k += 1
+		}
+		i += 1
+	}
+	return k
+}
+
+func FgDeltaHolds(a *port.Cells, b *port.Cells, log *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	logV := log.V
+	// 1 when `b` is `a` with `log`'s cells (an `fg-delta` of the two)
+	// and nothing else.
+	var n int32 = int32(len(aV))
+	var m int32 = int32(len(logV))
+	var i int32 = 0
+	var k int32 = 0
+	if n != int32(len(bV)) {
+		return 0
+	}
+	for i < n {
+		if (k < m) && (logV[k] == i) {
+			if bV[i] != logV[k+1] {
+				return 0
+			}
+			k += 2
+		} else if aV[i] != bV[i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func FgFrameKeep(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, nominal int32, insets *port.Cells, side int32, root int32, width int32, height int32, dir int32, out *port.Cells, keys *port.Cells, vals *port.Cells) int32 {
+	// `fg-layout-model` into `out`, and the geometry's three cells a
+	// box as `fg-adjust` takes them (after a second content walk)
+	// appended to `keys`/`vals` when it has none there and fewer than
+	// `fg-geo-most` are kept. `out` is what `fg-layout-model` left.
+	// Answers 1 when the geometry was kept.
+	FgLayoutModel(raw, source, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out)
+	if fgGeoFind(keys, width, height, side) >= 0 {
+		return 0
+	}
+	if (port.CellsLen(keys) / 3) >= FgGeoMost() {
+		return 0
+	}
+	var log *port.Cells = port.NewCells()
+	var widths *port.Cells = port.NewCells()
+	if FgDelta(source, out, log) < 0 {
+		return 0
+	}
+	fgContent(out, boxes, kids, root, width, dir, widths)
+	port.CellsPush(keys, width)
+	port.CellsPush(keys, height)
+	port.CellsPush(keys, side)
+	fgGeoKeep(boxes, out, widths, vals)
+	if FgDeltaHolds(source, out, log) == 0 {
+		FgLayoutModel(raw, source, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out)
+	}
+	return 1
+}
+
+func FgFrameLend(model *port.Cells, frame *port.Cells, boxes *port.Cells, log *port.Cells) int32 {
+	// The source `model` given back where `frame` can stand for it:
+	// its cells that differ kept in `log` (address, source cell), and
+	// none of them a box's flex direction or record pointer, nor in
+	// the tail. Answers 1 when lent, 0 (nothing changed) when not.
+	var k int32 = FgDelta(frame, model, log)
+	var s int32 = blocklayout.BmStride()
+	var rows int32 = boxtree.BxCount(boxes) * blocklayout.BmStride()
+	var i int32 = 0
+	if k < 0 {
+		port.CellsDrop(log, 0)
+		return 0
+	}
+	for i < port.CellsLen(log) {
+		var at int32 = port.CellsAt(log, i)
+		var f int32 = port.CellsAt(log, i) % s
+		if (at >= rows) || ((f == blocklayout.BmFlexDir()) || (f == blocklayout.BmGridRowtab())) {
+			port.CellsDrop(log, 0)
+			return 0
+		}
+		i += 2
+	}
+	port.CellsRelease(model)
+	return 1
+}
+
+func fgFrameApply(model *port.Cells, log *port.Cells) int32 {
+	modelV := model.V
+	logV := log.V
+	var i int32 = 0
+	for i < int32(len(logV)) {
+		modelV[logV[i]] = logV[i+1]
+		i += 2
+	}
+	return 0
+}
+
+func FgFrameReturn(model *port.Cells, frame *port.Cells, log *port.Cells) int32 {
+	// The source made again in `model` from the lent `frame`, whose
+	// storage it takes (`frame` is left empty), and the log.
+	port.CellsSwap(model, frame)
+	return fgFrameApply(model, log)
+}
+
+func FgFrameUnlend(model *port.Cells, frame *port.Cells, log *port.Cells) int32 {
+	// The source made again in `model` as a copy of the lent `frame`
+	// with the log's cells, `frame` kept.
+	fgCopy(frame, model)
+	return fgFrameApply(model, log)
+}
+
+func fgHandedOracle(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, base *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, side int32, root int32, nominal int32, width int32, height int32, dir int32, hvals *port.Cells, geo int32) int32 {
+	hvalsV := hvals.V
+	// BG oracle (D1734): the handed geometry built here again must
+	// give the three cells a box the flow handed.
+	var actual *port.Cells = port.NewCells()
+	var widths *port.Cells = port.NewCells()
+	var vals *port.Cells = port.NewCells()
+	var nb int32 = boxtree.BxCount(boxes)
+	var i int32 = 0
+	FgLayoutModel(raw, base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual)
+	fgContent(actual, boxes, kids, root, width, dir, widths)
+	fgGeoKeep(boxes, actual, widths, vals)
+	for i < (nb * 3) {
+		if port.CellsAt(vals, i) != hvalsV[(geo*(nb*3))+i] {
+			panic("D1734 oracle: a handed frame geometry differs from fg-adjust's own")
+		}
+		i += 1
+	}
+	return 0
+}
+
+func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, base *port.Cells, frames *port.Cells, placed *port.Cells, lines *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, nominal int32, mode int32, dir int32, hkeys *port.Cells, hvals *port.Cells, windows *port.Cells) int32 {
 	framesV := frames.V
+	hvalsV := hvals.V
 	windowsV := windows.V
 	var actual *port.Cells = port.NewCells()
 	var widths *port.Cells = port.NewCells()
@@ -1580,6 +1738,7 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 	var prevHeight int32 = -1
 	var prevSide int32 = -1
 	var geo int32 = -1
+	var handed int32 = 0
 	var heads *port.Cells = port.NewCells()
 	var next *port.Cells = port.NewCells()
 	var count int32 = round.RdFpCount(placed)
@@ -1602,7 +1761,17 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 		var height int32 = framesV[at+pagectx.PcxGeoRoomField(mode)]
 		var side int32 = FgPageSide(insets, page, prog)
 		if ((width != prevWidth) || (height != prevHeight)) || (side != prevSide) {
-			geo = fgGeoFind(keys, width, height, side)
+			// D1734: a geometry the flow laid out is handed, not built.
+			geo = fgGeoFind(hkeys, width, height, side)
+			if geo >= 0 {
+				handed = 1
+				if running.RnBgOracle() == 1 {
+					fgHandedOracle(boxes, kids, facts, raw, base, intr, gridcols, tracks, tables, insets, side, root, nominal, width, height, dir, hvals, geo)
+				}
+			} else {
+				handed = 0
+				geo = fgGeoFind(keys, width, height, side)
+			}
 			if geo < 0 {
 				FgLayoutModel(raw, base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual)
 				fgContent(actual, boxes, kids, root, width, dir, widths)
@@ -1631,9 +1800,15 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 					var aw int32 = 0
 					var dy int32 = 0
 					if geo >= 0 {
-						ais = port.CellsAt(vals, vb)
-						abk = port.CellsAt(vals, vb+1)
-						aw = port.CellsAt(vals, vb+2)
+						if handed == 1 {
+							ais = hvalsV[vb]
+							abk = hvalsV[vb+1]
+							aw = hvalsV[vb+2]
+						} else {
+							ais = port.CellsAt(vals, vb)
+							abk = port.CellsAt(vals, vb+1)
+							aw = port.CellsAt(vals, vb+2)
+						}
 					} else {
 						ais = blocklayout.BmAt(actual, b, blocklayout.BmEdgesInlineStart())
 						abk = blocklayout.BmAt(actual, b, blocklayout.BmEdgesBlockStart())
@@ -1656,18 +1831,18 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 	return 0
 }
 
-func FgWindows(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, width int32, mode int32, dir int32, windows *port.Cells) int32 {
+func FgWindows(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, width int32, mode int32, dir int32, hkeys *port.Cells, hvals *port.Cells, windows *port.Cells) int32 {
 	var widths *port.Cells = port.NewCells()
 	fgContent(model, boxes, kids, root, width, dir, widths)
 	round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
-	fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows)
+	fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows)
 	return 0
 }
 
-func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, width int32, mode int32, dir int32, ordinal int32, windows *port.Cells, origins *port.Cells, bands *port.Cells) int32 {
+func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, width int32, mode int32, dir int32, hkeys *port.Cells, hvals *port.Cells, ordinal int32, windows *port.Cells, origins *port.Cells, bands *port.Cells) int32 {
 	var widths *port.Cells = port.NewCells()
 	fgContent(model, boxes, kids, root, width, dir, widths)
 	round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
-	fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows)
+	fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows)
 	return round.RdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands)
 }

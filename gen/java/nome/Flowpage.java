@@ -1420,7 +1420,147 @@ final class Flowpage {
         }
         return 0;
     }
-    public static int fgAdjust(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells base, Port.Cells frames, Port.Cells placed, Port.Cells lines, Port.Cells brk, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int nominal, int mode, int dir, Port.Cells windows) {
+    public static int fgDelta(Port.Cells a, Port.Cells b, Port.Cells log) {
+        // Where `b` differs from `a`: (address, b's cell) pairs into `log`
+        // (cleared first), in address order. Answers the pairs, or -1 for
+        // lengths that differ or more pairs than an eighth of the cells.
+        Port.cellsDrop(log, 0);
+        int n = Port.cellsLen(a);
+        int most = Port.cellsLen(a) / 8;
+        int i = 0;
+        int k = 0;
+        if (n != Port.cellsLen(b)) {
+            return -1;
+        }
+        while (i < n) {
+            if (Port.cellsAt(a, i) != Port.cellsAt(b, i)) {
+                if (k >= most) {
+                    return -1;
+                }
+                Port.cellsPush(log, i);
+                Port.cellsPush(log, Port.cellsAt(b, i));
+                k += 1;
+            }
+            i += 1;
+        }
+        return k;
+    }
+    public static int fgDeltaHolds(Port.Cells a, Port.Cells b, Port.Cells log) {
+        // 1 when `b` is `a` with `log`'s cells (an `fg-delta` of the two)
+        // and nothing else.
+        int n = Port.cellsLen(a);
+        int m = Port.cellsLen(log);
+        int i = 0;
+        int k = 0;
+        if (n != Port.cellsLen(b)) {
+            return 0;
+        }
+        while (i < n) {
+            if ((k < m) && (Port.cellsAt(log, k) == i)) {
+                if (Port.cellsAt(b, i) != Port.cellsAt(log, k + 1)) {
+                    return 0;
+                }
+                k += 2;
+            } else if (Port.cellsAt(a, i) != Port.cellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int fgFrameKeep(Port.Cells raw, Port.Cells source, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, int nominal, Port.Cells insets, int side, int root, int width, int height, int dir, Port.Cells out, Port.Cells keys, Port.Cells vals) {
+        // `fg-layout-model` into `out`, and the geometry's three cells a
+        // box as `fg-adjust` takes them (after a second content walk)
+        // appended to `keys`/`vals` when it has none there and fewer than
+        // `fg-geo-most` are kept. `out` is what `fg-layout-model` left.
+        // Answers 1 when the geometry was kept.
+        fgLayoutModel(raw, source, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out);
+        if (fgGeoFind(keys, width, height, side) >= 0) {
+            return 0;
+        }
+        if ((Port.cellsLen(keys) / 3) >= fgGeoMost()) {
+            return 0;
+        }
+        Port.Cells log = Port.newCells();
+        Port.Cells widths = Port.newCells();
+        if (fgDelta(source, out, log) < 0) {
+            return 0;
+        }
+        fgContent(out, boxes, kids, root, width, dir, widths);
+        Port.cellsPush(keys, width);
+        Port.cellsPush(keys, height);
+        Port.cellsPush(keys, side);
+        fgGeoKeep(boxes, out, widths, vals);
+        if (fgDeltaHolds(source, out, log) == 0) {
+            fgLayoutModel(raw, source, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out);
+        }
+        return 1;
+    }
+    public static int fgFrameLend(Port.Cells model, Port.Cells frame, Port.Cells boxes, Port.Cells log) {
+        // The source `model` given back where `frame` can stand for it:
+        // its cells that differ kept in `log` (address, source cell), and
+        // none of them a box's flex direction or record pointer, nor in
+        // the tail. Answers 1 when lent, 0 (nothing changed) when not.
+        int k = fgDelta(frame, model, log);
+        int s = Blocklayout.bmStride();
+        int rows = Boxtree.bxCount(boxes) * Blocklayout.bmStride();
+        int i = 0;
+        if (k < 0) {
+            Port.cellsDrop(log, 0);
+            return 0;
+        }
+        while (i < Port.cellsLen(log)) {
+            int at = Port.cellsAt(log, i);
+            int f = Port.cellsAt(log, i) % s;
+            if ((at >= rows) || ((f == Blocklayout.bmFlexDir()) || (f == Blocklayout.bmGridRowtab()))) {
+                Port.cellsDrop(log, 0);
+                return 0;
+            }
+            i += 2;
+        }
+        Port.cellsRelease(model);
+        return 1;
+    }
+    public static int fgFrameApply(Port.Cells model, Port.Cells log) {
+        int i = 0;
+        while (i < Port.cellsLen(log)) {
+            Port.cellsSet(model, Port.cellsAt(log, i), Port.cellsAt(log, i + 1));
+            i += 2;
+        }
+        return 0;
+    }
+    public static int fgFrameReturn(Port.Cells model, Port.Cells frame, Port.Cells log) {
+        // The source made again in `model` from the lent `frame`, whose
+        // storage it takes (`frame` is left empty), and the log.
+        Port.cellsSwap(model, frame);
+        return fgFrameApply(model, log);
+    }
+    public static int fgFrameUnlend(Port.Cells model, Port.Cells frame, Port.Cells log) {
+        // The source made again in `model` as a copy of the lent `frame`
+        // with the log's cells, `frame` kept.
+        fgCopy(frame, model);
+        return fgFrameApply(model, log);
+    }
+    public static int fgHandedOracle(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells base, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int side, int root, int nominal, int width, int height, int dir, Port.Cells hvals, int geo) {
+        // BG oracle (D1734): the handed geometry built here again must
+        // give the three cells a box the flow handed.
+        Port.Cells actual = Port.newCells();
+        Port.Cells widths = Port.newCells();
+        Port.Cells vals = Port.newCells();
+        int nb = Boxtree.bxCount(boxes);
+        int i = 0;
+        fgLayoutModel(raw, base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual);
+        fgContent(actual, boxes, kids, root, width, dir, widths);
+        fgGeoKeep(boxes, actual, widths, vals);
+        while (i < (nb * 3)) {
+            if (Port.cellsAt(vals, i) != Port.cellsAt(hvals, (geo * (nb * 3)) + i)) {
+                throw new IllegalArgumentException("D1734 oracle: a handed frame geometry differs from fg-adjust's own");
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int fgAdjust(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells base, Port.Cells frames, Port.Cells placed, Port.Cells lines, Port.Cells brk, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int nominal, int mode, int dir, Port.Cells hkeys, Port.Cells hvals, Port.Cells windows) {
         Port.Cells actual = Port.newCells();
         Port.Cells widths = Port.newCells();
         Port.Cells keys = Port.newCells();
@@ -1430,6 +1570,7 @@ final class Flowpage {
         int prevHeight = -1;
         int prevSide = -1;
         int geo = -1;
+        int handed = 0;
         Port.Cells heads = Port.newCells();
         Port.Cells next = Port.newCells();
         int count = Round.rdFpCount(placed);
@@ -1452,7 +1593,17 @@ final class Flowpage {
             int height = Port.cellsAt(frames, at + Pagectx.pcxGeoRoomField(mode));
             int side = fgPageSide(insets, page, prog);
             if (((width != prevWidth) || (height != prevHeight)) || (side != prevSide)) {
-                geo = fgGeoFind(keys, width, height, side);
+                // D1734: a geometry the flow laid out is handed, not built.
+                geo = fgGeoFind(hkeys, width, height, side);
+                if (geo >= 0) {
+                    handed = 1;
+                    if (Running.rnBgOracle() == 1) {
+                        fgHandedOracle(boxes, kids, facts, raw, base, intr, gridcols, tracks, tables, insets, side, root, nominal, width, height, dir, hvals, geo);
+                    }
+                } else {
+                    handed = 0;
+                    geo = fgGeoFind(keys, width, height, side);
+                }
                 if (geo < 0) {
                     fgLayoutModel(raw, base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual);
                     fgContent(actual, boxes, kids, root, width, dir, widths);
@@ -1481,9 +1632,15 @@ final class Flowpage {
                         int aw = 0;
                         int dy = 0;
                         if (geo >= 0) {
-                            ais = Port.cellsAt(vals, vb);
-                            abk = Port.cellsAt(vals, vb + 1);
-                            aw = Port.cellsAt(vals, vb + 2);
+                            if (handed == 1) {
+                                ais = Port.cellsAt(hvals, vb);
+                                abk = Port.cellsAt(hvals, vb + 1);
+                                aw = Port.cellsAt(hvals, vb + 2);
+                            } else {
+                                ais = Port.cellsAt(vals, vb);
+                                abk = Port.cellsAt(vals, vb + 1);
+                                aw = Port.cellsAt(vals, vb + 2);
+                            }
                         } else {
                             ais = Blocklayout.bmAt(actual, b, Blocklayout.bmEdgesInlineStart());
                             abk = Blocklayout.bmAt(actual, b, Blocklayout.bmEdgesBlockStart());
@@ -1505,18 +1662,18 @@ final class Flowpage {
         }
         return 0;
     }
-    public static int fgWindows(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells placed, Port.Cells frags, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int mode, int dir, Port.Cells windows) {
+    public static int fgWindows(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells placed, Port.Cells frags, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int mode, int dir, Port.Cells hkeys, Port.Cells hvals, Port.Cells windows) {
         Port.Cells widths = Port.newCells();
         fgContent(model, boxes, kids, root, width, dir, widths);
         Round.rdLineWindows(frags, placed, lines, heights, model, brk, Port.newCells(), windows);
-        fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows);
+        fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows);
         return 0;
     }
-    public static int fgBands(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells budget, Port.Cells placed, Port.Cells frags, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells shapes, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int mode, int dir, int ordinal, Port.Cells windows, Port.Cells origins, Port.Cells bands) {
+    public static int fgBands(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells budget, Port.Cells placed, Port.Cells frags, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells shapes, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int mode, int dir, Port.Cells hkeys, Port.Cells hvals, int ordinal, Port.Cells windows, Port.Cells origins, Port.Cells bands) {
         Port.Cells widths = Port.newCells();
         fgContent(model, boxes, kids, root, width, dir, widths);
         Round.rdLineWindows(frags, placed, lines, heights, model, brk, Port.newCells(), windows);
-        fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows);
+        fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows);
         return Round.rdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
     }
 }

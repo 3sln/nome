@@ -3,7 +3,7 @@
 (ns nome.flowpage
   (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push bytes-drop
                                i64 i32 mul64 shr64]]
-            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill cells-append blob-u8]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill cells-append cells-swap cells-release blob-u8]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-inner bf-outer bx-wrapper-grid bx-ranked]]
             [nome.dom :refer [node-at nf-kind nk-element]]
             [nome.display :refer [ot-block it-flow it-flow-root it-flex it-grid it-table it-table-row
@@ -49,7 +49,8 @@
             [nome.usedtext :refer [ut-at us-nome-inset-inside us-nome-inset-outside]]
             [nome.usedlen :refer [ul-word ul-pct ul-box-edge
                                   ul-nome-inset-inside ul-nome-inset-outside]]
-            [kin.lang :refer [defn return let set while if do comment + - * < > <= >= == != and or quot rem bit-and bit-xor]]))
+            [nome.running :refer [rn-bg-oracle]]
+            [kin.lang :refer [defn return let set while if do comment panic + - * < > <= >= == != and or quot rem bit-and bit-xor]]))
 
 (defn ^I32 fg-flow [^I32 inner]
   (if (or (== inner (it-flow)) (== inner (it-flow-root))) (return 1))
@@ -1248,17 +1249,157 @@
           (set b (+ b 1)))))
   (return 0))
 
+;; D1734 (BG2b-4b/ST42): THE FRAME MODEL AS A DELTA OF THE SOURCE MODEL. The
+;; named-page flow lays its pages out on a frame model (`fg-layout-model`:
+;; the source model with its style inputs restored from the raw one and
+;; resolved again at the page's width, height and inset side), a whole copy
+;; held beside the source through the round -- 102 MB at 500 pages of the
+;; financial table, the rounds' second-largest item (D1726) -- and every
+;; `fg-bands` and `fg-windows` built the same frame again (`fg-adjust`) to read
+;; three cells a box of it. On that document the frame differs from the source
+;; in one field (the border-box flags, `bm-border-box`) of 149,099 boxes out
+;; of 386,073, and nowhere else. So:
+;;
+;; * the flow keeps ONE model while it lays out (`fl-run`): the frame, with the
+;;   source's cells where the two differ kept in a log (`fg-frame-lend`), the
+;;   source's storage given back, and the source made again from the frame and
+;;   the log when the run ends (`fg-frame-return`, a swap and the log's cells:
+;;   nothing copied). What the flow reads of the source while it is lent --
+;;   the page name walk (`fg-pending`, `fg-nth-name`) and the blank-page test
+;;   (`rd-table-blank-before`): a flex column's direction, a table's record
+;;   pointer and its row records in the model's tail -- it reads of the frame,
+;;   so the lend is taken only where none of those cells differ, no footnote
+;;   is laid out (its costs read the source's margins), and the log is at
+;;   most an eighth of the model; anything else keeps the dense source.
+;; * each frame the flow builds hands `fg-adjust` its three cells a box
+;;   (`fg-frame-keep`, `fg-geo-keep`'s keys and values) so `fg-bands` and
+;;   `fg-windows` build only a geometry the flow did not. What `fg-adjust`
+;;   reads is the frame AFTER a second content walk (`fg-content`), which the
+;;   flow does not lay out on, so `fg-frame-keep` takes the walk on the frame
+;;   and keeps it only where the walk wrote nothing (`fg-delta-holds`: the
+;;   frame is the source with the log's cells and nothing else, before and
+;;   after); where it wrote something the frame is laid out again.
+;;
+;; Every answer is the copies' cell for cell; the BG oracle (`rn-bg-oracle`)
+;; builds each handed geometry again in `fg-adjust` and panics on any
+;; difference, and holds a dense source beside every lend to compare.
+
+(defn ^:pub ^I32 fg-delta [^Cells a ^Cells b ^:mut ^Cells log]
+  (comment "Where `b` differs from `a`: (address, b's cell) pairs into `log`")
+  (comment "(cleared first), in address order. Answers the pairs, or -1 for")
+  (comment "lengths that differ or more pairs than an eighth of the cells.")
+  (cells-drop log 0)
+  (let [^I32 n (cells-len a) ^I32 most (quot (cells-len a) 8) ^:mut ^I32 i 0 ^:mut ^I32 k 0]
+    (if (!= n (cells-len b)) (return -1))
+    (while (< i n)
+      (do (if (!= (cells-at a i) (cells-at b i))
+            (do (if (>= k most) (return -1))
+                (cells-push log i) (cells-push log (cells-at b i))
+                (set k (+ k 1))))
+          (set i (+ i 1))))
+    (return k)))
+
+(defn ^:pub ^I32 fg-delta-holds [^Cells a ^Cells b ^Cells log]
+  (comment "1 when `b` is `a` with `log`'s cells (an `fg-delta` of the two)")
+  (comment "and nothing else.")
+  (let [^I32 n (cells-len a) ^I32 m (cells-len log) ^:mut ^I32 i 0 ^:mut ^I32 k 0]
+    (if (!= n (cells-len b)) (return 0))
+    (while (< i n)
+      (do (if (and (< k m) (== (cells-at log k) i))
+            (do (if (!= (cells-at b i) (cells-at log (+ k 1))) (return 0))
+                (set k (+ k 2)))
+            (if (!= (cells-at a i) (cells-at b i)) (return 0)))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 fg-frame-keep [^Cells raw ^Cells source ^Cells boxes ^Cells kids ^Cells facts
+                                 ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^I32 nominal
+                                 ^Cells insets ^I32 side ^I32 root ^I32 width ^I32 height ^I32 dir
+                                 ^:mut ^Cells out ^:mut ^Cells keys ^:mut ^Cells vals]
+  (comment "`fg-layout-model` into `out`, and the geometry's three cells a")
+  (comment "box as `fg-adjust` takes them (after a second content walk)")
+  (comment "appended to `keys`/`vals` when it has none there and fewer than")
+  (comment "`fg-geo-most` are kept. `out` is what `fg-layout-model` left.")
+  (comment "Answers 1 when the geometry was kept.")
+  (fg-layout-model raw source boxes kids facts intr gridcols tracks tables nominal insets side
+                   root width height dir out)
+  (if (>= (fg-geo-find keys width height side) 0) (return 0))
+  (if (>= (quot (cells-len keys) 3) (fg-geo-most)) (return 0))
+  (let [^Cells log (new-cells) ^Cells widths (new-cells)]
+    (if (< (fg-delta source out log) 0) (return 0))
+    (fg-content out boxes kids root width dir widths)
+    (cells-push keys width) (cells-push keys height) (cells-push keys side)
+    (fg-geo-keep boxes out widths vals)
+    (if (== (fg-delta-holds source out log) 0)
+      (fg-layout-model raw source boxes kids facts intr gridcols tracks tables nominal insets side
+                       root width height dir out)))
+  (return 1))
+
+(defn ^:pub ^I32 fg-frame-lend [^:mut ^Cells model ^Cells frame ^Cells boxes ^:mut ^Cells log]
+  (comment "The source `model` given back where `frame` can stand for it:")
+  (comment "its cells that differ kept in `log` (address, source cell), and")
+  (comment "none of them a box's flex direction or record pointer, nor in")
+  (comment "the tail. Answers 1 when lent, 0 (nothing changed) when not.")
+  (let [^I32 k (fg-delta frame model log) ^I32 s (bm-stride)
+        ^I32 rows (* (bx-count boxes) (bm-stride)) ^:mut ^I32 i 0]
+    (if (< k 0) (do (cells-drop log 0) (return 0)))
+    (while (< i (cells-len log))
+      (let [^I32 at (cells-at log i) ^I32 f (rem (cells-at log i) s)]
+        (if (or (>= at rows) (or (== f (bm-flex-dir)) (== f (bm-grid-rowtab))))
+          (do (cells-drop log 0) (return 0)))
+        (set i (+ i 2)))))
+  (cells-release model)
+  (return 1))
+
+(defn ^I32 fg-frame-apply [^:mut ^Cells model ^Cells log]
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len log))
+      (do (cells-set model (cells-at log i) (cells-at log (+ i 1)))
+          (set i (+ i 2)))))
+  (return 0))
+
+(defn ^:pub ^I32 fg-frame-return [^:mut ^Cells model ^:mut ^Cells frame ^Cells log]
+  (comment "The source made again in `model` from the lent `frame`, whose")
+  (comment "storage it takes (`frame` is left empty), and the log.")
+  (cells-swap model frame)
+  (return (fg-frame-apply model log)))
+
+(defn ^:pub ^I32 fg-frame-unlend [^:mut ^Cells model ^Cells frame ^Cells log]
+  (comment "The source made again in `model` as a copy of the lent `frame`")
+  (comment "with the log's cells, `frame` kept.")
+  (fg-copy frame model)
+  (return (fg-frame-apply model log)))
+
 ;; Text was shaped with nominal edges. Each actual placement translates that
 ;; origin, while its window remains in the original logical line coordinates.
+(defn ^I32 fg-handed-oracle [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells base
+                              ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^Cells insets
+                              ^I32 side ^I32 root ^I32 nominal ^I32 width ^I32 height ^I32 dir
+                              ^Cells hvals ^I32 geo]
+  (comment "BG oracle (D1734): the handed geometry built here again must")
+  (comment "give the three cells a box the flow handed.")
+  (let [^Cells actual (new-cells) ^Cells widths (new-cells) ^Cells vals (new-cells)
+        ^I32 nb (bx-count boxes) ^:mut ^I32 i 0]
+    (fg-layout-model raw base boxes kids facts intr gridcols tracks tables nominal insets side
+                     root width height dir actual)
+    (fg-content actual boxes kids root width dir widths)
+    (fg-geo-keep boxes actual widths vals)
+    (while (< i (* nb 3))
+      (do (if (!= (cells-at vals i) (cells-at hvals (+ (* geo (* nb 3)) i)))
+            (panic "D1734 oracle: a handed frame geometry differs from fg-adjust's own"))
+          (set i (+ i 1)))))
+  (return 0))
+
 (defn ^I32 fg-adjust [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells base ^Cells frames
                         ^Cells placed ^Cells lines ^Cells brk ^Cells intr ^Cells gridcols
                         ^I32 tracks ^I32 tables ^Cells insets ^I32 prog
-                        ^I32 root ^I32 nominal ^I32 mode ^I32 dir ^:mut ^Cells windows]
+                        ^I32 root ^I32 nominal ^I32 mode ^I32 dir
+                        ^Cells hkeys ^Cells hvals ^:mut ^Cells windows]
   (let [^Cells actual (new-cells) ^Cells widths (new-cells)
         ^Cells keys (new-cells) ^Cells vals (new-cells)
         ^I32 nb (bx-count boxes)
         ^:mut ^I32 prev-width -1 ^:mut ^I32 prev-height -1 ^:mut ^I32 prev-side -1
-        ^:mut ^I32 geo -1
+        ^:mut ^I32 geo -1 ^:mut ^I32 handed 0
         ^Cells heads (new-cells) ^Cells next (new-cells)
         ^I32 count (rd-fp-count placed)
         ^:mut ^I32 page 0 ^:mut ^I32 p (- count 1)
@@ -1277,7 +1418,15 @@
                 ^I32 height (cells-at frames (+ at (pcx-geo-room-field mode)))
                 ^I32 side (fg-page-side insets page prog)]
             (if (or (or (!= width prev-width) (!= height prev-height)) (!= side prev-side))
-              (do (set geo (fg-geo-find keys width height side))
+              (do (comment "D1734: a geometry the flow laid out is handed, not built.")
+                  (set geo (fg-geo-find hkeys width height side))
+                  (if (>= geo 0)
+                    (do (set handed 1)
+                        (if (== (rn-bg-oracle) 1)
+                          (fg-handed-oracle boxes kids facts raw base intr gridcols tracks tables
+                                            insets side root nominal width height dir hvals geo)))
+                    (do (set handed 0)
+                        (set geo (fg-geo-find keys width height side))))
                   (if (< geo 0)
                     (do (fg-layout-model raw base boxes kids facts intr gridcols tracks tables nominal insets side root width height dir actual)
                         (fg-content actual boxes kids root width dir widths)
@@ -1299,9 +1448,13 @@
                             ^:mut ^I32 aw 0
                             ^:mut ^I32 dy 0]
                         (if (>= geo 0)
-                          (do (set ais (cells-at vals vb))
-                              (set abk (cells-at vals (+ vb 1)))
-                              (set aw (cells-at vals (+ vb 2))))
+                          (if (== handed 1)
+                            (do (set ais (cells-at hvals vb))
+                                (set abk (cells-at hvals (+ vb 1)))
+                                (set aw (cells-at hvals (+ vb 2))))
+                            (do (set ais (cells-at vals vb))
+                                (set abk (cells-at vals (+ vb 1)))
+                                (set aw (cells-at vals (+ vb 2)))))
                           (do (set ais (bm-at actual b (bm-edges-inline-start)))
                               (set abk (bm-at actual b (bm-edges-block-start)))
                               (set aw (cells-at widths b))))
@@ -1332,21 +1485,23 @@
 (defn ^:pub ^I32 fg-windows [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^:mut ^Cells model ^Cells frames
                               ^Cells placed ^Cells frags ^Cells lines ^Cells heights ^Cells brk
                               ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^Cells insets ^I32 prog
-                              ^I32 root ^I32 width ^I32 mode ^I32 dir ^:mut ^Cells windows]
+                              ^I32 root ^I32 width ^I32 mode ^I32 dir
+                              ^Cells hkeys ^Cells hvals ^:mut ^Cells windows]
   (let [^Cells widths (new-cells)]
     (fg-content model boxes kids root width dir widths)
     (rd-line-windows frags placed lines heights model brk (new-cells) windows)
-    (fg-adjust boxes kids facts raw model frames placed lines brk intr gridcols tracks tables insets prog root width mode dir windows))
+    (fg-adjust boxes kids facts raw model frames placed lines brk intr gridcols tracks tables insets prog root width mode dir hkeys hvals windows))
   (return 0))
 
 (defn ^:pub ^I32 fg-bands [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^:mut ^Cells model ^Cells frames ^Cells budget
                             ^Cells placed ^Cells frags ^Cells lines ^Cells heights ^Cells brk ^Cells shapes
                             ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^Cells insets ^I32 prog
                             ^I32 root ^I32 width ^I32 mode ^I32 dir
+                            ^Cells hkeys ^Cells hvals
                             ^I32 ordinal ^:mut ^Cells windows ^:mut ^Cells origins ^:mut ^Cells bands]
   (let [^Cells widths (new-cells)]
     (fg-content model boxes kids root width dir widths)
     (rd-line-windows frags placed lines heights model brk (new-cells) windows)
-    (fg-adjust boxes kids facts raw model frames placed lines brk intr gridcols tracks tables insets prog root width mode dir windows)
+    (fg-adjust boxes kids facts raw model frames placed lines brk intr gridcols tracks tables insets prog root width mode dir hkeys hvals windows)
     (return (rd-frame-bands frags placed boxes kids facts model lines heights windows
                             shapes widths budget ordinal origins bands))))

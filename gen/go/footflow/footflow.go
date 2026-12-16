@@ -25,6 +25,7 @@ import (
 	"nome/paintfill"
 	"nome/port"
 	"nome/round"
+	"nome/running"
 	"nome/sizing"
 	"nome/textfaces"
 	"nome/usedtext"
@@ -927,6 +928,48 @@ func FlFixedInk(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 	return 0
 }
 
+func flSrcPending(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, used *port.Cells, lines *port.Cells, tokens *port.Cells, model *port.Cells, frame *port.Cells, lent int32, root int32) int32 {
+	if lent == 1 {
+		return flowpage.FgPending(cpg, boxes, kids, names, pages, used, lines, tokens, frame, root)
+	}
+	return flowpage.FgPending(cpg, boxes, kids, names, pages, used, lines, tokens, model, root)
+}
+
+func flSrcNth(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, lines *port.Cells, tokens *port.Cells, model *port.Cells, frame *port.Cells, lent int32, root int32, pgroups *port.Cells, gstart *port.Cells, page int32, open int32, blank int32, name int32) int32 {
+	// `fg-nth-name-blank`; `fg-nth-name` is it with `blank` 1 - `open`.
+	if lent == 1 {
+		return flowpage.FgNthNameBlank(cpg, boxes, kids, names, pages, lines, tokens, frame, root, pgroups, gstart, page, open, blank, name)
+	}
+	return flowpage.FgNthNameBlank(cpg, boxes, kids, names, pages, lines, tokens, model, root, pgroups, gstart, page, open, blank, name)
+}
+
+func flSrcBlank(boxes *port.Cells, kids *port.Cells, brk *port.Cells, tokens *port.Cells, model *port.Cells, frame *port.Cells, lent int32, root int32, page int32, progression int32) int32 {
+	if lent == 1 {
+		return round.RdTableBlankBefore(boxes, kids, brk, tokens, frame, root, page, progression)
+	}
+	return round.RdTableBlankBefore(boxes, kids, brk, tokens, model, root, page, progression)
+}
+
+func flLendOracle(model *port.Cells, kept *port.Cells) int32 {
+	modelV := model.V
+	keptV := kept.V
+	// BG oracle (D1734): the source made again is the one lent.
+	if running.RnBgOracle() == 0 {
+		return 0
+	}
+	if int32(len(modelV)) != int32(len(keptV)) {
+		panic("D1734 oracle: the source made again from the frame differs in length")
+	}
+	var i int32 = 0
+	for i < int32(len(keptV)) {
+		if modelV[i] != keptV[i] {
+			panic("D1734 oracle: the source made again from the frame differs")
+		}
+		i += 1
+	}
+	return 1
+}
+
 func FlGeoSlots() int32 {
 	return 3
 }
@@ -958,12 +1001,14 @@ func flGeoSwap(main *port.Cells, g0 *port.Cells, g1 *port.Cells, g2 *port.Cells,
 	return 0
 }
 
-func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells) int32 {
+func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells, hkeys *port.Cells, hvals *port.Cells) int32 {
 	cutsV := cuts.V
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
 	port.CellsDrop(pagefrags, 0)
 	port.CellsDrop(fcalled, 0)
+	port.CellsDrop(hkeys, 0)
+	port.CellsDrop(hvals, 0)
 	port.CellsDrop(noteout, 0)
 	port.CellsDrop(arects, 0)
 	port.CellsDrop(sizes, 0)
@@ -1031,6 +1076,11 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var tdirty *port.Cells = port.NewCells()
 	var tlog *port.Cells = port.NewCells()
 	var gas *port.Cells = port.NewCells()
+	var mlog *port.Cells = port.NewCells()
+	var moracle *port.Cells = port.NewCells()
+	var lent int32 = 0
+	var lendable int32 = 1
+	var factsMoved int32 = 0
 	var consumed *port.Cells = port.NewCells()
 	var parents *port.Cells = port.NewCells()
 	var previous *port.Cells = port.NewCells()
@@ -1042,6 +1092,11 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var nprev int32 = 0
 	var n int32 = footnote.FnRecordCount(records)
 	flIndex(records, 7, boxtree.BxCount(boxes), noteHeads, noteNext)
+	// D1734: a footnote's costs read the source's margins, so a flow
+	// that lays one out keeps the source dense.
+	if n > 0 {
+		lendable = 0
+	}
 	port.CellsFill(geokeys, FlGeoSlots()*4, -1)
 	port.CellsFill(called, n, -1)
 	port.CellsFill(callEnds, n, -1)
@@ -1049,7 +1104,15 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	port.CellsFill(complete, n, 0)
 	FlCacheInit(cache, n)
 	port.CellsFill(lineNext, lineCount, 0)
-	flCopy(facts, mainFacts)
+	// D1734: with no track to size and no footnote, nothing writes the
+	// flow's facts, so they are the run's own, moved in and back, not a
+	// copy (`fl-size-continuation` writes them only for a track).
+	if (tracks == 0) && (n == 0) {
+		port.CellsSwap(facts, mainFacts)
+		factsMoved = 1
+	} else {
+		flCopy(facts, mainFacts)
+	}
 	// THE PASS'S WORK (D1620, `lk-work`): two gas cells and the bound,
 	// charged the fragments of each trial layout of the main flow; then
 	// the page limit, read once a pass rather than once a step (D1636:
@@ -1087,9 +1150,9 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		var name int32 = lastName
 		var pageCpg *port.Cells = port.NewCells()
 		if done == 0 {
-			name = flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, root)
+			name = flSrcPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, mainModel, lent, root)
 		}
-		name = flowpage.FgNthName(cpg, boxes, kids, ptext, pnames, lines, tokens, model, root, pgroups, gstart, page, 1, name)
+		name = flSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, page, 1, 0, name)
 		flowpage.FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, name, vcache)
 		pagenames.PnContext(cpg, name, pageCpg)
 		var pw int32 = flowpage.FgVcell(cpg, pcache, vcache, name, page, prog, pagectx.PcxGeoInlineField(mode))
@@ -1123,6 +1186,13 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 						georr = 0
 					}
 				}
+				// D1734: a second geometry takes the source back dense.
+				if lent == 1 {
+					flowpage.FgFrameUnlend(model, mainModel, mlog)
+					flLendOracle(model, moracle)
+					port.CellsDrop(mlog, 0)
+					lent = 0
+				}
 				flGeoSwap(mainModel, geo0, geo1, geo2, into)
 				var kept int32 = port.CellsAt(geokeys, (into*4)+3)
 				port.CellsSet(geokeys, into*4, modelWidth)
@@ -1131,8 +1201,19 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				port.CellsSet(geokeys, (into*4)+3, capped)
 				capped = kept
 				if slot < 0 {
-					flowpage.FgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel)
+					if factsMoved == 1 {
+						flowpage.FgFrameKeep(raw, model, boxes, kids, mainFacts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals)
+					} else {
+						flowpage.FgFrameKeep(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals)
+					}
 					capped = round.RdMarginsSafeCount(mainModel, boxtree.BxCount(boxes))
+					if lendable == 1 {
+						lendable = 0
+						if running.RnBgOracle() == 1 {
+							flCopy(model, moracle)
+						}
+						lent = flowpage.FgFrameLend(model, mainModel, boxes, mlog)
+					}
 				}
 				modelWidth = pw
 				modelHeight = ph
@@ -1369,11 +1450,11 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		}
 		if done == 0 {
 			var lead int32 = round.RdLeadBlanks(brk, root, round.RdProgression(mode, dir))
-			if round.RdTableBlankBefore(boxes, kids, brk, tokens, model, root, (page+1)+lead, round.RdProgression(mode, dir)) == 1 {
+			if flSrcBlank(boxes, kids, brk, tokens, model, mainModel, lent, root, (page+1)+lead, round.RdProgression(mode, dir)) == 1 {
 				var blank int32 = port.CellsLen(pagefrags)
 				var inked int32 = FlFixedInk(boxes, kids, nodes, t, rows, text, imgs)
-				var pendingName int32 = flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, root)
-				var nextName int32 = flowpage.FgNthNameBlank(cpg, boxes, kids, ptext, pnames, lines, tokens, model, root, pgroups, gstart, blank, 0, 1-inked, pendingName)
+				var pendingName int32 = flSrcPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, mainModel, lent, root)
+				var nextName int32 = flSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, blank, 0, 1-inked, pendingName)
 				var bw int32 = flowpage.FgVblank(cpg, cdt, cdx, cdb, pcache, pgroups, mode, dir, prog, nextName, vcache, blank, pagectx.PcxGeoInlineField(mode))
 				var bh int32 = flowpage.FgVcell(cpg, pcache, vcache, nextName, blank, prog, pagectx.PcxGeoRoomField(mode))
 				port.CellsPush(pagefrags, -1)
@@ -1383,6 +1464,14 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				flowpage.FgVframe(cpg, pcache, vcache, nextName, blank, prog, pframes)
 			}
 		}
+	}
+	// D1734: and the source made again from the lent frame.
+	if lent == 1 {
+		flowpage.FgFrameReturn(model, mainModel, mlog)
+		flLendOracle(model, moracle)
+	}
+	if factsMoved == 1 {
+		port.CellsSwap(facts, mainFacts)
 	}
 	// D1419: the page each record's call was accepted on.
 	var ci int32 = 0

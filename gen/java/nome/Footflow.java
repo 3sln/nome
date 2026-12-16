@@ -825,6 +825,42 @@ final class Footflow {
         }
         return 0;
     }
+    public static int flSrcPending(Port.Cells cpg, Port.Cells boxes, Port.Cells kids, byte[] names, Port.Cells pages, Port.Cells used, Port.Cells lines, Port.Cells tokens, Port.Cells model, Port.Cells frame, int lent, int root) {
+        if (lent == 1) {
+            return Flowpage.fgPending(cpg, boxes, kids, names, pages, used, lines, tokens, frame, root);
+        }
+        return Flowpage.fgPending(cpg, boxes, kids, names, pages, used, lines, tokens, model, root);
+    }
+    public static int flSrcNth(Port.Cells cpg, Port.Cells boxes, Port.Cells kids, byte[] names, Port.Cells pages, Port.Cells lines, Port.Cells tokens, Port.Cells model, Port.Cells frame, int lent, int root, Port.Cells pgroups, Port.Cells gstart, int page, int open, int blank, int name) {
+        // `fg-nth-name-blank`; `fg-nth-name` is it with `blank` 1 - `open`.
+        if (lent == 1) {
+            return Flowpage.fgNthNameBlank(cpg, boxes, kids, names, pages, lines, tokens, frame, root, pgroups, gstart, page, open, blank, name);
+        }
+        return Flowpage.fgNthNameBlank(cpg, boxes, kids, names, pages, lines, tokens, model, root, pgroups, gstart, page, open, blank, name);
+    }
+    public static int flSrcBlank(Port.Cells boxes, Port.Cells kids, Port.Cells brk, Port.Cells tokens, Port.Cells model, Port.Cells frame, int lent, int root, int page, int progression) {
+        if (lent == 1) {
+            return Round.rdTableBlankBefore(boxes, kids, brk, tokens, frame, root, page, progression);
+        }
+        return Round.rdTableBlankBefore(boxes, kids, brk, tokens, model, root, page, progression);
+    }
+    public static int flLendOracle(Port.Cells model, Port.Cells kept) {
+        // BG oracle (D1734): the source made again is the one lent.
+        if (Running.rnBgOracle() == 0) {
+            return 0;
+        }
+        if (Port.cellsLen(model) != Port.cellsLen(kept)) {
+            throw new IllegalArgumentException("D1734 oracle: the source made again from the frame differs in length");
+        }
+        int i = 0;
+        while (i < Port.cellsLen(kept)) {
+            if (Port.cellsAt(model, i) != Port.cellsAt(kept, i)) {
+                throw new IllegalArgumentException("D1734 oracle: the source made again from the frame differs");
+            }
+            i += 1;
+        }
+        return 1;
+    }
     public static int flGeoSlots() {
         return 3;
     }
@@ -852,11 +888,13 @@ final class Footflow {
         }
         return 0;
     }
-    public static int flRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled) {
+    public static int flRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled, Port.Cells hkeys, Port.Cells hvals) {
         Port.cellsDrop(frags, 0);
         Port.cellsDrop(links, 0);
         Port.cellsDrop(pagefrags, 0);
         Port.cellsDrop(fcalled, 0);
+        Port.cellsDrop(hkeys, 0);
+        Port.cellsDrop(hvals, 0);
         Port.cellsDrop(noteout, 0);
         Port.cellsDrop(arects, 0);
         Port.cellsDrop(sizes, 0);
@@ -924,6 +962,11 @@ final class Footflow {
         Port.Cells tdirty = Port.newCells();
         Port.Cells tlog = Port.newCells();
         Port.Cells gas = Port.newCells();
+        Port.Cells mlog = Port.newCells();
+        Port.Cells moracle = Port.newCells();
+        int lent = 0;
+        int lendable = 1;
+        int factsMoved = 0;
         Port.Cells consumed = Port.newCells();
         Port.Cells parents = Port.newCells();
         Port.Cells previous = Port.newCells();
@@ -935,6 +978,11 @@ final class Footflow {
         int nprev = 0;
         int n = Footnote.fnRecordCount(records);
         flIndex(records, 7, Boxtree.bxCount(boxes), noteHeads, noteNext);
+        // D1734: a footnote's costs read the source's margins, so a flow
+        // that lays one out keeps the source dense.
+        if (n > 0) {
+            lendable = 0;
+        }
         Port.cellsFill(geokeys, flGeoSlots() * 4, -1);
         Port.cellsFill(called, n, -1);
         Port.cellsFill(callEnds, n, -1);
@@ -942,7 +990,15 @@ final class Footflow {
         Port.cellsFill(complete, n, 0);
         flCacheInit(cache, n);
         Port.cellsFill(lineNext, lineCount, 0);
-        flCopy(facts, mainFacts);
+        // D1734: with no track to size and no footnote, nothing writes the
+        // flow's facts, so they are the run's own, moved in and back, not a
+        // copy (`fl-size-continuation` writes them only for a track).
+        if ((tracks == 0) && (n == 0)) {
+            Port.cellsSwap(facts, mainFacts);
+            factsMoved = 1;
+        } else {
+            flCopy(facts, mainFacts);
+        }
         // THE PASS'S WORK (D1620, `lk-work`): two gas cells and the bound,
         // charged the fragments of each trial layout of the main flow; then
         // the page limit, read once a pass rather than once a step (D1636:
@@ -980,9 +1036,9 @@ final class Footflow {
             int name = lastName;
             Port.Cells pageCpg = Port.newCells();
             if (done == 0) {
-                name = Flowpage.fgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, root);
+                name = flSrcPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, mainModel, lent, root);
             }
-            name = Flowpage.fgNthName(cpg, boxes, kids, ptext, pnames, lines, tokens, model, root, pgroups, gstart, page, 1, name);
+            name = flSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, page, 1, 0, name);
             Flowpage.fgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, name, vcache);
             Pagenames.pnContext(cpg, name, pageCpg);
             int pw = Flowpage.fgVcell(cpg, pcache, vcache, name, page, prog, Pagectx.pcxGeoInlineField(mode));
@@ -1016,6 +1072,13 @@ final class Footflow {
                             georr = 0;
                         }
                     }
+                    // D1734: a second geometry takes the source back dense.
+                    if (lent == 1) {
+                        Flowpage.fgFrameUnlend(model, mainModel, mlog);
+                        flLendOracle(model, moracle);
+                        Port.cellsDrop(mlog, 0);
+                        lent = 0;
+                    }
                     flGeoSwap(mainModel, geo0, geo1, geo2, into);
                     int kept = Port.cellsAt(geokeys, (into * 4) + 3);
                     Port.cellsSet(geokeys, into * 4, modelWidth);
@@ -1024,8 +1087,19 @@ final class Footflow {
                     Port.cellsSet(geokeys, (into * 4) + 3, capped);
                     capped = kept;
                     if (slot < 0) {
-                        Flowpage.fgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel);
+                        if (factsMoved == 1) {
+                            Flowpage.fgFrameKeep(raw, model, boxes, kids, mainFacts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals);
+                        } else {
+                            Flowpage.fgFrameKeep(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals);
+                        }
                         capped = Round.rdMarginsSafeCount(mainModel, Boxtree.bxCount(boxes));
+                        if (lendable == 1) {
+                            lendable = 0;
+                            if (Running.rnBgOracle() == 1) {
+                                flCopy(model, moracle);
+                            }
+                            lent = Flowpage.fgFrameLend(model, mainModel, boxes, mlog);
+                        }
                     }
                     modelWidth = pw;
                     modelHeight = ph;
@@ -1262,11 +1336,11 @@ final class Footflow {
             }
             if (done == 0) {
                 int lead = Round.rdLeadBlanks(brk, root, Round.rdProgression(mode, dir));
-                if (Round.rdTableBlankBefore(boxes, kids, brk, tokens, model, root, (page + 1) + lead, Round.rdProgression(mode, dir)) == 1) {
+                if (flSrcBlank(boxes, kids, brk, tokens, model, mainModel, lent, root, (page + 1) + lead, Round.rdProgression(mode, dir)) == 1) {
                     int blank = Port.cellsLen(pagefrags);
                     int inked = flFixedInk(boxes, kids, nodes, t, rows, text, imgs);
-                    int pendingName = Flowpage.fgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, root);
-                    int nextName = Flowpage.fgNthNameBlank(cpg, boxes, kids, ptext, pnames, lines, tokens, model, root, pgroups, gstart, blank, 0, 1 - inked, pendingName);
+                    int pendingName = flSrcPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, mainModel, lent, root);
+                    int nextName = flSrcNth(cpg, boxes, kids, ptext, pnames, lines, tokens, model, mainModel, lent, root, pgroups, gstart, blank, 0, 1 - inked, pendingName);
                     int bw = Flowpage.fgVblank(cpg, cdt, cdx, cdb, pcache, pgroups, mode, dir, prog, nextName, vcache, blank, Pagectx.pcxGeoInlineField(mode));
                     int bh = Flowpage.fgVcell(cpg, pcache, vcache, nextName, blank, prog, Pagectx.pcxGeoRoomField(mode));
                     Port.cellsPush(pagefrags, -1);
@@ -1276,6 +1350,14 @@ final class Footflow {
                     Flowpage.fgVframe(cpg, pcache, vcache, nextName, blank, prog, pframes);
                 }
             }
+        }
+        // D1734: and the source made again from the lent frame.
+        if (lent == 1) {
+            Flowpage.fgFrameReturn(model, mainModel, mlog);
+            flLendOracle(model, moracle);
+        }
+        if (factsMoved == 1) {
+            Port.cellsSwap(facts, mainFacts);
         }
         // D1419: the page each record's call was accepted on.
         int ci = 0;

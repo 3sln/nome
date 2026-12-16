@@ -1871,6 +1871,7 @@
         ^Bytes ptext (new-bytes) ^Cells pnames (new-cells) ^Cells pused (new-cells)
         ^Cells pcache (new-cells) ^Cells pgroups (new-cells) ^Cells pmetrics (new-cells) ^Cells pframes (new-cells) ^Cells pbudget (new-cells) ^Cells praw (new-cells) ^Cells pmask (new-cells)
         ^Cells pinsets (new-cells)
+        ^Cells hkeys (new-cells) ^Cells hvals (new-cells)
         ^Cells pview (new-cells) ^:mut ^I32 pfirst 0 ^:mut ^I32 pvary 0 ^:mut ^I32 pwidth 0
         ^Cells gridcols (new-cells) ^Cells track-intr (new-cells) ^:mut ^I32 tracks 0
         ^:mut ^I32 tables 0
@@ -2159,7 +2160,7 @@
                       cpg cdt cdx cdb t rows attrs text wmd imgs pgen pimg faces fdesc fspan
                       footer flinks fanchors funi praw pcache (bytes-blob ptext) pnames pused
                       pgroups pframes pbudget gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
-                      note-prog broot inline next-room mode dir atomics fcalled))
+                      note-prog broot inline next-room mode dir atomics fcalled hkeys hvals))
           (if (and (and (== (pj-page-local-on) 1) (and (== flow 0) (>= rounds 1)))
                    (== (tp-refit-can boxes faces tkept tlmpost tlbpost tmemo) 1))
             (pj-page-local frags links results struts kidbuf pagefrags cands tokens intr heights
@@ -2186,7 +2187,7 @@
             (let [^I32 band-prog (rd-projection-progression brk broot mode dir)]
               (fg-bands boxes kids facts praw model pframes pbudget rplaced frags lines heights brk shapes
                         track-intr gridcols tracks tables pinsets band-prog
-                        broot inline mode dir (+ rounds 1) rwindows origins bands))
+                        broot inline mode dir hkeys hvals (+ rounds 1) rwindows origins bands))
             (do (rd-line-windows frags rplaced lines heights model brk rnext rwindows)
                 (rd-para-bands-x frags rplaced boxes kids facts model lines rwindows shapes shcache bands)))
           (comment "THE BANDS THE NEXT ROUND READS (D1069), with every pin;")
@@ -2341,7 +2342,7 @@
     (if (== flow 1)
       (let [^I32 window-prog (rd-projection-progression brk broot mode dir)]
         (fg-windows boxes kids facts praw model pframes placed frags lines heights brk track-intr gridcols tracks tables
-                    pinsets window-prog broot inline mode dir windows))
+                    pinsets window-prog broot inline mode dir hkeys hvals windows))
       (do (rd-line-windows frags placed lines heights model brk (new-cells) windows)
           (if (== (rn-bg-oracle) 1)
             (let [^Cells w2 (new-cells)]

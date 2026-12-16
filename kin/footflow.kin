@@ -13,6 +13,7 @@
             [nome.paintfill :refer [pf-image-width]]
             [nome.textfaces :refer [tf-box-parents]]
             [nome.flowpage :refer [fg-pending fg-layout-model fg-page-side
+                                   fg-frame-keep fg-frame-lend fg-frame-return fg-frame-unlend
                                    fg-nth-name fg-nth-name-blank fg-vensure fg-vcell fg-vframe fg-vblank]]
             [nome.pagenames :refer [pn-context]]
             [nome.pagectx :refer [pcx-geo-inline-field pcx-geo-room-field]]
@@ -51,7 +52,8 @@
             [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
             [nome.lu :refer [lu-none lu-max lu-min lu-scale]]
             [nome.limits :refer [lk-pages lk-work lk-bound lk-work-charge]]
-            [kin.lang :refer [defn return let set while if do comment
+            [nome.running :refer [rn-bg-oracle]]
+            [kin.lang :refer [defn return let set while if do comment panic
                               + - * < > <= >= == != and or quot]]))
 
 ;; SPEC 12.2: a column footnote's fragmentainer is its column, so it needs a
@@ -762,6 +764,40 @@
         (set b (+ b 1)))))
   (return 0))
 
+;; D1734: what the flow reads of the source model, read of the lent frame
+;; while the frame stands for it (`fg-frame-lend`: none of those cells differ).
+(defn ^I32 fl-src-pending [^Cells cpg ^Cells boxes ^Cells kids ^Blob names ^Cells pages ^Cells used
+                           ^Cells lines ^Cells tokens ^Cells model ^Cells frame ^I32 lent ^I32 root]
+  (if (== lent 1) (return (fg-pending cpg boxes kids names pages used lines tokens frame root)))
+  (return (fg-pending cpg boxes kids names pages used lines tokens model root)))
+
+(defn ^I32 fl-src-nth [^Cells cpg ^Cells boxes ^Cells kids ^Blob names ^Cells pages
+                       ^Cells lines ^Cells tokens ^Cells model ^Cells frame ^I32 lent ^I32 root
+                       ^Cells pgroups ^:mut ^Cells gstart ^I32 page ^I32 open ^I32 blank ^I32 name]
+  (comment "`fg-nth-name-blank`; `fg-nth-name` is it with `blank` 1 - `open`.")
+  (if (== lent 1)
+    (return (fg-nth-name-blank cpg boxes kids names pages lines tokens frame root pgroups gstart
+                               page open blank name)))
+  (return (fg-nth-name-blank cpg boxes kids names pages lines tokens model root pgroups gstart
+                             page open blank name)))
+
+(defn ^I32 fl-src-blank [^Cells boxes ^Cells kids ^Cells brk ^Cells tokens ^Cells model ^Cells frame
+                         ^I32 lent ^I32 root ^I32 page ^I32 progression]
+  (if (== lent 1) (return (rd-table-blank-before boxes kids brk tokens frame root page progression)))
+  (return (rd-table-blank-before boxes kids brk tokens model root page progression)))
+
+(defn ^I32 fl-lend-oracle [^Cells model ^Cells kept]
+  (comment "BG oracle (D1734): the source made again is the one lent.")
+  (if (== (rn-bg-oracle) 0) (return 0))
+  (if (!= (cells-len model) (cells-len kept))
+    (panic "D1734 oracle: the source made again from the frame differs in length"))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len kept))
+      (do (if (!= (cells-at model i) (cells-at kept i))
+            (panic "D1734 oracle: the source made again from the frame differs"))
+          (set i (+ i 1)))))
+  (return 1))
+
 ;; D1654 (B21 ST22): A LAID-OUT MODEL PER PAGE GEOMETRY. A page whose width,
 ;; height or inset side differs from the page before laid the whole model out
 ;; again (`fg-layout-model`), so named pages of alternating geometry cost the
@@ -797,7 +833,7 @@
 (defn ^:pub ^I32 fl-run [^:mut ^Cells frags ^:mut ^Cells links
                          ^:mut ^Cells pagefrags ^:mut ^Cells pages
                          ^:mut ^Cells state ^Cells boxes ^Cells kids
-                         ^Cells nodes ^Cells facts ^Cells model ^Cells brk
+                         ^Cells nodes ^:mut ^Cells facts ^:mut ^Cells model ^Cells brk
                          ^Cells lines ^Cells intr ^Cells heights ^:mut ^Cells sizes
                          ^Cells cuts ^Cells texts ^Cells runs ^:mut ^Cells records
                          ^:mut ^Cells noteout ^:mut ^Cells arects
@@ -812,9 +848,10 @@
                          ^I32 first-name ^I32 force-reflow
                          ^I32 rel ^I32 font ^I32 vw ^I32 vh
                          ^I32 prog ^I32 root ^I32 width ^I32 room
-                         ^I32 mode ^I32 dir ^Cells atomics ^:mut ^Cells fcalled]
+                         ^I32 mode ^I32 dir ^Cells atomics ^:mut ^Cells fcalled
+                         ^:mut ^Cells hkeys ^:mut ^Cells hvals]
   (cells-drop frags 0) (cells-drop links 0) (cells-drop pagefrags 0)
-  (cells-drop fcalled 0)
+  (cells-drop fcalled 0) (cells-drop hkeys 0) (cells-drop hvals 0)
   (cells-drop noteout 0) (cells-drop arects 0)
   (cells-drop sizes 0) (cells-drop pframes 0) (cells-drop pbudget 0)
   (cells-drop footer 0) (cells-drop flinks 0) (cells-drop fanchors 0) (cells-drop funi 0)
@@ -843,19 +880,29 @@
         ^Cells progress-extents (new-cells) ^:mut ^I32 accepted-width -1 ^:mut ^I32 accepted-height -1
         ^Cells cstamp (new-cells) ^Cells tdirty (new-cells) ^Cells tlog (new-cells)
         ^Cells gas (new-cells)
+        ^Cells mlog (new-cells) ^Cells moracle (new-cells) ^:mut ^I32 lent 0 ^:mut ^I32 lendable 1
+        ^:mut ^I32 facts-moved 0
         ^Cells consumed (new-cells) ^Cells parents (new-cells)
         ^Cells previous (new-cells) ^Cells regrouped (new-cells)
         ^:mut ^I32 i 0 ^:mut ^I32 from 0 ^:mut ^I32 done 0
         ^:mut ^I32 prevmark 0 ^:mut ^I32 nprev 0
         ^I32 n (fn-record-count records)]
     (fl-index records 7 (bx-count boxes) note-heads note-next)
+    (comment "D1734: a footnote's costs read the source's margins, so a flow")
+    (comment "that lays one out keeps the source dense.")
+    (if (> n 0) (set lendable 0))
     (cells-fill geokeys (* (fl-geo-slots) 4) -1)
     (cells-fill called n -1)
     (cells-fill call-ends n -1)
     (cells-fill costs n 0) (cells-fill complete n 0)
     (fl-cache-init cache n)
     (cells-fill line-next line-count 0)
-    (fl-copy facts main-facts)
+    (comment "D1734: with no track to size and no footnote, nothing writes the")
+    (comment "flow's facts, so they are the run's own, moved in and back, not a")
+    (comment "copy (`fl-size-continuation` writes them only for a track).")
+    (if (and (== tracks 0) (== n 0))
+      (do (cells-swap facts main-facts) (set facts-moved 1))
+      (fl-copy facts main-facts))
     (comment "THE PASS'S WORK (D1620, `lk-work`): two gas cells and the bound,")
     (comment "charged the fragments of each trial layout of the main flow; then")
     (comment "the page limit, read once a pass rather than once a step (D1636:")
@@ -878,10 +925,10 @@
       (let [^I32 page (cells-len pagefrags) ^:mut ^I32 name last-name
             ^Cells page-cpg (new-cells)]
         (if (== done 0)
-          (set name (fg-pending cpg boxes kids ptext pnames pused lines tokens model root)))
+          (set name (fl-src-pending cpg boxes kids ptext pnames pused lines tokens model main-model lent root)))
         ;; D1421: and the `:nth()` conditions that hold on this page.
-        (set name (fg-nth-name cpg boxes kids ptext pnames lines tokens model root pgroups
-                               gstart page 1 name))
+        (set name (fl-src-nth cpg boxes kids ptext pnames lines tokens model main-model lent root pgroups
+                              gstart page 1 0 name))
         (fg-vensure cpg cdt cdx cdb pgroups mode dir prog name vcache)
         (pn-context cpg name page-cpg)
         (let [^I32 pw (fg-vcell cpg pcache vcache name page prog (pcx-geo-inline-field mode))
@@ -909,6 +956,12 @@
                   (do (set into georr)
                       (set georr (+ georr 1))
                       (if (>= georr (fl-geo-slots)) (set georr 0))))
+                (comment "D1734: a second geometry takes the source back dense.")
+                (if (== lent 1)
+                  (do (fg-frame-unlend model main-model mlog)
+                      (fl-lend-oracle model moracle)
+                      (cells-drop mlog 0)
+                      (set lent 0)))
                 (fl-geo-swap main-model geo0 geo1 geo2 into)
                 (let [^I32 kept (cells-at geokeys (+ (* into 4) 3))]
                   (cells-set geokeys (* into 4) model-width)
@@ -917,8 +970,16 @@
                   (cells-set geokeys (+ (* into 4) 3) capped)
                   (set capped kept))
                 (if (< slot 0)
-                  (do (fg-layout-model raw model boxes kids facts track-intr gridcols tracks tables width insets side root pw ph dir main-model)
-                      (set capped (rd-margins-safe-count main-model (bx-count boxes)))))
+                  (do (if (== facts-moved 1)
+                        (fg-frame-keep raw model boxes kids main-facts track-intr gridcols tracks tables width insets side root pw ph dir main-model
+                                       hkeys hvals)
+                        (fg-frame-keep raw model boxes kids facts track-intr gridcols tracks tables width insets side root pw ph dir main-model
+                                       hkeys hvals))
+                      (set capped (rd-margins-safe-count main-model (bx-count boxes)))
+                      (if (== lendable 1)
+                        (do (set lendable 0)
+                            (if (== (rn-bg-oracle) 1) (fl-copy model moracle))
+                            (set lent (fg-frame-lend model main-model boxes mlog))))))
                 (set model-width pw) (set model-height ph) (set model-side side)))
             (if (or (> tracks 0) (or (or (!= pw accepted-width) (!= ph accepted-height)) (!= side accepted-side)))
               (do (set transformed 1)
@@ -1117,20 +1178,25 @@
           (limit-breach (lk-pages) (cells-len pagefrags)))
         (if (== done 0)
           (let [^I32 lead (rd-lead-blanks brk root (rd-progression mode dir))]
-            (if (== (rd-table-blank-before boxes kids brk tokens model root
-                                          (+ (+ page 1) lead) (rd-progression mode dir)) 1)
+            (if (== (fl-src-blank boxes kids brk tokens model main-model lent root
+                                  (+ (+ page 1) lead) (rd-progression mode dir)) 1)
               (let [^I32 blank (cells-len pagefrags)
                     ^I32 inked (fl-fixed-ink boxes kids nodes t rows text imgs)
-                    ^I32 pending-name (fg-pending cpg boxes kids ptext pnames pused lines tokens model root)
-                    ^I32 next-name (fg-nth-name-blank cpg boxes kids ptext pnames lines tokens model root
-                                                      pgroups gstart blank 0
-                                                      (- 1 inked)
-                                                      pending-name)
+                    ^I32 pending-name (fl-src-pending cpg boxes kids ptext pnames pused lines tokens model main-model lent root)
+                    ^I32 next-name (fl-src-nth cpg boxes kids ptext pnames lines tokens model main-model lent root
+                                               pgroups gstart blank 0
+                                               (- 1 inked)
+                                               pending-name)
                     ^I32 bw (fg-vblank cpg cdt cdx cdb pcache pgroups mode dir prog next-name
                                        vcache blank (pcx-geo-inline-field mode))
                     ^I32 bh (fg-vcell cpg pcache vcache next-name blank prog (pcx-geo-room-field mode))]
                 (cells-push pagefrags -1) (cells-push pbudget 0) (cells-push sizes bw) (cells-push sizes bh)
                 (fg-vframe cpg pcache vcache next-name blank prog pframes))))))))
+    (comment "D1734: and the source made again from the lent frame.")
+    (if (== lent 1)
+      (do (fg-frame-return model main-model mlog)
+          (fl-lend-oracle model moracle)))
+    (if (== facts-moved 1) (cells-swap facts main-facts))
     (comment "D1419: the page each record's call was accepted on.")
     (let [^:mut ^I32 ci 0]
       (while (< ci n)

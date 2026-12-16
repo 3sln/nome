@@ -1420,7 +1420,147 @@ internal static class Flowpage {
         }
         return 0;
     }
-    internal static int FgAdjust(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells @base, Port.Cells frames, Port.Cells placed, Port.Cells lines, Port.Cells brk, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int nominal, int mode, int dir, Port.Cells windows) {
+    public static int FgDelta(Port.Cells a, Port.Cells b, Port.Cells log) {
+        // Where `b` differs from `a`: (address, b's cell) pairs into `log`
+        // (cleared first), in address order. Answers the pairs, or -1 for
+        // lengths that differ or more pairs than an eighth of the cells.
+        Port.CellsDrop(log, 0);
+        int n = Port.CellsLen(a);
+        int most = Port.CellsLen(a) / 8;
+        int i = 0;
+        int k = 0;
+        if (n != Port.CellsLen(b)) {
+            return -1;
+        }
+        while (i < n) {
+            if (Port.CellsAt(a, i) != Port.CellsAt(b, i)) {
+                if (k >= most) {
+                    return -1;
+                }
+                Port.CellsPush(log, i);
+                Port.CellsPush(log, Port.CellsAt(b, i));
+                k += 1;
+            }
+            i += 1;
+        }
+        return k;
+    }
+    public static int FgDeltaHolds(Port.Cells a, Port.Cells b, Port.Cells log) {
+        // 1 when `b` is `a` with `log`'s cells (an `fg-delta` of the two)
+        // and nothing else.
+        int n = Port.CellsLen(a);
+        int m = Port.CellsLen(log);
+        int i = 0;
+        int k = 0;
+        if (n != Port.CellsLen(b)) {
+            return 0;
+        }
+        while (i < n) {
+            if ((k < m) && (Port.CellsAt(log, k) == i)) {
+                if (Port.CellsAt(b, i) != Port.CellsAt(log, k + 1)) {
+                    return 0;
+                }
+                k += 2;
+            } else if (Port.CellsAt(a, i) != Port.CellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int FgFrameKeep(Port.Cells raw, Port.Cells source, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, int nominal, Port.Cells insets, int side, int root, int width, int height, int dir, Port.Cells @out, Port.Cells keys, Port.Cells vals) {
+        // `fg-layout-model` into `out`, and the geometry's three cells a
+        // box as `fg-adjust` takes them (after a second content walk)
+        // appended to `keys`/`vals` when it has none there and fewer than
+        // `fg-geo-most` are kept. `out` is what `fg-layout-model` left.
+        // Answers 1 when the geometry was kept.
+        FgLayoutModel(raw, source, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, @out);
+        if (FgGeoFind(keys, width, height, side) >= 0) {
+            return 0;
+        }
+        if ((Port.CellsLen(keys) / 3) >= FgGeoMost()) {
+            return 0;
+        }
+        Port.Cells log = Port.NewCells();
+        Port.Cells widths = Port.NewCells();
+        if (FgDelta(source, @out, log) < 0) {
+            return 0;
+        }
+        FgContent(@out, boxes, kids, root, width, dir, widths);
+        Port.CellsPush(keys, width);
+        Port.CellsPush(keys, height);
+        Port.CellsPush(keys, side);
+        FgGeoKeep(boxes, @out, widths, vals);
+        if (FgDeltaHolds(source, @out, log) == 0) {
+            FgLayoutModel(raw, source, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, @out);
+        }
+        return 1;
+    }
+    public static int FgFrameLend(Port.Cells model, Port.Cells frame, Port.Cells boxes, Port.Cells log) {
+        // The source `model` given back where `frame` can stand for it:
+        // its cells that differ kept in `log` (address, source cell), and
+        // none of them a box's flex direction or record pointer, nor in
+        // the tail. Answers 1 when lent, 0 (nothing changed) when not.
+        int k = FgDelta(frame, model, log);
+        int s = Blocklayout.BmStride();
+        int rows = Boxtree.BxCount(boxes) * Blocklayout.BmStride();
+        int i = 0;
+        if (k < 0) {
+            Port.CellsDrop(log, 0);
+            return 0;
+        }
+        while (i < Port.CellsLen(log)) {
+            int at = Port.CellsAt(log, i);
+            int f = Port.CellsAt(log, i) % s;
+            if ((at >= rows) || ((f == Blocklayout.BmFlexDir()) || (f == Blocklayout.BmGridRowtab()))) {
+                Port.CellsDrop(log, 0);
+                return 0;
+            }
+            i += 2;
+        }
+        Port.CellsRelease(model);
+        return 1;
+    }
+    internal static int FgFrameApply(Port.Cells model, Port.Cells log) {
+        int i = 0;
+        while (i < Port.CellsLen(log)) {
+            Port.CellsSet(model, Port.CellsAt(log, i), Port.CellsAt(log, i + 1));
+            i += 2;
+        }
+        return 0;
+    }
+    public static int FgFrameReturn(Port.Cells model, Port.Cells frame, Port.Cells log) {
+        // The source made again in `model` from the lent `frame`, whose
+        // storage it takes (`frame` is left empty), and the log.
+        Port.CellsSwap(model, frame);
+        return FgFrameApply(model, log);
+    }
+    public static int FgFrameUnlend(Port.Cells model, Port.Cells frame, Port.Cells log) {
+        // The source made again in `model` as a copy of the lent `frame`
+        // with the log's cells, `frame` kept.
+        FgCopy(frame, model);
+        return FgFrameApply(model, log);
+    }
+    internal static int FgHandedOracle(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells @base, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int side, int root, int nominal, int width, int height, int dir, Port.Cells hvals, int geo) {
+        // BG oracle (D1734): the handed geometry built here again must
+        // give the three cells a box the flow handed.
+        Port.Cells actual = Port.NewCells();
+        Port.Cells widths = Port.NewCells();
+        Port.Cells vals = Port.NewCells();
+        int nb = Boxtree.BxCount(boxes);
+        int i = 0;
+        FgLayoutModel(raw, @base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual);
+        FgContent(actual, boxes, kids, root, width, dir, widths);
+        FgGeoKeep(boxes, actual, widths, vals);
+        while (i < (nb * 3)) {
+            if (Port.CellsAt(vals, i) != Port.CellsAt(hvals, (geo * (nb * 3)) + i)) {
+                throw new System.ArgumentException("D1734 oracle: a handed frame geometry differs from fg-adjust's own");
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int FgAdjust(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells @base, Port.Cells frames, Port.Cells placed, Port.Cells lines, Port.Cells brk, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int nominal, int mode, int dir, Port.Cells hkeys, Port.Cells hvals, Port.Cells windows) {
         Port.Cells actual = Port.NewCells();
         Port.Cells widths = Port.NewCells();
         Port.Cells keys = Port.NewCells();
@@ -1430,6 +1570,7 @@ internal static class Flowpage {
         int prevHeight = -1;
         int prevSide = -1;
         int geo = -1;
+        int handed = 0;
         Port.Cells heads = Port.NewCells();
         Port.Cells next = Port.NewCells();
         int count = Round.RdFpCount(placed);
@@ -1452,7 +1593,17 @@ internal static class Flowpage {
             int height = Port.CellsAt(frames, at + Pagectx.PcxGeoRoomField(mode));
             int side = FgPageSide(insets, page, prog);
             if (((width != prevWidth) || (height != prevHeight)) || (side != prevSide)) {
-                geo = FgGeoFind(keys, width, height, side);
+                // D1734: a geometry the flow laid out is handed, not built.
+                geo = FgGeoFind(hkeys, width, height, side);
+                if (geo >= 0) {
+                    handed = 1;
+                    if (Running.RnBgOracle() == 1) {
+                        FgHandedOracle(boxes, kids, facts, raw, @base, intr, gridcols, tracks, tables, insets, side, root, nominal, width, height, dir, hvals, geo);
+                    }
+                } else {
+                    handed = 0;
+                    geo = FgGeoFind(keys, width, height, side);
+                }
                 if (geo < 0) {
                     FgLayoutModel(raw, @base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual);
                     FgContent(actual, boxes, kids, root, width, dir, widths);
@@ -1481,9 +1632,15 @@ internal static class Flowpage {
                         int aw = 0;
                         int dy = 0;
                         if (geo >= 0) {
-                            ais = Port.CellsAt(vals, vb);
-                            abk = Port.CellsAt(vals, vb + 1);
-                            aw = Port.CellsAt(vals, vb + 2);
+                            if (handed == 1) {
+                                ais = Port.CellsAt(hvals, vb);
+                                abk = Port.CellsAt(hvals, vb + 1);
+                                aw = Port.CellsAt(hvals, vb + 2);
+                            } else {
+                                ais = Port.CellsAt(vals, vb);
+                                abk = Port.CellsAt(vals, vb + 1);
+                                aw = Port.CellsAt(vals, vb + 2);
+                            }
                         } else {
                             ais = Blocklayout.BmAt(actual, b, Blocklayout.BmEdgesInlineStart());
                             abk = Blocklayout.BmAt(actual, b, Blocklayout.BmEdgesBlockStart());
@@ -1505,18 +1662,18 @@ internal static class Flowpage {
         }
         return 0;
     }
-    public static int FgWindows(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells placed, Port.Cells frags, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int mode, int dir, Port.Cells windows) {
+    public static int FgWindows(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells placed, Port.Cells frags, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int mode, int dir, Port.Cells hkeys, Port.Cells hvals, Port.Cells windows) {
         Port.Cells widths = Port.NewCells();
         FgContent(model, boxes, kids, root, width, dir, widths);
         Round.RdLineWindows(frags, placed, lines, heights, model, brk, Port.NewCells(), windows);
-        FgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows);
+        FgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows);
         return 0;
     }
-    public static int FgBands(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells budget, Port.Cells placed, Port.Cells frags, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells shapes, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int mode, int dir, int ordinal, Port.Cells windows, Port.Cells origins, Port.Cells bands) {
+    public static int FgBands(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells budget, Port.Cells placed, Port.Cells frags, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells shapes, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int mode, int dir, Port.Cells hkeys, Port.Cells hvals, int ordinal, Port.Cells windows, Port.Cells origins, Port.Cells bands) {
         Port.Cells widths = Port.NewCells();
         FgContent(model, boxes, kids, root, width, dir, widths);
         Round.RdLineWindows(frags, placed, lines, heights, model, brk, Port.NewCells(), windows);
-        FgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows);
+        FgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows);
         return Round.RdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
     }
 }
