@@ -857,7 +857,23 @@ internal static class Tablepaint {
         }
         return 7 * ((row * nc) + c);
     }
-    internal static int TpPageEdges(Port.Cells model, Port.Cells xs, Port.Cells ys, int grid, int page, int mode, Port.Cells original, Port.Cells @out, int topcut, int botcut, int wnc, int wnr, Port.Cells whole, int toprow, int botrow) {
+    internal static int TpOrigSide(Port.Cells borders, int olen, int box, int side, int field, int absent) {
+        if (box < 0) {
+            return absent;
+        }
+        if (side < 0) {
+            return absent;
+        }
+        if (side > Dlbuild.BsRule()) {
+            return absent;
+        }
+        int at = ((box * Dlbuild.BsStride()) + (side * Dlbuild.BsSideStride())) + field;
+        if (at >= olen) {
+            return absent;
+        }
+        return Port.CellsAt(borders, at);
+    }
+    internal static int TpPageEdges(Port.Cells model, Port.Cells xs, Port.Cells ys, int grid, int page, int mode, Port.Cells original, int olen, Port.Cells @out, int topcut, int botcut, int wnc, int wnr, Port.Cells whole, int toprow, int botrow) {
         int start = Tabledata.TdAt(model, grid, Tabledata.TdEdges());
         int end = start + Tabledata.TdAt(model, grid, Tabledata.TdNedges());
         int pnr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
@@ -963,8 +979,8 @@ internal static class Tablepaint {
                 Port.CellsPush(@out, TpPhys(mode, x, y, xend - x, yend - y, 3));
                 Port.CellsPush(@out, paintside);
                 Port.CellsPush(@out, style);
-                Port.CellsPush(@out, Dlbuild.BsSpace(original, winner, side));
-                Port.CellsPush(@out, Dlbuild.BsColour(original, winner, side));
+                Port.CellsPush(@out, TpOrigSide(original, olen, winner, side, 2, Dlbuild.BgNone()));
+                Port.CellsPush(@out, TpOrigSide(original, olen, winner, side, 3, 0));
                 count += 1;
             }
             at += 7;
@@ -1024,13 +1040,12 @@ internal static class Tablepaint {
             return 0;
         }
         Port.Cells model = Port.NewCells();
-        Port.Cells original = Port.NewCells();
         Port.Cells members = Port.NewCells();
         Port.Cells byBox = Port.NewCells();
         Port.Cells byGrid = Port.NewCells();
         Port.Cells orig = Port.NewCells();
         Port.Cells byPage = Port.NewCells();
-        int q = 0;
+        int olen = Port.CellsLen(borders);
         Port.Cells whole = Port.NewCells();
         int wfor = -1;
         // D1724: a cell a box, not a zero row a box (`td-new-slotted`);
@@ -1038,10 +1053,8 @@ internal static class Tablepaint {
         Port.Cells zero = Port.NewCells();
         Blocklayout.BmPush(zero, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
         Tabledata.TdNewSlotted(model, n, zero);
-        while (q < Port.CellsLen(borders)) {
-            Port.CellsPush(original, Port.CellsAt(borders, q));
-            q += 1;
-        }
+        // D1750: no copy of the border arena: `olen` bounds what was there
+        // (`tp-orig-side`).
         Tablegrid.TgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
         Tableedges.TeGridIndex(boxes, model, members);
         TpPlacementIndex(model, placed, n, byBox, byGrid);
@@ -1182,7 +1195,7 @@ internal static class Tablepaint {
                                 toprow = TpOrigAt(model, orig, p0, toprb, Tabledata.TdRow());
                                 botrow = TpOrigAt(model, orig, p0, botrb, Tabledata.TdRow()) + 1;
                             }
-                            count += TpPageEdges(model, xs, ys, b, page, mode, original, segments, topcut, botcut, wnc, wnr, whole, toprow, botrow);
+                            count += TpPageEdges(model, xs, ys, b, page, mode, borders, olen, segments, topcut, botcut, wnc, wnr, whole, toprow, botrow);
                         }
                         placement += 1;
                     }

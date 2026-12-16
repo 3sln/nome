@@ -4,7 +4,9 @@
             [nome.port :refer [cells-push cells-at cells-set cells-len cells-drop cells-append]]
             [nome.flowpage :refer [fg-cell fg-frame fg-raw fg-rewidth fg-apply-insets fg-page-side
                                    fg-raw-packed fg-raw-dense fg-raw-cell fg-raw-count fg-raw-flags
-                                   fg-raw-len fg-packed fg-raw-swap-in fg-raw-swap-out]]
+                                   fg-raw-len fg-packed fg-raw-swap-in fg-raw-swap-out
+                                   fg-snap fg-snap-dense fg-snap-delta fg-snap-holds fg-delta fg-delta-holds
+                                   fg-frame-keep fg-frame-keep-self fg-frame-lend fg-frame-lend-snap]]
             [nome.footpayload :refer [fpd-frame-stride]]
             [nome.blocklayout :refer [bm-push bm-set-edge-pct bm-set-pct bm-set-border-box bm-set-bound-pct bm-set-block-bound-pct
                                       bm-used-inline bm-margin-inline-start bm-margin-inline-end bm-edge-pct bm-block-size bm-max-inline-size bm-min-block bm-border-box bm-resolve-blocks bm-at bm-edges-block-start bm-edges-inline-start bm-inline-size bl-content-inline
@@ -18,7 +20,7 @@
             [nome.round :refer [rd-para-flts rd-lw-inline rd-lw-width rd-lw-stride]]
             [nome.layoutplans :refer [mp-address mp-flags]]
             [nome.modelmeta :refer [mm-create-at]]
-            [kin.lang :refer [defn return let set while if do comment + - * < != == and quot]]))
+            [kin.lang :refer [defn return let set while if do comment + - * < > >= != == and or quot]]))
 
 (deftest test-page-geometry-cache-distinguishes-name-first-and-parity
   (let [^Cells cache (new-cells) ^Cells frames (new-cells) ^:mut ^I32 i 0]
@@ -261,3 +263,123 @@
     (cells-set live 3 5)
     (fg-raw-swap-in raw live log extra)
     (assert-eq (fpt-differ live raw) 0 "a dense raw model too")))
+
+;; D1750: the source's snapshot answers what the dense source answered. A
+;; model of twelve rows -- runs of equal rows, rows differing across every
+;; mask's edge (fields 0, 29, 30, 59, 60 and the last), negative cells -- and
+;; a tail; frames differing from it in a row, at the mask edges and in the
+;; tail. The reference is the dense source itself: `fg-delta` and
+;; `fg-delta-holds` over it, and the snapshot made dense again.
+(defn ^I32 fpt-snap-model [^:mut ^Cells m]
+  (let [^I32 s (bm-stride) ^:mut ^I32 r 0]
+    (cells-drop m 0)
+    (while (< r 12)
+      (let [^:mut ^I32 f 0]
+        (while (< f s)
+          (do (let [^:mut ^I32 v (+ (* f 3) 1)]
+                (if (and (>= r 3) (< r 6)) (set v (- 0 (* f 7))))
+                (if (== r 7) (if (or (== f 0) (or (== f 29) (or (== f 30) (or (== f 59) (or (== f 60) (== f (- s 1))))))) (set v (+ (* r 1000) f))))
+                (if (== r 9) (if (== (- f (* (quot f 2) 2)) 0) (set v 0)))
+                (cells-push m v))
+              (set f (+ f 1)))))
+      (set r (+ r 1)))
+    (cells-push m 41) (cells-push m -42) (cells-push m 43)
+    (return (cells-len m))))
+
+(deftest test-the-source-snapshot-answers-as-the-dense-source
+  (let [^Cells src (new-cells) ^Cells snap (new-cells) ^Cells dense (new-cells)
+        ^Cells frame (new-cells) ^Cells a (new-cells) ^Cells b (new-cells) ^Cells c (new-cells)
+        ^I32 s (bm-stride) ^:mut ^I32 k 0]
+    (fpt-snap-model src)
+    (fg-snap src snap)
+    (fg-snap-dense snap dense)
+    (assert-eq (fpt-differ dense src) 0 "made dense again the snapshot is the source, rows and tail")
+    (assert-that (< (cells-len snap) (quot (cells-len src) 2)) "equal rows are kept as their masks alone")
+    (comment "Four frames: one row's cells, the mask edges of row 8, a tail cell,")
+    (comment "and none.")
+    (while (< k 4)
+      (do (fpt-copy frame src)
+          (if (== k 0) (do (cells-set frame (+ (* 4 s) 2) 5) (cells-set frame (+ (* 4 s) 3) -5)))
+          (if (== k 1) (do (cells-set frame (* 8 s) 9) (cells-set frame (+ (* 8 s) 29) 9)
+                           (cells-set frame (+ (* 8 s) 30) 9) (cells-set frame (+ (* 8 s) (- s 1)) 9)))
+          (if (== k 2) (cells-set frame (+ (* 12 s) 1) 7))
+          (assert-eq (fg-snap-delta snap frame a 0 c) (fg-delta src frame b) "the delta's count is the dense source's")
+          (assert-eq (fpt-differ a b) 0 "and its pairs, the frame's cells")
+          (assert-eq (fg-snap-delta snap frame a 1 c) (fg-delta frame src b) "the lend's count")
+          (assert-eq (fpt-differ a b) 0 "and its pairs, the source's cells")
+          (fg-snap-delta snap frame a 2 c)
+          (assert-eq (fpt-differ c b) 0 "both in one pass: the source's cells beside")
+          (fg-delta src frame b)
+          (assert-eq (fpt-differ a b) 0 "the frame's")
+          (fg-delta src frame b)
+          (assert-eq (fg-snap-holds snap frame b) 1 "the frame is the source with its own delta")
+          (assert-eq (fg-delta-holds src frame b) 1 "as the dense source says")
+          (cells-set frame 1 1234)
+          (assert-eq (fg-snap-holds snap frame b) (fg-delta-holds src frame b) "a cell outside the log breaks it, as it does the dense source")
+          (assert-eq (fg-snap-holds snap frame b) 0 "and it is broken")
+          (cells-set frame 1 (cells-at src 1))
+          (if (> (cells-len b) 0)
+            (do (cells-set frame (cells-at b 0) (+ (cells-at b 1) 1))
+                (assert-eq (fg-snap-holds snap frame b) 0 "a logged cell other than the log's breaks it too")
+                (assert-eq (fg-delta-holds src frame b) 0 "as it does the dense source")))
+          (set k (+ k 1))))
+    (comment "More pairs than an eighth of the cells, and a length that differs.")
+    (fpt-copy frame src)
+    (set k 0)
+    (while (< k (cells-len frame)) (do (cells-set frame k (+ (cells-at frame k) 1)) (set k (+ k 3))))
+    (assert-eq (fg-snap-delta snap frame a 0 c) -1 "too many pairs answer -1")
+    (assert-eq (fg-delta src frame b) -1 "as the dense source's delta")
+    (cells-push frame 0)
+    (assert-eq (fg-snap-delta snap frame a 1 c) -1 "a longer frame answers -1")
+    (assert-eq (fg-snap-holds snap frame b) 0 "and holds nothing")))
+
+;; D1750: the first frame built over the source's own storage is the frame
+;; `fg-frame-keep` builds from a copy -- here a box whose `auto` border-box
+;; width an intrinsic pass assigned in the source (seventy units inside its
+;; paddings, D1515's case), which `fg-restore` reads of the source -- size and
+;; edges -- while it writes the same row, and a second box after it.
+(deftest test-the-frame-built-in-place-is-the-copy-built-frame
+  (let [^Cells raw (new-cells) ^Cells nominal (new-cells) ^Cells copied (new-cells)
+        ^Cells inplace (new-cells) ^Cells snap (new-cells) ^Cells boxes (new-cells)
+        ^Cells kids (new-cells) ^Cells facts (new-cells)
+        ^Cells k1 (new-cells) ^Cells v1 (new-cells) ^Cells k2 (new-cells) ^Cells v2 (new-cells)
+        ^Cells sl (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i (* 2 (box-stride))) (do (cells-push boxes 0) (set i (+ i 1))))
+    (cells-set boxes (bf-outer) (ot-block)) (cells-set boxes (bf-inner) (it-flow))
+    (cells-set boxes (+ (box-stride) (bf-outer)) (ot-block)) (cells-set boxes (+ (box-stride) (bf-inner)) (it-flow))
+    (af-push facts 1 1 0 0 0 0 0 1 0 0 1 0)
+    (af-push facts 1 1 0 0 0 0 0 1 0 0 1 0)
+    (bm-push raw 0 0 0 0 0 0 5 5 60 (sz-auto))
+    (bm-set-border-box raw 0)
+    (bm-push raw 0 0 0 0 3 0 4 0 0 (sz-auto))
+    (bm-set-edge-pct raw 1 4 640)
+    (fg-raw raw nominal)
+    (cells-set nominal (bm-inline-size) 70)
+    (comment "The source's start edge resolved to eight where the raw one is five:")
+    (comment "`fg-restore` reads the source's edges, which the in-place restore has")
+    (comment "overwritten with the raw ones by the time it sizes the box.")
+    (cells-set nominal (bm-edges-inline-start) 8)
+    (fg-frame-keep raw nominal boxes kids facts (new-cells) (new-cells) 0 0 200 (new-cells) 0 0 100 100 0
+                   copied k1 v1)
+    (fpt-copy inplace nominal)
+    (fg-snap nominal snap)
+    (fg-frame-keep-self raw snap boxes kids facts (new-cells) (new-cells) 0 0 200 (new-cells) 0 0 100 100 0
+                        inplace k2 v2 sl)
+    (assert-eq (bm-used-inline copied 0 100) 73
+               "the assigned width as a border box (70 inside the source's 8 and 5), less the frame's own 5 and 5")
+    (assert-eq (fpt-differ inplace copied) 0 "the frame built in place is the copy-built one cell for cell")
+    (assert-eq (fpt-differ k2 k1) 0 "with the same geometry kept")
+    (assert-eq (fpt-differ v2 v1) 0 "and its three cells a box")
+    (let [^Cells m1 (new-cells) ^Cells m2 (new-cells) ^Cells l1 (new-cells) ^Cells l2 (new-cells)]
+      (fpt-copy m1 nominal)
+      (assert-eq (cells-at sl 0) 1 "the keep took the lend's log")
+      (assert-eq (fg-frame-lend-snap m2 snap inplace boxes l2 sl) (fg-frame-lend m1 copied boxes l1)
+                 "the lend from the snapshot answers as the dense source's")
+      (assert-eq (fpt-differ l2 l1) 0 "with the same log of the source's cells")
+      (assert-eq (fpt-differ m2 m1) 0 "and the same source left behind")
+      (let [^Cells m3 (new-cells) ^Cells l3 (new-cells)
+            ^I32 own (fg-frame-lend-snap m3 snap inplace boxes l3 (new-cells))
+            ^I32 taken (fg-frame-lend-snap m2 snap inplace boxes l2 sl)]
+        (assert-eq own taken "a lend that takes its own delta answers the same")
+        (assert-eq (fpt-differ l3 l1) 0 "with the same log")))))

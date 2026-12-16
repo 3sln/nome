@@ -2038,3 +2038,200 @@ read whole by emission after the loop (19.0).
    atomic inline, an absolutely positioned or floating box after the column
    widths: the shrink passes there could keep records for the boxes they will
    break again only).
+
+## 20. BG2b-4b: why speculative emission inside the round would raise the peak today, and the three whole-document transients it would have sat on, given back (D1750, D1751)
+
+### 20.0 What the ask came to, said first
+
+The ask (19.3 (1)): emit each window's pages inside the round, for the
+windowed class (named-page flow, one layout, no footnote), as soon as the
+window is laid out, and give back the window's text-pass arenas and paint
+inputs behind it. Measured first, with the D1744 counting allocator given
+PHASE MARKS (data/d1750/peakphase.rs, rmarks.py: the most bytes live between
+two marks at `pj-run`'s entry, the rounds, the flow's first frame, the loop's
+end, every post-loop pass, emission's entry and each paint-input builder),
+the run's highest point was not where an in-round emission could lower it:
+
+| phase (Rust live heap, single table, 1,977 pages, main 86b60058a; data/d1750/rust-phases-single2000-base.txt) | most live, MB |
+| --- | ---: |
+| before `pj-run` | 1,576 |
+| the prelude (text passes) | 1,975 |
+| **the flow's first frame (`fg-frame-keep` .. `fg-frame-lend`)** | **2,209** |
+| the rest of the flow | 1,859 |
+| after the loop (placements, windows, margin boxes) | 2,031 |
+| emission, `tp-paint-inputs` (the table painter) | 2,112 |
+| emission, `pf-box-rows` and the group loop | 1,948 |
+| emission, the pages and the file | 1,876 |
+
+THE PEAK WAS SET BEFORE THE FIRST PAGE EXISTED: the flow's first frame was a
+whole copy of the source model (69 cells a box, 468 MB here) made while the
+source -- with its own growth slack, 578 MB of allocation -- was still held,
+until the lend gave the source back. No page can be emitted before the frame
+it is laid out on exists, so no amount of in-round emission lowers a peak
+set there. And the next two (emission's 2,112 and 1,948) were transients of
+whole-document paint-input builders -- the very work an in-round emission
+would put ON TOP of the round's live set (1,631-1,859 MB through the flow).
+Speculative emission built today would raise the run's peak (D1638's and
+D1717's finding, now with its owners named). So this round builds the
+prerequisite -- those three transients given back, byte-identical -- and
+names, from every post-loop reader of the text pass's arenas, what else stands
+between a window and its emission inside the round (20.2).
+
+### 20.1 D1750: three whole-document transients given back
+
+* **The frame built in place of the source** (`nome.flowpage`). Where the
+  flow lends the source (its first frame: `lendable`, no footnote, no window
+  plan), the source is kept as a SNAPSHOT (`fg-snap`): each `bm-stride` row
+  as the fields that differ from the row before it -- a mask of 30 fields a
+  cell, then their values -- the cells past the last row as they are, sized
+  by one pass and written exactly by a second. On the financial table it is
+  112 MB for a 468 MB model (24%). The source's storage is given back, the
+  source made dense again from the snapshot into the frame's own exact
+  arena (`fg-snap-dense`), and the frame built over it: `fg-restore-self`
+  (`fg-restore` without its copy -- it reads of the source only box b's own
+  row while writing box b's row, so the box's seven source cells, its sizes,
+  edges and border-box flags, are read before any of the row is written)
+  then `fg-layout-restored` (the rest of `fg-layout-model`, which reads no
+  source). Every question the copy answered is answered from the snapshot:
+  the keep's delta and hold test (`fg-snap-delta`, `fg-snap-holds`), the
+  lend's log of the source's cells -- taken in the keep's own delta pass
+  (`which` 2) where the frame held -- and the source dense again where the
+  lend is refused (`fg-frame-lend-snap`) or a frame must be laid out once
+  more. The BG oracle keeps a dense copy of the source taken BEFORE the
+  snapshot and compares the source made again with it, lent (at the flow's
+  end, D1734's `fl-lend-oracle`) or refused (at once).
+* **The table painter without a copy of the border arena**
+  (`nome.tablepaint`). `tp-paint-inputs` copied the whole border arena (20
+  cells a box) before its walk, for `tp-page-edges` to read a winning
+  box's side space and colour as they were. The walk writes only WIDTH cells
+  (field 0: a silenced box's four sides, a collapsed table's rule pointer)
+  and appends past the arena's end, so a space or colour cell below the
+  length the walk began with is the one it began with; `tp-orig-side` reads
+  `bs-cell` bounded by that length. 331 MB of transient at 1,977 pages.
+* **`pf-box-rows` without the arena of every unit's rows** (`nome.paintfill`).
+  Run here (no executor registered: the CLI drivers), each unit's
+  background, border and radii rows are appended to the three arenas as the
+  unit is made (`pf-rows-take`), the same concatenation `recs` gave; with an
+  executor the jobs' `recs` are read as before.
+
+Guards. Laws (`flowpagetest`): the snapshot made dense is the source, rows
+and tail; its delta (both directions and both at once), count and pairs, and
+its hold test equal `fg-delta`/`fg-delta-holds` over the dense source on four
+frames (a row's cells, every mask edge of a row -- fields 0, 29, 30, 59, 60
+and the last -- a tail cell, none), past an eighth of the cells, and at a
+length that differs; the frame built in place is the copy-built frame cell
+for cell, with the same kept geometry, for a box whose `auto` border-box
+width the source assigned and whose source start edge (8) differs from the
+raw one (5): 70 inside 8 and 5 is an 83 border box, 73 inside the frame's 5
+and 5; the lend from the snapshot answers `fg-frame-lend`'s answer, log and
+source left, with the keep's log and with its own. Mutants (data/d1750/
+mutants.txt): ten on the laws, all RED but one equivalent (the mask index
+`(f+1)/30` at a reload, which happens only where `f` is a multiple of 30);
+three on the driver over the 449-page single table and four table
+documents: the border colour read from the wrong box -> RED (bytes, two
+inputs), the box rows' border and radii appends swapped -> RED (panic, all
+five), the frame built over nothing -> RED (panic on the named-page
+document; the others take no lend). One survivor explained: the edge's
+SPACE read from the width cell gives the same bytes on those inputs (a
+nonzero space that is not `bg-none` paints as sRGB).
+
+### 20.2 Every post-loop reader of the text pass's arenas, and what an in-round emission needs of each
+
+The arenas: `lines` (2 cells a box), `heights`, `texts` (12 cells a box),
+`runs` (glyph runs, decorations, upright flags, math), `atomics`, `intr`.
+
+| reader | where | reads | a window at a time needs |
+| --- | --- | --- | --- |
+| `fg-windows` / `rd-line-windows` | post-loop | lines, heights | the page-incremental form exists (BG1b, `rd-line-windows-whole` the oracle): run per window |
+| `rd-place-atomics-wm`, `rd-inline-blocks` | post-loop | atomics, lines, intr, heights, windows | per window over the window's placements (their order is placement order) |
+| `rd-statics`, `rd-fixed`, `rd-absolute-paged` | post-loop | lines, intr, heights | not in the windowed class (`pj-text-final-ok` refuses an absolute or fixed box) |
+| `ir-image-place` | post-loop | windows | per window |
+| `mg-pass` (margin boxes) | post-loop | its own text pass; `uni` | needs the FINAL PAGE COUNT where a margin box names `counter(pages)` -- the financial report's "Page X of Y" -- so a page's content stream (margin boxes are drawn after the page's own commands, D1110) is final only after the last page is laid out |
+| `tp-plain-clusters` | post-loop | texts, runs -> `uni` | a fold in BOX order over every box (the ToUnicode clusters); per window it must keep box order, or be a set ordered at the end |
+| `ep-table-paint-inputs` (`ep-ellipsis-steps`, `db-index`) | emission | texts | whole-document paint arenas, dense by box (D1726): window-local numbering or slotted rows first |
+| `ep-tape-window` | emission, a 64-page window at a time already | texts, runs, windows, placed, frags | nothing more: it is already a window's |
+| `ef-raster-pages`, `ef-svg-pages` | emission (PNG, SVG output) | texts, runs | as `ep-tape-window` |
+| `ef-file-early` | emission, after the pages | none of them (fonts from the tapes' `keeps`, `uni`) | none |
+| `Engine.Project` / `Projection` (every host) | API | texts, runs held in the projection | `Emit` may emit a projection any number of times (SPEC 8), so only `Render` (project and emit in one call) can give them back during the round |
+| `pj-flow-replay` | BG oracle only | lines, intr, texts | the oracle's own copies |
+
+So, for the class this was meant to serve, an in-round emission can finish
+no page before the last one is laid out wherever a margin box counts pages;
+what it could do there is paint each window into a held, compact form and
+finish the streams at the end -- which holds tapes or operator bytes in
+place of the arenas they were made of, and is only a gain once paint inputs
+are a window's too (D1726's numbering). That is the design the next slice
+must start from; this one makes sure it would not sit on a whole-document
+spike.
+
+### 20.3 D1751: memory a page, CPU, and 50,000 pages
+
+Base = main 86b60058a, new = D1750 on it; the Rust driver with the counting
+allocator and phase marks (its live-heap peak is deterministic, run to run the
+same to the byte; footprint and CPU from `/usr/bin/time -l`), the Go driver for
+footprint and CPU, the D1715 Go phase harness (GOGC=10) at 1,977 pages; base
+and new interleaved, one run each, load 5-19 (data/d1750/mem.txt). Every PDF
+base and new the same bytes, Rust and Go.
+
+| input | pages | Rust live peak MB base -> new | new peak's phase | Rust footprint MB | Rust CPU s | Rust instr. |
+| --- | ---: | --- | --- | --- | --- | --- |
+| single table | 1,977 | 2,209 -> 2,031 (-8.0%) | after the loop (margin boxes) | 1,690 -> 1,420 | 25.43 -> 25.89 | 359.32 -> 367.12 G (+2.2%) |
+| DSD ledger (lazy) | 1,977 | 2,209 -> 2,032 (-8.0%) | after the loop | 1,604 -> 1,461 | 26.64 -> 27.21 | 364.06 -> 372.43 G |
+| split report | 1,892 | 3,329 -> 2,938 (-11.7%) | the prelude | 2,465 -> 2,140 | 37.99 -> 39.46 | 537.71 -> 550.13 G (+2.3%) |
+| single table | 4,639 | 4,765 -> 4,469 (-6.2%) | after the loop | 4,011 -> 3,632 | 62.12 -> 60.48 | 821.41 -> 839.51 G (+2.2%) |
+| DSD ledger (lazy) | 4,639 | 4,765 -> 4,470 (-6.2%) | after the loop | 4,194 -> 3,463 | 59.94 -> 59.55 | 833.92 -> 853.68 G |
+| split report | 4,727 | 7,853 -> 6,995 (-10.9%) | after the loop | 6,173 -> 5,618 | 97.32 -> 99.31 | 1,354.58 -> 1,385.01 G (+2.2%) |
+| single table | 10,724 | 9,501 -> 8,883 (-6.5%) | after the loop | 7,612 -> 7,345 | 127.21 -> 122.86 | 1,645.20 -> 1,682.21 G (+2.2%) |
+| DSD ledger (lazy) | 10,724 | 9,501 -> 8,885 (-6.5%) | after the loop | 7,270 -> 6,973 | 124.52 -> 128.07 | 1,669.48 -> 1,706.13 G |
+| single table (`--pages 20000`) | 30,312 | (D1744: 18,877) -> 17,574 (-6.9%) | after the loop | (15,129) -> 14,133 | (316.7) -> 274.33 | (3,566.19) -> 3,536.23 G |
+| book 24 | 170 | 89.5 = 89.5 | the loop's end | 82 -> 72 | 0.63 -> 0.62 | 8.55 -> 8.50 G |
+| book 96 | 675 | 368.4 = 368.4 | the loop's end | 276 -> 267 | 2.59 -> 2.83 (load) | 33.36 -> 33.37 G |
+| small documents (40) | 1 | -- | -- | -- | 0.67-0.80 -> 0.66-0.79 (3 rounds) | -- |
+
+Go: the single table at 1,977 pages 3,753 -> 3,548 MB footprint, 45.20 ->
+47.41 s, 682.71 -> 692.67 G instructions (+1.5%); its phase maxima (live, MB)
+pj-run's prelude 1,829 -> 1,794, the rounds 1,854 -> 1,806, emission 1,836 ->
+1,710, the run 1,854 -> 1,806 (-2.6%: Go's 20 ms sampler sees the frame
+copy's moment less than the counting allocator does, and its emission falls
+7%); books equal within GC noise (book 24 178 -> 185, book 96 620 -> 634),
+instructions equal. The split report at `--pages 10000` (about 9,500 pages)
+was not run: its base projects to ~15.5 GB live, at this round's ~16 GB run
+budget. The 30,312-page base is D1744's run of the same code (its new arm,
+main 32a100fa2; D1746/D1747 changed no byte of the financial documents at the
+sizes measured here), not rerun.
+
+**What sets the peak now.** On the financial documents the run's highest
+point moved from the flow's first frame to the passes after the loop -- the
+placements, line windows, inline blocks, images and the margin-box pass grow
+the live set by ~0.09 MB a page over the loop's end (1,843 -> 2,031 MB at
+1,977 pages) -- and the split report's to its prelude's text passes. And
+FOUR PEAKS ARE NOW OF A HEIGHT at 1,977 pages: after the loop 2,031, the
+table painter 1,984, the prelude 1,975, `pf-box-rows` and the group loop
+1,948 -- within 4% of each other; lowering any one alone moves the run's
+peak a few percent at most. The marginal: Rust live heap 0.444 MB a page
+between 10,724 and 30,312 pages (D1744: 0.482), footprint 0.347 (0.38-0.40).
+
+**The 50,000-page projection** (Rust, the single table, linear through the
+two largest points): live heap 17,574 + 0.444 x 19,688 = **~26.3 GB** (D1744
+~28.4), footprint 14,133 + 0.347 x 19,688 = **~21.0 GB** (D1744 ~22.5-23) --
+on a 32 GB machine with ~11 GB to spare. The lazy DSD ledger has the single
+table's live heap within 3 MB at every size measured, so the lazy form
+projects the same. TARGET ~0.1 MB a page: NOT MET (0.35-0.44).
+
+### 20.4 What is left, in order
+
+1. **The four peaks of a height together** (M): the passes after the loop
+   (line windows, inline blocks, images, margin boxes: their arenas pushed
+   whole), the table painter's remaining 204 MB (its slotted model and
+   `tg-build`), the prelude's text passes, and the paint rows' own doubling
+   (`pf-box-rows`' three arenas grown unit by unit; reserve them from the box
+   count, 19.3 (3)). Each is a few percent alone; together ~12-15%.
+2. **Speculative emission inside the round** (L), from 20.2: paint each
+   window into a compact held form (tapes or operator bytes) and finish the
+   streams once the page count is known; `tp-plain-clusters` as an
+   order-keeping fold; only through `Render`. It lowers the peak only with
+   (3).
+3. **Paint inputs and the layout model numbered by window** (L+, D1726,
+   19.3 (2)).
+4. **The general block flow** (reason 128) and the guess's fallbacks (19.3
+   (4)).

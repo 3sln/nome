@@ -611,6 +611,19 @@ final class Paintfill {
         Port.cellsAppend(rec, part, 0, Port.cellsLen(part));
         return 0;
     }
+    public static int pfRowsTake(Port.Cells recs, int at, Port.Cells colours, Port.Cells borders, Port.Cells radii) {
+        // One unit's `[n rows...]` three times, from `at` in `recs`, onto
+        // the background, border and radii arenas.
+        int nbg = Port.cellsAt(recs, at);
+        int bd = (at + 1) + nbg;
+        int nbd = Port.cellsAt(recs, bd);
+        int ra = (bd + 1) + nbd;
+        int nra = Port.cellsAt(recs, ra);
+        Port.cellsAppend(colours, recs, at + 1, nbg);
+        Port.cellsAppend(borders, recs, bd + 1, nbd);
+        Port.cellsAppend(radii, recs, ra + 1, nra);
+        return nra;
+    }
     public static int pfBoxRows(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, int root, int vw, int vh, Port.Cells colours, Port.Cells borders, Port.Cells radii) {
         // `pf-backgrounds`, `pf-borders` and `pf-radii` at once, cell for
         // cell, with every `pf-row-boxes` boxes AN INDEPENDENT JOB through
@@ -629,28 +642,23 @@ final class Paintfill {
         Port.cellsDrop(colours, 0);
         Port.cellsDrop(borders, 0);
         Port.cellsDrop(radii, 0);
+        // D1750: run here, each unit's rows go straight to the three
+        // arenas, the same concatenation as through `recs` -- which held
+        // every unit's rows beside the arenas made of them (the emission's
+        // second-largest transient, two of the three arenas' worth).
         if (Port.rowsEach(boxes, nodes, t, rows, sizes, lens, dims, units, recs, rspans) == 0) {
             int u = 0;
             while (u < units) {
                 pfRowsJob(boxes, nodes, t, rows, sizes, lens, dims, u, rec);
-                Port.cellsPush(rspans, Port.cellsLen(recs));
-                Port.cellsPush(rspans, Port.cellsLen(rec));
-                Port.cellsAppend(recs, rec, 0, Port.cellsLen(rec));
+                pfRowsTake(rec, 0, colours, borders, radii);
                 u += 1;
             }
-        }
-        int j = 0;
-        while (j < units) {
-            int at = Port.cellsAt(rspans, 2 * j);
-            int nbg = Port.cellsAt(recs, at);
-            int bd = (at + 1) + nbg;
-            int nbd = Port.cellsAt(recs, bd);
-            int ra = (bd + 1) + nbd;
-            int nra = Port.cellsAt(recs, ra);
-            Port.cellsAppend(colours, recs, at + 1, nbg);
-            Port.cellsAppend(borders, recs, bd + 1, nbd);
-            Port.cellsAppend(radii, recs, ra + 1, nra);
-            j += 1;
+        } else {
+            int j = 0;
+            while (j < units) {
+                pfRowsTake(recs, Port.cellsAt(rspans, 2 * j), colours, borders, radii);
+                j += 1;
+            }
         }
         pfCanvasPropagate(boxes, nodes, t, rows, colours);
         return n;

@@ -1165,6 +1165,9 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var moracle *port.Cells = port.NewCells()
 	var lent int32 = 0
 	var lendable int32 = 1
+	var snap *port.Cells = port.NewCells()
+	var slog *port.Cells = port.NewCells()
+	var snapped int32 = 0
 	var factsMoved int32 = 0
 	var built int32 = 0
 	var consumed *port.Cells = port.NewCells()
@@ -1290,7 +1293,27 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				port.CellsSet(geokeys, (into*4)+3, capped)
 				capped = kept
 				if slot < 0 {
-					if factsMoved == 1 {
+					// D1750: the first frame, which the flow lends the source to, is
+					// built over the source made dense again from its snapshot
+					// (`fg-snap`) once the source's own storage is given back -- an
+					// exact arena, without the slack the source grew -- so two models
+					// are never held at once.
+					if (lendable == 1) && (flowpage.FgPacked(model) == 0) {
+						// The BG oracle's dense source, taken before the snapshot,
+						// so the source made again is checked against the source.
+						if running.RnBgOracle() == 1 {
+							flCopy(model, moracle)
+						}
+						flowpage.FgSnap(model, snap)
+						port.CellsRelease(model)
+						flowpage.FgSnapDense(snap, mainModel)
+						snapped = 1
+						if factsMoved == 1 {
+							flowpage.FgFrameKeepSelf(raw, snap, boxes, kids, mainFacts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals, slog)
+						} else {
+							flowpage.FgFrameKeepSelf(raw, snap, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals, slog)
+						}
+					} else if factsMoved == 1 {
 						flowpage.FgFrameKeep(raw, model, boxes, kids, mainFacts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals)
 					} else {
 						flowpage.FgFrameKeep(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals)
@@ -1299,10 +1322,21 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 					built = 1
 					if lendable == 1 {
 						lendable = 0
-						if running.RnBgOracle() == 1 {
-							flCopy(model, moracle)
+						if snapped == 1 {
+							lent = flowpage.FgFrameLendSnap(model, snap, mainModel, boxes, mlog, slog)
+							// Refused, the source is dense again: the oracle checks it.
+							if lent == 0 {
+								flLendOracle(model, moracle)
+							}
+							port.CellsRelease(snap)
+							port.CellsRelease(slog)
+							snapped = 0
+						} else {
+							if running.RnBgOracle() == 1 {
+								flCopy(model, moracle)
+							}
+							lent = flowpage.FgFrameLend(model, mainModel, boxes, mlog)
 						}
-						lent = flowpage.FgFrameLend(model, mainModel, boxes, mlog)
 					}
 				}
 				modelWidth = pw

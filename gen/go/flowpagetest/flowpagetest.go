@@ -388,3 +388,163 @@ func TestTheRawModelSwappedIntoTheLiveOneIsItsDenseCopy(t *testing.T) {
 	flowpage.FgRawSwapIn(raw, live, log, extra)
 	port.AssertEq(t, fptDiffer(live, raw), 0, "a dense raw model too")
 }
+
+func fptSnapModel(m *port.Cells) int32 {
+	var s int32 = blocklayout.BmStride()
+	var r int32 = 0
+	port.CellsDrop(m, 0)
+	for r < 12 {
+		var f int32 = 0
+		for f < s {
+			var v int32 = (f * 3) + 1
+			if (r >= 3) && (r < 6) {
+				v = 0 - (f * 7)
+			}
+			if r == 7 {
+				if (f == 0) || ((f == 29) || ((f == 30) || ((f == 59) || ((f == 60) || (f == (s - 1)))))) {
+					v = (r * 1000) + f
+				}
+			}
+			if r == 9 {
+				if (f - ((f / 2) * 2)) == 0 {
+					v = 0
+				}
+			}
+			port.CellsPush(m, v)
+			f += 1
+		}
+		r += 1
+	}
+	port.CellsPush(m, 41)
+	port.CellsPush(m, -42)
+	port.CellsPush(m, 43)
+	return port.CellsLen(m)
+}
+
+func TestTheSourceSnapshotAnswersAsTheDenseSource(t *testing.T) {
+	var src *port.Cells = port.NewCells()
+	var snap *port.Cells = port.NewCells()
+	var dense *port.Cells = port.NewCells()
+	var frame *port.Cells = port.NewCells()
+	var a *port.Cells = port.NewCells()
+	var b *port.Cells = port.NewCells()
+	var c *port.Cells = port.NewCells()
+	var s int32 = blocklayout.BmStride()
+	var k int32 = 0
+	fptSnapModel(src)
+	flowpage.FgSnap(src, snap)
+	flowpage.FgSnapDense(snap, dense)
+	port.AssertEq(t, fptDiffer(dense, src), 0, "made dense again the snapshot is the source, rows and tail")
+	port.AssertThat(t, port.CellsLen(snap) < (port.CellsLen(src)/2), "equal rows are kept as their masks alone")
+	// Four frames: one row's cells, the mask edges of row 8, a tail cell,
+	// and none.
+	for k < 4 {
+		fptCopy(frame, src)
+		if k == 0 {
+			port.CellsSet(frame, (4*s)+2, 5)
+			port.CellsSet(frame, (4*s)+3, -5)
+		}
+		if k == 1 {
+			port.CellsSet(frame, 8*s, 9)
+			port.CellsSet(frame, (8*s)+29, 9)
+			port.CellsSet(frame, (8*s)+30, 9)
+			port.CellsSet(frame, (8*s)+(s-1), 9)
+		}
+		if k == 2 {
+			port.CellsSet(frame, (12*s)+1, 7)
+		}
+		port.AssertEq(t, flowpage.FgSnapDelta(snap, frame, a, 0, c), flowpage.FgDelta(src, frame, b), "the delta's count is the dense source's")
+		port.AssertEq(t, fptDiffer(a, b), 0, "and its pairs, the frame's cells")
+		port.AssertEq(t, flowpage.FgSnapDelta(snap, frame, a, 1, c), flowpage.FgDelta(frame, src, b), "the lend's count")
+		port.AssertEq(t, fptDiffer(a, b), 0, "and its pairs, the source's cells")
+		flowpage.FgSnapDelta(snap, frame, a, 2, c)
+		port.AssertEq(t, fptDiffer(c, b), 0, "both in one pass: the source's cells beside")
+		flowpage.FgDelta(src, frame, b)
+		port.AssertEq(t, fptDiffer(a, b), 0, "the frame's")
+		flowpage.FgDelta(src, frame, b)
+		port.AssertEq(t, flowpage.FgSnapHolds(snap, frame, b), 1, "the frame is the source with its own delta")
+		port.AssertEq(t, flowpage.FgDeltaHolds(src, frame, b), 1, "as the dense source says")
+		port.CellsSet(frame, 1, 1234)
+		port.AssertEq(t, flowpage.FgSnapHolds(snap, frame, b), flowpage.FgDeltaHolds(src, frame, b), "a cell outside the log breaks it, as it does the dense source")
+		port.AssertEq(t, flowpage.FgSnapHolds(snap, frame, b), 0, "and it is broken")
+		port.CellsSet(frame, 1, port.CellsAt(src, 1))
+		if port.CellsLen(b) > 0 {
+			port.CellsSet(frame, port.CellsAt(b, 0), port.CellsAt(b, 1)+1)
+			port.AssertEq(t, flowpage.FgSnapHolds(snap, frame, b), 0, "a logged cell other than the log's breaks it too")
+			port.AssertEq(t, flowpage.FgDeltaHolds(src, frame, b), 0, "as it does the dense source")
+		}
+		k += 1
+	}
+	// More pairs than an eighth of the cells, and a length that differs.
+	fptCopy(frame, src)
+	k = 0
+	for k < port.CellsLen(frame) {
+		port.CellsSet(frame, k, port.CellsAt(frame, k)+1)
+		k += 3
+	}
+	port.AssertEq(t, flowpage.FgSnapDelta(snap, frame, a, 0, c), -1, "too many pairs answer -1")
+	port.AssertEq(t, flowpage.FgDelta(src, frame, b), -1, "as the dense source's delta")
+	port.CellsPush(frame, 0)
+	port.AssertEq(t, flowpage.FgSnapDelta(snap, frame, a, 1, c), -1, "a longer frame answers -1")
+	port.AssertEq(t, flowpage.FgSnapHolds(snap, frame, b), 0, "and holds nothing")
+}
+
+func TestTheFrameBuiltInPlaceIsTheCopyBuiltFrame(t *testing.T) {
+	var raw *port.Cells = port.NewCells()
+	var nominal *port.Cells = port.NewCells()
+	var copied *port.Cells = port.NewCells()
+	var inplace *port.Cells = port.NewCells()
+	var snap *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var k1 *port.Cells = port.NewCells()
+	var v1 *port.Cells = port.NewCells()
+	var k2 *port.Cells = port.NewCells()
+	var v2 *port.Cells = port.NewCells()
+	var sl *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < (2 * boxtree.BoxStride()) {
+		port.CellsPush(boxes, 0)
+		i += 1
+	}
+	port.CellsSet(boxes, boxtree.BfOuter(), display.OtBlock())
+	port.CellsSet(boxes, boxtree.BfInner(), display.ItFlow())
+	port.CellsSet(boxes, boxtree.BoxStride()+boxtree.BfOuter(), display.OtBlock())
+	port.CellsSet(boxes, boxtree.BoxStride()+boxtree.BfInner(), display.ItFlow())
+	adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0)
+	adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0)
+	blocklayout.BmPush(raw, 0, 0, 0, 0, 0, 0, 5, 5, 60, sizing.SzAuto())
+	blocklayout.BmSetBorderBox(raw, 0)
+	blocklayout.BmPush(raw, 0, 0, 0, 0, 3, 0, 4, 0, 0, sizing.SzAuto())
+	blocklayout.BmSetEdgePct(raw, 1, 4, 640)
+	flowpage.FgRaw(raw, nominal)
+	port.CellsSet(nominal, blocklayout.BmInlineSize(), 70)
+	// The source's start edge resolved to eight where the raw one is five:
+	// `fg-restore` reads the source's edges, which the in-place restore has
+	// overwritten with the raw ones by the time it sizes the box.
+	port.CellsSet(nominal, blocklayout.BmEdgesInlineStart(), 8)
+	flowpage.FgFrameKeep(raw, nominal, boxes, kids, facts, port.NewCells(), port.NewCells(), 0, 0, 200, port.NewCells(), 0, 0, 100, 100, 0, copied, k1, v1)
+	fptCopy(inplace, nominal)
+	flowpage.FgSnap(nominal, snap)
+	flowpage.FgFrameKeepSelf(raw, snap, boxes, kids, facts, port.NewCells(), port.NewCells(), 0, 0, 200, port.NewCells(), 0, 0, 100, 100, 0, inplace, k2, v2, sl)
+	port.AssertEq(t, blocklayout.BmUsedInline(copied, 0, 100), 73, "the assigned width as a border box (70 inside the source's 8 and 5), less the frame's own 5 and 5")
+	port.AssertEq(t, fptDiffer(inplace, copied), 0, "the frame built in place is the copy-built one cell for cell")
+	port.AssertEq(t, fptDiffer(k2, k1), 0, "with the same geometry kept")
+	port.AssertEq(t, fptDiffer(v2, v1), 0, "and its three cells a box")
+	var m1 *port.Cells = port.NewCells()
+	var m2 *port.Cells = port.NewCells()
+	var l1 *port.Cells = port.NewCells()
+	var l2 *port.Cells = port.NewCells()
+	fptCopy(m1, nominal)
+	port.AssertEq(t, port.CellsAt(sl, 0), 1, "the keep took the lend's log")
+	port.AssertEq(t, flowpage.FgFrameLendSnap(m2, snap, inplace, boxes, l2, sl), flowpage.FgFrameLend(m1, copied, boxes, l1), "the lend from the snapshot answers as the dense source's")
+	port.AssertEq(t, fptDiffer(l2, l1), 0, "with the same log of the source's cells")
+	port.AssertEq(t, fptDiffer(m2, m1), 0, "and the same source left behind")
+	var m3 *port.Cells = port.NewCells()
+	var l3 *port.Cells = port.NewCells()
+	var own int32 = flowpage.FgFrameLendSnap(m3, snap, inplace, boxes, l3, port.NewCells())
+	var taken int32 = flowpage.FgFrameLendSnap(m2, snap, inplace, boxes, l2, sl)
+	port.AssertEq(t, own, taken, "a lend that takes its own delta answers the same")
+	port.AssertEq(t, fptDiffer(l3, l1), 0, "with the same log")
+}

@@ -670,6 +670,20 @@ func PfRowsJob(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells,
 	return 0
 }
 
+func pfRowsTake(recs *port.Cells, at int32, colours *port.Cells, borders *port.Cells, radii *port.Cells) int32 {
+	// One unit's `[n rows...]` three times, from `at` in `recs`, onto
+	// the background, border and radii arenas.
+	var nbg int32 = port.CellsAt(recs, at)
+	var bd int32 = (at + 1) + nbg
+	var nbd int32 = port.CellsAt(recs, bd)
+	var ra int32 = (bd + 1) + nbd
+	var nra int32 = port.CellsAt(recs, ra)
+	port.CellsAppend(colours, recs, at+1, nbg)
+	port.CellsAppend(borders, recs, bd+1, nbd)
+	port.CellsAppend(radii, recs, ra+1, nra)
+	return nra
+}
+
 func PfBoxRows(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, vw int32, vh int32, colours *port.Cells, borders *port.Cells, radii *port.Cells) int32 {
 	// `pf-backgrounds`, `pf-borders` and `pf-radii` at once, cell for
 	// cell, with every `pf-row-boxes` boxes AN INDEPENDENT JOB through
@@ -688,28 +702,23 @@ func PfBoxRows(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells,
 	port.CellsDrop(colours, 0)
 	port.CellsDrop(borders, 0)
 	port.CellsDrop(radii, 0)
+	// D1750: run here, each unit's rows go straight to the three
+	// arenas, the same concatenation as through `recs` -- which held
+	// every unit's rows beside the arenas made of them (the emission's
+	// second-largest transient, two of the three arenas' worth).
 	if port.RowsEach(boxes, nodes, t, rows, sizes, lens, dims, units, recs, rspans) == 0 {
 		var u int32 = 0
 		for u < units {
 			PfRowsJob(boxes, nodes, t, rows, sizes, lens, dims, u, rec)
-			port.CellsPush(rspans, port.CellsLen(recs))
-			port.CellsPush(rspans, port.CellsLen(rec))
-			port.CellsAppend(recs, rec, 0, port.CellsLen(rec))
+			pfRowsTake(rec, 0, colours, borders, radii)
 			u += 1
 		}
-	}
-	var j int32 = 0
-	for j < units {
-		var at int32 = port.CellsAt(rspans, 2*j)
-		var nbg int32 = port.CellsAt(recs, at)
-		var bd int32 = (at + 1) + nbg
-		var nbd int32 = port.CellsAt(recs, bd)
-		var ra int32 = (bd + 1) + nbd
-		var nra int32 = port.CellsAt(recs, ra)
-		port.CellsAppend(colours, recs, at+1, nbg)
-		port.CellsAppend(borders, recs, bd+1, nbd)
-		port.CellsAppend(radii, recs, ra+1, nra)
-		j += 1
+	} else {
+		var j int32 = 0
+		for j < units {
+			pfRowsTake(recs, port.CellsAt(rspans, 2*j), colours, borders, radii)
+			j += 1
+		}
 	}
 	PfCanvasPropagate(boxes, nodes, t, rows, colours)
 	return n

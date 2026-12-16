@@ -1092,6 +1092,26 @@
 ;; Restore consumed style inputs before resolving each physical frame. Model
 ;; metadata and intrinsic/grid/table results remain the text pass's; temporary
 ;; facts prevent this candidate from mutating the source facts.
+(defn ^I32 fg-in-model [^I32 b ^I32 n]
+  (comment "1 when box b is one of the model's n boxes (`fg-at`'s bound).")
+  (if (and (>= b 0) (< b n)) (return 1))
+  (return 0))
+
+(defn ^I32 fg-self-at [^Cells model ^I32 own ^I32 row ^I32 field]
+  (comment "`fg-at` of a dense model's row at `row`, nought for a box past it.")
+  (if (== own 0) (return 0))
+  (return (cells-at model (+ row field))))
+
+(defn ^I32 fg-style-size-of [^Cells raw ^I32 rb ^I32 rn ^I32 size ^I32 before ^I32 after ^I32 b
+                              ^I32 field ^I32 pct ^:mut ^Cells out]
+  (comment "`fg-style-size` with the source's three cells read already.")
+  (let [^:mut ^I32 v (fg-at-row raw rb rn b field)]
+    (if (and (== v (sz-auto)) (== (fg-at-row raw rb rn b pct) (sz-auto)))
+      (if (!= size (sz-auto))
+        (set v (+ (+ size before) after))))
+    (cells-set out (+ (* b (bm-stride)) field) v))
+  (return 0))
+
 (defn ^I32 fg-restore [^Cells raw ^Cells source ^Cells boxes ^:mut ^Cells out]
   (fg-copy source out)
   (let [^:mut ^I32 b 0 ^I32 rn (fg-raw-count raw) ^I32 sn (bm-count source)]
@@ -1134,16 +1154,71 @@
           (set b (+ b 1)))))
   (return 0))
 
-(defn ^:pub ^I32 fg-rewidth [^Cells raw ^Cells source ^Cells boxes ^Cells kids ^Cells facts
-                              ^Cells insets ^I32 side
-                              ^I32 root ^I32 width ^I32 height ^I32 dir ^:mut ^Cells out]
+;; D1750: `fg-restore` with the source in `out` itself (the frame built in
+;; place of the source, `fg-frame-keep-self`). `fg-restore` reads of the
+;; source only box b's own row while it writes box b's row, so each box's
+;; seven source cells are read before any of its row is written; every other
+;; cell is the source's already, which is what `fg-restore`'s copy made it.
+(defn ^I32 fg-restore-self [^Cells raw ^Cells boxes ^:mut ^Cells out]
+  (let [^:mut ^I32 b 0 ^I32 rn (fg-raw-count raw) ^I32 sn (bm-count out) ^I32 s (bm-stride)]
+    (while (< b (bx-count boxes))
+      (do (let [^:mut ^I32 k 0 ^I32 row (* b s)
+                ^I32 rb (fg-raw-base raw b)
+                ^I32 flags (fg-at-row raw rb rn b (bm-border-box))
+                ^I32 own (fg-in-model b sn)
+                ^I32 src-isize (fg-self-at out own row (bm-inline-size))
+                ^I32 src-istart (fg-self-at out own row (bm-edges-inline-start))
+                ^I32 src-iend (fg-self-at out own row (bm-edges-inline-end))
+                ^I32 src-bsize (fg-self-at out own row (bm-block-size))
+                ^I32 src-bstart (fg-self-at out own row (bm-edges-block-start))
+                ^I32 src-bend (fg-self-at out own row (bm-edges-block-end))
+                ^I32 src-bbox (fg-self-at out own row (bm-border-box))]
+            (while (< k 8)
+              (do (cells-set out (+ row k) (fg-rcell raw rb b k))
+                  (cells-set out (+ (+ row (bm-edge-pct)) k)
+                                  (fg-rcell raw rb b (+ (bm-edge-pct) k)))
+                  (set k (+ k 1))))
+            (if (== (bit-and flags 1) 1)
+              (do (fg-style-size-of raw rb rn src-isize src-istart src-iend b (bm-inline-size) (bm-inline-pct) out)
+                  (fg-style-cell raw rb rn b (bm-inline-pct) out)
+                  (fg-style-cell raw rb rn b (bm-inline-pct-add) out)))
+            (if (== (bit-and flags 2) 2)
+              (fg-style-size-of raw rb rn src-bsize src-bstart src-bend b (bm-block-size) (bm-block-pct) out))
+            (if (or (== (bit-and flags 2) 2) (!= (fg-at-row raw rb rn b (bm-block-pct)) (sz-auto)))
+              (do (fg-style-cell raw rb rn b (bm-block-pct) out)
+                  (fg-style-cell raw rb rn b (bm-block-pct-add) out)))
+            (set k 0)
+            (while (< k 2)
+              (do (if (or (== (bit-and flags 1) 1)
+                          (!= (fg-at-row raw rb rn b (+ (bm-bound-pct) k)) (sz-auto)))
+                    (do (fg-style-cell raw rb rn b (+ (bm-min-inline-size) k) out)
+                        (fg-style-cell raw rb rn b (+ (bm-bound-pct) k) out)))
+                  (if (or (== (bit-and flags 2) 2)
+                          (!= (fg-at-row raw rb rn b (+ (bm-block-bound-pct) k)) (sz-auto)))
+                    (do (fg-style-cell raw rb rn b (+ (bm-min-block) k) out)
+                        (fg-style-cell raw rb rn b (+ (bm-block-bound-pct) k) out)))
+                  (set k (+ k 1))))
+            (cells-set out (+ row (bm-border-box))
+                       (+ (- flags (bit-and flags 512)) (bit-and src-bbox 512))))
+          (set b (+ b 1)))))
+  (return 0))
+
+(defn ^I32 fg-rewidth-restored [^Cells boxes ^Cells kids ^Cells facts
+                                  ^Cells insets ^I32 side
+                                  ^I32 root ^I32 width ^I32 height ^I32 dir ^:mut ^Cells out]
+  (comment "`fg-rewidth` after its `fg-restore` (D1750: the in-place frame's too).")
   (let [^Cells widths (new-cells) ^Cells local-facts (new-cells)]
-    (fg-restore raw source boxes out)
     (fg-apply-insets insets side facts out)
     (fg-copy facts local-facts)
     (fg-content out boxes kids root width dir widths)
     (bm-resolve-blocks out local-facts boxes kids root height))
   (return 0))
+
+(defn ^:pub ^I32 fg-rewidth [^Cells raw ^Cells source ^Cells boxes ^Cells kids ^Cells facts
+                              ^Cells insets ^I32 side
+                              ^I32 root ^I32 width ^I32 height ^I32 dir ^:mut ^Cells out]
+  (fg-restore raw source boxes out)
+  (return (fg-rewidth-restored boxes kids facts insets side root width height dir out)))
 
 ;; `tl-restore-widths` over the raw model, packed or not: the grid's used
 ;; width cleared, its wrapper's style width given back.
@@ -1190,14 +1265,15 @@
           (set b (+ b 1)))))
   (return 0))
 
-(defn ^:pub ^I32 fg-layout-model [^Cells raw ^Cells source ^Cells boxes ^Cells kids ^Cells facts
-                                   ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^I32 nominal
-                                   ^Cells insets ^I32 side
-                                   ^I32 root ^I32 width ^I32 height ^I32 dir ^:mut ^Cells out]
+(defn ^I32 fg-layout-restored [^Cells raw ^Cells boxes ^Cells kids ^Cells facts
+                                 ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^I32 nominal
+                                 ^Cells insets ^I32 side
+                                 ^I32 root ^I32 width ^I32 height ^I32 dir ^:mut ^Cells out]
+  (comment "`fg-layout-model` after its `fg-restore`: nothing below reads the")
+  (comment "source, only `out` (D1750: so the frame can be built in place).")
   (if (or (and (== tracks 0) (== tables 0)) (and (== width nominal) (== (cells-len insets) 0)))
-    (return (fg-rewidth raw source boxes kids facts insets side root width height dir out)))
+    (return (fg-rewidth-restored boxes kids facts insets side root width height dir out)))
   (let [^Cells local-facts (new-cells)]
-    (fg-restore raw source boxes out)
     (fg-apply-insets insets side facts out)
     (if (> tables 0) (fg-restore-widths boxes raw out))
     (fg-copy facts local-facts)
@@ -1216,6 +1292,14 @@
     (if (> tables 0) (tl-widths boxes kids local-facts intr root width dir out))
     (bm-resolve-blocks out local-facts boxes kids root height))
   (return 0))
+
+(defn ^:pub ^I32 fg-layout-model [^Cells raw ^Cells source ^Cells boxes ^Cells kids ^Cells facts
+                                   ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^I32 nominal
+                                   ^Cells insets ^I32 side
+                                   ^I32 root ^I32 width ^I32 height ^I32 dir ^:mut ^Cells out]
+  (fg-restore raw source boxes out)
+  (return (fg-layout-restored raw boxes kids facts intr gridcols tracks tables nominal insets side
+                              root width height dir out)))
 
 ;; D1654 (B21 ST22): ONE LAYOUT PER PAGE GEOMETRY, NOT PER PAGE THAT CHANGES IT.
 ;; Each page whose width, height or inset side differs from the page before
@@ -1369,6 +1453,246 @@
   (comment "with the log's cells, `frame` kept.")
   (fg-copy frame model)
   (return (fg-frame-apply model log)))
+
+;; D1750 (BG2b-4b, the step before speculative emission): THE FRAME BUILT IN
+;; PLACE OF THE SOURCE. The run's highest point was the flow's first frame
+;; build (`fg-frame-keep` above): the frame a whole copy of the source made
+;; while the source was still held, the two given back to one model only by
+;; `fg-frame-lend` -- two models live at once, a layout model's worth (69
+;; cells a box, ~0.24 MB a page of the financial table) above everything the
+;; prelude left, BEFORE the first page exists. Nothing a window emits inside
+;; the round could lower a peak set there. So where the flow will lend the
+;; source (its first frame, `lendable`), the source is kept as a SNAPSHOT --
+;; each row as the fields that differ from the row before it, a mask of
+;; `fg-snap-bits` fields a cell then their values, the cells past the last row
+;; as they are (`fg-snap`) -- its storage becomes the frame's, the frame is
+;; built over it (`fg-restore-self`, `fg-layout-restored`), and every
+;; question the copy answered is answered from the snapshot: the delta and the
+;; hold test of `fg-frame-keep` (`fg-snap-delta`, `fg-snap-holds`), the lend's
+;; log of the source's cells (`fg-frame-lend-snap`), and the source dense
+;; again where the lend is refused or a frame must be laid out once more
+;; (`fg-snap-dense`). Every answer is the copy's cell for cell.
+
+(defn ^:pub ^I32 fg-snap-magic [] (return -1750001))
+(defn ^I32 fg-snap-head [] (return 4))
+(defn ^:pub ^I32 fg-snap-bits [] (return 30))
+(defn ^I32 fg-snap-full [] (comment "2 to the `fg-snap-bits`: a mask cell is full.") (return 1073741824))
+
+(defn ^I32 fg-snap-masks [^I32 s]
+  (return (quot (+ s (- (fg-snap-bits) 1)) (fg-snap-bits))))
+
+(defn ^I32 fg-snap-walk [^Cells model ^:mut ^Cells out ^I32 write]
+  (comment "The snapshot's length, and with `write` 1 its cells set in `out`")
+  (comment "(already that long): [magic, cells, stride, the tail's start] then")
+  (comment "a row's masks and the fields that differ from the row before (a")
+  (comment "row of noughts before the first), then the tail as it is.")
+  (let [^I32 s (bm-stride) ^I32 n (cells-len model) ^I32 rows (quot n s)
+        ^:mut ^I32 pos (fg-snap-head) ^:mut ^I32 r 0 ^:mut ^I32 i 0]
+    (while (< r rows)
+      (let [^I32 row (* r s) ^I32 mpos pos ^:mut ^I32 f 0 ^:mut ^I32 bits 0 ^:mut ^I32 pow 1
+            ^:mut ^I32 mi 0]
+        (set pos (+ pos (fg-snap-masks s)))
+        (while (< f s)
+          (let [^I32 v (cells-at model (+ row f)) ^:mut ^I32 before 0]
+            (if (> r 0) (set before (cells-at model (- (+ row f) s))))
+            (if (!= v before)
+              (do (set bits (+ bits pow))
+                  (if (== write 1) (cells-set out pos v))
+                  (set pos (+ pos 1))))
+            (set pow (* pow 2))
+            (set f (+ f 1))
+            (if (or (== pow (fg-snap-full)) (== f s))
+              (do (if (== write 1) (cells-set out (+ mpos mi) bits))
+                  (set mi (+ mi 1)) (set bits 0) (set pow 1)))))
+        (set r (+ r 1))))
+    (if (== write 1)
+      (do (cells-set out 0 (fg-snap-magic)) (cells-set out 1 n) (cells-set out 2 s) (cells-set out 3 pos)))
+    (set i (* rows s))
+    (while (< i n)
+      (do (if (== write 1) (cells-set out pos (cells-at model i)))
+          (set pos (+ pos 1))
+          (set i (+ i 1))))
+    (return pos)))
+
+(defn ^:pub ^I32 fg-snap [^Cells model ^:mut ^Cells out]
+  (comment "`model` as a snapshot in `out`, exactly as long as it needs (one")
+  (comment "pass to size it, one to write it). Answers its cells.")
+  (cells-release out)
+  (let [^I32 size (fg-snap-walk model out 0)]
+    (cells-fill out size 0)
+    (fg-snap-walk model out 1)
+    (return size)))
+
+(defn ^:pub ^I32 fg-snap-dense [^Cells snap ^:mut ^Cells out]
+  (comment "The model a snapshot was made of, cell for cell, in `out`.")
+  (cells-release out)
+  (let [^I32 n (cells-at snap 1) ^I32 s (cells-at snap 2) ^I32 rows (quot n s)
+        ^I32 m (fg-snap-masks s) ^:mut ^I32 pos (fg-snap-head) ^:mut ^I32 r 0
+        ^:mut ^I32 i (* rows s)]
+    (cells-fill out n 0)
+    (while (< r rows)
+      (let [^I32 row (* r s) ^I32 mpos pos ^:mut ^I32 f 0 ^:mut ^I32 bits 0 ^:mut ^I32 pow 1
+            ^:mut ^I32 mi 0]
+        (set pos (+ pos m))
+        (while (< f s)
+          (do (if (== pow 1)
+                (do (set bits (cells-at snap (+ mpos mi))) (set mi (+ mi 1))))
+              (if (!= (bit-and bits pow) 0)
+                (do (cells-set out (+ row f) (cells-at snap pos)) (set pos (+ pos 1)))
+                (if (> r 0)
+                  (let [^I32 above (cells-at out (- (+ row f) s))] (cells-set out (+ row f) above))))
+              (set pow (* pow 2))
+              (if (== pow (fg-snap-full)) (set pow 1))
+              (set f (+ f 1))))
+        (set r (+ r 1))))
+    (while (< i n)
+      (do (cells-set out i (cells-at snap pos))
+          (set pos (+ pos 1))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 fg-snap-delta [^Cells snap ^Cells frame ^:mut ^Cells log ^I32 which ^:mut ^Cells twin]
+  (comment "`fg-delta` of the snapshot's model and `frame`: (address, cell)")
+  (comment "pairs into `log` (cleared first) where they differ, in address")
+  (comment "order, the cell `frame`'s for `which` 0 (`fg-delta source frame`)")
+  (comment "and the source's for 1 (`fg-delta frame source`); -1 for lengths")
+  (comment "that differ or more pairs than an eighth of the cells. For `which`")
+  (comment "2 the frame's into `log` and the same addresses with the source's")
+  (comment "cells into `twin` (cleared first): both deltas in one pass.")
+  (cells-drop log 0)
+  (cells-drop twin 0)
+  (let [^I32 n (cells-at snap 1) ^I32 s (cells-at snap 2) ^I32 rows (quot n s)
+        ^I32 m (fg-snap-masks s) ^I32 most (quot n 8) ^Cells prev (new-cells)
+        ^:mut ^I32 pos (fg-snap-head) ^:mut ^I32 r 0 ^:mut ^I32 k 0 ^:mut ^I32 i (* rows s)]
+    (if (!= n (cells-len frame)) (return -1))
+    (cells-fill prev s 0)
+    (while (< r rows)
+      (let [^I32 row (* r s) ^I32 mpos pos ^:mut ^I32 f 0 ^:mut ^I32 bits 0 ^:mut ^I32 pow 1
+            ^:mut ^I32 mi 0]
+        (set pos (+ pos m))
+        (while (< f s)
+          (do (if (== pow 1)
+                (do (set bits (cells-at snap (+ mpos mi))) (set mi (+ mi 1))))
+              (if (!= (bit-and bits pow) 0)
+                (do (cells-set prev f (cells-at snap pos)) (set pos (+ pos 1))))
+              (let [^I32 sv (cells-at prev f) ^I32 fv (cells-at frame (+ row f))]
+                (if (!= sv fv)
+                  (do (if (>= k most) (return -1))
+                      (cells-push log (+ row f))
+                      (if (== which 1) (cells-push log sv) (cells-push log fv))
+                      (if (== which 2) (do (cells-push twin (+ row f)) (cells-push twin sv)))
+                      (set k (+ k 1)))))
+              (set pow (* pow 2))
+              (if (== pow (fg-snap-full)) (set pow 1))
+              (set f (+ f 1))))
+        (set r (+ r 1))))
+    (while (< i n)
+      (let [^I32 tv (cells-at snap pos) ^I32 fw (cells-at frame i)]
+        (if (!= tv fw)
+          (do (if (>= k most) (return -1))
+              (cells-push log i)
+              (if (== which 1) (cells-push log tv) (cells-push log fw))
+              (if (== which 2) (do (cells-push twin i) (cells-push twin tv)))
+              (set k (+ k 1))))
+        (set pos (+ pos 1))
+        (set i (+ i 1))))
+    (return k)))
+
+(defn ^:pub ^I32 fg-snap-holds [^Cells snap ^Cells frame ^Cells log]
+  (comment "`fg-delta-holds` of the snapshot's model and `frame`: 1 when")
+  (comment "`frame` is the model with `log`'s cells and nothing else.")
+  (let [^I32 n (cells-at snap 1) ^I32 s (cells-at snap 2) ^I32 rows (quot n s)
+        ^I32 m (fg-snap-masks s) ^I32 lm (cells-len log) ^Cells prev (new-cells)
+        ^:mut ^I32 pos (fg-snap-head) ^:mut ^I32 r 0 ^:mut ^I32 k 0 ^:mut ^I32 i (* rows s)]
+    (if (!= n (cells-len frame)) (return 0))
+    (cells-fill prev s 0)
+    (while (< r rows)
+      (let [^I32 row (* r s) ^I32 mpos pos ^:mut ^I32 f 0 ^:mut ^I32 bits 0 ^:mut ^I32 pow 1
+            ^:mut ^I32 mi 0]
+        (set pos (+ pos m))
+        (while (< f s)
+          (do (if (== pow 1)
+                (do (set bits (cells-at snap (+ mpos mi))) (set mi (+ mi 1))))
+              (if (!= (bit-and bits pow) 0)
+                (do (cells-set prev f (cells-at snap pos)) (set pos (+ pos 1))))
+              (if (and (< k lm) (== (cells-at log k) (+ row f)))
+                (do (if (!= (cells-at frame (+ row f)) (cells-at log (+ k 1))) (return 0))
+                    (set k (+ k 2)))
+                (if (!= (cells-at prev f) (cells-at frame (+ row f))) (return 0)))
+              (set pow (* pow 2))
+              (if (== pow (fg-snap-full)) (set pow 1))
+              (set f (+ f 1))))
+        (set r (+ r 1))))
+    (while (< i n)
+      (do (if (and (< k lm) (== (cells-at log k) i))
+            (do (if (!= (cells-at frame i) (cells-at log (+ k 1))) (return 0))
+                (set k (+ k 2)))
+            (if (!= (cells-at snap pos) (cells-at frame i)) (return 0)))
+          (set pos (+ pos 1))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 fg-layout-self [^Cells raw ^Cells boxes ^Cells kids ^Cells facts
+                            ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^I32 nominal
+                            ^Cells insets ^I32 side
+                            ^I32 root ^I32 width ^I32 height ^I32 dir ^:mut ^Cells out]
+  (comment "`fg-layout-model` over the source held in `out` itself.")
+  (fg-restore-self raw boxes out)
+  (return (fg-layout-restored raw boxes kids facts intr gridcols tracks tables nominal insets side
+                              root width height dir out)))
+
+(defn ^:pub ^I32 fg-frame-keep-self [^Cells raw ^Cells snap ^Cells boxes ^Cells kids ^Cells facts
+                                      ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^I32 nominal
+                                      ^Cells insets ^I32 side ^I32 root ^I32 width ^I32 height ^I32 dir
+                                      ^:mut ^Cells out ^:mut ^Cells keys ^:mut ^Cells vals
+                                      ^:mut ^Cells slog]
+  (comment "`fg-frame-keep` with the source in `out` (its storage the frame's)")
+  (comment "and `snap` its snapshot: the same frame, keys and values. Where the")
+  (comment "frame held, `slog` is 1 and then the lend's log (`fg-frame-lend-snap`),")
+  (comment "taken in the delta's own pass; else empty.")
+  (cells-drop slog 0)
+  (fg-layout-self raw boxes kids facts intr gridcols tracks tables nominal insets side
+                  root width height dir out)
+  (if (>= (fg-geo-find keys width height side) 0) (return 0))
+  (if (>= (quot (cells-len keys) 3) (fg-geo-most)) (return 0))
+  (let [^Cells log (new-cells) ^Cells widths (new-cells) ^Cells twin (new-cells)]
+    (if (< (fg-snap-delta snap out log 2 twin) 0) (return 0))
+    (fg-content out boxes kids root width dir widths)
+    (cells-push keys width) (cells-push keys height) (cells-push keys side)
+    (fg-geo-keep boxes out widths vals)
+    (if (== (fg-snap-holds snap out log) 0)
+      (do (fg-snap-dense snap out)
+          (fg-layout-self raw boxes kids facts intr gridcols tracks tables nominal insets side
+                          root width height dir out))
+      (do (cells-push slog 1) (cells-append slog twin 0 (cells-len twin)))))
+  (return 1))
+
+(defn ^I32 fg-lend-log [^Cells snap ^Cells frame ^:mut ^Cells log ^Cells slog]
+  (comment "The lend's log: `slog`'s, taken by the keep, or a delta of its own.")
+  (if (and (> (cells-len slog) 0) (== (cells-at slog 0) 1))
+    (do (cells-drop log 0)
+        (cells-append log slog 1 (- (cells-len slog) 1))
+        (return (quot (cells-len log) 2))))
+  (return (fg-snap-delta snap frame log 1 (new-cells))))
+
+(defn ^:pub ^I32 fg-frame-lend-snap [^:mut ^Cells model ^Cells snap ^Cells frame ^Cells boxes
+                                      ^:mut ^Cells log ^Cells slog]
+  (comment "`fg-frame-lend` of a source held as `snap` (`model` is empty), the")
+  (comment "log `slog`'s where the keep took it: 1 lent, the log made; 0 not,")
+  (comment "and the source dense in `model` again.")
+  (let [^I32 k (fg-lend-log snap frame log slog) ^I32 s (bm-stride)
+        ^I32 rows (* (bx-count boxes) (bm-stride)) ^:mut ^I32 i 0 ^:mut ^I32 ok 1]
+    (if (< k 0) (set ok 0))
+    (while (and (== ok 1) (< i (cells-len log)))
+      (let [^I32 at (cells-at log i) ^I32 f (rem (cells-at log i) s)]
+        (if (or (>= at rows) (or (== f (bm-flex-dir)) (== f (bm-grid-rowtab))))
+          (set ok 0))
+        (set i (+ i 2))))
+    (if (== ok 0)
+      (do (cells-drop log 0)
+          (fg-snap-dense snap model)
+          (return 0))))
+  (return 1))
 
 ;; Text was shaped with nominal edges. Each actual placement translates that
 ;; origin, while its window remains in the original logical line coordinates.

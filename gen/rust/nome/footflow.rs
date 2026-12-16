@@ -1064,6 +1064,9 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let moracle: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut lent: i32 = 0;
     let mut lendable: i32 = 1;
+    let snap: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut snapped: i32 = 0;
     let mut facts_moved: i32 = 0;
     let mut built: i32 = 0;
     let consumed: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1189,7 +1192,27 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                 crate::port::cells_set(geokeys, (into * 4) + 3, capped);
                 capped = kept;
                 if slot < 0 {
-                    if facts_moved == 1 {
+                    // D1750: the first frame, which the flow lends the source to, is
+                    // built over the source made dense again from its snapshot
+                    // (`fg-snap`) once the source's own storage is given back -- an
+                    // exact arena, without the slack the source grew -- so two models
+                    // are never held at once.
+                    if (lendable == 1) && (fg_packed(model) == 0) {
+                        // The BG oracle's dense source, taken before the snapshot,
+                        // so the source made again is checked against the source.
+                        if rn_bg_oracle() == 1 {
+                            fl_copy(model, moracle);
+                        }
+                        fg_snap(model, snap);
+                        crate::port::cells_release(model);
+                        fg_snap_dense(snap, main_model);
+                        snapped = 1;
+                        if facts_moved == 1 {
+                            fg_frame_keep_self(raw, snap, boxes, kids, main_facts, track_intr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, main_model, hkeys, hvals, slog);
+                        } else {
+                            fg_frame_keep_self(raw, snap, boxes, kids, facts, track_intr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, main_model, hkeys, hvals, slog);
+                        }
+                    } else if facts_moved == 1 {
                         fg_frame_keep(raw, model, boxes, kids, main_facts, track_intr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, main_model, hkeys, hvals);
                     } else {
                         fg_frame_keep(raw, model, boxes, kids, facts, track_intr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, main_model, hkeys, hvals);
@@ -1198,10 +1221,21 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                     built = 1;
                     if lendable == 1 {
                         lendable = 0;
-                        if rn_bg_oracle() == 1 {
-                            fl_copy(model, moracle);
+                        if snapped == 1 {
+                            lent = fg_frame_lend_snap(model, snap, main_model, boxes, mlog, slog);
+                            // Refused, the source is dense again: the oracle checks it.
+                            if lent == 0 {
+                                fl_lend_oracle(model, moracle);
+                            }
+                            crate::port::cells_release(snap);
+                            crate::port::cells_release(slog);
+                            snapped = 0;
+                        } else {
+                            if rn_bg_oracle() == 1 {
+                                fl_copy(model, moracle);
+                            }
+                            lent = fg_frame_lend(model, main_model, boxes, mlog);
                         }
-                        lent = fg_frame_lend(model, main_model, boxes, mlog);
                     }
                 }
                 model_width = pw;

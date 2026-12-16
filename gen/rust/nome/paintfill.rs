@@ -636,6 +636,19 @@ pub fn pf_rows_job(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cell
     crate::port::cells_append(rec, part, 0, crate::port::cells_len(part));
     return 0;
 }
+pub(crate) fn pf_rows_take(recs: &mut crate::port::Cells, at: i32, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut radii: &mut crate::port::Cells) -> i32 {
+    // One unit's `[n rows...]` three times, from `at` in `recs`, onto
+    // the background, border and radii arenas.
+    let nbg: i32 = crate::port::cells_at(recs, at);
+    let bd: i32 = (at + 1) + nbg;
+    let nbd: i32 = crate::port::cells_at(recs, bd);
+    let ra: i32 = (bd + 1) + nbd;
+    let nra: i32 = crate::port::cells_at(recs, ra);
+    crate::port::cells_append(colours, recs, at + 1, nbg);
+    crate::port::cells_append(borders, recs, bd + 1, nbd);
+    crate::port::cells_append(radii, recs, ra + 1, nra);
+    return nra;
+}
 pub fn pf_box_rows(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut radii: &mut crate::port::Cells) -> i32 {
     // `pf-backgrounds`, `pf-borders` and `pf-radii` at once, cell for
     // cell, with every `pf-row-boxes` boxes AN INDEPENDENT JOB through
@@ -654,28 +667,23 @@ pub fn pf_box_rows(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cell
     crate::port::cells_drop(colours, 0);
     crate::port::cells_drop(borders, 0);
     crate::port::cells_drop(radii, 0);
+    // D1750: run here, each unit's rows go straight to the three
+    // arenas, the same concatenation as through `recs` -- which held
+    // every unit's rows beside the arenas made of them (the emission's
+    // second-largest transient, two of the three arenas' worth).
     if crate::port::rows_each(boxes, nodes, t, rows, sizes, lens, dims, units, recs, rspans) == 0 {
         let mut u: i32 = 0;
         while u < units {
             pf_rows_job(boxes, nodes, t, rows, sizes, lens, dims, u, rec);
-            crate::port::cells_push(rspans, crate::port::cells_len(recs));
-            crate::port::cells_push(rspans, crate::port::cells_len(rec));
-            crate::port::cells_append(recs, rec, 0, crate::port::cells_len(rec));
+            pf_rows_take(rec, 0, colours, borders, radii);
             u += 1;
         }
-    }
-    let mut j: i32 = 0;
-    while j < units {
-        let at: i32 = crate::port::cells_at(rspans, 2 * j);
-        let nbg: i32 = crate::port::cells_at(recs, at);
-        let bd: i32 = (at + 1) + nbg;
-        let nbd: i32 = crate::port::cells_at(recs, bd);
-        let ra: i32 = (bd + 1) + nbd;
-        let nra: i32 = crate::port::cells_at(recs, ra);
-        crate::port::cells_append(colours, recs, at + 1, nbg);
-        crate::port::cells_append(borders, recs, bd + 1, nbd);
-        crate::port::cells_append(radii, recs, ra + 1, nra);
-        j += 1;
+    } else {
+        let mut j: i32 = 0;
+        while j < units {
+            pf_rows_take(recs, crate::port::cells_at(rspans, 2 * j), colours, borders, radii);
+            j += 1;
+        }
     }
     pf_canvas_propagate(boxes, nodes, t, rows, colours);
     return n;

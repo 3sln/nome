@@ -857,7 +857,23 @@ final class Tablepaint {
         }
         return 7 * ((row * nc) + c);
     }
-    public static int tpPageEdges(Port.Cells model, Port.Cells xs, Port.Cells ys, int grid, int page, int mode, Port.Cells original, Port.Cells out, int topcut, int botcut, int wnc, int wnr, Port.Cells whole, int toprow, int botrow) {
+    public static int tpOrigSide(Port.Cells borders, int olen, int box, int side, int field, int absent) {
+        if (box < 0) {
+            return absent;
+        }
+        if (side < 0) {
+            return absent;
+        }
+        if (side > Dlbuild.bsRule()) {
+            return absent;
+        }
+        int at = ((box * Dlbuild.bsStride()) + (side * Dlbuild.bsSideStride())) + field;
+        if (at >= olen) {
+            return absent;
+        }
+        return Port.cellsAt(borders, at);
+    }
+    public static int tpPageEdges(Port.Cells model, Port.Cells xs, Port.Cells ys, int grid, int page, int mode, Port.Cells original, int olen, Port.Cells out, int topcut, int botcut, int wnc, int wnr, Port.Cells whole, int toprow, int botrow) {
         int start = Tabledata.tdAt(model, grid, Tabledata.tdEdges());
         int end = start + Tabledata.tdAt(model, grid, Tabledata.tdNedges());
         int pnr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
@@ -963,8 +979,8 @@ final class Tablepaint {
                 Port.cellsPush(out, tpPhys(mode, x, y, xend - x, yend - y, 3));
                 Port.cellsPush(out, paintside);
                 Port.cellsPush(out, style);
-                Port.cellsPush(out, Dlbuild.bsSpace(original, winner, side));
-                Port.cellsPush(out, Dlbuild.bsColour(original, winner, side));
+                Port.cellsPush(out, tpOrigSide(original, olen, winner, side, 2, Dlbuild.bgNone()));
+                Port.cellsPush(out, tpOrigSide(original, olen, winner, side, 3, 0));
                 count += 1;
             }
             at += 7;
@@ -1024,13 +1040,12 @@ final class Tablepaint {
             return 0;
         }
         Port.Cells model = Port.newCells();
-        Port.Cells original = Port.newCells();
         Port.Cells members = Port.newCells();
         Port.Cells byBox = Port.newCells();
         Port.Cells byGrid = Port.newCells();
         Port.Cells orig = Port.newCells();
         Port.Cells byPage = Port.newCells();
-        int q = 0;
+        int olen = Port.cellsLen(borders);
         Port.Cells whole = Port.newCells();
         int wfor = -1;
         // D1724: a cell a box, not a zero row a box (`td-new-slotted`);
@@ -1038,10 +1053,8 @@ final class Tablepaint {
         Port.Cells zero = Port.newCells();
         Blocklayout.bmPush(zero, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.szAuto(), Sizing.szAuto());
         Tabledata.tdNewSlotted(model, n, zero);
-        while (q < Port.cellsLen(borders)) {
-            Port.cellsPush(original, Port.cellsAt(borders, q));
-            q += 1;
-        }
+        // D1750: no copy of the border arena: `olen` bounds what was there
+        // (`tp-orig-side`).
         Tablegrid.tgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
         Tableedges.teGridIndex(boxes, model, members);
         tpPlacementIndex(model, placed, n, byBox, byGrid);
@@ -1182,7 +1195,7 @@ final class Tablepaint {
                                 toprow = tpOrigAt(model, orig, p0, toprb, Tabledata.tdRow());
                                 botrow = tpOrigAt(model, orig, p0, botrb, Tabledata.tdRow()) + 1;
                             }
-                            count += tpPageEdges(model, xs, ys, b, page, mode, original, segments, topcut, botcut, wnc, wnr, whole, toprow, botrow);
+                            count += tpPageEdges(model, xs, ys, b, page, mode, borders, olen, segments, topcut, botcut, wnc, wnr, whole, toprow, botrow);
                         }
                         placement += 1;
                     }

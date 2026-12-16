@@ -1042,6 +1042,9 @@ final class Footflow {
         Port.Cells moracle = Port.newCells();
         int lent = 0;
         int lendable = 1;
+        Port.Cells snap = Port.newCells();
+        Port.Cells slog = Port.newCells();
+        int snapped = 0;
         int factsMoved = 0;
         int built = 0;
         Port.Cells consumed = Port.newCells();
@@ -1167,7 +1170,27 @@ final class Footflow {
                     Port.cellsSet(geokeys, (into * 4) + 3, capped);
                     capped = kept;
                     if (slot < 0) {
-                        if (factsMoved == 1) {
+                        // D1750: the first frame, which the flow lends the source to, is
+                        // built over the source made dense again from its snapshot
+                        // (`fg-snap`) once the source's own storage is given back -- an
+                        // exact arena, without the slack the source grew -- so two models
+                        // are never held at once.
+                        if ((lendable == 1) && (Flowpage.fgPacked(model) == 0)) {
+                            // The BG oracle's dense source, taken before the snapshot,
+                            // so the source made again is checked against the source.
+                            if (Running.rnBgOracle() == 1) {
+                                flCopy(model, moracle);
+                            }
+                            Flowpage.fgSnap(model, snap);
+                            Port.cellsRelease(model);
+                            Flowpage.fgSnapDense(snap, mainModel);
+                            snapped = 1;
+                            if (factsMoved == 1) {
+                                Flowpage.fgFrameKeepSelf(raw, snap, boxes, kids, mainFacts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals, slog);
+                            } else {
+                                Flowpage.fgFrameKeepSelf(raw, snap, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals, slog);
+                            }
+                        } else if (factsMoved == 1) {
                             Flowpage.fgFrameKeep(raw, model, boxes, kids, mainFacts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals);
                         } else {
                             Flowpage.fgFrameKeep(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals);
@@ -1176,10 +1199,21 @@ final class Footflow {
                         built = 1;
                         if (lendable == 1) {
                             lendable = 0;
-                            if (Running.rnBgOracle() == 1) {
-                                flCopy(model, moracle);
+                            if (snapped == 1) {
+                                lent = Flowpage.fgFrameLendSnap(model, snap, mainModel, boxes, mlog, slog);
+                                // Refused, the source is dense again: the oracle checks it.
+                                if (lent == 0) {
+                                    flLendOracle(model, moracle);
+                                }
+                                Port.cellsRelease(snap);
+                                Port.cellsRelease(slog);
+                                snapped = 0;
+                            } else {
+                                if (Running.rnBgOracle() == 1) {
+                                    flCopy(model, moracle);
+                                }
+                                lent = Flowpage.fgFrameLend(model, mainModel, boxes, mlog);
                             }
-                            lent = Flowpage.fgFrameLend(model, mainModel, boxes, mlog);
                         }
                     }
                     modelWidth = pw;

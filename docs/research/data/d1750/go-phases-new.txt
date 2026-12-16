@@ -1,0 +1,9 @@
+phase start        max live 1229.1 MB
+phase pj-run       max live 1793.9 MB
+phase rounds       max live 1805.9 MB
+phase rounds-done  max live 1602.7 MB
+phase pj-run-end   max live 1490.7 MB
+phase emit         max live 1709.6 MB
+phase emit-end     max live 1527.9 MB
+{"cpu": 46.572, "peak_heap_objects_mb": 1805.9}
+cf28cfbae230

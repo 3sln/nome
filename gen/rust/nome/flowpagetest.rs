@@ -379,3 +379,162 @@ fn test_the_raw_model_swapped_into_the_live_one_is_its_dense_copy() {
     fg_raw_swap_in(raw, live, log, extra);
     crate::port::assert_eq(fpt_differ(live, raw), 0, "a dense raw model too");
 }
+pub(crate) fn fpt_snap_model(mut m: &mut crate::port::Cells) -> i32 {
+    let s: i32 = bm_stride();
+    let mut r: i32 = 0;
+    crate::port::cells_drop(m, 0);
+    while r < 12 {
+        let mut f: i32 = 0;
+        while f < s {
+            let mut v: i32 = (f * 3) + 1;
+            if (r >= 3) && (r < 6) {
+                v = 0 - (f * 7);
+            }
+            if r == 7 {
+                if (f == 0) || ((f == 29) || ((f == 30) || ((f == 59) || ((f == 60) || (f == (s - 1)))))) {
+                    v = (r * 1000) + f;
+                }
+            }
+            if r == 9 {
+                if (f - ((f / 2) * 2)) == 0 {
+                    v = 0;
+                }
+            }
+            crate::port::cells_push(m, v);
+            f += 1;
+        }
+        r += 1;
+    }
+    crate::port::cells_push(m, 41);
+    crate::port::cells_push(m, -42);
+    crate::port::cells_push(m, 43);
+    return crate::port::cells_len(m);
+}
+#[test]
+fn test_the_source_snapshot_answers_as_the_dense_source() {
+    let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let snap: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dense: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frame: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let s: i32 = bm_stride();
+    let mut k: i32 = 0;
+    fpt_snap_model(src);
+    fg_snap(src, snap);
+    fg_snap_dense(snap, dense);
+    crate::port::assert_eq(fpt_differ(dense, src), 0, "made dense again the snapshot is the source, rows and tail");
+    crate::port::assert_that(crate::port::cells_len(snap) < (crate::port::cells_len(src) / 2), "equal rows are kept as their masks alone");
+    // Four frames: one row's cells, the mask edges of row 8, a tail cell,
+    // and none.
+    while k < 4 {
+        fpt_copy(frame, src);
+        if k == 0 {
+            crate::port::cells_set(frame, (4 * s) + 2, 5);
+            crate::port::cells_set(frame, (4 * s) + 3, -5);
+        }
+        if k == 1 {
+            crate::port::cells_set(frame, 8 * s, 9);
+            crate::port::cells_set(frame, (8 * s) + 29, 9);
+            crate::port::cells_set(frame, (8 * s) + 30, 9);
+            crate::port::cells_set(frame, (8 * s) + (s - 1), 9);
+        }
+        if k == 2 {
+            crate::port::cells_set(frame, (12 * s) + 1, 7);
+        }
+        crate::port::assert_eq(fg_snap_delta(snap, frame, a, 0, c), fg_delta(src, frame, b), "the delta's count is the dense source's");
+        crate::port::assert_eq(fpt_differ(a, b), 0, "and its pairs, the frame's cells");
+        crate::port::assert_eq(fg_snap_delta(snap, frame, a, 1, c), fg_delta(frame, src, b), "the lend's count");
+        crate::port::assert_eq(fpt_differ(a, b), 0, "and its pairs, the source's cells");
+        fg_snap_delta(snap, frame, a, 2, c);
+        crate::port::assert_eq(fpt_differ(c, b), 0, "both in one pass: the source's cells beside");
+        fg_delta(src, frame, b);
+        crate::port::assert_eq(fpt_differ(a, b), 0, "the frame's");
+        fg_delta(src, frame, b);
+        crate::port::assert_eq(fg_snap_holds(snap, frame, b), 1, "the frame is the source with its own delta");
+        crate::port::assert_eq(fg_delta_holds(src, frame, b), 1, "as the dense source says");
+        crate::port::cells_set(frame, 1, 1234);
+        crate::port::assert_eq(fg_snap_holds(snap, frame, b), fg_delta_holds(src, frame, b), "a cell outside the log breaks it, as it does the dense source");
+        crate::port::assert_eq(fg_snap_holds(snap, frame, b), 0, "and it is broken");
+        crate::port::cells_set(frame, 1, crate::port::cells_at(src, 1));
+        if crate::port::cells_len(b) > 0 {
+            crate::port::cells_set(frame, crate::port::cells_at(b, 0), crate::port::cells_at(b, 1) + 1);
+            crate::port::assert_eq(fg_snap_holds(snap, frame, b), 0, "a logged cell other than the log's breaks it too");
+            crate::port::assert_eq(fg_delta_holds(src, frame, b), 0, "as it does the dense source");
+        }
+        k += 1;
+    }
+    // More pairs than an eighth of the cells, and a length that differs.
+    fpt_copy(frame, src);
+    k = 0;
+    while k < crate::port::cells_len(frame) {
+        crate::port::cells_set(frame, k, crate::port::cells_at(frame, k) + 1);
+        k += 3;
+    }
+    crate::port::assert_eq(fg_snap_delta(snap, frame, a, 0, c), -1, "too many pairs answer -1");
+    crate::port::assert_eq(fg_delta(src, frame, b), -1, "as the dense source's delta");
+    crate::port::cells_push(frame, 0);
+    crate::port::assert_eq(fg_snap_delta(snap, frame, a, 1, c), -1, "a longer frame answers -1");
+    crate::port::assert_eq(fg_snap_holds(snap, frame, b), 0, "and holds nothing");
+}
+#[test]
+fn test_the_frame_built_in_place_is_the_copy_built_frame() {
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nominal: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let copied: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let inplace: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let snap: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let k1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let v1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let k2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let v2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < (2 * box_stride()) {
+        crate::port::cells_push(boxes, 0);
+        i += 1;
+    }
+    crate::port::cells_set(boxes, bf_outer(), ot_block());
+    crate::port::cells_set(boxes, bf_inner(), it_flow());
+    crate::port::cells_set(boxes, box_stride() + bf_outer(), ot_block());
+    crate::port::cells_set(boxes, box_stride() + bf_inner(), it_flow());
+    af_push(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0);
+    af_push(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0);
+    bm_push(raw, 0, 0, 0, 0, 0, 0, 5, 5, 60, sz_auto());
+    bm_set_border_box(raw, 0);
+    bm_push(raw, 0, 0, 0, 0, 3, 0, 4, 0, 0, sz_auto());
+    bm_set_edge_pct(raw, 1, 4, 640);
+    fg_raw(raw, nominal);
+    crate::port::cells_set(nominal, bm_inline_size(), 70);
+    // The source's start edge resolved to eight where the raw one is five:
+    // `fg-restore` reads the source's edges, which the in-place restore has
+    // overwritten with the raw ones by the time it sizes the box.
+    crate::port::cells_set(nominal, bm_edges_inline_start(), 8);
+    fg_frame_keep(raw, nominal, boxes, kids, facts, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 0, 200, &mut crate::port::Cells::new(), 0, 0, 100, 100, 0, copied, k1, v1);
+    fpt_copy(inplace, nominal);
+    fg_snap(nominal, snap);
+    fg_frame_keep_self(raw, snap, boxes, kids, facts, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 0, 200, &mut crate::port::Cells::new(), 0, 0, 100, 100, 0, inplace, k2, v2, sl);
+    crate::port::assert_eq(bm_used_inline(copied, 0, 100), 73, "the assigned width as a border box (70 inside the source's 8 and 5), less the frame's own 5 and 5");
+    crate::port::assert_eq(fpt_differ(inplace, copied), 0, "the frame built in place is the copy-built one cell for cell");
+    crate::port::assert_eq(fpt_differ(k2, k1), 0, "with the same geometry kept");
+    crate::port::assert_eq(fpt_differ(v2, v1), 0, "and its three cells a box");
+    let m1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let m2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let l1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let l2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fpt_copy(m1, nominal);
+    crate::port::assert_eq(crate::port::cells_at(sl, 0), 1, "the keep took the lend's log");
+    crate::port::assert_eq(fg_frame_lend_snap(m2, snap, inplace, boxes, l2, sl), fg_frame_lend(m1, copied, boxes, l1), "the lend from the snapshot answers as the dense source's");
+    crate::port::assert_eq(fpt_differ(l2, l1), 0, "with the same log of the source's cells");
+    crate::port::assert_eq(fpt_differ(m2, m1), 0, "and the same source left behind");
+    let m3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let l3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let own: i32 = fg_frame_lend_snap(m3, snap, inplace, boxes, l3, &mut crate::port::Cells::new());
+    let taken: i32 = fg_frame_lend_snap(m2, snap, inplace, boxes, l2, sl);
+    crate::port::assert_eq(own, taken, "a lend that takes its own delta answers the same");
+    crate::port::assert_eq(fpt_differ(l3, l1), 0, "with the same log");
+}

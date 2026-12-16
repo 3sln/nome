@@ -1295,6 +1295,31 @@ pub fn fg_apply_insets(insets: &mut crate::port::Cells, side: i32, facts: &mut c
     }
     return 0;
 }
+pub(crate) fn fg_in_model(b: i32, n: i32) -> i32 {
+    // 1 when box b is one of the model's n boxes (`fg-at`'s bound).
+    if (b >= 0) && (b < n) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn fg_self_at(model: &mut crate::port::Cells, own: i32, row: i32, field: i32) -> i32 {
+    // `fg-at` of a dense model's row at `row`, nought for a box past it.
+    if own == 0 {
+        return 0;
+    }
+    return crate::port::cells_at(model, row + field);
+}
+pub(crate) fn fg_style_size_of(raw: &mut crate::port::Cells, rb: i32, rn: i32, size: i32, before: i32, after: i32, b: i32, field: i32, pct: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `fg-style-size` with the source's three cells read already.
+    let mut v: i32 = fg_at_row(raw, rb, rn, b, field);
+    if (v == sz_auto()) && (fg_at_row(raw, rb, rn, b, pct) == sz_auto()) {
+        if size != sz_auto() {
+            v = (size + before) + after;
+        }
+    }
+    crate::port::cells_set(out, (b * bm_stride()) + field, v);
+    return 0;
+}
 pub(crate) fn fg_restore(raw: &mut crate::port::Cells, source: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     fg_copy(source, out);
     let mut b: i32 = 0;
@@ -1339,15 +1364,71 @@ pub(crate) fn fg_restore(raw: &mut crate::port::Cells, source: &mut crate::port:
     }
     return 0;
 }
-pub fn fg_rewidth(raw: &mut crate::port::Cells, source: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, insets: &mut crate::port::Cells, side: i32, root: i32, width: i32, height: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fg_restore_self(raw: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let mut b: i32 = 0;
+    let rn: i32 = fg_raw_count(raw);
+    let sn: i32 = bm_count(out);
+    let s: i32 = bm_stride();
+    while b < bx_count(boxes) {
+        let mut k: i32 = 0;
+        let row: i32 = b * s;
+        let rb: i32 = fg_raw_base(raw, b);
+        let flags: i32 = fg_at_row(raw, rb, rn, b, bm_border_box());
+        let own: i32 = fg_in_model(b, sn);
+        let src_isize: i32 = fg_self_at(out, own, row, bm_inline_size());
+        let src_istart: i32 = fg_self_at(out, own, row, bm_edges_inline_start());
+        let src_iend: i32 = fg_self_at(out, own, row, bm_edges_inline_end());
+        let src_bsize: i32 = fg_self_at(out, own, row, bm_block_size());
+        let src_bstart: i32 = fg_self_at(out, own, row, bm_edges_block_start());
+        let src_bend: i32 = fg_self_at(out, own, row, bm_edges_block_end());
+        let src_bbox: i32 = fg_self_at(out, own, row, bm_border_box());
+        while k < 8 {
+            crate::port::cells_set(out, row + k, fg_rcell(raw, rb, b, k));
+            crate::port::cells_set(out, (row + bm_edge_pct()) + k, fg_rcell(raw, rb, b, bm_edge_pct() + k));
+            k += 1;
+        }
+        if (flags & 1) == 1 {
+            fg_style_size_of(raw, rb, rn, src_isize, src_istart, src_iend, b, bm_inline_size(), bm_inline_pct(), out);
+            fg_style_cell(raw, rb, rn, b, bm_inline_pct(), out);
+            fg_style_cell(raw, rb, rn, b, bm_inline_pct_add(), out);
+        }
+        if (flags & 2) == 2 {
+            fg_style_size_of(raw, rb, rn, src_bsize, src_bstart, src_bend, b, bm_block_size(), bm_block_pct(), out);
+        }
+        if ((flags & 2) == 2) || (fg_at_row(raw, rb, rn, b, bm_block_pct()) != sz_auto()) {
+            fg_style_cell(raw, rb, rn, b, bm_block_pct(), out);
+            fg_style_cell(raw, rb, rn, b, bm_block_pct_add(), out);
+        }
+        k = 0;
+        while k < 2 {
+            if ((flags & 1) == 1) || (fg_at_row(raw, rb, rn, b, bm_bound_pct() + k) != sz_auto()) {
+                fg_style_cell(raw, rb, rn, b, bm_min_inline_size() + k, out);
+                fg_style_cell(raw, rb, rn, b, bm_bound_pct() + k, out);
+            }
+            if ((flags & 2) == 2) || (fg_at_row(raw, rb, rn, b, bm_block_bound_pct() + k) != sz_auto()) {
+                fg_style_cell(raw, rb, rn, b, bm_min_block() + k, out);
+                fg_style_cell(raw, rb, rn, b, bm_block_bound_pct() + k, out);
+            }
+            k += 1;
+        }
+        crate::port::cells_set(out, row + bm_border_box(), (flags - (flags & 512)) + (src_bbox & 512));
+        b += 1;
+    }
+    return 0;
+}
+pub(crate) fn fg_rewidth_restored(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, insets: &mut crate::port::Cells, side: i32, root: i32, width: i32, height: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `fg-rewidth` after its `fg-restore` (D1750: the in-place frame's too).
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let local_facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    fg_restore(raw, source, boxes, out);
     fg_apply_insets(insets, side, facts, out);
     fg_copy(facts, local_facts);
     fg_content(out, boxes, kids, root, width, dir, widths);
     bm_resolve_blocks(out, local_facts, boxes, kids, root, height);
     return 0;
+}
+pub fn fg_rewidth(raw: &mut crate::port::Cells, source: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, insets: &mut crate::port::Cells, side: i32, root: i32, width: i32, height: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
+    fg_restore(raw, source, boxes, out);
+    return fg_rewidth_restored(boxes, kids, facts, insets, side, root, width, height, dir, out);
 }
 pub(crate) fn fg_restore_widths(boxes: &mut crate::port::Cells, raw: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     let mut b: i32 = 0;
@@ -1398,12 +1479,13 @@ pub(crate) fn fg_track_inputs(raw: &mut crate::port::Cells, boxes: &mut crate::p
     }
     return 0;
 }
-pub fn fg_layout_model(raw: &mut crate::port::Cells, source: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, nominal: i32, insets: &mut crate::port::Cells, side: i32, root: i32, width: i32, height: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fg_layout_restored(raw: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, nominal: i32, insets: &mut crate::port::Cells, side: i32, root: i32, width: i32, height: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `fg-layout-model` after its `fg-restore`: nothing below reads the
+    // source, only `out` (D1750: so the frame can be built in place).
     if ((tracks == 0) && (tables == 0)) || ((width == nominal) && (crate::port::cells_len(insets) == 0)) {
-        return fg_rewidth(raw, source, boxes, kids, facts, insets, side, root, width, height, dir, out);
+        return fg_rewidth_restored(boxes, kids, facts, insets, side, root, width, height, dir, out);
     }
     let local_facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    fg_restore(raw, source, boxes, out);
     fg_apply_insets(insets, side, facts, out);
     if tables > 0 {
         fg_restore_widths(boxes, raw, out);
@@ -1420,6 +1502,10 @@ pub fn fg_layout_model(raw: &mut crate::port::Cells, source: &mut crate::port::C
     }
     bm_resolve_blocks(out, local_facts, boxes, kids, root, height);
     return 0;
+}
+pub fn fg_layout_model(raw: &mut crate::port::Cells, source: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, nominal: i32, insets: &mut crate::port::Cells, side: i32, root: i32, width: i32, height: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
+    fg_restore(raw, source, boxes, out);
+    return fg_layout_restored(raw, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out);
 }
 pub fn fg_geo_most() -> i32 {
     return 16;
@@ -1567,6 +1653,367 @@ pub fn fg_frame_unlend(mut model: &mut crate::port::Cells, frame: &mut crate::po
     // with the log's cells, `frame` kept.
     fg_copy(frame, model);
     return fg_frame_apply(model, log);
+}
+pub fn fg_snap_magic() -> i32 {
+    return -1750001;
+}
+pub(crate) fn fg_snap_head() -> i32 {
+    return 4;
+}
+pub fn fg_snap_bits() -> i32 {
+    return 30;
+}
+pub(crate) fn fg_snap_full() -> i32 {
+    // 2 to the `fg-snap-bits`: a mask cell is full.
+    return 1073741824;
+}
+pub(crate) fn fg_snap_masks(s: i32) -> i32 {
+    return (s + (fg_snap_bits() - 1)) / fg_snap_bits();
+}
+pub(crate) fn fg_snap_walk(model: &mut crate::port::Cells, mut out: &mut crate::port::Cells, write: i32) -> i32 {
+    // The snapshot's length, and with `write` 1 its cells set in `out`
+    // (already that long): [magic, cells, stride, the tail's start] then
+    // a row's masks and the fields that differ from the row before (a
+    // row of noughts before the first), then the tail as it is.
+    let s: i32 = bm_stride();
+    let n: i32 = crate::port::cells_len(model);
+    let rows: i32 = n / s;
+    let mut pos: i32 = fg_snap_head();
+    let mut r: i32 = 0;
+    let mut i: i32 = 0;
+    while r < rows {
+        let row: i32 = r * s;
+        let mpos: i32 = pos;
+        let mut f: i32 = 0;
+        let mut bits: i32 = 0;
+        let mut pow: i32 = 1;
+        let mut mi: i32 = 0;
+        pos += fg_snap_masks(s);
+        while f < s {
+            let v: i32 = crate::port::cells_at(model, row + f);
+            let mut before: i32 = 0;
+            if r > 0 {
+                before = crate::port::cells_at(model, (row + f) - s);
+            }
+            if v != before {
+                bits += pow;
+                if write == 1 {
+                    crate::port::cells_set(out, pos, v);
+                }
+                pos += 1;
+            }
+            pow *= 2;
+            f += 1;
+            if (pow == fg_snap_full()) || (f == s) {
+                if write == 1 {
+                    crate::port::cells_set(out, mpos + mi, bits);
+                }
+                mi += 1;
+                bits = 0;
+                pow = 1;
+            }
+        }
+        r += 1;
+    }
+    if write == 1 {
+        crate::port::cells_set(out, 0, fg_snap_magic());
+        crate::port::cells_set(out, 1, n);
+        crate::port::cells_set(out, 2, s);
+        crate::port::cells_set(out, 3, pos);
+    }
+    i = rows * s;
+    while i < n {
+        if write == 1 {
+            crate::port::cells_set(out, pos, crate::port::cells_at(model, i));
+        }
+        pos += 1;
+        i += 1;
+    }
+    return pos;
+}
+pub fn fg_snap(model: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `model` as a snapshot in `out`, exactly as long as it needs (one
+    // pass to size it, one to write it). Answers its cells.
+    crate::port::cells_release(out);
+    let size: i32 = fg_snap_walk(model, out, 0);
+    crate::port::cells_fill(out, size, 0);
+    fg_snap_walk(model, out, 1);
+    return size;
+}
+pub fn fg_snap_dense(snap: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // The model a snapshot was made of, cell for cell, in `out`.
+    crate::port::cells_release(out);
+    let n: i32 = crate::port::cells_at(snap, 1);
+    let s: i32 = crate::port::cells_at(snap, 2);
+    let rows: i32 = n / s;
+    let m: i32 = fg_snap_masks(s);
+    let mut pos: i32 = fg_snap_head();
+    let mut r: i32 = 0;
+    let mut i: i32 = rows * s;
+    crate::port::cells_fill(out, n, 0);
+    while r < rows {
+        let row: i32 = r * s;
+        let mpos: i32 = pos;
+        let mut f: i32 = 0;
+        let mut bits: i32 = 0;
+        let mut pow: i32 = 1;
+        let mut mi: i32 = 0;
+        pos += m;
+        while f < s {
+            if pow == 1 {
+                bits = crate::port::cells_at(snap, mpos + mi);
+                mi += 1;
+            }
+            if (bits & pow) != 0 {
+                crate::port::cells_set(out, row + f, crate::port::cells_at(snap, pos));
+                pos += 1;
+            } else if r > 0 {
+                let above: i32 = crate::port::cells_at(out, (row + f) - s);
+                crate::port::cells_set(out, row + f, above);
+            }
+            pow *= 2;
+            if pow == fg_snap_full() {
+                pow = 1;
+            }
+            f += 1;
+        }
+        r += 1;
+    }
+    while i < n {
+        crate::port::cells_set(out, i, crate::port::cells_at(snap, pos));
+        pos += 1;
+        i += 1;
+    }
+    return n;
+}
+pub fn fg_snap_delta(snap: &mut crate::port::Cells, frame: &mut crate::port::Cells, mut log: &mut crate::port::Cells, which: i32, mut twin: &mut crate::port::Cells) -> i32 {
+    // `fg-delta` of the snapshot's model and `frame`: (address, cell)
+    // pairs into `log` (cleared first) where they differ, in address
+    // order, the cell `frame`'s for `which` 0 (`fg-delta source frame`)
+    // and the source's for 1 (`fg-delta frame source`); -1 for lengths
+    // that differ or more pairs than an eighth of the cells. For `which`
+    // 2 the frame's into `log` and the same addresses with the source's
+    // cells into `twin` (cleared first): both deltas in one pass.
+    crate::port::cells_drop(log, 0);
+    crate::port::cells_drop(twin, 0);
+    let n: i32 = crate::port::cells_at(snap, 1);
+    let s: i32 = crate::port::cells_at(snap, 2);
+    let rows: i32 = n / s;
+    let m: i32 = fg_snap_masks(s);
+    let most: i32 = n / 8;
+    let prev: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut pos: i32 = fg_snap_head();
+    let mut r: i32 = 0;
+    let mut k: i32 = 0;
+    let mut i: i32 = rows * s;
+    if n != crate::port::cells_len(frame) {
+        return -1;
+    }
+    crate::port::cells_fill(prev, s, 0);
+    while r < rows {
+        let row: i32 = r * s;
+        let mpos: i32 = pos;
+        let mut f: i32 = 0;
+        let mut bits: i32 = 0;
+        let mut pow: i32 = 1;
+        let mut mi: i32 = 0;
+        pos += m;
+        while f < s {
+            if pow == 1 {
+                bits = crate::port::cells_at(snap, mpos + mi);
+                mi += 1;
+            }
+            if (bits & pow) != 0 {
+                crate::port::cells_set(prev, f, crate::port::cells_at(snap, pos));
+                pos += 1;
+            }
+            let sv: i32 = crate::port::cells_at(prev, f);
+            let fv: i32 = crate::port::cells_at(frame, row + f);
+            if sv != fv {
+                if k >= most {
+                    return -1;
+                }
+                crate::port::cells_push(log, row + f);
+                if which == 1 {
+                    crate::port::cells_push(log, sv);
+                } else {
+                    crate::port::cells_push(log, fv);
+                }
+                if which == 2 {
+                    crate::port::cells_push(twin, row + f);
+                    crate::port::cells_push(twin, sv);
+                }
+                k += 1;
+            }
+            pow *= 2;
+            if pow == fg_snap_full() {
+                pow = 1;
+            }
+            f += 1;
+        }
+        r += 1;
+    }
+    while i < n {
+        let tv: i32 = crate::port::cells_at(snap, pos);
+        let fw: i32 = crate::port::cells_at(frame, i);
+        if tv != fw {
+            if k >= most {
+                return -1;
+            }
+            crate::port::cells_push(log, i);
+            if which == 1 {
+                crate::port::cells_push(log, tv);
+            } else {
+                crate::port::cells_push(log, fw);
+            }
+            if which == 2 {
+                crate::port::cells_push(twin, i);
+                crate::port::cells_push(twin, tv);
+            }
+            k += 1;
+        }
+        pos += 1;
+        i += 1;
+    }
+    return k;
+}
+pub fn fg_snap_holds(snap: &mut crate::port::Cells, frame: &mut crate::port::Cells, log: &mut crate::port::Cells) -> i32 {
+    // `fg-delta-holds` of the snapshot's model and `frame`: 1 when
+    // `frame` is the model with `log`'s cells and nothing else.
+    let n: i32 = crate::port::cells_at(snap, 1);
+    let s: i32 = crate::port::cells_at(snap, 2);
+    let rows: i32 = n / s;
+    let m: i32 = fg_snap_masks(s);
+    let lm: i32 = crate::port::cells_len(log);
+    let prev: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut pos: i32 = fg_snap_head();
+    let mut r: i32 = 0;
+    let mut k: i32 = 0;
+    let mut i: i32 = rows * s;
+    if n != crate::port::cells_len(frame) {
+        return 0;
+    }
+    crate::port::cells_fill(prev, s, 0);
+    while r < rows {
+        let row: i32 = r * s;
+        let mpos: i32 = pos;
+        let mut f: i32 = 0;
+        let mut bits: i32 = 0;
+        let mut pow: i32 = 1;
+        let mut mi: i32 = 0;
+        pos += m;
+        while f < s {
+            if pow == 1 {
+                bits = crate::port::cells_at(snap, mpos + mi);
+                mi += 1;
+            }
+            if (bits & pow) != 0 {
+                crate::port::cells_set(prev, f, crate::port::cells_at(snap, pos));
+                pos += 1;
+            }
+            if (k < lm) && (crate::port::cells_at(log, k) == (row + f)) {
+                if crate::port::cells_at(frame, row + f) != crate::port::cells_at(log, k + 1) {
+                    return 0;
+                }
+                k += 2;
+            } else if crate::port::cells_at(prev, f) != crate::port::cells_at(frame, row + f) {
+                return 0;
+            }
+            pow *= 2;
+            if pow == fg_snap_full() {
+                pow = 1;
+            }
+            f += 1;
+        }
+        r += 1;
+    }
+    while i < n {
+        if (k < lm) && (crate::port::cells_at(log, k) == i) {
+            if crate::port::cells_at(frame, i) != crate::port::cells_at(log, k + 1) {
+                return 0;
+            }
+            k += 2;
+        } else if crate::port::cells_at(snap, pos) != crate::port::cells_at(frame, i) {
+            return 0;
+        }
+        pos += 1;
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn fg_layout_self(raw: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, nominal: i32, insets: &mut crate::port::Cells, side: i32, root: i32, width: i32, height: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `fg-layout-model` over the source held in `out` itself.
+    fg_restore_self(raw, boxes, out);
+    return fg_layout_restored(raw, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out);
+}
+pub fn fg_frame_keep_self(raw: &mut crate::port::Cells, snap: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, nominal: i32, insets: &mut crate::port::Cells, side: i32, root: i32, width: i32, height: i32, dir: i32, mut out: &mut crate::port::Cells, mut keys: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut slog: &mut crate::port::Cells) -> i32 {
+    // `fg-frame-keep` with the source in `out` (its storage the frame's)
+    // and `snap` its snapshot: the same frame, keys and values. Where the
+    // frame held, `slog` is 1 and then the lend's log (`fg-frame-lend-snap`),
+    // taken in the delta's own pass; else empty.
+    crate::port::cells_drop(slog, 0);
+    fg_layout_self(raw, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out);
+    if fg_geo_find(keys, width, height, side) >= 0 {
+        return 0;
+    }
+    if (crate::port::cells_len(keys) / 3) >= fg_geo_most() {
+        return 0;
+    }
+    let log: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let twin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if fg_snap_delta(snap, out, log, 2, twin) < 0 {
+        return 0;
+    }
+    fg_content(out, boxes, kids, root, width, dir, widths);
+    crate::port::cells_push(keys, width);
+    crate::port::cells_push(keys, height);
+    crate::port::cells_push(keys, side);
+    fg_geo_keep(boxes, out, widths, vals);
+    if fg_snap_holds(snap, out, log) == 0 {
+        fg_snap_dense(snap, out);
+        fg_layout_self(raw, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out);
+    } else {
+        crate::port::cells_push(slog, 1);
+        crate::port::cells_append(slog, twin, 0, crate::port::cells_len(twin));
+    }
+    return 1;
+}
+pub(crate) fn fg_lend_log(snap: &mut crate::port::Cells, frame: &mut crate::port::Cells, mut log: &mut crate::port::Cells, slog: &mut crate::port::Cells) -> i32 {
+    // The lend's log: `slog`'s, taken by the keep, or a delta of its own.
+    if (crate::port::cells_len(slog) > 0) && (crate::port::cells_at(slog, 0) == 1) {
+        crate::port::cells_drop(log, 0);
+        crate::port::cells_append(log, slog, 1, crate::port::cells_len(slog) - 1);
+        return crate::port::cells_len(log) / 2;
+    }
+    return fg_snap_delta(snap, frame, log, 1, &mut crate::port::Cells::new());
+}
+pub fn fg_frame_lend_snap(mut model: &mut crate::port::Cells, snap: &mut crate::port::Cells, frame: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut log: &mut crate::port::Cells, slog: &mut crate::port::Cells) -> i32 {
+    // `fg-frame-lend` of a source held as `snap` (`model` is empty), the
+    // log `slog`'s where the keep took it: 1 lent, the log made; 0 not,
+    // and the source dense in `model` again.
+    let k: i32 = fg_lend_log(snap, frame, log, slog);
+    let s: i32 = bm_stride();
+    let rows: i32 = bx_count(boxes) * bm_stride();
+    let mut i: i32 = 0;
+    let mut ok: i32 = 1;
+    if k < 0 {
+        ok = 0;
+    }
+    while (ok == 1) && (i < crate::port::cells_len(log)) {
+        let at: i32 = crate::port::cells_at(log, i);
+        let f: i32 = crate::port::cells_at(log, i) % s;
+        if (at >= rows) || ((f == bm_flex_dir()) || (f == bm_grid_rowtab())) {
+            ok = 0;
+        }
+        i += 2;
+    }
+    if ok == 0 {
+        crate::port::cells_drop(log, 0);
+        fg_snap_dense(snap, model);
+        return 0;
+    }
+    return 1;
 }
 pub(crate) fn fg_handed_oracle(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, base: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, side: i32, root: i32, nominal: i32, width: i32, height: i32, dir: i32, hvals: &mut crate::port::Cells, geo: i32) -> i32 {
     // BG oracle (D1734): the handed geometry built here again must

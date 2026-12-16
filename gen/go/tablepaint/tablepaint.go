@@ -938,7 +938,25 @@ func tpWholeAt(whole *port.Cells, nc int32, nr int32, row int32, c int32) int32 
 	return 7 * ((row * nc) + c)
 }
 
-func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, page int32, mode int32, original *port.Cells, out *port.Cells, topcut int32, botcut int32, wnc int32, wnr int32, whole *port.Cells, toprow int32, botrow int32) int32 {
+func tpOrigSide(borders *port.Cells, olen int32, box int32, side int32, field int32, absent int32) int32 {
+	bordersV := borders.V
+	if box < 0 {
+		return absent
+	}
+	if side < 0 {
+		return absent
+	}
+	if side > dlbuild.BsRule() {
+		return absent
+	}
+	var at int32 = ((box * dlbuild.BsStride()) + (side * dlbuild.BsSideStride())) + field
+	if at >= olen {
+		return absent
+	}
+	return bordersV[at]
+}
+
+func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, page int32, mode int32, original *port.Cells, olen int32, out *port.Cells, topcut int32, botcut int32, wnc int32, wnr int32, whole *port.Cells, toprow int32, botrow int32) int32 {
 	modelV := model.V
 	xsV := xs.V
 	ysV := ys.V
@@ -1048,8 +1066,8 @@ func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, 
 			port.CellsPush(out, tpPhys(mode, x, y, xend-x, yend-y, 3))
 			port.CellsPush(out, paintside)
 			port.CellsPush(out, style)
-			port.CellsPush(out, dlbuild.BsSpace(original, winner, side))
-			port.CellsPush(out, dlbuild.BsColour(original, winner, side))
+			port.CellsPush(out, tpOrigSide(original, olen, winner, side, 2, dlbuild.BgNone()))
+			port.CellsPush(out, tpOrigSide(original, olen, winner, side, 3, 0))
 			count += 1
 		}
 		at += 7
@@ -1113,13 +1131,12 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 		return 0
 	}
 	var model *port.Cells = port.NewCells()
-	var original *port.Cells = port.NewCells()
 	var members *port.Cells = port.NewCells()
 	var byBox *port.Cells = port.NewCells()
 	var byGrid *port.Cells = port.NewCells()
 	var orig *port.Cells = port.NewCells()
 	var byPage *port.Cells = port.NewCells()
-	var q int32 = 0
+	var olen int32 = port.CellsLen(borders)
 	var whole *port.Cells = port.NewCells()
 	var wfor int32 = -1
 	// D1724: a cell a box, not a zero row a box (`td-new-slotted`);
@@ -1127,10 +1144,8 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	var zero *port.Cells = port.NewCells()
 	blocklayout.BmPush(zero, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
 	tabledata.TdNewSlotted(model, n, zero)
-	for q < port.CellsLen(borders) {
-		port.CellsPush(original, port.CellsAt(borders, q))
-		q += 1
-	}
+	// D1750: no copy of the border arena: `olen` bounds what was there
+	// (`tp-orig-side`).
 	tablegrid.TgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model)
 	tableedges.TeGridIndex(boxes, model, members)
 	TpPlacementIndex(model, placed, n, byBox, byGrid)
@@ -1271,7 +1286,7 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 							toprow = TpOrigAt(model, orig, p0, toprb, tabledata.TdRow())
 							botrow = TpOrigAt(model, orig, p0, botrb, tabledata.TdRow()) + 1
 						}
-						count += tpPageEdges(model, xs, ys, b, page, mode, original, segments, topcut, botcut, wnc, wnr, whole, toprow, botrow)
+						count += tpPageEdges(model, xs, ys, b, page, mode, borders, olen, segments, topcut, botcut, wnc, wnr, whole, toprow, botrow)
 					}
 					placement += 1
 				}

@@ -874,7 +874,23 @@ pub(crate) fn tp_whole_at(whole: &mut crate::port::Cells, nc: i32, nr: i32, row:
     }
     return 7 * ((row * nc) + c);
 }
-pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port::Cells, ys: &mut crate::port::Cells, grid: i32, page: i32, mode: i32, original: &mut crate::port::Cells, mut out: &mut crate::port::Cells, topcut: i32, botcut: i32, wnc: i32, wnr: i32, whole: &mut crate::port::Cells, toprow: i32, botrow: i32) -> i32 {
+pub(crate) fn tp_orig_side(borders: &mut crate::port::Cells, olen: i32, r#box: i32, side: i32, field: i32, absent: i32) -> i32 {
+    if r#box < 0 {
+        return absent;
+    }
+    if side < 0 {
+        return absent;
+    }
+    if side > bs_rule() {
+        return absent;
+    }
+    let at: i32 = ((r#box * bs_stride()) + (side * bs_side_stride())) + field;
+    if at >= olen {
+        return absent;
+    }
+    return crate::port::cells_at(borders, at);
+}
+pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port::Cells, ys: &mut crate::port::Cells, grid: i32, page: i32, mode: i32, original: &mut crate::port::Cells, olen: i32, mut out: &mut crate::port::Cells, topcut: i32, botcut: i32, wnc: i32, wnr: i32, whole: &mut crate::port::Cells, toprow: i32, botrow: i32) -> i32 {
     let start: i32 = td_at(model, grid, td_edges());
     let end: i32 = start + td_at(model, grid, td_nedges());
     let pnr: i32 = td_at(model, grid, td_nrows());
@@ -980,8 +996,8 @@ pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port
             crate::port::cells_push(out, tp_phys(mode, x, y, xend - x, yend - y, 3));
             crate::port::cells_push(out, paintside);
             crate::port::cells_push(out, style);
-            crate::port::cells_push(out, bs_space(original, winner, side));
-            crate::port::cells_push(out, bs_colour(original, winner, side));
+            crate::port::cells_push(out, tp_orig_side(original, olen, winner, side, 2, bg_none()));
+            crate::port::cells_push(out, tp_orig_side(original, olen, winner, side, 3, 0));
             count += 1;
         }
         at += 7;
@@ -1041,13 +1057,12 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         return 0;
     }
     let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let original: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let members: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let by_box: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let by_grid: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let orig: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let by_page: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut q: i32 = 0;
+    let olen: i32 = crate::port::cells_len(borders);
     let whole: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut wfor: i32 = -1;
     // D1724: a cell a box, not a zero row a box (`td-new-slotted`);
@@ -1055,10 +1070,8 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     let zero: &mut crate::port::Cells = &mut crate::port::Cells::new();
     bm_push(zero, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
     td_new_slotted(model, n, zero);
-    while q < crate::port::cells_len(borders) {
-        crate::port::cells_push(original, crate::port::cells_at(borders, q));
-        q += 1;
-    }
+    // D1750: no copy of the border arena: `olen` bounds what was there
+    // (`tp-orig-side`).
     tg_build(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
     te_grid_index(boxes, model, members);
     tp_placement_index(model, placed, n, by_box, by_grid);
@@ -1199,7 +1212,7 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                             toprow = tp_orig_at(model, orig, p0, toprb, td_row());
                             botrow = tp_orig_at(model, orig, p0, botrb, td_row()) + 1;
                         }
-                        count += tp_page_edges(model, xs, ys, b, page, mode, original, segments, topcut, botcut, wnc, wnr, whole, toprow, botrow);
+                        count += tp_page_edges(model, xs, ys, b, page, mode, borders, olen, segments, topcut, botcut, wnc, wnr, whole, toprow, botrow);
                     }
                     placement += 1;
                 }

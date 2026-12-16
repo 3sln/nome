@@ -1405,6 +1405,36 @@ func FgApplyInsets(insets *port.Cells, side int32, facts *port.Cells, out *port.
 	return 0
 }
 
+func fgInModel(b int32, n int32) int32 {
+	// 1 when box b is one of the model's n boxes (`fg-at`'s bound).
+	if (b >= 0) && (b < n) {
+		return 1
+	}
+	return 0
+}
+
+func fgSelfAt(model *port.Cells, own int32, row int32, field int32) int32 {
+	modelV := model.V
+	// `fg-at` of a dense model's row at `row`, nought for a box past it.
+	if own == 0 {
+		return 0
+	}
+	return modelV[row+field]
+}
+
+func fgStyleSizeOf(raw *port.Cells, rb int32, rn int32, size int32, before int32, after int32, b int32, field int32, pct int32, out *port.Cells) int32 {
+	outV := out.V
+	// `fg-style-size` with the source's three cells read already.
+	var v int32 = fgAtRow(raw, rb, rn, b, field)
+	if (v == sizing.SzAuto()) && (fgAtRow(raw, rb, rn, b, pct) == sizing.SzAuto()) {
+		if size != sizing.SzAuto() {
+			v = (size + before) + after
+		}
+	}
+	outV[(b*blocklayout.BmStride())+field] = v
+	return 0
+}
+
 func fgRestore(raw *port.Cells, source *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
 	fgCopy(source, out)
 	var b int32 = 0
@@ -1450,15 +1480,74 @@ func fgRestore(raw *port.Cells, source *port.Cells, boxes *port.Cells, out *port
 	return 0
 }
 
-func FgRewidth(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, insets *port.Cells, side int32, root int32, width int32, height int32, dir int32, out *port.Cells) int32 {
+func fgRestoreSelf(raw *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
+	outV := out.V
+	var b int32 = 0
+	var rn int32 = FgRawCount(raw)
+	var sn int32 = blocklayout.BmCount(out)
+	var s int32 = blocklayout.BmStride()
+	for b < boxtree.BxCount(boxes) {
+		var k int32 = 0
+		var row int32 = b * s
+		var rb int32 = fgRawBase(raw, b)
+		var flags int32 = fgAtRow(raw, rb, rn, b, blocklayout.BmBorderBox())
+		var own int32 = fgInModel(b, sn)
+		var srcIsize int32 = fgSelfAt(out, own, row, blocklayout.BmInlineSize())
+		var srcIstart int32 = fgSelfAt(out, own, row, blocklayout.BmEdgesInlineStart())
+		var srcIend int32 = fgSelfAt(out, own, row, blocklayout.BmEdgesInlineEnd())
+		var srcBsize int32 = fgSelfAt(out, own, row, blocklayout.BmBlockSize())
+		var srcBstart int32 = fgSelfAt(out, own, row, blocklayout.BmEdgesBlockStart())
+		var srcBend int32 = fgSelfAt(out, own, row, blocklayout.BmEdgesBlockEnd())
+		var srcBbox int32 = fgSelfAt(out, own, row, blocklayout.BmBorderBox())
+		for k < 8 {
+			outV[row+k] = fgRcell(raw, rb, b, k)
+			outV[(row+blocklayout.BmEdgePct())+k] = fgRcell(raw, rb, b, blocklayout.BmEdgePct()+k)
+			k += 1
+		}
+		if (flags & 1) == 1 {
+			fgStyleSizeOf(raw, rb, rn, srcIsize, srcIstart, srcIend, b, blocklayout.BmInlineSize(), blocklayout.BmInlinePct(), out)
+			fgStyleCell(raw, rb, rn, b, blocklayout.BmInlinePct(), out)
+			fgStyleCell(raw, rb, rn, b, blocklayout.BmInlinePctAdd(), out)
+		}
+		if (flags & 2) == 2 {
+			fgStyleSizeOf(raw, rb, rn, srcBsize, srcBstart, srcBend, b, blocklayout.BmBlockSize(), blocklayout.BmBlockPct(), out)
+		}
+		if ((flags & 2) == 2) || (fgAtRow(raw, rb, rn, b, blocklayout.BmBlockPct()) != sizing.SzAuto()) {
+			fgStyleCell(raw, rb, rn, b, blocklayout.BmBlockPct(), out)
+			fgStyleCell(raw, rb, rn, b, blocklayout.BmBlockPctAdd(), out)
+		}
+		k = 0
+		for k < 2 {
+			if ((flags & 1) == 1) || (fgAtRow(raw, rb, rn, b, blocklayout.BmBoundPct()+k) != sizing.SzAuto()) {
+				fgStyleCell(raw, rb, rn, b, blocklayout.BmMinInlineSize()+k, out)
+				fgStyleCell(raw, rb, rn, b, blocklayout.BmBoundPct()+k, out)
+			}
+			if ((flags & 2) == 2) || (fgAtRow(raw, rb, rn, b, blocklayout.BmBlockBoundPct()+k) != sizing.SzAuto()) {
+				fgStyleCell(raw, rb, rn, b, blocklayout.BmMinBlock()+k, out)
+				fgStyleCell(raw, rb, rn, b, blocklayout.BmBlockBoundPct()+k, out)
+			}
+			k += 1
+		}
+		outV[row+blocklayout.BmBorderBox()] = ((flags - (flags & 512)) + (srcBbox & 512))
+		b += 1
+	}
+	return 0
+}
+
+func fgRewidthRestored(boxes *port.Cells, kids *port.Cells, facts *port.Cells, insets *port.Cells, side int32, root int32, width int32, height int32, dir int32, out *port.Cells) int32 {
+	// `fg-rewidth` after its `fg-restore` (D1750: the in-place frame's too).
 	var widths *port.Cells = port.NewCells()
 	var localFacts *port.Cells = port.NewCells()
-	fgRestore(raw, source, boxes, out)
 	FgApplyInsets(insets, side, facts, out)
 	fgCopy(facts, localFacts)
 	fgContent(out, boxes, kids, root, width, dir, widths)
 	blocklayout.BmResolveBlocks(out, localFacts, boxes, kids, root, height)
 	return 0
+}
+
+func FgRewidth(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, insets *port.Cells, side int32, root int32, width int32, height int32, dir int32, out *port.Cells) int32 {
+	fgRestore(raw, source, boxes, out)
+	return fgRewidthRestored(boxes, kids, facts, insets, side, root, width, height, dir, out)
 }
 
 func fgRestoreWidths(boxes *port.Cells, raw *port.Cells, model *port.Cells) int32 {
@@ -1513,13 +1602,14 @@ func fgTrackInputs(raw *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 	return 0
 }
 
-func FgLayoutModel(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, nominal int32, insets *port.Cells, side int32, root int32, width int32, height int32, dir int32, out *port.Cells) int32 {
+func fgLayoutRestored(raw *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, nominal int32, insets *port.Cells, side int32, root int32, width int32, height int32, dir int32, out *port.Cells) int32 {
 	insetsV := insets.V
+	// `fg-layout-model` after its `fg-restore`: nothing below reads the
+	// source, only `out` (D1750: so the frame can be built in place).
 	if ((tracks == 0) && (tables == 0)) || ((width == nominal) && (int32(len(insetsV)) == 0)) {
-		return FgRewidth(raw, source, boxes, kids, facts, insets, side, root, width, height, dir, out)
+		return fgRewidthRestored(boxes, kids, facts, insets, side, root, width, height, dir, out)
 	}
 	var localFacts *port.Cells = port.NewCells()
-	fgRestore(raw, source, boxes, out)
 	FgApplyInsets(insets, side, facts, out)
 	if tables > 0 {
 		fgRestoreWidths(boxes, raw, out)
@@ -1536,6 +1626,11 @@ func FgLayoutModel(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids 
 	}
 	blocklayout.BmResolveBlocks(out, localFacts, boxes, kids, root, height)
 	return 0
+}
+
+func FgLayoutModel(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, nominal int32, insets *port.Cells, side int32, root int32, width int32, height int32, dir int32, out *port.Cells) int32 {
+	fgRestore(raw, source, boxes, out)
+	return fgLayoutRestored(raw, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out)
 }
 
 func FgGeoMost() int32 {
@@ -1702,6 +1797,389 @@ func FgFrameUnlend(model *port.Cells, frame *port.Cells, log *port.Cells) int32 
 	// with the log's cells, `frame` kept.
 	fgCopy(frame, model)
 	return fgFrameApply(model, log)
+}
+
+func FgSnapMagic() int32 {
+	return -1750001
+}
+
+func fgSnapHead() int32 {
+	return 4
+}
+
+func FgSnapBits() int32 {
+	return 30
+}
+
+func fgSnapFull() int32 {
+	// 2 to the `fg-snap-bits`: a mask cell is full.
+	return 1073741824
+}
+
+func fgSnapMasks(s int32) int32 {
+	return (s + (FgSnapBits() - 1)) / FgSnapBits()
+}
+
+func fgSnapWalk(model *port.Cells, out *port.Cells, write int32) int32 {
+	modelV := model.V
+	outV := out.V
+	// The snapshot's length, and with `write` 1 its cells set in `out`
+	// (already that long): [magic, cells, stride, the tail's start] then
+	// a row's masks and the fields that differ from the row before (a
+	// row of noughts before the first), then the tail as it is.
+	var s int32 = blocklayout.BmStride()
+	var n int32 = int32(len(modelV))
+	var rows int32 = n / s
+	var pos int32 = fgSnapHead()
+	var r int32 = 0
+	var i int32 = 0
+	for r < rows {
+		var row int32 = r * s
+		var mpos int32 = pos
+		var f int32 = 0
+		var bits int32 = 0
+		var pow int32 = 1
+		var mi int32 = 0
+		pos += fgSnapMasks(s)
+		for f < s {
+			var v int32 = modelV[row+f]
+			var before int32 = 0
+			if r > 0 {
+				before = modelV[(row+f)-s]
+			}
+			if v != before {
+				bits += pow
+				if write == 1 {
+					outV[pos] = v
+				}
+				pos += 1
+			}
+			pow *= 2
+			f += 1
+			if (pow == fgSnapFull()) || (f == s) {
+				if write == 1 {
+					outV[mpos+mi] = bits
+				}
+				mi += 1
+				bits = 0
+				pow = 1
+			}
+		}
+		r += 1
+	}
+	if write == 1 {
+		outV[0] = FgSnapMagic()
+		outV[1] = n
+		outV[2] = s
+		outV[3] = pos
+	}
+	i = rows * s
+	for i < n {
+		if write == 1 {
+			outV[pos] = modelV[i]
+		}
+		pos += 1
+		i += 1
+	}
+	return pos
+}
+
+func FgSnap(model *port.Cells, out *port.Cells) int32 {
+	// `model` as a snapshot in `out`, exactly as long as it needs (one
+	// pass to size it, one to write it). Answers its cells.
+	port.CellsRelease(out)
+	var size int32 = fgSnapWalk(model, out, 0)
+	port.CellsFill(out, size, 0)
+	fgSnapWalk(model, out, 1)
+	return size
+}
+
+func FgSnapDense(snap *port.Cells, out *port.Cells) int32 {
+	snapV := snap.V
+	// The model a snapshot was made of, cell for cell, in `out`.
+	port.CellsRelease(out)
+	var n int32 = snapV[1]
+	var s int32 = snapV[2]
+	var rows int32 = n / s
+	var m int32 = fgSnapMasks(s)
+	var pos int32 = fgSnapHead()
+	var r int32 = 0
+	var i int32 = rows * s
+	port.CellsFill(out, n, 0)
+	for r < rows {
+		var row int32 = r * s
+		var mpos int32 = pos
+		var f int32 = 0
+		var bits int32 = 0
+		var pow int32 = 1
+		var mi int32 = 0
+		pos += m
+		for f < s {
+			if pow == 1 {
+				bits = snapV[mpos+mi]
+				mi += 1
+			}
+			if (bits & pow) != 0 {
+				port.CellsSet(out, row+f, snapV[pos])
+				pos += 1
+			} else if r > 0 {
+				var above int32 = port.CellsAt(out, (row+f)-s)
+				port.CellsSet(out, row+f, above)
+			}
+			pow *= 2
+			if pow == fgSnapFull() {
+				pow = 1
+			}
+			f += 1
+		}
+		r += 1
+	}
+	for i < n {
+		port.CellsSet(out, i, snapV[pos])
+		pos += 1
+		i += 1
+	}
+	return n
+}
+
+func FgSnapDelta(snap *port.Cells, frame *port.Cells, log *port.Cells, which int32, twin *port.Cells) int32 {
+	snapV := snap.V
+	frameV := frame.V
+	// `fg-delta` of the snapshot's model and `frame`: (address, cell)
+	// pairs into `log` (cleared first) where they differ, in address
+	// order, the cell `frame`'s for `which` 0 (`fg-delta source frame`)
+	// and the source's for 1 (`fg-delta frame source`); -1 for lengths
+	// that differ or more pairs than an eighth of the cells. For `which`
+	// 2 the frame's into `log` and the same addresses with the source's
+	// cells into `twin` (cleared first): both deltas in one pass.
+	port.CellsDrop(log, 0)
+	port.CellsDrop(twin, 0)
+	var n int32 = snapV[1]
+	var s int32 = snapV[2]
+	var rows int32 = n / s
+	var m int32 = fgSnapMasks(s)
+	var most int32 = n / 8
+	var prev *port.Cells = port.NewCells()
+	var pos int32 = fgSnapHead()
+	var r int32 = 0
+	var k int32 = 0
+	var i int32 = rows * s
+	if n != int32(len(frameV)) {
+		return -1
+	}
+	port.CellsFill(prev, s, 0)
+	for r < rows {
+		var row int32 = r * s
+		var mpos int32 = pos
+		var f int32 = 0
+		var bits int32 = 0
+		var pow int32 = 1
+		var mi int32 = 0
+		pos += m
+		for f < s {
+			if pow == 1 {
+				bits = snapV[mpos+mi]
+				mi += 1
+			}
+			if (bits & pow) != 0 {
+				port.CellsSet(prev, f, snapV[pos])
+				pos += 1
+			}
+			var sv int32 = port.CellsAt(prev, f)
+			var fv int32 = frameV[row+f]
+			if sv != fv {
+				if k >= most {
+					return -1
+				}
+				port.CellsPush(log, row+f)
+				if which == 1 {
+					port.CellsPush(log, sv)
+				} else {
+					port.CellsPush(log, fv)
+				}
+				if which == 2 {
+					port.CellsPush(twin, row+f)
+					port.CellsPush(twin, sv)
+				}
+				k += 1
+			}
+			pow *= 2
+			if pow == fgSnapFull() {
+				pow = 1
+			}
+			f += 1
+		}
+		r += 1
+	}
+	for i < n {
+		var tv int32 = snapV[pos]
+		var fw int32 = frameV[i]
+		if tv != fw {
+			if k >= most {
+				return -1
+			}
+			port.CellsPush(log, i)
+			if which == 1 {
+				port.CellsPush(log, tv)
+			} else {
+				port.CellsPush(log, fw)
+			}
+			if which == 2 {
+				port.CellsPush(twin, i)
+				port.CellsPush(twin, tv)
+			}
+			k += 1
+		}
+		pos += 1
+		i += 1
+	}
+	return k
+}
+
+func FgSnapHolds(snap *port.Cells, frame *port.Cells, log *port.Cells) int32 {
+	snapV := snap.V
+	frameV := frame.V
+	logV := log.V
+	// `fg-delta-holds` of the snapshot's model and `frame`: 1 when
+	// `frame` is the model with `log`'s cells and nothing else.
+	var n int32 = snapV[1]
+	var s int32 = snapV[2]
+	var rows int32 = n / s
+	var m int32 = fgSnapMasks(s)
+	var lm int32 = int32(len(logV))
+	var prev *port.Cells = port.NewCells()
+	var pos int32 = fgSnapHead()
+	var r int32 = 0
+	var k int32 = 0
+	var i int32 = rows * s
+	if n != int32(len(frameV)) {
+		return 0
+	}
+	port.CellsFill(prev, s, 0)
+	for r < rows {
+		var row int32 = r * s
+		var mpos int32 = pos
+		var f int32 = 0
+		var bits int32 = 0
+		var pow int32 = 1
+		var mi int32 = 0
+		pos += m
+		for f < s {
+			if pow == 1 {
+				bits = snapV[mpos+mi]
+				mi += 1
+			}
+			if (bits & pow) != 0 {
+				port.CellsSet(prev, f, snapV[pos])
+				pos += 1
+			}
+			if (k < lm) && (logV[k] == (row + f)) {
+				if frameV[row+f] != logV[k+1] {
+					return 0
+				}
+				k += 2
+			} else if port.CellsAt(prev, f) != frameV[row+f] {
+				return 0
+			}
+			pow *= 2
+			if pow == fgSnapFull() {
+				pow = 1
+			}
+			f += 1
+		}
+		r += 1
+	}
+	for i < n {
+		if (k < lm) && (logV[k] == i) {
+			if frameV[i] != logV[k+1] {
+				return 0
+			}
+			k += 2
+		} else if snapV[pos] != frameV[i] {
+			return 0
+		}
+		pos += 1
+		i += 1
+	}
+	return 1
+}
+
+func fgLayoutSelf(raw *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, nominal int32, insets *port.Cells, side int32, root int32, width int32, height int32, dir int32, out *port.Cells) int32 {
+	// `fg-layout-model` over the source held in `out` itself.
+	fgRestoreSelf(raw, boxes, out)
+	return fgLayoutRestored(raw, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out)
+}
+
+func FgFrameKeepSelf(raw *port.Cells, snap *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, nominal int32, insets *port.Cells, side int32, root int32, width int32, height int32, dir int32, out *port.Cells, keys *port.Cells, vals *port.Cells, slog *port.Cells) int32 {
+	// `fg-frame-keep` with the source in `out` (its storage the frame's)
+	// and `snap` its snapshot: the same frame, keys and values. Where the
+	// frame held, `slog` is 1 and then the lend's log (`fg-frame-lend-snap`),
+	// taken in the delta's own pass; else empty.
+	port.CellsDrop(slog, 0)
+	fgLayoutSelf(raw, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out)
+	if fgGeoFind(keys, width, height, side) >= 0 {
+		return 0
+	}
+	if (port.CellsLen(keys) / 3) >= FgGeoMost() {
+		return 0
+	}
+	var log *port.Cells = port.NewCells()
+	var widths *port.Cells = port.NewCells()
+	var twin *port.Cells = port.NewCells()
+	if FgSnapDelta(snap, out, log, 2, twin) < 0 {
+		return 0
+	}
+	fgContent(out, boxes, kids, root, width, dir, widths)
+	port.CellsPush(keys, width)
+	port.CellsPush(keys, height)
+	port.CellsPush(keys, side)
+	fgGeoKeep(boxes, out, widths, vals)
+	if FgSnapHolds(snap, out, log) == 0 {
+		FgSnapDense(snap, out)
+		fgLayoutSelf(raw, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out)
+	} else {
+		port.CellsPush(slog, 1)
+		port.CellsAppend(slog, twin, 0, port.CellsLen(twin))
+	}
+	return 1
+}
+
+func fgLendLog(snap *port.Cells, frame *port.Cells, log *port.Cells, slog *port.Cells) int32 {
+	// The lend's log: `slog`'s, taken by the keep, or a delta of its own.
+	if (port.CellsLen(slog) > 0) && (port.CellsAt(slog, 0) == 1) {
+		port.CellsDrop(log, 0)
+		port.CellsAppend(log, slog, 1, port.CellsLen(slog)-1)
+		return port.CellsLen(log) / 2
+	}
+	return FgSnapDelta(snap, frame, log, 1, port.NewCells())
+}
+
+func FgFrameLendSnap(model *port.Cells, snap *port.Cells, frame *port.Cells, boxes *port.Cells, log *port.Cells, slog *port.Cells) int32 {
+	// `fg-frame-lend` of a source held as `snap` (`model` is empty), the
+	// log `slog`'s where the keep took it: 1 lent, the log made; 0 not,
+	// and the source dense in `model` again.
+	var k int32 = fgLendLog(snap, frame, log, slog)
+	var s int32 = blocklayout.BmStride()
+	var rows int32 = boxtree.BxCount(boxes) * blocklayout.BmStride()
+	var i int32 = 0
+	var ok int32 = 1
+	if k < 0 {
+		ok = 0
+	}
+	for (ok == 1) && (i < port.CellsLen(log)) {
+		var at int32 = port.CellsAt(log, i)
+		var f int32 = port.CellsAt(log, i) % s
+		if (at >= rows) || ((f == blocklayout.BmFlexDir()) || (f == blocklayout.BmGridRowtab())) {
+			ok = 0
+		}
+		i += 2
+	}
+	if ok == 0 {
+		port.CellsDrop(log, 0)
+		FgSnapDense(snap, model)
+		return 0
+	}
+	return 1
 }
 
 func fgHandedOracle(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, base *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, side int32, root int32, nominal int32, width int32, height int32, dir int32, hvals *port.Cells, geo int32) int32 {

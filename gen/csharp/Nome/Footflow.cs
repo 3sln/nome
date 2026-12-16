@@ -1042,6 +1042,9 @@ internal static class Footflow {
         Port.Cells moracle = Port.NewCells();
         int lent = 0;
         int lendable = 1;
+        Port.Cells snap = Port.NewCells();
+        Port.Cells slog = Port.NewCells();
+        int snapped = 0;
         int factsMoved = 0;
         int built = 0;
         Port.Cells consumed = Port.NewCells();
@@ -1167,7 +1170,27 @@ internal static class Footflow {
                     Port.CellsSet(geokeys, (into * 4) + 3, capped);
                     capped = kept;
                     if (slot < 0) {
-                        if (factsMoved == 1) {
+                        // D1750: the first frame, which the flow lends the source to, is
+                        // built over the source made dense again from its snapshot
+                        // (`fg-snap`) once the source's own storage is given back -- an
+                        // exact arena, without the slack the source grew -- so two models
+                        // are never held at once.
+                        if ((lendable == 1) && (Flowpage.FgPacked(model) == 0)) {
+                            // The BG oracle's dense source, taken before the snapshot,
+                            // so the source made again is checked against the source.
+                            if (Running.RnBgOracle() == 1) {
+                                FlCopy(model, moracle);
+                            }
+                            Flowpage.FgSnap(model, snap);
+                            Port.CellsRelease(model);
+                            Flowpage.FgSnapDense(snap, mainModel);
+                            snapped = 1;
+                            if (factsMoved == 1) {
+                                Flowpage.FgFrameKeepSelf(raw, snap, boxes, kids, mainFacts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals, slog);
+                            } else {
+                                Flowpage.FgFrameKeepSelf(raw, snap, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals, slog);
+                            }
+                        } else if (factsMoved == 1) {
                             Flowpage.FgFrameKeep(raw, model, boxes, kids, mainFacts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals);
                         } else {
                             Flowpage.FgFrameKeep(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel, hkeys, hvals);
@@ -1176,10 +1199,21 @@ internal static class Footflow {
                         built = 1;
                         if (lendable == 1) {
                             lendable = 0;
-                            if (Running.RnBgOracle() == 1) {
-                                FlCopy(model, moracle);
+                            if (snapped == 1) {
+                                lent = Flowpage.FgFrameLendSnap(model, snap, mainModel, boxes, mlog, slog);
+                                // Refused, the source is dense again: the oracle checks it.
+                                if (lent == 0) {
+                                    FlLendOracle(model, moracle);
+                                }
+                                Port.CellsRelease(snap);
+                                Port.CellsRelease(slog);
+                                snapped = 0;
+                            } else {
+                                if (Running.RnBgOracle() == 1) {
+                                    FlCopy(model, moracle);
+                                }
+                                lent = Flowpage.FgFrameLend(model, mainModel, boxes, mlog);
                             }
-                            lent = Flowpage.FgFrameLend(model, mainModel, boxes, mlog);
                         }
                     }
                     modelWidth = pw;

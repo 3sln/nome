@@ -29,7 +29,7 @@
            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box rd-fp-frag
                                rd-fp-inline rd-fp-block]]
            [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color pa-bg-image pa-border]]
-           [nome.dlbuild :refer [db-pages-seal bs-stride bs-side-stride bs-rule bs-space bs-colour
+           [nome.dlbuild :refer [db-pages-seal bs-stride bs-side-stride bs-rule
                                  bg-stride bg-none]]
            [nome.tableborder :refer [bc-half-start]]
            [kin.lang :refer [defn return let set while if do comment
@@ -589,8 +589,23 @@
   (if (== (cells-len whole) 0) (return -1))
   (if (> row nr) (return -1))
   (return (* 7 (+ (* row nc) c))))
+;; D1750: A SIDE'S SPACE AND COLOUR AS THEY WERE before the table walk below
+;; changed the arena -- `bs-cell` bounded by the arena's length then, `olen`.
+;; The walk writes only width cells (field 0: a silenced box's four sides, a
+;; collapsed table's rule pointer) and appends past `olen`, so a space or a
+;; colour cell below `olen` is the one the walk began with. The walk read
+;; them from a whole copy of the arena (20 cells a box, the emission's
+;; largest transient: ~330 MB at 1,977 pages of the financial table).
+(defn ^I32 tp-orig-side [^Cells borders ^I32 olen ^I32 box ^I32 side ^I32 field ^I32 absent]
+  (if (< box 0) (return absent))
+  (if (< side 0) (return absent))
+  (if (> side (bs-rule)) (return absent))
+  (let [^I32 at (+ (+ (* box (bs-stride)) (* side (bs-side-stride))) field)]
+    (if (>= at olen) (return absent))
+    (return (cells-at borders at))))
+
 (defn ^I32 tp-page-edges [^Cells model ^Cells xs ^Cells ys ^I32 grid ^I32 page ^I32 mode
-                            ^Cells original ^:mut ^Cells out ^I32 topcut ^I32 botcut
+                            ^Cells original ^I32 olen ^:mut ^Cells out ^I32 topcut ^I32 botcut
                             ^I32 wnc ^I32 wnr ^Cells whole ^I32 toprow ^I32 botrow]
   (let [^I32 start (td-at model grid (td-edges)) ^I32 end (+ start (td-at model grid (td-nedges)))
         ^I32 pnr (td-at model grid (td-nrows))
@@ -655,8 +670,8 @@
               (cells-push out (tp-phys mode x y (- xend x) (- yend y) 2))
               (cells-push out (tp-phys mode x y (- xend x) (- yend y) 3))
               (cells-push out paintside) (cells-push out style)
-              (cells-push out (bs-space original winner side))
-              (cells-push out (bs-colour original winner side))
+              (cells-push out (tp-orig-side original olen winner side 2 (bg-none)))
+              (cells-push out (tp-orig-side original olen winner side 3 0))
               (set count (+ count 1)))))
         (set at (+ at 7))))
     (return count)))
@@ -694,9 +709,9 @@
     (while (< b n)
       (do (if (== (bx-at boxes b (bf-inner)) (it-table)) (set has 1)) (set b (+ b 1))))
     (if (== has 0) (return 0))
-    (let [^Cells model (new-cells) ^Cells original (new-cells) ^Cells members (new-cells)
+    (let [^Cells model (new-cells) ^Cells members (new-cells)
           ^Cells by-box (new-cells) ^Cells by-grid (new-cells) ^Cells orig (new-cells)
-          ^Cells by-page (new-cells) ^:mut ^I32 q 0
+          ^Cells by-page (new-cells) ^I32 olen (cells-len borders)
           ;; D1657 (B21 ST30): the whole grid's edges for a cut between rows,
           ;; one copy of `model` for the document, not one a table.
           ^Cells whole (new-cells) ^:mut ^I32 wfor -1]
@@ -705,8 +720,8 @@
       (let [^Cells zero (new-cells)]
         (bm-push zero 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
         (td-new-slotted model n zero))
-      (while (< q (cells-len borders))
-        (do (cells-push original (cells-at borders q)) (set q (+ q 1))))
+      (comment "D1750: no copy of the border arena: `olen` bounds what was there")
+      (comment "(`tp-orig-side`).")
       (tg-build boxes kids nodes attrs text t rows sizes root vw vh model)
       (te-grid-index boxes model members)
       (tp-placement-index model placed n by-box by-grid)
@@ -816,7 +831,7 @@
                                         ^I32 botrb (cells-at model (+ prows (- pnr 1)))]
                                     (set toprow (tp-orig-at model orig p0 toprb (td-row)))
                                     (set botrow (+ (tp-orig-at model orig p0 botrb (td-row)) 1)))))
-                            (set count (+ count (tp-page-edges model xs ys b page mode original
+                            (set count (+ count (tp-page-edges model xs ys b page mode borders olen
                                                                segments topcut botcut wnc wnr whole toprow botrow))))))
                       (set placement (+ placement 1))))
                   (tp-page-end model orig p0 mlen)

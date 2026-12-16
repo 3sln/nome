@@ -644,6 +644,18 @@
     (cells-append rec part 0 (cells-len part)))
   (return 0))
 
+(defn ^I32 pf-rows-take [^Cells recs ^I32 at ^:mut ^Cells colours ^:mut ^Cells borders
+                          ^:mut ^Cells radii]
+  (comment "One unit's `[n rows...]` three times, from `at` in `recs`, onto")
+  (comment "the background, border and radii arenas.")
+  (let [^I32 nbg (cells-at recs at)
+        ^I32 bd (+ (+ at 1) nbg) ^I32 nbd (cells-at recs bd)
+        ^I32 ra (+ (+ bd 1) nbd) ^I32 nra (cells-at recs ra)]
+    (cells-append colours recs (+ at 1) nbg)
+    (cells-append borders recs (+ bd 1) nbd)
+    (cells-append radii recs (+ ra 1) nra)
+    (return nra)))
+
 (defn ^:pub ^I32 pf-box-rows [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
                               ^Cells sizes ^Cells lens ^I32 root ^I32 vw ^I32 vh
                               ^:mut ^Cells colours ^:mut ^Cells borders
@@ -660,23 +672,20 @@
     (cells-drop colours 0)
     (cells-drop borders 0)
     (cells-drop radii 0)
+    (comment "D1750: run here, each unit's rows go straight to the three")
+    (comment "arenas, the same concatenation as through `recs` -- which held")
+    (comment "every unit's rows beside the arenas made of them (the emission's")
+    (comment "second-largest transient, two of the three arenas' worth).")
     (if (== (rows-each boxes nodes t rows sizes lens dims units recs rspans) 0)
       (let [^:mut ^I32 u 0]
         (while (< u units)
           (do (pf-rows-job boxes nodes t rows sizes lens dims u rec)
-              (cells-push rspans (cells-len recs))
-              (cells-push rspans (cells-len rec))
-              (cells-append recs rec 0 (cells-len rec))
-              (set u (+ u 1))))))
-    (let [^:mut ^I32 j 0]
-      (while (< j units)
-        (let [^I32 at (cells-at rspans (* 2 j)) ^I32 nbg (cells-at recs at)
-              ^I32 bd (+ (+ at 1) nbg) ^I32 nbd (cells-at recs bd)
-              ^I32 ra (+ (+ bd 1) nbd) ^I32 nra (cells-at recs ra)]
-          (cells-append colours recs (+ at 1) nbg)
-          (cells-append borders recs (+ bd 1) nbd)
-          (cells-append radii recs (+ ra 1) nra)
-          (set j (+ j 1)))))
+              (pf-rows-take rec 0 colours borders radii)
+              (set u (+ u 1)))))
+      (let [^:mut ^I32 j 0]
+        (while (< j units)
+          (do (pf-rows-take recs (cells-at rspans (* 2 j)) colours borders radii)
+              (set j (+ j 1))))))
     (pf-canvas-propagate boxes nodes t rows colours)
     (return n)))
 

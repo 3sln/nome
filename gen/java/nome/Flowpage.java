@@ -1268,6 +1268,31 @@ final class Flowpage {
         }
         return 0;
     }
+    public static int fgInModel(int b, int n) {
+        // 1 when box b is one of the model's n boxes (`fg-at`'s bound).
+        if ((b >= 0) && (b < n)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int fgSelfAt(Port.Cells model, int own, int row, int field) {
+        // `fg-at` of a dense model's row at `row`, nought for a box past it.
+        if (own == 0) {
+            return 0;
+        }
+        return Port.cellsAt(model, row + field);
+    }
+    public static int fgStyleSizeOf(Port.Cells raw, int rb, int rn, int size, int before, int after, int b, int field, int pct, Port.Cells out) {
+        // `fg-style-size` with the source's three cells read already.
+        int v = fgAtRow(raw, rb, rn, b, field);
+        if ((v == Sizing.szAuto()) && (fgAtRow(raw, rb, rn, b, pct) == Sizing.szAuto())) {
+            if (size != Sizing.szAuto()) {
+                v = (size + before) + after;
+            }
+        }
+        Port.cellsSet(out, (b * Blocklayout.bmStride()) + field, v);
+        return 0;
+    }
     public static int fgRestore(Port.Cells raw, Port.Cells source, Port.Cells boxes, Port.Cells out) {
         fgCopy(source, out);
         int b = 0;
@@ -1312,15 +1337,71 @@ final class Flowpage {
         }
         return 0;
     }
-    public static int fgRewidth(Port.Cells raw, Port.Cells source, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells insets, int side, int root, int width, int height, int dir, Port.Cells out) {
+    public static int fgRestoreSelf(Port.Cells raw, Port.Cells boxes, Port.Cells out) {
+        int b = 0;
+        int rn = fgRawCount(raw);
+        int sn = Blocklayout.bmCount(out);
+        int s = Blocklayout.bmStride();
+        while (b < Boxtree.bxCount(boxes)) {
+            int k = 0;
+            int row = b * s;
+            int rb = fgRawBase(raw, b);
+            int flags = fgAtRow(raw, rb, rn, b, Blocklayout.bmBorderBox());
+            int own = fgInModel(b, sn);
+            int srcIsize = fgSelfAt(out, own, row, Blocklayout.bmInlineSize());
+            int srcIstart = fgSelfAt(out, own, row, Blocklayout.bmEdgesInlineStart());
+            int srcIend = fgSelfAt(out, own, row, Blocklayout.bmEdgesInlineEnd());
+            int srcBsize = fgSelfAt(out, own, row, Blocklayout.bmBlockSize());
+            int srcBstart = fgSelfAt(out, own, row, Blocklayout.bmEdgesBlockStart());
+            int srcBend = fgSelfAt(out, own, row, Blocklayout.bmEdgesBlockEnd());
+            int srcBbox = fgSelfAt(out, own, row, Blocklayout.bmBorderBox());
+            while (k < 8) {
+                Port.cellsSet(out, row + k, fgRcell(raw, rb, b, k));
+                Port.cellsSet(out, (row + Blocklayout.bmEdgePct()) + k, fgRcell(raw, rb, b, Blocklayout.bmEdgePct() + k));
+                k += 1;
+            }
+            if ((flags & 1) == 1) {
+                fgStyleSizeOf(raw, rb, rn, srcIsize, srcIstart, srcIend, b, Blocklayout.bmInlineSize(), Blocklayout.bmInlinePct(), out);
+                fgStyleCell(raw, rb, rn, b, Blocklayout.bmInlinePct(), out);
+                fgStyleCell(raw, rb, rn, b, Blocklayout.bmInlinePctAdd(), out);
+            }
+            if ((flags & 2) == 2) {
+                fgStyleSizeOf(raw, rb, rn, srcBsize, srcBstart, srcBend, b, Blocklayout.bmBlockSize(), Blocklayout.bmBlockPct(), out);
+            }
+            if (((flags & 2) == 2) || (fgAtRow(raw, rb, rn, b, Blocklayout.bmBlockPct()) != Sizing.szAuto())) {
+                fgStyleCell(raw, rb, rn, b, Blocklayout.bmBlockPct(), out);
+                fgStyleCell(raw, rb, rn, b, Blocklayout.bmBlockPctAdd(), out);
+            }
+            k = 0;
+            while (k < 2) {
+                if (((flags & 1) == 1) || (fgAtRow(raw, rb, rn, b, Blocklayout.bmBoundPct() + k) != Sizing.szAuto())) {
+                    fgStyleCell(raw, rb, rn, b, Blocklayout.bmMinInlineSize() + k, out);
+                    fgStyleCell(raw, rb, rn, b, Blocklayout.bmBoundPct() + k, out);
+                }
+                if (((flags & 2) == 2) || (fgAtRow(raw, rb, rn, b, Blocklayout.bmBlockBoundPct() + k) != Sizing.szAuto())) {
+                    fgStyleCell(raw, rb, rn, b, Blocklayout.bmMinBlock() + k, out);
+                    fgStyleCell(raw, rb, rn, b, Blocklayout.bmBlockBoundPct() + k, out);
+                }
+                k += 1;
+            }
+            Port.cellsSet(out, row + Blocklayout.bmBorderBox(), (flags - (flags & 512)) + (srcBbox & 512));
+            b += 1;
+        }
+        return 0;
+    }
+    public static int fgRewidthRestored(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells insets, int side, int root, int width, int height, int dir, Port.Cells out) {
+        // `fg-rewidth` after its `fg-restore` (D1750: the in-place frame's too).
         Port.Cells widths = Port.newCells();
         Port.Cells localFacts = Port.newCells();
-        fgRestore(raw, source, boxes, out);
         fgApplyInsets(insets, side, facts, out);
         fgCopy(facts, localFacts);
         fgContent(out, boxes, kids, root, width, dir, widths);
         Blocklayout.bmResolveBlocks(out, localFacts, boxes, kids, root, height);
         return 0;
+    }
+    public static int fgRewidth(Port.Cells raw, Port.Cells source, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells insets, int side, int root, int width, int height, int dir, Port.Cells out) {
+        fgRestore(raw, source, boxes, out);
+        return fgRewidthRestored(boxes, kids, facts, insets, side, root, width, height, dir, out);
     }
     public static int fgRestoreWidths(Port.Cells boxes, Port.Cells raw, Port.Cells model) {
         int b = 0;
@@ -1371,12 +1452,13 @@ final class Flowpage {
         }
         return 0;
     }
-    public static int fgLayoutModel(Port.Cells raw, Port.Cells source, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, int nominal, Port.Cells insets, int side, int root, int width, int height, int dir, Port.Cells out) {
+    public static int fgLayoutRestored(Port.Cells raw, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, int nominal, Port.Cells insets, int side, int root, int width, int height, int dir, Port.Cells out) {
+        // `fg-layout-model` after its `fg-restore`: nothing below reads the
+        // source, only `out` (D1750: so the frame can be built in place).
         if (((tracks == 0) && (tables == 0)) || ((width == nominal) && (Port.cellsLen(insets) == 0))) {
-            return fgRewidth(raw, source, boxes, kids, facts, insets, side, root, width, height, dir, out);
+            return fgRewidthRestored(boxes, kids, facts, insets, side, root, width, height, dir, out);
         }
         Port.Cells localFacts = Port.newCells();
-        fgRestore(raw, source, boxes, out);
         fgApplyInsets(insets, side, facts, out);
         if (tables > 0) {
             fgRestoreWidths(boxes, raw, out);
@@ -1393,6 +1475,10 @@ final class Flowpage {
         }
         Blocklayout.bmResolveBlocks(out, localFacts, boxes, kids, root, height);
         return 0;
+    }
+    public static int fgLayoutModel(Port.Cells raw, Port.Cells source, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, int nominal, Port.Cells insets, int side, int root, int width, int height, int dir, Port.Cells out) {
+        fgRestore(raw, source, boxes, out);
+        return fgLayoutRestored(raw, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out);
     }
     public static int fgGeoMost() {
         return 16;
@@ -1540,6 +1626,367 @@ final class Flowpage {
         // with the log's cells, `frame` kept.
         fgCopy(frame, model);
         return fgFrameApply(model, log);
+    }
+    public static int fgSnapMagic() {
+        return -1750001;
+    }
+    public static int fgSnapHead() {
+        return 4;
+    }
+    public static int fgSnapBits() {
+        return 30;
+    }
+    public static int fgSnapFull() {
+        // 2 to the `fg-snap-bits`: a mask cell is full.
+        return 1073741824;
+    }
+    public static int fgSnapMasks(int s) {
+        return (s + (fgSnapBits() - 1)) / fgSnapBits();
+    }
+    public static int fgSnapWalk(Port.Cells model, Port.Cells out, int write) {
+        // The snapshot's length, and with `write` 1 its cells set in `out`
+        // (already that long): [magic, cells, stride, the tail's start] then
+        // a row's masks and the fields that differ from the row before (a
+        // row of noughts before the first), then the tail as it is.
+        int s = Blocklayout.bmStride();
+        int n = Port.cellsLen(model);
+        int rows = n / s;
+        int pos = fgSnapHead();
+        int r = 0;
+        int i = 0;
+        while (r < rows) {
+            int row = r * s;
+            int mpos = pos;
+            int f = 0;
+            int bits = 0;
+            int pow = 1;
+            int mi = 0;
+            pos += fgSnapMasks(s);
+            while (f < s) {
+                int v = Port.cellsAt(model, row + f);
+                int before = 0;
+                if (r > 0) {
+                    before = Port.cellsAt(model, (row + f) - s);
+                }
+                if (v != before) {
+                    bits += pow;
+                    if (write == 1) {
+                        Port.cellsSet(out, pos, v);
+                    }
+                    pos += 1;
+                }
+                pow *= 2;
+                f += 1;
+                if ((pow == fgSnapFull()) || (f == s)) {
+                    if (write == 1) {
+                        Port.cellsSet(out, mpos + mi, bits);
+                    }
+                    mi += 1;
+                    bits = 0;
+                    pow = 1;
+                }
+            }
+            r += 1;
+        }
+        if (write == 1) {
+            Port.cellsSet(out, 0, fgSnapMagic());
+            Port.cellsSet(out, 1, n);
+            Port.cellsSet(out, 2, s);
+            Port.cellsSet(out, 3, pos);
+        }
+        i = rows * s;
+        while (i < n) {
+            if (write == 1) {
+                Port.cellsSet(out, pos, Port.cellsAt(model, i));
+            }
+            pos += 1;
+            i += 1;
+        }
+        return pos;
+    }
+    public static int fgSnap(Port.Cells model, Port.Cells out) {
+        // `model` as a snapshot in `out`, exactly as long as it needs (one
+        // pass to size it, one to write it). Answers its cells.
+        Port.cellsRelease(out);
+        int size = fgSnapWalk(model, out, 0);
+        Port.cellsFill(out, size, 0);
+        fgSnapWalk(model, out, 1);
+        return size;
+    }
+    public static int fgSnapDense(Port.Cells snap, Port.Cells out) {
+        // The model a snapshot was made of, cell for cell, in `out`.
+        Port.cellsRelease(out);
+        int n = Port.cellsAt(snap, 1);
+        int s = Port.cellsAt(snap, 2);
+        int rows = n / s;
+        int m = fgSnapMasks(s);
+        int pos = fgSnapHead();
+        int r = 0;
+        int i = rows * s;
+        Port.cellsFill(out, n, 0);
+        while (r < rows) {
+            int row = r * s;
+            int mpos = pos;
+            int f = 0;
+            int bits = 0;
+            int pow = 1;
+            int mi = 0;
+            pos += m;
+            while (f < s) {
+                if (pow == 1) {
+                    bits = Port.cellsAt(snap, mpos + mi);
+                    mi += 1;
+                }
+                if ((bits & pow) != 0) {
+                    Port.cellsSet(out, row + f, Port.cellsAt(snap, pos));
+                    pos += 1;
+                } else if (r > 0) {
+                    int above = Port.cellsAt(out, (row + f) - s);
+                    Port.cellsSet(out, row + f, above);
+                }
+                pow *= 2;
+                if (pow == fgSnapFull()) {
+                    pow = 1;
+                }
+                f += 1;
+            }
+            r += 1;
+        }
+        while (i < n) {
+            Port.cellsSet(out, i, Port.cellsAt(snap, pos));
+            pos += 1;
+            i += 1;
+        }
+        return n;
+    }
+    public static int fgSnapDelta(Port.Cells snap, Port.Cells frame, Port.Cells log, int which, Port.Cells twin) {
+        // `fg-delta` of the snapshot's model and `frame`: (address, cell)
+        // pairs into `log` (cleared first) where they differ, in address
+        // order, the cell `frame`'s for `which` 0 (`fg-delta source frame`)
+        // and the source's for 1 (`fg-delta frame source`); -1 for lengths
+        // that differ or more pairs than an eighth of the cells. For `which`
+        // 2 the frame's into `log` and the same addresses with the source's
+        // cells into `twin` (cleared first): both deltas in one pass.
+        Port.cellsDrop(log, 0);
+        Port.cellsDrop(twin, 0);
+        int n = Port.cellsAt(snap, 1);
+        int s = Port.cellsAt(snap, 2);
+        int rows = n / s;
+        int m = fgSnapMasks(s);
+        int most = n / 8;
+        Port.Cells prev = Port.newCells();
+        int pos = fgSnapHead();
+        int r = 0;
+        int k = 0;
+        int i = rows * s;
+        if (n != Port.cellsLen(frame)) {
+            return -1;
+        }
+        Port.cellsFill(prev, s, 0);
+        while (r < rows) {
+            int row = r * s;
+            int mpos = pos;
+            int f = 0;
+            int bits = 0;
+            int pow = 1;
+            int mi = 0;
+            pos += m;
+            while (f < s) {
+                if (pow == 1) {
+                    bits = Port.cellsAt(snap, mpos + mi);
+                    mi += 1;
+                }
+                if ((bits & pow) != 0) {
+                    Port.cellsSet(prev, f, Port.cellsAt(snap, pos));
+                    pos += 1;
+                }
+                int sv = Port.cellsAt(prev, f);
+                int fv = Port.cellsAt(frame, row + f);
+                if (sv != fv) {
+                    if (k >= most) {
+                        return -1;
+                    }
+                    Port.cellsPush(log, row + f);
+                    if (which == 1) {
+                        Port.cellsPush(log, sv);
+                    } else {
+                        Port.cellsPush(log, fv);
+                    }
+                    if (which == 2) {
+                        Port.cellsPush(twin, row + f);
+                        Port.cellsPush(twin, sv);
+                    }
+                    k += 1;
+                }
+                pow *= 2;
+                if (pow == fgSnapFull()) {
+                    pow = 1;
+                }
+                f += 1;
+            }
+            r += 1;
+        }
+        while (i < n) {
+            int tv = Port.cellsAt(snap, pos);
+            int fw = Port.cellsAt(frame, i);
+            if (tv != fw) {
+                if (k >= most) {
+                    return -1;
+                }
+                Port.cellsPush(log, i);
+                if (which == 1) {
+                    Port.cellsPush(log, tv);
+                } else {
+                    Port.cellsPush(log, fw);
+                }
+                if (which == 2) {
+                    Port.cellsPush(twin, i);
+                    Port.cellsPush(twin, tv);
+                }
+                k += 1;
+            }
+            pos += 1;
+            i += 1;
+        }
+        return k;
+    }
+    public static int fgSnapHolds(Port.Cells snap, Port.Cells frame, Port.Cells log) {
+        // `fg-delta-holds` of the snapshot's model and `frame`: 1 when
+        // `frame` is the model with `log`'s cells and nothing else.
+        int n = Port.cellsAt(snap, 1);
+        int s = Port.cellsAt(snap, 2);
+        int rows = n / s;
+        int m = fgSnapMasks(s);
+        int lm = Port.cellsLen(log);
+        Port.Cells prev = Port.newCells();
+        int pos = fgSnapHead();
+        int r = 0;
+        int k = 0;
+        int i = rows * s;
+        if (n != Port.cellsLen(frame)) {
+            return 0;
+        }
+        Port.cellsFill(prev, s, 0);
+        while (r < rows) {
+            int row = r * s;
+            int mpos = pos;
+            int f = 0;
+            int bits = 0;
+            int pow = 1;
+            int mi = 0;
+            pos += m;
+            while (f < s) {
+                if (pow == 1) {
+                    bits = Port.cellsAt(snap, mpos + mi);
+                    mi += 1;
+                }
+                if ((bits & pow) != 0) {
+                    Port.cellsSet(prev, f, Port.cellsAt(snap, pos));
+                    pos += 1;
+                }
+                if ((k < lm) && (Port.cellsAt(log, k) == (row + f))) {
+                    if (Port.cellsAt(frame, row + f) != Port.cellsAt(log, k + 1)) {
+                        return 0;
+                    }
+                    k += 2;
+                } else if (Port.cellsAt(prev, f) != Port.cellsAt(frame, row + f)) {
+                    return 0;
+                }
+                pow *= 2;
+                if (pow == fgSnapFull()) {
+                    pow = 1;
+                }
+                f += 1;
+            }
+            r += 1;
+        }
+        while (i < n) {
+            if ((k < lm) && (Port.cellsAt(log, k) == i)) {
+                if (Port.cellsAt(frame, i) != Port.cellsAt(log, k + 1)) {
+                    return 0;
+                }
+                k += 2;
+            } else if (Port.cellsAt(snap, pos) != Port.cellsAt(frame, i)) {
+                return 0;
+            }
+            pos += 1;
+            i += 1;
+        }
+        return 1;
+    }
+    public static int fgLayoutSelf(Port.Cells raw, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, int nominal, Port.Cells insets, int side, int root, int width, int height, int dir, Port.Cells out) {
+        // `fg-layout-model` over the source held in `out` itself.
+        fgRestoreSelf(raw, boxes, out);
+        return fgLayoutRestored(raw, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out);
+    }
+    public static int fgFrameKeepSelf(Port.Cells raw, Port.Cells snap, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, int nominal, Port.Cells insets, int side, int root, int width, int height, int dir, Port.Cells out, Port.Cells keys, Port.Cells vals, Port.Cells slog) {
+        // `fg-frame-keep` with the source in `out` (its storage the frame's)
+        // and `snap` its snapshot: the same frame, keys and values. Where the
+        // frame held, `slog` is 1 and then the lend's log (`fg-frame-lend-snap`),
+        // taken in the delta's own pass; else empty.
+        Port.cellsDrop(slog, 0);
+        fgLayoutSelf(raw, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out);
+        if (fgGeoFind(keys, width, height, side) >= 0) {
+            return 0;
+        }
+        if ((Port.cellsLen(keys) / 3) >= fgGeoMost()) {
+            return 0;
+        }
+        Port.Cells log = Port.newCells();
+        Port.Cells widths = Port.newCells();
+        Port.Cells twin = Port.newCells();
+        if (fgSnapDelta(snap, out, log, 2, twin) < 0) {
+            return 0;
+        }
+        fgContent(out, boxes, kids, root, width, dir, widths);
+        Port.cellsPush(keys, width);
+        Port.cellsPush(keys, height);
+        Port.cellsPush(keys, side);
+        fgGeoKeep(boxes, out, widths, vals);
+        if (fgSnapHolds(snap, out, log) == 0) {
+            fgSnapDense(snap, out);
+            fgLayoutSelf(raw, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, out);
+        } else {
+            Port.cellsPush(slog, 1);
+            Port.cellsAppend(slog, twin, 0, Port.cellsLen(twin));
+        }
+        return 1;
+    }
+    public static int fgLendLog(Port.Cells snap, Port.Cells frame, Port.Cells log, Port.Cells slog) {
+        // The lend's log: `slog`'s, taken by the keep, or a delta of its own.
+        if ((Port.cellsLen(slog) > 0) && (Port.cellsAt(slog, 0) == 1)) {
+            Port.cellsDrop(log, 0);
+            Port.cellsAppend(log, slog, 1, Port.cellsLen(slog) - 1);
+            return Port.cellsLen(log) / 2;
+        }
+        return fgSnapDelta(snap, frame, log, 1, Port.newCells());
+    }
+    public static int fgFrameLendSnap(Port.Cells model, Port.Cells snap, Port.Cells frame, Port.Cells boxes, Port.Cells log, Port.Cells slog) {
+        // `fg-frame-lend` of a source held as `snap` (`model` is empty), the
+        // log `slog`'s where the keep took it: 1 lent, the log made; 0 not,
+        // and the source dense in `model` again.
+        int k = fgLendLog(snap, frame, log, slog);
+        int s = Blocklayout.bmStride();
+        int rows = Boxtree.bxCount(boxes) * Blocklayout.bmStride();
+        int i = 0;
+        int ok = 1;
+        if (k < 0) {
+            ok = 0;
+        }
+        while ((ok == 1) && (i < Port.cellsLen(log))) {
+            int at = Port.cellsAt(log, i);
+            int f = Port.cellsAt(log, i) % s;
+            if ((at >= rows) || ((f == Blocklayout.bmFlexDir()) || (f == Blocklayout.bmGridRowtab()))) {
+                ok = 0;
+            }
+            i += 2;
+        }
+        if (ok == 0) {
+            Port.cellsDrop(log, 0);
+            fgSnapDense(snap, model);
+            return 0;
+        }
+        return 1;
     }
     public static int fgHandedOracle(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells base, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int side, int root, int nominal, int width, int height, int dir, Port.Cells hvals, int geo) {
         // BG oracle (D1734): the handed geometry built here again must

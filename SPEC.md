@@ -4041,6 +4041,38 @@ row and intrinsic sizes too. Those arenas stay whole-document while emission
 reads every page's runs after the loop: producing them a window at a time
 waits for speculative emission inside the round (BG2b-4b (3)).
 
+*And since D1750*: what speculative emission would sit on is no longer a
+whole-document copy. The run's highest point had been set BEFORE THE FIRST
+PAGE: the flow's first frame (`fg-frame-keep`) was a whole copy of the source
+model made while the source was held, two models live at once until
+`fg-frame-lend` gave the source back. Where the flow lends the source (its
+first frame), the source is now kept as a SNAPSHOT (`fg-snap`: each row as
+the fields that differ from the row before it, a mask of 30 fields a cell
+and their values, the cells past the last row as they are -- a quarter of
+the model on the financial table), its storage given back, the source made
+dense again from the snapshot as the frame's own exact arena
+(`fg-snap-dense`) and the frame built over it (`fg-restore-self`, which
+reads each box's seven source cells before it writes the box's row, then
+`fg-layout-restored`, the rest of `fg-layout-model`, which reads no source).
+Every question the copy answered is answered from the snapshot -- the delta
+and the hold test (`fg-snap-delta`, `fg-snap-holds`), the lend's log of the
+source's cells (`fg-frame-lend-snap`), the source dense again where the lend
+is refused -- cell for cell; the BG oracle keeps the dense source taken
+before the snapshot and compares the source made again with it, lent or
+refused. And emission's two largest transients, which an emission inside the
+round would add to the round's live set, are gone: the table painter's whole
+copy of the border arena (`tp-page-edges` reads a side's space and colour,
+which its walk never writes, bounded by the arena's length before the walk,
+`tp-orig-side`), and `pf-box-rows`' arena of every unit's rows beside the
+three arenas made of them (each unit's rows appended as they are made where
+no executor runs the units). What still keeps a window's pages from being
+emitted inside the round, read off every post-loop reader of the text pass's
+arenas, is in the research note's section 20: a document's page streams name
+`counter(pages)` (the financial report's "Page X of Y"), which no window
+knows until the last page is laid out; `tp-plain-clusters` and the paint
+inputs are whole-document walks in box order; and `Engine.Project` answers a
+projection `Emit` may emit any number of times.
+
 **Counters, list numbering and quote depth follow the FLAT tree** (D1641).
 css-lists-3 4.4 resolves counters over the element tree in tree order (an
 element's counters from its parent and preceding sibling, their values from the

@@ -1,0 +1,21 @@
+# D1750 mutants. Laws: mutunit.sh (flowpagetest's Go laws over gen/go, one generated
+# file patched); driver: mutdrv.sh (the new Go driver patched, each input against the
+# unpatched one). RED = a law fails / bytes differ / the render panics.
+## laws (flowpage.go)
+m1  fg-snap-dense: a field equal to the row above left nought           RED  TestTheSourceSnapshotAnswersAsTheDenseSource
+m2  fg-snap-delta: the mask cell read at (f+1)/30                        SURVIVED: equivalent (a mask cell is reloaded only where f is a multiple of 30, where (f+1)/30 = f/30)
+m2b fg-snap-delta: pow not reset at a mask edge (before D1750's bit test) RED  TestTheSourceSnapshotAnswersAsTheDenseSource
+m2c fg-snap-delta: the mask index not advanced                           RED  both laws
+m2d fg-snap-delta: pow not reset at a full mask cell                     RED  both laws
+m3  fg-restore-self: the source's start edge read after the row's edges are written  RED  TestTheFrameBuiltInPlaceIsTheCopyBuiltFrame
+m4  fg-frame-lend-snap: the log takes the frame's cells, not the source's RED  TestTheFrameBuiltInPlaceIsTheCopyBuiltFrame
+m5  fg-snap-holds: a logged cell's value not checked                     RED  TestTheSourceSnapshotAnswersAsTheDenseSource (after the law was strengthened: it SURVIVED the first law, which changed only unlogged cells)
+m6  fg-snap-walk: every mask cell written to the row's first slot        RED  both laws
+m7  fg-snap-delta which 2: the twin log takes the frame's cells          RED  both laws
+m8  fg-lend-log: the keep's log read with its header cell                RED  TestTheFrameBuiltInPlaceIsTheCopyBuiltFrame
+## driver (inputs: single500 = financial --pages 500, 449 pages; test/tables/css2-tables.html;
+## test/driver/render/table-invoice.html; test/wpt/css/css-tables/border-collapse-empty-cell.html; book24)
+d1  tp-orig-side: an edge's space read from the width cell               SURVIVED on all five: a space that is not bg-none paints as sRGB (equivalent on these inputs)
+d1b tp-orig-side: an edge's colour read from box 0, absent as 12345      RED  (bytes) single500, table-invoice
+d2  pf-rows-take: border and radii rows appended swapped                 RED  (panic, index out of range) all five
+d3  fl-run: the frame built over an empty arena (no fg-snap-dense)       RED  (panic) single500; the other four take no lend (same bytes)
