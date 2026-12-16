@@ -2235,3 +2235,245 @@ projects the same. TARGET ~0.1 MB a page: NOT MET (0.35-0.44).
    19.3 (2)).
 4. **The general block flow** (reason 128) and the guess's fallbacks (19.3
    (4)).
+
+## 21. BG2b-4b: the compact held-page form -- a page's stream deflated as far as no later byte can change it, finished once `counter(pages)` is known (D1761, design spike)
+
+### 21.0 The answer, said first
+
+The ask (D1760's first step, 20.4 (2)): each page's emission produced as soon
+as its window is laid out in the final round and held compactly until the
+streams can be finished, so that the window's text-pass arenas and paint
+inputs can be given back behind it. A spike: probes in a scratch copy of the
+Go driver (data/d1761: `emitprobe.go`, `heldprefix.go`, `arenaprobe.go`,
+`patch.py`, README.txt), the single-table financial report at 1,977 pages
+(`financial.py --pages 2000`) and 167 pages (`--pages 200`), main 53e7cc4ab;
+no product code. The probed driver's PDF is the same bytes with and without
+the per-page probe.
+
+* **A page's content stream waits on exactly one thing in the windowed class:
+  its margin boxes**, which are a SUFFIX of the page's tape (D1110: drawn after
+  the page's own commands, off `geo`'s tail; the page background, canvas and
+  border are PREPENDED, from the page's geometry). Measured on every page of
+  both documents: the page's operators are the body's operators followed by
+  the margin's, each lowered alone from a fresh state (`ops(body ++ margin) =
+  ops(body) ++ ops(margin)`, 1,977 of 1,977 pages and 167 of 167). Nothing
+  else in a stream names a forward fact: faces and pictures by resource name,
+  glyph ids the face's own (Identity-H), alphas by value (`/A128`); a page
+  reference in content is reason 2, outside the class.
+* **The recommended held form is (c), THE SETTLED DEFLATE PREFIX**: the page's
+  body (the shift and the body's operators) deflated by `dz-zlib`'s own
+  strategy as far as no later byte can change a token, the rest finished once
+  the margin boxes exist. 16,958 bytes a page held (the finished stream is
+  18,238), 7.5x smaller than the body's operator bytes and 4.4x smaller than
+  its tape as cells -- and THE STITCHED STREAM IS `dz-zlib`'S, BYTE FOR BYTE,
+  on all 1,977 pages (and 167 of 167). The arenas it lets go are 229 KB a
+  page of paint inputs and 157 KB of the projection's text and fragment
+  arenas (cells, exact): 23x the held form.
+* **By itself it lowers the run's peak only ~3%**, because the four peaks are
+  of a height (20.3): it removes the after-loop and emission peaks (2,031 and
+  1,984 MB live at 1,977 pages) and leaves the prelude's (1,975), which holds
+  the text pass's arenas whole. Its worth is what it unblocks: the text pass
+  a window at a time (-0.10 to -0.14 MB a page) and then the layout model by
+  window (-0.24), which together bring eager 50,000 pages from ~26 GB live to
+  ~8-12 GB -- the input's own size (0.13 MB a page of cells, ~0.24 in Go's
+  heap), still above 0.1 MB a page (21.4).
+
+### 21.1 What a page's emission depends on that its window does not know
+
+| dependency | where it is read | in the windowed class (named-page flow, one layout, no footnote) | the held form's answer |
+| --- | --- | --- | --- |
+| `counter(pages)` in a margin box (the report's "Page X of Y") | `mg-pass` after the loop; its tape on `geo`'s tail, appended after the page's own commands | final only after the last page; never moves the page area (the page box less `@page`'s margins, D1110), so no round depends on it | the margin boxes stay where they are -- laid out after the loop, a window at a time -- and are the stream's SUFFIX (21.3) |
+| `counter(pages)`/`target-counter()` in content | a box's text in the flow | reason 2 (page references): not in the class | held mode refused; today's path |
+| font subsets, widths, ToUnicode | `ef-file-early` at the end (D1630: fonts last) | glyph ids are the face's own: no stream names a subset index | nothing in the stream. The first-seen order of `pairs` (so `keeps`) is replayed at the end: each held page keeps the body glyphs no earlier BODY drew -- 118 for the whole 1,977-page document (64 on page 2, at most 58 on any later page) -- and the end folds, page by page, that list then the margin's glyphs, deduplicating: today's order exactly (a glyph new to the bodies but drawn by an earlier margin falls out of the fold as it falls out of today's scan) |
+| alphas (`/ExtGState`) | the tape scan in `ep-pages-file` | named by value | the same first-seen replay |
+| resource names, per-page dictionaries (D1756) | `pd-pics-name` (first use on the page), page objects at the end | local to the page | a held record of a few cells a page (faces, alphas, pictures drawn), which the page object is written from |
+| outline, named destinations, links | `ef-bookmarks` (`rd-first-placement`), `ef-anchor-index`, `ef-links` (`rd-place-link-rows` over frags, placed, windows; clipped by paint's overflow rows and borders) | the boxes are the window's | per-window records keyed by today's order (box rank, then fragment), sorted at the end: a row a bookmark, a destination an id, a link row a fragment. The financial report has no links (`linkRows` empty) |
+| structure tree (MCIDs, ParentTree) | `st-begin`/`st-mark` while lowering; the tree at the end | marks are made in lowering order; margin boxes are artifacts (`st-artifact`) | none beyond lowering bodies in page order |
+| `tp-plain-clusters` | after the margin pass; marks a feature cluster plain (`code` -1) from the map of EVERY ToUnicode pair, the text pass's and the margin boxes' (`mg-pass` appends to `uni`) | the text pass's pairs are complete in the prelude (its last pass is the prelude's, D1743); the margin boxes' are not | decide with the prelude's map in the round; at the end compare it with the final map on the keys any held page's feature cluster used (a per-document set, bounded by the faces' glyph counts). A key that changed is a MISS: counted, refused by the BG oracle, the document projected again with held mode off (time, never bytes; D1743's rule). A margin pair changes a key only when one glyph of the margin's face is reached from two characters, which nothing in the financial documents does |
+| `Engine.Project` -> `Emit` | a `Projection` may be emitted any number of times, with any job (PDF, PNG, SVG, profiles, imposition) | -- | held mode only inside `Render`, whose job is known before the projection: PDF, one-up (`pd-early-file`), no interactive form (`fd-build` reads every box's placements); every other job takes today's path. Held pages belong to the round that made them and are dropped if it is not the winner (SPEC 2.2.1); in the class the first layout is the winner by construction (`pj-one-layout`) |
+| page geometry (`geo`'s head: flip, area, page background, canvas, border) | built after the loop (`fpd-frame-view`) | each page's row is known when the flow lays the page out | the window's rows made in the round; only the margin tape after the loop |
+
+### 21.2 Candidate forms and their size (1,977 pages; data/d1761/pages-single2000.txt)
+
+| form | bytes held a page (mean) | finishing a page at the end | byte identity |
+| --- | ---: | --- | --- |
+| (a) the page's tape, body part | 74,500 as cells (18,631 cells; the whole page 19,534, the margin 903) | lower (0.99 ms a page mean, Go) and deflate (2.10 ms median): emission's whole work moved to the end | by construction |
+| (b) the body's operator bytes, packed (kin's Cells hold four bytes a byte) | 127,736 (the margin's 7,400) | deflate the whole stream | by construction (21.3) |
+| (b') (b) deflated, inflated at the end | ~16,961 | inflate (2.12 ms median) and deflate again (2.10) | by construction; deflates twice |
+| **(c) the settled deflate prefix** | **16,958** (max 22,052; the finished stream 18,238) | finish 0.37 ms median, plus the 32 KiB window behind the cut: inflate the prefix (2.12 ms median by today's `iz-zlib`) or hold the window raw (+32,768 bytes a page) | **proved on every page**: `D1761Finish(D1761Hold(body), body, margin)` = `dz-zlib(body ++ margin)`, 1,977 of 1,977 and 167 of 167 |
+| (d) a split `/Contents [body margin]` | 0 (the body stream final in the round, the margin's written at the end) | the margin's own deflate | NOT identical: every page object and the object graph change (an owner's call, as D1630 was) |
+
+What they replace, a page (cells x 4 bytes / 1,977 pages;
+data/d1761/arenas-single2000.txt): paint inputs 229 KB (`steps` 9.6,
+`colours` 31.8, `borders` 59.6, `radii` 38.8, `images` 29.1, `lattice` 48.5,
+`index` 11.5), plus the table painter's model while they are built (its
+transient, 20.1); the projection's `runs` 69.4, `texts` 29.1, `frags` 37.9,
+`windows` 13.6, `placed` 6.8 (157 KB). For scale, the input (boxes, nodes,
+attributes, text, packed styles, display) is 128 KB. Go's live heap after a
+GC: 903 MB at emission's entry, 1,418 MB once the paint inputs are built
+(0.46 and 0.72 MB a page); its heap profile at the entry
+(data/d1761/heap-emit-entry.txt): expansion and cascade 257 MB, box tree,
+display and used values 218, `pj-run`'s holdings 351 (the text pass's
+arenas 268, fragments 81, line windows 26); the paint inputs 492 more
+(heap-paint-inputs.txt).
+
+**Why (c).** It is the smallest form that keeps the bytes -- a page's held
+prefix is smaller than its finished stream, ~0.85 GB for 50,000 pages -- and
+it can go to the spill (D1623's `spill-put`: memory by default, the
+embedder's store when it gave one), so with a file spill it is off the heap.
+(a) and (b) hold 4-8x more, and (a) moves all of emission's CPU to the end;
+(b') deflates every page twice; (d) holds nothing but changes the file. (c)
+does the body's deflate in the round, where emission did it after the loop,
+so its CPU is today's plus the finish and the window's recovery.
+
+### 21.3 How the stream is finished with no patch slot, and why the bytes are today's
+
+There are NO patch slots. `nome.deflate`'s strategy makes a prefix final:
+FIXED Huffman codes (a token's bits are the token's alone), GREEDY matching
+(no lazy look-ahead), blocks of 65,535 bytes counted from position 0, and
+`dz-find` reading at most 258 bytes ahead and the hash chains only behind.
+So, of a body of N bytes with at least one margin byte to come:
+
+1. every block ending at or before N is final -- its tokens stop at its own
+   `stop`, it is priced (fixed or stored) on its own bytes, and it is not the
+   last block (BFINAL 0);
+2. in the open block every token starting before N - 261 is final (its match,
+   its test of `stop`, its rolled hash and its insert read nothing at or past
+   N). The held form is those blocks' bytes, the open block's token bits from
+   bit 0 (no header), their running fixed-block price, the bit state, the
+   open block's start and the CUT (the first position not tokenized: 244
+   bytes before the body's end on average, at most 261);
+3. at the end the 32 KiB behind the cut is recovered (inflated, or held), the
+   hash chains rebuilt from it -- every position of the window inserted in
+   order wherever `q + 2 < stop` of its block; `dz-find` gives up at a
+   candidate more than the window back, and the chain slot of an in-window
+   position is only ever its own, so the rebuilt chains answer every find
+   the original ones did -- the tokens continued from the cut over the
+   margin's bytes, the open block priced, its three header bits (BFINAL,
+   BTYPE) written ahead of the held bits (or the block written stored from
+   the recovered bytes, as the price decides today), the later blocks as
+   `dz-deflate` writes them, and the Adler-32 over the whole.
+
+The streams then go to the file in page order, as `ep-flush-window-file`
+writes them today after the header (D1630): the same objects in the same
+order, so every `/Length` and cross-reference offset is computed from the
+bytes as they are written. Nothing is patched after deflation, and nothing
+before it but the margin suffix, produced exactly as today. The prototype
+(data/d1761/heldprefix.go, in package `deflate` over the generated code's
+own `dzFind`/`dzInsert`/`dzTokens`/`dzFixed`) is that, run on every page
+beside the real `dz-zlib`; every page has three blocks or more (the body's
+operators are 128 KB), so the complete-block, open-block and later-block
+paths all ran.
+
+**`counter(pages)` and layout.** The margin boxes' sizes depend on the page
+count's digits (css-page-3 5.3's widths from max-content: "Page 1 of 1977"
+against "of 999"), but margin boxes are not part of a round (D1110): the
+page area is the page box less `@page`'s margins, which no content decides.
+So the count reaches the margin pass, which runs after the loop as today,
+never the rounds; held pages wait for the loop's end, never for a round. A
+page reference in CONTENT (reason 2) can move layout and is outside the
+class.
+
+### 21.4 What each step lets go, by phase, and the projection
+
+Rust live heap at 1,977 pages (D1751's marks on 219dc4f89, which main's
+layout and emission still are; MB): before `pj-run` 1,576 (the cascade's
+peak), the prelude 1,975, the flow 1,853-1,855, after the loop 1,994-2,031,
+the table painter 1,984, `pf-box-rows` 1,948. Marginal 0.444 MB a page
+(10,724-30,312 pages); eager 50,000 pages ~26.3 GB live, the lazy ledger the
+same. Per-page shares are cells (exact, host-independent) unless said.
+
+| step | phases it changes | lets go (MB a page) | binding peak after (1,977 pages) | 50,000 pages, live (projected) |
+| --- | --- | --- | --- | --- |
+| today | -- | -- | after the loop, 2,031 | ~26.3 GB |
+| H: in-round emission into form (c), paint inputs and the projection's arenas released behind each window (slices 3-5) | after the loop, emission | paint inputs 0.229; `runs`/`texts` 0.098; fragments, placements, windows 0.058. Adds 0.017 held (0 with a file spill) and one window's paint inputs (~15 MB) | the prelude, 1,975 (-2.8%) | ~25.5 GB (-3%) |
+| T: the text pass a window at a time (slice 6) | the prelude, the flow | the text pass's arenas: 0.098 of cells for `runs`/`texts`, ~0.136 in Go's heap with line indexes, heights and metrics | the prelude or the flow, ~1,700 | ~19-21 GB |
+| M: the layout model and facts numbered by window (slice 7, D1726) | the prelude, the flow | the model, 0.237 (468 MB at 1,977 pages) | the cascade's 1,576, then the input | ~8-12 GB |
+
+THE FLOOR AFTER M IS THE INPUT: 0.128 MB a page of cells for boxes, nodes,
+attributes, text, packed styles and display (0.24 in Go's heap with the used
+values, the style index and slack), ~6-12 GB at 50,000 pages -- above D1760's
+0.1 MB a page. Reaching 0.1 needs the input smaller as well: the cascade's
+transient (1,576 MB live before `pj-run` at 1,977 pages), and the DOM and
+packed styles cut by window, which is BG2b-4b (1)/(2)'s materialisation for a
+lazy host and has no eager counterpart yet. H alone is ~3%; it is the step
+that makes T and M possible, because emission is what reads every page's
+runs and paint rows after the loop (20.2).
+
+CPU (Go medians, a shared machine): today a page is lowered (0.99 ms mean)
+and deflated (2.10 ms) after the loop; with (c) the body's deflate (1.82 ms)
+moves into the round, the finish adds 0.37 ms, and recovering the window adds
+2.12 ms by today's inflate -- ~+10% of the Go render's 24 ms a page (47.4 s
+of CPU for 1,977 pages without the per-page probe) -- or nothing more by
+holding the window raw (+32 KB a page; then +0.4%). Each page's finish is
+independent, so it runs as `zlib-each`'s jobs do (PP1, D1479), the same bytes
+on any thread count.
+
+### 21.5 Slice plan (ordered; each byte-identical against its oracle)
+
+1. **`dz-hold`/`dz-finish` in `nome.deflate` (M).** The held prefix as a kin
+   record (finished blocks, the open block's bits and price, the bit state,
+   its start, the cut) and its finish, on every host. Oracle: laws that
+   `dz-finish(dz-hold(B), B, M)` equals `dz-zlib(B ++ M)` over splits of
+   structured and incompressible inputs -- a body under 261 bytes, exactly a
+   block, a stored-winning open block, a match ending at the cut, a margin of
+   one byte and of several blocks; mutants on the cut (261 -> 258), the chain
+   rebuild's bound and `stop`, the header bits. No production byte moves.
+2. **The window behind the cut (S).** `iz-zlib` is as slow here as the
+   deflate (2.12 ms against 2.10): a table-driven decode, or the window held
+   raw in the spill, decided by measurement. Law: equal to `iz-zlib`.
+3. **The page lowered in two parts (S-M).** `ep-pages-file` lowers the body
+   and the margin suffix as two `pd-colour-ops` calls with the lowering state
+   carried (the transform stack, the owner and pagination marks, a form's
+   open mark), and scans glyphs and alphas in the same two parts; the BG
+   oracle compares the two-part operators with the one-call operators on
+   every page (21.0's measurement made a gate). Inventory identical.
+4. **In-round emission through `Render` (L).** For the windowed class and a
+   PDF one-up job without forms: as the flow finishes a window, its paint
+   inputs filled, its pages taped, the bodies lowered and held as (c) in the
+   spill, their per-page records kept (names, first-seen glyphs and alphas,
+   bookmark, destination and link rows); after the loop the margin pass as
+   today, each page finished and written in page order, then `ef-file-early`
+   from the records. `tp-plain-clusters` from the prelude's map with 21.1's
+   end check (a miss projects again: `pj-held-missed`, refused by the BG
+   oracle). Oracle: the BG build renders the class both ways and compares
+   the files; the four-host inventory, bench books and small documents
+   unchanged; `bb bg-stream` gains a margin-pages input and a conflict input
+   (a glyph two characters reach, in a margin box only) that must take the
+   miss.
+5. **The arenas released behind (M-L).** The paint arenas and `texts`,
+   `runs`, `frags`, `placed`, `windows` as storage a window owns -- D1726's
+   numbering, or segmented arenas whose leading segments are given back once
+   every box in them is released (the plan's carried boxes -- the table, its
+   head and foot -- pinned); D1715's poison oracle run on emission's readers.
+   Here the after-loop and emission peaks go (H).
+6. **The text pass a window at a time (L)**: its arenas made for the window
+   the flow lays out and given back after its emission (T); D1735's replay
+   oracle.
+7. **The layout model and facts numbered by window (L+)** (M).
+
+### 21.6 Risks
+
+* **The four peaks are of a height**: H alone moves the run's peak ~3%; the
+  memory goal needs slices 5-7, and the 0.1 MB target the input cut too.
+* **`tp-plain-clusters`' map can change at the end** (a margin box's pair
+  reaching a glyph the body reached from another character): a miss costs a
+  second projection (time, never bytes), which a one-shot generator can give
+  only from its memo -- the BG3 SDK's replay must be checked before held mode
+  is on for one.
+* **CPU**: inflating each page's window at the end is ~2 ms a page today;
+  slice 2 lands before slice 4 is measured, or slice 4 holds the window raw.
+* **The lowering state across the margin boundary** is empty on every page
+  of the financial documents but not proved empty in general (a body ending
+  inside an owner mark, a tagged page's open marked content, a widget split by
+  `ep-form-split`); slice 3 carries it and gates it.
+* **Concurrent work**: D1756/D1757 (per-page resource dictionaries) change
+  `pd-pics`, the page objects and `ep-pages-file` -- slices 3 and 4 rebase on
+  them; D1758/D1759 change the paint arenas and the table painter that slice
+  5 windows.
+* **The class is narrow**: the named-page flow, one layout, no footnote, PDF
+  one-up without forms; reasons 64, 128 and 256 and every other job keep
+  today's path, so the general block flow and documents with floats or page
+  references see none of it.
+* **Form (d)** is simpler and holds nothing, but it changes the file (every
+  page a `/Contents` array): an owner decision, not a refactor.

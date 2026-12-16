@@ -1,0 +1,77 @@
+File: driver-probe
+Type: inuse_space
+Time: Dec 16, 2026 at 5:58am (CST)
+Showing nodes accounting for 1283.49MB, 94.90% of 1352.49MB total
+Dropped 17 nodes (cum <= 6.76MB)
+Showing top 70 nodes out of 97
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%  1352.49MB   100%  main.main
+         0     0%     0%  1352.49MB   100%  runtime.main
+         0     0%     0%  1320.49MB 97.63%  nome/nome.(*Engine).Render
+         0     0%     0%  1320.49MB 97.63%  nome/nome.(*Engine).render (inline)
+         0     0%     0%  1320.49MB 97.63%  nome/nome.(*Engine).renderWith
+  898.66MB 66.44% 66.44%   898.66MB 66.44%  nome/port.CellsPush
+         0     0% 66.44%   569.16MB 42.08%  nome/nome.(*Document).withFaces
+         0     0% 66.44%   569.16MB 42.08%  nome/nome.(*Engine).project
+         0     0% 66.44%   569.16MB 42.08%  nome/nome.(*Engine).project.func1
+         0     0% 66.44%   569.16MB 42.08%  nome/nome.(*Engine).projectOnce
+         0     0% 66.44%   569.16MB 42.08%  nome/nome.(*Engine).projectStage
+         0     0% 66.44%   491.73MB 36.36%  nome/emitloop.EpTablePaintInputs
+         0     0% 66.44%   491.73MB 36.36%  nome/nome.(*Engine).emit
+         0     0% 66.44%   491.73MB 36.36%  nome/nome.(*Engine).emitStage
+         0     0% 66.44%   491.73MB 36.36%  nome/nome.(*Engine).emitTo
+         0     0% 66.44%   491.73MB 36.36%  nome/nome.(*Projection).paintInputs
+         0     0% 66.44%   351.41MB 25.98%  nome/projloop.PjProject
+         0     0% 66.44%   351.41MB 25.98%  nome/projloop.pjRun
+  315.04MB 23.29% 89.74%   315.04MB 23.29%  nome/port.CellsAppend
+         0     0% 89.74%   296.88MB 21.95%  nome/emitloop.EpTaggedPaintInputs
+         0     0% 89.74%   257.35MB 19.03%  nome/nome.(*Engine).expandAs
+         0     0% 89.74%   257.35MB 19.03%  nome/nome.(*Engine).expandStage
+         0     0% 89.74%   217.74MB 16.10%  nome/nome.(*Document).BoxTree
+         0     0% 89.74%   207.42MB 15.34%  nome/textpass.TpTextPassLift
+         0     0% 89.74%   194.85MB 14.41%  nome/tablepaint.TpPaintInputs
+         0     0% 89.74%   159.90MB 11.82%  nome/nome.(*Document).Display
+         0     0% 89.74%   147.37MB 10.90%  nome/textpass.TpParagraph
+         0     0% 89.74%   146.87MB 10.86%  nome/textpass.TpParaLines
+         0     0% 89.74%   146.87MB 10.86%  nome/textpass.TpParaRuns
+         0     0% 89.74%   146.87MB 10.86%  nome/textpass.TpTextPassFinal
+         0     0% 89.74%   146.87MB 10.86%  nome/textpass.tpParagraphKept
+         0     0% 89.74%   138.52MB 10.24%  nome/nome.(*Engine).expandBuilt
+         0     0% 89.74%   133.38MB  9.86%  nome/nome.(*Engine).cascade
+         0     0% 89.74%   133.38MB  9.86%  nome/nome.(*Engine).cascadeOnce
+         0     0% 89.74%   123.30MB  9.12%  nome/cascadeloop.CwCascade
+         0     0% 89.74%   123.30MB  9.12%  nome/computed.SvPack
+         0     0% 89.74%   121.41MB  8.98%  nome/nome.(*Document).Generated
+         0     0% 89.74%   121.41MB  8.98%  nome/nome.(*Document).used
+         0     0% 89.74%   118.83MB  8.79%  nome/nome.compileHTML
+         0     0% 89.74%   118.83MB  8.79%  nome/tree.Build
+         0     0% 89.74%   118.83MB  8.79%  nome/tree.Feed
+         0     0% 89.74%   118.83MB  8.79%  nome/tree.InsertElement
+         0     0% 89.74%   118.83MB  8.79%  nome/tree.RunRange
+         0     0% 89.74%   118.83MB  8.79%  nome/tree.dispatch
+         0     0% 89.74%   118.83MB  8.79%  nome/tree.modeInRow
+         0     0% 89.74%   118.83MB  8.79%  nome/tree.runToken
+         0     0% 89.74%   111.68MB  8.26%  nome/substitute.SuFill
+         0     0% 89.74%    93.99MB  6.95%  nome/paintfill.PfLattices
+         0     0% 89.74%    93.99MB  6.95%  nome/paintfill.pfLatticesBase
+         0     0% 89.74%    87.33MB  6.46%  nome/paintfill.PfBoxRows
+         0     0% 89.74%    87.33MB  6.46%  nome/paintfill.pfRowsTake
+         0     0% 89.74%    80.84MB  5.98%  nome/footflow.FlRun
+         0     0% 89.74%    80.84MB  5.98%  nome/fragment.FrAppend
+         0     0% 89.74%    75.19MB  5.56%  nome/dom.NewElement
+         0     0% 89.74%    75.19MB  5.56%  nome/dom.NewNode
+   69.79MB  5.16% 94.90%    69.79MB  5.16%  nome/port.CellsReserve (inline)
+         0     0% 94.90%    60.56MB  4.48%  nome/textpass.TpTextPassDefer
+         0     0% 94.90%    60.15MB  4.45%  nome/paintfill.PfImages
+         0     0% 94.90%    60.15MB  4.45%  nome/tablepaint.tpClips
+         0     0% 94.90%    54.91MB  4.06%  nome/textpass.tpInitTexts
+         0     0% 94.90%    53.27MB  3.94%  nome/boxtree.BtBuild
+         0     0% 94.90%    53.27MB  3.94%  nome/boxtree.btBuildOuter
+         0     0% 94.90%    53.27MB  3.94%  nome/boxtree.gather
+         0     0% 94.90%    53.27MB  3.94%  nome/boxtree.kidsOf
+         0     0% 94.90%    53.27MB  3.94%  nome/boxtree.tableKids
+         0     0% 94.90%    53.27MB  3.94%  nome/lazy.LzBoxTree
+         0     0% 94.90%    48.56MB  3.59%  nome/styleshare.SyClassify
+         0     0% 94.90%    48.56MB  3.59%  nome/styleshare.SyFill
+         0     0% 94.90%    48.12MB  3.56%  nome/boxtree.bxAdd
+         0     0% 94.90%    48.12MB  3.56%  nome/computed.SvIndex
