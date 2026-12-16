@@ -23,10 +23,10 @@
 ;; pass through the algorithm and not a rewrite in front of it. Percentages ARE
 ;; a rewrite and are here (D723).
 (ns nome.gridtrack
-  (:require [nome.lang :refer [I32 Cells new-cells]]
+  (:require [nome.lang :refer [I32 I64 i64 i32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [nome.lu :refer [lu-scale]]
+            [nome.lu :refer [lu-scale lu-limit]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -869,6 +869,20 @@
           (set i (+ i 1))))
     (return sum)))
 
+(defn ^I32 gt-mul-quot [^I32 a ^I32 b ^I32 d]
+  (comment "`a * b / d`, truncated as `quot` truncates, with the product in")
+  (comment "64 bits and the answer saturated at the engine's limit (SPEC 7:")
+  (comment "every operation saturates). D1741: a free space past 33,554 px")
+  (comment "times a thousandth flex factor is not an i32 -- the product")
+  (comment "wrapped negative and an fr came out below zero. Wherever the")
+  (comment "32-bit product fitted, this is the same integer.")
+  (let [^I64 q (quot (* (i64 a) (i64 b)) (i64 d))]
+    (if (> q (i64 (lu-limit)))
+      (return (lu-limit)))
+    (if (< q (i64 (- 0 (lu-limit))))
+      (return (- 0 (lu-limit))))
+    (return (i32 q))))
+
 (defn ^I32 gt-hand-flex [^Cells tracks ^Cells sizes ^:mut ^Cells scratch
                          ^I32 first ^I32 span ^I32 phase ^Cells growable
                          ^I32 want ^I32 fallback ^I32 space ^I32 capped
@@ -923,7 +937,7 @@
                           ^:mut ^I32 runcount 0
                           ^:mut ^I32 k 0]
                       (if (< whole 1000)
-                        (set byratio (quot (* left whole) 1000)))
+                        (set byratio (gt-mul-quot left whole 1000)))
                       (if (== ratio 0)
                         (set byratio 0))
                       (let [^I32 equally (- left byratio)]
@@ -941,18 +955,18 @@
                                           ^:mut ^I32 share 0]
                                       (if (> ratio 0)
                                         (set share
-                                             (- (quot (* byratio
-                                                         (+ runratio factor))
-                                                      ratio)
-                                                (quot (* byratio runratio)
-                                                      ratio))))
+                                             (- (gt-mul-quot byratio
+                                                             (+ runratio factor)
+                                                             ratio)
+                                                (gt-mul-quot byratio runratio
+                                                             ratio))))
                                       (set share
                                            (+ share
-                                              (- (quot (* equally
-                                                          (+ runcount 1))
-                                                       takers)
-                                                 (quot (* equally runcount)
-                                                       takers))))
+                                              (- (gt-mul-quot equally
+                                                              (+ runcount 1)
+                                                              takers)
+                                                 (gt-mul-quot equally runcount
+                                                              takers))))
                                       (set runratio (+ runratio factor))
                                       (set runcount (+ runcount 1))
                                       (if (> share left)
@@ -1317,30 +1331,6 @@
                           (set going 0)))))))))))
   (return 0))
 
-(defn ^I32 gt-frozen [^I32 mask ^I32 i]
-  (comment "A bit per track, saying which flexible tracks have been found")
-  (comment "to be inflexible after all. A mask rather than an arena because")
-  (comment "`find the size of an fr` restarts, and an arena that survived a")
-  (comment "restart would be a second answer to the same question.")
-  (let [^:mut ^I32 bit 1
-        ^:mut ^I32 k 0]
-    (while (< k i)
-      (do (set bit (* bit 2))
-          (set k (+ k 1))))
-    (if (>= (- mask (* (quot mask (* bit 2)) (* bit 2))) bit)
-      (return 1))
-    (return 0)))
-
-(defn ^I32 gt-freeze [^I32 mask ^I32 i]
-  (if (== (gt-frozen mask i) 1)
-    (return mask))
-  (let [^:mut ^I32 bit 1
-        ^:mut ^I32 k 0]
-    (while (< k i)
-      (do (set bit (* bit 2))
-          (set k (+ k 1))))
-    (return (+ mask bit))))
-
 (defn ^:pub ^I32 gt-fr-range [^Cells tracks ^Cells sizes ^I32 space
                              ^I32 from ^I32 span]
   (comment "§12.7.1 over a RANGE of tracks rather than all of them, because")
@@ -1349,10 +1339,19 @@
   (comment "the item's max-content contribution`. The whole-grid form is")
   (comment "this one over every track, so there is one loop and not two")
   (comment "that could disagree about when a track freezes.")
+  (comment "")
+  (comment "THE TRACKS TREATED AS INFLEXIBLE ARE A FLAG A TRACK of the range,")
+  (comment "made fresh for each call and kept across its restarts -- which")
+  (comment "is what `restart this algorithm treating all such tracks as")
+  (comment "inflexible` asks: the set only grows. D1741: it was a bit per")
+  (comment "track of one i32, so track 31's `bit * 2` wrapped to 0 and")
+  (comment "`quot` divided by it -- every grid with 32 flexible-or-later")
+  (comment "tracks (`repeat(32, 1fr)`) was a panic on every host.")
   (let [^I32 stop (+ from span)
         ^:mut ^I32 going 1
         ^:mut ^I32 answer 0
-        ^:mut ^I32 inflexible 0]
+        ^Cells inflexible (new-cells)]
+    (gt-grow-clear inflexible span)
     (while (== going 1)
       (do (let [^:mut ^I32 leftover space
                 ^:mut ^I32 factors 0
@@ -1360,7 +1359,7 @@
             (while (< i stop)
               (do (let [^I32 flexible (gt-max-kind tracks i)]
                     (if (== flexible (gt-flex))
-                      (if (== (gt-frozen inflexible i) 1)
+                      (if (== (cells-at inflexible (- i from)) 1)
                         (set leftover (- leftover (gt-base sizes i)))
                         (set factors (+ factors (gt-max-arg tracks i))))
                       (set leftover (- leftover (gt-base sizes i)))))
@@ -1369,16 +1368,16 @@
               (set factors 1000))
             (if (< leftover 0)
               (set leftover 0))
-            (let [^I32 hypothetical (quot (* leftover 1000) factors)
+            (let [^I32 hypothetical (gt-mul-quot leftover 1000 factors)
                   ^:mut ^I32 restart 0
                   ^:mut ^I32 k from]
               (while (< k stop)
                 (do (if (== (gt-max-kind tracks k) (gt-flex))
-                      (if (== (gt-frozen inflexible k) 0)
-                        (if (< (quot (* hypothetical (gt-max-arg tracks k))
-                                     1000)
+                      (if (== (cells-at inflexible (- k from)) 0)
+                        (if (< (gt-mul-quot hypothetical
+                                            (gt-max-arg tracks k) 1000)
                                (gt-base sizes k))
-                          (do (set inflexible (gt-freeze inflexible k))
+                          (do (cells-set inflexible (- k from) 1)
                               (set restart 1)))))
                     (set k (+ k 1))))
               (set answer hypothetical)
@@ -1421,7 +1420,7 @@
                       ^I32 base (gt-base sizes i)]
                   (let [^:mut ^I32 want base]
                     (if (> flex 1000)
-                      (set want (quot (* base 1000) flex)))
+                      (set want (gt-mul-quot base 1000 flex)))
                     (if (> want best)
                       (set best want))))))
           (set i (+ i 1))))
@@ -1454,7 +1453,7 @@
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (if (== (gt-max-kind tracks i) (gt-flex))
-            (let [^I32 want (quot (* fr (gt-max-arg tracks i)) 1000)]
+            (let [^I32 want (gt-mul-quot fr (gt-max-arg tracks i) 1000)]
               (if (> want (gt-base sizes i))
                 (cells-set sizes (* i 2) want))))
           (set i (+ i 1))))

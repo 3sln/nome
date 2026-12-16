@@ -1096,7 +1096,8 @@ pub(crate) fn ln_unit_end(text: &mut crate::port::Cells, start: i32) -> i32 {
 pub fn ln_line_shift_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, avail: i32, flts: &mut crate::port::Cells, top: i32, height: i32, start: i32) -> i32 {
     // Where a line actually goes: `top`, unless the band there cannot
     // hold the first typographic character unit of what is left -- and
-    // then the next float bottom, and so on.
+    // then the next bottom of a float BESIDE it, and so on; with none
+    // beside it the line stays and overflows (D1742).
     // 
     // GIVING UP IS PROGRESS. `there are no more floats present` is the
     // section's own stopping condition, and the line then overflows its
@@ -1115,7 +1116,7 @@ pub fn ln_line_shift_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cel
         if ln_width_x(text, buf, lx, start, unit) <= fl_band_width(flts, at, ln_band_to(at, height), avail) {
             going = 0;
         } else {
-            let nxt: i32 = fl_next_bottom(flts, at);
+            let nxt: i32 = fl_next_bottom_beside(flts, at, ln_band_to(at, height));
             if nxt < 0 {
                 going = 0;
             } else {

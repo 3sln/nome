@@ -1,0 +1,24 @@
+built /private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1741/eng-main
+  FAIL D1741 grid fr: 40 flexible tracks share 400px, column 35 at 34 tracks of 640
+      want "21760,0,640,640"
+      got  "error: runtime error: integer divide by zero"
+  FAIL D1741 grid fr: the 32nd flexible track is frozen at its base and the rest re-share
+      want "0,0,619,640 | 19189,0,6400,640"
+      got  "error: runtime error: integer divide by zero | error: runtime error: integer divide by zero"
+  FAIL D1741 grid fr: a 40000px free space shares without overflowing
+      want "0,0,1280000,640 | 1280000,0,1280000,640"
+      got  "0,0,0,640 | 0,0,0,640"
+  FAIL D1742 a line too wide for its band stays beside no float: settles in two pages
+      want "2"
+      got  "error: the rounds limit is 8 and this document reached 8. Raise it with NOME_LIMIT_ROUNDS, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document."
+  FAIL D1742 a line too wide for its band stays beside no float: the inline-block at the top
+      want "0,0,32000,19200"
+      got  "error: the rounds limit is 8 and this document reached 8. Raise it with NOME_LIMIT_ROUNDS, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document."
+  FAIL D1742 a line too wide for its band stays beside no float: the float under its line on page two
+      want "0,6622,640,640"
+      got  "error: the rounds limit is 8 and this document reached 8. Raise it with NOME_LIMIT_ROUNDS, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document."
+  FAIL D1742 the loop settles when the next round would read the bands this one read
+      want "settled true rounds 3"
+      got  "error: the rounds limit is 8 and this document reached 8. Raise it with NOME_LIMIT_ROUNDS, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document."
+  engine: 1 of 8 (12.5%)
+rc=1

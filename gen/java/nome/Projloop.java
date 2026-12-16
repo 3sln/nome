@@ -2270,6 +2270,7 @@ final class Projloop {
         Port.Cells priorResults = Port.newCells();
         Port.Cells priorRoots = Port.newCells();
         Port.Cells layoutWork = Port.newCells();
+        Port.Cells tread = Port.newCells();
         Port.Cells bglag = Port.newCells();
         Port.Cells roundIntr = Port.newCells();
         Port.Cells intrParents = Port.newCells();
@@ -2615,7 +2616,16 @@ final class Projloop {
             } else {
                 Settle.sePush(history, state, width);
                 status = Settle.seStatus(history, width);
-                if ((Round.rdBandsSame(next, tbands) == 1) && (xchanged == 0)) {
+                // D1742: OR THE BANDS THIS ROUND READ (`tread`, as the text
+                // stage got them): the page-local fit rewrites `tbands` inside
+                // a round, so a paragraph it banded from a float that later
+                // moved away kept rows its layout no longer gives back, and
+                // `next` never equalled `tbands` though every round read the
+                // same input and repeated the last one exactly -- SPEC 2.2.1's
+                // `T(n+1) = T(n)`, which fact 2 makes a settled loop. Before,
+                // such a document ran to the rounds limit with its state
+                // unchanged since round 1.
+                if (((Round.rdBandsSame(next, tbands) == 1) || (Round.rdBandsSame(next, tread) == 1)) && (xchanged == 0)) {
                     // An identical input reproduces this round for free.
                     if (status != Settle.seSettled()) {
                         Settle.sePush(history, state, width);
@@ -2650,8 +2660,10 @@ final class Projloop {
                         finalMissed += 1;
                     }
                     Port.cellsDrop(tbands, 0);
+                    Port.cellsDrop(tread, 0);
                     while (i < nb) {
                         Port.cellsPush(tbands, Port.cellsAt(next, i));
+                        Port.cellsPush(tread, Port.cellsAt(next, i));
                         i += 1;
                     }
                     if (flow == 0) {

@@ -34,7 +34,7 @@
             [nome.lengthplans :refer [lp-eval]]
             [nome.uctable :refer [uc-class-of]]
             [nome.graphemes :refer [gr-break-between gr-break-from]]
-            [nome.floats :refer [fl-band-start fl-band-width fl-next-bottom
+            [nome.floats :refer [fl-band-start fl-band-width fl-next-bottom-beside
                                  fl-side-start fl-side-end]]
             [nome.shape :refer [sh-slice-width sh-shape sh-default-features
                                 sh-tag-latn sh-tag-dflt-lang sh-buffer-len
@@ -1024,7 +1024,8 @@
                                   ^I32 height ^I32 start]
   (comment "Where a line actually goes: `top`, unless the band there cannot")
   (comment "hold the first typographic character unit of what is left -- and")
-  (comment "then the next float bottom, and so on.")
+  (comment "then the next bottom of a float BESIDE it, and so on; with none")
+  (comment "beside it the line stays and overflows (D1742).")
   (comment "")
   (comment "GIVING UP IS PROGRESS. `there are no more floats present` is the")
   (comment "section's own stopping condition, and the line then overflows its")
@@ -1043,7 +1044,8 @@
       (do (if (<= (ln-width-x text buf lx start unit)
                   (fl-band-width flts at (ln-band-to at height) avail))
             (set going 0)
-            (let [^I32 nxt (fl-next-bottom flts at)]
+            (let [^I32 nxt (fl-next-bottom-beside flts at
+                                                  (ln-band-to at height))]
               (if (< nxt 0)
                 (set going 0)
                 (set at nxt))))))

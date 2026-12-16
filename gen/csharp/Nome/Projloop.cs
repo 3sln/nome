@@ -2270,6 +2270,7 @@ internal static class Projloop {
         Port.Cells priorResults = Port.NewCells();
         Port.Cells priorRoots = Port.NewCells();
         Port.Cells layoutWork = Port.NewCells();
+        Port.Cells tread = Port.NewCells();
         Port.Cells bglag = Port.NewCells();
         Port.Cells roundIntr = Port.NewCells();
         Port.Cells intrParents = Port.NewCells();
@@ -2615,7 +2616,16 @@ internal static class Projloop {
             } else {
                 Settle.SePush(history, state, width);
                 status = Settle.SeStatus(history, width);
-                if ((Round.RdBandsSame(next, tbands) == 1) && (xchanged == 0)) {
+                // D1742: OR THE BANDS THIS ROUND READ (`tread`, as the text
+                // stage got them): the page-local fit rewrites `tbands` inside
+                // a round, so a paragraph it banded from a float that later
+                // moved away kept rows its layout no longer gives back, and
+                // `next` never equalled `tbands` though every round read the
+                // same input and repeated the last one exactly -- SPEC 2.2.1's
+                // `T(n+1) = T(n)`, which fact 2 makes a settled loop. Before,
+                // such a document ran to the rounds limit with its state
+                // unchanged since round 1.
+                if (((Round.RdBandsSame(next, tbands) == 1) || (Round.RdBandsSame(next, tread) == 1)) && (xchanged == 0)) {
                     // An identical input reproduces this round for free.
                     if (status != Settle.SeSettled()) {
                         Settle.SePush(history, state, width);
@@ -2650,8 +2660,10 @@ internal static class Projloop {
                         finalMissed += 1;
                     }
                     Port.CellsDrop(tbands, 0);
+                    Port.CellsDrop(tread, 0);
                     while (i < nb) {
                         Port.CellsPush(tbands, Port.CellsAt(next, i));
+                        Port.CellsPush(tread, Port.CellsAt(next, i));
                         i += 1;
                     }
                     if (flow == 0) {

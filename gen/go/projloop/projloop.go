@@ -2468,6 +2468,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var priorResults *port.Cells = port.NewCells()
 	var priorRoots *port.Cells = port.NewCells()
 	var layoutWork *port.Cells = port.NewCells()
+	var tread *port.Cells = port.NewCells()
 	var bglag *port.Cells = port.NewCells()
 	var roundIntr *port.Cells = port.NewCells()
 	var intrParents *port.Cells = port.NewCells()
@@ -2813,7 +2814,16 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		} else {
 			settle.SePush(history, state, width)
 			status = settle.SeStatus(history, width)
-			if (round.RdBandsSame(next, tbands) == 1) && (xchanged == 0) {
+			// D1742: OR THE BANDS THIS ROUND READ (`tread`, as the text
+			// stage got them): the page-local fit rewrites `tbands` inside
+			// a round, so a paragraph it banded from a float that later
+			// moved away kept rows its layout no longer gives back, and
+			// `next` never equalled `tbands` though every round read the
+			// same input and repeated the last one exactly -- SPEC 2.2.1's
+			// `T(n+1) = T(n)`, which fact 2 makes a settled loop. Before,
+			// such a document ran to the rounds limit with its state
+			// unchanged since round 1.
+			if ((round.RdBandsSame(next, tbands) == 1) || (round.RdBandsSame(next, tread) == 1)) && (xchanged == 0) {
 				// An identical input reproduces this round for free.
 				if status != settle.SeSettled() {
 					settle.SePush(history, state, width)
@@ -2848,8 +2858,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 					finalMissed += 1
 				}
 				port.CellsDrop(tbands, 0)
+				port.CellsDrop(tread, 0)
 				for i < nb {
 					port.CellsPush(tbands, port.CellsAt(next, i))
+					port.CellsPush(tread, port.CellsAt(next, i))
 					i += 1
 				}
 				if flow == 0 {

@@ -277,6 +277,32 @@ func FlNextBottom(floats *port.Cells, after int32) int32 {
 	return best
 }
 
+func FlNextBottomBeside(floats *port.Cells, from int32, to int32) int32 {
+	// The nearest bottom among the floats BESIDE the block range
+	// [from, to) -- those that occupy it (`fl-overlaps`) -- or -1 when
+	// none does. CSS 2.1 9.5's `shifted downward ... until either some
+	// content fits or there are no more floats present`: present beside
+	// the line. Only a float that ends can widen a line's band, and a
+	// float below the line is not beside it; `fl-next-bottom` (any float
+	// ending below `from`) moved a line whose first unit fits no band --
+	// an atomic inline wider than the column -- past a float that
+	// never met it (D1742: the float, anchored after that line, then
+	// moved down with it, a page or two every round, for ever).
+	var n int32 = FlN(floats)
+	var best int32 = -1
+	var i int32 = 0
+	for i < n {
+		if (FlSide(floats, i) < FlSideFrameStart()) && (FlOverlaps(floats, i, from, to) == 1) {
+			var b int32 = FlBlockEnd(floats, i)
+			if (best < 0) || (b < best) {
+				best = b
+			}
+		}
+		i += 1
+	}
+	return best
+}
+
 func FlFit(floats *port.Cells, top int32, need int32, avail int32) int32 {
 	// The first block offset at or below `top` where a box `need`
 	// wide fits beside the floats -- CSS 2.1 §9.5's own sentence for

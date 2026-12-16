@@ -829,6 +829,22 @@ pub(crate) fn gt_flex_total(tracks: &mut crate::port::Cells, first: i32, span: i
     }
     return sum;
 }
+pub(crate) fn gt_mul_quot(a: i32, b: i32, d: i32) -> i32 {
+    // `a * b / d`, truncated as `quot` truncates, with the product in
+    // 64 bits and the answer saturated at the engine's limit (SPEC 7:
+    // every operation saturates). D1741: a free space past 33,554 px
+    // times a thousandth flex factor is not an i32 -- the product
+    // wrapped negative and an fr came out below zero. Wherever the
+    // 32-bit product fitted, this is the same integer.
+    let q: i64 = ((a as i64) * (b as i64)) / (d as i64);
+    if q > (lu_limit() as i64) {
+        return lu_limit();
+    }
+    if q < ((0 - lu_limit()) as i64) {
+        return 0 - lu_limit();
+    }
+    return q as i32;
+}
 pub(crate) fn gt_hand_flex(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, first: i32, span: i32, phase: i32, growable: &mut crate::port::Cells, want: i32, fallback: i32, space: i32, capped: i32, whole: i32) -> i32 {
     // §12.5.1's distribution with the flexible step's share rule in
     // place of `equally`:
@@ -883,7 +899,7 @@ pub(crate) fn gt_hand_flex(tracks: &mut crate::port::Cells, sizes: &mut crate::p
                 let mut runcount: i32 = 0;
                 let mut k: i32 = 0;
                 if whole < 1000 {
-                    byratio = (left * whole) / 1000;
+                    byratio = gt_mul_quot(left, whole, 1000);
                 }
                 if ratio == 0 {
                     byratio = 0;
@@ -899,9 +915,9 @@ pub(crate) fn gt_hand_flex(tracks: &mut crate::port::Cells, sizes: &mut crate::p
                             let top: i32 = gt_ceiling(tracks, sizes, t, phase, growable);
                             let mut share: i32 = 0;
                             if ratio > 0 {
-                                share = ((byratio * (runratio + factor)) / ratio) - ((byratio * runratio) / ratio);
+                                share = gt_mul_quot(byratio, runratio + factor, ratio) - gt_mul_quot(byratio, runratio, ratio);
                             }
-                            share += ((equally * (runcount + 1)) / takers) - ((equally * runcount) / takers);
+                            share += gt_mul_quot(equally, runcount + 1, takers) - gt_mul_quot(equally, runcount, takers);
                             runratio += factor;
                             runcount += 1;
                             if share > left {
@@ -1305,34 +1321,6 @@ pub fn gt_maximise(tracks: &mut crate::port::Cells, mut sizes: &mut crate::port:
     }
     return 0;
 }
-pub(crate) fn gt_frozen(mask: i32, i: i32) -> i32 {
-    // A bit per track, saying which flexible tracks have been found
-    // to be inflexible after all. A mask rather than an arena because
-    // `find the size of an fr` restarts, and an arena that survived a
-    // restart would be a second answer to the same question.
-    let mut bit: i32 = 1;
-    let mut k: i32 = 0;
-    while k < i {
-        bit *= 2;
-        k += 1;
-    }
-    if (mask - ((mask / (bit * 2)) * (bit * 2))) >= bit {
-        return 1;
-    }
-    return 0;
-}
-pub(crate) fn gt_freeze(mask: i32, i: i32) -> i32 {
-    if gt_frozen(mask, i) == 1 {
-        return mask;
-    }
-    let mut bit: i32 = 1;
-    let mut k: i32 = 0;
-    while k < i {
-        bit *= 2;
-        k += 1;
-    }
-    return mask + bit;
-}
 pub fn gt_fr_range(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, space: i32, from: i32, span: i32) -> i32 {
     // §12.7.1 over a RANGE of tracks rather than all of them, because
     // §12.7's indefinite case asks for `the size of an fr using all
@@ -1340,10 +1328,19 @@ pub fn gt_fr_range(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cel
     // the item's max-content contribution`. The whole-grid form is
     // this one over every track, so there is one loop and not two
     // that could disagree about when a track freezes.
+    // 
+    // THE TRACKS TREATED AS INFLEXIBLE ARE A FLAG A TRACK of the range,
+    // made fresh for each call and kept across its restarts -- which
+    // is what `restart this algorithm treating all such tracks as
+    // inflexible` asks: the set only grows. D1741: it was a bit per
+    // track of one i32, so track 31's `bit * 2` wrapped to 0 and
+    // `quot` divided by it -- every grid with 32 flexible-or-later
+    // tracks (`repeat(32, 1fr)`) was a panic on every host.
     let stop: i32 = from + span;
     let mut going: i32 = 1;
     let mut answer: i32 = 0;
-    let mut inflexible: i32 = 0;
+    let inflexible: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    gt_grow_clear(inflexible, span);
     while going == 1 {
         let mut leftover: i32 = space;
         let mut factors: i32 = 0;
@@ -1351,7 +1348,7 @@ pub fn gt_fr_range(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cel
         while i < stop {
             let flexible: i32 = gt_max_kind(tracks, i);
             if flexible == gt_flex() {
-                if gt_frozen(inflexible, i) == 1 {
+                if crate::port::cells_at(inflexible, i - from) == 1 {
                     leftover -= gt_base(sizes, i);
                 } else {
                     factors += gt_max_arg(tracks, i);
@@ -1367,14 +1364,14 @@ pub fn gt_fr_range(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cel
         if leftover < 0 {
             leftover = 0;
         }
-        let hypothetical: i32 = (leftover * 1000) / factors;
+        let hypothetical: i32 = gt_mul_quot(leftover, 1000, factors);
         let mut restart: i32 = 0;
         let mut k: i32 = from;
         while k < stop {
             if gt_max_kind(tracks, k) == gt_flex() {
-                if gt_frozen(inflexible, k) == 0 {
-                    if ((hypothetical * gt_max_arg(tracks, k)) / 1000) < gt_base(sizes, k) {
-                        inflexible = gt_freeze(inflexible, k);
+                if crate::port::cells_at(inflexible, k - from) == 0 {
+                    if gt_mul_quot(hypothetical, gt_max_arg(tracks, k), 1000) < gt_base(sizes, k) {
+                        crate::port::cells_set(inflexible, k - from, 1);
                         restart = 1;
                     }
                 }
@@ -1422,7 +1419,7 @@ pub(crate) fn gt_indefinite_fr(tracks: &mut crate::port::Cells, items: &mut crat
             let base: i32 = gt_base(sizes, i);
             let mut want: i32 = base;
             if flex > 1000 {
-                want = (base * 1000) / flex;
+                want = gt_mul_quot(base, 1000, flex);
             }
             if want > best {
                 best = want;
@@ -1463,7 +1460,7 @@ pub(crate) fn gt_apply_fr(tracks: &mut crate::port::Cells, mut sizes: &mut crate
     let mut i: i32 = 0;
     while i < n {
         if gt_max_kind(tracks, i) == gt_flex() {
-            let want: i32 = (fr * gt_max_arg(tracks, i)) / 1000;
+            let want: i32 = gt_mul_quot(fr, gt_max_arg(tracks, i), 1000);
             if want > gt_base(sizes, i) {
                 crate::port::cells_set(sizes, i * 2, want);
             }

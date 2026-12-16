@@ -1,0 +1,22 @@
+== m1:  1 file changed, 1 insertion(+), 1 deletion(-)
+in gen: 1
+  FAIL D1741 grid fr: a 40000px free space shares without overflowing
+  engine: 6 of 7 (85.7%)
+== m2:  1 file changed, 1 insertion(+), 1 deletion(-)
+in gen: 1
+  FAIL D1741 grid fr: the 32nd flexible track is frozen at its base and the rest re-share
+  engine: 6 of 7 (85.7%)
+== m3:  1 file changed, 1 insertion(+), 1 deletion(-)
+in gen: 1
+  FAIL D1742 a line too wide for its band stays beside no float: the inline-block at the top
+  engine: 6 of 7 (85.7%)
+== m4:  1 file changed, 1 insertion(+), 1 deletion(-)
+in gen: 1
+  FAIL D1742 a line too wide for its band stays beside no float: one beside it still shifts it down
+  engine: 6 of 7 (85.7%)
+ALL-DONE
+== m5:  1 file changed, 1 insertion(+), 1 deletion(-)
+in gen: 1
+  FAIL D1742 the loop settles when the next round would read the bands this one read
+  engine: 7 of 8 (87.5%)
+ALL-DONE

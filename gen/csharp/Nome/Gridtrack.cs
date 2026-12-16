@@ -831,6 +831,22 @@ internal static class Gridtrack {
         }
         return sum;
     }
+    internal static int GtMulQuot(int a, int b, int d) {
+        // `a * b / d`, truncated as `quot` truncates, with the product in
+        // 64 bits and the answer saturated at the engine's limit (SPEC 7:
+        // every operation saturates). D1741: a free space past 33,554 px
+        // times a thousandth flex factor is not an i32 -- the product
+        // wrapped negative and an fr came out below zero. Wherever the
+        // 32-bit product fitted, this is the same integer.
+        long q = (((long) a) * ((long) b)) / ((long) d);
+        if (q > ((long) Lu.LuLimit())) {
+            return Lu.LuLimit();
+        }
+        if (q < ((long) (0 - Lu.LuLimit()))) {
+            return 0 - Lu.LuLimit();
+        }
+        return (int) q;
+    }
     internal static int GtHandFlex(Port.Cells tracks, Port.Cells sizes, Port.Cells scratch, int first, int span, int phase, Port.Cells growable, int want, int fallback, int space, int capped, int whole) {
         // §12.5.1's distribution with the flexible step's share rule in
         // place of `equally`:
@@ -885,7 +901,7 @@ internal static class Gridtrack {
                     int runcount = 0;
                     int k = 0;
                     if (whole < 1000) {
-                        byratio = (left * whole) / 1000;
+                        byratio = GtMulQuot(left, whole, 1000);
                     }
                     if (ratio == 0) {
                         byratio = 0;
@@ -901,9 +917,9 @@ internal static class Gridtrack {
                                 int top = GtCeiling(tracks, sizes, t, phase, growable);
                                 int share = 0;
                                 if (ratio > 0) {
-                                    share = ((byratio * (runratio + factor)) / ratio) - ((byratio * runratio) / ratio);
+                                    share = GtMulQuot(byratio, runratio + factor, ratio) - GtMulQuot(byratio, runratio, ratio);
                                 }
-                                share += ((equally * (runcount + 1)) / takers) - ((equally * runcount) / takers);
+                                share += GtMulQuot(equally, runcount + 1, takers) - GtMulQuot(equally, runcount, takers);
                                 runratio += factor;
                                 runcount += 1;
                                 if (share > left) {
@@ -1307,34 +1323,6 @@ internal static class Gridtrack {
         }
         return 0;
     }
-    internal static int GtFrozen(int mask, int i) {
-        // A bit per track, saying which flexible tracks have been found
-        // to be inflexible after all. A mask rather than an arena because
-        // `find the size of an fr` restarts, and an arena that survived a
-        // restart would be a second answer to the same question.
-        int bit = 1;
-        int k = 0;
-        while (k < i) {
-            bit *= 2;
-            k += 1;
-        }
-        if ((mask - ((mask / (bit * 2)) * (bit * 2))) >= bit) {
-            return 1;
-        }
-        return 0;
-    }
-    internal static int GtFreeze(int mask, int i) {
-        if (GtFrozen(mask, i) == 1) {
-            return mask;
-        }
-        int bit = 1;
-        int k = 0;
-        while (k < i) {
-            bit *= 2;
-            k += 1;
-        }
-        return mask + bit;
-    }
     public static int GtFrRange(Port.Cells tracks, Port.Cells sizes, int space, int from, int span) {
         // §12.7.1 over a RANGE of tracks rather than all of them, because
         // §12.7's indefinite case asks for `the size of an fr using all
@@ -1342,10 +1330,19 @@ internal static class Gridtrack {
         // the item's max-content contribution`. The whole-grid form is
         // this one over every track, so there is one loop and not two
         // that could disagree about when a track freezes.
+        // 
+        // THE TRACKS TREATED AS INFLEXIBLE ARE A FLAG A TRACK of the range,
+        // made fresh for each call and kept across its restarts -- which
+        // is what `restart this algorithm treating all such tracks as
+        // inflexible` asks: the set only grows. D1741: it was a bit per
+        // track of one i32, so track 31's `bit * 2` wrapped to 0 and
+        // `quot` divided by it -- every grid with 32 flexible-or-later
+        // tracks (`repeat(32, 1fr)`) was a panic on every host.
         int stop = from + span;
         int going = 1;
         int answer = 0;
-        int inflexible = 0;
+        Port.Cells inflexible = Port.NewCells();
+        GtGrowClear(inflexible, span);
         while (going == 1) {
             int leftover = space;
             int factors = 0;
@@ -1353,7 +1350,7 @@ internal static class Gridtrack {
             while (i < stop) {
                 int flexible = GtMaxKind(tracks, i);
                 if (flexible == GtFlex()) {
-                    if (GtFrozen(inflexible, i) == 1) {
+                    if (Port.CellsAt(inflexible, i - from) == 1) {
                         leftover -= GtBase(sizes, i);
                     } else {
                         factors += GtMaxArg(tracks, i);
@@ -1369,14 +1366,14 @@ internal static class Gridtrack {
             if (leftover < 0) {
                 leftover = 0;
             }
-            int hypothetical = (leftover * 1000) / factors;
+            int hypothetical = GtMulQuot(leftover, 1000, factors);
             int restart = 0;
             int k = from;
             while (k < stop) {
                 if (GtMaxKind(tracks, k) == GtFlex()) {
-                    if (GtFrozen(inflexible, k) == 0) {
-                        if (((hypothetical * GtMaxArg(tracks, k)) / 1000) < GtBase(sizes, k)) {
-                            inflexible = GtFreeze(inflexible, k);
+                    if (Port.CellsAt(inflexible, k - from) == 0) {
+                        if (GtMulQuot(hypothetical, GtMaxArg(tracks, k), 1000) < GtBase(sizes, k)) {
+                            Port.CellsSet(inflexible, k - from, 1);
                             restart = 1;
                         }
                     }
@@ -1424,7 +1421,7 @@ internal static class Gridtrack {
                 int @base = GtBase(sizes, i);
                 int want = @base;
                 if (flex > 1000) {
-                    want = (@base * 1000) / flex;
+                    want = GtMulQuot(@base, 1000, flex);
                 }
                 if (want > best) {
                     best = want;
@@ -1465,7 +1462,7 @@ internal static class Gridtrack {
         int i = 0;
         while (i < n) {
             if (GtMaxKind(tracks, i) == GtFlex()) {
-                int want = (fr * GtMaxArg(tracks, i)) / 1000;
+                int want = GtMulQuot(fr, GtMaxArg(tracks, i), 1000);
                 if (want > GtBase(sizes, i)) {
                     Port.CellsSet(sizes, i * 2, want);
                 }

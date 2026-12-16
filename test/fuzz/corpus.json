@@ -721,6 +721,24 @@
       "origin": "chromediff-crasher",
       "note": "P8.9 CD30: a universal ::first-letter beside text-overflow cells: the first letter's span had no used-value row and its dense index fell in the sparse tail (index out of range in UtWord)",
       "answer_sha256": "096ede52fb9e10ff50792490c697f8b1465d8f3e9c1c573aac85a710b61875fc"
+    },
+    {
+      "kind": 19,
+      "target": "Render",
+      "file": "crashers/Render-grid-fr-32.bin",
+      "sha256": "8ffe02c1832071b2144723f4cc0f2c15b2ce3336fafcba12a2aea639b5ac18d2",
+      "origin": "review-crasher",
+      "note": "32 flexible tracks overflowed the I32 inflexible-track bitmask of gt-fr-range: integer divide by zero (D1741)",
+      "answer_sha256": "a258c7fc242d2eaa16883cc689a27e03095bd8830fbc910f322b5151930b137e"
+    },
+    {
+      "kind": 19,
+      "target": "Render",
+      "file": "crashers/Render-wide-line-float.bin",
+      "sha256": "06d7b852c637a12b0abb71379312f39ecc1dd9466e35308300ac54340e116857",
+      "origin": "review-crasher",
+      "note": "a line too wide for every band was shifted past a float below it, which followed it down two pages a round: rounds limit (D1742)",
+      "answer_sha256": "a349909e58ecbd8231a7975b8068abe6a545373d810ca5aad73725cce485b661"
     }
   ]
 }

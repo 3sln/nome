@@ -28160,6 +28160,97 @@ func main() {
         check("Go execution context: render keeps settings and limits",actual,"true")
     }
 
+    // D1741, D1742: two of main's failures on D1732's generator
+    // (bench/stress/measureflexgrid.py, seeds 3/37 and 9/21/30). Pages 200px
+    // = 12800 LU, 400px wide; fills x,y,w,h. A refusal is the row's answer,
+    // never a panic out of the gate: the SDK returns it.
+    if filter == "" || strings.Contains("D1741 grid fr: 32 or more tracks; D1742 a line too wide for its band stays beside no float", filter) {
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        project:=func(body string) (*nomeapi.Document, *nomeapi.Projection, string) {
+            d,err:=e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}</style>`+body)
+            if err!=nil {return nil,nil,"error: "+strings.SplitN(err.Error(),"\n",2)[0]}
+            if _,err:=d.Resolve(e);err!=nil {return nil,nil,"error: "+strings.SplitN(err.Error(),"\n",2)[0]}
+            pr,err:=e.Project(d,med)
+            if err!=nil {return nil,nil,"error: "+strings.SplitN(err.Error(),"\n",2)[0]}
+            return d,pr,""
+        }
+        pages:=func(body string) string { _,pr,bad:=project(body);if bad!="" {return bad};return fmt.Sprint(pr.Pages()) }
+        fills:=func(body string, page int32, colour int32) string {
+            d,pr,bad:=project(body);if bad!="" {return bad}
+            t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        blue:=func(body string, page int32) string { return fills(body,page,-16776961) }
+        red:=func(body string, page int32) string { return fills(body,page,-65536) }
+        // D1741: `gt-fr-range` kept the tracks it found inflexible as one bit
+        // each of an i32; at track 31 `bit * 2` wrapped to 0 and `quot`
+        // divided by it -- every host refused (Go/Java/C# divide by zero,
+        // Rust `attempt to divide by zero`). css-grid-2 12.7.1 over 40 `1fr`
+        // tracks of 400px: the hypothetical fr is 25600 * 1000 / 40000 = 640
+        // a track, so column 35 starts at 34 * 640 = 21760.
+        fr40:=`<div style="display:grid;grid-template-columns:repeat(40,1fr)"><div class=r style="grid-column:35;height:10px"></div></div>`
+        check("D1741 grid fr: 40 flexible tracks share 400px, column 35 at 34 tracks of 640",red(fr40,0),"21760,0,640,640")
+        // 12.7.1's restart at track 31 (the 32nd): its 100px item makes its
+        // base 6400 (12.5 step 4), over 25600 * 1000 / 32000 = 800 an fr, so
+        // it is treated as inflexible and the fr is (25600 - 6400) * 1000 /
+        // 31000 = 619 (truncated): track 0 is 619 wide, track 31 starts at
+        // 31 * 619 = 19189 and keeps its base.
+        fr32:=`<div style="display:grid;grid-template-columns:repeat(32,1fr)"><div class=b style="height:10px"></div><div class=r style="grid-column:32;width:100px;height:10px"></div></div>`
+        check("D1741 grid fr: the 32nd flexible track is frozen at its base and the rest re-share",blue(fr32,0)+" | "+red(fr32,0),"0,0,619,640 | 19189,0,6400,640")
+        // The free space times a thousandth flex factor was an i32 product:
+        // 40000px (2,560,000 LU) x 1000 wrapped negative and both columns
+        // came out 0 wide (the fr below zero never beats a base of 0). Each
+        // `1fr` is half: 1,280,000.
+        frwide:=`<div style="display:grid;width:40000px;grid-template-columns:1fr 1fr"><div class=b style="height:10px"></div><div class=r style="height:10px"></div></div>`
+        check("D1741 grid fr: a 40000px free space shares without overflowing",blue(frwide,0)+" | "+red(frwide,0),"0,0,1280000,640 | 1280000,0,1280000,640")
+        // D1742: CSS 2.1 9.5 shifts a line down `until either some content
+        // fits or there are no more floats present` -- beside it. A line whose
+        // first unit is an inline-block wider than the column fits no band;
+        // `ln-line-shift-x` moved it to the next float bottom ANYWHERE below,
+        // so the float anchored after it (below the line, the line being
+        // full) moved the line past itself, then followed it a round later:
+        // two pages a round, the named rounds limit at 8. The line stays at
+        // the top and overflows; the float goes under it (its placeholder's
+        // line is full), at 300px plus the line's descent (the strut's, 222 LU
+        // of the default 16px face) on page two: 19422 - 12800 = 6622.
+        wide:=`<div class=b style="display:inline-block;width:500px;height:300px"></div><div class=r style="float:left;width:10px;height:10px"></div>`
+        check("D1742 a line too wide for its band stays beside no float: settles in two pages",pages(wide),"2")
+        check("D1742 a line too wide for its band stays beside no float: the inline-block at the top",blue(wide,0),"0,0,32000,19200")
+        check("D1742 a line too wide for its band stays beside no float: the float under its line on page two",red(wide,1),"0,6622,640,640")
+        // And a float that IS beside the line still moves it: a 350px
+        // inline-block does not fit the 300px a 100px float leaves, so its
+        // line goes below the float's 50px (unchanged at main).
+        beside:=`<div class=r style="float:left;width:100px;height:50px"></div><div class=b style="display:inline-block;width:350px;height:20px"></div>`
+        check("D1742 a line too wide for its band stays beside no float: one beside it still shifts it down",blue(beside,0),"0,3200,22400,1280")
+        // D1742 (seeds 331, 309 of the 504-seed sweep): the loop is settled
+        // when the bands the next round would read are the ones this round
+        // READ (SPEC 2.2.1, `T(n+1) = T(n)`), not only when they are the
+        // ones its page-local fit left in `tbands`. Reduced from seed 331: a
+        // 364px float beside two headings; the fit bands the second heading
+        // inside round 1, the float's final place gives it no band, so
+        // `next` (the first heading's alone) never equalled `tbands` though
+        // rounds 1, 2, 3 ... read the same input and were the same round --
+        // the rounds limit at 8 with the state unchanged since round 1.
+        // Settled in three rounds: round 0 unbanded, round 1 against round
+        // 0's bands, round 2 against round 1's -- which it derives again, its
+        // state round 1's (fixpoint.md 4.1).
+        tread:=`<style>@page{size:420px 560px;margin:20px}body{margin:8px;font:11px/1.3 sans-serif}</style><div style="display:flex;flex-wrap:wrap-reverse;float:left"><div style="padding:6px">epsilon antidisestablishment alpha supercalifragilistic iota mu epsilon x delta theta lambda epsilon antidisestablishment z kappa iota epsilon mu gamma zeta z kappa gamma alpha supercalifragilistic z gamma gamma gamma eta</div><div style="flex:0.5 0 30%">zeta kappa delta zeta beta y lambda theta mu beta alpha mu alpha antidisestablishment mu z alpha gamma x</div><div style="flex:3 1 0"></div><div style="border:3px solid #789">epsilon x kappa gamma x kappa mu epsilon eta alpha z kappa x</div><div style="height:50px;margin:6px 1px;padding:6px">beta alpha</div><div>beta theta theta delta theta kappa alpha eta zeta eta kappa y mu delta alpha alpha beta lambda beta theta delta delta beta iota</div><div style="min-height:72px;border:2px solid #789"><div><div>mu beta zeta z supercalifragilistic iota z supercalifragilistic theta</div></div></div><div style="flex:1 0.5 120px;min-height:62px"></div><div>alpha x eta mu beta x lambda supercalifragilistic delta gamma epsilon iota</div><div>iota</div><div style="margin:6px 6px">delta beta beta supercalifragilistic theta beta lambda z lambda antidisestablishment</div><div style="margin:10px 4px"></div><div style="border:1px solid #789;order:-2">z iota y epsilon theta zeta supercalifragilistic x theta delta gamma iota mu z y antidisestablishment eta supercalifragilistic iota beta</div></div><h3>2</h3><h3>4</h3>`
+        tmed:=nomeapi.Medium{Inline:24320,FirstRoom:33280,NextRoom:33280,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        tgot:=func() string {
+            d,err:=e.Expand(tread);if err!=nil {return "error: "+err.Error()}
+            if _,err:=d.Resolve(e);err!=nil {return "error: "+err.Error()}
+            pr,err:=e.Project(d,tmed);if err!=nil {return "error: "+strings.SplitN(err.Error(),"\n",2)[0]}
+            return fmt.Sprint("settled ",pr.Settled()," rounds ",pr.Rounds())
+        }()
+        check("D1742 the loop settles when the next round would read the bands this one read",tgot,"settled true rounds 3")
+    }
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

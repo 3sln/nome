@@ -2318,6 +2318,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let prior_results: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let prior_roots: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let layout_work: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tread: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let bglag: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let round_intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let intr_parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -2663,7 +2664,16 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         } else {
             se_push(history, state, width);
             status = se_status(history, width);
-            if (rd_bands_same(next, tbands) == 1) && (xchanged == 0) {
+            // D1742: OR THE BANDS THIS ROUND READ (`tread`, as the text
+            // stage got them): the page-local fit rewrites `tbands` inside
+            // a round, so a paragraph it banded from a float that later
+            // moved away kept rows its layout no longer gives back, and
+            // `next` never equalled `tbands` though every round read the
+            // same input and repeated the last one exactly -- SPEC 2.2.1's
+            // `T(n+1) = T(n)`, which fact 2 makes a settled loop. Before,
+            // such a document ran to the rounds limit with its state
+            // unchanged since round 1.
+            if ((rd_bands_same(next, tbands) == 1) || (rd_bands_same(next, tread) == 1)) && (xchanged == 0) {
                 // An identical input reproduces this round for free.
                 if status != se_settled() {
                     se_push(history, state, width);
@@ -2698,8 +2708,10 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                     final_missed += 1;
                 }
                 crate::port::cells_drop(tbands, 0);
+                crate::port::cells_drop(tread, 0);
                 while i < nb {
                     crate::port::cells_push(tbands, crate::port::cells_at(next, i));
+                    crate::port::cells_push(tread, crate::port::cells_at(next, i));
                     i += 1;
                 }
                 if flow == 0 {
