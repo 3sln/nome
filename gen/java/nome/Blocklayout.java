@@ -8910,6 +8910,23 @@ final class Blocklayout {
         }
         return 0;
     }
+    public static int blGridSizedRows(Port.Cells model, int gtab, int gexp, int nrows) {
+        // How many of the `nrows` rows a length- or flex-track loop visits:
+        // the explicit rows where the implicit track is neither, else all.
+        if (gtab < 0) {
+            return 0;
+        }
+        if (gexp >= nrows) {
+            return nrows;
+        }
+        int at = (gtab + 1) + (gexp * 4);
+        int mink = Port.cellsAt(model, at);
+        int maxk = Port.cellsAt(model, at + 2);
+        if ((mink == Gridtrack.gtLength()) || ((maxk == Gridtrack.gtLength()) || (maxk == Gridtrack.gtFlex()))) {
+            return nrows;
+        }
+        return gexp;
+    }
     public static int blGridRowKind(Port.Cells model, int gtab, int gexp, int row, int slot) {
         // Row `row`'s minimum kind (`slot` 0), maximum kind (2) or its
         // argument (3); every row is `auto` without a table.
@@ -9247,7 +9264,9 @@ final class Blocklayout {
         // share of it. Implicit `1fr` rows too: equal-height rows.
         int f = frac;
         int r = 0;
-        while (r < nrows) {
+        int lim = blGridSizedRows(model, gtab, gexp, nrows);
+        // D1738: no implicit row flexes past `lim`.
+        while (r < lim) {
             if (blGridRowFlexes(model, gtab, gexp, r, 0) == 1) {
                 int fr = blGridRowKind(model, gtab, gexp, r, 3);
                 int c = Port.cellsAt(cands, r);
@@ -9268,7 +9287,13 @@ final class Blocklayout {
         // the answer is the rows' sum so, else 0.
         int sum = 0;
         int r = 0;
-        while (r < nrows) {
+        int lim = nrows;
+        // D1738: setting only, no implicit row flexes past the sized rows;
+        // the dry sum reads them all.
+        if (dry == 0) {
+            lim = blGridSizedRows(model, gtab, gexp, nrows);
+        }
+        while (r < lim) {
             int v = Port.cellsAt(cands, r);
             if (blGridRowFlexes(model, gtab, gexp, r, 0) == 1) {
                 int want = blGridScale(f, blGridRowKind(model, gtab, gexp, r, 3), 1000);
@@ -9290,7 +9315,9 @@ final class Blocklayout {
     public static int blGridAnyFlex(Port.Cells model, int gtab, int gexp, int nrows) {
         // D1539: whether any of the `nrows` rows is flexible.
         int r = 0;
-        while (r < nrows) {
+        int lim = blGridSizedRows(model, gtab, gexp, nrows);
+        // D1738: no implicit row flexes past `lim`.
+        while (r < lim) {
             if (blGridRowFlexes(model, gtab, gexp, r, 0) == 1) {
                 return 1;
             }
@@ -9320,7 +9347,9 @@ final class Blocklayout {
             return 0;
         }
         int r = 0;
-        while (r < nrows) {
+        int lim = blGridSizedRows(model, gtab, gexp, nrows);
+        // D1738: no implicit row has a length maximum past `lim`.
+        while (r < lim) {
             if (blGridRowKind(model, gtab, gexp, r, 2) == Gridtrack.gtLength()) {
                 int rcap = blGridRowKind(model, gtab, gexp, r, 3);
                 if (Port.cellsAt(cands, (nrows * 4) + r) > rcap) {
@@ -9336,11 +9365,19 @@ final class Blocklayout {
         }
         return 0;
     }
-    public static int blGridSpanApply(Port.Cells cands, int nrows) {
+    public static int blGridSpanApply(Port.Cells cands, int nrows, int from, int to) {
         // A span group's planned increases added to the base sizes; a row
-        // that grew has a finite growth limit now.
-        int r = 0;
-        while (r < nrows) {
+        // that grew has a finite growth limit now. D1738: rows `from` to
+        // `to`, the rows the laid items span: no other row was given one.
+        int r = from;
+        int hi = to;
+        if (r < 0) {
+            r = 0;
+        }
+        if (hi > nrows) {
+            hi = nrows;
+        }
+        while (r < hi) {
             int inc = Port.cellsAt(cands, nrows + r);
             if (inc > 0) {
                 int was = Port.cellsAt(cands, r);
@@ -10459,6 +10496,9 @@ final class Blocklayout {
         return 1;
     }
     public static int blGridPrefix(Port.Cells model, Port.Cells cands, int gtab, int gexp, int nrows, int rgap, Port.Cells out) {
+        // D1738: `nrows` is how far the caller reads, at most the grid's
+        // rows; a row past it walks on from the last cell, as one past the
+        // grid's rows did.
         Port.cellsDrop(out, 0);
         Port.cellsPush(out, 0);
         int j = 0;
@@ -10838,11 +10878,15 @@ final class Blocklayout {
         int pass = 0;
         int gspan = 2;
         int gfrac = 0;
+        int gslo = nrows;
+        int gshi = 0;
         Port.cellsDrop(cands, 0);
         Port.cellsFill(cands, nrows * 5, 0);
         if (gtab >= 0) {
             int r = 0;
-            while (r < nrows) {
+            int rlim = blGridSizedRows(model, gtab, gexp, nrows);
+            // D1738: to the sized rows (`bl-grid-sized-rows`).
+            while (r < rlim) {
                 if (blGridRowKind(model, gtab, gexp, r, 0) == Gridtrack.gtLength()) {
                     Port.cellsSet(cands, r, blGridRowKind(model, gtab, gexp, r, 1));
                 }
@@ -10859,6 +10903,17 @@ final class Blocklayout {
                 int kind = Port.cellsAt(items, at + 5);
                 if ((pass == 0) && ((kind != 1) && (rows > gspan))) {
                     gspan = rows;
+                }
+                // D1738: the rows the items and a subgrid's items
+                // span, all a span group can give to; a subgrid's own
+                // entry (kind 2) gives none.
+                if (kind != 2) {
+                    if (row < gslo) {
+                        gslo = row;
+                    }
+                    if ((row + rows) > gshi) {
+                        gshi = row + rows;
+                    }
                 }
                 if (kind == 1) {
                     if ((pass == 0) && (rows == 1)) {
@@ -10896,7 +10951,7 @@ final class Blocklayout {
             if (pass == 0) {
                 blGridRowClamp(model, cands, gtab, gexp, nrows);
             }
-            blGridSpanApply(cands, nrows);
+            blGridSpanApply(cands, nrows, gslo, gshi);
             pass += 1;
         }
         if (gfdef == 0) {
@@ -11264,7 +11319,10 @@ final class Blocklayout {
         if (gtab >= 0) {
             int gi = 0;
             int fsum = 0;
-            while (gi < nrows) {
+            int glim = blGridSizedRows(model, gtab, gexp, nrows);
+            // D1738: past `glim` no row's minimum or maximum is a length or
+            // flexible, so none is capped, floored or counted.
+            while (gi < glim) {
                 int gat = blGridTrackAt(model, gtab, gexp, gi);
                 int mink = Port.cellsAt(model, gat);
                 int minv = Port.cellsAt(model, gat + 1);
@@ -11868,7 +11926,6 @@ final class Blocklayout {
         // since an item's own layout may use `cands`.
         if (windowed == 1) {
             int ncands = Port.cellsLen(cands);
-            int ci = 0;
             int wk = 0;
             int wend = n;
             int gxv = blGx(boxes, model, box);
@@ -11883,10 +11940,8 @@ final class Blocklayout {
             Port.cellsDrop(links, emarkL);
             Port.cellsDrop(results, emarkR);
             Port.cellsDrop(kidbuf, kmark);
-            while (ci < ncands) {
-                Port.cellsPush(kidbuf, Port.cellsAt(cands, ci));
-                ci += 1;
-            }
+            // D1738: set aside and restored in one copy each.
+            Port.cellsAppend(kidbuf, cands, 0, ncands);
             ibase = Port.cellsLen(kidbuf);
             linked = 0;
             while (wk < wend) {
@@ -11984,11 +12039,7 @@ final class Blocklayout {
                 wk += 1;
             }
             Port.cellsDrop(cands, 0);
-            ci = 0;
-            while (ci < ncands) {
-                Port.cellsPush(cands, Port.cellsAt(kidbuf, kmark + ci));
-                ci += 1;
-            }
+            Port.cellsAppend(cands, kidbuf, kmark, ncands);
             // AND THE WINDOW STARTS AT ITS FIRST ROW: everything above
             // it, the gap before it included -- a gap at a break is
             // truncated, as a margin is (css-grid-2 §13).
@@ -12011,8 +12062,23 @@ final class Blocklayout {
         // CPU for 8x a long grid's items.
         int q = 0;
         Port.Cells ypre = Port.newCells();
+        int ptop = 0;
+        // D1738: the prefix as far as the page's items start, not to
+        // the grid's last row (`nrows` holds the rows the rest reach).
+        while (q < linked) {
+            int pq = Fragment.frAt(frags, Port.cellsAt(kidbuf, ibase + (q * 3)), Fragment.ffBox());
+            int prow = blGridStartIn(model, box, pq, r0, gcarry);
+            if (prow > ptop) {
+                ptop = prow;
+            }
+            q += 1;
+        }
+        q = 0;
+        if (ptop > nrows) {
+            ptop = nrows;
+        }
         if (linked > 0) {
-            blGridPrefix(model, cands, gtab, gexp, nrows, rgap, ypre);
+            blGridPrefix(model, cands, gtab, gexp, ptop, rgap, ypre);
         }
         while (q < linked) {
             int fq = Port.cellsAt(kidbuf, ibase + (q * 3));
@@ -12034,12 +12100,12 @@ final class Blocklayout {
                 }
             }
             if (row > 0) {
-                if (row <= nrows) {
+                if (row <= ptop) {
                     y = Port.cellsAt(ypre, row);
                     j = row;
                 } else {
-                    y = Port.cellsAt(ypre, nrows);
-                    j = nrows;
+                    y = Port.cellsAt(ypre, ptop);
+                    j = ptop;
                 }
             }
             while (j < row) {

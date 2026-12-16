@@ -8933,6 +8933,23 @@ pub(crate) fn bl_grid_row_implicit(model: &mut crate::port::Cells, gtab: i32, ge
     }
     return 0;
 }
+pub(crate) fn bl_grid_sized_rows(model: &mut crate::port::Cells, gtab: i32, gexp: i32, nrows: i32) -> i32 {
+    // How many of the `nrows` rows a length- or flex-track loop visits:
+    // the explicit rows where the implicit track is neither, else all.
+    if gtab < 0 {
+        return 0;
+    }
+    if gexp >= nrows {
+        return nrows;
+    }
+    let at: i32 = (gtab + 1) + (gexp * 4);
+    let mink: i32 = crate::port::cells_at(model, at);
+    let maxk: i32 = crate::port::cells_at(model, at + 2);
+    if (mink == gt_length()) || ((maxk == gt_length()) || (maxk == gt_flex())) {
+        return nrows;
+    }
+    return gexp;
+}
 pub(crate) fn bl_grid_row_kind(model: &mut crate::port::Cells, gtab: i32, gexp: i32, row: i32, slot: i32) -> i32 {
     // Row `row`'s minimum kind (`slot` 0), maximum kind (2) or its
     // argument (3); every row is `auto` without a table.
@@ -9270,7 +9287,9 @@ pub(crate) fn bl_grid_fr_rows(model: &mut crate::port::Cells, mut cands: &mut cr
     // share of it. Implicit `1fr` rows too: equal-height rows.
     let mut f: i32 = frac;
     let mut r: i32 = 0;
-    while r < nrows {
+    let lim: i32 = bl_grid_sized_rows(model, gtab, gexp, nrows);
+    // D1738: no implicit row flexes past `lim`.
+    while r < lim {
         if bl_grid_row_flexes(model, gtab, gexp, r, 0) == 1 {
             let fr: i32 = bl_grid_row_kind(model, gtab, gexp, r, 3);
             let mut c: i32 = crate::port::cells_at(cands, r);
@@ -9291,7 +9310,13 @@ pub(crate) fn bl_grid_fr_apply(model: &mut crate::port::Cells, mut cands: &mut c
     // the answer is the rows' sum so, else 0.
     let mut sum: i32 = 0;
     let mut r: i32 = 0;
-    while r < nrows {
+    let mut lim: i32 = nrows;
+    // D1738: setting only, no implicit row flexes past the sized rows;
+    // the dry sum reads them all.
+    if dry == 0 {
+        lim = bl_grid_sized_rows(model, gtab, gexp, nrows);
+    }
+    while r < lim {
         let mut v: i32 = crate::port::cells_at(cands, r);
         if bl_grid_row_flexes(model, gtab, gexp, r, 0) == 1 {
             let want: i32 = bl_grid_scale(f, bl_grid_row_kind(model, gtab, gexp, r, 3), 1000);
@@ -9313,7 +9338,9 @@ pub(crate) fn bl_grid_fr_apply(model: &mut crate::port::Cells, mut cands: &mut c
 pub(crate) fn bl_grid_any_flex(model: &mut crate::port::Cells, gtab: i32, gexp: i32, nrows: i32) -> i32 {
     // D1539: whether any of the `nrows` rows is flexible.
     let mut r: i32 = 0;
-    while r < nrows {
+    let lim: i32 = bl_grid_sized_rows(model, gtab, gexp, nrows);
+    // D1738: no implicit row flexes past `lim`.
+    while r < lim {
         if bl_grid_row_flexes(model, gtab, gexp, r, 0) == 1 {
             return 1;
         }
@@ -9343,7 +9370,9 @@ pub(crate) fn bl_grid_row_clamp(model: &mut crate::port::Cells, mut cands: &mut 
         return 0;
     }
     let mut r: i32 = 0;
-    while r < nrows {
+    let lim: i32 = bl_grid_sized_rows(model, gtab, gexp, nrows);
+    // D1738: no implicit row has a length maximum past `lim`.
+    while r < lim {
         if bl_grid_row_kind(model, gtab, gexp, r, 2) == gt_length() {
             let mut rcap: i32 = bl_grid_row_kind(model, gtab, gexp, r, 3);
             if crate::port::cells_at(cands, (nrows * 4) + r) > rcap {
@@ -9359,11 +9388,19 @@ pub(crate) fn bl_grid_row_clamp(model: &mut crate::port::Cells, mut cands: &mut 
     }
     return 0;
 }
-pub(crate) fn bl_grid_span_apply(mut cands: &mut crate::port::Cells, nrows: i32) -> i32 {
+pub(crate) fn bl_grid_span_apply(mut cands: &mut crate::port::Cells, nrows: i32, from: i32, to: i32) -> i32 {
     // A span group's planned increases added to the base sizes; a row
-    // that grew has a finite growth limit now.
-    let mut r: i32 = 0;
-    while r < nrows {
+    // that grew has a finite growth limit now. D1738: rows `from` to
+    // `to`, the rows the laid items span: no other row was given one.
+    let mut r: i32 = from;
+    let mut hi: i32 = to;
+    if r < 0 {
+        r = 0;
+    }
+    if hi > nrows {
+        hi = nrows;
+    }
+    while r < hi {
         let inc: i32 = crate::port::cells_at(cands, nrows + r);
         if inc > 0 {
             let was: i32 = crate::port::cells_at(cands, r);
@@ -10482,6 +10519,9 @@ pub(crate) fn bl_grid_kept(boxes: &mut crate::port::Cells, facts: &mut crate::po
     return 1;
 }
 pub(crate) fn bl_grid_prefix(model: &mut crate::port::Cells, cands: &mut crate::port::Cells, gtab: i32, gexp: i32, nrows: i32, rgap: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // D1738: `nrows` is how far the caller reads, at most the grid's
+    // rows; a row past it walks on from the last cell, as one past the
+    // grid's rows did.
     crate::port::cells_drop(out, 0);
     crate::port::cells_push(out, 0);
     let mut j: i32 = 0;
@@ -10861,11 +10901,15 @@ pub fn bl_grid_rows_every(model: &mut crate::port::Cells, mut cands: &mut crate:
     let mut pass: i32 = 0;
     let mut gspan: i32 = 2;
     let mut gfrac: i32 = 0;
+    let mut gslo: i32 = nrows;
+    let mut gshi: i32 = 0;
     crate::port::cells_drop(cands, 0);
     crate::port::cells_fill(cands, nrows * 5, 0);
     if gtab >= 0 {
         let mut r: i32 = 0;
-        while r < nrows {
+        let rlim: i32 = bl_grid_sized_rows(model, gtab, gexp, nrows);
+        // D1738: to the sized rows (`bl-grid-sized-rows`).
+        while r < rlim {
             if bl_grid_row_kind(model, gtab, gexp, r, 0) == gt_length() {
                 crate::port::cells_set(cands, r, bl_grid_row_kind(model, gtab, gexp, r, 1));
             }
@@ -10882,6 +10926,17 @@ pub fn bl_grid_rows_every(model: &mut crate::port::Cells, mut cands: &mut crate:
             let kind: i32 = crate::port::cells_at(items, at + 5);
             if (pass == 0) && ((kind != 1) && (rows > gspan)) {
                 gspan = rows;
+            }
+            // D1738: the rows the items and a subgrid's items
+            // span, all a span group can give to; a subgrid's own
+            // entry (kind 2) gives none.
+            if kind != 2 {
+                if row < gslo {
+                    gslo = row;
+                }
+                if (row + rows) > gshi {
+                    gshi = row + rows;
+                }
             }
             if kind == 1 {
                 if (pass == 0) && (rows == 1) {
@@ -10919,7 +10974,7 @@ pub fn bl_grid_rows_every(model: &mut crate::port::Cells, mut cands: &mut crate:
         if pass == 0 {
             bl_grid_row_clamp(model, cands, gtab, gexp, nrows);
         }
-        bl_grid_span_apply(cands, nrows);
+        bl_grid_span_apply(cands, nrows, gslo, gshi);
         pass += 1;
     }
     if gfdef == 0 {
@@ -11287,7 +11342,10 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
     if gtab >= 0 {
         let mut gi: i32 = 0;
         let mut fsum: i32 = 0;
-        while gi < nrows {
+        let glim: i32 = bl_grid_sized_rows(model, gtab, gexp, nrows);
+        // D1738: past `glim` no row's minimum or maximum is a length or
+        // flexible, so none is capped, floored or counted.
+        while gi < glim {
             let gat: i32 = bl_grid_track_at(model, gtab, gexp, gi);
             let mink: i32 = crate::port::cells_at(model, gat);
             let minv: i32 = crate::port::cells_at(model, gat + 1);
@@ -11891,7 +11949,6 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
     // since an item's own layout may use `cands`.
     if windowed == 1 {
         let ncands: i32 = crate::port::cells_len(cands);
-        let mut ci: i32 = 0;
         let mut wk: i32 = 0;
         let mut wend: i32 = n;
         let gxv: i32 = bl_gx(boxes, model, r#box);
@@ -11906,10 +11963,8 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
         crate::port::cells_drop(links, emark_l);
         crate::port::cells_drop(results, emark_r);
         crate::port::cells_drop(kidbuf, kmark);
-        while ci < ncands {
-            crate::port::cells_push(kidbuf, crate::port::cells_at(cands, ci));
-            ci += 1;
-        }
+        // D1738: set aside and restored in one copy each.
+        crate::port::cells_append(kidbuf, cands, 0, ncands);
         ibase = crate::port::cells_len(kidbuf);
         linked = 0;
         while wk < wend {
@@ -12007,11 +12062,7 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
             wk += 1;
         }
         crate::port::cells_drop(cands, 0);
-        ci = 0;
-        while ci < ncands {
-            crate::port::cells_push(cands, crate::port::cells_at(kidbuf, kmark + ci));
-            ci += 1;
-        }
+        crate::port::cells_append(cands, kidbuf, kmark, ncands);
         // AND THE WINDOW STARTS AT ITS FIRST ROW: everything above
         // it, the gap before it included -- a gap at a break is
         // truncated, as a margin is (css-grid-2 §13).
@@ -12034,8 +12085,23 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
     // CPU for 8x a long grid's items.
     let mut q: i32 = 0;
     let ypre: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut ptop: i32 = 0;
+    // D1738: the prefix as far as the page's items start, not to
+    // the grid's last row (`nrows` holds the rows the rest reach).
+    while q < linked {
+        let pq: i32 = fr_at(frags, crate::port::cells_at(kidbuf, ibase + (q * 3)), ff_box());
+        let prow: i32 = bl_grid_start_in(model, r#box, pq, r0, gcarry);
+        if prow > ptop {
+            ptop = prow;
+        }
+        q += 1;
+    }
+    q = 0;
+    if ptop > nrows {
+        ptop = nrows;
+    }
     if linked > 0 {
-        bl_grid_prefix(model, cands, gtab, gexp, nrows, rgap, ypre);
+        bl_grid_prefix(model, cands, gtab, gexp, ptop, rgap, ypre);
     }
     while q < linked {
         let fq: i32 = crate::port::cells_at(kidbuf, ibase + (q * 3));
@@ -12057,12 +12123,12 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
             }
         }
         if row > 0 {
-            if row <= nrows {
+            if row <= ptop {
                 y = crate::port::cells_at(ypre, row);
                 j = row;
             } else {
-                y = crate::port::cells_at(ypre, nrows);
-                j = nrows;
+                y = crate::port::cells_at(ypre, ptop);
+                j = ptop;
             }
         }
         while j < row {

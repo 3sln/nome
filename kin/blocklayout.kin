@@ -9038,6 +9038,25 @@
 ;; to the rows with an intrinsic minimum up to their growth limits, and what
 ;; is left equally to those of them with an intrinsic maximum (all of them if
 ;; none has). In layout units, a remainder unit by unit from the first row.
+;; D1738 (B21 ST28's rest): THE IMPLICIT ROWS ARE ONE TRACK. Every row past
+;; the explicit ones is the implicit track (`bl-grid-track-at`), and a long
+;; auto-placed grid is nearly all implicit rows -- each page's row loops walked
+;; every one of them (the arrays hold every row of the grid a page). A loop
+;; that acts only on a row whose minimum is a length, or whose maximum is a
+;; length or flexible, does nothing on an implicit row when that track is none
+;; of these (`auto`, `min-content`, ...), so it stops at the explicit rows.
+(defn ^I32 bl-grid-sized-rows [^Cells model ^I32 gtab ^I32 gexp ^I32 nrows]
+  (comment "How many of the `nrows` rows a length- or flex-track loop visits:")
+  (comment "the explicit rows where the implicit track is neither, else all.")
+  (if (< gtab 0) (return 0))
+  (if (>= gexp nrows) (return nrows))
+  (let [^I32 at (+ (+ gtab 1) (* gexp 4))
+        ^I32 mink (cells-at model at)
+        ^I32 maxk (cells-at model (+ at 2))]
+    (if (or (== mink (gt-length)) (or (== maxk (gt-length)) (== maxk (gt-flex))))
+      (return nrows)))
+  (return gexp))
+
 (defn ^I32 bl-grid-row-kind [^Cells model ^I32 gtab ^I32 gexp ^I32 row ^I32 slot]
   (comment "Row `row`'s minimum kind (`slot` 0), maximum kind (2) or its")
   (comment "argument (3); every row is `auto` without a table.")
@@ -9302,8 +9321,9 @@
   (comment "factor below 1), and each flexible row grows to its factor's")
   (comment "share of it. Implicit `1fr` rows too: equal-height rows.")
   (let [^:mut ^I32 f frac
-        ^:mut ^I32 r 0]
-    (while (< r nrows)
+        ^:mut ^I32 r 0 ^I32 lim (bl-grid-sized-rows model gtab gexp nrows)]
+    (comment "D1738: no implicit row flexes past `lim`.")
+    (while (< r lim)
       (do (if (== (bl-grid-row-flexes model gtab gexp r 0) 1)
             (let [^I32 fr (bl-grid-row-kind model gtab gexp r 3)
                   ^:mut ^I32 c (cells-at cands r)]
@@ -9319,8 +9339,11 @@
   (comment "fraction `f` (12.7's last step); with `dry` 1 nothing is set and")
   (comment "the answer is the rows' sum so, else 0.")
   (let [^:mut ^I32 sum 0
-        ^:mut ^I32 r 0]
-    (while (< r nrows)
+        ^:mut ^I32 r 0 ^:mut ^I32 lim nrows]
+    (comment "D1738: setting only, no implicit row flexes past the sized rows;")
+    (comment "the dry sum reads them all.")
+    (if (== dry 0) (set lim (bl-grid-sized-rows model gtab gexp nrows)))
+    (while (< r lim)
       (do (let [^:mut ^I32 v (cells-at cands r)]
             (if (== (bl-grid-row-flexes model gtab gexp r 0) 1)
               (let [^I32 want (bl-grid-scale f (bl-grid-row-kind model gtab gexp r 3) 1000)]
@@ -9335,8 +9358,9 @@
 
 (defn ^I32 bl-grid-any-flex [^Cells model ^I32 gtab ^I32 gexp ^I32 nrows]
   (comment "D1539: whether any of the `nrows` rows is flexible.")
-  (let [^:mut ^I32 r 0]
-    (while (< r nrows)
+  (let [^:mut ^I32 r 0 ^I32 lim (bl-grid-sized-rows model gtab gexp nrows)]
+    (comment "D1738: no implicit row flexes past `lim`.")
+    (while (< r lim)
       (do (if (== (bl-grid-row-flexes model gtab gexp r 0) 1)
             (return 1))
           (set r (+ r 1)))))
@@ -9363,8 +9387,9 @@
   (comment "size, as after them (D973). D1539: never below the floor its")
   (comment "items of span one put in the fifth run (`bl-grid-item-floor`).")
   (if (< gtab 0) (return 0))
-  (let [^:mut ^I32 r 0]
-    (while (< r nrows)
+  (let [^:mut ^I32 r 0 ^I32 lim (bl-grid-sized-rows model gtab gexp nrows)]
+    (comment "D1738: no implicit row has a length maximum past `lim`.")
+    (while (< r lim)
       (do (if (== (bl-grid-row-kind model gtab gexp r 2) (gt-length))
             (let [^:mut ^I32 rcap (bl-grid-row-kind model gtab gexp r 3)]
               (if (> (cells-at cands (+ (* nrows 4) r)) rcap)
@@ -9376,11 +9401,14 @@
           (set r (+ r 1)))))
   (return 0))
 
-(defn ^I32 bl-grid-span-apply [^:mut ^Cells cands ^I32 nrows]
+(defn ^I32 bl-grid-span-apply [^:mut ^Cells cands ^I32 nrows ^I32 from ^I32 to]
   (comment "A span group's planned increases added to the base sizes; a row")
-  (comment "that grew has a finite growth limit now.")
-  (let [^:mut ^I32 r 0]
-    (while (< r nrows)
+  (comment "that grew has a finite growth limit now. D1738: rows `from` to")
+  (comment "`to`, the rows the laid items span: no other row was given one.")
+  (let [^:mut ^I32 r from ^:mut ^I32 hi to]
+    (if (< r 0) (set r 0))
+    (if (> hi nrows) (set hi nrows))
+    (while (< r hi)
       (do (let [^I32 inc (cells-at cands (+ nrows r))]
             (if (> inc 0)
               (do (let [^I32 was (cells-at cands r)]
@@ -10427,6 +10455,9 @@
 ;; that walk had added before row j, in its order.
 (defn ^I32 bl-grid-prefix [^Cells model ^Cells cands ^I32 gtab ^I32 gexp
                            ^I32 nrows ^I32 rgap ^:mut ^Cells out]
+  (comment "D1738: `nrows` is how far the caller reads, at most the grid's")
+  (comment "rows; a row past it walks on from the last cell, as one past the")
+  (comment "grid's rows did.")
   (cells-drop out 0)
   (cells-push out 0)
   (let [^:mut ^I32 j 0 ^:mut ^I32 y 0]
@@ -10811,12 +10842,14 @@
   (comment "(six cells each, above) into `cands`'s five runs; answers the flex")
   (comment "fraction the items ask for under an indefinite height (`gfdef` 0).")
   (let [^I32 m (quot (cells-len items) (bl-gr-stride))
-        ^:mut ^I32 pass 0 ^:mut ^I32 gspan 2 ^:mut ^I32 gfrac 0]
+        ^:mut ^I32 pass 0 ^:mut ^I32 gspan 2 ^:mut ^I32 gfrac 0
+        ^:mut ^I32 gslo nrows ^:mut ^I32 gshi 0]
     (cells-drop cands 0)
     (cells-fill cands (* nrows 5) 0)
     (if (>= gtab 0)
-      (let [^:mut ^I32 r 0]
-        (while (< r nrows)
+      (let [^:mut ^I32 r 0 ^I32 rlim (bl-grid-sized-rows model gtab gexp nrows)]
+        (comment "D1738: to the sized rows (`bl-grid-sized-rows`).")
+        (while (< r rlim)
           (do (if (== (bl-grid-row-kind model gtab gexp r 0) (gt-length))
                 (cells-set cands r (bl-grid-row-kind model gtab gexp r 1)))
               (set r (+ r 1))))))
@@ -10828,6 +10861,12 @@
                         ^I32 outer (cells-at items (+ at 2)) ^I32 kind (cells-at items (+ at 5))]
                     (if (and (== pass 0) (and (!= kind 1) (> rows gspan)))
                       (set gspan rows))
+                    (comment "D1738: the rows the items and a subgrid's items")
+                    (comment "span, all a span group can give to; a subgrid's own")
+                    (comment "entry (kind 2) gives none.")
+                    (if (!= kind 2)
+                      (do (if (< row gslo) (set gslo row))
+                          (if (> (+ row rows) gshi) (set gshi (+ row rows)))))
                     (if (== kind 1)
                       (do (if (and (== pass 0) (== rows 1))
                             (do (if (< row nrows)
@@ -10853,7 +10892,7 @@
                   (set i (+ i 1)))))
           (if (== pass 0)
             (bl-grid-row-clamp model cands gtab gexp nrows))
-          (bl-grid-span-apply cands nrows)
+          (bl-grid-span-apply cands nrows gslo gshi)
           (set pass (+ pass 1))))
     (if (== gfdef 0)
       (let [^:mut ^I32 fi 0]
@@ -11222,8 +11261,11 @@
     (comment "the share found again without it (`bl-grid-fr-item`).")
     (if (>= gtab 0)
       (let [^:mut ^I32 gi 0
-            ^:mut ^I32 fsum 0]
-        (while (< gi nrows)
+            ^:mut ^I32 fsum 0
+            ^I32 glim (bl-grid-sized-rows model gtab gexp nrows)]
+        (comment "D1738: past `glim` no row's minimum or maximum is a length or")
+        (comment "flexible, so none is capped, floored or counted.")
+        (while (< gi glim)
           (do (let [^I32 gat (bl-grid-track-at model gtab gexp gi)
                     ^I32 mink (cells-at model gat)
                     ^I32 minv (cells-at model (+ gat 1))
@@ -11794,7 +11836,6 @@
       (comment "since an item's own layout may use `cands`.")
       (if (== windowed 1)
         (let [^I32 ncands (cells-len cands)
-              ^:mut ^I32 ci 0
               ^:mut ^I32 wk 0
               ^:mut ^I32 wend n
               ^I32 gxv (bl-gx boxes model box)]
@@ -11808,9 +11849,8 @@
           (cells-drop links emark-l)
           (cells-drop results emark-r)
           (cells-drop kidbuf kmark)
-          (while (< ci ncands)
-            (do (cells-push kidbuf (cells-at cands ci))
-                (set ci (+ ci 1))))
+          (comment "D1738: set aside and restored in one copy each.")
+          (cells-append kidbuf cands 0 ncands)
           (set ibase (cells-len kidbuf))
           (set linked 0)
           (while (< wk wend)
@@ -11922,10 +11962,7 @@
                             (set linked (+ linked 1))))))))
                 (set wk (+ wk 1))))
           (cells-drop cands 0)
-          (set ci 0)
-          (while (< ci ncands)
-            (do (cells-push cands (cells-at kidbuf (+ kmark ci)))
-                (set ci (+ ci 1))))
+          (cells-append cands kidbuf kmark ncands)
           (comment "AND THE WINDOW STARTS AT ITS FIRST ROW: everything above")
           (comment "it, the gap before it included -- a gap at a break is")
           (comment "truncated, as a margin is (css-grid-2 §13).")
@@ -11943,9 +11980,18 @@
     (comment "row, in the order the walk added them): each item walked every")
     (comment "row above its own, the page's items x the grid's rows, 20x the")
     (comment "CPU for 8x a long grid's items.")
-    (let [^:mut ^I32 q 0 ^Cells ypre (new-cells)]
+    (let [^:mut ^I32 q 0 ^Cells ypre (new-cells) ^:mut ^I32 ptop 0]
+      (comment "D1738: the prefix as far as the page's items start, not to")
+      (comment "the grid's last row (`nrows` holds the rows the rest reach).")
+      (while (< q linked)
+        (do (let [^I32 pq (fr-at frags (cells-at kidbuf (+ ibase (* q 3))) (ff-box))
+                  ^I32 prow (bl-grid-start-in model box pq r0 gcarry)]
+              (if (> prow ptop) (set ptop prow)))
+            (set q (+ q 1))))
+      (set q 0)
+      (if (> ptop nrows) (set ptop nrows))
       (if (> linked 0)
-        (bl-grid-prefix model cands gtab gexp nrows rgap ypre))
+        (bl-grid-prefix model cands gtab gexp ptop rgap ypre))
       (while (< q linked)
         (do (let [^I32 fq (cells-at kidbuf (+ ibase (* q 3)))
                   ^I32 kq (fr-at frags fq (ff-box))
@@ -11966,11 +12012,11 @@
                   (do (set rows (- stop row))
                       (set area (* rgap (- rows 1))))))
               (if (> row 0)
-                (if (<= row nrows)
+                (if (<= row ptop)
                   (do (set y (cells-at ypre row))
                       (set j row))
-                  (do (set y (cells-at ypre nrows))
-                      (set j nrows))))
+                  (do (set y (cells-at ypre ptop))
+                      (set j ptop))))
               (while (< j row)
                 (do (if (== (bl-grid-row-collapsed model gtab gexp j) 0)
                       (set y (+ y rgap)))

@@ -9475,6 +9475,25 @@ func blGridRowImplicit(model *port.Cells, gtab int32, gexp int32, row int32) int
 	return 0
 }
 
+func blGridSizedRows(model *port.Cells, gtab int32, gexp int32, nrows int32) int32 {
+	modelV := model.V
+	// How many of the `nrows` rows a length- or flex-track loop visits:
+	// the explicit rows where the implicit track is neither, else all.
+	if gtab < 0 {
+		return 0
+	}
+	if gexp >= nrows {
+		return nrows
+	}
+	var at int32 = (gtab + 1) + (gexp * 4)
+	var mink int32 = modelV[at]
+	var maxk int32 = modelV[at+2]
+	if (mink == gridtrack.GtLength()) || ((maxk == gridtrack.GtLength()) || (maxk == gridtrack.GtFlex())) {
+		return nrows
+	}
+	return gexp
+}
+
 func blGridRowKind(model *port.Cells, gtab int32, gexp int32, row int32, slot int32) int32 {
 	modelV := model.V
 	// Row `row`'s minimum kind (`slot` 0), maximum kind (2) or its
@@ -9830,7 +9849,9 @@ func blGridFrRows(model *port.Cells, cands *port.Cells, gtab int32, gexp int32, 
 	// share of it. Implicit `1fr` rows too: equal-height rows.
 	var f int32 = frac
 	var r int32 = 0
-	for r < nrows {
+	var lim int32 = blGridSizedRows(model, gtab, gexp, nrows)
+	// D1738: no implicit row flexes past `lim`.
+	for r < lim {
 		if blGridRowFlexes(model, gtab, gexp, r, 0) == 1 {
 			var fr int32 = blGridRowKind(model, gtab, gexp, r, 3)
 			var c int32 = candsV[r]
@@ -9853,7 +9874,13 @@ func blGridFrApply(model *port.Cells, cands *port.Cells, gtab int32, gexp int32,
 	// the answer is the rows' sum so, else 0.
 	var sum int32 = 0
 	var r int32 = 0
-	for r < nrows {
+	var lim int32 = nrows
+	// D1738: setting only, no implicit row flexes past the sized rows;
+	// the dry sum reads them all.
+	if dry == 0 {
+		lim = blGridSizedRows(model, gtab, gexp, nrows)
+	}
+	for r < lim {
 		var v int32 = candsV[r]
 		if blGridRowFlexes(model, gtab, gexp, r, 0) == 1 {
 			var want int32 = blGridScale(f, blGridRowKind(model, gtab, gexp, r, 3), 1000)
@@ -9876,7 +9903,9 @@ func blGridFrApply(model *port.Cells, cands *port.Cells, gtab int32, gexp int32,
 func blGridAnyFlex(model *port.Cells, gtab int32, gexp int32, nrows int32) int32 {
 	// D1539: whether any of the `nrows` rows is flexible.
 	var r int32 = 0
-	for r < nrows {
+	var lim int32 = blGridSizedRows(model, gtab, gexp, nrows)
+	// D1738: no implicit row flexes past `lim`.
+	for r < lim {
 		if blGridRowFlexes(model, gtab, gexp, r, 0) == 1 {
 			return 1
 		}
@@ -9909,7 +9938,9 @@ func blGridRowClamp(model *port.Cells, cands *port.Cells, gtab int32, gexp int32
 		return 0
 	}
 	var r int32 = 0
-	for r < nrows {
+	var lim int32 = blGridSizedRows(model, gtab, gexp, nrows)
+	// D1738: no implicit row has a length maximum past `lim`.
+	for r < lim {
 		if blGridRowKind(model, gtab, gexp, r, 2) == gridtrack.GtLength() {
 			var rcap int32 = blGridRowKind(model, gtab, gexp, r, 3)
 			if candsV[(nrows*4)+r] > rcap {
@@ -9926,12 +9957,20 @@ func blGridRowClamp(model *port.Cells, cands *port.Cells, gtab int32, gexp int32
 	return 0
 }
 
-func blGridSpanApply(cands *port.Cells, nrows int32) int32 {
+func blGridSpanApply(cands *port.Cells, nrows int32, from int32, to int32) int32 {
 	candsV := cands.V
 	// A span group's planned increases added to the base sizes; a row
-	// that grew has a finite growth limit now.
-	var r int32 = 0
-	for r < nrows {
+	// that grew has a finite growth limit now. D1738: rows `from` to
+	// `to`, the rows the laid items span: no other row was given one.
+	var r int32 = from
+	var hi int32 = to
+	if r < 0 {
+		r = 0
+	}
+	if hi > nrows {
+		hi = nrows
+	}
+	for r < hi {
 		var inc int32 = candsV[nrows+r]
 		if inc > 0 {
 			var was int32 = candsV[r]
@@ -11119,6 +11158,9 @@ func blGridKept(boxes *port.Cells, facts *port.Cells, model *port.Cells, tokens 
 
 func blGridPrefix(model *port.Cells, cands *port.Cells, gtab int32, gexp int32, nrows int32, rgap int32, out *port.Cells) int32 {
 	candsV := cands.V
+	// D1738: `nrows` is how far the caller reads, at most the grid's
+	// rows; a row past it walks on from the last cell, as one past the
+	// grid's rows did.
 	port.CellsDrop(out, 0)
 	port.CellsPush(out, 0)
 	var j int32 = 0
@@ -11520,11 +11562,15 @@ func BlGridRowsEvery(model *port.Cells, cands *port.Cells, items *port.Cells, gt
 	var pass int32 = 0
 	var gspan int32 = 2
 	var gfrac int32 = 0
+	var gslo int32 = nrows
+	var gshi int32 = 0
 	port.CellsDrop(cands, 0)
 	port.CellsFill(cands, nrows*5, 0)
 	if gtab >= 0 {
 		var r int32 = 0
-		for r < nrows {
+		var rlim int32 = blGridSizedRows(model, gtab, gexp, nrows)
+		// D1738: to the sized rows (`bl-grid-sized-rows`).
+		for r < rlim {
 			if blGridRowKind(model, gtab, gexp, r, 0) == gridtrack.GtLength() {
 				port.CellsSet(cands, r, blGridRowKind(model, gtab, gexp, r, 1))
 			}
@@ -11541,6 +11587,17 @@ func BlGridRowsEvery(model *port.Cells, cands *port.Cells, items *port.Cells, gt
 			var kind int32 = itemsV[at+5]
 			if (pass == 0) && ((kind != 1) && (rows > gspan)) {
 				gspan = rows
+			}
+			// D1738: the rows the items and a subgrid's items
+			// span, all a span group can give to; a subgrid's own
+			// entry (kind 2) gives none.
+			if kind != 2 {
+				if row < gslo {
+					gslo = row
+				}
+				if (row + rows) > gshi {
+					gshi = row + rows
+				}
 			}
 			if kind == 1 {
 				if (pass == 0) && (rows == 1) {
@@ -11578,7 +11635,7 @@ func BlGridRowsEvery(model *port.Cells, cands *port.Cells, items *port.Cells, gt
 		if pass == 0 {
 			blGridRowClamp(model, cands, gtab, gexp, nrows)
 		}
-		blGridSpanApply(cands, nrows)
+		blGridSpanApply(cands, nrows, gslo, gshi)
 		pass += 1
 	}
 	if gfdef == 0 {
@@ -11955,7 +12012,10 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	if gtab >= 0 {
 		var gi int32 = 0
 		var fsum int32 = 0
-		for gi < nrows {
+		var glim int32 = blGridSizedRows(model, gtab, gexp, nrows)
+		// D1738: past `glim` no row's minimum or maximum is a length or
+		// flexible, so none is capped, floored or counted.
+		for gi < glim {
 			var gat int32 = blGridTrackAt(model, gtab, gexp, gi)
 			var mink int32 = port.CellsAt(model, gat)
 			var minv int32 = port.CellsAt(model, gat+1)
@@ -12559,7 +12619,6 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	// since an item's own layout may use `cands`.
 	if windowed == 1 {
 		var ncands int32 = port.CellsLen(cands)
-		var ci int32 = 0
 		var wk int32 = 0
 		var wend int32 = n
 		var gxv int32 = BlGx(boxes, model, box)
@@ -12574,10 +12633,8 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		port.CellsDrop(links, emarkL)
 		port.CellsDrop(results, emarkR)
 		port.CellsDrop(kidbuf, kmark)
-		for ci < ncands {
-			port.CellsPush(kidbuf, port.CellsAt(cands, ci))
-			ci += 1
-		}
+		// D1738: set aside and restored in one copy each.
+		port.CellsAppend(kidbuf, cands, 0, ncands)
 		ibase = port.CellsLen(kidbuf)
 		linked = 0
 		for wk < wend {
@@ -12675,11 +12732,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			wk += 1
 		}
 		port.CellsDrop(cands, 0)
-		ci = 0
-		for ci < ncands {
-			port.CellsPush(cands, port.CellsAt(kidbuf, kmark+ci))
-			ci += 1
-		}
+		port.CellsAppend(cands, kidbuf, kmark, ncands)
 		// AND THE WINDOW STARTS AT ITS FIRST ROW: everything above
 		// it, the gap before it included -- a gap at a break is
 		// truncated, as a margin is (css-grid-2 §13).
@@ -12702,8 +12755,23 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	// CPU for 8x a long grid's items.
 	var q int32 = 0
 	var ypre *port.Cells = port.NewCells()
+	var ptop int32 = 0
+	// D1738: the prefix as far as the page's items start, not to
+	// the grid's last row (`nrows` holds the rows the rest reach).
+	for q < linked {
+		var pq int32 = fragment.FrAt(frags, port.CellsAt(kidbuf, ibase+(q*3)), fragment.FfBox())
+		var prow int32 = blGridStartIn(model, box, pq, r0, gcarry)
+		if prow > ptop {
+			ptop = prow
+		}
+		q += 1
+	}
+	q = 0
+	if ptop > nrows {
+		ptop = nrows
+	}
 	if linked > 0 {
-		blGridPrefix(model, cands, gtab, gexp, nrows, rgap, ypre)
+		blGridPrefix(model, cands, gtab, gexp, ptop, rgap, ypre)
 	}
 	for q < linked {
 		var fq int32 = port.CellsAt(kidbuf, ibase+(q*3))
@@ -12725,12 +12793,12 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			}
 		}
 		if row > 0 {
-			if row <= nrows {
+			if row <= ptop {
 				y = port.CellsAt(ypre, row)
 				j = row
 			} else {
-				y = port.CellsAt(ypre, nrows)
-				j = nrows
+				y = port.CellsAt(ypre, ptop)
+				j = ptop
 			}
 		}
 		for j < row {

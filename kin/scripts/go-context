@@ -16,7 +16,11 @@ cp test/contexts/isolation_test.go "$work/nome/isolation_test.go"
 cp test/contexts/context_test.go "$work/port/context_test.go"
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cd "$work"
-go test -race -count=1 -timeout=120s -v -run "${1:-.}" ./nome ./port
+# D1738: the race detector's own cap is load-tolerant. At load 28 the five
+# Jobs tests took 162 s against the 120 s this was (D1722, twice red with every
+# test passing at 900 s); the machine is always loaded, so a cap that measures
+# load is not a check. A hang still ends: here, and in the gate's outer cap.
+go test -race -count=1 -timeout=1200s -v -run "${1:-.}" ./nome ./port
 if [ -z "${1:-}" ]; then
  GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$work/context-linux.test" ./nome
  GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$work/context-windows.test.exe" ./nome

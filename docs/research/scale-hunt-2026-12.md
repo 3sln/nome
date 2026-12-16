@@ -1138,3 +1138,55 @@ the continuation sliced again 53.6x, bound 18 (3x from each); "D1737 a
 table's continuation is not sliced again from its first row: each row on one
 page" (a 120px header and three 100px one-line rows on 200px pages: three
 pages, each the header and its row cut at 200px; main drew five).
+
+**D1738: the grid's implicit rows, and the copies a page.** §14 left a
+one-column grid (rows = items) at 10.4x for 8x the items (10.1x after D1733): `bl-grid-run`'s
+per-page arrays hold every row of the grid (`nrows` is the furthest row line
+the rest reach, `bl-grid-rest`, so the rows below the window too), and its
+row loops walked them all on every page. Timers and pprof on the scratch
+harness (64,000 items, 388 pages): `bl-grid-run` 0.12 s at 16,000 -> 1.10 s
+at 64,000 (9x for 4x). Exact cuts, byte-identical by construction:
+
+- every row past the explicit ones is the IMPLICIT track
+  (`bl-grid-track-at`): loops that act only on a row whose minimum is a
+  length or whose maximum is a length or flexible (the minimum loop,
+  `bl-grid-row-clamp`, `bl-grid-fr-rows`, `bl-grid-fr-apply`'s setting pass,
+  `bl-grid-any-flex`, the explicit-track caps) stop at the explicit rows
+  when that track is none of these (`bl-grid-sized-rows`; `auto` in a
+  plain grid);
+- `bl-grid-span-apply` walks the rows the laid items span (a span group
+  gives to no other row; since D1733 inside `bl-grid-rows-every`, over its
+  entries but a subgrid's own);
+- the window's re-layout sets the row sizes aside and back in one copy each
+  (`cells-append`), not a cell at a time;
+- the items' offsets prefix (`bl-grid-prefix`, D1722) runs as far as the
+  page's items start, not to the grid's last row; a row past it walks on
+  from the last cell as before.
+
+What is left is O(rows) a page of plain cell work: the five runs cleared
+(`cells-fill`), the row sum for `min-height` (`rsum`), `gorig`'s copy, and
+the sum of the rows above the window (`shift`, the prefix to the window's
+first row). Renumbering the arrays to the window needs every helper that
+reads `cands` to take a base row; the rows below the window are counted in
+`nrows` for the stop logic (`stop < nrows`), so cutting them needs a
+separate total.
+
+Go projection, min of three interleaved runs (main 4ceb780df, after D1733's
+grid summary, vs this; same bytes; the six-column row measured before that
+rebase):
+
+| case | before | after | at the largest N |
+| --- | --- | --- | --- |
+| one column, 4,000 -> 64,000 items | 1.03 1.10 1.21 1.28 | 0.97 1.06 1.09 1.07 | 3.27 -> 2.37 s |
+| six columns, dense, 2,000 -> 64,000 | 1.00 1.03 1.00 1.09 0.95 | 1.04 0.97 1.04 0.97 1.04 | 2.16 -> 2.16 s |
+
+The engine's grid rows re-measured on this code (Go, the projection alone,
+min of three): "D1656 ... projection CPU (ST28)" 33.6x at 32x the items
+(bound 68; D1722's 31.0x), "D1722 grid items placed off a prefix of the
+rows" 16.3x at 16x (bound 36; D1722's 15.3x) -- those fixtures are the
+six-column grid and the one-page column, whose terms D1722 fixed; the
+geometric means with their recorded mutants (147.9x, 86.9x) are 70 and 38,
+so the bounds stand. D1738's own gain is 1.2x at 8x the items (one column:
+10.1x -> 8.7x for 8x), inside any bound 2x from both sides, so no timing row
+holds it: its mutants are held by byte identity (`bb gridtrack`, `bb
+engine`'s grid rows).
