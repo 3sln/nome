@@ -5730,6 +5730,15 @@ func rdIbMode(boxes *port.Cells, kids *port.Cells, wmd *port.Cells, frags *port.
 	return mode
 }
 
+func rdIbSliceSize(frags *port.Cells, pf int32) int32 {
+	// D1747: the band size of a paragraph placement's fragment `pf`
+	// (B1's slice, `ff-band-size`), or -1 for one that is not sliced.
+	if (pf < 0) || (pf >= fragment.FrCount(frags)) {
+		return -1
+	}
+	return fragment.FrAt(frags, pf, fragment.FfBandSize())
+}
+
 func RdInlineBlocksFrom(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, placed *port.Cells, atomics *port.Cells, windows *port.Cells, wmd *port.Cells, mode int32, dir int32, firstOwner int32) int32 {
 	atomicsV := atomics.V
 	// Every inline-block on a line, laid out and placed with everything
@@ -5767,12 +5776,32 @@ func RdInlineBlocksFrom(frags *port.Cells, links *port.Cells, results *port.Cell
 						var page int32 = RdFpAt(placed, p, RdFpPage())
 						var x int32 = RdAtomicX(frags, placed, windows, atomics, p, at)
 						var y int32 = RdAtomicY(frags, placed, windows, atomics, p, at)
+						var pf int32 = RdFpAt(placed, p, RdFpFrag())
+						var psize int32 = rdIbSliceSize(frags, pf)
+						// D1747: A SLICED PARAGRAPH'S BAND (B1, D1296) is
+						// the inline-block's too, from its own border box.
+						if psize >= 0 {
+							var off int32 = atomicsV[at+3]
+							var pstart int32 = fragment.FrAt(frags, pf, fragment.FfBandStart())
+							blocklayout.BlBand(frags, links, f, pstart-off, (pstart+psize)-off)
+						}
 						rdPlaceDescend(frags, links, f, page, x, y, -1, -1, placed)
 						got += 1
 						// ONE PLACEMENT AND NOT ONE PER FRAGMENT OF
 						// THE PARAGRAPH: the row is on one line, and
 						// the window says which fragment holds it (D987).
-						p = n0
+						// D1747 (B25 leftovers (82)): BUT ONE PER SLICE. A
+						// line taller than a page is monolithic, and B1
+						// slices the paragraph holding it (css-break-3
+						// 4.4): each page's placement shows the next band
+						// of the same layout, so the inline-block is laid
+						// out and placed with each, through its band. Placed
+						// with the first only, its content showed on page
+						// one and every later page was blank (i1, i2, i4;
+						// local headless Chrome slices it).
+						if psize < 0 {
+							p = n0
+						}
 					}
 				}
 				p += 1

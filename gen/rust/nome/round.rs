@@ -5402,6 +5402,14 @@ pub(crate) fn rd_ib_mode(boxes: &mut crate::port::Cells, kids: &mut crate::port:
     }
     return mode;
 }
+pub(crate) fn rd_ib_slice_size(frags: &mut crate::port::Cells, pf: i32) -> i32 {
+    // D1747: the band size of a paragraph placement's fragment `pf`
+    // (B1's slice, `ff-band-size`), or -1 for one that is not sliced.
+    if (pf < 0) || (pf >= fr_count(frags)) {
+        return -1;
+    }
+    return fr_at(frags, pf, ff_band_size());
+}
 pub fn rd_inline_blocks_from(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, windows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mode: i32, dir: i32, first_owner: i32) -> i32 {
     // Every inline-block on a line, laid out and placed with everything
     // inside it (D944): its fragment goes where `pa-place-atomics` put
@@ -5438,12 +5446,32 @@ pub fn rd_inline_blocks_from(mut frags: &mut crate::port::Cells, mut links: &mut
                         let page: i32 = rd_fp_at(placed, p, rd_fp_page());
                         let x: i32 = rd_atomic_x(frags, placed, windows, atomics, p, at);
                         let y: i32 = rd_atomic_y(frags, placed, windows, atomics, p, at);
+                        let pf: i32 = rd_fp_at(placed, p, rd_fp_frag());
+                        let psize: i32 = rd_ib_slice_size(frags, pf);
+                        // D1747: A SLICED PARAGRAPH'S BAND (B1, D1296) is
+                        // the inline-block's too, from its own border box.
+                        if psize >= 0 {
+                            let off: i32 = crate::port::cells_at(atomics, at + 3);
+                            let pstart: i32 = fr_at(frags, pf, ff_band_start());
+                            bl_band(frags, links, f, pstart - off, (pstart + psize) - off);
+                        }
                         rd_place_descend(frags, links, f, page, x, y, -1, -1, placed);
                         got += 1;
                         // ONE PLACEMENT AND NOT ONE PER FRAGMENT OF
                         // THE PARAGRAPH: the row is on one line, and
                         // the window says which fragment holds it (D987).
-                        p = n0;
+                        // D1747 (B25 leftovers (82)): BUT ONE PER SLICE. A
+                        // line taller than a page is monolithic, and B1
+                        // slices the paragraph holding it (css-break-3
+                        // 4.4): each page's placement shows the next band
+                        // of the same layout, so the inline-block is laid
+                        // out and placed with each, through its band. Placed
+                        // with the first only, its content showed on page
+                        // one and every later page was blank (i1, i2, i4;
+                        // local headless Chrome slices it).
+                        if psize < 0 {
+                            p = n0;
+                        }
                     }
                 }
                 p += 1;

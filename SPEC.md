@@ -3085,6 +3085,28 @@ the first to the room). It stopped AT its end as a finished box, its edge drawn
 past the page's foot and none below the float, and below other content its
 parent moved it whole. A cloned box (`box-decoration-break: clone`) draws its
 end edge on a pending float's continuation too.
+**A minimum is consumed across fragments** (D1746, css-break-3 §5.3: the extent
+a broken box fills "contributes progress towards any specified limits on the
+box's block size"). An `auto` box with a `min-height` (and no maximum) whose
+content broke fills the fragmentainer; one that finished with a float pending
+writes what it consumed, and ends past its end where what is left of its
+minimum or its content, with its end edge, passes the room. Its continuation
+takes what is left of the minimum, at least its own content and the floats it
+places (a formatting context's root), and its end edge -- not the whole
+minimum again.
+**A float is fragmentable** (D1747, css-break-3 §2.1, §5.1). A float taller
+than a page that does not clip (`overflow: visible`, a block container) carries
+its definite size on as a block does, its rest at the next fragmentainer's top
+(D1298's split, which an empty sized float did not take: laid out whole, its
+rest was lost), and a formatting context's root holding a float that broke ends
+past its end, its end edge after the float's rest. A float a fresh page holds still moves
+whole: the band index reads a float at its first placement only, so a paragraph
+beside its rest would be broken against no band (B25 leftovers (79)).
+**A sliced line's inline-block is drawn on every page** (D1747, css-break-3 §4.1,
+§4.4). A paragraph whose line no page holds is sliced (B1); each page's
+placement lays the line's inline-blocks out again and places them through its
+band, as it does a picture on the line, so content past the first page is not
+lost.
 
 **And the root's margins apply inside the page area** (css-page-3 §3.3, CSS
 2.1 §8.3, D1385). The page fragment is the root's: it is placed at its

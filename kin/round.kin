@@ -5391,6 +5391,12 @@
         (return own))
       (return mode))))
 
+(defn ^I32 rd-ib-slice-size [^Cells frags ^I32 pf]
+  (comment "D1747: the band size of a paragraph placement's fragment `pf`")
+  (comment "(B1's slice, `ff-band-size`), or -1 for one that is not sliced.")
+  (if (or (< pf 0) (>= pf (fr-count frags))) (return -1))
+  (return (fr-at frags pf (ff-band-size))))
+
 (defn ^:pub ^I32 rd-inline-blocks-from [^:mut ^Cells frags ^:mut ^Cells links
                                    ^:mut ^Cells results ^:mut ^Cells struts
                                    ^:mut ^Cells kidbuf ^:mut ^Cells cands
@@ -5437,13 +5443,32 @@
                                                lines intr heights box lmode ldir)
                           ^I32 page (rd-fp-at placed p (rd-fp-page))
                           ^I32 x (rd-atomic-x frags placed windows atomics p at)
-                          ^I32 y (rd-atomic-y frags placed windows atomics p at)]
+                          ^I32 y (rd-atomic-y frags placed windows atomics p at)
+                          ^I32 pf (rd-fp-at placed p (rd-fp-frag))
+                          ^I32 psize (rd-ib-slice-size frags pf)]
+                      (comment "D1747: A SLICED PARAGRAPH'S BAND (B1, D1296) is")
+                      (comment "the inline-block's too, from its own border box.")
+                      (if (>= psize 0)
+                        (let [^I32 off (cells-at atomics (+ at 3))
+                              ^I32 pstart (fr-at frags pf (ff-band-start))]
+                          (bl-band frags links f (- pstart off)
+                                   (- (+ pstart psize) off))))
                       (rd-place-descend frags links f page x y -1 -1 placed)
                       (set got (+ got 1))
                       (comment "ONE PLACEMENT AND NOT ONE PER FRAGMENT OF")
                       (comment "THE PARAGRAPH: the row is on one line, and")
                       (comment "the window says which fragment holds it (D987).")
-                      (set p n0)))))
+                      (comment "D1747 (B25 leftovers (82)): BUT ONE PER SLICE. A")
+                      (comment "line taller than a page is monolithic, and B1")
+                      (comment "slices the paragraph holding it (css-break-3")
+                      (comment "4.4): each page's placement shows the next band")
+                      (comment "of the same layout, so the inline-block is laid")
+                      (comment "out and placed with each, through its band. Placed")
+                      (comment "with the first only, its content showed on page")
+                      (comment "one and every later page was blank (i1, i2, i4;")
+                      (comment "local headless Chrome slices it).")
+                      (if (< psize 0)
+                        (set p n0))))))
                   (set p (+ p 1))))))
         (set r (- r 1))))
     (return got)))

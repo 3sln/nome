@@ -5370,6 +5370,14 @@ final class Round {
         }
         return mode;
     }
+    public static int rdIbSliceSize(Port.Cells frags, int pf) {
+        // D1747: the band size of a paragraph placement's fragment `pf`
+        // (B1's slice, `ff-band-size`), or -1 for one that is not sliced.
+        if ((pf < 0) || (pf >= Fragment.frCount(frags))) {
+            return -1;
+        }
+        return Fragment.frAt(frags, pf, Fragment.ffBandSize());
+    }
     public static int rdInlineBlocksFrom(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells cands, Port.Cells tokens, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells placed, Port.Cells atomics, Port.Cells windows, Port.Cells wmd, int mode, int dir, int firstOwner) {
         // Every inline-block on a line, laid out and placed with everything
         // inside it (D944): its fragment goes where `pa-place-atomics` put
@@ -5406,12 +5414,32 @@ final class Round {
                             int page = rdFpAt(placed, p, rdFpPage());
                             int x = rdAtomicX(frags, placed, windows, atomics, p, at);
                             int y = rdAtomicY(frags, placed, windows, atomics, p, at);
+                            int pf = rdFpAt(placed, p, rdFpFrag());
+                            int psize = rdIbSliceSize(frags, pf);
+                            // D1747: A SLICED PARAGRAPH'S BAND (B1, D1296) is
+                            // the inline-block's too, from its own border box.
+                            if (psize >= 0) {
+                                int off = Port.cellsAt(atomics, at + 3);
+                                int pstart = Fragment.frAt(frags, pf, Fragment.ffBandStart());
+                                Blocklayout.blBand(frags, links, f, pstart - off, (pstart + psize) - off);
+                            }
                             rdPlaceDescend(frags, links, f, page, x, y, -1, -1, placed);
                             got += 1;
                             // ONE PLACEMENT AND NOT ONE PER FRAGMENT OF
                             // THE PARAGRAPH: the row is on one line, and
                             // the window says which fragment holds it (D987).
-                            p = n0;
+                            // D1747 (B25 leftovers (82)): BUT ONE PER SLICE. A
+                            // line taller than a page is monolithic, and B1
+                            // slices the paragraph holding it (css-break-3
+                            // 4.4): each page's placement shows the next band
+                            // of the same layout, so the inline-block is laid
+                            // out and placed with each, through its band. Placed
+                            // with the first only, its content showed on page
+                            // one and every later page was blank (i1, i2, i4;
+                            // local headless Chrome slices it).
+                            if (psize < 0) {
+                                p = n0;
+                            }
                         }
                     }
                     p += 1;

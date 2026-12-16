@@ -1425,6 +1425,28 @@ internal static class Blocklayout {
         }
         return 0;
     }
+    internal static int BlFloatCarries(Port.Cells boxes, Port.Cells facts, Port.Cells model, int box) {
+        // Whether `box` is a float whose definite size a page may break.
+        if (BmAt(model, box, BmFloat()) == 0) {
+            return 0;
+        }
+        if (Adjoin.AfAt(facts, box, Adjoin.AfOverflow()) != 0) {
+            return 0;
+        }
+        if (Adjoin.AfAt(facts, box, Adjoin.AfRoot()) == 1) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfEl()) < 0) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlow()) {
+            return 1;
+        }
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlowRoot()) {
+            return 1;
+        }
+        return 0;
+    }
     internal static int BlFlexFlows(Port.Cells boxes, Port.Cells facts, Port.Cells model, int box) {
         // D1523: whether `box` is a single-line (`nowrap`) flex container
         // whose items' overflow past its definite height flows on
@@ -3869,7 +3891,9 @@ internal static class Blocklayout {
         // (D1523, `bl-flows`).
         if (BlFlows(boxes, facts, model, box) == 0) {
             if ((items == 0) || (BlItemCarries(boxes, facts, model, box) == 0)) {
-                return 0;
+                if ((BlFloatCarries(boxes, facts, model, box) == 0) || (kind != Breaks.BkTypePage())) {
+                    return 0;
+                }
             }
         }
         // NOR A REPLACED ELEMENT (D1561): css-break-3 4.1 makes it
@@ -4057,14 +4081,22 @@ internal static class Blocklayout {
         }
         return no;
     }
-    internal static int BlBrokenSize(int broken, int sized, int room) {
+    internal static int BlBrokenSize(int broken, int sized, int room, int fills) {
         // css-break-3 4.4: a box that breaks fills the fragmentainer, but
         // never past what is left of its own size.
+        // D1746: and a minimum is no such size (`bl-min-fills`): what is
+        // left of it floors the fragment, the rest of the room it fills
+        // (css-break-3 5.3; m10, m12: 150px, local headless Chrome 200px).
         if (broken == 0) {
             return sized;
         }
         if (sized > room) {
             return room;
+        }
+        if (fills == 1) {
+            if (room != Lu.LuNone()) {
+                return room;
+            }
         }
         return sized;
     }
@@ -4379,6 +4411,121 @@ internal static class Blocklayout {
             return 0;
         }
         return 1;
+    }
+    internal static int BlSplitHolds(Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells tokens, int box, int room, int kidroom, int walking, int cut, int kind, int fsplit) {
+        if (fsplit == 0) {
+            return 0;
+        }
+        if (cut == 1) {
+            return 0;
+        }
+        if (walking == 1) {
+            return 0;
+        }
+        if (kind != Breaks.BkTypePage()) {
+            if (kind != Breaks.BkTypeColumn()) {
+                return 0;
+            }
+        }
+        if (room == Lu.LuNone()) {
+            return 0;
+        }
+        if (kidroom != room) {
+            return 0;
+        }
+        if (BlPageRoom(tokens, boxes) == Lu.LuNone()) {
+            return 0;
+        }
+        if (Adjoin.AfAt(facts, box, Adjoin.AfBfc()) != 1) {
+            return 0;
+        }
+        if (Adjoin.AfAt(facts, box, Adjoin.AfRoot()) == 1) {
+            return 0;
+        }
+        if (BlBreakAt(brk, box, BlDecoration()) == Breaks.BkClone()) {
+            return 0;
+        }
+        if (BlEdgeEnd(model, brk, box, Fragment.FrComplete()) <= 0) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int BlMinFills(Port.Cells facts, Port.Cells model, int box) {
+        // Whether `box` is an `auto` box with a minimum and no maximum: its
+        // minimum floors it (css-sizing-3 5.2) and caps nothing, so a
+        // fragment of it that broke fills the room.
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= BmCount(model)) {
+            return 0;
+        }
+        if (BmAt(model, box, BmMinBlock()) <= 0) {
+            return 0;
+        }
+        if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
+            return 0;
+        }
+        if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) {
+            return 0;
+        }
+        if (BlMaxClamped(facts, model, box) == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int BlMinPendPast(Port.Cells boxes, Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells tokens, int box, int room, int walking, int cut, int stopped, int pending, int kind, int top, int lastborder, int lastbottom, int carried) {
+        // Whether a `bl-min-fills` box that FINISHED WITH A FLOAT PENDING
+        // passes the room with what is left of its minimum or its content,
+        // and its whole end edge: it has not finished, and ends past its
+        // end as D1730's box with no minimum does, so its size path fills
+        // the room and writes what it consumed.
+        if (stopped != Fragment.FrComplete()) {
+            return 0;
+        }
+        if (pending == 0) {
+            return 0;
+        }
+        if (BlMinFills(facts, model, box) == 0) {
+            return 0;
+        }
+        if (BlSizeBox(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind) == 0) {
+            return 0;
+        }
+        if (BlEndPass(tokens, boxes) == 1) {
+            return 0;
+        }
+        int left = Lu.LuClamp(BmAt(model, box, BmMinBlock())) - carried;
+        int reach = Lu.LuMax(Lu.LuMax(lastborder, lastbottom), top + left);
+        int edge = BlEdgeEnd(model, brk, box, Fragment.FrComplete());
+        if ((reach + edge) <= room) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int BlMinPendConsumed(Port.Cells facts, Port.Cells model, Port.Cells brk, int box, int stopped, int pending, int bsize, int top, int room, int carried) {
+        // What a `bl-min-fills` box that finished with a float pending AT
+        // ITS END consumed, its fragment inside the room: the content
+        // extent it took, so the float's continuation does not lay out the
+        // whole minimum again. 0 for any other fragment.
+        if (stopped != Fragment.FrComplete()) {
+            return 0;
+        }
+        if (pending == 0) {
+            return 0;
+        }
+        if (BlMinFills(facts, model, box) == 0) {
+            return 0;
+        }
+        if (room == Lu.LuNone()) {
+            return 0;
+        }
+        int end = BlEdgeEnd(model, brk, box, 0);
+        int took = (Lu.LuMin(bsize, room) - top) - end;
+        if (took <= 0) {
+            return 0;
+        }
+        return carried + took;
     }
     internal static int BlOverflowSize(Port.Cells model, Port.Cells brk, int box, int spent, int ends, int bsize, int top, int carried) {
         // A spent box's fragment is nought; one that ends here is what
@@ -4866,6 +5013,24 @@ internal static class Blocklayout {
             return grown;
         }
         return bsize;
+    }
+    internal static int BlFloatFloor(Port.Cells facts, Port.Cells model, Port.Cells flts, int box, int sized, int top, int end, int carried, int from) {
+        // AND A CONTINUATION HOLDS THE FLOATS IT PLACED (D1746): what is
+        // left of a consumed minimum can be less than a float this fragment
+        // places, and a formatting context's root still grows to hold it
+        // (CSS 2.1 10.6.7, `bl-contain`) -- from its own edges, as nothing
+        // earlier fragments took is in this one.
+        if (carried <= 0) {
+            return sized;
+        }
+        if (BlMinFills(facts, model, box) == 0) {
+            return sized;
+        }
+        int held = BlContain(facts, model, flts, box, top + end, top, end, from);
+        if (held > sized) {
+            return held;
+        }
+        return sized;
     }
     internal static int BlWholePara(int parafrom, int stopped) {
         // Is this fragment a whole paragraph: from its first line and
@@ -17073,6 +17238,7 @@ internal static class Blocklayout {
         int content = topEdge;
         int attached = 0;
         int floated = 0;
+        int flsplit = 0;
         int escaping = Adjoin.AjParentFirst(boxes, kids, facts, box);
         int entryForced = BlLeadingForced(boxes, kids, facts, brk, lines, tokens, box, kind);
         int lastborder = -1;
@@ -17141,6 +17307,7 @@ internal static class Blocklayout {
                                     if ((BlTokenAt(tokens, pkid) == Fragment.FrDeferred()) || (BlTokenAt(tokens, pkid) >= 0)) {
                                         if (BlFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, pkid, pavail, content, Lu.LuNone(), pageroom, BlPendRoom(kidroom, content), kind, mode, dir) == -2) {
                                             pending = 1;
+                                            flsplit = 1;
                                         }
                                         floated += 1;
                                     }
@@ -17688,6 +17855,9 @@ internal static class Blocklayout {
                         if (fgot < 0) {
                             pending = 1;
                         }
+                        if (fgot == -2) {
+                            flsplit = 1;
+                        }
                         if (fgot != -1) {
                             floated += 1;
                         }
@@ -17796,8 +17966,9 @@ internal static class Blocklayout {
         }
         if (retreat < 0) {
             if (pending == 1) {
-                if ((endk >= 0) && (BmAt(model, box, BmMinBlock()) <= 0)) {
-                    if (BlEndRefused(boxes, lines, facts, model, brk, tokens, box, room, kidroom, walking, cut, stopped, 0, kind, lastborder, lastbottom, topEdge) == 1) {
+                if ((endk >= 0) || (flsplit == 1)) {
+                    int pcarried = BlSizeCarried(tokens, boxes, box);
+                    if (((BmAt(model, box, BmMinBlock()) <= 0) && (((endk >= 0) && (BlEndRefused(boxes, lines, facts, model, brk, tokens, box, room, kidroom, walking, cut, stopped, 0, kind, lastborder, lastbottom, topEdge) == 1)) || (BlSplitHolds(boxes, facts, model, brk, tokens, box, room, kidroom, walking, cut, kind, flsplit) == 1))) || ((endk >= 0) && (BlMinPendPast(boxes, lines, heights, facts, model, brk, tokens, box, room, walking, cut, stopped, pending, kind, topEdge, lastborder, lastbottom, pcarried) == 1))) {
                         Strut.StReset(struts, oend);
                         lastbottom = lastborder;
                         stopped = BlEndToken(boxes, lines, box) + 1;
@@ -17907,21 +18078,29 @@ internal static class Blocklayout {
         int sizedLess = BlSizeLess(bsize0, Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart())), topEdge, endEdge, carried);
         int sizedFloor = BlSizeFloor(boxes, kids, facts, model, box, content, lastborder, lastbottom, endEdge, escaping, attached, sizedLess, carried);
         int sizedPara = BlParaFloor(lines, heights, facts, model, box, whole, sizedFloor, parafrom, paralines, topEdge, endEdge);
-        int sized = BlMaxLeft(facts, model, box, sizedPara, maxcarried, topEdge, endEdge, stopped, BlPageRoom(tokens, boxes));
+        int sizedMax = BlMaxLeft(facts, model, box, sizedPara, maxcarried, topEdge, endEdge, stopped, BlPageRoom(tokens, boxes));
+        int sized = BlFloatFloor(facts, model, flts, box, sizedMax, topEdge, endEdge, carried, emarkQ / 5);
+        int minfills = BlMinFills(facts, model, box);
         int splits = BlSizeSplits(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, stopped, pending, content, sized, kind);
         int spent = BlSizeSpent(boxes, lines, facts, model, brk, tokens, box, carried);
         int ends = BlSizeEnds(boxes, lines, facts, model, brk, box, broken, spent, room, topEdge, carried);
         int mover = BlMaxOver(model, box, maxonly, maxcarried, stopped, Lu.LuMax(sizedPara, Lu.LuAdd(content, endEdge)), topEdge, endEdge);
-        int bsize1 = BlOverflowSize(model, brk, box, spent, ends, BlSplitPick(splits, room, BlBrokenSize(broken, sized, room)), topEdge, carried);
+        int bsize1 = BlOverflowSize(model, brk, box, spent, ends, BlSplitPick(splits, room, BlBrokenSize(broken, sized, room, minfills)), topEdge, carried);
         int mfixed = BlMaxFixed(model, brk, box, mover, maxcarried, topEdge, room);
         int bsize = BlMaxOverSize(model, brk, box, mover, mfixed, maxcarried, topEdge, bsize1);
         int filled = BlBreakFill(boxes, facts, tokens, box, room, walking, cut, stopped, pending, kind, ((splits + broken) + spent) + mfixed, bsize);
         int consumed = BlConsumedOut(model, brk, box, ((splits + broken) + spent) + BlMaxStops(maxonly, stopped), bsize, topEdge, Lu.LuMax(carried, maxcarried));
+        int pconsumed = BlMinPendConsumed(facts, model, brk, box, stopped, pending, filled, topEdge, room, carried);
         int fstop = BlSplitPick(splits, BlEndToken(boxes, lines, box) + 1, BlCutToken(cut, BlFinalStop(boxes, lines, box, stopped, pending)));
         int through = Adjoin.AjThrough(boxes, kids, facts, box) * (1 - kidclear);
         int frag = BlFragment(model, facts, frags, box, isize, filled, mode, span, attached + floated, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), fstop);
         if (consumed > 0) {
             Fragment.FrConsumedSet(frags, frag, consumed);
+        }
+        if (consumed <= 0) {
+            if (pconsumed > 0) {
+                Fragment.FrConsumedSet(frags, frag, pconsumed);
+            }
         }
         // AND ITS BASELINES (D968), which a flex line aligns on.
         BlBaselines(frags, links, model, lines, frag, box, topEdge, BlWholePara(parafrom, stopped));

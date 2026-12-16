@@ -1454,6 +1454,25 @@
     (return 1))
   (return 0))
 
+;; D1747 (B25 leftovers (79)): A FLOAT IS FRAGMENTABLE (css-break-3 2.1 lists
+;; "floats versus wrapping content" among the parallel flows each fragmented
+;; independently, 5.1 a float's "continuation fragment"; 4.1 names no float
+;; monolithic). One that does not clip, a block container, carries its
+;; definite size on and breaks inside it as a block does (D1214-D1216): an
+;; empty `height: 400px` float was laid out whole past the page's foot and its
+;; rest lost (q7: 30px of it shown; local headless Chrome 30, 200, 170).
+;; ON A PAGE ONLY: a float taller than a multicol column still overflows it in
+;; place (D986's rule, a column for a page), which its balancing relies on.
+(defn ^I32 bl-float-carries [^Cells boxes ^Cells facts ^Cells model ^I32 box]
+  (comment "Whether `box` is a float whose definite size a page may break.")
+  (if (== (bm-at model box (bm-float)) 0) (return 0))
+  (if (!= (af-at facts box (af-overflow)) 0) (return 0))
+  (if (== (af-at facts box (af-root)) 1) (return 0))
+  (if (< (bx-at boxes box (bf-el)) 0) (return 0))
+  (if (== (bx-at boxes box (bf-inner)) (it-flow)) (return 1))
+  (if (== (bx-at boxes box (bf-inner)) (it-flow-root)) (return 1))
+  (return 0))
+
 (defn ^I32 bl-flex-flows [^Cells boxes ^Cells facts ^Cells model ^I32 box]
   (comment "D1523: whether `box` is a single-line (`nowrap`) flex container")
   (comment "whose items' overflow past its definite height flows on")
@@ -4002,7 +4021,9 @@
   (comment "(D1523, `bl-flows`).")
   (if (== (bl-flows boxes facts model box) 0)
     (if (or (== items 0) (== (bl-item-carries boxes facts model box) 0))
-      (return 0)))
+      (if (or (== (bl-float-carries boxes facts model box) 0)
+              (!= kind (bk-type-page)))
+        (return 0))))
   (comment "NOR A REPLACED ELEMENT (D1561): css-break-3 4.1 makes it")
   (comment "monolithic, with no break point in it, so one a fresh page holds")
   (comment "moves there whole (Chrome the same); one no page holds is")
@@ -4159,13 +4180,19 @@
     (return yes))
   (return no))
 
-(defn ^I32 bl-broken-size [^I32 broken ^I32 sized ^I32 room]
+(defn ^I32 bl-broken-size [^I32 broken ^I32 sized ^I32 room ^I32 fills]
   (comment "css-break-3 4.4: a box that breaks fills the fragmentainer, but")
   (comment "never past what is left of its own size.")
+  (comment "D1746: and a minimum is no such size (`bl-min-fills`): what is")
+  (comment "left of it floors the fragment, the rest of the room it fills")
+  (comment "(css-break-3 5.3; m10, m12: 150px, local headless Chrome 200px).")
   (if (== broken 0)
     (return sized))
   (if (> sized room)
     (return room))
+  (if (== fills 1)
+    (if (!= room (lu-none))
+      (return room)))
   (return sized))
 
 (defn ^I32 bl-consumed-out [^Cells model ^Cells brk ^I32 box ^I32 carries
@@ -4461,6 +4488,92 @@
     (if (<= edge 0) (return 0))
     (if (<= (+ (lu-max lastborder lastbottom) edge) room) (return 0))
     (return 1)))
+
+;; D1747 (B25 leftovers (79)): A FORMATTING CONTEXT'S ROOT HOLDING A FLOAT
+;; THAT BROKE HERE has not ended: its floats are its content (CSS 2.1
+;; 10.6.7), and the float goes on, so the root's block-end edge goes on to
+;; the fragment its rest ends in (css-break-3 4.3, `slice`) -- past its end,
+;; as D1730's pending float's -- not drawn under the float's first part
+;; (q11: a 220px float 30px from the page's foot, its 190px rest on the next
+;; page beside a 190px box, the 5px padding a page later; local headless
+;; Chrome 195px, as at main, where the float was laid out whole and its
+;; root sized by it).
+(defn ^I32 bl-split-holds [^Cells boxes ^Cells facts ^Cells model ^Cells brk
+                           ^Cells tokens ^I32 box ^I32 room ^I32 kidroom
+                           ^I32 walking ^I32 cut ^I32 kind ^I32 fsplit]
+  (if (== fsplit 0) (return 0))
+  (if (== cut 1) (return 0))
+  (if (== walking 1) (return 0))
+  (if (!= kind (bk-type-page))
+    (if (!= kind (bk-type-column)) (return 0)))
+  (if (== room (lu-none)) (return 0))
+  (if (!= kidroom room) (return 0))
+  (if (== (bl-page-room tokens boxes) (lu-none)) (return 0))
+  (if (!= (af-at facts box (af-bfc)) 1) (return 0))
+  (if (== (af-at facts box (af-root)) 1) (return 0))
+  (if (== (bl-break-at brk box (bl-decoration)) (bk-clone)) (return 0))
+  (if (<= (bl-edge-end model brk box (fr-complete)) 0) (return 0))
+  (return 1))
+
+;; D1746 (B25 leftovers (80)): A MINIMUM IS CONSUMED BY THE FRAGMENTS THAT
+;; FILL. css-break-3 5.3: when a box breaks its content box fills the rest of
+;; the fragmentainer, and that extent "contributes progress towards any
+;; specified limits on the box's block size" -- a `min-height` among them. An
+;; `auto` box with a minimum whose content broke ended its fragment where its
+;; content stopped (no fill: m10, m12 150px where local headless Chrome fills
+;; to 200px), and one that finished with a float pending wrote nothing
+;; consumed, so its continuation was laid out to the whole minimum again
+;; (p14, m3-m9: 100px where Chrome's is the float and the end padding).
+(defn ^I32 bl-min-fills [^Cells facts ^Cells model ^I32 box]
+  (comment "Whether `box` is an `auto` box with a minimum and no maximum: its")
+  (comment "minimum floors it (css-sizing-3 5.2) and caps nothing, so a")
+  (comment "fragment of it that broke fills the room.")
+  (if (< box 0) (return 0))
+  (if (>= box (bm-count model)) (return 0))
+  (if (<= (bm-at model box (bm-min-block)) 0) (return 0))
+  (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0) (return 0))
+  (if (== (af-at facts box (af-height-auto)) 0) (return 0))
+  (if (== (bl-max-clamped facts model box) 1) (return 0))
+  (return 1))
+
+(defn ^I32 bl-min-pend-past [^Cells boxes ^Cells lines ^Cells heights
+                             ^Cells facts ^Cells model ^Cells brk ^Cells tokens
+                             ^I32 box ^I32 room ^I32 walking ^I32 cut
+                             ^I32 stopped ^I32 pending ^I32 kind ^I32 top
+                             ^I32 lastborder ^I32 lastbottom ^I32 carried]
+  (comment "Whether a `bl-min-fills` box that FINISHED WITH A FLOAT PENDING")
+  (comment "passes the room with what is left of its minimum or its content,")
+  (comment "and its whole end edge: it has not finished, and ends past its")
+  (comment "end as D1730's box with no minimum does, so its size path fills")
+  (comment "the room and writes what it consumed.")
+  (if (!= stopped (fr-complete)) (return 0))
+  (if (== pending 0) (return 0))
+  (if (== (bl-min-fills facts model box) 0) (return 0))
+  (if (== (bl-size-box boxes lines heights facts model tokens box room
+                       walking cut kind) 0)
+    (return 0))
+  (if (== (bl-end-pass tokens boxes) 1) (return 0))
+  (let [^I32 left (- (lu-clamp (bm-at model box (bm-min-block))) carried)
+        ^I32 reach (lu-max (lu-max lastborder lastbottom) (+ top left))
+        ^I32 edge (bl-edge-end model brk box (fr-complete))]
+    (if (<= (+ reach edge) room) (return 0))
+    (return 1)))
+
+(defn ^I32 bl-min-pend-consumed [^Cells facts ^Cells model ^Cells brk ^I32 box
+                                 ^I32 stopped ^I32 pending ^I32 bsize ^I32 top
+                                 ^I32 room ^I32 carried]
+  (comment "What a `bl-min-fills` box that finished with a float pending AT")
+  (comment "ITS END consumed, its fragment inside the room: the content")
+  (comment "extent it took, so the float's continuation does not lay out the")
+  (comment "whole minimum again. 0 for any other fragment.")
+  (if (!= stopped (fr-complete)) (return 0))
+  (if (== pending 0) (return 0))
+  (if (== (bl-min-fills facts model box) 0) (return 0))
+  (if (== room (lu-none)) (return 0))
+  (let [^I32 end (bl-edge-end model brk box 0)
+        ^:mut ^I32 took (- (- (lu-min bsize room) top) end)]
+    (if (<= took 0) (return 0))
+    (return (+ carried took))))
 
 (defn ^I32 bl-overflow-size [^Cells model ^Cells brk ^I32 box ^I32 spent
                              ^I32 ends ^I32 bsize ^I32 top ^I32 carried]
@@ -5022,6 +5135,19 @@
       (if (> grown bsize)
         (return grown))
       (return bsize))))
+
+(defn ^I32 bl-float-floor [^Cells facts ^Cells model ^Cells flts ^I32 box
+                           ^I32 sized ^I32 top ^I32 end ^I32 carried ^I32 from]
+  (comment "AND A CONTINUATION HOLDS THE FLOATS IT PLACED (D1746): what is")
+  (comment "left of a consumed minimum can be less than a float this fragment")
+  (comment "places, and a formatting context's root still grows to hold it")
+  (comment "(CSS 2.1 10.6.7, `bl-contain`) -- from its own edges, as nothing")
+  (comment "earlier fragments took is in this one.")
+  (if (<= carried 0) (return sized))
+  (if (== (bl-min-fills facts model box) 0) (return sized))
+  (let [^I32 held (bl-contain facts model flts box (+ top end) top end from)]
+    (if (> held sized) (return held))
+    (return sized)))
 
 (defn ^I32 bl-whole-para [^I32 parafrom ^I32 stopped]
   (comment "Is this fragment a whole paragraph: from its first line and")
@@ -16716,6 +16842,8 @@
         ^:mut ^I32 content top-edge
         ^:mut ^I32 attached 0
         ^:mut ^I32 floated 0
+        ;; D1747: a float of this walk's that broke here (`bl-float-kid` -2).
+        ^:mut ^I32 flsplit 0
         ^:mut ^I32 escaping (aj-parent-first boxes kids facts box)
         ^I32 entry-forced (bl-leading-forced boxes kids facts brk lines tokens
                                              box kind)
@@ -16835,7 +16963,8 @@
                                                       (bl-pend-room kidroom content)
                                                       kind mode dir)
                                         -2)
-                                  (set pending 1))
+                                  (do (set pending 1)
+                                      (set flsplit 1)))
                                 (set floated (+ floated 1)))))
                         (if (>= (bl-token-at tokens pkid) 0)
                           (let [^:mut ^I32 pway 1]
@@ -17742,6 +17871,8 @@
                                                 kidroom kind mode dir)]
                     (if (< fgot 0)
                       (set pending 1))
+                    (if (== fgot -2)
+                      (set flsplit 1))
                     (if (!= fgot -1)
                       (set floated (+ floated 1))))))))))))
             (set k (+ k 1)))))
@@ -17893,17 +18024,39 @@
     ;; parent where something preceded it (p7: page one empty). No retreat:
     ;; moving content back gains nothing while the float goes on anyway. Not
     ;; a box with a minimum (D1545's exclusion: D1215 carries its size on).
+    ;; D1746 (B25 leftovers (80)): A BOX WITH A MINIMUM likewise, where what
+    ;; is left of its minimum or its content, with its end edge, passes the
+    ;; room (`bl-min-pend-past`): its size path then fills this fragment
+    ;; (`bl-broken-size`) and writes what it consumed, so the continuation
+    ;; holds the float, what is left of the minimum and the edge (p14: 100px
+    ;; again; local headless Chrome 15px).
     (if (< retreat 0)
       (if (== pending 1)
-        (if (and (>= endk 0) (<= (bm-at model box (bm-min-block)) 0))
-          (if (== (bl-end-refused boxes lines facts model brk tokens box room kidroom
-                                  walking cut stopped 0 kind lastborder
-                                  lastbottom top-edge)
-                  1)
+        ;; D1747: a continuation resumed past its end whose float broke
+        ;; again (`flsplit`) walked no child, and ends past its end again.
+        (if (or (>= endk 0) (== flsplit 1))
+         ;; Bound to a local: Rust refuses `tokens` and `boxes` borrowed for
+         ;; two calls in one (E0499).
+         (let [^I32 pcarried (bl-size-carried tokens boxes box)]
+          (if (or (and (<= (bm-at model box (bm-min-block)) 0)
+                       (or (and (>= endk 0)
+                                (== (bl-end-refused boxes lines facts model brk tokens box room kidroom
+                                                    walking cut stopped 0 kind lastborder
+                                                    lastbottom top-edge)
+                                    1))
+                           (== (bl-split-holds boxes facts model brk tokens box room
+                                               kidroom walking cut kind flsplit)
+                               1)))
+                  (and (>= endk 0)
+                       (== (bl-min-pend-past boxes lines heights facts model brk tokens box
+                                             room walking cut stopped pending kind
+                                             top-edge lastborder lastbottom
+                                             pcarried)
+                           1)))
             (do (st-reset struts oend)
                 (set lastbottom lastborder)
                 (set stopped (+ (bl-end-token boxes lines box) 1))
-                (set pending 0))))))
+                (set pending 0)))))))
     ;; D1543: A FINISH WHOSE BLOCK-END EDGE PASSES THE ROOM IS REFUSED
     ;; (`bl-end-refused`): the walk breaks inside its last child, at that
     ;; child's last legal point, where it has one (an INSIDE upto), and before
@@ -18072,8 +18225,12 @@
                                           carried)
           ^I32 sized-para (bl-para-floor lines heights facts model box whole sized-floor
                                          parafrom paralines top-edge end-edge)
-          ^I32 sized (bl-max-left facts model box sized-para maxcarried top-edge
-                                  end-edge stopped (bl-page-room tokens boxes))
+          ^I32 sized-max (bl-max-left facts model box sized-para maxcarried top-edge
+                                      end-edge stopped (bl-page-room tokens boxes))
+          ;; D1746: a continuation of a consumed minimum holds its floats.
+          ^I32 sized (bl-float-floor facts model flts box sized-max top-edge
+                                     end-edge carried (quot emark-q 5))
+          ^I32 minfills (bl-min-fills facts model box)
           ^I32 splits (bl-size-splits boxes lines heights facts model tokens
                                       box room walking cut stopped pending
                                       content sized kind)
@@ -18089,7 +18246,8 @@
           ^I32 bsize1 (bl-overflow-size model brk box spent ends
                                         (bl-split-pick splits room
                                                        (bl-broken-size broken
-                                                                       sized room))
+                                                                       sized room
+                                                                       minfills))
                                         top-edge carried)
           ^I32 mfixed (bl-max-fixed model brk box mover maxcarried top-edge room)
           ^I32 bsize (bl-max-over-size model brk box mover mfixed maxcarried top-edge
@@ -18104,6 +18262,9 @@
                                          (+ (+ (+ splits broken) spent)
                                             (bl-max-stops maxonly stopped))
                                          bsize top-edge (lu-max carried maxcarried))
+          ;; D1746: and a minimum's, finished with a float pending AT its end.
+          ^I32 pconsumed (bl-min-pend-consumed facts model brk box stopped pending
+                                               filled top-edge room carried)
           ^I32 fstop (bl-split-pick splits (+ (bl-end-token boxes lines box) 1)
                                     (bl-cut-token cut (bl-final-stop boxes lines box
                                                                      stopped pending)))
@@ -18117,6 +18278,9 @@
                              fstop)]
       (if (> consumed 0)
         (fr-consumed-set frags frag consumed))
+      (if (<= consumed 0)
+        (if (> pconsumed 0)
+          (fr-consumed-set frags frag pconsumed)))
       (comment "AND ITS BASELINES (D968), which a flex line aligns on.")
       (bl-baselines frags links model lines frag box top-edge
                     (bl-whole-para parafrom stopped))

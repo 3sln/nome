@@ -6384,6 +6384,52 @@ func main() {
         check("D1731 multicol abspos reach: (control) one past its own column's foot only goes on into the next",orth(mc31+`"><div style="position:relative;height:40px"><div style="position:absolute;width:50px;background:blue;top:60px;height:30px"></div></div><div style="height:100px"></div></div>`),"p0 [0,3840,3200,1920]")
         check("D1731 multicol abspos reach: (control) one inside its column",orth(mc31+`;height:150px">`+cb31+`">`+ab31(`top:10px;height:10px`)),"p0 [12800,2560,3200,640]")
         check("D1731 multicol abspos reach: (control) an auto height with only top is not counted",orth(mc31+`">`+cb31+`">`+`<div style="position:absolute;width:50px;background:blue;top:60px"><div style="height:30px"></div></div></div></div>`),"p0 [12800,5760,3200,1920]")
+        // D1746 (B25 leftovers (80), css-break-3 5.3: the extent a broken box
+        // fills "contributes progress towards any specified limits on the
+        // box's block size"): A MINIMUM IS CONSUMED ACROSS FRAGMENTS. A box
+        // whose first fragment filled the 400px page has nothing left of a
+        // 100px minimum, so the float's continuation is the float and the end
+        // padding (15px), not the minimum again (100px at main); one of 450px
+        // has 50px left (55px with the padding). A box whose content broke
+        // fills the page (350px at main). Local headless Chrome's, the
+        // fixtures halved (data/d1746/chrome.txt p14, m3-m10, m12).
+        mn46:=`<div style="display:flow-root;padding-bottom:5px;background:blue;min-height:`
+        check("D1746 a minimum consumed: a float's continuation past a filled page",orth(mn46+`100px">`+e30+pf30+`</div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,960 0,960,25600,1280]")
+        check("D1746 a minimum consumed: with no end edge",orth(`<div style="display:flow-root;background:blue;min-height:100px">`+e30+pf30+`</div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,640 0,640,25600,1280]")
+        check("D1746 a minimum consumed: what is left of a taller one",orth(mn46+`450px">`+e30+pf30+`</div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,3520 0,3520,25600,1280]")
+        check("D1746 a minimum consumed: a plain block's, its float not held",orth(`<div style="padding-bottom:5px;background:blue;min-height:100px">`+e30+pf30+`</div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,320 0,320,25600,1280]")
+        check("D1746 a minimum consumed: a cloned box's",orth(mn46+`100px;box-decoration-break:clone">`+e30+pf30+`</div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,960 0,960,25600,1280]")
+        check("D1746 a minimum consumed: below other content, not moved whole",orth(`<div style="height:200px"></div>`+mn46+`50px"><div style="margin-bottom:30px;height:190px"></div>`+pf30+`</div>`+nx04),"p0 [0,12800,25600,12800] p1 [0,0,25600,960 0,960,25600,1280]")
+        // A box that ENDS on the page with its float deferred whole (D986)
+        // writes what it consumed too: its continuation is the float, not
+        // the minimum again (100px at main; data/d1746/chrome.txt m14, whose
+        // Chrome breaks the float, B25 leftovers (79)).
+        check("D1746 a minimum consumed: a finish AT its end with the float deferred",orth(`<div style="display:flow-root;background:blue;min-height:100px"><div style="height:350px"></div><div style="float:left;width:10px;height:60px"></div></div>`+nx04),"p0 [0,0,25600,22400 0,22400,25600,1280] p1 [0,0,25600,3840]")
+        check("D1746 a minimum's box that broke fills the page",orth(`<div style="background:blue;min-height:100px"><div style="height:350px"></div><div style="height:20px;break-before:page"></div></div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,1280 0,1280,25600,1280]")
+        check("D1746 a minimum consumed: (control) one a page does not fill keeps what is left",orth(`<div style="background:blue;min-height:600px"><div style="height:300px"></div><div style="height:40px;break-before:page"></div></div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,12800 0,12800,25600,1280]")
+        // D1747 (B25 leftovers (79)'s content-loss form, css-break-3 2.1 and
+        // 5.1: a float is a parallel flow fragmented on its own): A FLOAT
+        // TALLER THAN A PAGE CARRIES ITS DEFINITE SIZE ON as a block does.
+        // An empty 800px float was laid out whole past the page's foot and
+        // its rest lost (30px shown), a 500px one's past its second page.
+        // Local headless Chrome's (data/d1746/chrome.txt q7, q11, q12,
+        // halved).
+        fl47:=`<div style="height:370px"></div><div style="float:left;width:10px;background:blue;`
+        // D1747 (B25 leftovers (82), css-break-3 4.4): A LINE TALLER THAN A
+        // PAGE IS MONOLITHIC and B1 slices its paragraph; the inline-block on
+        // it is laid out and placed with every slice, through its band (the
+        // fills below are unclipped: each page's copy, shifted up by the
+        // band). It was placed with the first only: its content on page
+        // one, every later page blank (local headless Chrome slices it,
+        // data/d1746/chrome.txt i1, i2, i4, halved; the paragraph after a
+        // sibling moves to a fresh page first, as Chrome's i2).
+        ib48:=`<div><span style="display:inline-block;width:100px">`
+        check("D1747 a sliced inline-block: its content on every page",orth(ib48+`<div style="height:900px;background:blue"></div></span></div>`),"p0 [0,0,6400,57600] p1 [0,-25600,6400,57600] p2 [0,-51200,6400,57600]")
+        check("D1747 a sliced inline-block: moved below other content, its middle child",orth(`<div style="height:50px"></div>`+ib48+`<div style="height:200px"></div><div style="height:200px;background:blue"></div><div style="height:200px"></div></span></div>`),"p0 [] p1 [0,12800,6400,12800] p2 [0,-12800,6400,12800]")
+        check("D1747 a sliced inline-block: (control) an empty sized one, as at main",orth(`<div>XX <span style="display:inline-block;width:100px;height:900px;background:blue"></span></div>`),"p0 [3840,0,6400,57600] p1 [3840,-25600,6400,57600] p2 [3840,-51200,6400,57600]")
+        check("D1747 a float taller than a page: its rest kept",orth(fl47+`height:800px"></div>`),"p0 [0,23680,640,1920] p1 [0,0,640,25600] p2 [0,0,640,23680]")
+        check("D1747 a float taller than a page: its rest kept below a child of its own",orth(fl47+`height:500px"><div style="height:200px"></div></div>`),"p0 [0,23680,640,1920] p1 [0,0,640,25600] p2 [0,0,640,4480]")
+        check("D1747 a float taller than a page: (control) its root's end edge after the float's rest, as at main",orth(`<div style="display:flow-root;padding-bottom:5px;background:blue"><div style="margin-bottom:20px;height:350px"></div><div style="float:left;width:10px;height:440px"></div></div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,25600] p2 [0,0,25600,960 0,960,25600,1280]")
         check("D1674 multicol: a column break inside a table cell",orth(mc74+`<table style="border-spacing:0"><tr><td style="padding:0"><div style="height:20px;width:50px;background:red"></div><div style="break-before:column;height:20px;width:50px;background:blue"></div></td></tr></table></div>`),"p0 [12800,0,3200,1280]")
     }
     {
@@ -21116,11 +21162,14 @@ func main() {
 				paged(`<div style="height:60px"></div><div>`+bfl("50px")+
 					`<p>ab</p><p>cd</p></div><p>ef</p>`),
 				"G0,4835 G0,6115 | F0,0 G3200,995")
-			// A FLOAT TALLER THAN A PAGE, AT ITS TOP, OVERFLOWS IN PLACE:
-			// the next page is no taller, so moving it would only empty
-			// this one. `ab` beside it, one page.
-			check("and a float taller than the page at its top overflows in place",
-				paged(bfl("150px")+`<p>ab</p>`), "F0,0 G3200,995")
+			// A FLOAT TALLER THAN A PAGE, AT ITS TOP, STAYS: the next page
+			// is no taller, so moving it would only empty this one. `ab`
+			// beside it. D1747 (B25 leftovers (79), css-break-3 2.1/5.1: a
+			// float is fragmentable): its definite size is carried on and its
+			// rest goes on at page two's top -- it overflowed page one and the
+			// rest was lost (one page, `F0,0 G3200,995`).
+			check("and a float taller than the page at its top stays, its rest on the next page",
+				paged(bfl("150px")+`<p>ab</p>`), "F0,0 G3200,995 | F0,0")
 			// --- RULE 6 ACROSS SIBLINGS: A DEFERRED FLOAT HOLDS BACK EVERY
 			// LATER FLOAT OF ITS FORMATTING CONTEXT, not only those in its
 			// own box's walk. A 50px float deferred from one div at 60px; a

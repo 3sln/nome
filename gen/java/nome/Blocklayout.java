@@ -1425,6 +1425,28 @@ final class Blocklayout {
         }
         return 0;
     }
+    public static int blFloatCarries(Port.Cells boxes, Port.Cells facts, Port.Cells model, int box) {
+        // Whether `box` is a float whose definite size a page may break.
+        if (bmAt(model, box, bmFloat()) == 0) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, box, Adjoin.afOverflow()) != 0) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, box, Adjoin.afRoot()) == 1) {
+            return 0;
+        }
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfEl()) < 0) {
+            return 0;
+        }
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlow()) {
+            return 1;
+        }
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlowRoot()) {
+            return 1;
+        }
+        return 0;
+    }
     public static int blFlexFlows(Port.Cells boxes, Port.Cells facts, Port.Cells model, int box) {
         // D1523: whether `box` is a single-line (`nowrap`) flex container
         // whose items' overflow past its definite height flows on
@@ -3869,7 +3891,9 @@ final class Blocklayout {
         // (D1523, `bl-flows`).
         if (blFlows(boxes, facts, model, box) == 0) {
             if ((items == 0) || (blItemCarries(boxes, facts, model, box) == 0)) {
-                return 0;
+                if ((blFloatCarries(boxes, facts, model, box) == 0) || (kind != Breaks.bkTypePage())) {
+                    return 0;
+                }
             }
         }
         // NOR A REPLACED ELEMENT (D1561): css-break-3 4.1 makes it
@@ -4057,14 +4081,22 @@ final class Blocklayout {
         }
         return no;
     }
-    public static int blBrokenSize(int broken, int sized, int room) {
+    public static int blBrokenSize(int broken, int sized, int room, int fills) {
         // css-break-3 4.4: a box that breaks fills the fragmentainer, but
         // never past what is left of its own size.
+        // D1746: and a minimum is no such size (`bl-min-fills`): what is
+        // left of it floors the fragment, the rest of the room it fills
+        // (css-break-3 5.3; m10, m12: 150px, local headless Chrome 200px).
         if (broken == 0) {
             return sized;
         }
         if (sized > room) {
             return room;
+        }
+        if (fills == 1) {
+            if (room != Lu.luNone()) {
+                return room;
+            }
         }
         return sized;
     }
@@ -4379,6 +4411,121 @@ final class Blocklayout {
             return 0;
         }
         return 1;
+    }
+    public static int blSplitHolds(Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells tokens, int box, int room, int kidroom, int walking, int cut, int kind, int fsplit) {
+        if (fsplit == 0) {
+            return 0;
+        }
+        if (cut == 1) {
+            return 0;
+        }
+        if (walking == 1) {
+            return 0;
+        }
+        if (kind != Breaks.bkTypePage()) {
+            if (kind != Breaks.bkTypeColumn()) {
+                return 0;
+            }
+        }
+        if (room == Lu.luNone()) {
+            return 0;
+        }
+        if (kidroom != room) {
+            return 0;
+        }
+        if (blPageRoom(tokens, boxes) == Lu.luNone()) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, box, Adjoin.afBfc()) != 1) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, box, Adjoin.afRoot()) == 1) {
+            return 0;
+        }
+        if (blBreakAt(brk, box, blDecoration()) == Breaks.bkClone()) {
+            return 0;
+        }
+        if (blEdgeEnd(model, brk, box, Fragment.frComplete()) <= 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blMinFills(Port.Cells facts, Port.Cells model, int box) {
+        // Whether `box` is an `auto` box with a minimum and no maximum: its
+        // minimum floors it (css-sizing-3 5.2) and caps nothing, so a
+        // fragment of it that broke fills the room.
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= bmCount(model)) {
+            return 0;
+        }
+        if (bmAt(model, box, bmMinBlock()) <= 0) {
+            return 0;
+        }
+        if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
+            return 0;
+        }
+        if (blMaxClamped(facts, model, box) == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blMinPendPast(Port.Cells boxes, Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells tokens, int box, int room, int walking, int cut, int stopped, int pending, int kind, int top, int lastborder, int lastbottom, int carried) {
+        // Whether a `bl-min-fills` box that FINISHED WITH A FLOAT PENDING
+        // passes the room with what is left of its minimum or its content,
+        // and its whole end edge: it has not finished, and ends past its
+        // end as D1730's box with no minimum does, so its size path fills
+        // the room and writes what it consumed.
+        if (stopped != Fragment.frComplete()) {
+            return 0;
+        }
+        if (pending == 0) {
+            return 0;
+        }
+        if (blMinFills(facts, model, box) == 0) {
+            return 0;
+        }
+        if (blSizeBox(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind) == 0) {
+            return 0;
+        }
+        if (blEndPass(tokens, boxes) == 1) {
+            return 0;
+        }
+        int left = Lu.luClamp(bmAt(model, box, bmMinBlock())) - carried;
+        int reach = Lu.luMax(Lu.luMax(lastborder, lastbottom), top + left);
+        int edge = blEdgeEnd(model, brk, box, Fragment.frComplete());
+        if ((reach + edge) <= room) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blMinPendConsumed(Port.Cells facts, Port.Cells model, Port.Cells brk, int box, int stopped, int pending, int bsize, int top, int room, int carried) {
+        // What a `bl-min-fills` box that finished with a float pending AT
+        // ITS END consumed, its fragment inside the room: the content
+        // extent it took, so the float's continuation does not lay out the
+        // whole minimum again. 0 for any other fragment.
+        if (stopped != Fragment.frComplete()) {
+            return 0;
+        }
+        if (pending == 0) {
+            return 0;
+        }
+        if (blMinFills(facts, model, box) == 0) {
+            return 0;
+        }
+        if (room == Lu.luNone()) {
+            return 0;
+        }
+        int end = blEdgeEnd(model, brk, box, 0);
+        int took = (Lu.luMin(bsize, room) - top) - end;
+        if (took <= 0) {
+            return 0;
+        }
+        return carried + took;
     }
     public static int blOverflowSize(Port.Cells model, Port.Cells brk, int box, int spent, int ends, int bsize, int top, int carried) {
         // A spent box's fragment is nought; one that ends here is what
@@ -4866,6 +5013,24 @@ final class Blocklayout {
             return grown;
         }
         return bsize;
+    }
+    public static int blFloatFloor(Port.Cells facts, Port.Cells model, Port.Cells flts, int box, int sized, int top, int end, int carried, int from) {
+        // AND A CONTINUATION HOLDS THE FLOATS IT PLACED (D1746): what is
+        // left of a consumed minimum can be less than a float this fragment
+        // places, and a formatting context's root still grows to hold it
+        // (CSS 2.1 10.6.7, `bl-contain`) -- from its own edges, as nothing
+        // earlier fragments took is in this one.
+        if (carried <= 0) {
+            return sized;
+        }
+        if (blMinFills(facts, model, box) == 0) {
+            return sized;
+        }
+        int held = blContain(facts, model, flts, box, top + end, top, end, from);
+        if (held > sized) {
+            return held;
+        }
+        return sized;
     }
     public static int blWholePara(int parafrom, int stopped) {
         // Is this fragment a whole paragraph: from its first line and
@@ -17073,6 +17238,7 @@ final class Blocklayout {
         int content = topEdge;
         int attached = 0;
         int floated = 0;
+        int flsplit = 0;
         int escaping = Adjoin.ajParentFirst(boxes, kids, facts, box);
         int entryForced = blLeadingForced(boxes, kids, facts, brk, lines, tokens, box, kind);
         int lastborder = -1;
@@ -17141,6 +17307,7 @@ final class Blocklayout {
                                     if ((blTokenAt(tokens, pkid) == Fragment.frDeferred()) || (blTokenAt(tokens, pkid) >= 0)) {
                                         if (blFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, pkid, pavail, content, Lu.luNone(), pageroom, blPendRoom(kidroom, content), kind, mode, dir) == -2) {
                                             pending = 1;
+                                            flsplit = 1;
                                         }
                                         floated += 1;
                                     }
@@ -17688,6 +17855,9 @@ final class Blocklayout {
                         if (fgot < 0) {
                             pending = 1;
                         }
+                        if (fgot == -2) {
+                            flsplit = 1;
+                        }
                         if (fgot != -1) {
                             floated += 1;
                         }
@@ -17796,8 +17966,9 @@ final class Blocklayout {
         }
         if (retreat < 0) {
             if (pending == 1) {
-                if ((endk >= 0) && (bmAt(model, box, bmMinBlock()) <= 0)) {
-                    if (blEndRefused(boxes, lines, facts, model, brk, tokens, box, room, kidroom, walking, cut, stopped, 0, kind, lastborder, lastbottom, topEdge) == 1) {
+                if ((endk >= 0) || (flsplit == 1)) {
+                    int pcarried = blSizeCarried(tokens, boxes, box);
+                    if (((bmAt(model, box, bmMinBlock()) <= 0) && (((endk >= 0) && (blEndRefused(boxes, lines, facts, model, brk, tokens, box, room, kidroom, walking, cut, stopped, 0, kind, lastborder, lastbottom, topEdge) == 1)) || (blSplitHolds(boxes, facts, model, brk, tokens, box, room, kidroom, walking, cut, kind, flsplit) == 1))) || ((endk >= 0) && (blMinPendPast(boxes, lines, heights, facts, model, brk, tokens, box, room, walking, cut, stopped, pending, kind, topEdge, lastborder, lastbottom, pcarried) == 1))) {
                         Strut.stReset(struts, oend);
                         lastbottom = lastborder;
                         stopped = blEndToken(boxes, lines, box) + 1;
@@ -17907,21 +18078,29 @@ final class Blocklayout {
         int sizedLess = blSizeLess(bsize0, Lu.luClamp(bmAt(model, box, bmEdgesBlockStart())), topEdge, endEdge, carried);
         int sizedFloor = blSizeFloor(boxes, kids, facts, model, box, content, lastborder, lastbottom, endEdge, escaping, attached, sizedLess, carried);
         int sizedPara = blParaFloor(lines, heights, facts, model, box, whole, sizedFloor, parafrom, paralines, topEdge, endEdge);
-        int sized = blMaxLeft(facts, model, box, sizedPara, maxcarried, topEdge, endEdge, stopped, blPageRoom(tokens, boxes));
+        int sizedMax = blMaxLeft(facts, model, box, sizedPara, maxcarried, topEdge, endEdge, stopped, blPageRoom(tokens, boxes));
+        int sized = blFloatFloor(facts, model, flts, box, sizedMax, topEdge, endEdge, carried, emarkQ / 5);
+        int minfills = blMinFills(facts, model, box);
         int splits = blSizeSplits(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, stopped, pending, content, sized, kind);
         int spent = blSizeSpent(boxes, lines, facts, model, brk, tokens, box, carried);
         int ends = blSizeEnds(boxes, lines, facts, model, brk, box, broken, spent, room, topEdge, carried);
         int mover = blMaxOver(model, box, maxonly, maxcarried, stopped, Lu.luMax(sizedPara, Lu.luAdd(content, endEdge)), topEdge, endEdge);
-        int bsize1 = blOverflowSize(model, brk, box, spent, ends, blSplitPick(splits, room, blBrokenSize(broken, sized, room)), topEdge, carried);
+        int bsize1 = blOverflowSize(model, brk, box, spent, ends, blSplitPick(splits, room, blBrokenSize(broken, sized, room, minfills)), topEdge, carried);
         int mfixed = blMaxFixed(model, brk, box, mover, maxcarried, topEdge, room);
         int bsize = blMaxOverSize(model, brk, box, mover, mfixed, maxcarried, topEdge, bsize1);
         int filled = blBreakFill(boxes, facts, tokens, box, room, walking, cut, stopped, pending, kind, ((splits + broken) + spent) + mfixed, bsize);
         int consumed = blConsumedOut(model, brk, box, ((splits + broken) + spent) + blMaxStops(maxonly, stopped), bsize, topEdge, Lu.luMax(carried, maxcarried));
+        int pconsumed = blMinPendConsumed(facts, model, brk, box, stopped, pending, filled, topEdge, room, carried);
         int fstop = blSplitPick(splits, blEndToken(boxes, lines, box) + 1, blCutToken(cut, blFinalStop(boxes, lines, box, stopped, pending)));
         int through = Adjoin.ajThrough(boxes, kids, facts, box) * (1 - kidclear);
         int frag = blFragment(model, facts, frags, box, isize, filled, mode, span, attached + floated, Fragment.frNoBaseline(), Fragment.frNoBaseline(), fstop);
         if (consumed > 0) {
             Fragment.frConsumedSet(frags, frag, consumed);
+        }
+        if (consumed <= 0) {
+            if (pconsumed > 0) {
+                Fragment.frConsumedSet(frags, frag, pconsumed);
+            }
         }
         // AND ITS BASELINES (D968), which a flex line aligns on.
         blBaselines(frags, links, model, lines, frag, box, topEdge, blWholePara(parafrom, stopped));
