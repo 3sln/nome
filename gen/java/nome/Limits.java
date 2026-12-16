@@ -131,7 +131,7 @@ final class Limits {
         return (int) cells;
     }
     public static int lkNodeCeiling() {
-        return 31122950;
+        return 29826160;
     }
     public static int lkEffective(int kind, int value) {
         if ((kind == lkTreeDepth()) && (value > lkTreeCeiling())) {

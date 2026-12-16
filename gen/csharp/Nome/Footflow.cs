@@ -94,7 +94,7 @@ internal static class Footflow {
             int edges = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineEnd());
             int border = Blocklayout.BlInlineSize(model, b, width, 0);
             Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), Lu.LuMax(0, border - edges));
-            Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlinePct(), Sizing.SzAuto());
+            Tabledata.TdColdPut(model, b * Blocklayout.BmStride(), Blocklayout.BmInlinePct(), Sizing.SzAuto());
             i += 1;
         }
         return 0;
@@ -839,11 +839,23 @@ internal static class Footflow {
                 int k = 0;
                 int lc = Blocklayout.BlLineCount(lines, b);
                 int lf = Blocklayout.BlLineFirst(lines, b);
+                // D1774: the row's hot cells, and its cold record's cells
+                // where it has one (the pointer itself kept, to find them).
                 while (k < s) {
-                    if (((b * s) + k) < Port.CellsLen(model)) {
+                    if ((k != Tabledata.TdCold()) && (((b * s) + k) < Port.CellsLen(model))) {
                         Port.CellsSet(model, (b * s) + k, Pjwindow.PwPoisonCell());
                     }
                     k += 1;
+                }
+                if (((b * s) + Tabledata.TdCold()) < Port.CellsLen(model)) {
+                    int cp = Tabledata.TdColdAt(model, b * s);
+                    if (cp >= 0) {
+                        k = 0;
+                        while (k < Tabledata.TdColdCount()) {
+                            Port.CellsSet(model, cp + k, Pjwindow.PwPoisonCell());
+                            k += 1;
+                        }
+                    }
                 }
                 k = 0;
                 while (k < fs) {

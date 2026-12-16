@@ -25,6 +25,7 @@ use crate::nome::para::*;
 use crate::nome::propname::*;
 use crate::nome::round::*;
 use crate::nome::sizing::*;
+use crate::nome::tabledata::*;
 use crate::nome::textcursor::*;
 use crate::nome::textfaces::*;
 use crate::nome::textpass::*;
@@ -639,7 +640,7 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     lo_order_items(boxes, kids, lt, localrows);
     lo_layout_facts(boxes, kids, ns, txt, lt, localrows, sizes, lens, imgs, wmd, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, root, facts, model);
     crate::port::cells_set(model, (broot * bm_stride()) + bm_inline_size(), avail);
-    crate::port::cells_set(model, (broot * bm_stride()) + bm_inline_pct(), sz_auto());
+    td_cold_put(model, broot * bm_stride(), bm_inline_pct(), sz_auto());
     crate::port::cells_set(model, (broot * bm_stride()) + bm_block_size(), sz_auto());
     crate::port::cells_set(model, (broot * bm_stride()) + bm_min_block(), 0);
     crate::port::cells_set(model, (broot * bm_stride()) + bm_max_block(), sz_no_max());

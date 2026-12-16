@@ -160,7 +160,7 @@ func LkArenaRoom(cells int64) int32 {
 }
 
 func LkNodeCeiling() int32 {
-	return 31122950
+	return 29826160
 }
 
 func LkEffective(kind int32, value int32) int32 {

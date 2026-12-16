@@ -127,7 +127,10 @@
 ;; dense copy of the computed text, the document-wide SVG cascade of a CSS
 ;; mask or filter -- grows through the port and is refused at
 ;; `lk-arena-ceiling` by name, not wrapped.
-(defn ^:pub ^I32 lk-node-ceiling [] (return 31122950))
+;; D1774: the layout model's widest row is 72 cells, its 28 and a cold record of
+;; 44 (`nome.tabledata`: a tag, its row and 42 fields), where it was 69:
+;; 2,147,483,591 / 72.
+(defn ^:pub ^I32 lk-node-ceiling [] (return 29826160))
 ;; A configured grant cannot exceed the recursion/cell-index representation.
 ;; Clamp in kin, so even a hostile environment cannot create a host stack
 ;; overflow or wrap a channel/scanline allocation before its bound is checked.

@@ -61,13 +61,13 @@ pub fn mp_inline(mut model: &mut crate::port::Cells, r#box: i32, basis: i32) -> 
                 if value < 0 {
                     value = 0;
                 }
-                value += crate::port::cells_at(model, row + (k + 6));
+                value += td_field_get(model, row, td_old_field(k + 6));
             }
-            crate::port::cells_set(model, row + k, value);
+            td_field_put(model, row, td_old_field(k), value);
         }
         k += 1;
     }
-    let edges: i32 = crate::port::cells_at(model, row + 6) + crate::port::cells_at(model, row + 7);
+    let edges: i32 = td_field_get(model, row, td_old_field(6)) + td_field_get(model, row, td_old_field(7));
     let mut j: i32 = 0;
     while j < 3 {
         let mut field: i32 = 9;
@@ -78,15 +78,16 @@ pub fn mp_inline(mut model: &mut crate::port::Cells, r#box: i32, basis: i32) -> 
             field = 15;
         }
         if (field != 9) || ((flags & 32) == 0) {
-            let original: i32 = mm_style_at(model, address, field, crate::port::cells_at(model, row + field));
+            let cur: i32 = td_field_get(model, row, td_old_field(field));
+            let original: i32 = mm_style_at(model, address, field, cur);
             let value: i32 = mp_eval(model, r#box, field, basis, original);
             if (field != 9) || ((original != sz_auto()) || (mp_has(model, r#box, 9) == 1)) {
-                crate::port::cells_set(model, row + field, mp_content(value, edges, flags));
+                td_field_put(model, row, td_old_field(field), mp_content(value, edges, flags));
             }
             if (field == 9) && ((mp_has(model, r#box, 9) == 1) && (value != sz_auto())) {
-                let width_ratio_flags: i32 = crate::port::cells_at(model, row + 66);
+                let width_ratio_flags: i32 = td_field_get(model, row, td_old_field(66));
                 if (width_ratio_flags & 16) == 16 {
-                    crate::port::cells_set(model, row + 66, width_ratio_flags - 16);
+                    td_field_put(model, row, td_old_field(66), width_ratio_flags - 16);
                 }
             }
         }
@@ -101,7 +102,7 @@ pub fn mp_block(mut model: &mut crate::port::Cells, mut facts: &mut crate::port:
     }
     let row: i32 = r#box * td_model_stride();
     let flags: i32 = mp_flags(model, r#box);
-    let edges: i32 = crate::port::cells_at(model, row + 4) + crate::port::cells_at(model, row + 5);
+    let edges: i32 = td_field_get(model, row, td_old_field(4)) + td_field_get(model, row, td_old_field(5));
     let mut j: i32 = 0;
     while j < 3 {
         let mut field: i32 = 8;
@@ -112,7 +113,8 @@ pub fn mp_block(mut model: &mut crate::port::Cells, mut facts: &mut crate::port:
             field = 29;
         }
         if (field != 8) || ((flags & 64) == 0) {
-            let original: i32 = mm_style_at(model, address, field, crate::port::cells_at(model, row + field));
+            let cur: i32 = td_field_get(model, row, td_old_field(field));
+            let original: i32 = mm_style_at(model, address, field, cur);
             let mut value: i32 = original;
             if mp_has(model, r#box, field) == 1 {
                 if basis == sz_auto() {
@@ -128,7 +130,7 @@ pub fn mp_block(mut model: &mut crate::port::Cells, mut facts: &mut crate::port:
                 }
             }
             if (field != 8) || ((original != sz_auto()) || (mp_has(model, r#box, 8) == 1)) {
-                crate::port::cells_set(model, row + field, mp_content(value, edges, flags));
+                td_field_put(model, row, td_old_field(field), mp_content(value, edges, flags));
             }
             if (field == 8) && (mp_has(model, r#box, 8) == 1) {
                 let mut definite: i32 = 1;
@@ -136,7 +138,7 @@ pub fn mp_block(mut model: &mut crate::port::Cells, mut facts: &mut crate::port:
                     definite = 0;
                 }
                 mm_set_flag_at(model, address, 256, definite);
-                let mut ratio_flags: i32 = crate::port::cells_at(model, row + 66);
+                let mut ratio_flags: i32 = td_field_get(model, row, td_old_field(66));
                 let authored_flags: i32 = mm_style_at(model, address, 66, ratio_flags);
                 if (definite == 1) && ((ratio_flags & 1) == 1) {
                     ratio_flags -= 1;
@@ -144,7 +146,7 @@ pub fn mp_block(mut model: &mut crate::port::Cells, mut facts: &mut crate::port:
                 if (definite == 0) && (((authored_flags & 1) == 1) && ((ratio_flags & 1) == 0)) {
                     ratio_flags += 1;
                 }
-                crate::port::cells_set(model, row + 66, ratio_flags);
+                td_field_put(model, row, td_old_field(66), ratio_flags);
                 af_set(facts, r#box, af_height_auto(), 1 - definite);
                 af_set(facts, r#box, af_height_zero(), 0);
                 if value == 0 {
@@ -155,7 +157,7 @@ pub fn mp_block(mut model: &mut crate::port::Cells, mut facts: &mut crate::port:
         j += 1;
     }
     af_set(facts, r#box, af_min_height_zero(), 1);
-    if crate::port::cells_at(model, row + 28) > 0 {
+    if td_field_get(model, row, td_old_field(28)) > 0 {
         af_set(facts, r#box, af_min_height_zero(), 0);
     }
     return 0;
@@ -175,7 +177,7 @@ pub fn mp_gaps(mut model: &mut crate::port::Cells, r#box: i32, inline: i32) -> i
             field = 44;
         }
         if mm_kind_at(model, address, field) == 3 {
-            basis = crate::port::cells_at(model, row + 8);
+            basis = td_field_get(model, row, td_old_field(8));
             if ((flags & 256) == 0) || (basis == sz_auto()) {
                 basis = 0;
             }
@@ -188,7 +190,7 @@ pub fn mp_gaps(mut model: &mut crate::port::Cells, r#box: i32, inline: i32) -> i
             if value < 0 {
                 value = 0;
             }
-            crate::port::cells_set(model, row + field, value);
+            td_field_put(model, row, td_old_field(field), value);
         }
         k += 1;
     }
@@ -210,7 +212,7 @@ pub fn mp_base(model: &mut crate::port::Cells, r#box: i32, axis: i32, basis: i32
     if axis == 1 {
         edge = 4;
     }
-    let edges: i32 = crate::port::cells_at(model, row + edge) + crate::port::cells_at(model, row + (edge + 1));
+    let edges: i32 = td_field_get(model, row, td_old_field(edge)) + td_field_get(model, row, td_old_field(edge + 1));
     return mp_content(value, edges, mp_flags(model, r#box));
 }
 pub fn mp_stretch(mut model: &mut crate::port::Cells, r#box: i32, cross: i32) -> i32 {
@@ -221,13 +223,13 @@ pub fn mp_stretch(mut model: &mut crate::port::Cells, r#box: i32, cross: i32) ->
     }
     let row: i32 = r#box * td_model_stride();
     let start: i32 = crate::port::cells_at(model, row);
-    let end: i32 = crate::port::cells_at(model, row + 1);
+    let end: i32 = td_field_get(model, row, td_old_field(1));
     if (start == sz_auto()) || (end == sz_auto()) {
         return 0;
     }
-    let edges: i32 = crate::port::cells_at(model, row + 4) + crate::port::cells_at(model, row + 5);
-    let lo: i32 = crate::port::cells_at(model, row + 28);
-    let hi: i32 = crate::port::cells_at(model, row + 29);
+    let edges: i32 = td_field_get(model, row, td_old_field(4)) + td_field_get(model, row, td_old_field(5));
+    let lo: i32 = td_field_get(model, row, td_old_field(28));
+    let hi: i32 = td_field_get(model, row, td_old_field(29));
     let mut value: i32 = ((cross - start) - end) - edges;
     if value < 0 {
         value = 0;
@@ -238,7 +240,7 @@ pub fn mp_stretch(mut model: &mut crate::port::Cells, r#box: i32, cross: i32) ->
     if value < lo {
         value = lo;
     }
-    crate::port::cells_set(model, row + 8, value);
+    td_field_put(model, row, td_old_field(8), value);
     mm_set_flag_at(model, address, 64, 1);
     mm_set_flag_at(model, address, 256, 1);
     return 0;

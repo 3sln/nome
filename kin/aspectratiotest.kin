@@ -5,7 +5,8 @@
            [nome.port :refer [cells-at cells-set]]
            [nome.sizing :refer [sz-auto]]
            [nome.blocklayout :refer [bm-push bm-border-box bm-block-size]]
-           [nome.aspectratio :refer [ar-clamp ar-through ar-set ar-width ar-height ar-set-natural ar-record-content]]
+           [nome.tabledata :refer [td-cold-get]]
+           [nome.aspectratio :refer [ar-cell-ni ar-cell-nb ar-clamp ar-through ar-set ar-width ar-height ar-set-natural ar-record-content]]
            [kin.lang :refer [let while do set + - * <]]))
 (deftest test-ordered-size-bounds
  (let [^:mut ^I32 n 0]
@@ -62,12 +63,12 @@
  (let [^Cells model (new-cells)]
   (bm-push model 0 0 0 0 320 320 640 640 (sz-auto) (sz-auto))
   (ar-set model 0 1 1 8) (ar-set-natural model 0 1280 640)
-  (assert-eq (cells-at model 68) 1281 "an authored square ratio replaces natural block size")
+  (assert-eq (td-cold-get model 0 (ar-cell-nb)) 1281 "an authored square ratio replaces natural block size")
   (ar-set model 0 1 1 10) (ar-set-natural model 0 1280 640)
-  (assert-eq (cells-at model 68) 1921 "unequal edges transfer as a border-box ratio")
+  (assert-eq (td-cold-get model 0 (ar-cell-nb)) 1921 "unequal edges transfer as a border-box ratio")
   (ar-set-natural model 0 -1 640)
-  (assert-eq (cells-at model 67) 1 "a sole natural block size transfers and floors content at zero")
-  (assert-eq (cells-at model 68) 641 "the known natural axis retains its size")))
+  (assert-eq (td-cold-get model 0 (ar-cell-ni)) 1 "a sole natural block size transfers and floors content at zero")
+  (assert-eq (td-cold-get model 0 (ar-cell-nb)) 641 "the known natural axis retains its size")))
 (deftest test-measured-minimum-survives-later-width-passes
  (let [^Cells model (new-cells)]
   (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) 1280)

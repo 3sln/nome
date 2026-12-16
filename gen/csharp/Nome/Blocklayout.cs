@@ -57,121 +57,121 @@ internal static class Blocklayout {
         return 15;
     }
     public static int BmInlinePct() {
-        return 16;
+        return Tabledata.TdColdBase() + 0;
     }
     public static int BmEdgePct() {
-        return 17;
+        return Tabledata.TdColdBase() + 1;
     }
     public static int BmBoundPct() {
-        return 25;
+        return Tabledata.TdColdBase() + 9;
     }
     public static int BmBlockPct() {
-        return 27;
+        return Tabledata.TdColdBase() + 11;
     }
     public static int BmMinBlock() {
-        return 28;
+        return 16;
     }
     public static int BmMaxBlock() {
-        return 29;
+        return 17;
     }
     public static int BmBlockBoundPct() {
-        return 30;
+        return Tabledata.TdColdBase() + 12;
     }
     public static int BmBorderBox() {
-        return 32;
+        return 18;
     }
     public static int BmInlinePctAdd() {
-        return 33;
+        return Tabledata.TdColdBase() + 16;
     }
     public static int BmBlockPctAdd() {
-        return 34;
+        return Tabledata.TdColdBase() + 17;
     }
     public static int BmFlexGrow() {
-        return 35;
+        return Tabledata.TdColdBase() + 18;
     }
     public static int BmFlexShrink() {
-        return 36;
+        return Tabledata.TdColdBase() + 38;
     }
     public static int BmFlexBasis() {
-        return 37;
+        return Tabledata.TdColdBase() + 14;
     }
     public static int BmAlignSelf() {
-        return 38;
+        return Tabledata.TdColdBase() + 39;
     }
     public static int BmFlexDir() {
-        return 39;
+        return Tabledata.TdColdBase() + 19;
     }
     public static int BmJustify() {
-        return 40;
+        return 19;
     }
     public static int BmColGap() {
-        return 41;
+        return Tabledata.TdColdBase() + 20;
     }
     public static int BmFlexLine() {
-        return 42;
+        return Tabledata.TdColdBase() + 21;
     }
     public static int BmFlexWrap() {
-        return 43;
+        return Tabledata.TdColdBase() + 22;
     }
     public static int BmCrossGap() {
-        return 44;
+        return Tabledata.TdColdBase() + 23;
     }
     public static int BmGridX() {
-        return 45;
+        return 20;
     }
     public static int BmGridRow() {
-        return 46;
+        return 21;
     }
     public static int BmGridRows() {
-        return 47;
+        return 22;
     }
     public static int BmGridW() {
-        return 48;
+        return 23;
     }
     public static int BmAlignContent() {
-        return 49;
+        return Tabledata.TdColdBase() + 40;
     }
     public static int BmBasisPct() {
-        return 50;
+        return Tabledata.TdColdBase() + 15;
     }
     public static int BmJustifySelf() {
-        return 51;
+        return Tabledata.TdColdBase() + 41;
     }
     public static int BmShrunk() {
-        return 52;
+        return Tabledata.TdColdBase() + 24;
     }
     public static int BmBaseFirst() {
-        return 53;
+        return 24;
     }
     public static int BmBaseLast() {
-        return 54;
+        return 25;
     }
     public static int BmGridFlow() {
-        return 55;
+        return Tabledata.TdColdBase() + 25;
     }
     public static int BmFloat() {
-        return 56;
+        return Tabledata.TdColdBase() + 26;
     }
     public static int BmGridRowtab() {
         return Tabledata.TdSlot();
     }
     public static int BmAnchorLine() {
-        return 58;
+        return Tabledata.TdColdBase() + 35;
     }
     public static int BmAnchorBefore() {
-        return 59;
+        return Tabledata.TdColdBase() + 27;
     }
     public static int BmMcWidth() {
-        return 60;
+        return Tabledata.TdColdBase() + 36;
     }
     public static int BmMcCount() {
-        return 61;
+        return Tabledata.TdColdBase() + 37;
     }
     public static int BmMcGap() {
-        return 62;
+        return Tabledata.TdColdBase() + 28;
     }
     public static int BmMcFill() {
-        return 63;
+        return Tabledata.TdColdBase() + 29;
     }
     public static int BmCount(Port.Cells model) {
         int exact = Modelmeta.MmRowCount(model, Tabledata.TdSlot());
@@ -192,10 +192,21 @@ internal static class Blocklayout {
         if (box >= BmCount(model)) {
             return 0;
         }
-        if (field == Tabledata.TdSlot()) {
-            return Modelmeta.MmBaseAt(model, (box * BmStride()) + field);
+        // D1774: one compare for every field below the slot, as before.
+        if (field >= Tabledata.TdSlot()) {
+            if (field == Tabledata.TdSlot()) {
+                return Modelmeta.MmBaseAt(model, (box * BmStride()) + field);
+            }
+            if (field >= Tabledata.TdColdBase()) {
+                return Tabledata.TdColdGet(model, box * BmStride(), field);
+            }
         }
         return Port.CellsAt(model, (box * BmStride()) + field);
+    }
+    public static int BmPut(Port.Cells model, int box, int field, int v) {
+        // D1774: field `field` of box `box`'s row set to `v`, hot or cold,
+        // as a direct `cells-set` of the row's cell was.
+        return Tabledata.TdFieldPut(model, box * BmStride(), field, v);
     }
     public static int BmInlineOf(Port.Cells model, int box) {
         // The computed inline size, or `auto` for a box the arena does not
@@ -244,10 +255,10 @@ internal static class Blocklayout {
         if ((Port.CellsAt(model, row + BmBorderBox()) & 1) == 1) {
             return used;
         }
-        if (Sizing.SzIsAuto(Port.CellsAt(model, row + BmBoundPct())) == 0) {
+        if (Sizing.SzIsAuto(Tabledata.TdColdGet(model, row, BmBoundPct())) == 0) {
             return used;
         }
-        if (Sizing.SzIsAuto(Port.CellsAt(model, row + (BmBoundPct() + 1))) == 0) {
+        if (Sizing.SzIsAuto(Tabledata.TdColdGet(model, row, BmBoundPct() + 1)) == 0) {
             return used;
         }
         int hi = Port.CellsAt(model, row + BmMaxInlineSize());
@@ -271,22 +282,22 @@ internal static class Blocklayout {
         if (box >= BmCount(model)) {
             return Sizing.SzAuto();
         }
-        return Port.CellsAt(model, (box * BmStride()) + BmInlinePct());
+        return Tabledata.TdColdGet(model, box * BmStride(), BmInlinePct());
     }
     public static int BmSetPct(Port.Cells model, int box, int pct) {
         // Give a pushed box a percentage inline size, in 64ths of a
         // percent: `50%` is 3200.
-        Port.CellsSet(model, (box * BmStride()) + BmInlinePct(), pct);
+        Tabledata.TdColdPut(model, box * BmStride(), BmInlinePct(), pct);
         return 0;
     }
     public static int BmSetPctAdd(Port.Cells model, int box, int add) {
         // And the length a `calc()` adds to it (D906).
-        Port.CellsSet(model, (box * BmStride()) + BmInlinePctAdd(), add);
+        Tabledata.TdColdPut(model, box * BmStride(), BmInlinePctAdd(), add);
         return 0;
     }
     public static int BmSetBlockPctAdd(Port.Cells model, int box, int add) {
         // What a `calc()` adds to a percentage block size (D908).
-        Port.CellsSet(model, (box * BmStride()) + BmBlockPctAdd(), add);
+        Tabledata.TdColdPut(model, box * BmStride(), BmBlockPctAdd(), add);
         return 0;
     }
     public static int BmPctAddOf(Port.Cells model, int box) {
@@ -296,13 +307,13 @@ internal static class Blocklayout {
         if (box >= BmCount(model)) {
             return 0;
         }
-        return Port.CellsAt(model, (box * BmStride()) + BmInlinePctAdd());
+        return Tabledata.TdColdGet(model, box * BmStride(), BmInlinePctAdd());
     }
     public static int BmSetEdgePct(Port.Cells model, int box, int k, int pct) {
         // Give a pushed box a percentage edge: `k` 0 to 3 are the margins
         // block-start, block-end, inline-start, inline-end, and 4 to 7 the
         // paddings in the same order; `pct` in 64ths of a percent.
-        Port.CellsSet(model, (box * BmStride()) + (BmEdgePct() + k), pct);
+        Tabledata.TdColdPut(model, box * BmStride(), BmEdgePct() + k, pct);
         return 0;
     }
     public static int BmSetBounds(Port.Cells model, int box, int minsize, int maxsize) {
@@ -548,7 +559,7 @@ internal static class Blocklayout {
     public static int BmSetBlockPct(Port.Cells model, int box, int pct) {
         // Give a pushed box a percentage block size, in 64ths of a
         // percent.
-        Port.CellsSet(model, (box * BmStride()) + BmBlockPct(), pct);
+        Tabledata.TdColdPut(model, box * BmStride(), BmBlockPct(), pct);
         return 0;
     }
     public static int BmSetBlockBounds(Port.Cells model, int box, int minsize, int maxsize) {
@@ -561,7 +572,7 @@ internal static class Blocklayout {
     public static int BmSetBlockBoundPct(Port.Cells model, int box, int which, int pct) {
         // A percentage block clamp: `which` 0 is the minimum, 1 the
         // maximum.
-        Port.CellsSet(model, (box * BmStride()) + (BmBlockBoundPct() + which), pct);
+        Tabledata.TdColdPut(model, box * BmStride(), BmBlockBoundPct() + which, pct);
         return 0;
     }
     public static int BmBlockMaxOf(Port.Cells model, int box) {
@@ -589,13 +600,13 @@ internal static class Blocklayout {
                 if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlow()) {
                     if (b < BmCount(model)) {
                         int row = b * BmStride();
-                        if (Sizing.SzIsAuto(Port.CellsAt(model, row + BmBlockPct())) == 0) {
+                        if (Sizing.SzIsAuto(Tabledata.TdColdGet(model, row, BmBlockPct())) == 0) {
                             return 1;
                         }
-                        if (Sizing.SzIsAuto(Port.CellsAt(model, row + BmBlockBoundPct())) == 0) {
+                        if (Sizing.SzIsAuto(Tabledata.TdColdGet(model, row, BmBlockBoundPct())) == 0) {
                             return 1;
                         }
-                        if (Sizing.SzIsAuto(Port.CellsAt(model, row + (BmBlockBoundPct() + 1))) == 0) {
+                        if (Sizing.SzIsAuto(Tabledata.TdColdGet(model, row, BmBlockBoundPct() + 1)) == 0) {
                             return 1;
                         }
                         if ((Port.CellsAt(model, row + BmBorderBox()) & 2) == 2) {
@@ -697,7 +708,7 @@ internal static class Blocklayout {
             return 0;
         }
         int row = box * BmStride();
-        int pct = Port.CellsAt(model, row + BmBlockPct());
+        int pct = Tabledata.TdColdGet(model, row, BmBlockPct());
         int kept = 0;
         // D1662 (B25 leftovers (69)): A ROW'S PERCENTAGE `height` IS THE
         // TABLE'S TO RESOLVE (css-tables-3 3.10.5: `percentages used in
@@ -709,9 +720,9 @@ internal static class Blocklayout {
         // being considered 0px`). A `calc()` with a length stays `auto`,
         // as before.
         if ((Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItTableRow()) && ((Sizing.SzIsAuto(pct) == 0) && (pct > 0))) {
-            if ((Port.CellsAt(model, row + BmBlockPctAdd()) == 0) && (Tabledata.TdBase(model, box) >= 0)) {
+            if ((Tabledata.TdColdGet(model, row, BmBlockPctAdd()) == 0) && (Tabledata.TdBase(model, box) >= 0)) {
                 Tabledata.TdSet(model, box, Tabledata.TdBpct(), pct);
-                Port.CellsSet(model, row + BmBlockPct(), Sizing.SzAuto());
+                Tabledata.TdColdPut(model, row, BmBlockPct(), Sizing.SzAuto());
                 pct = Sizing.SzAuto();
             }
         }
@@ -720,11 +731,12 @@ internal static class Blocklayout {
         }
         if ((Sizing.SzIsAuto(pct) == 0) && (kept == 0)) {
             if (Sizing.SzIsAuto(cblock) == 0) {
-                int v = Lu.LuAdd(Lu.LuScale(cblock, pct, 6400), Port.CellsAt(model, row + BmBlockPctAdd()));
+                int v = Lu.LuAdd(Lu.LuScale(cblock, pct, 6400), Tabledata.TdColdGet(model, row, BmBlockPctAdd()));
                 // AND WHAT A `calc()` ADDS (D908), nought for a bare one.
                 Port.CellsSet(model, row + BmBlockSize(), v);
-                if ((Port.CellsAt(model, row + 66) & 1) == 1) {
-                    Port.CellsSet(model, row + 66, Port.CellsAt(model, row + 66) - 1);
+                int rflags = Tabledata.TdColdGet(model, row, Aspectratio.ArCellFlags());
+                if ((rflags & 1) == 1) {
+                    Tabledata.TdColdPut(model, row, Aspectratio.ArCellFlags(), rflags - 1);
                 }
                 // AND THE FACTS FOLLOW: a box whose height was a
                 // percentage was pushed as `height-auto`, and an empty
@@ -736,7 +748,7 @@ internal static class Blocklayout {
                     Adjoin.AfSet(facts, box, Adjoin.AfHeightZero(), 0);
                 }
             }
-            Port.CellsSet(model, row + BmBlockPct(), Sizing.SzAuto());
+            Tabledata.TdColdPut(model, row, BmBlockPct(), Sizing.SzAuto());
         }
         if (BmAt(model, box, BmGridRowtab()) >= 0) {
             Replacedsize.NrBlock(model, box, BmBlockSize(), BmInlineSize());
@@ -744,8 +756,8 @@ internal static class Blocklayout {
         int brow = box * BmStride();
         int j = 0;
         while (j < 2) {
-            int bcell = brow + (BmBlockBoundPct() + j);
-            int bpct = Port.CellsAt(model, bcell);
+            int bcell = BmBlockBoundPct() + j;
+            int bpct = Tabledata.TdColdGet(model, brow, bcell);
             if (Sizing.SzIsAuto(bpct) == 0) {
                 if (Sizing.SzIsAuto(cblock) == 0) {
                     int bat = brow + (BmMinBlock() + j);
@@ -761,7 +773,7 @@ internal static class Blocklayout {
                 } else {
                     Port.CellsSet(model, brow + BmMaxBlock(), Sizing.SzNoMax());
                 }
-                Port.CellsSet(model, bcell, Sizing.SzAuto());
+                Tabledata.TdColdPut(model, brow, bcell, Sizing.SzAuto());
             }
             j += 1;
         }
@@ -831,7 +843,7 @@ internal static class Blocklayout {
         if ((kpend == 4) && (Sizing.SzIsAuto(inner) == 1)) {
             if (plain == 1) {
                 kpend |= pend & 1;
-            } else if (Sizing.SzIsAuto(Port.CellsAt(model, (box * BmStride()) + BmBlockPct())) == 0) {
+            } else if (Sizing.SzIsAuto(Tabledata.TdColdGet(model, box * BmStride(), BmBlockPct())) == 0) {
                 kpend = 5;
             } else if (((pend & 2) == 2) && (Sizing.SzIsAuto(BmStretchedBlock(model, facts, box, 0)) == 0)) {
                 kpend = 5;
@@ -919,7 +931,7 @@ internal static class Blocklayout {
         int n = BmCount(model);
         int b = 0;
         while (b < n) {
-            Port.CellsSet(model, (b * BmStride()) + BmBlockPct(), Sizing.SzAuto());
+            Tabledata.TdColdPut(model, b * BmStride(), BmBlockPct(), Sizing.SzAuto());
             b += 1;
         }
         return 0;
@@ -927,7 +939,7 @@ internal static class Blocklayout {
     public static int BmSetBoundPct(Port.Cells model, int box, int which, int pct) {
         // A percentage clamp: `which` 0 is the minimum, 1 the maximum;
         // `pct` in 64ths of a percent.
-        Port.CellsSet(model, (box * BmStride()) + (BmBoundPct() + which), pct);
+        Tabledata.TdColdPut(model, box * BmStride(), BmBoundPct() + which, pct);
         return 0;
     }
     public static int BmResolveEdges(Port.Cells model, int box, int avail) {
@@ -945,10 +957,16 @@ internal static class Blocklayout {
             return 0;
         }
         int row = box * BmStride();
+        int hascold = Tabledata.TdColdAt(model, row);
         int k = 0;
+        // D1774: a box with no cold record has every percentage `auto`,
+        // so the two walks below have nothing to resolve.
+        if (hascold < 0) {
+            k = 8;
+        }
         while (k < 8) {
-            int cell = row + (BmEdgePct() + k);
-            int pct = Port.CellsAt(model, cell);
+            int cell = BmEdgePct() + k;
+            int pct = Tabledata.TdColdGet(model, row, cell);
             if (Sizing.SzIsAuto(pct) == 0) {
                 int v = Lu.LuScale(avail, pct, 6400);
                 if (k < 4) {
@@ -957,14 +975,17 @@ internal static class Blocklayout {
                     int at = row + (BmEdgesBlockStart() + (k - 4));
                     Port.CellsSet(model, at, Lu.LuAdd(Port.CellsAt(model, at), v));
                 }
-                Port.CellsSet(model, cell, Sizing.SzAuto());
+                Tabledata.TdColdPut(model, row, cell, Sizing.SzAuto());
             }
             k += 1;
         }
         int j = 0;
+        if (hascold < 0) {
+            j = 2;
+        }
         while (j < 2) {
-            int cell = row + (BmBoundPct() + j);
-            int pct = Port.CellsAt(model, cell);
+            int cell = BmBoundPct() + j;
+            int pct = Tabledata.TdColdGet(model, row, cell);
             if (Sizing.SzIsAuto(pct) == 0) {
                 int at = row + (BmMinInlineSize() + j);
                 int add = Port.CellsAt(model, at);
@@ -974,14 +995,14 @@ internal static class Blocklayout {
                     add = 0;
                 }
                 Port.CellsSet(model, at, Lu.LuAdd(Lu.LuScale(avail, pct, 6400), add));
-                Port.CellsSet(model, cell, Sizing.SzAuto());
+                Tabledata.TdColdPut(model, row, cell, Sizing.SzAuto());
             }
             j += 1;
         }
         int flags = Port.CellsAt(model, row + BmBorderBox());
         if ((flags & 1) == 1) {
             int edges = Lu.LuAdd(Port.CellsAt(model, row + BmEdgesInlineStart()), Port.CellsAt(model, row + BmEdgesInlineEnd()));
-            int pct = Port.CellsAt(model, row + BmInlinePct());
+            int pct = Tabledata.TdColdGet(model, row, BmInlinePct());
             int isz = Port.CellsAt(model, row + BmInlineSize());
             int lo = Port.CellsAt(model, row + BmMinInlineSize());
             int hi = Port.CellsAt(model, row + BmMaxInlineSize());
@@ -992,7 +1013,8 @@ internal static class Blocklayout {
             // item's child at a percentage of the grid container.
             // `bm-used-inline` resolves it against the real one.
             if (Sizing.SzIsAuto(pct) == 0) {
-                Port.CellsSet(model, row + BmInlinePctAdd(), Lu.LuSub(Port.CellsAt(model, row + BmInlinePctAdd()), edges));
+                int padd = Tabledata.TdColdGet(model, row, BmInlinePctAdd());
+                Tabledata.TdColdPut(model, row, BmInlinePctAdd(), Lu.LuSub(padd, edges));
             }
             if (Sizing.SzIsAuto(pct) == 1) {
                 if (Sizing.SzIsAuto(isz) == 0) {
@@ -1053,53 +1075,21 @@ internal static class Blocklayout {
         Port.CellsPush(model, bie);
         Port.CellsPush(model, minsize);
         Port.CellsPush(model, maxsize);
-        Port.CellsPush(model, Sizing.SzAuto());
-        int k = 0;
-        while (k < 11) {
-            Port.CellsPush(model, Sizing.SzAuto());
-            k += 1;
-        }
+        // D1774: then the hot cells past the sixteen, and no cold record
+        // (`nome.tabledata`): every cold field reads its default, the
+        // values the 69-cell row was pushed with.
         Port.CellsPush(model, 0);
         Port.CellsPush(model, Sizing.SzNoMax());
-        Port.CellsPush(model, Sizing.SzAuto());
-        Port.CellsPush(model, Sizing.SzAuto());
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, 1000);
-        Port.CellsPush(model, Sizing.SzAuto());
-        Port.CellsPush(model, 4);
         Port.CellsPush(model, 0);
         Port.CellsPush(model, 0);
         Port.CellsPush(model, 0);
         Port.CellsPush(model, 0);
         Port.CellsPush(model, 0);
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, Flexcross.CaStretch());
-        Port.CellsPush(model, Sizing.SzAuto());
-        Port.CellsPush(model, Flexcross.CaStretch());
         Port.CellsPush(model, 0);
         Port.CellsPush(model, Fragment.FrNoBaseline());
         Port.CellsPush(model, Fragment.FrNoBaseline());
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, 0);
         Port.CellsPush(model, -1);
         Port.CellsPush(model, -1);
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, Multicol.MuAuto());
-        Port.CellsPush(model, Multicol.MuAuto());
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, 0);
-        Port.CellsPush(model, 0);
         return row;
     }
     public static int BmSetGridLines(Port.Cells model, int box, int cs, int ce, int rs, int re) {
@@ -1114,37 +1104,38 @@ internal static class Blocklayout {
     public static int BmSetFlexItem(Port.Cells model, int box, int grow, int shrink, int basis, int align) {
         // An item's flex cells (D946).
         int at = box * BmStride();
-        Port.CellsSet(model, at + BmFlexGrow(), grow);
-        Port.CellsSet(model, at + BmFlexShrink(), shrink);
-        Port.CellsSet(model, at + BmFlexBasis(), basis);
-        Port.CellsSet(model, at + BmAlignSelf(), align);
+        Tabledata.TdColdPut(model, at, BmFlexGrow(), grow);
+        Tabledata.TdColdPut(model, at, BmFlexShrink(), shrink);
+        Tabledata.TdColdPut(model, at, BmFlexBasis(), basis);
+        Tabledata.TdColdPut(model, at, BmAlignSelf(), align);
         return box;
     }
     public static int BmSetFlexBox(Port.Cells model, int box, int dir, int justify, int gap) {
         // A container's flex cells (D946).
         int at = box * BmStride();
-        Port.CellsSet(model, at + BmFlexDir(), dir);
+        Tabledata.TdColdPut(model, at, BmFlexDir(), dir);
         Port.CellsSet(model, at + BmJustify(), justify);
-        Port.CellsSet(model, at + BmColGap(), gap);
+        Tabledata.TdColdPut(model, at, BmColGap(), gap);
         return box;
     }
     public static int BmSetFlexWrap(Port.Cells model, int box, int wrap, int crossGap) {
         // A container's `flex-wrap` and the gap between its lines (D949).
         int at = box * BmStride();
-        Port.CellsSet(model, at + BmFlexWrap(), wrap);
-        Port.CellsSet(model, at + BmCrossGap(), crossGap);
+        Tabledata.TdColdPut(model, at, BmFlexWrap(), wrap);
+        Tabledata.TdColdPut(model, at, BmCrossGap(), crossGap);
         return box;
     }
     public static int BmSetGridFlow(Port.Cells model, int box, int flow) {
         // A grid container's `grid-auto-flow` bits (D969).
-        Port.CellsSet(model, (box * BmStride()) + BmGridFlow(), flow);
+        Tabledata.TdColdPut(model, box * BmStride(), BmGridFlow(), flow);
         return box;
     }
     public static int BmSetGridPlaced(Port.Cells model, int box) {
         // Mark a grid container's items placed (D1053): bit 2 of its
         // `grid-auto-flow` cell, which a fresh fill clears.
-        int at = (box * BmStride()) + BmGridFlow();
-        Port.CellsSet(model, at, (Port.CellsAt(model, at) & 3) + 4);
+        int at = box * BmStride();
+        int flow = Tabledata.TdColdGet(model, at, BmGridFlow());
+        Tabledata.TdColdPut(model, at, BmGridFlow(), (flow & 3) + 4);
         return box;
     }
     public static int BlGridCell(Port.Cells model, int grid, int kid, int slot) {
@@ -1167,7 +1158,7 @@ internal static class Blocklayout {
         // Which side a pushed box floats to (D976): 0 `none`, 1 `start`,
         // 2 `end`. A host skips this for a flex item, a grid item or an
         // out-of-flow box -- `float` has no effect on any of the three.
-        Port.CellsSet(model, (box * BmStride()) + BmFloat(), side);
+        Tabledata.TdColdPut(model, box * BmStride(), BmFloat(), side);
         return box;
     }
     public static int BmZeroAutoMargins(Port.Cells model, int box) {
@@ -1189,8 +1180,8 @@ internal static class Blocklayout {
         // Where a float inside inline content is anchored: the paragraph
         // line its placeholder fell on (-1, none) and the inline advance
         // before it on that line.
-        Port.CellsSet(model, (box * BmStride()) + BmAnchorLine(), line);
-        Port.CellsSet(model, (box * BmStride()) + BmAnchorBefore(), before);
+        Tabledata.TdColdPut(model, box * BmStride(), BmAnchorLine(), line);
+        Tabledata.TdColdPut(model, box * BmStride(), BmAnchorBefore(), before);
         return box;
     }
     public static int BmSetBaselines(Port.Cells model, int box, int first, int last) {
@@ -1201,17 +1192,17 @@ internal static class Blocklayout {
     }
     public static int BmSetJustifySelf(Port.Cells model, int box, int align) {
         // A grid item's `justify-self` (D963).
-        Port.CellsSet(model, (box * BmStride()) + BmJustifySelf(), align);
+        Tabledata.TdColdPut(model, box * BmStride(), BmJustifySelf(), align);
         return box;
     }
     public static int BmSetBasisPct(Port.Cells model, int box, int pct) {
         // An item's percentage `flex-basis` (D962).
-        Port.CellsSet(model, (box * BmStride()) + BmBasisPct(), pct);
+        Tabledata.TdColdPut(model, box * BmStride(), BmBasisPct(), pct);
         return box;
     }
     public static int BmSetAlignContent(Port.Cells model, int box, int align) {
         // A container's `align-content` (D960).
-        Port.CellsSet(model, (box * BmStride()) + BmAlignContent(), align);
+        Tabledata.TdColdPut(model, box * BmStride(), BmAlignContent(), align);
         return box;
     }
     public static int BmSetMulticol(Port.Cells model, int box, int width, int count, int gap, int fill) {
@@ -1220,10 +1211,10 @@ internal static class Blocklayout {
         // `column-fill`, as `bm-mc-width`/`bm-mc-count`/`bm-mc-gap`/
         // `bm-mc-fill` read them. Dormant in S1: no host calls this yet.
         int at = box * BmStride();
-        Port.CellsSet(model, at + BmMcWidth(), width);
-        Port.CellsSet(model, at + BmMcCount(), count);
-        Port.CellsSet(model, at + BmMcGap(), gap);
-        Port.CellsSet(model, at + BmMcFill(), fill);
+        Tabledata.TdColdPut(model, at, BmMcWidth(), width);
+        Tabledata.TdColdPut(model, at, BmMcCount(), count);
+        Tabledata.TdColdPut(model, at, BmMcGap(), gap);
+        Tabledata.TdColdPut(model, at, BmMcFill(), fill);
         return box;
     }
     public static int BmPushBordered(Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie) {
@@ -1689,7 +1680,7 @@ internal static class Blocklayout {
                 if (Sizing.SzIsAuto(avail) == 0) {
                     if ((Sizing.SzIsAuto(BmAt(model, box, BmInlinePct())) == 0) || (((Port.CellsAt(model, (box * BmStride()) + BmBorderBox()) & 4) == 4) && (Replacedsize.NrBase(model, box) >= 0))) {
                         Port.CellsSet(model, (box * BmStride()) + BmInlineSize(), content);
-                        Port.CellsSet(model, (box * BmStride()) + BmInlinePct(), Sizing.SzAuto());
+                        Tabledata.TdColdPut(model, box * BmStride(), BmInlinePct(), Sizing.SzAuto());
                     }
                 }
             }

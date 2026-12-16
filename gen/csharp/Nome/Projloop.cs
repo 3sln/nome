@@ -2445,7 +2445,7 @@ internal static class Projloop {
         }
         // AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
         // text pass reads to measure its line.
-        if ((Modelmeta.MmRowCount(model, 57) > 0) || (Blocklayout.BmAtomicPctBlocks(model, boxes) == 1)) {
+        if ((Modelmeta.MmRowCount(model, Tabledata.TdSlot()) > 0) || (Blocklayout.BmAtomicPctBlocks(model, boxes) == 1)) {
             Port.Cells prewidths = Port.NewCells();
             int pi = 0;
             int pp = 0;

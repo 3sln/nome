@@ -6,6 +6,24 @@ use crate::nome::lu::*;
 use crate::nome::sizing::*;
 use crate::nome::tabledata::*;
 
+pub fn ar_cell_ipct() -> i32 {
+    return td_cold_base();
+}
+pub fn ar_cell_rw() -> i32 {
+    return td_cold_base() + 30;
+}
+pub fn ar_cell_rh() -> i32 {
+    return td_cold_base() + 31;
+}
+pub fn ar_cell_flags() -> i32 {
+    return td_cold_base() + 32;
+}
+pub fn ar_cell_ni() -> i32 {
+    return td_cold_base() + 33;
+}
+pub fn ar_cell_nb() -> i32 {
+    return td_cold_base() + 34;
+}
 pub fn ar_through(value: i32, numerator: i32, denominator: i32) -> i32 {
     if denominator <= 0 {
         return 0;
@@ -18,9 +36,9 @@ pub fn ar_through(value: i32, numerator: i32, denominator: i32) -> i32 {
 }
 pub fn ar_set(mut model: &mut crate::port::Cells, r#box: i32, rw: i32, rh: i32, flags: i32) -> i32 {
     let row: i32 = r#box * td_model_stride();
-    crate::port::cells_set(model, row + 64, rw);
-    crate::port::cells_set(model, row + 65, rh);
-    crate::port::cells_set(model, row + 66, flags);
+    td_cold_put(model, row, ar_cell_rw(), rw);
+    td_cold_put(model, row, ar_cell_rh(), rh);
+    td_cold_put(model, row, ar_cell_flags(), flags);
     return 0;
 }
 pub fn ar_clamp(v: i32, lo: i32, hi: i32) -> i32 {
@@ -34,27 +52,28 @@ pub fn ar_clamp(v: i32, lo: i32, hi: i32) -> i32 {
     return result;
 }
 pub fn ar_flags(model: &mut crate::port::Cells, r#box: i32) -> i32 {
-    let at: i32 = (r#box * td_model_stride()) + 66;
-    if (r#box < 0) || (at >= crate::port::cells_len(model)) {
+    let at: i32 = r#box * td_model_stride();
+    if (r#box < 0) || ((at + td_cold()) >= crate::port::cells_len(model)) {
         return 0;
     }
-    return crate::port::cells_at(model, at) & 127;
+    return td_cold_get(model, at, ar_cell_flags()) & 127;
 }
 pub(crate) fn ar_raw_flags(model: &mut crate::port::Cells, r#box: i32) -> i32 {
-    // Cell 66 whole, the B24 bits (128 and up) with the ratio's.
-    let at: i32 = (r#box * td_model_stride()) + 66;
-    if (r#box < 0) || (at >= crate::port::cells_len(model)) {
+    // The flags cell whole, the B24 bits (128 and up) with the ratio's.
+    let at: i32 = r#box * td_model_stride();
+    if (r#box < 0) || ((at + td_cold()) >= crate::port::cells_len(model)) {
         return 0;
     }
-    return crate::port::cells_at(model, at);
+    return td_cold_get(model, at, ar_cell_flags());
 }
 pub fn ar_set_size_contained(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
-    let at: i32 = (r#box * td_model_stride()) + 66;
-    if (r#box < 0) || (at >= crate::port::cells_len(model)) {
+    let at: i32 = r#box * td_model_stride();
+    if (r#box < 0) || ((at + td_cold()) >= crate::port::cells_len(model)) {
         return 0;
     }
-    if (crate::port::cells_at(model, at) & 128) == 0 {
-        crate::port::cells_set(model, at, crate::port::cells_at(model, at) + 128);
+    let had: i32 = td_cold_get(model, at, ar_cell_flags());
+    if (had & 128) == 0 {
+        td_cold_put(model, at, ar_cell_flags(), had + 128);
     }
     return 1;
 }
@@ -65,12 +84,13 @@ pub fn ar_size_contained(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     return 0;
 }
 pub fn ar_set_collapsed(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
-    let at: i32 = (r#box * td_model_stride()) + 66;
-    if (r#box < 0) || (at >= crate::port::cells_len(model)) {
+    let at: i32 = r#box * td_model_stride();
+    if (r#box < 0) || ((at + td_cold()) >= crate::port::cells_len(model)) {
         return 0;
     }
-    if (crate::port::cells_at(model, at) & 256) == 0 {
-        crate::port::cells_set(model, at, crate::port::cells_at(model, at) + 256);
+    let had: i32 = td_cold_get(model, at, ar_cell_flags());
+    if (had & 256) == 0 {
+        td_cold_put(model, at, ar_cell_flags(), had + 256);
     }
     return 1;
 }
@@ -84,9 +104,9 @@ pub(crate) fn ar_strut_limit() -> i32 {
     return 4000000;
 }
 pub fn ar_set_strut_width(mut model: &mut crate::port::Cells, r#box: i32, w: i32) -> i32 {
-    let at: i32 = (r#box * td_model_stride()) + 66;
+    let at: i32 = r#box * td_model_stride();
     let mut v: i32 = w;
-    if (r#box < 0) || (at >= crate::port::cells_len(model)) {
+    if (r#box < 0) || ((at + td_cold()) >= crate::port::cells_len(model)) {
         return 0;
     }
     if v < 0 {
@@ -95,7 +115,8 @@ pub fn ar_set_strut_width(mut model: &mut crate::port::Cells, r#box: i32, w: i32
     if v > ar_strut_limit() {
         v = ar_strut_limit();
     }
-    crate::port::cells_set(model, at, (crate::port::cells_at(model, at) & 511) + ((v + 1) * 512));
+    let had: i32 = td_cold_get(model, at, ar_cell_flags());
+    td_cold_put(model, at, ar_cell_flags(), (had & 511) + ((v + 1) * 512));
     return 1;
 }
 pub fn ar_strut_width(model: &mut crate::port::Cells, r#box: i32) -> i32 {
@@ -120,7 +141,7 @@ pub(crate) fn ar_size_field(block: i32) -> i32 {
 }
 pub(crate) fn ar_min_field(block: i32) -> i32 {
     if block == 1 {
-        return 28;
+        return 16;
     }
     return 14;
 }
@@ -137,7 +158,7 @@ pub(crate) fn ar_pending(model: &mut crate::port::Cells, r#box: i32, block: i32)
     if block == 1 {
         mask = 2;
     }
-    if (crate::port::cells_at(model, (r#box * td_model_stride()) + 32) & mask) == mask {
+    if (crate::port::cells_at(model, (r#box * td_model_stride()) + 18) & mask) == mask {
         return 1;
     }
     return 0;
@@ -176,12 +197,12 @@ pub(crate) fn ar_convert(model: &mut crate::port::Cells, r#box: i32, value: i32,
     let origin: i32 = 1 - to_block;
     let oe: i32 = ar_edges(model, r#box, origin);
     let de: i32 = ar_edges(model, r#box, to_block);
-    let mut numerator: i32 = crate::port::cells_at(model, row + 64);
-    let mut denominator: i32 = crate::port::cells_at(model, row + 65);
+    let mut numerator: i32 = td_cold_get(model, row, ar_cell_rw());
+    let mut denominator: i32 = td_cold_get(model, row, ar_cell_rh());
     let mut input: i32 = value;
     if to_block == 1 {
-        numerator = crate::port::cells_at(model, row + 65);
-        denominator = crate::port::cells_at(model, row + 64);
+        numerator = td_cold_get(model, row, ar_cell_rh());
+        denominator = td_cold_get(model, row, ar_cell_rw());
     }
     if content_input == 0 {
         input = ar_content_value(model, r#box, origin, input);
@@ -208,10 +229,10 @@ pub fn ar_set_natural(mut model: &mut crate::port::Cells, r#box: i32, ni: i32, n
         natural_i = ar_convert(model, r#box, natural_b, 0, 1);
     }
     if natural_i >= 0 {
-        crate::port::cells_set(model, row + 67, natural_i + 1);
+        td_cold_put(model, row, ar_cell_ni(), natural_i + 1);
     }
     if natural_b >= 0 {
-        crate::port::cells_set(model, row + 68, natural_b + 1);
+        td_cold_put(model, row, ar_cell_nb(), natural_b + 1);
     }
     return 0;
 }
@@ -235,7 +256,7 @@ pub fn ar_natural_box(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
 }
 pub fn ar_record_content(mut model: &mut crate::port::Cells, r#box: i32, height: i32) -> i32 {
     if ar_content_min(model, r#box) == 1 {
-        crate::port::cells_set(model, (r#box * td_model_stride()) + 68, height + 1);
+        td_cold_put(model, r#box * td_model_stride(), ar_cell_nb(), height + 1);
     }
     return 0;
 }
@@ -249,8 +270,8 @@ pub fn ar_width(model: &mut crate::port::Cells, r#box: i32, specified: i32) -> i
         return specified;
     }
     let h: i32 = crate::port::cells_at(model, row + 8);
-    let lo: i32 = crate::port::cells_at(model, row + 28);
-    let hi: i32 = crate::port::cells_at(model, row + 29);
+    let lo: i32 = crate::port::cells_at(model, row + 16);
+    let hi: i32 = crate::port::cells_at(model, row + 17);
     if sz_is_auto(h) == 1 {
         return specified;
     }
@@ -263,7 +284,7 @@ pub fn ar_height(mut model: &mut crate::port::Cells, r#box: i32, content: i32) -
     }
     let mut h: i32 = ar_convert(model, r#box, content, 1, 1);
     if ar_content_min(model, r#box) == 1 {
-        let measured: i32 = crate::port::cells_at(model, (r#box * td_model_stride()) + 68) - 1;
+        let measured: i32 = td_cold_get(model, r#box * td_model_stride(), ar_cell_nb()) - 1;
         if measured > h {
             h = measured;
         }
@@ -277,7 +298,7 @@ pub(crate) fn ar_flex_axis_minimum(model: &mut crate::port::Cells, r#box: i32, b
     let flags: i32 = ar_flags(model, r#box);
     let mut mask: i32 = 32;
     let mut main_auto: i32 = 16;
-    let mut cross_min: i32 = 28;
+    let mut cross_min: i32 = 16;
     let mut main_min: i32 = 14;
     let mut replaced: i32 = 0;
     let mut content: i32 = measured;
@@ -289,14 +310,14 @@ pub(crate) fn ar_flex_axis_minimum(model: &mut crate::port::Cells, r#box: i32, b
         mask = 64;
         main_auto = 1;
         cross_min = 14;
-        main_min = 28;
+        main_min = 16;
     }
     if (flags & mask) == 0 {
         return 0;
     }
     if (flags & 8) == 8 {
         replaced = 1;
-        let natural: i32 = crate::port::cells_at(model, row + (67 + block));
+        let natural: i32 = td_cold_get(model, row, ar_cell_ni() + block);
         if natural > 0 {
             content = natural - 1;
         }
@@ -314,7 +335,7 @@ pub(crate) fn ar_flex_axis_minimum(model: &mut crate::port::Cells, r#box: i32, b
         high = ar_convert(model, r#box, cross_hi, block, 0);
     }
     content = ar_clamp(content, low, high);
-    if ((flags & main_auto) == 0) || ((block == 0) && (sz_is_auto(crate::port::cells_at(model, row + 16)) == 0)) {
+    if ((flags & main_auto) == 0) || ((block == 0) && (sz_is_auto(td_cold_get(model, row, ar_cell_ipct())) == 0)) {
         specified = preferred;
     }
     if sz_is_auto(transfer) == 1 {
@@ -366,7 +387,7 @@ pub fn ar_intrinsic(model: &mut crate::port::Cells, r#box: i32, content: i32) ->
 pub fn ar_inline_minimum(mut model: &mut crate::port::Cells, r#box: i32, content: i32) -> i32 {
     let flags: i32 = ar_flags(model, r#box);
     let row: i32 = r#box * td_model_stride();
-    if ((flags & 57) == 48) && (sz_is_auto(crate::port::cells_at(model, row + 16)) == 1) {
+    if ((flags & 57) == 48) && (sz_is_auto(td_cold_get(model, row, ar_cell_ipct())) == 1) {
         let minimum: i32 = ar_clamp(content, 0, crate::port::cells_at(model, row + 15));
         crate::port::cells_set(model, row + 14, minimum);
     }
@@ -389,6 +410,6 @@ pub fn ar_row_height(mut model: &mut crate::port::Cells, r#box: i32, parent: i32
     let stored: i32 = ar_style_value(model, r#box, 1, content);
     crate::port::cells_set(model, row + 8, stored);
     let raw: i32 = ar_raw_flags(model, r#box);
-    crate::port::cells_set(model, row + 66, raw - 1);
+    td_cold_put(model, row, ar_cell_flags(), raw - 1);
     return 1;
 }

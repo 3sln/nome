@@ -983,7 +983,9 @@ public static class Textcachetest {
             i += 1;
         }
         Port.AssertEq(bad, 0, "every move taints what the exact snapshot taints");
-        Port.AssertThat((Port.CellsLen(snap) * 8) < Port.CellsLen(exact), "the hashed snapshot is under an eighth of the exact one");
+        // D1774: a model row is 28 cells, not 69, so the exact snapshot
+        // of this four-box fixture is 202 cells and the hashed one 37.
+        Port.AssertThat((Port.CellsLen(snap) * 5) < Port.CellsLen(exact), "the hashed snapshot is under a fifth of the exact one");
         Port.AssertThat(tried > 300, "the arenas were walked");
     }
     [Xunit.Fact]

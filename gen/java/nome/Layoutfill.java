@@ -1808,7 +1808,7 @@ final class Layoutfill {
                 if ((Boxtree.bxAt(boxes, tup, Boxtree.bfInner()) >= Display.itFlex()) && (Boxtree.bxAt(boxes, tup, Boxtree.bfInner()) <= Display.itGrid())) {
                     int tel = Boxtree.bxAt(boxes, tg, Boxtree.bfEl());
                     if (tel >= 0) {
-                        Port.cellsSet(model, ((b - first) * Blocklayout.bmStride()) + Blocklayout.bmAlignSelf(), Usedtext.utFlexAlign(t, rows, nodes, tel));
+                        Tabledata.tdColdPut(model, (b - first) * Blocklayout.bmStride(), Blocklayout.bmAlignSelf(), Usedtext.utFlexAlign(t, rows, nodes, tel));
                     }
                 }
             }
@@ -1816,6 +1816,33 @@ final class Layoutfill {
             loFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
         }
         return b;
+    }
+    public static int loFactsCommit(Port.Cells one, Port.Cells model, Port.Cells stash, int b) {
+        int s = Tabledata.tdModelStride();
+        int p = Tabledata.tdColdAt(one, 0);
+        int at = Port.cellsLen(model);
+        Port.cellsAppend(model, one, 0, s);
+        if (p >= 0) {
+            Port.cellsSet(model, at + Tabledata.tdCold(), -1);
+            Port.cellsPush(stash, b);
+            Port.cellsAppend(stash, one, p, Tabledata.tdColdCount());
+        }
+        return b;
+    }
+    public static int loFactsCold(Port.Cells model, Port.Cells stash) {
+        int w = Tabledata.tdColdCount() + 1;
+        int i = 0;
+        while (i < Port.cellsLen(stash)) {
+            int row = Port.cellsAt(stash, i) * Tabledata.tdModelStride();
+            int p = Tabledata.tdColdRecord(model, row);
+            int k = 0;
+            while (k < Tabledata.tdColdCount()) {
+                Port.cellsSet(model, p + k, Port.cellsAt(stash, (i + 1) + k));
+                k += 1;
+            }
+            i += w;
+        }
+        return 0;
     }
     public static int loFactsJob(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells source, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells imgs, Port.Cells wmd, Port.Cells present, Port.Cells parents, byte[] t, Port.Cells dims, int i, Port.Cells rec) {
         // Unit `i`: boxes `i * per` up to the next unit's first (`dims` is
@@ -1836,6 +1863,8 @@ final class Layoutfill {
         Port.Cells names = Port.newCells();
         Port.Cells text = Port.newCells();
         Port.Cells toks = Port.newCells();
+        Port.Cells one = Port.newCells();
+        Port.Cells stash = Port.newCells();
         int b = 0;
         if (b1 > Boxtree.bxCount(boxes)) {
             b1 = Boxtree.bxCount(boxes);
@@ -1844,7 +1873,9 @@ final class Layoutfill {
         while (b < b1) {
             Port.cellsDrop(names, 0);
             Port.cellsDrop(text, 0);
-            loFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, b0, Port.cellsAt(dims, 0), Port.cellsAt(dims, 1), facts, model);
+            Port.cellsDrop(one, 0);
+            loFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, b, Port.cellsAt(dims, 0), Port.cellsAt(dims, 1), facts, one);
+            loFactsCommit(one, model, stash, b);
             if ((Port.cellsLen(names) > 0) || (Port.cellsLen(text) > 0)) {
                 Port.cellsPush(listed, b);
             }
@@ -1856,6 +1887,8 @@ final class Layoutfill {
         Port.cellsAppend(rec, facts, 0, Port.cellsLen(facts));
         Port.cellsPush(rec, Port.cellsLen(listed));
         Port.cellsAppend(rec, listed, 0, Port.cellsLen(listed));
+        Port.cellsPush(rec, Port.cellsLen(stash));
+        Port.cellsAppend(rec, stash, 0, Port.cellsLen(stash));
         return 0;
     }
     public static int loFactsCopyRow(Port.Cells from, Port.Cells to, int at, int stride) {
@@ -1885,6 +1918,8 @@ final class Layoutfill {
         Port.Cells rec = Port.newCells();
         Port.Cells fa = Port.newCells();
         Port.Cells mo = Port.newCells();
+        Port.Cells stash = Port.newCells();
+        Port.Cells rows1 = Port.newCells();
         if ((Port.cellsLen(facts) > 0) || (Port.cellsLen(model) > 0)) {
             return 0;
         }
@@ -1918,22 +1953,42 @@ final class Layoutfill {
             int nf = Port.cellsAt(recs, fat);
             int dat = (fat + 1) + nf;
             int nd = Port.cellsAt(recs, dat);
+            int sat = (dat + 1) + nd;
+            int ns = Port.cellsAt(recs, sat);
+            int w = Tabledata.tdColdCount() + 1;
+            int si = 0;
             int q = 0;
             Port.cellsAppend(model, recs, at + 1, nm);
             Port.cellsAppend(facts, recs, fat + 1, nf);
             // The listed boxes again, in box order, with the document's
-            // grid-name pair: the only place a name is interned.
+            // grid-name pair: the only place a name is interned. The
+            // unit's stashed records (D1774) merged in box order, a listed
+            // box's made again in place of its unit's.
             while (q < nd) {
                 int db = Port.cellsAt(recs, (dat + 1) + q);
+                while ((si < ns) && (Port.cellsAt(recs, (sat + 1) + si) < db)) {
+                    Port.cellsAppend(stash, recs, (sat + 1) + si, w);
+                    si += w;
+                }
+                if ((si < ns) && (Port.cellsAt(recs, (sat + 1) + si) == db)) {
+                    si += w;
+                }
                 Port.cellsDrop(fa, 0);
                 Port.cellsDrop(mo, 0);
+                Port.cellsDrop(rows1, 0);
                 loFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, db, db, rootBox, root, fa, mo);
                 loFactsCopyRow(fa, facts, db, Adjoin.afStride());
-                loFactsCopyRow(mo, model, db, Tabledata.tdModelStride());
+                loFactsCommit(mo, rows1, stash, db);
+                loFactsCopyRow(rows1, model, db, Tabledata.tdModelStride());
                 q += 1;
+            }
+            while (si < ns) {
+                Port.cellsAppend(stash, recs, (sat + 1) + si, w);
+                si += w;
             }
             j += 1;
         }
+        loFactsCold(model, stash);
         return 1;
     }
     public static int loLayoutFacts(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells source, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells imgs, Port.Cells wmd, Port.Cells names, Port.Cells text, Port.Cells toks, int rootBox, int root, Port.Cells facts, Port.Cells model) {
@@ -2002,10 +2057,15 @@ final class Layoutfill {
             // `bm-push-bounded`'s pushes onto a growing model).
             Port.cellsReserveTo(model, Port.cellsLen(model) + (n * Blocklayout.bmStride()));
             Port.cellsReserveTo(facts, Port.cellsLen(facts) + (n * Adjoin.afStride()));
+            Port.Cells one = Port.newCells();
+            Port.Cells stash = Port.newCells();
             while (b < n) {
-                loFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, 0, rootBox, root, facts, model);
+                Port.cellsDrop(one, 0);
+                loFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, b, rootBox, root, facts, one);
+                loFactsCommit(one, model, stash, b);
                 b += 1;
             }
+            loFactsCold(model, stash);
         }
         loOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
         loTableDirs(t, rows, wmd, boxes, parents, facts);

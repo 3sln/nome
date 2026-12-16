@@ -1004,7 +1004,9 @@ func TestTheHashedSnapshotTaintsWhatTheExactOneDoes(t *testing.T) {
 		i += 1
 	}
 	port.AssertEq(t, bad, 0, "every move taints what the exact snapshot taints")
-	port.AssertThat(t, (port.CellsLen(snap)*8) < port.CellsLen(exact), "the hashed snapshot is under an eighth of the exact one")
+	// D1774: a model row is 28 cells, not 69, so the exact snapshot
+	// of this four-box fixture is 202 cells and the hashed one 37.
+	port.AssertThat(t, (port.CellsLen(snap)*5) < port.CellsLen(exact), "the hashed snapshot is under a fifth of the exact one")
 	port.AssertThat(t, tried > 300, "the arenas were walked")
 }
 

@@ -1379,7 +1379,7 @@ pub fn rd_margins_safe_count(model: &mut crate::port::Cells, n: i32) -> i32 {
             if bl_margin(bm_at(model, b, e)) < 0 {
                 return 0;
             }
-            if sz_is_auto(crate::port::cells_at(model, (b * bm_stride()) + (bm_edge_pct() + e))) == 0 {
+            if sz_is_auto(td_cold_get(model, b * bm_stride(), bm_edge_pct() + e)) == 0 {
                 return 0;
             }
             e += 1;
@@ -3408,7 +3408,7 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
                         wrote += 1;
                     }
                     crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), used);
-                    crate::port::cells_set(model, (b * bm_stride()) + bm_shrunk(), 1);
+                    td_cold_put(model, b * bm_stride(), bm_shrunk(), 1);
                 }
             }
         }
@@ -3424,10 +3424,10 @@ pub(crate) fn rd_ortho_columns(mut model: &mut crate::port::Cells, intr: &mut cr
     let cw: i32 = or_column_width(count, bm_at(model, b, bm_mc_width()), gap, lo, hi, constraint);
     let one: i32 = or_fit(lo, hi, constraint);
     if hi <= cw {
-        crate::port::cells_set(model, (b * bm_stride()) + bm_mc_width(), cw);
+        td_cold_put(model, b * bm_stride(), bm_mc_width(), cw);
         return or_used_inline(0, hi, 0);
     }
-    crate::port::cells_set(model, (b * bm_stride()) + bm_mc_width(), one);
+    td_cold_put(model, b * bm_stride(), bm_mc_width(), one);
     return one;
 }
 pub fn rd_ortho_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, auto: &mut crate::port::Cells, inline: i32, room: i32, mode: i32) -> i32 {
@@ -3946,7 +3946,7 @@ pub fn rd_abs_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port
                     moved += 1;
                 }
                 crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_size(), used);
-                crate::port::cells_set(model, (r#box * bm_stride()) + bm_shrunk(), 1);
+                td_cold_put(model, r#box * bm_stride(), bm_shrunk(), 1);
             }
         }
         i += 1;
@@ -4029,9 +4029,9 @@ pub(crate) fn rd_flex_lines(mut model: &mut crate::port::Cells, boxes: &mut crat
             // now, so a second resolve answers the same. Its own
             // inline size stays 7.3.2's.
             if (kid >= 0) && (bm_ortho_mode(model, kid) >= 0) {
-                crate::port::cells_set(model, (kid * bm_stride()) + bm_flex_basis(), crate::port::cells_at(target, m));
-                crate::port::cells_set(model, (kid * bm_stride()) + bm_basis_pct(), sz_auto());
-                crate::port::cells_set(model, (kid * bm_stride()) + bm_flex_line(), ln);
+                td_cold_put(model, kid * bm_stride(), bm_flex_basis(), crate::port::cells_at(target, m));
+                td_cold_put(model, kid * bm_stride(), bm_basis_pct(), sz_auto());
+                td_cold_put(model, kid * bm_stride(), bm_flex_line(), ln);
             }
             if (kid >= 0) && (bm_ortho_mode(model, kid) < 0) {
                 crate::port::cells_set(model, (kid * bm_stride()) + bm_inline_size(), crate::port::cells_at(target, m));
@@ -4043,8 +4043,8 @@ pub(crate) fn rd_flex_lines(mut model: &mut crate::port::Cells, boxes: &mut crat
                 // laid each column out the row's whole width
                 // (chromediff invoice-bootstrap). As the grid and
                 // positioned paths do (D1234, D1236).
-                crate::port::cells_set(model, (kid * bm_stride()) + bm_inline_pct(), sz_auto());
-                crate::port::cells_set(model, (kid * bm_stride()) + bm_flex_line(), ln);
+                td_cold_put(model, kid * bm_stride(), bm_inline_pct(), sz_auto());
+                td_cold_put(model, kid * bm_stride(), bm_flex_line(), ln);
             }
             m += 1;
         }
@@ -4808,7 +4808,7 @@ pub(crate) fn rd_subgrid_record(mut subcols: &mut crate::port::Cells, mut model:
         crate::port::cells_push(subcols, 0);
         j += 1;
     }
-    crate::port::cells_set(model, (kid * bm_stride()) + bm_col_gap(), sgap);
+    td_cold_put(model, kid * bm_stride(), bm_col_gap(), sgap);
     return span;
 }
 pub(crate) fn rd_subgrid_tracks(subcols: &mut crate::port::Cells, b: i32, mut tracks: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
@@ -5226,7 +5226,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         if sz_is_auto(bm_pct_of(model, kid)) == 0 {
                             used = bm_used_inline(model, kid, w);
                             crate::port::cells_set(model, at + bm_inline_size(), used);
-                            crate::port::cells_set(model, at + bm_inline_pct(), sz_auto());
+                            td_cold_put(model, at, bm_inline_pct(), sz_auto());
                         }
                         // A PICTURE WHOSE `max-width` IS THE PERCENTAGE
                         // (`img{max-width:100%}`): the walk resolved the
@@ -8544,7 +8544,7 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // given, does not take the percentage of its own width again.
     if sz_is_auto(bm_pct_of(model, r#box)) == 0 {
         crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_size(), po_size(poi));
-        crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_pct(), sz_auto());
+        td_cold_put(model, r#box * bm_stride(), bm_inline_pct(), sz_auto());
     }
     if bm_at(model, r#box, bm_shrunk()) == 1 {
         crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_size(), po_size(poi));

@@ -78,7 +78,7 @@ public static class Limitstest {
         return b;
     }
     internal static int LtWidestNodeArena() {
-        return LtWider(LtWider(Dom.NodeStride(), Boxtree.BoxStride()), LtWider(Blocklayout.BmStride(), Textpass.TcStride()));
+        return LtWider(LtWider(Dom.NodeStride(), Boxtree.BoxStride()), LtWider(Blocklayout.BmStride() + Tabledata.TdColdWidth(), Textpass.TcStride()));
     }
     [Xunit.Fact]
     public static void TestTheNodeCeilingIsWhatAnI32ArenaIndexes() {

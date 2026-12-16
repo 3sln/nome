@@ -52,6 +52,7 @@ use crate::nome::segment::*;
 use crate::nome::shadowvalue::*;
 use crate::nome::shape::*;
 use crate::nome::sizing::*;
+use crate::nome::tabledata::*;
 use crate::nome::textcursor::*;
 use crate::nome::textfaces::*;
 use crate::nome::usedlen::*;
@@ -4416,6 +4417,22 @@ pub(crate) fn tc_rows_differ(a: &mut crate::port::Cells, snap: &mut crate::port:
     }
     return 0;
 }
+pub(crate) fn tc_tail_differs(model: &mut crate::port::Cells, snap: &mut crate::port::Cells, base: i32, from: i32, to: i32) -> i32 {
+    // `tc-rows-differ` over the cells past the rows, the cold records
+    // (`td-cold-owned`) passed by: each is its box's (D1774).
+    let mut i: i32 = from;
+    while i < to {
+        if td_cold_owned(model, i, from) == 1 {
+            i += td_cold_width();
+        } else {
+            if crate::port::cells_at(model, i) != crate::port::cells_at(snap, base + i) {
+                return 1;
+            }
+            i += 1;
+        }
+    }
+    return 0;
+}
 pub(crate) fn tc_only_block_pending(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, snap: &mut crate::port::Cells, mbase: i32, mat: i32, fbase: i32, fat: i32) -> i32 {
     // 1 when box rows that differ from the snapshot's differ only in
     // the block-axis `box-sizing: border-box` bit (2) of `bm-border-box`,
@@ -4487,7 +4504,7 @@ pub fn tc_snap_taint_exact(tsnap: &mut crate::port::Cells, model: &mut crate::po
     if nf < (n * fs) {
         return -1;
     }
-    if tc_rows_differ(model, tsnap, 3, n * ms, nm) == 1 {
+    if tc_tail_differs(model, tsnap, 3, n * ms, nm) == 1 {
         return -1;
     }
     if tc_rows_differ(facts, tsnap, fbase, n * fs, nf) == 1 {
@@ -4498,6 +4515,14 @@ pub fn tc_snap_taint_exact(tsnap: &mut crate::port::Cells, model: &mut crate::po
     }
     while x < n {
         let mut differ: i32 = tc_rows_differ(model, tsnap, 3, x * ms, (x + 1) * ms);
+        let xcp: i32 = td_cold_at(model, x * ms);
+        let mut rdiff: i32 = 0;
+        if xcp >= 0 {
+            rdiff = tc_rows_differ(model, tsnap, 3, xcp, xcp + td_cold_count());
+        }
+        if rdiff == 1 {
+            differ = 1;
+        }
         if differ == 0 {
             differ = tc_rows_differ(facts, tsnap, fbase, x * fs, (x + 1) * fs);
         }
@@ -4509,7 +4534,7 @@ pub fn tc_snap_taint_exact(tsnap: &mut crate::port::Cells, model: &mut crate::po
         if differ == 1 {
             changed += 1;
             tc_taint(up, tdirty, x);
-            if (tc_only_block_pending(model, facts, tsnap, 3, x * ms, fbase, x * fs) == 1) && ((x >= na) || (tc_rows_differ(auto, tsnap, abase, x, x + 1) == 0)) {
+            if ((rdiff == 0) && (tc_only_block_pending(model, facts, tsnap, 3, x * ms, fbase, x * fs) == 1)) && ((x >= na) || (tc_rows_differ(auto, tsnap, abase, x, x + 1) == 0)) {
                 crate::port::cells_set(tdirty, x, 1);
             } else if crate::port::cells_at(down, x) == 0 {
                 tc_taint_down(boxes, kids, tdirty, down, x);
@@ -4636,6 +4661,18 @@ pub(crate) fn tc_hash_box(model: &mut crate::port::Cells, facts: &mut crate::por
         a = tc_lane(a, w3, ka, 29);
         b = tc_lane(b, w3, kb, 31);
     }
+    // D1774: AND ITS COLD RECORD'S FIELDS, which are its row's: the
+    // record is in the tail, which `tc-hash-tail` passes by.
+    let cp: i32 = td_cold_at(model, m0);
+    let mut j: i32 = 0;
+    if cp >= 0 {
+        while j < td_cold_count() {
+            let w4: i64 = tc_word(crate::port::cells_at(model, cp + j), crate::port::cells_at(model, (cp + j) + 1));
+            a = tc_lane(a, w4, ka, 29);
+            b = tc_lane(b, w4, kb, 31);
+            j += 2;
+        }
+    }
     return tc_put_lanes(out, at, a, b);
 }
 pub(crate) fn tc_hash_tail(model: &mut crate::port::Cells, m0: i32, facts: &mut crate::port::Cells, f0: i32, mut out: &mut crate::port::Cells, at: i32) -> i32 {
@@ -4648,10 +4685,14 @@ pub(crate) fn tc_hash_tail(model: &mut crate::port::Cells, m0: i32, facts: &mut 
     let mut b: i64 = tc_k64(1359893119, -1521486534);
     let mut i: i32 = m0;
     while i < nm {
-        let w: i64 = tc_word(i, crate::port::cells_at(model, i));
-        a = tc_lane(a, w, ka, 29);
-        b = tc_lane(b, w, kb, 31);
-        i += 1;
+        if td_cold_owned(model, i, m0) == 1 {
+            i += td_cold_width();
+        } else {
+            let w: i64 = tc_word(i, crate::port::cells_at(model, i));
+            a = tc_lane(a, w, ka, 29);
+            b = tc_lane(b, w, kb, 31);
+            i += 1;
+        }
     }
     i = f0;
     while i < nf {

@@ -87,7 +87,7 @@ pub(crate) fn tg_object(mut model: &mut crate::port::Cells, b: i32, grid: i32, g
     td_set(model, b, td_group(), group);
     // Remember authored widths before the sizing pass replaces them.
     let w: i32 = td_authored(model, b, 9);
-    let p: i32 = td_authored(model, b, 16);
+    let p: i32 = td_authored(model, b, td_cold_base());
     td_set(model, b, td_want(), w);
     td_set(model, b, td_pct(), p);
     return b;

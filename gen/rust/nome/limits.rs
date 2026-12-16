@@ -128,7 +128,7 @@ pub fn lk_arena_room(cells: i64) -> i32 {
     return cells as i32;
 }
 pub fn lk_node_ceiling() -> i32 {
-    return 31122950;
+    return 29826160;
 }
 pub fn lk_effective(kind: i32, value: i32) -> i32 {
     if (kind == lk_tree_depth()) && (value > lk_tree_ceiling()) {

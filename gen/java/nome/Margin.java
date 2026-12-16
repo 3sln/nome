@@ -2341,7 +2341,7 @@ final class Margin {
         return Blocklayout.bmAt(model, b, field);
     }
     public static int mgModelSet(Port.Cells model, int b, int field, int v) {
-        Port.cellsSet(model, (b * Blocklayout.bmStride()) + field, v);
+        Blocklayout.bmPut(model, b, field, v);
         return 0;
     }
     public static int mgZeroAuto(int v) {

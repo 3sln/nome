@@ -4,9 +4,173 @@
   (:require [nome.modelmeta :refer [mm-base-at mm-set-base-at]]
             [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill]]
-            [kin.lang :refer [defn return let while set if do comment + - * < >= == and]]))
-(defn ^:pub ^I32 td-model-stride [] (return 69))
-(defn ^:pub ^I32 td-slot [] (return 57))
+            [nome.sizing :refer [sz-auto]]
+            [kin.lang :refer [defn return let while set if do comment + - * < > >= == != and or rem]]))
+;; D1774 (ST42): THE LAYOUT MODEL'S COLD FIELDS PACKED. A box's row was 69
+;; cells; a census of every field over the financial tables, the books and the
+;; 1,527 tracked inputs (docs/research/data/d1774) found 42 of them non-default
+;; on at most 0.14% of boxes (the percentages, the flex, multicol, anchor and
+;; ratio cells, `float`, `shrunk`, `grid-auto-flow`) and none on the
+;; financial table. The row keeps the 27 hot fields as direct cells, plus one
+;; cell, `td-cold`, naming where the box's COLD RECORD is in the model's tail
+;; (-1: none, every cold field its default; a record is a tag cell,
+;; `td-cold-tag`, its row's address, then its fields). A cold field's id is
+;; `td-cold-base` plus its place in the record, far past any row address, so a
+;; direct `(+ row id)` read of one is out of bounds, not a wrong cell; every
+;; reader goes through `td-cold-get`/`td-cold-put` (or `bm-at`/`bm-cold-at`,
+;; which dispatch on the id). A read of a box with no record is one load of
+;; its own row and a compare -- not D1644's dependent load, which only a box
+;; that has a record pays. A record is appended the first time a field is
+;; written something other than its default, and never moved: the model is
+;; filled a box at a time into a one-row scratch, so no record is made between
+;; two rows (`lo-facts-box`), and every later writer appends past the rows,
+;; as the table, replaced and plan records already did.
+(defn ^:pub ^I32 td-model-stride [] (return 28))
+(defn ^:pub ^I32 td-slot [] (return 26))
+(defn ^:pub ^I32 td-cold [] (return 27))
+(defn ^:pub ^I32 td-cold-base [] (return 1048576))
+(defn ^:pub ^I32 td-cold-count [] (return 42))
+;; THE RECORD'S TAG, which is what makes a record one: `bm-count` without a
+;; plan head counts the tail's cells as rows (`bm-count`), so a walk over
+;; every box also reads cells past the last row as rows, and their "pointer"
+;; cell is whatever the tail holds there. A pointer is a record only when it
+;; names a tag with a whole record after it; anything else reads as no
+;; record, never as an address -- the same test `td-base` makes of a table
+;; record's -17021.
+(defn ^:pub ^I32 td-cold-tag [] (return -1774001))
+;; AND THE ROW IT IS THE RECORD OF, after the tag: what lets a walk over the
+;; tail (the text cache's snapshot, D1774) tell a record from a table
+;; record's cells that happen to hold the tag's value (`td-cold-owned`).
+(defn ^:pub ^I32 td-cold-width [] (return 44))
+;; The record's fields by default: 0-15 `sz-auto` (`auto`, the percentages'
+;; none), 16-34 nought, 35-37 -1 (`mu-auto`, no anchor line), 38 1000 (a
+;; `flex-shrink` of 1), 39-41 4 (`ca-stretch`) -- what `bm-push-bounded`
+;; always wrote.
+(defn ^:pub ^I32 td-cold-default [^I32 field]
+  (let [^I32 k (- field (td-cold-base))]
+    (if (< k 16) (return (sz-auto)))
+    (if (< k 35) (return 0))
+    (if (< k 38) (return -1))
+    (if (< k 39) (return 1000))
+    (return 4)))
+(defn ^:pub ^I32 td-cold-is [^I32 field]
+  (if (>= field (td-cold-base)) (return 1))
+  (return 0))
+(defn ^:pub ^I32 td-cold-at [^Cells model ^I32 row]
+  (comment "Where the row at `row`'s cold fields start, or -1 for none.")
+  (let [^I32 p (cells-at model (+ row (td-cold)))]
+    (if (< p 0) (return -1))
+    (if (> p (- (cells-len model) (td-cold-width))) (return -1))
+    (if (!= (cells-at model p) (td-cold-tag)) (return -1))
+    (return (+ p 2))))
+(defn ^:pub ^I32 td-cold-owned [^Cells model ^I32 q ^I32 rows]
+  (comment "1 when the tail cell `q` starts a cold record: the tag, then the")
+  (comment "address of one of the first `rows` cells' rows, whose pointer is `q`.")
+  (if (> q (- (cells-len model) (td-cold-width))) (return 0))
+  (if (!= (cells-at model q) (td-cold-tag)) (return 0))
+  (let [^I32 owner (cells-at model (+ q 1))]
+    (if (or (< owner 0) (>= owner rows)) (return 0))
+    (if (!= (rem owner (td-model-stride)) 0) (return 0))
+    (if (!= (cells-at model (+ owner (td-cold))) q) (return 0)))
+  (return 1))
+(defn ^:pub ^I32 td-cold-get [^Cells model ^I32 row ^I32 field]
+  (comment "Cold field `field` of the row at `row` (a row address, box times")
+  (comment "the stride).")
+  (if (< (cells-at model (+ row (td-cold))) 0) (return (td-cold-default field)))
+  (let [^I32 p (td-cold-at model row)]
+    (if (< p 0) (return (td-cold-default field)))
+    (return (cells-at model (+ p (- field (td-cold-base)))))))
+(defn ^:pub ^I32 td-cold-record [^:mut ^Cells model ^I32 row]
+  (comment "Where the row's cold fields start, its record appended with every")
+  (comment "default if it has none.")
+  (let [^I32 p (td-cold-at model row)]
+    (if (>= p 0) (return p))
+    (let [^I32 at (cells-len model) ^:mut ^I32 k 0]
+      (cells-push model (td-cold-tag))
+      (cells-push model row)
+      (while (< k (td-cold-count))
+        (do (cells-push model (td-cold-default (+ (td-cold-base) k)))
+            (set k (+ k 1))))
+      (cells-set model (+ row (td-cold)) at)
+      (return (+ at 2)))))
+(defn ^:pub ^I32 td-cold-put [^:mut ^Cells model ^I32 row ^I32 field ^I32 v]
+  (comment "Set cold field `field` of the row at `row` to `v`; a default")
+  (comment "written where there is no record makes none.")
+  (let [^I32 p (td-cold-at model row)]
+    (if (< p 0)
+      (do (if (== v (td-cold-default field)) (return v))
+          (let [^I32 q (td-cold-record model row)]
+            (cells-set model (+ q (- field (td-cold-base))) v)
+            (return v))))
+    (cells-set model (+ p (- field (td-cold-base))) v)
+    (return v)))
+(defn ^:pub ^I32 td-old-field [^I32 old]
+  (comment "Where field `old` of the 69-cell row before D1774 is now: a row")
+  (comment "cell, or a cold id. The plan records (`nome.layoutplans`) still")
+  (comment "name the old fields as their keys, which no byte depends on.")
+  (if (< old 16) (return old))
+  (if (== old 16) (return (+ (td-cold-base) 0)))
+  (if (== old 17) (return (+ (td-cold-base) 1)))
+  (if (== old 18) (return (+ (td-cold-base) 2)))
+  (if (== old 19) (return (+ (td-cold-base) 3)))
+  (if (== old 20) (return (+ (td-cold-base) 4)))
+  (if (== old 21) (return (+ (td-cold-base) 5)))
+  (if (== old 22) (return (+ (td-cold-base) 6)))
+  (if (== old 23) (return (+ (td-cold-base) 7)))
+  (if (== old 24) (return (+ (td-cold-base) 8)))
+  (if (== old 25) (return (+ (td-cold-base) 9)))
+  (if (== old 26) (return (+ (td-cold-base) 10)))
+  (if (== old 27) (return (+ (td-cold-base) 11)))
+  (if (== old 28) (return 16))
+  (if (== old 29) (return 17))
+  (if (== old 30) (return (+ (td-cold-base) 12)))
+  (if (== old 31) (return (+ (td-cold-base) 13)))
+  (if (== old 32) (return 18))
+  (if (== old 33) (return (+ (td-cold-base) 16)))
+  (if (== old 34) (return (+ (td-cold-base) 17)))
+  (if (== old 35) (return (+ (td-cold-base) 18)))
+  (if (== old 36) (return (+ (td-cold-base) 38)))
+  (if (== old 37) (return (+ (td-cold-base) 14)))
+  (if (== old 38) (return (+ (td-cold-base) 39)))
+  (if (== old 39) (return (+ (td-cold-base) 19)))
+  (if (== old 40) (return 19))
+  (if (== old 41) (return (+ (td-cold-base) 20)))
+  (if (== old 42) (return (+ (td-cold-base) 21)))
+  (if (== old 43) (return (+ (td-cold-base) 22)))
+  (if (== old 44) (return (+ (td-cold-base) 23)))
+  (if (== old 45) (return 20))
+  (if (== old 46) (return 21))
+  (if (== old 47) (return 22))
+  (if (== old 48) (return 23))
+  (if (== old 49) (return (+ (td-cold-base) 40)))
+  (if (== old 50) (return (+ (td-cold-base) 15)))
+  (if (== old 51) (return (+ (td-cold-base) 41)))
+  (if (== old 52) (return (+ (td-cold-base) 24)))
+  (if (== old 53) (return 24))
+  (if (== old 54) (return 25))
+  (if (== old 55) (return (+ (td-cold-base) 25)))
+  (if (== old 56) (return (+ (td-cold-base) 26)))
+  (if (== old 57) (return 26))
+  (if (== old 58) (return (+ (td-cold-base) 35)))
+  (if (== old 59) (return (+ (td-cold-base) 27)))
+  (if (== old 60) (return (+ (td-cold-base) 36)))
+  (if (== old 61) (return (+ (td-cold-base) 37)))
+  (if (== old 62) (return (+ (td-cold-base) 28)))
+  (if (== old 63) (return (+ (td-cold-base) 29)))
+  (if (== old 64) (return (+ (td-cold-base) 30)))
+  (if (== old 65) (return (+ (td-cold-base) 31)))
+  (if (== old 66) (return (+ (td-cold-base) 32)))
+  (if (== old 67) (return (+ (td-cold-base) 33)))
+  (if (== old 68) (return (+ (td-cold-base) 34)))
+  (return old))
+(defn ^:pub ^I32 td-field-get [^Cells model ^I32 row ^I32 field]
+  (comment "Field `field` of the row at `row`, hot or cold.")
+  (if (>= field (td-cold-base)) (return (td-cold-get model row field)))
+  (return (cells-at model (+ row field))))
+(defn ^:pub ^I32 td-field-put [^:mut ^Cells model ^I32 row ^I32 field ^I32 v]
+  (if (>= field (td-cold-base)) (return (td-cold-put model row field v)))
+  (cells-set model (+ row field) v)
+  (return v))
 (defn ^:pub ^I32 td-stride [] (return 26))
 (defn ^:pub ^I32 td-grid [] (return 0))
 (defn ^:pub ^I32 td-row [] (return 1))
@@ -76,15 +240,16 @@
   (cells-push model (td-sl-magic))
   (cells-push model n)
   (cells-push model (cells-at zero 9))
-  (cells-push model (cells-at zero 16))
+  (cells-push model (td-field-get zero 0 (td-cold-base)))
   (cells-fill model n -1)
   (return n))
 (defn ^:pub ^I32 td-authored [^Cells model ^I32 box ^I32 field]
-  (comment "Cell `field` (9 or 16) of box `box`'s row as the style left it.")
+  (comment "Field `field` (9, or the inline percentage, `td-cold-base`) of")
+  (comment "box `box`'s row as the style left it.")
   (if (== (td-slotted model) 1)
     (do (if (== field 9) (return (cells-at model 2)))
         (return (cells-at model 3))))
-  (return (cells-at model (+ (* box (td-model-stride)) field))))
+  (return (td-field-get model (* box (td-model-stride)) field)))
 (defn ^:pub ^I32 td-base [^Cells model ^I32 box]
   (if (< box 0) (return -1))
   (if (== (td-slotted model) 1)

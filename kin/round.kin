@@ -57,7 +57,7 @@
                                  af-dir]]
             [nome.flexline :refer [fx-resolve fx-collect fx-count fx-hypothetical
                                    fx-extra fx-single-line fx-multi-line]]
-            [nome.tabledata :refer [td-base td-at td-rows td-head td-foot td-grid td-row td-nrows]]
+            [nome.tabledata :refer [td-base td-at td-rows td-head td-foot td-grid td-row td-nrows td-cold-get td-cold-put]]
             [nome.tablepage :refer [tp-repeated]]
             [nome.ortho :refer [or-fit or-fallback or-column-width or-used-inline]]
             [nome.intrinsic :refer [in-turn]]
@@ -1525,9 +1525,7 @@
             (while (< e 4)
               (do (if (< (bl-margin (bm-at model b e)) 0)
                     (return 0))
-                  (if (== (sz-is-auto (cells-at model
-                                                (+ (* b (bm-stride))
-                                                   (+ (bm-edge-pct) e))))
+                  (if (== (sz-is-auto (td-cold-get model (* b (bm-stride)) (+ (bm-edge-pct) e)))
                           0)
                     (return 0))
                   (set e (+ e 1)))))
@@ -3563,7 +3561,7 @@
                     (if (!= was used)
                       (set wrote (+ wrote 1)))
                     (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) used)
-                    (cells-set model (+ (* b (bm-stride)) (bm-shrunk)) 1))))))
+                    (td-cold-put model (* b (bm-stride)) (bm-shrunk) 1))))))
           (set b (+ b 1))))
     (return wrote)))
 
@@ -3587,9 +3585,9 @@
         ^I32 cw (or-column-width count (bm-at model b (bm-mc-width)) gap lo hi constraint)
         ^I32 one (or-fit lo hi constraint)]
     (if (<= hi cw)
-      (do (cells-set model (+ (* b (bm-stride)) (bm-mc-width)) cw)
+      (do (td-cold-put model (* b (bm-stride)) (bm-mc-width) cw)
           (return (or-used-inline 0 hi 0))))
-    (cells-set model (+ (* b (bm-stride)) (bm-mc-width)) one)
+    (td-cold-put model (* b (bm-stride)) (bm-mc-width) one)
     (return one)))
 
 ;; B9 (D1357): AN ORTHOGONAL FLOW ROOT'S `auto` INLINE SIZE, css-writing-modes-4
@@ -4054,7 +4052,7 @@
                         (if (!= used (bm-at model box (bm-inline-size)))
                           (set moved (+ moved 1)))
                         (cells-set model (+ (* box (bm-stride)) (bm-inline-size)) used)
-                        (cells-set model (+ (* box (bm-stride)) (bm-shrunk)) 1)))))))
+                        (td-cold-put model (* box (bm-stride)) (bm-shrunk) 1)))))))
           (set i (+ i 1))))
     (return moved)))
 
@@ -4131,9 +4129,9 @@
                       (comment "now, so a second resolve answers the same. Its own")
                       (comment "inline size stays 7.3.2's.")
                       (if (and (>= kid 0) (>= (bm-ortho-mode model kid) 0))
-                        (do (cells-set model (+ (* kid (bm-stride)) (bm-flex-basis)) (cells-at target m))
-                            (cells-set model (+ (* kid (bm-stride)) (bm-basis-pct)) (sz-auto))
-                            (cells-set model (+ (* kid (bm-stride)) (bm-flex-line)) ln)))
+                        (do (td-cold-put model (* kid (bm-stride)) (bm-flex-basis) (cells-at target m))
+                            (td-cold-put model (* kid (bm-stride)) (bm-basis-pct) (sz-auto))
+                            (td-cold-put model (* kid (bm-stride)) (bm-flex-line) ln)))
                       (if (and (>= kid 0) (< (bm-ortho-mode model kid) 0))
                         (do (cells-set model (+ (* kid (bm-stride)) (bm-inline-size))
                                        (cells-at target m))
@@ -4145,9 +4143,8 @@
                             (comment "laid each column out the row's whole width")
                             (comment "(chromediff invoice-bootstrap). As the grid and")
                             (comment "positioned paths do (D1234, D1236).")
-                            (cells-set model (+ (* kid (bm-stride)) (bm-inline-pct)) (sz-auto))
-                            (cells-set model (+ (* kid (bm-stride)) (bm-flex-line))
-                                       ln))))
+                            (td-cold-put model (* kid (bm-stride)) (bm-inline-pct) (sz-auto))
+                            (td-cold-put model (* kid (bm-stride)) (bm-flex-line) ln))))
                     (set m (+ m 1)))))
             (set ln (+ ln 1))))
       (return lines))))
@@ -4852,7 +4849,7 @@
             (cells-push subcols 0)
             (cells-push subcols 0))
           (set j (+ j 1))))
-    (cells-set model (+ (* kid (bm-stride)) (bm-col-gap)) sgap)
+    (td-cold-put model (* kid (bm-stride)) (bm-col-gap) sgap)
     (return span)))
 
 (defn ^I32 rd-subgrid-tracks [^Cells subcols ^I32 b ^:mut ^Cells tracks
@@ -5243,7 +5240,7 @@
                             (if (== (sz-is-auto (bm-pct-of model kid)) 0)
                               (do (set used (bm-used-inline model kid w))
                                   (cells-set model (+ at (bm-inline-size)) used)
-                                  (cells-set model (+ at (bm-inline-pct)) (sz-auto))))
+                                  (td-cold-put model at (bm-inline-pct) (sz-auto))))
                             (comment "A PICTURE WHOSE `max-width` IS THE PERCENTAGE")
                             (comment "(`img{max-width:100%}`): the walk resolved the")
                             (comment "clamp against the container's content width,")
@@ -8399,7 +8396,7 @@
     (comment "given, does not take the percentage of its own width again.")
     (if (== (sz-is-auto (bm-pct-of model box)) 0)
       (do (cells-set model (+ (* box (bm-stride)) (bm-inline-size)) (po-size poi))
-          (cells-set model (+ (* box (bm-stride)) (bm-inline-pct)) (sz-auto))))
+          (td-cold-put model (* box (bm-stride)) (bm-inline-pct) (sz-auto))))
     (if (== (bm-at model box (bm-shrunk)) 1)
       (cells-set model (+ (* box (bm-stride)) (bm-inline-size)) (po-size poi)))
     (comment "AND AN `auto` HEIGHT BETWEEN `top` AND `bottom` IS THE REST OF THE")

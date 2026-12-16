@@ -918,7 +918,19 @@ pub fn fg_raw_cell(raw: &mut crate::port::Cells, i: i32) -> i32 {
 }
 pub(crate) fn fg_raw_field(raw: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
     // Field `field` of box `box`'s row: `fg-raw-cell` without the
-    // division for a box the packing holds a row of.
+    // division for a box the packing holds a row of. A cold field
+    // (D1774) through the row's record pointer, the record read from
+    // the tail, whose addresses the packing keeps.
+    if field >= td_cold_base() {
+        let p: i32 = fg_raw_field(raw, r#box, td_cold());
+        if (p < 0) || (p > (fg_raw_len(raw) - td_cold_width())) {
+            return td_cold_default(field);
+        }
+        if fg_raw_cell(raw, p) != td_cold_tag() {
+            return td_cold_default(field);
+        }
+        return fg_raw_cell(raw, (p + 2) + (field - td_cold_base()));
+    }
     if fg_packed(raw) == 1 {
         if (r#box >= 0) && (r#box < crate::port::cells_at(raw, 1)) {
             return crate::port::cells_at(raw, crate::port::cells_at(raw, fg_pk_head() + r#box) + field);
@@ -1074,7 +1086,7 @@ pub(crate) fn fg_at(model: &mut crate::port::Cells, n: i32, r#box: i32, field: i
     if field == bm_grid_rowtab() {
         return bm_at(model, r#box, field);
     }
-    return crate::port::cells_at(model, (r#box * bm_stride()) + field);
+    return td_field_get(model, r#box * bm_stride(), field);
 }
 pub(crate) fn fg_raw_base(raw: &mut crate::port::Cells, b: i32) -> i32 {
     // Where box b's row starts in `raw` -- its own cells, dense, or the
@@ -1151,6 +1163,21 @@ pub fn fg_raw_swap_out(mut model: &mut crate::port::Cells, log: &mut crate::port
     }
     return crate::port::cells_len(model);
 }
+pub(crate) fn fg_row_field(raw: &mut crate::port::Cells, rb: i32, field: i32) -> i32 {
+    // Field `field` of the row at `rb` in `raw`, packed or not: a cold
+    // one (D1774) through the row's record pointer into the tail.
+    if field >= td_cold_base() {
+        let p: i32 = crate::port::cells_at(raw, rb + td_cold());
+        if (p < 0) || (p > (fg_raw_len(raw) - td_cold_width())) {
+            return td_cold_default(field);
+        }
+        if fg_raw_cell(raw, p) != td_cold_tag() {
+            return td_cold_default(field);
+        }
+        return fg_raw_cell(raw, (p + 2) + (field - td_cold_base()));
+    }
+    return crate::port::cells_at(raw, rb + field);
+}
 pub(crate) fn fg_at_row(raw: &mut crate::port::Cells, rb: i32, rn: i32, b: i32, field: i32) -> i32 {
     // `fg-at raw rn b field` with box b's row at `rb` (`fg-raw-base`).
     if (b < 0) || (b >= rn) {
@@ -1159,18 +1186,18 @@ pub(crate) fn fg_at_row(raw: &mut crate::port::Cells, rb: i32, rn: i32, b: i32, 
     if (rb < 0) || (field == bm_grid_rowtab()) {
         return fg_at(raw, rn, b, field);
     }
-    return crate::port::cells_at(raw, rb + field);
+    return fg_row_field(raw, rb, field);
 }
 pub(crate) fn fg_rcell(raw: &mut crate::port::Cells, rb: i32, b: i32, field: i32) -> i32 {
     // Cell `field` of box b's row, unbounded as the dense read was.
     if rb < 0 {
         return fg_raw_field(raw, b, field);
     }
-    return crate::port::cells_at(raw, rb + field);
+    return fg_row_field(raw, rb, field);
 }
 pub(crate) fn fg_style_cell(raw: &mut crate::port::Cells, rb: i32, rn: i32, b: i32, field: i32, mut out: &mut crate::port::Cells) -> i32 {
     let v: i32 = fg_at_row(raw, rb, rn, b, field);
-    crate::port::cells_set(out, (b * bm_stride()) + field, v);
+    td_field_put(out, b * bm_stride(), field, v);
     return 0;
 }
 pub(crate) fn fg_style_size(raw: &mut crate::port::Cells, rb: i32, rn: i32, source: &mut crate::port::Cells, sn: i32, b: i32, field: i32, pct: i32, before: i32, after: i32, mut out: &mut crate::port::Cells) -> i32 {
@@ -1180,7 +1207,7 @@ pub(crate) fn fg_style_size(raw: &mut crate::port::Cells, rb: i32, rn: i32, sour
             v = (fg_at(source, sn, b, field) + fg_at(source, sn, b, before)) + fg_at(source, sn, b, after);
         }
     }
-    crate::port::cells_set(out, (b * bm_stride()) + field, v);
+    td_field_put(out, b * bm_stride(), field, v);
     return 0;
 }
 pub fn fg_inset_stride() -> i32 {
@@ -1265,7 +1292,7 @@ pub(crate) fn fg_inset_margin(mut out: &mut crate::port::Cells, b: i32, k: i32, 
         return 0;
     }
     crate::port::cells_set(out, (b * bm_stride()) + k, crate::port::cells_at(insets, at + 1));
-    crate::port::cells_set(out, (b * bm_stride()) + (bm_edge_pct() + k), crate::port::cells_at(insets, at + 2));
+    td_cold_put(out, b * bm_stride(), bm_edge_pct() + k, crate::port::cells_at(insets, at + 2));
     return 1;
 }
 pub fn fg_apply_insets(insets: &mut crate::port::Cells, side: i32, facts: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
@@ -1317,7 +1344,7 @@ pub(crate) fn fg_style_size_of(raw: &mut crate::port::Cells, rb: i32, rn: i32, s
             v = (size + before) + after;
         }
     }
-    crate::port::cells_set(out, (b * bm_stride()) + field, v);
+    td_field_put(out, b * bm_stride(), field, v);
     return 0;
 }
 pub(crate) fn fg_restore(raw: &mut crate::port::Cells, source: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
@@ -1332,7 +1359,7 @@ pub(crate) fn fg_restore(raw: &mut crate::port::Cells, source: &mut crate::port:
         let flags: i32 = fg_at_row(raw, rb, rn, b, bm_border_box());
         while k < 8 {
             crate::port::cells_set(out, row + k, fg_rcell(raw, rb, b, k));
-            crate::port::cells_set(out, (row + bm_edge_pct()) + k, fg_rcell(raw, rb, b, bm_edge_pct() + k));
+            td_cold_put(out, row, bm_edge_pct() + k, fg_rcell(raw, rb, b, bm_edge_pct() + k));
             k += 1;
         }
         if (flags & 1) == 1 {
@@ -1384,7 +1411,7 @@ pub(crate) fn fg_restore_self(raw: &mut crate::port::Cells, boxes: &mut crate::p
         let src_bbox: i32 = fg_self_at(out, own, row, bm_border_box());
         while k < 8 {
             crate::port::cells_set(out, row + k, fg_rcell(raw, rb, b, k));
-            crate::port::cells_set(out, (row + bm_edge_pct()) + k, fg_rcell(raw, rb, b, bm_edge_pct() + k));
+            td_cold_put(out, row, bm_edge_pct() + k, fg_rcell(raw, rb, b, bm_edge_pct() + k));
             k += 1;
         }
         if (flags & 1) == 1 {
@@ -1438,10 +1465,10 @@ pub(crate) fn fg_restore_widths(boxes: &mut crate::port::Cells, raw: &mut crate:
         if bx_at(boxes, b, bf_inner()) == it_table() {
             let wrap: i32 = td_at(model, b, td_wrapper());
             crate::port::cells_set(model, (b * s) + bm_inline_size(), sz_auto());
-            crate::port::cells_set(model, (b * s) + bm_inline_pct(), sz_auto());
+            td_cold_put(model, b * s, bm_inline_pct(), sz_auto());
             if wrap >= 0 {
                 crate::port::cells_set(model, (wrap * s) + bm_inline_size(), fg_at(raw, rn, wrap, bm_inline_size()));
-                crate::port::cells_set(model, (wrap * s) + bm_inline_pct(), fg_at(raw, rn, wrap, bm_inline_pct()));
+                td_cold_put(model, wrap * s, bm_inline_pct(), fg_at(raw, rn, wrap, bm_inline_pct()));
             }
         }
         b += 1;
@@ -1609,6 +1636,42 @@ pub fn fg_frame_keep(raw: &mut crate::port::Cells, source: &mut crate::port::Cel
     }
     return 1;
 }
+pub(crate) fn fg_cold_cell_of(model: &mut crate::port::Cells, at: i32, rows: i32) -> i32 {
+    // D1774: which cold field the tail cell `at` is -- of the record
+    // (`td-cold-owned`) that starts within `td-cold-count` + 1 cells
+    // before it -- or -1 for a tail cell no cold record's fields hold.
+    let mut q: i32 = at - 2;
+    let lo: i32 = at - (td_cold_count() + 1);
+    while (q >= lo) && (q >= rows) {
+        if td_cold_owned(model, q, rows) == 1 {
+            return (at - q) - 2;
+        }
+        q -= 1;
+    }
+    return -1;
+}
+pub(crate) fn fg_lend_cell_ok(frame: &mut crate::port::Cells, at: i32, rows: i32, s: i32) -> i32 {
+    // Whether a cell where frame and source differ may stand lent: a
+    // row's cell but its cold record's pointer and its table slot, or
+    // a cold record's cell but the flex direction (D1774: the cold
+    // fields were row cells, which the lend always let differ, but a
+    // box's flex direction, which the flow reads of the source).
+    if at >= rows {
+        let k: i32 = fg_cold_cell_of(frame, at, rows);
+        if k < 0 {
+            return 0;
+        }
+        if (k + td_cold_base()) == bm_flex_dir() {
+            return 0;
+        }
+        return 1;
+    }
+    let f: i32 = at % s;
+    if (f == td_cold()) || (f == bm_grid_rowtab()) {
+        return 0;
+    }
+    return 1;
+}
 pub fn fg_frame_lend(mut model: &mut crate::port::Cells, frame: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut log: &mut crate::port::Cells) -> i32 {
     // The source `model` given back where `frame` can stand for it:
     // its cells that differ kept in `log` (address, source cell), and
@@ -1624,8 +1687,7 @@ pub fn fg_frame_lend(mut model: &mut crate::port::Cells, frame: &mut crate::port
     }
     while i < crate::port::cells_len(log) {
         let at: i32 = crate::port::cells_at(log, i);
-        let f: i32 = crate::port::cells_at(log, i) % s;
-        if (at >= rows) || ((f == bm_flex_dir()) || (f == bm_grid_rowtab())) {
+        if fg_lend_cell_ok(frame, at, rows, s) == 0 {
             crate::port::cells_drop(log, 0);
             return 0;
         }
@@ -2002,8 +2064,7 @@ pub fn fg_frame_lend_snap(mut model: &mut crate::port::Cells, snap: &mut crate::
     }
     while (ok == 1) && (i < crate::port::cells_len(log)) {
         let at: i32 = crate::port::cells_at(log, i);
-        let f: i32 = crate::port::cells_at(log, i) % s;
-        if (at >= rows) || ((f == bm_flex_dir()) || (f == bm_grid_rowtab())) {
+        if fg_lend_cell_ok(frame, at, rows, s) == 0 {
             ok = 0;
         }
         i += 2;

@@ -60,13 +60,13 @@ final class Layoutplans {
                     if (value < 0) {
                         value = 0;
                     }
-                    value += Port.cellsAt(model, row + (k + 6));
+                    value += Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(k + 6));
                 }
-                Port.cellsSet(model, row + k, value);
+                Tabledata.tdFieldPut(model, row, Tabledata.tdOldField(k), value);
             }
             k += 1;
         }
-        int edges = Port.cellsAt(model, row + 6) + Port.cellsAt(model, row + 7);
+        int edges = Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(6)) + Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(7));
         int j = 0;
         while (j < 3) {
             int field = 9;
@@ -77,15 +77,16 @@ final class Layoutplans {
                 field = 15;
             }
             if ((field != 9) || ((flags & 32) == 0)) {
-                int original = Modelmeta.mmStyleAt(model, address, field, Port.cellsAt(model, row + field));
+                int cur = Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(field));
+                int original = Modelmeta.mmStyleAt(model, address, field, cur);
                 int value = mpEval(model, box, field, basis, original);
                 if ((field != 9) || ((original != Sizing.szAuto()) || (mpHas(model, box, 9) == 1))) {
-                    Port.cellsSet(model, row + field, mpContent(value, edges, flags));
+                    Tabledata.tdFieldPut(model, row, Tabledata.tdOldField(field), mpContent(value, edges, flags));
                 }
                 if ((field == 9) && ((mpHas(model, box, 9) == 1) && (value != Sizing.szAuto()))) {
-                    int widthRatioFlags = Port.cellsAt(model, row + 66);
+                    int widthRatioFlags = Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(66));
                     if ((widthRatioFlags & 16) == 16) {
-                        Port.cellsSet(model, row + 66, widthRatioFlags - 16);
+                        Tabledata.tdFieldPut(model, row, Tabledata.tdOldField(66), widthRatioFlags - 16);
                     }
                 }
             }
@@ -100,7 +101,7 @@ final class Layoutplans {
         }
         int row = box * Tabledata.tdModelStride();
         int flags = mpFlags(model, box);
-        int edges = Port.cellsAt(model, row + 4) + Port.cellsAt(model, row + 5);
+        int edges = Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(4)) + Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(5));
         int j = 0;
         while (j < 3) {
             int field = 8;
@@ -111,7 +112,8 @@ final class Layoutplans {
                 field = 29;
             }
             if ((field != 8) || ((flags & 64) == 0)) {
-                int original = Modelmeta.mmStyleAt(model, address, field, Port.cellsAt(model, row + field));
+                int cur = Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(field));
+                int original = Modelmeta.mmStyleAt(model, address, field, cur);
                 int value = original;
                 if (mpHas(model, box, field) == 1) {
                     if (basis == Sizing.szAuto()) {
@@ -127,7 +129,7 @@ final class Layoutplans {
                     }
                 }
                 if ((field != 8) || ((original != Sizing.szAuto()) || (mpHas(model, box, 8) == 1))) {
-                    Port.cellsSet(model, row + field, mpContent(value, edges, flags));
+                    Tabledata.tdFieldPut(model, row, Tabledata.tdOldField(field), mpContent(value, edges, flags));
                 }
                 if ((field == 8) && (mpHas(model, box, 8) == 1)) {
                     int definite = 1;
@@ -135,7 +137,7 @@ final class Layoutplans {
                         definite = 0;
                     }
                     Modelmeta.mmSetFlagAt(model, address, 256, definite);
-                    int ratioFlags = Port.cellsAt(model, row + 66);
+                    int ratioFlags = Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(66));
                     int authoredFlags = Modelmeta.mmStyleAt(model, address, 66, ratioFlags);
                     if ((definite == 1) && ((ratioFlags & 1) == 1)) {
                         ratioFlags -= 1;
@@ -143,7 +145,7 @@ final class Layoutplans {
                     if ((definite == 0) && (((authoredFlags & 1) == 1) && ((ratioFlags & 1) == 0))) {
                         ratioFlags += 1;
                     }
-                    Port.cellsSet(model, row + 66, ratioFlags);
+                    Tabledata.tdFieldPut(model, row, Tabledata.tdOldField(66), ratioFlags);
                     Adjoin.afSet(facts, box, Adjoin.afHeightAuto(), 1 - definite);
                     Adjoin.afSet(facts, box, Adjoin.afHeightZero(), 0);
                     if (value == 0) {
@@ -154,7 +156,7 @@ final class Layoutplans {
             j += 1;
         }
         Adjoin.afSet(facts, box, Adjoin.afMinHeightZero(), 1);
-        if (Port.cellsAt(model, row + 28) > 0) {
+        if (Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(28)) > 0) {
             Adjoin.afSet(facts, box, Adjoin.afMinHeightZero(), 0);
         }
         return 0;
@@ -174,7 +176,7 @@ final class Layoutplans {
                 field = 44;
             }
             if (Modelmeta.mmKindAt(model, address, field) == 3) {
-                basis = Port.cellsAt(model, row + 8);
+                basis = Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(8));
                 if (((flags & 256) == 0) || (basis == Sizing.szAuto())) {
                     basis = 0;
                 }
@@ -187,7 +189,7 @@ final class Layoutplans {
                 if (value < 0) {
                     value = 0;
                 }
-                Port.cellsSet(model, row + field, value);
+                Tabledata.tdFieldPut(model, row, Tabledata.tdOldField(field), value);
             }
             k += 1;
         }
@@ -209,7 +211,7 @@ final class Layoutplans {
         if (axis == 1) {
             edge = 4;
         }
-        int edges = Port.cellsAt(model, row + edge) + Port.cellsAt(model, row + (edge + 1));
+        int edges = Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(edge)) + Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(edge + 1));
         return mpContent(value, edges, mpFlags(model, box));
     }
     public static int mpStretch(Port.Cells model, int box, int cross) {
@@ -220,13 +222,13 @@ final class Layoutplans {
         }
         int row = box * Tabledata.tdModelStride();
         int start = Port.cellsAt(model, row);
-        int end = Port.cellsAt(model, row + 1);
+        int end = Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(1));
         if ((start == Sizing.szAuto()) || (end == Sizing.szAuto())) {
             return 0;
         }
-        int edges = Port.cellsAt(model, row + 4) + Port.cellsAt(model, row + 5);
-        int lo = Port.cellsAt(model, row + 28);
-        int hi = Port.cellsAt(model, row + 29);
+        int edges = Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(4)) + Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(5));
+        int lo = Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(28));
+        int hi = Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(29));
         int value = ((cross - start) - end) - edges;
         if (value < 0) {
             value = 0;
@@ -237,7 +239,7 @@ final class Layoutplans {
         if (value < lo) {
             value = lo;
         }
-        Port.cellsSet(model, row + 8, value);
+        Tabledata.tdFieldPut(model, row, Tabledata.tdOldField(8), value);
         Modelmeta.mmSetFlagAt(model, address, 64, 1);
         Modelmeta.mmSetFlagAt(model, address, 256, 1);
         return 0;

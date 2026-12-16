@@ -5,6 +5,8 @@ use crate::nome::blocklayout::*;
 use crate::nome::flowpage::*;
 use crate::nome::layoutplans::*;
 use crate::nome::modelmeta::*;
+use crate::nome::sizing::*;
+use crate::nome::tabledata::*;
 
 pub(crate) fn ot_head_at(model: &mut crate::port::Cells, address: i32) -> i32 {
     // D1179's `mm-head-at`: the slot holds the head's address itself.
@@ -316,4 +318,93 @@ fn test_an_encoded_head_answers_every_read_as_the_head_pointer_did() {
     crate::port::assert_eq(crate::port::cells_at(tally, 0), 0, "every slot reads as it did with the head's address in it");
     crate::port::assert_that(crate::port::cells_at(tally, 2) > 0, "heads were read");
     crate::port::assert_that(crate::port::cells_at(tally, 3) > 0, "plain values below the bound were read");
+}
+#[test]
+fn test_a_cold_field_reads_what_was_last_written() {
+    let rng: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tally: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut trial: i32 = 0;
+    crate::port::cells_push(rng, 1774);
+    crate::port::cells_fill(tally, 4, 0);
+    bm_push(fresh, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+    while trial < 40 {
+        let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let r#ref: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let owned: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let boxes: i32 = 1 + ot_pick(rng, 9);
+        let c: i32 = td_cold_count();
+        let s: i32 = bm_stride();
+        let mut b: i32 = 0;
+        let mut step: i32 = 0;
+        let mut records: i32 = 0;
+        while b < boxes {
+            bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+            let mut k: i32 = 0;
+            while k < c {
+                crate::port::cells_push(r#ref, td_cold_default(td_cold_base() + k));
+                k += 1;
+            }
+            crate::port::cells_push(owned, 0);
+            b += 1;
+        }
+        while step < 30 {
+            let bx: i32 = ot_pick(rng, boxes);
+            let k2: i32 = ot_pick(rng, c);
+            let f: i32 = td_cold_base() + k2;
+            let mut v: i32 = ot_pick(rng, 7) - 3;
+            if ot_pick(rng, 3) == 0 {
+                v = td_cold_default(f);
+            }
+            if ot_pick(rng, 2) == 0 {
+                td_cold_put(model, bx * s, f, v);
+            } else {
+                bm_put(model, bx, f, v);
+            }
+            crate::port::cells_set(r#ref, (bx * c) + k2, v);
+            if v != td_cold_default(f) {
+                if crate::port::cells_at(owned, bx) == 0 {
+                    crate::port::cells_set(owned, bx, 1);
+                    records += 1;
+                }
+            }
+            step += 1;
+        }
+        b = 0;
+        while b < boxes {
+            let mut k3: i32 = 0;
+            while k3 < c {
+                if bm_at(model, b, td_cold_base() + k3) != crate::port::cells_at(r#ref, (b * c) + k3) {
+                    crate::port::cells_set(tally, 0, crate::port::cells_at(tally, 0) + 1);
+                }
+                k3 += 1;
+            }
+            k3 = 0;
+            while k3 < s {
+                if k3 != td_cold() {
+                    if crate::port::cells_at(model, (b * s) + k3) != crate::port::cells_at(fresh, k3) {
+                        crate::port::cells_set(tally, 2, crate::port::cells_at(tally, 2) + 1);
+                    }
+                }
+                k3 += 1;
+            }
+            let p: i32 = td_cold_at(model, b * s);
+            if crate::port::cells_at(owned, b) == 1 {
+                if p < (boxes * s) {
+                    crate::port::cells_set(tally, 3, crate::port::cells_at(tally, 3) + 1);
+                }
+            } else if p >= 0 {
+                crate::port::cells_set(tally, 3, crate::port::cells_at(tally, 3) + 1);
+            }
+            b += 1;
+        }
+        if crate::port::cells_len(model) != ((boxes * s) + (records * td_cold_width())) {
+            crate::port::cells_set(tally, 1, crate::port::cells_at(tally, 1) + 1);
+        }
+        trial += 1;
+    }
+    crate::port::assert_eq(crate::port::cells_at(tally, 0), 0, "every cold field reads the last value written, or its default");
+    crate::port::assert_eq(crate::port::cells_at(tally, 1), 0, "a record for each box written a value not its default, and no other");
+    crate::port::assert_eq(crate::port::cells_at(tally, 2), 0, "and no hot cell moved");
+    crate::port::assert_eq(crate::port::cells_at(tally, 3), 0, "each record past the last row, named by its box alone");
 }

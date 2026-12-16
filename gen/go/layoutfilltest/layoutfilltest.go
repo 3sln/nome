@@ -486,10 +486,15 @@ func TestFactsByBoxRangeAreTheLoopsRows(t *testing.T) {
 		b += 1
 	}
 	var k int32 = 0
+	var one *port.Cells = port.NewCells()
+	var stash *port.Cells = port.NewCells()
 	for k < 4 {
-		layoutfill.LoFactsBox(boxes, kids, nodes, port.NewCells(), present, txt, rows, sizes, lens, imgs, wmd, parents, names, text, toks, k, 0, 0, 1024, facts, model)
+		port.CellsDrop(one, 0)
+		layoutfill.LoFactsBox(boxes, kids, nodes, port.NewCells(), present, txt, rows, sizes, lens, imgs, wmd, parents, names, text, toks, k, k, 0, 1024, facts, one)
+		layoutfill.LoFactsCommit(one, model, stash, k)
 		k += 1
 	}
+	layoutfill.LoFactsCold(model, stash)
 	port.AssertThat(t, port.CellsLen(names) > 0, "the loop interned the names")
 	port.AssertEq(t, layoutfill.LoFactsUnits(boxes, kids, nodes, port.NewCells(), txt, rows, sizes, lens, imgs, wmd, present, parents, unames, utext, toks, 0, 1024, 1, 1, ufacts, umodel), 0, "asked first, a host with no job runs nothing")
 	port.AssertEq(t, layoutfill.LoFactsUnits(boxes, kids, nodes, port.NewCells(), txt, rows, sizes, lens, imgs, wmd, present, parents, unames, utext, toks, 0, 1024, 1, 0, ufacts, umodel), 1, "not asked, the units run here")

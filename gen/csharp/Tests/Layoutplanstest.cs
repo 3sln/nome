@@ -68,9 +68,9 @@ public static class Layoutplanstest {
         Modelmeta.MmCreateAt(model, Layoutplans.MpAddress(0), 1, 16, styles, plans);
         Port.CellsSet(model, 8, 6400);
         Layoutplans.MpGaps(model, 0, 12800);
-        Port.AssertEq(Blocklayout.BmAt(model, 0, 41), 448, "measuring auto content does not make its cyclic percentage definite");
+        Port.AssertEq(Blocklayout.BmAt(model, 0, Tabledata.TdOldField(41)), 448, "measuring auto content does not make its cyclic percentage definite");
         Layoutplans.MpGaps(model, 0, 25600);
-        Port.AssertEq(Blocklayout.BmAt(model, 0, 41), 448, "an inline-size change does not substitute for a block basis");
+        Port.AssertEq(Blocklayout.BmAt(model, 0, Tabledata.TdOldField(41)), 448, "an inline-size change does not substitute for a block basis");
     }
     [Xunit.Fact]
     public static void TestIndefiniteSizingDistinguishesPreferredMinimumAndMaximum() {
@@ -86,8 +86,8 @@ public static class Layoutplanstest {
         Modelmeta.MmCreateAt(model, Layoutplans.MpAddress(0), 1, 16, styles, plans);
         Layoutplans.MpBlock(model, facts, 0, Sizing.SzAuto());
         Port.AssertEq(Blocklayout.BmAt(model, 0, 8), Sizing.SzAuto(), "cyclic preferred size behaves as auto");
-        Port.AssertEq(Blocklayout.BmAt(model, 0, 28), 1920, "minimum evaluates a zero percentage without erasing its absolute floor");
-        Port.AssertEq(Blocklayout.BmAt(model, 0, 29), Sizing.SzNoMax(), "cyclic maximum behaves as none");
+        Port.AssertEq(Blocklayout.BmAt(model, 0, Tabledata.TdOldField(28)), 1920, "minimum evaluates a zero percentage without erasing its absolute floor");
+        Port.AssertEq(Blocklayout.BmAt(model, 0, Tabledata.TdOldField(29)), Sizing.SzNoMax(), "cyclic maximum behaves as none");
         Layoutplans.MpBlock(model, facts, 0, 12800);
         Port.AssertEq(Blocklayout.BmAt(model, 0, 8), 6400, "definite basis becomes a used preferred size");
         Port.AssertEq(Adjoin.AfAt(facts, 0, Adjoin.AfHeightAuto()), 0, "adjoining facts follow real definiteness");
@@ -98,16 +98,16 @@ public static class Layoutplanstest {
         Port.Cells styles = Port.NewCells();
         Port.Cells plans = Port.NewCells();
         MtBox(model);
-        Port.CellsSet(model, 57, 69);
+        Port.CellsSet(model, Tabledata.TdSlot(), Tabledata.TdModelStride());
         Port.CellsPush(model, -17021);
         Port.CellsPush(model, 42);
         Modelmeta.MmCreateAt(model, Layoutplans.MpAddress(0), 1, 0, styles, plans);
         Port.AssertEq(Blocklayout.BmCount(model), 1, "sparse programs never manufacture boxes");
-        Port.AssertEq(Modelmeta.MmBaseAt(model, 57), 69, "table/grid/replaced payload survives wrapping");
-        Modelmeta.MmSetBaseAt(model, 57, 71);
+        Port.AssertEq(Modelmeta.MmBaseAt(model, Layoutplans.MpAddress(0)), Tabledata.TdModelStride(), "table/grid/replaced payload survives wrapping");
+        Modelmeta.MmSetBaseAt(model, Layoutplans.MpAddress(0), Tabledata.TdModelStride() + 2);
         Port.AssertEq(Blocklayout.BmCount(model), 1, "replacing the tail preserves the exact dense row count");
-        Port.AssertEq(Blocklayout.BmAt(model, 0, 57), 71, "legacy tail consumers see the original vocabulary");
-        Port.AssertEq(Modelmeta.MmPlanAt(model, 57, 9), -1, "an empty root wrapper has no fictitious width program");
+        Port.AssertEq(Blocklayout.BmAt(model, 0, Tabledata.TdSlot()), Tabledata.TdModelStride() + 2, "legacy tail consumers see the original vocabulary");
+        Port.AssertEq(Modelmeta.MmPlanAt(model, Layoutplans.MpAddress(0), 9), -1, "an empty root wrapper has no fictitious width program");
     }
     [Xunit.Fact]
     public static void TestStretchAndRatioHeightsSurviveTheBlockWalk() {
@@ -128,7 +128,7 @@ public static class Layoutplanstest {
         Layoutplans.MpBlock(model, facts, 0, Sizing.SzAuto());
         Layoutplans.MpGaps(model, 0, 12800);
         Port.AssertEq(Blocklayout.BmAt(model, 0, 8), 6400, "a definite stretched size remains owned by flex");
-        Port.AssertEq(Blocklayout.BmAt(model, 0, 41), 640, "a stretched cross size supplies the actual block gap basis");
+        Port.AssertEq(Blocklayout.BmAt(model, 0, Tabledata.TdOldField(41)), 640, "a stretched cross size supplies the actual block gap basis");
     }
     [Xunit.Fact]
     public static void TestDefiniteMathHeightAndIndefiniteRebaseControlRatioTransfer() {
@@ -138,15 +138,15 @@ public static class Layoutplanstest {
         Port.Cells styles = Port.NewCells();
         MtBox(model);
         Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
-        Port.CellsSet(model, 66, 17);
+        Tabledata.TdFieldPut(model, 0, Tabledata.TdOldField(66), 17);
         Port.CellsPush(styles, 66);
         Port.CellsPush(styles, 17);
         MtPlan(model, plans, 8, 1, Port.TextBlob("max(30px,50%)"));
         Modelmeta.MmCreateAt(model, Layoutplans.MpAddress(0), 1, 16, styles, plans);
         Layoutplans.MpBlock(model, facts, 0, 12800);
-        Port.AssertEq(Blocklayout.BmAt(model, 0, 66), 16, "independent definite height disables automatic ratio transfer");
+        Port.AssertEq(Blocklayout.BmAt(model, 0, Tabledata.TdOldField(66)), 16, "independent definite height disables automatic ratio transfer");
         Layoutplans.MpBlock(model, facts, 0, Sizing.SzAuto());
-        Port.AssertEq(Blocklayout.BmAt(model, 0, 66), 17, "an indefinite containing height restores the authored automatic transfer flag");
+        Port.AssertEq(Blocklayout.BmAt(model, 0, Tabledata.TdOldField(66)), 17, "an indefinite containing height restores the authored automatic transfer flag");
     }
     [Xunit.Fact]
     public static void TestResolvedInlineProgramSuppliesFlexSpecifiedSizeSuggestion() {
@@ -158,7 +158,7 @@ public static class Layoutplanstest {
         MtPlan(model, plans, 9, 0, Port.TextBlob("min(100px,50%)"));
         Modelmeta.MmCreateAt(model, Layoutplans.MpAddress(0), 1, 0, styles, plans);
         Layoutplans.MpInline(model, 0, 6400);
-        Port.AssertEq(Blocklayout.BmAt(model, 0, 66), 97, "a definite math width is no longer an automatic inline preference");
+        Port.AssertEq(Blocklayout.BmAt(model, 0, Tabledata.TdOldField(66)), 97, "a definite math width is no longer an automatic inline preference");
         Port.AssertEq(Aspectratio.ArFlexMinimum(model, 0, 17060, 3200), 3200, "the specified suggestion caps a long word's automatic flex minimum");
         Layoutplans.MpInline(model, 0, 12800);
         Port.AssertEq(Aspectratio.ArFlexMinimum(model, 0, 17060, 6400), 6400, "rebasing preserves the new specified-size suggestion");

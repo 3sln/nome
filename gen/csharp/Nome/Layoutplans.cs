@@ -60,13 +60,13 @@ internal static class Layoutplans {
                     if (value < 0) {
                         value = 0;
                     }
-                    value += Port.CellsAt(model, row + (k + 6));
+                    value += Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(k + 6));
                 }
-                Port.CellsSet(model, row + k, value);
+                Tabledata.TdFieldPut(model, row, Tabledata.TdOldField(k), value);
             }
             k += 1;
         }
-        int edges = Port.CellsAt(model, row + 6) + Port.CellsAt(model, row + 7);
+        int edges = Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(6)) + Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(7));
         int j = 0;
         while (j < 3) {
             int field = 9;
@@ -77,15 +77,16 @@ internal static class Layoutplans {
                 field = 15;
             }
             if ((field != 9) || ((flags & 32) == 0)) {
-                int original = Modelmeta.MmStyleAt(model, address, field, Port.CellsAt(model, row + field));
+                int cur = Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(field));
+                int original = Modelmeta.MmStyleAt(model, address, field, cur);
                 int value = MpEval(model, box, field, basis, original);
                 if ((field != 9) || ((original != Sizing.SzAuto()) || (MpHas(model, box, 9) == 1))) {
-                    Port.CellsSet(model, row + field, MpContent(value, edges, flags));
+                    Tabledata.TdFieldPut(model, row, Tabledata.TdOldField(field), MpContent(value, edges, flags));
                 }
                 if ((field == 9) && ((MpHas(model, box, 9) == 1) && (value != Sizing.SzAuto()))) {
-                    int widthRatioFlags = Port.CellsAt(model, row + 66);
+                    int widthRatioFlags = Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(66));
                     if ((widthRatioFlags & 16) == 16) {
-                        Port.CellsSet(model, row + 66, widthRatioFlags - 16);
+                        Tabledata.TdFieldPut(model, row, Tabledata.TdOldField(66), widthRatioFlags - 16);
                     }
                 }
             }
@@ -100,7 +101,7 @@ internal static class Layoutplans {
         }
         int row = box * Tabledata.TdModelStride();
         int flags = MpFlags(model, box);
-        int edges = Port.CellsAt(model, row + 4) + Port.CellsAt(model, row + 5);
+        int edges = Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(4)) + Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(5));
         int j = 0;
         while (j < 3) {
             int field = 8;
@@ -111,7 +112,8 @@ internal static class Layoutplans {
                 field = 29;
             }
             if ((field != 8) || ((flags & 64) == 0)) {
-                int original = Modelmeta.MmStyleAt(model, address, field, Port.CellsAt(model, row + field));
+                int cur = Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(field));
+                int original = Modelmeta.MmStyleAt(model, address, field, cur);
                 int value = original;
                 if (MpHas(model, box, field) == 1) {
                     if (basis == Sizing.SzAuto()) {
@@ -127,7 +129,7 @@ internal static class Layoutplans {
                     }
                 }
                 if ((field != 8) || ((original != Sizing.SzAuto()) || (MpHas(model, box, 8) == 1))) {
-                    Port.CellsSet(model, row + field, MpContent(value, edges, flags));
+                    Tabledata.TdFieldPut(model, row, Tabledata.TdOldField(field), MpContent(value, edges, flags));
                 }
                 if ((field == 8) && (MpHas(model, box, 8) == 1)) {
                     int definite = 1;
@@ -135,7 +137,7 @@ internal static class Layoutplans {
                         definite = 0;
                     }
                     Modelmeta.MmSetFlagAt(model, address, 256, definite);
-                    int ratioFlags = Port.CellsAt(model, row + 66);
+                    int ratioFlags = Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(66));
                     int authoredFlags = Modelmeta.MmStyleAt(model, address, 66, ratioFlags);
                     if ((definite == 1) && ((ratioFlags & 1) == 1)) {
                         ratioFlags -= 1;
@@ -143,7 +145,7 @@ internal static class Layoutplans {
                     if ((definite == 0) && (((authoredFlags & 1) == 1) && ((ratioFlags & 1) == 0))) {
                         ratioFlags += 1;
                     }
-                    Port.CellsSet(model, row + 66, ratioFlags);
+                    Tabledata.TdFieldPut(model, row, Tabledata.TdOldField(66), ratioFlags);
                     Adjoin.AfSet(facts, box, Adjoin.AfHeightAuto(), 1 - definite);
                     Adjoin.AfSet(facts, box, Adjoin.AfHeightZero(), 0);
                     if (value == 0) {
@@ -154,7 +156,7 @@ internal static class Layoutplans {
             j += 1;
         }
         Adjoin.AfSet(facts, box, Adjoin.AfMinHeightZero(), 1);
-        if (Port.CellsAt(model, row + 28) > 0) {
+        if (Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(28)) > 0) {
             Adjoin.AfSet(facts, box, Adjoin.AfMinHeightZero(), 0);
         }
         return 0;
@@ -174,7 +176,7 @@ internal static class Layoutplans {
                 field = 44;
             }
             if (Modelmeta.MmKindAt(model, address, field) == 3) {
-                basis = Port.CellsAt(model, row + 8);
+                basis = Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(8));
                 if (((flags & 256) == 0) || (basis == Sizing.SzAuto())) {
                     basis = 0;
                 }
@@ -187,7 +189,7 @@ internal static class Layoutplans {
                 if (value < 0) {
                     value = 0;
                 }
-                Port.CellsSet(model, row + field, value);
+                Tabledata.TdFieldPut(model, row, Tabledata.TdOldField(field), value);
             }
             k += 1;
         }
@@ -209,7 +211,7 @@ internal static class Layoutplans {
         if (axis == 1) {
             edge = 4;
         }
-        int edges = Port.CellsAt(model, row + edge) + Port.CellsAt(model, row + (edge + 1));
+        int edges = Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(edge)) + Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(edge + 1));
         return MpContent(value, edges, MpFlags(model, box));
     }
     public static int MpStretch(Port.Cells model, int box, int cross) {
@@ -220,13 +222,13 @@ internal static class Layoutplans {
         }
         int row = box * Tabledata.TdModelStride();
         int start = Port.CellsAt(model, row);
-        int end = Port.CellsAt(model, row + 1);
+        int end = Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(1));
         if ((start == Sizing.SzAuto()) || (end == Sizing.SzAuto())) {
             return 0;
         }
-        int edges = Port.CellsAt(model, row + 4) + Port.CellsAt(model, row + 5);
-        int lo = Port.CellsAt(model, row + 28);
-        int hi = Port.CellsAt(model, row + 29);
+        int edges = Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(4)) + Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(5));
+        int lo = Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(28));
+        int hi = Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(29));
         int value = ((cross - start) - end) - edges;
         if (value < 0) {
             value = 0;
@@ -237,7 +239,7 @@ internal static class Layoutplans {
         if (value < lo) {
             value = lo;
         }
-        Port.CellsSet(model, row + 8, value);
+        Tabledata.TdFieldPut(model, row, Tabledata.TdOldField(8), value);
         Modelmeta.MmSetFlagAt(model, address, 64, 1);
         Modelmeta.MmSetFlagAt(model, address, 256, 1);
         return 0;

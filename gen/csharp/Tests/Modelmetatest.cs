@@ -316,4 +316,93 @@ public static class Modelmetatest {
         Port.AssertThat(Port.CellsAt(tally, 2) > 0, "heads were read");
         Port.AssertThat(Port.CellsAt(tally, 3) > 0, "plain values below the bound were read");
     }
+    [Xunit.Fact]
+    public static void TestAColdFieldReadsWhatWasLastWritten() {
+        Port.Cells rng = Port.NewCells();
+        Port.Cells tally = Port.NewCells();
+        Port.Cells fresh = Port.NewCells();
+        int trial = 0;
+        Port.CellsPush(rng, 1774);
+        Port.CellsFill(tally, 4, 0);
+        Blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+        while (trial < 40) {
+            Port.Cells model = Port.NewCells();
+            Port.Cells @ref = Port.NewCells();
+            Port.Cells owned = Port.NewCells();
+            int boxes = 1 + OtPick(rng, 9);
+            int c = Tabledata.TdColdCount();
+            int s = Blocklayout.BmStride();
+            int b = 0;
+            int step = 0;
+            int records = 0;
+            while (b < boxes) {
+                Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+                int k = 0;
+                while (k < c) {
+                    Port.CellsPush(@ref, Tabledata.TdColdDefault(Tabledata.TdColdBase() + k));
+                    k += 1;
+                }
+                Port.CellsPush(owned, 0);
+                b += 1;
+            }
+            while (step < 30) {
+                int bx = OtPick(rng, boxes);
+                int k2 = OtPick(rng, c);
+                int f = Tabledata.TdColdBase() + k2;
+                int v = OtPick(rng, 7) - 3;
+                if (OtPick(rng, 3) == 0) {
+                    v = Tabledata.TdColdDefault(f);
+                }
+                if (OtPick(rng, 2) == 0) {
+                    Tabledata.TdColdPut(model, bx * s, f, v);
+                } else {
+                    Blocklayout.BmPut(model, bx, f, v);
+                }
+                Port.CellsSet(@ref, (bx * c) + k2, v);
+                if (v != Tabledata.TdColdDefault(f)) {
+                    if (Port.CellsAt(owned, bx) == 0) {
+                        Port.CellsSet(owned, bx, 1);
+                        records += 1;
+                    }
+                }
+                step += 1;
+            }
+            b = 0;
+            while (b < boxes) {
+                int k3 = 0;
+                while (k3 < c) {
+                    if (Blocklayout.BmAt(model, b, Tabledata.TdColdBase() + k3) != Port.CellsAt(@ref, (b * c) + k3)) {
+                        Port.CellsSet(tally, 0, Port.CellsAt(tally, 0) + 1);
+                    }
+                    k3 += 1;
+                }
+                k3 = 0;
+                while (k3 < s) {
+                    if (k3 != Tabledata.TdCold()) {
+                        if (Port.CellsAt(model, (b * s) + k3) != Port.CellsAt(fresh, k3)) {
+                            Port.CellsSet(tally, 2, Port.CellsAt(tally, 2) + 1);
+                        }
+                    }
+                    k3 += 1;
+                }
+                int p = Tabledata.TdColdAt(model, b * s);
+                if (Port.CellsAt(owned, b) == 1) {
+                    if (p < (boxes * s)) {
+                        Port.CellsSet(tally, 3, Port.CellsAt(tally, 3) + 1);
+                    }
+                } else if (p >= 0) {
+                    Port.CellsSet(tally, 3, Port.CellsAt(tally, 3) + 1);
+                }
+                b += 1;
+            }
+            if (Port.CellsLen(model) != ((boxes * s) + (records * Tabledata.TdColdWidth()))) {
+                Port.CellsSet(tally, 1, Port.CellsAt(tally, 1) + 1);
+            }
+            trial += 1;
+        }
+        Port.AssertEq(Port.CellsAt(tally, 0), 0, "every cold field reads the last value written, or its default");
+        Port.AssertEq(Port.CellsAt(tally, 1), 0, "a record for each box written a value not its default, and no other");
+        Port.AssertEq(Port.CellsAt(tally, 2), 0, "and no hot cell moved");
+        Port.AssertEq(Port.CellsAt(tally, 3), 0, "each record past the last row, named by its box alone");
+    }
 }

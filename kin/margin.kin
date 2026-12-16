@@ -87,7 +87,7 @@
                                      lo-sparse-nodes lo-sparse-running lo-sparse-sets]]
             [nome.textpass :refer [tp-text-pass]]
             [nome.intrinsic :refer [in-fill]]
-            [nome.blocklayout :refer [bl-layout bm-at bm-stride bm-inline-of
+            [nome.blocklayout :refer [bl-layout bm-at bm-put bm-stride bm-inline-of
                                       bm-margin-block-start bm-margin-block-end
                                       bm-margin-inline-start
                                       bm-margin-inline-end
@@ -1967,7 +1967,7 @@
   (return (bm-at model b field)))
 
 (defn ^I32 mg-model-set [^:mut ^Cells model ^I32 b ^I32 field ^I32 v]
-  (cells-set model (+ (* b (bm-stride)) field) v)
+  (bm-put model b field v)
   (return 0))
 
 (defn ^I32 mg-zero-auto [^I32 v]

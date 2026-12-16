@@ -15,7 +15,7 @@
             [nome.usedtext :refer [ut-word us-border-collapse us-border-spacing
                                    us-table-layout us-empty-cells us-vertical-align us-visibility]]
             [nome.usedlen :refer [ul-radius-half]]
-            [nome.tabledata :refer [td-model-stride td-authored td-new td-at td-set td-base td-head td-foot td-grid td-row td-col
+            [nome.tabledata :refer [td-model-stride td-cold-base td-authored td-new td-at td-set td-base td-head td-foot td-grid td-row td-col
                                     td-rs td-cs td-group td-align td-collapse td-sx
                                     td-sy td-fixed td-hide td-nrows td-ncols td-rows
                                     td-cols td-want td-pct td-wrapper td-vcollapse td-maxrs]]
@@ -70,7 +70,7 @@
   (td-set model b (td-group) group)
   (comment "Remember authored widths before the sizing pass replaces them.")
   (let [^I32 w (td-authored model b 9)
-        ^I32 p (td-authored model b 16)]
+        ^I32 p (td-authored model b (td-cold-base))]
     (td-set model b (td-want) w) (td-set model b (td-pct) p))
   (return b))
 (defn ^I32 tg-add-row [^Cells boxes ^I32 b ^I32 grid ^I32 group

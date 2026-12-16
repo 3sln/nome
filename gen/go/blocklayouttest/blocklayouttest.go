@@ -17,6 +17,7 @@ import (
 	"nome/pagecol"
 	"nome/port"
 	"nome/sizing"
+	"nome/tabledata"
 	"nome/wm"
 	"testing"
 )
@@ -484,7 +485,7 @@ func TestLayoutIsAPureFunction(t *testing.T) {
 }
 
 func TestTheArenas(t *testing.T) {
-	port.AssertEq(t, blocklayout.BmStride(), 69, "the box model stride includes five preferred-ratio/natural-size cells (D1177)")
+	port.AssertEq(t, blocklayout.BmStride()+tabledata.TdColdCount(), 70, "the 69 fields of D1177's row: 27 hot cells, a record pointer and 42 cold ones (D1774)")
 	var fresh *port.Cells = port.NewCells()
 	var row int32 = blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 	port.AssertEq(t, blocklayout.BmAt(fresh, row, blocklayout.BmAlignContent()), 4, "a fresh row's align-content is stretch")
@@ -1798,7 +1799,19 @@ func pushFloat(boxes *port.Cells, facts *port.Cells, model *port.Cells, isize in
 	port.CellsPush(boxes, 0)
 	adjoin.AfPush(facts, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, clear)
 	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, bsize, isize)
-	blocklayout.BmSetFloat(model, me, side)
+	// D1774: its side is a cold field, set once every row is pushed
+	// (`set-floats`): a cold record goes past the last row.
+	return me
+}
+
+func setFloats(model *port.Cells, sides *port.Cells) int32 {
+	sidesV := sides.V
+	// Each (box, side) pair of `sides` as `bm-set-float` sets it.
+	var i int32 = 0
+	for i < int32(len(sidesV)) {
+		blocklayout.BmSetFloat(model, sidesV[i], sidesV[i+1])
+		i += 2
+	}
 	return 0
 }
 
@@ -1816,6 +1829,7 @@ func TestAFloatTakesNoFlowSpace(t *testing.T) {
 	pushBox(boxes, facts, model, 0, 0, 1280, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0)
 	pushKid(kids, 1)
 	pushKid(kids, 2)
+	blocklayout.BmSetFloat(model, 1, 1)
 	var r int32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800)
 	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 2, "the float is a child like any other")
 	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 0), 0, "placed at the top")
@@ -1840,6 +1854,9 @@ func TestFloatsStackAlongTheLine(t *testing.T) {
 	pushKid(kids, 1)
 	pushKid(kids, 2)
 	pushKid(kids, 3)
+	blocklayout.BmSetFloat(model, 1, 1)
+	blocklayout.BmSetFloat(model, 2, 1)
+	blocklayout.BmSetFloat(model, 3, 2)
 	var r int32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800)
 	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 0), 0, "the first at the start")
 	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 1), 6400, "the second beside it")
@@ -1865,6 +1882,7 @@ func TestANestedFloatIsClearedInTheParentsFrame(t *testing.T) {
 	pushKid(kids, 2)
 	pushKid(kids, 4)
 	pushKid(kids, 3)
+	blocklayout.BmSetFloat(model, 3, 1)
 	var r int32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800)
 	var b int32 = fragment.FrChild(frags, links, r, 1)
 	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 1), 640, "B below A")
@@ -1896,6 +1914,7 @@ func TestAWrongOffsetGuessIsLaidOutAgain(t *testing.T) {
 	pushKid(kids, 5)
 	pushKid(kids, 3)
 	pushKid(kids, 4)
+	blocklayout.BmSetFloat(model, 4, 1)
 	var r int32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800)
 	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 1), 1920, "B sits below its child's escaped margin")
 	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 2), 4480, "and C clears the float where it really is")
@@ -1915,6 +1934,7 @@ func TestAFlowRootContainsItsFloats(t *testing.T) {
 	pushFloat(boxes, facts, model, 1920, 1920, 1, 0)
 	pushKid(kids, 1)
 	pushKid(kids, 2)
+	blocklayout.BmSetFloat(model, 2, 1)
 	var r int32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800)
 	var nb int32 = fragment.FrChild(frags, links, r, 0)
 	port.AssertEq(t, bsize(frags, nb), 0, "the child sharing the context is empty")
@@ -1935,6 +1955,7 @@ func TestAPlacedFloatNarrowsAFlowRoot(t *testing.T) {
 	pushBox(boxes, facts, model, 0, 0, 640, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0)
 	pushKid(kids, 1)
 	pushKid(kids, 2)
+	blocklayout.BmSetFloat(model, 1, 1)
 	var r int32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800)
 	var nx int32 = fragment.FrChild(frags, links, r, 1)
 	port.AssertEq(t, isize(frags, nx), 6400, "the box takes the band")
@@ -1958,6 +1979,7 @@ func TestMarginsCollapseAcrossAFloat(t *testing.T) {
 	pushKid(kids, 1)
 	pushKid(kids, 2)
 	pushKid(kids, 3)
+	blocklayout.BmSetFloat(model, 2, 1)
 	var r int32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800)
 	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 2), 2560, "the two margins are one")
 	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 1), 1920, "and the float is below the first")
@@ -1979,6 +2001,7 @@ func TestARetreatDropsTheFloatsItPlaced(t *testing.T) {
 	pushKid(kids, 1)
 	pushKid(kids, 2)
 	pushKid(kids, 3)
+	blocklayout.BmSetFloat(model, 2, 1)
 	var r int32 = layRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 1920, fragment.FrComplete())
 	var b int32 = fragment.FrChild(frags, links, r, 0)
 	port.AssertEq(t, fragment.FrChildInline(frags, links, b, 0), 0, "the float is at the start, beside nothing")
@@ -1998,6 +2021,12 @@ func pushInlineFloat(boxes *port.Cells, facts *port.Cells, model *port.Cells, is
 	port.CellsPush(boxes, 0)
 	adjoin.AfPush(facts, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0)
 	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, bsize, isize)
+	// D1774: its float side and anchor are cold fields, set by the
+	// caller once every row is pushed (`set-inline-float`).
+	return me
+}
+
+func setInlineFloat(model *port.Cells, me int32, line int32, before int32) int32 {
 	blocklayout.BmSetFloat(model, me, 1)
 	blocklayout.BmSetAnchor(model, me, line, before)
 	return me
@@ -2016,8 +2045,10 @@ func anchoredPara(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model 
 	port.CellsPush(boxes, 0)
 	adjoin.AfPush(facts, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0)
 	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, lu.LuNone(), sizing.SzAuto())
-	pushInlineFloat(boxes, facts, model, 4800, ha, la, ba)
-	pushInlineFloat(boxes, facts, model, 4800, 640, lb, bb)
+	var fa int32 = pushInlineFloat(boxes, facts, model, 4800, ha, la, ba)
+	var fb int32 = pushInlineFloat(boxes, facts, model, 4800, 640, lb, bb)
+	setInlineFloat(model, fa, la, ba)
+	setInlineFloat(model, fb, lb, bb)
 	pushKid(kids, 1)
 	pushKid(kids, 2)
 	pushKid(kids, 3)
@@ -2550,13 +2581,14 @@ func TestAPlainContainersKidGetsItsOwnContentWidth(t *testing.T) {
 
 func pushMulticol(boxes *port.Cells, facts *port.Cells, model *port.Cells, kids *port.Cells, n int32, h int32, gap int32) int32 {
 	pushBox(boxes, facts, model, 0, n, lu.LuNone(), 0, 0, 640, 640, 0, 0, 1, 1, 1, 0)
-	blocklayout.BmSetMulticol(model, 0, multicol.MuAuto(), 2, gap, pagecol.PcBalanceLast())
 	var i int32 = 0
 	for i < n {
 		pushBox(boxes, facts, model, 0, 0, h, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0)
 		pushKid(kids, i+1)
 		i += 1
 	}
+	// D1774: the multicol cells are cold, set once every row is in.
+	blocklayout.BmSetMulticol(model, 0, multicol.MuAuto(), 2, gap, pagecol.PcBalanceLast())
 	return 0
 }
 

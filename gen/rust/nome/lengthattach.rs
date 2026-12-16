@@ -73,10 +73,10 @@ pub fn mp_attach(mut model: &mut crate::port::Cells, lens: &mut crate::port::Cel
     if ut_word(t, rows, el, us_box_sizing(), kwt_box_sizing()) == 0 {
         flags |= 4;
     }
-    if crate::port::cells_at(model, row + 9) == sz_auto() {
+    if td_field_get(model, row, td_old_field(9)) == sz_auto() {
         flags |= 8;
     }
-    if crate::port::cells_at(model, row + 8) == sz_auto() {
+    if td_field_get(model, row, td_old_field(8)) == sz_auto() {
         flags |= 16;
     } else {
         flags |= 256;
@@ -92,7 +92,7 @@ pub fn mp_attach(mut model: &mut crate::port::Cells, lens: &mut crate::port::Cel
     mp_add(model, lens, el, bhi, 29, 1, plans);
     mp_add(model, lens, el, 30, 37, 4, plans);
     if inner == it_flex() {
-        if crate::port::cells_at(model, row + 39) < 2 {
+        if td_field_get(model, row, td_old_field(39)) < 2 {
             mp_add(model, lens, el, 32, 41, 2, plans);
             mp_add(model, lens, el, 31, 44, 3, plans);
         } else {
@@ -136,37 +136,37 @@ pub fn mp_attach(mut model: &mut crate::port::Cells, lens: &mut crate::port::Cel
             field = 29;
         }
         crate::port::cells_push(styles, field);
-        crate::port::cells_push(styles, crate::port::cells_at(model, row + field));
+        crate::port::cells_push(styles, td_field_get(model, row, td_old_field(field)));
         k += 1;
     }
     crate::port::cells_push(styles, 66);
-    crate::port::cells_push(styles, crate::port::cells_at(model, row + 66));
+    crate::port::cells_push(styles, td_field_get(model, row, td_old_field(66)));
     mm_create_at(model, mp_address(r#box), count, flags, styles, plans);
     if mp_has(model, r#box, 9) == 1 {
-        crate::port::cells_set(model, row + 16, sz_auto());
+        td_field_put(model, row, td_old_field(16), sz_auto());
     }
     if mp_has(model, r#box, 8) == 1 {
-        crate::port::cells_set(model, row + 27, sz_auto());
+        td_field_put(model, row, td_old_field(27), sz_auto());
     }
     if mp_has(model, r#box, 14) == 1 {
-        crate::port::cells_set(model, row + 25, sz_auto());
+        td_field_put(model, row, td_old_field(25), sz_auto());
     }
     if mp_has(model, r#box, 15) == 1 {
-        crate::port::cells_set(model, row + 26, sz_auto());
+        td_field_put(model, row, td_old_field(26), sz_auto());
     }
     if mp_has(model, r#box, 28) == 1 {
-        crate::port::cells_set(model, row + 30, sz_auto());
+        td_field_put(model, row, td_old_field(30), sz_auto());
     }
     if mp_has(model, r#box, 29) == 1 {
-        crate::port::cells_set(model, row + 31, sz_auto());
+        td_field_put(model, row, td_old_field(31), sz_auto());
     }
     if mp_has(model, r#box, 37) == 1 {
-        crate::port::cells_set(model, row + 50, sz_auto());
+        td_field_put(model, row, td_old_field(50), sz_auto());
     }
     k = 0;
     while k < 8 {
         if mp_has(model, r#box, k) == 1 {
-            crate::port::cells_set(model, row + (17 + k), sz_auto());
+            td_field_put(model, row, td_old_field(17 + k), sz_auto());
         }
         k += 1;
     }

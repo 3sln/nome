@@ -351,8 +351,9 @@
     (af-push facts 1 1 0 0 0 0 0 1 0 0 1 0)
     (af-push facts 1 1 0 0 0 0 0 1 0 0 1 0)
     (bm-push raw 0 0 0 0 0 0 5 5 60 (sz-auto))
-    (bm-set-border-box raw 0)
     (bm-push raw 0 0 0 0 3 0 4 0 0 (sz-auto))
+    ;; D1774: cold fields, set once every row is pushed.
+    (bm-set-border-box raw 0)
     (bm-set-edge-pct raw 1 4 640)
     (fg-raw raw nominal)
     (cells-set nominal (bm-inline-size) 70)

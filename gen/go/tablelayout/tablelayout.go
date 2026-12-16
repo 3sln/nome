@@ -22,8 +22,7 @@ import (
 )
 
 func tlSet(model *port.Cells, b int32, f int32, v int32) int32 {
-	modelV := model.V
-	modelV[(b*blocklayout.BmStride())+f] = v
+	blocklayout.BmPut(model, b, f, v)
 	return v
 }
 
@@ -248,7 +247,6 @@ func tlPartFrom(target *port.Cells, b int32, ws *port.Cells) int32 {
 }
 
 func TlPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, vw int32, vh int32, facts *port.Cells, model *port.Cells, raw *port.Cells) int32 {
-	rawV := raw.V
 	// D1691: the collapsed-border edge records go to `edges`, an arena
 	// of their own, read here by `tl-cell-borders` and then dropped: in
 	// the model they made it the widest arena a long table has (D1634's
@@ -290,7 +288,7 @@ func TlPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 			}
 			tlPartWs(model, edges, boxes, b, ws)
 			tlPartFrom(model, b, ws)
-			if int32(len(rawV)) > 0 {
+			if port.CellsLen(raw) > 0 {
 				tlPartFrom(raw, b, ws)
 			}
 		}
@@ -463,13 +461,12 @@ func tlCollapsedWidth(model *port.Cells, grid int32, result *port.Cells, sx int3
 }
 
 func tlPlaceWidths(boxes *port.Cells, kids *port.Cells, result *port.Cells, grid int32, used int32, model *port.Cells) int32 {
-	modelV := model.V
 	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
 	var rp int32 = tabledata.TdAt(model, grid, tabledata.TdRows())
 	var sx int32 = tabledata.TdAt(model, grid, tabledata.TdSx())
 	var r int32 = 0
 	for r < nr {
-		var rb int32 = modelV[rp+r]
+		var rb int32 = port.CellsAt(model, rp+r)
 		var q int32 = 0
 		var nn int32 = boxtree.BxAt(boxes, rb, boxtree.BfCount())
 		tlSet(model, rb, blocklayout.BmInlineSize(), used)

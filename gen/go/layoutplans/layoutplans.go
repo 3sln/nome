@@ -57,7 +57,6 @@ func mpContent(value int32, edges int32, flags int32) int32 {
 }
 
 func MpInline(model *port.Cells, box int32, basis int32) int32 {
-	modelV := model.V
 	var address int32 = MpAddress(box)
 	var head int32 = modelmeta.MmHeadAt(model, address)
 	if head < 0 {
@@ -73,13 +72,13 @@ func MpInline(model *port.Cells, box int32, basis int32) int32 {
 				if value < 0 {
 					value = 0
 				}
-				value += modelV[row+(k+6)]
+				value += tabledata.TdFieldGet(model, row, tabledata.TdOldField(k+6))
 			}
-			modelV[row+k] = value
+			tabledata.TdFieldPut(model, row, tabledata.TdOldField(k), value)
 		}
 		k += 1
 	}
-	var edges int32 = modelV[row+6] + modelV[row+7]
+	var edges int32 = tabledata.TdFieldGet(model, row, tabledata.TdOldField(6)) + tabledata.TdFieldGet(model, row, tabledata.TdOldField(7))
 	var j int32 = 0
 	for j < 3 {
 		var field int32 = 9
@@ -90,15 +89,16 @@ func MpInline(model *port.Cells, box int32, basis int32) int32 {
 			field = 15
 		}
 		if (field != 9) || ((flags & 32) == 0) {
-			var original int32 = modelmeta.MmStyleAt(model, address, field, modelV[row+field])
+			var cur int32 = tabledata.TdFieldGet(model, row, tabledata.TdOldField(field))
+			var original int32 = modelmeta.MmStyleAt(model, address, field, cur)
 			var value int32 = MpEval(model, box, field, basis, original)
 			if (field != 9) || ((original != sizing.SzAuto()) || (MpHas(model, box, 9) == 1)) {
-				modelV[row+field] = mpContent(value, edges, flags)
+				tabledata.TdFieldPut(model, row, tabledata.TdOldField(field), mpContent(value, edges, flags))
 			}
 			if (field == 9) && ((MpHas(model, box, 9) == 1) && (value != sizing.SzAuto())) {
-				var widthRatioFlags int32 = modelV[row+66]
+				var widthRatioFlags int32 = tabledata.TdFieldGet(model, row, tabledata.TdOldField(66))
 				if (widthRatioFlags & 16) == 16 {
-					modelV[row+66] = (widthRatioFlags - 16)
+					tabledata.TdFieldPut(model, row, tabledata.TdOldField(66), widthRatioFlags-16)
 				}
 			}
 		}
@@ -108,14 +108,13 @@ func MpInline(model *port.Cells, box int32, basis int32) int32 {
 }
 
 func MpBlock(model *port.Cells, facts *port.Cells, box int32, basis int32) int32 {
-	modelV := model.V
 	var address int32 = MpAddress(box)
 	if modelmeta.MmHeadAt(model, address) < 0 {
 		return 0
 	}
 	var row int32 = box * tabledata.TdModelStride()
 	var flags int32 = MpFlags(model, box)
-	var edges int32 = modelV[row+4] + modelV[row+5]
+	var edges int32 = tabledata.TdFieldGet(model, row, tabledata.TdOldField(4)) + tabledata.TdFieldGet(model, row, tabledata.TdOldField(5))
 	var j int32 = 0
 	for j < 3 {
 		var field int32 = 8
@@ -126,7 +125,8 @@ func MpBlock(model *port.Cells, facts *port.Cells, box int32, basis int32) int32
 			field = 29
 		}
 		if (field != 8) || ((flags & 64) == 0) {
-			var original int32 = modelmeta.MmStyleAt(model, address, field, modelV[row+field])
+			var cur int32 = tabledata.TdFieldGet(model, row, tabledata.TdOldField(field))
+			var original int32 = modelmeta.MmStyleAt(model, address, field, cur)
 			var value int32 = original
 			if MpHas(model, box, field) == 1 {
 				if basis == sizing.SzAuto() {
@@ -142,7 +142,7 @@ func MpBlock(model *port.Cells, facts *port.Cells, box int32, basis int32) int32
 				}
 			}
 			if (field != 8) || ((original != sizing.SzAuto()) || (MpHas(model, box, 8) == 1)) {
-				modelV[row+field] = mpContent(value, edges, flags)
+				tabledata.TdFieldPut(model, row, tabledata.TdOldField(field), mpContent(value, edges, flags))
 			}
 			if (field == 8) && (MpHas(model, box, 8) == 1) {
 				var definite int32 = 1
@@ -150,7 +150,7 @@ func MpBlock(model *port.Cells, facts *port.Cells, box int32, basis int32) int32
 					definite = 0
 				}
 				modelmeta.MmSetFlagAt(model, address, 256, definite)
-				var ratioFlags int32 = modelV[row+66]
+				var ratioFlags int32 = tabledata.TdFieldGet(model, row, tabledata.TdOldField(66))
 				var authoredFlags int32 = modelmeta.MmStyleAt(model, address, 66, ratioFlags)
 				if (definite == 1) && ((ratioFlags & 1) == 1) {
 					ratioFlags -= 1
@@ -158,7 +158,7 @@ func MpBlock(model *port.Cells, facts *port.Cells, box int32, basis int32) int32
 				if (definite == 0) && (((authoredFlags & 1) == 1) && ((ratioFlags & 1) == 0)) {
 					ratioFlags += 1
 				}
-				modelV[row+66] = ratioFlags
+				tabledata.TdFieldPut(model, row, tabledata.TdOldField(66), ratioFlags)
 				adjoin.AfSet(facts, box, adjoin.AfHeightAuto(), 1-definite)
 				adjoin.AfSet(facts, box, adjoin.AfHeightZero(), 0)
 				if value == 0 {
@@ -169,14 +169,13 @@ func MpBlock(model *port.Cells, facts *port.Cells, box int32, basis int32) int32
 		j += 1
 	}
 	adjoin.AfSet(facts, box, adjoin.AfMinHeightZero(), 1)
-	if modelV[row+28] > 0 {
+	if tabledata.TdFieldGet(model, row, tabledata.TdOldField(28)) > 0 {
 		adjoin.AfSet(facts, box, adjoin.AfMinHeightZero(), 0)
 	}
 	return 0
 }
 
 func MpGaps(model *port.Cells, box int32, inline int32) int32 {
-	modelV := model.V
 	var address int32 = MpAddress(box)
 	if modelmeta.MmHeadAt(model, address) < 0 {
 		return 0
@@ -191,7 +190,7 @@ func MpGaps(model *port.Cells, box int32, inline int32) int32 {
 			field = 44
 		}
 		if modelmeta.MmKindAt(model, address, field) == 3 {
-			basis = modelV[row+8]
+			basis = tabledata.TdFieldGet(model, row, tabledata.TdOldField(8))
 			if ((flags & 256) == 0) || (basis == sizing.SzAuto()) {
 				basis = 0
 			}
@@ -204,7 +203,7 @@ func MpGaps(model *port.Cells, box int32, inline int32) int32 {
 			if value < 0 {
 				value = 0
 			}
-			modelV[row+field] = value
+			tabledata.TdFieldPut(model, row, tabledata.TdOldField(field), value)
 		}
 		k += 1
 	}
@@ -212,7 +211,6 @@ func MpGaps(model *port.Cells, box int32, inline int32) int32 {
 }
 
 func MpBase(model *port.Cells, box int32, axis int32, basis int32, fallback int32) int32 {
-	modelV := model.V
 	var address int32 = MpAddress(box)
 	var field int32 = 9
 	if modelmeta.MmHeadAt(model, address) < 0 {
@@ -228,26 +226,25 @@ func MpBase(model *port.Cells, box int32, axis int32, basis int32, fallback int3
 	if axis == 1 {
 		edge = 4
 	}
-	var edges int32 = modelV[row+edge] + modelV[row+(edge+1)]
+	var edges int32 = tabledata.TdFieldGet(model, row, tabledata.TdOldField(edge)) + tabledata.TdFieldGet(model, row, tabledata.TdOldField(edge+1))
 	return mpContent(value, edges, MpFlags(model, box))
 }
 
 func MpStretch(model *port.Cells, box int32, cross int32) int32 {
-	modelV := model.V
 	var address int32 = MpAddress(box)
 	var flags int32 = MpFlags(model, box)
 	if (flags & 16) == 0 {
 		return 0
 	}
 	var row int32 = box * tabledata.TdModelStride()
-	var start int32 = modelV[row]
-	var end int32 = modelV[row+1]
+	var start int32 = port.CellsAt(model, row)
+	var end int32 = tabledata.TdFieldGet(model, row, tabledata.TdOldField(1))
 	if (start == sizing.SzAuto()) || (end == sizing.SzAuto()) {
 		return 0
 	}
-	var edges int32 = modelV[row+4] + modelV[row+5]
-	var lo int32 = modelV[row+28]
-	var hi int32 = modelV[row+29]
+	var edges int32 = tabledata.TdFieldGet(model, row, tabledata.TdOldField(4)) + tabledata.TdFieldGet(model, row, tabledata.TdOldField(5))
+	var lo int32 = tabledata.TdFieldGet(model, row, tabledata.TdOldField(28))
+	var hi int32 = tabledata.TdFieldGet(model, row, tabledata.TdOldField(29))
 	var value int32 = ((cross - start) - end) - edges
 	if value < 0 {
 		value = 0
@@ -258,7 +255,7 @@ func MpStretch(model *port.Cells, box int32, cross int32) int32 {
 	if value < lo {
 		value = lo
 	}
-	modelV[row+8] = value
+	tabledata.TdFieldPut(model, row, tabledata.TdOldField(8), value)
 	modelmeta.MmSetFlagAt(model, address, 64, 1)
 	modelmeta.MmSetFlagAt(model, address, 256, 1)
 	return 0

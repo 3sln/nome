@@ -612,7 +612,7 @@ internal static class Footpara {
         Layoutfill.LoOrderItems(boxes, kids, lt, localrows);
         Layoutfill.LoLayoutFacts(boxes, kids, ns, txt, lt, localrows, sizes, lens, imgs, wmd, Port.NewCells(), Port.NewCells(), Port.NewCells(), broot, root, facts, model);
         Port.CellsSet(model, (broot * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), avail);
-        Port.CellsSet(model, (broot * Blocklayout.BmStride()) + Blocklayout.BmInlinePct(), Sizing.SzAuto());
+        Tabledata.TdColdPut(model, broot * Blocklayout.BmStride(), Blocklayout.BmInlinePct(), Sizing.SzAuto());
         Port.CellsSet(model, (broot * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), Sizing.SzAuto());
         Port.CellsSet(model, (broot * Blocklayout.BmStride()) + Blocklayout.BmMinBlock(), 0);
         Port.CellsSet(model, (broot * Blocklayout.BmStride()) + Blocklayout.BmMaxBlock(), Sizing.SzNoMax());

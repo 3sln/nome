@@ -1843,7 +1843,7 @@ pub fn lo_facts_box(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
             if (bx_at(boxes, tup, bf_inner()) >= it_flex()) && (bx_at(boxes, tup, bf_inner()) <= it_grid()) {
                 let tel: i32 = bx_at(boxes, tg, bf_el());
                 if tel >= 0 {
-                    crate::port::cells_set(model, ((b - first) * bm_stride()) + bm_align_self(), ut_flex_align(t, rows, nodes, tel));
+                    td_cold_put(model, (b - first) * bm_stride(), bm_align_self(), ut_flex_align(t, rows, nodes, tel));
                 }
             }
         }
@@ -1851,6 +1851,33 @@ pub fn lo_facts_box(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         lo_facts_row(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
     }
     return b;
+}
+pub fn lo_facts_commit(one: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut stash: &mut crate::port::Cells, b: i32) -> i32 {
+    let s: i32 = td_model_stride();
+    let p: i32 = td_cold_at(one, 0);
+    let at: i32 = crate::port::cells_len(model);
+    crate::port::cells_append(model, one, 0, s);
+    if p >= 0 {
+        crate::port::cells_set(model, at + td_cold(), -1);
+        crate::port::cells_push(stash, b);
+        crate::port::cells_append(stash, one, p, td_cold_count());
+    }
+    return b;
+}
+pub fn lo_facts_cold(mut model: &mut crate::port::Cells, stash: &mut crate::port::Cells) -> i32 {
+    let w: i32 = td_cold_count() + 1;
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(stash) {
+        let row: i32 = crate::port::cells_at(stash, i) * td_model_stride();
+        let p: i32 = td_cold_record(model, row);
+        let mut k: i32 = 0;
+        while k < td_cold_count() {
+            crate::port::cells_set(model, p + k, crate::port::cells_at(stash, (i + 1) + k));
+            k += 1;
+        }
+        i += w;
+    }
+    return 0;
 }
 pub fn lo_facts_job(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, present: &mut crate::port::Cells, parents: &mut crate::port::Cells, t: &[u8], dims: &mut crate::port::Cells, i: i32, mut rec: &mut crate::port::Cells) -> i32 {
     // Unit `i`: boxes `i * per` up to the next unit's first (`dims` is
@@ -1871,6 +1898,8 @@ pub fn lo_facts_job(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stash: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     if b1 > bx_count(boxes) {
         b1 = bx_count(boxes);
@@ -1879,7 +1908,9 @@ pub fn lo_facts_job(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     while b < b1 {
         crate::port::cells_drop(names, 0);
         crate::port::cells_drop(text, 0);
-        lo_facts_box(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, b0, crate::port::cells_at(dims, 0), crate::port::cells_at(dims, 1), facts, model);
+        crate::port::cells_drop(one, 0);
+        lo_facts_box(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, b, crate::port::cells_at(dims, 0), crate::port::cells_at(dims, 1), facts, one);
+        lo_facts_commit(one, model, stash, b);
         if (crate::port::cells_len(names) > 0) || (crate::port::cells_len(text) > 0) {
             crate::port::cells_push(listed, b);
         }
@@ -1891,6 +1922,8 @@ pub fn lo_facts_job(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     crate::port::cells_append(rec, facts, 0, crate::port::cells_len(facts));
     crate::port::cells_push(rec, crate::port::cells_len(listed));
     crate::port::cells_append(rec, listed, 0, crate::port::cells_len(listed));
+    crate::port::cells_push(rec, crate::port::cells_len(stash));
+    crate::port::cells_append(rec, stash, 0, crate::port::cells_len(stash));
     return 0;
 }
 pub(crate) fn lo_facts_copy_row(from: &mut crate::port::Cells, mut to: &mut crate::port::Cells, at: i32, stride: i32) -> i32 {
@@ -1920,6 +1953,8 @@ pub fn lo_facts_units(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     let rec: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fa: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stash: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows1: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if (crate::port::cells_len(facts) > 0) || (crate::port::cells_len(model) > 0) {
         return 0;
     }
@@ -1953,22 +1988,42 @@ pub fn lo_facts_units(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
         let nf: i32 = crate::port::cells_at(recs, fat);
         let dat: i32 = (fat + 1) + nf;
         let nd: i32 = crate::port::cells_at(recs, dat);
+        let sat: i32 = (dat + 1) + nd;
+        let ns: i32 = crate::port::cells_at(recs, sat);
+        let w: i32 = td_cold_count() + 1;
+        let mut si: i32 = 0;
         let mut q: i32 = 0;
         crate::port::cells_append(model, recs, at + 1, nm);
         crate::port::cells_append(facts, recs, fat + 1, nf);
         // The listed boxes again, in box order, with the document's
-        // grid-name pair: the only place a name is interned.
+        // grid-name pair: the only place a name is interned. The
+        // unit's stashed records (D1774) merged in box order, a listed
+        // box's made again in place of its unit's.
         while q < nd {
             let db: i32 = crate::port::cells_at(recs, (dat + 1) + q);
+            while (si < ns) && (crate::port::cells_at(recs, (sat + 1) + si) < db) {
+                crate::port::cells_append(stash, recs, (sat + 1) + si, w);
+                si += w;
+            }
+            if (si < ns) && (crate::port::cells_at(recs, (sat + 1) + si) == db) {
+                si += w;
+            }
             crate::port::cells_drop(fa, 0);
             crate::port::cells_drop(mo, 0);
+            crate::port::cells_drop(rows1, 0);
             lo_facts_box(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, db, db, root_box, root, fa, mo);
             lo_facts_copy_row(fa, facts, db, af_stride());
-            lo_facts_copy_row(mo, model, db, td_model_stride());
+            lo_facts_commit(mo, rows1, stash, db);
+            lo_facts_copy_row(rows1, model, db, td_model_stride());
             q += 1;
+        }
+        while si < ns {
+            crate::port::cells_append(stash, recs, (sat + 1) + si, w);
+            si += w;
         }
         j += 1;
     }
+    lo_facts_cold(model, stash);
     return 1;
 }
 pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, root_box: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
@@ -2037,10 +2092,15 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         // `bm-push-bounded`'s pushes onto a growing model).
         { let __want: i32 = (crate::port::cells_len(model) + (n * bm_stride())); crate::port::cells_reserve(model, __want); };
         { let __want: i32 = (crate::port::cells_len(facts) + (n * af_stride())); crate::port::cells_reserve(facts, __want); };
+        let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let stash: &mut crate::port::Cells = &mut crate::port::Cells::new();
         while b < n {
-            lo_facts_box(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, 0, root_box, root, facts, model);
+            crate::port::cells_drop(one, 0);
+            lo_facts_box(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, b, root_box, root, facts, one);
+            lo_facts_commit(one, model, stash, b);
             b += 1;
         }
+        lo_facts_cold(model, stash);
     }
     lo_orthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, root_box, facts, model);
     lo_table_dirs(t, rows, wmd, boxes, parents, facts);

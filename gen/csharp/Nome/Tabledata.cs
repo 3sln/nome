@@ -6,10 +6,309 @@ namespace Nome;
 
 internal static class Tabledata {
     public static int TdModelStride() {
-        return 69;
+        return 28;
     }
     public static int TdSlot() {
-        return 57;
+        return 26;
+    }
+    public static int TdCold() {
+        return 27;
+    }
+    public static int TdColdBase() {
+        return 1048576;
+    }
+    public static int TdColdCount() {
+        return 42;
+    }
+    public static int TdColdTag() {
+        return -1774001;
+    }
+    public static int TdColdWidth() {
+        return 44;
+    }
+    public static int TdColdDefault(int field) {
+        int k = field - TdColdBase();
+        if (k < 16) {
+            return Sizing.SzAuto();
+        }
+        if (k < 35) {
+            return 0;
+        }
+        if (k < 38) {
+            return -1;
+        }
+        if (k < 39) {
+            return 1000;
+        }
+        return 4;
+    }
+    public static int TdColdIs(int field) {
+        if (field >= TdColdBase()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int TdColdAt(Port.Cells model, int row) {
+        // Where the row at `row`'s cold fields start, or -1 for none.
+        int p = Port.CellsAt(model, row + TdCold());
+        if (p < 0) {
+            return -1;
+        }
+        if (p > (Port.CellsLen(model) - TdColdWidth())) {
+            return -1;
+        }
+        if (Port.CellsAt(model, p) != TdColdTag()) {
+            return -1;
+        }
+        return p + 2;
+    }
+    public static int TdColdOwned(Port.Cells model, int q, int rows) {
+        // 1 when the tail cell `q` starts a cold record: the tag, then the
+        // address of one of the first `rows` cells' rows, whose pointer is `q`.
+        if (q > (Port.CellsLen(model) - TdColdWidth())) {
+            return 0;
+        }
+        if (Port.CellsAt(model, q) != TdColdTag()) {
+            return 0;
+        }
+        int owner = Port.CellsAt(model, q + 1);
+        if ((owner < 0) || (owner >= rows)) {
+            return 0;
+        }
+        if ((owner % TdModelStride()) != 0) {
+            return 0;
+        }
+        if (Port.CellsAt(model, owner + TdCold()) != q) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int TdColdGet(Port.Cells model, int row, int field) {
+        // Cold field `field` of the row at `row` (a row address, box times
+        // the stride).
+        if (Port.CellsAt(model, row + TdCold()) < 0) {
+            return TdColdDefault(field);
+        }
+        int p = TdColdAt(model, row);
+        if (p < 0) {
+            return TdColdDefault(field);
+        }
+        return Port.CellsAt(model, p + (field - TdColdBase()));
+    }
+    public static int TdColdRecord(Port.Cells model, int row) {
+        // Where the row's cold fields start, its record appended with every
+        // default if it has none.
+        int p = TdColdAt(model, row);
+        if (p >= 0) {
+            return p;
+        }
+        int at = Port.CellsLen(model);
+        int k = 0;
+        Port.CellsPush(model, TdColdTag());
+        Port.CellsPush(model, row);
+        while (k < TdColdCount()) {
+            Port.CellsPush(model, TdColdDefault(TdColdBase() + k));
+            k += 1;
+        }
+        Port.CellsSet(model, row + TdCold(), at);
+        return at + 2;
+    }
+    public static int TdColdPut(Port.Cells model, int row, int field, int v) {
+        // Set cold field `field` of the row at `row` to `v`; a default
+        // written where there is no record makes none.
+        int p = TdColdAt(model, row);
+        if (p < 0) {
+            if (v == TdColdDefault(field)) {
+                return v;
+            }
+            int q = TdColdRecord(model, row);
+            Port.CellsSet(model, q + (field - TdColdBase()), v);
+            return v;
+        }
+        Port.CellsSet(model, p + (field - TdColdBase()), v);
+        return v;
+    }
+    public static int TdOldField(int old) {
+        // Where field `old` of the 69-cell row before D1774 is now: a row
+        // cell, or a cold id. The plan records (`nome.layoutplans`) still
+        // name the old fields as their keys, which no byte depends on.
+        if (old < 16) {
+            return old;
+        }
+        if (old == 16) {
+            return TdColdBase() + 0;
+        }
+        if (old == 17) {
+            return TdColdBase() + 1;
+        }
+        if (old == 18) {
+            return TdColdBase() + 2;
+        }
+        if (old == 19) {
+            return TdColdBase() + 3;
+        }
+        if (old == 20) {
+            return TdColdBase() + 4;
+        }
+        if (old == 21) {
+            return TdColdBase() + 5;
+        }
+        if (old == 22) {
+            return TdColdBase() + 6;
+        }
+        if (old == 23) {
+            return TdColdBase() + 7;
+        }
+        if (old == 24) {
+            return TdColdBase() + 8;
+        }
+        if (old == 25) {
+            return TdColdBase() + 9;
+        }
+        if (old == 26) {
+            return TdColdBase() + 10;
+        }
+        if (old == 27) {
+            return TdColdBase() + 11;
+        }
+        if (old == 28) {
+            return 16;
+        }
+        if (old == 29) {
+            return 17;
+        }
+        if (old == 30) {
+            return TdColdBase() + 12;
+        }
+        if (old == 31) {
+            return TdColdBase() + 13;
+        }
+        if (old == 32) {
+            return 18;
+        }
+        if (old == 33) {
+            return TdColdBase() + 16;
+        }
+        if (old == 34) {
+            return TdColdBase() + 17;
+        }
+        if (old == 35) {
+            return TdColdBase() + 18;
+        }
+        if (old == 36) {
+            return TdColdBase() + 38;
+        }
+        if (old == 37) {
+            return TdColdBase() + 14;
+        }
+        if (old == 38) {
+            return TdColdBase() + 39;
+        }
+        if (old == 39) {
+            return TdColdBase() + 19;
+        }
+        if (old == 40) {
+            return 19;
+        }
+        if (old == 41) {
+            return TdColdBase() + 20;
+        }
+        if (old == 42) {
+            return TdColdBase() + 21;
+        }
+        if (old == 43) {
+            return TdColdBase() + 22;
+        }
+        if (old == 44) {
+            return TdColdBase() + 23;
+        }
+        if (old == 45) {
+            return 20;
+        }
+        if (old == 46) {
+            return 21;
+        }
+        if (old == 47) {
+            return 22;
+        }
+        if (old == 48) {
+            return 23;
+        }
+        if (old == 49) {
+            return TdColdBase() + 40;
+        }
+        if (old == 50) {
+            return TdColdBase() + 15;
+        }
+        if (old == 51) {
+            return TdColdBase() + 41;
+        }
+        if (old == 52) {
+            return TdColdBase() + 24;
+        }
+        if (old == 53) {
+            return 24;
+        }
+        if (old == 54) {
+            return 25;
+        }
+        if (old == 55) {
+            return TdColdBase() + 25;
+        }
+        if (old == 56) {
+            return TdColdBase() + 26;
+        }
+        if (old == 57) {
+            return 26;
+        }
+        if (old == 58) {
+            return TdColdBase() + 35;
+        }
+        if (old == 59) {
+            return TdColdBase() + 27;
+        }
+        if (old == 60) {
+            return TdColdBase() + 36;
+        }
+        if (old == 61) {
+            return TdColdBase() + 37;
+        }
+        if (old == 62) {
+            return TdColdBase() + 28;
+        }
+        if (old == 63) {
+            return TdColdBase() + 29;
+        }
+        if (old == 64) {
+            return TdColdBase() + 30;
+        }
+        if (old == 65) {
+            return TdColdBase() + 31;
+        }
+        if (old == 66) {
+            return TdColdBase() + 32;
+        }
+        if (old == 67) {
+            return TdColdBase() + 33;
+        }
+        if (old == 68) {
+            return TdColdBase() + 34;
+        }
+        return old;
+    }
+    public static int TdFieldGet(Port.Cells model, int row, int field) {
+        // Field `field` of the row at `row`, hot or cold.
+        if (field >= TdColdBase()) {
+            return TdColdGet(model, row, field);
+        }
+        return Port.CellsAt(model, row + field);
+    }
+    public static int TdFieldPut(Port.Cells model, int row, int field, int v) {
+        if (field >= TdColdBase()) {
+            return TdColdPut(model, row, field, v);
+        }
+        Port.CellsSet(model, row + field, v);
+        return v;
     }
     public static int TdStride() {
         return 26;
@@ -118,19 +417,20 @@ internal static class Tabledata {
         Port.CellsPush(model, TdSlMagic());
         Port.CellsPush(model, n);
         Port.CellsPush(model, Port.CellsAt(zero, 9));
-        Port.CellsPush(model, Port.CellsAt(zero, 16));
+        Port.CellsPush(model, TdFieldGet(zero, 0, TdColdBase()));
         Port.CellsFill(model, n, -1);
         return n;
     }
     public static int TdAuthored(Port.Cells model, int box, int field) {
-        // Cell `field` (9 or 16) of box `box`'s row as the style left it.
+        // Field `field` (9, or the inline percentage, `td-cold-base`) of
+        // box `box`'s row as the style left it.
         if (TdSlotted(model) == 1) {
             if (field == 9) {
                 return Port.CellsAt(model, 2);
             }
             return Port.CellsAt(model, 3);
         }
-        return Port.CellsAt(model, (box * TdModelStride()) + field);
+        return TdFieldGet(model, box * TdModelStride(), field);
     }
     public static int TdBase(Port.Cells model, int box) {
         if (box < 0) {

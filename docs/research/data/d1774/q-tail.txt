@@ -1,0 +1,3 @@
+single10000 rust new	rc=0	pages=10724	fp=6114MB	cpu=144.65	wall=351.3	ins=1693.15G	sha=9e63b2a6d28e	load=64.00	heap=6373.7MB	peak-before=e-resolved-edges:6374
+single20000 rust base	rc=0	pages=30312	fp=12410MB	cpu=369.55	wall=732.1	ins=3707.75G	sha=1cb7328ff967	load=42.58	heap=12854.5MB	peak-before=rounds:12854
+TAIL-DONE

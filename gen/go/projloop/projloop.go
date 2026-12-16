@@ -48,6 +48,7 @@ import (
 	"nome/stickyposition"
 	"nome/substitute"
 	"nome/svgforeignbox"
+	"nome/tabledata"
 	"nome/tablelayout"
 	"nome/textfaces"
 	"nome/textpass"
@@ -2654,7 +2655,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	}
 	// AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
 	// text pass reads to measure its line.
-	if (modelmeta.MmRowCount(model, 57) > 0) || (blocklayout.BmAtomicPctBlocks(model, boxes) == 1) {
+	if (modelmeta.MmRowCount(model, tabledata.TdSlot()) > 0) || (blocklayout.BmAtomicPctBlocks(model, boxes) == 1) {
 		var prewidths *port.Cells = port.NewCells()
 		var pi int32 = 0
 		var pp int32 = 0

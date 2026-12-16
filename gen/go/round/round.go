@@ -1442,7 +1442,6 @@ func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32,
 }
 
 func RdMarginsSafeCount(model *port.Cells, n int32) int32 {
-	modelV := model.V
 	// 1 when no box has a negative margin, or a percentage one not yet
 	// resolved, which is when `nome.blocklayout` may cap a measure
 	// (D1064): nothing later in a walk can then move its content up.
@@ -1453,7 +1452,7 @@ func RdMarginsSafeCount(model *port.Cells, n int32) int32 {
 			if blocklayout.BlMargin(blocklayout.BmAt(model, b, e)) < 0 {
 				return 0
 			}
-			if sizing.SzIsAuto(modelV[(b*blocklayout.BmStride())+(blocklayout.BmEdgePct()+e)]) == 0 {
+			if sizing.SzIsAuto(tabledata.TdColdGet(model, b*blocklayout.BmStride(), blocklayout.BmEdgePct()+e)) == 0 {
 				return 0
 			}
 			e += 1
@@ -3669,7 +3668,7 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 						wrote += 1
 					}
 					port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), used)
-					port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmShrunk(), 1)
+					tabledata.TdColdPut(model, b*blocklayout.BmStride(), blocklayout.BmShrunk(), 1)
 				}
 			}
 		}
@@ -3679,7 +3678,6 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 }
 
 func rdOrthoColumns(model *port.Cells, intr *port.Cells, b int32, constraint int32) int32 {
-	modelV := model.V
 	var count int32 = blocklayout.BmAt(model, b, blocklayout.BmMcCount())
 	var gap int32 = lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmMcGap()))
 	var lo int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMin())
@@ -3687,15 +3685,14 @@ func rdOrthoColumns(model *port.Cells, intr *port.Cells, b int32, constraint int
 	var cw int32 = ortho.OrColumnWidth(count, blocklayout.BmAt(model, b, blocklayout.BmMcWidth()), gap, lo, hi, constraint)
 	var one int32 = ortho.OrFit(lo, hi, constraint)
 	if hi <= cw {
-		modelV[(b*blocklayout.BmStride())+blocklayout.BmMcWidth()] = cw
+		tabledata.TdColdPut(model, b*blocklayout.BmStride(), blocklayout.BmMcWidth(), cw)
 		return ortho.OrUsedInline(0, hi, 0)
 	}
-	modelV[(b*blocklayout.BmStride())+blocklayout.BmMcWidth()] = one
+	tabledata.TdColdPut(model, b*blocklayout.BmStride(), blocklayout.BmMcWidth(), one)
 	return one
 }
 
 func RdOrthoWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *port.Cells, parents *port.Cells, auto *port.Cells, inline int32, room int32, mode int32) int32 {
-	modelV := model.V
 	autoV := auto.V
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
@@ -3751,7 +3748,7 @@ func RdOrthoWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr 
 						if pused < 0 {
 							pused = 0
 						}
-						modelV[(b*blocklayout.BmStride())+blocklayout.BmInlineSize()] = pused
+						port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), pused)
 						wrote += 1
 					}
 				}
@@ -3784,7 +3781,7 @@ func RdOrthoWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr 
 					used = 0
 				}
 				if sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) == 1 {
-					modelV[(b*blocklayout.BmStride())+blocklayout.BmInlineSize()] = used
+					port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), used)
 					wrote += 1
 				}
 			}
@@ -4232,7 +4229,7 @@ func RdAbsWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *p
 					moved += 1
 				}
 				port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmInlineSize(), used)
-				port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmShrunk(), 1)
+				tabledata.TdColdPut(model, box*blocklayout.BmStride(), blocklayout.BmShrunk(), 1)
 			}
 		}
 		i += 1
@@ -4274,7 +4271,6 @@ func rdFlowKids(boxes *port.Cells, kids *port.Cells, facts *port.Cells, b int32,
 }
 
 func rdFlexLines(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, items *port.Cells, target *port.Cells, frozen *port.Cells, viol *port.Cells, fitems *port.Cells, flines *port.Cells, lineitems *port.Cells, b int32, width int32) int32 {
-	modelV := model.V
 	itemsV := items.V
 	// Container `b`'s items, `nome.flexline`'s seven-cell rows in
 	// `items`, collected into lines and resolved one line at a time
@@ -4320,12 +4316,12 @@ func rdFlexLines(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 			// now, so a second resolve answers the same. Its own
 			// inline size stays 7.3.2's.
 			if (kid >= 0) && (blocklayout.BmOrthoMode(model, kid) >= 0) {
-				modelV[(kid*blocklayout.BmStride())+blocklayout.BmFlexBasis()] = port.CellsAt(target, m)
-				modelV[(kid*blocklayout.BmStride())+blocklayout.BmBasisPct()] = sizing.SzAuto()
-				modelV[(kid*blocklayout.BmStride())+blocklayout.BmFlexLine()] = ln
+				tabledata.TdColdPut(model, kid*blocklayout.BmStride(), blocklayout.BmFlexBasis(), port.CellsAt(target, m))
+				tabledata.TdColdPut(model, kid*blocklayout.BmStride(), blocklayout.BmBasisPct(), sizing.SzAuto())
+				tabledata.TdColdPut(model, kid*blocklayout.BmStride(), blocklayout.BmFlexLine(), ln)
 			}
 			if (kid >= 0) && (blocklayout.BmOrthoMode(model, kid) < 0) {
-				modelV[(kid*blocklayout.BmStride())+blocklayout.BmInlineSize()] = port.CellsAt(target, m)
+				port.CellsSet(model, (kid*blocklayout.BmStride())+blocklayout.BmInlineSize(), port.CellsAt(target, m))
 				layoutplans.MpOwned(model, kid, 0)
 				// THE FLEXED WIDTH IS THE USED ONE, a percentage
 				// `width` too (D1298; css-flexbox-1 9.7): left a
@@ -4334,8 +4330,8 @@ func rdFlexLines(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 				// laid each column out the row's whole width
 				// (chromediff invoice-bootstrap). As the grid and
 				// positioned paths do (D1234, D1236).
-				modelV[(kid*blocklayout.BmStride())+blocklayout.BmInlinePct()] = sizing.SzAuto()
-				modelV[(kid*blocklayout.BmStride())+blocklayout.BmFlexLine()] = ln
+				tabledata.TdColdPut(model, kid*blocklayout.BmStride(), blocklayout.BmInlinePct(), sizing.SzAuto())
+				tabledata.TdColdPut(model, kid*blocklayout.BmStride(), blocklayout.BmFlexLine(), ln)
 			}
 			m += 1
 		}
@@ -5095,7 +5091,6 @@ func rdSubgridItems(model *port.Cells, boxes *port.Cells, kids *port.Cells, fact
 }
 
 func rdSubgridRecord(subcols *port.Cells, model *port.Cells, sizes *port.Cells, kid int32, start int32, span int32, pgap int32) int32 {
-	modelV := model.V
 	// The parent's sized columns over a subgrid's span, as the
 	// subgrid's own fixed tracks (§9: they ARE the parent's), less the
 	// subgrid's edges on its first and last and half its gutter
@@ -5134,7 +5129,7 @@ func rdSubgridRecord(subcols *port.Cells, model *port.Cells, sizes *port.Cells, 
 		port.CellsPush(subcols, 0)
 		j += 1
 	}
-	modelV[(kid*blocklayout.BmStride())+blocklayout.BmColGap()] = sgap
+	tabledata.TdColdPut(model, kid*blocklayout.BmStride(), blocklayout.BmColGap(), sgap)
 	return span
 }
 
@@ -5556,7 +5551,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						if sizing.SzIsAuto(blocklayout.BmPctOf(model, kid)) == 0 {
 							used = blocklayout.BmUsedInline(model, kid, w)
 							port.CellsSet(model, at+blocklayout.BmInlineSize(), used)
-							port.CellsSet(model, at+blocklayout.BmInlinePct(), sizing.SzAuto())
+							tabledata.TdColdPut(model, at, blocklayout.BmInlinePct(), sizing.SzAuto())
 						}
 						// A PICTURE WHOSE `max-width` IS THE PERCENTAGE
 						// (`img{max-width:100%}`): the walk resolved the
@@ -9058,7 +9053,7 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// given, does not take the percentage of its own width again.
 	if sizing.SzIsAuto(blocklayout.BmPctOf(model, box)) == 0 {
 		port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmInlineSize(), positioned.PoSize(poi))
-		port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmInlinePct(), sizing.SzAuto())
+		tabledata.TdColdPut(model, box*blocklayout.BmStride(), blocklayout.BmInlinePct(), sizing.SzAuto())
 	}
 	if blocklayout.BmAt(model, box, blocklayout.BmShrunk()) == 1 {
 		port.CellsSet(model, (box*blocklayout.BmStride())+blocklayout.BmInlineSize(), positioned.PoSize(poi))

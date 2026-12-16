@@ -14,6 +14,7 @@ import (
 	"nome/modelmeta"
 	"nome/port"
 	"nome/sizing"
+	"nome/tabledata"
 	"testing"
 )
 
@@ -81,9 +82,9 @@ func TestCyclicGapUsesDefinitenessRatherThanMeasuredHeight(t *testing.T) {
 	modelmeta.MmCreateAt(model, layoutplans.MpAddress(0), 1, 16, styles, plans)
 	port.CellsSet(model, 8, 6400)
 	layoutplans.MpGaps(model, 0, 12800)
-	port.AssertEq(t, blocklayout.BmAt(model, 0, 41), 448, "measuring auto content does not make its cyclic percentage definite")
+	port.AssertEq(t, blocklayout.BmAt(model, 0, tabledata.TdOldField(41)), 448, "measuring auto content does not make its cyclic percentage definite")
 	layoutplans.MpGaps(model, 0, 25600)
-	port.AssertEq(t, blocklayout.BmAt(model, 0, 41), 448, "an inline-size change does not substitute for a block basis")
+	port.AssertEq(t, blocklayout.BmAt(model, 0, tabledata.TdOldField(41)), 448, "an inline-size change does not substitute for a block basis")
 }
 
 func TestIndefiniteSizingDistinguishesPreferredMinimumAndMaximum(t *testing.T) {
@@ -99,8 +100,8 @@ func TestIndefiniteSizingDistinguishesPreferredMinimumAndMaximum(t *testing.T) {
 	modelmeta.MmCreateAt(model, layoutplans.MpAddress(0), 1, 16, styles, plans)
 	layoutplans.MpBlock(model, facts, 0, sizing.SzAuto())
 	port.AssertEq(t, blocklayout.BmAt(model, 0, 8), sizing.SzAuto(), "cyclic preferred size behaves as auto")
-	port.AssertEq(t, blocklayout.BmAt(model, 0, 28), 1920, "minimum evaluates a zero percentage without erasing its absolute floor")
-	port.AssertEq(t, blocklayout.BmAt(model, 0, 29), sizing.SzNoMax(), "cyclic maximum behaves as none")
+	port.AssertEq(t, blocklayout.BmAt(model, 0, tabledata.TdOldField(28)), 1920, "minimum evaluates a zero percentage without erasing its absolute floor")
+	port.AssertEq(t, blocklayout.BmAt(model, 0, tabledata.TdOldField(29)), sizing.SzNoMax(), "cyclic maximum behaves as none")
 	layoutplans.MpBlock(model, facts, 0, 12800)
 	port.AssertEq(t, blocklayout.BmAt(model, 0, 8), 6400, "definite basis becomes a used preferred size")
 	port.AssertEq(t, adjoin.AfAt(facts, 0, adjoin.AfHeightAuto()), 0, "adjoining facts follow real definiteness")
@@ -111,16 +112,16 @@ func TestSparseStyleWrapperPreservesTheExistingTailPointer(t *testing.T) {
 	var styles *port.Cells = port.NewCells()
 	var plans *port.Cells = port.NewCells()
 	mtBox(model)
-	port.CellsSet(model, 57, 69)
+	port.CellsSet(model, tabledata.TdSlot(), tabledata.TdModelStride())
 	port.CellsPush(model, -17021)
 	port.CellsPush(model, 42)
 	modelmeta.MmCreateAt(model, layoutplans.MpAddress(0), 1, 0, styles, plans)
 	port.AssertEq(t, blocklayout.BmCount(model), 1, "sparse programs never manufacture boxes")
-	port.AssertEq(t, modelmeta.MmBaseAt(model, 57), 69, "table/grid/replaced payload survives wrapping")
-	modelmeta.MmSetBaseAt(model, 57, 71)
+	port.AssertEq(t, modelmeta.MmBaseAt(model, layoutplans.MpAddress(0)), tabledata.TdModelStride(), "table/grid/replaced payload survives wrapping")
+	modelmeta.MmSetBaseAt(model, layoutplans.MpAddress(0), tabledata.TdModelStride()+2)
 	port.AssertEq(t, blocklayout.BmCount(model), 1, "replacing the tail preserves the exact dense row count")
-	port.AssertEq(t, blocklayout.BmAt(model, 0, 57), 71, "legacy tail consumers see the original vocabulary")
-	port.AssertEq(t, modelmeta.MmPlanAt(model, 57, 9), -1, "an empty root wrapper has no fictitious width program")
+	port.AssertEq(t, blocklayout.BmAt(model, 0, tabledata.TdSlot()), tabledata.TdModelStride()+2, "legacy tail consumers see the original vocabulary")
+	port.AssertEq(t, modelmeta.MmPlanAt(model, layoutplans.MpAddress(0), 9), -1, "an empty root wrapper has no fictitious width program")
 }
 
 func TestStretchAndRatioHeightsSurviveTheBlockWalk(t *testing.T) {
@@ -141,7 +142,7 @@ func TestStretchAndRatioHeightsSurviveTheBlockWalk(t *testing.T) {
 	layoutplans.MpBlock(model, facts, 0, sizing.SzAuto())
 	layoutplans.MpGaps(model, 0, 12800)
 	port.AssertEq(t, blocklayout.BmAt(model, 0, 8), 6400, "a definite stretched size remains owned by flex")
-	port.AssertEq(t, blocklayout.BmAt(model, 0, 41), 640, "a stretched cross size supplies the actual block gap basis")
+	port.AssertEq(t, blocklayout.BmAt(model, 0, tabledata.TdOldField(41)), 640, "a stretched cross size supplies the actual block gap basis")
 }
 
 func TestDefiniteMathHeightAndIndefiniteRebaseControlRatioTransfer(t *testing.T) {
@@ -151,15 +152,15 @@ func TestDefiniteMathHeightAndIndefiniteRebaseControlRatioTransfer(t *testing.T)
 	var styles *port.Cells = port.NewCells()
 	mtBox(model)
 	adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0)
-	port.CellsSet(model, 66, 17)
+	tabledata.TdFieldPut(model, 0, tabledata.TdOldField(66), 17)
 	port.CellsPush(styles, 66)
 	port.CellsPush(styles, 17)
 	mtPlan(model, plans, 8, 1, port.TextBlob("max(30px,50%)"))
 	modelmeta.MmCreateAt(model, layoutplans.MpAddress(0), 1, 16, styles, plans)
 	layoutplans.MpBlock(model, facts, 0, 12800)
-	port.AssertEq(t, blocklayout.BmAt(model, 0, 66), 16, "independent definite height disables automatic ratio transfer")
+	port.AssertEq(t, blocklayout.BmAt(model, 0, tabledata.TdOldField(66)), 16, "independent definite height disables automatic ratio transfer")
 	layoutplans.MpBlock(model, facts, 0, sizing.SzAuto())
-	port.AssertEq(t, blocklayout.BmAt(model, 0, 66), 17, "an indefinite containing height restores the authored automatic transfer flag")
+	port.AssertEq(t, blocklayout.BmAt(model, 0, tabledata.TdOldField(66)), 17, "an indefinite containing height restores the authored automatic transfer flag")
 }
 
 func TestResolvedInlineProgramSuppliesFlexSpecifiedSizeSuggestion(t *testing.T) {
@@ -171,7 +172,7 @@ func TestResolvedInlineProgramSuppliesFlexSpecifiedSizeSuggestion(t *testing.T) 
 	mtPlan(model, plans, 9, 0, port.TextBlob("min(100px,50%)"))
 	modelmeta.MmCreateAt(model, layoutplans.MpAddress(0), 1, 0, styles, plans)
 	layoutplans.MpInline(model, 0, 6400)
-	port.AssertEq(t, blocklayout.BmAt(model, 0, 66), 97, "a definite math width is no longer an automatic inline preference")
+	port.AssertEq(t, blocklayout.BmAt(model, 0, tabledata.TdOldField(66)), 97, "a definite math width is no longer an automatic inline preference")
 	port.AssertEq(t, aspectratio.ArFlexMinimum(model, 0, 17060, 3200), 3200, "the specified suggestion caps a long word's automatic flex minimum")
 	layoutplans.MpInline(model, 0, 12800)
 	port.AssertEq(t, aspectratio.ArFlexMinimum(model, 0, 17060, 6400), 6400, "rebasing preserves the new specified-size suggestion")

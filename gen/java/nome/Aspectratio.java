@@ -5,6 +5,24 @@ package com._3sln.nome;
 
 
 final class Aspectratio {
+    public static int arCellIpct() {
+        return Tabledata.tdColdBase();
+    }
+    public static int arCellRw() {
+        return Tabledata.tdColdBase() + 30;
+    }
+    public static int arCellRh() {
+        return Tabledata.tdColdBase() + 31;
+    }
+    public static int arCellFlags() {
+        return Tabledata.tdColdBase() + 32;
+    }
+    public static int arCellNi() {
+        return Tabledata.tdColdBase() + 33;
+    }
+    public static int arCellNb() {
+        return Tabledata.tdColdBase() + 34;
+    }
     public static int arThrough(int value, int numerator, int denominator) {
         if (denominator <= 0) {
             return 0;
@@ -17,9 +35,9 @@ final class Aspectratio {
     }
     public static int arSet(Port.Cells model, int box, int rw, int rh, int flags) {
         int row = box * Tabledata.tdModelStride();
-        Port.cellsSet(model, row + 64, rw);
-        Port.cellsSet(model, row + 65, rh);
-        Port.cellsSet(model, row + 66, flags);
+        Tabledata.tdColdPut(model, row, arCellRw(), rw);
+        Tabledata.tdColdPut(model, row, arCellRh(), rh);
+        Tabledata.tdColdPut(model, row, arCellFlags(), flags);
         return 0;
     }
     public static int arClamp(int v, int lo, int hi) {
@@ -33,27 +51,28 @@ final class Aspectratio {
         return result;
     }
     public static int arFlags(Port.Cells model, int box) {
-        int at = (box * Tabledata.tdModelStride()) + 66;
-        if ((box < 0) || (at >= Port.cellsLen(model))) {
+        int at = box * Tabledata.tdModelStride();
+        if ((box < 0) || ((at + Tabledata.tdCold()) >= Port.cellsLen(model))) {
             return 0;
         }
-        return Port.cellsAt(model, at) & 127;
+        return Tabledata.tdColdGet(model, at, arCellFlags()) & 127;
     }
     public static int arRawFlags(Port.Cells model, int box) {
-        // Cell 66 whole, the B24 bits (128 and up) with the ratio's.
-        int at = (box * Tabledata.tdModelStride()) + 66;
-        if ((box < 0) || (at >= Port.cellsLen(model))) {
+        // The flags cell whole, the B24 bits (128 and up) with the ratio's.
+        int at = box * Tabledata.tdModelStride();
+        if ((box < 0) || ((at + Tabledata.tdCold()) >= Port.cellsLen(model))) {
             return 0;
         }
-        return Port.cellsAt(model, at);
+        return Tabledata.tdColdGet(model, at, arCellFlags());
     }
     public static int arSetSizeContained(Port.Cells model, int box) {
-        int at = (box * Tabledata.tdModelStride()) + 66;
-        if ((box < 0) || (at >= Port.cellsLen(model))) {
+        int at = box * Tabledata.tdModelStride();
+        if ((box < 0) || ((at + Tabledata.tdCold()) >= Port.cellsLen(model))) {
             return 0;
         }
-        if ((Port.cellsAt(model, at) & 128) == 0) {
-            Port.cellsSet(model, at, Port.cellsAt(model, at) + 128);
+        int had = Tabledata.tdColdGet(model, at, arCellFlags());
+        if ((had & 128) == 0) {
+            Tabledata.tdColdPut(model, at, arCellFlags(), had + 128);
         }
         return 1;
     }
@@ -64,12 +83,13 @@ final class Aspectratio {
         return 0;
     }
     public static int arSetCollapsed(Port.Cells model, int box) {
-        int at = (box * Tabledata.tdModelStride()) + 66;
-        if ((box < 0) || (at >= Port.cellsLen(model))) {
+        int at = box * Tabledata.tdModelStride();
+        if ((box < 0) || ((at + Tabledata.tdCold()) >= Port.cellsLen(model))) {
             return 0;
         }
-        if ((Port.cellsAt(model, at) & 256) == 0) {
-            Port.cellsSet(model, at, Port.cellsAt(model, at) + 256);
+        int had = Tabledata.tdColdGet(model, at, arCellFlags());
+        if ((had & 256) == 0) {
+            Tabledata.tdColdPut(model, at, arCellFlags(), had + 256);
         }
         return 1;
     }
@@ -83,9 +103,9 @@ final class Aspectratio {
         return 4000000;
     }
     public static int arSetStrutWidth(Port.Cells model, int box, int w) {
-        int at = (box * Tabledata.tdModelStride()) + 66;
+        int at = box * Tabledata.tdModelStride();
         int v = w;
-        if ((box < 0) || (at >= Port.cellsLen(model))) {
+        if ((box < 0) || ((at + Tabledata.tdCold()) >= Port.cellsLen(model))) {
             return 0;
         }
         if (v < 0) {
@@ -94,7 +114,8 @@ final class Aspectratio {
         if (v > arStrutLimit()) {
             v = arStrutLimit();
         }
-        Port.cellsSet(model, at, (Port.cellsAt(model, at) & 511) + ((v + 1) * 512));
+        int had = Tabledata.tdColdGet(model, at, arCellFlags());
+        Tabledata.tdColdPut(model, at, arCellFlags(), (had & 511) + ((v + 1) * 512));
         return 1;
     }
     public static int arStrutWidth(Port.Cells model, int box) {
@@ -119,7 +140,7 @@ final class Aspectratio {
     }
     public static int arMinField(int block) {
         if (block == 1) {
-            return 28;
+            return 16;
         }
         return 14;
     }
@@ -136,7 +157,7 @@ final class Aspectratio {
         if (block == 1) {
             mask = 2;
         }
-        if ((Port.cellsAt(model, (box * Tabledata.tdModelStride()) + 32) & mask) == mask) {
+        if ((Port.cellsAt(model, (box * Tabledata.tdModelStride()) + 18) & mask) == mask) {
             return 1;
         }
         return 0;
@@ -175,12 +196,12 @@ final class Aspectratio {
         int origin = 1 - toBlock;
         int oe = arEdges(model, box, origin);
         int de = arEdges(model, box, toBlock);
-        int numerator = Port.cellsAt(model, row + 64);
-        int denominator = Port.cellsAt(model, row + 65);
+        int numerator = Tabledata.tdColdGet(model, row, arCellRw());
+        int denominator = Tabledata.tdColdGet(model, row, arCellRh());
         int input = value;
         if (toBlock == 1) {
-            numerator = Port.cellsAt(model, row + 65);
-            denominator = Port.cellsAt(model, row + 64);
+            numerator = Tabledata.tdColdGet(model, row, arCellRh());
+            denominator = Tabledata.tdColdGet(model, row, arCellRw());
         }
         if (contentInput == 0) {
             input = arContentValue(model, box, origin, input);
@@ -207,10 +228,10 @@ final class Aspectratio {
             naturalI = arConvert(model, box, naturalB, 0, 1);
         }
         if (naturalI >= 0) {
-            Port.cellsSet(model, row + 67, naturalI + 1);
+            Tabledata.tdColdPut(model, row, arCellNi(), naturalI + 1);
         }
         if (naturalB >= 0) {
-            Port.cellsSet(model, row + 68, naturalB + 1);
+            Tabledata.tdColdPut(model, row, arCellNb(), naturalB + 1);
         }
         return 0;
     }
@@ -234,7 +255,7 @@ final class Aspectratio {
     }
     public static int arRecordContent(Port.Cells model, int box, int height) {
         if (arContentMin(model, box) == 1) {
-            Port.cellsSet(model, (box * Tabledata.tdModelStride()) + 68, height + 1);
+            Tabledata.tdColdPut(model, box * Tabledata.tdModelStride(), arCellNb(), height + 1);
         }
         return 0;
     }
@@ -248,8 +269,8 @@ final class Aspectratio {
             return specified;
         }
         int h = Port.cellsAt(model, row + 8);
-        int lo = Port.cellsAt(model, row + 28);
-        int hi = Port.cellsAt(model, row + 29);
+        int lo = Port.cellsAt(model, row + 16);
+        int hi = Port.cellsAt(model, row + 17);
         if (Sizing.szIsAuto(h) == 1) {
             return specified;
         }
@@ -262,7 +283,7 @@ final class Aspectratio {
         }
         int h = arConvert(model, box, content, 1, 1);
         if (arContentMin(model, box) == 1) {
-            int measured = Port.cellsAt(model, (box * Tabledata.tdModelStride()) + 68) - 1;
+            int measured = Tabledata.tdColdGet(model, box * Tabledata.tdModelStride(), arCellNb()) - 1;
             if (measured > h) {
                 h = measured;
             }
@@ -276,7 +297,7 @@ final class Aspectratio {
         int flags = arFlags(model, box);
         int mask = 32;
         int mainAuto = 16;
-        int crossMin = 28;
+        int crossMin = 16;
         int mainMin = 14;
         int replaced = 0;
         int content = measured;
@@ -288,14 +309,14 @@ final class Aspectratio {
             mask = 64;
             mainAuto = 1;
             crossMin = 14;
-            mainMin = 28;
+            mainMin = 16;
         }
         if ((flags & mask) == 0) {
             return 0;
         }
         if ((flags & 8) == 8) {
             replaced = 1;
-            int natural = Port.cellsAt(model, row + (67 + block));
+            int natural = Tabledata.tdColdGet(model, row, arCellNi() + block);
             if (natural > 0) {
                 content = natural - 1;
             }
@@ -313,7 +334,7 @@ final class Aspectratio {
             high = arConvert(model, box, crossHi, block, 0);
         }
         content = arClamp(content, low, high);
-        if (((flags & mainAuto) == 0) || ((block == 0) && (Sizing.szIsAuto(Port.cellsAt(model, row + 16)) == 0))) {
+        if (((flags & mainAuto) == 0) || ((block == 0) && (Sizing.szIsAuto(Tabledata.tdColdGet(model, row, arCellIpct())) == 0))) {
             specified = preferred;
         }
         if (Sizing.szIsAuto(transfer) == 1) {
@@ -365,7 +386,7 @@ final class Aspectratio {
     public static int arInlineMinimum(Port.Cells model, int box, int content) {
         int flags = arFlags(model, box);
         int row = box * Tabledata.tdModelStride();
-        if (((flags & 57) == 48) && (Sizing.szIsAuto(Port.cellsAt(model, row + 16)) == 1)) {
+        if (((flags & 57) == 48) && (Sizing.szIsAuto(Tabledata.tdColdGet(model, row, arCellIpct())) == 1)) {
             int minimum = arClamp(content, 0, Port.cellsAt(model, row + 15));
             Port.cellsSet(model, row + 14, minimum);
         }
@@ -388,7 +409,7 @@ final class Aspectratio {
         int stored = arStyleValue(model, box, 1, content);
         Port.cellsSet(model, row + 8, stored);
         int raw = arRawFlags(model, box);
-        Port.cellsSet(model, row + 66, raw - 1);
+        Tabledata.tdColdPut(model, row, arCellFlags(), raw - 1);
         return 1;
     }
 }

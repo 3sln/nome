@@ -24,6 +24,7 @@
             [nome.display :refer [ot-block it-grid it-flex]]
             [nome.adjoin :refer [af-set af-at af-flow af-bfc af-height-auto af-stride]]
             [nome.pjwindow :refer [pw-pages pw-count pw-released pw-poison-cell]]
+            [nome.tabledata :refer [td-cold td-cold-count td-cold-at td-cold-get td-cold-put]]
             [nome.blocklayout :refer [bm-at bm-count bm-stride bm-inline-size bm-inline-pct
                                       bm-block-size bm-min-block bm-max-block
                                       bm-edges-inline-start bm-edges-inline-end
@@ -139,7 +140,7 @@
                   ^I32 border (bl-inline-size model b width 0)]
               (cells-set model (+ (* b (bm-stride)) (bm-inline-size))
                          (lu-max 0 (- border edges)))
-              (cells-set model (+ (* b (bm-stride)) (bm-inline-pct)) (sz-auto))))
+              (td-cold-put model (* b (bm-stride)) (bm-inline-pct) (sz-auto))))
           (set i (+ i 1))))
     (return 0)))
 
@@ -792,10 +793,19 @@
     (while (< b n)
       (do (if (== (pw-released plan b page) 1)
             (let [^:mut ^I32 k 0 ^I32 lc (bl-line-count lines b) ^I32 lf (bl-line-first lines b)]
+              (comment "D1774: the row's hot cells, and its cold record's cells")
+              (comment "where it has one (the pointer itself kept, to find them).")
               (while (< k s)
-                (do (if (< (+ (* b s) k) (cells-len model))
+                (do (if (and (!= k (td-cold)) (< (+ (* b s) k) (cells-len model)))
                       (cells-set model (+ (* b s) k) (pw-poison-cell)))
                     (set k (+ k 1))))
+              (if (< (+ (* b s) (td-cold)) (cells-len model))
+                (let [^I32 cp (td-cold-at model (* b s))]
+                  (if (>= cp 0)
+                    (do (set k 0)
+                        (while (< k (td-cold-count))
+                          (do (cells-set model (+ cp k) (pw-poison-cell))
+                              (set k (+ k 1))))))))
               (set k 0)
               (while (< k fs)
                 (do (if (< (+ (* b fs) k) (cells-len facts))

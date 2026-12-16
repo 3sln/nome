@@ -2513,8 +2513,7 @@ func mgModel(model *port.Cells, b int32, field int32) int32 {
 }
 
 func mgModelSet(model *port.Cells, b int32, field int32, v int32) int32 {
-	modelV := model.V
-	modelV[(b*blocklayout.BmStride())+field] = v
+	blocklayout.BmPut(model, b, field, v)
 	return 0
 }
 

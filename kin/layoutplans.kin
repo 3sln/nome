@@ -6,7 +6,7 @@
  (:require [nome.lang :refer [I32 Cells]]
  [nome.port :refer [cells-at cells-set cells-len cells-push]]
  [nome.modelmeta :refer [mm-head-at mm-flags-at mm-set-flag-at mm-style-at mm-plan-at mm-kind-at mm-eval-at]]
- [nome.tabledata :refer [td-model-stride td-slot]]
+ [nome.tabledata :refer [td-model-stride td-slot td-old-field td-field-get td-field-put]]
  [nome.adjoin :refer [af-set af-height-auto af-height-zero af-min-height-zero]]
  [nome.sizing :refer [sz-auto sz-no-max]]
  [kin.lang :refer [defn return let set while if do + - * < > >= == != and or bit-and bit-or]]))
@@ -34,35 +34,37 @@
     (do (if (== (mp-has model box k) 1)
          (let [^:mut ^I32 value (mp-eval model box k basis 0)]
           (if (>= k 4)
-           (do (if (< value 0) (set value 0)) (set value (+ value (cells-at model (+ row (+ k 6)))))))
-          (cells-set model (+ row k) value))) (set k (+ k 1))))
-   (let [^I32 edges (+ (cells-at model (+ row 6)) (cells-at model (+ row 7))) ^:mut ^I32 j 0]
+           (do (if (< value 0) (set value 0)) (set value (+ value (td-field-get model row (td-old-field (+ k 6)))))))
+          (td-field-put model row (td-old-field k) value))) (set k (+ k 1))))
+   (let [^I32 edges (+ (td-field-get model row (td-old-field 6)) (td-field-get model row (td-old-field 7))) ^:mut ^I32 j 0]
     (while (< j 3)
      (do (let [^:mut ^I32 field 9]
           (if (== j 1) (set field 14)) (if (== j 2) (set field 15))
           (if (or (!= field 9) (== (bit-and flags 32) 0))
-           (let [^I32 original (mm-style-at model address field (cells-at model (+ row field)))
+           (let [^I32 cur (td-field-get model row (td-old-field field))
+                 ^I32 original (mm-style-at model address field cur)
                  ^I32 value (mp-eval model box field basis original)]
             (if (or (!= field 9) (or (!= original (sz-auto)) (== (mp-has model box 9) 1)))
-              (cells-set model (+ row field) (mp-content value edges flags)))
+              (td-field-put model row (td-old-field field) (mp-content value edges flags)))
             ;; A resolved preferred inline size is the specified-size
             ;; suggestion, even though its authored percentage was auto
             ;; during intrinsic sizing. Flexbox 4.5 must cap its minimum.
             (if (and (== field 9) (and (== (mp-has model box 9) 1) (!= value (sz-auto))))
-              (let [^I32 width-ratio-flags (cells-at model (+ row 66))]
+              (let [^I32 width-ratio-flags (td-field-get model row (td-old-field 66))]
                 (if (== (bit-and width-ratio-flags 16) 16)
-                  (cells-set model (+ row 66) (- width-ratio-flags 16))))))))
+                  (td-field-put model row (td-old-field 66) (- width-ratio-flags 16))))))))
          (set j (+ j 1))))))) (return 0))
 (defn ^:pub ^I32 mp-block [^:mut ^Cells model ^:mut ^Cells facts ^I32 box ^I32 basis]
  (let [^I32 address (mp-address box)]
   (if (< (mm-head-at model address) 0) (return 0))
   (let [^I32 row (* box (td-model-stride)) ^I32 flags (mp-flags model box)
-        ^I32 edges (+ (cells-at model (+ row 4)) (cells-at model (+ row 5))) ^:mut ^I32 j 0]
+        ^I32 edges (+ (td-field-get model row (td-old-field 4)) (td-field-get model row (td-old-field 5))) ^:mut ^I32 j 0]
    (while (< j 3)
     (do (let [^:mut ^I32 field 8]
          (if (== j 1) (set field 28)) (if (== j 2) (set field 29))
          (if (or (!= field 8) (== (bit-and flags 64) 0))
-          (let [^I32 original (mm-style-at model address field (cells-at model (+ row field)))
+          (let [^I32 cur (td-field-get model row (td-old-field field))
+                 ^I32 original (mm-style-at model address field cur)
                 ^:mut ^I32 value original]
            (if (== (mp-has model box field) 1)
             (if (== basis (sz-auto))
@@ -70,21 +72,21 @@
               (if (== field 29) (set value (sz-no-max)) (set value (mp-eval model box field 0 0))))
              (set value (mp-eval model box field basis original))))
            (if (or (!= field 8) (or (!= original (sz-auto)) (== (mp-has model box 8) 1)))
-             (cells-set model (+ row field) (mp-content value edges flags)))
+             (td-field-put model row (td-old-field field) (mp-content value edges flags)))
            (if (and (== field 8) (== (mp-has model box 8) 1))
             (let [^:mut ^I32 definite 1] (if (== value (sz-auto)) (set definite 0))
              (mm-set-flag-at model address 256 definite)
-             (let [^:mut ^I32 ratio-flags (cells-at model (+ row 66))
+             (let [^:mut ^I32 ratio-flags (td-field-get model row (td-old-field 66))
                    ^I32 authored-flags (mm-style-at model address 66 ratio-flags)]
                (if (and (== definite 1) (== (bit-and ratio-flags 1) 1)) (set ratio-flags (- ratio-flags 1)))
                (if (and (== definite 0) (and (== (bit-and authored-flags 1) 1) (== (bit-and ratio-flags 1) 0))) (set ratio-flags (+ ratio-flags 1)))
-               (cells-set model (+ row 66) ratio-flags))
+               (td-field-put model row (td-old-field 66) ratio-flags))
              (af-set facts box (af-height-auto) (- 1 definite))
              (af-set facts box (af-height-zero) 0)
              (if (== value 0) (af-set facts box (af-height-zero) 1)))))))
         (set j (+ j 1))))
    (af-set facts box (af-min-height-zero) 1)
-   (if (> (cells-at model (+ row 28)) 0) (af-set facts box (af-min-height-zero) 0))))
+   (if (> (td-field-get model row (td-old-field 28)) 0) (af-set facts box (af-min-height-zero) 0))))
  (return 0))
 (defn ^:pub ^I32 mp-gaps [^:mut ^Cells model ^I32 box ^I32 inline]
  (let [^I32 address (mp-address box)]
@@ -94,12 +96,12 @@
     (do (let [^:mut ^I32 field 41 ^:mut ^I32 basis inline]
          (if (== k 1) (set field 44))
          (if (== (mm-kind-at model address field) 3)
-          (do (set basis (cells-at model (+ row 8)))
+          (do (set basis (td-field-get model row (td-old-field 8)))
               (if (or (== (bit-and flags 256) 0) (== basis (sz-auto))) (set basis 0))))
          (if (and (== (mm-kind-at model address field) 2) (== (bit-and flags 128) 128)) (set basis 0))
          (if (== (mp-has model box field) 1)
           (let [^:mut ^I32 value (mp-eval model box field basis 0)]
-           (if (< value 0) (set value 0)) (cells-set model (+ row field) value))))
+           (if (< value 0) (set value 0)) (td-field-put model row (td-old-field field) value))))
         (set k (+ k 1)))))) (return 0))
 (defn ^:pub ^I32 mp-base [^Cells model ^I32 box ^I32 axis ^I32 basis ^I32 fallback]
  (let [^I32 address (mp-address box) ^:mut ^I32 field 9]
@@ -109,20 +111,20 @@
         ^I32 value (mp-eval model box field basis original)
         ^I32 row (* box (td-model-stride)) ^:mut ^I32 edge 6]
    (if (== axis 1) (set edge 4))
-   (let [^I32 edges (+ (cells-at model (+ row edge)) (cells-at model (+ row (+ edge 1))))]
+   (let [^I32 edges (+ (td-field-get model row (td-old-field edge)) (td-field-get model row (td-old-field (+ edge 1))))]
     (return (mp-content value edges (mp-flags model box)))))))
 
 (defn ^:pub ^I32 mp-stretch [^:mut ^Cells model ^I32 box ^I32 cross]
  (let [^I32 address (mp-address box) ^I32 flags (mp-flags model box)]
   (if (== (bit-and flags 16) 0) (return 0))
-  (let [^I32 row (* box (td-model-stride)) ^I32 start (cells-at model row) ^I32 end (cells-at model (+ row 1))]
+  (let [^I32 row (* box (td-model-stride)) ^I32 start (cells-at model row) ^I32 end (td-field-get model row (td-old-field 1))]
    (if (or (== start (sz-auto)) (== end (sz-auto))) (return 0))
-   (let [^I32 edges (+ (cells-at model (+ row 4)) (cells-at model (+ row 5)))
-         ^I32 lo (cells-at model (+ row 28)) ^I32 hi (cells-at model (+ row 29))
+   (let [^I32 edges (+ (td-field-get model row (td-old-field 4)) (td-field-get model row (td-old-field 5)))
+         ^I32 lo (td-field-get model row (td-old-field 28)) ^I32 hi (td-field-get model row (td-old-field 29))
          ^:mut ^I32 value (- (- (- cross start) end) edges)]
     (if (< value 0) (set value 0))
     (if (and (>= hi 0) (> value hi)) (set value hi))
     (if (< value lo) (set value lo))
-    (cells-set model (+ row 8) value)
+    (td-field-put model row (td-old-field 8) value)
     (mm-set-flag-at model address 64 1) (mm-set-flag-at model address 256 1))))
  (return 0))

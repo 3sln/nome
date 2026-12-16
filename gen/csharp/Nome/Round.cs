@@ -1347,7 +1347,7 @@ internal static class Round {
                 if (Blocklayout.BlMargin(Blocklayout.BmAt(model, b, e)) < 0) {
                     return 0;
                 }
-                if (Sizing.SzIsAuto(Port.CellsAt(model, (b * Blocklayout.BmStride()) + (Blocklayout.BmEdgePct() + e))) == 0) {
+                if (Sizing.SzIsAuto(Tabledata.TdColdGet(model, b * Blocklayout.BmStride(), Blocklayout.BmEdgePct() + e)) == 0) {
                     return 0;
                 }
                 e += 1;
@@ -3376,7 +3376,7 @@ internal static class Round {
                             wrote += 1;
                         }
                         Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), used);
-                        Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmShrunk(), 1);
+                        Tabledata.TdColdPut(model, b * Blocklayout.BmStride(), Blocklayout.BmShrunk(), 1);
                     }
                 }
             }
@@ -3392,10 +3392,10 @@ internal static class Round {
         int cw = Ortho.OrColumnWidth(count, Blocklayout.BmAt(model, b, Blocklayout.BmMcWidth()), gap, lo, hi, constraint);
         int one = Ortho.OrFit(lo, hi, constraint);
         if (hi <= cw) {
-            Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmMcWidth(), cw);
+            Tabledata.TdColdPut(model, b * Blocklayout.BmStride(), Blocklayout.BmMcWidth(), cw);
             return Ortho.OrUsedInline(0, hi, 0);
         }
-        Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmMcWidth(), one);
+        Tabledata.TdColdPut(model, b * Blocklayout.BmStride(), Blocklayout.BmMcWidth(), one);
         return one;
     }
     public static int RdOrthoWidths(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells intr, Port.Cells parents, Port.Cells auto, int inline, int room, int mode) {
@@ -3914,7 +3914,7 @@ internal static class Round {
                         moved += 1;
                     }
                     Port.CellsSet(model, (box * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), used);
-                    Port.CellsSet(model, (box * Blocklayout.BmStride()) + Blocklayout.BmShrunk(), 1);
+                    Tabledata.TdColdPut(model, box * Blocklayout.BmStride(), Blocklayout.BmShrunk(), 1);
                 }
             }
             i += 1;
@@ -3997,9 +3997,9 @@ internal static class Round {
                 // now, so a second resolve answers the same. Its own
                 // inline size stays 7.3.2's.
                 if ((kid >= 0) && (Blocklayout.BmOrthoMode(model, kid) >= 0)) {
-                    Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmFlexBasis(), Port.CellsAt(target, m));
-                    Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmBasisPct(), Sizing.SzAuto());
-                    Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmFlexLine(), ln);
+                    Tabledata.TdColdPut(model, kid * Blocklayout.BmStride(), Blocklayout.BmFlexBasis(), Port.CellsAt(target, m));
+                    Tabledata.TdColdPut(model, kid * Blocklayout.BmStride(), Blocklayout.BmBasisPct(), Sizing.SzAuto());
+                    Tabledata.TdColdPut(model, kid * Blocklayout.BmStride(), Blocklayout.BmFlexLine(), ln);
                 }
                 if ((kid >= 0) && (Blocklayout.BmOrthoMode(model, kid) < 0)) {
                     Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), Port.CellsAt(target, m));
@@ -4011,8 +4011,8 @@ internal static class Round {
                     // laid each column out the row's whole width
                     // (chromediff invoice-bootstrap). As the grid and
                     // positioned paths do (D1234, D1236).
-                    Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmInlinePct(), Sizing.SzAuto());
-                    Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmFlexLine(), ln);
+                    Tabledata.TdColdPut(model, kid * Blocklayout.BmStride(), Blocklayout.BmInlinePct(), Sizing.SzAuto());
+                    Tabledata.TdColdPut(model, kid * Blocklayout.BmStride(), Blocklayout.BmFlexLine(), ln);
                 }
                 m += 1;
             }
@@ -4776,7 +4776,7 @@ internal static class Round {
             Port.CellsPush(subcols, 0);
             j += 1;
         }
-        Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmColGap(), sgap);
+        Tabledata.TdColdPut(model, kid * Blocklayout.BmStride(), Blocklayout.BmColGap(), sgap);
         return span;
     }
     internal static int RdSubgridTracks(Port.Cells subcols, int b, Port.Cells tracks, Port.Cells tmp) {
@@ -5194,7 +5194,7 @@ internal static class Round {
                             if (Sizing.SzIsAuto(Blocklayout.BmPctOf(model, kid)) == 0) {
                                 used = Blocklayout.BmUsedInline(model, kid, w);
                                 Port.CellsSet(model, at + Blocklayout.BmInlineSize(), used);
-                                Port.CellsSet(model, at + Blocklayout.BmInlinePct(), Sizing.SzAuto());
+                                Tabledata.TdColdPut(model, at, Blocklayout.BmInlinePct(), Sizing.SzAuto());
                             }
                             // A PICTURE WHOSE `max-width` IS THE PERCENTAGE
                             // (`img{max-width:100%}`): the walk resolved the
@@ -8512,7 +8512,7 @@ internal static class Round {
         // given, does not take the percentage of its own width again.
         if (Sizing.SzIsAuto(Blocklayout.BmPctOf(model, box)) == 0) {
             Port.CellsSet(model, (box * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), Positioned.PoSize(poi));
-            Port.CellsSet(model, (box * Blocklayout.BmStride()) + Blocklayout.BmInlinePct(), Sizing.SzAuto());
+            Tabledata.TdColdPut(model, box * Blocklayout.BmStride(), Blocklayout.BmInlinePct(), Sizing.SzAuto());
         }
         if (Blocklayout.BmAt(model, box, Blocklayout.BmShrunk()) == 1) {
             Port.CellsSet(model, (box * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), Positioned.PoSize(poi));

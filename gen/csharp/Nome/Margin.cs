@@ -2341,7 +2341,7 @@ internal static class Margin {
         return Blocklayout.BmAt(model, b, field);
     }
     internal static int MgModelSet(Port.Cells model, int b, int field, int v) {
-        Port.CellsSet(model, (b * Blocklayout.BmStride()) + field, v);
+        Blocklayout.BmPut(model, b, field, v);
         return 0;
     }
     internal static int MgZeroAuto(int v) {

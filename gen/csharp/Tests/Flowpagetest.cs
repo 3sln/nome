@@ -497,8 +497,8 @@ public static class Flowpagetest {
         Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0);
         Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0);
         Blocklayout.BmPush(raw, 0, 0, 0, 0, 0, 0, 5, 5, 60, Sizing.SzAuto());
-        Blocklayout.BmSetBorderBox(raw, 0);
         Blocklayout.BmPush(raw, 0, 0, 0, 0, 3, 0, 4, 0, 0, Sizing.SzAuto());
+        Blocklayout.BmSetBorderBox(raw, 0);
         Blocklayout.BmSetEdgePct(raw, 1, 4, 640);
         Flowpage.FgRaw(raw, nominal);
         Port.CellsSet(nominal, Blocklayout.BmInlineSize(), 70);

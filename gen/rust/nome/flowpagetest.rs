@@ -505,8 +505,8 @@ fn test_the_frame_built_in_place_is_the_copy_built_frame() {
     af_push(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0);
     af_push(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0);
     bm_push(raw, 0, 0, 0, 0, 0, 0, 5, 5, 60, sz_auto());
-    bm_set_border_box(raw, 0);
     bm_push(raw, 0, 0, 0, 0, 3, 0, 4, 0, 0, sz_auto());
+    bm_set_border_box(raw, 0);
     bm_set_edge_pct(raw, 1, 4, 640);
     fg_raw(raw, nominal);
     crate::port::cells_set(nominal, bm_inline_size(), 70);

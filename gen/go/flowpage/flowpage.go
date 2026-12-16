@@ -990,12 +990,23 @@ func FgRawCell(raw *port.Cells, i int32) int32 {
 }
 
 func fgRawField(raw *port.Cells, box int32, field int32) int32 {
-	rawV := raw.V
 	// Field `field` of box `box`'s row: `fg-raw-cell` without the
-	// division for a box the packing holds a row of.
+	// division for a box the packing holds a row of. A cold field
+	// (D1774) through the row's record pointer, the record read from
+	// the tail, whose addresses the packing keeps.
+	if field >= tabledata.TdColdBase() {
+		var p int32 = fgRawField(raw, box, tabledata.TdCold())
+		if (p < 0) || (p > (FgRawLen(raw) - tabledata.TdColdWidth())) {
+			return tabledata.TdColdDefault(field)
+		}
+		if FgRawCell(raw, p) != tabledata.TdColdTag() {
+			return tabledata.TdColdDefault(field)
+		}
+		return FgRawCell(raw, (p+2)+(field-tabledata.TdColdBase()))
+	}
 	if FgPacked(raw) == 1 {
-		if (box >= 0) && (box < rawV[1]) {
-			return rawV[rawV[FgPkHead()+box]+field]
+		if (box >= 0) && (box < port.CellsAt(raw, 1)) {
+			return port.CellsAt(raw, port.CellsAt(raw, FgPkHead()+box)+field)
 		}
 	}
 	return FgRawCell(raw, (box*blocklayout.BmStride())+field)
@@ -1139,7 +1150,6 @@ func FgRawDense(raw *port.Cells, out *port.Cells) int32 {
 }
 
 func fgAt(model *port.Cells, n int32, box int32, field int32) int32 {
-	modelV := model.V
 	if (box < 0) || (box >= n) {
 		return 0
 	}
@@ -1156,7 +1166,7 @@ func fgAt(model *port.Cells, n int32, box int32, field int32) int32 {
 	if field == blocklayout.BmGridRowtab() {
 		return blocklayout.BmAt(model, box, field)
 	}
-	return modelV[(box*blocklayout.BmStride())+field]
+	return tabledata.TdFieldGet(model, box*blocklayout.BmStride(), field)
 }
 
 func fgRawBase(raw *port.Cells, b int32) int32 {
@@ -1240,8 +1250,24 @@ func FgRawSwapOut(model *port.Cells, log *port.Cells, extra *port.Cells) int32 {
 	return port.CellsLen(model)
 }
 
-func fgAtRow(raw *port.Cells, rb int32, rn int32, b int32, field int32) int32 {
+func fgRowField(raw *port.Cells, rb int32, field int32) int32 {
 	rawV := raw.V
+	// Field `field` of the row at `rb` in `raw`, packed or not: a cold
+	// one (D1774) through the row's record pointer into the tail.
+	if field >= tabledata.TdColdBase() {
+		var p int32 = rawV[rb+tabledata.TdCold()]
+		if (p < 0) || (p > (FgRawLen(raw) - tabledata.TdColdWidth())) {
+			return tabledata.TdColdDefault(field)
+		}
+		if FgRawCell(raw, p) != tabledata.TdColdTag() {
+			return tabledata.TdColdDefault(field)
+		}
+		return FgRawCell(raw, (p+2)+(field-tabledata.TdColdBase()))
+	}
+	return rawV[rb+field]
+}
+
+func fgAtRow(raw *port.Cells, rb int32, rn int32, b int32, field int32) int32 {
 	// `fg-at raw rn b field` with box b's row at `rb` (`fg-raw-base`).
 	if (b < 0) || (b >= rn) {
 		return 0
@@ -1249,34 +1275,31 @@ func fgAtRow(raw *port.Cells, rb int32, rn int32, b int32, field int32) int32 {
 	if (rb < 0) || (field == blocklayout.BmGridRowtab()) {
 		return fgAt(raw, rn, b, field)
 	}
-	return rawV[rb+field]
+	return fgRowField(raw, rb, field)
 }
 
 func fgRcell(raw *port.Cells, rb int32, b int32, field int32) int32 {
-	rawV := raw.V
 	// Cell `field` of box b's row, unbounded as the dense read was.
 	if rb < 0 {
 		return fgRawField(raw, b, field)
 	}
-	return rawV[rb+field]
+	return fgRowField(raw, rb, field)
 }
 
 func fgStyleCell(raw *port.Cells, rb int32, rn int32, b int32, field int32, out *port.Cells) int32 {
-	outV := out.V
 	var v int32 = fgAtRow(raw, rb, rn, b, field)
-	outV[(b*blocklayout.BmStride())+field] = v
+	tabledata.TdFieldPut(out, b*blocklayout.BmStride(), field, v)
 	return 0
 }
 
 func fgStyleSize(raw *port.Cells, rb int32, rn int32, source *port.Cells, sn int32, b int32, field int32, pct int32, before int32, after int32, out *port.Cells) int32 {
-	outV := out.V
 	var v int32 = fgAtRow(raw, rb, rn, b, field)
 	if (v == sizing.SzAuto()) && (fgAtRow(raw, rb, rn, b, pct) == sizing.SzAuto()) {
 		if fgAt(source, sn, b, field) != sizing.SzAuto() {
 			v = (fgAt(source, sn, b, field) + fgAt(source, sn, b, before)) + fgAt(source, sn, b, after)
 		}
 	}
-	outV[(b*blocklayout.BmStride())+field] = v
+	tabledata.TdFieldPut(out, b*blocklayout.BmStride(), field, v)
 	return 0
 }
 
@@ -1364,15 +1387,14 @@ func FgPageSide(insets *port.Cells, page int32, prog int32) int32 {
 }
 
 func fgInsetMargin(out *port.Cells, b int32, k int32, insets *port.Cells, at int32) int32 {
-	outV := out.V
 	insetsV := insets.V
 	// Margin `k` (2 inline-start, 3 inline-end) of box `b` from the
 	// inset at `at`, unless it is `auto`.
 	if insetsV[at] == 0 {
 		return 0
 	}
-	outV[(b*blocklayout.BmStride())+k] = insetsV[at+1]
-	outV[(b*blocklayout.BmStride())+(blocklayout.BmEdgePct()+k)] = insetsV[at+2]
+	port.CellsSet(out, (b*blocklayout.BmStride())+k, insetsV[at+1])
+	tabledata.TdColdPut(out, b*blocklayout.BmStride(), blocklayout.BmEdgePct()+k, insetsV[at+2])
 	return 1
 }
 
@@ -1423,7 +1445,6 @@ func fgSelfAt(model *port.Cells, own int32, row int32, field int32) int32 {
 }
 
 func fgStyleSizeOf(raw *port.Cells, rb int32, rn int32, size int32, before int32, after int32, b int32, field int32, pct int32, out *port.Cells) int32 {
-	outV := out.V
 	// `fg-style-size` with the source's three cells read already.
 	var v int32 = fgAtRow(raw, rb, rn, b, field)
 	if (v == sizing.SzAuto()) && (fgAtRow(raw, rb, rn, b, pct) == sizing.SzAuto()) {
@@ -1431,7 +1452,7 @@ func fgStyleSizeOf(raw *port.Cells, rb int32, rn int32, size int32, before int32
 			v = (size + before) + after
 		}
 	}
-	outV[(b*blocklayout.BmStride())+field] = v
+	tabledata.TdFieldPut(out, b*blocklayout.BmStride(), field, v)
 	return 0
 }
 
@@ -1447,7 +1468,7 @@ func fgRestore(raw *port.Cells, source *port.Cells, boxes *port.Cells, out *port
 		var flags int32 = fgAtRow(raw, rb, rn, b, blocklayout.BmBorderBox())
 		for k < 8 {
 			port.CellsSet(out, row+k, fgRcell(raw, rb, b, k))
-			port.CellsSet(out, (row+blocklayout.BmEdgePct())+k, fgRcell(raw, rb, b, blocklayout.BmEdgePct()+k))
+			tabledata.TdColdPut(out, row, blocklayout.BmEdgePct()+k, fgRcell(raw, rb, b, blocklayout.BmEdgePct()+k))
 			k += 1
 		}
 		if (flags & 1) == 1 {
@@ -1481,7 +1502,6 @@ func fgRestore(raw *port.Cells, source *port.Cells, boxes *port.Cells, out *port
 }
 
 func fgRestoreSelf(raw *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
-	outV := out.V
 	var b int32 = 0
 	var rn int32 = FgRawCount(raw)
 	var sn int32 = blocklayout.BmCount(out)
@@ -1500,8 +1520,8 @@ func fgRestoreSelf(raw *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
 		var srcBend int32 = fgSelfAt(out, own, row, blocklayout.BmEdgesBlockEnd())
 		var srcBbox int32 = fgSelfAt(out, own, row, blocklayout.BmBorderBox())
 		for k < 8 {
-			outV[row+k] = fgRcell(raw, rb, b, k)
-			outV[(row+blocklayout.BmEdgePct())+k] = fgRcell(raw, rb, b, blocklayout.BmEdgePct()+k)
+			port.CellsSet(out, row+k, fgRcell(raw, rb, b, k))
+			tabledata.TdColdPut(out, row, blocklayout.BmEdgePct()+k, fgRcell(raw, rb, b, blocklayout.BmEdgePct()+k))
 			k += 1
 		}
 		if (flags & 1) == 1 {
@@ -1528,7 +1548,7 @@ func fgRestoreSelf(raw *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
 			}
 			k += 1
 		}
-		outV[row+blocklayout.BmBorderBox()] = ((flags - (flags & 512)) + (srcBbox & 512))
+		port.CellsSet(out, row+blocklayout.BmBorderBox(), (flags-(flags&512))+(srcBbox&512))
 		b += 1
 	}
 	return 0
@@ -1551,18 +1571,17 @@ func FgRewidth(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *por
 }
 
 func fgRestoreWidths(boxes *port.Cells, raw *port.Cells, model *port.Cells) int32 {
-	modelV := model.V
 	var b int32 = 0
 	var rn int32 = FgRawCount(raw)
 	var s int32 = blocklayout.BmStride()
 	for b < boxtree.BxCount(boxes) {
 		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable() {
 			var wrap int32 = tabledata.TdAt(model, b, tabledata.TdWrapper())
-			modelV[(b*s)+blocklayout.BmInlineSize()] = sizing.SzAuto()
-			modelV[(b*s)+blocklayout.BmInlinePct()] = sizing.SzAuto()
+			port.CellsSet(model, (b*s)+blocklayout.BmInlineSize(), sizing.SzAuto())
+			tabledata.TdColdPut(model, b*s, blocklayout.BmInlinePct(), sizing.SzAuto())
 			if wrap >= 0 {
-				modelV[(wrap*s)+blocklayout.BmInlineSize()] = fgAt(raw, rn, wrap, blocklayout.BmInlineSize())
-				modelV[(wrap*s)+blocklayout.BmInlinePct()] = fgAt(raw, rn, wrap, blocklayout.BmInlinePct())
+				port.CellsSet(model, (wrap*s)+blocklayout.BmInlineSize(), fgAt(raw, rn, wrap, blocklayout.BmInlineSize()))
+				tabledata.TdColdPut(model, wrap*s, blocklayout.BmInlinePct(), fgAt(raw, rn, wrap, blocklayout.BmInlinePct()))
 			}
 		}
 		b += 1
@@ -1748,6 +1767,44 @@ func FgFrameKeep(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *p
 	return 1
 }
 
+func fgColdCellOf(model *port.Cells, at int32, rows int32) int32 {
+	// D1774: which cold field the tail cell `at` is -- of the record
+	// (`td-cold-owned`) that starts within `td-cold-count` + 1 cells
+	// before it -- or -1 for a tail cell no cold record's fields hold.
+	var q int32 = at - 2
+	var lo int32 = at - (tabledata.TdColdCount() + 1)
+	for (q >= lo) && (q >= rows) {
+		if tabledata.TdColdOwned(model, q, rows) == 1 {
+			return (at - q) - 2
+		}
+		q -= 1
+	}
+	return -1
+}
+
+func fgLendCellOk(frame *port.Cells, at int32, rows int32, s int32) int32 {
+	// Whether a cell where frame and source differ may stand lent: a
+	// row's cell but its cold record's pointer and its table slot, or
+	// a cold record's cell but the flex direction (D1774: the cold
+	// fields were row cells, which the lend always let differ, but a
+	// box's flex direction, which the flow reads of the source).
+	if at >= rows {
+		var k int32 = fgColdCellOf(frame, at, rows)
+		if k < 0 {
+			return 0
+		}
+		if (k + tabledata.TdColdBase()) == blocklayout.BmFlexDir() {
+			return 0
+		}
+		return 1
+	}
+	var f int32 = at % s
+	if (f == tabledata.TdCold()) || (f == blocklayout.BmGridRowtab()) {
+		return 0
+	}
+	return 1
+}
+
 func FgFrameLend(model *port.Cells, frame *port.Cells, boxes *port.Cells, log *port.Cells) int32 {
 	// The source `model` given back where `frame` can stand for it:
 	// its cells that differ kept in `log` (address, source cell), and
@@ -1763,8 +1820,7 @@ func FgFrameLend(model *port.Cells, frame *port.Cells, boxes *port.Cells, log *p
 	}
 	for i < port.CellsLen(log) {
 		var at int32 = port.CellsAt(log, i)
-		var f int32 = port.CellsAt(log, i) % s
-		if (at >= rows) || ((f == blocklayout.BmFlexDir()) || (f == blocklayout.BmGridRowtab())) {
+		if fgLendCellOk(frame, at, rows, s) == 0 {
 			port.CellsDrop(log, 0)
 			return 0
 		}
@@ -2168,8 +2224,7 @@ func FgFrameLendSnap(model *port.Cells, snap *port.Cells, frame *port.Cells, box
 	}
 	for (ok == 1) && (i < port.CellsLen(log)) {
 		var at int32 = port.CellsAt(log, i)
-		var f int32 = port.CellsAt(log, i) % s
-		if (at >= rows) || ((f == blocklayout.BmFlexDir()) || (f == blocklayout.BmGridRowtab())) {
+		if fgLendCellOk(frame, at, rows, s) == 0 {
 			ok = 0
 		}
 		i += 2

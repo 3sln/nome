@@ -56,6 +56,7 @@ import (
 	"nome/shadowvalue"
 	"nome/shape"
 	"nome/sizing"
+	"nome/tabledata"
 	"nome/textcursor"
 	"nome/textfaces"
 	"nome/usedlen"
@@ -4712,6 +4713,25 @@ func tcRowsDiffer(a *port.Cells, snap *port.Cells, base int32, from int32, to in
 	return 0
 }
 
+func tcTailDiffers(model *port.Cells, snap *port.Cells, base int32, from int32, to int32) int32 {
+	modelV := model.V
+	snapV := snap.V
+	// `tc-rows-differ` over the cells past the rows, the cold records
+	// (`td-cold-owned`) passed by: each is its box's (D1774).
+	var i int32 = from
+	for i < to {
+		if tabledata.TdColdOwned(model, i, from) == 1 {
+			i += tabledata.TdColdWidth()
+		} else {
+			if modelV[i] != snapV[base+i] {
+				return 1
+			}
+			i += 1
+		}
+	}
+	return 0
+}
+
 func tcOnlyBlockPending(model *port.Cells, facts *port.Cells, snap *port.Cells, mbase int32, mat int32, fbase int32, fat int32) int32 {
 	modelV := model.V
 	factsV := facts.V
@@ -4792,7 +4812,7 @@ func TcSnapTaintExact(tsnap *port.Cells, model *port.Cells, facts *port.Cells, a
 	if nf < (n * fs) {
 		return -1
 	}
-	if tcRowsDiffer(model, tsnap, 3, n*ms, nm) == 1 {
+	if tcTailDiffers(model, tsnap, 3, n*ms, nm) == 1 {
 		return -1
 	}
 	if tcRowsDiffer(facts, tsnap, fbase, n*fs, nf) == 1 {
@@ -4803,6 +4823,14 @@ func TcSnapTaintExact(tsnap *port.Cells, model *port.Cells, facts *port.Cells, a
 	}
 	for x < n {
 		var differ int32 = tcRowsDiffer(model, tsnap, 3, x*ms, (x+1)*ms)
+		var xcp int32 = tabledata.TdColdAt(model, x*ms)
+		var rdiff int32 = 0
+		if xcp >= 0 {
+			rdiff = tcRowsDiffer(model, tsnap, 3, xcp, xcp+tabledata.TdColdCount())
+		}
+		if rdiff == 1 {
+			differ = 1
+		}
 		if differ == 0 {
 			differ = tcRowsDiffer(facts, tsnap, fbase, x*fs, (x+1)*fs)
 		}
@@ -4814,7 +4842,7 @@ func TcSnapTaintExact(tsnap *port.Cells, model *port.Cells, facts *port.Cells, a
 		if differ == 1 {
 			changed += 1
 			TcTaint(up, tdirty, x)
-			if (tcOnlyBlockPending(model, facts, tsnap, 3, x*ms, fbase, x*fs) == 1) && ((x >= na) || (tcRowsDiffer(auto, tsnap, abase, x, x+1) == 0)) {
+			if ((rdiff == 0) && (tcOnlyBlockPending(model, facts, tsnap, 3, x*ms, fbase, x*fs) == 1)) && ((x >= na) || (tcRowsDiffer(auto, tsnap, abase, x, x+1) == 0)) {
 				port.CellsSet(tdirty, x, 1)
 			} else if port.CellsAt(down, x) == 0 {
 				tcTaintDown(boxes, kids, tdirty, down, x)
@@ -4956,6 +4984,18 @@ func tcHashBox(model *port.Cells, facts *port.Cells, x int32, out *port.Cells, a
 		a = tcLane(a, w3, ka, 29)
 		b = tcLane(b, w3, kb, 31)
 	}
+	// D1774: AND ITS COLD RECORD'S FIELDS, which are its row's: the
+	// record is in the tail, which `tc-hash-tail` passes by.
+	var cp int32 = tabledata.TdColdAt(model, m0)
+	var j int32 = 0
+	if cp >= 0 {
+		for j < tabledata.TdColdCount() {
+			var w4 int64 = tcWord(modelV[cp+j], modelV[(cp+j)+1])
+			a = tcLane(a, w4, ka, 29)
+			b = tcLane(b, w4, kb, 31)
+			j += 2
+		}
+	}
 	return tcPutLanes(out, at, a, b)
 }
 
@@ -4971,10 +5011,14 @@ func tcHashTail(model *port.Cells, m0 int32, facts *port.Cells, f0 int32, out *p
 	var b int64 = tcK64(1359893119, -1521486534)
 	var i int32 = m0
 	for i < nm {
-		var w int64 = tcWord(i, modelV[i])
-		a = tcLane(a, w, ka, 29)
-		b = tcLane(b, w, kb, 31)
-		i += 1
+		if tabledata.TdColdOwned(model, i, m0) == 1 {
+			i += tabledata.TdColdWidth()
+		} else {
+			var w int64 = tcWord(i, modelV[i])
+			a = tcLane(a, w, ka, 29)
+			b = tcLane(b, w, kb, 31)
+			i += 1
+		}
 	}
 	i = f0
 	for i < nf {

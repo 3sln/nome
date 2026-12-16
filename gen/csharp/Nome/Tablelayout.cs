@@ -6,7 +6,7 @@ namespace Nome;
 
 internal static class Tablelayout {
     internal static int TlSet(Port.Cells model, int b, int f, int v) {
-        Port.CellsSet(model, (b * Blocklayout.BmStride()) + f, v);
+        Blocklayout.BmPut(model, b, f, v);
         return v;
     }
     internal static int TlBorder(Port.Cells model, int b, int side, int w) {

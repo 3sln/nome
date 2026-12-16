@@ -4359,6 +4359,22 @@ final class Textpass {
         }
         return 0;
     }
+    public static int tcTailDiffers(Port.Cells model, Port.Cells snap, int base, int from, int to) {
+        // `tc-rows-differ` over the cells past the rows, the cold records
+        // (`td-cold-owned`) passed by: each is its box's (D1774).
+        int i = from;
+        while (i < to) {
+            if (Tabledata.tdColdOwned(model, i, from) == 1) {
+                i += Tabledata.tdColdWidth();
+            } else {
+                if (Port.cellsAt(model, i) != Port.cellsAt(snap, base + i)) {
+                    return 1;
+                }
+                i += 1;
+            }
+        }
+        return 0;
+    }
     public static int tcOnlyBlockPending(Port.Cells model, Port.Cells facts, Port.Cells snap, int mbase, int mat, int fbase, int fat) {
         // 1 when box rows that differ from the snapshot's differ only in
         // the block-axis `box-sizing: border-box` bit (2) of `bm-border-box`,
@@ -4430,7 +4446,7 @@ final class Textpass {
         if (nf < (n * fs)) {
             return -1;
         }
-        if (tcRowsDiffer(model, tsnap, 3, n * ms, nm) == 1) {
+        if (tcTailDiffers(model, tsnap, 3, n * ms, nm) == 1) {
             return -1;
         }
         if (tcRowsDiffer(facts, tsnap, fbase, n * fs, nf) == 1) {
@@ -4441,6 +4457,14 @@ final class Textpass {
         }
         while (x < n) {
             int differ = tcRowsDiffer(model, tsnap, 3, x * ms, (x + 1) * ms);
+            int xcp = Tabledata.tdColdAt(model, x * ms);
+            int rdiff = 0;
+            if (xcp >= 0) {
+                rdiff = tcRowsDiffer(model, tsnap, 3, xcp, xcp + Tabledata.tdColdCount());
+            }
+            if (rdiff == 1) {
+                differ = 1;
+            }
             if (differ == 0) {
                 differ = tcRowsDiffer(facts, tsnap, fbase, x * fs, (x + 1) * fs);
             }
@@ -4452,7 +4476,7 @@ final class Textpass {
             if (differ == 1) {
                 changed += 1;
                 tcTaint(up, tdirty, x);
-                if ((tcOnlyBlockPending(model, facts, tsnap, 3, x * ms, fbase, x * fs) == 1) && ((x >= na) || (tcRowsDiffer(auto, tsnap, abase, x, x + 1) == 0))) {
+                if (((rdiff == 0) && (tcOnlyBlockPending(model, facts, tsnap, 3, x * ms, fbase, x * fs) == 1)) && ((x >= na) || (tcRowsDiffer(auto, tsnap, abase, x, x + 1) == 0))) {
                     Port.cellsSet(tdirty, x, 1);
                 } else if (Port.cellsAt(down, x) == 0) {
                     tcTaintDown(boxes, kids, tdirty, down, x);
@@ -4579,6 +4603,18 @@ final class Textpass {
             a = tcLane(a, w3, ka, 29);
             b = tcLane(b, w3, kb, 31);
         }
+        // D1774: AND ITS COLD RECORD'S FIELDS, which are its row's: the
+        // record is in the tail, which `tc-hash-tail` passes by.
+        int cp = Tabledata.tdColdAt(model, m0);
+        int j = 0;
+        if (cp >= 0) {
+            while (j < Tabledata.tdColdCount()) {
+                long w4 = tcWord(Port.cellsAt(model, cp + j), Port.cellsAt(model, (cp + j) + 1));
+                a = tcLane(a, w4, ka, 29);
+                b = tcLane(b, w4, kb, 31);
+                j += 2;
+            }
+        }
         return tcPutLanes(out, at, a, b);
     }
     public static int tcHashTail(Port.Cells model, int m0, Port.Cells facts, int f0, Port.Cells out, int at) {
@@ -4591,10 +4627,14 @@ final class Textpass {
         long b = tcK64(1359893119, -1521486534);
         int i = m0;
         while (i < nm) {
-            long w = tcWord(i, Port.cellsAt(model, i));
-            a = tcLane(a, w, ka, 29);
-            b = tcLane(b, w, kb, 31);
-            i += 1;
+            if (Tabledata.tdColdOwned(model, i, m0) == 1) {
+                i += Tabledata.tdColdWidth();
+            } else {
+                long w = tcWord(i, Port.cellsAt(model, i));
+                a = tcLane(a, w, ka, 29);
+                b = tcLane(b, w, kb, 31);
+                i += 1;
+            }
         }
         i = f0;
         while (i < nf) {

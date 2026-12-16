@@ -1,0 +1,103 @@
+inputs 1
+== model prelude-end rows 112726 loop-end rows 112726
+ 0 default 0 | prelude-end 1825 (1.62%) in 1 | loop-end 1825 (1.62%) in 1 reads/box 27.5 writes/box 0.06 changes/box 0.01
+ 1 default 0 | prelude-end 2017 (1.79%) in 1 | loop-end 2017 (1.79%) in 1 reads/box 9.8 writes/box 0.06 changes/box 0.01
+ 2 default 0 | prelude-end 577 (0.51%) in 1 | loop-end 577 (0.51%) in 1 reads/box 20.4 writes/box 0.06 changes/box 0.00
+ 3 default 0 | prelude-end 192 (0.17%) in 1 | loop-end 192 (0.17%) in 1 reads/box 19.8 writes/box 0.06 changes/box 0.00
+ 4 default 0 | prelude-end 4608 (4.09%) in 1 | loop-end 4608 (4.09%) in 1 reads/box 19.5 writes/box 0.06 changes/box 0.04
+ 5 default 0 | prelude-end 4608 (4.09%) in 1 | loop-end 4608 (4.09%) in 1 reads/box 11.2 writes/box 0.06 changes/box 0.04
+ 6 default 0 | prelude-end 5634 (5.00%) in 1 | loop-end 5634 (5.00%) in 1 reads/box 39.3 writes/box 0.06 changes/box 0.04
+ 7 default 0 | prelude-end 4608 (4.09%) in 1 | loop-end 4608 (4.09%) in 1 reads/box 33.8 writes/box 0.06 changes/box 0.04
+ 8 default 0 | prelude-end 112726 (100.00%) in 1 | loop-end 112726 (100.00%) in 1 reads/box 16.2 writes/box 0.13 changes/box 0.12
+ 9 default 0 | prelude-end 112726 (100.00%) in 1 | loop-end 112726 (100.00%) in 1 reads/box 21.4 writes/box 0.07 changes/box 0.07
+10 default 0 | prelude-end 4608 (4.09%) in 1 | loop-end 4608 (4.09%) in 1 reads/box 10.6 writes/box 0.04 changes/box 0.04
+11 default 0 | prelude-end 4608 (4.09%) in 1 | loop-end 4608 (4.09%) in 1 reads/box 10.6 writes/box 0.04 changes/box 0.04
+12 default 0 | prelude-end 5154 (4.57%) in 1 | loop-end 5154 (4.57%) in 1 reads/box 10.6 writes/box 0.04 changes/box 0.04
+13 default 0 | prelude-end 4608 (4.09%) in 1 | loop-end 4608 (4.09%) in 1 reads/box 10.6 writes/box 0.04 changes/box 0.04
+14 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 15.0 writes/box 0.00 changes/box 0.00
+15 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 15.0 writes/box 0.00 changes/box 0.00
+16 default -1200000001 | prelude-end 385 (0.34%) in 1 | loop-end 385 (0.34%) in 1 reads/box 14.5 writes/box 0.04 changes/box 0.00
+17 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 17.1 writes/box 0.00 changes/box 0.00
+18 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 17.1 writes/box 0.00 changes/box 0.00
+19 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 17.1 writes/box 0.00 changes/box 0.00
+20 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 17.1 writes/box 0.00 changes/box 0.00
+21 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 15.1 writes/box 0.00 changes/box 0.00
+22 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 15.1 writes/box 0.00 changes/box 0.00
+23 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 15.1 writes/box 0.00 changes/box 0.00
+24 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 15.1 writes/box 0.00 changes/box 0.00
+25 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 15.1 writes/box 0.00 changes/box 0.00
+26 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 15.1 writes/box 0.00 changes/box 0.00
+27 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 8.5 writes/box 0.00 changes/box 0.00
+28 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 13.3 writes/box 0.00 changes/box 0.00
+29 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 12.6 writes/box 0.00 changes/box 0.00
+30 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 6.0 writes/box 0.00 changes/box 0.00
+31 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 6.0 writes/box 0.00 changes/box 0.00
+32 default 0 | prelude-end 13346 (11.84%) in 1 | loop-end 13346 (11.84%) in 1 reads/box 67.5 writes/box 0.12 changes/box 0.12
+33 default 0 | prelude-end 288 (0.26%) in 1 | loop-end 288 (0.26%) in 1 reads/box 5.1 writes/box 0.00 changes/box 0.00
+34 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+35 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+36 default 1000 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+37 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+38 default 4 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+39 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+40 default 0 | prelude-end 102068 (90.55%) in 1 | loop-end 102068 (90.55%) in 1 reads/box 5.0 writes/box 0.00 changes/box 0.00
+41 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+42 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+43 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+44 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+45 default 0 | prelude-end 2880 (2.55%) in 1 | loop-end 2880 (2.55%) in 1 reads/box 5.3 writes/box 0.04 changes/box 0.03
+46 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+47 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+48 default 0 | prelude-end 4320 (3.83%) in 1 | loop-end 4320 (3.83%) in 1 reads/box 5.3 writes/box 0.04 changes/box 0.04
+49 default 4 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+50 default -1200000001 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+51 default 4 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+52 default 0 | prelude-end 385 (0.34%) in 1 | loop-end 385 (0.34%) in 1 reads/box 8.0 writes/box 0.01 changes/box 0.00
+53 default -1200000001 | prelude-end 13346 (11.84%) in 1 | loop-end 13346 (11.84%) in 1 reads/box 7.7 writes/box 0.13 changes/box 0.12
+54 default -1200000001 | prelude-end 13346 (11.84%) in 1 | loop-end 13346 (11.84%) in 1 reads/box 7.6 writes/box 0.13 changes/box 0.12
+55 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+56 default 0 | prelude-end 385 (0.34%) in 1 | loop-end 385 (0.34%) in 1 reads/box 21.2 writes/box 0.01 changes/box 0.00
+57 default -1 | prelude-end 6336 (5.62%) in 1 | loop-end 6336 (5.62%) in 1 reads/box 429.5 writes/box 0.06 changes/box 0.06
+58 default -1 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+59 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+60 default -1 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 18.8 writes/box 0.00 changes/box 0.00
+61 default -1 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 18.8 writes/box 0.00 changes/box 0.00
+62 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+63 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+64 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+65 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+66 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 57.0 writes/box 0.00 changes/box 0.00
+67 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+68 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0 reads/box 5.0 writes/box 0.00 changes/box 0.00
+== facts prelude-end rows 112726 loop-end rows 112726
+ 0 default 1 | prelude-end 385 (0.34%) in 1 | loop-end 385 (0.34%) in 1
+ 1 default 0 | prelude-end 27462 (24.36%) in 1 | loop-end 27462 (24.36%) in 1
+ 2 default 0 | prelude-end 7010 (6.22%) in 1 | loop-end 7010 (6.22%) in 1
+ 3 default 0 | prelude-end 4320 (3.83%) in 1 | loop-end 4320 (3.83%) in 1
+ 4 default 0 | prelude-end 4320 (3.83%) in 1 | loop-end 4320 (3.83%) in 1
+ 5 default 1 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0
+ 6 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0
+ 7 default 1 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0
+ 8 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0
+ 9 default 0 | prelude-end 21316 (18.91%) in 1 | loop-end 21316 (18.91%) in 1
+10 default 0 | prelude-end 1 (0.00%) in 1 | loop-end 1 (0.00%) in 1
+11 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0
+12 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0
+13 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0
+14 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0
+15 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0
+16 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0
+17 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0
+== texts prelude-end rows 112726 loop-end rows 112726
+ 0 default -1 | prelude-end 53062 (47.07%) in 1 | loop-end 53062 (47.07%) in 1
+ 1 default 0 | prelude-end 53062 (47.07%) in 1 | loop-end 53062 (47.07%) in 1
+ 2 default -1 | prelude-end 53062 (47.07%) in 1 | loop-end 53062 (47.07%) in 1
+ 3 default 0 | prelude-end 53062 (47.07%) in 1 | loop-end 53062 (47.07%) in 1
+ 4 default -1 | prelude-end 53062 (47.07%) in 1 | loop-end 53062 (47.07%) in 1
+ 5 default 0 | prelude-end 53062 (47.07%) in 1 | loop-end 53062 (47.07%) in 1
+ 6 default -1 | prelude-end 53062 (47.07%) in 1 | loop-end 53062 (47.07%) in 1
+ 7 default -1 | prelude-end 5320 (4.72%) in 1 | loop-end 5320 (4.72%) in 1
+ 8 default 0 | prelude-end 5320 (4.72%) in 1 | loop-end 5320 (4.72%) in 1
+ 9 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0
+10 default 0 | prelude-end 53062 (47.07%) in 1 | loop-end 53062 (47.07%) in 1
+11 default 0 | prelude-end 0 (0.00%) in 0 | loop-end 0 (0.00%) in 0

@@ -1,0 +1,5 @@
+m1 reached gen
+m1 result: 0 ok, 1 FAIL lines
+--- FAIL: TestAColdFieldReadsWhatWasLastWritten (0.00s)
+    assert.go:43: a record for each box written a value not its default, and no other
+    assert.go:43: each record past the last row, named by its box alone

@@ -683,7 +683,7 @@ func TestASlottedTableModelAnswersWhatTheDenseOneDoes(t *testing.T) {
 			if tabledata.TdAuthored(dense, b, 9) != tabledata.TdAuthored(slot, b, 9) {
 				bad += 1
 			}
-			if tabledata.TdAuthored(dense, b, 16) != tabledata.TdAuthored(slot, b, 16) {
+			if tabledata.TdAuthored(dense, b, tabledata.TdColdBase()) != tabledata.TdAuthored(slot, b, tabledata.TdColdBase()) {
 				bad += 1
 			}
 		}

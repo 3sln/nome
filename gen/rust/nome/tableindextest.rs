@@ -670,7 +670,7 @@ fn test_a_slotted_table_model_answers_what_the_dense_one_does() {
             if td_authored(dense, b, 9) != td_authored(slot, b, 9) {
                 bad += 1;
             }
-            if td_authored(dense, b, 16) != td_authored(slot, b, 16) {
+            if td_authored(dense, b, td_cold_base()) != td_authored(slot, b, td_cold_base()) {
                 bad += 1;
             }
         }

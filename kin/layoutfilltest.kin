@@ -10,7 +10,7 @@
 (ns nome.layoutfilltest
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
-            [nome.port :refer [cells-at cells-push cells-set cells-len]]
+            [nome.port :refer [cells-at cells-push cells-set cells-len cells-drop]]
             [nome.usedtext :refer [ut-ids-refresh ut-slot-count ut-stride us-flex-grow
                                    us-flex-shrink us-flex-basis
                                    us-flex-direction us-justify-content
@@ -27,7 +27,7 @@
                                    us-grid-column-start us-grid-row-end]]
             [nome.boxtree :refer [box-stride]]
             [nome.dom :refer [node-stride nk-element nk-text]]
-            [nome.layoutfill :refer [lo-flex-cells lo-multicol-cells
+            [nome.layoutfill :refer [lo-facts-commit lo-facts-cold lo-flex-cells lo-multicol-cells
                                      lo-grid-columns lo-positioned-rows
                                      lo-layout-facts lo-display
                                      lo-represents lo-facts-box lo-facts-units]]
@@ -458,11 +458,14 @@
               (cells-push parents 0)
               (cells-push parents -1))
             (set b (+ b 1)))))
-    (let [^:mut ^I32 k 0]
+    (let [^:mut ^I32 k 0 ^Cells one (new-cells) ^Cells stash (new-cells)]
       (while (< k 4)
-        (do (lo-facts-box boxes kids nodes (new-cells) present txt rows sizes lens imgs
-                          wmd parents names text toks k 0 0 1024 facts model)
-            (set k (+ k 1)))))
+        (do (cells-drop one 0)
+            (lo-facts-box boxes kids nodes (new-cells) present txt rows sizes lens imgs
+                          wmd parents names text toks k k 0 1024 facts one)
+            (lo-facts-commit one model stash k)
+            (set k (+ k 1))))
+      (lo-facts-cold model stash))
     (assert-that (> (cells-len names) 0) "the loop interned the names")
     (assert-eq (lo-facts-units boxes kids nodes (new-cells) txt rows sizes lens imgs wmd
                                present parents unames utext toks 0 1024 1 1 ufacts umodel)

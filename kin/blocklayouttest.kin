@@ -25,6 +25,7 @@
             [nome.port :refer [cells-push cells-len cells-drop cells-set
                                cells-at]]
             [nome.adjoin :refer [af-push]]
+            [nome.tabledata :refer [td-cold-count]]
             [nome.blocklayout :refer [bl-layout bl-margin bm-push bm-stride bl-cn-room
                                       bl-gx-build bl-gx bl-gx-first bl-gx-starting bl-gx-cell
                                       bl-grid-reach bl-grid-reach-walk bl-grid-carries
@@ -530,8 +531,8 @@
 ;; --------------------------------------------------------------- the arenas
 
 (deftest test-the-arenas
-  (assert-eq (bm-stride) 69
-             "the box model stride includes five preferred-ratio/natural-size cells (D1177)")
+  (assert-eq (+ (bm-stride) (td-cold-count)) 70
+             "the 69 fields of D1177's row: 27 hot cells, a record pointer and 42 cold ones (D1774)")
   ;; A FRESH ROW'S `align-content` IS `stretch` (D960), `ca-stretch`'s 4:
   ;; `normal` is `stretch` in a flex container (css-align-3 §5.3.3), so a
   ;; caller that never sets the cell gets the initial value's behaviour.
@@ -2154,8 +2155,17 @@
     (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
     (af-push facts 0 1 1 0 0 0 0 1 0 0 0 clear)
     (bm-push model 0 0 0 0 0 0 0 0 bsize isize)
-    (bm-set-float model me side)
-    (return 0)))
+    (comment "D1774: its side is a cold field, set once every row is pushed")
+    (comment "(`set-floats`): a cold record goes past the last row.")
+    (return me)))
+
+(defn ^I32 set-floats [^:mut ^Cells model ^Cells sides]
+  (comment "Each (box, side) pair of `sides` as `bm-set-float` sets it.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len sides))
+      (do (bm-set-float model (cells-at sides i) (cells-at sides (+ i 1)))
+          (set i (+ i 2)))))
+  (return 0))
 
 ;; A FLOAT TAKES NO ROOM IN THE FLOW: the block after it starts at the top, and
 ;; a parent that is no formatting context's root is as tall as its flow.
@@ -2168,6 +2178,7 @@
     (push-float boxes facts model 6400 3200 1 0)
     (push-box boxes facts model 0 0 1280 0 0 0 0 0 0 0 1 0 0)
     (push-kid kids 1) (push-kid kids 2)
+    (bm-set-float model 1 1)
     (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
       (assert-eq (fr-at frags r (ff-count)) 2 "the float is a child like any other")
       (assert-eq (fr-child-block frags links r 0) 0 "placed at the top")
@@ -2187,6 +2198,7 @@
     (push-float boxes facts model 3200 640 1 0)
     (push-float boxes facts model 1920 640 2 0)
     (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
+    (bm-set-float model 1 1) (bm-set-float model 2 1) (bm-set-float model 3 2)
     (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
       (assert-eq (fr-child-inline frags links r 0) 0 "the first at the start")
       (assert-eq (fr-child-inline frags links r 1) 6400 "the second beside it")
@@ -2208,6 +2220,7 @@
     (push-float boxes facts model 1920 1920 1 0)
     (push-box boxes facts model 0 0 640 0 0 0 0 0 0 0 1 0 1)
     (push-kid kids 1) (push-kid kids 2) (push-kid kids 4) (push-kid kids 3)
+    (bm-set-float model 3 1)
     (let [^I32 r (lay frags links results boxes kids facts model flts 12800)
           ^I32 b (fr-child frags links r 1)]
       (assert-eq (fr-child-block frags links r 1) 640 "B below A")
@@ -2237,6 +2250,7 @@
     (push-box boxes facts model 0 0 640 0 0 0 0 0 0 0 1 0 1)
     (push-kid kids 1) (push-kid kids 2) (push-kid kids 5)
     (push-kid kids 3) (push-kid kids 4)
+    (bm-set-float model 4 1)
     (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
       (assert-eq (fr-child-block frags links r 1) 1920
                  "B sits below its child's escaped margin")
@@ -2254,6 +2268,7 @@
     (push-box boxes facts model 1 1 (lu-none) 0 0 0 0 0 0 0 1 0 0)
     (push-float boxes facts model 1920 1920 1 0)
     (push-kid kids 1) (push-kid kids 2)
+    (bm-set-float model 2 1)
     (let [^I32 r (lay frags links results boxes kids facts model flts 12800)
           ^I32 nb (fr-child frags links r 0)]
       (assert-eq (bsize frags nb) 0
@@ -2271,6 +2286,7 @@
     (push-float boxes facts model 6400 1920 1 0)
     (push-box boxes facts model 0 0 640 0 0 0 0 0 0 0 1 1 0)
     (push-kid kids 1) (push-kid kids 2)
+    (bm-set-float model 1 1)
     (let [^I32 r (lay frags links results boxes kids facts model flts 12800)
           ^I32 nx (fr-child frags links r 1)]
       (assert-eq (isize frags nx) 6400
@@ -2290,6 +2306,7 @@
     (push-float boxes facts model 1920 640 1 0)
     (push-box boxes facts model 0 0 640 1920 0 0 0 0 0 0 1 0 0)
     (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
+    (bm-set-float model 2 1)
     (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
       (assert-eq (fr-child-block frags links r 2) 2560
                  "the two margins are one")
@@ -2309,6 +2326,7 @@
     (push-float boxes facts model 6400 640 1 0)
     (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
     (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
+    (bm-set-float model 2 1)
     (let [^I32 r (lay-room frags links results boxes kids facts model flts
                            12800 1920 (fr-complete))
           ^I32 b (fr-child frags links r 0)]
@@ -2336,9 +2354,14 @@
     (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
     (af-push facts 0 1 1 0 0 0 0 1 0 0 0 0)
     (bm-push model 0 0 0 0 0 0 0 0 bsize isize)
-    (bm-set-float model me 1)
-    (bm-set-anchor model me line before)
+    (comment "D1774: its float side and anchor are cold fields, set by the")
+    (comment "caller once every row is pushed (`set-inline-float`).")
     (return me)))
+
+(defn ^I32 set-inline-float [^:mut ^Cells model ^I32 me ^I32 line ^I32 before]
+  (bm-set-float model me 1)
+  (bm-set-anchor model me line before)
+  (return me))
 
 (defn ^I32 anchored-para [^:mut ^Cells boxes ^:mut ^Cells kids
                           ^:mut ^Cells facts ^:mut ^Cells model
@@ -2350,8 +2373,10 @@
   (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
   (af-push facts 1 0 0 0 0 1 0 1 0 0 0 0)
   (bm-push model 0 0 0 0 0 0 0 0 (lu-none) (sz-auto))
-  (push-inline-float boxes facts model 4800 ha la ba)
-  (push-inline-float boxes facts model 4800 640 lb bb)
+  (let [^I32 fa (push-inline-float boxes facts model 4800 ha la ba)
+        ^I32 fb (push-inline-float boxes facts model 4800 640 lb bb)]
+    (set-inline-float model fa la ba)
+    (set-inline-float model fb lb bb))
   (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
   (cells-push lines 3) (cells-push lines 0)
   (cells-push heights 1280) (cells-push heights 1280) (cells-push heights 1280)
@@ -2891,12 +2916,13 @@
                           ^:mut ^Cells model ^:mut ^Cells kids ^I32 n ^I32 h
                           ^I32 gap]
   (push-box boxes facts model 0 n (lu-none) 0 0 640 640 0 0 1 1 1 0)
-  (bm-set-multicol model 0 (mu-auto) 2 gap (pc-balance-last))
   (let [^:mut ^I32 i 0]
     (while (< i n)
       (do (push-box boxes facts model 0 0 h 0 0 0 0 0 0 0 1 0 0)
           (push-kid kids (+ i 1))
           (set i (+ i 1))))
+    (comment "D1774: the multicol cells are cold, set once every row is in.")
+    (bm-set-multicol model 0 (mu-auto) 2 gap (pc-balance-last))
     (return 0)))
 
 (defn ^I32 atomic-kids [^:mut ^Cells brk ^I32 n]

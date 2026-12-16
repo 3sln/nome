@@ -39,7 +39,7 @@
             [nome.sizing :refer [sz-auto]]
             [nome.fragment :refer [fr-at ff-inline-size]]
             [nome.tablelayout :refer [tl-widths]]
-            [nome.tabledata :refer [td-base td-at td-rows td-nrows td-wrapper]]
+            [nome.tabledata :refer [td-base td-at td-rows td-nrows td-wrapper td-cold-get td-cold-put td-cold td-cold-base td-cold-default td-cold-tag td-cold-width td-cold-count td-cold-owned td-field-get td-field-put]]
             [nome.breaks :refer [bk-page bk-forces bk-type-page bk-clone]]
             [nome.para :refer [pa-context]]
             [nome.footarea :refer [fa-style]]
@@ -791,7 +791,14 @@
 
 (defn ^I32 fg-raw-field [^Cells raw ^I32 box ^I32 field]
   (comment "Field `field` of box `box`'s row: `fg-raw-cell` without the")
-  (comment "division for a box the packing holds a row of.")
+  (comment "division for a box the packing holds a row of. A cold field")
+  (comment "(D1774) through the row's record pointer, the record read from")
+  (comment "the tail, whose addresses the packing keeps.")
+  (if (>= field (td-cold-base))
+    (let [^I32 p (fg-raw-field raw box (td-cold))]
+      (if (or (< p 0) (> p (- (fg-raw-len raw) (td-cold-width)))) (return (td-cold-default field)))
+      (if (!= (fg-raw-cell raw p) (td-cold-tag)) (return (td-cold-default field)))
+      (return (fg-raw-cell raw (+ (+ p 2) (- field (td-cold-base)))))))
   (if (== (fg-packed raw) 1)
     (if (and (>= box 0) (< box (cells-at raw 1)))
       (return (cells-at raw (+ (cells-at raw (+ (fg-pk-head) box)) field)))))
@@ -899,7 +906,7 @@
             (if (>= p 0) (return (fg-raw-cell model (+ p 1))))))
         (return (fg-raw-field model box field))))
   (if (== field (bm-grid-rowtab)) (return (bm-at model box field)))
-  (return (cells-at model (+ (* box (bm-stride)) field))))
+  (return (td-field-get model (* box (bm-stride)) field)))
 
 (defn ^I32 fg-raw-base [^Cells raw ^I32 b]
   (comment "Where box b's row starts in `raw` -- its own cells, dense, or the")
@@ -961,19 +968,29 @@
           (set k (- k 2))))
     (return (cells-len model))))
 
+(defn ^I32 fg-row-field [^Cells raw ^I32 rb ^I32 field]
+  (comment "Field `field` of the row at `rb` in `raw`, packed or not: a cold")
+  (comment "one (D1774) through the row's record pointer into the tail.")
+  (if (>= field (td-cold-base))
+    (let [^I32 p (cells-at raw (+ rb (td-cold)))]
+      (if (or (< p 0) (> p (- (fg-raw-len raw) (td-cold-width)))) (return (td-cold-default field)))
+      (if (!= (fg-raw-cell raw p) (td-cold-tag)) (return (td-cold-default field)))
+      (return (fg-raw-cell raw (+ (+ p 2) (- field (td-cold-base)))))))
+  (return (cells-at raw (+ rb field))))
+
 (defn ^I32 fg-at-row [^Cells raw ^I32 rb ^I32 rn ^I32 b ^I32 field]
   (comment "`fg-at raw rn b field` with box b's row at `rb` (`fg-raw-base`).")
   (if (or (< b 0) (>= b rn)) (return 0))
   (if (or (< rb 0) (== field (bm-grid-rowtab))) (return (fg-at raw rn b field)))
-  (return (cells-at raw (+ rb field))))
+  (return (fg-row-field raw rb field)))
 
 (defn ^I32 fg-rcell [^Cells raw ^I32 rb ^I32 b ^I32 field]
   (comment "Cell `field` of box b's row, unbounded as the dense read was.")
   (if (< rb 0) (return (fg-raw-field raw b field)))
-  (return (cells-at raw (+ rb field))))
+  (return (fg-row-field raw rb field)))
 
 (defn ^I32 fg-style-cell [^Cells raw ^I32 rb ^I32 rn ^I32 b ^I32 field ^:mut ^Cells out]
-  (let [^I32 v (fg-at-row raw rb rn b field)] (cells-set out (+ (* b (bm-stride)) field) v))
+  (let [^I32 v (fg-at-row raw rb rn b field)] (td-field-put out (* b (bm-stride)) field v))
   (return 0))
 
 ;; Explicit style sizes re-resolve. An auto size assigned by an intrinsic
@@ -984,7 +1001,7 @@
     (if (and (== v (sz-auto)) (== (fg-at-row raw rb rn b pct) (sz-auto)))
       (if (!= (fg-at source sn b field) (sz-auto))
         (set v (+ (+ (fg-at source sn b field) (fg-at source sn b before)) (fg-at source sn b after)))))
-    (cells-set out (+ (* b (bm-stride)) field) v))
+    (td-field-put out (* b (bm-stride)) field v))
   (return 0))
 
 ;; ------------------------------------------- the binding-relative insets
@@ -1068,7 +1085,7 @@
   (comment "inset at `at`, unless it is `auto`.")
   (if (== (cells-at insets at) 0) (return 0))
   (cells-set out (+ (* b (bm-stride)) k) (cells-at insets (+ at 1)))
-  (cells-set out (+ (* b (bm-stride)) (+ (bm-edge-pct) k)) (cells-at insets (+ at 2)))
+  (td-cold-put out (* b (bm-stride)) (+ (bm-edge-pct) k) (cells-at insets (+ at 2)))
   (return 1))
 
 (defn ^:pub ^I32 fg-apply-insets [^Cells insets ^I32 side ^Cells facts ^:mut ^Cells out]
@@ -1109,7 +1126,7 @@
     (if (and (== v (sz-auto)) (== (fg-at-row raw rb rn b pct) (sz-auto)))
       (if (!= size (sz-auto))
         (set v (+ (+ size before) after))))
-    (cells-set out (+ (* b (bm-stride)) field) v))
+    (td-field-put out (* b (bm-stride)) field v))
   (return 0))
 
 (defn ^I32 fg-restore [^Cells raw ^Cells source ^Cells boxes ^:mut ^Cells out]
@@ -1121,8 +1138,7 @@
                 ^I32 flags (fg-at-row raw rb rn b (bm-border-box))]
             (while (< k 8)
               (do (cells-set out (+ row k) (fg-rcell raw rb b k))
-                  (cells-set out (+ (+ row (bm-edge-pct)) k)
-                                  (fg-rcell raw rb b (+ (bm-edge-pct) k)))
+                  (td-cold-put out row (+ (bm-edge-pct) k) (fg-rcell raw rb b (+ (bm-edge-pct) k)))
                   (set k (+ k 1))))
             (if (== (bit-and flags 1) 1)
               (do (fg-style-size raw rb rn source sn b (bm-inline-size) (bm-inline-pct)
@@ -1175,8 +1191,7 @@
                 ^I32 src-bbox (fg-self-at out own row (bm-border-box))]
             (while (< k 8)
               (do (cells-set out (+ row k) (fg-rcell raw rb b k))
-                  (cells-set out (+ (+ row (bm-edge-pct)) k)
-                                  (fg-rcell raw rb b (+ (bm-edge-pct) k)))
+                  (td-cold-put out row (+ (bm-edge-pct) k) (fg-rcell raw rb b (+ (bm-edge-pct) k)))
                   (set k (+ k 1))))
             (if (== (bit-and flags 1) 1)
               (do (fg-style-size-of raw rb rn src-isize src-istart src-iend b (bm-inline-size) (bm-inline-pct) out)
@@ -1228,10 +1243,10 @@
       (do (if (== (bx-at boxes b (bf-inner)) (it-table))
             (let [^I32 wrap (td-at model b (td-wrapper))]
               (cells-set model (+ (* b s) (bm-inline-size)) (sz-auto))
-              (cells-set model (+ (* b s) (bm-inline-pct)) (sz-auto))
+              (td-cold-put model (* b s) (bm-inline-pct) (sz-auto))
               (if (>= wrap 0)
                 (do (cells-set model (+ (* wrap s) (bm-inline-size)) (fg-at raw rn wrap (bm-inline-size)))
-                    (cells-set model (+ (* wrap s) (bm-inline-pct)) (fg-at raw rn wrap (bm-inline-pct)))))))
+                    (td-cold-put model (* wrap s) (bm-inline-pct) (fg-at raw rn wrap (bm-inline-pct)))))))
           (set b (+ b 1)))))
   (return 0))
 
@@ -1419,6 +1434,31 @@
                        root width height dir out)))
   (return 1))
 
+(defn ^I32 fg-cold-cell-of [^Cells model ^I32 at ^I32 rows]
+  (comment "D1774: which cold field the tail cell `at` is -- of the record")
+  (comment "(`td-cold-owned`) that starts within `td-cold-count` + 1 cells")
+  (comment "before it -- or -1 for a tail cell no cold record's fields hold.")
+  (let [^:mut ^I32 q (- at 2) ^I32 lo (- at (+ (td-cold-count) 1))]
+    (while (and (>= q lo) (>= q rows))
+      (do (if (== (td-cold-owned model q rows) 1) (return (- (- at q) 2)))
+          (set q (- q 1))))
+    (return -1)))
+
+(defn ^I32 fg-lend-cell-ok [^Cells frame ^I32 at ^I32 rows ^I32 s]
+  (comment "Whether a cell where frame and source differ may stand lent: a")
+  (comment "row's cell but its cold record's pointer and its table slot, or")
+  (comment "a cold record's cell but the flex direction (D1774: the cold")
+  (comment "fields were row cells, which the lend always let differ, but a")
+  (comment "box's flex direction, which the flow reads of the source).")
+  (if (>= at rows)
+    (let [^I32 k (fg-cold-cell-of frame at rows)]
+      (if (< k 0) (return 0))
+      (if (== (+ k (td-cold-base)) (bm-flex-dir)) (return 0))
+      (return 1)))
+  (let [^I32 f (rem at s)]
+    (if (or (== f (td-cold)) (== f (bm-grid-rowtab))) (return 0)))
+  (return 1))
+
 (defn ^:pub ^I32 fg-frame-lend [^:mut ^Cells model ^Cells frame ^Cells boxes ^:mut ^Cells log]
   (comment "The source `model` given back where `frame` can stand for it:")
   (comment "its cells that differ kept in `log` (address, source cell), and")
@@ -1428,8 +1468,8 @@
         ^I32 rows (* (bx-count boxes) (bm-stride)) ^:mut ^I32 i 0]
     (if (< k 0) (do (cells-drop log 0) (return 0)))
     (while (< i (cells-len log))
-      (let [^I32 at (cells-at log i) ^I32 f (rem (cells-at log i) s)]
-        (if (or (>= at rows) (or (== f (bm-flex-dir)) (== f (bm-grid-rowtab))))
+      (let [^I32 at (cells-at log i)]
+        (if (== (fg-lend-cell-ok frame at rows s) 0)
           (do (cells-drop log 0) (return 0)))
         (set i (+ i 2)))))
   (cells-release model)
@@ -1684,8 +1724,8 @@
         ^I32 rows (* (bx-count boxes) (bm-stride)) ^:mut ^I32 i 0 ^:mut ^I32 ok 1]
     (if (< k 0) (set ok 0))
     (while (and (== ok 1) (< i (cells-len log)))
-      (let [^I32 at (cells-at log i) ^I32 f (rem (cells-at log i) s)]
-        (if (or (>= at rows) (or (== f (bm-flex-dir)) (== f (bm-grid-rowtab))))
+      (let [^I32 at (cells-at log i)]
+        (if (== (fg-lend-cell-ok frame at rows s) 0)
           (set ok 0))
         (set i (+ i 2))))
     (if (== ok 0)

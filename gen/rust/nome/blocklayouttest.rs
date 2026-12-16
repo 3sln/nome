@@ -13,6 +13,7 @@ use crate::nome::modelmeta::*;
 use crate::nome::multicol::*;
 use crate::nome::pagecol::*;
 use crate::nome::sizing::*;
+use crate::nome::tabledata::*;
 use crate::nome::wm::*;
 
 pub(crate) fn push_kid(mut kids: &mut crate::port::Cells, k: i32) -> i32 {
@@ -469,7 +470,7 @@ fn test_layout_is_a_pure_function() {
 }
 #[test]
 fn test_the_arenas() {
-    crate::port::assert_eq(bm_stride(), 69, "the box model stride includes five preferred-ratio/natural-size cells (D1177)");
+    crate::port::assert_eq(bm_stride() + td_cold_count(), 70, "the 69 fields of D1177's row: 27 hot cells, a record pointer and 42 cold ones (D1774)");
     let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let row: i32 = bm_push(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     crate::port::assert_eq(bm_at(fresh, row, bm_align_content()), 4, "a fresh row's align-content is stretch");
@@ -1764,7 +1765,17 @@ pub(crate) fn push_float(mut boxes: &mut crate::port::Cells, mut facts: &mut cra
     crate::port::cells_push(boxes, 0);
     af_push(facts, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, clear);
     bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, bsize, isize);
-    bm_set_float(model, me, side);
+    // D1774: its side is a cold field, set once every row is pushed
+    // (`set-floats`): a cold record goes past the last row.
+    return me;
+}
+pub(crate) fn set_floats(mut model: &mut crate::port::Cells, sides: &mut crate::port::Cells) -> i32 {
+    // Each (box, side) pair of `sides` as `bm-set-float` sets it.
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(sides) {
+        bm_set_float(model, crate::port::cells_at(sides, i), crate::port::cells_at(sides, i + 1));
+        i += 2;
+    }
     return 0;
 }
 #[test]
@@ -1782,6 +1793,7 @@ fn test_a_float_takes_no_flow_space() {
     push_box(boxes, facts, model, 0, 0, 1280, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
     push_kid(kids, 1);
     push_kid(kids, 2);
+    bm_set_float(model, 1, 1);
     let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
     crate::port::assert_eq(fr_at(frags, r, ff_count()), 2, "the float is a child like any other");
     crate::port::assert_eq(fr_child_block(frags, links, r, 0), 0, "placed at the top");
@@ -1806,6 +1818,9 @@ fn test_floats_stack_along_the_line() {
     push_kid(kids, 1);
     push_kid(kids, 2);
     push_kid(kids, 3);
+    bm_set_float(model, 1, 1);
+    bm_set_float(model, 2, 1);
+    bm_set_float(model, 3, 2);
     let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
     crate::port::assert_eq(fr_child_inline(frags, links, r, 0), 0, "the first at the start");
     crate::port::assert_eq(fr_child_inline(frags, links, r, 1), 6400, "the second beside it");
@@ -1831,6 +1846,7 @@ fn test_a_nested_float_is_cleared_in_the_parents_frame() {
     push_kid(kids, 2);
     push_kid(kids, 4);
     push_kid(kids, 3);
+    bm_set_float(model, 3, 1);
     let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
     let b: i32 = fr_child(frags, links, r, 1);
     crate::port::assert_eq(fr_child_block(frags, links, r, 1), 640, "B below A");
@@ -1862,6 +1878,7 @@ fn test_a_wrong_offset_guess_is_laid_out_again() {
     push_kid(kids, 5);
     push_kid(kids, 3);
     push_kid(kids, 4);
+    bm_set_float(model, 4, 1);
     let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
     crate::port::assert_eq(fr_child_block(frags, links, r, 1), 1920, "B sits below its child's escaped margin");
     crate::port::assert_eq(fr_child_block(frags, links, r, 2), 4480, "and C clears the float where it really is");
@@ -1881,6 +1898,7 @@ fn test_a_flow_root_contains_its_floats() {
     push_float(boxes, facts, model, 1920, 1920, 1, 0);
     push_kid(kids, 1);
     push_kid(kids, 2);
+    bm_set_float(model, 2, 1);
     let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
     let nb: i32 = fr_child(frags, links, r, 0);
     crate::port::assert_eq(bsize(frags, nb), 0, "the child sharing the context is empty");
@@ -1901,6 +1919,7 @@ fn test_a_placed_float_narrows_a_flow_root() {
     push_box(boxes, facts, model, 0, 0, 640, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0);
     push_kid(kids, 1);
     push_kid(kids, 2);
+    bm_set_float(model, 1, 1);
     let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
     let nx: i32 = fr_child(frags, links, r, 1);
     crate::port::assert_eq(isize(frags, nx), 6400, "the box takes the band");
@@ -1924,6 +1943,7 @@ fn test_margins_collapse_across_a_float() {
     push_kid(kids, 1);
     push_kid(kids, 2);
     push_kid(kids, 3);
+    bm_set_float(model, 2, 1);
     let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
     crate::port::assert_eq(fr_child_block(frags, links, r, 2), 2560, "the two margins are one");
     crate::port::assert_eq(fr_child_block(frags, links, r, 1), 1920, "and the float is below the first");
@@ -1945,6 +1965,7 @@ fn test_a_retreat_drops_the_floats_it_placed() {
     push_kid(kids, 1);
     push_kid(kids, 2);
     push_kid(kids, 3);
+    bm_set_float(model, 2, 1);
     let r: i32 = lay_room(frags, links, results, boxes, kids, facts, model, flts, 12800, 1920, fr_complete());
     let b: i32 = fr_child(frags, links, r, 0);
     crate::port::assert_eq(fr_child_inline(frags, links, b, 0), 0, "the float is at the start, beside nothing");
@@ -1963,6 +1984,11 @@ pub(crate) fn push_inline_float(mut boxes: &mut crate::port::Cells, mut facts: &
     crate::port::cells_push(boxes, 0);
     af_push(facts, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0);
     bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, bsize, isize);
+    // D1774: its float side and anchor are cold fields, set by the
+    // caller once every row is pushed (`set-inline-float`).
+    return me;
+}
+pub(crate) fn set_inline_float(mut model: &mut crate::port::Cells, me: i32, line: i32, before: i32) -> i32 {
     bm_set_float(model, me, 1);
     bm_set_anchor(model, me, line, before);
     return me;
@@ -1980,8 +2006,10 @@ pub(crate) fn anchored_para(mut boxes: &mut crate::port::Cells, mut kids: &mut c
     crate::port::cells_push(boxes, 0);
     af_push(facts, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
     bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, lu_none(), sz_auto());
-    push_inline_float(boxes, facts, model, 4800, ha, la, ba);
-    push_inline_float(boxes, facts, model, 4800, 640, lb, bb);
+    let fa: i32 = push_inline_float(boxes, facts, model, 4800, ha, la, ba);
+    let fb: i32 = push_inline_float(boxes, facts, model, 4800, 640, lb, bb);
+    set_inline_float(model, fa, la, ba);
+    set_inline_float(model, fb, lb, bb);
     push_kid(kids, 1);
     push_kid(kids, 2);
     push_kid(kids, 3);
@@ -2508,13 +2536,14 @@ fn test_a_plain_containers_kid_gets_its_own_content_width() {
 }
 pub(crate) fn push_multicol(mut boxes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, n: i32, h: i32, gap: i32) -> i32 {
     push_box(boxes, facts, model, 0, n, lu_none(), 0, 0, 640, 640, 0, 0, 1, 1, 1, 0);
-    bm_set_multicol(model, 0, mu_auto(), 2, gap, pc_balance_last());
     let mut i: i32 = 0;
     while i < n {
         push_box(boxes, facts, model, 0, 0, h, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
         push_kid(kids, i + 1);
         i += 1;
     }
+    // D1774: the multicol cells are cold, set once every row is in.
+    bm_set_multicol(model, 0, mu_auto(), 2, gap, pc_balance_last());
     return 0;
 }
 pub(crate) fn atomic_kids(mut brk: &mut crate::port::Cells, n: i32) -> i32 {

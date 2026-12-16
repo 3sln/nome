@@ -459,7 +459,7 @@ public static class Blocklayouttest {
     }
     [Xunit.Fact]
     public static void TestTheArenas() {
-        Port.AssertEq(Blocklayout.BmStride(), 69, "the box model stride includes five preferred-ratio/natural-size cells (D1177)");
+        Port.AssertEq(Blocklayout.BmStride() + Tabledata.TdColdCount(), 70, "the 69 fields of D1177's row: 27 hot cells, a record pointer and 42 cold ones (D1774)");
         Port.Cells fresh = Port.NewCells();
         int row = Blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         Port.AssertEq(Blocklayout.BmAt(fresh, row, Blocklayout.BmAlignContent()), 4, "a fresh row's align-content is stretch");
@@ -1754,7 +1754,17 @@ public static class Blocklayouttest {
         Port.CellsPush(boxes, 0);
         Adjoin.AfPush(facts, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, clear);
         Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, bsize, isize);
-        Blocklayout.BmSetFloat(model, me, side);
+        // D1774: its side is a cold field, set once every row is pushed
+        // (`set-floats`): a cold record goes past the last row.
+        return me;
+    }
+    internal static int SetFloats(Port.Cells model, Port.Cells sides) {
+        // Each (box, side) pair of `sides` as `bm-set-float` sets it.
+        int i = 0;
+        while (i < Port.CellsLen(sides)) {
+            Blocklayout.BmSetFloat(model, Port.CellsAt(sides, i), Port.CellsAt(sides, i + 1));
+            i += 2;
+        }
         return 0;
     }
     [Xunit.Fact]
@@ -1772,6 +1782,7 @@ public static class Blocklayouttest {
         PushBox(boxes, facts, model, 0, 0, 1280, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
         PushKid(kids, 1);
         PushKid(kids, 2);
+        Blocklayout.BmSetFloat(model, 1, 1);
         int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
         Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 2, "the float is a child like any other");
         Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 0), 0, "placed at the top");
@@ -1796,6 +1807,9 @@ public static class Blocklayouttest {
         PushKid(kids, 1);
         PushKid(kids, 2);
         PushKid(kids, 3);
+        Blocklayout.BmSetFloat(model, 1, 1);
+        Blocklayout.BmSetFloat(model, 2, 1);
+        Blocklayout.BmSetFloat(model, 3, 2);
         int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
         Port.AssertEq(Fragment.FrChildInline(frags, links, r, 0), 0, "the first at the start");
         Port.AssertEq(Fragment.FrChildInline(frags, links, r, 1), 6400, "the second beside it");
@@ -1821,6 +1835,7 @@ public static class Blocklayouttest {
         PushKid(kids, 2);
         PushKid(kids, 4);
         PushKid(kids, 3);
+        Blocklayout.BmSetFloat(model, 3, 1);
         int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
         int b = Fragment.FrChild(frags, links, r, 1);
         Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 1), 640, "B below A");
@@ -1852,6 +1867,7 @@ public static class Blocklayouttest {
         PushKid(kids, 5);
         PushKid(kids, 3);
         PushKid(kids, 4);
+        Blocklayout.BmSetFloat(model, 4, 1);
         int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
         Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 1), 1920, "B sits below its child's escaped margin");
         Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 2), 4480, "and C clears the float where it really is");
@@ -1871,6 +1887,7 @@ public static class Blocklayouttest {
         PushFloat(boxes, facts, model, 1920, 1920, 1, 0);
         PushKid(kids, 1);
         PushKid(kids, 2);
+        Blocklayout.BmSetFloat(model, 2, 1);
         int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
         int nb = Fragment.FrChild(frags, links, r, 0);
         Port.AssertEq(Bsize(frags, nb), 0, "the child sharing the context is empty");
@@ -1891,6 +1908,7 @@ public static class Blocklayouttest {
         PushBox(boxes, facts, model, 0, 0, 640, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0);
         PushKid(kids, 1);
         PushKid(kids, 2);
+        Blocklayout.BmSetFloat(model, 1, 1);
         int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
         int nx = Fragment.FrChild(frags, links, r, 1);
         Port.AssertEq(Isize(frags, nx), 6400, "the box takes the band");
@@ -1914,6 +1932,7 @@ public static class Blocklayouttest {
         PushKid(kids, 1);
         PushKid(kids, 2);
         PushKid(kids, 3);
+        Blocklayout.BmSetFloat(model, 2, 1);
         int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
         Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 2), 2560, "the two margins are one");
         Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 1), 1920, "and the float is below the first");
@@ -1935,6 +1954,7 @@ public static class Blocklayouttest {
         PushKid(kids, 1);
         PushKid(kids, 2);
         PushKid(kids, 3);
+        Blocklayout.BmSetFloat(model, 2, 1);
         int r = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 1920, Fragment.FrComplete());
         int b = Fragment.FrChild(frags, links, r, 0);
         Port.AssertEq(Fragment.FrChildInline(frags, links, b, 0), 0, "the float is at the start, beside nothing");
@@ -1953,6 +1973,11 @@ public static class Blocklayouttest {
         Port.CellsPush(boxes, 0);
         Adjoin.AfPush(facts, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0);
         Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, bsize, isize);
+        // D1774: its float side and anchor are cold fields, set by the
+        // caller once every row is pushed (`set-inline-float`).
+        return me;
+    }
+    internal static int SetInlineFloat(Port.Cells model, int me, int line, int before) {
         Blocklayout.BmSetFloat(model, me, 1);
         Blocklayout.BmSetAnchor(model, me, line, before);
         return me;
@@ -1970,8 +1995,10 @@ public static class Blocklayouttest {
         Port.CellsPush(boxes, 0);
         Adjoin.AfPush(facts, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
         Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Lu.LuNone(), Sizing.SzAuto());
-        PushInlineFloat(boxes, facts, model, 4800, ha, la, ba);
-        PushInlineFloat(boxes, facts, model, 4800, 640, lb, bb);
+        int fa = PushInlineFloat(boxes, facts, model, 4800, ha, la, ba);
+        int fb = PushInlineFloat(boxes, facts, model, 4800, 640, lb, bb);
+        SetInlineFloat(model, fa, la, ba);
+        SetInlineFloat(model, fb, lb, bb);
         PushKid(kids, 1);
         PushKid(kids, 2);
         PushKid(kids, 3);
@@ -2498,13 +2525,14 @@ public static class Blocklayouttest {
     }
     internal static int PushMulticol(Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells kids, int n, int h, int gap) {
         PushBox(boxes, facts, model, 0, n, Lu.LuNone(), 0, 0, 640, 640, 0, 0, 1, 1, 1, 0);
-        Blocklayout.BmSetMulticol(model, 0, Multicol.MuAuto(), 2, gap, Pagecol.PcBalanceLast());
         int i = 0;
         while (i < n) {
             PushBox(boxes, facts, model, 0, 0, h, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
             PushKid(kids, i + 1);
             i += 1;
         }
+        // D1774: the multicol cells are cold, set once every row is in.
+        Blocklayout.BmSetMulticol(model, 0, Multicol.MuAuto(), 2, gap, Pagecol.PcBalanceLast());
         return 0;
     }
     internal static int AtomicKids(Port.Cells brk, int n) {

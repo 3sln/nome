@@ -12,7 +12,7 @@
   (:require [nome.formvalue :refer [fc-type]]
             [nome.lengthattach :refer [mp-attach mp-auto-min]]
             [nome.modelmeta :refer [mm-head-at mm-create-at]]
-            [nome.tabledata :refer [td-model-stride td-slot]]
+            [nome.tabledata :refer [td-model-stride td-slot td-cold td-cold-count td-cold-record td-cold-at td-cold-get td-cold-put]]
             [nome.aspectratio :refer [ar-set ar-set-natural ar-natural-box ar-set-size-contained ar-set-collapsed]]
             [nome.aspectvalue :refer [ar-read]]
             [nome.genalt :refer [ga-image ga-size]]
@@ -1640,11 +1640,38 @@
                        (<= (bx-at boxes tup (bf-inner)) (it-grid)))
                 (let [^I32 tel (bx-at boxes tg (bf-el))]
                   (if (>= tel 0)
-                    (cells-set model (+ (* (- b first) (bm-stride)) (bm-align-self))
-                               (ut-flex-align t rows nodes tel))))))))
+                    (td-cold-put model (* (- b first) (bm-stride)) (bm-align-self) (ut-flex-align t rows nodes tel))))))))
       (lo-facts-row boxes nodes source present t rows sizes lens imgs wmd names text
                     toks b el isroot root facts model)))
   (return b))
+
+;; D1774: A BOX'S MODEL ROW MADE IN A SCRATCH ROW AND COMMITTED. A cold
+;; field written something other than its default makes the box a cold
+;; record in the model's tail (`nome.tabledata`), and the tail is free only
+;; once every row is pushed, so a box is filled into a one-row model of its
+;; own (`one`, its record behind its row), its 28 cells appended to the
+;; model with no record named, and its record kept in `stash` as the box and
+;; its `td-cold-count` cells; `lo-facts-cold` appends them past the rows, in
+;; box order, once the last row is in.
+(defn ^:pub ^I32 lo-facts-commit [^Cells one ^:mut ^Cells model ^:mut ^Cells stash ^I32 b]
+  (let [^I32 s (td-model-stride) ^I32 p (td-cold-at one 0) ^I32 at (cells-len model)]
+    (cells-append model one 0 s)
+    (if (>= p 0)
+      (do (cells-set model (+ at (td-cold)) -1)
+          (cells-push stash b)
+          (cells-append stash one p (td-cold-count)))))
+  (return b))
+
+(defn ^:pub ^I32 lo-facts-cold [^:mut ^Cells model ^Cells stash]
+  (let [^I32 w (+ (td-cold-count) 1) ^:mut ^I32 i 0]
+    (while (< i (cells-len stash))
+      (let [^I32 row (* (cells-at stash i) (td-model-stride))
+            ^I32 p (td-cold-record model row) ^:mut ^I32 k 0]
+        (while (< k (td-cold-count))
+          (do (cells-set model (+ p k) (cells-at stash (+ (+ i 1) k)))
+              (set k (+ k 1))))
+        (set i (+ i w)))))
+  (return 0))
 
 (defn ^:pub ^I32 lo-facts-job [^Cells boxes ^Cells kids ^Cells nodes ^Cells source
                                ^Cells rows ^Cells sizes ^Cells lens ^Cells imgs
@@ -1664,15 +1691,18 @@
         ^:mut ^I32 b1 (+ (* i per) per)
         ^Cells model (new-cells) ^Cells facts (new-cells) ^Cells listed (new-cells)
         ^Cells names (new-cells) ^Cells text (new-cells) ^Cells toks (new-cells)
+        ^Cells one (new-cells) ^Cells stash (new-cells)
         ^:mut ^I32 b 0]
     (if (> b1 (bx-count boxes)) (set b1 (bx-count boxes)))
     (set b b0)
     (while (< b b1)
       (do (cells-drop names 0)
           (cells-drop text 0)
+          (cells-drop one 0)
           (lo-facts-box boxes kids nodes source present t rows sizes lens imgs wmd
-                        parents names text toks b b0 (cells-at dims 0) (cells-at dims 1)
-                        facts model)
+                        parents names text toks b b (cells-at dims 0) (cells-at dims 1)
+                        facts one)
+          (lo-facts-commit one model stash b)
           (if (or (> (cells-len names) 0) (> (cells-len text) 0))
             (cells-push listed b))
           (set b (+ b 1))))
@@ -1681,8 +1711,11 @@
     (cells-push rec (cells-len facts))
     (cells-append rec facts 0 (cells-len facts))
     (cells-push rec (cells-len listed))
-    (cells-append rec listed 0 (cells-len listed)))
+    (cells-append rec listed 0 (cells-len listed))
+    (cells-push rec (cells-len stash))
+    (cells-append rec stash 0 (cells-len stash)))
   (return 0))
+
 
 (defn ^I32 lo-facts-copy-row [^Cells from ^:mut ^Cells to ^I32 at ^I32 stride]
   (comment "`from`'s first row over `to`'s row `at`.")
@@ -1710,7 +1743,8 @@
   (let [^I32 n (bx-count boxes)
         ^I32 units (quot (+ n (- per 1)) per)
         ^Cells dims (new-cells) ^Cells recs (new-cells) ^Cells rspans (new-cells)
-        ^Cells rec (new-cells) ^Cells fa (new-cells) ^Cells mo (new-cells)]
+        ^Cells rec (new-cells) ^Cells fa (new-cells) ^Cells mo (new-cells)
+        ^Cells stash (new-cells) ^Cells rows1 (new-cells)]
     (if (or (> (cells-len facts) 0) (> (cells-len model) 0)) (return 0))
     (if (== ask 1)
       (do (if (< units 2) (return 0))
@@ -1731,21 +1765,37 @@
         (let [^I32 at (cells-at rspans (* 2 j)) ^I32 nm (cells-at recs at)
               ^I32 fat (+ (+ at 1) nm) ^I32 nf (cells-at recs fat)
               ^I32 dat (+ (+ fat 1) nf) ^I32 nd (cells-at recs dat)
+              ^I32 sat (+ (+ dat 1) nd) ^I32 ns (cells-at recs sat)
+              ^I32 w (+ (td-cold-count) 1)
+              ^:mut ^I32 si 0
               ^:mut ^I32 q 0]
           (cells-append model recs (+ at 1) nm)
           (cells-append facts recs (+ fat 1) nf)
           (comment "The listed boxes again, in box order, with the document's")
-          (comment "grid-name pair: the only place a name is interned.")
+          (comment "grid-name pair: the only place a name is interned. The")
+          (comment "unit's stashed records (D1774) merged in box order, a listed")
+          (comment "box's made again in place of its unit's.")
           (while (< q nd)
             (let [^I32 db (cells-at recs (+ (+ dat 1) q))]
+              (while (and (< si ns) (< (cells-at recs (+ (+ sat 1) si)) db))
+                (do (cells-append stash recs (+ (+ sat 1) si) w)
+                    (set si (+ si w))))
+              (if (and (< si ns) (== (cells-at recs (+ (+ sat 1) si)) db))
+                (set si (+ si w)))
               (cells-drop fa 0)
               (cells-drop mo 0)
+              (cells-drop rows1 0)
               (lo-facts-box boxes kids nodes source present t rows sizes lens imgs wmd
                             parents names text toks db db root-box root fa mo)
               (lo-facts-copy-row fa facts db (af-stride))
-              (lo-facts-copy-row mo model db (td-model-stride))
+              (lo-facts-commit mo rows1 stash db)
+              (lo-facts-copy-row rows1 model db (td-model-stride))
               (set q (+ q 1))))
+          (while (< si ns)
+            (do (cells-append stash recs (+ (+ sat 1) si) w)
+                (set si (+ si w))))
           (set j (+ j 1)))))
+    (lo-facts-cold model stash)
     (return 1)))
 
 (defn ^:pub ^I32 lo-layout-facts [^Cells boxes ^Cells kids ^Cells nodes ^Cells source ^Blob t
@@ -1807,10 +1857,14 @@
           (comment "`bm-push-bounded`'s pushes onto a growing model).")
           (cells-reserve model (+ (cells-len model) (* n (bm-stride))))
           (cells-reserve facts (+ (cells-len facts) (* n (af-stride))))
-          (while (< b n)
-            (do (lo-facts-box boxes kids nodes source present t rows sizes lens imgs wmd
-                              parents names text toks b 0 root-box root facts model)
-                (set b (+ b 1))))))
+          (let [^Cells one (new-cells) ^Cells stash (new-cells)]
+            (while (< b n)
+              (do (cells-drop one 0)
+                  (lo-facts-box boxes kids nodes source present t rows sizes lens imgs wmd
+                                parents names text toks b b root-box root facts one)
+                  (lo-facts-commit one model stash b)
+                  (set b (+ b 1))))
+            (lo-facts-cold model stash))))
     (lo-orthogonal boxes nodes imgs t rows lens wmd parents root-box facts model)
     (lo-table-dirs t rows wmd boxes parents facts)
     (lo-cell-pct-blocks t rows imgs boxes parents facts model)

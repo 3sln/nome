@@ -17,7 +17,7 @@ use crate::nome::tablegrid::*;
 use crate::nome::tablemeasure::*;
 
 pub(crate) fn tl_set(mut model: &mut crate::port::Cells, b: i32, f: i32, v: i32) -> i32 {
-    crate::port::cells_set(model, (b * bm_stride()) + f, v);
+    bm_put(model, b, f, v);
     return v;
 }
 pub(crate) fn tl_border(mut model: &mut crate::port::Cells, b: i32, side: i32, w: i32) -> i32 {

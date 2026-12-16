@@ -1347,7 +1347,7 @@ final class Round {
                 if (Blocklayout.blMargin(Blocklayout.bmAt(model, b, e)) < 0) {
                     return 0;
                 }
-                if (Sizing.szIsAuto(Port.cellsAt(model, (b * Blocklayout.bmStride()) + (Blocklayout.bmEdgePct() + e))) == 0) {
+                if (Sizing.szIsAuto(Tabledata.tdColdGet(model, b * Blocklayout.bmStride(), Blocklayout.bmEdgePct() + e)) == 0) {
                     return 0;
                 }
                 e += 1;
@@ -3376,7 +3376,7 @@ final class Round {
                             wrote += 1;
                         }
                         Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), used);
-                        Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmShrunk(), 1);
+                        Tabledata.tdColdPut(model, b * Blocklayout.bmStride(), Blocklayout.bmShrunk(), 1);
                     }
                 }
             }
@@ -3392,10 +3392,10 @@ final class Round {
         int cw = Ortho.orColumnWidth(count, Blocklayout.bmAt(model, b, Blocklayout.bmMcWidth()), gap, lo, hi, constraint);
         int one = Ortho.orFit(lo, hi, constraint);
         if (hi <= cw) {
-            Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmMcWidth(), cw);
+            Tabledata.tdColdPut(model, b * Blocklayout.bmStride(), Blocklayout.bmMcWidth(), cw);
             return Ortho.orUsedInline(0, hi, 0);
         }
-        Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmMcWidth(), one);
+        Tabledata.tdColdPut(model, b * Blocklayout.bmStride(), Blocklayout.bmMcWidth(), one);
         return one;
     }
     public static int rdOrthoWidths(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells intr, Port.Cells parents, Port.Cells auto, int inline, int room, int mode) {
@@ -3914,7 +3914,7 @@ final class Round {
                         moved += 1;
                     }
                     Port.cellsSet(model, (box * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), used);
-                    Port.cellsSet(model, (box * Blocklayout.bmStride()) + Blocklayout.bmShrunk(), 1);
+                    Tabledata.tdColdPut(model, box * Blocklayout.bmStride(), Blocklayout.bmShrunk(), 1);
                 }
             }
             i += 1;
@@ -3997,9 +3997,9 @@ final class Round {
                 // now, so a second resolve answers the same. Its own
                 // inline size stays 7.3.2's.
                 if ((kid >= 0) && (Blocklayout.bmOrthoMode(model, kid) >= 0)) {
-                    Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmFlexBasis(), Port.cellsAt(target, m));
-                    Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmBasisPct(), Sizing.szAuto());
-                    Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmFlexLine(), ln);
+                    Tabledata.tdColdPut(model, kid * Blocklayout.bmStride(), Blocklayout.bmFlexBasis(), Port.cellsAt(target, m));
+                    Tabledata.tdColdPut(model, kid * Blocklayout.bmStride(), Blocklayout.bmBasisPct(), Sizing.szAuto());
+                    Tabledata.tdColdPut(model, kid * Blocklayout.bmStride(), Blocklayout.bmFlexLine(), ln);
                 }
                 if ((kid >= 0) && (Blocklayout.bmOrthoMode(model, kid) < 0)) {
                     Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), Port.cellsAt(target, m));
@@ -4011,8 +4011,8 @@ final class Round {
                     // laid each column out the row's whole width
                     // (chromediff invoice-bootstrap). As the grid and
                     // positioned paths do (D1234, D1236).
-                    Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmInlinePct(), Sizing.szAuto());
-                    Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmFlexLine(), ln);
+                    Tabledata.tdColdPut(model, kid * Blocklayout.bmStride(), Blocklayout.bmInlinePct(), Sizing.szAuto());
+                    Tabledata.tdColdPut(model, kid * Blocklayout.bmStride(), Blocklayout.bmFlexLine(), ln);
                 }
                 m += 1;
             }
@@ -4776,7 +4776,7 @@ final class Round {
             Port.cellsPush(subcols, 0);
             j += 1;
         }
-        Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmColGap(), sgap);
+        Tabledata.tdColdPut(model, kid * Blocklayout.bmStride(), Blocklayout.bmColGap(), sgap);
         return span;
     }
     public static int rdSubgridTracks(Port.Cells subcols, int b, Port.Cells tracks, Port.Cells tmp) {
@@ -5194,7 +5194,7 @@ final class Round {
                             if (Sizing.szIsAuto(Blocklayout.bmPctOf(model, kid)) == 0) {
                                 used = Blocklayout.bmUsedInline(model, kid, w);
                                 Port.cellsSet(model, at + Blocklayout.bmInlineSize(), used);
-                                Port.cellsSet(model, at + Blocklayout.bmInlinePct(), Sizing.szAuto());
+                                Tabledata.tdColdPut(model, at, Blocklayout.bmInlinePct(), Sizing.szAuto());
                             }
                             // A PICTURE WHOSE `max-width` IS THE PERCENTAGE
                             // (`img{max-width:100%}`): the walk resolved the
@@ -8512,7 +8512,7 @@ final class Round {
         // given, does not take the percentage of its own width again.
         if (Sizing.szIsAuto(Blocklayout.bmPctOf(model, box)) == 0) {
             Port.cellsSet(model, (box * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), Positioned.poSize(poi));
-            Port.cellsSet(model, (box * Blocklayout.bmStride()) + Blocklayout.bmInlinePct(), Sizing.szAuto());
+            Tabledata.tdColdPut(model, box * Blocklayout.bmStride(), Blocklayout.bmInlinePct(), Sizing.szAuto());
         }
         if (Blocklayout.bmAt(model, box, Blocklayout.bmShrunk()) == 1) {
             Port.cellsSet(model, (box * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), Positioned.poSize(poi));

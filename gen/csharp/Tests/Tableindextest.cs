@@ -663,7 +663,7 @@ public static class Tableindextest {
                 if (Tabledata.TdAuthored(dense, b, 9) != Tabledata.TdAuthored(slot, b, 9)) {
                     bad += 1;
                 }
-                if (Tabledata.TdAuthored(dense, b, 16) != Tabledata.TdAuthored(slot, b, 16)) {
+                if (Tabledata.TdAuthored(dense, b, Tabledata.TdColdBase()) != Tabledata.TdAuthored(slot, b, Tabledata.TdColdBase())) {
                     bad += 1;
                 }
             }

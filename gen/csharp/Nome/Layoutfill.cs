@@ -1808,7 +1808,7 @@ internal static class Layoutfill {
                 if ((Boxtree.BxAt(boxes, tup, Boxtree.BfInner()) >= Display.ItFlex()) && (Boxtree.BxAt(boxes, tup, Boxtree.BfInner()) <= Display.ItGrid())) {
                     int tel = Boxtree.BxAt(boxes, tg, Boxtree.BfEl());
                     if (tel >= 0) {
-                        Port.CellsSet(model, ((b - first) * Blocklayout.BmStride()) + Blocklayout.BmAlignSelf(), Usedtext.UtFlexAlign(t, rows, nodes, tel));
+                        Tabledata.TdColdPut(model, (b - first) * Blocklayout.BmStride(), Blocklayout.BmAlignSelf(), Usedtext.UtFlexAlign(t, rows, nodes, tel));
                     }
                 }
             }
@@ -1816,6 +1816,33 @@ internal static class Layoutfill {
             LoFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
         }
         return b;
+    }
+    public static int LoFactsCommit(Port.Cells one, Port.Cells model, Port.Cells stash, int b) {
+        int s = Tabledata.TdModelStride();
+        int p = Tabledata.TdColdAt(one, 0);
+        int at = Port.CellsLen(model);
+        Port.CellsAppend(model, one, 0, s);
+        if (p >= 0) {
+            Port.CellsSet(model, at + Tabledata.TdCold(), -1);
+            Port.CellsPush(stash, b);
+            Port.CellsAppend(stash, one, p, Tabledata.TdColdCount());
+        }
+        return b;
+    }
+    public static int LoFactsCold(Port.Cells model, Port.Cells stash) {
+        int w = Tabledata.TdColdCount() + 1;
+        int i = 0;
+        while (i < Port.CellsLen(stash)) {
+            int row = Port.CellsAt(stash, i) * Tabledata.TdModelStride();
+            int p = Tabledata.TdColdRecord(model, row);
+            int k = 0;
+            while (k < Tabledata.TdColdCount()) {
+                Port.CellsSet(model, p + k, Port.CellsAt(stash, (i + 1) + k));
+                k += 1;
+            }
+            i += w;
+        }
+        return 0;
     }
     public static int LoFactsJob(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells source, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells imgs, Port.Cells wmd, Port.Cells present, Port.Cells parents, byte[] t, Port.Cells dims, int i, Port.Cells rec) {
         // Unit `i`: boxes `i * per` up to the next unit's first (`dims` is
@@ -1836,6 +1863,8 @@ internal static class Layoutfill {
         Port.Cells names = Port.NewCells();
         Port.Cells text = Port.NewCells();
         Port.Cells toks = Port.NewCells();
+        Port.Cells one = Port.NewCells();
+        Port.Cells stash = Port.NewCells();
         int b = 0;
         if (b1 > Boxtree.BxCount(boxes)) {
             b1 = Boxtree.BxCount(boxes);
@@ -1844,7 +1873,9 @@ internal static class Layoutfill {
         while (b < b1) {
             Port.CellsDrop(names, 0);
             Port.CellsDrop(text, 0);
-            LoFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, b0, Port.CellsAt(dims, 0), Port.CellsAt(dims, 1), facts, model);
+            Port.CellsDrop(one, 0);
+            LoFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, b, Port.CellsAt(dims, 0), Port.CellsAt(dims, 1), facts, one);
+            LoFactsCommit(one, model, stash, b);
             if ((Port.CellsLen(names) > 0) || (Port.CellsLen(text) > 0)) {
                 Port.CellsPush(listed, b);
             }
@@ -1856,6 +1887,8 @@ internal static class Layoutfill {
         Port.CellsAppend(rec, facts, 0, Port.CellsLen(facts));
         Port.CellsPush(rec, Port.CellsLen(listed));
         Port.CellsAppend(rec, listed, 0, Port.CellsLen(listed));
+        Port.CellsPush(rec, Port.CellsLen(stash));
+        Port.CellsAppend(rec, stash, 0, Port.CellsLen(stash));
         return 0;
     }
     internal static int LoFactsCopyRow(Port.Cells from, Port.Cells to, int at, int stride) {
@@ -1885,6 +1918,8 @@ internal static class Layoutfill {
         Port.Cells rec = Port.NewCells();
         Port.Cells fa = Port.NewCells();
         Port.Cells mo = Port.NewCells();
+        Port.Cells stash = Port.NewCells();
+        Port.Cells rows1 = Port.NewCells();
         if ((Port.CellsLen(facts) > 0) || (Port.CellsLen(model) > 0)) {
             return 0;
         }
@@ -1918,22 +1953,42 @@ internal static class Layoutfill {
             int nf = Port.CellsAt(recs, fat);
             int dat = (fat + 1) + nf;
             int nd = Port.CellsAt(recs, dat);
+            int sat = (dat + 1) + nd;
+            int ns = Port.CellsAt(recs, sat);
+            int w = Tabledata.TdColdCount() + 1;
+            int si = 0;
             int q = 0;
             Port.CellsAppend(model, recs, at + 1, nm);
             Port.CellsAppend(facts, recs, fat + 1, nf);
             // The listed boxes again, in box order, with the document's
-            // grid-name pair: the only place a name is interned.
+            // grid-name pair: the only place a name is interned. The
+            // unit's stashed records (D1774) merged in box order, a listed
+            // box's made again in place of its unit's.
             while (q < nd) {
                 int db = Port.CellsAt(recs, (dat + 1) + q);
+                while ((si < ns) && (Port.CellsAt(recs, (sat + 1) + si) < db)) {
+                    Port.CellsAppend(stash, recs, (sat + 1) + si, w);
+                    si += w;
+                }
+                if ((si < ns) && (Port.CellsAt(recs, (sat + 1) + si) == db)) {
+                    si += w;
+                }
                 Port.CellsDrop(fa, 0);
                 Port.CellsDrop(mo, 0);
+                Port.CellsDrop(rows1, 0);
                 LoFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, db, db, rootBox, root, fa, mo);
                 LoFactsCopyRow(fa, facts, db, Adjoin.AfStride());
-                LoFactsCopyRow(mo, model, db, Tabledata.TdModelStride());
+                LoFactsCommit(mo, rows1, stash, db);
+                LoFactsCopyRow(rows1, model, db, Tabledata.TdModelStride());
                 q += 1;
+            }
+            while (si < ns) {
+                Port.CellsAppend(stash, recs, (sat + 1) + si, w);
+                si += w;
             }
             j += 1;
         }
+        LoFactsCold(model, stash);
         return 1;
     }
     public static int LoLayoutFacts(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells source, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells imgs, Port.Cells wmd, Port.Cells names, Port.Cells text, Port.Cells toks, int rootBox, int root, Port.Cells facts, Port.Cells model) {
@@ -2002,10 +2057,15 @@ internal static class Layoutfill {
             // `bm-push-bounded`'s pushes onto a growing model).
             Port.CellsReserveTo(model, Port.CellsLen(model) + (n * Blocklayout.BmStride()));
             Port.CellsReserveTo(facts, Port.CellsLen(facts) + (n * Adjoin.AfStride()));
+            Port.Cells one = Port.NewCells();
+            Port.Cells stash = Port.NewCells();
             while (b < n) {
-                LoFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, 0, rootBox, root, facts, model);
+                Port.CellsDrop(one, 0);
+                LoFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, b, rootBox, root, facts, one);
+                LoFactsCommit(one, model, stash, b);
                 b += 1;
             }
+            LoFactsCold(model, stash);
         }
         LoOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
         LoTableDirs(t, rows, wmd, boxes, parents, facts);

@@ -20,7 +20,7 @@
            [nome.tablemeasure :refer [tm-want tm-cell-edges tm-measure tm-hints tm-resolve]]
            [nome.running :refer [rn-bg-oracle]]
            [nome.adjoin :refer [af-at af-set af-bfc af-block af-height-auto af-dir]]
-           [nome.blocklayout :refer [bm-at bm-stride bm-inline-size bm-inline-pct bm-block-size
+           [nome.blocklayout :refer [bm-at bm-put bm-stride bm-inline-size bm-inline-pct bm-block-size
                                      bm-margin-inline-start bm-margin-inline-end
                                      bm-edges-inline-start bm-edges-inline-end bm-grid-x bm-grid-w
                                      bm-edges-block-start bm-edges-block-end
@@ -34,7 +34,7 @@
            [kin.lang :refer [defn return let set while if do comment panic
                              + - * < > <= >= == != and or]]))
 (defn ^I32 tl-set [^:mut ^Cells model ^I32 b ^I32 f ^I32 v]
-  (cells-set model (+ (* b (bm-stride)) f) v) (return v))
+  (bm-put model b f v) (return v))
 (defn ^I32 tl-border [^:mut ^Cells model ^I32 b ^I32 side ^I32 w]
   (let [^:mut ^I32 edge (bm-edges-block-start) ^:mut ^I32 border (bm-border-block-start)]
     (if (== side 1) (do (set edge (bm-edges-inline-end)) (set border (bm-border-inline-end))))

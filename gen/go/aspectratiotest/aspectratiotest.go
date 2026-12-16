@@ -9,6 +9,7 @@ import (
 	"nome/lu"
 	"nome/port"
 	"nome/sizing"
+	"nome/tabledata"
 	"testing"
 )
 
@@ -83,13 +84,13 @@ func TestIntrinsicMinimumFollowsPreferredSizingBox(t *testing.T) {
 	blocklayout.BmPush(model, 0, 0, 0, 0, 320, 320, 640, 640, sizing.SzAuto(), sizing.SzAuto())
 	aspectratio.ArSet(model, 0, 1, 1, 8)
 	aspectratio.ArSetNatural(model, 0, 1280, 640)
-	port.AssertEq(t, port.CellsAt(model, 68), 1281, "an authored square ratio replaces natural block size")
+	port.AssertEq(t, tabledata.TdColdGet(model, 0, aspectratio.ArCellNb()), 1281, "an authored square ratio replaces natural block size")
 	aspectratio.ArSet(model, 0, 1, 1, 10)
 	aspectratio.ArSetNatural(model, 0, 1280, 640)
-	port.AssertEq(t, port.CellsAt(model, 68), 1921, "unequal edges transfer as a border-box ratio")
+	port.AssertEq(t, tabledata.TdColdGet(model, 0, aspectratio.ArCellNb()), 1921, "unequal edges transfer as a border-box ratio")
 	aspectratio.ArSetNatural(model, 0, -1, 640)
-	port.AssertEq(t, port.CellsAt(model, 67), 1, "a sole natural block size transfers and floors content at zero")
-	port.AssertEq(t, port.CellsAt(model, 68), 641, "the known natural axis retains its size")
+	port.AssertEq(t, tabledata.TdColdGet(model, 0, aspectratio.ArCellNi()), 1, "a sole natural block size transfers and floors content at zero")
+	port.AssertEq(t, tabledata.TdColdGet(model, 0, aspectratio.ArCellNb()), 641, "the known natural axis retains its size")
 }
 
 func TestMeasuredMinimumSurvivesLaterWidthPasses(t *testing.T) {

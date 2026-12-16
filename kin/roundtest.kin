@@ -1597,9 +1597,10 @@
     (bm-push model 0 0 0 0 300 0 500 0 0 0)
     ;; Box 1, an abspos box anchored on line 1, 700 before it on that line.
     (bm-push model 0 0 0 0 0 0 0 0 0 0)
-    (bm-set-anchor model 1 1 700)
     ;; Box 2, out of flow but never anchored (its default, `-1`).
     (bm-push model 0 0 0 0 0 0 0 0 0 0)
+    ;; Box 1's anchor, a cold field, once every row is pushed (D1774).
+    (bm-set-anchor model 1 1 700)
     ;; Two lines, 200 and 150 tall.
     (cells-push lines 2) (cells-push lines 0)
     (cells-push heights 200) (cells-push heights 150)
@@ -3136,15 +3137,16 @@
     ;; 10 across on the start side only -- so a mutation that dropped a
     ;; margin from the translation would show.
     (bm-push model 5 0 10 0 0 0 0 0 30 50)   ;; 3 float
-    (bm-set-float model 3 1)
     (bm-push model 5 0 10 0 0 0 0 0 30 50)   ;; 4 float
-    (bm-set-float model 4 1)
     (bm-push model 5 0 10 0 0 0 0 0 30 50)   ;; 5 float
-    (bm-set-float model 5 1)
     (bm-push model 5 0 10 0 0 0 0 0 30 50)   ;; 6 float
-    (bm-set-float model 6 1)
     (bm-push model 0 0 0 0 3 3 5 5 100 300)  ;; 7 paragraph, edges 5/3
     (bm-push model 5 0 10 0 0 0 0 0 30 50)   ;; 8 float
+    ;; D1774: cold fields, set once every row is pushed.
+    (bm-set-float model 3 1)
+    (bm-set-float model 4 1)
+    (bm-set-float model 5 1)
+    (bm-set-float model 6 1)
     (bm-set-float model 8 2)
     (let [^I32 nb (wm-horizontal-tb)]
       (fr-push frags 0 0 0 nb 0 0 (fr-no-baseline) (fr-no-baseline)
@@ -3320,13 +3322,14 @@
     (af-push facts 0 1 0 0 0 0 0 0 0 0 0 0)  ;; 6 float in it
     (bm-push model 0 0 0 0 0 0 0 0 0 0)      ;; 0 root
     (bm-push model 0 0 0 0 0 0 0 0 30 50)    ;; 1 float
-    (bm-set-float model 1 1)
     (bm-push model 0 0 0 0 0 0 0 0 100 300)  ;; 2 paragraph
     (bm-push model 0 0 0 0 0 0 0 0 0 0)      ;; 3 inline box
     (bm-push model 0 0 0 0 0 0 0 0 30 50)    ;; 4 inline float
-    (bm-set-float model 4 2)
     (bm-push model 0 0 0 0 0 0 0 0 40 120)   ;; 5 inline-block
     (bm-push model 0 0 0 0 0 0 0 0 30 50)    ;; 6 float in it
+    ;; D1774: cold fields, set once every row is pushed.
+    (bm-set-float model 1 1)
+    (bm-set-float model 4 2)
     (bm-set-float model 6 1)
     (let [^I32 nb (wm-horizontal-tb)]
       (fr-push frags 0 0 0 nb 0 0 (fr-no-baseline) (fr-no-baseline)
@@ -3403,8 +3406,9 @@
   (af-push facts 1 1 0 0 0 0 0 0 0 0 0 0)
   (bm-push model 0 0 0 0 0 0 0 0 0 0)
   (bm-push model 0 0 0 0 edges edges edges edges 6400 6400)
-  (bm-set-float model 1 side)
   (bm-push model 0 0 0 0 0 0 0 0 12800 25600)
+  ;; D1774: cold fields, set once every row is pushed.
+  (bm-set-float model 1 side)
   (let [^I32 nb (wm-horizontal-tb)]
     (fr-push frags 0 0 0 nb 0 0 (fr-no-baseline) (fr-no-baseline)
              (fr-complete))

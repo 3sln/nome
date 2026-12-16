@@ -5,11 +5,13 @@
 ;; and asks every slot of both the same questions after every step.
 (ns nome.modelmetatest
  (:require [nome.lang :refer [I32 Cells new-cells]]
-           [nome.port :refer [cells-at cells-len cells-push cells-set]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set cells-fill]]
+           [nome.tabledata :refer [td-cold td-cold-base td-cold-count td-cold-default td-cold-put td-cold-at td-cold-width]]
+           [nome.sizing :refer [sz-auto]]
            [nome.test :refer [deftest assert-eq assert-that]]
            [nome.modelmeta :refer [mm-tag mm-head-at mm-base-at mm-set-base-at mm-create-at
                                    mm-row-count mm-flags-at mm-style-at mm-plan-at]]
-           [nome.blocklayout :refer [bm-count bm-stride]]
+           [nome.blocklayout :refer [bm-count bm-stride bm-push bm-at bm-put]]
            [nome.flowpage :refer [fg-raw-packed fg-raw-flags fg-raw-count]]
            [nome.layoutplans :refer [mp-address]]
            [kin.lang :refer [defn return let set while if do comment + - * quot < > <= >= == != and or]]))
@@ -195,3 +197,67 @@
   (assert-eq (cells-at tally 0) 0 "every slot reads as it did with the head's address in it")
   (assert-that (> (cells-at tally 2) 0) "heads were read")
   (assert-that (> (cells-at tally 3) 0) "plain values below the bound were read")))
+
+;; D1774 (ST42): A COLD FIELD READS WHAT WAS LAST WRITTEN. The model's 42
+;; rarely-set fields live in a record a box, appended past the rows the first
+;; time one is written something other than its default. Against a reference
+;; of every box's 42 cells held whole, random writes -- a value, or the
+;; field's default -- through `td-cold-put` and `bm-put` leave every field of
+;; every box reading (`bm-at`) what the reference holds, a record exactly for
+;; each box ever written a value that is not its default (a default makes
+;; none), each record past the last row, and every hot cell of every row as
+;; `bm-push` left it.
+(deftest test-a-cold-field-reads-what-was-last-written
+ (let [^Cells rng (new-cells) ^Cells tally (new-cells) ^Cells fresh (new-cells) ^:mut ^I32 trial 0]
+  (cells-push rng 1774)
+  (cells-fill tally 4 0)
+  (bm-push fresh 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+  (while (< trial 40)
+   (let [^Cells model (new-cells) ^Cells ref (new-cells) ^Cells owned (new-cells)
+         ^I32 boxes (+ 1 (ot-pick rng 9)) ^I32 c (td-cold-count) ^I32 s (bm-stride)
+         ^:mut ^I32 b 0 ^:mut ^I32 step 0 ^:mut ^I32 records 0]
+    (while (< b boxes)
+     (do (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+         (let [^:mut ^I32 k 0]
+          (while (< k c)
+           (do (cells-push ref (td-cold-default (+ (td-cold-base) k)))
+               (set k (+ k 1)))))
+         (cells-push owned 0)
+         (set b (+ b 1))))
+    (while (< step 30)
+     (let [^I32 bx (ot-pick rng boxes) ^I32 k2 (ot-pick rng c) ^I32 f (+ (td-cold-base) k2)
+           ^:mut ^I32 v (- (ot-pick rng 7) 3)]
+      (if (== (ot-pick rng 3) 0) (set v (td-cold-default f)))
+      (if (== (ot-pick rng 2) 0)
+       (td-cold-put model (* bx s) f v)
+       (bm-put model bx f v))
+      (cells-set ref (+ (* bx c) k2) v)
+      (if (!= v (td-cold-default f))
+       (if (== (cells-at owned bx) 0)
+        (do (cells-set owned bx 1) (set records (+ records 1)))))
+      (set step (+ step 1))))
+    (set b 0)
+    (while (< b boxes)
+     (let [^:mut ^I32 k3 0]
+      (while (< k3 c)
+       (do (if (!= (bm-at model b (+ (td-cold-base) k3)) (cells-at ref (+ (* b c) k3)))
+            (cells-set tally 0 (+ (cells-at tally 0) 1)))
+           (set k3 (+ k3 1))))
+      (set k3 0)
+      (while (< k3 s)
+       (do (if (!= k3 (td-cold))
+            (if (!= (cells-at model (+ (* b s) k3)) (cells-at fresh k3))
+             (cells-set tally 2 (+ (cells-at tally 2) 1))))
+           (set k3 (+ k3 1))))
+      (let [^I32 p (td-cold-at model (* b s))]
+       (if (== (cells-at owned b) 1)
+        (if (< p (* boxes s)) (cells-set tally 3 (+ (cells-at tally 3) 1)))
+        (if (>= p 0) (cells-set tally 3 (+ (cells-at tally 3) 1)))))
+      (set b (+ b 1))))
+    (if (!= (cells-len model) (+ (* boxes s) (* records (td-cold-width))))
+     (cells-set tally 1 (+ (cells-at tally 1) 1)))
+    (set trial (+ trial 1))))
+  (assert-eq (cells-at tally 0) 0 "every cold field reads the last value written, or its default")
+  (assert-eq (cells-at tally 1) 0 "a record for each box written a value not its default, and no other")
+  (assert-eq (cells-at tally 2) 0 "and no hot cell moved")
+  (assert-eq (cells-at tally 3) 0 "each record past the last row, named by its box alone")))

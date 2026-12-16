@@ -1,0 +1,3 @@
+m2 NOT IN GEN
+m2 result: 0 ok, 1 FAIL lines
+--- FAIL: TestAColdFieldReadsWhatWasLastWritten (0.00s)

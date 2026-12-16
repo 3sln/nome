@@ -28,6 +28,7 @@ import (
 	"nome/round"
 	"nome/running"
 	"nome/sizing"
+	"nome/tabledata"
 	"nome/textfaces"
 	"nome/usedtext"
 )
@@ -118,15 +119,14 @@ func FlBodyMask(boxes *port.Cells, kids *port.Cells, records *port.Cells, out *p
 }
 
 func FlWidths(records *port.Cells, width int32, model *port.Cells) int32 {
-	modelV := model.V
 	var i int32 = 0
 	for i < footnote.FnRecordCount(records) {
 		var b int32 = footnote.FnRecordAt(records, i, 3)
 		blocklayout.BmResolveEdges(model, b, width)
 		var edges int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineEnd())
 		var border int32 = blocklayout.BlInlineSize(model, b, width, 0)
-		modelV[(b*blocklayout.BmStride())+blocklayout.BmInlineSize()] = lu.LuMax(0, border-edges)
-		modelV[(b*blocklayout.BmStride())+blocklayout.BmInlinePct()] = sizing.SzAuto()
+		port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), lu.LuMax(0, border-edges))
+		tabledata.TdColdPut(model, b*blocklayout.BmStride(), blocklayout.BmInlinePct(), sizing.SzAuto())
 		i += 1
 	}
 	return 0
@@ -949,11 +949,23 @@ func FlPoisonWindow(plan *port.Cells, page int32, model *port.Cells, facts *port
 			var k int32 = 0
 			var lc int32 = blocklayout.BlLineCount(lines, b)
 			var lf int32 = blocklayout.BlLineFirst(lines, b)
+			// D1774: the row's hot cells, and its cold record's cells
+			// where it has one (the pointer itself kept, to find them).
 			for k < s {
-				if ((b * s) + k) < int32(len(modelV)) {
+				if (k != tabledata.TdCold()) && (((b * s) + k) < int32(len(modelV))) {
 					modelV[(b*s)+k] = pjwindow.PwPoisonCell()
 				}
 				k += 1
+			}
+			if ((b * s) + tabledata.TdCold()) < int32(len(modelV)) {
+				var cp int32 = tabledata.TdColdAt(model, b*s)
+				if cp >= 0 {
+					k = 0
+					for k < tabledata.TdColdCount() {
+						modelV[cp+k] = pjwindow.PwPoisonCell()
+						k += 1
+					}
+				}
 			}
 			k = 0
 			for k < fs {

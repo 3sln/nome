@@ -458,10 +458,15 @@ public static class Layoutfilltest {
             b += 1;
         }
         int k = 0;
+        Port.Cells one = Port.NewCells();
+        Port.Cells stash = Port.NewCells();
         while (k < 4) {
-            Layoutfill.LoFactsBox(boxes, kids, nodes, Port.NewCells(), present, txt, rows, sizes, lens, imgs, wmd, parents, names, text, toks, k, 0, 0, 1024, facts, model);
+            Port.CellsDrop(one, 0);
+            Layoutfill.LoFactsBox(boxes, kids, nodes, Port.NewCells(), present, txt, rows, sizes, lens, imgs, wmd, parents, names, text, toks, k, k, 0, 1024, facts, one);
+            Layoutfill.LoFactsCommit(one, model, stash, k);
             k += 1;
         }
+        Layoutfill.LoFactsCold(model, stash);
         Port.AssertThat(Port.CellsLen(names) > 0, "the loop interned the names");
         Port.AssertEq(Layoutfill.LoFactsUnits(boxes, kids, nodes, Port.NewCells(), txt, rows, sizes, lens, imgs, wmd, present, parents, unames, utext, toks, 0, 1024, 1, 1, ufacts, umodel), 0, "asked first, a host with no job runs nothing");
         Port.AssertEq(Layoutfill.LoFactsUnits(boxes, kids, nodes, Port.NewCells(), txt, rows, sizes, lens, imgs, wmd, present, parents, unames, utext, toks, 0, 1024, 1, 0, ufacts, umodel), 1, "not asked, the units run here");

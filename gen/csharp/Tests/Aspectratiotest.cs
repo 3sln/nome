@@ -77,13 +77,13 @@ public static class Aspectratiotest {
         Blocklayout.BmPush(model, 0, 0, 0, 0, 320, 320, 640, 640, Sizing.SzAuto(), Sizing.SzAuto());
         Aspectratio.ArSet(model, 0, 1, 1, 8);
         Aspectratio.ArSetNatural(model, 0, 1280, 640);
-        Port.AssertEq(Port.CellsAt(model, 68), 1281, "an authored square ratio replaces natural block size");
+        Port.AssertEq(Tabledata.TdColdGet(model, 0, Aspectratio.ArCellNb()), 1281, "an authored square ratio replaces natural block size");
         Aspectratio.ArSet(model, 0, 1, 1, 10);
         Aspectratio.ArSetNatural(model, 0, 1280, 640);
-        Port.AssertEq(Port.CellsAt(model, 68), 1921, "unequal edges transfer as a border-box ratio");
+        Port.AssertEq(Tabledata.TdColdGet(model, 0, Aspectratio.ArCellNb()), 1921, "unequal edges transfer as a border-box ratio");
         Aspectratio.ArSetNatural(model, 0, -1, 640);
-        Port.AssertEq(Port.CellsAt(model, 67), 1, "a sole natural block size transfers and floors content at zero");
-        Port.AssertEq(Port.CellsAt(model, 68), 641, "the known natural axis retains its size");
+        Port.AssertEq(Tabledata.TdColdGet(model, 0, Aspectratio.ArCellNi()), 1, "a sole natural block size transfers and floors content at zero");
+        Port.AssertEq(Tabledata.TdColdGet(model, 0, Aspectratio.ArCellNb()), 641, "the known natural axis retains its size");
     }
     [Xunit.Fact]
     public static void TestMeasuredMinimumSurvivesLaterWidthPasses() {

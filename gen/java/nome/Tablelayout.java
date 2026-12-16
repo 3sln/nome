@@ -6,7 +6,7 @@ package com._3sln.nome;
 
 final class Tablelayout {
     public static int tlSet(Port.Cells model, int b, int f, int v) {
-        Port.cellsSet(model, (b * Blocklayout.bmStride()) + f, v);
+        Blocklayout.bmPut(model, b, f, v);
         return v;
     }
     public static int tlBorder(Port.Cells model, int b, int side, int w) {

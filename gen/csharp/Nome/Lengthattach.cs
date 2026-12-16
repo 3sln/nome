@@ -66,10 +66,10 @@ internal static class Lengthattach {
         if (Usedtext.UtWord(t, rows, el, Usedtext.UsBoxSizing(), Kwtable.KwtBoxSizing()) == 0) {
             flags |= 4;
         }
-        if (Port.CellsAt(model, row + 9) == Sizing.SzAuto()) {
+        if (Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(9)) == Sizing.SzAuto()) {
             flags |= 8;
         }
-        if (Port.CellsAt(model, row + 8) == Sizing.SzAuto()) {
+        if (Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(8)) == Sizing.SzAuto()) {
             flags |= 16;
         } else {
             flags |= 256;
@@ -85,7 +85,7 @@ internal static class Lengthattach {
         MpAdd(model, lens, el, bhi, 29, 1, plans);
         MpAdd(model, lens, el, 30, 37, 4, plans);
         if (inner == Display.ItFlex()) {
-            if (Port.CellsAt(model, row + 39) < 2) {
+            if (Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(39)) < 2) {
                 MpAdd(model, lens, el, 32, 41, 2, plans);
                 MpAdd(model, lens, el, 31, 44, 3, plans);
             } else {
@@ -129,37 +129,37 @@ internal static class Lengthattach {
                 field = 29;
             }
             Port.CellsPush(styles, field);
-            Port.CellsPush(styles, Port.CellsAt(model, row + field));
+            Port.CellsPush(styles, Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(field)));
             k += 1;
         }
         Port.CellsPush(styles, 66);
-        Port.CellsPush(styles, Port.CellsAt(model, row + 66));
+        Port.CellsPush(styles, Tabledata.TdFieldGet(model, row, Tabledata.TdOldField(66)));
         Modelmeta.MmCreateAt(model, Layoutplans.MpAddress(box), count, flags, styles, plans);
         if (Layoutplans.MpHas(model, box, 9) == 1) {
-            Port.CellsSet(model, row + 16, Sizing.SzAuto());
+            Tabledata.TdFieldPut(model, row, Tabledata.TdOldField(16), Sizing.SzAuto());
         }
         if (Layoutplans.MpHas(model, box, 8) == 1) {
-            Port.CellsSet(model, row + 27, Sizing.SzAuto());
+            Tabledata.TdFieldPut(model, row, Tabledata.TdOldField(27), Sizing.SzAuto());
         }
         if (Layoutplans.MpHas(model, box, 14) == 1) {
-            Port.CellsSet(model, row + 25, Sizing.SzAuto());
+            Tabledata.TdFieldPut(model, row, Tabledata.TdOldField(25), Sizing.SzAuto());
         }
         if (Layoutplans.MpHas(model, box, 15) == 1) {
-            Port.CellsSet(model, row + 26, Sizing.SzAuto());
+            Tabledata.TdFieldPut(model, row, Tabledata.TdOldField(26), Sizing.SzAuto());
         }
         if (Layoutplans.MpHas(model, box, 28) == 1) {
-            Port.CellsSet(model, row + 30, Sizing.SzAuto());
+            Tabledata.TdFieldPut(model, row, Tabledata.TdOldField(30), Sizing.SzAuto());
         }
         if (Layoutplans.MpHas(model, box, 29) == 1) {
-            Port.CellsSet(model, row + 31, Sizing.SzAuto());
+            Tabledata.TdFieldPut(model, row, Tabledata.TdOldField(31), Sizing.SzAuto());
         }
         if (Layoutplans.MpHas(model, box, 37) == 1) {
-            Port.CellsSet(model, row + 50, Sizing.SzAuto());
+            Tabledata.TdFieldPut(model, row, Tabledata.TdOldField(50), Sizing.SzAuto());
         }
         k = 0;
         while (k < 8) {
             if (Layoutplans.MpHas(model, box, k) == 1) {
-                Port.CellsSet(model, row + (17 + k), Sizing.SzAuto());
+                Tabledata.TdFieldPut(model, row, Tabledata.TdOldField(17 + k), Sizing.SzAuto());
             }
             k += 1;
         }

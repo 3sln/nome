@@ -94,7 +94,7 @@ final class Footflow {
             int edges = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineEnd());
             int border = Blocklayout.blInlineSize(model, b, width, 0);
             Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), Lu.luMax(0, border - edges));
-            Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmInlinePct(), Sizing.szAuto());
+            Tabledata.tdColdPut(model, b * Blocklayout.bmStride(), Blocklayout.bmInlinePct(), Sizing.szAuto());
             i += 1;
         }
         return 0;
@@ -839,11 +839,23 @@ final class Footflow {
                 int k = 0;
                 int lc = Blocklayout.blLineCount(lines, b);
                 int lf = Blocklayout.blLineFirst(lines, b);
+                // D1774: the row's hot cells, and its cold record's cells
+                // where it has one (the pointer itself kept, to find them).
                 while (k < s) {
-                    if (((b * s) + k) < Port.cellsLen(model)) {
+                    if ((k != Tabledata.tdCold()) && (((b * s) + k) < Port.cellsLen(model))) {
                         Port.cellsSet(model, (b * s) + k, Pjwindow.pwPoisonCell());
                     }
                     k += 1;
+                }
+                if (((b * s) + Tabledata.tdCold()) < Port.cellsLen(model)) {
+                    int cp = Tabledata.tdColdAt(model, b * s);
+                    if (cp >= 0) {
+                        k = 0;
+                        while (k < Tabledata.tdColdCount()) {
+                            Port.cellsSet(model, cp + k, Pjwindow.pwPoisonCell());
+                            k += 1;
+                        }
+                    }
                 }
                 k = 0;
                 while (k < fs) {

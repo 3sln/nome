@@ -1566,7 +1566,6 @@ func loTableDir(t []byte, rows *port.Cells, wmd *port.Cells, el int32) int32 {
 
 func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, parents *port.Cells, rootBox int32, facts *port.Cells, model *port.Cells) int32 {
 	parentsV := parents.V
-	modelV := model.V
 	// B9 (D1357): every ORTHOGONAL FLOW ROOT layout lays out in its own
 	// writing mode (css-writing-modes-4 7.3): an in-flow, non-floating
 	// block container whose mode is perpendicular to its parent block
@@ -1734,7 +1733,7 @@ func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []by
 					term = wm.LgInlineEnd()
 				}
 				var side int32 = wm.WmPhysical(term, pm, pd)
-				modelV[row+(blocklayout.BmMarginBlockStart()+k)] = usedlen.UlEdge(t, rows, lens, el, usedlen.UlMargin(), term, pm, pd)
+				port.CellsSet(model, row+(blocklayout.BmMarginBlockStart()+k), usedlen.UlEdge(t, rows, lens, el, usedlen.UlMargin(), term, pm, pd))
 				blocklayout.BmSetEdgePct(model, mbox, k, usedlen.UlPct(t, rows, lens, el, usedlen.UlMargin()+side))
 				k += 1
 			}
@@ -1823,7 +1822,6 @@ func loTableDirs(t []byte, rows *port.Cells, wmd *port.Cells, boxes *port.Cells,
 
 func loCellPctBlocks(t []byte, rows *port.Cells, imgs *port.Cells, boxes *port.Cells, parents *port.Cells, facts *port.Cells, model *port.Cells) int32 {
 	parentsV := parents.V
-	modelV := model.V
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
 	for b < n {
@@ -1833,7 +1831,7 @@ func loCellPctBlocks(t []byte, rows *port.Cells, imgs *port.Cells, boxes *port.C
 			if (boxtree.BxAt(boxes, cell, boxtree.BfInner()) == display.ItTableCell()) && (sizing.SzIsAuto(blocklayout.BmAt(model, cell, blocklayout.BmBlockSize())) == 1) {
 				if (sizing.SzIsAuto(blocklayout.BmAt(model, b, blocklayout.BmBlockPct())) == 0) && ((adjoin.AfAt(facts, b, adjoin.AfFlow()) == 1) && (blocklayout.BmAt(model, b, blocklayout.BmFloat()) == 0)) {
 					if (paintfill.PfImageWidth(imgs, el) < 0) && ((usedtext.UtBlank(t, rows, el, usedtext.UsOverflowY()) == 0) && ((usedtext.UtWord(t, rows, el, usedtext.UsOverflowY(), kwtable.KwtOverflow()) < 0) && (usedtext.UtWord(t, rows, el, usedtext.UsOverflowY(), kwtable.KwtDisplayWord()) != 1))) {
-						modelV[(b*blocklayout.BmStride())+blocklayout.BmBlockSize()] = 0
+						port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), 0)
 						blocklayout.BmSetBlockPct(model, b, sizing.SzAuto())
 						adjoin.AfSet(facts, b, adjoin.AfHeightAuto(), 0)
 						adjoin.AfSet(facts, b, adjoin.AfHeightZero(), 1)
@@ -1907,7 +1905,7 @@ func LoFactsBox(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *
 			if (boxtree.BxAt(boxes, tup, boxtree.BfInner()) >= display.ItFlex()) && (boxtree.BxAt(boxes, tup, boxtree.BfInner()) <= display.ItGrid()) {
 				var tel int32 = boxtree.BxAt(boxes, tg, boxtree.BfEl())
 				if tel >= 0 {
-					port.CellsSet(model, ((b-first)*blocklayout.BmStride())+blocklayout.BmAlignSelf(), usedtext.UtFlexAlign(t, rows, nodes, tel))
+					tabledata.TdColdPut(model, (b-first)*blocklayout.BmStride(), blocklayout.BmAlignSelf(), usedtext.UtFlexAlign(t, rows, nodes, tel))
 				}
 			}
 		}
@@ -1915,6 +1913,36 @@ func LoFactsBox(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *
 		loFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model)
 	}
 	return b
+}
+
+func LoFactsCommit(one *port.Cells, model *port.Cells, stash *port.Cells, b int32) int32 {
+	var s int32 = tabledata.TdModelStride()
+	var p int32 = tabledata.TdColdAt(one, 0)
+	var at int32 = port.CellsLen(model)
+	port.CellsAppend(model, one, 0, s)
+	if p >= 0 {
+		port.CellsSet(model, at+tabledata.TdCold(), -1)
+		port.CellsPush(stash, b)
+		port.CellsAppend(stash, one, p, tabledata.TdColdCount())
+	}
+	return b
+}
+
+func LoFactsCold(model *port.Cells, stash *port.Cells) int32 {
+	stashV := stash.V
+	var w int32 = tabledata.TdColdCount() + 1
+	var i int32 = 0
+	for i < int32(len(stashV)) {
+		var row int32 = stashV[i] * tabledata.TdModelStride()
+		var p int32 = tabledata.TdColdRecord(model, row)
+		var k int32 = 0
+		for k < tabledata.TdColdCount() {
+			port.CellsSet(model, p+k, stashV[(i+1)+k])
+			k += 1
+		}
+		i += w
+	}
+	return 0
 }
 
 func LoFactsJob(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *port.Cells, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, present *port.Cells, parents *port.Cells, t []byte, dims *port.Cells, i int32, rec *port.Cells) int32 {
@@ -1937,6 +1965,8 @@ func LoFactsJob(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *
 	var names *port.Cells = port.NewCells()
 	var text *port.Cells = port.NewCells()
 	var toks *port.Cells = port.NewCells()
+	var one *port.Cells = port.NewCells()
+	var stash *port.Cells = port.NewCells()
 	var b int32 = 0
 	if b1 > boxtree.BxCount(boxes) {
 		b1 = boxtree.BxCount(boxes)
@@ -1945,7 +1975,9 @@ func LoFactsJob(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *
 	for b < b1 {
 		port.CellsDrop(names, 0)
 		port.CellsDrop(text, 0)
-		LoFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, b0, dimsV[0], dimsV[1], facts, model)
+		port.CellsDrop(one, 0)
+		LoFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, b, dimsV[0], dimsV[1], facts, one)
+		LoFactsCommit(one, model, stash, b)
 		if (port.CellsLen(names) > 0) || (port.CellsLen(text) > 0) {
 			port.CellsPush(listed, b)
 		}
@@ -1957,6 +1989,8 @@ func LoFactsJob(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *
 	port.CellsAppend(rec, facts, 0, port.CellsLen(facts))
 	port.CellsPush(rec, port.CellsLen(listed))
 	port.CellsAppend(rec, listed, 0, port.CellsLen(listed))
+	port.CellsPush(rec, port.CellsLen(stash))
+	port.CellsAppend(rec, stash, 0, port.CellsLen(stash))
 	return 0
 }
 
@@ -1990,6 +2024,8 @@ func LoFactsUnits(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source
 	var rec *port.Cells = port.NewCells()
 	var fa *port.Cells = port.NewCells()
 	var mo *port.Cells = port.NewCells()
+	var stash *port.Cells = port.NewCells()
+	var rows1 *port.Cells = port.NewCells()
 	if (port.CellsLen(facts) > 0) || (port.CellsLen(model) > 0) {
 		return 0
 	}
@@ -2023,22 +2059,42 @@ func LoFactsUnits(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source
 		var nf int32 = port.CellsAt(recs, fat)
 		var dat int32 = (fat + 1) + nf
 		var nd int32 = port.CellsAt(recs, dat)
+		var sat int32 = (dat + 1) + nd
+		var ns int32 = port.CellsAt(recs, sat)
+		var w int32 = tabledata.TdColdCount() + 1
+		var si int32 = 0
 		var q int32 = 0
 		port.CellsAppend(model, recs, at+1, nm)
 		port.CellsAppend(facts, recs, fat+1, nf)
 		// The listed boxes again, in box order, with the document's
-		// grid-name pair: the only place a name is interned.
+		// grid-name pair: the only place a name is interned. The
+		// unit's stashed records (D1774) merged in box order, a listed
+		// box's made again in place of its unit's.
 		for q < nd {
 			var db int32 = port.CellsAt(recs, (dat+1)+q)
+			for (si < ns) && (port.CellsAt(recs, (sat+1)+si) < db) {
+				port.CellsAppend(stash, recs, (sat+1)+si, w)
+				si += w
+			}
+			if (si < ns) && (port.CellsAt(recs, (sat+1)+si) == db) {
+				si += w
+			}
 			port.CellsDrop(fa, 0)
 			port.CellsDrop(mo, 0)
+			port.CellsDrop(rows1, 0)
 			LoFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, db, db, rootBox, root, fa, mo)
 			loFactsCopyRow(fa, facts, db, adjoin.AfStride())
-			loFactsCopyRow(mo, model, db, tabledata.TdModelStride())
+			LoFactsCommit(mo, rows1, stash, db)
+			loFactsCopyRow(rows1, model, db, tabledata.TdModelStride())
 			q += 1
+		}
+		for si < ns {
+			port.CellsAppend(stash, recs, (sat+1)+si, w)
+			si += w
 		}
 		j += 1
 	}
+	LoFactsCold(model, stash)
 	return 1
 }
 
@@ -2108,10 +2164,15 @@ func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, sourc
 		// `bm-push-bounded`'s pushes onto a growing model).
 		port.CellsReserve(model, port.CellsLen(model)+(n*blocklayout.BmStride()))
 		port.CellsReserve(facts, port.CellsLen(facts)+(n*adjoin.AfStride()))
+		var one *port.Cells = port.NewCells()
+		var stash *port.Cells = port.NewCells()
 		for b < n {
-			LoFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, 0, rootBox, root, facts, model)
+			port.CellsDrop(one, 0)
+			LoFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, b, rootBox, root, facts, one)
+			LoFactsCommit(one, model, stash, b)
 			b += 1
 		}
+		LoFactsCold(model, stash)
 	}
 	loOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model)
 	loTableDirs(t, rows, wmd, boxes, parents, facts)

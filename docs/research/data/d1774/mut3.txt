@@ -1,0 +1,6 @@
+m3 reached gen
+m3 result: 169 ok, 1 FAIL lines
+--- FAIL: TestLayoutFacts (0.00s)
+    assert.go:43: to the END, left being the end of its rtl containing block
+    assert.go:43: justify-self auto is the parent's justify-items
+    assert.go:43: column and dense

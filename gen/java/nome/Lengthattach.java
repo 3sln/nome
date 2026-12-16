@@ -66,10 +66,10 @@ final class Lengthattach {
         if (Usedtext.utWord(t, rows, el, Usedtext.usBoxSizing(), Kwtable.kwtBoxSizing()) == 0) {
             flags |= 4;
         }
-        if (Port.cellsAt(model, row + 9) == Sizing.szAuto()) {
+        if (Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(9)) == Sizing.szAuto()) {
             flags |= 8;
         }
-        if (Port.cellsAt(model, row + 8) == Sizing.szAuto()) {
+        if (Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(8)) == Sizing.szAuto()) {
             flags |= 16;
         } else {
             flags |= 256;
@@ -85,7 +85,7 @@ final class Lengthattach {
         mpAdd(model, lens, el, bhi, 29, 1, plans);
         mpAdd(model, lens, el, 30, 37, 4, plans);
         if (inner == Display.itFlex()) {
-            if (Port.cellsAt(model, row + 39) < 2) {
+            if (Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(39)) < 2) {
                 mpAdd(model, lens, el, 32, 41, 2, plans);
                 mpAdd(model, lens, el, 31, 44, 3, plans);
             } else {
@@ -129,37 +129,37 @@ final class Lengthattach {
                 field = 29;
             }
             Port.cellsPush(styles, field);
-            Port.cellsPush(styles, Port.cellsAt(model, row + field));
+            Port.cellsPush(styles, Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(field)));
             k += 1;
         }
         Port.cellsPush(styles, 66);
-        Port.cellsPush(styles, Port.cellsAt(model, row + 66));
+        Port.cellsPush(styles, Tabledata.tdFieldGet(model, row, Tabledata.tdOldField(66)));
         Modelmeta.mmCreateAt(model, Layoutplans.mpAddress(box), count, flags, styles, plans);
         if (Layoutplans.mpHas(model, box, 9) == 1) {
-            Port.cellsSet(model, row + 16, Sizing.szAuto());
+            Tabledata.tdFieldPut(model, row, Tabledata.tdOldField(16), Sizing.szAuto());
         }
         if (Layoutplans.mpHas(model, box, 8) == 1) {
-            Port.cellsSet(model, row + 27, Sizing.szAuto());
+            Tabledata.tdFieldPut(model, row, Tabledata.tdOldField(27), Sizing.szAuto());
         }
         if (Layoutplans.mpHas(model, box, 14) == 1) {
-            Port.cellsSet(model, row + 25, Sizing.szAuto());
+            Tabledata.tdFieldPut(model, row, Tabledata.tdOldField(25), Sizing.szAuto());
         }
         if (Layoutplans.mpHas(model, box, 15) == 1) {
-            Port.cellsSet(model, row + 26, Sizing.szAuto());
+            Tabledata.tdFieldPut(model, row, Tabledata.tdOldField(26), Sizing.szAuto());
         }
         if (Layoutplans.mpHas(model, box, 28) == 1) {
-            Port.cellsSet(model, row + 30, Sizing.szAuto());
+            Tabledata.tdFieldPut(model, row, Tabledata.tdOldField(30), Sizing.szAuto());
         }
         if (Layoutplans.mpHas(model, box, 29) == 1) {
-            Port.cellsSet(model, row + 31, Sizing.szAuto());
+            Tabledata.tdFieldPut(model, row, Tabledata.tdOldField(31), Sizing.szAuto());
         }
         if (Layoutplans.mpHas(model, box, 37) == 1) {
-            Port.cellsSet(model, row + 50, Sizing.szAuto());
+            Tabledata.tdFieldPut(model, row, Tabledata.tdOldField(50), Sizing.szAuto());
         }
         k = 0;
         while (k < 8) {
             if (Layoutplans.mpHas(model, box, k) == 1) {
-                Port.cellsSet(model, row + (17 + k), Sizing.szAuto());
+                Tabledata.tdFieldPut(model, row, Tabledata.tdOldField(17 + k), Sizing.szAuto());
             }
             k += 1;
         }

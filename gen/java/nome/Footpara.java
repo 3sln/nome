@@ -612,7 +612,7 @@ final class Footpara {
         Layoutfill.loOrderItems(boxes, kids, lt, localrows);
         Layoutfill.loLayoutFacts(boxes, kids, ns, txt, lt, localrows, sizes, lens, imgs, wmd, Port.newCells(), Port.newCells(), Port.newCells(), broot, root, facts, model);
         Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), avail);
-        Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmInlinePct(), Sizing.szAuto());
+        Tabledata.tdColdPut(model, broot * Blocklayout.bmStride(), Blocklayout.bmInlinePct(), Sizing.szAuto());
         Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), Sizing.szAuto());
         Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmMinBlock(), 0);
         Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmMaxBlock(), Sizing.szNoMax());

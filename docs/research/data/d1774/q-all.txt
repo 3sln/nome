@@ -1,0 +1,53 @@
+single2000 rust base	rc=0	pages=1977	fp=1727MB	cpu=31.31	wall=206.3	ins=377.30G	sha=3803f3cde494	load=111.38	heap=1458.5MB	peak-before=rounds:1458
+single2000 rust new	rc=0	pages=1977	fp=1563MB	cpu=27.10	wall=183.0	ins=365.05G	sha=3803f3cde494	load=143.28	heap=1423.1MB	peak-before=e-resolved-edges:1423
+  same single2000 rust
+single2000 go base	rc=0	pages=1977	fp=3433MB	cpu=54.15	wall=251.2	ins=712.98G	sha=3803f3cde494	load=81.90	heap=MB	peak-before=
+single2000 go new	rc=0	pages=1977	fp=3205MB	cpu=51.73	wall=214.4	ins=702.90G	sha=3803f3cde494	load=58.56	heap=MB	peak-before=
+  same single2000 go
+dsd2000 rust base	rc=0	pages=1977	fp=1668MB	cpu=28.64	wall=173.2	ins=378.19G	sha=3803f3cde494	load=67.30	heap=1458.5MB	peak-before=rounds:1458
+dsd2000 rust new	rc=0	pages=1977	fp=1483MB	cpu=25.77	wall=116.6	ins=367.88G	sha=3803f3cde494	load=72.16	heap=1423.5MB	peak-before=e-resolved-edges:1424
+  same dsd2000 rust
+split2000 rust base	rc=0	pages=1892	fp=2694MB	cpu=41.26	wall=147.8	ins=557.83G	sha=23eda07cb4d2	load=79.25	heap=2220.5MB	peak-before=rounds:2220
+split2000 rust new	rc=0	pages=1892	fp=2078MB	cpu=38.50	wall=116.8	ins=543.38G	sha=23eda07cb4d2	load=50.97	heap=2041.2MB	peak-before=e-resolved-edges:2041
+  same split2000 rust
+book24 rust base	rc=0	pages=170	fp=67MB	cpu=0.72	wall=2.1	ins=8.72G	sha=b1220fa8d933	load=75.77	heap=68.0MB	peak-before=rounds-done:68
+book24 rust new	rc=0	pages=170	fp=63MB	cpu=0.69	wall=2.3	ins=8.65G	sha=b1220fa8d933	load=78.99	heap=64.7MB	peak-before=rounds-done:65
+  same book24 rust
+book24 go base	rc=0	pages=170	fp=157MB	cpu=1.29	wall=4.2	ins=16.32G	sha=b1220fa8d933	load=78.99	heap=MB	peak-before=
+book24 go new	rc=0	pages=170	fp=171MB	cpu=1.30	wall=4.1	ins=16.43G	sha=b1220fa8d933	load=76.67	heap=MB	peak-before=
+  same book24 go
+book96 rust base	rc=0	pages=675	fp=223MB	cpu=2.73	wall=8.4	ins=34.02G	sha=f3396b90da77	load=76.45	heap=268.7MB	peak-before=rounds-done:269
+book96 rust new	rc=0	pages=675	fp=208MB	cpu=2.62	wall=7.7	ins=33.82G	sha=f3396b90da77	load=79.76	heap=246.7MB	peak-before=rounds-done:247
+  same book96 rust
+book96 go base	rc=0	pages=675	fp=665MB	cpu=5.01	wall=25.2	ins=64.45G	sha=f3396b90da77	load=78.69	heap=MB	peak-before=
+book96 go new	rc=0	pages=675	fp=547MB	cpu=4.81	wall=21.4	ins=63.85G	sha=f3396b90da77	load=102.60	heap=MB	peak-before=
+  same book96 go
+single5000 rust base	rc=0	pages=4639	fp=3186MB	cpu=79.56	wall=427.3	ins=874.12G	sha=bd3d18808804	load=116.25	heap=3285.1MB	peak-before=rounds:3285
+single5000 rust new	rc=0	pages=4639	fp=3149MB	cpu=61.79	wall=205.2	ins=833.72G	sha=bd3d18808804	load=88.81	heap=3226.0MB	peak-before=e-resolved-edges:3226
+  same single5000 rust
+dsd5000 rust base	rc=0	pages=4639	fp=3170MB	cpu=67.84	wall=165.1	ins=866.89G	sha=bd3d18808804	load=63.21	heap=3285.1MB	peak-before=rounds:3285
+dsd5000 rust new	rc=0	pages=4639	fp=3310MB	cpu=69.00	wall=260.6	ins=853.27G	sha=bd3d18808804	load=47.12	heap=3226.7MB	peak-before=e-resolved-edges:3227
+  same dsd5000 rust
+split5000 rust base	rc=0	pages=4727	fp=5305MB	cpu=111.27	wall=297.3	ins=1412.98G	sha=249aea4f004e	load=109.99	heap=5502.8MB	peak-before=rounds:5503
+split5000 rust new	rc=0	pages=4727	fp=4904MB	cpu=104.49	wall=236.0	ins=1373.19G	sha=249aea4f004e	load=49.20	heap=5144.2MB	peak-before=e-resolved-edges:5144
+  same split5000 rust
+single10000 rust base	rc=0	pages=10724	fp=6218MB	cpu=153.15	wall=370.8	ins=1741.33G	sha=9e63b2a6d28e	load=38.90	heap=6470.5MB	peak-before=rounds:6470
+single10000 rust new	rc=101	pages=0	fp=5335MB	cpu=107.81	wall=382.2	ins=1257.65G	sha=da39a3ee5e6b	load=57.27	heap=5595.9MB	peak-before=rounds:5596
+thread 'main' (558335341) panicked at main.rs:2856:26:
+  DIFF single10000 rust
+dsd10000 rust base	rc=0	pages=10724	fp=6453MB	cpu=149.33	wall=413.5	ins=1755.39G	sha=9e63b2a6d28e	load=49.06	heap=6470.5MB	peak-before=rounds:6470
+dsd10000 rust new	rc=0	pages=10724	fp=6274MB	cpu=135.68	wall=327.7	ins=1706.89G	sha=9e63b2a6d28e	load=54.16	heap=6375.3MB	peak-before=e-resolved-edges:6375
+  same dsd10000 rust
+QUEUE-DONE
+split10000 rust new	rc=0	pages=9454	fp=9631MB	cpu=268.86	wall=683.2	ins=2838.70G	sha=f95729fe8234	load=50.27	heap=10218.7MB	peak-before=e-resolved-edges:10219
+single20000 rust new	rc=0	pages=30312	fp=11672MB	cpu=340.44	wall=857.8	ins=3588.35G	sha=1cb7328ff967	load=61.41	heap=12794.4MB	peak-before=e-resolved-edges:12794
+r1 base cpu=0.85
+r1 new cpu=0.89
+r2 base cpu=0.85
+r2 new cpu=0.81
+r3 base cpu=0.81
+r3 new cpu=0.82
+differ=0
+go phases base rc=0 sha=cf28cfbae230
+go phases new rc=0 sha=cf28cfbae230
+ALL-DONE

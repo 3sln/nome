@@ -2,12 +2,312 @@
 // source: nome.tabledata
 
 use crate::nome::modelmeta::*;
+use crate::nome::sizing::*;
 
 pub fn td_model_stride() -> i32 {
-    return 69;
+    return 28;
 }
 pub fn td_slot() -> i32 {
-    return 57;
+    return 26;
+}
+pub fn td_cold() -> i32 {
+    return 27;
+}
+pub fn td_cold_base() -> i32 {
+    return 1048576;
+}
+pub fn td_cold_count() -> i32 {
+    return 42;
+}
+pub fn td_cold_tag() -> i32 {
+    return -1774001;
+}
+pub fn td_cold_width() -> i32 {
+    return 44;
+}
+pub fn td_cold_default(field: i32) -> i32 {
+    let k: i32 = field - td_cold_base();
+    if k < 16 {
+        return sz_auto();
+    }
+    if k < 35 {
+        return 0;
+    }
+    if k < 38 {
+        return -1;
+    }
+    if k < 39 {
+        return 1000;
+    }
+    return 4;
+}
+pub fn td_cold_is(field: i32) -> i32 {
+    if field >= td_cold_base() {
+        return 1;
+    }
+    return 0;
+}
+pub fn td_cold_at(model: &mut crate::port::Cells, row: i32) -> i32 {
+    // Where the row at `row`'s cold fields start, or -1 for none.
+    let p: i32 = crate::port::cells_at(model, row + td_cold());
+    if p < 0 {
+        return -1;
+    }
+    if p > (crate::port::cells_len(model) - td_cold_width()) {
+        return -1;
+    }
+    if crate::port::cells_at(model, p) != td_cold_tag() {
+        return -1;
+    }
+    return p + 2;
+}
+pub fn td_cold_owned(model: &mut crate::port::Cells, q: i32, rows: i32) -> i32 {
+    // 1 when the tail cell `q` starts a cold record: the tag, then the
+    // address of one of the first `rows` cells' rows, whose pointer is `q`.
+    if q > (crate::port::cells_len(model) - td_cold_width()) {
+        return 0;
+    }
+    if crate::port::cells_at(model, q) != td_cold_tag() {
+        return 0;
+    }
+    let owner: i32 = crate::port::cells_at(model, q + 1);
+    if (owner < 0) || (owner >= rows) {
+        return 0;
+    }
+    if (owner % td_model_stride()) != 0 {
+        return 0;
+    }
+    if crate::port::cells_at(model, owner + td_cold()) != q {
+        return 0;
+    }
+    return 1;
+}
+pub fn td_cold_get(model: &mut crate::port::Cells, row: i32, field: i32) -> i32 {
+    // Cold field `field` of the row at `row` (a row address, box times
+    // the stride).
+    if crate::port::cells_at(model, row + td_cold()) < 0 {
+        return td_cold_default(field);
+    }
+    let p: i32 = td_cold_at(model, row);
+    if p < 0 {
+        return td_cold_default(field);
+    }
+    return crate::port::cells_at(model, p + (field - td_cold_base()));
+}
+pub fn td_cold_record(mut model: &mut crate::port::Cells, row: i32) -> i32 {
+    // Where the row's cold fields start, its record appended with every
+    // default if it has none.
+    let p: i32 = td_cold_at(model, row);
+    if p >= 0 {
+        return p;
+    }
+    let at: i32 = crate::port::cells_len(model);
+    let mut k: i32 = 0;
+    crate::port::cells_push(model, td_cold_tag());
+    crate::port::cells_push(model, row);
+    while k < td_cold_count() {
+        crate::port::cells_push(model, td_cold_default(td_cold_base() + k));
+        k += 1;
+    }
+    crate::port::cells_set(model, row + td_cold(), at);
+    return at + 2;
+}
+pub fn td_cold_put(mut model: &mut crate::port::Cells, row: i32, field: i32, v: i32) -> i32 {
+    // Set cold field `field` of the row at `row` to `v`; a default
+    // written where there is no record makes none.
+    let p: i32 = td_cold_at(model, row);
+    if p < 0 {
+        if v == td_cold_default(field) {
+            return v;
+        }
+        let q: i32 = td_cold_record(model, row);
+        crate::port::cells_set(model, q + (field - td_cold_base()), v);
+        return v;
+    }
+    crate::port::cells_set(model, p + (field - td_cold_base()), v);
+    return v;
+}
+pub fn td_old_field(old: i32) -> i32 {
+    // Where field `old` of the 69-cell row before D1774 is now: a row
+    // cell, or a cold id. The plan records (`nome.layoutplans`) still
+    // name the old fields as their keys, which no byte depends on.
+    if old < 16 {
+        return old;
+    }
+    if old == 16 {
+        return td_cold_base() + 0;
+    }
+    if old == 17 {
+        return td_cold_base() + 1;
+    }
+    if old == 18 {
+        return td_cold_base() + 2;
+    }
+    if old == 19 {
+        return td_cold_base() + 3;
+    }
+    if old == 20 {
+        return td_cold_base() + 4;
+    }
+    if old == 21 {
+        return td_cold_base() + 5;
+    }
+    if old == 22 {
+        return td_cold_base() + 6;
+    }
+    if old == 23 {
+        return td_cold_base() + 7;
+    }
+    if old == 24 {
+        return td_cold_base() + 8;
+    }
+    if old == 25 {
+        return td_cold_base() + 9;
+    }
+    if old == 26 {
+        return td_cold_base() + 10;
+    }
+    if old == 27 {
+        return td_cold_base() + 11;
+    }
+    if old == 28 {
+        return 16;
+    }
+    if old == 29 {
+        return 17;
+    }
+    if old == 30 {
+        return td_cold_base() + 12;
+    }
+    if old == 31 {
+        return td_cold_base() + 13;
+    }
+    if old == 32 {
+        return 18;
+    }
+    if old == 33 {
+        return td_cold_base() + 16;
+    }
+    if old == 34 {
+        return td_cold_base() + 17;
+    }
+    if old == 35 {
+        return td_cold_base() + 18;
+    }
+    if old == 36 {
+        return td_cold_base() + 38;
+    }
+    if old == 37 {
+        return td_cold_base() + 14;
+    }
+    if old == 38 {
+        return td_cold_base() + 39;
+    }
+    if old == 39 {
+        return td_cold_base() + 19;
+    }
+    if old == 40 {
+        return 19;
+    }
+    if old == 41 {
+        return td_cold_base() + 20;
+    }
+    if old == 42 {
+        return td_cold_base() + 21;
+    }
+    if old == 43 {
+        return td_cold_base() + 22;
+    }
+    if old == 44 {
+        return td_cold_base() + 23;
+    }
+    if old == 45 {
+        return 20;
+    }
+    if old == 46 {
+        return 21;
+    }
+    if old == 47 {
+        return 22;
+    }
+    if old == 48 {
+        return 23;
+    }
+    if old == 49 {
+        return td_cold_base() + 40;
+    }
+    if old == 50 {
+        return td_cold_base() + 15;
+    }
+    if old == 51 {
+        return td_cold_base() + 41;
+    }
+    if old == 52 {
+        return td_cold_base() + 24;
+    }
+    if old == 53 {
+        return 24;
+    }
+    if old == 54 {
+        return 25;
+    }
+    if old == 55 {
+        return td_cold_base() + 25;
+    }
+    if old == 56 {
+        return td_cold_base() + 26;
+    }
+    if old == 57 {
+        return 26;
+    }
+    if old == 58 {
+        return td_cold_base() + 35;
+    }
+    if old == 59 {
+        return td_cold_base() + 27;
+    }
+    if old == 60 {
+        return td_cold_base() + 36;
+    }
+    if old == 61 {
+        return td_cold_base() + 37;
+    }
+    if old == 62 {
+        return td_cold_base() + 28;
+    }
+    if old == 63 {
+        return td_cold_base() + 29;
+    }
+    if old == 64 {
+        return td_cold_base() + 30;
+    }
+    if old == 65 {
+        return td_cold_base() + 31;
+    }
+    if old == 66 {
+        return td_cold_base() + 32;
+    }
+    if old == 67 {
+        return td_cold_base() + 33;
+    }
+    if old == 68 {
+        return td_cold_base() + 34;
+    }
+    return old;
+}
+pub fn td_field_get(model: &mut crate::port::Cells, row: i32, field: i32) -> i32 {
+    // Field `field` of the row at `row`, hot or cold.
+    if field >= td_cold_base() {
+        return td_cold_get(model, row, field);
+    }
+    return crate::port::cells_at(model, row + field);
+}
+pub fn td_field_put(mut model: &mut crate::port::Cells, row: i32, field: i32, v: i32) -> i32 {
+    if field >= td_cold_base() {
+        return td_cold_put(model, row, field, v);
+    }
+    crate::port::cells_set(model, row + field, v);
+    return v;
 }
 pub fn td_stride() -> i32 {
     return 26;
@@ -116,19 +416,20 @@ pub fn td_new_slotted(mut model: &mut crate::port::Cells, n: i32, zero: &mut cra
     crate::port::cells_push(model, td_sl_magic());
     crate::port::cells_push(model, n);
     crate::port::cells_push(model, crate::port::cells_at(zero, 9));
-    crate::port::cells_push(model, crate::port::cells_at(zero, 16));
+    crate::port::cells_push(model, td_field_get(zero, 0, td_cold_base()));
     crate::port::cells_fill(model, n, -1);
     return n;
 }
 pub fn td_authored(model: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
-    // Cell `field` (9 or 16) of box `box`'s row as the style left it.
+    // Field `field` (9, or the inline percentage, `td-cold-base`) of
+    // box `box`'s row as the style left it.
     if td_slotted(model) == 1 {
         if field == 9 {
             return crate::port::cells_at(model, 2);
         }
         return crate::port::cells_at(model, 3);
     }
-    return crate::port::cells_at(model, (r#box * td_model_stride()) + field);
+    return td_field_get(model, r#box * td_model_stride(), field);
 }
 pub fn td_base(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     if r#box < 0 {

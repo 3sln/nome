@@ -83,7 +83,7 @@ final class Tablegrid {
         Tabledata.tdSet(model, b, Tabledata.tdGroup(), group);
         // Remember authored widths before the sizing pass replaces them.
         int w = Tabledata.tdAuthored(model, b, 9);
-        int p = Tabledata.tdAuthored(model, b, 16);
+        int p = Tabledata.tdAuthored(model, b, Tabledata.tdColdBase());
         Tabledata.tdSet(model, b, Tabledata.tdWant(), w);
         Tabledata.tdSet(model, b, Tabledata.tdPct(), p);
         return b;

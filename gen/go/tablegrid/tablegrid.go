@@ -96,7 +96,7 @@ func tgObject(model *port.Cells, b int32, grid int32, group int32) int32 {
 	tabledata.TdSet(model, b, tabledata.TdGroup(), group)
 	// Remember authored widths before the sizing pass replaces them.
 	var w int32 = tabledata.TdAuthored(model, b, 9)
-	var p int32 = tabledata.TdAuthored(model, b, 16)
+	var p int32 = tabledata.TdAuthored(model, b, tabledata.TdColdBase())
 	tabledata.TdSet(model, b, tabledata.TdWant(), w)
 	tabledata.TdSet(model, b, tabledata.TdPct(), p)
 	return b

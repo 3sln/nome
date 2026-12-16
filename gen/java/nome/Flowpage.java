@@ -891,7 +891,19 @@ final class Flowpage {
     }
     public static int fgRawField(Port.Cells raw, int box, int field) {
         // Field `field` of box `box`'s row: `fg-raw-cell` without the
-        // division for a box the packing holds a row of.
+        // division for a box the packing holds a row of. A cold field
+        // (D1774) through the row's record pointer, the record read from
+        // the tail, whose addresses the packing keeps.
+        if (field >= Tabledata.tdColdBase()) {
+            int p = fgRawField(raw, box, Tabledata.tdCold());
+            if ((p < 0) || (p > (fgRawLen(raw) - Tabledata.tdColdWidth()))) {
+                return Tabledata.tdColdDefault(field);
+            }
+            if (fgRawCell(raw, p) != Tabledata.tdColdTag()) {
+                return Tabledata.tdColdDefault(field);
+            }
+            return fgRawCell(raw, (p + 2) + (field - Tabledata.tdColdBase()));
+        }
         if (fgPacked(raw) == 1) {
             if ((box >= 0) && (box < Port.cellsAt(raw, 1))) {
                 return Port.cellsAt(raw, Port.cellsAt(raw, fgPkHead() + box) + field);
@@ -1047,7 +1059,7 @@ final class Flowpage {
         if (field == Blocklayout.bmGridRowtab()) {
             return Blocklayout.bmAt(model, box, field);
         }
-        return Port.cellsAt(model, (box * Blocklayout.bmStride()) + field);
+        return Tabledata.tdFieldGet(model, box * Blocklayout.bmStride(), field);
     }
     public static int fgRawBase(Port.Cells raw, int b) {
         // Where box b's row starts in `raw` -- its own cells, dense, or the
@@ -1124,6 +1136,21 @@ final class Flowpage {
         }
         return Port.cellsLen(model);
     }
+    public static int fgRowField(Port.Cells raw, int rb, int field) {
+        // Field `field` of the row at `rb` in `raw`, packed or not: a cold
+        // one (D1774) through the row's record pointer into the tail.
+        if (field >= Tabledata.tdColdBase()) {
+            int p = Port.cellsAt(raw, rb + Tabledata.tdCold());
+            if ((p < 0) || (p > (fgRawLen(raw) - Tabledata.tdColdWidth()))) {
+                return Tabledata.tdColdDefault(field);
+            }
+            if (fgRawCell(raw, p) != Tabledata.tdColdTag()) {
+                return Tabledata.tdColdDefault(field);
+            }
+            return fgRawCell(raw, (p + 2) + (field - Tabledata.tdColdBase()));
+        }
+        return Port.cellsAt(raw, rb + field);
+    }
     public static int fgAtRow(Port.Cells raw, int rb, int rn, int b, int field) {
         // `fg-at raw rn b field` with box b's row at `rb` (`fg-raw-base`).
         if ((b < 0) || (b >= rn)) {
@@ -1132,18 +1159,18 @@ final class Flowpage {
         if ((rb < 0) || (field == Blocklayout.bmGridRowtab())) {
             return fgAt(raw, rn, b, field);
         }
-        return Port.cellsAt(raw, rb + field);
+        return fgRowField(raw, rb, field);
     }
     public static int fgRcell(Port.Cells raw, int rb, int b, int field) {
         // Cell `field` of box b's row, unbounded as the dense read was.
         if (rb < 0) {
             return fgRawField(raw, b, field);
         }
-        return Port.cellsAt(raw, rb + field);
+        return fgRowField(raw, rb, field);
     }
     public static int fgStyleCell(Port.Cells raw, int rb, int rn, int b, int field, Port.Cells out) {
         int v = fgAtRow(raw, rb, rn, b, field);
-        Port.cellsSet(out, (b * Blocklayout.bmStride()) + field, v);
+        Tabledata.tdFieldPut(out, b * Blocklayout.bmStride(), field, v);
         return 0;
     }
     public static int fgStyleSize(Port.Cells raw, int rb, int rn, Port.Cells source, int sn, int b, int field, int pct, int before, int after, Port.Cells out) {
@@ -1153,7 +1180,7 @@ final class Flowpage {
                 v = (fgAt(source, sn, b, field) + fgAt(source, sn, b, before)) + fgAt(source, sn, b, after);
             }
         }
-        Port.cellsSet(out, (b * Blocklayout.bmStride()) + field, v);
+        Tabledata.tdFieldPut(out, b * Blocklayout.bmStride(), field, v);
         return 0;
     }
     public static int fgInsetStride() {
@@ -1238,7 +1265,7 @@ final class Flowpage {
             return 0;
         }
         Port.cellsSet(out, (b * Blocklayout.bmStride()) + k, Port.cellsAt(insets, at + 1));
-        Port.cellsSet(out, (b * Blocklayout.bmStride()) + (Blocklayout.bmEdgePct() + k), Port.cellsAt(insets, at + 2));
+        Tabledata.tdColdPut(out, b * Blocklayout.bmStride(), Blocklayout.bmEdgePct() + k, Port.cellsAt(insets, at + 2));
         return 1;
     }
     public static int fgApplyInsets(Port.Cells insets, int side, Port.Cells facts, Port.Cells out) {
@@ -1290,7 +1317,7 @@ final class Flowpage {
                 v = (size + before) + after;
             }
         }
-        Port.cellsSet(out, (b * Blocklayout.bmStride()) + field, v);
+        Tabledata.tdFieldPut(out, b * Blocklayout.bmStride(), field, v);
         return 0;
     }
     public static int fgRestore(Port.Cells raw, Port.Cells source, Port.Cells boxes, Port.Cells out) {
@@ -1305,7 +1332,7 @@ final class Flowpage {
             int flags = fgAtRow(raw, rb, rn, b, Blocklayout.bmBorderBox());
             while (k < 8) {
                 Port.cellsSet(out, row + k, fgRcell(raw, rb, b, k));
-                Port.cellsSet(out, (row + Blocklayout.bmEdgePct()) + k, fgRcell(raw, rb, b, Blocklayout.bmEdgePct() + k));
+                Tabledata.tdColdPut(out, row, Blocklayout.bmEdgePct() + k, fgRcell(raw, rb, b, Blocklayout.bmEdgePct() + k));
                 k += 1;
             }
             if ((flags & 1) == 1) {
@@ -1357,7 +1384,7 @@ final class Flowpage {
             int srcBbox = fgSelfAt(out, own, row, Blocklayout.bmBorderBox());
             while (k < 8) {
                 Port.cellsSet(out, row + k, fgRcell(raw, rb, b, k));
-                Port.cellsSet(out, (row + Blocklayout.bmEdgePct()) + k, fgRcell(raw, rb, b, Blocklayout.bmEdgePct() + k));
+                Tabledata.tdColdPut(out, row, Blocklayout.bmEdgePct() + k, fgRcell(raw, rb, b, Blocklayout.bmEdgePct() + k));
                 k += 1;
             }
             if ((flags & 1) == 1) {
@@ -1411,10 +1438,10 @@ final class Flowpage {
             if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) {
                 int wrap = Tabledata.tdAt(model, b, Tabledata.tdWrapper());
                 Port.cellsSet(model, (b * s) + Blocklayout.bmInlineSize(), Sizing.szAuto());
-                Port.cellsSet(model, (b * s) + Blocklayout.bmInlinePct(), Sizing.szAuto());
+                Tabledata.tdColdPut(model, b * s, Blocklayout.bmInlinePct(), Sizing.szAuto());
                 if (wrap >= 0) {
                     Port.cellsSet(model, (wrap * s) + Blocklayout.bmInlineSize(), fgAt(raw, rn, wrap, Blocklayout.bmInlineSize()));
-                    Port.cellsSet(model, (wrap * s) + Blocklayout.bmInlinePct(), fgAt(raw, rn, wrap, Blocklayout.bmInlinePct()));
+                    Tabledata.tdColdPut(model, wrap * s, Blocklayout.bmInlinePct(), fgAt(raw, rn, wrap, Blocklayout.bmInlinePct()));
                 }
             }
             b += 1;
@@ -1582,6 +1609,42 @@ final class Flowpage {
         }
         return 1;
     }
+    public static int fgColdCellOf(Port.Cells model, int at, int rows) {
+        // D1774: which cold field the tail cell `at` is -- of the record
+        // (`td-cold-owned`) that starts within `td-cold-count` + 1 cells
+        // before it -- or -1 for a tail cell no cold record's fields hold.
+        int q = at - 2;
+        int lo = at - (Tabledata.tdColdCount() + 1);
+        while ((q >= lo) && (q >= rows)) {
+            if (Tabledata.tdColdOwned(model, q, rows) == 1) {
+                return (at - q) - 2;
+            }
+            q -= 1;
+        }
+        return -1;
+    }
+    public static int fgLendCellOk(Port.Cells frame, int at, int rows, int s) {
+        // Whether a cell where frame and source differ may stand lent: a
+        // row's cell but its cold record's pointer and its table slot, or
+        // a cold record's cell but the flex direction (D1774: the cold
+        // fields were row cells, which the lend always let differ, but a
+        // box's flex direction, which the flow reads of the source).
+        if (at >= rows) {
+            int k = fgColdCellOf(frame, at, rows);
+            if (k < 0) {
+                return 0;
+            }
+            if ((k + Tabledata.tdColdBase()) == Blocklayout.bmFlexDir()) {
+                return 0;
+            }
+            return 1;
+        }
+        int f = at % s;
+        if ((f == Tabledata.tdCold()) || (f == Blocklayout.bmGridRowtab())) {
+            return 0;
+        }
+        return 1;
+    }
     public static int fgFrameLend(Port.Cells model, Port.Cells frame, Port.Cells boxes, Port.Cells log) {
         // The source `model` given back where `frame` can stand for it:
         // its cells that differ kept in `log` (address, source cell), and
@@ -1597,8 +1660,7 @@ final class Flowpage {
         }
         while (i < Port.cellsLen(log)) {
             int at = Port.cellsAt(log, i);
-            int f = Port.cellsAt(log, i) % s;
-            if ((at >= rows) || ((f == Blocklayout.bmFlexDir()) || (f == Blocklayout.bmGridRowtab()))) {
+            if (fgLendCellOk(frame, at, rows, s) == 0) {
                 Port.cellsDrop(log, 0);
                 return 0;
             }
@@ -1975,8 +2037,7 @@ final class Flowpage {
         }
         while ((ok == 1) && (i < Port.cellsLen(log))) {
             int at = Port.cellsAt(log, i);
-            int f = Port.cellsAt(log, i) % s;
-            if ((at >= rows) || ((f == Blocklayout.bmFlexDir()) || (f == Blocklayout.bmGridRowtab()))) {
+            if (fgLendCellOk(frame, at, rows, s) == 0) {
                 ok = 0;
             }
             i += 2;

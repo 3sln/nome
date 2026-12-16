@@ -987,7 +987,9 @@ fn test_the_hashed_snapshot_taints_what_the_exact_one_does() {
         i += 1;
     }
     crate::port::assert_eq(bad, 0, "every move taints what the exact snapshot taints");
-    crate::port::assert_that((crate::port::cells_len(snap) * 8) < crate::port::cells_len(exact), "the hashed snapshot is under an eighth of the exact one");
+    // D1774: a model row is 28 cells, not 69, so the exact snapshot
+    // of this four-box fixture is 202 cells and the hashed one 37.
+    crate::port::assert_that((crate::port::cells_len(snap) * 5) < crate::port::cells_len(exact), "the hashed snapshot is under a fifth of the exact one");
     crate::port::assert_that(tried > 300, "the arenas were walked");
 }
 #[test]

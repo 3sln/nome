@@ -24,6 +24,7 @@ use crate::nome::pjwindow::*;
 use crate::nome::round::*;
 use crate::nome::running::*;
 use crate::nome::sizing::*;
+use crate::nome::tabledata::*;
 use crate::nome::textfaces::*;
 use crate::nome::usedtext::*;
 
@@ -116,7 +117,7 @@ pub fn fl_widths(records: &mut crate::port::Cells, width: i32, mut model: &mut c
         let edges: i32 = bm_at(model, b, bm_edges_inline_start()) + bm_at(model, b, bm_edges_inline_end());
         let border: i32 = bl_inline_size(model, b, width, 0);
         crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), lu_max(0, border - edges));
-        crate::port::cells_set(model, (b * bm_stride()) + bm_inline_pct(), sz_auto());
+        td_cold_put(model, b * bm_stride(), bm_inline_pct(), sz_auto());
         i += 1;
     }
     return 0;
@@ -861,11 +862,23 @@ pub fn fl_poison_window(plan: &mut crate::port::Cells, page: i32, mut model: &mu
             let mut k: i32 = 0;
             let lc: i32 = bl_line_count(lines, b);
             let lf: i32 = bl_line_first(lines, b);
+            // D1774: the row's hot cells, and its cold record's cells
+            // where it has one (the pointer itself kept, to find them).
             while k < s {
-                if ((b * s) + k) < crate::port::cells_len(model) {
+                if (k != td_cold()) && (((b * s) + k) < crate::port::cells_len(model)) {
                     crate::port::cells_set(model, (b * s) + k, pw_poison_cell());
                 }
                 k += 1;
+            }
+            if ((b * s) + td_cold()) < crate::port::cells_len(model) {
+                let cp: i32 = td_cold_at(model, b * s);
+                if cp >= 0 {
+                    k = 0;
+                    while k < td_cold_count() {
+                        crate::port::cells_set(model, cp + k, pw_poison_cell());
+                        k += 1;
+                    }
+                }
             }
             k = 0;
             while k < fs {

@@ -470,10 +470,15 @@ fn test_facts_by_box_range_are_the_loops_rows() {
         b += 1;
     }
     let mut k: i32 = 0;
+    let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stash: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while k < 4 {
-        lo_facts_box(boxes, kids, nodes, &mut crate::port::Cells::new(), present, txt, rows, sizes, lens, imgs, wmd, parents, names, text, toks, k, 0, 0, 1024, facts, model);
+        crate::port::cells_drop(one, 0);
+        lo_facts_box(boxes, kids, nodes, &mut crate::port::Cells::new(), present, txt, rows, sizes, lens, imgs, wmd, parents, names, text, toks, k, k, 0, 1024, facts, one);
+        lo_facts_commit(one, model, stash, k);
         k += 1;
     }
+    lo_facts_cold(model, stash);
     crate::port::assert_that(crate::port::cells_len(names) > 0, "the loop interned the names");
     crate::port::assert_eq(lo_facts_units(boxes, kids, nodes, &mut crate::port::Cells::new(), txt, rows, sizes, lens, imgs, wmd, present, parents, unames, utext, toks, 0, 1024, 1, 1, ufacts, umodel), 0, "asked first, a host with no job runs nothing");
     crate::port::assert_eq(lo_facts_units(boxes, kids, nodes, &mut crate::port::Cells::new(), txt, rows, sizes, lens, imgs, wmd, present, parents, unames, utext, toks, 0, 1024, 1, 0, ufacts, umodel), 1, "not asked, the units run here");

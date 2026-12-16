@@ -139,6 +139,7 @@
             [nome.adjoin :refer [af-stride af-at af-flow]]
             [nome.lineclamp :refer [lc-plan lc-owner lc-start lc-follows lc-mark lc-suppress-after lc-ellipsis-text
                                     lc-auto-is lc-auto-limit lc-walk-to lc-clamp-abspos]]
+            [nome.tabledata :refer [td-cold-at td-cold-owned td-cold-width td-cold-count]]
             [nome.blocklayout :refer [bm-ortho-mode bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
                                       bm-inline-of bm-margin-inline-start bm-margin-inline-end bm-flex-dir
                                       bm-edges-inline-start bm-edges-inline-end
@@ -4049,6 +4050,18 @@
           (set i (+ i 1))))
     (return 0)))
 
+(defn ^I32 tc-tail-differs [^Cells model ^Cells snap ^I32 base ^I32 from ^I32 to]
+  (comment "`tc-rows-differ` over the cells past the rows, the cold records")
+  (comment "(`td-cold-owned`) passed by: each is its box's (D1774).")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (if (== (td-cold-owned model i from) 1)
+        (set i (+ i (td-cold-width)))
+        (do (if (!= (cells-at model i) (cells-at snap (+ base i)))
+              (return 1))
+            (set i (+ i 1)))))
+    (return 0)))
+
 (defn ^I32 tc-only-block-pending [^Cells model ^Cells facts ^Cells snap ^I32 mbase
                                   ^I32 mat ^I32 fbase ^I32 fat]
   (comment "1 when box rows that differ from the snapshot's differ only in")
@@ -4107,7 +4120,7 @@
       (return -1))
     (if (< nf (* n fs))
       (return -1))
-    (if (== (tc-rows-differ model tsnap 3 (* n ms) nm) 1)
+    (if (== (tc-tail-differs model tsnap 3 (* n ms) nm) 1)
       (return -1))
     (if (== (tc-rows-differ facts tsnap fbase (* n fs) nf) 1)
       (return -1))
@@ -4115,7 +4128,12 @@
       (cells-push down 0))
     (while (< x n)
       (do (let [^:mut ^I32 differ (tc-rows-differ model tsnap 3 (* x ms)
-                                                   (* (+ x 1) ms))]
+                                                   (* (+ x 1) ms))
+                ^I32 xcp (td-cold-at model (* x ms))
+                ^:mut ^I32 rdiff 0]
+            (if (>= xcp 0)
+              (set rdiff (tc-rows-differ model tsnap 3 xcp (+ xcp (td-cold-count)))))
+            (if (== rdiff 1) (set differ 1))
             (if (== differ 0)
               (set differ (tc-rows-differ facts tsnap fbase (* x fs)
                                           (* (+ x 1) fs))))
@@ -4125,7 +4143,7 @@
             (if (== differ 1)
               (do (set changed (+ changed 1))
                   (tc-taint up tdirty x)
-                  (if (and (== (tc-only-block-pending model facts tsnap 3 (* x ms) fbase (* x fs)) 1)
+                  (if (and (and (== rdiff 0) (== (tc-only-block-pending model facts tsnap 3 (* x ms) fbase (* x fs)) 1))
                            (or (>= x na) (== (tc-rows-differ auto tsnap abase x (+ x 1)) 0)))
                     (cells-set tdirty x 1)
                     (if (== (cells-at down x) 0)
@@ -4245,6 +4263,15 @@
       (let [^I64 w3 (tc-word pend -1)]
         (set a (tc-lane a w3 ka 29))
         (set b (tc-lane b w3 kb 31))))
+    (comment "D1774: AND ITS COLD RECORD'S FIELDS, which are its row's: the")
+    (comment "record is in the tail, which `tc-hash-tail` passes by.")
+    (let [^I32 cp (td-cold-at model m0) ^:mut ^I32 j 0]
+      (if (>= cp 0)
+        (while (< j (td-cold-count))
+          (let [^I64 w4 (tc-word (cells-at model (+ cp j)) (cells-at model (+ (+ cp j) 1)))]
+            (set a (tc-lane a w4 ka 29))
+            (set b (tc-lane b w4 kb 31))
+            (set j (+ j 2))))))
     (return (tc-put-lanes out at a b))))
 
 (defn ^I32 tc-hash-tail [^Cells model ^I32 m0 ^Cells facts ^I32 f0 ^:mut ^Cells out ^I32 at]
@@ -4255,10 +4282,12 @@
         ^:mut ^I64 b (tc-k64 1359893119 -1521486534)
         ^:mut ^I32 i m0]
     (while (< i nm)
-      (let [^I64 w (tc-word i (cells-at model i))]
-        (set a (tc-lane a w ka 29))
-        (set b (tc-lane b w kb 31))
-        (set i (+ i 1))))
+      (if (== (td-cold-owned model i m0) 1)
+        (set i (+ i (td-cold-width)))
+        (let [^I64 w (tc-word i (cells-at model i))]
+          (set a (tc-lane a w ka 29))
+          (set b (tc-lane b w kb 31))
+          (set i (+ i 1)))))
     (set i f0)
     (while (< i nf)
       (let [^I64 w2 (tc-word (- -1 i) (cells-at facts i))]

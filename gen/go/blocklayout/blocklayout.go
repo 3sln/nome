@@ -102,131 +102,131 @@ func BmMaxInlineSize() int32 {
 }
 
 func BmInlinePct() int32 {
-	return 16
+	return tabledata.TdColdBase() + 0
 }
 
 func BmEdgePct() int32 {
-	return 17
+	return tabledata.TdColdBase() + 1
 }
 
 func BmBoundPct() int32 {
-	return 25
+	return tabledata.TdColdBase() + 9
 }
 
 func BmBlockPct() int32 {
-	return 27
+	return tabledata.TdColdBase() + 11
 }
 
 func BmMinBlock() int32 {
-	return 28
+	return 16
 }
 
 func BmMaxBlock() int32 {
-	return 29
+	return 17
 }
 
 func BmBlockBoundPct() int32 {
-	return 30
+	return tabledata.TdColdBase() + 12
 }
 
 func BmBorderBox() int32 {
-	return 32
+	return 18
 }
 
 func BmInlinePctAdd() int32 {
-	return 33
+	return tabledata.TdColdBase() + 16
 }
 
 func BmBlockPctAdd() int32 {
-	return 34
+	return tabledata.TdColdBase() + 17
 }
 
 func BmFlexGrow() int32 {
-	return 35
+	return tabledata.TdColdBase() + 18
 }
 
 func BmFlexShrink() int32 {
-	return 36
+	return tabledata.TdColdBase() + 38
 }
 
 func BmFlexBasis() int32 {
-	return 37
+	return tabledata.TdColdBase() + 14
 }
 
 func BmAlignSelf() int32 {
-	return 38
+	return tabledata.TdColdBase() + 39
 }
 
 func BmFlexDir() int32 {
-	return 39
+	return tabledata.TdColdBase() + 19
 }
 
 func BmJustify() int32 {
-	return 40
+	return 19
 }
 
 func BmColGap() int32 {
-	return 41
+	return tabledata.TdColdBase() + 20
 }
 
 func BmFlexLine() int32 {
-	return 42
+	return tabledata.TdColdBase() + 21
 }
 
 func BmFlexWrap() int32 {
-	return 43
+	return tabledata.TdColdBase() + 22
 }
 
 func BmCrossGap() int32 {
-	return 44
+	return tabledata.TdColdBase() + 23
 }
 
 func BmGridX() int32 {
-	return 45
+	return 20
 }
 
 func BmGridRow() int32 {
-	return 46
+	return 21
 }
 
 func BmGridRows() int32 {
-	return 47
+	return 22
 }
 
 func BmGridW() int32 {
-	return 48
+	return 23
 }
 
 func BmAlignContent() int32 {
-	return 49
+	return tabledata.TdColdBase() + 40
 }
 
 func BmBasisPct() int32 {
-	return 50
+	return tabledata.TdColdBase() + 15
 }
 
 func BmJustifySelf() int32 {
-	return 51
+	return tabledata.TdColdBase() + 41
 }
 
 func BmShrunk() int32 {
-	return 52
+	return tabledata.TdColdBase() + 24
 }
 
 func BmBaseFirst() int32 {
-	return 53
+	return 24
 }
 
 func BmBaseLast() int32 {
-	return 54
+	return 25
 }
 
 func BmGridFlow() int32 {
-	return 55
+	return tabledata.TdColdBase() + 25
 }
 
 func BmFloat() int32 {
-	return 56
+	return tabledata.TdColdBase() + 26
 }
 
 func BmGridRowtab() int32 {
@@ -234,27 +234,27 @@ func BmGridRowtab() int32 {
 }
 
 func BmAnchorLine() int32 {
-	return 58
+	return tabledata.TdColdBase() + 35
 }
 
 func BmAnchorBefore() int32 {
-	return 59
+	return tabledata.TdColdBase() + 27
 }
 
 func BmMcWidth() int32 {
-	return 60
+	return tabledata.TdColdBase() + 36
 }
 
 func BmMcCount() int32 {
-	return 61
+	return tabledata.TdColdBase() + 37
 }
 
 func BmMcGap() int32 {
-	return 62
+	return tabledata.TdColdBase() + 28
 }
 
 func BmMcFill() int32 {
-	return 63
+	return tabledata.TdColdBase() + 29
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -279,10 +279,22 @@ func BmAt(model *port.Cells, box int32, field int32) int32 {
 	if box >= BmCount(model) {
 		return 0
 	}
-	if field == tabledata.TdSlot() {
-		return modelmeta.MmBaseAt(model, (box*BmStride())+field)
+	// D1774: one compare for every field below the slot, as before.
+	if field >= tabledata.TdSlot() {
+		if field == tabledata.TdSlot() {
+			return modelmeta.MmBaseAt(model, (box*BmStride())+field)
+		}
+		if field >= tabledata.TdColdBase() {
+			return tabledata.TdColdGet(model, box*BmStride(), field)
+		}
 	}
 	return modelV[(box*BmStride())+field]
+}
+
+func BmPut(model *port.Cells, box int32, field int32, v int32) int32 {
+	// D1774: field `field` of box `box`'s row set to `v`, hot or cold,
+	// as a direct `cells-set` of the row's cell was.
+	return tabledata.TdFieldPut(model, box*BmStride(), field, v)
 }
 
 func BmInlineOf(model *port.Cells, box int32) int32 {
@@ -337,10 +349,10 @@ func BmClampInline(model *port.Cells, box int32, used int32) int32 {
 	if (modelV[row+BmBorderBox()] & 1) == 1 {
 		return used
 	}
-	if sizing.SzIsAuto(modelV[row+BmBoundPct()]) == 0 {
+	if sizing.SzIsAuto(tabledata.TdColdGet(model, row, BmBoundPct())) == 0 {
 		return used
 	}
-	if sizing.SzIsAuto(modelV[row+(BmBoundPct()+1)]) == 0 {
+	if sizing.SzIsAuto(tabledata.TdColdGet(model, row, BmBoundPct()+1)) == 0 {
 		return used
 	}
 	var hi int32 = modelV[row+BmMaxInlineSize()]
@@ -357,7 +369,6 @@ func BmClampInline(model *port.Cells, box int32, used int32) int32 {
 }
 
 func BmPctOf(model *port.Cells, box int32) int32 {
-	modelV := model.V
 	// The box's percentage inline size, or `auto` -- off the end of
 	// the arena too, where `bm-at`'s zero would read as `0%`.
 	if box < 0 {
@@ -366,48 +377,43 @@ func BmPctOf(model *port.Cells, box int32) int32 {
 	if box >= BmCount(model) {
 		return sizing.SzAuto()
 	}
-	return modelV[(box*BmStride())+BmInlinePct()]
+	return tabledata.TdColdGet(model, box*BmStride(), BmInlinePct())
 }
 
 func BmSetPct(model *port.Cells, box int32, pct int32) int32 {
-	modelV := model.V
 	// Give a pushed box a percentage inline size, in 64ths of a
 	// percent: `50%` is 3200.
-	modelV[(box*BmStride())+BmInlinePct()] = pct
+	tabledata.TdColdPut(model, box*BmStride(), BmInlinePct(), pct)
 	return 0
 }
 
 func BmSetPctAdd(model *port.Cells, box int32, add int32) int32 {
-	modelV := model.V
 	// And the length a `calc()` adds to it (D906).
-	modelV[(box*BmStride())+BmInlinePctAdd()] = add
+	tabledata.TdColdPut(model, box*BmStride(), BmInlinePctAdd(), add)
 	return 0
 }
 
 func BmSetBlockPctAdd(model *port.Cells, box int32, add int32) int32 {
-	modelV := model.V
 	// What a `calc()` adds to a percentage block size (D908).
-	modelV[(box*BmStride())+BmBlockPctAdd()] = add
+	tabledata.TdColdPut(model, box*BmStride(), BmBlockPctAdd(), add)
 	return 0
 }
 
 func BmPctAddOf(model *port.Cells, box int32) int32 {
-	modelV := model.V
 	if box < 0 {
 		return 0
 	}
 	if box >= BmCount(model) {
 		return 0
 	}
-	return modelV[(box*BmStride())+BmInlinePctAdd()]
+	return tabledata.TdColdGet(model, box*BmStride(), BmInlinePctAdd())
 }
 
 func BmSetEdgePct(model *port.Cells, box int32, k int32, pct int32) int32 {
-	modelV := model.V
 	// Give a pushed box a percentage edge: `k` 0 to 3 are the margins
 	// block-start, block-end, inline-start, inline-end, and 4 to 7 the
 	// paddings in the same order; `pct` in 64ths of a percent.
-	modelV[(box*BmStride())+(BmEdgePct()+k)] = pct
+	tabledata.TdColdPut(model, box*BmStride(), BmEdgePct()+k, pct)
 	return 0
 }
 
@@ -691,10 +697,9 @@ func bmLessEdges(v int32, edges int32) int32 {
 }
 
 func BmSetBlockPct(model *port.Cells, box int32, pct int32) int32 {
-	modelV := model.V
 	// Give a pushed box a percentage block size, in 64ths of a
 	// percent.
-	modelV[(box*BmStride())+BmBlockPct()] = pct
+	tabledata.TdColdPut(model, box*BmStride(), BmBlockPct(), pct)
 	return 0
 }
 
@@ -708,10 +713,9 @@ func BmSetBlockBounds(model *port.Cells, box int32, minsize int32, maxsize int32
 }
 
 func BmSetBlockBoundPct(model *port.Cells, box int32, which int32, pct int32) int32 {
-	modelV := model.V
 	// A percentage block clamp: `which` 0 is the minimum, 1 the
 	// maximum.
-	modelV[(box*BmStride())+(BmBlockBoundPct()+which)] = pct
+	tabledata.TdColdPut(model, box*BmStride(), BmBlockBoundPct()+which, pct)
 	return 0
 }
 
@@ -743,13 +747,13 @@ func BmAtomicPctBlocks(model *port.Cells, boxes *port.Cells) int32 {
 			if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow() {
 				if b < BmCount(model) {
 					var row int32 = b * BmStride()
-					if sizing.SzIsAuto(modelV[row+BmBlockPct()]) == 0 {
+					if sizing.SzIsAuto(tabledata.TdColdGet(model, row, BmBlockPct())) == 0 {
 						return 1
 					}
-					if sizing.SzIsAuto(modelV[row+BmBlockBoundPct()]) == 0 {
+					if sizing.SzIsAuto(tabledata.TdColdGet(model, row, BmBlockBoundPct())) == 0 {
 						return 1
 					}
-					if sizing.SzIsAuto(modelV[row+(BmBlockBoundPct()+1)]) == 0 {
+					if sizing.SzIsAuto(tabledata.TdColdGet(model, row, BmBlockBoundPct()+1)) == 0 {
 						return 1
 					}
 					if (modelV[row+BmBorderBox()] & 2) == 2 {
@@ -855,7 +859,7 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 		return 0
 	}
 	var row int32 = box * BmStride()
-	var pct int32 = port.CellsAt(model, row+BmBlockPct())
+	var pct int32 = tabledata.TdColdGet(model, row, BmBlockPct())
 	var kept int32 = 0
 	// D1662 (B25 leftovers (69)): A ROW'S PERCENTAGE `height` IS THE
 	// TABLE'S TO RESOLVE (css-tables-3 3.10.5: `percentages used in
@@ -867,9 +871,9 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 	// being considered 0px`). A `calc()` with a length stays `auto`,
 	// as before.
 	if (boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTableRow()) && ((sizing.SzIsAuto(pct) == 0) && (pct > 0)) {
-		if (port.CellsAt(model, row+BmBlockPctAdd()) == 0) && (tabledata.TdBase(model, box) >= 0) {
+		if (tabledata.TdColdGet(model, row, BmBlockPctAdd()) == 0) && (tabledata.TdBase(model, box) >= 0) {
 			tabledata.TdSet(model, box, tabledata.TdBpct(), pct)
-			port.CellsSet(model, row+BmBlockPct(), sizing.SzAuto())
+			tabledata.TdColdPut(model, row, BmBlockPct(), sizing.SzAuto())
 			pct = sizing.SzAuto()
 		}
 	}
@@ -878,11 +882,12 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 	}
 	if (sizing.SzIsAuto(pct) == 0) && (kept == 0) {
 		if sizing.SzIsAuto(cblock) == 0 {
-			var v int32 = lu.LuAdd(lu.LuScale(cblock, pct, 6400), port.CellsAt(model, row+BmBlockPctAdd()))
+			var v int32 = lu.LuAdd(lu.LuScale(cblock, pct, 6400), tabledata.TdColdGet(model, row, BmBlockPctAdd()))
 			// AND WHAT A `calc()` ADDS (D908), nought for a bare one.
 			port.CellsSet(model, row+BmBlockSize(), v)
-			if (port.CellsAt(model, row+66) & 1) == 1 {
-				port.CellsSet(model, row+66, port.CellsAt(model, row+66)-1)
+			var rflags int32 = tabledata.TdColdGet(model, row, aspectratio.ArCellFlags())
+			if (rflags & 1) == 1 {
+				tabledata.TdColdPut(model, row, aspectratio.ArCellFlags(), rflags-1)
 			}
 			// AND THE FACTS FOLLOW: a box whose height was a
 			// percentage was pushed as `height-auto`, and an empty
@@ -894,7 +899,7 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 				adjoin.AfSet(facts, box, adjoin.AfHeightZero(), 0)
 			}
 		}
-		port.CellsSet(model, row+BmBlockPct(), sizing.SzAuto())
+		tabledata.TdColdPut(model, row, BmBlockPct(), sizing.SzAuto())
 	}
 	if BmAt(model, box, BmGridRowtab()) >= 0 {
 		replacedsize.NrBlock(model, box, BmBlockSize(), BmInlineSize())
@@ -902,8 +907,8 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 	var brow int32 = box * BmStride()
 	var j int32 = 0
 	for j < 2 {
-		var bcell int32 = brow + (BmBlockBoundPct() + j)
-		var bpct int32 = port.CellsAt(model, bcell)
+		var bcell int32 = BmBlockBoundPct() + j
+		var bpct int32 = tabledata.TdColdGet(model, brow, bcell)
 		if sizing.SzIsAuto(bpct) == 0 {
 			if sizing.SzIsAuto(cblock) == 0 {
 				var bat int32 = brow + (BmMinBlock() + j)
@@ -919,7 +924,7 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 			} else {
 				port.CellsSet(model, brow+BmMaxBlock(), sizing.SzNoMax())
 			}
-			port.CellsSet(model, bcell, sizing.SzAuto())
+			tabledata.TdColdPut(model, brow, bcell, sizing.SzAuto())
 		}
 		j += 1
 	}
@@ -989,7 +994,7 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 	if (kpend == 4) && (sizing.SzIsAuto(inner) == 1) {
 		if plain == 1 {
 			kpend |= pend & 1
-		} else if sizing.SzIsAuto(port.CellsAt(model, (box*BmStride())+BmBlockPct())) == 0 {
+		} else if sizing.SzIsAuto(tabledata.TdColdGet(model, box*BmStride(), BmBlockPct())) == 0 {
 			kpend = 5
 		} else if ((pend & 2) == 2) && (sizing.SzIsAuto(bmStretchedBlock(model, facts, box, 0)) == 0) {
 			kpend = 5
@@ -1078,28 +1083,25 @@ func BmResolveStretched(model *port.Cells, facts *port.Cells, boxes *port.Cells,
 }
 
 func BmSpendPending(model *port.Cells) int32 {
-	modelV := model.V
 	// D1457: every percentage still kept reads as `auto`, as
 	// `bm-resolve-blocks` leaves one it cannot resolve.
 	var n int32 = BmCount(model)
 	var b int32 = 0
 	for b < n {
-		modelV[(b*BmStride())+BmBlockPct()] = sizing.SzAuto()
+		tabledata.TdColdPut(model, b*BmStride(), BmBlockPct(), sizing.SzAuto())
 		b += 1
 	}
 	return 0
 }
 
 func BmSetBoundPct(model *port.Cells, box int32, which int32, pct int32) int32 {
-	modelV := model.V
 	// A percentage clamp: `which` 0 is the minimum, 1 the maximum;
 	// `pct` in 64ths of a percent.
-	modelV[(box*BmStride())+(BmBoundPct()+which)] = pct
+	tabledata.TdColdPut(model, box*BmStride(), BmBoundPct()+which, pct)
 	return 0
 }
 
 func BmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
-	modelV := model.V
 	// Box `box`'s percentage margins and paddings as lengths, against
 	// a containing block `avail` wide, each ADDED to its cell: a margin's
 	// holds what a `calc()` adds to the percentage (D907), nought for a
@@ -1114,46 +1116,55 @@ func BmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 		return 0
 	}
 	var row int32 = box * BmStride()
+	var hascold int32 = tabledata.TdColdAt(model, row)
 	var k int32 = 0
+	// D1774: a box with no cold record has every percentage `auto`,
+	// so the two walks below have nothing to resolve.
+	if hascold < 0 {
+		k = 8
+	}
 	for k < 8 {
-		var cell int32 = row + (BmEdgePct() + k)
-		var pct int32 = modelV[cell]
+		var cell int32 = BmEdgePct() + k
+		var pct int32 = tabledata.TdColdGet(model, row, cell)
 		if sizing.SzIsAuto(pct) == 0 {
 			var v int32 = lu.LuScale(avail, pct, 6400)
 			if k < 4 {
-				modelV[row+k] = lu.LuAdd(modelV[row+k], v)
+				port.CellsSet(model, row+k, lu.LuAdd(port.CellsAt(model, row+k), v))
 			} else {
 				var at int32 = row + (BmEdgesBlockStart() + (k - 4))
-				modelV[at] = lu.LuAdd(modelV[at], v)
+				port.CellsSet(model, at, lu.LuAdd(port.CellsAt(model, at), v))
 			}
-			modelV[cell] = sizing.SzAuto()
+			tabledata.TdColdPut(model, row, cell, sizing.SzAuto())
 		}
 		k += 1
 	}
 	var j int32 = 0
+	if hascold < 0 {
+		j = 2
+	}
 	for j < 2 {
-		var cell int32 = row + (BmBoundPct() + j)
-		var pct int32 = modelV[cell]
+		var cell int32 = BmBoundPct() + j
+		var pct int32 = tabledata.TdColdGet(model, row, cell)
 		if sizing.SzIsAuto(pct) == 0 {
 			var at int32 = row + (BmMinInlineSize() + j)
-			var add int32 = modelV[at]
+			var add int32 = port.CellsAt(model, at)
 			// AND WHAT A `calc()` ADDS (D907), which the clamp's
 			// cell holds -- `none`'s marker being nothing added.
 			if add == sizing.SzNoMax() {
 				add = 0
 			}
-			modelV[at] = lu.LuAdd(lu.LuScale(avail, pct, 6400), add)
-			modelV[cell] = sizing.SzAuto()
+			port.CellsSet(model, at, lu.LuAdd(lu.LuScale(avail, pct, 6400), add))
+			tabledata.TdColdPut(model, row, cell, sizing.SzAuto())
 		}
 		j += 1
 	}
-	var flags int32 = modelV[row+BmBorderBox()]
+	var flags int32 = port.CellsAt(model, row+BmBorderBox())
 	if (flags & 1) == 1 {
-		var edges int32 = lu.LuAdd(modelV[row+BmEdgesInlineStart()], modelV[row+BmEdgesInlineEnd()])
-		var pct int32 = modelV[row+BmInlinePct()]
-		var isz int32 = modelV[row+BmInlineSize()]
-		var lo int32 = modelV[row+BmMinInlineSize()]
-		var hi int32 = modelV[row+BmMaxInlineSize()]
+		var edges int32 = lu.LuAdd(port.CellsAt(model, row+BmEdgesInlineStart()), port.CellsAt(model, row+BmEdgesInlineEnd()))
+		var pct int32 = tabledata.TdColdGet(model, row, BmInlinePct())
+		var isz int32 = port.CellsAt(model, row+BmInlineSize())
+		var lo int32 = port.CellsAt(model, row+BmMinInlineSize())
+		var hi int32 = port.CellsAt(model, row+BmMaxInlineSize())
 		// A PERCENTAGE WIDTH STAYS ONE (D1232), its edges taken off
 		// what it adds, as `calc(P% - edges)` would: `avail` is the
 		// containing block as this walk sees it, which a grid area or
@@ -1161,20 +1172,21 @@ func BmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 		// item's child at a percentage of the grid container.
 		// `bm-used-inline` resolves it against the real one.
 		if sizing.SzIsAuto(pct) == 0 {
-			modelV[row+BmInlinePctAdd()] = lu.LuSub(modelV[row+BmInlinePctAdd()], edges)
+			var padd int32 = tabledata.TdColdGet(model, row, BmInlinePctAdd())
+			tabledata.TdColdPut(model, row, BmInlinePctAdd(), lu.LuSub(padd, edges))
 		}
 		if sizing.SzIsAuto(pct) == 1 {
 			if sizing.SzIsAuto(isz) == 0 {
-				modelV[row+BmInlineSize()] = bmLessEdges(isz, edges)
+				port.CellsSet(model, row+BmInlineSize(), bmLessEdges(isz, edges))
 			}
 		}
 		if lo > 0 {
-			modelV[row+BmMinInlineSize()] = bmLessEdges(lo, edges)
+			port.CellsSet(model, row+BmMinInlineSize(), bmLessEdges(lo, edges))
 		}
 		if hi != sizing.SzNoMax() {
-			modelV[row+BmMaxInlineSize()] = bmLessEdges(hi, edges)
+			port.CellsSet(model, row+BmMaxInlineSize(), bmLessEdges(hi, edges))
 		}
-		modelV[row+BmBorderBox()] = (flags - 1)
+		port.CellsSet(model, row+BmBorderBox(), flags-1)
 	}
 	layoutplans.MpInline(model, box, avail)
 	return 0
@@ -1224,53 +1236,21 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, bie)
 	port.CellsPush(model, minsize)
 	port.CellsPush(model, maxsize)
-	port.CellsPush(model, sizing.SzAuto())
-	var k int32 = 0
-	for k < 11 {
-		port.CellsPush(model, sizing.SzAuto())
-		k += 1
-	}
+	// D1774: then the hot cells past the sixteen, and no cold record
+	// (`nome.tabledata`): every cold field reads its default, the
+	// values the 69-cell row was pushed with.
 	port.CellsPush(model, 0)
 	port.CellsPush(model, sizing.SzNoMax())
-	port.CellsPush(model, sizing.SzAuto())
-	port.CellsPush(model, sizing.SzAuto())
-	port.CellsPush(model, 0)
-	port.CellsPush(model, 0)
-	port.CellsPush(model, 0)
-	port.CellsPush(model, 0)
-	port.CellsPush(model, 1000)
-	port.CellsPush(model, sizing.SzAuto())
-	port.CellsPush(model, 4)
 	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
-	port.CellsPush(model, 0)
-	port.CellsPush(model, 0)
-	port.CellsPush(model, 0)
-	port.CellsPush(model, 0)
-	port.CellsPush(model, 0)
-	port.CellsPush(model, flexcross.CaStretch())
-	port.CellsPush(model, sizing.SzAuto())
-	port.CellsPush(model, flexcross.CaStretch())
 	port.CellsPush(model, 0)
 	port.CellsPush(model, fragment.FrNoBaseline())
 	port.CellsPush(model, fragment.FrNoBaseline())
-	port.CellsPush(model, 0)
-	port.CellsPush(model, 0)
 	port.CellsPush(model, -1)
 	port.CellsPush(model, -1)
-	port.CellsPush(model, 0)
-	port.CellsPush(model, multicol.MuAuto())
-	port.CellsPush(model, multicol.MuAuto())
-	port.CellsPush(model, 0)
-	port.CellsPush(model, 0)
-	port.CellsPush(model, 0)
-	port.CellsPush(model, 0)
-	port.CellsPush(model, 0)
-	port.CellsPush(model, 0)
-	port.CellsPush(model, 0)
 	return row
 }
 
@@ -1286,48 +1266,44 @@ func BmSetGridLines(model *port.Cells, box int32, cs int32, ce int32, rs int32, 
 }
 
 func BmSetFlexItem(model *port.Cells, box int32, grow int32, shrink int32, basis int32, align int32) int32 {
-	modelV := model.V
 	// An item's flex cells (D946).
 	var at int32 = box * BmStride()
-	modelV[at+BmFlexGrow()] = grow
-	modelV[at+BmFlexShrink()] = shrink
-	modelV[at+BmFlexBasis()] = basis
-	modelV[at+BmAlignSelf()] = align
+	tabledata.TdColdPut(model, at, BmFlexGrow(), grow)
+	tabledata.TdColdPut(model, at, BmFlexShrink(), shrink)
+	tabledata.TdColdPut(model, at, BmFlexBasis(), basis)
+	tabledata.TdColdPut(model, at, BmAlignSelf(), align)
 	return box
 }
 
 func BmSetFlexBox(model *port.Cells, box int32, dir int32, justify int32, gap int32) int32 {
-	modelV := model.V
 	// A container's flex cells (D946).
 	var at int32 = box * BmStride()
-	modelV[at+BmFlexDir()] = dir
-	modelV[at+BmJustify()] = justify
-	modelV[at+BmColGap()] = gap
+	tabledata.TdColdPut(model, at, BmFlexDir(), dir)
+	port.CellsSet(model, at+BmJustify(), justify)
+	tabledata.TdColdPut(model, at, BmColGap(), gap)
 	return box
 }
 
 func BmSetFlexWrap(model *port.Cells, box int32, wrap int32, crossGap int32) int32 {
-	modelV := model.V
 	// A container's `flex-wrap` and the gap between its lines (D949).
 	var at int32 = box * BmStride()
-	modelV[at+BmFlexWrap()] = wrap
-	modelV[at+BmCrossGap()] = crossGap
+	tabledata.TdColdPut(model, at, BmFlexWrap(), wrap)
+	tabledata.TdColdPut(model, at, BmCrossGap(), crossGap)
 	return box
 }
 
 func BmSetGridFlow(model *port.Cells, box int32, flow int32) int32 {
-	modelV := model.V
 	// A grid container's `grid-auto-flow` bits (D969).
-	modelV[(box*BmStride())+BmGridFlow()] = flow
+	tabledata.TdColdPut(model, box*BmStride(), BmGridFlow(), flow)
 	return box
 }
 
 func BmSetGridPlaced(model *port.Cells, box int32) int32 {
-	modelV := model.V
 	// Mark a grid container's items placed (D1053): bit 2 of its
 	// `grid-auto-flow` cell, which a fresh fill clears.
-	var at int32 = (box * BmStride()) + BmGridFlow()
-	modelV[at] = ((modelV[at] & 3) + 4)
+	var at int32 = box * BmStride()
+	var flow int32 = tabledata.TdColdGet(model, at, BmGridFlow())
+	tabledata.TdColdPut(model, at, BmGridFlow(), (flow&3)+4)
 	return box
 }
 
@@ -1349,11 +1325,10 @@ func BlGridCell(model *port.Cells, grid int32, kid int32, slot int32) int32 {
 }
 
 func BmSetFloat(model *port.Cells, box int32, side int32) int32 {
-	modelV := model.V
 	// Which side a pushed box floats to (D976): 0 `none`, 1 `start`,
 	// 2 `end`. A host skips this for a flex item, a grid item or an
 	// out-of-flow box -- `float` has no effect on any of the three.
-	modelV[(box*BmStride())+BmFloat()] = side
+	tabledata.TdColdPut(model, box*BmStride(), BmFloat(), side)
 	return box
 }
 
@@ -1375,12 +1350,11 @@ func BmZeroAutoMargins(model *port.Cells, box int32) int32 {
 }
 
 func BmSetAnchor(model *port.Cells, box int32, line int32, before int32) int32 {
-	modelV := model.V
 	// Where a float inside inline content is anchored: the paragraph
 	// line its placeholder fell on (-1, none) and the inline advance
 	// before it on that line.
-	modelV[(box*BmStride())+BmAnchorLine()] = line
-	modelV[(box*BmStride())+BmAnchorBefore()] = before
+	tabledata.TdColdPut(model, box*BmStride(), BmAnchorLine(), line)
+	tabledata.TdColdPut(model, box*BmStride(), BmAnchorBefore(), before)
 	return box
 }
 
@@ -1393,37 +1367,33 @@ func BmSetBaselines(model *port.Cells, box int32, first int32, last int32) int32
 }
 
 func BmSetJustifySelf(model *port.Cells, box int32, align int32) int32 {
-	modelV := model.V
 	// A grid item's `justify-self` (D963).
-	modelV[(box*BmStride())+BmJustifySelf()] = align
+	tabledata.TdColdPut(model, box*BmStride(), BmJustifySelf(), align)
 	return box
 }
 
 func BmSetBasisPct(model *port.Cells, box int32, pct int32) int32 {
-	modelV := model.V
 	// An item's percentage `flex-basis` (D962).
-	modelV[(box*BmStride())+BmBasisPct()] = pct
+	tabledata.TdColdPut(model, box*BmStride(), BmBasisPct(), pct)
 	return box
 }
 
 func BmSetAlignContent(model *port.Cells, box int32, align int32) int32 {
-	modelV := model.V
 	// A container's `align-content` (D960).
-	modelV[(box*BmStride())+BmAlignContent()] = align
+	tabledata.TdColdPut(model, box*BmStride(), BmAlignContent(), align)
 	return box
 }
 
 func BmSetMulticol(model *port.Cells, box int32, width int32, count int32, gap int32, fill int32) int32 {
-	modelV := model.V
 	// A multi-column container's four properties (P4.9 S1):
 	// `column-width`, `column-count`, the resolved `column-gap` and
 	// `column-fill`, as `bm-mc-width`/`bm-mc-count`/`bm-mc-gap`/
 	// `bm-mc-fill` read them. Dormant in S1: no host calls this yet.
 	var at int32 = box * BmStride()
-	modelV[at+BmMcWidth()] = width
-	modelV[at+BmMcCount()] = count
-	modelV[at+BmMcGap()] = gap
-	modelV[at+BmMcFill()] = fill
+	tabledata.TdColdPut(model, at, BmMcWidth(), width)
+	tabledata.TdColdPut(model, at, BmMcCount(), count)
+	tabledata.TdColdPut(model, at, BmMcGap(), gap)
+	tabledata.TdColdPut(model, at, BmMcFill(), fill)
 	return box
 }
 
@@ -1928,7 +1898,7 @@ func blContentWalk(model *port.Cells, boxes *port.Cells, kids *port.Cells, box i
 			if sizing.SzIsAuto(avail) == 0 {
 				if (sizing.SzIsAuto(BmAt(model, box, BmInlinePct())) == 0) || (((port.CellsAt(model, (box*BmStride())+BmBorderBox()) & 4) == 4) && (replacedsize.NrBase(model, box) >= 0)) {
 					port.CellsSet(model, (box*BmStride())+BmInlineSize(), content)
-					port.CellsSet(model, (box*BmStride())+BmInlinePct(), sizing.SzAuto())
+					tabledata.TdColdPut(model, box*BmStride(), BmInlinePct(), sizing.SzAuto())
 				}
 			}
 		}

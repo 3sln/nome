@@ -24,6 +24,7 @@
             [nome.lengthplans :refer [lp-footer]]
             [nome.layoutfill :refer [lo-display lo-layout-facts lo-order-items]]
             [nome.adjoin :refer [af-set af-height-auto af-bfc]]
+            [nome.tabledata :refer [td-cold-get td-cold-put]]
             [nome.blocklayout :refer [bm-at bm-stride bm-inline-size bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start bm-edges-block-end
@@ -500,7 +501,7 @@
                            (new-cells) (new-cells) broot root facts model)
           ;; Area edges/decorations are charged and painted separately once.
           (cells-set model (+ (* broot (bm-stride)) (bm-inline-size)) avail)
-          (cells-set model (+ (* broot (bm-stride)) (bm-inline-pct)) (sz-auto))
+          (td-cold-put model (* broot (bm-stride)) (bm-inline-pct) (sz-auto))
           (cells-set model (+ (* broot (bm-stride)) (bm-block-size)) (sz-auto))
           (cells-set model (+ (* broot (bm-stride)) (bm-min-block)) 0)
           (cells-set model (+ (* broot (bm-stride)) (bm-max-block)) (sz-no-max))

@@ -6,14 +6,333 @@ package tabledata
 import (
 	"nome/modelmeta"
 	"nome/port"
+	"nome/sizing"
 )
 
 func TdModelStride() int32 {
-	return 69
+	return 28
 }
 
 func TdSlot() int32 {
-	return 57
+	return 26
+}
+
+func TdCold() int32 {
+	return 27
+}
+
+func TdColdBase() int32 {
+	return 1048576
+}
+
+func TdColdCount() int32 {
+	return 42
+}
+
+func TdColdTag() int32 {
+	return -1774001
+}
+
+func TdColdWidth() int32 {
+	return 44
+}
+
+func TdColdDefault(field int32) int32 {
+	var k int32 = field - TdColdBase()
+	if k < 16 {
+		return sizing.SzAuto()
+	}
+	if k < 35 {
+		return 0
+	}
+	if k < 38 {
+		return -1
+	}
+	if k < 39 {
+		return 1000
+	}
+	return 4
+}
+
+func TdColdIs(field int32) int32 {
+	if field >= TdColdBase() {
+		return 1
+	}
+	return 0
+}
+
+func TdColdAt(model *port.Cells, row int32) int32 {
+	modelV := model.V
+	// Where the row at `row`'s cold fields start, or -1 for none.
+	var p int32 = modelV[row+TdCold()]
+	if p < 0 {
+		return -1
+	}
+	if p > (int32(len(modelV)) - TdColdWidth()) {
+		return -1
+	}
+	if modelV[p] != TdColdTag() {
+		return -1
+	}
+	return p + 2
+}
+
+func TdColdOwned(model *port.Cells, q int32, rows int32) int32 {
+	modelV := model.V
+	// 1 when the tail cell `q` starts a cold record: the tag, then the
+	// address of one of the first `rows` cells' rows, whose pointer is `q`.
+	if q > (int32(len(modelV)) - TdColdWidth()) {
+		return 0
+	}
+	if modelV[q] != TdColdTag() {
+		return 0
+	}
+	var owner int32 = modelV[q+1]
+	if (owner < 0) || (owner >= rows) {
+		return 0
+	}
+	if (owner % TdModelStride()) != 0 {
+		return 0
+	}
+	if modelV[owner+TdCold()] != q {
+		return 0
+	}
+	return 1
+}
+
+func TdColdGet(model *port.Cells, row int32, field int32) int32 {
+	modelV := model.V
+	// Cold field `field` of the row at `row` (a row address, box times
+	// the stride).
+	if modelV[row+TdCold()] < 0 {
+		return TdColdDefault(field)
+	}
+	var p int32 = TdColdAt(model, row)
+	if p < 0 {
+		return TdColdDefault(field)
+	}
+	return modelV[p+(field-TdColdBase())]
+}
+
+func TdColdRecord(model *port.Cells, row int32) int32 {
+	// Where the row's cold fields start, its record appended with every
+	// default if it has none.
+	var p int32 = TdColdAt(model, row)
+	if p >= 0 {
+		return p
+	}
+	var at int32 = port.CellsLen(model)
+	var k int32 = 0
+	port.CellsPush(model, TdColdTag())
+	port.CellsPush(model, row)
+	for k < TdColdCount() {
+		port.CellsPush(model, TdColdDefault(TdColdBase()+k))
+		k += 1
+	}
+	port.CellsSet(model, row+TdCold(), at)
+	return at + 2
+}
+
+func TdColdPut(model *port.Cells, row int32, field int32, v int32) int32 {
+	// Set cold field `field` of the row at `row` to `v`; a default
+	// written where there is no record makes none.
+	var p int32 = TdColdAt(model, row)
+	if p < 0 {
+		if v == TdColdDefault(field) {
+			return v
+		}
+		var q int32 = TdColdRecord(model, row)
+		port.CellsSet(model, q+(field-TdColdBase()), v)
+		return v
+	}
+	port.CellsSet(model, p+(field-TdColdBase()), v)
+	return v
+}
+
+func TdOldField(old int32) int32 {
+	// Where field `old` of the 69-cell row before D1774 is now: a row
+	// cell, or a cold id. The plan records (`nome.layoutplans`) still
+	// name the old fields as their keys, which no byte depends on.
+	if old < 16 {
+		return old
+	}
+	if old == 16 {
+		return TdColdBase() + 0
+	}
+	if old == 17 {
+		return TdColdBase() + 1
+	}
+	if old == 18 {
+		return TdColdBase() + 2
+	}
+	if old == 19 {
+		return TdColdBase() + 3
+	}
+	if old == 20 {
+		return TdColdBase() + 4
+	}
+	if old == 21 {
+		return TdColdBase() + 5
+	}
+	if old == 22 {
+		return TdColdBase() + 6
+	}
+	if old == 23 {
+		return TdColdBase() + 7
+	}
+	if old == 24 {
+		return TdColdBase() + 8
+	}
+	if old == 25 {
+		return TdColdBase() + 9
+	}
+	if old == 26 {
+		return TdColdBase() + 10
+	}
+	if old == 27 {
+		return TdColdBase() + 11
+	}
+	if old == 28 {
+		return 16
+	}
+	if old == 29 {
+		return 17
+	}
+	if old == 30 {
+		return TdColdBase() + 12
+	}
+	if old == 31 {
+		return TdColdBase() + 13
+	}
+	if old == 32 {
+		return 18
+	}
+	if old == 33 {
+		return TdColdBase() + 16
+	}
+	if old == 34 {
+		return TdColdBase() + 17
+	}
+	if old == 35 {
+		return TdColdBase() + 18
+	}
+	if old == 36 {
+		return TdColdBase() + 38
+	}
+	if old == 37 {
+		return TdColdBase() + 14
+	}
+	if old == 38 {
+		return TdColdBase() + 39
+	}
+	if old == 39 {
+		return TdColdBase() + 19
+	}
+	if old == 40 {
+		return 19
+	}
+	if old == 41 {
+		return TdColdBase() + 20
+	}
+	if old == 42 {
+		return TdColdBase() + 21
+	}
+	if old == 43 {
+		return TdColdBase() + 22
+	}
+	if old == 44 {
+		return TdColdBase() + 23
+	}
+	if old == 45 {
+		return 20
+	}
+	if old == 46 {
+		return 21
+	}
+	if old == 47 {
+		return 22
+	}
+	if old == 48 {
+		return 23
+	}
+	if old == 49 {
+		return TdColdBase() + 40
+	}
+	if old == 50 {
+		return TdColdBase() + 15
+	}
+	if old == 51 {
+		return TdColdBase() + 41
+	}
+	if old == 52 {
+		return TdColdBase() + 24
+	}
+	if old == 53 {
+		return 24
+	}
+	if old == 54 {
+		return 25
+	}
+	if old == 55 {
+		return TdColdBase() + 25
+	}
+	if old == 56 {
+		return TdColdBase() + 26
+	}
+	if old == 57 {
+		return 26
+	}
+	if old == 58 {
+		return TdColdBase() + 35
+	}
+	if old == 59 {
+		return TdColdBase() + 27
+	}
+	if old == 60 {
+		return TdColdBase() + 36
+	}
+	if old == 61 {
+		return TdColdBase() + 37
+	}
+	if old == 62 {
+		return TdColdBase() + 28
+	}
+	if old == 63 {
+		return TdColdBase() + 29
+	}
+	if old == 64 {
+		return TdColdBase() + 30
+	}
+	if old == 65 {
+		return TdColdBase() + 31
+	}
+	if old == 66 {
+		return TdColdBase() + 32
+	}
+	if old == 67 {
+		return TdColdBase() + 33
+	}
+	if old == 68 {
+		return TdColdBase() + 34
+	}
+	return old
+}
+
+func TdFieldGet(model *port.Cells, row int32, field int32) int32 {
+	modelV := model.V
+	// Field `field` of the row at `row`, hot or cold.
+	if field >= TdColdBase() {
+		return TdColdGet(model, row, field)
+	}
+	return modelV[row+field]
+}
+
+func TdFieldPut(model *port.Cells, row int32, field int32, v int32) int32 {
+	if field >= TdColdBase() {
+		return TdColdPut(model, row, field, v)
+	}
+	port.CellsSet(model, row+field, v)
+	return v
 }
 
 func TdStride() int32 {
@@ -156,21 +475,22 @@ func TdNewSlotted(model *port.Cells, n int32, zero *port.Cells) int32 {
 	port.CellsPush(model, TdSlMagic())
 	port.CellsPush(model, n)
 	port.CellsPush(model, zeroV[9])
-	port.CellsPush(model, zeroV[16])
+	port.CellsPush(model, TdFieldGet(zero, 0, TdColdBase()))
 	port.CellsFill(model, n, -1)
 	return n
 }
 
 func TdAuthored(model *port.Cells, box int32, field int32) int32 {
 	modelV := model.V
-	// Cell `field` (9 or 16) of box `box`'s row as the style left it.
+	// Field `field` (9, or the inline percentage, `td-cold-base`) of
+	// box `box`'s row as the style left it.
 	if TdSlotted(model) == 1 {
 		if field == 9 {
 			return modelV[2]
 		}
 		return modelV[3]
 	}
-	return modelV[(box*TdModelStride())+field]
+	return TdFieldGet(model, box*TdModelStride(), field)
 }
 
 func TdBase(model *port.Cells, box int32) int32 {

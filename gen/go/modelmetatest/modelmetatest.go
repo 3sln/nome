@@ -9,6 +9,8 @@ import (
 	"nome/layoutplans"
 	"nome/modelmeta"
 	"nome/port"
+	"nome/sizing"
+	"nome/tabledata"
 	"testing"
 )
 
@@ -346,4 +348,93 @@ func TestAnEncodedHeadAnswersEveryReadAsTheHeadPointerDid(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(tally, 0), 0, "every slot reads as it did with the head's address in it")
 	port.AssertThat(t, port.CellsAt(tally, 2) > 0, "heads were read")
 	port.AssertThat(t, port.CellsAt(tally, 3) > 0, "plain values below the bound were read")
+}
+
+func TestAColdFieldReadsWhatWasLastWritten(t *testing.T) {
+	var rng *port.Cells = port.NewCells()
+	var tally *port.Cells = port.NewCells()
+	var fresh *port.Cells = port.NewCells()
+	var trial int32 = 0
+	port.CellsPush(rng, 1774)
+	port.CellsFill(tally, 4, 0)
+	blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+	for trial < 40 {
+		var model *port.Cells = port.NewCells()
+		var ref *port.Cells = port.NewCells()
+		var owned *port.Cells = port.NewCells()
+		var boxes int32 = 1 + otPick(rng, 9)
+		var c int32 = tabledata.TdColdCount()
+		var s int32 = blocklayout.BmStride()
+		var b int32 = 0
+		var step int32 = 0
+		var records int32 = 0
+		for b < boxes {
+			blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+			var k int32 = 0
+			for k < c {
+				port.CellsPush(ref, tabledata.TdColdDefault(tabledata.TdColdBase()+k))
+				k += 1
+			}
+			port.CellsPush(owned, 0)
+			b += 1
+		}
+		for step < 30 {
+			var bx int32 = otPick(rng, boxes)
+			var k2 int32 = otPick(rng, c)
+			var f int32 = tabledata.TdColdBase() + k2
+			var v int32 = otPick(rng, 7) - 3
+			if otPick(rng, 3) == 0 {
+				v = tabledata.TdColdDefault(f)
+			}
+			if otPick(rng, 2) == 0 {
+				tabledata.TdColdPut(model, bx*s, f, v)
+			} else {
+				blocklayout.BmPut(model, bx, f, v)
+			}
+			port.CellsSet(ref, (bx*c)+k2, v)
+			if v != tabledata.TdColdDefault(f) {
+				if port.CellsAt(owned, bx) == 0 {
+					port.CellsSet(owned, bx, 1)
+					records += 1
+				}
+			}
+			step += 1
+		}
+		b = 0
+		for b < boxes {
+			var k3 int32 = 0
+			for k3 < c {
+				if blocklayout.BmAt(model, b, tabledata.TdColdBase()+k3) != port.CellsAt(ref, (b*c)+k3) {
+					port.CellsSet(tally, 0, port.CellsAt(tally, 0)+1)
+				}
+				k3 += 1
+			}
+			k3 = 0
+			for k3 < s {
+				if k3 != tabledata.TdCold() {
+					if port.CellsAt(model, (b*s)+k3) != port.CellsAt(fresh, k3) {
+						port.CellsSet(tally, 2, port.CellsAt(tally, 2)+1)
+					}
+				}
+				k3 += 1
+			}
+			var p int32 = tabledata.TdColdAt(model, b*s)
+			if port.CellsAt(owned, b) == 1 {
+				if p < (boxes * s) {
+					port.CellsSet(tally, 3, port.CellsAt(tally, 3)+1)
+				}
+			} else if p >= 0 {
+				port.CellsSet(tally, 3, port.CellsAt(tally, 3)+1)
+			}
+			b += 1
+		}
+		if port.CellsLen(model) != ((boxes * s) + (records * tabledata.TdColdWidth())) {
+			port.CellsSet(tally, 1, port.CellsAt(tally, 1)+1)
+		}
+		trial += 1
+	}
+	port.AssertEq(t, port.CellsAt(tally, 0), 0, "every cold field reads the last value written, or its default")
+	port.AssertEq(t, port.CellsAt(tally, 1), 0, "a record for each box written a value not its default, and no other")
+	port.AssertEq(t, port.CellsAt(tally, 2), 0, "and no hot cell moved")
+	port.AssertEq(t, port.CellsAt(tally, 3), 0, "each record past the last row, named by its box alone")
 }

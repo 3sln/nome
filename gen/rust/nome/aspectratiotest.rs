@@ -5,6 +5,7 @@ use crate::nome::aspectratio::*;
 use crate::nome::blocklayout::*;
 use crate::nome::lu::*;
 use crate::nome::sizing::*;
+use crate::nome::tabledata::*;
 
 #[test]
 fn test_ordered_size_bounds() {
@@ -78,13 +79,13 @@ fn test_intrinsic_minimum_follows_preferred_sizing_box() {
     bm_push(model, 0, 0, 0, 0, 320, 320, 640, 640, sz_auto(), sz_auto());
     ar_set(model, 0, 1, 1, 8);
     ar_set_natural(model, 0, 1280, 640);
-    crate::port::assert_eq(crate::port::cells_at(model, 68), 1281, "an authored square ratio replaces natural block size");
+    crate::port::assert_eq(td_cold_get(model, 0, ar_cell_nb()), 1281, "an authored square ratio replaces natural block size");
     ar_set(model, 0, 1, 1, 10);
     ar_set_natural(model, 0, 1280, 640);
-    crate::port::assert_eq(crate::port::cells_at(model, 68), 1921, "unequal edges transfer as a border-box ratio");
+    crate::port::assert_eq(td_cold_get(model, 0, ar_cell_nb()), 1921, "unequal edges transfer as a border-box ratio");
     ar_set_natural(model, 0, -1, 640);
-    crate::port::assert_eq(crate::port::cells_at(model, 67), 1, "a sole natural block size transfers and floors content at zero");
-    crate::port::assert_eq(crate::port::cells_at(model, 68), 641, "the known natural axis retains its size");
+    crate::port::assert_eq(td_cold_get(model, 0, ar_cell_ni()), 1, "a sole natural block size transfers and floors content at zero");
+    crate::port::assert_eq(td_cold_get(model, 0, ar_cell_nb()), 641, "the known natural axis retains its size");
 }
 #[test]
 fn test_measured_minimum_survives_later_width_passes() {

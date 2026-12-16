@@ -29,6 +29,7 @@ import (
 	"nome/propname"
 	"nome/round"
 	"nome/sizing"
+	"nome/tabledata"
 	"nome/textcursor"
 	"nome/textfaces"
 	"nome/textpass"
@@ -675,7 +676,7 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	layoutfill.LoOrderItems(boxes, kids, lt, localrows)
 	layoutfill.LoLayoutFacts(boxes, kids, ns, txt, lt, localrows, sizes, lens, imgs, wmd, port.NewCells(), port.NewCells(), port.NewCells(), broot, root, facts, model)
 	port.CellsSet(model, (broot*blocklayout.BmStride())+blocklayout.BmInlineSize(), avail)
-	port.CellsSet(model, (broot*blocklayout.BmStride())+blocklayout.BmInlinePct(), sizing.SzAuto())
+	tabledata.TdColdPut(model, broot*blocklayout.BmStride(), blocklayout.BmInlinePct(), sizing.SzAuto())
 	port.CellsSet(model, (broot*blocklayout.BmStride())+blocklayout.BmBlockSize(), sizing.SzAuto())
 	port.CellsSet(model, (broot*blocklayout.BmStride())+blocklayout.BmMinBlock(), 0)
 	port.CellsSet(model, (broot*blocklayout.BmStride())+blocklayout.BmMaxBlock(), sizing.SzNoMax())

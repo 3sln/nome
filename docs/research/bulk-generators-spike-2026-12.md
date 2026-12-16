@@ -2886,3 +2886,286 @@ the margin boxes do not exist yet, so a page whose margin boxes carry an
 SVG island, a mask or a filter must take the miss path (or the rewrite be
 made a fold over parts, which this oracle's body check already states for
 the body); and the held record's place in the spill.
+
+
+## 25. ST42: the layout model's cold fields packed -- 69 cells a box to 28, the rest a record for the few boxes that use them (D1774, D1775)
+
+### 25.0 What was measured first
+
+Section 23 left the prelude's text passes as the run's peak, and the layout
+model (69 cells a box and its tail: 395 MB at 1,977 pages of the single table)
+as its largest single item. A CENSUS of every model field (data/d1774:
+`census.py` patches the Rust driver to count, per field, the boxes whose cell
+differs from what `bm-push-bounded` writes, at `pj-run`'s entry, the
+prelude's end and the loop's end, and every read and write of each field after
+`pj-run`'s entry; `cenall.sh` runs it over every input, `cenagg.py` sums) over
+the financial single table (1,977 pages, 1,199,305 boxes), the split report
+(1,892 pages, 1,837,691 boxes), the 96-chapter book (112,726 boxes) and all
+1,527 tracked test inputs (1,644 projections, 1,113,147 boxes):
+
+| old cell | field | single 1,977 pp | split 1,892 pp | book 96 | 1,527 tracked (boxes, %, projections) | now |
+| ---: | --- | ---: | ---: | ---: | ---: | --- |
+| 0 | `margin-block-start` | 3 | 3 | 1825 (1.6%) | 32336 (2.90%, 1173 docs) | row 0 |
+| 1 | `margin-block-end` | 6 | 6 | 2017 (1.8%) | 33014 (2.97%, 1178 docs) | row 1 |
+| 2 | `margin-inline-start` | 0 | 0 | 577 (0.5%) | 9176 (0.82%, 1025 docs) | row 2 |
+| 3 | `margin-inline-end` | 0 | 0 | 192 (0.2%) | 3063 (0.28%, 1005 docs) | row 3 |
+| 4 | `edges-block-start` | 558923 (46.6%) | 856365 (46.6%) | 4608 (4.1%) | 30954 (2.78%, 491 docs) | row 4 |
+| 5 | `edges-block-end` | 558923 (46.6%) | 856496 (46.6%) | 4608 (4.1%) | 31961 (2.87%, 483 docs) | row 5 |
+| 6 | `edges-inline-start` | 558922 (46.6%) | 856232 (46.6%) | 5634 (5.0%) | 35724 (3.21%, 556 docs) | row 6 |
+| 7 | `edges-inline-end` | 558922 (46.6%) | 856232 (46.6%) | 4608 (4.1%) | 31072 (2.79%, 535 docs) | row 7 |
+| 8 | `block-size` | 1199305 (100.0%) | 1837691 (100.0%) | 112726 (100.0%) | 1113030 (99.99%, 1644 docs) | row 8 |
+| 9 | `inline-size` | 1199305 (100.0%) | 1837691 (100.0%) | 112726 (100.0%) | 1112919 (99.98%, 1644 docs) | row 9 |
+| 10 | `border-block-start` | 558909 (46.6%) | 854516 (46.5%) | 4608 (4.1%) | 5128 (0.46%, 418 docs) | row 10 |
+| 11 | `border-block-end` | 558923 (46.6%) | 856364 (46.6%) | 4608 (4.1%) | 6307 (0.57%, 416 docs) | row 11 |
+| 12 | `border-inline-start` | 0 | 0 | 5154 (4.6%) | 4601 (0.41%, 405 docs) | row 12 |
+| 13 | `border-inline-end` | 0 | 0 | 4608 (4.1%) | 4361 (0.39%, 401 docs) | row 13 |
+| 14 | `min-inline-size` | 0 | 0 | 0 | 30 (0.00%, 13 docs) | row 14 |
+| 15 | `max-inline-size` | 1 | 1 | 0 | 102 (0.01%, 18 docs) | row 15 |
+| 16 | `inline-pct` | 0 | 0 | 385 (0.3%) | 133 (0.01%, 38 docs) | cold |
+| 17 | `edge-pct+0` | 0 | 0 | 0 | 0 (0.00%, 0 docs) | cold |
+| 18 | `edge-pct+1` | 0 | 0 | 0 | 0 (0.00%, 0 docs) | cold |
+| 19 | `edge-pct+2` | 0 | 0 | 0 | 0 (0.00%, 0 docs) | cold |
+| 20 | `edge-pct+3` | 0 | 0 | 0 | 0 (0.00%, 0 docs) | cold |
+| 21 | `edge-pct+4` | 0 | 0 | 0 | 0 (0.00%, 0 docs) | cold |
+| 22 | `edge-pct+5` | 0 | 0 | 0 | 0 (0.00%, 0 docs) | cold |
+| 23 | `edge-pct+6` | 0 | 0 | 0 | 0 (0.00%, 0 docs) | cold |
+| 24 | `edge-pct+7` | 0 | 0 | 0 | 0 (0.00%, 0 docs) | cold |
+| 25 | `bound-pct` | 0 | 0 | 0 | 0 (0.00%, 0 docs) | cold |
+| 26 | `bound-pct+1` | 0 | 0 | 0 | 0 (0.00%, 0 docs) | cold |
+| 27 | `block-pct` | 0 | 0 | 0 | 0 (0.00%, 0 docs) | cold |
+| 28 | `min-block` | 0 | 0 | 0 | 183 (0.02%, 67 docs) | row 16 |
+| 29 | `max-block` | 0 | 0 | 0 | 47 (0.00%, 43 docs) | row 17 |
+| 30 | `block-bound-pct` | 0 | 0 | 0 | 0 (0.00%, 0 docs) | cold |
+| 31 | `block-bound-pct+1` | 0 | 0 | 0 | 0 (0.00%, 0 docs) | cold |
+| 32 | `border-box` | 554380 (46.2%) | 849060 (46.2%) | 13346 (11.8%) | 116924 (10.50%, 1190 docs) | row 18 |
+| 33 | `inline-pct-add` | 0 | 0 | 288 (0.3%) | 144 (0.01%, 46 docs) | cold |
+| 34 | `block-pct-add` | 0 | 0 | 0 | 0 (0.00%, 0 docs) | cold |
+| 35 | `flex-grow` | 0 | 0 | 0 | 216 (0.02%, 38 docs) | cold |
+| 36 | `flex-shrink` | 0 | 0 | 0 | 104 (0.01%, 11 docs) | cold |
+| 37 | `flex-basis` | 0 | 0 | 0 | 29 (0.00%, 8 docs) | cold |
+| 38 | `align-self` | 0 | 0 | 0 | 1080 (0.10%, 42 docs) | cold |
+| 39 | `flex-dir` | 0 | 0 | 0 | 104 (0.01%, 32 docs) | cold |
+| 40 | `justify` | 1199303 (100.0%) | 1837558 (100.0%) | 102068 (90.5%) | 1020715 (91.70%, 1644 docs) | row 19 |
+| 41 | `col-gap` | 0 | 0 | 0 | 166 (0.01%, 58 docs) | cold |
+| 42 | `flex-line` | 0 | 0 | 0 | 64 (0.01%, 17 docs) | cold |
+| 43 | `flex-wrap` | 0 | 0 | 0 | 45 (0.00%, 21 docs) | cold |
+| 44 | `cross-gap` | 0 | 0 | 0 | 112 (0.01%, 46 docs) | cold |
+| 45 | `grid-x` | 515928 (43.0%) | 790368 (43.0%) | 2880 (2.5%) | 37131 (3.34%, 223 docs) | row 20 |
+| 46 | `grid-row` | 0 | 0 | 0 | 14562 (1.31%, 42 docs) | row 21 |
+| 47 | `grid-rows` | 0 | 0 | 0 | 15526 (1.39%, 78 docs) | row 22 |
+| 48 | `grid-w` | 558922 (46.6%) | 856232 (46.6%) | 4320 (3.8%) | 43874 (3.94%, 247 docs) | row 23 |
+| 49 | `align-content` | 0 | 0 | 0 | 18 (0.00%, 10 docs) | cold |
+| 50 | `basis-pct` | 0 | 0 | 0 | 210 (0.02%, 36 docs) | cold |
+| 51 | `justify-self` | 0 | 0 | 0 | 24 (0.00%, 5 docs) | cold |
+| 52 | `shrunk` | 0 | 0 | 385 (0.3%) | 1535 (0.14%, 481 docs) | cold |
+| 53 | `base-first` | 554380 (46.2%) | 849060 (46.2%) | 13346 (11.8%) | 123149 (11.06%, 1189 docs) | row 24 |
+| 54 | `base-last` | 554380 (46.2%) | 849060 (46.2%) | 13346 (11.8%) | 123149 (11.06%, 1189 docs) | row 25 |
+| 55 | `grid-flow` | 0 | 0 | 0 | 366 (0.03%, 78 docs) | cold |
+| 56 | `float` | 0 | 0 | 385 (0.3%) | 474 (0.04%, 72 docs) | cold |
+| 57 | `slot (table/grid/replaced/plan)` | 601920 (50.2%) | 922624 (50.2%) | 6336 (5.6%) | 40638 (3.65%, 263 docs) | row 26 |
+| 58 | `anchor-line` | 0 | 0 | 0 | 6777 (0.61%, 98 docs) | cold |
+| 59 | `anchor-before` | 0 | 0 | 0 | 6139 (0.55%, 72 docs) | cold |
+| 60 | `mc-width` | 0 | 0 | 0 | 12 (0.00%, 9 docs) | cold |
+| 61 | `mc-count` | 0 | 0 | 0 | 81 (0.01%, 32 docs) | cold |
+| 62 | `mc-gap` | 0 | 0 | 0 | 84 (0.01%, 29 docs) | cold |
+| 63 | `mc-fill` | 0 | 0 | 0 | 98 (0.01%, 29 docs) | cold |
+| 64 | `ratio-w` | 0 | 0 | 0 | 648 (0.06%, 153 docs) | cold |
+| 65 | `ratio-h` | 0 | 0 | 0 | 648 (0.06%, 153 docs) | cold |
+| 66 | `ratio-flags` | 0 | 0 | 0 | 670 (0.06%, 161 docs) | cold |
+| 67 | `natural-inline+1` | 0 | 0 | 0 | 346 (0.03%, 127 docs) | cold |
+| 68 | `natural-block+1` | 0 | 0 | 0 | 352 (0.03%, 130 docs) | cold |
+
+Three things in it decided the layout:
+
+* **42 fields are non-default on at most 0.14% of boxes anywhere** (the
+  percentages and their `calc()` additions, the flex, multicol, anchor and
+  ratio cells, `float`, `shrunk`, `grid-auto-flow`) and on NO box of the
+  financial documents; the book's 385 margin-note floats are its whole share.
+* **The other 27 are hot or structural**: the sixteen sizes and edges, the
+  block clamps (read 13-23 times a box), `border-box` (86 reads a box),
+  `justify` (91.7% of boxes hold 6, not the pushed 0, so as a cold field every
+  box would have a record), the four grid cells and the two baselines that
+  table cells fill (43-47% of the financial boxes), and the slot.
+* **Reads are where they were**: ~7 reads a box of every field are whole-row
+  walks (snapshots, deltas, hashes, the packed raw copy), which get cheaper
+  with a shorter row; of the per-field reads, the cold fields with many --
+  the edge percentages (18-23 a box), the ratio flags (49-84), the multicol
+  pair (19-29), `float` (12-34) -- are read on boxes with no record, which is
+  one load of the box's own row and a compare, not D1644's dependent load.
+
+The facts (18 cells) and the text rows (`texts`, 12 cells) have cold columns
+too (section 25.4); the glyph runs (three cells a glyph) have none.
+
+### 25.1 D1774: the row and the record
+
+* `nome.tabledata` (the module every model vocabulary already shares):
+  `td-model-stride` 69 -> **28**; the slot moves to cell 26 and cell 27,
+  `td-cold`, names the box's COLD RECORD in the model's tail, -1 for none. A
+  record is `td-cold-tag` (-1774001), its row's address and 42 fields (44
+  cells); a cold field's id is
+  `td-cold-base` (2^20) plus its place, so a direct `(+ row id)` is far out
+  of bounds rather than a wrong cell (it is what found the last direct uses),
+  and its default follows from its place (0-15 `sz-auto`, 16-34 nought, 35-37
+  -1, 38 1000, 39-41 `ca-stretch`) -- what `bm-push-bounded` always wrote.
+  `td-cold-at` answers a record only where the pointer names a tag with a
+  whole record after it: `bm-count` without a plan head counts the tail's
+  cells as rows, and walks over every box read those pseudo-rows (a garbage
+  "pointer" there reads as no record, never as an address). `td-cold-owned`
+  tells a record from tail cells that hold the tag's value: the tag, then a
+  real row's address whose pointer is the tag's. `td-cold-get`
+  reads a field (the default where there is no record), `td-cold-put` writes
+  one and appends the record the first time a value other than the default is
+  written (a default written makes none); `td-field-get`/`td-field-put`
+  dispatch hot and cold, `td-old-field` maps the 69-cell vocabulary that the
+  plan records (`nome.layoutplans`, `nome.lengthattach`) still use as keys.
+* `nome.blocklayout`: the hot fields renumbered, the cold ones `td-cold-base`
+  ids; `bm-at` dispatches, `bm-put` is its writer; `bm-push-bounded` pushes 28
+  cells. Every direct read and write of a cold field -- 100 sites in
+  `blocklayout`, `round`, `aspectratio`, `flowpage`, `footflow`, `footpara`,
+  `layoutfill`, `margin`, `tablelayout`, `layoutplans`, `lengthattach` -- goes
+  through the accessors (an s-expression rewriter did the mechanical ones,
+  data/d1774/coldrw.py; numeric cells by hand: `nome.aspectratio`'s 64-68 are
+  `ar-cell-*`, a `(mm-row-count model 57)` in `pj-run`).
+* `nome.layoutfill`: a record may only be appended once every row is in, so
+  a box is filled into a one-row scratch model (`lo-facts-box` with `first` =
+  the box), its 28 cells appended to the model with no record named, its
+  record kept in a stash (`lo-facts-commit`), and the stash appended past the
+  last row in box order (`lo-facts-cold`); the units path (D1501) carries
+  each unit's stash in its record and merges them in box order, a listed box's
+  own made again in place of its unit's.
+* `nome.flowpage`: the packed raw model reads a cold field through the row's
+  pointer into the tail it keeps (`fg-raw-field`, `fg-row-field`); the
+  frame's lend (`fg-frame-lend`, `-lend-snap`) refused any differing cell in
+  the tail and a box's flex direction -- a cold record's cells are now row
+  cells it may lend, the flex direction still not (`fg-lend-cell-ok`). Without
+  that, the financial table's one record (a box with a percentage width,
+  whose raw cell the frame build writes back) made the first frame refuse its
+  lend and hold the source dense beside it. `nome.footflow`'s window poison poisons a released box's record
+  too.
+* `nome.textpass`: the text cache's snapshots compared every cell past the
+  rows as nobody's -- any change there forgets the whole cache -- and the
+  records are in the tail, so a book whose 385 margin-note floats each have a
+  record forgot its cache every pass: +24% instructions on book 24 and book 96
+  (Rust and Go) in the first build. A record's fields are its box's now: the
+  hashed snapshot folds them into the box's hash (`tc-hash-box`) and the tail
+  hash passes records by (`tc-hash-tail`, `td-cold-owned`); the exact one
+  compares them with the box's row and passes them by in the tail
+  (`tc-tail-differs`), and a box whose record moved is not "only its block
+  pending".
+* The cold reads that are most of the overhead are taken on their fast path:
+  `bm-at` keeps one compare for every field below the slot, `td-cold-get`
+  tests the pointer cell before anything else, and `bm-resolve-edges` skips
+  its ten percentage reads for a box with no record.
+* The node ceiling (`lk-node-ceiling`) is the widest row a box can have, 28
+  + 44 = 72 cells: 31,122,950 -> 29,826,160 nodes (`docs/limits.md`, from
+  `kin/scripts/limits-table`; `api/surface.json` records the constant).
+
+Laws: `modelmetatest`'s `test-a-cold-field-reads-what-was-last-written`
+(random writes through both writers against a reference of every box's 42
+cells: every field reads the last value or its default, a record exactly for
+each box ever written a non-default, past the last row, no hot cell moved);
+`layoutfilltest`'s units-vs-loop law with the loop committing as production
+does; the fixtures that pushed a row, set a cold field and pushed another (a
+record between rows) set their cold fields once every row is pushed.
+
+### 25.2 D1775: the peaks, phase by phase
+
+Rust live heap (D1751's counting allocator and phase marks, data/d1758's
+`peakphase.rs`/`rmarks.py`/`rinv.py`, rebuilt for both trees), single table,
+1,977 pages, base = main 259801891 (its driver code that of 345ec3e7f), new =
+D1774 on it, the same bytes:
+
+| phase | base MB | new MB |
+| --- | ---: | ---: |
+| the host's box tree and facts (before `pj-run`) | 1,059 | 947 |
+| the prelude (text passes) | 1,458 | 1,264 |
+| the flow's first frame | 1,454 | 1,246 |
+| the rest of the flow | 1,418 | 1,230 |
+| after the loop (placements .. margin boxes) | 1,421 | 1,234 |
+| emission, `pf-box-rows` and the groups | 1,375 | 1,325 |
+| emission, the table painter | 1,422 | 1,423 |
+| emission, the pages and the file | 1,274 | 1,274 |
+| **the run** | 1,458.5 | 1,423.1 |
+
+Every phase up to the margin boxes fell 12-14% (the model is 134 MB of rows
+where it was 331, and the first frame's lend holds again); emission did not
+move, because the model, its facts and the line arenas are given back before
+the margin boxes (D1758). **The run's peak is now emission's table painter**
+(`ep-table-paint-inputs` up to `db-resolved-edges`, 1,423 MB), 13% above the
+prelude's 1,264. What it holds (inventory at `ep-tp-after`): the paint
+arenas -- borders 114 MB, lattice 114 (92 used), radii 73, colours 72, images
+58 -- the fragments 71, the glyph runs 131, the texts 55, the nodes 64, the
+boxes 41. The split report (1,892 pages) the same: every phase before
+emission 2,220 -> 1,922 at the prelude (-13%), the run 2,220.5 -> 2,041.2
+(-8.1%), emission's table painter (2,041) the peak. Book 96: 268.7 -> 246.7
+MB (-8.2%), its peak still the rounds' end (the book has no table painter).
+
+Go (D1715's phase harness, GOGC=10, live-heap maxima, single table 1,977
+pages, data/d1774/go-phases-*.txt): the prelude 1,775 -> 1,492 (-16%), the
+rounds 1,755 -> 1,365 (-22%), the rounds' end 1,527 -> 1,319, `pj-run`'s end
+897 -> 966, emission 1,667 -> 1,672, emission's end 835 -> 838; the run
+1,775 -> 1,672 (-5.8%), now emission's too.
+
+### 25.3 Memory a page, CPU, instructions, 50,000 pages
+
+Base and new interleaved, one run each (data/d1774/q-all.txt, q-tail.txt;
+D1759's `mem2.sh`/`queue2.sh`, the lazy path, `/usr/bin/time -l`), load
+40-140 (CPU is noisy; instructions are not). Every PDF base and new the same
+bytes, Rust and Go; 40 small documents too. The four-host inventory of the
+final tree: 1,834 inputs, 0 changed (run 49946479535,
+data/d1774/inventory-summary.json).
+
+| input | host | pages | live peak MB base -> new | footprint MB | CPU s | instructions |
+| --- | --- | ---: | --- | --- | --- | --- |
+| single table | rust | 1977 | 1458.5 -> 1423.1 (-2.4%) | 1727 -> 1563 | 31.31 -> 27.10 | 377.30 -> 365.05 G (-3.2%) |
+| single table | go | 1977 | -- | 3433 -> 3205 | 54.15 -> 51.73 | 712.98 -> 702.90 G (-1.4%) |
+| DSD ledger (lazy) | rust | 1977 | 1458.5 -> 1423.5 (-2.4%) | 1668 -> 1483 | 28.64 -> 25.77 | 378.19 -> 367.88 G (-2.7%) |
+| split report | rust | 1892 | 2220.5 -> 2041.2 (-8.1%) | 2694 -> 2078 | 41.26 -> 38.50 | 557.83 -> 543.38 G (-2.6%) |
+| book 24 | rust | 170 | 68.0 -> 64.7 (-4.9%) | 67 -> 63 | 0.72 -> 0.69 | 8.72 -> 8.65 G (-0.8%) |
+| book 24 | go | 170 | -- | 157 -> 171 | 1.29 -> 1.30 | 16.32 -> 16.43 G (+0.7%) |
+| book 96 | rust | 675 | 268.7 -> 246.7 (-8.2%) | 223 -> 208 | 2.73 -> 2.62 | 34.02 -> 33.82 G (-0.6%) |
+| book 96 | go | 675 | -- | 665 -> 547 | 5.01 -> 4.81 | 64.45 -> 63.85 G (-0.9%) |
+| single table | rust | 4639 | 3285.1 -> 3226.0 (-1.8%) | 3186 -> 3149 | 79.56 -> 61.79 | 874.12 -> 833.72 G (-4.6%) |
+| DSD ledger (lazy) | rust | 4639 | 3285.1 -> 3226.7 (-1.8%) | 3170 -> 3310 | 67.84 -> 69.00 | 866.89 -> 853.27 G (-1.6%) |
+| split report | rust | 4727 | 5502.8 -> 5144.2 (-6.5%) | 5305 -> 4904 | 111.27 -> 104.49 | 1412.98 -> 1373.19 G (-2.8%) |
+| single table | rust | 10724 | 6470.5 -> 6373.7 (-1.5%) | 6218 -> 6114 | 153.15 -> 144.65 | 1741.33 -> 1693.15 G (-2.8%) |
+| DSD ledger (lazy) | rust | 10724 | 6470.5 -> 6375.3 (-1.5%) | 6453 -> 6274 | 149.33 -> 135.68 | 1755.39 -> 1706.89 G (-2.8%) |
+| split report (`--pages 10000`) | rust | 9454 | -- -> 10218.7 | -- -> 9631 | -- -> 268.86 | -- -> 2838.70 G |
+| single table (`--pages 20000`) | rust | 30312 | 12854.5 -> 12794.4 (-0.5%) | 12410 -> 11672 | 369.55 -> 340.44 | 3707.75 -> 3588.35 G (-3.2%) |
+
+Small documents (40, Rust, three interleaved rounds, CPU s): base
+0.85/0.85/0.81, new 0.89/0.81/0.82; 0 of 40 differ.
+
+Instructions fall 0.6-4.6% on every financial document and both books in
+Rust and Go but book 24 in Go (+0.7%, 16.32 -> 16.43 G; book 96 in Go -0.9%):
+the whole-row walks are 41 cells shorter and the cold reads take the
+one-compare path. The first build was +24% on the books -- the text cache
+forgetting every pass because a record is in the tail -- which section 25.1's
+text-cache change removed; at 30,312 pages 3,707.75 -> 3,588.35 G (-3.2%) and 369.55 -> 340.44 s, the same bytes (`1cb7328ff967`, D1751's). The split report at 9,454 pages was run new only (D1759 measured 10,930.7 MB live on D1758's code).
+
+**The marginal and 50,000 pages** (the single table, linear through 10,724
+and 30,312 pages): live (12,794.4 - 6,373.7) / 19,588 = **0.328 MB a page** (D1759 0.326), footprint (11,672 - 6,114) / 19,588 = **0.284** (0.306); eager 50,000 pages: live 12,794.4 + 0.328 x 19,688 = **~19.2 GB** (D1759 ~19.3), footprint **~17.3 GB** (~18.4). The lazy DSD ledger's live heap equals the single table's (6,375.3 against 6,373.7 MB at 10,724 pages), so the lazy form projects the same. The marginal does not fall because the binding phase is emission's at every size, which the packing does not touch. TARGET ~0.1 MB A PAGE: NOT MET -- and the cold
+fields were never the binding term at large sizes: the model is given back
+before emission, and emission's paint arenas, runs and fragments (dense by
+box or by glyph, whole-document) now set every size's peak.
+
+### 25.4 What is left, in order
+
+1. **Emission's arenas**, the new peak at every size: the paint arenas are
+   dense by box -- `radii` (73 MB at 1,977 pages) on tables that draw no rounded
+   corner -- so the
+   same census and packing as the model's applies to them (cold columns or a
+   record a box), then the paint inputs and the runs a window at a time
+   (D1761's held compact page form, section 21).
+2. **The facts** (18 cells, 82 MB at 1,977 pages): 12 fields constant on the
+   financial documents and at most 1.04% non-default in the tracked set
+   (`agg-*.txt`, facts columns 0, 5-8, 10-17) -- a prelude/flow lever, not a
+   peak one while emission binds. **The text rows** (`texts`, 12 cells, 55 MB
+   and live through emission): columns 7-9 and 11 (decorations, the upright
+   flags) are 0 on the financial documents, 13% of boxes in the tracked set
+   -- about 18 MB at 1,977 pages. The glyph runs (three cells a glyph) have no
+   cold column.
+3. **The table records in the model's tail** (27 cells for every table part,
+   65 MB at 1,977 pages): a cell's record carries thirteen grid-only fields.
+4. The window work of section 23.4 (the model and the text pass's outputs by
+   window), Go's rounds, the general block flow.

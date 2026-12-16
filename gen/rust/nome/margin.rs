@@ -2386,7 +2386,7 @@ pub(crate) fn mg_model(model: &mut crate::port::Cells, b: i32, field: i32) -> i3
     return bm_at(model, b, field);
 }
 pub(crate) fn mg_model_set(mut model: &mut crate::port::Cells, b: i32, field: i32, v: i32) -> i32 {
-    crate::port::cells_set(model, (b * bm_stride()) + field, v);
+    bm_put(model, b, field, v);
     return 0;
 }
 pub(crate) fn mg_zero_auto(v: i32) -> i32 {

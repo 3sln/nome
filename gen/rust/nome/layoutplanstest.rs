@@ -10,6 +10,7 @@ use crate::nome::layoutplans::*;
 use crate::nome::lengthplans::*;
 use crate::nome::modelmeta::*;
 use crate::nome::sizing::*;
+use crate::nome::tabledata::*;
 
 pub(crate) fn mt_plan(mut model: &mut crate::port::Cells, mut plans: &mut crate::port::Cells, field: i32, basis: i32, text: &[u8]) -> i32 {
     let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -74,9 +75,9 @@ fn test_cyclic_gap_uses_definiteness_rather_than_measured_height() {
     mm_create_at(model, mp_address(0), 1, 16, styles, plans);
     crate::port::cells_set(model, 8, 6400);
     mp_gaps(model, 0, 12800);
-    crate::port::assert_eq(bm_at(model, 0, 41), 448, "measuring auto content does not make its cyclic percentage definite");
+    crate::port::assert_eq(bm_at(model, 0, td_old_field(41)), 448, "measuring auto content does not make its cyclic percentage definite");
     mp_gaps(model, 0, 25600);
-    crate::port::assert_eq(bm_at(model, 0, 41), 448, "an inline-size change does not substitute for a block basis");
+    crate::port::assert_eq(bm_at(model, 0, td_old_field(41)), 448, "an inline-size change does not substitute for a block basis");
 }
 #[test]
 fn test_indefinite_sizing_distinguishes_preferred_minimum_and_maximum() {
@@ -92,8 +93,8 @@ fn test_indefinite_sizing_distinguishes_preferred_minimum_and_maximum() {
     mm_create_at(model, mp_address(0), 1, 16, styles, plans);
     mp_block(model, facts, 0, sz_auto());
     crate::port::assert_eq(bm_at(model, 0, 8), sz_auto(), "cyclic preferred size behaves as auto");
-    crate::port::assert_eq(bm_at(model, 0, 28), 1920, "minimum evaluates a zero percentage without erasing its absolute floor");
-    crate::port::assert_eq(bm_at(model, 0, 29), sz_no_max(), "cyclic maximum behaves as none");
+    crate::port::assert_eq(bm_at(model, 0, td_old_field(28)), 1920, "minimum evaluates a zero percentage without erasing its absolute floor");
+    crate::port::assert_eq(bm_at(model, 0, td_old_field(29)), sz_no_max(), "cyclic maximum behaves as none");
     mp_block(model, facts, 0, 12800);
     crate::port::assert_eq(bm_at(model, 0, 8), 6400, "definite basis becomes a used preferred size");
     crate::port::assert_eq(af_at(facts, 0, af_height_auto()), 0, "adjoining facts follow real definiteness");
@@ -104,16 +105,16 @@ fn test_sparse_style_wrapper_preserves_the_existing_tail_pointer() {
     let styles: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let plans: &mut crate::port::Cells = &mut crate::port::Cells::new();
     mt_box(model);
-    crate::port::cells_set(model, 57, 69);
+    crate::port::cells_set(model, td_slot(), td_model_stride());
     crate::port::cells_push(model, -17021);
     crate::port::cells_push(model, 42);
     mm_create_at(model, mp_address(0), 1, 0, styles, plans);
     crate::port::assert_eq(bm_count(model), 1, "sparse programs never manufacture boxes");
-    crate::port::assert_eq(mm_base_at(model, 57), 69, "table/grid/replaced payload survives wrapping");
-    mm_set_base_at(model, 57, 71);
+    crate::port::assert_eq(mm_base_at(model, mp_address(0)), td_model_stride(), "table/grid/replaced payload survives wrapping");
+    mm_set_base_at(model, mp_address(0), td_model_stride() + 2);
     crate::port::assert_eq(bm_count(model), 1, "replacing the tail preserves the exact dense row count");
-    crate::port::assert_eq(bm_at(model, 0, 57), 71, "legacy tail consumers see the original vocabulary");
-    crate::port::assert_eq(mm_plan_at(model, 57, 9), -1, "an empty root wrapper has no fictitious width program");
+    crate::port::assert_eq(bm_at(model, 0, td_slot()), td_model_stride() + 2, "legacy tail consumers see the original vocabulary");
+    crate::port::assert_eq(mm_plan_at(model, mp_address(0), 9), -1, "an empty root wrapper has no fictitious width program");
 }
 #[test]
 fn test_stretch_and_ratio_heights_survive_the_block_walk() {
@@ -134,7 +135,7 @@ fn test_stretch_and_ratio_heights_survive_the_block_walk() {
     mp_block(model, facts, 0, sz_auto());
     mp_gaps(model, 0, 12800);
     crate::port::assert_eq(bm_at(model, 0, 8), 6400, "a definite stretched size remains owned by flex");
-    crate::port::assert_eq(bm_at(model, 0, 41), 640, "a stretched cross size supplies the actual block gap basis");
+    crate::port::assert_eq(bm_at(model, 0, td_old_field(41)), 640, "a stretched cross size supplies the actual block gap basis");
 }
 #[test]
 fn test_definite_math_height_and_indefinite_rebase_control_ratio_transfer() {
@@ -144,15 +145,15 @@ fn test_definite_math_height_and_indefinite_rebase_control_ratio_transfer() {
     let styles: &mut crate::port::Cells = &mut crate::port::Cells::new();
     mt_box(model);
     af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
-    crate::port::cells_set(model, 66, 17);
+    td_field_put(model, 0, td_old_field(66), 17);
     crate::port::cells_push(styles, 66);
     crate::port::cells_push(styles, 17);
     mt_plan(model, plans, 8, 1, &crate::port::text_blob("max(30px,50%)")[..]);
     mm_create_at(model, mp_address(0), 1, 16, styles, plans);
     mp_block(model, facts, 0, 12800);
-    crate::port::assert_eq(bm_at(model, 0, 66), 16, "independent definite height disables automatic ratio transfer");
+    crate::port::assert_eq(bm_at(model, 0, td_old_field(66)), 16, "independent definite height disables automatic ratio transfer");
     mp_block(model, facts, 0, sz_auto());
-    crate::port::assert_eq(bm_at(model, 0, 66), 17, "an indefinite containing height restores the authored automatic transfer flag");
+    crate::port::assert_eq(bm_at(model, 0, td_old_field(66)), 17, "an indefinite containing height restores the authored automatic transfer flag");
 }
 #[test]
 fn test_resolved_inline_program_supplies_flex_specified_size_suggestion() {
@@ -164,7 +165,7 @@ fn test_resolved_inline_program_supplies_flex_specified_size_suggestion() {
     mt_plan(model, plans, 9, 0, &crate::port::text_blob("min(100px,50%)")[..]);
     mm_create_at(model, mp_address(0), 1, 0, styles, plans);
     mp_inline(model, 0, 6400);
-    crate::port::assert_eq(bm_at(model, 0, 66), 97, "a definite math width is no longer an automatic inline preference");
+    crate::port::assert_eq(bm_at(model, 0, td_old_field(66)), 97, "a definite math width is no longer an automatic inline preference");
     crate::port::assert_eq(ar_flex_minimum(model, 0, 17060, 3200), 3200, "the specified suggestion caps a long word's automatic flex minimum");
     mp_inline(model, 0, 12800);
     crate::port::assert_eq(ar_flex_minimum(model, 0, 17060, 6400), 6400, "rebasing preserves the new specified-size suggestion");

@@ -80,10 +80,10 @@ func MpAttach(model *port.Cells, lens *port.Cells, t []byte, rows *port.Cells, e
 	if usedtext.UtWord(t, rows, el, usedtext.UsBoxSizing(), kwtable.KwtBoxSizing()) == 0 {
 		flags |= 4
 	}
-	if port.CellsAt(model, row+9) == sizing.SzAuto() {
+	if tabledata.TdFieldGet(model, row, tabledata.TdOldField(9)) == sizing.SzAuto() {
 		flags |= 8
 	}
-	if port.CellsAt(model, row+8) == sizing.SzAuto() {
+	if tabledata.TdFieldGet(model, row, tabledata.TdOldField(8)) == sizing.SzAuto() {
 		flags |= 16
 	} else {
 		flags |= 256
@@ -99,7 +99,7 @@ func MpAttach(model *port.Cells, lens *port.Cells, t []byte, rows *port.Cells, e
 	mpAdd(model, lens, el, bhi, 29, 1, plans)
 	mpAdd(model, lens, el, 30, 37, 4, plans)
 	if inner == display.ItFlex() {
-		if port.CellsAt(model, row+39) < 2 {
+		if tabledata.TdFieldGet(model, row, tabledata.TdOldField(39)) < 2 {
 			mpAdd(model, lens, el, 32, 41, 2, plans)
 			mpAdd(model, lens, el, 31, 44, 3, plans)
 		} else {
@@ -143,37 +143,37 @@ func MpAttach(model *port.Cells, lens *port.Cells, t []byte, rows *port.Cells, e
 			field = 29
 		}
 		port.CellsPush(styles, field)
-		port.CellsPush(styles, port.CellsAt(model, row+field))
+		port.CellsPush(styles, tabledata.TdFieldGet(model, row, tabledata.TdOldField(field)))
 		k += 1
 	}
 	port.CellsPush(styles, 66)
-	port.CellsPush(styles, port.CellsAt(model, row+66))
+	port.CellsPush(styles, tabledata.TdFieldGet(model, row, tabledata.TdOldField(66)))
 	modelmeta.MmCreateAt(model, layoutplans.MpAddress(box), count, flags, styles, plans)
 	if layoutplans.MpHas(model, box, 9) == 1 {
-		port.CellsSet(model, row+16, sizing.SzAuto())
+		tabledata.TdFieldPut(model, row, tabledata.TdOldField(16), sizing.SzAuto())
 	}
 	if layoutplans.MpHas(model, box, 8) == 1 {
-		port.CellsSet(model, row+27, sizing.SzAuto())
+		tabledata.TdFieldPut(model, row, tabledata.TdOldField(27), sizing.SzAuto())
 	}
 	if layoutplans.MpHas(model, box, 14) == 1 {
-		port.CellsSet(model, row+25, sizing.SzAuto())
+		tabledata.TdFieldPut(model, row, tabledata.TdOldField(25), sizing.SzAuto())
 	}
 	if layoutplans.MpHas(model, box, 15) == 1 {
-		port.CellsSet(model, row+26, sizing.SzAuto())
+		tabledata.TdFieldPut(model, row, tabledata.TdOldField(26), sizing.SzAuto())
 	}
 	if layoutplans.MpHas(model, box, 28) == 1 {
-		port.CellsSet(model, row+30, sizing.SzAuto())
+		tabledata.TdFieldPut(model, row, tabledata.TdOldField(30), sizing.SzAuto())
 	}
 	if layoutplans.MpHas(model, box, 29) == 1 {
-		port.CellsSet(model, row+31, sizing.SzAuto())
+		tabledata.TdFieldPut(model, row, tabledata.TdOldField(31), sizing.SzAuto())
 	}
 	if layoutplans.MpHas(model, box, 37) == 1 {
-		port.CellsSet(model, row+50, sizing.SzAuto())
+		tabledata.TdFieldPut(model, row, tabledata.TdOldField(50), sizing.SzAuto())
 	}
 	k = 0
 	for k < 8 {
 		if layoutplans.MpHas(model, box, k) == 1 {
-			port.CellsSet(model, row+(17+k), sizing.SzAuto())
+			tabledata.TdFieldPut(model, row, tabledata.TdOldField(17+k), sizing.SzAuto())
 		}
 		k += 1
 	}

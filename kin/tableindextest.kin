@@ -5,7 +5,7 @@
            [nome.tableindex :refer [ti-index ti-lo ti-hi]]
            [nome.tablepaint :refer [tp-page-model tp-page-begin tp-page-end tp-save-region tp-page-index tp-placement-index]]
            [nome.tableedges :refer [te-index te-key te-grid-index te-object-list te-objects]]
-           [nome.tabledata :refer [td-new-slotted td-sl-head td-authored td-new td-set td-at td-grid td-row td-col td-rs td-cs td-nrows td-ncols td-stride td-base td-group td-rows]]
+           [nome.tabledata :refer [td-cold-base td-new-slotted td-sl-head td-authored td-new td-set td-at td-grid td-row td-col td-rs td-cs td-nrows td-ncols td-stride td-base td-group td-rows]]
            [nome.blocklayout :refer [bm-push bm-set-multicol bm-set-edge-pct bm-set-pct bm-stride bm-inline-size bl-content-inline bl-content-inline-cache]]
            [nome.boxtree :refer [bx-at bf-inner bf-first bf-count box-stride]]
            [nome.round :refer [rd-fp-at rd-fp-box rd-fp-page]]
@@ -366,7 +366,7 @@
                   (set f (+ f 1)))))
           (if (and (>= b 0) (< b n))
             (do (if (!= (td-authored dense b 9) (td-authored slot b 9)) (set bad (+ bad 1)))
-                (if (!= (td-authored dense b 16) (td-authored slot b 16)) (set bad (+ bad 1)))))
+                (if (!= (td-authored dense b (td-cold-base)) (td-authored slot b (td-cold-base))) (set bad (+ bad 1)))))
           (set b (+ b 1))))
     (assert-eq bad 0 "every record, field and authored width alike")
     (assert-eq (- (cells-len slot) (+ n (td-sl-head))) (- (cells-len dense) rows)

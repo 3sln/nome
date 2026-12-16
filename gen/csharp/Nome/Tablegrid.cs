@@ -83,7 +83,7 @@ internal static class Tablegrid {
         Tabledata.TdSet(model, b, Tabledata.TdGroup(), group);
         // Remember authored widths before the sizing pass replaces them.
         int w = Tabledata.TdAuthored(model, b, 9);
-        int p = Tabledata.TdAuthored(model, b, 16);
+        int p = Tabledata.TdAuthored(model, b, Tabledata.TdColdBase());
         Tabledata.TdSet(model, b, Tabledata.TdWant(), w);
         Tabledata.TdSet(model, b, Tabledata.TdPct(), p);
         return b;
