@@ -203,9 +203,7 @@ internal static class Unitfaces {
         }
         return asked;
     }
-    public static int UfSpellsFrom(byte[] t, int from) {
-        // `uf-spells-lh` over the bytes from `from` on.
-        int n = Port.BlobLen(t);
+    public static int UfSpellsRange(byte[] t, int from, int n) {
         int j = from;
         if (j < 0) {
             j = 0;
@@ -221,6 +219,9 @@ internal static class Unitfaces {
             j += 1;
         }
         return 0;
+    }
+    public static int UfSpellsFrom(byte[] t, int from) {
+        return UfSpellsRange(t, from, Port.BlobLen(t));
     }
     public static int UfNodeMarks(byte[] t, Port.Cells rows, Port.Cells nodes, int el, Port.Cells marks) {
         // The marks `uf-metrics` makes for node `el`'s own rows.

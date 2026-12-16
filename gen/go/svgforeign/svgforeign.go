@@ -166,52 +166,60 @@ func foPositive(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32
 	return 1
 }
 
-func FoDisplay(nodes *port.Cells, attrs *port.Cells, text *port.Cells, disp *port.Cells) int32 {
+func FoDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, disp *port.Cells, touched *port.Cells) int32 {
 	dispV := disp.V
-	// After `lo-display`'s walk: each rendered foreignObject is a
-	// block-level flow root and not replaced, and its root becomes
-	// `un-foreign-host`; every other foreignObject is `display: none`.
-	// Answers how many render.
+	if FoIs(nodes, el) == 0 {
+		return 0
+	}
+	var base int32 = el * display.DpSize()
+	var host int32 = FoHost(nodes, attrs, text, el)
+	var shown int32 = 0
+	if (foPositive(nodes, attrs, text, el, svgdata.SnWidth()) == 0) || (foPositive(nodes, attrs, text, el, svgdata.SnHeight()) == 0) {
+		shown = -1
+	}
+	if ((host >= 0) && (shown == 0)) && ((base + display.DpSize()) < (int32(len(dispV)) + 1)) {
+		if dispV[base+display.DpOuter()] != display.OtNone() {
+			var hbase int32 = host * display.DpSize()
+			var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
+			var ok int32 = 1
+			// SVG 2 15.2: `display: none` on an ancestor hides it.
+			for (up >= 0) && (up != host) {
+				if dispV[(up*display.DpSize())+display.DpOuter()] == display.OtNone() {
+					ok = 0
+				}
+				up = dom.NodeAt(nodes, up, dom.NfParent())
+			}
+			if dispV[hbase+display.DpOuter()] == display.OtNone() {
+				ok = 0
+			}
+			if ok == 1 {
+				dispV[base+display.DpOuter()] = display.OtBlock()
+				dispV[base+display.DpInner()] = display.ItFlowRoot()
+				dispV[base+display.DpReplaced()] = tags.UnNone()
+				dispV[hbase+display.DpReplaced()] = boxtree.UnForeignHost()
+				shown = 1
+			}
+		}
+	}
+	if (shown < 1) && ((base + display.DpSize()) < (int32(len(dispV)) + 1)) {
+		dispV[base+display.DpOuter()] = display.OtNone()
+	}
+	if shown == 1 {
+		port.CellsPush(touched, host)
+		return 1
+	}
+	return 0
+}
+
+func FoDisplay(nodes *port.Cells, attrs *port.Cells, text *port.Cells, disp *port.Cells) int32 {
+	// After the display walk, resolve every foreignObject's visibility.
 	var el int32 = 0
 	var count int32 = 0
 	var n int32 = dom.NodeCount(nodes)
+	var touched *port.Cells = port.NewCells()
 	for el < n {
-		if FoIs(nodes, el) == 1 {
-			var base int32 = el * display.DpSize()
-			var host int32 = FoHost(nodes, attrs, text, el)
-			var shown int32 = 0
-			if (foPositive(nodes, attrs, text, el, svgdata.SnWidth()) == 0) || (foPositive(nodes, attrs, text, el, svgdata.SnHeight()) == 0) {
-				shown = -1
-			}
-			if ((host >= 0) && (shown == 0)) && ((base + display.DpSize()) < (int32(len(dispV)) + 1)) {
-				if dispV[base+display.DpOuter()] != display.OtNone() {
-					var hbase int32 = host * display.DpSize()
-					var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
-					var ok int32 = 1
-					// SVG 2 15.2: `display: none` on an ancestor hides it.
-					for (up >= 0) && (up != host) {
-						if dispV[(up*display.DpSize())+display.DpOuter()] == display.OtNone() {
-							ok = 0
-						}
-						up = dom.NodeAt(nodes, up, dom.NfParent())
-					}
-					if dispV[hbase+display.DpOuter()] == display.OtNone() {
-						ok = 0
-					}
-					if ok == 1 {
-						dispV[base+display.DpOuter()] = display.OtBlock()
-						dispV[base+display.DpInner()] = display.ItFlowRoot()
-						dispV[base+display.DpReplaced()] = tags.UnNone()
-						dispV[hbase+display.DpReplaced()] = boxtree.UnForeignHost()
-						shown = 1
-						count += 1
-					}
-				}
-			}
-			if (shown < 1) && ((base + display.DpSize()) < (int32(len(dispV)) + 1)) {
-				dispV[base+display.DpOuter()] = display.OtNone()
-			}
-		}
+		count += FoDisplayOne(nodes, attrs, text, el, disp, touched)
+		port.CellsDrop(touched, 0)
 		el += 1
 	}
 	return count

@@ -522,6 +522,39 @@ internal static class Textfaces {
         }
         return n;
     }
+    public static int TfFaceArea(Port.Cells memo, Port.Cells sizes, int root, int el, int sourceEnd) {
+        // The synthetic area reuses a node and the offsets of its text.
+        // Forget those entries even when two candidates' font names have
+        // the same length. The source nodes' text and sizes stay fixed.
+        int face = TfMemoFace(memo) + el;
+        int weight = TfMemoWeight(memo) + el;
+        int at = TfMemoSizes(memo) + el;
+        int @base = TfMemoBase(memo);
+        int fallback = TfMemoHash(memo);
+        int held = TfMemoHeld(memo);
+        int i = 0;
+        Port.CellsSet(memo, face, -1);
+        Port.CellsSet(memo, weight, -1);
+        Port.CellsSet(memo, at, Usedlen.UlFontSize(sizes, el, root));
+        while (i < TfBaseRows()) {
+            int row = @base + (i * TfBaseStride());
+            if (Port.CellsAt(memo, row) >= sourceEnd) {
+                Port.CellsSet(memo, row + 9, -1);
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < TfHashRows()) {
+            int row = fallback + (i * 3);
+            if (Port.CellsAt(memo, row) == el) {
+                int count = Port.CellsAt(memo, held) - 1;
+                Port.CellsSet(memo, row, -1);
+                Port.CellsSet(memo, held, count);
+            }
+            i += 1;
+        }
+        return 0;
+    }
     internal static int TfSaidNone(byte[] t, Port.Cells rows, int el, int slot) {
         // 1 when the element's computed keyword at `slot` is `none`.
         int from = Usedtext.UtFrom(t, rows, el, slot);

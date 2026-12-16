@@ -522,6 +522,39 @@ final class Textfaces {
         }
         return n;
     }
+    public static int tfFaceArea(Port.Cells memo, Port.Cells sizes, int root, int el, int sourceEnd) {
+        // The synthetic area reuses a node and the offsets of its text.
+        // Forget those entries even when two candidates' font names have
+        // the same length. The source nodes' text and sizes stay fixed.
+        int face = tfMemoFace(memo) + el;
+        int weight = tfMemoWeight(memo) + el;
+        int at = tfMemoSizes(memo) + el;
+        int base = tfMemoBase(memo);
+        int fallback = tfMemoHash(memo);
+        int held = tfMemoHeld(memo);
+        int i = 0;
+        Port.cellsSet(memo, face, -1);
+        Port.cellsSet(memo, weight, -1);
+        Port.cellsSet(memo, at, Usedlen.ulFontSize(sizes, el, root));
+        while (i < tfBaseRows()) {
+            int row = base + (i * tfBaseStride());
+            if (Port.cellsAt(memo, row) >= sourceEnd) {
+                Port.cellsSet(memo, row + 9, -1);
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < tfHashRows()) {
+            int row = fallback + (i * 3);
+            if (Port.cellsAt(memo, row) == el) {
+                int count = Port.cellsAt(memo, held) - 1;
+                Port.cellsSet(memo, row, -1);
+                Port.cellsSet(memo, held, count);
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int tfSaidNone(byte[] t, Port.Cells rows, int el, int slot) {
         // 1 when the element's computed keyword at `slot` is `none`.
         int from = Usedtext.utFrom(t, rows, el, slot);

@@ -1075,7 +1075,7 @@ final class Usedlen {
         Port.cellsPush(lens, sadd);
         return late;
     }
-    public static int ulFillLhs(byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells sizes, Port.Cells lens, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells share, Port.Cells um, Port.Cells cqv, int root, int vw, int vh, Port.Cells lhs, int fresh) {
+    public static int ulFillRun(byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells sizes, Port.Cells lens, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells share, Port.Cells um, Port.Cells cqv, int root, int vw, int vh, Port.Cells lhs, int fresh, int area) {
         // `ul-fill` with the `lh` memo the CALLER's (D1749): laid out here
         // when `fresh` is 1, else kept from an earlier fill of the same nodes
         // and font metrics -- a node's `lh` a function of those alone -- so a
@@ -1097,6 +1097,7 @@ final class Usedlen {
         // `ch` (D1213); an empty one is the 0.5em fallback for every node.
         int n = Usedtext.utNodeCount(rows);
         int first = Port.cellsLen(sizes);
+        int base = -1;
         Port.Cells planPool = Port.newCells();
         Port.Cells planKeys = Port.newCells();
         int zones = Usedtext.utSparseCount(rows, Usedtext.usHyphenateLimitZone());
@@ -1109,7 +1110,11 @@ final class Usedlen {
         if (Port.cellsLen(um) > 0) {
             lhdoc = 1;
         }
-        Lengthplans.lpDetach(lens, planPool, planKeys);
+        if (area == 1) {
+            base = Lengthplans.lpFooter(lens);
+        } else {
+            Lengthplans.lpDetach(lens, planPool, planKeys);
+        }
         if (fresh == 1) {
             ulLhMemo(lhs, nodes, um, root);
         }
@@ -1245,8 +1250,18 @@ final class Usedlen {
             }
             el += 1;
         }
-        Lengthplans.lpAttach(lens, planPool, planKeys);
+        if (area == 1) {
+            Lengthplans.lpAttachArea(lens, planPool, planKeys, base);
+        } else {
+            Lengthplans.lpAttach(lens, planPool, planKeys);
+        }
         return n;
+    }
+    public static int ulFillLhs(byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells sizes, Port.Cells lens, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells share, Port.Cells um, Port.Cells cqv, int root, int vw, int vh, Port.Cells lhs, int fresh) {
+        return ulFillRun(t, rows, nodes, sizes, lens, toks, prog, ops, stack, ctx, split, share, um, cqv, root, vw, vh, lhs, fresh, 0);
+    }
+    public static int ulFillArea(byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells sizes, Port.Cells lens, Port.Cells um, int root, int vw, int vh, Port.Cells lhs) {
+        return ulFillRun(t, rows, nodes, sizes, lens, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), um, Port.newCells(), root, vw, vh, lhs, 0, 1);
     }
     public static int ulFill(byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells sizes, Port.Cells lens, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells share, Port.Cells um, Port.Cells cqv, int root, int vw, int vh) {
         // Extend `sizes` and `lens` to every node the table has rows for,

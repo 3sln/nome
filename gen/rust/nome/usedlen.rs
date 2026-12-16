@@ -1087,7 +1087,7 @@ pub(crate) fn ul_eval_text(b: &[u8], lfrom: i32, lto: i32, k: i32, el: i32, lw: 
     crate::port::cells_push(lens, sadd);
     return late;
 }
-pub fn ul_fill_lhs(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, share: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut lhs: &mut crate::port::Cells, fresh: i32) -> i32 {
+pub(crate) fn ul_fill_run(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, share: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut lhs: &mut crate::port::Cells, fresh: i32, area: i32) -> i32 {
     // `ul-fill` with the `lh` memo the CALLER's (D1749): laid out here
     // when `fresh` is 1, else kept from an earlier fill of the same nodes
     // and font metrics -- a node's `lh` a function of those alone -- so a
@@ -1109,6 +1109,7 @@ pub fn ul_fill_lhs(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::p
     // `ch` (D1213); an empty one is the 0.5em fallback for every node.
     let n: i32 = ut_node_count(rows);
     let first: i32 = crate::port::cells_len(sizes);
+    let mut base: i32 = -1;
     let plan_pool: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let plan_keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let zones: i32 = ut_sparse_count(rows, us_hyphenate_limit_zone());
@@ -1121,7 +1122,11 @@ pub fn ul_fill_lhs(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::p
     if crate::port::cells_len(um) > 0 {
         lhdoc = 1;
     }
-    lp_detach(lens, plan_pool, plan_keys);
+    if area == 1 {
+        base = lp_footer(lens);
+    } else {
+        lp_detach(lens, plan_pool, plan_keys);
+    }
     if fresh == 1 {
         ul_lh_memo(lhs, nodes, um, root);
     }
@@ -1257,8 +1262,18 @@ pub fn ul_fill_lhs(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::p
         }
         el += 1;
     }
-    lp_attach(lens, plan_pool, plan_keys);
+    if area == 1 {
+        lp_attach_area(lens, plan_pool, plan_keys, base);
+    } else {
+        lp_attach(lens, plan_pool, plan_keys);
+    }
     return n;
+}
+pub fn ul_fill_lhs(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, share: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut lhs: &mut crate::port::Cells, fresh: i32) -> i32 {
+    return ul_fill_run(t, rows, nodes, sizes, lens, toks, prog, ops, stack, ctx, split, share, um, cqv, root, vw, vh, lhs, fresh, 0);
+}
+pub fn ul_fill_area(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, um: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut lhs: &mut crate::port::Cells) -> i32 {
+    return ul_fill_run(t, rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), um, &mut crate::port::Cells::new(), root, vw, vh, lhs, 0, 1);
 }
 pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, share: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {
     // Extend `sizes` and `lens` to every node the table has rows for,

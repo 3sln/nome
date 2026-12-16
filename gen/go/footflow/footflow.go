@@ -1115,6 +1115,22 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var nc *port.Cells = port.NewCells()
 	var ns *port.Cells = port.NewCells()
 	var fstatus *port.Cells = port.NewCells()
+	var arows *port.Cells = port.NewCells()
+	var abytes *port.Bytes = port.NewBytes()
+	var apg *port.Cells = port.NewCells()
+	var adisp *port.Cells = port.NewCells()
+	var aimages *port.Cells = port.NewCells()
+	var aowners *port.Cells = port.NewCells()
+	var apresent *port.Cells = port.NewCells()
+	var awork *port.Cells = port.NewCells()
+	var achanged *port.Cells = port.NewCells()
+	var atff *port.Cells = port.NewCells()
+	var atfnm *port.Cells = port.NewCells()
+	var atftx *port.Cells = port.NewCells()
+	var atcover *port.Cells = port.NewCells()
+	var atranges *port.Cells = port.NewCells()
+	var atface *port.Cells = port.NewCells()
+	var atlmetrics *port.Cells = port.NewCells()
 	var finfo *port.Cells = port.NewCells()
 	var ft *port.Cells = port.NewCells()
 	var fl *port.Cells = port.NewCells()
@@ -1238,6 +1254,9 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		port.CellsPush(cursor, 0)
 		port.CellsPush(fstate, 0)
 		i += 1
+	}
+	if (shared == 1) && (n > 0) {
+		footpara.FpPrepare(boxes, nodes, t, rows, pgen, pimg, records, anodes, arows, abytes, apg, adisp, aimages, aowners, apresent, nc, ns, awork)
 	}
 	if tracks > 0 {
 		textfaces.TfBoxParents(boxes, kids, parents)
@@ -1406,7 +1425,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		if want > 0 {
 			var noteRoom int32 = lu.LuMax(1, limit-overhead)
 			if shared == 1 {
-				footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, noteRoom, port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs)
+				footpara.FpCosts(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, noteRoom, port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs, arows, abytes, apg, adisp, aimages, aowners, apresent, awork, achanged, nc, ns, atff, atfnm, atftx, atcover, atranges, atface, atlmetrics)
 			} else {
 				FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, want, aw, noteRoom, mode, dir, costs, complete, cache, bodies, children)
 			}
@@ -1515,7 +1534,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			limit = ph
 			if prefix > 0 {
 				if shared == 1 {
-					footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, fullRoom, port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs)
+					footpara.FpCosts(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, fullRoom, port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs, arows, abytes, apg, adisp, aimages, aowners, apresent, awork, achanged, nc, ns, atff, atfnm, atftx, atcover, atranges, atface, atlmetrics)
 				} else {
 					FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, prefix, aw, fullRoom, mode, dir, costs, complete, cache, bodies, children)
 				}
@@ -1537,7 +1556,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		}
 		if shared == 1 {
 			if count > 0 {
-				footpara.FpLayout(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, lu.LuMax(1, limit-overhead), port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs)
+				footpara.FpLayout(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, lu.LuMax(1, limit-overhead), port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs, arows, abytes, apg, adisp, aimages, aowners, apresent, awork, achanged, atff, atfnm, atftx, atcover, atranges, atface, atlmetrics)
 				port.CellsPush(footer, page)
 				port.CellsPush(footer, port.CellsLen(ft))
 				i = 0
@@ -1560,8 +1579,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 					port.CellsPush(funi, port.CellsAt(fu, i))
 					i += 1
 				}
-				flCopy(nc, cursor)
-				flCopy(ns, fstate)
+				footpara.FpUpdate(achanged, nc, ns, cursor, fstate)
 				from += port.CellsAt(finfo, 1)
 			}
 		} else {

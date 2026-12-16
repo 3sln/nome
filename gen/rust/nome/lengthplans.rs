@@ -7,14 +7,7 @@ use crate::nome::sizing::*;
 pub(crate) fn lp_magic() -> i32 {
     return -1179001;
 }
-pub fn lp_footer(data: &mut crate::port::Cells) -> i32 {
-    let n: i32 = crate::port::cells_len(data);
-    if n < 4 {
-        return -1;
-    }
-    if crate::port::cells_at(data, n - 1) != lp_magic() {
-        return -1;
-    }
+pub(crate) fn lp_checked_footer(data: &mut crate::port::Cells, n: i32) -> i32 {
     let f: i32 = n - 4;
     let dense: i32 = crate::port::cells_at(data, n - 4);
     let pool: i32 = crate::port::cells_at(data, n - 3);
@@ -27,12 +20,41 @@ pub fn lp_footer(data: &mut crate::port::Cells) -> i32 {
     }
     return f;
 }
-pub fn lp_dense_size(data: &mut crate::port::Cells) -> i32 {
-    let f: i32 = lp_footer(data);
-    if f < 0 {
-        return crate::port::cells_len(data);
+pub fn lp_footer(data: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(data);
+    if n < 4 {
+        return -1;
     }
-    return crate::port::cells_at(data, f);
+    if crate::port::cells_at(data, n - 1) != lp_magic() {
+        return -1;
+    }
+    return lp_checked_footer(data, n);
+}
+pub(crate) fn lp_area_footer(data: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(data);
+    if n >= 4 {
+        if crate::port::cells_at(data, n - 1) == -1179002 {
+            return n - 4;
+        }
+    }
+    return -1;
+}
+pub fn lp_dense_size(data: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(data);
+    if n < 4 {
+        return n;
+    }
+    let marker: i32 = crate::port::cells_at(data, n - 1);
+    if marker == -1179002 {
+        return crate::port::cells_at(data, n - 4);
+    }
+    if marker == lp_magic() {
+        let f: i32 = lp_checked_footer(data, n);
+        if f >= 0 {
+            return crate::port::cells_at(data, f);
+        }
+    }
+    return crate::port::cells_len(data);
 }
 pub fn lp_count(data: &mut crate::port::Cells) -> i32 {
     let f: i32 = lp_footer(data);
@@ -66,8 +88,7 @@ pub fn lp_payload_size(data: &mut crate::port::Cells, payload: i32) -> i32 {
     }
     return header + count;
 }
-pub fn lp_find(data: &mut crate::port::Cells, key: i32) -> i32 {
-    let f: i32 = lp_footer(data);
+pub(crate) fn lp_find_in(data: &mut crate::port::Cells, key: i32, f: i32) -> i32 {
     if f < 0 {
         return -1;
     }
@@ -91,8 +112,19 @@ pub fn lp_find(data: &mut crate::port::Cells, key: i32) -> i32 {
     }
     return payload;
 }
-pub fn lp_has_node(data: &mut crate::port::Cells, node: i32, slots: i32) -> i32 {
-    let f: i32 = lp_footer(data);
+pub fn lp_find(data: &mut crate::port::Cells, key: i32) -> i32 {
+    let area: i32 = lp_area_footer(data);
+    if area >= 0 {
+        let local: i32 = lp_find_in(data, key, crate::port::cells_at(data, area + 2));
+        if local >= 0 {
+            return local;
+        }
+        return lp_find_in(data, key, crate::port::cells_at(data, area + 1));
+    }
+    let footer: i32 = lp_footer(data);
+    return lp_find_in(data, key, footer);
+}
+pub(crate) fn lp_has_node_in(data: &mut crate::port::Cells, node: i32, slots: i32, f: i32) -> i32 {
     if f < 0 {
         return 0;
     }
@@ -107,6 +139,17 @@ pub fn lp_has_node(data: &mut crate::port::Cells, node: i32, slots: i32) -> i32 
         return 1;
     }
     return 0;
+}
+pub fn lp_has_node(data: &mut crate::port::Cells, node: i32, slots: i32) -> i32 {
+    let area: i32 = lp_area_footer(data);
+    if area >= 0 {
+        if lp_has_node_in(data, node, slots, crate::port::cells_at(data, area + 2)) == 1 {
+            return 1;
+        }
+        return lp_has_node_in(data, node, slots, crate::port::cells_at(data, area + 1));
+    }
+    let footer: i32 = lp_footer(data);
+    return lp_has_node_in(data, node, slots, footer);
 }
 pub fn lp_branch(prog: &mut crate::port::Cells) -> i32 {
     let mut p: i32 = 0;
@@ -224,6 +267,21 @@ pub fn lp_attach(mut data: &mut crate::port::Cells, pool: &mut crate::port::Cell
     crate::port::cells_push(data, np);
     crate::port::cells_push(data, nk / 2);
     crate::port::cells_push(data, lp_magic());
+    return 0;
+}
+pub fn lp_attach_area(mut data: &mut crate::port::Cells, pool: &mut crate::port::Cells, keys: &mut crate::port::Cells, base: i32) -> i32 {
+    // An area's plans follow its own length rows. Keep the document's
+    // pool and keys in place, with a footer linking both segments.
+    let dense: i32 = crate::port::cells_len(data);
+    let mut local: i32 = -1;
+    lp_attach(data, pool, keys);
+    if base >= 0 {
+        local = lp_footer(data);
+        crate::port::cells_push(data, dense);
+        crate::port::cells_push(data, base);
+        crate::port::cells_push(data, local);
+        crate::port::cells_push(data, -1179002);
+    }
     return 0;
 }
 pub fn lp_copy(source: &mut crate::port::Cells, payload: i32, mut dest: &mut crate::port::Cells) -> i32 {

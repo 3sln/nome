@@ -1991,7 +1991,7 @@ internal static class Layoutfill {
         LoFactsCold(model, stash);
         return 1;
     }
-    public static int LoLayoutFacts(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells source, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells imgs, Port.Cells wmd, Port.Cells names, Port.Cells text, Port.Cells toks, int rootBox, int root, Port.Cells facts, Port.Cells model) {
+    public static int LoLayoutFactsPresent(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells source, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells imgs, Port.Cells wmd, Port.Cells names, Port.Cells text, Port.Cells toks, int rootBox, int root, Port.Cells facts, Port.Cells model, Port.Cells present) {
         // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
         // row each a box -- every host's `LayoutFacts`. An anonymous box is
         // an in-flow block with no edges and auto sizes. Otherwise, in the
@@ -2010,14 +2010,13 @@ internal static class Layoutfill {
         // document's interned grid line names. Answers how many boxes.
         int n = Boxtree.BxCount(boxes);
         int nn = Dom.NodeCount(nodes);
-        Port.Cells present = Port.NewCells();
+        int retained = Port.CellsLen(present);
         Port.Cells parents = Port.NewCells();
         int d = 0;
         int b = 0;
         Port.CellsReserveTo(model, Port.CellsLen(model) + (n * Tabledata.TdModelStride()));
-        while (d < nn) {
+        while (Port.CellsLen(present) < nn) {
             Port.CellsPush(present, 0);
-            d += 1;
         }
         // EACH BOX'S PARENT BOX, for an anonymous item's container.
         d = 0;
@@ -2151,7 +2150,20 @@ internal static class Layoutfill {
                 Modelmeta.MmCreateAt(model, Tabledata.TdSlot(), n, 0, Port.NewCells(), Port.NewCells());
             }
         }
+        if (retained > 0) {
+            b = 0;
+            while (b < n) {
+                int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+                if ((el >= 0) && (el < nn)) {
+                    Port.CellsSet(present, el, 0);
+                }
+                b += 1;
+            }
+        }
         return n;
+    }
+    public static int LoLayoutFacts(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells source, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells imgs, Port.Cells wmd, Port.Cells names, Port.Cells text, Port.Cells toks, int rootBox, int root, Port.Cells facts, Port.Cells model) {
+        return LoLayoutFactsPresent(boxes, kids, nodes, source, t, rows, sizes, lens, imgs, wmd, names, text, toks, rootBox, root, facts, model, Port.NewCells());
     }
     public static int LoAttr(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int w) {
         // The first attribute of `el` named `kwt-replaced-attr`'s word
@@ -2463,25 +2475,88 @@ internal static class Layoutfill {
         }
         return 0;
     }
-    internal static int LoDisplayWalk(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells res, int resolved, int n, Port.Cells toks, Port.Cells @out, Port.Cells disp) {
+    internal static int LoDisplayWalk(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells res, int resolved, int n, Port.Cells toks, Port.Cells @out, Port.Cells disp, Port.Cells visited, int area) {
         // Every element under `n`, in the hosts' `Elements` order: the
         // node itself, then a shadow root's or a template's contents, then
         // the light children. Recursion, as each host's walk was.
         if (Dom.NodeAt(nodes, n, Dom.NfKind()) == Dom.NkElement()) {
             LoDisplayOne(nodes, attrs, text, t, rows, res, resolved, n, toks, @out, disp);
+            if (area == 1) {
+                Port.CellsPush(visited, n);
+            }
         }
         int sh = Dom.NodeAt(nodes, n, Dom.NfShadow());
         if (sh >= 0) {
             int c = Dom.FirstChild(nodes, sh);
             while (c >= 0) {
-                LoDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c, toks, @out, disp);
+                LoDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c, toks, @out, disp, visited, area);
                 c = Dom.NodeAt(nodes, c, Dom.NfNext());
             }
         }
         int c2 = Dom.FirstChild(nodes, n);
         while (c2 >= 0) {
-            LoDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c2, toks, @out, disp);
+            LoDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c2, toks, @out, disp, visited, area);
             c2 = Dom.NodeAt(nodes, c2, Dom.NfNext());
+        }
+        return 0;
+    }
+    public static int LoDisplayInit(Port.Cells disp, int n) {
+        Port.CellsDrop(disp, 0);
+        int i = 0;
+        while (i < n) {
+            Port.CellsPush(disp, Display.OtBlock());
+            Port.CellsPush(disp, Display.ItFlow());
+            Port.CellsPush(disp, 0);
+            Port.CellsPush(disp, Tags.UnNone());
+            Port.CellsPush(disp, Display.LpOutside());
+            Port.CellsPush(disp, 0);
+            Port.CellsPush(disp, Display.CpTop());
+            i += 1;
+        }
+        return 0;
+    }
+    public static int LoDisplayPicture(Port.Cells disp, int el) {
+        int @base = el * Display.DpSize();
+        Port.CellsSet(disp, @base, Display.OtInline());
+        Port.CellsSet(disp, @base + 1, Display.ItFlowRoot());
+        Port.CellsSet(disp, @base + Display.DpReplaced(), Tags.UnEffective(Tags.UnReplaced(), Tags.CnResource(), Tags.RpResource()));
+        return 0;
+    }
+    public static int LoDisplayArea(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells res, int root, Port.Cells images, Port.Cells disp, Port.Cells visited) {
+        LoDisplayWalk(nodes, attrs, text, t, rows, res, 1, root, Port.NewCells(), Port.NewCells(), disp, visited, 1);
+        int n = Port.CellsLen(visited);
+        int i = 0;
+        while (i < n) {
+            int el = Port.CellsAt(visited, i);
+            Svgforeign.FoDisplayOne(nodes, attrs, text, el, disp, visited);
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.CellsLen(visited)) {
+            int el = Port.CellsAt(visited, i);
+            if (Port.CellsAt(images, el) == 1) {
+                LoDisplayPicture(disp, el);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int LoDisplayReset(Port.Cells disp, Port.Cells visited, Port.Cells images) {
+        int i = 0;
+        while (i < Port.CellsLen(visited)) {
+            int el = Port.CellsAt(visited, i);
+            int @base = el * Display.DpSize();
+            Port.CellsSet(disp, @base, Display.OtBlock());
+            Port.CellsSet(disp, @base + 1, Display.ItFlow());
+            Port.CellsSet(disp, @base + 2, 0);
+            Port.CellsSet(disp, @base + Display.DpReplaced(), Tags.UnNone());
+            Port.CellsSet(disp, @base + Display.DpPosition(), Display.LpOutside());
+            Port.CellsSet(disp, @base + Display.DpSkips(), 0);
+            Port.CellsSet(disp, @base + Display.DpCaptionSide(), Display.CpTop());
+            if (Port.CellsAt(images, el) == 1) {
+                LoDisplayPicture(disp, el);
+            }
+            i += 1;
         }
         return 0;
     }
@@ -2495,28 +2570,13 @@ internal static class Layoutfill {
         // `list-style-position`, `content-visibility` and `caption-side`;
         // and each IMAGE NODE the content pass made (`pimgs`, D738) is an
         // atomic inline, replaced without asking a name.
-        Port.CellsDrop(disp, 0);
-        int n = Dom.NodeCount(nodes);
-        int i = 0;
-        while (i < n) {
-            Port.CellsPush(disp, Display.OtBlock());
-            Port.CellsPush(disp, Display.ItFlow());
-            Port.CellsPush(disp, 0);
-            Port.CellsPush(disp, Tags.UnNone());
-            Port.CellsPush(disp, Display.LpOutside());
-            Port.CellsPush(disp, 0);
-            Port.CellsPush(disp, Display.CpTop());
-            i += 1;
-        }
-        LoDisplayWalk(nodes, attrs, text, t, rows, res, resolved, root, toks, @out, disp);
+        LoDisplayInit(disp, Dom.NodeCount(nodes));
+        LoDisplayWalk(nodes, attrs, text, t, rows, res, resolved, root, toks, @out, disp, Port.NewCells(), 0);
         // D1461: which foreignObjects render, and their roots' boxes keep them.
         Svgforeign.FoDisplay(nodes, attrs, text, disp);
         int k = 0;
         while (k < Port.CellsLen(pimgs)) {
-            int @base = Port.CellsAt(pimgs, k) * Display.DpSize();
-            Port.CellsSet(disp, @base, Display.OtInline());
-            Port.CellsSet(disp, @base + 1, Display.ItFlowRoot());
-            Port.CellsSet(disp, @base + Display.DpReplaced(), Tags.UnEffective(Tags.UnReplaced(), Tags.CnResource(), Tags.RpResource()));
+            LoDisplayPicture(disp, Port.CellsAt(pimgs, k));
             k += 1;
         }
         return 0;

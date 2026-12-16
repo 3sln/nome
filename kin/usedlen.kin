@@ -36,7 +36,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-set
                                cells-drop cells-fill blob-u8 blob-len]]
             [nome.styleshare :refer [sy-rep-of]]
-            [nome.lengthplans :refer [lp-detach lp-attach lp-alias lp-save lp-branch
+            [nome.lengthplans :refer [lp-detach lp-attach lp-attach-area lp-footer lp-alias lp-save lp-branch
                                       lp-find lp-is-branch lp-eval lp-dense-size]]
             [nome.usedtext :refer [ut-at ut-writer-cell ut-row-word ut-writer ut-mixed-at ut-mixed-mark ut-settled-mark ut-magic-len ut-magic-at ut-sparse-count us-hyphenate-limit-zone ut-slot-count ut-stride ut-node-count
                                    us-font-size us-line-height
@@ -1014,12 +1014,12 @@
     (cells-push lens sadd)
     (return late)))
 
-(defn ^:pub ^I32 ul-fill-lhs [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
+(defn ^I32 ul-fill-run [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
                           ^:mut ^Cells lens ^:mut ^Cells toks
                           ^:mut ^Cells prog ^:mut ^Cells ops
                           ^:mut ^Cells stack ^:mut ^Cells ctx
                           ^:mut ^Cells split ^Cells share ^Cells um
-                          ^Cells cqv ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells lhs ^I32 fresh]
+                          ^Cells cqv ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells lhs ^I32 fresh ^I32 area]
   (comment "`ul-fill` with the `lh` memo the CALLER's (D1749): laid out here")
   (comment "when `fresh` is 1, else kept from an earlier fill of the same nodes")
   (comment "and font metrics -- a node's `lh` a function of those alone -- so a")
@@ -1041,6 +1041,7 @@
   (comment "`ch` (D1213); an empty one is the 0.5em fallback for every node.")
   (let [^I32 n (ut-node-count rows)
         ^I32 first (cells-len sizes)
+        ^:mut ^I32 base -1
         ^Cells plan-pool (new-cells) ^Cells plan-keys (new-cells)
         ^I32 zones (ut-sparse-count rows (us-hyphenate-limit-zone))
         ^Bytes mixed (new-bytes)
@@ -1050,7 +1051,8 @@
     (comment "that spells `lh`, so an empty one is a document where nothing")
     (comment "measures in it: no slot is scanned for it, no `lh` recorded.")
     (if (> (cells-len um) 0) (set lhdoc 1))
-    (lp-detach lens plan-pool plan-keys)
+    (if (== area 1) (set base (lp-footer lens))
+      (lp-detach lens plan-pool plan-keys))
     (if (== fresh 1) (ul-lh-memo lhs nodes um root))
     (comment "D1617: `lens` is INDEXED, one block a style (`ul-index-room`).")
     (ul-index-room lens n)
@@ -1167,8 +1169,24 @@
                 (ul-close-hyphen-zone t rows sizes um el root vw vh toks prog ops ctx plan-pool plan-keys
                                       nodes lens lhs stack cqv)))
             (set el (+ el 1)))))
-    (lp-attach lens plan-pool plan-keys)
+    (if (== area 1) (lp-attach-area lens plan-pool plan-keys base)
+      (lp-attach lens plan-pool plan-keys))
     (return n)))
+
+(defn ^:pub ^I32 ul-fill-lhs [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
+                          ^:mut ^Cells lens ^:mut ^Cells toks
+                          ^:mut ^Cells prog ^:mut ^Cells ops
+                          ^:mut ^Cells stack ^:mut ^Cells ctx
+                          ^:mut ^Cells split ^Cells share ^Cells um
+                          ^Cells cqv ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells lhs ^I32 fresh]
+  (return (ul-fill-run t rows nodes sizes lens toks prog ops stack ctx split share um cqv root vw vh lhs fresh 0)))
+
+(defn ^:pub ^I32 ul-fill-area [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
+                                ^:mut ^Cells lens ^Cells um ^I32 root ^I32 vw ^I32 vh
+                                ^:mut ^Cells lhs]
+  (return (ul-fill-run t rows nodes sizes lens (new-cells) (new-cells) (new-cells)
+                        (new-cells) (new-cells) (new-cells) (new-cells) um (new-cells)
+                        root vw vh lhs 0 1)))
 
 (defn ^:pub ^I32 ul-fill [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
                           ^:mut ^Cells lens ^:mut ^Cells toks

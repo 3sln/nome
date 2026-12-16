@@ -1015,6 +1015,22 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let nc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ns: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fstatus: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let arows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let abytes: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let apg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let adisp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let aimages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let aowners: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let apresent: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let awork: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let achanged: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let atff: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let atfnm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let atftx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let atcover: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let atranges: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let atface: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let atlmetrics: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let finfo: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ft: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fl: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1138,6 +1154,9 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
         crate::port::cells_push(cursor, 0);
         crate::port::cells_push(fstate, 0);
         i += 1;
+    }
+    if (shared == 1) && (n > 0) {
+        fp_prepare(boxes, nodes, t, rows, pgen, pimg, records, anodes, arows, abytes, apg, adisp, aimages, aowners, apresent, nc, ns, awork);
     }
     if tracks > 0 {
         tf_box_parents(boxes, kids, parents);
@@ -1306,7 +1325,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
         if want > 0 {
             let note_room: i32 = lu_max(1, limit - overhead);
             if shared == 1 {
-                fp_costs(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, page_cpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, note_room, crate::port::cells_at(ainfo, 1), ph - crate::port::cells_at(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemo_faces, anodes, alhs);
+                fp_costs(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, page_cpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, note_room, crate::port::cells_at(ainfo, 1), ph - crate::port::cells_at(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemo_faces, anodes, alhs, arows, abytes, apg, adisp, aimages, aowners, apresent, awork, achanged, nc, ns, atff, atfnm, atftx, atcover, atranges, atface, atlmetrics);
             } else {
                 fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, want, aw, note_room, mode, dir, costs, complete, cache, bodies, children);
             }
@@ -1415,7 +1434,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
             limit = ph;
             if prefix > 0 {
                 if shared == 1 {
-                    fp_costs(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, page_cpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, full_room, crate::port::cells_at(ainfo, 1), ph - crate::port::cells_at(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemo_faces, anodes, alhs);
+                    fp_costs(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, page_cpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, full_room, crate::port::cells_at(ainfo, 1), ph - crate::port::cells_at(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemo_faces, anodes, alhs, arows, abytes, apg, adisp, aimages, aowners, apresent, awork, achanged, nc, ns, atff, atfnm, atftx, atcover, atranges, atface, atlmetrics);
                 } else {
                     fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, prefix, aw, full_room, mode, dir, costs, complete, cache, bodies, children);
                 }
@@ -1437,7 +1456,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
         }
         if shared == 1 {
             if count > 0 {
-                fp_layout(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, page_cpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, lu_max(1, limit - overhead), crate::port::cells_at(ainfo, 1), ph - crate::port::cells_at(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemo_faces, anodes, alhs);
+                fp_layout(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, page_cpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, lu_max(1, limit - overhead), crate::port::cells_at(ainfo, 1), ph - crate::port::cells_at(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemo_faces, anodes, alhs, arows, abytes, apg, adisp, aimages, aowners, apresent, awork, achanged, atff, atfnm, atftx, atcover, atranges, atface, atlmetrics);
                 crate::port::cells_push(footer, page);
                 crate::port::cells_push(footer, crate::port::cells_len(ft));
                 i = 0;
@@ -1460,8 +1479,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                     crate::port::cells_push(funi, crate::port::cells_at(fu, i));
                     i += 1;
                 }
-                fl_copy(nc, cursor);
-                fl_copy(ns, fstate);
+                fp_update(achanged, nc, ns, cursor, fstate);
                 from += crate::port::cells_at(finfo, 1);
             }
         } else {

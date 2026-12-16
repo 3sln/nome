@@ -26,8 +26,10 @@ public static class Textcursortest {
         Port.Cells cp = Port.NewCells();
         Port.Cells own = Port.NewCells();
         Port.Cells lv = Port.NewCells();
+        Port.Cells counts = Port.NewCells();
         Boxes(b);
         Zeros(c, 8);
+        Zeros(counts, 8);
         Port.CellsSet(c, 4, 1);
         Port.CellsSet(c, 7, 1);
         Port.CellsPush(cp, 97);
@@ -42,7 +44,7 @@ public static class Textcursortest {
         Port.CellsPush(lv, 1);
         Port.CellsPush(lv, 2);
         Port.CellsPush(lv, 3);
-        Textcursor.TcxFilter(b, c, cp, own, lv);
+        Textcursor.TcxFilter(b, c, cp, own, lv, counts);
         Port.AssertEq(Port.CellsLen(cp), 2, "one accepted character per source node leaves two");
         Port.AssertEq(Port.CellsAt(cp, 0), 99, "the first node retains its logical suffix");
         Port.AssertEq(Port.CellsAt(cp, 1), 100, "the second node retains its logical suffix");
@@ -59,10 +61,12 @@ public static class Textcursortest {
         Port.Cells cp = Port.NewCells();
         Port.Cells own = Port.NewCells();
         Port.Cells lv = Port.NewCells();
+        Port.Cells counts = Port.NewCells();
         Boxes(b);
         Port.CellsSet(b, Boxtree.BfEl(), 7);
         Port.CellsSet(b, Boxtree.BoxStride() + Boxtree.BfEl(), 4);
         Zeros(c, 8);
+        Zeros(counts, 8);
         Port.CellsSet(c, 4, 2);
         Port.CellsPush(cp, 65);
         Port.CellsPush(cp, 66);
@@ -73,7 +77,7 @@ public static class Textcursortest {
         Port.CellsPush(lv, 0);
         Port.CellsPush(lv, 1);
         Port.CellsPush(lv, 2);
-        Textcursor.TcxFilter(b, c, cp, own, lv);
+        Textcursor.TcxFilter(b, c, cp, own, lv, counts);
         Port.AssertEq(Port.CellsLen(cp), 1, "renumbered local boxes still remove both accepted source characters");
         Port.AssertEq(Port.CellsAt(cp, 0), 66, "the other source node survives local renumbering");
         Port.AssertEq(Port.CellsAt(lv, 0), 1, "retained text keeps its original bidi level");
@@ -86,8 +90,10 @@ public static class Textcursortest {
         Port.Cells own = Port.NewCells();
         Port.Cells lines = Port.NewCells();
         Port.Cells trace = Port.NewCells();
+        Port.Cells counts = Port.NewCells();
         Boxes(b);
         Zeros(c, 8);
+        Zeros(counts, 8);
         Port.CellsSet(c, 4, 2);
         Port.CellsPush(own, 0);
         Port.CellsPush(own, 1);
@@ -100,7 +106,11 @@ public static class Textcursortest {
         Port.CellsPush(lines, 3);
         Port.CellsPush(lines, 5);
         Port.CellsPush(lines, 100);
-        Textcursor.TcxTrace(b, c, own, lines, 9, trace);
+        Textcursor.TcxTrace(b, c, own, lines, 9, trace, counts);
+        Port.Cells again = Port.NewCells();
+        Textcursor.TcxTrace(b, c, own, lines, 9, again, counts);
+        Port.AssertEq(Port.CellsAt(again, 3), Port.CellsAt(trace, 3), "a second trial starts at the same accepted cursor");
+        Port.AssertEq(Port.CellsAt(again, 19), Port.CellsAt(trace, 19), "a reused scratch arena holds no counts from the prior trial");
         Port.AssertEq(Port.CellsAt(c, 4), 2, "measuring a candidate leaves accepted progress unchanged");
         Port.AssertEq(Port.CellsAt(c, 7), 0, "measuring cannot begin another source");
         Port.AssertEq(Textcursor.TcxAdvance(trace, 9, 1, c), 1, "accepting a new line advances progress");
@@ -120,15 +130,16 @@ public static class Textcursortest {
         Port.Cells own = Port.NewCells();
         Port.Cells lv = Port.NewCells();
         Port.Cells tr = Port.NewCells();
+        Port.Cells counts = Port.NewCells();
         Boxes(b);
         Port.CellsPush(cp, 10);
         Port.CellsPush(own, 0);
         Port.CellsPush(lv, 1);
-        Port.AssertEq(Textcursor.TcxFilter(b, c, cp, own, lv), 0, "an ordinary pass has no cursor filtering");
+        Port.AssertEq(Textcursor.TcxFilter(b, c, cp, own, lv, counts), 0, "an ordinary pass has no cursor filtering");
         Port.AssertEq(Port.CellsLen(cp), 1, "ordinary text length is unchanged");
         Port.AssertEq(Port.CellsAt(cp, 0), 10, "ordinary text content is unchanged");
         Port.AssertEq(Port.CellsAt(lv, 0), 1, "ordinary bidi levels are unchanged");
-        Port.AssertEq(Textcursor.TcxTrace(b, c, own, Port.NewCells(), 0, tr), 0, "an ordinary pass creates no continuation trace");
+        Port.AssertEq(Textcursor.TcxTrace(b, c, own, Port.NewCells(), 0, tr, counts), 0, "an ordinary pass creates no continuation trace");
         Port.AssertEq(Port.CellsLen(tr), 0, "an empty cursor retains an empty trace");
     }
     [Xunit.Fact]
@@ -138,69 +149,18 @@ public static class Textcursortest {
         Port.Cells cp = Port.NewCells();
         Port.Cells own = Port.NewCells();
         Port.Cells lv = Port.NewCells();
+        Port.Cells counts = Port.NewCells();
         Boxes(b);
         Zeros(c, 8);
+        Zeros(counts, 8);
         Port.CellsSet(c, 4, 1);
         Port.CellsPush(cp, 97);
         Port.CellsPush(cp, 98);
         Port.CellsPush(own, 0);
         Port.CellsPush(own, 0);
-        Textcursor.TcxFilter(b, c, cp, own, lv);
+        Textcursor.TcxFilter(b, c, cp, own, lv, counts);
         Port.AssertEq(Port.CellsLen(cp), 1, "one already accepted character is removed");
         Port.AssertEq(Port.CellsAt(cp, 0), 98, "the logical suffix survives");
         Port.AssertEq(Port.CellsLen(lv), 0, "empty means every retained level is zero");
-    }
-    [Xunit.Fact]
-    public static void TestOrdinaryCacheStatisticsCarryNoCursor() {
-        Port.Cells s = Port.NewCells();
-        Port.Cells c = Port.NewCells();
-        Port.CellsPush(s, 7);
-        Port.CellsPush(s, 8);
-        Port.CellsPush(s, 9);
-        Port.CellsPush(s, 10);
-        Port.CellsPush(c, 99);
-        Port.AssertEq(Textcursor.TcxStateLoad(s, c), 0, "ordinary statistics do not activate source tracing");
-        Port.AssertEq(Port.CellsLen(c), 0, "no stale cursor survives an ordinary load");
-        Port.AssertEq(Port.CellsLen(s), 4, "ordinary cache statistics keep their exact shape");
-        Port.AssertEq(Port.CellsAt(s, 3), 10, "ordinary cache counters are untouched");
-        Port.CellsPush(s, 33);
-        Port.CellsPush(s, 44);
-        Port.AssertEq(Textcursor.TcxStateLoad(s, c), 0, "a longer ordinary record cannot imitate the cursor marker");
-        Port.AssertEq(Port.CellsLen(s), 6, "unknown ordinary statistic tails are untouched");
-    }
-    [Xunit.Fact]
-    public static void TestCursorOnlyStateRoundtripsWithDistinctTraceAndRectangleSpans() {
-        Port.Cells s = Port.NewCells();
-        Port.Cells c = Port.NewCells();
-        Port.Cells loaded = Port.NewCells();
-        Port.Cells tr = Port.NewCells();
-        Port.Cells r = Port.NewCells();
-        Port.Cells ot = Port.NewCells();
-        Port.Cells op = Port.NewCells();
-        Port.CellsPush(s, 7);
-        Port.CellsPush(s, 8);
-        Port.CellsPush(s, 9);
-        Port.CellsPush(s, 10);
-        Port.CellsPush(c, 2);
-        Port.CellsPush(c, 5);
-        Textcursor.TcxStateBegin(c, s);
-        Port.AssertEq(Textcursor.TcxStateLoad(s, loaded), 1, "only a cursor caller activates the private state");
-        Port.AssertEq(Port.CellsLen(loaded), 2, "the source span has its own length");
-        Port.AssertEq(Port.CellsAt(loaded, 1), 5, "accepted source counts survive the entry point");
-        Port.CellsPush(tr, 21);
-        Port.CellsPush(tr, 22);
-        Port.CellsPush(r, 31);
-        Textcursor.TcxStateFinish(s, tr, r);
-        Textcursor.TcxStateRead(s, ot, op);
-        Port.AssertEq(Port.CellsLen(ot), 2, "logical trace is independent of paint rectangles");
-        Port.AssertEq(Port.CellsAt(ot, 1), 22, "the complete source trace returns");
-        Port.AssertEq(Port.CellsLen(op), 1, "the rectangle span has its own length");
-        Port.AssertEq(Port.CellsAt(op, 0), 31, "the complete visual geometry returns");
-        Port.AssertEq(Port.CellsAt(s, 0), 7, "cache statistics keep their prefix");
-        Textcursor.TcxStateBegin(c, s);
-        Textcursor.TcxStateFinish(s, Port.NewCells(), Port.NewCells());
-        Textcursor.TcxStateRead(s, ot, op);
-        Port.AssertEq(Port.CellsLen(ot), 0, "a later empty trace cannot replay old lines");
-        Port.AssertEq(Port.CellsLen(op), 0, "a later empty geometry cannot replay old paint");
     }
 }

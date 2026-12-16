@@ -45,6 +45,10 @@ final class Htmltransform {
         return 0;
     }
     public static int htAny(byte[] t, Port.Cells rows) {
+        int cached = Usedtext.utOverlayFlag(rows, 2);
+        if (cached >= 0) {
+            return cached;
+        }
         int n = Port.cellsLen(rows);
         if (n < 3) {
             return 0;

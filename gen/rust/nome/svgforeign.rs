@@ -152,51 +152,58 @@ pub(crate) fn fo_positive(nodes: &mut crate::port::Cells, attrs: &mut crate::por
     }
     return 1;
 }
+pub fn fo_display_one(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut disp: &mut crate::port::Cells, mut touched: &mut crate::port::Cells) -> i32 {
+    if fo_is(nodes, el) == 0 {
+        return 0;
+    }
+    let base: i32 = el * dp_size();
+    let host: i32 = fo_host(nodes, attrs, text, el);
+    let mut shown: i32 = 0;
+    if (fo_positive(nodes, attrs, text, el, sn_width()) == 0) || (fo_positive(nodes, attrs, text, el, sn_height()) == 0) {
+        shown = -1;
+    }
+    if ((host >= 0) && (shown == 0)) && ((base + dp_size()) < (crate::port::cells_len(disp) + 1)) {
+        if crate::port::cells_at(disp, base + dp_outer()) != ot_none() {
+            let hbase: i32 = host * dp_size();
+            let mut up: i32 = node_at(nodes, el, nf_parent());
+            let mut ok: i32 = 1;
+            // SVG 2 15.2: `display: none` on an ancestor hides it.
+            while (up >= 0) && (up != host) {
+                if crate::port::cells_at(disp, (up * dp_size()) + dp_outer()) == ot_none() {
+                    ok = 0;
+                }
+                up = node_at(nodes, up, nf_parent());
+            }
+            if crate::port::cells_at(disp, hbase + dp_outer()) == ot_none() {
+                ok = 0;
+            }
+            if ok == 1 {
+                crate::port::cells_set(disp, base + dp_outer(), ot_block());
+                crate::port::cells_set(disp, base + dp_inner(), it_flow_root());
+                crate::port::cells_set(disp, base + dp_replaced(), un_none());
+                crate::port::cells_set(disp, hbase + dp_replaced(), un_foreign_host());
+                shown = 1;
+            }
+        }
+    }
+    if (shown < 1) && ((base + dp_size()) < (crate::port::cells_len(disp) + 1)) {
+        crate::port::cells_set(disp, base + dp_outer(), ot_none());
+    }
+    if shown == 1 {
+        crate::port::cells_push(touched, host);
+        return 1;
+    }
+    return 0;
+}
 pub fn fo_display(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut disp: &mut crate::port::Cells) -> i32 {
-    // After `lo-display`'s walk: each rendered foreignObject is a
-    // block-level flow root and not replaced, and its root becomes
-    // `un-foreign-host`; every other foreignObject is `display: none`.
-    // Answers how many render.
+    // After the display walk, resolve every foreignObject's visibility.
     let mut el: i32 = 0;
     let mut count: i32 = 0;
     let n: i32 = node_count(nodes);
+    let touched: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while el < n {
-        if fo_is(nodes, el) == 1 {
-            let base: i32 = el * dp_size();
-            let host: i32 = fo_host(nodes, attrs, text, el);
-            let mut shown: i32 = 0;
-            if (fo_positive(nodes, attrs, text, el, sn_width()) == 0) || (fo_positive(nodes, attrs, text, el, sn_height()) == 0) {
-                shown = -1;
-            }
-            if ((host >= 0) && (shown == 0)) && ((base + dp_size()) < (crate::port::cells_len(disp) + 1)) {
-                if crate::port::cells_at(disp, base + dp_outer()) != ot_none() {
-                    let hbase: i32 = host * dp_size();
-                    let mut up: i32 = node_at(nodes, el, nf_parent());
-                    let mut ok: i32 = 1;
-                    // SVG 2 15.2: `display: none` on an ancestor hides it.
-                    while (up >= 0) && (up != host) {
-                        if crate::port::cells_at(disp, (up * dp_size()) + dp_outer()) == ot_none() {
-                            ok = 0;
-                        }
-                        up = node_at(nodes, up, nf_parent());
-                    }
-                    if crate::port::cells_at(disp, hbase + dp_outer()) == ot_none() {
-                        ok = 0;
-                    }
-                    if ok == 1 {
-                        crate::port::cells_set(disp, base + dp_outer(), ot_block());
-                        crate::port::cells_set(disp, base + dp_inner(), it_flow_root());
-                        crate::port::cells_set(disp, base + dp_replaced(), un_none());
-                        crate::port::cells_set(disp, hbase + dp_replaced(), un_foreign_host());
-                        shown = 1;
-                        count += 1;
-                    }
-                }
-            }
-            if (shown < 1) && ((base + dp_size()) < (crate::port::cells_len(disp) + 1)) {
-                crate::port::cells_set(disp, base + dp_outer(), ot_none());
-            }
-        }
+        count += fo_display_one(nodes, attrs, text, el, disp, touched);
+        crate::port::cells_drop(touched, 0);
         el += 1;
     }
     return count;

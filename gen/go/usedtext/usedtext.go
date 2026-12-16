@@ -1926,10 +1926,75 @@ func UtSparsePushPresence(rows *port.Cells, start int32, count int32) int32 {
 	return 0
 }
 
+func utOverlayPresence(rows *port.Cells) int32 {
+	rowsV := rows.V
+	var n int32 = int32(len(rowsV))
+	if n >= 5 {
+		if rowsV[n-5] == -1156002 {
+			return rowsV[n-4]
+		}
+	}
+	return -1
+}
+
+func utOverlayWidth() int32 {
+	return (UsOrder() + 1) - UtSparseBase()
+}
+
+func UtOverlayFlag(rows *port.Cells, slot int32) int32 {
+	rowsV := rows.V
+	// Document-wide paint questions are unchanged by the area's dense
+	// float and display overrides, and belong to the original table.
+	var n int32 = int32(len(rowsV))
+	if n >= 9 {
+		if rowsV[n-5] == -1156002 {
+			return rowsV[(n-9)+slot]
+		}
+	}
+	return -1
+}
+
+func UtOverlayTrailer(rows *port.Cells, base int32, masks int32, blend int32, transforms int32, clip int32) int32 {
+	// The legacy presence table ends before emphasis, box order and
+	// the later stacking slots. A candidate asks those too. Count
+	// every supported sparse slot here, once during preparation.
+	var from int32 = port.CellsAt(rows, base-3)
+	var count int32 = port.CellsAt(rows, base-2)
+	var width int32 = utOverlayWidth()
+	var i int32 = 0
+	port.CellsFill(rows, width, 0)
+	for i < count {
+		var k int32 = port.CellsAt(rows, (from+(i*5))+1) - UtSparseBase()
+		if (k >= 0) && (k < width) {
+			var at int32 = base + k
+			var v int32 = port.CellsAt(rows, base+k)
+			port.CellsSet(rows, at, v+1)
+		}
+		i += 1
+	}
+	port.CellsPush(rows, masks)
+	port.CellsPush(rows, blend)
+	port.CellsPush(rows, transforms)
+	port.CellsPush(rows, clip)
+	port.CellsPush(rows, -1156002)
+	port.CellsPush(rows, base)
+	port.CellsPush(rows, from)
+	port.CellsPush(rows, count)
+	port.CellsPush(rows, -1156001)
+	return 0
+}
+
 func UtSparseCount(rows *port.Cells, slot int32) int32 {
 	rowsV := rows.V
-	var end int32 = UtSparseEnd(rows)
 	var k int32 = slot - UtSparseBase()
+	var overlay int32 = utOverlayPresence(rows)
+	var end int32 = UtSparseEnd(rows)
+	if overlay >= 0 {
+		if (k < 0) || (k >= utOverlayWidth()) {
+			return -1
+		}
+		return rowsV[overlay+k]
+	}
 	if end < 0 {
 		return 0
 	}
@@ -2109,6 +2174,7 @@ func utAtSparse(rows *port.Cells, el int32, slot int32) int32 {
 	var records int32 = rowsV[sparseLength-2]
 	var table int32 = start + (records * 5)
 	var width int32 = (sparseLength - 3) - table
+	var overlay int32 = utOverlayPresence(rows)
 	var k int32 = slot - UtSparseBase()
 	var lo int32 = 0
 	var hi int32 = records - 1
@@ -2118,7 +2184,13 @@ func utAtSparse(rows *port.Cells, el int32, slot int32) int32 {
 	// ~17 random reads of a book's half-million sparse cells. A
 	// table without the backdrop count (63 wide) has no backdrop
 	// row; any other width is no presence table, and is searched.
-	if (width == UtSparseWidth()) || (width == (UtSparseWidth() + 1)) {
+	if overlay >= 0 {
+		if (k >= 0) && (k < utOverlayWidth()) {
+			if rowsV[overlay+k] == 0 {
+				return -1
+			}
+		}
+	} else if (width == UtSparseWidth()) || (width == (UtSparseWidth() + 1)) {
 		if (k >= 0) && (k < width) {
 			if rowsV[table+k] == 0 {
 				return -1
@@ -2345,6 +2417,76 @@ func UtLocal(rows *port.Cells, count int32, own *port.Cells, out *port.Cells) in
 		port.CellsPush(out, -1156001)
 	}
 	return port.CellsLen(out) - int32(len(rowsV))
+}
+
+func UtOverlay(rows *port.Cells, own *port.Cells, undo *port.Cells) int32 {
+	ownV := own.V
+	// The run holds an indexed table with room for the area's node.
+	// Append private blocks and log each old index slot once. The sparse
+	// rows stay at their original offsets. Answers the old table length.
+	var start int32 = port.CellsLen(rows)
+	var sparse int32 = UtSparseEnd(rows)
+	var count int32 = port.CellsAt(rows, 2)
+	var i int32 = 0
+	for i < int32(len(ownV)) {
+		var el int32 = ownV[i]
+		var at int32 = UtIndexBase() + (2 * el)
+		var from int32 = UtNodeBlock(rows, el)
+		if from < start {
+			var dest int32 = 0
+			if from < 0 {
+				dest = UtLocalEmpty(rows)
+			} else {
+				var k int32 = -1
+				dest = port.CellsLen(rows) + 1
+				for k < (UtBlockSize() - 1) {
+					var v int32 = port.CellsAt(rows, from+k)
+					port.CellsPush(rows, v)
+					k += 1
+				}
+			}
+			port.CellsPush(undo, at)
+			port.CellsPush(undo, from)
+			port.CellsSet(rows, at, dest)
+		}
+		if el >= port.CellsAt(rows, 2) {
+			port.CellsSet(rows, 2, el+1)
+		}
+		i += 1
+	}
+	if sparse >= 0 {
+		var first int32 = port.CellsAt(rows, start-3)
+		var nr int32 = port.CellsAt(rows, start-2)
+		var cached int32 = port.CellsAt(rows, start-4)
+		var masks int32 = port.CellsAt(rows, start-9)
+		var blend int32 = port.CellsAt(rows, start-8)
+		var transforms int32 = port.CellsAt(rows, start-7)
+		var clip int32 = port.CellsAt(rows, start-6)
+		port.CellsPush(rows, masks)
+		port.CellsPush(rows, blend)
+		port.CellsPush(rows, transforms)
+		port.CellsPush(rows, clip)
+		port.CellsPush(rows, -1156002)
+		port.CellsPush(rows, cached)
+		port.CellsPush(rows, first)
+		port.CellsPush(rows, nr)
+		port.CellsPush(rows, -1156001)
+	}
+	port.CellsPush(undo, count)
+	return start
+}
+
+func UtOverlayRestore(rows *port.Cells, start int32, undo *port.Cells) int32 {
+	undoV := undo.V
+	var i int32 = 0
+	var stop int32 = int32(len(undoV)) - 1
+	for i < stop {
+		port.CellsSet(rows, undoV[i], undoV[i+1])
+		i += 2
+	}
+	port.CellsSet(rows, 2, undoV[stop])
+	port.CellsDrop(rows, start)
+	return 0
 }
 
 func UtRowWord(t []byte, rows *port.Cells, i int32, slot int32, table int32) int32 {
@@ -4540,6 +4682,10 @@ func UtClipActive(t []byte, rows *port.Cells, el int32) int32 {
 
 func UtAnyClip(t []byte, rows *port.Cells) int32 {
 	rowsV := rows.V
+	var cached int32 = UtOverlayFlag(rows, 3)
+	if cached >= 0 {
+		return cached
+	}
 	var n int32 = int32(len(rowsV))
 	if n < 3 {
 		return 0
@@ -4599,6 +4745,10 @@ func UtMaskActive(t []byte, rows *port.Cells, el int32) int32 {
 
 func UtAnyMask(t []byte, rows *port.Cells) int32 {
 	rowsV := rows.V
+	var cached int32 = UtOverlayFlag(rows, 0)
+	if cached >= 0 {
+		return cached
+	}
 	var n int32 = int32(len(rowsV))
 	if n < 3 {
 		return 0
@@ -4655,6 +4805,10 @@ func UtIsolation(t []byte, rows *port.Cells, el int32) int32 {
 
 func UtAnyBlend(t []byte, rows *port.Cells) int32 {
 	rowsV := rows.V
+	var cached int32 = UtOverlayFlag(rows, 1)
+	if cached >= 0 {
+		return cached
+	}
 	var n int32 = int32(len(rowsV))
 	if n < 3 {
 		return 0

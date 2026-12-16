@@ -221,9 +221,7 @@ func UfMetrics(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *
 	return asked
 }
 
-func UfSpellsFrom(t []byte, from int32) int32 {
-	// `uf-spells-lh` over the bytes from `from` on.
-	var n int32 = port.BlobLen(t)
+func UfSpellsRange(t []byte, from int32, n int32) int32 {
 	var j int32 = from
 	if j < 0 {
 		j = 0
@@ -239,6 +237,10 @@ func UfSpellsFrom(t []byte, from int32) int32 {
 		j += 1
 	}
 	return 0
+}
+
+func UfSpellsFrom(t []byte, from int32) int32 {
+	return UfSpellsRange(t, from, port.BlobLen(t))
 }
 
 func UfNodeMarks(t []byte, rows *port.Cells, nodes *port.Cells, el int32, marks *port.Cells) int32 {

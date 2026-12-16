@@ -125,26 +125,16 @@ final class Footpara {
         }
         return 0;
     }
-    public static int fpStates(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells frags, Port.Cells placed, Port.Cells trace, Port.Cells cursor, Port.Cells oldstate, Port.Cells nextcursor, Port.Cells nextstate) {
+    public static int fpStatesArea(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells frags, Port.Cells placed, Port.Cells trace, Port.Cells nextcursor, Port.Cells nextstate, Port.Cells work) {
         Port.Cells bs = Port.newCells();
-        Port.Cells seen = Port.newCells();
-        Port.Cells ns = Port.newCells();
-        Port.Cells totals = Port.newCells();
+        int n = Port.cellsLen(nextcursor);
         int i = 0;
         int rk = 0;
-        fpCopy(oldstate, nextstate);
-        fpCopy(cursor, totals);
-        while (i < Port.cellsLen(cursor)) {
-            Port.cellsPush(seen, 0);
-            Port.cellsPush(ns, 0);
-            i += 1;
-        }
-        i = 0;
         while (i < Port.cellsLen(trace)) {
             int key = Port.cellsAt(trace, i + 2);
-            int n = Port.cellsAt(trace, i + 3);
-            if (n > Port.cellsAt(totals, key)) {
-                Port.cellsSet(totals, key, n);
+            int total = Port.cellsAt(trace, i + 3);
+            if (total > Port.cellsAt(work, key)) {
+                Port.cellsSet(work, key, total);
             }
             i += 4;
         }
@@ -170,7 +160,7 @@ final class Footpara {
             i = Boxtree.bxRanked(boxes, rk);
             int el = Boxtree.bxAt(boxes, i, Boxtree.bfEl());
             if ((el >= 0) && (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText())) {
-                if (Port.cellsAt(nextcursor, el) >= Port.cellsAt(totals, el)) {
+                if (Port.cellsAt(nextcursor, el) >= Port.cellsAt(work, el)) {
                     Port.cellsSet(bs, i, 2);
                 } else if (Port.cellsAt(nextcursor, el) > 0) {
                     Port.cellsSet(bs, i, 1);
@@ -181,8 +171,8 @@ final class Footpara {
                     int k = 0;
                     int all = 1;
                     int any = 0;
-                    if ((el >= 0) && (el < Port.cellsLen(totals))) {
-                        if (Port.cellsAt(nextcursor, el) < Port.cellsAt(totals, el)) {
+                    if ((el >= 0) && (el < n)) {
+                        if (Port.cellsAt(nextcursor, el) < Port.cellsAt(work, el)) {
                             all = 0;
                         }
                         if (Port.cellsAt(nextcursor, el) > 0) {
@@ -206,26 +196,54 @@ final class Footpara {
                     }
                 }
             }
-            if ((el >= 0) && (el < Port.cellsLen(seen))) {
+            if ((el >= 0) && (el < n)) {
                 int state = Port.cellsAt(bs, i);
-                if (Port.cellsAt(seen, el) == 0) {
-                    Port.cellsSet(seen, el, 1);
-                    Port.cellsSet(ns, el, state);
-                } else if ((state != 2) || (Port.cellsAt(ns, el) != 2)) {
-                    if ((state > 0) || (Port.cellsAt(ns, el) > 0)) {
-                        Port.cellsSet(ns, el, 1);
+                if (Port.cellsAt(work, n + el) == 0) {
+                    Port.cellsSet(work, n + el, 1);
+                    Port.cellsSet(work, (n * 2) + el, state);
+                } else if ((state != 2) || (Port.cellsAt(work, (n * 2) + el) != 2)) {
+                    if ((state > 0) || (Port.cellsAt(work, (n * 2) + el) > 0)) {
+                        Port.cellsSet(work, (n * 2) + el, 1);
                     } else {
-                        Port.cellsSet(ns, el, 0);
+                        Port.cellsSet(work, (n * 2) + el, 0);
                     }
                 }
             }
             rk -= 1;
         }
         i = 0;
-        while (i < Port.cellsLen(ns)) {
-            if (Port.cellsAt(ns, i) > Port.cellsAt(nextstate, i)) {
-                Port.cellsSet(nextstate, i, Port.cellsAt(ns, i));
+        while (i < Boxtree.bxCount(boxes)) {
+            int el = Boxtree.bxAt(boxes, i, Boxtree.bfEl());
+            if ((el >= 0) && (el < n)) {
+                int at = (n * 2) + el;
+                int value = Port.cellsAt(work, (n * 2) + el);
+                if (value > Port.cellsAt(nextstate, el)) {
+                    Port.cellsSet(nextstate, el, value);
+                }
+                Port.cellsSet(work, at, 0);
+                Port.cellsSet(work, n + el, 0);
             }
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.cellsLen(trace)) {
+            Port.cellsSet(work, Port.cellsAt(trace, i + 2), 0);
+            i += 4;
+        }
+        return 0;
+    }
+    public static int fpStates(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells frags, Port.Cells placed, Port.Cells trace, Port.Cells cursor, Port.Cells oldstate, Port.Cells nextcursor, Port.Cells nextstate) {
+        Port.Cells work = Port.newCells();
+        fpCopy(oldstate, nextstate);
+        Port.cellsFill(work, Port.cellsLen(cursor) * 3, 0);
+        return fpStatesArea(boxes, kids, nodes, frags, placed, trace, nextcursor, nextstate, work);
+    }
+    public static int fpUpdate(Port.Cells changed, Port.Cells srcCursor, Port.Cells srcState, Port.Cells dstCursor, Port.Cells dstState) {
+        int i = 0;
+        while (i < Port.cellsLen(changed)) {
+            int el = Port.cellsAt(changed, i);
+            Port.cellsSet(dstCursor, el, Port.cellsAt(srcCursor, el));
+            Port.cellsSet(dstState, el, Port.cellsAt(srcState, el));
             i += 1;
         }
         return 0;
@@ -250,15 +268,9 @@ final class Footpara {
         }
         return 0;
     }
-    public static int fpAnchors(Port.Cells records, int from, int want, Port.Cells boxes, Port.Cells nodes, Port.Cells texts, Port.Cells placed, Port.Cells cursor, Port.Cells nextcursor, int page, Port.Cells out) {
-        Port.Cells seen = Port.newCells();
+    public static int fpAnchors(Port.Cells records, int from, int want, Port.Cells boxes, Port.Cells nodes, Port.Cells texts, Port.Cells placed, Port.Cells cursor, Port.Cells nextcursor, int page, Port.Cells out, Port.Cells seen) {
         int i = 0;
         int ri = 0;
-        while (i < Port.cellsLen(cursor)) {
-            Port.cellsPush(seen, 0);
-            i += 1;
-        }
-        i = 0;
         while (i < Round.rdFpCount(placed)) {
             int el = Boxtree.bxAt(boxes, Round.rdFpAt(placed, i, Round.rdFpBox()), Boxtree.bfEl());
             if ((el >= 0) && (el < Port.cellsLen(cursor))) {
@@ -299,6 +311,11 @@ final class Footpara {
                 }
             }
             ri += 1;
+        }
+        i = 0;
+        while (i < Port.cellsLen(out)) {
+            Port.cellsSet(seen, Port.cellsAt(out, i), 0);
+            i += 4;
         }
         return 0;
     }
@@ -349,7 +366,7 @@ final class Footpara {
         }
         return Port.cellsLen(out);
     }
-    public static int fpAreaLengths(byte[][] faces, byte[] fdesc, Port.Cells fspan, byte[] t, Port.Cells rows, Port.Cells nodes, byte[] lt, Port.Cells localrows, Port.Cells ns, int area, int root, int vw, int vh, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells um, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lhs) {
+    public static int fpAreaLengthsRange(byte[][] faces, byte[] fdesc, Port.Cells fspan, byte[] t, Port.Cells rows, Port.Cells nodes, byte[] lt, Port.Cells localrows, Port.Cells ns, int area, int root, int vw, int vh, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells um, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lhs, int endText) {
         // Answers 1 when the document was filled again (a new key). `lhs` is
         // the fill's `lh` memo (`ul-fill-lhs`), kept with the base: a node a
         // cell, the area's emptied each call.
@@ -367,7 +384,7 @@ final class Footpara {
         }
         spells = spelt;
         if (spells == 0) {
-            spells = Unitfaces.ufSpellsFrom(lt, Port.blobLen(t) - 1);
+            spells = Unitfaces.ufSpellsRange(lt, Port.blobLen(t) - 1, endText);
         }
         Unitfaces.ufNodeMarks(lt, localrows, ns, area, marks);
         if (spells == 1) {
@@ -406,8 +423,6 @@ final class Footpara {
         Port.cellsSet(key, 2, last);
         if (fpSame(key, wkey) == 0) {
             Port.Cells extra = Port.newCells();
-            int f = -1;
-            int end = 0;
             refilled = 1;
             Port.cellsDrop(wkey, 0);
             i = 0;
@@ -428,19 +443,9 @@ final class Footpara {
             Usedlen.ulLhMemo(lhs, nodes, um, root);
             Port.cellsPush(lhs, -1);
             Usedlen.ulFillLhs(t, rows, nodes, sizes, lens, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), um, Port.newCells(), root, vw, vh, lhs, 0);
-            f = Lengthplans.lpFooter(lens);
-            end = Port.cellsLen(lens);
-            if (f >= 0) {
-                end = Port.cellsAt(lens, f);
-            }
             Port.cellsPush(wplans, Port.cellsLen(sizes));
-            Port.cellsPush(wplans, end);
+            Port.cellsPush(wplans, Port.cellsLen(lens));
             Port.cellsPush(wplans, Usedlen.ulFilled(lens));
-            i = end;
-            while (i < Port.cellsLen(lens)) {
-                Port.cellsPush(wplans, Port.cellsAt(lens, i));
-                i += 1;
-            }
         }
         // The area's own metrics, then its lengths.
         if ((last == 1) && ((faces).length > 0)) {
@@ -449,8 +454,11 @@ final class Footpara {
         if ((2 + area) < Port.cellsLen(lhs)) {
             Port.cellsSet(lhs, 2 + area, -1);
         }
-        Usedlen.ulFillLhs(lt, localrows, ns, sizes, lens, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), um, Port.newCells(), root, vw, vh, lhs, 0);
+        Usedlen.ulFillArea(lt, localrows, ns, sizes, lens, um, root, vw, vh, lhs);
         return refilled;
+    }
+    public static int fpAreaLengths(byte[][] faces, byte[] fdesc, Port.Cells fspan, byte[] t, Port.Cells rows, Port.Cells nodes, byte[] lt, Port.Cells localrows, Port.Cells ns, int area, int root, int vw, int vh, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells um, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lhs) {
+        return fpAreaLengthsRange(faces, fdesc, fspan, t, rows, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, um, ff, fnm, ftx, cover, ranges, memo, lhs, Port.blobLen(lt));
     }
     public static int fpBaseRestore(Port.Cells sizes, Port.Cells lens, Port.Cells wplans) {
         if (Port.cellsLen(wplans) < 3) {
@@ -459,7 +467,6 @@ final class Footpara {
         int filled = Port.cellsAt(wplans, 2);
         int now = Usedlen.ulFilled(lens);
         int e = filled;
-        int i = 3;
         Port.cellsDrop(sizes, Port.cellsAt(wplans, 0));
         Port.cellsDrop(lens, Port.cellsAt(wplans, 1));
         while (e < now) {
@@ -467,13 +474,55 @@ final class Footpara {
             e += 1;
         }
         Port.cellsSet(lens, 2, filled);
-        while (i < Port.cellsLen(wplans)) {
-            Port.cellsPush(lens, Port.cellsAt(wplans, i));
-            i += 1;
-        }
         return 1;
     }
-    public static int fpLayout(Port.Cells sourceboxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells records, int from, int want, Port.Cells cursor, Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, Port.Cells info, Port.Cells nextcursor, Port.Cells nextstate, Port.Cells status, Port.Cells tape, Port.Cells plinks, Port.Cells anchors, Port.Cells unicode, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells wum, Port.Cells wff, Port.Cells wfnm, Port.Cells wftx, Port.Cells wcover, Port.Cells wranges, Port.Cells wmemo, Port.Cells ns, Port.Cells wlhs) {
+    public static int fpPrepare(Port.Cells sourceboxes, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells pgen, Port.Cells pimg, Port.Cells records, Port.Cells ns, Port.Cells localrows, Port.Bytes mt, Port.Cells pg, Port.Cells disp, Port.Cells images, Port.Cells owners, Port.Cells present, Port.Cells nextcursor, Port.Cells nextstate, Port.Cells work) {
+        int n = Dom.nodeCount(nodes);
+        int i = 0;
+        fpCopy(nodes, ns);
+        Dom.newElement(ns, 0, 0, -1, 0);
+        Usedtext.utLocal(rows, n + 1, Port.newCells(), localrows);
+        if (Usedtext.utSparseEnd(localrows) >= 0) {
+            int base = Port.cellsLen(localrows);
+            Usedtext.utOverlayTrailer(localrows, base, Usedtext.utAnyMask(t, rows), Usedtext.utAnyBlend(t, rows), Htmltransform.htAny(t, rows), Usedtext.utAnyClip(t, rows));
+        }
+        while (i < Port.blobLen(t)) {
+            Port.bytesPush(mt, Port.blobU8(t, i));
+            i += 1;
+        }
+        fpCopy(pgen, pg);
+        i = 0;
+        while (i < Footnote.fnRecordCount(records)) {
+            Boxtree.pgClearSlot(pg, Footnote.fnRecordAt(records, i, 1), Boxtree.pgFootnoteCall());
+            i += 1;
+        }
+        Layoutfill.loDisplayInit(disp, n + 1);
+        Port.cellsFill(images, n + 1, 0);
+        i = 0;
+        while (i < Port.cellsLen(pimg)) {
+            Port.cellsSet(images, Port.cellsAt(pimg, i), 1);
+            Layoutfill.loDisplayPicture(disp, Port.cellsAt(pimg, i));
+            i += 1;
+        }
+        Port.cellsFill(owners, n, -1);
+        i = 0;
+        while (i < Boxtree.bxCount(sourceboxes)) {
+            int b = Boxtree.bxRanked(sourceboxes, i);
+            int el = Boxtree.bxAt(sourceboxes, b, Boxtree.bfEl());
+            if (el >= 0) {
+                if (Port.cellsAt(owners, el) < 0) {
+                    Port.cellsSet(owners, el, b);
+                }
+            }
+            i += 1;
+        }
+        Port.cellsFill(present, n + 1, 0);
+        Port.cellsFill(nextcursor, n, 0);
+        Port.cellsFill(nextstate, n, 0);
+        Port.cellsFill(work, n * 3, 0);
+        return 0;
+    }
+    public static int fpLayout(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells records, int from, int want, Port.Cells cursor, Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, Port.Cells info, Port.Cells nextcursor, Port.Cells nextstate, Port.Cells status, Port.Cells tape, Port.Cells plinks, Port.Cells anchors, Port.Cells unicode, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells wum, Port.Cells wff, Port.Cells wfnm, Port.Cells wftx, Port.Cells wcover, Port.Cells wranges, Port.Cells wmemo, Port.Cells ns, Port.Cells wlhs, Port.Cells localrows, Port.Bytes mt, Port.Cells pg, Port.Cells disp, Port.Cells pimageBits, Port.Cells owners, Port.Cells present, Port.Cells work, Port.Cells changed, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lmemo) {
         // D1749 (ST40 (d)): `sizes` ... `wmemo`, `wlhs` are the RUN'S: the document's
         // used lengths filled once a key (`fp-area-lengths`); and `ns`, its
         // node arena copied once a run: a call appends the area, links the
@@ -486,8 +535,7 @@ final class Footpara {
         Port.cellsDrop(plinks, 0);
         Port.cellsDrop(anchors, 0);
         Port.cellsDrop(unicode, 0);
-        fpCopy(cursor, nextcursor);
-        fpCopy(state, nextstate);
+        Port.cellsDrop(changed, 0);
         if (want == 0) {
             Port.cellsPush(info, 0);
             Port.cellsPush(info, 0);
@@ -496,12 +544,8 @@ final class Footpara {
         }
         Port.Cells undo = Port.newCells();
         Port.Cells txt = text;
-        Port.Cells localrows = Port.newCells();
-        Port.Bytes mt = Port.newBytes();
-        Port.Cells pg = Port.newCells();
         Port.Cells boxes = Port.newCells();
         Port.Cells kids = Port.newCells();
-        Port.Cells disp = Port.newCells();
         Port.Cells facts = Port.newCells();
         Port.Cells model = Port.newCells();
         Port.Cells brk = Port.newCells();
@@ -522,18 +566,12 @@ final class Footpara {
         int previous = -1;
         int complete = 0;
         int started = 0;
-        // D1749: the text arena is read only here, so it is not copied.
-        if (Port.cellsLen(ns) == 0) {
-            fpCopy(nodes, ns);
-        }
-        fpCopy(pgen, pg);
-        while (i < Port.blobLen(t)) {
-            Port.bytesPush(mt, Port.blobU8(t, i));
-            i += 1;
-        }
-        int area = Dom.newElement(ns, 0, 0, -1, 0);
+        int area = Dom.nodeCount(nodes);
         Port.Cells own = Port.newCells();
         Port.Cells fin = Port.newCells();
+        Port.Cells rowUndo = Port.newCells();
+        Dom.nodePut(ns, area, Dom.nfFirst(), -1);
+        Dom.nodePut(ns, area, Dom.nfLast(), -1);
         Port.cellsPush(own, area);
         fpFinished(ns, state, records, from, want, fin);
         i = 0;
@@ -548,7 +586,7 @@ final class Footpara {
             Port.cellsPush(own, Footnote.fnRecordAt(records, i, 1));
             i += 1;
         }
-        Usedtext.utLocal(rows, area + 1, own, localrows);
+        int oldRows = Usedtext.utOverlay(localrows, own, rowUndo);
         fpRootRow(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows);
         i = 0;
         while (i < Port.cellsLen(fin)) {
@@ -561,12 +599,6 @@ final class Footpara {
             } else {
                 fpWord(localrows, mt, el, Usedtext.usDisplay(), 0, 4);
             }
-            i += 1;
-        }
-        i = 0;
-        while (i < Footnote.fnRecordCount(records)) {
-            int el = Footnote.fnRecordAt(records, i, 1);
-            Boxtree.pgClearSlot(pg, el, Boxtree.pgFootnoteCall());
             i += 1;
         }
         i = from;
@@ -593,11 +625,21 @@ final class Footpara {
             previous = el;
             i += 1;
         }
-        byte[] lt = Port.bytesBlob(mt);
+        int endText = Port.bytesPush(mt, 0);
+        byte[] lt = Port.bytesView(mt);
         // D1749: the document's lengths are the run's; this fills the
         // area's, as the whole fill (`uf-used-fill`) did.
-        fpAreaLengths(faces, fdesc, fspan, t, rows, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wlhs);
-        Layoutfill.loDisplay(ns, attrs, txt, lt, localrows, imgs, 1, area, pimg, Port.newCells(), Port.newCells(), disp);
+        int refilled = fpAreaLengthsRange(faces, fdesc, fspan, t, rows, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wlhs, endText);
+        if ((refilled == 1) || (Port.cellsLen(memo) == 0)) {
+            Textfaces.tfFaceSet(faces, fdesc, fspan, area + 1, ff, fnm, ftx, cover, ranges, memo);
+            Textfaces.tfFaceSizes(memo, sizes, root);
+            Port.cellsDrop(lmemo, 0);
+            Port.cellsFill(lmemo, (area + 1) * 9, 0);
+        }
+        Textfaces.tfFaceArea(memo, sizes, root, area, Port.blobLen(t));
+        Port.cellsSet(lmemo, area * 9, 0);
+        Port.Cells visited = Port.newCells();
+        Layoutfill.loDisplayArea(ns, attrs, txt, lt, localrows, imgs, area, pimageBits, disp, visited);
         i = from;
         while (i < (from + want)) {
             int el = Footnote.fnRecordAt(records, i, 1);
@@ -609,8 +651,9 @@ final class Footpara {
             i += 1;
         }
         int broot = Boxtree.btBuild(boxes, kids, Port.newCells(), Port.newCells(), Port.newCells(), ns, Port.newCells(), txt, disp, pg, area);
+        Layoutfill.loDisplayReset(disp, visited, pimageBits);
         Layoutfill.loOrderItems(boxes, kids, lt, localrows);
-        Layoutfill.loLayoutFacts(boxes, kids, ns, txt, lt, localrows, sizes, lens, imgs, wmd, Port.newCells(), Port.newCells(), Port.newCells(), broot, root, facts, model);
+        Layoutfill.loLayoutFactsPresent(boxes, kids, ns, txt, lt, localrows, sizes, lens, imgs, wmd, Port.newCells(), Port.newCells(), Port.newCells(), broot, root, facts, model, present);
         Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), avail);
         Tabledata.tdColdPut(model, broot * Blocklayout.bmStride(), Blocklayout.bmInlinePct(), Sizing.szAuto());
         Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), Sizing.szAuto());
@@ -625,7 +668,7 @@ final class Footpara {
         Adjoin.afSet(facts, broot, Adjoin.afHeightAuto(), 1);
         Adjoin.afSet(facts, broot, Adjoin.afBfc(), 1);
         fpBreaks(boxes, kids, ns, lt, localrows, brk);
-        Textpass.tpTextPassCursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, Port.newCells(), Port.newCells(), plinks, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), broot, avail, dir, root, -1, cursor, trace, rects);
+        Textpass.tpTextPassCursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, Port.newCells(), Port.newCells(), plinks, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), ff, fnm, ftx, cover, ranges, memo, lmemo, Port.newCells(), Port.newCells(), broot, avail, dir, root, -1, cursor, trace, rects, work);
         Intrinsic.inFill(boxes, kids, facts, model, intr, broot);
         int fmoved = Round.rdShrinkInlineBlocks(model, boxes, kids, facts, intr, Port.newCells(), broot, avail, dir);
         int fpass = 0;
@@ -638,7 +681,7 @@ final class Footpara {
             Port.cellsDrop(atomics, 0);
             Port.cellsDrop(plinks, 0);
             Port.cellsDrop(rects, 0);
-            Textpass.tpTextPassCursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, Port.newCells(), Port.newCells(), plinks, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), broot, avail, dir, root, -1, cursor, trace, rects);
+            Textpass.tpTextPassCursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, Port.newCells(), Port.newCells(), plinks, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), ff, fnm, ftx, cover, ranges, memo, lmemo, Port.newCells(), Port.newCells(), broot, avail, dir, root, -1, cursor, trace, rects, work);
             Intrinsic.inFill(boxes, kids, facts, model, intr, broot);
             fmoved = Round.rdShrinkInlineBlocks(model, boxes, kids, facts, intr, Port.newCells(), broot, avail, dir);
             fpass += 1;
@@ -680,7 +723,20 @@ final class Footpara {
             Textcursor.tcxAdvance(trace, b, to, nextcursor);
             i += 1;
         }
-        fpStates(boxes, kids, ns, frags, placed, trace, cursor, state, nextcursor, nextstate);
+        fpStatesArea(boxes, kids, ns, frags, placed, trace, nextcursor, nextstate, work);
+        i = 0;
+        while (i < Boxtree.bxCount(boxes)) {
+            int el = Boxtree.bxAt(boxes, i, Boxtree.bfEl());
+            if ((el >= 0) && (el < Port.cellsLen(cursor))) {
+                Port.cellsPush(changed, el);
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.cellsLen(trace)) {
+            Port.cellsPush(changed, Port.cellsAt(trace, i + 2));
+            i += 4;
+        }
         i = from;
         while (i < (from + want)) {
             int flag = Port.cellsAt(nextstate, Footnote.fnRecordAt(records, i, 1));
@@ -701,7 +757,7 @@ final class Footpara {
         int inlineFrom = Fragment.frCount(frags);
         Inlinerect.irPlace(rects, frags, placed, windows, mode);
         Inlinerect.irStyle(boxes, lt, localrows, frags, inlineFrom);
-        fpAnchors(records, from, want, boxes, ns, texts, placed, cursor, nextcursor, page, anchors);
+        fpAnchors(records, from, want, boxes, ns, texts, placed, cursor, nextcursor, page, anchors, work);
         Port.Cells steps = Port.newCells();
         Port.Cells colours = Port.newCells();
         Port.Cells borders = Port.newCells();
@@ -728,21 +784,16 @@ final class Footpara {
                 int owner = -1;
                 if ((b >= 0) && (b < Boxtree.bxCount(boxes))) {
                     int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
-                    int k = 0;
-                    // D1667: the first such box in order (ranks).
-                    while (k < Boxtree.bxCount(sourceboxes)) {
-                        int sk = Boxtree.bxRanked(sourceboxes, k);
-                        if ((el >= 0) && (Boxtree.bxAt(sourceboxes, sk, Boxtree.bfEl()) == el)) {
-                            owner = sk;
-                            k = Boxtree.bxCount(sourceboxes);
-                        }
-                        k += 1;
+                    if ((el >= 0) && (el < Port.cellsLen(owners))) {
+                        owner = Port.cellsAt(owners, el);
                     }
                 }
                 Port.cellsSet(tape, i + 2, owner);
             }
             i = Displaylist.dlNext(tape, i);
         }
+        Usedtext.utOverlayRestore(localrows, oldRows, rowUndo);
+        Port.bytesDrop(mt, Port.blobLen(t));
         fpBaseRestore(sizes, lens, wplans);
         // D1749: the run's node arena as it was, last change first.
         int u = Port.cellsLen(undo) - 3;
@@ -750,16 +801,13 @@ final class Footpara {
             Dom.nodePut(ns, Port.cellsAt(undo, u), Port.cellsAt(undo, u + 1), Port.cellsAt(undo, u + 2));
             u -= 3;
         }
-        Port.cellsDrop(ns, Dom.nodeCount(nodes) * Dom.nodeStride());
         return started;
     }
-    public static int fpCosts(Port.Cells sourceboxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells records, int from, int count, Port.Cells cursor, Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, Port.Cells costs, Port.Cells complete, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells wum, Port.Cells wff, Port.Cells wfnm, Port.Cells wftx, Port.Cells wcover, Port.Cells wranges, Port.Cells wmemo, Port.Cells wns, Port.Cells wlhs) {
+    public static int fpCosts(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells records, int from, int count, Port.Cells cursor, Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, Port.Cells costs, Port.Cells complete, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells wum, Port.Cells wff, Port.Cells wfnm, Port.Cells wftx, Port.Cells wcover, Port.Cells wranges, Port.Cells wmemo, Port.Cells wns, Port.Cells wlhs, Port.Cells localrows, Port.Bytes mt, Port.Cells pg, Port.Cells disp, Port.Cells images, Port.Cells owners, Port.Cells present, Port.Cells work, Port.Cells changed, Port.Cells nextcursor, Port.Cells nextstate, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lmemo) {
         int i = from;
         int want = 1;
         int previous = 0;
         Port.Cells info = Port.newCells();
-        Port.Cells nc = Port.newCells();
-        Port.Cells nstate = Port.newCells();
         Port.Cells status = Port.newCells();
         Port.Cells tape = Port.newCells();
         Port.Cells links = Port.newCells();
@@ -771,7 +819,8 @@ final class Footpara {
             i += 1;
         }
         while (want <= count) {
-            fpLayout(sourceboxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nc, nstate, status, tape, links, anchors, unicode, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wns, wlhs);
+            fpLayout(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nextcursor, nextstate, status, tape, links, anchors, unicode, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wns, wlhs, localrows, mt, pg, disp, images, owners, present, work, changed, ff, fnm, ftx, cover, ranges, memo, lmemo);
+            fpUpdate(changed, cursor, state, nextcursor, nextstate);
             if (Port.cellsAt(info, 2) < want) {
                 return 0;
             }

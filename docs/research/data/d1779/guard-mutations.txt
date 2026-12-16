@@ -1,0 +1,8 @@
+refill exit 1      D1780 reference: 8293049 operations, bound 9x
+  FAIL D1780 footnote-area work: at least twice the bound (149274882 operations)
+
+scan exit 1      D1780 reference: 1702652 operations, bound 9x
+  FAIL D1780 footnote-area work: 12.87x (bound 9x, 1702652/21906289 operations, 8/32 calls)
+
+sparse exit 1      D1780 reference: 1712489 operations, bound 9x
+  FAIL D1780 footnote-area work: at least twice the bound (30824802 operations)

@@ -237,6 +237,9 @@ final class Port {
         return n;
     }
 
+    // Borrowed backing array. Read only the first b.n bytes before mutating b.
+    static byte[] bytesView(Bytes b) { return b.v; }
+
     public static byte[] bytesBlob(Bytes b) {
         return java.util.Arrays.copyOf(b.v, b.n);
     }

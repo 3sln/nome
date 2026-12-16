@@ -1,0 +1,9 @@
+Development build of the four hosts over D1779 (before the final memo invalidation and Rust borrow cleanup), compared to 345ec3e7f. Each line gives the common PDF SHA-256 of all eight renders.
+compact.html identical 2e12b9b6f471997123f4bd4c4c77dc6bee691b277ac5df313e74afd725ed524b
+ex-units.html identical aad6c07c2b3d7fc13890f10c5dd7fb7e841ee9822f05e862e731e40d4bbd6547
+footnote-svg-generated.html identical fe4ec36143c22937503a0fab440445108cdad43aa73c3af15c09039a494c5f32
+nested.html identical 10e7f07ed44c239b152a1c66857cc7a1695f6b82f6c42df989a846ca26aa5574
+plans-and-page-fonts.html identical 7bce4528e9d83f63ef52b4a5ec93c769d8f8a15085b4ffe0292e36a8f4568845
+split.html identical 23a56067210b08f363092caec781c6744ff6959d21ad6f2f8163ac5808f744d0
+footnote-report.html identical 2116930470289bbefc7fc8cab3378ea2642323f7df069eab8bcd2e60e846440b
+notes-200.html identical 453f4fa941c51563a2d2f0738be513c27bd763034d9ee3c4c9c0389c2d66aca6

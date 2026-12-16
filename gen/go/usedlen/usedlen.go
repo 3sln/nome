@@ -1182,7 +1182,7 @@ func ulEvalText(b []byte, lfrom int32, lto int32, k int32, el int32, lw int32, e
 	return late
 }
 
-func UlFillLhs(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32, lhs *port.Cells, fresh int32) int32 {
+func ulFillRun(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32, lhs *port.Cells, fresh int32, area int32) int32 {
 	// `ul-fill` with the `lh` memo the CALLER's (D1749): laid out here
 	// when `fresh` is 1, else kept from an earlier fill of the same nodes
 	// and font metrics -- a node's `lh` a function of those alone -- so a
@@ -1204,6 +1204,7 @@ func UlFillLhs(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells,
 	// `ch` (D1213); an empty one is the 0.5em fallback for every node.
 	var n int32 = usedtext.UtNodeCount(rows)
 	var first int32 = port.CellsLen(sizes)
+	var base int32 = -1
 	var planPool *port.Cells = port.NewCells()
 	var planKeys *port.Cells = port.NewCells()
 	var zones int32 = usedtext.UtSparseCount(rows, usedtext.UsHyphenateLimitZone())
@@ -1216,7 +1217,11 @@ func UlFillLhs(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells,
 	if port.CellsLen(um) > 0 {
 		lhdoc = 1
 	}
-	lengthplans.LpDetach(lens, planPool, planKeys)
+	if area == 1 {
+		base = lengthplans.LpFooter(lens)
+	} else {
+		lengthplans.LpDetach(lens, planPool, planKeys)
+	}
 	if fresh == 1 {
 		UlLhMemo(lhs, nodes, um, root)
 	}
@@ -1352,8 +1357,20 @@ func UlFillLhs(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells,
 		}
 		el += 1
 	}
-	lengthplans.LpAttach(lens, planPool, planKeys)
+	if area == 1 {
+		lengthplans.LpAttachArea(lens, planPool, planKeys, base)
+	} else {
+		lengthplans.LpAttach(lens, planPool, planKeys)
+	}
 	return n
+}
+
+func UlFillLhs(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32, lhs *port.Cells, fresh int32) int32 {
+	return ulFillRun(t, rows, nodes, sizes, lens, toks, prog, ops, stack, ctx, split, share, um, cqv, root, vw, vh, lhs, fresh, 0)
+}
+
+func UlFillArea(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, um *port.Cells, root int32, vw int32, vh int32, lhs *port.Cells) int32 {
+	return ulFillRun(t, rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), um, port.NewCells(), root, vw, vh, lhs, 0, 1)
 }
 
 func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32) int32 {

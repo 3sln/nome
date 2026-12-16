@@ -1696,9 +1696,68 @@ pub fn ut_sparse_push_presence(mut rows: &mut crate::port::Cells, start: i32, co
     }
     return 0;
 }
+pub(crate) fn ut_overlay_presence(rows: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(rows);
+    if n >= 5 {
+        if crate::port::cells_at(rows, n - 5) == -1156002 {
+            return crate::port::cells_at(rows, n - 4);
+        }
+    }
+    return -1;
+}
+pub(crate) fn ut_overlay_width() -> i32 {
+    return (us_order() + 1) - ut_sparse_base();
+}
+pub fn ut_overlay_flag(rows: &mut crate::port::Cells, slot: i32) -> i32 {
+    // Document-wide paint questions are unchanged by the area's dense
+    // float and display overrides, and belong to the original table.
+    let n: i32 = crate::port::cells_len(rows);
+    if n >= 9 {
+        if crate::port::cells_at(rows, n - 5) == -1156002 {
+            return crate::port::cells_at(rows, (n - 9) + slot);
+        }
+    }
+    return -1;
+}
+pub fn ut_overlay_trailer(mut rows: &mut crate::port::Cells, base: i32, masks: i32, blend: i32, transforms: i32, clip: i32) -> i32 {
+    // The legacy presence table ends before emphasis, box order and
+    // the later stacking slots. A candidate asks those too. Count
+    // every supported sparse slot here, once during preparation.
+    let from: i32 = crate::port::cells_at(rows, base - 3);
+    let count: i32 = crate::port::cells_at(rows, base - 2);
+    let width: i32 = ut_overlay_width();
+    let mut i: i32 = 0;
+    crate::port::cells_fill(rows, width, 0);
+    while i < count {
+        let k: i32 = crate::port::cells_at(rows, (from + (i * 5)) + 1) - ut_sparse_base();
+        if (k >= 0) && (k < width) {
+            let at: i32 = base + k;
+            let v: i32 = crate::port::cells_at(rows, base + k);
+            crate::port::cells_set(rows, at, v + 1);
+        }
+        i += 1;
+    }
+    crate::port::cells_push(rows, masks);
+    crate::port::cells_push(rows, blend);
+    crate::port::cells_push(rows, transforms);
+    crate::port::cells_push(rows, clip);
+    crate::port::cells_push(rows, -1156002);
+    crate::port::cells_push(rows, base);
+    crate::port::cells_push(rows, from);
+    crate::port::cells_push(rows, count);
+    crate::port::cells_push(rows, -1156001);
+    return 0;
+}
 pub fn ut_sparse_count(rows: &mut crate::port::Cells, slot: i32) -> i32 {
-    let end: i32 = ut_sparse_end(rows);
     let k: i32 = slot - ut_sparse_base();
+    let overlay: i32 = ut_overlay_presence(rows);
+    let end: i32 = ut_sparse_end(rows);
+    if overlay >= 0 {
+        if (k < 0) || (k >= ut_overlay_width()) {
+            return -1;
+        }
+        return crate::port::cells_at(rows, overlay + k);
+    }
     if end < 0 {
         return 0;
     }
@@ -1851,6 +1910,7 @@ pub(crate) fn ut_at_sparse(rows: &mut crate::port::Cells, el: i32, slot: i32) ->
     let records: i32 = crate::port::cells_at(rows, sparse_length - 2);
     let table: i32 = start + (records * 5);
     let width: i32 = (sparse_length - 3) - table;
+    let overlay: i32 = ut_overlay_presence(rows);
     let k: i32 = slot - ut_sparse_base();
     let mut lo: i32 = 0;
     let mut hi: i32 = records - 1;
@@ -1860,7 +1920,13 @@ pub(crate) fn ut_at_sparse(rows: &mut crate::port::Cells, el: i32, slot: i32) ->
     // ~17 random reads of a book's half-million sparse cells. A
     // table without the backdrop count (63 wide) has no backdrop
     // row; any other width is no presence table, and is searched.
-    if (width == ut_sparse_width()) || (width == (ut_sparse_width() + 1)) {
+    if overlay >= 0 {
+        if (k >= 0) && (k < ut_overlay_width()) {
+            if crate::port::cells_at(rows, overlay + k) == 0 {
+                return -1;
+            }
+        }
+    } else if (width == ut_sparse_width()) || (width == (ut_sparse_width() + 1)) {
         if (k >= 0) && (k < width) {
             if crate::port::cells_at(rows, table + k) == 0 {
                 return -1;
@@ -2079,6 +2145,72 @@ pub fn ut_local(rows: &mut crate::port::Cells, count: i32, own: &mut crate::port
         crate::port::cells_push(out, -1156001);
     }
     return crate::port::cells_len(out) - crate::port::cells_len(rows);
+}
+pub fn ut_overlay(mut rows: &mut crate::port::Cells, own: &mut crate::port::Cells, mut undo: &mut crate::port::Cells) -> i32 {
+    // The run holds an indexed table with room for the area's node.
+    // Append private blocks and log each old index slot once. The sparse
+    // rows stay at their original offsets. Answers the old table length.
+    let start: i32 = crate::port::cells_len(rows);
+    let sparse: i32 = ut_sparse_end(rows);
+    let count: i32 = crate::port::cells_at(rows, 2);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(own) {
+        let el: i32 = crate::port::cells_at(own, i);
+        let at: i32 = ut_index_base() + (2 * el);
+        let from: i32 = ut_node_block(rows, el);
+        if from < start {
+            let mut dest: i32 = 0;
+            if from < 0 {
+                dest = ut_local_empty(rows);
+            } else {
+                let mut k: i32 = -1;
+                dest = crate::port::cells_len(rows) + 1;
+                while k < (ut_block_size() - 1) {
+                    let v: i32 = crate::port::cells_at(rows, from + k);
+                    crate::port::cells_push(rows, v);
+                    k += 1;
+                }
+            }
+            crate::port::cells_push(undo, at);
+            crate::port::cells_push(undo, from);
+            crate::port::cells_set(rows, at, dest);
+        }
+        if el >= crate::port::cells_at(rows, 2) {
+            crate::port::cells_set(rows, 2, el + 1);
+        }
+        i += 1;
+    }
+    if sparse >= 0 {
+        let first: i32 = crate::port::cells_at(rows, start - 3);
+        let nr: i32 = crate::port::cells_at(rows, start - 2);
+        let cached: i32 = crate::port::cells_at(rows, start - 4);
+        let masks: i32 = crate::port::cells_at(rows, start - 9);
+        let blend: i32 = crate::port::cells_at(rows, start - 8);
+        let transforms: i32 = crate::port::cells_at(rows, start - 7);
+        let clip: i32 = crate::port::cells_at(rows, start - 6);
+        crate::port::cells_push(rows, masks);
+        crate::port::cells_push(rows, blend);
+        crate::port::cells_push(rows, transforms);
+        crate::port::cells_push(rows, clip);
+        crate::port::cells_push(rows, -1156002);
+        crate::port::cells_push(rows, cached);
+        crate::port::cells_push(rows, first);
+        crate::port::cells_push(rows, nr);
+        crate::port::cells_push(rows, -1156001);
+    }
+    crate::port::cells_push(undo, count);
+    return start;
+}
+pub fn ut_overlay_restore(mut rows: &mut crate::port::Cells, start: i32, undo: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    let stop: i32 = crate::port::cells_len(undo) - 1;
+    while i < stop {
+        crate::port::cells_set(rows, crate::port::cells_at(undo, i), crate::port::cells_at(undo, i + 1));
+        i += 2;
+    }
+    crate::port::cells_set(rows, 2, crate::port::cells_at(undo, stop));
+    crate::port::cells_drop(rows, start);
+    return 0;
 }
 pub fn ut_row_word(t: &[u8], rows: &mut crate::port::Cells, i: i32, slot: i32, table: i32) -> i32 {
     // Which word of `table` the text of row `i` (`ut-at`'s answer for
@@ -4138,6 +4270,10 @@ pub fn ut_clip_active(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     return 1;
 }
 pub fn ut_any_clip(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
+    let cached: i32 = ut_overlay_flag(rows, 3);
+    if cached >= 0 {
+        return cached;
+    }
     let n: i32 = crate::port::cells_len(rows);
     if n < 3 {
         return 0;
@@ -4192,6 +4328,10 @@ pub fn ut_mask_active(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     return ut_mask_border_active(t, rows, el);
 }
 pub fn ut_any_mask(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
+    let cached: i32 = ut_overlay_flag(rows, 0);
+    if cached >= 0 {
+        return cached;
+    }
     let n: i32 = crate::port::cells_len(rows);
     if n < 3 {
         return 0;
@@ -4242,6 +4382,10 @@ pub fn ut_isolation(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     return 0;
 }
 pub fn ut_any_blend(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
+    let cached: i32 = ut_overlay_flag(rows, 1);
+    if cached >= 0 {
+        return cached;
+    }
     let n: i32 = crate::port::cells_len(rows);
     if n < 3 {
         return 0;

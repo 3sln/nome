@@ -45,6 +45,10 @@ internal static class Htmltransform {
         return 0;
     }
     public static int HtAny(byte[] t, Port.Cells rows) {
+        int cached = Usedtext.UtOverlayFlag(rows, 2);
+        if (cached >= 0) {
+            return cached;
+        }
         int n = Port.CellsLen(rows);
         if (n < 3) {
             return 0;

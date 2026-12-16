@@ -1,7 +1,7 @@
 ;; GCPM 3 2: a parallel footnote flow. Candidate reservations are local to a
 ;; page; stable source records are never collected again during a retry.
 (ns nome.footflow
-  (:require [nome.lang :refer [I32 I64 Blob Blobs Bytes Cells new-cells i64]]
+  (:require [nome.lang :refer [I32 I64 Blob Blobs Bytes Cells new-cells new-bytes i64]]
             [nome.port :refer [cells-len cells-at cells-release cells-push cells-set cells-drop cells-fill cells-append
                                cells-swap limit-of limit-breach]]
             [nome.dom :refer [node-count node-at flat-parent nf-start nf-span nf-parent nf-kind nk-element nk-text]]
@@ -20,7 +20,7 @@
             [nome.pagectx :refer [pcx-geo-inline-field pcx-geo-room-field]]
             [nome.footarea :refer [fa-style fa-overhead fa-limit]]
             [nome.margin :refer [mg-context]]
-            [nome.footpara :refer [fp-layout fp-costs]]
+            [nome.footpara :refer [fp-layout fp-costs fp-prepare fp-update]]
             [nome.display :refer [ot-block it-grid it-flex]]
             [nome.adjoin :refer [af-set af-at af-flow af-bfc af-height-auto af-stride]]
             [nome.pjwindow :refer [pw-pages pw-count pw-released pw-poison-cell]]
@@ -933,6 +933,12 @@
         ^Cells complete (new-cells) ^Cells ainfo (new-cells) ^Cells amemo (new-cells)
         ^Cells cursor (new-cells) ^Cells fstate (new-cells)
         ^Cells nc (new-cells) ^Cells ns (new-cells) ^Cells fstatus (new-cells)
+        ^Cells arows (new-cells) ^Bytes abytes (new-bytes) ^Cells apg (new-cells)
+        ^Cells adisp (new-cells) ^Cells aimages (new-cells) ^Cells aowners (new-cells)
+        ^Cells apresent (new-cells) ^Cells awork (new-cells) ^Cells achanged (new-cells)
+        ^Cells atff (new-cells) ^Cells atfnm (new-cells) ^Cells atftx (new-cells)
+        ^Cells atcover (new-cells) ^Cells atranges (new-cells) ^Cells atface (new-cells)
+        ^Cells atlmetrics (new-cells)
         ^Cells finfo (new-cells) ^Cells ft (new-cells) ^Cells fl (new-cells)
         ^Cells fa (new-cells) ^Cells fu (new-cells)
         ^:mut ^Cells asizes (new-cells) ^:mut ^Cells alens (new-cells) ^:mut ^Cells aplans (new-cells)
@@ -994,6 +1000,9 @@
     (set i 0)
     (while (< i (node-count nodes))
       (do (cells-push cursor 0) (cells-push fstate 0) (set i (+ i 1))))
+    (if (and (== shared 1) (> n 0))
+      (fp-prepare boxes nodes t rows pgen pimg records anodes arows abytes apg adisp
+                  aimages aowners apresent nc ns awork))
     (if (> tracks 0)
       (do (tf-box-parents boxes kids parents)
           (set i 0)
@@ -1133,10 +1142,12 @@
           (if (> want 0)
             (let [^I32 note-room (lu-max 1 (- limit overhead))]
               (if (== shared 1)
-                (fp-costs boxes nodes attrs text t rows wmd imgs pgen pimg faces fdesc fspan
+                (fp-costs nodes attrs text t rows wmd imgs faces fdesc fspan
                           page-cpg cdt cdx cdb records from want cursor fstate rel page prog aw
                           note-room (cells-at ainfo 1) (- ph (cells-at ainfo 3))
-                          mode dir font vw vh costs complete asizes alens aplans akey aum aff afnm aftx acover aranges amemo-faces anodes alhs)
+                          mode dir font vw vh costs complete asizes alens aplans akey aum aff afnm aftx acover aranges amemo-faces anodes alhs
+                          arows abytes apg adisp aimages aowners apresent awork achanged nc ns
+                          atff atfnm atftx atcover atranges atface atlmetrics)
                 (fl-costs boxes kids facts model brk lines intr heights ntokens records
                           from want aw note-room mode dir costs complete cache bodies children))))
           (if (== done 0)
@@ -1229,10 +1240,12 @@
             (set limit ph)
             (if (> prefix 0)
               (if (== shared 1)
-                (fp-costs boxes nodes attrs text t rows wmd imgs pgen pimg faces fdesc fspan
+                (fp-costs nodes attrs text t rows wmd imgs faces fdesc fspan
                           page-cpg cdt cdx cdb records from prefix cursor fstate rel page prog aw
                           full-room (cells-at ainfo 1) (- ph (cells-at ainfo 3))
-                          mode dir font vw vh costs complete asizes alens aplans akey aum aff afnm aftx acover aranges amemo-faces anodes alhs)
+                          mode dir font vw vh costs complete asizes alens aplans akey aum aff afnm aftx acover aranges amemo-faces anodes alhs
+                          arows abytes apg adisp aimages aowners apresent awork achanged nc ns
+                          atff atfnm atftx atcover atranges atface atlmetrics)
                 (fl-costs boxes kids facts model brk lines intr heights ntokens records
                           from prefix aw full-room mode dir costs complete cache bodies children)))
             (set count (fn-place costs from prefix overhead ph))
@@ -1247,11 +1260,13 @@
               (cells-push arects (fn-placed-height costs from count))))
         (if (== shared 1)
           (if (> count 0)
-            (do (fp-layout boxes nodes attrs text t rows wmd imgs pgen pimg faces fdesc fspan
+            (do (fp-layout nodes attrs text t rows wmd imgs faces fdesc fspan
                            page-cpg cdt cdx cdb records from count cursor fstate rel page prog
                            aw (lu-max 1 (- limit overhead)) (cells-at ainfo 1)
                            (- ph (cells-at ainfo 3)) mode dir font vw vh
-                           finfo nc ns fstatus ft fl fa fu asizes alens aplans akey aum aff afnm aftx acover aranges amemo-faces anodes alhs)
+                           finfo nc ns fstatus ft fl fa fu asizes alens aplans akey aum aff afnm aftx acover aranges amemo-faces anodes alhs
+                           arows abytes apg adisp aimages aowners apresent awork achanged
+                           atff atfnm atftx atcover atranges atface atlmetrics)
                 (cells-push footer page) (cells-push footer (cells-len ft))
                 (set i 0)
                 (while (< i (cells-len ft))
@@ -1265,7 +1280,7 @@
                 (set i 0)
                 (while (< i (cells-len fu))
                   (do (cells-push funi (cells-at fu i)) (set i (+ i 1))))
-                (fl-copy nc cursor) (fl-copy ns fstate)
+                (fp-update achanged nc ns cursor fstate)
                 (set from (+ from (cells-at finfo 1)))))
         (let [^:mut ^I32 y (+ (- ph area) (cells-at ainfo 2)) ^:mut ^I32 remaining count
               ^:mut ^I32 partial 0]

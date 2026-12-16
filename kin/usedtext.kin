@@ -842,10 +842,54 @@
     (if (> backdrop 0) (cells-push rows backdrop)))
   (return 0))
 
+(defn ^I32 ut-overlay-presence [^Cells rows]
+  (let [^I32 n (cells-len rows)]
+    (if (>= n 5)
+      (if (== (cells-at rows (- n 5)) -1156002)
+        (return (cells-at rows (- n 4)))))
+    (return -1)))
+
+(defn ^I32 ut-overlay-width []
+  (return (- (+ (us-order) 1) (ut-sparse-base))))
+
+(defn ^:pub ^I32 ut-overlay-flag [^Cells rows ^I32 slot]
+  (comment "Document-wide paint questions are unchanged by the area's dense")
+  (comment "float and display overrides, and belong to the original table.")
+  (let [^I32 n (cells-len rows)]
+    (if (>= n 9)
+      (if (== (cells-at rows (- n 5)) -1156002)
+        (return (cells-at rows (+ (- n 9) slot))))))
+  (return -1))
+
+(defn ^:pub ^I32 ut-overlay-trailer [^:mut ^Cells rows ^I32 base
+                                       ^I32 masks ^I32 blend ^I32 transforms ^I32 clip]
+  (comment "The legacy presence table ends before emphasis, box order and")
+  (comment "the later stacking slots. A candidate asks those too. Count")
+  (comment "every supported sparse slot here, once during preparation.")
+  (let [^I32 from (cells-at rows (- base 3)) ^I32 count (cells-at rows (- base 2))
+        ^I32 width (ut-overlay-width) ^:mut ^I32 i 0]
+    (cells-fill rows width 0)
+    (while (< i count)
+      (do (let [^I32 k (- (cells-at rows (+ (+ from (* i 5)) 1)) (ut-sparse-base))]
+            (if (and (>= k 0) (< k width))
+              (let [^I32 at (+ base k) ^I32 v (cells-at rows (+ base k))]
+                (cells-set rows at (+ v 1)))))
+          (set i (+ i 1))))
+    (cells-push rows masks) (cells-push rows blend)
+    (cells-push rows transforms) (cells-push rows clip)
+    (cells-push rows -1156002) (cells-push rows base)
+    (cells-push rows from) (cells-push rows count) (cells-push rows -1156001))
+  (return 0))
+
 (defn ^:pub ^I32 ut-sparse-count [^Cells rows ^I32 slot]
   ;; How many sparse rows name `slot`: 0 for an arena with no sparse part,
   ;; -1 when it has one without the table (or `slot` is outside it).
-  (let [^I32 end (ut-sparse-end rows) ^I32 k (- slot (ut-sparse-base))]
+  (let [^I32 k (- slot (ut-sparse-base))
+        ^I32 overlay (ut-overlay-presence rows)
+        ^I32 end (ut-sparse-end rows)]
+    (if (>= overlay 0)
+      (do (if (or (< k 0) (>= k (ut-overlay-width))) (return -1))
+          (return (cells-at rows (+ overlay k)))))
     (if (< end 0) (return 0))
     (let [^I32 width (- (- (cells-len rows) 3) end)]
       (if (== width (ut-sparse-width))
@@ -969,6 +1013,7 @@
           ^I32 records (cells-at rows (- sparse-length 2))
           ^I32 table (+ start (* records 5))
           ^I32 width (- (- sparse-length 3) table)
+          ^I32 overlay (ut-overlay-presence rows)
           ^I32 k (- slot (ut-sparse-base))
           ^:mut ^I32 lo 0 ^:mut ^I32 hi (- records 1)]
       (comment "D1517: a slot no sparse row names has no row for any node,")
@@ -977,11 +1022,14 @@
       (comment "~17 random reads of a book's half-million sparse cells. A")
       (comment "table without the backdrop count (63 wide) has no backdrop")
       (comment "row; any other width is no presence table, and is searched.")
-      (if (or (== width (ut-sparse-width)) (== width (+ (ut-sparse-width) 1)))
-        (do (if (and (>= k 0) (< k width))
-              (if (== (cells-at rows (+ table k)) 0) (return -1)))
-            (if (and (== width (ut-sparse-width)) (== slot (us-backdrop-filter)))
-              (return -1))))
+      (if (>= overlay 0)
+        (do (if (and (>= k 0) (< k (ut-overlay-width)))
+              (if (== (cells-at rows (+ overlay k)) 0) (return -1))))
+        (if (or (== width (ut-sparse-width)) (== width (+ (ut-sparse-width) 1)))
+          (do (if (and (>= k 0) (< k width))
+                (if (== (cells-at rows (+ table k)) 0) (return -1)))
+              (if (and (== width (ut-sparse-width)) (== slot (us-backdrop-filter)))
+                (return -1)))))
       (while (<= lo hi)
         (let [^I32 mid (quot (+ lo hi) 2) ^I32 rec (+ start (* mid 5))
               ^I32 node (cells-at rows rec) ^I32 field (cells-at rows (+ rec 1))]
@@ -1144,6 +1192,55 @@
           (cells-push out (cells-at rows (- (cells-len rows) 2)))
           (cells-push out -1156001))))
     (return (- (cells-len out) (cells-len rows)))))
+
+(defn ^:pub ^I32 ut-overlay [^:mut ^Cells rows ^Cells own ^:mut ^Cells undo]
+  (comment "The run holds an indexed table with room for the area's node.")
+  (comment "Append private blocks and log each old index slot once. The sparse")
+  (comment "rows stay at their original offsets. Answers the old table length.")
+  (let [^I32 start (cells-len rows) ^I32 sparse (ut-sparse-end rows)
+        ^I32 count (cells-at rows 2) ^:mut ^I32 i 0]
+    (while (< i (cells-len own))
+      (do (let [^I32 el (cells-at own i)
+                ^I32 at (+ (ut-index-base) (* 2 el))
+                ^I32 from (ut-node-block rows el)]
+            (if (< from start)
+              (let [^:mut ^I32 dest 0]
+                (if (< from 0)
+                  (set dest (ut-local-empty rows))
+                  (let [^:mut ^I32 k -1]
+                    (set dest (+ (cells-len rows) 1))
+                    (while (< k (- (ut-block-size) 1))
+                      (do (let [^I32 v (cells-at rows (+ from k))]
+                            (cells-push rows v))
+                          (set k (+ k 1))))))
+                (cells-push undo at)
+                (cells-push undo from)
+                (cells-set rows at dest)))
+            (if (>= el (cells-at rows 2)) (cells-set rows 2 (+ el 1))))
+          (set i (+ i 1))))
+    (if (>= sparse 0)
+      (let [^I32 first (cells-at rows (- start 3))
+            ^I32 nr (cells-at rows (- start 2))
+            ^I32 cached (cells-at rows (- start 4))
+            ^I32 masks (cells-at rows (- start 9))
+            ^I32 blend (cells-at rows (- start 8))
+            ^I32 transforms (cells-at rows (- start 7))
+            ^I32 clip (cells-at rows (- start 6))]
+        (cells-push rows masks) (cells-push rows blend)
+        (cells-push rows transforms) (cells-push rows clip)
+        (cells-push rows -1156002) (cells-push rows cached)
+        (cells-push rows first) (cells-push rows nr) (cells-push rows -1156001)))
+    (cells-push undo count)
+    (return start)))
+
+(defn ^:pub ^I32 ut-overlay-restore [^:mut ^Cells rows ^I32 start ^Cells undo]
+  (let [^:mut ^I32 i 0 ^I32 stop (- (cells-len undo) 1)]
+    (while (< i stop)
+      (do (cells-set rows (cells-at undo i) (cells-at undo (+ i 1)))
+          (set i (+ i 2))))
+    (cells-set rows 2 (cells-at undo stop))
+    (cells-drop rows start))
+  (return 0))
 
 (defn ^:pub ^I32 ut-row-word [^Blob t ^Cells rows ^I32 i ^I32 slot ^I32 table]
   (comment "Which word of `table` the text of row `i` (`ut-at`'s answer for")
@@ -2658,6 +2755,8 @@
             (if (== (kw-fold (blob-u8 t (+ from 3))) 101) (return 0))))))
     (return 1)))
 (defn ^:pub ^I32 ut-any-clip [^Blob t ^Cells rows]
+  (let [^I32 cached (ut-overlay-flag rows 3)]
+    (if (>= cached 0) (return cached)))
   (let [^I32 n (cells-len rows)]
     (if (< n 3) (return 0))
     (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
@@ -2694,6 +2793,8 @@
  (if (== (ut-mask-image-active t rows el) 1) (return 1))
  (return (ut-mask-border-active t rows el)))
 (defn ^:pub ^I32 ut-any-mask [^Blob t ^Cells rows]
+  (let [^I32 cached (ut-overlay-flag rows 0)]
+    (if (>= cached 0) (return cached)))
  (let [^I32 n (cells-len rows)]
   (if (< n 3) (return 0)) (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
   (if (== (ut-sparse-count rows (us-mask-image)) 0)
@@ -2717,6 +2818,8 @@
    (let [^I32 from (cells-at rows at)]
     (if (== (bv-isolation t from (+ from (cells-at rows (+ at 1)))) 1) (return 1))))) (return 0))
 (defn ^:pub ^I32 ut-any-blend [^Blob t ^Cells rows]
+  (let [^I32 cached (ut-overlay-flag rows 1)]
+    (if (>= cached 0) (return cached)))
  (let [^I32 n (cells-len rows)]
   (if (< n 3) (return 0))
   (if (!= (cells-at rows (- n 1)) -1156001) (return 0))

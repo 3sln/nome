@@ -2098,7 +2098,7 @@ func LoFactsUnits(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source
 	return 1
 }
 
-func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, rootBox int32, root int32, facts *port.Cells, model *port.Cells) int32 {
+func LoLayoutFactsPresent(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, rootBox int32, root int32, facts *port.Cells, model *port.Cells, present *port.Cells) int32 {
 	// `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
 	// row each a box -- every host's `LayoutFacts`. An anonymous box is
 	// an in-flow block with no edges and auto sizes. Otherwise, in the
@@ -2117,14 +2117,13 @@ func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, sourc
 	// document's interned grid line names. Answers how many boxes.
 	var n int32 = boxtree.BxCount(boxes)
 	var nn int32 = dom.NodeCount(nodes)
-	var present *port.Cells = port.NewCells()
+	var retained int32 = port.CellsLen(present)
 	var parents *port.Cells = port.NewCells()
 	var d int32 = 0
 	var b int32 = 0
 	port.CellsReserve(model, port.CellsLen(model)+(n*tabledata.TdModelStride()))
-	for d < nn {
+	for port.CellsLen(present) < nn {
 		port.CellsPush(present, 0)
-		d += 1
 	}
 	// EACH BOX'S PARENT BOX, for an anonymous item's container.
 	d = 0
@@ -2258,7 +2257,21 @@ func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, sourc
 			modelmeta.MmCreateAt(model, tabledata.TdSlot(), n, 0, port.NewCells(), port.NewCells())
 		}
 	}
+	if retained > 0 {
+		b = 0
+		for b < n {
+			var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+			if (el >= 0) && (el < nn) {
+				port.CellsSet(present, el, 0)
+			}
+			b += 1
+		}
+	}
 	return n
+}
+
+func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, rootBox int32, root int32, facts *port.Cells, model *port.Cells) int32 {
+	return LoLayoutFactsPresent(boxes, kids, nodes, source, t, rows, sizes, lens, imgs, wmd, names, text, toks, rootBox, root, facts, model, port.NewCells())
 }
 
 func LoAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, w int32) int32 {
@@ -2587,25 +2600,97 @@ func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []by
 	return 0
 }
 
-func loDisplayWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, res *port.Cells, resolved int32, n int32, toks *port.Cells, out *port.Cells, disp *port.Cells) int32 {
+func loDisplayWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, res *port.Cells, resolved int32, n int32, toks *port.Cells, out *port.Cells, disp *port.Cells, visited *port.Cells, area int32) int32 {
 	// Every element under `n`, in the hosts' `Elements` order: the
 	// node itself, then a shadow root's or a template's contents, then
 	// the light children. Recursion, as each host's walk was.
 	if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() {
 		loDisplayOne(nodes, attrs, text, t, rows, res, resolved, n, toks, out, disp)
+		if area == 1 {
+			port.CellsPush(visited, n)
+		}
 	}
 	var sh int32 = dom.NodeAt(nodes, n, dom.NfShadow())
 	if sh >= 0 {
 		var c int32 = dom.FirstChild(nodes, sh)
 		for c >= 0 {
-			loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c, toks, out, disp)
+			loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c, toks, out, disp, visited, area)
 			c = dom.NodeAt(nodes, c, dom.NfNext())
 		}
 	}
 	var c2 int32 = dom.FirstChild(nodes, n)
 	for c2 >= 0 {
-		loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c2, toks, out, disp)
+		loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c2, toks, out, disp, visited, area)
 		c2 = dom.NodeAt(nodes, c2, dom.NfNext())
+	}
+	return 0
+}
+
+func LoDisplayInit(disp *port.Cells, n int32) int32 {
+	port.CellsDrop(disp, 0)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(disp, display.OtBlock())
+		port.CellsPush(disp, display.ItFlow())
+		port.CellsPush(disp, 0)
+		port.CellsPush(disp, tags.UnNone())
+		port.CellsPush(disp, display.LpOutside())
+		port.CellsPush(disp, 0)
+		port.CellsPush(disp, display.CpTop())
+		i += 1
+	}
+	return 0
+}
+
+func LoDisplayPicture(disp *port.Cells, el int32) int32 {
+	dispV := disp.V
+	var base int32 = el * display.DpSize()
+	dispV[base] = display.OtInline()
+	dispV[base+1] = display.ItFlowRoot()
+	dispV[base+display.DpReplaced()] = tags.UnEffective(tags.UnReplaced(), tags.CnResource(), tags.RpResource())
+	return 0
+}
+
+func LoDisplayArea(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, res *port.Cells, root int32, images *port.Cells, disp *port.Cells, visited *port.Cells) int32 {
+	imagesV := images.V
+	loDisplayWalk(nodes, attrs, text, t, rows, res, 1, root, port.NewCells(), port.NewCells(), disp, visited, 1)
+	var n int32 = port.CellsLen(visited)
+	var i int32 = 0
+	for i < n {
+		var el int32 = port.CellsAt(visited, i)
+		svgforeign.FoDisplayOne(nodes, attrs, text, el, disp, visited)
+		i += 1
+	}
+	i = 0
+	for i < port.CellsLen(visited) {
+		var el int32 = port.CellsAt(visited, i)
+		if imagesV[el] == 1 {
+			LoDisplayPicture(disp, el)
+		}
+		i += 1
+	}
+	return 0
+}
+
+func LoDisplayReset(disp *port.Cells, visited *port.Cells, images *port.Cells) int32 {
+	dispV := disp.V
+	visitedV := visited.V
+	imagesV := images.V
+	var i int32 = 0
+	for i < int32(len(visitedV)) {
+		var el int32 = visitedV[i]
+		var base int32 = el * display.DpSize()
+		dispV[base] = display.OtBlock()
+		dispV[base+1] = display.ItFlow()
+		dispV[base+2] = 0
+		dispV[base+display.DpReplaced()] = tags.UnNone()
+		dispV[base+display.DpPosition()] = display.LpOutside()
+		dispV[base+display.DpSkips()] = 0
+		dispV[base+display.DpCaptionSide()] = display.CpTop()
+		if imagesV[el] == 1 {
+			LoDisplayPicture(disp, el)
+		}
+		i += 1
 	}
 	return 0
 }
@@ -2621,28 +2706,13 @@ func LoDisplay(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte,
 	// `list-style-position`, `content-visibility` and `caption-side`;
 	// and each IMAGE NODE the content pass made (`pimgs`, D738) is an
 	// atomic inline, replaced without asking a name.
-	port.CellsDrop(disp, 0)
-	var n int32 = dom.NodeCount(nodes)
-	var i int32 = 0
-	for i < n {
-		port.CellsPush(disp, display.OtBlock())
-		port.CellsPush(disp, display.ItFlow())
-		port.CellsPush(disp, 0)
-		port.CellsPush(disp, tags.UnNone())
-		port.CellsPush(disp, display.LpOutside())
-		port.CellsPush(disp, 0)
-		port.CellsPush(disp, display.CpTop())
-		i += 1
-	}
-	loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, root, toks, out, disp)
+	LoDisplayInit(disp, dom.NodeCount(nodes))
+	loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, root, toks, out, disp, port.NewCells(), 0)
 	// D1461: which foreignObjects render, and their roots' boxes keep them.
 	svgforeign.FoDisplay(nodes, attrs, text, disp)
 	var k int32 = 0
 	for k < int32(len(pimgsV)) {
-		var base int32 = pimgsV[k] * display.DpSize()
-		port.CellsSet(disp, base, display.OtInline())
-		port.CellsSet(disp, base+1, display.ItFlowRoot())
-		port.CellsSet(disp, base+display.DpReplaced(), tags.UnEffective(tags.UnReplaced(), tags.CnResource(), tags.RpResource()))
+		LoDisplayPicture(disp, pimgsV[k])
 		k += 1
 	}
 	return 0

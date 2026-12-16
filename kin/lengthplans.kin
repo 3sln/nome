@@ -10,22 +10,37 @@
                                    pg-clamp pg-log pg-hypot eval-math-range
                                    ev-length math-value]]
            [nome.sizing :refer [sz-auto]]
-           [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == != and or]]))
+           [kin.lang :refer [defn return let set while if do comment + - * quot < > <= >= == != and or]]))
 
 (defn ^I32 lp-magic [] (return -1179001))
-(defn ^:pub ^I32 lp-footer [^Cells data]
- (let [^I32 n (cells-len data)]
-  (if (< n 4) (return -1))
-  (if (!= (cells-at data (- n 1)) (lp-magic)) (return -1))
+(defn ^I32 lp-checked-footer [^Cells data ^I32 n]
   (let [^I32 f (- n 4) ^I32 dense (cells-at data (- n 4))
         ^I32 pool (cells-at data (- n 3)) ^I32 count (cells-at data (- n 2))]
-   (if (or (< dense 0) (or (<= pool 0) (<= count 0))) (return -1))
-   (if (!= (+ dense (+ pool (+ (* count 2) 4))) n) (return -1))
-   (return f))))
+    (if (or (< dense 0) (or (<= pool 0) (<= count 0))) (return -1))
+    (if (!= (+ dense (+ pool (+ (* count 2) 4))) n) (return -1))
+    (return f)))
+
+(defn ^:pub ^I32 lp-footer [^Cells data]
+  (let [^I32 n (cells-len data)]
+    (if (< n 4) (return -1))
+    (if (!= (cells-at data (- n 1)) (lp-magic)) (return -1))
+    (return (lp-checked-footer data n))))
+
+(defn ^I32 lp-area-footer [^Cells data]
+  (let [^I32 n (cells-len data)]
+    (if (>= n 4)
+      (if (== (cells-at data (- n 1)) -1179002) (return (- n 4)))))
+  (return -1))
+
 (defn ^:pub ^I32 lp-dense-size [^Cells data]
- (let [^I32 f (lp-footer data)]
-  (if (< f 0) (return (cells-len data)))
-  (return (cells-at data f))))
+  (let [^I32 n (cells-len data)]
+    (if (< n 4) (return n))
+    (let [^I32 marker (cells-at data (- n 1))]
+      (if (== marker -1179002) (return (cells-at data (- n 4))))
+      (if (== marker (lp-magic))
+        (let [^I32 f (lp-checked-footer data n)]
+          (if (>= f 0) (return (cells-at data f)))))))
+  (return (cells-len data)))
 (defn ^:pub ^I32 lp-count [^Cells data]
  (let [^I32 f (lp-footer data)]
   (if (< f 0) (return 0))
@@ -43,8 +58,7 @@
   (let [^I32 count (cells-at data payload)]
    (if (or (<= count 0) (> count (- (- n payload) header))) (return 0))
    (return (+ header count)))))
-(defn ^:pub ^I32 lp-find [^Cells data ^I32 key]
- (let [^I32 f (lp-footer data)]
+(defn ^I32 lp-find-in [^Cells data ^I32 key ^I32 f]
   (if (< f 0) (return -1))
   (let [^I32 dense (cells-at data f) ^I32 pool (cells-at data (+ f 1))
         ^I32 count (cells-at data (+ f 2)) ^I32 base (+ dense pool)
@@ -55,16 +69,34 @@
     (let [^I32 rel (cells-at data (+ at 1)) ^I32 payload (+ dense (- rel 1))
           ^I32 size (lp-payload-size data payload)]
      (if (or (<= rel 0) (or (== size 0) (> (+ payload size) base))) (return -1))
-     (return payload))))))
-(defn ^:pub ^I32 lp-has-node [^Cells data ^I32 node ^I32 slots]
- (let [^I32 f (lp-footer data)]
+     (return payload)))))
+
+(defn ^:pub ^I32 lp-find [^Cells data ^I32 key]
+  (let [^I32 area (lp-area-footer data)]
+    (if (>= area 0)
+      (let [^I32 local (lp-find-in data key (cells-at data (+ area 2)))]
+        (if (>= local 0) (return local))
+        (return (lp-find-in data key (cells-at data (+ area 1)))))))
+  (let [^I32 footer (lp-footer data)]
+    (return (lp-find-in data key footer))))
+
+(defn ^I32 lp-has-node-in [^Cells data ^I32 node ^I32 slots ^I32 f]
   (if (< f 0) (return 0))
   (let [^I32 base (+ (cells-at data f) (cells-at data (+ f 1)))
         ^I32 count (cells-at data (+ f 2)) ^I32 first (* node slots)
         ^I32 pick (lp-lower data base count first)]
    (if (>= pick count) (return 0))
-   (if (< (cells-at data (+ base (* pick 2))) (+ first slots)) (return 1))))
+   (if (< (cells-at data (+ base (* pick 2))) (+ first slots)) (return 1)))
  (return 0))
+
+(defn ^:pub ^I32 lp-has-node [^Cells data ^I32 node ^I32 slots]
+  (let [^I32 area (lp-area-footer data)]
+    (if (>= area 0)
+      (do (if (== (lp-has-node-in data node slots (cells-at data (+ area 2))) 1)
+            (return 1))
+          (return (lp-has-node-in data node slots (cells-at data (+ area 1)))))))
+  (let [^I32 footer (lp-footer data)]
+    (return (lp-has-node-in data node slots footer))))
 
 (defn ^:pub ^I32 lp-branch [^Cells prog]
  (let [^:mut ^I32 p 0 ^I32 n (cells-len prog)]
@@ -121,6 +153,17 @@
   (cells-push data dense) (cells-push data np) (cells-push data (quot nk 2))
   (cells-push data (lp-magic))
   (return 0)))
+(defn ^:pub ^I32 lp-attach-area [^:mut ^Cells data ^Cells pool ^Cells keys ^I32 base]
+  (comment "An area's plans follow its own length rows. Keep the document's")
+  (comment "pool and keys in place, with a footer linking both segments.")
+  (let [^I32 dense (cells-len data) ^:mut ^I32 local -1]
+    (lp-attach data pool keys)
+    (if (>= base 0)
+      (do (set local (lp-footer data))
+          (cells-push data dense) (cells-push data base)
+          (cells-push data local) (cells-push data -1179002))))
+  (return 0))
+
 (defn ^:pub ^I32 lp-copy [^Cells source ^I32 payload ^:mut ^Cells dest]
  (let [^I32 size (lp-payload-size source payload) ^I32 at (cells-len dest) ^:mut ^I32 q 0]
   (if (== size 0) (return -1))

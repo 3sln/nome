@@ -2026,7 +2026,7 @@ pub fn lo_facts_units(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     lo_facts_cold(model, stash);
     return 1;
 }
-pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, root_box: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+pub fn lo_layout_facts_present(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, root_box: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut present: &mut crate::port::Cells) -> i32 {
     // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
     // row each a box -- every host's `LayoutFacts`. An anonymous box is
     // an in-flow block with no edges and auto sizes. Otherwise, in the
@@ -2045,14 +2045,13 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     // document's interned grid line names. Answers how many boxes.
     let n: i32 = bx_count(boxes);
     let nn: i32 = node_count(nodes);
-    let present: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let retained: i32 = crate::port::cells_len(present);
     let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut d: i32 = 0;
     let mut b: i32 = 0;
     { let __want: i32 = (crate::port::cells_len(model) + (n * td_model_stride())); crate::port::cells_reserve(model, __want); };
-    while d < nn {
+    while crate::port::cells_len(present) < nn {
         crate::port::cells_push(present, 0);
-        d += 1;
     }
     // EACH BOX'S PARENT BOX, for an anonymous item's container.
     d = 0;
@@ -2186,7 +2185,20 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
             mm_create_at(model, td_slot(), n, 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
         }
     }
+    if retained > 0 {
+        b = 0;
+        while b < n {
+            let el: i32 = bx_at(boxes, b, bf_el());
+            if (el >= 0) && (el < nn) {
+                crate::port::cells_set(present, el, 0);
+            }
+            b += 1;
+        }
+    }
     return n;
+}
+pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, root_box: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+    return lo_layout_facts_present(boxes, kids, nodes, source, t, rows, sizes, lens, imgs, wmd, names, text, toks, root_box, root, facts, model, &mut crate::port::Cells::new());
 }
 pub fn lo_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, w: i32) -> i32 {
     // The first attribute of `el` named `kwt-replaced-attr`'s word
@@ -2498,25 +2510,88 @@ pub(crate) fn lo_display_one(nodes: &mut crate::port::Cells, attrs: &mut crate::
     }
     return 0;
 }
-pub(crate) fn lo_display_walk(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, res: &mut crate::port::Cells, resolved: i32, n: i32, mut toks: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut disp: &mut crate::port::Cells) -> i32 {
+pub(crate) fn lo_display_walk(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, res: &mut crate::port::Cells, resolved: i32, n: i32, mut toks: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, mut visited: &mut crate::port::Cells, area: i32) -> i32 {
     // Every element under `n`, in the hosts' `Elements` order: the
     // node itself, then a shadow root's or a template's contents, then
     // the light children. Recursion, as each host's walk was.
     if node_at(nodes, n, nf_kind()) == nk_element() {
         lo_display_one(nodes, attrs, text, t, rows, res, resolved, n, toks, out, disp);
+        if area == 1 {
+            crate::port::cells_push(visited, n);
+        }
     }
     let sh: i32 = node_at(nodes, n, nf_shadow());
     if sh >= 0 {
         let mut c: i32 = first_child(nodes, sh);
         while c >= 0 {
-            lo_display_walk(nodes, attrs, text, t, rows, res, resolved, c, toks, out, disp);
+            lo_display_walk(nodes, attrs, text, t, rows, res, resolved, c, toks, out, disp, visited, area);
             c = node_at(nodes, c, nf_next());
         }
     }
     let mut c2: i32 = first_child(nodes, n);
     while c2 >= 0 {
-        lo_display_walk(nodes, attrs, text, t, rows, res, resolved, c2, toks, out, disp);
+        lo_display_walk(nodes, attrs, text, t, rows, res, resolved, c2, toks, out, disp, visited, area);
         c2 = node_at(nodes, c2, nf_next());
+    }
+    return 0;
+}
+pub fn lo_display_init(mut disp: &mut crate::port::Cells, n: i32) -> i32 {
+    crate::port::cells_drop(disp, 0);
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(disp, ot_block());
+        crate::port::cells_push(disp, it_flow());
+        crate::port::cells_push(disp, 0);
+        crate::port::cells_push(disp, un_none());
+        crate::port::cells_push(disp, lp_outside());
+        crate::port::cells_push(disp, 0);
+        crate::port::cells_push(disp, cp_top());
+        i += 1;
+    }
+    return 0;
+}
+pub fn lo_display_picture(mut disp: &mut crate::port::Cells, el: i32) -> i32 {
+    let base: i32 = el * dp_size();
+    crate::port::cells_set(disp, base, ot_inline());
+    crate::port::cells_set(disp, base + 1, it_flow_root());
+    crate::port::cells_set(disp, base + dp_replaced(), un_effective(un_replaced(), cn_resource(), rp_resource()));
+    return 0;
+}
+pub fn lo_display_area(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, res: &mut crate::port::Cells, root: i32, images: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, mut visited: &mut crate::port::Cells) -> i32 {
+    lo_display_walk(nodes, attrs, text, t, rows, res, 1, root, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), disp, visited, 1);
+    let n: i32 = crate::port::cells_len(visited);
+    let mut i: i32 = 0;
+    while i < n {
+        let el: i32 = crate::port::cells_at(visited, i);
+        fo_display_one(nodes, attrs, text, el, disp, visited);
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(visited) {
+        let el: i32 = crate::port::cells_at(visited, i);
+        if crate::port::cells_at(images, el) == 1 {
+            lo_display_picture(disp, el);
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub fn lo_display_reset(mut disp: &mut crate::port::Cells, visited: &mut crate::port::Cells, images: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(visited) {
+        let el: i32 = crate::port::cells_at(visited, i);
+        let base: i32 = el * dp_size();
+        crate::port::cells_set(disp, base, ot_block());
+        crate::port::cells_set(disp, base + 1, it_flow());
+        crate::port::cells_set(disp, base + 2, 0);
+        crate::port::cells_set(disp, base + dp_replaced(), un_none());
+        crate::port::cells_set(disp, base + dp_position(), lp_outside());
+        crate::port::cells_set(disp, base + dp_skips(), 0);
+        crate::port::cells_set(disp, base + dp_caption_side(), cp_top());
+        if crate::port::cells_at(images, el) == 1 {
+            lo_display_picture(disp, el);
+        }
+        i += 1;
     }
     return 0;
 }
@@ -2530,28 +2605,13 @@ pub fn lo_display(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
     // `list-style-position`, `content-visibility` and `caption-side`;
     // and each IMAGE NODE the content pass made (`pimgs`, D738) is an
     // atomic inline, replaced without asking a name.
-    crate::port::cells_drop(disp, 0);
-    let n: i32 = node_count(nodes);
-    let mut i: i32 = 0;
-    while i < n {
-        crate::port::cells_push(disp, ot_block());
-        crate::port::cells_push(disp, it_flow());
-        crate::port::cells_push(disp, 0);
-        crate::port::cells_push(disp, un_none());
-        crate::port::cells_push(disp, lp_outside());
-        crate::port::cells_push(disp, 0);
-        crate::port::cells_push(disp, cp_top());
-        i += 1;
-    }
-    lo_display_walk(nodes, attrs, text, t, rows, res, resolved, root, toks, out, disp);
+    lo_display_init(disp, node_count(nodes));
+    lo_display_walk(nodes, attrs, text, t, rows, res, resolved, root, toks, out, disp, &mut crate::port::Cells::new(), 0);
     // D1461: which foreignObjects render, and their roots' boxes keep them.
     fo_display(nodes, attrs, text, disp);
     let mut k: i32 = 0;
     while k < crate::port::cells_len(pimgs) {
-        let base: i32 = crate::port::cells_at(pimgs, k) * dp_size();
-        crate::port::cells_set(disp, base, ot_inline());
-        crate::port::cells_set(disp, base + 1, it_flow_root());
-        crate::port::cells_set(disp, base + dp_replaced(), un_effective(un_replaced(), cn_resource(), rp_resource()));
+        lo_display_picture(disp, crate::port::cells_at(pimgs, k));
         k += 1;
     }
     return 0;

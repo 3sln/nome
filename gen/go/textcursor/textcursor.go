@@ -29,27 +29,22 @@ func TcxKey(boxes *port.Cells, owner *port.Cells, at int32) int32 {
 	return boxtree.BxAt(boxes, b, boxtree.BfEl())
 }
 
-func TcxFilter(boxes *port.Cells, consumed *port.Cells, cps *port.Cells, owner *port.Cells, levels *port.Cells) int32 {
+func TcxFilter(boxes *port.Cells, consumed *port.Cells, cps *port.Cells, owner *port.Cells, levels *port.Cells, counts *port.Cells) int32 {
 	consumedV := consumed.V
+	countsV := counts.V
 	if int32(len(consumedV)) == 0 {
 		return 0
 	}
-	var counts *port.Cells = port.NewCells()
 	var cp *port.Cells = port.NewCells()
 	var ow *port.Cells = port.NewCells()
 	var lv *port.Cells = port.NewCells()
 	var i int32 = 0
-	for i < int32(len(consumedV)) {
-		port.CellsPush(counts, 0)
-		i += 1
-	}
-	i = 0
 	for i < port.CellsLen(cps) {
 		var key int32 = TcxKey(boxes, owner, i)
 		var keep int32 = 1
 		if (key >= 0) && (key < int32(len(consumedV))) {
-			port.CellsSet(counts, key, port.CellsAt(counts, key)+1)
-			if consumedV[key] > (port.CellsAt(counts, key) - 1) {
+			countsV[key] = (countsV[key] + 1)
+			if consumedV[key] > (countsV[key] - 1) {
 				keep = 0
 			}
 		}
@@ -62,22 +57,29 @@ func TcxFilter(boxes *port.Cells, consumed *port.Cells, cps *port.Cells, owner *
 		}
 		i += 1
 	}
+	i = 0
+	for i < port.CellsLen(owner) {
+		var key int32 = TcxKey(boxes, owner, i)
+		if (key >= 0) && (key < int32(len(consumedV))) {
+			countsV[key] = 0
+		}
+		i += 1
+	}
 	tcxCopy(cp, cps)
 	tcxCopy(ow, owner)
 	tcxCopy(lv, levels)
 	return 1
 }
 
-func TcxTrace(boxes *port.Cells, consumed *port.Cells, owner *port.Cells, out *port.Cells, para int32, trace *port.Cells) int32 {
+func TcxTrace(boxes *port.Cells, consumed *port.Cells, owner *port.Cells, out *port.Cells, para int32, trace *port.Cells, counts *port.Cells) int32 {
 	consumedV := consumed.V
 	ownerV := owner.V
+	countsV := counts.V
 	if int32(len(consumedV)) == 0 {
 		return 0
 	}
-	var counts *port.Cells = port.NewCells()
 	var line int32 = 0
 	var at int32 = 0
-	tcxCopy(consumed, counts)
 	for line < lines.LnLineCount(out) {
 		var end int32 = int32(len(ownerV))
 		if (line + 1) < lines.LnLineCount(out) {
@@ -85,16 +87,24 @@ func TcxTrace(boxes *port.Cells, consumed *port.Cells, owner *port.Cells, out *p
 		}
 		for at < end {
 			var key int32 = TcxKey(boxes, owner, at)
-			if (key >= 0) && (key < port.CellsLen(counts)) {
-				port.CellsSet(counts, key, port.CellsAt(counts, key)+1)
+			if (key >= 0) && (key < int32(len(consumedV))) {
+				countsV[key] = (countsV[key] + 1)
 				port.CellsPush(trace, para)
 				port.CellsPush(trace, line)
 				port.CellsPush(trace, key)
-				port.CellsPush(trace, port.CellsAt(counts, key))
+				port.CellsPush(trace, consumedV[key]+countsV[key])
 			}
 			at += 1
 		}
 		line += 1
+	}
+	at = 0
+	for at < int32(len(ownerV)) {
+		var key int32 = TcxKey(boxes, owner, at)
+		if (key >= 0) && (key < int32(len(consumedV))) {
+			countsV[key] = 0
+		}
+		at += 1
 	}
 	return line
 }
@@ -116,84 +126,4 @@ func TcxAdvance(trace *port.Cells, para int32, to int32, consumed *port.Cells) i
 		at += 4
 	}
 	return changed
-}
-
-func tcxStateMarker() int32 {
-	return -1143
-}
-
-func TcxStateBegin(consumed *port.Cells, stats *port.Cells) int32 {
-	consumedV := consumed.V
-	for port.CellsLen(stats) < 4 {
-		port.CellsPush(stats, 0)
-	}
-	port.CellsDrop(stats, 4)
-	port.CellsPush(stats, tcxStateMarker())
-	port.CellsPush(stats, int32(len(consumedV)))
-	var i int32 = 0
-	for i < int32(len(consumedV)) {
-		port.CellsPush(stats, consumedV[i])
-		i += 1
-	}
-	return 0
-}
-
-func TcxStateLoad(stats *port.Cells, consumed *port.Cells) int32 {
-	statsV := stats.V
-	port.CellsDrop(consumed, 0)
-	if int32(len(statsV)) < 6 {
-		return 0
-	}
-	if statsV[4] != tcxStateMarker() {
-		return 0
-	}
-	var end int32 = 6 + statsV[5]
-	var i int32 = 6
-	for i < end {
-		port.CellsPush(consumed, statsV[i])
-		i += 1
-	}
-	return 1
-}
-
-func TcxStateFinish(stats *port.Cells, trace *port.Cells, rects *port.Cells) int32 {
-	traceV := trace.V
-	rectsV := rects.V
-	var end int32 = 6 + port.CellsAt(stats, 5)
-	var i int32 = 0
-	port.CellsDrop(stats, end)
-	port.CellsPush(stats, int32(len(traceV)))
-	for i < int32(len(traceV)) {
-		port.CellsPush(stats, traceV[i])
-		i += 1
-	}
-	port.CellsPush(stats, int32(len(rectsV)))
-	i = 0
-	for i < int32(len(rectsV)) {
-		port.CellsPush(stats, rectsV[i])
-		i += 1
-	}
-	return 0
-}
-
-func TcxStateRead(stats *port.Cells, trace *port.Cells, rects *port.Cells) int32 {
-	statsV := stats.V
-	port.CellsDrop(trace, 0)
-	port.CellsDrop(rects, 0)
-	var head int32 = 6 + statsV[5]
-	var at int32 = 0
-	var end int32 = 0
-	at = head + 1
-	end = at + statsV[head]
-	for at < end {
-		port.CellsPush(trace, statsV[at])
-		at += 1
-	}
-	end = (at + 1) + statsV[at]
-	at += 1
-	for at < end {
-		port.CellsPush(rects, statsV[at])
-		at += 1
-	}
-	return 0
 }

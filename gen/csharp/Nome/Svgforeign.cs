@@ -146,51 +146,58 @@ internal static class Svgforeign {
         }
         return 1;
     }
+    public static int FoDisplayOne(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, Port.Cells disp, Port.Cells touched) {
+        if (FoIs(nodes, el) == 0) {
+            return 0;
+        }
+        int @base = el * Display.DpSize();
+        int host = FoHost(nodes, attrs, text, el);
+        int shown = 0;
+        if ((FoPositive(nodes, attrs, text, el, Svgdata.SnWidth()) == 0) || (FoPositive(nodes, attrs, text, el, Svgdata.SnHeight()) == 0)) {
+            shown = -1;
+        }
+        if (((host >= 0) && (shown == 0)) && ((@base + Display.DpSize()) < (Port.CellsLen(disp) + 1))) {
+            if (Port.CellsAt(disp, @base + Display.DpOuter()) != Display.OtNone()) {
+                int hbase = host * Display.DpSize();
+                int up = Dom.NodeAt(nodes, el, Dom.NfParent());
+                int ok = 1;
+                // SVG 2 15.2: `display: none` on an ancestor hides it.
+                while ((up >= 0) && (up != host)) {
+                    if (Port.CellsAt(disp, (up * Display.DpSize()) + Display.DpOuter()) == Display.OtNone()) {
+                        ok = 0;
+                    }
+                    up = Dom.NodeAt(nodes, up, Dom.NfParent());
+                }
+                if (Port.CellsAt(disp, hbase + Display.DpOuter()) == Display.OtNone()) {
+                    ok = 0;
+                }
+                if (ok == 1) {
+                    Port.CellsSet(disp, @base + Display.DpOuter(), Display.OtBlock());
+                    Port.CellsSet(disp, @base + Display.DpInner(), Display.ItFlowRoot());
+                    Port.CellsSet(disp, @base + Display.DpReplaced(), Tags.UnNone());
+                    Port.CellsSet(disp, hbase + Display.DpReplaced(), Boxtree.UnForeignHost());
+                    shown = 1;
+                }
+            }
+        }
+        if ((shown < 1) && ((@base + Display.DpSize()) < (Port.CellsLen(disp) + 1))) {
+            Port.CellsSet(disp, @base + Display.DpOuter(), Display.OtNone());
+        }
+        if (shown == 1) {
+            Port.CellsPush(touched, host);
+            return 1;
+        }
+        return 0;
+    }
     public static int FoDisplay(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells disp) {
-        // After `lo-display`'s walk: each rendered foreignObject is a
-        // block-level flow root and not replaced, and its root becomes
-        // `un-foreign-host`; every other foreignObject is `display: none`.
-        // Answers how many render.
+        // After the display walk, resolve every foreignObject's visibility.
         int el = 0;
         int count = 0;
         int n = Dom.NodeCount(nodes);
+        Port.Cells touched = Port.NewCells();
         while (el < n) {
-            if (FoIs(nodes, el) == 1) {
-                int @base = el * Display.DpSize();
-                int host = FoHost(nodes, attrs, text, el);
-                int shown = 0;
-                if ((FoPositive(nodes, attrs, text, el, Svgdata.SnWidth()) == 0) || (FoPositive(nodes, attrs, text, el, Svgdata.SnHeight()) == 0)) {
-                    shown = -1;
-                }
-                if (((host >= 0) && (shown == 0)) && ((@base + Display.DpSize()) < (Port.CellsLen(disp) + 1))) {
-                    if (Port.CellsAt(disp, @base + Display.DpOuter()) != Display.OtNone()) {
-                        int hbase = host * Display.DpSize();
-                        int up = Dom.NodeAt(nodes, el, Dom.NfParent());
-                        int ok = 1;
-                        // SVG 2 15.2: `display: none` on an ancestor hides it.
-                        while ((up >= 0) && (up != host)) {
-                            if (Port.CellsAt(disp, (up * Display.DpSize()) + Display.DpOuter()) == Display.OtNone()) {
-                                ok = 0;
-                            }
-                            up = Dom.NodeAt(nodes, up, Dom.NfParent());
-                        }
-                        if (Port.CellsAt(disp, hbase + Display.DpOuter()) == Display.OtNone()) {
-                            ok = 0;
-                        }
-                        if (ok == 1) {
-                            Port.CellsSet(disp, @base + Display.DpOuter(), Display.OtBlock());
-                            Port.CellsSet(disp, @base + Display.DpInner(), Display.ItFlowRoot());
-                            Port.CellsSet(disp, @base + Display.DpReplaced(), Tags.UnNone());
-                            Port.CellsSet(disp, hbase + Display.DpReplaced(), Boxtree.UnForeignHost());
-                            shown = 1;
-                            count += 1;
-                        }
-                    }
-                }
-                if ((shown < 1) && ((@base + Display.DpSize()) < (Port.CellsLen(disp) + 1))) {
-                    Port.CellsSet(disp, @base + Display.DpOuter(), Display.OtNone());
-                }
-            }
+            count += FoDisplayOne(nodes, attrs, text, el, disp, touched);
+            Port.CellsDrop(touched, 0);
             el += 1;
         }
         return count;

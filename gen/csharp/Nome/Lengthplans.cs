@@ -8,14 +8,7 @@ internal static class Lengthplans {
     internal static int LpMagic() {
         return -1179001;
     }
-    public static int LpFooter(Port.Cells data) {
-        int n = Port.CellsLen(data);
-        if (n < 4) {
-            return -1;
-        }
-        if (Port.CellsAt(data, n - 1) != LpMagic()) {
-            return -1;
-        }
+    internal static int LpCheckedFooter(Port.Cells data, int n) {
         int f = n - 4;
         int dense = Port.CellsAt(data, n - 4);
         int pool = Port.CellsAt(data, n - 3);
@@ -28,12 +21,41 @@ internal static class Lengthplans {
         }
         return f;
     }
-    public static int LpDenseSize(Port.Cells data) {
-        int f = LpFooter(data);
-        if (f < 0) {
-            return Port.CellsLen(data);
+    public static int LpFooter(Port.Cells data) {
+        int n = Port.CellsLen(data);
+        if (n < 4) {
+            return -1;
         }
-        return Port.CellsAt(data, f);
+        if (Port.CellsAt(data, n - 1) != LpMagic()) {
+            return -1;
+        }
+        return LpCheckedFooter(data, n);
+    }
+    internal static int LpAreaFooter(Port.Cells data) {
+        int n = Port.CellsLen(data);
+        if (n >= 4) {
+            if (Port.CellsAt(data, n - 1) == -1179002) {
+                return n - 4;
+            }
+        }
+        return -1;
+    }
+    public static int LpDenseSize(Port.Cells data) {
+        int n = Port.CellsLen(data);
+        if (n < 4) {
+            return n;
+        }
+        int marker = Port.CellsAt(data, n - 1);
+        if (marker == -1179002) {
+            return Port.CellsAt(data, n - 4);
+        }
+        if (marker == LpMagic()) {
+            int f = LpCheckedFooter(data, n);
+            if (f >= 0) {
+                return Port.CellsAt(data, f);
+            }
+        }
+        return Port.CellsLen(data);
     }
     public static int LpCount(Port.Cells data) {
         int f = LpFooter(data);
@@ -67,8 +89,7 @@ internal static class Lengthplans {
         }
         return header + count;
     }
-    public static int LpFind(Port.Cells data, int key) {
-        int f = LpFooter(data);
+    internal static int LpFindIn(Port.Cells data, int key, int f) {
         if (f < 0) {
             return -1;
         }
@@ -92,8 +113,19 @@ internal static class Lengthplans {
         }
         return payload;
     }
-    public static int LpHasNode(Port.Cells data, int node, int slots) {
-        int f = LpFooter(data);
+    public static int LpFind(Port.Cells data, int key) {
+        int area = LpAreaFooter(data);
+        if (area >= 0) {
+            int local = LpFindIn(data, key, Port.CellsAt(data, area + 2));
+            if (local >= 0) {
+                return local;
+            }
+            return LpFindIn(data, key, Port.CellsAt(data, area + 1));
+        }
+        int footer = LpFooter(data);
+        return LpFindIn(data, key, footer);
+    }
+    internal static int LpHasNodeIn(Port.Cells data, int node, int slots, int f) {
         if (f < 0) {
             return 0;
         }
@@ -108,6 +140,17 @@ internal static class Lengthplans {
             return 1;
         }
         return 0;
+    }
+    public static int LpHasNode(Port.Cells data, int node, int slots) {
+        int area = LpAreaFooter(data);
+        if (area >= 0) {
+            if (LpHasNodeIn(data, node, slots, Port.CellsAt(data, area + 2)) == 1) {
+                return 1;
+            }
+            return LpHasNodeIn(data, node, slots, Port.CellsAt(data, area + 1));
+        }
+        int footer = LpFooter(data);
+        return LpHasNodeIn(data, node, slots, footer);
     }
     public static int LpBranch(Port.Cells prog) {
         int p = 0;
@@ -225,6 +268,21 @@ internal static class Lengthplans {
         Port.CellsPush(data, np);
         Port.CellsPush(data, nk / 2);
         Port.CellsPush(data, LpMagic());
+        return 0;
+    }
+    public static int LpAttachArea(Port.Cells data, Port.Cells pool, Port.Cells keys, int @base) {
+        // An area's plans follow its own length rows. Keep the document's
+        // pool and keys in place, with a footer linking both segments.
+        int dense = Port.CellsLen(data);
+        int local = -1;
+        LpAttach(data, pool, keys);
+        if (@base >= 0) {
+            local = LpFooter(data);
+            Port.CellsPush(data, dense);
+            Port.CellsPush(data, @base);
+            Port.CellsPush(data, local);
+            Port.CellsPush(data, -1179002);
+        }
         return 0;
     }
     public static int LpCopy(Port.Cells source, int payload, Port.Cells dest) {

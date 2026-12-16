@@ -1502,3 +1502,112 @@ linearly a mask push (states x states, about 640,000 comparisons at 800
 states -- small, not measured above noise); a CSS filter's `url(#f)`
 (`fv-target`, kin/filtervalue.kin) and an SVG asset's own paint-server lookups
 still walk (`gr-find`).
+
+## 19. ST40 (d) — Shared footnote areas read their own content (D1779, D1780)
+
+The D1748–D1749 inline-note fixture still had a document-wide term after
+used lengths moved out of the ordinary candidate path. A Go profile at
+400 pages attributed 79% of sampled CPU to `fp-layout`. The face and line
+metrics, display and layout-facts initialization, style and generated-content
+copies, cursor filtering and tracing, and owner translation each read or
+wrote document-sized arenas inside the call. The projected document and each
+footnote candidate use the same source node IDs.
+
+| Previous work inside a candidate | Work after D1779 |
+| --- | --- |
+| Computed text index, blocks, sparse rows and bytes copied | The run owns the index and bytes. A candidate appends its own blocks and CSS, restores the altered index entries and drops its suffix. The original sparse rows and presence table keep their offsets. Document-wide sparse paint predicates are evaluated during preparation. |
+| Generated content copied and every footnote call removed | The run prepares one generated-content arena with its footnote calls removed. Generated markers and images retain their source IDs. |
+| Display and box-presence rows initialized for all nodes | Display visits the selected notes and their content, including shadow content and SVG foreign objects, then restores the rows it wrote. Layout facts mark and clear the current tree's source nodes. |
+| Text faces, font sizes and line metrics initialized over the document | The run retains those arenas with the used-length fill. A candidate invalidates the area's own row and memo entries for its reused style offsets and source ID. |
+| Source cursor copied into text statistics and back, paragraph counts filled over the document, and all candidate cursors, states and anchors copied or cleared | The text pass reads the accepted cursor directly. Counts and marks are cleared on the source nodes used by the paragraph or candidate. An accepted layout copies back its touched entries. A rejected trial restores those entries from the accepted cursor and state. |
+| Every tape owner searched the document's boxes in rank order | Preparation records the first box of each node in rank order. Rewriting a tape owner reads the recorded box. |
+| A candidate detached and reattached the document's deferred length plans | The candidate's plans follow the base arena. A footer gives readers both segments, and truncation restores the document's plans. |
+
+Java and C# expose the backing byte array to this internal path so reading
+the candidate CSS does not copy the document on those hosts. The spelling
+scan takes the exact written range. A terminating byte prevents the
+mixed-writer delimiter check from reading stale suffix bytes.
+
+D1749's used-length key still accounts for the area's reach into document
+font metrics. A changed key can refill the unshared document used lengths.
+The steady-state fixture uses one key. The unshared base also determines
+the arena ceiling on the large single-note fixture.
+
+### CPU, allocation and node ceiling
+
+Five interleaved Go runs alternated the baseline and change. CPU is user plus
+system time. The inline-note HTML is the D1748 fixture. The other workloads
+use the 24-chapter book generator and the first 40 invoices and letters from
+`bench/path10x/smalldoc.py`, rendered with the benchmark page box and the
+test font resolver. The minima are below. [Raw runs](data/d1779/perf.txt)
+
+| Workload | Project CPU (s) | Project allocation | Whole-render CPU (s) | Allocation across stages |
+| --- | ---: | ---: | ---: | ---: |
+| 200 inline-note pages | 0.846 → 0.347 | 1.709 GB → 325 MB | 0.903 → 0.416 | 1.748 GB → 364 MB |
+| 800 inline-note pages | 7.294 → 1.404 | 23.524 GB → 1.329 GB | 7.459 → 1.571 | 23.642 GB → 1.447 GB |
+| Footnote report | 0.082 → 0.068 | 96.4 MB → 50.1 MB | 0.109 → 0.094 | 111.1 MB → 64.8 MB |
+| Book, 24 chapters | 0.811 → 0.811 | 414.8 MB → 414.8 MB | 1.274 → 1.246 | 736.9 MB → 736.9 MB |
+| 40 small documents | 0.185 → 0.191 | 101.5 MB → 101.5 MB | 1.138 → 1.153 | 641.0 MB → 641.0 MB |
+
+The whole-render CPU medians for the book were 1.280 and 1.309 seconds, and
+for the 40 small documents 1.191 and 1.194 seconds. Allocation for both
+workloads stayed within 0.2% in the raw runs.
+
+For 50 → 100 → 200 → 400 → 800 inline-note pages, the measured projection CPU
+ratios per doubling were **2.47, 2.81, 2.90, 2.98 → 2.01, 1.99, 1.99, 2.03**.
+The corresponding base-2 exponents were **1.30, 1.49, 1.53, 1.57 → 1.01, 1.00,
+0.99, 1.02**. Allocation ratios fell from 2.96, 3.24, 3.63, 3.79 to 2.03, 2.02,
+2.01, 2.03.
+
+The D1739 instrumented single-note render still reaches 9,841,007 and
+39,302,431 cells at 50,000 and 200,000 empty elements. Its widest arena is
+the unshared used-length fill at about 193 cells per node, giving a projected
+ceiling of **about 11.1 million nodes** at the arena limit.
+[Arena measurements](data/d1779/arenas.txt)
+
+### End-to-end work guard
+
+The engine gate expands, resolves, projects and emits the four-page and
+16-page inline-note documents. The latter has 460,000 unrelated hidden
+elements and the former has 100. They also declare a sparse `transform: none`
+on those elements. The test-only Go instrumentation counts arena reads and
+writes, bulk spans, and loop iterations inside `fp-layout`. The first call
+includes the run's length preparation and is excluded. The row measured
+1,701,170 and 7,631,071 operations, **4.49×** against a **9×** bound. The two
+projections made eight and 32 calls. [Counted run](data/d1779/guard-fixed.txt)
+
+Loop counting matters because Kin emits direct Go slice views. The original
+port-call counter missed `ut-sparse-any` scanning every sparse row for
+later slots such as `order` and `text-emphasis-style`. The run now builds
+presence counts for all supported sparse slots in one pass. The candidate
+footer refers to those counts and the original sorted rows. This lets
+the area read its own sparse properties without walking unrelated rows.
+
+The restored `uf-used-fill` exceeded 18× and stopped at 149,274,882 counted
+operations. A single scan of all cursor states reached 12.87×. Restoring the
+fallback scan for the later sparse properties exceeded 18× and stopped at
+30,824,802 operations. Each mutant emitted and compiled before the work row
+failed. [Mutation output](data/d1779/guard-mutations.txt)
+
+### Byte identity
+
+The final-tree inventory rendered all 1,834 inputs locally on Go, Rust,
+Java and C#. The hosts agreed on every PDF and every PDF matched the
+baseline at `345ec3e7f`. The run rendered 141 baseline inputs locally on
+all four hosts and verified their hashes against the archived results. It
+reused the remaining baseline hashes from the after arm of D1764 run
+`49873363304`. The archived implementation digest, fixture hashes and
+resolver root matched the baseline. The local run rendered 7,900 PDFs and
+reported zero changed inputs. [Local verdict](data/d1779/inventory-summary.json)
+[Baseline run](https://github.com/3sln/nome/actions/runs/49873363304)
+
+### Gate verification
+
+All 57 gates passed locally on the implementation rebased onto D1770
+(`259801891`). D1770 changed one fuzz-replay oracle and documentation.
+The engine sources and inventory inputs match the measured tree. The
+original `bb ci reach --base main` report and the report against the pinned
+rebase parent were byte-identical. `bb fuzz-replay` passed all 94 fixtures
+and 376 host runs, including `crashers/Render-row-finished-item.bin`.
+The gate ledger records the larger-cap retries and binding receipts.
+[Gate results](data/d1779/gates.txt)

@@ -992,6 +992,22 @@ final class Footflow {
         Port.Cells nc = Port.newCells();
         Port.Cells ns = Port.newCells();
         Port.Cells fstatus = Port.newCells();
+        Port.Cells arows = Port.newCells();
+        Port.Bytes abytes = Port.newBytes();
+        Port.Cells apg = Port.newCells();
+        Port.Cells adisp = Port.newCells();
+        Port.Cells aimages = Port.newCells();
+        Port.Cells aowners = Port.newCells();
+        Port.Cells apresent = Port.newCells();
+        Port.Cells awork = Port.newCells();
+        Port.Cells achanged = Port.newCells();
+        Port.Cells atff = Port.newCells();
+        Port.Cells atfnm = Port.newCells();
+        Port.Cells atftx = Port.newCells();
+        Port.Cells atcover = Port.newCells();
+        Port.Cells atranges = Port.newCells();
+        Port.Cells atface = Port.newCells();
+        Port.Cells atlmetrics = Port.newCells();
         Port.Cells finfo = Port.newCells();
         Port.Cells ft = Port.newCells();
         Port.Cells fl = Port.newCells();
@@ -1115,6 +1131,9 @@ final class Footflow {
             Port.cellsPush(cursor, 0);
             Port.cellsPush(fstate, 0);
             i += 1;
+        }
+        if ((shared == 1) && (n > 0)) {
+            Footpara.fpPrepare(boxes, nodes, t, rows, pgen, pimg, records, anodes, arows, abytes, apg, adisp, aimages, aowners, apresent, nc, ns, awork);
         }
         if (tracks > 0) {
             Textfaces.tfBoxParents(boxes, kids, parents);
@@ -1283,7 +1302,7 @@ final class Footflow {
             if (want > 0) {
                 int noteRoom = Lu.luMax(1, limit - overhead);
                 if (shared == 1) {
-                    Footpara.fpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, noteRoom, Port.cellsAt(ainfo, 1), ph - Port.cellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs);
+                    Footpara.fpCosts(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, noteRoom, Port.cellsAt(ainfo, 1), ph - Port.cellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs, arows, abytes, apg, adisp, aimages, aowners, apresent, awork, achanged, nc, ns, atff, atfnm, atftx, atcover, atranges, atface, atlmetrics);
                 } else {
                     flCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, want, aw, noteRoom, mode, dir, costs, complete, cache, bodies, children);
                 }
@@ -1392,7 +1411,7 @@ final class Footflow {
                 limit = ph;
                 if (prefix > 0) {
                     if (shared == 1) {
-                        Footpara.fpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, fullRoom, Port.cellsAt(ainfo, 1), ph - Port.cellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs);
+                        Footpara.fpCosts(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, fullRoom, Port.cellsAt(ainfo, 1), ph - Port.cellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs, arows, abytes, apg, adisp, aimages, aowners, apresent, awork, achanged, nc, ns, atff, atfnm, atftx, atcover, atranges, atface, atlmetrics);
                     } else {
                         flCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, prefix, aw, fullRoom, mode, dir, costs, complete, cache, bodies, children);
                     }
@@ -1414,7 +1433,7 @@ final class Footflow {
             }
             if (shared == 1) {
                 if (count > 0) {
-                    Footpara.fpLayout(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, Lu.luMax(1, limit - overhead), Port.cellsAt(ainfo, 1), ph - Port.cellsAt(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs);
+                    Footpara.fpLayout(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, Lu.luMax(1, limit - overhead), Port.cellsAt(ainfo, 1), ph - Port.cellsAt(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs, arows, abytes, apg, adisp, aimages, aowners, apresent, awork, achanged, atff, atfnm, atftx, atcover, atranges, atface, atlmetrics);
                     Port.cellsPush(footer, page);
                     Port.cellsPush(footer, Port.cellsLen(ft));
                     i = 0;
@@ -1437,8 +1456,7 @@ final class Footflow {
                         Port.cellsPush(funi, Port.cellsAt(fu, i));
                         i += 1;
                     }
-                    flCopy(nc, cursor);
-                    flCopy(ns, fstate);
+                    Footpara.fpUpdate(achanged, nc, ns, cursor, fstate);
                     from += Port.cellsAt(finfo, 1);
                 }
             } else {

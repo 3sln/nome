@@ -8,14 +8,7 @@ final class Lengthplans {
     public static int lpMagic() {
         return -1179001;
     }
-    public static int lpFooter(Port.Cells data) {
-        int n = Port.cellsLen(data);
-        if (n < 4) {
-            return -1;
-        }
-        if (Port.cellsAt(data, n - 1) != lpMagic()) {
-            return -1;
-        }
+    public static int lpCheckedFooter(Port.Cells data, int n) {
         int f = n - 4;
         int dense = Port.cellsAt(data, n - 4);
         int pool = Port.cellsAt(data, n - 3);
@@ -28,12 +21,41 @@ final class Lengthplans {
         }
         return f;
     }
-    public static int lpDenseSize(Port.Cells data) {
-        int f = lpFooter(data);
-        if (f < 0) {
-            return Port.cellsLen(data);
+    public static int lpFooter(Port.Cells data) {
+        int n = Port.cellsLen(data);
+        if (n < 4) {
+            return -1;
         }
-        return Port.cellsAt(data, f);
+        if (Port.cellsAt(data, n - 1) != lpMagic()) {
+            return -1;
+        }
+        return lpCheckedFooter(data, n);
+    }
+    public static int lpAreaFooter(Port.Cells data) {
+        int n = Port.cellsLen(data);
+        if (n >= 4) {
+            if (Port.cellsAt(data, n - 1) == -1179002) {
+                return n - 4;
+            }
+        }
+        return -1;
+    }
+    public static int lpDenseSize(Port.Cells data) {
+        int n = Port.cellsLen(data);
+        if (n < 4) {
+            return n;
+        }
+        int marker = Port.cellsAt(data, n - 1);
+        if (marker == -1179002) {
+            return Port.cellsAt(data, n - 4);
+        }
+        if (marker == lpMagic()) {
+            int f = lpCheckedFooter(data, n);
+            if (f >= 0) {
+                return Port.cellsAt(data, f);
+            }
+        }
+        return Port.cellsLen(data);
     }
     public static int lpCount(Port.Cells data) {
         int f = lpFooter(data);
@@ -67,8 +89,7 @@ final class Lengthplans {
         }
         return header + count;
     }
-    public static int lpFind(Port.Cells data, int key) {
-        int f = lpFooter(data);
+    public static int lpFindIn(Port.Cells data, int key, int f) {
         if (f < 0) {
             return -1;
         }
@@ -92,8 +113,19 @@ final class Lengthplans {
         }
         return payload;
     }
-    public static int lpHasNode(Port.Cells data, int node, int slots) {
-        int f = lpFooter(data);
+    public static int lpFind(Port.Cells data, int key) {
+        int area = lpAreaFooter(data);
+        if (area >= 0) {
+            int local = lpFindIn(data, key, Port.cellsAt(data, area + 2));
+            if (local >= 0) {
+                return local;
+            }
+            return lpFindIn(data, key, Port.cellsAt(data, area + 1));
+        }
+        int footer = lpFooter(data);
+        return lpFindIn(data, key, footer);
+    }
+    public static int lpHasNodeIn(Port.Cells data, int node, int slots, int f) {
         if (f < 0) {
             return 0;
         }
@@ -108,6 +140,17 @@ final class Lengthplans {
             return 1;
         }
         return 0;
+    }
+    public static int lpHasNode(Port.Cells data, int node, int slots) {
+        int area = lpAreaFooter(data);
+        if (area >= 0) {
+            if (lpHasNodeIn(data, node, slots, Port.cellsAt(data, area + 2)) == 1) {
+                return 1;
+            }
+            return lpHasNodeIn(data, node, slots, Port.cellsAt(data, area + 1));
+        }
+        int footer = lpFooter(data);
+        return lpHasNodeIn(data, node, slots, footer);
     }
     public static int lpBranch(Port.Cells prog) {
         int p = 0;
@@ -225,6 +268,21 @@ final class Lengthplans {
         Port.cellsPush(data, np);
         Port.cellsPush(data, nk / 2);
         Port.cellsPush(data, lpMagic());
+        return 0;
+    }
+    public static int lpAttachArea(Port.Cells data, Port.Cells pool, Port.Cells keys, int base) {
+        // An area's plans follow its own length rows. Keep the document's
+        // pool and keys in place, with a footer linking both segments.
+        int dense = Port.cellsLen(data);
+        int local = -1;
+        lpAttach(data, pool, keys);
+        if (base >= 0) {
+            local = lpFooter(data);
+            Port.cellsPush(data, dense);
+            Port.cellsPush(data, base);
+            Port.cellsPush(data, local);
+            Port.cellsPush(data, -1179002);
+        }
         return 0;
     }
     public static int lpCopy(Port.Cells source, int payload, Port.Cells dest) {

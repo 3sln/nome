@@ -13,11 +13,11 @@ use crate::nome::dom::*;
 use crate::nome::emitloop::*;
 use crate::nome::footnote::*;
 use crate::nome::fragment::*;
+use crate::nome::htmltransform::*;
 use crate::nome::inlinerect::*;
 use crate::nome::intrinsic::*;
 use crate::nome::kwtable::*;
 use crate::nome::layoutfill::*;
-use crate::nome::lengthplans::*;
 use crate::nome::margin::*;
 use crate::nome::pagectx::*;
 use crate::nome::paint::*;
@@ -153,26 +153,16 @@ pub(crate) fn fp_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     }
     return 0;
 }
-pub fn fp_states(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, trace: &mut crate::port::Cells, cursor: &mut crate::port::Cells, oldstate: &mut crate::port::Cells, mut nextcursor: &mut crate::port::Cells, mut nextstate: &mut crate::port::Cells) -> i32 {
+pub fn fp_states_area(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, trace: &mut crate::port::Cells, nextcursor: &mut crate::port::Cells, mut nextstate: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
     let bs: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let ns: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let totals: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = crate::port::cells_len(nextcursor);
     let mut i: i32 = 0;
     let mut rk: i32 = 0;
-    fp_copy(oldstate, nextstate);
-    fp_copy(cursor, totals);
-    while i < crate::port::cells_len(cursor) {
-        crate::port::cells_push(seen, 0);
-        crate::port::cells_push(ns, 0);
-        i += 1;
-    }
-    i = 0;
     while i < crate::port::cells_len(trace) {
         let key: i32 = crate::port::cells_at(trace, i + 2);
-        let n: i32 = crate::port::cells_at(trace, i + 3);
-        if n > crate::port::cells_at(totals, key) {
-            crate::port::cells_set(totals, key, n);
+        let total: i32 = crate::port::cells_at(trace, i + 3);
+        if total > crate::port::cells_at(work, key) {
+            crate::port::cells_set(work, key, total);
         }
         i += 4;
     }
@@ -198,7 +188,7 @@ pub fn fp_states(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
         i = bx_ranked(boxes, rk);
         let el: i32 = bx_at(boxes, i, bf_el());
         if (el >= 0) && (node_at(nodes, el, nf_kind()) == nk_text()) {
-            if crate::port::cells_at(nextcursor, el) >= crate::port::cells_at(totals, el) {
+            if crate::port::cells_at(nextcursor, el) >= crate::port::cells_at(work, el) {
                 crate::port::cells_set(bs, i, 2);
             } else if crate::port::cells_at(nextcursor, el) > 0 {
                 crate::port::cells_set(bs, i, 1);
@@ -209,8 +199,8 @@ pub fn fp_states(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
                 let mut k: i32 = 0;
                 let mut all: i32 = 1;
                 let mut any: i32 = 0;
-                if (el >= 0) && (el < crate::port::cells_len(totals)) {
-                    if crate::port::cells_at(nextcursor, el) < crate::port::cells_at(totals, el) {
+                if (el >= 0) && (el < n) {
+                    if crate::port::cells_at(nextcursor, el) < crate::port::cells_at(work, el) {
                         all = 0;
                     }
                     if crate::port::cells_at(nextcursor, el) > 0 {
@@ -234,26 +224,54 @@ pub fn fp_states(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
                 }
             }
         }
-        if (el >= 0) && (el < crate::port::cells_len(seen)) {
+        if (el >= 0) && (el < n) {
             let state: i32 = crate::port::cells_at(bs, i);
-            if crate::port::cells_at(seen, el) == 0 {
-                crate::port::cells_set(seen, el, 1);
-                crate::port::cells_set(ns, el, state);
-            } else if (state != 2) || (crate::port::cells_at(ns, el) != 2) {
-                if (state > 0) || (crate::port::cells_at(ns, el) > 0) {
-                    crate::port::cells_set(ns, el, 1);
+            if crate::port::cells_at(work, n + el) == 0 {
+                crate::port::cells_set(work, n + el, 1);
+                crate::port::cells_set(work, (n * 2) + el, state);
+            } else if (state != 2) || (crate::port::cells_at(work, (n * 2) + el) != 2) {
+                if (state > 0) || (crate::port::cells_at(work, (n * 2) + el) > 0) {
+                    crate::port::cells_set(work, (n * 2) + el, 1);
                 } else {
-                    crate::port::cells_set(ns, el, 0);
+                    crate::port::cells_set(work, (n * 2) + el, 0);
                 }
             }
         }
         rk -= 1;
     }
     i = 0;
-    while i < crate::port::cells_len(ns) {
-        if crate::port::cells_at(ns, i) > crate::port::cells_at(nextstate, i) {
-            crate::port::cells_set(nextstate, i, crate::port::cells_at(ns, i));
+    while i < bx_count(boxes) {
+        let el: i32 = bx_at(boxes, i, bf_el());
+        if (el >= 0) && (el < n) {
+            let at: i32 = (n * 2) + el;
+            let value: i32 = crate::port::cells_at(work, (n * 2) + el);
+            if value > crate::port::cells_at(nextstate, el) {
+                crate::port::cells_set(nextstate, el, value);
+            }
+            crate::port::cells_set(work, at, 0);
+            crate::port::cells_set(work, n + el, 0);
         }
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(trace) {
+        crate::port::cells_set(work, crate::port::cells_at(trace, i + 2), 0);
+        i += 4;
+    }
+    return 0;
+}
+pub fn fp_states(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, trace: &mut crate::port::Cells, cursor: &mut crate::port::Cells, oldstate: &mut crate::port::Cells, mut nextcursor: &mut crate::port::Cells, mut nextstate: &mut crate::port::Cells) -> i32 {
+    let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fp_copy(oldstate, nextstate);
+    crate::port::cells_fill(work, crate::port::cells_len(cursor) * 3, 0);
+    return fp_states_area(boxes, kids, nodes, frags, placed, trace, nextcursor, nextstate, work);
+}
+pub fn fp_update(changed: &mut crate::port::Cells, src_cursor: &mut crate::port::Cells, src_state: &mut crate::port::Cells, mut dst_cursor: &mut crate::port::Cells, mut dst_state: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(changed) {
+        let el: i32 = crate::port::cells_at(changed, i);
+        crate::port::cells_set(dst_cursor, el, crate::port::cells_at(src_cursor, el));
+        crate::port::cells_set(dst_state, el, crate::port::cells_at(src_state, el));
         i += 1;
     }
     return 0;
@@ -278,15 +296,9 @@ pub(crate) fn fp_anchor_put(mut seen: &mut crate::port::Cells, mut out: &mut cra
     }
     return 0;
 }
-pub(crate) fn fp_anchors(records: &mut crate::port::Cells, from: i32, want: i32, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, texts: &mut crate::port::Cells, placed: &mut crate::port::Cells, cursor: &mut crate::port::Cells, nextcursor: &mut crate::port::Cells, page: i32, mut out: &mut crate::port::Cells) -> i32 {
-    let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+pub(crate) fn fp_anchors(records: &mut crate::port::Cells, from: i32, want: i32, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, texts: &mut crate::port::Cells, placed: &mut crate::port::Cells, cursor: &mut crate::port::Cells, nextcursor: &mut crate::port::Cells, page: i32, mut out: &mut crate::port::Cells, mut seen: &mut crate::port::Cells) -> i32 {
     let mut i: i32 = 0;
     let mut ri: i32 = 0;
-    while i < crate::port::cells_len(cursor) {
-        crate::port::cells_push(seen, 0);
-        i += 1;
-    }
-    i = 0;
     while i < rd_fp_count(placed) {
         let el: i32 = bx_at(boxes, rd_fp_at(placed, i, rd_fp_box()), bf_el());
         if (el >= 0) && (el < crate::port::cells_len(cursor)) {
@@ -327,6 +339,11 @@ pub(crate) fn fp_anchors(records: &mut crate::port::Cells, from: i32, want: i32,
             }
         }
         ri += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(out) {
+        crate::port::cells_set(seen, crate::port::cells_at(out, i), 0);
+        i += 4;
     }
     return 0;
 }
@@ -377,7 +394,7 @@ pub fn fp_finished(nodes: &mut crate::port::Cells, state: &mut crate::port::Cell
     }
     return crate::port::cells_len(out);
 }
-pub fn fp_area_lengths(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, lt: &[u8], localrows: &mut crate::port::Cells, ns: &mut crate::port::Cells, area: i32, root: i32, vw: i32, vh: i32, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut wplans: &mut crate::port::Cells, mut wkey: &mut crate::port::Cells, mut um: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut lhs: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fp_area_lengths_range(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, lt: &[u8], localrows: &mut crate::port::Cells, ns: &mut crate::port::Cells, area: i32, root: i32, vw: i32, vh: i32, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut wplans: &mut crate::port::Cells, mut wkey: &mut crate::port::Cells, mut um: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut lhs: &mut crate::port::Cells, end_text: i32) -> i32 {
     // Answers 1 when the document was filled again (a new key). `lhs` is
     // the fill's `lh` memo (`ul-fill-lhs`), kept with the base: a node a
     // cell, the area's emptied each call.
@@ -395,7 +412,7 @@ pub fn fp_area_lengths(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::C
     }
     spells = spelt;
     if spells == 0 {
-        spells = uf_spells_from(lt, crate::port::blob_len(t) - 1);
+        spells = uf_spells_range(lt, crate::port::blob_len(t) - 1, end_text);
     }
     uf_node_marks(lt, localrows, ns, area, marks);
     if spells == 1 {
@@ -434,8 +451,6 @@ pub fn fp_area_lengths(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::C
     crate::port::cells_set(key, 2, last);
     if fp_same(key, wkey) == 0 {
         let extra: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let mut f: i32 = -1;
-        let mut end: i32 = 0;
         refilled = 1;
         crate::port::cells_drop(wkey, 0);
         i = 0;
@@ -456,19 +471,9 @@ pub fn fp_area_lengths(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::C
         ul_lh_memo(lhs, nodes, um, root);
         crate::port::cells_push(lhs, -1);
         ul_fill_lhs(t, rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), um, &mut crate::port::Cells::new(), root, vw, vh, lhs, 0);
-        f = lp_footer(lens);
-        end = crate::port::cells_len(lens);
-        if f >= 0 {
-            end = crate::port::cells_at(lens, f);
-        }
         crate::port::cells_push(wplans, crate::port::cells_len(sizes));
-        crate::port::cells_push(wplans, end);
+        crate::port::cells_push(wplans, crate::port::cells_len(lens));
         crate::port::cells_push(wplans, ul_filled(lens));
-        i = end;
-        while i < crate::port::cells_len(lens) {
-            crate::port::cells_push(wplans, crate::port::cells_at(lens, i));
-            i += 1;
-        }
     }
     // The area's own metrics, then its lengths.
     if (last == 1) && (((faces).len() as i32) > 0) {
@@ -477,8 +482,11 @@ pub fn fp_area_lengths(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::C
     if (2 + area) < crate::port::cells_len(lhs) {
         crate::port::cells_set(lhs, 2 + area, -1);
     }
-    ul_fill_lhs(lt, localrows, ns, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), um, &mut crate::port::Cells::new(), root, vw, vh, lhs, 0);
+    ul_fill_area(lt, localrows, ns, sizes, lens, um, root, vw, vh, lhs);
     return refilled;
+}
+pub fn fp_area_lengths(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, lt: &[u8], localrows: &mut crate::port::Cells, ns: &mut crate::port::Cells, area: i32, root: i32, vw: i32, vh: i32, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut wplans: &mut crate::port::Cells, mut wkey: &mut crate::port::Cells, mut um: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut lhs: &mut crate::port::Cells) -> i32 {
+    return fp_area_lengths_range(faces, fdesc, fspan, t, rows, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, um, ff, fnm, ftx, cover, ranges, memo, lhs, crate::port::blob_len(lt));
 }
 pub fn fp_base_restore(mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, wplans: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_len(wplans) < 3 {
@@ -487,7 +495,6 @@ pub fn fp_base_restore(mut sizes: &mut crate::port::Cells, mut lens: &mut crate:
     let filled: i32 = crate::port::cells_at(wplans, 2);
     let now: i32 = ul_filled(lens);
     let mut e: i32 = filled;
-    let mut i: i32 = 3;
     crate::port::cells_drop(sizes, crate::port::cells_at(wplans, 0));
     crate::port::cells_drop(lens, crate::port::cells_at(wplans, 1));
     while e < now {
@@ -495,13 +502,55 @@ pub fn fp_base_restore(mut sizes: &mut crate::port::Cells, mut lens: &mut crate:
         e += 1;
     }
     crate::port::cells_set(lens, 2, filled);
-    while i < crate::port::cells_len(wplans) {
-        crate::port::cells_push(lens, crate::port::cells_at(wplans, i));
-        i += 1;
-    }
     return 1;
 }
-pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, records: &mut crate::port::Cells, from: i32, want: i32, cursor: &mut crate::port::Cells, state: &mut crate::port::Cells, rel: i32, page: i32, prog: i32, avail: i32, room: i32, x: i32, bottom: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, mut info: &mut crate::port::Cells, mut nextcursor: &mut crate::port::Cells, mut nextstate: &mut crate::port::Cells, mut status: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, mut plinks: &mut crate::port::Cells, mut anchors: &mut crate::port::Cells, mut unicode: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut wplans: &mut crate::port::Cells, mut wkey: &mut crate::port::Cells, mut wum: &mut crate::port::Cells, mut wff: &mut crate::port::Cells, mut wfnm: &mut crate::port::Cells, mut wftx: &mut crate::port::Cells, mut wcover: &mut crate::port::Cells, mut wranges: &mut crate::port::Cells, mut wmemo: &mut crate::port::Cells, mut ns: &mut crate::port::Cells, mut wlhs: &mut crate::port::Cells) -> i32 {
+pub fn fp_prepare(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, records: &mut crate::port::Cells, mut ns: &mut crate::port::Cells, mut localrows: &mut crate::port::Cells, mut mt: &mut Vec<u8>, mut pg: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut owners: &mut crate::port::Cells, mut present: &mut crate::port::Cells, mut nextcursor: &mut crate::port::Cells, mut nextstate: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
+    let n: i32 = node_count(nodes);
+    let mut i: i32 = 0;
+    fp_copy(nodes, ns);
+    new_element(ns, 0, 0, -1, 0);
+    ut_local(rows, n + 1, &mut crate::port::Cells::new(), localrows);
+    if ut_sparse_end(localrows) >= 0 {
+        let base: i32 = crate::port::cells_len(localrows);
+        ut_overlay_trailer(localrows, base, ut_any_mask(t, rows), ut_any_blend(t, rows), ht_any(t, rows), ut_any_clip(t, rows));
+    }
+    while i < crate::port::blob_len(t) {
+        crate::port::bytes_push(mt, crate::port::blob_u8(t, i));
+        i += 1;
+    }
+    fp_copy(pgen, pg);
+    i = 0;
+    while i < fn_record_count(records) {
+        pg_clear_slot(pg, fn_record_at(records, i, 1), pg_footnote_call());
+        i += 1;
+    }
+    lo_display_init(disp, n + 1);
+    crate::port::cells_fill(images, n + 1, 0);
+    i = 0;
+    while i < crate::port::cells_len(pimg) {
+        crate::port::cells_set(images, crate::port::cells_at(pimg, i), 1);
+        lo_display_picture(disp, crate::port::cells_at(pimg, i));
+        i += 1;
+    }
+    crate::port::cells_fill(owners, n, -1);
+    i = 0;
+    while i < bx_count(sourceboxes) {
+        let b: i32 = bx_ranked(sourceboxes, i);
+        let el: i32 = bx_at(sourceboxes, b, bf_el());
+        if el >= 0 {
+            if crate::port::cells_at(owners, el) < 0 {
+                crate::port::cells_set(owners, el, b);
+            }
+        }
+        i += 1;
+    }
+    crate::port::cells_fill(present, n + 1, 0);
+    crate::port::cells_fill(nextcursor, n, 0);
+    crate::port::cells_fill(nextstate, n, 0);
+    crate::port::cells_fill(work, n * 3, 0);
+    return 0;
+}
+pub fn fp_layout(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, records: &mut crate::port::Cells, from: i32, want: i32, cursor: &mut crate::port::Cells, state: &mut crate::port::Cells, rel: i32, page: i32, prog: i32, avail: i32, room: i32, x: i32, bottom: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, mut info: &mut crate::port::Cells, mut nextcursor: &mut crate::port::Cells, mut nextstate: &mut crate::port::Cells, mut status: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, mut plinks: &mut crate::port::Cells, mut anchors: &mut crate::port::Cells, mut unicode: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut wplans: &mut crate::port::Cells, mut wkey: &mut crate::port::Cells, mut wum: &mut crate::port::Cells, mut wff: &mut crate::port::Cells, mut wfnm: &mut crate::port::Cells, mut wftx: &mut crate::port::Cells, mut wcover: &mut crate::port::Cells, mut wranges: &mut crate::port::Cells, mut wmemo: &mut crate::port::Cells, mut ns: &mut crate::port::Cells, mut wlhs: &mut crate::port::Cells, mut localrows: &mut crate::port::Cells, mut mt: &mut Vec<u8>, pg: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, pimage_bits: &mut crate::port::Cells, owners: &mut crate::port::Cells, mut present: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut changed: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut lmemo: &mut crate::port::Cells) -> i32 {
     // D1749 (ST40 (d)): `sizes` ... `wmemo`, `wlhs` are the RUN'S: the document's
     // used lengths filled once a key (`fp-area-lengths`); and `ns`, its
     // node arena copied once a run: a call appends the area, links the
@@ -514,8 +563,7 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     crate::port::cells_drop(plinks, 0);
     crate::port::cells_drop(anchors, 0);
     crate::port::cells_drop(unicode, 0);
-    fp_copy(cursor, nextcursor);
-    fp_copy(state, nextstate);
+    crate::port::cells_drop(changed, 0);
     if want == 0 {
         crate::port::cells_push(info, 0);
         crate::port::cells_push(info, 0);
@@ -524,12 +572,8 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     }
     let undo: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let txt: &mut crate::port::Cells = text;
-    let localrows: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mt: &mut Vec<u8> = &mut Vec::<u8>::new();
-    let pg: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -550,18 +594,12 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     let mut previous: i32 = -1;
     let mut complete: i32 = 0;
     let mut started: i32 = 0;
-    // D1749: the text arena is read only here, so it is not copied.
-    if crate::port::cells_len(ns) == 0 {
-        fp_copy(nodes, ns);
-    }
-    fp_copy(pgen, pg);
-    while i < crate::port::blob_len(t) {
-        crate::port::bytes_push(mt, crate::port::blob_u8(t, i));
-        i += 1;
-    }
-    let area: i32 = new_element(ns, 0, 0, -1, 0);
+    let area: i32 = node_count(nodes);
     let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let row_undo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    node_put(ns, area, nf_first(), -1);
+    node_put(ns, area, nf_last(), -1);
     crate::port::cells_push(own, area);
     fp_finished(ns, state, records, from, want, fin);
     i = 0;
@@ -576,7 +614,7 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
         crate::port::cells_push(own, fn_record_at(records, i, 1));
         i += 1;
     }
-    ut_local(rows, area + 1, own, localrows);
+    let old_rows: i32 = ut_overlay(localrows, own, row_undo);
     fp_root_row(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows);
     i = 0;
     while i < crate::port::cells_len(fin) {
@@ -589,12 +627,6 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
         } else {
             fp_word(localrows, mt, el, us_display(), 0, 4);
         }
-        i += 1;
-    }
-    i = 0;
-    while i < fn_record_count(records) {
-        let el: i32 = fn_record_at(records, i, 1);
-        pg_clear_slot(pg, el, pg_footnote_call());
         i += 1;
     }
     i = from;
@@ -621,11 +653,21 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
         previous = el;
         i += 1;
     }
+    let end_text: i32 = crate::port::bytes_push(mt, 0);
     let lt: &[u8] = &(mt)[..];
     // D1749: the document's lengths are the run's; this fills the
     // area's, as the whole fill (`uf-used-fill`) did.
-    fp_area_lengths(faces, fdesc, fspan, t, rows, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wlhs);
-    lo_display(ns, attrs, txt, lt, localrows, imgs, 1, area, pimg, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), disp);
+    let refilled: i32 = fp_area_lengths_range(faces, fdesc, fspan, t, rows, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wlhs, end_text);
+    if (refilled == 1) || (crate::port::cells_len(memo) == 0) {
+        tf_face_set(faces, fdesc, fspan, area + 1, ff, fnm, ftx, cover, ranges, memo);
+        tf_face_sizes(memo, sizes, root);
+        crate::port::cells_drop(lmemo, 0);
+        crate::port::cells_fill(lmemo, (area + 1) * 9, 0);
+    }
+    tf_face_area(memo, sizes, root, area, crate::port::blob_len(t));
+    crate::port::cells_set(lmemo, area * 9, 0);
+    let visited: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    lo_display_area(ns, attrs, txt, lt, localrows, imgs, area, pimage_bits, disp, visited);
     i = from;
     while i < (from + want) {
         let el: i32 = fn_record_at(records, i, 1);
@@ -637,8 +679,9 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
         i += 1;
     }
     let broot: i32 = bt_build(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ns, &mut crate::port::Cells::new(), txt, disp, pg, area);
+    lo_display_reset(disp, visited, pimage_bits);
     lo_order_items(boxes, kids, lt, localrows);
-    lo_layout_facts(boxes, kids, ns, txt, lt, localrows, sizes, lens, imgs, wmd, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, root, facts, model);
+    lo_layout_facts_present(boxes, kids, ns, txt, lt, localrows, sizes, lens, imgs, wmd, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, root, facts, model, present);
     crate::port::cells_set(model, (broot * bm_stride()) + bm_inline_size(), avail);
     td_cold_put(model, broot * bm_stride(), bm_inline_pct(), sz_auto());
     crate::port::cells_set(model, (broot * bm_stride()) + bm_block_size(), sz_auto());
@@ -653,7 +696,7 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     af_set(facts, broot, af_height_auto(), 1);
     af_set(facts, broot, af_bfc(), 1);
     fp_breaks(boxes, kids, ns, lt, localrows, brk);
-    tp_text_pass_cursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), plinks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, avail, dir, root, -1, cursor, trace, rects);
+    tp_text_pass_cursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), plinks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ff, fnm, ftx, cover, ranges, memo, lmemo, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, avail, dir, root, -1, cursor, trace, rects, work);
     in_fill(boxes, kids, facts, model, intr, broot);
     let mut fmoved: i32 = rd_shrink_inline_blocks(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), broot, avail, dir);
     let mut fpass: i32 = 0;
@@ -666,7 +709,7 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
         crate::port::cells_drop(atomics, 0);
         crate::port::cells_drop(plinks, 0);
         crate::port::cells_drop(rects, 0);
-        tp_text_pass_cursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), plinks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, avail, dir, root, -1, cursor, trace, rects);
+        tp_text_pass_cursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), plinks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ff, fnm, ftx, cover, ranges, memo, lmemo, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, avail, dir, root, -1, cursor, trace, rects, work);
         in_fill(boxes, kids, facts, model, intr, broot);
         fmoved = rd_shrink_inline_blocks(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), broot, avail, dir);
         fpass += 1;
@@ -708,7 +751,20 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
         tcx_advance(trace, b, to, nextcursor);
         i += 1;
     }
-    fp_states(boxes, kids, ns, frags, placed, trace, cursor, state, nextcursor, nextstate);
+    fp_states_area(boxes, kids, ns, frags, placed, trace, nextcursor, nextstate, work);
+    i = 0;
+    while i < bx_count(boxes) {
+        let el: i32 = bx_at(boxes, i, bf_el());
+        if (el >= 0) && (el < crate::port::cells_len(cursor)) {
+            crate::port::cells_push(changed, el);
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(trace) {
+        crate::port::cells_push(changed, crate::port::cells_at(trace, i + 2));
+        i += 4;
+    }
     i = from;
     while i < (from + want) {
         let flag: i32 = crate::port::cells_at(nextstate, fn_record_at(records, i, 1));
@@ -729,7 +785,7 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     let inline_from: i32 = fr_count(frags);
     ir_place(rects, frags, placed, windows, mode);
     ir_style(boxes, lt, localrows, frags, inline_from);
-    fp_anchors(records, from, want, boxes, ns, texts, placed, cursor, nextcursor, page, anchors);
+    fp_anchors(records, from, want, boxes, ns, texts, placed, cursor, nextcursor, page, anchors, work);
     let steps: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -756,21 +812,16 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
             let mut owner: i32 = -1;
             if (b >= 0) && (b < bx_count(boxes)) {
                 let el: i32 = bx_at(boxes, b, bf_el());
-                let mut k: i32 = 0;
-                // D1667: the first such box in order (ranks).
-                while k < bx_count(sourceboxes) {
-                    let sk: i32 = bx_ranked(sourceboxes, k);
-                    if (el >= 0) && (bx_at(sourceboxes, sk, bf_el()) == el) {
-                        owner = sk;
-                        k = bx_count(sourceboxes);
-                    }
-                    k += 1;
+                if (el >= 0) && (el < crate::port::cells_len(owners)) {
+                    owner = crate::port::cells_at(owners, el);
                 }
             }
             crate::port::cells_set(tape, i + 2, owner);
         }
         i = dl_next(tape, i);
     }
+    ut_overlay_restore(localrows, old_rows, row_undo);
+    crate::port::bytes_drop(mt, crate::port::blob_len(t));
     fp_base_restore(sizes, lens, wplans);
     // D1749: the run's node arena as it was, last change first.
     let mut u: i32 = crate::port::cells_len(undo) - 3;
@@ -778,16 +829,13 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
         node_put(ns, crate::port::cells_at(undo, u), crate::port::cells_at(undo, u + 1), crate::port::cells_at(undo, u + 2));
         u -= 3;
     }
-    crate::port::cells_drop(ns, node_count(nodes) * node_stride());
     return started;
 }
-pub fn fp_costs(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, records: &mut crate::port::Cells, from: i32, count: i32, cursor: &mut crate::port::Cells, state: &mut crate::port::Cells, rel: i32, page: i32, prog: i32, avail: i32, room: i32, x: i32, bottom: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, mut costs: &mut crate::port::Cells, mut complete: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut wplans: &mut crate::port::Cells, mut wkey: &mut crate::port::Cells, mut wum: &mut crate::port::Cells, mut wff: &mut crate::port::Cells, mut wfnm: &mut crate::port::Cells, mut wftx: &mut crate::port::Cells, mut wcover: &mut crate::port::Cells, mut wranges: &mut crate::port::Cells, mut wmemo: &mut crate::port::Cells, mut wns: &mut crate::port::Cells, mut wlhs: &mut crate::port::Cells) -> i32 {
+pub fn fp_costs(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, records: &mut crate::port::Cells, from: i32, count: i32, cursor: &mut crate::port::Cells, state: &mut crate::port::Cells, rel: i32, page: i32, prog: i32, avail: i32, room: i32, x: i32, bottom: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, mut costs: &mut crate::port::Cells, mut complete: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut wplans: &mut crate::port::Cells, mut wkey: &mut crate::port::Cells, mut wum: &mut crate::port::Cells, mut wff: &mut crate::port::Cells, mut wfnm: &mut crate::port::Cells, mut wftx: &mut crate::port::Cells, mut wcover: &mut crate::port::Cells, mut wranges: &mut crate::port::Cells, mut wmemo: &mut crate::port::Cells, mut wns: &mut crate::port::Cells, mut wlhs: &mut crate::port::Cells, mut localrows: &mut crate::port::Cells, mut mt: &mut Vec<u8>, pg: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, images: &mut crate::port::Cells, owners: &mut crate::port::Cells, mut present: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut changed: &mut crate::port::Cells, mut nextcursor: &mut crate::port::Cells, mut nextstate: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut lmemo: &mut crate::port::Cells) -> i32 {
     let mut i: i32 = from;
     let mut want: i32 = 1;
     let mut previous: i32 = 0;
     let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let nc: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let nstate: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let status: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -799,7 +847,8 @@ pub fn fp_costs(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::C
         i += 1;
     }
     while want <= count {
-        fp_layout(sourceboxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nc, nstate, status, tape, links, anchors, unicode, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wns, wlhs);
+        fp_layout(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nextcursor, nextstate, status, tape, links, anchors, unicode, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wns, wlhs, localrows, mt, pg, disp, images, owners, present, work, changed, ff, fnm, ftx, cover, ranges, memo, lmemo);
+        fp_update(changed, cursor, state, nextcursor, nextstate);
         if crate::port::cells_at(info, 2) < want {
             return 0;
         }

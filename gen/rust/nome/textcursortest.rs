@@ -25,8 +25,10 @@ fn test_source_node_cursors_retain_full_paragraph_bidi_levels() {
     let cp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let counts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     boxes(b);
     zeros(c, 8);
+    zeros(counts, 8);
     crate::port::cells_set(c, 4, 1);
     crate::port::cells_set(c, 7, 1);
     crate::port::cells_push(cp, 97);
@@ -41,7 +43,7 @@ fn test_source_node_cursors_retain_full_paragraph_bidi_levels() {
     crate::port::cells_push(lv, 1);
     crate::port::cells_push(lv, 2);
     crate::port::cells_push(lv, 3);
-    tcx_filter(b, c, cp, own, lv);
+    tcx_filter(b, c, cp, own, lv, counts);
     crate::port::assert_eq(crate::port::cells_len(cp), 2, "one accepted character per source node leaves two");
     crate::port::assert_eq(crate::port::cells_at(cp, 0), 99, "the first node retains its logical suffix");
     crate::port::assert_eq(crate::port::cells_at(cp, 1), 100, "the second node retains its logical suffix");
@@ -58,10 +60,12 @@ fn test_local_box_renumbering_cannot_change_a_source_continuation() {
     let cp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let counts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     boxes(b);
     crate::port::cells_set(b, bf_el(), 7);
     crate::port::cells_set(b, box_stride() + bf_el(), 4);
     zeros(c, 8);
+    zeros(counts, 8);
     crate::port::cells_set(c, 4, 2);
     crate::port::cells_push(cp, 65);
     crate::port::cells_push(cp, 66);
@@ -72,7 +76,7 @@ fn test_local_box_renumbering_cannot_change_a_source_continuation() {
     crate::port::cells_push(lv, 0);
     crate::port::cells_push(lv, 1);
     crate::port::cells_push(lv, 2);
-    tcx_filter(b, c, cp, own, lv);
+    tcx_filter(b, c, cp, own, lv, counts);
     crate::port::assert_eq(crate::port::cells_len(cp), 1, "renumbered local boxes still remove both accepted source characters");
     crate::port::assert_eq(crate::port::cells_at(cp, 0), 66, "the other source node survives local renumbering");
     crate::port::assert_eq(crate::port::cells_at(lv, 0), 1, "retained text keeps its original bidi level");
@@ -85,8 +89,10 @@ fn test_an_accepted_line_consumes_discarded_break_whitespace_once() {
     let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let trace: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let counts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     boxes(b);
     zeros(c, 8);
+    zeros(counts, 8);
     crate::port::cells_set(c, 4, 2);
     crate::port::cells_push(own, 0);
     crate::port::cells_push(own, 1);
@@ -99,7 +105,11 @@ fn test_an_accepted_line_consumes_discarded_break_whitespace_once() {
     crate::port::cells_push(lines, 3);
     crate::port::cells_push(lines, 5);
     crate::port::cells_push(lines, 100);
-    tcx_trace(b, c, own, lines, 9, trace);
+    tcx_trace(b, c, own, lines, 9, trace, counts);
+    let again: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tcx_trace(b, c, own, lines, 9, again, counts);
+    crate::port::assert_eq(crate::port::cells_at(again, 3), crate::port::cells_at(trace, 3), "a second trial starts at the same accepted cursor");
+    crate::port::assert_eq(crate::port::cells_at(again, 19), crate::port::cells_at(trace, 19), "a reused scratch arena holds no counts from the prior trial");
     crate::port::assert_eq(crate::port::cells_at(c, 4), 2, "measuring a candidate leaves accepted progress unchanged");
     crate::port::assert_eq(crate::port::cells_at(c, 7), 0, "measuring cannot begin another source");
     crate::port::assert_eq(tcx_advance(trace, 9, 1, c), 1, "accepting a new line advances progress");
@@ -119,15 +129,16 @@ fn test_an_empty_cursor_leaves_ordinary_text_and_levels_alone() {
     let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lv: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let counts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     boxes(b);
     crate::port::cells_push(cp, 10);
     crate::port::cells_push(own, 0);
     crate::port::cells_push(lv, 1);
-    crate::port::assert_eq(tcx_filter(b, c, cp, own, lv), 0, "an ordinary pass has no cursor filtering");
+    crate::port::assert_eq(tcx_filter(b, c, cp, own, lv, counts), 0, "an ordinary pass has no cursor filtering");
     crate::port::assert_eq(crate::port::cells_len(cp), 1, "ordinary text length is unchanged");
     crate::port::assert_eq(crate::port::cells_at(cp, 0), 10, "ordinary text content is unchanged");
     crate::port::assert_eq(crate::port::cells_at(lv, 0), 1, "ordinary bidi levels are unchanged");
-    crate::port::assert_eq(tcx_trace(b, c, own, &mut crate::port::Cells::new(), 0, tr), 0, "an ordinary pass creates no continuation trace");
+    crate::port::assert_eq(tcx_trace(b, c, own, &mut crate::port::Cells::new(), 0, tr, counts), 0, "an ordinary pass creates no continuation trace");
     crate::port::assert_eq(crate::port::cells_len(tr), 0, "an empty cursor retains an empty trace");
 }
 #[test]
@@ -137,68 +148,17 @@ fn test_a_left_to_right_cursor_preserves_the_empty_level_fast_path() {
     let cp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let counts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     boxes(b);
     zeros(c, 8);
+    zeros(counts, 8);
     crate::port::cells_set(c, 4, 1);
     crate::port::cells_push(cp, 97);
     crate::port::cells_push(cp, 98);
     crate::port::cells_push(own, 0);
     crate::port::cells_push(own, 0);
-    tcx_filter(b, c, cp, own, lv);
+    tcx_filter(b, c, cp, own, lv, counts);
     crate::port::assert_eq(crate::port::cells_len(cp), 1, "one already accepted character is removed");
     crate::port::assert_eq(crate::port::cells_at(cp, 0), 98, "the logical suffix survives");
     crate::port::assert_eq(crate::port::cells_len(lv), 0, "empty means every retained level is zero");
-}
-#[test]
-fn test_ordinary_cache_statistics_carry_no_cursor() {
-    let s: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    crate::port::cells_push(s, 7);
-    crate::port::cells_push(s, 8);
-    crate::port::cells_push(s, 9);
-    crate::port::cells_push(s, 10);
-    crate::port::cells_push(c, 99);
-    crate::port::assert_eq(tcx_state_load(s, c), 0, "ordinary statistics do not activate source tracing");
-    crate::port::assert_eq(crate::port::cells_len(c), 0, "no stale cursor survives an ordinary load");
-    crate::port::assert_eq(crate::port::cells_len(s), 4, "ordinary cache statistics keep their exact shape");
-    crate::port::assert_eq(crate::port::cells_at(s, 3), 10, "ordinary cache counters are untouched");
-    crate::port::cells_push(s, 33);
-    crate::port::cells_push(s, 44);
-    crate::port::assert_eq(tcx_state_load(s, c), 0, "a longer ordinary record cannot imitate the cursor marker");
-    crate::port::assert_eq(crate::port::cells_len(s), 6, "unknown ordinary statistic tails are untouched");
-}
-#[test]
-fn test_cursor_only_state_roundtrips_with_distinct_trace_and_rectangle_spans() {
-    let s: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let loaded: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let tr: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let r: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let ot: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let op: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    crate::port::cells_push(s, 7);
-    crate::port::cells_push(s, 8);
-    crate::port::cells_push(s, 9);
-    crate::port::cells_push(s, 10);
-    crate::port::cells_push(c, 2);
-    crate::port::cells_push(c, 5);
-    tcx_state_begin(c, s);
-    crate::port::assert_eq(tcx_state_load(s, loaded), 1, "only a cursor caller activates the private state");
-    crate::port::assert_eq(crate::port::cells_len(loaded), 2, "the source span has its own length");
-    crate::port::assert_eq(crate::port::cells_at(loaded, 1), 5, "accepted source counts survive the entry point");
-    crate::port::cells_push(tr, 21);
-    crate::port::cells_push(tr, 22);
-    crate::port::cells_push(r, 31);
-    tcx_state_finish(s, tr, r);
-    tcx_state_read(s, ot, op);
-    crate::port::assert_eq(crate::port::cells_len(ot), 2, "logical trace is independent of paint rectangles");
-    crate::port::assert_eq(crate::port::cells_at(ot, 1), 22, "the complete source trace returns");
-    crate::port::assert_eq(crate::port::cells_len(op), 1, "the rectangle span has its own length");
-    crate::port::assert_eq(crate::port::cells_at(op, 0), 31, "the complete visual geometry returns");
-    crate::port::assert_eq(crate::port::cells_at(s, 0), 7, "cache statistics keep their prefix");
-    tcx_state_begin(c, s);
-    tcx_state_finish(s, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
-    tcx_state_read(s, ot, op);
-    crate::port::assert_eq(crate::port::cells_len(ot), 0, "a later empty trace cannot replay old lines");
-    crate::port::assert_eq(crate::port::cells_len(op), 0, "a later empty geometry cannot replay old paint");
 }

@@ -112,7 +112,7 @@
                                   it-ruby-text-container it-ruby it-ruby-internal]]
             [nome.replacedsize :refer [nr-put]]
             [nome.svginline :refer [sl-root]]
-            [nome.svgforeign :refer [fo-display]]
+            [nome.svgforeign :refer [fo-display fo-display-one]]
             [nome.mathdata :refer [md-math]]
             [nome.background :refer [bg-fit]]
             [nome.sizing :refer [sz-is-auto sz-auto sz-replaced sz-replaced-height sz-no-max]]
@@ -1798,12 +1798,12 @@
     (lo-facts-cold model stash)
     (return 1)))
 
-(defn ^:pub ^I32 lo-layout-facts [^Cells boxes ^Cells kids ^Cells nodes ^Cells source ^Blob t
+(defn ^:pub ^I32 lo-layout-facts-present [^Cells boxes ^Cells kids ^Cells nodes ^Cells source ^Blob t
                                   ^Cells rows ^Cells sizes ^Cells lens
                                   ^Cells imgs ^Cells wmd ^:mut ^Cells names
                                   ^:mut ^Cells text ^:mut ^Cells toks
                                   ^I32 root-box ^I32 root
-                                  ^:mut ^Cells facts ^:mut ^Cells model]
+                                  ^:mut ^Cells facts ^:mut ^Cells model ^:mut ^Cells present]
   (comment "`nome.adjoin`'s facts and `nome.blocklayout`'s box model, one")
   (comment "row each a box -- every host's `LayoutFacts`. An anonymous box is")
   (comment "an in-flow block with no edges and auto sizes. Otherwise, in the")
@@ -1821,10 +1821,10 @@
   (comment "its direction for `rd-statics`. `names`/`text` are the")
   (comment "document's interned grid line names. Answers how many boxes.")
   (let [^I32 n (bx-count boxes) ^I32 nn (node-count nodes)
-        ^Cells present (new-cells) ^Cells parents (new-cells)
+        ^I32 retained (cells-len present) ^Cells parents (new-cells)
         ^:mut ^I32 d 0 ^:mut ^I32 b 0]
     (cells-reserve model (+ (cells-len model) (* n (td-model-stride))))
-    (while (< d nn) (do (cells-push present 0) (set d (+ d 1))))
+    (while (< (cells-len present) nn) (cells-push present 0))
     (comment "EACH BOX'S PARENT BOX, for an anonymous item's container.")
     (set d 0)
     (while (< d n) (do (cells-push parents -1) (set d (+ d 1))))
@@ -1934,6 +1934,12 @@
       (if (> attached 0)
         (if (< (mm-head-at model (td-slot)) 0)
           (mm-create-at model (td-slot) n 0 (new-cells) (new-cells)))))
+    (if (> retained 0)
+      (do (set b 0)
+          (while (< b n)
+            (do (let [^I32 el (bx-at boxes b (bf-el))]
+                  (if (and (>= el 0) (< el nn)) (cells-set present el 0)))
+                (set b (+ b 1))))))
     (return n)))
 
 ;; ---------------------------------------------------------- the display
@@ -1944,6 +1950,15 @@
 ;; yet, 1 its resource arrived, 2 settled as nothing -- with `resolved` 1 once
 ;; the phase has run. HTML §15.4's replaced-element chain is otherwise a
 ;; question about names and attributes, which kin reads off the DOM itself.
+
+(defn ^:pub ^I32 lo-layout-facts [^Cells boxes ^Cells kids ^Cells nodes ^Cells source ^Blob t
+                                  ^Cells rows ^Cells sizes ^Cells lens
+                                  ^Cells imgs ^Cells wmd ^:mut ^Cells names
+                                  ^:mut ^Cells text ^:mut ^Cells toks
+                                  ^I32 root-box ^I32 root
+                                  ^:mut ^Cells facts ^:mut ^Cells model]
+  (return (lo-layout-facts-present boxes kids nodes source t rows sizes lens imgs wmd
+                                   names text toks root-box root facts model (new-cells))))
 
 (defn ^:pub ^I32 lo-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 w]
   (comment "The first attribute of `el` named `kwt-replaced-attr`'s word")
@@ -2197,24 +2212,78 @@
 (defn ^I32 lo-display-walk [^Cells nodes ^Cells attrs ^Cells text ^Blob t
                             ^Cells rows ^Cells res ^I32 resolved ^I32 n
                             ^:mut ^Cells toks ^:mut ^Cells out
-                            ^:mut ^Cells disp]
+                            ^:mut ^Cells disp ^:mut ^Cells visited ^I32 area]
   (comment "Every element under `n`, in the hosts' `Elements` order: the")
   (comment "node itself, then a shadow root's or a template's contents, then")
   (comment "the light children. Recursion, as each host's walk was.")
   (if (== (node-at nodes n (nf-kind)) (nk-element))
-    (lo-display-one nodes attrs text t rows res resolved n toks out disp))
+    (do (lo-display-one nodes attrs text t rows res resolved n toks out disp)
+        (if (== area 1) (cells-push visited n))))
   (let [^I32 sh (node-at nodes n (nf-shadow))]
     (if (>= sh 0)
       (let [^:mut ^I32 c (first-child nodes sh)]
         (while (>= c 0)
           (do (lo-display-walk nodes attrs text t rows res resolved c toks out
-                               disp)
+                               disp visited area)
               (set c (node-at nodes c (nf-next))))))))
   (let [^:mut ^I32 c2 (first-child nodes n)]
     (while (>= c2 0)
       (do (lo-display-walk nodes attrs text t rows res resolved c2 toks out
-                           disp)
+                           disp visited area)
           (set c2 (node-at nodes c2 (nf-next))))))
+  (return 0))
+
+(defn ^:pub ^I32 lo-display-init [^:mut ^Cells disp ^I32 n]
+  (cells-drop disp 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push disp (ot-block))
+          (cells-push disp (it-flow))
+          (cells-push disp 0)
+          (cells-push disp (un-none))
+          (cells-push disp (lp-outside))
+          (cells-push disp 0)
+          (cells-push disp (cp-top))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 lo-display-picture [^:mut ^Cells disp ^I32 el]
+  (let [^I32 base (* el (dp-size))]
+    (cells-set disp base (ot-inline))
+    (cells-set disp (+ base 1) (it-flow-root))
+    (cells-set disp (+ base (dp-replaced))
+               (un-effective (un-replaced) (cn-resource) (rp-resource))))
+  (return 0))
+
+(defn ^:pub ^I32 lo-display-area [^Cells nodes ^Cells attrs ^Cells text ^Blob t
+                                  ^Cells rows ^Cells res ^I32 root ^Cells images
+                                  ^:mut ^Cells disp ^:mut ^Cells visited]
+  (lo-display-walk nodes attrs text t rows res 1 root (new-cells) (new-cells) disp visited 1)
+  (let [^I32 n (cells-len visited) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 el (cells-at visited i)]
+            (fo-display-one nodes attrs text el disp visited))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len visited))
+      (do (let [^I32 el (cells-at visited i)]
+            (if (== (cells-at images el) 1) (lo-display-picture disp el)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 lo-display-reset [^:mut ^Cells disp ^Cells visited ^Cells images]
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len visited))
+      (do (let [^I32 el (cells-at visited i) ^I32 base (* el (dp-size))]
+            (cells-set disp base (ot-block))
+            (cells-set disp (+ base 1) (it-flow))
+            (cells-set disp (+ base 2) 0)
+            (cells-set disp (+ base (dp-replaced)) (un-none))
+            (cells-set disp (+ base (dp-position)) (lp-outside))
+            (cells-set disp (+ base (dp-skips)) 0)
+            (cells-set disp (+ base (dp-caption-side)) (cp-top))
+            (if (== (cells-at images el) 1) (lo-display-picture disp el)))
+          (set i (+ i 1)))))
   (return 0))
 
 (defn ^:pub ^I32 lo-display [^Cells nodes ^Cells attrs ^Cells text ^Blob t
@@ -2230,28 +2299,12 @@
   (comment "`list-style-position`, `content-visibility` and `caption-side`;")
   (comment "and each IMAGE NODE the content pass made (`pimgs`, D738) is an")
   (comment "atomic inline, replaced without asking a name.")
-  (cells-drop disp 0)
-  (let [^I32 n (node-count nodes)
-        ^:mut ^I32 i 0]
-    (while (< i n)
-      (do (cells-push disp (ot-block))
-          (cells-push disp (it-flow))
-          (cells-push disp 0)
-          (cells-push disp (un-none))
-          (cells-push disp (lp-outside))
-          (cells-push disp 0)
-          (cells-push disp (cp-top))
-          (set i (+ i 1)))))
-  (lo-display-walk nodes attrs text t rows res resolved root toks out disp)
+  (lo-display-init disp (node-count nodes))
+  (lo-display-walk nodes attrs text t rows res resolved root toks out disp (new-cells) 0)
   (comment "D1461: which foreignObjects render, and their roots' boxes keep them.")
   (fo-display nodes attrs text disp)
   (let [^:mut ^I32 k 0]
     (while (< k (cells-len pimgs))
-      (do (let [^I32 base (* (cells-at pimgs k) (dp-size))]
-            (cells-set disp base (ot-inline))
-            (cells-set disp (+ base 1) (it-flow-root))
-            (cells-set disp (+ base (dp-replaced))
-                       (un-effective (un-replaced) (cn-resource)
-                                     (rp-resource))))
+      (do (lo-display-picture disp (cells-at pimgs k))
           (set k (+ k 1)))))
   (return 0))

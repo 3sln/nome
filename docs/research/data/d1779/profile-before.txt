@@ -1,0 +1,297 @@
+# 400-page inline-note workload, Go at 345ec3e7f.
+expand cpu 0.019 alloc 1.517e+07
+resolve cpu 0.013 alloc 2.905e+06
+project cpu 2.699 alloc 6.201e+09
+emit cpu 0.051 alloc 4.708e+07
+pages 400 pdf 278604
+File: prof-base
+Type: cpu
+Time: Dec 16, 2026 at 1:16pm (CST)
+Duration: 5.07s, Total samples = 2.64s (52.05%)
+Showing nodes accounting for 2.36s, 89.39% of 2.64s total
+Dropped 119 nodes (cum <= 0.01s)
+      flat  flat%   sum%        cum   cum%
+     1.11s 42.05% 42.05%      1.11s 42.05%  syscall.RawSyscall
+     0.24s  9.09% 51.14%      0.56s 21.21%  nome/port.CellsPush
+     0.24s  9.09% 60.23%      0.24s  9.09%  nome/usedlen.UlSort
+     0.07s  2.65% 62.88%      0.07s  2.65%  runtime.madvise
+     0.07s  2.65% 65.53%      0.07s  2.65%  runtime.usleep
+     0.06s  2.27% 67.80%      0.06s  2.27%  runtime.memclrNoHeapPointers
+     0.06s  2.27% 70.08%      0.07s  2.65%  runtime.step
+     0.05s  1.89% 71.97%      0.13s  4.92%  runtime.pcvalue
+     0.04s  1.52% 73.48%      0.64s 24.24%  nome/textfaces.TfLineMetrics
+     0.04s  1.52% 75.00%      0.04s  1.52%  runtime.memmove
+     0.04s  1.52% 76.52%      0.04s  1.52%  runtime.unlock2
+     0.03s  1.14% 77.65%      0.03s  1.14%  runtime.kevent
+     0.02s  0.76% 78.41%      0.02s  0.76%  nome/kwtable.KwIdBytes
+     0.02s  0.76% 79.17%      0.10s  3.79%  nome/layoutfill.LoDisplay
+     0.02s  0.76% 79.92%      0.02s  0.76%  runtime.asyncPreempt
+     0.02s  0.76% 80.68%      0.26s  9.85%  runtime.mallocgc
+     0.02s  0.76% 81.44%      0.02s  0.76%  runtime.pthread_cond_signal
+     0.02s  0.76% 82.20%      0.02s  0.76%  runtime.pthread_cond_timedwait_relative_np
+     0.02s  0.76% 82.95%      0.02s  0.76%  runtime.pthread_cond_wait
+     0.02s  0.76% 83.71%      0.02s  0.76%  runtime/internal/atomic.(*UnsafePointer).Load (inline)
+     0.01s  0.38% 84.09%      0.02s  0.76%  nome/blocklayout.BmAt
+     0.01s  0.38% 84.47%      0.05s  1.89%  nome/footpara.FpCopy
+     0.01s  0.38% 84.85%      0.08s  3.03%  nome/footpara.FpStates
+     0.01s  0.38% 85.23%      0.03s  1.14%  nome/margin.MgRootRows
+     0.01s  0.38% 85.61%      0.02s  0.76%  nome/paintfill.pfColourState
+     0.01s  0.38% 85.98%      0.04s  1.52%  nome/shape.ShPosDigest
+     0.01s  0.38% 86.36%      0.06s  2.27%  nome/shape.shShapeMirrored
+     0.01s  0.38% 86.74%      0.02s  0.76%  nome/svgforeign.FoIs
+     0.01s  0.38% 87.12%      0.02s  0.76%  nome/textcursor.TcxStateLoad
+     0.01s  0.38% 87.50%      0.02s  0.76%  nome/usedlen.UlSlot
+     0.01s  0.38% 87.88%      0.02s  0.76%  nome/usedtext.UtLocal
+     0.01s  0.38% 88.26%      0.04s  1.52%  runtime.(*unwinder).resolveInternal
+     0.01s  0.38% 88.64%      0.03s  1.14%  runtime.freeSomeWbufs
+     0.01s  0.38% 89.02%      0.04s  1.52%  runtime.lock2
+     0.01s  0.38% 89.39%      0.04s  1.52%  runtime.sweepone
+         0     0% 89.39%      2.31s 87.50%  main.main
+         0     0% 89.39%      0.02s  0.76%  nome/blocklayout.BlLayout
+         0     0% 89.39%      0.02s  0.76%  nome/blocklayout.BlLayoutBody
+         0     0% 89.39%      0.10s  3.79%  nome/cssshape.CsShape
+         0     0% 89.39%      0.10s  3.79%  nome/cssshape.csDirect
+         0     0% 89.39%      0.02s  0.76%  nome/cssvalues.CtxFill
+         0     0% 89.39%      0.02s  0.76%  nome/cssvalues.ParseColor
+         0     0% 89.39%      0.20s  7.58%  nome/dom.NewElement
+         0     0% 89.39%      0.21s  7.95%  nome/dom.NewNode
+         0     0% 89.39%      0.03s  1.14%  nome/emitfile.EfEmitJob
+         0     0% 89.39%      0.03s  1.14%  nome/emitfile.efEmitHeld
+         0     0% 89.39%      0.03s  1.14%  nome/emitloop.EpPagesFile
+         0     0% 89.39%      0.41s 15.53%  nome/emitloop.EpPaintInputs
+         0     0% 89.39%      0.41s 15.53%  nome/emitloop.EpTaggedPaintInputs
+         0     0% 89.39%      0.02s  0.76%  nome/emitloop.EpTapeWindow
+         0     0% 89.39%      0.02s  0.76%  nome/flowpage.FgInit
+         0     0% 89.39%      0.49s 18.56%  nome/fontpick.FpChoose
+         0     0% 89.39%      0.49s 18.56%  nome/fontpick.FpPick
+         0     0% 89.39%      0.49s 18.56%  nome/fontpick.fpSelected
+         0     0% 89.39%      2.10s 79.55%  nome/footflow.FlRun
+         0     0% 89.39%      0.09s  3.41%  nome/footpara.FpAreaLengths
+         0     0% 89.39%      1.02s 38.64%  nome/footpara.FpCosts
+         0     0% 89.39%      2.08s 78.79%  nome/footpara.FpLayout
+         0     0% 89.39%      0.03s  1.14%  nome/footpara.fpRootRow
+         0     0% 89.39%      0.04s  1.52%  nome/formpaint.FpBuild
+         0     0% 89.39%      0.02s  0.76%  nome/generated.GnGenerate
+         0     0% 89.39%      0.02s  0.76%  nome/generated.GnGenerateAt
+         0     0% 89.39%      0.26s  9.85%  nome/layoutfill.LoFactsBox
+         0     0% 89.39%      0.29s 10.98%  nome/layoutfill.LoLayoutFacts
+         0     0% 89.39%      0.26s  9.85%  nome/layoutfill.loFactsRow
+         0     0% 89.39%      0.21s  7.95%  nome/limits.LkBound
+         0     0% 89.39%      0.02s  0.76%  nome/lines.LnIndex (inline)
+         0     0% 89.39%      0.02s  0.76%  nome/lines.LnIndexO
+         0     0% 89.39%      0.02s  0.76%  nome/margin.mgRowInitial
+         0     0% 89.39%      0.03s  1.14%  nome/nome.(*Document).BoxTree
+         0     0% 89.39%      0.03s  1.14%  nome/nome.(*Document).Display
+         0     0% 89.39%      0.02s  0.76%  nome/nome.(*Document).Generated
+         0     0% 89.39%      0.03s  1.14%  nome/nome.(*Document).LayoutFacts
+         0     0% 89.39%      2.26s 85.61%  nome/nome.(*Document).withFaces
+         0     0% 89.39%      0.04s  1.52%  nome/nome.(*Engine).Emit
+         0     0% 89.39%      2.26s 85.61%  nome/nome.(*Engine).Project
+         0     0% 89.39%      0.04s  1.52%  nome/nome.(*Engine).emit
+         0     0% 89.39%      0.04s  1.52%  nome/nome.(*Engine).emitStage
+         0     0% 89.39%      0.04s  1.52%  nome/nome.(*Engine).emitTo
+         0     0% 89.39%      2.26s 85.61%  nome/nome.(*Engine).project
+         0     0% 89.39%      2.26s 85.61%  nome/nome.(*Engine).project.func1
+         0     0% 89.39%      2.26s 85.61%  nome/nome.(*Engine).projectOnce
+         0     0% 89.39%      2.26s 85.61%  nome/nome.(*Engine).projectStage
+         0     0% 89.39%      0.02s  0.76%  nome/paintcolor.PcParse
+         0     0% 89.39%      0.02s  0.76%  nome/paintfill.PfBackgroundsRange
+         0     0% 89.39%      0.37s 14.02%  nome/paintfill.PfBoxRows
+         0     0% 89.39%      0.02s  0.76%  nome/paintfill.PfColour
+         0     0% 89.39%      0.02s  0.76%  nome/paintfill.PfColourMemo
+         0     0% 89.39%      0.02s  0.76%  nome/paintfill.PfRowsJob
+         0     0% 89.39%      0.02s  0.76%  nome/para.PaCountedHeight
+         0     0% 89.39%      0.02s  0.76%  nome/para.PaLineBoxHeight
+         0     0% 89.39%      0.02s  0.76%  nome/port.CellsReserve (inline)
+         0     0% 89.39%      0.21s  7.95%  nome/port.LimitOf
+         0     0% 89.39%      0.38s 14.39%  nome/port.ParallelFor
+         0     0% 89.39%      0.03s  1.14%  nome/port.ParallelFor.func1
+         0     0% 89.39%      0.37s 14.02%  nome/port.RowsEach
+         0     0% 89.39%      0.02s  0.76%  nome/port.RowsEach.func1
+         0     0% 89.39%      0.53s 20.08%  nome/port.SettingOf
+         0     0% 89.39%      0.02s  0.76%  nome/port.TapeInputs
+         0     0% 89.39%      0.74s 28.03%  nome/port.configuredInput
+         0     0% 89.39%      1.11s 42.05%  nome/port.currentFrame
+         0     0% 89.39%      1.11s 42.05%  nome/port.executionThreadID (inline)
+         0     0% 89.39%      0.03s  1.14%  nome/port.serialExecutor
+         0     0% 89.39%      0.03s  1.14%  nome/port.serialExecutor.func1
+         0     0% 89.39%      0.02s  0.76%  nome/projloop.PjPageGeometry
+         0     0% 89.39%      2.20s 83.33%  nome/projloop.PjProject
+         0     0% 89.39%      2.19s 82.95%  nome/projloop.pjRun
+         0     0% 89.39%      0.04s  1.52%  nome/settings.SkFormsOn (inline)
+         0     0% 89.39%      0.53s 20.08%  nome/settings.SkOf
+         0     0% 89.39%      0.03s  1.14%  nome/shape.ShPlan
+         0     0% 89.39%      0.04s  1.52%  nome/shape.ShPositionX
+         0     0% 89.39%      0.06s  2.27%  nome/shape.ShShapeLogicalX
+         0     0% 89.39%      0.06s  2.27%  nome/shape.ShShapeX
+         0     0% 89.39%      0.02s  0.76%  nome/shape.ShSoloFree
+         0     0% 89.39%      0.03s  1.14%  nome/shape.shPlanW
+         0     0% 89.39%      0.06s  2.27%  nome/shape.shShapeNative
+         0     0% 89.39%      0.03s  1.14%  nome/shape.shSortPlan
+         0     0% 89.39%      0.02s  0.76%  nome/svgforeign.FoDisplay
+         0     0% 89.39%      0.03s  1.14%  nome/textcursor.TcxTrace
+         0     0% 89.39%      0.03s  1.14%  nome/textcursor.tcxCopy
+         0     0% 89.39%      0.50s 18.94%  nome/textfaces.TfFaceOf
+         0     0% 89.39%      0.03s  1.14%  nome/textfaces.TfFaceSet
+         0     0% 89.39%      0.03s  1.14%  nome/textfaces.TfMemoInit
+         0     0% 89.39%      0.49s 18.56%  nome/textfaces.tfFaceBase
+         0     0% 89.39%      0.04s  1.52%  nome/textpass.TpParaLines
+         0     0% 89.39%      0.20s  7.58%  nome/textpass.TpParagraph
+         0     0% 89.39%      0.84s 31.82%  nome/textpass.TpTextPassCursor
+         0     0% 89.39%      0.89s 33.71%  nome/textpass.TpTextPassInc
+         0     0% 89.39%      0.89s 33.71%  nome/textpass.TpTextPassIncChanges
+         0     0% 89.39%      0.89s 33.71%  nome/textpass.TpTextPassLift
+         0     0% 89.39%      0.04s  1.52%  nome/textpass.tpParagraphKept
+         0     0% 89.39%      0.16s  6.06%  nome/textpass.tpParagraphSettled
+         0     0% 89.39%      0.24s  9.09%  nome/usedlen.UlBoxEdge
+         0     0% 89.39%      0.24s  9.09%  nome/usedlen.UlEdge
+         0     0% 89.39%      0.08s  3.03%  nome/usedlen.UlFillLhs
+         0     0% 89.39%      0.24s  9.09%  nome/usedlen.UlLength
+         0     0% 89.39%      0.05s  1.89%  nome/usedlen.ulEvalText
+         0     0% 89.39%      0.02s  0.76%  nome/usedtext.UtColourWord
+         0     0% 89.39%      0.08s  3.03%  nome/wordcache.WcCompose
+         0     0% 89.39%      0.10s  3.79%  nome/wordcache.WcShapeAppendX
+         0     0% 89.39%      0.08s  3.03%  nome/wordcache.wcPair
+         0     0% 89.39%      0.07s  2.65%  nome/wordcache.wcSolo
+         0     0% 89.39%      0.10s  3.79%  runtime.(*inlineUnwinder).resolveInternal (inline)
+         0     0% 89.39%      0.02s  0.76%  runtime.(*mcache).allocLarge
+         0     0% 89.39%      0.03s  1.14%  runtime.(*mcache).nextFree
+         0     0% 89.39%      0.03s  1.14%  runtime.(*mcache).refill
+         0     0% 89.39%      0.03s  1.14%  runtime.(*mcentral).cacheSpan
+         0     0% 89.39%      0.03s  1.14%  runtime.(*mcentral).grow
+         0     0% 89.39%      0.04s  1.52%  runtime.(*mheap).alloc
+         0     0% 89.39%      0.10s  3.79%  runtime.(*mheap).alloc.func1
+         0     0% 89.39%      0.10s  3.79%  runtime.(*mheap).allocSpan
+         0     0% 89.39%      0.02s  0.76%  runtime.(*pageAlloc).scavenge.func1
+         0     0% 89.39%      0.02s  0.76%  runtime.(*pageAlloc).scavengeOne
+         0     0% 89.39%      0.05s  1.89%  runtime.(*unwinder).next
+         0     0% 89.39%      0.09s  3.41%  runtime.bgsweep
+         0     0% 89.39%      0.15s  5.68%  runtime.callers
+         0     0% 89.39%      0.15s  5.68%  runtime.callers.func1
+         0     0% 89.39%      0.03s  1.14%  runtime.forEachP
+         0     0% 89.39%      0.03s  1.14%  runtime.funcspdelta (inline)
+         0     0% 89.39%      0.04s  1.52%  runtime.gcBgMarkWorker.func2
+         0     0% 89.39%      0.04s  1.52%  runtime.gcDrain
+         0     0% 89.39%      0.02s  0.76%  runtime.gcMarkDone.func1
+         0     0% 89.39%      0.03s  1.14%  runtime.gcStart.func3
+         0     0% 89.39%      0.02s  0.76%  runtime.gopreempt_m
+         0     0% 89.39%      0.02s  0.76%  runtime.goschedImpl
+         0     0% 89.39%      0.32s 12.12%  runtime.growslice
+         0     0% 89.39%      0.04s  1.52%  runtime.lock (partial-inline)
+         0     0% 89.39%      0.04s  1.52%  runtime.lockWithRank (inline)
+         0     0% 89.39%      0.02s  0.76%  runtime.mPark (inline)
+         0     0% 89.39%      0.18s  6.82%  runtime.mProf_Malloc
+         0     0% 89.39%      2.31s 87.50%  runtime.main
+         0     0% 89.39%      0.02s  0.76%  runtime.makeslice
+         0     0% 89.39%      0.04s  1.52%  runtime.markroot
+         0     0% 89.39%      0.04s  1.52%  runtime.markroot.func1
+         0     0% 89.39%      0.03s  1.14%  runtime.mcall
+         0     0% 89.39%      0.02s  0.76%  runtime.morestack
+         0     0% 89.39%      0.03s  1.14%  runtime.netpoll
+         0     0% 89.39%      0.11s  4.17%  runtime.newInlineUnwinder
+         0     0% 89.39%      0.02s  0.76%  runtime.newstack
+         0     0% 89.39%      0.02s  0.76%  runtime.notesleep
+         0     0% 89.39%      0.02s  0.76%  runtime.notetsleep
+         0     0% 89.39%      0.02s  0.76%  runtime.notetsleep_internal
+         0     0% 89.39%      0.02s  0.76%  runtime.notewakeup
+         0     0% 89.39%      0.07s  2.65%  runtime.osyield (inline)
+         0     0% 89.39%      0.03s  1.14%  runtime.park_m
+         0     0% 89.39%      0.10s  3.79%  runtime.pcdatavalue1
+         0     0% 89.39%      0.18s  6.82%  runtime.profilealloc
+         0     0% 89.39%      0.02s  0.76%  runtime.resetspinning
+         0     0% 89.39%      0.04s  1.52%  runtime.schedule
+         0     0% 89.39%      0.04s  1.52%  runtime.semasleep
+         0     0% 89.39%      0.02s  0.76%  runtime.semawakeup
+         0     0% 89.39%      0.03s  1.14%  runtime.startTheWorldWithSema
+         0     0% 89.39%      0.02s  0.76%  runtime.startm
+         0     0% 89.39%      0.03s  1.14%  runtime.stkbucket
+         0     0% 89.39%      0.04s  1.52%  runtime.suspendG
+         0     0% 89.39%      0.02s  0.76%  runtime.sysUnused (inline)
+         0     0% 89.39%      0.02s  0.76%  runtime.sysUnusedOS (inline)
+         0     0% 89.39%      0.05s  1.89%  runtime.sysUsed (inline)
+         0     0% 89.39%      0.05s  1.89%  runtime.sysUsedOS (inline)
+         0     0% 89.39%      0.38s 14.39%  runtime.systemstack
+         0     0% 89.39%      0.15s  5.68%  runtime.tracebackPCs
+         0     0% 89.39%      0.04s  1.52%  runtime.unlock (inline)
+         0     0% 89.39%      0.04s  1.52%  runtime.unlockWithRank (inline)
+         0     0% 89.39%      0.02s  0.76%  runtime.wakep
+File: prof-base
+Type: alloc_space
+Time: Dec 16, 2026 at 1:16pm (CST)
+Showing nodes accounting for 5808.46MB, 99.32% of 5847.99MB total
+Dropped 395 nodes (cum <= 29.24MB)
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%  5842.85MB 99.91%  main.main
+         0     0%     0%  5838.66MB 99.84%  runtime.main
+         0     0%     0%  5796.70MB 99.12%  nome/nome.(*Document).withFaces
+         0     0%     0%  5796.70MB 99.12%  nome/nome.(*Engine).project.func1
+         0     0%     0%  5796.70MB 99.12%  nome/nome.(*Engine).projectOnce
+         0     0%     0%  5796.70MB 99.12%  nome/nome.(*Engine).projectStage
+         0     0%     0%  5796.51MB 99.12%  nome/nome.(*Engine).project
+         0     0%     0%  5794.95MB 99.09%  nome/nome.(*Engine).Project
+         0     0%     0%  5765.11MB 98.58%  nome/projloop.PjProject
+         0     0%     0%  5755.05MB 98.41%  nome/projloop.pjRun
+         0     0%     0%  5720.82MB 97.83%  nome/footflow.FlRun
+         0     0%     0%  5708.44MB 97.61%  nome/footpara.FpLayout
+ 5641.75MB 96.47% 96.47%  5641.75MB 96.47%  nome/port.CellsPush
+         0     0% 96.47%  2960.86MB 50.63%  nome/footpara.FpCosts
+         0     0% 96.47%  2952.97MB 50.50%  nome/textpass.TpTextPassCursor
+         0     0% 96.47%  2825.81MB 48.32%  nome/textpass.TpTextPassInc
+         0     0% 96.47%  2825.81MB 48.32%  nome/textpass.TpTextPassIncChanges
+         0     0% 96.47%  2825.81MB 48.32%  nome/textpass.TpTextPassLift
+         0     0% 96.47%  1483.83MB 25.37%  nome/textfaces.TfLineMetrics
+         0     0% 96.47%  1145.17MB 19.58%  nome/layoutfill.LoDisplay
+         0     0% 96.47%   664.70MB 11.37%  nome/textpass.TpParagraph
+         0     0% 96.47%   658.07MB 11.25%  nome/textpass.tpParagraphSettled
+         0     0% 96.47%   515.58MB  8.82%  nome/textfaces.TfFaceSet
+         0     0% 96.47%   511.35MB  8.74%  nome/textfaces.TfMemoInit
+         0     0% 96.47%   499.60MB  8.54%  nome/footpara.FpCopy
+         0     0% 96.47%   446.63MB  7.64%  nome/footpara.FpStates
+         0     0% 96.47%   376.16MB  6.43%  nome/usedtext.UtLocal
+         0     0% 96.47%   363.58MB  6.22%  nome/cssshape.CsShape
+         0     0% 96.47%   310.62MB  5.31%  nome/cssshape.csDirect
+         0     0% 96.47%   310.62MB  5.31%  nome/wordcache.WcShapeAppendX
+         0     0% 96.47%   307.85MB  5.26%  nome/wordcache.WcCompose
+         0     0% 96.47%   307.46MB  5.26%  nome/wordcache.wcPair
+         0     0% 96.47%   298.59MB  5.11%  nome/shape.ShShapeLogicalX
+         0     0% 96.47%   298.59MB  5.11%  nome/shape.ShShapeX
+         0     0% 96.47%   298.59MB  5.11%  nome/shape.shShapeNative
+         0     0% 96.47%   297.84MB  5.09%  nome/shape.shShapeMirrored
+         0     0% 96.47%   296.59MB  5.07%  nome/wordcache.wcSolo
+         0     0% 96.47%   279.33MB  4.78%  nome/shape.ShPositionX
+         0     0% 96.47%   278.39MB  4.76%  nome/shape.ShPosDigest
+         0     0% 96.47%   154.26MB  2.64%  nome/layoutfill.LoLayoutFacts
+         0     0% 96.47%   151.44MB  2.59%  nome/textcursor.TcxStateLoad
+         0     0% 96.47%   149.35MB  2.55%  nome/textcursor.TcxFilter
+         0     0% 96.47%   147.97MB  2.53%  nome/textcursor.TcxStateBegin
+         0     0% 96.47%   147.30MB  2.52%  nome/footpara.fpAnchors
+         0     0% 96.47%   144.87MB  2.48%  nome/textcursor.TcxTrace
+         0     0% 96.47%   144.75MB  2.48%  nome/textcursor.tcxCopy
+  134.52MB  2.30% 98.77%   134.52MB  2.30%  nome/port.CellsFill
+         0     0% 98.77%    63.76MB  1.09%  nome/emitloop.EpPaintInputs
+         0     0% 98.77%    63.76MB  1.09%  nome/emitloop.EpTaggedPaintInputs
+         0     0% 98.77%    56.09MB  0.96%  nome/paintfill.PfBoxRows
+    0.13MB 0.0021% 98.78%    55.71MB  0.95%  nome/port.RowsEach
+    0.06MB 0.0011% 98.78%    54.96MB  0.94%  nome/port.ParallelFor
+         0     0% 98.78%    54.77MB  0.94%  nome/port.ParallelFor.func1
+         0     0% 98.78%    54.77MB  0.94%  nome/port.RowsEach.func1
+         0     0% 98.78%    54.77MB  0.94%  nome/port.serialExecutor
+         0     0% 98.78%    54.77MB  0.94%  nome/port.serialExecutor.func1
+         0     0% 98.78%    54.65MB  0.93%  nome/paintfill.PfRowsJob
+         0     0% 98.78%    53.79MB  0.92%  nome/wordcache.WcPut
+         0     0% 98.78%    52.97MB  0.91%  nome/cssshape.csConfigs
+         0     0% 98.78%    52.97MB  0.91%  nome/fontfeatures.FfDefaultMemo
+         0     0% 98.78%    52.97MB  0.91%  nome/wordcache.WcMemoPut
+         0     0% 98.78%    52.34MB   0.9%  nome/wordcache.WcInit
+         0     0% 98.78%    52.34MB   0.9%  nome/wordcache.wcAuxPut
+         0     0% 98.78%    52.26MB  0.89%  nome/paintfill.PfColourMemo
+         0     0% 98.78%    52.26MB  0.89%  nome/paintfill.pfColourState
+         0     0% 98.78%    51.93MB  0.89%  nome/footpara.FpAreaLengths
+         0     0% 98.78%    50.24MB  0.86%  nome/usedlen.UlFillLhs
+         0     0% 98.78%    49.89MB  0.85%  nome/usedlen.ulEvalText
+         0     0% 98.78%       32MB  0.55%  nome/nome.New
+         0     0% 98.78%       32MB  0.55%  nome/nome.installHeapFloor
+      32MB  0.55% 99.32%       32MB  0.55%  nome/nome.installHeapFloor.func1
+         0     0% 99.32%       32MB  0.55%  nome/nome.newEngine
+         0     0% 99.32%       32MB  0.55%  sync.(*Once).Do (inline)
+         0     0% 99.32%       32MB  0.55%  sync.(*Once).doSlow

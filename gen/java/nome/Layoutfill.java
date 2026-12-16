@@ -1991,7 +1991,7 @@ final class Layoutfill {
         loFactsCold(model, stash);
         return 1;
     }
-    public static int loLayoutFacts(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells source, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells imgs, Port.Cells wmd, Port.Cells names, Port.Cells text, Port.Cells toks, int rootBox, int root, Port.Cells facts, Port.Cells model) {
+    public static int loLayoutFactsPresent(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells source, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells imgs, Port.Cells wmd, Port.Cells names, Port.Cells text, Port.Cells toks, int rootBox, int root, Port.Cells facts, Port.Cells model, Port.Cells present) {
         // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
         // row each a box -- every host's `LayoutFacts`. An anonymous box is
         // an in-flow block with no edges and auto sizes. Otherwise, in the
@@ -2010,14 +2010,13 @@ final class Layoutfill {
         // document's interned grid line names. Answers how many boxes.
         int n = Boxtree.bxCount(boxes);
         int nn = Dom.nodeCount(nodes);
-        Port.Cells present = Port.newCells();
+        int retained = Port.cellsLen(present);
         Port.Cells parents = Port.newCells();
         int d = 0;
         int b = 0;
         Port.cellsReserveTo(model, Port.cellsLen(model) + (n * Tabledata.tdModelStride()));
-        while (d < nn) {
+        while (Port.cellsLen(present) < nn) {
             Port.cellsPush(present, 0);
-            d += 1;
         }
         // EACH BOX'S PARENT BOX, for an anonymous item's container.
         d = 0;
@@ -2151,7 +2150,20 @@ final class Layoutfill {
                 Modelmeta.mmCreateAt(model, Tabledata.tdSlot(), n, 0, Port.newCells(), Port.newCells());
             }
         }
+        if (retained > 0) {
+            b = 0;
+            while (b < n) {
+                int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+                if ((el >= 0) && (el < nn)) {
+                    Port.cellsSet(present, el, 0);
+                }
+                b += 1;
+            }
+        }
         return n;
+    }
+    public static int loLayoutFacts(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells source, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells imgs, Port.Cells wmd, Port.Cells names, Port.Cells text, Port.Cells toks, int rootBox, int root, Port.Cells facts, Port.Cells model) {
+        return loLayoutFactsPresent(boxes, kids, nodes, source, t, rows, sizes, lens, imgs, wmd, names, text, toks, rootBox, root, facts, model, Port.newCells());
     }
     public static int loAttr(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int w) {
         // The first attribute of `el` named `kwt-replaced-attr`'s word
@@ -2463,25 +2475,88 @@ final class Layoutfill {
         }
         return 0;
     }
-    public static int loDisplayWalk(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells res, int resolved, int n, Port.Cells toks, Port.Cells out, Port.Cells disp) {
+    public static int loDisplayWalk(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells res, int resolved, int n, Port.Cells toks, Port.Cells out, Port.Cells disp, Port.Cells visited, int area) {
         // Every element under `n`, in the hosts' `Elements` order: the
         // node itself, then a shadow root's or a template's contents, then
         // the light children. Recursion, as each host's walk was.
         if (Dom.nodeAt(nodes, n, Dom.nfKind()) == Dom.nkElement()) {
             loDisplayOne(nodes, attrs, text, t, rows, res, resolved, n, toks, out, disp);
+            if (area == 1) {
+                Port.cellsPush(visited, n);
+            }
         }
         int sh = Dom.nodeAt(nodes, n, Dom.nfShadow());
         if (sh >= 0) {
             int c = Dom.firstChild(nodes, sh);
             while (c >= 0) {
-                loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c, toks, out, disp);
+                loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c, toks, out, disp, visited, area);
                 c = Dom.nodeAt(nodes, c, Dom.nfNext());
             }
         }
         int c2 = Dom.firstChild(nodes, n);
         while (c2 >= 0) {
-            loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c2, toks, out, disp);
+            loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c2, toks, out, disp, visited, area);
             c2 = Dom.nodeAt(nodes, c2, Dom.nfNext());
+        }
+        return 0;
+    }
+    public static int loDisplayInit(Port.Cells disp, int n) {
+        Port.cellsDrop(disp, 0);
+        int i = 0;
+        while (i < n) {
+            Port.cellsPush(disp, Display.otBlock());
+            Port.cellsPush(disp, Display.itFlow());
+            Port.cellsPush(disp, 0);
+            Port.cellsPush(disp, Tags.unNone());
+            Port.cellsPush(disp, Display.lpOutside());
+            Port.cellsPush(disp, 0);
+            Port.cellsPush(disp, Display.cpTop());
+            i += 1;
+        }
+        return 0;
+    }
+    public static int loDisplayPicture(Port.Cells disp, int el) {
+        int base = el * Display.dpSize();
+        Port.cellsSet(disp, base, Display.otInline());
+        Port.cellsSet(disp, base + 1, Display.itFlowRoot());
+        Port.cellsSet(disp, base + Display.dpReplaced(), Tags.unEffective(Tags.unReplaced(), Tags.cnResource(), Tags.rpResource()));
+        return 0;
+    }
+    public static int loDisplayArea(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells res, int root, Port.Cells images, Port.Cells disp, Port.Cells visited) {
+        loDisplayWalk(nodes, attrs, text, t, rows, res, 1, root, Port.newCells(), Port.newCells(), disp, visited, 1);
+        int n = Port.cellsLen(visited);
+        int i = 0;
+        while (i < n) {
+            int el = Port.cellsAt(visited, i);
+            Svgforeign.foDisplayOne(nodes, attrs, text, el, disp, visited);
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.cellsLen(visited)) {
+            int el = Port.cellsAt(visited, i);
+            if (Port.cellsAt(images, el) == 1) {
+                loDisplayPicture(disp, el);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int loDisplayReset(Port.Cells disp, Port.Cells visited, Port.Cells images) {
+        int i = 0;
+        while (i < Port.cellsLen(visited)) {
+            int el = Port.cellsAt(visited, i);
+            int base = el * Display.dpSize();
+            Port.cellsSet(disp, base, Display.otBlock());
+            Port.cellsSet(disp, base + 1, Display.itFlow());
+            Port.cellsSet(disp, base + 2, 0);
+            Port.cellsSet(disp, base + Display.dpReplaced(), Tags.unNone());
+            Port.cellsSet(disp, base + Display.dpPosition(), Display.lpOutside());
+            Port.cellsSet(disp, base + Display.dpSkips(), 0);
+            Port.cellsSet(disp, base + Display.dpCaptionSide(), Display.cpTop());
+            if (Port.cellsAt(images, el) == 1) {
+                loDisplayPicture(disp, el);
+            }
+            i += 1;
         }
         return 0;
     }
@@ -2495,28 +2570,13 @@ final class Layoutfill {
         // `list-style-position`, `content-visibility` and `caption-side`;
         // and each IMAGE NODE the content pass made (`pimgs`, D738) is an
         // atomic inline, replaced without asking a name.
-        Port.cellsDrop(disp, 0);
-        int n = Dom.nodeCount(nodes);
-        int i = 0;
-        while (i < n) {
-            Port.cellsPush(disp, Display.otBlock());
-            Port.cellsPush(disp, Display.itFlow());
-            Port.cellsPush(disp, 0);
-            Port.cellsPush(disp, Tags.unNone());
-            Port.cellsPush(disp, Display.lpOutside());
-            Port.cellsPush(disp, 0);
-            Port.cellsPush(disp, Display.cpTop());
-            i += 1;
-        }
-        loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, root, toks, out, disp);
+        loDisplayInit(disp, Dom.nodeCount(nodes));
+        loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, root, toks, out, disp, Port.newCells(), 0);
         // D1461: which foreignObjects render, and their roots' boxes keep them.
         Svgforeign.foDisplay(nodes, attrs, text, disp);
         int k = 0;
         while (k < Port.cellsLen(pimgs)) {
-            int base = Port.cellsAt(pimgs, k) * Display.dpSize();
-            Port.cellsSet(disp, base, Display.otInline());
-            Port.cellsSet(disp, base + 1, Display.itFlowRoot());
-            Port.cellsSet(disp, base + Display.dpReplaced(), Tags.unEffective(Tags.unReplaced(), Tags.cnResource(), Tags.rpResource()));
+            loDisplayPicture(disp, Port.cellsAt(pimgs, k));
             k += 1;
         }
         return 0;

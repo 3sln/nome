@@ -51,6 +51,10 @@ pub fn ht_is(b: &[u8], from: i32, to: i32, word: i32) -> i32 {
     return 0;
 }
 pub fn ht_any(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
+    let cached: i32 = ut_overlay_flag(rows, 2);
+    if cached >= 0 {
+        return cached;
+    }
     let n: i32 = crate::port::cells_len(rows);
     if n < 3 {
         return 0;

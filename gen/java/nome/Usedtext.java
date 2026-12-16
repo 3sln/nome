@@ -1678,9 +1678,68 @@ final class Usedtext {
         }
         return 0;
     }
+    public static int utOverlayPresence(Port.Cells rows) {
+        int n = Port.cellsLen(rows);
+        if (n >= 5) {
+            if (Port.cellsAt(rows, n - 5) == -1156002) {
+                return Port.cellsAt(rows, n - 4);
+            }
+        }
+        return -1;
+    }
+    public static int utOverlayWidth() {
+        return (usOrder() + 1) - utSparseBase();
+    }
+    public static int utOverlayFlag(Port.Cells rows, int slot) {
+        // Document-wide paint questions are unchanged by the area's dense
+        // float and display overrides, and belong to the original table.
+        int n = Port.cellsLen(rows);
+        if (n >= 9) {
+            if (Port.cellsAt(rows, n - 5) == -1156002) {
+                return Port.cellsAt(rows, (n - 9) + slot);
+            }
+        }
+        return -1;
+    }
+    public static int utOverlayTrailer(Port.Cells rows, int base, int masks, int blend, int transforms, int clip) {
+        // The legacy presence table ends before emphasis, box order and
+        // the later stacking slots. A candidate asks those too. Count
+        // every supported sparse slot here, once during preparation.
+        int from = Port.cellsAt(rows, base - 3);
+        int count = Port.cellsAt(rows, base - 2);
+        int width = utOverlayWidth();
+        int i = 0;
+        Port.cellsFill(rows, width, 0);
+        while (i < count) {
+            int k = Port.cellsAt(rows, (from + (i * 5)) + 1) - utSparseBase();
+            if ((k >= 0) && (k < width)) {
+                int at = base + k;
+                int v = Port.cellsAt(rows, base + k);
+                Port.cellsSet(rows, at, v + 1);
+            }
+            i += 1;
+        }
+        Port.cellsPush(rows, masks);
+        Port.cellsPush(rows, blend);
+        Port.cellsPush(rows, transforms);
+        Port.cellsPush(rows, clip);
+        Port.cellsPush(rows, -1156002);
+        Port.cellsPush(rows, base);
+        Port.cellsPush(rows, from);
+        Port.cellsPush(rows, count);
+        Port.cellsPush(rows, -1156001);
+        return 0;
+    }
     public static int utSparseCount(Port.Cells rows, int slot) {
-        int end = utSparseEnd(rows);
         int k = slot - utSparseBase();
+        int overlay = utOverlayPresence(rows);
+        int end = utSparseEnd(rows);
+        if (overlay >= 0) {
+            if ((k < 0) || (k >= utOverlayWidth())) {
+                return -1;
+            }
+            return Port.cellsAt(rows, overlay + k);
+        }
         if (end < 0) {
             return 0;
         }
@@ -1833,6 +1892,7 @@ final class Usedtext {
         int records = Port.cellsAt(rows, sparseLength - 2);
         int table = start + (records * 5);
         int width = (sparseLength - 3) - table;
+        int overlay = utOverlayPresence(rows);
         int k = slot - utSparseBase();
         int lo = 0;
         int hi = records - 1;
@@ -1842,7 +1902,13 @@ final class Usedtext {
         // ~17 random reads of a book's half-million sparse cells. A
         // table without the backdrop count (63 wide) has no backdrop
         // row; any other width is no presence table, and is searched.
-        if ((width == utSparseWidth()) || (width == (utSparseWidth() + 1))) {
+        if (overlay >= 0) {
+            if ((k >= 0) && (k < utOverlayWidth())) {
+                if (Port.cellsAt(rows, overlay + k) == 0) {
+                    return -1;
+                }
+            }
+        } else if ((width == utSparseWidth()) || (width == (utSparseWidth() + 1))) {
             if ((k >= 0) && (k < width)) {
                 if (Port.cellsAt(rows, table + k) == 0) {
                     return -1;
@@ -2061,6 +2127,72 @@ final class Usedtext {
             Port.cellsPush(out, -1156001);
         }
         return Port.cellsLen(out) - Port.cellsLen(rows);
+    }
+    public static int utOverlay(Port.Cells rows, Port.Cells own, Port.Cells undo) {
+        // The run holds an indexed table with room for the area's node.
+        // Append private blocks and log each old index slot once. The sparse
+        // rows stay at their original offsets. Answers the old table length.
+        int start = Port.cellsLen(rows);
+        int sparse = utSparseEnd(rows);
+        int count = Port.cellsAt(rows, 2);
+        int i = 0;
+        while (i < Port.cellsLen(own)) {
+            int el = Port.cellsAt(own, i);
+            int at = utIndexBase() + (2 * el);
+            int from = utNodeBlock(rows, el);
+            if (from < start) {
+                int dest = 0;
+                if (from < 0) {
+                    dest = utLocalEmpty(rows);
+                } else {
+                    int k = -1;
+                    dest = Port.cellsLen(rows) + 1;
+                    while (k < (utBlockSize() - 1)) {
+                        int v = Port.cellsAt(rows, from + k);
+                        Port.cellsPush(rows, v);
+                        k += 1;
+                    }
+                }
+                Port.cellsPush(undo, at);
+                Port.cellsPush(undo, from);
+                Port.cellsSet(rows, at, dest);
+            }
+            if (el >= Port.cellsAt(rows, 2)) {
+                Port.cellsSet(rows, 2, el + 1);
+            }
+            i += 1;
+        }
+        if (sparse >= 0) {
+            int first = Port.cellsAt(rows, start - 3);
+            int nr = Port.cellsAt(rows, start - 2);
+            int cached = Port.cellsAt(rows, start - 4);
+            int masks = Port.cellsAt(rows, start - 9);
+            int blend = Port.cellsAt(rows, start - 8);
+            int transforms = Port.cellsAt(rows, start - 7);
+            int clip = Port.cellsAt(rows, start - 6);
+            Port.cellsPush(rows, masks);
+            Port.cellsPush(rows, blend);
+            Port.cellsPush(rows, transforms);
+            Port.cellsPush(rows, clip);
+            Port.cellsPush(rows, -1156002);
+            Port.cellsPush(rows, cached);
+            Port.cellsPush(rows, first);
+            Port.cellsPush(rows, nr);
+            Port.cellsPush(rows, -1156001);
+        }
+        Port.cellsPush(undo, count);
+        return start;
+    }
+    public static int utOverlayRestore(Port.Cells rows, int start, Port.Cells undo) {
+        int i = 0;
+        int stop = Port.cellsLen(undo) - 1;
+        while (i < stop) {
+            Port.cellsSet(rows, Port.cellsAt(undo, i), Port.cellsAt(undo, i + 1));
+            i += 2;
+        }
+        Port.cellsSet(rows, 2, Port.cellsAt(undo, stop));
+        Port.cellsDrop(rows, start);
+        return 0;
     }
     public static int utRowWord(byte[] t, Port.Cells rows, int i, int slot, int table) {
         // Which word of `table` the text of row `i` (`ut-at`'s answer for
@@ -4120,6 +4252,10 @@ final class Usedtext {
         return 1;
     }
     public static int utAnyClip(byte[] t, Port.Cells rows) {
+        int cached = utOverlayFlag(rows, 3);
+        if (cached >= 0) {
+            return cached;
+        }
         int n = Port.cellsLen(rows);
         if (n < 3) {
             return 0;
@@ -4174,6 +4310,10 @@ final class Usedtext {
         return utMaskBorderActive(t, rows, el);
     }
     public static int utAnyMask(byte[] t, Port.Cells rows) {
+        int cached = utOverlayFlag(rows, 0);
+        if (cached >= 0) {
+            return cached;
+        }
         int n = Port.cellsLen(rows);
         if (n < 3) {
             return 0;
@@ -4224,6 +4364,10 @@ final class Usedtext {
         return 0;
     }
     public static int utAnyBlend(byte[] t, Port.Cells rows) {
+        int cached = utOverlayFlag(rows, 1);
+        if (cached >= 0) {
+            return cached;
+        }
         int n = Port.cellsLen(rows);
         if (n < 3) {
             return 0;

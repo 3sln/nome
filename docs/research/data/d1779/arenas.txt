@@ -1,0 +1,11 @@
+D1739 probe inputs, generated with data/d1739/probe-inputs.py.
+One inline note before 50,000 or 200,000 empty elements.
+The Go driver's cell-growth probe records each arena's largest length.
+Largest observed cells
+                           before (345ec3e7f)    after
+50,000 empty elements                9,841,007    9,841,007
+200,000 empty elements              39,302,431   39,302,431
+Both arms peak in usedlen.ulEvalText within the unshared base fill.
+The next-largest arenas at 200,000 are 14,076,690 and 13,805,233 cells.
+The used-length slope is about 193 cells per source node. Extrapolating
+against the 2,147,483,591-cell arena limit gives about 11.1 million nodes.

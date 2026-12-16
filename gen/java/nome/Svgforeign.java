@@ -146,51 +146,58 @@ final class Svgforeign {
         }
         return 1;
     }
+    public static int foDisplayOne(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, Port.Cells disp, Port.Cells touched) {
+        if (foIs(nodes, el) == 0) {
+            return 0;
+        }
+        int base = el * Display.dpSize();
+        int host = foHost(nodes, attrs, text, el);
+        int shown = 0;
+        if ((foPositive(nodes, attrs, text, el, Svgdata.snWidth()) == 0) || (foPositive(nodes, attrs, text, el, Svgdata.snHeight()) == 0)) {
+            shown = -1;
+        }
+        if (((host >= 0) && (shown == 0)) && ((base + Display.dpSize()) < (Port.cellsLen(disp) + 1))) {
+            if (Port.cellsAt(disp, base + Display.dpOuter()) != Display.otNone()) {
+                int hbase = host * Display.dpSize();
+                int up = Dom.nodeAt(nodes, el, Dom.nfParent());
+                int ok = 1;
+                // SVG 2 15.2: `display: none` on an ancestor hides it.
+                while ((up >= 0) && (up != host)) {
+                    if (Port.cellsAt(disp, (up * Display.dpSize()) + Display.dpOuter()) == Display.otNone()) {
+                        ok = 0;
+                    }
+                    up = Dom.nodeAt(nodes, up, Dom.nfParent());
+                }
+                if (Port.cellsAt(disp, hbase + Display.dpOuter()) == Display.otNone()) {
+                    ok = 0;
+                }
+                if (ok == 1) {
+                    Port.cellsSet(disp, base + Display.dpOuter(), Display.otBlock());
+                    Port.cellsSet(disp, base + Display.dpInner(), Display.itFlowRoot());
+                    Port.cellsSet(disp, base + Display.dpReplaced(), Tags.unNone());
+                    Port.cellsSet(disp, hbase + Display.dpReplaced(), Boxtree.unForeignHost());
+                    shown = 1;
+                }
+            }
+        }
+        if ((shown < 1) && ((base + Display.dpSize()) < (Port.cellsLen(disp) + 1))) {
+            Port.cellsSet(disp, base + Display.dpOuter(), Display.otNone());
+        }
+        if (shown == 1) {
+            Port.cellsPush(touched, host);
+            return 1;
+        }
+        return 0;
+    }
     public static int foDisplay(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells disp) {
-        // After `lo-display`'s walk: each rendered foreignObject is a
-        // block-level flow root and not replaced, and its root becomes
-        // `un-foreign-host`; every other foreignObject is `display: none`.
-        // Answers how many render.
+        // After the display walk, resolve every foreignObject's visibility.
         int el = 0;
         int count = 0;
         int n = Dom.nodeCount(nodes);
+        Port.Cells touched = Port.newCells();
         while (el < n) {
-            if (foIs(nodes, el) == 1) {
-                int base = el * Display.dpSize();
-                int host = foHost(nodes, attrs, text, el);
-                int shown = 0;
-                if ((foPositive(nodes, attrs, text, el, Svgdata.snWidth()) == 0) || (foPositive(nodes, attrs, text, el, Svgdata.snHeight()) == 0)) {
-                    shown = -1;
-                }
-                if (((host >= 0) && (shown == 0)) && ((base + Display.dpSize()) < (Port.cellsLen(disp) + 1))) {
-                    if (Port.cellsAt(disp, base + Display.dpOuter()) != Display.otNone()) {
-                        int hbase = host * Display.dpSize();
-                        int up = Dom.nodeAt(nodes, el, Dom.nfParent());
-                        int ok = 1;
-                        // SVG 2 15.2: `display: none` on an ancestor hides it.
-                        while ((up >= 0) && (up != host)) {
-                            if (Port.cellsAt(disp, (up * Display.dpSize()) + Display.dpOuter()) == Display.otNone()) {
-                                ok = 0;
-                            }
-                            up = Dom.nodeAt(nodes, up, Dom.nfParent());
-                        }
-                        if (Port.cellsAt(disp, hbase + Display.dpOuter()) == Display.otNone()) {
-                            ok = 0;
-                        }
-                        if (ok == 1) {
-                            Port.cellsSet(disp, base + Display.dpOuter(), Display.otBlock());
-                            Port.cellsSet(disp, base + Display.dpInner(), Display.itFlowRoot());
-                            Port.cellsSet(disp, base + Display.dpReplaced(), Tags.unNone());
-                            Port.cellsSet(disp, hbase + Display.dpReplaced(), Boxtree.unForeignHost());
-                            shown = 1;
-                            count += 1;
-                        }
-                    }
-                }
-                if ((shown < 1) && ((base + Display.dpSize()) < (Port.cellsLen(disp) + 1))) {
-                    Port.cellsSet(disp, base + Display.dpOuter(), Display.otNone());
-                }
-            }
+            count += foDisplayOne(nodes, attrs, text, el, disp, touched);
+            Port.cellsDrop(touched, 0);
             el += 1;
         }
         return count;

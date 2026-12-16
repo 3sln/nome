@@ -610,6 +610,11 @@
                                  :java "Port.bytesDrop({0}, {1})"
                                  :csharp "Port.BytesDrop({0}, {1})"}
                                 {:tag I32})
+           'bytes-view (kl/call {:go "port.BytesBlob({0})"
+                                 :rust "(&({0})[..])"
+                                 :java "Port.bytesView({0})"
+                                 :csharp "Port.BytesView({0})"}
+                                {:tag Blob})
            'bytes-blob (kl/call {:go "port.BytesBlob({0})"
                                  :rust "(&({0})[..])"
                                  :java "Port.bytesBlob({0})"

@@ -209,9 +209,7 @@ pub fn uf_metrics(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells,
     }
     return asked;
 }
-pub fn uf_spells_from(t: &[u8], from: i32) -> i32 {
-    // `uf-spells-lh` over the bytes from `from` on.
-    let n: i32 = crate::port::blob_len(t);
+pub fn uf_spells_range(t: &[u8], from: i32, n: i32) -> i32 {
     let mut j: i32 = from;
     if j < 0 {
         j = 0;
@@ -227,6 +225,9 @@ pub fn uf_spells_from(t: &[u8], from: i32) -> i32 {
         j += 1;
     }
     return 0;
+}
+pub fn uf_spells_from(t: &[u8], from: i32) -> i32 {
+    return uf_spells_range(t, from, crate::port::blob_len(t));
 }
 pub fn uf_node_marks(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, mut marks: &mut crate::port::Cells) -> i32 {
     // The marks `uf-metrics` makes for node `el`'s own rows.

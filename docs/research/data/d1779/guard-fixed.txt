@@ -1,0 +1,2 @@
+     D1780 reference: 1701170 operations, bound 9x
+  ok   D1780 footnote-area work: 4.49x (bound 9x, 1701170/7631071 operations, 8/32 calls)

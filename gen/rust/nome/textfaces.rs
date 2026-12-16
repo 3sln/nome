@@ -547,6 +547,39 @@ pub fn tf_face_sizes(mut memo: &mut crate::port::Cells, sizes: &mut crate::port:
     }
     return n;
 }
+pub fn tf_face_area(mut memo: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, el: i32, source_end: i32) -> i32 {
+    // The synthetic area reuses a node and the offsets of its text.
+    // Forget those entries even when two candidates' font names have
+    // the same length. The source nodes' text and sizes stay fixed.
+    let face: i32 = tf_memo_face(memo) + el;
+    let weight: i32 = tf_memo_weight(memo) + el;
+    let at: i32 = tf_memo_sizes(memo) + el;
+    let base: i32 = tf_memo_base(memo);
+    let fallback: i32 = tf_memo_hash(memo);
+    let held: i32 = tf_memo_held(memo);
+    let mut i: i32 = 0;
+    crate::port::cells_set(memo, face, -1);
+    crate::port::cells_set(memo, weight, -1);
+    crate::port::cells_set(memo, at, ul_font_size(sizes, el, root));
+    while i < tf_base_rows() {
+        let row: i32 = base + (i * tf_base_stride());
+        if crate::port::cells_at(memo, row) >= source_end {
+            crate::port::cells_set(memo, row + 9, -1);
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < tf_hash_rows() {
+        let row: i32 = fallback + (i * 3);
+        if crate::port::cells_at(memo, row) == el {
+            let count: i32 = crate::port::cells_at(memo, held) - 1;
+            crate::port::cells_set(memo, row, -1);
+            crate::port::cells_set(memo, held, count);
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub(crate) fn tf_said_none(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // 1 when the element's computed keyword at `slot` is `none`.
     let from: i32 = ut_from(t, rows, el, slot);

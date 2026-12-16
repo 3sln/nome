@@ -531,6 +531,33 @@
           (set el (+ el 1))))
     (return n)))
 
+(defn ^:pub ^I32 tf-face-area [^:mut ^Cells memo ^Cells sizes ^I32 root ^I32 el ^I32 source-end]
+  (comment "The synthetic area reuses a node and the offsets of its text.")
+  (comment "Forget those entries even when two candidates' font names have")
+  (comment "the same length. The source nodes' text and sizes stay fixed.")
+  (let [^I32 face (+ (tf-memo-face memo) el)
+        ^I32 weight (+ (tf-memo-weight memo) el)
+        ^I32 at (+ (tf-memo-sizes memo) el)
+        ^I32 base (tf-memo-base memo) ^I32 fallback (tf-memo-hash memo)
+        ^I32 held (tf-memo-held memo) ^:mut ^I32 i 0]
+    (cells-set memo face -1)
+    (cells-set memo weight -1)
+    (cells-set memo at (ul-font-size sizes el root))
+    (while (< i (tf-base-rows))
+      (do (let [^I32 row (+ base (* i (tf-base-stride)))]
+            (if (>= (cells-at memo row) source-end)
+              (cells-set memo (+ row 9) -1)))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (tf-hash-rows))
+      (do (let [^I32 row (+ fallback (* i 3))]
+            (if (== (cells-at memo row) el)
+              (let [^I32 count (- (cells-at memo held) 1)]
+                (cells-set memo row -1)
+                (cells-set memo held count))))
+          (set i (+ i 1)))))
+  (return 0))
+
 (defn ^I32 tf-said-none [^Blob t ^Cells rows ^I32 el ^I32 slot]
   (comment "1 when the element's computed keyword at `slot` is `none`.")
   (let [^I32 from (ut-from t rows el slot) ^I32 to (ut-to t rows el slot)]

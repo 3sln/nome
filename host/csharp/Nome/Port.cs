@@ -232,6 +232,9 @@ internal static class Port {
         return n;
     }
 
+    // Borrowed backing array. Read only the first b.N bytes before mutating b.
+    internal static byte[] BytesView(Bytes b) => b.V;
+
     public static byte[] BytesBlob(Bytes b) {
         var o = new byte[b.N];
         System.Array.Copy(b.V, o, b.N);

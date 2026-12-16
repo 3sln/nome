@@ -203,9 +203,7 @@ final class Unitfaces {
         }
         return asked;
     }
-    public static int ufSpellsFrom(byte[] t, int from) {
-        // `uf-spells-lh` over the bytes from `from` on.
-        int n = Port.blobLen(t);
+    public static int ufSpellsRange(byte[] t, int from, int n) {
         int j = from;
         if (j < 0) {
             j = 0;
@@ -221,6 +219,9 @@ final class Unitfaces {
             j += 1;
         }
         return 0;
+    }
+    public static int ufSpellsFrom(byte[] t, int from) {
+        return ufSpellsRange(t, from, Port.blobLen(t));
     }
     public static int ufNodeMarks(byte[] t, Port.Cells rows, Port.Cells nodes, int el, Port.Cells marks) {
         // The marks `uf-metrics` makes for node `el`'s own rows.

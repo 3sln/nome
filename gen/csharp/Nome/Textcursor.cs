@@ -21,20 +21,14 @@ internal static class Textcursor {
         }
         return Boxtree.BxAt(boxes, b, Boxtree.BfEl());
     }
-    public static int TcxFilter(Port.Cells boxes, Port.Cells consumed, Port.Cells cps, Port.Cells owner, Port.Cells levels) {
+    public static int TcxFilter(Port.Cells boxes, Port.Cells consumed, Port.Cells cps, Port.Cells owner, Port.Cells levels, Port.Cells counts) {
         if (Port.CellsLen(consumed) == 0) {
             return 0;
         }
-        Port.Cells counts = Port.NewCells();
         Port.Cells cp = Port.NewCells();
         Port.Cells ow = Port.NewCells();
         Port.Cells lv = Port.NewCells();
         int i = 0;
-        while (i < Port.CellsLen(consumed)) {
-            Port.CellsPush(counts, 0);
-            i += 1;
-        }
-        i = 0;
         while (i < Port.CellsLen(cps)) {
             int key = TcxKey(boxes, owner, i);
             int keep = 1;
@@ -53,19 +47,25 @@ internal static class Textcursor {
             }
             i += 1;
         }
+        i = 0;
+        while (i < Port.CellsLen(owner)) {
+            int key = TcxKey(boxes, owner, i);
+            if ((key >= 0) && (key < Port.CellsLen(consumed))) {
+                Port.CellsSet(counts, key, 0);
+            }
+            i += 1;
+        }
         TcxCopy(cp, cps);
         TcxCopy(ow, owner);
         TcxCopy(lv, levels);
         return 1;
     }
-    public static int TcxTrace(Port.Cells boxes, Port.Cells consumed, Port.Cells owner, Port.Cells @out, int para, Port.Cells trace) {
+    public static int TcxTrace(Port.Cells boxes, Port.Cells consumed, Port.Cells owner, Port.Cells @out, int para, Port.Cells trace, Port.Cells counts) {
         if (Port.CellsLen(consumed) == 0) {
             return 0;
         }
-        Port.Cells counts = Port.NewCells();
         int line = 0;
         int at = 0;
-        TcxCopy(consumed, counts);
         while (line < Lines.LnLineCount(@out)) {
             int end = Port.CellsLen(owner);
             if ((line + 1) < Lines.LnLineCount(@out)) {
@@ -73,16 +73,24 @@ internal static class Textcursor {
             }
             while (at < end) {
                 int key = TcxKey(boxes, owner, at);
-                if ((key >= 0) && (key < Port.CellsLen(counts))) {
+                if ((key >= 0) && (key < Port.CellsLen(consumed))) {
                     Port.CellsSet(counts, key, Port.CellsAt(counts, key) + 1);
                     Port.CellsPush(trace, para);
                     Port.CellsPush(trace, line);
                     Port.CellsPush(trace, key);
-                    Port.CellsPush(trace, Port.CellsAt(counts, key));
+                    Port.CellsPush(trace, Port.CellsAt(consumed, key) + Port.CellsAt(counts, key));
                 }
                 at += 1;
             }
             line += 1;
+        }
+        at = 0;
+        while (at < Port.CellsLen(owner)) {
+            int key = TcxKey(boxes, owner, at);
+            if ((key >= 0) && (key < Port.CellsLen(consumed))) {
+                Port.CellsSet(counts, key, 0);
+            }
+            at += 1;
         }
         return line;
     }
@@ -101,75 +109,5 @@ internal static class Textcursor {
             at += 4;
         }
         return changed;
-    }
-    internal static int TcxStateMarker() {
-        return -1143;
-    }
-    public static int TcxStateBegin(Port.Cells consumed, Port.Cells stats) {
-        while (Port.CellsLen(stats) < 4) {
-            Port.CellsPush(stats, 0);
-        }
-        Port.CellsDrop(stats, 4);
-        Port.CellsPush(stats, TcxStateMarker());
-        Port.CellsPush(stats, Port.CellsLen(consumed));
-        int i = 0;
-        while (i < Port.CellsLen(consumed)) {
-            Port.CellsPush(stats, Port.CellsAt(consumed, i));
-            i += 1;
-        }
-        return 0;
-    }
-    public static int TcxStateLoad(Port.Cells stats, Port.Cells consumed) {
-        Port.CellsDrop(consumed, 0);
-        if (Port.CellsLen(stats) < 6) {
-            return 0;
-        }
-        if (Port.CellsAt(stats, 4) != TcxStateMarker()) {
-            return 0;
-        }
-        int end = 6 + Port.CellsAt(stats, 5);
-        int i = 6;
-        while (i < end) {
-            Port.CellsPush(consumed, Port.CellsAt(stats, i));
-            i += 1;
-        }
-        return 1;
-    }
-    public static int TcxStateFinish(Port.Cells stats, Port.Cells trace, Port.Cells rects) {
-        int end = 6 + Port.CellsAt(stats, 5);
-        int i = 0;
-        Port.CellsDrop(stats, end);
-        Port.CellsPush(stats, Port.CellsLen(trace));
-        while (i < Port.CellsLen(trace)) {
-            Port.CellsPush(stats, Port.CellsAt(trace, i));
-            i += 1;
-        }
-        Port.CellsPush(stats, Port.CellsLen(rects));
-        i = 0;
-        while (i < Port.CellsLen(rects)) {
-            Port.CellsPush(stats, Port.CellsAt(rects, i));
-            i += 1;
-        }
-        return 0;
-    }
-    public static int TcxStateRead(Port.Cells stats, Port.Cells trace, Port.Cells rects) {
-        Port.CellsDrop(trace, 0);
-        Port.CellsDrop(rects, 0);
-        int head = 6 + Port.CellsAt(stats, 5);
-        int at = 0;
-        int end = 0;
-        at = head + 1;
-        end = at + Port.CellsAt(stats, head);
-        while (at < end) {
-            Port.CellsPush(trace, Port.CellsAt(stats, at));
-            at += 1;
-        }
-        end = (at + 1) + Port.CellsAt(stats, at);
-        at += 1;
-        while (at < end) {
-            Port.CellsPush(rects, Port.CellsAt(stats, at));
-            at += 1;
-        }
-        return 0;
     }
 }

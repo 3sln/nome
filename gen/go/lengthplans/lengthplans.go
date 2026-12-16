@@ -13,15 +13,8 @@ func lpMagic() int32 {
 	return -1179001
 }
 
-func LpFooter(data *port.Cells) int32 {
+func lpCheckedFooter(data *port.Cells, n int32) int32 {
 	dataV := data.V
-	var n int32 = int32(len(dataV))
-	if n < 4 {
-		return -1
-	}
-	if dataV[n-1] != lpMagic() {
-		return -1
-	}
 	var f int32 = n - 4
 	var dense int32 = dataV[n-4]
 	var pool int32 = dataV[n-3]
@@ -35,13 +28,46 @@ func LpFooter(data *port.Cells) int32 {
 	return f
 }
 
+func LpFooter(data *port.Cells) int32 {
+	dataV := data.V
+	var n int32 = int32(len(dataV))
+	if n < 4 {
+		return -1
+	}
+	if dataV[n-1] != lpMagic() {
+		return -1
+	}
+	return lpCheckedFooter(data, n)
+}
+
+func lpAreaFooter(data *port.Cells) int32 {
+	dataV := data.V
+	var n int32 = int32(len(dataV))
+	if n >= 4 {
+		if dataV[n-1] == -1179002 {
+			return n - 4
+		}
+	}
+	return -1
+}
+
 func LpDenseSize(data *port.Cells) int32 {
 	dataV := data.V
-	var f int32 = LpFooter(data)
-	if f < 0 {
-		return int32(len(dataV))
+	var n int32 = int32(len(dataV))
+	if n < 4 {
+		return n
 	}
-	return dataV[f]
+	var marker int32 = dataV[n-1]
+	if marker == -1179002 {
+		return dataV[n-4]
+	}
+	if marker == lpMagic() {
+		var f int32 = lpCheckedFooter(data, n)
+		if f >= 0 {
+			return dataV[f]
+		}
+	}
+	return int32(len(dataV))
 }
 
 func LpCount(data *port.Cells) int32 {
@@ -82,9 +108,8 @@ func LpPayloadSize(data *port.Cells, payload int32) int32 {
 	return header + count
 }
 
-func LpFind(data *port.Cells, key int32) int32 {
+func lpFindIn(data *port.Cells, key int32, f int32) int32 {
 	dataV := data.V
-	var f int32 = LpFooter(data)
 	if f < 0 {
 		return -1
 	}
@@ -109,9 +134,22 @@ func LpFind(data *port.Cells, key int32) int32 {
 	return payload
 }
 
-func LpHasNode(data *port.Cells, node int32, slots int32) int32 {
+func LpFind(data *port.Cells, key int32) int32 {
 	dataV := data.V
-	var f int32 = LpFooter(data)
+	var area int32 = lpAreaFooter(data)
+	if area >= 0 {
+		var local int32 = lpFindIn(data, key, dataV[area+2])
+		if local >= 0 {
+			return local
+		}
+		return lpFindIn(data, key, dataV[area+1])
+	}
+	var footer int32 = LpFooter(data)
+	return lpFindIn(data, key, footer)
+}
+
+func lpHasNodeIn(data *port.Cells, node int32, slots int32, f int32) int32 {
+	dataV := data.V
 	if f < 0 {
 		return 0
 	}
@@ -126,6 +164,19 @@ func LpHasNode(data *port.Cells, node int32, slots int32) int32 {
 		return 1
 	}
 	return 0
+}
+
+func LpHasNode(data *port.Cells, node int32, slots int32) int32 {
+	dataV := data.V
+	var area int32 = lpAreaFooter(data)
+	if area >= 0 {
+		if lpHasNodeIn(data, node, slots, dataV[area+2]) == 1 {
+			return 1
+		}
+		return lpHasNodeIn(data, node, slots, dataV[area+1])
+	}
+	var footer int32 = LpFooter(data)
+	return lpHasNodeIn(data, node, slots, footer)
 }
 
 func LpBranch(prog *port.Cells) int32 {
@@ -254,6 +305,22 @@ func LpAttach(data *port.Cells, pool *port.Cells, keys *port.Cells) int32 {
 	port.CellsPush(data, np)
 	port.CellsPush(data, nk/2)
 	port.CellsPush(data, lpMagic())
+	return 0
+}
+
+func LpAttachArea(data *port.Cells, pool *port.Cells, keys *port.Cells, base int32) int32 {
+	// An area's plans follow its own length rows. Keep the document's
+	// pool and keys in place, with a footer linking both segments.
+	var dense int32 = port.CellsLen(data)
+	var local int32 = -1
+	LpAttach(data, pool, keys)
+	if base >= 0 {
+		local = LpFooter(data)
+		port.CellsPush(data, dense)
+		port.CellsPush(data, base)
+		port.CellsPush(data, local)
+		port.CellsPush(data, -1179002)
+	}
 	return 0
 }
 

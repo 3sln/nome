@@ -604,6 +604,41 @@ func TfFaceSizes(memo *port.Cells, sizes *port.Cells, root int32) int32 {
 	return n
 }
 
+func TfFaceArea(memo *port.Cells, sizes *port.Cells, root int32, el int32, sourceEnd int32) int32 {
+	memoV := memo.V
+	// The synthetic area reuses a node and the offsets of its text.
+	// Forget those entries even when two candidates' font names have
+	// the same length. The source nodes' text and sizes stay fixed.
+	var face int32 = tfMemoFace(memo) + el
+	var weight int32 = tfMemoWeight(memo) + el
+	var at int32 = tfMemoSizes(memo) + el
+	var base int32 = tfMemoBase(memo)
+	var fallback int32 = tfMemoHash(memo)
+	var held int32 = tfMemoHeld(memo)
+	var i int32 = 0
+	memoV[face] = -1
+	memoV[weight] = -1
+	memoV[at] = usedlen.UlFontSize(sizes, el, root)
+	for i < TfBaseRows() {
+		var row int32 = base + (i * TfBaseStride())
+		if memoV[row] >= sourceEnd {
+			memoV[row+9] = -1
+		}
+		i += 1
+	}
+	i = 0
+	for i < TfHashRows() {
+		var row int32 = fallback + (i * 3)
+		if memoV[row] == el {
+			var count int32 = memoV[held] - 1
+			memoV[row] = -1
+			memoV[held] = count
+		}
+		i += 1
+	}
+	return 0
+}
+
 func tfSaidNone(t []byte, rows *port.Cells, el int32, slot int32) int32 {
 	// 1 when the element's computed keyword at `slot` is `none`.
 	var from int32 = usedtext.UtFrom(t, rows, el, slot)

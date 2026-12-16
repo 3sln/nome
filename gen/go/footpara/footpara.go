@@ -16,11 +16,11 @@ import (
 	"nome/emitloop"
 	"nome/footnote"
 	"nome/fragment"
+	"nome/htmltransform"
 	"nome/inlinerect"
 	"nome/intrinsic"
 	"nome/kwtable"
 	"nome/layoutfill"
-	"nome/lengthplans"
 	"nome/margin"
 	"nome/pagectx"
 	"nome/paint"
@@ -170,29 +170,20 @@ func fpBreaks(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, 
 	return 0
 }
 
-func FpStates(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, frags *port.Cells, placed *port.Cells, trace *port.Cells, cursor *port.Cells, oldstate *port.Cells, nextcursor *port.Cells, nextstate *port.Cells) int32 {
+func FpStatesArea(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, frags *port.Cells, placed *port.Cells, trace *port.Cells, nextcursor *port.Cells, nextstate *port.Cells, work *port.Cells) int32 {
 	traceV := trace.V
-	cursorV := cursor.V
 	nextcursorV := nextcursor.V
+	nextstateV := nextstate.V
+	workV := work.V
 	var bs *port.Cells = port.NewCells()
-	var seen *port.Cells = port.NewCells()
-	var ns *port.Cells = port.NewCells()
-	var totals *port.Cells = port.NewCells()
+	var n int32 = int32(len(nextcursorV))
 	var i int32 = 0
 	var rk int32 = 0
-	FpCopy(oldstate, nextstate)
-	FpCopy(cursor, totals)
-	for i < int32(len(cursorV)) {
-		port.CellsPush(seen, 0)
-		port.CellsPush(ns, 0)
-		i += 1
-	}
-	i = 0
 	for i < int32(len(traceV)) {
 		var key int32 = traceV[i+2]
-		var n int32 = traceV[i+3]
-		if n > port.CellsAt(totals, key) {
-			port.CellsSet(totals, key, n)
+		var total int32 = traceV[i+3]
+		if total > workV[key] {
+			workV[key] = total
 		}
 		i += 4
 	}
@@ -218,7 +209,7 @@ func FpStates(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, frags *por
 		i = boxtree.BxRanked(boxes, rk)
 		var el int32 = boxtree.BxAt(boxes, i, boxtree.BfEl())
 		if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText()) {
-			if nextcursorV[el] >= port.CellsAt(totals, el) {
+			if nextcursorV[el] >= workV[el] {
 				port.CellsSet(bs, i, 2)
 			} else if nextcursorV[el] > 0 {
 				port.CellsSet(bs, i, 1)
@@ -229,8 +220,8 @@ func FpStates(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, frags *por
 				var k int32 = 0
 				var all int32 = 1
 				var any int32 = 0
-				if (el >= 0) && (el < port.CellsLen(totals)) {
-					if nextcursorV[el] < port.CellsAt(totals, el) {
+				if (el >= 0) && (el < n) {
+					if nextcursorV[el] < workV[el] {
 						all = 0
 					}
 					if nextcursorV[el] > 0 {
@@ -254,26 +245,62 @@ func FpStates(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, frags *por
 				}
 			}
 		}
-		if (el >= 0) && (el < port.CellsLen(seen)) {
+		if (el >= 0) && (el < n) {
 			var state int32 = port.CellsAt(bs, i)
-			if port.CellsAt(seen, el) == 0 {
-				port.CellsSet(seen, el, 1)
-				port.CellsSet(ns, el, state)
-			} else if (state != 2) || (port.CellsAt(ns, el) != 2) {
-				if (state > 0) || (port.CellsAt(ns, el) > 0) {
-					port.CellsSet(ns, el, 1)
+			if workV[n+el] == 0 {
+				workV[n+el] = 1
+				workV[(n*2)+el] = state
+			} else if (state != 2) || (workV[(n*2)+el] != 2) {
+				if (state > 0) || (workV[(n*2)+el] > 0) {
+					workV[(n*2)+el] = 1
 				} else {
-					port.CellsSet(ns, el, 0)
+					workV[(n*2)+el] = 0
 				}
 			}
 		}
 		rk -= 1
 	}
 	i = 0
-	for i < port.CellsLen(ns) {
-		if port.CellsAt(ns, i) > port.CellsAt(nextstate, i) {
-			port.CellsSet(nextstate, i, port.CellsAt(ns, i))
+	for i < boxtree.BxCount(boxes) {
+		var el int32 = boxtree.BxAt(boxes, i, boxtree.BfEl())
+		if (el >= 0) && (el < n) {
+			var at int32 = (n * 2) + el
+			var value int32 = workV[(n*2)+el]
+			if value > nextstateV[el] {
+				nextstateV[el] = value
+			}
+			workV[at] = 0
+			workV[n+el] = 0
 		}
+		i += 1
+	}
+	i = 0
+	for i < int32(len(traceV)) {
+		workV[traceV[i+2]] = 0
+		i += 4
+	}
+	return 0
+}
+
+func FpStates(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, frags *port.Cells, placed *port.Cells, trace *port.Cells, cursor *port.Cells, oldstate *port.Cells, nextcursor *port.Cells, nextstate *port.Cells) int32 {
+	cursorV := cursor.V
+	var work *port.Cells = port.NewCells()
+	FpCopy(oldstate, nextstate)
+	port.CellsFill(work, int32(len(cursorV))*3, 0)
+	return FpStatesArea(boxes, kids, nodes, frags, placed, trace, nextcursor, nextstate, work)
+}
+
+func FpUpdate(changed *port.Cells, srcCursor *port.Cells, srcState *port.Cells, dstCursor *port.Cells, dstState *port.Cells) int32 {
+	changedV := changed.V
+	srcCursorV := srcCursor.V
+	srcStateV := srcState.V
+	dstCursorV := dstCursor.V
+	dstStateV := dstState.V
+	var i int32 = 0
+	for i < int32(len(changedV)) {
+		var el int32 = changedV[i]
+		dstCursorV[el] = srcCursorV[el]
+		dstStateV[el] = srcStateV[el]
 		i += 1
 	}
 	return 0
@@ -302,17 +329,12 @@ func fpAnchorPut(seen *port.Cells, out *port.Cells, node int32, page int32, x in
 	return 0
 }
 
-func fpAnchors(records *port.Cells, from int32, want int32, boxes *port.Cells, nodes *port.Cells, texts *port.Cells, placed *port.Cells, cursor *port.Cells, nextcursor *port.Cells, page int32, out *port.Cells) int32 {
+func fpAnchors(records *port.Cells, from int32, want int32, boxes *port.Cells, nodes *port.Cells, texts *port.Cells, placed *port.Cells, cursor *port.Cells, nextcursor *port.Cells, page int32, out *port.Cells, seen *port.Cells) int32 {
 	cursorV := cursor.V
 	nextcursorV := nextcursor.V
-	var seen *port.Cells = port.NewCells()
+	seenV := seen.V
 	var i int32 = 0
 	var ri int32 = 0
-	for i < int32(len(cursorV)) {
-		port.CellsPush(seen, 0)
-		i += 1
-	}
-	i = 0
 	for i < round.RdFpCount(placed) {
 		var el int32 = boxtree.BxAt(boxes, round.RdFpAt(placed, i, round.RdFpBox()), boxtree.BfEl())
 		if (el >= 0) && (el < int32(len(cursorV))) {
@@ -353,6 +375,11 @@ func fpAnchors(records *port.Cells, from int32, want int32, boxes *port.Cells, n
 			}
 		}
 		ri += 1
+	}
+	i = 0
+	for i < port.CellsLen(out) {
+		seenV[port.CellsAt(out, i)] = 0
+		i += 4
 	}
 	return 0
 }
@@ -409,7 +436,7 @@ func FpFinished(nodes *port.Cells, state *port.Cells, records *port.Cells, from 
 	return port.CellsLen(out)
 }
 
-func FpAreaLengths(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, lt []byte, localrows *port.Cells, ns *port.Cells, area int32, root int32, vw int32, vh int32, sizes *port.Cells, lens *port.Cells, wplans *port.Cells, wkey *port.Cells, um *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lhs *port.Cells) int32 {
+func fpAreaLengthsRange(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, lt []byte, localrows *port.Cells, ns *port.Cells, area int32, root int32, vw int32, vh int32, sizes *port.Cells, lens *port.Cells, wplans *port.Cells, wkey *port.Cells, um *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lhs *port.Cells, endText int32) int32 {
 	// Answers 1 when the document was filled again (a new key). `lhs` is
 	// the fill's `lh` memo (`ul-fill-lhs`), kept with the base: a node a
 	// cell, the area's emptied each call.
@@ -427,7 +454,7 @@ func FpAreaLengths(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, ro
 	}
 	spells = spelt
 	if spells == 0 {
-		spells = unitfaces.UfSpellsFrom(lt, port.BlobLen(t)-1)
+		spells = unitfaces.UfSpellsRange(lt, port.BlobLen(t)-1, endText)
 	}
 	unitfaces.UfNodeMarks(lt, localrows, ns, area, marks)
 	if spells == 1 {
@@ -466,8 +493,6 @@ func FpAreaLengths(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, ro
 	port.CellsSet(key, 2, last)
 	if fpSame(key, wkey) == 0 {
 		var extra *port.Cells = port.NewCells()
-		var f int32 = -1
-		var end int32 = 0
 		refilled = 1
 		port.CellsDrop(wkey, 0)
 		i = 0
@@ -488,19 +513,9 @@ func FpAreaLengths(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, ro
 		usedlen.UlLhMemo(lhs, nodes, um, root)
 		port.CellsPush(lhs, -1)
 		usedlen.UlFillLhs(t, rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), um, port.NewCells(), root, vw, vh, lhs, 0)
-		f = lengthplans.LpFooter(lens)
-		end = port.CellsLen(lens)
-		if f >= 0 {
-			end = port.CellsAt(lens, f)
-		}
 		port.CellsPush(wplans, port.CellsLen(sizes))
-		port.CellsPush(wplans, end)
+		port.CellsPush(wplans, port.CellsLen(lens))
 		port.CellsPush(wplans, usedlen.UlFilled(lens))
-		i = end
-		for i < port.CellsLen(lens) {
-			port.CellsPush(wplans, port.CellsAt(lens, i))
-			i += 1
-		}
 	}
 	// The area's own metrics, then its lengths.
 	if (last == 1) && (int32(len(faces)) > 0) {
@@ -509,8 +524,12 @@ func FpAreaLengths(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, ro
 	if (2 + area) < port.CellsLen(lhs) {
 		port.CellsSet(lhs, 2+area, -1)
 	}
-	usedlen.UlFillLhs(lt, localrows, ns, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), um, port.NewCells(), root, vw, vh, lhs, 0)
+	usedlen.UlFillArea(lt, localrows, ns, sizes, lens, um, root, vw, vh, lhs)
 	return refilled
+}
+
+func FpAreaLengths(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, lt []byte, localrows *port.Cells, ns *port.Cells, area int32, root int32, vw int32, vh int32, sizes *port.Cells, lens *port.Cells, wplans *port.Cells, wkey *port.Cells, um *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lhs *port.Cells) int32 {
+	return fpAreaLengthsRange(faces, fdesc, fspan, t, rows, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, um, ff, fnm, ftx, cover, ranges, memo, lhs, port.BlobLen(lt))
 }
 
 func FpBaseRestore(sizes *port.Cells, lens *port.Cells, wplans *port.Cells) int32 {
@@ -521,7 +540,6 @@ func FpBaseRestore(sizes *port.Cells, lens *port.Cells, wplans *port.Cells) int3
 	var filled int32 = wplansV[2]
 	var now int32 = usedlen.UlFilled(lens)
 	var e int32 = filled
-	var i int32 = 3
 	port.CellsDrop(sizes, wplansV[0])
 	port.CellsDrop(lens, wplansV[1])
 	for e < now {
@@ -529,15 +547,61 @@ func FpBaseRestore(sizes *port.Cells, lens *port.Cells, wplans *port.Cells) int3
 		e += 1
 	}
 	port.CellsSet(lens, 2, filled)
-	for i < int32(len(wplansV)) {
-		port.CellsPush(lens, wplansV[i])
-		i += 1
-	}
 	return 1
 }
 
-func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, records *port.Cells, from int32, want int32, cursor *port.Cells, state *port.Cells, rel int32, page int32, prog int32, avail int32, room int32, x int32, bottom int32, mode int32, dir int32, root int32, vw int32, vh int32, info *port.Cells, nextcursor *port.Cells, nextstate *port.Cells, status *port.Cells, tape *port.Cells, plinks *port.Cells, anchors *port.Cells, unicode *port.Cells, sizes *port.Cells, lens *port.Cells, wplans *port.Cells, wkey *port.Cells, wum *port.Cells, wff *port.Cells, wfnm *port.Cells, wftx *port.Cells, wcover *port.Cells, wranges *port.Cells, wmemo *port.Cells, ns *port.Cells, wlhs *port.Cells) int32 {
+func FpPrepare(sourceboxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, pgen *port.Cells, pimg *port.Cells, records *port.Cells, ns *port.Cells, localrows *port.Cells, mt *port.Bytes, pg *port.Cells, disp *port.Cells, images *port.Cells, owners *port.Cells, present *port.Cells, nextcursor *port.Cells, nextstate *port.Cells, work *port.Cells) int32 {
+	pimgV := pimg.V
+	var n int32 = dom.NodeCount(nodes)
+	var i int32 = 0
+	FpCopy(nodes, ns)
+	dom.NewElement(ns, 0, 0, -1, 0)
+	usedtext.UtLocal(rows, n+1, port.NewCells(), localrows)
+	if usedtext.UtSparseEnd(localrows) >= 0 {
+		var base int32 = port.CellsLen(localrows)
+		usedtext.UtOverlayTrailer(localrows, base, usedtext.UtAnyMask(t, rows), usedtext.UtAnyBlend(t, rows), htmltransform.HtAny(t, rows), usedtext.UtAnyClip(t, rows))
+	}
+	for i < port.BlobLen(t) {
+		port.BytesPush(mt, port.BlobU8(t, i))
+		i += 1
+	}
+	FpCopy(pgen, pg)
+	i = 0
+	for i < footnote.FnRecordCount(records) {
+		boxtree.PgClearSlot(pg, footnote.FnRecordAt(records, i, 1), boxtree.PgFootnoteCall())
+		i += 1
+	}
+	layoutfill.LoDisplayInit(disp, n+1)
+	port.CellsFill(images, n+1, 0)
+	i = 0
+	for i < int32(len(pimgV)) {
+		port.CellsSet(images, pimgV[i], 1)
+		layoutfill.LoDisplayPicture(disp, pimgV[i])
+		i += 1
+	}
+	port.CellsFill(owners, n, -1)
+	i = 0
+	for i < boxtree.BxCount(sourceboxes) {
+		var b int32 = boxtree.BxRanked(sourceboxes, i)
+		var el int32 = boxtree.BxAt(sourceboxes, b, boxtree.BfEl())
+		if el >= 0 {
+			if port.CellsAt(owners, el) < 0 {
+				port.CellsSet(owners, el, b)
+			}
+		}
+		i += 1
+	}
+	port.CellsFill(present, n+1, 0)
+	port.CellsFill(nextcursor, n, 0)
+	port.CellsFill(nextstate, n, 0)
+	port.CellsFill(work, n*3, 0)
+	return 0
+}
+
+func FpLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, records *port.Cells, from int32, want int32, cursor *port.Cells, state *port.Cells, rel int32, page int32, prog int32, avail int32, room int32, x int32, bottom int32, mode int32, dir int32, root int32, vw int32, vh int32, info *port.Cells, nextcursor *port.Cells, nextstate *port.Cells, status *port.Cells, tape *port.Cells, plinks *port.Cells, anchors *port.Cells, unicode *port.Cells, sizes *port.Cells, lens *port.Cells, wplans *port.Cells, wkey *port.Cells, wum *port.Cells, wff *port.Cells, wfnm *port.Cells, wftx *port.Cells, wcover *port.Cells, wranges *port.Cells, wmemo *port.Cells, ns *port.Cells, wlhs *port.Cells, localrows *port.Cells, mt *port.Bytes, pg *port.Cells, disp *port.Cells, pimageBits *port.Cells, owners *port.Cells, present *port.Cells, work *port.Cells, changed *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells) int32 {
 	stateV := state.V
+	nextstateV := nextstate.V
+	ownersV := owners.V
 	// D1749 (ST40 (d)): `sizes` ... `wmemo`, `wlhs` are the RUN'S: the document's
 	// used lengths filled once a key (`fp-area-lengths`); and `ns`, its
 	// node arena copied once a run: a call appends the area, links the
@@ -550,8 +614,7 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	port.CellsDrop(plinks, 0)
 	port.CellsDrop(anchors, 0)
 	port.CellsDrop(unicode, 0)
-	FpCopy(cursor, nextcursor)
-	FpCopy(state, nextstate)
+	port.CellsDrop(changed, 0)
 	if want == 0 {
 		port.CellsPush(info, 0)
 		port.CellsPush(info, 0)
@@ -560,12 +623,8 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	}
 	var undo *port.Cells = port.NewCells()
 	var txt *port.Cells = text
-	var localrows *port.Cells = port.NewCells()
-	var mt *port.Bytes = port.NewBytes()
-	var pg *port.Cells = port.NewCells()
 	var boxes *port.Cells = port.NewCells()
 	var kids *port.Cells = port.NewCells()
-	var disp *port.Cells = port.NewCells()
 	var facts *port.Cells = port.NewCells()
 	var model *port.Cells = port.NewCells()
 	var brk *port.Cells = port.NewCells()
@@ -586,18 +645,12 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	var previous int32 = -1
 	var complete int32 = 0
 	var started int32 = 0
-	// D1749: the text arena is read only here, so it is not copied.
-	if port.CellsLen(ns) == 0 {
-		FpCopy(nodes, ns)
-	}
-	FpCopy(pgen, pg)
-	for i < port.BlobLen(t) {
-		port.BytesPush(mt, port.BlobU8(t, i))
-		i += 1
-	}
-	var area int32 = dom.NewElement(ns, 0, 0, -1, 0)
+	var area int32 = dom.NodeCount(nodes)
 	var own *port.Cells = port.NewCells()
 	var fin *port.Cells = port.NewCells()
+	var rowUndo *port.Cells = port.NewCells()
+	dom.NodePut(ns, area, dom.NfFirst(), -1)
+	dom.NodePut(ns, area, dom.NfLast(), -1)
 	port.CellsPush(own, area)
 	FpFinished(ns, state, records, from, want, fin)
 	i = 0
@@ -612,7 +665,7 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 		port.CellsPush(own, footnote.FnRecordAt(records, i, 1))
 		i += 1
 	}
-	usedtext.UtLocal(rows, area+1, own, localrows)
+	var oldRows int32 = usedtext.UtOverlay(localrows, own, rowUndo)
 	fpRootRow(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows)
 	i = 0
 	for i < port.CellsLen(fin) {
@@ -625,12 +678,6 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 		} else {
 			fpWord(localrows, mt, el, usedtext.UsDisplay(), 0, 4)
 		}
-		i += 1
-	}
-	i = 0
-	for i < footnote.FnRecordCount(records) {
-		var el int32 = footnote.FnRecordAt(records, i, 1)
-		boxtree.PgClearSlot(pg, el, boxtree.PgFootnoteCall())
 		i += 1
 	}
 	i = from
@@ -657,11 +704,21 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 		previous = el
 		i += 1
 	}
+	var endText int32 = port.BytesPush(mt, 0)
 	var lt []byte = port.BytesBlob(mt)
 	// D1749: the document's lengths are the run's; this fills the
 	// area's, as the whole fill (`uf-used-fill`) did.
-	FpAreaLengths(faces, fdesc, fspan, t, rows, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wlhs)
-	layoutfill.LoDisplay(ns, attrs, txt, lt, localrows, imgs, 1, area, pimg, port.NewCells(), port.NewCells(), disp)
+	var refilled int32 = fpAreaLengthsRange(faces, fdesc, fspan, t, rows, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wlhs, endText)
+	if (refilled == 1) || (port.CellsLen(memo) == 0) {
+		textfaces.TfFaceSet(faces, fdesc, fspan, area+1, ff, fnm, ftx, cover, ranges, memo)
+		textfaces.TfFaceSizes(memo, sizes, root)
+		port.CellsDrop(lmemo, 0)
+		port.CellsFill(lmemo, (area+1)*9, 0)
+	}
+	textfaces.TfFaceArea(memo, sizes, root, area, port.BlobLen(t))
+	port.CellsSet(lmemo, area*9, 0)
+	var visited *port.Cells = port.NewCells()
+	layoutfill.LoDisplayArea(ns, attrs, txt, lt, localrows, imgs, area, pimageBits, disp, visited)
 	i = from
 	for i < (from + want) {
 		var el int32 = footnote.FnRecordAt(records, i, 1)
@@ -673,8 +730,9 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 		i += 1
 	}
 	var broot int32 = boxtree.BtBuild(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), ns, port.NewCells(), txt, disp, pg, area)
+	layoutfill.LoDisplayReset(disp, visited, pimageBits)
 	layoutfill.LoOrderItems(boxes, kids, lt, localrows)
-	layoutfill.LoLayoutFacts(boxes, kids, ns, txt, lt, localrows, sizes, lens, imgs, wmd, port.NewCells(), port.NewCells(), port.NewCells(), broot, root, facts, model)
+	layoutfill.LoLayoutFactsPresent(boxes, kids, ns, txt, lt, localrows, sizes, lens, imgs, wmd, port.NewCells(), port.NewCells(), port.NewCells(), broot, root, facts, model, present)
 	port.CellsSet(model, (broot*blocklayout.BmStride())+blocklayout.BmInlineSize(), avail)
 	tabledata.TdColdPut(model, broot*blocklayout.BmStride(), blocklayout.BmInlinePct(), sizing.SzAuto())
 	port.CellsSet(model, (broot*blocklayout.BmStride())+blocklayout.BmBlockSize(), sizing.SzAuto())
@@ -689,7 +747,7 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	adjoin.AfSet(facts, broot, adjoin.AfHeightAuto(), 1)
 	adjoin.AfSet(facts, broot, adjoin.AfBfc(), 1)
 	fpBreaks(boxes, kids, ns, lt, localrows, brk)
-	textpass.TpTextPassCursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, port.NewCells(), port.NewCells(), plinks, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, avail, dir, root, -1, cursor, trace, rects)
+	textpass.TpTextPassCursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, port.NewCells(), port.NewCells(), plinks, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), ff, fnm, ftx, cover, ranges, memo, lmemo, port.NewCells(), port.NewCells(), broot, avail, dir, root, -1, cursor, trace, rects, work)
 	intrinsic.InFill(boxes, kids, facts, model, intr, broot)
 	var fmoved int32 = round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, port.NewCells(), broot, avail, dir)
 	var fpass int32 = 0
@@ -702,7 +760,7 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 		port.CellsDrop(atomics, 0)
 		port.CellsDrop(plinks, 0)
 		port.CellsDrop(rects, 0)
-		textpass.TpTextPassCursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, port.NewCells(), port.NewCells(), plinks, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, avail, dir, root, -1, cursor, trace, rects)
+		textpass.TpTextPassCursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, port.NewCells(), port.NewCells(), plinks, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), ff, fnm, ftx, cover, ranges, memo, lmemo, port.NewCells(), port.NewCells(), broot, avail, dir, root, -1, cursor, trace, rects, work)
 		intrinsic.InFill(boxes, kids, facts, model, intr, broot)
 		fmoved = round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, port.NewCells(), broot, avail, dir)
 		fpass += 1
@@ -744,10 +802,23 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 		textcursor.TcxAdvance(trace, b, to, nextcursor)
 		i += 1
 	}
-	FpStates(boxes, kids, ns, frags, placed, trace, cursor, state, nextcursor, nextstate)
+	FpStatesArea(boxes, kids, ns, frags, placed, trace, nextcursor, nextstate, work)
+	i = 0
+	for i < boxtree.BxCount(boxes) {
+		var el int32 = boxtree.BxAt(boxes, i, boxtree.BfEl())
+		if (el >= 0) && (el < port.CellsLen(cursor)) {
+			port.CellsPush(changed, el)
+		}
+		i += 1
+	}
+	i = 0
+	for i < port.CellsLen(trace) {
+		port.CellsPush(changed, port.CellsAt(trace, i+2))
+		i += 4
+	}
 	i = from
 	for i < (from + want) {
-		var flag int32 = port.CellsAt(nextstate, footnote.FnRecordAt(records, i, 1))
+		var flag int32 = nextstateV[footnote.FnRecordAt(records, i, 1)]
 		port.CellsPush(status, flag)
 		if (complete == (i - from)) && (flag == 2) {
 			complete += 1
@@ -765,7 +836,7 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	var inlineFrom int32 = fragment.FrCount(frags)
 	inlinerect.IrPlace(rects, frags, placed, windows, mode)
 	inlinerect.IrStyle(boxes, lt, localrows, frags, inlineFrom)
-	fpAnchors(records, from, want, boxes, ns, texts, placed, cursor, nextcursor, page, anchors)
+	fpAnchors(records, from, want, boxes, ns, texts, placed, cursor, nextcursor, page, anchors, work)
 	var steps *port.Cells = port.NewCells()
 	var colours *port.Cells = port.NewCells()
 	var borders *port.Cells = port.NewCells()
@@ -792,21 +863,16 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 			var owner int32 = -1
 			if (b >= 0) && (b < boxtree.BxCount(boxes)) {
 				var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
-				var k int32 = 0
-				// D1667: the first such box in order (ranks).
-				for k < boxtree.BxCount(sourceboxes) {
-					var sk int32 = boxtree.BxRanked(sourceboxes, k)
-					if (el >= 0) && (boxtree.BxAt(sourceboxes, sk, boxtree.BfEl()) == el) {
-						owner = sk
-						k = boxtree.BxCount(sourceboxes)
-					}
-					k += 1
+				if (el >= 0) && (el < int32(len(ownersV))) {
+					owner = ownersV[el]
 				}
 			}
 			port.CellsSet(tape, i+2, owner)
 		}
 		i = displaylist.DlNext(tape, i)
 	}
+	usedtext.UtOverlayRestore(localrows, oldRows, rowUndo)
+	port.BytesDrop(mt, port.BlobLen(t))
 	FpBaseRestore(sizes, lens, wplans)
 	// D1749: the run's node arena as it was, last change first.
 	var u int32 = port.CellsLen(undo) - 3
@@ -814,19 +880,16 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 		dom.NodePut(ns, port.CellsAt(undo, u), port.CellsAt(undo, u+1), port.CellsAt(undo, u+2))
 		u -= 3
 	}
-	port.CellsDrop(ns, dom.NodeCount(nodes)*dom.NodeStride())
 	return started
 }
 
-func FpCosts(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, records *port.Cells, from int32, count int32, cursor *port.Cells, state *port.Cells, rel int32, page int32, prog int32, avail int32, room int32, x int32, bottom int32, mode int32, dir int32, root int32, vw int32, vh int32, costs *port.Cells, complete *port.Cells, sizes *port.Cells, lens *port.Cells, wplans *port.Cells, wkey *port.Cells, wum *port.Cells, wff *port.Cells, wfnm *port.Cells, wftx *port.Cells, wcover *port.Cells, wranges *port.Cells, wmemo *port.Cells, wns *port.Cells, wlhs *port.Cells) int32 {
+func FpCosts(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, records *port.Cells, from int32, count int32, cursor *port.Cells, state *port.Cells, rel int32, page int32, prog int32, avail int32, room int32, x int32, bottom int32, mode int32, dir int32, root int32, vw int32, vh int32, costs *port.Cells, complete *port.Cells, sizes *port.Cells, lens *port.Cells, wplans *port.Cells, wkey *port.Cells, wum *port.Cells, wff *port.Cells, wfnm *port.Cells, wftx *port.Cells, wcover *port.Cells, wranges *port.Cells, wmemo *port.Cells, wns *port.Cells, wlhs *port.Cells, localrows *port.Cells, mt *port.Bytes, pg *port.Cells, disp *port.Cells, images *port.Cells, owners *port.Cells, present *port.Cells, work *port.Cells, changed *port.Cells, nextcursor *port.Cells, nextstate *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells) int32 {
 	costsV := costs.V
 	completeV := complete.V
 	var i int32 = from
 	var want int32 = 1
 	var previous int32 = 0
 	var info *port.Cells = port.NewCells()
-	var nc *port.Cells = port.NewCells()
-	var nstate *port.Cells = port.NewCells()
 	var status *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
 	var links *port.Cells = port.NewCells()
@@ -838,7 +901,8 @@ func FpCosts(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text
 		i += 1
 	}
 	for want <= count {
-		FpLayout(sourceboxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nc, nstate, status, tape, links, anchors, unicode, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wns, wlhs)
+		FpLayout(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nextcursor, nextstate, status, tape, links, anchors, unicode, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wns, wlhs, localrows, mt, pg, disp, images, owners, present, work, changed, ff, fnm, ftx, cover, ranges, memo, lmemo)
+		FpUpdate(changed, cursor, state, nextcursor, nextstate)
 		if port.CellsAt(info, 2) < want {
 			return 0
 		}

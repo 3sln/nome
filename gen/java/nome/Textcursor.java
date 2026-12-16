@@ -21,20 +21,14 @@ final class Textcursor {
         }
         return Boxtree.bxAt(boxes, b, Boxtree.bfEl());
     }
-    public static int tcxFilter(Port.Cells boxes, Port.Cells consumed, Port.Cells cps, Port.Cells owner, Port.Cells levels) {
+    public static int tcxFilter(Port.Cells boxes, Port.Cells consumed, Port.Cells cps, Port.Cells owner, Port.Cells levels, Port.Cells counts) {
         if (Port.cellsLen(consumed) == 0) {
             return 0;
         }
-        Port.Cells counts = Port.newCells();
         Port.Cells cp = Port.newCells();
         Port.Cells ow = Port.newCells();
         Port.Cells lv = Port.newCells();
         int i = 0;
-        while (i < Port.cellsLen(consumed)) {
-            Port.cellsPush(counts, 0);
-            i += 1;
-        }
-        i = 0;
         while (i < Port.cellsLen(cps)) {
             int key = tcxKey(boxes, owner, i);
             int keep = 1;
@@ -53,19 +47,25 @@ final class Textcursor {
             }
             i += 1;
         }
+        i = 0;
+        while (i < Port.cellsLen(owner)) {
+            int key = tcxKey(boxes, owner, i);
+            if ((key >= 0) && (key < Port.cellsLen(consumed))) {
+                Port.cellsSet(counts, key, 0);
+            }
+            i += 1;
+        }
         tcxCopy(cp, cps);
         tcxCopy(ow, owner);
         tcxCopy(lv, levels);
         return 1;
     }
-    public static int tcxTrace(Port.Cells boxes, Port.Cells consumed, Port.Cells owner, Port.Cells out, int para, Port.Cells trace) {
+    public static int tcxTrace(Port.Cells boxes, Port.Cells consumed, Port.Cells owner, Port.Cells out, int para, Port.Cells trace, Port.Cells counts) {
         if (Port.cellsLen(consumed) == 0) {
             return 0;
         }
-        Port.Cells counts = Port.newCells();
         int line = 0;
         int at = 0;
-        tcxCopy(consumed, counts);
         while (line < Lines.lnLineCount(out)) {
             int end = Port.cellsLen(owner);
             if ((line + 1) < Lines.lnLineCount(out)) {
@@ -73,16 +73,24 @@ final class Textcursor {
             }
             while (at < end) {
                 int key = tcxKey(boxes, owner, at);
-                if ((key >= 0) && (key < Port.cellsLen(counts))) {
+                if ((key >= 0) && (key < Port.cellsLen(consumed))) {
                     Port.cellsSet(counts, key, Port.cellsAt(counts, key) + 1);
                     Port.cellsPush(trace, para);
                     Port.cellsPush(trace, line);
                     Port.cellsPush(trace, key);
-                    Port.cellsPush(trace, Port.cellsAt(counts, key));
+                    Port.cellsPush(trace, Port.cellsAt(consumed, key) + Port.cellsAt(counts, key));
                 }
                 at += 1;
             }
             line += 1;
+        }
+        at = 0;
+        while (at < Port.cellsLen(owner)) {
+            int key = tcxKey(boxes, owner, at);
+            if ((key >= 0) && (key < Port.cellsLen(consumed))) {
+                Port.cellsSet(counts, key, 0);
+            }
+            at += 1;
         }
         return line;
     }
@@ -101,75 +109,5 @@ final class Textcursor {
             at += 4;
         }
         return changed;
-    }
-    public static int tcxStateMarker() {
-        return -1143;
-    }
-    public static int tcxStateBegin(Port.Cells consumed, Port.Cells stats) {
-        while (Port.cellsLen(stats) < 4) {
-            Port.cellsPush(stats, 0);
-        }
-        Port.cellsDrop(stats, 4);
-        Port.cellsPush(stats, tcxStateMarker());
-        Port.cellsPush(stats, Port.cellsLen(consumed));
-        int i = 0;
-        while (i < Port.cellsLen(consumed)) {
-            Port.cellsPush(stats, Port.cellsAt(consumed, i));
-            i += 1;
-        }
-        return 0;
-    }
-    public static int tcxStateLoad(Port.Cells stats, Port.Cells consumed) {
-        Port.cellsDrop(consumed, 0);
-        if (Port.cellsLen(stats) < 6) {
-            return 0;
-        }
-        if (Port.cellsAt(stats, 4) != tcxStateMarker()) {
-            return 0;
-        }
-        int end = 6 + Port.cellsAt(stats, 5);
-        int i = 6;
-        while (i < end) {
-            Port.cellsPush(consumed, Port.cellsAt(stats, i));
-            i += 1;
-        }
-        return 1;
-    }
-    public static int tcxStateFinish(Port.Cells stats, Port.Cells trace, Port.Cells rects) {
-        int end = 6 + Port.cellsAt(stats, 5);
-        int i = 0;
-        Port.cellsDrop(stats, end);
-        Port.cellsPush(stats, Port.cellsLen(trace));
-        while (i < Port.cellsLen(trace)) {
-            Port.cellsPush(stats, Port.cellsAt(trace, i));
-            i += 1;
-        }
-        Port.cellsPush(stats, Port.cellsLen(rects));
-        i = 0;
-        while (i < Port.cellsLen(rects)) {
-            Port.cellsPush(stats, Port.cellsAt(rects, i));
-            i += 1;
-        }
-        return 0;
-    }
-    public static int tcxStateRead(Port.Cells stats, Port.Cells trace, Port.Cells rects) {
-        Port.cellsDrop(trace, 0);
-        Port.cellsDrop(rects, 0);
-        int head = 6 + Port.cellsAt(stats, 5);
-        int at = 0;
-        int end = 0;
-        at = head + 1;
-        end = at + Port.cellsAt(stats, head);
-        while (at < end) {
-            Port.cellsPush(trace, Port.cellsAt(stats, at));
-            at += 1;
-        }
-        end = (at + 1) + Port.cellsAt(stats, at);
-        at += 1;
-        while (at < end) {
-            Port.cellsPush(rects, Port.cellsAt(stats, at));
-            at += 1;
-        }
-        return 0;
     }
 }

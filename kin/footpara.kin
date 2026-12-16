@@ -2,10 +2,10 @@
 ;; Source DOM parents are retained: moving visual flow cannot change inherited
 ;; styles. Only the synthetic root's child list selects the candidate prefix.
 (ns nome.footpara
-  (:require [nome.lang :refer [I32 I64 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push i32 i64 blobs-len]]
-            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop
+  (:require [nome.lang :refer [I32 I64 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push bytes-drop bytes-view i32 i64 blobs-len]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill
                                blob-len blob-u8]]
-            [nome.dom :refer [node-count node-at node-put new-element node-stride nf-kind
+            [nome.dom :refer [node-count node-at node-put new-element nf-kind
                               nf-first nf-last nf-next nf-prev nf-parent nf-span nk-text nk-element]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-el bf-count bf-outer
                                   pg-footnote-call pg-clear-slot bx-ranked]]
@@ -16,13 +16,14 @@
             [nome.cascadeloop :refer [cw-margin-code]]
             [nome.propname :refer [inherits]]
             [nome.kwtable :refer [kw-id-bytes]]
-            [nome.usedtext :refer [ut-local ut-slot-row ut-at ut-slot-count ut-stride us-float us-display
+            [nome.usedtext :refer [ut-local ut-overlay ut-overlay-restore ut-overlay-trailer ut-sparse-end
+                                   ut-any-mask ut-any-blend ut-any-clip ut-slot-row ut-at ut-slot-count ut-stride us-float us-display
                                    us-break-before us-break-after us-break-inside
                                    us-orphans us-widows ut-integer ut-box-decoration-break]]
-            [nome.unitfaces :refer [uf-spells-from uf-node-marks uf-metrics-base uf-metrics-last]]
-            [nome.usedlen :refer [ul-fill-lhs ul-lh-memo ul-index-room ul-filled ul-index-base]]
-            [nome.lengthplans :refer [lp-footer]]
-            [nome.layoutfill :refer [lo-display lo-layout-facts lo-order-items]]
+            [nome.unitfaces :refer [uf-spells-from uf-spells-range uf-node-marks uf-metrics-base uf-metrics-last]]
+            [nome.usedlen :refer [ul-fill-lhs ul-fill-area ul-lh-memo ul-index-room ul-filled ul-index-base]]
+            [nome.layoutfill :refer [lo-display-init lo-display-area lo-display-picture lo-display-reset lo-layout-facts-present lo-order-items]]
+            [nome.htmltransform :refer [ht-any]]
             [nome.adjoin :refer [af-set af-height-auto af-bfc]]
             [nome.tabledata :refer [td-cold-get td-cold-put]]
             [nome.blocklayout :refer [bm-at bm-stride bm-inline-size bm-block-size
@@ -33,7 +34,7 @@
                                       bl-layout bl-line-count bl-lines-stride]]
             [nome.sizing :refer [sz-auto sz-no-max]]
             [nome.breaks :refer [bk-auto bk-slice bk-type-page bk-value-of]]
-            [nome.textfaces :refer [tf-box-parents tf-ancestor-el]]
+            [nome.textfaces :refer [tf-box-parents tf-ancestor-el tf-face-set tf-face-sizes tf-face-area]]
             [nome.textpass :refer [tp-text-pass-cursor]]
             [nome.inlinerect :refer [ir-place ir-style]]
             [nome.textcursor :refer [tcx-advance]]
@@ -144,18 +145,14 @@
           (set b (+ b 1))))
     (return 0)))
 
-(defn ^:pub ^I32 fp-states [^Cells boxes ^Cells kids ^Cells nodes ^Cells frags ^Cells placed
-                        ^Cells trace ^Cells cursor ^Cells oldstate
-                        ^:mut ^Cells nextcursor ^:mut ^Cells nextstate]
-  (let [^Cells bs (new-cells) ^Cells seen (new-cells) ^Cells ns (new-cells)
-        ^Cells totals (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 rk 0]
-    (fp-copy oldstate nextstate) (fp-copy cursor totals)
-    (while (< i (cells-len cursor))
-      (do (cells-push seen 0) (cells-push ns 0) (set i (+ i 1))))
-    (set i 0)
+(defn ^:pub ^I32 fp-states-area [^Cells boxes ^Cells kids ^Cells nodes ^Cells frags ^Cells placed
+                        ^Cells trace
+                        ^Cells nextcursor ^:mut ^Cells nextstate ^:mut ^Cells work]
+  (let [^Cells bs (new-cells) ^I32 n (cells-len nextcursor)
+        ^:mut ^I32 i 0 ^:mut ^I32 rk 0]
     (while (< i (cells-len trace))
-      (do (let [^I32 key (cells-at trace (+ i 2)) ^I32 n (cells-at trace (+ i 3))]
-            (if (> n (cells-at totals key)) (cells-set totals key n)))
+      (do (let [^I32 key (cells-at trace (+ i 2)) ^I32 total (cells-at trace (+ i 3))]
+            (if (> total (cells-at work key)) (cells-set work key total)))
           (set i (+ i 4))))
     (set i 0)
     (while (< i (bx-count boxes))
@@ -173,7 +170,7 @@
       (do (set i (bx-ranked boxes rk))
           (let [^I32 el (bx-at boxes i (bf-el))]
             (if (and (>= el 0) (== (node-at nodes el (nf-kind)) (nk-text)))
-              (if (>= (cells-at nextcursor el) (cells-at totals el))
+              (if (>= (cells-at nextcursor el) (cells-at work el))
                 (cells-set bs i 2)
                 (if (> (cells-at nextcursor el) 0) (cells-set bs i 1))))
             (if (and (== (bx-at boxes i (bf-outer)) (ot-inline))
@@ -182,8 +179,8 @@
                 (let [^:mut ^I32 k 0 ^:mut ^I32 all 1 ^:mut ^I32 any 0]
                   ;; br/wbr and inline edge objects contribute characters of
                   ;; their own even when they have no child boxes.
-                  (if (and (>= el 0) (< el (cells-len totals)))
-                    (do (if (< (cells-at nextcursor el) (cells-at totals el))
+                  (if (and (>= el 0) (< el n))
+                    (do (if (< (cells-at nextcursor el) (cells-at work el))
                           (set all 0))
                         (if (> (cells-at nextcursor el) 0) (set any 1))))
                   (while (< k (bx-at boxes i (bf-count)))
@@ -193,20 +190,46 @@
                         (set k (+ k 1))))
                   (if (== all 1) (cells-set bs i 2)
                     (if (== any 1) (cells-set bs i 1))))))
-            (if (and (>= el 0) (< el (cells-len seen)))
+            (if (and (>= el 0) (< el n))
               (let [^I32 state (cells-at bs i)]
-                (if (== (cells-at seen el) 0)
-                  (do (cells-set seen el 1) (cells-set ns el state))
-                  (if (or (!= state 2) (!= (cells-at ns el) 2))
-                    (if (or (> state 0) (> (cells-at ns el) 0))
-                      (cells-set ns el 1) (cells-set ns el 0)))))))
+                (if (== (cells-at work (+ n el)) 0)
+                  (do (cells-set work (+ n el) 1) (cells-set work (+ (* n 2) el) state))
+                  (if (or (!= state 2) (!= (cells-at work (+ (* n 2) el)) 2))
+                    (if (or (> state 0) (> (cells-at work (+ (* n 2) el)) 0))
+                      (cells-set work (+ (* n 2) el) 1) (cells-set work (+ (* n 2) el) 0)))))))
           (set rk (- rk 1))))
     (set i 0)
-    (while (< i (cells-len ns))
-      (do (if (> (cells-at ns i) (cells-at nextstate i))
-            (cells-set nextstate i (cells-at ns i)))
+    (while (< i (bx-count boxes))
+      (do (let [^I32 el (bx-at boxes i (bf-el))]
+            (if (and (>= el 0) (< el n))
+              (let [^I32 at (+ (* n 2) el) ^I32 value (cells-at work (+ (* n 2) el))]
+                (if (> value (cells-at nextstate el)) (cells-set nextstate el value))
+                (cells-set work at 0)
+                (cells-set work (+ n el) 0))))
           (set i (+ i 1))))
-    (return 0)))
+    (set i 0)
+    (while (< i (cells-len trace))
+      (do (cells-set work (cells-at trace (+ i 2)) 0)
+          (set i (+ i 4)))))
+  (return 0))
+
+(defn ^:pub ^I32 fp-states [^Cells boxes ^Cells kids ^Cells nodes ^Cells frags ^Cells placed
+                        ^Cells trace ^Cells cursor ^Cells oldstate
+                        ^:mut ^Cells nextcursor ^:mut ^Cells nextstate]
+  (let [^Cells work (new-cells)]
+    (fp-copy oldstate nextstate)
+    (cells-fill work (* (cells-len cursor) 3) 0)
+    (return (fp-states-area boxes kids nodes frags placed trace nextcursor nextstate work))))
+
+(defn ^:pub ^I32 fp-update [^Cells changed ^Cells src-cursor ^Cells src-state
+                              ^:mut ^Cells dst-cursor ^:mut ^Cells dst-state]
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len changed))
+      (do (let [^I32 el (cells-at changed i)]
+            (cells-set dst-cursor el (cells-at src-cursor el))
+            (cells-set dst-state el (cells-at src-state el)))
+          (set i (+ i 1)))))
+  (return 0))
 
 (defn ^I32 fp-note [^Cells records ^I32 from ^I32 want ^Cells nodes ^I32 node]
   (let [^:mut ^I32 i from]
@@ -226,11 +249,8 @@
 
 (defn ^I32 fp-anchors [^Cells records ^I32 from ^I32 want ^Cells boxes
                          ^Cells nodes ^Cells texts ^Cells placed ^Cells cursor
-                         ^Cells nextcursor ^I32 page ^:mut ^Cells out]
-  (let [^Cells seen (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 ri 0]
-    (while (< i (cells-len cursor))
-      (do (cells-push seen 0) (set i (+ i 1))))
-    (set i 0)
+                         ^Cells nextcursor ^I32 page ^:mut ^Cells out ^:mut ^Cells seen]
+  (let [^:mut ^I32 i 0 ^:mut ^I32 ri 0]
     (while (< i (rd-fp-count placed))
       (do (let [^I32 el (bx-at boxes (rd-fp-at placed i (rd-fp-box)) (bf-el))]
             (if (and (>= el 0) (< el (cells-len cursor)))
@@ -259,6 +279,9 @@
                               (set p (rd-fp-count placed))))
                           (set p (+ p 1)))))))))
           (set ri (+ ri 1))))
+    (set i 0)
+    (while (< i (cells-len out))
+      (do (cells-set seen (cells-at out i) 0) (set i (+ i 4))))
     (return 0)))
 
 ;; D1749 (ST40 (d)): THE DOCUMENT'S USED LENGTHS ONCE A RUN. A footnote
@@ -275,7 +298,7 @@
 ;; and extends the fill to it (`ul-fill` from the first unfilled node, as it
 ;; extends a document to its new nodes), then puts it back (`fp-base-restore`)
 ;; -- the same cells the whole fill wrote. A key that changes fills again.
-;; `wplans` = [sizes' length, the blocks' end, the nodes filled, footer...],
+;; `wplans` = [sizes' length, lens' length, the nodes filled],
 ;; `wkey` = [the document's table spells `lh`, the call's, the area asked,
 ;; the area's marks...], `um` and `ff` ... `memo` the key's metrics and faces.
 (defn ^I32 fp-same [^Cells a ^Cells b]
@@ -310,14 +333,14 @@
         (set r (+ r 1)))))
   (return (cells-len out)))
 
-(defn ^:pub ^I32 fp-area-lengths [^Blobs faces ^Blob fdesc ^Cells fspan ^Blob t ^Cells rows
+(defn ^I32 fp-area-lengths-range [^Blobs faces ^Blob fdesc ^Cells fspan ^Blob t ^Cells rows
                                   ^Cells nodes ^Blob lt ^Cells localrows ^Cells ns ^I32 area
                                   ^I32 root ^I32 vw ^I32 vh
                                   ^:mut ^Cells sizes ^:mut ^Cells lens ^:mut ^Cells wplans
                                   ^:mut ^Cells wkey ^:mut ^Cells um
                                   ^:mut ^Cells ff ^:mut ^Cells fnm ^:mut ^Cells ftx
                                   ^:mut ^Cells cover ^:mut ^Cells ranges ^:mut ^Cells memo
-                                  ^:mut ^Cells lhs]
+                                  ^:mut ^Cells lhs ^I32 end-text]
   (comment "Answers 1 when the document was filled again (a new key). `lhs` is")
   (comment "the fill's `lh` memo (`ul-fill-lhs`), kept with the base: a node a")
   (comment "cell, the area's emptied each call.")
@@ -325,7 +348,7 @@
         ^:mut ^I32 spells 0 ^:mut ^I32 last 0 ^:mut ^I32 i 0 ^:mut ^I32 refilled 0]
     (if (> (cells-len wkey) 0) (set spelt (cells-at wkey 0)) (set spelt (uf-spells-from t 0)))
     (set spells spelt)
-    (if (== spells 0) (set spells (uf-spells-from lt (- (blob-len t) 1))))
+    (if (== spells 0) (set spells (uf-spells-range lt (- (blob-len t) 1) end-text)))
     (uf-node-marks lt localrows ns area marks)
     (if (== spells 1) (set last 1))
     (cells-push key spelt) (cells-push key spells) (cells-push key 0)
@@ -346,7 +369,7 @@
           (set i (+ i 1))))
     (cells-set key 2 last)
     (if (== (fp-same key wkey) 0)
-      (let [^Cells extra (new-cells) ^:mut ^I32 f -1 ^:mut ^I32 end 0]
+      (let [^Cells extra (new-cells) ]
         (set refilled 1)
         (cells-drop wkey 0) (set i 0)
         (while (< i (cells-len key)) (do (cells-push wkey (cells-at key i)) (set i (+ i 1))))
@@ -359,38 +382,81 @@
         (ul-lh-memo lhs nodes um root) (cells-push lhs -1)
         (ul-fill-lhs t rows nodes sizes lens (new-cells) (new-cells) (new-cells) (new-cells)
                      (new-cells) (new-cells) (new-cells) um (new-cells) root vw vh lhs 0)
-        (set f (lp-footer lens)) (set end (cells-len lens))
-        (if (>= f 0) (set end (cells-at lens f)))
-        (cells-push wplans (cells-len sizes)) (cells-push wplans end)
-        (cells-push wplans (ul-filled lens))
-        (set i end)
-        (while (< i (cells-len lens))
-          (do (cells-push wplans (cells-at lens i)) (set i (+ i 1))))))
+        (cells-push wplans (cells-len sizes))
+        (cells-push wplans (cells-len lens))
+        (cells-push wplans (ul-filled lens))))
     (comment "The area's own metrics, then its lengths.")
     (if (and (== last 1) (> (blobs-len faces) 0))
       (uf-metrics-last faces lt localrows ns area ff fnm ftx memo um))
     (if (< (+ 2 area) (cells-len lhs)) (cells-set lhs (+ 2 area) -1))
-    (ul-fill-lhs lt localrows ns sizes lens (new-cells) (new-cells) (new-cells) (new-cells)
-                 (new-cells) (new-cells) (new-cells) um (new-cells) root vw vh lhs 0)
+    (ul-fill-area lt localrows ns sizes lens um root vw vh lhs)
     (return refilled)))
+
+(defn ^:pub ^I32 fp-area-lengths [^Blobs faces ^Blob fdesc ^Cells fspan ^Blob t ^Cells rows
+                                  ^Cells nodes ^Blob lt ^Cells localrows ^Cells ns ^I32 area
+                                  ^I32 root ^I32 vw ^I32 vh
+                                  ^:mut ^Cells sizes ^:mut ^Cells lens ^:mut ^Cells wplans
+                                  ^:mut ^Cells wkey ^:mut ^Cells um
+                                  ^:mut ^Cells ff ^:mut ^Cells fnm ^:mut ^Cells ftx
+                                  ^:mut ^Cells cover ^:mut ^Cells ranges ^:mut ^Cells memo
+                                  ^:mut ^Cells lhs]
+  (return (fp-area-lengths-range faces fdesc fspan t rows nodes lt localrows ns area root vw vh
+                                sizes lens wplans wkey um ff fnm ftx cover ranges memo lhs (blob-len lt))))
 
 (defn ^:pub ^I32 fp-base-restore [^:mut ^Cells sizes ^:mut ^Cells lens ^Cells wplans]
   (if (< (cells-len wplans) 3) (return 0))
-  (let [^I32 filled (cells-at wplans 2) ^I32 now (ul-filled lens) ^:mut ^I32 e filled
-        ^:mut ^I32 i 3]
+  (let [^I32 filled (cells-at wplans 2) ^I32 now (ul-filled lens) ^:mut ^I32 e filled]
     (cells-drop sizes (cells-at wplans 0))
     (cells-drop lens (cells-at wplans 1))
     (while (< e now)
       (do (cells-set lens (+ (ul-index-base) e) -1) (set e (+ e 1))))
-    (cells-set lens 2 filled)
-    (while (< i (cells-len wplans))
-      (do (cells-push lens (cells-at wplans i)) (set i (+ i 1)))))
+    (cells-set lens 2 filled))
   (return 1))
+
+(defn ^:pub ^I32 fp-prepare [^Cells sourceboxes ^Cells nodes ^Blob t ^Cells rows
+                               ^Cells pgen ^Cells pimg ^Cells records
+                               ^:mut ^Cells ns ^:mut ^Cells localrows ^:mut ^Bytes mt
+                               ^:mut ^Cells pg ^:mut ^Cells disp ^:mut ^Cells images
+                               ^:mut ^Cells owners ^:mut ^Cells present
+                               ^:mut ^Cells nextcursor ^:mut ^Cells nextstate ^:mut ^Cells work]
+  (let [^I32 n (node-count nodes) ^:mut ^I32 i 0]
+    (fp-copy nodes ns)
+    (new-element ns 0 0 -1 0)
+    (ut-local rows (+ n 1) (new-cells) localrows)
+    (if (>= (ut-sparse-end localrows) 0)
+      (let [^I32 base (cells-len localrows)]
+        (ut-overlay-trailer localrows base (ut-any-mask t rows) (ut-any-blend t rows)
+                            (ht-any t rows) (ut-any-clip t rows))))
+    (while (< i (blob-len t))
+      (do (bytes-push mt (blob-u8 t i)) (set i (+ i 1))))
+    (fp-copy pgen pg)
+    (set i 0)
+    (while (< i (fn-record-count records))
+      (do (pg-clear-slot pg (fn-record-at records i 1) (pg-footnote-call))
+          (set i (+ i 1))))
+    (lo-display-init disp (+ n 1))
+    (cells-fill images (+ n 1) 0)
+    (set i 0)
+    (while (< i (cells-len pimg))
+      (do (cells-set images (cells-at pimg i) 1)
+          (lo-display-picture disp (cells-at pimg i)) (set i (+ i 1))))
+    (cells-fill owners n -1)
+    (set i 0)
+    (while (< i (bx-count sourceboxes))
+      (do (let [^I32 b (bx-ranked sourceboxes i) ^I32 el (bx-at sourceboxes b (bf-el))]
+            (if (>= el 0)
+              (if (< (cells-at owners el) 0) (cells-set owners el b))))
+          (set i (+ i 1))))
+    (cells-fill present (+ n 1) 0)
+    (cells-fill nextcursor n 0)
+    (cells-fill nextstate n 0)
+    (cells-fill work (* n 3) 0))
+  (return 0))
 
 ;; info = [accepted content height, completed prefix, started prefix].
 ;; All products are candidate-local; only an accepted caller copies them out.
-(defn ^:pub ^I32 fp-layout [^Cells sourceboxes ^Cells nodes ^Cells attrs ^Cells text
-                             ^Blob t ^Cells rows ^Cells wmd ^Cells imgs ^Cells pgen ^Cells pimg
+(defn ^:pub ^I32 fp-layout [^Cells nodes ^Cells attrs ^Cells text
+                             ^Blob t ^Cells rows ^Cells wmd ^Cells imgs
                              ^Blobs faces ^Blob fdesc ^Cells fspan
                              ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                              ^Cells records ^I32 from ^I32 want
@@ -404,7 +470,13 @@
                              ^:mut ^Cells sizes ^:mut ^Cells lens ^:mut ^Cells wplans
                              ^:mut ^Cells wkey ^:mut ^Cells wum ^:mut ^Cells wff ^:mut ^Cells wfnm
                              ^:mut ^Cells wftx ^:mut ^Cells wcover ^:mut ^Cells wranges ^:mut ^Cells wmemo
-                             ^:mut ^Cells ns ^:mut ^Cells wlhs]
+                             ^:mut ^Cells ns ^:mut ^Cells wlhs
+                             ^:mut ^Cells localrows ^:mut ^Bytes mt ^Cells pg
+                             ^:mut ^Cells disp ^Cells pimage-bits ^Cells owners ^:mut ^Cells present
+                             ^:mut ^Cells work ^:mut ^Cells changed
+                             ^:mut ^Cells ff ^:mut ^Cells fnm ^:mut ^Cells ftx
+                             ^:mut ^Cells cover ^:mut ^Cells ranges ^:mut ^Cells memo
+                             ^:mut ^Cells lmemo]
   (comment "D1749 (ST40 (d)): `sizes` ... `wmemo`, `wlhs` are the RUN'S: the document's")
   (comment "used lengths filled once a key (`fp-area-lengths`); and `ns`, its")
   (comment "node arena copied once a run: a call appends the area, links the")
@@ -413,13 +485,11 @@
   (comment "them to its area and puts them back (`fp-base-restore`).")
   (cells-drop info 0) (cells-drop status 0) (cells-drop tape 0)
   (cells-drop plinks 0) (cells-drop anchors 0) (cells-drop unicode 0)
-  (fp-copy cursor nextcursor) (fp-copy state nextstate)
+  (cells-drop changed 0)
   (if (== want 0)
     (do (cells-push info 0) (cells-push info 0) (cells-push info 0) (return 0)))
   (let [^Cells undo (new-cells)]
-  (let [^Cells txt text ^Cells localrows (new-cells)
-        ^Bytes mt (new-bytes) ^Cells pg (new-cells)
-        ^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells disp (new-cells)
+  (let [^Cells txt text ^Cells boxes (new-cells) ^Cells kids (new-cells)
         ^Cells facts (new-cells) ^Cells model (new-cells) ^Cells brk (new-cells)
         ^Cells lines (new-cells) ^Cells heights (new-cells) ^Cells texts (new-cells)
         ^Cells runs (new-cells) ^Cells atomics (new-cells) ^Cells intr (new-cells)
@@ -427,23 +497,10 @@
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells placed (new-cells) ^Cells windows (new-cells)
         ^:mut ^I32 i 0 ^:mut ^I32 previous -1 ^:mut ^I32 complete 0 ^:mut ^I32 started 0]
-    (comment "D1749: the text arena is read only here, so it is not copied.")
-    (if (== (cells-len ns) 0) (fp-copy nodes ns))
-    (fp-copy pgen pg)
-    (while (< i (blob-len t))
-      (do (bytes-push mt (blob-u8 t i)) (set i (+ i 1))))
-    (let [^I32 area (new-element ns 0 0 -1 0) ^Cells own (new-cells) ^Cells fin (new-cells)]
-      ;; D1739 (ST40 (b)): the document's table AS INDEXED (`ut-local`), not
-      ;; a dense copy of every node's rows (`ut-legacy`, 500 cells a node a
-      ;; call): the nodes this layout writes -- the area, a finished note's
-      ;; content, each note -- get blocks of their own.
+    (let [^I32 area (node-count nodes)
+          ^Cells own (new-cells) ^Cells fin (new-cells) ^Cells row-undo (new-cells)]
+      (node-put ns area (nf-first) -1) (node-put ns area (nf-last) -1)
       (cells-push own area)
-      ;; D1749 (ST40 (d)): a finished note's content WITHIN THIS CALL'S NOTES
-      ;; (`fp-finished`), not every finished node of the document: only the
-      ;; area's subtree is laid out (`bt-build` from the area, the DOM's
-      ;; children), so a finished node elsewhere was given a block, `display:
-      ;; none` and an empty span that nothing read -- a block a finished
-      ;; element, every call, for every note the document had finished.
       (fp-finished ns state records from want fin)
       (set i 0)
       (while (< i (cells-len fin))
@@ -452,7 +509,7 @@
       (set i from)
       (while (< i (+ from want))
         (do (cells-push own (fn-record-at records i 1)) (set i (+ i 1))))
-      (ut-local rows (+ area 1) own localrows)
+      (let [^I32 old-rows (ut-overlay localrows own row-undo)]
       (fp-root-row cpg cdt cdx cdb t rows rel area page prog mt localrows)
       (set i 0)
       (while (< i (cells-len fin))
@@ -461,11 +518,6 @@
                 (do (cells-push undo el) (cells-push undo (nf-span)) (cells-push undo (node-at ns el (nf-span)))
                     (node-put ns el (nf-span) 0))
                 (fp-word localrows mt el (us-display) 0 4)))
-            (set i (+ i 1))))
-      (set i 0)
-      (while (< i (fn-record-count records))
-        (do (let [^I32 el (fn-record-at records i 1)]
-              (pg-clear-slot pg el (pg-footnote-call)))
             (set i (+ i 1))))
       (set i from)
       (while (< i (+ from want))
@@ -479,13 +531,20 @@
                     (node-put ns previous (nf-next) el)))
               (node-put ns area (nf-last) el) (set previous el))
             (set i (+ i 1))))
-      (let [^Blob lt (bytes-blob mt)]
+      (let [^I32 end-text (bytes-push mt 0) ^Blob lt (bytes-view mt)]
         (comment "D1749: the document's lengths are the run's; this fills the")
         (comment "area's, as the whole fill (`uf-used-fill`) did.")
-        (fp-area-lengths faces fdesc fspan t rows nodes lt localrows ns area root vw vh
-                         sizes lens wplans wkey wum wff wfnm wftx wcover wranges wmemo wlhs)
-        (lo-display ns attrs txt lt localrows imgs 1 area pimg (new-cells)
-                    (new-cells) disp)
+        (let [^I32 refilled (fp-area-lengths-range faces fdesc fspan t rows nodes lt localrows ns area root vw vh
+                               sizes lens wplans wkey wum wff wfnm wftx wcover wranges wmemo wlhs end-text)]
+          (if (or (== refilled 1) (== (cells-len memo) 0))
+            (do (tf-face-set faces fdesc fspan (+ area 1) ff fnm ftx cover ranges memo)
+                (tf-face-sizes memo sizes root)
+                (cells-drop lmemo 0)
+                (cells-fill lmemo (* (+ area 1) 9) 0)))
+          (tf-face-area memo sizes root area (blob-len t))
+          (cells-set lmemo (* area 9) 0))
+        (let [^Cells visited (new-cells)]
+        (lo-display-area ns attrs txt lt localrows imgs area pimage-bits disp visited)
         (set i from)
         (while (< i (+ from want))
           (do (let [^I32 el (fn-record-at records i 1)]
@@ -495,10 +554,11 @@
               (set i (+ i 1))))
         (let [^I32 broot (bt-build boxes kids (new-cells) (new-cells) (new-cells)
                                    ns (new-cells) txt disp pg area)]
+          (lo-display-reset disp visited pimage-bits)
           ;; D1558: order-modified document order, as the document's.
           (lo-order-items boxes kids lt localrows)
-          (lo-layout-facts boxes kids ns txt lt localrows sizes lens imgs wmd (new-cells)
-                           (new-cells) (new-cells) broot root facts model)
+          (lo-layout-facts-present boxes kids ns txt lt localrows sizes lens imgs wmd (new-cells)
+                                   (new-cells) (new-cells) broot root facts model present)
           ;; Area edges/decorations are charged and painted separately once.
           (cells-set model (+ (* broot (bm-stride)) (bm-inline-size)) avail)
           (td-cold-put model (* broot (bm-stride)) (bm-inline-pct) (sz-auto))
@@ -517,9 +577,8 @@
                                imgs faces fdesc fspan facts model lines heights texts runs
                                unicode atomics intr (new-cells) (new-cells) plinks
                                (new-cells) (new-cells) (new-cells) (new-cells)
-                               (new-cells) (new-cells) (new-cells) (new-cells)
-                               (new-cells) (new-cells) (new-cells) (new-cells)
-                               (new-cells) broot avail dir root -1 cursor trace rects)
+                               (new-cells) ff fnm ftx cover ranges memo lmemo
+                               (new-cells) (new-cells) broot avail dir root -1 cursor trace rects work)
           ;; B2 (D1298): AN INLINE-BLOCK IN A NOTE SHRINKS TO FIT, as the
           ;; main projection's does (D944, D967). Left `width: auto` it had no
           ;; inline size, `pa-place-line` placed no atomic for it, its text
@@ -539,9 +598,8 @@
                                        imgs faces fdesc fspan facts model lines heights texts runs
                                        unicode atomics intr (new-cells) (new-cells) plinks
                                        (new-cells) (new-cells) (new-cells) (new-cells)
-                                       (new-cells) (new-cells) (new-cells) (new-cells)
-                                       (new-cells) (new-cells) (new-cells) (new-cells)
-                                       (new-cells) broot avail dir root -1 cursor trace rects)
+                               (new-cells) ff fnm ftx cover ranges memo lmemo
+                               (new-cells) (new-cells) broot avail dir root -1 cursor trace rects work)
                   (in-fill boxes kids facts model intr broot)
                   (set fmoved (rd-shrink-inline-blocks model boxes kids facts intr (new-cells)
                                                        broot avail dir))
@@ -578,7 +636,15 @@
                     (if (< to 0) (set to (bl-line-count lines b)))
                     (tcx-advance trace b to nextcursor))
                   (set i (+ i 1))))
-            (fp-states boxes kids ns frags placed trace cursor state nextcursor nextstate)
+            (fp-states-area boxes kids ns frags placed trace nextcursor nextstate work)
+            (set i 0)
+            (while (< i (bx-count boxes))
+              (do (let [^I32 el (bx-at boxes i (bf-el))]
+                    (if (and (>= el 0) (< el (cells-len cursor))) (cells-push changed el)))
+                  (set i (+ i 1))))
+            (set i 0)
+            (while (< i (cells-len trace))
+              (do (cells-push changed (cells-at trace (+ i 2))) (set i (+ i 4))))
 
             (set i from)
             (while (< i (+ from want))
@@ -595,7 +661,7 @@
             (let [^I32 inline-from (fr-count frags)]
               (ir-place rects frags placed windows mode)
               (ir-style boxes lt localrows frags inline-from))
-            (fp-anchors records from want boxes ns texts placed cursor nextcursor page anchors)
+            (fp-anchors records from want boxes ns texts placed cursor nextcursor page anchors work)
             (let [^Cells steps (new-cells) ^Cells colours (new-cells)
                   ^Cells borders (new-cells) ^Cells radii (new-cells)
                   ^Cells images (new-cells) ^Cells lattice (new-cells)
@@ -617,28 +683,25 @@
                 (do (if (== (dl-op tape i) (dl-owner))
                       (let [^I32 b (cells-at tape (+ i 2)) ^:mut ^I32 owner -1]
                         (if (and (>= b 0) (< b (bx-count boxes)))
-                          (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 k 0]
-                            (comment "D1667: the first such box in order (ranks).")
-                            (while (< k (bx-count sourceboxes))
-                              (let [^I32 sk (bx-ranked sourceboxes k)]
-                                (if (and (>= el 0) (== (bx-at sourceboxes sk (bf-el)) el))
-                                  (do (set owner sk) (set k (bx-count sourceboxes))))
-                                (set k (+ k 1))))))
+                          (let [^I32 el (bx-at boxes b (bf-el))]
+                            (if (and (>= el 0) (< el (cells-len owners)))
+                              (set owner (cells-at owners el)))))
                         (cells-set tape (+ i 2) owner)))
                     (set i (dl-next tape i)))))))))
+      (ut-overlay-restore localrows old-rows row-undo)))
+    (bytes-drop mt (blob-len t))
     (fp-base-restore sizes lens wplans)
     (comment "D1749: the run's node arena as it was, last change first.")
     (let [^:mut ^I32 u (- (cells-len undo) 3)]
       (while (>= u 0)
         (do (node-put ns (cells-at undo u) (cells-at undo (+ u 1)) (cells-at undo (+ u 2)))
             (set u (- u 3)))))
-    (cells-drop ns (* (node-count nodes) (node-stride)))
     (return started))))
 
 ;; Prefix costs are measured in the SAME shared paragraph. A partial first
 ;; body ends the prefix: later bodies cannot reserve space before starting.
-(defn ^:pub ^I32 fp-costs [^Cells sourceboxes ^Cells nodes ^Cells attrs ^Cells text
-                            ^Blob t ^Cells rows ^Cells wmd ^Cells imgs ^Cells pgen ^Cells pimg
+(defn ^:pub ^I32 fp-costs [^Cells nodes ^Cells attrs ^Cells text
+                            ^Blob t ^Cells rows ^Cells wmd ^Cells imgs
                             ^Blobs faces ^Blob fdesc ^Cells fspan
                             ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                             ^Cells records ^I32 from ^I32 count ^Cells cursor ^Cells state
@@ -648,18 +711,28 @@
                             ^:mut ^Cells sizes ^:mut ^Cells lens ^:mut ^Cells wplans
                             ^:mut ^Cells wkey ^:mut ^Cells wum ^:mut ^Cells wff ^:mut ^Cells wfnm
                             ^:mut ^Cells wftx ^:mut ^Cells wcover ^:mut ^Cells wranges ^:mut ^Cells wmemo
-                            ^:mut ^Cells wns ^:mut ^Cells wlhs]
+                            ^:mut ^Cells wns ^:mut ^Cells wlhs
+                            ^:mut ^Cells localrows ^:mut ^Bytes mt ^Cells pg
+                            ^:mut ^Cells disp ^Cells images ^Cells owners ^:mut ^Cells present
+                            ^:mut ^Cells work ^:mut ^Cells changed
+                            ^:mut ^Cells nextcursor ^:mut ^Cells nextstate
+                            ^:mut ^Cells ff ^:mut ^Cells fnm ^:mut ^Cells ftx
+                            ^:mut ^Cells cover ^:mut ^Cells ranges ^:mut ^Cells memo
+                            ^:mut ^Cells lmemo]
   (let [^:mut ^I32 i from ^:mut ^I32 want 1 ^:mut ^I32 previous 0
-        ^Cells info (new-cells) ^Cells nc (new-cells) ^Cells nstate (new-cells)
+        ^Cells info (new-cells)
         ^Cells status (new-cells) ^Cells tape (new-cells)
         ^Cells links (new-cells) ^Cells anchors (new-cells) ^Cells unicode (new-cells)]
     (while (< i (+ from count))
       (do (cells-set costs i (+ room 1)) (cells-set complete i 0) (set i (+ i 1))))
     (while (<= want count)
-      (do (fp-layout sourceboxes nodes attrs text t rows wmd imgs pgen pimg faces fdesc fspan
+      (do (fp-layout nodes attrs text t rows wmd imgs faces fdesc fspan
                      cpg cdt cdx cdb records from want cursor state rel page prog avail room
-                     x bottom mode dir root vw vh info nc nstate status tape links anchors unicode
-                     sizes lens wplans wkey wum wff wfnm wftx wcover wranges wmemo wns wlhs)
+                     x bottom mode dir root vw vh info nextcursor nextstate status tape links anchors unicode
+                     sizes lens wplans wkey wum wff wfnm wftx wcover wranges wmemo wns wlhs
+                     localrows mt pg disp images owners present work changed
+                     ff fnm ftx cover ranges memo lmemo)
+          (fp-update changed cursor state nextcursor nextstate)
           (if (< (cells-at info 2) want) (return 0))
           (let [^I32 high (cells-at info 0)]
             (cells-set costs (+ from (- want 1)) (- high previous))

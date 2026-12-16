@@ -60,6 +60,10 @@ func HtIs(b []byte, from int32, to int32, word int32) int32 {
 
 func HtAny(t []byte, rows *port.Cells) int32 {
 	rowsV := rows.V
+	var cached int32 = usedtext.UtOverlayFlag(rows, 2)
+	if cached >= 0 {
+		return cached
+	}
 	var n int32 = int32(len(rowsV))
 	if n < 3 {
 		return 0

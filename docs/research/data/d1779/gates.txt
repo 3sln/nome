@@ -1,0 +1,77 @@
+The implementation under test is 3b532d9d36d0efc95bca98bbac088189b9648b53.
+Its rebase parent is 259801891fe285ccc96aef43e29384c97a8d7964 (D1770).
+Every PASS had exit 0 and contained no FAIL in the gate log.
+The pre-rebase and final-parent reach outputs are byte-identical.
+
+Command	Verdict	Exit
+bb ci reach --base main	PASS	0
+bb ci reach --base 259801891	PASS	0
+bb api-diff	PASS	0
+bb seams	PASS	0
+bb release-check	PASS	0
+bb docs --lint	PASS	0
+bb gen kin/hello.kin	PASS	0
+bb tables	PASS	0
+bb research-index	PASS	0
+bb unit	PASS	0
+bb engine	PASS	0
+bb limits	PASS	0
+bb identity	PASS	0
+bb driver	PASS	0
+bb check	PASS	0
+bb harnesses	PASS	0
+bb absolute	PASS	0
+bb bglazy	PASS	0
+bb cascade	PASS	0
+bb computed	PASS	0
+bb shape	PASS	0
+bb bg-stream	PASS	0
+bb counters	PASS	0
+bb lines	PASS	0
+bb positioned	PASS	0
+bb boxtree	PASS	0
+bb capi	PASS	0
+bb driverua	PASS	0
+bb fonts	PASS	0
+bb fragassert	PASS	0
+bb fuzz	PASS	0
+bb go-context	PASS	0
+bb pod	PASS	0
+bb repeat	PASS	0
+bb settings	PASS	0
+bb ua	PASS	0
+bb wasm	PASS	0
+bb driverdocs cascade	PASS	0
+bb driverdocs computed	PASS	0
+bb cli	PASS	0
+bb footnote	PASS	0
+bb pagefloat	PASS	0
+bb textcomplete	PASS	0
+bb acceptance --verify	PASS	0
+bb conformsweep	PASS	0
+bb wpt	PASS	0
+bb reftest	PASS	0
+bb fuzz-replay	PASS	0
+bb drift	PASS	0
+bb docs --check	PASS	0
+bb package-check	PASS	0
+bb dart	PASS	0
+bb embedders	PASS	0
+bb svgprofile	PASS	0
+bb svgmask	PASS	0
+bb svgout	PASS	0
+bb conform	PASS	0
+bb pdffont	PASS	0
+bb fontsubset	PASS	0
+
+Engine ran with NOME_REQUIRE_TOOLS=1 and GOFLAGS=-gcflags=nome=-l,
+which disables inlining in the Go harness package. Its 7,192 checks
+and the 4.49x work guard passed on each completed run.
+The first bg-stream, settings and wpt runs hit 900-second caps and
+passed on the larger cap. The first fonts run hit its outer cap.
+The next run hit its nested wasm cap. After the binding gates passed,
+fonts passed using their current-source receipts and artifacts.
+The initial fuzz run received SIGTERM. The full retry passed all 200
+documents on four hosts. The rebase carries D1770, so standard
+fuzz-replay passed all 94 fixtures in 376 host runs, including
+crashers/Render-row-finished-item.bin.
