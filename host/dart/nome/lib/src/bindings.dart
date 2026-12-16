@@ -71,6 +71,17 @@ external int nome_config_files(ffi.Pointer<nome_config> cfg, ffi.Pointer<ffi.Uin
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_config>, ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
 external int nome_config_pack(ffi.Pointer<nome_config> cfg, ffi.Pointer<ffi.Uint8> data, int len);
 
+typedef NomeRasterRender = ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>, ffi.Size,
+    ffi.Int32, ffi.Int32, ffi.Int32, ffi.Pointer<ffi.Uint8>, ffi.Pointer<ffi.Uint8>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
+typedef NomeRasterNotice = ffi.Void Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>, ffi.Int32);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_config>, ffi.Pointer<ffi.Uint8>, ffi.Int32,
+    ffi.Pointer<ffi.Uint8>, ffi.Int32, ffi.Pointer<ffi.NativeFunction<NomeRasterRender>>,
+    ffi.Pointer<ffi.NativeFunction<NomeRasterNotice>>, ffi.Pointer<ffi.Void>)>()
+external int nome_config_raster_backend(ffi.Pointer<nome_config> cfg, ffi.Pointer<ffi.Uint8> name, int nameLen,
+    ffi.Pointer<ffi.Uint8> capabilities, int capabilitiesLen, ffi.Pointer<ffi.NativeFunction<NomeRasterRender>> render,
+    ffi.Pointer<ffi.NativeFunction<NomeRasterNotice>> notice, ffi.Pointer<ffi.Void> user);
+
 @ffi.Native<ffi.Pointer<nome_engine> Function(ffi.Pointer<nome_config>)>()
 external ffi.Pointer<nome_engine> nome_engine_new(ffi.Pointer<nome_config> cfg);
 

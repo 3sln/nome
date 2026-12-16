@@ -141,7 +141,17 @@ export declare class Medium {
   readonly dir: number;
 }
 
+/** Synchronous tape renderer, returning premultiplied RGBA in row order. */
+export interface RasterBackend {
+  name: string;
+  capabilities: readonly string[];
+  render(tape: Uint8Array, width: number, height: number, dpi: number, colorSpace: "srgb" | "linear-srgb"): Uint8Array;
+  notice?(sentence: string): void;
+}
+
 export declare class Config {
+  /** Installs a renderer on the calling JS realm; null restores the built-in. */
+  rasterBackend(backend: RasterBackend | null): this;
   setting(name: string, value: string): this;
   /** The press's ICC profile (B13): PDF/X's output intent and the CMYK sRGB converts to. */
   outputIntent(profile: Uint8Array): this;

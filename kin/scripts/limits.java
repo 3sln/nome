@@ -186,16 +186,23 @@ public class Main {
         out.add(rasterWords(fake.notes));
         java.util.function.Function<RasterBackend, Engine> pdf = b -> new Engine(Engine.newConfig().setting("pdf-ua", "no").rasterBackend(b));
         byte[] pwant = pdf.apply(null).render(RASTER_ISLAND, m);
-        var island = new FakeRaster("", "");
+        var island = new FakeRaster("filter-blur", "");
         try {
             byte[] pgot = pdf.apply(island).render(RASTER_ISLAND, m);
             int notes = 0;
             synchronized (island.notes) {
                 for (String n : island.notes) if (n.startsWith("filter island (") && n.endsWith(": drawn by the raster backend")) notes++;
             }
-            out.add(!java.util.Arrays.equals(pgot, pwant) && notes > 0 && island.drawn.get() == notes ? "island:drawn"
+            out.add(!java.util.Arrays.equals(pgot, pwant) && notes == 1 && island.drawn.get() == notes && rasterWords(island.notes).equals("backend=1 builtin=1:filter-blur") ? "island:drawn"
                 : "island:wrong(" + notes + " " + island.drawn.get() + ")");
         } catch (NomeException x) { out.add("island:wrong(" + x.getMessage() + ")"); }
+        var nativeFilter = new FakeRaster("", "");
+        try {
+            byte[] pixels = pdf.apply(nativeFilter).render(RASTER_ISLAND, m);
+            out.add(!java.util.Arrays.equals(pixels, pwant) && nativeFilter.drawn.get() == 2 &&
+                    rasterWords(nativeFilter.notes).equals("backend=2 builtin=0:")
+                ? "primitive:drawn" : "primitive:wrong");
+        } catch (NomeException x) { out.add("primitive:wrong(" + x.getMessage() + ")"); }
         out.add(sinkWord(() -> png.apply(new FakeRaster("", "error")).render(RASTER_DOC, m)));
         out.add(sinkWord(() -> png.apply(new FakeRaster("", "short")).render(RASTER_DOC, m)));
         out.add(java.util.Arrays.equals(base.render(RASTER_DOC, m), want) ? "reused" : "not-reused");

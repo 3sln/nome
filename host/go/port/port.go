@@ -670,13 +670,13 @@ func RasterEach(tapes, spans *Cells, faces [][]byte, data, rows *Cells, bgbase, 
 //
 // B27 RQ8: an embedder-supplied raster backend draws the raster units (PNG
 // pages; PDF/SVG raster islands) it declares every capability for, from the
-// unit lowered to tape v1 (`nome.rastertape`, docs/raster-backend.md);
+// unit lowered to raster tape (`nome.rastertape`, docs/raster-backend.md);
 // `nome.rasterroute` decides, per unit, and says which drew it. Thin
 // plumbing: the stream's words as little-endian bytes out, the backend's
 // premultiplied RGBA bytes back in, a failure raised by name.
 
-// RasterBackend draws tape v1 streams. Render answers width x height x 4
-// bytes of PREMULTIPLIED 8-bit sRGB RGBA, rows top to bottom; it may be called
+// RasterBackend draws raster tape streams. Render answers width x height x 4
+// bytes of premultiplied RGBA8 in the requested colour space, rows top to bottom; it may be called
 // from several goroutines at once (PNG pages are executor units).
 type RasterBackend interface {
 	// Name is the backend's own name, for diagnostics.
@@ -684,8 +684,8 @@ type RasterBackend interface {
 	// Capabilities are tape v1's capability words the backend draws
 	// (`fill`, `gradient-mesh`, ...); a word nome does not know is ignored.
 	Capabilities() []string
-	// Render draws one unit: `stream` is a tape v1 stream, the device size
-	// and dpi its header's, colorSpace "srgb".
+	// Render draws one unit: `stream` is a raster tape stream, the device size
+	// and dpi its header's, colorSpace "srgb" or "linear-srgb".
 	Render(stream []byte, width, height, dpi int, colorSpace string) ([]byte, error)
 }
 
@@ -700,7 +700,7 @@ type RasterNoticer interface {
 // of each word, which the engine layer computes).
 type RasterInstall struct {
 	Backend RasterBackend
-	Caps    int32
+	Caps    int64
 }
 
 // EnvRasterBackend answers the backend `NOME_RASTER_BACKEND` names when no
@@ -728,7 +728,7 @@ func currentRaster() *RasterInstall {
 //
 // RasterBackendCaps is the installed backend's capability bits, or -1 when
 // none is installed (the built-in draws every unit).
-func RasterBackendCaps() int32 {
+func RasterBackendCaps() int64 {
 	if r := currentRaster(); r != nil {
 		return r.Caps
 	}
@@ -744,7 +744,7 @@ func RasterBackendFailed(name string, w, h int32, why string) {
 
 // @kin:link:form:raster-backend-draw: {:template "port.RasterBackendDraw({0}, {1}, {2}, {3}, {4}, {5})" :import "nome/port" :arity 6}
 //
-// RasterBackendDraw hands the installed backend a tape v1 stream and appends
+// RasterBackendDraw hands the installed backend a raster tape stream and appends
 // its w x h x 4 premultiplied channels to `out`, one cell each. Answers 0;
 // any failure is `raster-backend-failed`.
 func RasterBackendDraw(stream *Cells, w, h, dpi, space int32, out *Cells) int32 {
@@ -757,6 +757,10 @@ func RasterBackendDraw(stream *Cells, w, h, dpi, space int32, out *Cells) int32 
 		u := uint32(v)
 		bytes[4*i], bytes[4*i+1], bytes[4*i+2], bytes[4*i+3] = byte(u), byte(u>>8), byte(u>>16), byte(u>>24)
 	}
+	colorSpace := "srgb"
+	if space == 1 {
+		colorSpace = "linear-srgb"
+	}
 	var px []byte
 	var err error
 	func() {
@@ -765,7 +769,7 @@ func RasterBackendDraw(stream *Cells, w, h, dpi, space int32, out *Cells) int32 
 				err = fmt.Errorf("it panicked: %v", p)
 			}
 		}()
-		px, err = r.Backend.Render(bytes, int(w), int(h), int(dpi), "srgb")
+		px, err = r.Backend.Render(bytes, int(w), int(h), int(dpi), colorSpace)
 	}()
 	if err != nil {
 		RasterBackendFailed(r.Backend.Name(), w, h, err.Error())

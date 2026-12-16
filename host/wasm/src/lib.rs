@@ -21,7 +21,7 @@
 
 mod hyphenation;
 // The threaded module's pool (D1498): `wasm32-wasip1-threads` only; the
-// import-free module has no threads and never compiles it.
+// serial module has no threads and never compiles it.
 #[cfg(target_os = "wasi")]
 mod threads;
 
@@ -306,6 +306,92 @@ pub extern "C" fn nome_config() -> i32 {
     })
 }
 
+#[link(wasm_import_module = "nome_raster")]
+extern "C" {
+    fn draw(id: i32, tape: *const u8, len: usize, width: u32, height: u32, dpi: u32, space: i32,
+        pixels: *mut u8, error: *mut u8, error_cap: usize) -> i32;
+    fn notice(id: i32, text: *const u8, len: usize);
+}
+
+thread_local! {
+    static RASTER_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+struct WasmRaster {
+    id: i32,
+    name: String,
+    caps: Vec<String>,
+}
+
+impl nome_api::RasterBackend for WasmRaster {
+    fn name(&self) -> &str { &self.name }
+    fn capabilities(&self) -> Vec<String> { self.caps.clone() }
+
+    fn render(&self, stream: &[u8], w: u32, h: u32, dpi: u32, space: &str) -> Result<Vec<u8>, String> {
+        let mut pixels = vec![0; w as usize * h as usize * 4];
+        RASTER_ERROR.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if slot.is_none() {
+                let mut error = [0u8; 1024];
+                let n = unsafe {
+                    draw(self.id, stream.as_ptr(), stream.len(), w, h, dpi, i32::from(space == "linear-srgb"),
+                         pixels.as_mut_ptr(), error.as_mut_ptr(), error.len())
+                };
+                if n != 0 {
+                    let why = if n > 0 {
+                        String::from_utf8_lossy(&error[..(n as usize).min(error.len())])
+                    } else {
+                        "the callback failed".into()
+                    };
+                    *slot = Some(format!("raster-backend-failed: the raster backend {:?} failed on a {}x{} unit: {}",
+                                         self.name, w, h, why));
+                }
+            }
+        });
+        // The serial Wasm target cannot unwind. Finish this call with a
+        // placeholder surface and discard its output at the export boundary.
+        Ok(pixels)
+    }
+
+    fn notice(&self, line: &str) {
+        if RASTER_ERROR.with(|slot| slot.borrow().is_none()) {
+            unsafe { notice(self.id, line.as_ptr(), line.len()) }
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_raster_backend(cfg: i32, id: i32,
+    name: *const u8, name_len: i32, caps: *const u8, caps_len: i32) -> i32 {
+    CONFIGS.with(|configs| {
+        let mut configs = configs.borrow_mut();
+        let Some(config) = configs.get_mut(cfg as usize) else { return -1 };
+        if id < 0 {
+            config.raster_backend(None);
+            config.executor(module_executor());
+        } else {
+            let name = text(name, name_len);
+            let caps = text(caps, caps_len).split_whitespace().map(str::to_owned).collect();
+            config.raster_backend(Some(std::sync::Arc::new(WasmRaster { id, name, caps })));
+            // The functions belong to the leader's JavaScript realm.
+            config.executor(None);
+        }
+        0
+    })
+}
+
+fn raster_result(render: impl FnOnce() -> Result<Vec<u8>, nome_api::Error>) -> i32 {
+    RASTER_ERROR.with(|slot| slot.borrow_mut().take());
+    let result = render();
+    if let Some(message) = RASTER_ERROR.with(|slot| slot.borrow_mut().take()) {
+        return -2 - said(message);
+    }
+    let bytes = ok(result);
+    let len = bytes.len() as i32;
+    RESULT.with(|r| *r.borrow_mut() = bytes);
+    len
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nome_config_setting(cfg: i32, np: *const u8, nn: i32,
                                              vp: *const u8, vn: i32) {
@@ -483,10 +569,7 @@ pub unsafe extern "C" fn nome_render(eng: i32, p: *const u8, n: i32, medium: i32
     ENGINES.with(|es| MEDIA.with(|ms| {
         match (es.borrow().get(eng as usize), ms.borrow().get(medium as usize)) {
             (Some(e), Some(Some(m))) => {
-                let bytes = ok(e.render(&text(p, n), *m));
-                let len = bytes.len() as i32;
-                RESULT.with(|r| *r.borrow_mut() = bytes);
-                len
+                raster_result(|| e.render(&text(p, n), *m))
             }
             _ => -1,
         }
@@ -499,10 +582,7 @@ pub extern "C" fn nome_emit(eng: i32, h: i32, medium: i32) -> i32 {
         match (es.borrow().get(eng as usize), ms.borrow().get(medium as usize)) {
             (Some(e), Some(Some(m))) => with(h, -1, |d| {
                 let mut projection = ok(e.project(d, *m));
-                let bytes = ok(e.emit(&mut projection, d));
-                let n = bytes.len() as i32;
-                RESULT.with(|r| *r.borrow_mut() = bytes);
-                n
+                raster_result(|| e.emit(&mut projection, d))
             }),
             _ => -1,
         }
@@ -1413,7 +1493,7 @@ pub extern "C" fn nome_stage_check(eng:i32,elapsed:i64) {
     ENGINES.with(|es| if let Some(e)=es.borrow().get(eng as usize) {e.check_stage(elapsed);});
 }
 
-/// Split stages let an import-free wasm embedder check its own clock between
+/// Split stages let a Wasm embedder check its own clock between
 /// projection and emission. Existing fused convenience calls remain available.
 #[no_mangle]
 pub extern "C" fn nome_project(eng:i32,doc:i32,medium:i32)->i32 {
@@ -1437,8 +1517,9 @@ pub extern "C" fn nome_emit_projected(eng:i32,doc:i32,projection:i32)->i32 {
   match (es.borrow().get(eng as usize),ps.borrow_mut().get_mut(projection as usize)) {
    (Some(e),Some(Some((owner,source,p)))) if *owner==eng && *source==doc =>with(doc,-1,|d|{
     RESOLVING.with(|c| c.set(doc));
-    let bytes=ok(e.emit(p,d));
-    RESOLVING.with(|c| c.set(-1));let n=bytes.len() as i32;RESULT.with(|r|*r.borrow_mut()=bytes);n
+    let n = raster_result(|| e.emit(p,d));
+    RESOLVING.with(|c| c.set(-1));
+    n
    }),_=>-1,
   }
  }))

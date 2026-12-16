@@ -641,16 +641,16 @@ pub use crate::port::{Executor, SerialExecutor, ThreadsExecutor};
 //
 // B27 RQ8 (docs/raster-backend.md): an embedder's raster backend draws the
 // raster units -- PNG pages, and the raster islands of PDF and SVG pages -- it
-// declares every capability for, from their tape v1 streams; the built-in
+// declares every capability for, from their raster tape streams; the built-in
 // draws the rest, and the backend's `notice` hears which, a sentence a unit.
 // A backend's `Err`, panic or wrong byte count is the error
 // `raster-backend-failed`; there is no retry on the built-in. OUTPUT IDENTITY
 // IS PER BACKEND: the built-in's bytes are the reference.
 pub use crate::port::RasterBackend;
 
-/// Every capability word tape v1 defines, in bit order.
+/// Every capability word raster tape defines, in bit order.
 pub fn raster_capabilities() -> Vec<String> {
-    (0..crate::nome::rastertape::rt_caps()).map(|k| {
+    (0..crate::nome::rastertape::rt_caps()).filter(|&k| k != 18).map(|k| {
         let mut b = Vec::new();
         crate::nome::rastertape::rt_cap_name(k, &mut b);
         String::from_utf8_lossy(&b).into_owned()
@@ -658,7 +658,7 @@ pub fn raster_capabilities() -> Vec<String> {
 }
 
 fn raster_install(b: std::sync::Arc<dyn RasterBackend>) -> port::RasterInstall {
-    let mut caps = 0i32;
+    let mut caps = 0i64;
     for w in b.capabilities() {
         let k = crate::nome::rastertape::rt_cap_of(w.as_bytes());
         if k >= 0 { caps |= 1 << k; }
@@ -681,7 +681,11 @@ impl RasterBackend for TapeBackend {
         for w in stream.chunks_exact(4) {
             port::cells_push(&mut s, i32::from_le_bytes([w[0], w[1], w[2], w[3]]));
         }
-        if rt::rt_valid(&mut s) == 0 { return Err("not a tape v1 stream".into()); }
+        if stream.len() % 4 != 0 || rt::rt_valid(&mut s) == 0 ||
+            rt::rt_field(&mut s, 3) as u32 != width || rt::rt_field(&mut s, 4) as u32 != height
+        {
+            return Err("invalid raster tape or mismatched surface dimensions".into());
+        }
         let n = rt::rt_font_count(&mut s);
         let mut spans = Vec::new();
         for f in 0..n {
@@ -695,7 +699,12 @@ impl RasterBackend for TapeBackend {
         }
         let mut pixels = port::Cells::new();
         let mut budget = port::Cells::new();
-        if rt::rt_render(&mut s, &faces, &mut pixels, &mut budget) < 0 {
+        let status = if rt::rt_filter_unit(&mut s) != 0 {
+            crate::nome::filtergraph::fq_tape_render(&mut s, &mut pixels, &mut budget)
+        } else {
+            rt::rt_render(&mut s, &faces, &mut pixels, &mut budget)
+        };
+        if status < 0 {
             return Err("the built-in did not draw the unit".into());
         }
         let n = width as usize * height as usize * 4;
@@ -1189,7 +1198,7 @@ impl Config {
     /// The raster backend this config's renders hand their raster units to
     /// (B27 RQ8; docs/raster-backend.md): a unit -- a PNG page, or a raster
     /// island of a PDF or SVG page -- the backend declares every capability
-    /// for is lowered to tape v1 and drawn by it, any other by the built-in.
+    /// for is lowered to raster tape and drawn by it, any other by the built-in.
     /// `None`, the default, is the built-in for every unit, the byte reference.
     pub fn raster_backend(&mut self, b: Option<std::sync::Arc<dyn RasterBackend>>) {
         self.raster = b.map(raster_install);

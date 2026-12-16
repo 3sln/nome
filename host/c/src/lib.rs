@@ -679,8 +679,8 @@ pub unsafe extern "C" fn nome_config_threads(cfg: *mut nome_api::Config, threads
 // --- the raster port (D1728) ----------------------------------------------------
 //
 // B27 RQ8 (docs/raster-backend.md): a C raster backend. `render` draws one
-// tape v1 stream into `pixels` -- width * height * 4 bytes of premultiplied
-// 8-bit sRGB RGBA, rows top to bottom -- and answers 0, or nonzero with a
+// raster tape stream into `pixels` -- width * height * 4 bytes of premultiplied
+// RGBA8 in the requested colour space, rows top to bottom -- and answers 0, or nonzero with a
 // NUL-terminated reason in `error` (at most `error_cap` bytes); `notice`, when
 // not NULL, hears a sentence a unit. Both may be called from any thread that
 // renders, at once. The failure is `raster-backend-failed`.
@@ -702,10 +702,10 @@ unsafe impl Sync for CRaster {}
 impl nome_api::RasterBackend for CRaster {
     fn name(&self) -> &str { &self.name }
     fn capabilities(&self) -> Vec<String> { self.caps.clone() }
-    fn render(&self, stream: &[u8], width: u32, height: u32, dpi: u32, _cs: &str) -> Result<Vec<u8>, String> {
+    fn render(&self, stream: &[u8], width: u32, height: u32, dpi: u32, color_space: &str) -> Result<Vec<u8>, String> {
         let mut px = vec![0u8; width as usize * height as usize * 4];
         let mut why = vec![0u8; 512];
-        let cs = b"srgb\0";
+        let cs: &[u8] = if color_space == "linear-srgb" { b"linear-srgb\0" } else { b"srgb\0" };
         let rc = unsafe {
             (self.render)(self.user, stream.as_ptr(), stream.len(), width as i32, height as i32, dpi as i32,
                 cs.as_ptr() as *const std::os::raw::c_char, px.as_mut_ptr(),
@@ -726,7 +726,7 @@ impl nome_api::RasterBackend for CRaster {
 /// Sets the config's raster backend. `render` NULL with `name`
 /// "builtin-tape" installs the built-in behind the port (the reference);
 /// `render` NULL with an empty name restores the built-in. `capabilities` is
-/// tape v1's words separated by spaces or commas.
+/// the raster tape words separated by spaces or commas.
 #[no_mangle]
 pub unsafe extern "C" fn nome_config_raster_backend(cfg: *mut nome_api::Config,
     name: *const u8, name_len: i32, capabilities: *const u8, capabilities_len: i32,

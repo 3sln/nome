@@ -133,10 +133,11 @@ int32_t nome_config_executor(nome_config *cfg, nome_executor fn, void *user);
 int32_t nome_config_threads(nome_config *cfg, int32_t threads);
 /* A RASTER BACKEND (B27 RQ8, D1728; docs/raster-backend.md). Each raster unit
  * -- a PNG page, or a raster island of a PDF or SVG page -- whose capabilities
- * the backend declares (tape v1's words, separated by spaces or commas) is
- * lowered to a tape v1 stream and drawn by render; any other by the built-in.
- * render writes width * height * 4 bytes of PREMULTIPLIED 8-bit sRGB RGBA,
- * rows top to bottom, to pixels and returns 0, or nonzero with a NUL-terminated
+ * the backend declares (the raster tape words, separated by spaces or commas) is
+ * lowered to a raster tape stream and drawn by render; any other by the built-in.
+ * render writes width * height * 4 bytes of premultiplied RGBA8 to pixels,
+ * rows top to bottom, in color_space ("srgb" or "linear-srgb"). It returns
+ * 0, or nonzero with a NUL-terminated
  * reason in error (error_cap bytes): the render then fails with
  * `raster-backend-failed`, no retry. notice (may be NULL) hears one sentence a
  * unit: which rasteriser drew it, and why. Both may be called from any thread

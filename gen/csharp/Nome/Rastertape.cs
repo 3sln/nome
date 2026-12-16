@@ -21,22 +21,41 @@ internal static class Rastertape {
         return 13;
     }
     internal static readonly int[] RtPhrases = new int[] {
-        19, 39, 4, 43, 12, 55, 6, 61, 4, 65, 9, 74, 5, 79, 7, 86,
-        5, 91, 15, 106, 15, 121, 13, 134, 5, 139, 10, 149, 7, 156, 7, 163,
-        4, 167, 10, 177, 13, 190, 9, 102, 105, 108, 108, 102, 105, 108, 108, 45,
-        101, 118, 101, 110, 111, 100, 100, 115, 116, 114, 111, 107, 101, 99, 108, 105,
-        112, 116, 114, 97, 110, 115, 102, 111, 114, 109, 103, 114, 111, 117, 112, 111,
-        112, 97, 99, 105, 116, 121, 98, 108, 101, 110, 100, 103, 114, 97, 100, 105,
-        101, 110, 116, 45, 108, 105, 110, 101, 97, 114, 103, 114, 97, 100, 105, 101,
-        110, 116, 45, 114, 97, 100, 105, 97, 108, 103, 114, 97, 100, 105, 101, 110,
-        116, 45, 109, 101, 115, 104, 105, 109, 97, 103, 101, 105, 109, 97, 103, 101,
-        45, 116, 105, 108, 101, 112, 105, 99, 116, 117, 114, 101, 112, 97, 116, 116,
-        101, 114, 110, 109, 97, 115, 107, 103, 108, 121, 112, 104, 45, 102, 111, 110,
-        116, 103, 108, 121, 112, 104, 45, 111, 117, 116, 108, 105, 110, 101, 110, 111,
-        109, 101, 45, 111, 110, 108, 121
+        37, 75, 4, 79, 12, 91, 6, 97, 4, 101, 9, 110, 5, 115, 7, 122,
+        5, 127, 15, 142, 15, 157, 13, 170, 5, 175, 10, 185, 7, 192, 7, 199,
+        4, 203, 10, 213, 13, 226, 9, 235, 9, 244, 17, 261, 17, 278, 12, 290,
+        13, 303, 11, 314, 16, 330, 12, 342, 19, 361, 12, 373, 18, 391, 25, 416,
+        17, 433, 11, 444, 17, 461, 19, 480, 15, 495, 15, 102, 105, 108, 108, 102,
+        105, 108, 108, 45, 101, 118, 101, 110, 111, 100, 100, 115, 116, 114, 111, 107,
+        101, 99, 108, 105, 112, 116, 114, 97, 110, 115, 102, 111, 114, 109, 103, 114,
+        111, 117, 112, 111, 112, 97, 99, 105, 116, 121, 98, 108, 101, 110, 100, 103,
+        114, 97, 100, 105, 101, 110, 116, 45, 108, 105, 110, 101, 97, 114, 103, 114,
+        97, 100, 105, 101, 110, 116, 45, 114, 97, 100, 105, 97, 108, 103, 114, 97,
+        100, 105, 101, 110, 116, 45, 109, 101, 115, 104, 105, 109, 97, 103, 101, 105,
+        109, 97, 103, 101, 45, 116, 105, 108, 101, 112, 105, 99, 116, 117, 114, 101,
+        112, 97, 116, 116, 101, 114, 110, 109, 97, 115, 107, 103, 108, 121, 112, 104,
+        45, 102, 111, 110, 116, 103, 108, 121, 112, 104, 45, 111, 117, 116, 108, 105,
+        110, 101, 110, 111, 109, 101, 45, 111, 110, 108, 121, 99, 111, 108, 111, 114,
+        45, 105, 99, 99, 99, 111, 108, 111, 114, 45, 100, 101, 118, 105, 99, 101,
+        45, 99, 109, 121, 107, 99, 111, 108, 111, 114, 45, 108, 105, 110, 101, 97,
+        114, 45, 115, 114, 103, 98, 102, 105, 108, 116, 101, 114, 45, 102, 108, 111,
+        111, 100, 102, 105, 108, 116, 101, 114, 45, 111, 102, 102, 115, 101, 116, 102,
+        105, 108, 116, 101, 114, 45, 98, 108, 117, 114, 102, 105, 108, 116, 101, 114,
+        45, 99, 111, 109, 112, 111, 115, 105, 116, 101, 102, 105, 108, 116, 101, 114,
+        45, 109, 101, 114, 103, 101, 102, 105, 108, 116, 101, 114, 45, 99, 111, 108,
+        111, 114, 45, 109, 97, 116, 114, 105, 120, 102, 105, 108, 116, 101, 114, 45,
+        98, 108, 101, 110, 100, 102, 105, 108, 116, 101, 114, 45, 100, 114, 111, 112,
+        45, 115, 104, 97, 100, 111, 119, 102, 105, 108, 116, 101, 114, 45, 99, 111,
+        109, 112, 111, 110, 101, 110, 116, 45, 116, 114, 97, 110, 115, 102, 101, 114,
+        102, 105, 108, 116, 101, 114, 45, 109, 111, 114, 112, 104, 111, 108, 111, 103,
+        121, 102, 105, 108, 116, 101, 114, 45, 116, 105, 108, 101, 102, 105, 108, 116,
+        101, 114, 45, 116, 117, 114, 98, 117, 108, 101, 110, 99, 101, 102, 105, 108,
+        116, 101, 114, 45, 100, 105, 115, 112, 108, 97, 99, 101, 109, 101, 110, 116,
+        102, 105, 108, 116, 101, 114, 45, 99, 111, 110, 118, 111, 108, 118, 101, 102,
+        105, 108, 116, 101, 114, 45, 108, 105, 103, 104, 116, 105, 110, 103
     };
     public static int RtCaps() {
-        return 18;
+        return 37;
     }
     internal static int RtNomeOnly() {
         return 18;
@@ -50,6 +69,27 @@ internal static class Rastertape {
         }
         return b;
     }
+    public static long RtCapBit(int k) {
+        long word = (long) 1;
+        int i = 0;
+        while (i < k) {
+            word *= (long) 2;
+            i += 1;
+        }
+        return word;
+    }
+    public static int RtFilterCap(int kind) {
+        if (kind == 16) {
+            return 36;
+        }
+        if (kind == 17) {
+            return 24;
+        }
+        if (kind == 18) {
+            return 27;
+        }
+        return kind + 21;
+    }
     public static int RtHas(int bits, int k) {
         if ((bits & RtBit(k)) == 0) {
             return 0;
@@ -58,7 +98,7 @@ internal static class Rastertape {
     }
     public static int RtCapName(int k, Port.Bytes @out) {
         // Writes capability `k`'s word to `out` and answers its length.
-        if ((k < 0) || (k > RtNomeOnly())) {
+        if ((k < 0) || (k >= RtCaps())) {
             return 0;
         }
         int start = RtPhrases[1 + (k * 2)];
@@ -88,7 +128,7 @@ internal static class Rastertape {
                 }
                 i += 1;
             }
-            if (same == 1) {
+            if ((same == 1) && (k != RtNomeOnly())) {
                 return k;
             }
             k += 1;
@@ -99,7 +139,7 @@ internal static class Rastertape {
         // The words of `bits`, comma and space between; answers how many.
         int k = 0;
         int n = 0;
-        while (k <= RtNomeOnly()) {
+        while (k <= 20) {
             if (RtHas(bits, k) == 1) {
                 if (n > 0) {
                     Port.BytesPush(@out, 44);
@@ -111,6 +151,90 @@ internal static class Rastertape {
             k += 1;
         }
         return n;
+    }
+    internal static int RtProfileMarker() {
+        return -827609678;
+    }
+    public static int RtProfileData(Port.Cells profiles, Port.Cells data) {
+        if (Port.RasterBackendCaps() < ((long) 0)) {
+            return 0;
+        }
+        if (Colorprofile.CpColourAt(profiles, 0) < 0) {
+            return 0;
+        }
+        int np = Colorprofile.CpProfiles(profiles);
+        int nc = 0;
+        int slot = 0;
+        Port.Cells body = Port.NewCells();
+        while (Colorprofile.CpColourAt(profiles, nc) >= 0) {
+            nc += 1;
+        }
+        Port.CellsPush(data, RtProfileMarker());
+        Port.CellsPush(data, 0);
+        Port.CellsPush(data, np);
+        Port.CellsPush(data, nc);
+        while (slot < np) {
+            int rec = Colorprofile.CpProfileAt(profiles, slot);
+            if (Colorprofile.CpStatus(profiles, rec) == Colorprofile.CpOk()) {
+                int at = Colorprofile.CpSrcAt(profiles, rec);
+                int n = Port.CellsAt(profiles, at);
+                int i = 0;
+                int word = 0;
+                int shift = 1;
+                Port.CellsPush(data, Colorprofile.CpChannels(profiles, rec));
+                Port.CellsPush(data, Colorprofile.CpIntent(profiles, rec));
+                Port.CellsPush(data, n);
+                Port.CellsPush(data, 2 + (np * 4) + (nc * 7) + Port.CellsLen(body));
+                while (i < n) {
+                    int octet = Port.CellsAt(profiles, at + 1 + i);
+                    if ((shift == 16777216) && (octet >= 128)) {
+                        octet -= 256;
+                    }
+                    word += octet * shift;
+                    if (shift == 16777216) {
+                        Port.CellsPush(body, word);
+                        word = 0;
+                        shift = 1;
+                    } else {
+                        shift *= 256;
+                    }
+                    i += 1;
+                }
+                if (shift != 1) {
+                    Port.CellsPush(body, word);
+                }
+            } else {
+                Port.CellsFill(data, 4, 0);
+            }
+            slot += 1;
+        }
+        int k = 0;
+        while (k < nc) {
+            int rec = Colorprofile.CpColourAt(profiles, k);
+            Port.CellsAppend(data, profiles, rec + 2, 7);
+            k += 1;
+        }
+        Port.CellsAppend(data, body, 0, Port.CellsLen(body));
+        Port.CellsSet(data, 1, Port.CellsLen(data) - 2);
+        return 0;
+    }
+    internal static int RtSpaceBits(Port.Cells data, int space, int word) {
+        if (space == 0) {
+            return 0;
+        }
+        if (Cmyk.CyIs(space) == 1) {
+            return RtBit(20);
+        }
+        if ((space >= Colorprofile.CpSpaceBase()) && (Port.CellsLen(data) >= 4) && (Port.CellsAt(data, 0) == RtProfileMarker())) {
+            int k = space - Colorprofile.CpSpaceBase();
+            if (k < Port.CellsAt(data, 3)) {
+                int colour = 4 + (4 * Port.CellsAt(data, 2)) + (7 * k);
+                if (Port.CellsAt(data, colour + 6) == (word & 16777215)) {
+                    return RtBit(19);
+                }
+            }
+        }
+        return 0;
     }
     internal static int RtImageKind(Port.Cells rows, int id) {
         // An image row's kind as v1 sees it: 0 none drawn, 1 pixels, 2 a
@@ -196,13 +320,13 @@ internal static class Rastertape {
                 return -1;
             }
             if ((op == 1) || (op == 10)) {
-                bits |= RtBit(0) | RtRuleBits(Displaylist.DlArg(tape, at, 0));
+                bits |= (RtBit(0) | RtRuleBits(Displaylist.DlArg(tape, at, 0))) | RtSpaceBits(data, Displaylist.DlArg(tape, at, 1), Displaylist.DlArg(tape, at, 2));
             }
             if ((op == 4) || (op == 12)) {
                 bits |= RtBit(3) | RtRuleBits(Displaylist.DlArg(tape, at, 0));
             }
             if (op == 11) {
-                bits |= RtBit(2);
+                bits |= RtBit(2) | RtSpaceBits(data, Displaylist.DlArg(tape, at, 0), Displaylist.DlArg(tape, at, 1));
             }
             if (op == 17) {
                 int rule = Displaylist.DlArg(tape, at, 0);
@@ -253,6 +377,7 @@ internal static class Rastertape {
                 }
             }
             if ((mode != 3) && ((op == 2) || (op == 29))) {
+                bits |= RtSpaceBits(data, Displaylist.DlGlyphSpace(tape, at), Displaylist.DlGlyphColour(tape, at));
                 if (outline == 1) {
                     bits |= RtBit(17);
                 } else {
@@ -311,7 +436,7 @@ internal static class Rastertape {
         Port.CellsFill(fonts, (faces).Length, 0);
         return RtScan(tape, 0, Port.CellsLen(tape), data, rows, bgbase, (faces).Length, outline, 0, marks, fonts);
     }
-    internal static int RtOutline(Port.Cells tape, int at, byte[][] faces, int visible, Port.Cells @out) {
+    internal static int RtOutline(Port.Cells tape, int at, byte[][] faces, int visible, int colourSpace, Port.Cells @out) {
         // Glyph command `at` as command 64: rule, colour, edge count, then
         // x0 y0 x1 y1 an edge in USER 1/1024 px, under the transform stack --
         // the edges `fr-device-edges` reads from the font before it maps each
@@ -327,15 +452,22 @@ internal static class Rastertape {
             }
             word = Displaylist.DlGlyphColour(tape, at);
         }
+        int tail = 0;
+        if (colourSpace != 0) {
+            tail = 1;
+        }
         Port.CellsPush(@out, RtOutlineOp());
-        Port.CellsPush(@out, 3 + Port.CellsLen(edges));
+        Port.CellsPush(@out, 3 + Port.CellsLen(edges) + tail);
         Port.CellsPush(@out, rule);
         Port.CellsPush(@out, word);
         Port.CellsPush(@out, Port.CellsLen(edges) / 4);
         Port.CellsAppend(@out, edges, 0, Port.CellsLen(edges));
+        if (colourSpace != 0) {
+            Port.CellsPush(@out, colourSpace);
+        }
         return 0;
     }
-    internal static int RtCommands(Port.Cells tape, int from, int end, byte[][] faces, int outline, Port.Cells @out) {
+    internal static int RtCommands(Port.Cells tape, int from, int end, byte[][] faces, int outline, Port.Cells profiles, Port.Cells @out) {
         // Commands from..end, verbatim -- or with every glyph run lowered to
         // 64 (a picture's too: its edges are in its own user space).
         if (outline == 0) {
@@ -364,10 +496,14 @@ internal static class Rastertape {
             }
             if ((op == 2) || (op == 29)) {
                 int visible = 1;
+                int colourSpace = 0;
+                int ink = Displaylist.DlGlyphSpace(tape, at);
                 if (mode == 3) {
                     visible = 0;
+                } else if (RtSpaceBits(profiles, ink, Displaylist.DlGlyphColour(tape, at)) != 0) {
+                    colourSpace = ink;
                 }
-                if (RtOutline(tape, at, faces, visible, @out) < 0) {
+                if (RtOutline(tape, at, faces, visible, colourSpace, @out) < 0) {
                     return -1;
                 }
             } else {
@@ -416,8 +552,14 @@ internal static class Rastertape {
             int from = Port.CellsAt(rows, @base);
             int n = Port.CellsAt(rows, @base + 1);
             Port.Cells lowered = Port.NewCells();
-            if (RtCommands(data, from, from + n, faces, outline, lowered) < 0) {
-                return -1;
+            if (outline == 0) {
+                Port.CellsAppend(lowered, data, from, n);
+            } else {
+                Port.Cells picture = Port.NewCells();
+                Port.CellsAppend(picture, data, from, n);
+                if (RtCommands(picture, 0, n, faces, outline, data, lowered) < 0) {
+                    return -1;
+                }
             }
             Port.CellsPush(dir, 2);
             Port.CellsPush(dir, w);
@@ -482,9 +624,15 @@ internal static class Rastertape {
         if (bits < 0) {
             return -1;
         }
+        int spaces = bits & (RtBit(19) + RtBit(20));
         Port.CellsPush(@out, RtMagic());
-        Port.CellsPush(@out, RtVersion());
-        Port.CellsPush(@out, RtHeader());
+        if (spaces == 0) {
+            Port.CellsPush(@out, RtVersion());
+            Port.CellsPush(@out, RtHeader());
+        } else {
+            Port.CellsPush(@out, 2);
+            Port.CellsPush(@out, 18);
+        }
         Port.CellsPush(@out, w);
         Port.CellsPush(@out, h);
         Port.CellsPush(@out, dpi);
@@ -498,8 +646,12 @@ internal static class Rastertape {
         Port.CellsPush(@out, 0);
         Port.CellsPush(@out, 0);
         Port.CellsPush(@out, 0);
+        if (Port.CellsAt(@out, 1) == 2) {
+            Port.CellsPush(@out, 0);
+            Port.CellsPush(@out, 0);
+        }
         Port.CellsSet(@out, 12, Port.CellsLen(@out));
-        if (RtCommands(tape, 0, Port.CellsLen(tape), faces, outline, @out) < 0) {
+        if (RtCommands(tape, 0, Port.CellsLen(tape), faces, outline, data, @out) < 0) {
             return -1;
         }
         Port.CellsSet(@out, 13, Port.CellsLen(@out) - Port.CellsAt(@out, 12));
@@ -544,7 +696,114 @@ internal static class Rastertape {
         Port.CellsPush(@out, nimages);
         Port.CellsAppend(@out, idir, 0, Port.CellsLen(idir));
         Port.CellsAppend(@out, ibody, 0, Port.CellsLen(ibody));
+        if (RtHas(bits, 19) == 1) {
+            Port.CellsSet(@out, 16, Port.CellsLen(@out));
+            Port.CellsAppend(@out, data, 2, Port.CellsAt(data, 1));
+        }
         return bits;
+    }
+    public static int RtFilterEncode(int kind, int w, int h, int dpi, int space, int left, int top, int x0, int y0, int x1, int y1, Port.Cells @params, Port.Cells samples, Port.Cells @out) {
+        int np = Port.CellsLen(@params);
+        int ns = Port.CellsLen(samples) / 4;
+        int capability = RtFilterCap(kind);
+        int low = 0;
+        int high = 0;
+        if (space == 1) {
+            low = RtBit(21);
+        }
+        if (capability < 31) {
+            low += RtBit(capability);
+        } else if (capability == 31) {
+            low += -2147483648;
+        } else {
+            high = RtBit(capability - 32);
+        }
+        Port.CellsPush(@out, RtMagic());
+        Port.CellsPush(@out, 2);
+        Port.CellsPush(@out, 18);
+        Port.CellsPush(@out, w);
+        Port.CellsPush(@out, h);
+        Port.CellsPush(@out, dpi);
+        Port.CellsPush(@out, space);
+        Port.CellsPush(@out, left);
+        Port.CellsPush(@out, top);
+        Port.CellsPush(@out, 0);
+        Port.CellsPush(@out, 0);
+        Port.CellsPush(@out, low);
+        Port.CellsPush(@out, 18);
+        Port.CellsPush(@out, 9 + np + ns);
+        Port.CellsPush(@out, 27 + np + ns);
+        Port.CellsPush(@out, 28 + np + ns);
+        Port.CellsPush(@out, 0);
+        Port.CellsPush(@out, high);
+        Port.CellsPush(@out, 65);
+        Port.CellsPush(@out, 7 + np + ns);
+        Port.CellsPush(@out, kind);
+        Port.CellsPush(@out, x0);
+        Port.CellsPush(@out, y0);
+        Port.CellsPush(@out, x1);
+        Port.CellsPush(@out, y1);
+        Port.CellsPush(@out, np);
+        Port.CellsPush(@out, ns / (w * h));
+        Port.CellsAppend(@out, @params, 0, np);
+        int i = 0;
+        while (i < Port.CellsLen(samples)) {
+            int a = Port.CellsAt(samples, i + 3);
+            int hi = a;
+            if (a >= 128) {
+                hi = a - 256;
+            }
+            Port.CellsPush(@out, (hi * 16777216) + (Port.CellsAt(samples, i + 2) * 65536) + (Port.CellsAt(samples, i + 1) * 256) + Port.CellsAt(samples, i));
+            i += 4;
+        }
+        Port.CellsPush(@out, 0);
+        Port.CellsPush(@out, 0);
+        return 0;
+    }
+    public static int RtFilterUnit(Port.Cells s) {
+        if ((Port.CellsLen(s) >= 27) && (Port.CellsAt(s, 1) == 2) && (Port.CellsAt(s, 12) == 18) && (Port.CellsAt(s, 18) == 65)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int RtValidColours(Port.Cells s, int at, int n) {
+        if (at == 0) {
+            return 1;
+        }
+        if ((at < 18) || (at > (n - 2))) {
+            return 0;
+        }
+        int np = Port.CellsAt(s, at);
+        int nc = Port.CellsAt(s, at + 1);
+        long header = ((long) 2) + (((long) np) * ((long) 4)) + (((long) nc) * ((long) 7));
+        int i = 0;
+        if ((np < 0) || (nc < 0) || (header > ((long) (n - at)))) {
+            return 0;
+        }
+        while (i < np) {
+            int rec = at + 2 + (i * 4);
+            int length = Port.CellsAt(s, at + 2 + (i * 4) + 2);
+            int offset = Port.CellsAt(s, at + 2 + (i * 4) + 3);
+            if ((length < 0) || (offset < 0)) {
+                return 0;
+            }
+            if ((length > 0) && ((((long) offset) < header) || ((((long) length) + (((long) offset) * ((long) 4))) > (((long) (n - at)) * ((long) 4))))) {
+                return 0;
+            }
+            if ((length > 0) && ((Port.CellsAt(s, rec) < 1) || (Port.CellsAt(s, rec) > 4))) {
+                return 0;
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < nc) {
+            int profile = Port.CellsAt(s, at + 2 + (np * 4) + (i * 7));
+            if ((profile < 0) || (profile >= np)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
     }
     public static int RtValid(Port.Cells s) {
         // 1 when `s` is a v1 stream whose sections lie inside it.
@@ -552,10 +811,24 @@ internal static class Rastertape {
         if (n < RtHeader()) {
             return 0;
         }
-        if ((Port.CellsAt(s, 0) != RtMagic()) || (Port.CellsAt(s, 1) != RtVersion()) || (Port.CellsAt(s, 2) != RtHeader())) {
+        if (Port.CellsAt(s, 0) != RtMagic()) {
             return 0;
         }
-        if ((Port.CellsAt(s, 12) < RtHeader()) || (Port.CellsAt(s, 13) < 0) || ((Port.CellsAt(s, 12) + Port.CellsAt(s, 13)) > n)) {
+        int version = Port.CellsAt(s, 1);
+        int head = Port.CellsAt(s, 2);
+        if ((version == 1) && (head != RtHeader())) {
+            return 0;
+        }
+        if ((version == 2) && ((head != 18) || (n < 18))) {
+            return 0;
+        }
+        if (version == 2) {
+            int directory = Port.CellsAt(s, 16);
+            if (RtValidColours(s, directory, n) == 0) {
+                return 0;
+            }
+        }
+        if ((version < 1) || (version > 2) || (Port.CellsAt(s, 12) < head) || (Port.CellsAt(s, 13) < 0) || ((((long) Port.CellsAt(s, 12)) + ((long) Port.CellsAt(s, 13))) > ((long) n))) {
             return 0;
         }
         if ((Port.CellsAt(s, 14) < 0) || (Port.CellsAt(s, 14) >= n) || (Port.CellsAt(s, 15) < 0) || (Port.CellsAt(s, 15) >= n)) {
@@ -563,16 +836,25 @@ internal static class Rastertape {
         }
         int fonts = Port.CellsAt(s, 14);
         int images = Port.CellsAt(s, 15);
-        if ((Port.CellsAt(s, fonts) < 0) || ((fonts + 1 + (Port.CellsAt(s, fonts) * 2)) > n)) {
+        if ((Port.CellsAt(s, fonts) < 0) || ((((long) fonts) + ((long) 1) + (((long) Port.CellsAt(s, fonts)) * ((long) 2))) > ((long) n))) {
             return 0;
         }
-        if ((Port.CellsAt(s, images) < 0) || ((images + 1 + (Port.CellsAt(s, images) * 6)) > n)) {
+        if ((Port.CellsAt(s, images) < 0) || ((((long) images) + ((long) 1) + (((long) Port.CellsAt(s, images)) * ((long) 6))) > ((long) n))) {
             return 0;
+        }
+        int f = 0;
+        while (f < Port.CellsAt(s, fonts)) {
+            int e = fonts + 1 + (f * 2);
+            int length = Port.CellsAt(s, fonts + 1 + (f * 2));
+            if ((length < 0) || (Port.CellsAt(s, e + 1) < 0) || ((((long) length) + (((long) Port.CellsAt(s, e + 1)) * ((long) 4))) > (((long) n) * ((long) 4)))) {
+                return 0;
+            }
+            f += 1;
         }
         int i = 0;
         while (i < Port.CellsAt(s, images)) {
             int e = images + 1 + (i * 6);
-            if ((Port.CellsAt(s, e + 4) < 0) || (Port.CellsAt(s, e + 5) < 0) || ((Port.CellsAt(s, e + 4) + Port.CellsAt(s, e + 5)) > n)) {
+            if ((Port.CellsAt(s, e + 4) < 0) || (Port.CellsAt(s, e + 5) < 0) || ((((long) Port.CellsAt(s, e + 4)) + ((long) Port.CellsAt(s, e + 5))) > ((long) n))) {
                 return 0;
             }
             if ((Port.CellsAt(s, e) == 1) && ((((long) Port.CellsAt(s, e + 1)) * ((long) Port.CellsAt(s, e + 2))) != ((long) Port.CellsAt(s, e + 5)))) {

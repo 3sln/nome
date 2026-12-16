@@ -220,7 +220,6 @@ func main() {
 	fmt.Println(msg)
 }
 
-
 // isolatedScenario is D1495: engines on one thread each answer under their own
 // limits and settings, whatever order they were made and run in.
 func isolatedScenario() string {
@@ -936,7 +935,7 @@ func rasterScenario() string {
 	out = append(out, rasterWords(fake.notes))
 	pdf := func() *nome.Config { return nome.NewConfig().Setting("pdf-ua", "no") }
 	pwant := mustNome(mustNome(nome.New(pdf())).Render(rasterIsland, m))
-	island := &fakeRaster{}
+	island := &fakeRaster{lacks: "filter-blur"}
 	pgot, err := mustNome(nome.New(pdf().RasterBackend(island))).Render(rasterIsland, m)
 	islandNotes := 0
 	for _, n := range island.notes {
@@ -944,10 +943,18 @@ func rasterScenario() string {
 			islandNotes++
 		}
 	}
-	if err == nil && !bytes.Equal(pgot, pwant) && islandNotes > 0 && island.drawn == islandNotes {
+	if err == nil && !bytes.Equal(pgot, pwant) && islandNotes == 1 && island.drawn == islandNotes && rasterWords(island.notes) == "backend=1 builtin=1:filter-blur" {
 		out = append(out, "island:drawn")
 	} else {
 		out = append(out, fmt.Sprintf("island:wrong(%v %d %d)", err, islandNotes, island.drawn))
+	}
+	native := &fakeRaster{}
+	ngot, err := mustNome(nome.New(pdf().RasterBackend(native))).Render(rasterIsland, m)
+	if err == nil && !bytes.Equal(ngot, pgot) && native.drawn == 2 &&
+		rasterWords(native.notes) == "backend=2 builtin=0:" {
+		out = append(out, "primitive:drawn")
+	} else {
+		out = append(out, fmt.Sprintf("primitive:wrong(%v %d)", err, native.drawn))
 	}
 	_, err = mustNome(nome.New(png().RasterBackend(&fakeRaster{fail: "error"}))).Render(rasterDoc, m)
 	out = append(out, word(err))

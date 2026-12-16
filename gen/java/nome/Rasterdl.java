@@ -641,7 +641,7 @@ final class Rasterdl {
                 // the font's edges `fr-device-edges` maps, mapped the same way.
                 int count = Displaylist.dlArg(tape, at, 2) * 4;
                 int e = 0;
-                if (Displaylist.dlLen(tape, at) != (3 + count)) {
+                if ((Displaylist.dlLen(tape, at) != (3 + count)) && (Displaylist.dlLen(tape, at) != (4 + count))) {
                     return -1;
                 }
                 Port.cellsAppend(edges, tape, at + 5, count);

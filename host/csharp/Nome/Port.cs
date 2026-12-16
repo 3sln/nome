@@ -345,8 +345,8 @@ internal static class Port {
         internal readonly string Name;
         internal readonly System.Func<byte[], int, int, int, string, byte[]> Draw;
         internal readonly System.Action<string> Notice;
-        internal readonly int Caps;
-        public RasterInstall(string name, System.Func<byte[], int, int, int, string, byte[]> draw, System.Action<string> notice, int caps) {
+        internal readonly long Caps;
+        public RasterInstall(string name, System.Func<byte[], int, int, int, string, byte[]> draw, System.Action<string> notice, long caps) {
             Name = name; Draw = draw; Notice = notice; Caps = caps;
         }
     }
@@ -372,7 +372,7 @@ internal static class Port {
 
     // @kin:link:form:raster-backend-caps: {:template "Port.RasterBackendCaps()" :arity 0}
     /// The installed backend's capability bits, or -1 when none is installed.
-    public static int RasterBackendCaps() {
+    public static long RasterBackendCaps() {
         var r = CurrentRaster();
         return r == null ? -1 : r.Caps;
     }
@@ -382,7 +382,7 @@ internal static class Port {
             + w + "x" + h + " unit: " + why);
 
     // @kin:link:form:raster-backend-draw: {:template "Port.RasterBackendDraw({0}, {1}, {2}, {3}, {4}, {5})" :arity 6}
-    /// Hands the backend a tape v1 stream; appends its w x h x 4 premultiplied channels to `out_`.
+    /// Hands the backend a raster tape stream; appends its w x h x 4 premultiplied channels to `out_`.
     public static int RasterBackendDraw(Cells stream, int w, int h, int dpi, int space, Cells out_) {
         var r = CurrentRaster();
         if (r == null) throw RasterBackendFailed("", w, h, "no raster backend is installed");
@@ -394,7 +394,7 @@ internal static class Port {
         }
         byte[] px;
         try {
-            px = r.Draw(bytes, w, h, dpi, "srgb");
+            px = r.Draw(bytes, w, h, dpi, space == 1 ? "linear-srgb" : "srgb");
         } catch (System.Exception err) {
             throw RasterBackendFailed(r.Name, w, h, err.Message);
         }

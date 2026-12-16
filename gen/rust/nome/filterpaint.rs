@@ -3,7 +3,6 @@
 
 use crate::nome::backdropblur::*;
 use crate::nome::backdroptape::*;
-use crate::nome::blur::*;
 use crate::nome::displaylist::*;
 use crate::nome::filteradmit::*;
 use crate::nome::filterbounds::*;
@@ -526,23 +525,21 @@ pub(crate) fn fc_emit_surface(pixels: &mut crate::port::Cells, geometry: &mut cr
     dl_put_owner(out, fc_owner(source, owner));
     return 1;
 }
+pub(crate) fn fc_pitch_dpi(pitch: i32) -> i32 {
+    let dpi: i32 = (6144 + (pitch / 2)) / pitch;
+    if dpi < 1 {
+        return 1;
+    }
+    return dpi;
+}
 pub(crate) fn fc_composite_budget(source: &mut crate::port::Cells, program: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, bgbase: i32, owner: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     let geometry: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut y: i32 = 0;
     if fc_pixels_budget(source, faces, w, h, bgbase, 0, 0, data, rows, geometry, pixels, limit_budget) < 0 {
         return -1;
     }
-    while y < su_height(pixels) {
-        let mut x: i32 = 0;
-        while x < su_width(pixels) {
-            let a: i32 = su_get(pixels, x, y, 3);
-            let color: i32 = fm_run(program, fm_pack(su_unpremul(su_get(pixels, x, y, 0), a), su_unpremul(su_get(pixels, x, y, 1), a), su_unpremul(su_get(pixels, x, y, 2), a), a));
-            su_set(pixels, x, y, su_mul(fm_component(color, 0), a), su_mul(fm_component(color, 1), a), su_mul(fm_component(color, 2), a), a);
-            x += 1;
-        }
-        y += 1;
-    }
+    let pitch: i32 = crate::port::cells_at(geometry, 4);
+    fq_css_colour(program, fc_pitch_dpi(pitch), crate::port::cells_at(geometry, 0) / pitch, crate::port::cells_at(geometry, 1) / pitch, pixels);
     return fc_emit_surface(pixels, geometry, source, owner, data, rows, out);
 }
 pub(crate) fn fc_composite(source: &mut crate::port::Cells, program: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, bgbase: i32, owner: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
@@ -560,7 +557,9 @@ pub(crate) fn fc_shadow_budget(source: &mut crate::port::Cells, radius: i32, dx:
         if fc_pixels_budget(source, faces, w, h, bgbase, radius, 1, data, rows, geometry, pixels, limit_budget) < 0 {
             return -1;
         }
-        bu_blur(blurred, pixels, &mut crate::port::Cells::new(), (((radius as i64) * (32 as i64)) / (crate::port::cells_at(geometry, 4) as i64)) as i32);
+        let pitch: i32 = crate::port::cells_at(geometry, 4);
+        let sigma: i32 = (((radius as i64) * (32 as i64)) / (crate::port::cells_at(geometry, 4) as i64)) as i32;
+        rr_blur_surface(pixels, sigma, fc_pitch_dpi(pitch), crate::port::cells_at(geometry, 0) / pitch, crate::port::cells_at(geometry, 1) / pitch, blurred);
         let bw: i32 = su_width(blurred);
         let bh: i32 = su_height(blurred);
         let id: i32 = sr_image(blurred, color, bw, bh, data, rows);
@@ -792,7 +791,7 @@ pub(crate) fn fc_blur_budget(source: &mut crate::port::Cells, sigma: i32, faces:
     }
     lk_charge_pixels(limit_budget, pw, ph);
     lk_charge_pixels(limit_budget, pw, ph);
-    bu_blur(blurred, pixels, &mut crate::port::Cells::new(), fc_px_scale(sigma, dpi));
+    rr_blur_surface(pixels, fc_px_scale(sigma, dpi), dpi, x, y, blurred);
     let id: i32 = fc_rgba_image(blurred, data, rows);
     dl_put_owner(out, -1);
     fc_island_image(id, x, y, pw, ph, dpi, out);
@@ -924,10 +923,10 @@ pub(crate) fn fc_graph_budget(source: &mut crate::port::Cells, tail: &mut crate:
     }
     return 1;
 }
-pub(crate) fn fc_backdrop_step(pixels: &mut crate::port::Cells, program: &mut crate::port::Cells, at: i32, end: i32, faces: &[&[u8]], bgbase: i32, x: i32, y: i32, w: i32, h: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fc_backdrop_step(pixels: &mut crate::port::Cells, program: &mut crate::port::Cells, at: i32, end: i32, faces: &[&[u8]], bgbase: i32, x: i32, y: i32, w: i32, h: i32, dpi: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
     let kind: i32 = crate::port::cells_at(program, at);
     if kind == 9 {
-        return bb_blur(pixels, crate::port::cells_at(program, at + 1), next, budget);
+        return bb_blur_at(pixels, crate::port::cells_at(program, at + 1), dpi, x, y, next, budget);
     }
     let input: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let output: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1055,7 +1054,7 @@ pub(crate) fn fc_backdrop_budget(source: &mut crate::port::Cells, at: i32, next:
                 return -1;
             }
             graph += size;
-        } else if fc_backdrop_step(pixels, program, i * 5, end * 5, faces, bgbase, left, top, pw, ph, data, rows, filtered, budget) < 0 {
+        } else if fc_backdrop_step(pixels, program, i * 5, end * 5, faces, bgbase, left, top, pw, ph, dpi, data, rows, filtered, budget) < 0 {
             return -1;
         }
         crate::port::cells_drop(pixels, 0);

@@ -1,4 +1,4 @@
-# Raster backends and tape v1
+# Raster backends and raster tape
 
 nome draws PNG pages, and the raster islands inside PDF and SVG pages (CSS
 `filter` and `backdrop-filter`, SVG filter graphs, SVG output's conic
@@ -7,12 +7,12 @@ deterministic, written in kin, and gives the same bytes on every host. Every
 gate checks it, and it is the reference.
 
 An embedder can also supply a **raster backend**: a function that draws a
-*raster unit* from a documented, versioned command stream, **tape v1**, into
+*raster unit* from a documented, versioned command stream, **raster tape**, into
 pixels. nome hands a unit to the backend when the backend declares every
 capability the unit uses. Any other unit goes to the built-in rasteriser, and
 the backend is told which way each unit went and why. This page specifies
 the stream, the capabilities, the port on each host and the routing rules
-(B27 RQ8; D1727, D1728, D1729).
+(B27 RQ8, D1727–D1729 and D1781–D1782).
 
 **Output identity is per backend.** The built-in's bytes are fixed and
 identical on every host. A backend's bytes are its own: nome promises only
@@ -25,8 +25,8 @@ A backend has three parts:
 | part | meaning |
 | --- | --- |
 | `name` | the backend's own name, used in diagnostics |
-| `capabilities` | the tape v1 capability words it draws (below). A word nome does not know is ignored, so a newer backend runs on an older nome |
-| `render(stream, width, height, dpi, colorSpace)` | draws one unit and answers `width * height * 4` bytes of **premultiplied 8-bit sRGB RGBA**, rows top to bottom. `stream` is a tape v1 stream; `width`, `height` and `dpi` repeat its header; `colorSpace` is `"srgb"` |
+| `capabilities` | the raster tape capability words it draws (below). A word nome does not know is ignored, so a newer backend runs on an older nome |
+| `render(stream, width, height, dpi, colorSpace)` | draws one unit and answers `width * height * 4` bytes of **premultiplied RGBA8**, rows top to bottom. Size and DPI repeat the header. The output colour space is `"srgb"` for drawing units and either `"srgb"` or `"linear-srgb"` for filter primitives. |
 | `notice(sentence)` (optional) | hears one sentence per unit |
 
 `render` may be called from several threads at once, because PNG pages are
@@ -42,15 +42,24 @@ on the rendering thread. Notices can come in any order.
 | C | `nome_config_raster_backend(cfg, name, n, capabilities, n, render, notice, user)` | `nome_raster_render`: returns 0, or nonzero with a reason written to `error`; `nome_raster_notice` | `render` NULL with `name` `"builtin-tape"` |
 | C++ | `Config::raster_backend(name, capabilities, render, notice)`; a throwing `render` fails the render | | `Config::raster_builtin_tape()` |
 | CLI | `--raster-backend builtin\|builtin-tape\|tiny-skia`, `--raster-report` (one stderr line per unit) | | `builtin-tape`; `tiny-skia` with the `tiny-skia` build feature |
-| JavaScript/Wasm, Dart, pod | built-in only in this release: they have no synchronous callback into the embedder while a document is emitted (see "Not in v1") | | |
+| JavaScript/Wasm | `config.rasterBackend(backend)` | `{name, capabilities, render, notice?}`. `render` returns a `Uint8Array` synchronously. Engines with a callback use the instantiating JS thread. | |
+| Dart | `NomeConfig(rasterBackend: RasterBackend(name, capabilities, render, notice: ...))` | `render` returns a `Uint8List` synchronously on the calling isolate. | |
+| pod | `(config-raster-backend cfg name capabilities)` | Start with `raster-start` and answer units with `raster-answer`. See the [pod guide](guide/pod.md#raster-backends). | |
 
-`builtin-tape` is the built-in rasteriser behind the port. It decodes the v1
+`builtin-tape` is the built-in rasteriser behind the port. It decodes the
 stream it receives and draws it with the kin rasteriser, so it gives exactly
 the built-in's bytes. Running every tracked input through it is how D1727
-shows that lowering to tape v1 loses nothing. It is also the baseline a
+shows that lowering to raster tape preserves the output. It is also the baseline a
 conformance run compares a backend against. The gates' environment poke
 `NOME_RASTER_BACKEND=builtin-tape` installs it in all four hosts when no
 config named a backend.
+
+The Wasm module imports `nome_raster.draw(id, tape, length, width, height,
+dpi, space, pixels, error, capacity)` and `nome_raster.notice(id, text,
+length)`. Lengths are bytes. The draw import writes pixels and returns
+zero on success, or writes a UTF-8 reason into the error buffer and returns
+its length. A negative result supplies the default reason. The JavaScript
+SDK binds these imports when loading the module.
 
 ### Failure
 
@@ -58,7 +67,8 @@ When `render` fails (it returns an error, throws or panics) or answers the
 wrong number of bytes, the render fails with the named error
 **`raster-backend-failed`**. This is the SDK's ordinary error value: Go
 `*nome.Error`, Rust `nome::Error`, Java/C# `NomeException`, C
-`nome_last_error`, all of kind `refused`. The message names the backend, the
+`nome_last_error`, JavaScript `Error` with `code`, Dart `NomeException`,
+and pod `ex-data`, all of kind `refused`. The message names the backend, the
 unit's size and the backend's own reason. nome never panics at its caller.
 
 **nome does not retry on the built-in.** If it did, a document's pixels would
@@ -91,15 +101,26 @@ The **units** are:
 - each SVG filter graph's SourceGraphic, its fill/stroke paints and feImage
   content (`SVG filter island`)
 - SVG output's conic-mesh island (`conic island`)
+- each SVG raster filter step and sampled CSS filter stage
+  (`filter primitive`)
 
-Filter primitives (blur, colour matrices, compositing) stay nome's, and so
-does `nome.island`'s trial render, which measures what an island costs. A
-sentence reads, for example, `PNG page 2 (816x1056 px): drawn by the built-in
-rasteriser; the raster backend lacks gradient-mesh, mask`.
+nome resolves filter inputs and places each result on the existing island
+grid. A backend can draw a primitive that it supports even if nome drew its
+source or an earlier step. A `linearRGB` primitive additionally needs
+`color-linear-srgb`. nome applies the primitive subregion and runs the
+trial draws that choose the island DPI. A fallback notice reads, for example,
+`filter primitive (96x32 px): drawn by the built-in rasteriser; the raster
+backend lacks filter-blur, color-linear-srgb`.
+
+## Stream versions
+
+A stream is a sequence of 32-bit little-endian signed **words**. Header word
+1 identifies its version. The v1 command and header layouts are frozen.
+A unit that uses v2-only capabilities carries a v2 header. The routing
+check keeps such a unit away from a v1 backend that does not advertise
+those capabilities.
 
 ## Tape v1
-
-A stream is a sequence of 32-bit little-endian signed **words**.
 
 ### Header (16 words)
 
@@ -147,8 +168,7 @@ multiplied by 16 to reach user space. A matrix is `a b c d e f` as in PDF:
 space to device pixels: scale `round(dpi * 65536 / 96) / 65536 / 1024`, then
 subtract the origin.
 
-A colour is a word `0xAARRGGBB`, straight alpha, in the colour space of
-header word 6.
+A colour word is straight-alpha sRGB `0xAARRGGBB`. Tape v2 can also carry the source colour alongside it.
 
 A **path** (`vp`) is `op, count, operands` repeated: 1 move (x, y), 2 line
 (x, y), 3 cubic (x1 y1 x2 y2 x y), 4 close. **Rings** are a ring count, then
@@ -219,14 +239,91 @@ the blend scope) onto a transparent canvas.
 | 17 | `glyph-outline` | 64 |
 | 18 | `nome-only` | never declarable: 37, or a raster kind 3 |
 
+## Tape v2
+
+The header has 18 words. Word 0 retains the raster tape magic, word 1 is
+`2`, word 2 is `18`. Word 16 is the colour directory's word offset,
+or zero. Word 11 carries capability bits 0–31 and word 17 bits 32–63.
+A paint unit has output space 0 (sRGB). A filter primitive can use
+space 0 or 1 (linear sRGB). All other header fields retain their meaning.
+
+### Source colours
+
+Paint commands keep their v1 operands. For v2 outline commands (64), one
+optional space word follows the last edge. Space 0 means sRGB.
+
+- An ICC space is `134217728 + color index`. The colour directory starts with
+  the profile count and colour count. Each profile entry has four words
+  (channel count, ICC rendering intent 0–3, byte length, word offset
+  relative to the directory). A zero byte length identifies an empty entry.
+  Profile bytes are packed in wire order, four to a word, and shared among
+  all colours using that profile entry. Each colour entry has seven words
+  (zero-based profile index, channel count, four Q24 channel samples with
+  zero padding, resolved low 24 bits of the sRGB paint word). A paint uses
+  the source colour when its RGB matches that record. Alpha is always in
+  the paint word.
+- A device CMYK space is `268435456 + (((C * 201 + M) * 201 + Y) * 201 + K)`,
+  with channels 0–200. The paint word retains nome's sRGB approximation
+  `round(255 * (200-channel) * (200-K) / 40000)` on each channel.
+
+CSS predefined spaces whose values have already been converted by computed
+style, gradient stops and decoded raster images carry their resolved sRGB
+samples. The drawing callback always returns pixels in sRGB.
+
+### Filter primitive units
+
+A primitive unit has empty image and font directories and exactly one
+command, opcode 65. Its operands are `kind x0 y0 x1 y1 parameter-count
+input-count`, then the parameters, then `input-count` full surfaces
+each containing `width * height` words. Surface words are premultiplied
+RGBA8, with red in the low byte and alpha in the high byte. Inputs already
+use header word 6's colour space. Rectangles are half-open device pixel
+rectangles in the surface. The output covers the whole surface. nome
+clips it to the primitive subregion. Parameters below use Q16 for unitless
+fractions and coefficients and 1/1024 CSS px for resolved user lengths,
+except where stated.
+
+| Kind | Operation | Inputs | Parameters |
+| --- | --- | --- | --- |
+| 1 | Flood | 0 | sRGB paint word, Q16 opacity |
+| 2 | Offset | 1 | dx, dy |
+| 3 | Gaussian blur | 1 | horizontal and vertical standard deviations, edge mode (0 transparent, 1 duplicate, 2 wrap). The built-in samples transparent edges. Negative values disable blur. A deviation is capped at width plus height device pixels |
+| 4 | Composite | 2 | operator (0 over, 1 in, 2 out, 3 atop, 4 xor, 5 arithmetic, 6 lighter), Q16 k1 k2 k3 k4 |
+| 5 | Merge | any | None. Source-over inputs in order, first on the bottom |
+| 6 | Colour matrix | 1 | twenty Q16 coefficients, row-major RGBA with one bias per row, applied to straight alpha |
+| 7 | Blend | 2 | blend mode as in command 43 |
+| 8 | Drop shadow | 1 | dx, dy, horizontal and vertical deviations, sRGB paint word, Q16 opacity. Source-over the input over the tinted offset blur of its alpha |
+| 9 | Component transfer | 1 | four 256-entry byte lookup tables in RGBA order, applied to straight alpha |
+| 10 | Morphology | 1 | 0 erode or 1 dilate, horizontal and vertical radii |
+| 11 | Tile | 1 | four device-pixel bounds of the input tile. Empty parameters pass through the input |
+| 12 | Turbulence | 0 | Q16 frequency x/y, Q16 octave count and seed, stitch flag, type (0 fractal noise, 1 turbulence, 2 invalid), user origin x/y, primitive units (0 user, 1 object bounding box), bounding box x/y/w/h, then the user subregion x/y/w/h for stitching |
+| 13 | Displacement | 2 | horizontal scale, x channel, y channel, vertical scale. Selectors 0–3 are RGBA |
+| 14 | Convolution | 1 | order x/y, Q16 divisor and bias, target x/y, edge mode (0 transparent, 1 duplicate, 2 wrap), preserve-alpha flag, validity flag, then row-major Q16 kernel |
+| 15, 16 | Diffuse, specular lighting | 1 | Q16 surface scale, constant and exponent, sRGB light paint word, light type (0 none, 1 distant, 2 point, 3 spot), then eight light words. Distant starts with azimuth and elevation in Q16 degrees. Point and spot start with xyz and points-at xyz in user units, then Q16 spot exponent and cone degrees (or `-2147483647` for no limit) |
+| 17 | Blur a CSS surface | 1 | standard deviation in 1/64 device px, equal on both axes. A backdrop's input has already been mirrored into its padded surface |
+| 18 | CSS colour function chain | 1 | Pairs of function and Q16 amount (0 grayscale, 1 sepia, 2 saturate, 3 hue-rotate in degrees, 4 invert, 5 brightness, 6 contrast). The chain preserves straight alpha |
+
+Offsets are bilinear with transparent extension. Blur samples transparent
+black beyond its input. The built-in Gaussian approximation uses three
+fractional box passes per axis. Colour matrix, component transfer and
+filter space conversion work on unpremultiplied samples. Geometry and the
+Filter Effects algorithms follow [the specification](../SPEC.md).
+
+### New capability bits
+
+| Bits | Capability |
+| --- | --- |
+| 19–21 | `color-icc`, `color-device-cmyk`, `color-linear-srgb` |
+| 22–29 | `filter-flood`, `filter-offset`, `filter-blur`, `filter-composite`, `filter-merge`, `filter-color-matrix`, `filter-blend`, `filter-drop-shadow` |
+| 30–36 | `filter-component-transfer`, `filter-morphology`, `filter-tile`, `filter-turbulence`, `filter-displacement`, `filter-convolve`, `filter-lighting` |
+
 ## The reference plugin and the conformance kit (D1729)
 
 `host/cli/src/skia.rs` draws tape v1 with tiny-skia 0.11.4 (BSD-3-Clause; see
 THIRD_PARTY_NOTICES.md). It is built only with the CLI's optional `tiny-skia`
 feature and is never a default dependency. It declares `fill`,
 `fill-evenodd`, `stroke`, `clip`, `transform`, `group`, `opacity`, `blend`,
-`gradient-linear`, `gradient-radial`, `image`, `image-tile`, `picture` and `glyph-outline`. It was
-written only from this page.
+`gradient-linear`, `gradient-radial`, `image`, `image-tile`, `picture` and `glyph-outline`. It also draws `filter-flood` in sRGB with tiny-skia's solid-fill pipeline. It declines `filter-blur` because tiny-skia provides no Gaussian filter.
 
 `bb raster-plugin --backend X` is the conformance kit, where `X` is
 `builtin-tape`, `tiny-skia` or `external:PATH`, a nome CLI built with its own
@@ -242,15 +339,5 @@ share of units the backend drew, and which capabilities sent the rest to the
 built-in. `builtin-tape` must equal the built-in exactly, and the kit checks
 that.
 
-## Not in v1
-
-- **Other colour spaces and ICC profiles.** Every colour reaching a raster
-  unit is already sRGB: nome converts first. Header word 6 is where a later
-  version names another space.
-- **Native filter primitives.** Islands send their *content* to a backend;
-  the filter graph stays nome's.
-- **Callbacks from JavaScript/Wasm, Dart and the pod.** The Wasm SDK drives
-  embedder callbacks as resumable protocols that run between stages, and the
-  pod is a separate process. A backend that must be called while a page is
-  emitted needs a synchronous import, which is future work. These hosts render
-  with the built-in.
+Run `bb raster-plugin --identity` to compare the default and builtin-tape
+on every tracked HTML input as PNG and PDF.

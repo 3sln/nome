@@ -43,6 +43,7 @@ import (
 	"nome/port"
 	"nome/props"
 	"nome/rasterroute"
+	"nome/rastertape"
 	"nome/round"
 	"nome/running"
 	"nome/settings"
@@ -1150,7 +1151,7 @@ func EfRasterJob(tapes *port.Cells, spans *port.Cells, faces [][]byte, data *por
 	return port.CellsLen(out)
 }
 
-func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, dpi int32, boxes *port.Cells, t []byte, styles *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
+func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, dpi int32, boxes *port.Cells, t []byte, styles *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, profiles *port.Cells) int32 {
 	// D1714: PAGES ARE RASTERISED A WINDOW AT A TIME, each page AN
 	// INDEPENDENT UNIT through the host's executor (`raster-each`). The
 	// serial part -- each page's tape, its lowering (which appends picture
@@ -1180,6 +1181,7 @@ func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	var svg int32 = 0
 	svgalternative.SlApply(svgprepared, paintimages, tags)
 	EfPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, int32(len(pictures))/3, plain)
+	rastertape.RtProfileData(profiles, data)
 	EfImageRows(pictures, plain, data, rows)
 	svg = svgimage.SiNeeded(rows)
 	var pidbase int32 = (port.CellsLen(rows) / pdfdl.PdImageStride()) - bgbase - pagePictures
@@ -1238,7 +1240,7 @@ func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	return port.CellsLen(out)
 }
 
-func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, textSetting int32, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, baseurl []byte, links *port.Cells, t []byte, styles *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
+func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, textSetting int32, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, baseurl []byte, links *port.Cells, t []byte, styles *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, profiles *port.Cells) int32 {
 	port.CellsDrop(out, 0)
 	var data *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
@@ -1254,6 +1256,7 @@ func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	var svg int32 = 0
 	svgalternative.SlApply(svgprepared, paintimages, tags)
 	EfPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, int32(len(pictures))/3, plain)
+	rastertape.RtProfileData(profiles, data)
 	EfImageRows(pictures, plain, data, rows)
 	svg = svgimage.SiNeeded(rows)
 	EfLinks(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, linkdata, port.NewCells(), paintimages, borders, 0)
@@ -1332,11 +1335,13 @@ func EfEmitJob(steps *port.Cells, colours *port.Cells, borders *port.Cells, radi
 
 func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells) int32 {
 	// `ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.
+	var profiles *port.Cells = port.NewCells()
+	pdfjob.JbProfileTable(job, profiles)
 	if efJobSetting(job, settings.SkOutputFormat()) == 1 {
-		return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, settings.SkRasterDpi()), boxes, t, rows, tags, out, limitBudget)
+		return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, settings.SkRasterDpi()), boxes, t, rows, tags, out, limitBudget, profiles)
 	}
 	if efJobSetting(job, settings.SkOutputFormat()) == 2 {
-		return efSvgPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, efJobSetting(job, settings.SkSvgText()), boxes, nodes, attrs, text, baseurl, links, t, rows, tags, out, limitBudget)
+		return efSvgPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, efJobSetting(job, settings.SkSvgText()), boxes, nodes, attrs, text, baseurl, links, t, rows, tags, out, limitBudget, profiles)
 	}
 	sheetplan.IpCheck(settings.SkOf(settings.SkMode()), settings.SkOf(settings.SkUp()), tagged.StEnabled())
 	var imgbytes *port.Cells = port.NewCells()
@@ -1371,6 +1376,7 @@ func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	svgalternative.SlApply(svgprepared, paintimages, tags)
 	var plain *port.Cells = port.NewCells()
 	EfPlainPictures(boxes, t, rows, paintimages, lattice, bgbase, int32(len(pictures))/3, plain)
+	rastertape.RtProfileData(profiles, imgbytes)
 	EfImageRows(pictures, plain, imgbytes, images)
 	// D1630: THE FILE IS BEGUN BEFORE THE PAGES ARE PAINTED (but for an
 	// imposed job, `pd-early-file`), so each window's content streams are

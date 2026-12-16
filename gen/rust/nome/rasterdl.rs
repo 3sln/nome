@@ -648,7 +648,7 @@ pub(crate) fn rdl_vector(tape: &mut crate::port::Cells, at: i32, next: i32, op: 
             // the font's edges `fr-device-edges` maps, mapped the same way.
             let count: i32 = dl_arg(tape, at, 2) * 4;
             let mut e: i32 = 0;
-            if dl_len(tape, at) != (3 + count) {
+            if (dl_len(tape, at) != (3 + count)) && (dl_len(tape, at) != (4 + count)) {
                 return -1;
             }
             crate::port::cells_append(edges, tape, at + 5, count);

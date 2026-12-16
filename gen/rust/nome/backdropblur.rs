@@ -3,6 +3,7 @@
 
 use crate::nome::blur::*;
 use crate::nome::limits::*;
+use crate::nome::rasterroute::*;
 use crate::nome::surface::*;
 
 pub fn bb_mirror(pixel: i32, extent: i32) -> i32 {
@@ -19,7 +20,7 @@ pub fn bb_mirror(pixel: i32, extent: i32) -> i32 {
 pub(crate) fn bb_pixel(source: &mut crate::port::Cells, x: i32, y: i32, mut dest: &mut crate::port::Cells, dx: i32, dy: i32) -> i32 {
     return su_set(dest, dx, dy, su_get(source, x, y, 0), su_get(source, x, y, 1), su_get(source, x, y, 2), su_get(source, x, y, 3));
 }
-pub fn bb_blur(source: &mut crate::port::Cells, sigma: i32, mut out: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+pub fn bb_blur_at(source: &mut crate::port::Cells, sigma: i32, dpi: i32, left: i32, top: i32, mut out: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
     let taps: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let plane: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let blurred: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -48,7 +49,7 @@ pub fn bb_blur(source: &mut crate::port::Cells, sigma: i32, mut out: &mut crate:
         }
         y += 1;
     }
-    bu_blur(blurred, plane, &mut crate::port::Cells::new(), sigma);
+    rr_blur_surface(plane, sigma, dpi, left - pad, top - pad, blurred);
     su_new_budget(out, w, h, budget);
     let mut cy: i32 = 0;
     while cy < h {
@@ -60,4 +61,7 @@ pub fn bb_blur(source: &mut crate::port::Cells, sigma: i32, mut out: &mut crate:
         cy += 1;
     }
     return 0;
+}
+pub fn bb_blur(source: &mut crate::port::Cells, sigma: i32, mut out: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+    return bb_blur_at(source, sigma, 96, 0, 0, out, budget);
 }

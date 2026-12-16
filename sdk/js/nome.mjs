@@ -172,17 +172,64 @@ export async function load(wasmPath, options) {
 // cross-origin isolated, a thread that may not block (a browser's main
 // thread), no threaded module -- this loads the serial module and says why in
 // `nome.threadsFallback`. The bytes are the same either way.
+function rasterBridge() {
+  let memory;
+  let active;
+  return {
+    bind(instance) { memory = instance.exports.memory; },
+    emit(backend, call) {
+      const previous = active;
+      active = backend;
+      try { return call(); } finally { active = previous; }
+    },
+    imports: {
+      draw(id, tape, length, width, height, dpi, space, pixels, error, capacity) {
+        try {
+          if (id !== 0 || !active) return -1;
+          const input = new Uint8Array(memory.buffer, tape, length).slice();
+          const expected = width * height * 4;
+          const result = active.render(input, width, height, dpi, space === 1 ? "linear-srgb" : "srgb");
+          if (!(result instanceof Uint8Array) || result.length !== expected) {
+            if (typeof result?.then === "function") Promise.resolve(result).catch(() => {});
+            throw new TypeError(`expected a synchronous Uint8Array of ${expected} pixel bytes`);
+          }
+          new Uint8Array(memory.buffer, pixels, expected).set(result);
+          return 0;
+        } catch (e) {
+          try {
+            const output = new Uint8Array(memory.buffer, error, capacity);
+            return new TextEncoder().encodeInto(String(e?.message ?? e), output).written || -1;
+          } catch (_) { return -1; }
+        }
+      },
+      notice(id, text, length) {
+        try {
+          if (id === 0 && active?.notice) {
+            const bytes = new Uint8Array(memory.buffer, text, length).slice();
+            active.notice(new TextDecoder().decode(bytes));
+          }
+        } catch (_) { /* notices are observational */ }
+      },
+    },
+  };
+}
+
 export async function loadFrom(bytes, options) {
   const threads = options?.threads ?? 0;
   if (!Number.isInteger(threads) || threads < 0) throw kinded(`threads: ${threads} is not a worker count (0 or more)`, "config", "", TypeError);
   let fallback = null;
+  const raster = rasterBridge();
   if (threads > 1) {
-    const got = await threadedInstance(options.threadsModule, threads);
+    const got = await threadedInstance(options.threadsModule, threads, raster);
     if (typeof got === "string") fallback = got;
-    else return new Nome(got.instance, options, got);
+    else {
+      raster.bind(got.instance);
+      return new Nome(got.instance, options, { ...got, raster });
+    }
   }
-  const { instance } = await WebAssembly.instantiate(bytes, {});
-  return new Nome(instance, options, { fallback });
+  const { instance } = await WebAssembly.instantiate(bytes, { nome_raster: raster.imports });
+  raster.bind(instance);
+  return new Nome(instance, options, { fallback, raster });
 }
 
 // --- the threaded module (D1498) ----------------------------------------------
@@ -250,7 +297,7 @@ function workerMain() {
   const start = ({ module, memory, tid, arg, report }, post) => {
     let instance;
     try {
-      instance = new WebAssembly.Instance(module, { env: { memory }, ...wasiImports(memory, () => -6) });
+      instance = new WebAssembly.Instance(module, { env: { memory }, ...wasiImports(memory, () => -6), nome_raster: { draw: () => -1, notice: () => {} } });
     } catch (e) { post({ failed: String(e) }); return; }
     post({ ready: tid });
     try { instance.exports.wasi_thread_start(tid, arg); }
@@ -317,7 +364,7 @@ function threadsBlocked() {
 }
 
 // The leader instance and its started pool, or the reason there is none.
-async function threadedInstance(source, threads) {
+async function threadedInstance(source, threads, raster) {
   const blocked = threadsBlocked();
   if (blocked) return blocked;
   if (source === undefined || source === null) return "no threaded module was given (options.threadsModule)";
@@ -365,7 +412,7 @@ async function threadedInstance(source, threads) {
   };
   let instance;
   try {
-    instance = new WebAssembly.Instance(module, { env: { memory }, ...wasiImports(memory, spawn) });
+    instance = new WebAssembly.Instance(module, { env: { memory }, ...wasiImports(memory, spawn), nome_raster: raster.imports });
     instance.exports._initialize();
   } catch (e) { return `the threaded module does not instantiate: ${e.message}`; }
   const started = instance.exports.nome_threads_start(threads - 1);
@@ -392,6 +439,7 @@ export class Nome {
     this.#pool = threaded.workers ?? [];
     this.#report = threaded.report ?? null;
     this._threads = threaded.threads ?? 1;
+    this._raster = threaded.raster ?? rasterBridge();
     this._threadsFallback = threaded.fallback ?? null;
     // THE RANDOM SOURCE wasm32-unknown-unknown lacks (B22): a fixed seed for a
     // test, else `_entropy` hands the module the platform's CSPRNG bytes
@@ -629,6 +677,7 @@ export class Config {
     this._fontPacks = new Map();
     this._provider = null;
     this._packs = null;
+    this._rasterBackend = null;
   }
 
   // Who answers this config's pack requests (D1462): a `Packs`, or null (the
@@ -659,6 +708,7 @@ export class Config {
     for (const [k, v] of this._resolvers) c._resolvers.set(k, v);
     for (const [k, v] of this._fontPacks) c._fontPacks.set(k, v);
     c._provider = this._provider;
+    c._rasterBackend = this._rasterBackend;
     return c;
   }
 
@@ -702,6 +752,33 @@ export class Config {
     this.expander(tag, null, options.token);
     this._expanders.delete(tag);
     this._generators.set(tag, { open, replayable: !!options.replayable });
+    return this;
+  }
+
+  // A backend's functions run on the leader, synchronously during emission.
+  rasterBackend(backend) {
+    if (backend !== null && (typeof backend?.render !== "function" ||
+        typeof backend.name !== "string" || !Array.isArray(backend.capabilities) ||
+        !backend.capabilities.every(word => typeof word === "string") ||
+        (backend.notice !== undefined && typeof backend.notice !== "function"))) {
+      throw kinded("nome: a raster backend needs a name, capability words and a render function", "config", "", TypeError);
+    }
+    if (!this._nome._raster || typeof this._x.nome_config_raster_backend !== "function") {
+      throw kinded("nome: this module does not support raster callbacks", "config");
+    }
+    const callbacks = backend === null ? null : {
+      render: backend.render.bind(backend),
+      notice: backend.notice?.bind(backend),
+    };
+    const parts = [backend?.name ?? "", backend?.capabilities.join(" ") ?? ""].map(s => this._nome._send(s));
+    try {
+      if (this._x.nome_config_raster_backend(this._id, callbacks ? 0 : -1, ...parts.flat()) !== 0) {
+        throw kinded("nome: no such config", "config");
+      }
+      this._rasterBackend = callbacks;
+    } finally {
+      for (const [p, n] of parts) this._nome._free(p, n);
+    }
     return this;
   }
 
@@ -903,6 +980,7 @@ export class Config {
     e._provider = this._provider;
     e._config = this;
     e._packs = this._packs;
+    e._rasterBackend = this._rasterBackend;
     return e;
   }
 }
@@ -917,6 +995,7 @@ export class Engine {
     this._resolvers = new Map();
     this._fontPacks = new Map();
     this._provider = null;
+    this._rasterBackend = null;
     // HANDLE -> THING. The module knows acquisitions by handle and decides the ORDER
     // they are given back in; the values are ours.
     this._things = new Map();
@@ -1026,10 +1105,8 @@ export class Engine {
   // BG1a (D1623): `render`, the file handed to `sink` in order, 64 KiB at a
   // time -- a function of a chunk (awaited when it answers a promise) or a
   // WritableStream (each write awaited, so its backpressure holds; the stream
-  // is not closed). The bytes are `render`'s. The serial module is audited to
-  // import nothing, so the module cannot call out while it emits: it holds the
-  // file as bytes (one a byte, not the native hosts' former five) and this
-  // hands them over once emission ends. A sink that throws or rejects is the
+  // is not closed). The module holds the file as bytes and this hands them
+  // over once emission ends. A sink that throws or rejects is the
   // error `sink-failed` (kind refused), after which it may hold a prefix.
   async renderTo(source, medium, sink) {
     const isStream = sink && typeof sink.getWriter === "function";
@@ -1098,7 +1175,11 @@ export class Engine {
           }
           started=performance.now();
           this._nome._entropy();
-          const n=this._nome._guardCall(()=>this._x.nome_emit_projected(this._id,doc._h,projection));
+          const n = this._nome._raster.emit(this._rasterBackend,
+            () => this._nome._guardCall(() => this._x.nome_emit_projected(this._id, doc._h, projection)));
+          if (n < -1) {
+            throw kinded(this._nome._said(-2 - n), "refused", "raster-backend-failed");
+          }
           if (n < 0) throw kinded("nome: cannot emit document", "internal");
           this._checkStage(started);
           // Copied before asking what was wanted: that answer reuses the result buffer.

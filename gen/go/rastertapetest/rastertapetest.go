@@ -4,7 +4,9 @@
 package rastertapetest
 
 import (
+	"nome/cmyk"
 	"nome/displaylist"
+	"nome/filtergraph"
 	"nome/port"
 	"nome/rasterdl"
 	"nome/rasterroute"
@@ -222,7 +224,7 @@ func TestTapeV1CapabilityWordsNameTheirBits(t *testing.T) {
 		}
 		k += 1
 	}
-	port.AssertEq(t, ok, rastertape.RtCaps(), "every capability word answers its own bit")
+	port.AssertEq(t, ok, rastertape.RtCaps()-1, "every declarable capability word answers its own bit")
 	port.AssertEq(t, rastertape.RtCapOf(port.TextBlob("nome-only")), -1, "nome-only is not a capability a backend can have")
 	port.AssertEq(t, rastertape.RtCapOf(port.TextBlob("fil")), -1, "a prefix is not a word")
 	port.AssertEq(t, rastertape.RtCapOf(port.TextBlob("fills")), -1, "nor is a longer word")
@@ -357,4 +359,80 @@ func TestRasterRouteNamesWhatABackendLacks(t *testing.T) {
 		i += 1
 	}
 	port.AssertEq(t, same, 1, "names the unit, its size and the missing words")
+}
+
+func TestFilterTapeOffsetKeepsAlphaAndChannelOrder(t *testing.T) {
+	var params *port.Cells = port.NewCells()
+	var samples *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var surface *port.Cells = port.NewCells()
+	port.CellsPush(params, 512)
+	port.CellsPush(params, 0)
+	port.CellsPush(samples, 128)
+	port.CellsPush(samples, 0)
+	port.CellsPush(samples, 0)
+	port.CellsPush(samples, 128)
+	port.CellsPush(samples, 0)
+	port.CellsPush(samples, 255)
+	port.CellsPush(samples, 0)
+	port.CellsPush(samples, 255)
+	rastertape.RtFilterEncode(2, 2, 1, 96, 0, 0, 0, 0, 0, 2, 1, params, samples, tape)
+	port.AssertEq(t, filtergraph.FqTapeRender(tape, surface, port.NewCells()), 0, "draws a half-pixel offset")
+	port.AssertEq(t, port.CellsAt(surface, 2), 64, "first red averages with transparent black")
+	port.AssertEq(t, port.CellsAt(surface, 5), 64, "first alpha averages with transparent black")
+	port.AssertEq(t, port.CellsAt(surface, 6), 64, "second red comes from the left sample")
+	port.AssertEq(t, port.CellsAt(surface, 7), 128, "second green comes from the right sample")
+	port.AssertEq(t, port.CellsAt(surface, 9), 192, "second alpha averages both samples")
+}
+
+func TestFilterTapeFloodConvertsToLinear(t *testing.T) {
+	var params *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var surface *port.Cells = port.NewCells()
+	port.CellsPush(params, -8355712)
+	port.CellsPush(params, 65536)
+	rastertape.RtFilterEncode(1, 1, 1, 96, 1, 0, 0, 0, 0, 1, 1, params, port.NewCells(), tape)
+	port.AssertEq(t, filtergraph.FqTapeRender(tape, surface, port.NewCells()), 0, "draws a linear RGB flood")
+	port.AssertEq(t, port.CellsAt(surface, 2), 55, "linear value of mid-grey, rounded to RGBA8")
+	port.AssertEq(t, port.CellsAt(surface, 5), 255, "alpha is independent of colour space")
+}
+
+func TestDeviceInkTapeKeepsTheScreenColour(t *testing.T) {
+	var path *port.Cells = port.NewCells()
+	var commands *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var pixels *port.Cells = port.NewCells()
+	rttSquare(path, 0, 0, 1024)
+	displaylist.DlPutCurve(commands, 0, cmyk.CySpace(0, 200, 200, 0), -65536, path)
+	rastertape.RtEncode(commands, [][]byte{}, port.NewCells(), port.NewCells(), 0, 96, 1, 1, 0, 0, 0, tape)
+	port.AssertEq(t, rastertape.RtRender(tape, [][]byte{}, pixels, port.NewCells()), 0, "v2 device ink draws through the reference backend")
+	port.AssertEq(t, port.CellsAt(pixels, 2), 255, "cyan-free maximum magenta and yellow make red")
+	port.AssertEq(t, port.CellsAt(pixels, 3), 0, "the resolved green channel is zero")
+	port.AssertEq(t, port.CellsAt(pixels, 5), 255, "the filled pixel is opaque")
+}
+
+func TestSvgBlurTapeCarriesItsEdgeMode(t *testing.T) {
+	var params *port.Cells = port.NewCells()
+	var samples *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var surface *port.Cells = port.NewCells()
+	port.CellsPush(params, 1024)
+	port.CellsPush(params, 1024)
+	port.CellsPush(params, 1)
+	port.CellsPush(samples, 0)
+	port.CellsPush(samples, 0)
+	port.CellsPush(samples, 0)
+	port.CellsPush(samples, 0)
+	port.CellsPush(samples, 255)
+	port.CellsPush(samples, 0)
+	port.CellsPush(samples, 0)
+	port.CellsPush(samples, 255)
+	port.CellsPush(samples, 0)
+	port.CellsPush(samples, 0)
+	port.CellsPush(samples, 0)
+	port.CellsPush(samples, 0)
+	rastertape.RtFilterEncode(3, 3, 1, 96, 0, 0, 0, 0, 0, 3, 1, params, samples, tape)
+	port.AssertEq(t, filtergraph.FqTapeRender(tape, surface, port.NewCells()), 0, "the actual SVG blur parameter layout renders")
+	port.AssertThat(t, (port.CellsAt(surface, 9) > 0) && (port.CellsAt(surface, 9) < 255), "the impulse's centre loses alpha to its neighbours")
+	port.AssertThat(t, port.CellsAt(surface, 5) > 0, "some alpha reaches the left neighbour")
 }

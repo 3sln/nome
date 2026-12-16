@@ -5,12 +5,9 @@
 # stdin and stdout, which is what a Clojure client loads with
 # `babashka.pods/load-pod`.
 #
-# AND THE POD PROTOCOL IS REQUEST/RESPONSE, WHICH DECIDES EVERYTHING. There is no
-# frame in which the pod can ask the client a question while answering one, so a pod
-# cannot call an expander. THE CLIENT OWNS THE LOOP -- SPEC §2.0.3's state machine,
-# reached for the second time and for a different reason than WASM's: wasm cannot be
-# re-entered, and a pod has nowhere to put the question. That two unrelated targets
-# arrive at the same interface is what a portable core interface looks like.
+# The client drives expansion and raster requests with ordinary invokes.
+# The engine thread can pause emission while the transport returns a raster
+# request to the client and accepts its answer.
 # Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
 nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
@@ -109,6 +106,63 @@ PY
 else
   echo "  FAIL the pod's describe and invoke have drifted:"
   echo "$out" | sed 's/^/    /' | head -12
+  bad=1
+fi
+
+# A raster request returns to the client while the same render is pending.
+cat > "$work/raster.clj" <<CLJ
+(require '[babashka.pods :as pods])
+(pods/load-pod "$work/pod/nome-pod")
+(require '[pod.nome :as nome])
+CLJ
+cat >> "$work/raster.clj" <<'CLJ'
+(require '[clojure.string :as str])
+(def c (nome/config))
+(nome/config-setting c "output-format" "png")
+(def builtin (nome/engine c))
+(nome/config-raster-backend c "partial" ["fill" "transform"])
+(def engine (nome/engine c))
+(def medium (nome/medium 1536 1536 1536 0 0))
+(def flat "<style>@page{size:24px 24px;margin:0}body{margin:0}</style><div style='height:24px;background:red'></div>")
+(def gradient (str/replace flat "background:red" "background:linear-gradient(red,blue)"))
+(defn start [html] (nome/raster-start "render" [engine html medium]))
+(defn green [{:keys [width height]}] (apply str (repeat (* width height) "00ff00ff")))
+(let [{:keys [kind raster]} (start flat)]
+  (assert (= "raster" kind))
+  (assert (= "partial" (:backend raster)))
+  (assert (= "srgb" (:colorSpace raster)))
+  (assert (str/starts-with? (:tape raster) "4e525431"))
+  (let [{:keys [kind done notices]} (nome/raster-answer (green raster))]
+    (assert (= "done" kind))
+    (assert (not= done (nome/render builtin flat medium)))
+    (assert (= 1 (count notices)))
+    (assert (str/includes? (first notices) "drawn by the raster backend"))))
+(let [{:keys [kind done notices]} (start gradient)]
+  (assert (= "done" kind))
+  (assert (= done (nome/render builtin gradient medium)))
+  (assert (= 1 (count notices)))
+  (assert (str/includes? (first notices) "lacks gradient-linear")))
+(assert (= "raster" (:kind (start flat))))
+(try
+  (nome/raster-answer nil "the fake rasterizer stopped")
+  (throw (ex-info "expected raster callback refusal" {}))
+  (catch Exception e
+    (assert (= "raster-backend-failed" (:name (ex-data e))))
+    (assert (str/includes? (ex-message e) "the fake rasterizer stopped"))))
+(assert (= "raster" (:kind (start flat))))
+(try
+  (nome/raster-answer "")
+  (throw (ex-info "expected short raster answer refusal" {}))
+  (catch Exception e
+    (assert (str/starts-with? (ex-message e) "raster-backend-failed:"))))
+(let [{:keys [raster]} (start flat)]
+  (assert (= "done" (:kind (nome/raster-answer (green raster))))))
+CLJ
+if guarded 60 "$work/raster.out" "$work/raster.err" bb "$work/raster.clj"; then
+  echo "  ok   the pod raster loop draws eligible units, routes gradients to the built-in and recovers after a named error"
+else
+  echo "  FAIL pod raster loop:"
+  head -25 "$work/raster.err" | sed 's/^/    /'
   bad=1
 fi
 

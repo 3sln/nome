@@ -6,7 +6,8 @@
             [nome.pjwindow :refer [pw-plan pw-pages]]
             [nome.running :refer [rn-bg-oracle]]
             [nome.settings :refer [sk-of sk-mode sk-up sk-forms-on sk-output-format sk-raster-dpi sk-svg-text sk-filter-dpi]]
-            [nome.pdfjob :refer [jb-option jb-sheet-of]]
+            [nome.pdfjob :refer [jb-option jb-sheet-of jb-profile-table]]
+            [nome.rastertape :refer [rt-profile-data]]
             [nome.formfield :refer [fd-build]]
             [nome.acroform :refer [af-widgets af-w af-w-set afw-page afw-x afw-y afw-w afw-h afw-el afw-row af-margin]]
             [nome.tagged :refer [st-enabled]]
@@ -885,7 +886,7 @@
                          ^I32 mode ^Cells geo ^I32 prog ^I32 pages ^Blobs pictures ^Cells svgprepared
                          ^I32 bgbase ^Blobs faces ^I32 dpi ^Cells boxes ^Blob t ^Cells styles
                          ^:mut ^Cells tags ^:mut ^Cells out
-                         ^:mut ^Cells limit-budget]
+                         ^:mut ^Cells limit-budget ^Cells profiles]
   (comment "D1714: PAGES ARE RASTERISED A WINDOW AT A TIME, each page AN")
   (comment "INDEPENDENT UNIT through the host's executor (`raster-each`). The")
   (comment "serial part -- each page's tape, its lowering (which appends picture")
@@ -907,6 +908,7 @@
         ^:mut ^I32 page 0 ^:mut ^I32 svg 0]
     (sl-apply svgprepared paintimages tags)
     (ef-plain-pictures boxes t styles paintimages lattice bgbase (quot (blobs-len pictures) 3) plain)
+    (rt-profile-data profiles data)
     (ef-image-rows pictures plain data rows)
     (set svg (si-needed rows))
     (let [^I32 pidbase (- (quot (cells-len rows) (pd-image-stride)) bgbase page-pictures)]
@@ -956,7 +958,7 @@
                          ^I32 mode ^Cells geo ^I32 prog ^I32 pages ^Blobs pictures ^Cells svgprepared
                          ^I32 bgbase ^Blobs faces ^Cells uni ^I32 text-setting ^Cells boxes ^Cells nodes ^Cells attrs
                          ^Cells text ^Blob baseurl ^Cells links ^Blob t ^Cells styles
-                         ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget]
+                         ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells profiles]
   (cells-drop out 0)
   (let [^Cells data (new-cells) ^Cells rows (new-cells) ^Cells keys (new-cells) ^Cells plain (new-cells)
         ^Cells annots (new-cells) ^Cells linkdata (new-cells) ^Cells unimap (new-cells)
@@ -965,6 +967,7 @@
         ^:mut ^I32 page 0 ^:mut ^I32 svg 0]
     (sl-apply svgprepared paintimages tags)
     (ef-plain-pictures boxes t styles paintimages lattice bgbase (quot (blobs-len pictures) 3) plain)
+    (rt-profile-data profiles data)
     (ef-image-rows pictures plain data rows)
     (set svg (si-needed rows))
     (ef-links boxes nodes attrs text baseurl frags placed windows links geo prog svgprepared annots linkdata (new-cells)
@@ -1053,15 +1056,17 @@
                           ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells preferences
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state]
   (comment "`ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.")
-  (if (== (ef-job-setting job (sk-output-format)) 1)
-    (return (ef-raster-pages steps colours borders radii paintimages lattice paintindex
-                             placed windows frags texts runs mode geo prog pages pictures svgprepared
-                             bgbase faces (ef-job-setting job (sk-raster-dpi)) boxes t rows tags out limit-budget)))
-  (if (== (ef-job-setting job (sk-output-format)) 2)
-    (return (ef-svg-pages steps colours borders radii paintimages lattice paintindex
-                          placed windows frags texts runs mode geo prog pages pictures svgprepared
-                          bgbase faces uni (ef-job-setting job (sk-svg-text)) boxes nodes attrs text baseurl links
-                          t rows tags out limit-budget)))
+  (let [^Cells profiles (new-cells)]
+    (jb-profile-table job profiles)
+    (if (== (ef-job-setting job (sk-output-format)) 1)
+      (return (ef-raster-pages steps colours borders radii paintimages lattice paintindex
+                               placed windows frags texts runs mode geo prog pages pictures svgprepared
+                               bgbase faces (ef-job-setting job (sk-raster-dpi)) boxes t rows tags out limit-budget profiles)))
+    (if (== (ef-job-setting job (sk-output-format)) 2)
+      (return (ef-svg-pages steps colours borders radii paintimages lattice paintindex
+                            placed windows frags texts runs mode geo prog pages pictures svgprepared
+                            bgbase faces uni (ef-job-setting job (sk-svg-text)) boxes nodes attrs text baseurl links
+                            t rows tags out limit-budget profiles))))
   (ip-check (sk-of (sk-mode)) (sk-of (sk-up)) (st-enabled))
   (let [^Cells imgbytes (new-cells) ^Cells images (new-cells)
         ^Cells streams (new-cells) ^Cells index (new-cells) ^Cells sizes (new-cells)
@@ -1081,6 +1086,7 @@
     (sl-apply svgprepared paintimages tags)
     (let [^Cells plain (new-cells)]
       (ef-plain-pictures boxes t rows paintimages lattice bgbase (quot (blobs-len pictures) 3) plain)
+      (rt-profile-data profiles imgbytes)
       (ef-image-rows pictures plain imgbytes images))
     (comment "D1630: THE FILE IS BEGUN BEFORE THE PAGES ARE PAINTED (but for an")
     (comment "imposed job, `pd-early-file`), so each window's content streams are")

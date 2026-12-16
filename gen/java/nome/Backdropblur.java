@@ -19,7 +19,7 @@ final class Backdropblur {
     public static int bbPixel(Port.Cells source, int x, int y, Port.Cells dest, int dx, int dy) {
         return Surface.suSet(dest, dx, dy, Surface.suGet(source, x, y, 0), Surface.suGet(source, x, y, 1), Surface.suGet(source, x, y, 2), Surface.suGet(source, x, y, 3));
     }
-    public static int bbBlur(Port.Cells source, int sigma, Port.Cells out, Port.Cells budget) {
+    public static int bbBlurAt(Port.Cells source, int sigma, int dpi, int left, int top, Port.Cells out, Port.Cells budget) {
         Port.Cells taps = Port.newCells();
         Port.Cells plane = Port.newCells();
         Port.Cells blurred = Port.newCells();
@@ -48,7 +48,7 @@ final class Backdropblur {
             }
             y += 1;
         }
-        Blur.buBlur(blurred, plane, Port.newCells(), sigma);
+        Rasterroute.rrBlurSurface(plane, sigma, dpi, left - pad, top - pad, blurred);
         Surface.suNewBudget(out, w, h, budget);
         int cy = 0;
         while (cy < h) {
@@ -60,5 +60,8 @@ final class Backdropblur {
             cy += 1;
         }
         return 0;
+    }
+    public static int bbBlur(Port.Cells source, int sigma, Port.Cells out, Port.Cells budget) {
+        return bbBlurAt(source, sigma, 96, 0, 0, out, budget);
     }
 }

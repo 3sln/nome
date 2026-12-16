@@ -4,6 +4,8 @@
 package rastertape
 
 import (
+	"nome/cmyk"
+	"nome/colorprofile"
 	"nome/displaylist"
 	"nome/filterraster"
 	"nome/port"
@@ -31,24 +33,43 @@ func rtRowStride() int32 {
 	return 13
 }
 
-var rtPhrases [199]int32 = [199]int32{
-	19, 39, 4, 43, 12, 55, 6, 61, 4, 65, 9, 74, 5, 79, 7, 86,
-	5, 91, 15, 106, 15, 121, 13, 134, 5, 139, 10, 149, 7, 156, 7, 163,
-	4, 167, 10, 177, 13, 190, 9, 102, 105, 108, 108, 102, 105, 108, 108, 45,
-	101, 118, 101, 110, 111, 100, 100, 115, 116, 114, 111, 107, 101, 99, 108, 105,
-	112, 116, 114, 97, 110, 115, 102, 111, 114, 109, 103, 114, 111, 117, 112, 111,
-	112, 97, 99, 105, 116, 121, 98, 108, 101, 110, 100, 103, 114, 97, 100, 105,
-	101, 110, 116, 45, 108, 105, 110, 101, 97, 114, 103, 114, 97, 100, 105, 101,
-	110, 116, 45, 114, 97, 100, 105, 97, 108, 103, 114, 97, 100, 105, 101, 110,
-	116, 45, 109, 101, 115, 104, 105, 109, 97, 103, 101, 105, 109, 97, 103, 101,
-	45, 116, 105, 108, 101, 112, 105, 99, 116, 117, 114, 101, 112, 97, 116, 116,
-	101, 114, 110, 109, 97, 115, 107, 103, 108, 121, 112, 104, 45, 102, 111, 110,
-	116, 103, 108, 121, 112, 104, 45, 111, 117, 116, 108, 105, 110, 101, 110, 111,
-	109, 101, 45, 111, 110, 108, 121,
+var rtPhrases [510]int32 = [510]int32{
+	37, 75, 4, 79, 12, 91, 6, 97, 4, 101, 9, 110, 5, 115, 7, 122,
+	5, 127, 15, 142, 15, 157, 13, 170, 5, 175, 10, 185, 7, 192, 7, 199,
+	4, 203, 10, 213, 13, 226, 9, 235, 9, 244, 17, 261, 17, 278, 12, 290,
+	13, 303, 11, 314, 16, 330, 12, 342, 19, 361, 12, 373, 18, 391, 25, 416,
+	17, 433, 11, 444, 17, 461, 19, 480, 15, 495, 15, 102, 105, 108, 108, 102,
+	105, 108, 108, 45, 101, 118, 101, 110, 111, 100, 100, 115, 116, 114, 111, 107,
+	101, 99, 108, 105, 112, 116, 114, 97, 110, 115, 102, 111, 114, 109, 103, 114,
+	111, 117, 112, 111, 112, 97, 99, 105, 116, 121, 98, 108, 101, 110, 100, 103,
+	114, 97, 100, 105, 101, 110, 116, 45, 108, 105, 110, 101, 97, 114, 103, 114,
+	97, 100, 105, 101, 110, 116, 45, 114, 97, 100, 105, 97, 108, 103, 114, 97,
+	100, 105, 101, 110, 116, 45, 109, 101, 115, 104, 105, 109, 97, 103, 101, 105,
+	109, 97, 103, 101, 45, 116, 105, 108, 101, 112, 105, 99, 116, 117, 114, 101,
+	112, 97, 116, 116, 101, 114, 110, 109, 97, 115, 107, 103, 108, 121, 112, 104,
+	45, 102, 111, 110, 116, 103, 108, 121, 112, 104, 45, 111, 117, 116, 108, 105,
+	110, 101, 110, 111, 109, 101, 45, 111, 110, 108, 121, 99, 111, 108, 111, 114,
+	45, 105, 99, 99, 99, 111, 108, 111, 114, 45, 100, 101, 118, 105, 99, 101,
+	45, 99, 109, 121, 107, 99, 111, 108, 111, 114, 45, 108, 105, 110, 101, 97,
+	114, 45, 115, 114, 103, 98, 102, 105, 108, 116, 101, 114, 45, 102, 108, 111,
+	111, 100, 102, 105, 108, 116, 101, 114, 45, 111, 102, 102, 115, 101, 116, 102,
+	105, 108, 116, 101, 114, 45, 98, 108, 117, 114, 102, 105, 108, 116, 101, 114,
+	45, 99, 111, 109, 112, 111, 115, 105, 116, 101, 102, 105, 108, 116, 101, 114,
+	45, 109, 101, 114, 103, 101, 102, 105, 108, 116, 101, 114, 45, 99, 111, 108,
+	111, 114, 45, 109, 97, 116, 114, 105, 120, 102, 105, 108, 116, 101, 114, 45,
+	98, 108, 101, 110, 100, 102, 105, 108, 116, 101, 114, 45, 100, 114, 111, 112,
+	45, 115, 104, 97, 100, 111, 119, 102, 105, 108, 116, 101, 114, 45, 99, 111,
+	109, 112, 111, 110, 101, 110, 116, 45, 116, 114, 97, 110, 115, 102, 101, 114,
+	102, 105, 108, 116, 101, 114, 45, 109, 111, 114, 112, 104, 111, 108, 111, 103,
+	121, 102, 105, 108, 116, 101, 114, 45, 116, 105, 108, 101, 102, 105, 108, 116,
+	101, 114, 45, 116, 117, 114, 98, 117, 108, 101, 110, 99, 101, 102, 105, 108,
+	116, 101, 114, 45, 100, 105, 115, 112, 108, 97, 99, 101, 109, 101, 110, 116,
+	102, 105, 108, 116, 101, 114, 45, 99, 111, 110, 118, 111, 108, 118, 101, 102,
+	105, 108, 116, 101, 114, 45, 108, 105, 103, 104, 116, 105, 110, 103,
 }
 
 func RtCaps() int32 {
-	return 18
+	return 37
 }
 
 func rtNomeOnly() int32 {
@@ -65,6 +86,29 @@ func RtBit(k int32) int32 {
 	return b
 }
 
+func RtCapBit(k int32) int64 {
+	var word int64 = int64(1)
+	var i int32 = 0
+	for i < k {
+		word *= int64(2)
+		i += 1
+	}
+	return word
+}
+
+func RtFilterCap(kind int32) int32 {
+	if kind == 16 {
+		return 36
+	}
+	if kind == 17 {
+		return 24
+	}
+	if kind == 18 {
+		return 27
+	}
+	return kind + 21
+}
+
 func RtHas(bits int32, k int32) int32 {
 	if (bits & RtBit(k)) == 0 {
 		return 0
@@ -74,7 +118,7 @@ func RtHas(bits int32, k int32) int32 {
 
 func RtCapName(k int32, out *port.Bytes) int32 {
 	// Writes capability `k`'s word to `out` and answers its length.
-	if (k < 0) || (k > rtNomeOnly()) {
+	if (k < 0) || (k >= RtCaps()) {
 		return 0
 	}
 	var start int32 = rtPhrases[1+(k*2)]
@@ -105,7 +149,7 @@ func RtCapOf(name []byte) int32 {
 			}
 			i += 1
 		}
-		if same == 1 {
+		if (same == 1) && (k != rtNomeOnly()) {
 			return k
 		}
 		k += 1
@@ -117,7 +161,7 @@ func RtCapNames(bits int32, out *port.Bytes) int32 {
 	// The words of `bits`, comma and space between; answers how many.
 	var k int32 = 0
 	var n int32 = 0
-	for k <= rtNomeOnly() {
+	for k <= 20 {
 		if RtHas(bits, k) == 1 {
 			if n > 0 {
 				port.BytesPush(out, 44)
@@ -129,6 +173,94 @@ func RtCapNames(bits int32, out *port.Bytes) int32 {
 		k += 1
 	}
 	return n
+}
+
+func rtProfileMarker() int32 {
+	return -827609678
+}
+
+func RtProfileData(profiles *port.Cells, data *port.Cells) int32 {
+	if port.RasterBackendCaps() < int64(0) {
+		return 0
+	}
+	if colorprofile.CpColourAt(profiles, 0) < 0 {
+		return 0
+	}
+	var np int32 = colorprofile.CpProfiles(profiles)
+	var nc int32 = 0
+	var slot int32 = 0
+	var body *port.Cells = port.NewCells()
+	for colorprofile.CpColourAt(profiles, nc) >= 0 {
+		nc += 1
+	}
+	port.CellsPush(data, rtProfileMarker())
+	port.CellsPush(data, 0)
+	port.CellsPush(data, np)
+	port.CellsPush(data, nc)
+	for slot < np {
+		var rec int32 = colorprofile.CpProfileAt(profiles, slot)
+		if colorprofile.CpStatus(profiles, rec) == colorprofile.CpOk() {
+			var at int32 = colorprofile.CpSrcAt(profiles, rec)
+			var n int32 = port.CellsAt(profiles, at)
+			var i int32 = 0
+			var word int32 = 0
+			var shift int32 = 1
+			port.CellsPush(data, colorprofile.CpChannels(profiles, rec))
+			port.CellsPush(data, colorprofile.CpIntent(profiles, rec))
+			port.CellsPush(data, n)
+			port.CellsPush(data, 2+(np*4)+(nc*7)+port.CellsLen(body))
+			for i < n {
+				var octet int32 = port.CellsAt(profiles, at+1+i)
+				if (shift == 16777216) && (octet >= 128) {
+					octet -= 256
+				}
+				word += octet * shift
+				if shift == 16777216 {
+					port.CellsPush(body, word)
+					word = 0
+					shift = 1
+				} else {
+					shift *= 256
+				}
+				i += 1
+			}
+			if shift != 1 {
+				port.CellsPush(body, word)
+			}
+		} else {
+			port.CellsFill(data, 4, 0)
+		}
+		slot += 1
+	}
+	var k int32 = 0
+	for k < nc {
+		var rec int32 = colorprofile.CpColourAt(profiles, k)
+		port.CellsAppend(data, profiles, rec+2, 7)
+		k += 1
+	}
+	port.CellsAppend(data, body, 0, port.CellsLen(body))
+	port.CellsSet(data, 1, port.CellsLen(data)-2)
+	return 0
+}
+
+func rtSpaceBits(data *port.Cells, space int32, word int32) int32 {
+	dataV := data.V
+	if space == 0 {
+		return 0
+	}
+	if cmyk.CyIs(space) == 1 {
+		return RtBit(20)
+	}
+	if (space >= colorprofile.CpSpaceBase()) && (int32(len(dataV)) >= 4) && (dataV[0] == rtProfileMarker()) {
+		var k int32 = space - colorprofile.CpSpaceBase()
+		if k < dataV[3] {
+			var colour int32 = 4 + (4 * dataV[2]) + (7 * k)
+			if dataV[colour+6] == (word & 16777215) {
+				return RtBit(19)
+			}
+		}
+	}
+	return 0
 }
 
 func rtImageKind(rows *port.Cells, id int32) int32 {
@@ -220,13 +352,13 @@ func rtScan(tape *port.Cells, from int32, end int32, data *port.Cells, rows *por
 			return -1
 		}
 		if (op == 1) || (op == 10) {
-			bits |= RtBit(0) | rtRuleBits(displaylist.DlArg(tape, at, 0))
+			bits |= (RtBit(0) | rtRuleBits(displaylist.DlArg(tape, at, 0))) | rtSpaceBits(data, displaylist.DlArg(tape, at, 1), displaylist.DlArg(tape, at, 2))
 		}
 		if (op == 4) || (op == 12) {
 			bits |= RtBit(3) | rtRuleBits(displaylist.DlArg(tape, at, 0))
 		}
 		if op == 11 {
-			bits |= RtBit(2)
+			bits |= RtBit(2) | rtSpaceBits(data, displaylist.DlArg(tape, at, 0), displaylist.DlArg(tape, at, 1))
 		}
 		if op == 17 {
 			var rule int32 = displaylist.DlArg(tape, at, 0)
@@ -277,6 +409,7 @@ func rtScan(tape *port.Cells, from int32, end int32, data *port.Cells, rows *por
 			}
 		}
 		if (mode != 3) && ((op == 2) || (op == 29)) {
+			bits |= rtSpaceBits(data, displaylist.DlGlyphSpace(tape, at), displaylist.DlGlyphColour(tape, at))
 			if outline == 1 {
 				bits |= RtBit(17)
 			} else {
@@ -338,7 +471,7 @@ func RtNeeds(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cell
 	return rtScan(tape, 0, int32(len(tapeV)), data, rows, bgbase, int32(len(faces)), outline, 0, marks, fonts)
 }
 
-func rtOutline(tape *port.Cells, at int32, faces [][]byte, visible int32, out *port.Cells) int32 {
+func rtOutline(tape *port.Cells, at int32, faces [][]byte, visible int32, colourSpace int32, out *port.Cells) int32 {
 	// Glyph command `at` as command 64: rule, colour, edge count, then
 	// x0 y0 x1 y1 an edge in USER 1/1024 px, under the transform stack --
 	// the edges `fr-device-edges` reads from the font before it maps each
@@ -354,16 +487,23 @@ func rtOutline(tape *port.Cells, at int32, faces [][]byte, visible int32, out *p
 		}
 		word = displaylist.DlGlyphColour(tape, at)
 	}
+	var tail int32 = 0
+	if colourSpace != 0 {
+		tail = 1
+	}
 	port.CellsPush(out, RtOutlineOp())
-	port.CellsPush(out, 3+port.CellsLen(edges))
+	port.CellsPush(out, 3+port.CellsLen(edges)+tail)
 	port.CellsPush(out, rule)
 	port.CellsPush(out, word)
 	port.CellsPush(out, port.CellsLen(edges)/4)
 	port.CellsAppend(out, edges, 0, port.CellsLen(edges))
+	if colourSpace != 0 {
+		port.CellsPush(out, colourSpace)
+	}
 	return 0
 }
 
-func rtCommands(tape *port.Cells, from int32, end int32, faces [][]byte, outline int32, out *port.Cells) int32 {
+func rtCommands(tape *port.Cells, from int32, end int32, faces [][]byte, outline int32, profiles *port.Cells, out *port.Cells) int32 {
 	// Commands from..end, verbatim -- or with every glyph run lowered to
 	// 64 (a picture's too: its edges are in its own user space).
 	if outline == 0 {
@@ -392,10 +532,14 @@ func rtCommands(tape *port.Cells, from int32, end int32, faces [][]byte, outline
 		}
 		if (op == 2) || (op == 29) {
 			var visible int32 = 1
+			var colourSpace int32 = 0
+			var ink int32 = displaylist.DlGlyphSpace(tape, at)
 			if mode == 3 {
 				visible = 0
+			} else if rtSpaceBits(profiles, ink, displaylist.DlGlyphColour(tape, at)) != 0 {
+				colourSpace = ink
 			}
-			if rtOutline(tape, at, faces, visible, out) < 0 {
+			if rtOutline(tape, at, faces, visible, colourSpace, out) < 0 {
 				return -1
 			}
 		} else {
@@ -447,8 +591,14 @@ func rtImageEntry(id int32, data *port.Cells, rows *port.Cells, faces [][]byte, 
 		var from int32 = rowsV[base]
 		var n int32 = rowsV[base+1]
 		var lowered *port.Cells = port.NewCells()
-		if rtCommands(data, from, from+n, faces, outline, lowered) < 0 {
-			return -1
+		if outline == 0 {
+			port.CellsAppend(lowered, data, from, n)
+		} else {
+			var picture *port.Cells = port.NewCells()
+			port.CellsAppend(picture, data, from, n)
+			if rtCommands(picture, 0, n, faces, outline, data, lowered) < 0 {
+				return -1
+			}
 		}
 		port.CellsPush(dir, 2)
 		port.CellsPush(dir, w)
@@ -514,9 +664,15 @@ func RtEncode(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cel
 	if bits < 0 {
 		return -1
 	}
+	var spaces int32 = bits & (RtBit(19) + RtBit(20))
 	port.CellsPush(out, RtMagic())
-	port.CellsPush(out, RtVersion())
-	port.CellsPush(out, RtHeader())
+	if spaces == 0 {
+		port.CellsPush(out, RtVersion())
+		port.CellsPush(out, RtHeader())
+	} else {
+		port.CellsPush(out, 2)
+		port.CellsPush(out, 18)
+	}
 	port.CellsPush(out, w)
 	port.CellsPush(out, h)
 	port.CellsPush(out, dpi)
@@ -530,8 +686,12 @@ func RtEncode(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cel
 	port.CellsPush(out, 0)
 	port.CellsPush(out, 0)
 	port.CellsPush(out, 0)
+	if port.CellsAt(out, 1) == 2 {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+	}
 	port.CellsSet(out, 12, port.CellsLen(out))
-	if rtCommands(tape, 0, port.CellsLen(tape), faces, outline, out) < 0 {
+	if rtCommands(tape, 0, port.CellsLen(tape), faces, outline, data, out) < 0 {
 		return -1
 	}
 	port.CellsSet(out, 13, port.CellsLen(out)-port.CellsAt(out, 12))
@@ -576,7 +736,120 @@ func RtEncode(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cel
 	port.CellsPush(out, nimages)
 	port.CellsAppend(out, idir, 0, port.CellsLen(idir))
 	port.CellsAppend(out, ibody, 0, port.CellsLen(ibody))
+	if RtHas(bits, 19) == 1 {
+		port.CellsSet(out, 16, port.CellsLen(out))
+		port.CellsAppend(out, data, 2, port.CellsAt(data, 1))
+	}
 	return bits
+}
+
+func RtFilterEncode(kind int32, w int32, h int32, dpi int32, space int32, left int32, top int32, x0 int32, y0 int32, x1 int32, y1 int32, params *port.Cells, samples *port.Cells, out *port.Cells) int32 {
+	samplesV := samples.V
+	var np int32 = port.CellsLen(params)
+	var ns int32 = int32(len(samplesV)) / 4
+	var capability int32 = RtFilterCap(kind)
+	var low int32 = 0
+	var high int32 = 0
+	if space == 1 {
+		low = RtBit(21)
+	}
+	if capability < 31 {
+		low += RtBit(capability)
+	} else if capability == 31 {
+		low += -2147483648
+	} else {
+		high = RtBit(capability - 32)
+	}
+	port.CellsPush(out, RtMagic())
+	port.CellsPush(out, 2)
+	port.CellsPush(out, 18)
+	port.CellsPush(out, w)
+	port.CellsPush(out, h)
+	port.CellsPush(out, dpi)
+	port.CellsPush(out, space)
+	port.CellsPush(out, left)
+	port.CellsPush(out, top)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, low)
+	port.CellsPush(out, 18)
+	port.CellsPush(out, 9+np+ns)
+	port.CellsPush(out, 27+np+ns)
+	port.CellsPush(out, 28+np+ns)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, high)
+	port.CellsPush(out, 65)
+	port.CellsPush(out, 7+np+ns)
+	port.CellsPush(out, kind)
+	port.CellsPush(out, x0)
+	port.CellsPush(out, y0)
+	port.CellsPush(out, x1)
+	port.CellsPush(out, y1)
+	port.CellsPush(out, np)
+	port.CellsPush(out, ns/(w*h))
+	port.CellsAppend(out, params, 0, np)
+	var i int32 = 0
+	for i < int32(len(samplesV)) {
+		var a int32 = samplesV[i+3]
+		var hi int32 = a
+		if a >= 128 {
+			hi = a - 256
+		}
+		port.CellsPush(out, (hi*16777216)+(samplesV[i+2]*65536)+(samplesV[i+1]*256)+samplesV[i])
+		i += 4
+	}
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	return 0
+}
+
+func RtFilterUnit(s *port.Cells) int32 {
+	sV := s.V
+	if (int32(len(sV)) >= 27) && (sV[1] == 2) && (sV[12] == 18) && (sV[18] == 65) {
+		return 1
+	}
+	return 0
+}
+
+func rtValidColours(s *port.Cells, at int32, n int32) int32 {
+	sV := s.V
+	if at == 0 {
+		return 1
+	}
+	if (at < 18) || (at > (n - 2)) {
+		return 0
+	}
+	var np int32 = sV[at]
+	var nc int32 = sV[at+1]
+	var header int64 = int64(2) + (int64(np) * int64(4)) + (int64(nc) * int64(7))
+	var i int32 = 0
+	if (np < 0) || (nc < 0) || (header > int64(n-at)) {
+		return 0
+	}
+	for i < np {
+		var rec int32 = at + 2 + (i * 4)
+		var length int32 = sV[at+2+(i*4)+2]
+		var offset int32 = sV[at+2+(i*4)+3]
+		if (length < 0) || (offset < 0) {
+			return 0
+		}
+		if (length > 0) && ((int64(offset) < header) || ((int64(length) + (int64(offset) * int64(4))) > (int64(n-at) * int64(4)))) {
+			return 0
+		}
+		if (length > 0) && ((sV[rec] < 1) || (sV[rec] > 4)) {
+			return 0
+		}
+		i += 1
+	}
+	i = 0
+	for i < nc {
+		var profile int32 = sV[at+2+(np*4)+(i*7)]
+		if (profile < 0) || (profile >= np) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
 }
 
 func RtValid(s *port.Cells) int32 {
@@ -586,10 +859,24 @@ func RtValid(s *port.Cells) int32 {
 	if n < RtHeader() {
 		return 0
 	}
-	if (sV[0] != RtMagic()) || (sV[1] != RtVersion()) || (sV[2] != RtHeader()) {
+	if sV[0] != RtMagic() {
 		return 0
 	}
-	if (sV[12] < RtHeader()) || (sV[13] < 0) || ((sV[12] + sV[13]) > n) {
+	var version int32 = sV[1]
+	var head int32 = sV[2]
+	if (version == 1) && (head != RtHeader()) {
+		return 0
+	}
+	if (version == 2) && ((head != 18) || (n < 18)) {
+		return 0
+	}
+	if version == 2 {
+		var directory int32 = sV[16]
+		if rtValidColours(s, directory, n) == 0 {
+			return 0
+		}
+	}
+	if (version < 1) || (version > 2) || (sV[12] < head) || (sV[13] < 0) || ((int64(sV[12]) + int64(sV[13])) > int64(n)) {
 		return 0
 	}
 	if (sV[14] < 0) || (sV[14] >= n) || (sV[15] < 0) || (sV[15] >= n) {
@@ -597,16 +884,25 @@ func RtValid(s *port.Cells) int32 {
 	}
 	var fonts int32 = sV[14]
 	var images int32 = sV[15]
-	if (sV[fonts] < 0) || ((fonts + 1 + (sV[fonts] * 2)) > n) {
+	if (sV[fonts] < 0) || ((int64(fonts) + int64(1) + (int64(sV[fonts]) * int64(2))) > int64(n)) {
 		return 0
 	}
-	if (sV[images] < 0) || ((images + 1 + (sV[images] * 6)) > n) {
+	if (sV[images] < 0) || ((int64(images) + int64(1) + (int64(sV[images]) * int64(6))) > int64(n)) {
 		return 0
+	}
+	var f int32 = 0
+	for f < sV[fonts] {
+		var e int32 = fonts + 1 + (f * 2)
+		var length int32 = sV[fonts+1+(f*2)]
+		if (length < 0) || (sV[e+1] < 0) || ((int64(length) + (int64(sV[e+1]) * int64(4))) > (int64(n) * int64(4))) {
+			return 0
+		}
+		f += 1
 	}
 	var i int32 = 0
 	for i < sV[images] {
 		var e int32 = images + 1 + (i * 6)
-		if (sV[e+4] < 0) || (sV[e+5] < 0) || ((sV[e+4] + sV[e+5]) > n) {
+		if (sV[e+4] < 0) || (sV[e+5] < 0) || ((int64(sV[e+4]) + int64(sV[e+5])) > int64(n)) {
 			return 0
 		}
 		if (sV[e] == 1) && ((int64(sV[e+1]) * int64(sV[e+2])) != int64(sV[e+5])) {

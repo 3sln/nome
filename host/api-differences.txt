@@ -136,7 +136,7 @@ driver           Rust exposes the expansion loop's state as a value a host can
 
 # D1194 / PR.C2: all thirteen bounds share kin's catalog/name parser and
 # effective safety ceilings. Native hosts supply monotonic clocks. The
-# import-free wasm module accepts supplied elapsed nanoseconds; JS checks
+# Wasm module accepts supplied elapsed nanoseconds; JS checks
 # async expansion/resolve and split projection/emission boundaries. Raw ABI
 # callers supply their clock explicitly. Parallel workers inherit configured
 # limits/settings; task failures preserve the first submission's named error.

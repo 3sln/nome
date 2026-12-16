@@ -4,6 +4,7 @@
 package rasterroute
 
 import (
+	"nome/blur"
 	"nome/port"
 	"nome/rasterdl"
 	"nome/rastertape"
@@ -18,6 +19,10 @@ func RrFilterIsland() int32 {
 	return 2
 }
 
+func RrFilterPrimitive() int32 {
+	return 6
+}
+
 func RrBackdropIsland() int32 {
 	return 3
 }
@@ -30,24 +35,25 @@ func RrConicIsland() int32 {
 	return 5
 }
 
-var rrPhrases [261]int32 = [261]int32{
-	9, 19, 11, 30, 8, 38, 13, 51, 15, 66, 17, 83, 12, 95, 29, 124,
-	61, 185, 76, 114, 97, 115, 116, 101, 114, 32, 117, 110, 105, 116, 80, 78,
-	71, 32, 112, 97, 103, 101, 102, 105, 108, 116, 101, 114, 32, 105, 115, 108,
-	97, 110, 100, 98, 97, 99, 107, 100, 114, 111, 112, 32, 105, 115, 108, 97,
-	110, 100, 83, 86, 71, 32, 102, 105, 108, 116, 101, 114, 32, 105, 115, 108,
-	97, 110, 100, 99, 111, 110, 105, 99, 32, 105, 115, 108, 97, 110, 100, 58,
-	32, 100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101, 32, 114, 97,
-	115, 116, 101, 114, 32, 98, 97, 99, 107, 101, 110, 100, 58, 32, 100, 114,
-	97, 119, 110, 32, 98, 121, 32, 116, 104, 101, 32, 98, 117, 105, 108, 116,
-	45, 105, 110, 32, 114, 97, 115, 116, 101, 114, 105, 115, 101, 114, 59, 32,
-	116, 104, 101, 32, 114, 97, 115, 116, 101, 114, 32, 98, 97, 99, 107, 101,
-	110, 100, 32, 108, 97, 99, 107, 115, 32, 58, 32, 100, 114, 97, 119, 110,
-	32, 98, 121, 32, 116, 104, 101, 32, 98, 117, 105, 108, 116, 45, 105, 110,
-	32, 114, 97, 115, 116, 101, 114, 105, 115, 101, 114, 59, 32, 116, 104, 101,
-	32, 117, 110, 105, 116, 32, 99, 111, 117, 108, 100, 32, 110, 111, 116, 32,
-	98, 101, 32, 108, 111, 119, 101, 114, 101, 100, 32, 116, 111, 32, 116, 97,
-	112, 101, 32, 118, 49,
+var rrPhrases [283]int32 = [283]int32{
+	10, 21, 11, 32, 8, 40, 13, 53, 15, 68, 17, 85, 12, 97, 29, 126,
+	61, 187, 80, 267, 16, 114, 97, 115, 116, 101, 114, 32, 117, 110, 105, 116,
+	80, 78, 71, 32, 112, 97, 103, 101, 102, 105, 108, 116, 101, 114, 32, 105,
+	115, 108, 97, 110, 100, 98, 97, 99, 107, 100, 114, 111, 112, 32, 105, 115,
+	108, 97, 110, 100, 83, 86, 71, 32, 102, 105, 108, 116, 101, 114, 32, 105,
+	115, 108, 97, 110, 100, 99, 111, 110, 105, 99, 32, 105, 115, 108, 97, 110,
+	100, 58, 32, 100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101, 32,
+	114, 97, 115, 116, 101, 114, 32, 98, 97, 99, 107, 101, 110, 100, 58, 32,
+	100, 114, 97, 119, 110, 32, 98, 121, 32, 116, 104, 101, 32, 98, 117, 105,
+	108, 116, 45, 105, 110, 32, 114, 97, 115, 116, 101, 114, 105, 115, 101, 114,
+	59, 32, 116, 104, 101, 32, 114, 97, 115, 116, 101, 114, 32, 98, 97, 99,
+	107, 101, 110, 100, 32, 108, 97, 99, 107, 115, 32, 58, 32, 100, 114, 97,
+	119, 110, 32, 98, 121, 32, 116, 104, 101, 32, 98, 117, 105, 108, 116, 45,
+	105, 110, 32, 114, 97, 115, 116, 101, 114, 105, 115, 101, 114, 59, 32, 116,
+	104, 101, 32, 117, 110, 105, 116, 32, 99, 111, 117, 108, 100, 32, 110, 111,
+	116, 32, 98, 101, 32, 108, 111, 119, 101, 114, 101, 100, 32, 116, 111, 32,
+	114, 97, 115, 116, 101, 114, 32, 116, 97, 112, 101, 102, 105, 108, 116, 101,
+	114, 32, 112, 114, 105, 109, 105, 116, 105, 118, 101,
 }
 
 func rrSay(k int32, out *port.Bytes) int32 {
@@ -81,7 +87,10 @@ func RrDescribe(unit int32, index int32, w int32, h int32, decision int32, missi
 	// `decision` 1 the backend, 0 a fallback for `missing`, -1 one that
 	// could not be lowered.
 	var k int32 = unit
-	if (k < 1) || (k > 5) {
+	if k == 6 {
+		k = 9
+	}
+	if (k < 1) || ((k > 5) && (k != 9)) {
 		k = 0
 	}
 	rrSay(k, out)
@@ -141,13 +150,14 @@ func RrOutline(caps int32) int32 {
 func RrRender(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, w int32, h int32, x int32, y int32, pixels *port.Cells, budget *port.Cells, unit int32, index int32) int32 {
 	// `rdl-render`, through the installed raster backend when it can
 	// draw the unit. `unit` and `index` name it in the diagnostic.
-	var caps int32 = port.RasterBackendCaps()
-	if caps < 0 {
+	var allCaps int64 = port.RasterBackendCaps()
+	if allCaps < int64(0) {
 		return rasterdl.RdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget)
 	}
 	if (dpi <= 0) || (dpi > 2400) || (w <= 0) || (h <= 0) || (w > rasterdl.RdlMaxSide()) || (h > rasterdl.RdlMaxSide()) || ((int64(w) * int64(h)) > int64(rasterdl.RdlMaxPixels())) {
 		return rasterdl.RdlRender(tape, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget)
 	}
+	var caps int32 = int32(allCaps & int64(2147483647))
 	var outline int32 = RrOutline(caps)
 	var missing int32 = RrRoute(caps, rastertape.RtNeeds(tape, faces, data, rows, bgbase, outline))
 	if missing != 0 {
@@ -180,5 +190,74 @@ func RrRender(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cel
 		py += 1
 	}
 	rrNote(unit, index, w, h, 1, 0)
+	return 0
+}
+
+func rrFilterMissing(caps int64, capability int32) int32 {
+	if (caps & rastertape.RtCapBit(capability)) == int64(0) {
+		return 1
+	}
+	return 0
+}
+
+func RrFilterRoute(kind int32, w int32, h int32, space int32) int32 {
+	var caps int64 = port.RasterBackendCaps()
+	var capability int32 = rastertape.RtFilterCap(kind)
+	if caps < int64(0) {
+		return 0
+	}
+	var missing int32 = rrFilterMissing(caps, capability)
+	var linear int32 = 0
+	if space == 1 {
+		linear = rrFilterMissing(caps, 21)
+	}
+	if (missing == 0) && (linear == 0) {
+		return 1
+	}
+	var line *port.Bytes = port.NewBytes()
+	RrDescribe(RrFilterPrimitive(), -1, w, h, 0, 0, line)
+	if missing == 1 {
+		rastertape.RtCapName(capability, line)
+	}
+	if (missing == 1) && (linear == 1) {
+		port.BytesPush(line, 44)
+		port.BytesPush(line, 32)
+	}
+	if linear == 1 {
+		rastertape.RtCapName(21, line)
+	}
+	port.RasterBackendNote(port.BytesBlob(line))
+	return 0
+}
+
+func RrFilterDraw(kind int32, w int32, h int32, dpi int32, space int32, left int32, top int32, x0 int32, y0 int32, x1 int32, y1 int32, params *port.Cells, samples *port.Cells, out *port.Cells) int32 {
+	var stream *port.Cells = port.NewCells()
+	rastertape.RtFilterEncode(kind, w, h, dpi, space, left, top, x0, y0, x1, y1, params, samples, stream)
+	if port.RasterBackendDraw(stream, w, h, dpi, space, out) != 0 {
+		panic("raster-backend-failed: the raster backend did not draw the filter unit")
+	}
+	if port.CellsLen(out) != ((w * h) * 4) {
+		panic("raster-backend-failed: the raster backend answered the wrong number of filter pixels")
+	}
+	rrNote(RrFilterPrimitive(), -1, w, h, 1, 0)
+	return 0
+}
+
+func RrBlurSurface(source *port.Cells, sigma int32, dpi int32, left int32, top int32, out *port.Cells) int32 {
+	var w int32 = port.CellsAt(source, 0)
+	var h int32 = port.CellsAt(source, 1)
+	if RrFilterRoute(17, w, h, 0) == 0 {
+		return blur.BuBlur(out, source, port.NewCells(), sigma)
+	}
+	var params *port.Cells = port.NewCells()
+	var samples *port.Cells = port.NewCells()
+	var result *port.Cells = port.NewCells()
+	port.CellsPush(params, sigma)
+	port.CellsAppend(samples, source, 2, (w*h)*4)
+	RrFilterDraw(17, w, h, dpi, 0, left, top, 0, 0, w, h, params, samples, result)
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, w)
+	port.CellsPush(out, h)
+	port.CellsAppend(out, result, 0, port.CellsLen(result))
 	return 0
 }

@@ -693,7 +693,7 @@ func rdlVector(tape *port.Cells, at int32, next int32, op int32, faces [][]byte,
 			// the font's edges `fr-device-edges` maps, mapped the same way.
 			var count int32 = displaylist.DlArg(tape, at, 2) * 4
 			var e int32 = 0
-			if displaylist.DlLen(tape, at) != (3 + count) {
+			if (displaylist.DlLen(tape, at) != (3 + count)) && (displaylist.DlLen(tape, at) != (4 + count)) {
 				return -1
 			}
 			port.CellsAppend(edges, tape, at+5, count)

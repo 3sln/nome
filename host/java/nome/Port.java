@@ -350,8 +350,8 @@ final class Port {
         final String name;
         final Draw draw;
         final java.util.function.Consumer<String> notice;
-        final int caps;
-        public RasterInstall(String name, Draw draw, java.util.function.Consumer<String> notice, int caps) {
+        final long caps;
+        public RasterInstall(String name, Draw draw, java.util.function.Consumer<String> notice, long caps) {
             this.name = name; this.draw = draw; this.notice = notice; this.caps = caps;
         }
     }
@@ -388,7 +388,7 @@ final class Port {
 
     // @kin:link:form:raster-backend-caps: {:template "Port.rasterBackendCaps()" :arity 0}
     /** The installed backend's capability bits, or -1 when none is installed. */
-    public static int rasterBackendCaps() {
+    public static long rasterBackendCaps() {
         RasterInstall r = currentRaster();
         return r == null ? -1 : r.caps;
     }
@@ -399,7 +399,7 @@ final class Port {
     }
 
     // @kin:link:form:raster-backend-draw: {:template "Port.rasterBackendDraw({0}, {1}, {2}, {3}, {4}, {5})" :arity 6}
-    /** Hands the backend a tape v1 stream; appends its w x h x 4 premultiplied channels to `out`. */
+    /** Hands the backend a raster tape stream; appends its w x h x 4 premultiplied channels to `out`. */
     public static int rasterBackendDraw(Cells stream, int w, int h, int dpi, int space, Cells out) {
         RasterInstall r = currentRaster();
         if (r == null) throw rasterBackendFailed("", w, h, "no raster backend is installed");
@@ -411,7 +411,7 @@ final class Port {
         }
         byte[] px;
         try {
-            px = r.draw.draw(bytes, w, h, dpi, "srgb");
+            px = r.draw.draw(bytes, w, h, dpi, space == 1 ? "linear-srgb" : "srgb");
         } catch (Throwable err) {
             throw rasterBackendFailed(r.name, w, h, String.valueOf(err.getMessage() != null ? err.getMessage() : err));
         }

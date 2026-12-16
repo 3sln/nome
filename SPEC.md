@@ -4865,29 +4865,25 @@ of its own, and the PNG streams are appended in page order. A host with no
 raster job, and the serial executor, draw the same pages one after another
 with the same bytes; any thread count gives the serial bytes.
 
-**The raster port (D1727-D1729, docs/raster-backend.md).** Each raster unit
-(a PNG page; a filter, backdrop, SVG filter or conic island of a PDF or SVG
-page) goes through `rr-render`, which has `rdl-render`'s contract. With no
-backend installed it is `rdl-render`. An embedder's raster backend (every
-host's `Config` raster backend: `render(stream, width, height, dpi,
-colorspace)` answering premultiplied sRGB RGBA, plus `capabilities`) draws a
-unit when it declares every capability the unit uses (`rt-needs`: fill
-rules, strokes, clips, transforms, groups, opacity, blend modes, axial,
-radial and mesh gradients, images, tiles, pictures, patterns, masks, glyphs
-as font bytes or as outlines). The unit reaches it lowered to **tape v1**
-(`rt-encode`): the command tape with its opcodes frozen, the faces it names
-as their bytes, its images decoded to straight-alpha words, and its geometry
-in a 16-word header. For a backend that reads no fonts, glyph runs become
-command 64, the font's edges in user space that the kin rasteriser maps and
-fills. Any other unit
-is the built-in's. The backend hears one sentence a unit, saying which
-rasteriser drew it and why. A failure is `raster-backend-failed`, with no
-retry, so a document's pixels never depend on whether a backend failed.
-Output identity is per backend. The built-in stays the default and the
-reference: `builtin-tape`, the built-in behind the port (`rt-render` decodes
-the stream; a pixel image is row kind 6), gives its bytes on every tracked
-input, as PNG and as PDF islands. `nome.island`'s trial renders, which
-measure what an island costs, stay built-in.
+**The raster port (D1727–D1729, D1781–D1782).** PNG pages and raster
+islands of PDF or SVG pages go through `rr-render`. A backend gets a unit
+when it declares every capability the unit uses. Tape v1 carries the
+command list, font bytes or glyph outlines, decoded images, and device
+geometry. Tape v2 adds source colours and individual filter primitive
+units. ICC colour references name a channel tuple and a profile whose bytes
+are shared across the unit. Device CMYK travels with its sRGB fallback.
+A primitive carries resolved, premultiplied RGBA inputs in the authored
+filter space. nome handles the graph dependencies, subregions and island
+DPI. See [raster tape](docs/raster-backend.md) for exact operand layouts.
+
+The backend receives its routing notices per unit. A unit with a missing
+capability goes to the built-in and the notice names the capability.
+A backend failure refuses the render with `raster-backend-failed`. The
+reference backend `builtin-tape` draws the same pixels through the
+stream. JavaScript and Dart callbacks are synchronous within emission.
+The pod returns each raster request to the client and resumes the same
+emission when its answer arrives. Trial draws for island cost estimation
+use the built-in.
 
 Native and Wasm configurations accept `output-format=png` and
 `raster-dpi`. PNG is an 8-bit sRGB RGBA image for each logical page,
@@ -6865,7 +6861,7 @@ document, so a source answering empty chunks forever is refused by name.
 Hosts measure monotonic elapsed nanoseconds at completed stage boundaries; kin
 checks `stage-ms` and reports the crossed threshold (`limit + 1`) so refusal
 sentences agree across hosts. This boundary check does not preempt a running
-stage. The import-free wasm ABI accepts host time via `nome_stage_check`; JS
+stage. The Wasm ABI accepts host time via `nome_stage_check`. JS
 supplies its clock and uses split projection/emission handles to check each
 boundary. Raw ABI consumers supply their own elapsed time. Parallel tasks inherit
 the invoking thread's configured limits/settings and rethrow the first failed
@@ -7451,8 +7447,8 @@ io.Writer, ...)` and `EmitTo`, Rust `render_to(&mut dyn Write, ...)` and
 `RenderTo(..., Stream)` and `EmitTo`, C `nome_render_to` with a write
 callback, C++ `render_to` to a `std::ostream` or a callback, Dart
 `renderTo(html, write)`, JavaScript `renderTo(source, medium, sink)` with a
-function or a `WritableStream` (the serial Wasm module imports nothing, so it
-hands the file over once emission ends, 64 KiB a chunk), and the CLI writes
+function or a `WritableStream` (the SDK hands the file over once emission
+ends, 64 KiB a chunk), and the CLI writes
 its PDF straight to the output file (beside it until the render succeeds). The
 bytes-returning calls are these into a buffer. The config's `spill(open)` (C#
 `Spill`) supplies where the page streams wait; the default is memory.

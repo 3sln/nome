@@ -15,6 +15,7 @@ import (
 	"nome/port"
 	"nome/pow"
 	"nome/rasterroute"
+	"nome/rastertape"
 	"nome/shadowvalue"
 	"nome/surface"
 	"nome/svgfilter"
@@ -1411,14 +1412,170 @@ func fqLight(a *port.Cells, g *port.Cells, p int32, kind int32, w int32, h int32
 	return 0
 }
 
-func fqPrimitive(g *port.Cells, at int32, w int32, h int32, dpi int32, left int32, top int32, x0 int32, y0 int32, x1 int32, y1 int32, results *port.Cells, spaces *port.Cells, rects *port.Cells, sg *port.Cells, sa *port.Cells, fill int32, stroke int32, paints *port.Cells, tolin *port.Cells, fromlin *port.Cells, out *port.Cells, budget *port.Cells) int32 {
+func fqCssRgb(program *port.Cells, pixels *port.Cells) int32 {
+	var w int32 = surface.SuWidth(pixels)
+	var h int32 = surface.SuHeight(pixels)
+	var y int32 = 0
+	for y < h {
+		var x int32 = 0
+		for x < w {
+			var alpha int32 = surface.SuGet(pixels, x, y, 3)
+			var input int32 = filtermath.FmPack(surface.SuUnpremul(surface.SuGet(pixels, x, y, 0), alpha), surface.SuUnpremul(surface.SuGet(pixels, x, y, 1), alpha), surface.SuUnpremul(surface.SuGet(pixels, x, y, 2), alpha), alpha)
+			var colour int32 = filtermath.FmRun(program, input)
+			surface.SuSet(pixels, x, y, surface.SuMul(filtermath.FmComponent(colour, 0), alpha), surface.SuMul(filtermath.FmComponent(colour, 1), alpha), surface.SuMul(filtermath.FmComponent(colour, 2), alpha), alpha)
+			x += 1
+		}
+		y += 1
+	}
+	return 0
+}
+
+func FqCssColour(program *port.Cells, dpi int32, left int32, top int32, pixels *port.Cells) int32 {
+	var w int32 = surface.SuWidth(pixels)
+	var h int32 = surface.SuHeight(pixels)
+	if rasterroute.RrFilterRoute(18, w, h, 0) == 0 {
+		return fqCssRgb(program, pixels)
+	}
+	var params *port.Cells = port.NewCells()
+	var samples *port.Cells = port.NewCells()
+	var result *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < port.CellsLen(program) {
+		port.CellsAppend(params, program, i, 2)
+		i += 5
+	}
+	port.CellsAppend(samples, pixels, 2, (w*h)*4)
+	rasterroute.RrFilterDraw(18, w, h, dpi, 0, left, top, 0, 0, w, h, params, samples, result)
+	port.CellsDrop(pixels, 2)
+	port.CellsAppend(pixels, result, 0, port.CellsLen(result))
+	return 0
+}
+
+func fqApply(kind int32, g *port.Cells, p int32, w int32, h int32, dpi int32, left int32, top int32, space int32, x0 int32, y0 int32, x1 int32, y1 int32, region *port.Cells, tile *port.Cells, a *port.Cells, b *port.Cells, tolin *port.Cells, out *port.Cells, budget *port.Cells) int32 {
+	regionV := region.V
+	tileV := tile.V
+	var n int32 = (w * h) * 4
+	if kind == 1 {
+		return fqFlood(out, n, port.CellsAt(g, p), port.CellsAt(g, p+1), space, tolin, 0, 0, w, h, w)
+	}
+	if kind == 2 {
+		return fqOffsetFine(a, w, h, fqShiftOf(port.CellsAt(g, p), dpi), fqShiftOf(port.CellsAt(g, p+1), dpi), out)
+	}
+	if kind == 3 {
+		return fqBlur(a, w, h, fqSigma(port.CellsAt(g, p), dpi), fqSigma(port.CellsAt(g, p+1), dpi), out, budget)
+	}
+	if kind == 4 {
+		return fqComposite(a, b, port.CellsAt(g, p), port.CellsAt(g, p+1), port.CellsAt(g, p+2), port.CellsAt(g, p+3), port.CellsAt(g, p+4), out)
+	}
+	if kind == 6 {
+		return fqMatrix(a, g, p, out)
+	}
+	if kind == 7 {
+		return fqBlend(a, b, port.CellsAt(g, p), out)
+	}
+	if kind == 8 {
+		var alpha *port.Cells = port.NewCells()
+		var blurred *port.Cells = port.NewCells()
+		var moved *port.Cells = port.NewCells()
+		var flood *port.Cells = port.NewCells()
+		// §9.13: flood in blur(alpha) offset, under the input.
+		fqAlphaOf(a, alpha)
+		fqBlur(alpha, w, h, fqSigma(port.CellsAt(g, p+2), dpi), fqSigma(port.CellsAt(g, p+3), dpi), blurred, budget)
+		fqOffsetFine(blurred, w, h, fqShiftOf(port.CellsAt(g, p), dpi), fqShiftOf(port.CellsAt(g, p+1), dpi), moved)
+		fqFlood(flood, n, port.CellsAt(g, p+4), port.CellsAt(g, p+5), space, tolin, 0, 0, w, h, w)
+		fqComposite(flood, moved, 1, 0, 0, 0, 0, out)
+		fqOver(out, a)
+		return 0
+	}
+	if kind == 9 {
+		return fqTransfer(a, g, p, out)
+	}
+	if kind == 10 {
+		var rx int32 = port.CellsAt(g, p+1)
+		var ry int32 = port.CellsAt(g, p+2)
+		// §9.17: a negative or zero radius disables the primitive.
+		if (rx <= 0) || (ry <= 0) {
+			return fqCopy(a, 0, n, out)
+		}
+		return fqMorph(a, w, h, port.CellsAt(g, p), fqRound(rx, dpi), fqRound(ry, dpi), out)
+	}
+	if kind == 11 {
+		if int32(len(tileV)) == 0 {
+			return fqCopy(a, 0, n, out)
+		}
+		return fqTile(a, w, h, tileV[0], tileV[1], tileV[2], tileV[3], out)
+	}
+	if kind == 12 {
+		return fqTurbulence(g, p, w, h, dpi, left, top, space, x0, y0, x1, y1, regionV[0], regionV[1], regionV[2], regionV[3], out)
+	}
+	if kind == 13 {
+		return fqDisplace(a, b, w, h, fqRound(port.CellsAt(g, p), dpi), fqRound(port.CellsAt(g, p+3), dpi), port.CellsAt(g, p+1), port.CellsAt(g, p+2), out)
+	}
+	if kind == 14 {
+		return fqConvolve(a, g, p, w, h, out)
+	}
+	if (kind == 15) || (kind == 16) {
+		return fqLight(a, g, p, kind, w, h, dpi, left, top, space, tolin, out)
+	}
+	if kind == 17 {
+		var src *port.Cells = port.NewCells()
+		var dst *port.Cells = port.NewCells()
+		port.CellsPush(src, w)
+		port.CellsPush(src, h)
+		port.CellsAppend(src, a, 0, n)
+		blur.BuBlur(dst, src, port.NewCells(), port.CellsAt(g, p))
+		return fqCopy(dst, 2, n, out)
+	}
+	if kind == 18 {
+		var program *port.Cells = port.NewCells()
+		var surface *port.Cells = port.NewCells()
+		var i int32 = p
+		var end int32 = p + port.CellsAt(g, 25)
+		for i < end {
+			port.CellsAppend(program, g, i, 2)
+			port.CellsFill(program, 3, 0)
+			i += 2
+		}
+		port.CellsPush(surface, w)
+		port.CellsPush(surface, h)
+		port.CellsAppend(surface, a, 0, n)
+		fqCssRgb(program, surface)
+		return fqCopy(surface, 2, n, out)
+	}
+	fqZero(out, n)
+	return 0
+}
+
+func fqFilterInputs(kind int32) int32 {
+	if (kind == 1) || (kind == 12) || (kind == 5) {
+		return 0
+	}
+	if (kind == 4) || (kind == 7) || (kind == 13) {
+		return 2
+	}
+	return 1
+}
+
+func fqFilterBudget(kind int32, g *port.Cells, p int32, w int32, h int32, dpi int32, budget *port.Cells) int32 {
 	gV := g.V
+	var k int32 = p + ((kind / 8) * 2)
+	if (kind == 3) || (kind == 8) {
+		var sx int32 = fqSigma(gV[k], dpi)
+		var sy int32 = fqSigma(gV[k+1], dpi)
+		if (sx >= 0) && (sy >= 0) && ((sx > 0) || (sy > 0)) {
+			limits.LkChargePixels(budget, w, h)
+			limits.LkChargePixels(budget, w, h)
+		}
+	}
+	return 0
+}
+
+func fqPrimitive(g *port.Cells, at int32, w int32, h int32, dpi int32, left int32, top int32, x0 int32, y0 int32, x1 int32, y1 int32, results *port.Cells, spaces *port.Cells, rects *port.Cells, sg *port.Cells, sa *port.Cells, fill int32, stroke int32, paints *port.Cells, tolin *port.Cells, fromlin *port.Cells, out *port.Cells, budget *port.Cells) int32 {
 	spacesV := spaces.V
-	rectsV := rects.V
-	var kind int32 = gV[at]
-	var in1 int32 = gV[at+1]
-	var in2 int32 = gV[at+2]
-	var space int32 = gV[at+7]
+	var kind int32 = port.CellsAt(g, at)
+	var in1 int32 = port.CellsAt(g, at+1)
+	var in2 int32 = port.CellsAt(g, at+2)
+	var space int32 = port.CellsAt(g, at+7)
 	var p int32 = at + svgfilter.SfFixed()
 	var n int32 = (w * h) * 4
 	var a *port.Cells = port.NewCells()
@@ -1437,83 +1594,228 @@ func fqPrimitive(g *port.Cells, at int32, w int32, h int32, dpi int32, left int3
 	if port.CellsLen(b) < n {
 		fqZero(b, n)
 	}
-	if kind == 1 {
-		return fqFlood(out, n, gV[p], gV[p+1], space, tolin, 0, 0, w, h, w)
-	}
-	if kind == 2 {
-		return fqOffsetFine(a, w, h, fqShiftOf(gV[p], dpi), fqShiftOf(gV[p+1], dpi), out)
-	}
-	if kind == 3 {
-		return fqBlur(a, w, h, fqSigma(gV[p], dpi), fqSigma(gV[p+1], dpi), out, budget)
-	}
-	if kind == 4 {
-		return fqComposite(a, b, gV[p], gV[p+1], gV[p+2], gV[p+3], gV[p+4], out)
-	}
 	if kind == 5 {
+		var routed int32 = rasterroute.RrFilterRoute(kind, w, h, space)
 		var k int32 = 0
 		var layer *port.Cells = port.NewCells()
+		var samples *port.Cells = port.NewCells()
 		fqZero(out, n)
-		for k < gV[p] {
-			var code int32 = gV[p+1+k]
+		for k < port.CellsAt(g, p) {
+			var code int32 = port.CellsAt(g, p+1+k)
 			if (code >= -6) && (code < index) {
 				fqInput(code, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, layer)
-				fqOver(out, layer)
+				if routed == 1 {
+					port.CellsAppend(samples, layer, 0, n)
+				} else {
+					fqOver(out, layer)
+				}
 			}
 			k += 1
 		}
+		if routed == 1 {
+			port.CellsDrop(out, 0)
+			rasterroute.RrFilterDraw(kind, w, h, dpi, space, left, top, x0, y0, x1, y1, port.NewCells(), samples, out)
+		}
 		return 0
+	}
+	var region *port.Cells = port.NewCells()
+	var tile *port.Cells = port.NewCells()
+	if kind == 12 {
+		port.CellsAppend(region, g, at+3, 4)
+	}
+	if (kind == 11) && (in1 >= 0) && (in1 < index) {
+		port.CellsAppend(tile, rects, in1*4, 4)
+	}
+	if (kind >= 1) && (kind <= 16) && (rasterroute.RrFilterRoute(kind, w, h, space) == 1) {
+		var samples *port.Cells = port.NewCells()
+		var params *port.Cells = port.NewCells()
+		var ni int32 = fqFilterInputs(kind)
+		if ni >= 1 {
+			port.CellsAppend(samples, a, 0, n)
+		}
+		if ni == 2 {
+			port.CellsAppend(samples, b, 0, n)
+		}
+		port.CellsAppend(params, g, p, port.CellsAt(g, at+8))
+		port.CellsAppend(params, region, 0, port.CellsLen(region))
+		port.CellsAppend(params, tile, 0, port.CellsLen(tile))
+		fqFilterBudget(kind, g, p, w, h, dpi, budget)
+		return rasterroute.RrFilterDraw(kind, w, h, dpi, space, left, top, x0, y0, x1, y1, params, samples, out)
+	}
+	return fqApply(kind, g, p, w, h, dpi, left, top, space, x0, y0, x1, y1, region, tile, a, b, tolin, out, budget)
+}
+
+func fqFilterParamValid(stream *port.Cells, kind int32, np int32) int32 {
+	streamV := stream.V
+	if kind == 1 {
+		if np == 2 {
+			return 1
+		}
+	}
+	if kind == 2 {
+		if np == 2 {
+			return 1
+		}
+	}
+	if kind == 3 {
+		if np == 3 {
+			return 1
+		}
+	}
+	if kind == 4 {
+		if np == 5 {
+			return 1
+		}
+	}
+	if kind == 5 {
+		if np == 0 {
+			return 1
+		}
 	}
 	if kind == 6 {
-		return fqMatrix(a, g, p, out)
+		if np == 20 {
+			return 1
+		}
 	}
-	if kind == 7 {
-		return fqBlend(a, b, gV[p], out)
+	if (kind == 7) || (kind == 17) {
+		if np == 1 {
+			return 1
+		}
 	}
 	if kind == 8 {
-		var alpha *port.Cells = port.NewCells()
-		var blurred *port.Cells = port.NewCells()
-		var moved *port.Cells = port.NewCells()
-		var flood *port.Cells = port.NewCells()
-		// §9.13: flood in blur(alpha) offset, under the input.
-		fqAlphaOf(a, alpha)
-		fqBlur(alpha, w, h, fqSigma(gV[p+2], dpi), fqSigma(gV[p+3], dpi), blurred, budget)
-		fqOffsetFine(blurred, w, h, fqShiftOf(gV[p], dpi), fqShiftOf(gV[p+1], dpi), moved)
-		fqFlood(flood, n, gV[p+4], gV[p+5], space, tolin, 0, 0, w, h, w)
-		fqComposite(flood, moved, 1, 0, 0, 0, 0, out)
-		fqOver(out, a)
-		return 0
+		if np == 6 {
+			return 1
+		}
 	}
 	if kind == 9 {
-		return fqTransfer(a, g, p, out)
+		if np == 1024 {
+			return 1
+		}
 	}
 	if kind == 10 {
-		var rx int32 = gV[p+1]
-		var ry int32 = gV[p+2]
-		// §9.17: a negative or zero radius disables the primitive.
-		if (rx <= 0) || (ry <= 0) {
-			return fqCopy(a, 0, n, out)
+		if np == 3 {
+			return 1
 		}
-		return fqMorph(a, w, h, gV[p], fqRound(rx, dpi), fqRound(ry, dpi), out)
 	}
 	if kind == 11 {
-		if in1 < 0 {
-			return fqCopy(a, 0, n, out)
+		if (np == 0) || (np == 4) {
+			return 1
 		}
-		return fqTile(a, w, h, rectsV[in1*4], rectsV[(in1*4)+1], rectsV[(in1*4)+2], rectsV[(in1*4)+3], out)
 	}
 	if kind == 12 {
-		return fqTurbulence(g, p, w, h, dpi, left, top, space, x0, y0, x1, y1, gV[at+3], gV[at+4], gV[at+5], gV[at+6], out)
+		if np == 17 {
+			return 1
+		}
 	}
 	if kind == 13 {
-		return fqDisplace(a, b, w, h, fqRound(gV[p], dpi), fqRound(gV[p+3], dpi), gV[p+1], gV[p+2], out)
+		if np == 4 {
+			return 1
+		}
 	}
 	if kind == 14 {
-		return fqConvolve(a, g, p, w, h, out)
+		if np >= 9 {
+			var ox int32 = streamV[27]
+			var oy int32 = streamV[28]
+			if streamV[35] == 0 {
+				return 1
+			}
+			if (ox > 0) && (oy > 0) && ((int64(ox) * int64(oy)) == int64(np-9)) {
+				return 1
+			}
+		}
 	}
 	if (kind == 15) || (kind == 16) {
-		return fqLight(a, g, p, kind, w, h, dpi, left, top, space, tolin, out)
+		if np == 13 {
+			return 1
+		}
 	}
-	fqZero(out, n)
+	if kind == 18 {
+		if (np > 0) && ((np % 2) == 0) {
+			return 1
+		}
+	}
+	return 0
+}
+
+func fqFilterUnpack(stream *port.Cells, start int32, size int32, out *port.Cells) int32 {
+	streamV := stream.V
+	port.CellsDrop(out, 0)
+	var i int32 = 0
+	for i < size {
+		var word int32 = streamV[start+i]
+		var low int32 = word & 16777215
+		port.CellsPush(out, low&255)
+		port.CellsPush(out, (low/256)&255)
+		port.CellsPush(out, low/65536)
+		var alpha int32 = (word - low) / 16777216
+		port.CellsPush(out, alpha&255)
+		i += 1
+	}
+	return 0
+}
+
+func FqTapeRender(stream *port.Cells, pixels *port.Cells, budget *port.Cells) int32 {
+	if (rastertape.RtValid(stream) == 0) || (rastertape.RtFilterUnit(stream) == 0) {
+		return -1
+	}
+	var w int32 = port.CellsAt(stream, 3)
+	var h int32 = port.CellsAt(stream, 4)
+	var dpi int32 = port.CellsAt(stream, 5)
+	var space int32 = port.CellsAt(stream, 6)
+	var left int32 = port.CellsAt(stream, 7)
+	var top int32 = port.CellsAt(stream, 8)
+	var kind int32 = port.CellsAt(stream, 20)
+	var np int32 = port.CellsAt(stream, 25)
+	var ni int32 = port.CellsAt(stream, 26)
+	var x0 int32 = port.CellsAt(stream, 21)
+	var y0 int32 = port.CellsAt(stream, 22)
+	var x1 int32 = port.CellsAt(stream, 23)
+	var y1 int32 = port.CellsAt(stream, 24)
+	if (w <= 0) || (h <= 0) || ((int64(w) * int64(h)) > int64(16777216)) || (dpi <= 0) || (dpi > 2400) || (space < 0) || (space > 1) || (ni < 0) || (np < 0) || ((int64(27) + int64(np)) > int64(port.CellsLen(stream))) || (x0 < 0) || (y0 < 0) || (x1 > w) || (y1 > h) {
+		return -1
+	}
+	if (kind != 5) && (ni != fqFilterInputs(kind)) {
+		return -1
+	}
+	var size int32 = w * h
+	var start int32 = 27 + np
+	var end int64 = int64(start) + (int64(size) * int64(ni))
+	if (end > int64(port.CellsLen(stream))) || (end != (int64(18) + int64(port.CellsAt(stream, 13)))) || ((int64(port.CellsAt(stream, 19)) + int64(20)) != end) || (fqFilterParamValid(stream, kind, np) == 0) {
+		return -1
+	}
+	var a *port.Cells = port.NewCells()
+	var b *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var region *port.Cells = port.NewCells()
+	var tile *port.Cells = port.NewCells()
+	var tolin *port.Cells = port.NewCells()
+	if kind == 5 {
+		var i int32 = 0
+		fqZero(out, size*4)
+		for i < ni {
+			fqFilterUnpack(stream, start+(i*size), size, a)
+			fqOver(out, a)
+			i += 1
+		}
+	} else {
+		if ni >= 1 {
+			fqFilterUnpack(stream, start, size, a)
+		}
+		if ni >= 2 {
+			fqFilterUnpack(stream, start+size, size, b)
+		}
+		if kind == 12 {
+			port.CellsAppend(region, stream, 40, 4)
+		}
+		if (kind == 11) && (np == 4) {
+			port.CellsAppend(tile, stream, 27, 4)
+		}
+		FqLuts(tolin, port.NewCells())
+		fqApply(kind, stream, 27, w, h, dpi, left, top, space, x0, y0, x1, y1, region, tile, a, b, tolin, out, budget)
+	}
+	port.CellsPush(pixels, w)
+	port.CellsPush(pixels, h)
+	port.CellsAppend(pixels, out, 0, port.CellsLen(out))
 	return 0
 }
 

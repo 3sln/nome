@@ -476,7 +476,7 @@
               (do (comment "D1727: tape v1's glyph outline, edges in user 1/1024 px --")
                   (comment "the font's edges `fr-device-edges` maps, mapped the same way.")
                   (let [^I32 count (* (dl-arg tape at 2) 4) ^:mut ^I32 e 0]
-                    (if (!= (dl-len tape at) (+ 3 count)) (return -1))
+                    (if (and (!= (dl-len tape at) (+ 3 count)) (!= (dl-len tape at) (+ 4 count))) (return -1))
                     (cells-append edges tape (+ at 5) count)
                     (while (< e count)
                       (let [^I32 ex (cells-at edges e) ^I32 ey (cells-at edges (+ e 1))]

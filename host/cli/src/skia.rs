@@ -19,7 +19,7 @@ use tiny_skia as ts;
 pub struct Skia;
 
 const CAPS: &[&str] = &["fill", "fill-evenodd", "stroke", "clip", "transform", "group", "opacity", "blend",
-                         "gradient-linear", "gradient-radial", "image", "image-tile", "picture", "glyph-outline"];
+                         "gradient-linear", "gradient-radial", "image", "image-tile", "picture", "glyph-outline", "filter-flood"];
 
 type R<T> = Result<T, String>;
 
@@ -377,13 +377,30 @@ impl Unit<'_> {
     }
 }
 
+fn flood(s: &Words, width: u32, height: u32) -> R<Vec<u8>> {
+    if s.idx(12)? != 18 || s.idx(13)? != 11 || s.at(18)? != 65 || s.at(19)? != 9
+        || s.at(20)? != 1 || s.at(25)? != 2 || s.at(26)? != 0 {
+        return Err("invalid flood filter unit".into());
+    }
+    let word = s.at(27)? as u32;
+    let opacity = s.at(28)?.clamp(0, 65536) as u32;
+    let a = (((word >> 24) * opacity + 32768) >> 16) as u8;
+    let mut pix = ts::Pixmap::new(width, height).ok_or("invalid flood surface size")?;
+    pix.fill(ts::Color::from_rgba8((word >> 16) as u8, (word >> 8) as u8, word as u8, a));
+    Ok(pix.take())
+}
+
 impl nome::RasterBackend for Skia {
     fn name(&self) -> &str { "tiny-skia" }
     fn capabilities(&self) -> Vec<String> { CAPS.iter().map(|w| w.to_string()).collect() }
     fn render(&self, stream: &[u8], width: u32, height: u32, _dpi: u32, cs: &str) -> R<Vec<u8>> {
         if cs != "srgb" { return Err(format!("colour space {} is not one tiny-skia draws", cs)); }
         let s = Words(stream);
-        if s.len() < 16 || s.at(0)? != 0x3154524E || s.at(1)? != 1 { return Err("not a tape v1 stream".into()); }
+        if s.len() < 16 || s.at(0)? != 0x3154524E { return Err("not a raster tape stream".into()); }
+        if s.at(1)? == 2 {
+            return flood(&s, width, height);
+        }
+        if s.at(1)? != 1 { return Err("unknown raster tape version".into()); }
         let (dpi, ox, oy, base) = (s.at(5)?, s.at(7)?, s.at(8)?, s.idx(9)?);
         let (c0, cn, idir) = (s.idx(12)?, s.idx(13)?, s.idx(15)?);
         let mut images = Vec::new();

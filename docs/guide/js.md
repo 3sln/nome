@@ -68,13 +68,20 @@ console.log(nome.threads, nome.threadsFallback);      // 8 null -- or 1 and the 
 - **Node**: nothing to configure (`worker_threads`).
 - **Browsers**: the page must be cross-origin isolated (`crossOriginIsolated === true`) -- served with the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` (or `credentialless`) -- and nome must be loaded **in a Worker**: the main thread may not block, and a render waits for its units.
 
-Anywhere else `load` falls back to the import-free serial module and says why in `nome.threadsFallback` (no `SharedArrayBuffer`, a page that is not isolated, the main thread, no threaded module beside `nome.wasm`). **The fallback changes the speed, never the bytes.** The threaded module's WASI imports are answered by the SDK's own shim -- random bytes, an empty environment, the clocks, stderr -- and every file and directory call is refused, so it has no filesystem and no network. A unit's failure is fatal to the instance as on the serial module, with the same error: the lowest-index unit's.
+Anywhere else `load` falls back to the serial module and says why in `nome.threadsFallback` (no `SharedArrayBuffer`, a page that is not isolated, the main thread, no threaded module beside `nome.wasm`). **The fallback changes the speed, never the bytes.** The threaded module's WASI imports are answered by the SDK's own shim -- random bytes, an empty environment, the clocks, stderr -- and every file and directory call is refused, so it has no filesystem and no network. A unit's failure is fatal to the instance as on the serial module, with the same error: the lowest-index unit's.
 
 The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. A pool Worker that traps outside a unit (out of memory, out of stack) finishes the instance with `threads-stopped` (kind `refused`, fatal), its own trap in the error's `workerTrap` (D1773). Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), each embedded face's subset and streams, the paint inputs' box rows, 2,048 boxes at a time (PP3), and, when an executor is configured, the text pass's leaf paragraphs, 32 at a time (PP4), and the layout facts' box rows, 2,048 boxes at a time (PP5); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
 
 ## Raster backends
 
-The JavaScript SDK renders with the built-in rasteriser. An embedder-supplied raster backend needs a synchronous callback while a page is emitted, and the Wasm module has none yet ([raster backends](../raster-backend.md), "Not in v1").
+Use `config.rasterBackend({name, capabilities, render, notice})` before
+`build()` to register a [raster backend](../raster-backend.md).
+`render(tape, width, height, dpi, colorSpace)` returns a `Uint8Array` of
+premultiplied RGBA bytes synchronously during emission. Keep the callback
+outside the engine's own API. An installed backend runs on the JavaScript
+thread that instantiated the module. A thrown error or invalid return
+rejects the render with `code: "raster-backend-failed"`. The engine remains
+available for subsequent renders. Pass `null` to restore the built-in.
 
 ## In a browser: the playground
 

@@ -143,12 +143,18 @@ static string Raster() {
     } catch (Nome.NomeException x) { output.Add("fake:wrong(" + x.Message + ")"); }
     output.Add(fake.Words());
     byte[] pwant = pdf(null).Render(isle, m);
-    var island = new FakeRaster("", "");
+    var island = new FakeRaster("filter-blur", "");
     try {
         byte[] pgot = pdf(island).Render(isle, m);
         int notes = island.Count(n => n.StartsWith("filter island (") && n.EndsWith(": drawn by the raster backend"));
-        output.Add(!eq(pgot, pwant) && notes > 0 && island.Drawn == notes ? "island:drawn" : "island:wrong(" + notes + " " + island.Drawn + ")");
+        output.Add(!eq(pgot, pwant) && notes == 1 && island.Drawn == notes && island.Words() == "backend=1 builtin=1:filter-blur" ? "island:drawn" : "island:wrong(" + notes + " " + island.Drawn + ")");
     } catch (Nome.NomeException x) { output.Add("island:wrong(" + x.Message + ")"); }
+    var nativeFilter = new FakeRaster("", "");
+    try {
+        byte[] pixels = pdf(nativeFilter).Render(isle, m);
+        output.Add(!eq(pixels, pwant) && nativeFilter.Drawn == 2 && nativeFilter.Words() == "backend=2 builtin=0:"
+            ? "primitive:drawn" : "primitive:wrong");
+    } catch (Nome.NomeException x) { output.Add("primitive:wrong(" + x.Message + ")"); }
     output.Add(word(() => png(new FakeRaster("", "error")).Render(doc, m)));
     output.Add(word(() => png(new FakeRaster("", "short")).Render(doc, m)));
     output.Add(eq(baseEngine.Render(doc, m), want) ? "reused" : "not-reused");

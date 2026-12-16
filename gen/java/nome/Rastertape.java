@@ -21,22 +21,41 @@ final class Rastertape {
         return 13;
     }
     public static final int[] RT_PHRASES = {
-        19, 39, 4, 43, 12, 55, 6, 61, 4, 65, 9, 74, 5, 79, 7, 86,
-        5, 91, 15, 106, 15, 121, 13, 134, 5, 139, 10, 149, 7, 156, 7, 163,
-        4, 167, 10, 177, 13, 190, 9, 102, 105, 108, 108, 102, 105, 108, 108, 45,
-        101, 118, 101, 110, 111, 100, 100, 115, 116, 114, 111, 107, 101, 99, 108, 105,
-        112, 116, 114, 97, 110, 115, 102, 111, 114, 109, 103, 114, 111, 117, 112, 111,
-        112, 97, 99, 105, 116, 121, 98, 108, 101, 110, 100, 103, 114, 97, 100, 105,
-        101, 110, 116, 45, 108, 105, 110, 101, 97, 114, 103, 114, 97, 100, 105, 101,
-        110, 116, 45, 114, 97, 100, 105, 97, 108, 103, 114, 97, 100, 105, 101, 110,
-        116, 45, 109, 101, 115, 104, 105, 109, 97, 103, 101, 105, 109, 97, 103, 101,
-        45, 116, 105, 108, 101, 112, 105, 99, 116, 117, 114, 101, 112, 97, 116, 116,
-        101, 114, 110, 109, 97, 115, 107, 103, 108, 121, 112, 104, 45, 102, 111, 110,
-        116, 103, 108, 121, 112, 104, 45, 111, 117, 116, 108, 105, 110, 101, 110, 111,
-        109, 101, 45, 111, 110, 108, 121
+        37, 75, 4, 79, 12, 91, 6, 97, 4, 101, 9, 110, 5, 115, 7, 122,
+        5, 127, 15, 142, 15, 157, 13, 170, 5, 175, 10, 185, 7, 192, 7, 199,
+        4, 203, 10, 213, 13, 226, 9, 235, 9, 244, 17, 261, 17, 278, 12, 290,
+        13, 303, 11, 314, 16, 330, 12, 342, 19, 361, 12, 373, 18, 391, 25, 416,
+        17, 433, 11, 444, 17, 461, 19, 480, 15, 495, 15, 102, 105, 108, 108, 102,
+        105, 108, 108, 45, 101, 118, 101, 110, 111, 100, 100, 115, 116, 114, 111, 107,
+        101, 99, 108, 105, 112, 116, 114, 97, 110, 115, 102, 111, 114, 109, 103, 114,
+        111, 117, 112, 111, 112, 97, 99, 105, 116, 121, 98, 108, 101, 110, 100, 103,
+        114, 97, 100, 105, 101, 110, 116, 45, 108, 105, 110, 101, 97, 114, 103, 114,
+        97, 100, 105, 101, 110, 116, 45, 114, 97, 100, 105, 97, 108, 103, 114, 97,
+        100, 105, 101, 110, 116, 45, 109, 101, 115, 104, 105, 109, 97, 103, 101, 105,
+        109, 97, 103, 101, 45, 116, 105, 108, 101, 112, 105, 99, 116, 117, 114, 101,
+        112, 97, 116, 116, 101, 114, 110, 109, 97, 115, 107, 103, 108, 121, 112, 104,
+        45, 102, 111, 110, 116, 103, 108, 121, 112, 104, 45, 111, 117, 116, 108, 105,
+        110, 101, 110, 111, 109, 101, 45, 111, 110, 108, 121, 99, 111, 108, 111, 114,
+        45, 105, 99, 99, 99, 111, 108, 111, 114, 45, 100, 101, 118, 105, 99, 101,
+        45, 99, 109, 121, 107, 99, 111, 108, 111, 114, 45, 108, 105, 110, 101, 97,
+        114, 45, 115, 114, 103, 98, 102, 105, 108, 116, 101, 114, 45, 102, 108, 111,
+        111, 100, 102, 105, 108, 116, 101, 114, 45, 111, 102, 102, 115, 101, 116, 102,
+        105, 108, 116, 101, 114, 45, 98, 108, 117, 114, 102, 105, 108, 116, 101, 114,
+        45, 99, 111, 109, 112, 111, 115, 105, 116, 101, 102, 105, 108, 116, 101, 114,
+        45, 109, 101, 114, 103, 101, 102, 105, 108, 116, 101, 114, 45, 99, 111, 108,
+        111, 114, 45, 109, 97, 116, 114, 105, 120, 102, 105, 108, 116, 101, 114, 45,
+        98, 108, 101, 110, 100, 102, 105, 108, 116, 101, 114, 45, 100, 114, 111, 112,
+        45, 115, 104, 97, 100, 111, 119, 102, 105, 108, 116, 101, 114, 45, 99, 111,
+        109, 112, 111, 110, 101, 110, 116, 45, 116, 114, 97, 110, 115, 102, 101, 114,
+        102, 105, 108, 116, 101, 114, 45, 109, 111, 114, 112, 104, 111, 108, 111, 103,
+        121, 102, 105, 108, 116, 101, 114, 45, 116, 105, 108, 101, 102, 105, 108, 116,
+        101, 114, 45, 116, 117, 114, 98, 117, 108, 101, 110, 99, 101, 102, 105, 108,
+        116, 101, 114, 45, 100, 105, 115, 112, 108, 97, 99, 101, 109, 101, 110, 116,
+        102, 105, 108, 116, 101, 114, 45, 99, 111, 110, 118, 111, 108, 118, 101, 102,
+        105, 108, 116, 101, 114, 45, 108, 105, 103, 104, 116, 105, 110, 103
     };
     public static int rtCaps() {
-        return 18;
+        return 37;
     }
     public static int rtNomeOnly() {
         return 18;
@@ -50,6 +69,27 @@ final class Rastertape {
         }
         return b;
     }
+    public static long rtCapBit(int k) {
+        long word = (long) 1;
+        int i = 0;
+        while (i < k) {
+            word *= (long) 2;
+            i += 1;
+        }
+        return word;
+    }
+    public static int rtFilterCap(int kind) {
+        if (kind == 16) {
+            return 36;
+        }
+        if (kind == 17) {
+            return 24;
+        }
+        if (kind == 18) {
+            return 27;
+        }
+        return kind + 21;
+    }
     public static int rtHas(int bits, int k) {
         if ((bits & rtBit(k)) == 0) {
             return 0;
@@ -58,7 +98,7 @@ final class Rastertape {
     }
     public static int rtCapName(int k, Port.Bytes out) {
         // Writes capability `k`'s word to `out` and answers its length.
-        if ((k < 0) || (k > rtNomeOnly())) {
+        if ((k < 0) || (k >= rtCaps())) {
             return 0;
         }
         int start = RT_PHRASES[1 + (k * 2)];
@@ -88,7 +128,7 @@ final class Rastertape {
                 }
                 i += 1;
             }
-            if (same == 1) {
+            if ((same == 1) && (k != rtNomeOnly())) {
                 return k;
             }
             k += 1;
@@ -99,7 +139,7 @@ final class Rastertape {
         // The words of `bits`, comma and space between; answers how many.
         int k = 0;
         int n = 0;
-        while (k <= rtNomeOnly()) {
+        while (k <= 20) {
             if (rtHas(bits, k) == 1) {
                 if (n > 0) {
                     Port.bytesPush(out, 44);
@@ -111,6 +151,90 @@ final class Rastertape {
             k += 1;
         }
         return n;
+    }
+    public static int rtProfileMarker() {
+        return -827609678;
+    }
+    public static int rtProfileData(Port.Cells profiles, Port.Cells data) {
+        if (Port.rasterBackendCaps() < ((long) 0)) {
+            return 0;
+        }
+        if (Colorprofile.cpColourAt(profiles, 0) < 0) {
+            return 0;
+        }
+        int np = Colorprofile.cpProfiles(profiles);
+        int nc = 0;
+        int slot = 0;
+        Port.Cells body = Port.newCells();
+        while (Colorprofile.cpColourAt(profiles, nc) >= 0) {
+            nc += 1;
+        }
+        Port.cellsPush(data, rtProfileMarker());
+        Port.cellsPush(data, 0);
+        Port.cellsPush(data, np);
+        Port.cellsPush(data, nc);
+        while (slot < np) {
+            int rec = Colorprofile.cpProfileAt(profiles, slot);
+            if (Colorprofile.cpStatus(profiles, rec) == Colorprofile.cpOk()) {
+                int at = Colorprofile.cpSrcAt(profiles, rec);
+                int n = Port.cellsAt(profiles, at);
+                int i = 0;
+                int word = 0;
+                int shift = 1;
+                Port.cellsPush(data, Colorprofile.cpChannels(profiles, rec));
+                Port.cellsPush(data, Colorprofile.cpIntent(profiles, rec));
+                Port.cellsPush(data, n);
+                Port.cellsPush(data, 2 + (np * 4) + (nc * 7) + Port.cellsLen(body));
+                while (i < n) {
+                    int octet = Port.cellsAt(profiles, at + 1 + i);
+                    if ((shift == 16777216) && (octet >= 128)) {
+                        octet -= 256;
+                    }
+                    word += octet * shift;
+                    if (shift == 16777216) {
+                        Port.cellsPush(body, word);
+                        word = 0;
+                        shift = 1;
+                    } else {
+                        shift *= 256;
+                    }
+                    i += 1;
+                }
+                if (shift != 1) {
+                    Port.cellsPush(body, word);
+                }
+            } else {
+                Port.cellsFill(data, 4, 0);
+            }
+            slot += 1;
+        }
+        int k = 0;
+        while (k < nc) {
+            int rec = Colorprofile.cpColourAt(profiles, k);
+            Port.cellsAppend(data, profiles, rec + 2, 7);
+            k += 1;
+        }
+        Port.cellsAppend(data, body, 0, Port.cellsLen(body));
+        Port.cellsSet(data, 1, Port.cellsLen(data) - 2);
+        return 0;
+    }
+    public static int rtSpaceBits(Port.Cells data, int space, int word) {
+        if (space == 0) {
+            return 0;
+        }
+        if (Cmyk.cyIs(space) == 1) {
+            return rtBit(20);
+        }
+        if ((space >= Colorprofile.cpSpaceBase()) && (Port.cellsLen(data) >= 4) && (Port.cellsAt(data, 0) == rtProfileMarker())) {
+            int k = space - Colorprofile.cpSpaceBase();
+            if (k < Port.cellsAt(data, 3)) {
+                int colour = 4 + (4 * Port.cellsAt(data, 2)) + (7 * k);
+                if (Port.cellsAt(data, colour + 6) == (word & 16777215)) {
+                    return rtBit(19);
+                }
+            }
+        }
+        return 0;
     }
     public static int rtImageKind(Port.Cells rows, int id) {
         // An image row's kind as v1 sees it: 0 none drawn, 1 pixels, 2 a
@@ -196,13 +320,13 @@ final class Rastertape {
                 return -1;
             }
             if ((op == 1) || (op == 10)) {
-                bits |= rtBit(0) | rtRuleBits(Displaylist.dlArg(tape, at, 0));
+                bits |= (rtBit(0) | rtRuleBits(Displaylist.dlArg(tape, at, 0))) | rtSpaceBits(data, Displaylist.dlArg(tape, at, 1), Displaylist.dlArg(tape, at, 2));
             }
             if ((op == 4) || (op == 12)) {
                 bits |= rtBit(3) | rtRuleBits(Displaylist.dlArg(tape, at, 0));
             }
             if (op == 11) {
-                bits |= rtBit(2);
+                bits |= rtBit(2) | rtSpaceBits(data, Displaylist.dlArg(tape, at, 0), Displaylist.dlArg(tape, at, 1));
             }
             if (op == 17) {
                 int rule = Displaylist.dlArg(tape, at, 0);
@@ -253,6 +377,7 @@ final class Rastertape {
                 }
             }
             if ((mode != 3) && ((op == 2) || (op == 29))) {
+                bits |= rtSpaceBits(data, Displaylist.dlGlyphSpace(tape, at), Displaylist.dlGlyphColour(tape, at));
                 if (outline == 1) {
                     bits |= rtBit(17);
                 } else {
@@ -311,7 +436,7 @@ final class Rastertape {
         Port.cellsFill(fonts, (faces).length, 0);
         return rtScan(tape, 0, Port.cellsLen(tape), data, rows, bgbase, (faces).length, outline, 0, marks, fonts);
     }
-    public static int rtOutline(Port.Cells tape, int at, byte[][] faces, int visible, Port.Cells out) {
+    public static int rtOutline(Port.Cells tape, int at, byte[][] faces, int visible, int colourSpace, Port.Cells out) {
         // Glyph command `at` as command 64: rule, colour, edge count, then
         // x0 y0 x1 y1 an edge in USER 1/1024 px, under the transform stack --
         // the edges `fr-device-edges` reads from the font before it maps each
@@ -327,15 +452,22 @@ final class Rastertape {
             }
             word = Displaylist.dlGlyphColour(tape, at);
         }
+        int tail = 0;
+        if (colourSpace != 0) {
+            tail = 1;
+        }
         Port.cellsPush(out, rtOutlineOp());
-        Port.cellsPush(out, 3 + Port.cellsLen(edges));
+        Port.cellsPush(out, 3 + Port.cellsLen(edges) + tail);
         Port.cellsPush(out, rule);
         Port.cellsPush(out, word);
         Port.cellsPush(out, Port.cellsLen(edges) / 4);
         Port.cellsAppend(out, edges, 0, Port.cellsLen(edges));
+        if (colourSpace != 0) {
+            Port.cellsPush(out, colourSpace);
+        }
         return 0;
     }
-    public static int rtCommands(Port.Cells tape, int from, int end, byte[][] faces, int outline, Port.Cells out) {
+    public static int rtCommands(Port.Cells tape, int from, int end, byte[][] faces, int outline, Port.Cells profiles, Port.Cells out) {
         // Commands from..end, verbatim -- or with every glyph run lowered to
         // 64 (a picture's too: its edges are in its own user space).
         if (outline == 0) {
@@ -364,10 +496,14 @@ final class Rastertape {
             }
             if ((op == 2) || (op == 29)) {
                 int visible = 1;
+                int colourSpace = 0;
+                int ink = Displaylist.dlGlyphSpace(tape, at);
                 if (mode == 3) {
                     visible = 0;
+                } else if (rtSpaceBits(profiles, ink, Displaylist.dlGlyphColour(tape, at)) != 0) {
+                    colourSpace = ink;
                 }
-                if (rtOutline(tape, at, faces, visible, out) < 0) {
+                if (rtOutline(tape, at, faces, visible, colourSpace, out) < 0) {
                     return -1;
                 }
             } else {
@@ -416,8 +552,14 @@ final class Rastertape {
             int from = Port.cellsAt(rows, base);
             int n = Port.cellsAt(rows, base + 1);
             Port.Cells lowered = Port.newCells();
-            if (rtCommands(data, from, from + n, faces, outline, lowered) < 0) {
-                return -1;
+            if (outline == 0) {
+                Port.cellsAppend(lowered, data, from, n);
+            } else {
+                Port.Cells picture = Port.newCells();
+                Port.cellsAppend(picture, data, from, n);
+                if (rtCommands(picture, 0, n, faces, outline, data, lowered) < 0) {
+                    return -1;
+                }
             }
             Port.cellsPush(dir, 2);
             Port.cellsPush(dir, w);
@@ -482,9 +624,15 @@ final class Rastertape {
         if (bits < 0) {
             return -1;
         }
+        int spaces = bits & (rtBit(19) + rtBit(20));
         Port.cellsPush(out, rtMagic());
-        Port.cellsPush(out, rtVersion());
-        Port.cellsPush(out, rtHeader());
+        if (spaces == 0) {
+            Port.cellsPush(out, rtVersion());
+            Port.cellsPush(out, rtHeader());
+        } else {
+            Port.cellsPush(out, 2);
+            Port.cellsPush(out, 18);
+        }
         Port.cellsPush(out, w);
         Port.cellsPush(out, h);
         Port.cellsPush(out, dpi);
@@ -498,8 +646,12 @@ final class Rastertape {
         Port.cellsPush(out, 0);
         Port.cellsPush(out, 0);
         Port.cellsPush(out, 0);
+        if (Port.cellsAt(out, 1) == 2) {
+            Port.cellsPush(out, 0);
+            Port.cellsPush(out, 0);
+        }
         Port.cellsSet(out, 12, Port.cellsLen(out));
-        if (rtCommands(tape, 0, Port.cellsLen(tape), faces, outline, out) < 0) {
+        if (rtCommands(tape, 0, Port.cellsLen(tape), faces, outline, data, out) < 0) {
             return -1;
         }
         Port.cellsSet(out, 13, Port.cellsLen(out) - Port.cellsAt(out, 12));
@@ -544,7 +696,114 @@ final class Rastertape {
         Port.cellsPush(out, nimages);
         Port.cellsAppend(out, idir, 0, Port.cellsLen(idir));
         Port.cellsAppend(out, ibody, 0, Port.cellsLen(ibody));
+        if (rtHas(bits, 19) == 1) {
+            Port.cellsSet(out, 16, Port.cellsLen(out));
+            Port.cellsAppend(out, data, 2, Port.cellsAt(data, 1));
+        }
         return bits;
+    }
+    public static int rtFilterEncode(int kind, int w, int h, int dpi, int space, int left, int top, int x0, int y0, int x1, int y1, Port.Cells params, Port.Cells samples, Port.Cells out) {
+        int np = Port.cellsLen(params);
+        int ns = Port.cellsLen(samples) / 4;
+        int capability = rtFilterCap(kind);
+        int low = 0;
+        int high = 0;
+        if (space == 1) {
+            low = rtBit(21);
+        }
+        if (capability < 31) {
+            low += rtBit(capability);
+        } else if (capability == 31) {
+            low += -2147483648;
+        } else {
+            high = rtBit(capability - 32);
+        }
+        Port.cellsPush(out, rtMagic());
+        Port.cellsPush(out, 2);
+        Port.cellsPush(out, 18);
+        Port.cellsPush(out, w);
+        Port.cellsPush(out, h);
+        Port.cellsPush(out, dpi);
+        Port.cellsPush(out, space);
+        Port.cellsPush(out, left);
+        Port.cellsPush(out, top);
+        Port.cellsPush(out, 0);
+        Port.cellsPush(out, 0);
+        Port.cellsPush(out, low);
+        Port.cellsPush(out, 18);
+        Port.cellsPush(out, 9 + np + ns);
+        Port.cellsPush(out, 27 + np + ns);
+        Port.cellsPush(out, 28 + np + ns);
+        Port.cellsPush(out, 0);
+        Port.cellsPush(out, high);
+        Port.cellsPush(out, 65);
+        Port.cellsPush(out, 7 + np + ns);
+        Port.cellsPush(out, kind);
+        Port.cellsPush(out, x0);
+        Port.cellsPush(out, y0);
+        Port.cellsPush(out, x1);
+        Port.cellsPush(out, y1);
+        Port.cellsPush(out, np);
+        Port.cellsPush(out, ns / (w * h));
+        Port.cellsAppend(out, params, 0, np);
+        int i = 0;
+        while (i < Port.cellsLen(samples)) {
+            int a = Port.cellsAt(samples, i + 3);
+            int hi = a;
+            if (a >= 128) {
+                hi = a - 256;
+            }
+            Port.cellsPush(out, (hi * 16777216) + (Port.cellsAt(samples, i + 2) * 65536) + (Port.cellsAt(samples, i + 1) * 256) + Port.cellsAt(samples, i));
+            i += 4;
+        }
+        Port.cellsPush(out, 0);
+        Port.cellsPush(out, 0);
+        return 0;
+    }
+    public static int rtFilterUnit(Port.Cells s) {
+        if ((Port.cellsLen(s) >= 27) && (Port.cellsAt(s, 1) == 2) && (Port.cellsAt(s, 12) == 18) && (Port.cellsAt(s, 18) == 65)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int rtValidColours(Port.Cells s, int at, int n) {
+        if (at == 0) {
+            return 1;
+        }
+        if ((at < 18) || (at > (n - 2))) {
+            return 0;
+        }
+        int np = Port.cellsAt(s, at);
+        int nc = Port.cellsAt(s, at + 1);
+        long header = ((long) 2) + (((long) np) * ((long) 4)) + (((long) nc) * ((long) 7));
+        int i = 0;
+        if ((np < 0) || (nc < 0) || (header > ((long) (n - at)))) {
+            return 0;
+        }
+        while (i < np) {
+            int rec = at + 2 + (i * 4);
+            int length = Port.cellsAt(s, at + 2 + (i * 4) + 2);
+            int offset = Port.cellsAt(s, at + 2 + (i * 4) + 3);
+            if ((length < 0) || (offset < 0)) {
+                return 0;
+            }
+            if ((length > 0) && ((((long) offset) < header) || ((((long) length) + (((long) offset) * ((long) 4))) > (((long) (n - at)) * ((long) 4))))) {
+                return 0;
+            }
+            if ((length > 0) && ((Port.cellsAt(s, rec) < 1) || (Port.cellsAt(s, rec) > 4))) {
+                return 0;
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < nc) {
+            int profile = Port.cellsAt(s, at + 2 + (np * 4) + (i * 7));
+            if ((profile < 0) || (profile >= np)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
     }
     public static int rtValid(Port.Cells s) {
         // 1 when `s` is a v1 stream whose sections lie inside it.
@@ -552,10 +811,24 @@ final class Rastertape {
         if (n < rtHeader()) {
             return 0;
         }
-        if ((Port.cellsAt(s, 0) != rtMagic()) || (Port.cellsAt(s, 1) != rtVersion()) || (Port.cellsAt(s, 2) != rtHeader())) {
+        if (Port.cellsAt(s, 0) != rtMagic()) {
             return 0;
         }
-        if ((Port.cellsAt(s, 12) < rtHeader()) || (Port.cellsAt(s, 13) < 0) || ((Port.cellsAt(s, 12) + Port.cellsAt(s, 13)) > n)) {
+        int version = Port.cellsAt(s, 1);
+        int head = Port.cellsAt(s, 2);
+        if ((version == 1) && (head != rtHeader())) {
+            return 0;
+        }
+        if ((version == 2) && ((head != 18) || (n < 18))) {
+            return 0;
+        }
+        if (version == 2) {
+            int directory = Port.cellsAt(s, 16);
+            if (rtValidColours(s, directory, n) == 0) {
+                return 0;
+            }
+        }
+        if ((version < 1) || (version > 2) || (Port.cellsAt(s, 12) < head) || (Port.cellsAt(s, 13) < 0) || ((((long) Port.cellsAt(s, 12)) + ((long) Port.cellsAt(s, 13))) > ((long) n))) {
             return 0;
         }
         if ((Port.cellsAt(s, 14) < 0) || (Port.cellsAt(s, 14) >= n) || (Port.cellsAt(s, 15) < 0) || (Port.cellsAt(s, 15) >= n)) {
@@ -563,16 +836,25 @@ final class Rastertape {
         }
         int fonts = Port.cellsAt(s, 14);
         int images = Port.cellsAt(s, 15);
-        if ((Port.cellsAt(s, fonts) < 0) || ((fonts + 1 + (Port.cellsAt(s, fonts) * 2)) > n)) {
+        if ((Port.cellsAt(s, fonts) < 0) || ((((long) fonts) + ((long) 1) + (((long) Port.cellsAt(s, fonts)) * ((long) 2))) > ((long) n))) {
             return 0;
         }
-        if ((Port.cellsAt(s, images) < 0) || ((images + 1 + (Port.cellsAt(s, images) * 6)) > n)) {
+        if ((Port.cellsAt(s, images) < 0) || ((((long) images) + ((long) 1) + (((long) Port.cellsAt(s, images)) * ((long) 6))) > ((long) n))) {
             return 0;
+        }
+        int f = 0;
+        while (f < Port.cellsAt(s, fonts)) {
+            int e = fonts + 1 + (f * 2);
+            int length = Port.cellsAt(s, fonts + 1 + (f * 2));
+            if ((length < 0) || (Port.cellsAt(s, e + 1) < 0) || ((((long) length) + (((long) Port.cellsAt(s, e + 1)) * ((long) 4))) > (((long) n) * ((long) 4)))) {
+                return 0;
+            }
+            f += 1;
         }
         int i = 0;
         while (i < Port.cellsAt(s, images)) {
             int e = images + 1 + (i * 6);
-            if ((Port.cellsAt(s, e + 4) < 0) || (Port.cellsAt(s, e + 5) < 0) || ((Port.cellsAt(s, e + 4) + Port.cellsAt(s, e + 5)) > n)) {
+            if ((Port.cellsAt(s, e + 4) < 0) || (Port.cellsAt(s, e + 5) < 0) || ((((long) Port.cellsAt(s, e + 4)) + ((long) Port.cellsAt(s, e + 5))) > ((long) n))) {
                 return 0;
             }
             if ((Port.cellsAt(s, e) == 1) && ((((long) Port.cellsAt(s, e + 1)) * ((long) Port.cellsAt(s, e + 2))) != ((long) Port.cellsAt(s, e + 5)))) {

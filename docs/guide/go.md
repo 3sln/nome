@@ -125,12 +125,12 @@ The default is serial and is the byte reference; **any thread count gives the sa
 type mine struct{}
 func (mine) Name() string           { return "mine" }
 func (mine) Capabilities() []string { return []string{"fill", "clip", "transform", "glyph-outline"} }
-func (mine) Render(stream []byte, w, h, dpi int, cs string) ([]byte, error) { /* tape v1 -> w*h*4 premultiplied RGBA */ }
+func (mine) Render(stream []byte, w, h, dpi int, cs string) ([]byte, error) { /* raster tape -> w*h*4 premultiplied RGBA */ }
 func (mine) RasterNotice(note string) { log.Print(note) } // optional
 cfg.RasterBackend(mine{}) // nome.TapeBackend() is the built-in behind the port
 ```
 
-A unit the backend declares every capability for -- a PNG page, or a raster island of a PDF or SVG page -- is lowered to a tape v1 stream and drawn by it; any other is drawn by the built-in rasteriser, and the backend hears one sentence a unit saying which and why. `render` answers width x height x 4 bytes of premultiplied sRGB RGBA and may run on several threads at once. A failing backend fails the render with the named error `raster-backend-failed`, with no retry on the built-in. Output identity is per backend: the built-in's bytes are the reference, and the built-in behind the port (`builtin-tape`) gives exactly them ([raster backends](../raster-backend.md)).
+A unit the backend declares every capability for -- a PNG page, a raster island of a PDF or SVG page, or a filter primitive -- is lowered to a raster tape stream and drawn by it; any other is drawn by the built-in rasteriser, and the backend hears one sentence a unit saying which and why. `render` answers width x height x 4 premultiplied RGBA bytes in the supplied colour space and may run on several threads at once. A failing backend fails the render with the named error `raster-backend-failed`, with no retry on the built-in. Output identity is per backend: the built-in's bytes are the reference, and the built-in behind the port (`builtin-tape`) gives exactly them ([raster backends](../raster-backend.md)).
 
 ## Writing to a stream
 

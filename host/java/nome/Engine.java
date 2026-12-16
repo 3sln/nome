@@ -892,11 +892,11 @@ public final class Engine {
 
     /** A backend with its capability bits: each word kin knows, by `rt-cap-of`. */
     static Port.RasterInstall rasterInstall(RasterBackend b) {
-        int caps = 0;
+        long caps = 0;
         java.util.List<String> words = b.capabilities();
         if (words != null) for (String w : words) {
             int k = w == null ? -1 : Rastertape.rtCapOf(w.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            if (k >= 0) caps |= 1 << k;
+            if (k >= 0) caps |= 1L << k;
         }
         return new Port.RasterInstall(b.name(), b::render, b::notice, caps);
     }

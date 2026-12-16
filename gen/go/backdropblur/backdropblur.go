@@ -7,6 +7,7 @@ import (
 	"nome/blur"
 	"nome/limits"
 	"nome/port"
+	"nome/rasterroute"
 	"nome/surface"
 )
 
@@ -26,7 +27,7 @@ func bbPixel(source *port.Cells, x int32, y int32, dest *port.Cells, dx int32, d
 	return surface.SuSet(dest, dx, dy, surface.SuGet(source, x, y, 0), surface.SuGet(source, x, y, 1), surface.SuGet(source, x, y, 2), surface.SuGet(source, x, y, 3))
 }
 
-func BbBlur(source *port.Cells, sigma int32, out *port.Cells, budget *port.Cells) int32 {
+func BbBlurAt(source *port.Cells, sigma int32, dpi int32, left int32, top int32, out *port.Cells, budget *port.Cells) int32 {
 	var taps *port.Cells = port.NewCells()
 	var plane *port.Cells = port.NewCells()
 	var blurred *port.Cells = port.NewCells()
@@ -55,7 +56,7 @@ func BbBlur(source *port.Cells, sigma int32, out *port.Cells, budget *port.Cells
 		}
 		y += 1
 	}
-	blur.BuBlur(blurred, plane, port.NewCells(), sigma)
+	rasterroute.RrBlurSurface(plane, sigma, dpi, left-pad, top-pad, blurred)
 	surface.SuNewBudget(out, w, h, budget)
 	var cy int32 = 0
 	for cy < h {
@@ -67,4 +68,8 @@ func BbBlur(source *port.Cells, sigma int32, out *port.Cells, budget *port.Cells
 		cy += 1
 	}
 	return 0
+}
+
+func BbBlur(source *port.Cells, sigma int32, out *port.Cells, budget *port.Cells) int32 {
+	return BbBlurAt(source, sigma, 96, 0, 0, out, budget)
 }

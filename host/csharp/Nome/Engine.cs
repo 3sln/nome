@@ -715,11 +715,11 @@ public sealed class Engine {
 
     /// A backend with its capability bits: each word kin knows, by `rt-cap-of`.
     internal static Nome.Port.RasterInstall RasterInstallOf(Nome.IRasterBackend b) {
-        int caps = 0;
+        long caps = 0;
         var words = b.Capabilities;
         if (words != null) foreach (var w in words) {
             int k = w == null ? -1 : Nome.Rastertape.RtCapOf(System.Text.Encoding.UTF8.GetBytes(w));
-            if (k >= 0) caps |= 1 << k;
+            if (k >= 0) caps |= 1L << k;
         }
         return new Nome.Port.RasterInstall(b.Name, b.Render, b.Notice, caps);
     }

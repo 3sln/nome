@@ -11,6 +11,7 @@ use crate::nome::island::*;
 use crate::nome::limits::*;
 use crate::nome::pow::*;
 use crate::nome::rasterroute::*;
+use crate::nome::rastertape::*;
 use crate::nome::shadowvalue::*;
 use crate::nome::surface::*;
 use crate::nome::svgfilter::*;
@@ -1319,29 +1320,45 @@ pub(crate) fn fq_light(a: &mut crate::port::Cells, g: &mut crate::port::Cells, p
     }
     return 0;
 }
-pub(crate) fn fq_primitive(g: &mut crate::port::Cells, at: i32, w: i32, h: i32, dpi: i32, left: i32, top: i32, x0: i32, y0: i32, x1: i32, y1: i32, results: &mut crate::port::Cells, spaces: &mut crate::port::Cells, rects: &mut crate::port::Cells, sg: &mut crate::port::Cells, sa: &mut crate::port::Cells, fill: i32, stroke: i32, paints: &mut crate::port::Cells, tolin: &mut crate::port::Cells, fromlin: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
-    let kind: i32 = crate::port::cells_at(g, at);
-    let in1: i32 = crate::port::cells_at(g, at + 1);
-    let in2: i32 = crate::port::cells_at(g, at + 2);
-    let space: i32 = crate::port::cells_at(g, at + 7);
-    let p: i32 = at + sf_fixed();
+pub(crate) fn fq_css_rgb(program: &mut crate::port::Cells, mut pixels: &mut crate::port::Cells) -> i32 {
+    let w: i32 = su_width(pixels);
+    let h: i32 = su_height(pixels);
+    let mut y: i32 = 0;
+    while y < h {
+        let mut x: i32 = 0;
+        while x < w {
+            let alpha: i32 = su_get(pixels, x, y, 3);
+            let input: i32 = fm_pack(su_unpremul(su_get(pixels, x, y, 0), alpha), su_unpremul(su_get(pixels, x, y, 1), alpha), su_unpremul(su_get(pixels, x, y, 2), alpha), alpha);
+            let colour: i32 = fm_run(program, input);
+            su_set(pixels, x, y, su_mul(fm_component(colour, 0), alpha), su_mul(fm_component(colour, 1), alpha), su_mul(fm_component(colour, 2), alpha), alpha);
+            x += 1;
+        }
+        y += 1;
+    }
+    return 0;
+}
+pub fn fq_css_colour(program: &mut crate::port::Cells, dpi: i32, left: i32, top: i32, mut pixels: &mut crate::port::Cells) -> i32 {
+    let w: i32 = su_width(pixels);
+    let h: i32 = su_height(pixels);
+    if rr_filter_route(18, w, h, 0) == 0 {
+        return fq_css_rgb(program, pixels);
+    }
+    let params: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let samples: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let result: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(program) {
+        crate::port::cells_append(params, program, i, 2);
+        i += 5;
+    }
+    crate::port::cells_append(samples, pixels, 2, (w * h) * 4);
+    rr_filter_draw(18, w, h, dpi, 0, left, top, 0, 0, w, h, params, samples, result);
+    crate::port::cells_drop(pixels, 2);
+    crate::port::cells_append(pixels, result, 0, crate::port::cells_len(result));
+    return 0;
+}
+pub(crate) fn fq_apply(kind: i32, g: &mut crate::port::Cells, p: i32, w: i32, h: i32, dpi: i32, left: i32, top: i32, space: i32, x0: i32, y0: i32, x1: i32, y1: i32, region: &mut crate::port::Cells, tile: &mut crate::port::Cells, a: &mut crate::port::Cells, b: &mut crate::port::Cells, tolin: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
     let n: i32 = (w * h) * 4;
-    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let index: i32 = crate::port::cells_len(spaces);
-    lk_charge_pixels(budget, w, h);
-    if (in1 >= -6) && (in1 < index) {
-        fq_input(in1, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, a);
-    }
-    if (in2 >= -6) && (in2 < index) {
-        fq_input(in2, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, b);
-    }
-    if crate::port::cells_len(a) < n {
-        fq_zero(a, n);
-    }
-    if crate::port::cells_len(b) < n {
-        fq_zero(b, n);
-    }
     if kind == 1 {
         return fq_flood(out, n, crate::port::cells_at(g, p), crate::port::cells_at(g, p + 1), space, tolin, 0, 0, w, h, w);
     }
@@ -1353,20 +1370,6 @@ pub(crate) fn fq_primitive(g: &mut crate::port::Cells, at: i32, w: i32, h: i32, 
     }
     if kind == 4 {
         return fq_composite(a, b, crate::port::cells_at(g, p), crate::port::cells_at(g, p + 1), crate::port::cells_at(g, p + 2), crate::port::cells_at(g, p + 3), crate::port::cells_at(g, p + 4), out);
-    }
-    if kind == 5 {
-        let mut k: i32 = 0;
-        let layer: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        fq_zero(out, n);
-        while k < crate::port::cells_at(g, p) {
-            let code: i32 = crate::port::cells_at(g, p + 1 + k);
-            if (code >= -6) && (code < index) {
-                fq_input(code, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, layer);
-                fq_over(out, layer);
-            }
-            k += 1;
-        }
-        return 0;
     }
     if kind == 6 {
         return fq_matrix(a, g, p, out);
@@ -1401,13 +1404,13 @@ pub(crate) fn fq_primitive(g: &mut crate::port::Cells, at: i32, w: i32, h: i32, 
         return fq_morph(a, w, h, crate::port::cells_at(g, p), fq_round(rx, dpi), fq_round(ry, dpi), out);
     }
     if kind == 11 {
-        if in1 < 0 {
+        if crate::port::cells_len(tile) == 0 {
             return fq_copy(a, 0, n, out);
         }
-        return fq_tile(a, w, h, crate::port::cells_at(rects, in1 * 4), crate::port::cells_at(rects, (in1 * 4) + 1), crate::port::cells_at(rects, (in1 * 4) + 2), crate::port::cells_at(rects, (in1 * 4) + 3), out);
+        return fq_tile(a, w, h, crate::port::cells_at(tile, 0), crate::port::cells_at(tile, 1), crate::port::cells_at(tile, 2), crate::port::cells_at(tile, 3), out);
     }
     if kind == 12 {
-        return fq_turbulence(g, p, w, h, dpi, left, top, space, x0, y0, x1, y1, crate::port::cells_at(g, at + 3), crate::port::cells_at(g, at + 4), crate::port::cells_at(g, at + 5), crate::port::cells_at(g, at + 6), out);
+        return fq_turbulence(g, p, w, h, dpi, left, top, space, x0, y0, x1, y1, crate::port::cells_at(region, 0), crate::port::cells_at(region, 1), crate::port::cells_at(region, 2), crate::port::cells_at(region, 3), out);
     }
     if kind == 13 {
         return fq_displace(a, b, w, h, fq_round(crate::port::cells_at(g, p), dpi), fq_round(crate::port::cells_at(g, p + 3), dpi), crate::port::cells_at(g, p + 1), crate::port::cells_at(g, p + 2), out);
@@ -1418,7 +1421,295 @@ pub(crate) fn fq_primitive(g: &mut crate::port::Cells, at: i32, w: i32, h: i32, 
     if (kind == 15) || (kind == 16) {
         return fq_light(a, g, p, kind, w, h, dpi, left, top, space, tolin, out);
     }
+    if kind == 17 {
+        let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let dst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        crate::port::cells_push(src, w);
+        crate::port::cells_push(src, h);
+        crate::port::cells_append(src, a, 0, n);
+        bu_blur(dst, src, &mut crate::port::Cells::new(), crate::port::cells_at(g, p));
+        return fq_copy(dst, 2, n, out);
+    }
+    if kind == 18 {
+        let program: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let surface: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut i: i32 = p;
+        let end: i32 = p + crate::port::cells_at(g, 25);
+        while i < end {
+            crate::port::cells_append(program, g, i, 2);
+            crate::port::cells_fill(program, 3, 0);
+            i += 2;
+        }
+        crate::port::cells_push(surface, w);
+        crate::port::cells_push(surface, h);
+        crate::port::cells_append(surface, a, 0, n);
+        fq_css_rgb(program, surface);
+        return fq_copy(surface, 2, n, out);
+    }
     fq_zero(out, n);
+    return 0;
+}
+pub(crate) fn fq_filter_inputs(kind: i32) -> i32 {
+    if (kind == 1) || (kind == 12) || (kind == 5) {
+        return 0;
+    }
+    if (kind == 4) || (kind == 7) || (kind == 13) {
+        return 2;
+    }
+    return 1;
+}
+pub(crate) fn fq_filter_budget(kind: i32, g: &mut crate::port::Cells, p: i32, w: i32, h: i32, dpi: i32, mut budget: &mut crate::port::Cells) -> i32 {
+    let k: i32 = p + ((kind / 8) * 2);
+    if (kind == 3) || (kind == 8) {
+        let sx: i32 = fq_sigma(crate::port::cells_at(g, k), dpi);
+        let sy: i32 = fq_sigma(crate::port::cells_at(g, k + 1), dpi);
+        if (sx >= 0) && (sy >= 0) && ((sx > 0) || (sy > 0)) {
+            lk_charge_pixels(budget, w, h);
+            lk_charge_pixels(budget, w, h);
+        }
+    }
+    return 0;
+}
+pub(crate) fn fq_primitive(g: &mut crate::port::Cells, at: i32, w: i32, h: i32, dpi: i32, left: i32, top: i32, x0: i32, y0: i32, x1: i32, y1: i32, results: &mut crate::port::Cells, spaces: &mut crate::port::Cells, rects: &mut crate::port::Cells, sg: &mut crate::port::Cells, sa: &mut crate::port::Cells, fill: i32, stroke: i32, paints: &mut crate::port::Cells, tolin: &mut crate::port::Cells, fromlin: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+    let kind: i32 = crate::port::cells_at(g, at);
+    let in1: i32 = crate::port::cells_at(g, at + 1);
+    let in2: i32 = crate::port::cells_at(g, at + 2);
+    let space: i32 = crate::port::cells_at(g, at + 7);
+    let p: i32 = at + sf_fixed();
+    let n: i32 = (w * h) * 4;
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: i32 = crate::port::cells_len(spaces);
+    lk_charge_pixels(budget, w, h);
+    if (in1 >= -6) && (in1 < index) {
+        fq_input(in1, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, a);
+    }
+    if (in2 >= -6) && (in2 < index) {
+        fq_input(in2, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, b);
+    }
+    if crate::port::cells_len(a) < n {
+        fq_zero(a, n);
+    }
+    if crate::port::cells_len(b) < n {
+        fq_zero(b, n);
+    }
+    if kind == 5 {
+        let routed: i32 = rr_filter_route(kind, w, h, space);
+        let mut k: i32 = 0;
+        let layer: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let samples: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        fq_zero(out, n);
+        while k < crate::port::cells_at(g, p) {
+            let code: i32 = crate::port::cells_at(g, p + 1 + k);
+            if (code >= -6) && (code < index) {
+                fq_input(code, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, layer);
+                if routed == 1 {
+                    crate::port::cells_append(samples, layer, 0, n);
+                } else {
+                    fq_over(out, layer);
+                }
+            }
+            k += 1;
+        }
+        if routed == 1 {
+            crate::port::cells_drop(out, 0);
+            rr_filter_draw(kind, w, h, dpi, space, left, top, x0, y0, x1, y1, &mut crate::port::Cells::new(), samples, out);
+        }
+        return 0;
+    }
+    let region: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tile: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if kind == 12 {
+        crate::port::cells_append(region, g, at + 3, 4);
+    }
+    if (kind == 11) && (in1 >= 0) && (in1 < index) {
+        crate::port::cells_append(tile, rects, in1 * 4, 4);
+    }
+    if (kind >= 1) && (kind <= 16) && (rr_filter_route(kind, w, h, space) == 1) {
+        let samples: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let params: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let ni: i32 = fq_filter_inputs(kind);
+        if ni >= 1 {
+            crate::port::cells_append(samples, a, 0, n);
+        }
+        if ni == 2 {
+            crate::port::cells_append(samples, b, 0, n);
+        }
+        crate::port::cells_append(params, g, p, crate::port::cells_at(g, at + 8));
+        crate::port::cells_append(params, region, 0, crate::port::cells_len(region));
+        crate::port::cells_append(params, tile, 0, crate::port::cells_len(tile));
+        fq_filter_budget(kind, g, p, w, h, dpi, budget);
+        return rr_filter_draw(kind, w, h, dpi, space, left, top, x0, y0, x1, y1, params, samples, out);
+    }
+    return fq_apply(kind, g, p, w, h, dpi, left, top, space, x0, y0, x1, y1, region, tile, a, b, tolin, out, budget);
+}
+pub(crate) fn fq_filter_param_valid(stream: &mut crate::port::Cells, kind: i32, np: i32) -> i32 {
+    if kind == 1 {
+        if np == 2 {
+            return 1;
+        }
+    }
+    if kind == 2 {
+        if np == 2 {
+            return 1;
+        }
+    }
+    if kind == 3 {
+        if np == 3 {
+            return 1;
+        }
+    }
+    if kind == 4 {
+        if np == 5 {
+            return 1;
+        }
+    }
+    if kind == 5 {
+        if np == 0 {
+            return 1;
+        }
+    }
+    if kind == 6 {
+        if np == 20 {
+            return 1;
+        }
+    }
+    if (kind == 7) || (kind == 17) {
+        if np == 1 {
+            return 1;
+        }
+    }
+    if kind == 8 {
+        if np == 6 {
+            return 1;
+        }
+    }
+    if kind == 9 {
+        if np == 1024 {
+            return 1;
+        }
+    }
+    if kind == 10 {
+        if np == 3 {
+            return 1;
+        }
+    }
+    if kind == 11 {
+        if (np == 0) || (np == 4) {
+            return 1;
+        }
+    }
+    if kind == 12 {
+        if np == 17 {
+            return 1;
+        }
+    }
+    if kind == 13 {
+        if np == 4 {
+            return 1;
+        }
+    }
+    if kind == 14 {
+        if np >= 9 {
+            let ox: i32 = crate::port::cells_at(stream, 27);
+            let oy: i32 = crate::port::cells_at(stream, 28);
+            if crate::port::cells_at(stream, 35) == 0 {
+                return 1;
+            }
+            if (ox > 0) && (oy > 0) && (((ox as i64) * (oy as i64)) == ((np - 9) as i64)) {
+                return 1;
+            }
+        }
+    }
+    if (kind == 15) || (kind == 16) {
+        if np == 13 {
+            return 1;
+        }
+    }
+    if kind == 18 {
+        if (np > 0) && ((np % 2) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub(crate) fn fq_filter_unpack(stream: &mut crate::port::Cells, start: i32, size: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    let mut i: i32 = 0;
+    while i < size {
+        let word: i32 = crate::port::cells_at(stream, start + i);
+        let low: i32 = word & 16777215;
+        crate::port::cells_push(out, low & 255);
+        crate::port::cells_push(out, (low / 256) & 255);
+        crate::port::cells_push(out, low / 65536);
+        let alpha: i32 = (word - low) / 16777216;
+        crate::port::cells_push(out, alpha & 255);
+        i += 1;
+    }
+    return 0;
+}
+pub fn fq_tape_render(stream: &mut crate::port::Cells, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+    if (rt_valid(stream) == 0) || (rt_filter_unit(stream) == 0) {
+        return -1;
+    }
+    let w: i32 = crate::port::cells_at(stream, 3);
+    let h: i32 = crate::port::cells_at(stream, 4);
+    let dpi: i32 = crate::port::cells_at(stream, 5);
+    let space: i32 = crate::port::cells_at(stream, 6);
+    let left: i32 = crate::port::cells_at(stream, 7);
+    let top: i32 = crate::port::cells_at(stream, 8);
+    let kind: i32 = crate::port::cells_at(stream, 20);
+    let np: i32 = crate::port::cells_at(stream, 25);
+    let ni: i32 = crate::port::cells_at(stream, 26);
+    let x0: i32 = crate::port::cells_at(stream, 21);
+    let y0: i32 = crate::port::cells_at(stream, 22);
+    let x1: i32 = crate::port::cells_at(stream, 23);
+    let y1: i32 = crate::port::cells_at(stream, 24);
+    if (w <= 0) || (h <= 0) || (((w as i64) * (h as i64)) > (16777216 as i64)) || (dpi <= 0) || (dpi > 2400) || (space < 0) || (space > 1) || (ni < 0) || (np < 0) || (((27 as i64) + (np as i64)) > (crate::port::cells_len(stream) as i64)) || (x0 < 0) || (y0 < 0) || (x1 > w) || (y1 > h) {
+        return -1;
+    }
+    if (kind != 5) && (ni != fq_filter_inputs(kind)) {
+        return -1;
+    }
+    let size: i32 = w * h;
+    let start: i32 = 27 + np;
+    let end: i64 = (start as i64) + ((size as i64) * (ni as i64));
+    if (end > (crate::port::cells_len(stream) as i64)) || (end != ((18 as i64) + (crate::port::cells_at(stream, 13) as i64))) || (((crate::port::cells_at(stream, 19) as i64) + (20 as i64)) != end) || (fq_filter_param_valid(stream, kind, np) == 0) {
+        return -1;
+    }
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let region: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tile: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tolin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if kind == 5 {
+        let mut i: i32 = 0;
+        fq_zero(out, size * 4);
+        while i < ni {
+            fq_filter_unpack(stream, start + (i * size), size, a);
+            fq_over(out, a);
+            i += 1;
+        }
+    } else {
+        if ni >= 1 {
+            fq_filter_unpack(stream, start, size, a);
+        }
+        if ni >= 2 {
+            fq_filter_unpack(stream, start + size, size, b);
+        }
+        if kind == 12 {
+            crate::port::cells_append(region, stream, 40, 4);
+        }
+        if (kind == 11) && (np == 4) {
+            crate::port::cells_append(tile, stream, 27, 4);
+        }
+        fq_luts(tolin, &mut crate::port::Cells::new());
+        fq_apply(kind, stream, 27, w, h, dpi, left, top, space, x0, y0, x1, y1, region, tile, a, b, tolin, out, budget);
+    }
+    crate::port::cells_push(pixels, w);
+    crate::port::cells_push(pixels, h);
+    crate::port::cells_append(pixels, out, 0, crate::port::cells_len(out));
     return 0;
 }
 pub(crate) fn fq_clamp(v: i32, low: i32, high: i32) -> i32 {

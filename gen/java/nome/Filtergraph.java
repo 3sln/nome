@@ -1307,29 +1307,45 @@ final class Filtergraph {
         }
         return 0;
     }
-    public static int fqPrimitive(Port.Cells g, int at, int w, int h, int dpi, int left, int top, int x0, int y0, int x1, int y1, Port.Cells results, Port.Cells spaces, Port.Cells rects, Port.Cells sg, Port.Cells sa, int fill, int stroke, Port.Cells paints, Port.Cells tolin, Port.Cells fromlin, Port.Cells out, Port.Cells budget) {
-        int kind = Port.cellsAt(g, at);
-        int in1 = Port.cellsAt(g, at + 1);
-        int in2 = Port.cellsAt(g, at + 2);
-        int space = Port.cellsAt(g, at + 7);
-        int p = at + Svgfilter.sfFixed();
+    public static int fqCssRgb(Port.Cells program, Port.Cells pixels) {
+        int w = Surface.suWidth(pixels);
+        int h = Surface.suHeight(pixels);
+        int y = 0;
+        while (y < h) {
+            int x = 0;
+            while (x < w) {
+                int alpha = Surface.suGet(pixels, x, y, 3);
+                int input = Filtermath.fmPack(Surface.suUnpremul(Surface.suGet(pixels, x, y, 0), alpha), Surface.suUnpremul(Surface.suGet(pixels, x, y, 1), alpha), Surface.suUnpremul(Surface.suGet(pixels, x, y, 2), alpha), alpha);
+                int colour = Filtermath.fmRun(program, input);
+                Surface.suSet(pixels, x, y, Surface.suMul(Filtermath.fmComponent(colour, 0), alpha), Surface.suMul(Filtermath.fmComponent(colour, 1), alpha), Surface.suMul(Filtermath.fmComponent(colour, 2), alpha), alpha);
+                x += 1;
+            }
+            y += 1;
+        }
+        return 0;
+    }
+    public static int fqCssColour(Port.Cells program, int dpi, int left, int top, Port.Cells pixels) {
+        int w = Surface.suWidth(pixels);
+        int h = Surface.suHeight(pixels);
+        if (Rasterroute.rrFilterRoute(18, w, h, 0) == 0) {
+            return fqCssRgb(program, pixels);
+        }
+        Port.Cells params = Port.newCells();
+        Port.Cells samples = Port.newCells();
+        Port.Cells result = Port.newCells();
+        int i = 0;
+        while (i < Port.cellsLen(program)) {
+            Port.cellsAppend(params, program, i, 2);
+            i += 5;
+        }
+        Port.cellsAppend(samples, pixels, 2, (w * h) * 4);
+        Rasterroute.rrFilterDraw(18, w, h, dpi, 0, left, top, 0, 0, w, h, params, samples, result);
+        Port.cellsDrop(pixels, 2);
+        Port.cellsAppend(pixels, result, 0, Port.cellsLen(result));
+        return 0;
+    }
+    public static int fqApply(int kind, Port.Cells g, int p, int w, int h, int dpi, int left, int top, int space, int x0, int y0, int x1, int y1, Port.Cells region, Port.Cells tile, Port.Cells a, Port.Cells b, Port.Cells tolin, Port.Cells out, Port.Cells budget) {
         int n = (w * h) * 4;
-        Port.Cells a = Port.newCells();
-        Port.Cells b = Port.newCells();
-        int index = Port.cellsLen(spaces);
-        Limits.lkChargePixels(budget, w, h);
-        if ((in1 >= -6) && (in1 < index)) {
-            fqInput(in1, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, a);
-        }
-        if ((in2 >= -6) && (in2 < index)) {
-            fqInput(in2, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, b);
-        }
-        if (Port.cellsLen(a) < n) {
-            fqZero(a, n);
-        }
-        if (Port.cellsLen(b) < n) {
-            fqZero(b, n);
-        }
         if (kind == 1) {
             return fqFlood(out, n, Port.cellsAt(g, p), Port.cellsAt(g, p + 1), space, tolin, 0, 0, w, h, w);
         }
@@ -1341,20 +1357,6 @@ final class Filtergraph {
         }
         if (kind == 4) {
             return fqComposite(a, b, Port.cellsAt(g, p), Port.cellsAt(g, p + 1), Port.cellsAt(g, p + 2), Port.cellsAt(g, p + 3), Port.cellsAt(g, p + 4), out);
-        }
-        if (kind == 5) {
-            int k = 0;
-            Port.Cells layer = Port.newCells();
-            fqZero(out, n);
-            while (k < Port.cellsAt(g, p)) {
-                int code = Port.cellsAt(g, p + 1 + k);
-                if ((code >= -6) && (code < index)) {
-                    fqInput(code, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, layer);
-                    fqOver(out, layer);
-                }
-                k += 1;
-            }
-            return 0;
         }
         if (kind == 6) {
             return fqMatrix(a, g, p, out);
@@ -1389,13 +1391,13 @@ final class Filtergraph {
             return fqMorph(a, w, h, Port.cellsAt(g, p), fqRound(rx, dpi), fqRound(ry, dpi), out);
         }
         if (kind == 11) {
-            if (in1 < 0) {
+            if (Port.cellsLen(tile) == 0) {
                 return fqCopy(a, 0, n, out);
             }
-            return fqTile(a, w, h, Port.cellsAt(rects, in1 * 4), Port.cellsAt(rects, (in1 * 4) + 1), Port.cellsAt(rects, (in1 * 4) + 2), Port.cellsAt(rects, (in1 * 4) + 3), out);
+            return fqTile(a, w, h, Port.cellsAt(tile, 0), Port.cellsAt(tile, 1), Port.cellsAt(tile, 2), Port.cellsAt(tile, 3), out);
         }
         if (kind == 12) {
-            return fqTurbulence(g, p, w, h, dpi, left, top, space, x0, y0, x1, y1, Port.cellsAt(g, at + 3), Port.cellsAt(g, at + 4), Port.cellsAt(g, at + 5), Port.cellsAt(g, at + 6), out);
+            return fqTurbulence(g, p, w, h, dpi, left, top, space, x0, y0, x1, y1, Port.cellsAt(region, 0), Port.cellsAt(region, 1), Port.cellsAt(region, 2), Port.cellsAt(region, 3), out);
         }
         if (kind == 13) {
             return fqDisplace(a, b, w, h, fqRound(Port.cellsAt(g, p), dpi), fqRound(Port.cellsAt(g, p + 3), dpi), Port.cellsAt(g, p + 1), Port.cellsAt(g, p + 2), out);
@@ -1406,7 +1408,295 @@ final class Filtergraph {
         if ((kind == 15) || (kind == 16)) {
             return fqLight(a, g, p, kind, w, h, dpi, left, top, space, tolin, out);
         }
+        if (kind == 17) {
+            Port.Cells src = Port.newCells();
+            Port.Cells dst = Port.newCells();
+            Port.cellsPush(src, w);
+            Port.cellsPush(src, h);
+            Port.cellsAppend(src, a, 0, n);
+            Blur.buBlur(dst, src, Port.newCells(), Port.cellsAt(g, p));
+            return fqCopy(dst, 2, n, out);
+        }
+        if (kind == 18) {
+            Port.Cells program = Port.newCells();
+            Port.Cells surface = Port.newCells();
+            int i = p;
+            int end = p + Port.cellsAt(g, 25);
+            while (i < end) {
+                Port.cellsAppend(program, g, i, 2);
+                Port.cellsFill(program, 3, 0);
+                i += 2;
+            }
+            Port.cellsPush(surface, w);
+            Port.cellsPush(surface, h);
+            Port.cellsAppend(surface, a, 0, n);
+            fqCssRgb(program, surface);
+            return fqCopy(surface, 2, n, out);
+        }
         fqZero(out, n);
+        return 0;
+    }
+    public static int fqFilterInputs(int kind) {
+        if ((kind == 1) || (kind == 12) || (kind == 5)) {
+            return 0;
+        }
+        if ((kind == 4) || (kind == 7) || (kind == 13)) {
+            return 2;
+        }
+        return 1;
+    }
+    public static int fqFilterBudget(int kind, Port.Cells g, int p, int w, int h, int dpi, Port.Cells budget) {
+        int k = p + ((kind / 8) * 2);
+        if ((kind == 3) || (kind == 8)) {
+            int sx = fqSigma(Port.cellsAt(g, k), dpi);
+            int sy = fqSigma(Port.cellsAt(g, k + 1), dpi);
+            if ((sx >= 0) && (sy >= 0) && ((sx > 0) || (sy > 0))) {
+                Limits.lkChargePixels(budget, w, h);
+                Limits.lkChargePixels(budget, w, h);
+            }
+        }
+        return 0;
+    }
+    public static int fqPrimitive(Port.Cells g, int at, int w, int h, int dpi, int left, int top, int x0, int y0, int x1, int y1, Port.Cells results, Port.Cells spaces, Port.Cells rects, Port.Cells sg, Port.Cells sa, int fill, int stroke, Port.Cells paints, Port.Cells tolin, Port.Cells fromlin, Port.Cells out, Port.Cells budget) {
+        int kind = Port.cellsAt(g, at);
+        int in1 = Port.cellsAt(g, at + 1);
+        int in2 = Port.cellsAt(g, at + 2);
+        int space = Port.cellsAt(g, at + 7);
+        int p = at + Svgfilter.sfFixed();
+        int n = (w * h) * 4;
+        Port.Cells a = Port.newCells();
+        Port.Cells b = Port.newCells();
+        int index = Port.cellsLen(spaces);
+        Limits.lkChargePixels(budget, w, h);
+        if ((in1 >= -6) && (in1 < index)) {
+            fqInput(in1, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, a);
+        }
+        if ((in2 >= -6) && (in2 < index)) {
+            fqInput(in2, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, b);
+        }
+        if (Port.cellsLen(a) < n) {
+            fqZero(a, n);
+        }
+        if (Port.cellsLen(b) < n) {
+            fqZero(b, n);
+        }
+        if (kind == 5) {
+            int routed = Rasterroute.rrFilterRoute(kind, w, h, space);
+            int k = 0;
+            Port.Cells layer = Port.newCells();
+            Port.Cells samples = Port.newCells();
+            fqZero(out, n);
+            while (k < Port.cellsAt(g, p)) {
+                int code = Port.cellsAt(g, p + 1 + k);
+                if ((code >= -6) && (code < index)) {
+                    fqInput(code, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, layer);
+                    if (routed == 1) {
+                        Port.cellsAppend(samples, layer, 0, n);
+                    } else {
+                        fqOver(out, layer);
+                    }
+                }
+                k += 1;
+            }
+            if (routed == 1) {
+                Port.cellsDrop(out, 0);
+                Rasterroute.rrFilterDraw(kind, w, h, dpi, space, left, top, x0, y0, x1, y1, Port.newCells(), samples, out);
+            }
+            return 0;
+        }
+        Port.Cells region = Port.newCells();
+        Port.Cells tile = Port.newCells();
+        if (kind == 12) {
+            Port.cellsAppend(region, g, at + 3, 4);
+        }
+        if ((kind == 11) && (in1 >= 0) && (in1 < index)) {
+            Port.cellsAppend(tile, rects, in1 * 4, 4);
+        }
+        if ((kind >= 1) && (kind <= 16) && (Rasterroute.rrFilterRoute(kind, w, h, space) == 1)) {
+            Port.Cells samples = Port.newCells();
+            Port.Cells params = Port.newCells();
+            int ni = fqFilterInputs(kind);
+            if (ni >= 1) {
+                Port.cellsAppend(samples, a, 0, n);
+            }
+            if (ni == 2) {
+                Port.cellsAppend(samples, b, 0, n);
+            }
+            Port.cellsAppend(params, g, p, Port.cellsAt(g, at + 8));
+            Port.cellsAppend(params, region, 0, Port.cellsLen(region));
+            Port.cellsAppend(params, tile, 0, Port.cellsLen(tile));
+            fqFilterBudget(kind, g, p, w, h, dpi, budget);
+            return Rasterroute.rrFilterDraw(kind, w, h, dpi, space, left, top, x0, y0, x1, y1, params, samples, out);
+        }
+        return fqApply(kind, g, p, w, h, dpi, left, top, space, x0, y0, x1, y1, region, tile, a, b, tolin, out, budget);
+    }
+    public static int fqFilterParamValid(Port.Cells stream, int kind, int np) {
+        if (kind == 1) {
+            if (np == 2) {
+                return 1;
+            }
+        }
+        if (kind == 2) {
+            if (np == 2) {
+                return 1;
+            }
+        }
+        if (kind == 3) {
+            if (np == 3) {
+                return 1;
+            }
+        }
+        if (kind == 4) {
+            if (np == 5) {
+                return 1;
+            }
+        }
+        if (kind == 5) {
+            if (np == 0) {
+                return 1;
+            }
+        }
+        if (kind == 6) {
+            if (np == 20) {
+                return 1;
+            }
+        }
+        if ((kind == 7) || (kind == 17)) {
+            if (np == 1) {
+                return 1;
+            }
+        }
+        if (kind == 8) {
+            if (np == 6) {
+                return 1;
+            }
+        }
+        if (kind == 9) {
+            if (np == 1024) {
+                return 1;
+            }
+        }
+        if (kind == 10) {
+            if (np == 3) {
+                return 1;
+            }
+        }
+        if (kind == 11) {
+            if ((np == 0) || (np == 4)) {
+                return 1;
+            }
+        }
+        if (kind == 12) {
+            if (np == 17) {
+                return 1;
+            }
+        }
+        if (kind == 13) {
+            if (np == 4) {
+                return 1;
+            }
+        }
+        if (kind == 14) {
+            if (np >= 9) {
+                int ox = Port.cellsAt(stream, 27);
+                int oy = Port.cellsAt(stream, 28);
+                if (Port.cellsAt(stream, 35) == 0) {
+                    return 1;
+                }
+                if ((ox > 0) && (oy > 0) && ((((long) ox) * ((long) oy)) == ((long) (np - 9)))) {
+                    return 1;
+                }
+            }
+        }
+        if ((kind == 15) || (kind == 16)) {
+            if (np == 13) {
+                return 1;
+            }
+        }
+        if (kind == 18) {
+            if ((np > 0) && ((np % 2) == 0)) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int fqFilterUnpack(Port.Cells stream, int start, int size, Port.Cells out) {
+        Port.cellsDrop(out, 0);
+        int i = 0;
+        while (i < size) {
+            int word = Port.cellsAt(stream, start + i);
+            int low = word & 16777215;
+            Port.cellsPush(out, low & 255);
+            Port.cellsPush(out, (low / 256) & 255);
+            Port.cellsPush(out, low / 65536);
+            int alpha = (word - low) / 16777216;
+            Port.cellsPush(out, alpha & 255);
+            i += 1;
+        }
+        return 0;
+    }
+    public static int fqTapeRender(Port.Cells stream, Port.Cells pixels, Port.Cells budget) {
+        if ((Rastertape.rtValid(stream) == 0) || (Rastertape.rtFilterUnit(stream) == 0)) {
+            return -1;
+        }
+        int w = Port.cellsAt(stream, 3);
+        int h = Port.cellsAt(stream, 4);
+        int dpi = Port.cellsAt(stream, 5);
+        int space = Port.cellsAt(stream, 6);
+        int left = Port.cellsAt(stream, 7);
+        int top = Port.cellsAt(stream, 8);
+        int kind = Port.cellsAt(stream, 20);
+        int np = Port.cellsAt(stream, 25);
+        int ni = Port.cellsAt(stream, 26);
+        int x0 = Port.cellsAt(stream, 21);
+        int y0 = Port.cellsAt(stream, 22);
+        int x1 = Port.cellsAt(stream, 23);
+        int y1 = Port.cellsAt(stream, 24);
+        if ((w <= 0) || (h <= 0) || ((((long) w) * ((long) h)) > ((long) 16777216)) || (dpi <= 0) || (dpi > 2400) || (space < 0) || (space > 1) || (ni < 0) || (np < 0) || ((((long) 27) + ((long) np)) > ((long) Port.cellsLen(stream))) || (x0 < 0) || (y0 < 0) || (x1 > w) || (y1 > h)) {
+            return -1;
+        }
+        if ((kind != 5) && (ni != fqFilterInputs(kind))) {
+            return -1;
+        }
+        int size = w * h;
+        int start = 27 + np;
+        long end = ((long) start) + (((long) size) * ((long) ni));
+        if ((end > ((long) Port.cellsLen(stream))) || (end != (((long) 18) + ((long) Port.cellsAt(stream, 13)))) || ((((long) Port.cellsAt(stream, 19)) + ((long) 20)) != end) || (fqFilterParamValid(stream, kind, np) == 0)) {
+            return -1;
+        }
+        Port.Cells a = Port.newCells();
+        Port.Cells b = Port.newCells();
+        Port.Cells out = Port.newCells();
+        Port.Cells region = Port.newCells();
+        Port.Cells tile = Port.newCells();
+        Port.Cells tolin = Port.newCells();
+        if (kind == 5) {
+            int i = 0;
+            fqZero(out, size * 4);
+            while (i < ni) {
+                fqFilterUnpack(stream, start + (i * size), size, a);
+                fqOver(out, a);
+                i += 1;
+            }
+        } else {
+            if (ni >= 1) {
+                fqFilterUnpack(stream, start, size, a);
+            }
+            if (ni >= 2) {
+                fqFilterUnpack(stream, start + size, size, b);
+            }
+            if (kind == 12) {
+                Port.cellsAppend(region, stream, 40, 4);
+            }
+            if ((kind == 11) && (np == 4)) {
+                Port.cellsAppend(tile, stream, 27, 4);
+            }
+            fqLuts(tolin, Port.newCells());
+            fqApply(kind, stream, 27, w, h, dpi, left, top, space, x0, y0, x1, y1, region, tile, a, b, tolin, out, budget);
+        }
+        Port.cellsPush(pixels, w);
+        Port.cellsPush(pixels, h);
+        Port.cellsAppend(pixels, out, 0, Port.cellsLen(out));
         return 0;
     }
     public static int fqClamp(int v, int low, int high) {

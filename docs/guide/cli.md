@@ -154,7 +154,7 @@ with exactly that hash is an error, not a different PDF. Commit the lockfile;
 
 ## Raster backends
 
-`--raster-backend builtin-tape` draws PNG pages and raster islands through the raster port with the built-in behind it, and gives the default bytes. A `nome` built with `--features tiny-skia` also takes `--raster-backend tiny-skia`, the reference plugin. `--raster-report` prints one line per raster unit on standard error, saying which rasteriser drew it and why ([raster backends](../raster-backend.md)). `bb raster-plugin --backend X` is the conformance report for a backend.
+`--raster-backend builtin-tape` draws PNG pages and raster islands through the raster port with the built-in behind it, and gives the default bytes. A `nome` built with `--features tiny-skia` also takes `--raster-backend tiny-skia`, the reference plugin, with sRGB flood support for filter units. `--raster-report` prints one line per raster unit on standard error, saying which rasteriser drew it and why ([raster backends](../raster-backend.md)). `bb raster-plugin --backend X` is the conformance report for a backend.
 
 ## Large documents
 

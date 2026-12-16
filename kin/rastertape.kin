@@ -48,8 +48,10 @@
 ;; every tracked input (D1727).
 (ns nome.rastertape
   (:require [nome.lang :refer [I32 I64 Cells Blob Blobs Bytes i32 i64 new-cells blobs-len blobs-at bytes-push]]
-            [nome.port :refer [cells-len cells-at cells-set cells-push cells-drop cells-append cells-fill blob-len blob-u8]]
-            [nome.displaylist :refer [dl-op dl-arg dl-len dl-next dl-glyph-colour dl-walkable]]
+            [nome.colorprofile :refer [cp-space-base cp-profiles cp-profile-at cp-colour-at cp-status cp-ok cp-channels cp-intent cp-src-at]]
+            [nome.cmyk :refer [cy-is]]
+            [nome.port :refer [cells-len cells-at cells-set cells-push cells-drop cells-append cells-fill blob-len blob-u8 raster-backend-caps]]
+            [nome.displaylist :refer [dl-op dl-arg dl-len dl-next dl-glyph-colour dl-glyph-space dl-walkable]]
             [nome.filterraster :refer [fr-decode fr-pixel]]
             [nome.shadowraster :refer [sr-edges]]
 
@@ -75,10 +77,15 @@
   :emitter nome.lang/phrases
   :data ["fill" "fill-evenodd" "stroke" "clip" "transform" "group" "opacity" "blend"
          "gradient-linear" "gradient-radial" "gradient-mesh" "image" "image-tile" "picture"
-         "pattern" "mask" "glyph-font" "glyph-outline" "nome-only"]
+         "pattern" "mask" "glyph-font" "glyph-outline" "nome-only"
+         "color-icc" "color-device-cmyk" "color-linear-srgb"
+         "filter-flood" "filter-offset" "filter-blur" "filter-composite" "filter-merge"
+         "filter-color-matrix" "filter-blend" "filter-drop-shadow" "filter-component-transfer"
+         "filter-morphology" "filter-tile" "filter-turbulence" "filter-displacement"
+         "filter-convolve" "filter-lighting"]
   :accessors {^I32 rt-phrase-at [^I32 ignored ^I32 i]})
 
-(defn ^:pub ^I32 rt-caps [] (return 18))
+(defn ^:pub ^I32 rt-caps [] (return 37))
 (defn ^I32 rt-nome-only [] (return 18))
 
 (defn ^:pub ^I32 rt-bit [^I32 k]
@@ -86,13 +93,24 @@
     (while (< i k) (do (set b (* b 2)) (set i (+ i 1))))
     (return b)))
 
+(defn ^:pub ^I64 rt-cap-bit [^I32 k]
+  (let [^:mut ^I64 word (i64 1) ^:mut ^I32 i 0]
+    (while (< i k) (do (set word (* word (i64 2))) (set i (+ i 1))))
+    (return word)))
+
+(defn ^:pub ^I32 rt-filter-cap [^I32 kind]
+  (if (== kind 16) (return 36))
+  (if (== kind 17) (return 24))
+  (if (== kind 18) (return 27))
+  (return (+ kind 21)))
+
 (defn ^:pub ^I32 rt-has [^I32 bits ^I32 k]
   (if (== (bit-and bits (rt-bit k)) 0) (return 0))
   (return 1))
 
 (defn ^:pub ^I32 rt-cap-name [^I32 k ^:mut ^Bytes out]
   (comment "Writes capability `k`'s word to `out` and answers its length.")
-  (if (or (< k 0) (> k (rt-nome-only))) (return 0))
+  (if (or (< k 0) (>= k (rt-caps))) (return 0))
   (let [^I32 start (rt-phrase-at 0 (+ 1 (* k 2))) ^I32 n (rt-phrase-at 0 (+ 2 (* k 2))) ^:mut ^I32 i 0]
     (while (< i n) (do (bytes-push out (rt-phrase-at 0 (+ start i))) (set i (+ i 1))))
     (return n)))
@@ -108,20 +126,66 @@
         (while (and (== same 1) (< i n))
           (do (if (!= (blob-u8 name i) (rt-phrase-at 0 (+ start i))) (set same 0))
               (set i (+ i 1))))
-        (if (== same 1) (return k))
+        (if (and (== same 1) (!= k (rt-nome-only))) (return k))
         (set k (+ k 1)))))
   (return -1))
 
 (defn ^:pub ^I32 rt-cap-names [^I32 bits ^:mut ^Bytes out]
   (comment "The words of `bits`, comma and space between; answers how many.")
   (let [^:mut ^I32 k 0 ^:mut ^I32 n 0]
-    (while (<= k (rt-nome-only))
+    (while (<= k 20)
       (do (if (== (rt-has bits k) 1)
             (do (if (> n 0) (do (bytes-push out 44) (bytes-push out 32)))
                 (rt-cap-name k out)
                 (set n (+ n 1))))
           (set k (+ k 1))))
     (return n)))
+
+(defn ^I32 rt-profile-marker [] (return -827609678))
+
+(defn ^:pub ^I32 rt-profile-data [^Cells profiles ^:mut ^Cells data]
+  (if (< (raster-backend-caps) (i64 0)) (return 0))
+  (if (< (cp-colour-at profiles 0) 0) (return 0))
+  (let [^I32 np (cp-profiles profiles) ^:mut ^I32 nc 0 ^:mut ^I32 slot 0 ^Cells body (new-cells)]
+    (while (>= (cp-colour-at profiles nc) 0) (set nc (+ nc 1)))
+    (cells-push data (rt-profile-marker)) (cells-push data 0)
+    (cells-push data np) (cells-push data nc)
+    (while (< slot np)
+      (let [^I32 rec (cp-profile-at profiles slot)]
+        (if (== (cp-status profiles rec) (cp-ok))
+          (let [^I32 at (cp-src-at profiles rec) ^I32 n (cells-at profiles at)
+                ^:mut ^I32 i 0 ^:mut ^I32 word 0 ^:mut ^I32 shift 1]
+            (cells-push data (cp-channels profiles rec)) (cells-push data (cp-intent profiles rec))
+            (cells-push data n) (cells-push data (+ 2 (* np 4) (* nc 7) (cells-len body)))
+            (while (< i n)
+              (let [^:mut ^I32 octet (cells-at profiles (+ at 1 i))]
+                (if (and (== shift 16777216) (>= octet 128)) (set octet (- octet 256)))
+                (set word (+ word (* octet shift)))
+                (if (== shift 16777216)
+                  (do (cells-push body word) (set word 0) (set shift 1))
+                  (set shift (* shift 256)))
+                (set i (+ i 1))))
+            (if (!= shift 1) (cells-push body word)))
+          (cells-fill data 4 0)))
+      (set slot (+ slot 1)))
+    (let [^:mut ^I32 k 0]
+      (while (< k nc)
+        (let [^I32 rec (cp-colour-at profiles k)]
+          (cells-append data profiles (+ rec 2) 7)
+          (set k (+ k 1)))))
+    (cells-append data body 0 (cells-len body))
+    (cells-set data 1 (- (cells-len data) 2)))
+  (return 0))
+
+(defn ^I32 rt-space-bits [^Cells data ^I32 space ^I32 word]
+  (if (== space 0) (return 0))
+  (if (== (cy-is space) 1) (return (rt-bit 20)))
+  (if (and (>= space (cp-space-base)) (>= (cells-len data) 4) (== (cells-at data 0) (rt-profile-marker)))
+    (let [^I32 k (- space (cp-space-base))]
+      (if (< k (cells-at data 3))
+        (let [^I32 colour (+ 4 (* 4 (cells-at data 2)) (* 7 k))]
+          (if (== (cells-at data (+ colour 6)) (bit-and word 16777215)) (return (rt-bit 19)))))))
+  (return 0))
 
 ;; ------------------------------------------------------- what a unit needs
 
@@ -176,10 +240,12 @@
       (let [^I32 op (dl-op tape at) ^I32 next (dl-next tape at)]
         (if (or (< (dl-len tape at) 0) (> next end)) (return -1))
         (if (or (== op 1) (== op 10))
-          (set bits (bit-or bits (bit-or (rt-bit 0) (rt-rule-bits (dl-arg tape at 0))))))
+          (set bits (bit-or bits (bit-or (bit-or (rt-bit 0) (rt-rule-bits (dl-arg tape at 0)))
+                                          (rt-space-bits data (dl-arg tape at 1) (dl-arg tape at 2))))))
         (if (or (== op 4) (== op 12))
           (set bits (bit-or bits (bit-or (rt-bit 3) (rt-rule-bits (dl-arg tape at 0))))))
-        (if (== op 11) (set bits (bit-or bits (rt-bit 2))))
+        (if (== op 11)
+          (set bits (bit-or bits (bit-or (rt-bit 2) (rt-space-bits data (dl-arg tape at 0) (dl-arg tape at 1))))))
         (if (== op 17)
           (let [^I32 rule (dl-arg tape at 0) ^I32 record (+ at 4 (dl-arg tape at 1)) ^:mut ^I32 shade (rt-bit 8)]
             (if (>= record next) (return -1))
@@ -200,11 +266,13 @@
           (let [^I32 top (- (cells-len modes) 1)]
             (if (>= top 0) (do (set mode (cells-at modes top)) (cells-drop modes top)))))
         (if (and (!= mode 3) (or (== op 2) (== op 29)))
+          (do
+          (set bits (bit-or bits (rt-space-bits data (dl-glyph-space tape at) (dl-glyph-colour tape at))))
           (if (== outline 1)
             (set bits (bit-or bits (rt-bit 17)))
             (let [^I32 face (dl-arg tape at 0)]
               (if (and (>= face 0) (< face nfaces)) (cells-set fonts face 1))
-              (set bits (bit-or bits (rt-bit 16))))))
+              (set bits (bit-or bits (rt-bit 16)))))))
         (if (== op 64) (set bits (bit-or bits (rt-bit 17))))
         (if (== op 3)
           (set bits (bit-or bits (rt-content (dl-arg tape at 0) data rows bgbase nfaces outline depth marks fonts))))
@@ -238,7 +306,7 @@
 
 ;; ------------------------------------------------------- lowering to v1
 
-(defn ^I32 rt-outline [^Cells tape ^I32 at ^Blobs faces ^I32 visible ^:mut ^Cells out]
+(defn ^I32 rt-outline [^Cells tape ^I32 at ^Blobs faces ^I32 visible ^I32 colour-space ^:mut ^Cells out]
   (comment "Glyph command `at` as command 64: rule, colour, edge count, then")
   (comment "x0 y0 x1 y1 an edge in USER 1/1024 px, under the transform stack --")
   (comment "the edges `fr-device-edges` reads from the font before it maps each")
@@ -249,12 +317,15 @@
       (do (set rule (sr-edges tape at faces 0 0 16 edges))
           (if (< rule 0) (return -1))
           (set word (dl-glyph-colour tape at))))
-    (cells-push out (rt-outline-op)) (cells-push out (+ 3 (cells-len edges)))
+    (let [^:mut ^I32 tail 0]
+      (if (!= colour-space 0) (set tail 1))
+      (cells-push out (rt-outline-op)) (cells-push out (+ 3 (cells-len edges) tail)))
     (cells-push out rule) (cells-push out word) (cells-push out (quot (cells-len edges) 4))
     (cells-append out edges 0 (cells-len edges))
+    (if (!= colour-space 0) (cells-push out colour-space))
     (return 0)))
 
-(defn ^I32 rt-commands [^Cells tape ^I32 from ^I32 end ^Blobs faces ^I32 outline ^:mut ^Cells out]
+(defn ^I32 rt-commands [^Cells tape ^I32 from ^I32 end ^Blobs faces ^I32 outline ^Cells profiles ^:mut ^Cells out]
   (comment "Commands from..end, verbatim -- or with every glyph run lowered to")
   (comment "64 (a picture's too: its edges are in its own user space).")
   (if (== outline 0)
@@ -268,9 +339,11 @@
           (let [^I32 last (- (cells-len modes) 1)]
             (if (>= last 0) (do (set mode (cells-at modes last)) (cells-drop modes last)))))
         (if (or (== op 2) (== op 29))
-          (let [^:mut ^I32 visible 1]
-            (if (== mode 3) (set visible 0))
-            (if (< (rt-outline tape at faces visible out) 0) (return -1)))
+          (let [^:mut ^I32 visible 1 ^:mut ^I32 colour-space 0
+                ^I32 ink (dl-glyph-space tape at)]
+            (if (== mode 3) (set visible 0)
+              (if (!= (rt-space-bits profiles ink (dl-glyph-colour tape at)) 0) (set colour-space ink)))
+            (if (< (rt-outline tape at faces visible colour-space out) 0) (return -1)))
           (cells-append out tape at (- next at)))
         (set at next))))
   (return 0))
@@ -300,7 +373,11 @@
         ^I32 w (cells-at rows (+ base 2)) ^I32 h (cells-at rows (+ base 3)) ^I32 at (+ base-at (cells-len body))]
     (if (== kind 2)
       (let [^I32 from (cells-at rows base) ^I32 n (cells-at rows (+ base 1)) ^Cells lowered (new-cells)]
-        (if (< (rt-commands data from (+ from n) faces outline lowered) 0) (return -1))
+        (if (== outline 0)
+          (cells-append lowered data from n)
+          (let [^Cells picture (new-cells)]
+            (cells-append picture data from n)
+            (if (< (rt-commands picture 0 n faces outline data lowered) 0) (return -1))))
         (cells-push dir 2) (cells-push dir w) (cells-push dir h) (cells-push dir (cells-at rows (+ base 6)))
         (cells-push dir at) (cells-push dir (cells-len lowered))
         (cells-append body lowered 0 (cells-len lowered))
@@ -335,12 +412,17 @@
     (cells-fill fonts nfaces 0)
     (set bits (rt-scan tape 0 (cells-len tape) data rows bgbase nfaces outline 0 marks fonts))
     (if (< bits 0) (return -1))
-    (cells-push out (rt-magic)) (cells-push out (rt-version)) (cells-push out (rt-header))
+    (let [^I32 spaces (bit-and bits (+ (rt-bit 19) (rt-bit 20)))]
+      (cells-push out (rt-magic))
+      (if (== spaces 0)
+        (do (cells-push out (rt-version)) (cells-push out (rt-header)))
+        (do (cells-push out 2) (cells-push out 18))))
     (cells-push out w) (cells-push out h) (cells-push out dpi) (cells-push out 0)
     (cells-push out x) (cells-push out y) (cells-push out bgbase) (cells-push out outline) (cells-push out bits)
     (cells-push out 0) (cells-push out 0) (cells-push out 0) (cells-push out 0)
+    (if (== (cells-at out 1) 2) (do (cells-push out 0) (cells-push out 0)))
     (cells-set out 12 (cells-len out))
-    (if (< (rt-commands tape 0 (cells-len tape) faces outline out) 0) (return -1))
+    (if (< (rt-commands tape 0 (cells-len tape) faces outline data out) 0) (return -1))
     (cells-set out 13 (- (cells-len out) (cells-at out 12)))
     (cells-set out 14 (cells-len out))
     (let [^Cells fdir (new-cells) ^Cells fbody (new-cells) ^I32 fbase (+ (cells-len out) 1 (* nfaces 2))
@@ -363,25 +445,101 @@
               (if (< (rt-image-entry i data rows faces outline idir ibody ibase) 0) (return -1)))
             (set i (+ i 1))))
       (cells-push out nimages) (cells-append out idir 0 (cells-len idir)) (cells-append out ibody 0 (cells-len ibody)))
+    (if (== (rt-has bits 19) 1)
+      (do (cells-set out 16 (cells-len out))
+          (cells-append out data 2 (cells-at data 1))))
     (return bits)))
 
+(defn ^:pub ^I32 rt-filter-encode [^I32 kind ^I32 w ^I32 h ^I32 dpi ^I32 space
+                                  ^I32 left ^I32 top ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1
+                                  ^Cells params ^Cells samples ^:mut ^Cells out]
+  (let [^I32 np (cells-len params) ^I32 ns (quot (cells-len samples) 4)
+        ^I32 capability (rt-filter-cap kind) ^:mut ^I32 low 0 ^:mut ^I32 high 0]
+    (if (== space 1) (set low (rt-bit 21)))
+    (if (< capability 31) (set low (+ low (rt-bit capability)))
+      (if (== capability 31) (set low (+ low -2147483648))
+        (set high (rt-bit (- capability 32)))))
+    (cells-push out (rt-magic)) (cells-push out 2) (cells-push out 18)
+    (cells-push out w) (cells-push out h) (cells-push out dpi) (cells-push out space)
+    (cells-push out left) (cells-push out top) (cells-push out 0) (cells-push out 0) (cells-push out low)
+    (cells-push out 18) (cells-push out (+ 9 np ns))
+    (cells-push out (+ 27 np ns)) (cells-push out (+ 28 np ns))
+    (cells-push out 0) (cells-push out high)
+    (cells-push out 65) (cells-push out (+ 7 np ns))
+    (cells-push out kind)
+    (cells-push out x0) (cells-push out y0) (cells-push out x1) (cells-push out y1)
+    (cells-push out np) (cells-push out (quot ns (* w h)))
+    (cells-append out params 0 np)
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len samples))
+        (let [^I32 a (cells-at samples (+ i 3)) ^:mut ^I32 hi a]
+          (if (>= a 128) (set hi (- a 256)))
+          (cells-push out (+ (* hi 16777216) (* (cells-at samples (+ i 2)) 65536)
+                             (* (cells-at samples (+ i 1)) 256) (cells-at samples i)))
+          (set i (+ i 4)))))
+    (cells-push out 0) (cells-push out 0))
+  (return 0))
+
+(defn ^:pub ^I32 rt-filter-unit [^Cells s]
+  (if (and (>= (cells-len s) 27) (== (cells-at s 1) 2)
+           (== (cells-at s 12) 18) (== (cells-at s 18) 65)) (return 1))
+  (return 0))
+
 ;; ------------------------------------------------------- reading v1 back
+
+(defn ^I32 rt-valid-colours [^Cells s ^I32 at ^I32 n]
+  (if (== at 0) (return 1))
+  (if (or (< at 18) (> at (- n 2))) (return 0))
+  (let [^I32 np (cells-at s at) ^I32 nc (cells-at s (+ at 1))
+        ^I64 header (+ (i64 2) (* (i64 np) (i64 4)) (* (i64 nc) (i64 7)))
+        ^:mut ^I32 i 0]
+    (if (or (< np 0) (< nc 0) (> header (i64 (- n at)))) (return 0))
+    (while (< i np)
+      (let [^I32 rec (+ at 2 (* i 4)) ^I32 length (cells-at s (+ at 2 (* i 4) 2))
+            ^I32 offset (cells-at s (+ at 2 (* i 4) 3))]
+        (if (or (< length 0) (< offset 0)) (return 0))
+        (if (and (> length 0)
+                 (or (< (i64 offset) header)
+                     (> (+ (i64 length) (* (i64 offset) (i64 4))) (* (i64 (- n at)) (i64 4)))))
+          (return 0))
+        (if (and (> length 0) (or (< (cells-at s rec) 1) (> (cells-at s rec) 4))) (return 0))
+        (set i (+ i 1))))
+    (set i 0)
+    (while (< i nc)
+      (let [^I32 profile (cells-at s (+ at 2 (* np 4) (* i 7)))]
+        (if (or (< profile 0) (>= profile np)) (return 0))
+        (set i (+ i 1)))))
+  (return 1))
 
 (defn ^:pub ^I32 rt-valid [^Cells s]
   (comment "1 when `s` is a v1 stream whose sections lie inside it.")
   (let [^I32 n (cells-len s)]
     (if (< n (rt-header)) (return 0))
-    (if (or (!= (cells-at s 0) (rt-magic)) (!= (cells-at s 1) (rt-version)) (!= (cells-at s 2) (rt-header))) (return 0))
-    (if (or (< (cells-at s 12) (rt-header)) (< (cells-at s 13) 0) (> (+ (cells-at s 12) (cells-at s 13)) n)) (return 0))
+    (if (!= (cells-at s 0) (rt-magic)) (return 0))
+    (let [^I32 version (cells-at s 1) ^I32 head (cells-at s 2)]
+      (if (and (== version 1) (!= head (rt-header))) (return 0))
+      (if (and (== version 2) (or (!= head 18) (< n 18))) (return 0))
+      (if (== version 2)
+        (let [^I32 directory (cells-at s 16)]
+          (if (== (rt-valid-colours s directory n) 0) (return 0))))
+      (if (or (< version 1) (> version 2) (< (cells-at s 12) head)
+              (< (cells-at s 13) 0) (> (+ (i64 (cells-at s 12)) (i64 (cells-at s 13))) (i64 n))) (return 0)))
     (if (or (< (cells-at s 14) 0) (>= (cells-at s 14) n) (< (cells-at s 15) 0) (>= (cells-at s 15) n)) (return 0))
     (let [^I32 fonts (cells-at s 14) ^I32 images (cells-at s 15)]
-      (if (or (< (cells-at s fonts) 0) (> (+ fonts 1 (* (cells-at s fonts) 2)) n)) (return 0))
-      (if (or (< (cells-at s images) 0) (> (+ images 1 (* (cells-at s images) 6)) n)) (return 0))
+      (if (or (< (cells-at s fonts) 0) (> (+ (i64 fonts) (i64 1) (* (i64 (cells-at s fonts)) (i64 2))) (i64 n))) (return 0))
+      (if (or (< (cells-at s images) 0) (> (+ (i64 images) (i64 1) (* (i64 (cells-at s images)) (i64 6))) (i64 n))) (return 0))
+      (let [^:mut ^I32 f 0]
+        (while (< f (cells-at s fonts))
+          (let [^I32 e (+ fonts 1 (* f 2)) ^I32 length (cells-at s (+ fonts 1 (* f 2)))]
+            (if (or (< length 0) (< (cells-at s (+ e 1)) 0)
+                    (> (+ (i64 length) (* (i64 (cells-at s (+ e 1))) (i64 4))) (* (i64 n) (i64 4))))
+              (return 0))
+            (set f (+ f 1)))))
       (let [^:mut ^I32 i 0]
         (while (< i (cells-at s images))
           (let [^I32 e (+ images 1 (* i 6))]
             (if (or (< (cells-at s (+ e 4)) 0) (< (cells-at s (+ e 5)) 0)
-                    (> (+ (cells-at s (+ e 4)) (cells-at s (+ e 5))) n))
+                    (> (+ (i64 (cells-at s (+ e 4))) (i64 (cells-at s (+ e 5)))) (i64 n)))
               (return 0))
             (if (and (== (cells-at s e) 1)
                      (!= (* (i64 (cells-at s (+ e 1))) (i64 (cells-at s (+ e 2)))) (i64 (cells-at s (+ e 5)))))

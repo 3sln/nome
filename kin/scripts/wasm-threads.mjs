@@ -1,11 +1,11 @@
 // `bb wasm`'s THREADED arm (B21 PP, D1498): the `wasm32-wasip1-threads`
-// module beside the import-free one.
+// module beside the serial one.
 //
 //   node kin/scripts/wasm-threads.mjs <repo> <nome.wasm> <nome-threads.wasm> <work dir>
 //
 // Prints `  ok   ...` / `  FAIL ...` lines, as kin/scripts/wasm does; exits 1 on
 // any FAIL. What it holds the threaded module to:
-//   1. its imports are the audited shim's, exactly, and the serial module's are none;
+//   1. its imports are the audited shim's, exactly, and the serial module imports the raster callbacks;
 //   2. the pool keeps the executor contract: units spread over the threads, a
 //      nested loop runs, and of two failing units the LOWEST index is the error
 //      even when the higher one fails first; the instance is then finished;
@@ -35,7 +35,9 @@ const fail = s => { console.log(`  FAIL ${s}`); bad = true; };
 const digest = b => createHash("sha256").update(b).digest("hex").slice(0, 16);
 
 // --- 1. the imports ---------------------------------------------------------
+const RASTER_IMPORTS = ["nome_raster.draw:function", "nome_raster.notice:function"];
 const AUDITED = [
+  ...RASTER_IMPORTS,
   "env.memory:memory",
   "wasi.thread-spawn:function",
   ...["clock_time_get", "environ_get", "environ_sizes_get", "fd_close", "fd_fdstat_get",
@@ -55,9 +57,10 @@ const need = ["_initialize", "wasi_thread_start", "nome_threads_start", "nome_th
 const lacking = need.filter(n => !exportsOf(tm).includes(n));
 const sm = new WebAssembly.Module(serial);
 if (lacking.length) fail(`the threaded module lacks ${lacking.join(" ")}`);
-else if (WebAssembly.Module.imports(sm).length !== 0 || exportsOf(sm).some(n => n.startsWith("nome_threads_")))
-  fail("the serial module imports something or carries the pool");
-else ok("the serial module stays import-free and poolless; the threaded one exports the pool");
+else if (WebAssembly.Module.imports(sm).map(i => `${i.module}.${i.name}:${i.kind}`).sort().join() !== RASTER_IMPORTS.join()
+         || exportsOf(sm).some(n => n.startsWith("nome_threads_")))
+  fail("the serial module has imports beyond the raster callbacks or carries the pool");
+else ok("the serial module imports the raster callbacks; the threaded one exports the pool");
 
 // --- 2. the pool's contract ---------------------------------------------------
 // The spread does not race the scheduler (D1718): `nome_threads_check` holds

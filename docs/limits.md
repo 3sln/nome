@@ -52,7 +52,7 @@ codec before allocation.
 Stage budgets are checked at completed parse/expand, resolve, project and emit
 boundaries using host monotonic clocks. This is a boundary check, not preemption
 of a running stage. Breach text reports `limit + 1`, making the named result
-identical across hosts despite different clock samples. The import-free wasm
+identical across hosts despite different clock samples. The Wasm
 module accepts host elapsed nanoseconds through `nome_stage_check` (engine, elapsed); the JS SDK
 supplies them, including time awaiting expansion and resource callbacks.
 

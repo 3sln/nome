@@ -4,20 +4,10 @@
 // `describe`, then `invoke` messages naming a var and carrying its arguments as JSON,
 // and the pod answers with a JSON value. That is the whole protocol.
 //
-// AND IT IS REQUEST/RESPONSE, WHICH DECIDES THE SHAPE OF EVERYTHING BELOW. There is
-// no facility for the pod to call back into the client and wait: a pod that wanted an
-// expander's answer mid-expansion would have to send a message and read a reply while
-// already inside a reply, and the protocol has no such frame. So THE CLIENT OWNS THE
-// LOOP, exactly as in the WASM binding and for a different reason -- wasm cannot be
-// re-entered, and a pod has nowhere to put the question. `parse`, `driver-next`,
-// `driver-apply`, `settle`; `resolve` in rounds with `wanted` and `supply`.
-//
-// THAT IS THE SECOND ARM TO NEED SPEC §2.0.3's STATE MACHINE, and it is why `parse`,
-// `settle` and `driver` are worth being public names on the Rust host rather than a
-// WASM workaround. `host/api-differences.txt` said "the WASM arm is what needed
-// them"; two arms need them, for two unrelated reasons, which is what a portable
-// core interface looks like.
-//
+// Clients drive expansion and resolution with ordinary requests. A raster
+// callback also uses ordinary requests: the engine thread pauses a render,
+// and the transport returns the unit to the client as the invoke's reply.
+
 // NO CARGO, SO NO CRATES. Bencode and JSON are written out below, which is a page
 // each and less than the cost of being the one arm in this repository that needs a
 // dependency resolver. Every other arm is one `rustc`, `cc`, `go`, `javac` or
@@ -27,6 +17,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::rc::Rc;
+use std::sync::{mpsc, Arc};
+use std::time::Duration;
 
 // --- bencode ------------------------------------------------------------------
 //
@@ -458,6 +450,80 @@ thread_local! {
     static RELEASED: RefCell<Vec<i32>> = RefCell::new(Vec::new());
 }
 
+type RasterAnswer = Result<Vec<u8>, String>;
+type Invocation = (String, Vec<Json>);
+type PodResult = Result<Json, nome_api::Error>;
+
+enum Reply {
+    Done(PodResult),
+    Raster(Json, mpsc::Sender<RasterAnswer>),
+}
+
+struct RasterSession {
+    replies: mpsc::Sender<Reply>,
+    notices: Vec<Json>,
+}
+
+thread_local! {
+    static RASTER_SESSION: RefCell<Option<RasterSession>> = const { RefCell::new(None) };
+    static RASTER_CONFIGS: RefCell<std::collections::HashSet<i32>> = RefCell::new(Default::default());
+}
+
+struct PodRaster {
+    name: String,
+    caps: Vec<String>,
+}
+
+impl nome_api::RasterBackend for PodRaster {
+    fn name(&self) -> &str { &self.name }
+    fn capabilities(&self) -> Vec<String> { self.caps.clone() }
+
+    fn render(&self, tape: &[u8], w: u32, h: u32, dpi: u32, space: &str) -> RasterAnswer {
+        let (tx, rx) = mpsc::channel();
+        RASTER_SESSION.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            let session = slot.as_mut().ok_or("use raster-start for a render with callbacks")?;
+            let unit = Json::Obj(vec![
+                ("backend".into(), Json::Str(self.name.clone())),
+                ("tape".into(), Json::Str(tape.iter().map(|b| format!("{b:02x}")).collect())),
+                ("width".into(), Json::Num(w as f64)),
+                ("height".into(), Json::Num(h as f64)),
+                ("dpi".into(), Json::Num(dpi as f64)),
+                ("colorSpace".into(), Json::Str(space.into())),
+            ]);
+            let event = raster_event("raster", unit, std::mem::take(&mut session.notices));
+            session.replies.send(Reply::Raster(event, tx)).map_err(|_| "the raster client disconnected")
+        })?;
+        rx.recv_timeout(Duration::from_secs(300)).map_err(|_| "the raster client did not answer")?
+    }
+
+    fn notice(&self, line: &str) {
+        RASTER_SESSION.with(|slot| {
+            if let Some(session) = slot.borrow_mut().as_mut() {
+                session.notices.push(Json::Str(line.into()));
+            }
+        });
+    }
+}
+
+fn raster_event(kind: &str, value: Json, notices: Vec<Json>) -> Json {
+    Json::Obj(vec![
+        ("kind".into(), Json::Str(kind.into())),
+        (kind.into(), value),
+        ("notices".into(), Json::Arr(notices)),
+    ])
+}
+
+fn raster_answer(args: &[Json]) -> RasterAnswer {
+    if let Some(Json::Str(why)) = args.get(1) {
+        return Err(why.clone());
+    }
+    match args.first() {
+        Some(Json::Str(hex)) if hex.len() % 2 == 0 && hex.bytes().all(|b| b.is_ascii_hexdigit()) => Ok(unhex(hex)),
+        _ => Err("the raster response must be a hex pixel string or an error".into()),
+    }
+}
+
 struct PodProvider;
 
 impl nome_api::Provider for PodProvider {
@@ -518,6 +584,7 @@ const VARS: &[&str] = &[
     "config-hyphenation", "config-segmentation", "config-pack", "config-fixed-entropy", "config-threads",
     "config-packs", "config-pack-log", "config-pack-status",
     "driver", "driver-next", "driver-apply", "driver-drop",
+    "config-raster-backend", "raster-start", "raster-answer",
     "config-generator", "generator-open", "generator-chunk", "generator-apply", "generator-failed",
     "driver-force", "driver-pending", "driver-has-expander", "driver-path",
     "is-custom", "live", "resource",
@@ -549,7 +616,7 @@ fn describe() -> Ben {
 /// An engine `Result` in the pod: the value, or the error carried to the
 /// reply (D1484) -- `ex-message` its sentence, `ex-data` its kind and name.
 fn ok<T>(r: Result<T, nome_api::Error>) -> T {
-    r.unwrap_or_else(|e| std::panic::panic_any(e))
+    r.unwrap_or_else(|e| std::panic::resume_unwind(Box::new(e)))
 }
 
 fn invoke(var: &str, a: &[Json]) -> Json {
@@ -573,6 +640,37 @@ fn invoke(var: &str, a: &[Json]) -> Json {
         // THE ENTROPY PORT FIXED, FOR TESTS (D1415): config, seed as a decimal
         // string (a JSON number cannot carry 64 bits). An encrypting emit then
         // reads the seed's eight bytes, little-endian, repeated.
+        "config-raster-backend" => {
+            let id = arg(0).i32();
+            let name = arg(1).text();
+            let caps = match arg(2) {
+                Json::Arr(words) => words.iter().map(Json::text).collect(),
+                _ => Vec::new(),
+            };
+            CONFIGS.with(|c| {
+                let mut configs = c.borrow_mut();
+                let Some(config) = configs.get_mut(id as usize) else {
+                    return ok(Err(nome_api::Error::config("no such pod config")));
+                };
+                if name.is_empty() {
+                    config.raster_backend(None);
+                    RASTER_CONFIGS.with(|ids| ids.borrow_mut().remove(&id));
+                } else {
+                    config.raster_backend(Some(Arc::new(PodRaster { name, caps })));
+                    config.executor(None);
+                    RASTER_CONFIGS.with(|ids| ids.borrow_mut().insert(id));
+                }
+                Json::Null
+            })
+        }
+        "raster-start" => {
+            let name = arg(0).text();
+            match arg(1) {
+                Json::Arr(args) if name == "render" || name == "emit" => invoke(&name, args),
+                _ => ok(Err(nome_api::Error::config("raster-start expects render or emit and its argument vector"))),
+            }
+        }
+        "raster-answer" => ok(Err(nome_api::Error::config("no raster request is pending"))),
         "config-fixed-entropy" => {
             let seed = arg(1).text();
             let seed: i64 = match seed.trim().parse() {
@@ -590,8 +688,12 @@ fn invoke(var: &str, a: &[Json]) -> Json {
         "config-threads" => {
             let k = arg(1).i32();
             if k < 0 { panic!("config-threads: {k} is not 0 (serial) or more"); }
+            let id = arg(0).i32();
+            if k > 1 && RASTER_CONFIGS.with(|ids| ids.borrow().contains(&id)) {
+                ok::<()>(Err(nome_api::Error::config("a pod raster backend requires serial execution")));
+            }
             CONFIGS.with(|c| {
-                if let Some(cfg) = c.borrow_mut().get_mut(arg(0).i32() as usize) { cfg.threads(k as usize); }
+                if let Some(cfg) = c.borrow_mut().get_mut(id as usize) { cfg.threads(k as usize); }
             });
             Json::Null
         }
@@ -1214,72 +1316,104 @@ fn invoke(var: &str, a: &[Json]) -> Json {
     }
 }
 
-fn main() {
-    let mut stdin = std::io::stdin();
-    let mut stdout = std::io::stdout();
-    while let Some(msg) = read_ben(&mut stdin) {
-        let op = msg.get("op").map(|b| b.as_str()).unwrap_or_default();
-        match op.as_str() {
-            "describe" => {
-                let mut out = Vec::new();
-                describe().write(&mut out);
-                let _ = stdout.write_all(&out);
-                let _ = stdout.flush();
+fn caught_invoke(name: &str, args: &[Json]) -> PodResult {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| invoke(name, args)))
+        .map_err(|p| {
+            if let Some(e) = p.downcast_ref::<nome_api::Error>() {
+                return e.clone();
             }
+            let message = p.downcast_ref::<String>().map(String::as_str)
+                .or_else(|| p.downcast_ref::<&str>().copied())
+                .unwrap_or("nome stopped and said nothing");
+            nome_api::Error::diagnosed(message)
+        })
+}
+
+fn dispatch(calls: mpsc::Receiver<Invocation>, replies: mpsc::Sender<Reply>) {
+    while let Ok((name, args)) = calls.recv() {
+        let raster = name == "raster-start";
+        if raster {
+            RASTER_SESSION.with(|slot| *slot.borrow_mut() = Some(RasterSession {
+                replies: replies.clone(), notices: Vec::new(),
+            }));
+        }
+        let mut result = caught_invoke(&name, &args);
+        if raster {
+            let notices = RASTER_SESSION.with(|slot| slot.borrow_mut().take())
+                .map(|session| session.notices).unwrap_or_default();
+            result = result.map(|value| raster_event("done", value, notices));
+        }
+        if replies.send(Reply::Done(result)).is_err() { break }
+    }
+}
+
+fn invoke_reply(id: &str, result: PodResult) -> Ben {
+    let mut fields = vec![(b"id".to_vec(), bstr(id))];
+    let mut status = vec![bstr("done")];
+    match result {
+        Ok(value) => fields.push((b"value".to_vec(), bstr(&json_text(&value)))),
+        Err(err) => {
+            let data = json_text(&Json::Obj(vec![
+                ("kind".into(), Json::Str(err.kind().as_str().into())),
+                ("name".into(), Json::Str(err.name().into())),
+            ]));
+            fields.push((b"ex-message".to_vec(), bstr(err.message())));
+            fields.push((b"ex-data".to_vec(), bstr(&data)));
+            status.push(bstr("error"));
+        }
+    }
+    fields.push((b"status".to_vec(), Ben::List(status)));
+    Ben::Dict(fields)
+}
+
+fn main() {
+    let mut stdin = std::io::stdin().lock();
+    let mut stdout = std::io::stdout().lock();
+    let (calls, requests) = mpsc::channel();
+    let (answers, replies) = mpsc::channel();
+    let worker = std::thread::spawn(move || dispatch(requests, answers));
+    let mut pending: Option<mpsc::Sender<RasterAnswer>> = None;
+    while let Some(msg) = read_ben(&mut stdin) {
+        let op = msg.get("op").map(Ben::as_str).unwrap_or_default();
+        let reply = match op.as_str() {
+            "describe" => describe(),
             "invoke" => {
-                let id = msg.get("id").map(|b| b.as_str()).unwrap_or_default();
-                let var = msg.get("var").map(|b| b.as_str()).unwrap_or_default();
+                let id = msg.get("id").map(Ben::as_str).unwrap_or_default();
+                let var = msg.get("var").map(Ben::as_str).unwrap_or_default();
                 let name = var.rsplit('/').next().unwrap_or("").to_string();
-                let args = msg.get("args").map(|b| b.as_str()).unwrap_or_default();
-                let list = match parse_json(&args) {
+                let args = msg.get("args").map(Ben::as_str).unwrap_or_default();
+                let args = match parse_json(&args) {
                     Json::Arr(v) => v,
                     other => vec![other],
                 };
-                // A PANIC IS CAUGHT AND ANSWERED AS AN ERROR, because nome reports a
-                // breached limit (SPEC §5.5) and a refused document (SPEC §2.0.1) by
-                // name -- and a pod that died would take the client's whole session
-                // with it and say nothing. `status ["done" "error"]` is the
-                // protocol's way to say it, and `ex-message` carries nome's sentence.
-                let done = std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| invoke(&name, &list)));
-                let reply = match done {
-                    Ok(v) => Ben::Dict(vec![
-                        (b"id".to_vec(), bstr(&id)),
-                        (b"value".to_vec(), bstr(&json_text(&v))),
-                        (b"status".to_vec(), Ben::List(vec![bstr("done")])),
-                    ]),
-                    Err(p) => {
-                        // nome's own error (D1484) carries its kind and name;
-                        // a panic of the pod's own is worded by kin's table.
-                        let err = match p.downcast_ref::<nome_api::Error>() {
-                            Some(e) => e.clone(),
-                            None => nome_api::Error::diagnosed(&match p.downcast_ref::<&str>() {
-                                Some(s) => (*s).to_string(),
-                                None => match p.downcast_ref::<String>() {
-                                    Some(s) => s.clone(),
-                                    None => "nome stopped and said nothing".to_string(),
-                                },
-                            }),
-                        };
-                        let data = json_text(&Json::Obj(vec![
-                            ("kind".into(), Json::Str(err.kind().as_str().into())),
-                            ("name".into(), Json::Str(err.name().into()))]));
-                        Ben::Dict(vec![
-                            (b"id".to_vec(), bstr(&id)),
-                            (b"ex-message".to_vec(), bstr(err.message())),
-                            (b"ex-data".to_vec(), bstr(&data)),
-                            (b"status".to_vec(), Ben::List(vec![
-                                bstr("done"), bstr("error")])),
-                        ])
+                let result = if name == "raster-answer" && pending.is_some() {
+                    if let Some(tx) = pending.take() {
+                        let _ = tx.send(raster_answer(&args));
                     }
+                    replies.recv()
+                } else if pending.is_some() {
+                    Ok(Reply::Done(Err(nome_api::Error::config("answer the pending raster request before invoking another var"))))
+                } else {
+                    if calls.send((name, args)).is_err() { break }
+                    replies.recv()
                 };
-                let mut out = Vec::new();
-                reply.write(&mut out);
-                let _ = stdout.write_all(&out);
-                let _ = stdout.flush();
+                match result {
+                    Ok(Reply::Done(value)) => invoke_reply(&id, value),
+                    Ok(Reply::Raster(unit, answer)) => {
+                        pending = Some(answer);
+                        invoke_reply(&id, Ok(unit))
+                    }
+                    Err(_) => break,
+                }
             }
-            "shutdown" => break,
             _ => break,
-        }
+        };
+        let mut out = Vec::new();
+        reply.write(&mut out);
+        if stdout.write_all(&out).and_then(|_| stdout.flush()).is_err() { break }
     }
+    drop(pending);
+    drop(calls);
+    drop(replies);
+    let _ = worker.join();
 }

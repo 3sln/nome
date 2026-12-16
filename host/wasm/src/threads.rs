@@ -2,7 +2,7 @@
 // started ONCE, parked between runs, running whatever units reach the engine's
 // executor.
 //
-// ONLY IN THE `wasm32-wasip1-threads` BUILD. The import-free module
+// ONLY IN THE `wasm32-wasip1-threads` BUILD. The serial module
 // (`wasm32-unknown-unknown`) has no threads and never compiles this file; it
 // stays the default and the fallback (docs/research/parallel-pages.md §3.3).
 //

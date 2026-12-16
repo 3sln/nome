@@ -16,6 +16,55 @@ void main() {
     expect(Nome.version, want);
   });
 
+  test('a partial raster backend draws flat paint and falls back for gradients', () {
+    const flat = '<style>@page{size:24px 24px;margin:0}body{margin:0}</style><div style="height:24px;background:red"></div>';
+    final gradient = flat.replaceFirst('background:red', 'background:linear-gradient(red,blue)');
+    const settings = {'output-format': 'png'};
+    final reference = Nome(const NomeConfig(settings: settings));
+    addTearDown(reference.close);
+    final notices = <String>[];
+    final failure = StateError('the fake rasterizer stopped');
+    var calls = 0;
+    var failDraw = false;
+    var shortDraw = false;
+    final backend = RasterBackend('partial', ['fill', 'transform'], (tape, width, height, dpi, space) {
+      calls++;
+      if (failDraw) throw failure;
+      if (shortDraw) return Uint8List(1);
+      final header = ByteData.sublistView(tape);
+      expect(header.getInt32(12, Endian.little), width);
+      expect(header.getInt32(16, Endian.little), height);
+      expect(header.getInt32(20, Endian.little), dpi);
+      expect(space, 'srgb');
+      final rgba = Uint8List(width * height * 4);
+      for (var i = 0; i < rgba.length; i += 4) {
+        rgba[i + 1] = 255;
+        rgba[i + 3] = 255;
+      }
+      return rgba;
+    }, notice: notices.add);
+    final nome = Nome(NomeConfig(settings: settings, rasterBackend: backend));
+    addTearDown(nome.close);
+    expect(nome.render(flat), isNot(reference.render(flat)));
+    expect(nome.render(gradient), reference.render(gradient));
+    expect(calls, 1);
+    expect(notices, hasLength(2));
+    expect(notices.first, contains('drawn by the raster backend'));
+    expect(notices.last, contains('lacks gradient-linear'));
+    failDraw = true;
+    expect(() => nome.render(flat), throwsA(isA<NomeException>()
+        .having((e) => e.kind, 'kind', 'refused')
+        .having((e) => e.message, 'message', startsWith('raster-backend-failed:'))
+        .having((e) => e.cause, 'cause', same(failure))));
+    failDraw = false;
+    shortDraw = true;
+    expect(() => nome.render(flat), throwsA(isA<NomeException>()
+        .having((e) => e.kind, 'kind', 'refused')
+        .having((e) => e.message, 'message', contains('pixel bytes'))));
+    shortDraw = false;
+    expect(nome.render(flat), isNot(reference.render(flat)));
+  });
+
   test('a breached limit is a NomeException naming the limit', () {
     final nome = Nome(const NomeConfig(limits: {'nodes': 1}));
     expect(

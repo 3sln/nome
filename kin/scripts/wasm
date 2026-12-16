@@ -238,6 +238,101 @@ else
 fi
 
 
+# --- raster callbacks (D1781–D1782) ------------------------------------------
+cat > "$work/raster.mjs" <<JS
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { load, Medium } from "$repo/sdk/js/nome.mjs";
+const nome = await load("$work/wasm/nome.wasm");
+const profile = readFileSync("$repo/test/icc/rgb-para.icc");
+JS
+cat >> "$work/raster.mjs" <<'JS'
+const flat = '<style>@page{size:24px 24px;margin:0}body{margin:0}</style><div style="height:24px;background:red"></div>';
+const gradient = flat.replace("background:red", "background:linear-gradient(red,blue)");
+const config = nome.config().setting("output-format", "png");
+const builtin = config.build();
+const notes = [];
+let calls = 0, failDraw = false, shortDraw = false;
+const engine = config.rasterBackend({
+  name: "partial", capabilities: ["fill", "transform"],
+  render(tape, width, height, dpi, space) {
+    calls++;
+    if (failDraw) throw Error("the fake rasterizer stopped");
+    if (shortDraw) return new Uint8Array(1);
+    const header = new DataView(tape.buffer);
+    assert.deepEqual([header.getInt32(12, true), header.getInt32(16, true), header.getInt32(20, true), space],
+                     [width, height, dpi, "srgb"]);
+    const pixels = new Uint8Array(width * height * 4);
+    for (let i = 0; i < pixels.length; i += 4) {
+      pixels[i + 1] = 255;
+      pixels[i + 3] = 255;
+    }
+    return pixels;
+  },
+  notice: line => notes.push(line),
+}).build();
+const m = new Medium(1536, 1536, 1536);
+assert.notDeepEqual(await engine.render(flat, m), await builtin.render(flat, m));
+assert.deepEqual(await engine.render(gradient, m), await builtin.render(gradient, m));
+assert.equal(calls, 1);
+assert.equal(notes.length, 2);
+assert.match(notes[0], /drawn by the raster backend/);
+assert.match(notes[1], /lacks gradient-linear/);
+failDraw = true;
+await assert.rejects(() => engine.render(flat, m),
+  e => e.kind === "refused" && e.code === "raster-backend-failed" && /fake rasterizer stopped/.test(e.message));
+assert.equal(nome.dead, false);
+failDraw = false;
+shortDraw = true;
+await assert.rejects(() => engine.render(flat, m),
+  e => e.kind === "refused" && e.code === "raster-backend-failed" && /pixel bytes/.test(e.message));
+shortDraw = false;
+assert.notDeepEqual(await engine.render(flat, m), await builtin.render(flat, m));
+const copied = config._copy().build();
+config.rasterBackend(null);
+assert.deepEqual(await config.build().render(flat, m), await builtin.render(flat, m));
+assert.deepEqual(await copied.render(flat, m), await engine.render(flat, m));
+assert.notDeepEqual(await engine.render(flat, m), await builtin.render(flat, m));
+
+const icc = `<style>@page{size:24px 24px;margin:0}body{margin:0}
+  @color-profile --test {src:url(probe:profile)}
+  div{height:12px}</style><div style="background:color(--test .1 .2 .3)"></div>
+  <div style="background:color(--test .3 .2 .1)"></div>`;
+const colour = nome.config().setting("output-format", "png").resolver("probe", () => profile);
+const iccBuiltin = colour.build();
+const iccNotices = [];
+let routed = 0;
+const painter = {
+  name: "icc-probe", capabilities: ["fill", "transform"],
+  render(tape, width, height) {
+    const header = new DataView(tape.buffer);
+    const word = i => header.getInt32(i * 4, true);
+    const dir = word(16);
+    assert.equal(word(1), 2);
+    assert.equal(word(dir), 1);
+    assert.equal(word(dir + 1), 2);
+    const start = (dir + word(dir + 5)) * 4;
+    assert.deepEqual(tape.slice(start, start + word(dir + 4)), Uint8Array.from(profile));
+    routed++;
+    return new Uint8Array(width * height * 4);
+  },
+  notice: line => iccNotices.push(line),
+};
+assert.deepEqual(await colour.rasterBackend(painter).build().render(icc, m), await iccBuiltin.render(icc, m));
+assert.match(iccNotices.at(-1), /lacks color-icc/);
+assert.equal(routed, 0);
+painter.capabilities.push("color-icc");
+assert.notDeepEqual(await colour.rasterBackend(painter).build().render(icc, m), await iccBuiltin.render(icc, m));
+assert.equal(routed, 1);
+JS
+if guarded 60 "$work/raster.out" "$work/raster.err" "$NODE" "$work/raster.mjs"; then
+  echo "  ok   JavaScript raster callbacks draw eligible units, route gradients to the built-in and recover after a named error"
+else
+  echo "  FAIL JavaScript raster callbacks:"
+  head -25 "$work/raster.err" | sed 's/^/    /'
+  bad=1
+fi
+
 # --- the built DOM (D1467) ---------------------------------------------------
 #
 # THE TREE IS THE DOCUMENT INPUT here too: an XML document built through

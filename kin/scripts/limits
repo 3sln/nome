@@ -247,7 +247,7 @@ fi
 if [ -z "$selection" ] || [ "$selection" = raster ]; then
   run_all raster
   agree "a raster backend draws the units it can, the built-in the rest, by name" \
-    "tape:same outline:same fake:page1-drawn,page2-builtin backend=1 builtin=1:gradient-linear island:drawn refused:raster-backend-failed refused:raster-backend-failed reused"
+    "tape:same outline:same fake:page1-drawn,page2-builtin backend=1 builtin=1:gradient-linear island:drawn primitive:drawn refused:raster-backend-failed refused:raster-backend-failed reused"
   [ "$fails" -eq 0 ] || exit 1
 fi
 # D1698 (BG3a): GENERATORS (`Config.generator`). In every host: a generator's

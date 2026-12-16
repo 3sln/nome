@@ -649,7 +649,7 @@ impl Executor for SerialExecutor {
 /// unit indices from one `AtomicUsize` inside `std::thread::scope`, so no
 /// worker outlives the run. NO CRATE. Fewer than two threads is the serial
 /// loop, and so is `wasm32-unknown-unknown`, whose `std::thread::spawn` panics
-/// (H7): the import-free module never runs a unit off its one thread. A unit's
+/// (H7): the serial module runs every unit on its one thread. A unit's
 /// panic is caught, every other unit still runs, and the lowest-index panic is
 /// resumed after the join.
 pub struct ThreadsExecutor {
@@ -1164,13 +1164,13 @@ pub fn raster_each(tapes: &Cells, spans: &Cells, faces: &[&[u8]], data: &Cells, 
 //
 // B27 RQ8: an embedder-supplied raster backend draws the raster units (PNG
 // pages; PDF/SVG raster islands) it declares every capability for, from the
-// unit lowered to tape v1 (`nome.rastertape`, docs/raster-backend.md);
+// unit lowered to raster tape (`nome.rastertape`, docs/raster-backend.md);
 // `nome.rasterroute` decides, per unit, and says which drew it. Thin
 // plumbing: the stream's words as little-endian bytes out, the backend's
 // premultiplied RGBA bytes back in, a failure raised by name.
 
-/// A raster backend (D1728): draws tape v1 streams. `render` answers
-/// `width * height * 4` bytes of PREMULTIPLIED 8-bit sRGB RGBA, rows top to
+/// A raster backend (D1728): draws raster tape streams. `render` answers
+/// `width * height * 4` bytes of premultiplied RGBA8 in the requested colour space, rows top to
 /// bottom; it may be called from several threads at once (PNG pages are
 /// executor units), hence `Send + Sync`.
 pub trait RasterBackend: Send + Sync {
@@ -1179,7 +1179,7 @@ pub trait RasterBackend: Send + Sync {
     /// Tape v1's capability words the backend draws (`fill`,
     /// `gradient-mesh`, ...); a word nome does not know is ignored.
     fn capabilities(&self) -> Vec<String>;
-    /// Draws one unit: `stream` is a tape v1 stream, the device size and dpi
+    /// Draws one unit: `stream` is a raster tape stream, the device size and dpi
     /// its header's, `color_space` "srgb". An `Err` fails the render with
     /// `raster-backend-failed`.
     fn render(&self, stream: &[u8], width: u32, height: u32, dpi: u32, color_space: &str)
@@ -1193,7 +1193,7 @@ pub trait RasterBackend: Send + Sync {
 #[derive(Clone)]
 pub struct RasterInstall {
     pub backend: std::sync::Arc<dyn RasterBackend>,
-    pub caps: i32,
+    pub caps: i64,
 }
 
 thread_local! {
@@ -1234,7 +1234,7 @@ fn current_raster() -> Option<RasterInstall> {
 
 // @kin:link:form:raster-backend-caps: {:template "crate::port::raster_backend_caps()" :arity 0}
 /// The installed backend's capability bits, or -1 when none is installed.
-pub fn raster_backend_caps() -> i32 {
+pub fn raster_backend_caps() -> i64 {
     match current_raster() { Some(r) => r.caps, None => -1 }
 }
 
@@ -1244,15 +1244,16 @@ pub fn raster_backend_failed(name: &str, w: i32, h: i32, why: &str) -> ! {
 }
 
 // @kin:link:form:raster-backend-draw: {:template "crate::port::raster_backend_draw({0}, {1}, {2}, {3}, {4}, {5})" :arity 6}
-/// Hands the installed backend a tape v1 stream and appends its w x h x 4
+/// Hands the installed backend a raster tape stream and appends its w x h x 4
 /// premultiplied channels to `out`, one cell each. Answers 0; any failure is
 /// `raster-backend-failed`.
-pub fn raster_backend_draw(stream: &Cells, w: i32, h: i32, dpi: i32, _space: i32, out: &mut Cells) -> i32 {
+pub fn raster_backend_draw(stream: &Cells, w: i32, h: i32, dpi: i32, space: i32, out: &mut Cells) -> i32 {
     let Some(r) = current_raster() else { raster_backend_failed("", w, h, "no raster backend is installed") };
     let mut bytes = Vec::with_capacity(stream.v.len() * 4);
     for &v in &stream.v { bytes.extend_from_slice(&(v as u32).to_le_bytes()); }
+    let cs = if space == 1 { "linear-srgb" } else { "srgb" };
     let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        r.backend.render(&bytes, w.max(0) as u32, h.max(0) as u32, dpi.max(0) as u32, "srgb")
+        r.backend.render(&bytes, w.max(0) as u32, h.max(0) as u32, dpi.max(0) as u32, cs)
     }));
     let px = match got {
         Ok(Ok(px)) => px,

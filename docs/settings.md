@@ -115,7 +115,7 @@ budget is a page's (D1714): the islands of one page share it, and a later
 page starts again from the document's source pixels.
 `filter-dpi=96` reproduces the earlier PDF output.
 
-PNG pages and these islands are *raster units*. An embedder can hand them to
+PNG pages, these islands and sampled filter primitives are *raster units*. An embedder can hand them to
 a raster backend of its own: a `Config` call on every SDK, not a setting,
 and the CLI's `--raster-backend`. The backend draws the units it declares
 every capability for, from a documented stream called tape v1, and the
@@ -696,8 +696,8 @@ lines in your code -- rayon `pool.install(|| (0..n).into_par_iter().for_each(|i|
 job(i)))`, an `errgroup` with `SetLimit`, TBB `parallel_for` -- and nome depends
 on none of them.
 
-JavaScript has two modules (D1498). The default, `nome.wasm`, is
-`wasm32-unknown-unknown` and imports nothing; it has no threads. `load(path,
+JavaScript has two modules (D1498). The default, `nome.wasm`, is the
+single-threaded `wasm32-unknown-unknown` build. `load(path,
 {threads: k})` with `k` above 1 loads `nome-threads.wasm` instead, built for
 `wasm32-wasip1-threads`: one shared memory, a pool of `k - 1` Workers started
 once and parked between renders, the calling thread the `k`th. It needs
@@ -705,7 +705,9 @@ once and parked between renders, the calling thread the `k`th. It needs
 (`Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy:
 require-corp`) and nome loaded in a Worker, since the main thread may not block
 -- and falls back to the serial module, saying why in `nome.threadsFallback`,
-where it cannot run. The bytes are the same either way.
+where it cannot run. The bytes are the same either way. Both modules import
+the [raster callbacks](raster-backend.md#the-port). An engine with a JavaScript
+raster backend emits on the calling JavaScript thread.
 
 Small documents have nothing to split: for them a service runs N documents on
 N threads, which engines already allow (no global render lock). The executor is

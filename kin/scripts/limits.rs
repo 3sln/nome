@@ -792,14 +792,24 @@ fn raster_scenario() -> String {
         let mut c = Config::new(); c.setting("pdf-ua", "no").unwrap(); c.raster_backend(b); Engine::new(&c)
     };
     let pwant = pdf(None).render(RASTER_ISLAND, m()).unwrap_or_default();
-    let island = Arc::new(FakeRaster::default());
+    let island = Arc::new(FakeRaster { lacks: "filter-blur", ..Default::default() });
     let pgot = pdf(Some(island.clone())).render(RASTER_ISLAND, m());
     let notes = island.notes.lock().unwrap().iter()
         .filter(|n| n.starts_with("filter island (") && n.ends_with(": drawn by the raster backend")).count();
     let drawn = island.drawn.load(std::sync::atomic::Ordering::SeqCst);
-    match pgot {
-        Ok(p) if p != pwant && notes > 0 && drawn == notes => out.push("island:drawn".into()),
-        r => out.push(format!("island:wrong({:?} {} {})", r.err().map(|e| e.to_string()), notes, drawn)),
+    match &pgot {
+        Ok(p) if *p != pwant && notes == 1 && drawn == notes && raster_words(&island.notes.lock().unwrap()) == "backend=1 builtin=1:filter-blur" => out.push("island:drawn".into()),
+        r => out.push(format!("island:wrong({:?} {} {})", r.as_ref().err().map(|e| e.to_string()), notes, drawn)),
+    }
+    let native = Arc::new(FakeRaster::default());
+    let ngot = pdf(Some(native.clone())).render(RASTER_ISLAND, m());
+    if ngot.is_ok() && ngot.ok() != pgot.ok() &&
+        native.drawn.load(std::sync::atomic::Ordering::SeqCst) == 2 &&
+        raster_words(&native.notes.lock().unwrap()) == "backend=2 builtin=0:"
+    {
+        out.push("primitive:drawn".into());
+    } else {
+        out.push("primitive:wrong".into());
     }
     out.push(word(png(Some(Arc::new(FakeRaster { fail: "error", ..Default::default() }))).render(RASTER_DOC, m())));
     out.push(word(png(Some(Arc::new(FakeRaster { fail: "short", ..Default::default() }))).render(RASTER_DOC, m())));

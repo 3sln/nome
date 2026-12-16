@@ -29,18 +29,19 @@
            [nome.backdroptape :refer [bt-group-capture]]
            [nome.svggeom :refer [vg-sin vg-cos]]
            [nome.pow :refer [po-pow]]
-           [nome.rasterroute :refer [rr-render rr-svg-filter-island]]
+           [nome.rasterroute :refer [rr-render rr-svg-filter-island rr-filter-route rr-filter-draw]]
+           [nome.rastertape :refer [rt-filter-unit rt-valid]]
            [nome.island :refer [ix-fits ix-reserve ix-cost-at ix-flat]]
            [nome.limits :refer [lk-charge-pixels]]
-           [nome.surface :refer [su-mul su-unpremul]]
-           [nome.blur :refer [bu-blur-axes]]
+           [nome.surface :refer [su-mul su-unpremul su-width su-height su-get su-set]]
+           [nome.blur :refer [bu-blur bu-blur-axes]]
            [nome.blend :refer [bl-blend]]
            [nome.convert :refer [cv-srgb-to-linear cv-srgb-from-linear]]
            [nome.shadowvalue :refer [sv-alpha]]
-           [nome.filtermath :refer [fm-component]]
+           [nome.filtermath :refer [fm-component fm-pack fm-run]]
            [nome.displaylist :refer [dl-floor-div dl-op dl-next dl-arg dl-fill-colour dl-glyph-colour dl-put-fill dl-put-clip dl-put-unclip dl-put-owner dl-put-transform dl-put-untransform dl-put-group dl-put-ungroup]]
            [nome.vectorpath :refer [vp-div]]
-           [kin.lang :refer [defn defdata declarefn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+           [kin.lang :refer [defn defdata declarefn return let set while if do comment + - * quot rem < > <= >= == != and or bit-and]]))
 
 (defn ^:pub ^I32 fq-max-pixels [] (return 4194304))
 
@@ -824,18 +825,39 @@
       (set y (+ y 1))))
   (return 0))
 
-(defn ^I32 fq-primitive [^Cells g ^I32 at ^I32 w ^I32 h ^I32 dpi ^I32 left ^I32 top ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1
-                         ^Cells results ^Cells spaces ^Cells rects
-                         ^Cells sg ^Cells sa ^I32 fill ^I32 stroke ^Cells paints ^Cells tolin ^Cells fromlin
-                         ^:mut ^Cells out ^:mut ^Cells budget]
-  (let [^I32 kind (cells-at g at) ^I32 in1 (cells-at g (+ at 1)) ^I32 in2 (cells-at g (+ at 2))
-        ^I32 space (cells-at g (+ at 7)) ^I32 p (+ at (sf-fixed)) ^I32 n (* (* w h) 4)
-        ^Cells a (new-cells) ^Cells b (new-cells) ^I32 index (cells-len spaces)]
-    (lk-charge-pixels budget w h)
-    (if (and (>= in1 -6) (< in1 index)) (fq-input in1 space results spaces sg sa fill stroke paints w h tolin fromlin a))
-    (if (and (>= in2 -6) (< in2 index)) (fq-input in2 space results spaces sg sa fill stroke paints w h tolin fromlin b))
-    (if (< (cells-len a) n) (fq-zero a n))
-    (if (< (cells-len b) n) (fq-zero b n))
+(defn ^I32 fq-css-rgb [^Cells program ^:mut ^Cells pixels]
+  (let [^I32 w (su-width pixels) ^I32 h (su-height pixels) ^:mut ^I32 y 0]
+    (while (< y h)
+      (let [^:mut ^I32 x 0]
+        (while (< x w)
+          (let [^I32 alpha (su-get pixels x y 3)
+                ^I32 input (fm-pack (su-unpremul (su-get pixels x y 0) alpha)
+                                    (su-unpremul (su-get pixels x y 1) alpha)
+                                    (su-unpremul (su-get pixels x y 2) alpha) alpha)
+                ^I32 colour (fm-run program input)]
+            (su-set pixels x y (su-mul (fm-component colour 0) alpha)
+                    (su-mul (fm-component colour 1) alpha) (su-mul (fm-component colour 2) alpha) alpha)
+            (set x (+ x 1))))
+        (set y (+ y 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 fq-css-colour [^Cells program ^I32 dpi ^I32 left ^I32 top ^:mut ^Cells pixels]
+  (let [^I32 w (su-width pixels) ^I32 h (su-height pixels)]
+    (if (== (rr-filter-route 18 w h 0) 0) (return (fq-css-rgb program pixels)))
+    (let [^Cells params (new-cells) ^Cells samples (new-cells) ^Cells result (new-cells) ^:mut ^I32 i 0]
+      (while (< i (cells-len program))
+        (do (cells-append params program i 2)
+            (set i (+ i 5))))
+      (cells-append samples pixels 2 (* (* w h) 4))
+      (rr-filter-draw 18 w h dpi 0 left top 0 0 w h params samples result)
+      (cells-drop pixels 2)
+      (cells-append pixels result 0 (cells-len result))))
+  (return 0))
+
+(defn ^I32 fq-apply [^I32 kind ^Cells g ^I32 p ^I32 w ^I32 h ^I32 dpi ^I32 left ^I32 top
+                     ^I32 space ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1 ^Cells region ^Cells tile
+                     ^Cells a ^Cells b ^Cells tolin ^:mut ^Cells out ^:mut ^Cells budget]
+  (let [^I32 n (* (* w h) 4)]
     (if (== kind 1)
       (return (fq-flood out n (cells-at g p) (cells-at g (+ p 1)) space tolin 0 0 w h w)))
     (if (== kind 2)
@@ -844,16 +866,6 @@
       (return (fq-blur a w h (fq-sigma (cells-at g p) dpi) (fq-sigma (cells-at g (+ p 1)) dpi) out budget)))
     (if (== kind 4)
       (return (fq-composite a b (cells-at g p) (cells-at g (+ p 1)) (cells-at g (+ p 2)) (cells-at g (+ p 3)) (cells-at g (+ p 4)) out)))
-    (if (== kind 5)
-      (let [^:mut ^I32 k 0 ^Cells layer (new-cells)]
-        (fq-zero out n)
-        (while (< k (cells-at g p))
-          (let [^I32 code (cells-at g (+ p 1 k))]
-            (if (and (>= code -6) (< code index))
-              (do (fq-input code space results spaces sg sa fill stroke paints w h tolin fromlin layer)
-                  (fq-over out layer)))
-            (set k (+ k 1))))
-        (return 0)))
     (if (== kind 6) (return (fq-matrix a g p out)))
     (if (== kind 7) (return (fq-blend a b (cells-at g p) out)))
     (if (== kind 8)
@@ -873,18 +885,160 @@
         (if (or (<= rx 0) (<= ry 0)) (return (fq-copy a 0 n out)))
         (return (fq-morph a w h (cells-at g p) (fq-round rx dpi) (fq-round ry dpi) out))))
     (if (== kind 11)
-      (do (if (< in1 0) (return (fq-copy a 0 n out)))
-          (return (fq-tile a w h (cells-at rects (* in1 4)) (cells-at rects (+ (* in1 4) 1))
-                           (cells-at rects (+ (* in1 4) 2)) (cells-at rects (+ (* in1 4) 3)) out))))
+      (do (if (== (cells-len tile) 0) (return (fq-copy a 0 n out)))
+          (return (fq-tile a w h (cells-at tile 0) (cells-at tile 1)
+                           (cells-at tile 2) (cells-at tile 3) out))))
     (if (== kind 12)
-      (return (fq-turbulence g p w h dpi left top space x0 y0 x1 y1 (cells-at g (+ at 3)) (cells-at g (+ at 4))
-                             (cells-at g (+ at 5)) (cells-at g (+ at 6)) out)))
+      (return (fq-turbulence g p w h dpi left top space x0 y0 x1 y1
+                             (cells-at region 0) (cells-at region 1)
+                             (cells-at region 2) (cells-at region 3) out)))
     (if (== kind 13)
       (return (fq-displace a b w h (fq-round (cells-at g p) dpi) (fq-round (cells-at g (+ p 3)) dpi)
                            (cells-at g (+ p 1)) (cells-at g (+ p 2)) out)))
     (if (== kind 14) (return (fq-convolve a g p w h out)))
     (if (or (== kind 15) (== kind 16)) (return (fq-light a g p kind w h dpi left top space tolin out)))
+    (if (== kind 17)
+      (let [^Cells src (new-cells) ^Cells dst (new-cells)]
+        (cells-push src w) (cells-push src h)
+        (cells-append src a 0 n)
+        (bu-blur dst src (new-cells) (cells-at g p))
+        (return (fq-copy dst 2 n out))))
+    (if (== kind 18)
+      (let [^Cells program (new-cells) ^Cells surface (new-cells) ^:mut ^I32 i p
+            ^I32 end (+ p (cells-at g 25))]
+        (while (< i end)
+          (do (cells-append program g i 2)
+              (cells-fill program 3 0)
+              (set i (+ i 2))))
+        (cells-push surface w) (cells-push surface h)
+        (cells-append surface a 0 n)
+        (fq-css-rgb program surface)
+        (return (fq-copy surface 2 n out))))
     (fq-zero out n))
+  (return 0))
+
+(defn ^I32 fq-filter-inputs [^I32 kind]
+  (if (or (== kind 1) (== kind 12) (== kind 5)) (return 0))
+  (if (or (== kind 4) (== kind 7) (== kind 13)) (return 2))
+  (return 1))
+
+(defn ^I32 fq-filter-budget [^I32 kind ^Cells g ^I32 p ^I32 w ^I32 h ^I32 dpi ^:mut ^Cells budget]
+  (let [^I32 k (+ p (* (quot kind 8) 2))]
+    (if (or (== kind 3) (== kind 8))
+      (let [^I32 sx (fq-sigma (cells-at g k) dpi) ^I32 sy (fq-sigma (cells-at g (+ k 1)) dpi)]
+        (if (and (>= sx 0) (>= sy 0) (or (> sx 0) (> sy 0)))
+          (do (lk-charge-pixels budget w h) (lk-charge-pixels budget w h))))))
+  (return 0))
+
+(defn ^I32 fq-primitive [^Cells g ^I32 at ^I32 w ^I32 h ^I32 dpi ^I32 left ^I32 top ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1
+                         ^Cells results ^Cells spaces ^Cells rects
+                         ^Cells sg ^Cells sa ^I32 fill ^I32 stroke ^Cells paints ^Cells tolin ^Cells fromlin
+                         ^:mut ^Cells out ^:mut ^Cells budget]
+  (let [^I32 kind (cells-at g at) ^I32 in1 (cells-at g (+ at 1)) ^I32 in2 (cells-at g (+ at 2))
+        ^I32 space (cells-at g (+ at 7)) ^I32 p (+ at (sf-fixed)) ^I32 n (* (* w h) 4)
+        ^Cells a (new-cells) ^Cells b (new-cells) ^I32 index (cells-len spaces)]
+    (lk-charge-pixels budget w h)
+    (if (and (>= in1 -6) (< in1 index)) (fq-input in1 space results spaces sg sa fill stroke paints w h tolin fromlin a))
+    (if (and (>= in2 -6) (< in2 index)) (fq-input in2 space results spaces sg sa fill stroke paints w h tolin fromlin b))
+    (if (< (cells-len a) n) (fq-zero a n))
+    (if (< (cells-len b) n) (fq-zero b n))
+    (if (== kind 5)
+      (let [^I32 routed (rr-filter-route kind w h space) ^:mut ^I32 k 0
+            ^Cells layer (new-cells) ^Cells samples (new-cells)]
+        (fq-zero out n)
+        (while (< k (cells-at g p))
+          (let [^I32 code (cells-at g (+ p 1 k))]
+            (if (and (>= code -6) (< code index))
+              (do (fq-input code space results spaces sg sa fill stroke paints w h tolin fromlin layer)
+                  (if (== routed 1) (cells-append samples layer 0 n) (fq-over out layer))))
+            (set k (+ k 1))))
+        (if (== routed 1)
+          (do (cells-drop out 0)
+              (rr-filter-draw kind w h dpi space left top x0 y0 x1 y1 (new-cells) samples out)))
+        (return 0)))
+    (let [^Cells region (new-cells) ^Cells tile (new-cells)]
+      (if (== kind 12) (cells-append region g (+ at 3) 4))
+      (if (and (== kind 11) (>= in1 0) (< in1 index)) (cells-append tile rects (* in1 4) 4))
+      (if (and (>= kind 1) (<= kind 16) (== (rr-filter-route kind w h space) 1))
+        (let [^Cells samples (new-cells) ^Cells params (new-cells) ^I32 ni (fq-filter-inputs kind)]
+          (if (>= ni 1) (cells-append samples a 0 n))
+          (if (== ni 2) (cells-append samples b 0 n))
+          (cells-append params g p (cells-at g (+ at 8)))
+          (cells-append params region 0 (cells-len region))
+          (cells-append params tile 0 (cells-len tile))
+          (fq-filter-budget kind g p w h dpi budget)
+          (return (rr-filter-draw kind w h dpi space left top x0 y0 x1 y1 params samples out))))
+      (return (fq-apply kind g p w h dpi left top space x0 y0 x1 y1 region tile a b tolin out budget)))))
+
+(defn ^I32 fq-filter-param-valid [^Cells stream ^I32 kind ^I32 np]
+  (if (== kind 1) (if (== np 2) (return 1)))
+  (if (== kind 2) (if (== np 2) (return 1)))
+  (if (== kind 3) (if (== np 3) (return 1)))
+  (if (== kind 4) (if (== np 5) (return 1)))
+  (if (== kind 5) (if (== np 0) (return 1)))
+  (if (== kind 6) (if (== np 20) (return 1)))
+  (if (or (== kind 7) (== kind 17)) (if (== np 1) (return 1)))
+  (if (== kind 8) (if (== np 6) (return 1)))
+  (if (== kind 9) (if (== np 1024) (return 1)))
+  (if (== kind 10) (if (== np 3) (return 1)))
+  (if (== kind 11) (if (or (== np 0) (== np 4)) (return 1)))
+  (if (== kind 12) (if (== np 17) (return 1)))
+  (if (== kind 13) (if (== np 4) (return 1)))
+  (if (== kind 14)
+    (if (>= np 9)
+      (let [^I32 ox (cells-at stream 27) ^I32 oy (cells-at stream 28)]
+        (if (== (cells-at stream 35) 0) (return 1))
+        (if (and (> ox 0) (> oy 0) (== (* (i64 ox) (i64 oy)) (i64 (- np 9)))) (return 1)))))
+  (if (or (== kind 15) (== kind 16)) (if (== np 13) (return 1)))
+  (if (== kind 18) (if (and (> np 0) (== (rem np 2) 0)) (return 1)))
+  (return 0))
+
+(defn ^I32 fq-filter-unpack [^Cells stream ^I32 start ^I32 size ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i size)
+      (let [^I32 word (cells-at stream (+ start i)) ^I32 low (bit-and word 16777215)]
+        (cells-push out (bit-and low 255))
+        (cells-push out (bit-and (quot low 256) 255))
+        (cells-push out (quot low 65536))
+        (let [^I32 alpha (quot (- word low) 16777216)]
+          (cells-push out (bit-and alpha 255)))
+        (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 fq-tape-render [^Cells stream ^:mut ^Cells pixels ^:mut ^Cells budget]
+  (if (or (== (rt-valid stream) 0) (== (rt-filter-unit stream) 0)) (return -1))
+  (let [^I32 w (cells-at stream 3) ^I32 h (cells-at stream 4) ^I32 dpi (cells-at stream 5)
+        ^I32 space (cells-at stream 6) ^I32 left (cells-at stream 7) ^I32 top (cells-at stream 8)
+        ^I32 kind (cells-at stream 20) ^I32 np (cells-at stream 25) ^I32 ni (cells-at stream 26)
+        ^I32 x0 (cells-at stream 21) ^I32 y0 (cells-at stream 22) ^I32 x1 (cells-at stream 23) ^I32 y1 (cells-at stream 24)]
+    (if (or (<= w 0) (<= h 0) (> (* (i64 w) (i64 h)) (i64 16777216))
+            (<= dpi 0) (> dpi 2400) (< space 0) (> space 1)
+            (< ni 0) (< np 0) (> (+ (i64 27) (i64 np)) (i64 (cells-len stream)))
+            (< x0 0) (< y0 0) (> x1 w) (> y1 h))
+      (return -1))
+    (if (and (!= kind 5) (!= ni (fq-filter-inputs kind))) (return -1))
+    (let [^I32 size (* w h) ^I32 start (+ 27 np)
+          ^I64 end (+ (i64 start) (* (i64 size) (i64 ni)))]
+      (if (or (> end (i64 (cells-len stream))) (!= end (+ (i64 18) (i64 (cells-at stream 13))))
+              (!= (+ (i64 (cells-at stream 19)) (i64 20)) end)
+              (== (fq-filter-param-valid stream kind np) 0)) (return -1))
+      (let [^Cells a (new-cells) ^Cells b (new-cells) ^Cells out (new-cells) ^Cells region (new-cells)
+            ^Cells tile (new-cells) ^Cells tolin (new-cells)]
+        (if (== kind 5)
+          (let [^:mut ^I32 i 0]
+            (fq-zero out (* size 4))
+            (while (< i ni)
+              (do (fq-filter-unpack stream (+ start (* i size)) size a)
+                  (fq-over out a) (set i (+ i 1)))))
+          (do (if (>= ni 1) (fq-filter-unpack stream start size a))
+              (if (>= ni 2) (fq-filter-unpack stream (+ start size) size b))
+              (if (== kind 12) (cells-append region stream 40 4))
+              (if (and (== kind 11) (== np 4)) (cells-append tile stream 27 4))
+              (fq-luts tolin (new-cells))
+              (fq-apply kind stream 27 w h dpi left top space x0 y0 x1 y1 region tile a b tolin out budget)))
+        (cells-push pixels w) (cells-push pixels h)
+        (cells-append pixels out 0 (cells-len out)))))
   (return 0))
 
 (defn ^I32 fq-clamp [^I32 v ^I32 low ^I32 high]

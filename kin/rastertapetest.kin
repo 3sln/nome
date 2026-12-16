@@ -4,7 +4,9 @@
             [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop cells-append blob-len blob-u8]]
             [nome.rasterdl :refer [rdl-render]]
             [nome.rastertape :refer [rt-caps rt-cap-of rt-cap-name rt-bit rt-needs rt-encode rt-render rt-valid
-                                     rt-decode rt-magic]]
+                                     rt-decode rt-magic rt-filter-encode]]
+            [nome.filtergraph :refer [fq-tape-render]]
+            [nome.cmyk :refer [cy-space]]
             [nome.rasterroute :refer [rr-route rr-outline rr-describe]]
             [nome.displaylist :refer [dl-put-curve dl-put-curve-clip dl-put-unclip dl-put-stroke dl-put-image
                                       dl-put-tile dl-put-transform dl-put-untransform]]
@@ -114,7 +116,7 @@
         (rt-cap-name k b)
         (if (== (rt-cap-of (bytes-blob b)) k) (set ok (+ ok 1)))
         (set k (+ k 1))))
-    (assert-eq ok (rt-caps) "every capability word answers its own bit")
+    (assert-eq ok (- (rt-caps) 1) "every declarable capability word answers its own bit")
     (assert-eq (rt-cap-of (text-blob "nome-only")) -1 "nome-only is not a capability a backend can have")
     (assert-eq (rt-cap-of (text-blob "fil")) -1 "a prefix is not a word")
     (assert-eq (rt-cap-of (text-blob "fills")) -1 "nor is a longer word")))
@@ -207,3 +209,47 @@
         (do (if (!= (bytes-at line i) (blob-u8 expect i)) (set same 0))
             (set i (+ i 1))))
       (assert-eq same 1 "names the unit, its size and the missing words"))))
+
+
+(deftest test-filter-tape-offset-keeps-alpha-and-channel-order
+  (let [^Cells params (new-cells) ^Cells samples (new-cells) ^Cells tape (new-cells) ^Cells surface (new-cells)]
+    (cells-push params 512) (cells-push params 0)
+    (cells-push samples 128) (cells-push samples 0) (cells-push samples 0) (cells-push samples 128)
+    (cells-push samples 0) (cells-push samples 255) (cells-push samples 0) (cells-push samples 255)
+    (rt-filter-encode 2 2 1 96 0 0 0 0 0 2 1 params samples tape)
+    (assert-eq (fq-tape-render tape surface (new-cells)) 0 "draws a half-pixel offset")
+    (assert-eq (cells-at surface 2) 64 "first red averages with transparent black")
+    (assert-eq (cells-at surface 5) 64 "first alpha averages with transparent black")
+    (assert-eq (cells-at surface 6) 64 "second red comes from the left sample")
+    (assert-eq (cells-at surface 7) 128 "second green comes from the right sample")
+    (assert-eq (cells-at surface 9) 192 "second alpha averages both samples")))
+
+(deftest test-filter-tape-flood-converts-to-linear
+  (let [^Cells params (new-cells) ^Cells tape (new-cells) ^Cells surface (new-cells)]
+    (cells-push params -8355712) (cells-push params 65536)
+    (rt-filter-encode 1 1 1 96 1 0 0 0 0 1 1 params (new-cells) tape)
+    (assert-eq (fq-tape-render tape surface (new-cells)) 0 "draws a linear RGB flood")
+    (assert-eq (cells-at surface 2) 55 "linear value of mid-grey, rounded to RGBA8")
+    (assert-eq (cells-at surface 5) 255 "alpha is independent of colour space")))
+
+(deftest test-device-ink-tape-keeps-the-screen-colour
+  (let [^Cells path (new-cells) ^Cells commands (new-cells) ^Cells tape (new-cells) ^Cells pixels (new-cells)]
+    (rtt-square path 0 0 1024)
+    (dl-put-curve commands 0 (cy-space 0 200 200 0) -65536 path)
+    (rt-encode commands (new-blobs) (new-cells) (new-cells) 0 96 1 1 0 0 0 tape)
+    (assert-eq (rt-render tape (new-blobs) pixels (new-cells)) 0 "v2 device ink draws through the reference backend")
+    (assert-eq (cells-at pixels 2) 255 "cyan-free maximum magenta and yellow make red")
+    (assert-eq (cells-at pixels 3) 0 "the resolved green channel is zero")
+    (assert-eq (cells-at pixels 5) 255 "the filled pixel is opaque")))
+
+
+(deftest test-svg-blur-tape-carries-its-edge-mode
+  (let [^Cells params (new-cells) ^Cells samples (new-cells) ^Cells tape (new-cells) ^Cells surface (new-cells)]
+    (cells-push params 1024) (cells-push params 1024) (cells-push params 1)
+    (cells-push samples 0) (cells-push samples 0) (cells-push samples 0) (cells-push samples 0)
+    (cells-push samples 255) (cells-push samples 0) (cells-push samples 0) (cells-push samples 255)
+    (cells-push samples 0) (cells-push samples 0) (cells-push samples 0) (cells-push samples 0)
+    (rt-filter-encode 3 3 1 96 0 0 0 0 0 3 1 params samples tape)
+    (assert-eq (fq-tape-render tape surface (new-cells)) 0 "the actual SVG blur parameter layout renders")
+    (assert-that (and (> (cells-at surface 9) 0) (< (cells-at surface 9) 255)) "the impulse's centre loses alpha to its neighbours")
+    (assert-that (> (cells-at surface 5) 0) "some alpha reaches the left neighbour")))

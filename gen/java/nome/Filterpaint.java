@@ -506,23 +506,21 @@ final class Filterpaint {
         Displaylist.dlPutOwner(out, fcOwner(source, owner));
         return 1;
     }
+    public static int fcPitchDpi(int pitch) {
+        int dpi = (6144 + (pitch / 2)) / pitch;
+        if (dpi < 1) {
+            return 1;
+        }
+        return dpi;
+    }
     public static int fcCompositeBudget(Port.Cells source, Port.Cells program, byte[][] faces, int w, int h, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells out, Port.Cells limitBudget) {
         Port.Cells geometry = Port.newCells();
         Port.Cells pixels = Port.newCells();
-        int y = 0;
         if (fcPixelsBudget(source, faces, w, h, bgbase, 0, 0, data, rows, geometry, pixels, limitBudget) < 0) {
             return -1;
         }
-        while (y < Surface.suHeight(pixels)) {
-            int x = 0;
-            while (x < Surface.suWidth(pixels)) {
-                int a = Surface.suGet(pixels, x, y, 3);
-                int color = Filtermath.fmRun(program, Filtermath.fmPack(Surface.suUnpremul(Surface.suGet(pixels, x, y, 0), a), Surface.suUnpremul(Surface.suGet(pixels, x, y, 1), a), Surface.suUnpremul(Surface.suGet(pixels, x, y, 2), a), a));
-                Surface.suSet(pixels, x, y, Surface.suMul(Filtermath.fmComponent(color, 0), a), Surface.suMul(Filtermath.fmComponent(color, 1), a), Surface.suMul(Filtermath.fmComponent(color, 2), a), a);
-                x += 1;
-            }
-            y += 1;
-        }
+        int pitch = Port.cellsAt(geometry, 4);
+        Filtergraph.fqCssColour(program, fcPitchDpi(pitch), Port.cellsAt(geometry, 0) / pitch, Port.cellsAt(geometry, 1) / pitch, pixels);
         return fcEmitSurface(pixels, geometry, source, owner, data, rows, out);
     }
     public static int fcComposite(Port.Cells source, Port.Cells program, byte[][] faces, int w, int h, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells out) {
@@ -540,7 +538,9 @@ final class Filterpaint {
             if (fcPixelsBudget(source, faces, w, h, bgbase, radius, 1, data, rows, geometry, pixels, limitBudget) < 0) {
                 return -1;
             }
-            Blur.buBlur(blurred, pixels, Port.newCells(), (int) ((((long) radius) * ((long) 32)) / ((long) Port.cellsAt(geometry, 4))));
+            int pitch = Port.cellsAt(geometry, 4);
+            int sigma = (int) ((((long) radius) * ((long) 32)) / ((long) Port.cellsAt(geometry, 4)));
+            Rasterroute.rrBlurSurface(pixels, sigma, fcPitchDpi(pitch), Port.cellsAt(geometry, 0) / pitch, Port.cellsAt(geometry, 1) / pitch, blurred);
             int bw = Surface.suWidth(blurred);
             int bh = Surface.suHeight(blurred);
             int id = Shadowraster.srImage(blurred, color, bw, bh, data, rows);
@@ -772,7 +772,7 @@ final class Filterpaint {
         }
         Limits.lkChargePixels(limitBudget, pw, ph);
         Limits.lkChargePixels(limitBudget, pw, ph);
-        Blur.buBlur(blurred, pixels, Port.newCells(), fcPxScale(sigma, dpi));
+        Rasterroute.rrBlurSurface(pixels, fcPxScale(sigma, dpi), dpi, x, y, blurred);
         int id = fcRgbaImage(blurred, data, rows);
         Displaylist.dlPutOwner(out, -1);
         fcIslandImage(id, x, y, pw, ph, dpi, out);
@@ -904,10 +904,10 @@ final class Filterpaint {
         }
         return 1;
     }
-    public static int fcBackdropStep(Port.Cells pixels, Port.Cells program, int at, int end, byte[][] faces, int bgbase, int x, int y, int w, int h, Port.Cells data, Port.Cells rows, Port.Cells next, Port.Cells budget) {
+    public static int fcBackdropStep(Port.Cells pixels, Port.Cells program, int at, int end, byte[][] faces, int bgbase, int x, int y, int w, int h, int dpi, Port.Cells data, Port.Cells rows, Port.Cells next, Port.Cells budget) {
         int kind = Port.cellsAt(program, at);
         if (kind == 9) {
-            return Backdropblur.bbBlur(pixels, Port.cellsAt(program, at + 1), next, budget);
+            return Backdropblur.bbBlurAt(pixels, Port.cellsAt(program, at + 1), dpi, x, y, next, budget);
         }
         Port.Cells input = Port.newCells();
         Port.Cells output = Port.newCells();
@@ -1035,7 +1035,7 @@ final class Filterpaint {
                     return -1;
                 }
                 graph += size;
-            } else if (fcBackdropStep(pixels, program, i * 5, end * 5, faces, bgbase, left, top, pw, ph, data, rows, filtered, budget) < 0) {
+            } else if (fcBackdropStep(pixels, program, i * 5, end * 5, faces, bgbase, left, top, pw, ph, dpi, data, rows, filtered, budget) < 0) {
                 return -1;
             }
             Port.cellsDrop(pixels, 0);

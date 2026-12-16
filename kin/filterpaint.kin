@@ -4,7 +4,7 @@
  (:require [nome.lang :refer [I32 I64 i32 i64 Blobs Cells new-cells]]
            [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop]]
            [nome.displaylist :refer [dl-backdrop dl-op dl-next dl-arg dl-len dl-floor-div dl-put-group dl-put-ungroup dl-put-owner dl-put-image dl-put-transform dl-put-untransform dl-put-text-mode dl-put-untext-mode dl-put-fill dl-put-clip dl-put-unclip]]
-           [nome.filtermath :refer [fm-run fm-component fm-byte fm-pack]]
+           [nome.filtermath :refer [fm-run fm-byte]]
            [nome.filterresource :refer [fi-run fi-vector fi-noop]]
            [nome.filtergradient :refer [fg-run]]
            [nome.filteradmit :refer [fu-run-raster]]
@@ -12,9 +12,9 @@
            [nome.filterraster :refer [fr-render fr-render-budget]]
            [nome.island :refer [ix-dpi ix-cost-at ix-flat]]
            [nome.rasterdl :refer [rdl-render]]
-           [nome.rasterroute :refer [rr-render rr-filter-island]]
+           [nome.rasterroute :refer [rr-render rr-filter-island rr-blur-surface]]
            [nome.backdroptape :refer [bt-capture]]
-           [nome.backdropblur :refer [bb-blur]]
+           [nome.backdropblur :refer [bb-blur-at]]
            [nome.limits :refer [lk-charge-pixels]]
            [nome.svgimage :refer [si-group si-mask-images si-mask-images-budget]]
            [nome.shadowraster :refer [sr-image sr-zlib sr-pitch]]
@@ -22,10 +22,9 @@
            [nome.shadow :refer [sh-blur-bounds]]
            [nome.lu :refer [lu-add lu-limit]]
            [nome.vectorpath :refer [vp-div vp-compose vp-error]]
-           [nome.filtergraph :refer [fq-run fq-native]]
+           [nome.filtergraph :refer [fq-run fq-native fq-css-colour]]
            [nome.svgfilter :refer [sf-tapes sf-retape sf-exportable sf-reads-backdrop]]
-           [nome.surface :refer [su-get su-set su-width su-height su-unpremul su-mul]]
-           [nome.blur :refer [bu-blur]]
+           [nome.surface :refer [su-get su-width su-height su-unpremul]]
            [kin.lang :refer [defn declarefn comment return let set while if do + - * quot rem < > <= >= == != and or]]))
 (defn ^I32 fc-copy [^Cells source ^I32 from ^I32 end ^:mut ^Cells out]
  (let [^:mut ^I32 p from] (while (< p end) (do (cells-push out (cells-at source p)) (set p (+ p 1))))) (return 0))
@@ -263,18 +262,19 @@
    (dl-put-untext-mode out) (dl-put-owner out (fc-owner source owner)))
   (return 1))
 
+(defn ^I32 fc-pitch-dpi [^I32 pitch]
+  (let [^I32 dpi (quot (+ 6144 (quot pitch 2)) pitch)]
+    (if (< dpi 1) (return 1))
+    (return dpi)))
+
 (defn ^I32 fc-composite-budget [^Cells source ^Cells program ^Blobs faces ^I32 w ^I32 h ^I32 bgbase ^I32 owner
                           ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget]
- (let [^Cells geometry (new-cells) ^Cells pixels (new-cells) ^:mut ^I32 y 0]
-  (if (< (fc-pixels-budget source faces w h bgbase 0 0 data rows geometry pixels limit-budget) 0) (return -1))
-  (while (< y (su-height pixels))
-   (let [^:mut ^I32 x 0]
-    (while (< x (su-width pixels))
-     (let [^I32 a (su-get pixels x y 3) ^I32 color (fm-run program
-                  (fm-pack (su-unpremul (su-get pixels x y 0) a) (su-unpremul (su-get pixels x y 1) a) (su-unpremul (su-get pixels x y 2) a) a))]
-      (su-set pixels x y (su-mul (fm-component color 0) a) (su-mul (fm-component color 1) a) (su-mul (fm-component color 2) a) a)
-      (set x (+ x 1)))) (set y (+ y 1))))
-  (return (fc-emit-surface pixels geometry source owner data rows out))))
+  (let [^Cells geometry (new-cells) ^Cells pixels (new-cells)]
+    (if (< (fc-pixels-budget source faces w h bgbase 0 0 data rows geometry pixels limit-budget) 0) (return -1))
+    (let [^I32 pitch (cells-at geometry 4)]
+      (fq-css-colour program (fc-pitch-dpi pitch) (quot (cells-at geometry 0) pitch)
+                     (quot (cells-at geometry 1) pitch) pixels))
+    (return (fc-emit-surface pixels geometry source owner data rows out))))
 
 (defn ^I32 fc-composite [^Cells source ^Cells program ^Blobs faces ^I32 w ^I32 h ^I32 bgbase ^I32 owner
                           ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
@@ -285,7 +285,10 @@
  (if (> radius 0)
   (let [^Cells geometry (new-cells) ^Cells pixels (new-cells) ^Cells blurred (new-cells)]
    (if (< (fc-pixels-budget source faces w h bgbase radius 1 data rows geometry pixels limit-budget) 0) (return -1))
-   (bu-blur blurred pixels (new-cells) (i32 (quot (* (i64 radius) (i64 32)) (i64 (cells-at geometry 4)))))
+   (let [^I32 pitch (cells-at geometry 4)
+         ^I32 sigma (i32 (quot (* (i64 radius) (i64 32)) (i64 (cells-at geometry 4))))]
+     (rr-blur-surface pixels sigma (fc-pitch-dpi pitch) (quot (cells-at geometry 0) pitch)
+                      (quot (cells-at geometry 1) pitch) blurred))
    (let [^I32 bw (su-width blurred) ^I32 bh (su-height blurred)]
    (let [^I32 id (sr-image blurred color bw bh data rows)]
     (dl-put-owner out -1) (dl-put-image out id (lu-add (cells-at geometry 0) dx) (lu-add (cells-at geometry 1) dy) (cells-at geometry 2) (cells-at geometry 3)))))
@@ -402,7 +405,7 @@
               (return -1))
             (lk-charge-pixels limit-budget pw ph)
             (lk-charge-pixels limit-budget pw ph)
-            (bu-blur blurred pixels (new-cells) (fc-px-scale sigma dpi))
+            (rr-blur-surface pixels (fc-px-scale sigma dpi) dpi x y blurred)
             (let [^I32 id (fc-rgba-image blurred data rows)]
               (dl-put-owner out -1) (fc-island-image id x y pw ph dpi out)
               (dl-put-owner out owner) (dl-put-text-mode out 3)
@@ -486,11 +489,11 @@
 ;; graph instead runs in the border box's own space under a dpi/96 CTM, so
 ;; its regions and lengths keep their units and its island lands on the grid.
 (defn ^I32 fc-backdrop-step [^Cells pixels ^Cells program ^I32 at ^I32 end
-                             ^Blobs faces ^I32 bgbase ^I32 x ^I32 y ^I32 w ^I32 h
+                             ^Blobs faces ^I32 bgbase ^I32 x ^I32 y ^I32 w ^I32 h ^I32 dpi
                              ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells next
                              ^:mut ^Cells budget]
   (let [^I32 kind (cells-at program at)]
-    (if (== kind 9) (return (bb-blur pixels (cells-at program (+ at 1)) next budget)))
+    (if (== kind 9) (return (bb-blur-at pixels (cells-at program (+ at 1)) dpi x y next budget)))
     (let [^Cells input (new-cells) ^Cells output (new-cells) ^I32 id (fc-rgba-image pixels data rows)]
       (dl-put-image input id (* x 64) (* y 64) (* w 64) (* h 64))
       (if (and (>= kind 0) (<= kind 6))
@@ -565,7 +568,7 @@
                   (if (< (fc-graph-budget input tail graph size faces bgbase -1 ctm 0 0 0 (new-cells) data rows output budget 96) 0) (return -1)))
                 (if (< (rdl-render output faces data rows bgbase dpi pw ph left top filtered budget) 0) (return -1))
                 (set graph (+ graph size)))
-              (if (< (fc-backdrop-step pixels program (* i 5) (* end 5) faces bgbase left top pw ph
+              (if (< (fc-backdrop-step pixels program (* i 5) (* end 5) faces bgbase left top pw ph dpi
                                        data rows filtered budget) 0)
                 (return -1)))
             (cells-drop pixels 0) (fc-copy filtered 0 (cells-len filtered) pixels)

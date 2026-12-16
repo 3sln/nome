@@ -506,23 +506,21 @@ internal static class Filterpaint {
         Displaylist.DlPutOwner(@out, FcOwner(source, owner));
         return 1;
     }
+    internal static int FcPitchDpi(int pitch) {
+        int dpi = (6144 + (pitch / 2)) / pitch;
+        if (dpi < 1) {
+            return 1;
+        }
+        return dpi;
+    }
     internal static int FcCompositeBudget(Port.Cells source, Port.Cells program, byte[][] faces, int w, int h, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out, Port.Cells limitBudget) {
         Port.Cells geometry = Port.NewCells();
         Port.Cells pixels = Port.NewCells();
-        int y = 0;
         if (FcPixelsBudget(source, faces, w, h, bgbase, 0, 0, data, rows, geometry, pixels, limitBudget) < 0) {
             return -1;
         }
-        while (y < Surface.SuHeight(pixels)) {
-            int x = 0;
-            while (x < Surface.SuWidth(pixels)) {
-                int a = Surface.SuGet(pixels, x, y, 3);
-                int color = Filtermath.FmRun(program, Filtermath.FmPack(Surface.SuUnpremul(Surface.SuGet(pixels, x, y, 0), a), Surface.SuUnpremul(Surface.SuGet(pixels, x, y, 1), a), Surface.SuUnpremul(Surface.SuGet(pixels, x, y, 2), a), a));
-                Surface.SuSet(pixels, x, y, Surface.SuMul(Filtermath.FmComponent(color, 0), a), Surface.SuMul(Filtermath.FmComponent(color, 1), a), Surface.SuMul(Filtermath.FmComponent(color, 2), a), a);
-                x += 1;
-            }
-            y += 1;
-        }
+        int pitch = Port.CellsAt(geometry, 4);
+        Filtergraph.FqCssColour(program, FcPitchDpi(pitch), Port.CellsAt(geometry, 0) / pitch, Port.CellsAt(geometry, 1) / pitch, pixels);
         return FcEmitSurface(pixels, geometry, source, owner, data, rows, @out);
     }
     internal static int FcComposite(Port.Cells source, Port.Cells program, byte[][] faces, int w, int h, int bgbase, int owner, Port.Cells data, Port.Cells rows, Port.Cells @out) {
@@ -540,7 +538,9 @@ internal static class Filterpaint {
             if (FcPixelsBudget(source, faces, w, h, bgbase, radius, 1, data, rows, geometry, pixels, limitBudget) < 0) {
                 return -1;
             }
-            Blur.BuBlur(blurred, pixels, Port.NewCells(), (int) ((((long) radius) * ((long) 32)) / ((long) Port.CellsAt(geometry, 4))));
+            int pitch = Port.CellsAt(geometry, 4);
+            int sigma = (int) ((((long) radius) * ((long) 32)) / ((long) Port.CellsAt(geometry, 4)));
+            Rasterroute.RrBlurSurface(pixels, sigma, FcPitchDpi(pitch), Port.CellsAt(geometry, 0) / pitch, Port.CellsAt(geometry, 1) / pitch, blurred);
             int bw = Surface.SuWidth(blurred);
             int bh = Surface.SuHeight(blurred);
             int id = Shadowraster.SrImage(blurred, color, bw, bh, data, rows);
@@ -772,7 +772,7 @@ internal static class Filterpaint {
         }
         Limits.LkChargePixels(limitBudget, pw, ph);
         Limits.LkChargePixels(limitBudget, pw, ph);
-        Blur.BuBlur(blurred, pixels, Port.NewCells(), FcPxScale(sigma, dpi));
+        Rasterroute.RrBlurSurface(pixels, FcPxScale(sigma, dpi), dpi, x, y, blurred);
         int id = FcRgbaImage(blurred, data, rows);
         Displaylist.DlPutOwner(@out, -1);
         FcIslandImage(id, x, y, pw, ph, dpi, @out);
@@ -904,10 +904,10 @@ internal static class Filterpaint {
         }
         return 1;
     }
-    internal static int FcBackdropStep(Port.Cells pixels, Port.Cells program, int at, int end, byte[][] faces, int bgbase, int x, int y, int w, int h, Port.Cells data, Port.Cells rows, Port.Cells next, Port.Cells budget) {
+    internal static int FcBackdropStep(Port.Cells pixels, Port.Cells program, int at, int end, byte[][] faces, int bgbase, int x, int y, int w, int h, int dpi, Port.Cells data, Port.Cells rows, Port.Cells next, Port.Cells budget) {
         int kind = Port.CellsAt(program, at);
         if (kind == 9) {
-            return Backdropblur.BbBlur(pixels, Port.CellsAt(program, at + 1), next, budget);
+            return Backdropblur.BbBlurAt(pixels, Port.CellsAt(program, at + 1), dpi, x, y, next, budget);
         }
         Port.Cells input = Port.NewCells();
         Port.Cells output = Port.NewCells();
@@ -1035,7 +1035,7 @@ internal static class Filterpaint {
                     return -1;
                 }
                 graph += size;
-            } else if (FcBackdropStep(pixels, program, i * 5, end * 5, faces, bgbase, left, top, pw, ph, data, rows, filtered, budget) < 0) {
+            } else if (FcBackdropStep(pixels, program, i * 5, end * 5, faces, bgbase, left, top, pw, ph, dpi, data, rows, filtered, budget) < 0) {
                 return -1;
             }
             Port.CellsDrop(pixels, 0);

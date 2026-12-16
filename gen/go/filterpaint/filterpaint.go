@@ -6,7 +6,6 @@ package filterpaint
 import (
 	"nome/backdropblur"
 	"nome/backdroptape"
-	"nome/blur"
 	"nome/displaylist"
 	"nome/filteradmit"
 	"nome/filterbounds"
@@ -568,23 +567,22 @@ func fcEmitSurface(pixels *port.Cells, geometry *port.Cells, source *port.Cells,
 	return 1
 }
 
+func fcPitchDpi(pitch int32) int32 {
+	var dpi int32 = (6144 + (pitch / 2)) / pitch
+	if dpi < 1 {
+		return 1
+	}
+	return dpi
+}
+
 func fcCompositeBudget(source *port.Cells, program *port.Cells, faces [][]byte, w int32, h int32, bgbase int32, owner int32, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
 	var geometry *port.Cells = port.NewCells()
 	var pixels *port.Cells = port.NewCells()
-	var y int32 = 0
 	if fcPixelsBudget(source, faces, w, h, bgbase, 0, 0, data, rows, geometry, pixels, limitBudget) < 0 {
 		return -1
 	}
-	for y < surface.SuHeight(pixels) {
-		var x int32 = 0
-		for x < surface.SuWidth(pixels) {
-			var a int32 = surface.SuGet(pixels, x, y, 3)
-			var color int32 = filtermath.FmRun(program, filtermath.FmPack(surface.SuUnpremul(surface.SuGet(pixels, x, y, 0), a), surface.SuUnpremul(surface.SuGet(pixels, x, y, 1), a), surface.SuUnpremul(surface.SuGet(pixels, x, y, 2), a), a))
-			surface.SuSet(pixels, x, y, surface.SuMul(filtermath.FmComponent(color, 0), a), surface.SuMul(filtermath.FmComponent(color, 1), a), surface.SuMul(filtermath.FmComponent(color, 2), a), a)
-			x += 1
-		}
-		y += 1
-	}
+	var pitch int32 = port.CellsAt(geometry, 4)
+	filtergraph.FqCssColour(program, fcPitchDpi(pitch), port.CellsAt(geometry, 0)/pitch, port.CellsAt(geometry, 1)/pitch, pixels)
 	return fcEmitSurface(pixels, geometry, source, owner, data, rows, out)
 }
 
@@ -604,7 +602,9 @@ func fcShadowBudget(source *port.Cells, radius int32, dx int32, dy int32, color 
 		if fcPixelsBudget(source, faces, w, h, bgbase, radius, 1, data, rows, geometry, pixels, limitBudget) < 0 {
 			return -1
 		}
-		blur.BuBlur(blurred, pixels, port.NewCells(), int32((int64(radius)*int64(32))/int64(port.CellsAt(geometry, 4))))
+		var pitch int32 = port.CellsAt(geometry, 4)
+		var sigma int32 = int32((int64(radius) * int64(32)) / int64(port.CellsAt(geometry, 4)))
+		rasterroute.RrBlurSurface(pixels, sigma, fcPitchDpi(pitch), port.CellsAt(geometry, 0)/pitch, port.CellsAt(geometry, 1)/pitch, blurred)
 		var bw int32 = surface.SuWidth(blurred)
 		var bh int32 = surface.SuHeight(blurred)
 		var id int32 = shadowraster.SrImage(blurred, color, bw, bh, data, rows)
@@ -848,7 +848,7 @@ func fcBlurBudget(source *port.Cells, sigma int32, faces [][]byte, bgbase int32,
 	}
 	limits.LkChargePixels(limitBudget, pw, ph)
 	limits.LkChargePixels(limitBudget, pw, ph)
-	blur.BuBlur(blurred, pixels, port.NewCells(), fcPxScale(sigma, dpi))
+	rasterroute.RrBlurSurface(pixels, fcPxScale(sigma, dpi), dpi, x, y, blurred)
 	var id int32 = fcRgbaImage(blurred, data, rows)
 	displaylist.DlPutOwner(out, -1)
 	fcIslandImage(id, x, y, pw, ph, dpi, out)
@@ -987,11 +987,11 @@ func fcGraphBudget(source *port.Cells, tail *port.Cells, at int32, size int32, f
 	return 1
 }
 
-func fcBackdropStep(pixels *port.Cells, program *port.Cells, at int32, end int32, faces [][]byte, bgbase int32, x int32, y int32, w int32, h int32, data *port.Cells, rows *port.Cells, next *port.Cells, budget *port.Cells) int32 {
+func fcBackdropStep(pixels *port.Cells, program *port.Cells, at int32, end int32, faces [][]byte, bgbase int32, x int32, y int32, w int32, h int32, dpi int32, data *port.Cells, rows *port.Cells, next *port.Cells, budget *port.Cells) int32 {
 	programV := program.V
 	var kind int32 = programV[at]
 	if kind == 9 {
-		return backdropblur.BbBlur(pixels, programV[at+1], next, budget)
+		return backdropblur.BbBlurAt(pixels, programV[at+1], dpi, x, y, next, budget)
 	}
 	var input *port.Cells = port.NewCells()
 	var output *port.Cells = port.NewCells()
@@ -1121,7 +1121,7 @@ func fcBackdropBudget(source *port.Cells, at int32, next int32, faces [][]byte, 
 				return -1
 			}
 			graph += size
-		} else if fcBackdropStep(pixels, program, i*5, end*5, faces, bgbase, left, top, pw, ph, data, rows, filtered, budget) < 0 {
+		} else if fcBackdropStep(pixels, program, i*5, end*5, faces, bgbase, left, top, pw, ph, dpi, data, rows, filtered, budget) < 0 {
 			return -1
 		}
 		port.CellsDrop(pixels, 0)

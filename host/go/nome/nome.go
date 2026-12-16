@@ -45,6 +45,7 @@ import (
 	"nome/emitloop"
 	"nome/expand"
 	"nome/extension"
+	"nome/filtergraph"
 	"nome/hyphenreg"
 	"nome/impose"
 	"nome/layoutfill"
@@ -1470,11 +1471,11 @@ func (c *Config) Sheet(css string, origin int32) *Config {
 // ------------------------------------------- the raster port (B27 RQ8, D1728)
 
 // RasterBackend draws raster units -- PNG pages, and the raster islands of
-// PDF and SVG pages -- from their tape v1 streams (docs/raster-backend.md).
+// PDF and SVG pages -- from their raster tape streams (docs/raster-backend.md).
 // nome hands a unit to the backend when the backend declares every
-// capability the unit uses (`Capabilities`, tape v1's words), and draws it
+// capability the unit uses (`Capabilities`, the raster tape words), and draws it
 // with the built-in rasteriser otherwise. Render answers width x height x 4
-// bytes of PREMULTIPLIED 8-bit sRGB RGBA, rows top to bottom, and may be
+// bytes of premultiplied RGBA8 in the requested colour space, rows top to bottom, and may be
 // called from several goroutines at once (PNG pages are executor units). An
 // error, a panic or a wrong number of bytes fails the render with an *Error
 // named `raster-backend-failed`; there is no retry on the built-in. A backend
@@ -1496,10 +1497,13 @@ func (c *Config) RasterBackend(b RasterBackend) *Config {
 	return c
 }
 
-// RasterCapabilities is every capability word tape v1 defines, in bit order.
+// RasterCapabilities is every capability word raster tape defines, in bit order.
 func RasterCapabilities() []string {
 	var out []string
 	for k := int32(0); k < rastertape.RtCaps(); k++ {
+		if k == 18 {
+			continue
+		}
 		b := port.NewBytes()
 		rastertape.RtCapName(k, b)
 		out = append(out, string(b.V))
@@ -1508,7 +1512,7 @@ func RasterCapabilities() []string {
 }
 
 func rasterInstall(b RasterBackend) *port.RasterInstall {
-	var caps int32
+	var caps int64
 	for _, w := range b.Capabilities() {
 		if k := rastertape.RtCapOf([]byte(w)); k >= 0 {
 			caps |= 1 << k
@@ -1518,9 +1522,9 @@ func rasterInstall(b RasterBackend) *port.RasterInstall {
 }
 
 // TapeBackend is `builtin-tape`: the built-in rasteriser behind the port,
-// drawing the tape v1 stream it is handed. It declares every capability and
+// drawing the raster tape stream it is handed. It declares every capability and
 // gives the built-in's bytes -- the reference a conformance kit compares
-// another backend against, and the proof that lowering to tape v1 loses
+// another backend against, and the proof that lowering to raster tape loses
 // nothing (D1727).
 func TapeBackend() RasterBackend { return tapeBackend{} }
 
@@ -1534,8 +1538,9 @@ func (tapeBackend) Render(stream []byte, width, height, dpi int, colorSpace stri
 	for i := 0; i+3 < len(stream); i += 4 {
 		port.CellsPush(s, int32(uint32(stream[i])|uint32(stream[i+1])<<8|uint32(stream[i+2])<<16|uint32(stream[i+3])<<24))
 	}
-	if rastertape.RtValid(s) == 0 {
-		return nil, errors.New("not a tape v1 stream")
+	if len(stream)%4 != 0 || rastertape.RtValid(s) == 0 ||
+		width != int(rastertape.RtField(s, 3)) || height != int(rastertape.RtField(s, 4)) {
+		return nil, errors.New("not a raster tape stream")
 	}
 	n := rastertape.RtFontCount(s)
 	faces := make([][]byte, n)
@@ -1548,7 +1553,13 @@ func (tapeBackend) Render(stream []byte, width, height, dpi int, colorSpace stri
 		}
 	}
 	pixels := port.NewCells()
-	if rastertape.RtRender(s, faces, pixels, port.NewCells()) < 0 {
+	var status int32
+	if rastertape.RtFilterUnit(s) != 0 {
+		status = filtergraph.FqTapeRender(s, pixels, port.NewCells())
+	} else {
+		status = rastertape.RtRender(s, faces, pixels, port.NewCells())
+	}
+	if status < 0 {
 		return nil, errors.New("the built-in did not draw the unit")
 	}
 	out := make([]byte, width*height*4)

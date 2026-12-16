@@ -81,6 +81,7 @@ class NomeConfig {
     this.packHandler,
     this.expanders = const {},
     this.generators = const {},
+    this.rasterBackend,
   });
 
   /// Expanders by custom element name (SPEC 2.0.2; D1706): each called with the element's [ExpandContext] during the
@@ -90,6 +91,9 @@ class NomeConfig {
 
   /// Generators by custom element name (BG3b, SPEC 2.0.5): data-driven expanders whose rows are pulled a chunk at a time.
   final Map<String, Generator> generators;
+
+  /// Receives eligible raster units synchronously on the rendering isolate.
+  final RasterBackend? rasterBackend;
 
   /// Settings by name, such as `{'pdf-ua': 'yes', 'pdf-a': 'PDF/A-2b'}`.
   final Map<String, String> settings;
@@ -272,6 +276,70 @@ class Generator {
   final GeneratorFrame Function(ExpandContext ctx) open;
   final String? token;
   final bool replayable;
+}
+
+/// A raster backend receives a tape and returns premultiplied RGBA in its output colour space.
+class RasterBackend {
+  const RasterBackend(this.name, this.capabilities, this.render, {this.notice});
+
+  final String name;
+  final List<String> capabilities;
+  final Uint8List Function(Uint8List tape, int width, int height, int dpi, String colorSpace) render;
+  final void Function(String sentence)? notice;
+}
+
+class _RasterCallbacks {
+  _RasterCallbacks(this.backend);
+
+  final RasterBackend backend;
+  Object? thrown;
+  late final draw = NativeCallable<c.NomeRasterRender>.isolateLocal(_draw, exceptionalReturn: -1);
+  late final note = NativeCallable<c.NomeRasterNotice>.isolateLocal(_note);
+
+  void install(Pointer<c.nome_config> cfg) {
+    draw.keepIsolateAlive = false;
+    note.keepIsolateAlive = false;
+    using((arena) {
+      final (name, nameLen) = _utf8(backend.name, arena);
+      final (caps, capsLen) = _utf8(backend.capabilities.join(' '), arena);
+      if (c.nome_config_raster_backend(cfg, name, nameLen, caps, capsLen, draw.nativeFunction, note.nativeFunction, nullptr) != 0) {
+        throw _failure('raster backend refused');
+      }
+    });
+  }
+
+  int _draw(Pointer<Void> user, Pointer<Uint8> tape, int length, int width, int height, int dpi,
+      Pointer<Uint8> colorSpace, Pointer<Uint8> pixels, Pointer<Uint8> error, int errorCap) {
+    try {
+      final expected = width * height * 4;
+      final result = backend.render(Uint8List.fromList(tape.asTypedList(length)), width, height, dpi, colorSpace.cast<Utf8>().toDartString());
+      if (result.length != expected) {
+        throw StateError('expected $expected pixel bytes, got ${result.length}');
+      }
+      pixels.asTypedList(expected).setAll(0, result);
+      return 0;
+    } catch (e) {
+      thrown = e;
+      final reason = utf8.encode(e.toString());
+      final len = reason.length < errorCap - 1 ? reason.length : errorCap - 1;
+      error.asTypedList(errorCap).setRange(0, len, reason);
+      error[len] = 0;
+      return -1;
+    }
+  }
+
+  void _note(Pointer<Void> user, Pointer<Uint8> text, int length) {
+    try {
+      backend.notice?.call(utf8.decode(text.asTypedList(length)));
+    } catch (_) {
+      // Diagnostics are observational, as on the Rust host.
+    }
+  }
+
+  void close() {
+    draw.close();
+    note.close();
+  }
 }
 
 /// The expanders' and generators' callbacks (isolate-local: the C library calls them on this thread, during a render), the
@@ -462,21 +530,29 @@ class Nome implements Finalizable {
     final cfg = c.nome_config_new();
     _Packs? packs;
     _Callbacks? callbacks;
+    _RasterCallbacks? raster;
     try {
       _configure(cfg, config);
       if (config.expanders.isNotEmpty || config.generators.isNotEmpty) callbacks = _Callbacks(cfg, config);
+      final backend = config.rasterBackend;
+      if (backend != null) {
+        raster = _RasterCallbacks(backend);
+        raster.install(cfg);
+      }
       if (config.packHandler != null) packs = _Packs(cfg, config.packHandler!);
       final eng = c.nome_engine_new(cfg);
       if (eng == nullptr) throw _failure('the engine was not made');
       final nome = Nome._(eng);
       nome._packs = packs;
       nome._callbacks = callbacks;
+      nome._raster = raster;
       _finalizer.attach(nome, eng.cast(), detach: nome);
       return nome;
     } catch (_) {
       packs?.close();
       packs = null;
       callbacks?.close();
+      raster?.close();
       rethrow;
     } finally {
       // With a pack handler the config lives on: its notes are read through it, and [close] frees it.
@@ -486,11 +562,13 @@ class Nome implements Finalizable {
 
   _Packs? _packs;
   _Callbacks? _callbacks;
+  _RasterCallbacks? _raster;
 
   /// The failure of a render, with what an embedder's callback threw during it as its cause.
   NomeException _renderFailure(String fallback) {
     final e = _failure(fallback);
-    final thrown = _callbacks?.thrown;
+    final thrown = _raster?.thrown ?? _callbacks?.thrown;
+    _raster?.thrown = null;
     _callbacks?.thrown = null;
     return thrown == null ? e : NomeException(e.message, kind: e.kind, cause: thrown);
   }
@@ -520,6 +598,7 @@ class Nome implements Finalizable {
       final outLen = arena<Int32>();
       final m = c.nome_medium_new(medium.inlineSize, medium.firstRoom, medium.nextRoom, medium.mode, medium.dir);
       _callbacks?.thrown = null;
+      _raster?.thrown = null;
       final pdf = c.nome_render(_engine, src, len, m, outLen);
       if (pdf == nullptr) throw _renderFailure('the render produced no PDF');
       try {
@@ -549,6 +628,7 @@ class Nome implements Finalizable {
         final (src, len) = _utf8(html, arena);
         final m = c.nome_medium_new(medium.inlineSize, medium.firstRoom, medium.nextRoom, medium.mode, medium.dir);
         _callbacks?.thrown = null;
+        _raster?.thrown = null;
         if (c.nome_render_to(_engine, src, len, m, callback.nativeFunction, nullptr) != 0) {
           throw _renderFailure('the render wrote no PDF');
         }
@@ -568,6 +648,8 @@ class Nome implements Finalizable {
     _packs = null;
     _callbacks?.close();
     _callbacks = null;
+    _raster?.close();
+    _raster = null;
   }
 }
 

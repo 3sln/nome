@@ -71,7 +71,23 @@ The default is serial and is the byte reference; **any thread count gives the sa
 
 ## Raster backends
 
-The pod renders with the built-in rasteriser: it is a separate process, and a raster backend is a function called while a page is emitted ([raster backends](../raster-backend.md), "Not in v1").
+Register a [raster backend](../raster-backend.md) with
+`(nome/config-raster-backend cfg name ["fill" "transform"])` before building
+the engine. Start a render with `(nome/raster-start "render" [engine html medium])`
+or an emission with `(nome/raster-start "emit" [engine projection doc])`.
+The engine runs serially while the client owns the message loop.
+
+- A reply with `:kind "raster"` contains a `:raster` map with
+  `:backend`, `:tape` (hex), `:width`, `:height`, `:dpi`, and
+  `:colorSpace`. Answer with `(nome/raster-answer rgba-hex)`, or use
+  `(nome/raster-answer nil reason)` to fail with `raster-backend-failed`.
+- A reply with `:kind "done"` contains the ordinary hex result in `:done`.
+- Each reply carries `:notices` since the last reply, including why
+  capabilities sent a unit to the built-in.
+
+Answer the pending raster request before invoking another var. The pod
+refuses a request after 300 seconds without a reply. An empty backend name
+restores the built-in for subsequently created engines.
 
 ## Pack requests
 

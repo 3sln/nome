@@ -19,16 +19,18 @@
 ;; the built-in's bytes are the reference, `builtin-tape` (the built-in
 ;; behind the port) gives exactly them, and any other backend gives its own.
 (ns nome.rasterroute
-  (:require [nome.lang :refer [I32 Cells Blobs Bytes i64 new-cells new-bytes bytes-push bytes-blob]]
-            [nome.port :refer [cells-len cells-at raster-backend-caps raster-backend-draw raster-backend-note]]
+  (:require [nome.lang :refer [I32 I64 Cells Blobs Bytes i32 i64 new-cells new-bytes bytes-push bytes-blob]]
+            [nome.port :refer [cells-len cells-at cells-push cells-append cells-drop raster-backend-caps raster-backend-draw raster-backend-note]]
             [nome.rasterdl :refer [rdl-render rdl-max-side rdl-max-pixels]]
-            [nome.rastertape :refer [rt-needs rt-encode rt-cap-names rt-has]]
+            [nome.rastertape :refer [rt-needs rt-encode rt-cap-names rt-cap-name rt-has rt-cap-bit rt-filter-cap rt-filter-encode]]
+            [nome.blur :refer [bu-blur]]
             [nome.surface :refer [su-new-budget su-set]]
             [kin.lang :refer [defdata defn return let set while if do comment panic + - * quot rem
                               < > <= >= == != and or bit-and bit-xor]]))
 
 (defn ^:pub ^I32 rr-png-page [] (return 1))
 (defn ^:pub ^I32 rr-filter-island [] (return 2))
+(defn ^:pub ^I32 rr-filter-primitive [] (return 6))
 (defn ^:pub ^I32 rr-backdrop-island [] (return 3))
 (defn ^:pub ^I32 rr-svg-filter-island [] (return 4))
 (defn ^:pub ^I32 rr-conic-island [] (return 5))
@@ -38,7 +40,8 @@
   :data ["raster unit" "PNG page" "filter island" "backdrop island" "SVG filter island" "conic island"
          ": drawn by the raster backend"
          ": drawn by the built-in rasteriser; the raster backend lacks "
-         ": drawn by the built-in rasteriser; the unit could not be lowered to tape v1"]
+         ": drawn by the built-in rasteriser; the unit could not be lowered to raster tape"
+         "filter primitive"]
   :accessors {^I32 rr-phrase-at [^I32 ignored ^I32 i]})
 
 (defn ^I32 rr-say [^I32 k ^:mut ^Bytes out]
@@ -60,7 +63,8 @@
   (comment "`decision` 1 the backend, 0 a fallback for `missing`, -1 one that")
   (comment "could not be lowered.")
   (let [^:mut ^I32 k unit]
-    (if (or (< k 1) (> k 5)) (set k 0))
+    (if (== k 6) (set k 9))
+    (if (or (< k 1) (and (> k 5) (!= k 9))) (set k 0))
     (rr-say k out))
   (if (>= index 0) (do (bytes-push out 32) (rr-digits index out)))
   (bytes-push out 32) (bytes-push out 40) (rr-digits w out) (bytes-push out 120) (rr-digits h out)
@@ -93,13 +97,14 @@
                            ^:mut ^Cells pixels ^:mut ^Cells budget ^I32 unit ^I32 index]
   (comment "`rdl-render`, through the installed raster backend when it can")
   (comment "draw the unit. `unit` and `index` name it in the diagnostic.")
-  (let [^I32 caps (raster-backend-caps)]
-    (if (< caps 0)
+  (let [^I64 all-caps (raster-backend-caps)]
+    (if (< all-caps (i64 0))
       (return (rdl-render tape faces data rows bgbase dpi w h x y pixels budget)))
     (if (or (<= dpi 0) (> dpi 2400) (<= w 0) (<= h 0) (> w (rdl-max-side)) (> h (rdl-max-side))
             (> (* (i64 w) (i64 h)) (i64 (rdl-max-pixels))))
       (return (rdl-render tape faces data rows bgbase dpi w h x y pixels budget)))
-    (let [^I32 outline (rr-outline caps)
+    (let [^I32 caps (i32 (bit-and all-caps (i64 2147483647)))
+          ^I32 outline (rr-outline caps)
           ^I32 missing (rr-route caps (rt-needs tape faces data rows bgbase outline))]
       (if (!= missing 0)
         (do (rr-note unit index w h 0 missing)
@@ -126,3 +131,47 @@
               (set py (+ py 1)))))
         (rr-note unit index w h 1 0)
         (return 0)))))
+
+
+(defn ^I32 rr-filter-missing [^I64 caps ^I32 capability]
+  (if (== (bit-and caps (rt-cap-bit capability)) (i64 0)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 rr-filter-route [^I32 kind ^I32 w ^I32 h ^I32 space]
+  (let [^I64 caps (raster-backend-caps) ^I32 capability (rt-filter-cap kind)]
+    (if (< caps (i64 0)) (return 0))
+    (let [^I32 missing (rr-filter-missing caps capability) ^:mut ^I32 linear 0]
+      (if (== space 1) (set linear (rr-filter-missing caps 21)))
+      (if (and (== missing 0) (== linear 0)) (return 1))
+      (let [^Bytes line (new-bytes)]
+        (rr-describe (rr-filter-primitive) -1 w h 0 0 line)
+        (if (== missing 1) (rt-cap-name capability line))
+        (if (and (== missing 1) (== linear 1)) (do (bytes-push line 44) (bytes-push line 32)))
+        (if (== linear 1) (rt-cap-name 21 line))
+        (raster-backend-note (bytes-blob line)))))
+  (return 0))
+
+(defn ^:pub ^I32 rr-filter-draw [^I32 kind ^I32 w ^I32 h ^I32 dpi ^I32 space
+                                ^I32 left ^I32 top ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1
+                                ^Cells params ^Cells samples ^:mut ^Cells out]
+  (let [^Cells stream (new-cells)]
+    (rt-filter-encode kind w h dpi space left top x0 y0 x1 y1 params samples stream)
+    (if (!= (raster-backend-draw stream w h dpi space out) 0)
+      (panic "raster-backend-failed: the raster backend did not draw the filter unit"))
+    (if (!= (cells-len out) (* (* w h) 4))
+      (panic "raster-backend-failed: the raster backend answered the wrong number of filter pixels"))
+    (rr-note (rr-filter-primitive) -1 w h 1 0))
+  (return 0))
+
+(defn ^:pub ^I32 rr-blur-surface [^Cells source ^I32 sigma ^I32 dpi ^I32 left ^I32 top ^:mut ^Cells out]
+  (let [^I32 w (cells-at source 0) ^I32 h (cells-at source 1)]
+    (if (== (rr-filter-route 17 w h 0) 0)
+      (return (bu-blur out source (new-cells) sigma)))
+    (let [^Cells params (new-cells) ^Cells samples (new-cells) ^Cells result (new-cells)]
+      (cells-push params sigma)
+      (cells-append samples source 2 (* (* w h) 4))
+      (rr-filter-draw 17 w h dpi 0 left top 0 0 w h params samples result)
+      (cells-drop out 0)
+      (cells-push out w) (cells-push out h)
+      (cells-append out result 0 (cells-len result))))
+  (return 0))

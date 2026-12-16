@@ -143,7 +143,14 @@ out.closeSync();
 
 ## Raster backends
 
-The Dart SDK renders with the built-in rasteriser. An embedder-supplied raster backend is the C API's `nome_config_raster_backend`, which this binding does not expose yet ([raster backends](../raster-backend.md), "Not in v1").
+Pass `rasterBackend: RasterBackend(name, capabilities, render, notice: ...)`
+to `NomeConfig` to register a [raster backend](../raster-backend.md).
+`render(tape, width, height, dpi, colorSpace)` returns premultiplied RGBA
+bytes as a `Uint8List` synchronously on the calling isolate. Units with
+missing capabilities go to the built-in and `notice` receives the reason.
+A callback exception becomes a `NomeException` with
+`raster-backend-failed` in its message and the original error as its
+`cause`. Call `close()` to release the callbacks.
 
 ## Distribution
 

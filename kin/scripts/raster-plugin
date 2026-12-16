@@ -2,7 +2,7 @@
 """bb raster-plugin -- B27 RQ8 (D1729): the conformance kit for raster backends.
 
 A raster backend (docs/raster-backend.md) draws the raster units nome hands
-it: PNG pages, and the raster islands of PDF and SVG pages, as tape v1
+it: PNG pages, and the raster islands of PDF and SVG pages, as raster tape
 streams. This kit runs one backend through three suites, each at its own
 tolerance, through `nome --raster-backend X --raster-report`. The CLI's
 report says, per unit, which rasteriser drew it, so every count below is
@@ -32,13 +32,13 @@ only the verdicts); that is the kit's own control, and a FAIL.
     bb raster-plugin --suite rasteraa|resvg|reftest
     bb raster-plugin --output PATH             every case's numbers as JSON
 
-D1727's BYTE IDENTITY of the built-in through tape v1 over every tracked
+D1727's BYTE IDENTITY of the built-in through raster tape over every tracked
 input is a second mode (the Go driver, `NOME_RASTER_BACKEND=builtin-tape`):
 
-    bb raster-plugin --identity [--pdf] [--jobs N]
+    bb raster-plugin --identity [--png-only] [--jobs N]
 
-renders every tracked test/**/*.html as PNG (and with --pdf, as PDF, whose
-raster islands go through the port) with and without the poke and requires
+renders every tracked test/**/*.html as PNG and PDF (or just PNG with
+--png-only) with and without the poke and requires
 the same bytes for every input; an input that fails to render must fail
 alike.
 
@@ -230,7 +230,7 @@ SUITES = {'rasteraa': suite_rasteraa, 'resvg': suite_resvg, 'reftest': suite_ref
 
 
 def identity(a):
-    """D1727: the built-in through tape v1 is the built-in, every tracked input."""
+    """D1727: the built-in through raster tape is the built-in, every tracked input."""
     out = run(['kin/scripts/driver', 'build-go'], timeout=1800).stdout.decode()
     drivers = Path(re.search(r'(?:into|in) (\S+)\s*$', out)[1])
     inputs = run(['git', 'ls-files', 'test/*.html']).stdout.decode().split()
@@ -255,10 +255,10 @@ def identity(a):
                 (ra, ha), (rb, hb) = got[k], got[k+1]
                 fmt = 'png' if formats[k // 2] == '1' else 'pdf'
                 if (ra == 0) != (rb == 0) or ha != hb:
-                    differ += 1; print(f'  FAIL {name} ({fmt}): built-in {ra} {ha[:12]} vs tape v1 {rb} {hb[:12]}', flush=True)
+                    differ += 1; print(f'  FAIL {name} ({fmt}): built-in {ra} {ha[:12]} vs raster tape {rb} {hb[:12]}', flush=True)
                 elif ra != 0: failed += 1
                 else: same += 1
-    print(f'  identity: {same} renders the same through tape v1, {failed} failing alike, {differ} different '
+    print(f'  identity: {same} renders the same through raster tape, {failed} failing alike, {differ} different '
           f'({len(inputs)} inputs, {"PNG and PDF" if a.pdf else "PNG"})')
     print(f'raster-plugin identity: {same + failed} of {same + failed + differ}')
     return 1 if differ else 0
@@ -269,7 +269,10 @@ def main():
     ap.add_argument('--backend', default='builtin-tape')
     ap.add_argument('--suite', action='append', choices=sorted(SUITES))
     ap.add_argument('--output', type=Path)
-    ap.add_argument('--identity', action='store_true'); ap.add_argument('--pdf', action='store_true')
+    ap.add_argument('--identity', action='store_true')
+    formats = ap.add_mutually_exclusive_group()
+    formats.add_argument('--pdf', dest='pdf', action='store_true', default=True)
+    formats.add_argument('--png-only', dest='pdf', action='store_false')
     ap.add_argument('--jobs', type=int, default=4)
     a = ap.parse_args()
     os.chdir(REPO)
@@ -308,7 +311,7 @@ def main():
     if plugin.lacked:
         print('  fell back to the built-in for: ' + ', '.join(f'{k} ({v} units)' for k, v in sorted(plugin.lacked.items(), key=lambda kv: -kv[1])))
     if plugin.units['lowering']:
-        print(f'  {plugin.units["lowering"]} units could not be lowered to tape v1')
+        print(f'  {plugin.units["lowering"]} units could not be lowered to raster tape')
     if a.output:
         a.output.parent.mkdir(parents=True, exist_ok=True); a.output.write_text(json.dumps(report, indent=1) + '\n')
     sys.exit(bad)

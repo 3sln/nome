@@ -204,7 +204,7 @@ public static class Rastertapetest {
             }
             k += 1;
         }
-        Port.AssertEq(ok, Rastertape.RtCaps(), "every capability word answers its own bit");
+        Port.AssertEq(ok, Rastertape.RtCaps() - 1, "every declarable capability word answers its own bit");
         Port.AssertEq(Rastertape.RtCapOf(Port.TextBlob("nome-only")), -1, "nome-only is not a capability a backend can have");
         Port.AssertEq(Rastertape.RtCapOf(Port.TextBlob("fil")), -1, "a prefix is not a word");
         Port.AssertEq(Rastertape.RtCapOf(Port.TextBlob("fills")), -1, "nor is a longer word");
@@ -339,5 +339,81 @@ public static class Rastertapetest {
             i += 1;
         }
         Port.AssertEq(same, 1, "names the unit, its size and the missing words");
+    }
+    [Xunit.Fact]
+    public static void TestFilterTapeOffsetKeepsAlphaAndChannelOrder() {
+        Port.Cells @params = Port.NewCells();
+        Port.Cells samples = Port.NewCells();
+        Port.Cells tape = Port.NewCells();
+        Port.Cells surface = Port.NewCells();
+        Port.CellsPush(@params, 512);
+        Port.CellsPush(@params, 0);
+        Port.CellsPush(samples, 128);
+        Port.CellsPush(samples, 0);
+        Port.CellsPush(samples, 0);
+        Port.CellsPush(samples, 128);
+        Port.CellsPush(samples, 0);
+        Port.CellsPush(samples, 255);
+        Port.CellsPush(samples, 0);
+        Port.CellsPush(samples, 255);
+        Rastertape.RtFilterEncode(2, 2, 1, 96, 0, 0, 0, 0, 0, 2, 1, @params, samples, tape);
+        Port.AssertEq(Filtergraph.FqTapeRender(tape, surface, Port.NewCells()), 0, "draws a half-pixel offset");
+        Port.AssertEq(Port.CellsAt(surface, 2), 64, "first red averages with transparent black");
+        Port.AssertEq(Port.CellsAt(surface, 5), 64, "first alpha averages with transparent black");
+        Port.AssertEq(Port.CellsAt(surface, 6), 64, "second red comes from the left sample");
+        Port.AssertEq(Port.CellsAt(surface, 7), 128, "second green comes from the right sample");
+        Port.AssertEq(Port.CellsAt(surface, 9), 192, "second alpha averages both samples");
+    }
+    [Xunit.Fact]
+    public static void TestFilterTapeFloodConvertsToLinear() {
+        Port.Cells @params = Port.NewCells();
+        Port.Cells tape = Port.NewCells();
+        Port.Cells surface = Port.NewCells();
+        Port.CellsPush(@params, -8355712);
+        Port.CellsPush(@params, 65536);
+        Rastertape.RtFilterEncode(1, 1, 1, 96, 1, 0, 0, 0, 0, 1, 1, @params, Port.NewCells(), tape);
+        Port.AssertEq(Filtergraph.FqTapeRender(tape, surface, Port.NewCells()), 0, "draws a linear RGB flood");
+        Port.AssertEq(Port.CellsAt(surface, 2), 55, "linear value of mid-grey, rounded to RGBA8");
+        Port.AssertEq(Port.CellsAt(surface, 5), 255, "alpha is independent of colour space");
+    }
+    [Xunit.Fact]
+    public static void TestDeviceInkTapeKeepsTheScreenColour() {
+        Port.Cells path = Port.NewCells();
+        Port.Cells commands = Port.NewCells();
+        Port.Cells tape = Port.NewCells();
+        Port.Cells pixels = Port.NewCells();
+        RttSquare(path, 0, 0, 1024);
+        Displaylist.DlPutCurve(commands, 0, Cmyk.CySpace(0, 200, 200, 0), -65536, path);
+        Rastertape.RtEncode(commands, new byte[0][], Port.NewCells(), Port.NewCells(), 0, 96, 1, 1, 0, 0, 0, tape);
+        Port.AssertEq(Rastertape.RtRender(tape, new byte[0][], pixels, Port.NewCells()), 0, "v2 device ink draws through the reference backend");
+        Port.AssertEq(Port.CellsAt(pixels, 2), 255, "cyan-free maximum magenta and yellow make red");
+        Port.AssertEq(Port.CellsAt(pixels, 3), 0, "the resolved green channel is zero");
+        Port.AssertEq(Port.CellsAt(pixels, 5), 255, "the filled pixel is opaque");
+    }
+    [Xunit.Fact]
+    public static void TestSvgBlurTapeCarriesItsEdgeMode() {
+        Port.Cells @params = Port.NewCells();
+        Port.Cells samples = Port.NewCells();
+        Port.Cells tape = Port.NewCells();
+        Port.Cells surface = Port.NewCells();
+        Port.CellsPush(@params, 1024);
+        Port.CellsPush(@params, 1024);
+        Port.CellsPush(@params, 1);
+        Port.CellsPush(samples, 0);
+        Port.CellsPush(samples, 0);
+        Port.CellsPush(samples, 0);
+        Port.CellsPush(samples, 0);
+        Port.CellsPush(samples, 255);
+        Port.CellsPush(samples, 0);
+        Port.CellsPush(samples, 0);
+        Port.CellsPush(samples, 255);
+        Port.CellsPush(samples, 0);
+        Port.CellsPush(samples, 0);
+        Port.CellsPush(samples, 0);
+        Port.CellsPush(samples, 0);
+        Rastertape.RtFilterEncode(3, 3, 1, 96, 0, 0, 0, 0, 0, 3, 1, @params, samples, tape);
+        Port.AssertEq(Filtergraph.FqTapeRender(tape, surface, Port.NewCells()), 0, "the actual SVG blur parameter layout renders");
+        Port.AssertThat((Port.CellsAt(surface, 9) > 0) && (Port.CellsAt(surface, 9) < 255), "the impulse's centre loses alpha to its neighbours");
+        Port.AssertThat(Port.CellsAt(surface, 5) > 0, "some alpha reaches the left neighbour");
     }
 }

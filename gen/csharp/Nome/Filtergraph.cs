@@ -1307,29 +1307,45 @@ internal static class Filtergraph {
         }
         return 0;
     }
-    internal static int FqPrimitive(Port.Cells g, int at, int w, int h, int dpi, int left, int top, int x0, int y0, int x1, int y1, Port.Cells results, Port.Cells spaces, Port.Cells rects, Port.Cells sg, Port.Cells sa, int fill, int stroke, Port.Cells paints, Port.Cells tolin, Port.Cells fromlin, Port.Cells @out, Port.Cells budget) {
-        int kind = Port.CellsAt(g, at);
-        int in1 = Port.CellsAt(g, at + 1);
-        int in2 = Port.CellsAt(g, at + 2);
-        int space = Port.CellsAt(g, at + 7);
-        int p = at + Svgfilter.SfFixed();
+    internal static int FqCssRgb(Port.Cells program, Port.Cells pixels) {
+        int w = Surface.SuWidth(pixels);
+        int h = Surface.SuHeight(pixels);
+        int y = 0;
+        while (y < h) {
+            int x = 0;
+            while (x < w) {
+                int alpha = Surface.SuGet(pixels, x, y, 3);
+                int input = Filtermath.FmPack(Surface.SuUnpremul(Surface.SuGet(pixels, x, y, 0), alpha), Surface.SuUnpremul(Surface.SuGet(pixels, x, y, 1), alpha), Surface.SuUnpremul(Surface.SuGet(pixels, x, y, 2), alpha), alpha);
+                int colour = Filtermath.FmRun(program, input);
+                Surface.SuSet(pixels, x, y, Surface.SuMul(Filtermath.FmComponent(colour, 0), alpha), Surface.SuMul(Filtermath.FmComponent(colour, 1), alpha), Surface.SuMul(Filtermath.FmComponent(colour, 2), alpha), alpha);
+                x += 1;
+            }
+            y += 1;
+        }
+        return 0;
+    }
+    public static int FqCssColour(Port.Cells program, int dpi, int left, int top, Port.Cells pixels) {
+        int w = Surface.SuWidth(pixels);
+        int h = Surface.SuHeight(pixels);
+        if (Rasterroute.RrFilterRoute(18, w, h, 0) == 0) {
+            return FqCssRgb(program, pixels);
+        }
+        Port.Cells @params = Port.NewCells();
+        Port.Cells samples = Port.NewCells();
+        Port.Cells result = Port.NewCells();
+        int i = 0;
+        while (i < Port.CellsLen(program)) {
+            Port.CellsAppend(@params, program, i, 2);
+            i += 5;
+        }
+        Port.CellsAppend(samples, pixels, 2, (w * h) * 4);
+        Rasterroute.RrFilterDraw(18, w, h, dpi, 0, left, top, 0, 0, w, h, @params, samples, result);
+        Port.CellsDrop(pixels, 2);
+        Port.CellsAppend(pixels, result, 0, Port.CellsLen(result));
+        return 0;
+    }
+    internal static int FqApply(int kind, Port.Cells g, int p, int w, int h, int dpi, int left, int top, int space, int x0, int y0, int x1, int y1, Port.Cells region, Port.Cells tile, Port.Cells a, Port.Cells b, Port.Cells tolin, Port.Cells @out, Port.Cells budget) {
         int n = (w * h) * 4;
-        Port.Cells a = Port.NewCells();
-        Port.Cells b = Port.NewCells();
-        int index = Port.CellsLen(spaces);
-        Limits.LkChargePixels(budget, w, h);
-        if ((in1 >= -6) && (in1 < index)) {
-            FqInput(in1, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, a);
-        }
-        if ((in2 >= -6) && (in2 < index)) {
-            FqInput(in2, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, b);
-        }
-        if (Port.CellsLen(a) < n) {
-            FqZero(a, n);
-        }
-        if (Port.CellsLen(b) < n) {
-            FqZero(b, n);
-        }
         if (kind == 1) {
             return FqFlood(@out, n, Port.CellsAt(g, p), Port.CellsAt(g, p + 1), space, tolin, 0, 0, w, h, w);
         }
@@ -1341,20 +1357,6 @@ internal static class Filtergraph {
         }
         if (kind == 4) {
             return FqComposite(a, b, Port.CellsAt(g, p), Port.CellsAt(g, p + 1), Port.CellsAt(g, p + 2), Port.CellsAt(g, p + 3), Port.CellsAt(g, p + 4), @out);
-        }
-        if (kind == 5) {
-            int k = 0;
-            Port.Cells layer = Port.NewCells();
-            FqZero(@out, n);
-            while (k < Port.CellsAt(g, p)) {
-                int code = Port.CellsAt(g, p + 1 + k);
-                if ((code >= -6) && (code < index)) {
-                    FqInput(code, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, layer);
-                    FqOver(@out, layer);
-                }
-                k += 1;
-            }
-            return 0;
         }
         if (kind == 6) {
             return FqMatrix(a, g, p, @out);
@@ -1389,13 +1391,13 @@ internal static class Filtergraph {
             return FqMorph(a, w, h, Port.CellsAt(g, p), FqRound(rx, dpi), FqRound(ry, dpi), @out);
         }
         if (kind == 11) {
-            if (in1 < 0) {
+            if (Port.CellsLen(tile) == 0) {
                 return FqCopy(a, 0, n, @out);
             }
-            return FqTile(a, w, h, Port.CellsAt(rects, in1 * 4), Port.CellsAt(rects, (in1 * 4) + 1), Port.CellsAt(rects, (in1 * 4) + 2), Port.CellsAt(rects, (in1 * 4) + 3), @out);
+            return FqTile(a, w, h, Port.CellsAt(tile, 0), Port.CellsAt(tile, 1), Port.CellsAt(tile, 2), Port.CellsAt(tile, 3), @out);
         }
         if (kind == 12) {
-            return FqTurbulence(g, p, w, h, dpi, left, top, space, x0, y0, x1, y1, Port.CellsAt(g, at + 3), Port.CellsAt(g, at + 4), Port.CellsAt(g, at + 5), Port.CellsAt(g, at + 6), @out);
+            return FqTurbulence(g, p, w, h, dpi, left, top, space, x0, y0, x1, y1, Port.CellsAt(region, 0), Port.CellsAt(region, 1), Port.CellsAt(region, 2), Port.CellsAt(region, 3), @out);
         }
         if (kind == 13) {
             return FqDisplace(a, b, w, h, FqRound(Port.CellsAt(g, p), dpi), FqRound(Port.CellsAt(g, p + 3), dpi), Port.CellsAt(g, p + 1), Port.CellsAt(g, p + 2), @out);
@@ -1406,7 +1408,295 @@ internal static class Filtergraph {
         if ((kind == 15) || (kind == 16)) {
             return FqLight(a, g, p, kind, w, h, dpi, left, top, space, tolin, @out);
         }
+        if (kind == 17) {
+            Port.Cells src = Port.NewCells();
+            Port.Cells dst = Port.NewCells();
+            Port.CellsPush(src, w);
+            Port.CellsPush(src, h);
+            Port.CellsAppend(src, a, 0, n);
+            Blur.BuBlur(dst, src, Port.NewCells(), Port.CellsAt(g, p));
+            return FqCopy(dst, 2, n, @out);
+        }
+        if (kind == 18) {
+            Port.Cells program = Port.NewCells();
+            Port.Cells surface = Port.NewCells();
+            int i = p;
+            int end = p + Port.CellsAt(g, 25);
+            while (i < end) {
+                Port.CellsAppend(program, g, i, 2);
+                Port.CellsFill(program, 3, 0);
+                i += 2;
+            }
+            Port.CellsPush(surface, w);
+            Port.CellsPush(surface, h);
+            Port.CellsAppend(surface, a, 0, n);
+            FqCssRgb(program, surface);
+            return FqCopy(surface, 2, n, @out);
+        }
         FqZero(@out, n);
+        return 0;
+    }
+    internal static int FqFilterInputs(int kind) {
+        if ((kind == 1) || (kind == 12) || (kind == 5)) {
+            return 0;
+        }
+        if ((kind == 4) || (kind == 7) || (kind == 13)) {
+            return 2;
+        }
+        return 1;
+    }
+    internal static int FqFilterBudget(int kind, Port.Cells g, int p, int w, int h, int dpi, Port.Cells budget) {
+        int k = p + ((kind / 8) * 2);
+        if ((kind == 3) || (kind == 8)) {
+            int sx = FqSigma(Port.CellsAt(g, k), dpi);
+            int sy = FqSigma(Port.CellsAt(g, k + 1), dpi);
+            if ((sx >= 0) && (sy >= 0) && ((sx > 0) || (sy > 0))) {
+                Limits.LkChargePixels(budget, w, h);
+                Limits.LkChargePixels(budget, w, h);
+            }
+        }
+        return 0;
+    }
+    internal static int FqPrimitive(Port.Cells g, int at, int w, int h, int dpi, int left, int top, int x0, int y0, int x1, int y1, Port.Cells results, Port.Cells spaces, Port.Cells rects, Port.Cells sg, Port.Cells sa, int fill, int stroke, Port.Cells paints, Port.Cells tolin, Port.Cells fromlin, Port.Cells @out, Port.Cells budget) {
+        int kind = Port.CellsAt(g, at);
+        int in1 = Port.CellsAt(g, at + 1);
+        int in2 = Port.CellsAt(g, at + 2);
+        int space = Port.CellsAt(g, at + 7);
+        int p = at + Svgfilter.SfFixed();
+        int n = (w * h) * 4;
+        Port.Cells a = Port.NewCells();
+        Port.Cells b = Port.NewCells();
+        int index = Port.CellsLen(spaces);
+        Limits.LkChargePixels(budget, w, h);
+        if ((in1 >= -6) && (in1 < index)) {
+            FqInput(in1, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, a);
+        }
+        if ((in2 >= -6) && (in2 < index)) {
+            FqInput(in2, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, b);
+        }
+        if (Port.CellsLen(a) < n) {
+            FqZero(a, n);
+        }
+        if (Port.CellsLen(b) < n) {
+            FqZero(b, n);
+        }
+        if (kind == 5) {
+            int routed = Rasterroute.RrFilterRoute(kind, w, h, space);
+            int k = 0;
+            Port.Cells layer = Port.NewCells();
+            Port.Cells samples = Port.NewCells();
+            FqZero(@out, n);
+            while (k < Port.CellsAt(g, p)) {
+                int code = Port.CellsAt(g, p + 1 + k);
+                if ((code >= -6) && (code < index)) {
+                    FqInput(code, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, layer);
+                    if (routed == 1) {
+                        Port.CellsAppend(samples, layer, 0, n);
+                    } else {
+                        FqOver(@out, layer);
+                    }
+                }
+                k += 1;
+            }
+            if (routed == 1) {
+                Port.CellsDrop(@out, 0);
+                Rasterroute.RrFilterDraw(kind, w, h, dpi, space, left, top, x0, y0, x1, y1, Port.NewCells(), samples, @out);
+            }
+            return 0;
+        }
+        Port.Cells region = Port.NewCells();
+        Port.Cells tile = Port.NewCells();
+        if (kind == 12) {
+            Port.CellsAppend(region, g, at + 3, 4);
+        }
+        if ((kind == 11) && (in1 >= 0) && (in1 < index)) {
+            Port.CellsAppend(tile, rects, in1 * 4, 4);
+        }
+        if ((kind >= 1) && (kind <= 16) && (Rasterroute.RrFilterRoute(kind, w, h, space) == 1)) {
+            Port.Cells samples = Port.NewCells();
+            Port.Cells @params = Port.NewCells();
+            int ni = FqFilterInputs(kind);
+            if (ni >= 1) {
+                Port.CellsAppend(samples, a, 0, n);
+            }
+            if (ni == 2) {
+                Port.CellsAppend(samples, b, 0, n);
+            }
+            Port.CellsAppend(@params, g, p, Port.CellsAt(g, at + 8));
+            Port.CellsAppend(@params, region, 0, Port.CellsLen(region));
+            Port.CellsAppend(@params, tile, 0, Port.CellsLen(tile));
+            FqFilterBudget(kind, g, p, w, h, dpi, budget);
+            return Rasterroute.RrFilterDraw(kind, w, h, dpi, space, left, top, x0, y0, x1, y1, @params, samples, @out);
+        }
+        return FqApply(kind, g, p, w, h, dpi, left, top, space, x0, y0, x1, y1, region, tile, a, b, tolin, @out, budget);
+    }
+    internal static int FqFilterParamValid(Port.Cells stream, int kind, int np) {
+        if (kind == 1) {
+            if (np == 2) {
+                return 1;
+            }
+        }
+        if (kind == 2) {
+            if (np == 2) {
+                return 1;
+            }
+        }
+        if (kind == 3) {
+            if (np == 3) {
+                return 1;
+            }
+        }
+        if (kind == 4) {
+            if (np == 5) {
+                return 1;
+            }
+        }
+        if (kind == 5) {
+            if (np == 0) {
+                return 1;
+            }
+        }
+        if (kind == 6) {
+            if (np == 20) {
+                return 1;
+            }
+        }
+        if ((kind == 7) || (kind == 17)) {
+            if (np == 1) {
+                return 1;
+            }
+        }
+        if (kind == 8) {
+            if (np == 6) {
+                return 1;
+            }
+        }
+        if (kind == 9) {
+            if (np == 1024) {
+                return 1;
+            }
+        }
+        if (kind == 10) {
+            if (np == 3) {
+                return 1;
+            }
+        }
+        if (kind == 11) {
+            if ((np == 0) || (np == 4)) {
+                return 1;
+            }
+        }
+        if (kind == 12) {
+            if (np == 17) {
+                return 1;
+            }
+        }
+        if (kind == 13) {
+            if (np == 4) {
+                return 1;
+            }
+        }
+        if (kind == 14) {
+            if (np >= 9) {
+                int ox = Port.CellsAt(stream, 27);
+                int oy = Port.CellsAt(stream, 28);
+                if (Port.CellsAt(stream, 35) == 0) {
+                    return 1;
+                }
+                if ((ox > 0) && (oy > 0) && ((((long) ox) * ((long) oy)) == ((long) (np - 9)))) {
+                    return 1;
+                }
+            }
+        }
+        if ((kind == 15) || (kind == 16)) {
+            if (np == 13) {
+                return 1;
+            }
+        }
+        if (kind == 18) {
+            if ((np > 0) && ((np % 2) == 0)) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    internal static int FqFilterUnpack(Port.Cells stream, int start, int size, Port.Cells @out) {
+        Port.CellsDrop(@out, 0);
+        int i = 0;
+        while (i < size) {
+            int word = Port.CellsAt(stream, start + i);
+            int low = word & 16777215;
+            Port.CellsPush(@out, low & 255);
+            Port.CellsPush(@out, (low / 256) & 255);
+            Port.CellsPush(@out, low / 65536);
+            int alpha = (word - low) / 16777216;
+            Port.CellsPush(@out, alpha & 255);
+            i += 1;
+        }
+        return 0;
+    }
+    public static int FqTapeRender(Port.Cells stream, Port.Cells pixels, Port.Cells budget) {
+        if ((Rastertape.RtValid(stream) == 0) || (Rastertape.RtFilterUnit(stream) == 0)) {
+            return -1;
+        }
+        int w = Port.CellsAt(stream, 3);
+        int h = Port.CellsAt(stream, 4);
+        int dpi = Port.CellsAt(stream, 5);
+        int space = Port.CellsAt(stream, 6);
+        int left = Port.CellsAt(stream, 7);
+        int top = Port.CellsAt(stream, 8);
+        int kind = Port.CellsAt(stream, 20);
+        int np = Port.CellsAt(stream, 25);
+        int ni = Port.CellsAt(stream, 26);
+        int x0 = Port.CellsAt(stream, 21);
+        int y0 = Port.CellsAt(stream, 22);
+        int x1 = Port.CellsAt(stream, 23);
+        int y1 = Port.CellsAt(stream, 24);
+        if ((w <= 0) || (h <= 0) || ((((long) w) * ((long) h)) > ((long) 16777216)) || (dpi <= 0) || (dpi > 2400) || (space < 0) || (space > 1) || (ni < 0) || (np < 0) || ((((long) 27) + ((long) np)) > ((long) Port.CellsLen(stream))) || (x0 < 0) || (y0 < 0) || (x1 > w) || (y1 > h)) {
+            return -1;
+        }
+        if ((kind != 5) && (ni != FqFilterInputs(kind))) {
+            return -1;
+        }
+        int size = w * h;
+        int start = 27 + np;
+        long end = ((long) start) + (((long) size) * ((long) ni));
+        if ((end > ((long) Port.CellsLen(stream))) || (end != (((long) 18) + ((long) Port.CellsAt(stream, 13)))) || ((((long) Port.CellsAt(stream, 19)) + ((long) 20)) != end) || (FqFilterParamValid(stream, kind, np) == 0)) {
+            return -1;
+        }
+        Port.Cells a = Port.NewCells();
+        Port.Cells b = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        Port.Cells region = Port.NewCells();
+        Port.Cells tile = Port.NewCells();
+        Port.Cells tolin = Port.NewCells();
+        if (kind == 5) {
+            int i = 0;
+            FqZero(@out, size * 4);
+            while (i < ni) {
+                FqFilterUnpack(stream, start + (i * size), size, a);
+                FqOver(@out, a);
+                i += 1;
+            }
+        } else {
+            if (ni >= 1) {
+                FqFilterUnpack(stream, start, size, a);
+            }
+            if (ni >= 2) {
+                FqFilterUnpack(stream, start + size, size, b);
+            }
+            if (kind == 12) {
+                Port.CellsAppend(region, stream, 40, 4);
+            }
+            if ((kind == 11) && (np == 4)) {
+                Port.CellsAppend(tile, stream, 27, 4);
+            }
+            FqLuts(tolin, Port.NewCells());
+            FqApply(kind, stream, 27, w, h, dpi, left, top, space, x0, y0, x1, y1, region, tile, a, b, tolin, @out, budget);
+        }
+        Port.CellsPush(pixels, w);
+        Port.CellsPush(pixels, h);
+        Port.CellsAppend(pixels, @out, 0, Port.CellsLen(@out));
         return 0;
     }
     internal static int FqClamp(int v, int low, int high) {

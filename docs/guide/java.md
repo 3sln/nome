@@ -93,12 +93,12 @@ The default is serial and is the byte reference; **any thread count gives the sa
 cfg.rasterBackend(new RasterBackend() {
     public String name() { return "mine"; }
     public java.util.List<String> capabilities() { return java.util.List.of("fill", "clip", "glyph-outline"); }
-    public byte[] render(byte[] stream, int w, int h, int dpi, String cs) { /* tape v1 -> w*h*4 premultiplied RGBA */ }
+    public byte[] render(byte[] stream, int w, int h, int dpi, String cs) { /* raster tape -> w*h*4 premultiplied RGBA */ }
     public void notice(String note) { System.err.println(note); } // optional
 }); // RasterBackend.builtinTape() is the built-in behind the port
 ```
 
-A unit the backend declares every capability for -- a PNG page, or a raster island of a PDF or SVG page -- is lowered to a tape v1 stream and drawn by it; any other is drawn by the built-in rasteriser, and the backend hears one sentence a unit saying which and why. `render` answers width x height x 4 bytes of premultiplied sRGB RGBA and may run on several threads at once. A failing backend fails the render with the named error `raster-backend-failed`, with no retry on the built-in. Output identity is per backend: the built-in's bytes are the reference, and the built-in behind the port (`builtin-tape`) gives exactly them ([raster backends](../raster-backend.md)).
+A unit the backend declares every capability for -- a PNG page, a raster island of a PDF or SVG page, or a filter primitive -- is lowered to a raster tape stream and drawn by it; any other is drawn by the built-in rasteriser, and the backend hears one sentence a unit saying which and why. `render` answers width x height x 4 premultiplied RGBA bytes in the supplied colour space and may run on several threads at once. A failing backend fails the render with the named error `raster-backend-failed`, with no retry on the built-in. Output identity is per backend: the built-in's bytes are the reference, and the built-in behind the port (`builtin-tape`) gives exactly them ([raster backends](../raster-backend.md)).
 
 ## Writing to a stream
 

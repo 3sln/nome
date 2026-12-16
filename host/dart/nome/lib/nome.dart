@@ -12,4 +12,4 @@
 library;
 
 export 'src/api.dart'
-    show ExpandContext, Expander, ExpanderAnswer, Generator, GeneratorFrame, GeneratorRows, Medium, Nome, NomeConfig, NomeException, PackDecision, PackHandler, PackRequest, PackSource, PackStatus, PacksMode, SheetOrigin, Stylesheet, renderPdf;
+    show ExpandContext, Expander, ExpanderAnswer, Generator, GeneratorFrame, GeneratorRows, Medium, Nome, NomeConfig, NomeException, PackDecision, PackHandler, PackRequest, PackSource, PackStatus, PacksMode, RasterBackend, SheetOrigin, Stylesheet, renderPdf;

@@ -1041,7 +1041,7 @@ final class Emitfile {
         }
         return Port.cellsLen(out);
     }
-    public static int efRasterPages(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, int dpi, Port.Cells boxes, byte[] t, Port.Cells styles, Port.Cells tags, Port.Cells out, Port.Cells limitBudget) {
+    public static int efRasterPages(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, int dpi, Port.Cells boxes, byte[] t, Port.Cells styles, Port.Cells tags, Port.Cells out, Port.Cells limitBudget, Port.Cells profiles) {
         // D1714: PAGES ARE RASTERISED A WINDOW AT A TIME, each page AN
         // INDEPENDENT UNIT through the host's executor (`raster-each`). The
         // serial part -- each page's tape, its lowering (which appends picture
@@ -1071,6 +1071,7 @@ final class Emitfile {
         int svg = 0;
         Svgalternative.slApply(svgprepared, paintimages, tags);
         efPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, (pictures).length / 3, plain);
+        Rastertape.rtProfileData(profiles, data);
         efImageRows(pictures, plain, data, rows);
         svg = Svgimage.siNeeded(rows);
         int pidbase = (Port.cellsLen(rows) / Pdfdl.pdImageStride()) - bgbase - pagePictures;
@@ -1128,7 +1129,7 @@ final class Emitfile {
         }
         return Port.cellsLen(out);
     }
-    public static int efSvgPages(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, int textSetting, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] baseurl, Port.Cells links, byte[] t, Port.Cells styles, Port.Cells tags, Port.Cells out, Port.Cells limitBudget) {
+    public static int efSvgPages(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, int textSetting, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] baseurl, Port.Cells links, byte[] t, Port.Cells styles, Port.Cells tags, Port.Cells out, Port.Cells limitBudget, Port.Cells profiles) {
         Port.cellsDrop(out, 0);
         Port.Cells data = Port.newCells();
         Port.Cells rows = Port.newCells();
@@ -1144,6 +1145,7 @@ final class Emitfile {
         int svg = 0;
         Svgalternative.slApply(svgprepared, paintimages, tags);
         efPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, (pictures).length / 3, plain);
+        Rastertape.rtProfileData(profiles, data);
         efImageRows(pictures, plain, data, rows);
         svg = Svgimage.siNeeded(rows);
         efLinks(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, linkdata, Port.newCells(), paintimages, borders, 0);
@@ -1216,11 +1218,13 @@ final class Emitfile {
     }
     public static int efEmitHeld(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state) {
         // `ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.
+        Port.Cells profiles = Port.newCells();
+        Pdfjob.jbProfileTable(job, profiles);
         if (efJobSetting(job, Settings.skOutputFormat()) == 1) {
-            return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, Settings.skRasterDpi()), boxes, t, rows, tags, out, limitBudget);
+            return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, Settings.skRasterDpi()), boxes, t, rows, tags, out, limitBudget, profiles);
         }
         if (efJobSetting(job, Settings.skOutputFormat()) == 2) {
-            return efSvgPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, efJobSetting(job, Settings.skSvgText()), boxes, nodes, attrs, text, baseurl, links, t, rows, tags, out, limitBudget);
+            return efSvgPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, efJobSetting(job, Settings.skSvgText()), boxes, nodes, attrs, text, baseurl, links, t, rows, tags, out, limitBudget, profiles);
         }
         Sheetplan.ipCheck(Settings.skOf(Settings.skMode()), Settings.skOf(Settings.skUp()), Tagged.stEnabled());
         Port.Cells imgbytes = Port.newCells();
@@ -1255,6 +1259,7 @@ final class Emitfile {
         Svgalternative.slApply(svgprepared, paintimages, tags);
         Port.Cells plain = Port.newCells();
         efPlainPictures(boxes, t, rows, paintimages, lattice, bgbase, (pictures).length / 3, plain);
+        Rastertape.rtProfileData(profiles, imgbytes);
         efImageRows(pictures, plain, imgbytes, images);
         // D1630: THE FILE IS BEGUN BEFORE THE PAGES ARE PAINTED (but for an
         // imposed job, `pd-early-file`), so each window's content streams are

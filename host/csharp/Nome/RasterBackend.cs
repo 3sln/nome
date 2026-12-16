@@ -3,7 +3,7 @@
 namespace Nome;
 
 /// Draws raster units -- PNG pages, and the raster islands of PDF and SVG
-/// pages -- from their tape v1 streams. nome hands a unit to the backend when
+/// pages -- from their raster tape streams. nome hands a unit to the backend when
 /// the backend declares every capability the unit uses, and draws it with the
 /// built-in rasteriser otherwise; `Notice` hears which, a sentence a unit.
 ///
@@ -29,10 +29,11 @@ public interface IRasterBackend {
 
 /// The reference backends.
 public static class RasterBackends {
-    /// Every capability word tape v1 defines.
+    /// Every capability word raster tape defines.
     public static System.Collections.Generic.IReadOnlyList<string> AllCapabilities() {
         var outs = new System.Collections.Generic.List<string>();
         for (int k = 0; k < Nome.Rastertape.RtCaps(); k++) {
+            if (k == 18) continue;
             var b = Nome.Port.NewBytes();
             Nome.Rastertape.RtCapName(k, b);
             outs.Add(System.Text.Encoding.ASCII.GetString(Nome.Port.BytesBlob(b)));
@@ -51,7 +52,9 @@ public static class RasterBackends {
             var s = new Nome.Port.Cells();
             for (int i = 0; i + 3 < stream.Length; i += 4)
                 Nome.Port.CellsPush(s, stream[i] | stream[i + 1] << 8 | stream[i + 2] << 16 | stream[i + 3] << 24);
-            if (Nome.Rastertape.RtValid(s) == 0) throw new System.ArgumentException("not a tape v1 stream");
+            if (stream.Length % 4 != 0 || Nome.Rastertape.RtValid(s) == 0 ||
+                width != Nome.Rastertape.RtField(s, 3) || height != Nome.Rastertape.RtField(s, 4))
+                throw new System.ArgumentException("invalid raster tape or mismatched surface dimensions");
             int n = Nome.Rastertape.RtFontCount(s);
             var faces = new byte[n][];
             for (int f = 0; f < n; f++) {
@@ -59,7 +62,10 @@ public static class RasterBackends {
                 faces[f] = len > 0 ? stream[at..(at + len)] : new byte[0];
             }
             var pixels = new Nome.Port.Cells();
-            if (Nome.Rastertape.RtRender(s, faces, pixels, new Nome.Port.Cells()) < 0)
+            int status = Nome.Rastertape.RtFilterUnit(s) != 0
+                ? Nome.Filtergraph.FqTapeRender(s, pixels, new Nome.Port.Cells())
+                : Nome.Rastertape.RtRender(s, faces, pixels, new Nome.Port.Cells());
+            if (status < 0)
                 throw new System.InvalidOperationException("the built-in did not draw the unit");
             var output = new byte[width * height * 4];
             for (int i = 0; i < output.Length; i++) output[i] = (byte)Nome.Port.CellsAt(pixels, i + 2);

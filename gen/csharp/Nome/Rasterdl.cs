@@ -641,7 +641,7 @@ internal static class Rasterdl {
                 // the font's edges `fr-device-edges` maps, mapped the same way.
                 int count = Displaylist.DlArg(tape, at, 2) * 4;
                 int e = 0;
-                if (Displaylist.DlLen(tape, at) != (3 + count)) {
+                if ((Displaylist.DlLen(tape, at) != (3 + count)) && (Displaylist.DlLen(tape, at) != (4 + count))) {
                     return -1;
                 }
                 Port.CellsAppend(edges, tape, at + 5, count);
