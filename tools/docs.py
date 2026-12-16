@@ -194,6 +194,23 @@ def packaged_snippets(hosts=HOSTS):
     return hashes
 
 
+def financial_examples():
+    dist = ROOT / 'dist'
+    manifest = json.loads((dist / 'artifacts.json').read_text())
+    source = ROOT / 'examples/financial'
+    expected = (source / 'output.sha256').read_text().strip()
+    hashes = {}
+    for host in HOSTS:
+        pdf = pkg.consume(host, [dist / p for p in manifest[host]], dist,
+                          snippets=source, example='financial')
+        actual = hashlib.sha256(pdf).hexdigest()
+        assert actual == expected, ('financial example PDF digest', host, actual, expected)
+        hashes[host] = actual
+        if host == 'c': hashes['cpp'] = actual  # consume independently checks C++.
+        print(f'ok financial row cursor PDF digest ({host})', flush=True)
+    return hashes
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
@@ -219,6 +236,7 @@ def main():
         # No repository-source compiler fallback or network package installation for nome.
         pkg.run('bb', 'package')
         receipt['packaged_snippets'] = packaged_snippets()
+        receipt['financial_examples'] = financial_examples()
         receipt['snippet_sources'] = {name: hashlib.sha256((SNIPPETS / name).read_bytes()).hexdigest()
                                       for name in sorted(SNIPPET_FILES)}
         dist = ROOT / 'dist'

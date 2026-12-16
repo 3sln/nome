@@ -13,7 +13,7 @@
     bb dart --self-test             the pure parts (table, stamping, bindings check) on fixtures
 """
 from pathlib import Path
-import argparse, os, re, shutil, subprocess, sys, tempfile
+import argparse, hashlib, os, re, shutil, subprocess, sys, tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / 'host/dart/nome'
@@ -152,6 +152,16 @@ def test(native):
     if Path(native).resolve() != (ROOT / 'dist/c').resolve():
         raise SystemExit('the tests read the package\'s own native_dir, dist/c; got ' + str(native))
     run('dart', 'test', '--reporter', 'expanded')
+    fixture = ROOT / 'examples/financial'
+    # Run inside the package so Dart resolves nome and its native-assets hook.
+    with tempfile.TemporaryDirectory(prefix='nome-financial-', dir=PKG / '.dart_tool') as tmp:
+        script = Path(tmp) / 'ledger.dart'
+        output = Path(tmp) / 'out.pdf'
+        shutil.copyfile(fixture / 'ledger.dart', script)
+        run('dart', 'run', script.relative_to(PKG), fixture, output)
+        if hashlib.sha256(output.read_bytes()).hexdigest() != (fixture / 'output.sha256').read_text().strip():
+            raise SystemExit('FAIL financial row cursor PDF digest (dart)')
+        print('  ok   financial row cursor PDF digest (dart)')
 
 
 def gate():

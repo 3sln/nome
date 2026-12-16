@@ -118,6 +118,21 @@ with tempfile.TemporaryDirectory(prefix='nome-cli-xhtml-') as tmp:
     m = run(noxhtml_binary, 'page.xhtml', '-o', 'm.pdf', '--input-format', 'html')
     check(m.returncode == 0 and (app / 'm.pdf').read_bytes() == hb, 'and reads it as HTML when asked', m.stderr)
 
+# D1785: the full financial table as eager HTML and through a row cursor.
+with tempfile.TemporaryDirectory(prefix='nome-cli-financial-') as tmp:
+    fixture = Path(tmp)
+    financial = ROOT / 'bench/stress/financial.py'
+    subprocess.run([sys.executable, financial, '--rows', '2000', '-o', fixture / 'eager.html'], check=True)
+    subprocess.run([sys.executable, financial, '--rows', '2000', '--generator-dir', fixture], check=True)
+    eager = subprocess.run([binary, 'eager.html', '-o', 'eager.pdf'], cwd=fixture, capture_output=True)
+    generated = subprocess.run([binary, 'report.html', '-o', 'generated.pdf',
+                                '--generator', 'x-ledger=file:rows.csv', '--frame', 'frame.html',
+                                '--row-template', 'row.html'], cwd=fixture, capture_output=True)
+    check(eager.returncode == generated.returncode == 0
+          and (fixture / 'eager.pdf').read_bytes() == (fixture / 'generated.pdf').read_bytes(),
+          'financial.py single-table eager HTML and generator PDF bytes agree',
+          (eager.stderr + generated.stderr).decode(errors='replace'))
+
 # --- D1706 (BG3b): --generator TAG=SOURCE ------------------------------------
 # A custom element's shadow root from rows: a file, standard input or a
 # program's output (argv, no shell), read as CSV (RFC 4180), JSON lines or an

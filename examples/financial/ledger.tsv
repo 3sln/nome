@@ -1,0 +1,121 @@
+code	name	q1	q2	total
+6100	Research & Development	125	300	425
+6101	Warehouse rent	344	1,391	1,735
+6102	Freight inward	563	2,482	3,045
+6103	Staff training	782	3,573	4,355
+6104	Professional fees	1,001	4,664	5,665
+6105	Insurance	1,220	5,755	6,975
+6106	Equipment servicing	1,439	6,846	8,285
+6107	Utilities	1,658	7,937	9,595
+6108	Travel	1,877	1,118	2,995
+6109	Software licences	2,096	2,209	4,305
+6110	Research & Development	2,315	3,300	5,615
+6111	Warehouse rent	2,534	4,391	6,925
+6112	Freight inward	2,753	5,482	8,235
+6113	Staff training	2,972	6,573	9,545
+6114	Professional fees	3,191	7,664	10,855
+6115	Insurance	3,410	845	4,255
+6116	Equipment servicing	3,629	1,936	5,565
+6117	Utilities	3,848	3,027	6,875
+6118	Travel	4,067	4,118	8,185
+6119	Software licences	4,286	5,209	9,495
+6120	Research & Development	4,505	6,300	10,805
+6121	Warehouse rent	4,724	7,391	12,115
+6122	Freight inward	4,943	572	5,515
+6123	Staff training	5,162	1,663	6,825
+6124	Professional fees	5,381	2,754	8,135
+6125	Insurance	5,600	3,845	9,445
+6126	Equipment servicing	5,819	4,936	10,755
+6127	Utilities	6,038	6,027	12,065
+6128	Travel	6,257	7,118	13,375
+6129	Software licences	6,476	8,209	14,685
+6130	Research & Development	6,695	1,390	8,085
+6131	Warehouse rent	6,914	2,481	9,395
+6132	Freight inward	7,133	3,572	10,705
+6133	Staff training	7,352	4,663	12,015
+6134	Professional fees	7,571	5,754	13,325
+6135	Insurance	7,790	6,845	14,635
+6136	Equipment servicing	309	7,936	8,245
+6137	Utilities	528	1,117	1,645
+6138	Travel	747	2,208	2,955
+6139	Software licences	966	3,299	4,265
+6140	Research & Development	1,185	4,390	5,575
+6141	Warehouse rent	1,404	5,481	6,885
+6142	Freight inward	1,623	6,572	8,195
+6143	Staff training	1,842	7,663	9,505
+6144	Professional fees	2,061	844	2,905
+6145	Insurance	2,280	1,935	4,215
+6146	Equipment servicing	2,499	3,026	5,525
+6147	Utilities	2,718	4,117	6,835
+6148	Travel	2,937	5,208	8,145
+6149	Software licences	3,156	6,299	9,455
+6150	Research & Development	3,375	7,390	10,765
+6151	Warehouse rent	3,594	571	4,165
+6152	Freight inward	3,813	1,662	5,475
+6153	Staff training	4,032	2,753	6,785
+6154	Professional fees	4,251	3,844	8,095
+6155	Insurance	4,470	4,935	9,405
+6156	Equipment servicing	4,689	6,026	10,715
+6157	Utilities	4,908	7,117	12,025
+6158	Travel	5,127	8,208	13,335
+6159	Software licences	5,346	1,389	6,735
+6160	Research & Development	5,565	2,480	8,045
+6161	Warehouse rent	5,784	3,571	9,355
+6162	Freight inward	6,003	4,662	10,665
+6163	Staff training	6,222	5,753	11,975
+6164	Professional fees	6,441	6,844	13,285
+6165	Insurance	6,660	7,935	14,595
+6166	Equipment servicing	6,879	1,116	7,995
+6167	Utilities	7,098	2,207	9,305
+6168	Travel	7,317	3,298	10,615
+6169	Software licences	7,536	4,389	11,925
+6170	Research & Development	7,755	5,480	13,235
+6171	Warehouse rent	274	6,571	6,845
+6172	Freight inward	493	7,662	8,155
+6173	Staff training	712	843	1,555
+6174	Professional fees	931	1,934	2,865
+6175	Insurance	1,150	3,025	4,175
+6176	Equipment servicing	1,369	4,116	5,485
+6177	Utilities	1,588	5,207	6,795
+6178	Travel	1,807	6,298	8,105
+6179	Software licences	2,026	7,389	9,415
+6180	Research & Development	2,245	570	2,815
+6181	Warehouse rent	2,464	1,661	4,125
+6182	Freight inward	2,683	2,752	5,435
+6183	Staff training	2,902	3,843	6,745
+6184	Professional fees	3,121	4,934	8,055
+6185	Insurance	3,340	6,025	9,365
+6186	Equipment servicing	3,559	7,116	10,675
+6187	Utilities	3,778	8,207	11,985
+6188	Travel	3,997	1,388	5,385
+6189	Software licences	4,216	2,479	6,695
+6190	Research & Development	4,435	3,570	8,005
+6191	Warehouse rent	4,654	4,661	9,315
+6192	Freight inward	4,873	5,752	10,625
+6193	Staff training	5,092	6,843	11,935
+6194	Professional fees	5,311	7,934	13,245
+6195	Insurance	5,530	1,115	6,645
+6196	Equipment servicing	5,749	2,206	7,955
+6197	Utilities	5,968	3,297	9,265
+6198	Travel	6,187	4,388	10,575
+6199	Software licences	6,406	5,479	11,885
+6200	Research & Development	6,625	6,570	13,195
+6201	Warehouse rent	6,844	7,661	14,505
+6202	Freight inward	7,063	842	7,905
+6203	Staff training	7,282	1,933	9,215
+6204	Professional fees	7,501	3,024	10,525
+6205	Insurance	7,720	4,115	11,835
+6206	Equipment servicing	239	5,206	5,445
+6207	Utilities	458	6,297	6,755
+6208	Travel	677	7,388	8,065
+6209	Software licences	896	569	1,465
+6210	Research & Development	1,115	1,660	2,775
+6211	Warehouse rent	1,334	2,751	4,085
+6212	Freight inward	1,553	3,842	5,395
+6213	Staff training	1,772	4,933	6,705
+6214	Professional fees	1,991	6,024	8,015
+6215	Insurance	2,210	7,115	9,325
+6216	Equipment servicing	2,429	8,206	10,635
+6217	Utilities	2,648	1,387	4,035
+6218	Travel	2,867	2,478	5,345
+6219	Software licences	3,086	3,569	6,655

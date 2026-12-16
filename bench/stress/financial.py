@@ -14,6 +14,7 @@ statement name (`string-set`) and "Page X of Y".
                  [--seed S] [-o out.html]
     financial.py --pages P ...       # N from the calibration below
 
+    financial.py ... --generator-dir DIR  # single table: HTML shell, frame and CSV
     financial.py ... --shadow dsd|expander   # the tables in ONE host's shadow tree
 
 Variants:
@@ -43,6 +44,8 @@ points, and past the last at its rows a page (19.3 at 185,412 rows; the
 marginal rate between points is noisy, 17.5 to 22).
 """
 import argparse
+import csv
+from pathlib import Path
 import random
 import sys
 
@@ -115,15 +118,28 @@ def amount(v):
     return '(%s)' % s if v < 0 else s
 
 
-def cells(vals):
-    out = []
-    for i, v in enumerate(vals):
-        if i == 7:   # Var %: one decimal, negatives in parentheses
-            s = '%.1f%%' % (abs(v) / 10.0)
-            out.append('<td class="n">(%s)</td>' % s if v < 0 else '<td>%s</td>' % s)
+def amount_fields(vals):
+    for i, value in enumerate(vals):
+        if i == 7:  # Var %: one decimal, negatives in parentheses
+            text = '%.1f%%' % (abs(value) / 10.0)
+            yield '(' + text + ')' if value < 0 else text
         else:
-            out.append('<td class="n">%s</td>' % amount(v) if v < 0 else '<td>%s</td>' % amount(v))
-    return ''.join(out)
+            yield amount(value)
+        yield 'n' if value < 0 else ''
+
+
+ROW_COLUMNS = ['kind', 'code', 'description', 'entity'] + [
+    field for i in range(len(AMOUNTS)) for field in (f'amount{i}', f'sign{i}')
+]
+ROW_TEMPLATE = ('<tr class="{kind}"><td class="l">{code}</td>'
+                '<td class="l d">{description}</td><td class="l">{entity}</td>'
+                + ''.join(f'<td class="{{sign{i}}}">{{amount{i}}}</td>' for i in range(len(AMOUNTS)))
+                + '</tr>')
+
+
+def row_html(row):
+    # The eager fixture predates empty class attributes. Keep its HTML stable.
+    return ROW_TEMPLATE.format(**dict(zip(ROW_COLUMNS, row))).replace(' class=""', '')
 
 
 def row_values(rng):
@@ -141,49 +157,56 @@ def head(ncols_amount=len(AMOUNTS)):
     return '<thead><tr><th class="l">Account</th><th class="l">Description</th><th class="l">Entity</th>%s</tr></thead>' % th
 
 
+class Ledger:
+    """One pass through the ledger, accumulating the repeated footer totals."""
+
+    def __init__(self, rng, count, code):
+        self.rng, self.count, self.code = rng, count, code
+        self.total = [0] * len(AMOUNTS)
+
+    def rows(self):
+        group = [0] * len(AMOUNTS)
+        remaining = self.rng.randint(12, 24)
+        gi = 0
+        for n in range(self.count):
+            if remaining == 0 or n == self.count - 1:
+                yield ('sub', '', 'Subtotal: ' + GROUPS[gi % len(GROUPS)], '', *amount_fields(group))
+                group = [0] * len(AMOUNTS)
+                gi += 1
+                remaining = self.rng.randint(12, 24)
+                continue
+            vals = row_values(self.rng)
+            self.code += self.rng.randint(1, 9)
+            desc = '%s - %s' % (self.rng.choice(STEMS), GROUPS[gi % len(GROUPS)].lower())
+            yield ('', '%d-%04d' % (self.code // 10000, self.code % 10000),
+                   desc, self.rng.choice(ENTITIES), *amount_fields(vals))
+            group = [a + b for a, b in zip(group, vals)]
+            self.total = [a + b for a, b in zip(self.total, vals)]
+            remaining -= 1
+
+    def footer(self):
+        self.total[7] = 0
+        return '<tfoot>' + row_html(('', '', 'Total', '', *amount_fields(self.total))) + '</tfoot>'
+
+
 def table(rng, rows, caption=None, first_code=100000):
     """One ledger table of `rows` body rows (subtotals counted), with its tfoot."""
-    out = ['<table>']
-    if caption:
-        out.append('<caption>%s</caption>' % caption)
-    out.append(head())
-    body, total, group, code, n = [], [0] * len(AMOUNTS), [0] * len(AMOUNTS), first_code, 0
-    glen = rng.randint(12, 24)
-    gi = 0
-    while n < rows:
-        if glen == 0 or n == rows - 1:
-            body.append('<tr class="sub"><td class="l"></td><td class="l d">Subtotal: %s</td><td class="l"></td>%s</tr>'
-                        % (GROUPS[gi % len(GROUPS)], cells(group)))
-            group = [0] * len(AMOUNTS)
-            gi += 1
-            glen = rng.randint(12, 24)
-            n += 1
-            continue
-        vals = row_values(rng)
-        code += rng.randint(1, 9)
-        desc = '%s - %s' % (rng.choice(STEMS), GROUPS[gi % len(GROUPS)].lower())
-        body.append('<tr><td class="l">%d-%04d</td><td class="l d">%s</td><td class="l">%s</td>%s</tr>'
-                    % (code // 10000, code % 10000, desc, rng.choice(ENTITIES), cells(vals)))
-        group = [a + b for a, b in zip(group, vals)]
-        total = [a + b for a, b in zip(total, vals)]
-        glen -= 1
-        n += 1
-    total[7] = 0
-    out.append('<tfoot><tr><td class="l"></td><td class="l d">Total</td><td class="l"></td>%s</tr></tfoot>'
-               % cells(total))
-    out.append('<tbody>\n' + '\n'.join(body) + '\n</tbody></table>')
-    return ''.join(out), code
+    ledger = Ledger(rng, rows, first_code)
+    body = '\n'.join(map(row_html, ledger.rows()))
+    title = '<caption>%s</caption>' % caption if caption else ''
+    return ('<table>' + title + head() + ledger.footer() + '<tbody>\n' + body
+            + '\n</tbody></table>'), ledger.code
 
 
 TABLE_RULES = CSS[CSS.index('table {'):] % {}
 HOST_CSS = 'x-ledger { display: block; }\n'
 
 
-def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shadow='none'):
+def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shadow='none', generator=False):
     """The document, and with --shadow the ledger's shadow markup (else None)."""
     rng = random.Random(seed)
     css = CSS % {'size': size}
-    if shadow != 'none':
+    if shadow != 'none' or generator:
         css = css[:css.index('table {')] + HOST_CSS
     parts = ['<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Example Holdings plc: consolidated ledger 2026</title>',
              '<style>%s</style></head><body>' % css,
@@ -193,7 +216,7 @@ def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shado
             'the prior year; budget variance compares it with the approved budget.</p>')
     if variant == 'single':
         parts.append('<h2>Consolidated general ledger</h2>' + lead)
-        parts.append(table(rng, rows)[0])
+        parts.append('<x-ledger></x-ledger>' if generator else table(rng, rows)[0])
     elif variant == 'split':
         parts.append('<h2>Consolidated general ledger</h2>' + lead)
         groups = max(1, -(-rows // table_rows))
@@ -232,6 +255,22 @@ def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shado
     return ''.join(outer), inner
 
 
+def generator_fixture(directory, rows, size, seed):
+    """Write CSV incrementally; the render pulls it through the CLI's file cursor."""
+    directory.mkdir(parents=True, exist_ok=True)
+    ledger = Ledger(random.Random(seed), rows, 100000)
+    with (directory / 'rows.csv').open('w', encoding='utf-8', newline='') as stream:
+        writer = csv.writer(stream)
+        writer.writerow(ROW_COLUMNS)
+        writer.writerows(ledger.rows())
+    frame = ('<style>' + TABLE_RULES + '</style><table>' + head() + ledger.footer()
+             + '<tbody>\n<!--rows-->\n</tbody></table>')
+    (directory / 'frame.html').write_text(frame, encoding='utf-8')
+    (directory / 'row.html').write_text(ROW_TEMPLATE + '\n', encoding='utf-8')
+    html, _ = document(rows, size=size, generator=True)
+    (directory / 'report.html').write_text(html, encoding='utf-8')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     g = ap.add_mutually_exclusive_group(required=True)
@@ -244,6 +283,7 @@ def main():
     ap.add_argument('--shadow', choices=['none', 'dsd', 'expander'], default='none',
                     help="the tables in one <x-ledger> host's shadow tree (BG2b)")
     ap.add_argument('-o', '--output')
+    ap.add_argument('--generator-dir', type=Path, help='write the single-table generator fixture here')
     a = ap.parse_args()
     if a.rows is not None:
         rows = a.rows
@@ -251,6 +291,11 @@ def main():
         rows = max(1, int(round(single_rows(a.pages))))
     else:
         rows = max(1, int(round(a.pages * ROWS_PER_PAGE[a.size])))
+    if a.generator_dir is not None:
+        if a.variant != 'single' or a.shadow != 'none' or a.output:
+            ap.error('--generator-dir requires the single-table variant and supplies its own HTML output')
+        generator_fixture(a.generator_dir, rows, a.size, a.seed)
+        return
     html, inner = document(rows, a.variant, a.size, a.seed, a.table_rows, a.shadow)
     if a.shadow == 'expander' and not a.output:
         raise SystemExit('--shadow expander writes <output>.shadow.html: give -o')

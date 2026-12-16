@@ -367,6 +367,9 @@ def consume(host, files, dist, snippets=None, example='invoice'):
         return (snippets/name).read_text() if snippets else fallback.replace('VERSION',v)
     with tempfile.TemporaryDirectory(prefix='nome-consumer-') as tmp:
         app=Path(tmp);put(ROOT/f'examples/{example}/index.html',app/'invoice.html')
+        if example=='financial':
+            for name in ('index.html','ledger.tsv','ledger.arrow','rows.py','frame.html','row.html'):
+                put(ROOT/'examples/financial'/name,app/name)
         if host=='rust':
             crate=unpack(files[0],app/'crate')
             text(app/'Cargo.toml',f'[package]\nname="consumer"\nversion="0.0.0"\nedition="2021"\n[dependencies]\nnome={{path={json.dumps(str(crate))}}}\n')
@@ -447,7 +450,9 @@ def consume(host, files, dist, snippets=None, example='invoice'):
         run('qpdf','--check',app/'out.pdf')
         extracted=re.sub(r'\s+','',subprocess.check_output(['pdftotext',str(app/'out.pdf'),'-'],text=True))
         words={'invoice':['Invoice1042','Documentengineering','$1,200.00'],
-               'report':['Quarterlyreport','Revenue','$18,400','Nextsteps']}[example]
+               'report':['Quarterlyreport','Revenue','$18,400','Nextsteps'],
+               'financial':['Interimstatementofoperatingexpenses','Research&Development',
+                            'Softwarelicences','963,660','Page5of5']}[example]
         assert all(word in extracted for word in words),f'{example} content missing'
         return data
 

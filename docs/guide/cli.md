@@ -165,6 +165,9 @@ file a page.
 
 ## Generators: rows from a file, standard input or a program
 
+The [financial statement walkthrough](generators.md) runs the same ledger
+from an SDK cursor, a CLI process and an Arrow file.
+
 `--generator TAG=SOURCE` makes the custom element `<TAG>`'s shadow root from
 rows (BG3b, D1706; [SPEC 2.0.5](../../SPEC.md#205-generators-data-driven-expanders-bg3a-d1698)):
 the frame's head, a row per record, the frame's tail. The PDF is byte for byte
