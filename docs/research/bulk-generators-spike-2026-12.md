@@ -2477,3 +2477,105 @@ on any thread count.
   references see none of it.
 * **Form (d)** is simpler and holds nothing, but it changes the file (every
   page a `/Contents` array): an owner decision, not a refactor.
+
+## 22. BG2b-4b slices 1 and 2: `dz-hold`/`dz-finish` in `nome.deflate`, and the window behind the cut recovered from the record's own bits (D1762, D1763)
+
+### 22.0 The answer, said first
+
+* **Slice 1 is built (D1762), no caller yet.** `dz-hold(src, held, ...,
+  policy)` writes a body's SETTLED PREFIX as a record of cells;
+  `dz-finish(held, suffix, out, ...)` writes the zlib stream of the body
+  followed by `suffix`, and it is `dz-zlib(body ++ suffix)` BYTE FOR BYTE:
+  laws over eight input shapes (a run, every byte value, prose-like words, a
+  scramble, random content-stream words and numbers, random bytes, a
+  compressible half then a random one, 32,768 random bytes repeated) at every
+  split class -- no prefix, no suffix, a body shorter than the lookahead,
+  every split of 600-byte bodies, the lookahead's edge (259-262), each block
+  boundary and either side of it, a cut 258-261 past a boundary, mid-window,
+  a suffix longer than the window and than a block, two whole blocks with
+  nothing after -- in both window policies, on Go, Rust and C# (`bb unit`),
+  and four held splits a policy folded into `deflate.Probe` (`bb check`, all
+  four hosts, Java included). No production byte moves: nothing calls it.
+* **Slice 2 (D1763): the window is UNWOUND, not held raw.** The record can
+  carry the 32 KiB behind the cut raw (`dz-held-raw`) or carry none and
+  decode it back out of its own bits at the finish (`dz-held-unwind`), with a
+  decoder that reads only what this module writes (fixed codes, stored
+  blocks): one 573-cell table answers a literal/length code from the next
+  nine bits, a distance code from five, each code's base and extra bits, so a
+  token is a table read and a shift where `iz-zlib`, which must read any
+  stream, walks a code a bit at a time. Measured on 38 content streams of a
+  financial report (330 KB of operators a page, Go, min of 5, medians;
+  data/d1762): raw costs +32,768 bytes a page (the held record 47,010 ->
+  79,778); `iz-zlib` over the held prefix 3.68 ms a page (72% of the page's
+  whole `dz-zlib`, 5.14 ms); `dz-unhold` 1.64 ms (2.2x faster than
+  `iz-zlib`, 32% of the deflate), the finish with it 1.83 ms against 0.29 ms
+  raw. Scaled to section 21's 1,977-page document (128 KB of body a page,
+  24 ms of Go CPU a page): unwinding ~0.63 ms a page (~+2.6% of the render,
+  and every page's finish independent, so parallel as `zlib-each`), raw
+  +32,768 bytes on a 16,958-byte record (2.9x, ~1.6 GB more at 50,000 pages
+  on a heap without a file spill). The goal is flat memory (D1760), so
+  slice 4 uses `dz-held-unwind`; `dz-held-raw` stays for a caller with a
+  file spill and CPU to save, and as the law's second arm.
+
+### 22.1 The API (kin, `nome.deflate`)
+
+| form | what |
+| --- | --- |
+| `dz-hold src held tmp bits st head prev best toks res policy` | the settled prefix of `src` into `held`; answers the record's length |
+| `dz-finish held suffix out win st head prev best toks res tab` | `dz-zlib(body ++ suffix)` into `out`; 0, or -1 for a record that does not hold what it needs |
+| `dz-unhold held out tab` | the body's bytes before the cut, decoded from the record (policy 1's recovery) |
+| `dz-held-raw` / `dz-held-unwind` | the two window policies (0, 1) |
+| `dz-lookahead` | 260: how far past a token's start the tokenizer reads |
+| `dz-held-fixed-sure cost from cut` | 1 when the open block is written fixed whatever follows |
+| `dz-adler-run src from to sums` | Adler-32's walk, carried from `sums` |
+| `dz-held-head` | 15, the record's header cells |
+| `dz-held-fill`, `dz-held-check` | the laws' inputs and their check (public for the probe) |
+
+The record (cells): the body's length, the open block's start, the cut, the
+two bit states (after the finished blocks; of the open block's bits), the open
+block's fixed price so far, Adler-32's s1 and s2 over the body, the finished
+blocks' and the open block's byte counts, the first raw byte held and the raw
+count, the policy; then the finished blocks' bytes, the open block's token
+bits from bit 0 (no header), and the raw bytes.
+
+### 22.2 The invariants, each with its mutant
+
+* **The lookahead is 260, not 261.** A token at `at` reads at most
+  `src[at + 260]` (`dz-same` to `at + 257`, the hash rolled past a match of
+  258 with `src[at + 260]`), and every test of the block's `stop` answers
+  alike for any stop at or past the body's end; so a token is final when
+  `at + 260 < n` -- section 21's prototype kept one byte more than it needed.
+* **A block ending exactly at the body's end stays open** (`from + 65535 <
+  n`, strictly): with no suffix it is the last block and its BFINAL is not
+  known yet.
+* **The chains are rebuilt** from every position of the window behind the
+  cut, in order, inserted wherever its own block inserted it (`q + 2` before
+  the stop of the block holding `q`, blocks from 0). A find gives up at a
+  candidate more than the window back, and a slot of an in-window position
+  is only ever its own, so the rebuilt chains answer every find the stream's
+  did. The finish works in a window that starts at the first raw byte, every
+  position shifted by it: a distance is a difference, and a chain slot (a
+  position modulo the window) is distinct over any window either way.
+* **A block that may yet go stored keeps its bytes from its start.** A
+  token costs at most nine bits a byte it covers (a match of three at most
+  7 + 5 + 13 = 25 bits), so with the rest of the block still to come the
+  fixed price is at most `cost + 9r` against the stored `8(cut - from + r) +
+  47`; when `cost + rmax <= 8(cut - from) + 47` the block is fixed whatever
+  comes and only the window is held raw, else the raw bytes start at the
+  open block (random bytes: from 65,535, past the window). Unwound, those
+  bytes come back with the rest.
+* **Adler-32 is carried**: s1 and s2 over the body in the record, the walk
+  continued over the suffix (the remainder every 3,800 bytes is the same sum
+  mod 65,521 wherever the walk restarts).
+
+Mutants (docs/research/data/d1762/mutants.py, each emitted, confirmed in
+`gen/go`, `kin/scripts/unit go`): 10 of 10 RED (data/d1762/mutants.txt) -- the lookahead 260 -> 259 (a token reads past the body), the block counter (every rebuilt position priced on the open block's stop), the rebuild starting one past the window (the repeated 32 KiB input's match exactly the window back is lost), the rebuild's insert test `q + 1`, Adler-32 restarted at the finish, the open block's BFINAL always 0, the fixed-sure bound crediting the rest of the block (a stored open block's bytes not held: refused), the hold finishing a block that ends at the body's end (two whole blocks and nothing after), the unwinder dropping a distance's extra bits, and its table leaving out every other completion of a short code. Two first versions (`cost` alone for the bound, a table step of one) left a local unused, a Go compile error, which does not count; they were rewritten to keep it read.
+
+### 22.3 What is next
+
+Slice 3 (the page lowered in two parts) and slice 4 (in-round emission
+through `Render`, holding each page's body with `dz-held-unwind` and
+finishing it after the margin pass) are section 21.5's, unchanged. The
+finish's CPU (0.29 ms raw, ~1.8 ms unwound on 330 KB pages) runs a page at
+a time and in parallel; the hold is the deflate the page does today, moved
+into the round.

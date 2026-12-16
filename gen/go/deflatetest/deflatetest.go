@@ -98,3 +98,114 @@ func TestTheKeptPriceIsTheWalks(t *testing.T) {
 	// Nothing is a header and an end-of-block code: 3 + 7 bits.
 	port.AssertEq(t, deflate.DzPrice(src, zh, zp, zb, zt), 10, "an empty block")
 }
+
+func heldBadAt(src *port.Cells, split int32, policy int32) int32 {
+	// `dz-held-check` with fresh arenas: 0, 1 different, 2 refused.
+	return deflate.DzHeldCheck(src, split, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), policy)
+}
+
+func heldBadClasses(src *port.Cells, policy int32) int32 {
+	// How many of the split classes around the lookahead, the blocks
+	// and the ends of `src` finish differently from the whole.
+	var n int32 = port.CellsLen(src)
+	var at *port.Cells = port.NewCells()
+	var bad int32 = 0
+	var j int32 = 0
+	var b int32 = 0
+	port.CellsPush(at, 0)
+	port.CellsPush(at, 1)
+	port.CellsPush(at, 259)
+	port.CellsPush(at, 260)
+	port.CellsPush(at, 261)
+	port.CellsPush(at, 262)
+	port.CellsPush(at, 33000)
+	for b < 3 {
+		var e int32 = b * 65535
+		if e > 0 {
+			port.CellsPush(at, e-1)
+			port.CellsPush(at, e)
+			port.CellsPush(at, e+1)
+		}
+		port.CellsPush(at, e+258)
+		port.CellsPush(at, e+260)
+		port.CellsPush(at, e+261)
+		port.CellsPush(at, e+32768)
+		port.CellsPush(at, e+33029)
+		port.CellsPush(at, e+65274)
+		port.CellsPush(at, e+65275)
+		b += 1
+	}
+	port.CellsPush(at, n-261)
+	port.CellsPush(at, n-1)
+	port.CellsPush(at, n)
+	for j < port.CellsLen(at) {
+		var s int32 = port.CellsAt(at, j)
+		if s >= 0 {
+			if s <= n {
+				if heldBadAt(src, s, policy) != 0 {
+					bad += 1
+				}
+			}
+		}
+		j += 1
+	}
+	return bad
+}
+
+func TestAHeldPrefixFinishesAsTheWhole(t *testing.T) {
+	var src *port.Cells = port.NewCells()
+	var kind int32 = 0
+	for kind < 8 {
+		deflate.DzHeldFill(src, kind, 150000, 11+kind)
+		port.AssertEq(t, heldBadClasses(src, deflate.DzHeldRaw()), 0, "every split class of a kind, the window raw")
+		port.AssertEq(t, heldBadClasses(src, deflate.DzHeldUnwind()), 0, "every split class of a kind, the window unwound")
+		kind += 1
+	}
+}
+
+func TestAShortBodyHeldAtEverySplit(t *testing.T) {
+	// Bodies shorter than the lookahead hold no token at all, and
+	// at 600 bytes the cut moves with the split: every split of each.
+	var src *port.Cells = port.NewCells()
+	var kind int32 = 0
+	var bad int32 = 0
+	for kind < 8 {
+		var s int32 = 0
+		deflate.DzHeldFill(src, kind, 600, 5+kind)
+		for s <= 600 {
+			if heldBadAt(src, s, s%2) != 0 {
+				bad += 1
+			}
+			s += 1
+		}
+		kind += 1
+	}
+	port.AssertEq(t, bad, 0, "601 splits of eight 600-byte shapes")
+	deflate.DzHeldFill(src, 0, 0, 1)
+	port.AssertEq(t, heldBadAt(src, 0, deflate.DzHeldRaw()), 0, "nothing held, nothing to come")
+	port.AssertEq(t, heldBadAt(src, 0, deflate.DzHeldUnwind()), 0, "and unwound")
+	// A body of exactly two blocks and nothing after: its second
+	// block is the last, so the hold must leave it open.
+	deflate.DzHeldFill(src, 2, 131070, 3)
+	port.AssertEq(t, heldBadAt(src, 131070, deflate.DzHeldRaw()), 0, "two whole blocks")
+	port.AssertEq(t, heldBadAt(src, 131070, deflate.DzHeldUnwind()), 0, "two whole blocks, unwound")
+}
+
+func TestAHeldStoredBlockKeepsItsStart(t *testing.T) {
+	// Random bytes: the open block goes stored, so the record holds
+	// the raw bytes from the block's start, past the window -- and
+	// prose-like words hold only the window.
+	var src *port.Cells = port.NewCells()
+	var held *port.Cells = port.NewCells()
+	deflate.DzHeldFill(src, 5, 65535+50000, 3)
+	port.AssertEq(t, heldBadAt(src, 65535+50000, deflate.DzHeldRaw()), 0, "stored, no suffix")
+	port.AssertEq(t, heldBadAt(src, 65535+40000, deflate.DzHeldRaw()), 0, "stored, a suffix")
+	port.AssertEq(t, heldBadAt(src, 65535+40000, deflate.DzHeldUnwind()), 0, "stored, unwound")
+	deflate.DzHold(src, held, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), deflate.DzHeldRaw())
+	port.AssertEq(t, port.CellsAt(held, 12), 65535, "the raw bytes from the open block")
+	deflate.DzHeldFill(src, 2, 65535+50000, 3)
+	deflate.DzHold(src, held, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), deflate.DzHeldRaw())
+	port.AssertEq(t, port.CellsAt(held, 12), port.CellsAt(held, 2)-32768, "the window behind the cut only")
+	deflate.DzHold(src, held, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), deflate.DzHeldUnwind())
+	port.AssertEq(t, port.CellsAt(held, 12), port.CellsAt(held, 2), "unwound: nothing raw before the cut")
+}

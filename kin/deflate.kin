@@ -35,7 +35,7 @@
 (ns nome.deflate
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set cells-fill]]
+                               cells-set cells-fill cells-append]]
             [kin.lang :refer [defn defdata return let set while if comment and
                               do + - * < > <= >= == != quot rem bit-and]]))
 
@@ -951,6 +951,593 @@
   (dz-flush out st)
   (return 0))
 
+;; ---------------------------------------- the settled prefix (D1762)
+;;
+;; A STREAM DEFLATED AS FAR AS NO LATER BYTE CAN CHANGE IT, AND FINISHED LATER
+;; (docs/research/bulk-generators-spike-2026-12.md section 21). A page's
+;; content stream is its body and then its margin boxes, and the margin boxes
+;; naming `counter(pages)` exist only once the last page does. The strategy
+;; above makes most of the body's stream FINAL before the margin is known:
+;;
+;;   * a block is priced on its own bytes and its tokens stop at its own
+;;     `stop`, so every block that ends before the body does is written as
+;;     `dz-deflate` writes it, with BFINAL 0 (more bytes follow it);
+;;   * the codes are fixed, so a token's bits are the token's alone;
+;;   * matching is greedy and reads AT MOST `dz-lookahead` BYTES AHEAD of the
+;;     token's start (`dz-same` to `at + 257`, the hash rolled past a match of
+;;     258 to `at + 260`), the chains only behind, and every test of the
+;;     block's `stop` answers alike for any stop at or past the body's end.
+;;
+;; So `dz-hold` keeps the finished blocks' bytes, the open block's token bits
+;; (no header: its BFINAL and BTYPE wait on its price, which waits on the rest
+;; of its tokens), its running fixed price, the two bit states, the Adler-32
+;; sums over the body, and the raw bytes `dz-finish` will read: the window of
+;; `dz-window` bytes behind the cut, which the chains are rebuilt from and the
+;; matches after the cut look into, and the few bytes after the cut not yet
+;; tokenized. `dz-finish` then produces EXACTLY `dz-zlib` of the body and the
+;; suffix together, a law over every split class.
+;;
+;; THE HELD RECORD, cells:
+;;   0 n, the body's length     1 the open block's start   2 the cut
+;;   3-4 the bit state after the finished blocks
+;;   5-6 the bit state of the open block's token bits
+;;   7 the open block's fixed price so far (its header and end code counted)
+;;   8-9 Adler-32's s1 and s2 over the body
+;;   10 the finished blocks' byte count   11 the open block's bit-byte count
+;;   12 the first raw byte held (lo)      13 the raw byte count (n - lo)
+;;   14 the window policy (`dz-held-raw` or `dz-held-unwind`, D1763)
+;;   then the finished blocks' bytes, the open block's, and the raw bytes.
+
+(defn ^:pub ^I32 dz-lookahead []
+  (comment "How far past a token's start the tokenizer reads: `dz-same`")
+  (comment "compares to `at + 257`, and the hash is rolled past a match of")
+  (comment "258 with the byte at `at + 260`. A token whose start is more")
+  (comment "than this before the body's end is final.")
+  (return 260))
+
+(defn ^:pub ^I32 dz-held-head [] (return 15))
+
+(defn ^I32 dz-tokens-to [^Cells src ^I32 from ^I32 stop ^I32 limit
+                         ^:mut ^Cells head ^:mut ^Cells prev ^:mut ^Cells best
+                         ^:mut ^Cells toks ^I32 bits0 ^:mut ^Cells res]
+  (comment "`dz-tokens` from `from` with `bits0` already priced, APPENDING to")
+  (comment "`toks`, and stopping before the first token that could read")
+  (comment "`limit` or past it; the position stopped at goes to `res`'s cell")
+  (comment "0 and the price is answered. A `limit` past `stop` plus the")
+  (comment "lookahead is `dz-tokens`' own loop, token for token.")
+  (let [^:mut ^I32 at from
+        ^:mut ^I32 h 0
+        ^:mut ^I32 bits bits0]
+    (if (< (+ at (dz-lookahead)) limit)
+      (if (< (+ at 2) stop)
+        (set h (dz-hash (cells-at src at) (cells-at src (+ at 1))
+                        (cells-at src (+ at 2))))))
+    (while (< at stop)
+      (do (if (>= (+ at (dz-lookahead)) limit)
+            (do (cells-set res 0 at)
+                (return bits)))
+          (dz-find src head prev at stop h best)
+          (let [^I32 run (cells-at best 0)
+                ^I32 back (cells-at best 1)]
+            (if (>= run (dz-min-match))
+              (do (cells-push toks 1)
+                  (cells-push toks run)
+                  (cells-push toks back)
+                  (let [^I32 lc (dz-length-code run)
+                        ^I32 dc (dz-dist-code back)]
+                    (set bits (+ bits (+ (+ (dz-lit-len lc) (dz-extra lc))
+                                         (+ 5 (dz-dextra dc))))))
+                  (let [^:mut ^I32 k 0]
+                    (while (< k run)
+                      (do (if (< (+ at 2) stop)
+                            (dz-insert head prev at h))
+                          (set h (dz-roll src h at stop))
+                          (set at (+ at 1))
+                          (set k (+ k 1))))))
+              (do (cells-push toks 0)
+                  (cells-push toks (cells-at src at))
+                  (cells-push toks 0)
+                  (set bits (+ bits (dz-lit-len (cells-at src at))))
+                  (if (< (+ at 2) stop)
+                    (dz-insert head prev at h))
+                  (set h (dz-roll src h at stop))
+                  (set at (+ at 1)))))))
+    (cells-set res 0 at)
+    (return bits)))
+
+(defn ^I32 dz-put-tokens [^:mut ^Cells out ^:mut ^Cells st ^Cells toks]
+  (comment "`dz-fixed`'s tokens without its header and end code: the bits a")
+  (comment "fixed block's body is, whatever block they end up in.")
+  (let [^I32 n (quot (cells-len toks) 3)
+        ^:mut ^I32 acc (cells-at st 0)
+        ^:mut ^I32 k (cells-at st 1)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at toks (* i 3)) 0)
+            (let [^I32 b (cells-at toks (+ (* i 3) 1))
+                  ^I32 bl (dz-lit-len b)]
+              (set acc (dz-put out acc k (dz-rlit-at 0 b) bl))
+              (set k (rem (+ k bl) 8)))
+            (let [^I32 run (cells-at toks (+ (* i 3) 1))
+                  ^I32 back (cells-at toks (+ (* i 3) 2))]
+              (let [^I32 lc (dz-length-code run)
+                    ^I32 dc (dz-dist-code back)
+                    ^I32 ll (dz-lit-len lc)
+                    ^I32 le (dz-extra lc)
+                    ^I32 de (dz-dextra dc)]
+                (set acc (dz-put out acc k (dz-rlit-at 0 lc) ll))
+                (set k (rem (+ k ll) 8))
+                (set acc (dz-put out acc k (- run (dz-base lc)) le))
+                (set k (rem (+ k le) 8))
+                (set acc (dz-put out acc k (dz-rdist-at 0 dc) 5))
+                (set k (rem (+ k 5) 8))
+                (set acc (dz-put out acc k (- back (dz-dbase dc)) de))
+                (set k (rem (+ k de) 8)))))
+          (set i (+ i 1))))
+    (cells-set st 0 acc)
+    (cells-set st 1 k))
+  (return 0))
+
+(defn ^:pub ^I32 dz-adler-run [^Cells src ^I32 from ^I32 to
+                               ^:mut ^Cells sums]
+  (comment "`dz-adler-push`'s walk over `src` from..to, CARRIED: it starts")
+  (comment "from `sums`' s1 and s2 (cells 0 and 1, each below 65521) and")
+  (comment "leaves them there, so a stream's checksum is its parts' walks in")
+  (comment "turn. The remainder every 3800 bytes, as there.")
+  (let [^:mut ^I32 s1 (cells-at sums 0)
+        ^:mut ^I32 s2 (cells-at sums 1)
+        ^:mut ^I32 i from]
+    (while (< i to)
+      (let [^:mut ^I32 stop (+ i 3800)]
+        (if (> stop to)
+          (set stop to))
+        (while (< i stop)
+          (do (set s1 (+ s1 (cells-at src i)))
+              (set s2 (+ s2 s1))
+              (set i (+ i 1))))
+        (set s1 (rem s1 65521))
+        (set s2 (rem s2 65521))))
+    (cells-set sums 0 s1)
+    (cells-set sums 1 s2))
+  (return 0))
+
+(defn ^:pub ^I32 dz-held-fixed-sure [^I32 cost ^I32 from ^I32 cut]
+  (comment "1 when the open block is written FIXED whatever follows the cut:")
+  (comment "a token costs at most nine bits a byte it covers (a literal at")
+  (comment "most nine; a match of three at most 7 + 5 + 13 = 25, longer ones")
+  (comment "less a byte), so with `r` bytes still to come the fixed price is")
+  (comment "at most cost + 9r against the stored block's 8(cut - from + r) +")
+  (comment "47, and the worst `r` is the rest of the block. Then the stored")
+  (comment "block's bytes before the window are never asked for.")
+  (let [^I32 rmax (- (+ from (dz-block)) cut)]
+    (if (<= (+ cost rmax) (+ (* (- cut from) 8) 47))
+      (return 1)))
+  (return 0))
+
+;; ------------------------------- the window behind the cut, recovered (D1763)
+;;
+;; `dz-finish` reads the source from `dz-window` bytes behind the cut. A held
+;; record can carry those bytes raw (policy 0, `dz-held-raw`), or carry none
+;; and have them decoded back out of its own bits (policy 1,
+;; `dz-held-unwind`): the record IS the stream of those bytes, written by
+;; this module with fixed codes and stored blocks only, so the decoder needs
+;; no tree. ONE TABLE OF 512 ENTRIES answers every literal/length code from
+;; the next nine bits as they come off the stream (the code reversed, as
+;; `dz-rlit` writes it, every completion of a shorter code filled), and 32
+;; more answer the distance codes; a token is a table read and a shift where
+;; `nome.inflate`, which must read any stream, walks a code a bit at a time.
+
+(defn ^:pub ^I32 dz-held-raw [] (return 0))
+(defn ^:pub ^I32 dz-held-unwind [] (return 1))
+
+(defn ^I32 dz-unwind-table [^:mut ^Cells tab]
+  (comment "Cells 0-511: symbol x 16 + code length for every nine bits whose")
+  (comment "low `length` bits are the symbol's reversed code; 512-543: the")
+  (comment "distance code whose five reversed bits are the index, as its base")
+  (comment "x 16 + its extra bits; 544-572: each length code's, the same way.")
+  (cells-drop tab 0)
+  (cells-fill tab 573 0)
+  (let [^:mut ^I32 s 0]
+    (while (< s 288)
+      (let [^I32 r (dz-rlit-at 0 s)
+            ^I32 l (dz-lit-len s)
+            ^I32 step (dz-pow2 l)
+            ^:mut ^I32 e r]
+        (while (< e 512)
+          (do (cells-set tab e (+ (* s 16) l))
+              (set e (+ e step))))
+        (set s (+ s 1)))))
+  (let [^:mut ^I32 d 0]
+    (while (< d 30)
+      (do (cells-set tab (+ 512 (dz-rdist-at 0 d))
+                     (+ (* (dz-dbase d) 16) (dz-dextra d)))
+          (set d (+ d 1)))))
+  (let [^:mut ^I32 c 257]
+    (while (< c 286)
+      (do (cells-set tab (+ 544 (- c 257)) (+ (* (dz-base c) 16) (dz-extra c)))
+          (set c (+ c 1)))))
+  (return 0))
+
+(defn ^I32 dz-unwind-part [^Cells held ^I32 p0 ^I32 p1 ^I32 tailv ^I32 tailk
+                           ^I32 blocks ^I32 target ^:mut ^Cells out
+                           ^Cells tab]
+  (comment "Decode the bits of held cells p0..p1 and then `tailk` bits of")
+  (comment "`tailv` onto `out` until it holds `target` bytes: whole blocks")
+  (comment "(headers read, fixed or stored) when `blocks` is 1, else the")
+  (comment "tokens of one fixed block's body with no header. Answers 0, or")
+  (comment "-1 for bits this module does not write.")
+  (comment "")
+  (comment "THE BITS WAITING ARE `acc` AND `kk`, topped up a byte at a time")
+  (comment "to more than 18 before each step (at most 26, so `acc` stays")
+  (comment "below two to the 26): a step reads a header (3 bits), a stored")
+  (comment "length (16), a stored byte (8), a literal/length code and its")
+  (comment "extra bits (at most 14), or a distance code and its extra bits")
+  (comment "(at most 18). `mode`: 0 a block header next, 1 a fixed block's")
+  (comment "code, 2 a stored length, 3 a stored length's complement, 4 a")
+  (comment "stored byte, 5 a distance for the run in `run`.")
+  (let [^:mut ^I32 acc 0
+        ^:mut ^I32 kk 0
+        ^:mut ^I32 pos p0
+        ^:mut ^I32 tailed 0
+        ^:mut ^I32 pads 0
+        ^:mut ^I32 mode 0
+        ^:mut ^I32 stored 0
+        ^:mut ^I32 run 0]
+    (if (== blocks 0)
+      (set mode 1))
+    (while (< (cells-len out) target)
+      (do (while (<= kk 18)
+            (if (< pos p1)
+              (do (set acc (+ acc (* (cells-at held pos) (dz-pow2 kk))))
+                  (set kk (+ kk 8))
+                  (set pos (+ pos 1)))
+              (if (== tailed 0)
+                (do (set acc (+ acc (* tailv (dz-pow2 kk))))
+                    (set kk (+ kk tailk))
+                    (set tailed 1))
+                (do (comment "Past the last bit: zeros, a few steps' worth")
+                    (comment "and no more, so bits that never reach the")
+                    (comment "target end in a refusal and not a loop.")
+                    (set pads (+ pads 1))
+                    (if (> pads 64)
+                      (return -1))
+                    (set kk 19)))))
+          (if (== mode 0)
+            (let [^I32 bt (bit-and (quot acc 2) 3)]
+              (set acc (quot acc 8))
+              (set kk (- kk 3))
+              (if (== bt 1)
+                (set mode 1)
+                (if (== bt 0)
+                  (let [^I32 pad (rem kk 8)]
+                    (set acc (quot acc (dz-pow2 pad)))
+                    (set kk (- kk pad))
+                    (set mode 2))
+                  (return -1))))
+            (if (== mode 1)
+              (let [^I32 e (cells-at tab (bit-and acc 511))
+                    ^I32 sym (quot e 16)
+                    ^I32 l (bit-and e 15)]
+                (set acc (quot acc (dz-pow2 l)))
+                (set kk (- kk l))
+                (if (< sym 256)
+                  (cells-push out sym)
+                  (if (== sym 256)
+                    (set mode 0)
+                    (let [^I32 lx (cells-at tab (+ 544 (- sym 257)))
+                          ^I32 le (bit-and lx 15)]
+                      (set run (+ (quot lx 16)
+                                  (bit-and acc (- (dz-pow2 le) 1))))
+                      (set acc (quot acc (dz-pow2 le)))
+                      (set kk (- kk le))
+                      (set mode 5)))))
+              (if (== mode 5)
+                (let [^I32 dx (cells-at tab (+ 512 (bit-and acc 31)))
+                      ^I32 de (bit-and dx 15)
+                      ^I32 back (+ (quot dx 16)
+                                   (bit-and (quot acc 32) (- (dz-pow2 de) 1)))
+                      ^:mut ^I32 j 0]
+                  (set acc (quot acc (dz-pow2 (+ 5 de))))
+                  (set kk (- kk (+ 5 de)))
+                  (if (> back (cells-len out))
+                    (return -1))
+                  (while (< j run)
+                    (let [^I32 v (cells-at out (- (cells-len out) back))]
+                      (cells-push out v)
+                      (set j (+ j 1))))
+                  (set mode 1))
+                (if (== mode 2)
+                  (do (set stored (bit-and acc 65535))
+                      (set acc (quot acc 65536))
+                      (set kk (- kk 16))
+                      (set mode 3))
+                  (if (== mode 3)
+                    (do (set acc (quot acc 65536))
+                        (set kk (- kk 16))
+                        (set mode 4)
+                        (if (== stored 0)
+                          (set mode 0)))
+                    (do (cells-push out (bit-and acc 255))
+                        (set acc (quot acc 256))
+                        (set kk (- kk 8))
+                        (set stored (- stored 1))
+                        (if (== stored 0)
+                          (set mode 0))))))))))
+    (return 0)))
+
+(defn ^:pub ^I32 dz-unhold [^Cells held ^:mut ^Cells out ^:mut ^Cells tab]
+  (comment "The held body's bytes before the cut, decoded from the record's")
+  (comment "own bits into `out`: the finished blocks to the open block's")
+  (comment "start, then the open block's tokens to the cut. Answers 0, or -1.")
+  (let [^I32 from (cells-at held 1)
+        ^I32 cut (cells-at held 2)
+        ^I32 nd (cells-at held 10)
+        ^I32 nb (cells-at held 11)
+        ^I32 base (dz-held-head)]
+    (dz-unwind-table tab)
+    (cells-drop out 0)
+    (if (!= (dz-unwind-part held base (+ base nd) (cells-at held 3)
+                            (cells-at held 4) 1 from out tab) 0)
+      (return -1))
+    (if (!= (dz-unwind-part held (+ base nd) (+ (+ base nd) nb)
+                            (cells-at held 5) (cells-at held 6) 0 cut out tab)
+            0)
+      (return -1)))
+  (return 0))
+
+(defn ^:pub ^I32 dz-hold [^Cells src ^:mut ^Cells held ^:mut ^Cells tmp
+                          ^:mut ^Cells bits ^:mut ^Cells st ^:mut ^Cells head
+                          ^:mut ^Cells prev ^:mut ^Cells best ^:mut ^Cells toks
+                          ^:mut ^Cells res ^I32 policy]
+  (comment "The settled prefix of `src`, a body whose stream `dz-finish` will")
+  (comment "complete with bytes still to come (none is allowed), into `held`")
+  (comment "(the layout above). Answers the held record's length.")
+  (comment "")
+  (comment "A BLOCK ENDING EXACTLY AT THE BODY'S END STAYS OPEN: with no")
+  (comment "suffix it is the last block, and BFINAL is not yet known.")
+  (cells-drop tmp 0)
+  (dz-start st)
+  (dz-reset head prev best)
+  (let [^I32 n (cells-len src)
+        ^:mut ^I32 from 0]
+    (while (< (+ from (dz-block)) n)
+      (let [^I32 stop (+ from (dz-block))
+            ^I32 fixed (dz-tokens src from stop head prev best toks)]
+        (if (<= fixed (+ (* (- stop from) 8) 47))
+          (dz-fixed tmp st toks 0)
+          (dz-stored tmp st src from stop 0))
+        (set from stop)))
+    (comment "The open block's stop is unknown -- the block's end or the")
+    (comment "stream's, both at or past `n` -- and no token kept reads it.")
+    (cells-drop toks 0)
+    (cells-drop res 0)
+    (cells-push res 0)
+    (cells-push res 0)
+    (let [^I32 acc (cells-at st 0)
+          ^I32 k (cells-at st 1)
+          ^I32 cost (dz-tokens-to src from (+ from (dz-block)) n head prev best
+                                  toks (+ 3 (dz-lit-len 256)) res)
+          ^I32 cut (cells-at res 0)
+          ^:mut ^I32 lo (- cut (dz-window))]
+      (if (< lo 0)
+        (set lo 0))
+      (comment "A block that may yet be STORED needs its bytes from its start.")
+      (if (== (dz-held-fixed-sure cost from cut) 0)
+        (if (< from lo)
+          (set lo from)))
+      (comment "Unwound, the window comes back out of the record's own bits,")
+      (comment "and only the bytes after the cut are held raw.")
+      (if (== policy (dz-held-unwind))
+        (set lo cut))
+      (cells-drop bits 0)
+      (dz-start st)
+      (dz-put-tokens bits st toks)
+      (let [^I32 bacc (cells-at st 0)
+            ^I32 bk (cells-at st 1)]
+        (cells-set res 0 1)
+        (cells-set res 1 0)
+        (dz-adler-run src 0 n res)
+        (cells-drop held 0)
+        (cells-push held n)
+        (cells-push held from)
+        (cells-push held cut)
+        (cells-push held acc)
+        (cells-push held k)
+        (cells-push held bacc)
+        (cells-push held bk)
+        (cells-push held cost)
+        (cells-push held (cells-at res 0))
+        (cells-push held (cells-at res 1))
+        (cells-push held (cells-len tmp))
+        (cells-push held (cells-len bits))
+        (cells-push held lo)
+        (cells-push held (- n lo))
+        (cells-push held policy)
+        (cells-append held tmp 0 (cells-len tmp))
+        (cells-append held bits 0 (cells-len bits))
+        (cells-append held src lo (- n lo)))))
+  (return (cells-len held)))
+
+(defn ^:pub ^I32 dz-finish [^Cells held ^Cells suffix ^:mut ^Cells out
+                            ^:mut ^Cells win ^:mut ^Cells st ^:mut ^Cells head
+                            ^:mut ^Cells prev ^:mut ^Cells best
+                            ^:mut ^Cells toks ^:mut ^Cells res
+                            ^:mut ^Cells tab]
+  (comment "The zlib stream of the held body followed by `suffix`, into")
+  (comment "`out`: `dz-zlib` of the two together, byte for byte. Answers 0,")
+  (comment "or -1 for a record that does not hold what the finish needs.")
+  (comment "")
+  (comment "`win` is the source from `lo` on -- the held raw bytes and the")
+  (comment "suffix -- so every position below is `lo` less than the stream's;")
+  (comment "a distance is a difference, and the chains' slot is a position")
+  (comment "modulo the window, distinct over any window either way.")
+  (let [^I32 n (cells-at held 0)
+        ^I32 from (cells-at held 1)
+        ^I32 cut (cells-at held 2)
+        ^I32 nd (cells-at held 10)
+        ^I32 nb (cells-at held 11)
+        ^:mut ^I32 lo (cells-at held 12)
+        ^I32 nr (cells-at held 13)
+        ^I32 base (dz-held-head)
+        ^I32 m (cells-len suffix)
+        ^I32 total (+ n m)
+        ^:mut ^I32 stopf (+ from (dz-block))
+        ^:mut ^I32 q (- cut (dz-window))]
+    (if (!= (+ lo nr) n)
+      (return -1))
+    (if (> stopf total)
+      (set stopf total))
+    (cells-drop win 0)
+    (if (== (cells-at held 14) (dz-held-unwind))
+      (do (if (!= lo cut)
+            (return -1))
+          (if (!= (dz-unhold held win tab) 0)
+            (return -1))
+          (set lo 0)))
+    (if (> lo q)
+      (if (> lo 0)
+        (return -1)))
+    (cells-append win held (+ (+ base nd) nb) nr)
+    (cells-append win suffix 0 m)
+    (comment "THE CHAINS, REBUILT: every position of the window behind the")
+    (comment "cut inserted in order wherever its block inserted it (q + 2")
+    (comment "before the block's stop, blocks counted from 0). A find gives")
+    (comment "up at a candidate more than the window back, so these chains")
+    (comment "answer every find the stream's own did.")
+    (dz-reset head prev best)
+    (if (< q 0)
+      (set q 0))
+    (while (< q cut)
+      (let [^:mut ^I32 qstop stopf]
+        (if (< q from)
+          (set qstop (* (+ (quot q (dz-block)) 1) (dz-block))))
+        (if (< (+ q 2) qstop)
+          (let [^I32 w (- q lo)]
+            (dz-insert head prev w
+                       (dz-hash (cells-at win w) (cells-at win (+ w 1))
+                                (cells-at win (+ w 2))))))
+        (set q (+ q 1))))
+    (cells-drop toks 0)
+    (cells-drop res 0)
+    (cells-push res 0)
+    (cells-push res 0)
+    (let [^I32 cost (dz-tokens-to win (- cut lo) (- stopf lo)
+                                  (+ (+ (- stopf lo) (dz-lookahead)) 1)
+                                  head prev best toks (cells-at held 7) res)
+          ^I32 last (dz-last stopf total)]
+      (cells-drop out 0)
+      (cells-push out (dz-cmf))
+      (cells-push out (dz-flg))
+      (cells-append out held base nd)
+      (cells-drop st 0)
+      (cells-push st (cells-at held 3))
+      (cells-push st (cells-at held 4))
+      (if (<= cost (+ (* (- stopf from) 8) 47))
+        (let [^I32 bacc (cells-at held 5)
+              ^I32 bk (cells-at held 6)
+              ^:mut ^I32 i 0]
+          (dz-bits out st last 1)
+          (dz-bits out st 1 2)
+          (while (< i nb)
+            (let [^I32 bv (cells-at held (+ (+ base nd) i))]
+              (dz-bits out st bv 8)
+              (set i (+ i 1))))
+          (dz-bits out st bacc bk)
+          (dz-put-tokens out st toks)
+          (dz-bits out st (dz-rlit-at 0 256) (dz-lit-len 256)))
+        (do (if (> lo from)
+              (return -1))
+            (dz-stored out st win (- from lo) (- stopf lo) last)))
+      (let [^:mut ^I32 f2 stopf]
+        (while (< f2 total)
+          (let [^:mut ^I32 s2 (+ f2 (dz-block))]
+            (if (> s2 total)
+              (set s2 total))
+            (let [^I32 l2 (dz-last s2 total)
+                  ^I32 fixed2 (dz-tokens win (- f2 lo) (- s2 lo) head prev best
+                                         toks)]
+              (if (<= fixed2 (+ (* (- s2 f2) 8) 47))
+                (dz-fixed out st toks l2)
+                (dz-stored out st win (- f2 lo) (- s2 lo) l2)))
+            (set f2 s2))))
+      (dz-flush out st)
+      (cells-set res 0 (cells-at held 8))
+      (cells-set res 1 (cells-at held 9))
+      (dz-adler-run suffix 0 m res)
+      (let [^I32 s1 (cells-at res 0)
+            ^I32 s2s (cells-at res 1)]
+        (cells-push out (quot s2s 256))
+        (cells-push out (rem s2s 256))
+        (cells-push out (quot s1 256))
+        (cells-push out (rem s1 256)))))
+  (return 0))
+
+(defn ^:pub ^I32 dz-held-fill [^:mut ^Cells src ^I32 kind ^I32 n ^I32 seed]
+  (comment "The inputs the held laws split, `n` bytes of shape `kind`: a")
+  (comment "run (RLE), every byte value, prose-like words, a scramble (stored")
+  (comment "blocks), and from `seed` (a linear congruence): random words and")
+  (comment "numbers like a content stream's, random bytes, a compressible half")
+  (comment "then a random one (an open block whose price is close), and")
+  (comment "32,768 random bytes repeated (every match exactly the window back).")
+  (cells-drop src 0)
+  (let [^:mut ^I32 x seed
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set x (rem (+ (* x 75) 74) 65537))
+          (let [^I32 r x]
+            (if (== kind 0) (cells-push src 97))
+            (if (== kind 1) (cells-push src (rem i 256)))
+            (if (== kind 2) (cells-push src (+ 97 (rem (quot i 5) 4))))
+            (if (== kind 3)
+              (let [^I32 j (rem i 40000)]
+                (cells-push src (rem (+ (* j j) (* j 13)) 199))))
+            (if (== kind 4)
+              (if (< (rem r 7) 2)
+                (cells-push src (+ 48 (rem r 10)))
+                (cells-push src (+ 97 (rem (quot r 8) 6)))))
+            (if (== kind 5) (cells-push src (rem r 256)))
+            (if (== kind 6)
+              (if (< i (quot n 2))
+                (cells-push src (+ 97 (rem (quot i 3) 3)))
+                (cells-push src (rem r 256))))
+            (if (== kind 7)
+              (if (< i 32768)
+                (cells-push src (rem r 256))
+                (let [^I32 again (cells-at src (- i 32768))]
+                  (cells-push src again)))))
+          (set i (+ i 1)))))
+  (return (cells-len src)))
+
+(defn ^:pub ^I32 dz-held-check [^Cells src ^I32 split ^:mut ^Cells body
+                                ^:mut ^Cells suffix ^:mut ^Cells held
+                                ^:mut ^Cells tmp ^:mut ^Cells bits
+                                ^:mut ^Cells fin ^:mut ^Cells win
+                                ^:mut ^Cells out ^:mut ^Cells st
+                                ^:mut ^Cells head ^:mut ^Cells prev
+                                ^:mut ^Cells best ^:mut ^Cells toks
+                                ^:mut ^Cells res ^:mut ^Cells tab
+                                ^I32 policy]
+  (comment "0 when `src` held to `split` and finished with the rest is")
+  (comment "`dz-zlib` of `src`; 1 when the bytes differ, 2 when the finish")
+  (comment "refused the record.")
+  (let [^I32 n (cells-len src)]
+    (cells-drop body 0)
+    (cells-append body src 0 split)
+    (cells-drop suffix 0)
+    (cells-append suffix src split (- n split)))
+  (dz-hold body held tmp bits st head prev best toks res policy)
+  (if (!= (dz-finish held suffix fin win st head prev best toks res tab) 0)
+    (return 2))
+  (dz-zlib src out tmp st head prev best toks)
+  (if (!= (cells-len out) (cells-len fin))
+    (return 1))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len out))
+      (do (if (!= (cells-at out i) (cells-at fin i))
+            (return 1))
+          (set i (+ i 1)))))
+  (return 0))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^I32 dz-fill [^:mut ^Cells src ^I32 kind ^I32 n]
@@ -977,7 +1564,10 @@
 
 (defn ^:pub ^I32 probe [^:mut ^Cells src ^:mut ^Cells out ^:mut ^Cells tmp
                         ^:mut ^Cells st ^:mut ^Cells head ^:mut ^Cells prev
-                        ^:mut ^Cells best ^:mut ^Cells toks]
+                        ^:mut ^Cells best ^:mut ^Cells toks ^:mut ^Cells body
+                        ^:mut ^Cells suffix ^:mut ^Cells held
+                        ^:mut ^Cells bits ^:mut ^Cells fin ^:mut ^Cells win
+                        ^:mut ^Cells res ^:mut ^Cells tab]
   (comment "Through the identity gate: four languages must emit the SAME")
   (comment "COMPRESSED BYTES, which is a far stronger claim than four")
   (comment "languages decompressing to the same plaintext. A compressor")
@@ -1043,6 +1633,27 @@
       (while (<= d 32768)
         (do (set acc (+ (* acc 31) (+ (dz-dist-code d) 1)))
             (set d (* d 3)))))
+    (comment "And the settled prefix (D1762) on every host: held at a split,")
+    (comment "finished with the rest, against `dz-zlib` of the whole (0 when")
+    (comment "the same) -- a cut inside a block, an empty prefix, an empty")
+    (comment "suffix, an open block that may go stored -- with the held")
+    (comment "record's length, which the window policy decides.")
+    (let [^:mut ^I32 c 0]
+      (while (< c 8)
+        (let [^I32 hk (+ 4 (rem c 4))
+              ^I32 hn (+ 70000 (* (rem c 4) 33333))
+              ^:mut ^I32 hs 0]
+          (if (== (rem c 4) 0) (set hs 65635))
+          (if (== (rem c 4) 2) (set hs hn))
+          (if (== (rem c 4) 3) (set hs 99000))
+          (dz-held-fill src hk hn (+ 7 c))
+          (set acc (+ (* acc 31)
+                      (+ (dz-held-check src hs body suffix held tmp bits fin
+                                        win out st head prev best toks res tab
+                                        (quot c 4))
+                         1)))
+          (set acc (+ (* acc 31) (+ (cells-len held) 1)))
+          (set c (+ c 1)))))
     (set acc (+ (* acc 31) (+ (dz-cmf) 1)))
     (set acc (+ (* acc 31) (+ (dz-flg) 1)))
     (set acc (+ (* acc 31) (+ (dz-window) 1)))

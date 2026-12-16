@@ -947,6 +947,600 @@ pub fn dz_force_fixed(src: &mut crate::port::Cells, mut out: &mut crate::port::C
     dz_flush(out, st);
     return 0;
 }
+pub fn dz_lookahead() -> i32 {
+    // How far past a token's start the tokenizer reads: `dz-same`
+    // compares to `at + 257`, and the hash is rolled past a match of
+    // 258 with the byte at `at + 260`. A token whose start is more
+    // than this before the body's end is final.
+    return 260;
+}
+pub fn dz_held_head() -> i32 {
+    return 15;
+}
+pub(crate) fn dz_tokens_to(src: &mut crate::port::Cells, from: i32, stop: i32, limit: i32, mut head: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut best: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, bits0: i32, mut res: &mut crate::port::Cells) -> i32 {
+    // `dz-tokens` from `from` with `bits0` already priced, APPENDING to
+    // `toks`, and stopping before the first token that could read
+    // `limit` or past it; the position stopped at goes to `res`'s cell
+    // 0 and the price is answered. A `limit` past `stop` plus the
+    // lookahead is `dz-tokens`' own loop, token for token.
+    let mut at: i32 = from;
+    let mut h: i32 = 0;
+    let mut bits: i32 = bits0;
+    if (at + dz_lookahead()) < limit {
+        if (at + 2) < stop {
+            h = dz_hash(crate::port::cells_at(src, at), crate::port::cells_at(src, at + 1), crate::port::cells_at(src, at + 2));
+        }
+    }
+    while at < stop {
+        if (at + dz_lookahead()) >= limit {
+            crate::port::cells_set(res, 0, at);
+            return bits;
+        }
+        dz_find(src, head, prev, at, stop, h, best);
+        let run: i32 = crate::port::cells_at(best, 0);
+        let back: i32 = crate::port::cells_at(best, 1);
+        if run >= dz_min_match() {
+            crate::port::cells_push(toks, 1);
+            crate::port::cells_push(toks, run);
+            crate::port::cells_push(toks, back);
+            let lc: i32 = dz_length_code(run);
+            let dc: i32 = dz_dist_code(back);
+            bits += (dz_lit_len(lc) + dz_extra(lc)) + (5 + dz_dextra(dc));
+            let mut k: i32 = 0;
+            while k < run {
+                if (at + 2) < stop {
+                    dz_insert(head, prev, at, h);
+                }
+                h = dz_roll(src, h, at, stop);
+                at += 1;
+                k += 1;
+            }
+        } else {
+            crate::port::cells_push(toks, 0);
+            crate::port::cells_push(toks, crate::port::cells_at(src, at));
+            crate::port::cells_push(toks, 0);
+            bits += dz_lit_len(crate::port::cells_at(src, at));
+            if (at + 2) < stop {
+                dz_insert(head, prev, at, h);
+            }
+            h = dz_roll(src, h, at, stop);
+            at += 1;
+        }
+    }
+    crate::port::cells_set(res, 0, at);
+    return bits;
+}
+pub(crate) fn dz_put_tokens(mut out: &mut crate::port::Cells, mut st: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
+    // `dz-fixed`'s tokens without its header and end code: the bits a
+    // fixed block's body is, whatever block they end up in.
+    let n: i32 = crate::port::cells_len(toks) / 3;
+    let mut acc: i32 = crate::port::cells_at(st, 0);
+    let mut k: i32 = crate::port::cells_at(st, 1);
+    let mut i: i32 = 0;
+    while i < n {
+        if crate::port::cells_at(toks, i * 3) == 0 {
+            let b: i32 = crate::port::cells_at(toks, (i * 3) + 1);
+            let bl: i32 = dz_lit_len(b);
+            acc = dz_put(out, acc, k, DZ_RLIT[(b) as usize], bl);
+            k = (k + bl) % 8;
+        } else {
+            let run: i32 = crate::port::cells_at(toks, (i * 3) + 1);
+            let back: i32 = crate::port::cells_at(toks, (i * 3) + 2);
+            let lc: i32 = dz_length_code(run);
+            let dc: i32 = dz_dist_code(back);
+            let ll: i32 = dz_lit_len(lc);
+            let le: i32 = dz_extra(lc);
+            let de: i32 = dz_dextra(dc);
+            acc = dz_put(out, acc, k, DZ_RLIT[(lc) as usize], ll);
+            k = (k + ll) % 8;
+            acc = dz_put(out, acc, k, run - dz_base(lc), le);
+            k = (k + le) % 8;
+            acc = dz_put(out, acc, k, DZ_RDIST[(dc) as usize], 5);
+            k = (k + 5) % 8;
+            acc = dz_put(out, acc, k, back - dz_dbase(dc), de);
+            k = (k + de) % 8;
+        }
+        i += 1;
+    }
+    crate::port::cells_set(st, 0, acc);
+    crate::port::cells_set(st, 1, k);
+    return 0;
+}
+pub fn dz_adler_run(src: &mut crate::port::Cells, from: i32, to: i32, mut sums: &mut crate::port::Cells) -> i32 {
+    // `dz-adler-push`'s walk over `src` from..to, CARRIED: it starts
+    // from `sums`' s1 and s2 (cells 0 and 1, each below 65521) and
+    // leaves them there, so a stream's checksum is its parts' walks in
+    // turn. The remainder every 3800 bytes, as there.
+    let mut s1: i32 = crate::port::cells_at(sums, 0);
+    let mut s2: i32 = crate::port::cells_at(sums, 1);
+    let mut i: i32 = from;
+    while i < to {
+        let mut stop: i32 = i + 3800;
+        if stop > to {
+            stop = to;
+        }
+        while i < stop {
+            s1 += crate::port::cells_at(src, i);
+            s2 += s1;
+            i += 1;
+        }
+        s1 = s1 % 65521;
+        s2 = s2 % 65521;
+    }
+    crate::port::cells_set(sums, 0, s1);
+    crate::port::cells_set(sums, 1, s2);
+    return 0;
+}
+pub fn dz_held_fixed_sure(cost: i32, from: i32, cut: i32) -> i32 {
+    // 1 when the open block is written FIXED whatever follows the cut:
+    // a token costs at most nine bits a byte it covers (a literal at
+    // most nine; a match of three at most 7 + 5 + 13 = 25, longer ones
+    // less a byte), so with `r` bytes still to come the fixed price is
+    // at most cost + 9r against the stored block's 8(cut - from + r) +
+    // 47, and the worst `r` is the rest of the block. Then the stored
+    // block's bytes before the window are never asked for.
+    let rmax: i32 = (from + dz_block()) - cut;
+    if (cost + rmax) <= (((cut - from) * 8) + 47) {
+        return 1;
+    }
+    return 0;
+}
+pub fn dz_held_raw() -> i32 {
+    return 0;
+}
+pub fn dz_held_unwind() -> i32 {
+    return 1;
+}
+pub(crate) fn dz_unwind_table(mut tab: &mut crate::port::Cells) -> i32 {
+    // Cells 0-511: symbol x 16 + code length for every nine bits whose
+    // low `length` bits are the symbol's reversed code; 512-543: the
+    // distance code whose five reversed bits are the index, as its base
+    // x 16 + its extra bits; 544-572: each length code's, the same way.
+    crate::port::cells_drop(tab, 0);
+    crate::port::cells_fill(tab, 573, 0);
+    let mut s: i32 = 0;
+    while s < 288 {
+        let r: i32 = DZ_RLIT[(s) as usize];
+        let l: i32 = dz_lit_len(s);
+        let step: i32 = dz_pow2(l);
+        let mut e: i32 = r;
+        while e < 512 {
+            crate::port::cells_set(tab, e, (s * 16) + l);
+            e += step;
+        }
+        s += 1;
+    }
+    let mut d: i32 = 0;
+    while d < 30 {
+        crate::port::cells_set(tab, 512 + DZ_RDIST[(d) as usize], (dz_dbase(d) * 16) + dz_dextra(d));
+        d += 1;
+    }
+    let mut c: i32 = 257;
+    while c < 286 {
+        crate::port::cells_set(tab, 544 + (c - 257), (dz_base(c) * 16) + dz_extra(c));
+        c += 1;
+    }
+    return 0;
+}
+pub(crate) fn dz_unwind_part(held: &mut crate::port::Cells, p0: i32, p1: i32, tailv: i32, tailk: i32, blocks: i32, target: i32, mut out: &mut crate::port::Cells, tab: &mut crate::port::Cells) -> i32 {
+    // Decode the bits of held cells p0..p1 and then `tailk` bits of
+    // `tailv` onto `out` until it holds `target` bytes: whole blocks
+    // (headers read, fixed or stored) when `blocks` is 1, else the
+    // tokens of one fixed block's body with no header. Answers 0, or
+    // -1 for bits this module does not write.
+    // 
+    // THE BITS WAITING ARE `acc` AND `kk`, topped up a byte at a time
+    // to more than 18 before each step (at most 26, so `acc` stays
+    // below two to the 26): a step reads a header (3 bits), a stored
+    // length (16), a stored byte (8), a literal/length code and its
+    // extra bits (at most 14), or a distance code and its extra bits
+    // (at most 18). `mode`: 0 a block header next, 1 a fixed block's
+    // code, 2 a stored length, 3 a stored length's complement, 4 a
+    // stored byte, 5 a distance for the run in `run`.
+    let mut acc: i32 = 0;
+    let mut kk: i32 = 0;
+    let mut pos: i32 = p0;
+    let mut tailed: i32 = 0;
+    let mut pads: i32 = 0;
+    let mut mode: i32 = 0;
+    let mut stored: i32 = 0;
+    let mut run: i32 = 0;
+    if blocks == 0 {
+        mode = 1;
+    }
+    while crate::port::cells_len(out) < target {
+        while kk <= 18 {
+            if pos < p1 {
+                acc += crate::port::cells_at(held, pos) * dz_pow2(kk);
+                kk += 8;
+                pos += 1;
+            } else if tailed == 0 {
+                acc += tailv * dz_pow2(kk);
+                kk += tailk;
+                tailed = 1;
+            } else {
+                // Past the last bit: zeros, a few steps' worth
+                // and no more, so bits that never reach the
+                // target end in a refusal and not a loop.
+                pads += 1;
+                if pads > 64 {
+                    return -1;
+                }
+                kk = 19;
+            }
+        }
+        if mode == 0 {
+            let bt: i32 = (acc / 2) & 3;
+            acc = acc / 8;
+            kk -= 3;
+            if bt == 1 {
+                mode = 1;
+            } else if bt == 0 {
+                let pad: i32 = kk % 8;
+                acc = acc / dz_pow2(pad);
+                kk -= pad;
+                mode = 2;
+            } else {
+                return -1;
+            }
+        } else if mode == 1 {
+            let e: i32 = crate::port::cells_at(tab, acc & 511);
+            let sym: i32 = e / 16;
+            let l: i32 = e & 15;
+            acc = acc / dz_pow2(l);
+            kk -= l;
+            if sym < 256 {
+                crate::port::cells_push(out, sym);
+            } else if sym == 256 {
+                mode = 0;
+            } else {
+                let lx: i32 = crate::port::cells_at(tab, 544 + (sym - 257));
+                let le: i32 = lx & 15;
+                run = (lx / 16) + (acc & (dz_pow2(le) - 1));
+                acc = acc / dz_pow2(le);
+                kk -= le;
+                mode = 5;
+            }
+        } else if mode == 5 {
+            let dx: i32 = crate::port::cells_at(tab, 512 + (acc & 31));
+            let de: i32 = dx & 15;
+            let back: i32 = (dx / 16) + ((acc / 32) & (dz_pow2(de) - 1));
+            let mut j: i32 = 0;
+            acc = acc / dz_pow2(5 + de);
+            kk -= 5 + de;
+            if back > crate::port::cells_len(out) {
+                return -1;
+            }
+            while j < run {
+                let v: i32 = crate::port::cells_at(out, crate::port::cells_len(out) - back);
+                crate::port::cells_push(out, v);
+                j += 1;
+            }
+            mode = 1;
+        } else if mode == 2 {
+            stored = acc & 65535;
+            acc = acc / 65536;
+            kk -= 16;
+            mode = 3;
+        } else if mode == 3 {
+            acc = acc / 65536;
+            kk -= 16;
+            mode = 4;
+            if stored == 0 {
+                mode = 0;
+            }
+        } else {
+            crate::port::cells_push(out, acc & 255);
+            acc = acc / 256;
+            kk -= 8;
+            stored -= 1;
+            if stored == 0 {
+                mode = 0;
+            }
+        }
+    }
+    return 0;
+}
+pub fn dz_unhold(held: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut tab: &mut crate::port::Cells) -> i32 {
+    // The held body's bytes before the cut, decoded from the record's
+    // own bits into `out`: the finished blocks to the open block's
+    // start, then the open block's tokens to the cut. Answers 0, or -1.
+    let from: i32 = crate::port::cells_at(held, 1);
+    let cut: i32 = crate::port::cells_at(held, 2);
+    let nd: i32 = crate::port::cells_at(held, 10);
+    let nb: i32 = crate::port::cells_at(held, 11);
+    let base: i32 = dz_held_head();
+    dz_unwind_table(tab);
+    crate::port::cells_drop(out, 0);
+    if dz_unwind_part(held, base, base + nd, crate::port::cells_at(held, 3), crate::port::cells_at(held, 4), 1, from, out, tab) != 0 {
+        return -1;
+    }
+    if dz_unwind_part(held, base + nd, (base + nd) + nb, crate::port::cells_at(held, 5), crate::port::cells_at(held, 6), 0, cut, out, tab) != 0 {
+        return -1;
+    }
+    return 0;
+}
+pub fn dz_hold(src: &mut crate::port::Cells, mut held: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut bits: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut head: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut best: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut res: &mut crate::port::Cells, policy: i32) -> i32 {
+    // The settled prefix of `src`, a body whose stream `dz-finish` will
+    // complete with bytes still to come (none is allowed), into `held`
+    // (the layout above). Answers the held record's length.
+    // 
+    // A BLOCK ENDING EXACTLY AT THE BODY'S END STAYS OPEN: with no
+    // suffix it is the last block, and BFINAL is not yet known.
+    crate::port::cells_drop(tmp, 0);
+    dz_start(st);
+    dz_reset(head, prev, best);
+    let n: i32 = crate::port::cells_len(src);
+    let mut from: i32 = 0;
+    while (from + dz_block()) < n {
+        let stop: i32 = from + dz_block();
+        let fixed: i32 = dz_tokens(src, from, stop, head, prev, best, toks);
+        if fixed <= (((stop - from) * 8) + 47) {
+            dz_fixed(tmp, st, toks, 0);
+        } else {
+            dz_stored(tmp, st, src, from, stop, 0);
+        }
+        from = stop;
+    }
+    // The open block's stop is unknown -- the block's end or the
+    // stream's, both at or past `n` -- and no token kept reads it.
+    crate::port::cells_drop(toks, 0);
+    crate::port::cells_drop(res, 0);
+    crate::port::cells_push(res, 0);
+    crate::port::cells_push(res, 0);
+    let acc: i32 = crate::port::cells_at(st, 0);
+    let k: i32 = crate::port::cells_at(st, 1);
+    let cost: i32 = dz_tokens_to(src, from, from + dz_block(), n, head, prev, best, toks, 3 + dz_lit_len(256), res);
+    let cut: i32 = crate::port::cells_at(res, 0);
+    let mut lo: i32 = cut - dz_window();
+    if lo < 0 {
+        lo = 0;
+    }
+    // A block that may yet be STORED needs its bytes from its start.
+    if dz_held_fixed_sure(cost, from, cut) == 0 {
+        if from < lo {
+            lo = from;
+        }
+    }
+    // Unwound, the window comes back out of the record's own bits,
+    // and only the bytes after the cut are held raw.
+    if policy == dz_held_unwind() {
+        lo = cut;
+    }
+    crate::port::cells_drop(bits, 0);
+    dz_start(st);
+    dz_put_tokens(bits, st, toks);
+    let bacc: i32 = crate::port::cells_at(st, 0);
+    let bk: i32 = crate::port::cells_at(st, 1);
+    crate::port::cells_set(res, 0, 1);
+    crate::port::cells_set(res, 1, 0);
+    dz_adler_run(src, 0, n, res);
+    crate::port::cells_drop(held, 0);
+    crate::port::cells_push(held, n);
+    crate::port::cells_push(held, from);
+    crate::port::cells_push(held, cut);
+    crate::port::cells_push(held, acc);
+    crate::port::cells_push(held, k);
+    crate::port::cells_push(held, bacc);
+    crate::port::cells_push(held, bk);
+    crate::port::cells_push(held, cost);
+    crate::port::cells_push(held, crate::port::cells_at(res, 0));
+    crate::port::cells_push(held, crate::port::cells_at(res, 1));
+    crate::port::cells_push(held, crate::port::cells_len(tmp));
+    crate::port::cells_push(held, crate::port::cells_len(bits));
+    crate::port::cells_push(held, lo);
+    crate::port::cells_push(held, n - lo);
+    crate::port::cells_push(held, policy);
+    crate::port::cells_append(held, tmp, 0, crate::port::cells_len(tmp));
+    crate::port::cells_append(held, bits, 0, crate::port::cells_len(bits));
+    crate::port::cells_append(held, src, lo, n - lo);
+    return crate::port::cells_len(held);
+}
+pub fn dz_finish(held: &mut crate::port::Cells, suffix: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut win: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut head: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut best: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut res: &mut crate::port::Cells, mut tab: &mut crate::port::Cells) -> i32 {
+    // The zlib stream of the held body followed by `suffix`, into
+    // `out`: `dz-zlib` of the two together, byte for byte. Answers 0,
+    // or -1 for a record that does not hold what the finish needs.
+    // 
+    // `win` is the source from `lo` on -- the held raw bytes and the
+    // suffix -- so every position below is `lo` less than the stream's;
+    // a distance is a difference, and the chains' slot is a position
+    // modulo the window, distinct over any window either way.
+    let n: i32 = crate::port::cells_at(held, 0);
+    let from: i32 = crate::port::cells_at(held, 1);
+    let cut: i32 = crate::port::cells_at(held, 2);
+    let nd: i32 = crate::port::cells_at(held, 10);
+    let nb: i32 = crate::port::cells_at(held, 11);
+    let mut lo: i32 = crate::port::cells_at(held, 12);
+    let nr: i32 = crate::port::cells_at(held, 13);
+    let base: i32 = dz_held_head();
+    let m: i32 = crate::port::cells_len(suffix);
+    let total: i32 = n + m;
+    let mut stopf: i32 = from + dz_block();
+    let mut q: i32 = cut - dz_window();
+    if (lo + nr) != n {
+        return -1;
+    }
+    if stopf > total {
+        stopf = total;
+    }
+    crate::port::cells_drop(win, 0);
+    if crate::port::cells_at(held, 14) == dz_held_unwind() {
+        if lo != cut {
+            return -1;
+        }
+        if dz_unhold(held, win, tab) != 0 {
+            return -1;
+        }
+        lo = 0;
+    }
+    if lo > q {
+        if lo > 0 {
+            return -1;
+        }
+    }
+    crate::port::cells_append(win, held, (base + nd) + nb, nr);
+    crate::port::cells_append(win, suffix, 0, m);
+    // THE CHAINS, REBUILT: every position of the window behind the
+    // cut inserted in order wherever its block inserted it (q + 2
+    // before the block's stop, blocks counted from 0). A find gives
+    // up at a candidate more than the window back, so these chains
+    // answer every find the stream's own did.
+    dz_reset(head, prev, best);
+    if q < 0 {
+        q = 0;
+    }
+    while q < cut {
+        let mut qstop: i32 = stopf;
+        if q < from {
+            qstop = ((q / dz_block()) + 1) * dz_block();
+        }
+        if (q + 2) < qstop {
+            let w: i32 = q - lo;
+            dz_insert(head, prev, w, dz_hash(crate::port::cells_at(win, w), crate::port::cells_at(win, w + 1), crate::port::cells_at(win, w + 2)));
+        }
+        q += 1;
+    }
+    crate::port::cells_drop(toks, 0);
+    crate::port::cells_drop(res, 0);
+    crate::port::cells_push(res, 0);
+    crate::port::cells_push(res, 0);
+    let cost: i32 = dz_tokens_to(win, cut - lo, stopf - lo, ((stopf - lo) + dz_lookahead()) + 1, head, prev, best, toks, crate::port::cells_at(held, 7), res);
+    let last: i32 = dz_last(stopf, total);
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, dz_cmf());
+    crate::port::cells_push(out, dz_flg());
+    crate::port::cells_append(out, held, base, nd);
+    crate::port::cells_drop(st, 0);
+    crate::port::cells_push(st, crate::port::cells_at(held, 3));
+    crate::port::cells_push(st, crate::port::cells_at(held, 4));
+    if cost <= (((stopf - from) * 8) + 47) {
+        let bacc: i32 = crate::port::cells_at(held, 5);
+        let bk: i32 = crate::port::cells_at(held, 6);
+        let mut i: i32 = 0;
+        dz_bits(out, st, last, 1);
+        dz_bits(out, st, 1, 2);
+        while i < nb {
+            let bv: i32 = crate::port::cells_at(held, (base + nd) + i);
+            dz_bits(out, st, bv, 8);
+            i += 1;
+        }
+        dz_bits(out, st, bacc, bk);
+        dz_put_tokens(out, st, toks);
+        dz_bits(out, st, DZ_RLIT[(256) as usize], dz_lit_len(256));
+    } else {
+        if lo > from {
+            return -1;
+        }
+        dz_stored(out, st, win, from - lo, stopf - lo, last);
+    }
+    let mut f2: i32 = stopf;
+    while f2 < total {
+        let mut s2: i32 = f2 + dz_block();
+        if s2 > total {
+            s2 = total;
+        }
+        let l2: i32 = dz_last(s2, total);
+        let fixed2: i32 = dz_tokens(win, f2 - lo, s2 - lo, head, prev, best, toks);
+        if fixed2 <= (((s2 - f2) * 8) + 47) {
+            dz_fixed(out, st, toks, l2);
+        } else {
+            dz_stored(out, st, win, f2 - lo, s2 - lo, l2);
+        }
+        f2 = s2;
+    }
+    dz_flush(out, st);
+    crate::port::cells_set(res, 0, crate::port::cells_at(held, 8));
+    crate::port::cells_set(res, 1, crate::port::cells_at(held, 9));
+    dz_adler_run(suffix, 0, m, res);
+    let s1: i32 = crate::port::cells_at(res, 0);
+    let s2s: i32 = crate::port::cells_at(res, 1);
+    crate::port::cells_push(out, s2s / 256);
+    crate::port::cells_push(out, s2s % 256);
+    crate::port::cells_push(out, s1 / 256);
+    crate::port::cells_push(out, s1 % 256);
+    return 0;
+}
+pub fn dz_held_fill(mut src: &mut crate::port::Cells, kind: i32, n: i32, seed: i32) -> i32 {
+    // The inputs the held laws split, `n` bytes of shape `kind`: a
+    // run (RLE), every byte value, prose-like words, a scramble (stored
+    // blocks), and from `seed` (a linear congruence): random words and
+    // numbers like a content stream's, random bytes, a compressible half
+    // then a random one (an open block whose price is close), and
+    // 32,768 random bytes repeated (every match exactly the window back).
+    crate::port::cells_drop(src, 0);
+    let mut x: i32 = seed;
+    let mut i: i32 = 0;
+    while i < n {
+        x = ((x * 75) + 74) % 65537;
+        let r: i32 = x;
+        if kind == 0 {
+            crate::port::cells_push(src, 97);
+        }
+        if kind == 1 {
+            crate::port::cells_push(src, i % 256);
+        }
+        if kind == 2 {
+            crate::port::cells_push(src, 97 + ((i / 5) % 4));
+        }
+        if kind == 3 {
+            let j: i32 = i % 40000;
+            crate::port::cells_push(src, ((j * j) + (j * 13)) % 199);
+        }
+        if kind == 4 {
+            if (r % 7) < 2 {
+                crate::port::cells_push(src, 48 + (r % 10));
+            } else {
+                crate::port::cells_push(src, 97 + ((r / 8) % 6));
+            }
+        }
+        if kind == 5 {
+            crate::port::cells_push(src, r % 256);
+        }
+        if kind == 6 {
+            if i < (n / 2) {
+                crate::port::cells_push(src, 97 + ((i / 3) % 3));
+            } else {
+                crate::port::cells_push(src, r % 256);
+            }
+        }
+        if kind == 7 {
+            if i < 32768 {
+                crate::port::cells_push(src, r % 256);
+            } else {
+                let again: i32 = crate::port::cells_at(src, i - 32768);
+                crate::port::cells_push(src, again);
+            }
+        }
+        i += 1;
+    }
+    return crate::port::cells_len(src);
+}
+pub fn dz_held_check(src: &mut crate::port::Cells, split: i32, mut body: &mut crate::port::Cells, mut suffix: &mut crate::port::Cells, mut held: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut bits: &mut crate::port::Cells, mut fin: &mut crate::port::Cells, mut win: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut head: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut best: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut res: &mut crate::port::Cells, mut tab: &mut crate::port::Cells, policy: i32) -> i32 {
+    // 0 when `src` held to `split` and finished with the rest is
+    // `dz-zlib` of `src`; 1 when the bytes differ, 2 when the finish
+    // refused the record.
+    let n: i32 = crate::port::cells_len(src);
+    crate::port::cells_drop(body, 0);
+    crate::port::cells_append(body, src, 0, split);
+    crate::port::cells_drop(suffix, 0);
+    crate::port::cells_append(suffix, src, split, n - split);
+    dz_hold(body, held, tmp, bits, st, head, prev, best, toks, res, policy);
+    if dz_finish(held, suffix, fin, win, st, head, prev, best, toks, res, tab) != 0 {
+        return 2;
+    }
+    dz_zlib(src, out, tmp, st, head, prev, best, toks);
+    if crate::port::cells_len(out) != crate::port::cells_len(fin) {
+        return 1;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(out) {
+        if crate::port::cells_at(out, i) != crate::port::cells_at(fin, i) {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub(crate) fn dz_fill(mut src: &mut crate::port::Cells, kind: i32, n: i32) -> i32 {
     // Six shapes of input, built rather than embedded, because the
     // interesting ones are thousands of bytes long and a compressor
@@ -976,7 +1570,7 @@ pub(crate) fn dz_fill(mut src: &mut crate::port::Cells, kind: i32, n: i32) -> i3
     }
     return crate::port::cells_len(src);
 }
-pub fn probe(mut src: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut head: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut best: &mut crate::port::Cells, mut toks: &mut crate::port::Cells) -> i32 {
+pub fn probe(mut src: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut head: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut best: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut body: &mut crate::port::Cells, mut suffix: &mut crate::port::Cells, mut held: &mut crate::port::Cells, mut bits: &mut crate::port::Cells, mut fin: &mut crate::port::Cells, mut win: &mut crate::port::Cells, mut res: &mut crate::port::Cells, mut tab: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: four languages must emit the SAME
     // COMPRESSED BYTES, which is a far stronger claim than four
     // languages decompressing to the same plaintext. A compressor
@@ -1053,6 +1647,30 @@ pub fn probe(mut src: &mut crate::port::Cells, mut out: &mut crate::port::Cells,
     while d <= 32768 {
         acc = (acc * 31) + (dz_dist_code(d) + 1);
         d *= 3;
+    }
+    // And the settled prefix (D1762) on every host: held at a split,
+    // finished with the rest, against `dz-zlib` of the whole (0 when
+    // the same) -- a cut inside a block, an empty prefix, an empty
+    // suffix, an open block that may go stored -- with the held
+    // record's length, which the window policy decides.
+    let mut c: i32 = 0;
+    while c < 8 {
+        let hk: i32 = 4 + (c % 4);
+        let hn: i32 = 70000 + ((c % 4) * 33333);
+        let mut hs: i32 = 0;
+        if (c % 4) == 0 {
+            hs = 65635;
+        }
+        if (c % 4) == 2 {
+            hs = hn;
+        }
+        if (c % 4) == 3 {
+            hs = 99000;
+        }
+        dz_held_fill(src, hk, hn, 7 + c);
+        acc = (acc * 31) + (dz_held_check(src, hs, body, suffix, held, tmp, bits, fin, win, out, st, head, prev, best, toks, res, tab, c / 4) + 1);
+        acc = (acc * 31) + (crate::port::cells_len(held) + 1);
+        c += 1;
     }
     acc = (acc * 31) + (dz_cmf() + 1);
     acc = (acc * 31) + (dz_flg() + 1);

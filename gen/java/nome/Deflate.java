@@ -950,6 +950,600 @@ final class Deflate {
         dzFlush(out, st);
         return 0;
     }
+    public static int dzLookahead() {
+        // How far past a token's start the tokenizer reads: `dz-same`
+        // compares to `at + 257`, and the hash is rolled past a match of
+        // 258 with the byte at `at + 260`. A token whose start is more
+        // than this before the body's end is final.
+        return 260;
+    }
+    public static int dzHeldHead() {
+        return 15;
+    }
+    public static int dzTokensTo(Port.Cells src, int from, int stop, int limit, Port.Cells head, Port.Cells prev, Port.Cells best, Port.Cells toks, int bits0, Port.Cells res) {
+        // `dz-tokens` from `from` with `bits0` already priced, APPENDING to
+        // `toks`, and stopping before the first token that could read
+        // `limit` or past it; the position stopped at goes to `res`'s cell
+        // 0 and the price is answered. A `limit` past `stop` plus the
+        // lookahead is `dz-tokens`' own loop, token for token.
+        int at = from;
+        int h = 0;
+        int bits = bits0;
+        if ((at + dzLookahead()) < limit) {
+            if ((at + 2) < stop) {
+                h = dzHash(Port.cellsAt(src, at), Port.cellsAt(src, at + 1), Port.cellsAt(src, at + 2));
+            }
+        }
+        while (at < stop) {
+            if ((at + dzLookahead()) >= limit) {
+                Port.cellsSet(res, 0, at);
+                return bits;
+            }
+            dzFind(src, head, prev, at, stop, h, best);
+            int run = Port.cellsAt(best, 0);
+            int back = Port.cellsAt(best, 1);
+            if (run >= dzMinMatch()) {
+                Port.cellsPush(toks, 1);
+                Port.cellsPush(toks, run);
+                Port.cellsPush(toks, back);
+                int lc = dzLengthCode(run);
+                int dc = dzDistCode(back);
+                bits += (dzLitLen(lc) + dzExtra(lc)) + (5 + dzDextra(dc));
+                int k = 0;
+                while (k < run) {
+                    if ((at + 2) < stop) {
+                        dzInsert(head, prev, at, h);
+                    }
+                    h = dzRoll(src, h, at, stop);
+                    at += 1;
+                    k += 1;
+                }
+            } else {
+                Port.cellsPush(toks, 0);
+                Port.cellsPush(toks, Port.cellsAt(src, at));
+                Port.cellsPush(toks, 0);
+                bits += dzLitLen(Port.cellsAt(src, at));
+                if ((at + 2) < stop) {
+                    dzInsert(head, prev, at, h);
+                }
+                h = dzRoll(src, h, at, stop);
+                at += 1;
+            }
+        }
+        Port.cellsSet(res, 0, at);
+        return bits;
+    }
+    public static int dzPutTokens(Port.Cells out, Port.Cells st, Port.Cells toks) {
+        // `dz-fixed`'s tokens without its header and end code: the bits a
+        // fixed block's body is, whatever block they end up in.
+        int n = Port.cellsLen(toks) / 3;
+        int acc = Port.cellsAt(st, 0);
+        int k = Port.cellsAt(st, 1);
+        int i = 0;
+        while (i < n) {
+            if (Port.cellsAt(toks, i * 3) == 0) {
+                int b = Port.cellsAt(toks, (i * 3) + 1);
+                int bl = dzLitLen(b);
+                acc = dzPut(out, acc, k, DZ_RLIT[b], bl);
+                k = (k + bl) % 8;
+            } else {
+                int run = Port.cellsAt(toks, (i * 3) + 1);
+                int back = Port.cellsAt(toks, (i * 3) + 2);
+                int lc = dzLengthCode(run);
+                int dc = dzDistCode(back);
+                int ll = dzLitLen(lc);
+                int le = dzExtra(lc);
+                int de = dzDextra(dc);
+                acc = dzPut(out, acc, k, DZ_RLIT[lc], ll);
+                k = (k + ll) % 8;
+                acc = dzPut(out, acc, k, run - dzBase(lc), le);
+                k = (k + le) % 8;
+                acc = dzPut(out, acc, k, DZ_RDIST[dc], 5);
+                k = (k + 5) % 8;
+                acc = dzPut(out, acc, k, back - dzDbase(dc), de);
+                k = (k + de) % 8;
+            }
+            i += 1;
+        }
+        Port.cellsSet(st, 0, acc);
+        Port.cellsSet(st, 1, k);
+        return 0;
+    }
+    public static int dzAdlerRun(Port.Cells src, int from, int to, Port.Cells sums) {
+        // `dz-adler-push`'s walk over `src` from..to, CARRIED: it starts
+        // from `sums`' s1 and s2 (cells 0 and 1, each below 65521) and
+        // leaves them there, so a stream's checksum is its parts' walks in
+        // turn. The remainder every 3800 bytes, as there.
+        int s1 = Port.cellsAt(sums, 0);
+        int s2 = Port.cellsAt(sums, 1);
+        int i = from;
+        while (i < to) {
+            int stop = i + 3800;
+            if (stop > to) {
+                stop = to;
+            }
+            while (i < stop) {
+                s1 += Port.cellsAt(src, i);
+                s2 += s1;
+                i += 1;
+            }
+            s1 = s1 % 65521;
+            s2 = s2 % 65521;
+        }
+        Port.cellsSet(sums, 0, s1);
+        Port.cellsSet(sums, 1, s2);
+        return 0;
+    }
+    public static int dzHeldFixedSure(int cost, int from, int cut) {
+        // 1 when the open block is written FIXED whatever follows the cut:
+        // a token costs at most nine bits a byte it covers (a literal at
+        // most nine; a match of three at most 7 + 5 + 13 = 25, longer ones
+        // less a byte), so with `r` bytes still to come the fixed price is
+        // at most cost + 9r against the stored block's 8(cut - from + r) +
+        // 47, and the worst `r` is the rest of the block. Then the stored
+        // block's bytes before the window are never asked for.
+        int rmax = (from + dzBlock()) - cut;
+        if ((cost + rmax) <= (((cut - from) * 8) + 47)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int dzHeldRaw() {
+        return 0;
+    }
+    public static int dzHeldUnwind() {
+        return 1;
+    }
+    public static int dzUnwindTable(Port.Cells tab) {
+        // Cells 0-511: symbol x 16 + code length for every nine bits whose
+        // low `length` bits are the symbol's reversed code; 512-543: the
+        // distance code whose five reversed bits are the index, as its base
+        // x 16 + its extra bits; 544-572: each length code's, the same way.
+        Port.cellsDrop(tab, 0);
+        Port.cellsFill(tab, 573, 0);
+        int s = 0;
+        while (s < 288) {
+            int r = DZ_RLIT[s];
+            int l = dzLitLen(s);
+            int step = dzPow2(l);
+            int e = r;
+            while (e < 512) {
+                Port.cellsSet(tab, e, (s * 16) + l);
+                e += step;
+            }
+            s += 1;
+        }
+        int d = 0;
+        while (d < 30) {
+            Port.cellsSet(tab, 512 + DZ_RDIST[d], (dzDbase(d) * 16) + dzDextra(d));
+            d += 1;
+        }
+        int c = 257;
+        while (c < 286) {
+            Port.cellsSet(tab, 544 + (c - 257), (dzBase(c) * 16) + dzExtra(c));
+            c += 1;
+        }
+        return 0;
+    }
+    public static int dzUnwindPart(Port.Cells held, int p0, int p1, int tailv, int tailk, int blocks, int target, Port.Cells out, Port.Cells tab) {
+        // Decode the bits of held cells p0..p1 and then `tailk` bits of
+        // `tailv` onto `out` until it holds `target` bytes: whole blocks
+        // (headers read, fixed or stored) when `blocks` is 1, else the
+        // tokens of one fixed block's body with no header. Answers 0, or
+        // -1 for bits this module does not write.
+        // 
+        // THE BITS WAITING ARE `acc` AND `kk`, topped up a byte at a time
+        // to more than 18 before each step (at most 26, so `acc` stays
+        // below two to the 26): a step reads a header (3 bits), a stored
+        // length (16), a stored byte (8), a literal/length code and its
+        // extra bits (at most 14), or a distance code and its extra bits
+        // (at most 18). `mode`: 0 a block header next, 1 a fixed block's
+        // code, 2 a stored length, 3 a stored length's complement, 4 a
+        // stored byte, 5 a distance for the run in `run`.
+        int acc = 0;
+        int kk = 0;
+        int pos = p0;
+        int tailed = 0;
+        int pads = 0;
+        int mode = 0;
+        int stored = 0;
+        int run = 0;
+        if (blocks == 0) {
+            mode = 1;
+        }
+        while (Port.cellsLen(out) < target) {
+            while (kk <= 18) {
+                if (pos < p1) {
+                    acc += Port.cellsAt(held, pos) * dzPow2(kk);
+                    kk += 8;
+                    pos += 1;
+                } else if (tailed == 0) {
+                    acc += tailv * dzPow2(kk);
+                    kk += tailk;
+                    tailed = 1;
+                } else {
+                    // Past the last bit: zeros, a few steps' worth
+                    // and no more, so bits that never reach the
+                    // target end in a refusal and not a loop.
+                    pads += 1;
+                    if (pads > 64) {
+                        return -1;
+                    }
+                    kk = 19;
+                }
+            }
+            if (mode == 0) {
+                int bt = (acc / 2) & 3;
+                acc = acc / 8;
+                kk -= 3;
+                if (bt == 1) {
+                    mode = 1;
+                } else if (bt == 0) {
+                    int pad = kk % 8;
+                    acc = acc / dzPow2(pad);
+                    kk -= pad;
+                    mode = 2;
+                } else {
+                    return -1;
+                }
+            } else if (mode == 1) {
+                int e = Port.cellsAt(tab, acc & 511);
+                int sym = e / 16;
+                int l = e & 15;
+                acc = acc / dzPow2(l);
+                kk -= l;
+                if (sym < 256) {
+                    Port.cellsPush(out, sym);
+                } else if (sym == 256) {
+                    mode = 0;
+                } else {
+                    int lx = Port.cellsAt(tab, 544 + (sym - 257));
+                    int le = lx & 15;
+                    run = (lx / 16) + (acc & (dzPow2(le) - 1));
+                    acc = acc / dzPow2(le);
+                    kk -= le;
+                    mode = 5;
+                }
+            } else if (mode == 5) {
+                int dx = Port.cellsAt(tab, 512 + (acc & 31));
+                int de = dx & 15;
+                int back = (dx / 16) + ((acc / 32) & (dzPow2(de) - 1));
+                int j = 0;
+                acc = acc / dzPow2(5 + de);
+                kk -= 5 + de;
+                if (back > Port.cellsLen(out)) {
+                    return -1;
+                }
+                while (j < run) {
+                    int v = Port.cellsAt(out, Port.cellsLen(out) - back);
+                    Port.cellsPush(out, v);
+                    j += 1;
+                }
+                mode = 1;
+            } else if (mode == 2) {
+                stored = acc & 65535;
+                acc = acc / 65536;
+                kk -= 16;
+                mode = 3;
+            } else if (mode == 3) {
+                acc = acc / 65536;
+                kk -= 16;
+                mode = 4;
+                if (stored == 0) {
+                    mode = 0;
+                }
+            } else {
+                Port.cellsPush(out, acc & 255);
+                acc = acc / 256;
+                kk -= 8;
+                stored -= 1;
+                if (stored == 0) {
+                    mode = 0;
+                }
+            }
+        }
+        return 0;
+    }
+    public static int dzUnhold(Port.Cells held, Port.Cells out, Port.Cells tab) {
+        // The held body's bytes before the cut, decoded from the record's
+        // own bits into `out`: the finished blocks to the open block's
+        // start, then the open block's tokens to the cut. Answers 0, or -1.
+        int from = Port.cellsAt(held, 1);
+        int cut = Port.cellsAt(held, 2);
+        int nd = Port.cellsAt(held, 10);
+        int nb = Port.cellsAt(held, 11);
+        int base = dzHeldHead();
+        dzUnwindTable(tab);
+        Port.cellsDrop(out, 0);
+        if (dzUnwindPart(held, base, base + nd, Port.cellsAt(held, 3), Port.cellsAt(held, 4), 1, from, out, tab) != 0) {
+            return -1;
+        }
+        if (dzUnwindPart(held, base + nd, (base + nd) + nb, Port.cellsAt(held, 5), Port.cellsAt(held, 6), 0, cut, out, tab) != 0) {
+            return -1;
+        }
+        return 0;
+    }
+    public static int dzHold(Port.Cells src, Port.Cells held, Port.Cells tmp, Port.Cells bits, Port.Cells st, Port.Cells head, Port.Cells prev, Port.Cells best, Port.Cells toks, Port.Cells res, int policy) {
+        // The settled prefix of `src`, a body whose stream `dz-finish` will
+        // complete with bytes still to come (none is allowed), into `held`
+        // (the layout above). Answers the held record's length.
+        // 
+        // A BLOCK ENDING EXACTLY AT THE BODY'S END STAYS OPEN: with no
+        // suffix it is the last block, and BFINAL is not yet known.
+        Port.cellsDrop(tmp, 0);
+        dzStart(st);
+        dzReset(head, prev, best);
+        int n = Port.cellsLen(src);
+        int from = 0;
+        while ((from + dzBlock()) < n) {
+            int stop = from + dzBlock();
+            int fixed = dzTokens(src, from, stop, head, prev, best, toks);
+            if (fixed <= (((stop - from) * 8) + 47)) {
+                dzFixed(tmp, st, toks, 0);
+            } else {
+                dzStored(tmp, st, src, from, stop, 0);
+            }
+            from = stop;
+        }
+        // The open block's stop is unknown -- the block's end or the
+        // stream's, both at or past `n` -- and no token kept reads it.
+        Port.cellsDrop(toks, 0);
+        Port.cellsDrop(res, 0);
+        Port.cellsPush(res, 0);
+        Port.cellsPush(res, 0);
+        int acc = Port.cellsAt(st, 0);
+        int k = Port.cellsAt(st, 1);
+        int cost = dzTokensTo(src, from, from + dzBlock(), n, head, prev, best, toks, 3 + dzLitLen(256), res);
+        int cut = Port.cellsAt(res, 0);
+        int lo = cut - dzWindow();
+        if (lo < 0) {
+            lo = 0;
+        }
+        // A block that may yet be STORED needs its bytes from its start.
+        if (dzHeldFixedSure(cost, from, cut) == 0) {
+            if (from < lo) {
+                lo = from;
+            }
+        }
+        // Unwound, the window comes back out of the record's own bits,
+        // and only the bytes after the cut are held raw.
+        if (policy == dzHeldUnwind()) {
+            lo = cut;
+        }
+        Port.cellsDrop(bits, 0);
+        dzStart(st);
+        dzPutTokens(bits, st, toks);
+        int bacc = Port.cellsAt(st, 0);
+        int bk = Port.cellsAt(st, 1);
+        Port.cellsSet(res, 0, 1);
+        Port.cellsSet(res, 1, 0);
+        dzAdlerRun(src, 0, n, res);
+        Port.cellsDrop(held, 0);
+        Port.cellsPush(held, n);
+        Port.cellsPush(held, from);
+        Port.cellsPush(held, cut);
+        Port.cellsPush(held, acc);
+        Port.cellsPush(held, k);
+        Port.cellsPush(held, bacc);
+        Port.cellsPush(held, bk);
+        Port.cellsPush(held, cost);
+        Port.cellsPush(held, Port.cellsAt(res, 0));
+        Port.cellsPush(held, Port.cellsAt(res, 1));
+        Port.cellsPush(held, Port.cellsLen(tmp));
+        Port.cellsPush(held, Port.cellsLen(bits));
+        Port.cellsPush(held, lo);
+        Port.cellsPush(held, n - lo);
+        Port.cellsPush(held, policy);
+        Port.cellsAppend(held, tmp, 0, Port.cellsLen(tmp));
+        Port.cellsAppend(held, bits, 0, Port.cellsLen(bits));
+        Port.cellsAppend(held, src, lo, n - lo);
+        return Port.cellsLen(held);
+    }
+    public static int dzFinish(Port.Cells held, Port.Cells suffix, Port.Cells out, Port.Cells win, Port.Cells st, Port.Cells head, Port.Cells prev, Port.Cells best, Port.Cells toks, Port.Cells res, Port.Cells tab) {
+        // The zlib stream of the held body followed by `suffix`, into
+        // `out`: `dz-zlib` of the two together, byte for byte. Answers 0,
+        // or -1 for a record that does not hold what the finish needs.
+        // 
+        // `win` is the source from `lo` on -- the held raw bytes and the
+        // suffix -- so every position below is `lo` less than the stream's;
+        // a distance is a difference, and the chains' slot is a position
+        // modulo the window, distinct over any window either way.
+        int n = Port.cellsAt(held, 0);
+        int from = Port.cellsAt(held, 1);
+        int cut = Port.cellsAt(held, 2);
+        int nd = Port.cellsAt(held, 10);
+        int nb = Port.cellsAt(held, 11);
+        int lo = Port.cellsAt(held, 12);
+        int nr = Port.cellsAt(held, 13);
+        int base = dzHeldHead();
+        int m = Port.cellsLen(suffix);
+        int total = n + m;
+        int stopf = from + dzBlock();
+        int q = cut - dzWindow();
+        if ((lo + nr) != n) {
+            return -1;
+        }
+        if (stopf > total) {
+            stopf = total;
+        }
+        Port.cellsDrop(win, 0);
+        if (Port.cellsAt(held, 14) == dzHeldUnwind()) {
+            if (lo != cut) {
+                return -1;
+            }
+            if (dzUnhold(held, win, tab) != 0) {
+                return -1;
+            }
+            lo = 0;
+        }
+        if (lo > q) {
+            if (lo > 0) {
+                return -1;
+            }
+        }
+        Port.cellsAppend(win, held, (base + nd) + nb, nr);
+        Port.cellsAppend(win, suffix, 0, m);
+        // THE CHAINS, REBUILT: every position of the window behind the
+        // cut inserted in order wherever its block inserted it (q + 2
+        // before the block's stop, blocks counted from 0). A find gives
+        // up at a candidate more than the window back, so these chains
+        // answer every find the stream's own did.
+        dzReset(head, prev, best);
+        if (q < 0) {
+            q = 0;
+        }
+        while (q < cut) {
+            int qstop = stopf;
+            if (q < from) {
+                qstop = ((q / dzBlock()) + 1) * dzBlock();
+            }
+            if ((q + 2) < qstop) {
+                int w = q - lo;
+                dzInsert(head, prev, w, dzHash(Port.cellsAt(win, w), Port.cellsAt(win, w + 1), Port.cellsAt(win, w + 2)));
+            }
+            q += 1;
+        }
+        Port.cellsDrop(toks, 0);
+        Port.cellsDrop(res, 0);
+        Port.cellsPush(res, 0);
+        Port.cellsPush(res, 0);
+        int cost = dzTokensTo(win, cut - lo, stopf - lo, ((stopf - lo) + dzLookahead()) + 1, head, prev, best, toks, Port.cellsAt(held, 7), res);
+        int last = dzLast(stopf, total);
+        Port.cellsDrop(out, 0);
+        Port.cellsPush(out, dzCmf());
+        Port.cellsPush(out, dzFlg());
+        Port.cellsAppend(out, held, base, nd);
+        Port.cellsDrop(st, 0);
+        Port.cellsPush(st, Port.cellsAt(held, 3));
+        Port.cellsPush(st, Port.cellsAt(held, 4));
+        if (cost <= (((stopf - from) * 8) + 47)) {
+            int bacc = Port.cellsAt(held, 5);
+            int bk = Port.cellsAt(held, 6);
+            int i = 0;
+            dzBits(out, st, last, 1);
+            dzBits(out, st, 1, 2);
+            while (i < nb) {
+                int bv = Port.cellsAt(held, (base + nd) + i);
+                dzBits(out, st, bv, 8);
+                i += 1;
+            }
+            dzBits(out, st, bacc, bk);
+            dzPutTokens(out, st, toks);
+            dzBits(out, st, DZ_RLIT[256], dzLitLen(256));
+        } else {
+            if (lo > from) {
+                return -1;
+            }
+            dzStored(out, st, win, from - lo, stopf - lo, last);
+        }
+        int f2 = stopf;
+        while (f2 < total) {
+            int s2 = f2 + dzBlock();
+            if (s2 > total) {
+                s2 = total;
+            }
+            int l2 = dzLast(s2, total);
+            int fixed2 = dzTokens(win, f2 - lo, s2 - lo, head, prev, best, toks);
+            if (fixed2 <= (((s2 - f2) * 8) + 47)) {
+                dzFixed(out, st, toks, l2);
+            } else {
+                dzStored(out, st, win, f2 - lo, s2 - lo, l2);
+            }
+            f2 = s2;
+        }
+        dzFlush(out, st);
+        Port.cellsSet(res, 0, Port.cellsAt(held, 8));
+        Port.cellsSet(res, 1, Port.cellsAt(held, 9));
+        dzAdlerRun(suffix, 0, m, res);
+        int s1 = Port.cellsAt(res, 0);
+        int s2s = Port.cellsAt(res, 1);
+        Port.cellsPush(out, s2s / 256);
+        Port.cellsPush(out, s2s % 256);
+        Port.cellsPush(out, s1 / 256);
+        Port.cellsPush(out, s1 % 256);
+        return 0;
+    }
+    public static int dzHeldFill(Port.Cells src, int kind, int n, int seed) {
+        // The inputs the held laws split, `n` bytes of shape `kind`: a
+        // run (RLE), every byte value, prose-like words, a scramble (stored
+        // blocks), and from `seed` (a linear congruence): random words and
+        // numbers like a content stream's, random bytes, a compressible half
+        // then a random one (an open block whose price is close), and
+        // 32,768 random bytes repeated (every match exactly the window back).
+        Port.cellsDrop(src, 0);
+        int x = seed;
+        int i = 0;
+        while (i < n) {
+            x = ((x * 75) + 74) % 65537;
+            int r = x;
+            if (kind == 0) {
+                Port.cellsPush(src, 97);
+            }
+            if (kind == 1) {
+                Port.cellsPush(src, i % 256);
+            }
+            if (kind == 2) {
+                Port.cellsPush(src, 97 + ((i / 5) % 4));
+            }
+            if (kind == 3) {
+                int j = i % 40000;
+                Port.cellsPush(src, ((j * j) + (j * 13)) % 199);
+            }
+            if (kind == 4) {
+                if ((r % 7) < 2) {
+                    Port.cellsPush(src, 48 + (r % 10));
+                } else {
+                    Port.cellsPush(src, 97 + ((r / 8) % 6));
+                }
+            }
+            if (kind == 5) {
+                Port.cellsPush(src, r % 256);
+            }
+            if (kind == 6) {
+                if (i < (n / 2)) {
+                    Port.cellsPush(src, 97 + ((i / 3) % 3));
+                } else {
+                    Port.cellsPush(src, r % 256);
+                }
+            }
+            if (kind == 7) {
+                if (i < 32768) {
+                    Port.cellsPush(src, r % 256);
+                } else {
+                    int again = Port.cellsAt(src, i - 32768);
+                    Port.cellsPush(src, again);
+                }
+            }
+            i += 1;
+        }
+        return Port.cellsLen(src);
+    }
+    public static int dzHeldCheck(Port.Cells src, int split, Port.Cells body, Port.Cells suffix, Port.Cells held, Port.Cells tmp, Port.Cells bits, Port.Cells fin, Port.Cells win, Port.Cells out, Port.Cells st, Port.Cells head, Port.Cells prev, Port.Cells best, Port.Cells toks, Port.Cells res, Port.Cells tab, int policy) {
+        // 0 when `src` held to `split` and finished with the rest is
+        // `dz-zlib` of `src`; 1 when the bytes differ, 2 when the finish
+        // refused the record.
+        int n = Port.cellsLen(src);
+        Port.cellsDrop(body, 0);
+        Port.cellsAppend(body, src, 0, split);
+        Port.cellsDrop(suffix, 0);
+        Port.cellsAppend(suffix, src, split, n - split);
+        dzHold(body, held, tmp, bits, st, head, prev, best, toks, res, policy);
+        if (dzFinish(held, suffix, fin, win, st, head, prev, best, toks, res, tab) != 0) {
+            return 2;
+        }
+        dzZlib(src, out, tmp, st, head, prev, best, toks);
+        if (Port.cellsLen(out) != Port.cellsLen(fin)) {
+            return 1;
+        }
+        int i = 0;
+        while (i < Port.cellsLen(out)) {
+            if (Port.cellsAt(out, i) != Port.cellsAt(fin, i)) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int dzFill(Port.Cells src, int kind, int n) {
         // Six shapes of input, built rather than embedded, because the
         // interesting ones are thousands of bytes long and a compressor
@@ -979,7 +1573,7 @@ final class Deflate {
         }
         return Port.cellsLen(src);
     }
-    public static int probe(Port.Cells src, Port.Cells out, Port.Cells tmp, Port.Cells st, Port.Cells head, Port.Cells prev, Port.Cells best, Port.Cells toks) {
+    public static int probe(Port.Cells src, Port.Cells out, Port.Cells tmp, Port.Cells st, Port.Cells head, Port.Cells prev, Port.Cells best, Port.Cells toks, Port.Cells body, Port.Cells suffix, Port.Cells held, Port.Cells bits, Port.Cells fin, Port.Cells win, Port.Cells res, Port.Cells tab) {
         // Through the identity gate: four languages must emit the SAME
         // COMPRESSED BYTES, which is a far stronger claim than four
         // languages decompressing to the same plaintext. A compressor
@@ -1056,6 +1650,30 @@ final class Deflate {
         while (d <= 32768) {
             acc = (acc * 31) + (dzDistCode(d) + 1);
             d *= 3;
+        }
+        // And the settled prefix (D1762) on every host: held at a split,
+        // finished with the rest, against `dz-zlib` of the whole (0 when
+        // the same) -- a cut inside a block, an empty prefix, an empty
+        // suffix, an open block that may go stored -- with the held
+        // record's length, which the window policy decides.
+        int c = 0;
+        while (c < 8) {
+            int hk = 4 + (c % 4);
+            int hn = 70000 + ((c % 4) * 33333);
+            int hs = 0;
+            if ((c % 4) == 0) {
+                hs = 65635;
+            }
+            if ((c % 4) == 2) {
+                hs = hn;
+            }
+            if ((c % 4) == 3) {
+                hs = 99000;
+            }
+            dzHeldFill(src, hk, hn, 7 + c);
+            acc = (acc * 31) + (dzHeldCheck(src, hs, body, suffix, held, tmp, bits, fin, win, out, st, head, prev, best, toks, res, tab, c / 4) + 1);
+            acc = (acc * 31) + (Port.cellsLen(held) + 1);
+            c += 1;
         }
         acc = (acc * 31) + (dzCmf() + 1);
         acc = (acc * 31) + (dzFlg() + 1);

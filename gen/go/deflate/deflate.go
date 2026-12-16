@@ -1035,6 +1035,625 @@ func DzForceFixed(src *port.Cells, out *port.Cells, st *port.Cells, head *port.C
 	return 0
 }
 
+func DzLookahead() int32 {
+	// How far past a token's start the tokenizer reads: `dz-same`
+	// compares to `at + 257`, and the hash is rolled past a match of
+	// 258 with the byte at `at + 260`. A token whose start is more
+	// than this before the body's end is final.
+	return 260
+}
+
+func DzHeldHead() int32 {
+	return 15
+}
+
+func dzTokensTo(src *port.Cells, from int32, stop int32, limit int32, head *port.Cells, prev *port.Cells, best *port.Cells, toks *port.Cells, bits0 int32, res *port.Cells) int32 {
+	srcV := src.V
+	bestV := best.V
+	resV := res.V
+	// `dz-tokens` from `from` with `bits0` already priced, APPENDING to
+	// `toks`, and stopping before the first token that could read
+	// `limit` or past it; the position stopped at goes to `res`'s cell
+	// 0 and the price is answered. A `limit` past `stop` plus the
+	// lookahead is `dz-tokens`' own loop, token for token.
+	var at int32 = from
+	var h int32 = 0
+	var bits int32 = bits0
+	if (at + DzLookahead()) < limit {
+		if (at + 2) < stop {
+			h = DzHash(srcV[at], srcV[at+1], srcV[at+2])
+		}
+	}
+	for at < stop {
+		if (at + DzLookahead()) >= limit {
+			resV[0] = at
+			return bits
+		}
+		dzFind(src, head, prev, at, stop, h, best)
+		var run int32 = bestV[0]
+		var back int32 = bestV[1]
+		if run >= DzMinMatch() {
+			port.CellsPush(toks, 1)
+			port.CellsPush(toks, run)
+			port.CellsPush(toks, back)
+			var lc int32 = DzLengthCode(run)
+			var dc int32 = DzDistCode(back)
+			bits += (DzLitLen(lc) + dzExtra(lc)) + (5 + dzDextra(dc))
+			var k int32 = 0
+			for k < run {
+				if (at + 2) < stop {
+					dzInsert(head, prev, at, h)
+				}
+				h = dzRoll(src, h, at, stop)
+				at += 1
+				k += 1
+			}
+		} else {
+			port.CellsPush(toks, 0)
+			port.CellsPush(toks, srcV[at])
+			port.CellsPush(toks, 0)
+			bits += DzLitLen(srcV[at])
+			if (at + 2) < stop {
+				dzInsert(head, prev, at, h)
+			}
+			h = dzRoll(src, h, at, stop)
+			at += 1
+		}
+	}
+	resV[0] = at
+	return bits
+}
+
+func dzPutTokens(out *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+	stV := st.V
+	toksV := toks.V
+	// `dz-fixed`'s tokens without its header and end code: the bits a
+	// fixed block's body is, whatever block they end up in.
+	var n int32 = int32(len(toksV)) / 3
+	var acc int32 = stV[0]
+	var k int32 = stV[1]
+	var i int32 = 0
+	for i < n {
+		if toksV[i*3] == 0 {
+			var b int32 = toksV[(i*3)+1]
+			var bl int32 = DzLitLen(b)
+			acc = dzPut(out, acc, k, dzRlit[b], bl)
+			k = (k + bl) % 8
+		} else {
+			var run int32 = toksV[(i*3)+1]
+			var back int32 = toksV[(i*3)+2]
+			var lc int32 = DzLengthCode(run)
+			var dc int32 = DzDistCode(back)
+			var ll int32 = DzLitLen(lc)
+			var le int32 = dzExtra(lc)
+			var de int32 = dzDextra(dc)
+			acc = dzPut(out, acc, k, dzRlit[lc], ll)
+			k = (k + ll) % 8
+			acc = dzPut(out, acc, k, run-dzBase(lc), le)
+			k = (k + le) % 8
+			acc = dzPut(out, acc, k, dzRdist[dc], 5)
+			k = (k + 5) % 8
+			acc = dzPut(out, acc, k, back-dzDbase(dc), de)
+			k = (k + de) % 8
+		}
+		i += 1
+	}
+	stV[0] = acc
+	stV[1] = k
+	return 0
+}
+
+func DzAdlerRun(src *port.Cells, from int32, to int32, sums *port.Cells) int32 {
+	srcV := src.V
+	sumsV := sums.V
+	// `dz-adler-push`'s walk over `src` from..to, CARRIED: it starts
+	// from `sums`' s1 and s2 (cells 0 and 1, each below 65521) and
+	// leaves them there, so a stream's checksum is its parts' walks in
+	// turn. The remainder every 3800 bytes, as there.
+	var s1 int32 = sumsV[0]
+	var s2 int32 = sumsV[1]
+	var i int32 = from
+	for i < to {
+		var stop int32 = i + 3800
+		if stop > to {
+			stop = to
+		}
+		for i < stop {
+			s1 += srcV[i]
+			s2 += s1
+			i += 1
+		}
+		s1 = s1 % 65521
+		s2 = s2 % 65521
+	}
+	sumsV[0] = s1
+	sumsV[1] = s2
+	return 0
+}
+
+func DzHeldFixedSure(cost int32, from int32, cut int32) int32 {
+	// 1 when the open block is written FIXED whatever follows the cut:
+	// a token costs at most nine bits a byte it covers (a literal at
+	// most nine; a match of three at most 7 + 5 + 13 = 25, longer ones
+	// less a byte), so with `r` bytes still to come the fixed price is
+	// at most cost + 9r against the stored block's 8(cut - from + r) +
+	// 47, and the worst `r` is the rest of the block. Then the stored
+	// block's bytes before the window are never asked for.
+	var rmax int32 = (from + DzBlock()) - cut
+	if (cost + rmax) <= (((cut - from) * 8) + 47) {
+		return 1
+	}
+	return 0
+}
+
+func DzHeldRaw() int32 {
+	return 0
+}
+
+func DzHeldUnwind() int32 {
+	return 1
+}
+
+func dzUnwindTable(tab *port.Cells) int32 {
+	// Cells 0-511: symbol x 16 + code length for every nine bits whose
+	// low `length` bits are the symbol's reversed code; 512-543: the
+	// distance code whose five reversed bits are the index, as its base
+	// x 16 + its extra bits; 544-572: each length code's, the same way.
+	port.CellsDrop(tab, 0)
+	port.CellsFill(tab, 573, 0)
+	var s int32 = 0
+	for s < 288 {
+		var r int32 = dzRlit[s]
+		var l int32 = DzLitLen(s)
+		var step int32 = DzPow2(l)
+		var e int32 = r
+		for e < 512 {
+			port.CellsSet(tab, e, (s*16)+l)
+			e += step
+		}
+		s += 1
+	}
+	var d int32 = 0
+	for d < 30 {
+		port.CellsSet(tab, 512+dzRdist[d], (dzDbase(d)*16)+dzDextra(d))
+		d += 1
+	}
+	var c int32 = 257
+	for c < 286 {
+		port.CellsSet(tab, 544+(c-257), (dzBase(c)*16)+dzExtra(c))
+		c += 1
+	}
+	return 0
+}
+
+func dzUnwindPart(held *port.Cells, p0 int32, p1 int32, tailv int32, tailk int32, blocks int32, target int32, out *port.Cells, tab *port.Cells) int32 {
+	heldV := held.V
+	tabV := tab.V
+	// Decode the bits of held cells p0..p1 and then `tailk` bits of
+	// `tailv` onto `out` until it holds `target` bytes: whole blocks
+	// (headers read, fixed or stored) when `blocks` is 1, else the
+	// tokens of one fixed block's body with no header. Answers 0, or
+	// -1 for bits this module does not write.
+	//
+	// THE BITS WAITING ARE `acc` AND `kk`, topped up a byte at a time
+	// to more than 18 before each step (at most 26, so `acc` stays
+	// below two to the 26): a step reads a header (3 bits), a stored
+	// length (16), a stored byte (8), a literal/length code and its
+	// extra bits (at most 14), or a distance code and its extra bits
+	// (at most 18). `mode`: 0 a block header next, 1 a fixed block's
+	// code, 2 a stored length, 3 a stored length's complement, 4 a
+	// stored byte, 5 a distance for the run in `run`.
+	var acc int32 = 0
+	var kk int32 = 0
+	var pos int32 = p0
+	var tailed int32 = 0
+	var pads int32 = 0
+	var mode int32 = 0
+	var stored int32 = 0
+	var run int32 = 0
+	if blocks == 0 {
+		mode = 1
+	}
+	for port.CellsLen(out) < target {
+		for kk <= 18 {
+			if pos < p1 {
+				acc += heldV[pos] * DzPow2(kk)
+				kk += 8
+				pos += 1
+			} else if tailed == 0 {
+				acc += tailv * DzPow2(kk)
+				kk += tailk
+				tailed = 1
+			} else {
+				// Past the last bit: zeros, a few steps' worth
+				// and no more, so bits that never reach the
+				// target end in a refusal and not a loop.
+				pads += 1
+				if pads > 64 {
+					return -1
+				}
+				kk = 19
+			}
+		}
+		if mode == 0 {
+			var bt int32 = (acc / 2) & 3
+			acc = acc / 8
+			kk -= 3
+			if bt == 1 {
+				mode = 1
+			} else if bt == 0 {
+				var pad int32 = kk % 8
+				acc = acc / DzPow2(pad)
+				kk -= pad
+				mode = 2
+			} else {
+				return -1
+			}
+		} else if mode == 1 {
+			var e int32 = tabV[acc&511]
+			var sym int32 = e / 16
+			var l int32 = e & 15
+			acc = acc / DzPow2(l)
+			kk -= l
+			if sym < 256 {
+				port.CellsPush(out, sym)
+			} else if sym == 256 {
+				mode = 0
+			} else {
+				var lx int32 = tabV[544+(sym-257)]
+				var le int32 = lx & 15
+				run = (lx / 16) + (acc & (DzPow2(le) - 1))
+				acc = acc / DzPow2(le)
+				kk -= le
+				mode = 5
+			}
+		} else if mode == 5 {
+			var dx int32 = tabV[512+(acc&31)]
+			var de int32 = dx & 15
+			var back int32 = (dx / 16) + ((acc / 32) & (DzPow2(de) - 1))
+			var j int32 = 0
+			acc = acc / DzPow2(5+de)
+			kk -= 5 + de
+			if back > port.CellsLen(out) {
+				return -1
+			}
+			for j < run {
+				var v int32 = port.CellsAt(out, port.CellsLen(out)-back)
+				port.CellsPush(out, v)
+				j += 1
+			}
+			mode = 1
+		} else if mode == 2 {
+			stored = acc & 65535
+			acc = acc / 65536
+			kk -= 16
+			mode = 3
+		} else if mode == 3 {
+			acc = acc / 65536
+			kk -= 16
+			mode = 4
+			if stored == 0 {
+				mode = 0
+			}
+		} else {
+			port.CellsPush(out, acc&255)
+			acc = acc / 256
+			kk -= 8
+			stored -= 1
+			if stored == 0 {
+				mode = 0
+			}
+		}
+	}
+	return 0
+}
+
+func DzUnhold(held *port.Cells, out *port.Cells, tab *port.Cells) int32 {
+	heldV := held.V
+	// The held body's bytes before the cut, decoded from the record's
+	// own bits into `out`: the finished blocks to the open block's
+	// start, then the open block's tokens to the cut. Answers 0, or -1.
+	var from int32 = heldV[1]
+	var cut int32 = heldV[2]
+	var nd int32 = heldV[10]
+	var nb int32 = heldV[11]
+	var base int32 = DzHeldHead()
+	dzUnwindTable(tab)
+	port.CellsDrop(out, 0)
+	if dzUnwindPart(held, base, base+nd, heldV[3], heldV[4], 1, from, out, tab) != 0 {
+		return -1
+	}
+	if dzUnwindPart(held, base+nd, (base+nd)+nb, heldV[5], heldV[6], 0, cut, out, tab) != 0 {
+		return -1
+	}
+	return 0
+}
+
+func DzHold(src *port.Cells, held *port.Cells, tmp *port.Cells, bits *port.Cells, st *port.Cells, head *port.Cells, prev *port.Cells, best *port.Cells, toks *port.Cells, res *port.Cells, policy int32) int32 {
+	// The settled prefix of `src`, a body whose stream `dz-finish` will
+	// complete with bytes still to come (none is allowed), into `held`
+	// (the layout above). Answers the held record's length.
+	//
+	// A BLOCK ENDING EXACTLY AT THE BODY'S END STAYS OPEN: with no
+	// suffix it is the last block, and BFINAL is not yet known.
+	port.CellsDrop(tmp, 0)
+	DzStart(st)
+	dzReset(head, prev, best)
+	var n int32 = port.CellsLen(src)
+	var from int32 = 0
+	for (from + DzBlock()) < n {
+		var stop int32 = from + DzBlock()
+		var fixed int32 = dzTokens(src, from, stop, head, prev, best, toks)
+		if fixed <= (((stop - from) * 8) + 47) {
+			dzFixed(tmp, st, toks, 0)
+		} else {
+			dzStored(tmp, st, src, from, stop, 0)
+		}
+		from = stop
+	}
+	// The open block's stop is unknown -- the block's end or the
+	// stream's, both at or past `n` -- and no token kept reads it.
+	port.CellsDrop(toks, 0)
+	port.CellsDrop(res, 0)
+	port.CellsPush(res, 0)
+	port.CellsPush(res, 0)
+	var acc int32 = port.CellsAt(st, 0)
+	var k int32 = port.CellsAt(st, 1)
+	var cost int32 = dzTokensTo(src, from, from+DzBlock(), n, head, prev, best, toks, 3+DzLitLen(256), res)
+	var cut int32 = port.CellsAt(res, 0)
+	var lo int32 = cut - DzWindow()
+	if lo < 0 {
+		lo = 0
+	}
+	// A block that may yet be STORED needs its bytes from its start.
+	if DzHeldFixedSure(cost, from, cut) == 0 {
+		if from < lo {
+			lo = from
+		}
+	}
+	// Unwound, the window comes back out of the record's own bits,
+	// and only the bytes after the cut are held raw.
+	if policy == DzHeldUnwind() {
+		lo = cut
+	}
+	port.CellsDrop(bits, 0)
+	DzStart(st)
+	dzPutTokens(bits, st, toks)
+	var bacc int32 = port.CellsAt(st, 0)
+	var bk int32 = port.CellsAt(st, 1)
+	port.CellsSet(res, 0, 1)
+	port.CellsSet(res, 1, 0)
+	DzAdlerRun(src, 0, n, res)
+	port.CellsDrop(held, 0)
+	port.CellsPush(held, n)
+	port.CellsPush(held, from)
+	port.CellsPush(held, cut)
+	port.CellsPush(held, acc)
+	port.CellsPush(held, k)
+	port.CellsPush(held, bacc)
+	port.CellsPush(held, bk)
+	port.CellsPush(held, cost)
+	port.CellsPush(held, port.CellsAt(res, 0))
+	port.CellsPush(held, port.CellsAt(res, 1))
+	port.CellsPush(held, port.CellsLen(tmp))
+	port.CellsPush(held, port.CellsLen(bits))
+	port.CellsPush(held, lo)
+	port.CellsPush(held, n-lo)
+	port.CellsPush(held, policy)
+	port.CellsAppend(held, tmp, 0, port.CellsLen(tmp))
+	port.CellsAppend(held, bits, 0, port.CellsLen(bits))
+	port.CellsAppend(held, src, lo, n-lo)
+	return port.CellsLen(held)
+}
+
+func DzFinish(held *port.Cells, suffix *port.Cells, out *port.Cells, win *port.Cells, st *port.Cells, head *port.Cells, prev *port.Cells, best *port.Cells, toks *port.Cells, res *port.Cells, tab *port.Cells) int32 {
+	// The zlib stream of the held body followed by `suffix`, into
+	// `out`: `dz-zlib` of the two together, byte for byte. Answers 0,
+	// or -1 for a record that does not hold what the finish needs.
+	//
+	// `win` is the source from `lo` on -- the held raw bytes and the
+	// suffix -- so every position below is `lo` less than the stream's;
+	// a distance is a difference, and the chains' slot is a position
+	// modulo the window, distinct over any window either way.
+	var n int32 = port.CellsAt(held, 0)
+	var from int32 = port.CellsAt(held, 1)
+	var cut int32 = port.CellsAt(held, 2)
+	var nd int32 = port.CellsAt(held, 10)
+	var nb int32 = port.CellsAt(held, 11)
+	var lo int32 = port.CellsAt(held, 12)
+	var nr int32 = port.CellsAt(held, 13)
+	var base int32 = DzHeldHead()
+	var m int32 = port.CellsLen(suffix)
+	var total int32 = n + m
+	var stopf int32 = from + DzBlock()
+	var q int32 = cut - DzWindow()
+	if (lo + nr) != n {
+		return -1
+	}
+	if stopf > total {
+		stopf = total
+	}
+	port.CellsDrop(win, 0)
+	if port.CellsAt(held, 14) == DzHeldUnwind() {
+		if lo != cut {
+			return -1
+		}
+		if DzUnhold(held, win, tab) != 0 {
+			return -1
+		}
+		lo = 0
+	}
+	if lo > q {
+		if lo > 0 {
+			return -1
+		}
+	}
+	port.CellsAppend(win, held, (base+nd)+nb, nr)
+	port.CellsAppend(win, suffix, 0, m)
+	// THE CHAINS, REBUILT: every position of the window behind the
+	// cut inserted in order wherever its block inserted it (q + 2
+	// before the block's stop, blocks counted from 0). A find gives
+	// up at a candidate more than the window back, so these chains
+	// answer every find the stream's own did.
+	dzReset(head, prev, best)
+	if q < 0 {
+		q = 0
+	}
+	for q < cut {
+		var qstop int32 = stopf
+		if q < from {
+			qstop = ((q / DzBlock()) + 1) * DzBlock()
+		}
+		if (q + 2) < qstop {
+			var w int32 = q - lo
+			dzInsert(head, prev, w, DzHash(port.CellsAt(win, w), port.CellsAt(win, w+1), port.CellsAt(win, w+2)))
+		}
+		q += 1
+	}
+	port.CellsDrop(toks, 0)
+	port.CellsDrop(res, 0)
+	port.CellsPush(res, 0)
+	port.CellsPush(res, 0)
+	var cost int32 = dzTokensTo(win, cut-lo, stopf-lo, ((stopf-lo)+DzLookahead())+1, head, prev, best, toks, port.CellsAt(held, 7), res)
+	var last int32 = dzLast(stopf, total)
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, DzCmf())
+	port.CellsPush(out, DzFlg())
+	port.CellsAppend(out, held, base, nd)
+	port.CellsDrop(st, 0)
+	port.CellsPush(st, port.CellsAt(held, 3))
+	port.CellsPush(st, port.CellsAt(held, 4))
+	if cost <= (((stopf - from) * 8) + 47) {
+		var bacc int32 = port.CellsAt(held, 5)
+		var bk int32 = port.CellsAt(held, 6)
+		var i int32 = 0
+		DzBits(out, st, last, 1)
+		DzBits(out, st, 1, 2)
+		for i < nb {
+			var bv int32 = port.CellsAt(held, (base+nd)+i)
+			DzBits(out, st, bv, 8)
+			i += 1
+		}
+		DzBits(out, st, bacc, bk)
+		dzPutTokens(out, st, toks)
+		DzBits(out, st, dzRlit[256], DzLitLen(256))
+	} else {
+		if lo > from {
+			return -1
+		}
+		dzStored(out, st, win, from-lo, stopf-lo, last)
+	}
+	var f2 int32 = stopf
+	for f2 < total {
+		var s2 int32 = f2 + DzBlock()
+		if s2 > total {
+			s2 = total
+		}
+		var l2 int32 = dzLast(s2, total)
+		var fixed2 int32 = dzTokens(win, f2-lo, s2-lo, head, prev, best, toks)
+		if fixed2 <= (((s2 - f2) * 8) + 47) {
+			dzFixed(out, st, toks, l2)
+		} else {
+			dzStored(out, st, win, f2-lo, s2-lo, l2)
+		}
+		f2 = s2
+	}
+	DzFlush(out, st)
+	port.CellsSet(res, 0, port.CellsAt(held, 8))
+	port.CellsSet(res, 1, port.CellsAt(held, 9))
+	DzAdlerRun(suffix, 0, m, res)
+	var s1 int32 = port.CellsAt(res, 0)
+	var s2s int32 = port.CellsAt(res, 1)
+	port.CellsPush(out, s2s/256)
+	port.CellsPush(out, s2s%256)
+	port.CellsPush(out, s1/256)
+	port.CellsPush(out, s1%256)
+	return 0
+}
+
+func DzHeldFill(src *port.Cells, kind int32, n int32, seed int32) int32 {
+	// The inputs the held laws split, `n` bytes of shape `kind`: a
+	// run (RLE), every byte value, prose-like words, a scramble (stored
+	// blocks), and from `seed` (a linear congruence): random words and
+	// numbers like a content stream's, random bytes, a compressible half
+	// then a random one (an open block whose price is close), and
+	// 32,768 random bytes repeated (every match exactly the window back).
+	port.CellsDrop(src, 0)
+	var x int32 = seed
+	var i int32 = 0
+	for i < n {
+		x = ((x * 75) + 74) % 65537
+		var r int32 = x
+		if kind == 0 {
+			port.CellsPush(src, 97)
+		}
+		if kind == 1 {
+			port.CellsPush(src, i%256)
+		}
+		if kind == 2 {
+			port.CellsPush(src, 97+((i/5)%4))
+		}
+		if kind == 3 {
+			var j int32 = i % 40000
+			port.CellsPush(src, ((j*j)+(j*13))%199)
+		}
+		if kind == 4 {
+			if (r % 7) < 2 {
+				port.CellsPush(src, 48+(r%10))
+			} else {
+				port.CellsPush(src, 97+((r/8)%6))
+			}
+		}
+		if kind == 5 {
+			port.CellsPush(src, r%256)
+		}
+		if kind == 6 {
+			if i < (n / 2) {
+				port.CellsPush(src, 97+((i/3)%3))
+			} else {
+				port.CellsPush(src, r%256)
+			}
+		}
+		if kind == 7 {
+			if i < 32768 {
+				port.CellsPush(src, r%256)
+			} else {
+				var again int32 = port.CellsAt(src, i-32768)
+				port.CellsPush(src, again)
+			}
+		}
+		i += 1
+	}
+	return port.CellsLen(src)
+}
+
+func DzHeldCheck(src *port.Cells, split int32, body *port.Cells, suffix *port.Cells, held *port.Cells, tmp *port.Cells, bits *port.Cells, fin *port.Cells, win *port.Cells, out *port.Cells, st *port.Cells, head *port.Cells, prev *port.Cells, best *port.Cells, toks *port.Cells, res *port.Cells, tab *port.Cells, policy int32) int32 {
+	// 0 when `src` held to `split` and finished with the rest is
+	// `dz-zlib` of `src`; 1 when the bytes differ, 2 when the finish
+	// refused the record.
+	var n int32 = port.CellsLen(src)
+	port.CellsDrop(body, 0)
+	port.CellsAppend(body, src, 0, split)
+	port.CellsDrop(suffix, 0)
+	port.CellsAppend(suffix, src, split, n-split)
+	DzHold(body, held, tmp, bits, st, head, prev, best, toks, res, policy)
+	if DzFinish(held, suffix, fin, win, st, head, prev, best, toks, res, tab) != 0 {
+		return 2
+	}
+	DzZlib(src, out, tmp, st, head, prev, best, toks)
+	if port.CellsLen(out) != port.CellsLen(fin) {
+		return 1
+	}
+	var i int32 = 0
+	for i < port.CellsLen(out) {
+		if port.CellsAt(out, i) != port.CellsAt(fin, i) {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
 func dzFill(src *port.Cells, kind int32, n int32) int32 {
 	// Six shapes of input, built rather than embedded, because the
 	// interesting ones are thousands of bytes long and a compressor
@@ -1065,7 +1684,7 @@ func dzFill(src *port.Cells, kind int32, n int32) int32 {
 	return port.CellsLen(src)
 }
 
-func Probe(src *port.Cells, out *port.Cells, tmp *port.Cells, st *port.Cells, head *port.Cells, prev *port.Cells, best *port.Cells, toks *port.Cells) int32 {
+func Probe(src *port.Cells, out *port.Cells, tmp *port.Cells, st *port.Cells, head *port.Cells, prev *port.Cells, best *port.Cells, toks *port.Cells, body *port.Cells, suffix *port.Cells, held *port.Cells, bits *port.Cells, fin *port.Cells, win *port.Cells, res *port.Cells, tab *port.Cells) int32 {
 	// Through the identity gate: four languages must emit the SAME
 	// COMPRESSED BYTES, which is a far stronger claim than four
 	// languages decompressing to the same plaintext. A compressor
@@ -1142,6 +1761,30 @@ func Probe(src *port.Cells, out *port.Cells, tmp *port.Cells, st *port.Cells, he
 	for d <= 32768 {
 		acc = (acc * 31) + (DzDistCode(d) + 1)
 		d *= 3
+	}
+	// And the settled prefix (D1762) on every host: held at a split,
+	// finished with the rest, against `dz-zlib` of the whole (0 when
+	// the same) -- a cut inside a block, an empty prefix, an empty
+	// suffix, an open block that may go stored -- with the held
+	// record's length, which the window policy decides.
+	var c int32 = 0
+	for c < 8 {
+		var hk int32 = 4 + (c % 4)
+		var hn int32 = 70000 + ((c % 4) * 33333)
+		var hs int32 = 0
+		if (c % 4) == 0 {
+			hs = 65635
+		}
+		if (c % 4) == 2 {
+			hs = hn
+		}
+		if (c % 4) == 3 {
+			hs = 99000
+		}
+		DzHeldFill(src, hk, hn, 7+c)
+		acc = (acc * 31) + (DzHeldCheck(src, hs, body, suffix, held, tmp, bits, fin, win, out, st, head, prev, best, toks, res, tab, c/4) + 1)
+		acc = (acc * 31) + (port.CellsLen(held) + 1)
+		c += 1
 	}
 	acc = (acc * 31) + (DzCmf() + 1)
 	acc = (acc * 31) + (DzFlg() + 1)

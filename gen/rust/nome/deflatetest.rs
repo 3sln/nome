@@ -92,3 +92,112 @@ fn test_the_kept_price_is_the_walks() {
     // Nothing is a header and an end-of-block code: 3 + 7 bits.
     crate::port::assert_eq(dz_price(src, zh, zp, zb, zt), 10, "an empty block");
 }
+pub(crate) fn held_bad_at(src: &mut crate::port::Cells, split: i32, policy: i32) -> i32 {
+    // `dz-held-check` with fresh arenas: 0, 1 different, 2 refused.
+    return dz_held_check(src, split, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), policy);
+}
+pub(crate) fn held_bad_classes(src: &mut crate::port::Cells, policy: i32) -> i32 {
+    // How many of the split classes around the lookahead, the blocks
+    // and the ends of `src` finish differently from the whole.
+    let n: i32 = crate::port::cells_len(src);
+    let at: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut bad: i32 = 0;
+    let mut j: i32 = 0;
+    let mut b: i32 = 0;
+    crate::port::cells_push(at, 0);
+    crate::port::cells_push(at, 1);
+    crate::port::cells_push(at, 259);
+    crate::port::cells_push(at, 260);
+    crate::port::cells_push(at, 261);
+    crate::port::cells_push(at, 262);
+    crate::port::cells_push(at, 33000);
+    while b < 3 {
+        let e: i32 = b * 65535;
+        if e > 0 {
+            crate::port::cells_push(at, e - 1);
+            crate::port::cells_push(at, e);
+            crate::port::cells_push(at, e + 1);
+        }
+        crate::port::cells_push(at, e + 258);
+        crate::port::cells_push(at, e + 260);
+        crate::port::cells_push(at, e + 261);
+        crate::port::cells_push(at, e + 32768);
+        crate::port::cells_push(at, e + 33029);
+        crate::port::cells_push(at, e + 65274);
+        crate::port::cells_push(at, e + 65275);
+        b += 1;
+    }
+    crate::port::cells_push(at, n - 261);
+    crate::port::cells_push(at, n - 1);
+    crate::port::cells_push(at, n);
+    while j < crate::port::cells_len(at) {
+        let s: i32 = crate::port::cells_at(at, j);
+        if s >= 0 {
+            if s <= n {
+                if held_bad_at(src, s, policy) != 0 {
+                    bad += 1;
+                }
+            }
+        }
+        j += 1;
+    }
+    return bad;
+}
+#[test]
+fn test_a_held_prefix_finishes_as_the_whole() {
+    let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut kind: i32 = 0;
+    while kind < 8 {
+        dz_held_fill(src, kind, 150000, 11 + kind);
+        crate::port::assert_eq(held_bad_classes(src, dz_held_raw()), 0, "every split class of a kind, the window raw");
+        crate::port::assert_eq(held_bad_classes(src, dz_held_unwind()), 0, "every split class of a kind, the window unwound");
+        kind += 1;
+    }
+}
+#[test]
+fn test_a_short_body_held_at_every_split() {
+    // Bodies shorter than the lookahead hold no token at all, and
+    // at 600 bytes the cut moves with the split: every split of each.
+    let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut kind: i32 = 0;
+    let mut bad: i32 = 0;
+    while kind < 8 {
+        let mut s: i32 = 0;
+        dz_held_fill(src, kind, 600, 5 + kind);
+        while s <= 600 {
+            if held_bad_at(src, s, s % 2) != 0 {
+                bad += 1;
+            }
+            s += 1;
+        }
+        kind += 1;
+    }
+    crate::port::assert_eq(bad, 0, "601 splits of eight 600-byte shapes");
+    dz_held_fill(src, 0, 0, 1);
+    crate::port::assert_eq(held_bad_at(src, 0, dz_held_raw()), 0, "nothing held, nothing to come");
+    crate::port::assert_eq(held_bad_at(src, 0, dz_held_unwind()), 0, "and unwound");
+    // A body of exactly two blocks and nothing after: its second
+    // block is the last, so the hold must leave it open.
+    dz_held_fill(src, 2, 131070, 3);
+    crate::port::assert_eq(held_bad_at(src, 131070, dz_held_raw()), 0, "two whole blocks");
+    crate::port::assert_eq(held_bad_at(src, 131070, dz_held_unwind()), 0, "two whole blocks, unwound");
+}
+#[test]
+fn test_a_held_stored_block_keeps_its_start() {
+    // Random bytes: the open block goes stored, so the record holds
+    // the raw bytes from the block's start, past the window -- and
+    // prose-like words hold only the window.
+    let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let held: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    dz_held_fill(src, 5, 65535 + 50000, 3);
+    crate::port::assert_eq(held_bad_at(src, 65535 + 50000, dz_held_raw()), 0, "stored, no suffix");
+    crate::port::assert_eq(held_bad_at(src, 65535 + 40000, dz_held_raw()), 0, "stored, a suffix");
+    crate::port::assert_eq(held_bad_at(src, 65535 + 40000, dz_held_unwind()), 0, "stored, unwound");
+    dz_hold(src, held, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), dz_held_raw());
+    crate::port::assert_eq(crate::port::cells_at(held, 12), 65535, "the raw bytes from the open block");
+    dz_held_fill(src, 2, 65535 + 50000, 3);
+    dz_hold(src, held, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), dz_held_raw());
+    crate::port::assert_eq(crate::port::cells_at(held, 12), crate::port::cells_at(held, 2) - 32768, "the window behind the cut only");
+    dz_hold(src, held, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), dz_held_unwind());
+    crate::port::assert_eq(crate::port::cells_at(held, 12), crate::port::cells_at(held, 2), "unwound: nothing raw before the cut");
+}

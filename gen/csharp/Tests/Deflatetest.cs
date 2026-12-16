@@ -94,4 +94,113 @@ public static class Deflatetest {
         // Nothing is a header and an end-of-block code: 3 + 7 bits.
         Port.AssertEq(Deflate.DzPrice(src, zh, zp, zb, zt), 10, "an empty block");
     }
+    internal static int HeldBadAt(Port.Cells src, int split, int policy) {
+        // `dz-held-check` with fresh arenas: 0, 1 different, 2 refused.
+        return Deflate.DzHeldCheck(src, split, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), policy);
+    }
+    internal static int HeldBadClasses(Port.Cells src, int policy) {
+        // How many of the split classes around the lookahead, the blocks
+        // and the ends of `src` finish differently from the whole.
+        int n = Port.CellsLen(src);
+        Port.Cells at = Port.NewCells();
+        int bad = 0;
+        int j = 0;
+        int b = 0;
+        Port.CellsPush(at, 0);
+        Port.CellsPush(at, 1);
+        Port.CellsPush(at, 259);
+        Port.CellsPush(at, 260);
+        Port.CellsPush(at, 261);
+        Port.CellsPush(at, 262);
+        Port.CellsPush(at, 33000);
+        while (b < 3) {
+            int e = b * 65535;
+            if (e > 0) {
+                Port.CellsPush(at, e - 1);
+                Port.CellsPush(at, e);
+                Port.CellsPush(at, e + 1);
+            }
+            Port.CellsPush(at, e + 258);
+            Port.CellsPush(at, e + 260);
+            Port.CellsPush(at, e + 261);
+            Port.CellsPush(at, e + 32768);
+            Port.CellsPush(at, e + 33029);
+            Port.CellsPush(at, e + 65274);
+            Port.CellsPush(at, e + 65275);
+            b += 1;
+        }
+        Port.CellsPush(at, n - 261);
+        Port.CellsPush(at, n - 1);
+        Port.CellsPush(at, n);
+        while (j < Port.CellsLen(at)) {
+            int s = Port.CellsAt(at, j);
+            if (s >= 0) {
+                if (s <= n) {
+                    if (HeldBadAt(src, s, policy) != 0) {
+                        bad += 1;
+                    }
+                }
+            }
+            j += 1;
+        }
+        return bad;
+    }
+    [Xunit.Fact]
+    public static void TestAHeldPrefixFinishesAsTheWhole() {
+        Port.Cells src = Port.NewCells();
+        int kind = 0;
+        while (kind < 8) {
+            Deflate.DzHeldFill(src, kind, 150000, 11 + kind);
+            Port.AssertEq(HeldBadClasses(src, Deflate.DzHeldRaw()), 0, "every split class of a kind, the window raw");
+            Port.AssertEq(HeldBadClasses(src, Deflate.DzHeldUnwind()), 0, "every split class of a kind, the window unwound");
+            kind += 1;
+        }
+    }
+    [Xunit.Fact]
+    public static void TestAShortBodyHeldAtEverySplit() {
+        // Bodies shorter than the lookahead hold no token at all, and
+        // at 600 bytes the cut moves with the split: every split of each.
+        Port.Cells src = Port.NewCells();
+        int kind = 0;
+        int bad = 0;
+        while (kind < 8) {
+            int s = 0;
+            Deflate.DzHeldFill(src, kind, 600, 5 + kind);
+            while (s <= 600) {
+                if (HeldBadAt(src, s, s % 2) != 0) {
+                    bad += 1;
+                }
+                s += 1;
+            }
+            kind += 1;
+        }
+        Port.AssertEq(bad, 0, "601 splits of eight 600-byte shapes");
+        Deflate.DzHeldFill(src, 0, 0, 1);
+        Port.AssertEq(HeldBadAt(src, 0, Deflate.DzHeldRaw()), 0, "nothing held, nothing to come");
+        Port.AssertEq(HeldBadAt(src, 0, Deflate.DzHeldUnwind()), 0, "and unwound");
+        // A body of exactly two blocks and nothing after: its second
+        // block is the last, so the hold must leave it open.
+        Deflate.DzHeldFill(src, 2, 131070, 3);
+        Port.AssertEq(HeldBadAt(src, 131070, Deflate.DzHeldRaw()), 0, "two whole blocks");
+        Port.AssertEq(HeldBadAt(src, 131070, Deflate.DzHeldUnwind()), 0, "two whole blocks, unwound");
+    }
+    [Xunit.Fact]
+    public static void TestAHeldStoredBlockKeepsItsStart() {
+        // Random bytes: the open block goes stored, so the record holds
+        // the raw bytes from the block's start, past the window -- and
+        // prose-like words hold only the window.
+        Port.Cells src = Port.NewCells();
+        Port.Cells held = Port.NewCells();
+        Deflate.DzHeldFill(src, 5, 65535 + 50000, 3);
+        Port.AssertEq(HeldBadAt(src, 65535 + 50000, Deflate.DzHeldRaw()), 0, "stored, no suffix");
+        Port.AssertEq(HeldBadAt(src, 65535 + 40000, Deflate.DzHeldRaw()), 0, "stored, a suffix");
+        Port.AssertEq(HeldBadAt(src, 65535 + 40000, Deflate.DzHeldUnwind()), 0, "stored, unwound");
+        Deflate.DzHold(src, held, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Deflate.DzHeldRaw());
+        Port.AssertEq(Port.CellsAt(held, 12), 65535, "the raw bytes from the open block");
+        Deflate.DzHeldFill(src, 2, 65535 + 50000, 3);
+        Deflate.DzHold(src, held, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Deflate.DzHeldRaw());
+        Port.AssertEq(Port.CellsAt(held, 12), Port.CellsAt(held, 2) - 32768, "the window behind the cut only");
+        Deflate.DzHold(src, held, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Deflate.DzHeldUnwind());
+        Port.AssertEq(Port.CellsAt(held, 12), Port.CellsAt(held, 2), "unwound: nothing raw before the cut");
+    }
 }

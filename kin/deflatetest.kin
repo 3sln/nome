@@ -4,14 +4,16 @@
 (ns nome.deflatetest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells]]
-            [nome.port :refer [cells-push cells-drop]]
+            [nome.port :refer [cells-push cells-drop cells-len cells-at]]
             [nome.deflate :refer [dz-pow2 dz-pow2-check dz-codes-check
                                   dz-bits-check dz-adler-check
                                   dz-length-code dz-dist-code
                                   dz-reversed-check dz-roll-check
-                                  dz-price-check dz-price]]
+                                  dz-price-check dz-price dz-held-fill
+                                  dz-held-check dz-hold dz-held-raw
+                                  dz-held-unwind]]
             [kin.lang :refer [defn return let set while if do comment
-                              + - * < == rem quot]]))
+                              + - * < > <= >= != == rem quot]]))
 
 (deftest test-the-power-table-is-the-loop
   (assert-eq (dz-pow2-check -4 31) 0 "nought to thirty, and below nought")
@@ -87,3 +89,121 @@
     (fill src 0 0)
     (comment "Nothing is a header and an end-of-block code: 3 + 7 bits.")
     (assert-eq (dz-price src zh zp zb zt) 10 "an empty block")))
+
+;; D1762: THE SETTLED PREFIX. A body held by `dz-hold` and finished by
+;; `dz-finish` with the bytes after it is `dz-zlib` of the two together, byte
+;; for byte -- at every class of split: no prefix, no suffix, a body shorter
+;; than the lookahead, a cut at the lookahead's edge, at a block boundary and
+;; either side of it, a suffix longer than the window and than a block, and
+;; a cut inside a run (matches of 258 crossing it), on runs, prose, scrambles,
+;; random content-stream text, random bytes (stored blocks), a compressible
+;; half then a random one (an open block priced close), and a block of
+;; random bytes repeated (every match exactly the window back).
+
+(defn ^I32 held-bad-at [^Cells src ^I32 split ^I32 policy]
+  (comment "`dz-held-check` with fresh arenas: 0, 1 different, 2 refused.")
+  (return (dz-held-check src split (new-cells) (new-cells) (new-cells)
+                         (new-cells) (new-cells) (new-cells) (new-cells)
+                         (new-cells) (new-cells) (new-cells) (new-cells)
+                         (new-cells) (new-cells) (new-cells) (new-cells)
+                         policy)))
+
+(defn ^I32 held-bad-classes [^Cells src ^I32 policy]
+  (comment "How many of the split classes around the lookahead, the blocks")
+  (comment "and the ends of `src` finish differently from the whole.")
+  (let [^I32 n (cells-len src)
+        ^Cells at (new-cells)
+        ^:mut ^I32 bad 0
+        ^:mut ^I32 j 0
+        ^:mut ^I32 b 0]
+    (cells-push at 0)
+    (cells-push at 1)
+    (cells-push at 259)
+    (cells-push at 260)
+    (cells-push at 261)
+    (cells-push at 262)
+    (cells-push at 33000)
+    (while (< b 3)
+      (let [^I32 e (* b 65535)]
+        (if (> e 0)
+          (do (cells-push at (- e 1))
+              (cells-push at e)
+              (cells-push at (+ e 1))))
+        (cells-push at (+ e 258))
+        (cells-push at (+ e 260))
+        (cells-push at (+ e 261))
+        (cells-push at (+ e 32768))
+        (cells-push at (+ e 33029))
+        (cells-push at (+ e 65274))
+        (cells-push at (+ e 65275))
+        (set b (+ b 1))))
+    (cells-push at (- n 261))
+    (cells-push at (- n 1))
+    (cells-push at n)
+    (while (< j (cells-len at))
+      (let [^I32 s (cells-at at j)]
+        (if (>= s 0)
+          (if (<= s n)
+            (if (!= (held-bad-at src s policy) 0)
+              (set bad (+ bad 1)))))
+        (set j (+ j 1))))
+    (return bad)))
+
+(deftest test-a-held-prefix-finishes-as-the-whole
+  (let [^Cells src (new-cells)
+        ^:mut ^I32 kind 0]
+    (while (< kind 8)
+      (do (dz-held-fill src kind 150000 (+ 11 kind))
+          (assert-eq (held-bad-classes src (dz-held-raw)) 0
+                     "every split class of a kind, the window raw")
+          (assert-eq (held-bad-classes src (dz-held-unwind)) 0
+                     "every split class of a kind, the window unwound")
+          (set kind (+ kind 1))))))
+
+(deftest test-a-short-body-held-at-every-split
+  (comment "Bodies shorter than the lookahead hold no token at all, and")
+  (comment "at 600 bytes the cut moves with the split: every split of each.")
+  (let [^Cells src (new-cells)
+        ^:mut ^I32 kind 0
+        ^:mut ^I32 bad 0]
+    (while (< kind 8)
+      (let [^:mut ^I32 s 0]
+        (dz-held-fill src kind 600 (+ 5 kind))
+        (while (<= s 600)
+          (do (if (!= (held-bad-at src s (rem s 2)) 0)
+                (set bad (+ bad 1)))
+              (set s (+ s 1))))
+        (set kind (+ kind 1))))
+    (assert-eq bad 0 "601 splits of eight 600-byte shapes")
+    (dz-held-fill src 0 0 1)
+    (assert-eq (held-bad-at src 0 (dz-held-raw)) 0 "nothing held, nothing to come")
+    (assert-eq (held-bad-at src 0 (dz-held-unwind)) 0 "and unwound")
+    (comment "A body of exactly two blocks and nothing after: its second")
+    (comment "block is the last, so the hold must leave it open.")
+    (dz-held-fill src 2 131070 3)
+    (assert-eq (held-bad-at src 131070 (dz-held-raw)) 0 "two whole blocks")
+    (assert-eq (held-bad-at src 131070 (dz-held-unwind)) 0
+               "two whole blocks, unwound")))
+
+(deftest test-a-held-stored-block-keeps-its-start
+  (comment "Random bytes: the open block goes stored, so the record holds")
+  (comment "the raw bytes from the block's start, past the window -- and")
+  (comment "prose-like words hold only the window.")
+  (let [^Cells src (new-cells) ^Cells held (new-cells)]
+    (dz-held-fill src 5 (+ 65535 50000) 3)
+    (assert-eq (held-bad-at src (+ 65535 50000) (dz-held-raw)) 0 "stored, no suffix")
+    (assert-eq (held-bad-at src (+ 65535 40000) (dz-held-raw)) 0 "stored, a suffix")
+    (assert-eq (held-bad-at src (+ 65535 40000) (dz-held-unwind)) 0
+               "stored, unwound")
+    (dz-hold src held (new-cells) (new-cells) (new-cells) (new-cells)
+             (new-cells) (new-cells) (new-cells) (new-cells) (dz-held-raw))
+    (assert-eq (cells-at held 12) 65535 "the raw bytes from the open block")
+    (dz-held-fill src 2 (+ 65535 50000) 3)
+    (dz-hold src held (new-cells) (new-cells) (new-cells) (new-cells)
+             (new-cells) (new-cells) (new-cells) (new-cells) (dz-held-raw))
+    (assert-eq (cells-at held 12) (- (cells-at held 2) 32768)
+               "the window behind the cut only")
+    (dz-hold src held (new-cells) (new-cells) (new-cells) (new-cells)
+             (new-cells) (new-cells) (new-cells) (new-cells) (dz-held-unwind))
+    (assert-eq (cells-at held 12) (cells-at held 2)
+               "unwound: nothing raw before the cut")))
