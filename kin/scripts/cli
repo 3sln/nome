@@ -39,6 +39,12 @@ package.rust_tree(lib); package.common(lib); package.put(ROOT / 'release/pkg/rus
 package.cli_tree(stage / 'cli')
 # D1706: the Arrow reader's unit test reads pyarrow's fixtures from here.
 env = dict(os.environ, CARGO_TARGET_DIR=str(WORK / 'target'), NOME_GENERATOR_FIXTURES=str(ROOT / 'test/generators'))
+# D1745: fill the registry with every locked crate before the offline builds,
+# optional ones included (tiny-skia, D1729): CI restores ~/.cargo/registry
+# from an older key that lacks a newly added crate, and `--offline` then
+# cannot resolve the lockfile. A failed fetch (no network) is not a failure:
+# the offline build below says what is missing.
+subprocess.run(['cargo', 'fetch', '--quiet'], cwd=stage / 'cli', env=env, capture_output=True, text=True)
 for step in [['build', '--release', '--offline', '--quiet'], ['test', '--release', '--offline', '--quiet']]:
     r = subprocess.run(['cargo', *step], cwd=stage / 'cli', env=env, capture_output=True, text=True)
     out = r.stdout + r.stderr
