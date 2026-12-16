@@ -138,19 +138,24 @@ public static class Bandindextest {
         while (pg < pages) {
             int fj = Round.RdBixFloatsLo(ix, pg);
             int f = 0;
+            // D1752: EVERY placement of a float on the page, by box,
+            // then in placement order -- not its first placement's alone.
             while (f < n) {
                 if (Round.RdIsFloat(facts, model, f) == 1) {
-                    int fp = Round.RdFirstPlacement(placed, f);
-                    if (fp >= 0) {
-                        if (Round.RdFpAt(placed, fp, Round.RdFpPage()) == pg) {
-                            if (fj >= Round.RdBixFloatsHi(ix, pg)) {
-                                return 0;
+                    int fp = 0;
+                    while (fp < m) {
+                        if (Round.RdFpAt(placed, fp, Round.RdFpBox()) == f) {
+                            if (Round.RdFpAt(placed, fp, Round.RdFpPage()) == pg) {
+                                if (fj >= Round.RdBixFloatsHi(ix, pg)) {
+                                    return 0;
+                                }
+                                if (Round.RdBixFloat(ix, fj) != fp) {
+                                    return 0;
+                                }
+                                fj += 1;
                             }
-                            if (Round.RdBixFloat(ix, fj) != f) {
-                                return 0;
-                            }
-                            fj += 1;
                         }
+                        fp += 1;
                     }
                 }
                 f += 1;
@@ -176,6 +181,7 @@ public static class Bandindextest {
         int tr = 0;
         int holds = 0;
         int floats = 0;
+        int rests = 0;
         while (tr < 150) {
             int n = 1 + BiPick(tr, 30);
             int pages = 1 + BiPick(tr, 4);
@@ -185,12 +191,21 @@ public static class Bandindextest {
             int pg = 0;
             while (pg < pages) {
                 floats += Round.RdBixFloatsHi(ix, pg) - Round.RdBixFloatsLo(ix, pg);
+                int j = Round.RdBixFloatsLo(ix, pg);
+                while (j < Round.RdBixFloatsHi(ix, pg)) {
+                    int fp = Round.RdBixFloat(ix, j);
+                    if (fp != Round.RdBixFirst(ix, Round.RdFpAt(placed, fp, Round.RdFpBox()))) {
+                        rests += 1;
+                    }
+                    j += 1;
+                }
                 pg += 1;
             }
             tr += 1;
         }
         Port.AssertEq(holds, 150, "parents, first placements, placement and float lists are the scans'");
         Port.AssertThat(floats > 100, "and the float lists are not empty");
+        Port.AssertThat(rests > 20, "and they hold placements past a float's first (D1752)");
     }
     [Xunit.Fact]
     public static void TestTheFirstListerIsTheParent() {

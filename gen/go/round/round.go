@@ -6193,15 +6193,18 @@ func RdBixFloatsHi(ix *port.Cells, page int32) int32 {
 
 func RdBixFloat(ix *port.Cells, m int32) int32 {
 	ixV := ix.V
+	// D1752: member `m` of a page's float list is a PLACEMENT of a
+	// float on that page, not the float's box.
 	return ixV[ixV[7]+m]
 }
 
-func rdBixFloatsRanked(boxes *port.Cells, ix *port.Cells) int32 {
+func rdBixFloatsRanked(boxes *port.Cells, placed *port.Cells, ix *port.Cells) int32 {
 	ixV := ix.V
 	// D1667: each page's floats in DOCUMENT order, the boxes' ranks: an
-	// insertion sort of each page's list, filled in box-number order (a
-	// page's few floats; already in order unless the boxes were
-	// renumbered).
+	// insertion sort of each page's list, filled in placement order (a
+	// page's few floats); a float placed twice on one page (a column's
+	// fragment and the next's, D1752) keeps its placements' order, the
+	// sort being stable.
 	var np int32 = ixV[1]
 	var pg int32 = 0
 	for pg < np {
@@ -6212,7 +6215,7 @@ func rdBixFloatsRanked(boxes *port.Cells, ix *port.Cells) int32 {
 		for i < hi {
 			var v int32 = ixV[base+i]
 			var j int32 = i - 1
-			for (j >= lo) && (boxtree.BxRank(boxes, ixV[base+j]) > boxtree.BxRank(boxes, v)) {
+			for (j >= lo) && (boxtree.BxRank(boxes, RdFpAt(placed, ixV[base+j], RdFpBox())) > boxtree.BxRank(boxes, RdFpAt(placed, v, RdFpBox()))) {
 				ixV[(base+j)+1] = ixV[base+j]
 				j -= 1
 			}
@@ -6221,6 +6224,77 @@ func rdBixFloatsRanked(boxes *port.Cells, ix *port.Cells) int32 {
 		}
 		pg += 1
 	}
+	return 0
+}
+
+func rdBixFloatListed(boxes *port.Cells, facts *port.Cells, model *port.Cells, placed *port.Cells, ix *port.Cells, i int32, lo int32, hi int32) int32 {
+	ixV := ix.V
+	// Whether placement `i` goes in its page's float list: a box from
+	// `lo` to `hi` that floats, at EVERY placement where it is a block
+	// container (a flow or flow-root box, the floats D1753 breaks), at
+	// its first only otherwise -- a flex, grid or table float that
+	// crosses pages is read where it starts, as before D1752 (read at
+	// each placement, a measure-flexgrid document's grid floats taller
+	// than a page kept its rounds from settling; B25 leftovers (83) (e)).
+	var b int32 = RdFpAt(placed, i, RdFpBox())
+	if (b < lo) || (b > hi) {
+		return 0
+	}
+	if RdIsFloat(facts, model, b) == 0 {
+		return 0
+	}
+	if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlow()) || (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlowRoot()) {
+		return 1
+	}
+	if ixV[ixV[3]+b] == i {
+		return 1
+	}
+	return 0
+}
+
+func rdBixFloatsBuild(boxes *port.Cells, facts *port.Cells, model *port.Cells, placed *port.Cells, ix *port.Cells, np int32, lo int32, hi int32) int32 {
+	// Sections 6 and 7 (D1752): each page's floats, as the PLACEMENTS
+	// of the boxes `lo` to `hi` that `rd-is-float` says float, on that
+	// page, in rank order (`rd-bix-float-listed`). A float that broke
+	// is listed on every page it lands on, so a paragraph reads the
+	// fragment on its own page -- not, as until D1752, only the first
+	// placement's page, which left the text beside a float's rest
+	// unbanded. Section 3, the first placements, is written before.
+	port.CellsSet(ix, 6, port.CellsLen(ix))
+	rdBixFill(ix, np+1, 0)
+	var foff int32 = port.CellsAt(ix, 6)
+	var m int32 = RdFpCount(placed)
+	var nf int32 = 0
+	var i int32 = 0
+	for i < m {
+		if rdBixFloatListed(boxes, facts, model, placed, ix, i, lo, hi) == 1 {
+			rdBixBump(ix, (foff+RdFpAt(placed, i, RdFpPage()))+1)
+			nf += 1
+		}
+		i += 1
+	}
+	rdBixSum(ix, foff, np)
+	port.CellsSet(ix, 7, port.CellsLen(ix))
+	rdBixFill(ix, nf, 0)
+	var fmem int32 = port.CellsAt(ix, 7)
+	var fcur int32 = port.CellsLen(ix)
+	i = 0
+	for i < np {
+		var o2 int32 = port.CellsAt(ix, foff+i)
+		port.CellsPush(ix, o2)
+		i += 1
+	}
+	i = 0
+	for i < m {
+		if rdBixFloatListed(boxes, facts, model, placed, ix, i, lo, hi) == 1 {
+			var pg int32 = RdFpAt(placed, i, RdFpPage())
+			var at2 int32 = port.CellsAt(ix, fcur+pg)
+			port.CellsSet(ix, fmem+at2, i)
+			rdBixBump(ix, fcur+pg)
+		}
+		i += 1
+	}
+	rdBixFloatsRanked(boxes, placed, ix)
 	return 0
 }
 
@@ -6313,48 +6387,8 @@ func RdBandIndex(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 		}
 		i += 1
 	}
-	// Each page's floats, ascending, by their first placement's page.
-	port.CellsSet(ix, 6, port.CellsLen(ix))
-	rdBixFill(ix, np+1, 0)
-	var foff int32 = port.CellsAt(ix, 6)
-	var fbase2 int32 = port.CellsAt(ix, 3)
-	var nf int32 = 0
-	i = 0
-	for i < n {
-		if RdIsFloat(facts, model, i) == 1 {
-			var fp int32 = port.CellsAt(ix, fbase2+i)
-			if fp >= 0 {
-				rdBixBump(ix, (foff+RdFpAt(placed, fp, RdFpPage()))+1)
-				nf += 1
-			}
-		}
-		i += 1
-	}
-	rdBixSum(ix, foff, np)
-	port.CellsSet(ix, 7, port.CellsLen(ix))
-	rdBixFill(ix, nf, 0)
-	var fmem int32 = port.CellsAt(ix, 7)
-	var fcur int32 = port.CellsLen(ix)
-	i = 0
-	for i < np {
-		var o2 int32 = port.CellsAt(ix, foff+i)
-		port.CellsPush(ix, o2)
-		i += 1
-	}
-	i = 0
-	for i < n {
-		if RdIsFloat(facts, model, i) == 1 {
-			var fp2 int32 = port.CellsAt(ix, fbase2+i)
-			if fp2 >= 0 {
-				var pg int32 = RdFpAt(placed, fp2, RdFpPage())
-				var at2 int32 = port.CellsAt(ix, fcur+pg)
-				port.CellsSet(ix, fmem+at2, i)
-				rdBixBump(ix, fcur+pg)
-			}
-		}
-		i += 1
-	}
-	rdBixFloatsRanked(boxes, ix)
+	// Each page's floats: every placement of one (D1752).
+	rdBixFloatsBuild(boxes, facts, model, placed, ix, np, 0, n-1)
 	return 0
 }
 
@@ -6800,13 +6834,15 @@ func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 	var pheight int32 = fragment.FrAt(frags, pfrag, fragment.FfBlockSize()) - (eb + blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockEnd()))
 	var fhi int32 = RdBixFloatsHi(ix, ppage)
 	var fm int32 = RdBixFloatsLo(ix, ppage)
-	// THE PAGE'S FLOATS ONLY, in box order (D1059): a float whose
-	// first placement is on another page was never kept.
+	// THE PAGE'S FLOATS ONLY, in box order (D1059), each read at its
+	// placement on this page (D1752): a float that broke bands the
+	// text beside its rest on the next page as beside its first part.
 	for fm < fhi {
-		var f int32 = RdBixFloat(ix, fm)
+		var fp0 int32 = RdBixFloat(ix, fm)
+		var f int32 = RdFpAt(placed, fp0, RdFpBox())
 		if rdPrecedes(boxes, ix, f, para) == 1 {
 			if rdBfcOf(ix, facts, f) == pbfc {
-				var fp int32 = RdBixFirst(ix, f)
+				var fp int32 = fp0
 				if fp >= 0 {
 					if RdFpAt(placed, fp, RdFpPage()) == ppage {
 						var fbx int32 = RdFpAt(placed, fp, RdFpInline())
@@ -7173,47 +7209,8 @@ func RdParaBandsOfX(frags *port.Cells, placed *port.Cells, boxes *port.Cells, ki
 		}
 		i += 1
 	}
-	// 6 and 7: each page's floats, in box order.
-	port.CellsSet(ix, 6, port.CellsLen(ix))
-	port.CellsFill(ix, np+1, 0)
-	var foff int32 = port.CellsAt(ix, 6)
-	var fb2 int32 = port.CellsAt(ix, 3)
-	var nf int32 = 0
-	var b4 int32 = lo
-	for b4 <= hi {
-		if RdIsFloat(facts, model, b4) == 1 {
-			var fp int32 = port.CellsAt(ix, fb2+b4)
-			if fp >= 0 {
-				rdBixBump(ix, (foff+RdFpAt(placed, fp, RdFpPage()))+1)
-				nf += 1
-			}
-		}
-		b4 += 1
-	}
-	rdBixSum(ix, foff, np)
-	port.CellsSet(ix, 7, port.CellsLen(ix))
-	port.CellsFill(ix, nf, 0)
-	var fmem int32 = port.CellsAt(ix, 7)
-	var fcur int32 = port.CellsLen(ix)
-	var b5 int32 = lo
-	var c2 int32 = 0
-	for c2 < np {
-		port.CellsPush(ix, port.CellsAt(ix, foff+c2))
-		c2 += 1
-	}
-	for b5 <= hi {
-		if RdIsFloat(facts, model, b5) == 1 {
-			var fp2 int32 = port.CellsAt(ix, fb2+b5)
-			if fp2 >= 0 {
-				var pg2 int32 = RdFpAt(placed, fp2, RdFpPage())
-				var at2 int32 = port.CellsAt(ix, fcur+pg2)
-				port.CellsSet(ix, fmem+at2, b5)
-				rdBixBump(ix, fcur+pg2)
-			}
-		}
-		b5 += 1
-	}
-	rdBixFloatsRanked(boxes, ix)
+	// 6 and 7: each page's floats, every placement of one (D1752).
+	rdBixFloatsBuild(boxes, facts, model, placed, ix, np, lo, hi)
 	var q int32 = 0
 	for q < int32(len(parasV)) {
 		var para int32 = parasV[q]

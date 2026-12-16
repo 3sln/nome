@@ -135,16 +135,20 @@
       (while (< pg pages)
         (do (let [^:mut ^I32 fj (rd-bix-floats-lo ix pg)
                   ^:mut ^I32 f 0]
+              (comment "D1752: EVERY placement of a float on the page, by box,")
+              (comment "then in placement order -- not its first placement's alone.")
               (while (< f n)
                 (do (if (== (rd-is-float facts model f) 1)
-                      (let [^I32 fp (rd-first-placement placed f)]
-                        (if (>= fp 0)
-                          (if (== (rd-fp-at placed fp (rd-fp-page)) pg)
-                            (do (if (>= fj (rd-bix-floats-hi ix pg))
-                                  (return 0))
-                                (if (!= (rd-bix-float ix fj) f)
-                                  (return 0))
-                                (set fj (+ fj 1)))))))
+                      (let [^:mut ^I32 fp 0]
+                        (while (< fp m)
+                          (do (if (== (rd-fp-at placed fp (rd-fp-box)) f)
+                                (if (== (rd-fp-at placed fp (rd-fp-page)) pg)
+                                  (do (if (>= fj (rd-bix-floats-hi ix pg))
+                                        (return 0))
+                                      (if (!= (rd-bix-float ix fj) fp)
+                                        (return 0))
+                                      (set fj (+ fj 1)))))
+                              (set fp (+ fp 1))))))
                     (set f (+ f 1))))
               (if (!= fj (rd-bix-floats-hi ix pg))
                 (return 0)))
@@ -159,7 +163,8 @@
         ^:mut ^I32 s 31
         ^:mut ^I32 tr 0
         ^:mut ^I32 holds 0
-        ^:mut ^I32 floats 0]
+        ^:mut ^I32 floats 0
+        ^:mut ^I32 rests 0]
     (while (< tr 150)
       (do (let [^I32 n (+ 1 (bi-pick tr 30))
                 ^I32 pages (+ 1 (bi-pick tr 4))]
@@ -172,10 +177,17 @@
               (while (< pg pages)
                 (do (set floats (+ floats (- (rd-bix-floats-hi ix pg)
                                              (rd-bix-floats-lo ix pg))))
+                    (let [^:mut ^I32 j (rd-bix-floats-lo ix pg)]
+                      (while (< j (rd-bix-floats-hi ix pg))
+                        (do (let [^I32 fp (rd-bix-float ix j)]
+                              (if (!= fp (rd-bix-first ix (rd-fp-at placed fp (rd-fp-box))))
+                                (set rests (+ rests 1))))
+                            (set j (+ j 1)))))
                     (set pg (+ pg 1))))))
           (set tr (+ tr 1))))
     (assert-eq holds 150 "parents, first placements, placement and float lists are the scans'")
-    (assert-that (> floats 100) "and the float lists are not empty")))
+    (assert-that (> floats 100) "and the float lists are not empty")
+    (assert-that (> rests 20) "and they hold placements past a float's first (D1752)")))
 
 (deftest test-the-first-lister-is-the-parent
   (comment "Box 0 lists 2; box 1 lists 2 and 3. Box 2's parent is 0, the")

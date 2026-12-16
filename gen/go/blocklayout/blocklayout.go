@@ -5193,13 +5193,23 @@ func blFloatAt(frags *port.Cells, kidbuf *port.Cells, facts *port.Cells, model *
 	return f
 }
 
-func blFloatSplits(flts *port.Cells, tokens *port.Cells, kid int32, side int32, w int32, h int32, at int32, avail int32, split int32, pageroom int32) int32 {
+func blFloatSplits(flts *port.Cells, tokens *port.Cells, brk *port.Cells, boxes *port.Cells, box int32, kid int32, side int32, w int32, h int32, at int32, avail int32, split int32, pageroom int32, kind int32) int32 {
 	// B2 (D1298): whether a float FRAGMENTS here (CSS 2.1 9.5,
 	// css-break-3 4.4) -- laid out again against `split`, the room a
-	// break inside it may use. One taller than a whole page (which
-	// deferring cannot help) or the rest of one an earlier page broke,
-	// and only where its margin box would pass that room; a float a
-	// fresh page holds still moves whole (`bl-float-defers`).
+	// break inside it may use, where its margin box would pass that
+	// room: one taller than a whole page (which deferring cannot help),
+	// the rest of one an earlier page broke, and (D1753, B25 leftovers
+	// (79)) one a fresh page holds -- css-break-3 2.1 lists floats
+	// among the parallel flows each fragmented on its own, 5.1 names a
+	// float's continuation, and 4.1 names no float monolithic. Such a
+	// float whose `break-inside`, or its parent box's (a break inside
+	// the float is one inside that box), avoids the break still moves
+	// whole (`bl-float-defers`), as does one that finds no legal break
+	// inside (`bl-float-whole`). And only a BLOCK CONTAINER float (a
+	// flow or flow-root box): a flex, grid or table float a fresh page
+	// holds still moves whole -- breaking one against the room left
+	// kept a measure-flexgrid document's rounds from settling (B25
+	// leftovers (83) (e)).
 	if split == lu.LuNone() {
 		return 0
 	}
@@ -5207,10 +5217,49 @@ func blFloatSplits(flts *port.Cells, tokens *port.Cells, kid int32, side int32, 
 		return 0
 	}
 	if (h <= pageroom) && (BlTokenAt(tokens, kid) < 0) {
-		return 0
+		if (boxtree.BxAt(boxes, kid, boxtree.BfInner()) != display.ItFlow()) && (boxtree.BxAt(boxes, kid, boxtree.BfInner()) != display.ItFlowRoot()) {
+			return 0
+		}
+		if breaks.BkAvoids(BlBreakAt(brk, kid, BlInside()), kind) == 1 {
+			return 0
+		}
+		if breaks.BkAvoids(BlBreakAt(brk, box, BlInside()), kind) == 1 {
+			return 0
+		}
 	}
 	if lu.LuAdd(floats.FlPlaceBlock(flts, side, w, h, at, avail), h) > split {
 		return 1
+	}
+	return 0
+}
+
+func blFloatWhole(frags *port.Cells, boxes *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, kid int32, from int32, g int32, h int32, pageroom int32, kind int32) int32 {
+	// D1753: whether a float a fresh page holds, laid out against the
+	// room (rows `from` to `g`, `g` its own), goes to the next page
+	// WHOLE after all, as before D1753: it came back COMPLETE though its
+	// margin box passes the room -- a monolithic one (a clipping or
+	// replaced box, css-break-3 4.1) or one whose end edge alone passes
+	// it -- or its only break is one its orphans or widows refuse, or
+	// it broke before its first child, placing nothing but its start
+	// edge: the break before the float is the better one (css-break-3
+	// 4.4, D1017's rule for a block). Not for the rest of a float an
+	// earlier page broke, nor one taller than a page.
+	if h > pageroom {
+		return 0
+	}
+	if BlTokenAt(tokens, kid) >= 0 {
+		return 0
+	}
+	if fragment.FrAt(frags, g, fragment.FfBreak()) == fragment.FrComplete() {
+		return 1
+	}
+	if blIllegalWithin(frags, brk, lines, tokens, from, g, kind) == 1 {
+		return 1
+	}
+	if (fragment.FrAt(frags, g, fragment.FfBreak()) == 0) && (boxtree.BxAt(boxes, kid, boxtree.BfCount()) > 0) {
+		if BlLineCount(lines, kid) == 0 {
+			return 1
+		}
 	}
 	return 0
 }
@@ -5237,7 +5286,7 @@ func blFloatKid(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	if fcw > 0 {
 		fat = floats.FlClear(flts, fcw-1, top)
 	}
-	if blFloatSplits(flts, tokens, kid, fside, fw, fh, fat, avail, split, pageroom) == 1 {
+	if blFloatSplits(flts, tokens, brk, boxes, box, kid, fside, fw, fh, fat, avail, split, pageroom, kind) == 1 {
 		var sat int32 = floats.FlPlaceBlock(flts, fside, fw, fh, fat, avail)
 		var left int32 = split - lu.LuAdd(sat, fmbs)
 		if left > 0 {
@@ -5246,12 +5295,21 @@ func blFloatKid(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 			port.CellsDrop(results, rm)
 			port.CellsDrop(kidbuf, bm)
 			var g int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, left, -1, kind, mode, dir)
-			// Placed with no room, so never deferred: it fits.
-			blFloatAt(frags, kidbuf, facts, model, flts, box, kid, g, avail, top, lu.LuNone(), pageroom)
-			if fragment.FrAt(frags, g, fragment.FfBreak()) != fragment.FrComplete() {
-				return -2
+			if blFloatWhole(frags, boxes, brk, lines, tokens, kid, fm/fragment.FrStride(), g, fh, pageroom, kind) == 0 {
+				// Placed with no room, so never deferred: it fits.
+				blFloatAt(frags, kidbuf, facts, model, flts, box, kid, g, avail, top, lu.LuNone(), pageroom)
+				if fragment.FrAt(frags, g, fragment.FfBreak()) != fragment.FrComplete() {
+					return -2
+				}
+				return g
 			}
-			return g
+			// D1753: no break worth taking -- laid out again with
+			// no room, as before, and deferred whole below.
+			port.CellsDrop(frags, fm)
+			port.CellsDrop(links, lm)
+			port.CellsDrop(results, rm)
+			port.CellsDrop(kidbuf, bm)
+			f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu.LuNone(), -1, kind, mode, dir)
 		}
 	}
 	var got int32 = blFloatAt(frags, kidbuf, facts, model, flts, box, kid, f, avail, top, room, pageroom)

@@ -4786,13 +4786,23 @@ pub(crate) fn bl_float_at(frags: &mut crate::port::Cells, mut kidbuf: &mut crate
     bl_buffer(kidbuf, f, lu_add(lu_add(lu_clamp(bm_at(model, r#box, bm_edges_inline_start())), fi), mis), lu_add(fb, mbs));
     return f;
 }
-pub(crate) fn bl_float_splits(flts: &mut crate::port::Cells, tokens: &mut crate::port::Cells, kid: i32, side: i32, w: i32, h: i32, at: i32, avail: i32, split: i32, pageroom: i32) -> i32 {
+pub(crate) fn bl_float_splits(flts: &mut crate::port::Cells, tokens: &mut crate::port::Cells, brk: &mut crate::port::Cells, boxes: &mut crate::port::Cells, r#box: i32, kid: i32, side: i32, w: i32, h: i32, at: i32, avail: i32, split: i32, pageroom: i32, kind: i32) -> i32 {
     // B2 (D1298): whether a float FRAGMENTS here (CSS 2.1 9.5,
     // css-break-3 4.4) -- laid out again against `split`, the room a
-    // break inside it may use. One taller than a whole page (which
-    // deferring cannot help) or the rest of one an earlier page broke,
-    // and only where its margin box would pass that room; a float a
-    // fresh page holds still moves whole (`bl-float-defers`).
+    // break inside it may use, where its margin box would pass that
+    // room: one taller than a whole page (which deferring cannot help),
+    // the rest of one an earlier page broke, and (D1753, B25 leftovers
+    // (79)) one a fresh page holds -- css-break-3 2.1 lists floats
+    // among the parallel flows each fragmented on its own, 5.1 names a
+    // float's continuation, and 4.1 names no float monolithic. Such a
+    // float whose `break-inside`, or its parent box's (a break inside
+    // the float is one inside that box), avoids the break still moves
+    // whole (`bl-float-defers`), as does one that finds no legal break
+    // inside (`bl-float-whole`). And only a BLOCK CONTAINER float (a
+    // flow or flow-root box): a flex, grid or table float a fresh page
+    // holds still moves whole -- breaking one against the room left
+    // kept a measure-flexgrid document's rounds from settling (B25
+    // leftovers (83) (e)).
     if split == lu_none() {
         return 0;
     }
@@ -4800,10 +4810,48 @@ pub(crate) fn bl_float_splits(flts: &mut crate::port::Cells, tokens: &mut crate:
         return 0;
     }
     if (h <= pageroom) && (bl_token_at(tokens, kid) < 0) {
-        return 0;
+        if (bx_at(boxes, kid, bf_inner()) != it_flow()) && (bx_at(boxes, kid, bf_inner()) != it_flow_root()) {
+            return 0;
+        }
+        if bk_avoids(bl_break_at(brk, kid, bl_inside()), kind) == 1 {
+            return 0;
+        }
+        if bk_avoids(bl_break_at(brk, r#box, bl_inside()), kind) == 1 {
+            return 0;
+        }
     }
     if lu_add(fl_place_block(flts, side, w, h, at, avail), h) > split {
         return 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_float_whole(frags: &mut crate::port::Cells, boxes: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, kid: i32, from: i32, g: i32, h: i32, pageroom: i32, kind: i32) -> i32 {
+    // D1753: whether a float a fresh page holds, laid out against the
+    // room (rows `from` to `g`, `g` its own), goes to the next page
+    // WHOLE after all, as before D1753: it came back COMPLETE though its
+    // margin box passes the room -- a monolithic one (a clipping or
+    // replaced box, css-break-3 4.1) or one whose end edge alone passes
+    // it -- or its only break is one its orphans or widows refuse, or
+    // it broke before its first child, placing nothing but its start
+    // edge: the break before the float is the better one (css-break-3
+    // 4.4, D1017's rule for a block). Not for the rest of a float an
+    // earlier page broke, nor one taller than a page.
+    if h > pageroom {
+        return 0;
+    }
+    if bl_token_at(tokens, kid) >= 0 {
+        return 0;
+    }
+    if fr_at(frags, g, ff_break()) == fr_complete() {
+        return 1;
+    }
+    if bl_illegal_within(frags, brk, lines, tokens, from, g, kind) == 1 {
+        return 1;
+    }
+    if (fr_at(frags, g, ff_break()) == 0) && (bx_at(boxes, kid, bf_count()) > 0) {
+        if bl_line_count(lines, kid) == 0 {
+            return 1;
+        }
     }
     return 0;
 }
@@ -4819,7 +4867,7 @@ pub(crate) fn bl_float_kid(mut frags: &mut crate::port::Cells, mut links: &mut c
     let lm: i32 = crate::port::cells_len(links);
     let rm: i32 = crate::port::cells_len(results);
     let bm: i32 = crate::port::cells_len(kidbuf);
-    let f: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu_none(), -1, kind, mode, dir);
+    let mut f: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu_none(), -1, kind, mode, dir);
     let fmbs: i32 = bl_margin(bm_at(model, kid, bm_margin_block_start()));
     let fh: i32 = lu_add(lu_add(fmbs, fr_at(frags, f, ff_block_size())), bl_margin(bm_at(model, kid, bm_margin_block_end())));
     let fw: i32 = bl_float_width(frags, model, kid, f);
@@ -4829,7 +4877,7 @@ pub(crate) fn bl_float_kid(mut frags: &mut crate::port::Cells, mut links: &mut c
     if fcw > 0 {
         fat = fl_clear(flts, fcw - 1, top);
     }
-    if bl_float_splits(flts, tokens, kid, fside, fw, fh, fat, avail, split, pageroom) == 1 {
+    if bl_float_splits(flts, tokens, brk, boxes, r#box, kid, fside, fw, fh, fat, avail, split, pageroom, kind) == 1 {
         let sat: i32 = fl_place_block(flts, fside, fw, fh, fat, avail);
         let left: i32 = split - lu_add(sat, fmbs);
         if left > 0 {
@@ -4838,12 +4886,21 @@ pub(crate) fn bl_float_kid(mut frags: &mut crate::port::Cells, mut links: &mut c
             crate::port::cells_drop(results, rm);
             crate::port::cells_drop(kidbuf, bm);
             let g: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, left, -1, kind, mode, dir);
-            // Placed with no room, so never deferred: it fits.
-            bl_float_at(frags, kidbuf, facts, model, flts, r#box, kid, g, avail, top, lu_none(), pageroom);
-            if fr_at(frags, g, ff_break()) != fr_complete() {
-                return -2;
+            if bl_float_whole(frags, boxes, brk, lines, tokens, kid, fm / fr_stride(), g, fh, pageroom, kind) == 0 {
+                // Placed with no room, so never deferred: it fits.
+                bl_float_at(frags, kidbuf, facts, model, flts, r#box, kid, g, avail, top, lu_none(), pageroom);
+                if fr_at(frags, g, ff_break()) != fr_complete() {
+                    return -2;
+                }
+                return g;
             }
-            return g;
+            // D1753: no break worth taking -- laid out again with
+            // no room, as before, and deferred whole below.
+            crate::port::cells_drop(frags, fm);
+            crate::port::cells_drop(links, lm);
+            crate::port::cells_drop(results, rm);
+            crate::port::cells_drop(kidbuf, bm);
+            f = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu_none(), -1, kind, mode, dir);
         }
     }
     let got: i32 = bl_float_at(frags, kidbuf, facts, model, flts, r#box, kid, f, avail, top, room, pageroom);

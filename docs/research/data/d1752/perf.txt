@@ -1,0 +1,2 @@
+book24 min cpu s: base 1.06 new 1.10
+150 smalldocs min cpu s: base 3.74 new 3.73

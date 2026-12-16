@@ -1411,15 +1411,25 @@ func main() {
 		}
 		check("D1676 float bands: rounds do not grow, pins stay rare: rounds at 100 and 400 floats",
 			rounds, "the same rounds")
-		// One paragraph at a time pins at most 4 of 8,000 (0.05%) at every
+		// One paragraph at a time pinned at most 4 of 8,000 (0.05%) at every
 		// size measured; two at a time pinned 1 of 100 and 3 of 400 (D1676's
-		// mutant), all at once 18 and 91. The bound is one in 400.
-		pinned := "at most one in 400"
-		if n1 == 0 || n4 == 0 || p1 < 0 || p4 < 0 || int(p1)*400 > n1 || int(p4)*400 > n4 {
+		// mutant), all at once 18 and 91. D1753 (B25 leftovers (79)): a float
+		// a fresh page holds BREAKS at the page's end now, so the paragraph
+		// beside it is banded by its first part on one page and its rest on
+		// the next, and which of its lines falls on which page decides its
+		// widths there: where that flips its line count past `widows: 2`
+		// (the default) the break moves a line, and back -- the self-break
+		// class (fixpoint.md section 3) D1069's pin is for. 1 of 100,
+		// 4 of 200, 6 of 400 and 10 of 800 (about one in 75), none with
+		// `orphans: 1; widows: 1` (data/d1752); 0 at main, where every such
+		// float went whole to the next page. The bound is one in 50, which
+		// all-at-once fitting (one in 5) still fails.
+		pinned := "at most one in 50"
+		if n1 == 0 || n4 == 0 || p1 < 0 || p4 < 0 || int(p1)*50 > n1 || int(p4)*50 > n4 {
 			pinned = fmt.Sprintf("%d of %d and %d of %d pinned", p1, n1, p4, n4)
 		}
 		check("D1676 float bands: rounds do not grow, pins stay rare: pinned paragraphs",
-			pinned, "at most one in 400")
+			pinned, "at most one in 50")
 	}
 
 	// D1664, D1665, D1666 (B21 ST32, ST33, ST24; docs/research/scale-hunt-2026-12.md
@@ -3092,7 +3102,12 @@ func main() {
         // An item crossing the cap, with a float in it, is measured to what
         // the cap leaves below its top.
         m3:=`<div style="display:flex;flex-direction:column"><div class=b style="height:100px"></div><div><div class=g style="float:right;width:50px;height:150px"></div><div class=r style="height:80px"></div><div class=r style="height:80px"></div></div><div class=g style="height:20px"></div></div>`
-        check("D1433 capped column: an item crossing the cap is measured to it",all(m3),"2 p0[b 0,0,25600,6400][r 0,6400,25600,5120 0,11520,25600,1280][g ] p1[b ][r 0,0,25600,3840][g 22400,0,3200,9600 0,9600,25600,1280] sliced 0")
+        // D1753 (B25 leftovers (79)): the 150px float a fresh page holds
+        // breaks at the page's end (100px, its 50px rest on page two), so the
+        // item ends after its own 60px rest and the green item follows at
+        // 60px, not after a whole float at 150px (local headless Chrome the
+        // same, data/d1752/chrome.txt c1).
+        check("D1433 capped column: an item crossing the cap is measured to it",all(m3),"2 p0[b 0,0,25600,6400][r 0,6400,25600,5120 0,11520,25600,1280][g 22400,6400,3200,6400] p1[b ][r 0,0,25600,3840][g 22400,0,3200,3200 0,3840,25600,1280] sliced 0")
         // An item cut at its own cap whose `flex-basis:10px` (and no minimum)
         // leaves the sum under the column's cap: the cut tells nothing, and
         // the measure is made in full. Its 300px of content overflow it.
@@ -6589,9 +6604,12 @@ func main() {
         check("D1746 a minimum consumed: below other content, not moved whole",orth(`<div style="height:200px"></div>`+mn46+`50px"><div style="margin-bottom:30px;height:190px"></div>`+pf30+`</div>`+nx04),"p0 [0,12800,25600,12800] p1 [0,0,25600,960 0,960,25600,1280]")
         // A box that ENDS on the page with its float deferred whole (D986)
         // writes what it consumed too: its continuation is the float, not
-        // the minimum again (100px at main; data/d1746/chrome.txt m14, whose
-        // Chrome breaks the float, B25 leftovers (79)).
-        check("D1746 a minimum consumed: a finish AT its end with the float deferred",orth(`<div style="display:flow-root;background:blue;min-height:100px"><div style="height:350px"></div><div style="float:left;width:10px;height:60px"></div></div>`+nx04),"p0 [0,0,25600,22400 0,22400,25600,1280] p1 [0,0,25600,3840]")
+        // the minimum again (100px at main; data/d1746/chrome.txt m14). D1753
+        // (B25 leftovers (79)): the float breaks, as Chrome's m14 -- the box
+        // fills the page, its continuation the float's 10px rest, then the
+        // block after it.
+        check("D1746 a minimum consumed: a finish AT its end with the float broken",orth(`<div style="display:flow-root;background:blue;min-height:100px"><div style="height:350px"></div><div style="float:left;width:10px;height:60px"></div></div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,640 0,640,25600,1280]")
+        check("D1746 a minimum consumed: a finish AT its end with the float deferred",orth(`<div style="display:flow-root;background:blue;min-height:100px"><div style="height:350px"></div><div style="float:left;width:10px;height:60px;break-inside:avoid"></div></div>`+nx04),"p0 [0,0,25600,22400 0,22400,25600,1280] p1 [0,0,25600,3840]")
         check("D1746 a minimum's box that broke fills the page",orth(`<div style="background:blue;min-height:100px"><div style="height:350px"></div><div style="height:20px;break-before:page"></div></div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,1280 0,1280,25600,1280]")
         check("D1746 a minimum consumed: (control) one a page does not fill keeps what is left",orth(`<div style="background:blue;min-height:600px"><div style="height:300px"></div><div style="height:40px;break-before:page"></div></div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,12800 0,12800,25600,1280]")
         // D1747 (B25 leftovers (79)'s content-loss form, css-break-3 2.1 and
@@ -6617,6 +6635,34 @@ func main() {
         check("D1747 a float taller than a page: its rest kept",orth(fl47+`height:800px"></div>`),"p0 [0,23680,640,1920] p1 [0,0,640,25600] p2 [0,0,640,23680]")
         check("D1747 a float taller than a page: its rest kept below a child of its own",orth(fl47+`height:500px"><div style="height:200px"></div></div>`),"p0 [0,23680,640,1920] p1 [0,0,640,25600] p2 [0,0,640,4480]")
         check("D1747 a float taller than a page: (control) its root's end edge after the float's rest, as at main",orth(`<div style="display:flow-root;padding-bottom:5px;background:blue"><div style="margin-bottom:20px;height:350px"></div><div style="float:left;width:10px;height:440px"></div></div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,25600] p2 [0,0,25600,960 0,960,25600,1280]")
+        // D1752, D1753 (B25 leftovers (79), css-break-3 2.1/5.1: a float is a
+        // parallel flow fragmented on its own; 4.1 names no float
+        // monolithic): A FLOAT A FRESH PAGE HOLDS BREAKS AT THE PAGE'S END
+        // as one taller than a page does (D1747), where it moved whole to the
+        // next page at main. An 80px float at 340px: 60px here, its 20px rest
+        // on page two. Local headless Chrome's (data/d1746/chrome.txt q1, q2,
+        // q5, q8, p9; data/d1752/chrome.txt), the heights doubled.
+        sp52:=`<div style="height:340px"></div>`
+        check("D1753 a float a fresh page holds breaks: an empty sized one",orth(sp52+`<div style="float:left;width:10px;height:80px;background:blue"></div>`),"p0 [0,21760,640,3840] p1 [0,0,640,1280]")
+        check("D1753 a float a fresh page holds breaks: between its children",orth(sp52+`<div style="float:left;width:10px;height:80px"><div style="height:40px"></div><div style="height:40px;background:blue"></div></div>`),"p0 [0,24320,640,1280] p1 [0,0,640,1280]")
+        check("D1753 a float a fresh page holds breaks: an auto height's children",orth(sp52+`<div style="float:left;width:40px"><div style="height:40px"></div><div style="height:40px;background:blue"></div></div>`),"p0 [0,24320,2560,1280] p1 [0,0,2560,1280]")
+        check("D1753 a float a fresh page holds breaks: a later float beside it stays",orth(sp52+`<div style="float:left;width:10px;height:80px"></div><div style="float:left;width:10px;height:20px;background:blue"></div>`),"p0 [640,21760,640,1280] p1 []")
+        check("D1753 a float a fresh page holds breaks: its root's end edge after the rest",orth(`<div style="display:flow-root;padding-bottom:5px;background:blue"><div style="margin-bottom:20px;height:330px"></div><div style="float:left;width:10px;height:80px"></div></div>`+nx04),"p0 [0,0,25600,25600] p1 [0,0,25600,2240 0,2240,25600,1280]")
+        // D1752: THE TEXT BESIDE THE REST IS BANDED. The band index read a float
+        // at its first placement only, so the line on page two beside the 20px
+        // rest was laid out over it (x 0); now each page's placement of the
+        // float bands the paragraph's lines on that page.
+        ln52:=`<span style="width:300px;height:20px;vertical-align:top;background:blue"></span>`
+        check("D1752 a float's rest bands the next page's lines",orth(sp52+`<div style="float:left;width:100px;height:80px"></div><div style="orphans:1;widows:1">`+strings.Repeat(ln52,5)+`</div>`),"p0 [6400,21760,19200,1280 6400,23040,19200,1280 6400,24320,19200,1280] p1 [6400,0,19200,1280 0,1280,19200,1280]")
+        // Kept whole, as at main and in Chrome (q3, q6): a float whose
+        // `break-inside` avoids the break, one whose only break leaves a line
+        // its orphans refuse; and a clipping one (q4), monolithic here.
+        check("D1753 a float a fresh page holds breaks: (control) break-inside: avoid moves it whole",orth(sp52+`<div style="float:left;width:10px;height:80px;background:blue;break-inside:avoid"></div>`),"p0 [] p1 [0,0,640,5120]")
+        check("D1753 a float a fresh page holds breaks: (control) orphans move it whole",orth(sp52+`<div style="float:left;width:40px;line-height:40px;background:blue">X<br>X</div>`),"p0 [] p1 [0,0,2560,5120]")
+        check("D1753 a float a fresh page holds breaks: (control) a clipping one moves whole",orth(sp52+`<div style="float:left;width:10px;height:80px;background:blue;overflow:hidden"></div>`),"p0 [] p1 [0,0,640,5120]")
+        // And a flex float (not a block container), whole as at main: B25
+        // leftovers (83) (e).
+        check("D1753 a float a fresh page holds breaks: (control) a flex one moves whole",orth(sp52+`<div style="float:left;display:flex;width:10px;height:80px;background:blue"></div>`),"p0 [] p1 [0,0,640,5120]")
         check("D1674 multicol: a column break inside a table cell",orth(mc74+`<table style="border-spacing:0"><tr><td style="padding:0"><div style="height:20px;width:50px;background:red"></div><div style="break-before:column;height:20px;width:50px;background:blue"></div></td></tr></table></div>`),"p0 [12800,0,3200,1280]")
     }
     {
@@ -21310,6 +21356,16 @@ func main() {
 				return `<div style="float:left;width:50px;height:` + h +
 					`;background-color:#00ff00"></div>`
 			}
+			// D1753 (B25 leftovers (79), css-break-3 2.1/5.1): a float a fresh
+			// page holds now BREAKS at the page's end where it crosses it. The
+			// rows below that are about a float DEFERRED whole -- and what it
+			// holds back -- give it `break-inside: avoid` (`bfa`), which still
+			// moves it whole, so they keep testing the deferral; the 40px row
+			// shows the break too.
+			bfa := func(h string) string {
+				return `<div style="float:left;width:50px;height:` + h +
+					`;break-inside:avoid;background-color:#00ff00"></div>`
+			}
 			ifl50 := `<span style="float:left;width:50px;height:50px;background-color:#00ff00"></span>`
 			// A BLOCK-LEVEL FLOAT whose margin box would end 20px past the
 			// page goes to the next page's top, and the paragraph after it
@@ -21317,8 +21373,13 @@ func main() {
 			// since the float is not here. Placed in place it was `F0,5120`
 			// with `ab` at 3200.
 			check("a float that would cross the page's end moves to the next page's top",
-				paged(`<div style="height:80px"></div>`+bfl("40px")+`<p>ab</p>`),
+				paged(`<div style="height:80px"></div>`+bfa("40px")+`<p>ab</p>`),
 				"G0,6115 | F0,0")
+			// ... AND ONE FREE TO BREAK BREAKS (D1753): 20px of it on page
+			// one, `ab` beside it, its 20px rest at page two's top.
+			check("and one free to break breaks at the page's end, its rest on the next page",
+				paged(`<div style="height:80px"></div>`+bfl("40px")+`<p>ab</p>`),
+				"F0,5120 G3200,6115 | F0,0")
 			// AND ONE THAT FITS STAYS, the control: 20px of flow, a 40px
 			// float, and `ab` beside it.
 			check("and one that fits stays where it is",
@@ -21341,12 +21402,12 @@ func main() {
 			// after it goes with it (§9.5.1 rule 6: no higher than an earlier
 			// float) though its 10px would fit: side by side on page two.
 			check("and the text after a deferred float is not narrowed, a later float following it",
-				paged(`<div style="height:60px"></div>`+bfl("50px")+bfl("10px")+`<p>ab</p><p>cd</p>`),
+				paged(`<div style="height:60px"></div>`+bfa("50px")+bfl("10px")+`<p>ab</p><p>cd</p>`),
 				"G0,4835 G0,6115 | F0,0 F3200,0")
 			// AND WHAT REACHES THE NEXT PAGE WRAPS IT: `ef` no longer fits
 			// page one and starts beside the float at page two's top.
 			check("and the next page's content wraps the deferred float",
-				paged(`<div style="height:60px"></div><div>`+bfl("50px")+
+				paged(`<div style="height:60px"></div><div>`+bfa("50px")+
 					`<p>ab</p><p>cd</p></div><p>ef</p>`),
 				"G0,4835 G0,6115 | F0,0 G3200,995")
 			// A FLOAT TALLER THAN A PAGE, AT ITS TOP, STAYS: the next page
@@ -21364,17 +21425,17 @@ func main() {
 			// was `F0,3840 G640,4835`), and goes to page two beside the
 			// first instead, the text staying behind unnarrowed.
 			check("a deferred float holds back a later sibling box's float",
-				paged(`<div style="height:60px"></div><div>`+bfl("50px")+`</div><div>`+
+				paged(`<div style="height:60px"></div><div>`+bfa("50px")+`</div><div>`+
 					bfl("10px")+`<p>ab</p></div><p>cd</p>`),
 				"G0,4835 G0,6115 | F0,0 F3200,0")
 			// ... A DEEPER ONE, in a later sibling's own child.
 			check("and a float nested deeper in a later sibling",
-				paged(`<div style="height:60px"></div><div>`+bfl("50px")+`</div><div><div>`+
+				paged(`<div style="height:60px"></div><div>`+bfa("50px")+`</div><div><div>`+
 					bfl("10px")+`<p>ab</p></div></div><p>cd</p>`),
 				"G0,4835 G0,6115 | F0,0 F3200,0")
 			// ... AND AN INLINE FLOAT in a later paragraph.
 			check("and an inline float in a later paragraph",
-				paged(`<div style="height:60px"></div><div>`+bfl("50px")+`</div><p>`+
+				paged(`<div style="height:60px"></div><div>`+bfa("50px")+`</div><p>`+
 					`<span style="float:left;width:50px;height:10px;background-color:#00ff00"></span>`+
 					`ab</p><p>cd</p>`),
 				"G0,4835 G0,6115 | F0,0 F3200,0")
@@ -21382,7 +21443,7 @@ func main() {
 			// is no float of the outer context, so it stays on page one and
 			// `ab` wraps it there.
 			check("but a float in a nested formatting context stays",
-				paged(`<div style="height:60px"></div><div>`+bfl("50px")+
+				paged(`<div style="height:60px"></div><div>`+bfa("50px")+
 					`</div><div style="overflow:hidden">`+bfl("10px")+`<p>ab</p></div><p>cd</p>`),
 				"F0,3840 G3200,4835 G0,6115 | F0,0")
 			// AND WITH NOTHING DEFERRED NOTHING IS HELD: two sibling divs'
@@ -21401,15 +21462,17 @@ func main() {
 			check("a break-inside: avoid sibling's float that would cross the page's end moves on",
 				paged(`<div style="height:60px"></div>`+bia+bfl("50px")+`<p>ab</p></div><p>cd</p>`),
 				"G0,4835 G0,6115 | F0,0")
-			// ... AND THE CONTROL, the same box free to break: unchanged.
-			check("and the same without break-inside, unchanged",
+			// ... AND THE CONTROL, the same box free to break: D1753, its float
+			// breaks at the page's end (40px here, beside `ab` and `cd`, its
+			// 10px rest on page two); it went whole to page two at main.
+			check("and the same without break-inside, its float broken",
 				paged(`<div style="height:60px"></div><div>`+bfl("50px")+`<p>ab</p></div><p>cd</p>`),
-				"G0,4835 G0,6115 | F0,0")
+				"F0,3840 G3200,4835 G3200,6115 | F0,0")
 			// ... AND HELD BACK BY AN EARLIER DEFERRED FLOAT (D988): its 10px
 			// would fit beside `ab` (it was `F0,3840 G640,4835`), and goes to
 			// page two beside the first.
 			check("and a break-inside: avoid sibling's float held back by an earlier deferred one",
-				paged(`<div style="height:60px"></div><div>`+bfl("50px")+`</div>`+bia+
+				paged(`<div style="height:60px"></div><div>`+bfa("50px")+`</div>`+bia+
 					bfl("10px")+`<p>ab</p></div><p>cd</p>`),
 				"G0,4835 G0,6115 | F0,0 F3200,0")
 			// A `break-inside: avoid` SIBLING THAT DOES NOT FIT goes whole to
@@ -21897,7 +21960,7 @@ func main() {
 			// The first three rows here, and the rtl row, passed before too.
 			// `orphans: 1; widows: 1` lets it split one and one (D1017).
 			check("and a paragraph continued on the next page wraps a float deferred there",
-				paged(`<div style="width:100px`+mtx+`"><div style="height:40px"></div>`+mp(2, "")+mfl("20px", "40px")+mp(2, "orphans:1;widows:1")+`</div>`),
+				paged(`<div style="width:100px`+mtx+`"><div style="height:40px"></div>`+mp(2, "")+`<div style="float:left;width:20px;height:40px;break-inside:avoid;background-color:#00ff00"></div>`+mp(2, "orphans:1;widows:1")+`</div>`),
 				"G0,3555 G0,4835 G0,6115 | F0,0 G1280,995")
 			// --- ORPHANS AND WIDOWS WHERE THE ROOM IS SHORT (D1017). A
 			// paragraph with no legal break in the room left moves WHOLE when

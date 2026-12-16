@@ -140,19 +140,24 @@ pub(crate) fn bi_holds(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     while pg < pages {
         let mut fj: i32 = rd_bix_floats_lo(ix, pg);
         let mut f: i32 = 0;
+        // D1752: EVERY placement of a float on the page, by box,
+        // then in placement order -- not its first placement's alone.
         while f < n {
             if rd_is_float(facts, model, f) == 1 {
-                let fp: i32 = rd_first_placement(placed, f);
-                if fp >= 0 {
-                    if rd_fp_at(placed, fp, rd_fp_page()) == pg {
-                        if fj >= rd_bix_floats_hi(ix, pg) {
-                            return 0;
+                let mut fp: i32 = 0;
+                while fp < m {
+                    if rd_fp_at(placed, fp, rd_fp_box()) == f {
+                        if rd_fp_at(placed, fp, rd_fp_page()) == pg {
+                            if fj >= rd_bix_floats_hi(ix, pg) {
+                                return 0;
+                            }
+                            if rd_bix_float(ix, fj) != fp {
+                                return 0;
+                            }
+                            fj += 1;
                         }
-                        if rd_bix_float(ix, fj) != f {
-                            return 0;
-                        }
-                        fj += 1;
                     }
+                    fp += 1;
                 }
             }
             f += 1;
@@ -178,6 +183,7 @@ fn test_the_band_index_is_the_scans() {
     let mut tr: i32 = 0;
     let mut holds: i32 = 0;
     let mut floats: i32 = 0;
+    let mut rests: i32 = 0;
     while tr < 150 {
         let n: i32 = 1 + bi_pick(tr, 30);
         let pages: i32 = 1 + bi_pick(tr, 4);
@@ -187,12 +193,21 @@ fn test_the_band_index_is_the_scans() {
         let mut pg: i32 = 0;
         while pg < pages {
             floats += rd_bix_floats_hi(ix, pg) - rd_bix_floats_lo(ix, pg);
+            let mut j: i32 = rd_bix_floats_lo(ix, pg);
+            while j < rd_bix_floats_hi(ix, pg) {
+                let fp: i32 = rd_bix_float(ix, j);
+                if fp != rd_bix_first(ix, rd_fp_at(placed, fp, rd_fp_box())) {
+                    rests += 1;
+                }
+                j += 1;
+            }
             pg += 1;
         }
         tr += 1;
     }
     crate::port::assert_eq(holds, 150, "parents, first placements, placement and float lists are the scans'");
     crate::port::assert_that(floats > 100, "and the float lists are not empty");
+    crate::port::assert_that(rests > 20, "and they hold placements past a float's first (D1752)");
 }
 #[test]
 fn test_the_first_lister_is_the_parent() {

@@ -4804,23 +4804,61 @@
                  (lu-add fb mbs)))
     (return f)))
 
-(defn ^I32 bl-float-splits [^Cells flts ^Cells tokens ^I32 kid ^I32 side
-                            ^I32 w ^I32 h ^I32 at ^I32 avail ^I32 split
-                            ^I32 pageroom]
+(defn ^I32 bl-float-splits [^Cells flts ^Cells tokens ^Cells brk ^Cells boxes
+                            ^I32 box ^I32 kid ^I32 side ^I32 w ^I32 h ^I32 at ^I32 avail
+                            ^I32 split ^I32 pageroom ^I32 kind]
   (comment "B2 (D1298): whether a float FRAGMENTS here (CSS 2.1 9.5,")
   (comment "css-break-3 4.4) -- laid out again against `split`, the room a")
-  (comment "break inside it may use. One taller than a whole page (which")
-  (comment "deferring cannot help) or the rest of one an earlier page broke,")
-  (comment "and only where its margin box would pass that room; a float a")
-  (comment "fresh page holds still moves whole (`bl-float-defers`).")
+  (comment "break inside it may use, where its margin box would pass that")
+  (comment "room: one taller than a whole page (which deferring cannot help),")
+  (comment "the rest of one an earlier page broke, and (D1753, B25 leftovers")
+  (comment "(79)) one a fresh page holds -- css-break-3 2.1 lists floats")
+  (comment "among the parallel flows each fragmented on its own, 5.1 names a")
+  (comment "float's continuation, and 4.1 names no float monolithic. Such a")
+  (comment "float whose `break-inside`, or its parent box's (a break inside")
+  (comment "the float is one inside that box), avoids the break still moves")
+  (comment "whole (`bl-float-defers`), as does one that finds no legal break")
+  (comment "inside (`bl-float-whole`). And only a BLOCK CONTAINER float (a")
+  (comment "flow or flow-root box): a flex, grid or table float a fresh page")
+  (comment "holds still moves whole -- breaking one against the room left")
+  (comment "kept a measure-flexgrid document's rounds from settling (B25")
+  (comment "leftovers (83) (e)).")
   (if (== split (lu-none))
     (return 0))
   (if (== pageroom (lu-none))
     (return 0))
   (if (and (<= h pageroom) (< (bl-token-at tokens kid) 0))
-    (return 0))
+    (do (if (and (!= (bx-at boxes kid (bf-inner)) (it-flow))
+                 (!= (bx-at boxes kid (bf-inner)) (it-flow-root)))
+          (return 0))
+        (if (== (bk-avoids (bl-break-at brk kid (bl-inside)) kind) 1)
+          (return 0))
+        (if (== (bk-avoids (bl-break-at brk box (bl-inside)) kind) 1)
+          (return 0))))
   (if (> (lu-add (fl-place-block flts side w h at avail) h) split)
     (return 1))
+  (return 0))
+
+(defn ^I32 bl-float-whole [^Cells frags ^Cells boxes ^Cells brk ^Cells lines
+                           ^Cells tokens ^I32 kid ^I32 from ^I32 g ^I32 h
+                           ^I32 pageroom ^I32 kind]
+  (comment "D1753: whether a float a fresh page holds, laid out against the")
+  (comment "room (rows `from` to `g`, `g` its own), goes to the next page")
+  (comment "WHOLE after all, as before D1753: it came back COMPLETE though its")
+  (comment "margin box passes the room -- a monolithic one (a clipping or")
+  (comment "replaced box, css-break-3 4.1) or one whose end edge alone passes")
+  (comment "it -- or its only break is one its orphans or widows refuse, or")
+  (comment "it broke before its first child, placing nothing but its start")
+  (comment "edge: the break before the float is the better one (css-break-3")
+  (comment "4.4, D1017's rule for a block). Not for the rest of a float an")
+  (comment "earlier page broke, nor one taller than a page.")
+  (if (> h pageroom) (return 0))
+  (if (>= (bl-token-at tokens kid) 0) (return 0))
+  (if (== (fr-at frags g (ff-break)) (fr-complete)) (return 1))
+  (if (== (bl-illegal-within frags brk lines tokens from g kind) 1) (return 1))
+  (if (and (== (fr-at frags g (ff-break)) 0) (> (bx-at boxes kid (bf-count)) 0))
+    (if (== (bl-line-count lines kid) 0)
+      (return 1)))
   (return 0))
 
 (defn ^I32 bl-float-kid [^:mut ^Cells frags ^:mut ^Cells links
@@ -4845,9 +4883,9 @@
         ^I32 lm (cells-len links)
         ^I32 rm (cells-len results)
         ^I32 bm (cells-len kidbuf)
-        ^I32 f (bl-isolated frags links results struts kidbuf boxes kids facts
-                            cands model flts brk lines tokens intr heights kid
-                            avail (lu-none) -1 kind mode dir)
+        ^:mut ^I32 f (bl-isolated frags links results struts kidbuf boxes kids facts
+                                  cands model flts brk lines tokens intr heights kid
+                                  avail (lu-none) -1 kind mode dir)
         ^I32 fmbs (bl-margin (bm-at model kid (bm-margin-block-start)))
         ^I32 fh (lu-add (lu-add fmbs (fr-at frags f (ff-block-size)))
                         (bl-margin (bm-at model kid (bm-margin-block-end))))
@@ -4857,8 +4895,8 @@
         ^:mut ^I32 fat top]
     (if (> fcw 0)
       (set fat (fl-clear flts (- fcw 1) top)))
-    (if (== (bl-float-splits flts tokens kid fside fw fh fat avail split
-                             pageroom)
+    (if (== (bl-float-splits flts tokens brk boxes box kid fside fw fh fat avail split
+                             pageroom kind)
             1)
       (let [^I32 sat (fl-place-block flts fside fw fh fat avail)
             ^I32 left (- split (lu-add sat fmbs))]
@@ -4871,12 +4909,25 @@
                                         kids facts cands model flts brk lines
                                         tokens intr heights kid avail left -1
                                         kind mode dir)]
-                (comment "Placed with no room, so never deferred: it fits.")
-                (bl-float-at frags kidbuf facts model flts box kid g avail top
-                             (lu-none) pageroom)
-                (if (!= (fr-at frags g (ff-break)) (fr-complete))
-                  (return -2))
-                (return g))))))
+                (if (== (bl-float-whole frags boxes brk lines tokens kid
+                                        (quot fm (fr-stride)) g fh pageroom kind)
+                        0)
+                  (do (comment "Placed with no room, so never deferred: it fits.")
+                      (bl-float-at frags kidbuf facts model flts box kid g avail top
+                                   (lu-none) pageroom)
+                      (if (!= (fr-at frags g (ff-break)) (fr-complete))
+                        (return -2))
+                      (return g)))
+                (comment "D1753: no break worth taking -- laid out again with")
+                (comment "no room, as before, and deferred whole below.")
+                (cells-drop frags fm)
+                (cells-drop links lm)
+                (cells-drop results rm)
+                (cells-drop kidbuf bm)
+                (set f (bl-isolated frags links results struts kidbuf boxes kids
+                                    facts cands model flts brk lines tokens intr
+                                    heights kid avail (lu-none) -1 kind mode
+                                    dir)))))))
     (let [^I32 got (bl-float-at frags kidbuf facts model flts box kid f avail
                                 top room pageroom)]
       (if (< got 0)

@@ -4763,13 +4763,23 @@ final class Blocklayout {
         blBuffer(kidbuf, f, Lu.luAdd(Lu.luAdd(Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())), fi), mis), Lu.luAdd(fb, mbs));
         return f;
     }
-    public static int blFloatSplits(Port.Cells flts, Port.Cells tokens, int kid, int side, int w, int h, int at, int avail, int split, int pageroom) {
+    public static int blFloatSplits(Port.Cells flts, Port.Cells tokens, Port.Cells brk, Port.Cells boxes, int box, int kid, int side, int w, int h, int at, int avail, int split, int pageroom, int kind) {
         // B2 (D1298): whether a float FRAGMENTS here (CSS 2.1 9.5,
         // css-break-3 4.4) -- laid out again against `split`, the room a
-        // break inside it may use. One taller than a whole page (which
-        // deferring cannot help) or the rest of one an earlier page broke,
-        // and only where its margin box would pass that room; a float a
-        // fresh page holds still moves whole (`bl-float-defers`).
+        // break inside it may use, where its margin box would pass that
+        // room: one taller than a whole page (which deferring cannot help),
+        // the rest of one an earlier page broke, and (D1753, B25 leftovers
+        // (79)) one a fresh page holds -- css-break-3 2.1 lists floats
+        // among the parallel flows each fragmented on its own, 5.1 names a
+        // float's continuation, and 4.1 names no float monolithic. Such a
+        // float whose `break-inside`, or its parent box's (a break inside
+        // the float is one inside that box), avoids the break still moves
+        // whole (`bl-float-defers`), as does one that finds no legal break
+        // inside (`bl-float-whole`). And only a BLOCK CONTAINER float (a
+        // flow or flow-root box): a flex, grid or table float a fresh page
+        // holds still moves whole -- breaking one against the room left
+        // kept a measure-flexgrid document's rounds from settling (B25
+        // leftovers (83) (e)).
         if (split == Lu.luNone()) {
             return 0;
         }
@@ -4777,10 +4787,48 @@ final class Blocklayout {
             return 0;
         }
         if ((h <= pageroom) && (blTokenAt(tokens, kid) < 0)) {
-            return 0;
+            if ((Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) != Display.itFlow()) && (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) != Display.itFlowRoot())) {
+                return 0;
+            }
+            if (Breaks.bkAvoids(blBreakAt(brk, kid, blInside()), kind) == 1) {
+                return 0;
+            }
+            if (Breaks.bkAvoids(blBreakAt(brk, box, blInside()), kind) == 1) {
+                return 0;
+            }
         }
         if (Lu.luAdd(Floats.flPlaceBlock(flts, side, w, h, at, avail), h) > split) {
             return 1;
+        }
+        return 0;
+    }
+    public static int blFloatWhole(Port.Cells frags, Port.Cells boxes, Port.Cells brk, Port.Cells lines, Port.Cells tokens, int kid, int from, int g, int h, int pageroom, int kind) {
+        // D1753: whether a float a fresh page holds, laid out against the
+        // room (rows `from` to `g`, `g` its own), goes to the next page
+        // WHOLE after all, as before D1753: it came back COMPLETE though its
+        // margin box passes the room -- a monolithic one (a clipping or
+        // replaced box, css-break-3 4.1) or one whose end edge alone passes
+        // it -- or its only break is one its orphans or widows refuse, or
+        // it broke before its first child, placing nothing but its start
+        // edge: the break before the float is the better one (css-break-3
+        // 4.4, D1017's rule for a block). Not for the rest of a float an
+        // earlier page broke, nor one taller than a page.
+        if (h > pageroom) {
+            return 0;
+        }
+        if (blTokenAt(tokens, kid) >= 0) {
+            return 0;
+        }
+        if (Fragment.frAt(frags, g, Fragment.ffBreak()) == Fragment.frComplete()) {
+            return 1;
+        }
+        if (blIllegalWithin(frags, brk, lines, tokens, from, g, kind) == 1) {
+            return 1;
+        }
+        if ((Fragment.frAt(frags, g, Fragment.ffBreak()) == 0) && (Boxtree.bxAt(boxes, kid, Boxtree.bfCount()) > 0)) {
+            if (blLineCount(lines, kid) == 0) {
+                return 1;
+            }
         }
         return 0;
     }
@@ -4806,7 +4854,7 @@ final class Blocklayout {
         if (fcw > 0) {
             fat = Floats.flClear(flts, fcw - 1, top);
         }
-        if (blFloatSplits(flts, tokens, kid, fside, fw, fh, fat, avail, split, pageroom) == 1) {
+        if (blFloatSplits(flts, tokens, brk, boxes, box, kid, fside, fw, fh, fat, avail, split, pageroom, kind) == 1) {
             int sat = Floats.flPlaceBlock(flts, fside, fw, fh, fat, avail);
             int left = split - Lu.luAdd(sat, fmbs);
             if (left > 0) {
@@ -4815,12 +4863,21 @@ final class Blocklayout {
                 Port.cellsDrop(results, rm);
                 Port.cellsDrop(kidbuf, bm);
                 int g = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, left, -1, kind, mode, dir);
-                // Placed with no room, so never deferred: it fits.
-                blFloatAt(frags, kidbuf, facts, model, flts, box, kid, g, avail, top, Lu.luNone(), pageroom);
-                if (Fragment.frAt(frags, g, Fragment.ffBreak()) != Fragment.frComplete()) {
-                    return -2;
+                if (blFloatWhole(frags, boxes, brk, lines, tokens, kid, fm / Fragment.frStride(), g, fh, pageroom, kind) == 0) {
+                    // Placed with no room, so never deferred: it fits.
+                    blFloatAt(frags, kidbuf, facts, model, flts, box, kid, g, avail, top, Lu.luNone(), pageroom);
+                    if (Fragment.frAt(frags, g, Fragment.ffBreak()) != Fragment.frComplete()) {
+                        return -2;
+                    }
+                    return g;
                 }
-                return g;
+                // D1753: no break worth taking -- laid out again with
+                // no room, as before, and deferred whole below.
+                Port.cellsDrop(frags, fm);
+                Port.cellsDrop(links, lm);
+                Port.cellsDrop(results, rm);
+                Port.cellsDrop(kidbuf, bm);
+                f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.luNone(), -1, kind, mode, dir);
             }
         }
         int got = blFloatAt(frags, kidbuf, facts, model, flts, box, kid, f, avail, top, room, pageroom);

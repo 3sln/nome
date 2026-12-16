@@ -5715,10 +5715,14 @@
 ;; simplification S4 inherits: `placed`'s coordinates are already physical
 ;; (D931) and this reads them as inline-is-x, block-is-y -- right for
 ;; `horizontal-tb` and the gap a vertical writing mode would have to close.
-;; `rd-first-placement` is asked for both the paragraph and the float, so a
-;; box fragmented across pages is read at its FIRST placement only -- the
-;; same known gap S2 left floats with (an unfitting float overflows whole,
-;; not fragments), and not a new one.
+;; A paragraph is read placement by placement (D1015) and a float at its
+;; placement on the paragraph's page (D1752): one that broke bands the text
+;; beside each of its fragments. Until D1752 a float was read at its FIRST
+;; placement only, which left the text beside its rest on a later page
+;; unbanded -- and, once a float a fresh page holds could break (B25
+;; leftovers (79)), the page-local fit (which indexes the placements from a
+;; paragraph's page on, so meets a float's rest as its "first") and the round
+;; disagreed about the bands and the round did not settle.
 ;;
 ;; THE PARENTS, FIRST PLACEMENTS AND PER-PAGE FLOATS ARE AN INDEX, built once
 ;; a call (`rd-band-index`, D1059, below `rd-is-float`).
@@ -5745,15 +5749,15 @@
 ;; SO `rd-band-index` WRITES DOWN, ONCE A CALL: each box's parent (the FIRST
 ;; box listing it, which is what the scan answered), each box's first
 ;; placement, each box's placements in placement order, and each page's
-;; floats -- the boxes `rd-is-float` says float, keyed by the page of their
-;; first placement, ascending. A paragraph's placement then reads only that
-;; page's floats, in the box order the old scan met them, so the rows come out
-;; the same and in the same order. `bandindextest` holds each list to the scan
-;; it replaces.
+;; floats -- each placement of a box `rd-is-float` says floats, on the page
+;; it is on (D1752; the page of the float's first placement until then), in
+;; rank order. A paragraph's placement then reads only that page's floats, in
+;; the box order the old scan met them, so the rows come out the same and in
+;; the same order. `bandindextest` holds each list to the scan it replaces.
 ;;
 ;; THE ARENA, `bix`: 0 the box count, 1 the page count, 2 where the parents
 ;; start, 3 the first placements, 4 the per-box placement offsets, 5 their
-;; members, 6 the per-page float offsets, 7 their members.
+;; members, 6 the per-page float offsets, 7 their members (placements).
 
 (defn ^I32 rd-bix-fill [^:mut ^Cells ix ^I32 n ^I32 v]
   (let [^:mut ^I32 i 0]
@@ -5824,25 +5828,89 @@
   (return (cells-at ix (+ (+ (cells-at ix 6) page) 1))))
 
 (defn ^:pub ^I32 rd-bix-float [^Cells ix ^I32 m]
+  (comment "D1752: member `m` of a page's float list is a PLACEMENT of a")
+  (comment "float on that page, not the float's box.")
   (return (cells-at ix (+ (cells-at ix 7) m))))
 
-(defn ^I32 rd-bix-floats-ranked [^Cells boxes ^:mut ^Cells ix]
+(defn ^I32 rd-bix-floats-ranked [^Cells boxes ^Cells placed ^:mut ^Cells ix]
   (comment "D1667: each page's floats in DOCUMENT order, the boxes' ranks: an")
-  (comment "insertion sort of each page's list, filled in box-number order (a")
-  (comment "page's few floats; already in order unless the boxes were")
-  (comment "renumbered).")
+  (comment "insertion sort of each page's list, filled in placement order (a")
+  (comment "page's few floats); a float placed twice on one page (a column's")
+  (comment "fragment and the next's, D1752) keeps its placements' order, the")
+  (comment "sort being stable.")
   (let [^I32 np (cells-at ix 1) ^:mut ^I32 pg 0]
     (while (< pg np)
       (let [^I32 lo (rd-bix-floats-lo ix pg) ^I32 hi (rd-bix-floats-hi ix pg)
             ^I32 base (cells-at ix 7) ^:mut ^I32 i (+ lo 1)]
         (while (< i hi)
           (let [^I32 v (cells-at ix (+ base i)) ^:mut ^I32 j (- i 1)]
-            (while (and (>= j lo) (> (bx-rank boxes (cells-at ix (+ base j))) (bx-rank boxes v)))
+            (while (and (>= j lo) (> (bx-rank boxes (rd-fp-at placed (cells-at ix (+ base j)) (rd-fp-box)))
+                                     (bx-rank boxes (rd-fp-at placed v (rd-fp-box)))))
               (do (cells-set ix (+ (+ base j) 1) (cells-at ix (+ base j)))
                   (set j (- j 1))))
             (cells-set ix (+ (+ base j) 1) v)
             (set i (+ i 1))))
         (set pg (+ pg 1)))))
+  (return 0))
+
+(defn ^I32 rd-bix-float-listed [^Cells boxes ^Cells facts ^Cells model
+                                ^Cells placed ^Cells ix ^I32 i ^I32 lo ^I32 hi]
+  (comment "Whether placement `i` goes in its page's float list: a box from")
+  (comment "`lo` to `hi` that floats, at EVERY placement where it is a block")
+  (comment "container (a flow or flow-root box, the floats D1753 breaks), at")
+  (comment "its first only otherwise -- a flex, grid or table float that")
+  (comment "crosses pages is read where it starts, as before D1752 (read at")
+  (comment "each placement, a measure-flexgrid document's grid floats taller")
+  (comment "than a page kept its rounds from settling; B25 leftovers (83) (e)).")
+  (let [^I32 b (rd-fp-at placed i (rd-fp-box))]
+    (if (or (< b lo) (> b hi)) (return 0))
+    (if (== (rd-is-float facts model b) 0) (return 0))
+    (if (or (== (bx-at boxes b (bf-inner)) (it-flow))
+            (== (bx-at boxes b (bf-inner)) (it-flow-root)))
+      (return 1))
+    (if (== (cells-at ix (+ (cells-at ix 3) b)) i) (return 1))
+    (return 0)))
+
+(defn ^I32 rd-bix-floats-build [^Cells boxes ^Cells facts ^Cells model
+                                ^Cells placed ^:mut ^Cells ix ^I32 np ^I32 lo
+                                ^I32 hi]
+  (comment "Sections 6 and 7 (D1752): each page's floats, as the PLACEMENTS")
+  (comment "of the boxes `lo` to `hi` that `rd-is-float` says float, on that")
+  (comment "page, in rank order (`rd-bix-float-listed`). A float that broke")
+  (comment "is listed on every page it lands on, so a paragraph reads the")
+  (comment "fragment on its own page -- not, as until D1752, only the first")
+  (comment "placement's page, which left the text beside a float's rest")
+  (comment "unbanded. Section 3, the first placements, is written before.")
+  (cells-set ix 6 (cells-len ix))
+  (rd-bix-fill ix (+ np 1) 0)
+  (let [^I32 foff (cells-at ix 6)
+        ^I32 m (rd-fp-count placed)
+        ^:mut ^I32 nf 0
+        ^:mut ^I32 i 0]
+    (while (< i m)
+      (do (if (== (rd-bix-float-listed boxes facts model placed ix i lo hi) 1)
+            (do (rd-bix-bump ix (+ (+ foff (rd-fp-at placed i (rd-fp-page))) 1))
+                (set nf (+ nf 1))))
+          (set i (+ i 1))))
+    (rd-bix-sum ix foff np)
+    (cells-set ix 7 (cells-len ix))
+    (rd-bix-fill ix nf 0)
+    (let [^I32 fmem (cells-at ix 7)
+          ^I32 fcur (cells-len ix)]
+      (set i 0)
+      (while (< i np)
+        (do (let [^I32 o2 (cells-at ix (+ foff i))]
+              (cells-push ix o2))
+            (set i (+ i 1))))
+      (set i 0)
+      (while (< i m)
+        (do (if (== (rd-bix-float-listed boxes facts model placed ix i lo hi) 1)
+              (let [^I32 pg (rd-fp-at placed i (rd-fp-page))
+                    ^I32 at2 (cells-at ix (+ fcur pg))]
+                (cells-set ix (+ fmem at2) i)
+                (rd-bix-bump ix (+ fcur pg))))
+            (set i (+ i 1))))))
+  (rd-bix-floats-ranked boxes placed ix)
   (return 0))
 
 (defn ^:pub ^I32 rd-band-index [^Cells boxes ^Cells kids ^Cells facts
@@ -5916,41 +5984,8 @@
                     (cells-set ix (+ omem at) i)
                     (rd-bix-bump ix (+ ocur b3))))))
             (set i (+ i 1)))))
-    (comment "Each page's floats, ascending, by their first placement's page.")
-    (cells-set ix 6 (cells-len ix))
-    (rd-bix-fill ix (+ np 1) 0)
-    (let [^I32 foff (cells-at ix 6)
-          ^I32 fbase2 (cells-at ix 3)
-          ^:mut ^I32 nf 0]
-      (set i 0)
-      (while (< i n)
-        (do (if (== (rd-is-float facts model i) 1)
-              (let [^I32 fp (cells-at ix (+ fbase2 i))]
-                (if (>= fp 0)
-                  (do (rd-bix-bump ix (+ (+ foff (rd-fp-at placed fp (rd-fp-page))) 1))
-                      (set nf (+ nf 1))))))
-            (set i (+ i 1))))
-      (rd-bix-sum ix foff np)
-      (cells-set ix 7 (cells-len ix))
-      (rd-bix-fill ix nf 0)
-      (let [^I32 fmem (cells-at ix 7)
-            ^I32 fcur (cells-len ix)]
-        (set i 0)
-        (while (< i np)
-          (do (let [^I32 o2 (cells-at ix (+ foff i))]
-                (cells-push ix o2))
-              (set i (+ i 1))))
-        (set i 0)
-        (while (< i n)
-          (do (if (== (rd-is-float facts model i) 1)
-                (let [^I32 fp2 (cells-at ix (+ fbase2 i))]
-                  (if (>= fp2 0)
-                    (let [^I32 pg (rd-fp-at placed fp2 (rd-fp-page))
-                          ^I32 at2 (cells-at ix (+ fcur pg))]
-                      (cells-set ix (+ fmem at2) i)
-                      (rd-bix-bump ix (+ fcur pg))))))
-              (set i (+ i 1)))))))
-  (rd-bix-floats-ranked boxes ix)
+    (comment "Each page's floats: every placement of one (D1752).")
+    (rd-bix-floats-build boxes facts model placed ix np 0 (- n 1)))
   (return 0))
 
 (defn ^I32 rd-bfc-of [^Cells ix ^Cells facts ^I32 box]
@@ -6309,13 +6344,15 @@
                         (+ eb (bm-at model para (bm-edges-block-end))))
         ^I32 fhi (rd-bix-floats-hi ix ppage)
         ^:mut ^I32 fm (rd-bix-floats-lo ix ppage)]
-    (comment "THE PAGE'S FLOATS ONLY, in box order (D1059): a float whose")
-    (comment "first placement is on another page was never kept.")
+    (comment "THE PAGE'S FLOATS ONLY, in box order (D1059), each read at its")
+    (comment "placement on this page (D1752): a float that broke bands the")
+    (comment "text beside its rest on the next page as beside its first part.")
     (while (< fm fhi)
-      (do (let [^I32 f (rd-bix-float ix fm)]
+      (do (let [^I32 fp0 (rd-bix-float ix fm)
+                ^I32 f (rd-fp-at placed fp0 (rd-fp-box))]
             (if (== (rd-precedes boxes ix f para) 1)
              (if (== (rd-bfc-of ix facts f) pbfc)
-              (let [^I32 fp (rd-bix-first ix f)]
+              (let [^I32 fp fp0]
                 (if (>= fp 0)
                   (if (== (rd-fp-at placed fp (rd-fp-page)) ppage)
                     (let [^I32 fbx (rd-fp-at placed fp (rd-fp-inline))
@@ -6646,35 +6683,8 @@
                     (cells-set ix (+ omem at) i)
                     (rd-bix-bump ix (+ ocur b3)))))
               (set i (+ i 1)))))
-      (comment "6 and 7: each page's floats, in box order.")
-      (cells-set ix 6 (cells-len ix))
-      (cells-fill ix (+ np 1) 0)
-      (let [^I32 foff (cells-at ix 6) ^I32 fb2 (cells-at ix 3) ^:mut ^I32 nf 0 ^:mut ^I32 b4 lo]
-        (while (<= b4 hi)
-          (do (if (== (rd-is-float facts model b4) 1)
-                (let [^I32 fp (cells-at ix (+ fb2 b4))]
-                  (if (>= fp 0)
-                    (do (rd-bix-bump ix (+ (+ foff (rd-fp-at placed fp (rd-fp-page))) 1))
-                        (set nf (+ nf 1))))))
-              (set b4 (+ b4 1))))
-        (rd-bix-sum ix foff np)
-        (cells-set ix 7 (cells-len ix))
-        (cells-fill ix nf 0)
-        (let [^I32 fmem (cells-at ix 7) ^I32 fcur (cells-len ix) ^:mut ^I32 b5 lo]
-          (let [^:mut ^I32 c2 0]
-            (while (< c2 np)
-              (do (cells-push ix (cells-at ix (+ foff c2)))
-                  (set c2 (+ c2 1)))))
-          (while (<= b5 hi)
-            (do (if (== (rd-is-float facts model b5) 1)
-                  (let [^I32 fp2 (cells-at ix (+ fb2 b5))]
-                    (if (>= fp2 0)
-                      (let [^I32 pg2 (rd-fp-at placed fp2 (rd-fp-page))
-                            ^I32 at2 (cells-at ix (+ fcur pg2))]
-                        (cells-set ix (+ fmem at2) b5)
-                        (rd-bix-bump ix (+ fcur pg2))))))
-                (set b5 (+ b5 1)))))
-      (rd-bix-floats-ranked boxes ix)))
+      (comment "6 and 7: each page's floats, every placement of one (D1752).")
+      (rd-bix-floats-build boxes facts model placed ix np lo hi))
     (let [^:mut ^I32 q 0]
       (while (< q (cells-len paras))
         (do (let [^I32 para (cells-at paras q)]

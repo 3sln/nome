@@ -150,19 +150,24 @@ func biHolds(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port
 	for pg < pages {
 		var fj int32 = round.RdBixFloatsLo(ix, pg)
 		var f int32 = 0
+		// D1752: EVERY placement of a float on the page, by box,
+		// then in placement order -- not its first placement's alone.
 		for f < n {
 			if round.RdIsFloat(facts, model, f) == 1 {
-				var fp int32 = round.RdFirstPlacement(placed, f)
-				if fp >= 0 {
-					if round.RdFpAt(placed, fp, round.RdFpPage()) == pg {
-						if fj >= round.RdBixFloatsHi(ix, pg) {
-							return 0
+				var fp int32 = 0
+				for fp < m {
+					if round.RdFpAt(placed, fp, round.RdFpBox()) == f {
+						if round.RdFpAt(placed, fp, round.RdFpPage()) == pg {
+							if fj >= round.RdBixFloatsHi(ix, pg) {
+								return 0
+							}
+							if round.RdBixFloat(ix, fj) != fp {
+								return 0
+							}
+							fj += 1
 						}
-						if round.RdBixFloat(ix, fj) != f {
-							return 0
-						}
-						fj += 1
 					}
+					fp += 1
 				}
 			}
 			f += 1
@@ -188,6 +193,7 @@ func TestTheBandIndexIsTheScans(t *testing.T) {
 	var tr int32 = 0
 	var holds int32 = 0
 	var floats int32 = 0
+	var rests int32 = 0
 	for tr < 150 {
 		var n int32 = 1 + biPick(tr, 30)
 		var pages int32 = 1 + biPick(tr, 4)
@@ -197,12 +203,21 @@ func TestTheBandIndexIsTheScans(t *testing.T) {
 		var pg int32 = 0
 		for pg < pages {
 			floats += round.RdBixFloatsHi(ix, pg) - round.RdBixFloatsLo(ix, pg)
+			var j int32 = round.RdBixFloatsLo(ix, pg)
+			for j < round.RdBixFloatsHi(ix, pg) {
+				var fp int32 = round.RdBixFloat(ix, j)
+				if fp != round.RdBixFirst(ix, round.RdFpAt(placed, fp, round.RdFpBox())) {
+					rests += 1
+				}
+				j += 1
+			}
 			pg += 1
 		}
 		tr += 1
 	}
 	port.AssertEq(t, holds, 150, "parents, first placements, placement and float lists are the scans'")
 	port.AssertThat(t, floats > 100, "and the float lists are not empty")
+	port.AssertThat(t, rests > 20, "and they hold placements past a float's first (D1752)")
 }
 
 func TestTheFirstListerIsTheParent(t *testing.T) {

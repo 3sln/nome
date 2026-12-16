@@ -1,0 +1,47 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+
+	"nome/nome"
+)
+
+// probe: file [rounds-limit] -- rounds, settled for the engine's A4-px medium.
+func main() {
+	src, _ := os.ReadFile(os.Args[1])
+	cfg := nome.NewConfig()
+	if len(os.Args) > 2 {
+		n, _ := strconv.Atoi(os.Args[2])
+		cfg.Limit("rounds", int32(n))
+	}
+	e, err := nome.New(cfg)
+	if err != nil {
+		fmt.Println("new", err)
+		return
+	}
+	d, err := e.Expand(string(src))
+	if err != nil {
+		fmt.Println("expand", err)
+		return
+	}
+	if _, err := d.Resolve(e); err != nil {
+		fmt.Println("resolve", err)
+		return
+	}
+	p, err := e.Project(d, nome.Medium{Inline: 794 * 64, FirstRoom: 1123 * 64, NextRoom: 1123 * 64})
+	if err != nil {
+		fmt.Println("project", err)
+		return
+	}
+	fmt.Println("settled", p.Settled(), "rounds", p.Rounds(), "pins", p.BandPins(), "pages", p.Pages())
+	if out := os.Getenv("PROBE_PDF"); out != "" {
+		pdf, err := e.Emit(p, d)
+		if err != nil {
+			fmt.Println("emit", err)
+			return
+		}
+		os.WriteFile(out, pdf, 0o644)
+	}
+}

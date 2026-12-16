@@ -3099,9 +3099,19 @@ than a page that does not clip (`overflow: visible`, a block container) carries
 its definite size on as a block does, its rest at the next fragmentainer's top
 (D1298's split, which an empty sized float did not take: laid out whole, its
 rest was lost), and a formatting context's root holding a float that broke ends
-past its end, its end edge after the float's rest. A float a fresh page holds still moves
-whole: the band index reads a float at its first placement only, so a paragraph
-beside its rest would be broken against no band (B25 leftovers (79)).
+past its end, its end edge after the float's rest. **A block-container float a
+fresh page holds breaks too** (D1753): where its margin box passes the page's end it is laid out
+against the room left and its rest goes on at the next page's top. It still
+moves whole where its own or its parent box's `break-inside` avoids the break,
+where it comes back unbroken (monolithic: a clipping or replaced float) and
+where its only break is one its orphans or widows refuse or one before its
+first child (the break before the float is the better one, D1017's rule for a
+block). A block-container float's band rows are read at its placement on each
+page (D1752): a paragraph's lines beside the float's rest on the next page are
+banded by the rest, as those beside its first part are by that part. A flex,
+grid or table float, and an inline float (anchored in a paragraph's line),
+still moves whole, and a flex, grid or table float that crosses pages bands
+from its first placement only.
 **A sliced line's inline-block is drawn on every page** (D1747, css-break-3 §4.1,
 §4.4). A paragraph whose line no page holds is sliced (B1); each page's
 placement lays the line's inline-blocks out again and places them through its

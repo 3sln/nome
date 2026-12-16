@@ -5827,13 +5827,16 @@ pub fn rd_bix_floats_hi(ix: &mut crate::port::Cells, page: i32) -> i32 {
     return crate::port::cells_at(ix, (crate::port::cells_at(ix, 6) + page) + 1);
 }
 pub fn rd_bix_float(ix: &mut crate::port::Cells, m: i32) -> i32 {
+    // D1752: member `m` of a page's float list is a PLACEMENT of a
+    // float on that page, not the float's box.
     return crate::port::cells_at(ix, crate::port::cells_at(ix, 7) + m);
 }
-pub(crate) fn rd_bix_floats_ranked(boxes: &mut crate::port::Cells, mut ix: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rd_bix_floats_ranked(boxes: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut ix: &mut crate::port::Cells) -> i32 {
     // D1667: each page's floats in DOCUMENT order, the boxes' ranks: an
-    // insertion sort of each page's list, filled in box-number order (a
-    // page's few floats; already in order unless the boxes were
-    // renumbered).
+    // insertion sort of each page's list, filled in placement order (a
+    // page's few floats); a float placed twice on one page (a column's
+    // fragment and the next's, D1752) keeps its placements' order, the
+    // sort being stable.
     let np: i32 = crate::port::cells_at(ix, 1);
     let mut pg: i32 = 0;
     while pg < np {
@@ -5844,7 +5847,7 @@ pub(crate) fn rd_bix_floats_ranked(boxes: &mut crate::port::Cells, mut ix: &mut 
         while i < hi {
             let v: i32 = crate::port::cells_at(ix, base + i);
             let mut j: i32 = i - 1;
-            while (j >= lo) && (bx_rank(boxes, crate::port::cells_at(ix, base + j)) > bx_rank(boxes, v)) {
+            while (j >= lo) && (bx_rank(boxes, rd_fp_at(placed, crate::port::cells_at(ix, base + j), rd_fp_box())) > bx_rank(boxes, rd_fp_at(placed, v, rd_fp_box()))) {
                 crate::port::cells_set(ix, (base + j) + 1, crate::port::cells_at(ix, base + j));
                 j -= 1;
             }
@@ -5853,6 +5856,74 @@ pub(crate) fn rd_bix_floats_ranked(boxes: &mut crate::port::Cells, mut ix: &mut 
         }
         pg += 1;
     }
+    return 0;
+}
+pub(crate) fn rd_bix_float_listed(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, ix: &mut crate::port::Cells, i: i32, lo: i32, hi: i32) -> i32 {
+    // Whether placement `i` goes in its page's float list: a box from
+    // `lo` to `hi` that floats, at EVERY placement where it is a block
+    // container (a flow or flow-root box, the floats D1753 breaks), at
+    // its first only otherwise -- a flex, grid or table float that
+    // crosses pages is read where it starts, as before D1752 (read at
+    // each placement, a measure-flexgrid document's grid floats taller
+    // than a page kept its rounds from settling; B25 leftovers (83) (e)).
+    let b: i32 = rd_fp_at(placed, i, rd_fp_box());
+    if (b < lo) || (b > hi) {
+        return 0;
+    }
+    if rd_is_float(facts, model, b) == 0 {
+        return 0;
+    }
+    if (bx_at(boxes, b, bf_inner()) == it_flow()) || (bx_at(boxes, b, bf_inner()) == it_flow_root()) {
+        return 1;
+    }
+    if crate::port::cells_at(ix, crate::port::cells_at(ix, 3) + b) == i {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_bix_floats_build(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, np: i32, lo: i32, hi: i32) -> i32 {
+    // Sections 6 and 7 (D1752): each page's floats, as the PLACEMENTS
+    // of the boxes `lo` to `hi` that `rd-is-float` says float, on that
+    // page, in rank order (`rd-bix-float-listed`). A float that broke
+    // is listed on every page it lands on, so a paragraph reads the
+    // fragment on its own page -- not, as until D1752, only the first
+    // placement's page, which left the text beside a float's rest
+    // unbanded. Section 3, the first placements, is written before.
+    crate::port::cells_set(ix, 6, crate::port::cells_len(ix));
+    rd_bix_fill(ix, np + 1, 0);
+    let foff: i32 = crate::port::cells_at(ix, 6);
+    let m: i32 = rd_fp_count(placed);
+    let mut nf: i32 = 0;
+    let mut i: i32 = 0;
+    while i < m {
+        if rd_bix_float_listed(boxes, facts, model, placed, ix, i, lo, hi) == 1 {
+            rd_bix_bump(ix, (foff + rd_fp_at(placed, i, rd_fp_page())) + 1);
+            nf += 1;
+        }
+        i += 1;
+    }
+    rd_bix_sum(ix, foff, np);
+    crate::port::cells_set(ix, 7, crate::port::cells_len(ix));
+    rd_bix_fill(ix, nf, 0);
+    let fmem: i32 = crate::port::cells_at(ix, 7);
+    let fcur: i32 = crate::port::cells_len(ix);
+    i = 0;
+    while i < np {
+        let o2: i32 = crate::port::cells_at(ix, foff + i);
+        crate::port::cells_push(ix, o2);
+        i += 1;
+    }
+    i = 0;
+    while i < m {
+        if rd_bix_float_listed(boxes, facts, model, placed, ix, i, lo, hi) == 1 {
+            let pg: i32 = rd_fp_at(placed, i, rd_fp_page());
+            let at2: i32 = crate::port::cells_at(ix, fcur + pg);
+            crate::port::cells_set(ix, fmem + at2, i);
+            rd_bix_bump(ix, fcur + pg);
+        }
+        i += 1;
+    }
+    rd_bix_floats_ranked(boxes, placed, ix);
     return 0;
 }
 pub fn rd_band_index(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut ix: &mut crate::port::Cells) -> i32 {
@@ -5944,48 +6015,8 @@ pub fn rd_band_index(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         }
         i += 1;
     }
-    // Each page's floats, ascending, by their first placement's page.
-    crate::port::cells_set(ix, 6, crate::port::cells_len(ix));
-    rd_bix_fill(ix, np + 1, 0);
-    let foff: i32 = crate::port::cells_at(ix, 6);
-    let fbase2: i32 = crate::port::cells_at(ix, 3);
-    let mut nf: i32 = 0;
-    i = 0;
-    while i < n {
-        if rd_is_float(facts, model, i) == 1 {
-            let fp: i32 = crate::port::cells_at(ix, fbase2 + i);
-            if fp >= 0 {
-                rd_bix_bump(ix, (foff + rd_fp_at(placed, fp, rd_fp_page())) + 1);
-                nf += 1;
-            }
-        }
-        i += 1;
-    }
-    rd_bix_sum(ix, foff, np);
-    crate::port::cells_set(ix, 7, crate::port::cells_len(ix));
-    rd_bix_fill(ix, nf, 0);
-    let fmem: i32 = crate::port::cells_at(ix, 7);
-    let fcur: i32 = crate::port::cells_len(ix);
-    i = 0;
-    while i < np {
-        let o2: i32 = crate::port::cells_at(ix, foff + i);
-        crate::port::cells_push(ix, o2);
-        i += 1;
-    }
-    i = 0;
-    while i < n {
-        if rd_is_float(facts, model, i) == 1 {
-            let fp2: i32 = crate::port::cells_at(ix, fbase2 + i);
-            if fp2 >= 0 {
-                let pg: i32 = rd_fp_at(placed, fp2, rd_fp_page());
-                let at2: i32 = crate::port::cells_at(ix, fcur + pg);
-                crate::port::cells_set(ix, fmem + at2, i);
-                rd_bix_bump(ix, fcur + pg);
-            }
-        }
-        i += 1;
-    }
-    rd_bix_floats_ranked(boxes, ix);
+    // Each page's floats: every placement of one (D1752).
+    rd_bix_floats_build(boxes, facts, model, placed, ix, np, 0, n - 1);
     return 0;
 }
 pub(crate) fn rd_bfc_of(ix: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32) -> i32 {
@@ -6407,13 +6438,15 @@ pub(crate) fn rd_para_bands_at(frags: &mut crate::port::Cells, placed: &mut crat
     let pheight: i32 = fr_at(frags, pfrag, ff_block_size()) - (eb + bm_at(model, para, bm_edges_block_end()));
     let fhi: i32 = rd_bix_floats_hi(ix, ppage);
     let mut fm: i32 = rd_bix_floats_lo(ix, ppage);
-    // THE PAGE'S FLOATS ONLY, in box order (D1059): a float whose
-    // first placement is on another page was never kept.
+    // THE PAGE'S FLOATS ONLY, in box order (D1059), each read at its
+    // placement on this page (D1752): a float that broke bands the
+    // text beside its rest on the next page as beside its first part.
     while fm < fhi {
-        let f: i32 = rd_bix_float(ix, fm);
+        let fp0: i32 = rd_bix_float(ix, fm);
+        let f: i32 = rd_fp_at(placed, fp0, rd_fp_box());
         if rd_precedes(boxes, ix, f, para) == 1 {
             if rd_bfc_of(ix, facts, f) == pbfc {
-                let fp: i32 = rd_bix_first(ix, f);
+                let fp: i32 = fp0;
                 if fp >= 0 {
                     if rd_fp_at(placed, fp, rd_fp_page()) == ppage {
                         let fbx: i32 = rd_fp_at(placed, fp, rd_fp_inline());
@@ -6764,47 +6797,8 @@ pub fn rd_para_bands_of_x(frags: &mut crate::port::Cells, placed: &mut crate::po
         }
         i += 1;
     }
-    // 6 and 7: each page's floats, in box order.
-    crate::port::cells_set(ix, 6, crate::port::cells_len(ix));
-    crate::port::cells_fill(ix, np + 1, 0);
-    let foff: i32 = crate::port::cells_at(ix, 6);
-    let fb2: i32 = crate::port::cells_at(ix, 3);
-    let mut nf: i32 = 0;
-    let mut b4: i32 = lo;
-    while b4 <= hi {
-        if rd_is_float(facts, model, b4) == 1 {
-            let fp: i32 = crate::port::cells_at(ix, fb2 + b4);
-            if fp >= 0 {
-                rd_bix_bump(ix, (foff + rd_fp_at(placed, fp, rd_fp_page())) + 1);
-                nf += 1;
-            }
-        }
-        b4 += 1;
-    }
-    rd_bix_sum(ix, foff, np);
-    crate::port::cells_set(ix, 7, crate::port::cells_len(ix));
-    crate::port::cells_fill(ix, nf, 0);
-    let fmem: i32 = crate::port::cells_at(ix, 7);
-    let fcur: i32 = crate::port::cells_len(ix);
-    let mut b5: i32 = lo;
-    let mut c2: i32 = 0;
-    while c2 < np {
-        crate::port::cells_push(ix, crate::port::cells_at(ix, foff + c2));
-        c2 += 1;
-    }
-    while b5 <= hi {
-        if rd_is_float(facts, model, b5) == 1 {
-            let fp2: i32 = crate::port::cells_at(ix, fb2 + b5);
-            if fp2 >= 0 {
-                let pg2: i32 = rd_fp_at(placed, fp2, rd_fp_page());
-                let at2: i32 = crate::port::cells_at(ix, fcur + pg2);
-                crate::port::cells_set(ix, fmem + at2, b5);
-                rd_bix_bump(ix, fcur + pg2);
-            }
-        }
-        b5 += 1;
-    }
-    rd_bix_floats_ranked(boxes, ix);
+    // 6 and 7: each page's floats, every placement of one (D1752).
+    rd_bix_floats_build(boxes, facts, model, placed, ix, np, lo, hi);
     let mut q: i32 = 0;
     while q < crate::port::cells_len(paras) {
         let para: i32 = crate::port::cells_at(paras, q);

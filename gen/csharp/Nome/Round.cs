@@ -5795,13 +5795,16 @@ internal static class Round {
         return Port.CellsAt(ix, (Port.CellsAt(ix, 6) + page) + 1);
     }
     public static int RdBixFloat(Port.Cells ix, int m) {
+        // D1752: member `m` of a page's float list is a PLACEMENT of a
+        // float on that page, not the float's box.
         return Port.CellsAt(ix, Port.CellsAt(ix, 7) + m);
     }
-    internal static int RdBixFloatsRanked(Port.Cells boxes, Port.Cells ix) {
+    internal static int RdBixFloatsRanked(Port.Cells boxes, Port.Cells placed, Port.Cells ix) {
         // D1667: each page's floats in DOCUMENT order, the boxes' ranks: an
-        // insertion sort of each page's list, filled in box-number order (a
-        // page's few floats; already in order unless the boxes were
-        // renumbered).
+        // insertion sort of each page's list, filled in placement order (a
+        // page's few floats); a float placed twice on one page (a column's
+        // fragment and the next's, D1752) keeps its placements' order, the
+        // sort being stable.
         int np = Port.CellsAt(ix, 1);
         int pg = 0;
         while (pg < np) {
@@ -5812,7 +5815,7 @@ internal static class Round {
             while (i < hi) {
                 int v = Port.CellsAt(ix, @base + i);
                 int j = i - 1;
-                while ((j >= lo) && (Boxtree.BxRank(boxes, Port.CellsAt(ix, @base + j)) > Boxtree.BxRank(boxes, v))) {
+                while ((j >= lo) && (Boxtree.BxRank(boxes, RdFpAt(placed, Port.CellsAt(ix, @base + j), RdFpBox())) > Boxtree.BxRank(boxes, RdFpAt(placed, v, RdFpBox())))) {
                     Port.CellsSet(ix, (@base + j) + 1, Port.CellsAt(ix, @base + j));
                     j -= 1;
                 }
@@ -5821,6 +5824,74 @@ internal static class Round {
             }
             pg += 1;
         }
+        return 0;
+    }
+    internal static int RdBixFloatListed(Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells placed, Port.Cells ix, int i, int lo, int hi) {
+        // Whether placement `i` goes in its page's float list: a box from
+        // `lo` to `hi` that floats, at EVERY placement where it is a block
+        // container (a flow or flow-root box, the floats D1753 breaks), at
+        // its first only otherwise -- a flex, grid or table float that
+        // crosses pages is read where it starts, as before D1752 (read at
+        // each placement, a measure-flexgrid document's grid floats taller
+        // than a page kept its rounds from settling; B25 leftovers (83) (e)).
+        int b = RdFpAt(placed, i, RdFpBox());
+        if ((b < lo) || (b > hi)) {
+            return 0;
+        }
+        if (RdIsFloat(facts, model, b) == 0) {
+            return 0;
+        }
+        if ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItFlow()) || (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItFlowRoot())) {
+            return 1;
+        }
+        if (Port.CellsAt(ix, Port.CellsAt(ix, 3) + b) == i) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int RdBixFloatsBuild(Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells placed, Port.Cells ix, int np, int lo, int hi) {
+        // Sections 6 and 7 (D1752): each page's floats, as the PLACEMENTS
+        // of the boxes `lo` to `hi` that `rd-is-float` says float, on that
+        // page, in rank order (`rd-bix-float-listed`). A float that broke
+        // is listed on every page it lands on, so a paragraph reads the
+        // fragment on its own page -- not, as until D1752, only the first
+        // placement's page, which left the text beside a float's rest
+        // unbanded. Section 3, the first placements, is written before.
+        Port.CellsSet(ix, 6, Port.CellsLen(ix));
+        RdBixFill(ix, np + 1, 0);
+        int foff = Port.CellsAt(ix, 6);
+        int m = RdFpCount(placed);
+        int nf = 0;
+        int i = 0;
+        while (i < m) {
+            if (RdBixFloatListed(boxes, facts, model, placed, ix, i, lo, hi) == 1) {
+                RdBixBump(ix, (foff + RdFpAt(placed, i, RdFpPage())) + 1);
+                nf += 1;
+            }
+            i += 1;
+        }
+        RdBixSum(ix, foff, np);
+        Port.CellsSet(ix, 7, Port.CellsLen(ix));
+        RdBixFill(ix, nf, 0);
+        int fmem = Port.CellsAt(ix, 7);
+        int fcur = Port.CellsLen(ix);
+        i = 0;
+        while (i < np) {
+            int o2 = Port.CellsAt(ix, foff + i);
+            Port.CellsPush(ix, o2);
+            i += 1;
+        }
+        i = 0;
+        while (i < m) {
+            if (RdBixFloatListed(boxes, facts, model, placed, ix, i, lo, hi) == 1) {
+                int pg = RdFpAt(placed, i, RdFpPage());
+                int at2 = Port.CellsAt(ix, fcur + pg);
+                Port.CellsSet(ix, fmem + at2, i);
+                RdBixBump(ix, fcur + pg);
+            }
+            i += 1;
+        }
+        RdBixFloatsRanked(boxes, placed, ix);
         return 0;
     }
     public static int RdBandIndex(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells placed, Port.Cells ix) {
@@ -5912,48 +5983,8 @@ internal static class Round {
             }
             i += 1;
         }
-        // Each page's floats, ascending, by their first placement's page.
-        Port.CellsSet(ix, 6, Port.CellsLen(ix));
-        RdBixFill(ix, np + 1, 0);
-        int foff = Port.CellsAt(ix, 6);
-        int fbase2 = Port.CellsAt(ix, 3);
-        int nf = 0;
-        i = 0;
-        while (i < n) {
-            if (RdIsFloat(facts, model, i) == 1) {
-                int fp = Port.CellsAt(ix, fbase2 + i);
-                if (fp >= 0) {
-                    RdBixBump(ix, (foff + RdFpAt(placed, fp, RdFpPage())) + 1);
-                    nf += 1;
-                }
-            }
-            i += 1;
-        }
-        RdBixSum(ix, foff, np);
-        Port.CellsSet(ix, 7, Port.CellsLen(ix));
-        RdBixFill(ix, nf, 0);
-        int fmem = Port.CellsAt(ix, 7);
-        int fcur = Port.CellsLen(ix);
-        i = 0;
-        while (i < np) {
-            int o2 = Port.CellsAt(ix, foff + i);
-            Port.CellsPush(ix, o2);
-            i += 1;
-        }
-        i = 0;
-        while (i < n) {
-            if (RdIsFloat(facts, model, i) == 1) {
-                int fp2 = Port.CellsAt(ix, fbase2 + i);
-                if (fp2 >= 0) {
-                    int pg = RdFpAt(placed, fp2, RdFpPage());
-                    int at2 = Port.CellsAt(ix, fcur + pg);
-                    Port.CellsSet(ix, fmem + at2, i);
-                    RdBixBump(ix, fcur + pg);
-                }
-            }
-            i += 1;
-        }
-        RdBixFloatsRanked(boxes, ix);
+        // Each page's floats: every placement of one (D1752).
+        RdBixFloatsBuild(boxes, facts, model, placed, ix, np, 0, n - 1);
         return 0;
     }
     internal static int RdBfcOf(Port.Cells ix, Port.Cells facts, int box) {
@@ -6375,13 +6406,15 @@ internal static class Round {
         int pheight = Fragment.FrAt(frags, pfrag, Fragment.FfBlockSize()) - (eb + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockEnd()));
         int fhi = RdBixFloatsHi(ix, ppage);
         int fm = RdBixFloatsLo(ix, ppage);
-        // THE PAGE'S FLOATS ONLY, in box order (D1059): a float whose
-        // first placement is on another page was never kept.
+        // THE PAGE'S FLOATS ONLY, in box order (D1059), each read at its
+        // placement on this page (D1752): a float that broke bands the
+        // text beside its rest on the next page as beside its first part.
         while (fm < fhi) {
-            int f = RdBixFloat(ix, fm);
+            int fp0 = RdBixFloat(ix, fm);
+            int f = RdFpAt(placed, fp0, RdFpBox());
             if (RdPrecedes(boxes, ix, f, para) == 1) {
                 if (RdBfcOf(ix, facts, f) == pbfc) {
-                    int fp = RdBixFirst(ix, f);
+                    int fp = fp0;
                     if (fp >= 0) {
                         if (RdFpAt(placed, fp, RdFpPage()) == ppage) {
                             int fbx = RdFpAt(placed, fp, RdFpInline());
@@ -6732,47 +6765,8 @@ internal static class Round {
             }
             i += 1;
         }
-        // 6 and 7: each page's floats, in box order.
-        Port.CellsSet(ix, 6, Port.CellsLen(ix));
-        Port.CellsFill(ix, np + 1, 0);
-        int foff = Port.CellsAt(ix, 6);
-        int fb2 = Port.CellsAt(ix, 3);
-        int nf = 0;
-        int b4 = lo;
-        while (b4 <= hi) {
-            if (RdIsFloat(facts, model, b4) == 1) {
-                int fp = Port.CellsAt(ix, fb2 + b4);
-                if (fp >= 0) {
-                    RdBixBump(ix, (foff + RdFpAt(placed, fp, RdFpPage())) + 1);
-                    nf += 1;
-                }
-            }
-            b4 += 1;
-        }
-        RdBixSum(ix, foff, np);
-        Port.CellsSet(ix, 7, Port.CellsLen(ix));
-        Port.CellsFill(ix, nf, 0);
-        int fmem = Port.CellsAt(ix, 7);
-        int fcur = Port.CellsLen(ix);
-        int b5 = lo;
-        int c2 = 0;
-        while (c2 < np) {
-            Port.CellsPush(ix, Port.CellsAt(ix, foff + c2));
-            c2 += 1;
-        }
-        while (b5 <= hi) {
-            if (RdIsFloat(facts, model, b5) == 1) {
-                int fp2 = Port.CellsAt(ix, fb2 + b5);
-                if (fp2 >= 0) {
-                    int pg2 = RdFpAt(placed, fp2, RdFpPage());
-                    int at2 = Port.CellsAt(ix, fcur + pg2);
-                    Port.CellsSet(ix, fmem + at2, b5);
-                    RdBixBump(ix, fcur + pg2);
-                }
-            }
-            b5 += 1;
-        }
-        RdBixFloatsRanked(boxes, ix);
+        // 6 and 7: each page's floats, every placement of one (D1752).
+        RdBixFloatsBuild(boxes, facts, model, placed, ix, np, lo, hi);
         int q = 0;
         while (q < Port.CellsLen(paras)) {
             int para = Port.CellsAt(paras, q);

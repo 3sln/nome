@@ -1,0 +1,219 @@
+{
+ "baseline": "219dc4f892833242464742de5761f593688d09e9",
+ "before": "219dc4f892833242464742de5761f593688d09e9",
+ "after": "f6a04853ba9afc1aff9d006153c31a1feb0e19e7",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 58,
+   "identical": 56
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "4": {
+   "file": "inventory-4.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "5": {
+   "file": "inventory-5.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "6": {
+   "file": "inventory-6.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "7": {
+   "file": "inventory-7.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "8": {
+   "file": "inventory-8.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "9": {
+   "file": "inventory-9.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "10": {
+   "file": "inventory-10.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "11": {
+   "file": "inventory-11.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "12": {
+   "file": "inventory-12.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "13": {
+   "file": "inventory-13.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "14": {
+   "file": "inventory-14.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "15": {
+   "file": "inventory-15.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "16": {
+   "file": "inventory-16.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "17": {
+   "file": "inventory-17.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "18": {
+   "file": "inventory-18.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "19": {
+   "file": "inventory-19.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "20": {
+   "file": "inventory-20.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "21": {
+   "file": "inventory-21.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "22": {
+   "file": "inventory-22.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "23": {
+   "file": "inventory-23.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "24": {
+   "file": "inventory-24.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "25": {
+   "file": "inventory-25.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "26": {
+   "file": "inventory-26.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "27": {
+   "file": "inventory-27.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "28": {
+   "file": "inventory-28.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "29": {
+   "file": "inventory-29.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "30": {
+   "file": "inventory-30.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "31": {
+   "file": "inventory-31.json",
+   "inputs": 57,
+   "identical": 57
+  }
+ },
+ "inputs": 1834,
+ "renders": 14672,
+ "identical": 1827,
+ "hosts_agree": true,
+ "changed": {
+  "book/12": {
+   "before": "fb83f85bbc1379058912e2acaee08cdadcc7f1f03cab365b5270258ec2259e20",
+   "after": "acd638511d9ef364a11fbd5fff5ac9d75671803e68a348f4827957dc9f41031c",
+   "hosts_agree": true
+  },
+  "book/192": {
+   "before": "484e7789135c4ddf3c4071278c0f436e1d2ab1519ad5d6e00803ef7c4a3ab2de",
+   "after": "dd014f1e99c5f42b1ee522ae31b818eaa5c67ae8b692da1e03b7fd6de37e1727",
+   "hosts_agree": true
+  },
+  "book/24": {
+   "before": "ec57c0ccc3cf7f5fb2922d75b67400d7355afca5f53366d2d0ea3d8df5076741",
+   "after": "71873687fb09d4c3e9978ce46b068a938dba35ae8776ab5bddb7eef20c6b7d93",
+   "hosts_agree": true
+  },
+  "book/48": {
+   "before": "b10eacced0dbe7707ed2b5b7408a4f3cbe24eda8e3ea08025f5d7cfd434ec478",
+   "after": "5e2ff5127a94f5c00815eef7c041d090216f3d6ec4ef29c40b6991fb2255e36c",
+   "hosts_agree": true
+  },
+  "book/96": {
+   "before": "5a650c500afb7ea0bcca48952e240f3ee3c3a0723a8720519b232da6d932b7d9",
+   "after": "9ed9b7dcf29f56ef606c26f3ee581a7b7a0548f7c6d17ab9cb624f2d461cc5f7",
+   "hosts_agree": true
+  },
+  "test/clip/filter-effects-1.html": {
+   "before": "57aa9e6b938ec3821ecbe06bdf6dee610c62a8eb4c7d32e60c75cceb34d9d871",
+   "after": "5657de5604a4744e4f33f36522decb609daf0a06e800f49ec59c9064b5855825",
+   "hosts_agree": true
+  },
+  "test/wm/css-writing-modes-4.html": {
+   "before": "6d7d1adfd1c7da89d25e4f504b9d1bf2a701503f56a47c764364b364532603ca",
+   "after": "91f8f3a3bebd65cdab3994bbad2486f944a9153d332653f4ecdcdb6239485e0b",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": false,
+ "unbalanced": {},
+ "verdict": "PASS",
+ "reasons": []
+}
