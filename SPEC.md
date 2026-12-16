@@ -3942,6 +3942,37 @@ own arenas needs first is in D1726: the plan is made from the settled
 placements, so the arenas the rounds fill can be numbered by window only once
 the rounds themselves run over windows.
 
+*And since D1734-D1736*: the named-page flow's frame model is a DELTA of the
+source model. The flow (`fl-run`) lays its pages out on the frame and, where
+the frame stands for the source in everything the flow reads of the source
+(a flex column's direction, a table's record pointer and the model's tail:
+none of those cells differ), with no footnote and a log of at most an eighth
+of the model, holds the source only as the log of its cells that differ
+(`fg-frame-lend`), the source's storage given back, and makes the source
+again from the frame's storage and the log when it ends (`fg-frame-return`;
+a second page geometry takes it back dense first, `fg-frame-unlend`). Each
+frame the flow builds hands its three cells a box to `fg-adjust`
+(`fg-frame-keep`, taken after the second content walk `fg-adjust` reads, the
+frame laid out again where that walk wrote anything), so `fg-bands` and
+`fg-windows` build only a geometry the flow did not; with no track to size and
+no footnote the flow's facts are the projection's own, moved in and back.
+Every answer is the copies' cell for cell; the BG oracle builds each handed
+geometry again and compares every lent source with a dense one. *The windowed
+round's oracle* (D1735): on the named-page flow over more than one window,
+with no footnote and one layout, the flow is laid out twice more from the
+settled round's inputs, once as it is and once with every box the window plan
+released poisoned from each window's first page on (`fl-poison-window`: its
+frame-model row, its facts and its lines' heights; released means its last
+page is before the page ahead of the window, since a window's first page reads
+the box the forced break before it followed), and the two must place
+every fragment, page and page size alike -- so a round laid out a window at a
+time from the carried state needs no released box's layout rows. What keeps
+the windowed round from a document is named in `pw-reasons`: 64 a footnote,
+128 a document not on the named-page flow, 256 a loop that may lay out more
+than one round (floats, float shapes, page references, page floats, varying
+geometry); each is today's whole-document round. The windowed round itself --
+arenas numbered by window and given back behind it -- is not built (D1736).
+
 **Counters, list numbering and quote depth follow the FLAT tree** (D1641).
 css-lists-3 4.4 resolves counters over the element tree in tree order (an
 element's counters from its parent and preceding sibling, their values from the

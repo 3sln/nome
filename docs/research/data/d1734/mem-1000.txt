@@ -1,0 +1,11 @@
+single1000.html	rust	919p	base: fp 833-996 MB (0.906-1.084/p) cpu min 14.49 med 15.04 ins 194.82G	new: fp 898-978 MB (0.977-1.065/p) cpu min 14.56 med 14.68 ins 194.35G	fp new/base 1.026 (-24 MB) ins 0.9976 same True
+single1000.html	go	919p	base: fp 1473-1575 MB (1.603-1.714/p) cpu min 29.80 med 30.07 ins 375.55G	new: fp 1379-1385 MB (1.500-1.508/p) cpu min 28.70 med 28.88 ins 371.33G	fp new/base 0.907 (142 MB) ins 0.9888 same True
+split1000.html	rust	947p	base: fp 1397-1407 MB (1.475-1.486/p) cpu min 22.13 med 22.24 ins 272.77G	new: fp 1284-1359 MB (1.356-1.435/p) cpu min 19.60 med 20.80 ins 270.00G	fp new/base 0.943 (80 MB) ins 0.9898 same True
+split1000.html	go	947p	base: fp 2164-2327 MB (2.285-2.458/p) cpu min 40.87 med 41.14 ins 526.50G	new: fp 2330-2388 MB (2.461-2.522/p) cpu min 36.72 med 39.38 ins 519.62G	fp new/base 1.051 (-114 MB) ins 0.9869 same True
+dsd1000.html	rust	919p	base: fp 980-980 MB (1.066-1.067/p) cpu min 14.38 med 14.97 ins 197.30G	new: fp 881-906 MB (0.959-0.986/p) cpu min 14.51 med 15.08 ins 196.67G	fp new/base 0.912 (86 MB) ins 0.9968 same True
+dsd1000.html	go	919p	base: fp 1486-1553 MB (1.617-1.690/p) cpu min 28.22 med 29.48 ins 379.62G	new: fp 1507-1582 MB (1.640-1.722/p) cpu min 26.94 med 28.82 ins 375.56G	fp new/base 1.017 (-25 MB) ins 0.9893 same True
+book96.html	rust	675p	base: fp 263-328 MB (0.390-0.487/p) cpu min 2.71 med 2.75 ins 33.38G	new: fp 261-271 MB (0.387-0.402/p) cpu min 2.54 med 2.70 ins 33.33G	fp new/base 0.900 (29 MB) ins 0.9986 same True
+book96.html	go	675p	base: fp 410-417 MB (0.607-0.618/p) cpu min 5.02 med 5.27 ins 63.21G	new: fp 409-409 MB (0.606-0.606/p) cpu min 5.33 med 5.34 ins 63.86G	fp new/base 0.990 (4 MB) ins 1.0103 same True
+small1.html	rust	1p	base: fp 7-8 MB (7.470-8.048/p) cpu min 0.02 med 0.02 ins 0.14G	new: fp 8-8 MB (7.798-8.064/p) cpu min 0.02 med 0.02 ins 0.14G	fp new/base 1.022 (-0 MB) ins 1.0115 same True
+small1.html	go	1p	base: fp 14-14 MB (13.517-14.142/p) cpu min 0.02 med 0.04 ins 0.22G	new: fp 14-15 MB (13.564-14.517/p) cpu min 0.02 med 0.03 ins 0.23G	fp new/base 1.015 (-0 MB) ins 1.0463 same True
+END

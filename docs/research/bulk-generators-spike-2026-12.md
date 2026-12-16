@@ -1584,3 +1584,228 @@ summaries, the BG oracle re-solves from every item.
   limit of 8) fail on MAIN's driver too -- pre-existing, not this change's,
   listed in data/d1732/main-fails.txt. `bb bg-stream` gains
   `measure-flexgrid` (seed 1, 20 containers).
+
+## 18. BG2b-4b: the frame model as a delta, the windowed round's oracle, and where 50,000 pages stands (D1734, D1735, D1736)
+
+### 18.0 The size of the ask, said first
+
+The ask (2026-12-15): build the core step -- (a) the named-page flow's frame
+model as a delta (ST42, M); (b) ROUNDS OVER WINDOWS: a round that lays the
+document out a window of pages at a time from carried state, records
+per-page results, gives back the window's layout arenas (layout-model rows,
+line runs, text-cache records) for boxes whose pages are all behind, settles
+on per-page digests, with named fallbacks; (c) measure, and project 50,000
+pages eager and lazy, against a target of ~0.1 MB a page marginal.
+
+Honestly sized before starting, (b) is not one slice. Every arena that binds
+the peak is a DENSE TABLE BY DOCUMENT BOX NUMBER (the layout model, 69 cells
+a box; facts, 15; the line index, 2, and the heights and runs it points
+into; the text cache's records; emission's paint rows, 28) and is filled by
+whole-document passes before the first page exists: the text pass and the
+intrinsic, shrink and table passes of `pj-run`'s prelude, whose output every
+round and emission read. "Giving back a window's rows" frees nothing while
+the table stays indexed by document box: the storage goes back only when the
+arenas are numbered by window (D1726: ~230 readers in `nome.dlbuild` alone,
+every reader in `nome.blocklayout`), or the passes that fill them run a
+window at a time (the text pass per window, the measure fold D1723 already
+gives the auto table), AND emission runs inside the round (speculative
+emission, SPEC 2.2.1's rules), because emission reads every page's line runs
+and paint rows. Each of those is L; together they are BG2b-4b's remaining
+three parts (14.6, 16), several sessions of work at the byte-identity bar
+this engine holds (four hosts, every tracked input). So this round builds
+(a) whole, builds of (b) the piece every later slice stands on -- an oracle
+proving a window's layout reads nothing of a released box, the fallbacks
+named -- and measures (c) without pretending the arenas are windowed.
+
+### 18.1 D1734: the frame model a delta of the source
+
+What the flow held (16): the source model (pj-run's) and the frame model
+`fl-run` lays its pages out on (`fg-layout-model`: the source with its style
+inputs restored from the raw model and resolved again at the page geometry),
+a whole copy each -- and `fg-bands` and `fg-windows` built the same frame a
+THIRD time (`fg-adjust`), only to read three cells a box of it. A probe at
+`fl-run`'s build (data/d1734/probe.py, 500-page single table): the frame
+and the source are 26,639,070 cells each and differ in 149,101 -- the
+border-box flags (`bm-border-box`) of 149,099 boxes and two cells of one
+box, nothing in the tail. (Packing the source's distinct rows, D1625's trick
+for the raw model, does not pay here: 225,408 distinct rows of 386,073.)
+
+* `fg-frame-lend`: once the flow has built its frame, the source's cells that
+  differ go into a log (address, source cell) and the source's storage is
+  given back; `fg-frame-return` makes the source again from the frame's
+  storage (a swap) and the log when the flow ends. What the flow reads of the
+  source while it is lent -- `fg-pending`/`fg-nth-name` (a flex column's
+  direction, a table's record pointer and row records in the tail) and
+  `rd-table-blank-before` (the same) -- it reads of the frame, so the lend is
+  taken only where none of those cells differ; never with a footnote (its
+  costs read the source's margins), never for a log above an eighth of the
+  model; a second page geometry takes the source back dense first
+  (`fg-frame-unlend`).
+* `fg-frame-keep`: each frame the flow builds hands its three cells a box
+  (`fg-geo-keep`'s keys and values) to `fg-adjust`, which builds only the
+  geometries the flow did not. `fg-adjust` reads the frame AFTER a second
+  content walk the flow does not lay out on, so `fg-frame-keep` runs that walk
+  on the frame, keeps its answer, and lays the frame out again unless the
+  walk wrote nothing (`fg-delta-holds`: the frame is exactly the source plus
+  the first log, before and after).
+* The flow's facts: with no track to size and no footnote nothing writes
+  them, so `fl-run` moves pj-run's facts in and back (`cells-swap`) where it
+  copied them (`flCopy < FlRun`, 18.5 MB at 500 pages).
+
+Guards: the BG oracle builds every handed geometry again in `fg-adjust`
+(`fg-handed-oracle`) and keeps a dense source beside every lend
+(`fl-lend-oracle`); either panics on any difference. Mutants
+(data/d1734/mutants.txt, Go oracle driver on the split report, the single
+table and `test/driver/render/page-groups.html`): the source made again
+without the log -> "D1734 oracle: the source made again from the frame
+differs" (2 of 3 inputs; page-groups takes no lend); the kept geometry
+without the second content walk -> panics on all three; the facts not moved
+back -> SURVIVED on those three and on four named-page documents with floats
+(css-gcpm-3, css-page-3, css-writing-modes-4, css-logical-1): nothing after
+the flow on them reads the projection's facts differently, so the swap back
+is not observable there -- it is kept because a second round's flow reads
+them. Byte-identity: the four-host inventory of D1734's commit, 1,834 inputs,
+expect identical, VERDICT PASS (data/d1734/inventory-summary.json).
+
+Memory (data/d1734/mem-1000.txt; Rust and Go drivers, lazy path, two
+interleaved rounds, `/usr/bin/time -l`, load 25-47; every PDF the same):
+
+| input | pages | Rust MB base -> D1734 | Go MB base -> D1734 | Rust instr. |
+| --- | ---: | --- | --- | --- |
+| single table | 919 | 833-996 -> 898-978 | 1,473-1,575 -> 1,379-1,385 (-9%) | 194.82 -> 194.35 G |
+| split report | 947 | 1,397-1,407 -> 1,284-1,359 (-6%) | 2,164-2,327 -> 2,330-2,388 | 272.77 -> 270.00 G (-1.0%) |
+| DSD ledger (lazy) | 919 | 980 -> 881-906 (-9%) | 1,486-1,553 -> 1,507-1,582 | 197.30 -> 196.67 G |
+| book 96 | 675 | 263-328 -> 261-271 | 410-417 -> 409 | 33.38 -> 33.33 G |
+| small doc | 1 | 7-8 -> 8 | 14 -> 14-15 | 0.14 = 0.14 G |
+
+The Go phase harness (data/d1734/phases-*.txt, 500 pages, GOGC=10): the
+rounds-done phase 536 -> 437 MB (the third frame build gone), the rounds'
+own maximum unchanged (594 -> 599, within the harness's garbage: its sample
+sits at the rounds' start, where the prelude's given-back text cache is still
+counted), the run's peak the PRELUDE's (612 -> 589). That is the finding:
+with the frame a delta, the binding peak is the prelude's -- the text cache's
+records (`tcCopy`/`TcRecord`, 90 MB at 500 pages), the line runs and the model
+-- which no change to the rounds can lower. CPU within noise; instructions
+-0.2% to -1.0% (the third frame build gone).
+
+### 18.2 D1735: the windowed round's oracle and its fallbacks
+
+What a round laid out a window at a time needs is that a window's layout
+reads, of the per-box layout arenas, only the rows of the boxes it carries in
+and owns (D1715's sets). D1735 makes that a checked property of the
+production flow on every document the windowed round would claim:
+
+* `fl-poison-window`: from each window's first page (64 pages,
+  `pw-pages`), and again after any frame build inside a window, every box the
+  window plan releases before the page AHEAD of the window (`pw-released` at
+  the window's first page less one) has its frame-model row, its facts row
+  and its lines' heights overwritten with `pw-poison-cell`. The page of
+  look-back is the oracle's first finding: with release at the window's first
+  page, `bb bg-stream`'s `margins-late` and `margins-early-late` (170
+  one-page sections, each `break-after: page`, named pages switching at 130)
+  laid out otherwise -- a window's first page reads the box the forced break
+  before it followed, whose last page is the page before the window. So a
+  window carries one page of boxes behind it as well as D1715's straddling
+  set (one page's boxes, ~1/64 of a window).
+* `pj-flow-replay` (the BG oracle build, `rn-bg-oracle` 1): on the named-page
+  flow over more than one window, with no footnote and one layout, the flow
+  is laid out twice more from the settled round's inputs (the mutable ones
+  copied): once as it is, once poisoned; their fragments, page fragments,
+  page sizes and per-box page state must be equal, else a panic. So the
+  rounds over windows have their oracle: a windowed round that gives those
+  rows back computes what the whole-document round computed.
+* `pw-reasons` names what the windowed round does not claim, each a fallback
+  to today's whole-document round: 64 a footnote; 128 a document not on the
+  named-page flow (`rd-printed-break`'s path, the general block flow); 256 a
+  loop that may lay out more than one round (`pj-one-layout` 0: a float, a
+  float shape, a page reference, a page float, varying geometry). Reason 8
+  (a table, flex or grid crossing a window) is no fallback: an automatic
+  table is sized from D1723's fold and a flex or grid container from
+  D1732/D1733's (section 17); it only names where a windowed round calls a
+  fold.
+
+The oracle's own mutant: poisoning the boxes released 80 pages AHEAD of each
+window (boxes the window still lays out) panics on the 500-page single table
+(a poisoned height reached an index); the real plan's poison passes it and
+the split report (data/d1734/mutants.txt). THE SWEEP (oracle Go driver, every
+tracked test input, `docs/research/data/d1715/sweep.sh`, run before the claim
+was narrowed to the class above, so the replay ran on every named-page
+document over a window, footnotes and extra rounds included): 1,527 inputs,
+0 panics (data/d1734/sweep.txt) -- the corpus is small documents (D1715: 9 of
+1,526 span more than one window), which is why the stress inputs of
+`bb bg-stream`, not the corpus, found the look-back.
+
+### 18.3 D1736: memory a page, CPU, and 50,000 pages
+
+Base = main ec7f210c3, new = the three slices (D1735 changes no production
+byte, so new is D1734's memory); Rust and Go drivers, `--stage=render`, lazy
+path (`NOME_RENDER_LAZY=1`), `/usr/bin/time -l` peak footprint and CPU
+(user+sys), ONE run each base and new at 1,977 pages and above, interleaved
+(data/d1734/mem-d1736.txt; the 919-page points are 18.1's two rounds); load
+25-47 throughout, so CPU differences under ~5% are noise. Every PDF the same
+bytes base and new.
+
+| input | pages | Rust MB base -> new (a page) | Go MB base -> new | Rust CPU s | Rust instr. |
+| --- | ---: | --- | --- | --- | --- |
+| single table (eager) | 919 | 833-996 -> 898-978 | 1,473-1,575 -> 1,379-1,385 | 14.49 -> 14.56 | 194.82 -> 194.35 G |
+| single table | 1,977 | 1,758 -> 1,759 (0.89) | 2,879 -> 2,675 | 30.45 -> 29.44 | 394.90 -> 393.32 G |
+| single table | 4,639 | 4,057 -> 3,697 (0.80) | 6,880 -> 6,888 | 72.49 -> 76.32 | 1,002.33 -> 1,001.85 G |
+| single table (`--pages 10000`) | 10,724 | 8,392 -> 6,739 (0.63) | -- (above the 12 GB run cap) | 186.53 -> 182.32 | 2,474.03 -> 2,464.67 G |
+| split report (eager) | 947 | 1,397-1,407 -> 1,284-1,359 | 2,164-2,327 -> 2,330-2,388 | 22.13 -> 19.60 | 272.77 -> 270.00 G |
+| split report | 1,892 | 2,501 -> 2,396 (1.27) | 4,243 -> 4,166 | 38.27 -> 38.21 | 542.20 -> 539.64 G |
+| split report | 4,727 | 6,118 -> 5,729 (1.21) | -- | 97.00 -> 103.27 | 1,366.51 -> 1,358.66 G |
+| DSD ledger (lazy) | 919 | 980 -> 881-906 | 1,486-1,553 -> 1,507-1,582 | 14.38 -> 14.51 | 197.30 -> 196.67 G |
+| DSD ledger | 1,977 | 1,737 -> 1,650 (0.83) | 2,879 -> 2,905 | 30.71 -> 29.55 | 399.15 -> 397.03 G |
+| DSD ledger | 4,639 | 4,056 -> 3,556 (0.77) | 6,728 -> 6,743 | 73.58 -> 73.74 | 1,015.05 -> 1,011.23 G |
+| book 24 | 170 | 88 -> 82 | 114 -> 115 | 0.66 -> 0.61 | 8.49 -> 8.46 G |
+| book 96 | 675 | 263-328 -> 261-271 | 410-417 -> 409 | 2.71 -> 2.54 | 33.38 -> 33.33 G |
+| small docs (3) | 1 | 7-8 -> 7-8 | 14-15 -> 14-15 | 0.01-0.02 | 0.10-0.14 G, equal |
+
+The lazy GENERATOR (`--shadow expander`) still renders 2 pages through the
+driver (16) and is left out; the DSD ledger is the lazy input.
+
+**Marginal memory a page** (Rust): single table between 1,977 and 4,639
+pages 0.864 -> 0.728 MB a page, between 4,639 and 10,724 pages 0.712 ->
+0.500; DSD ledger (1,977-4,639) 0.871 -> 0.716; split report (1,892-4,727)
+1.320 -> 1.175. At 10,724 pages the run is 20% lower (8.4 -> 6.7 GB). The drop
+grows with the document because what D1734 gives back -- a frame model and a
+third frame build -- is per box, while the binding peak at the small end is
+the prelude's (18.1). Go's marginal moves within its noise (one run, GOGC 25:
+its footprint carries the transients' garbage). TARGET ~0.1 MB a page: NOT
+MET -- 0.50 at the large end, 5x above it. CPU within noise; Rust instructions -0.05% to -0.5%, Go
+-0.6% to -1.1%.
+
+**The 50,000-page projection** (Rust, the single table). Linear from the two
+LARGEST points (4,639 and 10,724 pages, the ones nearest 50,000): eager ~26 GB
+(6,739 + 0.500 x 39,276 MB; base ~36 GB) -- UNDER a 32 GB machine, with ~6 GB
+to spare, for the first time. Linear from 1,977 and 4,639 pages (16's method):
+~37 GB (base ~43). The marginal falls as the document grows on both builds
+(base 0.864 -> 0.712, new 0.728 -> 0.500), so the second is the pessimistic
+bound; a 20,000-page run (est. ~11 GB) would settle it and was not made here
+(one Rust run at 10,724 pages is ~3 CPU minutes and 6.7 GB; two builds of
+20,000 pages were outside this round's machine budget). The lazy DSD ledger
+tracked the single table within 2% at every measured size (0.716 against
+0.728 marginal at 1,977-4,639; not run at 10,000), so ~26-36 GB too: it is not
+lower than eager because its tree is in the node arena until windows cut it.
+Go: ~1.5 MB a page at 4,639 pages, ~75 GB at 50,000 -- Go's footprint carries
+the transients' garbage (GOGC 25). What binds,
+per page, now (Go proportions at 500 pages, 18.1's profiles): the input
+(DOM, packed styles, boxes, facts, used lengths: ~0.25 MB in Go, the floor),
+the layout model (~0.2), the prelude's text cache records (~0.18, live only
+through the prelude) and line runs (~0.08-0.14), emission's paint rows and
+table model (~0.2); none of them is windowed (18.0).
+
+### 18.4 What is left, in order (each byte-identical, each under 18.2's oracle)
+
+1. **The text pass a window at a time** (L): the prelude's second pass (after
+   the column widths) breaking only the paragraphs the window lays out, its
+   cache records given back behind it -- the prelude is now the run's peak
+   (18.1), and the text cache's records are its largest item.
+2. **Window-local numbering of the layout model, facts and line records** (L+):
+   the plan's carried and own sets as the map, every per-box reader of the
+   layout indexing the window's arena; 18.2's oracle is its check.
+3. **Speculative emission inside the round** (M-L, SPEC 2.2.1's rules: a
+   window's pages emitted once the round's state for them is final, held when
+   reason 2 or 4 applies), then **paint inputs a window** (M): emission's paint
+   rows, lattices and the table painter's model by window.
+4. **The general block flow** (reason 128): the same for `rd-printed-break`.

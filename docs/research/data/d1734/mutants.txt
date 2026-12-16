@@ -1,0 +1,10 @@
+return split200.html rc=2 panic: D1734 oracle: the source made again from the frame differs marks=2
+return single500.html rc=2 panic: D1734 oracle: the source made again from the frame differs marks=2
+return page-groups.html rc=0  marks=2
+content split200.html rc=2 panic: runtime error: index out of range [0] with length 0 marks=1
+content single500.html rc=2 panic: runtime error: index out of range [0] with length 0 marks=1
+content page-groups.html rc=2 panic: runtime error: index out of range [0] with length 0 marks=1
+facts split200.html rc=0  marks=1
+facts single500.html rc=0  marks=1
+facts page-groups.html rc=0  marks=1
+MUTS-DONE
