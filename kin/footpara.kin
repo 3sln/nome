@@ -16,7 +16,7 @@
             [nome.cascadeloop :refer [cw-margin-code]]
             [nome.propname :refer [inherits]]
             [nome.kwtable :refer [kw-id-bytes]]
-            [nome.usedtext :refer [ut-dense-len ut-legacy ut-slot-row ut-at ut-slot-count ut-stride us-float us-display
+            [nome.usedtext :refer [ut-local ut-slot-row ut-at ut-slot-count ut-stride us-float us-display
                                    us-break-before us-break-after us-break-inside
                                    us-orphans us-widows ut-integer ut-box-decoration-break]]
             [nome.unitfaces :refer [uf-used-fill]]
@@ -89,20 +89,22 @@
     (while (< i (bytes-len at))
       (do (bytes-push mt (blob-u8 (bytes-blob at) i)) (set i (+ i 1))))
     (set i (* (ut-slot-count) (ut-stride)))
+    (comment "D1739: into the area's own block (`ut-local`), slot by slot.")
     (while (< i (cells-len ar))
       (do (let [^I32 slot (quot (- i (* (ut-slot-count) (ut-stride))) (ut-stride))
+                    ^I32 row (ut-at localrows node slot)
                     ^:mut ^I32 source i]
                 ;; The content wrapper inherits area text styling. Its physical
                 ;; edges/decorations belong to the separate outer area box.
                 (if (== (inherits (ut-slot-row slot)) 0)
                   (set source (- i (* (ut-slot-count) (ut-stride)))))
-                (cells-push localrows (+ offset (cells-at ar source)))
-                (cells-push localrows (cells-at ar (+ source 1)))
+                (cells-set localrows row (+ offset (cells-at ar source)))
+                (cells-set localrows (+ row 1) (cells-at ar (+ source 1)))
           (let [^:mut ^I32 writer (cells-at ar (+ source 2))]
             (if (== writer 0) (set writer rel))
             (if (== (cells-at ar (+ source 2)) 1) (set writer node))
-            (cells-push localrows writer))
-          (cells-push localrows (cells-at ar (+ source 3))))
+            (cells-set localrows (+ row 2) writer))
+          (cells-set localrows (+ row 3) (cells-at ar (+ source 3))))
           (set i (+ i (ut-stride)))))
     (return node)))
 
@@ -286,21 +288,25 @@
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells placed (new-cells) ^Cells windows (new-cells)
         ^:mut ^I32 i 0 ^:mut ^I32 previous -1 ^:mut ^I32 complete 0 ^:mut ^I32 started 0]
-    (fp-copy nodes ns) (fp-copy text txt) (cells-drop localrows 0) (ut-legacy rows localrows) (fp-copy pgen pg)
+    (fp-copy nodes ns) (fp-copy text txt) (fp-copy pgen pg)
     (while (< i (blob-len t))
       (do (bytes-push mt (blob-u8 t i)) (set i (+ i 1))))
-    (let [^I32 area (new-element ns 0 0 -1 0)]
-      (while (< (cells-len localrows) (* (* area (ut-slot-count)) (ut-stride)))
-        (do (cells-push localrows 0) (cells-push localrows 0) (cells-push localrows -1)
-            (cells-push localrows 0)))
+    (let [^I32 area (new-element ns 0 0 -1 0) ^Cells own (new-cells)]
+      ;; D1739 (ST40 (b)): the document's table AS INDEXED (`ut-local`), not
+      ;; a dense copy of every node's rows (`ut-legacy`, 500 cells a node a
+      ;; call): the nodes this layout writes -- the area, a finished note's
+      ;; content, each note -- get blocks of their own.
+      (cells-push own area)
+      (set i 0)
+      (while (< i (cells-len state))
+        (do (if (== (cells-at state i) 2)
+              (if (!= (node-at ns i (nf-kind)) (nk-text)) (cells-push own i)))
+            (set i (+ i 1))))
+      (set i from)
+      (while (< i (+ from want))
+        (do (cells-push own (fn-record-at records i 1)) (set i (+ i 1))))
+      (ut-local rows (+ area 1) own localrows)
       (fp-root-row cpg cdt cdx cdb t rows rel area page prog mt localrows)
-      (if (< (ut-dense-len rows) (cells-len rows))
-        (let [^I32 dense (cells-len localrows) ^:mut ^I32 sparse (ut-dense-len rows)]
-          (while (< sparse (- (cells-len rows) 3))
-            (do (cells-push localrows (cells-at rows sparse)) (set sparse (+ sparse 1))))
-          (cells-push localrows dense)
-          (cells-push localrows (cells-at rows (- (cells-len rows) 2)))
-          (cells-push localrows -1156001)))
       (set i 0)
       (while (< i (cells-len state))
         (do (if (== (cells-at state i) 2)

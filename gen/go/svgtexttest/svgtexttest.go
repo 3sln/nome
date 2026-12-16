@@ -324,3 +324,47 @@ func TestSvgTextForeignNamespaceTspanIsNotAddressable(t *testing.T) {
 	port.AssertEq(t, port.CellsLen(cps), 2, "foreign namespace subtree is not SVG text")
 	port.AssertEq(t, port.CellsAt(cps, 1), 66, "foreign characters do not consume position indices")
 }
+
+func TestSvgCascadeSparseIsTheDense(t *testing.T) {
+	var n *port.Cells = port.NewCells()
+	var a *port.Cells = port.NewCells()
+	var tx *port.Cells = port.NewCells()
+	var root int32 = xmlread.XrRead(port.TextBlob("<html><body><p>x</p><div><i/><b/></div><svg xmlns='http://www.w3.org/2000/svg'><style>rect{fill:red}g rect{stroke:blue}</style><g opacity='.5'><rect id='r' style='stroke-width:3' width='4'/></g><mask id='m'><rect fill='white'/></mask></svg><p/></body></html>"), n, a, tx)
+	var ds *port.Cells = port.NewCells()
+	var dv *port.Cells = port.NewCells()
+	var ps *port.Cells = port.NewCells()
+	var pv *port.Cells = port.NewCells()
+	var el int32 = 0
+	var wrong int32 = 0
+	var svg int32 = 0
+	var seen int32 = 0
+	svgstyle.SsBuildDense(n, a, tx, root, ds, dv)
+	svgstyle.SsBuild(n, a, tx, root, ps, pv)
+	for el < dom.NodeCount(n) {
+		var p int32 = 0
+		if (dom.NodeAt(n, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(n, el, dom.NfNs()) == 2) {
+			svg += 1
+		}
+		for p < svgstyle.SsStride() {
+			var i int32 = svgstyle.SsAt(ds, el, p)
+			var j int32 = svgstyle.SsAt(ps, el, p)
+			var k int32 = 0
+			if port.CellsAt(ds, i+5) == 1 {
+				seen += 1
+			}
+			for k < 6 {
+				if port.CellsAt(ds, i+k) != port.CellsAt(ps, j+k) {
+					wrong += 1
+				}
+				k += 1
+			}
+			p += 1
+		}
+		el += 1
+	}
+	port.AssertEq(t, wrong, 0, "every node's every candidate as the dense table's")
+	port.AssertEq(t, port.CellsLen(pv), port.CellsLen(dv), "the same values")
+	port.AssertThat(t, seen > 4, "the sheet, the attributes and the style attribute set candidates")
+	port.AssertEq(t, svg, 6, "svg, style, g, rect, mask, rect: six SVG elements")
+	port.AssertEq(t, port.CellsLen(ps), (2+dom.NodeCount(n))+((svg+1)*(svgstyle.SsStride()*6)), "a cell a node, the zero row and a row an SVG element")
+}

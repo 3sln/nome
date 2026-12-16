@@ -31,8 +31,10 @@ pub fn gr_find(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, t
     while (end > start) && (((crate::port::blob_u8(raw, end - 1) == 41) || (crate::port::blob_u8(raw, end - 1) == 39)) || ((crate::port::blob_u8(raw, end - 1) == 34) || (crate::port::blob_u8(raw, end - 1) == 32))) {
         end -= 1;
     }
+    // D1740: one buffer for every node's id (`sd-attr` empties it), not
+    // one a node: a masked or clipped box asks once, over the document.
+    let name: &mut Vec<u8> = &mut Vec::<u8>::new();
     while el < node_count(nodes) {
-        let name: &mut Vec<u8> = &mut Vec::<u8>::new();
         let mut i: i32 = 0;
         sd_attr(nodes, attrs, text, el, sn_id(), 0, name);
         if ((name).len() as i32) == (end - start) {

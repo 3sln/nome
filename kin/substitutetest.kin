@@ -36,7 +36,8 @@
             [nome.cascadeloop :refer [cw-sheet-texts cw-text-at cw-text-len]]
             [nome.margin :refer [mg-root-rows]]
             [nome.usedtext :refer [ut-slot-count ut-ids-wrong ut-word us-float us-border-top-style us-display us-position us-overflow-x
-                                   ut-node-block ut-writer ut-dense-len ut-blocks-start ut-block-size us-color]]
+                                   ut-node-block ut-writer ut-dense-len ut-blocks-start ut-block-size us-color
+                                   ut-local ut-legacy ut-at ut-node-count]]
             [nome.kwtable :refer [kwt-float-side kwt-border-style kwt-flex-or-grid kwt-positioned kwt-overflow kwt-layout-word]]
             [nome.substitute :refer [su-text su-value su-pseudo-value
                                      su-initial-text su-intern su-url-props
@@ -380,7 +381,45 @@
       (assert-eq (ut-writer rows p1 (us-display)) p1
                  "and an initial value is written on the node asking")
       (assert-eq (ut-writer rows p2 (us-color)) div
-                 "an inherited color is its writer's, one step up from p2"))))
+                 "an inherited color is its writer's, one step up from p2")
+      (comment "D1739 (ST40 (b)): A FOOTNOTE AREA'S COPY IS INDEXED. `ut-local`")
+      (comment "over five nodes (the four and an area), p1 and the area owning")
+      (comment "their blocks, answers every cell the dense copy (`ut-legacy`,")
+      (comment "padded with empty rows to the area) answers, and a write to")
+      (comment "p1's own block reaches neither p0 nor p2.")
+      (let [^Cells local (new-cells) ^Cells dense (new-cells) ^Cells own (new-cells)
+            ^:mut ^I32 el 0 ^:mut ^I32 wrong 0]
+        (cells-push own p1) (cells-push own 4) (cells-push own p1)
+        (ut-local rows 5 own local)
+        (ut-legacy rows dense)
+        (assert-eq (ut-node-count local) 5 "the area is a node of the copy")
+        (while (< el 5)
+          (let [^:mut ^I32 s 0]
+            (while (< s (ut-slot-count))
+              (let [^I32 i (ut-at local el s) ^:mut ^I32 k 0]
+                (if (< el 4)
+                  (let [^I32 j (ut-at dense el s)]
+                    (while (< k 4)
+                      (do (if (!= (cells-at local (+ i k)) (cells-at dense (+ j k)))
+                            (if (!= k 2) (set wrong (+ wrong 1))))
+                          (set k (+ k 1))))
+                    (if (!= (ut-writer local el s) (ut-writer dense el s)) (set wrong (+ wrong 1))))
+                  (do (if (!= (cells-at local i) 0) (set wrong (+ wrong 1)))
+                      (if (!= (cells-at local (+ i 1)) 0) (set wrong (+ wrong 1)))
+                      (if (!= (cells-at local (+ i 2)) -1) (set wrong (+ wrong 1)))
+                      (if (!= (cells-at local (+ i 3)) 0) (set wrong (+ wrong 1)))))
+                (set s (+ s 1))))
+            (set el (+ el 1))))
+        (assert-eq wrong 0 "every node's every slot as the dense copy's")
+        (assert-that (!= (ut-node-block local p1) (ut-node-block local p0)) "p1 owns its block")
+        (assert-eq (ut-node-block local p2) (ut-node-block local p0) "p2 still shares p0's")
+        (assert-eq (- (ut-dense-len local) (ut-blocks-start local)) (* 5 (ut-block-size))
+                   "the two, the empty row, p1's and the area's: p1 copied once")
+        (let [^I32 written (ut-at local p1 (us-float))
+              ^I32 theirs (ut-at local p0 (us-float))
+              ^I32 source (ut-at rows p0 (us-float))]
+          (cells-set local written 77)
+          (assert-eq (cells-at local theirs) (cells-at rows source) "p1's write is p1's alone"))))))
 
 ;; D1526: AND SO DOES EVERY ROW A MARGIN BOX'S ROOT CLONE IS GIVEN. Over a
 ;; document node whose every text is empty, `mg-root-rows` copies each

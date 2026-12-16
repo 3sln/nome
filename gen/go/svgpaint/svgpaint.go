@@ -1338,7 +1338,7 @@ func sgFilterUrls(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 	stylesV := styles.V
 	valuesV := values.V
 	// Each <filter> the declared `filter` of `el` names: (el filter) pairs.
-	var at int32 = ((el * svgstyle.SsStride()) + 57) * 6
+	var at int32 = svgstyle.SsAt(styles, el, 57)
 	if (el < 0) || ((at + 5) >= int32(len(stylesV))) {
 		return 0
 	}

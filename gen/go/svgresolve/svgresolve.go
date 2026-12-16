@@ -248,7 +248,7 @@ func srBindTo(targetAsset *port.Cells, tn *port.Cells, ta *port.Cells, tt *port.
 		var vs *port.Cells = port.NewCells()
 		var vv *port.Cells = port.NewCells()
 		if svgref.SfVariant(variants, targetSource, target, vs, vv) == 0 {
-			svgstyle.SsShadow(tn, ta, tt, target, vs, vv)
+			svgstyle.SsShadowDense(tn, ta, tt, target, vs, vv)
 			if (port.CellsLen(variants) + 4 + port.CellsLen(vs) + port.CellsLen(vv)) > 4194304 {
 				return -2
 			}

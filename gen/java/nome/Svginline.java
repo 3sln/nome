@@ -547,7 +547,7 @@ final class Svginline {
         // (`ss-profile-colour`), which the computed table cannot read before the
         // profiles are fetched: where the computed value then has none, the
         // candidate is kept for `si-profile-colours`.
-        int at = ((target * Svgstyle.ssStride()) + p) * 6;
+        int at = Svgstyle.ssAt(ss, target, p);
         if (Port.cellsAt(ss, at + 5) != 1) {
             return 0;
         }
@@ -658,7 +658,7 @@ final class Svginline {
                         int prop = Port.cellsAt(props, p);
                         if (((prop >= 0) && (p != 60)) && ((slProfiled(ss, sv, target, p) == 0) || (Substitute.suValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, Port.newBytes(), Port.newCells()) == 1))) {
                             if (p != 12) {
-                                Port.cellsSet(ss, (((target * Svgstyle.ssStride()) + p) * 6) + 5, 0);
+                                Svgstyle.ssClear(ss, target, p);
                             }
                             if (((p == 12) || (p == 41)) || ((p == 33) || (p == 34))) {
                                 Port.Cells writer = Port.newCells();
@@ -697,9 +697,9 @@ final class Svginline {
                 pair += 2;
             }
             int selectedRoot = Port.cellsAt(selected, 0);
-            Port.cellsSet(ss, (((selectedRoot * Svgstyle.ssStride()) + 54) * 6) + 5, 0);
-            Port.cellsSet(ss, (((selectedRoot * Svgstyle.ssStride()) + 55) * 6) + 5, 0);
-            Port.cellsSet(ss, (((selectedRoot * Svgstyle.ssStride()) + 57) * 6) + 5, 0);
+            Svgstyle.ssClear(ss, selectedRoot, 54);
+            Svgstyle.ssClear(ss, selectedRoot, 55);
+            Svgstyle.ssClear(ss, selectedRoot, 57);
             Svgasset.saRestyle(out, own, oa, ot, ss, sv);
         }
         return Svgasset.saContextSet(out, 1, base, Port.newCells(), Port.newCells(), Port.newCells());

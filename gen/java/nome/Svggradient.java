@@ -26,8 +26,10 @@ final class Svggradient {
         while ((end > start) && (((Port.blobU8(raw, end - 1) == 41) || (Port.blobU8(raw, end - 1) == 39)) || ((Port.blobU8(raw, end - 1) == 34) || (Port.blobU8(raw, end - 1) == 32)))) {
             end -= 1;
         }
+        // D1740: one buffer for every node's id (`sd-attr` empties it), not
+        // one a node: a masked or clipped box asks once, over the document.
+        Port.Bytes name = Port.newBytes();
         while (el < Dom.nodeCount(nodes)) {
-            Port.Bytes name = Port.newBytes();
             int i = 0;
             Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snId(), 0, name);
             if (Port.bytesLen(name) == (end - start)) {

@@ -8,6 +8,35 @@ final class Svgstyle {
     public static int ssStride() {
         return 69;
     }
+    public static int ssSparseMagic() {
+        return -1191001;
+    }
+    public static int ssAt(Port.Cells styles, int el, int p) {
+        // Where node `el`'s candidate for slot `p` starts: six cells, the
+        // value's start and length in `values`, rank, specificity, order
+        // and whether it is set.
+        if (Port.cellsLen(styles) > 1) {
+            if (Port.cellsAt(styles, 0) == ssSparseMagic()) {
+                int n = Port.cellsAt(styles, 1);
+                if ((el < 0) || (el >= n)) {
+                    return (2 + n) + (p * 6);
+                }
+                return Port.cellsAt(styles, 2 + el) + (p * 6);
+            }
+        }
+        return ((el * ssStride()) + p) * 6;
+    }
+    public static int ssSetAt(Port.Cells styles, int el, int p) {
+        // 1 when node `el` holds a candidate for slot `p`.
+        int at = ssAt(styles, el, p);
+        return Port.cellsAt(styles, at + 5);
+    }
+    public static int ssClear(Port.Cells styles, int el, int p) {
+        // Node `el`'s candidate for slot `p` no longer set.
+        int at = ssAt(styles, el, p);
+        Port.cellsSet(styles, at + 5, 0);
+        return 0;
+    }
     public static int ssProp(int i) {
         // B17 (D1396): the device-cmyk() inks of fill, stroke and color
         // (css-color-5 §6, `nome.cmyk`'s space id) and baseline-shift.
@@ -770,7 +799,7 @@ final class Svgstyle {
         if ((ssDecode(b, p, ssDefault(p), Port.newCells()) == Vectorpath.vpError()) && (ssProfileColour(b, p) == 0)) {
             return 0;
         }
-        int at = ((el * ssStride()) + p) * 6;
+        int at = ssAt(styles, el, p);
         if (Port.cellsAt(styles, at + 5) == 1) {
             if (rank < Port.cellsAt(styles, at + 2)) {
                 return 0;
@@ -883,7 +912,43 @@ final class Svgstyle {
         // ceiling it is refused by name (`lk-arena-room`).
         return Limits.lkArenaRoom((((long) n) * ((long) ssStride())) * ((long) 6));
     }
-    public static int ssBuild(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells styles, Port.Cells values) {
+    public static int ssSparseCells(int n, int svg) {
+        // D1740: the cells of the sparse table of `n` nodes holding `svg`
+        // SVG elements -- the header, a cell a node, the zero row and a row
+        // an element -- in 64 bits, refused by name past the arena ceiling.
+        return Limits.lkArenaRoom((((long) 2) + ((long) n)) + (((((long) svg) + ((long) 1)) * ((long) ssStride())) * ((long) 6)));
+    }
+    public static int ssSparseIndex(Port.Cells nodes, Port.Cells styles) {
+        // D1740: the sparse table's header and rows, every row nought:
+        // `[magic n]`, each node's row (an SVG element its own, in node
+        // order, every other node the zero row), the zero row, the rows.
+        int n = Dom.nodeCount(nodes);
+        int svg = 0;
+        int el = 0;
+        while (el < n) {
+            if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) {
+                svg += 1;
+            }
+            el += 1;
+        }
+        Port.cellsFill(styles, ssSparseCells(n, svg), 0);
+        Port.cellsSet(styles, 0, ssSparseMagic());
+        Port.cellsSet(styles, 1, n);
+        int zero = 2 + n;
+        int next = (2 + n) + (ssStride() * 6);
+        el = 0;
+        while (el < n) {
+            if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) {
+                Port.cellsSet(styles, 2 + el, next);
+                next += ssStride() * 6;
+            } else {
+                Port.cellsSet(styles, 2 + el, zero);
+            }
+            el += 1;
+        }
+        return svg;
+    }
+    public static int ssBuildInto(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, int sparse, Port.Cells styles, Port.Cells values) {
         Port.Bytes source = Port.newBytes();
         Port.Cells rules = Port.newCells();
         Port.Cells decls = Port.newCells();
@@ -892,7 +957,11 @@ final class Svgstyle {
         int el = 0;
         Port.cellsDrop(styles, 0);
         Port.cellsDrop(values, 0);
-        Port.cellsFill(styles, ssTableCells(Dom.nodeCount(nodes)), 0);
+        if (sparse == 1) {
+            ssSparseIndex(nodes, styles);
+        } else {
+            Port.cellsFill(styles, ssTableCells(Dom.nodeCount(nodes)), 0);
+        }
         while (el < Dom.nodeCount(nodes)) {
             if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) {
                 if (Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snStyle()) == 1) {
@@ -968,6 +1037,15 @@ final class Svgstyle {
         }
         return 1;
     }
+    public static int ssBuild(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells styles, Port.Cells values) {
+        // The SVG cascade of every SVG element of `nodes`, the sparse form.
+        return ssBuildInto(nodes, attrs, text, root, 1, styles, values);
+    }
+    public static int ssBuildDense(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells styles, Port.Cells values) {
+        // The same cascade as the dense table, a row every node: a packed
+        // SVG asset's (`nome.svgasset`), whose nodes are its own document's.
+        return ssBuildInto(nodes, attrs, text, root, 0, styles, values);
+    }
     public static int ssFamily(Port.Cells computed, Port.Bytes out) {
         if (Port.cellsLen(computed) <= ssStride()) {
             return 0;
@@ -984,7 +1062,7 @@ final class Svgstyle {
         }
         return 0;
     }
-    public static int ssShadow(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells styles, Port.Cells values) {
+    public static int ssShadowInto(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, int sparse, Port.Cells styles, Port.Cells values) {
         // A selector topology view keeps source IDs and immutable attributes.
         // Only the instance boundary changes: ancestors and siblings outside
         // the referenced subtree cannot match. No use-instance DOM is cloned.
@@ -999,7 +1077,16 @@ final class Svgstyle {
         Dom.nodePut(view, root, Dom.nfNext(), -1);
         Dom.nodePut(view, 0, Dom.nfFirst(), root);
         Dom.nodePut(view, 0, Dom.nfLast(), root);
-        return ssBuild(view, attrs, text, -1, styles, values);
+        return ssBuildInto(view, attrs, text, -1, sparse, styles, values);
+    }
+    public static int ssShadow(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells styles, Port.Cells values) {
+        // D1740: the sparse form (a `use` drawn in a clip path).
+        return ssShadowInto(nodes, attrs, text, root, 1, styles, values);
+    }
+    public static int ssShadowDense(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells styles, Port.Cells values) {
+        // D1740: the dense form, for a resolve plan's variants (`nome.svgresolve`),
+        // whose size bound counts a variant's cells.
+        return ssShadowInto(nodes, attrs, text, root, 0, styles, values);
     }
     public static int ssCompute(Port.Cells styles, Port.Cells values, int el, Port.Cells parent, Port.Cells out, Port.Cells dash) {
         Port.cellsDrop(out, 0);
@@ -1008,7 +1095,7 @@ final class Svgstyle {
         Port.Bytes family = Port.newBytes();
         ssFamily(parent, family);
         while (p < ssStride()) {
-            int at = ((el * ssStride()) + p) * 6;
+            int at = ssAt(styles, el, p);
             int v = ssDefault(p);
             if ((ssInherited(p) == 1) && (Port.cellsLen(parent) >= ssStride())) {
                 v = Port.cellsAt(parent, p);
@@ -1112,7 +1199,7 @@ final class Svgstyle {
         Port.Bytes raw = Port.newBytes();
         while (p < ssStride()) {
             if (ssProp(p) == word) {
-                int at = ((el * ssStride()) + p) * 6;
+                int at = ssAt(styles, el, p);
                 if (Port.cellsAt(styles, at + 5) == 1) {
                     int j = 0;
                     int n = Port.cellsAt(styles, at + 1);

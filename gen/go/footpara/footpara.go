@@ -76,6 +76,7 @@ func fpUnder(nodes *port.Cells, node int32, ancestor int32) int32 {
 }
 
 func fpRootRow(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, rel int32, node int32, page int32, prog int32, mt *port.Bytes, localrows *port.Cells) int32 {
+	localrowsV := localrows.V
 	var ar *port.Cells = port.NewCells()
 	var at *port.Bytes = port.NewBytes()
 	var cache *port.Cells = port.NewCells()
@@ -92,14 +93,16 @@ func fpRootRow(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cell
 		i += 1
 	}
 	i = usedtext.UtSlotCount() * usedtext.UtStride()
+	// D1739: into the area's own block (`ut-local`), slot by slot.
 	for i < port.CellsLen(ar) {
 		var slot int32 = (i - (usedtext.UtSlotCount() * usedtext.UtStride())) / usedtext.UtStride()
+		var row int32 = usedtext.UtAt(localrows, node, slot)
 		var source int32 = i
 		if propname.Inherits(usedtext.UtSlotRow(slot)) == 0 {
 			source = i - (usedtext.UtSlotCount() * usedtext.UtStride())
 		}
-		port.CellsPush(localrows, offset+port.CellsAt(ar, source))
-		port.CellsPush(localrows, port.CellsAt(ar, source+1))
+		localrowsV[row] = (offset + port.CellsAt(ar, source))
+		localrowsV[row+1] = port.CellsAt(ar, source+1)
 		var writer int32 = port.CellsAt(ar, source+2)
 		if writer == 0 {
 			writer = rel
@@ -107,8 +110,8 @@ func fpRootRow(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cell
 		if port.CellsAt(ar, source+2) == 1 {
 			writer = node
 		}
-		port.CellsPush(localrows, writer)
-		port.CellsPush(localrows, port.CellsAt(ar, source+3))
+		localrowsV[row+2] = writer
+		localrowsV[row+3] = port.CellsAt(ar, source+3)
 		i += usedtext.UtStride()
 	}
 	return node
@@ -352,7 +355,6 @@ func fpAnchors(records *port.Cells, from int32, want int32, boxes *port.Cells, n
 }
 
 func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, records *port.Cells, from int32, want int32, cursor *port.Cells, state *port.Cells, rel int32, page int32, prog int32, avail int32, room int32, x int32, bottom int32, mode int32, dir int32, root int32, vw int32, vh int32, info *port.Cells, nextcursor *port.Cells, nextstate *port.Cells, status *port.Cells, tape *port.Cells, plinks *port.Cells, anchors *port.Cells, unicode *port.Cells) int32 {
-	rowsV := rows.V
 	stateV := state.V
 	port.CellsDrop(info, 0)
 	port.CellsDrop(status, 0)
@@ -400,32 +402,30 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	var started int32 = 0
 	FpCopy(nodes, ns)
 	FpCopy(text, txt)
-	port.CellsDrop(localrows, 0)
-	usedtext.UtLegacy(rows, localrows)
 	FpCopy(pgen, pg)
 	for i < port.BlobLen(t) {
 		port.BytesPush(mt, port.BlobU8(t, i))
 		i += 1
 	}
 	var area int32 = dom.NewElement(ns, 0, 0, -1, 0)
-	for port.CellsLen(localrows) < ((area * usedtext.UtSlotCount()) * usedtext.UtStride()) {
-		port.CellsPush(localrows, 0)
-		port.CellsPush(localrows, 0)
-		port.CellsPush(localrows, -1)
-		port.CellsPush(localrows, 0)
-	}
-	fpRootRow(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows)
-	if usedtext.UtDenseLen(rows) < int32(len(rowsV)) {
-		var dense int32 = port.CellsLen(localrows)
-		var sparse int32 = usedtext.UtDenseLen(rows)
-		for sparse < (int32(len(rowsV)) - 3) {
-			port.CellsPush(localrows, rowsV[sparse])
-			sparse += 1
+	var own *port.Cells = port.NewCells()
+	port.CellsPush(own, area)
+	i = 0
+	for i < int32(len(stateV)) {
+		if stateV[i] == 2 {
+			if dom.NodeAt(ns, i, dom.NfKind()) != dom.NkText() {
+				port.CellsPush(own, i)
+			}
 		}
-		port.CellsPush(localrows, dense)
-		port.CellsPush(localrows, rowsV[int32(len(rowsV))-2])
-		port.CellsPush(localrows, -1156001)
+		i += 1
 	}
+	i = from
+	for i < (from + want) {
+		port.CellsPush(own, footnote.FnRecordAt(records, i, 1))
+		i += 1
+	}
+	usedtext.UtLocal(rows, area+1, own, localrows)
+	fpRootRow(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows)
 	i = 0
 	for i < int32(len(stateV)) {
 		if stateV[i] == 2 {

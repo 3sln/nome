@@ -1928,6 +1928,140 @@ final class Usedtext {
         }
         return n;
     }
+    public static int utLocalEmpty(Port.Cells out) {
+        // Push an empty block (flags nought; every slot start 0, length 0,
+        // writer -1, keyword 0) and answer its first slot.
+        int first = Port.cellsLen(out) + 1;
+        int s = 0;
+        Port.cellsPush(out, 0);
+        while (s < utSlotCount()) {
+            Port.cellsPush(out, 0);
+            Port.cellsPush(out, 0);
+            Port.cellsPush(out, -1);
+            Port.cellsPush(out, 0);
+            s += 1;
+        }
+        return first;
+    }
+    public static int utLocal(Port.Cells rows, int count, Port.Cells own, Port.Cells out) {
+        // `rows` for `count` nodes as an indexed table on `out`, each node
+        // in `own` (below `count`) with a block of its own. Answers the
+        // cells it added beyond `rows`' own length (what a caller copies
+        // per call beyond the document's table).
+        Port.cellsDrop(out, 0);
+        int n = utNodeCount(rows);
+        int indexed = utIndexed(rows);
+        int dense = utDenseLen(rows);
+        int span = count;
+        int oldcap = 0;
+        int el = 0;
+        if (indexed == 1) {
+            oldcap = utIndexCap(rows);
+            if (oldcap > span) {
+                span = oldcap;
+            }
+        }
+        Port.cellsPush(out, utIndexMagic());
+        Port.cellsPush(out, span);
+        Port.cellsPush(out, count);
+        int start = utIndexBase() + (2 * span);
+        int shift = 0;
+        int empty = -1;
+        if (indexed == 1) {
+            shift = start - utBlocksStart(rows);
+        }
+        // The index: a filled node's block where the copy puts it.
+        while (el < span) {
+            if (indexed == 1) {
+                if (el < oldcap) {
+                    int b = utNodeBlock(rows, el);
+                    int p = utNodeParent(rows, el);
+                    if (b >= 0) {
+                        Port.cellsPush(out, b + shift);
+                    } else {
+                        Port.cellsPush(out, -1);
+                    }
+                    Port.cellsPush(out, p);
+                } else {
+                    Port.cellsPush(out, -1);
+                    Port.cellsPush(out, -1);
+                }
+            } else {
+                if (el < n) {
+                    Port.cellsPush(out, (start + (el * utBlockSize())) + 1);
+                } else {
+                    Port.cellsPush(out, -1);
+                }
+                Port.cellsPush(out, -1);
+            }
+            el += 1;
+        }
+        // The blocks, as they are (a dense table: a block a node).
+        if (indexed == 1) {
+            int i = utBlocksStart(rows);
+            while (i < dense) {
+                Port.cellsPush(out, Port.cellsAt(rows, i));
+                i += 1;
+            }
+        } else {
+            int e = 0;
+            while (e < n) {
+                int s = 0;
+                Port.cellsPush(out, 0);
+                while (s < (utSlotCount() * utStride())) {
+                    Port.cellsPush(out, Port.cellsAt(rows, (e * (utSlotCount() * utStride())) + s));
+                    s += 1;
+                }
+                e += 1;
+            }
+        }
+        // A node below `count` the table did not fill: the empty row.
+        el = 0;
+        while (el < count) {
+            if (Port.cellsAt(out, utIndexBase() + (2 * el)) < 0) {
+                if (empty < 0) {
+                    empty = utLocalEmpty(out);
+                }
+                Port.cellsSet(out, utIndexBase() + (2 * el), empty);
+            }
+            el += 1;
+        }
+        // A block of its own for every node in `own` (once each).
+        int mine = Port.cellsLen(out);
+        int k = 0;
+        while (k < Port.cellsLen(own)) {
+            int o = Port.cellsAt(own, k);
+            if ((o >= 0) && (o < count)) {
+                int from = Port.cellsAt(out, utIndexBase() + (2 * o));
+                if (from < mine) {
+                    int flags = Port.cellsAt(out, from - 1);
+                    int to = Port.cellsLen(out) + 1;
+                    int s = 0;
+                    Port.cellsPush(out, flags);
+                    while (s < (utSlotCount() * utStride())) {
+                        int v = Port.cellsAt(out, from + s);
+                        Port.cellsPush(out, v);
+                        s += 1;
+                    }
+                    Port.cellsSet(out, utIndexBase() + (2 * o), to);
+                }
+            }
+            k += 1;
+        }
+        // The sparse rows and their trailer, the start moved.
+        if (dense < Port.cellsLen(rows)) {
+            int tail = Port.cellsLen(out);
+            int i = dense;
+            while (i < (Port.cellsLen(rows) - 3)) {
+                Port.cellsPush(out, Port.cellsAt(rows, i));
+                i += 1;
+            }
+            Port.cellsPush(out, tail);
+            Port.cellsPush(out, Port.cellsAt(rows, Port.cellsLen(rows) - 2));
+            Port.cellsPush(out, -1156001);
+        }
+        return Port.cellsLen(out) - Port.cellsLen(rows);
+    }
     public static int utRowWord(byte[] t, Port.Cells rows, int i, int slot, int table) {
         // Which word of `table` the text of row `i` (`ut-at`'s answer for
         // `slot`, not -1) is, or -1. D1526: a dense row's from its keyword

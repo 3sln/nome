@@ -8,6 +8,35 @@ internal static class Svgstyle {
     public static int SsStride() {
         return 69;
     }
+    public static int SsSparseMagic() {
+        return -1191001;
+    }
+    public static int SsAt(Port.Cells styles, int el, int p) {
+        // Where node `el`'s candidate for slot `p` starts: six cells, the
+        // value's start and length in `values`, rank, specificity, order
+        // and whether it is set.
+        if (Port.CellsLen(styles) > 1) {
+            if (Port.CellsAt(styles, 0) == SsSparseMagic()) {
+                int n = Port.CellsAt(styles, 1);
+                if ((el < 0) || (el >= n)) {
+                    return (2 + n) + (p * 6);
+                }
+                return Port.CellsAt(styles, 2 + el) + (p * 6);
+            }
+        }
+        return ((el * SsStride()) + p) * 6;
+    }
+    public static int SsSetAt(Port.Cells styles, int el, int p) {
+        // 1 when node `el` holds a candidate for slot `p`.
+        int at = SsAt(styles, el, p);
+        return Port.CellsAt(styles, at + 5);
+    }
+    public static int SsClear(Port.Cells styles, int el, int p) {
+        // Node `el`'s candidate for slot `p` no longer set.
+        int at = SsAt(styles, el, p);
+        Port.CellsSet(styles, at + 5, 0);
+        return 0;
+    }
     public static int SsProp(int i) {
         // B17 (D1396): the device-cmyk() inks of fill, stroke and color
         // (css-color-5 §6, `nome.cmyk`'s space id) and baseline-shift.
@@ -770,7 +799,7 @@ internal static class Svgstyle {
         if ((SsDecode(b, p, SsDefault(p), Port.NewCells()) == Vectorpath.VpError()) && (SsProfileColour(b, p) == 0)) {
             return 0;
         }
-        int at = ((el * SsStride()) + p) * 6;
+        int at = SsAt(styles, el, p);
         if (Port.CellsAt(styles, at + 5) == 1) {
             if (rank < Port.CellsAt(styles, at + 2)) {
                 return 0;
@@ -883,7 +912,43 @@ internal static class Svgstyle {
         // ceiling it is refused by name (`lk-arena-room`).
         return Limits.LkArenaRoom((((long) n) * ((long) SsStride())) * ((long) 6));
     }
-    public static int SsBuild(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells styles, Port.Cells values) {
+    public static int SsSparseCells(int n, int svg) {
+        // D1740: the cells of the sparse table of `n` nodes holding `svg`
+        // SVG elements -- the header, a cell a node, the zero row and a row
+        // an element -- in 64 bits, refused by name past the arena ceiling.
+        return Limits.LkArenaRoom((((long) 2) + ((long) n)) + (((((long) svg) + ((long) 1)) * ((long) SsStride())) * ((long) 6)));
+    }
+    internal static int SsSparseIndex(Port.Cells nodes, Port.Cells styles) {
+        // D1740: the sparse table's header and rows, every row nought:
+        // `[magic n]`, each node's row (an SVG element its own, in node
+        // order, every other node the zero row), the zero row, the rows.
+        int n = Dom.NodeCount(nodes);
+        int svg = 0;
+        int el = 0;
+        while (el < n) {
+            if ((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && (Dom.NodeAt(nodes, el, Dom.NfNs()) == 2)) {
+                svg += 1;
+            }
+            el += 1;
+        }
+        Port.CellsFill(styles, SsSparseCells(n, svg), 0);
+        Port.CellsSet(styles, 0, SsSparseMagic());
+        Port.CellsSet(styles, 1, n);
+        int zero = 2 + n;
+        int next = (2 + n) + (SsStride() * 6);
+        el = 0;
+        while (el < n) {
+            if ((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && (Dom.NodeAt(nodes, el, Dom.NfNs()) == 2)) {
+                Port.CellsSet(styles, 2 + el, next);
+                next += SsStride() * 6;
+            } else {
+                Port.CellsSet(styles, 2 + el, zero);
+            }
+            el += 1;
+        }
+        return svg;
+    }
+    public static int SsBuildInto(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, int sparse, Port.Cells styles, Port.Cells values) {
         Port.Bytes source = Port.NewBytes();
         Port.Cells rules = Port.NewCells();
         Port.Cells decls = Port.NewCells();
@@ -892,7 +957,11 @@ internal static class Svgstyle {
         int el = 0;
         Port.CellsDrop(styles, 0);
         Port.CellsDrop(values, 0);
-        Port.CellsFill(styles, SsTableCells(Dom.NodeCount(nodes)), 0);
+        if (sparse == 1) {
+            SsSparseIndex(nodes, styles);
+        } else {
+            Port.CellsFill(styles, SsTableCells(Dom.NodeCount(nodes)), 0);
+        }
         while (el < Dom.NodeCount(nodes)) {
             if ((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && (Dom.NodeAt(nodes, el, Dom.NfNs()) == 2)) {
                 if (Svgdata.SdIs(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), Svgdata.SnStyle()) == 1) {
@@ -968,6 +1037,15 @@ internal static class Svgstyle {
         }
         return 1;
     }
+    public static int SsBuild(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells styles, Port.Cells values) {
+        // The SVG cascade of every SVG element of `nodes`, the sparse form.
+        return SsBuildInto(nodes, attrs, text, root, 1, styles, values);
+    }
+    public static int SsBuildDense(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells styles, Port.Cells values) {
+        // The same cascade as the dense table, a row every node: a packed
+        // SVG asset's (`nome.svgasset`), whose nodes are its own document's.
+        return SsBuildInto(nodes, attrs, text, root, 0, styles, values);
+    }
     public static int SsFamily(Port.Cells computed, Port.Bytes @out) {
         if (Port.CellsLen(computed) <= SsStride()) {
             return 0;
@@ -984,7 +1062,7 @@ internal static class Svgstyle {
         }
         return 0;
     }
-    public static int SsShadow(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells styles, Port.Cells values) {
+    public static int SsShadowInto(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, int sparse, Port.Cells styles, Port.Cells values) {
         // A selector topology view keeps source IDs and immutable attributes.
         // Only the instance boundary changes: ancestors and siblings outside
         // the referenced subtree cannot match. No use-instance DOM is cloned.
@@ -999,7 +1077,16 @@ internal static class Svgstyle {
         Dom.NodePut(view, root, Dom.NfNext(), -1);
         Dom.NodePut(view, 0, Dom.NfFirst(), root);
         Dom.NodePut(view, 0, Dom.NfLast(), root);
-        return SsBuild(view, attrs, text, -1, styles, values);
+        return SsBuildInto(view, attrs, text, -1, sparse, styles, values);
+    }
+    public static int SsShadow(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells styles, Port.Cells values) {
+        // D1740: the sparse form (a `use` drawn in a clip path).
+        return SsShadowInto(nodes, attrs, text, root, 1, styles, values);
+    }
+    public static int SsShadowDense(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells styles, Port.Cells values) {
+        // D1740: the dense form, for a resolve plan's variants (`nome.svgresolve`),
+        // whose size bound counts a variant's cells.
+        return SsShadowInto(nodes, attrs, text, root, 0, styles, values);
     }
     public static int SsCompute(Port.Cells styles, Port.Cells values, int el, Port.Cells parent, Port.Cells @out, Port.Cells dash) {
         Port.CellsDrop(@out, 0);
@@ -1008,7 +1095,7 @@ internal static class Svgstyle {
         Port.Bytes family = Port.NewBytes();
         SsFamily(parent, family);
         while (p < SsStride()) {
-            int at = ((el * SsStride()) + p) * 6;
+            int at = SsAt(styles, el, p);
             int v = SsDefault(p);
             if ((SsInherited(p) == 1) && (Port.CellsLen(parent) >= SsStride())) {
                 v = Port.CellsAt(parent, p);
@@ -1112,7 +1199,7 @@ internal static class Svgstyle {
         Port.Bytes raw = Port.NewBytes();
         while (p < SsStride()) {
             if (SsProp(p) == word) {
-                int at = ((el * SsStride()) + p) * 6;
+                int at = SsAt(styles, el, p);
                 if (Port.CellsAt(styles, at + 5) == 1) {
                     int j = 0;
                     int n = Port.CellsAt(styles, at + 1);

@@ -81,14 +81,16 @@ pub(crate) fn fp_root_row(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: 
         i += 1;
     }
     i = ut_slot_count() * ut_stride();
+    // D1739: into the area's own block (`ut-local`), slot by slot.
     while i < crate::port::cells_len(ar) {
         let slot: i32 = (i - (ut_slot_count() * ut_stride())) / ut_stride();
+        let row: i32 = ut_at(localrows, node, slot);
         let mut source: i32 = i;
         if inherits(ut_slot_row(slot)) == 0 {
             source = i - (ut_slot_count() * ut_stride());
         }
-        crate::port::cells_push(localrows, offset + crate::port::cells_at(ar, source));
-        crate::port::cells_push(localrows, crate::port::cells_at(ar, source + 1));
+        crate::port::cells_set(localrows, row, offset + crate::port::cells_at(ar, source));
+        crate::port::cells_set(localrows, row + 1, crate::port::cells_at(ar, source + 1));
         let mut writer: i32 = crate::port::cells_at(ar, source + 2);
         if writer == 0 {
             writer = rel;
@@ -96,8 +98,8 @@ pub(crate) fn fp_root_row(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: 
         if crate::port::cells_at(ar, source + 2) == 1 {
             writer = node;
         }
-        crate::port::cells_push(localrows, writer);
-        crate::port::cells_push(localrows, crate::port::cells_at(ar, source + 3));
+        crate::port::cells_set(localrows, row + 2, writer);
+        crate::port::cells_set(localrows, row + 3, crate::port::cells_at(ar, source + 3));
         i += ut_stride();
     }
     return node;
@@ -372,32 +374,30 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     let mut started: i32 = 0;
     fp_copy(nodes, ns);
     fp_copy(text, txt);
-    crate::port::cells_drop(localrows, 0);
-    ut_legacy(rows, localrows);
     fp_copy(pgen, pg);
     while i < crate::port::blob_len(t) {
         crate::port::bytes_push(mt, crate::port::blob_u8(t, i));
         i += 1;
     }
     let area: i32 = new_element(ns, 0, 0, -1, 0);
-    while crate::port::cells_len(localrows) < ((area * ut_slot_count()) * ut_stride()) {
-        crate::port::cells_push(localrows, 0);
-        crate::port::cells_push(localrows, 0);
-        crate::port::cells_push(localrows, -1);
-        crate::port::cells_push(localrows, 0);
-    }
-    fp_root_row(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows);
-    if ut_dense_len(rows) < crate::port::cells_len(rows) {
-        let dense: i32 = crate::port::cells_len(localrows);
-        let mut sparse: i32 = ut_dense_len(rows);
-        while sparse < (crate::port::cells_len(rows) - 3) {
-            crate::port::cells_push(localrows, crate::port::cells_at(rows, sparse));
-            sparse += 1;
+    let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(own, area);
+    i = 0;
+    while i < crate::port::cells_len(state) {
+        if crate::port::cells_at(state, i) == 2 {
+            if node_at(ns, i, nf_kind()) != nk_text() {
+                crate::port::cells_push(own, i);
+            }
         }
-        crate::port::cells_push(localrows, dense);
-        crate::port::cells_push(localrows, crate::port::cells_at(rows, crate::port::cells_len(rows) - 2));
-        crate::port::cells_push(localrows, -1156001);
+        i += 1;
     }
+    i = from;
+    while i < (from + want) {
+        crate::port::cells_push(own, fn_record_at(records, i, 1));
+        i += 1;
+    }
+    ut_local(rows, area + 1, own, localrows);
+    fp_root_row(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows);
     i = 0;
     while i < crate::port::cells_len(state) {
         if crate::port::cells_at(state, i) == 2 {

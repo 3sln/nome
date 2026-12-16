@@ -595,7 +595,7 @@ func slProfiled(ss *port.Cells, sv *port.Cells, target int32, p int32) int32 {
 	// (`ss-profile-colour`), which the computed table cannot read before the
 	// profiles are fetched: where the computed value then has none, the
 	// candidate is kept for `si-profile-colours`.
-	var at int32 = ((target * svgstyle.SsStride()) + p) * 6
+	var at int32 = svgstyle.SsAt(ss, target, p)
 	if ssV[at+5] != 1 {
 		return 0
 	}
@@ -707,7 +707,7 @@ func SlStyled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32
 					var prop int32 = port.CellsAt(props, p)
 					if ((prop >= 0) && (p != 60)) && ((slProfiled(ss, sv, target, p) == 0) || (substitute.SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, port.NewBytes(), port.NewCells()) == 1)) {
 						if p != 12 {
-							port.CellsSet(ss, (((target*svgstyle.SsStride())+p)*6)+5, 0)
+							svgstyle.SsClear(ss, target, p)
 						}
 						if ((p == 12) || (p == 41)) || ((p == 33) || (p == 34)) {
 							var writer *port.Cells = port.NewCells()
@@ -746,9 +746,9 @@ func SlStyled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32
 			pair += 2
 		}
 		var selectedRoot int32 = port.CellsAt(selected, 0)
-		port.CellsSet(ss, (((selectedRoot*svgstyle.SsStride())+54)*6)+5, 0)
-		port.CellsSet(ss, (((selectedRoot*svgstyle.SsStride())+55)*6)+5, 0)
-		port.CellsSet(ss, (((selectedRoot*svgstyle.SsStride())+57)*6)+5, 0)
+		svgstyle.SsClear(ss, selectedRoot, 54)
+		svgstyle.SsClear(ss, selectedRoot, 55)
+		svgstyle.SsClear(ss, selectedRoot, 57)
 		svgasset.SaRestyle(out, own, oa, ot, ss, sv)
 	}
 	return svgasset.SaContextSet(out, 1, base, port.NewCells(), port.NewCells(), port.NewCells())

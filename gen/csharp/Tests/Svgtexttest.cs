@@ -311,4 +311,48 @@ public static class Svgtexttest {
         Port.AssertEq(Port.CellsLen(cps), 2, "foreign namespace subtree is not SVG text");
         Port.AssertEq(Port.CellsAt(cps, 1), 66, "foreign characters do not consume position indices");
     }
+    [Xunit.Fact]
+    public static void TestSvgCascadeSparseIsTheDense() {
+        Port.Cells n = Port.NewCells();
+        Port.Cells a = Port.NewCells();
+        Port.Cells tx = Port.NewCells();
+        int root = Xmlread.XrRead(Port.TextBlob("<html><body><p>x</p><div><i/><b/></div><svg xmlns='http://www.w3.org/2000/svg'><style>rect{fill:red}g rect{stroke:blue}</style><g opacity='.5'><rect id='r' style='stroke-width:3' width='4'/></g><mask id='m'><rect fill='white'/></mask></svg><p/></body></html>"), n, a, tx);
+        Port.Cells ds = Port.NewCells();
+        Port.Cells dv = Port.NewCells();
+        Port.Cells ps = Port.NewCells();
+        Port.Cells pv = Port.NewCells();
+        int el = 0;
+        int wrong = 0;
+        int svg = 0;
+        int seen = 0;
+        Svgstyle.SsBuildDense(n, a, tx, root, ds, dv);
+        Svgstyle.SsBuild(n, a, tx, root, ps, pv);
+        while (el < Dom.NodeCount(n)) {
+            int p = 0;
+            if ((Dom.NodeAt(n, el, Dom.NfKind()) == Dom.NkElement()) && (Dom.NodeAt(n, el, Dom.NfNs()) == 2)) {
+                svg += 1;
+            }
+            while (p < Svgstyle.SsStride()) {
+                int i = Svgstyle.SsAt(ds, el, p);
+                int j = Svgstyle.SsAt(ps, el, p);
+                int k = 0;
+                if (Port.CellsAt(ds, i + 5) == 1) {
+                    seen += 1;
+                }
+                while (k < 6) {
+                    if (Port.CellsAt(ds, i + k) != Port.CellsAt(ps, j + k)) {
+                        wrong += 1;
+                    }
+                    k += 1;
+                }
+                p += 1;
+            }
+            el += 1;
+        }
+        Port.AssertEq(wrong, 0, "every node's every candidate as the dense table's");
+        Port.AssertEq(Port.CellsLen(pv), Port.CellsLen(dv), "the same values");
+        Port.AssertThat(seen > 4, "the sheet, the attributes and the style attribute set candidates");
+        Port.AssertEq(svg, 6, "svg, style, g, rect, mask, rect: six SVG elements");
+        Port.AssertEq(Port.CellsLen(ps), (2 + Dom.NodeCount(n)) + ((svg + 1) * (Svgstyle.SsStride() * 6)), "a cell a node, the zero row and a row an SVG element");
+    }
 }

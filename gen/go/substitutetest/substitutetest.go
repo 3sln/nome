@@ -368,6 +368,67 @@ func TestEveryFilledRowHoldsItsKeywordId(t *testing.T) {
 	port.AssertEq(t, usedtext.UtWriter(rows, p2, usedtext.UsFloat()), p2, "p2's own float is p2's")
 	port.AssertEq(t, usedtext.UtWriter(rows, p1, usedtext.UsDisplay()), p1, "and an initial value is written on the node asking")
 	port.AssertEq(t, usedtext.UtWriter(rows, p2, usedtext.UsColor()), div, "an inherited color is its writer's, one step up from p2")
+	// D1739 (ST40 (b)): A FOOTNOTE AREA'S COPY IS INDEXED. `ut-local`
+	// over five nodes (the four and an area), p1 and the area owning
+	// their blocks, answers every cell the dense copy (`ut-legacy`,
+	// padded with empty rows to the area) answers, and a write to
+	// p1's own block reaches neither p0 nor p2.
+	var local *port.Cells = port.NewCells()
+	var dense *port.Cells = port.NewCells()
+	var own *port.Cells = port.NewCells()
+	var el int32 = 0
+	var wrong int32 = 0
+	port.CellsPush(own, p1)
+	port.CellsPush(own, 4)
+	port.CellsPush(own, p1)
+	usedtext.UtLocal(rows, 5, own, local)
+	usedtext.UtLegacy(rows, dense)
+	port.AssertEq(t, usedtext.UtNodeCount(local), 5, "the area is a node of the copy")
+	for el < 5 {
+		var s int32 = 0
+		for s < usedtext.UtSlotCount() {
+			var i int32 = usedtext.UtAt(local, el, s)
+			var k int32 = 0
+			if el < 4 {
+				var j int32 = usedtext.UtAt(dense, el, s)
+				for k < 4 {
+					if port.CellsAt(local, i+k) != port.CellsAt(dense, j+k) {
+						if k != 2 {
+							wrong += 1
+						}
+					}
+					k += 1
+				}
+				if usedtext.UtWriter(local, el, s) != usedtext.UtWriter(dense, el, s) {
+					wrong += 1
+				}
+			} else {
+				if port.CellsAt(local, i) != 0 {
+					wrong += 1
+				}
+				if port.CellsAt(local, i+1) != 0 {
+					wrong += 1
+				}
+				if port.CellsAt(local, i+2) != -1 {
+					wrong += 1
+				}
+				if port.CellsAt(local, i+3) != 0 {
+					wrong += 1
+				}
+			}
+			s += 1
+		}
+		el += 1
+	}
+	port.AssertEq(t, wrong, 0, "every node's every slot as the dense copy's")
+	port.AssertThat(t, usedtext.UtNodeBlock(local, p1) != usedtext.UtNodeBlock(local, p0), "p1 owns its block")
+	port.AssertEq(t, usedtext.UtNodeBlock(local, p2), usedtext.UtNodeBlock(local, p0), "p2 still shares p0's")
+	port.AssertEq(t, usedtext.UtDenseLen(local)-usedtext.UtBlocksStart(local), 5*usedtext.UtBlockSize(), "the two, the empty row, p1's and the area's: p1 copied once")
+	var written int32 = usedtext.UtAt(local, p1, usedtext.UsFloat())
+	var theirs int32 = usedtext.UtAt(local, p0, usedtext.UsFloat())
+	var source int32 = usedtext.UtAt(rows, p0, usedtext.UsFloat())
+	port.CellsSet(local, written, 77)
+	port.AssertEq(t, port.CellsAt(local, theirs), port.CellsAt(rows, source), "p1's write is p1's alone")
 }
 
 func TestTheMarginRootRowsHoldTheirKeywordIds(t *testing.T) {

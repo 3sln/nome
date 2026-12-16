@@ -28,6 +28,42 @@ func SsStride() int32 {
 	return 69
 }
 
+func SsSparseMagic() int32 {
+	return -1191001
+}
+
+func SsAt(styles *port.Cells, el int32, p int32) int32 {
+	stylesV := styles.V
+	// Where node `el`'s candidate for slot `p` starts: six cells, the
+	// value's start and length in `values`, rank, specificity, order
+	// and whether it is set.
+	if int32(len(stylesV)) > 1 {
+		if stylesV[0] == SsSparseMagic() {
+			var n int32 = stylesV[1]
+			if (el < 0) || (el >= n) {
+				return (2 + n) + (p * 6)
+			}
+			return stylesV[2+el] + (p * 6)
+		}
+	}
+	return ((el * SsStride()) + p) * 6
+}
+
+func SsSetAt(styles *port.Cells, el int32, p int32) int32 {
+	stylesV := styles.V
+	// 1 when node `el` holds a candidate for slot `p`.
+	var at int32 = SsAt(styles, el, p)
+	return stylesV[at+5]
+}
+
+func SsClear(styles *port.Cells, el int32, p int32) int32 {
+	stylesV := styles.V
+	// Node `el`'s candidate for slot `p` no longer set.
+	var at int32 = SsAt(styles, el, p)
+	stylesV[at+5] = 0
+	return 0
+}
+
 func SsProp(i int32) int32 {
 	// B17 (D1396): the device-cmyk() inks of fill, stroke and color
 	// (css-color-5 §6, `nome.cmyk`'s space id) and baseline-shift.
@@ -806,7 +842,7 @@ func SsCandidate(styles *port.Cells, values *port.Cells, el int32, p int32, b []
 	if (SsDecode(b, p, SsDefault(p), port.NewCells()) == vectorpath.VpError()) && (SsProfileColour(b, p) == 0) {
 		return 0
 	}
-	var at int32 = ((el * SsStride()) + p) * 6
+	var at int32 = SsAt(styles, el, p)
 	if stylesV[at+5] == 1 {
 		if rank < stylesV[at+2] {
 			return 0
@@ -925,7 +961,45 @@ func SsTableCells(n int32) int32 {
 	return limits.LkArenaRoom((int64(n) * int64(SsStride())) * int64(6))
 }
 
-func SsBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, styles *port.Cells, values *port.Cells) int32 {
+func SsSparseCells(n int32, svg int32) int32 {
+	// D1740: the cells of the sparse table of `n` nodes holding `svg`
+	// SVG elements -- the header, a cell a node, the zero row and a row
+	// an element -- in 64 bits, refused by name past the arena ceiling.
+	return limits.LkArenaRoom((int64(2) + int64(n)) + (((int64(svg) + int64(1)) * int64(SsStride())) * int64(6)))
+}
+
+func ssSparseIndex(nodes *port.Cells, styles *port.Cells) int32 {
+	// D1740: the sparse table's header and rows, every row nought:
+	// `[magic n]`, each node's row (an SVG element its own, in node
+	// order, every other node the zero row), the zero row, the rows.
+	var n int32 = dom.NodeCount(nodes)
+	var svg int32 = 0
+	var el int32 = 0
+	for el < n {
+		if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2) {
+			svg += 1
+		}
+		el += 1
+	}
+	port.CellsFill(styles, SsSparseCells(n, svg), 0)
+	port.CellsSet(styles, 0, SsSparseMagic())
+	port.CellsSet(styles, 1, n)
+	var zero int32 = 2 + n
+	var next int32 = (2 + n) + (SsStride() * 6)
+	el = 0
+	for el < n {
+		if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2) {
+			port.CellsSet(styles, 2+el, next)
+			next += SsStride() * 6
+		} else {
+			port.CellsSet(styles, 2+el, zero)
+		}
+		el += 1
+	}
+	return svg
+}
+
+func SsBuildInto(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, sparse int32, styles *port.Cells, values *port.Cells) int32 {
 	var source *port.Bytes = port.NewBytes()
 	var rules *port.Cells = port.NewCells()
 	var decls *port.Cells = port.NewCells()
@@ -934,7 +1008,11 @@ func SsBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32,
 	var el int32 = 0
 	port.CellsDrop(styles, 0)
 	port.CellsDrop(values, 0)
-	port.CellsFill(styles, SsTableCells(dom.NodeCount(nodes)), 0)
+	if sparse == 1 {
+		ssSparseIndex(nodes, styles)
+	} else {
+		port.CellsFill(styles, SsTableCells(dom.NodeCount(nodes)), 0)
+	}
 	for el < dom.NodeCount(nodes) {
 		if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2) {
 			if svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnStyle()) == 1 {
@@ -1011,6 +1089,17 @@ func SsBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32,
 	return 1
 }
 
+func SsBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, styles *port.Cells, values *port.Cells) int32 {
+	// The SVG cascade of every SVG element of `nodes`, the sparse form.
+	return SsBuildInto(nodes, attrs, text, root, 1, styles, values)
+}
+
+func SsBuildDense(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, styles *port.Cells, values *port.Cells) int32 {
+	// The same cascade as the dense table, a row every node: a packed
+	// SVG asset's (`nome.svgasset`), whose nodes are its own document's.
+	return SsBuildInto(nodes, attrs, text, root, 0, styles, values)
+}
+
 func SsFamily(computed *port.Cells, out *port.Bytes) int32 {
 	computedV := computed.V
 	if int32(len(computedV)) <= SsStride() {
@@ -1029,7 +1118,7 @@ func SsFamily(computed *port.Cells, out *port.Bytes) int32 {
 	return 0
 }
 
-func SsShadow(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, styles *port.Cells, values *port.Cells) int32 {
+func SsShadowInto(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, sparse int32, styles *port.Cells, values *port.Cells) int32 {
 	nodesV := nodes.V
 	// A selector topology view keeps source IDs and immutable attributes.
 	// Only the instance boundary changes: ancestors and siblings outside
@@ -1045,7 +1134,18 @@ func SsShadow(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32
 	dom.NodePut(view, root, dom.NfNext(), -1)
 	dom.NodePut(view, 0, dom.NfFirst(), root)
 	dom.NodePut(view, 0, dom.NfLast(), root)
-	return SsBuild(view, attrs, text, -1, styles, values)
+	return SsBuildInto(view, attrs, text, -1, sparse, styles, values)
+}
+
+func SsShadow(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, styles *port.Cells, values *port.Cells) int32 {
+	// D1740: the sparse form (a `use` drawn in a clip path).
+	return SsShadowInto(nodes, attrs, text, root, 1, styles, values)
+}
+
+func SsShadowDense(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, styles *port.Cells, values *port.Cells) int32 {
+	// D1740: the dense form, for a resolve plan's variants (`nome.svgresolve`),
+	// whose size bound counts a variant's cells.
+	return SsShadowInto(nodes, attrs, text, root, 0, styles, values)
 }
 
 func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Cells, out *port.Cells, dash *port.Cells) int32 {
@@ -1056,7 +1156,7 @@ func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Ce
 	var family *port.Bytes = port.NewBytes()
 	SsFamily(parent, family)
 	for p < SsStride() {
-		var at int32 = ((el * SsStride()) + p) * 6
+		var at int32 = SsAt(styles, el, p)
 		var v int32 = SsDefault(p)
 		if (ssInherited(p) == 1) && (int32(len(parentV)) >= SsStride()) {
 			v = parentV[p]
@@ -1168,7 +1268,7 @@ func SsLength(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *
 	var raw *port.Bytes = port.NewBytes()
 	for p < SsStride() {
 		if SsProp(p) == word {
-			var at int32 = ((el * SsStride()) + p) * 6
+			var at int32 = SsAt(styles, el, p)
 			if stylesV[at+5] == 1 {
 				var j int32 = 0
 				var n int32 = stylesV[at+1]

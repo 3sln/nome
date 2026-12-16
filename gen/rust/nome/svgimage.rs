@@ -168,7 +168,7 @@ pub fn si_profile_colours(mut profiles: &mut crate::port::Cells, mut asset: &mut
     while el < node_count(nodes) {
         let mut p: i32 = 0;
         while p < ss_stride() {
-            let at: i32 = ((el * ss_stride()) + p) * 6;
+            let at: i32 = ss_at(styles, el, p);
             if (si_profiled(p) == 1) && (crate::port::cells_at(styles, at + 5) == 1) {
                 let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
                 let out: &mut Vec<u8> = &mut Vec::<u8>::new();

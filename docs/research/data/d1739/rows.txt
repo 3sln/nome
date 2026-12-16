@@ -1,0 +1,15 @@
+# D1739/D1740: the engine rows' first form -- the stage's Go allocation (TotalAlloc, one run),
+# 100 -> 800 pages, n pages each a paragraph with an inline footnote and ten blocks (projection),
+# or each a box masked by one inline SVG mask (emission, the box with a blue background).
+# Main 4ceb780df's gen against the change, the same engine.go.
+notes (projection)  main   6.45e+09 -> 3.91e+11  60.61x
+notes (projection)  after  2.43e+09 -> 1.49e+11  61.17x
+masks (emission)    main   2.74e+08 -> 1.64e+10  59.80x
+masks (emission)    after  5.80e+07 -> 2.62e+09  45.22x
+# Still quadratic after: Go alloc_space profiles at 200 pages (pprof, MemProfileRate 64 KiB):
+# notes: 9.40 GB, footpara.FpLayout 99%, of it unitfaces.UfUsedFill 75% (usedlen.UlFill / ulEvalText 71%),
+#        footpara.FpCosts 50% (the calls), usedtext.UtLocal 9%, textpass 6%, footpara.FpCopy 6%, layoutfill.LoDisplay 2%
+# masks: 0.18 GB, paint.PaGroupMarks 140 MB of the 206 MB port.CellsPush (78%), svgasset.SaCopy 9 MB
+# The counted rows (bb engine "copy no whole", n = 50 -> 400 pages of ~14n nodes, a call a page):
+D1739 cells beyond the document's index   fixed 7.52e+04 -> 6.02e+05  8.00x
+D1740 cascade cells beyond a cell a node  fixed 8.29e+04 -> 6.63e+05  8.00x

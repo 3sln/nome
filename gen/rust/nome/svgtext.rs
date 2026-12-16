@@ -1039,7 +1039,7 @@ pub(crate) fn st_render(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
         let mut pad: i32 = 0;
         st_style(offsets, computed, owner, paint);
         if crate::port::cells_at(paint, 11) == 0 {
-            while (paint_owner > 0) && ((crate::port::cells_at(styles, (((paint_owner * ss_stride()) + 1) * 6) + 5) == 0) && (crate::port::cells_at(offsets, node_at(nodes, paint_owner, nf_parent())) >= 0)) {
+            while (paint_owner > 0) && ((ss_set_at(styles, paint_owner, 1) == 0) && (crate::port::cells_at(offsets, node_at(nodes, paint_owner, nf_parent())) >= 0)) {
                 paint_owner = node_at(nodes, paint_owner, nf_parent());
             }
             sa_copy(boxes, paint_owner * 4, 4, r#box);

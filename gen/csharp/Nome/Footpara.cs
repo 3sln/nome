@@ -56,14 +56,16 @@ internal static class Footpara {
             i += 1;
         }
         i = Usedtext.UtSlotCount() * Usedtext.UtStride();
+        // D1739: into the area's own block (`ut-local`), slot by slot.
         while (i < Port.CellsLen(ar)) {
             int slot = (i - (Usedtext.UtSlotCount() * Usedtext.UtStride())) / Usedtext.UtStride();
+            int row = Usedtext.UtAt(localrows, node, slot);
             int source = i;
             if (Propname.Inherits(Usedtext.UtSlotRow(slot)) == 0) {
                 source = i - (Usedtext.UtSlotCount() * Usedtext.UtStride());
             }
-            Port.CellsPush(localrows, offset + Port.CellsAt(ar, source));
-            Port.CellsPush(localrows, Port.CellsAt(ar, source + 1));
+            Port.CellsSet(localrows, row, offset + Port.CellsAt(ar, source));
+            Port.CellsSet(localrows, row + 1, Port.CellsAt(ar, source + 1));
             int writer = Port.CellsAt(ar, source + 2);
             if (writer == 0) {
                 writer = rel;
@@ -71,8 +73,8 @@ internal static class Footpara {
             if (Port.CellsAt(ar, source + 2) == 1) {
                 writer = node;
             }
-            Port.CellsPush(localrows, writer);
-            Port.CellsPush(localrows, Port.CellsAt(ar, source + 3));
+            Port.CellsSet(localrows, row + 2, writer);
+            Port.CellsSet(localrows, row + 3, Port.CellsAt(ar, source + 3));
             i += Usedtext.UtStride();
         }
         return node;
@@ -347,32 +349,30 @@ internal static class Footpara {
         int started = 0;
         FpCopy(nodes, ns);
         FpCopy(text, txt);
-        Port.CellsDrop(localrows, 0);
-        Usedtext.UtLegacy(rows, localrows);
         FpCopy(pgen, pg);
         while (i < Port.BlobLen(t)) {
             Port.BytesPush(mt, Port.BlobU8(t, i));
             i += 1;
         }
         int area = Dom.NewElement(ns, 0, 0, -1, 0);
-        while (Port.CellsLen(localrows) < ((area * Usedtext.UtSlotCount()) * Usedtext.UtStride())) {
-            Port.CellsPush(localrows, 0);
-            Port.CellsPush(localrows, 0);
-            Port.CellsPush(localrows, -1);
-            Port.CellsPush(localrows, 0);
-        }
-        FpRootRow(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows);
-        if (Usedtext.UtDenseLen(rows) < Port.CellsLen(rows)) {
-            int dense = Port.CellsLen(localrows);
-            int sparse = Usedtext.UtDenseLen(rows);
-            while (sparse < (Port.CellsLen(rows) - 3)) {
-                Port.CellsPush(localrows, Port.CellsAt(rows, sparse));
-                sparse += 1;
+        Port.Cells own = Port.NewCells();
+        Port.CellsPush(own, area);
+        i = 0;
+        while (i < Port.CellsLen(state)) {
+            if (Port.CellsAt(state, i) == 2) {
+                if (Dom.NodeAt(ns, i, Dom.NfKind()) != Dom.NkText()) {
+                    Port.CellsPush(own, i);
+                }
             }
-            Port.CellsPush(localrows, dense);
-            Port.CellsPush(localrows, Port.CellsAt(rows, Port.CellsLen(rows) - 2));
-            Port.CellsPush(localrows, -1156001);
+            i += 1;
         }
+        i = from;
+        while (i < (from + want)) {
+            Port.CellsPush(own, Footnote.FnRecordAt(records, i, 1));
+            i += 1;
+        }
+        Usedtext.UtLocal(rows, area + 1, own, localrows);
+        FpRootRow(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows);
         i = 0;
         while (i < Port.CellsLen(state)) {
             if (Port.CellsAt(state, i) == 2) {

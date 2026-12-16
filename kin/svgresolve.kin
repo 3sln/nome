@@ -10,7 +10,7 @@
             [nome.resolveplan :refer [rp-url rp-want]]
             [nome.svginline :refer [sl-inline]]
             [nome.svgref :refer [sf-context sf-catalog-find sf-catalog-find-mode sf-target sf-fragment sf-variant sf-copy-bytes]]
-            [nome.svgstyle :refer [ss-shadow]]
+            [nome.svgstyle :refer [ss-shadow-dense]]
             [kin.lang :refer [defn return let set while if do comment + - < > <= >= == != and or]]))
 (defn ^I32 sr-image-like [^Cells text ^Cells nodes ^I32 el]
   (comment "D1401: a feImage's href is fetched and bound as an <image>'s is.")
@@ -111,7 +111,7 @@
     (if (and (== image 0) (>= target 0))
       (let [^Cells vs (new-cells) ^Cells vv (new-cells)]
         (if (== (sf-variant variants target-source target vs vv) 0)
-          (do (ss-shadow tn ta tt target vs vv)
+          (do (ss-shadow-dense tn ta tt target vs vv)
               (if (> (+ (cells-len variants) 4 (cells-len vs) (cells-len vv)) 4194304) (return -2))
               (cells-push variants target-source) (cells-push variants target)
               (cells-push variants (cells-len vs)) (cells-push variants (cells-len vv))

@@ -1,0 +1,8 @@
+small60: base min 1.027 med 1.108  new min 1.019 med 1.037  ratio min 0.992 med 0.936
+book24: base min 0.606 med 0.649  new min 0.611 med 0.662  ratio min 1.009 med 1.020
+footnote-report: base min 0.110 med 0.115  new min 0.105 med 0.108  ratio min 0.960 med 0.944
+notes200: base min 7.324 med 7.622  new min 5.905 med 5.995  ratio min 0.806 med 0.787
+masks200: base min 0.398 med 0.433  new min 0.155 med 0.159  ratio min 0.390 med 0.367
+svgs2000.html: base min 0.374 med 0.388  new min 0.378 med 0.392  ratio min 1.013 med 1.009
+mask-50000.html: base min 0.544 med 0.575  new min 0.535 med 0.549  ratio min 0.983 med 0.956
+done

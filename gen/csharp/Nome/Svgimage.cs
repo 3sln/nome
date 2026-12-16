@@ -154,7 +154,7 @@ internal static class Svgimage {
         while (el < Dom.NodeCount(nodes)) {
             int p = 0;
             while (p < Svgstyle.SsStride()) {
-                int at = ((el * Svgstyle.SsStride()) + p) * 6;
+                int at = Svgstyle.SsAt(styles, el, p);
                 if ((SiProfiled(p) == 1) && (Port.CellsAt(styles, at + 5) == 1)) {
                     Port.Bytes raw = Port.NewBytes();
                     Port.Bytes @out = Port.NewBytes();

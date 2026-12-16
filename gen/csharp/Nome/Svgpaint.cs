@@ -1245,7 +1245,7 @@ internal static class Svgpaint {
     }
     internal static int SgFilterUrls(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int el, Port.Cells @out) {
         // Each <filter> the declared `filter` of `el` names: (el filter) pairs.
-        int at = ((el * Svgstyle.SsStride()) + 57) * 6;
+        int at = Svgstyle.SsAt(styles, el, 57);
         if ((el < 0) || ((at + 5) >= Port.CellsLen(styles))) {
             return 0;
         }

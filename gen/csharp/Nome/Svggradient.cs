@@ -26,8 +26,10 @@ internal static class Svggradient {
         while ((end > start) && (((Port.BlobU8(raw, end - 1) == 41) || (Port.BlobU8(raw, end - 1) == 39)) || ((Port.BlobU8(raw, end - 1) == 34) || (Port.BlobU8(raw, end - 1) == 32)))) {
             end -= 1;
         }
+        // D1740: one buffer for every node's id (`sd-attr` empties it), not
+        // one a node: a masked or clipped box asks once, over the document.
+        Port.Bytes name = Port.NewBytes();
         while (el < Dom.NodeCount(nodes)) {
-            Port.Bytes name = Port.NewBytes();
             int i = 0;
             Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnId(), 0, name);
             if (Port.BytesLen(name) == (end - start)) {

@@ -11,7 +11,7 @@
            [nome.convert :refer [cv-hypot]]
            [nome.svgref :refer [sf-href]]
            [nome.svgshape :refer [sh-geometry]]
-           [nome.svgstyle :refer [ss-stride ss-compute ss-family ss-current ss-resolved-dashes ss-shift-sub ss-shift-super ss-shift-percent-base]]
+           [nome.svgstyle :refer [ss-stride ss-compute ss-family ss-current ss-resolved-dashes ss-shift-sub ss-shift-super ss-shift-percent-base ss-set-at]]
            [nome.svgtextstyle :refer [sx-decode sx-number]]
            [nome.svgtextpath :refer [sxp-glyph]]
            [nome.svgasset :refer [sa-copy]]
@@ -543,7 +543,7 @@
     (if (== (cells-at paint 11) 0)
      (do
     ;; An inherited paint reference uses the ancestor text element's object box.
-    (while (and (> paint-owner 0) (and (== (cells-at styles (+ (* (+ (* paint-owner (ss-stride)) 1) 6) 5)) 0)
+    (while (and (> paint-owner 0) (and (== (ss-set-at styles paint-owner 1) 0)
                                      (>= (cells-at offsets (node-at nodes paint-owner (nf-parent))) 0)))
      (set paint-owner (node-at nodes paint-owner (nf-parent))))
     (sa-copy boxes (* paint-owner 4) 4 box)

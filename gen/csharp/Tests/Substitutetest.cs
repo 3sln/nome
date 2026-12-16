@@ -346,6 +346,67 @@ public static class Substitutetest {
         Port.AssertEq(Usedtext.UtWriter(rows, p2, Usedtext.UsFloat()), p2, "p2's own float is p2's");
         Port.AssertEq(Usedtext.UtWriter(rows, p1, Usedtext.UsDisplay()), p1, "and an initial value is written on the node asking");
         Port.AssertEq(Usedtext.UtWriter(rows, p2, Usedtext.UsColor()), div, "an inherited color is its writer's, one step up from p2");
+        // D1739 (ST40 (b)): A FOOTNOTE AREA'S COPY IS INDEXED. `ut-local`
+        // over five nodes (the four and an area), p1 and the area owning
+        // their blocks, answers every cell the dense copy (`ut-legacy`,
+        // padded with empty rows to the area) answers, and a write to
+        // p1's own block reaches neither p0 nor p2.
+        Port.Cells local = Port.NewCells();
+        Port.Cells dense = Port.NewCells();
+        Port.Cells own = Port.NewCells();
+        int el = 0;
+        int wrong = 0;
+        Port.CellsPush(own, p1);
+        Port.CellsPush(own, 4);
+        Port.CellsPush(own, p1);
+        Usedtext.UtLocal(rows, 5, own, local);
+        Usedtext.UtLegacy(rows, dense);
+        Port.AssertEq(Usedtext.UtNodeCount(local), 5, "the area is a node of the copy");
+        while (el < 5) {
+            int s = 0;
+            while (s < Usedtext.UtSlotCount()) {
+                int i = Usedtext.UtAt(local, el, s);
+                int k = 0;
+                if (el < 4) {
+                    int j = Usedtext.UtAt(dense, el, s);
+                    while (k < 4) {
+                        if (Port.CellsAt(local, i + k) != Port.CellsAt(dense, j + k)) {
+                            if (k != 2) {
+                                wrong += 1;
+                            }
+                        }
+                        k += 1;
+                    }
+                    if (Usedtext.UtWriter(local, el, s) != Usedtext.UtWriter(dense, el, s)) {
+                        wrong += 1;
+                    }
+                } else {
+                    if (Port.CellsAt(local, i) != 0) {
+                        wrong += 1;
+                    }
+                    if (Port.CellsAt(local, i + 1) != 0) {
+                        wrong += 1;
+                    }
+                    if (Port.CellsAt(local, i + 2) != -1) {
+                        wrong += 1;
+                    }
+                    if (Port.CellsAt(local, i + 3) != 0) {
+                        wrong += 1;
+                    }
+                }
+                s += 1;
+            }
+            el += 1;
+        }
+        Port.AssertEq(wrong, 0, "every node's every slot as the dense copy's");
+        Port.AssertThat(Usedtext.UtNodeBlock(local, p1) != Usedtext.UtNodeBlock(local, p0), "p1 owns its block");
+        Port.AssertEq(Usedtext.UtNodeBlock(local, p2), Usedtext.UtNodeBlock(local, p0), "p2 still shares p0's");
+        Port.AssertEq(Usedtext.UtDenseLen(local) - Usedtext.UtBlocksStart(local), 5 * Usedtext.UtBlockSize(), "the two, the empty row, p1's and the area's: p1 copied once");
+        int written = Usedtext.UtAt(local, p1, Usedtext.UsFloat());
+        int theirs = Usedtext.UtAt(local, p0, Usedtext.UsFloat());
+        int source = Usedtext.UtAt(rows, p0, Usedtext.UsFloat());
+        Port.CellsSet(local, written, 77);
+        Port.AssertEq(Port.CellsAt(local, theirs), Port.CellsAt(rows, source), "p1's write is p1's alone");
     }
     [Xunit.Fact]
     public static void TestTheMarginRootRowsHoldTheirKeywordIds() {

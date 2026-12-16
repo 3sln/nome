@@ -222,7 +222,7 @@ final class Svgresolve {
             Port.Cells vs = Port.newCells();
             Port.Cells vv = Port.newCells();
             if (Svgref.sfVariant(variants, targetSource, target, vs, vv) == 0) {
-                Svgstyle.ssShadow(tn, ta, tt, target, vs, vv);
+                Svgstyle.ssShadowDense(tn, ta, tt, target, vs, vv);
                 if ((Port.cellsLen(variants) + 4 + Port.cellsLen(vs) + Port.cellsLen(vv)) > 4194304) {
                     return -2;
                 }

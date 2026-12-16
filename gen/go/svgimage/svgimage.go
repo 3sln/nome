@@ -187,7 +187,7 @@ func SiProfileColours(profiles *port.Cells, asset *port.Cells) int32 {
 	for el < dom.NodeCount(nodes) {
 		var p int32 = 0
 		for p < svgstyle.SsStride() {
-			var at int32 = ((el * svgstyle.SsStride()) + p) * 6
+			var at int32 = svgstyle.SsAt(styles, el, p)
 			if (siProfiled(p) == 1) && (port.CellsAt(styles, at+5) == 1) {
 				var raw *port.Bytes = port.NewBytes()
 				var out *port.Bytes = port.NewBytes()

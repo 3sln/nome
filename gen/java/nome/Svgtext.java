@@ -1014,7 +1014,7 @@ final class Svgtext {
             int pad = 0;
             stStyle(offsets, computed, owner, paint);
             if (Port.cellsAt(paint, 11) == 0) {
-                while ((paintOwner > 0) && ((Port.cellsAt(styles, (((paintOwner * Svgstyle.ssStride()) + 1) * 6) + 5) == 0) && (Port.cellsAt(offsets, Dom.nodeAt(nodes, paintOwner, Dom.nfParent())) >= 0))) {
+                while ((paintOwner > 0) && ((Svgstyle.ssSetAt(styles, paintOwner, 1) == 0) && (Port.cellsAt(offsets, Dom.nodeAt(nodes, paintOwner, Dom.nfParent())) >= 0))) {
                     paintOwner = Dom.nodeAt(nodes, paintOwner, Dom.nfParent());
                 }
                 Svgasset.saCopy(boxes, paintOwner * 4, 4, box);

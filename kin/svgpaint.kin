@@ -23,7 +23,7 @@
                                   sn-x sn-y sn-cx sn-cy sn-r sn-rx sn-ry sn-x1 sn-y1 sn-x2 sn-y2 sn-width sn-height sn-d sn-points sn-transform sn-href
                                   sn-filter sn-fe-image sn-clip-path]]
             [nome.svgasset :refer [sa-unpack sa-copy sa-source-size]]
-            [nome.svgstyle :refer [ss-build ss-compute ss-current ss-decode ss-stride ss-resolved-dashes ss-length ss-source-compute]]
+            [nome.svgstyle :refer [ss-build ss-compute ss-current ss-decode ss-stride ss-resolved-dashes ss-length ss-source-compute ss-at]]
             [nome.svgref :refer [sf-context sf-edge sf-source sf-variant sf-href]]
             [nome.svgpaintbounds :refer [sb-paint-bounds sb-link-bounds]]
             [nome.svglink :refer [sk-ordinal sk-put sk-inert]]
@@ -673,7 +673,7 @@
     (return (gr-find nodes attrs text (bytes-blob href)))))
 (defn ^I32 sg-filter-urls [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^:mut ^Cells out]
   (comment "Each <filter> the declared `filter` of `el` names: (el filter) pairs.")
-  (let [^I32 at (* (+ (* el (ss-stride)) 57) 6)]
+  (let [^I32 at (ss-at styles el 57)]
     (if (or (< el 0) (>= (+ at 5) (cells-len styles))) (return 0))
     (if (!= (cells-at styles (+ at 5)) 1) (return 0))
     (let [^I32 start (cells-at styles at) ^I32 n (cells-at styles (+ at 1)) ^:mut ^I32 i 0]

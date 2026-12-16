@@ -1928,6 +1928,140 @@ internal static class Usedtext {
         }
         return n;
     }
+    public static int UtLocalEmpty(Port.Cells @out) {
+        // Push an empty block (flags nought; every slot start 0, length 0,
+        // writer -1, keyword 0) and answer its first slot.
+        int first = Port.CellsLen(@out) + 1;
+        int s = 0;
+        Port.CellsPush(@out, 0);
+        while (s < UtSlotCount()) {
+            Port.CellsPush(@out, 0);
+            Port.CellsPush(@out, 0);
+            Port.CellsPush(@out, -1);
+            Port.CellsPush(@out, 0);
+            s += 1;
+        }
+        return first;
+    }
+    public static int UtLocal(Port.Cells rows, int count, Port.Cells own, Port.Cells @out) {
+        // `rows` for `count` nodes as an indexed table on `out`, each node
+        // in `own` (below `count`) with a block of its own. Answers the
+        // cells it added beyond `rows`' own length (what a caller copies
+        // per call beyond the document's table).
+        Port.CellsDrop(@out, 0);
+        int n = UtNodeCount(rows);
+        int indexed = UtIndexed(rows);
+        int dense = UtDenseLen(rows);
+        int span = count;
+        int oldcap = 0;
+        int el = 0;
+        if (indexed == 1) {
+            oldcap = UtIndexCap(rows);
+            if (oldcap > span) {
+                span = oldcap;
+            }
+        }
+        Port.CellsPush(@out, UtIndexMagic());
+        Port.CellsPush(@out, span);
+        Port.CellsPush(@out, count);
+        int start = UtIndexBase() + (2 * span);
+        int shift = 0;
+        int empty = -1;
+        if (indexed == 1) {
+            shift = start - UtBlocksStart(rows);
+        }
+        // The index: a filled node's block where the copy puts it.
+        while (el < span) {
+            if (indexed == 1) {
+                if (el < oldcap) {
+                    int b = UtNodeBlock(rows, el);
+                    int p = UtNodeParent(rows, el);
+                    if (b >= 0) {
+                        Port.CellsPush(@out, b + shift);
+                    } else {
+                        Port.CellsPush(@out, -1);
+                    }
+                    Port.CellsPush(@out, p);
+                } else {
+                    Port.CellsPush(@out, -1);
+                    Port.CellsPush(@out, -1);
+                }
+            } else {
+                if (el < n) {
+                    Port.CellsPush(@out, (start + (el * UtBlockSize())) + 1);
+                } else {
+                    Port.CellsPush(@out, -1);
+                }
+                Port.CellsPush(@out, -1);
+            }
+            el += 1;
+        }
+        // The blocks, as they are (a dense table: a block a node).
+        if (indexed == 1) {
+            int i = UtBlocksStart(rows);
+            while (i < dense) {
+                Port.CellsPush(@out, Port.CellsAt(rows, i));
+                i += 1;
+            }
+        } else {
+            int e = 0;
+            while (e < n) {
+                int s = 0;
+                Port.CellsPush(@out, 0);
+                while (s < (UtSlotCount() * UtStride())) {
+                    Port.CellsPush(@out, Port.CellsAt(rows, (e * (UtSlotCount() * UtStride())) + s));
+                    s += 1;
+                }
+                e += 1;
+            }
+        }
+        // A node below `count` the table did not fill: the empty row.
+        el = 0;
+        while (el < count) {
+            if (Port.CellsAt(@out, UtIndexBase() + (2 * el)) < 0) {
+                if (empty < 0) {
+                    empty = UtLocalEmpty(@out);
+                }
+                Port.CellsSet(@out, UtIndexBase() + (2 * el), empty);
+            }
+            el += 1;
+        }
+        // A block of its own for every node in `own` (once each).
+        int mine = Port.CellsLen(@out);
+        int k = 0;
+        while (k < Port.CellsLen(own)) {
+            int o = Port.CellsAt(own, k);
+            if ((o >= 0) && (o < count)) {
+                int from = Port.CellsAt(@out, UtIndexBase() + (2 * o));
+                if (from < mine) {
+                    int flags = Port.CellsAt(@out, from - 1);
+                    int to = Port.CellsLen(@out) + 1;
+                    int s = 0;
+                    Port.CellsPush(@out, flags);
+                    while (s < (UtSlotCount() * UtStride())) {
+                        int v = Port.CellsAt(@out, from + s);
+                        Port.CellsPush(@out, v);
+                        s += 1;
+                    }
+                    Port.CellsSet(@out, UtIndexBase() + (2 * o), to);
+                }
+            }
+            k += 1;
+        }
+        // The sparse rows and their trailer, the start moved.
+        if (dense < Port.CellsLen(rows)) {
+            int tail = Port.CellsLen(@out);
+            int i = dense;
+            while (i < (Port.CellsLen(rows) - 3)) {
+                Port.CellsPush(@out, Port.CellsAt(rows, i));
+                i += 1;
+            }
+            Port.CellsPush(@out, tail);
+            Port.CellsPush(@out, Port.CellsAt(rows, Port.CellsLen(rows) - 2));
+            Port.CellsPush(@out, -1156001);
+        }
+        return Port.CellsLen(@out) - Port.CellsLen(rows);
+    }
     public static int UtRowWord(byte[] t, Port.Cells rows, int i, int slot, int table) {
         // Which word of `table` the text of row `i` (`ut-at`'s answer for
         // `slot`, not -1) is, or -1. D1526: a dense row's from its keyword

@@ -1190,3 +1190,111 @@ so the bounds stand. D1738's own gain is 1.2x at 8x the items (one column:
 10.1x -> 8.7x for 8x), inside any bound 2x from both sides, so no timing row
 holds it: its mutants are held by byte identity (`bb gridtrack`, `bb
 engine`'s grid rows).
+## 16. ST40 (b) and (c): a footnote area's computed text, a CSS mask's SVG cascade (D1739, D1740)
+
+Two passes copied a table of the whole document once a call, sized by the
+document's nodes, not by what the call reads (ST40; D1691 named both by their
+`arena-ceiling` refusals).
+
+**(b) A footnote area laid out as its own flow.** Every inline or compact
+note (`footnote-display: inline | compact`, `fl-run`'s `shared`) is laid out
+by `fp-layout` (kin/footpara.kin), several times a page (`fp-costs` asks one
+call per prefix of the page's notes, and the trial layouts ask again). Each
+call made a DENSE copy of the document's computed-text table (`ut-legacy`:
+125 slots x 4 cells = 500 cells a node), so that it could add the area node
+and rewrite a few slots (each note's `float`, a finished note's content
+`display: none`). D1616 had made the table one block a style; the copy undid
+that per call. Refused at 4,294,968 nodes (2,147,483,591 / 500), and 2 KB a
+node of allocation per call.
+
+Fix: `ut-local` (kin/usedtext.kin) copies the table AS INDEXED -- its index
+(two cells a node: the node's block, its parent as indexed), its blocks as
+they are (one a style class, not a node) and its sparse rows with their
+trailer -- and gives each node the call writes (the area, every node of a
+finished note's content, each note on the page) a block of its own, a copy
+of the one it read, so a write reaches no node sharing the block. A node
+past the filled ones and below the area reads the empty row (start 0, length
+0, writer -1, no keyword), as the dense copy's padding did; a writer held as
+a distance walks up the same index parents. `fp-root-row` writes the area's
+rows into its block instead of pushing them. A dense table handed in (a
+hand-built one) becomes a block a node.
+
+**(c) A CSS `mask`/`clip-path`/`filter` naming SVG.** `sg-css-mask`,
+`sc-css-clip`, `hl-build` and `fv-*`'s `url()` compile build the SVG cascade
+(`ss-build`, kin/svgstyle.kin) over the HTML document -- `sg-css-mask` and
+`sc-css-clip` once a masked or clipped box -- and the table held 69 six-cell
+candidates for EVERY node (414 cells, 1.6 KB), though only an SVG-namespace
+element can hold one. Refused at 5,187,159 nodes.
+
+Fix: `ss-build` writes the SPARSE form, `[magic n] [row] x n [zero row]
+[SVG element rows]`: a node's cell names its row (an SVG element its own, in
+node order; every other node one ZERO ROW, which holds no candidate, as the
+dense table's zeros did). Every reader goes through `ss-at` (svgstyle,
+svgpaint, svgtext, svgimage, svginline; `ss-set-at`/`ss-clear` where Rust
+would borrow the table twice), which answers either form, so the dense
+tables kept -- a packed SVG asset's (`ss-build-dense`: `sa-unpack` checks
+its length, and an SVG document's nodes are all SVG anyway), a resolve
+plan's `use` variants (`ss-shadow-dense`: its size bound counts their
+cells) and every hand-built test table -- read as before. `gr-find` reuses
+one buffer for every node's id instead of a new one a node.
+
+**Byte identity.** The remote inventory (run 49711263643 on the final tree, and 49704508197 before the last rebase: 1,834 inputs, 0
+changed, the four hosts agree; `data/d1739/inventory-summary.json`); before it, Go and Rust
+drivers of main and the change over the 280 tracked inputs naming a
+footnote, a mask, a clip path, a filter or inline SVG, all identical (an
+earlier draft that started the finished-note walk at the wrong node changed
+`footnote-report.html`'s notes -- the "Return to" links vanished -- and `bb
+footnote` stayed green; the spot check and the inventory are what catch that
+class). Laws: `ut-local` against `ut-legacy` cell by cell on a shared-block
+table (substitutetest), and the sparse cascade against `ss-build-dense` on
+every node and slot of a mixed HTML/SVG document (svgtexttest).
+
+**What a call still costs, and the ceilings.** Each pass still reads the
+whole document a call -- `ut-local` copies the index (two cells a node),
+`ss-build` writes a cell a node and walks the nodes twice -- so the scaling
+rows count what they write BEYOND that (below). An instrumented Go driver
+(`data/d1739/buildprobe.sh`, D1691's: each arena's largest length and the
+functions that grew it) over one inline note, or one masked / filtered /
+clipped box, before 50,000 and 200,000 empty `<i>` elements (about 204,000
+nodes; `data/d1739/arenas.txt`):
+
+| input | widest arena before | after |
+| --- | --- | --- |
+| one inline note | `ut-legacy`'s copy, ~485 cells a node (98.9M cells) | `ul-fill`'s evaluated text in the area's length pass, 193 a node (39.3M) |
+| one masked / filtered / clipped box | `ss-build`, 414 a node (84.5M) | the layout model (`bm-push-bounded`), 68 a node (13.8M) |
+
+So a document with an inline or compact note is refused at ~11.1M nodes on
+this input (was 4.29M) -- now by the footnote area's own length pass, which
+evaluates every node of the document unshared (`uf-used-fill` with an empty
+style-share table; ST40 (d)) -- and one with a CSS mask, clip path or filter
+naming SVG by the `nodes` clamp itself, 31,122,950 (the layout model's 69
+cells a box), where it was 5.19M.
+
+**The rest, sized (ST40 (d), (e)).** Go allocation of the stage, 100 -> 800
+pages, a note or a masked box a page (the engine row's first form, data in
+`data/d1739/rows.txt`): inline notes, projection, main 6.45 -> 391 GB
+(60.6x), after 2.43 -> 149 GB (61.2x): 2.65x less, still quadratic; a
+200-page profile puts 75% in `uf-used-fill`'s `ul-fill` over every node of the
+document, 9% in `ut-local` (the index), 6% in `fp-copy` (the nodes, text and
+generated-content arenas). Masked boxes, emission, main 0.27 -> 16.4 GB
+(59.8x), after 0.058 -> 2.62 GB (45.2x): 78% of a 200-page document's is
+`pa-group-marks` (kin/paint.kin), which copies every paint step once a
+grouped box (opacity, blend, filter, clip, mask): groups x steps, for any
+document of many grouped boxes, not only SVG masks; the rest is `gr-find`'s
+and `sg-loops`' walks (a cell a node a call) and `ss-build`'s index. CPU
+(Rust driver, user+sys, five interleaved rounds, min): 60 small documents
+0.992x, book 24 1.009x (median 1.02, noise: no path of a book changed),
+`footnote-report.html` 0.960x, 200 pages of inline notes 0.806x, 200 masked
+pages 0.390x, 2,000 inline SVGs 1.013x, one masked box before 50,000 nodes
+0.983x (`data/d1739/perf.txt`).
+
+Guards (`bb engine`, "D1739 D1740 footnote areas and SVG masks copy no whole
+table"; counted, so no noise): n pages of a document of about 14n nodes, a
+call a page, n = 50 -> 400. D1739: an indexed table of two styles and each
+page's area table (`ut-local`): the cells beyond the document's own, fixed
+8.00x, every node owning a block (the dense copy) 63.8x, bound 22. D1740:
+the document's SVG cascade once a masked box (`ss-build` over the expanded
+document): its cells beyond a cell a node, fixed 8.00x, the dense table
+(D1740's mutant) 63.2x, a row for every element 63.3x, bound 22. Laws hold
+the rest: an owned block not copied, the empty row's writer, the zero row
+(the sparse cascade's equivalence law), each RED.

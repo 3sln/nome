@@ -8,7 +8,7 @@
             [nome.dom :refer [node-at node-count nf-start nf-span nf-ns]]
             [nome.svgdata :refer [sd-is sd-attr sn-svg sn-width sn-height sn-preserve-aspect-ratio]]
             [nome.svgparse :refer [sv-attr-length sv-viewbox sv-aspect]]
-            [nome.svgstyle :refer [ss-build ss-stride]]
+            [nome.svgstyle :refer [ss-build-dense ss-stride]]
             [nome.svgindex :refer [sx-build sx-magic]]
             [nome.vectorpath :refer [vp-error vp-div]]
             [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
@@ -64,7 +64,7 @@
       (if (== (sv-viewbox nodes attrs text root box) 1)
         (do (sd-attr nodes attrs text root (sn-preserve-aspect-ratio) 0 aspect)
             (if (!= (sv-aspect (bytes-blob aspect)) 9) (do (set rw (cells-at box 2)) (set rh (cells-at box 3)))))))
-    (ss-build nodes attrs text root styles values)
+    (ss-build-dense nodes attrs text root styles values)
     (cells-drop out 0)
     (if (>= nw 0) (cells-push out (vp-div (i64 nw) (i64 1024))) (cells-push out -1))
     (if (>= nh 0) (cells-push out (vp-div (i64 nh) (i64 1024))) (cells-push out -1))

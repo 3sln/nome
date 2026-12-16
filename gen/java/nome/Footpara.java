@@ -56,14 +56,16 @@ final class Footpara {
             i += 1;
         }
         i = Usedtext.utSlotCount() * Usedtext.utStride();
+        // D1739: into the area's own block (`ut-local`), slot by slot.
         while (i < Port.cellsLen(ar)) {
             int slot = (i - (Usedtext.utSlotCount() * Usedtext.utStride())) / Usedtext.utStride();
+            int row = Usedtext.utAt(localrows, node, slot);
             int source = i;
             if (Propname.inherits(Usedtext.utSlotRow(slot)) == 0) {
                 source = i - (Usedtext.utSlotCount() * Usedtext.utStride());
             }
-            Port.cellsPush(localrows, offset + Port.cellsAt(ar, source));
-            Port.cellsPush(localrows, Port.cellsAt(ar, source + 1));
+            Port.cellsSet(localrows, row, offset + Port.cellsAt(ar, source));
+            Port.cellsSet(localrows, row + 1, Port.cellsAt(ar, source + 1));
             int writer = Port.cellsAt(ar, source + 2);
             if (writer == 0) {
                 writer = rel;
@@ -71,8 +73,8 @@ final class Footpara {
             if (Port.cellsAt(ar, source + 2) == 1) {
                 writer = node;
             }
-            Port.cellsPush(localrows, writer);
-            Port.cellsPush(localrows, Port.cellsAt(ar, source + 3));
+            Port.cellsSet(localrows, row + 2, writer);
+            Port.cellsSet(localrows, row + 3, Port.cellsAt(ar, source + 3));
             i += Usedtext.utStride();
         }
         return node;
@@ -347,32 +349,30 @@ final class Footpara {
         int started = 0;
         fpCopy(nodes, ns);
         fpCopy(text, txt);
-        Port.cellsDrop(localrows, 0);
-        Usedtext.utLegacy(rows, localrows);
         fpCopy(pgen, pg);
         while (i < Port.blobLen(t)) {
             Port.bytesPush(mt, Port.blobU8(t, i));
             i += 1;
         }
         int area = Dom.newElement(ns, 0, 0, -1, 0);
-        while (Port.cellsLen(localrows) < ((area * Usedtext.utSlotCount()) * Usedtext.utStride())) {
-            Port.cellsPush(localrows, 0);
-            Port.cellsPush(localrows, 0);
-            Port.cellsPush(localrows, -1);
-            Port.cellsPush(localrows, 0);
-        }
-        fpRootRow(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows);
-        if (Usedtext.utDenseLen(rows) < Port.cellsLen(rows)) {
-            int dense = Port.cellsLen(localrows);
-            int sparse = Usedtext.utDenseLen(rows);
-            while (sparse < (Port.cellsLen(rows) - 3)) {
-                Port.cellsPush(localrows, Port.cellsAt(rows, sparse));
-                sparse += 1;
+        Port.Cells own = Port.newCells();
+        Port.cellsPush(own, area);
+        i = 0;
+        while (i < Port.cellsLen(state)) {
+            if (Port.cellsAt(state, i) == 2) {
+                if (Dom.nodeAt(ns, i, Dom.nfKind()) != Dom.nkText()) {
+                    Port.cellsPush(own, i);
+                }
             }
-            Port.cellsPush(localrows, dense);
-            Port.cellsPush(localrows, Port.cellsAt(rows, Port.cellsLen(rows) - 2));
-            Port.cellsPush(localrows, -1156001);
+            i += 1;
         }
+        i = from;
+        while (i < (from + want)) {
+            Port.cellsPush(own, Footnote.fnRecordAt(records, i, 1));
+            i += 1;
+        }
+        Usedtext.utLocal(rows, area + 1, own, localrows);
+        fpRootRow(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows);
         i = 0;
         while (i < Port.cellsLen(state)) {
             if (Port.cellsAt(state, i) == 2) {

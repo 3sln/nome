@@ -554,7 +554,7 @@ pub(crate) fn sl_profiled(ss: &mut crate::port::Cells, sv: &mut crate::port::Cel
     // (`ss-profile-colour`), which the computed table cannot read before the
     // profiles are fetched: where the computed value then has none, the
     // candidate is kept for `si-profile-colours`.
-    let at: i32 = ((target * ss_stride()) + p) * 6;
+    let at: i32 = ss_at(ss, target, p);
     if crate::port::cells_at(ss, at + 5) != 1 {
         return 0;
     }
@@ -665,7 +665,7 @@ pub fn sl_styled(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells,
                     let prop: i32 = crate::port::cells_at(props, p);
                     if ((prop >= 0) && (p != 60)) && ((sl_profiled(ss, sv, target, p) == 0) || (su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, &mut Vec::<u8>::new(), &mut crate::port::Cells::new()) == 1)) {
                         if p != 12 {
-                            crate::port::cells_set(ss, (((target * ss_stride()) + p) * 6) + 5, 0);
+                            ss_clear(ss, target, p);
                         }
                         if ((p == 12) || (p == 41)) || ((p == 33) || (p == 34)) {
                             let writer: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -704,9 +704,9 @@ pub fn sl_styled(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells,
             pair += 2;
         }
         let selected_root: i32 = crate::port::cells_at(selected, 0);
-        crate::port::cells_set(ss, (((selected_root * ss_stride()) + 54) * 6) + 5, 0);
-        crate::port::cells_set(ss, (((selected_root * ss_stride()) + 55) * 6) + 5, 0);
-        crate::port::cells_set(ss, (((selected_root * ss_stride()) + 57) * 6) + 5, 0);
+        ss_clear(ss, selected_root, 54);
+        ss_clear(ss, selected_root, 55);
+        ss_clear(ss, selected_root, 57);
         sa_restyle(out, own, oa, ot, ss, sv);
     }
     return sa_context_set(out, 1, base, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());

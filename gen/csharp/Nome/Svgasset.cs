@@ -128,7 +128,7 @@ internal static class Svgasset {
                 rh = Port.CellsAt(box, 3);
             }
         }
-        Svgstyle.SsBuild(nodes, attrs, text, root, styles, values);
+        Svgstyle.SsBuildDense(nodes, attrs, text, root, styles, values);
         Port.CellsDrop(@out, 0);
         if (nw >= 0) {
             Port.CellsPush(@out, Vectorpath.VpDiv((long) nw, (long) 1024));

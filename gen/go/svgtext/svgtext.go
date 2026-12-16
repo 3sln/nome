@@ -1107,7 +1107,7 @@ func stRender(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *po
 		var pad int32 = 0
 		stStyle(offsets, computed, owner, paint)
 		if port.CellsAt(paint, 11) == 0 {
-			for (paintOwner > 0) && ((port.CellsAt(styles, (((paintOwner*svgstyle.SsStride())+1)*6)+5) == 0) && (offsetsV[dom.NodeAt(nodes, paintOwner, dom.NfParent())] >= 0)) {
+			for (paintOwner > 0) && ((svgstyle.SsSetAt(styles, paintOwner, 1) == 0) && (offsetsV[dom.NodeAt(nodes, paintOwner, dom.NfParent())] >= 0)) {
 				paintOwner = dom.NodeAt(nodes, paintOwner, dom.NfParent())
 			}
 			svgasset.SaCopy(boxes, paintOwner*4, 4, box)

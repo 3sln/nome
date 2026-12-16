@@ -355,6 +355,67 @@ fn test_every_filled_row_holds_its_keyword_id() {
     crate::port::assert_eq(ut_writer(rows, p2, us_float()), p2, "p2's own float is p2's");
     crate::port::assert_eq(ut_writer(rows, p1, us_display()), p1, "and an initial value is written on the node asking");
     crate::port::assert_eq(ut_writer(rows, p2, us_color()), div, "an inherited color is its writer's, one step up from p2");
+    // D1739 (ST40 (b)): A FOOTNOTE AREA'S COPY IS INDEXED. `ut-local`
+    // over five nodes (the four and an area), p1 and the area owning
+    // their blocks, answers every cell the dense copy (`ut-legacy`,
+    // padded with empty rows to the area) answers, and a write to
+    // p1's own block reaches neither p0 nor p2.
+    let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dense: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut el: i32 = 0;
+    let mut wrong: i32 = 0;
+    crate::port::cells_push(own, p1);
+    crate::port::cells_push(own, 4);
+    crate::port::cells_push(own, p1);
+    ut_local(rows, 5, own, local);
+    ut_legacy(rows, dense);
+    crate::port::assert_eq(ut_node_count(local), 5, "the area is a node of the copy");
+    while el < 5 {
+        let mut s: i32 = 0;
+        while s < ut_slot_count() {
+            let i: i32 = ut_at(local, el, s);
+            let mut k: i32 = 0;
+            if el < 4 {
+                let j: i32 = ut_at(dense, el, s);
+                while k < 4 {
+                    if crate::port::cells_at(local, i + k) != crate::port::cells_at(dense, j + k) {
+                        if k != 2 {
+                            wrong += 1;
+                        }
+                    }
+                    k += 1;
+                }
+                if ut_writer(local, el, s) != ut_writer(dense, el, s) {
+                    wrong += 1;
+                }
+            } else {
+                if crate::port::cells_at(local, i) != 0 {
+                    wrong += 1;
+                }
+                if crate::port::cells_at(local, i + 1) != 0 {
+                    wrong += 1;
+                }
+                if crate::port::cells_at(local, i + 2) != -1 {
+                    wrong += 1;
+                }
+                if crate::port::cells_at(local, i + 3) != 0 {
+                    wrong += 1;
+                }
+            }
+            s += 1;
+        }
+        el += 1;
+    }
+    crate::port::assert_eq(wrong, 0, "every node's every slot as the dense copy's");
+    crate::port::assert_that(ut_node_block(local, p1) != ut_node_block(local, p0), "p1 owns its block");
+    crate::port::assert_eq(ut_node_block(local, p2), ut_node_block(local, p0), "p2 still shares p0's");
+    crate::port::assert_eq(ut_dense_len(local) - ut_blocks_start(local), 5 * ut_block_size(), "the two, the empty row, p1's and the area's: p1 copied once");
+    let written: i32 = ut_at(local, p1, us_float());
+    let theirs: i32 = ut_at(local, p0, us_float());
+    let source: i32 = ut_at(rows, p0, us_float());
+    crate::port::cells_set(local, written, 77);
+    crate::port::assert_eq(crate::port::cells_at(local, theirs), crate::port::cells_at(rows, source), "p1's write is p1's alone");
 }
 #[test]
 fn test_the_margin_root_rows_hold_their_keyword_ids() {

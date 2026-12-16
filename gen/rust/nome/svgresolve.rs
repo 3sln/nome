@@ -226,7 +226,7 @@ pub(crate) fn sr_bind_to(target_asset: &mut crate::port::Cells, mut tn: &mut cra
         let vs: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let vv: &mut crate::port::Cells = &mut crate::port::Cells::new();
         if sf_variant(variants, target_source, target, vs, vv) == 0 {
-            ss_shadow(tn, ta, tt, target, vs, vv);
+            ss_shadow_dense(tn, ta, tt, target, vs, vv);
             if (crate::port::cells_len(variants) + 4 + crate::port::cells_len(vs) + crate::port::cells_len(vv)) > 4194304 {
                 return -2;
             }

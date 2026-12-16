@@ -24,6 +24,41 @@
             [nome.selectors :refer [selector-count selector-at sel-member-spec]]
             [kin.lang :refer [defn declarefn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
 (defn ^:pub ^I32 ss-stride [] (return 69))
+;; D1740 (B21 ST40 (c)): A TABLE OF SVG ELEMENTS, NOT OF EVERY NODE. A
+;; CSS `mask`/`clip-path`/`filter` naming SVG builds this cascade over the
+;; whole HTML document, once a masked or clipped box: `ss-stride` six-cell
+;; candidates a node, 414 cells (1.6 KB) for every node though only an SVG
+;; element ever holds one -- refused past 5,187,158 nodes, and a page of
+;; masked boxes wrote the whole document's table for each. `ss-build` now
+;; writes the SPARSE form,
+;;
+;;     [magic n] [row] x n [zero row] [SVG element rows]
+;;
+;; a node's cell naming its row (an SVG element's own, every other node the
+;; one ZERO ROW, which holds no candidate, as the dense table's zeros did);
+;; `ss-at` answers a candidate's cells in either form, so the dense table a
+;; packed asset carries (`ss-build-dense`, every element of an SVG document
+;; is one) and every hand-built one read as before.
+(defn ^:pub ^I32 ss-sparse-magic [] (return -1191001))
+(defn ^:pub ^I32 ss-at [^Cells styles ^I32 el ^I32 p]
+  (comment "Where node `el`'s candidate for slot `p` starts: six cells, the")
+  (comment "value's start and length in `values`, rank, specificity, order")
+  (comment "and whether it is set.")
+  (if (> (cells-len styles) 1)
+    (if (== (cells-at styles 0) (ss-sparse-magic))
+      (let [^I32 n (cells-at styles 1)]
+        (if (or (< el 0) (>= el n)) (return (+ (+ 2 n) (* p 6))))
+        (return (+ (cells-at styles (+ 2 el)) (* p 6))))))
+  (return (* (+ (* el (ss-stride)) p) 6)))
+(defn ^:pub ^I32 ss-set-at [^Cells styles ^I32 el ^I32 p]
+  (comment "1 when node `el` holds a candidate for slot `p`.")
+  (let [^I32 at (ss-at styles el p)]
+    (return (cells-at styles (+ at 5)))))
+(defn ^:pub ^I32 ss-clear [^:mut ^Cells styles ^I32 el ^I32 p]
+  (comment "Node `el`'s candidate for slot `p` no longer set.")
+  (let [^I32 at (ss-at styles el p)]
+    (cells-set styles (+ at 5) 0))
+  (return 0))
 (defn ^:pub ^I32 ss-prop [^I32 i]
   (comment "B17 (D1396): the device-cmyk() inks of fill, stroke and color")
   (comment "(css-color-5 §6, `nome.cmyk`'s space id) and baseline-shift.")
@@ -308,7 +343,7 @@
 (defn ^:pub ^I32 ss-candidate [^:mut ^Cells styles ^:mut ^Cells values ^I32 el ^I32 p ^Blob b ^I32 rank ^I32 spec ^I32 order]
   (if (or (> (blob-len b) 4096) (> (+ (cells-len values) (blob-len b)) 1048576)) (return 0))
   (if (and (== (ss-decode b p (ss-default p) (new-cells)) (vp-error)) (== (ss-profile-colour b p) 0)) (return 0))
-  (let [^I32 at (* (+ (* el (ss-stride)) p) 6)]
+  (let [^I32 at (ss-at styles el p)]
     (if (== (cells-at styles (+ at 5)) 1)
       (do (if (< rank (cells-at styles (+ at 2))) (return 0))
           (if (== rank (cells-at styles (+ at 2)))
@@ -353,11 +388,38 @@
   (comment "which an i32 product wrapped past 5,187,158 nodes. Past the arena")
   (comment "ceiling it is refused by name (`lk-arena-room`).")
   (return (lk-arena-room (* (* (i64 n) (i64 (ss-stride))) (i64 6)))))
-(defn ^:pub ^I32 ss-build [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^:mut ^Cells styles ^:mut ^Cells values]
+(defn ^:pub ^I32 ss-sparse-cells [^I32 n ^I32 svg]
+  (comment "D1740: the cells of the sparse table of `n` nodes holding `svg`")
+  (comment "SVG elements -- the header, a cell a node, the zero row and a row")
+  (comment "an element -- in 64 bits, refused by name past the arena ceiling.")
+  (return (lk-arena-room (+ (+ (i64 2) (i64 n))
+                            (* (* (+ (i64 svg) (i64 1)) (i64 (ss-stride))) (i64 6))))))
+(defn ^I32 ss-sparse-index [^Cells nodes ^:mut ^Cells styles]
+  (comment "D1740: the sparse table's header and rows, every row nought:")
+  (comment "`[magic n]`, each node's row (an SVG element its own, in node")
+  (comment "order, every other node the zero row), the zero row, the rows.")
+  (let [^I32 n (node-count nodes) ^:mut ^I32 svg 0 ^:mut ^I32 el 0]
+    (while (< el n)
+      (do (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
+            (set svg (+ svg 1)))
+          (set el (+ el 1))))
+    (cells-fill styles (ss-sparse-cells n svg) 0)
+    (cells-set styles 0 (ss-sparse-magic)) (cells-set styles 1 n)
+    (let [^I32 zero (+ 2 n) ^:mut ^I32 next (+ (+ 2 n) (* (ss-stride) 6))]
+      (set el 0)
+      (while (< el n)
+        (do (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
+              (do (cells-set styles (+ 2 el) next) (set next (+ next (* (ss-stride) 6))))
+              (cells-set styles (+ 2 el) zero))
+            (set el (+ el 1)))))
+    (return svg)))
+(defn ^:pub ^I32 ss-build-into [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^I32 sparse ^:mut ^Cells styles ^:mut ^Cells values]
   (let [^Bytes source (new-bytes) ^Cells rules (new-cells) ^Cells decls (new-cells) ^Cells sels (new-cells) ^Cells toks (new-cells)
         ^:mut ^I32 el 0]
     (cells-drop styles 0) (cells-drop values 0)
-    (cells-fill styles (ss-table-cells (node-count nodes)) 0)
+    (if (== sparse 1)
+      (ss-sparse-index nodes styles)
+      (cells-fill styles (ss-table-cells (node-count nodes)) 0))
     (while (< el (node-count nodes))
       (do (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
             (do (if (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-style)) 1)
@@ -398,6 +460,13 @@
                       (ss-expand inline ir id it)
                       (ss-decls ir id it (bytes-blob inline) 0 el 1 0 0 styles values))))))
           (set el (+ el 1))))) (return 1))
+(defn ^:pub ^I32 ss-build [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^:mut ^Cells styles ^:mut ^Cells values]
+  (comment "The SVG cascade of every SVG element of `nodes`, the sparse form.")
+  (return (ss-build-into nodes attrs text root 1 styles values)))
+(defn ^:pub ^I32 ss-build-dense [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^:mut ^Cells styles ^:mut ^Cells values]
+  (comment "The same cascade as the dense table, a row every node: a packed")
+  (comment "SVG asset's (`nome.svgasset`), whose nodes are its own document's.")
+  (return (ss-build-into nodes attrs text root 0 styles values)))
 (declarefn ss-dashes)
 ;; The computed tail owns the resolved family bytes, after its counted dashes.
 ;; Raw candidate offsets must never cross a use/source boundary.
@@ -407,7 +476,7 @@
   (if (>= at (cells-len computed)) (return 0))
   (let [^:mut ^I32 i 0 ^I32 n (cells-at computed at)]
    (while (< i n) (do (bytes-push out (cells-at computed (+ at 1 i))) (set i (+ i 1)))))) (return 0))
-(defn ^:pub ^I32 ss-shadow [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^:mut ^Cells styles ^:mut ^Cells values]
+(defn ^:pub ^I32 ss-shadow-into [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^I32 sparse ^:mut ^Cells styles ^:mut ^Cells values]
   (comment "A selector topology view keeps source IDs and immutable attributes.")
   (comment "Only the instance boundary changes: ancestors and siblings outside")
   (comment "the referenced subtree cannot match. No use-instance DOM is cloned.")
@@ -415,13 +484,20 @@
     (while (< i (cells-len nodes)) (do (cells-push view (cells-at nodes i)) (set i (+ i 1))))
     (node-put view root (nf-parent) 0) (node-put view root (nf-prev) -1) (node-put view root (nf-next) -1)
     (node-put view 0 (nf-first) root) (node-put view 0 (nf-last) root)
-    (return (ss-build view attrs text -1 styles values))))
+    (return (ss-build-into view attrs text -1 sparse styles values))))
+(defn ^:pub ^I32 ss-shadow [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^:mut ^Cells styles ^:mut ^Cells values]
+  (comment "D1740: the sparse form (a `use` drawn in a clip path).")
+  (return (ss-shadow-into nodes attrs text root 1 styles values)))
+(defn ^:pub ^I32 ss-shadow-dense [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^:mut ^Cells styles ^:mut ^Cells values]
+  (comment "D1740: the dense form, for a resolve plan's variants (`nome.svgresolve`),")
+  (comment "whose size bound counts a variant's cells.")
+  (return (ss-shadow-into nodes attrs text root 0 styles values)))
 (defn ^:pub ^I32 ss-compute [^Cells styles ^Cells values ^I32 el ^Cells parent ^:mut ^Cells out ^:mut ^Cells dash]
   (cells-drop out 0)
   (let [^:mut ^I32 p 0 ^:mut ^I32 inherit-dash 1 ^Bytes family (new-bytes)]
     (ss-family parent family)
     (while (< p (ss-stride))
-      (let [^I32 at (* (+ (* el (ss-stride)) p) 6) ^:mut ^I32 v (ss-default p)]
+      (let [^I32 at (ss-at styles el p) ^:mut ^I32 v (ss-default p)]
         (if (and (== (ss-inherited p) 1) (>= (cells-len parent) (ss-stride))) (set v (cells-at parent p)))
         (if (== (cells-at styles (+ at 5)) 1)
           (let [^Bytes raw (new-bytes) ^I32 start (cells-at styles at) ^I32 n (cells-at styles (+ at 1)) ^:mut ^I32 i 0]
@@ -465,7 +541,7 @@
   (let [^:mut ^I32 p 13 ^Bytes raw (new-bytes)]
     (while (< p (ss-stride))
       (do (if (== (ss-prop p) word)
-            (let [^I32 at (* (+ (* el (ss-stride)) p) 6)]
+            (let [^I32 at (ss-at styles el p)]
               (if (== (cells-at styles (+ at 5)) 1)
                 (let [^:mut ^I32 j 0 ^I32 n (cells-at styles (+ at 1)) ^I32 from (cells-at styles at)]
                   (while (< j n) (do (bytes-push raw (cells-at values (+ from j))) (set j (+ j 1))))

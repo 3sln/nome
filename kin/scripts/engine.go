@@ -52,6 +52,8 @@ import (
 	"nome/rasterdl"
 	"nome/vectorpath"
 	"nome/dom"
+	"nome/svgstyle"
+	"nome/usedtext"
 	"nome/marker"
 	"nome/metrics"
  "nome/mathpass"
@@ -501,6 +503,88 @@ func main() {
 			nverdict = fmt.Sprintf("%.1fx the rows read for the same questions of 64x the rows (%.0f, %.0f)", nlarge/nsmall, nsmall, nlarge)
 		}
 		check("D1671 vector natural sizes are found by halving: rows read (ST36)", nverdict, "halved")
+	}
+
+	// D1739, D1740 (B21 ST40 (b), (c)): WHAT A FOOTNOTE AREA AND A CSS MASK
+	// COPY OF THE WHOLE DOCUMENT. A footnote area laid out as its own flow
+	// (`fp-layout`, every inline or compact note, several times a page)
+	// copied the document's computed-text table densely (`ut-legacy`, 500
+	// cells a node), and a box masked or clipped by an SVG resource built
+	// the SVG cascade over every node (`ss-build`, 414 cells a node): pages
+	// with notes, or masked boxes, times the document's nodes. COUNTED, NOT
+	// TIMED OR WEIGHED: both passes still read the whole document a call
+	// (`ut-local` copies the table's index, two cells a node; `ss-build`
+	// writes a cell a node; `fp-layout`'s length pass and the paint groups
+	// are whole-document too, ST40 (d) and (e)), so a stage's allocation is
+	// quadratic either way. Each row holds the cells the pass writes BEYOND
+	// that: n pages of a document of about 14n nodes, a call a page, at n
+	// and 8n -- fixed 8.0x, the dense copy back (each D row's mutant) about
+	// 64x, the bound their geometric mean, 22, 2.8x from each.
+	if filter == "" || strings.Contains("D1739 D1740 footnote areas and SVG masks copy no whole table", filter) {
+		// D1739: an indexed table of 14n nodes in two styles (the index and
+		// a block a style), and each page's footnote area: the area (a node
+		// past the table) and the page's note own their blocks.
+		localWork := func(n int) float64 {
+			nodes := 14 * n
+			rows, out, own := port.NewCells(), port.NewCells(), port.NewCells()
+			for _, v := range []int32{usedtext.UtIndexMagic(), int32(nodes), int32(nodes)} {
+				port.CellsPush(rows, v)
+			}
+			first := usedtext.UtIndexBase() + 2*int32(nodes) + 1
+			for el := 0; el < nodes; el++ {
+				port.CellsPush(rows, first+int32(el%2)*usedtext.UtBlockSize())
+				port.CellsPush(rows, int32(el-1))
+			}
+			for b := 0; b < 2; b++ {
+				port.CellsPush(rows, 0)
+				for s := int32(0); s < usedtext.UtSlotCount(); s++ {
+					for _, v := range []int32{int32(b), s % 3, -1, 0} {
+						port.CellsPush(rows, v)
+					}
+				}
+			}
+			work := 0.0
+			for pg := 0; pg < n; pg++ {
+				note := int32(14*pg + 1)
+				port.CellsDrop(own, 0)
+				port.CellsPush(own, int32(nodes))
+				port.CellsPush(own, note)
+				work += float64(usedtext.UtLocal(rows, int32(nodes+1), own, out))
+				// The note reads slot 3 of its style (length 3 % 3), from a block of its own.
+				if port.CellsAt(out, usedtext.UtAt(out, note, 3)+1) != 0 || usedtext.UtNodeCount(out) != int32(nodes+1) ||
+					usedtext.UtAt(out, note, 0) == usedtext.UtAt(out, note+2, 0) {
+					return -1
+				}
+			}
+			return work
+		}
+		lsmall, llarge := localWork(50), localWork(400)
+		check("D1739 footnote areas copy no whole table: each page's area table reads its nodes", fmt.Sprint(lsmall > 0, llarge > 0), "true true")
+		judge("D1739 footnote areas copy no whole table: cells beyond the document's index (ST40 (b))", lsmall, llarge, 8, "cells", 22)
+		// D1740: n pages, each a box masked by an inline SVG mask, and the
+		// document's SVG cascade built once a masked box (as `sg-css-mask`).
+		masks := func(n int) string {
+			var b strings.Builder
+			b.WriteString(`<style>p{margin:0;break-before:page;height:20px}.m{mask:url(#m);width:20px;height:20px}</style>` +
+				`<svg width=0 height=0><mask id=m><rect width=10 height=10 fill=white /></mask></svg>`)
+			for i := 0; i < n; i++ {
+				fmt.Fprintf(&b, `<p>Page %d</p><div class=m></div>%s`, i, strings.Repeat("<i></i>", 10))
+			}
+			return b.String()
+		}
+		maskWork := func(n int) float64 {
+			e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+			d := mustNome(e.Expand(masks(n)))
+			styles, values := port.NewCells(), port.NewCells()
+			work, count := 0.0, float64(dom.NodeCount(d.Nodes))
+			for pg := 0; pg < n; pg++ {
+				svgstyle.SsBuild(d.Nodes, d.Attrs, d.Text, 0, styles, values)
+				work += float64(port.CellsLen(styles)) - count
+			}
+			return work
+		}
+		msmall, mlarge := maskWork(50), maskWork(400)
+		judge("D1740 SVG masks copy no whole table: the cascade's cells beyond a cell a node (ST40 (c))", msmall, mlarge, 8, "cells", 22)
 	}
 
 	// D1618 (B21 ST11): MARGIN-BOX AND FLOW WORK GROWS LINEARLY WITH THE

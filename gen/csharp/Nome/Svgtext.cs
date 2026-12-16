@@ -1014,7 +1014,7 @@ internal static class Svgtext {
             int pad = 0;
             StStyle(offsets, computed, owner, paint);
             if (Port.CellsAt(paint, 11) == 0) {
-                while ((paintOwner > 0) && ((Port.CellsAt(styles, (((paintOwner * Svgstyle.SsStride()) + 1) * 6) + 5) == 0) && (Port.CellsAt(offsets, Dom.NodeAt(nodes, paintOwner, Dom.NfParent())) >= 0))) {
+                while ((paintOwner > 0) && ((Svgstyle.SsSetAt(styles, paintOwner, 1) == 0) && (Port.CellsAt(offsets, Dom.NodeAt(nodes, paintOwner, Dom.NfParent())) >= 0))) {
                     paintOwner = Dom.NodeAt(nodes, paintOwner, Dom.NfParent());
                 }
                 Svgasset.SaCopy(boxes, paintOwner * 4, 4, box);

@@ -128,7 +128,7 @@ final class Svgasset {
                 rh = Port.cellsAt(box, 3);
             }
         }
-        Svgstyle.ssBuild(nodes, attrs, text, root, styles, values);
+        Svgstyle.ssBuildDense(nodes, attrs, text, root, styles, values);
         Port.cellsDrop(out, 0);
         if (nw >= 0) {
             Port.cellsPush(out, Vectorpath.vpDiv((long) nw, (long) 1024));

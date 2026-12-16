@@ -1,0 +1,39 @@
+# D1739/D1740 arena probe (data/d1739/buildprobe.sh over data/d1739/probe-inputs.py's inputs, N = 50,000 and 200,000 empty <i>; ~204,016 nodes at 200,000).
+# arm input N: the three widest arenas (cells at the last 1/32 growth step the probe recorded) and the kin functions that grew them
+base note 50000 24771920 usedtext.UtLegacy
+base note 50000 24771920 usedtext.UtLegacy
+base note 50000 9841007 usedlen.ulEvalText usedlen.UlFill
+base note 200000 98932407 usedtext.UtLegacy
+base note 200000 98932407 usedtext.UtLegacy
+base note 200000 39302431 usedlen.ulEvalText usedlen.UlFill
+base mask 50000 3456694 blocklayout.BmPushBounded
+base mask 200000 84462624 svgstyle.SsBuild
+base mask 200000 13805233 blocklayout.BmPushBounded
+base mask 200000 7933983 paintfill.pfLatticesBase imagemeta.ImCopy
+base filter 50000 3456694 blocklayout.BmPushBounded
+base filter 200000 84462624 svgstyle.SsBuild
+base filter 200000 84462624 svgstyle.SsBuild
+base filter 200000 13805233 blocklayout.BmPushBounded
+base clip 50000 3456694 blocklayout.BmPushBounded
+base clip 200000 84462624 svgstyle.SsBuild
+base clip 200000 13805233 blocklayout.BmPushBounded
+base clip 200000 5156968 textpass.TcRecord
+new note 50000 9841007 usedlen.UlFill usedlen.ulEvalText
+new note 50000 3519690 flowpage.fgCopy
+new note 50000 3519690 flowpage.fgCopy
+new note 200000 39302431 usedlen.ulEvalText usedlen.UlFill
+new note 200000 39302431 usedlen.ulEvalText usedlen.UlFill
+new note 200000 14076690 flowpage.fgCopy
+new mask 50000 3456694 blocklayout.BmPushBounded
+new mask 200000 13805233 blocklayout.BmPushBounded
+new mask 200000 7933983 paintfill.pfLatticesBase imagemeta.ImCopy
+new mask 200000 5156968 textpass.TcRecord
+new filter 50000 3456694 blocklayout.BmPushBounded
+new filter 50000 1291231 textpass.TcRecord
+new filter 200000 13805233 blocklayout.BmPushBounded
+new filter 200000 5156968 textpass.TcRecord
+new filter 200000 4157628 generated.gnBaseInit
+new clip 50000 3456694 blocklayout.BmPushBounded
+new clip 200000 13805233 blocklayout.BmPushBounded
+new clip 200000 5156968 textpass.TcRecord
+new clip 200000 4157628 generated.gnBaseInit

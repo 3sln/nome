@@ -132,7 +132,7 @@ pub fn sa_pack(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, t
             rh = crate::port::cells_at(r#box, 3);
         }
     }
-    ss_build(nodes, attrs, text, root, styles, values);
+    ss_build_dense(nodes, attrs, text, root, styles, values);
     crate::port::cells_drop(out, 0);
     if nw >= 0 {
         crate::port::cells_push(out, vp_div(nw as i64, 1024 as i64));

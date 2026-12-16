@@ -222,7 +222,7 @@ internal static class Svgresolve {
             Port.Cells vs = Port.NewCells();
             Port.Cells vv = Port.NewCells();
             if (Svgref.SfVariant(variants, targetSource, target, vs, vv) == 0) {
-                Svgstyle.SsShadow(tn, ta, tt, target, vs, vv);
+                Svgstyle.SsShadowDense(tn, ta, tt, target, vs, vv);
                 if ((Port.CellsLen(variants) + 4 + Port.CellsLen(vs) + Port.CellsLen(vv)) > 4194304) {
                     return -2;
                 }

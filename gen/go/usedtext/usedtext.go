@@ -2209,6 +2209,144 @@ func UtLegacy(rows *port.Cells, out *port.Cells) int32 {
 	return n
 }
 
+func UtLocalEmpty(out *port.Cells) int32 {
+	// Push an empty block (flags nought; every slot start 0, length 0,
+	// writer -1, keyword 0) and answer its first slot.
+	var first int32 = port.CellsLen(out) + 1
+	var s int32 = 0
+	port.CellsPush(out, 0)
+	for s < UtSlotCount() {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, -1)
+		port.CellsPush(out, 0)
+		s += 1
+	}
+	return first
+}
+
+func UtLocal(rows *port.Cells, count int32, own *port.Cells, out *port.Cells) int32 {
+	rowsV := rows.V
+	ownV := own.V
+	// `rows` for `count` nodes as an indexed table on `out`, each node
+	// in `own` (below `count`) with a block of its own. Answers the
+	// cells it added beyond `rows`' own length (what a caller copies
+	// per call beyond the document's table).
+	port.CellsDrop(out, 0)
+	var n int32 = UtNodeCount(rows)
+	var indexed int32 = UtIndexed(rows)
+	var dense int32 = UtDenseLen(rows)
+	var span int32 = count
+	var oldcap int32 = 0
+	var el int32 = 0
+	if indexed == 1 {
+		oldcap = UtIndexCap(rows)
+		if oldcap > span {
+			span = oldcap
+		}
+	}
+	port.CellsPush(out, UtIndexMagic())
+	port.CellsPush(out, span)
+	port.CellsPush(out, count)
+	var start int32 = UtIndexBase() + (2 * span)
+	var shift int32 = 0
+	var empty int32 = -1
+	if indexed == 1 {
+		shift = start - UtBlocksStart(rows)
+	}
+	// The index: a filled node's block where the copy puts it.
+	for el < span {
+		if indexed == 1 {
+			if el < oldcap {
+				var b int32 = UtNodeBlock(rows, el)
+				var p int32 = UtNodeParent(rows, el)
+				if b >= 0 {
+					port.CellsPush(out, b+shift)
+				} else {
+					port.CellsPush(out, -1)
+				}
+				port.CellsPush(out, p)
+			} else {
+				port.CellsPush(out, -1)
+				port.CellsPush(out, -1)
+			}
+		} else {
+			if el < n {
+				port.CellsPush(out, (start+(el*UtBlockSize()))+1)
+			} else {
+				port.CellsPush(out, -1)
+			}
+			port.CellsPush(out, -1)
+		}
+		el += 1
+	}
+	// The blocks, as they are (a dense table: a block a node).
+	if indexed == 1 {
+		var i int32 = UtBlocksStart(rows)
+		for i < dense {
+			port.CellsPush(out, rowsV[i])
+			i += 1
+		}
+	} else {
+		var e int32 = 0
+		for e < n {
+			var s int32 = 0
+			port.CellsPush(out, 0)
+			for s < (UtSlotCount() * UtStride()) {
+				port.CellsPush(out, rowsV[(e*(UtSlotCount()*UtStride()))+s])
+				s += 1
+			}
+			e += 1
+		}
+	}
+	// A node below `count` the table did not fill: the empty row.
+	el = 0
+	for el < count {
+		if port.CellsAt(out, UtIndexBase()+(2*el)) < 0 {
+			if empty < 0 {
+				empty = UtLocalEmpty(out)
+			}
+			port.CellsSet(out, UtIndexBase()+(2*el), empty)
+		}
+		el += 1
+	}
+	// A block of its own for every node in `own` (once each).
+	var mine int32 = port.CellsLen(out)
+	var k int32 = 0
+	for k < int32(len(ownV)) {
+		var o int32 = ownV[k]
+		if (o >= 0) && (o < count) {
+			var from int32 = port.CellsAt(out, UtIndexBase()+(2*o))
+			if from < mine {
+				var flags int32 = port.CellsAt(out, from-1)
+				var to int32 = port.CellsLen(out) + 1
+				var s int32 = 0
+				port.CellsPush(out, flags)
+				for s < (UtSlotCount() * UtStride()) {
+					var v int32 = port.CellsAt(out, from+s)
+					port.CellsPush(out, v)
+					s += 1
+				}
+				port.CellsSet(out, UtIndexBase()+(2*o), to)
+			}
+		}
+		k += 1
+	}
+	// The sparse rows and their trailer, the start moved.
+	if dense < int32(len(rowsV)) {
+		var tail int32 = port.CellsLen(out)
+		var i int32 = dense
+		for i < (int32(len(rowsV)) - 3) {
+			port.CellsPush(out, rowsV[i])
+			i += 1
+		}
+		port.CellsPush(out, tail)
+		port.CellsPush(out, rowsV[int32(len(rowsV))-2])
+		port.CellsPush(out, -1156001)
+	}
+	return port.CellsLen(out) - int32(len(rowsV))
+}
+
 func UtRowWord(t []byte, rows *port.Cells, i int32, slot int32, table int32) int32 {
 	rowsV := rows.V
 	// Which word of `table` the text of row `i` (`ut-at`'s answer for

@@ -22,6 +22,35 @@ use crate::nome::vectorpath::*;
 pub fn ss_stride() -> i32 {
     return 69;
 }
+pub fn ss_sparse_magic() -> i32 {
+    return -1191001;
+}
+pub fn ss_at(styles: &mut crate::port::Cells, el: i32, p: i32) -> i32 {
+    // Where node `el`'s candidate for slot `p` starts: six cells, the
+    // value's start and length in `values`, rank, specificity, order
+    // and whether it is set.
+    if crate::port::cells_len(styles) > 1 {
+        if crate::port::cells_at(styles, 0) == ss_sparse_magic() {
+            let n: i32 = crate::port::cells_at(styles, 1);
+            if (el < 0) || (el >= n) {
+                return (2 + n) + (p * 6);
+            }
+            return crate::port::cells_at(styles, 2 + el) + (p * 6);
+        }
+    }
+    return ((el * ss_stride()) + p) * 6;
+}
+pub fn ss_set_at(styles: &mut crate::port::Cells, el: i32, p: i32) -> i32 {
+    // 1 when node `el` holds a candidate for slot `p`.
+    let at: i32 = ss_at(styles, el, p);
+    return crate::port::cells_at(styles, at + 5);
+}
+pub fn ss_clear(mut styles: &mut crate::port::Cells, el: i32, p: i32) -> i32 {
+    // Node `el`'s candidate for slot `p` no longer set.
+    let at: i32 = ss_at(styles, el, p);
+    crate::port::cells_set(styles, at + 5, 0);
+    return 0;
+}
 pub fn ss_prop(i: i32) -> i32 {
     // B17 (D1396): the device-cmyk() inks of fill, stroke and color
     // (css-color-5 §6, `nome.cmyk`'s space id) and baseline-shift.
@@ -784,7 +813,7 @@ pub fn ss_candidate(mut styles: &mut crate::port::Cells, mut values: &mut crate:
     if (ss_decode(b, p, ss_default(p), &mut crate::port::Cells::new()) == vp_error()) && (ss_profile_colour(b, p) == 0) {
         return 0;
     }
-    let at: i32 = ((el * ss_stride()) + p) * 6;
+    let at: i32 = ss_at(styles, el, p);
     if crate::port::cells_at(styles, at + 5) == 1 {
         if rank < crate::port::cells_at(styles, at + 2) {
             return 0;
@@ -897,7 +926,43 @@ pub fn ss_table_cells(n: i32) -> i32 {
     // ceiling it is refused by name (`lk-arena-room`).
     return lk_arena_room(((n as i64) * (ss_stride() as i64)) * (6 as i64));
 }
-pub fn ss_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells) -> i32 {
+pub fn ss_sparse_cells(n: i32, svg: i32) -> i32 {
+    // D1740: the cells of the sparse table of `n` nodes holding `svg`
+    // SVG elements -- the header, a cell a node, the zero row and a row
+    // an element -- in 64 bits, refused by name past the arena ceiling.
+    return lk_arena_room(((2 as i64) + (n as i64)) + ((((svg as i64) + (1 as i64)) * (ss_stride() as i64)) * (6 as i64)));
+}
+pub(crate) fn ss_sparse_index(nodes: &mut crate::port::Cells, mut styles: &mut crate::port::Cells) -> i32 {
+    // D1740: the sparse table's header and rows, every row nought:
+    // `[magic n]`, each node's row (an SVG element its own, in node
+    // order, every other node the zero row), the zero row, the rows.
+    let n: i32 = node_count(nodes);
+    let mut svg: i32 = 0;
+    let mut el: i32 = 0;
+    while el < n {
+        if (node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2) {
+            svg += 1;
+        }
+        el += 1;
+    }
+    crate::port::cells_fill(styles, ss_sparse_cells(n, svg), 0);
+    crate::port::cells_set(styles, 0, ss_sparse_magic());
+    crate::port::cells_set(styles, 1, n);
+    let zero: i32 = 2 + n;
+    let mut next: i32 = (2 + n) + (ss_stride() * 6);
+    el = 0;
+    while el < n {
+        if (node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2) {
+            crate::port::cells_set(styles, 2 + el, next);
+            next += ss_stride() * 6;
+        } else {
+            crate::port::cells_set(styles, 2 + el, zero);
+        }
+        el += 1;
+    }
+    return svg;
+}
+pub fn ss_build_into(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, sparse: i32, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells) -> i32 {
     let source: &mut Vec<u8> = &mut Vec::<u8>::new();
     let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let decls: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -906,7 +971,11 @@ pub fn ss_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
     let mut el: i32 = 0;
     crate::port::cells_drop(styles, 0);
     crate::port::cells_drop(values, 0);
-    crate::port::cells_fill(styles, ss_table_cells(node_count(nodes)), 0);
+    if sparse == 1 {
+        ss_sparse_index(nodes, styles);
+    } else {
+        crate::port::cells_fill(styles, ss_table_cells(node_count(nodes)), 0);
+    }
     while el < node_count(nodes) {
         if (node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2) {
             if sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_style()) == 1 {
@@ -982,6 +1051,15 @@ pub fn ss_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
     }
     return 1;
 }
+pub fn ss_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells) -> i32 {
+    // The SVG cascade of every SVG element of `nodes`, the sparse form.
+    return ss_build_into(nodes, attrs, text, root, 1, styles, values);
+}
+pub fn ss_build_dense(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells) -> i32 {
+    // The same cascade as the dense table, a row every node: a packed
+    // SVG asset's (`nome.svgasset`), whose nodes are its own document's.
+    return ss_build_into(nodes, attrs, text, root, 0, styles, values);
+}
 pub fn ss_family(computed: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
     if crate::port::cells_len(computed) <= ss_stride() {
         return 0;
@@ -998,7 +1076,7 @@ pub fn ss_family(computed: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i3
     }
     return 0;
 }
-pub fn ss_shadow(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells) -> i32 {
+pub fn ss_shadow_into(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, sparse: i32, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells) -> i32 {
     // A selector topology view keeps source IDs and immutable attributes.
     // Only the instance boundary changes: ancestors and siblings outside
     // the referenced subtree cannot match. No use-instance DOM is cloned.
@@ -1013,7 +1091,16 @@ pub fn ss_shadow(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells,
     node_put(view, root, nf_next(), -1);
     node_put(view, 0, nf_first(), root);
     node_put(view, 0, nf_last(), root);
-    return ss_build(view, attrs, text, -1, styles, values);
+    return ss_build_into(view, attrs, text, -1, sparse, styles, values);
+}
+pub fn ss_shadow(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells) -> i32 {
+    // D1740: the sparse form (a `use` drawn in a clip path).
+    return ss_shadow_into(nodes, attrs, text, root, 1, styles, values);
+}
+pub fn ss_shadow_dense(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells) -> i32 {
+    // D1740: the dense form, for a resolve plan's variants (`nome.svgresolve`),
+    // whose size bound counts a variant's cells.
+    return ss_shadow_into(nodes, attrs, text, root, 0, styles, values);
 }
 pub fn ss_compute(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, el: i32, parent: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut dash: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
@@ -1022,7 +1109,7 @@ pub fn ss_compute(styles: &mut crate::port::Cells, values: &mut crate::port::Cel
     let family: &mut Vec<u8> = &mut Vec::<u8>::new();
     ss_family(parent, family);
     while p < ss_stride() {
-        let at: i32 = ((el * ss_stride()) + p) * 6;
+        let at: i32 = ss_at(styles, el, p);
         let mut v: i32 = ss_default(p);
         if (ss_inherited(p) == 1) && (crate::port::cells_len(parent) >= ss_stride()) {
             v = crate::port::cells_at(parent, p);
@@ -1126,7 +1213,7 @@ pub fn ss_length(styles: &mut crate::port::Cells, values: &mut crate::port::Cell
     let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
     while p < ss_stride() {
         if ss_prop(p) == word {
-            let at: i32 = ((el * ss_stride()) + p) * 6;
+            let at: i32 = ss_at(styles, el, p);
             if crate::port::cells_at(styles, at + 5) == 1 {
                 let mut j: i32 = 0;
                 let n: i32 = crate::port::cells_at(styles, at + 1);

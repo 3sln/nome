@@ -1269,7 +1269,7 @@ pub(crate) fn sg_fe_target(nodes: &mut crate::port::Cells, attrs: &mut crate::po
 }
 pub(crate) fn sg_filter_urls(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Each <filter> the declared `filter` of `el` names: (el filter) pairs.
-    let at: i32 = ((el * ss_stride()) + 57) * 6;
+    let at: i32 = ss_at(styles, el, 57);
     if (el < 0) || ((at + 5) >= crate::port::cells_len(styles)) {
         return 0;
     }

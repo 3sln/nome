@@ -1,18 +1,18 @@
 (ns nome.svgtexttest
  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
            [nome.port :refer [cells-at cells-len cells-push cells-set]]
-           [nome.test :refer [deftest assert-eq text-blob]]
+           [nome.test :refer [deftest assert-eq assert-that text-blob]]
            [nome.svgtext :refer [st-anchor st-anchor-bounds st-chunk st-list st-baseline st-position-lists st-whitespace st-content st-bidi-levels]]
            [nome.svgtextstyle :refer [sx-decode]]
            [nome.svgtextpath :refer [sxp-truetype]]
-           [nome.svgstyle :refer [ss-build ss-source-compute ss-stride]]
+           [nome.svgstyle :refer [ss-build ss-build-dense ss-at ss-source-compute ss-stride]]
            [nome.svgasset :refer [sa-copy]]
-           [nome.dom :refer [node-at node-count nf-start nf-span nf-kind nk-element]]
+           [nome.dom :refer [node-at node-count nf-start nf-span nf-kind nf-ns nk-element]]
            [nome.svgdata :refer [sd-is sn-text]]
            [nome.xmlread :refer [xr-read]]
            [nome.vectorpath :refer [vp-error]]
            [nome.displaylist :refer [dl-put-text-glyph dl-glyph-count dl-glyph-id dl-next dl-arg]]
-           [kin.lang :refer [defn return let set while if do + - * < > == !=]]))
+           [kin.lang :refer [defn return let set while if do + - * < > == != and]]))
 (deftest test-svg-text-anchor-start-ltr
  (assert-eq (st-anchor 0 0 101) 0 "LTR start at initial position"))
 (deftest test-svg-text-anchor-end-ltr
@@ -181,3 +181,33 @@
   (t8-content (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><text>A<tspan xmlns='urn:other'>X</tspan>B</text></svg>") cps (new-cells))
   (assert-eq (cells-len cps) 2 "foreign namespace subtree is not SVG text")
   (assert-eq (cells-at cps 1) 66 "foreign characters do not consume position indices")))
+;; D1740 (ST40 (c)): THE SPARSE CASCADE ANSWERS THE DENSE ONE'S CELLS. An
+;; HTML-ish document with an SVG subtree (a sheet, presentation attributes, a
+;; style attribute): every node's every slot, read through `ss-at`, holds the
+;; six cells the dense table holds, and the sparse table holds rows for the
+;; SVG elements alone (and one zero row), a cell a node beside them.
+(deftest test-svg-cascade-sparse-is-the-dense
+ (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells tx (new-cells)
+       ^I32 root (xr-read (text-blob "<html><body><p>x</p><div><i/><b/></div><svg xmlns='http://www.w3.org/2000/svg'><style>rect{fill:red}g rect{stroke:blue}</style><g opacity='.5'><rect id='r' style='stroke-width:3' width='4'/></g><mask id='m'><rect fill='white'/></mask></svg><p/></body></html>") n a tx)
+       ^Cells ds (new-cells) ^Cells dv (new-cells) ^Cells ps (new-cells) ^Cells pv (new-cells)
+       ^:mut ^I32 el 0 ^:mut ^I32 wrong 0 ^:mut ^I32 svg 0 ^:mut ^I32 seen 0]
+  (ss-build-dense n a tx root ds dv)
+  (ss-build n a tx root ps pv)
+  (while (< el (node-count n))
+   (let [^:mut ^I32 p 0]
+    (if (and (== (node-at n el (nf-kind)) (nk-element)) (== (node-at n el (nf-ns)) 2)) (set svg (+ svg 1)))
+    (while (< p (ss-stride))
+     (let [^I32 i (ss-at ds el p) ^I32 j (ss-at ps el p) ^:mut ^I32 k 0]
+      (if (== (cells-at ds (+ i 5)) 1) (set seen (+ seen 1)))
+      (while (< k 6)
+       (do (if (!= (cells-at ds (+ i k)) (cells-at ps (+ j k))) (set wrong (+ wrong 1)))
+           (set k (+ k 1))))
+      (set p (+ p 1))))
+    (set el (+ el 1))))
+  (assert-eq wrong 0 "every node's every candidate as the dense table's")
+  (assert-eq (cells-len pv) (cells-len dv) "the same values")
+  (assert-that (> seen 4) "the sheet, the attributes and the style attribute set candidates")
+  (assert-eq svg 6 "svg, style, g, rect, mask, rect: six SVG elements")
+  (assert-eq (cells-len ps) (+ (+ 2 (node-count n)) (* (+ svg 1) (* (ss-stride) 6)))
+             "a cell a node, the zero row and a row an SVG element")))
+

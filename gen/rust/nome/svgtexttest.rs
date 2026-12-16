@@ -318,3 +318,47 @@ fn test_svg_text_foreign_namespace_tspan_is_not_addressable() {
     crate::port::assert_eq(crate::port::cells_len(cps), 2, "foreign namespace subtree is not SVG text");
     crate::port::assert_eq(crate::port::cells_at(cps, 1), 66, "foreign characters do not consume position indices");
 }
+#[test]
+fn test_svg_cascade_sparse_is_the_dense() {
+    let n: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let root: i32 = xr_read(&crate::port::text_blob("<html><body><p>x</p><div><i/><b/></div><svg xmlns='http://www.w3.org/2000/svg'><style>rect{fill:red}g rect{stroke:blue}</style><g opacity='.5'><rect id='r' style='stroke-width:3' width='4'/></g><mask id='m'><rect fill='white'/></mask></svg><p/></body></html>")[..], n, a, tx);
+    let ds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut el: i32 = 0;
+    let mut wrong: i32 = 0;
+    let mut svg: i32 = 0;
+    let mut seen: i32 = 0;
+    ss_build_dense(n, a, tx, root, ds, dv);
+    ss_build(n, a, tx, root, ps, pv);
+    while el < node_count(n) {
+        let mut p: i32 = 0;
+        if (node_at(n, el, nf_kind()) == nk_element()) && (node_at(n, el, nf_ns()) == 2) {
+            svg += 1;
+        }
+        while p < ss_stride() {
+            let i: i32 = ss_at(ds, el, p);
+            let j: i32 = ss_at(ps, el, p);
+            let mut k: i32 = 0;
+            if crate::port::cells_at(ds, i + 5) == 1 {
+                seen += 1;
+            }
+            while k < 6 {
+                if crate::port::cells_at(ds, i + k) != crate::port::cells_at(ps, j + k) {
+                    wrong += 1;
+                }
+                k += 1;
+            }
+            p += 1;
+        }
+        el += 1;
+    }
+    crate::port::assert_eq(wrong, 0, "every node's every candidate as the dense table's");
+    crate::port::assert_eq(crate::port::cells_len(pv), crate::port::cells_len(dv), "the same values");
+    crate::port::assert_that(seen > 4, "the sheet, the attributes and the style attribute set candidates");
+    crate::port::assert_eq(svg, 6, "svg, style, g, rect, mask, rect: six SVG elements");
+    crate::port::assert_eq(crate::port::cells_len(ps), (2 + node_count(n)) + ((svg + 1) * (ss_stride() * 6)), "a cell a node, the zero row and a row an SVG element");
+}

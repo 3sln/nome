@@ -1946,6 +1946,140 @@ pub fn ut_legacy(rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells
     }
     return n;
 }
+pub fn ut_local_empty(mut out: &mut crate::port::Cells) -> i32 {
+    // Push an empty block (flags nought; every slot start 0, length 0,
+    // writer -1, keyword 0) and answer its first slot.
+    let first: i32 = crate::port::cells_len(out) + 1;
+    let mut s: i32 = 0;
+    crate::port::cells_push(out, 0);
+    while s < ut_slot_count() {
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, -1);
+        crate::port::cells_push(out, 0);
+        s += 1;
+    }
+    return first;
+}
+pub fn ut_local(rows: &mut crate::port::Cells, count: i32, own: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `rows` for `count` nodes as an indexed table on `out`, each node
+    // in `own` (below `count`) with a block of its own. Answers the
+    // cells it added beyond `rows`' own length (what a caller copies
+    // per call beyond the document's table).
+    crate::port::cells_drop(out, 0);
+    let n: i32 = ut_node_count(rows);
+    let indexed: i32 = ut_indexed(rows);
+    let dense: i32 = ut_dense_len(rows);
+    let mut span: i32 = count;
+    let mut oldcap: i32 = 0;
+    let mut el: i32 = 0;
+    if indexed == 1 {
+        oldcap = ut_index_cap(rows);
+        if oldcap > span {
+            span = oldcap;
+        }
+    }
+    crate::port::cells_push(out, ut_index_magic());
+    crate::port::cells_push(out, span);
+    crate::port::cells_push(out, count);
+    let start: i32 = ut_index_base() + (2 * span);
+    let mut shift: i32 = 0;
+    let mut empty: i32 = -1;
+    if indexed == 1 {
+        shift = start - ut_blocks_start(rows);
+    }
+    // The index: a filled node's block where the copy puts it.
+    while el < span {
+        if indexed == 1 {
+            if el < oldcap {
+                let b: i32 = ut_node_block(rows, el);
+                let p: i32 = ut_node_parent(rows, el);
+                if b >= 0 {
+                    crate::port::cells_push(out, b + shift);
+                } else {
+                    crate::port::cells_push(out, -1);
+                }
+                crate::port::cells_push(out, p);
+            } else {
+                crate::port::cells_push(out, -1);
+                crate::port::cells_push(out, -1);
+            }
+        } else {
+            if el < n {
+                crate::port::cells_push(out, (start + (el * ut_block_size())) + 1);
+            } else {
+                crate::port::cells_push(out, -1);
+            }
+            crate::port::cells_push(out, -1);
+        }
+        el += 1;
+    }
+    // The blocks, as they are (a dense table: a block a node).
+    if indexed == 1 {
+        let mut i: i32 = ut_blocks_start(rows);
+        while i < dense {
+            crate::port::cells_push(out, crate::port::cells_at(rows, i));
+            i += 1;
+        }
+    } else {
+        let mut e: i32 = 0;
+        while e < n {
+            let mut s: i32 = 0;
+            crate::port::cells_push(out, 0);
+            while s < (ut_slot_count() * ut_stride()) {
+                crate::port::cells_push(out, crate::port::cells_at(rows, (e * (ut_slot_count() * ut_stride())) + s));
+                s += 1;
+            }
+            e += 1;
+        }
+    }
+    // A node below `count` the table did not fill: the empty row.
+    el = 0;
+    while el < count {
+        if crate::port::cells_at(out, ut_index_base() + (2 * el)) < 0 {
+            if empty < 0 {
+                empty = ut_local_empty(out);
+            }
+            crate::port::cells_set(out, ut_index_base() + (2 * el), empty);
+        }
+        el += 1;
+    }
+    // A block of its own for every node in `own` (once each).
+    let mine: i32 = crate::port::cells_len(out);
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(own) {
+        let o: i32 = crate::port::cells_at(own, k);
+        if (o >= 0) && (o < count) {
+            let from: i32 = crate::port::cells_at(out, ut_index_base() + (2 * o));
+            if from < mine {
+                let flags: i32 = crate::port::cells_at(out, from - 1);
+                let to: i32 = crate::port::cells_len(out) + 1;
+                let mut s: i32 = 0;
+                crate::port::cells_push(out, flags);
+                while s < (ut_slot_count() * ut_stride()) {
+                    let v: i32 = crate::port::cells_at(out, from + s);
+                    crate::port::cells_push(out, v);
+                    s += 1;
+                }
+                crate::port::cells_set(out, ut_index_base() + (2 * o), to);
+            }
+        }
+        k += 1;
+    }
+    // The sparse rows and their trailer, the start moved.
+    if dense < crate::port::cells_len(rows) {
+        let tail: i32 = crate::port::cells_len(out);
+        let mut i: i32 = dense;
+        while i < (crate::port::cells_len(rows) - 3) {
+            crate::port::cells_push(out, crate::port::cells_at(rows, i));
+            i += 1;
+        }
+        crate::port::cells_push(out, tail);
+        crate::port::cells_push(out, crate::port::cells_at(rows, crate::port::cells_len(rows) - 2));
+        crate::port::cells_push(out, -1156001);
+    }
+    return crate::port::cells_len(out) - crate::port::cells_len(rows);
+}
 pub fn ut_row_word(t: &[u8], rows: &mut crate::port::Cells, i: i32, slot: i32, table: i32) -> i32 {
     // Which word of `table` the text of row `i` (`ut-at`'s answer for
     // `slot`, not -1) is, or -1. D1526: a dense row's from its keyword

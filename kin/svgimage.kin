@@ -12,7 +12,7 @@
             [nome.imagecodec :refer [ic-image-row]]
             [nome.svgasset :refer [sa-copy sa-decode sa-unpack sa-restyle sa-context-at sa-context-set]]
             [nome.svgref :refer [sf-context]]
-            [nome.svgstyle :refer [ss-stride]]
+            [nome.svgstyle :refer [ss-stride ss-at]]
             [nome.dom :refer [node-count]]
             [nome.colorprofile :refer [cp-rewrite]]
             [nome.svgfilter :refer [sf-tapes sf-retape sf-reads-backdrop]]
@@ -112,7 +112,7 @@
     (while (< el (node-count nodes))
       (let [^:mut ^I32 p 0]
         (while (< p (ss-stride))
-          (let [^I32 at (* (+ (* el (ss-stride)) p) 6)]
+          (let [^I32 at (ss-at styles el p)]
             (if (and (== (si-profiled p) 1) (== (cells-at styles (+ at 5)) 1))
               (let [^Bytes raw (new-bytes) ^Bytes out (new-bytes) ^I32 start (cells-at styles at) ^:mut ^I32 i 0]
                 (while (< i (cells-at styles (+ at 1))) (do (bytes-push raw (cells-at values (+ start i))) (set i (+ i 1))))

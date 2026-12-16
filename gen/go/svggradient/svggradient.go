@@ -36,8 +36,10 @@ func GrFind(nodes *port.Cells, attrs *port.Cells, text *port.Cells, raw []byte) 
 	for (end > start) && (((port.BlobU8(raw, end-1) == 41) || (port.BlobU8(raw, end-1) == 39)) || ((port.BlobU8(raw, end-1) == 34) || (port.BlobU8(raw, end-1) == 32))) {
 		end -= 1
 	}
+	// D1740: one buffer for every node's id (`sd-attr` empties it), not
+	// one a node: a masked or clipped box asks once, over the document.
+	var name *port.Bytes = port.NewBytes()
 	for el < dom.NodeCount(nodes) {
-		var name *port.Bytes = port.NewBytes()
 		var i int32 = 0
 		svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnId(), 0, name)
 		if port.BytesLen(name) == (end - start) {

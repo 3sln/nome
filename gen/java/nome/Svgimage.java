@@ -154,7 +154,7 @@ final class Svgimage {
         while (el < Dom.nodeCount(nodes)) {
             int p = 0;
             while (p < Svgstyle.ssStride()) {
-                int at = ((el * Svgstyle.ssStride()) + p) * 6;
+                int at = Svgstyle.ssAt(styles, el, p);
                 if ((siProfiled(p) == 1) && (Port.cellsAt(styles, at + 5) == 1)) {
                     Port.Bytes raw = Port.newBytes();
                     Port.Bytes out = Port.newBytes();

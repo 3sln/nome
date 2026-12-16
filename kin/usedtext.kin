@@ -1039,6 +1039,112 @@
         (set el (+ el 1))))
     (return n)))
 
+;; D1739 (B21 ST40 (b)): A READER THAT WRITES ROWS OF ITS OWN READS THE
+;; INDEX. A footnote area laid out as its own flow (`nome.footpara`) adds a
+;; node (the area) and rewrites a few slots of a few nodes (each note's
+;; `float`, a finished note's `display`). It copied the whole table DENSELY
+;; for that (`ut-legacy`, 500 cells a node, every call), so a document of
+;; 4,294,968 nodes was refused by its arena and every call wrote 2 KB a node.
+;; `ut-local` copies the table AS INDEXED -- its index (two cells a node),
+;; its blocks and its sparse rows -- and gives each node in `own` a block of
+;; its own (a copy of the one it read), so a write to it reaches no node that
+;; shares the block. Every node the dense copy held answers the same cells:
+;; a filled node its block (the writer distances walked up the same index
+;; parents), a node past the filled ones and below `count` an empty row
+;; (start 0, length 0, writer -1, no keyword), as the dense copy's padding
+;; did, and the sparse rows behind the blocks with their trailer. A dense
+;; table handed in (a hand-built one) becomes a block a node.
+(defn ^:pub ^I32 ut-local-empty [^:mut ^Cells out]
+  (comment "Push an empty block (flags nought; every slot start 0, length 0,")
+  (comment "writer -1, keyword 0) and answer its first slot.")
+  (let [^I32 first (+ (cells-len out) 1) ^:mut ^I32 s 0]
+    (cells-push out 0)
+    (while (< s (ut-slot-count))
+      (do (cells-push out 0) (cells-push out 0) (cells-push out -1) (cells-push out 0)
+          (set s (+ s 1))))
+    (return first)))
+
+(defn ^:pub ^I32 ut-local [^Cells rows ^I32 count ^Cells own ^:mut ^Cells out]
+  (comment "`rows` for `count` nodes as an indexed table on `out`, each node")
+  (comment "in `own` (below `count`) with a block of its own. Answers the")
+  (comment "cells it added beyond `rows`' own length (what a caller copies")
+  (comment "per call beyond the document's table).")
+  (cells-drop out 0)
+  (let [^I32 n (ut-node-count rows)
+        ^I32 indexed (ut-indexed rows)
+        ^I32 dense (ut-dense-len rows)
+        ^:mut ^I32 span count
+        ^:mut ^I32 oldcap 0
+        ^:mut ^I32 el 0]
+    (if (== indexed 1)
+      (do (set oldcap (ut-index-cap rows))
+          (if (> oldcap span) (set span oldcap))))
+    (cells-push out (ut-index-magic)) (cells-push out span) (cells-push out count)
+    (let [^I32 start (+ (ut-index-base) (* 2 span))
+          ^:mut ^I32 shift 0
+          ^:mut ^I32 empty -1]
+      (if (== indexed 1) (set shift (- start (ut-blocks-start rows))))
+      (comment "The index: a filled node's block where the copy puts it.")
+      (while (< el span)
+        (do (if (== indexed 1)
+              (if (< el oldcap)
+                (let [^I32 b (ut-node-block rows el)
+                      ^I32 p (ut-node-parent rows el)]
+                  (if (>= b 0) (cells-push out (+ b shift)) (cells-push out -1))
+                  (cells-push out p))
+                (do (cells-push out -1) (cells-push out -1)))
+              (do (if (< el n)
+                    (cells-push out (+ (+ start (* el (ut-block-size))) 1))
+                    (cells-push out -1))
+                  (cells-push out -1)))
+            (set el (+ el 1))))
+      (comment "The blocks, as they are (a dense table: a block a node).")
+      (if (== indexed 1)
+        (let [^:mut ^I32 i (ut-blocks-start rows)]
+          (while (< i dense)
+            (do (cells-push out (cells-at rows i)) (set i (+ i 1)))))
+        (let [^:mut ^I32 e 0]
+          (while (< e n)
+            (let [^:mut ^I32 s 0]
+              (cells-push out 0)
+              (while (< s (* (ut-slot-count) (ut-stride)))
+                (do (cells-push out (cells-at rows (+ (* e (* (ut-slot-count) (ut-stride))) s)))
+                    (set s (+ s 1))))
+              (set e (+ e 1))))))
+      (comment "A node below `count` the table did not fill: the empty row.")
+      (set el 0)
+      (while (< el count)
+        (do (if (< (cells-at out (+ (ut-index-base) (* 2 el))) 0)
+              (do (if (< empty 0) (set empty (ut-local-empty out)))
+                  (cells-set out (+ (ut-index-base) (* 2 el)) empty)))
+            (set el (+ el 1))))
+      (comment "A block of its own for every node in `own` (once each).")
+      (let [^I32 mine (cells-len out) ^:mut ^I32 k 0]
+        (while (< k (cells-len own))
+          (let [^I32 o (cells-at own k)]
+            (if (and (>= o 0) (< o count))
+              (let [^I32 from (cells-at out (+ (ut-index-base) (* 2 o)))]
+                (if (< from mine)
+                  (let [^I32 flags (cells-at out (- from 1))
+                        ^I32 to (+ (cells-len out) 1)
+                        ^:mut ^I32 s 0]
+                    (cells-push out flags)
+                    (while (< s (* (ut-slot-count) (ut-stride)))
+                      (let [^I32 v (cells-at out (+ from s))]
+                        (cells-push out v)
+                        (set s (+ s 1))))
+                    (cells-set out (+ (ut-index-base) (* 2 o)) to)))))
+            (set k (+ k 1)))))
+      (comment "The sparse rows and their trailer, the start moved.")
+      (if (< dense (cells-len rows))
+        (let [^I32 tail (cells-len out) ^:mut ^I32 i dense]
+          (while (< i (- (cells-len rows) 3))
+            (do (cells-push out (cells-at rows i)) (set i (+ i 1))))
+          (cells-push out tail)
+          (cells-push out (cells-at rows (- (cells-len rows) 2)))
+          (cells-push out -1156001))))
+    (return (- (cells-len out) (cells-len rows)))))
+
 (defn ^:pub ^I32 ut-row-word [^Blob t ^Cells rows ^I32 i ^I32 slot ^I32 table]
   (comment "Which word of `table` the text of row `i` (`ut-at`'s answer for")
   (comment "`slot`, not -1) is, or -1. D1526: a dense row's from its keyword")

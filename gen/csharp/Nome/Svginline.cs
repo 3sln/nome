@@ -547,7 +547,7 @@ internal static class Svginline {
         // (`ss-profile-colour`), which the computed table cannot read before the
         // profiles are fetched: where the computed value then has none, the
         // candidate is kept for `si-profile-colours`.
-        int at = ((target * Svgstyle.SsStride()) + p) * 6;
+        int at = Svgstyle.SsAt(ss, target, p);
         if (Port.CellsAt(ss, at + 5) != 1) {
             return 0;
         }
@@ -658,7 +658,7 @@ internal static class Svginline {
                         int prop = Port.CellsAt(props, p);
                         if (((prop >= 0) && (p != 60)) && ((SlProfiled(ss, sv, target, p) == 0) || (Substitute.SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, Port.NewBytes(), Port.NewCells()) == 1))) {
                             if (p != 12) {
-                                Port.CellsSet(ss, (((target * Svgstyle.SsStride()) + p) * 6) + 5, 0);
+                                Svgstyle.SsClear(ss, target, p);
                             }
                             if (((p == 12) || (p == 41)) || ((p == 33) || (p == 34))) {
                                 Port.Cells writer = Port.NewCells();
@@ -697,9 +697,9 @@ internal static class Svginline {
                 pair += 2;
             }
             int selectedRoot = Port.CellsAt(selected, 0);
-            Port.CellsSet(ss, (((selectedRoot * Svgstyle.SsStride()) + 54) * 6) + 5, 0);
-            Port.CellsSet(ss, (((selectedRoot * Svgstyle.SsStride()) + 55) * 6) + 5, 0);
-            Port.CellsSet(ss, (((selectedRoot * Svgstyle.SsStride()) + 57) * 6) + 5, 0);
+            Svgstyle.SsClear(ss, selectedRoot, 54);
+            Svgstyle.SsClear(ss, selectedRoot, 55);
+            Svgstyle.SsClear(ss, selectedRoot, 57);
             Svgasset.SaRestyle(@out, own, oa, ot, ss, sv);
         }
         return Svgasset.SaContextSet(@out, 1, @base, Port.NewCells(), Port.NewCells(), Port.NewCells());

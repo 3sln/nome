@@ -149,7 +149,7 @@ func SaPack(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, 
 			rh = port.CellsAt(box, 3)
 		}
 	}
-	svgstyle.SsBuild(nodes, attrs, text, root, styles, values)
+	svgstyle.SsBuildDense(nodes, attrs, text, root, styles, values)
 	port.CellsDrop(out, 0)
 	if nw >= 0 {
 		port.CellsPush(out, vectorpath.VpDiv(int64(nw), int64(1024)))
