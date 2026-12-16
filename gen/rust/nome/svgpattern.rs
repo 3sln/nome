@@ -45,7 +45,7 @@ pub fn pn_fit(r#box: &mut crate::port::Cells, align: i32, w: i32, h: i32, mut ma
     sv_matrix(matrix, sx, 0, 0, sy, x, y);
     return 1;
 }
-pub fn pn_key(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, key: i32) -> i32 {
+pub fn pn_key(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, key: i32) -> i32 {
     let at: i32 = key - 1;
     let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
     let mut i: i32 = 0;
@@ -56,11 +56,11 @@ pub fn pn_key(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, te
         crate::port::bytes_push(raw, crate::port::cells_at(values, crate::port::cells_at(styles, at) + i));
         i += 1;
     }
-    return gr_find(nodes, attrs, text, &(raw)[..]);
+    return gr_find_in(ids, nodes, attrs, text, &(raw)[..]);
 }
-pub fn pn_resolve(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, key: i32, vw: i32, vh: i32, path: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn pn_resolve(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, key: i32, vw: i32, vh: i32, path: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
-    let el: i32 = pn_key(nodes, attrs, text, styles, values, key);
+    let el: i32 = pn_key(nodes, attrs, text, styles, values, ids, key);
     let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let units: &mut Vec<u8> = &mut Vec::<u8>::new();
@@ -84,7 +84,7 @@ pub fn pn_resolve(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
     if sg_name(nodes, text, el, sn_pattern()) == 0 {
         return 0;
     }
-    if gr_chain(nodes, attrs, text, el, chain) == 0 {
+    if gr_chain(nodes, attrs, text, ids, el, chain) == 0 {
         return 0;
     }
     while i < crate::port::cells_len(chain) {

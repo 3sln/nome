@@ -137,7 +137,31 @@ final class Svggradient {
         }
         return -1;
     }
-    public static int grChain(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, Port.Cells out) {
+    public static int grExactIn(Port.Cells ids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] raw, int from, int to) {
+        int buckets = Port.cellsAt(ids, 0);
+        int heads = 2;
+        Port.Bytes name = Port.newBytes();
+        int r = Port.cellsAt(ids, heads + (grNameHash(raw, from, to) % buckets));
+        while (r >= 0) {
+            int at = (heads + buckets) + (r * 2);
+            int el = Port.cellsAt(ids, at);
+            int i = 0;
+            if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+                Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snId(), 0, name);
+                if (Port.bytesLen(name) == (to - from)) {
+                    while ((i < Port.bytesLen(name)) && (Port.blobU8(Port.bytesBlob(name), i) == Port.blobU8(raw, from + i))) {
+                        i += 1;
+                    }
+                    if (i == Port.bytesLen(name)) {
+                        return el;
+                    }
+                }
+            }
+            r = Port.cellsAt(ids, at + 1);
+        }
+        return -1;
+    }
+    public static int grChain(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells ids, int el, Port.Cells out) {
         int current = el;
         int depth = 0;
         while ((current >= 0) && (depth < 64)) {
@@ -153,7 +177,7 @@ final class Svggradient {
             if (Svgdata.sdAttr(nodes, attrs, text, current, Svgdata.snHref(), 0, href) == 0) {
                 Svgdata.sdAttr(nodes, attrs, text, current, Svgdata.snHref(), 1, href);
             }
-            current = grFind(nodes, attrs, text, Port.bytesBlob(href));
+            current = grFindIn(ids, nodes, attrs, text, Port.bytesBlob(href));
             depth += 1;
         }
         return 1;
@@ -358,7 +382,7 @@ final class Svggradient {
         }
         return 1;
     }
-    public static int grResolve(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int key, int vw, int vh, Port.Cells path, Port.Cells out) {
+    public static int grResolve(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int key, int vw, int vh, Port.Cells path, Port.Cells out) {
         Port.cellsDrop(out, 0);
         int at = key - 1;
         Port.Bytes raw = Port.newBytes();
@@ -377,7 +401,7 @@ final class Svggradient {
             Port.bytesPush(raw, Port.cellsAt(values, Port.cellsAt(styles, at) + i));
             i += 1;
         }
-        int el = grFind(nodes, attrs, text, Port.bytesBlob(raw));
+        int el = grFindIn(ids, nodes, attrs, text, Port.bytesBlob(raw));
         if (el < 0) {
             return 0;
         }
@@ -386,7 +410,7 @@ final class Svggradient {
         } else if (Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snLinearGradient()) == 0) {
             return 0;
         }
-        if (grChain(nodes, attrs, text, el, chain) == 0) {
+        if (grChain(nodes, attrs, text, ids, el, chain) == 0) {
             return 0;
         }
         Port.Bytes units = Port.newBytes();

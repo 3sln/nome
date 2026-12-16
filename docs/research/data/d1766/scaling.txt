@@ -1,0 +1,18 @@
+filt 100->800 project: base 0.126 -> 4.353 s 34.55x (exp 1.70), alloc 5.41e+07 -> 4.47e+08 8.26x | new 0.080 -> 0.613 s 7.66x (exp 0.98), alloc 5.41e+07 -> 4.47e+08 8.26x
+filt 100->800 emit: base 1.874 -> 20.143 s 10.75x (exp 1.14), alloc 3.57e+09 -> 2.86e+10 8.00x | new 2.299 -> 14.913 s 6.49x (exp 0.90), alloc 3.57e+09 -> 2.86e+10 8.00x
+filt 100->800 pdf bytes: base 11058614 new 11058614
+svg 100->800 project: base 0.052 -> 0.350 s 6.73x (exp 0.92), alloc 8.11e+07 -> 4.76e+08 5.87x | new 0.049 -> 0.203 s 4.14x (exp 0.68), alloc 8.11e+07 -> 4.76e+08 5.87x
+svg 100->800 emit: base 0.025 -> 0.166 s 6.64x (exp 0.91), alloc 4.71e+07 -> 2.69e+08 5.71x | new 0.027 -> 0.166 s 6.15x (exp 0.87), alloc 4.71e+07 -> 2.69e+08 5.71x
+svg 100->800 pdf bytes: base 1082320 new 1082320
+masks 100->800 project: base 0.030 -> 0.228 s 7.60x (exp 0.98), alloc 1.9e+07 -> 1.67e+08 8.76x | new 0.030 -> 0.227 s 7.57x (exp 0.97), alloc 1.9e+07 -> 1.67e+08 8.76x
+masks 100->800 emit: base 0.017 -> 0.133 s 7.82x (exp 0.99), alloc 2.09e+07 -> 1.27e+08 6.07x | new 0.017 -> 0.132 s 7.76x (exp 0.99), alloc 2.09e+07 -> 1.27e+08 6.07x
+masks 100->800 pdf bytes: base 1042863 new 1042863
+filt1 100->800 project: base 0.028 -> 0.245 s 8.75x (exp 1.04), alloc 1.66e+07 -> 1.44e+08 8.65x | new 0.028 -> 0.214 s 7.64x (exp 0.98), alloc 1.66e+07 -> 1.44e+08 8.65x
+filt1 100->800 emit: base 0.085 -> 0.687 s 8.08x (exp 1.00), alloc 1.98e+08 -> 1.54e+09 7.81x | new 0.084 -> 0.665 s 7.92x (exp 0.99), alloc 1.97e+08 -> 1.54e+09 7.82x
+filt1 100->800 pdf bytes: base 1268199 new 1268199
+masks 800->6400 project: base 0.227 -> 2.133 s 9.40x (exp 1.08), alloc 1.67e+08 -> 1.46e+09 8.74x | new 0.229 -> 2.109 s 9.21x (exp 1.07), alloc 1.67e+08 -> 1.46e+09 8.74x
+masks 800->6400 emit: base 0.132 -> 1.385 s 10.49x (exp 1.13), alloc 1.27e+08 -> 1.02e+09 8.08x | new 0.134 -> 1.365 s 10.19x (exp 1.12), alloc 1.27e+08 -> 1.02e+09 8.06x
+masks 800->6400 pdf bytes: base 8355861 new 8355861
+filt1 800->6400 project: base 0.244 -> 3.835 s 15.72x (exp 1.32), alloc 1.44e+08 -> 1.27e+09 8.84x | new 0.211 -> 1.948 s 9.23x (exp 1.07), alloc 1.44e+08 -> 1.27e+09 8.84x
+filt1 800->6400 emit: base 0.686 -> 7.309 s 10.65x (exp 1.14), alloc 1.54e+09 -> 1.24e+10 8.02x | new 0.657 -> 5.414 s 8.24x (exp 1.01), alloc 1.54e+09 -> 1.24e+10 8.02x
+filt1 800->6400 pdf bytes: base 10168423 new 10168423

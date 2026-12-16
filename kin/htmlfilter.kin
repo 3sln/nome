@@ -18,7 +18,7 @@
             [nome.jpeg :refer [jg-start jg-width jg-height]]
             [nome.lu :refer [lu-from-px]]
             [nome.svgfilter :refer [sf-magic sf-head sf-fixed sf-prim-size]]
-            [nome.svgstyle :refer [ss-build]]
+            [nome.svgstyle :refer [ss-build]] [nome.svggradient :refer [gr-index]]
             [nome.svgpaint :refer [sg-html-fe-image sg-loops]]
             [nome.svgasset :refer [sa-decode]]
             [nome.svgref :refer [sf-context sf-catalog-find]]
@@ -126,7 +126,7 @@
     (return (- -2 (sv-aspect (bytes-blob aspect))))))
 
 (defn ^I32 hl-graph [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Blobs assets
-                     ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 vw ^I32 vh ^Cells loops
+                     ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 vw ^I32 vh ^Cells loops
                      ^Cells u ^:mut ^Cells out]
   (comment "`u` again with each feImage's tape drawn; its new size.")
   (let [^I32 start (cells-len out) ^I32 n (cells-at u 7) ^:mut ^I32 q (sf-head) ^:mut ^I32 i 0]
@@ -137,7 +137,7 @@
         (if (and (== (cells-at u q) 0) (== (cells-at u (+ q 8)) 2))
           (let [^Cells tape (new-cells) ^I32 fe (cells-at u (+ q (sf-fixed))) ^:mut ^I32 own fe]
             (comment "An image's element cell is -2 less its aspect (no painter reads it).")
-            (if (== (sg-html-fe-image faces fontdata uni wc pd nodes attrs text styles values fe vw vh loops tape) 0)
+            (if (== (sg-html-fe-image faces fontdata uni wc pd nodes attrs text styles values ids fe vw vh loops tape) 0)
               (set own (hl-image nodes attrs text assets fe tape)))
             (cells-append out u q 8) (cells-push out (+ 2 (cells-len tape)))
             (cells-push out own) (cells-push out (cells-len tape)) (cells-append out tape 0 (cells-len tape)))
@@ -147,7 +147,7 @@
     (return (- (cells-len out) start))))
 
 (defn ^I32 hl-box [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Blobs assets
-                   ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 vw ^I32 vh ^Cells loops
+                   ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 vw ^I32 vh ^Cells loops
                    ^Cells radii ^I32 from ^I32 to ^I32 effect ^I32 graph-effect ^:mut ^Cells out]
   (comment "One box's records [from, to) with the graphs of `effect`'s")
   (comment "instructions redrawn; the rest copied. Answers the graphs redrawn.")
@@ -163,7 +163,7 @@
               (if (or (< size 0) (> (+ s size) (cells-len stream))) (return -1))
               (cells-append u stream s size) (set s (+ s size))
               (if (and (> size 0) (== (hl-images u) 1))
-                (let [^I32 grown (hl-graph faces fontdata uni wc pd assets nodes attrs text styles values vw vh loops u graphs)]
+                (let [^I32 grown (hl-graph faces fontdata uni wc pd assets nodes attrs text styles values ids vw vh loops u graphs)]
                   (if (< grown 0) (return -1))
                   (set drawn (+ drawn 1))
                   (cells-set program (+ q 1) grown))
@@ -202,25 +202,25 @@
           (set r (+ r 7))))
     (if (== found 0) (return 0))
     (let [^Cells styles (new-cells) ^Cells values (new-cells) ^Cells loops (new-cells) ^Cells merged (new-cells)
-          ^Cells boxed (new-cells) ^:mut ^I32 changed 0
+          ^Cells boxed (new-cells) ^Cells ids (new-cells) ^:mut ^I32 changed 0
           ^Cells ff (new-cells) ^Cells fnm (new-cells) ^Cells ftx (new-cells) ^Cells cover (new-cells) ^Cells ranges (new-cells)
           ^Cells memo (new-cells) ^Cells fontdata (new-cells) ^Cells uni (new-cells) ^Cells wc (new-cells) ^Cells pd (new-cells)]
       (comment "D1432: the document's fonts, packed as `ef-svg-project` packs them.")
       (if (> (blobs-len faces) 0)
         (do (tf-face-set faces fdesc fspan 0 ff fnm ftx cover ranges memo)
             (st-font-pack ff fnm ftx cover ranges fontdata) (sh-pos-digest-start pd (blobs-len faces))))
-      (ss-build nodes attrs text 0 styles values)
-      (sg-loops nodes attrs text styles values loops)
+      (ss-build nodes attrs text 0 styles values) (gr-index nodes attrs text ids)
+      (sg-loops nodes attrs text styles values ids loops)
       (cells-append merged radii 0 start)
       (set r start)
       (while (< r end)
         (let [^I32 box (cells-at radii r) ^:mut ^I32 to r]
           (while (and (< to end) (== (cells-at radii to) box)) (set to (+ to 7)))
           (cells-drop boxed 0)
-          (let [^I32 first (hl-box faces fontdata uni wc pd assets nodes attrs text styles values vw vh loops radii r to 4 (fv-graph-record) boxed)
+          (let [^I32 first (hl-box faces fontdata uni wc pd assets nodes attrs text styles values ids vw vh loops radii r to 4 (fv-graph-record) boxed)
                 ^Cells second (new-cells)]
             (if (< first 0) (return 0))
-            (let [^I32 again (hl-box faces fontdata uni wc pd assets nodes attrs text styles values vw vh loops boxed 0 (cells-len boxed) (fv-backdrop-record) (fv-backdrop-graph-record) second)]
+            (let [^I32 again (hl-box faces fontdata uni wc pd assets nodes attrs text styles values ids vw vh loops boxed 0 (cells-len boxed) (fv-backdrop-record) (fv-backdrop-graph-record) second)]
               (if (< again 0) (return 0))
               (if (> (+ first again) 0) (set changed 1)))
             (cells-append merged second 0 (cells-len second)))

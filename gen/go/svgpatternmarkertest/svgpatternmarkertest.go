@@ -180,7 +180,7 @@ func pmPattern(out *port.Cells, kind int32) int32 {
 	svgstyle.SsBuild(n, a, t, root, s, val)
 	svgstyle.SsSourceCompute(n, s, val, 7+kind, paint)
 	svgshape.SgRect(p, 10240, 20480, 81920, 40960, 0, 0, 16)
-	return svgpattern.PnResolve(n, a, t, s, val, port.CellsAt(paint, 1), 204800, 102400, p, out)
+	return svgpattern.PnResolve(n, a, t, s, val, port.NewCells(), port.CellsAt(paint, 1), 204800, 102400, p, out)
 }
 
 func TestSvgPatternObjectCellMapping(t *testing.T) {
@@ -249,7 +249,7 @@ func TestSvgPatternSingularTransformRefused(t *testing.T) {
 	svgstyle.SsBuild(n, a, text, root, s, v)
 	svgstyle.SsSourceCompute(n, s, v, 5, paint)
 	svgshape.SgRect(p, 0, 0, 102400, 102400, 0, 0, 16)
-	port.AssertEq(t, svgpattern.PnResolve(n, a, text, s, v, port.CellsAt(paint, 1), 204800, 102400, p, r), 0, "singular paint server never emits an invalid PDF matrix")
+	port.AssertEq(t, svgpattern.PnResolve(n, a, text, s, v, port.NewCells(), port.CellsAt(paint, 1), 204800, 102400, p, r), 0, "singular paint server never emits an invalid PDF matrix")
 }
 
 func pmBernstein(start int32, c1 int32, c2 int32, end int32, t int32) int32 {

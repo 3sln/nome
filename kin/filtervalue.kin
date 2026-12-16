@@ -10,7 +10,7 @@
            [nome.dom :refer [node-at nf-kind nk-text]]
            [nome.usedlen :refer [ul-font-size ul-lh-ctx]]
            [nome.lu :refer [lu-add]]
-           [nome.svggradient :refer [gr-find]]
+           [nome.svggradient :refer [gr-find-in gr-index]]
            [nome.svgstyle :refer [ss-build]]
            [nome.svgfilter :refer [sf-compile sf-resolve sf-place-images]]
            [nome.csstokens :refer [css-tokenize-range ct-function ct-url ct-lparen ct-rparen ct-whitespace ct-comment name-cp name-next]]
@@ -123,7 +123,7 @@
 (defn ^:pub ^I32 fv-graph-record [] (comment "B19: five cells of a compiled url() graph.") (return 11))
 (defn ^:pub ^I32 fv-backdrop-graph-record [] (comment "D1401: the same, for backdrop-filter.") (return 12))
 
-(defn ^I32 fv-target [^Blob t ^I32 from ^I32 to ^Cells nodes ^Cells attrs ^Cells text]
+(defn ^I32 fv-target [^Blob t ^I32 from ^I32 to ^Cells nodes ^Cells attrs ^Cells text ^Cells ids]
   (comment "B19: the element a local `url(#id)` names; -1 for a reference to")
   (comment "another document, which nome does not fetch for a filter.")
   (let [^Bytes raw (new-bytes) ^:mut ^I32 p from]
@@ -133,12 +133,12 @@
       (while (and (< q (blob-len b)) (or (or (== (blob-u8 b q) 32) (== (blob-u8 b q) 9)) (or (== (blob-u8 b q) 34) (== (blob-u8 b q) 39))))
         (set q (+ q 1)))
       (if (or (>= q (blob-len b)) (!= (blob-u8 b q) 35)) (return -1))
-      (return (gr-find nodes attrs text b)))))
+      (return (gr-find-in ids nodes attrs text b)))))
 
 (defn ^I32 fv-build-box [^Blob t ^Cells rows ^Cells sizes ^Cells lens ^I32 root ^I32 vw ^I32 vh
                          ^I32 el ^I32 box ^I32 field ^I32 effect ^:mut ^Cells program
                          ^:mut ^Cells ctx ^:mut ^Cells rgba ^:mut ^Cells merged
-                         ^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells sstyles ^:mut ^Cells svalues]
+                         ^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells sstyles ^:mut ^Cells svalues ^:mut ^Cells sids]
   (if (== (sv-active t rows el field) 0) (return 0))
   (let [^I32 from (ut-from t rows el field) ^I32 to (ut-to t rows el field)
         ^:mut ^I32 current -16777216]
@@ -154,9 +154,12 @@
       (comment "cascade, and resolved against the fragment's box at paint time.")
       (if (> (fv-graphs program) 0)
         (do (if (== (cells-len sstyles) 0) (ss-build nodes attrs text 0 sstyles svalues))
+            (comment "D1766 (ST40 (e)): and the document's id index, once (`gr-index`),")
+            (comment "for each url()'s element, not a walk of the nodes a box.")
+            (if (== (cells-len sids) 0) (gr-index nodes attrs text sids))
             (while (< q (cells-len program))
               (do (if (== (cells-at program q) 10)
-                    (let [^I32 target (fv-target t (cells-at program (+ q 1)) (cells-at program (+ q 2)) nodes attrs text)
+                    (let [^I32 target (fv-target t (cells-at program (+ q 1)) (cells-at program (+ q 2)) nodes attrs text sids)
                           ^Cells u (new-cells)]
                       (if (< target 0) (return 0))
                       (if (== (sf-compile nodes attrs text sstyles svalues target (* vw 16) (* vh 16) u) 0) (return 0))
@@ -185,7 +188,7 @@
     (if (and (== filter 0) (== backdrop 0)) (return 0))
     (let [^I32 start (sv-start radii) ^Cells merged (new-cells)
           ^Cells program (new-cells) ^Cells ctx (new-cells) ^Cells rgba (new-cells)
-          ^Cells sstyles (new-cells) ^Cells svalues (new-cells)
+          ^Cells sstyles (new-cells) ^Cells svalues (new-cells) ^Cells sids (new-cells)
           ^:mut ^I32 old start ^:mut ^I32 old-end (cells-len radii) ^:mut ^I32 b 0]
       (if (< start old-end) (set old-end (- old-end 2)))
       (fv-copy radii 0 start merged)
@@ -197,9 +200,9 @@
           (let [^I32 el (bx-at boxes b (bf-el))]
             (if (and (>= el 0) (!= (node-at nodes el (nf-kind)) (nk-text)))
               (do (if (== filter 1)
-                    (fv-build-box t rows sizes lens root vw vh el b (us-filter) 4 program ctx rgba merged nodes attrs text sstyles svalues))
+                    (fv-build-box t rows sizes lens root vw vh el b (us-filter) 4 program ctx rgba merged nodes attrs text sstyles svalues sids))
                   (if (== backdrop 1)
-                    (fv-build-box t rows sizes lens root vw vh el b (us-backdrop-filter) (fv-backdrop-record) program ctx rgba merged nodes attrs text sstyles svalues)))))
+                    (fv-build-box t rows sizes lens root vw vh el b (us-backdrop-filter) (fv-backdrop-record) program ctx rgba merged nodes attrs text sstyles svalues sids)))))
           (set b (+ b 1))))
       (fv-copy radii old old-end merged)
       (if (> (cells-len merged) start)

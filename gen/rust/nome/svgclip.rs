@@ -273,7 +273,7 @@ pub(crate) fn sc_node(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
         crate::port::cells_set(computed, 2, 0);
         crate::port::cells_set(computed, 24, 65536);
         crate::port::cells_set(computed, 29, 65536);
-        if st_layout_mode(nodes, attrs, text, styles, values, el, computed, vw, vh, faces, fontdata, uni, wc, pd, 1, body) == 0 {
+        if st_layout_mode(nodes, attrs, text, styles, values, ids, el, computed, vw, vh, faces, fontdata, uni, wc, pd, 1, body) == 0 {
             return 0;
         }
     } else {

@@ -580,6 +580,24 @@
             (cells-push alphas a)))))
   (return 0))
 
+;; D1767 (ST40 (e)): a mask state is noted as an alpha is, by a table of the
+;; keys seen (`mseen`, cell -1 - key: the mask's group times two plus its mode,
+;; a dense row of the image table), not by a search of the states noted so
+;; far -- that was states x states. The same first-seen order; a key no
+;; table cell can name (never written) is searched for as before.
+(defn ^:pub ^I32 ep-note-mask [^:mut ^Cells alphas ^:mut ^Cells mseen ^I32 key]
+  (let [^I32 slot (- (- 0 key) 1)]
+    (if (and (>= slot 0) (< slot 16777216))
+      (do (while (<= (cells-len mseen) slot) (cells-push mseen 0))
+          (if (== (cells-at mseen slot) 0)
+            (do (cells-set mseen slot 1) (cells-push alphas key)))
+          (return 0)))
+    (let [^:mut ^I32 ai 0]
+      (while (< ai (cells-len alphas))
+        (do (if (== (cells-at alphas ai) key) (return 0)) (set ai (+ ai 1)))))
+    (cells-push alphas key))
+  (return 0))
+
 (defn ^:pub ^I32 ep-keep-face [^Cells kspan ^I32 face]
   (comment "Where face `face`'s glyphs start in `keeps`.")
   (return (cells-at kspan (* face 2))))
@@ -1010,7 +1028,7 @@
     (return b)))
 
 (defn ^:pub ^I32 ep-scan-page [^Cells tape ^I32 first ^I32 stop ^Blobs faces ^I32 gspan
-                               ^:mut ^Cells alphas ^:mut ^Cells aseen
+                               ^:mut ^Cells alphas ^:mut ^Cells aseen ^:mut ^Cells mseen
                                ^:mut ^Cells kseen ^:mut ^Cells pairs]
   (comment "The alphas (`/ExtGState`) and glyphs `tape`'s commands from `first`")
   (comment "to `stop` use, noted in first-seen order. A fold over the commands")
@@ -1020,10 +1038,7 @@
     (while (< at stop)
       (do (let [^I32 op (dl-op tape at)]
             (if (== op (dl-mask-push))
-              (let [^I32 key (- 0 (+ (* (dl-arg tape at 0) 2) (dl-arg tape at 1) 1))
-                    ^:mut ^I32 seen 0 ^:mut ^I32 ai 0]
-                (while (< ai (cells-len alphas)) (do (if (== (cells-at alphas ai) key) (set seen 1)) (set ai (+ ai 1))))
-                (if (== seen 0) (cells-push alphas key))))
+              (ep-note-mask alphas mseen (- 0 (+ (* (dl-arg tape at 0) 2) (dl-arg tape at 1) 1))))
             (if (and (== op (dl-fill)) (== (pd-draws-nothing tape at) 0))
               (ep-note-alpha alphas aseen (pd-alpha (dl-fill-colour tape at))))
             (comment "A GROUP'S ALPHA IS A BYTE AND NOT A WORD: the one")
@@ -1351,7 +1366,7 @@
         ^Cells shift (new-cells)
         ^Cells path (new-cells)
         ^Cells quad (new-cells)
-        ^Cells aseen (new-cells)
+        ^Cells aseen (new-cells) ^Cells mseen (new-cells)
         ^Cells kseen (new-cells)
         ^Cells pairs (new-cells)
         ^I32 gspan (pd-width-span)
@@ -1407,10 +1422,10 @@
             (if (>= b0 0)
               (do (si-picture-refs tape 0 b0 bgbase live)
                   (si-picture-refs tape b0 (cells-len tape) bgbase live)
-                  (ep-scan-page tape 0 b0 faces gspan alphas aseen kseen pairs)
-                  (ep-scan-page tape b0 (cells-len tape) faces gspan alphas aseen kseen pairs))
+                  (ep-scan-page tape 0 b0 faces gspan alphas aseen mseen kseen pairs)
+                  (ep-scan-page tape b0 (cells-len tape) faces gspan alphas aseen mseen kseen pairs))
               (do (si-picture-refs tape 0 (cells-len tape) bgbase live)
-                  (ep-scan-page tape 0 (cells-len tape) faces gspan alphas aseen kseen pairs))))
+                  (ep-scan-page tape 0 (cells-len tape) faces gspan alphas aseen mseen kseen pairs))))
           (comment "P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up")
           (comment "is its own sheet: its operators moved in past the bleed and")
           (comment "the band and clipped to the bleed area, its marks after them,")

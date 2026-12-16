@@ -316,7 +316,7 @@ func FvBackdropGraphRecord() int32 {
 	return 12
 }
 
-func fvTarget(t []byte, from int32, to int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
+func fvTarget(t []byte, from int32, to int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, ids *port.Cells) int32 {
 	// B19: the element a local `url(#id)` names; -1 for a reference to
 	// another document, which nome does not fetch for a filter.
 	var raw *port.Bytes = port.NewBytes()
@@ -336,10 +336,10 @@ func fvTarget(t []byte, from int32, to int32, nodes *port.Cells, attrs *port.Cel
 	if (q >= port.BlobLen(b)) || (port.BlobU8(b, q) != 35) {
 		return -1
 	}
-	return svggradient.GrFind(nodes, attrs, text, b)
+	return svggradient.GrFindIn(ids, nodes, attrs, text, b)
 }
 
-func fvBuildBox(t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, vw int32, vh int32, el int32, box int32, field int32, effect int32, program *port.Cells, ctx *port.Cells, rgba *port.Cells, merged *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, sstyles *port.Cells, svalues *port.Cells) int32 {
+func fvBuildBox(t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, vw int32, vh int32, el int32, box int32, field int32, effect int32, program *port.Cells, ctx *port.Cells, rgba *port.Cells, merged *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, sstyles *port.Cells, svalues *port.Cells, sids *port.Cells) int32 {
 	if shadowvalue.SvActive(t, rows, el, field) == 0 {
 		return 0
 	}
@@ -365,9 +365,14 @@ func fvBuildBox(t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells,
 		if port.CellsLen(sstyles) == 0 {
 			svgstyle.SsBuild(nodes, attrs, text, 0, sstyles, svalues)
 		}
+		// D1766 (ST40 (e)): and the document's id index, once (`gr-index`),
+		// for each url()'s element, not a walk of the nodes a box.
+		if port.CellsLen(sids) == 0 {
+			svggradient.GrIndex(nodes, attrs, text, sids)
+		}
 		for q < port.CellsLen(program) {
 			if port.CellsAt(program, q) == 10 {
-				var target int32 = fvTarget(t, port.CellsAt(program, q+1), port.CellsAt(program, q+2), nodes, attrs, text)
+				var target int32 = fvTarget(t, port.CellsAt(program, q+1), port.CellsAt(program, q+2), nodes, attrs, text, sids)
 				var u *port.Cells = port.NewCells()
 				if target < 0 {
 					return 0
@@ -424,6 +429,7 @@ func FvBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 	var rgba *port.Cells = port.NewCells()
 	var sstyles *port.Cells = port.NewCells()
 	var svalues *port.Cells = port.NewCells()
+	var sids *port.Cells = port.NewCells()
 	var old int32 = start
 	var oldEnd int32 = port.CellsLen(radii)
 	var b int32 = 0
@@ -439,10 +445,10 @@ func FvBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkText()) {
 			if filter == 1 {
-				fvBuildBox(t, rows, sizes, lens, root, vw, vh, el, b, usedtext.UsFilter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues)
+				fvBuildBox(t, rows, sizes, lens, root, vw, vh, el, b, usedtext.UsFilter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues, sids)
 			}
 			if backdrop == 1 {
-				fvBuildBox(t, rows, sizes, lens, root, vw, vh, el, b, usedtext.UsBackdropFilter(), FvBackdropRecord(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues)
+				fvBuildBox(t, rows, sizes, lens, root, vw, vh, el, b, usedtext.UsBackdropFilter(), FvBackdropRecord(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues, sids)
 			}
 		}
 		b += 1

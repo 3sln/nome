@@ -768,6 +768,29 @@ func EpNoteAlpha(alphas *port.Cells, aseen *port.Cells, a int32) int32 {
 	return 0
 }
 
+func EpNoteMask(alphas *port.Cells, mseen *port.Cells, key int32) int32 {
+	var slot int32 = (0 - key) - 1
+	if (slot >= 0) && (slot < 16777216) {
+		for port.CellsLen(mseen) <= slot {
+			port.CellsPush(mseen, 0)
+		}
+		if port.CellsAt(mseen, slot) == 0 {
+			port.CellsSet(mseen, slot, 1)
+			port.CellsPush(alphas, key)
+		}
+		return 0
+	}
+	var ai int32 = 0
+	for ai < port.CellsLen(alphas) {
+		if port.CellsAt(alphas, ai) == key {
+			return 0
+		}
+		ai += 1
+	}
+	port.CellsPush(alphas, key)
+	return 0
+}
+
 func EpKeepFace(kspan *port.Cells, face int32) int32 {
 	kspanV := kspan.V
 	// Where face `face`'s glyphs start in `keeps`.
@@ -1268,7 +1291,7 @@ func EpMarginSplit(tape *port.Cells, mlen int32, msuf *port.Cells) int32 {
 	return b
 }
 
-func EpScanPage(tape *port.Cells, first int32, stop int32, faces [][]byte, gspan int32, alphas *port.Cells, aseen *port.Cells, kseen *port.Cells, pairs *port.Cells) int32 {
+func EpScanPage(tape *port.Cells, first int32, stop int32, faces [][]byte, gspan int32, alphas *port.Cells, aseen *port.Cells, mseen *port.Cells, kseen *port.Cells, pairs *port.Cells) int32 {
 	kseenV := kseen.V
 	// The alphas (`/ExtGState`) and glyphs `tape`'s commands from `first`
 	// to `stop` use, noted in first-seen order. A fold over the commands
@@ -1279,18 +1302,7 @@ func EpScanPage(tape *port.Cells, first int32, stop int32, faces [][]byte, gspan
 	for at < stop {
 		var op int32 = displaylist.DlOp(tape, at)
 		if op == displaylist.DlMaskPush() {
-			var key int32 = 0 - ((displaylist.DlArg(tape, at, 0) * 2) + displaylist.DlArg(tape, at, 1) + 1)
-			var seen int32 = 0
-			var ai int32 = 0
-			for ai < port.CellsLen(alphas) {
-				if port.CellsAt(alphas, ai) == key {
-					seen = 1
-				}
-				ai += 1
-			}
-			if seen == 0 {
-				port.CellsPush(alphas, key)
-			}
+			EpNoteMask(alphas, mseen, 0-((displaylist.DlArg(tape, at, 0)*2)+displaylist.DlArg(tape, at, 1)+1))
 		}
 		if (op == displaylist.DlFill()) && (pdfdl.PdDrawsNothing(tape, at) == 0) {
 			EpNoteAlpha(alphas, aseen, pdfdl.PdAlpha(displaylist.DlFillColour(tape, at)))
@@ -1686,6 +1698,7 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var aseen *port.Cells = port.NewCells()
+	var mseen *port.Cells = port.NewCells()
 	var kseen *port.Cells = port.NewCells()
 	var pairs *port.Cells = port.NewCells()
 	var gspan int32 = pdfdl.PdWidthSpan()
@@ -1753,11 +1766,11 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 		if b0 >= 0 {
 			svgimage.SiPictureRefs(tape, 0, b0, bgbase, live)
 			svgimage.SiPictureRefs(tape, b0, port.CellsLen(tape), bgbase, live)
-			EpScanPage(tape, 0, b0, faces, gspan, alphas, aseen, kseen, pairs)
-			EpScanPage(tape, b0, port.CellsLen(tape), faces, gspan, alphas, aseen, kseen, pairs)
+			EpScanPage(tape, 0, b0, faces, gspan, alphas, aseen, mseen, kseen, pairs)
+			EpScanPage(tape, b0, port.CellsLen(tape), faces, gspan, alphas, aseen, mseen, kseen, pairs)
 		} else {
 			svgimage.SiPictureRefs(tape, 0, port.CellsLen(tape), bgbase, live)
-			EpScanPage(tape, 0, port.CellsLen(tape), faces, gspan, alphas, aseen, kseen, pairs)
+			EpScanPage(tape, 0, port.CellsLen(tape), faces, gspan, alphas, aseen, mseen, kseen, pairs)
 		}
 		// P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up
 		// is its own sheet: its operators moved in past the bleed and

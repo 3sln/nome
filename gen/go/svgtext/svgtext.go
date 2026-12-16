@@ -634,7 +634,7 @@ func stPaintPad(font []byte, size int32, paint *port.Cells) int32 {
 	return vectorpath.VpAdd(vectorpath.VpDiv(int64(maximum)*int64(size)*int64(32), int64(upem)), stroke)
 }
 
-func stPaintGlyph(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, paint *port.Cells, vw int32, vh int32, bounds *port.Cells, font []byte, face int32, size int32, gid int32, x int32, y int32, angle int32, scale int32, pad int32, actual *port.Cells, tape *port.Cells) int32 {
+func stPaintGlyph(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, paint *port.Cells, vw int32, vh int32, bounds *port.Cells, font []byte, face int32, size int32, gid int32, x int32, y int32, angle int32, scale int32, pad int32, actual *port.Cells, tape *port.Cells) int32 {
 	paintV := paint.V
 	boundsV := bounds.V
 	var box *port.Cells = port.NewCells()
@@ -667,8 +667,8 @@ func stPaintGlyph(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 				var gradient *port.Cells = port.NewCells()
 				var mask *port.Cells = port.NewCells()
 				var content *port.Cells = port.NewCells()
-				var isGradient int32 = svggradient.GrResolve(nodes, attrs, text, styles, values, colour, vw, vh, box, gradient)
-				var patternEl int32 = svgpattern.PnKey(nodes, attrs, text, styles, values, colour)
+				var isGradient int32 = svggradient.GrResolve(nodes, attrs, text, styles, values, ids, colour, vw, vh, box, gradient)
+				var patternEl int32 = svgpattern.PnKey(nodes, attrs, text, styles, values, ids, colour)
 				if (isGradient == 1) || ((patternEl >= 0) && (svgshape.SgName(nodes, text, patternEl, svgdata.SnPattern()) == 1)) {
 					stStyleOpen(paint, 3, -16777216, tape)
 					if (part == 1) && (paintV[1] != 0) {
@@ -902,12 +902,17 @@ func stTextPathOf(nodes *port.Cells, text *port.Cells, offsets *port.Cells, root
 	return -1
 }
 
-func stById(nodes *port.Cells, attrs *port.Cells, text *port.Cells, id *port.Bytes) int32 {
+func stById(nodes *port.Cells, attrs *port.Cells, text *port.Cells, ids *port.Cells, id *port.Bytes) int32 {
+	idsV := ids.V
 	if port.BytesLen(id) <= 1 {
 		return -1
 	}
 	if port.BlobU8(port.BytesBlob(id), 0) != 35 {
 		return -1
+	}
+	// D1766: the element of the id from the index's chain when there is one.
+	if int32(len(idsV)) >= 2 {
+		return svggradient.GrExactIn(ids, nodes, attrs, text, port.BytesBlob(id), 1, port.BytesLen(id))
 	}
 	var el int32 = 0
 	for el < dom.NodeCount(nodes) {
@@ -958,7 +963,7 @@ func stPercent(raw *port.Bytes) int32 {
 	return 0
 }
 
-func stPathTable(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, along int32, vw int32, vh int32, table *port.Cells, info *port.Cells) int32 {
+func stPathTable(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, along int32, vw int32, vh int32, table *port.Cells, info *port.Cells) int32 {
 	// The piece table of textPath `along`'s path: answers its length,
 	// -1 without one; `info` gets startOffset (LU), 1 for one closed
 	// subpath, and the path's end point (LU).
@@ -976,7 +981,7 @@ func stPathTable(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles 
 		var href *port.Bytes = port.NewBytes()
 		var transform *port.Bytes = port.NewBytes()
 		svgref.SfHref(nodes, attrs, text, along, href)
-		target = stById(nodes, attrs, text, href)
+		target = stById(nodes, attrs, text, ids, href)
 		if target < 0 {
 			return -1
 		}
@@ -1054,7 +1059,7 @@ func StOnPath(mid int32, length int32, closed int32, so int32, anchor int32, rtl
 	return at
 }
 
-func stRender(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, offsets *port.Cells, computed *port.Cells, cps *port.Cells, glyphs *port.Cells, faces [][]byte, vw int32, vh int32, tape *port.Cells) int32 {
+func stRender(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, offsets *port.Cells, computed *port.Cells, cps *port.Cells, glyphs *port.Cells, faces [][]byte, vw int32, vh int32, tape *port.Cells) int32 {
 	offsetsV := offsets.V
 	glyphsV := glyphs.V
 	var at int32 = 0
@@ -1128,7 +1133,7 @@ func stRender(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *po
 				svgasset.SaCopy(cps, character, limit-character, actual)
 			}
 			lastCharacter = character
-			stPaintGlyph(nodes, attrs, text, styles, values, paint, vw, vh, box, (faces)[face], face, glyphsV[at+1], key%65536, glyphsV[at+2], glyphsV[at+3], glyphsV[at+4], glyphsV[at+9], pad, actual, tape)
+			stPaintGlyph(nodes, attrs, text, styles, values, ids, paint, vw, vh, box, (faces)[face], face, glyphsV[at+1], key%65536, glyphsV[at+2], glyphsV[at+3], glyphsV[at+4], glyphsV[at+9], pad, actual, tape)
 			port.CellsPush(tape, 24)
 			port.CellsPush(tape, 0)
 		}
@@ -1256,7 +1261,7 @@ func StContent(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *p
 	return 1
 }
 
-func StLayoutMode(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, root int32, parent *port.Cells, vw int32, vh int32, faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, silhouette int32, tape *port.Cells) int32 {
+func StLayoutMode(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, root int32, parent *port.Cells, vw int32, vh int32, faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, silhouette int32, tape *port.Cells) int32 {
 	fontdataV := fontdata.V
 	if (int32(len(faces)) == 0) || (int32(len(fontdataV)) == 0) {
 		return 1
@@ -1510,7 +1515,7 @@ func StLayoutMode(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 					tpPen = 0
 					u0 = 0
 					tpY0 = y
-					tpLen = stPathTable(nodes, attrs, text, styles, values, pathHere, vw, vh, tpTable, tpInfo)
+					tpLen = stPathTable(nodes, attrs, text, styles, values, ids, pathHere, vw, vh, tpTable, tpInfo)
 				}
 				// On a path `x` is a distance along it from startOffset.
 				if port.CellsAt(positions, start*5) != vectorpath.VpError() {
@@ -1633,9 +1638,9 @@ func StLayoutMode(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 			start = end
 		}
 	}
-	return stRender(nodes, attrs, text, styles, values, offsets, computed, cps, glyphs, faces, vw, vh, tape)
+	return stRender(nodes, attrs, text, styles, values, ids, offsets, computed, cps, glyphs, faces, vw, vh, tape)
 }
 
-func StLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, root int32, parent *port.Cells, vw int32, vh int32, faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells) int32 {
-	return StLayoutMode(nodes, attrs, text, styles, values, root, parent, vw, vh, faces, fontdata, uni, wc, pd, 0, tape)
+func StLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, root int32, parent *port.Cells, vw int32, vh int32, faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells) int32 {
+	return StLayoutMode(nodes, attrs, text, styles, values, ids, root, parent, vw, vh, faces, fontdata, uni, wc, pd, 0, tape)
 }

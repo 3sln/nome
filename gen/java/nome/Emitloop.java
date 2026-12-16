@@ -680,6 +680,28 @@ final class Emitloop {
         }
         return 0;
     }
+    public static int epNoteMask(Port.Cells alphas, Port.Cells mseen, int key) {
+        int slot = (0 - key) - 1;
+        if ((slot >= 0) && (slot < 16777216)) {
+            while (Port.cellsLen(mseen) <= slot) {
+                Port.cellsPush(mseen, 0);
+            }
+            if (Port.cellsAt(mseen, slot) == 0) {
+                Port.cellsSet(mseen, slot, 1);
+                Port.cellsPush(alphas, key);
+            }
+            return 0;
+        }
+        int ai = 0;
+        while (ai < Port.cellsLen(alphas)) {
+            if (Port.cellsAt(alphas, ai) == key) {
+                return 0;
+            }
+            ai += 1;
+        }
+        Port.cellsPush(alphas, key);
+        return 0;
+    }
     public static int epKeepFace(Port.Cells kspan, int face) {
         // Where face `face`'s glyphs start in `keeps`.
         return Port.cellsAt(kspan, face * 2);
@@ -1151,7 +1173,7 @@ final class Emitloop {
         }
         return b;
     }
-    public static int epScanPage(Port.Cells tape, int first, int stop, byte[][] faces, int gspan, Port.Cells alphas, Port.Cells aseen, Port.Cells kseen, Port.Cells pairs) {
+    public static int epScanPage(Port.Cells tape, int first, int stop, byte[][] faces, int gspan, Port.Cells alphas, Port.Cells aseen, Port.Cells mseen, Port.Cells kseen, Port.Cells pairs) {
         // The alphas (`/ExtGState`) and glyphs `tape`'s commands from `first`
         // to `stop` use, noted in first-seen order. A fold over the commands
         // whose only state is its arenas, so a page scanned in parts is the
@@ -1161,18 +1183,7 @@ final class Emitloop {
         while (at < stop) {
             int op = Displaylist.dlOp(tape, at);
             if (op == Displaylist.dlMaskPush()) {
-                int key = 0 - ((Displaylist.dlArg(tape, at, 0) * 2) + Displaylist.dlArg(tape, at, 1) + 1);
-                int seen = 0;
-                int ai = 0;
-                while (ai < Port.cellsLen(alphas)) {
-                    if (Port.cellsAt(alphas, ai) == key) {
-                        seen = 1;
-                    }
-                    ai += 1;
-                }
-                if (seen == 0) {
-                    Port.cellsPush(alphas, key);
-                }
+                epNoteMask(alphas, mseen, 0 - ((Displaylist.dlArg(tape, at, 0) * 2) + Displaylist.dlArg(tape, at, 1) + 1));
             }
             if ((op == Displaylist.dlFill()) && (Pdfdl.pdDrawsNothing(tape, at) == 0)) {
                 epNoteAlpha(alphas, aseen, Pdfdl.pdAlpha(Displaylist.dlFillColour(tape, at)));
@@ -1553,6 +1564,7 @@ final class Emitloop {
         Port.Cells path = Port.newCells();
         Port.Cells quad = Port.newCells();
         Port.Cells aseen = Port.newCells();
+        Port.Cells mseen = Port.newCells();
         Port.Cells kseen = Port.newCells();
         Port.Cells pairs = Port.newCells();
         int gspan = Pdfdl.pdWidthSpan();
@@ -1620,11 +1632,11 @@ final class Emitloop {
             if (b0 >= 0) {
                 Svgimage.siPictureRefs(tape, 0, b0, bgbase, live);
                 Svgimage.siPictureRefs(tape, b0, Port.cellsLen(tape), bgbase, live);
-                epScanPage(tape, 0, b0, faces, gspan, alphas, aseen, kseen, pairs);
-                epScanPage(tape, b0, Port.cellsLen(tape), faces, gspan, alphas, aseen, kseen, pairs);
+                epScanPage(tape, 0, b0, faces, gspan, alphas, aseen, mseen, kseen, pairs);
+                epScanPage(tape, b0, Port.cellsLen(tape), faces, gspan, alphas, aseen, mseen, kseen, pairs);
             } else {
                 Svgimage.siPictureRefs(tape, 0, Port.cellsLen(tape), bgbase, live);
-                epScanPage(tape, 0, Port.cellsLen(tape), faces, gspan, alphas, aseen, kseen, pairs);
+                epScanPage(tape, 0, Port.cellsLen(tape), faces, gspan, alphas, aseen, mseen, kseen, pairs);
             }
             // P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up
             // is its own sheet: its operators moved in past the bleed and

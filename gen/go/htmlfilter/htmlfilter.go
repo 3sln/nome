@@ -17,6 +17,7 @@ import (
 	"nome/svgasset"
 	"nome/svgdata"
 	"nome/svgfilter"
+	"nome/svggradient"
 	"nome/svgpaint"
 	"nome/svgparse"
 	"nome/svgref"
@@ -222,7 +223,7 @@ func hlImage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, assets [][]
 	return -2 - svgparse.SvAspect(port.BytesBlob(aspect))
 }
 
-func hlGraph(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, assets [][]byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, vw int32, vh int32, loops *port.Cells, u *port.Cells, out *port.Cells) int32 {
+func hlGraph(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, assets [][]byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, vw int32, vh int32, loops *port.Cells, u *port.Cells, out *port.Cells) int32 {
 	// `u` again with each feImage's tape drawn; its new size.
 	var start int32 = port.CellsLen(out)
 	var n int32 = port.CellsAt(u, 7)
@@ -239,7 +240,7 @@ func hlGraph(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cel
 			var fe int32 = port.CellsAt(u, q+svgfilter.SfFixed())
 			var own int32 = fe
 			// An image's element cell is -2 less its aspect (no painter reads it).
-			if svgpaint.SgHtmlFeImage(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, fe, vw, vh, loops, tape) == 0 {
+			if svgpaint.SgHtmlFeImage(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, fe, vw, vh, loops, tape) == 0 {
 				own = hlImage(nodes, attrs, text, assets, fe, tape)
 			}
 			port.CellsAppend(out, u, q, 8)
@@ -257,7 +258,7 @@ func hlGraph(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cel
 	return port.CellsLen(out) - start
 }
 
-func hlBox(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, assets [][]byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, vw int32, vh int32, loops *port.Cells, radii *port.Cells, from int32, to int32, effect int32, graphEffect int32, out *port.Cells) int32 {
+func hlBox(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, assets [][]byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, vw int32, vh int32, loops *port.Cells, radii *port.Cells, from int32, to int32, effect int32, graphEffect int32, out *port.Cells) int32 {
 	// One box's records [from, to) with the graphs of `effect`'s
 	// instructions redrawn; the rest copied. Answers the graphs redrawn.
 	var program *port.Cells = port.NewCells()
@@ -286,7 +287,7 @@ func hlBox(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells
 			port.CellsAppend(u, stream, s, size)
 			s += size
 			if (size > 0) && (hlImages(u) == 1) {
-				var grown int32 = hlGraph(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, u, graphs)
+				var grown int32 = hlGraph(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, ids, vw, vh, loops, u, graphs)
 				if grown < 0 {
 					return -1
 				}
@@ -362,6 +363,7 @@ func HlBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, vw int32, v
 	var loops *port.Cells = port.NewCells()
 	var merged *port.Cells = port.NewCells()
 	var boxed *port.Cells = port.NewCells()
+	var ids *port.Cells = port.NewCells()
 	var changed int32 = 0
 	var ff *port.Cells = port.NewCells()
 	var fnm *port.Cells = port.NewCells()
@@ -380,7 +382,8 @@ func HlBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, vw int32, v
 		shape.ShPosDigestStart(pd, int32(len(faces)))
 	}
 	svgstyle.SsBuild(nodes, attrs, text, 0, styles, values)
-	svgpaint.SgLoops(nodes, attrs, text, styles, values, loops)
+	svggradient.GrIndex(nodes, attrs, text, ids)
+	svgpaint.SgLoops(nodes, attrs, text, styles, values, ids, loops)
 	port.CellsAppend(merged, radii, 0, start)
 	r = start
 	for r < end {
@@ -390,12 +393,12 @@ func HlBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, vw int32, v
 			to += 7
 		}
 		port.CellsDrop(boxed, 0)
-		var first int32 = hlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, radii, r, to, 4, filtervalue.FvGraphRecord(), boxed)
+		var first int32 = hlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, ids, vw, vh, loops, radii, r, to, 4, filtervalue.FvGraphRecord(), boxed)
 		var second *port.Cells = port.NewCells()
 		if first < 0 {
 			return 0
 		}
-		var again int32 = hlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, boxed, 0, port.CellsLen(boxed), filtervalue.FvBackdropRecord(), filtervalue.FvBackdropGraphRecord(), second)
+		var again int32 = hlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, ids, vw, vh, loops, boxed, 0, port.CellsLen(boxed), filtervalue.FvBackdropRecord(), filtervalue.FvBackdropGraphRecord(), second)
 		if again < 0 {
 			return 0
 		}

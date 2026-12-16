@@ -291,7 +291,7 @@ func scNode(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 		port.CellsSet(computed, 2, 0)
 		port.CellsSet(computed, 24, 65536)
 		port.CellsSet(computed, 29, 65536)
-		if svgtext.StLayoutMode(nodes, attrs, text, styles, values, el, computed, vw, vh, faces, fontdata, uni, wc, pd, 1, body) == 0 {
+		if svgtext.StLayoutMode(nodes, attrs, text, styles, values, ids, el, computed, vw, vh, faces, fontdata, uni, wc, pd, 1, body) == 0 {
 			return 0
 		}
 	} else {

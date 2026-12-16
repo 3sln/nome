@@ -95,7 +95,7 @@
        ^I32 root (xr-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><pattern id='p' x='.25' y='.5' width='.5' height='.25' patternContentUnits='objectBoundingBox'><rect width='.25' height='.125'/></pattern><pattern id='q' href='#p' patternTransform='translate(.125 .25)'/><pattern id='cycle' href='#cycle'/></defs><rect fill='url(#q)'/><rect fill='url(#cycle)'/></svg>") n a t)]
   (ss-build n a t root s val) (ss-source-compute n s val (+ 7 kind) paint)
   (sg-rect p 10240 20480 81920 40960 0 0 16)
-  (return (pn-resolve n a t s val (cells-at paint 1) 204800 102400 p out))))
+  (return (pn-resolve n a t s val (new-cells) (cells-at paint 1) 204800 102400 p out))))
 (deftest test-svg-pattern-object-cell-mapping
  (let [^Cells r (new-cells)]
   (assert-eq (pm-pattern r 0) 1 "inherited pattern")
@@ -135,7 +135,7 @@
  (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells text (new-cells) ^Cells s (new-cells) ^Cells v (new-cells) ^Cells paint (new-cells) ^Cells p (new-cells) ^Cells r (new-cells)
        ^I32 root (xr-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><pattern id='p' width='20' height='20' patternUnits='userSpaceOnUse' patternTransform='scale(0)'><rect width='10' height='10'/></pattern></defs><rect fill='url(#p)'/></svg>") n a text)]
   (ss-build n a text root s v) (ss-source-compute n s v 5 paint) (sg-rect p 0 0 102400 102400 0 0 16)
-  (assert-eq (pn-resolve n a text s v (cells-at paint 1) 204800 102400 p r) 0 "singular paint server never emits an invalid PDF matrix")))
+  (assert-eq (pn-resolve n a text s v (new-cells) (cells-at paint 1) 204800 102400 p r) 0 "singular paint server never emits an invalid PDF matrix")))
 
 ;; Independent Bernstein samples at 1/32 intervals: normalized radial distance,
 ;; not the subdivision kernel's own admission formula. Includes every endpoint.

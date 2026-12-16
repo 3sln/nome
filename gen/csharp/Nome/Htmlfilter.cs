@@ -194,7 +194,7 @@ internal static class Htmlfilter {
         Svgdata.SdAttr(nodes, attrs, text, fe, Svgdata.SnPreserveAspectRatio(), 0, aspect);
         return -2 - Svgparse.SvAspect(Port.BytesBlob(aspect));
     }
-    internal static int HlGraph(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, byte[][] assets, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int vw, int vh, Port.Cells loops, Port.Cells u, Port.Cells @out) {
+    internal static int HlGraph(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, byte[][] assets, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int vw, int vh, Port.Cells loops, Port.Cells u, Port.Cells @out) {
         // `u` again with each feImage's tape drawn; its new size.
         int start = Port.CellsLen(@out);
         int n = Port.CellsAt(u, 7);
@@ -211,7 +211,7 @@ internal static class Htmlfilter {
                 int fe = Port.CellsAt(u, q + Svgfilter.SfFixed());
                 int own = fe;
                 // An image's element cell is -2 less its aspect (no painter reads it).
-                if (Svgpaint.SgHtmlFeImage(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, fe, vw, vh, loops, tape) == 0) {
+                if (Svgpaint.SgHtmlFeImage(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, fe, vw, vh, loops, tape) == 0) {
                     own = HlImage(nodes, attrs, text, assets, fe, tape);
                 }
                 Port.CellsAppend(@out, u, q, 8);
@@ -228,7 +228,7 @@ internal static class Htmlfilter {
         Port.CellsAppend(@out, u, q, Port.CellsLen(u) - q);
         return Port.CellsLen(@out) - start;
     }
-    internal static int HlBox(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, byte[][] assets, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int vw, int vh, Port.Cells loops, Port.Cells radii, int from, int to, int effect, int graphEffect, Port.Cells @out) {
+    internal static int HlBox(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, byte[][] assets, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int vw, int vh, Port.Cells loops, Port.Cells radii, int from, int to, int effect, int graphEffect, Port.Cells @out) {
         // One box's records [from, to) with the graphs of `effect`'s
         // instructions redrawn; the rest copied. Answers the graphs redrawn.
         Port.Cells program = Port.NewCells();
@@ -257,7 +257,7 @@ internal static class Htmlfilter {
                 Port.CellsAppend(u, stream, s, size);
                 s += size;
                 if ((size > 0) && (HlImages(u) == 1)) {
-                    int grown = HlGraph(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, u, graphs);
+                    int grown = HlGraph(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, ids, vw, vh, loops, u, graphs);
                     if (grown < 0) {
                         return -1;
                     }
@@ -332,6 +332,7 @@ internal static class Htmlfilter {
         Port.Cells loops = Port.NewCells();
         Port.Cells merged = Port.NewCells();
         Port.Cells boxed = Port.NewCells();
+        Port.Cells ids = Port.NewCells();
         int changed = 0;
         Port.Cells ff = Port.NewCells();
         Port.Cells fnm = Port.NewCells();
@@ -350,7 +351,8 @@ internal static class Htmlfilter {
             Shape.ShPosDigestStart(pd, (faces).Length);
         }
         Svgstyle.SsBuild(nodes, attrs, text, 0, styles, values);
-        Svgpaint.SgLoops(nodes, attrs, text, styles, values, loops);
+        Svggradient.GrIndex(nodes, attrs, text, ids);
+        Svgpaint.SgLoops(nodes, attrs, text, styles, values, ids, loops);
         Port.CellsAppend(merged, radii, 0, start);
         r = start;
         while (r < end) {
@@ -360,12 +362,12 @@ internal static class Htmlfilter {
                 to += 7;
             }
             Port.CellsDrop(boxed, 0);
-            int first = HlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, radii, r, to, 4, Filtervalue.FvGraphRecord(), boxed);
+            int first = HlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, ids, vw, vh, loops, radii, r, to, 4, Filtervalue.FvGraphRecord(), boxed);
             Port.Cells second = Port.NewCells();
             if (first < 0) {
                 return 0;
             }
-            int again = HlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, boxed, 0, Port.CellsLen(boxed), Filtervalue.FvBackdropRecord(), Filtervalue.FvBackdropGraphRecord(), second);
+            int again = HlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, ids, vw, vh, loops, boxed, 0, Port.CellsLen(boxed), Filtervalue.FvBackdropRecord(), Filtervalue.FvBackdropGraphRecord(), second);
             if (again < 0) {
                 return 0;
             }

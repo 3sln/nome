@@ -133,7 +133,7 @@
           (dl-put-untransform body)))))
    (if (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-text)) 1)
     (do (cells-set computed 1 -1) (cells-set computed 2 0) (cells-set computed 24 65536) (cells-set computed 29 65536)
-        (if (== (st-layout-mode nodes attrs text styles values el computed vw vh faces fontdata uni wc pd 1 body) 0) (return 0)))
+        (if (== (st-layout-mode nodes attrs text styles values ids el computed vw vh faces fontdata uni wc pd 1 body) 0) (return 0)))
    (do (if (== (sh-shape styles values nodes attrs text el vw vh local-tolerance path) 0)
          (if (== (sh-resource-ellipse styles values nodes attrs text el vw vh local-tolerance path) 0) (return 0)))
        (if (and (== (cells-at computed 11) 0) (> (cells-len path) 0)) (dl-put-curve body (cells-at computed 28) 0 -1 path))

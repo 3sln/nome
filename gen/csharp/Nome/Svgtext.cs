@@ -563,7 +563,7 @@ internal static class Svgtext {
         }
         return Vectorpath.VpAdd(Vectorpath.VpDiv(((long) maximum) * ((long) size) * ((long) 32), (long) upem), stroke);
     }
-    internal static int StPaintGlyph(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells paint, int vw, int vh, Port.Cells bounds, byte[] font, int face, int size, int gid, int x, int y, int angle, int scale, int pad, Port.Cells actual, Port.Cells tape) {
+    internal static int StPaintGlyph(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, Port.Cells paint, int vw, int vh, Port.Cells bounds, byte[] font, int face, int size, int gid, int x, int y, int angle, int scale, int pad, Port.Cells actual, Port.Cells tape) {
         Port.Cells box = Port.NewCells();
         Port.Cells paintBox = Port.NewCells();
         int part = 0;
@@ -594,8 +594,8 @@ internal static class Svgtext {
                     Port.Cells gradient = Port.NewCells();
                     Port.Cells mask = Port.NewCells();
                     Port.Cells content = Port.NewCells();
-                    int isGradient = Svggradient.GrResolve(nodes, attrs, text, styles, values, colour, vw, vh, box, gradient);
-                    int patternEl = Svgpattern.PnKey(nodes, attrs, text, styles, values, colour);
+                    int isGradient = Svggradient.GrResolve(nodes, attrs, text, styles, values, ids, colour, vw, vh, box, gradient);
+                    int patternEl = Svgpattern.PnKey(nodes, attrs, text, styles, values, ids, colour);
                     if ((isGradient == 1) || ((patternEl >= 0) && (Svgshape.SgName(nodes, text, patternEl, Svgdata.SnPattern()) == 1))) {
                         StStyleOpen(paint, 3, -16777216, tape);
                         if ((part == 1) && (Port.CellsAt(paint, 1) != 0)) {
@@ -817,12 +817,16 @@ internal static class Svgtext {
         }
         return -1;
     }
-    internal static int StById(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Bytes id) {
+    internal static int StById(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells ids, Port.Bytes id) {
         if (Port.BytesLen(id) <= 1) {
             return -1;
         }
         if (Port.BlobU8(Port.BytesBlob(id), 0) != 35) {
             return -1;
+        }
+        // D1766: the element of the id from the index's chain when there is one.
+        if (Port.CellsLen(ids) >= 2) {
+            return Svggradient.GrExactIn(ids, nodes, attrs, text, Port.BytesBlob(id), 1, Port.BytesLen(id));
         }
         int el = 0;
         while (el < Dom.NodeCount(nodes)) {
@@ -869,7 +873,7 @@ internal static class Svgtext {
         }
         return 0;
     }
-    internal static int StPathTable(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int along, int vw, int vh, Port.Cells table, Port.Cells info) {
+    internal static int StPathTable(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int along, int vw, int vh, Port.Cells table, Port.Cells info) {
         // The piece table of textPath `along`'s path: answers its length,
         // -1 without one; `info` gets startOffset (LU), 1 for one closed
         // subpath, and the path's end point (LU).
@@ -887,7 +891,7 @@ internal static class Svgtext {
             Port.Bytes href = Port.NewBytes();
             Port.Bytes transform = Port.NewBytes();
             Svgref.SfHref(nodes, attrs, text, along, href);
-            target = StById(nodes, attrs, text, href);
+            target = StById(nodes, attrs, text, ids, href);
             if (target < 0) {
                 return -1;
             }
@@ -963,7 +967,7 @@ internal static class Svgtext {
         }
         return at;
     }
-    internal static int StRender(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells offsets, Port.Cells computed, Port.Cells cps, Port.Cells glyphs, byte[][] faces, int vw, int vh, Port.Cells tape) {
+    internal static int StRender(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, Port.Cells offsets, Port.Cells computed, Port.Cells cps, Port.Cells glyphs, byte[][] faces, int vw, int vh, Port.Cells tape) {
         int at = 0;
         int lastCharacter = -1;
         Port.Cells boxes = Port.NewCells();
@@ -1035,7 +1039,7 @@ internal static class Svgtext {
                     Svgasset.SaCopy(cps, character, limit - character, actual);
                 }
                 lastCharacter = character;
-                StPaintGlyph(nodes, attrs, text, styles, values, paint, vw, vh, box, (faces)[face], face, Port.CellsAt(glyphs, at + 1), key % 65536, Port.CellsAt(glyphs, at + 2), Port.CellsAt(glyphs, at + 3), Port.CellsAt(glyphs, at + 4), Port.CellsAt(glyphs, at + 9), pad, actual, tape);
+                StPaintGlyph(nodes, attrs, text, styles, values, ids, paint, vw, vh, box, (faces)[face], face, Port.CellsAt(glyphs, at + 1), key % 65536, Port.CellsAt(glyphs, at + 2), Port.CellsAt(glyphs, at + 3), Port.CellsAt(glyphs, at + 4), Port.CellsAt(glyphs, at + 9), pad, actual, tape);
                 Port.CellsPush(tape, 24);
                 Port.CellsPush(tape, 0);
             }
@@ -1152,7 +1156,7 @@ internal static class Svgtext {
         StPositionLists(nodes, attrs, text, who, offsets, computed, vw, vh, positions);
         return 1;
     }
-    public static int StLayoutMode(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int root, Port.Cells parent, int vw, int vh, byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, int silhouette, Port.Cells tape) {
+    public static int StLayoutMode(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int root, Port.Cells parent, int vw, int vh, byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, int silhouette, Port.Cells tape) {
         if (((faces).Length == 0) || (Port.CellsLen(fontdata) == 0)) {
             return 1;
         }
@@ -1405,7 +1409,7 @@ internal static class Svgtext {
                         tpPen = 0;
                         u0 = 0;
                         tpY0 = y;
-                        tpLen = StPathTable(nodes, attrs, text, styles, values, pathHere, vw, vh, tpTable, tpInfo);
+                        tpLen = StPathTable(nodes, attrs, text, styles, values, ids, pathHere, vw, vh, tpTable, tpInfo);
                     }
                     // On a path `x` is a distance along it from startOffset.
                     if (Port.CellsAt(positions, start * 5) != Vectorpath.VpError()) {
@@ -1528,9 +1532,9 @@ internal static class Svgtext {
                 start = end;
             }
         }
-        return StRender(nodes, attrs, text, styles, values, offsets, computed, cps, glyphs, faces, vw, vh, tape);
+        return StRender(nodes, attrs, text, styles, values, ids, offsets, computed, cps, glyphs, faces, vw, vh, tape);
     }
-    public static int StLayout(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int root, Port.Cells parent, int vw, int vh, byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells tape) {
-        return StLayoutMode(nodes, attrs, text, styles, values, root, parent, vw, vh, faces, fontdata, uni, wc, pd, 0, tape);
+    public static int StLayout(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int root, Port.Cells parent, int vw, int vh, byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells tape) {
+        return StLayoutMode(nodes, attrs, text, styles, values, ids, root, parent, vw, vh, faces, fontdata, uni, wc, pd, 0, tape);
     }
 }

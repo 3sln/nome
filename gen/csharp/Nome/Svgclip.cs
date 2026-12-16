@@ -265,7 +265,7 @@ internal static class Svgclip {
             Port.CellsSet(computed, 2, 0);
             Port.CellsSet(computed, 24, 65536);
             Port.CellsSet(computed, 29, 65536);
-            if (Svgtext.StLayoutMode(nodes, attrs, text, styles, values, el, computed, vw, vh, faces, fontdata, uni, wc, pd, 1, body) == 0) {
+            if (Svgtext.StLayoutMode(nodes, attrs, text, styles, values, ids, el, computed, vw, vh, faces, fontdata, uni, wc, pd, 1, body) == 0) {
                 return 0;
             }
         } else {

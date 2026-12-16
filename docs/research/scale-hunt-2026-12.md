@@ -1611,3 +1611,85 @@ rebase parent were byte-identical. `bb fuzz-replay` passed all 94 fixtures
 and 376 host runs, including `crashers/Render-row-finished-item.bin`.
 The gate ledger records the larger-cap retries and binding receipts.
 [Gate results](data/d1779/gates.txt)
+## 20. ST40 (e)'s last walks: a filter's id, an asset's own ids, a mask state (D1766, D1767)
+
+Section 18 left three terms (data in `data/d1766/`).
+
+**D1766: the lookups.** A CSS filter's `url(#f)` (`fv-target`,
+kin/filtervalue.kin) and every lookup an SVG painter makes by id -- a paint
+server (`gr-resolve`, `pn-key`, `sg-server`), its `href` chain (`gr-chain`),
+a marker, a mask or clip path inside an asset (`sm-key`, `sc-resource` were
+handed no index there), a filter (`sg-filter`, `sg-filter-urls`), a
+feImage's element (`sg-fe-target`, `sg-fe-image`) and a textPath's path
+(`st-by-id`) -- walked the nodes to the first element of the id, so a
+resource defined after the content cost each reference the whole document
+or asset. Fix: D1757's index (`gr-index`/`gr-find-in`, the first element in
+node order with the id) is now everywhere a lookup is made. `sg-root` builds
+one for the asset it unpacks (once a paint, beside the unpack: both linear in
+the asset) and a `<use>` of another source builds one for the source it
+unpacks; an `ids` parameter is threaded through the SVG walk (`sg-walk`,
+`sg-children`, `sg-body`, `sg-use`, `sg-image`, `sg-pattern`, `sg-markers`,
+`sg-text-patterns`, `sg-filter*`, `sg-fe-*`, `sg-loop*`, `sg-loops`,
+`sg-server*`, `sg-html-fe-image`), the text painter (`st-layout`,
+`st-layout-mode`, `st-render`, `st-paint-glyph`, `st-path-table`), the paint
+servers (`gr-resolve`, `gr-chain`, `pn-resolve`, `pn-key`) and the HTML
+filter pass (`hl-build` builds the document's, `hl-box`, `hl-graph`);
+`fv-build` holds the document's beside its SVG cascade (`sids`, built by the
+first box with a `url()`), as `hm-build`/`hc-build` do. A textPath's `#id` is
+an exact name, not a cut reference, so it reads the chain of that id
+(`gr-exact-in`: the first ELEMENT whose id is the bytes, `st-by-id`'s
+answer). An empty index still walks (the tests' callers). Byte-identical by
+construction.
+
+Measured (`scaling.txt`, D1748's prof harness, main 929840041 against the
+change, min of three): `filt` (n pages, a box with sixteen `url(#f)` and a
+hidden block of a hundred elements a page, the filter last) 100 -> 800,
+projection 34.6x (exponent 1.70) -> 7.66x (0.98), 4.35 -> 0.61 s at 800;
+`filt1` (one `url(#f)`, ten elements a page, the plain filtered page) 800 ->
+6400, projection 15.7x (1.32) -> 9.23x (1.07), 3.84 -> 1.95 s at 6,400;
+`svg` (one inline SVG of n shapes each filled and stroked with a gradient,
+masked and clipped, the resources last) 100 -> 800, projection 6.73x ->
+4.14x, 0.35 -> 0.20 s. An SVG asset is bounded by its packing ceiling
+(4,194,304 cells, about 7,000 nodes in this shape), so the asset's own walk
+was at most ~7,000 x references; the document's was not bounded.
+
+**D1767: the mask states.** The emission loop (since D1768 its page scan,
+`ep-scan-page`) noted a mask push's state in `alphas` by searching every
+state noted so far (states x states). Now
+`ep-note-mask` (kin/emitloop.kin) marks a key in `mseen`, a table indexed by
+-1 - key (the mask's group row times two plus its mode, dense rows of the
+image table), as `ep-note-alpha` marks an alpha: the same first-seen order,
+so the same `/Hn` names and state objects; a key outside the table's range
+(none is written) is searched for as before. 800 states were about 320,000
+comparisons, under the noise of a document's emission (`masks` 100 -> 800
+emission 7.82x before, 7.76x after); the row measures the noting itself.
+
+**The documents again.** `masks` (data/d1748) 800 -> 6400: projection 9.21x
+(exponent 1.07), emission 10.2x (1.12) with allocation 8.74x and 8.06x;
+`filt1` 800 -> 6400 after: projection 9.23x (1.07), emission 8.24x (1.01),
+allocation 8.84x and 8.02x. No work term above linear is left in either:
+the CPU exponents over 1 come with linear allocation and no function whose
+share grows (Go's CPU profile on macOS over-samples system calls -- each
+setting or limit read asks the thread's id, 161 ns a call, about 300,000
+calls at 6,400 masked pages, 50 ms, which the profile showed as 0.9 s -- so
+the shares were read off allocation and call counts). What remains is a
+constant: a filtered box costs emission about 1.9 MB of allocation and
+0.85 ms (`filt1` 800 pages, 1.54 GB): the graph's run (`fq-run`, 0.82 MB a
+box: its primitives' buffers, copies and alpha planes) and its result as an
+RGBA image (`fc-rgba-image`, 0.85 MB: 0.34 MB of pixels and 0.51 MB
+compressing them, nearly all a fresh deflate state, `dz-reset`); sixteen
+chained graphs a box are 36 MB a box (`filt` 800, 28.6 GB, 15 s).
+Linear, so not ST40's; the deflate state is D1762/D1763's (`nome.deflate`).
+
+Guards (`bb engine "D1766"`, `bb engine "D1767"`): the CSS filter's lookup,
+`filt` 100 -> 800 projection, fixed 8.1-8.9x, `fv-build-box` without the
+index (M1) 32.8-36x, bound 18; the asset's, `svg` 100 -> 800 `sg-paint`
+(min of seven), fixed 5.7-9.4x (9.4 under a load of ~130), `sg-root`
+without the asset's index (M2) 21.5-27.9x, bound 15; the law, `gr-exact-in` answers the walk's for
+duplicate, nested, prefixed and missing ids; the noting, 2,000 -> 16,000
+states (forty passes over the same arenas -- a pass allocating its own
+measured the collector, 14-22x), fixed 7.5-7.7x, the search (M3) 62x, bound
+19; the law, each key once in first-seen order with a page's alphas between,
+RED when a key is never marked seen (M5: 6,255 noted, 3,255 distinct). M4,
+`st-by-id` asking the index with the `#`, turns 23 of D1711's `svg b28`
+textPath rows red (the glyphs on a path are not drawn).

@@ -15,7 +15,7 @@
             [nome.svgcondition :refer [sg-conditions sg-switch-pick]]
             [nome.svgshape :refer [sh-shape sh-resource-ellipse]]
             [nome.svgclip :refer [sc-wrap-text sc-bounds]]
-            [nome.svggradient :refer [gr-resolve gr-find gr-index]]
+            [nome.svggradient :refer [gr-resolve gr-find-in gr-index]]
             [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-blobs new-cells new-bytes bytes-blob bytes-len bytes-push ]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill blob-u8 blob-len]]
             [nome.dom :refer [node-at node-count nf-kind nk-element nf-start nf-span nf-first nf-next nf-ns]]
@@ -111,14 +111,14 @@
 
 (declarefn sg-walk)
 (declarefn sg-children)
-(defn ^I32 sg-children [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 vw ^I32 vh ^Cells parent ^Cells matrix ^I32 depth ^:mut ^Cells tape]
+(defn ^I32 sg-children [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^I32 vw ^I32 vh ^Cells parent ^Cells matrix ^I32 depth ^:mut ^Cells tape]
   (let [^:mut ^I32 child (node-at nodes el (nf-first))]
     (while (>= child 0)
-      (do (if (== (sg-walk faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values child vw vh parent matrix (+ depth 1) tape) 0) (return 0))
+      (do (if (== (sg-walk faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids child vw vh parent matrix (+ depth 1) tape) 0) (return 0))
           (set child (node-at nodes child (nf-next)))))) (return 1))
 (defn ^I32 sg-use-target [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active
                     ^I32 x ^I32 y ^I32 uw ^I32 uh ^I32 vw ^I32 vh ^Cells computed ^Cells total ^I32 depth ^:mut ^Cells tape
-                    ^I32 target-source ^I32 target ^Cells referenced ^I32 size ^Cells rn ^Cells ra ^Cells rt]
+                    ^I32 target-source ^I32 target ^Cells referenced ^I32 size ^Cells rn ^Cells ra ^Cells rt ^Cells rids]
   (comment "draws a `<use>` at `x` `y` (its `width` `height` `uw` `uh`, negative when absent) as `target` in")
   (comment "the packed source `referenced` (`size` cells, unpacked as `rn` `ra` `rt`), charging `size` as before.")
   (comment "It takes nothing else of the using scope, which may be the very source it draws (`sg-use`).")
@@ -166,9 +166,9 @@
                         (do (sg-rect clip 0 0 (* wl 16) (* hl 16) 0 0 16) (dl-put-curve-clip child 0 clip)))
                       (if (== (sv-viewport rn ra rt target (* wl 16) (* hl 16) viewport bases) 0) (return 0))
                       (if (== (vp-compose positioned viewport fitted) 0) (return 0)) (dl-put-transform child viewport)
-                      (if (== (sg-children faces fontdata uni wc pd referenced catalog edges variants active target-source rn ra rt rs rv target
+                      (if (== (sg-children faces fontdata uni wc pd referenced catalog edges variants active target-source rn ra rt rs rv rids target
                                   (cells-at bases 0) (cells-at bases 1) paint fitted (+ depth 1) symbol-content) 0) (return 0))
-                      (if (== (sg-effects faces fontdata uni wc pd referenced catalog edges variants active target-source rn ra rt rs rv (new-cells) target paint (cells-at bases 0) (cells-at bases 1)
+                      (if (== (sg-effects faces fontdata uni wc pd referenced catalog edges variants active target-source rn ra rt rs rv rids target paint (cells-at bases 0) (cells-at bases 1)
                                        (vp-local-tolerance fitted 16) (+ depth 1) symbol-content symbol-effects) 0) (return 0))
                       (if (== (sg-group-needed paint) 1) (dl-put-group child (sg-group-param paint)))
                       (sa-copy symbol-effects 0 (cells-len symbol-effects) child)
@@ -177,9 +177,9 @@
                       (dl-put-untransform child) (dl-put-untransform child)
                       (if (== (sb-paint-bounds child wl hl bounds) 0) (return 0))
                       (dl-put-instance tape wl hl bounds child))))))
-          (if (== (sg-walk faces fontdata uni wc pd referenced catalog edges variants active target-source rn ra rt rs rv target vw vh used moved (+ depth 1) tape) 0) (return 0)))
+          (if (== (sg-walk faces fontdata uni wc pd referenced catalog edges variants active target-source rn ra rt rs rv rids target vw vh used moved (+ depth 1) tape) 0) (return 0)))
         (dl-put-untransform tape) (cells-drop active mark))) (return 1))
-(defn ^I32 sg-use [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells styles ^Cells values
+(defn ^I32 sg-use [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells styles ^Cells values ^Cells ids
                     ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 vw ^I32 vh ^Cells computed ^Cells total ^I32 depth ^:mut ^Cells tape]
   (let [^I32 edge (sf-edge edges source el)]
     (if (< edge 0) (return 1))
@@ -196,15 +196,17 @@
       (if (== target-source source)
         (let [^I32 size (sa-source-size asset)]
           (return (sg-use-target faces fontdata uni wc pd catalog edges variants active x y uw uh vw vh computed total depth tape
-                                 target-source target asset size nodes attrs text))))
+                                 target-source target asset size nodes attrs text ids))))
       (if (== (sf-source catalog target-source referenced) 0) (return 1))
       (if (< (sa-unpack referenced rn ra rt (new-cells) (new-cells)) 0) (return 1))
-      (let [^I32 copied (cells-len referenced)]
+      (let [^I32 copied (cells-len referenced) ^Cells rids (new-cells)]
+        (comment "D1766: the referenced source's own id index, as its nodes are.")
+        (gr-index rn ra rt rids)
         (return (sg-use-target faces fontdata uni wc pd catalog edges variants active x y uw uh vw vh computed total depth tape
-                               target-source target referenced copied rn ra rt))))))
+                               target-source target referenced copied rn ra rt rids))))))
 
 (defn ^I32 sg-image-at [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source
-                       ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 x ^I32 y ^I32 w0 ^I32 h0
+                       ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^I32 x ^I32 y ^I32 w0 ^I32 h0
                        ^Cells total ^I32 depth ^:mut ^Cells tape]
   (comment "An <image> (or, D1401, a feImage's image href) at x y, w0 by h0")
   (comment "(1/1024 px; negative is auto), its element's preserveAspectRatio.")
@@ -261,11 +263,11 @@
         (cells-push tape 24) (cells-push tape 0)
         (cells-drop active mark) (dl-put-unclip tape) (dl-put-untransform tape)))) (return 1))
 (defn ^I32 sg-image [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source
-                       ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 vw ^I32 vh
+                       ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^I32 vw ^I32 vh
                        ^Cells total ^I32 depth ^:mut ^Cells tape]
   (let [^I32 x (ss-length styles values nodes attrs text el (sn-x) vw 0) ^I32 y (ss-length styles values nodes attrs text el (sn-y) vh 0)
         ^I32 w (ss-length styles values nodes attrs text el (sn-width) vw -1) ^I32 h (ss-length styles values nodes attrs text el (sn-height) vh -1)]
-    (return (sg-image-at faces fontdata uni wc pd catalog edges variants active source nodes attrs text styles values el x y w h total depth tape))))
+    (return (sg-image-at faces fontdata uni wc pd catalog edges variants active source nodes attrs text styles values ids el x y w h total depth tape))))
 
 (defn ^I32 sg-paint-alpha [^Cells computed ^I32 slot]
  (let [^:mut ^I32 intrinsic (cells-at computed (+ slot 5))]
@@ -296,11 +298,11 @@
  (if (== (sg-shape styles values nodes attrs text el vw vh tolerance path) 1) (return 1))
  (if (== (sg-resource-context active) 1) (return (sh-resource-ellipse styles values nodes attrs text el vw vh tolerance path))) (return 0))
 (defn ^I32 sg-pattern [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source
- ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 key ^I32 vw ^I32 vh ^Cells reference-path ^Cells path ^Cells computed ^Cells dash ^Cells total ^I32 rule ^I32 depth ^:mut ^Cells tape]
+ ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 key ^I32 vw ^I32 vh ^Cells reference-path ^Cells path ^Cells computed ^Cells dash ^Cells total ^I32 rule ^I32 depth ^:mut ^Cells tape]
  (let [^Cells record (new-cells)]
   (if (== (cells-len reference-path) 0)
-   (if (== (pn-resolve nodes attrs text styles values key vw vh path record) 0) (return 0))
-   (if (== (pn-resolve nodes attrs text styles values key vw vh reference-path record) 0) (return 0)))
+   (if (== (pn-resolve nodes attrs text styles values ids key vw vh path record) 0) (return 0))
+   (if (== (pn-resolve nodes attrs text styles values ids key vw vh reference-path record) 0) (return 0)))
   (let [^I32 el (cells-at record 16) ^I32 owner (cells-at record 17)
         ^I32 mark (cells-len active) ^Cells child (new-cells) ^Cells content (new-cells) ^Cells effects (new-cells)
         ^Cells parent (new-cells) ^Cells cell-matrix (new-cells) ^Cells content-matrix (new-cells) ^Cells moved (new-cells) ^Cells fitted (new-cells)
@@ -314,9 +316,9 @@
    (ss-source-compute nodes styles values el parent)
    (sg-rect clip 0 0 w h 0 0 16) (dl-put-curve-clip child 0 clip)
    (dl-put-transform child content-matrix)
-   (if (== (sg-children faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values owner
+   (if (== (sg-children faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids owner
       (cells-at record 14) (cells-at record 15) parent fitted (+ depth 1) content) 0) (do (cells-drop active mark) (return 0)))
-   (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values (new-cells) el parent (cells-at record 14) (cells-at record 15)
+   (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids el parent (cells-at record 14) (cells-at record 15)
      (vp-local-tolerance fitted 16) (+ depth 1) content effects) 0) (do (cells-drop active mark) (return 0)))
    (sa-copy effects 0 (cells-len effects) child) (dl-put-untransform child) (dl-put-unclip child)
    (cells-drop active mark)
@@ -331,7 +333,7 @@
       (cells-push payload (cells-len dash)) (sa-copy dash 0 (cells-len dash) payload)))
     (cells-push tape 30) (cells-push tape (cells-len payload)) (sa-copy payload 0 (cells-len payload) tape)))) (return 1))
 (defn ^I32 sg-markers [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source
- ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 shape ^I32 vw ^I32 vh ^Cells path ^Cells computed ^Cells total ^I32 depth ^:mut ^Cells tape]
+ ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 shape ^I32 vw ^I32 vh ^Cells path ^Cells computed ^Cells total ^I32 depth ^:mut ^Cells tape]
  (if (and (== (cells-at computed 45) 0) (and (== (cells-at computed 46) 0) (== (cells-at computed 47) 0))) (return 1))
  ;; Markers apply only to path, line, polyline and polygon, not rounded rects.
  (if (and (== (sg-name nodes text shape (sn-path)) 0)
@@ -349,7 +351,7 @@
   (while (< i (cells-len vertices))
    (do (if (> (cells-len tape) 1048576) (return 0))
    (let [^I32 kind (cells-at vertices (+ i 2)) ^I32 key (cells-at computed (+ 45 kind))
-         ^I32 el (pn-key nodes attrs text styles values key)]
+         ^I32 el (pn-key nodes attrs text styles values ids key)]
     (if (and (>= el 0) (== (sg-name nodes text el (sn-marker)) 1))
      (if (== (sg-reference active source el) 1)
       (let [^I32 mark (cells-len active) ^Cells parent (new-cells) ^Cells viewport (new-cells) ^Cells bases (new-cells)
@@ -386,9 +388,9 @@
          (dl-put-transform child reference)
          (if (== (cells-at parent 12) 0) (do (sg-rect clip 0 0 w h 0 0 16) (dl-put-curve-clip child 0 clip)))
          (dl-put-transform child viewport)
-         (if (== (sg-children faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el
+         (if (== (sg-children faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids el
           (cells-at bases 0) (cells-at bases 1) parent fitted (+ depth 1) content) 0) (do (cells-drop active mark) (return 0)))
-         (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values (new-cells) el parent (cells-at bases 0) (cells-at bases 1)
+         (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids el parent (cells-at bases 0) (cells-at bases 1)
           (vp-local-tolerance fitted 16) (+ depth 1) content effects) 0) (do (cells-drop active mark) (return 0)))
          (sa-copy effects 0 (cells-len effects) child)
          (dl-put-untransform child) (if (== (cells-at parent 12) 0) (dl-put-unclip child)) (dl-put-untransform child)
@@ -398,7 +400,7 @@
           (dl-put-transform tape position) (dl-put-instance tape wl hl bounds child) (dl-put-untransform tape)))))))
     (set i (+ i 5)))))) (cells-push tape 24) (cells-push tape 0) (return 1))
 (defn ^I32 sg-text-patterns [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source
- ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 vw ^I32 vh ^Cells computed ^Cells total ^I32 depth ^Cells input ^:mut ^Cells out]
+ ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 vw ^I32 vh ^Cells computed ^Cells total ^I32 depth ^Cells input ^:mut ^Cells out]
  (lk-check (lk-tree-depth) (i64 depth))
  (let [^:mut ^I32 at 0]
   (while (< at (cells-len input))
@@ -409,13 +411,13 @@
       (sa-copy input (+ at 4) count box)
       (if (!= (+ paint-at 1 (cells-at input paint-at)) end) (return 0))
       (sa-copy input (+ paint-at 1) (cells-at input paint-at) paint-box)
-      (sg-pattern faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values (cells-at input (+ at 2))
+      (sg-pattern faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids (cells-at input (+ at 2))
        vw vh box paint-box computed (new-cells) total 0 (+ depth 1) out))
      (if (== op 20)
       (let [^I32 count (cells-at input (+ at 4)) ^Cells mask (new-cells) ^Cells child (new-cells) ^Cells resolved (new-cells)]
        (if (or (< count 0) (> (+ at 5 count) end)) (return 0))
        (sa-copy input (+ at 5) count mask) (sa-copy input (+ at 5 count) (- end (+ at 5 count)) child)
-       (if (== (sg-text-patterns faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values
+       (if (== (sg-text-patterns faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids
         vw vh computed total (+ depth 1) child resolved) 0) (return 0))
        (cells-push out 20) (cells-push out (+ 3 count (cells-len resolved)))
        (cells-push out (cells-at input (+ at 2))) (cells-push out (cells-at input (+ at 3))) (cells-push out count)
@@ -515,8 +517,8 @@
   (let [^I32 ink (cells-at computed slot)]
     (if (== ink (ss-current)) (return (cells-at computed 67)))
     (return ink)))
-(defn ^I32 sg-server [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 key]
-  (let [^I32 target (pn-key nodes attrs text styles values key)]
+(defn ^I32 sg-server [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 key]
+  (let [^I32 target (pn-key nodes attrs text styles values ids key)]
     (if (< target 0) (return 0))
     (if (or (== (sg-name nodes text target (sn-linear-gradient)) 1)
             (or (== (sg-name nodes text target (sn-radial-gradient)) 1) (== (sg-name nodes text target (sn-pattern)) 1))) (return 1))
@@ -534,18 +536,18 @@
       (if (== v (ss-current)) (return current))
       (if (or (== v (vp-error)) (>= v 0)) (return 0))
       (return v))))
-(defn ^I32 sg-body [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 vw ^I32 vh ^Cells computed ^Cells dash ^Cells total ^I32 tolerance ^I32 depth ^:mut ^Cells tape]
+(defn ^I32 sg-body [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^I32 vw ^I32 vh ^Cells computed ^Cells dash ^Cells total ^I32 tolerance ^I32 depth ^:mut ^Cells tape]
     (if (== (sg-name nodes text el (sn-text)) 1)
       (let [^Cells text-tape (new-cells)]
-       (if (== (st-layout nodes attrs text styles values el computed vw vh faces fontdata uni wc pd text-tape) 0) (return 0))
-       (return (sg-text-patterns faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values vw vh computed total depth text-tape tape))))
+       (if (== (st-layout nodes attrs text styles values ids el computed vw vh faces fontdata uni wc pd text-tape) 0) (return 0))
+       (return (sg-text-patterns faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids vw vh computed total depth text-tape tape))))
 
     (if (== (sg-name nodes text el (sn-use)) 1)
-      (do (if (== (sg-use faces fontdata uni wc pd asset catalog edges variants active source styles values nodes attrs text el vw vh computed total depth tape) 0) (return 0))
+      (do (if (== (sg-use faces fontdata uni wc pd asset catalog edges variants active source styles values ids nodes attrs text el vw vh computed total depth tape) 0) (return 0))
           (return 1)))
     (if (== (sg-name nodes text el (sn-image)) 1)
       (do (if (== (cells-at computed 11) 0)
-            (if (== (sg-image faces fontdata uni wc pd catalog edges variants active source nodes attrs text styles values el vw vh total depth tape) 0) (return 0)))
+            (if (== (sg-image faces fontdata uni wc pd catalog edges variants active source nodes attrs text styles values ids el vw vh total depth tape) 0) (return 0)))
           (return 1)))
     (if (== (sg-name nodes text el (sn-svg)) 1)
       (let [^I32 w (sv-attr-length nodes attrs text el (sn-width) vw vw) ^I32 h (sv-attr-length nodes attrs text el (sn-height) vh vh)
@@ -557,9 +559,9 @@
               (if (== (cells-at computed 12) 0) (do (sg-rect clip 0 0 w h 0 0 tolerance) (dl-put-curve-clip tape 0 clip)))
               (if (== (sv-viewport nodes attrs text el w h viewport bases) 0) (return 0))
               (if (== (vp-compose moved viewport fitted) 0) (return 0)) (dl-put-transform tape viewport)
-              (if (== (sg-children faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el (cells-at bases 0) (cells-at bases 1) computed fitted depth nested-content) 0) (return 0))
-              (sg-filter faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el computed (cells-at bases 0) (cells-at bases 1) fitted depth nested-content)
-              (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values (new-cells) el computed (cells-at bases 0) (cells-at bases 1)
+              (if (== (sg-children faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids el (cells-at bases 0) (cells-at bases 1) computed fitted depth nested-content) 0) (return 0))
+              (sg-filter faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids el computed (cells-at bases 0) (cells-at bases 1) fitted depth nested-content)
+              (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids el computed (cells-at bases 0) (cells-at bases 1)
                                (vp-local-tolerance fitted 16) depth nested-content nested-effects) 0) (return 0))
               (sa-copy nested-effects 0 (cells-len nested-effects) tape)
               (dl-put-untransform tape) (if (== (cells-at computed 12) 0) (dl-put-unclip tape)) (dl-put-untransform tape)))
@@ -567,11 +569,11 @@
     (if (== (sg-name nodes text el (sn-switch)) 1)
       (let [^I32 picked (sg-switch-pick nodes attrs text el)]
         (if (>= picked 0)
-          (if (== (sg-walk faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values picked vw vh computed total (+ depth 1) tape) 0) (return 0)))
+          (if (== (sg-walk faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids picked vw vh computed total (+ depth 1) tape) 0) (return 0)))
         (return 1)))
     (comment "B17: an <a> is a container (SVG 2 16.3); its link is not yet an annotation.")
     (if (or (== (sg-name nodes text el (sn-g)) 1) (== (sg-name nodes text el (sn-a)) 1))
-      (do (if (== (sg-children faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el vw vh computed total depth tape) 0) (return 0))
+      (do (if (== (sg-children faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids el vw vh computed total depth tape) 0) (return 0))
           (return 1)))
     (let [^Cells path (new-cells)]
       (if (== (cells-at computed 11) 0)
@@ -581,8 +583,8 @@
                   ^:mut ^I32 fill-ink (sg-ink computed 65) ^:mut ^I32 stroke-ink (sg-ink computed 66)]
               (if (== fill (ss-current)) (set fill (cells-at computed 0)))
               (if (== stroke (ss-current)) (set stroke (cells-at computed 0)))
-              (if (> fill 0) (if (== (sg-server nodes attrs text styles values fill) 0) (set fill (sg-fallback styles values fill (cells-at computed 0)))))
-              (if (> stroke 0) (if (== (sg-server nodes attrs text styles values stroke) 0) (set stroke (sg-fallback styles values stroke (cells-at computed 0)))))
+              (if (> fill 0) (if (== (sg-server nodes attrs text styles values ids fill) 0) (set fill (sg-fallback styles values fill (cells-at computed 0)))))
+              (if (> stroke 0) (if (== (sg-server nodes attrs text styles values ids stroke) 0) (set stroke (sg-fallback styles values stroke (cells-at computed 0)))))
               (comment "A mask's paint is read as luminance (`sm-gray-range` rewrites the")
               (comment "word, not the space): no ink there.")
               (if (== (sg-mask-context active) 1) (do (set fill-ink 0) (set stroke-ink 0)))
@@ -597,11 +599,11 @@
                   (sg-alpha-open tape (sg-paint-alpha computed 24))
                   (if (> fill 0)
                     (let [^Cells gradient (new-cells)]
-                      (if (== (gr-resolve nodes attrs text styles values fill vw vh path gradient) 1)
+                      (if (== (gr-resolve nodes attrs text styles values ids fill vw vh path gradient) 1)
                         (do (cells-push tape 17) (cells-push tape (+ 2 (cells-len path) (cells-len gradient)))
                             (cells-push tape (cells-at computed 4)) (cells-push tape (cells-len path))
                             (sa-copy path 0 (cells-len path) tape) (sa-copy gradient 0 (cells-len gradient) tape))
-                        (sg-pattern faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values fill vw vh (new-cells) path computed dash total (cells-at computed 4) depth tape)))
+                        (sg-pattern faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids fill vw vh (new-cells) path computed dash total (cells-at computed 4) depth tape)))
                     (if (!= fill 0) (dl-put-curve tape (cells-at computed 4) fill-ink fill path)))
                   (sg-alpha-close tape (sg-paint-alpha computed 24))))
                  (if (== which 2)
@@ -612,7 +614,7 @@
                           (if (!= period (vp-error))
                             (if (> stroke 0)
                               (let [^Cells gradient-stroke (new-cells)]
-                                (if (and (> (cells-at computed 3) 0) (== (gr-resolve nodes attrs text styles values stroke vw vh path gradient-stroke) 1))
+                                (if (and (> (cells-at computed 3) 0) (== (gr-resolve nodes attrs text styles values ids stroke vw vh path gradient-stroke) 1))
                                   (do (cells-push gradient-stroke (cells-at computed 3)) (cells-push gradient-stroke (cells-at computed 5))
                                       (cells-push gradient-stroke (cells-at computed 6)) (cells-push gradient-stroke (cells-at computed 7))
                                       (cells-push gradient-stroke (vp-dash-phase (cells-at computed 9) period)) (cells-push gradient-stroke (cells-len dash))
@@ -621,7 +623,7 @@
                                       (cells-push tape 2) (cells-push tape (cells-len path)) (sa-copy path 0 (cells-len path) tape)
                                       (sa-copy gradient-stroke 0 (cells-len gradient-stroke) tape))
                                   (if (> (cells-at computed 3) 0)
-                                   (sg-pattern faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values stroke vw vh (new-cells) path computed dash total 2 depth tape))))
+                                   (sg-pattern faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids stroke vw vh (new-cells) path computed dash total 2 depth tape))))
                               (if (== (cells-at computed 59) 1)
                                 (let [^Cells inverse (new-cells) ^Cells mapped (new-cells)]
                                   (if (and (== (sg-invert total inverse) 1) (== (sg-map-path total path mapped) 1))
@@ -632,7 +634,7 @@
                                 (dl-put-stroke tape stroke-ink stroke (cells-at computed 3) (cells-at computed 5) (cells-at computed 6) (cells-at computed 7)
                                 (vp-dash-phase (cells-at computed 9) period) dash path))))) (sg-alpha-close tape (sg-paint-alpha computed 25))))))
                  (if (== which 3)
-                  (if (== (sg-markers faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el vw vh path computed total depth tape) 0) (return 0)))
+                  (if (== (sg-markers faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids el vw vh path computed total depth tape) 0) (return 0)))
                  (set step (+ step 1))))))))))
     (return 1))
 ;; D1409: A REFERENCE LOOP THROUGH feImage IS CUT AS resvg CUTS IT. A filter
@@ -665,13 +667,13 @@
                   (== (sg-name nodes text el (sn-symbol)) 1))))
     (return 1))
   (return 0))
-(defn ^I32 sg-fe-target [^Cells nodes ^Cells attrs ^Cells text ^I32 fe]
+(defn ^I32 sg-fe-target [^Cells nodes ^Cells attrs ^Cells text ^Cells ids ^I32 fe]
   (comment "The element a feImage's fragment href names, -1 for none or an image.")
   (let [^Bytes href (new-bytes)]
     (if (== (sd-attr nodes attrs text fe (sn-href) 0 href) 0) (sd-attr nodes attrs text fe (sn-href) 1 href))
     (if (or (== (bytes-len href) 0) (!= (blob-u8 (bytes-blob href) 0) 35)) (return -1))
-    (return (gr-find nodes attrs text (bytes-blob href)))))
-(defn ^I32 sg-filter-urls [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^:mut ^Cells out]
+    (return (gr-find-in ids nodes attrs text (bytes-blob href)))))
+(defn ^I32 sg-filter-urls [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^:mut ^Cells out]
   (comment "Each <filter> the declared `filter` of `el` names: (el filter) pairs.")
   (let [^I32 at (ss-at styles el 57)]
     (if (or (< el 0) (>= (+ at 5) (cells-len styles))) (return 0))
@@ -684,34 +686,34 @@
             (while (and (< j n) (!= (cells-at values (+ start j)) 41))
               (do (bytes-push raw (cells-at values (+ start j))) (set j (+ j 1))))
             (bytes-push raw 41)
-            (let [^I32 target (gr-find nodes attrs text (bytes-blob raw))]
+            (let [^I32 target (gr-find-in ids nodes attrs text (bytes-blob raw))]
               (if (and (>= target 0) (== (sg-name nodes text target (sn-filter)) 1))
                 (do (cells-push out el) (cells-push out target))))
             (set i j))
           (set i (+ i 1))))))
   (return 0))
-(defn ^I32 sg-loop-content [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 depth ^:mut ^Cells out]
+(defn ^I32 sg-loop-content [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^I32 depth ^:mut ^Cells out]
   (comment "`el`'s own filter references and its content's; a <use> stands for")
   (comment "the element it copies (resvg keeps that copy as its child).")
   (if (or (> depth 64) (> (cells-len out) 65536)) (return 0))
-  (sg-filter-urls nodes attrs text styles values el out)
+  (sg-filter-urls nodes attrs text styles values ids el out)
   (if (== (sg-name nodes text el (sn-use)) 1)
-    (let [^I32 target (sg-fe-target nodes attrs text el)]
+    (let [^I32 target (sg-fe-target nodes attrs text ids el)]
       (if (and (>= target 0) (== (sg-loop-target nodes text target) 1))
-        (sg-loop-content nodes attrs text styles values target (+ depth 1) out))))
+        (sg-loop-content nodes attrs text styles values ids target (+ depth 1) out))))
   (let [^:mut ^I32 child (node-at nodes el (nf-first))]
     (while (>= child 0)
       (do (if (and (== (node-at nodes child (nf-kind)) (nk-element)) (== (sg-loop-definition nodes text child) 0))
-            (sg-loop-content nodes attrs text styles values child (+ depth 1) out))
+            (sg-loop-content nodes attrs text styles values ids child (+ depth 1) out))
           (set child (node-at nodes child (nf-next)))))) (return 0))
-(defn ^I32 sg-loop-refs [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^:mut ^Cells out]
+(defn ^I32 sg-loop-refs [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^:mut ^Cells out]
   (comment "What walking `el` follows, as (user target) pairs: a filter's feImage")
   (comment "hrefs, a mask's, pattern's or marker's content, an element's content.")
   (if (== (sg-name nodes text el (sn-filter)) 1)
     (let [^:mut ^I32 child (node-at nodes el (nf-first))]
       (while (>= child 0)
         (do (if (and (== (node-at nodes child (nf-kind)) (nk-element)) (== (sg-name nodes text child (sn-fe-image)) 1))
-              (let [^I32 target (sg-fe-target nodes attrs text child)]
+              (let [^I32 target (sg-fe-target nodes attrs text ids child)]
                 (if (== (sg-loop-target nodes text target) 1) (do (cells-push out child) (cells-push out target)))))
             (set child (node-at nodes child (nf-next)))))
       (return 0)))
@@ -719,11 +721,11 @@
     (let [^:mut ^I32 kid (node-at nodes el (nf-first))]
       (while (>= kid 0)
         (do (if (and (== (node-at nodes kid (nf-kind)) (nk-element)) (== (sg-loop-definition nodes text kid) 0))
-              (sg-loop-content nodes attrs text styles values kid 0 out))
+              (sg-loop-content nodes attrs text styles values ids kid 0 out))
             (set kid (node-at nodes kid (nf-next)))))
       (return 0)))
-  (return (sg-loop-content nodes attrs text styles values el 0 out)))
-(defn ^:pub ^I32 sg-loops [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^:mut ^Cells out]
+  (return (sg-loop-content nodes attrs text styles values ids el 0 out)))
+(defn ^:pub ^I32 sg-loops [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^:mut ^Cells out]
   (comment "Every reference resvg would ignore: the user element (an element for")
   (comment "its `filter`, a feImage for its href), each once.")
   (cells-drop out 0)
@@ -735,7 +737,7 @@
                     (or (== (sg-name nodes text el (sn-pattern)) 1) (== (sg-name nodes text el (sn-marker)) 1)))
               (do (cells-set visits el 1)
                   (cells-push frames el) (cells-push frames (cells-len refs)) (cells-push frames (cells-len refs))
-                  (sg-loop-refs nodes attrs text styles values el refs) (cells-push frames (cells-len refs))
+                  (sg-loop-refs nodes attrs text styles values ids el refs) (cells-push frames (cells-len refs))
                   (while (and (> (cells-len frames) 0) (< (cells-len frames) 4096))
                     (let [^I32 top (- (cells-len frames) 4) ^I32 pos (cells-at frames (+ top 2))]
                       (if (< pos (cells-at frames (+ top 3)))
@@ -745,22 +747,22 @@
                           (if (== state 0)
                             (do (cells-set visits target 1)
                                 (cells-push frames target) (cells-push frames (cells-len refs)) (cells-push frames (cells-len refs))
-                                (sg-loop-refs nodes attrs text styles values target refs) (cells-push frames (cells-len refs)))))
+                                (sg-loop-refs nodes attrs text styles values ids target refs) (cells-push frames (cells-len refs)))))
                         (do (cells-set visits (cells-at frames top) 2)
                             (cells-drop refs (cells-at frames (+ top 1))) (cells-drop frames top))))))))
           (set el (+ el 1)))))
   (return 0))
-(defn ^I32 sg-fe-element [^Cells nodes ^Cells attrs ^Cells text ^I32 filter]
+(defn ^I32 sg-fe-element [^Cells nodes ^Cells attrs ^Cells text ^Cells ids ^I32 filter]
   (comment "1 when a feImage of `filter` names an element.")
   (let [^:mut ^I32 child (node-at nodes filter (nf-first))]
     (while (>= child 0)
       (do (if (and (== (node-at nodes child (nf-kind)) (nk-element)) (== (sg-name nodes text child (sn-fe-image)) 1))
-            (if (>= (sg-fe-target nodes attrs text child) 0) (return 1)))
+            (if (>= (sg-fe-target nodes attrs text ids child) 0) (return 1)))
           (set child (node-at nodes child (nf-next)))))) (return 0))
 (defn ^I32 sg-in [^Cells list ^I32 v]
   (let [^:mut ^I32 i 0] (while (< i (cells-len list)) (do (if (== (cells-at list i) v) (return 1)) (set i (+ i 1))))) (return 0))
 (defn ^I32 sg-fe-image [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source
-                        ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 fe ^I32 vw ^I32 vh
+                        ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 fe ^I32 vw ^I32 vh
                         ^I32 sx ^I32 sy ^I32 sw ^I32 sh ^Cells total ^I32 depth ^Cells loops ^:mut ^Cells tape]
  (comment "D1401, Filter Effects 1 §9.15: an element href is drawn as a <use> would")
  (comment "draw it, the subregion's x and y its own (as a <use>'s x and y move its")
@@ -776,9 +778,9 @@
   (if (and (> (cells-len own) 56) (== (cells-at own 56) 1)) (set sampling 1))
   (ir-push tape sampling)
   (if (!= (blob-u8 (bytes-blob href) 0) 35)
-   (do (if (== (sg-image-at faces fontdata uni wc pd catalog edges variants active source nodes attrs text styles values fe sx sy sw sh total depth tape) 0) (return 0))
+   (do (if (== (sg-image-at faces fontdata uni wc pd catalog edges variants active source nodes attrs text styles values ids fe sx sy sw sh total depth tape) 0) (return 0))
        (ir-pop tape) (return 1)))
-  (let [^I32 target (gr-find nodes attrs text (bytes-blob href)) ^I32 mark (cells-len active)
+  (let [^I32 target (gr-find-in ids nodes attrs text (bytes-blob href)) ^I32 mark (cells-len active)
         ^Cells translation (new-cells) ^Cells moved (new-cells)]
    (if (< target 0) (return 0))
    (if (== (sg-reference active source target) 0) (return 0))
@@ -786,26 +788,26 @@
    (if (== (vp-compose total translation moved) 0) (return 0))
    (cells-push active source) (cells-push active target)
    (dl-put-transform tape translation)
-   (if (== (sg-walk faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values target vw vh own moved (+ depth 1) tape) 0)
+   (if (== (sg-walk faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids target vw vh own moved (+ depth 1) tape) 0)
     (do (cells-drop active mark) (return 0)))
    (dl-put-untransform tape) (ir-pop tape)
    (cells-drop active mark)))
  (return 1))
 (defn ^I32 sg-server-region [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source
-                             ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 key ^I32 vw ^I32 vh ^Cells reference
+                             ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 key ^I32 vw ^I32 vh ^Cells reference
                              ^I32 x ^I32 y ^I32 w ^I32 h ^Cells computed ^Cells total ^I32 depth ^:mut ^Cells tape]
  (comment "D1401, §9.2 FillPaint/StrokePaint: the paint server `key` filling the")
  (comment "filter region, its objectBoundingBox the filtered element's (`reference`).")
  (let [^Cells region (new-cells) ^Cells gradient (new-cells)]
   (sg-rect region x y w h 0 0 16)
-  (if (== (gr-resolve nodes attrs text styles values key vw vh reference gradient) 1)
+  (if (== (gr-resolve nodes attrs text styles values ids key vw vh reference gradient) 1)
    (do (cells-push tape 17) (cells-push tape (+ 2 (cells-len region) (cells-len gradient)))
        (cells-push tape 0) (cells-push tape (cells-len region))
        (sa-copy region 0 (cells-len region) tape) (sa-copy gradient 0 (cells-len gradient) tape)
        (return 1)))
-  (return (sg-pattern faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values key vw vh reference region computed (new-cells) total 0 depth tape))))
+  (return (sg-pattern faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids key vw vh reference region computed (new-cells) total 0 depth tape))))
 (defn ^I32 sg-filter-tapes [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source
-                            ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 vw ^I32 vh ^Cells r ^I32 fill-key ^I32 stroke-key
+                            ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 vw ^I32 vh ^Cells r ^I32 fill-key ^I32 stroke-key
                             ^Cells reference ^Cells computed ^Cells total ^I32 depth ^Cells loops ^:mut ^Cells out]
  (comment "D1401: the resolved graph `r` appended to `out` with its feImage and")
  (comment "paint-server tapes drawn (`sf-tapes` order); -1 when malformed.")
@@ -813,7 +815,7 @@
   (while (< i n)
    (do (if (and (== (cells-at r q) 0) (>= (cells-at r (+ q 8)) 2))
         (let [^Cells one (new-cells)]
-         (if (== (sg-fe-image faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values
+         (if (== (sg-fe-image faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids
                               (cells-at r (+ q (sf-fixed))) vw vh (cells-at r (+ q 3)) (cells-at r (+ q 4)) (cells-at r (+ q 5)) (cells-at r (+ q 6)) total depth loops one) 0)
           (cells-drop one 0))
          (cells-push tapes (cells-len one)) (sa-copy one 0 (cells-len one) tapes)))
@@ -823,14 +825,14 @@
     (do (if (== (cells-at r (+ 5 k)) 1)
          (let [^Cells one (new-cells) ^:mut ^I32 key fill-key]
           (if (== k 1) (set key stroke-key))
-          (if (== (sg-server-region faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values key vw vh reference
+          (if (== (sg-server-region faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids key vw vh reference
                                     (cells-at r 1) (cells-at r 2) (cells-at r 3) (cells-at r 4) computed total depth one) 0)
            (cells-drop one 0))
           (cells-push tapes (cells-len one)) (sa-copy one 0 (cells-len one) tapes)))
         (set k (+ k 1)))))
   (return (sf-retape r 0 tapes out))))
 (defn ^I32 sg-filter [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source
-                      ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^Cells computed ^I32 vw ^I32 vh ^Cells total ^I32 depth ^:mut ^Cells content]
+                      ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^Cells computed ^I32 vw ^I32 vh ^Cells total ^I32 depth ^:mut ^Cells content]
  (if (or (<= (cells-len computed) 57) (<= (cells-at computed 57) 0)) (return 0))
  (let [^I32 at (- (cells-at computed 57) 1) ^Bytes raw (new-bytes) ^Cells program (new-cells)
        ^Cells ctx (new-cells) ^Cells filtered (new-cells) ^Cells tail (new-cells) ^:mut ^I32 i 0]
@@ -848,9 +850,9 @@
     (if (== fill (ss-current)) (set fill (cells-at computed 0)))
     (if (== stroke (ss-current)) (set stroke (cells-at computed 0)))
     (comment "D1401: a paint server is 1, its tape drawn after resolution.")
-    (if (> fill 0) (if (== (sg-server nodes attrs text styles values fill) 1) (do (set fill-key fill) (set fill 1))
+    (if (> fill 0) (if (== (sg-server nodes attrs text styles values ids fill) 1) (do (set fill-key fill) (set fill 1))
                      (set fill (sg-fallback styles values fill (cells-at computed 0)))))
-    (if (> stroke 0) (if (== (sg-server nodes attrs text styles values stroke) 1) (do (set stroke-key stroke) (set stroke 1))
+    (if (> stroke 0) (if (== (sg-server nodes attrs text styles values ids stroke) 1) (do (set stroke-key stroke) (set stroke 1))
                        (set stroke (sg-fallback styles values stroke (cells-at computed 0)))))
     (if (and (> fill 0) (== fill-key 0)) (set fill 0)) (if (and (> stroke 0) (== stroke-key 0)) (set stroke 0))
     (sg-shape styles values nodes attrs text el vw vh 16 geometry)
@@ -868,11 +870,11 @@
                                                            (or (== (blob-u8 (bytes-blob reference-name) start) 34) (== (blob-u8 (bytes-blob reference-name) start) 39))))
              (set start (+ start 1)))
            (if (or (>= start (bytes-len reference-name)) (!= (blob-u8 (bytes-blob reference-name) start) 35)) (return 0))
-           (let [^I32 target (gr-find nodes attrs text (bytes-blob reference-name))]
+           (let [^I32 target (gr-find-in ids nodes attrs text (bytes-blob reference-name))]
             (if (< target 0) (return 0))
             (comment "D1409: a `filter` that closes a feImage loop is ignored (resvg).")
-            (if (and (== looked 0) (== (sg-fe-element nodes attrs text target) 1))
-             (do (set looked 1) (sg-loops nodes attrs text styles values loops)
+            (if (and (== looked 0) (== (sg-fe-element nodes attrs text ids target) 1))
+             (do (set looked 1) (sg-loops nodes attrs text styles values ids loops)
                  (if (== (sg-in loops el) 1) (return 0))))
             (let [^I32 compiled (sf-compile nodes attrs text styles values target vw vh u)]
              (if (== compiled 0) (return 0))
@@ -883,7 +885,7 @@
                (if (< status 0) (return 0))
                (if (== status 1)
                 (do (if (== fill 1) (cells-push r 0)) (if (== stroke 1) (cells-push r 0))
-                    (let [^I32 size (sg-filter-tapes faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values vw vh
+                    (let [^I32 size (sg-filter-tapes faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids vw vh
                                                      r fill-key stroke-key reference computed total depth loops tail)]
                      (if (< size 0) (return 0))
                      (cells-set program (+ q 1) size))))))))))
@@ -913,7 +915,7 @@
       (do (cells-push active source) (cells-push active target)
        (if (== (sg-mask-context active) 0) (do (cells-push active -2) (cells-push active -2)))
        (if (== (sg-resource-context active) 0) (do (cells-push active -1) (cells-push active -1)))
-       (if (== (sg-children faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values target vw vh parent matrix (+ depth 1) body) 0)
+       (if (== (sg-children faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids target vw vh parent matrix (+ depth 1) body) 0)
         (do (cells-drop active mark) (return 0)))
        (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids target parent vw vh
           (vp-local-tolerance matrix tolerance) (+ depth 1) body effect) 0) (do (cells-drop active mark) (return 0)))
@@ -945,7 +947,7 @@
     (if (< ordinal 0) (return 0))
     (if (== (sb-link-bounds effect bounds) 0) (return 0))
     (return (sk-put tape bounds ordinal))))
-(defn ^I32 sg-walk [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 vw ^I32 vh ^Cells parent ^Cells matrix ^I32 depth ^:mut ^Cells tape]
+(defn ^I32 sg-walk [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 el ^I32 vw ^I32 vh ^Cells parent ^Cells matrix ^I32 depth ^:mut ^Cells tape]
   (lk-check (lk-tree-depth) (i64 depth))
   (if (> (cells-len tape) 1048576) (return 0))
   (if (or (!= (node-at nodes el (nf-kind)) (nk-element)) (!= (node-at nodes el (nf-ns)) 2)) (return 1))
@@ -975,11 +977,11 @@
     (comment "Native lines/cubics need no arc subdivision budget. Arc callers")
     (comment "still refuse an unrepresentable zero budget transactionally.")
     (let [^Cells content (new-cells) ^Cells effect (new-cells)]
-      (if (== (sg-body faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el vw vh computed dash total tolerance depth content) 0) (return 0))
-      (if (== (sg-name nodes text el (sn-svg)) 0) (sg-filter faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el computed vw vh total depth content))
+      (if (== (sg-body faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids el vw vh computed dash total tolerance depth content) 0) (return 0))
+      (if (== (sg-name nodes text el (sn-svg)) 0) (sg-filter faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids el computed vw vh total depth content))
       (if (== (sg-name nodes text el (sn-svg)) 1)
         (sa-copy content 0 (cells-len content) effect)
-        (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values (new-cells) el computed vw vh tolerance depth content effect) 0) (return 0)))
+        (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids el computed vw vh tolerance depth content effect) 0) (return 0)))
       (dl-put-transform tape local)
       (sg-link nodes attrs text el active effect tape)
       (if (== (sg-group-needed computed) 1) (dl-put-group tape (sg-group-param computed)))
@@ -995,9 +997,13 @@
   (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells styles (new-cells) ^Cells values (new-cells)
         ^Cells identity (new-cells) ^Cells viewport (new-cells) ^Cells bases (new-cells) ^Cells computed (new-cells) ^Cells clip (new-cells)
         ^Bytes transform (new-bytes) ^Cells local (new-cells) ^Cells total (new-cells) ^Cells fitted (new-cells)
-        ^I32 root (sa-unpack asset nodes attrs text styles values) ^:mut ^I32 clipped 1 ^:mut ^I32 forced-aspect -1]
+        ^I32 root (sa-unpack asset nodes attrs text styles values) ^:mut ^I32 clipped 1 ^:mut ^I32 forced-aspect -1
+        ^Cells ids (new-cells)]
     (if (< root 0) (return 0))
     (if (> depth 64) (return 1))
+    (comment "D1766: the asset's own id index (`gr-index`), once a paint, for its")
+    (comment "paint servers', markers', masks', clips', filters' and uses' lookups.")
+    (gr-index nodes attrs text ids)
     (sv-matrix identity 65536 0 0 65536 0 0)
     (ss-compute styles values root (new-cells) computed (new-cells))
     (if (== (cells-at computed 10) 1) (return 1))
@@ -1014,11 +1020,11 @@
     (if (> (bytes-len transform) 0) (dl-put-transform tape local))
     (dl-put-transform tape viewport)
     (let [^Cells root-content (new-cells) ^Cells root-effects (new-cells)]
-    (if (== (sg-children faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values root
+    (if (== (sg-children faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids root
                         (cells-at bases 0) (cells-at bases 1) computed fitted depth root-content) 0)
       (do (cells-drop tape 0) (return 0)))
-      (sg-filter faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values root computed (cells-at bases 0) (cells-at bases 1) fitted depth root-content)
-      (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values (new-cells) root computed (cells-at bases 0) (cells-at bases 1) 16 depth root-content root-effects) 0) (return 0))
+      (sg-filter faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids root computed (cells-at bases 0) (cells-at bases 1) fitted depth root-content)
+      (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values ids root computed (cells-at bases 0) (cells-at bases 1) 16 depth root-content root-effects) 0) (return 0))
       (if (== (sg-group-needed computed) 1) (dl-put-group tape (sg-group-param computed)))
       (if (> (cells-at computed 56) 0) (ir-push tape (cells-at computed 56)))
       (sa-copy root-effects 0 (cells-len root-effects) tape)
@@ -1076,14 +1082,14 @@
 ;; moves it to the subregion once the box is known. 0 when nothing is drawn
 ;; (an image href, a missing element, a loop).
 (defn ^:pub ^I32 sg-html-fe-image [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd
-                                   ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 fe
+                                   ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 fe
                                    ^I32 vw ^I32 vh ^Cells loops ^:mut ^Cells tape]
  (cells-drop tape 0)
- (if (< (sg-fe-target nodes attrs text fe) 0) (return 0))
+ (if (< (sg-fe-target nodes attrs text ids fe) 0) (return 0))
  (let [^Cells identity (new-cells) ^Cells active (new-cells)]
   (sv-matrix identity 65536 0 0 65536 0 0)
   (if (== (sg-fe-image faces fontdata uni wc pd (new-cells) (new-cells) (new-cells) (new-cells) active 0
-                       nodes attrs text styles values fe vw vh 0 0 0 0 identity 0 loops tape) 0)
+                       nodes attrs text styles values ids fe vw vh 0 0 0 0 identity 0 loops tape) 0)
    (do (cells-drop tape 0) (return 0))))
  (return 1))
 

@@ -285,7 +285,7 @@ internal static class Filtervalue {
         // D1401: the same, for backdrop-filter.
         return 12;
     }
-    internal static int FvTarget(byte[] t, int from, int to, Port.Cells nodes, Port.Cells attrs, Port.Cells text) {
+    internal static int FvTarget(byte[] t, int from, int to, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells ids) {
         // B19: the element a local `url(#id)` names; -1 for a reference to
         // another document, which nome does not fetch for a filter.
         Port.Bytes raw = Port.NewBytes();
@@ -305,9 +305,9 @@ internal static class Filtervalue {
         if ((q >= Port.BlobLen(b)) || (Port.BlobU8(b, q) != 35)) {
             return -1;
         }
-        return Svggradient.GrFind(nodes, attrs, text, b);
+        return Svggradient.GrFindIn(ids, nodes, attrs, text, b);
     }
-    internal static int FvBuildBox(byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, int root, int vw, int vh, int el, int box, int field, int effect, Port.Cells program, Port.Cells ctx, Port.Cells rgba, Port.Cells merged, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells sstyles, Port.Cells svalues) {
+    internal static int FvBuildBox(byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, int root, int vw, int vh, int el, int box, int field, int effect, Port.Cells program, Port.Cells ctx, Port.Cells rgba, Port.Cells merged, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells sstyles, Port.Cells svalues, Port.Cells sids) {
         if (Shadowvalue.SvActive(t, rows, el, field) == 0) {
             return 0;
         }
@@ -333,9 +333,14 @@ internal static class Filtervalue {
             if (Port.CellsLen(sstyles) == 0) {
                 Svgstyle.SsBuild(nodes, attrs, text, 0, sstyles, svalues);
             }
+            // D1766 (ST40 (e)): and the document's id index, once (`gr-index`),
+            // for each url()'s element, not a walk of the nodes a box.
+            if (Port.CellsLen(sids) == 0) {
+                Svggradient.GrIndex(nodes, attrs, text, sids);
+            }
             while (q < Port.CellsLen(program)) {
                 if (Port.CellsAt(program, q) == 10) {
-                    int target = FvTarget(t, Port.CellsAt(program, q + 1), Port.CellsAt(program, q + 2), nodes, attrs, text);
+                    int target = FvTarget(t, Port.CellsAt(program, q + 1), Port.CellsAt(program, q + 2), nodes, attrs, text, sids);
                     Port.Cells u = Port.NewCells();
                     if (target < 0) {
                         return 0;
@@ -391,6 +396,7 @@ internal static class Filtervalue {
         Port.Cells rgba = Port.NewCells();
         Port.Cells sstyles = Port.NewCells();
         Port.Cells svalues = Port.NewCells();
+        Port.Cells sids = Port.NewCells();
         int old = start;
         int oldEnd = Port.CellsLen(radii);
         int b = 0;
@@ -406,10 +412,10 @@ internal static class Filtervalue {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             if ((el >= 0) && (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkText())) {
                 if (filter == 1) {
-                    FvBuildBox(t, rows, sizes, lens, root, vw, vh, el, b, Usedtext.UsFilter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
+                    FvBuildBox(t, rows, sizes, lens, root, vw, vh, el, b, Usedtext.UsFilter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues, sids);
                 }
                 if (backdrop == 1) {
-                    FvBuildBox(t, rows, sizes, lens, root, vw, vh, el, b, Usedtext.UsBackdropFilter(), FvBackdropRecord(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
+                    FvBuildBox(t, rows, sizes, lens, root, vw, vh, el, b, Usedtext.UsBackdropFilter(), FvBackdropRecord(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues, sids);
                 }
             }
             b += 1;

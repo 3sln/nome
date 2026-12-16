@@ -29,7 +29,7 @@
            [nome.para :refer [pa-bidi-levels pa-unicode-faced pa-span]]
            [nome.bidi :refer [bd-reorder]]
            [nome.shape :refer [sh-default-features sh-buffer-len sh-glyph-at sh-cluster-at sh-hidden-at sh-advance-at sh-x-offset-at sh-y-offset-at]]
-           [nome.svggradient :refer [gr-resolve]]
+           [nome.svggradient :refer [gr-resolve gr-exact-in]]
            [nome.svgpattern :refer [pn-key]]
            [nome.svgshape :refer [sg-name]]
            [nome.displaylist :refer [dl-put-text-glyph dl-put-stroke dl-put-transform dl-put-untransform]]
@@ -254,7 +254,7 @@
    (set stroke (vp-stroke-pad (cells-at paint 3) (cells-at paint 5) (cells-at paint 6) (cells-at paint 7))))
   (if (== stroke (vp-error)) (return (vp-error)))
   (return (vp-add (vp-div (* (i64 maximum) (i64 size) (i64 32)) (i64 upem)) stroke))))
-(defn ^I32 st-paint-glyph [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells paint ^I32 vw ^I32 vh ^Cells bounds
+(defn ^I32 st-paint-glyph [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^Cells paint ^I32 vw ^I32 vh ^Cells bounds
                          ^Blob font ^I32 face ^I32 size ^I32 gid ^I32 x ^I32 y ^I32 angle ^I32 scale ^I32 pad ^Cells actual ^:mut ^Cells tape]
  (let [^Cells box (new-cells) ^Cells paint-box (new-cells) ^:mut ^I32 part 0]
   (vp-move box (cells-at bounds 0) (cells-at bounds 1)) (vp-line box (cells-at bounds 2) (cells-at bounds 1))
@@ -275,8 +275,8 @@
      (let [^I32 opened (st-alpha paint (+ part 24) tape)]
       (if (> colour 0)
        (let [^Cells gradient (new-cells) ^Cells mask (new-cells) ^Cells content (new-cells)
-             ^I32 is-gradient (gr-resolve nodes attrs text styles values colour vw vh box gradient)
-             ^I32 pattern-el (pn-key nodes attrs text styles values colour)]
+             ^I32 is-gradient (gr-resolve nodes attrs text styles values ids colour vw vh box gradient)
+             ^I32 pattern-el (pn-key nodes attrs text styles values ids colour)]
         (if (or (== is-gradient 1) (and (>= pattern-el 0) (== (sg-name nodes text pattern-el (sn-pattern)) 1)))
          (do
           ;; Invisible native text retains extraction even when a renderer treats
@@ -431,9 +431,11 @@
           (set at (node-at nodes at (nf-parent))))))
   (return -1))
 
-(defn ^I32 st-by-id [^Cells nodes ^Cells attrs ^Cells text ^Bytes id]
+(defn ^I32 st-by-id [^Cells nodes ^Cells attrs ^Cells text ^Cells ids ^Bytes id]
   (if (<= (bytes-len id) 1) (return -1))
   (if (!= (blob-u8 (bytes-blob id) 0) 35) (return -1))
+  (comment "D1766: the element of the id from the index's chain when there is one.")
+  (if (>= (cells-len ids) 2) (return (gr-exact-in ids nodes attrs text (bytes-blob id) 1 (bytes-len id))))
   (let [^:mut ^I32 el 0]
     (while (< el (node-count nodes))
       (do (if (== (node-at nodes el (nf-kind)) (nk-element))
@@ -460,7 +462,7 @@
     (if (and (> end 0) (== (blob-u8 (bytes-blob raw) (- end 1)) 37)) (return 1)))
   (return 0))
 
-(defn ^I32 st-path-table [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 along ^I32 vw ^I32 vh
+(defn ^I32 st-path-table [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 along ^I32 vw ^I32 vh
                          ^:mut ^Cells table ^:mut ^Cells info]
   (comment "The piece table of textPath `along`'s path: answers its length,")
   (comment "-1 without one; `info` gets startOffset (LU), 1 for one closed")
@@ -473,7 +475,7 @@
     (if (== (st-drawn path) 0)
       (let [^Bytes href (new-bytes) ^Bytes transform (new-bytes)]
         (sf-href nodes attrs text along href)
-        (set target (st-by-id nodes attrs text href))
+        (set target (st-by-id nodes attrs text ids href))
         (if (< target 0) (return -1))
         (comment "Any other element has no geometry, so no length: in error.")
         (if (== (sh-geometry styles values nodes attrs text target vw vh 4 path) 0) (return -1))
@@ -514,7 +516,7 @@
       (if (< at 0) (set at (+ at length)))
       (return at))))
 
-(defn ^I32 st-render [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells offsets ^Cells computed ^Cells cps
+(defn ^I32 st-render [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^Cells offsets ^Cells computed ^Cells cps
                      ^Cells glyphs ^Blobs faces ^I32 vw ^I32 vh ^:mut ^Cells tape]
  (let [^:mut ^I32 at 0 ^:mut ^I32 last-character -1 ^Cells boxes (new-cells) ^:mut ^I32 el 0]
   ;; A paint server's object box belongs to its text content element, across
@@ -554,7 +556,7 @@
     (let [^I32 character (cells-at glyphs (+ at 7)) ^I32 limit (cells-at glyphs (+ at 8))]
      (if (!= character last-character) (sa-copy cps character (- limit character) actual))
      (set last-character character))
-    (st-paint-glyph nodes attrs text styles values paint vw vh box (blobs-at faces face) face (cells-at glyphs (+ at 1)) (rem key 65536)
+    (st-paint-glyph nodes attrs text styles values ids paint vw vh box (blobs-at faces face) face (cells-at glyphs (+ at 1)) (rem key 65536)
                     (cells-at glyphs (+ at 2)) (cells-at glyphs (+ at 3)) (cells-at glyphs (+ at 4)) (cells-at glyphs (+ at 9)) pad actual tape)
     (cells-push tape 24) (cells-push tape 0))) (set at (+ at 10)))))
   ) (return 1))
@@ -603,7 +605,7 @@
   (if (== (st-gather nodes attrs text styles values root parent 0 0 raw owners offsets computed spaces) 0) (return 0))
   (st-whitespace raw owners offsets computed spaces cps who)
   (st-position-lists nodes attrs text who offsets computed vw vh positions)) (return 1))
-(defn ^:pub ^I32 st-layout-mode [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 root ^Cells parent ^I32 vw ^I32 vh
+(defn ^:pub ^I32 st-layout-mode [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 root ^Cells parent ^I32 vw ^I32 vh
                            ^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^I32 silhouette ^:mut ^Cells tape]
  (if (or (== (blobs-len faces) 0) (== (cells-len fontdata) 0)) (return 1))
  (let [^Cells offsets (new-cells) ^Cells computed (new-cells)
@@ -720,7 +722,7 @@
      (if (>= path-here 0)
       (do (if (!= path-here tp-el)
            (do (set tp-el path-here) (set tp-pen 0) (set u0 0) (set tp-y0 y)
-               (set tp-len (st-path-table nodes attrs text styles values path-here vw vh tp-table tp-info))))
+               (set tp-len (st-path-table nodes attrs text styles values ids path-here vw vh tp-table tp-info))))
           (comment "On a path `x` is a distance along it from startOffset.")
           (if (!= (cells-at positions (* start 5)) (vp-error)) (set u0 (vp-div (i64 (cells-at positions (* start 5))) (i64 16)))))
       (do (if (!= (cells-at positions (* start 5)) (vp-error)) (do (set x (vp-div (i64 (cells-at positions (* start 5))) (i64 16))) (set line-origin x)))
@@ -781,8 +783,8 @@
        (set g (+ g 1))))
      (if (>= path-here 0) (set tp-pen (+ u0 anchor width))))
     (set x (+ x width)) (set y (+ y shift)) (set start end)))))
-  (return (st-render nodes attrs text styles values offsets computed cps glyphs faces vw vh tape))))
+  (return (st-render nodes attrs text styles values ids offsets computed cps glyphs faces vw vh tape))))
 
-(defn ^:pub ^I32 st-layout [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 root ^Cells parent ^I32 vw ^I32 vh
+(defn ^:pub ^I32 st-layout [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells ids ^I32 root ^Cells parent ^I32 vw ^I32 vh
                            ^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^:mut ^Cells tape]
- (return (st-layout-mode nodes attrs text styles values root parent vw vh faces fontdata uni wc pd 0 tape)))
+ (return (st-layout-mode nodes attrs text styles values ids root parent vw vh faces fontdata uni wc pd 0 tape)))

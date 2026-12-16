@@ -680,6 +680,28 @@ internal static class Emitloop {
         }
         return 0;
     }
+    public static int EpNoteMask(Port.Cells alphas, Port.Cells mseen, int key) {
+        int slot = (0 - key) - 1;
+        if ((slot >= 0) && (slot < 16777216)) {
+            while (Port.CellsLen(mseen) <= slot) {
+                Port.CellsPush(mseen, 0);
+            }
+            if (Port.CellsAt(mseen, slot) == 0) {
+                Port.CellsSet(mseen, slot, 1);
+                Port.CellsPush(alphas, key);
+            }
+            return 0;
+        }
+        int ai = 0;
+        while (ai < Port.CellsLen(alphas)) {
+            if (Port.CellsAt(alphas, ai) == key) {
+                return 0;
+            }
+            ai += 1;
+        }
+        Port.CellsPush(alphas, key);
+        return 0;
+    }
     public static int EpKeepFace(Port.Cells kspan, int face) {
         // Where face `face`'s glyphs start in `keeps`.
         return Port.CellsAt(kspan, face * 2);
@@ -1151,7 +1173,7 @@ internal static class Emitloop {
         }
         return b;
     }
-    public static int EpScanPage(Port.Cells tape, int first, int stop, byte[][] faces, int gspan, Port.Cells alphas, Port.Cells aseen, Port.Cells kseen, Port.Cells pairs) {
+    public static int EpScanPage(Port.Cells tape, int first, int stop, byte[][] faces, int gspan, Port.Cells alphas, Port.Cells aseen, Port.Cells mseen, Port.Cells kseen, Port.Cells pairs) {
         // The alphas (`/ExtGState`) and glyphs `tape`'s commands from `first`
         // to `stop` use, noted in first-seen order. A fold over the commands
         // whose only state is its arenas, so a page scanned in parts is the
@@ -1161,18 +1183,7 @@ internal static class Emitloop {
         while (at < stop) {
             int op = Displaylist.DlOp(tape, at);
             if (op == Displaylist.DlMaskPush()) {
-                int key = 0 - ((Displaylist.DlArg(tape, at, 0) * 2) + Displaylist.DlArg(tape, at, 1) + 1);
-                int seen = 0;
-                int ai = 0;
-                while (ai < Port.CellsLen(alphas)) {
-                    if (Port.CellsAt(alphas, ai) == key) {
-                        seen = 1;
-                    }
-                    ai += 1;
-                }
-                if (seen == 0) {
-                    Port.CellsPush(alphas, key);
-                }
+                EpNoteMask(alphas, mseen, 0 - ((Displaylist.DlArg(tape, at, 0) * 2) + Displaylist.DlArg(tape, at, 1) + 1));
             }
             if ((op == Displaylist.DlFill()) && (Pdfdl.PdDrawsNothing(tape, at) == 0)) {
                 EpNoteAlpha(alphas, aseen, Pdfdl.PdAlpha(Displaylist.DlFillColour(tape, at)));
@@ -1553,6 +1564,7 @@ internal static class Emitloop {
         Port.Cells path = Port.NewCells();
         Port.Cells quad = Port.NewCells();
         Port.Cells aseen = Port.NewCells();
+        Port.Cells mseen = Port.NewCells();
         Port.Cells kseen = Port.NewCells();
         Port.Cells pairs = Port.NewCells();
         int gspan = Pdfdl.PdWidthSpan();
@@ -1620,11 +1632,11 @@ internal static class Emitloop {
             if (b0 >= 0) {
                 Svgimage.SiPictureRefs(tape, 0, b0, bgbase, live);
                 Svgimage.SiPictureRefs(tape, b0, Port.CellsLen(tape), bgbase, live);
-                EpScanPage(tape, 0, b0, faces, gspan, alphas, aseen, kseen, pairs);
-                EpScanPage(tape, b0, Port.CellsLen(tape), faces, gspan, alphas, aseen, kseen, pairs);
+                EpScanPage(tape, 0, b0, faces, gspan, alphas, aseen, mseen, kseen, pairs);
+                EpScanPage(tape, b0, Port.CellsLen(tape), faces, gspan, alphas, aseen, mseen, kseen, pairs);
             } else {
                 Svgimage.SiPictureRefs(tape, 0, Port.CellsLen(tape), bgbase, live);
-                EpScanPage(tape, 0, Port.CellsLen(tape), faces, gspan, alphas, aseen, kseen, pairs);
+                EpScanPage(tape, 0, Port.CellsLen(tape), faces, gspan, alphas, aseen, mseen, kseen, pairs);
             }
             // P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up
             // is its own sheet: its operators moved in past the bleed and

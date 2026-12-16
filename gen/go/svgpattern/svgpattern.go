@@ -52,7 +52,7 @@ func PnFit(box *port.Cells, align int32, w int32, h int32, matrix *port.Cells) i
 	return 1
 }
 
-func PnKey(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, key int32) int32 {
+func PnKey(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, key int32) int32 {
 	stylesV := styles.V
 	valuesV := values.V
 	var at int32 = key - 1
@@ -65,12 +65,12 @@ func PnKey(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.
 		port.BytesPush(raw, valuesV[stylesV[at]+i])
 		i += 1
 	}
-	return svggradient.GrFind(nodes, attrs, text, port.BytesBlob(raw))
+	return svggradient.GrFindIn(ids, nodes, attrs, text, port.BytesBlob(raw))
 }
 
-func PnResolve(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, key int32, vw int32, vh int32, path *port.Cells, out *port.Cells) int32 {
+func PnResolve(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, key int32, vw int32, vh int32, path *port.Cells, out *port.Cells) int32 {
 	port.CellsDrop(out, 0)
-	var el int32 = PnKey(nodes, attrs, text, styles, values, key)
+	var el int32 = PnKey(nodes, attrs, text, styles, values, ids, key)
 	var chain *port.Cells = port.NewCells()
 	var bounds *port.Cells = port.NewCells()
 	var units *port.Bytes = port.NewBytes()
@@ -94,7 +94,7 @@ func PnResolve(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *p
 	if svgshape.SgName(nodes, text, el, svgdata.SnPattern()) == 0 {
 		return 0
 	}
-	if svggradient.GrChain(nodes, attrs, text, el, chain) == 0 {
+	if svggradient.GrChain(nodes, attrs, text, ids, el, chain) == 0 {
 		return 0
 	}
 	for i < port.CellsLen(chain) {

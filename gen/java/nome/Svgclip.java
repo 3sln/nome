@@ -265,7 +265,7 @@ final class Svgclip {
             Port.cellsSet(computed, 2, 0);
             Port.cellsSet(computed, 24, 65536);
             Port.cellsSet(computed, 29, 65536);
-            if (Svgtext.stLayoutMode(nodes, attrs, text, styles, values, el, computed, vw, vh, faces, fontdata, uni, wc, pd, 1, body) == 0) {
+            if (Svgtext.stLayoutMode(nodes, attrs, text, styles, values, ids, el, computed, vw, vh, faces, fontdata, uni, wc, pd, 1, body) == 0) {
                 return 0;
             }
         } else {

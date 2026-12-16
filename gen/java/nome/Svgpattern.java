@@ -41,7 +41,7 @@ final class Svgpattern {
         Svgparse.svMatrix(matrix, sx, 0, 0, sy, x, y);
         return 1;
     }
-    public static int pnKey(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int key) {
+    public static int pnKey(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int key) {
         int at = key - 1;
         Port.Bytes raw = Port.newBytes();
         int i = 0;
@@ -52,11 +52,11 @@ final class Svgpattern {
             Port.bytesPush(raw, Port.cellsAt(values, Port.cellsAt(styles, at) + i));
             i += 1;
         }
-        return Svggradient.grFind(nodes, attrs, text, Port.bytesBlob(raw));
+        return Svggradient.grFindIn(ids, nodes, attrs, text, Port.bytesBlob(raw));
     }
-    public static int pnResolve(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int key, int vw, int vh, Port.Cells path, Port.Cells out) {
+    public static int pnResolve(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int key, int vw, int vh, Port.Cells path, Port.Cells out) {
         Port.cellsDrop(out, 0);
-        int el = pnKey(nodes, attrs, text, styles, values, key);
+        int el = pnKey(nodes, attrs, text, styles, values, ids, key);
         Port.Cells chain = Port.newCells();
         Port.Cells bounds = Port.newCells();
         Port.Bytes units = Port.newBytes();
@@ -80,7 +80,7 @@ final class Svgpattern {
         if (Svgshape.sgName(nodes, text, el, Svgdata.snPattern()) == 0) {
             return 0;
         }
-        if (Svggradient.grChain(nodes, attrs, text, el, chain) == 0) {
+        if (Svggradient.grChain(nodes, attrs, text, ids, el, chain) == 0) {
             return 0;
         }
         while (i < Port.cellsLen(chain)) {

@@ -295,7 +295,7 @@ pub fn fv_backdrop_graph_record() -> i32 {
     // D1401: the same, for backdrop-filter.
     return 12;
 }
-pub(crate) fn fv_target(t: &[u8], from: i32, to: i32, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fv_target(t: &[u8], from: i32, to: i32, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, ids: &mut crate::port::Cells) -> i32 {
     // B19: the element a local `url(#id)` names; -1 for a reference to
     // another document, which nome does not fetch for a filter.
     let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
@@ -315,9 +315,9 @@ pub(crate) fn fv_target(t: &[u8], from: i32, to: i32, nodes: &mut crate::port::C
     if (q >= crate::port::blob_len(b)) || (crate::port::blob_u8(b, q) != 35) {
         return -1;
     }
-    return gr_find(nodes, attrs, text, b);
+    return gr_find_in(ids, nodes, attrs, text, b);
 }
-pub(crate) fn fv_build_box(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, r#box: i32, field: i32, effect: i32, mut program: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut rgba: &mut crate::port::Cells, mut merged: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut sstyles: &mut crate::port::Cells, mut svalues: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fv_build_box(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, r#box: i32, field: i32, effect: i32, mut program: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut rgba: &mut crate::port::Cells, mut merged: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut sstyles: &mut crate::port::Cells, mut svalues: &mut crate::port::Cells, mut sids: &mut crate::port::Cells) -> i32 {
     if sv_active(t, rows, el, field) == 0 {
         return 0;
     }
@@ -343,9 +343,14 @@ pub(crate) fn fv_build_box(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut 
         if crate::port::cells_len(sstyles) == 0 {
             ss_build(nodes, attrs, text, 0, sstyles, svalues);
         }
+        // D1766 (ST40 (e)): and the document's id index, once (`gr-index`),
+        // for each url()'s element, not a walk of the nodes a box.
+        if crate::port::cells_len(sids) == 0 {
+            gr_index(nodes, attrs, text, sids);
+        }
         while q < crate::port::cells_len(program) {
             if crate::port::cells_at(program, q) == 10 {
-                let target: i32 = fv_target(t, crate::port::cells_at(program, q + 1), crate::port::cells_at(program, q + 2), nodes, attrs, text);
+                let target: i32 = fv_target(t, crate::port::cells_at(program, q + 1), crate::port::cells_at(program, q + 2), nodes, attrs, text, sids);
                 let u: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 if target < 0 {
                     return 0;
@@ -401,6 +406,7 @@ pub fn fv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     let rgba: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let sstyles: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let svalues: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sids: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut old: i32 = start;
     let mut old_end: i32 = crate::port::cells_len(radii);
     let mut b: i32 = 0;
@@ -416,10 +422,10 @@ pub fn fv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
         let el: i32 = bx_at(boxes, b, bf_el());
         if (el >= 0) && (node_at(nodes, el, nf_kind()) != nk_text()) {
             if filter == 1 {
-                fv_build_box(t, rows, sizes, lens, root, vw, vh, el, b, us_filter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
+                fv_build_box(t, rows, sizes, lens, root, vw, vh, el, b, us_filter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues, sids);
             }
             if backdrop == 1 {
-                fv_build_box(t, rows, sizes, lens, root, vw, vh, el, b, us_backdrop_filter(), fv_backdrop_record(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
+                fv_build_box(t, rows, sizes, lens, root, vw, vh, el, b, us_backdrop_filter(), fv_backdrop_record(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues, sids);
             }
         }
         b += 1;

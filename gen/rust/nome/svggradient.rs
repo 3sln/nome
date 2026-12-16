@@ -142,7 +142,31 @@ pub fn gr_find_in(ids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     }
     return -1;
 }
-pub fn gr_chain(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn gr_exact_in(ids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, raw: &[u8], from: i32, to: i32) -> i32 {
+    let buckets: i32 = crate::port::cells_at(ids, 0);
+    let heads: i32 = 2;
+    let name: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut r: i32 = crate::port::cells_at(ids, heads + (gr_name_hash(raw, from, to) % buckets));
+    while r >= 0 {
+        let at: i32 = (heads + buckets) + (r * 2);
+        let el: i32 = crate::port::cells_at(ids, at);
+        let mut i: i32 = 0;
+        if node_at(nodes, el, nf_kind()) == nk_element() {
+            sd_attr(nodes, attrs, text, el, sn_id(), 0, name);
+            if ((name).len() as i32) == (to - from) {
+                while (i < ((name).len() as i32)) && (crate::port::blob_u8(&(name)[..], i) == crate::port::blob_u8(raw, from + i)) {
+                    i += 1;
+                }
+                if i == ((name).len() as i32) {
+                    return el;
+                }
+            }
+        }
+        r = crate::port::cells_at(ids, at + 1);
+    }
+    return -1;
+}
+pub fn gr_chain(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, ids: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
     let mut current: i32 = el;
     let mut depth: i32 = 0;
     while (current >= 0) && (depth < 64) {
@@ -158,7 +182,7 @@ pub fn gr_chain(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
         if sd_attr(nodes, attrs, text, current, sn_href(), 0, href) == 0 {
             sd_attr(nodes, attrs, text, current, sn_href(), 1, href);
         }
-        current = gr_find(nodes, attrs, text, &(href)[..]);
+        current = gr_find_in(ids, nodes, attrs, text, &(href)[..]);
         depth += 1;
     }
     return 1;
@@ -363,7 +387,7 @@ pub(crate) fn gr_domain(record: &mut crate::port::Cells, bounds: &mut crate::por
     }
     return 1;
 }
-pub fn gr_resolve(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, key: i32, vw: i32, vh: i32, path: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn gr_resolve(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, key: i32, vw: i32, vh: i32, path: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     let at: i32 = key - 1;
     let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
@@ -382,7 +406,7 @@ pub fn gr_resolve(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
         crate::port::bytes_push(raw, crate::port::cells_at(values, crate::port::cells_at(styles, at) + i));
         i += 1;
     }
-    let el: i32 = gr_find(nodes, attrs, text, &(raw)[..]);
+    let el: i32 = gr_find_in(ids, nodes, attrs, text, &(raw)[..]);
     if el < 0 {
         return 0;
     }
@@ -391,7 +415,7 @@ pub fn gr_resolve(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
     } else if sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_linear_gradient()) == 0 {
         return 0;
     }
-    if gr_chain(nodes, attrs, text, el, chain) == 0 {
+    if gr_chain(nodes, attrs, text, ids, el, chain) == 0 {
         return 0;
     }
     let units: &mut Vec<u8> = &mut Vec::<u8>::new();

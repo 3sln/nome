@@ -41,7 +41,7 @@ internal static class Svgpattern {
         Svgparse.SvMatrix(matrix, sx, 0, 0, sy, x, y);
         return 1;
     }
-    public static int PnKey(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int key) {
+    public static int PnKey(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int key) {
         int at = key - 1;
         Port.Bytes raw = Port.NewBytes();
         int i = 0;
@@ -52,11 +52,11 @@ internal static class Svgpattern {
             Port.BytesPush(raw, Port.CellsAt(values, Port.CellsAt(styles, at) + i));
             i += 1;
         }
-        return Svggradient.GrFind(nodes, attrs, text, Port.BytesBlob(raw));
+        return Svggradient.GrFindIn(ids, nodes, attrs, text, Port.BytesBlob(raw));
     }
-    public static int PnResolve(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int key, int vw, int vh, Port.Cells path, Port.Cells @out) {
+    public static int PnResolve(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int key, int vw, int vh, Port.Cells path, Port.Cells @out) {
         Port.CellsDrop(@out, 0);
-        int el = PnKey(nodes, attrs, text, styles, values, key);
+        int el = PnKey(nodes, attrs, text, styles, values, ids, key);
         Port.Cells chain = Port.NewCells();
         Port.Cells bounds = Port.NewCells();
         Port.Bytes units = Port.NewBytes();
@@ -80,7 +80,7 @@ internal static class Svgpattern {
         if (Svgshape.SgName(nodes, text, el, Svgdata.SnPattern()) == 0) {
             return 0;
         }
-        if (Svggradient.GrChain(nodes, attrs, text, el, chain) == 0) {
+        if (Svggradient.GrChain(nodes, attrs, text, ids, el, chain) == 0) {
             return 0;
         }
         while (i < Port.CellsLen(chain)) {

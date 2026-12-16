@@ -59,6 +59,8 @@ import (
 	"nome/svgpaint"
 	"nome/svgclip"
 	"nome/svggradient"
+	"nome/svgasset"
+	"nome/emitloop"
 	"nome/usedlen"
 	"nome/marker"
 	"nome/metrics"
@@ -886,6 +888,158 @@ func main() {
 			return "the walk's"
 		}
 		check("D1757 a resource is found by its id: the index answers the walk's", lawIds(), "the walk's")
+	}
+
+	// D1766, D1767 (B21 ST40 (e)): THE LAST WALKS A FILTERED OR SVG-PAINTED
+	// BOX MADE. A CSS filter's `url(#f)` (`fv-target`) and an SVG asset's own
+	// references -- its paint servers, markers, masks, clip paths, filters,
+	// feImages, textPaths -- walked the nodes to the first element of the id
+	// (`gr-find`, `st-by-id`), so a resource defined after the content cost
+	// each reference the document (or the asset); and emission searched the
+	// mask states noted so far once a mask push (`ep-note-mask`).
+	if filter == "" || strings.Contains("D1766 D1767 a filter's and an asset's references are found by id, a mask state is noted once", filter) {
+		// D1766: n pages each a box with sixteen `url(#f)` in its `filter`
+		// and a hidden block of a hundred elements (each page's own nodes
+		// cheap to project, every one walked), the <filter> after the
+		// content (data/d1766/mkdocs.py's filt-n), at 100 and 800: the
+		// projection, which compiles each box's graphs (`fv-build`), CPU min
+		// of three. Fixed 8.1-8.9x; `fv-build-box` without the index (D1766's
+		// first mutant) 33-36x; the bound 18.
+		filt := func(n int) string {
+			var b strings.Builder
+			b.WriteString(`<style>p{margin:0;break-before:page;height:20px}.f{filter:` + strings.TrimSpace(strings.Repeat("url(#f) ", 16)) +
+				`;width:20px;height:20px;background:blue}</style>`)
+			for i := 0; i < n; i++ {
+				fmt.Fprintf(&b, `<p>Page %d</p><div class=f></div><div style="display:none">%s</div>`, i, strings.Repeat("<i></i>", 100))
+			}
+			b.WriteString(`<svg width=0 height=0><filter id=f><feColorMatrix type="saturate" values="0.5"/></filter></svg>`)
+			return b.String()
+		}
+		fmed := nomeapi.Medium{Inline: 200 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}
+		fs, fl := stageCPU(filt(100), fmed, 2, 3), stageCPU(filt(800), fmed, 2, 3)
+		check("D1766 a filter's reference is found by its id: each filtered page", fmt.Sprint(fs.pages, " ", fl.pages), "100 800")
+		judge("D1766 a filter's reference is found by its id: a CSS filter's url(#f), the filter last (ST40 (e))", fs.cpu, fl.cpu, 8, "CPU", 18)
+		// D1766: one SVG asset of n shapes, each filled and stroked with a
+		// gradient, masked and clipped, every resource after the shapes and
+		// four empty elements of filler a shape (data/d1766/mkdocs.py's
+		// svg-n; an asset of ~10,000 nodes is past its packing ceiling), at
+		// 100 and 800: painting it (`sg-paint`), CPU min of seven. Fixed 5.7-9.4x;
+		// `sg-root` without the asset's index (D1766's second mutant) 21.5-27.9x;
+		// the bound 15.
+		svgDoc := func(n int) string {
+			var b strings.Builder
+			b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">`)
+			for i := 0; i < n; i++ {
+				fmt.Fprintf(&b, `<rect x="%d" y="%d" width="10" height="10" fill="url(#g)" stroke="url(#g)" mask="url(#m)" clip-path="url(#c)"/>`, i%20*20, i/20%20*20)
+				b.WriteString("<defs>" + strings.Repeat("<g/>", 4) + "</defs>")
+			}
+			b.WriteString(`<linearGradient id="g"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>` +
+				`<mask id="m"><rect width="400" height="400" fill="white"/></mask>` +
+				`<clipPath id="c"><rect width="400" height="400"/></clipPath></svg>`)
+			return b.String()
+		}
+		paintWork := func(n int) (float64, int32) {
+			asset := port.NewCells()
+			svgasset.SaRead([]byte(svgDoc(n)), asset)
+			best, cells := math.Inf(1), int32(0)
+			for r := 0; r < 7; r++ {
+				tape := port.NewCells()
+				t0 := cpuNow()
+				if svgpaint.SgPaint(asset, 6400, 6400, tape) != 1 {
+					return -1, 0
+				}
+				best = math.Min(best, cpuNow()-t0)
+				cells = port.CellsLen(tape)
+			}
+			return best, cells
+		}
+		ps, pcs := paintWork(100)
+		pl, pcl := paintWork(800)
+		check("D1766 an asset's references are found by their ids: each shape painted", fmt.Sprint(ps > 0, pl > 0, pcl > 7*pcs), "true true true")
+		judge("D1766 an asset's references are found by their ids: an SVG's paint servers, masks and clips, the resources last (ST40 (e))", ps, pl, 8, "CPU", 15)
+		// And the law: `gr-exact-in` (a textPath's `#id`, `st-by-id`) answers
+		// the walk's -- the first element in node order whose id is the bytes
+		// -- for duplicate, nested, prefixed and missing ids: `gr-find`'s
+		// answer for a name it cuts to itself.
+		lawExact := func() string {
+			e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+			var b strings.Builder
+			for i := 0; i < 60; i++ {
+				fmt.Fprintf(&b, `<div id="a%d"><span id="b%d">x</span><i id="a%d"></i></div>`, i%17, i%5, (i*7)%23)
+			}
+			b.WriteString(`<svg><path id="p" /><text><textPath href="#p">t</textPath></text><g id="a1x"></g></svg>`)
+			d := mustNome(e.Expand(b.String()))
+			ids := port.NewCells()
+			svggradient.GrIndex(d.Nodes, d.Attrs, d.Text, ids)
+			names := []string{"p", "a1x", "zz", "a", "b"}
+			for i := 0; i < 23; i++ {
+				names = append(names, fmt.Sprintf("a%d", i), fmt.Sprintf("b%d", i))
+			}
+			for _, nm := range names {
+				ref := []byte("#" + nm)
+				if w, x := svggradient.GrFind(d.Nodes, d.Attrs, d.Text, ref), svggradient.GrExactIn(ids, d.Nodes, d.Attrs, d.Text, ref, 1, int32(len(ref))); w != x {
+					return fmt.Sprintf("%q: the walk %d, the index %d", nm, w, x)
+				}
+			}
+			return "the walk's"
+		}
+		check("D1766 an asset's references are found by their ids: a textPath's id, the index answers the walk's", lawExact(), "the walk's")
+		// D1767: n mask states noted as the emission loop notes them
+		// (`ep-note-mask`: a state's key -1 - (2 x its group + its mode),
+		// each once), 2,000 -> 16,000 states, forty passes over the same
+		// arenas (a pass allocating its own measured the collector), CPU
+		// min of three. Fixed 7.5-7.7x; the search of the states noted so far
+		// (D1767's mutant) 62x; the bound 19.
+		key := func(i, n int) int32 { return -(2*int32(3+(i*7)%n) + int32(i%2) + 1) }
+		noteWork := func(n int) float64 {
+			best := math.Inf(1)
+			for r := 0; r < 3; r++ {
+				alphas, mseen := port.NewCells(), port.NewCells()
+				t0 := cpuNow()
+				for pass := 0; pass < 40; pass++ {
+					port.CellsDrop(alphas, 0)
+					port.CellsDrop(mseen, 0)
+					for i := 0; i < n; i++ {
+						emitloop.EpNoteMask(alphas, mseen, key(i, n))
+					}
+				}
+				best = math.Min(best, cpuNow()-t0)
+			}
+			return best
+		}
+		// And the law: with a page's alphas between (`ep-note-alpha`), the
+		// list is each key once in first-seen order -- what a page's `/Hn`
+		// numbering and the file's state objects follow.
+		lawNote := func(n int) string {
+			alphas, aseen, mseen := port.NewCells(), port.NewCells(), port.NewCells()
+			for i := 0; i < 256; i++ {
+				port.CellsPush(aseen, 0)
+			}
+			seen, want := map[int32]bool{}, []int32{}
+			for i := 0; i < n; i++ {
+				ks := []int32{key(i, n), int32(i % 300), key(i/2, n)}
+				emitloop.EpNoteMask(alphas, mseen, ks[0])
+				emitloop.EpNoteAlpha(alphas, aseen, ks[1])
+				emitloop.EpNoteMask(alphas, mseen, ks[2])
+				for _, k := range ks {
+					if k < 255 && !seen[k] {
+						seen[k] = true
+						want = append(want, k)
+					}
+				}
+			}
+			if int(port.CellsLen(alphas)) != len(want) {
+				return fmt.Sprintf("%d noted, %d distinct", port.CellsLen(alphas), len(want))
+			}
+			for i, k := range want {
+				if got := port.CellsAt(alphas, int32(i)); got != k {
+					return fmt.Sprintf("at %d: %d, first seen %d", i, got, k)
+				}
+			}
+			return "first-seen"
+		}
+		check("D1767 a mask state is noted once: each key once, in first-seen order", lawNote(3000), "first-seen")
+		judge("D1767 a mask state is noted once: 2,000 -> 16,000 states (ST40 (e))", noteWork(2000), noteWork(16000), 8, "CPU", 19)
 	}
 
 	// D1618 (B21 ST11): MARGIN-BOX AND FLOW WORK GROWS LINEARLY WITH THE

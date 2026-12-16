@@ -285,7 +285,7 @@ final class Filtervalue {
         // D1401: the same, for backdrop-filter.
         return 12;
     }
-    public static int fvTarget(byte[] t, int from, int to, Port.Cells nodes, Port.Cells attrs, Port.Cells text) {
+    public static int fvTarget(byte[] t, int from, int to, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells ids) {
         // B19: the element a local `url(#id)` names; -1 for a reference to
         // another document, which nome does not fetch for a filter.
         Port.Bytes raw = Port.newBytes();
@@ -305,9 +305,9 @@ final class Filtervalue {
         if ((q >= Port.blobLen(b)) || (Port.blobU8(b, q) != 35)) {
             return -1;
         }
-        return Svggradient.grFind(nodes, attrs, text, b);
+        return Svggradient.grFindIn(ids, nodes, attrs, text, b);
     }
-    public static int fvBuildBox(byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, int root, int vw, int vh, int el, int box, int field, int effect, Port.Cells program, Port.Cells ctx, Port.Cells rgba, Port.Cells merged, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells sstyles, Port.Cells svalues) {
+    public static int fvBuildBox(byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, int root, int vw, int vh, int el, int box, int field, int effect, Port.Cells program, Port.Cells ctx, Port.Cells rgba, Port.Cells merged, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells sstyles, Port.Cells svalues, Port.Cells sids) {
         if (Shadowvalue.svActive(t, rows, el, field) == 0) {
             return 0;
         }
@@ -333,9 +333,14 @@ final class Filtervalue {
             if (Port.cellsLen(sstyles) == 0) {
                 Svgstyle.ssBuild(nodes, attrs, text, 0, sstyles, svalues);
             }
+            // D1766 (ST40 (e)): and the document's id index, once (`gr-index`),
+            // for each url()'s element, not a walk of the nodes a box.
+            if (Port.cellsLen(sids) == 0) {
+                Svggradient.grIndex(nodes, attrs, text, sids);
+            }
             while (q < Port.cellsLen(program)) {
                 if (Port.cellsAt(program, q) == 10) {
-                    int target = fvTarget(t, Port.cellsAt(program, q + 1), Port.cellsAt(program, q + 2), nodes, attrs, text);
+                    int target = fvTarget(t, Port.cellsAt(program, q + 1), Port.cellsAt(program, q + 2), nodes, attrs, text, sids);
                     Port.Cells u = Port.newCells();
                     if (target < 0) {
                         return 0;
@@ -391,6 +396,7 @@ final class Filtervalue {
         Port.Cells rgba = Port.newCells();
         Port.Cells sstyles = Port.newCells();
         Port.Cells svalues = Port.newCells();
+        Port.Cells sids = Port.newCells();
         int old = start;
         int oldEnd = Port.cellsLen(radii);
         int b = 0;
@@ -406,10 +412,10 @@ final class Filtervalue {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             if ((el >= 0) && (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkText())) {
                 if (filter == 1) {
-                    fvBuildBox(t, rows, sizes, lens, root, vw, vh, el, b, Usedtext.usFilter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
+                    fvBuildBox(t, rows, sizes, lens, root, vw, vh, el, b, Usedtext.usFilter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues, sids);
                 }
                 if (backdrop == 1) {
-                    fvBuildBox(t, rows, sizes, lens, root, vw, vh, el, b, Usedtext.usBackdropFilter(), fvBackdropRecord(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
+                    fvBuildBox(t, rows, sizes, lens, root, vw, vh, el, b, Usedtext.usBackdropFilter(), fvBackdropRecord(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues, sids);
                 }
             }
             b += 1;

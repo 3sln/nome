@@ -174,7 +174,7 @@ pub(crate) fn pm_pattern(out: &mut crate::port::Cells, kind: i32) -> i32 {
     ss_build(n, a, t, root, s, val);
     ss_source_compute(n, s, val, 7 + kind, paint);
     sg_rect(p, 10240, 20480, 81920, 40960, 0, 0, 16);
-    return pn_resolve(n, a, t, s, val, crate::port::cells_at(paint, 1), 204800, 102400, p, out);
+    return pn_resolve(n, a, t, s, val, &mut crate::port::Cells::new(), crate::port::cells_at(paint, 1), 204800, 102400, p, out);
 }
 #[test]
 fn test_svg_pattern_object_cell_mapping() {
@@ -243,7 +243,7 @@ fn test_svg_pattern_singular_transform_refused() {
     ss_build(n, a, text, root, s, v);
     ss_source_compute(n, s, v, 5, paint);
     sg_rect(p, 0, 0, 102400, 102400, 0, 0, 16);
-    crate::port::assert_eq(pn_resolve(n, a, text, s, v, crate::port::cells_at(paint, 1), 204800, 102400, p, r), 0, "singular paint server never emits an invalid PDF matrix");
+    crate::port::assert_eq(pn_resolve(n, a, text, s, v, &mut crate::port::Cells::new(), crate::port::cells_at(paint, 1), 204800, 102400, p, r), 0, "singular paint server never emits an invalid PDF matrix");
 }
 pub(crate) fn pm_bernstein(start: i32, c1: i32, c2: i32, end: i32, t: i32) -> i32 {
     let a: i64 = (32 - t) as i64;

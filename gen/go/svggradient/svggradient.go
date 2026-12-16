@@ -152,7 +152,33 @@ func GrFindIn(ids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.
 	return -1
 }
 
-func GrChain(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, out *port.Cells) int32 {
+func GrExactIn(ids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, raw []byte, from int32, to int32) int32 {
+	idsV := ids.V
+	var buckets int32 = idsV[0]
+	var heads int32 = 2
+	var name *port.Bytes = port.NewBytes()
+	var r int32 = idsV[heads+(grNameHash(raw, from, to)%buckets)]
+	for r >= 0 {
+		var at int32 = (heads + buckets) + (r * 2)
+		var el int32 = idsV[at]
+		var i int32 = 0
+		if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+			svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnId(), 0, name)
+			if port.BytesLen(name) == (to - from) {
+				for (i < port.BytesLen(name)) && (port.BlobU8(port.BytesBlob(name), i) == port.BlobU8(raw, from+i)) {
+					i += 1
+				}
+				if i == port.BytesLen(name) {
+					return el
+				}
+			}
+		}
+		r = idsV[at+1]
+	}
+	return -1
+}
+
+func GrChain(nodes *port.Cells, attrs *port.Cells, text *port.Cells, ids *port.Cells, el int32, out *port.Cells) int32 {
 	var current int32 = el
 	var depth int32 = 0
 	for (current >= 0) && (depth < 64) {
@@ -168,7 +194,7 @@ func GrChain(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, o
 		if svgdata.SdAttr(nodes, attrs, text, current, svgdata.SnHref(), 0, href) == 0 {
 			svgdata.SdAttr(nodes, attrs, text, current, svgdata.SnHref(), 1, href)
 		}
-		current = GrFind(nodes, attrs, text, port.BytesBlob(href))
+		current = GrFindIn(ids, nodes, attrs, text, port.BytesBlob(href))
 		depth += 1
 	}
 	return 1
@@ -385,7 +411,7 @@ func grDomain(record *port.Cells, bounds *port.Cells, domain *port.Cells) int32 
 	return 1
 }
 
-func GrResolve(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, key int32, vw int32, vh int32, path *port.Cells, out *port.Cells) int32 {
+func GrResolve(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, key int32, vw int32, vh int32, path *port.Cells, out *port.Cells) int32 {
 	port.CellsDrop(out, 0)
 	var at int32 = key - 1
 	var raw *port.Bytes = port.NewBytes()
@@ -404,7 +430,7 @@ func GrResolve(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *p
 		port.BytesPush(raw, port.CellsAt(values, port.CellsAt(styles, at)+i))
 		i += 1
 	}
-	var el int32 = GrFind(nodes, attrs, text, port.BytesBlob(raw))
+	var el int32 = GrFindIn(ids, nodes, attrs, text, port.BytesBlob(raw))
 	if el < 0 {
 		return 0
 	}
@@ -413,7 +439,7 @@ func GrResolve(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *p
 	} else if svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnLinearGradient()) == 0 {
 		return 0
 	}
-	if GrChain(nodes, attrs, text, el, chain) == 0 {
+	if GrChain(nodes, attrs, text, ids, el, chain) == 0 {
 		return 0
 	}
 	var units *port.Bytes = port.NewBytes()

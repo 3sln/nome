@@ -168,7 +168,7 @@ public static class Svgpatternmarkertest {
         Svgstyle.SsBuild(n, a, t, root, s, val);
         Svgstyle.SsSourceCompute(n, s, val, 7 + kind, paint);
         Svgshape.SgRect(p, 10240, 20480, 81920, 40960, 0, 0, 16);
-        return Svgpattern.PnResolve(n, a, t, s, val, Port.CellsAt(paint, 1), 204800, 102400, p, @out);
+        return Svgpattern.PnResolve(n, a, t, s, val, Port.NewCells(), Port.CellsAt(paint, 1), 204800, 102400, p, @out);
     }
     [Xunit.Fact]
     public static void TestSvgPatternObjectCellMapping() {
@@ -237,7 +237,7 @@ public static class Svgpatternmarkertest {
         Svgstyle.SsBuild(n, a, text, root, s, v);
         Svgstyle.SsSourceCompute(n, s, v, 5, paint);
         Svgshape.SgRect(p, 0, 0, 102400, 102400, 0, 0, 16);
-        Port.AssertEq(Svgpattern.PnResolve(n, a, text, s, v, Port.CellsAt(paint, 1), 204800, 102400, p, r), 0, "singular paint server never emits an invalid PDF matrix");
+        Port.AssertEq(Svgpattern.PnResolve(n, a, text, s, v, Port.NewCells(), Port.CellsAt(paint, 1), 204800, 102400, p, r), 0, "singular paint server never emits an invalid PDF matrix");
     }
     internal static int PmBernstein(int start, int c1, int c2, int end, int t) {
         long a = (long) (32 - t);

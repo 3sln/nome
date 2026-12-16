@@ -722,6 +722,28 @@ pub fn ep_note_alpha(mut alphas: &mut crate::port::Cells, mut aseen: &mut crate:
     }
     return 0;
 }
+pub fn ep_note_mask(mut alphas: &mut crate::port::Cells, mut mseen: &mut crate::port::Cells, key: i32) -> i32 {
+    let slot: i32 = (0 - key) - 1;
+    if (slot >= 0) && (slot < 16777216) {
+        while crate::port::cells_len(mseen) <= slot {
+            crate::port::cells_push(mseen, 0);
+        }
+        if crate::port::cells_at(mseen, slot) == 0 {
+            crate::port::cells_set(mseen, slot, 1);
+            crate::port::cells_push(alphas, key);
+        }
+        return 0;
+    }
+    let mut ai: i32 = 0;
+    while ai < crate::port::cells_len(alphas) {
+        if crate::port::cells_at(alphas, ai) == key {
+            return 0;
+        }
+        ai += 1;
+    }
+    crate::port::cells_push(alphas, key);
+    return 0;
+}
 pub fn ep_keep_face(kspan: &mut crate::port::Cells, face: i32) -> i32 {
     // Where face `face`'s glyphs start in `keeps`.
     return crate::port::cells_at(kspan, face * 2);
@@ -1193,7 +1215,7 @@ pub fn ep_margin_split(tape: &mut crate::port::Cells, mlen: i32, msuf: &mut crat
     }
     return b;
 }
-pub fn ep_scan_page(tape: &mut crate::port::Cells, first: i32, stop: i32, faces: &[&[u8]], gspan: i32, mut alphas: &mut crate::port::Cells, mut aseen: &mut crate::port::Cells, mut kseen: &mut crate::port::Cells, mut pairs: &mut crate::port::Cells) -> i32 {
+pub fn ep_scan_page(tape: &mut crate::port::Cells, first: i32, stop: i32, faces: &[&[u8]], gspan: i32, mut alphas: &mut crate::port::Cells, mut aseen: &mut crate::port::Cells, mut mseen: &mut crate::port::Cells, mut kseen: &mut crate::port::Cells, mut pairs: &mut crate::port::Cells) -> i32 {
     // The alphas (`/ExtGState`) and glyphs `tape`'s commands from `first`
     // to `stop` use, noted in first-seen order. A fold over the commands
     // whose only state is its arenas, so a page scanned in parts is the
@@ -1203,18 +1225,7 @@ pub fn ep_scan_page(tape: &mut crate::port::Cells, first: i32, stop: i32, faces:
     while at < stop {
         let op: i32 = dl_op(tape, at);
         if op == dl_mask_push() {
-            let key: i32 = 0 - ((dl_arg(tape, at, 0) * 2) + dl_arg(tape, at, 1) + 1);
-            let mut seen: i32 = 0;
-            let mut ai: i32 = 0;
-            while ai < crate::port::cells_len(alphas) {
-                if crate::port::cells_at(alphas, ai) == key {
-                    seen = 1;
-                }
-                ai += 1;
-            }
-            if seen == 0 {
-                crate::port::cells_push(alphas, key);
-            }
+            ep_note_mask(alphas, mseen, 0 - ((dl_arg(tape, at, 0) * 2) + dl_arg(tape, at, 1) + 1));
         }
         if (op == dl_fill()) && (pd_draws_nothing(tape, at) == 0) {
             ep_note_alpha(alphas, aseen, pd_alpha(dl_fill_colour(tape, at)));
@@ -1595,6 +1606,7 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let aseen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mseen: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kseen: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pairs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let gspan: i32 = pd_width_span();
@@ -1662,11 +1674,11 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
         if b0 >= 0 {
             si_picture_refs(tape, 0, b0, bgbase, live);
             si_picture_refs(tape, b0, crate::port::cells_len(tape), bgbase, live);
-            ep_scan_page(tape, 0, b0, faces, gspan, alphas, aseen, kseen, pairs);
-            ep_scan_page(tape, b0, crate::port::cells_len(tape), faces, gspan, alphas, aseen, kseen, pairs);
+            ep_scan_page(tape, 0, b0, faces, gspan, alphas, aseen, mseen, kseen, pairs);
+            ep_scan_page(tape, b0, crate::port::cells_len(tape), faces, gspan, alphas, aseen, mseen, kseen, pairs);
         } else {
             si_picture_refs(tape, 0, crate::port::cells_len(tape), bgbase, live);
-            ep_scan_page(tape, 0, crate::port::cells_len(tape), faces, gspan, alphas, aseen, kseen, pairs);
+            ep_scan_page(tape, 0, crate::port::cells_len(tape), faces, gspan, alphas, aseen, mseen, kseen, pairs);
         }
         // P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up
         // is its own sheet: its operators moved in past the bleed and

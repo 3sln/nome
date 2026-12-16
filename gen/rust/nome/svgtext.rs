@@ -588,7 +588,7 @@ pub(crate) fn st_paint_pad(font: &[u8], size: i32, paint: &mut crate::port::Cell
     }
     return vp_add(vp_div((maximum as i64) * (size as i64) * (32 as i64), upem as i64), stroke);
 }
-pub(crate) fn st_paint_glyph(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, paint: &mut crate::port::Cells, vw: i32, vh: i32, bounds: &mut crate::port::Cells, font: &[u8], face: i32, size: i32, gid: i32, x: i32, y: i32, angle: i32, scale: i32, pad: i32, actual: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn st_paint_glyph(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, paint: &mut crate::port::Cells, vw: i32, vh: i32, bounds: &mut crate::port::Cells, font: &[u8], face: i32, size: i32, gid: i32, x: i32, y: i32, angle: i32, scale: i32, pad: i32, actual: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let r#box: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let paint_box: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut part: i32 = 0;
@@ -619,8 +619,8 @@ pub(crate) fn st_paint_glyph(nodes: &mut crate::port::Cells, attrs: &mut crate::
                 let gradient: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let mask: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let content: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let is_gradient: i32 = gr_resolve(nodes, attrs, text, styles, values, colour, vw, vh, r#box, gradient);
-                let pattern_el: i32 = pn_key(nodes, attrs, text, styles, values, colour);
+                let is_gradient: i32 = gr_resolve(nodes, attrs, text, styles, values, ids, colour, vw, vh, r#box, gradient);
+                let pattern_el: i32 = pn_key(nodes, attrs, text, styles, values, ids, colour);
                 if (is_gradient == 1) || ((pattern_el >= 0) && (sg_name(nodes, text, pattern_el, sn_pattern()) == 1)) {
                     st_style_open(paint, 3, -16777216, tape);
                     if (part == 1) && (crate::port::cells_at(paint, 1) != 0) {
@@ -842,12 +842,16 @@ pub(crate) fn st_text_path_of(nodes: &mut crate::port::Cells, text: &mut crate::
     }
     return -1;
 }
-pub(crate) fn st_by_id(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, id: &mut Vec<u8>) -> i32 {
+pub(crate) fn st_by_id(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, ids: &mut crate::port::Cells, id: &mut Vec<u8>) -> i32 {
     if ((id).len() as i32) <= 1 {
         return -1;
     }
     if crate::port::blob_u8(&(id)[..], 0) != 35 {
         return -1;
+    }
+    // D1766: the element of the id from the index's chain when there is one.
+    if crate::port::cells_len(ids) >= 2 {
+        return gr_exact_in(ids, nodes, attrs, text, &(id)[..], 1, (id).len() as i32);
     }
     let mut el: i32 = 0;
     while el < node_count(nodes) {
@@ -894,7 +898,7 @@ pub(crate) fn st_percent(raw: &mut Vec<u8>) -> i32 {
     }
     return 0;
 }
-pub(crate) fn st_path_table(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, along: i32, vw: i32, vh: i32, mut table: &mut crate::port::Cells, mut info: &mut crate::port::Cells) -> i32 {
+pub(crate) fn st_path_table(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, along: i32, vw: i32, vh: i32, mut table: &mut crate::port::Cells, mut info: &mut crate::port::Cells) -> i32 {
     // The piece table of textPath `along`'s path: answers its length,
     // -1 without one; `info` gets startOffset (LU), 1 for one closed
     // subpath, and the path's end point (LU).
@@ -912,7 +916,7 @@ pub(crate) fn st_path_table(nodes: &mut crate::port::Cells, attrs: &mut crate::p
         let href: &mut Vec<u8> = &mut Vec::<u8>::new();
         let transform: &mut Vec<u8> = &mut Vec::<u8>::new();
         sf_href(nodes, attrs, text, along, href);
-        target = st_by_id(nodes, attrs, text, href);
+        target = st_by_id(nodes, attrs, text, ids, href);
         if target < 0 {
             return -1;
         }
@@ -988,7 +992,7 @@ pub fn st_on_path(mid: i32, length: i32, closed: i32, so: i32, anchor: i32, rtl:
     }
     return at;
 }
-pub(crate) fn st_render(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, offsets: &mut crate::port::Cells, computed: &mut crate::port::Cells, cps: &mut crate::port::Cells, glyphs: &mut crate::port::Cells, faces: &[&[u8]], vw: i32, vh: i32, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn st_render(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, offsets: &mut crate::port::Cells, computed: &mut crate::port::Cells, cps: &mut crate::port::Cells, glyphs: &mut crate::port::Cells, faces: &[&[u8]], vw: i32, vh: i32, mut tape: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 0;
     let mut last_character: i32 = -1;
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1060,7 +1064,7 @@ pub(crate) fn st_render(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
                 sa_copy(cps, character, limit - character, actual);
             }
             last_character = character;
-            st_paint_glyph(nodes, attrs, text, styles, values, paint, vw, vh, r#box, (faces)[(face) as usize], face, crate::port::cells_at(glyphs, at + 1), key % 65536, crate::port::cells_at(glyphs, at + 2), crate::port::cells_at(glyphs, at + 3), crate::port::cells_at(glyphs, at + 4), crate::port::cells_at(glyphs, at + 9), pad, actual, tape);
+            st_paint_glyph(nodes, attrs, text, styles, values, ids, paint, vw, vh, r#box, (faces)[(face) as usize], face, crate::port::cells_at(glyphs, at + 1), key % 65536, crate::port::cells_at(glyphs, at + 2), crate::port::cells_at(glyphs, at + 3), crate::port::cells_at(glyphs, at + 4), crate::port::cells_at(glyphs, at + 9), pad, actual, tape);
             crate::port::cells_push(tape, 24);
             crate::port::cells_push(tape, 0);
         }
@@ -1177,7 +1181,7 @@ pub fn st_content(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
     st_position_lists(nodes, attrs, text, who, offsets, computed, vw, vh, positions);
     return 1;
 }
-pub fn st_layout_mode(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, root: i32, parent: &mut crate::port::Cells, vw: i32, vh: i32, faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, silhouette: i32, mut tape: &mut crate::port::Cells) -> i32 {
+pub fn st_layout_mode(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, root: i32, parent: &mut crate::port::Cells, vw: i32, vh: i32, faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, silhouette: i32, mut tape: &mut crate::port::Cells) -> i32 {
     if (((faces).len() as i32) == 0) || (crate::port::cells_len(fontdata) == 0) {
         return 1;
     }
@@ -1430,7 +1434,7 @@ pub fn st_layout_mode(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
                     tp_pen = 0;
                     u0 = 0;
                     tp_y0 = y;
-                    tp_len = st_path_table(nodes, attrs, text, styles, values, path_here, vw, vh, tp_table, tp_info);
+                    tp_len = st_path_table(nodes, attrs, text, styles, values, ids, path_here, vw, vh, tp_table, tp_info);
                 }
                 // On a path `x` is a distance along it from startOffset.
                 if crate::port::cells_at(positions, start * 5) != vp_error() {
@@ -1553,8 +1557,8 @@ pub fn st_layout_mode(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
             start = end;
         }
     }
-    return st_render(nodes, attrs, text, styles, values, offsets, computed, cps, glyphs, faces, vw, vh, tape);
+    return st_render(nodes, attrs, text, styles, values, ids, offsets, computed, cps, glyphs, faces, vw, vh, tape);
 }
-pub fn st_layout(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, root: i32, parent: &mut crate::port::Cells, vw: i32, vh: i32, faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
-    return st_layout_mode(nodes, attrs, text, styles, values, root, parent, vw, vh, faces, fontdata, uni, wc, pd, 0, tape);
+pub fn st_layout(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, root: i32, parent: &mut crate::port::Cells, vw: i32, vh: i32, faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    return st_layout_mode(nodes, attrs, text, styles, values, ids, root, parent, vw, vh, faces, fontdata, uni, wc, pd, 0, tape);
 }

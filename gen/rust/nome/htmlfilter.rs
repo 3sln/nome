@@ -13,6 +13,7 @@ use crate::nome::shape::*;
 use crate::nome::svgasset::*;
 use crate::nome::svgdata::*;
 use crate::nome::svgfilter::*;
+use crate::nome::svggradient::*;
 use crate::nome::svgpaint::*;
 use crate::nome::svgparse::*;
 use crate::nome::svgref::*;
@@ -210,7 +211,7 @@ pub(crate) fn hl_image(nodes: &mut crate::port::Cells, attrs: &mut crate::port::
     sd_attr(nodes, attrs, text, fe, sn_preserve_aspect_ratio(), 0, aspect);
     return -2 - sv_aspect(&(aspect)[..]);
 }
-pub(crate) fn hl_graph(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, assets: &[&[u8]], nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, vw: i32, vh: i32, loops: &mut crate::port::Cells, u: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn hl_graph(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, assets: &[&[u8]], nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, vw: i32, vh: i32, loops: &mut crate::port::Cells, u: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // `u` again with each feImage's tape drawn; its new size.
     let start: i32 = crate::port::cells_len(out);
     let n: i32 = crate::port::cells_at(u, 7);
@@ -227,7 +228,7 @@ pub(crate) fn hl_graph(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut u
             let fe: i32 = crate::port::cells_at(u, q + sf_fixed());
             let mut own: i32 = fe;
             // An image's element cell is -2 less its aspect (no painter reads it).
-            if sg_html_fe_image(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, fe, vw, vh, loops, tape) == 0 {
+            if sg_html_fe_image(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, fe, vw, vh, loops, tape) == 0 {
                 own = hl_image(nodes, attrs, text, assets, fe, tape);
             }
             crate::port::cells_append(out, u, q, 8);
@@ -244,7 +245,7 @@ pub(crate) fn hl_graph(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut u
     crate::port::cells_append(out, u, q, crate::port::cells_len(u) - q);
     return crate::port::cells_len(out) - start;
 }
-pub(crate) fn hl_box(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, assets: &[&[u8]], nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, vw: i32, vh: i32, loops: &mut crate::port::Cells, radii: &mut crate::port::Cells, from: i32, to: i32, effect: i32, graph_effect: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn hl_box(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, assets: &[&[u8]], nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, vw: i32, vh: i32, loops: &mut crate::port::Cells, radii: &mut crate::port::Cells, from: i32, to: i32, effect: i32, graph_effect: i32, mut out: &mut crate::port::Cells) -> i32 {
     // One box's records [from, to) with the graphs of `effect`'s
     // instructions redrawn; the rest copied. Answers the graphs redrawn.
     let program: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -273,7 +274,7 @@ pub(crate) fn hl_box(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni
             crate::port::cells_append(u, stream, s, size);
             s += size;
             if (size > 0) && (hl_images(u) == 1) {
-                let grown: i32 = hl_graph(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, u, graphs);
+                let grown: i32 = hl_graph(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, ids, vw, vh, loops, u, graphs);
                 if grown < 0 {
                     return -1;
                 }
@@ -348,6 +349,7 @@ pub fn hl_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
     let loops: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let merged: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let boxed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ids: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut changed: i32 = 0;
     let ff: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fnm: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -366,7 +368,8 @@ pub fn hl_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
         sh_pos_digest_start(pd, (faces).len() as i32);
     }
     ss_build(nodes, attrs, text, 0, styles, values);
-    sg_loops(nodes, attrs, text, styles, values, loops);
+    gr_index(nodes, attrs, text, ids);
+    sg_loops(nodes, attrs, text, styles, values, ids, loops);
     crate::port::cells_append(merged, radii, 0, start);
     r = start;
     while r < end {
@@ -376,12 +379,12 @@ pub fn hl_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
             to += 7;
         }
         crate::port::cells_drop(boxed, 0);
-        let first: i32 = hl_box(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, radii, r, to, 4, fv_graph_record(), boxed);
+        let first: i32 = hl_box(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, ids, vw, vh, loops, radii, r, to, 4, fv_graph_record(), boxed);
         let second: &mut crate::port::Cells = &mut crate::port::Cells::new();
         if first < 0 {
             return 0;
         }
-        let again: i32 = hl_box(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, boxed, 0, crate::port::cells_len(boxed), fv_backdrop_record(), fv_backdrop_graph_record(), second);
+        let again: i32 = hl_box(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, ids, vw, vh, loops, boxed, 0, crate::port::cells_len(boxed), fv_backdrop_record(), fv_backdrop_graph_record(), second);
         if again < 0 {
             return 0;
         }

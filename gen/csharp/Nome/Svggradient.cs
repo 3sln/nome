@@ -137,7 +137,31 @@ internal static class Svggradient {
         }
         return -1;
     }
-    public static int GrChain(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, Port.Cells @out) {
+    public static int GrExactIn(Port.Cells ids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] raw, int from, int to) {
+        int buckets = Port.CellsAt(ids, 0);
+        int heads = 2;
+        Port.Bytes name = Port.NewBytes();
+        int r = Port.CellsAt(ids, heads + (GrNameHash(raw, from, to) % buckets));
+        while (r >= 0) {
+            int at = (heads + buckets) + (r * 2);
+            int el = Port.CellsAt(ids, at);
+            int i = 0;
+            if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
+                Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnId(), 0, name);
+                if (Port.BytesLen(name) == (to - from)) {
+                    while ((i < Port.BytesLen(name)) && (Port.BlobU8(Port.BytesBlob(name), i) == Port.BlobU8(raw, from + i))) {
+                        i += 1;
+                    }
+                    if (i == Port.BytesLen(name)) {
+                        return el;
+                    }
+                }
+            }
+            r = Port.CellsAt(ids, at + 1);
+        }
+        return -1;
+    }
+    public static int GrChain(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells ids, int el, Port.Cells @out) {
         int current = el;
         int depth = 0;
         while ((current >= 0) && (depth < 64)) {
@@ -153,7 +177,7 @@ internal static class Svggradient {
             if (Svgdata.SdAttr(nodes, attrs, text, current, Svgdata.SnHref(), 0, href) == 0) {
                 Svgdata.SdAttr(nodes, attrs, text, current, Svgdata.SnHref(), 1, href);
             }
-            current = GrFind(nodes, attrs, text, Port.BytesBlob(href));
+            current = GrFindIn(ids, nodes, attrs, text, Port.BytesBlob(href));
             depth += 1;
         }
         return 1;
@@ -358,7 +382,7 @@ internal static class Svggradient {
         }
         return 1;
     }
-    public static int GrResolve(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int key, int vw, int vh, Port.Cells path, Port.Cells @out) {
+    public static int GrResolve(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int key, int vw, int vh, Port.Cells path, Port.Cells @out) {
         Port.CellsDrop(@out, 0);
         int at = key - 1;
         Port.Bytes raw = Port.NewBytes();
@@ -377,7 +401,7 @@ internal static class Svggradient {
             Port.BytesPush(raw, Port.CellsAt(values, Port.CellsAt(styles, at) + i));
             i += 1;
         }
-        int el = GrFind(nodes, attrs, text, Port.BytesBlob(raw));
+        int el = GrFindIn(ids, nodes, attrs, text, Port.BytesBlob(raw));
         if (el < 0) {
             return 0;
         }
@@ -386,7 +410,7 @@ internal static class Svggradient {
         } else if (Svgdata.SdIs(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), Svgdata.SnLinearGradient()) == 0) {
             return 0;
         }
-        if (GrChain(nodes, attrs, text, el, chain) == 0) {
+        if (GrChain(nodes, attrs, text, ids, el, chain) == 0) {
             return 0;
         }
         Port.Bytes units = Port.NewBytes();

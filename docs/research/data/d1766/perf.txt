@@ -1,0 +1,6 @@
+small40: CPU base min 1.074 med 1.117  new min 1.111 med 1.128  ratio min 1.035 med 1.010  project 0.195 -> 0.198 s, emit 0.197 -> 0.203 s, alloc 5.611e+08 -> 5.611e+08
+book24: CPU base min 1.246 med 1.252  new min 1.229 med 1.271  ratio min 0.986 med 1.015  project 0.818 -> 0.813 s, emit 0.337 -> 0.330 s, alloc 7.029e+08 -> 7.029e+08
+masks800: CPU base min 0.407 med 0.410  new min 0.408 med 0.413  ratio min 1.001 med 1.007  project 0.228 -> 0.227 s, emit 0.131 -> 0.130 s, alloc 2.936e+08 -> 2.936e+08
+filt1-800: CPU base min 0.975 med 0.982  new min 0.921 med 0.930  ratio min 0.945 med 0.947  project 0.241 -> 0.213 s, emit 0.685 -> 0.659 s, alloc 1.688e+09 -> 1.688e+09
+filt800: CPU base min 22.677 med 23.246  new min 15.264 med 15.463  ratio min 0.673 med 0.665  project 4.271 -> 0.581 s, emit 18.175 -> 14.448 s, alloc 2.903e+10 -> 2.903e+10
+svg800: CPU base min 0.702 med 0.713  new min 0.570 med 0.582  ratio min 0.812 med 0.817  project 0.343 -> 0.206 s, emit 0.163 -> 0.167 s, alloc 7.449e+08 -> 7.449e+08

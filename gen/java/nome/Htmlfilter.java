@@ -194,7 +194,7 @@ final class Htmlfilter {
         Svgdata.sdAttr(nodes, attrs, text, fe, Svgdata.snPreserveAspectRatio(), 0, aspect);
         return -2 - Svgparse.svAspect(Port.bytesBlob(aspect));
     }
-    public static int hlGraph(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, byte[][] assets, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int vw, int vh, Port.Cells loops, Port.Cells u, Port.Cells out) {
+    public static int hlGraph(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, byte[][] assets, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int vw, int vh, Port.Cells loops, Port.Cells u, Port.Cells out) {
         // `u` again with each feImage's tape drawn; its new size.
         int start = Port.cellsLen(out);
         int n = Port.cellsAt(u, 7);
@@ -211,7 +211,7 @@ final class Htmlfilter {
                 int fe = Port.cellsAt(u, q + Svgfilter.sfFixed());
                 int own = fe;
                 // An image's element cell is -2 less its aspect (no painter reads it).
-                if (Svgpaint.sgHtmlFeImage(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, fe, vw, vh, loops, tape) == 0) {
+                if (Svgpaint.sgHtmlFeImage(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, fe, vw, vh, loops, tape) == 0) {
                     own = hlImage(nodes, attrs, text, assets, fe, tape);
                 }
                 Port.cellsAppend(out, u, q, 8);
@@ -228,7 +228,7 @@ final class Htmlfilter {
         Port.cellsAppend(out, u, q, Port.cellsLen(u) - q);
         return Port.cellsLen(out) - start;
     }
-    public static int hlBox(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, byte[][] assets, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int vw, int vh, Port.Cells loops, Port.Cells radii, int from, int to, int effect, int graphEffect, Port.Cells out) {
+    public static int hlBox(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, byte[][] assets, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int vw, int vh, Port.Cells loops, Port.Cells radii, int from, int to, int effect, int graphEffect, Port.Cells out) {
         // One box's records [from, to) with the graphs of `effect`'s
         // instructions redrawn; the rest copied. Answers the graphs redrawn.
         Port.Cells program = Port.newCells();
@@ -257,7 +257,7 @@ final class Htmlfilter {
                 Port.cellsAppend(u, stream, s, size);
                 s += size;
                 if ((size > 0) && (hlImages(u) == 1)) {
-                    int grown = hlGraph(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, u, graphs);
+                    int grown = hlGraph(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, ids, vw, vh, loops, u, graphs);
                     if (grown < 0) {
                         return -1;
                     }
@@ -332,6 +332,7 @@ final class Htmlfilter {
         Port.Cells loops = Port.newCells();
         Port.Cells merged = Port.newCells();
         Port.Cells boxed = Port.newCells();
+        Port.Cells ids = Port.newCells();
         int changed = 0;
         Port.Cells ff = Port.newCells();
         Port.Cells fnm = Port.newCells();
@@ -350,7 +351,8 @@ final class Htmlfilter {
             Shape.shPosDigestStart(pd, (faces).length);
         }
         Svgstyle.ssBuild(nodes, attrs, text, 0, styles, values);
-        Svgpaint.sgLoops(nodes, attrs, text, styles, values, loops);
+        Svggradient.grIndex(nodes, attrs, text, ids);
+        Svgpaint.sgLoops(nodes, attrs, text, styles, values, ids, loops);
         Port.cellsAppend(merged, radii, 0, start);
         r = start;
         while (r < end) {
@@ -360,12 +362,12 @@ final class Htmlfilter {
                 to += 7;
             }
             Port.cellsDrop(boxed, 0);
-            int first = hlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, radii, r, to, 4, Filtervalue.fvGraphRecord(), boxed);
+            int first = hlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, ids, vw, vh, loops, radii, r, to, 4, Filtervalue.fvGraphRecord(), boxed);
             Port.Cells second = Port.newCells();
             if (first < 0) {
                 return 0;
             }
-            int again = hlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, boxed, 0, Port.cellsLen(boxed), Filtervalue.fvBackdropRecord(), Filtervalue.fvBackdropGraphRecord(), second);
+            int again = hlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, ids, vw, vh, loops, boxed, 0, Port.cellsLen(boxed), Filtervalue.fvBackdropRecord(), Filtervalue.fvBackdropGraphRecord(), second);
             if (again < 0) {
                 return 0;
             }
