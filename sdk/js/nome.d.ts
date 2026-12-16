@@ -76,6 +76,12 @@ export interface NomeError extends Error {
    * constructor's.
    */
   code?: string;
+  /**
+   * On a threaded instance's `threads-stopped` (kind `refused`, fatal): what
+   * the pool Worker that trapped outside a unit said -- its trap and stack,
+   * its thread and the memory's size (D1773). Absent on every other error.
+   */
+  workerTrap?: string;
 }
 
 /** An instantiated module. One instance holds many configs, engines and documents. */

@@ -81,6 +81,103 @@ thread_local! {
     static WORKER: Cell<bool> = const { Cell::new(false) };
 }
 
+// EACH THREAD'S VIEW OF THE SHARED MEMORY (D1773). Every thread is its own
+// instance of the module, and an engine keeps each instance's idea of the
+// memory's size: when one thread grows the memory, another's is updated only
+// later (V8: at that thread's next interrupt check). An access the engine
+// bounds-checks against that idea -- in V8 every `memory.copy` and
+// `memory.fill`, which is what Rust's slice copies and fills (`extend_from_slice`)
+// compile to -- then traps `memory access out of bounds` on memory that
+// exists. And a thread is handed such memory all the time: the allocator is
+// one heap for every thread, so a block carved from the top another thread
+// just grew comes back to a thread that never saw the growth (bb wasm and bb
+// settings failed `threads-stopped` on CI runners, a pool Worker trapping in
+// `lo_facts_job`'s copy into its record with 110 MB of memory; at 8 threads on
+// 4 cores, 5 of 88 looped threaded arms).
+//
+// So a thread REFRESHES ITS VIEW (`memory.grow` by 0 pages, which the engine
+// answers by bringing the calling instance up to date) before it writes a
+// block the allocator hands it that ends past what it has seen (`ViewAlloc`;
+// `SEEN` is the size this thread's instance is known to cover). A refresh is
+// one call, made only when the memory grew since the thread's last.
+//
+// AND AT THE POOL'S HAND-OVERS (a worker taking a job, the leader after a
+// run), memory another thread was handed: `HIGH` is the highest end of any
+// block handed out. A receiver that waited on a futex in between is already
+// up to date -- V8 brings an instance up to date on the way back from a wait,
+// which is why the growth probe's hand-over legs stay green with these two
+// refreshes dropped (D1773's mutants m2, m3) -- but a worker that finds the
+// next job already published takes it without waiting, and nothing else then
+// stands between it and the leader's newest blocks.
+static HIGH: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    /// The bytes this thread's instance is known to cover.
+    static SEEN: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Brings this thread's instance up to date if `end` lies past what it has seen.
+#[inline]
+fn see(end: usize) {
+    if end > SEEN.with(|s| s.get()) {
+        let pages = core::arch::wasm32::memory_grow(0, 0);
+        SEEN.with(|s| s.set(pages.saturating_mul(65536)));
+    }
+}
+
+/// At a hand-over: covers every block any thread had been handed.
+fn see_handed() {
+    see(HIGH.load(SeqCst));
+}
+
+/// The threaded module's allocator: the system's (wasi-libc's dlmalloc), and
+/// every block it hands this thread is covered by the thread's view before
+/// it is written. `alloc_zeroed` and `realloc` are spelled out because the
+/// system's zero (`calloc`'s `memory.fill`) and copy (`realloc`'s
+/// `memory.copy`) the new block inside the call, before a view could be
+/// refreshed: delegated, the growth probe trapped inside wasi-libc's
+/// `realloc` (D1773).
+pub struct ViewAlloc;
+
+#[global_allocator]
+static ALLOC: ViewAlloc = ViewAlloc;
+
+fn handed(end: usize) {
+    if end > HIGH.load(std::sync::atomic::Ordering::Relaxed) {
+        HIGH.fetch_max(end, SeqCst);
+    }
+    see(end);
+}
+
+unsafe impl std::alloc::GlobalAlloc for ViewAlloc {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        let p = unsafe { std::alloc::System.alloc(layout) };
+        if !p.is_null() { handed(p as usize + layout.size()); }
+        p
+    }
+    unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
+        let p = unsafe { self.alloc(layout) };
+        if !p.is_null() { unsafe { std::ptr::write_bytes(p, 0, layout.size()) }; }
+        p
+    }
+    unsafe fn dealloc(&self, p: *mut u8, layout: std::alloc::Layout) {
+        unsafe { std::alloc::System.dealloc(p, layout) }
+    }
+    unsafe fn realloc(&self, p: *mut u8, layout: std::alloc::Layout, size: usize) -> *mut u8 {
+        // SAFETY: GlobalAlloc::realloc's contract: `size` rounded to
+        // `layout.align()` does not overflow.
+        let to = unsafe { std::alloc::Layout::from_size_align_unchecked(size, layout.align()) };
+        let q = unsafe { self.alloc(to) };
+        if !q.is_null() {
+            unsafe {
+                std::ptr::copy_nonoverlapping(p, q, layout.size().min(size));
+                std::alloc::System.dealloc(p, layout);
+            }
+        }
+        q
+    }
+}
+
 fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|p| p.into_inner())
 }
@@ -195,6 +292,8 @@ fn worker_loop() {
                 }
             }
         };
+        // The leader's blocks for this job, in memory it may have grown (D1773).
+        see_handed();
         probe_pause(true);
         pull(job, n, gen);
         {
@@ -258,6 +357,7 @@ pub fn unit_panicked(msg: &str) -> Option<String> {
         if j < n { DONE.fetch_add(1, SeqCst); }
     }
     settle(n);
+    see_handed();
     lowest_failure()
 }
 
@@ -285,7 +385,7 @@ fn settle(n: usize) {
 
 fn lowest_failure() -> Option<String> {
     if STOPPED.load(SeqCst) != 0 {
-        return Some("threads-stopped: a worker thread of the threaded module stopped (out of memory or stack); the instance is finished".to_string());
+        return Some("threads-stopped: a worker thread of the threaded module trapped outside a unit (out of memory, out of stack, or a fault); the instance is finished".to_string());
     }
     FAILURES.lock().unwrap_or_else(|p| p.into_inner()).iter().min_by_key(|(i, _)| *i).map(|(_, m)| m.clone())
 }
@@ -322,6 +422,8 @@ impl crate::port::Executor for PoolExecutor {
         // Unpublished by `settle`, under the lock it waited with, so a worker
         // waking late finds nothing (D1685).
         settle(n);
+        // The workers' blocks, in memory they may have grown (D1773).
+        see_handed();
         probe_pause(false);
         if let Some(msg) = lowest_failure() { panic!("{}", msg); }
     }
@@ -435,4 +537,76 @@ pub extern "C" fn nome_threads_check(n: i32, fail_a: i32, fail_b: i32, nested: i
     if ran.iter().any(|c| c.load(SeqCst) != 1) { panic!("threads-check: a unit did not run exactly once"); }
     let spread = threads.lock().unwrap().len();
     spread as i32
+}
+
+// THE GROWTH PROBE (D1773, gate builds only): `runs` loops of `n` units
+// through the pool, the memory growing under every one, and a `memory.copy`
+// (`extend_from_slice`, `copy_from_slice`) at each place a thread meets memory
+// it may not have seen grow:
+//   - a block the one heap hands a unit, carved from the top ANOTHER thread
+//     just grew: each unit allocates a block of `kib` KiB (so the top moves)
+//     and then 64 small blocks it copies into, one it grows push by push
+//     (the system's `realloc` copies) and one zeroed (`calloc` fills);
+//   - what the leader made for a run, read by a worker: before each run the
+//     leader grows the memory and makes `fresh`, which every unit copies out
+//     of first, before it allocates anything itself;
+//   - what the workers made, read by the leader after the run: every unit's
+//     blocks copied into `sink`, whose room was made before the run.
+// Everything is kept until the end, so the memory grows through the whole
+// probe, and every copy is checked. Answers the pages the memory grew by.
+#[cfg(nome_threads_test)]
+#[no_mangle]
+pub extern "C" fn nome_threads_growth(runs: i32, n: i32, kib: i32) -> i32 {
+    let (n, kib) = (n.max(0) as usize, kib.max(1) as usize);
+    let before = core::arch::wasm32::memory_size(0);
+    let src: Vec<u8> = (0..1024u32).map(|k| (k * 7 + 3) as u8).collect();
+    let small_len = |i: usize, k: usize| 256 + (k * 13 + i) % 768;
+    let mut kept: Vec<Vec<u8>> = Vec::new();
+    let was = crate::port::install_executor(executor());
+    for r in 0..runs.max(0) as usize {
+        kept.push(Vec::with_capacity(kib << 10));
+        let mut fresh = Vec::with_capacity(1024);
+        fresh.extend_from_slice(&src);
+        let made: Vec<Mutex<Vec<Vec<u8>>>> = (0..n).map(|_| Mutex::new(Vec::new())).collect();
+        let total: usize = (0..n).map(|i| (0..64).map(|k| small_len(i, k)).sum::<usize>()).sum();
+        let mut sink: Vec<u8> = Vec::with_capacity(total);
+        crate::port::par_for(n, &|i| {
+            let mut first = [0u8; 1024];
+            first.copy_from_slice(std::hint::black_box(&fresh[..]));
+            if first[..] != src[..] { panic!("threads-growth: unit {} of run {} read the run's block wrong", i, r); }
+            let mut big = Vec::<u8>::with_capacity(kib << 10);
+            big.extend_from_slice(&first[..(r + i) % 1024]);
+            let mut mine = vec![big];
+            for k in 0..64 {
+                let mut small = Vec::new();
+                small.extend_from_slice(&first[..small_len(i, k)]);
+                mine.push(small);
+            }
+            // A block grown push by push (the system's realloc copies) and a
+            // zeroed one (the system's calloc fills).
+            let mut grown = Vec::new();
+            for _ in 0..48 { grown.extend_from_slice(&first[..96 + i % 32]); }
+            let zeroed: Vec<Vec<u8>> = (0..8).map(|k| vec![0u8; 1536 + 512 * k + i]).collect();
+            if grown.chunks(96 + i % 32).any(|c| c != &first[..96 + i % 32]) || zeroed.iter().flatten().any(|&b| b != 0) {
+                panic!("threads-growth: unit {} of run {} grew or zeroed a block wrong", i, r);
+            }
+            *made[i].lock().unwrap_or_else(|p| p.into_inner()) = mine;
+        });
+        for (i, m) in made.into_iter().enumerate() {
+            let m = m.into_inner().unwrap_or_else(|p| p.into_inner());
+            for (k, b) in m.iter().enumerate().skip(1) {
+                let at = sink.len();
+                sink.extend_from_slice(std::hint::black_box(b));
+                if sink[at..] != src[..small_len(i, k - 1)] {
+                    panic!("threads-growth: block {} of unit {} of run {} does not hold what was copied into it", k - 1, i, r);
+                }
+            }
+            kept.extend(m);
+        }
+        kept.push(fresh);
+        kept.push(sink);
+    }
+    crate::port::install_executor(was);
+    drop(kept);
+    (core::arch::wasm32::memory_size(0) - before) as i32
 }

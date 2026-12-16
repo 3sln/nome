@@ -247,7 +247,7 @@ function wasiImports(memory, spawn) {
 // which never returns. A trap outside a unit's panic says so through
 // `nome_threads_stopped`, which wakes the leader.
 function workerMain() {
-  const start = ({ module, memory, tid, arg }, post) => {
+  const start = ({ module, memory, tid, arg, report }, post) => {
     let instance;
     try {
       instance = new WebAssembly.Instance(module, { env: { memory }, ...wasiImports(memory, () => -6) });
@@ -255,6 +255,19 @@ function workerMain() {
     post({ ready: tid });
     try { instance.exports.wasi_thread_start(tid, arg); }
     catch (e) {
+      // WHAT THE TRAP WAS (D1773), into the pool's report block before the
+      // leader is woken: the first Worker to stop claims it, and the leader's
+      // `threads-stopped` error carries it (`workerTrap`) -- a Worker's own
+      // message would reach the leader's event loop only after the render.
+      try {
+        const claim = new Int32Array(report, 0, 2);
+        if (Atomics.compareExchange(claim, 1, 0, 1) === 0) {
+          const text = `${String(e && e.stack || e)}\n(a pool Worker, thread ${tid}; linear memory ${memory.buffer.byteLength} bytes)`;
+          const b = new TextEncoder().encode(text).subarray(0, report.byteLength - 8);
+          new Uint8Array(report, 8, b.length).set(b);
+          Atomics.store(claim, 0, b.length);
+        }
+      } catch (_) { /* the stop itself is what matters */ }
       try { instance.exports.nome_threads_stopped(); } catch (_) { /* nothing more to say */ }
     }
   };
@@ -322,12 +335,14 @@ async function threadedInstance(source, threads) {
   const NodeWorker = node ? (await import("node:worker_threads")).Worker : null;
   const url = node ? null : URL.createObjectURL(new Blob([WORKER_SOURCE], { type: "text/javascript" }));
   const workers = [], ready = [];
+  // The pool's report block (D1773): a stopped Worker's trap, read by `_guard`.
+  const report = new SharedArrayBuffer(8 + 4096);
   let tid = 0;
   // `wasi:thread-spawn`, called by the leader inside `nome_threads_start`
   // only: a Worker for the thread, its start posted with it. A Worker begins
   // on its own; the leader does not wait for it here.
   const spawn = arg => {
-    const id = ++tid, data = { module, memory, tid: id, arg };
+    const id = ++tid, data = { module, memory, tid: id, arg, report };
     try {
       const w = node ? new NodeWorker(WORKER_SOURCE, { eval: true, workerData: data }) : new Worker(url);
       if (!node) w.postMessage(data);
@@ -361,7 +376,7 @@ async function threadedInstance(source, threads) {
     for (const w of workers) w.terminate();
     return `the pool did not start: ${e.message}`;
   } finally { if (url) URL.revokeObjectURL(url); }
-  return { instance, workers, threads: started + 1 };
+  return { instance, workers, report, threads: started + 1 };
 }
 
 // The module, wrapped. One instance holds many engines and many documents, which is
@@ -369,11 +384,13 @@ async function threadedInstance(source, threads) {
 export class Nome {
   #x;
   #pool;
+  #report;
   constructor(instance, options = {}, threaded = {}) {
     this.#x = instance.exports;
     // THE THREADS IN FORCE (D1498): the pool's Workers, the count, and why a
     // request for threads fell back to the serial module.
     this.#pool = threaded.workers ?? [];
+    this.#report = threaded.report ?? null;
     this._threads = threaded.threads ?? 1;
     this._threadsFallback = threaded.fallback ?? null;
     // THE RANDOM SOURCE wasm32-unknown-unknown lacks (B22): a fixed seed for a
@@ -467,6 +484,12 @@ export class Nome {
       // this like an ordinary exception would call into a dead module.
       err.fatal = true;
       err.cause = e;
+      // A pool Worker that trapped outside a unit (D1773) said what it was.
+      const trap = this.#report ? new Int32Array(this.#report, 0, 1)[0] : 0;
+      if (trap > 0) {
+        err.workerTrap = FROM.decode(new Uint8Array(this.#report, 8, trap).slice());
+        err.message += ` (the Worker: ${err.workerTrap.split("\n")[0]})`;
+      }
       throw err;
     }
   }
@@ -551,6 +574,12 @@ export class Nome {
   }
   // `runs` loops of `n` units, `work` steps each, back to back through the
   // pool; answers the units its workers ran (0 on the serial module).
+  // `bb wasm`'s growth probe (D1773): `runs` loops of `n` units allocating
+  // and copying while the shared memory grows; answers the pages it grew by.
+  _threadsGrowth(runs, n, kib) {
+    if (typeof this.#x.nome_threads_growth !== "function") return 0;
+    return this._guard(() => this.#x.nome_threads_growth(runs, n, kib));
+  }
   _threadsChurn(runs, n, work) {
     if (typeof this.#x.nome_threads_churn !== "function") return 0;
     return this._guard(() => this.#x.nome_threads_churn(runs, n, work));

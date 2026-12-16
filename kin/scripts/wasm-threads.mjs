@@ -18,7 +18,9 @@
 //   6. the race probe (D1685): the pool's threads spun at the timings of a
 //      worker taking a job its run had finished with -- runs back to back
 //      through the pool, and books rendered again and again -- every unit run
-//      once by its own run and every render its serial bytes.
+//      once by its own run and every render its serial bytes;
+//   7. the growth probe (D1773): units allocating and copying while the
+//      shared memory grows under them, on every thread, never trapping.
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -269,6 +271,7 @@ docs.push(["pages-200", execFileSync("python3", [`${repo}/kin/scripts/threads-do
           renders++;
           if (got !== want.get(name)) wrong.push(`${name} at ${t} threads: ${got}, serial ${want.get(name)}`);
         } catch (e) {
+          if (e.workerTrap) console.error(e.workerTrap);
           wrong.push(`${name} at ${t} threads: ${e.message.split("\n")[0]}${e.cause ? ` (${e.cause.message})` : ""}`);
           nome = await loadFrom(serial, { threads: t, threadsModule: threaded });
           nome._threadsProbe(RENDER_PROBE);
@@ -279,6 +282,41 @@ docs.push(["pages-200", execFileSync("python3", [`${repo}/kin/scripts/threads-do
   if (wrong.length === 0)
     ok(`under the race probe, ${renders} renders of threads-doc and book12 at 2, 4 and 8 threads are their serial bytes`);
   else fail(`under the race probe, renders: ${wrong.slice(0, 4).join("; ")}`);
+}
+
+// --- 7. the growth probe (D1773) ---------------------------------------------------
+// CI runs failed `threads-stopped` in 5 of 88 looped threaded arms (book48 and
+// book12 at 8 threads on 4-core runners): a pool Worker trapped `memory
+// access out of bounds` on a `memory.copy` into its record, its inputs
+// intact. Each thread's instance keeps its own idea of the shared memory's
+// size, brought up to date only at its next interrupt check, and V8
+// bounds-checks `memory.copy`/`memory.fill` against it -- so a block the
+// one heap carved from memory ANOTHER thread had just grown trapped. The
+// probe makes that the common case: every unit allocates (the memory grows
+// through the whole run, about 75 MB), then copies into small blocks, grows
+// one push by push and zeroes others, and the leader copies every unit's
+// blocks out after the run. Before the fix (the first version of this probe)
+// it trapped, on a Worker or on the leader, in 3, 9 and 8 of 10 instances at
+// 2, 4 and 8 threads (macOS arm64); with each thread's view refreshed before
+// it writes a block it is handed (threads.rs `ViewAlloc`), in none of 60.
+// D1773's mutants, 30 instances each: the refresh dropped 22 trap, the
+// refresh by `memory.size` instead of `memory.grow(0)` 28, the system's
+// `realloc` 2 and `calloc` 7 (each copies or fills inside the call, before a
+// refresh). Twelve run here.
+{
+  const failed = [];
+  let pages = 0, runs = 0;
+  for (const t of [2, 4, 8])
+    for (let k = 0; k < 4; k++) {
+      const n = await loadFrom(serial, { threads: t, threadsModule: threaded });
+      const got = tried(() => n._threadsGrowth(32, 16, 64));
+      if (got instanceof Error) failed.push(`${t} threads: ${got.message.split("\n")[0]}`);
+      else { pages += got; runs++; }
+      n.terminate();
+    }
+  if (failed.length === 0 && pages > 0)
+    ok(`memory one thread grew is memory every thread can copy into -- ${runs} growth probes at 2, 4 and 8 threads, the memory growing ${pages} pages under them`);
+  else fail(`the growth probe: ${failed.slice(0, 3).join("; ")} (${pages} pages grown)`);
 }
 
 process.exit(bad ? 1 : 0);

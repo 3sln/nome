@@ -278,7 +278,7 @@ def build(host, dist, target=None):
             '-C','link-arg='+str(reactor(ttc)),'-C','link-arg=--export=_initialize','-C','link-arg=--max-memory=4294967296','-o',stage/'nome-threads.wasm',stage/'wasm/src/lib.rs')
         # D1571: the gate's pool hooks are a `--cfg nome_threads_test` build's only
         # (D1685 added the race probe and the back-to-back runs).
-        for hook in [b'nome_threads_check',b'nome_threads_units',b'nome_threads_probe',b'nome_threads_churn']:
+        for hook in [b'nome_threads_check',b'nome_threads_units',b'nome_threads_probe',b'nome_threads_churn',b'nome_threads_growth']:
             assert hook not in (stage/'nome-threads.wasm').read_bytes(),('a test hook in the production module',hook)
         return npm_pack(stage,out)
     target=native_target(target)
