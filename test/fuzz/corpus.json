@@ -747,7 +747,7 @@
       "sha256": "00fa2927e7381e5faaec04d9761de359ac1b70ef02cc6d4636242567ee79ba7c",
       "origin": "review-crasher",
       "note": "a wrapping column item whose block-end margin alone passed the room was sliced and the column broke before it, finished, so every continuation laid it out again: pages limit (D1754, B30)",
-      "answer_sha256": "6c321eebe7ae48d041df997ce3c655d52f37c2f0072267f1990189471626eb8f"
+      "answer_sha256": "63d5b1228d196907eb9b64a2c702d027c5e2b1e86440c11aef1930c99412c2ff"
     },
     {
       "kind": 19,
@@ -774,7 +774,7 @@
       "sha256": "bdd166453b2fb300c969a8d45f6015c54703fd32ab38a53892cbc100a25e9be9",
       "origin": "review-crasher",
       "note": "a column item shown from a slice end was laid out against the room and broke, its rest was sliced and the next page showed it from its start: pages limit (D1754, B30)",
-      "answer_sha256": "d86d0ed135d1e7ef7d1257b4984773414ae87d32459d9a0407dd63a7ef3260da"
+      "answer_sha256": "e7185fbc6d8aaeedfe9331bda3a56caaff66856f3493189338a4f15e10177233"
     },
     {
       "kind": 19,
@@ -783,7 +783,25 @@
       "sha256": "d3eacf6d5a0a543b4843fb4221baeec50e679db2b32cab18f9e2ddd864c20141",
       "origin": "review-crasher",
       "note": "a column item above its top by a negative margin is not a slice continuation; read as one it was sliced at once and D1755 seed 914 repeated its pages: pagination-stuck (D1754, B30)",
-      "answer_sha256": "19a35d8e40740da07851f04e5e7b867f476ad9efe3375d573c3530a90905ccf3"
+      "answer_sha256": "874633979746950ef3fec886a45a896c09fea4327c0fe7449dca0465433c245b"
+    },
+    {
+      "kind": 19,
+      "target": "Render",
+      "file": "crashers/Render-grid-slice-ghost.bin",
+      "sha256": "95a941ff4377c412ce7cd4d1b34dc5f2327dc5dd1a2dd93127772b28a01eb069",
+      "origin": "review-crasher",
+      "note": "a sliced grid continuation left its last row unsplit, came back too tall, was sliced by its parent and laid out from its start: each later row shown twice, 8 pages for 5 (D1771, B31)",
+      "answer_sha256": "40558bbdd9fb5ca478bc5dcfa9fbdf10e152e5848f30c63237d072dfb13aa889"
+    },
+    {
+      "kind": 19,
+      "target": "Render",
+      "file": "crashers/Render-col-wrap-rest.bin",
+      "sha256": "a83c92e65f48787f0667ed8d887dca8d35a160e495e93b62da51d8b53d32f644",
+      "origin": "review-crasher",
+      "note": "a wrapping column of a height no page holds whose items all fit came back finished at the page end, the rest of its height lost and what follows moved up (D1772, B32)",
+      "answer_sha256": "67e7dcd70863c171fa4571a5413fa533d7e540d402cc8c9703d68a72d16b83d0"
     }
   ]
 }

@@ -274,6 +274,42 @@ func MnBox(items *port.Cells, container int32, align int32, which int32) int32 {
 	return MnPosition(items, container, align, which) + MnMargin(items, container, which, 0)
 }
 
+func MnBoxes(items *port.Cells, container int32, align int32, out *port.Cells) int32 {
+	var n int32 = MnCount(items)
+	var free int32 = MnFree(items, container)
+	var count int32 = MnAutos(items)
+	var left int32 = MnLeft(items, container)
+	var shares int32 = 1
+	var at int32 = 0
+	var before int32 = 0
+	var i int32 = 0
+	if free <= 0 {
+		shares = 0
+	}
+	if count == 0 {
+		shares = 0
+	}
+	for i < n {
+		var sa int32 = MnAutoStart(items, i)
+		var ea int32 = MnAutoEnd(items, i)
+		var lead int32 = 0
+		var trail int32 = 0
+		if shares == 1 {
+			if sa != 0 {
+				lead = ((free * (before + 1)) / count) - ((free * before) / count)
+			}
+			if ea != 0 {
+				trail = ((free * ((before + sa) + 1)) / count) - ((free * (before + sa)) / count)
+			}
+		}
+		port.CellsPush(out, (at+MnSpread(left, n, align, i))+lead)
+		at += MnSize(items, i) + (lead + trail)
+		before += sa + ea
+		i += 1
+	}
+	return n
+}
+
 func Probe(items *port.Cells) int32 {
 	// Through the identity gate: a line of four items in four
 	// arrangements of auto margins -- none, one at the end, one at

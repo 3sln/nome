@@ -2987,6 +2987,122 @@ func main() {
         a5:=all(`<div style="display: flex; flex-direction: column; width: min-content"><div style="margin: -3px 2px"><div style="display: grid; grid-auto-flow: column; max-height: 582px"><div style="display: grid; grid-template-columns: minmax(40px, 3fr) minmax(min-content, 200px) auto; grid-template-rows: minmax(40px, 3fr) minmax(min-content, 200px); grid-auto-rows: 2fr"><div style="grid-row: span 4"></div><div style="grid-row: 2 / span 2; margin: 4px">supercalifragilistic kappa z theta beta theta eta theta eta delta lambda zeta supercalifragilistic delta antidisestablishment zeta y beta lambda alpha antidisestablishment supercalifragilistic beta lambda x beta theta eta kappa kappa beta</div><div style="grid-column: 1 / 3"></div></div><div style="grid-row: span 2"></div></div></div></div>`)
         check("B30: a column item above the top by a negative margin is not a slice's continuation (D1754)",fmt.Sprint(strings.HasPrefix(a5,"ERROR")," ",len(a5)>2),"false true")
     }
+    // D1771 (B31), D1772 (B32): 400x200px pages as D1754's; every page's
+    // blue, lime, red, yellow and black fills in LU (64 a px), each a whole
+    // box clipped to the band its page shows: a slice shown from 200px into
+    // a 300px box is drawn from -200px (-12800).
+    {
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig().Limit("pages",200)))
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        css:=`<style>body{margin:0}.b{background:blue}.g{background:lime}.r{background:red}.y{background:yellow}.k{background:black}</style>`
+        all:=func(body string) string {
+            d:=mustNome(e.Expand(css+body));mustNome(d.Resolve(e));pr,err:=e.Project(d,med)
+            if err!=nil {m:=err.Error();if len(m)>40 {m=m[:40]};return "ERROR "+m}
+            var r []string
+            for pg:=int32(0);pg<int32(pr.Pages());pg++ {
+                t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    if displaylist.DlOp(t,a)!=displaylist.DlFill() {continue}
+                    k:=map[int32]string{-16776961:"b",-16711936:"g",-65536:"r",-256:"y",-16777216:"k"}[displaylist.DlFillColour(t,a)]
+                    if k=="" {continue}
+                    p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                    for q:=int32(1);q<4;q++ {x,y:=port.CellsAt(t,p+2+q*2),port.CellsAt(t,p+3+q*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    out=append(out,k+fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+                }
+                r=append(r,"p"+fmt.Sprint(pg)+"["+strings.Join(out," ")+"]")
+            }
+            return fmt.Sprint(pr.Pages())+" "+strings.Join(r," ")
+        }
+        // B31: a grid of 300px `overflow: hidden` rows (monolithic, no page
+        // holds one: each sliced, D1296/D1531). Its continuation resumes
+        // inside the first row; main let its LAST row go unsplit there
+        // (`bl-grid-wantcut`: "a last row is sliced whole with the grid by its
+        // parent"), the continuation came back complete and too tall, its
+        // parent sliced it, and a slice is laid out from the grid's start
+        // (`bl-slice-in`) -- so the next page showed the first row's rest and
+        // the second row's top AGAIN (four pages; local headless Chrome three,
+        // data/d1754/fx-g2blk.html). The 600px are 200 + (100 + 100) + 200:
+        // blue's rest from -200px, lime from 100px, then lime from -100px.
+        H:=`height:300px;overflow:hidden`
+        g2:=`<div style="display:grid"><div class=b style="`+H+`"></div><div class=g style="`+H+`"></div></div>`
+        want2:="3 p0[b0,0,25600,19200] p1[b0,-12800,25600,19200 g0,6400,25600,19200] p2[g0,-6400,25600,19200]"
+        check("B31: a sliced grid's continuation shows its last row once (D1771)",all(`<div>`+g2+`</div>`),want2)
+        // And as a column flex item, which D1754 slices as block flow does.
+        check("B31: the same grid as a column flex item (D1771)",all(`<div style="display:flex;flex-direction:column">`+g2+`</div>`),want2)
+        // Three rows: 900px over five pages, each band once (main: eight,
+        // the second and third rows shown twice).
+        check("B31: three sliced rows, each band once (D1771)",all(`<div style="display:grid"><div class=b style="`+H+`"></div><div class=g style="`+H+`"></div><div class=r style="`+H+`"></div></div>`),
+            "5 p0[b0,0,25600,19200] p1[b0,-12800,25600,19200 g0,6400,25600,19200] p2[g0,-6400,25600,19200] p3[r0,0,25600,19200] p4[r0,-12800,25600,19200]")
+        // A 20px row gap: 620px, the gap between blue's rest and lime
+        // (lime from 120px = 7680), lime's last 20px on page four (-280px).
+        check("B31: sliced rows with a row gap (D1771)",all(`<div style="display:grid;row-gap:20px"><div class=b style="`+H+`"></div><div class=g style="`+H+`"></div></div>`),
+            "4 p0[b0,0,25600,19200] p1[b0,-12800,25600,19200 g0,7680,25600,19200] p2[g0,-5120,25600,19200] p3[g0,-17920,25600,19200]")
+        // Two columns: the second row's two items sliced together.
+        check("B31: a sliced last row of two items (D1771)",all(`<div style="display:grid;grid-template-columns:1fr 1fr"><div class=b style="`+H+`"></div><div class=y style="height:50px"></div><div class=g style="`+H+`"></div><div class=r style="`+H+`"></div></div>`),
+            "3 p0[b0,0,12800,19200 y12800,0,12800,3200] p1[b0,-12800,12800,19200 y12800,0,12800,0 g0,6400,12800,19200 r12800,6400,12800,19200] p2[g0,-6400,12800,19200 r12800,-6400,12800,19200]")
+        // B32: a `flex-wrap: wrap` column of `height: 500px` whose items all
+        // end on page one. Main collected its lines against the room
+        // (`wsplit`, D1349), every item placed, and the column came back
+        // FINISHED at 200px: its yellow and anything below lost or moved up
+        // (one page; local headless Chrome 200 + 200 + 100, fx-fits.html).
+        // css-break-3 4.4 fragments the box's size: it now breaks after its
+        // last item and its continuation holds the rest -- 200, 200, 100.
+        C:=`display:flex;flex-direction:column;flex-wrap:wrap;height:500px`
+        check("B32: a wrapping column whose items fit keeps the rest of its height (D1772)",all(`<div class=y style="`+C+`"><div class=b style="height:150px;width:50px"></div></div>`),
+            "3 p0[y0,0,25600,12800 b0,0,3200,9600] p1[y0,0,25600,12800] p2[y0,0,25600,6400]")
+        // What follows it starts where its 500px end: red at 100px on page
+        // three (main: page two's top).
+        check("B32: and what follows it starts below its height (D1772)",all(`<div class=y style="`+C+`"><div class=b style="height:100px;width:50px"></div><div class=g style="height:80px;width:50px"></div></div><div class=r style="height:20px"></div>`),
+            "3 p0[y0,0,25600,12800 b0,0,3200,6400 g0,6400,3200,5120] p1[y0,0,25600,12800] p2[y0,0,25600,6400 r0,6400,25600,1280]")
+        // A 10px border (slice): one 520px box drawn over three pages,
+        // shown from 0, -200px and -400px, its end border on page three
+        // (at 510px: 7040 below -400px).
+        check("B32: its block-end border ends its last fragment (D1772)",all(`<div class=y style="`+C+`;border:10px solid black"><div class=b style="height:100px;width:50px"></div></div>`),
+            "3 p0[y0,0,25600,33280 k0,0,25600,640 k24960,0,640,33280 k0,32640,25600,640 k0,0,640,33280 b640,640,3200,6400] p1[y0,-12800,25600,33280 k0,-12800,25600,640 k24960,-12800,640,33280 k0,19840,25600,640 k0,-12800,640,33280] p2[y0,-25600,25600,33280 k0,-25600,25600,640 k24960,-25600,640,33280 k0,7040,25600,640 k0,-25600,640,33280]")
+        // A line of its own taller than the room whose item finished
+        // (`wbig`, D1754's margin case: a 185px item with 10px margins).
+        check("B32: a finished line of its own keeps the rest of the height (D1772)",all(`<div class=y style="`+C+`"><div class=b style="height:185px;width:50px;margin:10px 0"></div></div>`),
+            "3 p0[y0,0,25600,12800 b0,640,3200,11840] p1[y0,0,25600,12800] p2[y0,0,25600,6400]")
+        // Below 50px of content: 150 + 200 + 150.
+        check("B32: one that starts down the page (D1772)",all(`<div class=k style="height:50px"></div><div class=y style="`+C+`"><div class=b style="height:100px;width:50px"></div></div>`),
+            "3 p0[k0,0,25600,3200 y0,3200,25600,9600 b0,3200,3200,6400] p1[y0,0,25600,12800] p2[y0,0,25600,9600]")
+        // The same column as a column flex item drew the same pixels at
+        // main, by another road: it came back finished and 500px tall, and
+        // its parent sliced it (one 500px yellow box shown from 0, -200px and
+        // -400px, blue drawn on every page and clipped away). It now
+        // fragments as its own, a 200, 200 and 100px box a page.
+        check("B32: the column as a column flex item fragments, not sliced (D1772)",all(`<div style="display:flex;flex-direction:column"><div class=y style="`+C+`"><div class=b style="height:100px;width:50px"></div></div></div>`),
+            "3 p0[y0,0,25600,12800 b0,0,3200,6400] p1[y0,0,25600,12800] p2[y0,0,25600,6400]")
+    }
+    // D1776 (B33): A FLEX LINE IS PLACED IN LINEAR TIME. `mn-box` placed one
+    // item from scratch -- every outer size ahead of it, each asking
+    // `mn-margin` twice, which counts the line's auto margins and adds its
+    // sizes again -- so a line of n items cost n^3 (three quarters of Java's
+    // render of D1755's seed 578, JFR). One row of n items, every third with
+    // an `auto` start margin so the free space is shared, and one column of n
+    // empty items: the projection's CPU (`stageCPU`, min of three) at n and
+    // 4n (300 -> 1,200 items) against the bound: the fixed code 4.45x, the
+    // one-pass placement asking `mn-box` again item by item (the mutant)
+    // 62.2x, the bound their geometric mean, 17, 3.7x from each (Go, this
+    // machine, min of three).
+    if filter == "" || strings.Contains("D1776 a flex line is placed in linear time: projection CPU (B33)", filter) {
+        lineMedium := nomeapi.Medium{Inline: 400 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64,
+            Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
+        line := func(n int) string {
+            var b strings.Builder
+            b.WriteString(`<style>body{margin:0}.r{display:flex;width:400px}.r>div{width:0;height:1px}.r>.a{margin-left:auto}.c{display:flex;flex-direction:column;height:200px}.c>div{height:0}</style><div class=r>`)
+            for i := 0; i < n; i++ {
+                if i%3 == 1 {
+                    b.WriteString("<div class=a></div>")
+                } else {
+                    b.WriteString("<div></div>")
+                }
+            }
+            b.WriteString(`</div><div class=c>` + strings.Repeat("<div></div>", n))
+            return b.String() + "</div>"
+        }
+        scaleRow("D1776 a flex line is placed in linear time: projection CPU (B33)", line, 300, 4, lineMedium, 2, 17)
+    }
     // D1351 (B2 rest): a table cell whose lines are its own (text directly
     // in the `<td>`) draws, on each fragment of a split row, only the lines
     // that fragment holds (D987's window) -- D1127 started every table

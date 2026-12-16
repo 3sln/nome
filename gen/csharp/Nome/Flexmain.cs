@@ -244,6 +244,41 @@ internal static class Flexmain {
         // step 12 exists for.
         return MnPosition(items, container, align, which) + MnMargin(items, container, which, 0);
     }
+    public static int MnBoxes(Port.Cells items, int container, int align, Port.Cells @out) {
+        int n = MnCount(items);
+        int free = MnFree(items, container);
+        int count = MnAutos(items);
+        int left = MnLeft(items, container);
+        int shares = 1;
+        int at = 0;
+        int before = 0;
+        int i = 0;
+        if (free <= 0) {
+            shares = 0;
+        }
+        if (count == 0) {
+            shares = 0;
+        }
+        while (i < n) {
+            int sa = MnAutoStart(items, i);
+            int ea = MnAutoEnd(items, i);
+            int lead = 0;
+            int trail = 0;
+            if (shares == 1) {
+                if (sa != 0) {
+                    lead = ((free * (before + 1)) / count) - ((free * before) / count);
+                }
+                if (ea != 0) {
+                    trail = ((free * ((before + sa) + 1)) / count) - ((free * (before + sa)) / count);
+                }
+            }
+            Port.CellsPush(@out, (at + MnSpread(left, n, align, i)) + lead);
+            at += MnSize(items, i) + (lead + trail);
+            before += sa + ea;
+            i += 1;
+        }
+        return n;
+    }
     public static int Probe(Port.Cells items) {
         // Through the identity gate: a line of four items in four
         // arrangements of auto margins -- none, one at the end, one at

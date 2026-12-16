@@ -241,6 +241,41 @@ pub fn mn_box(items: &mut crate::port::Cells, container: i32, align: i32, which:
     // step 12 exists for.
     return mn_position(items, container, align, which) + mn_margin(items, container, which, 0);
 }
+pub fn mn_boxes(items: &mut crate::port::Cells, container: i32, align: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let n: i32 = mn_count(items);
+    let free: i32 = mn_free(items, container);
+    let count: i32 = mn_autos(items);
+    let left: i32 = mn_left(items, container);
+    let mut shares: i32 = 1;
+    let mut at: i32 = 0;
+    let mut before: i32 = 0;
+    let mut i: i32 = 0;
+    if free <= 0 {
+        shares = 0;
+    }
+    if count == 0 {
+        shares = 0;
+    }
+    while i < n {
+        let sa: i32 = mn_auto_start(items, i);
+        let ea: i32 = mn_auto_end(items, i);
+        let mut lead: i32 = 0;
+        let mut trail: i32 = 0;
+        if shares == 1 {
+            if sa != 0 {
+                lead = ((free * (before + 1)) / count) - ((free * before) / count);
+            }
+            if ea != 0 {
+                trail = ((free * ((before + sa) + 1)) / count) - ((free * (before + sa)) / count);
+            }
+        }
+        crate::port::cells_push(out, (at + mn_spread(left, n, align, i)) + lead);
+        at += mn_size(items, i) + (lead + trail);
+        before += sa + ea;
+        i += 1;
+    }
+    return n;
+}
 pub fn probe(mut items: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a line of four items in four
     // arrangements of auto margins -- none, one at the end, one at

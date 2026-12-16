@@ -1,0 +1,30 @@
+
+                                                     Java Methods that Execute the Most
+
+Method                                                                                                                      Samples Percent
+--------------------------------------------------------------------------------------------------------------------------- ------- -------
+com._3sln.nome.Port.cellsAt(Port$Cells, int)                                                                                    670  16.22%
+com._3sln.nome.Blocklayout.blLayoutBody(...)                                                                                    352   8.52%
+com._3sln.nome.Blocklayout.bmAt(Port$Cells, int, int)                                                                           256   6.20%
+com._3sln.nome.Modelmeta.mmRowCount(Port$Cells, int)                                                                            254   6.15%
+com._3sln.nome.Port.cellsPush(Port$Cells, int)                                                                                  185   4.48%
+com._3sln.nome.Lu.luSub(int, int)                                                                                               117   2.83%
+com._3sln.nome.Blocklayout.blGridRun(...)                                                                                       111   2.69%
+com._3sln.nome.Blocklayout.blFlexRow(...)                                                                                        71   1.72%
+com._3sln.nome.Sizing.szInline(int, int, int, int, int, int, int, int)                                                           58   1.40%
+com._3sln.nome.Fragment.frPush(Port$Cells, int, int, int, int, int, int, int, int, int)                                          56   1.36%
+com._3sln.nome.Blocklayout.blGridCell(Port$Cells, int, int, int)                                                                 48   1.16%
+com._3sln.nome.Blocklayout.bmFragmentEdges(Port$Cells, Port$Cells, int, int, int, int)                                           45   1.09%
+com._3sln.nome.Blocklayout.blColItem(Port$Cells, Port$Cells, Port$Cells, Port$Cells, int, int, int)                              44   1.07%
+com._3sln.nome.Blocklayout.blGridRowsEvery(Port$Cells, Port$Cells, Port$Cells, int, int, int, int, int)                          42   1.02%
+com._3sln.nome.Blocklayout.blFlexCrossCands(Port$Cells, Port$Cells, Port$Cells, int, int, Port$Cells, int)                       42   1.02%
+com._3sln.nome.Blocklayout.blInlineSize(Port$Cells, int, int, int)                                                               39   0.94%
+com._3sln.nome.Pdfdl.pdStreamUses(Port$Cells, int, int, Port$Cells)                                                              38   0.92%
+com._3sln.nome.Blocklayout.blColLine(...)                                                                                        35   0.85%
+com._3sln.nome.Blocklayout.blTokenAt(Port$Cells, int)                                                                            33   0.80%
+com._3sln.nome.Deflate.dzFind(Port$Cells, Port$Cells, Port$Cells, int, int, int, Port$Cells)                                     31   0.75%
+com._3sln.nome.Strut.stAt(Port$Cells, int, int)                                                                                  28   0.68%
+com._3sln.nome.Blocklayout.blBlockSizeRaw(Port$Cells, Port$Cells, Port$Cells, Port$Cells, int, int, int, int, int, int)          26   0.63%
+com._3sln.nome.Sizing.szInlineMm(int, int, int, int, int, int, int, int, int, int)                                               25   0.61%
+com._3sln.nome.Blocklayout.blBlockSize(Port$Cells, Port$Cells, Port$Cells, Port$Cells, int, int, int, int, int, int)             23   0.56%
+com._3sln.nome.Blocklayout.blInlineFloatsIn(...)                                                                                 23   0.56%

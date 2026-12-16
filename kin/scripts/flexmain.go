@@ -201,6 +201,23 @@ func properties(items []item, container, align int32) string {
 	autos := flexmain.MnAutos(cs)
 	left := flexmain.MnLeft(cs, container)
 
+	// D1776: THE ONE-PASS PLACEMENT IS THE ITEM-BY-ITEM ONE. `mn-boxes`
+	// appends every item's border-box offset after what `out` already holds
+	// (a caller's stack); each must be `mn-box`'s, which places one item from
+	// scratch, and the cells below it untouched.
+	out := port.NewCells()
+	port.CellsPush(out, 77)
+	if got := flexmain.MnBoxes(cs, container, align, out); got != n ||
+		port.CellsLen(out) != n+1 || port.CellsAt(out, 0) != 77 {
+		return fmt.Sprintf("mn-boxes answered %d and left %d cells", got,
+			port.CellsLen(out))
+	}
+	for k := int32(0); k < n; k++ {
+		if b, w := port.CellsAt(out, k+1), flexmain.MnBox(cs, container, align, k); b != w {
+			return fmt.Sprintf("mn-boxes puts item %d at %d and mn-box at %d", k, b, w)
+		}
+	}
+
 	// STEP 12 TAKES ALL OF IT OR NONE OF IT
 	var margins int32
 	var used []int32
@@ -407,6 +424,10 @@ func main() {
 		{{10, 1, 1}, {14, 0, 0}},
 		{{0, 0, 0}, {13, 0, 0}, {0, 0, 0}},
 		{{-4, 0, 0}, {20, 0, 0}, {5, 0, 0}},
+		// D1776: auto margins on both sides of several items, so the odd
+		// units of the free space land on different margins.
+		{{3, 1, 1}, {5, 1, 0}, {2, 0, 1}, {4, 1, 1}, {1, 0, 0}},
+		{{9, 0, 1}, {0, 1, 1}, {6, 1, 0}},
 	}
 	swept, bad := 0, ""
 	for _, shape := range shapes {

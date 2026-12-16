@@ -1,0 +1,5 @@
+book24.html     main min 1.204 med 1.249  new min 1.205 med 1.246  ratio 1.001  identical
+small1.html     main min 0.024 med 0.025  new min 0.024 med 0.024  ratio 0.979  identical
+small2.html     main min 0.027 med 0.030  new min 0.027 med 0.032  ratio 0.972  identical
+small3.html     main min 0.024 med 0.025  new min 0.024 med 0.026  ratio 1.012  identical
+small4.html     main min 0.027 med 0.028  new min 0.027 med 0.028  ratio 0.998  identical

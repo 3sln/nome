@@ -248,6 +248,48 @@
   (return (+ (mn-position items container align which)
              (mn-margin items container which 0))))
 
+;; D1776 (B33): EVERY ITEM'S `mn-box` IN ONE PASS. `mn-box` answers one item
+;; from scratch -- `mn-position` sums the outer sizes ahead of it, and each
+;; `mn-outer` asks `mn-margin` twice, which counts the line's auto margins and
+;; re-adds its sizes -- so a line placed item by item cost n^3: a 60-container
+;; generated document's long flex lines spent three quarters of Java's render
+;; in these five functions (JFR). `mn-boxes` appends each item's `mn-box` to
+;; `out` in item order, carrying the running outer sum and the count of auto
+;; margins ahead, with the same divisions in the same order, so each value is
+;; `mn-box`'s exactly (the `bb flexmain` law over every case of its corpus).
+
+(defn ^:pub ^I32 mn-boxes [^Cells items ^I32 container ^I32 align
+                           ^:mut ^Cells out]
+  (let [^I32 n (mn-count items)
+        ^I32 free (mn-free items container)
+        ^I32 count (mn-autos items)
+        ^I32 left (mn-left items container)
+        ^:mut ^I32 shares 1
+        ^:mut ^I32 at 0
+        ^:mut ^I32 before 0
+        ^:mut ^I32 i 0]
+    (if (<= free 0)
+      (set shares 0))
+    (if (== count 0)
+      (set shares 0))
+    (while (< i n)
+      (let [^I32 sa (mn-auto-start items i)
+            ^I32 ea (mn-auto-end items i)
+            ^:mut ^I32 lead 0
+            ^:mut ^I32 trail 0]
+        (if (== shares 1)
+          (do (if (!= sa 0)
+                (set lead (- (quot (* free (+ before 1)) count)
+                             (quot (* free before) count))))
+              (if (!= ea 0)
+                (set trail (- (quot (* free (+ (+ before sa) 1)) count)
+                              (quot (* free (+ before sa)) count))))))
+        (cells-push out (+ (+ at (mn-spread left n align i)) lead))
+        (set at (+ at (+ (mn-size items i) (+ lead trail))))
+        (set before (+ before (+ sa ea)))
+        (set i (+ i 1))))
+    (return n)))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells items]

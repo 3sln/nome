@@ -52,7 +52,7 @@
                                   bx-count bf-el bx-ranked]]
             [nome.display :refer [ot-inline ot-block it-flow it-flow-root it-flex it-grid it-table it-table-row it-table-cell
                                   it-table-column it-table-column-group]]
-            [nome.flexmain :refer [mn-box]]
+            [nome.flexmain :refer [mn-boxes]]
             [nome.flexline :refer [fx-resolve-at]]
             [nome.flexmeasure :refer [fm-begin fm-fold-item fm-resolve]]
             [nome.gridtrack :refer [gt-length gt-flex gt-auto]]
@@ -5822,9 +5822,13 @@
                     (set a (+ a 1))))
               (let [^:mut ^I32 line inner
                     ^:mut ^I32 idx 0
-                    ^:mut ^I32 j 0]
+                    ^:mut ^I32 j 0
+                    ^I32 rmb (cells-len kidbuf)]
                 (if (> on 1)
                   (set line (- inner (* gap (- on 1)))))
+                (comment "D1776: every item's `mn-box` in one pass, on top of")
+                (comment "`kidbuf` while the line is placed.")
+                (mn-boxes cands line justify kidbuf)
                 (while (< j count)
                   (do (let [^I32 fm (cells-at kidbuf (+ kmark (* j 3)))
                             ^I32 km (fr-at frags fm (ff-box))]
@@ -5832,7 +5836,7 @@
                           (let [^I32 lead (* (bl-margin (bm-at model km
                                                                (bm-margin-inline-start)))
                                              (- 1 (ar-collapsed model km)))
-                                ^I32 rel (+ (mn-box cands line justify idx)
+                                ^I32 rel (+ (cells-at kidbuf (+ rmb idx))
                                             (+ lead (* gap idx)))
                                 ^:mut ^I32 at (+ eis rel)]
                             (comment "`row-reverse` (D948) MIRRORS THE LINE:")
@@ -5843,7 +5847,8 @@
                                                                     (ff-inline-size)))))))
                             (cells-set kidbuf (+ (+ kmark (* j 3)) 1) at)
                             (set idx (+ idx 1)))))
-                      (set j (+ j 1))))))
+                      (set j (+ j 1))))
+                (cells-drop kidbuf rmb)))
             (comment "THE CROSS AXIS: `nome.flexcross`'s four cells -- the")
             (comment "outer cross size, the resolved `align-self`, no baseline")
             (comment "yet, and whether a cross margin is `auto` -- and the line")
@@ -6957,21 +6962,25 @@
             ^:mut ^I32 j 0]
         (if (== definite 1)
           (set extent content))
-        (let [^:mut ^I32 line extent]
+        (let [^:mut ^I32 line extent
+              ^I32 cmb (cells-len kidbuf)]
           (if (> m 1)
             (set line (- extent (* gap (- m 1)))))
+          (comment "D1776: every item's `mn-box` in one pass, as a row's.")
+          (mn-boxes cands line justify kidbuf)
           (while (< j m)
             (do (let [^I32 fm (cells-at kidbuf (+ kmark (* (+ ls j) 3)))
                       ^I32 lead (* (bl-margin (bm-at model (fr-at frags fm (ff-box))
                                                      (bm-margin-block-start)))
                                    (- 1 (ar-collapsed model (fr-at frags fm (ff-box)))))
-                      ^I32 rel (+ (mn-box cands line justify j) (+ lead (* gap j)))
+                      ^I32 rel (+ (cells-at kidbuf (+ cmb j)) (+ lead (* gap j)))
                       ^:mut ^I32 down (+ ebs rel)]
                   (comment "`column-reverse` mirrors the column the same way.")
                   (if (== reverse 1)
                     (set down (+ ebs (- extent (+ rel (fr-at frags fm (ff-block-size)))))))
                   (cells-set kidbuf (+ (+ kmark (* (+ ls j) 3)) 2) down))
-                (set j (+ j 1)))))))
+                (set j (+ j 1))))
+          (cells-drop kidbuf cmb))))
     (comment "THE CROSS AXIS, inline-wise.")
     (cells-drop cands 0)
     (let [^:mut ^I32 c ls]
@@ -8597,6 +8606,7 @@
             ^:mut ^I32 fstop -1
             ^:mut ^I32 fcount count
             ^:mut ^I32 wcons 0
+            ^:mut ^I32 wpast 0
             ^:mut ^I32 creach 0
             ^:mut ^I32 ocut 0
             ;; D1545: the room a cloned column's content has (`bl-col-end`).
@@ -8698,6 +8708,20 @@
                     (<= (bl-col-extent frags model kidbuf kmark placed) room))
               (do (set stop n)
                   (set total room)))))
+        (comment "D1772 (B32): AND A WRAPPING COLUMN SPLIT INTO STACKS OF LINES")
+        (comment "(`wsplit`, D1349) WHOSE ITEMS ALL END ON THIS PAGE BUT WHOSE")
+        (comment "HEIGHT RUNS PAST IT breaks after its last item the same way")
+        (comment "(one a line of its own that finished, `wbig`, too):")
+        (comment "the box's size fragments (css-break-3 4.4), so its content box")
+        (comment "fills the page (5.3) and its continuation, walking no item,")
+        (comment "holds the rest of its height. It came back finished at the")
+        (comment "room, its background and end edge lost past the page.")
+        (if (and (and (== stop (fr-complete)) (== wsplit 1))
+                 (and (< wcut 0) (and (== cut 0) (== ocut 0))))
+          (if (> (+ ebs (+ (- (bm-at model box (bm-block-size)) wcarried) ebe)) room)
+            (do (set stop n)
+                (set total room)
+                (set wpast 1))))
         (comment "D1545: AND ONE WHOSE ITEMS FIT BUT WHOSE BLOCK-END EDGE DOES")
         (comment "NOT has not finished (`bl-col-end`).")
         (if (and (== stop (fr-complete)) (== splits 1))
@@ -8735,6 +8759,9 @@
                                  stop)]
           (if (== wcons 1)
             (fr-consumed-set frags frag (+ wcarried content)))
+          (comment "D1772: its content box down to the page's end.")
+          (if (== wpast 1)
+            (fr-consumed-set frags frag (+ wcarried (- room ebs))))
           (comment "D1564: a single-line definite column that broke consumed")
           (comment "its content box down to the break, its continuation the")
           (comment "rest of its height.")
@@ -10342,13 +10369,17 @@
             1)
       (return last)))
   (return -1))
-(defn ^I32 bl-grid-wantcut [^I32 inside ^I32 row ^I32 nrows]
+(defn ^I32 bl-grid-wantcut [^I32 inside ^I32 resumed ^I32 row ^I32 nrows]
   (comment "D1531: whether a split row's slices stop it by themselves: on a")
   (comment "continuation (a slice's rest), or where rows follow it -- the")
   (comment "grid would break after the row, and a slice drawn whole past the")
   (comment "page was lost. A last row on its first page is sliced whole with")
   (comment "the grid by its parent, as before, unless another item stops.")
+  (comment "D1771 (B31): and a last row of the grid's CONTINUATION (`resumed`):")
+  (comment "a parent slice of it is laid out from the grid's start")
+  (comment "(`bl-slice-in`), so the next page showed the rows before it again.")
   (if (== inside 1) (return 1))
+  (if (== resumed 1) (return 1))
   (if (< (+ row 1) nrows) (return 1))
   (return 0))
 
@@ -11733,7 +11764,7 @@
                                                boxes kids facts cands model flts
                                                brk lines tokens intr heights box
                                                r0 inner growroom ginside
-                                               (bl-grid-wantcut ginside r0 nrows)
+                                               (bl-grid-wantcut ginside resumed r0 nrows)
                                                gfresh gplain gown0 mode dir)]
                   (if (>= gans 0)
                     (do (set gstopped (rem gans 2))
@@ -11855,7 +11886,7 @@
                                                       model flts brk lines tokens
                                                       intr heights box gfr inner
                                                       (- rowroom gfoff) 0
-                                                      (bl-grid-wantcut 0 gfr nrows)
+                                                      (bl-grid-wantcut 0 resumed gfr nrows)
                                                       0 0 0 mode dir)]
                         (set gstopped (rem gfans 2))
                         (if (== gstopped 1)
@@ -11922,7 +11953,7 @@
                                                               model flts brk lines tokens
                                                               intr heights box stop inner
                                                               (- rowroom goff) 0
-                                                              (bl-grid-wantcut 0 stop nrows)
+                                                              (bl-grid-wantcut 0 resumed stop nrows)
                                                               gfresh2 gplain2
                                                               (cells-at cands stop) mode dir)]
                                 (if (>= gans2 0)
