@@ -1,0 +1,7 @@
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+in gen: 1
+    assert.go:43: the width summary gives in-fill-fold's widths and in-flex's sums
+FAIL
+FAIL	nome/flexmeasuretest	0.225s
+FAIL
+panics: 0 of      163

@@ -4672,6 +4672,27 @@ internal static class Round {
         }
         return 0;
     }
+    internal static int RdGridColsOracle(Port.Cells gsum, Port.Cells rtracks, Port.Cells gitems, Port.Cells sizes, Port.Cells gscratch, int line, int stretchAuto) {
+        Port.Cells every = Port.NewCells();
+        int i = 0;
+        Gridtrack.GtSize(rtracks, gitems, sizes, gscratch, line, stretchAuto, Gridtrack.GtDefinite());
+        while (i < Port.CellsLen(sizes)) {
+            Port.CellsPush(every, Port.CellsAt(sizes, i));
+            i += 1;
+        }
+        Gridmeasure.GmSize(gsum, rtracks, gitems, sizes, gscratch, line, stretchAuto, Gridtrack.GtDefinite());
+        if (Port.CellsLen(every) != Port.CellsLen(sizes)) {
+            throw new System.ArgumentException("BG2d oracle: a grid's measured columns have another track count");
+        }
+        i = 0;
+        while (i < Port.CellsLen(sizes)) {
+            if (Port.CellsAt(every, i) != Port.CellsAt(sizes, i)) {
+                throw new System.ArgumentException("BG2d oracle: a grid's measured column track differs");
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int RdGridWidths(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells intr, Port.Cells gridcols, Port.Cells widths, Port.Cells gpitems, Port.Cells gpout, Port.Cells gpgrid, Port.Cells tracks, Port.Cells rtracks, Port.Cells gitems, Port.Cells sizes, Port.Cells gscratch, Port.Cells subcols, int root, int inline, int dir) {
         // Every grid container's items placed and its columns sized
         // (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
@@ -4846,6 +4867,7 @@ internal static class Round {
                 if (got > 0) {
                     int cols = Gridplace.GpColumns(gpitems, gpout, @explicit);
                     Port.Cells gflow = Port.NewCells();
+                    Port.Cells gsum = Port.NewCells();
                     int vis = cols;
                     int free = 0;
                     int line = Port.CellsAt(widths, b);
@@ -4872,8 +4894,14 @@ internal static class Round {
                     }
                     Gridtrack.GtResolve(tracks, line, Gridtrack.GtDefinite(), rtracks);
                     Port.CellsDrop(gitems, 0);
+                    // BG2d (D1733): each item folds into the columns' measure
+                    // summary (`nome.gridmeasure`) as it is read -- its row
+                    // pushed onto `gitems`, folded, and given back; the BG
+                    // oracle keeps every row to size the columns again.
+                    Gridmeasure.GmBegin(gsum, rtracks);
                     while (i < got) {
                         int kid = Port.CellsAt(gflow, i);
+                        int gmark = Port.CellsLen(gitems);
                         int edge = (Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineEnd())) + (Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd())));
                         int lo = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin());
                         int hi = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMax());
@@ -4916,6 +4944,10 @@ internal static class Round {
                             Port.CellsPush(gitems, lo + edge);
                             Port.CellsPush(gitems, hi + edge);
                         }
+                        Gridmeasure.GmFoldItems(gsum, rtracks, gitems, gmark / 5, Port.CellsLen(gitems) / 5);
+                        if (Running.RnBgOracle() == 0) {
+                            Port.CellsDrop(gitems, gmark);
+                        }
                         i += 1;
                     }
                     // css-grid-1 12.8: `auto` tracks stretch only under a
@@ -4924,7 +4956,11 @@ internal static class Round {
                     if (Blocklayout.BmAt(model, b, Blocklayout.BmJustify()) == Flexmain.MnJustifyNormal()) {
                         stretchAuto = 1;
                     }
-                    Gridtrack.GtSize(rtracks, gitems, sizes, gscratch, line, stretchAuto, Gridtrack.GtDefinite());
+                    if (Running.RnBgOracle() == 1) {
+                        RdGridColsOracle(gsum, rtracks, gitems, sizes, gscratch, line, stretchAuto);
+                    } else {
+                        Gridmeasure.GmSize(gsum, rtracks, gitems, sizes, gscratch, line, stretchAuto, Gridtrack.GtDefinite());
+                    }
                     // `justify-content` (D964): the space the tracks
                     // leave in the content width, before each column by
                     // `nome.flexmain`'s arithmetic over the column count.

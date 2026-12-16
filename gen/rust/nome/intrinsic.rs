@@ -6,10 +6,12 @@ use crate::nome::aspectratio::*;
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::display::*;
+use crate::nome::flexmeasure::*;
 use crate::nome::layoutplans::*;
 use crate::nome::lines::*;
 use crate::nome::lu::*;
 use crate::nome::para::*;
+use crate::nome::running::*;
 use crate::nome::sizing::*;
 use crate::nome::stacking::*;
 use crate::nome::usedtext::*;
@@ -396,8 +398,87 @@ pub(crate) fn in_fill_pre(boxes: &mut crate::port::Cells, kids: &mut crate::port
     }
     return 0;
 }
+pub(crate) fn in_fold_every(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // THE BG2d ORACLE'S REFERENCE (D1732): `in-fill-fold`'s loop as it
+    // was, every child at once, its min and max (before the aspect
+    // ratio) pushed onto `out`.
+    let many: i32 = bx_at(boxes, r#box, bf_count());
+    let mut wmin: i32 = 0;
+    let mut wmax: i32 = 0;
+    let mut run: i32 = 0;
+    let mut c: i32 = 0;
+    while c < many {
+        let kid: i32 = bx_kid(boxes, kids, r#box, c);
+        if in_counts(facts, model, kid) == 1 {
+            if af_at(facts, kid, af_clear()) != 0 {
+                wmax = lu_max(wmax, run);
+                run = 0;
+            }
+            let kmin: i32 = in_at(intr, kid, in_min());
+            wmin = lu_max(wmin, in_outer(model, kid, kmin));
+            let kmax: i32 = in_at(intr, kid, in_max());
+            let komax: i32 = in_outer(model, kid, kmax);
+            if in_is_float(facts, model, kid) == 1 {
+                run = lu_add(run, komax);
+            } else {
+                wmax = lu_max(wmax, lu_max(run, komax));
+                run = 0;
+            }
+        }
+        c += 1;
+    }
+    crate::port::cells_push(out, wmin);
+    crate::port::cells_push(out, lu_max(wmax, run));
+    return 0;
+}
+pub fn in_fold_flex_kids(mut sum: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32, from: i32, to: i32) -> i32 {
+    // BG2d (D1732): children `from`..`to` of flex container `box` into
+    // its width summary (`nome.flexmeasure`) -- the call a windowed
+    // projection makes with the items one window holds.
+    let mut c: i32 = from;
+    while c < to {
+        let kid: i32 = bx_kid(boxes, kids, r#box, c);
+        if in_counts(facts, model, kid) == 1 {
+            let kmin: i32 = in_at(intr, kid, in_min());
+            let kmax: i32 = in_at(intr, kid, in_max());
+            let omin: i32 = in_outer(model, kid, kmin);
+            let omax: i32 = in_outer(model, kid, kmax);
+            let fl: i32 = in_is_float(facts, model, kid);
+            let cl: i32 = af_at(facts, kid, af_clear());
+            fm_fold_width(sum, omin, omax, fl, cl);
+        }
+        c += 1;
+    }
+    return to - from;
+}
+pub(crate) fn in_fill_flex(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // BG2d (D1732): A COLUMN FLEX CONTAINER'S SHRINK-TO-FIT WIDTHS from
+    // its width summary -- the widest outer contribution at each end --
+    // which its items fold into a window at a time; under the BG oracle
+    // the every-child fold (`in-fold-every`) must agree, else a panic.
+    let sum: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let many: i32 = bx_at(boxes, r#box, bf_count());
+    // BOUND FIRST: Rust refuses `boxes` lent to the call and to an
+    // argument in it (E0499, kin#10).
+    fm_width_begin(sum);
+    in_fold_flex_kids(sum, boxes, kids, facts, model, intr, r#box, 0, many);
+    if rn_bg_oracle() == 1 {
+        let old: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        in_fold_every(boxes, kids, facts, model, intr, r#box, old);
+        if (crate::port::cells_at(old, 0) != fm_width_min(sum)) || (crate::port::cells_at(old, 1) != fm_width_max(sum)) {
+            panic!("{}", "BG2d oracle: a column flex container's measured widths differ");
+        }
+    }
+    let wmin: i32 = fm_width_min(sum);
+    let wmax: i32 = fm_width_max(sum);
+    in_set(intr, r#box, ar_intrinsic(model, r#box, wmin), ar_intrinsic(model, r#box, wmax));
+    return 0;
+}
 pub(crate) fn in_fill_fold(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32) -> i32 {
     // `in-fill-row`'s fold over the children (D1669 split it out).
+    if bx_at(boxes, r#box, bf_inner()) == it_flex() {
+        return in_fill_flex(boxes, kids, facts, model, intr, r#box);
+    }
     let many: i32 = bx_at(boxes, r#box, bf_count());
     let mut wmin: i32 = 0;
     let mut wmax: i32 = 0;

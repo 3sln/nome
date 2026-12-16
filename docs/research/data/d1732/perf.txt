@@ -1,0 +1,6 @@
+flexgrid   base min 2.59 med 2.68  new min 2.55 med 2.66  (-1.4% min)
+book48     base min 0.85 med 0.89  new min 0.84 med 0.90  (-1.4% min)
+smalldocs  base min 0.42 med 0.47  new min 0.45 med 0.49  (+7.9% min)
+pdfs same 45 differ 0
+rerun 11 rounds: smalldocs  base min 0.48 med 0.51  new min 0.47 med 0.51  (-1.8% min)
+rerun 11 rounds: pdfs same 40 differ 0

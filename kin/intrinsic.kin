@@ -68,6 +68,8 @@
 (ns nome.intrinsic
   (:require [nome.layoutplans :refer [mp-flags mp-eval]]
             [nome.display :refer [it-flex]]
+            [nome.flexmeasure :refer [fm-width-begin fm-fold-width fm-width-min fm-width-max]]
+            [nome.running :refer [rn-bg-oracle]]
             [nome.boxtree :refer [bf-inner bf-el]]
             [nome.usedtext :refer [ut-container-type]]
             [nome.stacking :refer [sk-size-contained]]
@@ -91,7 +93,7 @@
             [nome.lines :refer [ln-line-count ln-line-width ln-ow-normal
                                 ln-ow-anywhere]]
             [nome.para :refer [pa-context pa-lines pa-lines-t pa-lines-t-x]]
-            [kin.lang :refer [defn declarefn return let set while if comment
+            [kin.lang :refer [defn declarefn return let set while if comment panic
                               do + - * < > <= >= == != quot bit-and and or]]))
 
 ;; ------------------------------------------------------------- the arena
@@ -480,9 +482,71 @@
           (return 1))))
   (return 0))
 
+(defn ^I32 in-fold-every [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                          ^Cells intr ^I32 box ^:mut ^Cells out]
+  (comment "THE BG2d ORACLE'S REFERENCE (D1732): `in-fill-fold`'s loop as it")
+  (comment "was, every child at once, its min and max (before the aspect")
+  (comment "ratio) pushed onto `out`.")
+  (let [^I32 many (bx-at boxes box (bf-count))
+        ^:mut ^I32 wmin 0 ^:mut ^I32 wmax 0 ^:mut ^I32 run 0 ^:mut ^I32 c 0]
+    (while (< c many)
+      (do (let [^I32 kid (bx-kid boxes kids box c)]
+            (if (== (in-counts facts model kid) 1)
+              (do (if (!= (af-at facts kid (af-clear)) 0)
+                    (do (set wmax (lu-max wmax run)) (set run 0)))
+                  (let [^I32 kmin (in-at intr kid (in-min))]
+                    (set wmin (lu-max wmin (in-outer model kid kmin))))
+                  (let [^I32 kmax (in-at intr kid (in-max))
+                        ^I32 komax (in-outer model kid kmax)]
+                    (if (== (in-is-float facts model kid) 1)
+                      (set run (lu-add run komax))
+                      (do (set wmax (lu-max wmax (lu-max run komax))) (set run 0)))))))
+          (set c (+ c 1))))
+    (cells-push out wmin) (cells-push out (lu-max wmax run)))
+  (return 0))
+
+(defn ^:pub ^I32 in-fold-flex-kids [^:mut ^Cells sum ^Cells boxes ^Cells kids
+                                    ^Cells facts ^Cells model ^Cells intr ^I32 box
+                                    ^I32 from ^I32 to]
+  (comment "BG2d (D1732): children `from`..`to` of flex container `box` into")
+  (comment "its width summary (`nome.flexmeasure`) -- the call a windowed")
+  (comment "projection makes with the items one window holds.")
+  (let [^:mut ^I32 c from]
+    (while (< c to)
+      (do (let [^I32 kid (bx-kid boxes kids box c)]
+            (if (== (in-counts facts model kid) 1)
+              (let [^I32 kmin (in-at intr kid (in-min)) ^I32 kmax (in-at intr kid (in-max))
+                    ^I32 omin (in-outer model kid kmin) ^I32 omax (in-outer model kid kmax)
+                    ^I32 fl (in-is-float facts model kid) ^I32 cl (af-at facts kid (af-clear))]
+                (fm-fold-width sum omin omax fl cl))))
+          (set c (+ c 1)))))
+  (return (- to from)))
+
+(defn ^I32 in-fill-flex [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                         ^:mut ^Cells intr ^I32 box]
+  (comment "BG2d (D1732): A COLUMN FLEX CONTAINER'S SHRINK-TO-FIT WIDTHS from")
+  (comment "its width summary -- the widest outer contribution at each end --")
+  (comment "which its items fold into a window at a time; under the BG oracle")
+  (comment "the every-child fold (`in-fold-every`) must agree, else a panic.")
+  (let [^Cells sum (new-cells) ^I32 many (bx-at boxes box (bf-count))]
+    (comment "BOUND FIRST: Rust refuses `boxes` lent to the call and to an")
+    (comment "argument in it (E0499, kin#10).")
+    (fm-width-begin sum)
+    (in-fold-flex-kids sum boxes kids facts model intr box 0 many)
+    (if (== (rn-bg-oracle) 1)
+      (let [^Cells old (new-cells)]
+        (in-fold-every boxes kids facts model intr box old)
+        (if (or (!= (cells-at old 0) (fm-width-min sum)) (!= (cells-at old 1) (fm-width-max sum)))
+          (panic "BG2d oracle: a column flex container's measured widths differ"))))
+    (let [^I32 wmin (fm-width-min sum) ^I32 wmax (fm-width-max sum)]
+      (in-set intr box (ar-intrinsic model box wmin) (ar-intrinsic model box wmax))))
+  (return 0))
+
 (defn ^I32 in-fill-fold [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                          ^:mut ^Cells intr ^Blob t ^Cells rows ^I32 box]
   (comment "`in-fill-row`'s fold over the children (D1669 split it out).")
+  (if (== (bx-at boxes box (bf-inner)) (it-flex))
+    (return (in-fill-flex boxes kids facts model intr box)))
   ;; `many` and `c` rather than `n` and `k`: kin's `let` does not open a block,
   ;; so C# and Java refuse a second local with a name a sibling scope already
   ;; used (CS0128) -- and the walk above this one has both.

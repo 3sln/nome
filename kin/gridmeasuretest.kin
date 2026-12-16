@@ -1,0 +1,233 @@
+;; BG2d (D1733): the measure pass of a grid -- its column tracks from
+;; `nome.gridmeasure`'s summary and its rows from `bl-gr-*`'s.
+;;
+;; THE COLUMNS. `gm-size` from the summary must give `gt-size`'s base size
+;; and growth limit for every track from every item at once (the solve
+;; before the pass, and the BG oracle's `rd-grid-cols-oracle`): generated
+;; track lists of lengths, `auto`, `min-content`, `max-content`,
+;; `fit-content()` and flexible maximums, items of span nought, one and
+;; several, in flexible tracks and across them, under all three sizing
+;; constraints, with and without the stretch, at every room -- folded first
+;; to last and last to first.
+;;
+;; THE ROWS. `bl-gr-resolve` from the summary must give what
+;; `bl-grid-rows-every` gives from every item's entry (the BG oracle's
+;; `bl-grid-rows-oracle`): every one of the five runs and the flex fraction,
+;; over generated row tables (explicit and implicit rows, length, intrinsic
+;; and flexible maximums) and entries -- items of span one, many to a row,
+;; spanning items, subgrids' items, spans past the grid -- under a definite
+;; height and an indefinite one, with gaps.
+(ns nome.gridmeasuretest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.gridtrack :refer [gt-length gt-auto gt-min-content gt-max-content
+                                    gt-flex gt-fit-content gt-definite gt-size]]
+            [nome.gridmeasure :refer [gm-begin gm-fold-item gm-size gm-kept]]
+            [nome.blocklayout :refer [bl-gr-begin bl-gr-fold bl-gr-resolve bl-gr-stride
+                                      bl-grid-rows-every]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != and or quot rem]]))
+
+(defn ^I32 next-rand [^I32 x]
+  (return (rem (+ (* x 75) 74) 65537)))
+
+(defn ^I32 same [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+;; The rows' runs but the fourth, each item's scratch, dead once sized.
+(defn ^I32 same-rows [^Cells a ^Cells b ^I32 nrows]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (or (< i (* nrows 3)) (>= i (* nrows 4)))
+            (if (!= (cells-at a i) (cells-at b i)) (return 0)))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 fold-columns [^:mut ^Cells sum ^Cells tracks ^Cells items ^I32 backward]
+  (gm-begin sum tracks)
+  (let [^I32 m (quot (cells-len items) 5) ^:mut ^I32 i 0]
+    (while (< i m)
+      (do (let [^:mut ^I32 k i]
+            (if (== backward 1) (set k (- (- m 1) i)))
+            (let [^I32 at (* k 5)]
+              (gm-fold-item sum tracks (cells-at items at) (cells-at items (+ at 1))
+                            (cells-at items (+ at 2)) (cells-at items (+ at 3))
+                            (cells-at items (+ at 4)))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 pick-min [^I32 x]
+  (let [^I32 k (rem x 4)]
+    (if (== k 0) (return (gt-length)))
+    (if (== k 1) (return (gt-auto)))
+    (if (== k 2) (return (gt-min-content)))
+    (return (gt-max-content))))
+
+(defn ^I32 pick-max [^I32 x]
+  (let [^I32 k (rem x 6)]
+    (if (== k 0) (return (gt-length)))
+    (if (== k 1) (return (gt-auto)))
+    (if (== k 2) (return (gt-min-content)))
+    (if (== k 3) (return (gt-max-content)))
+    (if (== k 4) (return (gt-flex)))
+    (return (gt-fit-content))))
+
+(deftest test-a-grids-column-summary-gives-every-items-tracks
+  (let [^Cells tracks (new-cells) ^Cells items (new-cells) ^Cells sum (new-cells)
+        ^Cells back (new-cells) ^Cells scratch (new-cells) ^Cells tmp (new-cells)
+        ^Cells want (new-cells) ^Cells got (new-cells) ^Cells got-back (new-cells)
+        ^:mut ^I32 x 3 ^:mut ^I32 trial 0 ^:mut ^I32 wrong 0 ^:mut ^I32 unordered 0
+        ^:mut ^I32 kept 0 ^:mut ^I32 flexed 0]
+    (while (< trial 3000)
+      (let [^I32 n (+ 1 (rem trial 8)) ^:mut ^I32 c 0 ^:mut ^I32 m 0 ^:mut ^I32 fl 0
+            ^I32 constraint (rem (quot trial 8) 3) ^I32 stretch (rem (quot trial 24) 2)]
+        (cells-drop tracks 0) (cells-drop items 0)
+        (while (< c n)
+          (do (set x (next-rand x))
+              (let [^I32 mink (pick-min x) ^:mut ^I32 maxk (gt-auto)
+                    ^:mut ^I32 mina 0 ^:mut ^I32 maxa 0]
+                (set x (next-rand x)) (set maxk (pick-max x))
+                (set x (next-rand x)) (set mina (* 64 (rem x 120)))
+                (set x (next-rand x)) (set maxa (* 64 (rem x 200)))
+                (if (== maxk (gt-flex)) (do (set maxa (* 250 (+ 1 (rem x 12)))) (set fl 1)))
+                (cells-push tracks mink) (cells-push tracks mina)
+                (cells-push tracks maxk) (cells-push tracks maxa))
+              (set c (+ c 1))))
+        (set x (next-rand x)) (set m (rem x 20))
+        (set c 0)
+        (while (< c m)
+          (do (set x (next-rand x))
+              (let [^I32 first (rem x n) ^:mut ^I32 span 1
+                    ^:mut ^I32 least 0 ^:mut ^I32 lo 0 ^:mut ^I32 hi 0]
+                (set x (next-rand x))
+                (if (< (rem x 10) 4) (set span (+ 1 (rem x (- n first)))))
+                (if (== (rem x 13) 0) (set span 0))
+                (set x (next-rand x)) (set lo (* 64 (rem x 160)))
+                (set x (next-rand x)) (set least (* 64 (rem x 100)))
+                (if (> least lo) (set least lo))
+                (set x (next-rand x)) (set hi (+ lo (* 64 (rem x 240))))
+                (if (> span 1) (set hi (+ hi (* 64 (* span 50)))))
+                (cells-push items first) (cells-push items span) (cells-push items least)
+                (cells-push items lo) (cells-push items hi))
+              (set c (+ c 1))))
+        (let [^I32 avail (* 64 (rem (* trial 7) 1200))]
+          (gt-size tracks items want scratch avail stretch constraint)
+          (fold-columns sum tracks items 0)
+          (fold-columns back tracks items 1)
+          (gm-size sum tracks tmp got scratch avail stretch constraint)
+          (gm-size back tracks tmp got-back scratch avail stretch constraint)
+          (if (== (same got want) 0) (set wrong (+ wrong 1)))
+          (if (== (same got-back want) 0) (set unordered (+ unordered 1)))
+          (if (> (gm-kept sum) 0) (set kept (+ kept 1)))
+          (set flexed (+ flexed fl)))
+        (set trial (+ trial 1))))
+    (assert-eq wrong 0 "the summary's tracks are gt-size's from every item")
+    (assert-eq unordered 0 "and the same when the items are folded last first")
+    (assert-that (> kept 1500) "most grids kept a spanning or flexible item (2,099 of 3,000)")
+    (assert-that (> flexed 1400) "and half had a flexible track (1,528)")))
+
+(defn ^I32 row-table [^:mut ^Cells model ^I32 gexp ^I32 seed]
+  (comment "A row table at 0: the explicit count, four cells a row, the")
+  (comment "implicit row's four, then a flag a row (none collapsed).")
+  (cells-drop model 0)
+  (cells-push model gexp)
+  (let [^:mut ^I32 x seed ^:mut ^I32 r 0]
+    (while (<= r gexp)
+      (do (set x (next-rand x))
+          (let [^I32 mink (pick-min x) ^:mut ^I32 maxk (gt-auto) ^:mut ^I32 maxa 0]
+            (set x (next-rand x))
+            (let [^I32 k (rem x 4)]
+              (if (== k 0) (do (set maxk (gt-length)) (set maxa (* 64 (rem x 150)))))
+              (if (== k 1) (do (set maxk (gt-flex)) (set maxa (* 250 (+ 1 (rem x 12))))))
+              (if (== k 2) (set maxk (gt-max-content))))
+            (set x (next-rand x))
+            (cells-push model mink) (cells-push model (* 64 (rem x 90)))
+            (cells-push model maxk) (cells-push model maxa))
+          (set r (+ r 1))))
+    (set r 0)
+    (while (< r gexp)
+      (do (cells-push model 0) (set r (+ r 1))))
+    (return x)))
+
+(deftest test-a-grids-row-summary-gives-every-items-rows
+  (let [^Cells model (new-cells) ^Cells items (new-cells) ^Cells sum (new-cells)
+        ^Cells back (new-cells) ^Cells scratch (new-cells)
+        ^Cells want (new-cells) ^Cells got (new-cells) ^Cells got-back (new-cells)
+        ^:mut ^I32 x 9 ^:mut ^I32 trial 0 ^:mut ^I32 wrong 0 ^:mut ^I32 unordered 0
+        ^:mut ^I32 shared 0 ^:mut ^I32 fractions 0 ^:mut ^I32 spanned 0]
+    (while (< trial 3000)
+      (let [^I32 nrows (+ 1 (rem trial 9)) ^:mut ^I32 gexp 0 ^:mut ^I32 gtab 0
+            ^I32 gfdef (rem (quot trial 9) 2) ^:mut ^I32 rgap 0 ^:mut ^I32 m 0
+            ^:mut ^I32 c 0 ^:mut ^I32 two 0 ^:mut ^I32 sp 0]
+        (set x (next-rand x)) (set gexp (rem x (+ nrows 1)))
+        (set x (next-rand x)) (set rgap (* 64 (rem x 3)))
+        (set x (row-table model gexp x))
+        (if (== (rem trial 7) 0) (set gtab -1))
+        (cells-drop items 0)
+        (set x (next-rand x)) (set m (rem x 24))
+        (while (< c m)
+          (do (set x (next-rand x))
+              (let [^I32 row (rem x nrows) ^:mut ^I32 rows 1 ^:mut ^I32 kind 0
+                    ^:mut ^I32 outer 0 ^:mut ^I32 floor 0 ^:mut ^I32 cmin 0]
+                (set x (next-rand x))
+                (if (< (rem x 10) 3) (set rows (+ 1 (rem x (+ (- nrows row) 1)))))
+                (if (== (rem x 19) 0) (set rows 0))
+                (set x (next-rand x))
+                (if (== (rem x 8) 0) (set kind 1))
+                (if (== (rem x 11) 0) (set kind 2))
+                (if (and (== kind 1) (> (+ row rows) nrows)) (set rows 1))
+                (set x (next-rand x)) (set outer (* 64 (- (rem x 260) 10)))
+                (set x (next-rand x)) (set floor (* 64 (rem x 200)))
+                (if (> floor outer) (set floor outer))
+                (if (< floor 0) (set floor 0))
+                (set x (next-rand x)) (set cmin (* 64 (rem x 200)))
+                (if (> cmin outer) (set cmin outer))
+                (if (== kind 1) (do (set floor 0) (set cmin 0)))
+                (if (> rows 1) (set sp 1))
+                (cells-push items row) (cells-push items rows) (cells-push items outer)
+                (cells-push items floor) (cells-push items cmin) (cells-push items kind))
+              (set c (+ c 1))))
+        (comment "two items of span one sharing a row")
+        (let [^:mut ^I32 i 0]
+          (while (< i m)
+            (do (let [^:mut ^I32 j (+ i 1)]
+                  (while (< j m)
+                    (do (if (and (== (cells-at items (+ (* i 6) 1)) 1)
+                                 (and (== (cells-at items (+ (* j 6) 1)) 1)
+                                      (== (cells-at items (* i 6)) (cells-at items (* j 6)))))
+                          (set two 1))
+                        (set j (+ j 1)))))
+                (set i (+ i 1)))))
+        (let [^I32 expected (bl-grid-rows-every model want items gtab gexp nrows rgap gfdef)]
+          (bl-gr-begin sum nrows) (bl-gr-begin back nrows)
+          (let [^I32 total (quot (cells-len items) (bl-gr-stride)) ^:mut ^I32 q 0]
+            (while (< q total)
+              (do (let [^I32 a (* q 6) ^I32 b (* (- (- total 1) q) 6)]
+                    (bl-gr-fold sum (cells-at items a) (cells-at items (+ a 1))
+                                (cells-at items (+ a 2)) (cells-at items (+ a 3))
+                                (cells-at items (+ a 4)) (cells-at items (+ a 5)))
+                    (bl-gr-fold back (cells-at items b) (cells-at items (+ b 1))
+                                (cells-at items (+ b 2)) (cells-at items (+ b 3))
+                                (cells-at items (+ b 4)) (cells-at items (+ b 5))))
+                  (set q (+ q 1)))))
+          (let [^I32 frac (bl-gr-resolve sum model got scratch gtab gexp rgap gfdef)
+                ^I32 frac-back (bl-gr-resolve back model got-back scratch gtab gexp rgap gfdef)]
+            (if (or (!= frac expected) (== (same-rows got want nrows) 0)) (set wrong (+ wrong 1)))
+            (if (or (!= frac-back expected) (== (same-rows got-back want nrows) 0))
+              (set unordered (+ unordered 1)))
+            (if (> expected 0) (set fractions (+ fractions 1)))))
+        (set shared (+ shared two))
+        (set spanned (+ spanned sp))
+        (set trial (+ trial 1))))
+    (assert-eq wrong 0 "the summary's rows and flex fraction are every item's")
+    (assert-eq unordered 0 "and the same when the items are folded last first")
+    (assert-that (> shared 1500) "most grids had two items of span one in a row (2,476 of 3,000)")
+    (assert-that (> fractions 100) "some asked a flex fraction of an indefinite height (168)")
+    (assert-that (> spanned 1500) "and most had a spanning item (2,233)")))

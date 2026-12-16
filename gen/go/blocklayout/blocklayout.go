@@ -13,6 +13,7 @@ import (
 	"nome/flexcross"
 	"nome/flexline"
 	"nome/flexmain"
+	"nome/flexmeasure"
 	"nome/floats"
 	"nome/fragment"
 	"nome/gridtrack"
@@ -6802,6 +6803,9 @@ func blColItem(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *p
 				z += 1
 			}
 		}
+		if push == 3 {
+			flexmeasure.FmFoldItem(cands, 0, 0, 0, 0, 0, 0, 0)
+		}
 		return 0
 	}
 	if push == 1 {
@@ -6813,7 +6817,31 @@ func blColItem(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *p
 		port.CellsPush(cands, hi)
 		port.CellsPush(cands, extra)
 	}
+	// BG2d (D1732): `push` 3 folds the item into a column line's
+	// measure summary (`nome.flexmeasure`) instead: six cells and the
+	// extra added to the line's total.
+	if push == 3 {
+		var grow int32 = BmAt(model, kb, BmFlexGrow())
+		var shrink int32 = BmAt(model, kb, BmFlexShrink())
+		flexmeasure.FmFoldItem(cands, base, hyp, grow, shrink, lo, hi, extra)
+	}
 	return hyp + extra
+}
+
+func BlColFoldItems(sum *port.Cells, frags *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, from int32, to int32) int32 {
+	kidbufV := kidbuf.V
+	// BG2d (D1732): a column flex line's items `from`..`to` (their
+	// fragments in `kidbuf` from `kmark`, three cells each) folded into
+	// its measure summary -- the call a windowed projection makes with
+	// the items one window holds. Answers their outer hypothetical
+	// heights' sum, what the line is when the column has no height.
+	var room int32 = 0
+	var fi int32 = from
+	for fi < to {
+		room += blColItem(sum, frags, model, facts, box, kidbufV[kmark+(fi*3)], 3)
+		fi += 1
+	}
+	return room
 }
 
 func blColOuter(frags *port.Cells, model *port.Cells, f int32) int32 {
@@ -6988,6 +7016,35 @@ func blColWrapReverse(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, 
 	return placed
 }
 
+func blColLineOracle(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, ls int32, le int32, room int32, wat int32) int32 {
+	kidbufV := kidbuf.V
+	// THE BG2d ORACLE for a column line (D1732; `rn-bg-oracle`, the BG
+	// gate build): its items' seven cells each, every one at once, and
+	// `fx-resolve-at` over them -- the solve before the measure pass --
+	// must give the targets, frozen flags and violations the summary
+	// gave at `wat`, else a panic.
+	var got *port.Cells = port.NewCells()
+	var n int32 = le - ls
+	var fi int32 = ls
+	var i int32 = 0
+	port.CellsDrop(cands, 0)
+	for fi < le {
+		blColItem(cands, frags, model, facts, box, kidbufV[kmark+(fi*3)], 1)
+		fi += 1
+	}
+	flexline.FxResolveAt(cands, room, got, 0)
+	if port.CellsLen(got) != (3 * n) {
+		panic("BG2d oracle: a column line resolved another item count")
+	}
+	for i < (3 * n) {
+		if port.CellsAt(got, i) != kidbufV[wat+i] {
+			panic("BG2d oracle: a column line's measured main size differs")
+		}
+		i += 1
+	}
+	return 0
+}
+
 func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *port.Cells, cands *port.Cells, box int32, kmark int32, ls int32, le int32, gap int32, justify int32, definite int32, content int32, inner int32, eis int32, ebs int32, reverse int32, wrap int32, xoff int32, lplus int32) int32 {
 	fragsV := frags.V
 	// One line of a column, items `ls` to `le`: §9.7 along the block
@@ -6998,13 +7055,14 @@ func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *
 	// as (D972).
 	var m int32 = le - ls
 	var room int32 = 0
-	var fi int32 = ls
+	var msum *port.Cells = port.NewCells()
 	// §9.7 ALONG THE BLOCK AXIS, the working set on top of `kidbuf`.
-	port.CellsDrop(cands, 0)
-	for fi < le {
-		room += blColItem(cands, frags, model, facts, box, port.CellsAt(kidbuf, kmark+(fi*3)), 1)
-		fi += 1
-	}
+	// BG2d (D1732): from the line's measure summary (`nome.flexmeasure`,
+	// six cells an item and the extra total), which a windowed
+	// projection folds a window of items at a time; the BG oracle
+	// resolves the line again from every item (`bl-col-line-oracle`).
+	flexmeasure.FmBegin(msum)
+	room = BlColFoldItems(msum, frags, model, facts, box, kidbuf, kmark, ls, le)
 	if definite == 1 {
 		room = content
 		if m > 1 {
@@ -7013,7 +7071,10 @@ func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *
 	}
 	var wat int32 = port.CellsLen(kidbuf)
 	var r int32 = 0
-	flexline.FxResolveAt(cands, room, kidbuf, wat)
+	flexmeasure.FmResolve(msum, cands, room, kidbuf, wat)
+	if running.RnBgOracle() == 1 {
+		blColLineOracle(cands, frags, model, facts, box, kidbuf, kmark, ls, le, room, wat)
+	}
 	for r < m {
 		var fr int32 = port.CellsAt(kidbuf, kmark+((ls+r)*3))
 		var kr int32 = fragment.FrAt(frags, fr, fragment.FfBox())
@@ -11335,6 +11396,306 @@ func blGridCarryStops(frags *port.Cells, links *port.Cells, results *port.Cells,
 	return cstop
 }
 
+func BlGrHead() int32 {
+	return 5
+}
+
+func BlGrRowStride() int32 {
+	return 3
+}
+
+func BlGrStride() int32 {
+	return 6
+}
+
+func BlGrBegin(sum *port.Cells, nrows int32) int32 {
+	port.CellsDrop(sum, 0)
+	port.CellsPush(sum, nrows)
+	port.CellsPush(sum, 2)
+	port.CellsPush(sum, 0)
+	port.CellsPush(sum, 0)
+	port.CellsPush(sum, 0)
+	port.CellsFill(sum, nrows*BlGrRowStride(), 0)
+	return 0
+}
+
+func BlGrBeginEvery(sum *port.Cells, nrows int32) int32 {
+	// A summary that folds nothing: every entry kept as it came.
+	BlGrBegin(sum, nrows)
+	port.CellsSet(sum, 4, 1)
+	return 0
+}
+
+func blGrKeep(sum *port.Cells, row int32, rows int32, outer int32, floor int32, cmin int32, kind int32) int32 {
+	port.CellsPush(sum, row)
+	port.CellsPush(sum, rows)
+	port.CellsPush(sum, outer)
+	port.CellsPush(sum, floor)
+	port.CellsPush(sum, cmin)
+	port.CellsPush(sum, kind)
+	port.CellsSet(sum, 2, port.CellsAt(sum, 2)+1)
+	return 0
+}
+
+func BlGrFold(sum *port.Cells, row int32, rows int32, outer int32, floor int32, cmin int32, kind int32) int32 {
+	// One entry into the rows' summary, after those before it.
+	var n int32 = port.CellsAt(sum, 0)
+	port.CellsSet(sum, 3, port.CellsAt(sum, 3)+1)
+	if (kind != 1) && (rows > port.CellsAt(sum, 1)) {
+		port.CellsSet(sum, 1, rows)
+	}
+	if port.CellsAt(sum, 4) == 1 {
+		return blGrKeep(sum, row, rows, outer, floor, cmin, kind)
+	}
+	if kind == 2 {
+		return 0
+	}
+	if (kind == 0) && (rows <= 0) {
+		return 0
+	}
+	if (kind == 0) && ((rows == 1) && ((row >= 0) && (row < n))) {
+		var at int32 = BlGrHead() + (row * BlGrRowStride())
+		if (port.CellsAt(sum, at) == 0) || (outer > port.CellsAt(sum, at+1)) {
+			port.CellsSet(sum, at+1, outer)
+		}
+		port.CellsSet(sum, at, 1)
+		if floor > port.CellsAt(sum, at+2) {
+			port.CellsSet(sum, at+2, floor)
+		}
+		return 1
+	}
+	blGrKeep(sum, row, rows, outer, floor, cmin, kind)
+	return 0
+}
+
+func BlGrEntries(sum *port.Cells, out *port.Cells) int32 {
+	sumV := sum.V
+	// The summary as `bl-grid-rows-every`'s list: a row that saw items
+	// of span one as one such item, the kept entries, and the longest
+	// span as a subgrid's (kind 2) entry.
+	port.CellsDrop(out, 0)
+	var n int32 = sumV[0]
+	var r int32 = 0
+	for r < n {
+		var at int32 = BlGrHead() + (r * BlGrRowStride())
+		if sumV[at] == 1 {
+			port.CellsPush(out, r)
+			port.CellsPush(out, 1)
+			port.CellsPush(out, sumV[at+1])
+			port.CellsPush(out, sumV[at+2])
+			port.CellsPush(out, 0)
+			port.CellsPush(out, 0)
+		}
+		r += 1
+	}
+	var base int32 = BlGrHead() + (n * BlGrRowStride())
+	var total int32 = sumV[2] * BlGrStride()
+	var k int32 = 0
+	for k < total {
+		port.CellsPush(out, sumV[base+k])
+		k += 1
+	}
+	port.CellsPush(out, 0)
+	port.CellsPush(out, sumV[1])
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 2)
+	return 0
+}
+
+func BlGridRowsEvery(model *port.Cells, cands *port.Cells, items *port.Cells, gtab int32, gexp int32, nrows int32, rgap int32, gfdef int32) int32 {
+	itemsV := items.V
+	// The rows' intrinsic sizes from every entry of `items` at once
+	// (six cells each, above) into `cands`'s five runs; answers the flex
+	// fraction the items ask for under an indefinite height (`gfdef` 0).
+	var m int32 = int32(len(itemsV)) / BlGrStride()
+	var pass int32 = 0
+	var gspan int32 = 2
+	var gfrac int32 = 0
+	port.CellsDrop(cands, 0)
+	port.CellsFill(cands, nrows*5, 0)
+	if gtab >= 0 {
+		var r int32 = 0
+		for r < nrows {
+			if blGridRowKind(model, gtab, gexp, r, 0) == gridtrack.GtLength() {
+				port.CellsSet(cands, r, blGridRowKind(model, gtab, gexp, r, 1))
+			}
+			r += 1
+		}
+	}
+	for pass < gspan {
+		var i int32 = 0
+		for i < m {
+			var at int32 = i * BlGrStride()
+			var row int32 = itemsV[at]
+			var rows int32 = itemsV[at+1]
+			var outer int32 = itemsV[at+2]
+			var kind int32 = itemsV[at+5]
+			if (pass == 0) && ((kind != 1) && (rows > gspan)) {
+				gspan = rows
+			}
+			if kind == 1 {
+				if (pass == 0) && (rows == 1) {
+					if row < nrows {
+						port.CellsSet(cands, (nrows*2)+row, 1)
+					}
+					if outer > port.CellsAt(cands, row) {
+						port.CellsSet(cands, row, outer)
+					}
+				}
+				if (pass > 0) && (rows == (pass + 1)) {
+					blGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef, 0)
+				}
+			}
+			if kind == 0 {
+				if (pass == 0) && (rows == 1) {
+					if row < nrows {
+						var gfl int32 = itemsV[at+3]
+						port.CellsSet(cands, (nrows*2)+row, 1)
+						if gfl > port.CellsAt(cands, (nrows*4)+row) {
+							port.CellsSet(cands, (nrows*4)+row, gfl)
+						}
+					}
+					if outer > port.CellsAt(cands, row) {
+						port.CellsSet(cands, row, outer)
+					}
+				}
+				if (pass > 0) && (rows == (pass + 1)) {
+					var gcm int32 = itemsV[at+4]
+					blGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef, gcm)
+				}
+			}
+			i += 1
+		}
+		if pass == 0 {
+			blGridRowClamp(model, cands, gtab, gexp, nrows)
+		}
+		blGridSpanApply(cands, nrows)
+		pass += 1
+	}
+	if gfdef == 0 {
+		var fi int32 = 0
+		for fi < m {
+			var fat int32 = fi * BlGrStride()
+			if itemsV[fat+5] == 0 {
+				var frow int32 = itemsV[fat]
+				var frows int32 = itemsV[fat+1]
+				var fouter int32 = itemsV[fat+2]
+				var ghyp int32 = blGridFrItem(model, cands, gtab, gexp, nrows, rgap, frow, frows, fouter)
+				if ghyp > gfrac {
+					gfrac = ghyp
+				}
+			}
+			fi += 1
+		}
+	}
+	return gfrac
+}
+
+func BlGrResolve(sum *port.Cells, model *port.Cells, cands *port.Cells, scratch *port.Cells, gtab int32, gexp int32, rgap int32, gfdef int32) int32 {
+	sumV := sum.V
+	// The rows' intrinsic sizes from the summary alone (`scratch` holds
+	// its list): what `bl-grid-rows-every` gives from every item.
+	BlGrEntries(sum, scratch)
+	var nrows int32 = sumV[0]
+	return BlGridRowsEvery(model, cands, scratch, gtab, gexp, nrows, rgap, gfdef)
+}
+
+func blGrFoldSub(sum *port.Cells, frags *port.Cells, links *port.Cells, model *port.Cells, facts *port.Cells, kb int32, f int32, row int32, rows int32) int32 {
+	linksV := links.V
+	// Row subgrid `kb` (fragment `f`, from row `row`, `rows` of them):
+	// its span, then each of its items in the parent's rows as
+	// `bl-sub-contribute` reads them.
+	BlGrFold(sum, row, rows, 0, 0, 0, 2)
+	var first int32 = fragment.FrAt(frags, f, fragment.FfFirst())
+	var cnt int32 = fragment.FrAt(frags, f, fragment.FfCount())
+	var j int32 = 0
+	for j < cnt {
+		var cf int32 = linksV[(first+j)*fragment.FlStride()]
+		var kc int32 = fragment.FrAt(frags, cf, fragment.FfBox())
+		if kc >= 0 {
+			if adjoin.AfAt(facts, kc, adjoin.AfFlow()) == 1 {
+				var lr int32 = blSubSpan(model, kb, kc, rows, 0)
+				var ls int32 = blSubSpan(model, kb, kc, rows, 1)
+				var outer int32 = fragment.FrAt(frags, cf, fragment.FfBlockSize()) + (BlMargin(BmAt(model, kc, BmMarginBlockStart())) + BlMargin(BmAt(model, kc, BmMarginBlockEnd())))
+				if lr == 0 {
+					outer += BmAt(model, kb, BmEdgesBlockStart()) + BlMargin(BmAt(model, kb, BmMarginBlockStart()))
+				}
+				if (lr + ls) == rows {
+					outer += BmAt(model, kb, BmEdgesBlockEnd()) + BlMargin(BmAt(model, kb, BmMarginBlockEnd()))
+				}
+				BlGrFold(sum, row+lr, ls, outer, 0, 0, 1)
+			}
+		}
+		j += 1
+	}
+	return 0
+}
+
+func BlGridFoldItems(sum *port.Cells, frags *port.Cells, links *port.Cells, kidbuf *port.Cells, kmark int32, from int32, to int32, model *port.Cells, facts *port.Cells, tokens *port.Cells, boxes *port.Cells, box int32, r0 int32, gcarry int32, ginside int32, gtab int32, gexp int32) int32 {
+	kidbufV := kidbuf.V
+	// Grid `box`'s laid-out items `from`..`to` (fragments in `kidbuf`
+	// from `kmark`, three cells each) into its rows' summary, each as
+	// the sizing reads it from this fragment's first row `r0` -- the
+	// call a windowed projection makes with the items one window holds.
+	var nrows int32 = port.CellsAt(sum, 0)
+	var i int32 = from
+	for i < to {
+		var f int32 = kidbufV[kmark+(i*3)]
+		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
+		var row int32 = blGridStartIn(model, box, kb, r0, gcarry)
+		var rows int32 = (BlGridCell(model, box, kb, BmGridRow()) + BlGridCell(model, box, kb, BmGridRows())) - row
+		var outer int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) + (blGridTop(model, tokens, boxes, kb, row, r0, ginside) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
+		if BlSubRows(model, kb) == 1 {
+			blGrFoldSub(sum, frags, links, model, facts, kb, f, row, rows)
+		} else {
+			var gfl int32 = 0
+			var gcm int32 = blGridItemMin(model, facts, kb, outer)
+			if (rows == 1) && (row < nrows) {
+				var gmk int32 = blGridRowKind(model, gtab, gexp, row, 0)
+				gfl = blGridItemFloor(model, facts, kb, outer, gmk)
+			}
+			BlGrFold(sum, row, rows, outer, gfl, gcm, 0)
+		}
+		i += 1
+	}
+	return to - from
+}
+
+func blGridRowsOracle(frags *port.Cells, links *port.Cells, kidbuf *port.Cells, kmark int32, count int32, model *port.Cells, facts *port.Cells, tokens *port.Cells, boxes *port.Cells, box int32, r0 int32, gcarry int32, ginside int32, gtab int32, gexp int32, nrows int32, rgap int32, gfdef int32, cands *port.Cells, gfrac int32) int32 {
+	candsV := cands.V
+	// THE BG2d ORACLE for a grid's rows (D1733; `rn-bg-oracle`, the BG
+	// gate build): every item's entry kept as it came
+	// (`bl-gr-begin-every`) and the rows sized from that list -- every
+	// item at once, as before the measure pass -- must give each of the
+	// five runs and the flex fraction the summary gave, else a panic.
+	var every *port.Cells = port.NewCells()
+	var elist *port.Cells = port.NewCells()
+	var ecands *port.Cells = port.NewCells()
+	var i int32 = 0
+	BlGrBeginEvery(every, nrows)
+	BlGridFoldItems(every, frags, links, kidbuf, kmark, 0, count, model, facts, tokens, boxes, box, r0, gcarry, ginside, gtab, gexp)
+	var efrac int32 = BlGrResolve(every, model, ecands, elist, gtab, gexp, rgap, gfdef)
+	if efrac != gfrac {
+		panic("BG2d oracle: a grid's measured flex fraction differs")
+	}
+	if port.CellsLen(ecands) != int32(len(candsV)) {
+		panic("BG2d oracle: a grid's measured rows have another count")
+	}
+	// Run 3 is each item's own scratch, which nothing reads after it:
+	// its last contents are the last item's, and which is last differs.
+	for i < int32(len(candsV)) {
+		if (i < (nrows * 3)) || (i >= (nrows * 4)) {
+			if port.CellsAt(ecands, i) != candsV[i] {
+				panic("BG2d oracle: a grid's measured row differs")
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
 func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, mode int32, dir int32, bound int32, sizes int32) int32 {
 	// `bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the
 	// items wholly above the window and stops past the room or a
@@ -11540,19 +11901,12 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	// cleared in one growth (`cells-fill`), and a grid with no row table
 	// (every row `auto`, `bl-grid-row-kind`) skips the minimum loop,
 	// which sets nothing then.
-	port.CellsDrop(cands, 0)
-	port.CellsFill(cands, nrows*5, 0)
-	if gtab >= 0 {
-		var r int32 = 0
-		for r < nrows {
-			if blGridRowKind(model, gtab, gexp, r, 0) == gridtrack.GtLength() {
-				port.CellsSet(cands, r, blGridRowKind(model, gtab, gexp, r, 1))
-			}
-			r += 1
-		}
-	}
-	var pass int32 = 0
-	var gspan int32 = 2
+	// BG2d (D1733): the items fold into the rows' summary
+	// (`bl-grid-fold-items`, which a windowed projection calls a window
+	// of items at a time) and the rows are sized from it; the BG oracle
+	// sizes them again from every item (`bl-grid-rows-oracle`).
+	var grsum *port.Cells = port.NewCells()
+	var grlist *port.Cells = port.NewCells()
 	var gfdef int32 = 0
 	var gfrac int32 = 0
 	if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
@@ -11560,69 +11914,15 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			gfdef = 1
 		}
 	}
-	for pass < gspan {
-		var i int32 = 0
-		for i < count {
-			var f int32 = port.CellsAt(kidbuf, kmark+(i*3))
-			var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
-			var row int32 = blGridStartIn(model, box, kb, r0, gcarry)
-			var rows int32 = (BlGridCell(model, box, kb, BmGridRow()) + BlGridCell(model, box, kb, BmGridRows())) - row
-			var outer int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) + (blGridTop(model, tokens, boxes, kb, row, r0, ginside) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
-			var sub int32 = BlSubRows(model, kb)
-			// D1407: a row subgrid's items in its place.
-			if (pass == 0) && (rows > gspan) {
-				gspan = rows
-			}
-			if sub == 1 {
-				blSubContribute(cands, frags, links, model, facts, kb, f, row, rows, rgap, pass, nrows, gtab, gexp, gfdef)
-			}
-			if (pass == 0) && (sub == 0) {
-				if rows == 1 {
-					if row < nrows {
-						var gmk int32 = blGridRowKind(model, gtab, gexp, row, 0)
-						var gfl int32 = blGridItemFloor(model, facts, kb, outer, gmk)
-						port.CellsSet(cands, (nrows*2)+row, 1)
-						if gfl > port.CellsAt(cands, (nrows*4)+row) {
-							port.CellsSet(cands, (nrows*4)+row, gfl)
-						}
-					}
-					if outer > port.CellsAt(cands, row) {
-						port.CellsSet(cands, row, outer)
-					}
-				}
-			}
-			if (pass > 0) && (sub == 0) {
-				if rows == (pass + 1) {
-					var gcm int32 = blGridItemMin(model, facts, kb, outer)
-					blGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef, gcm)
-				}
-			}
-			i += 1
-		}
-		if pass == 0 {
-			blGridRowClamp(model, cands, gtab, gexp, nrows)
-		}
-		blGridSpanApply(cands, nrows)
-		pass += 1
+	BlGrBegin(grsum, nrows)
+	BlGridFoldItems(grsum, frags, links, kidbuf, kmark, 0, count, model, facts, tokens, boxes, box, r0, gcarry, ginside, gtab, gexp)
+	gfrac = BlGrResolve(grsum, model, cands, grlist, gtab, gexp, rgap, gfdef)
+	if running.RnBgOracle() == 1 {
+		blGridRowsOracle(frags, links, kidbuf, kmark, count, model, facts, tokens, boxes, box, r0, gcarry, ginside, gtab, gexp, nrows, rgap, gfdef, cands, gfrac)
 	}
 	// D1537: an indefinite height's flexible rows (12.7), once
 	// every other row is sized.
 	if gfdef == 0 {
-		var fi int32 = 0
-		for fi < count {
-			var ff int32 = port.CellsAt(kidbuf, kmark+(fi*3))
-			var fkb int32 = fragment.FrAt(frags, ff, fragment.FfBox())
-			var frow int32 = blGridStartIn(model, box, fkb, r0, gcarry)
-			var frows int32 = (BlGridCell(model, box, fkb, BmGridRow()) + BlGridCell(model, box, fkb, BmGridRows())) - frow
-			var fouter int32 = fragment.FrAt(frags, ff, fragment.FfBlockSize()) + (blGridTop(model, tokens, boxes, fkb, frow, r0, ginside) + BlMargin(BmAt(model, fkb, BmMarginBlockEnd())))
-			if BlSubRows(model, fkb) == 0 {
-				var ghyp int32 = blGridFrItem(model, cands, gtab, gexp, nrows, rgap, frow, frows, fouter)
-				if ghyp > gfrac {
-					gfrac = ghyp
-				}
-			}
-			fi += 1
-		}
 		var glo int32 = BmAt(model, box, BmMinBlock())
 		var ghi int32 = BmBlockMaxOf(model, box)
 		var gf int32 = blGridFrRows(model, cands, gtab, gexp, nrows, gfrac)

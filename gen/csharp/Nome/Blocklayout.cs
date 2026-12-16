@@ -6347,6 +6347,9 @@ internal static class Blocklayout {
                     z += 1;
                 }
             }
+            if (push == 3) {
+                Flexmeasure.FmFoldItem(cands, 0, 0, 0, 0, 0, 0, 0);
+            }
             return 0;
         }
         if (push == 1) {
@@ -6358,7 +6361,29 @@ internal static class Blocklayout {
             Port.CellsPush(cands, hi);
             Port.CellsPush(cands, extra);
         }
+        // BG2d (D1732): `push` 3 folds the item into a column line's
+        // measure summary (`nome.flexmeasure`) instead: six cells and the
+        // extra added to the line's total.
+        if (push == 3) {
+            int grow = BmAt(model, kb, BmFlexGrow());
+            int shrink = BmAt(model, kb, BmFlexShrink());
+            Flexmeasure.FmFoldItem(cands, @base, hyp, grow, shrink, lo, hi, extra);
+        }
         return hyp + extra;
+    }
+    public static int BlColFoldItems(Port.Cells sum, Port.Cells frags, Port.Cells model, Port.Cells facts, int box, Port.Cells kidbuf, int kmark, int from, int to) {
+        // BG2d (D1732): a column flex line's items `from`..`to` (their
+        // fragments in `kidbuf` from `kmark`, three cells each) folded into
+        // its measure summary -- the call a windowed projection makes with
+        // the items one window holds. Answers their outer hypothetical
+        // heights' sum, what the line is when the column has no height.
+        int room = 0;
+        int fi = from;
+        while (fi < to) {
+            room += BlColItem(sum, frags, model, facts, box, Port.CellsAt(kidbuf, kmark + (fi * 3)), 3);
+            fi += 1;
+        }
+        return room;
     }
     internal static int BlColOuter(Port.Cells frags, Port.Cells model, int f) {
         // A column item's outer height: nought for a strut (B24, D1400).
@@ -6518,6 +6543,33 @@ internal static class Blocklayout {
         }
         return placed;
     }
+    internal static int BlColLineOracle(Port.Cells cands, Port.Cells frags, Port.Cells model, Port.Cells facts, int box, Port.Cells kidbuf, int kmark, int ls, int le, int room, int wat) {
+        // THE BG2d ORACLE for a column line (D1732; `rn-bg-oracle`, the BG
+        // gate build): its items' seven cells each, every one at once, and
+        // `fx-resolve-at` over them -- the solve before the measure pass --
+        // must give the targets, frozen flags and violations the summary
+        // gave at `wat`, else a panic.
+        Port.Cells got = Port.NewCells();
+        int n = le - ls;
+        int fi = ls;
+        int i = 0;
+        Port.CellsDrop(cands, 0);
+        while (fi < le) {
+            BlColItem(cands, frags, model, facts, box, Port.CellsAt(kidbuf, kmark + (fi * 3)), 1);
+            fi += 1;
+        }
+        Flexline.FxResolveAt(cands, room, got, 0);
+        if (Port.CellsLen(got) != (3 * n)) {
+            throw new System.ArgumentException("BG2d oracle: a column line resolved another item count");
+        }
+        while (i < (3 * n)) {
+            if (Port.CellsAt(got, i) != Port.CellsAt(kidbuf, wat + i)) {
+                throw new System.ArgumentException("BG2d oracle: a column line's measured main size differs");
+            }
+            i += 1;
+        }
+        return 0;
+    }
     internal static int BlColLine(Port.Cells frags, Port.Cells kidbuf, Port.Cells model, Port.Cells facts, Port.Cells cands, int box, int kmark, int ls, int le, int gap, int justify, int definite, int content, int inner, int eis, int ebs, int reverse, int wrap, int xoff, int lplus) {
         // One line of a column, items `ls` to `le`: §9.7 along the block
         // axis (D961), placed down it by `justify-content`, and across it
@@ -6527,13 +6579,14 @@ internal static class Blocklayout {
         // as (D972).
         int m = le - ls;
         int room = 0;
-        int fi = ls;
+        Port.Cells msum = Port.NewCells();
         // §9.7 ALONG THE BLOCK AXIS, the working set on top of `kidbuf`.
-        Port.CellsDrop(cands, 0);
-        while (fi < le) {
-            room += BlColItem(cands, frags, model, facts, box, Port.CellsAt(kidbuf, kmark + (fi * 3)), 1);
-            fi += 1;
-        }
+        // BG2d (D1732): from the line's measure summary (`nome.flexmeasure`,
+        // six cells an item and the extra total), which a windowed
+        // projection folds a window of items at a time; the BG oracle
+        // resolves the line again from every item (`bl-col-line-oracle`).
+        Flexmeasure.FmBegin(msum);
+        room = BlColFoldItems(msum, frags, model, facts, box, kidbuf, kmark, ls, le);
         if (definite == 1) {
             room = content;
             if (m > 1) {
@@ -6542,7 +6595,10 @@ internal static class Blocklayout {
         }
         int wat = Port.CellsLen(kidbuf);
         int r = 0;
-        Flexline.FxResolveAt(cands, room, kidbuf, wat);
+        Flexmeasure.FmResolve(msum, cands, room, kidbuf, wat);
+        if (Running.RnBgOracle() == 1) {
+            BlColLineOracle(cands, frags, model, facts, box, kidbuf, kmark, ls, le, room, wat);
+        }
         while (r < m) {
             int fr = Port.CellsAt(kidbuf, kmark + ((ls + r) * 3));
             int kr = Fragment.FrAt(frags, fr, Fragment.FfBox());
@@ -10668,6 +10724,287 @@ internal static class Blocklayout {
         Port.CellsDrop(kidbuf, cbase);
         return cstop;
     }
+    public static int BlGrHead() {
+        return 5;
+    }
+    public static int BlGrRowStride() {
+        return 3;
+    }
+    public static int BlGrStride() {
+        return 6;
+    }
+    public static int BlGrBegin(Port.Cells sum, int nrows) {
+        Port.CellsDrop(sum, 0);
+        Port.CellsPush(sum, nrows);
+        Port.CellsPush(sum, 2);
+        Port.CellsPush(sum, 0);
+        Port.CellsPush(sum, 0);
+        Port.CellsPush(sum, 0);
+        Port.CellsFill(sum, nrows * BlGrRowStride(), 0);
+        return 0;
+    }
+    public static int BlGrBeginEvery(Port.Cells sum, int nrows) {
+        // A summary that folds nothing: every entry kept as it came.
+        BlGrBegin(sum, nrows);
+        Port.CellsSet(sum, 4, 1);
+        return 0;
+    }
+    internal static int BlGrKeep(Port.Cells sum, int row, int rows, int outer, int floor, int cmin, int kind) {
+        Port.CellsPush(sum, row);
+        Port.CellsPush(sum, rows);
+        Port.CellsPush(sum, outer);
+        Port.CellsPush(sum, floor);
+        Port.CellsPush(sum, cmin);
+        Port.CellsPush(sum, kind);
+        Port.CellsSet(sum, 2, Port.CellsAt(sum, 2) + 1);
+        return 0;
+    }
+    public static int BlGrFold(Port.Cells sum, int row, int rows, int outer, int floor, int cmin, int kind) {
+        // One entry into the rows' summary, after those before it.
+        int n = Port.CellsAt(sum, 0);
+        Port.CellsSet(sum, 3, Port.CellsAt(sum, 3) + 1);
+        if ((kind != 1) && (rows > Port.CellsAt(sum, 1))) {
+            Port.CellsSet(sum, 1, rows);
+        }
+        if (Port.CellsAt(sum, 4) == 1) {
+            return BlGrKeep(sum, row, rows, outer, floor, cmin, kind);
+        }
+        if (kind == 2) {
+            return 0;
+        }
+        if ((kind == 0) && (rows <= 0)) {
+            return 0;
+        }
+        if ((kind == 0) && ((rows == 1) && ((row >= 0) && (row < n)))) {
+            int at = BlGrHead() + (row * BlGrRowStride());
+            if ((Port.CellsAt(sum, at) == 0) || (outer > Port.CellsAt(sum, at + 1))) {
+                Port.CellsSet(sum, at + 1, outer);
+            }
+            Port.CellsSet(sum, at, 1);
+            if (floor > Port.CellsAt(sum, at + 2)) {
+                Port.CellsSet(sum, at + 2, floor);
+            }
+            return 1;
+        }
+        BlGrKeep(sum, row, rows, outer, floor, cmin, kind);
+        return 0;
+    }
+    public static int BlGrEntries(Port.Cells sum, Port.Cells @out) {
+        // The summary as `bl-grid-rows-every`'s list: a row that saw items
+        // of span one as one such item, the kept entries, and the longest
+        // span as a subgrid's (kind 2) entry.
+        Port.CellsDrop(@out, 0);
+        int n = Port.CellsAt(sum, 0);
+        int r = 0;
+        while (r < n) {
+            int at = BlGrHead() + (r * BlGrRowStride());
+            if (Port.CellsAt(sum, at) == 1) {
+                Port.CellsPush(@out, r);
+                Port.CellsPush(@out, 1);
+                Port.CellsPush(@out, Port.CellsAt(sum, at + 1));
+                Port.CellsPush(@out, Port.CellsAt(sum, at + 2));
+                Port.CellsPush(@out, 0);
+                Port.CellsPush(@out, 0);
+            }
+            r += 1;
+        }
+        int @base = BlGrHead() + (n * BlGrRowStride());
+        int total = Port.CellsAt(sum, 2) * BlGrStride();
+        int k = 0;
+        while (k < total) {
+            Port.CellsPush(@out, Port.CellsAt(sum, @base + k));
+            k += 1;
+        }
+        Port.CellsPush(@out, 0);
+        Port.CellsPush(@out, Port.CellsAt(sum, 1));
+        Port.CellsPush(@out, 0);
+        Port.CellsPush(@out, 0);
+        Port.CellsPush(@out, 0);
+        Port.CellsPush(@out, 2);
+        return 0;
+    }
+    public static int BlGridRowsEvery(Port.Cells model, Port.Cells cands, Port.Cells items, int gtab, int gexp, int nrows, int rgap, int gfdef) {
+        // The rows' intrinsic sizes from every entry of `items` at once
+        // (six cells each, above) into `cands`'s five runs; answers the flex
+        // fraction the items ask for under an indefinite height (`gfdef` 0).
+        int m = Port.CellsLen(items) / BlGrStride();
+        int pass = 0;
+        int gspan = 2;
+        int gfrac = 0;
+        Port.CellsDrop(cands, 0);
+        Port.CellsFill(cands, nrows * 5, 0);
+        if (gtab >= 0) {
+            int r = 0;
+            while (r < nrows) {
+                if (BlGridRowKind(model, gtab, gexp, r, 0) == Gridtrack.GtLength()) {
+                    Port.CellsSet(cands, r, BlGridRowKind(model, gtab, gexp, r, 1));
+                }
+                r += 1;
+            }
+        }
+        while (pass < gspan) {
+            int i = 0;
+            while (i < m) {
+                int at = i * BlGrStride();
+                int row = Port.CellsAt(items, at);
+                int rows = Port.CellsAt(items, at + 1);
+                int outer = Port.CellsAt(items, at + 2);
+                int kind = Port.CellsAt(items, at + 5);
+                if ((pass == 0) && ((kind != 1) && (rows > gspan))) {
+                    gspan = rows;
+                }
+                if (kind == 1) {
+                    if ((pass == 0) && (rows == 1)) {
+                        if (row < nrows) {
+                            Port.CellsSet(cands, (nrows * 2) + row, 1);
+                        }
+                        if (outer > Port.CellsAt(cands, row)) {
+                            Port.CellsSet(cands, row, outer);
+                        }
+                    }
+                    if ((pass > 0) && (rows == (pass + 1))) {
+                        BlGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef, 0);
+                    }
+                }
+                if (kind == 0) {
+                    if ((pass == 0) && (rows == 1)) {
+                        if (row < nrows) {
+                            int gfl = Port.CellsAt(items, at + 3);
+                            Port.CellsSet(cands, (nrows * 2) + row, 1);
+                            if (gfl > Port.CellsAt(cands, (nrows * 4) + row)) {
+                                Port.CellsSet(cands, (nrows * 4) + row, gfl);
+                            }
+                        }
+                        if (outer > Port.CellsAt(cands, row)) {
+                            Port.CellsSet(cands, row, outer);
+                        }
+                    }
+                    if ((pass > 0) && (rows == (pass + 1))) {
+                        int gcm = Port.CellsAt(items, at + 4);
+                        BlGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef, gcm);
+                    }
+                }
+                i += 1;
+            }
+            if (pass == 0) {
+                BlGridRowClamp(model, cands, gtab, gexp, nrows);
+            }
+            BlGridSpanApply(cands, nrows);
+            pass += 1;
+        }
+        if (gfdef == 0) {
+            int fi = 0;
+            while (fi < m) {
+                int fat = fi * BlGrStride();
+                if (Port.CellsAt(items, fat + 5) == 0) {
+                    int frow = Port.CellsAt(items, fat);
+                    int frows = Port.CellsAt(items, fat + 1);
+                    int fouter = Port.CellsAt(items, fat + 2);
+                    int ghyp = BlGridFrItem(model, cands, gtab, gexp, nrows, rgap, frow, frows, fouter);
+                    if (ghyp > gfrac) {
+                        gfrac = ghyp;
+                    }
+                }
+                fi += 1;
+            }
+        }
+        return gfrac;
+    }
+    public static int BlGrResolve(Port.Cells sum, Port.Cells model, Port.Cells cands, Port.Cells scratch, int gtab, int gexp, int rgap, int gfdef) {
+        // The rows' intrinsic sizes from the summary alone (`scratch` holds
+        // its list): what `bl-grid-rows-every` gives from every item.
+        BlGrEntries(sum, scratch);
+        int nrows = Port.CellsAt(sum, 0);
+        return BlGridRowsEvery(model, cands, scratch, gtab, gexp, nrows, rgap, gfdef);
+    }
+    internal static int BlGrFoldSub(Port.Cells sum, Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells facts, int kb, int f, int row, int rows) {
+        // Row subgrid `kb` (fragment `f`, from row `row`, `rows` of them):
+        // its span, then each of its items in the parent's rows as
+        // `bl-sub-contribute` reads them.
+        BlGrFold(sum, row, rows, 0, 0, 0, 2);
+        int first = Fragment.FrAt(frags, f, Fragment.FfFirst());
+        int cnt = Fragment.FrAt(frags, f, Fragment.FfCount());
+        int j = 0;
+        while (j < cnt) {
+            int cf = Port.CellsAt(links, (first + j) * Fragment.FlStride());
+            int kc = Fragment.FrAt(frags, cf, Fragment.FfBox());
+            if (kc >= 0) {
+                if (Adjoin.AfAt(facts, kc, Adjoin.AfFlow()) == 1) {
+                    int lr = BlSubSpan(model, kb, kc, rows, 0);
+                    int ls = BlSubSpan(model, kb, kc, rows, 1);
+                    int outer = Fragment.FrAt(frags, cf, Fragment.FfBlockSize()) + (BlMargin(BmAt(model, kc, BmMarginBlockStart())) + BlMargin(BmAt(model, kc, BmMarginBlockEnd())));
+                    if (lr == 0) {
+                        outer += BmAt(model, kb, BmEdgesBlockStart()) + BlMargin(BmAt(model, kb, BmMarginBlockStart()));
+                    }
+                    if ((lr + ls) == rows) {
+                        outer += BmAt(model, kb, BmEdgesBlockEnd()) + BlMargin(BmAt(model, kb, BmMarginBlockEnd()));
+                    }
+                    BlGrFold(sum, row + lr, ls, outer, 0, 0, 1);
+                }
+            }
+            j += 1;
+        }
+        return 0;
+    }
+    public static int BlGridFoldItems(Port.Cells sum, Port.Cells frags, Port.Cells links, Port.Cells kidbuf, int kmark, int from, int to, Port.Cells model, Port.Cells facts, Port.Cells tokens, Port.Cells boxes, int box, int r0, int gcarry, int ginside, int gtab, int gexp) {
+        // Grid `box`'s laid-out items `from`..`to` (fragments in `kidbuf`
+        // from `kmark`, three cells each) into its rows' summary, each as
+        // the sizing reads it from this fragment's first row `r0` -- the
+        // call a windowed projection makes with the items one window holds.
+        int nrows = Port.CellsAt(sum, 0);
+        int i = from;
+        while (i < to) {
+            int f = Port.CellsAt(kidbuf, kmark + (i * 3));
+            int kb = Fragment.FrAt(frags, f, Fragment.FfBox());
+            int row = BlGridStartIn(model, box, kb, r0, gcarry);
+            int rows = (BlGridCell(model, box, kb, BmGridRow()) + BlGridCell(model, box, kb, BmGridRows())) - row;
+            int outer = Fragment.FrAt(frags, f, Fragment.FfBlockSize()) + (BlGridTop(model, tokens, boxes, kb, row, r0, ginside) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())));
+            if (BlSubRows(model, kb) == 1) {
+                BlGrFoldSub(sum, frags, links, model, facts, kb, f, row, rows);
+            } else {
+                int gfl = 0;
+                int gcm = BlGridItemMin(model, facts, kb, outer);
+                if ((rows == 1) && (row < nrows)) {
+                    int gmk = BlGridRowKind(model, gtab, gexp, row, 0);
+                    gfl = BlGridItemFloor(model, facts, kb, outer, gmk);
+                }
+                BlGrFold(sum, row, rows, outer, gfl, gcm, 0);
+            }
+            i += 1;
+        }
+        return to - from;
+    }
+    internal static int BlGridRowsOracle(Port.Cells frags, Port.Cells links, Port.Cells kidbuf, int kmark, int count, Port.Cells model, Port.Cells facts, Port.Cells tokens, Port.Cells boxes, int box, int r0, int gcarry, int ginside, int gtab, int gexp, int nrows, int rgap, int gfdef, Port.Cells cands, int gfrac) {
+        // THE BG2d ORACLE for a grid's rows (D1733; `rn-bg-oracle`, the BG
+        // gate build): every item's entry kept as it came
+        // (`bl-gr-begin-every`) and the rows sized from that list -- every
+        // item at once, as before the measure pass -- must give each of the
+        // five runs and the flex fraction the summary gave, else a panic.
+        Port.Cells every = Port.NewCells();
+        Port.Cells elist = Port.NewCells();
+        Port.Cells ecands = Port.NewCells();
+        int i = 0;
+        BlGrBeginEvery(every, nrows);
+        BlGridFoldItems(every, frags, links, kidbuf, kmark, 0, count, model, facts, tokens, boxes, box, r0, gcarry, ginside, gtab, gexp);
+        int efrac = BlGrResolve(every, model, ecands, elist, gtab, gexp, rgap, gfdef);
+        if (efrac != gfrac) {
+            throw new System.ArgumentException("BG2d oracle: a grid's measured flex fraction differs");
+        }
+        if (Port.CellsLen(ecands) != Port.CellsLen(cands)) {
+            throw new System.ArgumentException("BG2d oracle: a grid's measured rows have another count");
+        }
+        // Run 3 is each item's own scratch, which nothing reads after it:
+        // its last contents are the last item's, and which is last differs.
+        while (i < Port.CellsLen(cands)) {
+            if ((i < (nrows * 3)) || (i >= (nrows * 4))) {
+                if (Port.CellsAt(ecands, i) != Port.CellsAt(cands, i)) {
+                    throw new System.ArgumentException("BG2d oracle: a grid's measured row differs");
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
     internal static int BlGridRun(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int room, int upto, int mode, int dir, int bound, int sizes) {
         // `bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the
         // items wholly above the window and stops past the room or a
@@ -10873,19 +11210,12 @@ internal static class Blocklayout {
         // cleared in one growth (`cells-fill`), and a grid with no row table
         // (every row `auto`, `bl-grid-row-kind`) skips the minimum loop,
         // which sets nothing then.
-        Port.CellsDrop(cands, 0);
-        Port.CellsFill(cands, nrows * 5, 0);
-        if (gtab >= 0) {
-            int r = 0;
-            while (r < nrows) {
-                if (BlGridRowKind(model, gtab, gexp, r, 0) == Gridtrack.GtLength()) {
-                    Port.CellsSet(cands, r, BlGridRowKind(model, gtab, gexp, r, 1));
-                }
-                r += 1;
-            }
-        }
-        int pass = 0;
-        int gspan = 2;
+        // BG2d (D1733): the items fold into the rows' summary
+        // (`bl-grid-fold-items`, which a windowed projection calls a window
+        // of items at a time) and the rows are sized from it; the BG oracle
+        // sizes them again from every item (`bl-grid-rows-oracle`).
+        Port.Cells grsum = Port.NewCells();
+        Port.Cells grlist = Port.NewCells();
         int gfdef = 0;
         int gfrac = 0;
         if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) {
@@ -10893,69 +11223,15 @@ internal static class Blocklayout {
                 gfdef = 1;
             }
         }
-        while (pass < gspan) {
-            int i = 0;
-            while (i < count) {
-                int f = Port.CellsAt(kidbuf, kmark + (i * 3));
-                int kb = Fragment.FrAt(frags, f, Fragment.FfBox());
-                int row = BlGridStartIn(model, box, kb, r0, gcarry);
-                int rows = (BlGridCell(model, box, kb, BmGridRow()) + BlGridCell(model, box, kb, BmGridRows())) - row;
-                int outer = Fragment.FrAt(frags, f, Fragment.FfBlockSize()) + (BlGridTop(model, tokens, boxes, kb, row, r0, ginside) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())));
-                int sub = BlSubRows(model, kb);
-                // D1407: a row subgrid's items in its place.
-                if ((pass == 0) && (rows > gspan)) {
-                    gspan = rows;
-                }
-                if (sub == 1) {
-                    BlSubContribute(cands, frags, links, model, facts, kb, f, row, rows, rgap, pass, nrows, gtab, gexp, gfdef);
-                }
-                if ((pass == 0) && (sub == 0)) {
-                    if (rows == 1) {
-                        if (row < nrows) {
-                            int gmk = BlGridRowKind(model, gtab, gexp, row, 0);
-                            int gfl = BlGridItemFloor(model, facts, kb, outer, gmk);
-                            Port.CellsSet(cands, (nrows * 2) + row, 1);
-                            if (gfl > Port.CellsAt(cands, (nrows * 4) + row)) {
-                                Port.CellsSet(cands, (nrows * 4) + row, gfl);
-                            }
-                        }
-                        if (outer > Port.CellsAt(cands, row)) {
-                            Port.CellsSet(cands, row, outer);
-                        }
-                    }
-                }
-                if ((pass > 0) && (sub == 0)) {
-                    if (rows == (pass + 1)) {
-                        int gcm = BlGridItemMin(model, facts, kb, outer);
-                        BlGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef, gcm);
-                    }
-                }
-                i += 1;
-            }
-            if (pass == 0) {
-                BlGridRowClamp(model, cands, gtab, gexp, nrows);
-            }
-            BlGridSpanApply(cands, nrows);
-            pass += 1;
+        BlGrBegin(grsum, nrows);
+        BlGridFoldItems(grsum, frags, links, kidbuf, kmark, 0, count, model, facts, tokens, boxes, box, r0, gcarry, ginside, gtab, gexp);
+        gfrac = BlGrResolve(grsum, model, cands, grlist, gtab, gexp, rgap, gfdef);
+        if (Running.RnBgOracle() == 1) {
+            BlGridRowsOracle(frags, links, kidbuf, kmark, count, model, facts, tokens, boxes, box, r0, gcarry, ginside, gtab, gexp, nrows, rgap, gfdef, cands, gfrac);
         }
         // D1537: an indefinite height's flexible rows (12.7), once
         // every other row is sized.
         if (gfdef == 0) {
-            int fi = 0;
-            while (fi < count) {
-                int ff = Port.CellsAt(kidbuf, kmark + (fi * 3));
-                int fkb = Fragment.FrAt(frags, ff, Fragment.FfBox());
-                int frow = BlGridStartIn(model, box, fkb, r0, gcarry);
-                int frows = (BlGridCell(model, box, fkb, BmGridRow()) + BlGridCell(model, box, fkb, BmGridRows())) - frow;
-                int fouter = Fragment.FrAt(frags, ff, Fragment.FfBlockSize()) + (BlGridTop(model, tokens, boxes, fkb, frow, r0, ginside) + BlMargin(BmAt(model, fkb, BmMarginBlockEnd())));
-                if (BlSubRows(model, fkb) == 0) {
-                    int ghyp = BlGridFrItem(model, cands, gtab, gexp, nrows, rgap, frow, frows, fouter);
-                    if (ghyp > gfrac) {
-                        gfrac = ghyp;
-                    }
-                }
-                fi += 1;
-            }
             int glo = BmAt(model, box, BmMinBlock());
             int ghi = BmBlockMaxOf(model, box);
             int gf = BlGridFrRows(model, cands, gtab, gexp, nrows, gfrac);

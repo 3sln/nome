@@ -52,6 +52,7 @@
                                     gp-col-span gp-row-span]]
             [nome.gridtrack :refer [gt-auto gt-length gt-resolve gt-definite gt-size gt-base
                                     gt-under-max]]
+            [nome.gridmeasure :refer [gm-begin gm-fold-items gm-size]]
             [nome.adjoin :refer [af-at af-flow af-height-auto af-bfc af-root
                                  af-dir]]
             [nome.flexline :refer [fx-resolve fx-collect fx-count fx-hypothetical
@@ -4756,6 +4757,28 @@
     (if (== js (ca-center)) (return (quot (- fill used) 2)))
     (return 0)))
 
+;; THE BG2d ORACLE for a grid's columns (D1733; `rn-bg-oracle`, the BG gate
+;; build): `gt-size` over every item's row at once -- the solve before the
+;; measure pass -- and from the summary the items folded into
+;; (`gm-size`, `gitems` then scratch) must give every track the same base
+;; size and growth limit, else a panic. Answers 0, `sizes` the summary's.
+(defn ^I32 rd-grid-cols-oracle [^Cells gsum ^Cells rtracks ^:mut ^Cells gitems
+                                ^:mut ^Cells sizes ^:mut ^Cells gscratch
+                                ^I32 line ^I32 stretch-auto]
+  (let [^Cells every (new-cells) ^:mut ^I32 i 0]
+    (gt-size rtracks gitems sizes gscratch line stretch-auto (gt-definite))
+    (while (< i (cells-len sizes))
+      (do (cells-push every (cells-at sizes i)) (set i (+ i 1))))
+    (gm-size gsum rtracks gitems sizes gscratch line stretch-auto (gt-definite))
+    (if (!= (cells-len every) (cells-len sizes))
+      (panic "BG2d oracle: a grid's measured columns have another track count"))
+    (set i 0)
+    (while (< i (cells-len sizes))
+      (do (if (!= (cells-at every i) (cells-at sizes i))
+            (panic "BG2d oracle: a grid's measured column track differs"))
+          (set i (+ i 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 rd-grid-widths [^:mut ^Cells model ^Cells boxes ^Cells kids
                                  ^Cells facts ^Cells intr ^Cells gridcols
                                  ^:mut ^Cells widths ^:mut ^Cells gpitems
@@ -4920,6 +4943,7 @@
               (if (> got 0)
                 (let [^I32 cols (gp-columns gpitems gpout explicit)
                       ^Cells gflow (new-cells)
+                      ^Cells gsum (new-cells)
                       ^:mut ^I32 vis cols
                       ^:mut ^I32 free 0
                       ^:mut ^I32 line (cells-at widths b)
@@ -4945,8 +4969,14 @@
                     (set line (- line (* gap (- vis 1)))))
                   (gt-resolve tracks line (gt-definite) rtracks)
                   (cells-drop gitems 0)
+                  (comment "BG2d (D1733): each item folds into the columns' measure")
+                  (comment "summary (`nome.gridmeasure`) as it is read -- its row")
+                  (comment "pushed onto `gitems`, folded, and given back; the BG")
+                  (comment "oracle keeps every row to size the columns again.")
+                  (gm-begin gsum rtracks)
                   (while (< i got)
                     (do (let [^I32 kid (cells-at gflow i)
+                              ^I32 gmark (cells-len gitems)
                               ^:mut ^I32 edge (+ (+ (bm-at model kid (bm-edges-inline-start))
                                               (bm-at model kid (bm-edges-inline-end)))
                                            (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
@@ -4989,13 +5019,18 @@
                                 (cells-push gitems (gp-col-span gpitems i))
                                 (cells-push gitems (+ lo edge))
                                 (cells-push gitems (+ lo edge))
-                                (cells-push gitems (+ hi edge)))))
+                                (cells-push gitems (+ hi edge))))
+                          (gm-fold-items gsum rtracks gitems (quot gmark 5) (quot (cells-len gitems) 5))
+                          (if (== (rn-bg-oracle) 0)
+                            (cells-drop gitems gmark)))
                         (set i (+ i 1))))
                   (comment "css-grid-1 12.8: `auto` tracks stretch only under a")
                   (comment "`normal` or `stretch` justify-content (P8.9 CD35).")
                   (let [^:mut ^I32 stretch-auto 0]
                     (if (== (bm-at model b (bm-justify)) (mn-justify-normal)) (set stretch-auto 1))
-                    (gt-size rtracks gitems sizes gscratch line stretch-auto (gt-definite)))
+                    (if (== (rn-bg-oracle) 1)
+                      (rd-grid-cols-oracle gsum rtracks gitems sizes gscratch line stretch-auto)
+                      (gm-size gsum rtracks gitems sizes gscratch line stretch-auto (gt-definite))))
                   (comment "`justify-content` (D964): the space the tracks")
                   (comment "leave in the content width, before each column by")
                   (comment "`nome.flexmain`'s arithmetic over the column count.")

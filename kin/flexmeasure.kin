@@ -1,0 +1,141 @@
+;; BG2d (D1732): THE MEASURE PASS OF A FLEX CONTAINER -- what a flex
+;; container whose items cross page windows needs from all of them, folded a
+;; window of items at a time, so that a projection holding one window
+;; (BG2b-4b) can size it without holding every item's layout.
+;;
+;; A ROW CONTAINER NEEDS NO PASS. css-flexbox-1 9.3's line breaking
+;; (`fx-collect`, `nome.fragmentainer`'s fill) is greedy and sequential --
+;; the only state across a cut is the open line -- and 9.7's flexible
+;; lengths and 9.4's cross size read one line's items only; a single line
+;; crosses no window except as one carried box. Its intrinsic width is the
+;; width summary below (a sum and a maximum).
+;;
+;; A COLUMN CONTAINER needs two things from all its items:
+;;
+;; (a) ITS OWN INLINE SIZE WHEN IT IS SHRINK-TO-FIT (an inline flex box, a
+;;     float, an absolute box): THE WIDTH SUMMARY -- per container the
+;;     largest outer min-content and max-content contribution, with the run
+;;     of floats `in-fill-fold` keeps (a flex container's items are in flow,
+;;     so it never opens), and the sums `in-flex` takes for a row or a
+;;     cyclic-percentage container. Six cells whatever the item count.
+;;
+;; (b) WITH A DEFINITE MAIN SIZE AND FLEXIBLE ITEMS, 9.7's FREEZE LOOP over
+;;     the whole line. The loop is iterative -- a min or max violation
+;;     freezes items and the rest are shared the free space again -- so it is
+;;     a LIST and not a fold: THE MAIN SUMMARY keeps six cells an item (the
+;;     flex base size, the hypothetical main size, the grow and shrink
+;;     factors, the used min and max) in item order and one cell for every
+;;     item's main-axis margins, borders and padding summed, which 9.7 reads
+;;     only inside sums ("sum of the outer ... sizes"): `fx-growing` compares
+;;     the outer hypothetical sizes' sum with the line, `fx-free-space` takes
+;;     the line less every outer size, and no distribution touches it. So
+;;     the loop over the items with no extra against the line LESS the extra
+;;     total is the loop over the items as they were, sum for sum, in
+;;     integers: `fm-resolve` is `fx-resolve-at` exactly.
+;;
+;; THE MAIN SUMMARY ARENA. [0] items n, [1] the extra total; then n items of
+;; `fm-stride` cells. A window folds its items with `fm-fold-item` in order.
+;;
+;; THE WIDTH SUMMARY ARENA, `fm-width-stride` cells: [0] items counted, [1]
+;; the min-content sum, [2] the max-content sum, [3] the widest min-content,
+;; [4] the widest max-content, [5] the open float run.
+(ns nome.flexmeasure
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+            [nome.flexline :refer [fx-resolve-at]]
+            [nome.lu :refer [lu-add lu-max]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != and or]]))
+
+(defn ^:pub ^I32 fm-head [] (return 2))
+(defn ^:pub ^I32 fm-stride [] (return 6))
+(defn ^:pub ^I32 fm-items [^Cells sum] (return (cells-at sum 0)))
+(defn ^:pub ^I32 fm-extra [^Cells sum] (return (cells-at sum 1)))
+(defn ^:pub ^I32 fm-at [^Cells sum ^I32 i ^I32 field]
+  (comment "Item `i`'s field: 0 the flex base size, 1 the hypothetical main")
+  (comment "size, 2 grow and 3 shrink (thousandths), 4 the used min, 5 max.")
+  (return (cells-at sum (+ (fm-head) (+ (* i (fm-stride)) field)))))
+
+;; ------------------------------------------------------- the main summary
+
+(defn ^:pub ^I32 fm-begin [^:mut ^Cells sum]
+  (cells-drop sum 0)
+  (cells-push sum 0) (cells-push sum 0)
+  (return 0))
+
+(defn ^:pub ^I32 fm-fold-item [^:mut ^Cells sum ^I32 base ^I32 hyp ^I32 grow
+                               ^I32 shrink ^I32 lo ^I32 hi ^I32 extra]
+  (comment "One item into the summary, after those before it on its line.")
+  (cells-push sum base) (cells-push sum hyp)
+  (cells-push sum grow) (cells-push sum shrink)
+  (cells-push sum lo) (cells-push sum hi)
+  (cells-set sum 0 (+ (cells-at sum 0) 1))
+  (cells-set sum 1 (+ (cells-at sum 1) extra))
+  (return (+ hyp extra)))
+
+(defn ^:pub ^I32 fm-resolve [^Cells sum ^:mut ^Cells items ^I32 inner
+                             ^:mut ^Cells w ^I32 at]
+  (comment "The line's used main sizes into `w` from `at` -- `fx-resolve-at`'s")
+  (comment "three runs (targets, frozen flags, violations), n cells each --")
+  (comment "from the summary alone: its items with no extra, against `inner`")
+  (comment "less the extra total. `items` is scratch.")
+  (let [^I32 n (cells-at sum 0) ^:mut ^I32 i 0]
+    (cells-drop items 0)
+    (while (< i n)
+      (do (let [^I32 b (+ (fm-head) (* i (fm-stride)))]
+            (cells-push items (cells-at sum b))
+            (cells-push items (cells-at sum (+ b 1)))
+            (cells-push items (cells-at sum (+ b 2)))
+            (cells-push items (cells-at sum (+ b 3)))
+            (cells-push items (cells-at sum (+ b 4)))
+            (cells-push items (cells-at sum (+ b 5)))
+            (cells-push items 0))
+          (set i (+ i 1))))
+    (fx-resolve-at items (- inner (cells-at sum 1)) w at))
+  (return 0))
+
+;; ------------------------------------------------------ the width summary
+
+(defn ^:pub ^I32 fm-width-stride [] (return 6))
+
+(defn ^:pub ^I32 fm-width-begin [^:mut ^Cells sum]
+  (cells-drop sum 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (fm-width-stride))
+      (do (cells-push sum 0) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 fm-fold-width [^:mut ^Cells sum ^I32 omin ^I32 omax
+                                ^I32 floated ^I32 clears]
+  (comment "One counted item's outer min-content and max-content")
+  (comment "contributions, after those before it: whether it is a float and")
+  (comment "whether it clears are `in-fill-fold`'s run (a `clear` closes the")
+  (comment "run, a float adds to it, an in-flow item ends it).")
+  (cells-set sum 0 (+ (cells-at sum 0) 1))
+  (cells-set sum 1 (+ (cells-at sum 1) omin))
+  (cells-set sum 2 (+ (cells-at sum 2) omax))
+  (cells-set sum 3 (lu-max (cells-at sum 3) omin))
+  (if (!= clears 0)
+    (do (cells-set sum 4 (lu-max (cells-at sum 4) (cells-at sum 5)))
+        (cells-set sum 5 0)))
+  (if (== floated 1)
+    (cells-set sum 5 (lu-add (cells-at sum 5) omax))
+    (do (cells-set sum 4 (lu-max (cells-at sum 4) (lu-max (cells-at sum 5) omax)))
+        (cells-set sum 5 0)))
+  (return 0))
+
+(defn ^:pub ^I32 fm-width-min [^Cells sum]
+  (comment "A block-style fold's min-content size: the widest item.")
+  (return (cells-at sum 3)))
+
+(defn ^:pub ^I32 fm-width-max [^Cells sum]
+  (comment "A block-style fold's max-content size: the widest item or run.")
+  (return (lu-max (cells-at sum 4) (cells-at sum 5))))
+
+(defn ^:pub ^I32 fm-width-count [^Cells sum] (return (cells-at sum 0)))
+
+(defn ^:pub ^I32 fm-width-sum [^Cells sum ^I32 field]
+  (comment "9.9.1's sums: the min-content (`field` 0) or max-content (1)")
+  (comment "contributions added, gaps not included.")
+  (if (== field 0) (return (cells-at sum 1)))
+  (return (cells-at sum 2)))

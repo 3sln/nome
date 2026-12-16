@@ -10,6 +10,7 @@ use crate::nome::earlybreak::*;
 use crate::nome::flexcross::*;
 use crate::nome::flexline::*;
 use crate::nome::flexmain::*;
+use crate::nome::flexmeasure::*;
 use crate::nome::floats::*;
 use crate::nome::fragment::*;
 use crate::nome::gridtrack::*;
@@ -6369,6 +6370,9 @@ pub(crate) fn bl_col_item(mut cands: &mut crate::port::Cells, frags: &mut crate:
                 z += 1;
             }
         }
+        if push == 3 {
+            fm_fold_item(cands, 0, 0, 0, 0, 0, 0, 0);
+        }
         return 0;
     }
     if push == 1 {
@@ -6380,7 +6384,29 @@ pub(crate) fn bl_col_item(mut cands: &mut crate::port::Cells, frags: &mut crate:
         crate::port::cells_push(cands, hi);
         crate::port::cells_push(cands, extra);
     }
+    // BG2d (D1732): `push` 3 folds the item into a column line's
+    // measure summary (`nome.flexmeasure`) instead: six cells and the
+    // extra added to the line's total.
+    if push == 3 {
+        let grow: i32 = bm_at(model, kb, bm_flex_grow());
+        let shrink: i32 = bm_at(model, kb, bm_flex_shrink());
+        fm_fold_item(cands, base, hyp, grow, shrink, lo, hi, extra);
+    }
     return hyp + extra;
+}
+pub fn bl_col_fold_items(mut sum: &mut crate::port::Cells, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32, kidbuf: &mut crate::port::Cells, kmark: i32, from: i32, to: i32) -> i32 {
+    // BG2d (D1732): a column flex line's items `from`..`to` (their
+    // fragments in `kidbuf` from `kmark`, three cells each) folded into
+    // its measure summary -- the call a windowed projection makes with
+    // the items one window holds. Answers their outer hypothetical
+    // heights' sum, what the line is when the column has no height.
+    let mut room: i32 = 0;
+    let mut fi: i32 = from;
+    while fi < to {
+        room += bl_col_item(sum, frags, model, facts, r#box, crate::port::cells_at(kidbuf, kmark + (fi * 3)), 3);
+        fi += 1;
+    }
+    return room;
 }
 pub(crate) fn bl_col_outer(frags: &mut crate::port::Cells, model: &mut crate::port::Cells, f: i32) -> i32 {
     // A column item's outer height: nought for a strut (B24, D1400).
@@ -6540,6 +6566,33 @@ pub(crate) fn bl_col_wrap_reverse(frags: &mut crate::port::Cells, mut kidbuf: &m
     }
     return placed;
 }
+pub(crate) fn bl_col_line_oracle(mut cands: &mut crate::port::Cells, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32, kidbuf: &mut crate::port::Cells, kmark: i32, ls: i32, le: i32, room: i32, wat: i32) -> i32 {
+    // THE BG2d ORACLE for a column line (D1732; `rn-bg-oracle`, the BG
+    // gate build): its items' seven cells each, every one at once, and
+    // `fx-resolve-at` over them -- the solve before the measure pass --
+    // must give the targets, frozen flags and violations the summary
+    // gave at `wat`, else a panic.
+    let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = le - ls;
+    let mut fi: i32 = ls;
+    let mut i: i32 = 0;
+    crate::port::cells_drop(cands, 0);
+    while fi < le {
+        bl_col_item(cands, frags, model, facts, r#box, crate::port::cells_at(kidbuf, kmark + (fi * 3)), 1);
+        fi += 1;
+    }
+    fx_resolve_at(cands, room, got, 0);
+    if crate::port::cells_len(got) != (3 * n) {
+        panic!("{}", "BG2d oracle: a column line resolved another item count");
+    }
+    while i < (3 * n) {
+        if crate::port::cells_at(got, i) != crate::port::cells_at(kidbuf, wat + i) {
+            panic!("{}", "BG2d oracle: a column line's measured main size differs");
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub(crate) fn bl_col_line(mut frags: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, r#box: i32, kmark: i32, ls: i32, le: i32, gap: i32, justify: i32, definite: i32, content: i32, inner: i32, eis: i32, ebs: i32, reverse: i32, wrap: i32, xoff: i32, lplus: i32) -> i32 {
     // One line of a column, items `ls` to `le`: §9.7 along the block
     // axis (D961), placed down it by `justify-content`, and across it
@@ -6549,13 +6602,14 @@ pub(crate) fn bl_col_line(mut frags: &mut crate::port::Cells, mut kidbuf: &mut c
     // as (D972).
     let m: i32 = le - ls;
     let mut room: i32 = 0;
-    let mut fi: i32 = ls;
+    let msum: &mut crate::port::Cells = &mut crate::port::Cells::new();
     // §9.7 ALONG THE BLOCK AXIS, the working set on top of `kidbuf`.
-    crate::port::cells_drop(cands, 0);
-    while fi < le {
-        room += bl_col_item(cands, frags, model, facts, r#box, crate::port::cells_at(kidbuf, kmark + (fi * 3)), 1);
-        fi += 1;
-    }
+    // BG2d (D1732): from the line's measure summary (`nome.flexmeasure`,
+    // six cells an item and the extra total), which a windowed
+    // projection folds a window of items at a time; the BG oracle
+    // resolves the line again from every item (`bl-col-line-oracle`).
+    fm_begin(msum);
+    room = bl_col_fold_items(msum, frags, model, facts, r#box, kidbuf, kmark, ls, le);
     if definite == 1 {
         room = content;
         if m > 1 {
@@ -6564,7 +6618,10 @@ pub(crate) fn bl_col_line(mut frags: &mut crate::port::Cells, mut kidbuf: &mut c
     }
     let wat: i32 = crate::port::cells_len(kidbuf);
     let mut r: i32 = 0;
-    fx_resolve_at(cands, room, kidbuf, wat);
+    fm_resolve(msum, cands, room, kidbuf, wat);
+    if rn_bg_oracle() == 1 {
+        bl_col_line_oracle(cands, frags, model, facts, r#box, kidbuf, kmark, ls, le, room, wat);
+    }
     while r < m {
         let fr: i32 = crate::port::cells_at(kidbuf, kmark + ((ls + r) * 3));
         let kr: i32 = fr_at(frags, fr, ff_box());
@@ -10690,6 +10747,287 @@ pub(crate) fn bl_grid_carry_stops(mut frags: &mut crate::port::Cells, mut links:
     crate::port::cells_drop(kidbuf, cbase);
     return cstop;
 }
+pub fn bl_gr_head() -> i32 {
+    return 5;
+}
+pub fn bl_gr_row_stride() -> i32 {
+    return 3;
+}
+pub fn bl_gr_stride() -> i32 {
+    return 6;
+}
+pub fn bl_gr_begin(mut sum: &mut crate::port::Cells, nrows: i32) -> i32 {
+    crate::port::cells_drop(sum, 0);
+    crate::port::cells_push(sum, nrows);
+    crate::port::cells_push(sum, 2);
+    crate::port::cells_push(sum, 0);
+    crate::port::cells_push(sum, 0);
+    crate::port::cells_push(sum, 0);
+    crate::port::cells_fill(sum, nrows * bl_gr_row_stride(), 0);
+    return 0;
+}
+pub fn bl_gr_begin_every(mut sum: &mut crate::port::Cells, nrows: i32) -> i32 {
+    // A summary that folds nothing: every entry kept as it came.
+    bl_gr_begin(sum, nrows);
+    crate::port::cells_set(sum, 4, 1);
+    return 0;
+}
+pub(crate) fn bl_gr_keep(mut sum: &mut crate::port::Cells, row: i32, rows: i32, outer: i32, floor: i32, cmin: i32, kind: i32) -> i32 {
+    crate::port::cells_push(sum, row);
+    crate::port::cells_push(sum, rows);
+    crate::port::cells_push(sum, outer);
+    crate::port::cells_push(sum, floor);
+    crate::port::cells_push(sum, cmin);
+    crate::port::cells_push(sum, kind);
+    crate::port::cells_set(sum, 2, crate::port::cells_at(sum, 2) + 1);
+    return 0;
+}
+pub fn bl_gr_fold(mut sum: &mut crate::port::Cells, row: i32, rows: i32, outer: i32, floor: i32, cmin: i32, kind: i32) -> i32 {
+    // One entry into the rows' summary, after those before it.
+    let n: i32 = crate::port::cells_at(sum, 0);
+    crate::port::cells_set(sum, 3, crate::port::cells_at(sum, 3) + 1);
+    if (kind != 1) && (rows > crate::port::cells_at(sum, 1)) {
+        crate::port::cells_set(sum, 1, rows);
+    }
+    if crate::port::cells_at(sum, 4) == 1 {
+        return bl_gr_keep(sum, row, rows, outer, floor, cmin, kind);
+    }
+    if kind == 2 {
+        return 0;
+    }
+    if (kind == 0) && (rows <= 0) {
+        return 0;
+    }
+    if (kind == 0) && ((rows == 1) && ((row >= 0) && (row < n))) {
+        let at: i32 = bl_gr_head() + (row * bl_gr_row_stride());
+        if (crate::port::cells_at(sum, at) == 0) || (outer > crate::port::cells_at(sum, at + 1)) {
+            crate::port::cells_set(sum, at + 1, outer);
+        }
+        crate::port::cells_set(sum, at, 1);
+        if floor > crate::port::cells_at(sum, at + 2) {
+            crate::port::cells_set(sum, at + 2, floor);
+        }
+        return 1;
+    }
+    bl_gr_keep(sum, row, rows, outer, floor, cmin, kind);
+    return 0;
+}
+pub fn bl_gr_entries(sum: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // The summary as `bl-grid-rows-every`'s list: a row that saw items
+    // of span one as one such item, the kept entries, and the longest
+    // span as a subgrid's (kind 2) entry.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = crate::port::cells_at(sum, 0);
+    let mut r: i32 = 0;
+    while r < n {
+        let at: i32 = bl_gr_head() + (r * bl_gr_row_stride());
+        if crate::port::cells_at(sum, at) == 1 {
+            crate::port::cells_push(out, r);
+            crate::port::cells_push(out, 1);
+            crate::port::cells_push(out, crate::port::cells_at(sum, at + 1));
+            crate::port::cells_push(out, crate::port::cells_at(sum, at + 2));
+            crate::port::cells_push(out, 0);
+            crate::port::cells_push(out, 0);
+        }
+        r += 1;
+    }
+    let base: i32 = bl_gr_head() + (n * bl_gr_row_stride());
+    let total: i32 = crate::port::cells_at(sum, 2) * bl_gr_stride();
+    let mut k: i32 = 0;
+    while k < total {
+        crate::port::cells_push(out, crate::port::cells_at(sum, base + k));
+        k += 1;
+    }
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, crate::port::cells_at(sum, 1));
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 2);
+    return 0;
+}
+pub fn bl_grid_rows_every(model: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, items: &mut crate::port::Cells, gtab: i32, gexp: i32, nrows: i32, rgap: i32, gfdef: i32) -> i32 {
+    // The rows' intrinsic sizes from every entry of `items` at once
+    // (six cells each, above) into `cands`'s five runs; answers the flex
+    // fraction the items ask for under an indefinite height (`gfdef` 0).
+    let m: i32 = crate::port::cells_len(items) / bl_gr_stride();
+    let mut pass: i32 = 0;
+    let mut gspan: i32 = 2;
+    let mut gfrac: i32 = 0;
+    crate::port::cells_drop(cands, 0);
+    crate::port::cells_fill(cands, nrows * 5, 0);
+    if gtab >= 0 {
+        let mut r: i32 = 0;
+        while r < nrows {
+            if bl_grid_row_kind(model, gtab, gexp, r, 0) == gt_length() {
+                crate::port::cells_set(cands, r, bl_grid_row_kind(model, gtab, gexp, r, 1));
+            }
+            r += 1;
+        }
+    }
+    while pass < gspan {
+        let mut i: i32 = 0;
+        while i < m {
+            let at: i32 = i * bl_gr_stride();
+            let row: i32 = crate::port::cells_at(items, at);
+            let rows: i32 = crate::port::cells_at(items, at + 1);
+            let outer: i32 = crate::port::cells_at(items, at + 2);
+            let kind: i32 = crate::port::cells_at(items, at + 5);
+            if (pass == 0) && ((kind != 1) && (rows > gspan)) {
+                gspan = rows;
+            }
+            if kind == 1 {
+                if (pass == 0) && (rows == 1) {
+                    if row < nrows {
+                        crate::port::cells_set(cands, (nrows * 2) + row, 1);
+                    }
+                    if outer > crate::port::cells_at(cands, row) {
+                        crate::port::cells_set(cands, row, outer);
+                    }
+                }
+                if (pass > 0) && (rows == (pass + 1)) {
+                    bl_grid_span_give(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef, 0);
+                }
+            }
+            if kind == 0 {
+                if (pass == 0) && (rows == 1) {
+                    if row < nrows {
+                        let gfl: i32 = crate::port::cells_at(items, at + 3);
+                        crate::port::cells_set(cands, (nrows * 2) + row, 1);
+                        if gfl > crate::port::cells_at(cands, (nrows * 4) + row) {
+                            crate::port::cells_set(cands, (nrows * 4) + row, gfl);
+                        }
+                    }
+                    if outer > crate::port::cells_at(cands, row) {
+                        crate::port::cells_set(cands, row, outer);
+                    }
+                }
+                if (pass > 0) && (rows == (pass + 1)) {
+                    let gcm: i32 = crate::port::cells_at(items, at + 4);
+                    bl_grid_span_give(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef, gcm);
+                }
+            }
+            i += 1;
+        }
+        if pass == 0 {
+            bl_grid_row_clamp(model, cands, gtab, gexp, nrows);
+        }
+        bl_grid_span_apply(cands, nrows);
+        pass += 1;
+    }
+    if gfdef == 0 {
+        let mut fi: i32 = 0;
+        while fi < m {
+            let fat: i32 = fi * bl_gr_stride();
+            if crate::port::cells_at(items, fat + 5) == 0 {
+                let frow: i32 = crate::port::cells_at(items, fat);
+                let frows: i32 = crate::port::cells_at(items, fat + 1);
+                let fouter: i32 = crate::port::cells_at(items, fat + 2);
+                let ghyp: i32 = bl_grid_fr_item(model, cands, gtab, gexp, nrows, rgap, frow, frows, fouter);
+                if ghyp > gfrac {
+                    gfrac = ghyp;
+                }
+            }
+            fi += 1;
+        }
+    }
+    return gfrac;
+}
+pub fn bl_gr_resolve(sum: &mut crate::port::Cells, model: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, gtab: i32, gexp: i32, rgap: i32, gfdef: i32) -> i32 {
+    // The rows' intrinsic sizes from the summary alone (`scratch` holds
+    // its list): what `bl-grid-rows-every` gives from every item.
+    bl_gr_entries(sum, scratch);
+    let nrows: i32 = crate::port::cells_at(sum, 0);
+    return bl_grid_rows_every(model, cands, scratch, gtab, gexp, nrows, rgap, gfdef);
+}
+pub(crate) fn bl_gr_fold_sub(mut sum: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, kb: i32, f: i32, row: i32, rows: i32) -> i32 {
+    // Row subgrid `kb` (fragment `f`, from row `row`, `rows` of them):
+    // its span, then each of its items in the parent's rows as
+    // `bl-sub-contribute` reads them.
+    bl_gr_fold(sum, row, rows, 0, 0, 0, 2);
+    let first: i32 = fr_at(frags, f, ff_first());
+    let cnt: i32 = fr_at(frags, f, ff_count());
+    let mut j: i32 = 0;
+    while j < cnt {
+        let cf: i32 = crate::port::cells_at(links, (first + j) * fl_stride());
+        let kc: i32 = fr_at(frags, cf, ff_box());
+        if kc >= 0 {
+            if af_at(facts, kc, af_flow()) == 1 {
+                let lr: i32 = bl_sub_span(model, kb, kc, rows, 0);
+                let ls: i32 = bl_sub_span(model, kb, kc, rows, 1);
+                let mut outer: i32 = fr_at(frags, cf, ff_block_size()) + (bl_margin(bm_at(model, kc, bm_margin_block_start())) + bl_margin(bm_at(model, kc, bm_margin_block_end())));
+                if lr == 0 {
+                    outer += bm_at(model, kb, bm_edges_block_start()) + bl_margin(bm_at(model, kb, bm_margin_block_start()));
+                }
+                if (lr + ls) == rows {
+                    outer += bm_at(model, kb, bm_edges_block_end()) + bl_margin(bm_at(model, kb, bm_margin_block_end()));
+                }
+                bl_gr_fold(sum, row + lr, ls, outer, 0, 0, 1);
+            }
+        }
+        j += 1;
+    }
+    return 0;
+}
+pub fn bl_grid_fold_items(mut sum: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, kmark: i32, from: i32, to: i32, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, r#box: i32, r0: i32, gcarry: i32, ginside: i32, gtab: i32, gexp: i32) -> i32 {
+    // Grid `box`'s laid-out items `from`..`to` (fragments in `kidbuf`
+    // from `kmark`, three cells each) into its rows' summary, each as
+    // the sizing reads it from this fragment's first row `r0` -- the
+    // call a windowed projection makes with the items one window holds.
+    let nrows: i32 = crate::port::cells_at(sum, 0);
+    let mut i: i32 = from;
+    while i < to {
+        let f: i32 = crate::port::cells_at(kidbuf, kmark + (i * 3));
+        let kb: i32 = fr_at(frags, f, ff_box());
+        let row: i32 = bl_grid_start_in(model, r#box, kb, r0, gcarry);
+        let rows: i32 = (bl_grid_cell(model, r#box, kb, bm_grid_row()) + bl_grid_cell(model, r#box, kb, bm_grid_rows())) - row;
+        let outer: i32 = fr_at(frags, f, ff_block_size()) + (bl_grid_top(model, tokens, boxes, kb, row, r0, ginside) + bl_margin(bm_at(model, kb, bm_margin_block_end())));
+        if bl_sub_rows(model, kb) == 1 {
+            bl_gr_fold_sub(sum, frags, links, model, facts, kb, f, row, rows);
+        } else {
+            let mut gfl: i32 = 0;
+            let gcm: i32 = bl_grid_item_min(model, facts, kb, outer);
+            if (rows == 1) && (row < nrows) {
+                let gmk: i32 = bl_grid_row_kind(model, gtab, gexp, row, 0);
+                gfl = bl_grid_item_floor(model, facts, kb, outer, gmk);
+            }
+            bl_gr_fold(sum, row, rows, outer, gfl, gcm, 0);
+        }
+        i += 1;
+    }
+    return to - from;
+}
+pub(crate) fn bl_grid_rows_oracle(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, kmark: i32, count: i32, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, r#box: i32, r0: i32, gcarry: i32, ginside: i32, gtab: i32, gexp: i32, nrows: i32, rgap: i32, gfdef: i32, cands: &mut crate::port::Cells, gfrac: i32) -> i32 {
+    // THE BG2d ORACLE for a grid's rows (D1733; `rn-bg-oracle`, the BG
+    // gate build): every item's entry kept as it came
+    // (`bl-gr-begin-every`) and the rows sized from that list -- every
+    // item at once, as before the measure pass -- must give each of the
+    // five runs and the flex fraction the summary gave, else a panic.
+    let every: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let elist: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ecands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    bl_gr_begin_every(every, nrows);
+    bl_grid_fold_items(every, frags, links, kidbuf, kmark, 0, count, model, facts, tokens, boxes, r#box, r0, gcarry, ginside, gtab, gexp);
+    let efrac: i32 = bl_gr_resolve(every, model, ecands, elist, gtab, gexp, rgap, gfdef);
+    if efrac != gfrac {
+        panic!("{}", "BG2d oracle: a grid's measured flex fraction differs");
+    }
+    if crate::port::cells_len(ecands) != crate::port::cells_len(cands) {
+        panic!("{}", "BG2d oracle: a grid's measured rows have another count");
+    }
+    // Run 3 is each item's own scratch, which nothing reads after it:
+    // its last contents are the last item's, and which is last differs.
+    while i < crate::port::cells_len(cands) {
+        if (i < (nrows * 3)) || (i >= (nrows * 4)) {
+            if crate::port::cells_at(ecands, i) != crate::port::cells_at(cands, i) {
+                panic!("{}", "BG2d oracle: a grid's measured row differs");
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, mode: i32, dir: i32, bound: i32, sizes: i32) -> i32 {
     // `bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the
     // items wholly above the window and stops past the room or a
@@ -10895,19 +11233,12 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
     // cleared in one growth (`cells-fill`), and a grid with no row table
     // (every row `auto`, `bl-grid-row-kind`) skips the minimum loop,
     // which sets nothing then.
-    crate::port::cells_drop(cands, 0);
-    crate::port::cells_fill(cands, nrows * 5, 0);
-    if gtab >= 0 {
-        let mut r: i32 = 0;
-        while r < nrows {
-            if bl_grid_row_kind(model, gtab, gexp, r, 0) == gt_length() {
-                crate::port::cells_set(cands, r, bl_grid_row_kind(model, gtab, gexp, r, 1));
-            }
-            r += 1;
-        }
-    }
-    let mut pass: i32 = 0;
-    let mut gspan: i32 = 2;
+    // BG2d (D1733): the items fold into the rows' summary
+    // (`bl-grid-fold-items`, which a windowed projection calls a window
+    // of items at a time) and the rows are sized from it; the BG oracle
+    // sizes them again from every item (`bl-grid-rows-oracle`).
+    let grsum: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let grlist: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut gfdef: i32 = 0;
     let mut gfrac: i32 = 0;
     if af_at(facts, r#box, af_height_auto()) == 0 {
@@ -10915,69 +11246,15 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
             gfdef = 1;
         }
     }
-    while pass < gspan {
-        let mut i: i32 = 0;
-        while i < count {
-            let f: i32 = crate::port::cells_at(kidbuf, kmark + (i * 3));
-            let kb: i32 = fr_at(frags, f, ff_box());
-            let row: i32 = bl_grid_start_in(model, r#box, kb, r0, gcarry);
-            let rows: i32 = (bl_grid_cell(model, r#box, kb, bm_grid_row()) + bl_grid_cell(model, r#box, kb, bm_grid_rows())) - row;
-            let outer: i32 = fr_at(frags, f, ff_block_size()) + (bl_grid_top(model, tokens, boxes, kb, row, r0, ginside) + bl_margin(bm_at(model, kb, bm_margin_block_end())));
-            let sub: i32 = bl_sub_rows(model, kb);
-            // D1407: a row subgrid's items in its place.
-            if (pass == 0) && (rows > gspan) {
-                gspan = rows;
-            }
-            if sub == 1 {
-                bl_sub_contribute(cands, frags, links, model, facts, kb, f, row, rows, rgap, pass, nrows, gtab, gexp, gfdef);
-            }
-            if (pass == 0) && (sub == 0) {
-                if rows == 1 {
-                    if row < nrows {
-                        let gmk: i32 = bl_grid_row_kind(model, gtab, gexp, row, 0);
-                        let gfl: i32 = bl_grid_item_floor(model, facts, kb, outer, gmk);
-                        crate::port::cells_set(cands, (nrows * 2) + row, 1);
-                        if gfl > crate::port::cells_at(cands, (nrows * 4) + row) {
-                            crate::port::cells_set(cands, (nrows * 4) + row, gfl);
-                        }
-                    }
-                    if outer > crate::port::cells_at(cands, row) {
-                        crate::port::cells_set(cands, row, outer);
-                    }
-                }
-            }
-            if (pass > 0) && (sub == 0) {
-                if rows == (pass + 1) {
-                    let gcm: i32 = bl_grid_item_min(model, facts, kb, outer);
-                    bl_grid_span_give(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef, gcm);
-                }
-            }
-            i += 1;
-        }
-        if pass == 0 {
-            bl_grid_row_clamp(model, cands, gtab, gexp, nrows);
-        }
-        bl_grid_span_apply(cands, nrows);
-        pass += 1;
+    bl_gr_begin(grsum, nrows);
+    bl_grid_fold_items(grsum, frags, links, kidbuf, kmark, 0, count, model, facts, tokens, boxes, r#box, r0, gcarry, ginside, gtab, gexp);
+    gfrac = bl_gr_resolve(grsum, model, cands, grlist, gtab, gexp, rgap, gfdef);
+    if rn_bg_oracle() == 1 {
+        bl_grid_rows_oracle(frags, links, kidbuf, kmark, count, model, facts, tokens, boxes, r#box, r0, gcarry, ginside, gtab, gexp, nrows, rgap, gfdef, cands, gfrac);
     }
     // D1537: an indefinite height's flexible rows (12.7), once
     // every other row is sized.
     if gfdef == 0 {
-        let mut fi: i32 = 0;
-        while fi < count {
-            let ff: i32 = crate::port::cells_at(kidbuf, kmark + (fi * 3));
-            let fkb: i32 = fr_at(frags, ff, ff_box());
-            let frow: i32 = bl_grid_start_in(model, r#box, fkb, r0, gcarry);
-            let frows: i32 = (bl_grid_cell(model, r#box, fkb, bm_grid_row()) + bl_grid_cell(model, r#box, fkb, bm_grid_rows())) - frow;
-            let fouter: i32 = fr_at(frags, ff, ff_block_size()) + (bl_grid_top(model, tokens, boxes, fkb, frow, r0, ginside) + bl_margin(bm_at(model, fkb, bm_margin_block_end())));
-            if bl_sub_rows(model, fkb) == 0 {
-                let ghyp: i32 = bl_grid_fr_item(model, cands, gtab, gexp, nrows, rgap, frow, frows, fouter);
-                if ghyp > gfrac {
-                    gfrac = ghyp;
-                }
-            }
-            fi += 1;
-        }
         let glo: i32 = bm_at(model, r#box, bm_min_block());
         let ghi: i32 = bm_block_max_of(model, r#box);
         let mut gf: i32 = bl_grid_fr_rows(model, cands, gtab, gexp, nrows, gfrac);

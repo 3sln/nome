@@ -1,0 +1,130 @@
+;; BG2d (D1732): the measure pass of a flex container (`nome.flexmeasure`).
+;;
+;; A column line's used main sizes from its summary (six cells an item and
+;; the extra total) must be what `fx-resolve-at` gives from the items' seven
+;; cells -- the solve every column line took before the pass and the one the
+;; BG oracle (`bl-col-line-oracle`) still runs on real documents: targets,
+;; frozen flags and violations, on generated lines that grow and shrink, hit
+;; their minimums and maximums over several freezing rounds, carry negative
+;; and positive extras, and factors below one. And a container's width
+;; summary, folded a window of items at a time, must give `in-fill-fold`'s
+;; widths -- the widest min-content contribution, the widest max-content one
+;; or run of floats -- and `in-flex`'s sums.
+(ns nome.flexmeasuretest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.flexline :refer [fx-resolve-at]]
+            [nome.flexmeasure :refer [fm-begin fm-fold-item fm-resolve fm-items
+                                      fm-width-begin fm-fold-width fm-width-min
+                                      fm-width-max fm-width-sum fm-width-count]]
+            [nome.lu :refer [lu-add lu-max]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != and or quot rem]]))
+
+(defn ^I32 next-rand [^I32 x]
+  (return (rem (+ (* x 75) 74) 65537)))
+
+(defn ^I32 pick-factor [^I32 x]
+  (let [^I32 k (rem x 6)]
+    (if (== k 0) (return 0))
+    (if (== k 1) (return 500))
+    (if (== k 2) (return 1000))
+    (if (== k 3) (return 2000))
+    (if (== k 4) (return 250))
+    (return 3000)))
+
+(deftest test-a-column-lines-summary-gives-every-items-main-sizes
+  (let [^Cells items (new-cells) ^Cells sum (new-cells) ^Cells scratch (new-cells)
+        ^Cells want (new-cells) ^Cells got (new-cells)
+        ^:mut ^I32 x 11 ^:mut ^I32 trial 0 ^:mut ^I32 wrong 0
+        ^:mut ^I32 clamped 0 ^:mut ^I32 extras 0 ^:mut ^I32 grew 0]
+    (while (< trial 3000)
+      (let [^I32 n (+ 1 (rem trial 12)) ^:mut ^I32 i 0 ^:mut ^I32 inner 0
+            ^:mut ^I32 ex 0]
+        (cells-drop items 0)
+        (fm-begin sum)
+        (while (< i n)
+          (do (set x (next-rand x))
+              (let [^I32 base (* 64 (rem x 300))
+                    ^:mut ^I32 lo -1 ^:mut ^I32 hi -1 ^:mut ^I32 hyp 0 ^:mut ^I32 extra 0
+                    ^:mut ^I32 grow 0 ^:mut ^I32 shrink 0]
+                (set x (next-rand x)) (set grow (pick-factor x))
+                (set x (next-rand x)) (set shrink (pick-factor x))
+                (set x (next-rand x))
+                (if (== (rem x 3) 0) (set lo (* 64 (rem x 200))))
+                (set x (next-rand x))
+                (if (== (rem x 3) 0) (set hi (* 64 (+ 40 (rem x 300)))))
+                (set hyp base)
+                (if (and (>= hi 0) (> hyp hi)) (set hyp hi))
+                (if (and (>= lo 0) (< hyp lo)) (set hyp lo))
+                (set x (next-rand x))
+                (if (!= (rem x 4) 0) (set extra (* 64 (- (rem x 50) 10))))
+                (if (!= extra 0) (set ex 1))
+                (cells-push items base) (cells-push items hyp) (cells-push items grow)
+                (cells-push items shrink) (cells-push items lo) (cells-push items hi)
+                (cells-push items extra)
+                (fm-fold-item sum base hyp grow shrink lo hi extra))
+              (set i (+ i 1))))
+        (set x (next-rand x))
+        (set inner (* 64 (rem x (* n 400))))
+        (fx-resolve-at items inner want 0)
+        (fm-resolve sum scratch inner got 0)
+        (if (!= (fm-items sum) n) (set wrong (+ wrong 1)))
+        (if (!= (cells-len got) (cells-len want))
+          (set wrong (+ wrong 1))
+          (let [^:mut ^I32 k 0 ^:mut ^I32 off 0]
+            (while (< k (cells-len want))
+              (do (if (!= (cells-at got k) (cells-at want k)) (set off 1))
+                  (set k (+ k 1))))
+            (if (== off 1) (set wrong (+ wrong 1)))))
+        (comment "a line where some item's clamp went another way than its")
+        (comment "share (a nonzero violation), and one that grew")
+        (let [^:mut ^I32 q 0 ^:mut ^I32 v 0 ^:mut ^I32 g 0]
+          (while (< q n)
+            (do (if (!= (cells-at want (+ (* 2 n) q)) 0) (set v 1))
+                (if (> (cells-at want q) (cells-at items (* q 7))) (set g 1))
+                (set q (+ q 1))))
+          (set clamped (+ clamped v)) (set grew (+ grew g)))
+        (set extras (+ extras ex))
+        (set trial (+ trial 1))))
+    (assert-eq wrong 0 "the summary's targets, frozen flags and violations are fx-resolve-at's from every item")
+    (assert-that (> clamped 300) "many lines clamped an item against its share (422 of 3,000)")
+    (assert-that (> grew 1500) "and most grew (2,318)")
+    (assert-that (> extras 2500) "and nearly all carried margins, borders or padding (2,910)")))
+
+(deftest test-a-flex-containers-width-summary-gives-every-items-widths
+  (let [^Cells sum (new-cells) ^:mut ^I32 x 5 ^:mut ^I32 trial 0 ^:mut ^I32 wrong 0
+        ^:mut ^I32 runs 0]
+    (while (< trial 2000)
+      (let [^I32 n (rem trial 15) ^:mut ^I32 i 0
+            ^:mut ^I32 wmin 0 ^:mut ^I32 wmax 0 ^:mut ^I32 run 0
+            ^:mut ^I32 smin 0 ^:mut ^I32 smax 0 ^:mut ^I32 ran 0]
+        (fm-width-begin sum)
+        (while (< i n)
+          (do (set x (next-rand x))
+              (let [^I32 omin (* 64 (- (rem x 200) 20)) ^:mut ^I32 omax 0
+                    ^:mut ^I32 fl 0 ^:mut ^I32 cl 0]
+                (set x (next-rand x)) (set omax (+ omin (* 64 (rem x 300))))
+                (set x (next-rand x))
+                (if (== (rem x 3) 0) (set fl 1))
+                (set x (next-rand x))
+                (if (== (rem x 5) 0) (set cl 1))
+                (comment "`in-fill-fold`'s loop and `in-flex`'s sums, every item")
+                (if (!= cl 0) (do (set wmax (lu-max wmax run)) (set run 0)))
+                (set wmin (lu-max wmin omin))
+                (if (== fl 1)
+                  (do (set run (lu-add run omax)) (set ran 1))
+                  (do (set wmax (lu-max wmax (lu-max run omax))) (set run 0)))
+                (set smin (+ smin omin)) (set smax (+ smax omax))
+                (fm-fold-width sum omin omax fl cl))
+              (set i (+ i 1))))
+        (if (!= (fm-width-min sum) wmin) (set wrong (+ wrong 1)))
+        (if (!= (fm-width-max sum) (lu-max wmax run)) (set wrong (+ wrong 1)))
+        (if (!= (fm-width-sum sum 0) smin) (set wrong (+ wrong 1)))
+        (if (!= (fm-width-sum sum 1) smax) (set wrong (+ wrong 1)))
+        (if (!= (fm-width-count sum) n) (set wrong (+ wrong 1)))
+        (set runs (+ runs ran))
+        (set trial (+ trial 1))))
+    (assert-eq wrong 0 "the width summary gives in-fill-fold's widths and in-flex's sums")
+    (assert-that (> runs 1000) "most containers opened a run of floats (1,585 of 2,000)")))

@@ -1,0 +1,10 @@
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+in gen: 1
+    assert.go:43: the summary's targets, frozen flags and violations are fx-resolve-at's from every item
+FAIL
+FAIL	nome/flexmeasuretest	0.182s
+FAIL
+panics: 14 of      163
+gen/fg1.html rc=2 panic: BG2d oracle: a column line's measured main size differs
+gen/fg3.html rc=2 panic: BG2d oracle: a column line's measured main size differs
+gen/fg2.html rc=2 panic: BG2d oracle: a column line's measured main size differs

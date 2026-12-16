@@ -1503,3 +1503,84 @@ carried and own sets their map (L); (3) the flow's frame model as a delta of
 the source model (ST42: `fg-restore`'s whole copy, 102 MB at 500 pages, the
 rounds' second-largest item) (M); (4) emission's paint inputs a window at a
 time once the box arena itself is windowed (M).
+
+## 17. BG2d: the measure pass for flex and grid containers (D1732, D1733)
+
+**The ask**: the rest of 15.3 -- what a flex or grid container crossing
+windows needs from all its items, as a summary folded a window of items at a
+time, resolved exactly as today's every-item code; production sizes from the
+summaries, the BG oracle re-solves from every item.
+
+### 17.1 Flex (D1732, `nome.flexmeasure`)
+
+* **Row containers need no pass** (SPEC 2.2, *the measure pass, flex*):
+  `fx-collect` is greedy and sequential, 9.7 and the cross size read one
+  line's items. Their intrinsic width (`in-flex`) is already a one-pass sum.
+* **A column container's shrink-to-fit widths** (`in-fill-fold` when the box
+  is a flex container): the WIDTH SUMMARY, six cells -- items counted, the
+  min- and max-content sums, the widest min- and max-content contribution and
+  the open float run `in-fill-fold` keeps. `in-fill-flex` sizes every column
+  flex container from it; `in-fold-flex-kids sum ... box from to` folds a
+  window of its children.
+* **A column line's freeze loop**: six cells an item (base, hypothetical,
+  grow, shrink, min, max) in order and ONE cell for the line's extras. 9.7
+  reads an item's margins, borders and padding only inside sums
+  (`fx-growing`: sum of outer hypothetical sizes against the line;
+  `fx-free-space`: the line less every outer size), so the loop over
+  extra-free items against `inner - E` is the loop as it was, integer for
+  integer. `fm-resolve` rebuilds the seven-cell rows with extra 0 and calls
+  `fx-resolve-at`; `bl-col-line` resolves every line so
+  (`bl-col-fold-items sum ... from to`, `bl-col-item` push mode 3).
+  The summary is a list, not a fold -- 6n + 2 cells against the line's
+  fragments.
+
+### 17.2 Grid (D1733)
+
+* **Columns** (`nome.gridmeasure`): an item of span <= 1 in a track in range
+  whose maximum is not flexible is read only by 12.5 step 2, so it folds into
+  the track (seen; the largest minimum, min-content, max-content
+  contribution, from nought as `gt-intrinsic-sizes` starts); every other item
+  is kept (five cells, in order) for steps 3-4 and 12.7. `gm-size` gives the
+  summary back as items -- one per seen track, then the kept ones -- to
+  `gt-size`. Summary 3 + 4 a track + 5 a kept item. `rd-grid-widths` folds
+  each item as it reads it (its row pushed, folded, given back).
+* **Rows** (`blocklayout.kin`): the D1537/D1539 row sizing read every item's
+  fragment pass by pass. Restated over six-cell ENTRIES (first row, span,
+  outer, floor, minimum contribution, kind: item / row subgrid's item /
+  subgrid's own span) as `bl-grid-rows-every`; an item of span one is read by
+  pass 0 (three maximums) and by the indefinite height's flex fraction, where
+  `bl-grid-fr-item` for one row is f(outer) = outer*1000/max(fr,1000) when the
+  row's base is at most that share times its factor, else 0 -- never falling
+  as outer grows -- so the row's largest outer size gives the largest
+  fraction. Per row: seen, largest outer, largest floor; spanning items and
+  subgrids' items kept in order; an item of span <= 0 dropped (it reads
+  nothing). `bl-gr-resolve` hands `bl-grid-rows-every` one entry a seen row,
+  the kept ones and the longest span. `bl-grid-fold-items sum ... from to` is
+  the window call. `cands`' fourth run is each item's scratch (cleared by the
+  next `bl-grid-fr-item`/`bl-grid-span-give` before it is read), so the
+  oracle and the law compare the other four runs and the flex fraction.
+
+### 17.3 The guards
+
+* **Laws** (three hosts): `nome.flexmeasuretest` -- 3,000 generated column
+  lines (1-12 items, factors 0, 0.25-3, clamps, extras): `fm-resolve` equals
+  `fx-resolve-at`'s three runs (422 clamped an item, 2,318 grew, 2,910 carried
+  extras); 2,000 width folds against `in-fill-fold`'s loop and `in-flex`'s
+  sums (1,585 opened a float run). `nome.gridmeasuretest` -- 3,000 column
+  track lists (lengths, intrinsic, `fit-content`, flexible; items of span
+  0..n, all three constraints, stretch, rooms) equal to `gt-size` from every
+  item, folded first-to-last and last-to-first (2,099 kept an item, 1,528 had
+  a flexible track); 3,000 row tables and entry lists (explicit/implicit rows,
+  length/intrinsic/flexible maximums, several span-one items a row, spans
+  past the grid, subgrid entries, gaps, definite and indefinite heights)
+  equal to `bl-grid-rows-every`, both fold orders (2,476 shared a row, 2,233
+  spanned, 168 asked a flex fraction).
+* **The oracle** (`rn-bg-oracle` 1): `bl-col-line-oracle`, `in-fill-flex`,
+  `rd-grid-cols-oracle`, `bl-grid-rows-oracle`. THE SWEEP (oracle Go driver,
+  `--stage=render`): every tracked test input (1,527; 163 with a flex or grid
+  container) and 35 `bench/stress/measureflexgrid.py` documents (seeds 1-40,
+  20 containers each, the 35 main renders): 0 panics (data/d1732/sweep*.txt).
+  Five seeds (3 and 37: an integer divide by zero; 9, 21, 30: the rounds
+  limit of 8) fail on MAIN's driver too -- pre-existing, not this change's,
+  listed in data/d1732/main-fails.txt. `bb bg-stream` gains
+  `measure-flexgrid` (seed 1, 20 containers).

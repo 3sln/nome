@@ -1,0 +1,123 @@
+;; BG2d (D1733): THE MEASURE PASS OF A GRID'S COLUMN TRACKS -- what css-grid-2
+;; 12.5's intrinsic track sizing needs from all the grid's items, folded a
+;; window of items at a time, so that a projection holding one page window
+;; (BG2b-4b) can size a grid whose items cross windows without holding them.
+;;
+;; THE TABLE'S SHAPE (`nome.tablemeasure`). `gt-size` reads an item row --
+;; first track, span, minimum, min-content and max-content contributions --
+;; in four places:
+;;
+;;   12.5 step 2 (`gt-intrinsic-sizes`): per track, the largest of each of the
+;;     three contributions over its items of span one (span <= 1), a flexible
+;;     track excepted. A MAXIMUM FOLD a track, and whether it saw any (a track
+;;     with none keeps its infinite growth limit).
+;;   12.5 step 3 (`gt-spanning`): the items of span two and more that cross no
+;;     flexible track, by span, each phase's planned increases a maximum.
+;;   12.5 step 4 (`gt-spanning-flex`): every item crossing a flexible track,
+;;     whatever its span.
+;;   12.7 (`gt-indefinite-fr`, under a max-content constraint): the items
+;;     crossing a flexible track again.
+;;
+;; So an item of span one in a track in range whose maximum is not flexible
+;; is read by step 2 alone and is FOLDED; every other item is KEPT, five
+;; cells, in the order it came. A summary given back as items -- one per
+;; track that saw any, its three maxima, then the kept ones -- is read by
+;; every step as the items were: step 2 takes the same maxima (from nought,
+;; as the fold starts), the folded tracks cross no flexible track, and the
+;; kept items keep their order.
+;;
+;; THE SUMMARY ARENA. [0] tracks n, [1] items folded, [2] items kept; then n
+;; tracks of `gm-track-stride` cells (seen, the largest minimum, min-content
+;; and max-content contributions); then the kept items, `gm-item-stride`
+;; cells each, `nome.gridtrack`'s row. Its size is the tracks plus the items
+;; that span or cross a flexible track, not the items.
+(ns nome.gridmeasure
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+            [nome.gridtrack :refer [gt-count gt-max-kind gt-flex gt-size]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != and or]]))
+
+(defn ^:pub ^I32 gm-head [] (return 3))
+(defn ^:pub ^I32 gm-track-stride [] (return 4))
+(defn ^:pub ^I32 gm-item-stride [] (return 5))
+(defn ^:pub ^I32 gm-tracks [^Cells sum] (return (cells-at sum 0)))
+(defn ^:pub ^I32 gm-folded [^Cells sum] (return (cells-at sum 1)))
+(defn ^:pub ^I32 gm-kept [^Cells sum] (return (cells-at sum 2)))
+(defn ^:pub ^I32 gm-track [^Cells sum ^I32 t ^I32 field]
+  (comment "Track `t`'s field: 0 seen, 1 the largest minimum contribution,")
+  (comment "2 min-content, 3 max-content, of its folded items.")
+  (return (cells-at sum (+ (gm-head) (+ (* t (gm-track-stride)) field)))))
+(defn ^I32 gm-track-raise [^:mut ^Cells sum ^I32 t ^I32 field ^I32 v]
+  (let [^I32 at (+ (gm-head) (+ (* t (gm-track-stride)) field))]
+    (if (> v (cells-at sum at)) (cells-set sum at v)))
+  (return 0))
+
+(defn ^:pub ^I32 gm-begin [^:mut ^Cells sum ^Cells tracks]
+  (comment "An empty summary over `tracks` (`nome.gridtrack`'s four cells a")
+  (comment "track, resolved): which tracks are flexible decides what folds.")
+  (cells-drop sum 0)
+  (let [^I32 n (gt-count tracks) ^:mut ^I32 i 0]
+    (cells-push sum n) (cells-push sum 0) (cells-push sum 0)
+    (while (< i (* n (gm-track-stride)))
+      (do (cells-push sum 0) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 gm-fold-item [^:mut ^Cells sum ^Cells tracks ^I32 track ^I32 span
+                               ^I32 least ^I32 lo ^I32 hi]
+  (comment "One item into the summary: folded into its track when it spans")
+  (comment "one track (or fewer), in range, whose maximum is not flexible;")
+  (comment "else kept, after the items kept before it.")
+  (let [^I32 n (cells-at sum 0)]
+    (if (and (<= span 1) (and (>= track 0) (< track n)))
+      (if (!= (gt-max-kind tracks track) (gt-flex))
+        (do (cells-set sum (+ (gm-head) (* track (gm-track-stride))) 1)
+            (gm-track-raise sum track 1 least)
+            (gm-track-raise sum track 2 lo)
+            (gm-track-raise sum track 3 hi)
+            (cells-set sum 1 (+ (cells-at sum 1) 1))
+            (return 1))))
+    (cells-push sum track) (cells-push sum span)
+    (cells-push sum least) (cells-push sum lo) (cells-push sum hi)
+    (cells-set sum 2 (+ (cells-at sum 2) 1)))
+  (return 0))
+
+(defn ^:pub ^I32 gm-fold-items [^:mut ^Cells sum ^Cells tracks ^Cells items
+                                ^I32 from ^I32 to]
+  (comment "Items `from`..`to` of an item list (five cells each) -- the unit")
+  (comment "a windowed projection folds: the items one window holds.")
+  (let [^:mut ^I32 k from]
+    (while (< k to)
+      (do (let [^I32 at (* k (gm-item-stride))]
+            (gm-fold-item sum tracks (cells-at items at) (cells-at items (+ at 1))
+                          (cells-at items (+ at 2)) (cells-at items (+ at 3))
+                          (cells-at items (+ at 4))))
+          (set k (+ k 1)))))
+  (return (- to from)))
+
+(defn ^:pub ^I32 gm-items [^Cells sum ^:mut ^Cells out]
+  (comment "The summary as an item list for `gt-size`: a track that saw")
+  (comment "items, as one item of span one with their three maxima, then the")
+  (comment "kept items in order. Answers the count.")
+  (cells-drop out 0)
+  (let [^I32 n (cells-at sum 0) ^:mut ^I32 t 0 ^:mut ^I32 count 0]
+    (while (< t n)
+      (do (if (== (gm-track sum t 0) 1)
+            (do (cells-push out t) (cells-push out 1)
+                (cells-push out (gm-track sum t 1)) (cells-push out (gm-track sum t 2))
+                (cells-push out (gm-track sum t 3))
+                (set count (+ count 1))))
+          (set t (+ t 1))))
+    (let [^I32 base (+ (gm-head) (* n (gm-track-stride)))
+          ^I32 kept (cells-at sum 2) ^:mut ^I32 k 0]
+      (while (< k (* kept (gm-item-stride)))
+        (do (cells-push out (cells-at sum (+ base k))) (set k (+ k 1)))))
+    (return (+ count (cells-at sum 2)))))
+
+(defn ^:pub ^I32 gm-size [^Cells sum ^Cells tracks ^:mut ^Cells items
+                          ^:mut ^Cells sizes ^:mut ^Cells scratch ^I32 avail
+                          ^I32 stretch ^I32 constraint]
+  (comment "`gt-size` from the summary alone (`items` is scratch): the base")
+  (comment "sizes and growth limits every item at once gives.")
+  (gm-items sum items)
+  (return (gt-size tracks items sizes scratch avail stretch constraint)))

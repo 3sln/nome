@@ -54,6 +54,7 @@
                                   it-table-column it-table-column-group]]
             [nome.flexmain :refer [mn-box]]
             [nome.flexline :refer [fx-resolve-at]]
+            [nome.flexmeasure :refer [fm-begin fm-fold-item fm-resolve]]
             [nome.gridtrack :refer [gt-length gt-flex gt-auto]]
             [nome.flexcross :refer [ca-line-cross ca-offset ca-none ca-outer
                                     ca-item-cross ca-stretch ca-flex-end
@@ -6475,6 +6476,8 @@
               (while (< z 7)
                 (do (cells-push cands 0)
                     (set z (+ z 1))))))
+          (if (== push 3)
+            (fm-fold-item cands 0 0 0 0 0 0 0))
           (return 0)))
     (if (== push 1)
       (do (cells-push cands base)
@@ -6484,7 +6487,30 @@
           (cells-push cands lo)
           (cells-push cands hi)
           (cells-push cands extra)))
+    (comment "BG2d (D1732): `push` 3 folds the item into a column line's")
+    (comment "measure summary (`nome.flexmeasure`) instead: six cells and the")
+    (comment "extra added to the line's total.")
+    (if (== push 3)
+      (let [^I32 grow (bm-at model kb (bm-flex-grow))
+            ^I32 shrink (bm-at model kb (bm-flex-shrink))]
+        (fm-fold-item cands base hyp grow shrink lo hi extra)))
     (return (+ hyp extra))))
+
+(defn ^:pub ^I32 bl-col-fold-items [^:mut ^Cells sum ^Cells frags ^Cells model
+                                    ^Cells facts ^I32 box ^Cells kidbuf
+                                    ^I32 kmark ^I32 from ^I32 to]
+  (comment "BG2d (D1732): a column flex line's items `from`..`to` (their")
+  (comment "fragments in `kidbuf` from `kmark`, three cells each) folded into")
+  (comment "its measure summary -- the call a windowed projection makes with")
+  (comment "the items one window holds. Answers their outer hypothetical")
+  (comment "heights' sum, what the line is when the column has no height.")
+  (let [^:mut ^I32 room 0 ^:mut ^I32 fi from]
+    (while (< fi to)
+      (do (set room (+ room (bl-col-item sum frags model facts box
+                                         (cells-at kidbuf (+ kmark (* fi 3)))
+                                         3)))
+          (set fi (+ fi 1))))
+    (return room)))
 
 (defn ^I32 bl-col-outer [^Cells frags ^Cells model ^I32 f]
   (comment "A column item's outer height: nought for a strut (B24, D1400).")
@@ -6650,6 +6676,28 @@
           (set r (+ r 1))))
     (return placed)))
 
+(defn ^I32 bl-col-line-oracle [^:mut ^Cells cands ^Cells frags ^Cells model
+                               ^Cells facts ^I32 box ^Cells kidbuf ^I32 kmark
+                               ^I32 ls ^I32 le ^I32 room ^I32 wat]
+  (comment "THE BG2d ORACLE for a column line (D1732; `rn-bg-oracle`, the BG")
+  (comment "gate build): its items' seven cells each, every one at once, and")
+  (comment "`fx-resolve-at` over them -- the solve before the measure pass --")
+  (comment "must give the targets, frozen flags and violations the summary")
+  (comment "gave at `wat`, else a panic.")
+  (let [^Cells got (new-cells) ^I32 n (- le ls) ^:mut ^I32 fi ls ^:mut ^I32 i 0]
+    (cells-drop cands 0)
+    (while (< fi le)
+      (do (bl-col-item cands frags model facts box (cells-at kidbuf (+ kmark (* fi 3))) 1)
+          (set fi (+ fi 1))))
+    (fx-resolve-at cands room got 0)
+    (if (!= (cells-len got) (* 3 n))
+      (panic "BG2d oracle: a column line resolved another item count"))
+    (while (< i (* 3 n))
+      (do (if (!= (cells-at got i) (cells-at kidbuf (+ wat i)))
+            (panic "BG2d oracle: a column line's measured main size differs"))
+          (set i (+ i 1)))))
+  (return 0))
+
 (defn ^I32 bl-col-line [^:mut ^Cells frags ^:mut ^Cells kidbuf ^Cells model
                         ^Cells facts ^:mut ^Cells cands ^I32 box ^I32 kmark
                         ^I32 ls ^I32 le ^I32 gap ^I32 justify ^I32 definite
@@ -6663,21 +6711,23 @@
   (comment "as (D972).")
   (let [^I32 m (- le ls)
         ^:mut ^I32 room 0
-        ^:mut ^I32 fi ls]
+        ^Cells msum (new-cells)]
     (comment "§9.7 ALONG THE BLOCK AXIS, the working set on top of `kidbuf`.")
-    (cells-drop cands 0)
-    (while (< fi le)
-      (do (set room (+ room (bl-col-item cands frags model facts box
-                                         (cells-at kidbuf (+ kmark (* fi 3)))
-                                         1)))
-          (set fi (+ fi 1))))
+    (comment "BG2d (D1732): from the line's measure summary (`nome.flexmeasure`,")
+    (comment "six cells an item and the extra total), which a windowed")
+    (comment "projection folds a window of items at a time; the BG oracle")
+    (comment "resolves the line again from every item (`bl-col-line-oracle`).")
+    (fm-begin msum)
+    (set room (bl-col-fold-items msum frags model facts box kidbuf kmark ls le))
     (if (== definite 1)
       (do (set room content)
           (if (> m 1)
             (set room (- room (* gap (- m 1)))))))
     (let [^I32 wat (cells-len kidbuf)
           ^:mut ^I32 r 0]
-      (fx-resolve-at cands room kidbuf wat)
+      (fm-resolve msum cands room kidbuf wat)
+      (if (== (rn-bg-oracle) 1)
+        (bl-col-line-oracle cands frags model facts box kidbuf kmark ls le room wat))
       (while (< r m)
         (do (let [^I32 fr (cells-at kidbuf (+ kmark (* (+ ls r) 3)))
                   ^I32 kr (fr-at frags fr (ff-box))]
@@ -10647,6 +10697,267 @@
     (cells-drop kidbuf cbase)
     (return cstop)))
 
+;; BG2d (D1733): A GRID'S ROWS FROM A SUMMARY ITS ITEMS FOLD INTO. The rows'
+;; intrinsic sizing (css-grid-2 12.5, and 12.7 under an indefinite height, as
+;; D1537/D1539 decided them) reads each in-flow item as SIX CELLS -- its first
+;; row as this fragment sees it, the rows it spans from there, its outer
+;; size, the floor a length maximum may not cap its row below
+;; (`bl-grid-item-floor`, span one), its minimum contribution
+;; (`bl-grid-item-min`) and a kind: 0 an item, 1 an item of a row subgrid in
+;; the parent's rows (`bl-sub-contribute`: no floor, no minimum, no flex
+;; fraction), 2 a subgrid itself, read for its span only. `bl-grid-rows-every`
+;; is the sizing over such a list, every item at once, pass by pass as the
+;; sizing always went: the items of span one (the base, a finite growth
+;; limit, the floor), the length maximums' cap, then each span from two up
+;; (`bl-grid-span-give`, each group's planned increases a maximum), and the
+;; flex fraction an indefinite height's items ask for (`bl-grid-fr-item`).
+;;
+;; WHAT FOLDS. An item of span one is read by the first pass alone -- three
+;; maximums into its row's cells -- and by the flex fraction, which for one
+;; row is a function of the outer size that never falls as it grows (the
+;; share `outer / factor`, or nought where the row's base passes it), so the
+;; largest item gives the row's answer. So per row: seen, the largest outer
+;; size, the largest floor. An item spanning no row reads nothing and is
+;; dropped. Every other entry is KEPT, six cells, in the order it came: the
+;; spanning items, the subgrids' items. Given back as a list -- one entry a
+;; row that saw any, then the kept ones and one for the longest span --
+;; `bl-grid-rows-every` sizes the rows from it as from every item (but for
+;; `cands`'s fourth run, each item's own scratch, which nothing reads after).
+;;
+;; THE SUMMARY ARENA. [0] rows n, [1] the longest span (2 at least), [2]
+;; entries kept, [3] items folded, [4] 1 to keep every entry as it came (the
+;; BG oracle's every-item list, `bl-gr-begin-every`); n rows of `bl-gr-row-stride` cells (seen,
+;; outer, floor); then the kept entries, `bl-gr-stride` cells each. Its size
+;; is the rows plus the spanning items, not the items.
+(defn ^:pub ^I32 bl-gr-head [] (return 5))
+(defn ^:pub ^I32 bl-gr-row-stride [] (return 3))
+(defn ^:pub ^I32 bl-gr-stride [] (return 6))
+
+(defn ^:pub ^I32 bl-gr-begin [^:mut ^Cells sum ^I32 nrows]
+  (cells-drop sum 0)
+  (cells-push sum nrows) (cells-push sum 2) (cells-push sum 0) (cells-push sum 0)
+  (cells-push sum 0)
+  (cells-fill sum (* nrows (bl-gr-row-stride)) 0)
+  (return 0))
+
+(defn ^:pub ^I32 bl-gr-begin-every [^:mut ^Cells sum ^I32 nrows]
+  (comment "A summary that folds nothing: every entry kept as it came.")
+  (bl-gr-begin sum nrows)
+  (cells-set sum 4 1)
+  (return 0))
+
+(defn ^I32 bl-gr-keep [^:mut ^Cells sum ^I32 row ^I32 rows ^I32 outer ^I32 floor
+                       ^I32 cmin ^I32 kind]
+  (cells-push sum row) (cells-push sum rows) (cells-push sum outer)
+  (cells-push sum floor) (cells-push sum cmin) (cells-push sum kind)
+  (cells-set sum 2 (+ (cells-at sum 2) 1))
+  (return 0))
+
+(defn ^:pub ^I32 bl-gr-fold [^:mut ^Cells sum ^I32 row ^I32 rows ^I32 outer
+                             ^I32 floor ^I32 cmin ^I32 kind]
+  (comment "One entry into the rows' summary, after those before it.")
+  (let [^I32 n (cells-at sum 0)]
+    (cells-set sum 3 (+ (cells-at sum 3) 1))
+    (if (and (!= kind 1) (> rows (cells-at sum 1)))
+      (cells-set sum 1 rows))
+    (if (== (cells-at sum 4) 1)
+      (return (bl-gr-keep sum row rows outer floor cmin kind)))
+    (if (== kind 2) (return 0))
+    (if (and (== kind 0) (<= rows 0)) (return 0))
+    (if (and (== kind 0) (and (== rows 1) (and (>= row 0) (< row n))))
+      (let [^I32 at (+ (bl-gr-head) (* row (bl-gr-row-stride)))]
+        (if (or (== (cells-at sum at) 0) (> outer (cells-at sum (+ at 1))))
+          (cells-set sum (+ at 1) outer))
+        (cells-set sum at 1)
+        (if (> floor (cells-at sum (+ at 2)))
+          (cells-set sum (+ at 2) floor))
+        (return 1)))
+    (bl-gr-keep sum row rows outer floor cmin kind))
+  (return 0))
+
+(defn ^:pub ^I32 bl-gr-entries [^Cells sum ^:mut ^Cells out]
+  (comment "The summary as `bl-grid-rows-every`'s list: a row that saw items")
+  (comment "of span one as one such item, the kept entries, and the longest")
+  (comment "span as a subgrid's (kind 2) entry.")
+  (cells-drop out 0)
+  (let [^I32 n (cells-at sum 0) ^:mut ^I32 r 0]
+    (while (< r n)
+      (do (let [^I32 at (+ (bl-gr-head) (* r (bl-gr-row-stride)))]
+            (if (== (cells-at sum at) 1)
+              (do (cells-push out r) (cells-push out 1) (cells-push out (cells-at sum (+ at 1)))
+                  (cells-push out (cells-at sum (+ at 2))) (cells-push out 0) (cells-push out 0))))
+          (set r (+ r 1))))
+    (let [^I32 base (+ (bl-gr-head) (* n (bl-gr-row-stride)))
+          ^I32 total (* (cells-at sum 2) (bl-gr-stride)) ^:mut ^I32 k 0]
+      (while (< k total)
+        (do (cells-push out (cells-at sum (+ base k))) (set k (+ k 1)))))
+    (cells-push out 0) (cells-push out (cells-at sum 1)) (cells-push out 0)
+    (cells-push out 0) (cells-push out 0) (cells-push out 2))
+  (return 0))
+
+(defn ^:pub ^I32 bl-grid-rows-every [^Cells model ^:mut ^Cells cands ^Cells items
+                                     ^I32 gtab ^I32 gexp ^I32 nrows ^I32 rgap
+                                     ^I32 gfdef]
+  (comment "The rows' intrinsic sizes from every entry of `items` at once")
+  (comment "(six cells each, above) into `cands`'s five runs; answers the flex")
+  (comment "fraction the items ask for under an indefinite height (`gfdef` 0).")
+  (let [^I32 m (quot (cells-len items) (bl-gr-stride))
+        ^:mut ^I32 pass 0 ^:mut ^I32 gspan 2 ^:mut ^I32 gfrac 0]
+    (cells-drop cands 0)
+    (cells-fill cands (* nrows 5) 0)
+    (if (>= gtab 0)
+      (let [^:mut ^I32 r 0]
+        (while (< r nrows)
+          (do (if (== (bl-grid-row-kind model gtab gexp r 0) (gt-length))
+                (cells-set cands r (bl-grid-row-kind model gtab gexp r 1)))
+              (set r (+ r 1))))))
+    (while (< pass gspan)
+      (do (let [^:mut ^I32 i 0]
+            (while (< i m)
+              (do (let [^I32 at (* i (bl-gr-stride))
+                        ^I32 row (cells-at items at) ^I32 rows (cells-at items (+ at 1))
+                        ^I32 outer (cells-at items (+ at 2)) ^I32 kind (cells-at items (+ at 5))]
+                    (if (and (== pass 0) (and (!= kind 1) (> rows gspan)))
+                      (set gspan rows))
+                    (if (== kind 1)
+                      (do (if (and (== pass 0) (== rows 1))
+                            (do (if (< row nrows)
+                                  (cells-set cands (+ (* nrows 2) row) 1))
+                                (if (> outer (cells-at cands row))
+                                  (cells-set cands row outer))))
+                          (if (and (> pass 0) (== rows (+ pass 1)))
+                            (bl-grid-span-give model cands gtab gexp nrows rgap row rows
+                                               outer gfdef 0))))
+                    (if (== kind 0)
+                      (do (if (and (== pass 0) (== rows 1))
+                            (do (if (< row nrows)
+                                  (let [^I32 gfl (cells-at items (+ at 3))]
+                                    (cells-set cands (+ (* nrows 2) row) 1)
+                                    (if (> gfl (cells-at cands (+ (* nrows 4) row)))
+                                      (cells-set cands (+ (* nrows 4) row) gfl))))
+                                (if (> outer (cells-at cands row))
+                                  (cells-set cands row outer))))
+                          (if (and (> pass 0) (== rows (+ pass 1)))
+                            (let [^I32 gcm (cells-at items (+ at 4))]
+                              (bl-grid-span-give model cands gtab gexp nrows rgap row rows
+                                                 outer gfdef gcm))))))
+                  (set i (+ i 1)))))
+          (if (== pass 0)
+            (bl-grid-row-clamp model cands gtab gexp nrows))
+          (bl-grid-span-apply cands nrows)
+          (set pass (+ pass 1))))
+    (if (== gfdef 0)
+      (let [^:mut ^I32 fi 0]
+        (while (< fi m)
+          (do (let [^I32 fat (* fi (bl-gr-stride))]
+                (if (== (cells-at items (+ fat 5)) 0)
+                  (let [^I32 frow (cells-at items fat) ^I32 frows (cells-at items (+ fat 1))
+                        ^I32 fouter (cells-at items (+ fat 2))
+                        ^I32 ghyp (bl-grid-fr-item model cands gtab gexp nrows rgap
+                                                   frow frows fouter)]
+                    (if (> ghyp gfrac) (set gfrac ghyp)))))
+              (set fi (+ fi 1))))))
+    (return gfrac)))
+
+(defn ^:pub ^I32 bl-gr-resolve [^Cells sum ^Cells model ^:mut ^Cells cands
+                                ^:mut ^Cells scratch ^I32 gtab ^I32 gexp ^I32 rgap
+                                ^I32 gfdef]
+  (comment "The rows' intrinsic sizes from the summary alone (`scratch` holds")
+  (comment "its list): what `bl-grid-rows-every` gives from every item.")
+  (bl-gr-entries sum scratch)
+  (let [^I32 nrows (cells-at sum 0)]
+    (return (bl-grid-rows-every model cands scratch gtab gexp nrows rgap gfdef))))
+
+(defn ^I32 bl-gr-fold-sub [^:mut ^Cells sum ^Cells frags ^Cells links ^Cells model
+                           ^Cells facts ^I32 kb ^I32 f ^I32 row ^I32 rows]
+  (comment "Row subgrid `kb` (fragment `f`, from row `row`, `rows` of them):")
+  (comment "its span, then each of its items in the parent's rows as")
+  (comment "`bl-sub-contribute` reads them.")
+  (bl-gr-fold sum row rows 0 0 0 2)
+  (let [^I32 first (fr-at frags f (ff-first))
+        ^I32 cnt (fr-at frags f (ff-count))
+        ^:mut ^I32 j 0]
+    (while (< j cnt)
+      (do (let [^I32 cf (cells-at links (* (+ first j) (fl-stride)))
+                ^I32 kc (fr-at frags cf (ff-box))]
+            (if (>= kc 0)
+              (if (== (af-at facts kc (af-flow)) 1)
+                (let [^I32 lr (bl-sub-span model kb kc rows 0)
+                      ^I32 ls (bl-sub-span model kb kc rows 1)
+                      ^:mut ^I32 outer (+ (fr-at frags cf (ff-block-size))
+                                          (+ (bl-margin (bm-at model kc (bm-margin-block-start)))
+                                             (bl-margin (bm-at model kc (bm-margin-block-end)))))]
+                  (if (== lr 0)
+                    (set outer (+ outer (+ (bm-at model kb (bm-edges-block-start))
+                                           (bl-margin (bm-at model kb (bm-margin-block-start)))))))
+                  (if (== (+ lr ls) rows)
+                    (set outer (+ outer (+ (bm-at model kb (bm-edges-block-end))
+                                           (bl-margin (bm-at model kb (bm-margin-block-end)))))))
+                  (bl-gr-fold sum (+ row lr) ls outer 0 0 1)))))
+          (set j (+ j 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 bl-grid-fold-items [^:mut ^Cells sum ^Cells frags ^Cells links
+                                     ^Cells kidbuf ^I32 kmark ^I32 from ^I32 to
+                                     ^Cells model ^Cells facts ^Cells tokens ^Cells boxes
+                                     ^I32 box ^I32 r0 ^I32 gcarry ^I32 ginside
+                                     ^I32 gtab ^I32 gexp]
+  (comment "Grid `box`'s laid-out items `from`..`to` (fragments in `kidbuf`")
+  (comment "from `kmark`, three cells each) into its rows' summary, each as")
+  (comment "the sizing reads it from this fragment's first row `r0` -- the")
+  (comment "call a windowed projection makes with the items one window holds.")
+  (let [^I32 nrows (cells-at sum 0) ^:mut ^I32 i from]
+    (while (< i to)
+      (do (let [^I32 f (cells-at kidbuf (+ kmark (* i 3)))
+                ^I32 kb (fr-at frags f (ff-box))
+                ^I32 row (bl-grid-start-in model box kb r0 gcarry)
+                ^I32 rows (- (+ (bl-grid-cell model box kb (bm-grid-row))
+                                (bl-grid-cell model box kb (bm-grid-rows)))
+                             row)
+                ^I32 outer (+ (fr-at frags f (ff-block-size))
+                              (+ (bl-grid-top model tokens boxes kb row r0 ginside)
+                                 (bl-margin (bm-at model kb (bm-margin-block-end)))))]
+            (if (== (bl-sub-rows model kb) 1)
+              (bl-gr-fold-sub sum frags links model facts kb f row rows)
+              (let [^:mut ^I32 gfl 0
+                    ^I32 gcm (bl-grid-item-min model facts kb outer)]
+                (if (and (== rows 1) (< row nrows))
+                  (let [^I32 gmk (bl-grid-row-kind model gtab gexp row 0)]
+                    (set gfl (bl-grid-item-floor model facts kb outer gmk))))
+                (bl-gr-fold sum row rows outer gfl gcm 0))))
+          (set i (+ i 1)))))
+  (return (- to from)))
+
+
+(defn ^I32 bl-grid-rows-oracle [^Cells frags ^Cells links ^Cells kidbuf ^I32 kmark
+                                ^I32 count ^Cells model ^Cells facts ^Cells tokens
+                                ^Cells boxes ^I32 box ^I32 r0 ^I32 gcarry ^I32 ginside
+                                ^I32 gtab ^I32 gexp ^I32 nrows ^I32 rgap ^I32 gfdef
+                                ^Cells cands ^I32 gfrac]
+  (comment "THE BG2d ORACLE for a grid's rows (D1733; `rn-bg-oracle`, the BG")
+  (comment "gate build): every item's entry kept as it came")
+  (comment "(`bl-gr-begin-every`) and the rows sized from that list -- every")
+  (comment "item at once, as before the measure pass -- must give each of the")
+  (comment "five runs and the flex fraction the summary gave, else a panic.")
+  (let [^Cells every (new-cells) ^Cells elist (new-cells) ^Cells ecands (new-cells)
+        ^:mut ^I32 i 0]
+    (bl-gr-begin-every every nrows)
+    (bl-grid-fold-items every frags links kidbuf kmark 0 count model facts tokens boxes
+                        box r0 gcarry ginside gtab gexp)
+    (let [^I32 efrac (bl-gr-resolve every model ecands elist gtab gexp rgap gfdef)]
+      (if (!= efrac gfrac)
+        (panic "BG2d oracle: a grid's measured flex fraction differs")))
+    (if (!= (cells-len ecands) (cells-len cands))
+      (panic "BG2d oracle: a grid's measured rows have another count"))
+    (comment "Run 3 is each item's own scratch, which nothing reads after it:")
+    (comment "its last contents are the last item's, and which is last differs.")
+    (while (< i (cells-len cands))
+      (do (if (or (< i (* nrows 3)) (>= i (* nrows 4)))
+            (if (!= (cells-at ecands i) (cells-at cands i))
+              (panic "BG2d oracle: a grid's measured row differs")))
+          (set i (+ i 1)))))
+  (return 0))
+
 (defn ^I32 bl-grid-run [^:mut ^Cells frags ^:mut ^Cells links
                         ^:mut ^Cells results ^:mut ^Cells struts
                         ^:mut ^Cells kidbuf
@@ -10858,79 +11169,27 @@
     (comment "cleared in one growth (`cells-fill`), and a grid with no row table")
     (comment "(every row `auto`, `bl-grid-row-kind`) skips the minimum loop,")
     (comment "which sets nothing then.")
-    (cells-drop cands 0)
-    (cells-fill cands (* nrows 5) 0)
-    (if (>= gtab 0)
-      (let [^:mut ^I32 r 0]
-        (while (< r nrows)
-          (do (if (== (bl-grid-row-kind model gtab gexp r 0) (gt-length))
-                (cells-set cands r (bl-grid-row-kind model gtab gexp r 1)))
-              (set r (+ r 1))))))
-    (let [^:mut ^I32 pass 0
-          ^:mut ^I32 gspan 2
+    (comment "BG2d (D1733): the items fold into the rows' summary")
+    (comment "(`bl-grid-fold-items`, which a windowed projection calls a window")
+    (comment "of items at a time) and the rows are sized from it; the BG oracle")
+    (comment "sizes them again from every item (`bl-grid-rows-oracle`).")
+    (let [^Cells grsum (new-cells)
+          ^Cells grlist (new-cells)
           ^:mut ^I32 gfdef 0
           ^:mut ^I32 gfrac 0]
       (if (== (af-at facts box (af-height-auto)) 0)
         (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
           (set gfdef 1)))
-      (while (< pass gspan)
-        (do (let [^:mut ^I32 i 0]
-              (while (< i count)
-                (do (let [^I32 f (cells-at kidbuf (+ kmark (* i 3)))
-                          ^I32 kb (fr-at frags f (ff-box))
-                          ^I32 row (bl-grid-start-in model box kb r0 gcarry)
-                          ^I32 rows (- (+ (bl-grid-cell model box kb (bm-grid-row))
-                                          (bl-grid-cell model box kb (bm-grid-rows)))
-                                       row)
-                          ^I32 outer (+ (fr-at frags f (ff-block-size))
-                                        (+ (bl-grid-top model tokens boxes kb row r0 ginside)
-                                           (bl-margin (bm-at model kb (bm-margin-block-end)))))
-                          ^I32 sub (bl-sub-rows model kb)]
-                      (comment "D1407: a row subgrid's items in its place.")
-                      (if (and (== pass 0) (> rows gspan))
-                        (set gspan rows))
-                      (if (== sub 1)
-                        (bl-sub-contribute cands frags links model facts kb f row rows
-                                           rgap pass nrows gtab gexp gfdef))
-                      (if (and (== pass 0) (== sub 0))
-                        (if (== rows 1)
-                          (do (if (< row nrows)
-                                (let [^I32 gmk (bl-grid-row-kind model gtab gexp row 0)
-                                      ^I32 gfl (bl-grid-item-floor model facts kb outer gmk)]
-                                  (cells-set cands (+ (* nrows 2) row) 1)
-                                  (if (> gfl (cells-at cands (+ (* nrows 4) row)))
-                                    (cells-set cands (+ (* nrows 4) row) gfl))))
-                              (if (> outer (cells-at cands row))
-                                (cells-set cands row outer)))))
-                      (if (and (> pass 0) (== sub 0))
-                        (if (== rows (+ pass 1))
-                          (let [^I32 gcm (bl-grid-item-min model facts kb outer)]
-                            (bl-grid-span-give model cands gtab gexp nrows rgap row rows
-                                               outer gfdef gcm)))))
-                    (set i (+ i 1)))))
-            (if (== pass 0)
-              (bl-grid-row-clamp model cands gtab gexp nrows))
-            (bl-grid-span-apply cands nrows)
-            (set pass (+ pass 1))))
+      (bl-gr-begin grsum nrows)
+      (bl-grid-fold-items grsum frags links kidbuf kmark 0 count model facts tokens boxes
+                          box r0 gcarry ginside gtab gexp)
+      (set gfrac (bl-gr-resolve grsum model cands grlist gtab gexp rgap gfdef))
+      (if (== (rn-bg-oracle) 1)
+        (bl-grid-rows-oracle frags links kidbuf kmark count model facts tokens boxes
+                             box r0 gcarry ginside gtab gexp nrows rgap gfdef cands gfrac))
       (comment "D1537: an indefinite height's flexible rows (12.7), once")
       (comment "every other row is sized.")
       (if (== gfdef 0)
-        (let [^:mut ^I32 fi 0]
-          (while (< fi count)
-            (do (let [^I32 ff (cells-at kidbuf (+ kmark (* fi 3)))
-                      ^I32 fkb (fr-at frags ff (ff-box))
-                      ^I32 frow (bl-grid-start-in model box fkb r0 gcarry)
-                      ^I32 frows (- (+ (bl-grid-cell model box fkb (bm-grid-row))
-                                       (bl-grid-cell model box fkb (bm-grid-rows)))
-                                    frow)
-                      ^I32 fouter (+ (fr-at frags ff (ff-block-size))
-                                     (+ (bl-grid-top model tokens boxes fkb frow r0 ginside)
-                                        (bl-margin (bm-at model fkb (bm-margin-block-end)))))]
-                  (if (== (bl-sub-rows model fkb) 0)
-                    (let [^I32 ghyp (bl-grid-fr-item model cands gtab gexp nrows rgap
-                                                     frow frows fouter)]
-                      (if (> ghyp gfrac) (set gfrac ghyp)))))
-                (set fi (+ fi 1))))
           (let [^I32 glo (bm-at model box (bm-min-block))
                 ^I32 ghi (bm-block-max-of model box)
                 ^:mut ^I32 gf (bl-grid-fr-rows model cands gtab gexp nrows gfrac)]
@@ -10942,7 +11201,7 @@
                     (return -1))
                   (set gf (bl-grid-fr-redo model cands gtab gexp nrows rgap
                                            (* rgap (- vis 1)) gf glo ghi))))
-            (bl-grid-fr-apply model cands gtab gexp nrows gf 0)))))
+            (bl-grid-fr-apply model cands gtab gexp nrows gf 0))))
     (comment "AND THE EXPLICIT TRACKS SAY WHAT THE CONTENT MAY NOT (D973): a")
     (comment "length maximum caps a row and a length minimum floors it -- so")
     (comment "`100px` is 100px whatever is in it -- and a flexible maximum")

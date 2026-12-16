@@ -387,8 +387,87 @@ final class Intrinsic {
         }
         return 0;
     }
+    public static int inFoldEvery(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, int box, Port.Cells out) {
+        // THE BG2d ORACLE'S REFERENCE (D1732): `in-fill-fold`'s loop as it
+        // was, every child at once, its min and max (before the aspect
+        // ratio) pushed onto `out`.
+        int many = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int wmin = 0;
+        int wmax = 0;
+        int run = 0;
+        int c = 0;
+        while (c < many) {
+            int kid = Boxtree.bxKid(boxes, kids, box, c);
+            if (inCounts(facts, model, kid) == 1) {
+                if (Adjoin.afAt(facts, kid, Adjoin.afClear()) != 0) {
+                    wmax = Lu.luMax(wmax, run);
+                    run = 0;
+                }
+                int kmin = inAt(intr, kid, inMin());
+                wmin = Lu.luMax(wmin, inOuter(model, kid, kmin));
+                int kmax = inAt(intr, kid, inMax());
+                int komax = inOuter(model, kid, kmax);
+                if (inIsFloat(facts, model, kid) == 1) {
+                    run = Lu.luAdd(run, komax);
+                } else {
+                    wmax = Lu.luMax(wmax, Lu.luMax(run, komax));
+                    run = 0;
+                }
+            }
+            c += 1;
+        }
+        Port.cellsPush(out, wmin);
+        Port.cellsPush(out, Lu.luMax(wmax, run));
+        return 0;
+    }
+    public static int inFoldFlexKids(Port.Cells sum, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, int box, int from, int to) {
+        // BG2d (D1732): children `from`..`to` of flex container `box` into
+        // its width summary (`nome.flexmeasure`) -- the call a windowed
+        // projection makes with the items one window holds.
+        int c = from;
+        while (c < to) {
+            int kid = Boxtree.bxKid(boxes, kids, box, c);
+            if (inCounts(facts, model, kid) == 1) {
+                int kmin = inAt(intr, kid, inMin());
+                int kmax = inAt(intr, kid, inMax());
+                int omin = inOuter(model, kid, kmin);
+                int omax = inOuter(model, kid, kmax);
+                int fl = inIsFloat(facts, model, kid);
+                int cl = Adjoin.afAt(facts, kid, Adjoin.afClear());
+                Flexmeasure.fmFoldWidth(sum, omin, omax, fl, cl);
+            }
+            c += 1;
+        }
+        return to - from;
+    }
+    public static int inFillFlex(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, int box) {
+        // BG2d (D1732): A COLUMN FLEX CONTAINER'S SHRINK-TO-FIT WIDTHS from
+        // its width summary -- the widest outer contribution at each end --
+        // which its items fold into a window at a time; under the BG oracle
+        // the every-child fold (`in-fold-every`) must agree, else a panic.
+        Port.Cells sum = Port.newCells();
+        int many = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        // BOUND FIRST: Rust refuses `boxes` lent to the call and to an
+        // argument in it (E0499, kin#10).
+        Flexmeasure.fmWidthBegin(sum);
+        inFoldFlexKids(sum, boxes, kids, facts, model, intr, box, 0, many);
+        if (Running.rnBgOracle() == 1) {
+            Port.Cells old = Port.newCells();
+            inFoldEvery(boxes, kids, facts, model, intr, box, old);
+            if ((Port.cellsAt(old, 0) != Flexmeasure.fmWidthMin(sum)) || (Port.cellsAt(old, 1) != Flexmeasure.fmWidthMax(sum))) {
+                throw new IllegalArgumentException("BG2d oracle: a column flex container's measured widths differ");
+            }
+        }
+        int wmin = Flexmeasure.fmWidthMin(sum);
+        int wmax = Flexmeasure.fmWidthMax(sum);
+        inSet(intr, box, Aspectratio.arIntrinsic(model, box, wmin), Aspectratio.arIntrinsic(model, box, wmax));
+        return 0;
+    }
     public static int inFillFold(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, byte[] t, Port.Cells rows, int box) {
         // `in-fill-row`'s fold over the children (D1669 split it out).
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlex()) {
+            return inFillFlex(boxes, kids, facts, model, intr, box);
+        }
         int many = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
         int wmin = 0;
         int wmax = 0;

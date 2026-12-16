@@ -3876,8 +3876,48 @@ automatic table this way (`tm-measure` over its built rows), and a windowed
 projection folds the rows a window holds (`tm-fold-rows`) and gives their
 layout back. A fixed-layout table reads its first row only (CSS 2.2
 17.5.2.1). The BG oracle solves every table again from every cell and panics
-on any difference. Flex and grid containers are not summarised yet (reason `8`
-still names them).
+on any difference.
+
+*The measure pass, flex* (D1732; `nome.flexmeasure`). A ROW flex container
+needs no pass: css-flexbox-1 9.3's line breaking is greedy and sequential (the
+only state across a window's cut is the open line), and 9.7's flexible lengths
+and 9.4's cross size read one line's items, so a line crosses no window except
+as one carried box. A COLUMN container needs, from all its items, (a) its
+shrink-to-fit inline size when it has one: the WIDTH SUMMARY, six cells -- the
+largest outer min-content and max-content contribution and the run of floats
+`in-fill-fold` keeps, and the sums `in-flex` takes -- which every column flex
+container's intrinsic widths now come from (`in-fold-flex-kids` folds a window
+of children); and (b) with a definite main size and flexible items, 9.7's
+freeze loop over the line: a LIST, not a fold (a violation freezes items and
+the rest are shared the space again), of six cells an item -- base,
+hypothetical size, grow and shrink factors, used min and max -- in item order,
+plus the line's main-axis margins, borders and padding summed in one cell,
+which 9.7 reads only inside sums, so the loop over the items with none against
+the line less that total is the loop as it was, in integers (`fm-resolve`,
+`fx-resolve-at` exactly). Every column line resolves from it
+(`bl-col-fold-items` folds a window of a line's items).
+
+*The measure pass, grid* (D1733). COLUMN tracks (`nome.gridmeasure`) have the
+table's shape: an item of span one in a track whose maximum is not flexible is
+read by css-grid-2 12.5 step 2 alone, so it folds into its track's three
+maximums (minimum, min-content and max-content contributions) and a seen bit;
+every other item -- spanning, in or across a flexible track -- is kept, five
+cells, in order, for 12.5 steps 3 and 4 and 12.7. `gm-size` gives the summary
+back as items (one a track that saw any, then the kept ones) to `gt-size`, so
+the tracks are what every item gives. ROWS (`blocklayout.kin`, `bl-gr-*`): the
+row sizing of D1537/D1539 reads each item as six cells (first row, span, outer
+size, floor, minimum contribution, kind: an item, a row subgrid's item, a
+subgrid's own span), pass by pass (`bl-grid-rows-every`); an item of span one
+is read only by the first pass (three maximums into its row) and by an
+indefinite height's flex fraction, which for one row never falls as the outer
+size grows, so per row the largest outer size, the largest floor and a seen
+bit are its whole contribution, and the spanning items and subgrids' items are
+kept in order. Every grid's columns and rows are sized from their summaries;
+`gm-fold-items` and `bl-grid-fold-items` fold a window's items. The BG oracle
+sizes every column line, column flex container, grid's columns and grid's
+rows again from every item and panics on any difference. Reason `8` still
+names every table, flex or grid container crossing a window: the windowed
+projection that calls the folds is BG2b-4b (1).
 
 *Given back now* (D1716): the text cache, before a loop that can lay out only
 one round (`pj-one-layout`: no float, float shape, page reference or footnote,

@@ -20,6 +20,7 @@ import (
 	"nome/fragment"
 	"nome/fragmentainer"
 	"nome/geom"
+	"nome/gridmeasure"
 	"nome/gridplace"
 	"nome/gridtemplate"
 	"nome/gridtrack"
@@ -5015,6 +5016,28 @@ func rdGridOrthoShift(model *port.Cells, intr *port.Cells, kid int32, w int32) i
 	return 0
 }
 
+func rdGridColsOracle(gsum *port.Cells, rtracks *port.Cells, gitems *port.Cells, sizes *port.Cells, gscratch *port.Cells, line int32, stretchAuto int32) int32 {
+	var every *port.Cells = port.NewCells()
+	var i int32 = 0
+	gridtrack.GtSize(rtracks, gitems, sizes, gscratch, line, stretchAuto, gridtrack.GtDefinite())
+	for i < port.CellsLen(sizes) {
+		port.CellsPush(every, port.CellsAt(sizes, i))
+		i += 1
+	}
+	gridmeasure.GmSize(gsum, rtracks, gitems, sizes, gscratch, line, stretchAuto, gridtrack.GtDefinite())
+	if port.CellsLen(every) != port.CellsLen(sizes) {
+		panic("BG2d oracle: a grid's measured columns have another track count")
+	}
+	i = 0
+	for i < port.CellsLen(sizes) {
+		if port.CellsAt(every, i) != port.CellsAt(sizes, i) {
+			panic("BG2d oracle: a grid's measured column track differs")
+		}
+		i += 1
+	}
+	return 0
+}
+
 func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, widths *port.Cells, gpitems *port.Cells, gpout *port.Cells, gpgrid *port.Cells, tracks *port.Cells, rtracks *port.Cells, gitems *port.Cells, sizes *port.Cells, gscratch *port.Cells, subcols *port.Cells, root int32, inline int32, dir int32) int32 {
 	// Every grid container's items placed and its columns sized
 	// (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
@@ -5189,6 +5212,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 			if got > 0 {
 				var cols int32 = gridplace.GpColumns(gpitems, gpout, explicit)
 				var gflow *port.Cells = port.NewCells()
+				var gsum *port.Cells = port.NewCells()
 				var vis int32 = cols
 				var free int32 = 0
 				var line int32 = port.CellsAt(widths, b)
@@ -5215,8 +5239,14 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				}
 				gridtrack.GtResolve(tracks, line, gridtrack.GtDefinite(), rtracks)
 				port.CellsDrop(gitems, 0)
+				// BG2d (D1733): each item folds into the columns' measure
+				// summary (`nome.gridmeasure`) as it is read -- its row
+				// pushed onto `gitems`, folded, and given back; the BG
+				// oracle keeps every row to size the columns again.
+				gridmeasure.GmBegin(gsum, rtracks)
 				for i < got {
 					var kid int32 = port.CellsAt(gflow, i)
+					var gmark int32 = port.CellsLen(gitems)
 					var edge int32 = (blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd())) + (blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd())))
 					var lo int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
 					var hi int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
@@ -5259,6 +5289,10 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						port.CellsPush(gitems, lo+edge)
 						port.CellsPush(gitems, hi+edge)
 					}
+					gridmeasure.GmFoldItems(gsum, rtracks, gitems, gmark/5, port.CellsLen(gitems)/5)
+					if running.RnBgOracle() == 0 {
+						port.CellsDrop(gitems, gmark)
+					}
 					i += 1
 				}
 				// css-grid-1 12.8: `auto` tracks stretch only under a
@@ -5267,7 +5301,11 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				if blocklayout.BmAt(model, b, blocklayout.BmJustify()) == flexmain.MnJustifyNormal() {
 					stretchAuto = 1
 				}
-				gridtrack.GtSize(rtracks, gitems, sizes, gscratch, line, stretchAuto, gridtrack.GtDefinite())
+				if running.RnBgOracle() == 1 {
+					rdGridColsOracle(gsum, rtracks, gitems, sizes, gscratch, line, stretchAuto)
+				} else {
+					gridmeasure.GmSize(gsum, rtracks, gitems, sizes, gscratch, line, stretchAuto, gridtrack.GtDefinite())
+				}
 				// `justify-content` (D964): the space the tracks
 				// leave in the content width, before each column by
 				// `nome.flexmain`'s arithmetic over the column count.

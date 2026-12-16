@@ -1,0 +1,5 @@
+fg3 rc=2 panic: runtime error: integer divide by zero
+fg9 rc=2 panic: the rounds limit is 8 and this document reached 8. Raise it with NOME_LIMIT_ROUNDS, or find out why the document 
+fg21 rc=2 panic: the rounds limit is 8 and this document reached 8. Raise it with NOME_LIMIT_ROUNDS, or find out why the document 
+fg37 rc=2 panic: runtime error: integer divide by zero
+fg30 rc=2 panic: the rounds limit is 8 and this document reached 8. Raise it with NOME_LIMIT_ROUNDS, or find out why the document 

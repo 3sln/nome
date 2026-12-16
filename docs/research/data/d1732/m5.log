@@ -1,0 +1,11 @@
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+in gen: 1
+    assert.go:43: the summary's rows and flex fraction are every item's
+    assert.go:43: and the same when the items are folded last first
+FAIL
+FAIL	nome/gridmeasuretest	0.236s
+FAIL
+panics: 15 of      163
+gen/fg1.html rc=2 panic: BG2d oracle: a grid's measured row differs
+gen/fg3.html rc=2 panic: BG2d oracle: a grid's measured row differs
+gen/fg2.html rc=2 panic: BG2d oracle: a grid's measured row differs

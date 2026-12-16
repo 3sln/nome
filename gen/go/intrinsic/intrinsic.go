@@ -9,11 +9,13 @@ import (
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/display"
+	"nome/flexmeasure"
 	"nome/layoutplans"
 	"nome/lines"
 	"nome/lu"
 	"nome/para"
 	"nome/port"
+	"nome/running"
 	"nome/sizing"
 	"nome/stacking"
 	"nome/usedtext"
@@ -429,8 +431,90 @@ func inFillPre(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 	return 0
 }
 
+func inFoldEvery(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32, out *port.Cells) int32 {
+	// THE BG2d ORACLE'S REFERENCE (D1732): `in-fill-fold`'s loop as it
+	// was, every child at once, its min and max (before the aspect
+	// ratio) pushed onto `out`.
+	var many int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var wmin int32 = 0
+	var wmax int32 = 0
+	var run int32 = 0
+	var c int32 = 0
+	for c < many {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, c)
+		if inCounts(facts, model, kid) == 1 {
+			if adjoin.AfAt(facts, kid, adjoin.AfClear()) != 0 {
+				wmax = lu.LuMax(wmax, run)
+				run = 0
+			}
+			var kmin int32 = InAt(intr, kid, InMin())
+			wmin = lu.LuMax(wmin, InOuter(model, kid, kmin))
+			var kmax int32 = InAt(intr, kid, InMax())
+			var komax int32 = InOuter(model, kid, kmax)
+			if inIsFloat(facts, model, kid) == 1 {
+				run = lu.LuAdd(run, komax)
+			} else {
+				wmax = lu.LuMax(wmax, lu.LuMax(run, komax))
+				run = 0
+			}
+		}
+		c += 1
+	}
+	port.CellsPush(out, wmin)
+	port.CellsPush(out, lu.LuMax(wmax, run))
+	return 0
+}
+
+func InFoldFlexKids(sum *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32, from int32, to int32) int32 {
+	// BG2d (D1732): children `from`..`to` of flex container `box` into
+	// its width summary (`nome.flexmeasure`) -- the call a windowed
+	// projection makes with the items one window holds.
+	var c int32 = from
+	for c < to {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, c)
+		if inCounts(facts, model, kid) == 1 {
+			var kmin int32 = InAt(intr, kid, InMin())
+			var kmax int32 = InAt(intr, kid, InMax())
+			var omin int32 = InOuter(model, kid, kmin)
+			var omax int32 = InOuter(model, kid, kmax)
+			var fl int32 = inIsFloat(facts, model, kid)
+			var cl int32 = adjoin.AfAt(facts, kid, adjoin.AfClear())
+			flexmeasure.FmFoldWidth(sum, omin, omax, fl, cl)
+		}
+		c += 1
+	}
+	return to - from
+}
+
+func inFillFlex(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32) int32 {
+	// BG2d (D1732): A COLUMN FLEX CONTAINER'S SHRINK-TO-FIT WIDTHS from
+	// its width summary -- the widest outer contribution at each end --
+	// which its items fold into a window at a time; under the BG oracle
+	// the every-child fold (`in-fold-every`) must agree, else a panic.
+	var sum *port.Cells = port.NewCells()
+	var many int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	// BOUND FIRST: Rust refuses `boxes` lent to the call and to an
+	// argument in it (E0499, kin#10).
+	flexmeasure.FmWidthBegin(sum)
+	InFoldFlexKids(sum, boxes, kids, facts, model, intr, box, 0, many)
+	if running.RnBgOracle() == 1 {
+		var old *port.Cells = port.NewCells()
+		inFoldEvery(boxes, kids, facts, model, intr, box, old)
+		if (port.CellsAt(old, 0) != flexmeasure.FmWidthMin(sum)) || (port.CellsAt(old, 1) != flexmeasure.FmWidthMax(sum)) {
+			panic("BG2d oracle: a column flex container's measured widths differ")
+		}
+	}
+	var wmin int32 = flexmeasure.FmWidthMin(sum)
+	var wmax int32 = flexmeasure.FmWidthMax(sum)
+	inSet(intr, box, aspectratio.ArIntrinsic(model, box, wmin), aspectratio.ArIntrinsic(model, box, wmax))
+	return 0
+}
+
 func inFillFold(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, t []byte, rows *port.Cells, box int32) int32 {
 	// `in-fill-row`'s fold over the children (D1669 split it out).
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlex() {
+		return inFillFlex(boxes, kids, facts, model, intr, box)
+	}
 	var many int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var wmin int32 = 0
 	var wmax int32 = 0

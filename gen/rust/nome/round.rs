@@ -17,6 +17,7 @@ use crate::nome::floats::*;
 use crate::nome::fragment::*;
 use crate::nome::fragmentainer::*;
 use crate::nome::geom::*;
+use crate::nome::gridmeasure::*;
 use crate::nome::gridplace::*;
 use crate::nome::gridtemplate::*;
 use crate::nome::gridtrack::*;
@@ -4703,6 +4704,27 @@ pub(crate) fn rd_grid_ortho_shift(model: &mut crate::port::Cells, intr: &mut cra
     }
     return 0;
 }
+pub(crate) fn rd_grid_cols_oracle(gsum: &mut crate::port::Cells, rtracks: &mut crate::port::Cells, mut gitems: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut gscratch: &mut crate::port::Cells, line: i32, stretch_auto: i32) -> i32 {
+    let every: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    gt_size(rtracks, gitems, sizes, gscratch, line, stretch_auto, gt_definite());
+    while i < crate::port::cells_len(sizes) {
+        crate::port::cells_push(every, crate::port::cells_at(sizes, i));
+        i += 1;
+    }
+    gm_size(gsum, rtracks, gitems, sizes, gscratch, line, stretch_auto, gt_definite());
+    if crate::port::cells_len(every) != crate::port::cells_len(sizes) {
+        panic!("{}", "BG2d oracle: a grid's measured columns have another track count");
+    }
+    i = 0;
+    while i < crate::port::cells_len(sizes) {
+        if crate::port::cells_at(every, i) != crate::port::cells_at(sizes, i) {
+            panic!("{}", "BG2d oracle: a grid's measured column track differs");
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut gpitems: &mut crate::port::Cells, mut gpout: &mut crate::port::Cells, mut gpgrid: &mut crate::port::Cells, mut tracks: &mut crate::port::Cells, mut rtracks: &mut crate::port::Cells, mut gitems: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut gscratch: &mut crate::port::Cells, mut subcols: &mut crate::port::Cells, root: i32, inline: i32, dir: i32) -> i32 {
     // Every grid container's items placed and its columns sized
     // (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
@@ -4877,6 +4899,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
             if got > 0 {
                 let cols: i32 = gp_columns(gpitems, gpout, explicit);
                 let gflow: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let gsum: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let mut vis: i32 = cols;
                 let mut free: i32 = 0;
                 let mut line: i32 = crate::port::cells_at(widths, b);
@@ -4903,8 +4926,14 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 }
                 gt_resolve(tracks, line, gt_definite(), rtracks);
                 crate::port::cells_drop(gitems, 0);
+                // BG2d (D1733): each item folds into the columns' measure
+                // summary (`nome.gridmeasure`) as it is read -- its row
+                // pushed onto `gitems`, folded, and given back; the BG
+                // oracle keeps every row to size the columns again.
+                gm_begin(gsum, rtracks);
                 while i < got {
                     let kid: i32 = crate::port::cells_at(gflow, i);
+                    let gmark: i32 = crate::port::cells_len(gitems);
                     let mut edge: i32 = (bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end())));
                     let mut lo: i32 = bl_in_at(intr, kid, bl_in_min());
                     let mut hi: i32 = bl_in_at(intr, kid, bl_in_max());
@@ -4947,6 +4976,10 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         crate::port::cells_push(gitems, lo + edge);
                         crate::port::cells_push(gitems, hi + edge);
                     }
+                    gm_fold_items(gsum, rtracks, gitems, gmark / 5, crate::port::cells_len(gitems) / 5);
+                    if rn_bg_oracle() == 0 {
+                        crate::port::cells_drop(gitems, gmark);
+                    }
                     i += 1;
                 }
                 // css-grid-1 12.8: `auto` tracks stretch only under a
@@ -4955,7 +4988,11 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 if bm_at(model, b, bm_justify()) == mn_justify_normal() {
                     stretch_auto = 1;
                 }
-                gt_size(rtracks, gitems, sizes, gscratch, line, stretch_auto, gt_definite());
+                if rn_bg_oracle() == 1 {
+                    rd_grid_cols_oracle(gsum, rtracks, gitems, sizes, gscratch, line, stretch_auto);
+                } else {
+                    gm_size(gsum, rtracks, gitems, sizes, gscratch, line, stretch_auto, gt_definite());
+                }
                 // `justify-content` (D964): the space the tracks
                 // leave in the content width, before each column by
                 // `nome.flexmain`'s arithmetic over the column count.

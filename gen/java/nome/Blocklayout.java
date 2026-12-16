@@ -6347,6 +6347,9 @@ final class Blocklayout {
                     z += 1;
                 }
             }
+            if (push == 3) {
+                Flexmeasure.fmFoldItem(cands, 0, 0, 0, 0, 0, 0, 0);
+            }
             return 0;
         }
         if (push == 1) {
@@ -6358,7 +6361,29 @@ final class Blocklayout {
             Port.cellsPush(cands, hi);
             Port.cellsPush(cands, extra);
         }
+        // BG2d (D1732): `push` 3 folds the item into a column line's
+        // measure summary (`nome.flexmeasure`) instead: six cells and the
+        // extra added to the line's total.
+        if (push == 3) {
+            int grow = bmAt(model, kb, bmFlexGrow());
+            int shrink = bmAt(model, kb, bmFlexShrink());
+            Flexmeasure.fmFoldItem(cands, base, hyp, grow, shrink, lo, hi, extra);
+        }
         return hyp + extra;
+    }
+    public static int blColFoldItems(Port.Cells sum, Port.Cells frags, Port.Cells model, Port.Cells facts, int box, Port.Cells kidbuf, int kmark, int from, int to) {
+        // BG2d (D1732): a column flex line's items `from`..`to` (their
+        // fragments in `kidbuf` from `kmark`, three cells each) folded into
+        // its measure summary -- the call a windowed projection makes with
+        // the items one window holds. Answers their outer hypothetical
+        // heights' sum, what the line is when the column has no height.
+        int room = 0;
+        int fi = from;
+        while (fi < to) {
+            room += blColItem(sum, frags, model, facts, box, Port.cellsAt(kidbuf, kmark + (fi * 3)), 3);
+            fi += 1;
+        }
+        return room;
     }
     public static int blColOuter(Port.Cells frags, Port.Cells model, int f) {
         // A column item's outer height: nought for a strut (B24, D1400).
@@ -6518,6 +6543,33 @@ final class Blocklayout {
         }
         return placed;
     }
+    public static int blColLineOracle(Port.Cells cands, Port.Cells frags, Port.Cells model, Port.Cells facts, int box, Port.Cells kidbuf, int kmark, int ls, int le, int room, int wat) {
+        // THE BG2d ORACLE for a column line (D1732; `rn-bg-oracle`, the BG
+        // gate build): its items' seven cells each, every one at once, and
+        // `fx-resolve-at` over them -- the solve before the measure pass --
+        // must give the targets, frozen flags and violations the summary
+        // gave at `wat`, else a panic.
+        Port.Cells got = Port.newCells();
+        int n = le - ls;
+        int fi = ls;
+        int i = 0;
+        Port.cellsDrop(cands, 0);
+        while (fi < le) {
+            blColItem(cands, frags, model, facts, box, Port.cellsAt(kidbuf, kmark + (fi * 3)), 1);
+            fi += 1;
+        }
+        Flexline.fxResolveAt(cands, room, got, 0);
+        if (Port.cellsLen(got) != (3 * n)) {
+            throw new IllegalArgumentException("BG2d oracle: a column line resolved another item count");
+        }
+        while (i < (3 * n)) {
+            if (Port.cellsAt(got, i) != Port.cellsAt(kidbuf, wat + i)) {
+                throw new IllegalArgumentException("BG2d oracle: a column line's measured main size differs");
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int blColLine(Port.Cells frags, Port.Cells kidbuf, Port.Cells model, Port.Cells facts, Port.Cells cands, int box, int kmark, int ls, int le, int gap, int justify, int definite, int content, int inner, int eis, int ebs, int reverse, int wrap, int xoff, int lplus) {
         // One line of a column, items `ls` to `le`: §9.7 along the block
         // axis (D961), placed down it by `justify-content`, and across it
@@ -6527,13 +6579,14 @@ final class Blocklayout {
         // as (D972).
         int m = le - ls;
         int room = 0;
-        int fi = ls;
+        Port.Cells msum = Port.newCells();
         // §9.7 ALONG THE BLOCK AXIS, the working set on top of `kidbuf`.
-        Port.cellsDrop(cands, 0);
-        while (fi < le) {
-            room += blColItem(cands, frags, model, facts, box, Port.cellsAt(kidbuf, kmark + (fi * 3)), 1);
-            fi += 1;
-        }
+        // BG2d (D1732): from the line's measure summary (`nome.flexmeasure`,
+        // six cells an item and the extra total), which a windowed
+        // projection folds a window of items at a time; the BG oracle
+        // resolves the line again from every item (`bl-col-line-oracle`).
+        Flexmeasure.fmBegin(msum);
+        room = blColFoldItems(msum, frags, model, facts, box, kidbuf, kmark, ls, le);
         if (definite == 1) {
             room = content;
             if (m > 1) {
@@ -6542,7 +6595,10 @@ final class Blocklayout {
         }
         int wat = Port.cellsLen(kidbuf);
         int r = 0;
-        Flexline.fxResolveAt(cands, room, kidbuf, wat);
+        Flexmeasure.fmResolve(msum, cands, room, kidbuf, wat);
+        if (Running.rnBgOracle() == 1) {
+            blColLineOracle(cands, frags, model, facts, box, kidbuf, kmark, ls, le, room, wat);
+        }
         while (r < m) {
             int fr = Port.cellsAt(kidbuf, kmark + ((ls + r) * 3));
             int kr = Fragment.frAt(frags, fr, Fragment.ffBox());
@@ -10668,6 +10724,287 @@ final class Blocklayout {
         Port.cellsDrop(kidbuf, cbase);
         return cstop;
     }
+    public static int blGrHead() {
+        return 5;
+    }
+    public static int blGrRowStride() {
+        return 3;
+    }
+    public static int blGrStride() {
+        return 6;
+    }
+    public static int blGrBegin(Port.Cells sum, int nrows) {
+        Port.cellsDrop(sum, 0);
+        Port.cellsPush(sum, nrows);
+        Port.cellsPush(sum, 2);
+        Port.cellsPush(sum, 0);
+        Port.cellsPush(sum, 0);
+        Port.cellsPush(sum, 0);
+        Port.cellsFill(sum, nrows * blGrRowStride(), 0);
+        return 0;
+    }
+    public static int blGrBeginEvery(Port.Cells sum, int nrows) {
+        // A summary that folds nothing: every entry kept as it came.
+        blGrBegin(sum, nrows);
+        Port.cellsSet(sum, 4, 1);
+        return 0;
+    }
+    public static int blGrKeep(Port.Cells sum, int row, int rows, int outer, int floor, int cmin, int kind) {
+        Port.cellsPush(sum, row);
+        Port.cellsPush(sum, rows);
+        Port.cellsPush(sum, outer);
+        Port.cellsPush(sum, floor);
+        Port.cellsPush(sum, cmin);
+        Port.cellsPush(sum, kind);
+        Port.cellsSet(sum, 2, Port.cellsAt(sum, 2) + 1);
+        return 0;
+    }
+    public static int blGrFold(Port.Cells sum, int row, int rows, int outer, int floor, int cmin, int kind) {
+        // One entry into the rows' summary, after those before it.
+        int n = Port.cellsAt(sum, 0);
+        Port.cellsSet(sum, 3, Port.cellsAt(sum, 3) + 1);
+        if ((kind != 1) && (rows > Port.cellsAt(sum, 1))) {
+            Port.cellsSet(sum, 1, rows);
+        }
+        if (Port.cellsAt(sum, 4) == 1) {
+            return blGrKeep(sum, row, rows, outer, floor, cmin, kind);
+        }
+        if (kind == 2) {
+            return 0;
+        }
+        if ((kind == 0) && (rows <= 0)) {
+            return 0;
+        }
+        if ((kind == 0) && ((rows == 1) && ((row >= 0) && (row < n)))) {
+            int at = blGrHead() + (row * blGrRowStride());
+            if ((Port.cellsAt(sum, at) == 0) || (outer > Port.cellsAt(sum, at + 1))) {
+                Port.cellsSet(sum, at + 1, outer);
+            }
+            Port.cellsSet(sum, at, 1);
+            if (floor > Port.cellsAt(sum, at + 2)) {
+                Port.cellsSet(sum, at + 2, floor);
+            }
+            return 1;
+        }
+        blGrKeep(sum, row, rows, outer, floor, cmin, kind);
+        return 0;
+    }
+    public static int blGrEntries(Port.Cells sum, Port.Cells out) {
+        // The summary as `bl-grid-rows-every`'s list: a row that saw items
+        // of span one as one such item, the kept entries, and the longest
+        // span as a subgrid's (kind 2) entry.
+        Port.cellsDrop(out, 0);
+        int n = Port.cellsAt(sum, 0);
+        int r = 0;
+        while (r < n) {
+            int at = blGrHead() + (r * blGrRowStride());
+            if (Port.cellsAt(sum, at) == 1) {
+                Port.cellsPush(out, r);
+                Port.cellsPush(out, 1);
+                Port.cellsPush(out, Port.cellsAt(sum, at + 1));
+                Port.cellsPush(out, Port.cellsAt(sum, at + 2));
+                Port.cellsPush(out, 0);
+                Port.cellsPush(out, 0);
+            }
+            r += 1;
+        }
+        int base = blGrHead() + (n * blGrRowStride());
+        int total = Port.cellsAt(sum, 2) * blGrStride();
+        int k = 0;
+        while (k < total) {
+            Port.cellsPush(out, Port.cellsAt(sum, base + k));
+            k += 1;
+        }
+        Port.cellsPush(out, 0);
+        Port.cellsPush(out, Port.cellsAt(sum, 1));
+        Port.cellsPush(out, 0);
+        Port.cellsPush(out, 0);
+        Port.cellsPush(out, 0);
+        Port.cellsPush(out, 2);
+        return 0;
+    }
+    public static int blGridRowsEvery(Port.Cells model, Port.Cells cands, Port.Cells items, int gtab, int gexp, int nrows, int rgap, int gfdef) {
+        // The rows' intrinsic sizes from every entry of `items` at once
+        // (six cells each, above) into `cands`'s five runs; answers the flex
+        // fraction the items ask for under an indefinite height (`gfdef` 0).
+        int m = Port.cellsLen(items) / blGrStride();
+        int pass = 0;
+        int gspan = 2;
+        int gfrac = 0;
+        Port.cellsDrop(cands, 0);
+        Port.cellsFill(cands, nrows * 5, 0);
+        if (gtab >= 0) {
+            int r = 0;
+            while (r < nrows) {
+                if (blGridRowKind(model, gtab, gexp, r, 0) == Gridtrack.gtLength()) {
+                    Port.cellsSet(cands, r, blGridRowKind(model, gtab, gexp, r, 1));
+                }
+                r += 1;
+            }
+        }
+        while (pass < gspan) {
+            int i = 0;
+            while (i < m) {
+                int at = i * blGrStride();
+                int row = Port.cellsAt(items, at);
+                int rows = Port.cellsAt(items, at + 1);
+                int outer = Port.cellsAt(items, at + 2);
+                int kind = Port.cellsAt(items, at + 5);
+                if ((pass == 0) && ((kind != 1) && (rows > gspan))) {
+                    gspan = rows;
+                }
+                if (kind == 1) {
+                    if ((pass == 0) && (rows == 1)) {
+                        if (row < nrows) {
+                            Port.cellsSet(cands, (nrows * 2) + row, 1);
+                        }
+                        if (outer > Port.cellsAt(cands, row)) {
+                            Port.cellsSet(cands, row, outer);
+                        }
+                    }
+                    if ((pass > 0) && (rows == (pass + 1))) {
+                        blGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef, 0);
+                    }
+                }
+                if (kind == 0) {
+                    if ((pass == 0) && (rows == 1)) {
+                        if (row < nrows) {
+                            int gfl = Port.cellsAt(items, at + 3);
+                            Port.cellsSet(cands, (nrows * 2) + row, 1);
+                            if (gfl > Port.cellsAt(cands, (nrows * 4) + row)) {
+                                Port.cellsSet(cands, (nrows * 4) + row, gfl);
+                            }
+                        }
+                        if (outer > Port.cellsAt(cands, row)) {
+                            Port.cellsSet(cands, row, outer);
+                        }
+                    }
+                    if ((pass > 0) && (rows == (pass + 1))) {
+                        int gcm = Port.cellsAt(items, at + 4);
+                        blGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef, gcm);
+                    }
+                }
+                i += 1;
+            }
+            if (pass == 0) {
+                blGridRowClamp(model, cands, gtab, gexp, nrows);
+            }
+            blGridSpanApply(cands, nrows);
+            pass += 1;
+        }
+        if (gfdef == 0) {
+            int fi = 0;
+            while (fi < m) {
+                int fat = fi * blGrStride();
+                if (Port.cellsAt(items, fat + 5) == 0) {
+                    int frow = Port.cellsAt(items, fat);
+                    int frows = Port.cellsAt(items, fat + 1);
+                    int fouter = Port.cellsAt(items, fat + 2);
+                    int ghyp = blGridFrItem(model, cands, gtab, gexp, nrows, rgap, frow, frows, fouter);
+                    if (ghyp > gfrac) {
+                        gfrac = ghyp;
+                    }
+                }
+                fi += 1;
+            }
+        }
+        return gfrac;
+    }
+    public static int blGrResolve(Port.Cells sum, Port.Cells model, Port.Cells cands, Port.Cells scratch, int gtab, int gexp, int rgap, int gfdef) {
+        // The rows' intrinsic sizes from the summary alone (`scratch` holds
+        // its list): what `bl-grid-rows-every` gives from every item.
+        blGrEntries(sum, scratch);
+        int nrows = Port.cellsAt(sum, 0);
+        return blGridRowsEvery(model, cands, scratch, gtab, gexp, nrows, rgap, gfdef);
+    }
+    public static int blGrFoldSub(Port.Cells sum, Port.Cells frags, Port.Cells links, Port.Cells model, Port.Cells facts, int kb, int f, int row, int rows) {
+        // Row subgrid `kb` (fragment `f`, from row `row`, `rows` of them):
+        // its span, then each of its items in the parent's rows as
+        // `bl-sub-contribute` reads them.
+        blGrFold(sum, row, rows, 0, 0, 0, 2);
+        int first = Fragment.frAt(frags, f, Fragment.ffFirst());
+        int cnt = Fragment.frAt(frags, f, Fragment.ffCount());
+        int j = 0;
+        while (j < cnt) {
+            int cf = Port.cellsAt(links, (first + j) * Fragment.flStride());
+            int kc = Fragment.frAt(frags, cf, Fragment.ffBox());
+            if (kc >= 0) {
+                if (Adjoin.afAt(facts, kc, Adjoin.afFlow()) == 1) {
+                    int lr = blSubSpan(model, kb, kc, rows, 0);
+                    int ls = blSubSpan(model, kb, kc, rows, 1);
+                    int outer = Fragment.frAt(frags, cf, Fragment.ffBlockSize()) + (blMargin(bmAt(model, kc, bmMarginBlockStart())) + blMargin(bmAt(model, kc, bmMarginBlockEnd())));
+                    if (lr == 0) {
+                        outer += bmAt(model, kb, bmEdgesBlockStart()) + blMargin(bmAt(model, kb, bmMarginBlockStart()));
+                    }
+                    if ((lr + ls) == rows) {
+                        outer += bmAt(model, kb, bmEdgesBlockEnd()) + blMargin(bmAt(model, kb, bmMarginBlockEnd()));
+                    }
+                    blGrFold(sum, row + lr, ls, outer, 0, 0, 1);
+                }
+            }
+            j += 1;
+        }
+        return 0;
+    }
+    public static int blGridFoldItems(Port.Cells sum, Port.Cells frags, Port.Cells links, Port.Cells kidbuf, int kmark, int from, int to, Port.Cells model, Port.Cells facts, Port.Cells tokens, Port.Cells boxes, int box, int r0, int gcarry, int ginside, int gtab, int gexp) {
+        // Grid `box`'s laid-out items `from`..`to` (fragments in `kidbuf`
+        // from `kmark`, three cells each) into its rows' summary, each as
+        // the sizing reads it from this fragment's first row `r0` -- the
+        // call a windowed projection makes with the items one window holds.
+        int nrows = Port.cellsAt(sum, 0);
+        int i = from;
+        while (i < to) {
+            int f = Port.cellsAt(kidbuf, kmark + (i * 3));
+            int kb = Fragment.frAt(frags, f, Fragment.ffBox());
+            int row = blGridStartIn(model, box, kb, r0, gcarry);
+            int rows = (blGridCell(model, box, kb, bmGridRow()) + blGridCell(model, box, kb, bmGridRows())) - row;
+            int outer = Fragment.frAt(frags, f, Fragment.ffBlockSize()) + (blGridTop(model, tokens, boxes, kb, row, r0, ginside) + blMargin(bmAt(model, kb, bmMarginBlockEnd())));
+            if (blSubRows(model, kb) == 1) {
+                blGrFoldSub(sum, frags, links, model, facts, kb, f, row, rows);
+            } else {
+                int gfl = 0;
+                int gcm = blGridItemMin(model, facts, kb, outer);
+                if ((rows == 1) && (row < nrows)) {
+                    int gmk = blGridRowKind(model, gtab, gexp, row, 0);
+                    gfl = blGridItemFloor(model, facts, kb, outer, gmk);
+                }
+                blGrFold(sum, row, rows, outer, gfl, gcm, 0);
+            }
+            i += 1;
+        }
+        return to - from;
+    }
+    public static int blGridRowsOracle(Port.Cells frags, Port.Cells links, Port.Cells kidbuf, int kmark, int count, Port.Cells model, Port.Cells facts, Port.Cells tokens, Port.Cells boxes, int box, int r0, int gcarry, int ginside, int gtab, int gexp, int nrows, int rgap, int gfdef, Port.Cells cands, int gfrac) {
+        // THE BG2d ORACLE for a grid's rows (D1733; `rn-bg-oracle`, the BG
+        // gate build): every item's entry kept as it came
+        // (`bl-gr-begin-every`) and the rows sized from that list -- every
+        // item at once, as before the measure pass -- must give each of the
+        // five runs and the flex fraction the summary gave, else a panic.
+        Port.Cells every = Port.newCells();
+        Port.Cells elist = Port.newCells();
+        Port.Cells ecands = Port.newCells();
+        int i = 0;
+        blGrBeginEvery(every, nrows);
+        blGridFoldItems(every, frags, links, kidbuf, kmark, 0, count, model, facts, tokens, boxes, box, r0, gcarry, ginside, gtab, gexp);
+        int efrac = blGrResolve(every, model, ecands, elist, gtab, gexp, rgap, gfdef);
+        if (efrac != gfrac) {
+            throw new IllegalArgumentException("BG2d oracle: a grid's measured flex fraction differs");
+        }
+        if (Port.cellsLen(ecands) != Port.cellsLen(cands)) {
+            throw new IllegalArgumentException("BG2d oracle: a grid's measured rows have another count");
+        }
+        // Run 3 is each item's own scratch, which nothing reads after it:
+        // its last contents are the last item's, and which is last differs.
+        while (i < Port.cellsLen(cands)) {
+            if ((i < (nrows * 3)) || (i >= (nrows * 4))) {
+                if (Port.cellsAt(ecands, i) != Port.cellsAt(cands, i)) {
+                    throw new IllegalArgumentException("BG2d oracle: a grid's measured row differs");
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int blGridRun(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int room, int upto, int mode, int dir, int bound, int sizes) {
         // `bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the
         // items wholly above the window and stops past the room or a
@@ -10873,19 +11210,12 @@ final class Blocklayout {
         // cleared in one growth (`cells-fill`), and a grid with no row table
         // (every row `auto`, `bl-grid-row-kind`) skips the minimum loop,
         // which sets nothing then.
-        Port.cellsDrop(cands, 0);
-        Port.cellsFill(cands, nrows * 5, 0);
-        if (gtab >= 0) {
-            int r = 0;
-            while (r < nrows) {
-                if (blGridRowKind(model, gtab, gexp, r, 0) == Gridtrack.gtLength()) {
-                    Port.cellsSet(cands, r, blGridRowKind(model, gtab, gexp, r, 1));
-                }
-                r += 1;
-            }
-        }
-        int pass = 0;
-        int gspan = 2;
+        // BG2d (D1733): the items fold into the rows' summary
+        // (`bl-grid-fold-items`, which a windowed projection calls a window
+        // of items at a time) and the rows are sized from it; the BG oracle
+        // sizes them again from every item (`bl-grid-rows-oracle`).
+        Port.Cells grsum = Port.newCells();
+        Port.Cells grlist = Port.newCells();
         int gfdef = 0;
         int gfrac = 0;
         if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
@@ -10893,69 +11223,15 @@ final class Blocklayout {
                 gfdef = 1;
             }
         }
-        while (pass < gspan) {
-            int i = 0;
-            while (i < count) {
-                int f = Port.cellsAt(kidbuf, kmark + (i * 3));
-                int kb = Fragment.frAt(frags, f, Fragment.ffBox());
-                int row = blGridStartIn(model, box, kb, r0, gcarry);
-                int rows = (blGridCell(model, box, kb, bmGridRow()) + blGridCell(model, box, kb, bmGridRows())) - row;
-                int outer = Fragment.frAt(frags, f, Fragment.ffBlockSize()) + (blGridTop(model, tokens, boxes, kb, row, r0, ginside) + blMargin(bmAt(model, kb, bmMarginBlockEnd())));
-                int sub = blSubRows(model, kb);
-                // D1407: a row subgrid's items in its place.
-                if ((pass == 0) && (rows > gspan)) {
-                    gspan = rows;
-                }
-                if (sub == 1) {
-                    blSubContribute(cands, frags, links, model, facts, kb, f, row, rows, rgap, pass, nrows, gtab, gexp, gfdef);
-                }
-                if ((pass == 0) && (sub == 0)) {
-                    if (rows == 1) {
-                        if (row < nrows) {
-                            int gmk = blGridRowKind(model, gtab, gexp, row, 0);
-                            int gfl = blGridItemFloor(model, facts, kb, outer, gmk);
-                            Port.cellsSet(cands, (nrows * 2) + row, 1);
-                            if (gfl > Port.cellsAt(cands, (nrows * 4) + row)) {
-                                Port.cellsSet(cands, (nrows * 4) + row, gfl);
-                            }
-                        }
-                        if (outer > Port.cellsAt(cands, row)) {
-                            Port.cellsSet(cands, row, outer);
-                        }
-                    }
-                }
-                if ((pass > 0) && (sub == 0)) {
-                    if (rows == (pass + 1)) {
-                        int gcm = blGridItemMin(model, facts, kb, outer);
-                        blGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef, gcm);
-                    }
-                }
-                i += 1;
-            }
-            if (pass == 0) {
-                blGridRowClamp(model, cands, gtab, gexp, nrows);
-            }
-            blGridSpanApply(cands, nrows);
-            pass += 1;
+        blGrBegin(grsum, nrows);
+        blGridFoldItems(grsum, frags, links, kidbuf, kmark, 0, count, model, facts, tokens, boxes, box, r0, gcarry, ginside, gtab, gexp);
+        gfrac = blGrResolve(grsum, model, cands, grlist, gtab, gexp, rgap, gfdef);
+        if (Running.rnBgOracle() == 1) {
+            blGridRowsOracle(frags, links, kidbuf, kmark, count, model, facts, tokens, boxes, box, r0, gcarry, ginside, gtab, gexp, nrows, rgap, gfdef, cands, gfrac);
         }
         // D1537: an indefinite height's flexible rows (12.7), once
         // every other row is sized.
         if (gfdef == 0) {
-            int fi = 0;
-            while (fi < count) {
-                int ff = Port.cellsAt(kidbuf, kmark + (fi * 3));
-                int fkb = Fragment.frAt(frags, ff, Fragment.ffBox());
-                int frow = blGridStartIn(model, box, fkb, r0, gcarry);
-                int frows = (blGridCell(model, box, fkb, bmGridRow()) + blGridCell(model, box, fkb, bmGridRows())) - frow;
-                int fouter = Fragment.frAt(frags, ff, Fragment.ffBlockSize()) + (blGridTop(model, tokens, boxes, fkb, frow, r0, ginside) + blMargin(bmAt(model, fkb, bmMarginBlockEnd())));
-                if (blSubRows(model, fkb) == 0) {
-                    int ghyp = blGridFrItem(model, cands, gtab, gexp, nrows, rgap, frow, frows, fouter);
-                    if (ghyp > gfrac) {
-                        gfrac = ghyp;
-                    }
-                }
-                fi += 1;
-            }
             int glo = bmAt(model, box, bmMinBlock());
             int ghi = bmBlockMaxOf(model, box);
             int gf = blGridFrRows(model, cands, gtab, gexp, nrows, gfrac);
