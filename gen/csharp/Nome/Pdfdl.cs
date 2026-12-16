@@ -1408,7 +1408,7 @@ internal static class Pdfdl {
         }
         return c;
     }
-    internal static int PdOpenForm(Port.Cells forms) {
+    public static int PdOpenForm(Port.Cells forms) {
         int k = (Port.CellsLen(forms) / PdFormStride()) - 1;
         while (k >= 0) {
             if (PdFormLen(forms, k) < 0) {
@@ -1714,13 +1714,61 @@ internal static class Pdfdl {
         // later version of the producer still yields a valid stream of what
         // this version does know.
         Port.CellsDrop(@out, 0);
-        int n = Port.CellsLen(tape);
-        int at = 0;
-        int wrote = 0;
-        int owner = -1;
-        int pagination = 0;
+        Port.Cells st = Port.NewCells();
         Port.Cells ctm = Port.NewCells();
+        PdLowerBegin(st, ctm, left);
+        PdLowerRun(tape, 0, Port.CellsLen(tape), height, images, tbase, page, patterns, @out, forms, gbytes, left, widths, tags, xform, pics, st, ctm);
+        return PdLowerEnd(forms, gbytes, @out, st);
+    }
+    public static int PdLowerWrote() {
+        return 0;
+    }
+    public static int PdLowerOwner() {
+        return 1;
+    }
+    public static int PdLowerPagination() {
+        return 2;
+    }
+    public static int PdLowerHead() {
+        return 3;
+    }
+    public static int PdLowerBegin(Port.Cells st, Port.Cells ctm, int left) {
+        // BG2b-4b slice 3 (D1768): THE LOWERING STATE a page's commands
+        // carry from one to the next, which `pd-lower-run` reads and
+        // leaves, so a page lowered in parts -- the body, then its margin
+        // boxes -- is the page lowered at once. EVERY PIECE, enumerated:
+        // `st` holds the operators counted so far (`pd-lower-wrote`), the
+        // owner the last `dl-owner` named (`pd-lower-owner`; -1 none) and its
+        // pagination artifact kind (`pd-lower-pagination`), which choose a
+        // drawing command's marked content (`st-begin` or `st-artifact`);
+        // `ctm` is the transform stack the tiles read (`pd-ctm-push`), the
+        // page's own frame at the bottom. The rest is the caller's arenas,
+        // carried by being the same ones: `out` (appended to, never
+        // emptied here -- an open group's start is a place in it, which its
+        // close cuts into `gbytes`), `forms` (the open group stack and every
+        // row), `gbytes`, `patterns`, `tags` (MCIDs, `st-mark`), `xform`
+        // (the colour spaces and conversions written) and `pics` (the
+        // page's picture names, first use). A command's own marked content
+        // opens and closes inside it; the groups the tape never closed are
+        // closed by `pd-lower-end`, after the last part.
+        Port.CellsDrop(st, 0);
+        Port.CellsPush(st, 0);
+        Port.CellsPush(st, -1);
+        Port.CellsPush(st, 0);
+        Port.CellsDrop(ctm, 0);
         PdCtmPush(ctm, 65536, 0, 0, 65536, 0, 0, left);
+        return 0;
+    }
+    public static int PdLowerRun(Port.Cells tape, int first, int stop, int height, Port.Cells images, int tbase, int page, Port.Cells patterns, Port.Cells @out, Port.Cells forms, Port.Cells gbytes, int left, Port.Cells widths, Port.Cells tags, Port.Cells xform, Port.Cells pics, Port.Cells st, Port.Cells ctm) {
+        // `tape`'s commands from `first` to `stop` lowered onto `out`, the
+        // state read from `st` and `ctm` and left there (`pd-lower-begin`).
+        // Answers where the walk stopped: `stop`, when `stop` is a command's
+        // start.
+        int n = stop;
+        int at = first;
+        int wrote = Port.CellsAt(st, PdLowerWrote());
+        int owner = Port.CellsAt(st, PdLowerOwner());
+        int pagination = Port.CellsAt(st, PdLowerPagination());
         while (at < n) {
             if (Displaylist.DlOp(tape, at) == Displaylist.DlOwner()) {
                 int raw = Displaylist.DlArg(tape, at, 0);
@@ -1896,13 +1944,22 @@ internal static class Pdfdl {
             }
             at = Displaylist.DlNext(tape, at);
         }
+        Port.CellsSet(st, PdLowerWrote(), wrote);
+        Port.CellsSet(st, PdLowerOwner(), owner);
+        Port.CellsSet(st, PdLowerPagination(), pagination);
+        return at;
+    }
+    public static int PdLowerEnd(Port.Cells forms, Port.Cells gbytes, Port.Cells @out, Port.Cells st) {
         // A GROUP THE TAPE NEVER CLOSED IS CLOSED AT THE PAGE'S END, so
         // a cut-short tape still has every form row finished: an open row
         // is one `pd-body` cannot write and a later page would close.
-        // The close it supplies counts, being operators it wrote.
+        // The close it supplies counts, being operators it wrote. After
+        // the page's LAST part only. Answers the operators written.
+        int wrote = Port.CellsAt(st, PdLowerWrote());
         while (PdGroupClose(forms, gbytes, @out) == 1) {
             wrote += 1;
         }
+        Port.CellsSet(st, PdLowerWrote(), wrote);
         return wrote;
     }
     public static int PdOps(Port.Cells tape, int height, Port.Cells images, int tbase, int page, Port.Cells patterns, Port.Cells @out, Port.Cells forms, Port.Cells gbytes, int left, Port.Cells widths) {

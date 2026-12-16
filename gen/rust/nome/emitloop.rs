@@ -35,6 +35,7 @@ use crate::nome::pdfwrite::*;
 use crate::nome::pjwindow::*;
 use crate::nome::raster::*;
 use crate::nome::round::*;
+use crate::nome::running::*;
 use crate::nome::settings::*;
 use crate::nome::shadowraster::*;
 use crate::nome::shadowvalue::*;
@@ -1143,6 +1144,374 @@ pub fn ep_lower_page(mut tape: &mut crate::port::Cells, radii: &mut crate::port:
     }
     return svg;
 }
+pub fn ep_margin_cells(geo: &mut crate::port::Cells, page: i32) -> i32 {
+    // How many cells of `page`'s tape are its margin boxes: the suffix
+    // `ep-append-page-tape` copies off `geo`'s tail -- the section after
+    // a footnote payload's, else the one at the base. Nought for none.
+    let base: i32 = pcx_geo_base(geo);
+    let mut mbase: i32 = base;
+    if crate::port::cells_len(geo) > base {
+        if crate::port::cells_at(geo, base) == pcx_footnote_tape_marker() {
+            mbase = (base + 2) + crate::port::cells_at(geo, base + 1);
+        }
+    }
+    if crate::port::cells_len(geo) <= mbase {
+        return 0;
+    }
+    if page >= crate::port::cells_at(geo, mbase) {
+        return 0;
+    }
+    return crate::port::cells_at(geo, (mbase + page) + 2) - crate::port::cells_at(geo, (mbase + page) + 1);
+}
+pub fn ep_margin_split(tape: &mut crate::port::Cells, mlen: i32, msuf: &mut crate::port::Cells) -> i32 {
+    // Where `tape`'s margin boxes start: its length less `mlen`, when
+    // its last `mlen` cells are still `msuf` (the suffix as the tape
+    // was built) and that place is a command's start. Else -1: the
+    // page's lowering (`ep-lower-page`) or its form split changed its
+    // margin boxes, and the page is lowered in one part.
+    let n: i32 = crate::port::cells_len(tape);
+    let b: i32 = n - mlen;
+    if b < 0 {
+        return -1;
+    }
+    if crate::port::cells_len(msuf) != mlen {
+        return -1;
+    }
+    let mut i: i32 = 0;
+    while i < mlen {
+        if crate::port::cells_at(tape, b + i) != crate::port::cells_at(msuf, i) {
+            return -1;
+        }
+        i += 1;
+    }
+    let mut at: i32 = 0;
+    while at < b {
+        at = dl_next(tape, at);
+    }
+    if at != b {
+        return -1;
+    }
+    return b;
+}
+pub fn ep_scan_page(tape: &mut crate::port::Cells, first: i32, stop: i32, faces: &[&[u8]], gspan: i32, mut alphas: &mut crate::port::Cells, mut aseen: &mut crate::port::Cells, mut kseen: &mut crate::port::Cells, mut pairs: &mut crate::port::Cells) -> i32 {
+    // The alphas (`/ExtGState`) and glyphs `tape`'s commands from `first`
+    // to `stop` use, noted in first-seen order. A fold over the commands
+    // whose only state is its arenas, so a page scanned in parts is the
+    // page scanned at once (D1768).
+    let nfaces: i32 = (faces).len() as i32;
+    let mut at: i32 = first;
+    while at < stop {
+        let op: i32 = dl_op(tape, at);
+        if op == dl_mask_push() {
+            let key: i32 = 0 - ((dl_arg(tape, at, 0) * 2) + dl_arg(tape, at, 1) + 1);
+            let mut seen: i32 = 0;
+            let mut ai: i32 = 0;
+            while ai < crate::port::cells_len(alphas) {
+                if crate::port::cells_at(alphas, ai) == key {
+                    seen = 1;
+                }
+                ai += 1;
+            }
+            if seen == 0 {
+                crate::port::cells_push(alphas, key);
+            }
+        }
+        if (op == dl_fill()) && (pd_draws_nothing(tape, at) == 0) {
+            ep_note_alpha(alphas, aseen, pd_alpha(dl_fill_colour(tape, at)));
+        }
+        // A GROUP'S ALPHA IS A BYTE AND NOT A WORD: the one
+        // `pd-alpha` would read off it shifted into the top
+        // byte, which is its low byte.
+        if op == dl_group() {
+            let ga: i32 = dl_group_alpha(tape, at) % 256;
+            if ga < 0 {
+                ep_note_alpha(alphas, aseen, ga + 256);
+            } else {
+                ep_note_alpha(alphas, aseen, ga);
+            }
+        }
+        if (op == dl_glyphs()) || (op == 29) {
+            let gf: i32 = dl_glyph_font(tape, at);
+            let ng: i32 = dl_glyph_count(tape, at);
+            let mut g: i32 = 0;
+            ep_note_alpha(alphas, aseen, pd_alpha(dl_glyph_colour(tape, at)));
+            if gf >= 0 {
+                if gf < nfaces {
+                    while g < ng {
+                        let id: i32 = dl_glyph_id(tape, at, g);
+                        if id >= 0 {
+                            if id < gspan {
+                                if crate::port::cells_at(kseen, (gf * gspan) + id) == 0 {
+                                    let face: &[u8] = (faces)[(gf) as usize];
+                                    crate::port::cells_set(kseen, (gf * gspan) + id, pf_width(face, id) + 1);
+                                    crate::port::cells_push(pairs, gf);
+                                    crate::port::cells_push(pairs, id);
+                                }
+                            }
+                        }
+                        g += 1;
+                    }
+                }
+            }
+        }
+        at = dl_next(tape, at);
+    }
+    return 0;
+}
+pub fn ep_hold_pages() -> i32 {
+    // D1769: THE TEST-ONLY SWITCH -- 1 holds every page's body as
+    // `dz-hold`'s settled prefix when it is lowered and finishes it with
+    // the rest of the stream, checked against the stream the window
+    // writes. The BG oracle build holds whatever this answers. Slice 4
+    // makes the held stream the written one.
+    return 0;
+}
+pub fn ep_hold_on() -> i32 {
+    // Whether pages are held (D1769): the switch, or the BG oracle build.
+    if ep_hold_pages() == 1 {
+        return 1;
+    }
+    if rn_bg_oracle() == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub fn ep_hold_body(head: &mut crate::port::Cells, ops: &mut crate::port::Cells, mut held: &mut crate::port::Cells) -> i32 {
+    // D1769: the page's body -- its head (the shift, or a sheet's
+    // opening and the shift) and its first part's operators -- as
+    // `dz-hold`'s settled prefix into `held`, the window behind the
+    // cut unwound at the finish (`dz-held-unwind`, D1763). Answers the
+    // record's length.
+    let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prev: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let best: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let res: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ep_copy(head, src);
+    ep_copy(ops, src);
+    return dz_hold(src, held, tmp, bits, st, hd, prev, best, toks, res, dz_held_unwind());
+}
+pub fn ep_hold_finish(head: &mut crate::port::Cells, ops: &mut crate::port::Cells, olen: i32, held: &mut crate::port::Cells) -> i32 {
+    // D1769: `held` finished with the operators after `olen` (the
+    // margin boxes', a sheet's close) against `dz-zlib` of the page's
+    // whole stream, `head` then `ops` -- the bytes the window writes.
+    // 0 when equal, 1 when they differ, 2 when the finish refused.
+    let suffix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let win: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prev: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let best: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let res: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tab: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zout: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_append(suffix, ops, olen, crate::port::cells_len(ops) - olen);
+    if dz_finish(held, suffix, fin, win, st, hd, prev, best, toks, res, tab) != 0 {
+        return 2;
+    }
+    ep_copy(head, src);
+    ep_copy(ops, src);
+    dz_zlib(src, zout, tmp, st, hd, prev, best, toks);
+    if ep_cells_same(zout, fin) == 0 {
+        return 1;
+    }
+    return 0;
+}
+pub fn ep_lower_parts(tape: &mut crate::port::Cells, split: i32, mut body: &mut crate::port::Cells, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, mut patterns: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut forms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, left: i32, widths: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, mut pics: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut ctm: &mut crate::port::Cells, head: &mut crate::port::Cells, mut held: &mut crate::port::Cells, hold: i32) -> i32 {
+    // D1768: `pd-colour-ops` in two parts at the command start `split`:
+    // the commands before it lowered from `body`, a copy of them ALONE,
+    // so nothing after the split reaches the first part's bytes; then
+    // the rest of `tape` with the state carried (`pd-lower-begin`), and
+    // the groups the tape never closed closed after the last part. `st`
+    // is left with the operators' length after the first part
+    // (`pd-lower-head`) and whether a group was open there (1: the
+    // first part's bytes are not final, the group's close cuts them into
+    // its form). With `hold` and no group open, the body is held there
+    // (`ep-hold-body`, D1769); else `held` is left empty. Answers the
+    // operators written, as `pd-colour-ops` does.
+    crate::port::cells_drop(out, 0);
+    pd_lower_begin(st, ctm, left);
+    if split < crate::port::cells_len(tape) {
+        crate::port::cells_drop(body, 0);
+        crate::port::cells_append(body, tape, 0, split);
+        pd_lower_run(body, 0, split, height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, xform, pics, st, ctm);
+    } else {
+        pd_lower_run(tape, 0, split, height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, xform, pics, st, ctm);
+    }
+    let olen: i32 = crate::port::cells_len(out);
+    let mut open: i32 = 0;
+    if pd_open_form(forms) >= 0 {
+        open = 1;
+    }
+    crate::port::cells_drop(held, 0);
+    if (hold == 1) && (open == 0) {
+        ep_hold_body(head, out, held);
+    }
+    pd_lower_run(tape, split, crate::port::cells_len(tape), height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, xform, pics, st, ctm);
+    let wrote: i32 = pd_lower_end(forms, gbytes, out, st);
+    crate::port::cells_push(st, olen);
+    crate::port::cells_push(st, open);
+    return wrote;
+}
+pub fn ep_oracle_splits(tape: &mut crate::port::Cells, margin: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The command starts the D1768 oracle splits a page at: its margin
+    // boxes' start (when the page has one), and every command start of a
+    // page of at most 12 commands, else about six spread by command
+    // count. Answers how many.
+    crate::port::cells_drop(out, 0);
+    if margin >= 0 {
+        crate::port::cells_push(out, margin);
+    }
+    let n: i32 = ep_command_count(tape, 0);
+    let mut k: i32 = 0;
+    let mut at: i32 = 0;
+    let mut every: i32 = 1;
+    if n > 12 {
+        every = n / 7;
+    }
+    while at < crate::port::cells_len(tape) {
+        if k > 0 {
+            if (k % every) == 0 {
+                if at != margin {
+                    crate::port::cells_push(out, at);
+                }
+            }
+        }
+        k += 1;
+        at = dl_next(tape, at);
+    }
+    return crate::port::cells_len(out);
+}
+pub fn ep_split_oracle(tape: &mut crate::port::Cells, split: i32, head: &mut crate::port::Cells, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, patterns: &mut crate::port::Cells, forms: &mut crate::port::Cells, gbytes: &mut crate::port::Cells, left: i32, widths: &mut crate::port::Cells, tags: &mut crate::port::Cells, xform: &mut crate::port::Cells, pics: &mut crate::port::Cells) -> i32 {
+    // D1768's oracle (BG builds only): the page lowered at once and in
+    // two parts at `split`, each from copies of every arena the lowering
+    // writes, must leave the same operators, count and arenas -- else a
+    // piece of state was not carried across the split. And D1769's: where
+    // no group is open at the split, the body held there and finished
+    // with the rest is `dz-zlib` of the page's stream.
+    let pa: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fa: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ga: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ta: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xa: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ia: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let oa: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let gb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ib: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ob: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let body: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let held: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ep_copy(patterns, pa);
+    ep_copy(forms, fa);
+    ep_copy(gbytes, ga);
+    ep_copy(tags, ta);
+    ep_copy(xform, xa);
+    ep_copy(pics, ia);
+    ep_copy(patterns, pb);
+    ep_copy(forms, fb);
+    ep_copy(gbytes, gb);
+    ep_copy(tags, tb);
+    ep_copy(xform, xb);
+    ep_copy(pics, ib);
+    let wa: i32 = pd_colour_ops(tape, height, images, tbase, page, pa, oa, fa, ga, left, widths, ta, xa, ia);
+    let wb: i32 = ep_lower_parts(tape, split, body, height, images, tbase, page, pb, ob, fb, gb, left, widths, tb, xb, ib, st, ctm, head, held, 1);
+    if wa != wb {
+        panic!("{}", "D1768 oracle: a page lowered in two parts counts other operators than the page lowered at once");
+    }
+    if ep_cells_same(oa, ob) == 0 {
+        panic!("{}", "D1768 oracle: a page lowered in two parts differs from the page lowered at once");
+    }
+    if ep_cells_same(pa, pb) == 0 {
+        panic!("{}", "D1768 oracle: a page lowered in two parts leaves other patterns");
+    }
+    if ep_cells_same(fa, fb) == 0 {
+        panic!("{}", "D1768 oracle: a page lowered in two parts leaves other group forms");
+    }
+    if ep_cells_same(ga, gb) == 0 {
+        panic!("{}", "D1768 oracle: a page lowered in two parts leaves other group bytes");
+    }
+    if ep_cells_same(ta, tb) == 0 {
+        panic!("{}", "D1768 oracle: a page lowered in two parts leaves another structure tree");
+    }
+    if ep_cells_same(xa, xb) == 0 {
+        panic!("{}", "D1768 oracle: a page lowered in two parts leaves other colour state");
+    }
+    if ep_cells_same(ia, ib) == 0 {
+        panic!("{}", "D1768 oracle: a page lowered in two parts leaves other picture names");
+    }
+    if crate::port::cells_len(held) > 0 {
+        if ep_hold_finish(head, ob, crate::port::cells_at(st, pd_lower_head()), held) != 0 {
+            panic!("{}", "D1769 oracle: a page's body held at a split and finished with the rest is not the page's stream");
+        }
+    }
+    return 0;
+}
+pub fn ep_lower_page_parts(mut tape: &mut crate::port::Cells, mlen: i32, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, geo: &mut crate::port::Cells, prog: i32, pg: i32, pidbase: i32, bgbase: i32, faces: &[&[u8]], svgprepared: &mut crate::port::Cells, had_svg: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, island_dpi: i32, mut vidx: &mut crate::port::Cells, mut pidx: &mut crate::port::Cells) -> i32 {
+    // `ep-lower-page` (SVG islands, masks, filters, image rendering), and
+    // in the BG oracle build (D1768) the proof that where it leaves the
+    // page's margin boxes as they were, its body lowered ALONE -- before
+    // the margin boxes exist -- is the body part of the page lowered at
+    // once, with the same pictures, budget and indexes after it.
+    if rn_bg_oracle() == 0 {
+        return ep_lower_page(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, had_svg, imgrows, imgbytes, limit_budget, island_dpi, vidx, pidx);
+    }
+    let t0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let r0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let b0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let k0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let v0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let p0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut svg: i32 = 0;
+    ep_copy(tape, t0);
+    ep_copy(imgrows, r0);
+    ep_copy(imgbytes, b0);
+    ep_copy(limit_budget, k0);
+    ep_copy(vidx, v0);
+    ep_copy(pidx, p0);
+    svg = ep_lower_page(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, had_svg, imgrows, imgbytes, limit_budget, island_dpi, vidx, pidx);
+    let n0: i32 = crate::port::cells_len(t0);
+    if mlen <= n0 {
+        if ep_cells_same(t0, tape) == 0 {
+            let msuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            crate::port::cells_append(msuf, t0, n0 - mlen, mlen);
+            let b: i32 = ep_margin_split(tape, mlen, msuf);
+            if b >= 0 {
+                let body: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let lowered: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                crate::port::cells_append(body, t0, 0, n0 - mlen);
+                crate::port::cells_append(lowered, tape, 0, b);
+                let bsvg: i32 = ep_lower_page(body, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, had_svg, r0, b0, k0, island_dpi, v0, p0);
+                if bsvg != svg {
+                    panic!("{}", "D1768 oracle: a page's body lowered alone answers another SVG state");
+                }
+                if ep_cells_same(body, lowered) == 0 {
+                    panic!("{}", "D1768 oracle: a page's body lowered alone differs from its part of the page lowered at once");
+                }
+                if (ep_cells_same(r0, imgrows) == 0) || (ep_cells_same(b0, imgbytes) == 0) {
+                    panic!("{}", "D1768 oracle: a page's body lowered alone leaves other pictures");
+                }
+                if (ep_cells_same(k0, limit_budget) == 0) || ((ep_cells_same(v0, vidx) == 0) || (ep_cells_same(p0, pidx) == 0)) {
+                    panic!("{}", "D1768 oracle: a page's body lowered alone leaves another budget or picture index");
+                }
+            }
+        }
+    }
+    return svg;
+}
 pub fn ep_pages_fields(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, mut fields: &mut crate::port::Cells) -> i32 {
     return ep_pages_colour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, fields, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ep_one_up());
 }
@@ -1203,6 +1572,13 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
     let page_budget: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pcount: i32 = ep_page_bg_keys(geo, pkeys);
     let pidbase: i32 = ((crate::port::cells_len(imgrows) / pd_image_stride()) - bgbase) - pcount;
+    let msuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lbody: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lctm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let head: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let held: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let osplits: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut pg: i32 = 0;
     // Both tables cleared in one growth each (`cells-fill`): `kseen` is
     // a face's whole glyph span, ~1M cells for fourteen faces, and a
@@ -1210,7 +1586,6 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
     crate::port::cells_fill(aseen, 256, 0);
     crate::port::cells_fill(kseen, nfaces * gspan, 0);
     while pg < pages {
-        let mut at: i32 = 0;
         if (pg % ep_window_pages()) == 0 {
             let mut wend: i32 = pg + ep_window_pages();
             if wend > pages {
@@ -1241,83 +1616,46 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
         // D1714: a page's islands charge a budget of the page's own, a
         // copy of the document's source pixels, as a PNG page's do.
         lk_budget_copy(limit_budget, page_budget);
-        svg = ep_lower_page(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, page_budget, sk_of(sk_filter_dpi()), vidx, pidx);
-        si_picture_refs(tape, 0, crate::port::cells_len(tape), bgbase, live);
-        while at < crate::port::cells_len(tape) {
-            let op: i32 = dl_op(tape, at);
-            if op == dl_mask_push() {
-                let key: i32 = 0 - ((dl_arg(tape, at, 0) * 2) + dl_arg(tape, at, 1) + 1);
-                let mut seen: i32 = 0;
-                let mut ai: i32 = 0;
-                while ai < crate::port::cells_len(alphas) {
-                    if crate::port::cells_at(alphas, ai) == key {
-                        seen = 1;
-                    }
-                    ai += 1;
-                }
-                if seen == 0 {
-                    crate::port::cells_push(alphas, key);
-                }
-            }
-            if (op == dl_fill()) && (pd_draws_nothing(tape, at) == 0) {
-                ep_note_alpha(alphas, aseen, pd_alpha(dl_fill_colour(tape, at)));
-            }
-            // A GROUP'S ALPHA IS A BYTE AND NOT A WORD: the one
-            // `pd-alpha` would read off it shifted into the top
-            // byte, which is its low byte.
-            if op == dl_group() {
-                let ga: i32 = dl_group_alpha(tape, at) % 256;
-                if ga < 0 {
-                    ep_note_alpha(alphas, aseen, ga + 256);
-                } else {
-                    ep_note_alpha(alphas, aseen, ga);
-                }
-            }
-            if (op == dl_glyphs()) || (op == 29) {
-                let gf: i32 = dl_glyph_font(tape, at);
-                let ng: i32 = dl_glyph_count(tape, at);
-                let mut g: i32 = 0;
-                ep_note_alpha(alphas, aseen, pd_alpha(dl_glyph_colour(tape, at)));
-                if gf >= 0 {
-                    if gf < nfaces {
-                        while g < ng {
-                            let id: i32 = dl_glyph_id(tape, at, g);
-                            if id >= 0 {
-                                if id < gspan {
-                                    if crate::port::cells_at(kseen, (gf * gspan) + id) == 0 {
-                                        let face: &[u8] = (faces)[(gf) as usize];
-                                        crate::port::cells_set(kseen, (gf * gspan) + id, pf_width(face, id) + 1);
-                                        crate::port::cells_push(pairs, gf);
-                                        crate::port::cells_push(pairs, id);
-                                    }
-                                }
-                            }
-                            g += 1;
-                        }
-                    }
-                }
-            }
-            at = dl_next(tape, at);
+        // D1768: the margin boxes' cells, the tape's suffix as it was built;
+        // the page is lowered in two parts at their start while no
+        // rewrite below has touched them (`ep-margin-split`).
+        let mlen: i32 = ep_margin_cells(geo, pg);
+        crate::port::cells_drop(msuf, 0);
+        if mlen <= crate::port::cells_len(tape) {
+            crate::port::cells_append(msuf, tape, crate::port::cells_len(tape) - mlen, mlen);
         }
-        let subs: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let sidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        if af_widgets(fields) > 0 {
-            ep_form_split(tape, fields, radii, pg, subs, sidx);
+        svg = ep_lower_page_parts(tape, mlen, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, page_budget, sk_of(sk_filter_dpi()), vidx, pidx);
+        let b0: i32 = ep_margin_split(tape, mlen, msuf);
+        if b0 >= 0 {
+            si_picture_refs(tape, 0, b0, bgbase, live);
+            si_picture_refs(tape, b0, crate::port::cells_len(tape), bgbase, live);
+            ep_scan_page(tape, 0, b0, faces, gspan, alphas, aseen, kseen, pairs);
+            ep_scan_page(tape, b0, crate::port::cells_len(tape), faces, gspan, alphas, aseen, kseen, pairs);
+        } else {
+            si_picture_refs(tape, 0, crate::port::cells_len(tape), bgbase, live);
+            ep_scan_page(tape, 0, crate::port::cells_len(tape), faces, gspan, alphas, aseen, kseen, pairs);
         }
-        pd_colour_ops(tape, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, ep_page_geo(geo, prog, pg, pcx_geo_area_left()), kseen, tags, xform, pics);
-        if crate::port::cells_len(sidx) > 0 {
-            ep_form_aps(subs, sidx, radii, imgrows, bgbase, pg, ep_page_geo(geo, prog, pg, pcx_geo_area_left()), patterns, gforms, gbytes, kseen, fields, pics);
-        }
-        pd_shift(shift, ep_page_geo(geo, prog, pg, pcx_geo_area_left()));
         // P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up
         // is its own sheet: its operators moved in past the bleed and
         // the band and clipped to the bleed area, its marks after them,
         // and the sheet's size where the page box's was. `psheet` keeps
-        // each page's box, bleed and marks for the PDF boxes.
+        // each page's box, bleed and marks for the PDF boxes. `head` is
+        // what goes ahead of the operators: the shift, or the sheet's
+        // opening and the shift -- made before the page is lowered, so
+        // a held body starts with it (D1769).
+        let subs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let sidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let left: i32 = ep_page_geo(geo, prog, pg, pcx_geo_area_left());
         let bw: i32 = ep_page_geo(geo, prog, pg, pcx_geo_box_width());
         let bh: i32 = ep_page_geo(geo, prog, pg, pcx_geo_box_height());
         let smarks: i32 = pcx_page_sheet(geo, pg, 0);
         let sbleed: i32 = pcx_page_sheet(geo, pg, 1);
+        let hold: i32 = ep_hold_on();
+        let mut sheeted: i32 = 0;
+        if af_widgets(fields) > 0 {
+            ep_form_split(tape, fields, radii, pg, subs, sidx);
+        }
+        pd_shift(shift, left);
         if smarks >= 0 {
             crate::port::cells_push(psheet, bw);
             crate::port::cells_push(psheet, bh);
@@ -1325,20 +1663,50 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
             crate::port::cells_push(psheet, smarks);
             crate::port::cells_push(psheet, pcx_page_sheet(geo, pg, 2));
         }
+        crate::port::cells_drop(head, 0);
         if (wrap == 1) && (ip_sheeted(psheet, pg) == 1) {
-            let pre: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            ip_sheet_open(pre, bw, bh, sbleed, smarks);
-            ep_copy(shift, pre);
-            ip_sheet_close(ops, bw, bh, sbleed, smarks);
-            if ep_page_window(pre, ops, win, wspans) >= ep_window_pages() {
-                ep_flush_window_file(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush);
+            sheeted = 1;
+            ip_sheet_open(head, bw, bh, sbleed, smarks);
+            ep_copy(shift, head);
+        } else {
+            ep_copy(shift, head);
+        }
+        let split: i32 = ep_margin_split(tape, mlen, msuf);
+        if rn_bg_oracle() == 1 {
+            let mut si: i32 = 0;
+            ep_oracle_splits(tape, split, osplits);
+            while si < crate::port::cells_len(osplits) {
+                ep_split_oracle(tape, crate::port::cells_at(osplits, si), head, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, gforms, gbytes, left, kseen, tags, xform, pics);
+                si += 1;
             }
+        }
+        if split >= 0 {
+            ep_lower_parts(tape, split, lbody, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics, lst, lctm, head, held, hold);
+        } else {
+            crate::port::cells_drop(held, 0);
+            pd_colour_ops(tape, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics);
+        }
+        if crate::port::cells_len(sidx) > 0 {
+            ep_form_aps(subs, sidx, radii, imgrows, bgbase, pg, left, patterns, gforms, gbytes, kseen, fields, pics);
+        }
+        if sheeted == 1 {
+            ip_sheet_close(ops, bw, bh, sbleed, smarks);
+        }
+        // D1769: the held body finished with the margin boxes'
+        // operators (and a sheet's close) is the stream the window
+        // is about to deflate, or the oracle stops here.
+        if crate::port::cells_len(held) > 0 {
+            if ep_hold_finish(head, ops, crate::port::cells_at(lst, pd_lower_head()), held) != 0 {
+                panic!("{}", "D1769 oracle: a page's held body finished with its margin boxes is not the page's stream");
+            }
+        }
+        if ep_page_window(head, ops, win, wspans) >= ep_window_pages() {
+            ep_flush_window_file(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush);
+        }
+        if sheeted == 1 {
             crate::port::cells_push(psizes, im_sheet_width(im_cut(), 1, bw, sbleed, smarks));
             crate::port::cells_push(psizes, im_sheet_height(im_cut(), 1, bh, sbleed, smarks));
         } else {
-            if ep_page_window(shift, ops, win, wspans) >= ep_window_pages() {
-                ep_flush_window_file(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush);
-            }
             crate::port::cells_push(psizes, bw);
             crate::port::cells_push(psizes, bh);
         }

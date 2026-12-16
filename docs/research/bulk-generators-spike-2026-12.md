@@ -2759,3 +2759,130 @@ and the passes after the loop are within 3% of it.
 3. **Go's rounds** (1,752 MB at 1,977 pages against Rust's 1,418): its live
    set through the loop, not slack -- measured here, not yet inventoried.
 4. **The general block flow** (reason 128) and the guess's fallbacks.
+## 24. BG2b-4b slice 3: the page lowered in two parts, the lowering state enumerated, and the held body wired behind a test switch (D1768, D1769)
+
+### 24.0 The answer, said first
+
+* **Every page is now lowered in two parts (D1768)**: its body -- the page
+  background, canvas and border prepended, its own commands, a footnote
+  payload's -- lowered from a COPY OF THE BODY ALONE, then its margin boxes
+  (the suffix `ep-append-page-tape` copies off `geo`'s tail, D1110) from the
+  whole tape at their own positions, with the lowering state carried
+  explicitly across the cut (24.1). Nothing after the cut can reach the
+  body's bytes, and where no opacity group is open at the cut they are
+  final: the property slice 4 holds each body's deflate prefix on. Section
+  21's measurement (`ops(body ++ margin) = ops(body) ++ ops(margin)` from
+  fresh states, 1,977 pages of one document) is now a construction and an
+  oracle, not an observation.
+* **THE ORACLE** (the BG build, `rn-bg-oracle`): every page is lowered at
+  once and in two parts, from copies of every arena lowering writes, at the
+  margin boxes' start AND at command starts through the page (every one of a
+  page of at most 12 commands, else about six spread by count), and the
+  operators, the count and all six arenas must be equal -- else a panic
+  naming the piece. The page's lowering-stage rewrites (`ep-lower-page`:
+  SVG islands, masks, filters, image rendering) are checked the same way:
+  where they leave the margin boxes untouched, the body rewritten ALONE
+  must be the body part of the page rewritten at once, with the same
+  pictures, budget and indexes after it.
+* **D1769: `dz-hold` wired behind a test-only switch** (`ep-hold-pages`, on
+  in the oracle build): each body is held as `dz-hold`'s settled prefix
+  (`dz-held-unwind`) right after its part is lowered -- head (the shift, or a
+  sheet's opening and the shift, now made before the page is lowered) then
+  the body's operators -- and `dz-finish`ed with the margin boxes' operators
+  and a sheet's close, and the result must be `dz-zlib` of the page's stream,
+  the bytes the window writes. At every interior oracle split with no group
+  open the same is checked. Production is unchanged: the window still
+  deflates the raw page; slice 4 makes the held stream the written one.
+* **Results**: every tracked test input (1,527) through the main driver,
+  the new driver and the new driver built with the oracle on: 0 panics, all
+  three files the same bytes; under `pdf-ua=yes` (tagged: owners, pagination
+  artifacts, MCIDs) 238 inputs render, 0 panics, oracle file = plain file
+  (the other 1,289 refuse PDF/UA without a language, both ways alike). Of
+  4,052 pages (3,843 tagged), 119 have margin boxes; NO page had its margin
+  boxes rewritten by `ep-lower-page` or the form split (the refused class,
+  `ep-margin-split` -1) and NO page had a group open at the margin cut, so
+  every page's body was held and finished to its stream. The 200-page
+  financial report with a real face (`financial.py --pages 200`, every
+  `sans-serif` set to Liberation Sans Bold through `@font-face`; 182 pages,
+  margin boxes on every one) and the same at `--pages 2000` (2,124 pages,
+  124 MB): every page split at its margin boxes, every body held and
+  finished to its stream, 0 panics, the oracle build's file the main
+  driver's byte for byte (192.9 s of CPU under the oracle). Mutants 9 of 9
+  RED (24.3).
+
+### 24.1 The lowering state, every piece, and how each crosses the cut
+
+`pd-colour-ops` was one loop; it is now `pd-lower-begin`, `pd-lower-run`
+(a range of commands; any number of calls) and `pd-lower-end`, and
+`pd-colour-ops` is the three in a row (byte-identical by construction for
+every other caller: forms' widgets, SVG pictures). The pieces:
+
+| piece | what reads it | how it crosses |
+| --- | --- | --- |
+| the tape position | the walk | part 2 starts at the cut, which `ep-margin-split` proves is a command start; positions are the whole tape's, so an op-21 picture's id (`ps-open out 1 at`) is the same |
+| operators counted (`wrote`) | the caller's answer | `st[pd-lower-wrote]` |
+| the owner of the last `dl-owner` | a drawing command's marked content (`st-begin` for an owned glyph run or image, else `st-artifact`) | `st[pd-lower-owner]` |
+| its pagination artifact kind | `st-artifact`'s attributes | `st[pd-lower-pagination]` |
+| the transform stack (`ctm`, seven cells a frame, the page's own at the bottom) | the tiles' pattern matrix (`pd-tile`) | its own arena, begun once (`pd-lower-begin`) |
+| the open groups (`forms` rows with no length) | `pd-open-form` (MCIDs' form), every group close | the arena; NOT closed at the cut -- `pd-lower-end` closes what the tape never closed, after the last part. A group open at the cut makes the body's bytes not final (its close cuts them out of `out` into `gbytes`), recorded in `st` |
+| `out` | a group close cuts from a place in it | appended to, never emptied between the parts |
+| `gbytes`, `patterns` | forms' and tiles' bytes and rows | the arenas |
+| `tags` | MCIDs (`st-mark`), the structure tree | the arena |
+| `xform` | colour spaces and conversions written | the arena |
+| `pics` | the page's picture names, first use (`pd-pics-name`) | the arena |
+| a command's own marked content (`mark-open`) | -- | opened and closed inside the command: nothing crosses |
+
+Outside `pd-colour-ops`, in the page loop: the alpha and glyph scan is now
+`ep-scan-page` over a range, called for the body then the margin boxes
+(its state is its arenas, first-seen order kept: `alphas`, `aseen`,
+`kseen`, `pairs`); `si-picture-refs` likewise. The form split
+(`ep-form-split`, owner and scope stack across commands) runs on the whole
+tape before lowering, as today; a widget taking a margin command would
+change the suffix, and `ep-margin-split` would refuse the page (none did;
+slice 4's class excludes forms anyway). The page's head moved ahead of the
+lowering (the shift and `psheet` read only geometry); its bytes and the
+order they reach the window are today's.
+
+### 24.2 Why the margin boxes are found by their length and checked by their cells
+
+The tape is built as jobs (`tape-each`) and rewritten afterwards
+(`ep-page-bg-images` inserts after the first command; SVG islands, masks
+and filters expand commands; the form split removes widget commands), so a
+cut recorded at build time would move. `ep-margin-cells` reads the margin
+section's length off `geo` (the footnote payload's section first when there
+is one), the loop keeps the suffix's cells as built, and `ep-margin-split`
+answers the length less that many only when the tape still ends with
+exactly those cells and the place is a command start -- else -1 and the page
+is lowered in one part (counted by the probe: 0 pages of 4,052).
+
+### 24.3 Mutants (data/d1768/mutants.py, runmut.sh, mutants.txt)
+
+Each applied to kin, emitted with the stamp deleted, confirmed in `gen/go`,
+the oracle Go driver built, kin and gen restored by `git checkout`; then
+the split-parts input (the one `bb bg-stream` now carries: tiles under
+transforms, opacity groups, a translucent and a tiled margin box, a face,
+an image) plain and tagged, then a sample of tracked inputs: 9 of 9 RED,
+each on the split-parts input.
+
+| mutant | the oracle's panic |
+| --- | --- |
+| owner not carried (-1 at part 2) | tagged: other group forms (an owned glyph's MCID inside a form) |
+| pagination not carried | tagged: the operators differ (artifact attributes) |
+| operator count not carried | the count differs |
+| transform stack begun again at part 2 | other patterns (a tile's matrix) |
+| open groups closed at the cut | the operators differ |
+| half of `out` dropped at the cut | the operators differ |
+| D1769: the finish's suffix one byte late | the held body finished is not the page's stream |
+| D1769: the head left out of the held body | the same |
+| D1769: a body held with a group open at the cut | the same (its bytes moved into the form after it was held) |
+
+### 24.4 What slice 4 inherits
+
+The body's bytes are final at the cut whenever no group is open there and
+`ep-margin-split` found the margin boxes untouched; both held on every page
+measured. What slice 4 still owns: the margin boxes' own lowering-stage
+rewrites, which run today on the whole tape before lowering -- in the round
+the margin boxes do not exist yet, so a page whose margin boxes carry an
+SVG island, a mask or a filter must take the miss path (or the rewrite be
+made a fold over parts, which this oracle's body check already states for
+the body); and the held record's place in the spill.

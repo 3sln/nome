@@ -1,0 +1,10 @@
+owner RED [ 1 file changed, 1 insertion(+), 1 deletion(-)] split.html--setting=pdf-ua=yes: panic: D1768 oracle: a page lowered in two parts leaves other group forms
+pagination RED [ 1 file changed, 1 insertion(+), 1 deletion(-)] split.html--setting=pdf-ua=yes: panic: D1768 oracle: a page lowered in two parts differs from the page lowered at once
+wrote RED [ 1 file changed, 1 insertion(+), 1 deletion(-)] split.html: panic: D1768 oracle: a page lowered in two parts counts other operators than the page lowered at once
+ctm RED [ 1 file changed, 4 insertions(+), 1 deletion(-)] split.html: panic: D1768 oracle: a page lowered in two parts leaves other patterns
+groups RED [ 1 file changed, 1 insertion(+)] split.html: panic: D1768 oracle: a page lowered in two parts differs from the page lowered at once
+out RED [ 1 file changed, 1 insertion(+)] split.html: panic: D1768 oracle: a page lowered in two parts differs from the page lowered at once
+hold-suffix RED [ 1 file changed, 1 insertion(+), 1 deletion(-)] split.html: panic: D1769 oracle: a page's body held at a split and finished with the rest is not the page's stream
+hold-head RED [ 1 file changed, 1 deletion(-)] split.html: panic: D1769 oracle: a page's body held at a split and finished with the rest is not the page's stream
+hold-settled RED [ 1 file changed, 1 insertion(+), 1 deletion(-)] split.html: panic: D1769 oracle: a page's body held at a split and finished with the rest is not the page's stream
+MUT-DONE

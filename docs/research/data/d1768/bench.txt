@@ -1,0 +1,19 @@
+book24 base-plain 1.260
+book24 new-plain 1.310
+finf200 base-plain 6.180
+finf200 new-plain 6.030
+small100 base-plain 1.840
+small100 new-plain 1.800
+book24 base-plain 1.340
+book24 new-plain 1.320
+finf200 base-plain 6.180
+finf200 new-plain 6.380
+small100 base-plain 1.680
+small100 new-plain 1.670
+book24 base-plain 1.260
+book24 new-plain 1.240
+finf200 base-plain 6.260
+finf200 new-plain 6.160
+small100 base-plain 1.800
+small100 new-plain 1.820
+BENCH-DONE

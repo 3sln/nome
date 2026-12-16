@@ -62,8 +62,10 @@
                                       dl-glyph-count dl-glyph-id dl-glyph-size dl-owner dl-arg dl-put-fill dl-put-tile
                                       dl-clip-push dl-clip-pop dl-curve-clip dl-transform dl-untransform]]
             [nome.raster :refer [ra-nonzero]]
-            [nome.pdfdl :refer [pd-draws-nothing pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-colour-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib pd-pattern-stride pd-font-prepare pd-stream-dict pd-flush-most pd-pics-uses]]
-            [nome.deflate :refer [dz-zlib]]
+            [nome.pdfdl :refer [pd-draws-nothing pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-colour-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib pd-pattern-stride pd-font-prepare pd-stream-dict pd-flush-most pd-pics-uses
+                                pd-lower-begin pd-lower-run pd-lower-end pd-lower-head pd-open-form]]
+            [nome.deflate :refer [dz-zlib dz-hold dz-finish dz-held-unwind]]
+            [nome.running :refer [rn-bg-oracle]]
             [nome.pdffont :refer [pf-width]]
             [nome.tagged :refer [st-build st-owner st-annotation st-enabled]]
             [nome.para :refer [pa-uni-face]]
@@ -965,6 +967,279 @@
         (panic "CSS filter lowering requires an admitted source composite")))
     (return svg)))
 
+;; BG2b-4b SLICE 3 (D1768): THE PAGE LOWERED IN TWO PARTS. A page's tape is its
+;; body (the page background, canvas and border prepended, its own commands,
+;; a footnote payload's) followed by its margin boxes, the suffix
+;; `ep-tagged-page-tape` appends off `geo`'s tail (D1110). The body's
+;; operators are lowered first, from a copy of the body ALONE, and the margin
+;; boxes' after them with the lowering state carried (`pd-lower-begin` names
+;; every piece), so the body's bytes are final before the margin boxes are
+;; known -- which slice 4 needs, holding each body's deflate prefix in the
+;; round (D1769: `dz-hold`, `dz-finish`). The BG oracle build lowers every page
+;; both ways, at the margin boxes' start and at command starts through the
+;; page, and panics on any difference.
+
+(defn ^:pub ^I32 ep-margin-cells [^Cells geo ^I32 page]
+  (comment "How many cells of `page`'s tape are its margin boxes: the suffix")
+  (comment "`ep-append-page-tape` copies off `geo`'s tail -- the section after")
+  (comment "a footnote payload's, else the one at the base. Nought for none.")
+  (let [^I32 base (pcx-geo-base geo) ^:mut ^I32 mbase base]
+    (if (> (cells-len geo) base)
+      (if (== (cells-at geo base) (pcx-footnote-tape-marker))
+        (set mbase (+ (+ base 2) (cells-at geo (+ base 1))))))
+    (if (<= (cells-len geo) mbase) (return 0))
+    (if (>= page (cells-at geo mbase)) (return 0))
+    (return (- (cells-at geo (+ (+ mbase page) 2)) (cells-at geo (+ (+ mbase page) 1))))))
+
+(defn ^:pub ^I32 ep-margin-split [^Cells tape ^I32 mlen ^Cells msuf]
+  (comment "Where `tape`'s margin boxes start: its length less `mlen`, when")
+  (comment "its last `mlen` cells are still `msuf` (the suffix as the tape")
+  (comment "was built) and that place is a command's start. Else -1: the")
+  (comment "page's lowering (`ep-lower-page`) or its form split changed its")
+  (comment "margin boxes, and the page is lowered in one part.")
+  (let [^I32 n (cells-len tape) ^I32 b (- n mlen)]
+    (if (< b 0) (return -1))
+    (if (!= (cells-len msuf) mlen) (return -1))
+    (let [^:mut ^I32 i 0]
+      (while (< i mlen)
+        (do (if (!= (cells-at tape (+ b i)) (cells-at msuf i)) (return -1))
+            (set i (+ i 1)))))
+    (let [^:mut ^I32 at 0]
+      (while (< at b) (set at (dl-next tape at)))
+      (if (!= at b) (return -1)))
+    (return b)))
+
+(defn ^:pub ^I32 ep-scan-page [^Cells tape ^I32 first ^I32 stop ^Blobs faces ^I32 gspan
+                               ^:mut ^Cells alphas ^:mut ^Cells aseen
+                               ^:mut ^Cells kseen ^:mut ^Cells pairs]
+  (comment "The alphas (`/ExtGState`) and glyphs `tape`'s commands from `first`")
+  (comment "to `stop` use, noted in first-seen order. A fold over the commands")
+  (comment "whose only state is its arenas, so a page scanned in parts is the")
+  (comment "page scanned at once (D1768).")
+  (let [^I32 nfaces (blobs-len faces) ^:mut ^I32 at first]
+    (while (< at stop)
+      (do (let [^I32 op (dl-op tape at)]
+            (if (== op (dl-mask-push))
+              (let [^I32 key (- 0 (+ (* (dl-arg tape at 0) 2) (dl-arg tape at 1) 1))
+                    ^:mut ^I32 seen 0 ^:mut ^I32 ai 0]
+                (while (< ai (cells-len alphas)) (do (if (== (cells-at alphas ai) key) (set seen 1)) (set ai (+ ai 1))))
+                (if (== seen 0) (cells-push alphas key))))
+            (if (and (== op (dl-fill)) (== (pd-draws-nothing tape at) 0))
+              (ep-note-alpha alphas aseen (pd-alpha (dl-fill-colour tape at))))
+            (comment "A GROUP'S ALPHA IS A BYTE AND NOT A WORD: the one")
+            (comment "`pd-alpha` would read off it shifted into the top")
+            (comment "byte, which is its low byte.")
+            (if (== op (dl-group))
+              (let [^I32 ga (rem (dl-group-alpha tape at) 256)]
+                (if (< ga 0)
+                  (ep-note-alpha alphas aseen (+ ga 256))
+                  (ep-note-alpha alphas aseen ga))))
+            (if (or (== op (dl-glyphs)) (== op 29))
+              (let [^I32 gf (dl-glyph-font tape at)
+                    ^I32 ng (dl-glyph-count tape at)
+                    ^:mut ^I32 g 0]
+                (ep-note-alpha alphas aseen (pd-alpha (dl-glyph-colour tape at)))
+                (if (>= gf 0)
+                  (if (< gf nfaces)
+                    (while (< g ng)
+                      (do (let [^I32 id (dl-glyph-id tape at g)]
+                            (if (>= id 0)
+                              (if (< id gspan)
+                                (if (== (cells-at kseen (+ (* gf gspan) id)) 0)
+                                  (let [^Blob face (blobs-at faces gf)]
+                                    (cells-set kseen (+ (* gf gspan) id) (+ (pf-width face id) 1))
+                                    (cells-push pairs gf)
+                                    (cells-push pairs id))))))
+                          (set g (+ g 1)))))))))
+          (set at (dl-next tape at)))))
+  (return 0))
+
+(defn ^:pub ^I32 ep-hold-pages []
+  (comment "D1769: THE TEST-ONLY SWITCH -- 1 holds every page's body as")
+  (comment "`dz-hold`'s settled prefix when it is lowered and finishes it with")
+  (comment "the rest of the stream, checked against the stream the window")
+  (comment "writes. The BG oracle build holds whatever this answers. Slice 4")
+  (comment "makes the held stream the written one.")
+  (return 0))
+
+(defn ^:pub ^I32 ep-hold-on []
+  (comment "Whether pages are held (D1769): the switch, or the BG oracle build.")
+  (if (== (ep-hold-pages) 1) (return 1))
+  (if (== (rn-bg-oracle) 1) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ep-hold-body [^Cells head ^Cells ops ^:mut ^Cells held]
+  (comment "D1769: the page's body -- its head (the shift, or a sheet's")
+  (comment "opening and the shift) and its first part's operators -- as")
+  (comment "`dz-hold`'s settled prefix into `held`, the window behind the")
+  (comment "cut unwound at the finish (`dz-held-unwind`, D1763). Answers the")
+  (comment "record's length.")
+  (let [^Cells src (new-cells) ^Cells tmp (new-cells) ^Cells bits (new-cells)
+        ^Cells st (new-cells) ^Cells hd (new-cells) ^Cells prev (new-cells)
+        ^Cells best (new-cells) ^Cells toks (new-cells) ^Cells res (new-cells)]
+    (ep-copy head src)
+    (ep-copy ops src)
+    (return (dz-hold src held tmp bits st hd prev best toks res (dz-held-unwind)))))
+
+(defn ^:pub ^I32 ep-hold-finish [^Cells head ^Cells ops ^I32 olen ^Cells held]
+  (comment "D1769: `held` finished with the operators after `olen` (the")
+  (comment "margin boxes', a sheet's close) against `dz-zlib` of the page's")
+  (comment "whole stream, `head` then `ops` -- the bytes the window writes.")
+  (comment "0 when equal, 1 when they differ, 2 when the finish refused.")
+  (let [^Cells suffix (new-cells) ^Cells fin (new-cells) ^Cells win (new-cells)
+        ^Cells st (new-cells) ^Cells hd (new-cells) ^Cells prev (new-cells)
+        ^Cells best (new-cells) ^Cells toks (new-cells) ^Cells res (new-cells)
+        ^Cells tab (new-cells) ^Cells src (new-cells) ^Cells zout (new-cells)
+        ^Cells tmp (new-cells)]
+    (cells-append suffix ops olen (- (cells-len ops) olen))
+    (if (!= (dz-finish held suffix fin win st hd prev best toks res tab) 0) (return 2))
+    (ep-copy head src)
+    (ep-copy ops src)
+    (dz-zlib src zout tmp st hd prev best toks)
+    (if (== (ep-cells-same zout fin) 0) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 ep-lower-parts [^Cells tape ^I32 split ^:mut ^Cells body ^I32 height
+                                 ^Cells images ^I32 tbase ^I32 page ^:mut ^Cells patterns
+                                 ^:mut ^Cells out ^:mut ^Cells forms
+                                 ^:mut ^Cells gbytes ^I32 left ^Cells widths ^:mut ^Cells tags
+                                 ^:mut ^Cells xform ^:mut ^Cells pics
+                                 ^:mut ^Cells st ^:mut ^Cells ctm
+                                 ^Cells head ^:mut ^Cells held ^I32 hold]
+  (comment "D1768: `pd-colour-ops` in two parts at the command start `split`:")
+  (comment "the commands before it lowered from `body`, a copy of them ALONE,")
+  (comment "so nothing after the split reaches the first part's bytes; then")
+  (comment "the rest of `tape` with the state carried (`pd-lower-begin`), and")
+  (comment "the groups the tape never closed closed after the last part. `st`")
+  (comment "is left with the operators' length after the first part")
+  (comment "(`pd-lower-head`) and whether a group was open there (1: the")
+  (comment "first part's bytes are not final, the group's close cuts them into")
+  (comment "its form). With `hold` and no group open, the body is held there")
+  (comment "(`ep-hold-body`, D1769); else `held` is left empty. Answers the")
+  (comment "operators written, as `pd-colour-ops` does.")
+  (cells-drop out 0)
+  (pd-lower-begin st ctm left)
+  (if (< split (cells-len tape))
+    (do (cells-drop body 0)
+        (cells-append body tape 0 split)
+        (pd-lower-run body 0 split height images tbase page patterns out forms
+                      gbytes left widths tags xform pics st ctm))
+    (pd-lower-run tape 0 split height images tbase page patterns out forms
+                  gbytes left widths tags xform pics st ctm))
+  (let [^I32 olen (cells-len out) ^:mut ^I32 open 0]
+    (if (>= (pd-open-form forms) 0) (set open 1))
+    (cells-drop held 0)
+    (if (and (== hold 1) (== open 0)) (ep-hold-body head out held))
+    (pd-lower-run tape split (cells-len tape) height images tbase page patterns out forms
+                  gbytes left widths tags xform pics st ctm)
+    (let [^I32 wrote (pd-lower-end forms gbytes out st)]
+      (cells-push st olen)
+      (cells-push st open)
+      (return wrote))))
+
+(defn ^:pub ^I32 ep-oracle-splits [^Cells tape ^I32 margin ^:mut ^Cells out]
+  (comment "The command starts the D1768 oracle splits a page at: its margin")
+  (comment "boxes' start (when the page has one), and every command start of a")
+  (comment "page of at most 12 commands, else about six spread by command")
+  (comment "count. Answers how many.")
+  (cells-drop out 0)
+  (if (>= margin 0) (cells-push out margin))
+  (let [^I32 n (ep-command-count tape 0) ^:mut ^I32 k 0 ^:mut ^I32 at 0
+        ^:mut ^I32 every 1]
+    (if (> n 12) (set every (quot n 7)))
+    (while (< at (cells-len tape))
+      (do (if (> k 0)
+            (if (== (rem k every) 0)
+              (if (!= at margin) (cells-push out at))))
+          (set k (+ k 1))
+          (set at (dl-next tape at)))))
+  (return (cells-len out)))
+
+(defn ^:pub ^I32 ep-split-oracle [^Cells tape ^I32 split ^Cells head ^I32 height
+                                  ^Cells images ^I32 tbase ^I32 page ^Cells patterns
+                                  ^Cells forms ^Cells gbytes ^I32 left ^Cells widths
+                                  ^Cells tags ^Cells xform ^Cells pics]
+  (comment "D1768's oracle (BG builds only): the page lowered at once and in")
+  (comment "two parts at `split`, each from copies of every arena the lowering")
+  (comment "writes, must leave the same operators, count and arenas -- else a")
+  (comment "piece of state was not carried across the split. And D1769's: where")
+  (comment "no group is open at the split, the body held there and finished")
+  (comment "with the rest is `dz-zlib` of the page's stream.")
+  (let [^Cells pa (new-cells) ^Cells fa (new-cells) ^Cells ga (new-cells)
+        ^Cells ta (new-cells) ^Cells xa (new-cells) ^Cells ia (new-cells) ^Cells oa (new-cells)
+        ^Cells pb (new-cells) ^Cells fb (new-cells) ^Cells gb (new-cells)
+        ^Cells tb (new-cells) ^Cells xb (new-cells) ^Cells ib (new-cells) ^Cells ob (new-cells)
+        ^Cells body (new-cells) ^Cells st (new-cells) ^Cells ctm (new-cells) ^Cells held (new-cells)]
+    (ep-copy patterns pa) (ep-copy forms fa) (ep-copy gbytes ga)
+    (ep-copy tags ta) (ep-copy xform xa) (ep-copy pics ia)
+    (ep-copy patterns pb) (ep-copy forms fb) (ep-copy gbytes gb)
+    (ep-copy tags tb) (ep-copy xform xb) (ep-copy pics ib)
+    (let [^I32 wa (pd-colour-ops tape height images tbase page pa oa fa ga left widths ta xa ia)
+          ^I32 wb (ep-lower-parts tape split body height images tbase page pb ob fb gb left widths
+                                  tb xb ib st ctm head held 1)]
+      (if (!= wa wb)
+        (panic "D1768 oracle: a page lowered in two parts counts other operators than the page lowered at once"))
+      (if (== (ep-cells-same oa ob) 0)
+        (panic "D1768 oracle: a page lowered in two parts differs from the page lowered at once"))
+      (if (== (ep-cells-same pa pb) 0)
+        (panic "D1768 oracle: a page lowered in two parts leaves other patterns"))
+      (if (== (ep-cells-same fa fb) 0)
+        (panic "D1768 oracle: a page lowered in two parts leaves other group forms"))
+      (if (== (ep-cells-same ga gb) 0)
+        (panic "D1768 oracle: a page lowered in two parts leaves other group bytes"))
+      (if (== (ep-cells-same ta tb) 0)
+        (panic "D1768 oracle: a page lowered in two parts leaves another structure tree"))
+      (if (== (ep-cells-same xa xb) 0)
+        (panic "D1768 oracle: a page lowered in two parts leaves other colour state"))
+      (if (== (ep-cells-same ia ib) 0)
+        (panic "D1768 oracle: a page lowered in two parts leaves other picture names"))
+      (if (> (cells-len held) 0)
+        (if (!= (ep-hold-finish head ob (cells-at st (pd-lower-head)) held) 0)
+          (panic "D1769 oracle: a page's body held at a split and finished with the rest is not the page's stream"))))
+    (return 0)))
+
+(defn ^:pub ^I32 ep-lower-page-parts [^:mut ^Cells tape ^I32 mlen ^Cells radii ^Cells images ^Cells geo
+                                      ^I32 prog ^I32 pg ^I32 pidbase ^I32 bgbase ^Blobs faces
+                                      ^Cells svgprepared ^I32 had-svg ^:mut ^Cells imgrows ^:mut ^Cells imgbytes
+                                      ^:mut ^Cells limit-budget ^I32 island-dpi ^:mut ^Cells vidx ^:mut ^Cells pidx]
+  (comment "`ep-lower-page` (SVG islands, masks, filters, image rendering), and")
+  (comment "in the BG oracle build (D1768) the proof that where it leaves the")
+  (comment "page's margin boxes as they were, its body lowered ALONE -- before")
+  (comment "the margin boxes exist -- is the body part of the page lowered at")
+  (comment "once, with the same pictures, budget and indexes after it.")
+  (if (== (rn-bg-oracle) 0)
+    (return (ep-lower-page tape radii images geo prog pg pidbase bgbase faces svgprepared had-svg
+                           imgrows imgbytes limit-budget island-dpi vidx pidx)))
+  (let [^Cells t0 (new-cells) ^Cells r0 (new-cells) ^Cells b0 (new-cells)
+        ^Cells k0 (new-cells) ^Cells v0 (new-cells) ^Cells p0 (new-cells)
+        ^:mut ^I32 svg 0]
+    (ep-copy tape t0) (ep-copy imgrows r0) (ep-copy imgbytes b0)
+    (ep-copy limit-budget k0) (ep-copy vidx v0) (ep-copy pidx p0)
+    (set svg (ep-lower-page tape radii images geo prog pg pidbase bgbase faces svgprepared had-svg
+                            imgrows imgbytes limit-budget island-dpi vidx pidx))
+    (let [^I32 n0 (cells-len t0)]
+      (if (<= mlen n0)
+        (if (== (ep-cells-same t0 tape) 0)
+          (let [^Cells msuf (new-cells)]
+            (cells-append msuf t0 (- n0 mlen) mlen)
+            (let [^I32 b (ep-margin-split tape mlen msuf)]
+              (if (>= b 0)
+                (let [^Cells body (new-cells) ^Cells lowered (new-cells)]
+                  (cells-append body t0 0 (- n0 mlen))
+                  (cells-append lowered tape 0 b)
+                  (let [^I32 bsvg (ep-lower-page body radii images geo prog pg pidbase bgbase faces svgprepared
+                                                 had-svg r0 b0 k0 island-dpi v0 p0)]
+                    (if (!= bsvg svg)
+                      (panic "D1768 oracle: a page's body lowered alone answers another SVG state"))
+                    (if (== (ep-cells-same body lowered) 0)
+                      (panic "D1768 oracle: a page's body lowered alone differs from its part of the page lowered at once"))
+                    (if (or (== (ep-cells-same r0 imgrows) 0) (== (ep-cells-same b0 imgbytes) 0))
+                      (panic "D1768 oracle: a page's body lowered alone leaves other pictures"))
+                    (if (or (== (ep-cells-same k0 limit-budget) 0)
+                            (or (== (ep-cells-same v0 vidx) 0) (== (ep-cells-same p0 pidx) 0)))
+                      (panic "D1768 oracle: a page's body lowered alone leaves another budget or picture index"))))))))))
+    (return svg)))
+
 (defn ^:pub ^I32 ep-pages-fields [^Cells steps ^Cells colours ^Cells borders
                            ^Cells radii ^Cells images ^Cells lattice
                            ^Cells index ^Cells placed ^Cells windows
@@ -1054,6 +1329,9 @@
         ^Cells vidx (new-cells) ^Cells pidx (new-cells) ^Cells page-budget (new-cells)
         ^I32 pcount (ep-page-bg-keys geo pkeys)
         ^I32 pidbase (- (- (quot (cells-len imgrows) (pd-image-stride)) bgbase) pcount)
+        ^Cells msuf (new-cells) ^Cells lbody (new-cells) ^Cells lst (new-cells)
+        ^Cells lctm (new-cells) ^Cells head (new-cells) ^Cells held (new-cells)
+        ^Cells osplits (new-cells)
         ^:mut ^I32 pg 0]
     (comment "Both tables cleared in one growth each (`cells-fill`): `kseen` is")
     (comment "a face's whole glyph span, ~1M cells for fourteen faces, and a")
@@ -1061,7 +1339,7 @@
     (cells-fill aseen 256 0)
     (cells-fill kseen (* nfaces gspan) 0)
     (while (< pg pages)
-      (let [^:mut ^I32 at 0]
+      (do
         (if (== (rem pg (ep-window-pages)) 0)
           (let [^:mut ^I32 wend (+ pg (ep-window-pages))]
             (if (> wend pages) (set wend pages))
@@ -1087,82 +1365,79 @@
         (comment "D1714: a page's islands charge a budget of the page's own, a")
         (comment "copy of the document's source pixels, as a PNG page's do.")
         (lk-budget-copy limit-budget page-budget)
-        (set svg (ep-lower-page tape radii images geo prog pg pidbase bgbase faces
-                                svgprepared svg imgrows imgbytes page-budget (sk-of (sk-filter-dpi)) vidx pidx))
-        (si-picture-refs tape 0 (cells-len tape) bgbase live)
-        (while (< at (cells-len tape))
-          (do (let [^I32 op (dl-op tape at)]
-                (if (== op (dl-mask-push))
-                  (let [^I32 key (- 0 (+ (* (dl-arg tape at 0) 2) (dl-arg tape at 1) 1))
-                        ^:mut ^I32 seen 0 ^:mut ^I32 ai 0]
-                    (while (< ai (cells-len alphas)) (do (if (== (cells-at alphas ai) key) (set seen 1)) (set ai (+ ai 1))))
-                    (if (== seen 0) (cells-push alphas key))))
-                (if (and (== op (dl-fill)) (== (pd-draws-nothing tape at) 0))
-                  (ep-note-alpha alphas aseen (pd-alpha (dl-fill-colour tape
-                                                                        at))))
-                (comment "A GROUP'S ALPHA IS A BYTE AND NOT A WORD: the one")
-                (comment "`pd-alpha` would read off it shifted into the top")
-                (comment "byte, which is its low byte.")
-                (if (== op (dl-group))
-                  (let [^I32 ga (rem (dl-group-alpha tape at) 256)]
-                    (if (< ga 0)
-                      (ep-note-alpha alphas aseen (+ ga 256))
-                      (ep-note-alpha alphas aseen ga))))
-                (if (or (== op (dl-glyphs)) (== op 29))
-                  (let [^I32 gf (dl-glyph-font tape at)
-                        ^I32 ng (dl-glyph-count tape at)
-                        ^:mut ^I32 g 0]
-                    (ep-note-alpha alphas aseen
-                                   (pd-alpha (dl-glyph-colour tape at)))
-                    (if (>= gf 0)
-                      (if (< gf nfaces)
-                        (while (< g ng)
-                          (do (let [^I32 id (dl-glyph-id tape at g)]
-                                (if (>= id 0)
-                                  (if (< id gspan)
-                                    (if (== (cells-at kseen
-                                                      (+ (* gf gspan) id))
-                                            0)
-                                      (let [^Blob face (blobs-at faces gf)]
-                                        (cells-set kseen (+ (* gf gspan) id)
-                                                   (+ (pf-width face id) 1))
-                                        (cells-push pairs gf)
-                                        (cells-push pairs id))))))
-                              (set g (+ g 1)))))))))
-              (set at (dl-next tape at))))
-        (let [^Cells subs (new-cells) ^Cells sidx (new-cells)]
-          (if (> (af-widgets fields) 0) (ep-form-split tape fields radii pg subs sidx))
-          (pd-colour-ops tape (ep-flip geo prog pg) imgrows bgbase pg patterns ops
-                  gforms gbytes (ep-page-geo geo prog pg (pcx-geo-area-left))
-                  kseen tags xform pics)
-          (if (> (cells-len sidx) 0)
-            (ep-form-aps subs sidx radii imgrows bgbase pg (ep-page-geo geo prog pg (pcx-geo-area-left)) patterns gforms gbytes kseen fields pics)))
-        (pd-shift shift (ep-page-geo geo prog pg (pcx-geo-area-left)))
-        (comment "P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up")
-        (comment "is its own sheet: its operators moved in past the bleed and")
-        (comment "the band and clipped to the bleed area, its marks after them,")
-        (comment "and the sheet's size where the page box's was. `psheet` keeps")
-        (comment "each page's box, bleed and marks for the PDF boxes.")
-        (let [^I32 bw (ep-page-geo geo prog pg (pcx-geo-box-width))
-              ^I32 bh (ep-page-geo geo prog pg (pcx-geo-box-height))
-              ^I32 smarks (pcx-page-sheet geo pg 0) ^I32 sbleed (pcx-page-sheet geo pg 1)]
-          (if (>= smarks 0)
-            (do (cells-push psheet bw) (cells-push psheet bh)
-                (cells-push psheet sbleed) (cells-push psheet smarks)
-                (cells-push psheet (pcx-page-sheet geo pg 2))))
-          (if (and (== wrap 1) (== (ip-sheeted psheet pg) 1))
-            (let [^Cells pre (new-cells)]
-              (ip-sheet-open pre bw bh sbleed smarks)
-              (ep-copy shift pre)
-              (ip-sheet-close ops bw bh sbleed smarks)
-              (if (>= (ep-page-window pre ops win wspans) (ep-window-pages))
+        (comment "D1768: the margin boxes' cells, the tape's suffix as it was built;")
+        (comment "the page is lowered in two parts at their start while no")
+        (comment "rewrite below has touched them (`ep-margin-split`).")
+        (let [^I32 mlen (ep-margin-cells geo pg)]
+          (cells-drop msuf 0)
+          (if (<= mlen (cells-len tape)) (cells-append msuf tape (- (cells-len tape) mlen) mlen))
+          (set svg (ep-lower-page-parts tape mlen radii images geo prog pg pidbase bgbase faces
+                                        svgprepared svg imgrows imgbytes page-budget (sk-of (sk-filter-dpi)) vidx pidx))
+          (let [^I32 b0 (ep-margin-split tape mlen msuf)]
+            (if (>= b0 0)
+              (do (si-picture-refs tape 0 b0 bgbase live)
+                  (si-picture-refs tape b0 (cells-len tape) bgbase live)
+                  (ep-scan-page tape 0 b0 faces gspan alphas aseen kseen pairs)
+                  (ep-scan-page tape b0 (cells-len tape) faces gspan alphas aseen kseen pairs))
+              (do (si-picture-refs tape 0 (cells-len tape) bgbase live)
+                  (ep-scan-page tape 0 (cells-len tape) faces gspan alphas aseen kseen pairs))))
+          (comment "P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up")
+          (comment "is its own sheet: its operators moved in past the bleed and")
+          (comment "the band and clipped to the bleed area, its marks after them,")
+          (comment "and the sheet's size where the page box's was. `psheet` keeps")
+          (comment "each page's box, bleed and marks for the PDF boxes. `head` is")
+          (comment "what goes ahead of the operators: the shift, or the sheet's")
+          (comment "opening and the shift -- made before the page is lowered, so")
+          (comment "a held body starts with it (D1769).")
+          (let [^Cells subs (new-cells) ^Cells sidx (new-cells)
+                ^I32 left (ep-page-geo geo prog pg (pcx-geo-area-left))
+                ^I32 bw (ep-page-geo geo prog pg (pcx-geo-box-width))
+                ^I32 bh (ep-page-geo geo prog pg (pcx-geo-box-height))
+                ^I32 smarks (pcx-page-sheet geo pg 0) ^I32 sbleed (pcx-page-sheet geo pg 1)
+                ^I32 hold (ep-hold-on)
+                ^:mut ^I32 sheeted 0]
+            (if (> (af-widgets fields) 0) (ep-form-split tape fields radii pg subs sidx))
+            (pd-shift shift left)
+            (if (>= smarks 0)
+              (do (cells-push psheet bw) (cells-push psheet bh)
+                  (cells-push psheet sbleed) (cells-push psheet smarks)
+                  (cells-push psheet (pcx-page-sheet geo pg 2))))
+            (cells-drop head 0)
+            (if (and (== wrap 1) (== (ip-sheeted psheet pg) 1))
+              (do (set sheeted 1)
+                  (ip-sheet-open head bw bh sbleed smarks)
+                  (ep-copy shift head))
+              (ep-copy shift head))
+            (let [^I32 split (ep-margin-split tape mlen msuf)]
+              (if (== (rn-bg-oracle) 1)
+                (let [^:mut ^I32 si 0]
+                  (ep-oracle-splits tape split osplits)
+                  (while (< si (cells-len osplits))
+                    (do (ep-split-oracle tape (cells-at osplits si) head (ep-flip geo prog pg) imgrows bgbase pg
+                                         patterns gforms gbytes left kseen tags xform pics)
+                        (set si (+ si 1))))))
+              (if (>= split 0)
+                (ep-lower-parts tape split lbody (ep-flip geo prog pg) imgrows bgbase pg patterns ops
+                                gforms gbytes left kseen tags xform pics lst lctm head held hold)
+                (do (cells-drop held 0)
+                    (pd-colour-ops tape (ep-flip geo prog pg) imgrows bgbase pg patterns ops
+                                   gforms gbytes left kseen tags xform pics)))
+              (if (> (cells-len sidx) 0)
+                (ep-form-aps subs sidx radii imgrows bgbase pg left patterns gforms gbytes kseen fields pics))
+              (if (== sheeted 1) (ip-sheet-close ops bw bh sbleed smarks))
+              (comment "D1769: the held body finished with the margin boxes'")
+              (comment "operators (and a sheet's close) is the stream the window")
+              (comment "is about to deflate, or the oracle stops here.")
+              (if (> (cells-len held) 0)
+                (if (!= (ep-hold-finish head ops (cells-at lst (pd-lower-head)) held) 0)
+                  (panic "D1769 oracle: a page's held body finished with its margin boxes is not the page's stream")))
+              (if (>= (ep-page-window head ops win wspans) (ep-window-pages))
                 (ep-flush-window-file win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks out xref flush))
-              (cells-push psizes (im-sheet-width (im-cut) 1 bw sbleed smarks))
-              (cells-push psizes (im-sheet-height (im-cut) 1 bh sbleed smarks)))
-            (do (if (>= (ep-page-window shift ops win wspans) (ep-window-pages))
-                  (ep-flush-window-file win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks out xref flush))
-                (cells-push psizes bw)
-                (cells-push psizes bh))))
+              (if (== sheeted 1)
+                (do (cells-push psizes (im-sheet-width (im-cut) 1 bw sbleed smarks))
+                    (cells-push psizes (im-sheet-height (im-cut) 1 bh sbleed smarks)))
+                (do (cells-push psizes bw)
+                    (cells-push psizes bh))))))
         (comment "D1756: the names the page's finished operators use, which are")
         (comment "its `/Resources` (`pd-pics-uses`).")
         (pd-pics-uses pics pg ops)

@@ -1446,7 +1446,7 @@ pub(crate) fn pd_page_forms(forms: &mut crate::port::Cells, page: i32) -> i32 {
     }
     return c;
 }
-pub(crate) fn pd_open_form(forms: &mut crate::port::Cells) -> i32 {
+pub fn pd_open_form(forms: &mut crate::port::Cells) -> i32 {
     let mut k: i32 = (crate::port::cells_len(forms) / pd_form_stride()) - 1;
     while k >= 0 {
         if pd_form_len(forms, k) < 0 {
@@ -1752,13 +1752,61 @@ pub fn pd_colour_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
     // later version of the producer still yields a valid stream of what
     // this version does know.
     crate::port::cells_drop(out, 0);
-    let n: i32 = crate::port::cells_len(tape);
-    let mut at: i32 = 0;
-    let mut wrote: i32 = 0;
-    let mut owner: i32 = -1;
-    let mut pagination: i32 = 0;
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ctm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pd_lower_begin(st, ctm, left);
+    pd_lower_run(tape, 0, crate::port::cells_len(tape), height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, xform, pics, st, ctm);
+    return pd_lower_end(forms, gbytes, out, st);
+}
+pub fn pd_lower_wrote() -> i32 {
+    return 0;
+}
+pub fn pd_lower_owner() -> i32 {
+    return 1;
+}
+pub fn pd_lower_pagination() -> i32 {
+    return 2;
+}
+pub fn pd_lower_head() -> i32 {
+    return 3;
+}
+pub fn pd_lower_begin(mut st: &mut crate::port::Cells, mut ctm: &mut crate::port::Cells, left: i32) -> i32 {
+    // BG2b-4b slice 3 (D1768): THE LOWERING STATE a page's commands
+    // carry from one to the next, which `pd-lower-run` reads and
+    // leaves, so a page lowered in parts -- the body, then its margin
+    // boxes -- is the page lowered at once. EVERY PIECE, enumerated:
+    // `st` holds the operators counted so far (`pd-lower-wrote`), the
+    // owner the last `dl-owner` named (`pd-lower-owner`; -1 none) and its
+    // pagination artifact kind (`pd-lower-pagination`), which choose a
+    // drawing command's marked content (`st-begin` or `st-artifact`);
+    // `ctm` is the transform stack the tiles read (`pd-ctm-push`), the
+    // page's own frame at the bottom. The rest is the caller's arenas,
+    // carried by being the same ones: `out` (appended to, never
+    // emptied here -- an open group's start is a place in it, which its
+    // close cuts into `gbytes`), `forms` (the open group stack and every
+    // row), `gbytes`, `patterns`, `tags` (MCIDs, `st-mark`), `xform`
+    // (the colour spaces and conversions written) and `pics` (the
+    // page's picture names, first use). A command's own marked content
+    // opens and closes inside it; the groups the tape never closed are
+    // closed by `pd-lower-end`, after the last part.
+    crate::port::cells_drop(st, 0);
+    crate::port::cells_push(st, 0);
+    crate::port::cells_push(st, -1);
+    crate::port::cells_push(st, 0);
+    crate::port::cells_drop(ctm, 0);
     pd_ctm_push(ctm, 65536, 0, 0, 65536, 0, 0, left);
+    return 0;
+}
+pub fn pd_lower_run(tape: &mut crate::port::Cells, first: i32, stop: i32, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, mut patterns: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut forms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, left: i32, widths: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, mut pics: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut ctm: &mut crate::port::Cells) -> i32 {
+    // `tape`'s commands from `first` to `stop` lowered onto `out`, the
+    // state read from `st` and `ctm` and left there (`pd-lower-begin`).
+    // Answers where the walk stopped: `stop`, when `stop` is a command's
+    // start.
+    let n: i32 = stop;
+    let mut at: i32 = first;
+    let mut wrote: i32 = crate::port::cells_at(st, pd_lower_wrote());
+    let mut owner: i32 = crate::port::cells_at(st, pd_lower_owner());
+    let mut pagination: i32 = crate::port::cells_at(st, pd_lower_pagination());
     while at < n {
         if dl_op(tape, at) == dl_owner() {
             let raw: i32 = dl_arg(tape, at, 0);
@@ -1934,13 +1982,22 @@ pub fn pd_colour_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
         }
         at = dl_next(tape, at);
     }
+    crate::port::cells_set(st, pd_lower_wrote(), wrote);
+    crate::port::cells_set(st, pd_lower_owner(), owner);
+    crate::port::cells_set(st, pd_lower_pagination(), pagination);
+    return at;
+}
+pub fn pd_lower_end(mut forms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut st: &mut crate::port::Cells) -> i32 {
     // A GROUP THE TAPE NEVER CLOSED IS CLOSED AT THE PAGE'S END, so
     // a cut-short tape still has every form row finished: an open row
     // is one `pd-body` cannot write and a later page would close.
-    // The close it supplies counts, being operators it wrote.
+    // The close it supplies counts, being operators it wrote. After
+    // the page's LAST part only. Answers the operators written.
+    let mut wrote: i32 = crate::port::cells_at(st, pd_lower_wrote());
     while pd_group_close(forms, gbytes, out) == 1 {
         wrote += 1;
     }
+    crate::port::cells_set(st, pd_lower_wrote(), wrote);
     return wrote;
 }
 pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, mut patterns: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut forms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, left: i32, widths: &mut crate::port::Cells) -> i32 {

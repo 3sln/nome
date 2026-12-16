@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><title>Split</title><style>
+@font-face { font-family: L; src: url(fonts/LiberationSansBold.ttf) }
+@page { size: 300px 240px; margin: 36px;
+  @top-center { content: "Ledger " counter(page); }
+  @bottom-right { content: counter(page) " of " counter(pages); opacity: .5; }
+  @bottom-left { content: "tiled"; background: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==) 0 0 / 4px 4px; } }
+body { font: 10px/1.3 L }
+@page { @top-left { content: "L"; font: 8px L } }
+.t { transform: rotate(4deg); background: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==) 0 0 / 6px 6px; padding: 4px }
+.o { opacity: .6; color: navy }
+.c { overflow: hidden; height: 3em; border: 1px solid #888 }
+</style>
+<h1>Split pages</h1>
+<p class="t">A transformed paragraph whose background is a tiled picture, so a tile is drawn under a transform.</p>
+<div class="o"><p>An opacity group, painted as a form.</p><p class="t">With a transformed, tiled paragraph inside it.</p></div>
+<div class="c"><p>A clipped box with text that runs past its height and is clipped there, line after line after line after line.</p></div>
+<p><img alt="a dot" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==" style="width:8px;height:8px"> Plain text after it. <a href="#end">A link</a> and <em>emphasis</em>.</p>
+<div class="o"><div class="t"><p>Nested: a transform inside an opacity group, then text.</p><p>More text in the group, long enough to fill a line or two of the page.</p></div></div>
+<p id="end">The end of the first group of content.</p>
+<div style="break-before: page" class="o"><p class="t">Page two starts inside an opacity group with a transform.</p></div>
+<p>And ends with plain text.</p>

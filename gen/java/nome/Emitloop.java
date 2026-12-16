@@ -1102,6 +1102,374 @@ final class Emitloop {
         }
         return svg;
     }
+    public static int epMarginCells(Port.Cells geo, int page) {
+        // How many cells of `page`'s tape are its margin boxes: the suffix
+        // `ep-append-page-tape` copies off `geo`'s tail -- the section after
+        // a footnote payload's, else the one at the base. Nought for none.
+        int base = Pagectx.pcxGeoBase(geo);
+        int mbase = base;
+        if (Port.cellsLen(geo) > base) {
+            if (Port.cellsAt(geo, base) == Pagectx.pcxFootnoteTapeMarker()) {
+                mbase = (base + 2) + Port.cellsAt(geo, base + 1);
+            }
+        }
+        if (Port.cellsLen(geo) <= mbase) {
+            return 0;
+        }
+        if (page >= Port.cellsAt(geo, mbase)) {
+            return 0;
+        }
+        return Port.cellsAt(geo, (mbase + page) + 2) - Port.cellsAt(geo, (mbase + page) + 1);
+    }
+    public static int epMarginSplit(Port.Cells tape, int mlen, Port.Cells msuf) {
+        // Where `tape`'s margin boxes start: its length less `mlen`, when
+        // its last `mlen` cells are still `msuf` (the suffix as the tape
+        // was built) and that place is a command's start. Else -1: the
+        // page's lowering (`ep-lower-page`) or its form split changed its
+        // margin boxes, and the page is lowered in one part.
+        int n = Port.cellsLen(tape);
+        int b = n - mlen;
+        if (b < 0) {
+            return -1;
+        }
+        if (Port.cellsLen(msuf) != mlen) {
+            return -1;
+        }
+        int i = 0;
+        while (i < mlen) {
+            if (Port.cellsAt(tape, b + i) != Port.cellsAt(msuf, i)) {
+                return -1;
+            }
+            i += 1;
+        }
+        int at = 0;
+        while (at < b) {
+            at = Displaylist.dlNext(tape, at);
+        }
+        if (at != b) {
+            return -1;
+        }
+        return b;
+    }
+    public static int epScanPage(Port.Cells tape, int first, int stop, byte[][] faces, int gspan, Port.Cells alphas, Port.Cells aseen, Port.Cells kseen, Port.Cells pairs) {
+        // The alphas (`/ExtGState`) and glyphs `tape`'s commands from `first`
+        // to `stop` use, noted in first-seen order. A fold over the commands
+        // whose only state is its arenas, so a page scanned in parts is the
+        // page scanned at once (D1768).
+        int nfaces = (faces).length;
+        int at = first;
+        while (at < stop) {
+            int op = Displaylist.dlOp(tape, at);
+            if (op == Displaylist.dlMaskPush()) {
+                int key = 0 - ((Displaylist.dlArg(tape, at, 0) * 2) + Displaylist.dlArg(tape, at, 1) + 1);
+                int seen = 0;
+                int ai = 0;
+                while (ai < Port.cellsLen(alphas)) {
+                    if (Port.cellsAt(alphas, ai) == key) {
+                        seen = 1;
+                    }
+                    ai += 1;
+                }
+                if (seen == 0) {
+                    Port.cellsPush(alphas, key);
+                }
+            }
+            if ((op == Displaylist.dlFill()) && (Pdfdl.pdDrawsNothing(tape, at) == 0)) {
+                epNoteAlpha(alphas, aseen, Pdfdl.pdAlpha(Displaylist.dlFillColour(tape, at)));
+            }
+            // A GROUP'S ALPHA IS A BYTE AND NOT A WORD: the one
+            // `pd-alpha` would read off it shifted into the top
+            // byte, which is its low byte.
+            if (op == Displaylist.dlGroup()) {
+                int ga = Displaylist.dlGroupAlpha(tape, at) % 256;
+                if (ga < 0) {
+                    epNoteAlpha(alphas, aseen, ga + 256);
+                } else {
+                    epNoteAlpha(alphas, aseen, ga);
+                }
+            }
+            if ((op == Displaylist.dlGlyphs()) || (op == 29)) {
+                int gf = Displaylist.dlGlyphFont(tape, at);
+                int ng = Displaylist.dlGlyphCount(tape, at);
+                int g = 0;
+                epNoteAlpha(alphas, aseen, Pdfdl.pdAlpha(Displaylist.dlGlyphColour(tape, at)));
+                if (gf >= 0) {
+                    if (gf < nfaces) {
+                        while (g < ng) {
+                            int id = Displaylist.dlGlyphId(tape, at, g);
+                            if (id >= 0) {
+                                if (id < gspan) {
+                                    if (Port.cellsAt(kseen, (gf * gspan) + id) == 0) {
+                                        byte[] face = (faces)[gf];
+                                        Port.cellsSet(kseen, (gf * gspan) + id, Pdffont.pfWidth(face, id) + 1);
+                                        Port.cellsPush(pairs, gf);
+                                        Port.cellsPush(pairs, id);
+                                    }
+                                }
+                            }
+                            g += 1;
+                        }
+                    }
+                }
+            }
+            at = Displaylist.dlNext(tape, at);
+        }
+        return 0;
+    }
+    public static int epHoldPages() {
+        // D1769: THE TEST-ONLY SWITCH -- 1 holds every page's body as
+        // `dz-hold`'s settled prefix when it is lowered and finishes it with
+        // the rest of the stream, checked against the stream the window
+        // writes. The BG oracle build holds whatever this answers. Slice 4
+        // makes the held stream the written one.
+        return 0;
+    }
+    public static int epHoldOn() {
+        // Whether pages are held (D1769): the switch, or the BG oracle build.
+        if (epHoldPages() == 1) {
+            return 1;
+        }
+        if (Running.rnBgOracle() == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int epHoldBody(Port.Cells head, Port.Cells ops, Port.Cells held) {
+        // D1769: the page's body -- its head (the shift, or a sheet's
+        // opening and the shift) and its first part's operators -- as
+        // `dz-hold`'s settled prefix into `held`, the window behind the
+        // cut unwound at the finish (`dz-held-unwind`, D1763). Answers the
+        // record's length.
+        Port.Cells src = Port.newCells();
+        Port.Cells tmp = Port.newCells();
+        Port.Cells bits = Port.newCells();
+        Port.Cells st = Port.newCells();
+        Port.Cells hd = Port.newCells();
+        Port.Cells prev = Port.newCells();
+        Port.Cells best = Port.newCells();
+        Port.Cells toks = Port.newCells();
+        Port.Cells res = Port.newCells();
+        epCopy(head, src);
+        epCopy(ops, src);
+        return Deflate.dzHold(src, held, tmp, bits, st, hd, prev, best, toks, res, Deflate.dzHeldUnwind());
+    }
+    public static int epHoldFinish(Port.Cells head, Port.Cells ops, int olen, Port.Cells held) {
+        // D1769: `held` finished with the operators after `olen` (the
+        // margin boxes', a sheet's close) against `dz-zlib` of the page's
+        // whole stream, `head` then `ops` -- the bytes the window writes.
+        // 0 when equal, 1 when they differ, 2 when the finish refused.
+        Port.Cells suffix = Port.newCells();
+        Port.Cells fin = Port.newCells();
+        Port.Cells win = Port.newCells();
+        Port.Cells st = Port.newCells();
+        Port.Cells hd = Port.newCells();
+        Port.Cells prev = Port.newCells();
+        Port.Cells best = Port.newCells();
+        Port.Cells toks = Port.newCells();
+        Port.Cells res = Port.newCells();
+        Port.Cells tab = Port.newCells();
+        Port.Cells src = Port.newCells();
+        Port.Cells zout = Port.newCells();
+        Port.Cells tmp = Port.newCells();
+        Port.cellsAppend(suffix, ops, olen, Port.cellsLen(ops) - olen);
+        if (Deflate.dzFinish(held, suffix, fin, win, st, hd, prev, best, toks, res, tab) != 0) {
+            return 2;
+        }
+        epCopy(head, src);
+        epCopy(ops, src);
+        Deflate.dzZlib(src, zout, tmp, st, hd, prev, best, toks);
+        if (epCellsSame(zout, fin) == 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int epLowerParts(Port.Cells tape, int split, Port.Cells body, int height, Port.Cells images, int tbase, int page, Port.Cells patterns, Port.Cells out, Port.Cells forms, Port.Cells gbytes, int left, Port.Cells widths, Port.Cells tags, Port.Cells xform, Port.Cells pics, Port.Cells st, Port.Cells ctm, Port.Cells head, Port.Cells held, int hold) {
+        // D1768: `pd-colour-ops` in two parts at the command start `split`:
+        // the commands before it lowered from `body`, a copy of them ALONE,
+        // so nothing after the split reaches the first part's bytes; then
+        // the rest of `tape` with the state carried (`pd-lower-begin`), and
+        // the groups the tape never closed closed after the last part. `st`
+        // is left with the operators' length after the first part
+        // (`pd-lower-head`) and whether a group was open there (1: the
+        // first part's bytes are not final, the group's close cuts them into
+        // its form). With `hold` and no group open, the body is held there
+        // (`ep-hold-body`, D1769); else `held` is left empty. Answers the
+        // operators written, as `pd-colour-ops` does.
+        Port.cellsDrop(out, 0);
+        Pdfdl.pdLowerBegin(st, ctm, left);
+        if (split < Port.cellsLen(tape)) {
+            Port.cellsDrop(body, 0);
+            Port.cellsAppend(body, tape, 0, split);
+            Pdfdl.pdLowerRun(body, 0, split, height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, xform, pics, st, ctm);
+        } else {
+            Pdfdl.pdLowerRun(tape, 0, split, height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, xform, pics, st, ctm);
+        }
+        int olen = Port.cellsLen(out);
+        int open = 0;
+        if (Pdfdl.pdOpenForm(forms) >= 0) {
+            open = 1;
+        }
+        Port.cellsDrop(held, 0);
+        if ((hold == 1) && (open == 0)) {
+            epHoldBody(head, out, held);
+        }
+        Pdfdl.pdLowerRun(tape, split, Port.cellsLen(tape), height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, xform, pics, st, ctm);
+        int wrote = Pdfdl.pdLowerEnd(forms, gbytes, out, st);
+        Port.cellsPush(st, olen);
+        Port.cellsPush(st, open);
+        return wrote;
+    }
+    public static int epOracleSplits(Port.Cells tape, int margin, Port.Cells out) {
+        // The command starts the D1768 oracle splits a page at: its margin
+        // boxes' start (when the page has one), and every command start of a
+        // page of at most 12 commands, else about six spread by command
+        // count. Answers how many.
+        Port.cellsDrop(out, 0);
+        if (margin >= 0) {
+            Port.cellsPush(out, margin);
+        }
+        int n = epCommandCount(tape, 0);
+        int k = 0;
+        int at = 0;
+        int every = 1;
+        if (n > 12) {
+            every = n / 7;
+        }
+        while (at < Port.cellsLen(tape)) {
+            if (k > 0) {
+                if ((k % every) == 0) {
+                    if (at != margin) {
+                        Port.cellsPush(out, at);
+                    }
+                }
+            }
+            k += 1;
+            at = Displaylist.dlNext(tape, at);
+        }
+        return Port.cellsLen(out);
+    }
+    public static int epSplitOracle(Port.Cells tape, int split, Port.Cells head, int height, Port.Cells images, int tbase, int page, Port.Cells patterns, Port.Cells forms, Port.Cells gbytes, int left, Port.Cells widths, Port.Cells tags, Port.Cells xform, Port.Cells pics) {
+        // D1768's oracle (BG builds only): the page lowered at once and in
+        // two parts at `split`, each from copies of every arena the lowering
+        // writes, must leave the same operators, count and arenas -- else a
+        // piece of state was not carried across the split. And D1769's: where
+        // no group is open at the split, the body held there and finished
+        // with the rest is `dz-zlib` of the page's stream.
+        Port.Cells pa = Port.newCells();
+        Port.Cells fa = Port.newCells();
+        Port.Cells ga = Port.newCells();
+        Port.Cells ta = Port.newCells();
+        Port.Cells xa = Port.newCells();
+        Port.Cells ia = Port.newCells();
+        Port.Cells oa = Port.newCells();
+        Port.Cells pb = Port.newCells();
+        Port.Cells fb = Port.newCells();
+        Port.Cells gb = Port.newCells();
+        Port.Cells tb = Port.newCells();
+        Port.Cells xb = Port.newCells();
+        Port.Cells ib = Port.newCells();
+        Port.Cells ob = Port.newCells();
+        Port.Cells body = Port.newCells();
+        Port.Cells st = Port.newCells();
+        Port.Cells ctm = Port.newCells();
+        Port.Cells held = Port.newCells();
+        epCopy(patterns, pa);
+        epCopy(forms, fa);
+        epCopy(gbytes, ga);
+        epCopy(tags, ta);
+        epCopy(xform, xa);
+        epCopy(pics, ia);
+        epCopy(patterns, pb);
+        epCopy(forms, fb);
+        epCopy(gbytes, gb);
+        epCopy(tags, tb);
+        epCopy(xform, xb);
+        epCopy(pics, ib);
+        int wa = Pdfdl.pdColourOps(tape, height, images, tbase, page, pa, oa, fa, ga, left, widths, ta, xa, ia);
+        int wb = epLowerParts(tape, split, body, height, images, tbase, page, pb, ob, fb, gb, left, widths, tb, xb, ib, st, ctm, head, held, 1);
+        if (wa != wb) {
+            throw new IllegalArgumentException("D1768 oracle: a page lowered in two parts counts other operators than the page lowered at once");
+        }
+        if (epCellsSame(oa, ob) == 0) {
+            throw new IllegalArgumentException("D1768 oracle: a page lowered in two parts differs from the page lowered at once");
+        }
+        if (epCellsSame(pa, pb) == 0) {
+            throw new IllegalArgumentException("D1768 oracle: a page lowered in two parts leaves other patterns");
+        }
+        if (epCellsSame(fa, fb) == 0) {
+            throw new IllegalArgumentException("D1768 oracle: a page lowered in two parts leaves other group forms");
+        }
+        if (epCellsSame(ga, gb) == 0) {
+            throw new IllegalArgumentException("D1768 oracle: a page lowered in two parts leaves other group bytes");
+        }
+        if (epCellsSame(ta, tb) == 0) {
+            throw new IllegalArgumentException("D1768 oracle: a page lowered in two parts leaves another structure tree");
+        }
+        if (epCellsSame(xa, xb) == 0) {
+            throw new IllegalArgumentException("D1768 oracle: a page lowered in two parts leaves other colour state");
+        }
+        if (epCellsSame(ia, ib) == 0) {
+            throw new IllegalArgumentException("D1768 oracle: a page lowered in two parts leaves other picture names");
+        }
+        if (Port.cellsLen(held) > 0) {
+            if (epHoldFinish(head, ob, Port.cellsAt(st, Pdfdl.pdLowerHead()), held) != 0) {
+                throw new IllegalArgumentException("D1769 oracle: a page's body held at a split and finished with the rest is not the page's stream");
+            }
+        }
+        return 0;
+    }
+    public static int epLowerPageParts(Port.Cells tape, int mlen, Port.Cells radii, Port.Cells images, Port.Cells geo, int prog, int pg, int pidbase, int bgbase, byte[][] faces, Port.Cells svgprepared, int hadSvg, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells limitBudget, int islandDpi, Port.Cells vidx, Port.Cells pidx) {
+        // `ep-lower-page` (SVG islands, masks, filters, image rendering), and
+        // in the BG oracle build (D1768) the proof that where it leaves the
+        // page's margin boxes as they were, its body lowered ALONE -- before
+        // the margin boxes exist -- is the body part of the page lowered at
+        // once, with the same pictures, budget and indexes after it.
+        if (Running.rnBgOracle() == 0) {
+            return epLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, imgrows, imgbytes, limitBudget, islandDpi, vidx, pidx);
+        }
+        Port.Cells t0 = Port.newCells();
+        Port.Cells r0 = Port.newCells();
+        Port.Cells b0 = Port.newCells();
+        Port.Cells k0 = Port.newCells();
+        Port.Cells v0 = Port.newCells();
+        Port.Cells p0 = Port.newCells();
+        int svg = 0;
+        epCopy(tape, t0);
+        epCopy(imgrows, r0);
+        epCopy(imgbytes, b0);
+        epCopy(limitBudget, k0);
+        epCopy(vidx, v0);
+        epCopy(pidx, p0);
+        svg = epLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, imgrows, imgbytes, limitBudget, islandDpi, vidx, pidx);
+        int n0 = Port.cellsLen(t0);
+        if (mlen <= n0) {
+            if (epCellsSame(t0, tape) == 0) {
+                Port.Cells msuf = Port.newCells();
+                Port.cellsAppend(msuf, t0, n0 - mlen, mlen);
+                int b = epMarginSplit(tape, mlen, msuf);
+                if (b >= 0) {
+                    Port.Cells body = Port.newCells();
+                    Port.Cells lowered = Port.newCells();
+                    Port.cellsAppend(body, t0, 0, n0 - mlen);
+                    Port.cellsAppend(lowered, tape, 0, b);
+                    int bsvg = epLowerPage(body, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, hadSvg, r0, b0, k0, islandDpi, v0, p0);
+                    if (bsvg != svg) {
+                        throw new IllegalArgumentException("D1768 oracle: a page's body lowered alone answers another SVG state");
+                    }
+                    if (epCellsSame(body, lowered) == 0) {
+                        throw new IllegalArgumentException("D1768 oracle: a page's body lowered alone differs from its part of the page lowered at once");
+                    }
+                    if ((epCellsSame(r0, imgrows) == 0) || (epCellsSame(b0, imgbytes) == 0)) {
+                        throw new IllegalArgumentException("D1768 oracle: a page's body lowered alone leaves other pictures");
+                    }
+                    if ((epCellsSame(k0, limitBudget) == 0) || ((epCellsSame(v0, vidx) == 0) || (epCellsSame(p0, pidx) == 0))) {
+                        throw new IllegalArgumentException("D1768 oracle: a page's body lowered alone leaves another budget or picture index");
+                    }
+                }
+            }
+        }
+        return svg;
+    }
     public static int epPagesFields(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields) {
         return epPagesColour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, Port.newCells(), Port.newCells(), epOneUp());
     }
@@ -1162,6 +1530,13 @@ final class Emitloop {
         Port.Cells pageBudget = Port.newCells();
         int pcount = epPageBgKeys(geo, pkeys);
         int pidbase = ((Port.cellsLen(imgrows) / Pdfdl.pdImageStride()) - bgbase) - pcount;
+        Port.Cells msuf = Port.newCells();
+        Port.Cells lbody = Port.newCells();
+        Port.Cells lst = Port.newCells();
+        Port.Cells lctm = Port.newCells();
+        Port.Cells head = Port.newCells();
+        Port.Cells held = Port.newCells();
+        Port.Cells osplits = Port.newCells();
         int pg = 0;
         // Both tables cleared in one growth each (`cells-fill`): `kseen` is
         // a face's whole glyph span, ~1M cells for fourteen faces, and a
@@ -1169,7 +1544,6 @@ final class Emitloop {
         Port.cellsFill(aseen, 256, 0);
         Port.cellsFill(kseen, nfaces * gspan, 0);
         while (pg < pages) {
-            int at = 0;
             if ((pg % epWindowPages()) == 0) {
                 int wend = pg + epWindowPages();
                 if (wend > pages) {
@@ -1200,83 +1574,46 @@ final class Emitloop {
             // D1714: a page's islands charge a budget of the page's own, a
             // copy of the document's source pixels, as a PNG page's do.
             Limits.lkBudgetCopy(limitBudget, pageBudget);
-            svg = epLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, pageBudget, Settings.skOf(Settings.skFilterDpi()), vidx, pidx);
-            Svgimage.siPictureRefs(tape, 0, Port.cellsLen(tape), bgbase, live);
-            while (at < Port.cellsLen(tape)) {
-                int op = Displaylist.dlOp(tape, at);
-                if (op == Displaylist.dlMaskPush()) {
-                    int key = 0 - ((Displaylist.dlArg(tape, at, 0) * 2) + Displaylist.dlArg(tape, at, 1) + 1);
-                    int seen = 0;
-                    int ai = 0;
-                    while (ai < Port.cellsLen(alphas)) {
-                        if (Port.cellsAt(alphas, ai) == key) {
-                            seen = 1;
-                        }
-                        ai += 1;
-                    }
-                    if (seen == 0) {
-                        Port.cellsPush(alphas, key);
-                    }
-                }
-                if ((op == Displaylist.dlFill()) && (Pdfdl.pdDrawsNothing(tape, at) == 0)) {
-                    epNoteAlpha(alphas, aseen, Pdfdl.pdAlpha(Displaylist.dlFillColour(tape, at)));
-                }
-                // A GROUP'S ALPHA IS A BYTE AND NOT A WORD: the one
-                // `pd-alpha` would read off it shifted into the top
-                // byte, which is its low byte.
-                if (op == Displaylist.dlGroup()) {
-                    int ga = Displaylist.dlGroupAlpha(tape, at) % 256;
-                    if (ga < 0) {
-                        epNoteAlpha(alphas, aseen, ga + 256);
-                    } else {
-                        epNoteAlpha(alphas, aseen, ga);
-                    }
-                }
-                if ((op == Displaylist.dlGlyphs()) || (op == 29)) {
-                    int gf = Displaylist.dlGlyphFont(tape, at);
-                    int ng = Displaylist.dlGlyphCount(tape, at);
-                    int g = 0;
-                    epNoteAlpha(alphas, aseen, Pdfdl.pdAlpha(Displaylist.dlGlyphColour(tape, at)));
-                    if (gf >= 0) {
-                        if (gf < nfaces) {
-                            while (g < ng) {
-                                int id = Displaylist.dlGlyphId(tape, at, g);
-                                if (id >= 0) {
-                                    if (id < gspan) {
-                                        if (Port.cellsAt(kseen, (gf * gspan) + id) == 0) {
-                                            byte[] face = (faces)[gf];
-                                            Port.cellsSet(kseen, (gf * gspan) + id, Pdffont.pfWidth(face, id) + 1);
-                                            Port.cellsPush(pairs, gf);
-                                            Port.cellsPush(pairs, id);
-                                        }
-                                    }
-                                }
-                                g += 1;
-                            }
-                        }
-                    }
-                }
-                at = Displaylist.dlNext(tape, at);
+            // D1768: the margin boxes' cells, the tape's suffix as it was built;
+            // the page is lowered in two parts at their start while no
+            // rewrite below has touched them (`ep-margin-split`).
+            int mlen = epMarginCells(geo, pg);
+            Port.cellsDrop(msuf, 0);
+            if (mlen <= Port.cellsLen(tape)) {
+                Port.cellsAppend(msuf, tape, Port.cellsLen(tape) - mlen, mlen);
             }
-            Port.Cells subs = Port.newCells();
-            Port.Cells sidx = Port.newCells();
-            if (Acroform.afWidgets(fields) > 0) {
-                epFormSplit(tape, fields, radii, pg, subs, sidx);
+            svg = epLowerPageParts(tape, mlen, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, pageBudget, Settings.skOf(Settings.skFilterDpi()), vidx, pidx);
+            int b0 = epMarginSplit(tape, mlen, msuf);
+            if (b0 >= 0) {
+                Svgimage.siPictureRefs(tape, 0, b0, bgbase, live);
+                Svgimage.siPictureRefs(tape, b0, Port.cellsLen(tape), bgbase, live);
+                epScanPage(tape, 0, b0, faces, gspan, alphas, aseen, kseen, pairs);
+                epScanPage(tape, b0, Port.cellsLen(tape), faces, gspan, alphas, aseen, kseen, pairs);
+            } else {
+                Svgimage.siPictureRefs(tape, 0, Port.cellsLen(tape), bgbase, live);
+                epScanPage(tape, 0, Port.cellsLen(tape), faces, gspan, alphas, aseen, kseen, pairs);
             }
-            Pdfdl.pdColourOps(tape, epFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()), kseen, tags, xform, pics);
-            if (Port.cellsLen(sidx) > 0) {
-                epFormAps(subs, sidx, radii, imgrows, bgbase, pg, epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()), patterns, gforms, gbytes, kseen, fields, pics);
-            }
-            Pdfdl.pdShift(shift, epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()));
             // P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up
             // is its own sheet: its operators moved in past the bleed and
             // the band and clipped to the bleed area, its marks after them,
             // and the sheet's size where the page box's was. `psheet` keeps
-            // each page's box, bleed and marks for the PDF boxes.
+            // each page's box, bleed and marks for the PDF boxes. `head` is
+            // what goes ahead of the operators: the shift, or the sheet's
+            // opening and the shift -- made before the page is lowered, so
+            // a held body starts with it (D1769).
+            Port.Cells subs = Port.newCells();
+            Port.Cells sidx = Port.newCells();
+            int left = epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft());
             int bw = epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth());
             int bh = epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxHeight());
             int smarks = Pagectx.pcxPageSheet(geo, pg, 0);
             int sbleed = Pagectx.pcxPageSheet(geo, pg, 1);
+            int hold = epHoldOn();
+            int sheeted = 0;
+            if (Acroform.afWidgets(fields) > 0) {
+                epFormSplit(tape, fields, radii, pg, subs, sidx);
+            }
+            Pdfdl.pdShift(shift, left);
             if (smarks >= 0) {
                 Port.cellsPush(psheet, bw);
                 Port.cellsPush(psheet, bh);
@@ -1284,20 +1621,50 @@ final class Emitloop {
                 Port.cellsPush(psheet, smarks);
                 Port.cellsPush(psheet, Pagectx.pcxPageSheet(geo, pg, 2));
             }
+            Port.cellsDrop(head, 0);
             if ((wrap == 1) && (Sheetplan.ipSheeted(psheet, pg) == 1)) {
-                Port.Cells pre = Port.newCells();
-                Sheetplan.ipSheetOpen(pre, bw, bh, sbleed, smarks);
-                epCopy(shift, pre);
-                Sheetplan.ipSheetClose(ops, bw, bh, sbleed, smarks);
-                if (epPageWindow(pre, ops, win, wspans) >= epWindowPages()) {
-                    epFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush);
+                sheeted = 1;
+                Sheetplan.ipSheetOpen(head, bw, bh, sbleed, smarks);
+                epCopy(shift, head);
+            } else {
+                epCopy(shift, head);
+            }
+            int split = epMarginSplit(tape, mlen, msuf);
+            if (Running.rnBgOracle() == 1) {
+                int si = 0;
+                epOracleSplits(tape, split, osplits);
+                while (si < Port.cellsLen(osplits)) {
+                    epSplitOracle(tape, Port.cellsAt(osplits, si), head, epFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, gforms, gbytes, left, kseen, tags, xform, pics);
+                    si += 1;
                 }
+            }
+            if (split >= 0) {
+                epLowerParts(tape, split, lbody, epFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics, lst, lctm, head, held, hold);
+            } else {
+                Port.cellsDrop(held, 0);
+                Pdfdl.pdColourOps(tape, epFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, left, kseen, tags, xform, pics);
+            }
+            if (Port.cellsLen(sidx) > 0) {
+                epFormAps(subs, sidx, radii, imgrows, bgbase, pg, left, patterns, gforms, gbytes, kseen, fields, pics);
+            }
+            if (sheeted == 1) {
+                Sheetplan.ipSheetClose(ops, bw, bh, sbleed, smarks);
+            }
+            // D1769: the held body finished with the margin boxes'
+            // operators (and a sheet's close) is the stream the window
+            // is about to deflate, or the oracle stops here.
+            if (Port.cellsLen(held) > 0) {
+                if (epHoldFinish(head, ops, Port.cellsAt(lst, Pdfdl.pdLowerHead()), held) != 0) {
+                    throw new IllegalArgumentException("D1769 oracle: a page's held body finished with its margin boxes is not the page's stream");
+                }
+            }
+            if (epPageWindow(head, ops, win, wspans) >= epWindowPages()) {
+                epFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush);
+            }
+            if (sheeted == 1) {
                 Port.cellsPush(psizes, Impose.imSheetWidth(Impose.imCut(), 1, bw, sbleed, smarks));
                 Port.cellsPush(psizes, Impose.imSheetHeight(Impose.imCut(), 1, bh, sbleed, smarks));
             } else {
-                if (epPageWindow(shift, ops, win, wspans) >= epWindowPages()) {
-                    epFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush);
-                }
                 Port.cellsPush(psizes, bw);
                 Port.cellsPush(psizes, bh);
             }

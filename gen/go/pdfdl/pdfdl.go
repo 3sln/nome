@@ -1557,7 +1557,7 @@ func pdPageForms(forms *port.Cells, page int32) int32 {
 	return c
 }
 
-func pdOpenForm(forms *port.Cells) int32 {
+func PdOpenForm(forms *port.Cells) int32 {
 	formsV := forms.V
 	var k int32 = (int32(len(formsV)) / PdFormStride()) - 1
 	for k >= 0 {
@@ -1858,7 +1858,6 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 }
 
 func PdColourOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells, forms *port.Cells, gbytes *port.Cells, left int32, widths *port.Cells, tags *port.Cells, xform *port.Cells, pics *port.Cells) int32 {
-	tapeV := tape.V
 	// One page's display list as a content stream's operators. Answers
 	// how many commands it turned into operators -- which is not how
 	// many the tape holds, because the ones needing a resource are
@@ -1876,13 +1875,68 @@ func PdColourOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 	// later version of the producer still yields a valid stream of what
 	// this version does know.
 	port.CellsDrop(out, 0)
-	var n int32 = int32(len(tapeV))
-	var at int32 = 0
-	var wrote int32 = 0
-	var owner int32 = -1
-	var pagination int32 = 0
+	var st *port.Cells = port.NewCells()
 	var ctm *port.Cells = port.NewCells()
+	PdLowerBegin(st, ctm, left)
+	PdLowerRun(tape, 0, port.CellsLen(tape), height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, xform, pics, st, ctm)
+	return PdLowerEnd(forms, gbytes, out, st)
+}
+
+func PdLowerWrote() int32 {
+	return 0
+}
+
+func PdLowerOwner() int32 {
+	return 1
+}
+
+func PdLowerPagination() int32 {
+	return 2
+}
+
+func PdLowerHead() int32 {
+	return 3
+}
+
+func PdLowerBegin(st *port.Cells, ctm *port.Cells, left int32) int32 {
+	// BG2b-4b slice 3 (D1768): THE LOWERING STATE a page's commands
+	// carry from one to the next, which `pd-lower-run` reads and
+	// leaves, so a page lowered in parts -- the body, then its margin
+	// boxes -- is the page lowered at once. EVERY PIECE, enumerated:
+	// `st` holds the operators counted so far (`pd-lower-wrote`), the
+	// owner the last `dl-owner` named (`pd-lower-owner`; -1 none) and its
+	// pagination artifact kind (`pd-lower-pagination`), which choose a
+	// drawing command's marked content (`st-begin` or `st-artifact`);
+	// `ctm` is the transform stack the tiles read (`pd-ctm-push`), the
+	// page's own frame at the bottom. The rest is the caller's arenas,
+	// carried by being the same ones: `out` (appended to, never
+	// emptied here -- an open group's start is a place in it, which its
+	// close cuts into `gbytes`), `forms` (the open group stack and every
+	// row), `gbytes`, `patterns`, `tags` (MCIDs, `st-mark`), `xform`
+	// (the colour spaces and conversions written) and `pics` (the
+	// page's picture names, first use). A command's own marked content
+	// opens and closes inside it; the groups the tape never closed are
+	// closed by `pd-lower-end`, after the last part.
+	port.CellsDrop(st, 0)
+	port.CellsPush(st, 0)
+	port.CellsPush(st, -1)
+	port.CellsPush(st, 0)
+	port.CellsDrop(ctm, 0)
 	pdCtmPush(ctm, 65536, 0, 0, 65536, 0, 0, left)
+	return 0
+}
+
+func PdLowerRun(tape *port.Cells, first int32, stop int32, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells, forms *port.Cells, gbytes *port.Cells, left int32, widths *port.Cells, tags *port.Cells, xform *port.Cells, pics *port.Cells, st *port.Cells, ctm *port.Cells) int32 {
+	stV := st.V
+	// `tape`'s commands from `first` to `stop` lowered onto `out`, the
+	// state read from `st` and `ctm` and left there (`pd-lower-begin`).
+	// Answers where the walk stopped: `stop`, when `stop` is a command's
+	// start.
+	var n int32 = stop
+	var at int32 = first
+	var wrote int32 = stV[PdLowerWrote()]
+	var owner int32 = stV[PdLowerOwner()]
+	var pagination int32 = stV[PdLowerPagination()]
 	for at < n {
 		if displaylist.DlOp(tape, at) == displaylist.DlOwner() {
 			var raw int32 = displaylist.DlArg(tape, at, 0)
@@ -1898,7 +1952,7 @@ func PdColourOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 			if port.CellsLen(tags) > 0 {
 				if (((op == displaylist.DlGlyphs()) || (op == 29)) || (op == displaylist.DlImage())) || (((op == displaylist.DlFill()) || ((op == displaylist.DlTile()) || (op == displaylist.DlCropTile()))) || ((op == displaylist.DlCurve()) || (op == displaylist.DlStroke()))) {
 					if (owner >= 0) && (((op == displaylist.DlGlyphs()) || (op == 29)) || (op == displaylist.DlImage())) {
-						var fm int32 = pdOpenForm(forms)
+						var fm int32 = PdOpenForm(forms)
 						markOpen = tagged.StBegin(tags, out, owner, page, fm)
 					} else {
 						markOpen = tagged.StArtifact(out, pagination)
@@ -2058,13 +2112,24 @@ func PdColourOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 		}
 		at = displaylist.DlNext(tape, at)
 	}
+	stV[PdLowerWrote()] = wrote
+	stV[PdLowerOwner()] = owner
+	stV[PdLowerPagination()] = pagination
+	return at
+}
+
+func PdLowerEnd(forms *port.Cells, gbytes *port.Cells, out *port.Cells, st *port.Cells) int32 {
+	stV := st.V
 	// A GROUP THE TAPE NEVER CLOSED IS CLOSED AT THE PAGE'S END, so
 	// a cut-short tape still has every form row finished: an open row
 	// is one `pd-body` cannot write and a later page would close.
-	// The close it supplies counts, being operators it wrote.
+	// The close it supplies counts, being operators it wrote. After
+	// the page's LAST part only. Answers the operators written.
+	var wrote int32 = stV[PdLowerWrote()]
 	for pdGroupClose(forms, gbytes, out) == 1 {
 		wrote += 1
 	}
+	stV[PdLowerWrote()] = wrote
 	return wrote
 }
 
@@ -3888,7 +3953,6 @@ func pdFormScale(out *port.Cells, size int32, nearest int32) int32 {
 
 func pdVectorForm(fonts *port.Cells, images *port.Cells, id int32, xobjects *port.Cells, tape *port.Cells, out *port.Cells, xref *port.Cells, xform *port.Cells, alphas *port.Cells) int32 {
 	fontsV := fonts.V
-	tapeV := tape.V
 	var body *port.Cells = port.NewCells()
 	var w int32 = pdImageCell(images, id, 2)
 	var h int32 = pdImageCell(images, id, 3)
@@ -4012,7 +4076,7 @@ func pdVectorForm(fonts *port.Cells, images *port.Cells, id int32, xobjects *por
 	pdColourSpacesUsed(out, alphas, 0, uses)
 	var at int32 = 0
 	var named *port.Cells = port.NewCells()
-	for at < int32(len(tapeV)) {
+	for at < port.CellsLen(tape) {
 		if (displaylist.DlOp(tape, at) == displaylist.DlImage()) || (displaylist.DlOp(tape, at) == 21) {
 			var picture int32 = displaylist.DlImageId(tape, at)
 			var object int32 = pdXobjectOf(xobjects, picture)
@@ -5909,7 +5973,6 @@ func pdProfileObjects(job *port.Cells, xform *port.Cells, alphas *port.Cells, st
 }
 
 func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, psheet *port.Cells, faces [][]byte, fdefer *port.Cells, fdata *port.Cells, pics *port.Cells) int32 {
-	imagesV := images.V
 	tagsV := tags.V
 	psheetV := psheet.V
 	// Everything after the fonts: images, patterns, content streams,
@@ -5935,7 +5998,7 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 	// and under PDF/X-3 and -4 an RGB picture is the pinned sRGB profile's.
 	PdTransform(job, xform)
 	pdProfileObjects(job, xform, alphas, states, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
-	if (pdfjob.JbPdfx(job) >= 3) && (int32(len(imagesV)) > 0) {
+	if (pdfjob.JbPdfx(job) >= 3) && (port.CellsLen(images) > 0) {
 		var icc *port.Cells = port.NewCells()
 		var ii int32 = 0
 		for ii < 3024 {
@@ -5957,7 +6020,7 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 	port.CellsDrop(xobjects, 0)
 	// D1651: `firsts` answers `pd-same-picture` by the pictures' bytes
 	// (`pd-pics-name` on one page), not by asking every earlier id.
-	var count int32 = int32(len(imagesV)) / PdImageStride()
+	var count int32 = port.CellsLen(images) / PdImageStride()
 	var firsts *port.Cells = port.NewCells()
 	var id int32 = 0
 	PdPicsBegin(firsts)
@@ -6162,7 +6225,6 @@ func pdXPreflight(nodes *port.Cells, attrs *port.Cells, text *port.Cells, meta *
 
 func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, psheet *port.Cells, faces [][]byte, fdefer *port.Cells, fdata *port.Cells, pics *port.Cells) int32 {
 	alphasV := alphas.V
-	imagesV := images.V
 	pdJobCheck(job)
 	var meta *port.Cells = port.NewCells()
 	var transparency int32 = 0
@@ -6183,7 +6245,7 @@ func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cel
 		if port.CellsLen(forms) > 0 {
 			transparency = 1
 		}
-		for im < (int32(len(imagesV)) / PdImageStride()) {
+		for im < (port.CellsLen(images) / PdImageStride()) {
 			if PdVectorKind(pdImageCell(images, im, 6)) == 1 {
 				var vectorTape *port.Cells = port.NewCells()
 				if (pdImageCell(images, im, 7) == -2) || (pdImageCell(images, im, 7) == -3) {

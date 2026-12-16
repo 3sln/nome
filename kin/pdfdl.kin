@@ -1390,7 +1390,7 @@
           (set k (+ k 1))))
     (return c)))
 
-(defn ^I32 pd-open-form [^Cells forms]
+(defn ^:pub ^I32 pd-open-form [^Cells forms]
   (let [^:mut ^I32 k (- (quot (cells-len forms) (pd-form-stride)) 1)]
     (while (>= k 0)
       (do (if (< (pd-form-len forms k) 0) (return k))
@@ -1551,6 +1551,9 @@
   (return 0))
 
 (declarefn pd-colour-ops)
+(declarefn pd-lower-begin)
+(declarefn pd-lower-run)
+(declarefn pd-lower-end)
 
 (defn ^:pub ^I32 pd-tagged-ops [^Cells tape ^I32 height ^Cells images
                          ^I32 tbase ^I32 page ^:mut ^Cells patterns
@@ -1580,13 +1583,57 @@
   (comment "later version of the producer still yields a valid stream of what")
   (comment "this version does know.")
   (cells-drop out 0)
-  (let [^I32 n (cells-len tape)
-        ^:mut ^I32 at 0
-        ^:mut ^I32 wrote 0
-        ^:mut ^I32 owner -1
-        ^:mut ^I32 pagination 0
-        ^Cells ctm (new-cells)]
-    (pd-ctm-push ctm 65536 0 0 65536 0 0 left)
+  (let [^Cells st (new-cells) ^Cells ctm (new-cells)]
+    (pd-lower-begin st ctm left)
+    (pd-lower-run tape 0 (cells-len tape) height images tbase page patterns out forms
+                  gbytes left widths tags xform pics st ctm)
+    (return (pd-lower-end forms gbytes out st))))
+
+(defn ^:pub ^I32 pd-lower-wrote [] (return 0))
+(defn ^:pub ^I32 pd-lower-owner [] (return 1))
+(defn ^:pub ^I32 pd-lower-pagination [] (return 2))
+(defn ^:pub ^I32 pd-lower-head [] (return 3))
+
+(defn ^:pub ^I32 pd-lower-begin [^:mut ^Cells st ^:mut ^Cells ctm ^I32 left]
+  (comment "BG2b-4b slice 3 (D1768): THE LOWERING STATE a page's commands")
+  (comment "carry from one to the next, which `pd-lower-run` reads and")
+  (comment "leaves, so a page lowered in parts -- the body, then its margin")
+  (comment "boxes -- is the page lowered at once. EVERY PIECE, enumerated:")
+  (comment "`st` holds the operators counted so far (`pd-lower-wrote`), the")
+  (comment "owner the last `dl-owner` named (`pd-lower-owner`; -1 none) and its")
+  (comment "pagination artifact kind (`pd-lower-pagination`), which choose a")
+  (comment "drawing command's marked content (`st-begin` or `st-artifact`);")
+  (comment "`ctm` is the transform stack the tiles read (`pd-ctm-push`), the")
+  (comment "page's own frame at the bottom. The rest is the caller's arenas,")
+  (comment "carried by being the same ones: `out` (appended to, never")
+  (comment "emptied here -- an open group's start is a place in it, which its")
+  (comment "close cuts into `gbytes`), `forms` (the open group stack and every")
+  (comment "row), `gbytes`, `patterns`, `tags` (MCIDs, `st-mark`), `xform`")
+  (comment "(the colour spaces and conversions written) and `pics` (the")
+  (comment "page's picture names, first use). A command's own marked content")
+  (comment "opens and closes inside it; the groups the tape never closed are")
+  (comment "closed by `pd-lower-end`, after the last part.")
+  (cells-drop st 0)
+  (cells-push st 0) (cells-push st -1) (cells-push st 0)
+  (cells-drop ctm 0)
+  (pd-ctm-push ctm 65536 0 0 65536 0 0 left)
+  (return 0))
+
+(defn ^:pub ^I32 pd-lower-run [^Cells tape ^I32 first ^I32 stop ^I32 height ^Cells images
+                               ^I32 tbase ^I32 page ^:mut ^Cells patterns
+                               ^:mut ^Cells out ^:mut ^Cells forms
+                               ^:mut ^Cells gbytes ^I32 left ^Cells widths ^:mut ^Cells tags
+                               ^:mut ^Cells xform ^:mut ^Cells pics
+                               ^:mut ^Cells st ^:mut ^Cells ctm]
+  (comment "`tape`'s commands from `first` to `stop` lowered onto `out`, the")
+  (comment "state read from `st` and `ctm` and left there (`pd-lower-begin`).")
+  (comment "Answers where the walk stopped: `stop`, when `stop` is a command's")
+  (comment "start.")
+  (let [^I32 n stop
+        ^:mut ^I32 at first
+        ^:mut ^I32 wrote (cells-at st (pd-lower-wrote))
+        ^:mut ^I32 owner (cells-at st (pd-lower-owner))
+        ^:mut ^I32 pagination (cells-at st (pd-lower-pagination))]
     (while (< at n)
       (do (if (== (dl-op tape at) (dl-owner))
             (let [^I32 raw (dl-arg tape at 0)]
@@ -1702,12 +1749,22 @@
             (do (pd-ctm-pop ctm) (set wrote (+ wrote (pd-group-close forms gbytes out)))))
           (if (== mark-open 1) (st-emc out))))
           (set at (dl-next tape at))))
-    (comment "A GROUP THE TAPE NEVER CLOSED IS CLOSED AT THE PAGE'S END, so")
-    (comment "a cut-short tape still has every form row finished: an open row")
-    (comment "is one `pd-body` cannot write and a later page would close.")
-    (comment "The close it supplies counts, being operators it wrote.")
+    (cells-set st (pd-lower-wrote) wrote)
+    (cells-set st (pd-lower-owner) owner)
+    (cells-set st (pd-lower-pagination) pagination)
+    (return at)))
+
+(defn ^:pub ^I32 pd-lower-end [^:mut ^Cells forms ^:mut ^Cells gbytes ^:mut ^Cells out
+                               ^:mut ^Cells st]
+  (comment "A GROUP THE TAPE NEVER CLOSED IS CLOSED AT THE PAGE'S END, so")
+  (comment "a cut-short tape still has every form row finished: an open row")
+  (comment "is one `pd-body` cannot write and a later page would close.")
+  (comment "The close it supplies counts, being operators it wrote. After")
+  (comment "the page's LAST part only. Answers the operators written.")
+  (let [^:mut ^I32 wrote (cells-at st (pd-lower-wrote))]
     (while (== (pd-group-close forms gbytes out) 1)
       (set wrote (+ wrote 1)))
+    (cells-set st (pd-lower-wrote) wrote)
     (return wrote)))
 
 (defn ^:pub ^I32 pd-ops [^Cells tape ^I32 height ^Cells images
