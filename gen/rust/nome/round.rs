@@ -1821,7 +1821,7 @@ pub fn rd_pst_work() -> i32 {
     return 12;
 }
 pub fn rd_pst_stride() -> i32 {
-    return 13;
+    return 19;
 }
 pub fn rd_pages_open(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32, printed: i32, section_root: i32, path: &mut crate::port::Cells, starts: &mut crate::port::Cells, dirty: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut previous: &mut crate::port::Cells, mut old_frags: &mut crate::port::Cells, mut old_links: &mut crate::port::Cells, mut old_results: &mut crate::port::Cells, mut old_roots: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut pst: &mut crate::port::Cells) -> i32 {
     // One fragment per page, in `pagefrags`. Answers how many pages.
@@ -1879,6 +1879,146 @@ pub fn rd_pages_open(mut frags: &mut crate::port::Cells, mut links: &mut crate::
     crate::port::cells_set(pst, rd_pst_capped(), rd_margins_safe_count(model, bx_count(boxes)));
     crate::port::cells_set(pst, rd_pst_going(), 1);
     return 1;
+}
+pub fn rd_pst_stuck_page() -> i32 {
+    return 13;
+}
+pub fn rd_pst_stuck_mark() -> i32 {
+    return 14;
+}
+pub fn rd_pst_stuck_end() -> i32 {
+    return 15;
+}
+pub fn rd_pst_stuck_h1() -> i32 {
+    return 16;
+}
+pub fn rd_pst_stuck_h2() -> i32 {
+    return 17;
+}
+pub fn rd_pst_stuck_next() -> i32 {
+    return 18;
+}
+pub fn rd_stuck_rows(frags: &mut crate::port::Cells, a0: i32, a1: i32, b0: i32, b1: i32) -> i32 {
+    // 1 when rows `[b0, b1)` repeat rows `[a0, a1)`: the same count,
+    // and each the same box, break, consumed size and band end.
+    let tlen: i32 = a1 - a0;
+    let mut i: i32 = 0;
+    if tlen <= 0 {
+        return 0;
+    }
+    if (b1 - b0) != tlen {
+        return 0;
+    }
+    while i < tlen {
+        let ra: i32 = a0 + i;
+        let rb: i32 = b0 + i;
+        if fr_at(frags, ra, ff_box()) != fr_at(frags, rb, ff_box()) {
+            return 0;
+        }
+        if fr_at(frags, ra, ff_break()) != fr_at(frags, rb, ff_break()) {
+            return 0;
+        }
+        if fr_at(frags, ra, ff_consumed()) != fr_at(frags, rb, ff_consumed()) {
+            return 0;
+        }
+        if fr_band_out(frags, ra) != fr_band_out(frags, rb) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn rd_stuck_mix(h: i32, v: i32, base: i32, prime: i32) -> i32 {
+    // One step of a polynomial hash modulo `prime`: `h base + v`.
+    let p: i64 = prime as i64;
+    let w: i64 = (((v as i64) % p) + p) % p;
+    return ((((h as i64) * (base as i64)) + w) % p) as i32;
+}
+pub fn rd_stuck_hash(tokens: &mut crate::port::Cells, nb: i32, base: i32, prime: i32) -> i32 {
+    // A hash of what a page starts from: the arena's length, every
+    // box's token and consumed cells, and the path summary's cell, count
+    // and live list -- not the page's room, which is geometry.
+    let tlen: i32 = crate::port::cells_len(tokens);
+    let mut h: i32 = rd_stuck_mix(0, tlen, base, prime);
+    let mut c: i32 = 0;
+    while (c < nb) && (c < tlen) {
+        h = rd_stuck_mix(h, crate::port::cells_at(tokens, c), base, prime);
+        c += 1;
+    }
+    c = nb + 3;
+    while (c < ((nb * 2) + 3)) && (c < tlen) {
+        h = rd_stuck_mix(h, crate::port::cells_at(tokens, c), base, prime);
+        c += 1;
+    }
+    if tlen >= bl_pend_end(nb) {
+        let pend: i32 = bl_pend_list_at(nb) + bl_pend_slots();
+        c = bl_pend_at(nb);
+        while c < pend {
+            h = rd_stuck_mix(h, crate::port::cells_at(tokens, c), base, prime);
+            c += 1;
+        }
+    }
+    return h;
+}
+pub fn rd_stuck_h1(tokens: &mut crate::port::Cells, nb: i32) -> i32 {
+    return rd_stuck_hash(tokens, nb, 1000003, 2147483629);
+}
+pub fn rd_stuck_h2(tokens: &mut crate::port::Cells, nb: i32) -> i32 {
+    return rd_stuck_hash(tokens, nb, 999983, 2147483587);
+}
+pub fn rd_stuck_avail(model: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, q: i32, room: i32) -> i32 {
+    // The block room page `q` is laid out in (`rd-pages-step`).
+    return bl_root_room(model, rootbox, rd_is_first(q), bl_fragment_room(rd_page_room(sizes, q, room)));
+}
+pub fn rd_stuck_geometry(model: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, p: i32, avail: i32, room: i32) -> i32 {
+    // 1 when every page after `p` is laid out with page `p`'s inline
+    // size, room and next page's room: the pages `sizes` describes, and
+    // the fallback every page past them has.
+    let iw: i32 = rd_page_avail(sizes, p, avail);
+    let bw: i32 = rd_stuck_avail(model, sizes, rootbox, p, room);
+    let nw: i32 = bl_fragment_room(rd_page_room(sizes, p + 1, room));
+    let described: i32 = crate::port::cells_len(sizes) / rd_pr_stride();
+    let mut q: i32 = p + 1;
+    while q <= (described + 1) {
+        if rd_page_avail(sizes, q, avail) != iw {
+            return 0;
+        }
+        if rd_stuck_avail(model, sizes, rootbox, q, room) != bw {
+            return 0;
+        }
+        if bl_fragment_room(rd_page_room(sizes, q + 1, room)) != nw {
+            return 0;
+        }
+        q += 1;
+    }
+    return 1;
+}
+pub fn rd_stuck_check(frags: &mut crate::port::Cells, tokens: &mut crate::port::Cells, model: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut pst: &mut crate::port::Cells, nb: i32, rootbox: i32, page: i32, mark: i32, n: i32, avail: i32, room: i32) -> i32 {
+    // After page `page` (its rows `[mark, n)`, the arena already the
+    // next page's): 1 when it ends where the kept page ended and every
+    // page after that one has its geometry -- the loop repeats for ever.
+    // Keeps this page instead when it is the next power of two.
+    let kept: i32 = crate::port::cells_at(pst, rd_pst_stuck_page());
+    if kept > 0 {
+        if rd_stuck_rows(frags, crate::port::cells_at(pst, rd_pst_stuck_mark()), crate::port::cells_at(pst, rd_pst_stuck_end()), mark, n) == 1 {
+            if rd_stuck_h1(tokens, nb) == crate::port::cells_at(pst, rd_pst_stuck_h1()) {
+                if rd_stuck_h2(tokens, nb) == crate::port::cells_at(pst, rd_pst_stuck_h2()) {
+                    if rd_stuck_geometry(model, sizes, rootbox, kept, avail, room) == 1 {
+                        return 1;
+                    }
+                }
+            }
+        }
+    }
+    if page >= crate::port::cells_at(pst, rd_pst_stuck_next()) {
+        crate::port::cells_set(pst, rd_pst_stuck_page(), page);
+        crate::port::cells_set(pst, rd_pst_stuck_mark(), mark);
+        crate::port::cells_set(pst, rd_pst_stuck_end(), n);
+        crate::port::cells_set(pst, rd_pst_stuck_h1(), rd_stuck_h1(tokens, nb));
+        crate::port::cells_set(pst, rd_pst_stuck_h2(), rd_stuck_h2(tokens, nb));
+        crate::port::cells_set(pst, rd_pst_stuck_next(), page * 2);
+    }
+    return 0;
 }
 pub fn rd_pages_step(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32, printed: i32, section_root: i32, path: &mut crate::port::Cells, starts: &mut crate::port::Cells, dirty: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut previous: &mut crate::port::Cells, mut old_frags: &mut crate::port::Cells, mut old_links: &mut crate::port::Cells, mut old_results: &mut crate::port::Cells, mut old_roots: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut pst: &mut crate::port::Cells) -> i32 {
     // One page: laid out from the token, or a clean segment's pages
@@ -1954,6 +2094,13 @@ pub fn rd_pages_step(mut frags: &mut crate::port::Cells, mut links: &mut crate::
             } else {
                 rd_tokens_in(frags, tokens, prevmark, mark, bx_count(boxes), pst, logon);
                 rd_pend_summary(frags, tokens, boxes, kids, mark, rootbox, pst, logon);
+                // D1754: a pagination that repeats itself is refused (above).
+                let snb: i32 = bx_count(boxes);
+                let spage: i32 = crate::port::cells_len(pagefrags);
+                let send: i32 = fr_count(frags);
+                if rd_stuck_check(frags, tokens, model, sizes, pst, snb, rootbox, spage, mark, send, avail, room) == 1 {
+                    panic!("{}", "pagination-stuck: the pages repeat -- a page ended in the state an earlier page ended in, every page after it has the same size, so pagination would never end; this is a fault in nome's fragmentation, not in the document (SPEC 2.2.1)");
+                }
                 prevmark = mark;
                 // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
                 // (D721): `break-before: left` forces `one or two

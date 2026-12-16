@@ -3766,3 +3766,100 @@ func TestAStepCarriesTheLoopSMarksToTheNextPage(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(pst, round.RdPstPrevmark()), m2, "the mark is the fragment page two began at")
 	port.AssertThat(t, m2 > 0, "after page one's")
 }
+
+func stuckPage(frags *port.Cells, tokens *port.Cells, sizes *port.Cells, pst *port.Cells, prev int32, page int32, kind int32, consumed int32) int32 {
+	// Lay out `page` (rows from `prev` are the page before's) and answer
+	// `rd-stuck-check`'s verdict; the page's mark is the frag count.
+	var mark int32 = fragment.FrCount(frags)
+	var nolog *port.Cells = port.NewCells()
+	if kind == 1 {
+		fragment.FrPush(frags, 2, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), 0)
+	} else {
+		var r int32 = fragment.FrPush(frags, 1, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), 0)
+		if kind == 2 {
+			fragment.FrConsumedSet(frags, r, consumed)
+		}
+	}
+	if kind == 1 {
+		fragment.FrPush(frags, 0, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), 1)
+	} else {
+		fragment.FrPush(frags, 0, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), 0)
+	}
+	round.RdTokensIn(frags, tokens, prev, mark, 4, nolog, 0)
+	var rowsEnd int32 = fragment.FrCount(frags)
+	var nomodel *port.Cells = port.NewCells()
+	return round.RdStuckCheck(frags, tokens, nomodel, sizes, pst, 4, 0, page, mark, rowsEnd, 6400, 6400)
+}
+
+func TestD1754ARepeatingPaginationIsFound(t *testing.T) {
+	var frags *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var pst *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var prev int32 = 0
+	var page int32 = 1
+	var found int32 = 0
+	round.RdTokenRoom(tokens, 4, 6400, 0)
+	port.CellsFill(pst, round.RdPstStride(), 0)
+	// Pages alternate kinds 1, 0, 1, 0 ... (the page's parity): the arena after page 4 is the
+	// one after page 2, which Brent's check keeps (pages 1, 2, 4, 8).
+	for (found == 0) && (page <= 12) {
+		var m int32 = fragment.FrCount(frags)
+		found = page * stuckPage(frags, tokens, sizes, pst, prev, page, page-(2*(page/2)), 0)
+		prev = m
+		page += 1
+	}
+	port.AssertEq(t, found, 4, "a cycle of two pages is refused at the first page that repeats a kept one")
+}
+
+func TestD1754ADriftingPaginationIsNotARepeat(t *testing.T) {
+	var frags *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var pst *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var prev int32 = 0
+	var page int32 = 1
+	var found int32 = 0
+	round.RdTokenRoom(tokens, 4, 6400, 0)
+	port.CellsFill(pst, round.RdPstStride(), 0)
+	// The same box stops every page but has consumed more each time:
+	// progress, so no page is a repeat (the pages limit bounds it).
+	for page <= 20 {
+		var m int32 = fragment.FrCount(frags)
+		found += stuckPage(frags, tokens, sizes, pst, prev, page, 2, page*640)
+		prev = m
+		page += 1
+	}
+	port.AssertEq(t, found, 0, "a box that consumes more on every page is not stuck")
+}
+
+func TestD1754ARepeatBeforeADifferentPageIsNotRefused(t *testing.T) {
+	var frags *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var pst *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var prev int32 = 0
+	var page int32 = 1
+	var found int32 = 0
+	var q int32 = 0
+	round.RdTokenRoom(tokens, 4, 6400, 0)
+	port.CellsFill(pst, round.RdPstStride(), 0)
+	// Sixteen pages described, the twelfth twice as tall: the pages
+	// repeat, but one ahead has more room, so the loop may yet end.
+	for q < 16 {
+		port.CellsPush(sizes, 6400)
+		if q == 11 {
+			port.CellsPush(sizes, 12800)
+		} else {
+			port.CellsPush(sizes, 6400)
+		}
+		q += 1
+	}
+	for page <= 10 {
+		var m int32 = fragment.FrCount(frags)
+		found += stuckPage(frags, tokens, sizes, pst, prev, page, page-(2*(page/2)), 0)
+		prev = m
+		page += 1
+	}
+	port.AssertEq(t, found, 0, "a later page with other geometry keeps the loop going")
+}

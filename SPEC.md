@@ -3796,6 +3796,30 @@ shifts a line only past the floats beside it, `until either some content fits
 or there are no more floats present` (`fl-next-bottom-beside`); the float,
 anchored after that full line, then followed it down two pages a round.
 
+**Every page makes progress, or the page loop refuses** (D1754). Within a
+round the page loop lays one page out from the break token and reads the
+next token off it; on that path the token arena (every box's resume point
+and consumed size, and the path summary) is the whole of what a page starts
+from. css-break-3 4.4 requires progress -- content that cannot break
+overflows rather than being deferred again -- and the engine guarantees it
+in two ways. Each fragmentation rule takes at least its first unit, which is
+the argument that the loop ends; and because that argument has been wrong
+(B30: a column flex container whose continuation laid out an item it had
+already finished, two pages a cycle, until the pages limit a hundred
+thousand pages on), the loop also CHECKS it: if a page ends in the token
+state an earlier page ended in, and every page from there on has the same
+inline size and room, every later page repeats, so the loop stops at once
+with the named refusal `pagination-stuck` -- the SDK's `refused` error
+(§8), never a hang and never a hundred thousand blank pages. (Brent's
+cycle check: the state after pages 1, 2, 4, 8 ... is kept as two hashes and
+the page's rows, and a later page whose rows repeat that page's is hashed
+and compared; a cycle of `l` pages begun by page `m` is refused by page
+`2 max(m, l) + l`.) A pagination that progresses without ending -- a token
+that changes every page but never finishes -- is not a repeat; it is
+bounded by the `pages` limit (§5.5), a `limit` error. Both are faults in
+nome's fragmentation, not in the document; `pagination-stuck` names one so
+it can be found, reduced and fixed.
+
 **The page-margin boxes are not part of a round** (D1110). Nothing a margin box
 holds can move a box of the page AREA -- the area is the page box less its
 margins, which `@page` decides and no content does -- so the sixteen boxes of

@@ -2889,6 +2889,91 @@ func main() {
         check("grid band split: below the rows that fit, it starts on the same page (D1350)",pages(gb2)+" | "+blue(gb2,0)+" | "+red(gb2,1)+" | "+blue(gb2,1)+" | "+sliced(gb2),"2 |  | 3200,9600,22400,1280 | 0,1280,3200,9600 | 0")
     }
 
+    // D1754 (B30): A COLUMN FLEX CONTAINER THAT PAGINATED WITHOUT END
+    // (css-flexbox-1 12, css-break-3 4.4/5.3: every fragmentainer makes
+    // progress). 400x200px pages, resolved (the text shaped with its faces,
+    // as a render's is); the pages limit at 200 so main's endless
+    // pagination fails fast (its answer here is the limit's message).
+    {
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig().Limit("pages",200)))
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        css:=`<style>body{margin:0;font:20px/1 sans-serif}p{margin:0}.b{background:blue}.r{background:red}.g{background:lime}</style>`
+        proj:=func(body string) (*nomeapi.Document,*nomeapi.Projection,error) {
+            d:=mustNome(e.Expand(css+body));mustNome(d.Resolve(e));pr,err:=e.Project(d,med);return d,pr,err
+        }
+        fills:=func(d *nomeapi.Document,pr *nomeapi.Projection,page int32,colour int32) string {
+            t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        // Every page's blue, red and lime fills, or the projection's error.
+        all:=func(body string) string {
+            d,pr,err:=proj(body)
+            if err!=nil {m:=err.Error();if len(m)>40 {m=m[:40]};return "ERROR "+m}
+            var r []string
+            for pg:=int32(0);pg<int32(pr.Pages());pg++ { r=append(r,"p"+fmt.Sprint(pg)+"[b "+fills(d,pr,pg,-16776961)+"][r "+fills(d,pr,pg,-65536)+"][g "+fills(d,pr,pg,-16711936)+"]") }
+            return fmt.Sprint(pr.Pages())+" "+strings.Join(r," ")
+        }
+        // (1) `bl-col-big`: a 185px item with 10px margins in a 500px
+        // wrapping column. Its border box ends at 195px, inside the 200px
+        // room; only its block-end margin passes it, and a margin adjoining
+        // a break is truncated (css-break-3 5.3) -- so the item ends on
+        // page one at 10px (640 LU), drawn once. Main sliced it at the room
+        // and broke the column before it, an item already finished, which
+        // every continuation laid out again from its start: the pages limit.
+        m1:=`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:500px"><div class=b style="width:50px;height:185px;margin:10px 0"></div></div>`
+        a1:=all(m1)
+        check("B30: an item whose block-end margin alone passes the room ends on its page, drawn once (D1754)",fmt.Sprint(strings.Contains(a1,"p0[b 0,640,3200,11840]")," ",strings.Count(a1,"3200,11840")),"true 1")
+        // (2) `bl-row-resumed-y`: a baseline-aligned row in a column. The
+        // 300px blue item has no baseline, so it is synthesized from its
+        // block-end edge (css-flexbox-1 8.5): the text and the 20px red item
+        // align at 300px, red from 280px -- page two at 80px (5120 LU),
+        // x 200px (fills are whole boxes, clipped: blue's 300px from 0, then
+        // from -200px). At main red finished on page two while the text went
+        // on; red's empty continuation kept its unfragmented 280px offset,
+        // the row ran past the next page, was sliced, and the page after laid
+        // the row out from its start: two pages a cycle (the limit). The
+        // row's pages are the same row's in block flow, whose parent does
+        // not slice a flex continuation (D1543), and 80 words run the text
+        // past the third page so the empty continuation is laid out.
+        // Local headless Chrome: red at 200,80 on page two, blue 200px then
+        // 100px -- the same.
+        row:=`<div style="display:flex;align-items:baseline"><div style="width:100px">`+strings.Repeat("ab ",80)+`</div><div class=b style="width:100px;height:300px"></div><div class=r style="width:50px;height:20px"></div></div>`
+        a2:=all(`<div style="display:flex;flex-direction:column">`+row+`</div>`)
+        check("B30: a row item finished on an earlier page starts its empty continuation at the top (D1754)",fmt.Sprint(strings.Contains(a2,"p0[b 6400,0,6400,19200]")," ",strings.Contains(a2,"p1[b 6400,-12800,6400,19200][r 12800,5120,3200,1280]")," ",strings.Count(a2,",3200,1280")," ",a2==all(`<div>`+row+`</div>`)),"true true 1 true")
+        // (3) `bl-col-split`: a column item shown from an earlier slice's
+        // end is sliced again, as block flow slices the same grid (D1296):
+        // two 300px monolithic rows. Main laid the slice's continuation out
+        // against the room, the grid broke at its second row, that row's
+        // rest was sliced, and the next page's slice showed the grid from
+        // its start again (the limit). The column's pages are block flow's.
+        g:=`<div style="display:grid"><div class=b style="height:300px;overflow:hidden"></div><div class=g style="height:300px;overflow:hidden"></div></div>`
+        a3:=all(`<div style="display:flex;flex-direction:column">`+g+`</div>`)
+        check("B30: a column item shown from a slice's end is sliced as block flow slices it (D1754)",fmt.Sprint(a3==all(`<div>`+g+`</div>`)," ",strings.HasPrefix(a3,"ERROR")),"true false")
+        // (4) `bl-col-split`: the same margin rule in a single-line column.
+        // A 390px monolithic item with 10px margins: page one shows 190px
+        // of it from 10px (640 LU); page two its last 200px, which fill the
+        // room exactly -- the box drawn from 190px up (-12160 LU) -- and its
+        // block-end margin, adjoining the end of the page, is truncated
+        // (css-break-3 5.3): two pages. Main cut the column at the item on
+        // page two with nothing left of it to show, and the next page showed
+        // it again from that slice's end -- the same page for ever.
+        m4:=`<div style="display:flex;flex-direction:column"><div class=b style="height:390px;margin:10px 0;overflow:hidden"></div></div>`
+        check("B30: a sliced item whose rest fits but for its block-end margin ends there (D1754)",all(m4),"2 p0[b 0,640,25600,24960][r ][g ] p1[b 0,-12160,25600,24960][r ][g ]")
+        // (5) and NOT one that starts above the column's top because of a
+        // negative block-start margin: (3)'s rule first read `y` < 0 as
+        // "shown from a slice's end" and sliced such a fresh item at once,
+        // and D1755's seed 914 (reduced here: a `margin-top: -3px` item
+        // holding a `max-height` grid) repeated its pages -- refused as
+        // `pagination-stuck`. The slice is the column's resume token and the
+        // item's consumed cell (`bl-col-shown-sliced`); this paginates.
+        a5:=all(`<div style="display: flex; flex-direction: column; width: min-content"><div style="margin: -3px 2px"><div style="display: grid; grid-auto-flow: column; max-height: 582px"><div style="display: grid; grid-template-columns: minmax(40px, 3fr) minmax(min-content, 200px) auto; grid-template-rows: minmax(40px, 3fr) minmax(min-content, 200px); grid-auto-rows: 2fr"><div style="grid-row: span 4"></div><div style="grid-row: 2 / span 2; margin: 4px">supercalifragilistic kappa z theta beta theta eta theta eta delta lambda zeta supercalifragilistic delta antidisestablishment zeta y beta lambda alpha antidisestablishment supercalifragilistic beta lambda x beta theta eta kappa kappa beta</div><div style="grid-column: 1 / 3"></div></div><div style="grid-row: span 2"></div></div></div></div>`)
+        check("B30: a column item above the top by a negative margin is not a slice's continuation (D1754)",fmt.Sprint(strings.HasPrefix(a5,"ERROR")," ",len(a5)>2),"false true")
+    }
     // D1351 (B2 rest): a table cell whose lines are its own (text directly
     // in the `<td>`) draws, on each fragment of a split row, only the lines
     // that fragment holds (D987's window) -- D1127 started every table

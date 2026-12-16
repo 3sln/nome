@@ -1789,7 +1789,7 @@ final class Round {
         return 12;
     }
     public static int rdPstStride() {
-        return 13;
+        return 19;
     }
     public static int rdPagesOpen(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells pagefrags, Port.Cells cands, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir, int printed, int sectionRoot, Port.Cells path, Port.Cells starts, Port.Cells dirty, Port.Cells records, Port.Cells previous, Port.Cells oldFrags, Port.Cells oldLinks, Port.Cells oldResults, Port.Cells oldRoots, Port.Cells work, Port.Cells pst) {
         // One fragment per page, in `pagefrags`. Answers how many pages.
@@ -1847,6 +1847,146 @@ final class Round {
         Port.cellsSet(pst, rdPstCapped(), rdMarginsSafeCount(model, Boxtree.bxCount(boxes)));
         Port.cellsSet(pst, rdPstGoing(), 1);
         return 1;
+    }
+    public static int rdPstStuckPage() {
+        return 13;
+    }
+    public static int rdPstStuckMark() {
+        return 14;
+    }
+    public static int rdPstStuckEnd() {
+        return 15;
+    }
+    public static int rdPstStuckH1() {
+        return 16;
+    }
+    public static int rdPstStuckH2() {
+        return 17;
+    }
+    public static int rdPstStuckNext() {
+        return 18;
+    }
+    public static int rdStuckRows(Port.Cells frags, int a0, int a1, int b0, int b1) {
+        // 1 when rows `[b0, b1)` repeat rows `[a0, a1)`: the same count,
+        // and each the same box, break, consumed size and band end.
+        int tlen = a1 - a0;
+        int i = 0;
+        if (tlen <= 0) {
+            return 0;
+        }
+        if ((b1 - b0) != tlen) {
+            return 0;
+        }
+        while (i < tlen) {
+            int ra = a0 + i;
+            int rb = b0 + i;
+            if (Fragment.frAt(frags, ra, Fragment.ffBox()) != Fragment.frAt(frags, rb, Fragment.ffBox())) {
+                return 0;
+            }
+            if (Fragment.frAt(frags, ra, Fragment.ffBreak()) != Fragment.frAt(frags, rb, Fragment.ffBreak())) {
+                return 0;
+            }
+            if (Fragment.frAt(frags, ra, Fragment.ffConsumed()) != Fragment.frAt(frags, rb, Fragment.ffConsumed())) {
+                return 0;
+            }
+            if (Fragment.frBandOut(frags, ra) != Fragment.frBandOut(frags, rb)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int rdStuckMix(int h, int v, int base, int prime) {
+        // One step of a polynomial hash modulo `prime`: `h base + v`.
+        long p = (long) prime;
+        long w = ((((long) v) % p) + p) % p;
+        return (int) (((((long) h) * ((long) base)) + w) % p);
+    }
+    public static int rdStuckHash(Port.Cells tokens, int nb, int base, int prime) {
+        // A hash of what a page starts from: the arena's length, every
+        // box's token and consumed cells, and the path summary's cell, count
+        // and live list -- not the page's room, which is geometry.
+        int tlen = Port.cellsLen(tokens);
+        int h = rdStuckMix(0, tlen, base, prime);
+        int c = 0;
+        while ((c < nb) && (c < tlen)) {
+            h = rdStuckMix(h, Port.cellsAt(tokens, c), base, prime);
+            c += 1;
+        }
+        c = nb + 3;
+        while ((c < ((nb * 2) + 3)) && (c < tlen)) {
+            h = rdStuckMix(h, Port.cellsAt(tokens, c), base, prime);
+            c += 1;
+        }
+        if (tlen >= Blocklayout.blPendEnd(nb)) {
+            int pend = Blocklayout.blPendListAt(nb) + Blocklayout.blPendSlots();
+            c = Blocklayout.blPendAt(nb);
+            while (c < pend) {
+                h = rdStuckMix(h, Port.cellsAt(tokens, c), base, prime);
+                c += 1;
+            }
+        }
+        return h;
+    }
+    public static int rdStuckH1(Port.Cells tokens, int nb) {
+        return rdStuckHash(tokens, nb, 1000003, 2147483629);
+    }
+    public static int rdStuckH2(Port.Cells tokens, int nb) {
+        return rdStuckHash(tokens, nb, 999983, 2147483587);
+    }
+    public static int rdStuckAvail(Port.Cells model, Port.Cells sizes, int rootbox, int q, int room) {
+        // The block room page `q` is laid out in (`rd-pages-step`).
+        return Blocklayout.blRootRoom(model, rootbox, rdIsFirst(q), Blocklayout.blFragmentRoom(rdPageRoom(sizes, q, room)));
+    }
+    public static int rdStuckGeometry(Port.Cells model, Port.Cells sizes, int rootbox, int p, int avail, int room) {
+        // 1 when every page after `p` is laid out with page `p`'s inline
+        // size, room and next page's room: the pages `sizes` describes, and
+        // the fallback every page past them has.
+        int iw = rdPageAvail(sizes, p, avail);
+        int bw = rdStuckAvail(model, sizes, rootbox, p, room);
+        int nw = Blocklayout.blFragmentRoom(rdPageRoom(sizes, p + 1, room));
+        int described = Port.cellsLen(sizes) / rdPrStride();
+        int q = p + 1;
+        while (q <= (described + 1)) {
+            if (rdPageAvail(sizes, q, avail) != iw) {
+                return 0;
+            }
+            if (rdStuckAvail(model, sizes, rootbox, q, room) != bw) {
+                return 0;
+            }
+            if (Blocklayout.blFragmentRoom(rdPageRoom(sizes, q + 1, room)) != nw) {
+                return 0;
+            }
+            q += 1;
+        }
+        return 1;
+    }
+    public static int rdStuckCheck(Port.Cells frags, Port.Cells tokens, Port.Cells model, Port.Cells sizes, Port.Cells pst, int nb, int rootbox, int page, int mark, int n, int avail, int room) {
+        // After page `page` (its rows `[mark, n)`, the arena already the
+        // next page's): 1 when it ends where the kept page ended and every
+        // page after that one has its geometry -- the loop repeats for ever.
+        // Keeps this page instead when it is the next power of two.
+        int kept = Port.cellsAt(pst, rdPstStuckPage());
+        if (kept > 0) {
+            if (rdStuckRows(frags, Port.cellsAt(pst, rdPstStuckMark()), Port.cellsAt(pst, rdPstStuckEnd()), mark, n) == 1) {
+                if (rdStuckH1(tokens, nb) == Port.cellsAt(pst, rdPstStuckH1())) {
+                    if (rdStuckH2(tokens, nb) == Port.cellsAt(pst, rdPstStuckH2())) {
+                        if (rdStuckGeometry(model, sizes, rootbox, kept, avail, room) == 1) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+        }
+        if (page >= Port.cellsAt(pst, rdPstStuckNext())) {
+            Port.cellsSet(pst, rdPstStuckPage(), page);
+            Port.cellsSet(pst, rdPstStuckMark(), mark);
+            Port.cellsSet(pst, rdPstStuckEnd(), n);
+            Port.cellsSet(pst, rdPstStuckH1(), rdStuckH1(tokens, nb));
+            Port.cellsSet(pst, rdPstStuckH2(), rdStuckH2(tokens, nb));
+            Port.cellsSet(pst, rdPstStuckNext(), page * 2);
+        }
+        return 0;
     }
     public static int rdPagesStep(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells pagefrags, Port.Cells cands, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir, int printed, int sectionRoot, Port.Cells path, Port.Cells starts, Port.Cells dirty, Port.Cells records, Port.Cells previous, Port.Cells oldFrags, Port.Cells oldLinks, Port.Cells oldResults, Port.Cells oldRoots, Port.Cells work, Port.Cells pst) {
         // One page: laid out from the token, or a clean segment's pages
@@ -1922,6 +2062,13 @@ final class Round {
                 } else {
                     rdTokensIn(frags, tokens, prevmark, mark, Boxtree.bxCount(boxes), pst, logon);
                     rdPendSummary(frags, tokens, boxes, kids, mark, rootbox, pst, logon);
+                    // D1754: a pagination that repeats itself is refused (above).
+                    int snb = Boxtree.bxCount(boxes);
+                    int spage = Port.cellsLen(pagefrags);
+                    int send = Fragment.frCount(frags);
+                    if (rdStuckCheck(frags, tokens, model, sizes, pst, snb, rootbox, spage, mark, send, avail, room) == 1) {
+                        throw new IllegalArgumentException("pagination-stuck: the pages repeat -- a page ended in the state an earlier page ended in, every page after it has the same size, so pagination would never end; this is a fault in nome's fragmentation, not in the document (SPEC 2.2.1)");
+                    }
                     prevmark = mark;
                     // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
                     // (D721): `break-before: left` forces `one or two

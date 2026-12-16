@@ -1,0 +1,14 @@
+== at-main (run 49774351250)
+  FAIL B30: an item whose block-end margin alone passes the room ends on its page, drawn once (D1754)
+      want "true 1"
+      got  "false 0"
+  FAIL B30: a row item finished on an earlier page starts its empty continuation at the top (D1754)
+      want "true true 1 true"
+      got  "false false 0 false"
+  FAIL B30: a column item shown from a slice's end is sliced as block flow slices it (D1754)
+      want "true false"
+      got  "false true"
+  FAIL B30: a sliced item whose rest fits but for its block-end margin ends there (D1754)
+      want "2 p0[b 0,640,25600,24960][r ][g ] p1[b 0,-12160,25600,24960][r ][g ]"
+      got  "ERROR the pages limit is 200 and this document"
+  engine: 7146 of 7150 (99.9%)

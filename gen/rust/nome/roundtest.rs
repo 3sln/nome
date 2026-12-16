@@ -3744,3 +3744,99 @@ fn test_a_step_carries_the_loop_s_marks_to_the_next_page() {
     crate::port::assert_eq(crate::port::cells_at(pst, rd_pst_prevmark()), m2, "the mark is the fragment page two began at");
     crate::port::assert_that(m2 > 0, "after page one's");
 }
+pub(crate) fn stuck_page(frags: &mut crate::port::Cells, tokens: &mut crate::port::Cells, sizes: &mut crate::port::Cells, pst: &mut crate::port::Cells, prev: i32, page: i32, kind: i32, consumed: i32) -> i32 {
+    // Lay out `page` (rows from `prev` are the page before's) and answer
+    // `rd-stuck-check`'s verdict; the page's mark is the frag count.
+    let mark: i32 = fr_count(frags);
+    let nolog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if kind == 1 {
+        fr_push(frags, 2, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 0);
+    } else {
+        let r: i32 = fr_push(frags, 1, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 0);
+        if kind == 2 {
+            fr_consumed_set(frags, r, consumed);
+        }
+    }
+    if kind == 1 {
+        fr_push(frags, 0, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 1);
+    } else {
+        fr_push(frags, 0, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 0);
+    }
+    rd_tokens_in(frags, tokens, prev, mark, 4, nolog, 0);
+    let rows_end: i32 = fr_count(frags);
+    let nomodel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return rd_stuck_check(frags, tokens, nomodel, sizes, pst, 4, 0, page, mark, rows_end, 6400, 6400);
+}
+#[test]
+fn test_d1754_a_repeating_pagination_is_found() {
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut prev: i32 = 0;
+    let mut page: i32 = 1;
+    let mut found: i32 = 0;
+    rd_token_room(tokens, 4, 6400, 0);
+    crate::port::cells_fill(pst, rd_pst_stride(), 0);
+    // Pages alternate kinds 1, 0, 1, 0 ... (the page's parity): the arena after page 4 is the
+    // one after page 2, which Brent's check keeps (pages 1, 2, 4, 8).
+    while (found == 0) && (page <= 12) {
+        let m: i32 = fr_count(frags);
+        found = page * stuck_page(frags, tokens, sizes, pst, prev, page, page - (2 * (page / 2)), 0);
+        prev = m;
+        page += 1;
+    }
+    crate::port::assert_eq(found, 4, "a cycle of two pages is refused at the first page that repeats a kept one");
+}
+#[test]
+fn test_d1754_a_drifting_pagination_is_not_a_repeat() {
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut prev: i32 = 0;
+    let mut page: i32 = 1;
+    let mut found: i32 = 0;
+    rd_token_room(tokens, 4, 6400, 0);
+    crate::port::cells_fill(pst, rd_pst_stride(), 0);
+    // The same box stops every page but has consumed more each time:
+    // progress, so no page is a repeat (the pages limit bounds it).
+    while page <= 20 {
+        let m: i32 = fr_count(frags);
+        found += stuck_page(frags, tokens, sizes, pst, prev, page, 2, page * 640);
+        prev = m;
+        page += 1;
+    }
+    crate::port::assert_eq(found, 0, "a box that consumes more on every page is not stuck");
+}
+#[test]
+fn test_d1754_a_repeat_before_a_different_page_is_not_refused() {
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut prev: i32 = 0;
+    let mut page: i32 = 1;
+    let mut found: i32 = 0;
+    let mut q: i32 = 0;
+    rd_token_room(tokens, 4, 6400, 0);
+    crate::port::cells_fill(pst, rd_pst_stride(), 0);
+    // Sixteen pages described, the twelfth twice as tall: the pages
+    // repeat, but one ahead has more room, so the loop may yet end.
+    while q < 16 {
+        crate::port::cells_push(sizes, 6400);
+        if q == 11 {
+            crate::port::cells_push(sizes, 12800);
+        } else {
+            crate::port::cells_push(sizes, 6400);
+        }
+        q += 1;
+    }
+    while page <= 10 {
+        let m: i32 = fr_count(frags);
+        found += stuck_page(frags, tokens, sizes, pst, prev, page, page - (2 * (page / 2)), 0);
+        prev = m;
+        page += 1;
+    }
+    crate::port::assert_eq(found, 0, "a later page with other geometry keeps the loop going");
+}

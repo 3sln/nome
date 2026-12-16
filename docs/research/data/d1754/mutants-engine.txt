@@ -1,0 +1,31 @@
+== m1 (run 49768802879)
+  FAIL B30: an item whose block-end margin alone passes the room ends on its page, drawn once (D1754)
+      want "true 1"
+      got  "false 0"
+  engine: 7149 of 7150 (100.0%)
+== m3 (run 49769072081)
+  FAIL B30: a column item shown from a slice's end is sliced as block flow slices it (D1754)
+      want "true false"
+      got  "false true"
+  FAIL fuzz-input crashers/Render-col-slice-again.bin
+      want "safe"
+      got  "panic: pagination-stuck: the pages repeat -- a page ended in the state an earlier page ended in, every page after it has the same size, so pagination would never end; this is a fault in nome's fragmentation, not in the document (SPEC 2.2.1)"
+  engine: 7148 of 7150 (100.0%)
+== m6 (run 49769341036)
+  FAIL B30: a sliced item whose rest fits but for its block-end margin ends there (D1754)
+      want "2 p0[b 0,640,25600,24960][r ][g ] p1[b 0,-12160,25600,24960][r ][g ]"
+      got  "ERROR pagination-stuck: the pages repeat -- a "
+  FAIL fuzz-input crashers/Render-col-slice-margin.bin
+      want "safe"
+      got  "panic: pagination-stuck: the pages repeat -- a page ended in the state an earlier page ended in, every page after it has the same size, so pagination would never end; this is a fault in nome's fragmentation, not in the document (SPEC 2.2.1)"
+  engine: 7148 of 7150 (100.0%)
+== m2 (run 49774722838)
+  FAIL B30: a row item finished on an earlier page starts its empty continuation at the top (D1754)
+      want "true true 1 true"
+      got  "true true 5 false"
+  engine: 7149 of 7150 (100.0%)
+== m7 (run 49796179407)
+  FAIL B30: a column item above the top by a negative margin is not a slice's continuation (D1754)
+      want "false true"
+      got  "true true"
+  engine: 7151 of 7152 (100.0%)

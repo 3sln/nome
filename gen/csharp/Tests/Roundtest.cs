@@ -3729,4 +3729,100 @@ public static class Roundtest {
         Port.AssertEq(Port.CellsAt(pst, Round.RdPstPrevmark()), m2, "the mark is the fragment page two began at");
         Port.AssertThat(m2 > 0, "after page one's");
     }
+    internal static int StuckPage(Port.Cells frags, Port.Cells tokens, Port.Cells sizes, Port.Cells pst, int prev, int page, int kind, int consumed) {
+        // Lay out `page` (rows from `prev` are the page before's) and answer
+        // `rd-stuck-check`'s verdict; the page's mark is the frag count.
+        int mark = Fragment.FrCount(frags);
+        Port.Cells nolog = Port.NewCells();
+        if (kind == 1) {
+            Fragment.FrPush(frags, 2, 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), 0);
+        } else {
+            int r = Fragment.FrPush(frags, 1, 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), 0);
+            if (kind == 2) {
+                Fragment.FrConsumedSet(frags, r, consumed);
+            }
+        }
+        if (kind == 1) {
+            Fragment.FrPush(frags, 0, 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), 1);
+        } else {
+            Fragment.FrPush(frags, 0, 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), 0);
+        }
+        Round.RdTokensIn(frags, tokens, prev, mark, 4, nolog, 0);
+        int rowsEnd = Fragment.FrCount(frags);
+        Port.Cells nomodel = Port.NewCells();
+        return Round.RdStuckCheck(frags, tokens, nomodel, sizes, pst, 4, 0, page, mark, rowsEnd, 6400, 6400);
+    }
+    [Xunit.Fact]
+    public static void TestD1754ARepeatingPaginationIsFound() {
+        Port.Cells frags = Port.NewCells();
+        Port.Cells tokens = Port.NewCells();
+        Port.Cells pst = Port.NewCells();
+        Port.Cells sizes = Port.NewCells();
+        int prev = 0;
+        int page = 1;
+        int found = 0;
+        Round.RdTokenRoom(tokens, 4, 6400, 0);
+        Port.CellsFill(pst, Round.RdPstStride(), 0);
+        // Pages alternate kinds 1, 0, 1, 0 ... (the page's parity): the arena after page 4 is the
+        // one after page 2, which Brent's check keeps (pages 1, 2, 4, 8).
+        while ((found == 0) && (page <= 12)) {
+            int m = Fragment.FrCount(frags);
+            found = page * StuckPage(frags, tokens, sizes, pst, prev, page, page - (2 * (page / 2)), 0);
+            prev = m;
+            page += 1;
+        }
+        Port.AssertEq(found, 4, "a cycle of two pages is refused at the first page that repeats a kept one");
+    }
+    [Xunit.Fact]
+    public static void TestD1754ADriftingPaginationIsNotARepeat() {
+        Port.Cells frags = Port.NewCells();
+        Port.Cells tokens = Port.NewCells();
+        Port.Cells pst = Port.NewCells();
+        Port.Cells sizes = Port.NewCells();
+        int prev = 0;
+        int page = 1;
+        int found = 0;
+        Round.RdTokenRoom(tokens, 4, 6400, 0);
+        Port.CellsFill(pst, Round.RdPstStride(), 0);
+        // The same box stops every page but has consumed more each time:
+        // progress, so no page is a repeat (the pages limit bounds it).
+        while (page <= 20) {
+            int m = Fragment.FrCount(frags);
+            found += StuckPage(frags, tokens, sizes, pst, prev, page, 2, page * 640);
+            prev = m;
+            page += 1;
+        }
+        Port.AssertEq(found, 0, "a box that consumes more on every page is not stuck");
+    }
+    [Xunit.Fact]
+    public static void TestD1754ARepeatBeforeADifferentPageIsNotRefused() {
+        Port.Cells frags = Port.NewCells();
+        Port.Cells tokens = Port.NewCells();
+        Port.Cells pst = Port.NewCells();
+        Port.Cells sizes = Port.NewCells();
+        int prev = 0;
+        int page = 1;
+        int found = 0;
+        int q = 0;
+        Round.RdTokenRoom(tokens, 4, 6400, 0);
+        Port.CellsFill(pst, Round.RdPstStride(), 0);
+        // Sixteen pages described, the twelfth twice as tall: the pages
+        // repeat, but one ahead has more room, so the loop may yet end.
+        while (q < 16) {
+            Port.CellsPush(sizes, 6400);
+            if (q == 11) {
+                Port.CellsPush(sizes, 12800);
+            } else {
+                Port.CellsPush(sizes, 6400);
+            }
+            q += 1;
+        }
+        while (page <= 10) {
+            int m = Fragment.FrCount(frags);
+            found += StuckPage(frags, tokens, sizes, pst, prev, page, page - (2 * (page / 2)), 0);
+            prev = m;
+            page += 1;
+        }
+        Port.AssertEq(found, 0, "a later page with other geometry keeps the loop going");
+    }
 }

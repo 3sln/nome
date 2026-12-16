@@ -1937,7 +1937,7 @@ func RdPstWork() int32 {
 }
 
 func RdPstStride() int32 {
-	return 13
+	return 19
 }
 
 func RdPagesOpen(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, sizes *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32, printed int32, sectionRoot int32, path *port.Cells, starts *port.Cells, dirty *port.Cells, records *port.Cells, previous *port.Cells, oldFrags *port.Cells, oldLinks *port.Cells, oldResults *port.Cells, oldRoots *port.Cells, work *port.Cells, pst *port.Cells) int32 {
@@ -1996,6 +1996,163 @@ func RdPagesOpen(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	port.CellsSet(pst, RdPstCapped(), RdMarginsSafeCount(model, boxtree.BxCount(boxes)))
 	port.CellsSet(pst, RdPstGoing(), 1)
 	return 1
+}
+
+func RdPstStuckPage() int32 {
+	return 13
+}
+
+func RdPstStuckMark() int32 {
+	return 14
+}
+
+func RdPstStuckEnd() int32 {
+	return 15
+}
+
+func RdPstStuckH1() int32 {
+	return 16
+}
+
+func RdPstStuckH2() int32 {
+	return 17
+}
+
+func RdPstStuckNext() int32 {
+	return 18
+}
+
+func RdStuckRows(frags *port.Cells, a0 int32, a1 int32, b0 int32, b1 int32) int32 {
+	// 1 when rows `[b0, b1)` repeat rows `[a0, a1)`: the same count,
+	// and each the same box, break, consumed size and band end.
+	var tlen int32 = a1 - a0
+	var i int32 = 0
+	if tlen <= 0 {
+		return 0
+	}
+	if (b1 - b0) != tlen {
+		return 0
+	}
+	for i < tlen {
+		var ra int32 = a0 + i
+		var rb int32 = b0 + i
+		if fragment.FrAt(frags, ra, fragment.FfBox()) != fragment.FrAt(frags, rb, fragment.FfBox()) {
+			return 0
+		}
+		if fragment.FrAt(frags, ra, fragment.FfBreak()) != fragment.FrAt(frags, rb, fragment.FfBreak()) {
+			return 0
+		}
+		if fragment.FrAt(frags, ra, fragment.FfConsumed()) != fragment.FrAt(frags, rb, fragment.FfConsumed()) {
+			return 0
+		}
+		if fragment.FrBandOut(frags, ra) != fragment.FrBandOut(frags, rb) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func rdStuckMix(h int32, v int32, base int32, prime int32) int32 {
+	// One step of a polynomial hash modulo `prime`: `h base + v`.
+	var p int64 = int64(prime)
+	var w int64 = ((int64(v) % p) + p) % p
+	return int32(((int64(h) * int64(base)) + w) % p)
+}
+
+func RdStuckHash(tokens *port.Cells, nb int32, base int32, prime int32) int32 {
+	tokensV := tokens.V
+	// A hash of what a page starts from: the arena's length, every
+	// box's token and consumed cells, and the path summary's cell, count
+	// and live list -- not the page's room, which is geometry.
+	var tlen int32 = int32(len(tokensV))
+	var h int32 = rdStuckMix(0, tlen, base, prime)
+	var c int32 = 0
+	for (c < nb) && (c < tlen) {
+		h = rdStuckMix(h, tokensV[c], base, prime)
+		c += 1
+	}
+	c = nb + 3
+	for (c < ((nb * 2) + 3)) && (c < tlen) {
+		h = rdStuckMix(h, tokensV[c], base, prime)
+		c += 1
+	}
+	if tlen >= blocklayout.BlPendEnd(nb) {
+		var pend int32 = blocklayout.BlPendListAt(nb) + blocklayout.BlPendSlots()
+		c = blocklayout.BlPendAt(nb)
+		for c < pend {
+			h = rdStuckMix(h, tokensV[c], base, prime)
+			c += 1
+		}
+	}
+	return h
+}
+
+func RdStuckH1(tokens *port.Cells, nb int32) int32 {
+	return RdStuckHash(tokens, nb, 1000003, 2147483629)
+}
+
+func RdStuckH2(tokens *port.Cells, nb int32) int32 {
+	return RdStuckHash(tokens, nb, 999983, 2147483587)
+}
+
+func RdStuckAvail(model *port.Cells, sizes *port.Cells, rootbox int32, q int32, room int32) int32 {
+	// The block room page `q` is laid out in (`rd-pages-step`).
+	return blocklayout.BlRootRoom(model, rootbox, rdIsFirst(q), blocklayout.BlFragmentRoom(RdPageRoom(sizes, q, room)))
+}
+
+func RdStuckGeometry(model *port.Cells, sizes *port.Cells, rootbox int32, p int32, avail int32, room int32) int32 {
+	sizesV := sizes.V
+	// 1 when every page after `p` is laid out with page `p`'s inline
+	// size, room and next page's room: the pages `sizes` describes, and
+	// the fallback every page past them has.
+	var iw int32 = RdPageAvail(sizes, p, avail)
+	var bw int32 = RdStuckAvail(model, sizes, rootbox, p, room)
+	var nw int32 = blocklayout.BlFragmentRoom(RdPageRoom(sizes, p+1, room))
+	var described int32 = int32(len(sizesV)) / RdPrStride()
+	var q int32 = p + 1
+	for q <= (described + 1) {
+		if RdPageAvail(sizes, q, avail) != iw {
+			return 0
+		}
+		if RdStuckAvail(model, sizes, rootbox, q, room) != bw {
+			return 0
+		}
+		if blocklayout.BlFragmentRoom(RdPageRoom(sizes, q+1, room)) != nw {
+			return 0
+		}
+		q += 1
+	}
+	return 1
+}
+
+func RdStuckCheck(frags *port.Cells, tokens *port.Cells, model *port.Cells, sizes *port.Cells, pst *port.Cells, nb int32, rootbox int32, page int32, mark int32, n int32, avail int32, room int32) int32 {
+	pstV := pst.V
+	// After page `page` (its rows `[mark, n)`, the arena already the
+	// next page's): 1 when it ends where the kept page ended and every
+	// page after that one has its geometry -- the loop repeats for ever.
+	// Keeps this page instead when it is the next power of two.
+	var kept int32 = pstV[RdPstStuckPage()]
+	if kept > 0 {
+		if RdStuckRows(frags, pstV[RdPstStuckMark()], pstV[RdPstStuckEnd()], mark, n) == 1 {
+			if RdStuckH1(tokens, nb) == pstV[RdPstStuckH1()] {
+				if RdStuckH2(tokens, nb) == pstV[RdPstStuckH2()] {
+					if RdStuckGeometry(model, sizes, rootbox, kept, avail, room) == 1 {
+						return 1
+					}
+				}
+			}
+		}
+	}
+	if page >= pstV[RdPstStuckNext()] {
+		pstV[RdPstStuckPage()] = page
+		pstV[RdPstStuckMark()] = mark
+		pstV[RdPstStuckEnd()] = n
+		pstV[RdPstStuckH1()] = RdStuckH1(tokens, nb)
+		pstV[RdPstStuckH2()] = RdStuckH2(tokens, nb)
+		pstV[RdPstStuckNext()] = (page * 2)
+	}
+	return 0
 }
 
 func RdPagesStep(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, sizes *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32, printed int32, sectionRoot int32, path *port.Cells, starts *port.Cells, dirty *port.Cells, records *port.Cells, previous *port.Cells, oldFrags *port.Cells, oldLinks *port.Cells, oldResults *port.Cells, oldRoots *port.Cells, work *port.Cells, pst *port.Cells) int32 {
@@ -2072,6 +2229,13 @@ func RdPagesStep(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 			} else {
 				RdTokensIn(frags, tokens, prevmark, mark, boxtree.BxCount(boxes), pst, logon)
 				RdPendSummary(frags, tokens, boxes, kids, mark, rootbox, pst, logon)
+				// D1754: a pagination that repeats itself is refused (above).
+				var snb int32 = boxtree.BxCount(boxes)
+				var spage int32 = port.CellsLen(pagefrags)
+				var send int32 = fragment.FrCount(frags)
+				if RdStuckCheck(frags, tokens, model, sizes, pst, snb, rootbox, spage, mark, send, avail, room) == 1 {
+					panic("pagination-stuck: the pages repeat -- a page ended in the state an earlier page ended in, every page after it has the same size, so pagination would never end; this is a fault in nome's fragmentation, not in the document (SPEC 2.2.1)")
+				}
 				prevmark = mark
 				// AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
 				// (D721): `break-before: left` forces `one or two

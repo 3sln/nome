@@ -36,7 +36,7 @@
   (:require [nome.layoutplans :refer [mp-address mp-flags mp-eval mp-base mp-owned mp-has mp-stretch mp-inline mp-block]]
             [nome.modelmeta :refer [mm-head-at mm-set-base-at]]
             [nome.aspectratio :refer [ar-collapsed ar-set-strut-width ar-strut-width ar-flags ar-width ar-flex-minimum ar-inline-minimum ar-row-height ar-content-value ar-clamp-content]]
-            [nome.lang :refer [I32 Blob Cells new-cells cells-reserve]]
+            [nome.lang :refer [I32 I64 Blob Cells new-cells cells-reserve i64 i32]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set cells-fill cells-append limit-of limit-breach]]
             [nome.dom :refer [node-count node-at nf-parent]]
@@ -1858,7 +1858,7 @@
 (defn ^:pub ^I32 rd-pst-log [] (return 9))
 (defn ^:pub ^I32 rd-pst-gas [] (return 10))
 (defn ^:pub ^I32 rd-pst-work [] (return 12))
-(defn ^:pub ^I32 rd-pst-stride [] (return 13))
+(defn ^:pub ^I32 rd-pst-stride [] (return 19))
 
 (defn ^:pub ^I32 rd-pages-open [^:mut ^Cells frags ^:mut ^Cells links
                                 ^:mut ^Cells results ^:mut ^Cells struts
@@ -1926,6 +1926,131 @@
     (cells-set pst (rd-pst-capped) (rd-margins-safe-count model (bx-count boxes)))
     (cells-set pst (rd-pst-going) 1)
     (return 1)))
+
+;; D1754: A PAGINATION THAT REPEATS ITSELF IS REFUSED, NOT RUN TO THE PAGES
+;; LIMIT. The loop's termination is an argument -- every page takes something
+;; (css-break-3 4.4: progress is made) -- and B30 was the day it was wrong: a
+;; column flex container's continuation was laid out from where the page
+;; before started, two pages a cycle, until the pages limit a hundred thousand
+;; pages later. On this path the token arena is the whole of what a page
+;; starts from (above; nothing else writes a box's cell between two pages),
+;; so two pages that END in the same arena start the same next page, and if
+;; every page from there has the same geometry the pages between them repeat
+;; for ever. The check is Brent's: the arena's state after page 1, 2, 4, 8 ...
+;; is kept (`rd-pst-stuck-*`: the page, its rows and two hashes of the arena,
+;; `rd-stuck-hash`), and each later page whose rows repeat that page's
+;; (`rd-stuck-rows`: box, break, consumed size and band end, row for row) is
+;; hashed and compared. A cycle of `l` pages starting by page `m` is found by
+;; page 2 max(m, l) + l; a page whose rows differ pays one pass over them, and
+;; the snapshots `log2(pages)` passes over the arena. `pagination-stuck` is a
+;; named refusal (SPEC 2.2.1), an SDK `refused` error, never a hang.
+
+(defn ^:pub ^I32 rd-pst-stuck-page [] (return 13))
+(defn ^:pub ^I32 rd-pst-stuck-mark [] (return 14))
+(defn ^:pub ^I32 rd-pst-stuck-end [] (return 15))
+(defn ^:pub ^I32 rd-pst-stuck-h1 [] (return 16))
+(defn ^:pub ^I32 rd-pst-stuck-h2 [] (return 17))
+(defn ^:pub ^I32 rd-pst-stuck-next [] (return 18))
+
+(defn ^:pub ^I32 rd-stuck-rows [^Cells frags ^I32 a0 ^I32 a1 ^I32 b0 ^I32 b1]
+  (comment "1 when rows `[b0, b1)` repeat rows `[a0, a1)`: the same count,")
+  (comment "and each the same box, break, consumed size and band end.")
+  (let [^I32 tlen (- a1 a0)
+        ^:mut ^I32 i 0]
+    (if (<= tlen 0) (return 0))
+    (if (!= (- b1 b0) tlen) (return 0))
+    (while (< i tlen)
+      (let [^I32 ra (+ a0 i)
+            ^I32 rb (+ b0 i)]
+        (if (!= (fr-at frags ra (ff-box)) (fr-at frags rb (ff-box))) (return 0))
+        (if (!= (fr-at frags ra (ff-break)) (fr-at frags rb (ff-break))) (return 0))
+        (if (!= (fr-at frags ra (ff-consumed)) (fr-at frags rb (ff-consumed))) (return 0))
+        (if (!= (fr-band-out frags ra) (fr-band-out frags rb)) (return 0))
+        (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 rd-stuck-mix [^I32 h ^I32 v ^I32 base ^I32 prime]
+  (comment "One step of a polynomial hash modulo `prime`: `h base + v`.")
+  (let [^I64 p (i64 prime)
+        ^I64 w (rem (+ (rem (i64 v) p) p) p)]
+    (return (i32 (rem (+ (* (i64 h) (i64 base)) w) p)))))
+
+(defn ^:pub ^I32 rd-stuck-hash [^Cells tokens ^I32 nb ^I32 base ^I32 prime]
+  (comment "A hash of what a page starts from: the arena's length, every")
+  (comment "box's token and consumed cells, and the path summary's cell, count")
+  (comment "and live list -- not the page's room, which is geometry.")
+  (let [^I32 tlen (cells-len tokens)
+        ^:mut ^I32 h (rd-stuck-mix 0 tlen base prime)
+        ^:mut ^I32 c 0]
+    (while (and (< c nb) (< c tlen))
+      (do (set h (rd-stuck-mix h (cells-at tokens c) base prime))
+          (set c (+ c 1))))
+    (set c (+ nb 3))
+    (while (and (< c (+ (* nb 2) 3)) (< c tlen))
+      (do (set h (rd-stuck-mix h (cells-at tokens c) base prime))
+          (set c (+ c 1))))
+    (if (>= tlen (bl-pend-end nb))
+      (let [^I32 pend (+ (bl-pend-list-at nb) (bl-pend-slots))]
+        (set c (bl-pend-at nb))
+        (while (< c pend)
+          (do (set h (rd-stuck-mix h (cells-at tokens c) base prime))
+              (set c (+ c 1))))))
+    (return h)))
+
+(defn ^:pub ^I32 rd-stuck-h1 [^Cells tokens ^I32 nb]
+  (return (rd-stuck-hash tokens nb 1000003 2147483629)))
+
+(defn ^:pub ^I32 rd-stuck-h2 [^Cells tokens ^I32 nb]
+  (return (rd-stuck-hash tokens nb 999983 2147483587)))
+
+(defn ^:pub ^I32 rd-stuck-avail [^Cells model ^Cells sizes ^I32 rootbox ^I32 q
+                                 ^I32 room]
+  (comment "The block room page `q` is laid out in (`rd-pages-step`).")
+  (return (bl-root-room model rootbox (rd-is-first q)
+                        (bl-fragment-room (rd-page-room sizes q room)))))
+
+(defn ^:pub ^I32 rd-stuck-geometry [^Cells model ^Cells sizes ^I32 rootbox
+                                    ^I32 p ^I32 avail ^I32 room]
+  (comment "1 when every page after `p` is laid out with page `p`'s inline")
+  (comment "size, room and next page's room: the pages `sizes` describes, and")
+  (comment "the fallback every page past them has.")
+  (let [^I32 iw (rd-page-avail sizes p avail)
+        ^I32 bw (rd-stuck-avail model sizes rootbox p room)
+        ^I32 nw (bl-fragment-room (rd-page-room sizes (+ p 1) room))
+        ^I32 described (quot (cells-len sizes) (rd-pr-stride))
+        ^:mut ^I32 q (+ p 1)]
+    (while (<= q (+ described 1))
+      (do (if (!= (rd-page-avail sizes q avail) iw) (return 0))
+          (if (!= (rd-stuck-avail model sizes rootbox q room) bw) (return 0))
+          (if (!= (bl-fragment-room (rd-page-room sizes (+ q 1) room)) nw) (return 0))
+          (set q (+ q 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 rd-stuck-check [^Cells frags ^Cells tokens ^Cells model
+                                 ^Cells sizes ^:mut ^Cells pst ^I32 nb
+                                 ^I32 rootbox ^I32 page ^I32 mark ^I32 n
+                                 ^I32 avail ^I32 room]
+  (comment "After page `page` (its rows `[mark, n)`, the arena already the")
+  (comment "next page's): 1 when it ends where the kept page ended and every")
+  (comment "page after that one has its geometry -- the loop repeats for ever.")
+  (comment "Keeps this page instead when it is the next power of two.")
+  (let [^I32 kept (cells-at pst (rd-pst-stuck-page))]
+    (if (> kept 0)
+      (if (== (rd-stuck-rows frags (cells-at pst (rd-pst-stuck-mark))
+                             (cells-at pst (rd-pst-stuck-end)) mark n)
+              1)
+        (if (== (rd-stuck-h1 tokens nb) (cells-at pst (rd-pst-stuck-h1)))
+          (if (== (rd-stuck-h2 tokens nb) (cells-at pst (rd-pst-stuck-h2)))
+            (if (== (rd-stuck-geometry model sizes rootbox kept avail room) 1)
+              (return 1))))))
+    (if (>= page (cells-at pst (rd-pst-stuck-next)))
+      (do (cells-set pst (rd-pst-stuck-page) page)
+          (cells-set pst (rd-pst-stuck-mark) mark)
+          (cells-set pst (rd-pst-stuck-end) n)
+          (cells-set pst (rd-pst-stuck-h1) (rd-stuck-h1 tokens nb))
+          (cells-set pst (rd-pst-stuck-h2) (rd-stuck-h2 tokens nb))
+          (cells-set pst (rd-pst-stuck-next) (* page 2))))
+    (return 0)))
 
 (defn ^:pub ^I32 rd-pages-step [^:mut ^Cells frags ^:mut ^Cells links
                                 ^:mut ^Cells results ^:mut ^Cells struts
@@ -2022,6 +2147,14 @@
                     (set going 0)
                     (do (rd-tokens-in frags tokens prevmark mark (bx-count boxes) pst logon)
                         (rd-pend-summary frags tokens boxes kids mark rootbox pst logon)
+                        (comment "D1754: a pagination that repeats itself is refused (above).")
+                        (let [^I32 snb (bx-count boxes)
+                              ^I32 spage (cells-len pagefrags)
+                              ^I32 send (fr-count frags)]
+                        (if (== (rd-stuck-check frags tokens model sizes pst snb
+                                                rootbox spage mark send avail room)
+                                1)
+                          (panic "pagination-stuck: the pages repeat -- a page ended in the state an earlier page ended in, every page after it has the same size, so pagination would never end; this is a fault in nome's fragmentation, not in the document (SPEC 2.2.1)")))
                         (set prevmark mark)
                         (comment "AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST")
                         (comment "(D721): `break-before: left` forces `one or two")

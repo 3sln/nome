@@ -5604,6 +5604,17 @@ pub(crate) fn bl_row_resumed_y(tokens: &mut crate::port::Cells, boxes: &mut crat
     if bl_row_slice_in(tokens, boxes, kid) > 0 {
         return 0;
     }
+    // D1754 (B30): AND ONE THAT FINISHED ON AN EARLIER FRAGMENT (its
+    // cell `fr-complete`; one pushed whole is `bl-frame-unstarted`): its
+    // continuation is empty (`bl-row-item`) and starts at the top too --
+    // css-break-3 2.1, each item a parallel flow, all of it already shown.
+    // It kept its unfragmented offset: a baseline-aligned item drawn 340px
+    // down the second page put its empty continuation 752px down the third,
+    // the row ran past the page, was sliced, and its next page showed the
+    // row from its start again -- the pages cycled without end.
+    if bl_token_at(tokens, kid) == fr_complete() {
+        return 0;
+    }
     return y;
 }
 pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32, reverse: i32, forced: i32) -> i32 {
@@ -7016,6 +7027,19 @@ pub(crate) fn bl_col_child(boxes: &mut crate::port::Cells, kids: &mut crate::por
     }
     return 0;
 }
+pub(crate) fn bl_col_shown_sliced(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, kb: i32) -> i32 {
+    // D1754 (B30): whether item `kb` of column `box` is shown from the
+    // end of an earlier page's slice of it (`bl-col-slice-in`'s test:
+    // the column resumes at it and its consumed cell holds the band end).
+    // Not a negative offset alone: a negative block-start margin puts a
+    // fresh item above the column's top too (seed 914 of D1755's sweep).
+    let kk: i32 = bl_col_child(boxes, kids, r#box, kb);
+    let resumed: i32 = bl_resumed(tokens, r#box);
+    if bl_slice_in(tokens, boxes, r#box, kb, kk, resumed) > 0 {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn bl_col_slices(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, sz: i32) -> i32 {
     // D1351: whether a column's first item that cannot break is sliced
     // ITSELF (css-break-3 4.4) rather than the whole column: it is
@@ -7325,6 +7349,13 @@ pub(crate) fn bl_col_big(mut frags: &mut crate::port::Cells, mut links: &mut cra
     if ((y + sz) + me) <= room {
         return -1;
     }
+    // D1754 (B30): one shown from an earlier slice's end is sliced
+    // again, as in `bl-col-split`.
+    if (y < 0) && (bl_col_shown_sliced(tokens, boxes, kids, r#box, kb) == 1) {
+        bl_col_band(frags, links, f, y, room);
+        crate::port::cells_drop(kidbuf, at + 3);
+        return bl_col_child(boxes, kids, r#box, kb);
+    }
     let gmark_f: i32 = crate::port::cells_len(frags);
     let gmark_l: i32 = crate::port::cells_len(links);
     let gmark_r: i32 = crate::port::cells_len(results);
@@ -7337,6 +7368,15 @@ pub(crate) fn bl_col_big(mut frags: &mut crate::port::Cells, mut links: &mut cra
     crate::port::cells_drop(frags, gmark_f);
     crate::port::cells_drop(links, gmark_l);
     crate::port::cells_drop(results, gmark_r);
+    // D1754 (B30): ONE WHOSE BORDER BOX ENDS INSIDE THE ROOM, only
+    // its block-end margin past it, ENDS HERE: the margin adjoins the
+    // break and is truncated (css-break-3 5.3). It was sliced at the
+    // room and the column broke before it -- an item that had finished,
+    // so the continuation laid it out again from its start, a page
+    // further each time, without end.
+    if (y + sz) <= room {
+        return -1;
+    }
     if row > 0 {
         if bl_col_slices(tokens, boxes, sz) == 0 {
             crate::port::cells_drop(kidbuf, at);
@@ -7663,7 +7703,12 @@ pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut c
                 crate::port::cells_drop(results, imark_r);
             }
         }
-        if ((y + sz) + me) > room {
+        // D1754 (B30): one whose border box ends inside the room,
+        // only its block-end margin past it, ends here: the margin
+        // adjoins the break and is truncated (css-break-3 5.3). It was
+        // cut at the item -- sliced with nothing left to show, so the
+        // next page showed it again from its start, without end.
+        if (((y + sz) + me) > room) && ((y + sz) > room) {
             // One starting at or past the room goes whole.
             if (v > 0) && (y >= room) {
                 if keep == 1 {
@@ -7673,6 +7718,24 @@ pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut c
                     bl_col_keep(kidbuf, kmark, i + 1, count);
                 } else {
                     crate::port::cells_drop(kidbuf, at);
+                }
+                return bl_col_child(boxes, kids, r#box, kb);
+            }
+            // D1754 (B30): ONE SHOWN FROM AN EARLIER SLICE'S END
+            // (`bl-col-slice-in` moved it up, `bl-col-shown-sliced`) IS SLICED
+            // AGAIN, its next band -- a slice is laid out whole
+            // (css-break-3 4.4), as block flow's is (D1296). It was
+            // laid out against the room and broke instead: a grid
+            // that a page had shown 817px of resumed at its fifth
+            // row, the rest of its rows were sliced, and the next
+            // page's slice laid it out from its start again -- two
+            // pages a cycle, without end.
+            if (y < 0) && (bl_col_shown_sliced(tokens, boxes, kids, r#box, kb) == 1) {
+                bl_col_band(frags, links, f, y, room);
+                if reverse != 0 {
+                    bl_col_keep(kidbuf, kmark, i, count);
+                } else {
+                    crate::port::cells_drop(kidbuf, at + 3);
                 }
                 return bl_col_child(boxes, kids, r#box, kb);
             }

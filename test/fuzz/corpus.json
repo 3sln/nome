@@ -739,6 +739,51 @@
       "origin": "review-crasher",
       "note": "a line too wide for every band was shifted past a float below it, which followed it down two pages a round: rounds limit (D1742)",
       "answer_sha256": "a349909e58ecbd8231a7975b8068abe6a545373d810ca5aad73725cce485b661"
+    },
+    {
+      "kind": 19,
+      "target": "Render",
+      "file": "crashers/Render-col-wrap-margin.bin",
+      "sha256": "00fa2927e7381e5faaec04d9761de359ac1b70ef02cc6d4636242567ee79ba7c",
+      "origin": "review-crasher",
+      "note": "a wrapping column item whose block-end margin alone passed the room was sliced and the column broke before it, finished, so every continuation laid it out again: pages limit (D1754, B30)",
+      "answer_sha256": "6c321eebe7ae48d041df997ce3c655d52f37c2f0072267f1990189471626eb8f"
+    },
+    {
+      "kind": 19,
+      "target": "Render",
+      "file": "crashers/Render-col-slice-margin.bin",
+      "sha256": "8bff623f26b8ed7df991c8f2f9b553b046ebb4845c913a768936786749d0c845",
+      "origin": "review-crasher",
+      "note": "a sliced column item whose rest fitted but for its block-end margin was cut with nothing left to show, the next page the same page for ever: pages limit (D1754, B30)",
+      "answer_sha256": "06d526a41f030deeeaece1cac5f077013f83b3c982cfb8df41f81cb027fea17d"
+    },
+    {
+      "kind": 19,
+      "target": "Render",
+      "file": "crashers/Render-row-finished-item.bin",
+      "sha256": "8fc7f93d4332cab1fa766f84377b56f27366abcdaaa2b4a77c83e95b1e50c098",
+      "origin": "review-crasher",
+      "note": "a baseline-aligned row item finished on an earlier page kept its unfragmented offset in the row continuation, which ran past the page, was sliced and laid out from its start: pages limit (D1754, B30)",
+      "answer_sha256": "9224b99b64bf4873ef11cef94b6292eb21cabc68479541c89519ff593ffbb422"
+    },
+    {
+      "kind": 19,
+      "target": "Render",
+      "file": "crashers/Render-col-slice-again.bin",
+      "sha256": "bdd166453b2fb300c969a8d45f6015c54703fd32ab38a53892cbc100a25e9be9",
+      "origin": "review-crasher",
+      "note": "a column item shown from a slice end was laid out against the room and broke, its rest was sliced and the next page showed it from its start: pages limit (D1754, B30)",
+      "answer_sha256": "d86d0ed135d1e7ef7d1257b4984773414ae87d32459d9a0407dd63a7ef3260da"
+    },
+    {
+      "kind": 19,
+      "target": "Render",
+      "file": "crashers/Render-col-negative-margin.bin",
+      "sha256": "d3eacf6d5a0a543b4843fb4221baeec50e679db2b32cab18f9e2ddd864c20141",
+      "origin": "review-crasher",
+      "note": "a column item above its top by a negative margin is not a slice continuation; read as one it was sliced at once and D1755 seed 914 repeated its pages: pagination-stuck (D1754, B30)",
+      "answer_sha256": "19a35d8e40740da07851f04e5e7b867f476ad9efe3375d573c3530a90905ccf3"
     }
   ]
 }

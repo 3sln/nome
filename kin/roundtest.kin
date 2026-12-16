@@ -45,7 +45,7 @@
             [nome.fragment :refer [fr-push fr-attach fr-no-baseline
                                    fr-count fr-at fr-deferred ff-block-size ff-inline-size
                                    ff-count fr-complete fr-is-complete
-                                   fr-box-state fr-child-block ff-box]]
+                                   fr-box-state fr-child-block ff-box fr-consumed-set]]
             [nome.fragmentainer :refer [fg-count fg-blocks fg-start]]
             [nome.settle :refer [se-push se-status se-winner se-check-cap
                                  se-rounds se-running se-settled se-same]]
@@ -85,7 +85,7 @@
                                 rd-bix-parents rd-para-bands-of rd-para-bands-x
                                 rd-pst-prevmark rd-pst-log
                                 rd-tok-put rd-tokens-in rd-page-mark
-                                rd-page-unwind]]
+                                rd-page-unwind rd-stuck-check rd-pst-stride]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
             [nome.breaks :refer [bk-slice bk-auto bk-avoid bk-page bk-left bk-right
                                  bk-recto bk-verso]]
@@ -94,7 +94,7 @@
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-vertical-lr
                              wm-sideways-lr wm-sideways-rl wm-ltr wm-rtl]]
             [kin.lang :refer [defn return let set while if do comment
-                              + - * < > <= >= == != or]]))
+                              + - * < > <= >= == != or and quot]]))
 
 ;; --------------------------------------------------------------- building
 ;;
@@ -4034,3 +4034,81 @@
           (assert-eq (cells-at pst (rd-pst-prevmark)) m2
                      "the mark is the fragment page two began at")
           (assert-that (> m2 0) "after page one's"))))))
+;; D1754: THE PAGE LOOP'S REPEAT CHECK (`rd-stuck-check`, SPEC 2.2.1), on
+;; page rows written by hand. Four boxes; each "page" pushes the rows a page's
+;; layout would and reads the token arena off them as `rd-pages-step` does
+;; (`rd-tokens-in`), then asks whether the loop repeats. A page's rows are
+;; `kind` 0 (box 1 stops at 0, the root at 0), 1 (box 2 stops at 0, the root at
+;; 1) or 2 (box 1 stops at 0 with `consumed` taken, the root at 0).
+
+(defn ^I32 stuck-page [^Cells frags ^Cells tokens ^Cells sizes ^Cells pst
+                       ^I32 prev ^I32 page ^I32 kind ^I32 consumed]
+  (comment "Lay out `page` (rows from `prev` are the page before's) and answer")
+  (comment "`rd-stuck-check`'s verdict; the page's mark is the frag count.")
+  (let [^I32 mark (fr-count frags)
+        ^Cells nolog (new-cells)]
+    (if (== kind 1)
+      (fr-push frags 2 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 0)
+      (let [^I32 r (fr-push frags 1 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 0)]
+        (if (== kind 2)
+          (fr-consumed-set frags r consumed))))
+    (if (== kind 1)
+      (fr-push frags 0 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 1)
+      (fr-push frags 0 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 0))
+    (rd-tokens-in frags tokens prev mark 4 nolog 0)
+    (let [^I32 rows-end (fr-count frags)
+          ^Cells nomodel (new-cells)]
+      (return (rd-stuck-check frags tokens nomodel sizes pst 4 0 page mark
+                              rows-end 6400 6400)))))
+
+(deftest test-d1754-a-repeating-pagination-is-found
+  (let [^Cells frags (new-cells) ^Cells tokens (new-cells) ^Cells pst (new-cells)
+        ^Cells sizes (new-cells)
+        ^:mut ^I32 prev 0 ^:mut ^I32 page 1 ^:mut ^I32 found 0]
+    (rd-token-room tokens 4 6400 0)
+    (cells-fill pst (rd-pst-stride) 0)
+    (comment "Pages alternate kinds 1, 0, 1, 0 ... (the page's parity): the arena after page 4 is the")
+    (comment "one after page 2, which Brent's check keeps (pages 1, 2, 4, 8).")
+    (while (and (== found 0) (<= page 12))
+      (let [^I32 m (fr-count frags)]
+        (set found (* page (stuck-page frags tokens sizes pst prev page (- page (* 2 (quot page 2))) 0)))
+        (set prev m)
+        (set page (+ page 1))))
+    (assert-eq found 4 "a cycle of two pages is refused at the first page that repeats a kept one")))
+
+(deftest test-d1754-a-drifting-pagination-is-not-a-repeat
+  (let [^Cells frags (new-cells) ^Cells tokens (new-cells) ^Cells pst (new-cells)
+        ^Cells sizes (new-cells)
+        ^:mut ^I32 prev 0 ^:mut ^I32 page 1 ^:mut ^I32 found 0]
+    (rd-token-room tokens 4 6400 0)
+    (cells-fill pst (rd-pst-stride) 0)
+    (comment "The same box stops every page but has consumed more each time:")
+    (comment "progress, so no page is a repeat (the pages limit bounds it).")
+    (while (<= page 20)
+      (let [^I32 m (fr-count frags)]
+        (set found (+ found (stuck-page frags tokens sizes pst prev page 2 (* page 640))))
+        (set prev m)
+        (set page (+ page 1))))
+    (assert-eq found 0 "a box that consumes more on every page is not stuck")))
+
+(deftest test-d1754-a-repeat-before-a-different-page-is-not-refused
+  (let [^Cells frags (new-cells) ^Cells tokens (new-cells) ^Cells pst (new-cells)
+        ^Cells sizes (new-cells)
+        ^:mut ^I32 prev 0 ^:mut ^I32 page 1 ^:mut ^I32 found 0
+        ^:mut ^I32 q 0]
+    (rd-token-room tokens 4 6400 0)
+    (cells-fill pst (rd-pst-stride) 0)
+    (comment "Sixteen pages described, the twelfth twice as tall: the pages")
+    (comment "repeat, but one ahead has more room, so the loop may yet end.")
+    (while (< q 16)
+      (do (cells-push sizes 6400)
+          (if (== q 11)
+            (cells-push sizes 12800)
+            (cells-push sizes 6400))
+          (set q (+ q 1))))
+    (while (<= page 10)
+      (let [^I32 m (fr-count frags)]
+        (set found (+ found (stuck-page frags tokens sizes pst prev page (- page (* 2 (quot page 2))) 0)))
+        (set prev m)
+        (set page (+ page 1))))
+    (assert-eq found 0 "a later page with other geometry keeps the loop going")))

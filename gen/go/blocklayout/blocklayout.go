@@ -6042,6 +6042,17 @@ func blRowResumedY(tokens *port.Cells, boxes *port.Cells, kid int32, y int32, fi
 	if blRowSliceIn(tokens, boxes, kid) > 0 {
 		return 0
 	}
+	// D1754 (B30): AND ONE THAT FINISHED ON AN EARLIER FRAGMENT (its
+	// cell `fr-complete`; one pushed whole is `bl-frame-unstarted`): its
+	// continuation is empty (`bl-row-item`) and starts at the top too --
+	// css-break-3 2.1, each item a parallel flow, all of it already shown.
+	// It kept its unfragmented offset: a baseline-aligned item drawn 340px
+	// down the second page put its empty continuation 752px down the third,
+	// the row ran past the page, was sliced, and its next page showed the
+	// row from its start again -- the pages cycled without end.
+	if BlTokenAt(tokens, kid) == fragment.FrComplete() {
+		return 0
+	}
 	return y
 }
 
@@ -7481,6 +7492,20 @@ func blColChild(boxes *port.Cells, kids *port.Cells, box int32, kid int32) int32
 	return 0
 }
 
+func blColShownSliced(tokens *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, kb int32) int32 {
+	// D1754 (B30): whether item `kb` of column `box` is shown from the
+	// end of an earlier page's slice of it (`bl-col-slice-in`'s test:
+	// the column resumes at it and its consumed cell holds the band end).
+	// Not a negative offset alone: a negative block-start margin puts a
+	// fresh item above the column's top too (seed 914 of D1755's sweep).
+	var kk int32 = blColChild(boxes, kids, box, kb)
+	var resumed int32 = BlResumed(tokens, box)
+	if blSliceIn(tokens, boxes, box, kb, kk, resumed) > 0 {
+		return 1
+	}
+	return 0
+}
+
 func blColSlices(tokens *port.Cells, boxes *port.Cells, sz int32) int32 {
 	// D1351: whether a column's first item that cannot break is sliced
 	// ITSELF (css-break-3 4.4) rather than the whole column: it is
@@ -7807,6 +7832,13 @@ func blColBig(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	if ((y + sz) + me) <= room {
 		return -1
 	}
+	// D1754 (B30): one shown from an earlier slice's end is sliced
+	// again, as in `bl-col-split`.
+	if (y < 0) && (blColShownSliced(tokens, boxes, kids, box, kb) == 1) {
+		blColBand(frags, links, f, y, room)
+		port.CellsDrop(kidbuf, at+3)
+		return blColChild(boxes, kids, box, kb)
+	}
 	var gmarkF int32 = port.CellsLen(frags)
 	var gmarkL int32 = port.CellsLen(links)
 	var gmarkR int32 = port.CellsLen(results)
@@ -7819,6 +7851,15 @@ func blColBig(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	port.CellsDrop(frags, gmarkF)
 	port.CellsDrop(links, gmarkL)
 	port.CellsDrop(results, gmarkR)
+	// D1754 (B30): ONE WHOSE BORDER BOX ENDS INSIDE THE ROOM, only
+	// its block-end margin past it, ENDS HERE: the margin adjoins the
+	// break and is truncated (css-break-3 5.3). It was sliced at the
+	// room and the column broke before it -- an item that had finished,
+	// so the continuation laid it out again from its start, a page
+	// further each time, without end.
+	if (y + sz) <= room {
+		return -1
+	}
 	if row > 0 {
 		if blColSlices(tokens, boxes, sz) == 0 {
 			port.CellsDrop(kidbuf, at)
@@ -8165,7 +8206,12 @@ func blColSplit(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 				port.CellsDrop(results, imarkR)
 			}
 		}
-		if ((y + sz) + me) > room {
+		// D1754 (B30): one whose border box ends inside the room,
+		// only its block-end margin past it, ends here: the margin
+		// adjoins the break and is truncated (css-break-3 5.3). It was
+		// cut at the item -- sliced with nothing left to show, so the
+		// next page showed it again from its start, without end.
+		if (((y + sz) + me) > room) && ((y + sz) > room) {
 			// One starting at or past the room goes whole.
 			if (v > 0) && (y >= room) {
 				if keep == 1 {
@@ -8175,6 +8221,24 @@ func blColSplit(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 					blColKeep(kidbuf, kmark, i+1, count)
 				} else {
 					port.CellsDrop(kidbuf, at)
+				}
+				return blColChild(boxes, kids, box, kb)
+			}
+			// D1754 (B30): ONE SHOWN FROM AN EARLIER SLICE'S END
+			// (`bl-col-slice-in` moved it up, `bl-col-shown-sliced`) IS SLICED
+			// AGAIN, its next band -- a slice is laid out whole
+			// (css-break-3 4.4), as block flow's is (D1296). It was
+			// laid out against the room and broke instead: a grid
+			// that a page had shown 817px of resumed at its fifth
+			// row, the rest of its rows were sliced, and the next
+			// page's slice laid it out from its start again -- two
+			// pages a cycle, without end.
+			if (y < 0) && (blColShownSliced(tokens, boxes, kids, box, kb) == 1) {
+				blColBand(frags, links, f, y, room)
+				if reverse != 0 {
+					blColKeep(kidbuf, kmark, i, count)
+				} else {
+					port.CellsDrop(kidbuf, at+3)
 				}
 				return blColChild(boxes, kids, box, kb)
 			}

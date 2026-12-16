@@ -1,0 +1,24 @@
+marginpast.html
+  chrome  3 p0 [B0,10,50,185#9250 X0,0,400,200#80000 Y0,0,400,200#70750] p1 [X0,0,400,200#80000 Y0,0,400,200#80000] p2 [X0,0,400,100#40000 Y0,0,400,100#40000]
+   main ERROR b'panic: the pages limit is 100000 and this document reached 100001. Raise it with NOME_LIMIT_PAGES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n\ngoroutine 1 [running]:\nmain.mustNome[...](...)\n\t/private/tmp/claude-501/-Users-raystubbs'
+  new     1 p0 [B0,10,50,185#9250 X0,0,400,200#80000 Y0,0,400,200#70750]
+c20.html
+  chrome  3 p0 [B100,0,100,200#20000 X100,0,100,200#20000] p1 [B100,0,100,100#10000 K1,85,75,94#570 R200,80,50,20#1000 X0,0,250,180#13840] p2 [K1,1,75,34#187 X0,0,77,36#945]
+   main ERROR b'panic: the pages limit is 100000 and this document reached 100001. Raise it with NOME_LIMIT_PAGES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n\ngoroutine 1 [running]:\nmain.mustNome[...](...)\n\t/private/tmp/claude-501/-Users-raystubbs'
+  new     3 p0 [B100,0,100,200#20000 X100,0,100,200#20000] p1 [B100,0,100,100#10000 K1,86,76,94#435 R200,80,50,20#1000 X0,0,250,181#13670] p2 [K1,2,76,34#149 X0,1,78,36#893]
+g2.html
+  chrome  3 p0 [B0,0,400,200#80000 X0,0,400,200#80000] p1 [B0,0,400,100#40000 L0,100,400,100#40000 X0,0,400,200#80000] p2 [L0,0,400,200#80000 X0,0,400,200#80000]
+   main ERROR b'panic: the pages limit is 100000 and this document reached 100001. Raise it with NOME_LIMIT_PAGES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n\ngoroutine 1 [running]:\nmain.mustNome[...](...)\n\t/private/tmp/claude-501/-Users-raystubbs'
+  new     4 p0 [B0,0,400,200#80000 X0,0,400,200#80000] p1 [B0,0,400,100#40000 L0,100,400,100#40000 X0,0,400,200#80000] p2 [B0,0,400,100#40000 L0,100,400,100#40000 X0,0,400,200#80000] p3 [L0,0,400,200#80000 X0,0,400,200#80000]
+g2blk.html
+  chrome  3 p0 [B0,0,400,200#80000 X0,0,400,200#80000] p1 [B0,0,400,100#40000 L0,100,400,100#40000 X0,0,400,200#80000] p2 [L0,0,400,200#80000 X0,0,400,200#80000]
+  main    4 p0 [B0,0,400,200#80000 X0,0,400,200#80000] p1 [B0,0,400,100#40000 L0,100,400,100#40000 X0,0,400,200#80000] p2 [B0,0,400,100#40000 L0,100,400,100#40000 X0,0,400,200#80000] p3 [L0,0,400,200#80000 X0,0,400,200#80000]
+  new     4 p0 [B0,0,400,200#80000 X0,0,400,200#80000] p1 [B0,0,400,100#40000 L0,100,400,100#40000 X0,0,400,200#80000] p2 [B0,0,400,100#40000 L0,100,400,100#40000 X0,0,400,200#80000] p3 [L0,0,400,200#80000 X0,0,400,200#80000]
+s390.html
+  chrome  3 p0 [B0,10,400,190#76000 X0,10,400,190#76000] p1 [B0,0,400,200#80000 X0,0,400,200#80000] p2 []
+   main ERROR b'panic: the pages limit is 100000 and this document reached 100001. Raise it with NOME_LIMIT_PAGES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n\ngoroutine 1 [running]:\nmain.mustNome[...](...)\n\t/private/tmp/claude-501/-Users-raystubbs'
+  new     2 p0 [B0,10,400,190#76000 X0,10,400,190#76000] p1 [B0,0,400,200#80000 X0,0,400,200#80000]
+fits.html
+  chrome  3 p0 [B0,0,50,150#7500 X0,0,400,200#80000 Y0,0,400,200#72500] p1 [X0,0,400,200#80000 Y0,0,400,200#80000] p2 [X0,0,400,100#40000 Y0,0,400,100#40000]
+  main    1 p0 [B0,0,50,150#7500 X0,0,400,200#80000 Y0,0,400,200#72500]
+  new     1 p0 [B0,0,50,150#7500 X0,0,400,200#80000 Y0,0,400,200#72500]
