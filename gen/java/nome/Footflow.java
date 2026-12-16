@@ -985,6 +985,19 @@ final class Footflow {
         Port.Cells fl = Port.newCells();
         Port.Cells fa = Port.newCells();
         Port.Cells fu = Port.newCells();
+        Port.Cells asizes = Port.newCells();
+        Port.Cells alens = Port.newCells();
+        Port.Cells aplans = Port.newCells();
+        Port.Cells akey = Port.newCells();
+        Port.Cells aum = Port.newCells();
+        Port.Cells aff = Port.newCells();
+        Port.Cells afnm = Port.newCells();
+        Port.Cells aftx = Port.newCells();
+        Port.Cells acover = Port.newCells();
+        Port.Cells aranges = Port.newCells();
+        Port.Cells amemoFaces = Port.newCells();
+        Port.Cells anodes = Port.newCells();
+        Port.Cells alhs = Port.newCells();
         int shared = forceReflow;
         int lastName = firstName;
         Port.Cells gstart = Port.newCells();
@@ -1224,7 +1237,7 @@ final class Footflow {
             if (want > 0) {
                 int noteRoom = Lu.luMax(1, limit - overhead);
                 if (shared == 1) {
-                    Footpara.fpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, noteRoom, Port.cellsAt(ainfo, 1), ph - Port.cellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete);
+                    Footpara.fpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, noteRoom, Port.cellsAt(ainfo, 1), ph - Port.cellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs);
                 } else {
                     flCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, want, aw, noteRoom, mode, dir, costs, complete, cache, bodies, children);
                 }
@@ -1333,7 +1346,7 @@ final class Footflow {
                 limit = ph;
                 if (prefix > 0) {
                     if (shared == 1) {
-                        Footpara.fpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, fullRoom, Port.cellsAt(ainfo, 1), ph - Port.cellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete);
+                        Footpara.fpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, fullRoom, Port.cellsAt(ainfo, 1), ph - Port.cellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs);
                     } else {
                         flCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, prefix, aw, fullRoom, mode, dir, costs, complete, cache, bodies, children);
                     }
@@ -1355,7 +1368,7 @@ final class Footflow {
             }
             if (shared == 1) {
                 if (count > 0) {
-                    Footpara.fpLayout(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, Lu.luMax(1, limit - overhead), Port.cellsAt(ainfo, 1), ph - Port.cellsAt(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu);
+                    Footpara.fpLayout(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, Lu.luMax(1, limit - overhead), Port.cellsAt(ainfo, 1), ph - Port.cellsAt(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs);
                     Port.cellsPush(footer, page);
                     Port.cellsPush(footer, Port.cellsLen(ft));
                     i = 0;

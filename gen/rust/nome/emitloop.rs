@@ -194,7 +194,13 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
     let blend_active: i32 = ut_any_blend(t, rows);
     let filter_active: i32 = fv_enabled(rows);
     let mask_any: i32 = ut_any_mask(t, rows);
+    let mut grouped: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut groups: i32 = 0;
     let mut g: i32 = 0;
+    // D1748 (ST40 (e)): the groups are marked here and bracketed
+    // after, all at once (`pa-group-all`), not a copy of every step
+    // each (`pa-group-marks`, groups x steps); the same tape.
+    crate::port::cells_fill(grouped, nb, 0);
     while g < nb {
         if (blend_active == 1) && (pa_parent(order, g) >= 0) {
             let el: i32 = bx_at(boxes, g, bf_el());
@@ -207,10 +213,8 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
             crate::port::cells_set(colours, (g * 8) + 2, bv_pack(alpha, mode, isolated));
         }
         if ((filter_active == 1) && (fv_active(t, rows, bx_at(boxes, g, bf_el())) == 1)) || ((bg_group_param(colours, g) != 255) || ((ut_clip_active(t, rows, bx_at(boxes, g, bf_el())) == 1) || ((mask_any == 1) && (ut_mask_active(t, rows, bx_at(boxes, g, bf_el())) == 1)))) {
-            let marked: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            pa_group_marks(order, steps, g, marked);
-            crate::port::cells_drop(steps, 0);
-            ep_copy(marked, steps);
+            crate::port::cells_set(grouped, g, 1);
+            groups += 1;
         }
         let sampling_el: i32 = bx_at(boxes, g, bf_el());
         let sampling_mode: i32 = ir_mode(t, ut_from(t, rows, sampling_el, us_image_rendering()), ut_to(t, rows, sampling_el, us_image_rendering()));
@@ -220,6 +224,12 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
             crate::port::cells_set(colours, cell, value + (sampling_mode * 8192));
         }
         g += 1;
+    }
+    if groups > 0 {
+        let marked: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        pa_group_all(order, steps, grouped, marked);
+        crate::port::cells_drop(steps, 0);
+        ep_copy(marked, steps);
     }
     pf_set_rules(boxes, kids, borders);
     if sv_enabled(rows) == 1 {

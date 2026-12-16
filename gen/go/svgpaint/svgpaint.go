@@ -2119,14 +2119,16 @@ func SgPaint(asset *port.Cells, width int32, height int32, tape *port.Cells) int
 	return SgPaintText(faces, fontdata, uni, wc, pd, asset, width, height, tape)
 }
 
-func SgCssMask(nodes *port.Cells, attrs *port.Cells, text *port.Cells, reference []byte, el int32, w int32, h int32, mode int32, out *port.Cells) int32 {
-	var styles *port.Cells = port.NewCells()
-	var values *port.Cells = port.NewCells()
+func SgCssMask(nodes *port.Cells, attrs *port.Cells, text *port.Cells, reference []byte, el int32, w int32, h int32, mode int32, styles *port.Cells, values *port.Cells, out *port.Cells) int32 {
+	if port.CellsLen(styles) == 0 {
+		svgstyle.SsBuild(nodes, attrs, text, 0, styles, values)
+	}
 	var computed *port.Cells = port.NewCells()
+	var builtStyles int32 = port.CellsLen(styles)
+	var builtValues int32 = port.CellsLen(values)
 	var content *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var i int32 = 0
-	svgstyle.SsBuild(nodes, attrs, text, 0, styles, values)
 	svgstyle.SsSourceCompute(nodes, styles, values, el, computed)
 	port.CellsSet(computed, 27, 0)
 	port.CellsSet(computed, 50, port.CellsLen(styles)+1)
@@ -2139,7 +2141,10 @@ func SgCssMask(nodes *port.Cells, attrs *port.Cells, text *port.Cells, reference
 	}
 	svgshape.SgRect(path, 0, 0, w*16, h*16, 0, 0, 64)
 	displaylist.DlPutCurve(content, 0, 0, -1, path)
-	return sgEffects([][]byte{}, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, nodes, attrs, text, styles, values, el, computed, w*16, h*16, 64, 0, content, out)
+	var drawn int32 = sgEffects([][]byte{}, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, nodes, attrs, text, styles, values, el, computed, w*16, h*16, 64, 0, content, out)
+	port.CellsDrop(styles, builtStyles)
+	port.CellsDrop(values, builtValues)
+	return drawn
 }
 
 func SgHtmlFeImage(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, fe int32, vw int32, vh int32, loops *port.Cells, tape *port.Cells) int32 {

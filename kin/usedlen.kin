@@ -1014,12 +1014,17 @@
     (cells-push lens sadd)
     (return late)))
 
-(defn ^:pub ^I32 ul-fill [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
+(defn ^:pub ^I32 ul-fill-lhs [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
                           ^:mut ^Cells lens ^:mut ^Cells toks
                           ^:mut ^Cells prog ^:mut ^Cells ops
                           ^:mut ^Cells stack ^:mut ^Cells ctx
                           ^:mut ^Cells split ^Cells share ^Cells um
-                          ^Cells cqv ^I32 root ^I32 vw ^I32 vh]
+                          ^Cells cqv ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells lhs ^I32 fresh]
+  (comment "`ul-fill` with the `lh` memo the CALLER's (D1749): laid out here")
+  (comment "when `fresh` is 1, else kept from an earlier fill of the same nodes")
+  (comment "and font metrics -- a node's `lh` a function of those alone -- so a")
+  (comment "fill that extends a filled table by a node reads its ancestors'")
+  (comment "from the memo, not again, and pays no cell a node for it.")
   (comment "Extend `sizes` and `lens` to every node the table has rows for.")
   (comment "The four scratch arenas and `ctx` are the host's, handed in once;")
   (comment "nothing in them is read after this returns.")
@@ -1039,7 +1044,6 @@
         ^Cells plan-pool (new-cells) ^Cells plan-keys (new-cells)
         ^I32 zones (ut-sparse-count rows (us-hyphenate-limit-zone))
         ^Bytes mixed (new-bytes)
-        ^Cells lhs (new-cells)
         ^:mut ^I32 lhdoc 0
         ^:mut ^I32 e first]
     (comment "D1437: `nome.unitfaces` never hands an empty `um` to a table")
@@ -1047,7 +1051,7 @@
     (comment "measures in it: no slot is scanned for it, no `lh` recorded.")
     (if (> (cells-len um) 0) (set lhdoc 1))
     (lp-detach lens plan-pool plan-keys)
-    (ul-lh-memo lhs nodes um root)
+    (if (== fresh 1) (ul-lh-memo lhs nodes um root))
     (comment "D1617: `lens` is INDEXED, one block a style (`ul-index-room`).")
     (ul-index-room lens n)
     (cells-fill sizes (- n first) -1)
@@ -1165,6 +1169,18 @@
             (set el (+ el 1)))))
     (lp-attach lens plan-pool plan-keys)
     (return n)))
+
+(defn ^:pub ^I32 ul-fill [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
+                          ^:mut ^Cells lens ^:mut ^Cells toks
+                          ^:mut ^Cells prog ^:mut ^Cells ops
+                          ^:mut ^Cells stack ^:mut ^Cells ctx
+                          ^:mut ^Cells split ^Cells share ^Cells um
+                          ^Cells cqv ^I32 root ^I32 vw ^I32 vh]
+  (comment "Extend `sizes` and `lens` to every node the table has rows for,")
+  (comment "a memo of its own (`ul-fill-lhs`).")
+  (let [^:mut ^Cells lhs (new-cells)]
+    (return (ul-fill-lhs t rows nodes sizes lens toks prog ops stack ctx split share um cqv
+                         root vw vh lhs 1))))
 
 ;; ------------------------------------------- settling the marked rows (D1451)
 

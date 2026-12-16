@@ -601,6 +601,128 @@ func PaGroupMarks(boxes *port.Cells, steps *port.Cells, g int32, out *port.Cells
 	return 1
 }
 
+func PaGroupAll(boxes *port.Cells, steps *port.Cells, grouped *port.Cells, out *port.Cells) int32 {
+	stepsV := steps.V
+	groupedV := grouped.V
+	// `steps` with EVERY grouped box's range bracketed at once, into
+	// `out` (D1748, ST40 (e)): `grouped` holds a cell a box, 1 for a
+	// group. Answers the groups bracketed. The same tape as calling
+	// `pa-group-marks` for each grouped box in index order, feeding each
+	// answer to the next -- which copied every step once a group, groups
+	// x steps x depth -- in one pass over the boxes and one over the steps.
+	//
+	// WHY THE SAME TAPE. A group's range runs from the first step in its
+	// subtree to the last. A mark an earlier group left is inside a later
+	// group only when the earlier box is a descendant, and then its steps
+	// are too, so no mark moves a range: each group's ends sit at its first
+	// and last ORIGINAL step. The groups opening before one step all hold
+	// its box, so they are one chain of ancestors, and each later one opens
+	// before the first descendant already there: outermost first. Those
+	// closing after one step close innermost first. The boxes are in tree
+	// order (a parent's index below its children's), so a chain by index
+	// is a chain by depth: openings in index order, closings in reverse.
+	var nb int32 = PaCount(boxes)
+	var n int32 = int32(len(stepsV)) / 2
+	var first *port.Cells = port.NewCells()
+	var last *port.Cells = port.NewCells()
+	var opens *port.Cells = port.NewCells()
+	var closes *port.Cells = port.NewCells()
+	var chain *port.Cells = port.NewCells()
+	var made int32 = 0
+	port.CellsDrop(out, 0)
+	port.CellsFill(first, nb, -1)
+	port.CellsFill(last, nb, -1)
+	// Each box's own first and last step, then its subtree's: a child
+	// after its parent, so the boxes from the last up fold into parents.
+	var i int32 = 0
+	for i < n {
+		var b int32 = stepsV[i*2]
+		if (b >= 0) && (b < nb) {
+			if port.CellsAt(first, b) < 0 {
+				port.CellsSet(first, b, i)
+			}
+			port.CellsSet(last, b, i)
+		}
+		i += 1
+	}
+	var bx int32 = nb - 1
+	for bx >= 0 {
+		var up int32 = PaParent(boxes, bx)
+		var lo int32 = port.CellsAt(first, bx)
+		if (up >= 0) && (lo >= 0) {
+			var hi int32 = port.CellsAt(last, bx)
+			var ulo int32 = port.CellsAt(first, up)
+			if (ulo < 0) || (lo < ulo) {
+				port.CellsSet(first, up, lo)
+			}
+			if hi > port.CellsAt(last, up) {
+				port.CellsSet(last, up, hi)
+			}
+		}
+		bx -= 1
+	}
+	// A list a step of the groups opening before it and one of those
+	// closing after it: `opens`/`closes` hold each step's head, `chain`
+	// a group's next opening (cell 2g) and next closing (2g + 1).
+	port.CellsFill(opens, n, -1)
+	port.CellsFill(closes, n, -1)
+	port.CellsFill(chain, nb*2, -1)
+	var otail *port.Cells = port.NewCells()
+	var g int32 = 0
+	port.CellsFill(otail, n, -1)
+	for g < nb {
+		if (g < int32(len(groupedV))) && (groupedV[g] == 1) {
+			var at int32 = port.CellsAt(first, g)
+			if at >= 0 {
+				if port.CellsAt(otail, at) < 0 {
+					port.CellsSet(opens, at, g)
+				}
+				if port.CellsAt(otail, at) >= 0 {
+					port.CellsSet(chain, port.CellsAt(otail, at)*2, g)
+				}
+				port.CellsSet(otail, at, g)
+				made += 1
+			}
+		}
+		g += 1
+	}
+	var ctail *port.Cells = port.NewCells()
+	var h int32 = nb - 1
+	port.CellsFill(ctail, n, -1)
+	for h >= 0 {
+		if (h < int32(len(groupedV))) && (groupedV[h] == 1) {
+			var to int32 = port.CellsAt(last, h)
+			if to >= 0 {
+				if port.CellsAt(ctail, to) < 0 {
+					port.CellsSet(closes, to, h)
+				}
+				if port.CellsAt(ctail, to) >= 0 {
+					port.CellsSet(chain, (port.CellsAt(ctail, to)*2)+1, h)
+				}
+				port.CellsSet(ctail, to, h)
+			}
+		}
+		h -= 1
+	}
+	var k int32 = 0
+	for k < n {
+		var o int32 = port.CellsAt(opens, k)
+		var c int32 = port.CellsAt(closes, k)
+		for o >= 0 {
+			paEmit(out, o, PaGroupBegin())
+			o = port.CellsAt(chain, o*2)
+		}
+		port.CellsPush(out, stepsV[k*2])
+		port.CellsPush(out, stepsV[(k*2)+1])
+		for c >= 0 {
+			paEmit(out, c, PaGroupEnd())
+			c = port.CellsAt(chain, (c*2)+1)
+		}
+		k += 1
+	}
+	return made
+}
+
 func PaUnitWalk(boxes *port.Cells, g int32, mode int32, out *port.Cells) int32 {
 	// One painting unit: `mode` 0 is a real stacking context and
 	// runs all ten of Appendix E's steps; `mode` 1 is a PSEUDO one

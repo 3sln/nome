@@ -2028,14 +2028,16 @@ pub fn sg_paint(asset: &mut crate::port::Cells, width: i32, height: i32, mut tap
     let pd: &mut crate::port::Cells = &mut crate::port::Cells::new();
     return sg_paint_text(faces, fontdata, uni, wc, pd, asset, width, height, tape);
 }
-pub fn sg_css_mask(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, reference: &[u8], el: i32, w: i32, h: i32, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
-    let styles: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let values: &mut crate::port::Cells = &mut crate::port::Cells::new();
+pub fn sg_css_mask(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, reference: &[u8], el: i32, w: i32, h: i32, mode: i32, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(styles) == 0 {
+        ss_build(nodes, attrs, text, 0, styles, values);
+    }
     let computed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let built_styles: i32 = crate::port::cells_len(styles);
+    let built_values: i32 = crate::port::cells_len(values);
     let content: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
-    ss_build(nodes, attrs, text, 0, styles, values);
     ss_source_compute(nodes, styles, values, el, computed);
     crate::port::cells_set(computed, 27, 0);
     crate::port::cells_set(computed, 50, crate::port::cells_len(styles) + 1);
@@ -2048,7 +2050,10 @@ pub fn sg_css_mask(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cell
     }
     sg_rect(path, 0, 0, w * 16, h * 16, 0, 0, 64);
     dl_put_curve(content, 0, 0, -1, path);
-    return sg_effects(&[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, nodes, attrs, text, styles, values, el, computed, w * 16, h * 16, 64, 0, content, out);
+    let drawn: i32 = sg_effects(&[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, nodes, attrs, text, styles, values, el, computed, w * 16, h * 16, 64, 0, content, out);
+    crate::port::cells_drop(styles, built_styles);
+    crate::port::cells_drop(values, built_values);
+    return drawn;
 }
 pub fn sg_html_fe_image(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, fe: i32, vw: i32, vh: i32, loops: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(tape, 0);

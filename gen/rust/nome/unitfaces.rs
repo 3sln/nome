@@ -209,6 +209,139 @@ pub fn uf_metrics(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells,
     }
     return asked;
 }
+pub fn uf_spells_from(t: &[u8], from: i32) -> i32 {
+    // `uf-spells-lh` over the bytes from `from` on.
+    let n: i32 = crate::port::blob_len(t);
+    let mut j: i32 = from;
+    if j < 0 {
+        j = 0;
+    }
+    while (j + 1) < n {
+        let a: i32 = crate::port::blob_u8(t, j);
+        if (a == 108) || (a == 76) {
+            let b: i32 = crate::port::blob_u8(t, j + 1);
+            if (b == 104) || (b == 72) {
+                return 1;
+            }
+        }
+        j += 1;
+    }
+    return 0;
+}
+pub fn uf_node_marks(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, mut marks: &mut crate::port::Cells) -> i32 {
+    // The marks `uf-metrics` makes for node `el`'s own rows.
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return 0;
+    }
+    let mut k: i32 = 0;
+    while k < ul_text_count() {
+        uf_mark(t, rows, nodes, el, ul_slot(k), marks);
+        k += 1;
+    }
+    uf_mark(t, rows, nodes, el, us_font_size(), marks);
+    return crate::port::cells_len(marks);
+}
+pub(crate) fn uf_ask(faces: &[&[u8]], t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, w: i32, mut um: &mut crate::port::Cells) -> i32 {
+    // One mark's entry, as `uf-metrics` asks it: once, an element's.
+    let at: i32 = w * ul_um_stride();
+    if crate::port::cells_at(um, at) == 0 {
+        if node_at(nodes, w, nf_kind()) == nk_element() {
+            let f: i32 = tf_face_of(t, rows, nodes, ff, fnm, ftx, memo, w);
+            if f < ((faces).len() as i32) {
+                let b: &[u8] = (faces)[(f) as usize];
+                let zero: i32 = glyph_for(b, 48);
+                crate::port::cells_set(um, at, units_per_em(b));
+                crate::port::cells_set(um, at + 1, x_height(b));
+                crate::port::cells_set(um, at + 3, hhea_ascender(b));
+                crate::port::cells_set(um, at + 4, 0 - hhea_descender(b));
+                if zero > 0 {
+                    crate::port::cells_set(um, at + 2, uf_zero_advance(t, rows, w, b, zero));
+                }
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+pub fn uf_metrics_base(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, full: i32, extra: &mut crate::port::Cells, spells: i32, last: i32, mut um: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells) -> i32 {
+    let n: i32 = node_count(nodes);
+    let marks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut top: i32 = -1;
+    let mut e: i32 = 0;
+    crate::port::cells_drop(um, 0);
+    if ((faces).len() as i32) == 0 {
+        if spells == 1 {
+            crate::port::cells_fill(um, full * ul_um_stride(), 0);
+        }
+        return 0;
+    }
+    while e < n {
+        if node_at(nodes, e, nf_kind()) == nk_element() {
+            let mut k: i32 = 0;
+            while k < ul_text_count() {
+                uf_mark(t, rows, nodes, e, ul_slot(k), marks);
+                k += 1;
+            }
+            uf_mark(t, rows, nodes, e, us_font_size(), marks);
+        }
+        e += 1;
+    }
+    e = 0;
+    while e < crate::port::cells_len(extra) {
+        if crate::port::cells_at(extra, e) < n {
+            crate::port::cells_push(marks, crate::port::cells_at(extra, e));
+        }
+        e += 1;
+    }
+    if spells == 1 {
+        let mut q: i32 = 0;
+        while q < n {
+            if node_at(nodes, q, nf_kind()) == nk_element() {
+                crate::port::cells_push(marks, q);
+            }
+            q += 1;
+        }
+    }
+    if last == 1 {
+        top = n;
+    }
+    if (crate::port::cells_len(marks) == 0) && (top < 0) {
+        return 0;
+    }
+    let mut j: i32 = 0;
+    while j < crate::port::cells_len(marks) {
+        if crate::port::cells_at(marks, j) > top {
+            top = crate::port::cells_at(marks, j);
+        }
+        j += 1;
+    }
+    crate::port::cells_fill(um, (top + 1) * ul_um_stride(), 0);
+    tf_face_set(faces, fdesc, fspan, full, ff, fnm, ftx, cover, ranges, memo);
+    let mut m: i32 = 0;
+    while m < crate::port::cells_len(marks) {
+        uf_ask(faces, t, rows, nodes, ff, fnm, ftx, memo, crate::port::cells_at(marks, m), um);
+        m += 1;
+    }
+    return crate::port::cells_len(marks);
+}
+pub fn uf_metrics_last(faces: &[&[u8]], t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut um: &mut crate::port::Cells) -> i32 {
+    // The area's own entry in a `uf-metrics-base` `um`, asked afresh:
+    // its memo and its entry emptied first.
+    let at: i32 = el * ul_um_stride();
+    let mut k: i32 = 0;
+    if (at + ul_um_stride()) > crate::port::cells_len(um) {
+        return 0;
+    }
+    while k < ul_um_stride() {
+        crate::port::cells_set(um, at + k, 0);
+        k += 1;
+    }
+    if crate::port::cells_len(memo) > (3 + (2 * el)) {
+        crate::port::cells_set(memo, 2 + (2 * el), -1);
+        crate::port::cells_set(memo, 3 + (2 * el), -1);
+    }
+    return uf_ask(faces, t, rows, nodes, ff, fnm, ftx, memo, el, um);
+}
 pub fn uf_used_fill(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, share: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {
     // `ul-fill` with the face table's `ch` and `ex`: every host's and
     // every synthetic document's door to the used lengths (D1213).

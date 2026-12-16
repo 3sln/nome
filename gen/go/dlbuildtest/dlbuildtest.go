@@ -682,6 +682,84 @@ func TestAGroupBracketsItsSubtree(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(out, 10), 3, "before box 3")
 }
 
+func epCopyCells(from *port.Cells, to *port.Cells) int32 {
+	fromV := from.V
+	var i int32 = 0
+	for i < int32(len(fromV)) {
+		port.CellsPush(to, fromV[i])
+		i += 1
+	}
+	return 0
+}
+
+func TestEveryGroupAtOnceIsEveryGroupInTurn(t *testing.T) {
+	var seed int32 = 7
+	var trial int32 = 0
+	for trial < 60 {
+		var boxes *port.Cells = port.NewCells()
+		var steps *port.Cells = port.NewCells()
+		var grouped *port.Cells = port.NewCells()
+		var turn *port.Cells = port.NewCells()
+		var next *port.Cells = port.NewCells()
+		var once *port.Cells = port.NewCells()
+		var nb int32 = 2 + (trial % 23)
+		var b int32 = 0
+		var k int32 = 0
+		for b < nb {
+			seed = ((seed * 1103) + 12345) % 65536
+			if b == 0 {
+				pushPbox(boxes, -1)
+			}
+			if b > 0 {
+				// Mostly under the box just before (deep chains), else any earlier one.
+				if (seed % 4) < 2 {
+					pushPbox(boxes, b-1)
+				}
+				if (seed % 4) >= 2 {
+					pushPbox(boxes, (seed/4)%b)
+				}
+			}
+			seed = ((seed * 1103) + 12345) % 65536
+			if (seed % 3) < 1 {
+				port.CellsPush(grouped, 1)
+			}
+			if (seed % 3) >= 1 {
+				port.CellsPush(grouped, 0)
+			}
+			b += 1
+		}
+		for k < (nb + (trial % 7)) {
+			seed = ((seed * 1103) + 12345) % 65536
+			port.CellsPush(steps, seed%nb)
+			port.CellsPush(steps, paint.PaBgColor())
+			k += 1
+		}
+		epCopyCells(steps, turn)
+		var g int32 = 0
+		var made int32 = 0
+		for g < nb {
+			if port.CellsAt(grouped, g) == 1 {
+				made += paint.PaGroupMarks(boxes, turn, g, next)
+				port.CellsDrop(turn, 0)
+				epCopyCells(next, turn)
+			}
+			g += 1
+		}
+		port.AssertEq(t, paint.PaGroupAll(boxes, steps, grouped, once), made, "the groups bracketed")
+		port.AssertEq(t, port.CellsLen(once), port.CellsLen(turn), "the tape's length")
+		var i int32 = 0
+		var same int32 = 1
+		for i < port.CellsLen(turn) {
+			if port.CellsAt(once, i) != port.CellsAt(turn, i) {
+				same = 0
+			}
+			i += 1
+		}
+		port.AssertEq(t, same, 1, "the tape, cell by cell")
+		trial += 1
+	}
+}
+
 func TestAGroupIsWrittenAtItsAlpha(t *testing.T) {
 	var order *port.Cells = port.NewCells()
 	var placed *port.Cells = port.NewCells()

@@ -302,7 +302,184 @@ final class Footpara {
         }
         return 0;
     }
-    public static int fpLayout(Port.Cells sourceboxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells records, int from, int want, Port.Cells cursor, Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, Port.Cells info, Port.Cells nextcursor, Port.Cells nextstate, Port.Cells status, Port.Cells tape, Port.Cells plinks, Port.Cells anchors, Port.Cells unicode) {
+    public static int fpSame(Port.Cells a, Port.Cells b) {
+        if (Port.cellsLen(a) != Port.cellsLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < Port.cellsLen(a)) {
+            if (Port.cellsAt(a, i) != Port.cellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int fpFinished(Port.Cells nodes, Port.Cells state, Port.Cells records, int from, int want, Port.Cells out) {
+        // D1749: the finished nodes (state 2) of the notes `from` on, `want`
+        // of them, each note's DOM subtree in document order, into `out`.
+        Port.cellsDrop(out, 0);
+        int r = from;
+        while (r < (from + want)) {
+            int note = Footnote.fnRecordAt(records, r, 1);
+            int at = note;
+            while (at >= 0) {
+                if ((at < Port.cellsLen(state)) && (Port.cellsAt(state, at) == 2)) {
+                    Port.cellsPush(out, at);
+                }
+                int down = Dom.nodeAt(nodes, at, Dom.nfFirst());
+                if (down >= 0) {
+                    at = down;
+                } else {
+                    int up = at;
+                    int next = -1;
+                    while ((up >= 0) && (next < 0)) {
+                        if (up == note) {
+                            up = -1;
+                        } else if (Dom.nodeAt(nodes, up, Dom.nfNext()) >= 0) {
+                            next = Dom.nodeAt(nodes, up, Dom.nfNext());
+                        } else {
+                            up = Dom.nodeAt(nodes, up, Dom.nfParent());
+                        }
+                    }
+                    at = next;
+                }
+            }
+            r += 1;
+        }
+        return Port.cellsLen(out);
+    }
+    public static int fpAreaLengths(byte[][] faces, byte[] fdesc, Port.Cells fspan, byte[] t, Port.Cells rows, Port.Cells nodes, byte[] lt, Port.Cells localrows, Port.Cells ns, int area, int root, int vw, int vh, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells um, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lhs) {
+        // Answers 1 when the document was filled again (a new key). `lhs` is
+        // the fill's `lh` memo (`ul-fill-lhs`), kept with the base: a node a
+        // cell, the area's emptied each call.
+        Port.Cells marks = Port.newCells();
+        Port.Cells key = Port.newCells();
+        int spelt = 0;
+        int spells = 0;
+        int last = 0;
+        int i = 0;
+        int refilled = 0;
+        if (Port.cellsLen(wkey) > 0) {
+            spelt = Port.cellsAt(wkey, 0);
+        } else {
+            spelt = Unitfaces.ufSpellsFrom(t, 0);
+        }
+        spells = spelt;
+        if (spells == 0) {
+            spells = Unitfaces.ufSpellsFrom(lt, Port.blobLen(t) - 1);
+        }
+        Unitfaces.ufNodeMarks(lt, localrows, ns, area, marks);
+        if (spells == 1) {
+            last = 1;
+        }
+        Port.cellsPush(key, spelt);
+        Port.cellsPush(key, spells);
+        Port.cellsPush(key, 0);
+        // The area's marks but itself, ascending, once each.
+        while (i < Port.cellsLen(marks)) {
+            int m = Port.cellsAt(marks, i);
+            if (m == area) {
+                last = 1;
+            }
+            if ((m >= 0) && (m < area)) {
+                int at = 3;
+                int dup = 0;
+                while ((at < Port.cellsLen(key)) && (Port.cellsAt(key, at) < m)) {
+                    at += 1;
+                }
+                if ((at < Port.cellsLen(key)) && (Port.cellsAt(key, at) == m)) {
+                    dup = 1;
+                }
+                if (dup == 0) {
+                    Port.cellsPush(key, 0);
+                    int q = Port.cellsLen(key) - 1;
+                    while (q > at) {
+                        Port.cellsSet(key, q, Port.cellsAt(key, q - 1));
+                        q -= 1;
+                    }
+                    Port.cellsSet(key, at, m);
+                }
+            }
+            i += 1;
+        }
+        Port.cellsSet(key, 2, last);
+        if (fpSame(key, wkey) == 0) {
+            Port.Cells extra = Port.newCells();
+            int f = -1;
+            int end = 0;
+            refilled = 1;
+            Port.cellsDrop(wkey, 0);
+            i = 0;
+            while (i < Port.cellsLen(key)) {
+                Port.cellsPush(wkey, Port.cellsAt(key, i));
+                i += 1;
+            }
+            i = 3;
+            while (i < Port.cellsLen(key)) {
+                Port.cellsPush(extra, Port.cellsAt(key, i));
+                i += 1;
+            }
+            Unitfaces.ufMetricsBase(faces, fdesc, fspan, t, rows, nodes, area + 1, extra, spells, last, um, ff, fnm, ftx, cover, ranges, memo);
+            Port.cellsDrop(sizes, 0);
+            Port.cellsDrop(lens, 0);
+            Port.cellsDrop(wplans, 0);
+            Usedlen.ulIndexRoom(lens, area + 1);
+            Usedlen.ulLhMemo(lhs, nodes, um, root);
+            Port.cellsPush(lhs, -1);
+            Usedlen.ulFillLhs(t, rows, nodes, sizes, lens, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), um, Port.newCells(), root, vw, vh, lhs, 0);
+            f = Lengthplans.lpFooter(lens);
+            end = Port.cellsLen(lens);
+            if (f >= 0) {
+                end = Port.cellsAt(lens, f);
+            }
+            Port.cellsPush(wplans, Port.cellsLen(sizes));
+            Port.cellsPush(wplans, end);
+            Port.cellsPush(wplans, Usedlen.ulFilled(lens));
+            i = end;
+            while (i < Port.cellsLen(lens)) {
+                Port.cellsPush(wplans, Port.cellsAt(lens, i));
+                i += 1;
+            }
+        }
+        // The area's own metrics, then its lengths.
+        if ((last == 1) && ((faces).length > 0)) {
+            Unitfaces.ufMetricsLast(faces, lt, localrows, ns, area, ff, fnm, ftx, memo, um);
+        }
+        if ((2 + area) < Port.cellsLen(lhs)) {
+            Port.cellsSet(lhs, 2 + area, -1);
+        }
+        Usedlen.ulFillLhs(lt, localrows, ns, sizes, lens, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), um, Port.newCells(), root, vw, vh, lhs, 0);
+        return refilled;
+    }
+    public static int fpBaseRestore(Port.Cells sizes, Port.Cells lens, Port.Cells wplans) {
+        if (Port.cellsLen(wplans) < 3) {
+            return 0;
+        }
+        int filled = Port.cellsAt(wplans, 2);
+        int now = Usedlen.ulFilled(lens);
+        int e = filled;
+        int i = 3;
+        Port.cellsDrop(sizes, Port.cellsAt(wplans, 0));
+        Port.cellsDrop(lens, Port.cellsAt(wplans, 1));
+        while (e < now) {
+            Port.cellsSet(lens, Usedlen.ulIndexBase() + e, -1);
+            e += 1;
+        }
+        Port.cellsSet(lens, 2, filled);
+        while (i < Port.cellsLen(wplans)) {
+            Port.cellsPush(lens, Port.cellsAt(wplans, i));
+            i += 1;
+        }
+        return 1;
+    }
+    public static int fpLayout(Port.Cells sourceboxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells records, int from, int want, Port.Cells cursor, Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, Port.Cells info, Port.Cells nextcursor, Port.Cells nextstate, Port.Cells status, Port.Cells tape, Port.Cells plinks, Port.Cells anchors, Port.Cells unicode, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells wum, Port.Cells wff, Port.Cells wfnm, Port.Cells wftx, Port.Cells wcover, Port.Cells wranges, Port.Cells wmemo, Port.Cells ns, Port.Cells wlhs) {
+        // D1749 (ST40 (d)): `sizes` ... `wmemo`, `wlhs` are the RUN'S: the document's
+        // used lengths filled once a key (`fp-area-lengths`); and `ns`, its
+        // node arena copied once a run: a call appends the area, links the
+        // notes under it and empties finished texts' spans, then undoes it.
+        // used lengths filled once a key (`fp-area-lengths`); a call extends
+        // them to its area and puts them back (`fp-base-restore`).
         Port.cellsDrop(info, 0);
         Port.cellsDrop(status, 0);
         Port.cellsDrop(tape, 0);
@@ -317,16 +494,14 @@ final class Footpara {
             Port.cellsPush(info, 0);
             return 0;
         }
-        Port.Cells ns = Port.newCells();
-        Port.Cells txt = Port.newCells();
+        Port.Cells undo = Port.newCells();
+        Port.Cells txt = text;
         Port.Cells localrows = Port.newCells();
         Port.Bytes mt = Port.newBytes();
         Port.Cells pg = Port.newCells();
         Port.Cells boxes = Port.newCells();
         Port.Cells kids = Port.newCells();
         Port.Cells disp = Port.newCells();
-        Port.Cells sizes = Port.newCells();
-        Port.Cells lens = Port.newCells();
         Port.Cells facts = Port.newCells();
         Port.Cells model = Port.newCells();
         Port.Cells brk = Port.newCells();
@@ -347,8 +522,10 @@ final class Footpara {
         int previous = -1;
         int complete = 0;
         int started = 0;
-        fpCopy(nodes, ns);
-        fpCopy(text, txt);
+        // D1749: the text arena is read only here, so it is not copied.
+        if (Port.cellsLen(ns) == 0) {
+            fpCopy(nodes, ns);
+        }
         fpCopy(pgen, pg);
         while (i < Port.blobLen(t)) {
             Port.bytesPush(mt, Port.blobU8(t, i));
@@ -356,13 +533,13 @@ final class Footpara {
         }
         int area = Dom.newElement(ns, 0, 0, -1, 0);
         Port.Cells own = Port.newCells();
+        Port.Cells fin = Port.newCells();
         Port.cellsPush(own, area);
+        fpFinished(ns, state, records, from, want, fin);
         i = 0;
-        while (i < Port.cellsLen(state)) {
-            if (Port.cellsAt(state, i) == 2) {
-                if (Dom.nodeAt(ns, i, Dom.nfKind()) != Dom.nkText()) {
-                    Port.cellsPush(own, i);
-                }
+        while (i < Port.cellsLen(fin)) {
+            if (Dom.nodeAt(ns, Port.cellsAt(fin, i), Dom.nfKind()) != Dom.nkText()) {
+                Port.cellsPush(own, Port.cellsAt(fin, i));
             }
             i += 1;
         }
@@ -374,13 +551,15 @@ final class Footpara {
         Usedtext.utLocal(rows, area + 1, own, localrows);
         fpRootRow(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows);
         i = 0;
-        while (i < Port.cellsLen(state)) {
-            if (Port.cellsAt(state, i) == 2) {
-                if (Dom.nodeAt(ns, i, Dom.nfKind()) == Dom.nkText()) {
-                    Dom.nodePut(ns, i, Dom.nfSpan(), 0);
-                } else {
-                    fpWord(localrows, mt, i, Usedtext.usDisplay(), 0, 4);
-                }
+        while (i < Port.cellsLen(fin)) {
+            int el = Port.cellsAt(fin, i);
+            if (Dom.nodeAt(ns, el, Dom.nfKind()) == Dom.nkText()) {
+                Port.cellsPush(undo, el);
+                Port.cellsPush(undo, Dom.nfSpan());
+                Port.cellsPush(undo, Dom.nodeAt(ns, el, Dom.nfSpan()));
+                Dom.nodePut(ns, el, Dom.nfSpan(), 0);
+            } else {
+                fpWord(localrows, mt, el, Usedtext.usDisplay(), 0, 4);
             }
             i += 1;
         }
@@ -394,11 +573,20 @@ final class Footpara {
         while (i < (from + want)) {
             int el = Footnote.fnRecordAt(records, i, 1);
             fpWord(localrows, mt, el, Usedtext.usFloat(), 0, 4);
+            Port.cellsPush(undo, el);
+            Port.cellsPush(undo, Dom.nfNext());
+            Port.cellsPush(undo, Dom.nodeAt(ns, el, Dom.nfNext()));
+            Port.cellsPush(undo, el);
+            Port.cellsPush(undo, Dom.nfPrev());
+            Port.cellsPush(undo, Dom.nodeAt(ns, el, Dom.nfPrev()));
             Dom.nodePut(ns, el, Dom.nfNext(), -1);
             Dom.nodePut(ns, el, Dom.nfPrev(), previous);
             if (previous < 0) {
                 Dom.nodePut(ns, area, Dom.nfFirst(), el);
             } else {
+                Port.cellsPush(undo, previous);
+                Port.cellsPush(undo, Dom.nfNext());
+                Port.cellsPush(undo, Dom.nodeAt(ns, previous, Dom.nfNext()));
                 Dom.nodePut(ns, previous, Dom.nfNext(), el);
             }
             Dom.nodePut(ns, area, Dom.nfLast(), el);
@@ -406,7 +594,9 @@ final class Footpara {
             i += 1;
         }
         byte[] lt = Port.bytesBlob(mt);
-        Unitfaces.ufUsedFill(faces, fdesc, fspan, lt, localrows, ns, sizes, lens, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), root, vw, vh);
+        // D1749: the document's lengths are the run's; this fills the
+        // area's, as the whole fill (`uf-used-fill`) did.
+        fpAreaLengths(faces, fdesc, fspan, t, rows, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wlhs);
         Layoutfill.loDisplay(ns, attrs, txt, lt, localrows, imgs, 1, area, pimg, Port.newCells(), Port.newCells(), disp);
         i = from;
         while (i < (from + want)) {
@@ -553,15 +743,23 @@ final class Footpara {
             }
             i = Displaylist.dlNext(tape, i);
         }
+        fpBaseRestore(sizes, lens, wplans);
+        // D1749: the run's node arena as it was, last change first.
+        int u = Port.cellsLen(undo) - 3;
+        while (u >= 0) {
+            Dom.nodePut(ns, Port.cellsAt(undo, u), Port.cellsAt(undo, u + 1), Port.cellsAt(undo, u + 2));
+            u -= 3;
+        }
+        Port.cellsDrop(ns, Dom.nodeCount(nodes) * Dom.nodeStride());
         return started;
     }
-    public static int fpCosts(Port.Cells sourceboxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells records, int from, int count, Port.Cells cursor, Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, Port.Cells costs, Port.Cells complete) {
+    public static int fpCosts(Port.Cells sourceboxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells records, int from, int count, Port.Cells cursor, Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, Port.Cells costs, Port.Cells complete, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells wum, Port.Cells wff, Port.Cells wfnm, Port.Cells wftx, Port.Cells wcover, Port.Cells wranges, Port.Cells wmemo, Port.Cells wns, Port.Cells wlhs) {
         int i = from;
         int want = 1;
         int previous = 0;
         Port.Cells info = Port.newCells();
         Port.Cells nc = Port.newCells();
-        Port.Cells ns = Port.newCells();
+        Port.Cells nstate = Port.newCells();
         Port.Cells status = Port.newCells();
         Port.Cells tape = Port.newCells();
         Port.Cells links = Port.newCells();
@@ -573,7 +771,7 @@ final class Footpara {
             i += 1;
         }
         while (want <= count) {
-            fpLayout(sourceboxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nc, ns, status, tape, links, anchors, unicode);
+            fpLayout(sourceboxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nc, nstate, status, tape, links, anchors, unicode, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wns, wlhs);
             if (Port.cellsAt(info, 2) < want) {
                 return 0;
             }

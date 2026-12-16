@@ -124,8 +124,9 @@
  (let [^I32 ls (mv-lattice lattice)]
   (if (< ls 0) (return 0))
   (let [^I32 os (ov-start images) ^I32 np (rd-fp-count placed) ^Cells ml (new-cells) ^Cells records (new-cells)
-        ^Cells offsets (new-cells) ^:mut ^I32 p 0]
+        ^Cells offsets (new-cells) ^:mut ^Cells sstyles (new-cells) ^:mut ^Cells svalues (new-cells) ^:mut ^I32 p 0]
    (if (< os 0) (return 0))
+   ;; D1748: one SVG cascade a document, built by the first box masked by a local resource.
    (sa-copy lattice (+ ls 1) (cells-at lattice ls) ml)
    (while (< p np)
     (let [^I32 box (rd-fp-at placed p (rd-fp-box)) ^I32 el (bx-at boxes box (bf-el))]
@@ -164,7 +165,7 @@
          (pe-put-fill gray -16777216)
          (if (== (hm-local t (cells-at item 0) (cells-at item 1)) 1)
           (let [^Cells local (new-cells) ^Cells translation (new-cells) ^Cells total (new-cells)]
-           (sg-css-mask nodes attrs text (bytes-blob reference) el w h mode local)
+           (sg-css-mask nodes attrs text (bytes-blob reference) el w h mode sstyles svalues local)
            (sv-matrix translation 65536 0 0 65536 (* x 16) (* y 16)) (vp-compose matrix translation total)
            (dl-put-transform gray total) (sa-copy local 0 (cells-len local) gray) (dl-put-untransform gray))
           (do (if (== mode 2) (set mode 1))

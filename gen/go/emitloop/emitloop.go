@@ -210,7 +210,13 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	var blendActive int32 = usedtext.UtAnyBlend(t, rows)
 	var filterActive int32 = filtervalue.FvEnabled(rows)
 	var maskAny int32 = usedtext.UtAnyMask(t, rows)
+	var grouped *port.Cells = port.NewCells()
+	var groups int32 = 0
 	var g int32 = 0
+	// D1748 (ST40 (e)): the groups are marked here and bracketed
+	// after, all at once (`pa-group-all`), not a copy of every step
+	// each (`pa-group-marks`, groups x steps); the same tape.
+	port.CellsFill(grouped, nb, 0)
 	for g < nb {
 		if (blendActive == 1) && (paint.PaParent(order, g) >= 0) {
 			var el int32 = boxtree.BxAt(boxes, g, boxtree.BfEl())
@@ -223,10 +229,8 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 			port.CellsSet(colours, (g*8)+2, blendvalue.BvPack(alpha, mode, isolated))
 		}
 		if ((filterActive == 1) && (filtervalue.FvActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1)) || ((dlbuild.BgGroupParam(colours, g) != 255) || ((usedtext.UtClipActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1) || ((maskAny == 1) && (usedtext.UtMaskActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1)))) {
-			var marked *port.Cells = port.NewCells()
-			paint.PaGroupMarks(order, steps, g, marked)
-			port.CellsDrop(steps, 0)
-			EpCopy(marked, steps)
+			port.CellsSet(grouped, g, 1)
+			groups += 1
 		}
 		var samplingEl int32 = boxtree.BxAt(boxes, g, boxtree.BfEl())
 		var samplingMode int32 = imagerender.IrMode(t, usedtext.UtFrom(t, rows, samplingEl, usedtext.UsImageRendering()), usedtext.UtTo(t, rows, samplingEl, usedtext.UsImageRendering()))
@@ -236,6 +240,12 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 			port.CellsSet(colours, cell, value+(samplingMode*8192))
 		}
 		g += 1
+	}
+	if groups > 0 {
+		var marked *port.Cells = port.NewCells()
+		paint.PaGroupAll(order, steps, grouped, marked)
+		port.CellsDrop(steps, 0)
+		EpCopy(marked, steps)
 	}
 	paintfill.PfSetRules(boxes, kids, borders)
 	if shadowvalue.SvEnabled(rows) == 1 {

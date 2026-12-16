@@ -411,12 +411,14 @@ final class Svgclip {
         Port.Cells pd = Port.newCells();
         return scWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, el, computed, vw, vh, tolerance, depth, content, out);
     }
-    public static int scCssClip(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] reference, int vw, int vh, Port.Cells box, Port.Cells out) {
-        Port.Cells styles = Port.newCells();
-        Port.Cells values = Port.newCells();
+    public static int scCssClip(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] reference, int vw, int vh, Port.Cells box, Port.Cells styles, Port.Cells values, Port.Cells out) {
+        if (Port.cellsLen(styles) == 0) {
+            Svgstyle.ssBuild(nodes, attrs, text, 0, styles, values);
+        }
         Port.Cells computed = Port.newCells();
+        int builtStyles = Port.cellsLen(styles);
+        int builtValues = Port.cellsLen(values);
         int k = 0;
-        Svgstyle.ssBuild(nodes, attrs, text, 0, styles, values);
         while (k < 28) {
             Port.cellsPush(computed, 0);
             k += 1;
@@ -429,6 +431,9 @@ final class Svgclip {
             Port.cellsPush(values, Port.blobU8(reference, k));
             k += 1;
         }
-        return scResource(new byte[0][], Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), nodes, attrs, text, styles, values, 0, computed, vw, vh, 64, 0, Port.newCells(), box, out);
+        int drawn = scResource(new byte[0][], Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), nodes, attrs, text, styles, values, 0, computed, vw, vh, 64, 0, Port.newCells(), box, out);
+        Port.cellsDrop(styles, builtStyles);
+        Port.cellsDrop(values, builtValues);
+        return drawn;
     }
 }

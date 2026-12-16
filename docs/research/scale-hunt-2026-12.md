@@ -1298,3 +1298,104 @@ document): its cells beyond a cell a node, fixed 8.00x, the dense table
 (D1740's mutant) 63.2x, a row for every element 63.3x, bound 22. Laws hold
 the rest: an owned block not copied, the empty row's writer, the zero row
 (the sparse cascade's equivalence law), each RED.
+
+## 17. ST40 (e) and (d): a grouped box's paint steps, a footnote area's lengths (D1748, D1749)
+
+Two more passes read the whole document once a box or a call (section 16
+sized them; data in `data/d1748/`).
+
+**(e) A grouped box.** Every box that opacity, a blend, a filter, a clip
+path or a mask groups was bracketed by `pa-group-marks` (kin/paint.kin): a
+copy of every paint step of the document into a new arena, then back, for
+each such box, and each step's box walked up to the root to ask whether it
+is in the group -- groups x steps x depth, for any document of many grouped
+boxes (78% of a 200-page masked document's emission allocation, D1740).
+
+Fix: `ep-tagged-paint-inputs` (kin/emitloop.kin) marks the groups in its
+box loop and brackets them all at once (`pa-group-all`): each box's first
+and last step, folded into its parent from the last box up (a parent's
+index is below its children's), then a list a step of the groups opening
+before it (in index order, outermost first) and of those closing after it
+(in reverse), one pass over the steps. The same tape as the groups in turn:
+a mark an earlier group left is inside a later group only when the earlier
+box is a descendant, and then so are its steps, so no mark moves a range;
+the groups opening before one step all hold its box, a chain of ancestors,
+and each later one opened before the first descendant already there. A law
+(dlbuildtest `test-every-group-at-once-is-every-group-in-turn`: 60 random
+trees in tree order, steps in an order not the tree's, groups nested,
+sharing ends and holding no step) holds it to `pa-group-marks` called for
+each group in turn, cell by cell. And a CSS mask or clip path's SVG cascade
+(`sg-css-mask`, `sc-css-clip`) is the caller's: `hm-build` and `hc-build`
+hold one a document, built by the first box that asks, the reference row a
+box pushes dropped before it answers (it was `ss-build` once a box).
+
+Measured (Go allocation and CPU of a stage, `data/d1748/scaling.txt`), 100
+-> 800 pages, a box a page: opacity, emission 46.1x -> 5.1x (CPU 27.6x ->
+6.8x); masks, projection 39.6x -> 8.8x, emission 45.2x -> 32.1x; a masked
+and a clipped box a page with the resources after the content, projection
+52.7x -> 8.9x.
+
+LEFT, sized: (1) the PDF is quadratic in masked or clipped boxes -- every
+page's and every form's `/ExtGState` lists every mask state of the document
+(`pd-resources-reg`, `pd-page-mask-state`; "the same dictionary goes on
+every page"), 1.16 MB at 100 masked pages -> 67.8 MB at 800, and one tall
+page of 50 -> 400 masked and clipped boxes 0.70 -> 41.9 MB; a byte change,
+so not here. (2) `gr-find` walks the nodes to the first element of the id,
+so a resource defined after the content costs every masked or clipped box
+the document: a CSS mask and clip asked n times on a document of ~14n
+nodes, 50 -> 400, 19.2x the CPU with the resources last, 8.3x with them
+first. An id index once a document needs one threaded through `sg-effects`'
+callers to `sm-key` and `sc-resource`'s lookups. `sg-loops` runs only for
+a filter with an feImage.
+
+**(d) A footnote area's lengths.** `fp-layout` (kin/footpara.kin) filled
+every node's used lengths again each call (`uf-used-fill`, no style
+sharing, 193 cells a node, several calls a page) to add one node, the area.
+A node's lengths are a function of its own rows, its writers' and
+ancestors' and of the fill's font metrics (`um`); a call changes no
+length-bearing row of a document node (a note's `float`, a finished note's
+`display`, a text's span), but the area's rows do reach `um` -- whether the
+table spells `lh` (then every element is asked and every node's `lh` record
+written), the writers its `ch`/`ex` measure in, whether the area itself is
+asked. An earlier draft that ignored this differed cell for cell on every
+inline-note document (the `lh` records: the area's bytes spell `lh`).
+
+Fix: the run (`fl-run`) holds the document's fill and `fp-area-lengths`
+keys it by those three (`uf-metrics-base`: the metrics `uf-metrics` builds
+over n + 1 nodes, the area's own entry left to `uf-metrics-last`); a call
+asks the area's metrics, extends the fill to the area (`ul-fill-lhs`, the
+`lh` memo kept with the base) and puts it back (`fp-base-restore`: the
+blocks and plans footer the call wrote dropped, the base's footer appended
+again); a new key fills again. The run also holds the node arena (copied
+once; a call appends the area, links its notes and empties finished texts'
+spans, then undoes them), the text arena is read in place, and a finished
+note's content is handled within the call's notes only (`fp-finished`: the
+area's DOM subtree is all `bt-build` reaches; every finished element of the
+document had been given a block, a `display: none` and a span each call).
+Checked cell for cell against the whole fill on every call of eight note
+documents (576 calls: compact, `ex`/`ch`, `lh` and per-page `@footnote`
+rules, split, nested notes, `footnote-report.html`), and by an engine law
+on six calls of a synthetic table.
+
+Measured: 200 pages of inline notes, projection CPU 18.9 s -> 0.66 s
+(0.035x), allocation 14.3 -> 1.74 GB; per doubling 50 -> 800 after:
+allocation 2.95, 3.24, 3.63, 3.79, CPU 2.17, 2.64, 2.98, 3.24 (main 3.9 at
+100 -> 200). STILL QUADRATIC: what a call still reads of the whole
+document, by allocation at 200 pages -- the text pass's face memo and line
+metrics (`tf-line-metrics`, `tf-memo-init`, a node each: D1743/D1744's
+module, left to them), `lo-display` (seven cells a node), `ut-local` (the
+index and the sparse rows), the generated-content copy and the cursor and
+state arrays (`fp-copy`, `fp-states`, `fp-anchors`, a cell a node each), and
+the owner loop over the document's boxes for each owner command of the
+area's tape. The ceiling stands at ~11.1M nodes on one inline note: the
+run's fill is the same unshared length pass, once.
+
+Guards (`bb engine "read their own"`): D1748, the projection's allocation
+of n pages each a masked and a clipped box (resources last), 50 -> 400:
+fixed 8.2x, a copy of every step once a group back 37.7x, bound 17; D1748,
+a CSS mask and clip asked once a box of a document of ~100 nodes a box
+(resources first), CPU min of three: fixed 8.3x, the cascade built again a
+box 33.2x (mask) and 32.6x (clip), bound 16; D1749, the area's lengths n calls on a document of
+~14n nodes, CPU min of three (a refill in place allocates nothing new):
+fixed 7.7-7.8x, the document refilled each call 64.0x, bound 22; and the
+law, each call's lengths the whole fill's. Byte identity: remote inventory run 49752077753, 1,834 inputs, 0 changed, four hosts agree (data/d1748/inventory-summary.json); gates on the change (unit, limits, identity, driver, check, harnesses, wpt, reftest, fuzz-replay, repeat, paint, bg-stream, bglazy, cascade, computed, shape) green in the same run.

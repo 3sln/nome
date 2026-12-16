@@ -985,6 +985,19 @@ internal static class Footflow {
         Port.Cells fl = Port.NewCells();
         Port.Cells fa = Port.NewCells();
         Port.Cells fu = Port.NewCells();
+        Port.Cells asizes = Port.NewCells();
+        Port.Cells alens = Port.NewCells();
+        Port.Cells aplans = Port.NewCells();
+        Port.Cells akey = Port.NewCells();
+        Port.Cells aum = Port.NewCells();
+        Port.Cells aff = Port.NewCells();
+        Port.Cells afnm = Port.NewCells();
+        Port.Cells aftx = Port.NewCells();
+        Port.Cells acover = Port.NewCells();
+        Port.Cells aranges = Port.NewCells();
+        Port.Cells amemoFaces = Port.NewCells();
+        Port.Cells anodes = Port.NewCells();
+        Port.Cells alhs = Port.NewCells();
         int shared = forceReflow;
         int lastName = firstName;
         Port.Cells gstart = Port.NewCells();
@@ -1224,7 +1237,7 @@ internal static class Footflow {
             if (want > 0) {
                 int noteRoom = Lu.LuMax(1, limit - overhead);
                 if (shared == 1) {
-                    Footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, noteRoom, Port.CellsAt(ainfo, 1), ph - Port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete);
+                    Footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, noteRoom, Port.CellsAt(ainfo, 1), ph - Port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs);
                 } else {
                     FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, want, aw, noteRoom, mode, dir, costs, complete, cache, bodies, children);
                 }
@@ -1333,7 +1346,7 @@ internal static class Footflow {
                 limit = ph;
                 if (prefix > 0) {
                     if (shared == 1) {
-                        Footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, fullRoom, Port.CellsAt(ainfo, 1), ph - Port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete);
+                        Footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, fullRoom, Port.CellsAt(ainfo, 1), ph - Port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs);
                     } else {
                         FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, prefix, aw, fullRoom, mode, dir, costs, complete, cache, bodies, children);
                     }
@@ -1355,7 +1368,7 @@ internal static class Footflow {
             }
             if (shared == 1) {
                 if (count > 0) {
-                    Footpara.FpLayout(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, Lu.LuMax(1, limit - overhead), Port.CellsAt(ainfo, 1), ph - Port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu);
+                    Footpara.FpLayout(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, Lu.LuMax(1, limit - overhead), Port.CellsAt(ainfo, 1), ph - Port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs);
                     Port.CellsPush(footer, page);
                     Port.CellsPush(footer, Port.CellsLen(ft));
                     i = 0;

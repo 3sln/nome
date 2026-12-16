@@ -203,6 +203,139 @@ final class Unitfaces {
         }
         return asked;
     }
+    public static int ufSpellsFrom(byte[] t, int from) {
+        // `uf-spells-lh` over the bytes from `from` on.
+        int n = Port.blobLen(t);
+        int j = from;
+        if (j < 0) {
+            j = 0;
+        }
+        while ((j + 1) < n) {
+            int a = Port.blobU8(t, j);
+            if ((a == 108) || (a == 76)) {
+                int b = Port.blobU8(t, j + 1);
+                if ((b == 104) || (b == 72)) {
+                    return 1;
+                }
+            }
+            j += 1;
+        }
+        return 0;
+    }
+    public static int ufNodeMarks(byte[] t, Port.Cells rows, Port.Cells nodes, int el, Port.Cells marks) {
+        // The marks `uf-metrics` makes for node `el`'s own rows.
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkElement()) {
+            return 0;
+        }
+        int k = 0;
+        while (k < Usedlen.ulTextCount()) {
+            ufMark(t, rows, nodes, el, Usedlen.ulSlot(k), marks);
+            k += 1;
+        }
+        ufMark(t, rows, nodes, el, Usedtext.usFontSize(), marks);
+        return Port.cellsLen(marks);
+    }
+    public static int ufAsk(byte[][] faces, byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells memo, int w, Port.Cells um) {
+        // One mark's entry, as `uf-metrics` asks it: once, an element's.
+        int at = w * Usedlen.ulUmStride();
+        if (Port.cellsAt(um, at) == 0) {
+            if (Dom.nodeAt(nodes, w, Dom.nfKind()) == Dom.nkElement()) {
+                int f = Textfaces.tfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, w);
+                if (f < (faces).length) {
+                    byte[] b = (faces)[f];
+                    int zero = Cmap.glyphFor(b, 48);
+                    Port.cellsSet(um, at, Metrics.unitsPerEm(b));
+                    Port.cellsSet(um, at + 1, Metrics.xHeight(b));
+                    Port.cellsSet(um, at + 3, Metrics.hheaAscender(b));
+                    Port.cellsSet(um, at + 4, 0 - Metrics.hheaDescender(b));
+                    if (zero > 0) {
+                        Port.cellsSet(um, at + 2, ufZeroAdvance(t, rows, w, b, zero));
+                    }
+                    return 1;
+                }
+            }
+        }
+        return 0;
+    }
+    public static int ufMetricsBase(byte[][] faces, byte[] fdesc, Port.Cells fspan, byte[] t, Port.Cells rows, Port.Cells nodes, int full, Port.Cells extra, int spells, int last, Port.Cells um, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo) {
+        int n = Dom.nodeCount(nodes);
+        Port.Cells marks = Port.newCells();
+        int top = -1;
+        int e = 0;
+        Port.cellsDrop(um, 0);
+        if ((faces).length == 0) {
+            if (spells == 1) {
+                Port.cellsFill(um, full * Usedlen.ulUmStride(), 0);
+            }
+            return 0;
+        }
+        while (e < n) {
+            if (Dom.nodeAt(nodes, e, Dom.nfKind()) == Dom.nkElement()) {
+                int k = 0;
+                while (k < Usedlen.ulTextCount()) {
+                    ufMark(t, rows, nodes, e, Usedlen.ulSlot(k), marks);
+                    k += 1;
+                }
+                ufMark(t, rows, nodes, e, Usedtext.usFontSize(), marks);
+            }
+            e += 1;
+        }
+        e = 0;
+        while (e < Port.cellsLen(extra)) {
+            if (Port.cellsAt(extra, e) < n) {
+                Port.cellsPush(marks, Port.cellsAt(extra, e));
+            }
+            e += 1;
+        }
+        if (spells == 1) {
+            int q = 0;
+            while (q < n) {
+                if (Dom.nodeAt(nodes, q, Dom.nfKind()) == Dom.nkElement()) {
+                    Port.cellsPush(marks, q);
+                }
+                q += 1;
+            }
+        }
+        if (last == 1) {
+            top = n;
+        }
+        if ((Port.cellsLen(marks) == 0) && (top < 0)) {
+            return 0;
+        }
+        int j = 0;
+        while (j < Port.cellsLen(marks)) {
+            if (Port.cellsAt(marks, j) > top) {
+                top = Port.cellsAt(marks, j);
+            }
+            j += 1;
+        }
+        Port.cellsFill(um, (top + 1) * Usedlen.ulUmStride(), 0);
+        Textfaces.tfFaceSet(faces, fdesc, fspan, full, ff, fnm, ftx, cover, ranges, memo);
+        int m = 0;
+        while (m < Port.cellsLen(marks)) {
+            ufAsk(faces, t, rows, nodes, ff, fnm, ftx, memo, Port.cellsAt(marks, m), um);
+            m += 1;
+        }
+        return Port.cellsLen(marks);
+    }
+    public static int ufMetricsLast(byte[][] faces, byte[] t, Port.Cells rows, Port.Cells nodes, int el, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells memo, Port.Cells um) {
+        // The area's own entry in a `uf-metrics-base` `um`, asked afresh:
+        // its memo and its entry emptied first.
+        int at = el * Usedlen.ulUmStride();
+        int k = 0;
+        if ((at + Usedlen.ulUmStride()) > Port.cellsLen(um)) {
+            return 0;
+        }
+        while (k < Usedlen.ulUmStride()) {
+            Port.cellsSet(um, at + k, 0);
+            k += 1;
+        }
+        if (Port.cellsLen(memo) > (3 + (2 * el))) {
+            Port.cellsSet(memo, 2 + (2 * el), -1);
+            Port.cellsSet(memo, 3 + (2 * el), -1);
+        }
+        return ufAsk(faces, t, rows, nodes, ff, fnm, ftx, memo, el, um);
+    }
     public static int ufUsedFill(byte[][] faces, byte[] fdesc, Port.Cells fspan, byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells sizes, Port.Cells lens, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells share, Port.Cells cqv, int root, int vw, int vh) {
         // `ul-fill` with the face table's `ch` and `ex`: every host's and
         // every synthetic document's door to the used lengths (D1213).

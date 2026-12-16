@@ -1087,7 +1087,12 @@ pub(crate) fn ul_eval_text(b: &[u8], lfrom: i32, lto: i32, k: i32, el: i32, lw: 
     crate::port::cells_push(lens, sadd);
     return late;
 }
-pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, share: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {
+pub fn ul_fill_lhs(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, share: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut lhs: &mut crate::port::Cells, fresh: i32) -> i32 {
+    // `ul-fill` with the `lh` memo the CALLER's (D1749): laid out here
+    // when `fresh` is 1, else kept from an earlier fill of the same nodes
+    // and font metrics -- a node's `lh` a function of those alone -- so a
+    // fill that extends a filled table by a node reads its ancestors'
+    // from the memo, not again, and pays no cell a node for it.
     // Extend `sizes` and `lens` to every node the table has rows for.
     // The four scratch arenas and `ctx` are the host's, handed in once;
     // nothing in them is read after this returns.
@@ -1108,7 +1113,6 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
     let plan_keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let zones: i32 = ut_sparse_count(rows, us_hyphenate_limit_zone());
     let mixed: &mut Vec<u8> = &mut Vec::<u8>::new();
-    let lhs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut lhdoc: i32 = 0;
     let mut e: i32 = first;
     // D1437: `nome.unitfaces` never hands an empty `um` to a table
@@ -1118,7 +1122,9 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
         lhdoc = 1;
     }
     lp_detach(lens, plan_pool, plan_keys);
-    ul_lh_memo(lhs, nodes, um, root);
+    if fresh == 1 {
+        ul_lh_memo(lhs, nodes, um, root);
+    }
     // D1617: `lens` is INDEXED, one block a style (`ul-index-room`).
     ul_index_room(lens, n);
     crate::port::cells_fill(sizes, n - first, -1);
@@ -1253,6 +1259,12 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
     }
     lp_attach(lens, plan_pool, plan_keys);
     return n;
+}
+pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, share: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {
+    // Extend `sizes` and `lens` to every node the table has rows for,
+    // a memo of its own (`ul-fill-lhs`).
+    let mut lhs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return ul_fill_lhs(t, rows, nodes, sizes, lens, toks, prog, ops, stack, ctx, split, share, um, cqv, root, vw, vh, lhs, 1);
 }
 pub(crate) fn ul_settled_find(tb: &mut Vec<u8>, mixed: &mut Vec<u8>, mx: i32, e: i32) -> i32 {
     // Where the table already holds `mixed`, byte 254 and the suffix

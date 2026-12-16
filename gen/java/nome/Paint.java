@@ -535,6 +535,125 @@ final class Paint {
         }
         return 1;
     }
+    public static int paGroupAll(Port.Cells boxes, Port.Cells steps, Port.Cells grouped, Port.Cells out) {
+        // `steps` with EVERY grouped box's range bracketed at once, into
+        // `out` (D1748, ST40 (e)): `grouped` holds a cell a box, 1 for a
+        // group. Answers the groups bracketed. The same tape as calling
+        // `pa-group-marks` for each grouped box in index order, feeding each
+        // answer to the next -- which copied every step once a group, groups
+        // x steps x depth -- in one pass over the boxes and one over the steps.
+        // 
+        // WHY THE SAME TAPE. A group's range runs from the first step in its
+        // subtree to the last. A mark an earlier group left is inside a later
+        // group only when the earlier box is a descendant, and then its steps
+        // are too, so no mark moves a range: each group's ends sit at its first
+        // and last ORIGINAL step. The groups opening before one step all hold
+        // its box, so they are one chain of ancestors, and each later one opens
+        // before the first descendant already there: outermost first. Those
+        // closing after one step close innermost first. The boxes are in tree
+        // order (a parent's index below its children's), so a chain by index
+        // is a chain by depth: openings in index order, closings in reverse.
+        int nb = paCount(boxes);
+        int n = Port.cellsLen(steps) / 2;
+        Port.Cells first = Port.newCells();
+        Port.Cells last = Port.newCells();
+        Port.Cells opens = Port.newCells();
+        Port.Cells closes = Port.newCells();
+        Port.Cells chain = Port.newCells();
+        int made = 0;
+        Port.cellsDrop(out, 0);
+        Port.cellsFill(first, nb, -1);
+        Port.cellsFill(last, nb, -1);
+        // Each box's own first and last step, then its subtree's: a child
+        // after its parent, so the boxes from the last up fold into parents.
+        int i = 0;
+        while (i < n) {
+            int b = Port.cellsAt(steps, i * 2);
+            if ((b >= 0) && (b < nb)) {
+                if (Port.cellsAt(first, b) < 0) {
+                    Port.cellsSet(first, b, i);
+                }
+                Port.cellsSet(last, b, i);
+            }
+            i += 1;
+        }
+        int bx = nb - 1;
+        while (bx >= 0) {
+            int up = paParent(boxes, bx);
+            int lo = Port.cellsAt(first, bx);
+            if ((up >= 0) && (lo >= 0)) {
+                int hi = Port.cellsAt(last, bx);
+                int ulo = Port.cellsAt(first, up);
+                if ((ulo < 0) || (lo < ulo)) {
+                    Port.cellsSet(first, up, lo);
+                }
+                if (hi > Port.cellsAt(last, up)) {
+                    Port.cellsSet(last, up, hi);
+                }
+            }
+            bx -= 1;
+        }
+        // A list a step of the groups opening before it and one of those
+        // closing after it: `opens`/`closes` hold each step's head, `chain`
+        // a group's next opening (cell 2g) and next closing (2g + 1).
+        Port.cellsFill(opens, n, -1);
+        Port.cellsFill(closes, n, -1);
+        Port.cellsFill(chain, nb * 2, -1);
+        Port.Cells otail = Port.newCells();
+        int g = 0;
+        Port.cellsFill(otail, n, -1);
+        while (g < nb) {
+            if ((g < Port.cellsLen(grouped)) && (Port.cellsAt(grouped, g) == 1)) {
+                int at = Port.cellsAt(first, g);
+                if (at >= 0) {
+                    if (Port.cellsAt(otail, at) < 0) {
+                        Port.cellsSet(opens, at, g);
+                    }
+                    if (Port.cellsAt(otail, at) >= 0) {
+                        Port.cellsSet(chain, Port.cellsAt(otail, at) * 2, g);
+                    }
+                    Port.cellsSet(otail, at, g);
+                    made += 1;
+                }
+            }
+            g += 1;
+        }
+        Port.Cells ctail = Port.newCells();
+        int h = nb - 1;
+        Port.cellsFill(ctail, n, -1);
+        while (h >= 0) {
+            if ((h < Port.cellsLen(grouped)) && (Port.cellsAt(grouped, h) == 1)) {
+                int to = Port.cellsAt(last, h);
+                if (to >= 0) {
+                    if (Port.cellsAt(ctail, to) < 0) {
+                        Port.cellsSet(closes, to, h);
+                    }
+                    if (Port.cellsAt(ctail, to) >= 0) {
+                        Port.cellsSet(chain, (Port.cellsAt(ctail, to) * 2) + 1, h);
+                    }
+                    Port.cellsSet(ctail, to, h);
+                }
+            }
+            h -= 1;
+        }
+        int k = 0;
+        while (k < n) {
+            int o = Port.cellsAt(opens, k);
+            int c = Port.cellsAt(closes, k);
+            while (o >= 0) {
+                paEmit(out, o, paGroupBegin());
+                o = Port.cellsAt(chain, o * 2);
+            }
+            Port.cellsPush(out, Port.cellsAt(steps, k * 2));
+            Port.cellsPush(out, Port.cellsAt(steps, (k * 2) + 1));
+            while (c >= 0) {
+                paEmit(out, c, paGroupEnd());
+                c = Port.cellsAt(chain, (c * 2) + 1);
+            }
+            k += 1;
+        }
+        return made;
+    }
     public static int paUnitWalk(Port.Cells boxes, int g, int mode, Port.Cells out) {
         // One painting unit: `mode` 0 is a real stacking context and
         // runs all ten of Appendix E's steps; `mode` 1 is a PSEUDO one

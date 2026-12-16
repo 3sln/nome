@@ -50,7 +50,7 @@
                                cells-set zlib-each tape-inputs tape-each font-each spill-put]]
             [nome.limits :refer [lk-budget-copy]]
             [nome.tablepaint :refer [tp-paint-inputs]]
-            [nome.paint :refer [pa-parent pa-makes-context pa-count pa-order pa-order-ranked pa-group-marks pa-steps pa-box-at pa-phase-at pa-outline pa-canvas-bg-color]]
+            [nome.paint :refer [pa-parent pa-makes-context pa-count pa-order pa-order-ranked pa-group-marks pa-group-all pa-steps pa-box-at pa-phase-at pa-outline pa-canvas-bg-color]]
             [nome.paintfill :refer [pf-paint-boxes pf-set-rules pf-canvas-fixed
                                     pf-box-rows pf-images pf-lattices pf-hidden]]
             [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
@@ -193,7 +193,12 @@
     (comment "neither.")
     (pf-box-rows boxes nodes t rows sizes lens root vw vh colours borders radii)
     (let [^I32 nb (pa-count order) ^I32 blend-active (ut-any-blend t rows) ^I32 filter-active (fv-enabled rows) ^I32 mask-any (ut-any-mask t rows)
+          ^:mut ^Cells grouped (new-cells) ^:mut ^I32 groups 0
           ^:mut ^I32 g 0]
+      (comment "D1748 (ST40 (e)): the groups are marked here and bracketed")
+      (comment "after, all at once (`pa-group-all`), not a copy of every step")
+      (comment "each (`pa-group-marks`, groups x steps); the same tape.")
+      (cells-fill grouped nb 0)
       (while (< g nb)
         (do (if (and (== blend-active 1) (>= (pa-parent order g) 0))
               (let [^I32 el (bx-at boxes g (bf-el)) ^I32 mode (ut-blend-mode t rows el)
@@ -203,14 +208,16 @@
             (if (or (and (== filter-active 1) (== (fv-active t rows (bx-at boxes g (bf-el))) 1))
                      (or (!= (bg-group-param colours g) 255)
                      (or (== (ut-clip-active t rows (bx-at boxes g (bf-el))) 1) (and (== mask-any 1) (== (ut-mask-active t rows (bx-at boxes g (bf-el))) 1)))))
-              (let [^Cells marked (new-cells)]
-                (pa-group-marks order steps g marked)
-                (cells-drop steps 0)
-                (ep-copy marked steps)))
+              (do (cells-set grouped g 1) (set groups (+ groups 1))))
             (let [^I32 sampling-el (bx-at boxes g (bf-el))
                   ^I32 sampling-mode (ir-mode t (ut-from t rows sampling-el (us-image-rendering)) (ut-to t rows sampling-el (us-image-rendering)))]
               (if (> sampling-mode 0) (let [^I32 cell (+ (* g 8) 2) ^I32 value (cells-at colours cell)] (cells-set colours cell (+ value (* sampling-mode 8192))))))
-            (set g (+ g 1)))))
+            (set g (+ g 1))))
+      (if (> groups 0)
+        (let [^Cells marked (new-cells)]
+          (pa-group-all order steps grouped marked)
+          (cells-drop steps 0)
+          (ep-copy marked steps))))
     (pf-set-rules boxes kids borders)
     (if (== (sv-enabled rows) 1)
     (let [^Cells hidden (new-cells) ^:mut ^I32 hb 0]

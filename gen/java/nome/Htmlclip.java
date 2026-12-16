@@ -683,6 +683,8 @@ final class Htmlclip {
         int np = Round.rdFpCount(placed);
         Port.Cells records = Port.newCells();
         Port.Cells offsets = Port.newCells();
+        Port.Cells sstyles = Port.newCells();
+        Port.Cells svalues = Port.newCells();
         int p = 0;
         if (os < 0) {
             return 0;
@@ -766,7 +768,7 @@ final class Htmlclip {
                     Port.cellsPush(referenceBox, 0);
                     Port.cellsPush(referenceBox, w * 16);
                     Port.cellsPush(referenceBox, h * 16);
-                    Svgclip.scCssClip(nodes, attrs, text, Port.bytesBlob(reference), w * 16, h * 16, referenceBox, svg);
+                    Svgclip.scCssClip(nodes, attrs, text, Port.bytesBlob(reference), w * 16, h * 16, referenceBox, sstyles, svalues, svg);
                     if ((Port.cellsLen(svg) > 5) && (Displaylist.dlOp(svg, 0) == 20)) {
                         Port.Cells mask = Port.newCells();
                         Port.Cells translate = Port.newCells();

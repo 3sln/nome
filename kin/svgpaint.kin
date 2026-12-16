@@ -1044,19 +1044,25 @@
 
 ;; HTML local mask sources use the same SVG cascade, units, recursive resource
 ;; admission and CSS-weighted luminance conversion as SVG masked elements.
+;; D1748 (ST40 (e)): the cascade is the CALLER'S, built here when it is empty
+;; and kept for the next masked box (`hm-build` holds one a document), not
+;; built over the whole document once a box; the reference row this pushes is
+;; dropped again before answering, so the next box reads the table as built.
 (defn ^:pub ^I32 sg-css-mask [^Cells nodes ^Cells attrs ^Cells text ^Blob reference
- ^I32 el ^I32 w ^I32 h ^I32 mode ^:mut ^Cells out]
- (let [^Cells styles (new-cells) ^Cells values (new-cells) ^Cells computed (new-cells)
+ ^I32 el ^I32 w ^I32 h ^I32 mode ^:mut ^Cells styles ^:mut ^Cells values ^:mut ^Cells out]
+ (if (== (cells-len styles) 0) (ss-build nodes attrs text 0 styles values))
+ (let [^Cells computed (new-cells) ^I32 built-styles (cells-len styles) ^I32 built-values (cells-len values)
        ^Cells content (new-cells) ^Cells path (new-cells) ^:mut ^I32 i 0]
-  (ss-build nodes attrs text 0 styles values)
   (ss-source-compute nodes styles values el computed)
   (cells-set computed 27 0) (cells-set computed 50 (+ (cells-len styles) 1)) (cells-set computed 52 mode)
   (cells-push styles (cells-len values)) (cells-push styles (blob-len reference))
   (while (< i (blob-len reference)) (do (cells-push values (blob-u8 reference i)) (set i (+ i 1))))
   (sg-rect path 0 0 (* w 16) (* h 16) 0 0 64) (dl-put-curve content 0 0 -1 path)
-  (return (sg-effects (new-blobs) (new-cells) (new-cells) (new-cells) (new-cells)
-   (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) 0
-   nodes attrs text styles values el computed (* w 16) (* h 16) 64 0 content out))))
+  (let [^I32 drawn (sg-effects (new-blobs) (new-cells) (new-cells) (new-cells) (new-cells)
+                     (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) 0
+                     nodes attrs text styles values el computed (* w 16) (* h 16) 64 0 content out)]
+   (cells-drop styles built-styles) (cells-drop values built-values)
+   (return drawn))))
 
 ;; D1409: A feImage IN AN HTML ELEMENT'S GRAPH. No SVG painter runs for an HTML
 ;; element, so its graph's feImage is drawn here, from the document's own

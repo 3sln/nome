@@ -665,6 +665,82 @@ fn test_a_group_brackets_its_subtree() {
     crate::port::assert_eq(crate::port::cells_at(out, 9), pa_group_end(), "with box 1's end");
     crate::port::assert_eq(crate::port::cells_at(out, 10), 3, "before box 3");
 }
+pub(crate) fn ep_copy_cells(from: &mut crate::port::Cells, mut to: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(from) {
+        crate::port::cells_push(to, crate::port::cells_at(from, i));
+        i += 1;
+    }
+    return 0;
+}
+#[test]
+fn test_every_group_at_once_is_every_group_in_turn() {
+    let mut seed: i32 = 7;
+    let mut trial: i32 = 0;
+    while trial < 60 {
+        let mut boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut steps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut grouped: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut turn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut next: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut once: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let nb: i32 = 2 + (trial % 23);
+        let mut b: i32 = 0;
+        let mut k: i32 = 0;
+        while b < nb {
+            seed = ((seed * 1103) + 12345) % 65536;
+            if b == 0 {
+                push_pbox(boxes, -1);
+            }
+            if b > 0 {
+                // Mostly under the box just before (deep chains), else any earlier one.
+                if (seed % 4) < 2 {
+                    push_pbox(boxes, b - 1);
+                }
+                if (seed % 4) >= 2 {
+                    push_pbox(boxes, (seed / 4) % b);
+                }
+            }
+            seed = ((seed * 1103) + 12345) % 65536;
+            if (seed % 3) < 1 {
+                crate::port::cells_push(grouped, 1);
+            }
+            if (seed % 3) >= 1 {
+                crate::port::cells_push(grouped, 0);
+            }
+            b += 1;
+        }
+        while k < (nb + (trial % 7)) {
+            seed = ((seed * 1103) + 12345) % 65536;
+            crate::port::cells_push(steps, seed % nb);
+            crate::port::cells_push(steps, pa_bg_color());
+            k += 1;
+        }
+        ep_copy_cells(steps, turn);
+        let mut g: i32 = 0;
+        let mut made: i32 = 0;
+        while g < nb {
+            if crate::port::cells_at(grouped, g) == 1 {
+                made += pa_group_marks(boxes, turn, g, next);
+                crate::port::cells_drop(turn, 0);
+                ep_copy_cells(next, turn);
+            }
+            g += 1;
+        }
+        crate::port::assert_eq(pa_group_all(boxes, steps, grouped, once), made, "the groups bracketed");
+        crate::port::assert_eq(crate::port::cells_len(once), crate::port::cells_len(turn), "the tape's length");
+        let mut i: i32 = 0;
+        let mut same: i32 = 1;
+        while i < crate::port::cells_len(turn) {
+            if crate::port::cells_at(once, i) != crate::port::cells_at(turn, i) {
+                same = 0;
+            }
+            i += 1;
+        }
+        crate::port::assert_eq(same, 1, "the tape, cell by cell");
+        trial += 1;
+    }
+}
 #[test]
 fn test_a_group_is_written_at_its_alpha() {
     let order: &mut crate::port::Cells = &mut crate::port::Cells::new();

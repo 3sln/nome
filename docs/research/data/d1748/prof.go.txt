@@ -1,0 +1,89 @@
+// prof FILE [stage-to-profile: project|emit] [profile-out]
+// Prints each stage's Go allocation and CPU; writes an alloc_space profile of one stage.
+package main
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"runtime/pprof"
+	"syscall"
+
+	nomeapi "nome/nome"
+)
+
+func cpuNow() float64 {
+	var r syscall.Rusage
+	syscall.Getrusage(syscall.RUSAGE_SELF, &r)
+	return float64(r.Utime.Sec+r.Stime.Sec) + float64(r.Utime.Usec+r.Stime.Usec)/1e6
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+func main() {
+	src := string(must(os.ReadFile(os.Args[1])))
+	which := ""
+	if len(os.Args) > 2 {
+		which = os.Args[2]
+	}
+	if which != "" {
+		runtime.MemProfileRate = 64 * 1024
+	}
+	var m0, m1 runtime.MemStats
+	var t0 float64
+	begin := func() { runtime.GC(); runtime.ReadMemStats(&m0); t0 = cpuNow() }
+	end := func(name string) {
+		c := cpuNow() - t0
+		runtime.ReadMemStats(&m1)
+		fmt.Printf("%s cpu %.3f alloc %.4g\n", name, c, float64(m1.TotalAlloc-m0.TotalAlloc))
+	}
+	e := must(nomeapi.New(nomeapi.NewConfig()))
+	begin()
+	d := must(e.Expand(src))
+	end("expand")
+	begin()
+	must(d.Resolve(e))
+	end("resolve")
+	m := nomeapi.Medium{Inline: 200 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}
+	if os.Getenv("TALL") != "" {
+		m = nomeapi.Medium{Inline: 200 * 64, FirstRoom: 30000 * 64, NextRoom: 30000 * 64}
+	}
+	if which == "project" {
+		runtime.GC()
+		pprof.Lookup("allocs").WriteTo(new(nopW), 0)
+	}
+	if cp := os.Getenv("CPUPROF"); cp != "" {
+		f := must(os.Create(cp))
+		pprof.StartCPUProfile(f)
+		defer pprof.StopCPUProfile()
+	}
+	begin()
+	p := must(e.Project(d, m))
+	end("project")
+	if which == "project" {
+		f := must(os.Create(os.Args[3]))
+		pprof.Lookup("allocs").WriteTo(f, 0)
+		f.Close()
+	}
+	begin()
+	pdf := must(e.Emit(p, d))
+	end("emit")
+	if which == "emit" {
+		f := must(os.Create(os.Args[3]))
+		pprof.Lookup("allocs").WriteTo(f, 0)
+		f.Close()
+	}
+	fmt.Printf("pages %d pdf %d\n", p.Pages(), len(pdf))
+	if po := os.Getenv("PDF_OUT"); po != "" {
+		os.WriteFile(po, pdf, 0644)
+	}
+}
+
+type nopW struct{}
+
+func (nopW) Write(b []byte) (int, error) { return len(b), nil }

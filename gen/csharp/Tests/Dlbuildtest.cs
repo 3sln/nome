@@ -657,6 +657,82 @@ public static class Dlbuildtest {
         Port.AssertEq(Port.CellsAt(@out, 9), Paint.PaGroupEnd(), "with box 1's end");
         Port.AssertEq(Port.CellsAt(@out, 10), 3, "before box 3");
     }
+    internal static int EpCopyCells(Port.Cells from, Port.Cells to) {
+        int i = 0;
+        while (i < Port.CellsLen(from)) {
+            Port.CellsPush(to, Port.CellsAt(from, i));
+            i += 1;
+        }
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestEveryGroupAtOnceIsEveryGroupInTurn() {
+        int seed = 7;
+        int trial = 0;
+        while (trial < 60) {
+            Port.Cells boxes = Port.NewCells();
+            Port.Cells steps = Port.NewCells();
+            Port.Cells grouped = Port.NewCells();
+            Port.Cells turn = Port.NewCells();
+            Port.Cells next = Port.NewCells();
+            Port.Cells once = Port.NewCells();
+            int nb = 2 + (trial % 23);
+            int b = 0;
+            int k = 0;
+            while (b < nb) {
+                seed = ((seed * 1103) + 12345) % 65536;
+                if (b == 0) {
+                    PushPbox(boxes, -1);
+                }
+                if (b > 0) {
+                    // Mostly under the box just before (deep chains), else any earlier one.
+                    if ((seed % 4) < 2) {
+                        PushPbox(boxes, b - 1);
+                    }
+                    if ((seed % 4) >= 2) {
+                        PushPbox(boxes, (seed / 4) % b);
+                    }
+                }
+                seed = ((seed * 1103) + 12345) % 65536;
+                if ((seed % 3) < 1) {
+                    Port.CellsPush(grouped, 1);
+                }
+                if ((seed % 3) >= 1) {
+                    Port.CellsPush(grouped, 0);
+                }
+                b += 1;
+            }
+            while (k < (nb + (trial % 7))) {
+                seed = ((seed * 1103) + 12345) % 65536;
+                Port.CellsPush(steps, seed % nb);
+                Port.CellsPush(steps, Paint.PaBgColor());
+                k += 1;
+            }
+            EpCopyCells(steps, turn);
+            int g = 0;
+            int made = 0;
+            while (g < nb) {
+                if (Port.CellsAt(grouped, g) == 1) {
+                    made += Paint.PaGroupMarks(boxes, turn, g, next);
+                    Port.CellsDrop(turn, 0);
+                    EpCopyCells(next, turn);
+                }
+                g += 1;
+            }
+            Port.AssertEq(Paint.PaGroupAll(boxes, steps, grouped, once), made, "the groups bracketed");
+            Port.AssertEq(Port.CellsLen(once), Port.CellsLen(turn), "the tape's length");
+            int i = 0;
+            int same = 1;
+            while (i < Port.CellsLen(turn)) {
+                if (Port.CellsAt(once, i) != Port.CellsAt(turn, i)) {
+                    same = 0;
+                }
+                i += 1;
+            }
+            Port.AssertEq(same, 1, "the tape, cell by cell");
+            trial += 1;
+        }
+    }
     [Xunit.Fact]
     public static void TestAGroupIsWrittenAtItsAlpha() {
         Port.Cells order = Port.NewCells();

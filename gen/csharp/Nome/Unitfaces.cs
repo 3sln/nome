@@ -203,6 +203,139 @@ internal static class Unitfaces {
         }
         return asked;
     }
+    public static int UfSpellsFrom(byte[] t, int from) {
+        // `uf-spells-lh` over the bytes from `from` on.
+        int n = Port.BlobLen(t);
+        int j = from;
+        if (j < 0) {
+            j = 0;
+        }
+        while ((j + 1) < n) {
+            int a = Port.BlobU8(t, j);
+            if ((a == 108) || (a == 76)) {
+                int b = Port.BlobU8(t, j + 1);
+                if ((b == 104) || (b == 72)) {
+                    return 1;
+                }
+            }
+            j += 1;
+        }
+        return 0;
+    }
+    public static int UfNodeMarks(byte[] t, Port.Cells rows, Port.Cells nodes, int el, Port.Cells marks) {
+        // The marks `uf-metrics` makes for node `el`'s own rows.
+        if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
+            return 0;
+        }
+        int k = 0;
+        while (k < Usedlen.UlTextCount()) {
+            UfMark(t, rows, nodes, el, Usedlen.UlSlot(k), marks);
+            k += 1;
+        }
+        UfMark(t, rows, nodes, el, Usedtext.UsFontSize(), marks);
+        return Port.CellsLen(marks);
+    }
+    internal static int UfAsk(byte[][] faces, byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells memo, int w, Port.Cells um) {
+        // One mark's entry, as `uf-metrics` asks it: once, an element's.
+        int at = w * Usedlen.UlUmStride();
+        if (Port.CellsAt(um, at) == 0) {
+            if (Dom.NodeAt(nodes, w, Dom.NfKind()) == Dom.NkElement()) {
+                int f = Textfaces.TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, w);
+                if (f < (faces).Length) {
+                    byte[] b = (faces)[f];
+                    int zero = Cmap.GlyphFor(b, 48);
+                    Port.CellsSet(um, at, Metrics.UnitsPerEm(b));
+                    Port.CellsSet(um, at + 1, Metrics.XHeight(b));
+                    Port.CellsSet(um, at + 3, Metrics.HheaAscender(b));
+                    Port.CellsSet(um, at + 4, 0 - Metrics.HheaDescender(b));
+                    if (zero > 0) {
+                        Port.CellsSet(um, at + 2, UfZeroAdvance(t, rows, w, b, zero));
+                    }
+                    return 1;
+                }
+            }
+        }
+        return 0;
+    }
+    public static int UfMetricsBase(byte[][] faces, byte[] fdesc, Port.Cells fspan, byte[] t, Port.Cells rows, Port.Cells nodes, int full, Port.Cells extra, int spells, int last, Port.Cells um, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo) {
+        int n = Dom.NodeCount(nodes);
+        Port.Cells marks = Port.NewCells();
+        int top = -1;
+        int e = 0;
+        Port.CellsDrop(um, 0);
+        if ((faces).Length == 0) {
+            if (spells == 1) {
+                Port.CellsFill(um, full * Usedlen.UlUmStride(), 0);
+            }
+            return 0;
+        }
+        while (e < n) {
+            if (Dom.NodeAt(nodes, e, Dom.NfKind()) == Dom.NkElement()) {
+                int k = 0;
+                while (k < Usedlen.UlTextCount()) {
+                    UfMark(t, rows, nodes, e, Usedlen.UlSlot(k), marks);
+                    k += 1;
+                }
+                UfMark(t, rows, nodes, e, Usedtext.UsFontSize(), marks);
+            }
+            e += 1;
+        }
+        e = 0;
+        while (e < Port.CellsLen(extra)) {
+            if (Port.CellsAt(extra, e) < n) {
+                Port.CellsPush(marks, Port.CellsAt(extra, e));
+            }
+            e += 1;
+        }
+        if (spells == 1) {
+            int q = 0;
+            while (q < n) {
+                if (Dom.NodeAt(nodes, q, Dom.NfKind()) == Dom.NkElement()) {
+                    Port.CellsPush(marks, q);
+                }
+                q += 1;
+            }
+        }
+        if (last == 1) {
+            top = n;
+        }
+        if ((Port.CellsLen(marks) == 0) && (top < 0)) {
+            return 0;
+        }
+        int j = 0;
+        while (j < Port.CellsLen(marks)) {
+            if (Port.CellsAt(marks, j) > top) {
+                top = Port.CellsAt(marks, j);
+            }
+            j += 1;
+        }
+        Port.CellsFill(um, (top + 1) * Usedlen.UlUmStride(), 0);
+        Textfaces.TfFaceSet(faces, fdesc, fspan, full, ff, fnm, ftx, cover, ranges, memo);
+        int m = 0;
+        while (m < Port.CellsLen(marks)) {
+            UfAsk(faces, t, rows, nodes, ff, fnm, ftx, memo, Port.CellsAt(marks, m), um);
+            m += 1;
+        }
+        return Port.CellsLen(marks);
+    }
+    public static int UfMetricsLast(byte[][] faces, byte[] t, Port.Cells rows, Port.Cells nodes, int el, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells memo, Port.Cells um) {
+        // The area's own entry in a `uf-metrics-base` `um`, asked afresh:
+        // its memo and its entry emptied first.
+        int at = el * Usedlen.UlUmStride();
+        int k = 0;
+        if ((at + Usedlen.UlUmStride()) > Port.CellsLen(um)) {
+            return 0;
+        }
+        while (k < Usedlen.UlUmStride()) {
+            Port.CellsSet(um, at + k, 0);
+            k += 1;
+        }
+        if (Port.CellsLen(memo) > (3 + (2 * el))) {
+            Port.CellsSet(memo, 2 + (2 * el), -1);
+            Port.CellsSet(memo, 3 + (2 * el), -1);
+        }
+        return UfAsk(faces, t, rows, nodes, ff, fnm, ftx, memo, el, um);
+    }
     public static int UfUsedFill(byte[][] faces, byte[] fdesc, Port.Cells fspan, byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells sizes, Port.Cells lens, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells share, Port.Cells cqv, int root, int vw, int vh) {
         // `ul-fill` with the face table's `ch` and `ex`: every host's and
         // every synthetic document's door to the used lengths (D1213).

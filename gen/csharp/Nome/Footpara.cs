@@ -302,7 +302,184 @@ internal static class Footpara {
         }
         return 0;
     }
-    public static int FpLayout(Port.Cells sourceboxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells records, int from, int want, Port.Cells cursor, Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, Port.Cells info, Port.Cells nextcursor, Port.Cells nextstate, Port.Cells status, Port.Cells tape, Port.Cells plinks, Port.Cells anchors, Port.Cells unicode) {
+    internal static int FpSame(Port.Cells a, Port.Cells b) {
+        if (Port.CellsLen(a) != Port.CellsLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < Port.CellsLen(a)) {
+            if (Port.CellsAt(a, i) != Port.CellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int FpFinished(Port.Cells nodes, Port.Cells state, Port.Cells records, int from, int want, Port.Cells @out) {
+        // D1749: the finished nodes (state 2) of the notes `from` on, `want`
+        // of them, each note's DOM subtree in document order, into `out`.
+        Port.CellsDrop(@out, 0);
+        int r = from;
+        while (r < (from + want)) {
+            int note = Footnote.FnRecordAt(records, r, 1);
+            int at = note;
+            while (at >= 0) {
+                if ((at < Port.CellsLen(state)) && (Port.CellsAt(state, at) == 2)) {
+                    Port.CellsPush(@out, at);
+                }
+                int down = Dom.NodeAt(nodes, at, Dom.NfFirst());
+                if (down >= 0) {
+                    at = down;
+                } else {
+                    int up = at;
+                    int next = -1;
+                    while ((up >= 0) && (next < 0)) {
+                        if (up == note) {
+                            up = -1;
+                        } else if (Dom.NodeAt(nodes, up, Dom.NfNext()) >= 0) {
+                            next = Dom.NodeAt(nodes, up, Dom.NfNext());
+                        } else {
+                            up = Dom.NodeAt(nodes, up, Dom.NfParent());
+                        }
+                    }
+                    at = next;
+                }
+            }
+            r += 1;
+        }
+        return Port.CellsLen(@out);
+    }
+    public static int FpAreaLengths(byte[][] faces, byte[] fdesc, Port.Cells fspan, byte[] t, Port.Cells rows, Port.Cells nodes, byte[] lt, Port.Cells localrows, Port.Cells ns, int area, int root, int vw, int vh, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells um, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lhs) {
+        // Answers 1 when the document was filled again (a new key). `lhs` is
+        // the fill's `lh` memo (`ul-fill-lhs`), kept with the base: a node a
+        // cell, the area's emptied each call.
+        Port.Cells marks = Port.NewCells();
+        Port.Cells key = Port.NewCells();
+        int spelt = 0;
+        int spells = 0;
+        int last = 0;
+        int i = 0;
+        int refilled = 0;
+        if (Port.CellsLen(wkey) > 0) {
+            spelt = Port.CellsAt(wkey, 0);
+        } else {
+            spelt = Unitfaces.UfSpellsFrom(t, 0);
+        }
+        spells = spelt;
+        if (spells == 0) {
+            spells = Unitfaces.UfSpellsFrom(lt, Port.BlobLen(t) - 1);
+        }
+        Unitfaces.UfNodeMarks(lt, localrows, ns, area, marks);
+        if (spells == 1) {
+            last = 1;
+        }
+        Port.CellsPush(key, spelt);
+        Port.CellsPush(key, spells);
+        Port.CellsPush(key, 0);
+        // The area's marks but itself, ascending, once each.
+        while (i < Port.CellsLen(marks)) {
+            int m = Port.CellsAt(marks, i);
+            if (m == area) {
+                last = 1;
+            }
+            if ((m >= 0) && (m < area)) {
+                int at = 3;
+                int dup = 0;
+                while ((at < Port.CellsLen(key)) && (Port.CellsAt(key, at) < m)) {
+                    at += 1;
+                }
+                if ((at < Port.CellsLen(key)) && (Port.CellsAt(key, at) == m)) {
+                    dup = 1;
+                }
+                if (dup == 0) {
+                    Port.CellsPush(key, 0);
+                    int q = Port.CellsLen(key) - 1;
+                    while (q > at) {
+                        Port.CellsSet(key, q, Port.CellsAt(key, q - 1));
+                        q -= 1;
+                    }
+                    Port.CellsSet(key, at, m);
+                }
+            }
+            i += 1;
+        }
+        Port.CellsSet(key, 2, last);
+        if (FpSame(key, wkey) == 0) {
+            Port.Cells extra = Port.NewCells();
+            int f = -1;
+            int end = 0;
+            refilled = 1;
+            Port.CellsDrop(wkey, 0);
+            i = 0;
+            while (i < Port.CellsLen(key)) {
+                Port.CellsPush(wkey, Port.CellsAt(key, i));
+                i += 1;
+            }
+            i = 3;
+            while (i < Port.CellsLen(key)) {
+                Port.CellsPush(extra, Port.CellsAt(key, i));
+                i += 1;
+            }
+            Unitfaces.UfMetricsBase(faces, fdesc, fspan, t, rows, nodes, area + 1, extra, spells, last, um, ff, fnm, ftx, cover, ranges, memo);
+            Port.CellsDrop(sizes, 0);
+            Port.CellsDrop(lens, 0);
+            Port.CellsDrop(wplans, 0);
+            Usedlen.UlIndexRoom(lens, area + 1);
+            Usedlen.UlLhMemo(lhs, nodes, um, root);
+            Port.CellsPush(lhs, -1);
+            Usedlen.UlFillLhs(t, rows, nodes, sizes, lens, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), um, Port.NewCells(), root, vw, vh, lhs, 0);
+            f = Lengthplans.LpFooter(lens);
+            end = Port.CellsLen(lens);
+            if (f >= 0) {
+                end = Port.CellsAt(lens, f);
+            }
+            Port.CellsPush(wplans, Port.CellsLen(sizes));
+            Port.CellsPush(wplans, end);
+            Port.CellsPush(wplans, Usedlen.UlFilled(lens));
+            i = end;
+            while (i < Port.CellsLen(lens)) {
+                Port.CellsPush(wplans, Port.CellsAt(lens, i));
+                i += 1;
+            }
+        }
+        // The area's own metrics, then its lengths.
+        if ((last == 1) && ((faces).Length > 0)) {
+            Unitfaces.UfMetricsLast(faces, lt, localrows, ns, area, ff, fnm, ftx, memo, um);
+        }
+        if ((2 + area) < Port.CellsLen(lhs)) {
+            Port.CellsSet(lhs, 2 + area, -1);
+        }
+        Usedlen.UlFillLhs(lt, localrows, ns, sizes, lens, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), um, Port.NewCells(), root, vw, vh, lhs, 0);
+        return refilled;
+    }
+    public static int FpBaseRestore(Port.Cells sizes, Port.Cells lens, Port.Cells wplans) {
+        if (Port.CellsLen(wplans) < 3) {
+            return 0;
+        }
+        int filled = Port.CellsAt(wplans, 2);
+        int now = Usedlen.UlFilled(lens);
+        int e = filled;
+        int i = 3;
+        Port.CellsDrop(sizes, Port.CellsAt(wplans, 0));
+        Port.CellsDrop(lens, Port.CellsAt(wplans, 1));
+        while (e < now) {
+            Port.CellsSet(lens, Usedlen.UlIndexBase() + e, -1);
+            e += 1;
+        }
+        Port.CellsSet(lens, 2, filled);
+        while (i < Port.CellsLen(wplans)) {
+            Port.CellsPush(lens, Port.CellsAt(wplans, i));
+            i += 1;
+        }
+        return 1;
+    }
+    public static int FpLayout(Port.Cells sourceboxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells records, int from, int want, Port.Cells cursor, Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, Port.Cells info, Port.Cells nextcursor, Port.Cells nextstate, Port.Cells status, Port.Cells tape, Port.Cells plinks, Port.Cells anchors, Port.Cells unicode, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells wum, Port.Cells wff, Port.Cells wfnm, Port.Cells wftx, Port.Cells wcover, Port.Cells wranges, Port.Cells wmemo, Port.Cells ns, Port.Cells wlhs) {
+        // D1749 (ST40 (d)): `sizes` ... `wmemo`, `wlhs` are the RUN'S: the document's
+        // used lengths filled once a key (`fp-area-lengths`); and `ns`, its
+        // node arena copied once a run: a call appends the area, links the
+        // notes under it and empties finished texts' spans, then undoes it.
+        // used lengths filled once a key (`fp-area-lengths`); a call extends
+        // them to its area and puts them back (`fp-base-restore`).
         Port.CellsDrop(info, 0);
         Port.CellsDrop(status, 0);
         Port.CellsDrop(tape, 0);
@@ -317,16 +494,14 @@ internal static class Footpara {
             Port.CellsPush(info, 0);
             return 0;
         }
-        Port.Cells ns = Port.NewCells();
-        Port.Cells txt = Port.NewCells();
+        Port.Cells undo = Port.NewCells();
+        Port.Cells txt = text;
         Port.Cells localrows = Port.NewCells();
         Port.Bytes mt = Port.NewBytes();
         Port.Cells pg = Port.NewCells();
         Port.Cells boxes = Port.NewCells();
         Port.Cells kids = Port.NewCells();
         Port.Cells disp = Port.NewCells();
-        Port.Cells sizes = Port.NewCells();
-        Port.Cells lens = Port.NewCells();
         Port.Cells facts = Port.NewCells();
         Port.Cells model = Port.NewCells();
         Port.Cells brk = Port.NewCells();
@@ -347,8 +522,10 @@ internal static class Footpara {
         int previous = -1;
         int complete = 0;
         int started = 0;
-        FpCopy(nodes, ns);
-        FpCopy(text, txt);
+        // D1749: the text arena is read only here, so it is not copied.
+        if (Port.CellsLen(ns) == 0) {
+            FpCopy(nodes, ns);
+        }
         FpCopy(pgen, pg);
         while (i < Port.BlobLen(t)) {
             Port.BytesPush(mt, Port.BlobU8(t, i));
@@ -356,13 +533,13 @@ internal static class Footpara {
         }
         int area = Dom.NewElement(ns, 0, 0, -1, 0);
         Port.Cells own = Port.NewCells();
+        Port.Cells fin = Port.NewCells();
         Port.CellsPush(own, area);
+        FpFinished(ns, state, records, from, want, fin);
         i = 0;
-        while (i < Port.CellsLen(state)) {
-            if (Port.CellsAt(state, i) == 2) {
-                if (Dom.NodeAt(ns, i, Dom.NfKind()) != Dom.NkText()) {
-                    Port.CellsPush(own, i);
-                }
+        while (i < Port.CellsLen(fin)) {
+            if (Dom.NodeAt(ns, Port.CellsAt(fin, i), Dom.NfKind()) != Dom.NkText()) {
+                Port.CellsPush(own, Port.CellsAt(fin, i));
             }
             i += 1;
         }
@@ -374,13 +551,15 @@ internal static class Footpara {
         Usedtext.UtLocal(rows, area + 1, own, localrows);
         FpRootRow(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows);
         i = 0;
-        while (i < Port.CellsLen(state)) {
-            if (Port.CellsAt(state, i) == 2) {
-                if (Dom.NodeAt(ns, i, Dom.NfKind()) == Dom.NkText()) {
-                    Dom.NodePut(ns, i, Dom.NfSpan(), 0);
-                } else {
-                    FpWord(localrows, mt, i, Usedtext.UsDisplay(), 0, 4);
-                }
+        while (i < Port.CellsLen(fin)) {
+            int el = Port.CellsAt(fin, i);
+            if (Dom.NodeAt(ns, el, Dom.NfKind()) == Dom.NkText()) {
+                Port.CellsPush(undo, el);
+                Port.CellsPush(undo, Dom.NfSpan());
+                Port.CellsPush(undo, Dom.NodeAt(ns, el, Dom.NfSpan()));
+                Dom.NodePut(ns, el, Dom.NfSpan(), 0);
+            } else {
+                FpWord(localrows, mt, el, Usedtext.UsDisplay(), 0, 4);
             }
             i += 1;
         }
@@ -394,11 +573,20 @@ internal static class Footpara {
         while (i < (from + want)) {
             int el = Footnote.FnRecordAt(records, i, 1);
             FpWord(localrows, mt, el, Usedtext.UsFloat(), 0, 4);
+            Port.CellsPush(undo, el);
+            Port.CellsPush(undo, Dom.NfNext());
+            Port.CellsPush(undo, Dom.NodeAt(ns, el, Dom.NfNext()));
+            Port.CellsPush(undo, el);
+            Port.CellsPush(undo, Dom.NfPrev());
+            Port.CellsPush(undo, Dom.NodeAt(ns, el, Dom.NfPrev()));
             Dom.NodePut(ns, el, Dom.NfNext(), -1);
             Dom.NodePut(ns, el, Dom.NfPrev(), previous);
             if (previous < 0) {
                 Dom.NodePut(ns, area, Dom.NfFirst(), el);
             } else {
+                Port.CellsPush(undo, previous);
+                Port.CellsPush(undo, Dom.NfNext());
+                Port.CellsPush(undo, Dom.NodeAt(ns, previous, Dom.NfNext()));
                 Dom.NodePut(ns, previous, Dom.NfNext(), el);
             }
             Dom.NodePut(ns, area, Dom.NfLast(), el);
@@ -406,7 +594,9 @@ internal static class Footpara {
             i += 1;
         }
         byte[] lt = Port.BytesBlob(mt);
-        Unitfaces.UfUsedFill(faces, fdesc, fspan, lt, localrows, ns, sizes, lens, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), root, vw, vh);
+        // D1749: the document's lengths are the run's; this fills the
+        // area's, as the whole fill (`uf-used-fill`) did.
+        FpAreaLengths(faces, fdesc, fspan, t, rows, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wlhs);
         Layoutfill.LoDisplay(ns, attrs, txt, lt, localrows, imgs, 1, area, pimg, Port.NewCells(), Port.NewCells(), disp);
         i = from;
         while (i < (from + want)) {
@@ -553,15 +743,23 @@ internal static class Footpara {
             }
             i = Displaylist.DlNext(tape, i);
         }
+        FpBaseRestore(sizes, lens, wplans);
+        // D1749: the run's node arena as it was, last change first.
+        int u = Port.CellsLen(undo) - 3;
+        while (u >= 0) {
+            Dom.NodePut(ns, Port.CellsAt(undo, u), Port.CellsAt(undo, u + 1), Port.CellsAt(undo, u + 2));
+            u -= 3;
+        }
+        Port.CellsDrop(ns, Dom.NodeCount(nodes) * Dom.NodeStride());
         return started;
     }
-    public static int FpCosts(Port.Cells sourceboxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells records, int from, int count, Port.Cells cursor, Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, Port.Cells costs, Port.Cells complete) {
+    public static int FpCosts(Port.Cells sourceboxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells records, int from, int count, Port.Cells cursor, Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, Port.Cells costs, Port.Cells complete, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells wum, Port.Cells wff, Port.Cells wfnm, Port.Cells wftx, Port.Cells wcover, Port.Cells wranges, Port.Cells wmemo, Port.Cells wns, Port.Cells wlhs) {
         int i = from;
         int want = 1;
         int previous = 0;
         Port.Cells info = Port.NewCells();
         Port.Cells nc = Port.NewCells();
-        Port.Cells ns = Port.NewCells();
+        Port.Cells nstate = Port.NewCells();
         Port.Cells status = Port.NewCells();
         Port.Cells tape = Port.NewCells();
         Port.Cells links = Port.NewCells();
@@ -573,7 +771,7 @@ internal static class Footpara {
             i += 1;
         }
         while (want <= count) {
-            FpLayout(sourceboxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nc, ns, status, tape, links, anchors, unicode);
+            FpLayout(sourceboxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nc, nstate, status, tape, links, anchors, unicode, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wns, wlhs);
             if (Port.CellsAt(info, 2) < want) {
                 return 0;
             }

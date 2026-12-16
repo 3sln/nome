@@ -227,6 +227,8 @@ pub fn hm_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     let ml: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let records: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let offsets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut sstyles: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut svalues: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut p: i32 = 0;
     if os < 0 {
         return 0;
@@ -312,7 +314,7 @@ pub fn hm_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                     let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
                     let translation: &mut crate::port::Cells = &mut crate::port::Cells::new();
                     let total: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                    sg_css_mask(nodes, attrs, text, &(reference)[..], el, w, h, mode, local);
+                    sg_css_mask(nodes, attrs, text, &(reference)[..], el, w, h, mode, sstyles, svalues, local);
                     sv_matrix(translation, 65536, 0, 0, 65536, x * 16, y * 16);
                     vp_compose(matrix, translation, total);
                     dl_put_transform(gray, total);

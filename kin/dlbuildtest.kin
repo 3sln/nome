@@ -38,7 +38,7 @@
             [nome.transform :refer [tf-identity]]
             [nome.paint :refer [pa-bg-color pa-border pa-bg-image
                                 pa-content pa-group-begin pa-group-end
-                                pa-group-marks]]
+                                pa-group-marks pa-group-all]]
             [nome.objectfit :refer [of-fill of-contain of-cover of-none]]
             [nome.border :refer [bd-top bd-right bd-bottom bd-left bd-sides
                                  bd-none bd-hidden bd-solid bd-dashed
@@ -685,6 +685,55 @@
     (assert-eq (cells-at out 8) 1 "and closing after box 2's")
     (assert-eq (cells-at out 9) (pa-group-end) "with box 1's end")
     (assert-eq (cells-at out 10) 3 "before box 3")))
+
+(defn ^I32 ep-copy-cells [^Cells from ^:mut ^Cells to]
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len from))
+      (do (cells-push to (cells-at from i)) (set i (+ i 1)))))
+  (return 0))
+
+;; EVERY GROUP AT ONCE IS EVERY GROUP IN TURN (D1748, ST40 (e)): `pa-group-all`
+;; writes the tape `pa-group-marks` writes when called for each grouped box in
+;; index order, each answer fed to the next -- on trees in tree order, steps
+;; in an order not the tree's (a positioned box's steps late, a box's steps
+;; split), groups nested, sharing a first or last step, and holding no step.
+(deftest test-every-group-at-once-is-every-group-in-turn
+  (let [^:mut ^I32 seed 7 ^:mut ^I32 trial 0]
+    (while (< trial 60)
+      (let [^:mut ^Cells boxes (new-cells) ^:mut ^Cells steps (new-cells)
+            ^:mut ^Cells grouped (new-cells) ^:mut ^Cells turn (new-cells)
+            ^:mut ^Cells next (new-cells) ^:mut ^Cells once (new-cells)
+            ^I32 nb (+ 2 (rem trial 23)) ^:mut ^I32 b 0 ^:mut ^I32 k 0]
+        (while (< b nb)
+          (do (set seed (rem (+ (* seed 1103) 12345) 65536))
+              (if (== b 0) (push-pbox boxes -1))
+              (if (> b 0)
+                (do (comment "Mostly under the box just before (deep chains), else any earlier one.")
+                    (if (< (rem seed 4) 2) (push-pbox boxes (- b 1)))
+                    (if (>= (rem seed 4) 2) (push-pbox boxes (rem (quot seed 4) b)))))
+              (set seed (rem (+ (* seed 1103) 12345) 65536))
+              (if (< (rem seed 3) 1) (cells-push grouped 1))
+              (if (>= (rem seed 3) 1) (cells-push grouped 0))
+              (set b (+ b 1))))
+        (while (< k (+ nb (rem trial 7)))
+          (do (set seed (rem (+ (* seed 1103) 12345) 65536))
+              (cells-push steps (rem seed nb)) (cells-push steps (pa-bg-color))
+              (set k (+ k 1))))
+        (ep-copy-cells steps turn)
+        (let [^:mut ^I32 g 0 ^:mut ^I32 made 0]
+          (while (< g nb)
+            (do (if (== (cells-at grouped g) 1)
+                  (do (set made (+ made (pa-group-marks boxes turn g next)))
+                      (cells-drop turn 0) (ep-copy-cells next turn)))
+                (set g (+ g 1))))
+          (assert-eq (pa-group-all boxes steps grouped once) made "the groups bracketed"))
+        (assert-eq (cells-len once) (cells-len turn) "the tape's length")
+        (let [^:mut ^I32 i 0 ^:mut ^I32 same 1]
+          (while (< i (cells-len turn))
+            (do (if (!= (cells-at once i) (cells-at turn i)) (set same 0))
+                (set i (+ i 1))))
+          (assert-eq same 1 "the tape, cell by cell"))
+        (set trial (+ trial 1))))))
 
 ;; AND A GROUP IS A GROUP ON THE TAPE (D918): its two ends around the box's own
 ;; steps, the opening one carrying the box's opacity out of the colour arena.

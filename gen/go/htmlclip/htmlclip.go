@@ -739,6 +739,8 @@ func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 	var np int32 = round.RdFpCount(placed)
 	var records *port.Cells = port.NewCells()
 	var offsets *port.Cells = port.NewCells()
+	var sstyles *port.Cells = port.NewCells()
+	var svalues *port.Cells = port.NewCells()
 	var p int32 = 0
 	if os < 0 {
 		return 0
@@ -822,7 +824,7 @@ func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				port.CellsPush(referenceBox, 0)
 				port.CellsPush(referenceBox, w*16)
 				port.CellsPush(referenceBox, h*16)
-				svgclip.ScCssClip(nodes, attrs, text, port.BytesBlob(reference), w*16, h*16, referenceBox, svg)
+				svgclip.ScCssClip(nodes, attrs, text, port.BytesBlob(reference), w*16, h*16, referenceBox, sstyles, svalues, svg)
 				if (port.CellsLen(svg) > 5) && (displaylist.DlOp(svg, 0) == 20) {
 					var mask *port.Cells = port.NewCells()
 					var translate *port.Cells = port.NewCells()

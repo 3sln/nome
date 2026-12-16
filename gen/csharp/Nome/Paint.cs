@@ -535,6 +535,125 @@ internal static class Paint {
         }
         return 1;
     }
+    public static int PaGroupAll(Port.Cells boxes, Port.Cells steps, Port.Cells grouped, Port.Cells @out) {
+        // `steps` with EVERY grouped box's range bracketed at once, into
+        // `out` (D1748, ST40 (e)): `grouped` holds a cell a box, 1 for a
+        // group. Answers the groups bracketed. The same tape as calling
+        // `pa-group-marks` for each grouped box in index order, feeding each
+        // answer to the next -- which copied every step once a group, groups
+        // x steps x depth -- in one pass over the boxes and one over the steps.
+        // 
+        // WHY THE SAME TAPE. A group's range runs from the first step in its
+        // subtree to the last. A mark an earlier group left is inside a later
+        // group only when the earlier box is a descendant, and then its steps
+        // are too, so no mark moves a range: each group's ends sit at its first
+        // and last ORIGINAL step. The groups opening before one step all hold
+        // its box, so they are one chain of ancestors, and each later one opens
+        // before the first descendant already there: outermost first. Those
+        // closing after one step close innermost first. The boxes are in tree
+        // order (a parent's index below its children's), so a chain by index
+        // is a chain by depth: openings in index order, closings in reverse.
+        int nb = PaCount(boxes);
+        int n = Port.CellsLen(steps) / 2;
+        Port.Cells first = Port.NewCells();
+        Port.Cells last = Port.NewCells();
+        Port.Cells opens = Port.NewCells();
+        Port.Cells closes = Port.NewCells();
+        Port.Cells chain = Port.NewCells();
+        int made = 0;
+        Port.CellsDrop(@out, 0);
+        Port.CellsFill(first, nb, -1);
+        Port.CellsFill(last, nb, -1);
+        // Each box's own first and last step, then its subtree's: a child
+        // after its parent, so the boxes from the last up fold into parents.
+        int i = 0;
+        while (i < n) {
+            int b = Port.CellsAt(steps, i * 2);
+            if ((b >= 0) && (b < nb)) {
+                if (Port.CellsAt(first, b) < 0) {
+                    Port.CellsSet(first, b, i);
+                }
+                Port.CellsSet(last, b, i);
+            }
+            i += 1;
+        }
+        int bx = nb - 1;
+        while (bx >= 0) {
+            int up = PaParent(boxes, bx);
+            int lo = Port.CellsAt(first, bx);
+            if ((up >= 0) && (lo >= 0)) {
+                int hi = Port.CellsAt(last, bx);
+                int ulo = Port.CellsAt(first, up);
+                if ((ulo < 0) || (lo < ulo)) {
+                    Port.CellsSet(first, up, lo);
+                }
+                if (hi > Port.CellsAt(last, up)) {
+                    Port.CellsSet(last, up, hi);
+                }
+            }
+            bx -= 1;
+        }
+        // A list a step of the groups opening before it and one of those
+        // closing after it: `opens`/`closes` hold each step's head, `chain`
+        // a group's next opening (cell 2g) and next closing (2g + 1).
+        Port.CellsFill(opens, n, -1);
+        Port.CellsFill(closes, n, -1);
+        Port.CellsFill(chain, nb * 2, -1);
+        Port.Cells otail = Port.NewCells();
+        int g = 0;
+        Port.CellsFill(otail, n, -1);
+        while (g < nb) {
+            if ((g < Port.CellsLen(grouped)) && (Port.CellsAt(grouped, g) == 1)) {
+                int at = Port.CellsAt(first, g);
+                if (at >= 0) {
+                    if (Port.CellsAt(otail, at) < 0) {
+                        Port.CellsSet(opens, at, g);
+                    }
+                    if (Port.CellsAt(otail, at) >= 0) {
+                        Port.CellsSet(chain, Port.CellsAt(otail, at) * 2, g);
+                    }
+                    Port.CellsSet(otail, at, g);
+                    made += 1;
+                }
+            }
+            g += 1;
+        }
+        Port.Cells ctail = Port.NewCells();
+        int h = nb - 1;
+        Port.CellsFill(ctail, n, -1);
+        while (h >= 0) {
+            if ((h < Port.CellsLen(grouped)) && (Port.CellsAt(grouped, h) == 1)) {
+                int to = Port.CellsAt(last, h);
+                if (to >= 0) {
+                    if (Port.CellsAt(ctail, to) < 0) {
+                        Port.CellsSet(closes, to, h);
+                    }
+                    if (Port.CellsAt(ctail, to) >= 0) {
+                        Port.CellsSet(chain, (Port.CellsAt(ctail, to) * 2) + 1, h);
+                    }
+                    Port.CellsSet(ctail, to, h);
+                }
+            }
+            h -= 1;
+        }
+        int k = 0;
+        while (k < n) {
+            int o = Port.CellsAt(opens, k);
+            int c = Port.CellsAt(closes, k);
+            while (o >= 0) {
+                PaEmit(@out, o, PaGroupBegin());
+                o = Port.CellsAt(chain, o * 2);
+            }
+            Port.CellsPush(@out, Port.CellsAt(steps, k * 2));
+            Port.CellsPush(@out, Port.CellsAt(steps, (k * 2) + 1));
+            while (c >= 0) {
+                PaEmit(@out, c, PaGroupEnd());
+                c = Port.CellsAt(chain, (c * 2) + 1);
+            }
+            k += 1;
+        }
+        return made;
+    }
     public static int PaUnitWalk(Port.Cells boxes, int g, int mode, Port.Cells @out) {
         // One painting unit: `mode` 0 is a real stacking context and
         // runs all ten of Appendix E's steps; `mode` 1 is a PSEUDO one

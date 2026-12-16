@@ -1182,7 +1182,12 @@ func ulEvalText(b []byte, lfrom int32, lto int32, k int32, el int32, lw int32, e
 	return late
 }
 
-func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32) int32 {
+func UlFillLhs(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32, lhs *port.Cells, fresh int32) int32 {
+	// `ul-fill` with the `lh` memo the CALLER's (D1749): laid out here
+	// when `fresh` is 1, else kept from an earlier fill of the same nodes
+	// and font metrics -- a node's `lh` a function of those alone -- so a
+	// fill that extends a filled table by a node reads its ancestors'
+	// from the memo, not again, and pays no cell a node for it.
 	// Extend `sizes` and `lens` to every node the table has rows for.
 	// The four scratch arenas and `ctx` are the host's, handed in once;
 	// nothing in them is read after this returns.
@@ -1203,7 +1208,6 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 	var planKeys *port.Cells = port.NewCells()
 	var zones int32 = usedtext.UtSparseCount(rows, usedtext.UsHyphenateLimitZone())
 	var mixed *port.Bytes = port.NewBytes()
-	var lhs *port.Cells = port.NewCells()
 	var lhdoc int32 = 0
 	var e int32 = first
 	// D1437: `nome.unitfaces` never hands an empty `um` to a table
@@ -1213,7 +1217,9 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 		lhdoc = 1
 	}
 	lengthplans.LpDetach(lens, planPool, planKeys)
-	UlLhMemo(lhs, nodes, um, root)
+	if fresh == 1 {
+		UlLhMemo(lhs, nodes, um, root)
+	}
 	// D1617: `lens` is INDEXED, one block a style (`ul-index-room`).
 	UlIndexRoom(lens, n)
 	port.CellsFill(sizes, n-first, -1)
@@ -1348,6 +1354,13 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 	}
 	lengthplans.LpAttach(lens, planPool, planKeys)
 	return n
+}
+
+func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32) int32 {
+	// Extend `sizes` and `lens` to every node the table has rows for,
+	// a memo of its own (`ul-fill-lhs`).
+	var lhs *port.Cells = port.NewCells()
+	return UlFillLhs(t, rows, nodes, sizes, lens, toks, prog, ops, stack, ctx, split, share, um, cqv, root, vw, vh, lhs, 1)
 }
 
 func ulSettledFind(tb *port.Bytes, mixed *port.Bytes, mx int32, e int32) int32 {

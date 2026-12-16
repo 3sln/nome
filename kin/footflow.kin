@@ -923,7 +923,12 @@
         ^Cells cursor (new-cells) ^Cells fstate (new-cells)
         ^Cells nc (new-cells) ^Cells ns (new-cells) ^Cells fstatus (new-cells)
         ^Cells finfo (new-cells) ^Cells ft (new-cells) ^Cells fl (new-cells)
-        ^Cells fa (new-cells) ^Cells fu (new-cells) ^:mut ^I32 shared force-reflow
+        ^Cells fa (new-cells) ^Cells fu (new-cells)
+        ^:mut ^Cells asizes (new-cells) ^:mut ^Cells alens (new-cells) ^:mut ^Cells aplans (new-cells)
+        ^:mut ^Cells akey (new-cells) ^:mut ^Cells aum (new-cells) ^:mut ^Cells aff (new-cells)
+        ^:mut ^Cells afnm (new-cells) ^:mut ^Cells aftx (new-cells) ^:mut ^Cells acover (new-cells)
+        ^:mut ^Cells aranges (new-cells) ^:mut ^Cells amemo-faces (new-cells) ^:mut ^Cells anodes (new-cells) ^:mut ^Cells alhs (new-cells)
+        ^:mut ^I32 shared force-reflow
         ^:mut ^I32 last-name first-name
         ^Cells gstart (new-cells) ^Cells vcache (new-cells)
         ^Cells placed (new-cells) ^Cells windows (new-cells)
@@ -1095,7 +1100,7 @@
                 (fp-costs boxes nodes attrs text t rows wmd imgs pgen pimg faces fdesc fspan
                           page-cpg cdt cdx cdb records from want cursor fstate rel page prog aw
                           note-room (cells-at ainfo 1) (- ph (cells-at ainfo 3))
-                          mode dir font vw vh costs complete)
+                          mode dir font vw vh costs complete asizes alens aplans akey aum aff afnm aftx acover aranges amemo-faces anodes alhs)
                 (fl-costs boxes kids facts model brk lines intr heights ntokens records
                           from want aw note-room mode dir costs complete cache bodies children))))
           (if (== done 0)
@@ -1191,7 +1196,7 @@
                 (fp-costs boxes nodes attrs text t rows wmd imgs pgen pimg faces fdesc fspan
                           page-cpg cdt cdx cdb records from prefix cursor fstate rel page prog aw
                           full-room (cells-at ainfo 1) (- ph (cells-at ainfo 3))
-                          mode dir font vw vh costs complete)
+                          mode dir font vw vh costs complete asizes alens aplans akey aum aff afnm aftx acover aranges amemo-faces anodes alhs)
                 (fl-costs boxes kids facts model brk lines intr heights ntokens records
                           from prefix aw full-room mode dir costs complete cache bodies children)))
             (set count (fn-place costs from prefix overhead ph))
@@ -1210,7 +1215,7 @@
                            page-cpg cdt cdx cdb records from count cursor fstate rel page prog
                            aw (lu-max 1 (- limit overhead)) (cells-at ainfo 1)
                            (- ph (cells-at ainfo 3)) mode dir font vw vh
-                           finfo nc ns fstatus ft fl fa fu)
+                           finfo nc ns fstatus ft fl fa fu asizes alens aplans akey aum aff afnm aftx acover aranges amemo-faces anodes alhs)
                 (cells-push footer page) (cells-push footer (cells-len ft))
                 (set i 0)
                 (while (< i (cells-len ft))

@@ -153,7 +153,13 @@ final class Emitloop {
         int blendActive = Usedtext.utAnyBlend(t, rows);
         int filterActive = Filtervalue.fvEnabled(rows);
         int maskAny = Usedtext.utAnyMask(t, rows);
+        Port.Cells grouped = Port.newCells();
+        int groups = 0;
         int g = 0;
+        // D1748 (ST40 (e)): the groups are marked here and bracketed
+        // after, all at once (`pa-group-all`), not a copy of every step
+        // each (`pa-group-marks`, groups x steps); the same tape.
+        Port.cellsFill(grouped, nb, 0);
         while (g < nb) {
             if ((blendActive == 1) && (Paint.paParent(order, g) >= 0)) {
                 int el = Boxtree.bxAt(boxes, g, Boxtree.bfEl());
@@ -166,10 +172,8 @@ final class Emitloop {
                 Port.cellsSet(colours, (g * 8) + 2, Blendvalue.bvPack(alpha, mode, isolated));
             }
             if (((filterActive == 1) && (Filtervalue.fvActive(t, rows, Boxtree.bxAt(boxes, g, Boxtree.bfEl())) == 1)) || ((Dlbuild.bgGroupParam(colours, g) != 255) || ((Usedtext.utClipActive(t, rows, Boxtree.bxAt(boxes, g, Boxtree.bfEl())) == 1) || ((maskAny == 1) && (Usedtext.utMaskActive(t, rows, Boxtree.bxAt(boxes, g, Boxtree.bfEl())) == 1))))) {
-                Port.Cells marked = Port.newCells();
-                Paint.paGroupMarks(order, steps, g, marked);
-                Port.cellsDrop(steps, 0);
-                epCopy(marked, steps);
+                Port.cellsSet(grouped, g, 1);
+                groups += 1;
             }
             int samplingEl = Boxtree.bxAt(boxes, g, Boxtree.bfEl());
             int samplingMode = Imagerender.irMode(t, Usedtext.utFrom(t, rows, samplingEl, Usedtext.usImageRendering()), Usedtext.utTo(t, rows, samplingEl, Usedtext.usImageRendering()));
@@ -179,6 +183,12 @@ final class Emitloop {
                 Port.cellsSet(colours, cell, value + (samplingMode * 8192));
             }
             g += 1;
+        }
+        if (groups > 0) {
+            Port.Cells marked = Port.newCells();
+            Paint.paGroupAll(order, steps, grouped, marked);
+            Port.cellsDrop(steps, 0);
+            epCopy(marked, steps);
         }
         Paintfill.pfSetRules(boxes, kids, borders);
         if (Shadowvalue.svEnabled(rows) == 1) {

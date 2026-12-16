@@ -532,6 +532,125 @@ pub fn pa_group_marks(boxes: &mut crate::port::Cells, steps: &mut crate::port::C
     }
     return 1;
 }
+pub fn pa_group_all(boxes: &mut crate::port::Cells, steps: &mut crate::port::Cells, grouped: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `steps` with EVERY grouped box's range bracketed at once, into
+    // `out` (D1748, ST40 (e)): `grouped` holds a cell a box, 1 for a
+    // group. Answers the groups bracketed. The same tape as calling
+    // `pa-group-marks` for each grouped box in index order, feeding each
+    // answer to the next -- which copied every step once a group, groups
+    // x steps x depth -- in one pass over the boxes and one over the steps.
+    // 
+    // WHY THE SAME TAPE. A group's range runs from the first step in its
+    // subtree to the last. A mark an earlier group left is inside a later
+    // group only when the earlier box is a descendant, and then its steps
+    // are too, so no mark moves a range: each group's ends sit at its first
+    // and last ORIGINAL step. The groups opening before one step all hold
+    // its box, so they are one chain of ancestors, and each later one opens
+    // before the first descendant already there: outermost first. Those
+    // closing after one step close innermost first. The boxes are in tree
+    // order (a parent's index below its children's), so a chain by index
+    // is a chain by depth: openings in index order, closings in reverse.
+    let nb: i32 = pa_count(boxes);
+    let n: i32 = crate::port::cells_len(steps) / 2;
+    let mut first: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut last: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut opens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut closes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut made: i32 = 0;
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_fill(first, nb, -1);
+    crate::port::cells_fill(last, nb, -1);
+    // Each box's own first and last step, then its subtree's: a child
+    // after its parent, so the boxes from the last up fold into parents.
+    let mut i: i32 = 0;
+    while i < n {
+        let b: i32 = crate::port::cells_at(steps, i * 2);
+        if (b >= 0) && (b < nb) {
+            if crate::port::cells_at(first, b) < 0 {
+                crate::port::cells_set(first, b, i);
+            }
+            crate::port::cells_set(last, b, i);
+        }
+        i += 1;
+    }
+    let mut bx: i32 = nb - 1;
+    while bx >= 0 {
+        let up: i32 = pa_parent(boxes, bx);
+        let lo: i32 = crate::port::cells_at(first, bx);
+        if (up >= 0) && (lo >= 0) {
+            let hi: i32 = crate::port::cells_at(last, bx);
+            let ulo: i32 = crate::port::cells_at(first, up);
+            if (ulo < 0) || (lo < ulo) {
+                crate::port::cells_set(first, up, lo);
+            }
+            if hi > crate::port::cells_at(last, up) {
+                crate::port::cells_set(last, up, hi);
+            }
+        }
+        bx -= 1;
+    }
+    // A list a step of the groups opening before it and one of those
+    // closing after it: `opens`/`closes` hold each step's head, `chain`
+    // a group's next opening (cell 2g) and next closing (2g + 1).
+    crate::port::cells_fill(opens, n, -1);
+    crate::port::cells_fill(closes, n, -1);
+    crate::port::cells_fill(chain, nb * 2, -1);
+    let mut otail: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut g: i32 = 0;
+    crate::port::cells_fill(otail, n, -1);
+    while g < nb {
+        if (g < crate::port::cells_len(grouped)) && (crate::port::cells_at(grouped, g) == 1) {
+            let at: i32 = crate::port::cells_at(first, g);
+            if at >= 0 {
+                if crate::port::cells_at(otail, at) < 0 {
+                    crate::port::cells_set(opens, at, g);
+                }
+                if crate::port::cells_at(otail, at) >= 0 {
+                    crate::port::cells_set(chain, crate::port::cells_at(otail, at) * 2, g);
+                }
+                crate::port::cells_set(otail, at, g);
+                made += 1;
+            }
+        }
+        g += 1;
+    }
+    let mut ctail: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut h: i32 = nb - 1;
+    crate::port::cells_fill(ctail, n, -1);
+    while h >= 0 {
+        if (h < crate::port::cells_len(grouped)) && (crate::port::cells_at(grouped, h) == 1) {
+            let to: i32 = crate::port::cells_at(last, h);
+            if to >= 0 {
+                if crate::port::cells_at(ctail, to) < 0 {
+                    crate::port::cells_set(closes, to, h);
+                }
+                if crate::port::cells_at(ctail, to) >= 0 {
+                    crate::port::cells_set(chain, (crate::port::cells_at(ctail, to) * 2) + 1, h);
+                }
+                crate::port::cells_set(ctail, to, h);
+            }
+        }
+        h -= 1;
+    }
+    let mut k: i32 = 0;
+    while k < n {
+        let mut o: i32 = crate::port::cells_at(opens, k);
+        let mut c: i32 = crate::port::cells_at(closes, k);
+        while o >= 0 {
+            pa_emit(out, o, pa_group_begin());
+            o = crate::port::cells_at(chain, o * 2);
+        }
+        crate::port::cells_push(out, crate::port::cells_at(steps, k * 2));
+        crate::port::cells_push(out, crate::port::cells_at(steps, (k * 2) + 1));
+        while c >= 0 {
+            pa_emit(out, c, pa_group_end());
+            c = crate::port::cells_at(chain, (c * 2) + 1);
+        }
+        k += 1;
+    }
+    return made;
+}
 pub fn pa_unit_walk(boxes: &mut crate::port::Cells, g: i32, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
     // One painting unit: `mode` 0 is a real stacking context and
     // runs all ten of Appendix E's steps; `mode` 1 is a PSEUDO one

@@ -153,7 +153,13 @@ internal static class Emitloop {
         int blendActive = Usedtext.UtAnyBlend(t, rows);
         int filterActive = Filtervalue.FvEnabled(rows);
         int maskAny = Usedtext.UtAnyMask(t, rows);
+        Port.Cells grouped = Port.NewCells();
+        int groups = 0;
         int g = 0;
+        // D1748 (ST40 (e)): the groups are marked here and bracketed
+        // after, all at once (`pa-group-all`), not a copy of every step
+        // each (`pa-group-marks`, groups x steps); the same tape.
+        Port.CellsFill(grouped, nb, 0);
         while (g < nb) {
             if ((blendActive == 1) && (Paint.PaParent(order, g) >= 0)) {
                 int el = Boxtree.BxAt(boxes, g, Boxtree.BfEl());
@@ -166,10 +172,8 @@ internal static class Emitloop {
                 Port.CellsSet(colours, (g * 8) + 2, Blendvalue.BvPack(alpha, mode, isolated));
             }
             if (((filterActive == 1) && (Filtervalue.FvActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1)) || ((Dlbuild.BgGroupParam(colours, g) != 255) || ((Usedtext.UtClipActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1) || ((maskAny == 1) && (Usedtext.UtMaskActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1))))) {
-                Port.Cells marked = Port.NewCells();
-                Paint.PaGroupMarks(order, steps, g, marked);
-                Port.CellsDrop(steps, 0);
-                EpCopy(marked, steps);
+                Port.CellsSet(grouped, g, 1);
+                groups += 1;
             }
             int samplingEl = Boxtree.BxAt(boxes, g, Boxtree.BfEl());
             int samplingMode = Imagerender.IrMode(t, Usedtext.UtFrom(t, rows, samplingEl, Usedtext.UsImageRendering()), Usedtext.UtTo(t, rows, samplingEl, Usedtext.UsImageRendering()));
@@ -179,6 +183,12 @@ internal static class Emitloop {
                 Port.CellsSet(colours, cell, value + (samplingMode * 8192));
             }
             g += 1;
+        }
+        if (groups > 0) {
+            Port.Cells marked = Port.NewCells();
+            Paint.PaGroupAll(order, steps, grouped, marked);
+            Port.CellsDrop(steps, 0);
+            EpCopy(marked, steps);
         }
         Paintfill.PfSetRules(boxes, kids, borders);
         if (Shadowvalue.SvEnabled(rows) == 1) {

@@ -2004,14 +2004,16 @@ final class Svgpaint {
         Port.Cells pd = Port.newCells();
         return sgPaintText(faces, fontdata, uni, wc, pd, asset, width, height, tape);
     }
-    public static int sgCssMask(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] reference, int el, int w, int h, int mode, Port.Cells out) {
-        Port.Cells styles = Port.newCells();
-        Port.Cells values = Port.newCells();
+    public static int sgCssMask(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] reference, int el, int w, int h, int mode, Port.Cells styles, Port.Cells values, Port.Cells out) {
+        if (Port.cellsLen(styles) == 0) {
+            Svgstyle.ssBuild(nodes, attrs, text, 0, styles, values);
+        }
         Port.Cells computed = Port.newCells();
+        int builtStyles = Port.cellsLen(styles);
+        int builtValues = Port.cellsLen(values);
         Port.Cells content = Port.newCells();
         Port.Cells path = Port.newCells();
         int i = 0;
-        Svgstyle.ssBuild(nodes, attrs, text, 0, styles, values);
         Svgstyle.ssSourceCompute(nodes, styles, values, el, computed);
         Port.cellsSet(computed, 27, 0);
         Port.cellsSet(computed, 50, Port.cellsLen(styles) + 1);
@@ -2024,7 +2026,10 @@ final class Svgpaint {
         }
         Svgshape.sgRect(path, 0, 0, w * 16, h * 16, 0, 0, 64);
         Displaylist.dlPutCurve(content, 0, 0, -1, path);
-        return sgEffects(new byte[0][], Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), 0, nodes, attrs, text, styles, values, el, computed, w * 16, h * 16, 64, 0, content, out);
+        int drawn = sgEffects(new byte[0][], Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), 0, nodes, attrs, text, styles, values, el, computed, w * 16, h * 16, 64, 0, content, out);
+        Port.cellsDrop(styles, builtStyles);
+        Port.cellsDrop(values, builtValues);
+        return drawn;
     }
     public static int sgHtmlFeImage(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int fe, int vw, int vh, Port.Cells loops, Port.Cells tape) {
         Port.cellsDrop(tape, 0);

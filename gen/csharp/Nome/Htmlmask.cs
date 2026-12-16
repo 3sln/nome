@@ -209,6 +209,8 @@ internal static class Htmlmask {
         Port.Cells ml = Port.NewCells();
         Port.Cells records = Port.NewCells();
         Port.Cells offsets = Port.NewCells();
+        Port.Cells sstyles = Port.NewCells();
+        Port.Cells svalues = Port.NewCells();
         int p = 0;
         if (os < 0) {
             return 0;
@@ -294,7 +296,7 @@ internal static class Htmlmask {
                         Port.Cells local = Port.NewCells();
                         Port.Cells translation = Port.NewCells();
                         Port.Cells total = Port.NewCells();
-                        Svgpaint.SgCssMask(nodes, attrs, text, Port.BytesBlob(reference), el, w, h, mode, local);
+                        Svgpaint.SgCssMask(nodes, attrs, text, Port.BytesBlob(reference), el, w, h, mode, sstyles, svalues, local);
                         Svgparse.SvMatrix(translation, 65536, 0, 0, 65536, x * 16, y * 16);
                         Vectorpath.VpCompose(matrix, translation, total);
                         Displaylist.DlPutTransform(gray, total);

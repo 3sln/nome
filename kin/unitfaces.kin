@@ -191,6 +191,121 @@
             (set m (+ m 1))))
       (return asked))))
 
+;; D1749 (ST40 (d)): THE METRICS OF A FILL WHOSE LAST NODE CHANGES A CALL.
+;; A footnote area's flow fills a document of `n` nodes and one more, the area
+;; (`fp-layout`), several times a page, and only the area's rows differ from
+;; call to call. What the area's rows can change about the other nodes' fill
+;; is all in `um`: whether the table spells `lh` (every element asked, and
+;; `ul-fill`'s `lh` records written for every node), the writers its `ch` and
+;; `ex` texts measure in (asked), and whether the area itself is asked (so
+;; `um` is not empty). `uf-node-marks` is the marks one node's rows make, and
+;; `uf-metrics-base` the `um` `uf-metrics` builds over `full` = n + 1 nodes
+;; from the first, the area's own entry left zero for `uf-metrics-last`: the
+;; nodes' marks, `extra` (the area's marks, the area itself excluded), every
+;; element when `spells`, and the length to the area's entry when `last`.
+;; `ff` ... `memo` are the face set (`tf-face-set`, `full` nodes), kept.
+(defn ^:pub ^I32 uf-spells-from [^Blob t ^I32 from]
+  (comment "`uf-spells-lh` over the bytes from `from` on.")
+  (let [^I32 n (blob-len t)
+        ^:mut ^I32 j from]
+    (if (< j 0) (set j 0))
+    (while (< (+ j 1) n)
+      (do (let [^I32 a (blob-u8 t j)]
+            (if (or (== a 108) (== a 76))
+              (let [^I32 b (blob-u8 t (+ j 1))]
+                (if (or (== b 104) (== b 72))
+                  (return 1)))))
+          (set j (+ j 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 uf-node-marks [^Blob t ^Cells rows ^Cells nodes ^I32 el ^:mut ^Cells marks]
+  (comment "The marks `uf-metrics` makes for node `el`'s own rows.")
+  (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+  (let [^:mut ^I32 k 0]
+    (while (< k (ul-text-count))
+      (do (uf-mark t rows nodes el (ul-slot k) marks)
+          (set k (+ k 1)))))
+  (uf-mark t rows nodes el (us-font-size) marks)
+  (return (cells-len marks)))
+
+(defn ^I32 uf-ask [^Blobs faces ^Blob t ^Cells rows ^Cells nodes ^Cells ff ^Cells fnm ^Cells ftx
+                   ^:mut ^Cells memo ^I32 w ^:mut ^Cells um]
+  (comment "One mark's entry, as `uf-metrics` asks it: once, an element's.")
+  (let [^I32 at (* w (ul-um-stride))]
+    (if (== (cells-at um at) 0)
+      (if (== (node-at nodes w (nf-kind)) (nk-element))
+        (let [^I32 f (tf-face-of t rows nodes ff fnm ftx memo w)]
+          (if (< f (blobs-len faces))
+            (let [^Blob b (blobs-at faces f)
+                  ^I32 zero (glyph-for b 48)]
+              (cells-set um at (units-per-em b))
+              (cells-set um (+ at 1) (x-height b))
+              (cells-set um (+ at 3) (hhea-ascender b))
+              (cells-set um (+ at 4) (- 0 (hhea-descender b)))
+              (if (> zero 0)
+                (cells-set um (+ at 2) (uf-zero-advance t rows w b zero)))
+              (return 1)))))))
+  (return 0))
+
+(defn ^:pub ^I32 uf-metrics-base [^Blobs faces ^Blob fdesc ^Cells fspan ^Blob t
+                                  ^Cells rows ^Cells nodes ^I32 full ^Cells extra
+                                  ^I32 spells ^I32 last ^:mut ^Cells um
+                                  ^:mut ^Cells ff ^:mut ^Cells fnm ^:mut ^Cells ftx
+                                  ^:mut ^Cells cover ^:mut ^Cells ranges ^:mut ^Cells memo]
+  (let [^I32 n (node-count nodes)
+        ^Cells marks (new-cells)
+        ^:mut ^I32 top -1
+        ^:mut ^I32 e 0]
+    (cells-drop um 0)
+    (if (== (blobs-len faces) 0)
+      (do (if (== spells 1)
+            (cells-fill um (* full (ul-um-stride)) 0))
+          (return 0)))
+    (while (< e n)
+      (do (if (== (node-at nodes e (nf-kind)) (nk-element))
+            (do (let [^:mut ^I32 k 0]
+                  (while (< k (ul-text-count))
+                    (do (uf-mark t rows nodes e (ul-slot k) marks)
+                        (set k (+ k 1)))))
+                (uf-mark t rows nodes e (us-font-size) marks)))
+          (set e (+ e 1))))
+    (set e 0)
+    (while (< e (cells-len extra))
+      (do (if (< (cells-at extra e) n) (cells-push marks (cells-at extra e)))
+          (set e (+ e 1))))
+    (if (== spells 1)
+      (let [^:mut ^I32 q 0]
+        (while (< q n)
+          (do (if (== (node-at nodes q (nf-kind)) (nk-element))
+                (cells-push marks q))
+              (set q (+ q 1))))))
+    (if (== last 1) (set top n))
+    (if (and (== (cells-len marks) 0) (< top 0))
+      (return 0))
+    (let [^:mut ^I32 j 0]
+      (while (< j (cells-len marks))
+        (do (if (> (cells-at marks j) top)
+              (set top (cells-at marks j)))
+            (set j (+ j 1)))))
+    (cells-fill um (* (+ top 1) (ul-um-stride)) 0)
+    (tf-face-set faces fdesc fspan full ff fnm ftx cover ranges memo)
+    (let [^:mut ^I32 m 0]
+      (while (< m (cells-len marks))
+        (do (uf-ask faces t rows nodes ff fnm ftx memo (cells-at marks m) um)
+            (set m (+ m 1)))))
+    (return (cells-len marks))))
+
+(defn ^:pub ^I32 uf-metrics-last [^Blobs faces ^Blob t ^Cells rows ^Cells nodes ^I32 el
+                                  ^Cells ff ^Cells fnm ^Cells ftx ^:mut ^Cells memo ^:mut ^Cells um]
+  (comment "The area's own entry in a `uf-metrics-base` `um`, asked afresh:")
+  (comment "its memo and its entry emptied first.")
+  (let [^I32 at (* el (ul-um-stride)) ^:mut ^I32 k 0]
+    (if (> (+ at (ul-um-stride)) (cells-len um)) (return 0))
+    (while (< k (ul-um-stride)) (do (cells-set um (+ at k) 0) (set k (+ k 1))))
+    (if (> (cells-len memo) (+ 3 (* 2 el)))
+      (do (cells-set memo (+ 2 (* 2 el)) -1) (cells-set memo (+ 3 (* 2 el)) -1)))
+    (return (uf-ask faces t rows nodes ff fnm ftx memo el um))))
+
 (defn ^:pub ^I32 uf-used-fill [^Blobs faces ^Blob fdesc ^Cells fspan ^Blob t
                                ^Cells rows ^Cells nodes ^:mut ^Cells sizes
                                ^:mut ^Cells lens ^:mut ^Cells toks

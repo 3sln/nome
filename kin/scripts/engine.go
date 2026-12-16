@@ -54,6 +54,11 @@ import (
 	"nome/dom"
 	"nome/svgstyle"
 	"nome/usedtext"
+	"nome/footpara"
+	"nome/unitfaces"
+	"nome/svgpaint"
+	"nome/svgclip"
+	"nome/usedlen"
 	"nome/marker"
 	"nome/metrics"
  "nome/mathpass"
@@ -585,6 +590,188 @@ func main() {
 		}
 		msmall, mlarge := maskWork(50), maskWork(400)
 		judge("D1740 SVG masks copy no whole table: the cascade's cells beyond a cell a node (ST40 (c))", msmall, mlarge, 8, "cells", 22)
+	}
+
+	// D1748, D1749 (B21 ST40 (e), (d)): WHAT A GROUPED BOX AND A FOOTNOTE
+	// AREA'S LENGTHS READ OF THE WHOLE DOCUMENT. A box that opacity, a blend,
+	// a filter, a clip path or a mask groups copied every paint step of the
+	// document (`pa-group-marks`, groups x steps), and a box masked or
+	// clipped by an SVG resource built the SVG cascade over the document
+	// again (`sg-css-mask`, `sc-css-clip`); and a footnote area's flow
+	// (`fp-layout`) filled every node's used lengths again, unshared, to add
+	// one node, the area. Both weighed by Go allocation, which counts.
+	if filter == "" || strings.Contains("D1748 D1749 grouped boxes and footnote areas read their own", filter) {
+		// D1748: n pages, each a box masked and a box clipped by SVG
+		// resources defined after the content, and the projection's Go
+		// allocation -- it builds the paint inputs, every group, mask and
+		// clip, once (`prepareSVG`). Fixed 8.2x for 8x the pages, a copy of
+		// every step once a group back (`pa-group-marks`, D1748's first
+		// mutant) 37.7x; the bound 17, 2.1x from each.
+		late := func(n int) string {
+			var b strings.Builder
+			b.WriteString(`<style>p{margin:0;break-before:page;height:20px}.m{mask:url(#m);width:20px;height:20px;background:blue}` +
+				`.c{clip-path:url(#c);width:20px;height:20px;background:red}</style>`)
+			for i := 0; i < n; i++ {
+				fmt.Fprintf(&b, `<p>Page %d</p><div class=m></div><div class=c></div>%s`, i, strings.Repeat("<i></i>", 10))
+			}
+			b.WriteString(`<svg width=0 height=0><mask id=m><rect width=10 height=10 fill=white /></mask>` +
+				`<clipPath id=c><rect width=5 height=5 /></clipPath></svg>`)
+			return b.String()
+		}
+		gmed := nomeapi.Medium{Inline: 200 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}
+		gsmall, glarge := stageCPU(late(50), gmed, 2, 1), stageCPU(late(400), gmed, 2, 1)
+		check("D1748 grouped boxes read their own: every page projected", fmt.Sprint(gsmall.pages, glarge.pages), "50 400")
+		judge("D1748 grouped boxes read their own: projection allocation, every group bracketed in one pass (ST40 (e))", gsmall.alloc, glarge.alloc, 8, "bytes", 17)
+		// D1748: the SVG cascade a CSS mask or clip path reads, the
+		// caller's (`hm-build`, `hc-build` hold one a document): n masked
+		// and n clipped boxes of a document of about 14n nodes, each asking
+		// `sg-css-mask` and `sc-css-clip` with the one table. TIMED, min of
+		// three, only the asking: an in-place rebuild allocates nothing new
+		// (an arena keeps its room), so allocation cannot see one. Fixed
+		// 8.3x; the cascade built again a box, for the mask (D1748's second
+		// mutant) 33.2x, for the clip (its third) 32.6x; the bound 16.
+		cascadeWork := func(n int) float64 {
+			e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+			// The resources FIRST: `gr-find` walks to the first element of
+			// the id, so one defined after the content costs every box the
+			// document (19x here; ST40 (e)'s remaining term, D1748). A
+			// hundred nodes a box, so a cascade a box would be the cost.
+			var b strings.Builder
+			b.WriteString(`<svg width=0 height=0><mask id=m><rect width=10 height=10 fill=white /></mask>` +
+				`<clipPath id=c><rect width=5 height=5 /></clipPath></svg>`)
+			for i := 0; i < n; i++ {
+				b.WriteString(`<div class=m></div>` + strings.Repeat("<i></i>", 100))
+			}
+			d := mustNome(e.Expand(b.String()))
+			el := d.DocumentElement()
+			best := math.Inf(1)
+			for r := 0; r < 3; r++ {
+				styles, values := port.NewCells(), port.NewCells()
+				t0 := cpuNow()
+				for i := 0; i < n; i++ {
+					out, clip, box := port.NewCells(), port.NewCells(), port.NewCells()
+					for _, v := range []int32{0, 0, 320, 320} {
+						port.CellsPush(box, v)
+					}
+					svgpaint.SgCssMask(d.Nodes, d.Attrs, d.Text, []byte("url(#m)"), el, 20, 20, 1, styles, values, out)
+					svgclip.ScCssClip(d.Nodes, d.Attrs, d.Text, []byte("url(#c)"), 320, 320, box, styles, values, clip)
+					if port.CellsLen(out) == 0 || port.CellsLen(clip) == 0 {
+						return -1
+					}
+				}
+				best = math.Min(best, cpuNow()-t0)
+			}
+			return best
+		}
+		csmall, clarge := cascadeWork(50), cascadeWork(400)
+		check("D1748 grouped boxes read their own: each mask and clip drawn", fmt.Sprint(csmall > 0, clarge > 0), "true true")
+		judge("D1748 grouped boxes read their own: a CSS mask's and clip's cascade once a document (ST40 (e))", csmall, clarge, 8, "CPU", 16)
+		// D1749: an indexed table of 14n nodes in two styles, as D1739's
+		// row, and a footnote area a page: its rows (`ut-local`) and node,
+		// made once, then n calls of its lengths (`fp-area-lengths`, then put
+		// back). TIMED, min of three, the calls alone (a refill in place
+		// allocates nothing new). The document filled once, the area a call:
+		// fixed 7.7-7.8x; the document filled again each call (D1749's
+		// mutant) 64.0x; the bound 22. And the law: each call's
+		// lengths are, cell for cell, the whole fill's (`uf-used-fill` of the
+		// call's table, as `fp-layout` did), on pages whose area writes a
+		// different text (a new key every other page, `lh` spelt on some).
+		lengthSetup := func(n int) (*port.Cells, *port.Cells, []byte, *port.Cells, int32) {
+			e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+			d := mustNome(e.Expand(strings.Repeat("<p>"+strings.Repeat("<i></i>", 12)+"</p>", n)))
+			count := dom.NodeCount(d.Nodes)
+			rows := port.NewCells()
+			for _, v := range []int32{usedtext.UtIndexMagic(), count, count} {
+				port.CellsPush(rows, v)
+			}
+			first := usedtext.UtIndexBase() + 2*count + 1
+			for el := int32(0); el < count; el++ {
+				port.CellsPush(rows, first+(el%2)*usedtext.UtBlockSize())
+				port.CellsPush(rows, el-1)
+			}
+			for b := 0; b < 2; b++ {
+				port.CellsPush(rows, 0)
+				for s := int32(0); s < usedtext.UtSlotCount(); s++ {
+					for _, v := range []int32{0, 3 + int32(b)*3, -1, 0} {
+						port.CellsPush(rows, v)
+					}
+				}
+			}
+			own, local := port.NewCells(), port.NewCells()
+			port.CellsPush(own, count)
+			usedtext.UtLocal(rows, count+1, own, local)
+			ns := port.NewCells()
+			port.CellsAppend(ns, d.Nodes, 0, port.CellsLen(d.Nodes))
+			dom.NewElement(ns, 0, 0, -1, 0)
+			return d.Nodes, rows, []byte("4px2em1lh"), local, count
+		}
+		workspace := func() []*port.Cells {
+			w := make([]*port.Cells, 12)
+			for i := range w {
+				w[i] = port.NewCells()
+			}
+			return w
+		}
+		areaCall := func(nodes, rows *port.Cells, t []byte, local, ns *port.Cells, area int32, w []*port.Cells) {
+			footpara.FpAreaLengths([][]byte{}, []byte{}, port.NewCells(), t, rows, nodes, t, local, ns, area, 1, 800*64, 600*64,
+				w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11])
+		}
+		lengthWork := func(n int) float64 {
+			nodes, rows, t, local, count := lengthSetup(n)
+			ns := port.NewCells()
+			port.CellsAppend(ns, nodes, 0, port.CellsLen(nodes))
+			area := dom.NewElement(ns, 0, 0, -1, 0)
+			best := math.Inf(1)
+			for r := 0; r < 3; r++ {
+				w := workspace()
+				t0 := cpuNow()
+				for pg := 0; pg < n; pg++ {
+					areaCall(nodes, rows, t, local, ns, area, w)
+					if usedlen.UlFilled(w[1]) != count+1 {
+						return -1
+					}
+					footpara.FpBaseRestore(w[0], w[1], w[2])
+				}
+				best = math.Min(best, cpuNow()-t0)
+			}
+			return best
+		}
+		lsmall, llarge := lengthWork(50), lengthWork(400)
+		check("D1749 footnote areas read their own: each page's area filled, then put back", fmt.Sprint(lsmall > 0, llarge > 0), "true true")
+		judge("D1749 footnote areas read their own: the area's lengths a call (ST40 (d))", lsmall, llarge, 8, "CPU", 22)
+		lawVerdict := func() string {
+			nodes, rows, t, local, count := lengthSetup(20)
+			ns := port.NewCells()
+			port.CellsAppend(ns, nodes, 0, port.CellsLen(nodes))
+			area := dom.NewElement(ns, 0, 0, -1, 0)
+			w := workspace()
+			for pg := 0; pg < 6; pg++ {
+				// The area's first slot: `4px`, `2em` or `1lh` by page.
+				row := usedtext.UtAt(local, area, 0)
+				port.CellsSet(local, row, int32(3*(pg%3)))
+				port.CellsSet(local, row+1, 3)
+				areaCall(nodes, rows, t, local, ns, area, w)
+				fs, fl := port.NewCells(), port.NewCells()
+				unitfaces.UfUsedFill([][]byte{}, []byte{}, port.NewCells(), t, local, ns, fs, fl, port.NewCells(), port.NewCells(),
+					port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1, 800*64, 600*64)
+				for _, pair := range [][2]*port.Cells{{fs, w[0]}, {fl, w[1]}} {
+					if port.CellsLen(pair[0]) != port.CellsLen(pair[1]) {
+						return fmt.Sprintf("page %d: %d cells, the whole fill %d", pg, port.CellsLen(pair[1]), port.CellsLen(pair[0]))
+					}
+					for i := int32(0); i < port.CellsLen(pair[0]); i++ {
+						if port.CellsAt(pair[0], i) != port.CellsAt(pair[1], i) {
+							return fmt.Sprintf("page %d: cell %d is %d, the whole fill's %d", pg, i, port.CellsAt(pair[1], i), port.CellsAt(pair[0], i))
+						}
+					}
+				}
+				footpara.FpBaseRestore(w[0], w[1], w[2])
+				if usedlen.UlFilled(w[1]) != count {
+					return fmt.Sprintf("page %d: %d nodes left filled, not %d", pg, usedlen.UlFilled(w[1]), count)
+				}
+			}
+			return "the whole fill's"
+		}
+		check("D1749 footnote areas read their own: each call's lengths, cell for cell", lawVerdict(), "the whole fill's")
 	}
 
 	// D1618 (B21 ST11): MARGIN-BOX AND FLOW WORK GROWS LINEARLY WITH THE

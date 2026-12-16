@@ -1108,6 +1108,19 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var fl *port.Cells = port.NewCells()
 	var fa *port.Cells = port.NewCells()
 	var fu *port.Cells = port.NewCells()
+	var asizes *port.Cells = port.NewCells()
+	var alens *port.Cells = port.NewCells()
+	var aplans *port.Cells = port.NewCells()
+	var akey *port.Cells = port.NewCells()
+	var aum *port.Cells = port.NewCells()
+	var aff *port.Cells = port.NewCells()
+	var afnm *port.Cells = port.NewCells()
+	var aftx *port.Cells = port.NewCells()
+	var acover *port.Cells = port.NewCells()
+	var aranges *port.Cells = port.NewCells()
+	var amemoFaces *port.Cells = port.NewCells()
+	var anodes *port.Cells = port.NewCells()
+	var alhs *port.Cells = port.NewCells()
 	var shared int32 = forceReflow
 	var lastName int32 = firstName
 	var gstart *port.Cells = port.NewCells()
@@ -1347,7 +1360,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		if want > 0 {
 			var noteRoom int32 = lu.LuMax(1, limit-overhead)
 			if shared == 1 {
-				footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, noteRoom, port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete)
+				footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, noteRoom, port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs)
 			} else {
 				FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, want, aw, noteRoom, mode, dir, costs, complete, cache, bodies, children)
 			}
@@ -1456,7 +1469,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			limit = ph
 			if prefix > 0 {
 				if shared == 1 {
-					footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, fullRoom, port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete)
+					footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, fullRoom, port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs)
 				} else {
 					FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, prefix, aw, fullRoom, mode, dir, costs, complete, cache, bodies, children)
 				}
@@ -1478,7 +1491,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		}
 		if shared == 1 {
 			if count > 0 {
-				footpara.FpLayout(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, lu.LuMax(1, limit-overhead), port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu)
+				footpara.FpLayout(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, lu.LuMax(1, limit-overhead), port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs)
 				port.CellsPush(footer, page)
 				port.CellsPush(footer, port.CellsLen(ft))
 				i = 0

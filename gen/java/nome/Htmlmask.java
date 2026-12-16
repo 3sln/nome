@@ -209,6 +209,8 @@ final class Htmlmask {
         Port.Cells ml = Port.newCells();
         Port.Cells records = Port.newCells();
         Port.Cells offsets = Port.newCells();
+        Port.Cells sstyles = Port.newCells();
+        Port.Cells svalues = Port.newCells();
         int p = 0;
         if (os < 0) {
             return 0;
@@ -294,7 +296,7 @@ final class Htmlmask {
                         Port.Cells local = Port.newCells();
                         Port.Cells translation = Port.newCells();
                         Port.Cells total = Port.newCells();
-                        Svgpaint.sgCssMask(nodes, attrs, text, Port.bytesBlob(reference), el, w, h, mode, local);
+                        Svgpaint.sgCssMask(nodes, attrs, text, Port.bytesBlob(reference), el, w, h, mode, sstyles, svalues, local);
                         Svgparse.svMatrix(translation, 65536, 0, 0, 65536, x * 16, y * 16);
                         Vectorpath.vpCompose(matrix, translation, total);
                         Displaylist.dlPutTransform(gray, total);

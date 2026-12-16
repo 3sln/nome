@@ -1,0 +1,18 @@
+# D1748/D1749: Go allocation (TotalAlloc) and CPU (user+sys) of a stage, Go harness (prof.go.txt, buildprof.sh),
+# one run each, main (b50245010) against the change; documents from mkdocs.py, n pages each.
+# masks-n: a box masked by an inline SVG mask a page; opac-n: a box with opacity .5 a page;
+# late-n: a masked and a clipped box a page, the SVG resources after the content; notes-n: an inline note a page.
+masks  emission alloc   main 5.81e+07 (100) -> 2.62e+09 (800) 45.2x   after 3.71e+07 -> 1.19e+09 32.1x  (left: PDF resources, below)
+masks  projection alloc main 4.06e+07 (100) -> 1.61e+09 (800) 39.6x   after 1.96e+07 -> 1.73e+08  8.8x
+opac   emission alloc   main 4.58e+07 (100) -> 2.11e+09 (800) 46.1x   after 1.90e+07 -> 9.62e+07  5.1x
+opac   emission CPU     main 0.022 s -> 0.608 s 27.6x                 after 0.013 s -> 0.088 s  6.8x
+late   projection alloc main 6.53e+07 (100) -> 3.44e+09 (800) 52.7x   after 2.23e+07 -> 1.98e+08  8.9x
+late   emission alloc   main 1.25e+08 (100) -> 7.49e+09 (800) 59.9x   after 8.21e+07 -> 4.25e+09 51.8x  (PDF resources)
+# The PDF itself is quadratic in masked or clipped boxes: every page's and every form's /ExtGState lists every
+# mask state of the document (pd-resources-reg, pd-page-mask-state): masks 1.16 MB at 100 pages -> 67.8 MB at 800
+# (58x); one tall page of n masked and clipped boxes 0.70 MB (50) -> 41.9 MB (400). Byte-changing; not this change.
+notes  projection       main  100: 4.89 s 3.67e+09   200: 19.1 s 1.43e+10
+notes  projection       after  50: 0.106 s 1.79e+08  100: 0.230 s 5.28e+08  200: 0.607 s 1.71e+09
+                              400: 1.81 s 6.21e+09   800: 5.86 s 2.35e+10
+#   after, per doubling: allocation 2.95 3.24 3.63 3.79, CPU 2.17 2.64 2.98 3.24 -- still quadratic in the
+#   terms a call still reads of the whole document (scale-hunt section 17).

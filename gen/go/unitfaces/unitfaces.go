@@ -221,6 +221,147 @@ func UfMetrics(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *
 	return asked
 }
 
+func UfSpellsFrom(t []byte, from int32) int32 {
+	// `uf-spells-lh` over the bytes from `from` on.
+	var n int32 = port.BlobLen(t)
+	var j int32 = from
+	if j < 0 {
+		j = 0
+	}
+	for (j + 1) < n {
+		var a int32 = port.BlobU8(t, j)
+		if (a == 108) || (a == 76) {
+			var b int32 = port.BlobU8(t, j+1)
+			if (b == 104) || (b == 72) {
+				return 1
+			}
+		}
+		j += 1
+	}
+	return 0
+}
+
+func UfNodeMarks(t []byte, rows *port.Cells, nodes *port.Cells, el int32, marks *port.Cells) int32 {
+	// The marks `uf-metrics` makes for node `el`'s own rows.
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	var k int32 = 0
+	for k < usedlen.UlTextCount() {
+		ufMark(t, rows, nodes, el, usedlen.UlSlot(k), marks)
+		k += 1
+	}
+	ufMark(t, rows, nodes, el, usedtext.UsFontSize(), marks)
+	return port.CellsLen(marks)
+}
+
+func ufAsk(faces [][]byte, t []byte, rows *port.Cells, nodes *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, memo *port.Cells, w int32, um *port.Cells) int32 {
+	umV := um.V
+	// One mark's entry, as `uf-metrics` asks it: once, an element's.
+	var at int32 = w * usedlen.UlUmStride()
+	if umV[at] == 0 {
+		if dom.NodeAt(nodes, w, dom.NfKind()) == dom.NkElement() {
+			var f int32 = textfaces.TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, w)
+			if f < int32(len(faces)) {
+				var b []byte = (faces)[f]
+				var zero int32 = cmap.GlyphFor(b, 48)
+				umV[at] = metrics.UnitsPerEm(b)
+				umV[at+1] = metrics.XHeight(b)
+				umV[at+3] = metrics.HheaAscender(b)
+				umV[at+4] = (0 - metrics.HheaDescender(b))
+				if zero > 0 {
+					umV[at+2] = ufZeroAdvance(t, rows, w, b, zero)
+				}
+				return 1
+			}
+		}
+	}
+	return 0
+}
+
+func UfMetricsBase(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, full int32, extra *port.Cells, spells int32, last int32, um *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells) int32 {
+	extraV := extra.V
+	var n int32 = dom.NodeCount(nodes)
+	var marks *port.Cells = port.NewCells()
+	var top int32 = -1
+	var e int32 = 0
+	port.CellsDrop(um, 0)
+	if int32(len(faces)) == 0 {
+		if spells == 1 {
+			port.CellsFill(um, full*usedlen.UlUmStride(), 0)
+		}
+		return 0
+	}
+	for e < n {
+		if dom.NodeAt(nodes, e, dom.NfKind()) == dom.NkElement() {
+			var k int32 = 0
+			for k < usedlen.UlTextCount() {
+				ufMark(t, rows, nodes, e, usedlen.UlSlot(k), marks)
+				k += 1
+			}
+			ufMark(t, rows, nodes, e, usedtext.UsFontSize(), marks)
+		}
+		e += 1
+	}
+	e = 0
+	for e < int32(len(extraV)) {
+		if extraV[e] < n {
+			port.CellsPush(marks, extraV[e])
+		}
+		e += 1
+	}
+	if spells == 1 {
+		var q int32 = 0
+		for q < n {
+			if dom.NodeAt(nodes, q, dom.NfKind()) == dom.NkElement() {
+				port.CellsPush(marks, q)
+			}
+			q += 1
+		}
+	}
+	if last == 1 {
+		top = n
+	}
+	if (port.CellsLen(marks) == 0) && (top < 0) {
+		return 0
+	}
+	var j int32 = 0
+	for j < port.CellsLen(marks) {
+		if port.CellsAt(marks, j) > top {
+			top = port.CellsAt(marks, j)
+		}
+		j += 1
+	}
+	port.CellsFill(um, (top+1)*usedlen.UlUmStride(), 0)
+	textfaces.TfFaceSet(faces, fdesc, fspan, full, ff, fnm, ftx, cover, ranges, memo)
+	var m int32 = 0
+	for m < port.CellsLen(marks) {
+		ufAsk(faces, t, rows, nodes, ff, fnm, ftx, memo, port.CellsAt(marks, m), um)
+		m += 1
+	}
+	return port.CellsLen(marks)
+}
+
+func UfMetricsLast(faces [][]byte, t []byte, rows *port.Cells, nodes *port.Cells, el int32, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, memo *port.Cells, um *port.Cells) int32 {
+	umV := um.V
+	// The area's own entry in a `uf-metrics-base` `um`, asked afresh:
+	// its memo and its entry emptied first.
+	var at int32 = el * usedlen.UlUmStride()
+	var k int32 = 0
+	if (at + usedlen.UlUmStride()) > int32(len(umV)) {
+		return 0
+	}
+	for k < usedlen.UlUmStride() {
+		umV[at+k] = 0
+		k += 1
+	}
+	if port.CellsLen(memo) > (3 + (2 * el)) {
+		port.CellsSet(memo, 2+(2*el), -1)
+		port.CellsSet(memo, 3+(2*el), -1)
+	}
+	return ufAsk(faces, t, rows, nodes, ff, fnm, ftx, memo, el, um)
+}
+
 func UfUsedFill(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32) int32 {
 	// `ul-fill` with the face table's `ch` and `ex`: every host's and
 	// every synthetic document's door to the used lengths (D1213).

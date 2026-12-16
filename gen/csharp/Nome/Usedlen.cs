@@ -1075,7 +1075,12 @@ internal static class Usedlen {
         Port.CellsPush(lens, sadd);
         return late;
     }
-    public static int UlFill(byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells sizes, Port.Cells lens, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells share, Port.Cells um, Port.Cells cqv, int root, int vw, int vh) {
+    public static int UlFillLhs(byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells sizes, Port.Cells lens, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells share, Port.Cells um, Port.Cells cqv, int root, int vw, int vh, Port.Cells lhs, int fresh) {
+        // `ul-fill` with the `lh` memo the CALLER's (D1749): laid out here
+        // when `fresh` is 1, else kept from an earlier fill of the same nodes
+        // and font metrics -- a node's `lh` a function of those alone -- so a
+        // fill that extends a filled table by a node reads its ancestors'
+        // from the memo, not again, and pays no cell a node for it.
         // Extend `sizes` and `lens` to every node the table has rows for.
         // The four scratch arenas and `ctx` are the host's, handed in once;
         // nothing in them is read after this returns.
@@ -1096,7 +1101,6 @@ internal static class Usedlen {
         Port.Cells planKeys = Port.NewCells();
         int zones = Usedtext.UtSparseCount(rows, Usedtext.UsHyphenateLimitZone());
         Port.Bytes mixed = Port.NewBytes();
-        Port.Cells lhs = Port.NewCells();
         int lhdoc = 0;
         int e = first;
         // D1437: `nome.unitfaces` never hands an empty `um` to a table
@@ -1106,7 +1110,9 @@ internal static class Usedlen {
             lhdoc = 1;
         }
         Lengthplans.LpDetach(lens, planPool, planKeys);
-        UlLhMemo(lhs, nodes, um, root);
+        if (fresh == 1) {
+            UlLhMemo(lhs, nodes, um, root);
+        }
         // D1617: `lens` is INDEXED, one block a style (`ul-index-room`).
         UlIndexRoom(lens, n);
         Port.CellsFill(sizes, n - first, -1);
@@ -1241,6 +1247,12 @@ internal static class Usedlen {
         }
         Lengthplans.LpAttach(lens, planPool, planKeys);
         return n;
+    }
+    public static int UlFill(byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells sizes, Port.Cells lens, Port.Cells toks, Port.Cells prog, Port.Cells ops, Port.Cells stack, Port.Cells ctx, Port.Cells split, Port.Cells share, Port.Cells um, Port.Cells cqv, int root, int vw, int vh) {
+        // Extend `sizes` and `lens` to every node the table has rows for,
+        // a memo of its own (`ul-fill-lhs`).
+        Port.Cells lhs = Port.NewCells();
+        return UlFillLhs(t, rows, nodes, sizes, lens, toks, prog, ops, stack, ctx, split, share, um, cqv, root, vw, vh, lhs, 1);
     }
     internal static int UlSettledFind(Port.Bytes tb, Port.Bytes mixed, int mx, int e) {
         // Where the table already holds `mixed`, byte 254 and the suffix
