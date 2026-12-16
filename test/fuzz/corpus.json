@@ -765,7 +765,7 @@
       "sha256": "8fc7f93d4332cab1fa766f84377b56f27366abcdaaa2b4a77c83e95b1e50c098",
       "origin": "review-crasher",
       "note": "a baseline-aligned row item finished on an earlier page kept its unfragmented offset in the row continuation, which ran past the page, was sliced and laid out from its start: pages limit (D1754, B30)",
-      "answer_sha256": "9224b99b64bf4873ef11cef94b6292eb21cabc68479541c89519ff593ffbb422"
+      "answer_sha256": "5f62a86f39f12a5be30425bb053f5c2efa158b4427f1ed0de4459de8bd9d3c21"
     },
     {
       "kind": 19,
