@@ -107,6 +107,113 @@ public static class Pagelocaltest {
         Port.AssertEq(Port.CellsAt(nb, 19), 30, "C last");
     }
     [Xunit.Fact]
+    public static void TestAParagraphThatComesBackUnderWidowsDropsRule3First() {
+        Port.Cells tbands = Port.NewCells();
+        Port.Cells pbands = Port.NewCells();
+        Port.Cells pins = Port.NewCells();
+        Port.Cells picked = Port.NewCells();
+        Port.Cells hent = Port.NewCells();
+        Port.Cells hrows = Port.NewCells();
+        Port.Cells cand = Port.NewCells();
+        Port.Cells nb = Port.NewCells();
+        Port.Cells list = Port.NewCells();
+        Port.Cells rowsof = Port.NewCells();
+        Port.Cells got = Port.NewCells();
+        Port.Cells brk = Port.NewCells();
+        Port.Cells fits = Port.NewCells();
+        Port.Cells relaxed = Port.NewCells();
+        Port.Cells tix = Port.NewCells();
+        Port.Cells tlist = Port.NewCells();
+        Port.Cells pix = Port.NewCells();
+        Port.Cells plist = Port.NewCells();
+        Port.Cells pmode = Port.NewCells();
+        Port.CellsFill(picked, 10, 0);
+        Port.CellsFill(rowsof, 10, 0);
+        Port.CellsFill(brk, 60, 0);
+        Port.CellsFill(fits, 10, 0);
+        Port.CellsPush(pmode, 0);
+        int b = 0;
+        while (b < 10) {
+            Port.CellsSet(brk, (b * 6) + 3, 1);
+            Port.CellsSet(brk, (b * 6) + 4, 1);
+            b += 1;
+        }
+        Port.CellsSet(brk, (4 * 6) + 4, 2);
+        Port.CellsSet(fits, 4, 3);
+        Port.CellsPush(list, 4);
+        Row(tbands, 4, 0, 10);
+        Row(pbands, 4, 20, 30);
+        Port.AssertEq(Projloop.PjPageCandsX(Port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode, brk, fits, relaxed), 1, "B is not A");
+        Projloop.PjBandsReplace(Port.NewCells(), tbands, nb, rowsof);
+        // BROKEN BESIDE B, THE PAGE SAYS A AGAIN: rule 3 goes, no pin.
+        Port.CellsDrop(pbands, 0);
+        Row(pbands, 4, 0, 10);
+        Port.AssertEq(Projloop.PjPageCandsX(Port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode, brk, fits, relaxed), 1, "fitted once more");
+        Port.AssertEq(Port.CellsAt(nb, 1), 6, "against A alone");
+        Port.AssertEq(Port.CellsAt(nb, 7), 10, "A");
+        Port.AssertEq(Port.CellsLen(pins), 0, "nothing pinned");
+        Port.AssertEq(Port.CellsAt(brk, (4 * 6) + 4), 1, "its widows one");
+        Port.AssertEq(Port.CellsAt(brk, (4 * 6) + 3), 1, "its orphans one");
+        Port.AssertEq(Port.CellsAt(brk, (3 * 6) + 4), 1, "no other box's touched");
+        Port.AssertEq(Port.CellsLen(relaxed), 1, "counted once");
+        Port.AssertEq(Port.CellsAt(relaxed, 0), 4, "paragraph 4");
+        Port.AssertEq(Port.CellsAt(fits, 4), 0, "its refits start again");
+        Projloop.PjBandsReplace(Port.NewCells(), tbands, nb, rowsof);
+        // ITS HISTORY FORGOTTEN: B again is a change, not a cycle.
+        Port.CellsDrop(pbands, 0);
+        Row(pbands, 4, 20, 30);
+        Port.AssertEq(Projloop.PjPageCandsX(Port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode, brk, fits, relaxed), 1, "B again");
+        Port.AssertEq(Port.CellsAt(nb, 1), 6, "B alone");
+        Port.AssertEq(Port.CellsLen(pins), 0, "still nothing pinned");
+        Projloop.PjBandsReplace(Port.NewCells(), tbands, nb, rowsof);
+        // AND BACK AGAIN WITH RULE 3 GONE: pinned, as D1069.
+        Port.CellsDrop(pbands, 0);
+        Row(pbands, 4, 0, 10);
+        Port.AssertEq(Projloop.PjPageCandsX(Port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode, brk, fits, relaxed), 1, "fitted against the pin");
+        Port.AssertEq(Port.CellsAt(nb, 1), 12, "both rows");
+        Port.AssertEq(Projloop.PjRowsFor(Port.NewCells(), pins, 4, got), 12, "pinned to both");
+        Port.AssertEq(Port.CellsLen(relaxed), 1, "not relaxed twice");
+    }
+    [Xunit.Fact]
+    public static void TestACycleInsideOneMemberIsPinnedNotRelaxed() {
+        Port.Cells tbands = Port.NewCells();
+        Port.Cells pbands = Port.NewCells();
+        Port.Cells pins = Port.NewCells();
+        Port.Cells picked = Port.NewCells();
+        Port.Cells hent = Port.NewCells();
+        Port.Cells hrows = Port.NewCells();
+        Port.Cells cand = Port.NewCells();
+        Port.Cells nb = Port.NewCells();
+        Port.Cells list = Port.NewCells();
+        Port.Cells rowsof = Port.NewCells();
+        Port.Cells got = Port.NewCells();
+        Port.Cells brk = Port.NewCells();
+        Port.Cells fits = Port.NewCells();
+        Port.Cells relaxed = Port.NewCells();
+        Port.Cells tix = Port.NewCells();
+        Port.Cells tlist = Port.NewCells();
+        Port.Cells pix = Port.NewCells();
+        Port.Cells plist = Port.NewCells();
+        Port.Cells pmode = Port.NewCells();
+        Port.CellsFill(picked, 10, 0);
+        Port.CellsFill(rowsof, 10, 0);
+        Port.CellsFill(brk, 60, 2);
+        Port.CellsFill(fits, 10, 0);
+        Port.CellsPush(pmode, 0);
+        Port.CellsPush(list, 4);
+        Row(tbands, 4, 0, 10);
+        Row(pbands, 4, 0, 10);
+        Row(pbands, 4, 10, 20);
+        Projloop.PjPageCandsX(Port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode, brk, fits, relaxed);
+        Projloop.PjBandsReplace(Port.NewCells(), tbands, nb, rowsof);
+        Port.CellsDrop(pbands, 0);
+        Row(pbands, 4, 0, 10);
+        Port.AssertEq(Projloop.PjPageCandsX(Port.NewCells(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode, brk, fits, relaxed), 0, "the pin is B, the rows it was broken with: no change");
+        Port.AssertEq(Projloop.PjRowsFor(Port.NewCells(), pins, 4, got), 12, "pinned");
+        Port.AssertEq(Port.CellsLen(relaxed), 0, "not relaxed");
+        Port.AssertEq(Port.CellsAt(brk, (4 * 6) + 4), 2, "its widows kept");
+    }
+    [Xunit.Fact]
     public static void TestAParagraphWhoseRowsHoldIsLeftAlone() {
         Port.Cells tbands = Port.NewCells();
         Port.Cells pbands = Port.NewCells();

@@ -16,14 +16,18 @@
 ;;   and a pinned paragraph whose rows come back inside its pin is no longer a
 ;;   candidate. A self-breaking paragraph (fixpoint.md §3) is fitted at most
 ;;   twice more.
+;; - RULE 3 BEFORE THE PIN (D1764, css-break-3 4.4): a paragraph that comes
+;;   back while its `orphans` or `widows` is above one has both set to one and
+;;   its history forgotten, and is fitted against the page's rows; one that
+;;   comes back again is pinned.
 ;;
 ;; Rows are six cells: paragraph, side, inline start, inline end, block start,
 ;; block end.
 (ns nome.pagelocaltest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
-            [nome.port :refer [cells-push cells-drop cells-at cells-len cells-fill cells-append]]
-            [nome.projloop :refer [pj-rows-for pj-bands-put pj-page-cands pj-bands-replace
+            [nome.port :refer [cells-push cells-drop cells-at cells-len cells-fill cells-append cells-set]]
+            [nome.projloop :refer [pj-rows-for pj-bands-put pj-page-cands pj-page-cands-x pj-bands-replace
                                    pj-ix-replace pj-xt-rows pj-xt-put-nb pj-xt-close]]
             [nome.exclusion :refer [ex-rec-find ex-rec-find-ix]]
             [nome.textpass :refer [tp-band-index-sorted tc-band-index]]
@@ -111,6 +115,98 @@
                "C is new")
     (assert-eq (cells-at nb 1) 18 "the pin, then C")
     (assert-eq (cells-at nb 19) 30 "C last")))
+
+;; D1764 (B25 leftovers (83) (c)): THE SAME CYCLE WITH `widows: 2` drops rule
+;; 3 first. `brk` holds six cells a box (`bl-stride`), orphans at 3 and widows
+;; at 4 (`bl-orphans`, `bl-widows`).
+(deftest test-a-paragraph-that-comes-back-under-widows-drops-rule-3-first
+  (let [^Cells tbands (new-cells) ^Cells pbands (new-cells) ^Cells pins (new-cells)
+        ^Cells picked (new-cells) ^Cells hent (new-cells) ^Cells hrows (new-cells)
+        ^Cells cand (new-cells) ^Cells nb (new-cells) ^Cells list (new-cells)
+        ^Cells rowsof (new-cells) ^Cells got (new-cells) ^Cells brk (new-cells)
+        ^Cells fits (new-cells) ^Cells relaxed (new-cells)
+        ^Cells tix (new-cells) ^Cells tlist (new-cells) ^Cells pix (new-cells)
+        ^Cells plist (new-cells) ^Cells pmode (new-cells)]
+    (cells-fill picked 10 0)
+    (cells-fill rowsof 10 0)
+    (cells-fill brk 60 0)
+    (cells-fill fits 10 0)
+    (cells-push pmode 0)
+    (let [^:mut ^I32 b 0]
+      (while (< b 10)
+        (do (cells-set brk (+ (* b 6) 3) 1) (cells-set brk (+ (* b 6) 4) 1)
+            (set b (+ b 1)))))
+    (cells-set brk (+ (* 4 6) 4) 2)
+    (cells-set fits 4 3)
+    (cells-push list 4)
+    (row tbands 4 0 10)
+    (row pbands 4 20 30)
+    (assert-eq (pj-page-cands-x (new-cells) list pbands tbands picked 1 pins hent hrows cand nb
+                                tix tlist 0 pix plist pmode brk fits relaxed) 1
+               "B is not A")
+    (pj-bands-replace (new-cells) tbands nb rowsof)
+    (comment "BROKEN BESIDE B, THE PAGE SAYS A AGAIN: rule 3 goes, no pin.")
+    (cells-drop pbands 0) (row pbands 4 0 10)
+    (assert-eq (pj-page-cands-x (new-cells) list pbands tbands picked 1 pins hent hrows cand nb
+                                tix tlist 0 pix plist pmode brk fits relaxed) 1
+               "fitted once more")
+    (assert-eq (cells-at nb 1) 6 "against A alone")
+    (assert-eq (cells-at nb 7) 10 "A")
+    (assert-eq (cells-len pins) 0 "nothing pinned")
+    (assert-eq (cells-at brk (+ (* 4 6) 4)) 1 "its widows one")
+    (assert-eq (cells-at brk (+ (* 4 6) 3)) 1 "its orphans one")
+    (assert-eq (cells-at brk (+ (* 3 6) 4)) 1 "no other box's touched")
+    (assert-eq (cells-len relaxed) 1 "counted once")
+    (assert-eq (cells-at relaxed 0) 4 "paragraph 4")
+    (assert-eq (cells-at fits 4) 0 "its refits start again")
+    (pj-bands-replace (new-cells) tbands nb rowsof)
+    (comment "ITS HISTORY FORGOTTEN: B again is a change, not a cycle.")
+    (cells-drop pbands 0) (row pbands 4 20 30)
+    (assert-eq (pj-page-cands-x (new-cells) list pbands tbands picked 1 pins hent hrows cand nb
+                                tix tlist 0 pix plist pmode brk fits relaxed) 1
+               "B again")
+    (assert-eq (cells-at nb 1) 6 "B alone")
+    (assert-eq (cells-len pins) 0 "still nothing pinned")
+    (pj-bands-replace (new-cells) tbands nb rowsof)
+    (comment "AND BACK AGAIN WITH RULE 3 GONE: pinned, as D1069.")
+    (cells-drop pbands 0) (row pbands 4 0 10)
+    (assert-eq (pj-page-cands-x (new-cells) list pbands tbands picked 1 pins hent hrows cand nb
+                                tix tlist 0 pix plist pmode brk fits relaxed) 1
+               "fitted against the pin")
+    (assert-eq (cells-at nb 1) 12 "both rows")
+    (assert-eq (pj-rows-for (new-cells) pins 4 got) 12 "pinned to both")
+    (assert-eq (cells-len relaxed) 1 "not relaxed twice")))
+
+;; D1764: A CYCLE WHOSE UNION IS ONE OF ITS OWN MEMBERS is pinned at once,
+;; rule 3 kept: A (0..10) one of B's two rows (0..10, 10..20), as a paragraph pushed a page
+;; further past a float each time meets it -- the pin is B, rows a layout
+;; took, not a union no one layout gives.
+(deftest test-a-cycle-inside-one-member-is-pinned-not-relaxed
+  (let [^Cells tbands (new-cells) ^Cells pbands (new-cells) ^Cells pins (new-cells)
+        ^Cells picked (new-cells) ^Cells hent (new-cells) ^Cells hrows (new-cells)
+        ^Cells cand (new-cells) ^Cells nb (new-cells) ^Cells list (new-cells)
+        ^Cells rowsof (new-cells) ^Cells got (new-cells) ^Cells brk (new-cells)
+        ^Cells fits (new-cells) ^Cells relaxed (new-cells)
+        ^Cells tix (new-cells) ^Cells tlist (new-cells) ^Cells pix (new-cells)
+        ^Cells plist (new-cells) ^Cells pmode (new-cells)]
+    (cells-fill picked 10 0)
+    (cells-fill rowsof 10 0)
+    (cells-fill brk 60 2)
+    (cells-fill fits 10 0)
+    (cells-push pmode 0)
+    (cells-push list 4)
+    (row tbands 4 0 10)
+    (row pbands 4 0 10) (row pbands 4 10 20)
+    (pj-page-cands-x (new-cells) list pbands tbands picked 1 pins hent hrows cand nb
+                     tix tlist 0 pix plist pmode brk fits relaxed)
+    (pj-bands-replace (new-cells) tbands nb rowsof)
+    (cells-drop pbands 0) (row pbands 4 0 10)
+    (assert-eq (pj-page-cands-x (new-cells) list pbands tbands picked 1 pins hent hrows cand nb
+                                tix tlist 0 pix plist pmode brk fits relaxed) 0
+               "the pin is B, the rows it was broken with: no change")
+    (assert-eq (pj-rows-for (new-cells) pins 4 got) 12 "pinned")
+    (assert-eq (cells-len relaxed) 0 "not relaxed")
+    (assert-eq (cells-at brk (+ (* 4 6) 4)) 2 "its widows kept")))
 
 (deftest test-a-paragraph-whose-rows-hold-is-left-alone
   (let [^Cells tbands (new-cells) ^Cells pbands (new-cells) ^Cells pins (new-cells)

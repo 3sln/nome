@@ -1,0 +1,209 @@
+{
+ "baseline": "05775acc92a5dcb0643d5584174b58904eb05dd2",
+ "before": "05775acc92a5dcb0643d5584174b58904eb05dd2",
+ "after": "2f2d7f853ead27c733a9c6152efa16affbaa5778",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "4": {
+   "file": "inventory-4.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "5": {
+   "file": "inventory-5.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "6": {
+   "file": "inventory-6.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "7": {
+   "file": "inventory-7.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "8": {
+   "file": "inventory-8.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "9": {
+   "file": "inventory-9.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "10": {
+   "file": "inventory-10.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "11": {
+   "file": "inventory-11.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "12": {
+   "file": "inventory-12.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "13": {
+   "file": "inventory-13.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "14": {
+   "file": "inventory-14.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "15": {
+   "file": "inventory-15.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "16": {
+   "file": "inventory-16.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "17": {
+   "file": "inventory-17.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "18": {
+   "file": "inventory-18.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "19": {
+   "file": "inventory-19.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "20": {
+   "file": "inventory-20.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "21": {
+   "file": "inventory-21.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "22": {
+   "file": "inventory-22.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "23": {
+   "file": "inventory-23.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "24": {
+   "file": "inventory-24.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "25": {
+   "file": "inventory-25.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "26": {
+   "file": "inventory-26.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "27": {
+   "file": "inventory-27.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "28": {
+   "file": "inventory-28.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "29": {
+   "file": "inventory-29.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "30": {
+   "file": "inventory-30.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "31": {
+   "file": "inventory-31.json",
+   "inputs": 57,
+   "identical": 57
+  }
+ },
+ "inputs": 1834,
+ "renders": 14672,
+ "identical": 1829,
+ "hosts_agree": true,
+ "changed": {
+  "book/12": {
+   "before": "6fce5e5edd5b74bc05dad8b506a5d844829dda0e8c83f065f280cbce1ef6ccbb",
+   "after": "da7b8bd300f3dd087085937e171c54fef21e266fde207b58753acd8941399847",
+   "hosts_agree": true
+  },
+  "book/192": {
+   "before": "a484d41258096ca789d1703e70db4e0f097041a69271475280fc34102e0b6566",
+   "after": "cb71a6f3eeffb7cafc4fd62d64d7ba107873d295e759923a16ce3c3dfd78db62",
+   "hosts_agree": true
+  },
+  "book/24": {
+   "before": "6ddaf484f730ffbf832cb505abea6bf64783a1a8bc4456a229253965fe174692",
+   "after": "1863402b49e3b03680c6b25a691c4a6c8d69a91997babe6b2016dcbfc15150e5",
+   "hosts_agree": true
+  },
+  "book/48": {
+   "before": "8e815f017554e744b6b465578779f656b3c3a6e8c7f415e1855b89af9be646b8",
+   "after": "24e6569bc9622666ef2904178fcd1961d4c6f2cd69fdffcc7cfb5994718e3ed8",
+   "hosts_agree": true
+  },
+  "book/96": {
+   "before": "debc7cb40fd7e3217613291c0de0ee13a1e965c9f3a90b7aa5c31a87c0615a92",
+   "after": "a774f55326fcf5a72a47bbdabc4d4b7fd422cd44f4a72b1f45ac800a4460b93e",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": false,
+ "unbalanced": {},
+ "verdict": "PASS",
+ "reasons": []
+}

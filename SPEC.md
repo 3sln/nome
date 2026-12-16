@@ -2915,7 +2915,22 @@ round is pinned to the union of its rows since (D1069's rule, inside one
 round); with one paragraph at a time it is left to the self-break class
 (fixpoint.md §3) -- `scalegen.py --kind floats` settles in the same rounds
 from 25 to 8,000 floats, with at most 4 of 8,000 paragraphs pinned (1,951
-before). When a paragraph broken again has an ancestor outside
+before). **Rule 3 goes before the pin** (D1764, css-break-3 4.4: where the
+rules do not leave a break that keeps the content in the fragmentainer,
+`orphans` and `widows` are dropped first): a paragraph that comes back to
+rows it was broken with while its `orphans` or `widows` is above one -- beside
+a float that broke, which of its lines falls on which page sets their widths,
+and a break its widows allow is then one its own layout does not give back
+-- has both set to one for the rest of the projection, its history
+forgotten and its four re-breaks given back once, and is broken again
+against the rows its page gave it; it is pinned only if it comes back
+again. So the answer is a fixpoint of the round map, text broken against
+bands its layout gives back, where a pin narrows lines to a union of rows
+no one layout gives (D1753's broken floats pinned 6 of 400 paragraphs of
+that document and 35 of 4,000; none and 2 since). A cycle whose union is
+the rows of one of its own members -- a paragraph pushed a page further
+past a float taller than a page each time it meets the next fragment --
+is pinned at once, rule 3 kept: that pin is a layout's rows. When a paragraph broken again has an ancestor outside
 normal block flow (a flex or grid container, a table, a column set, a
 float), the round lays the document out once more from its first page. The
 round then derives every paragraph's bands from its placements and compares

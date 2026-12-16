@@ -1304,11 +1304,84 @@ func pjXtMode(mode *port.Cells) int32 {
 	return modeV[0]
 }
 
-func PjPageCandsX(boxes *port.Cells, list *port.Cells, pbands *port.Cells, tbands *port.Cells, picked *port.Cells, rnd int32, pins *port.Cells, hent *port.Cells, hrows *port.Cells, cand *port.Cells, nb *port.Cells, tix *port.Cells, tlist *port.Cells, tmode int32, pix *port.Cells, plist *port.Cells, pmode *port.Cells) int32 {
+func pjRelaxRule3(brk *port.Cells, box int32) int32 {
+	brkV := brk.V
+	// D1764: css-break-3 4.4's first relaxation for one paragraph --
+	// its `orphans` and `widows` both one. Answers 1 where that is a
+	// change: the box is in `brk` and one of the two is above one.
+	if box < 0 {
+		return 0
+	}
+	var at int32 = box * blocklayout.BlStride()
+	if (at + blocklayout.BlWidows()) >= int32(len(brkV)) {
+		return 0
+	}
+	if (brkV[at+blocklayout.BlOrphans()] <= 1) && (brkV[at+blocklayout.BlWidows()] <= 1) {
+		return 0
+	}
+	brkV[at+blocklayout.BlOrphans()] = 1
+	brkV[at+blocklayout.BlWidows()] = 1
+	return 1
+}
+
+func pjRowsSetSame(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	// 1 when `a` and `b` hold the same rows, in any order.
+	if int32(len(aV)) != int32(len(bV)) {
+		return 0
+	}
+	if pjRowsIn(a, b) == 0 {
+		return 0
+	}
+	return pjRowsIn(b, a)
+}
+
+func pjUnionTaken(hent *port.Cells, hrows *port.Cells, box int32, e int32, un *port.Cells) int32 {
+	hentV := hent.V
+	// D1764: 1 when `un`, a cycle's union, is the rows of one member of
+	// it -- `box`'s history entries from `e` on (entry `e` holds the rows
+	// that came back) -- so a pin to it is rows a layout took (a float
+	// the text met grown by a page each time, say), not a union no one
+	// layout gives.
+	var n int32 = int32(len(hentV)) / 3
+	var f int32 = e
+	var one *port.Cells = port.NewCells()
+	for f < n {
+		if hentV[f*3] == box {
+			port.CellsDrop(one, 0)
+			port.CellsAppend(one, hrows, hentV[(f*3)+1], hentV[(f*3)+2])
+			if pjRowsSetSame(un, one) == 1 {
+				return 1
+			}
+		}
+		f += 1
+	}
+	return 0
+}
+
+func pjPageHistForget(hent *port.Cells, box int32) int32 {
+	hentV := hent.V
+	// D1764: `box`'s entries in this page's history no one's (-1), so
+	// the rows it took before its rule 3 was dropped never meet the
+	// ones after: a different round map's.
+	var n int32 = int32(len(hentV)) / 3
+	var e int32 = 0
+	for e < n {
+		if hentV[e*3] == box {
+			hentV[e*3] = -1
+		}
+		e += 1
+	}
+	return 0
+}
+
+func PjPageCandsX(boxes *port.Cells, list *port.Cells, pbands *port.Cells, tbands *port.Cells, picked *port.Cells, rnd int32, pins *port.Cells, hent *port.Cells, hrows *port.Cells, cand *port.Cells, nb *port.Cells, tix *port.Cells, tlist *port.Cells, tmode int32, pix *port.Cells, plist *port.Cells, pmode *port.Cells, brk *port.Cells, fits *port.Cells, relaxed *port.Cells) int32 {
 	listV := list.V
 	pickedV := picked.V
 	pixV := pix.V
 	pmodeV := pmode.V
+	fitsV := fits.V
 	// Of the paragraphs in `list` -- each whole by the end of this page --
 	// those whose rows from the floats beside them, in the round's own
 	// form (a pinned paragraph's pin first, `rd-bands-merge`), are not
@@ -1323,6 +1396,18 @@ func PjPageCandsX(boxes *port.Cells, list *port.Cells, pbands *port.Cells, tband
 	// the later paragraphs' refits on stale rows, and pinned them to the
 	// union of those rows (about a fifth of a float document's
 	// paragraphs, and a band round more each time the document doubled).
+	// D1764 (B25 leftovers (83) (c)): A PARAGRAPH THAT COMES BACK WHILE
+	// ITS ORPHANS OR WIDOWS ARE ABOVE ONE IS RELAXED BEFORE IT IS PINNED.
+	// Beside a float that broke, which of its lines falls on which page
+	// sets their widths, and where that moves its line count past
+	// `widows` the break moves a line and back: no break rule 3 allows
+	// is one its own layout gives back, so rule 3 does not leave the
+	// paragraph a break, and css-break-3 4.4 drops rule 3 first. Its
+	// `orphans` and `widows` go to one in `brk` (`pj-relax-rule3`), its
+	// history is forgotten and its refits start again (`fits`, once a
+	// paragraph), and it is fitted against the rows the page gave it:
+	// a fixpoint of the round map, where a pin is the union of rows no
+	// one layout gives. One that comes back again is pinned (D1069).
 	port.CellsDrop(cand, 0)
 	port.CellsDrop(nb, 0)
 	var n int32 = int32(len(listV))
@@ -1361,6 +1446,7 @@ func PjPageCandsX(boxes *port.Cells, list *port.Cells, pbands *port.Cells, tband
 			if e >= 0 {
 				var ne int32 = port.CellsLen(hent) / 3
 				var f int32 = e
+				var pinIt int32 = 1
 				port.CellsDrop(un, 0)
 				for f < ne {
 					if port.CellsAt(hent, f*3) == box {
@@ -1371,18 +1457,32 @@ func PjPageCandsX(boxes *port.Cells, list *port.Cells, pbands *port.Cells, tband
 					f += 1
 				}
 				pjRowsUnion(un, a)
-				port.CellsDrop(a, 0)
-				port.CellsAppend(a, un, 0, port.CellsLen(un))
-				if pjXtMode(pmode) == 1 {
-					if PjXtOk(a, 0, port.CellsLen(a), box, int32(len(pixV))/2) == 1 {
-						PjXtPut(pins, pix, plist, box, a, 0, port.CellsLen(a))
+				// D1764: rule 3 first where the union is rows no one
+				// member of the cycle took (a member's, it is a layout's).
+				if pjUnionTaken(hent, hrows, box, e, un) == 0 {
+					if pjRelaxRule3(brk, box) == 1 {
+						pjPageHistForget(hent, box)
+						port.CellsPush(relaxed, box)
+						if box < int32(len(fitsV)) {
+							fitsV[box] = 0
+						}
+						pinIt = 0
+					}
+				}
+				if pinIt == 1 {
+					port.CellsDrop(a, 0)
+					port.CellsAppend(a, un, 0, port.CellsLen(un))
+					if pjXtMode(pmode) == 1 {
+						if PjXtOk(a, 0, port.CellsLen(a), box, int32(len(pixV))/2) == 1 {
+							PjXtPut(pins, pix, plist, box, a, 0, port.CellsLen(a))
+						} else {
+							PjXtClose(boxes, pins, pix, plist, int32(len(pixV))/2)
+							pmodeV[0] = 0
+							PjBandsPut(boxes, pins, box, a)
+						}
 					} else {
-						PjXtClose(boxes, pins, pix, plist, int32(len(pixV))/2)
-						pmodeV[0] = 0
 						PjBandsPut(boxes, pins, box, a)
 					}
-				} else {
-					PjBandsPut(boxes, pins, box, a)
 				}
 			}
 			if pjCellsSame(a, b) == 0 {
@@ -1399,13 +1499,18 @@ func PjPageCandsX(boxes *port.Cells, list *port.Cells, pbands *port.Cells, tband
 }
 
 func PjPageCands(boxes *port.Cells, list *port.Cells, pbands *port.Cells, tbands *port.Cells, picked *port.Cells, rnd int32, pins *port.Cells, hent *port.Cells, hrows *port.Cells, cand *port.Cells, nb *port.Cells) int32 {
-	// `pj-page-cands-x` over tables in paragraph order (no index).
+	// `pj-page-cands-x` over tables in paragraph order (no index), with
+	// no break arena: nothing is relaxed, a paragraph that comes back is
+	// pinned.
 	var tix *port.Cells = port.NewCells()
 	var tlist *port.Cells = port.NewCells()
 	var pix *port.Cells = port.NewCells()
 	var plist *port.Cells = port.NewCells()
 	var pmode *port.Cells = port.NewCells()
-	return PjPageCandsX(boxes, list, pbands, tbands, picked, rnd, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode)
+	var nobrk *port.Cells = port.NewCells()
+	var nofits *port.Cells = port.NewCells()
+	var norelax *port.Cells = port.NewCells()
+	return PjPageCandsX(boxes, list, pbands, tbands, picked, rnd, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode, nobrk, nofits, norelax)
 }
 
 func pjRunAt(boxes *port.Cells, bands *port.Cells, para int32) int32 {
@@ -1760,7 +1865,7 @@ func pjSortCells(boxes *port.Cells, a *port.Cells) int32 {
 	return int32(len(aV))
 }
 
-func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, psizes *port.Cells, broot int32, inline int32, room int32, mode int32, dir int32, shapes *port.Cells, tbands *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, faces [][]byte, auto *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, tff *port.Cells, tfnm *port.Cells, tftx *port.Cells, tcover *port.Cells, tranges *port.Cells, tmemo *port.Cells, tpd *port.Cells, twc *port.Cells, root int32, tkept *port.Cells, tlmpost *port.Cells, tlbpost *port.Cells, trtexts *port.Cells, roundIntr *port.Cells, intrParents *port.Cells, intrDirty *port.Cells, pins *port.Cells, rnd int32, shix *port.Cells) int32 {
+func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, psizes *port.Cells, broot int32, inline int32, room int32, mode int32, dir int32, shapes *port.Cells, tbands *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, faces [][]byte, auto *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, tff *port.Cells, tfnm *port.Cells, tftx *port.Cells, tcover *port.Cells, tranges *port.Cells, tmemo *port.Cells, tpd *port.Cells, twc *port.Cells, root int32, tkept *port.Cells, tlmpost *port.Cells, tlbpost *port.Cells, trtexts *port.Cells, roundIntr *port.Cells, intrParents *port.Cells, intrDirty *port.Cells, pins *port.Cells, rnd int32, shix *port.Cells, relaxed *port.Cells) int32 {
 	// Answers how many times it went back to lay pages out again.
 	// `shix` is the projection's shape cache (D1669, `rd-strips-memo`).
 	var nbx int32 = boxtree.BxCount(boxes)
@@ -2021,7 +2126,7 @@ func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 				} else {
 					port.CellsDrop(pb, 0)
 				}
-				if PjPageCandsX(boxes, plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb, rwBix, rwBlist, tmode, pinsIx, pinsList, pmode) > 0 {
+				if PjPageCandsX(boxes, plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb, rwBix, rwBlist, tmode, pinsIx, pinsList, pmode, brk, fits, relaxed) > 0 {
 					if tmode == 1 {
 						if PjXtPutNb(tbands, nb, rowsof, nbx, rwBix, rwBlist) == 0 {
 							PjXtClose(boxes, tbands, rwBix, rwBlist, nbx)
@@ -2331,6 +2436,10 @@ func PjTextFinalMissed(info *port.Cells) int32 {
 	return pjLayoutWork(info, 12)
 }
 
+func PjLayoutRelaxed(info *port.Cells) int32 {
+	return pjLayoutWork(info, 13)
+}
+
 func pjFlowReplay(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, notes *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, praw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, pinsets *port.Cells, pfirst int32, pvary int32, relem int32, root int32, vw int32, vh int32, prog int32, broot int32, inline int32, nextRoom int32, mode int32, dir int32, atomics *port.Cells, wplan *port.Cells, out *port.Cells) int32 {
 	var frags *port.Cells = port.NewCells()
 	var links *port.Cells = port.NewCells()
@@ -2397,6 +2506,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var hix *port.Cells = port.NewCells()
 	var pins *port.Cells = port.NewCells()
 	var shcache *port.Cells = port.NewCells()
+	var relaxed *port.Cells = port.NewCells()
 	var next *port.Cells = port.NewCells()
 	var frameCycles *port.Cells = port.NewCells()
 	var origins *port.Cells = port.NewCells()
@@ -2756,7 +2866,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			var noteProg int32 = round.RdProjectionProgression(brk, broot, mode, dir)
 			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, port.NewCells())
 		} else if ((PjPageLocalOn() == 1) && ((flow == 0) && (rounds >= 1))) && (textpass.TpRefitCan(boxes, faces, tkept, tlmpost, tlbpost, tmemo) == 1) {
-			pjPageLocal(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, roundIntr, intrParents, intrDirty, pins, rounds, shcache)
+			pjPageLocal(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, roundIntr, intrParents, intrDirty, pins, rounds, shcache, relaxed)
 		} else if sectionRoot >= 0 {
 			round.RdPrintedFragsReusing(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, sectionRoot, sectionPath, sectionStarts, sectionDirty, sectionRecords, priorSections, priorFrags, priorLinks, priorResults, priorRoots, layoutWork)
 			round.RdTokenPages(frags, links, pagefrags, pages)
@@ -3417,6 +3527,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	port.CellsPush(info, cacheMissed)
 	port.CellsPush(info, textFinal)
 	port.CellsPush(info, finalMissed)
+	port.CellsPush(info, port.CellsLen(relaxed))
 	if (running.RnBgOracle() == 1) && (finalMissed > 0) {
 		panic("D1743 oracle: a text pass ran after the one foreseen as the prelude's last")
 	}

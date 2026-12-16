@@ -1502,23 +1502,23 @@ func main() {
 	// measured one.
 	if filter == "" || strings.Contains("D1676 float bands: rounds do not grow, pins stay rare", filter) {
 		root := filepath.Join(os.Args[1], "..", "..")
-		probe := func(n int) (rounds int32, pins int32, paras int) {
+		probe := func(n int) (rounds int32, pins int32, paras int, relaxed int32) {
 			src, err := exec.Command("python3", filepath.Join(root, "bench", "stress", "scalegen.py"),
 				"--kind", "floats", "--n", fmt.Sprint(n)).Output()
 			if err != nil {
-				return -1, -1, 0
+				return -1, -1, 0, -1
 			}
 			e := mustNome(nomeapi.New(nomeapi.NewConfig()))
 			d := mustNome(e.Expand(string(src)))
 			mustNome(d.Resolve(e))
 			p := mustNome(e.Project(d, nomeapi.Medium{Inline: 794 * 64, FirstRoom: 1123 * 64, NextRoom: 1123 * 64}))
 			if !p.Settled() {
-				return -1, -1, 0
+				return -1, -1, 0, -1
 			}
-			return p.Rounds(), p.BandPins(), strings.Count(string(src), "<p>")
+			return p.Rounds(), p.BandPins(), strings.Count(string(src), "<p>"), p.BandRelaxed()
 		}
-		r1, p1, n1 := probe(100)
-		r4, p4, n4 := probe(400)
+		r1, p1, n1, x1 := probe(100)
+		r4, p4, n4, x4 := probe(400)
 		rounds := "the same rounds"
 		if r1 <= 0 || r1 != r4 {
 			rounds = fmt.Sprintf("%d and %d rounds", r1, r4)
@@ -1527,23 +1527,36 @@ func main() {
 			rounds, "the same rounds")
 		// One paragraph at a time pinned at most 4 of 8,000 (0.05%) at every
 		// size measured; two at a time pinned 1 of 100 and 3 of 400 (D1676's
-		// mutant), all at once 18 and 91. D1753 (B25 leftovers (79)): a float
-		// a fresh page holds BREAKS at the page's end now, so the paragraph
-		// beside it is banded by its first part on one page and its rest on
-		// the next, and which of its lines falls on which page decides its
-		// widths there: where that flips its line count past `widows: 2`
-		// (the default) the break moves a line, and back -- the self-break
-		// class (fixpoint.md section 3) D1069's pin is for. 1 of 100,
-		// 4 of 200, 6 of 400 and 10 of 800 (about one in 75), none with
-		// `orphans: 1; widows: 1` (data/d1752); 0 at main, where every such
-		// float went whole to the next page. The bound is one in 50, which
-		// all-at-once fitting (one in 5) still fails.
-		pinned := "at most one in 50"
-		if n1 == 0 || n4 == 0 || p1 < 0 || p4 < 0 || int(p1)*50 > n1 || int(p4)*50 > n4 {
+		// mutant), all at once 18 and 91. D1753 (B25 leftovers (79)) let a
+		// float a fresh page holds break, and the paragraph beside it read
+		// its first part on one page and its rest on the next: where a
+		// line's page moved its line count past `widows: 2` the break moved
+		// a line and back, and D1069 pinned it (1 of 100, 6 of 400, 35 of
+		// 4,000; the bound went to one in 50). D1764 (B25 leftovers (83)
+		// (c), css-break-3 4.4): such a paragraph drops rule 3 -- no break
+		// its widows allow is one its own layout gives back -- before it is
+		// pinned, and settles at a fixpoint: none pinned at 100 to 2,000
+		// floats, 2 of 4,000 (data/d1764/pins.txt), rounds still 3.
+		// The bound is one in 400 again.
+		pinned := "at most one in 400"
+		if n1 == 0 || n4 == 0 || p1 < 0 || p4 < 0 || int(p1)*400 > n1 || int(p4)*400 > n4 {
 			pinned = fmt.Sprintf("%d of %d and %d of %d pinned", p1, n1, p4, n4)
 		}
 		check("D1676 float bands: rounds do not grow, pins stay rare: pinned paragraphs",
-			pinned, "at most one in 50")
+			pinned, "at most one in 400")
+		// AND THE CYCLE-BREAKER'S WHOLE REACH, pins and rule 3 dropped
+		// (D1764), stays rare: 2 of 100 and 3 of 400 (one in 100 over the
+		// two) one paragraph at a time; two at a time, fitting the second
+		// against rows the first's refit made stale, 4 and 7 (one in 45),
+		// pins none -- each of its cycles relaxed -- so this row, not the
+		// one above, is the one D1676's two-at-a-time mutant fails. The
+		// bound, one in 67 over the 500 paragraphs, is between the two.
+		reach := "at most one in 67"
+		if x1 < 0 || x4 < 0 || p1 < 0 || p4 < 0 || int(x1+x4+p1+p4)*67 > n1+n4 {
+			reach = fmt.Sprintf("%d and %d relaxed, %d and %d pinned, of %d and %d", x1, x4, p1, p4, n1, n4)
+		}
+		check("D1676 float bands: rounds do not grow, pins stay rare: the cycle-breaker's reach, relaxed and pinned (D1764)",
+			reach, "at most one in 67")
 	}
 
 	// D1664, D1665, D1666 (B21 ST32, ST33, ST24; docs/research/scale-hunt-2026-12.md
@@ -6862,6 +6875,24 @@ func main() {
         // And a flex float (not a block container), whole as at main: B25
         // leftovers (83) (e).
         check("D1753 a float a fresh page holds breaks: (control) a flex one moves whole",orth(sp52+`<div style="float:left;display:flex;width:10px;height:80px;background:blue"></div>`),"p0 [] p1 [0,0,640,5120]")
+        // D1764 (B25 leftovers (83) (c), css-break-3 4.4): A PARAGRAPH WHOSE
+        // WIDOWS NO CONSISTENT BREAK MEETS DROPS RULE 3, where it was pinned
+        // to a union of rows. Seventeen 20px words (40px with the space)
+        // from 340px of 400px pages, beside a 50px left float (lines 1-3)
+        // and an 80px right one that breaks (60px here, its 20px rest on
+        // page two): doubly narrowed a line holds 5 words, beside the rest
+        // alone 8, unbanded 10. Unbroken (3 lines of 5) the words need a
+        // fourth line, a widow, so `widows: 2` breaks 2|2; broken there the
+        // third line is beside the rest only, 5+5+8 words hold all 17 in 3
+        // lines, which fit unbroken: no break rule 3 allows is one the
+        // paragraph's own layout gives back. Rule 3 dropped, it breaks
+        // where the room ends, 3|1, and that layout gives its bands back:
+        // 15 words on page one at 100px, 2 on page two beside the rest. At
+        // main it was pinned to both layouts' rows, page two's line moved
+        // past the left float that is on page one only.
+        wd64:=strings.Repeat(`<span style="width:20px;height:20px;vertical-align:top;background:blue"></span> `,17)
+        check("D1764 widows no consistent break meets: rule 3 dropped, not pinned",orth(sp52+`<div style="float:left;width:100px;height:50px"></div><div style="float:right;width:100px;height:80px"></div><div>`+wd64+`</div>`),"p0 [6400,21760,1280,1280 8960,21760,1280,1280 11520,21760,1280,1280 14080,21760,1280,1280 16640,21760,1280,1280 6400,23040,1280,1280 8960,23040,1280,1280 11520,23040,1280,1280 14080,23040,1280,1280 16640,23040,1280,1280 6400,24320,1280,1280 8960,24320,1280,1280 11520,24320,1280,1280 14080,24320,1280,1280 16640,24320,1280,1280] p1 [0,0,1280,1280 2560,0,1280,1280]")
+        check("D1764 widows no consistent break meets: (control) widows: 1 breaks the same",orth(sp52+`<div style="float:left;width:100px;height:50px"></div><div style="float:right;width:100px;height:80px"></div><div style="widows:1">`+wd64+`</div>`),"p0 [6400,21760,1280,1280 8960,21760,1280,1280 11520,21760,1280,1280 14080,21760,1280,1280 16640,21760,1280,1280 6400,23040,1280,1280 8960,23040,1280,1280 11520,23040,1280,1280 14080,23040,1280,1280 16640,23040,1280,1280 6400,24320,1280,1280 8960,24320,1280,1280 11520,24320,1280,1280 14080,24320,1280,1280 16640,24320,1280,1280] p1 [0,0,1280,1280 2560,0,1280,1280]")
         check("D1674 multicol: a column break inside a table cell",orth(mc74+`<table style="border-spacing:0"><tr><td style="padding:0"><div style="height:20px;width:50px;background:red"></div><div style="break-before:column;height:20px;width:50px;background:blue"></div></td></tr></table></div>`),"p0 [12800,0,3200,1280]")
     }
     {
@@ -20808,15 +20839,23 @@ func main() {
 			// split 3|2 -- and the loop settles. The block and its absolute
 			// child follow the paragraph's last two lines onto page 1, at
 			// 40px (2560), both drawn there and `PageOf` saying so. (D1067's
-			// expectation was the winner's round, page 0 at 52160.)
+			// expectation was the winner's round, page 0 at 52160.) D1764
+			// (css-break-3 4.4): NO BREAK ITS WIDOWS ALLOW IS ONE ITS OWN
+			// LAYOUT GIVES BACK (3|2 clips the band to three lines, which
+			// fit unbroken; unbroken, five lines), so rule 3 goes before the
+			// pin: five lines beside the whole float break where the room
+			// ends, 4|1, the band clipped to four lines is the whole float
+			// again -- a fixpoint, no pin. The block follows the one line
+			// onto page 1, at 20px (1280).
 			check("a cycling document draws a positioned box where its block is drawn",
-				where[40800]+" "+where[640], "1 2560 1 2560")
+				where[40800]+" "+where[640], "1 1280 1 1280")
 			check("and PageOf names the page the block is drawn on",
 				fmt.Sprint(pr.PageOf(afterBox)), "1")
-			// AND THE UNION IS WHAT ITS TEXT WAS BROKEN AGAINST: the fourth
-			// line -- page 1's first -- still starts past the float (100px,
-			// 6400) though the float stayed on page 0, and the fifth and the
-			// next paragraph start at nought.
+			// AND THE UNION WAS WHAT ITS TEXT WAS BROKEN AGAINST: until D1764
+			// the fourth line -- page 1's first -- started past the float
+			// (100px, 6400) though the float stayed on page 0. With rule 3
+			// dropped the fifth line, page 1's only one, and the next
+			// paragraph start at nought: no text avoids a float not there.
 			{
 				tape := port.NewCells()
 				pr.DisplayList(g, d, 1, tape)
@@ -20827,15 +20866,17 @@ func main() {
 						xs = append(xs, fmt.Sprint(port.CellsAt(tape, pa+2)))
 					}
 				}
-				check("and the pinned paragraph's text avoids every band of the cycle",
-					strings.Join(xs, " "), "6400 0 0")
+				check("and the paragraph's text on page 1 avoids no float that is not there",
+					strings.Join(xs, " "), "0 0")
 			}
 			// D1475 (BA10d'): THE PIN IS TAKEN INSIDE ROUND 1. The page-local
 			// fit breaks the paragraph against the float, sees the rows it
 			// started from come back, and pins the union there (D1069's rule,
 			// page by page); round 1's own bands are then the ones its text was
 			// broken against, so the loop settles with a free second round:
-			// the same union, the same pages, two rounds sooner.
+			// the same union, the same pages, two rounds sooner. D1764: round 1
+			// drops the paragraph's rule 3 where it pinned it, and settles the
+			// same way.
 			check("and the pinned loop settles: round 0, a pinned round 1, a free round 2",
 				fmt.Sprint(pr.Settled(), " ", pr.Rounds()), "true 3")
 		}

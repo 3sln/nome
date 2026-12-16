@@ -1,0 +1,13 @@
+D1764 (B25 leftovers (83) (c)): Go Engine.Project on A4 (data/d1752's probe-main.go.txt, rounds limit 100), main 95b3d847f vs D1764. sgN = scalegen.py --kind floats --n N (N paragraphs). relaxed = paragraphs whose rule 3 the page-local fit dropped (Projection.BandRelaxed). pins-min = data/d1752/pins-min.html; tallH = a full-width H px block float before a paragraph on 420x560 pages; tord3000 the same with a grid holding an order item; secmin = data/d1752/secmin.html.
+pins-min: main true rounds 3 pins 1 pages | new true rounds 3 pins 0 pages relaxed 1
+sg100: main true rounds 3 pins 1 pages | new true rounds 3 pins 0 pages relaxed 2
+sg200: main true rounds 3 pins 4 pages | new true rounds 3 pins 0 pages relaxed 3
+sg400: main true rounds 3 pins 6 pages | new true rounds 3 pins 0 pages relaxed 3
+sg800: main true rounds 3 pins 10 pages | new true rounds 3 pins 0 pages relaxed 8
+sg2000: main true rounds 3 pins 18 pages | new true rounds 3 pins 0 pages relaxed 13
+sg4000: main true rounds 3 pins 35 pages | new true rounds 3 pins 2 pages relaxed 22
+tall1000: main true rounds 3 pins 1 pages | new true rounds 3 pins 1 pages relaxed 0
+tall3000: main true rounds 3 pins 1 pages | new true rounds 3 pins 1 pages relaxed 0
+tall6000: main true rounds 5 pins 1 pages | new true rounds 5 pins 1 pages relaxed 0
+tord3000: main true rounds 3 pins 1 pages | new true rounds 3 pins 1 pages relaxed 0
+secmin: main true rounds 3 pins 1 pages | new true rounds 3 pins 1 pages relaxed 0

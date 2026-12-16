@@ -3142,6 +3142,7 @@ type Projection struct {
 	layoutLaid               int32
 	layoutReused             int32
 	bandPins                 int32
+	bandRelaxed              int32
 	sliced                   int32
 	// missing and missingText are the missing-glyph warning (D1299).
 	missing     int32
@@ -3232,6 +3233,15 @@ func (p *Projection) LayoutWork() (laid, reused int32) {
 // Internal: for nome's own gates and tests, not part of the supported API;
 // it may change or go away in any release (D1571).
 func (p *Projection) BandPins() int32 { return p.bandPins }
+
+// BandRelaxed is how many times the page-local fit dropped a paragraph's
+// `orphans` and `widows` (css-break-3 4.4) where it came back to rows it was
+// broken with, before pinning it (D1764): with BandPins, the cycle-breaker's
+// reach, which D1676's engine row holds to a fraction of the paragraphs.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
+func (p *Projection) BandRelaxed() int32 { return p.bandRelaxed }
 
 // Sliced is how many fragments a page shows only part of (B1, D1296): content
 // no rule could break -- an image, an `overflow: hidden` box, a row whose
@@ -3735,6 +3745,7 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 		layoutLaid:   projloop.PjLayoutLaid(info),
 		layoutReused: projloop.PjLayoutReused(info),
 		bandPins:     projloop.PjLayoutPinned(info),
+		bandRelaxed:  projloop.PjLayoutRelaxed(info),
 		sliced:       port.CellsAt(info, projloop.PjInfoSliced()),
 		missing:      port.CellsAt(info, projloop.PjInfoMissing()),
 	}

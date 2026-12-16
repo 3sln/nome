@@ -108,6 +108,113 @@ fn test_a_paragraph_that_comes_back_is_pinned_and_settles() {
     crate::port::assert_eq(crate::port::cells_at(nb, 19), 30, "C last");
 }
 #[test]
+fn test_a_paragraph_that_comes_back_under_widows_drops_rule_3_first() {
+    let tbands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pbands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pins: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let picked: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hent: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hrows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let list: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rowsof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let relaxed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tlist: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let plist: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pmode: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_fill(picked, 10, 0);
+    crate::port::cells_fill(rowsof, 10, 0);
+    crate::port::cells_fill(brk, 60, 0);
+    crate::port::cells_fill(fits, 10, 0);
+    crate::port::cells_push(pmode, 0);
+    let mut b: i32 = 0;
+    while b < 10 {
+        crate::port::cells_set(brk, (b * 6) + 3, 1);
+        crate::port::cells_set(brk, (b * 6) + 4, 1);
+        b += 1;
+    }
+    crate::port::cells_set(brk, (4 * 6) + 4, 2);
+    crate::port::cells_set(fits, 4, 3);
+    crate::port::cells_push(list, 4);
+    row(tbands, 4, 0, 10);
+    row(pbands, 4, 20, 30);
+    crate::port::assert_eq(pj_page_cands_x(&mut crate::port::Cells::new(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode, brk, fits, relaxed), 1, "B is not A");
+    pj_bands_replace(&mut crate::port::Cells::new(), tbands, nb, rowsof);
+    // BROKEN BESIDE B, THE PAGE SAYS A AGAIN: rule 3 goes, no pin.
+    crate::port::cells_drop(pbands, 0);
+    row(pbands, 4, 0, 10);
+    crate::port::assert_eq(pj_page_cands_x(&mut crate::port::Cells::new(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode, brk, fits, relaxed), 1, "fitted once more");
+    crate::port::assert_eq(crate::port::cells_at(nb, 1), 6, "against A alone");
+    crate::port::assert_eq(crate::port::cells_at(nb, 7), 10, "A");
+    crate::port::assert_eq(crate::port::cells_len(pins), 0, "nothing pinned");
+    crate::port::assert_eq(crate::port::cells_at(brk, (4 * 6) + 4), 1, "its widows one");
+    crate::port::assert_eq(crate::port::cells_at(brk, (4 * 6) + 3), 1, "its orphans one");
+    crate::port::assert_eq(crate::port::cells_at(brk, (3 * 6) + 4), 1, "no other box's touched");
+    crate::port::assert_eq(crate::port::cells_len(relaxed), 1, "counted once");
+    crate::port::assert_eq(crate::port::cells_at(relaxed, 0), 4, "paragraph 4");
+    crate::port::assert_eq(crate::port::cells_at(fits, 4), 0, "its refits start again");
+    pj_bands_replace(&mut crate::port::Cells::new(), tbands, nb, rowsof);
+    // ITS HISTORY FORGOTTEN: B again is a change, not a cycle.
+    crate::port::cells_drop(pbands, 0);
+    row(pbands, 4, 20, 30);
+    crate::port::assert_eq(pj_page_cands_x(&mut crate::port::Cells::new(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode, brk, fits, relaxed), 1, "B again");
+    crate::port::assert_eq(crate::port::cells_at(nb, 1), 6, "B alone");
+    crate::port::assert_eq(crate::port::cells_len(pins), 0, "still nothing pinned");
+    pj_bands_replace(&mut crate::port::Cells::new(), tbands, nb, rowsof);
+    // AND BACK AGAIN WITH RULE 3 GONE: pinned, as D1069.
+    crate::port::cells_drop(pbands, 0);
+    row(pbands, 4, 0, 10);
+    crate::port::assert_eq(pj_page_cands_x(&mut crate::port::Cells::new(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode, brk, fits, relaxed), 1, "fitted against the pin");
+    crate::port::assert_eq(crate::port::cells_at(nb, 1), 12, "both rows");
+    crate::port::assert_eq(pj_rows_for(&mut crate::port::Cells::new(), pins, 4, got), 12, "pinned to both");
+    crate::port::assert_eq(crate::port::cells_len(relaxed), 1, "not relaxed twice");
+}
+#[test]
+fn test_a_cycle_inside_one_member_is_pinned_not_relaxed() {
+    let tbands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pbands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pins: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let picked: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hent: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hrows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let list: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rowsof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let relaxed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tlist: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let plist: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pmode: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_fill(picked, 10, 0);
+    crate::port::cells_fill(rowsof, 10, 0);
+    crate::port::cells_fill(brk, 60, 2);
+    crate::port::cells_fill(fits, 10, 0);
+    crate::port::cells_push(pmode, 0);
+    crate::port::cells_push(list, 4);
+    row(tbands, 4, 0, 10);
+    row(pbands, 4, 0, 10);
+    row(pbands, 4, 10, 20);
+    pj_page_cands_x(&mut crate::port::Cells::new(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode, brk, fits, relaxed);
+    pj_bands_replace(&mut crate::port::Cells::new(), tbands, nb, rowsof);
+    crate::port::cells_drop(pbands, 0);
+    row(pbands, 4, 0, 10);
+    crate::port::assert_eq(pj_page_cands_x(&mut crate::port::Cells::new(), list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode, brk, fits, relaxed), 0, "the pin is B, the rows it was broken with: no change");
+    crate::port::assert_eq(pj_rows_for(&mut crate::port::Cells::new(), pins, 4, got), 12, "pinned");
+    crate::port::assert_eq(crate::port::cells_len(relaxed), 0, "not relaxed");
+    crate::port::assert_eq(crate::port::cells_at(brk, (4 * 6) + 4), 2, "its widows kept");
+}
+#[test]
 fn test_a_paragraph_whose_rows_hold_is_left_alone() {
     let tbands: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pbands: &mut crate::port::Cells = &mut crate::port::Cells::new();

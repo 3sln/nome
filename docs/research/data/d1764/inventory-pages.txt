@@ -1,0 +1,5 @@
+book 12 pages 96 -> 96; text differs on: 68 69
+book 24 pages 192 -> 192; text differs on: 68 69
+book 48 pages 384 -> 384; text differs on: 68 69
+book 96 pages 768 -> 768; text differs on: 68 69
+book 192 pages 1536 -> 1536; text differs on: 68 69 925 926

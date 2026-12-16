@@ -27,7 +27,8 @@
             [nome.fragment :refer [fr-sliced-count fr-box-state fr-is-complete]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
-            [nome.blocklayout :refer [bl-content-inline bl-break-at bl-stride bl-before bl-after bl-line-count]]
+            [nome.blocklayout :refer [bl-content-inline bl-break-at bl-stride bl-before bl-after bl-line-count
+                                      bl-orphans bl-widows]]
             [nome.transformlayout :refer [tl-position tl-inline-cb]]
             [nome.svgforeignbox :refer [fo-position]]
             [nome.inlinerect :refer [ir-image-place ir-cb-rects ir-block-strips]]
@@ -1093,12 +1094,57 @@
   (if (== (cells-len mode) 0) (return 0))
   (return (cells-at mode 0)))
 
+(defn ^I32 pj-relax-rule3 [^:mut ^Cells brk ^I32 box]
+  (comment "D1764: css-break-3 4.4's first relaxation for one paragraph --")
+  (comment "its `orphans` and `widows` both one. Answers 1 where that is a")
+  (comment "change: the box is in `brk` and one of the two is above one.")
+  (if (< box 0) (return 0))
+  (let [^I32 at (* box (bl-stride))]
+    (if (>= (+ at (bl-widows)) (cells-len brk)) (return 0))
+    (if (and (<= (cells-at brk (+ at (bl-orphans))) 1) (<= (cells-at brk (+ at (bl-widows))) 1))
+      (return 0))
+    (cells-set brk (+ at (bl-orphans)) 1)
+    (cells-set brk (+ at (bl-widows)) 1))
+  (return 1))
+
+(defn ^I32 pj-rows-set-same [^Cells a ^Cells b]
+  (comment "1 when `a` and `b` hold the same rows, in any order.")
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (if (== (pj-rows-in a b) 0) (return 0))
+  (return (pj-rows-in b a)))
+
+(defn ^I32 pj-union-taken [^Cells hent ^Cells hrows ^I32 box ^I32 e ^Cells un]
+  (comment "D1764: 1 when `un`, a cycle's union, is the rows of one member of")
+  (comment "it -- `box`'s history entries from `e` on (entry `e` holds the rows")
+  (comment "that came back) -- so a pin to it is rows a layout took (a float")
+  (comment "the text met grown by a page each time, say), not a union no one")
+  (comment "layout gives.")
+  (let [^I32 n (quot (cells-len hent) 3) ^:mut ^I32 f e ^Cells one (new-cells)]
+    (while (< f n)
+      (do (if (== (cells-at hent (* f 3)) box)
+            (do (cells-drop one 0)
+                (cells-append one hrows (cells-at hent (+ (* f 3) 1)) (cells-at hent (+ (* f 3) 2)))
+                (if (== (pj-rows-set-same un one) 1) (return 1))))
+          (set f (+ f 1)))))
+  (return 0))
+
+(defn ^I32 pj-page-hist-forget [^:mut ^Cells hent ^I32 box]
+  (comment "D1764: `box`'s entries in this page's history no one's (-1), so")
+  (comment "the rows it took before its rule 3 was dropped never meet the")
+  (comment "ones after: a different round map's.")
+  (let [^I32 n (quot (cells-len hent) 3) ^:mut ^I32 e 0]
+    (while (< e n)
+      (do (if (== (cells-at hent (* e 3)) box) (cells-set hent (* e 3) -1))
+          (set e (+ e 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 pj-page-cands-x [^Cells boxes ^Cells list ^Cells pbands ^Cells tbands
                           ^:mut ^Cells picked ^I32 rnd ^:mut ^Cells pins
                           ^:mut ^Cells hent ^:mut ^Cells hrows
                           ^:mut ^Cells cand ^:mut ^Cells nb
                           ^Cells tix ^Cells tlist ^I32 tmode
-                          ^:mut ^Cells pix ^:mut ^Cells plist ^:mut ^Cells pmode]
+                          ^:mut ^Cells pix ^:mut ^Cells plist ^:mut ^Cells pmode
+                          ^:mut ^Cells brk ^:mut ^Cells fits ^:mut ^Cells relaxed]
   (comment "Of the paragraphs in `list` -- each whole by the end of this page --")
   (comment "those whose rows from the floats beside them, in the round's own")
   (comment "form (a pinned paragraph's pin first, `rd-bands-merge`), are not")
@@ -1113,6 +1159,18 @@
   (comment "the later paragraphs' refits on stale rows, and pinned them to the")
   (comment "union of those rows (about a fifth of a float document's")
   (comment "paragraphs, and a band round more each time the document doubled).")
+  (comment "D1764 (B25 leftovers (83) (c)): A PARAGRAPH THAT COMES BACK WHILE")
+  (comment "ITS ORPHANS OR WIDOWS ARE ABOVE ONE IS RELAXED BEFORE IT IS PINNED.")
+  (comment "Beside a float that broke, which of its lines falls on which page")
+  (comment "sets their widths, and where that moves its line count past")
+  (comment "`widows` the break moves a line and back: no break rule 3 allows")
+  (comment "is one its own layout gives back, so rule 3 does not leave the")
+  (comment "paragraph a break, and css-break-3 4.4 drops rule 3 first. Its")
+  (comment "`orphans` and `widows` go to one in `brk` (`pj-relax-rule3`), its")
+  (comment "history is forgotten and its refits start again (`fits`, once a")
+  (comment "paragraph), and it is fitted against the rows the page gave it:")
+  (comment "a fixpoint of the round map, where a pin is the union of rows no")
+  (comment "one layout gives. One that comes back again is pinned (D1069).")
   (cells-drop cand 0) (cells-drop nb 0)
   (let [^I32 n (cells-len list) ^Cells a (new-cells) ^Cells b (new-cells)
         ^Cells pin (new-cells) ^Cells grown (new-cells) ^Cells un (new-cells)
@@ -1136,7 +1194,7 @@
                     (pj-page-hist-push hent hrows box b)))
               (let [^I32 e (pj-page-hist-find hent hrows box a)]
                 (if (>= e 0)
-                  (let [^I32 ne (quot (cells-len hent) 3) ^:mut ^I32 f e]
+                  (let [^I32 ne (quot (cells-len hent) 3) ^:mut ^I32 f e ^:mut ^I32 pin-it 1]
                     (cells-drop un 0)
                     (while (< f ne)
                       (do (if (== (cells-at hent (* f 3)) box)
@@ -1146,6 +1204,16 @@
                                 (pj-rows-union un one)))
                           (set f (+ f 1))))
                     (pj-rows-union un a)
+                    (comment "D1764: rule 3 first where the union is rows no one")
+                    (comment "member of the cycle took (a member's, it is a layout's).")
+                    (if (== (pj-union-taken hent hrows box e un) 0)
+                      (if (== (pj-relax-rule3 brk box) 1)
+                        (do (pj-page-hist-forget hent box)
+                            (cells-push relaxed box)
+                            (if (< box (cells-len fits)) (cells-set fits box 0))
+                            (set pin-it 0))))
+                    (if (== pin-it 1)
+                     (do
                     (cells-drop a 0) (cells-append a un 0 (cells-len un))
                     (if (== (pj-xt-mode pmode) 1)
                       (if (== (pj-xt-ok a 0 (cells-len a) box (quot (cells-len pix) 2)) 1)
@@ -1153,7 +1221,7 @@
                         (do (pj-xt-close boxes pins pix plist (quot (cells-len pix) 2))
                             (cells-set pmode 0 0)
                             (pj-bands-put boxes pins box a)))
-                      (pj-bands-put boxes pins box a)))))
+                      (pj-bands-put boxes pins box a)))))))
               (if (== (pj-cells-same a b) 0)
                 (do (pj-page-hist-push hent hrows box a)
                     (cells-push cand box)
@@ -1167,11 +1235,14 @@
                           ^:mut ^Cells picked ^I32 rnd ^:mut ^Cells pins
                           ^:mut ^Cells hent ^:mut ^Cells hrows
                           ^:mut ^Cells cand ^:mut ^Cells nb]
-  (comment "`pj-page-cands-x` over tables in paragraph order (no index).")
+  (comment "`pj-page-cands-x` over tables in paragraph order (no index), with")
+  (comment "no break arena: nothing is relaxed, a paragraph that comes back is")
+  (comment "pinned.")
   (let [^Cells tix (new-cells) ^Cells tlist (new-cells) ^Cells pix (new-cells)
-        ^Cells plist (new-cells) ^Cells pmode (new-cells)]
+        ^Cells plist (new-cells) ^Cells pmode (new-cells)
+        ^Cells nobrk (new-cells) ^Cells nofits (new-cells) ^Cells norelax (new-cells)]
     (return (pj-page-cands-x boxes list pbands tbands picked rnd pins hent hrows cand nb
-                             tix tlist 0 pix plist pmode))))
+                             tix tlist 0 pix plist pmode nobrk nofits norelax))))
 
 ;; D1655b (B21 ST23): ALL OF A PAGE'S PARAGRAPHS PUT IN AT ONCE. `pj-bands-put`
 ;; copies the whole band table for each paragraph it replaces, row by row, so a
@@ -1411,7 +1482,7 @@
                           ^:mut ^Cells cands ^:mut ^Cells tokens ^:mut ^Cells intr
                           ^:mut ^Cells heights ^:mut ^Cells pages ^:mut ^Cells state
                           ^Cells boxes ^Cells kids ^:mut ^Cells facts ^:mut ^Cells model
-                          ^:mut ^Cells flts ^Cells brk ^:mut ^Cells lines ^Cells psizes
+                          ^:mut ^Cells flts ^:mut ^Cells brk ^:mut ^Cells lines ^Cells psizes
                           ^I32 broot ^I32 inline ^I32 room ^I32 mode ^I32 dir
                           ^Cells shapes ^:mut ^Cells tbands
                           ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows
@@ -1421,7 +1492,8 @@
                           ^:mut ^Cells tranges ^:mut ^Cells tmemo ^:mut ^Cells tpd ^:mut ^Cells twc
                           ^I32 root ^Cells tkept ^:mut ^Cells tlmpost ^:mut ^Cells tlbpost
                           ^:mut ^Cells trtexts ^:mut ^Cells round-intr ^:mut ^Cells intr-parents
-                          ^:mut ^Cells intr-dirty ^:mut ^Cells pins ^I32 rnd ^:mut ^Cells shix]
+                          ^:mut ^Cells intr-dirty ^:mut ^Cells pins ^I32 rnd ^:mut ^Cells shix
+                          ^:mut ^Cells relaxed]
   (comment "Answers how many times it went back to lay pages out again.")
   (comment "`shix` is the projection's shape cache (D1669, `rd-strips-memo`).")
   (let [^I32 nbx (bx-count boxes)
@@ -1586,7 +1658,7 @@
                           (do (cells-set pmark (cells-at plist j2) 0) (set j2 (+ j2 1)))))
                       (cells-drop pb 0))
                     (if (> (pj-page-cands-x boxes plist pb tbands picked rnd pins hent hrows pcand nb
-                                            rw-bix rw-blist tmode pins-ix pins-list pmode) 0)
+                                            rw-bix rw-blist tmode pins-ix pins-list pmode brk fits relaxed) 0)
                       (do (if (== tmode 1)
                             (if (== (pj-xt-put-nb tbands nb rowsof nbx rw-bix rw-blist) 0)
                               (do (pj-xt-close boxes tbands rw-bix rw-blist nbx)
@@ -1830,6 +1902,14 @@
 (defn ^:pub ^I32 pj-text-final-missed [^Cells info]
   (return (pj-layout-work info 12)))
 
+;; D1764 (B25 leftovers (83) (c)): HOW MANY TIMES THE PAGE-LOCAL FIT DROPPED A
+;; PARAGRAPH'S RULE 3 (css-break-3 4.4) where it came back to rows it was
+;; broken with -- the other half of the cycle-breaker's reach, beside
+;; `pj-layout-pinned`; a diagnostic the engine gate holds to a fraction of
+;; the paragraphs.
+(defn ^:pub ^I32 pj-layout-relaxed [^Cells info]
+  (return (pj-layout-work info 13)))
+
 ;; D1735 (BG2b-4b): THE WINDOWED ROUND'S ORACLE -- the named-page flow laid out
 ;; once more from the settled round's inputs (their mutable ones copied), with
 ;; `wplan` the window plan (`fl-poison-window` poisons, from each window's
@@ -1915,7 +1995,7 @@
         ^Cells rnext (new-cells)
         ^Cells hist (new-cells)
         ^Cells hix (new-cells)
-        ^Cells pins (new-cells) ^Cells shcache (new-cells)
+        ^Cells pins (new-cells) ^Cells shcache (new-cells) ^Cells relaxed (new-cells)
         ^Cells next (new-cells)
         ^Cells frame-cycles (new-cells) ^Cells origins (new-cells) ^Cells cuts (new-cells)
         ^Cells tc (new-cells)
@@ -2258,7 +2338,7 @@
                            next-room mode dir shapes tbands nodes attrs text t rows sizes lens wmd
                            faces auto tc tdata tdirty tstat tff tfnm tftx tcover tranges tmemo tpd
                            twc root tkept tlmpost tlbpost trtexts round-intr intr-parents intr-dirty pins rounds
-                           shcache)
+                           shcache relaxed)
           (if (>= section-root 0)
             (do (rd-printed-frags-reusing frags links results struts kidbuf pagefrags
                                           cands tokens intr heights boxes kids facts model flts brk lines
@@ -2802,6 +2882,7 @@
     (cells-push info cache-missed)
     (cells-push info text-final)
     (cells-push info final-missed)
+    (cells-push info (cells-len relaxed))
     (if (and (== (rn-bg-oracle) 1) (> final-missed 0))
       (panic "D1743 oracle: a text pass ran after the one foreseen as the prelude's last"))
     (comment "D1758: and what the projection hands emission, cut to its length.")

@@ -1154,7 +1154,70 @@ internal static class Projloop {
         }
         return Port.CellsAt(mode, 0);
     }
-    public static int PjPageCandsX(Port.Cells boxes, Port.Cells list, Port.Cells pbands, Port.Cells tbands, Port.Cells picked, int rnd, Port.Cells pins, Port.Cells hent, Port.Cells hrows, Port.Cells cand, Port.Cells nb, Port.Cells tix, Port.Cells tlist, int tmode, Port.Cells pix, Port.Cells plist, Port.Cells pmode) {
+    internal static int PjRelaxRule3(Port.Cells brk, int box) {
+        // D1764: css-break-3 4.4's first relaxation for one paragraph --
+        // its `orphans` and `widows` both one. Answers 1 where that is a
+        // change: the box is in `brk` and one of the two is above one.
+        if (box < 0) {
+            return 0;
+        }
+        int at = box * Blocklayout.BlStride();
+        if ((at + Blocklayout.BlWidows()) >= Port.CellsLen(brk)) {
+            return 0;
+        }
+        if ((Port.CellsAt(brk, at + Blocklayout.BlOrphans()) <= 1) && (Port.CellsAt(brk, at + Blocklayout.BlWidows()) <= 1)) {
+            return 0;
+        }
+        Port.CellsSet(brk, at + Blocklayout.BlOrphans(), 1);
+        Port.CellsSet(brk, at + Blocklayout.BlWidows(), 1);
+        return 1;
+    }
+    internal static int PjRowsSetSame(Port.Cells a, Port.Cells b) {
+        // 1 when `a` and `b` hold the same rows, in any order.
+        if (Port.CellsLen(a) != Port.CellsLen(b)) {
+            return 0;
+        }
+        if (PjRowsIn(a, b) == 0) {
+            return 0;
+        }
+        return PjRowsIn(b, a);
+    }
+    internal static int PjUnionTaken(Port.Cells hent, Port.Cells hrows, int box, int e, Port.Cells un) {
+        // D1764: 1 when `un`, a cycle's union, is the rows of one member of
+        // it -- `box`'s history entries from `e` on (entry `e` holds the rows
+        // that came back) -- so a pin to it is rows a layout took (a float
+        // the text met grown by a page each time, say), not a union no one
+        // layout gives.
+        int n = Port.CellsLen(hent) / 3;
+        int f = e;
+        Port.Cells one = Port.NewCells();
+        while (f < n) {
+            if (Port.CellsAt(hent, f * 3) == box) {
+                Port.CellsDrop(one, 0);
+                Port.CellsAppend(one, hrows, Port.CellsAt(hent, (f * 3) + 1), Port.CellsAt(hent, (f * 3) + 2));
+                if (PjRowsSetSame(un, one) == 1) {
+                    return 1;
+                }
+            }
+            f += 1;
+        }
+        return 0;
+    }
+    internal static int PjPageHistForget(Port.Cells hent, int box) {
+        // D1764: `box`'s entries in this page's history no one's (-1), so
+        // the rows it took before its rule 3 was dropped never meet the
+        // ones after: a different round map's.
+        int n = Port.CellsLen(hent) / 3;
+        int e = 0;
+        while (e < n) {
+            if (Port.CellsAt(hent, e * 3) == box) {
+                Port.CellsSet(hent, e * 3, -1);
+            }
+            e += 1;
+        }
+        return 0;
+    }
+    public static int PjPageCandsX(Port.Cells boxes, Port.Cells list, Port.Cells pbands, Port.Cells tbands, Port.Cells picked, int rnd, Port.Cells pins, Port.Cells hent, Port.Cells hrows, Port.Cells cand, Port.Cells nb, Port.Cells tix, Port.Cells tlist, int tmode, Port.Cells pix, Port.Cells plist, Port.Cells pmode, Port.Cells brk, Port.Cells fits, Port.Cells relaxed) {
         // Of the paragraphs in `list` -- each whole by the end of this page --
         // those whose rows from the floats beside them, in the round's own
         // form (a pinned paragraph's pin first, `rd-bands-merge`), are not
@@ -1169,6 +1232,18 @@ internal static class Projloop {
         // the later paragraphs' refits on stale rows, and pinned them to the
         // union of those rows (about a fifth of a float document's
         // paragraphs, and a band round more each time the document doubled).
+        // D1764 (B25 leftovers (83) (c)): A PARAGRAPH THAT COMES BACK WHILE
+        // ITS ORPHANS OR WIDOWS ARE ABOVE ONE IS RELAXED BEFORE IT IS PINNED.
+        // Beside a float that broke, which of its lines falls on which page
+        // sets their widths, and where that moves its line count past
+        // `widows` the break moves a line and back: no break rule 3 allows
+        // is one its own layout gives back, so rule 3 does not leave the
+        // paragraph a break, and css-break-3 4.4 drops rule 3 first. Its
+        // `orphans` and `widows` go to one in `brk` (`pj-relax-rule3`), its
+        // history is forgotten and its refits start again (`fits`, once a
+        // paragraph), and it is fitted against the rows the page gave it:
+        // a fixpoint of the round map, where a pin is the union of rows no
+        // one layout gives. One that comes back again is pinned (D1069).
         Port.CellsDrop(cand, 0);
         Port.CellsDrop(nb, 0);
         int n = Port.CellsLen(list);
@@ -1207,6 +1282,7 @@ internal static class Projloop {
                 if (e >= 0) {
                     int ne = Port.CellsLen(hent) / 3;
                     int f = e;
+                    int pinIt = 1;
                     Port.CellsDrop(un, 0);
                     while (f < ne) {
                         if (Port.CellsAt(hent, f * 3) == box) {
@@ -1217,18 +1293,32 @@ internal static class Projloop {
                         f += 1;
                     }
                     PjRowsUnion(un, a);
-                    Port.CellsDrop(a, 0);
-                    Port.CellsAppend(a, un, 0, Port.CellsLen(un));
-                    if (PjXtMode(pmode) == 1) {
-                        if (PjXtOk(a, 0, Port.CellsLen(a), box, Port.CellsLen(pix) / 2) == 1) {
-                            PjXtPut(pins, pix, plist, box, a, 0, Port.CellsLen(a));
+                    // D1764: rule 3 first where the union is rows no one
+                    // member of the cycle took (a member's, it is a layout's).
+                    if (PjUnionTaken(hent, hrows, box, e, un) == 0) {
+                        if (PjRelaxRule3(brk, box) == 1) {
+                            PjPageHistForget(hent, box);
+                            Port.CellsPush(relaxed, box);
+                            if (box < Port.CellsLen(fits)) {
+                                Port.CellsSet(fits, box, 0);
+                            }
+                            pinIt = 0;
+                        }
+                    }
+                    if (pinIt == 1) {
+                        Port.CellsDrop(a, 0);
+                        Port.CellsAppend(a, un, 0, Port.CellsLen(un));
+                        if (PjXtMode(pmode) == 1) {
+                            if (PjXtOk(a, 0, Port.CellsLen(a), box, Port.CellsLen(pix) / 2) == 1) {
+                                PjXtPut(pins, pix, plist, box, a, 0, Port.CellsLen(a));
+                            } else {
+                                PjXtClose(boxes, pins, pix, plist, Port.CellsLen(pix) / 2);
+                                Port.CellsSet(pmode, 0, 0);
+                                PjBandsPut(boxes, pins, box, a);
+                            }
                         } else {
-                            PjXtClose(boxes, pins, pix, plist, Port.CellsLen(pix) / 2);
-                            Port.CellsSet(pmode, 0, 0);
                             PjBandsPut(boxes, pins, box, a);
                         }
-                    } else {
-                        PjBandsPut(boxes, pins, box, a);
                     }
                 }
                 if (PjCellsSame(a, b) == 0) {
@@ -1244,13 +1334,18 @@ internal static class Projloop {
         return Port.CellsLen(cand);
     }
     public static int PjPageCands(Port.Cells boxes, Port.Cells list, Port.Cells pbands, Port.Cells tbands, Port.Cells picked, int rnd, Port.Cells pins, Port.Cells hent, Port.Cells hrows, Port.Cells cand, Port.Cells nb) {
-        // `pj-page-cands-x` over tables in paragraph order (no index).
+        // `pj-page-cands-x` over tables in paragraph order (no index), with
+        // no break arena: nothing is relaxed, a paragraph that comes back is
+        // pinned.
         Port.Cells tix = Port.NewCells();
         Port.Cells tlist = Port.NewCells();
         Port.Cells pix = Port.NewCells();
         Port.Cells plist = Port.NewCells();
         Port.Cells pmode = Port.NewCells();
-        return PjPageCandsX(boxes, list, pbands, tbands, picked, rnd, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode);
+        Port.Cells nobrk = Port.NewCells();
+        Port.Cells nofits = Port.NewCells();
+        Port.Cells norelax = Port.NewCells();
+        return PjPageCandsX(boxes, list, pbands, tbands, picked, rnd, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode, nobrk, nofits, norelax);
     }
     internal static int PjRunAt(Port.Cells boxes, Port.Cells bands, int para) {
         // The first row of `bands` (paragraph order, ranks) at or past `para`.
@@ -1588,7 +1683,7 @@ internal static class Projloop {
         }
         return Port.CellsLen(a);
     }
-    internal static int PjPageLocal(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells pagefrags, Port.Cells cands, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells psizes, int broot, int inline, int room, int mode, int dir, Port.Cells shapes, Port.Cells tbands, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, byte[][] faces, Port.Cells auto, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tstat, Port.Cells tff, Port.Cells tfnm, Port.Cells tftx, Port.Cells tcover, Port.Cells tranges, Port.Cells tmemo, Port.Cells tpd, Port.Cells twc, int root, Port.Cells tkept, Port.Cells tlmpost, Port.Cells tlbpost, Port.Cells trtexts, Port.Cells roundIntr, Port.Cells intrParents, Port.Cells intrDirty, Port.Cells pins, int rnd, Port.Cells shix) {
+    internal static int PjPageLocal(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells pagefrags, Port.Cells cands, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells psizes, int broot, int inline, int room, int mode, int dir, Port.Cells shapes, Port.Cells tbands, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, byte[][] faces, Port.Cells auto, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tstat, Port.Cells tff, Port.Cells tfnm, Port.Cells tftx, Port.Cells tcover, Port.Cells tranges, Port.Cells tmemo, Port.Cells tpd, Port.Cells twc, int root, Port.Cells tkept, Port.Cells tlmpost, Port.Cells tlbpost, Port.Cells trtexts, Port.Cells roundIntr, Port.Cells intrParents, Port.Cells intrDirty, Port.Cells pins, int rnd, Port.Cells shix, Port.Cells relaxed) {
         // Answers how many times it went back to lay pages out again.
         // `shix` is the projection's shape cache (D1669, `rd-strips-memo`).
         int nbx = Boxtree.BxCount(boxes);
@@ -1849,7 +1944,7 @@ internal static class Projloop {
                     } else {
                         Port.CellsDrop(pb, 0);
                     }
-                    if (PjPageCandsX(boxes, plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb, rwBix, rwBlist, tmode, pinsIx, pinsList, pmode) > 0) {
+                    if (PjPageCandsX(boxes, plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb, rwBix, rwBlist, tmode, pinsIx, pinsList, pmode, brk, fits, relaxed) > 0) {
                         if (tmode == 1) {
                             if (PjXtPutNb(tbands, nb, rowsof, nbx, rwBix, rwBlist) == 0) {
                                 PjXtClose(boxes, tbands, rwBix, rwBlist, nbx);
@@ -2134,6 +2229,9 @@ internal static class Projloop {
     public static int PjTextFinalMissed(Port.Cells info) {
         return PjLayoutWork(info, 12);
     }
+    public static int PjLayoutRelaxed(Port.Cells info) {
+        return PjLayoutWork(info, 13);
+    }
     internal static int PjFlowReplay(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells notes, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells praw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells pinsets, int pfirst, int pvary, int relem, int root, int vw, int vh, int prog, int broot, int inline, int nextRoom, int mode, int dir, Port.Cells atomics, Port.Cells wplan, Port.Cells @out) {
         Port.Cells frags = Port.NewCells();
         Port.Cells links = Port.NewCells();
@@ -2199,6 +2297,7 @@ internal static class Projloop {
         Port.Cells hix = Port.NewCells();
         Port.Cells pins = Port.NewCells();
         Port.Cells shcache = Port.NewCells();
+        Port.Cells relaxed = Port.NewCells();
         Port.Cells next = Port.NewCells();
         Port.Cells frameCycles = Port.NewCells();
         Port.Cells origins = Port.NewCells();
@@ -2558,7 +2657,7 @@ internal static class Projloop {
                 int noteProg = Round.RdProjectionProgression(brk, broot, mode, dir);
                 Footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, Port.BytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, Port.NewCells());
             } else if (((PjPageLocalOn() == 1) && ((flow == 0) && (rounds >= 1))) && (Textpass.TpRefitCan(boxes, faces, tkept, tlmpost, tlbpost, tmemo) == 1)) {
-                PjPageLocal(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, roundIntr, intrParents, intrDirty, pins, rounds, shcache);
+                PjPageLocal(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, roundIntr, intrParents, intrDirty, pins, rounds, shcache, relaxed);
             } else if (sectionRoot >= 0) {
                 Round.RdPrintedFragsReusing(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, sectionRoot, sectionPath, sectionStarts, sectionDirty, sectionRecords, priorSections, priorFrags, priorLinks, priorResults, priorRoots, layoutWork);
                 Round.RdTokenPages(frags, links, pagefrags, pages);
@@ -3219,6 +3318,7 @@ internal static class Projloop {
         Port.CellsPush(info, cacheMissed);
         Port.CellsPush(info, textFinal);
         Port.CellsPush(info, finalMissed);
+        Port.CellsPush(info, Port.CellsLen(relaxed));
         if ((Running.RnBgOracle() == 1) && (finalMissed > 0)) {
             throw new System.ArgumentException("D1743 oracle: a text pass ran after the one foreseen as the prelude's last");
         }

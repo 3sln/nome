@@ -1,0 +1,13 @@
+D1764 fixtures w1.html (widows:1) and w2.html (widows default 2): seventeen 20px Ahem words from 340px of 400px pages beside a 50px left float and an 80px right float that breaks. Lines per page, pdftotext -layout.
+== w2 local headless Chrome
+X X X X X
+X X X X X
+X X X X X X X
+== w1 local headless Chrome
+X X X X X
+X X X X X
+X X X X X
+X X
+Chrome w2: 2 lines (5+5 words) on page 1, 7 words on page 2 (2|1: the widow moved the third line to page 2 and the paragraph ended with one line there). Chrome w1: 3|1.
+nome D1764, both: 3|1 (15 words on page 1 at x=100px, 2 on page 2 beside the float's rest); the engine rows 'D1764 widows no consistent break meets'. nome at main w2: pinned (data/d1764/mutants.txt m1).
+Chosen against Chrome for w2: both violate widows: 2 (rule 3 dropped either way, css-break-3 4.4); Chrome's also breaks before a line page one has room for.
