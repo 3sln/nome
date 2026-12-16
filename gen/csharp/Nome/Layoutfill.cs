@@ -767,6 +767,10 @@ internal static class Layoutfill {
         Port.CellsDrop(relpct, 0);
         int n = Boxtree.BxCount(boxes);
         int b = 0;
+        // D1758: one, three and nine cells a box, held at once.
+        Port.CellsReserveTo(posn, n);
+        Port.CellsReserveTo(rel, 3 * n);
+        Port.CellsReserveTo(relpct, 9 * n);
         while (b < n) {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             int w = -1;
@@ -1955,6 +1959,7 @@ internal static class Layoutfill {
         Port.Cells parents = Port.NewCells();
         int d = 0;
         int b = 0;
+        Port.CellsReserveTo(model, Port.CellsLen(model) + (n * Tabledata.TdModelStride()));
         while (d < nn) {
             Port.CellsPush(present, 0);
             d += 1;
@@ -1995,6 +2000,8 @@ internal static class Layoutfill {
             // D1636: both arenas sized once, a row a box, not grown a
             // doubling at a time (7.6% of a Go render's samples were
             // `bm-push-bounded`'s pushes onto a growing model).
+            Port.CellsReserveTo(model, Port.CellsLen(model) + (n * Blocklayout.BmStride()));
+            Port.CellsReserveTo(facts, Port.CellsLen(facts) + (n * Adjoin.AfStride()));
             while (b < n) {
                 LoFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, 0, rootBox, root, facts, model);
                 b += 1;

@@ -1,0 +1,16 @@
+# D1758 mutants. Lines 1-4: port mutants, first round (mutport.py, kin/scripts/unit ARM): the Go trim mutant SURVIVED -- the law cut too little for Go to trim (it copies only past an eighth unused) -- so the law cuts 1,300,000 cells to 600,000; lines 5-8: the same mutants after. Then the kin mutants on the Rust driver (mutdrv.py: 13 inputs, single300, split200, test/driver/render/*). The oracle-guard mutant: remote bglazy, see the D1758 row.
+rust-trim-drops-a-cell RED rc=1 ['  FAIL rust', '    nome::celltest::test_a_reserved_or_trimmed_arena_holds_what_it_held --- FAILED', '    test result: FAILED. 1815 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 34.11s']
+go-trim-short-copy SURVIVED rc=0 []
+csharp-reserve-unguarded RED rc=1 ['  FAIL csharp', '    [xUnit.net 00:00:00.35]     Nome.Celltest.TestAReservedOrTrimmedArenaHoldsWhatItHeld [FAIL]']
+MUTPORT-DONE
+rust-trim-drops-a-cell RED rc=1 ['  FAIL rust', '    nome::celltest::test_a_reserved_or_trimmed_arena_holds_what_it_held --- FAILED', '    test result: FAILED. 1815 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 27.26s']
+go-trim-short-copy RED rc=1 ['  FAIL go', '    --- FAIL: TestAReservedOrTrimmedArenaHoldsWhatItHeld (0.01s)', '    FAIL\tnome/celltest\t1.574s']
+csharp-reserve-unguarded RED rc=1 ['  FAIL csharp', '    [xUnit.net 00:00:00.62]     Nome.Celltest.TestAReservedOrTrimmedArenaHoldsWhatItHeld [FAIL]']
+MUTPORT-DONE
+reference 13
+model-released-at-the-loop-end RED ['single300.html', 'split200.html', 'blank-pages.html', 'doc.html', 'footnote-report.html', 'table-invoice.html', 'table-report.html'] ['74a5b9123825', '3855ed5d2a7b', 'rc101']
+frags-released-not-trimmed RED ['single300.html', 'split200.html', 'blank-pages.html', 'colorprofile.html', 'doc.html', 'footnote-report.html', 'invoice.html', 'page-groups.html', 'report.html', 'root-break.html', 'table-invoice.html', 'table-report.html', 'tagged.html'] ['rc101', 'rc101', 'rc101']
+lines-released-before-the-placements RED ['single300.html', 'split200.html', 'table-invoice.html', 'table-report.html'] ['0a7c7f45a849', '70ce67fa9791', 'bc545a2b4f95']
+paint-arenas-dropped-not-trimmed RED ['single300.html', 'split200.html', 'colorprofile.html', 'doc.html', 'invoice.html', 'table-invoice.html', 'table-report.html', 'tagged.html'] ['c60e6534f38d', '485b310c4802', '0a95d3f3f0d3']
+MUTDRV-DONE
+oracle-guard-removed (projloop: (if (== (rn-bg-oracle) 0) -> (if (== 0 0)): bb bglazy PASS (run 49798477035, survives: no window-plan oracle there); bb bg-stream RED (run 49801718442: 'oracle: a streamed render differs', 'the oracle driver refused or panicked', index out of range)

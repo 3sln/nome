@@ -2803,6 +2803,53 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         crate::port::cells_push(out, crate::port::cells_at(history, (won * width) + c));
         c += 1;
     }
+    // D1758: THE ROUNDS' OWN ARENAS GIVEN BACK HERE, which nothing below
+    // reads (the states, bands and pins, the page-local fit's and the
+    // sections' records, the text pass's per-round caches) -- held to the
+    // projection's end, they sat under the passes after the loop, the run's
+    // highest point (D1751). And the text pass's outputs, whose growth is
+    // over, cut to their lengths.
+    crate::port::cells_release(history);
+    crate::port::cells_release(state);
+    crate::port::cells_release(pages);
+    crate::port::cells_release(bands);
+    crate::port::cells_release(tbands);
+    crate::port::cells_release(tread);
+    crate::port::cells_release(next);
+    crate::port::cells_release(hist);
+    crate::port::cells_release(hix);
+    crate::port::cells_release(shcache);
+    crate::port::cells_release(round_intr);
+    crate::port::cells_release(intr_parents);
+    crate::port::cells_release(intr_dirty);
+    crate::port::cells_release(frame_cycles);
+    crate::port::cells_release(origins);
+    crate::port::cells_release(tokens);
+    crate::port::cells_release(tcover);
+    crate::port::cells_release(tranges);
+    crate::port::cells_release(tff);
+    crate::port::cells_release(tfnm);
+    crate::port::cells_release(tftx);
+    crate::port::cells_release(tpd);
+    crate::port::cells_release(twc);
+    crate::port::cells_release(rwindows);
+    crate::port::cells_release(rplaced);
+    crate::port::cells_release(pbudget);
+    crate::port::cells_release(changed_paragraphs);
+    crate::port::cells_release(prior_sections);
+    crate::port::cells_release(prior_frags);
+    crate::port::cells_release(prior_links);
+    crate::port::cells_release(prior_results);
+    crate::port::cells_release(prior_roots);
+    crate::port::cells_release(section_path);
+    crate::port::cells_release(section_starts);
+    crate::port::cells_release(section_owner);
+    crate::port::cells_release(section_dirty);
+    crate::port::cells_release(section_records);
+    crate::port::cells_trim(texts);
+    crate::port::cells_trim(runs);
+    crate::port::cells_trim(uni);
+    crate::port::cells_trim(frags);
     // WHERE EVERY FRAGMENT LANDED (D832), which lines each placement
     // of a paragraph holds (D987), the column rules (D1012), every
     // atomic inline (D927) and inline-block (D944) inside it.
@@ -2912,6 +2959,13 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     rd_rel_percent(rel, relpct, boxes, kids, frags, model, placed, &mut crate::port::Cells::new());
     sp_resolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, first_room, mode, rel);
     rd_place_shift(boxes, kids, rel, &mut crate::port::Cells::new(), placed);
+    // D1758: the positioned rows given back where they are last read
+    // (a kin `let` holds them to the function's end in Rust).
+    crate::port::cells_release(fixed);
+    crate::port::cells_release(abs);
+    crate::port::cells_release(posn);
+    crate::port::cells_release(rel);
+    crate::port::cells_release(relpct);
     bm_complete_fragment_edges(model, facts, frags, mode);
     // D1541: a box sliced over fragmentainers is drawn unbroken and cut.
     ir_block_strips(boxes, kids, model, brk, t, rows, frags, placed);
@@ -2933,6 +2987,37 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         crate::port::cells_push(uni, crate::port::cells_at(funi, u));
         u += 1;
     }
+    // D1758: THE LAYOUT MODEL, ITS FACTS AND THE TEXT PASS'S LINE ARENAS
+    // given back before the margin boxes: every placement above is made,
+    // and nothing below reads them (the margin boxes lay out on arenas
+    // of their own; the host drops them with the projection). They were
+    // the margin-box pass's floor, the run's highest point at 1,977 pages
+    // of the single table (D1751).
+    // Not in the BG gate build, whose window-plan oracle below lays the
+    // flow out again from them.
+    if rn_bg_oracle() == 0 {
+        crate::port::cells_release(model);
+        crate::port::cells_release(facts);
+        crate::port::cells_release(cuts);
+        crate::port::cells_release(lines);
+        crate::port::cells_release(heights);
+        crate::port::cells_release(intr);
+        crate::port::cells_release(atomics);
+        crate::port::cells_release(track_intr);
+        crate::port::cells_release(praw);
+        crate::port::cells_release(pinsets);
+        crate::port::cells_release(gridcols);
+    }
+    crate::port::cells_release(links);
+    crate::port::cells_release(results);
+    crate::port::cells_release(struts);
+    crate::port::cells_release(kidbuf);
+    crate::port::cells_release(cands);
+    crate::port::cells_release(flts);
+    crate::port::cells_release(noteout);
+    crate::port::cells_release(psizes);
+    crate::port::cells_release(hkeys);
+    crate::port::cells_release(hvals);
     // AND THE PAGE-MARGIN BOXES (D1110), once the pages are known:
     // nothing they hold can move a box of the page area, so they are
     // laid out after the loop, on arenas of their own, into a tape a
@@ -3185,6 +3270,13 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     if (rn_bg_oracle() == 1) && (final_missed > 0) {
         panic!("{}", "D1743 oracle: a text pass ran after the one foreseen as the prelude's last");
     }
+    // D1758: and what the projection hands emission, cut to its length.
+    crate::port::cells_trim(placed);
+    crate::port::cells_trim(windows);
+    crate::port::cells_trim(out);
+    crate::port::cells_trim(geo);
+    crate::port::cells_trim(uni);
+    crate::port::cells_trim(frags);
     return crate::port::cells_len(pagefrags);
 }
 pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, share: &mut crate::port::Cells, vw: i32, vh: i32, mut vp: &mut crate::port::Cells, cimg: &mut crate::port::Cells, skeys: &mut crate::port::Cells, spics: &[&[u8]]) -> i32 {
@@ -3199,6 +3291,23 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     let mut carry: i32 = pj_no_carry();
     let mut got: i32 = -1;
     let mut tries: i32 = 0;
+    // D1758: the document's arenas, built before the projection and only
+    // read by it, cut to their lengths: each grown past its size by
+    // doubling, and held under every peak of the run after.
+    crate::port::cells_trim(boxes);
+    crate::port::cells_trim(kids);
+    crate::port::cells_trim(nodes);
+    crate::port::cells_trim(attrs);
+    crate::port::cells_trim(text);
+    crate::port::cells_trim(rows);
+    crate::port::cells_trim(sizes);
+    crate::port::cells_trim(lens);
+    crate::port::cells_trim(wmd);
+    crate::port::cells_trim(imgs);
+    crate::port::cells_trim(style);
+    crate::port::cells_trim(sindex);
+    crate::port::cells_trim(share);
+    crate::port::cells_trim(facts);
     // D1709: twice where the first run stops for a carried root value.
     while (got < 0) && (tries < 2) {
         if (pj_viewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, first_room, next_room, mode, dir, root, vw, vh, vp, carry) == 1) || (tries > 0) {

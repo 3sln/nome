@@ -240,7 +240,10 @@ pub fn arena_refused(cells: i64) -> i32 {
 }
 
 // Room for `n` more cells, refused past the ceiling, and a capacity that
-// never passes it either (doubled, at least eight, at most the ceiling): a
+// never passes it either (doubled, at least eight, at most the ceiling; D1758:
+// a quarter more, not doubled, once an arena holds `ARENA_GROW_SLOW` cells --
+// Go's own `append` past 256 elements -- so a large arena carries at most a
+// quarter of its length unused, not as much again; see `cells_reserve`): a
 // `Vec` grown its own way could hold more than the ceiling, which a push then
 // filled unasked -- the arena would differ from C#'s and Java's at the edge.
 // A push asks only when it is about to grow (the check `Vec::push` makes
@@ -255,9 +258,34 @@ pub fn arena_reserve<T>(v: &mut Vec<T>, n: usize) {
         arena_refused((len + n) as i64);
     }
     if len + n > cap {
-        let want = (len + n).max(cap.saturating_mul(2)).max(8).min(ARENA_CEILING);
+        let step = if cap >= ARENA_GROW_SLOW { cap + cap / 4 } else { cap.saturating_mul(2) };
+        let want = (len + n).max(step).max(8).min(ARENA_CEILING);
         v.reserve_exact(want - len);
     }
+}
+
+// D1758: where an arena's growth turns from doubling to a quarter more (in
+// cells or bytes): 1,048,576, 4 MiB of cells. The four hosts' one number.
+const ARENA_GROW_SLOW: usize = 1 << 20;
+
+// `nome.lang`'s `cells-reserve` (D1758; Go's alone before): room for `want`
+// cells in all, held at once, where kin knows the size an arena reaches (the
+// layout model, the paint rows); no cell changes. Past the ceiling, refused.
+pub fn cells_reserve(c: &mut Cells, want: i32) {
+    let want = want.max(0) as usize;
+    if want > ARENA_CEILING {
+        arena_refused(want as i64);
+    }
+    if want > c.v.capacity() {
+        let len = c.v.len();
+        c.v.reserve_exact(want - len);
+    }
+}
+
+// `nome.lang`'s `cells-trim` (D1758): the storage cut to the length, for an
+// arena whose growth is over; no cell changes, and it grows again as before.
+pub fn cells_trim(c: &mut Cells) {
+    c.v.shrink_to_fit();
 }
 
 // ---------------------------------------------------------------- the Bytes
@@ -1081,11 +1109,13 @@ pub fn font_each(faces: &[&[u8]], keeps: &Cells, kspan: &Cells, uni: &Cells, fla
         job(faces, &mut ke, &mut ks, &mut un, flate, i as i32, &mut rec);
         *outs[i].lock().unwrap_or_else(|p| p.into_inner()) = std::mem::take(&mut rec.v);
     });
+    // D1758: `recs` held at every unit's rows summed, at once, not grown a
+    // unit at a time past them.
+    let outs: Vec<Vec<i32>> = outs.into_iter().map(|o| o.into_inner().unwrap_or_else(|p| p.into_inner())).collect();
+    arena_reserve(&mut recs.v, outs.iter().map(|o| o.len()).sum());
     for o in outs {
-        let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
         rspans.v.push(recs.v.len() as i32);
         rspans.v.push(o.len() as i32);
-        arena_reserve(&mut recs.v, o.len());
         recs.v.extend_from_slice(&o);
     }
     1
@@ -1400,11 +1430,13 @@ pub fn rows_each(boxes: &Cells, nodes: &Cells, t: &[u8], rows: &Cells, sizes: &C
         job(&mut bo, &mut no, t, &mut ro, &mut si, &mut le, &mut di, i as i32, &mut rec);
         *outs[i].lock().unwrap_or_else(|p| p.into_inner()) = std::mem::take(&mut rec.v);
     });
+    // D1758: `recs` held at every unit's rows summed, at once, not grown a
+    // unit at a time past them.
+    let outs: Vec<Vec<i32>> = outs.into_iter().map(|o| o.into_inner().unwrap_or_else(|p| p.into_inner())).collect();
+    arena_reserve(&mut recs.v, outs.iter().map(|o| o.len()).sum());
     for o in outs {
-        let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
         rspans.v.push(recs.v.len() as i32);
         rspans.v.push(o.len() as i32);
-        arena_reserve(&mut recs.v, o.len());
         recs.v.extend_from_slice(&o);
     }
     1
@@ -1468,11 +1500,13 @@ pub fn facts_each(parents: &Cells, t: &[u8], dims: &Cells, units: i32, recs: &mu
         job(bo, ki, no, so, ro, si, le, im, wm, pr, &mut pa, t, &mut di, i as i32, &mut rec);
         *outs[i].lock().unwrap_or_else(|p| p.into_inner()) = std::mem::take(&mut rec.v);
     });
+    // D1758: `recs` held at every unit's rows summed, at once, not grown a
+    // unit at a time past them.
+    let outs: Vec<Vec<i32>> = outs.into_iter().map(|o| o.into_inner().unwrap_or_else(|p| p.into_inner())).collect();
+    arena_reserve(&mut recs.v, outs.iter().map(|o| o.len()).sum());
     for o in outs {
-        let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
         rspans.v.push(recs.v.len() as i32);
         rspans.v.push(o.len() as i32);
-        arena_reserve(&mut recs.v, o.len());
         recs.v.extend_from_slice(&o);
     }
     1

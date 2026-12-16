@@ -33,7 +33,7 @@
             [nome.inlinerect :refer [ir-image-place ir-cb-rects ir-block-strips]]
             [nome.geom :refer [gm-width]]
             [nome.pjwindow :refer [pw-plan pw-pages pw-reasons pw-count]]
-            [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob
+            [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells cells-trim new-bytes bytes-blob
                                bytes-len bytes-at bytes-push blobs-at blobs-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill cells-append cells-release blob-u8 limit-of limit-breach]]
             [nome.cssvalues :refer [ctx-fill vp-width vp-height vp-set]]
@@ -2436,6 +2436,26 @@
       (while (< c width)
         (do (cells-push out (cells-at history (+ (* won width) c)))
             (set c (+ c 1)))))
+    (comment "D1758: THE ROUNDS' OWN ARENAS GIVEN BACK HERE, which nothing below")
+    (comment "reads (the states, bands and pins, the page-local fit's and the")
+    (comment "sections' records, the text pass's per-round caches) -- held to the")
+    (comment "projection's end, they sat under the passes after the loop, the run's")
+    (comment "highest point (D1751). And the text pass's outputs, whose growth is")
+    (comment "over, cut to their lengths.")
+    (cells-release history) (cells-release state) (cells-release pages)
+    (cells-release bands) (cells-release tbands) (cells-release tread) (cells-release next)
+    (cells-release hist) (cells-release hix) (cells-release shcache)
+    (cells-release round-intr) (cells-release intr-parents) (cells-release intr-dirty)
+    (cells-release frame-cycles) (cells-release origins) (cells-release tokens)
+    (cells-release tcover) (cells-release tranges) (cells-release tff) (cells-release tfnm)
+    (cells-release tftx) (cells-release tpd) (cells-release twc)
+    (cells-release rwindows) (cells-release rplaced) (cells-release pbudget)
+    (cells-release changed-paragraphs)
+    (cells-release prior-sections) (cells-release prior-frags) (cells-release prior-links)
+    (cells-release prior-results) (cells-release prior-roots)
+    (cells-release section-path) (cells-release section-starts) (cells-release section-owner)
+    (cells-release section-dirty) (cells-release section-records)
+    (cells-trim texts) (cells-trim runs) (cells-trim uni) (cells-trim frags)
     (comment "WHERE EVERY FRAGMENT LANDED (D832), which lines each placement")
     (comment "of a paragraph holds (D987), the column rules (D1012), every")
     (comment "atomic inline (D927) and inline-block (D944) inside it.")
@@ -2555,7 +2575,11 @@
       (comment "against the containing block's laid-out size.")
       (rd-rel-percent rel relpct boxes kids frags model placed (new-cells))
       (sp-resolve boxes kids t rows lens wmd model frags placed inline first-room mode rel)
-      (rd-place-shift boxes kids rel (new-cells) placed))
+      (rd-place-shift boxes kids rel (new-cells) placed)
+      (comment "D1758: the positioned rows given back where they are last read")
+      (comment "(a kin `let` holds them to the function's end in Rust).")
+      (cells-release fixed) (cells-release abs) (cells-release posn)
+      (cells-release rel) (cells-release relpct))
     (bm-complete-fragment-edges model facts frags mode)
     (comment "D1541: a box sliced over fragmentainers is drawn unbroken and cut.")
     (ir-block-strips boxes kids model brk t rows frags placed)
@@ -2571,6 +2595,21 @@
     (let [^:mut ^I32 u 0]
       (while (< u (cells-len funi))
         (do (cells-push uni (cells-at funi u)) (set u (+ u 1)))))
+    (comment "D1758: THE LAYOUT MODEL, ITS FACTS AND THE TEXT PASS'S LINE ARENAS")
+    (comment "given back before the margin boxes: every placement above is made,")
+    (comment "and nothing below reads them (the margin boxes lay out on arenas")
+    (comment "of their own; the host drops them with the projection). They were")
+    (comment "the margin-box pass's floor, the run's highest point at 1,977 pages")
+    (comment "of the single table (D1751).")
+    (comment "Not in the BG gate build, whose window-plan oracle below lays the")
+    (comment "flow out again from them.")
+    (if (== (rn-bg-oracle) 0)
+      (do (cells-release model) (cells-release facts) (cells-release cuts)
+          (cells-release lines) (cells-release heights) (cells-release intr) (cells-release atomics)
+          (cells-release track-intr) (cells-release praw) (cells-release pinsets) (cells-release gridcols)))
+    (cells-release links) (cells-release results) (cells-release struts) (cells-release kidbuf)
+    (cells-release cands) (cells-release flts) (cells-release noteout) (cells-release psizes)
+    (cells-release hkeys) (cells-release hvals)
     (comment "AND THE PAGE-MARGIN BOXES (D1110), once the pages are known:")
     (comment "nothing they hold can move a box of the page area, so they are")
     (comment "laid out after the loop, on arenas of their own, into a tape a")
@@ -2765,6 +2804,9 @@
     (cells-push info final-missed)
     (if (and (== (rn-bg-oracle) 1) (> final-missed 0))
       (panic "D1743 oracle: a text pass ran after the one foreseen as the prelude's last"))
+    (comment "D1758: and what the projection hands emission, cut to its length.")
+    (cells-trim placed) (cells-trim windows) (cells-trim out) (cells-trim geo)
+    (cells-trim uni) (cells-trim frags)
     (return (cells-len pagefrags))))
 
 (defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^:mut ^Cells nodes
@@ -2798,6 +2840,12 @@
   (let [^:mut ^I32 carry (pj-no-carry)
         ^:mut ^I32 got -1
         ^:mut ^I32 tries 0]
+    (comment "D1758: the document's arenas, built before the projection and only")
+    (comment "read by it, cut to their lengths: each grown past its size by")
+    (comment "doubling, and held under every peak of the run after.")
+    (cells-trim boxes) (cells-trim kids) (cells-trim nodes) (cells-trim attrs) (cells-trim text)
+    (cells-trim rows) (cells-trim sizes) (cells-trim lens) (cells-trim wmd) (cells-trim imgs)
+    (cells-trim style) (cells-trim sindex) (cells-trim share) (cells-trim facts)
     (comment "D1709: twice where the first run stops for a carried root value.")
     (while (and (< got 0) (< tries 2))
       (do (if (or (== (pj-viewport boxes kids nodes text t rows facts model pgen cpg cdt

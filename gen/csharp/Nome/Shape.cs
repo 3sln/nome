@@ -44,6 +44,7 @@ internal static class Shape {
         // are in it for completeness even though this font has none of
         // them: a feature the font does not have costs one comparison.
         Port.CellsDrop(@out, 0);
+        Port.CellsReserveTo(@out, 17);
         Port.CellsPush(@out, 1920365166);
         Port.CellsPush(@out, 1633842797);
         Port.CellsPush(@out, 1651275629);

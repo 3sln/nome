@@ -17,7 +17,7 @@
             [nome.aspectvalue :refer [ar-read]]
             [nome.genalt :refer [ga-image ga-size]]
             [nome.props :refer [prop-list-style-image prop-content]]
-            [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells cells-reserve]]
+            [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells cells-reserve cells-trim]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set cells-append blob-u8 facts-inputs
                                facts-each]]
@@ -794,6 +794,10 @@
   (cells-drop relpct 0)
   (let [^I32 n (bx-count boxes)
         ^:mut ^I32 b 0]
+    (comment "D1758: one, three and nine cells a box, held at once.")
+    (cells-reserve posn n)
+    (cells-reserve rel (* 3 n))
+    (cells-reserve relpct (* 9 n))
     (while (< b n)
       (do (let [^I32 el (bx-at boxes b (bf-el))
                 ^:mut ^I32 w -1

@@ -7735,6 +7735,7 @@ pub fn rd_placements_in(frags: &mut crate::port::Cells, links: &mut crate::port:
     // producer needs the page's own size to convert anything under it
     // and reading it out of the placement list is one fewer argument.
     crate::port::cells_drop(placed, 0);
+    { let __want: i32 = (fr_count(frags) * rd_fp_stride()); crate::port::cells_reserve(placed, __want); };
     let n: i32 = crate::port::cells_len(pagefrags);
     let mut p: i32 = 0;
     // EACH PAGE'S AREA, `rd-page-avail` and `rd-page-room` with the

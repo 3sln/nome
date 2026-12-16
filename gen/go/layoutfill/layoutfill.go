@@ -838,6 +838,10 @@ func LoPositionedRowsIn(boxes *port.Cells, t []byte, rows *port.Cells, lens *por
 	port.CellsDrop(relpct, 0)
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
+	// D1758: one, three and nine cells a box, held at once.
+	port.CellsReserve(posn, n)
+	port.CellsReserve(rel, 3*n)
+	port.CellsReserve(relpct, 9*n)
 	for b < n {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var w int32 = -1

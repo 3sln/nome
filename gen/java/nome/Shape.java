@@ -44,6 +44,7 @@ final class Shape {
         // are in it for completeness even though this font has none of
         // them: a feature the font does not have costs one comparison.
         Port.cellsDrop(out, 0);
+        Port.cellsReserveTo(out, 17);
         Port.cellsPush(out, 1920365166);
         Port.cellsPush(out, 1633842797);
         Port.cellsPush(out, 1651275629);

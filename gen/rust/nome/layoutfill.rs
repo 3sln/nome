@@ -802,6 +802,10 @@ pub fn lo_positioned_rows_in(boxes: &mut crate::port::Cells, t: &[u8], rows: &mu
     crate::port::cells_drop(relpct, 0);
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
+    // D1758: one, three and nine cells a box, held at once.
+    { let __want: i32 = n; crate::port::cells_reserve(posn, __want); };
+    { let __want: i32 = (3 * n); crate::port::cells_reserve(rel, __want); };
+    { let __want: i32 = (9 * n); crate::port::cells_reserve(relpct, __want); };
     while b < n {
         let el: i32 = bx_at(boxes, b, bf_el());
         let mut w: i32 = -1;
@@ -1990,6 +1994,7 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut d: i32 = 0;
     let mut b: i32 = 0;
+    { let __want: i32 = (crate::port::cells_len(model) + (n * td_model_stride())); crate::port::cells_reserve(model, __want); };
     while d < nn {
         crate::port::cells_push(present, 0);
         d += 1;
@@ -2030,6 +2035,8 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         // D1636: both arenas sized once, a row a box, not grown a
         // doubling at a time (7.6% of a Go render's samples were
         // `bm-push-bounded`'s pushes onto a growing model).
+        { let __want: i32 = (crate::port::cells_len(model) + (n * bm_stride())); crate::port::cells_reserve(model, __want); };
+        { let __want: i32 = (crate::port::cells_len(facts) + (n * af_stride())); crate::port::cells_reserve(facts, __want); };
         while b < n {
             lo_facts_box(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, 0, root_box, root, facts, model);
             b += 1;

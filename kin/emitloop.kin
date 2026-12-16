@@ -44,7 +44,7 @@
             [nome.borderimage :refer [be-prefix be-stride]]
             [nome.overflowpaint :refer [ov-build]]
             [nome.svgimage :refer [si-page-effects si-page-effects-budget si-variants si-variants-budget si-variants-index si-needed si-picture-refs si-drop-unused si-page-filter-tapes-budget]]
-            [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len new-blobs new-bytes bytes-blob
+            [nome.lang :refer [I32 Blob Blobs Cells new-cells cells-trim blobs-len new-blobs new-bytes bytes-blob
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-fill cells-append
                                cells-set zlib-each tape-inputs tape-each font-each spill-put]]
@@ -273,6 +273,10 @@
   (hp-build boxes nodes attrs text t rows sizes lens placed frags root vw vh images)
   (hm-build boxes nodes attrs text t rows lens placed frags radii lattice vw vh images)
   (hc-build boxes nodes attrs text t rows sizes lens placed frags radii root vw vh images))
+  (comment "D1758: and every paint arena cut to its length: they are read,")
+  (comment "never grown, by every page after (`ef-pages`, the file).")
+  (cells-trim steps) (cells-trim colours) (cells-trim borders) (cells-trim radii)
+  (cells-trim images) (cells-trim lattice) (cells-trim index) (cells-trim tags)
   (return (cells-len steps)))
 
 (defn ^:pub ^I32 ep-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes

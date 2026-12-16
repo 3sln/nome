@@ -1,0 +1,9 @@
+built exp2
+exp2 single2000 rc=0 sha=3803f3cde494 wall=25s
+pj-run:1366/1086 p-positioned:1608/1446 rounds:1832/1573 snap-begin:1598/1598 snapped:1710/1710 kept-self:1710/1477 lent-snap:1481/1481 snap-released:1481/1369 flow-end:1593/1593 rounds-done:1605/1580 p-placements:1596/1426 p-windows:1442/1442 p-rules:1483/1468 p-inline-blocks:1468/1468 p-images:1553/1553 p-edges:1561/1553 p-clusters:870/859 pj-run-end:859/859 emit:859/745 e-table-painter:1279/1234 e-resolved-edges:1529/1362 e-hp:1362/1218 paint-inputs-built:1234/1186 ef-pages:1186/1186 ef-file-early:1314/1233 exit:1242/0 
+peak_heap_mb 1831.9  24.97 real 23.02 user 1.62 sys  1553520128 peak memory footprint 
+built exp3
+exp3 single2000 rc=0 sha=3803f3cde494 wall=31s
+pj-run:1096/878 p-positioned:1362/1167 rounds:1469/1252 snap-begin:1272/1272 snapped:1384/1384 kept-self:1454/1386 lent-snap:1390/1390 snap-released:1390/1278 flow-end:1408/1408 rounds-done:1418/1411 p-placements:1421/1381 p-windows:1396/1396 p-rules:1434/1422 p-inline-blocks:1422/1422 p-images:1488/1488 p-edges:1493/1488 p-clusters:858/835 pj-run-end:835/835 emit:835/742 e-table-painter:1228/1188 e-resolved-edges:1419/1246 e-hp:1246/1197 paint-inputs-built:1207/1177 ef-pages:1177/1177 ef-file-early:1273/1221 exit:1226/0 
+peak_heap_mb 1512.6  30.78 real 23.76 user 1.43 sys  1395495744 peak memory footprint 
+QDONE

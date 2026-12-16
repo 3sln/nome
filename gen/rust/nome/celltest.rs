@@ -82,3 +82,41 @@ fn test_a_released_arena_is_empty_and_grows_again() {
     crate::port::assert_eq(crate::port::cells_len(c), 1, "and a push is one cell");
     crate::port::assert_eq(crate::port::cells_at(c, 0), 9, "the value pushed, not what it held");
 }
+#[test]
+fn test_a_reserved_or_trimmed_arena_holds_what_it_held() {
+    // D1758: `cells-reserve` (room for a length, held at once) and
+    // `cells-trim` (the storage cut to the length) change no cell, on
+    // every target: what the arena held it answers, in order, and it
+    // grows again past either. Grown past the large-arena threshold (2^20
+    // cells, where growth turns from doubling to a quarter more), then cut
+    // to under half: every port trims there (Go, Java and C# copy only
+    // where an eighth or more is unused).
+    let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut sum: i32 = 0;
+    while i < 3000 {
+        crate::port::cells_push(c, i * 3);
+        i += 1;
+    }
+    { let __want: i32 = 1100000; crate::port::cells_reserve(c, __want); };
+    crate::port::assert_eq(crate::port::cells_len(c), 3000, "a reserve adds no cell");
+    crate::port::assert_eq(crate::port::cells_at(c, 2999), 8997, "and moves none");
+    { let __want: i32 = 10; crate::port::cells_reserve(c, __want); };
+    crate::port::assert_eq(crate::port::cells_len(c), 3000, "a reserve below the length is nothing");
+    while i < 1300000 {
+        crate::port::cells_push(c, i * 3);
+        i += 1;
+    }
+    crate::port::cells_drop(c, 600000);
+    crate::port::cells_trim(c);
+    crate::port::assert_eq(crate::port::cells_len(c), 600000, "a trim keeps the length");
+    i = 0;
+    while i < 600000 {
+        sum += crate::port::cells_at(c, i) - (i * 3);
+        i += 1;
+    }
+    crate::port::assert_eq(sum, 0, "and every cell, in order");
+    crate::port::cells_push(c, 7);
+    crate::port::assert_eq(crate::port::cells_at(c, 600000), 7, "and grows again past it");
+    crate::port::assert_eq(crate::port::cells_at(c, 599999), 1799997, "behind what it kept");
+}

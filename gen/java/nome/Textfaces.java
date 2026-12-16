@@ -1345,6 +1345,7 @@ final class Textfaces {
         Port.Cells em = lmemo;
         int emphatic = Usedtext.utSparseAny(rows, Usedtext.usTextEmphasisStyle());
         int b = 0;
+        Port.cellsReserveTo(out, n * Para.paMetricStride());
         while (Port.cellsLen(em) < (Dom.nodeCount(nodes) * 9)) {
             Port.cellsPush(em, 0);
         }

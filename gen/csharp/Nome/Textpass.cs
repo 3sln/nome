@@ -5134,6 +5134,7 @@ internal static class Textpass {
         return 0;
     }
     internal static int TpInitTexts(Port.Cells texts, int n) {
+        Port.CellsReserveTo(texts, Port.CellsLen(texts) + (n * Dlbuild.TxStride()));
         int b = 0;
         while (b < n) {
             Port.CellsPush(texts, -1);

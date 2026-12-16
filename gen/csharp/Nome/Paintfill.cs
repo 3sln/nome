@@ -655,10 +655,30 @@ internal static class Paintfill {
             }
         } else {
             int j = 0;
+            int nbg = 0;
+            int nbd = 0;
+            int nra = 0;
+            // D1758: the three arenas held at their lengths at once, summed
+            // from the units' counts, not doubled past them a unit at a time
+            // (352 MB of slack and growth at 1,977 pages of the single table).
+            while (j < units) {
+                int at = Port.CellsAt(rspans, 2 * j);
+                int bd = (at + 1) + Port.CellsAt(recs, at);
+                int ra = (bd + 1) + Port.CellsAt(recs, bd);
+                nbg += Port.CellsAt(recs, at);
+                nbd += Port.CellsAt(recs, bd);
+                nra += Port.CellsAt(recs, ra);
+                j += 1;
+            }
+            Port.CellsReserveTo(colours, nbg);
+            Port.CellsReserveTo(borders, nbd);
+            Port.CellsReserveTo(radii, nra);
+            j = 0;
             while (j < units) {
                 PfRowsTake(recs, Port.CellsAt(rspans, 2 * j), colours, borders, radii);
                 j += 1;
             }
+            Port.CellsRelease(recs);
         }
         PfCanvasPropagate(boxes, nodes, t, rows, colours);
         return n;

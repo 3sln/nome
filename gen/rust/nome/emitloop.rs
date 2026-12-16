@@ -285,6 +285,16 @@ pub fn ep_table_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::p
     hp_build(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, root, vw, vh, images);
     hm_build(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images);
     hc_build(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
+    // D1758: and every paint arena cut to its length: they are read,
+    // never grown, by every page after (`ef-pages`, the file).
+    crate::port::cells_trim(steps);
+    crate::port::cells_trim(colours);
+    crate::port::cells_trim(borders);
+    crate::port::cells_trim(radii);
+    crate::port::cells_trim(images);
+    crate::port::cells_trim(lattice);
+    crate::port::cells_trim(index);
+    crate::port::cells_trim(tags);
     return crate::port::cells_len(steps);
 }
 pub fn ep_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgl: &mut crate::port::Cells, placed: &mut crate::port::Cells, texts: &mut crate::port::Cells, mut steps: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut radii: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut index: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {

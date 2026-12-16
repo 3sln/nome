@@ -52,6 +52,7 @@ pub fn sh_default_features(mut out: &mut crate::port::Cells) -> i32 {
     // are in it for completeness even though this font has none of
     // them: a feature the font does not have costs one comparison.
     crate::port::cells_drop(out, 0);
+    { let __want: i32 = 17; crate::port::cells_reserve(out, __want); };
     crate::port::cells_push(out, 1920365166);
     crate::port::cells_push(out, 1633842797);
     crate::port::cells_push(out, 1651275629);

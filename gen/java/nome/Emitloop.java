@@ -244,6 +244,16 @@ final class Emitloop {
         Transformpaint.hpBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, root, vw, vh, images);
         Htmlmask.hmBuild(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images);
         Htmlclip.hcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
+        // D1758: and every paint arena cut to its length: they are read,
+        // never grown, by every page after (`ef-pages`, the file).
+        Port.cellsTrim(steps);
+        Port.cellsTrim(colours);
+        Port.cellsTrim(borders);
+        Port.cellsTrim(radii);
+        Port.cellsTrim(images);
+        Port.cellsTrim(lattice);
+        Port.cellsTrim(index);
+        Port.cellsTrim(tags);
         return Port.cellsLen(steps);
     }
     public static int epPaintInputs(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells imgs, Port.Cells bgx, Port.Cells bgl, Port.Cells placed, Port.Cells texts, Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, int root, int vw, int vh) {

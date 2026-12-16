@@ -410,15 +410,42 @@
         (kin/emit! ctx "&" frame ".Cells[" (str slot) "]"))
     (fresh-cells ctx form)))
 
-(def ^:private reserve-go-cells
-  (kl/call {:go "port.CellsReserve({0}, {1})"} {:arity 2}))
+(def ^:private reserve-cells
+  ;; D1758: a hint every target takes, not Go's alone -- Rust's, Java's and
+  ;; C#'s arenas doubled past a size kin already knew (the layout model and
+  ;; its facts, a text pass's records, the paint rows), and the peak held
+  ;; the doubling's slack. Rust binds the size first: it is often read off
+  ;; the same arena (`cells-len`), and Rust refuses a read inside the
+  ;; write's borrow.
+  (kl/call {:go "port.CellsReserve({0}, {1})"
+            :rust "{ let __want: i32 = {1}; crate::port::cells_reserve({0}, __want); }"
+            :java "Port.cellsReserveTo({0}, {1})"
+            :csharp "Port.CellsReserveTo({0}, {1})"}
+           {:arity 2}))
 
 (defn- cells-reserve
-  "Hint a minimum capacity to the Go port. Both operands are pure."
+  "Hint a minimum capacity (in cells: the arena's whole length) to the port;
+  no cell changes. Both operands are pure."
   [ctx form]
   (when (= :go (:target ctx))
-    (kl/need! ctx "nome/port")
-    (reserve-go-cells ctx form)))
+    (kl/need! ctx "nome/port"))
+  (reserve-cells ctx form))
+
+(def ^:private trim-cells
+  (kl/call {:go "port.CellsTrim({0})"
+            :rust "crate::port::cells_trim({0})"
+            :java "Port.cellsTrim({0})"
+            :csharp "Port.CellsTrim({0})"}
+           {:arity 1}))
+
+(defn- cells-trim
+  "D1758: an arena's storage cut to its length, for one whose growth is over
+  (a projection's outputs, the paint arenas): no cell changes, and the arena
+  stays usable."
+  [ctx form]
+  (when (= :go (:target ctx))
+    (kl/need! ctx "nome/port"))
+  (trim-cells ctx form))
 
 (defn- let-scratch
   "A let whose direct new-cells bindings are private scratch for a single
@@ -552,6 +579,7 @@
            'new-cells new-cells
            'let-scratch let-scratch
            'cells-reserve cells-reserve
+           'cells-trim cells-trim
            ;; ------------------------------------------------ `Bytes` (HK.0)
            ;;
            ;; SIX FORMS: make one, how long, the byte at, push one (its low

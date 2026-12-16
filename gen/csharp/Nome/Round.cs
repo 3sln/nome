@@ -7703,6 +7703,7 @@ internal static class Round {
         // producer needs the page's own size to convert anything under it
         // and reading it out of the placement list is one fewer argument.
         Port.CellsDrop(placed, 0);
+        Port.CellsReserveTo(placed, Fragment.FrCount(frags) * RdFpStride());
         int n = Port.CellsLen(pagefrags);
         int p = 0;
         // EACH PAGE'S AREA, `rd-page-avail` and `rd-page-room` with the

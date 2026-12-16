@@ -302,6 +302,16 @@ func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, 
 	transformpaint.HpBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, root, vw, vh, images)
 	htmlmask.HmBuild(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images)
 	htmlclip.HcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images)
+	// D1758: and every paint arena cut to its length: they are read,
+	// never grown, by every page after (`ef-pages`, the file).
+	port.CellsTrim(steps)
+	port.CellsTrim(colours)
+	port.CellsTrim(borders)
+	port.CellsTrim(radii)
+	port.CellsTrim(images)
+	port.CellsTrim(lattice)
+	port.CellsTrim(index)
+	port.CellsTrim(tags)
 	return port.CellsLen(steps)
 }
 

@@ -2953,6 +2953,53 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		port.CellsPush(out, port.CellsAt(history, (won*width)+c))
 		c += 1
 	}
+	// D1758: THE ROUNDS' OWN ARENAS GIVEN BACK HERE, which nothing below
+	// reads (the states, bands and pins, the page-local fit's and the
+	// sections' records, the text pass's per-round caches) -- held to the
+	// projection's end, they sat under the passes after the loop, the run's
+	// highest point (D1751). And the text pass's outputs, whose growth is
+	// over, cut to their lengths.
+	port.CellsRelease(history)
+	port.CellsRelease(state)
+	port.CellsRelease(pages)
+	port.CellsRelease(bands)
+	port.CellsRelease(tbands)
+	port.CellsRelease(tread)
+	port.CellsRelease(next)
+	port.CellsRelease(hist)
+	port.CellsRelease(hix)
+	port.CellsRelease(shcache)
+	port.CellsRelease(roundIntr)
+	port.CellsRelease(intrParents)
+	port.CellsRelease(intrDirty)
+	port.CellsRelease(frameCycles)
+	port.CellsRelease(origins)
+	port.CellsRelease(tokens)
+	port.CellsRelease(tcover)
+	port.CellsRelease(tranges)
+	port.CellsRelease(tff)
+	port.CellsRelease(tfnm)
+	port.CellsRelease(tftx)
+	port.CellsRelease(tpd)
+	port.CellsRelease(twc)
+	port.CellsRelease(rwindows)
+	port.CellsRelease(rplaced)
+	port.CellsRelease(pbudget)
+	port.CellsRelease(changedParagraphs)
+	port.CellsRelease(priorSections)
+	port.CellsRelease(priorFrags)
+	port.CellsRelease(priorLinks)
+	port.CellsRelease(priorResults)
+	port.CellsRelease(priorRoots)
+	port.CellsRelease(sectionPath)
+	port.CellsRelease(sectionStarts)
+	port.CellsRelease(sectionOwner)
+	port.CellsRelease(sectionDirty)
+	port.CellsRelease(sectionRecords)
+	port.CellsTrim(texts)
+	port.CellsTrim(runs)
+	port.CellsTrim(uni)
+	port.CellsTrim(frags)
 	// WHERE EVERY FRAGMENT LANDED (D832), which lines each placement
 	// of a paragraph holds (D987), the column rules (D1012), every
 	// atomic inline (D927) and inline-block (D944) inside it.
@@ -3062,6 +3109,13 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, port.NewCells())
 	stickyposition.SpResolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, firstRoom, mode, rel)
 	round.RdPlaceShift(boxes, kids, rel, port.NewCells(), placed)
+	// D1758: the positioned rows given back where they are last read
+	// (a kin `let` holds them to the function's end in Rust).
+	port.CellsRelease(fixed)
+	port.CellsRelease(abs)
+	port.CellsRelease(posn)
+	port.CellsRelease(rel)
+	port.CellsRelease(relpct)
 	blocklayout.BmCompleteFragmentEdges(model, facts, frags, mode)
 	// D1541: a box sliced over fragmentainers is drawn unbroken and cut.
 	inlinerect.IrBlockStrips(boxes, kids, model, brk, t, rows, frags, placed)
@@ -3083,6 +3137,37 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		port.CellsPush(uni, port.CellsAt(funi, u))
 		u += 1
 	}
+	// D1758: THE LAYOUT MODEL, ITS FACTS AND THE TEXT PASS'S LINE ARENAS
+	// given back before the margin boxes: every placement above is made,
+	// and nothing below reads them (the margin boxes lay out on arenas
+	// of their own; the host drops them with the projection). They were
+	// the margin-box pass's floor, the run's highest point at 1,977 pages
+	// of the single table (D1751).
+	// Not in the BG gate build, whose window-plan oracle below lays the
+	// flow out again from them.
+	if running.RnBgOracle() == 0 {
+		port.CellsRelease(model)
+		port.CellsRelease(facts)
+		port.CellsRelease(cuts)
+		port.CellsRelease(lines)
+		port.CellsRelease(heights)
+		port.CellsRelease(intr)
+		port.CellsRelease(atomics)
+		port.CellsRelease(trackIntr)
+		port.CellsRelease(praw)
+		port.CellsRelease(pinsets)
+		port.CellsRelease(gridcols)
+	}
+	port.CellsRelease(links)
+	port.CellsRelease(results)
+	port.CellsRelease(struts)
+	port.CellsRelease(kidbuf)
+	port.CellsRelease(cands)
+	port.CellsRelease(flts)
+	port.CellsRelease(noteout)
+	port.CellsRelease(psizes)
+	port.CellsRelease(hkeys)
+	port.CellsRelease(hvals)
 	// AND THE PAGE-MARGIN BOXES (D1110), once the pages are known:
 	// nothing they hold can move a box of the page area, so they are
 	// laid out after the loop, on arenas of their own, into a tape a
@@ -3335,6 +3420,13 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	if (running.RnBgOracle() == 1) && (finalMissed > 0) {
 		panic("D1743 oracle: a text pass ran after the one foreseen as the prelude's last")
 	}
+	// D1758: and what the projection hands emission, cut to its length.
+	port.CellsTrim(placed)
+	port.CellsTrim(windows)
+	port.CellsTrim(out)
+	port.CellsTrim(geo)
+	port.CellsTrim(uni)
+	port.CellsTrim(frags)
 	return port.CellsLen(pagefrags)
 }
 
@@ -3350,6 +3442,23 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	var carry int32 = PjNoCarry()
 	var got int32 = -1
 	var tries int32 = 0
+	// D1758: the document's arenas, built before the projection and only
+	// read by it, cut to their lengths: each grown past its size by
+	// doubling, and held under every peak of the run after.
+	port.CellsTrim(boxes)
+	port.CellsTrim(kids)
+	port.CellsTrim(nodes)
+	port.CellsTrim(attrs)
+	port.CellsTrim(text)
+	port.CellsTrim(rows)
+	port.CellsTrim(sizes)
+	port.CellsTrim(lens)
+	port.CellsTrim(wmd)
+	port.CellsTrim(imgs)
+	port.CellsTrim(style)
+	port.CellsTrim(sindex)
+	port.CellsTrim(share)
+	port.CellsTrim(facts)
 	// D1709: twice where the first run stops for a carried root value.
 	for (got < 0) && (tries < 2) {
 		if (PjViewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, firstRoom, nextRoom, mode, dir, root, vw, vh, vp, carry) == 1) || (tries > 0) {

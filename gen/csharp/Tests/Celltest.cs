@@ -85,4 +85,42 @@ public static class Celltest {
         Port.AssertEq(Port.CellsLen(c), 1, "and a push is one cell");
         Port.AssertEq(Port.CellsAt(c, 0), 9, "the value pushed, not what it held");
     }
+    [Xunit.Fact]
+    public static void TestAReservedOrTrimmedArenaHoldsWhatItHeld() {
+        // D1758: `cells-reserve` (room for a length, held at once) and
+        // `cells-trim` (the storage cut to the length) change no cell, on
+        // every target: what the arena held it answers, in order, and it
+        // grows again past either. Grown past the large-arena threshold (2^20
+        // cells, where growth turns from doubling to a quarter more), then cut
+        // to under half: every port trims there (Go, Java and C# copy only
+        // where an eighth or more is unused).
+        Port.Cells c = Port.NewCells();
+        int i = 0;
+        int sum = 0;
+        while (i < 3000) {
+            Port.CellsPush(c, i * 3);
+            i += 1;
+        }
+        Port.CellsReserveTo(c, 1100000);
+        Port.AssertEq(Port.CellsLen(c), 3000, "a reserve adds no cell");
+        Port.AssertEq(Port.CellsAt(c, 2999), 8997, "and moves none");
+        Port.CellsReserveTo(c, 10);
+        Port.AssertEq(Port.CellsLen(c), 3000, "a reserve below the length is nothing");
+        while (i < 1300000) {
+            Port.CellsPush(c, i * 3);
+            i += 1;
+        }
+        Port.CellsDrop(c, 600000);
+        Port.CellsTrim(c);
+        Port.AssertEq(Port.CellsLen(c), 600000, "a trim keeps the length");
+        i = 0;
+        while (i < 600000) {
+            sum += Port.CellsAt(c, i) - (i * 3);
+            i += 1;
+        }
+        Port.AssertEq(sum, 0, "and every cell, in order");
+        Port.CellsPush(c, 7);
+        Port.AssertEq(Port.CellsAt(c, 600000), 7, "and grows again past it");
+        Port.AssertEq(Port.CellsAt(c, 599999), 1799997, "behind what it kept");
+    }
 }

@@ -1370,6 +1370,7 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     let em: &mut crate::port::Cells = lmemo;
     let emphatic: i32 = ut_sparse_any(rows, us_text_emphasis_style());
     let mut b: i32 = 0;
+    { let __want: i32 = (n * pa_metric_stride()); crate::port::cells_reserve(out, __want); };
     while crate::port::cells_len(em) < (node_count(nodes) * 9) {
         crate::port::cells_push(em, 0);
     }

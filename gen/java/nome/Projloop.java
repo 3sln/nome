@@ -2755,6 +2755,53 @@ final class Projloop {
             Port.cellsPush(out, Port.cellsAt(history, (won * width) + c));
             c += 1;
         }
+        // D1758: THE ROUNDS' OWN ARENAS GIVEN BACK HERE, which nothing below
+        // reads (the states, bands and pins, the page-local fit's and the
+        // sections' records, the text pass's per-round caches) -- held to the
+        // projection's end, they sat under the passes after the loop, the run's
+        // highest point (D1751). And the text pass's outputs, whose growth is
+        // over, cut to their lengths.
+        Port.cellsRelease(history);
+        Port.cellsRelease(state);
+        Port.cellsRelease(pages);
+        Port.cellsRelease(bands);
+        Port.cellsRelease(tbands);
+        Port.cellsRelease(tread);
+        Port.cellsRelease(next);
+        Port.cellsRelease(hist);
+        Port.cellsRelease(hix);
+        Port.cellsRelease(shcache);
+        Port.cellsRelease(roundIntr);
+        Port.cellsRelease(intrParents);
+        Port.cellsRelease(intrDirty);
+        Port.cellsRelease(frameCycles);
+        Port.cellsRelease(origins);
+        Port.cellsRelease(tokens);
+        Port.cellsRelease(tcover);
+        Port.cellsRelease(tranges);
+        Port.cellsRelease(tff);
+        Port.cellsRelease(tfnm);
+        Port.cellsRelease(tftx);
+        Port.cellsRelease(tpd);
+        Port.cellsRelease(twc);
+        Port.cellsRelease(rwindows);
+        Port.cellsRelease(rplaced);
+        Port.cellsRelease(pbudget);
+        Port.cellsRelease(changedParagraphs);
+        Port.cellsRelease(priorSections);
+        Port.cellsRelease(priorFrags);
+        Port.cellsRelease(priorLinks);
+        Port.cellsRelease(priorResults);
+        Port.cellsRelease(priorRoots);
+        Port.cellsRelease(sectionPath);
+        Port.cellsRelease(sectionStarts);
+        Port.cellsRelease(sectionOwner);
+        Port.cellsRelease(sectionDirty);
+        Port.cellsRelease(sectionRecords);
+        Port.cellsTrim(texts);
+        Port.cellsTrim(runs);
+        Port.cellsTrim(uni);
+        Port.cellsTrim(frags);
         // WHERE EVERY FRAGMENT LANDED (D832), which lines each placement
         // of a paragraph holds (D987), the column rules (D1012), every
         // atomic inline (D927) and inline-block (D944) inside it.
@@ -2864,6 +2911,13 @@ final class Projloop {
         Round.rdRelPercent(rel, relpct, boxes, kids, frags, model, placed, Port.newCells());
         Stickyposition.spResolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, firstRoom, mode, rel);
         Round.rdPlaceShift(boxes, kids, rel, Port.newCells(), placed);
+        // D1758: the positioned rows given back where they are last read
+        // (a kin `let` holds them to the function's end in Rust).
+        Port.cellsRelease(fixed);
+        Port.cellsRelease(abs);
+        Port.cellsRelease(posn);
+        Port.cellsRelease(rel);
+        Port.cellsRelease(relpct);
         Blocklayout.bmCompleteFragmentEdges(model, facts, frags, mode);
         // D1541: a box sliced over fragmentainers is drawn unbroken and cut.
         Inlinerect.irBlockStrips(boxes, kids, model, brk, t, rows, frags, placed);
@@ -2885,6 +2939,37 @@ final class Projloop {
             Port.cellsPush(uni, Port.cellsAt(funi, u));
             u += 1;
         }
+        // D1758: THE LAYOUT MODEL, ITS FACTS AND THE TEXT PASS'S LINE ARENAS
+        // given back before the margin boxes: every placement above is made,
+        // and nothing below reads them (the margin boxes lay out on arenas
+        // of their own; the host drops them with the projection). They were
+        // the margin-box pass's floor, the run's highest point at 1,977 pages
+        // of the single table (D1751).
+        // Not in the BG gate build, whose window-plan oracle below lays the
+        // flow out again from them.
+        if (Running.rnBgOracle() == 0) {
+            Port.cellsRelease(model);
+            Port.cellsRelease(facts);
+            Port.cellsRelease(cuts);
+            Port.cellsRelease(lines);
+            Port.cellsRelease(heights);
+            Port.cellsRelease(intr);
+            Port.cellsRelease(atomics);
+            Port.cellsRelease(trackIntr);
+            Port.cellsRelease(praw);
+            Port.cellsRelease(pinsets);
+            Port.cellsRelease(gridcols);
+        }
+        Port.cellsRelease(links);
+        Port.cellsRelease(results);
+        Port.cellsRelease(struts);
+        Port.cellsRelease(kidbuf);
+        Port.cellsRelease(cands);
+        Port.cellsRelease(flts);
+        Port.cellsRelease(noteout);
+        Port.cellsRelease(psizes);
+        Port.cellsRelease(hkeys);
+        Port.cellsRelease(hvals);
         // AND THE PAGE-MARGIN BOXES (D1110), once the pages are known:
         // nothing they hold can move a box of the page area, so they are
         // laid out after the loop, on arenas of their own, into a tape a
@@ -3137,6 +3222,13 @@ final class Projloop {
         if ((Running.rnBgOracle() == 1) && (finalMissed > 0)) {
             throw new IllegalArgumentException("D1743 oracle: a text pass ran after the one foreseen as the prelude's last");
         }
+        // D1758: and what the projection hands emission, cut to its length.
+        Port.cellsTrim(placed);
+        Port.cellsTrim(windows);
+        Port.cellsTrim(out);
+        Port.cellsTrim(geo);
+        Port.cellsTrim(uni);
+        Port.cellsTrim(frags);
         return Port.cellsLen(pagefrags);
     }
     public static int pjProject(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, Port.Cells share, int vw, int vh, Port.Cells vp, Port.Cells cimg, Port.Cells skeys, byte[][] spics) {
@@ -3151,6 +3243,23 @@ final class Projloop {
         int carry = pjNoCarry();
         int got = -1;
         int tries = 0;
+        // D1758: the document's arenas, built before the projection and only
+        // read by it, cut to their lengths: each grown past its size by
+        // doubling, and held under every peak of the run after.
+        Port.cellsTrim(boxes);
+        Port.cellsTrim(kids);
+        Port.cellsTrim(nodes);
+        Port.cellsTrim(attrs);
+        Port.cellsTrim(text);
+        Port.cellsTrim(rows);
+        Port.cellsTrim(sizes);
+        Port.cellsTrim(lens);
+        Port.cellsTrim(wmd);
+        Port.cellsTrim(imgs);
+        Port.cellsTrim(style);
+        Port.cellsTrim(sindex);
+        Port.cellsTrim(share);
+        Port.cellsTrim(facts);
         // D1709: twice where the first run stops for a carried root value.
         while ((got < 0) && (tries < 2)) {
             if ((pjViewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, firstRoom, nextRoom, mode, dir, root, vw, vh, vp, carry) == 1) || (tries > 0)) {

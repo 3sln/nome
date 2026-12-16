@@ -89,3 +89,41 @@ func TestAReleasedArenaIsEmptyAndGrowsAgain(t *testing.T) {
 	port.AssertEq(t, port.CellsLen(c), 1, "and a push is one cell")
 	port.AssertEq(t, port.CellsAt(c, 0), 9, "the value pushed, not what it held")
 }
+
+func TestAReservedOrTrimmedArenaHoldsWhatItHeld(t *testing.T) {
+	// D1758: `cells-reserve` (room for a length, held at once) and
+	// `cells-trim` (the storage cut to the length) change no cell, on
+	// every target: what the arena held it answers, in order, and it
+	// grows again past either. Grown past the large-arena threshold (2^20
+	// cells, where growth turns from doubling to a quarter more), then cut
+	// to under half: every port trims there (Go, Java and C# copy only
+	// where an eighth or more is unused).
+	var c *port.Cells = port.NewCells()
+	var i int32 = 0
+	var sum int32 = 0
+	for i < 3000 {
+		port.CellsPush(c, i*3)
+		i += 1
+	}
+	port.CellsReserve(c, 1100000)
+	port.AssertEq(t, port.CellsLen(c), 3000, "a reserve adds no cell")
+	port.AssertEq(t, port.CellsAt(c, 2999), 8997, "and moves none")
+	port.CellsReserve(c, 10)
+	port.AssertEq(t, port.CellsLen(c), 3000, "a reserve below the length is nothing")
+	for i < 1300000 {
+		port.CellsPush(c, i*3)
+		i += 1
+	}
+	port.CellsDrop(c, 600000)
+	port.CellsTrim(c)
+	port.AssertEq(t, port.CellsLen(c), 600000, "a trim keeps the length")
+	i = 0
+	for i < 600000 {
+		sum += port.CellsAt(c, i) - (i * 3)
+		i += 1
+	}
+	port.AssertEq(t, sum, 0, "and every cell, in order")
+	port.CellsPush(c, 7)
+	port.AssertEq(t, port.CellsAt(c, 600000), 7, "and grows again past it")
+	port.AssertEq(t, port.CellsAt(c, 599999), 1799997, "behind what it kept")
+}

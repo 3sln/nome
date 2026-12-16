@@ -60,15 +60,40 @@ internal static class Port {
 
     // The capacity an arena of `length` grows to so that it holds `need`:
     // doubled, at least 16, at most the ceiling; past the ceiling, refused.
+    // D1758: a quarter more, not doubled, from ArenaGrowSlow cells on (see
+    // the Rust half).
+    internal const int ArenaGrowSlow = 1 << 20;
+
     internal static int ArenaCapacity(int length, long need) {
         if (need > ArenaCeiling) {
             ArenaRefused(need);
         }
         long cap = System.Math.Max(length, 16);
         while (cap < need) {
-            cap *= 2;
+            cap = cap >= ArenaGrowSlow ? cap + cap / 4 : cap * 2;
         }
         return (int) System.Math.Min(cap, ArenaCeiling);
+    }
+
+    // `nome.lang`'s `cells-reserve` (D1758): room for `want` cells in all,
+    // held at once; no cell changes.
+    public static void CellsReserveTo(Cells c, int want) {
+        if (want > ArenaCeiling) {
+            ArenaRefused(want);
+        }
+        if (want > c.V.Length) {
+            System.Array.Resize(ref c.V, want);
+        }
+    }
+
+    // `nome.lang`'s `cells-trim` (D1758): the storage cut to the length (at
+    // least 16), for an arena whose growth is over; no cell changes. A copy,
+    // so only where an eighth or more of it is unused.
+    public static void CellsTrim(Cells c) {
+        int keep = System.Math.Max(c.N, 16);
+        if (c.V.Length - keep >= 1024 && c.V.Length - keep >= c.V.Length / 8) {
+            System.Array.Resize(ref c.V, keep);
+        }
     }
 
     public static Cells NewCells() {
@@ -620,6 +645,11 @@ internal static class Port {
             outs[i] = new int[rec.N];
             System.Array.Copy(rec.V, outs[i], rec.N);
         });
+        // D1758: `recs` held at every unit's rows summed, at once.
+        long total = recs.N;
+        foreach (var o in outs) total += o.Length;
+        if (total > ArenaCeiling) ArenaRefused(total);
+        CellsReserveTo(recs, (int) total);
         foreach (var o in outs) {
             CellsPush(rspans, recs.N);
             CellsPush(rspans, o.Length);
@@ -670,6 +700,11 @@ internal static class Port {
             outs[i] = new int[rec.N];
             System.Array.Copy(rec.V, outs[i], rec.N);
         });
+        // D1758: `recs` held at every unit's rows summed, at once.
+        long total = recs.N;
+        foreach (var o in outs) total += o.Length;
+        if (total > ArenaCeiling) ArenaRefused(total);
+        CellsReserveTo(recs, (int) total);
         foreach (var o in outs) {
             CellsPush(rspans, recs.N);
             CellsPush(rspans, o.Length);
@@ -701,6 +736,11 @@ internal static class Port {
             outs[i] = new int[rec.N];
             System.Array.Copy(rec.V, outs[i], rec.N);
         });
+        // D1758: `recs` held at every unit's rows summed, at once.
+        long total = recs.N;
+        foreach (var o in outs) total += o.Length;
+        if (total > ArenaCeiling) ArenaRefused(total);
+        CellsReserveTo(recs, (int) total);
         foreach (var o in outs) {
             CellsPush(rspans, recs.N);
             CellsPush(rspans, o.Length);

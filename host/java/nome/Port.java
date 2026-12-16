@@ -65,15 +65,40 @@ final class Port {
 
     // The capacity an arena of `length` grows to so that it holds `need`:
     // doubled, at least 16, at most the ceiling; past the ceiling, refused.
+    // D1758: a quarter more, not doubled, from ARENA_GROW_SLOW cells on (see
+    // the Rust half).
+    static final int ARENA_GROW_SLOW = 1 << 20;
+
     static int arenaCapacity(int length, long need) {
         if (need > ARENA_CEILING) {
             arenaRefused(need);
         }
         long cap = Math.max(length, 16);
         while (cap < need) {
-            cap *= 2;
+            cap = cap >= ARENA_GROW_SLOW ? cap + cap / 4 : cap * 2;
         }
         return (int) Math.min(cap, ARENA_CEILING);
+    }
+
+    // `nome.lang`'s `cells-reserve` (D1758): room for `want` cells in all,
+    // held at once; no cell changes.
+    public static void cellsReserveTo(Cells c, int want) {
+        if (want > ARENA_CEILING) {
+            arenaRefused(want);
+        }
+        if (want > c.v.length) {
+            c.v = java.util.Arrays.copyOf(c.v, want);
+        }
+    }
+
+    // `nome.lang`'s `cells-trim` (D1758): the storage cut to the length (at
+    // least 16), for an arena whose growth is over; no cell changes. A copy,
+    // so only where an eighth or more of it is unused.
+    public static void cellsTrim(Cells c) {
+        int keep = Math.max(c.n, 16);
+        if (c.v.length - keep >= 1024 && c.v.length - keep >= c.v.length / 8) {
+            c.v = java.util.Arrays.copyOf(c.v, keep);
+        }
     }
 
     public static Cells newCells() {
@@ -672,6 +697,11 @@ final class Port {
             j.run(boxes, nodes, t, rows, sizes, lens, dims, i, rec);
             outs[i] = java.util.Arrays.copyOf(rec.v, rec.n);
         });
+        // D1758: `recs` held at every unit's rows summed, at once.
+        long total = recs.n;
+        for (int[] o : outs) total += o.length;
+        if (total > ARENA_CEILING) arenaRefused(total);
+        cellsReserveTo(recs, (int) total);
         for (int[] o : outs) {
             cellsPush(rspans, recs.n);
             cellsPush(rspans, o.length);

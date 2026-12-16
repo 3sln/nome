@@ -4107,6 +4107,26 @@ knows until the last page is laid out; `tp-plain-clusters` and the paint
 inputs are whole-document walks in box order; and `Engine.Project` answers a
 projection `Emit` may emit any number of times.
 
+*And since D1758*: an arena is held at the size it reaches, and given back
+where it is last read. Every peak of the run -- the host's box tree and
+facts, the prelude's text passes, the flow's first frame, the passes after
+the loop, the paint rows, the table painter, the pages -- had sat on a third
+or more of capacity no cell used, because every arena grew by doubling, and
+on arenas held to the projection's end that nothing after the loop reads. So:
+`cells-reserve` (room for a length, held at once) is every target's, not Go's
+alone -- the layout model and its facts, a text pass's records and the paint
+rows reserve what kin already knows; an arena of 2^20 cells or more grows by a
+quarter, not double (Go's own `append`), in all four ports; `cells-trim` cuts
+an arena whose growth is over to its length (a projection's inputs at
+`pj-project`, its outputs at the loop's end and at its return, the paint
+arenas once built); and `pj-run` gives back the rounds' own arenas (states,
+bands, pins, the page-local fit's and the sections' records, the text pass's
+per-round caches) when the loop ends, the positioned rows where they are last
+read, and the layout model, its facts and the text pass's line arenas before
+the margin boxes (kept in the BG gate build, whose window-plan oracle lays the
+flow out again from them). No cell of any arena changes, so the output is the
+same bytes; what is left of each peak is in the research note's section 23.
+
 **Counters, list numbering and quote depth follow the FLAT tree** (D1641).
 css-lists-3 4.4 resolves counters over the element tree in tree order (an
 element's counters from its parent and preceding sibling, their values from the

@@ -2755,6 +2755,53 @@ internal static class Projloop {
             Port.CellsPush(@out, Port.CellsAt(history, (won * width) + c));
             c += 1;
         }
+        // D1758: THE ROUNDS' OWN ARENAS GIVEN BACK HERE, which nothing below
+        // reads (the states, bands and pins, the page-local fit's and the
+        // sections' records, the text pass's per-round caches) -- held to the
+        // projection's end, they sat under the passes after the loop, the run's
+        // highest point (D1751). And the text pass's outputs, whose growth is
+        // over, cut to their lengths.
+        Port.CellsRelease(history);
+        Port.CellsRelease(state);
+        Port.CellsRelease(pages);
+        Port.CellsRelease(bands);
+        Port.CellsRelease(tbands);
+        Port.CellsRelease(tread);
+        Port.CellsRelease(next);
+        Port.CellsRelease(hist);
+        Port.CellsRelease(hix);
+        Port.CellsRelease(shcache);
+        Port.CellsRelease(roundIntr);
+        Port.CellsRelease(intrParents);
+        Port.CellsRelease(intrDirty);
+        Port.CellsRelease(frameCycles);
+        Port.CellsRelease(origins);
+        Port.CellsRelease(tokens);
+        Port.CellsRelease(tcover);
+        Port.CellsRelease(tranges);
+        Port.CellsRelease(tff);
+        Port.CellsRelease(tfnm);
+        Port.CellsRelease(tftx);
+        Port.CellsRelease(tpd);
+        Port.CellsRelease(twc);
+        Port.CellsRelease(rwindows);
+        Port.CellsRelease(rplaced);
+        Port.CellsRelease(pbudget);
+        Port.CellsRelease(changedParagraphs);
+        Port.CellsRelease(priorSections);
+        Port.CellsRelease(priorFrags);
+        Port.CellsRelease(priorLinks);
+        Port.CellsRelease(priorResults);
+        Port.CellsRelease(priorRoots);
+        Port.CellsRelease(sectionPath);
+        Port.CellsRelease(sectionStarts);
+        Port.CellsRelease(sectionOwner);
+        Port.CellsRelease(sectionDirty);
+        Port.CellsRelease(sectionRecords);
+        Port.CellsTrim(texts);
+        Port.CellsTrim(runs);
+        Port.CellsTrim(uni);
+        Port.CellsTrim(frags);
         // WHERE EVERY FRAGMENT LANDED (D832), which lines each placement
         // of a paragraph holds (D987), the column rules (D1012), every
         // atomic inline (D927) and inline-block (D944) inside it.
@@ -2864,6 +2911,13 @@ internal static class Projloop {
         Round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, Port.NewCells());
         Stickyposition.SpResolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, firstRoom, mode, rel);
         Round.RdPlaceShift(boxes, kids, rel, Port.NewCells(), placed);
+        // D1758: the positioned rows given back where they are last read
+        // (a kin `let` holds them to the function's end in Rust).
+        Port.CellsRelease(@fixed);
+        Port.CellsRelease(abs);
+        Port.CellsRelease(posn);
+        Port.CellsRelease(rel);
+        Port.CellsRelease(relpct);
         Blocklayout.BmCompleteFragmentEdges(model, facts, frags, mode);
         // D1541: a box sliced over fragmentainers is drawn unbroken and cut.
         Inlinerect.IrBlockStrips(boxes, kids, model, brk, t, rows, frags, placed);
@@ -2885,6 +2939,37 @@ internal static class Projloop {
             Port.CellsPush(uni, Port.CellsAt(funi, u));
             u += 1;
         }
+        // D1758: THE LAYOUT MODEL, ITS FACTS AND THE TEXT PASS'S LINE ARENAS
+        // given back before the margin boxes: every placement above is made,
+        // and nothing below reads them (the margin boxes lay out on arenas
+        // of their own; the host drops them with the projection). They were
+        // the margin-box pass's floor, the run's highest point at 1,977 pages
+        // of the single table (D1751).
+        // Not in the BG gate build, whose window-plan oracle below lays the
+        // flow out again from them.
+        if (Running.RnBgOracle() == 0) {
+            Port.CellsRelease(model);
+            Port.CellsRelease(facts);
+            Port.CellsRelease(cuts);
+            Port.CellsRelease(lines);
+            Port.CellsRelease(heights);
+            Port.CellsRelease(intr);
+            Port.CellsRelease(atomics);
+            Port.CellsRelease(trackIntr);
+            Port.CellsRelease(praw);
+            Port.CellsRelease(pinsets);
+            Port.CellsRelease(gridcols);
+        }
+        Port.CellsRelease(links);
+        Port.CellsRelease(results);
+        Port.CellsRelease(struts);
+        Port.CellsRelease(kidbuf);
+        Port.CellsRelease(cands);
+        Port.CellsRelease(flts);
+        Port.CellsRelease(noteout);
+        Port.CellsRelease(psizes);
+        Port.CellsRelease(hkeys);
+        Port.CellsRelease(hvals);
         // AND THE PAGE-MARGIN BOXES (D1110), once the pages are known:
         // nothing they hold can move a box of the page area, so they are
         // laid out after the loop, on arenas of their own, into a tape a
@@ -3137,6 +3222,13 @@ internal static class Projloop {
         if ((Running.RnBgOracle() == 1) && (finalMissed > 0)) {
             throw new System.ArgumentException("D1743 oracle: a text pass ran after the one foreseen as the prelude's last");
         }
+        // D1758: and what the projection hands emission, cut to its length.
+        Port.CellsTrim(placed);
+        Port.CellsTrim(windows);
+        Port.CellsTrim(@out);
+        Port.CellsTrim(geo);
+        Port.CellsTrim(uni);
+        Port.CellsTrim(frags);
         return Port.CellsLen(pagefrags);
     }
     public static int PjProject(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells @out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, Port.Cells share, int vw, int vh, Port.Cells vp, Port.Cells cimg, Port.Cells skeys, byte[][] spics) {
@@ -3151,6 +3243,23 @@ internal static class Projloop {
         int carry = PjNoCarry();
         int got = -1;
         int tries = 0;
+        // D1758: the document's arenas, built before the projection and only
+        // read by it, cut to their lengths: each grown past its size by
+        // doubling, and held under every peak of the run after.
+        Port.CellsTrim(boxes);
+        Port.CellsTrim(kids);
+        Port.CellsTrim(nodes);
+        Port.CellsTrim(attrs);
+        Port.CellsTrim(text);
+        Port.CellsTrim(rows);
+        Port.CellsTrim(sizes);
+        Port.CellsTrim(lens);
+        Port.CellsTrim(wmd);
+        Port.CellsTrim(imgs);
+        Port.CellsTrim(style);
+        Port.CellsTrim(sindex);
+        Port.CellsTrim(share);
+        Port.CellsTrim(facts);
         // D1709: twice where the first run stops for a carried root value.
         while ((got < 0) && (tries < 2)) {
             if ((PjViewport(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, broot, inline, firstRoom, nextRoom, mode, dir, root, vw, vh, vp, carry) == 1) || (tries > 0)) {

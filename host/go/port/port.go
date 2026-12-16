@@ -816,6 +816,13 @@ func RowsEach(boxes, nodes *Cells, t []byte, rows, sizes, lens, dims *Cells, uni
 		RowsJob(boxes, nodes, t, rows, sizes, lens, dims, int32(i), rec)
 		outs[i] = rec.V
 	})
+	// D1758: `recs` held at every unit's rows summed, at once.
+	total := len(recs.V)
+	for _, o := range outs {
+		total += len(o)
+	}
+	arenaRoom(0, total)
+	CellsReserve(recs, int32(total))
 	for _, o := range outs {
 		rspans.V = append(rspans.V, int32(len(recs.V)), int32(len(o)))
 		arenaRoom(len(recs.V), len(o))

@@ -1345,6 +1345,7 @@ internal static class Textfaces {
         Port.Cells em = lmemo;
         int emphatic = Usedtext.UtSparseAny(rows, Usedtext.UsTextEmphasisStyle());
         int b = 0;
+        Port.CellsReserveTo(@out, n * Para.PaMetricStride());
         while (Port.CellsLen(em) < (Dom.NodeCount(nodes) * 9)) {
             Port.CellsPush(em, 0);
         }

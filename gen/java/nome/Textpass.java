@@ -5134,6 +5134,7 @@ final class Textpass {
         return 0;
     }
     public static int tpInitTexts(Port.Cells texts, int n) {
+        Port.cellsReserveTo(texts, Port.cellsLen(texts) + (n * Dlbuild.txStride()));
         int b = 0;
         while (b < n) {
             Port.cellsPush(texts, -1);

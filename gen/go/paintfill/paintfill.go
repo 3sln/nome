@@ -715,10 +715,30 @@ func PfBoxRows(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells,
 		}
 	} else {
 		var j int32 = 0
+		var nbg int32 = 0
+		var nbd int32 = 0
+		var nra int32 = 0
+		// D1758: the three arenas held at their lengths at once, summed
+		// from the units' counts, not doubled past them a unit at a time
+		// (352 MB of slack and growth at 1,977 pages of the single table).
+		for j < units {
+			var at int32 = port.CellsAt(rspans, 2*j)
+			var bd int32 = (at + 1) + port.CellsAt(recs, at)
+			var ra int32 = (bd + 1) + port.CellsAt(recs, bd)
+			nbg += port.CellsAt(recs, at)
+			nbd += port.CellsAt(recs, bd)
+			nra += port.CellsAt(recs, ra)
+			j += 1
+		}
+		port.CellsReserve(colours, nbg)
+		port.CellsReserve(borders, nbd)
+		port.CellsReserve(radii, nra)
+		j = 0
 		for j < units {
 			pfRowsTake(recs, port.CellsAt(rspans, 2*j), colours, borders, radii)
 			j += 1
 		}
+		port.CellsRelease(recs)
 	}
 	PfCanvasPropagate(boxes, nodes, t, rows, colours)
 	return n

@@ -680,10 +680,30 @@ pub fn pf_box_rows(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cell
         }
     } else {
         let mut j: i32 = 0;
+        let mut nbg: i32 = 0;
+        let mut nbd: i32 = 0;
+        let mut nra: i32 = 0;
+        // D1758: the three arenas held at their lengths at once, summed
+        // from the units' counts, not doubled past them a unit at a time
+        // (352 MB of slack and growth at 1,977 pages of the single table).
+        while j < units {
+            let at: i32 = crate::port::cells_at(rspans, 2 * j);
+            let bd: i32 = (at + 1) + crate::port::cells_at(recs, at);
+            let ra: i32 = (bd + 1) + crate::port::cells_at(recs, bd);
+            nbg += crate::port::cells_at(recs, at);
+            nbd += crate::port::cells_at(recs, bd);
+            nra += crate::port::cells_at(recs, ra);
+            j += 1;
+        }
+        { let __want: i32 = nbg; crate::port::cells_reserve(colours, __want); };
+        { let __want: i32 = nbd; crate::port::cells_reserve(borders, __want); };
+        { let __want: i32 = nra; crate::port::cells_reserve(radii, __want); };
+        j = 0;
         while j < units {
             pf_rows_take(recs, crate::port::cells_at(rspans, 2 * j), colours, borders, radii);
             j += 1;
         }
+        crate::port::cells_release(recs);
     }
     pf_canvas_propagate(boxes, nodes, t, rows, colours);
     return n;

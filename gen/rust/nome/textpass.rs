@@ -5191,6 +5191,7 @@ pub(crate) fn tp_needs_postorder(boxes: &mut crate::port::Cells, kids: &mut crat
     return 0;
 }
 pub(crate) fn tp_init_texts(mut texts: &mut crate::port::Cells, n: i32) -> i32 {
+    { let __want: i32 = (crate::port::cells_len(texts) + (n * tx_stride())); crate::port::cells_reserve(texts, __want); };
     let mut b: i32 = 0;
     while b < n {
         crate::port::cells_push(texts, -1);

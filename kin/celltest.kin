@@ -9,11 +9,11 @@
 ;; answer the same, which is why this is a law on every target rather than a
 ;; Rust test.
 (ns nome.celltest
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Cells cells-reserve cells-trim]]
             [nome.test :refer [deftest assert-eq new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set cells-fill cells-release
                                cells-append]]
-            [kin.lang :refer [defn return let set while do comment + * <]]))
+            [kin.lang :refer [defn return let set while do comment + - * <]]))
 
 (defn ^I32 ct-fill [^I32 n ^I32 seed]
   (comment "Fill a scratch arena with `n` cells and let it go. Answers the")
@@ -85,3 +85,29 @@
     (cells-push c 9)
     (assert-eq (cells-len c) 1 "and a push is one cell")
     (assert-eq (cells-at c 0) 9 "the value pushed, not what it held")))
+
+(deftest test-a-reserved-or-trimmed-arena-holds-what-it-held
+  (comment "D1758: `cells-reserve` (room for a length, held at once) and")
+  (comment "`cells-trim` (the storage cut to the length) change no cell, on")
+  (comment "every target: what the arena held it answers, in order, and it")
+  (comment "grows again past either. Grown past the large-arena threshold (2^20")
+  (comment "cells, where growth turns from doubling to a quarter more), then cut")
+  (comment "to under half: every port trims there (Go, Java and C# copy only")
+  (comment "where an eighth or more is unused).")
+  (let [^Cells c (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 sum 0]
+    (while (< i 3000) (do (cells-push c (* i 3)) (set i (+ i 1))))
+    (cells-reserve c 1100000)
+    (assert-eq (cells-len c) 3000 "a reserve adds no cell")
+    (assert-eq (cells-at c 2999) 8997 "and moves none")
+    (cells-reserve c 10)
+    (assert-eq (cells-len c) 3000 "a reserve below the length is nothing")
+    (while (< i 1300000) (do (cells-push c (* i 3)) (set i (+ i 1))))
+    (cells-drop c 600000)
+    (cells-trim c)
+    (assert-eq (cells-len c) 600000 "a trim keeps the length")
+    (set i 0)
+    (while (< i 600000) (do (set sum (+ sum (- (cells-at c i) (* i 3)))) (set i (+ i 1))))
+    (assert-eq sum 0 "and every cell, in order")
+    (cells-push c 7)
+    (assert-eq (cells-at c 600000) 7 "and grows again past it")
+    (assert-eq (cells-at c 599999) 1799997 "behind what it kept")))

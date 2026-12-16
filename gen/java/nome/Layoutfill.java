@@ -767,6 +767,10 @@ final class Layoutfill {
         Port.cellsDrop(relpct, 0);
         int n = Boxtree.bxCount(boxes);
         int b = 0;
+        // D1758: one, three and nine cells a box, held at once.
+        Port.cellsReserveTo(posn, n);
+        Port.cellsReserveTo(rel, 3 * n);
+        Port.cellsReserveTo(relpct, 9 * n);
         while (b < n) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int w = -1;
@@ -1955,6 +1959,7 @@ final class Layoutfill {
         Port.Cells parents = Port.newCells();
         int d = 0;
         int b = 0;
+        Port.cellsReserveTo(model, Port.cellsLen(model) + (n * Tabledata.tdModelStride()));
         while (d < nn) {
             Port.cellsPush(present, 0);
             d += 1;
@@ -1995,6 +2000,8 @@ final class Layoutfill {
             // D1636: both arenas sized once, a row a box, not grown a
             // doubling at a time (7.6% of a Go render's samples were
             // `bm-push-bounded`'s pushes onto a growing model).
+            Port.cellsReserveTo(model, Port.cellsLen(model) + (n * Blocklayout.bmStride()));
+            Port.cellsReserveTo(facts, Port.cellsLen(facts) + (n * Adjoin.afStride()));
             while (b < n) {
                 loFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, 0, rootBox, root, facts, model);
                 b += 1;

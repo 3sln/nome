@@ -2579,3 +2579,183 @@ finishing it after the margin pass) are section 21.5's, unchanged. The
 finish's CPU (0.29 ms raw, ~1.8 ms unwound on 330 KB pages) runs a page at
 a time and in parallel; the hold is the deflate the page does today, moved
 into the round.
+
+## 23. BG2b-4b: the four peaks lowered together -- every arena held at the size it reaches and given back where it is last read (D1758, D1759)
+
+### 23.0 What the four peaks were made of, said first
+
+Section 20.3 left four peaks of a height (after the loop 2,031, the table
+painter 1,984, the prelude 1,975, the paint rows 1,948 MB of Rust live heap on
+the single table at 1,977 pages): lowering one alone would have moved the run
+a few percent. An INVENTORY of every arena live at each peak (data/d1758:
+`rinv.py` patches the Rust driver to print, at points of `pj-run`, of
+`ep-tagged-paint-inputs`/`ep-table-paint-inputs` and of the host's
+`project_once`/`emit_stage`, each function-scope arena's capacity AND length;
+`peakphase.rs` adds every allocation of 16 MB or more with the live heap
+beside it) found two things common to all four:
+
+* **A third of every peak was capacity no cell used.** Every arena grew by
+  doubling (Rust's `arena_reserve`, Java's and C#'s `arenaCapacity`), and
+  `cells-reserve` -- which kin already wrote where it knew a size (the layout
+  model and its facts in `lo-layout-facts`, a text pass's records, the line
+  breaker's memo) -- was Go's alone: it emitted nothing on the other three.
+  At `pj-run`'s entry the arenas in scope held 1,114 MB for 710 MB of cells
+  (the model 512 for 316, the nodes 128 for 64, the facts 128 for 82); at the
+  margin boxes 1,837 for 1,355; at emission's start the document and the
+  projection held 1,127 for 728 (the glyph runs 227 for 131, the fragments
+  137 for 71). Go was spared most of it: its `append` grows a quarter past
+  256 elements and its `CellsReserve` was real.
+* **The passes after the loop ran over every arena the rounds had used.** A
+  kin `let` is no Rust block, so `pj-run`'s ~100 arenas lived to its return:
+  the states and bands, the page-local fit's and the sections' records, the
+  text pass's per-round caches (`history` 32 MB, `rwindows` 26, `rplaced` 16,
+  `state` 16, `hvals` 16 ...), the positioned rows (`relpct`, nine cells a
+  box: 62 MB in a document with no positioned box), and the layout model (378
+  MB), its facts (128) and the line arenas -- all under the margin-box pass,
+  whose own arenas rose to the run's highest point.
+
+And two transients: `rows-each`'s concatenation of every unit's paint rows
+(`recs`, grown a unit at a time to 352 MB for 201 MB of rows) held beside the
+three arenas made of it as they doubled (the paint-rows peak), and the host's
+layout facts filling a doubled model (the host's own peak, 1,576 MB, a fifth
+of nearly the same height).
+
+### 23.1 D1758: what changed
+
+* `nome.lang` (kin/src/nome/lang.cljc): `cells-reserve` emits on every target
+  (Rust binds the size first, since it is often read off the same arena --
+  the E0502 pitfall -- Java `Port.cellsReserveTo`, C# `Port.CellsReserveTo`);
+  a new form `cells-trim` cuts an arena to its length (Rust `shrink_to_fit`,
+  in place; Go, Java and C# copy, so they trim only where an eighth or more,
+  and at least 1,024 cells, are unused). No cell changes either way. Law:
+  `celltest`'s `test-a-reserved-or-trimmed-arena-holds-what-it-held` (a
+  reserve adds and moves no cell, one below the length is nothing; a trim
+  past 2^20 cells keeps every cell in order, and the arena grows again behind
+  them).
+* The ports (host plumbing; the four hosts' one number): an arena of 2^20
+  cells or more grows by a QUARTER, not double, in Rust, Java and C# -- what
+  Go's runtime already does -- and `rows-each` (with Rust's and C#'s two
+  other unit concatenations) reserves the units' rows summed, at once.
+* `pj-project` trims the document's arenas it is handed (boxes, nodes,
+  attributes, text, style rows and index, used lengths, writing modes,
+  images, facts); `pj-run` gives back the rounds' own arenas when the loop
+  ends and trims the text pass's outputs (texts, runs, glyph table,
+  fragments); gives back the positioned rows where `rd-place-shift` last
+  reads them; gives back the layout model, its facts, the line arenas and the
+  placement scratch after the last placement reader
+  (`rd-table-repeat-windows`), before the margin boxes; and trims what it
+  hands emission at its return. Read off every reader to the function's end
+  (data/d1758/uses.py): the missing-glyph list (`tmemo`), the layout-work
+  counts and the pins are read at the very end and stay; in the BG gate build
+  (`rn-bg-oracle`) the model, facts, line arenas, cuts and the raw model stay
+  too, because D1735's window-plan oracle lays the flow out again from them
+  after the margin boxes.
+* `lo-positioned-rows-in` reserves its one, three and nine cells a box;
+  `pf-box-rows` reserves the three paint arenas from the units' counts (the
+  executor's path, every host's) and gives `recs` back once taken;
+  `ep-table-paint-inputs` trims every paint arena once built.
+
+Before building it, the harness measured the same changes patched into the
+generated Rust (data/d1758/exp1.py, experiments.txt): the releases and trims
+alone 2,031 -> 1,758 MB; trimming the model before the prelude WITHOUT the
+quarter growth raised the prelude to 1,832 (the model's tail rows doubled it
+to 632 MB again); with the quarter growth 1,513.
+
+### 23.2 D1759: the peaks, phase by phase
+
+Rust live heap (the counting allocator, data/d1758/peakphase.rs, D1751's phase
+marks; deterministic), single table, 1,977 pages, base = main 219dc4f89, new =
+D1758 on it, the same bytes (data/d1758/inv-*-single2000.txt):
+
+| phase | base MB | new MB | what is left (new inventory) |
+| --- | ---: | ---: | --- |
+| the host's box tree and facts (before `pj-run`) | 1,576 | 1,059 | the cascade's rows, the box tree, the model and facts at their sizes |
+| **the prelude (text passes)** | 1,975 | **1,458** | the model (395 cap / 378 used), the runs growing, facts, the document's arenas: THE NEW PEAK |
+| the flow's first frame | 1,853 | 1,454 | the model and its snapshot |
+| the rest of the flow | 1,867 | 1,418 | the model, runs, fragments, the rounds' states |
+| after the loop (placements .. margin boxes) | **2,031** | 1,421 | the model, facts, runs, texts, fragments until the margin boxes |
+| emission, `pf-box-rows` and the groups | 1,948 | 1,324 | the paint rows at their length |
+| emission, the table painter | 1,984 | 1,422 | its slotted model and grid beside the paint arenas |
+| emission, the pages and the file | 1,876 | 1,274 | the paint arenas, texts, runs |
+
+Every phase fell 25-35%; the run's peak 2,031 -> 1,458 MB (-28.2%), now the
+prelude's, with the next three (the first frame 1,454, the table painter
+1,422, after the loop 1,421) within 3% of it. What sets them is no longer
+slack or a dead arena: at the prelude's end the arenas in scope hold 1,122 MB
+for 1,064 MB of cells (5%), and the largest are live data -- the layout model
+(378 MB, 69 cells a box and its tail rows), the glyph runs (131), the facts
+(82), the nodes (64), the style rows (62), the texts (55).
+
+Go (D1715's phase harness, GOGC=10, live-heap maxima): `pj-run`'s prelude
+1,815 -> 1,731, the rounds 1,806 -> 1,752, after the loop 1,487 -> 943
+(-37%), emission 1,710 -> 1,668, emission's end 1,533 -> 839; the run 1,815
+-> 1,752 (-3.5%). Go grew a quarter and reserved already, so it gains only
+the releases, and its peak is the rounds' live set.
+
+### 23.3 Memory a page, CPU, 50,000 pages
+
+Base and new interleaved, one run each, load 8-17 (data/d1758/mem.txt; the
+Rust harness driver for the live heap, footprint and CPU from `/usr/bin/time
+-l`). Every PDF base and new the same bytes, Rust and Go.
+
+| input | pages | Rust live peak MB base -> new | Rust footprint MB | Rust CPU s | Rust instr. |
+| --- | ---: | --- | --- | --- | --- |
+| single table | 1,977 | 2,030.5 -> 1,458.5 (-28.2%) | 1,765 -> 1,548 | 25.78 -> 24.67 | 367.67 -> 366.36 G |
+| DSD ledger (lazy) | 1,977 | 2,031.1 -> 1,458.5 (-28.2%) | 1,617 -> 1,538 | 24.76 -> 25.65 | 371.88 -> 372.02 G |
+| split report | 1,892 | 2,938.4 -> 2,220.5 (-24.4%) | 2,245 -> 2,379 | 38.37 -> 37.91 | 551.24 -> 549.80 G |
+| single table | 4,639 | 4,468.9 -> 3,285.1 (-26.5%) | 3,583 -> 2,874 | 59.61 -> 58.47 | 841.27 -> 839.47 G |
+| DSD ledger (lazy) | 4,639 | 4,470.0 -> 3,285.1 (-26.5%) | 3,353 -> 2,791 | 60.96 -> 59.07 | 850.30 -> 851.65 G |
+| split report | 4,727 | 6,994.7 -> 5,502.8 (-21.3%) | 5,389 -> 4,743 | 100.62 -> 98.17 | 1,386.94 -> 1,384.47 G |
+| single table | 10,724 | 8,882.6 -> 6,470.5 (-27.2%) | 7,003 -> 6,373 | 123.79 -> 121.77 | 1,690.67 -> 1,683.15 G |
+| DSD ledger (lazy) | 10,724 | 8,885.1 -> 6,470.5 (-27.2%) | 6,876 -> 6,215 | 121.84 -> 125.55 | 1,705.71 -> 1,707.17 G |
+| split report (`--pages 10000`) | 9,454 | (~13,800 projected) -> 10,930.7 | -- -> 10,544 | -- -> 216.36 | -- -> 2,805.70 G |
+| single table (`--pages 20000`) | 30,312 | (D1751: 17,574) -> 12,854.5 (-26.9%) | (14,133) -> 12,374 | (274.33) -> 277.59 | 3,536.23 = 3,536.23 G |
+| book 24 | 170 | 89.5 -> 68.0 (-24%) | 75 -> 73 | 0.58 -> 0.59 | 8.56 -> 8.55 G |
+| book 96 | 675 | 368.4 -> 268.7 (-27%) | 262 -> 216 | 2.33 -> 2.32 | 33.37 = 33.37 G |
+| small documents (40) | 1 | -- | -- | 0.71/0.72/0.72 -> 0.72/0.76/0.71 (3 rounds) | 0 of 40 differ |
+
+Go: the single table at 1,977 pages 3,494 -> 3,457 MB footprint, 46.70 ->
+48.39 s (load), 692.12 -> 692.29 G instructions; books equal (15.96 G and
+62.39 G; footprint within GC noise, 162 -> 165 and 634 -> 665 MB). The split
+report at 9,454 pages now fits (10.9 GB live; its base projects to ~13.8 GB
+at 1.43 MB a page between 1,892 and 4,727 pages, not run), and the
+30,312-page base is D1751's run of this code's parent (the same bytes,
+`1cb7328ff967`). Instructions are flat: the quarter growth's extra copies are
+`realloc`s the allocator mostly makes in place, and the Rust trims are in
+place. The footprint falls less than the live heap (-9% to -20% on the
+tables, -12% at 30,312 pages; the split report at 1,892 pages within its
+noise): capacity Rust never touched was never resident, so what the slack cost
+the footprint was the pages a doubling's copy touched; the releases are real
+in both.
+
+**The marginal and 50,000 pages** (the single table, linear through the two
+largest points): Rust live heap (12,854.5 - 6,470.5) / 19,588 = **0.326 MB a
+page** (D1751 0.444), footprint (12,374 - 6,373) / 19,588 = **0.306** (D1751
+0.347 at its own 10,724-page point; 0.364 against this run's base). Eager
+50,000 pages: live 12,854.5 + 0.326 x 19,688 = **~19.3 GB** (D1751 ~26.3),
+footprint 12,374 + 0.306 x 19,688 = **~18.4 GB** (D1751 ~21.0). The lazy DSD
+ledger's live heap equals the single table's at every size (to 0.6 MB at
+1,977, 4,639 and 10,724 pages), so the lazy form projects the same. TARGET
+~0.1 MB a page: NOT MET.
+
+**The new peak and its owner**: the prelude's text passes (`pj-run` before
+`rd-bands-begin`: `tp-text-pass-final` over the layout model, the glyph runs
+growing), 1,458 MB at 1,977 pages and 12,854 MB at 30,312 (every size's peak
+is the prelude's now, the split report's too). It is live data, not slack:
+the layout model, the text pass's whole-document outputs (runs, texts, line
+arenas) and the document's cascade rows. The first frame, the table painter
+and the passes after the loop are within 3% of it.
+
+### 23.4 What is left, in order
+
+1. **The model and the text pass's outputs a window at a time** -- the only
+   way below the four now: they are about 60% of every peak. Section 20.4's
+   steps 2 and 3 (D1760's order): emission into a held compact form inside
+   the round (`counter(pages)` finished at the end; D1761's design, section
+   21), then window-local numbering of the layout model, facts and paint
+   inputs.
+2. **The layout model's cold fields packed** (ST42): 69 cells a box, most of
+   them constant on a table row; a lever on the prelude's peak on its own.
+3. **Go's rounds** (1,752 MB at 1,977 pages against Rust's 1,418): its live
+   set through the loop, not slack -- measured here, not yet inventoried.
+4. **The general block flow** (reason 128) and the guess's fallbacks.

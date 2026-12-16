@@ -7703,6 +7703,7 @@ final class Round {
         // producer needs the page's own size to convert anything under it
         // and reading it out of the placement list is one fewer argument.
         Port.cellsDrop(placed, 0);
+        Port.cellsReserveTo(placed, Fragment.frCount(frags) * rdFpStride());
         int n = Port.cellsLen(pagefrags);
         int p = 0;
         // EACH PAGE'S AREA, `rd-page-avail` and `rd-page-room` with the
