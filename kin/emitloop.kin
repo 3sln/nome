@@ -47,7 +47,7 @@
             [nome.lang :refer [I32 Blob Blobs Cells new-cells cells-trim blobs-len new-blobs new-bytes bytes-blob
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-fill cells-append
-                               cells-set zlib-each tape-inputs tape-each font-each spill-put]]
+                               cells-set cells-release zlib-each tape-inputs tape-each font-each spill-put spill-get]]
             [nome.limits :refer [lk-budget-copy]]
             [nome.tablepaint :refer [tp-paint-inputs]]
             [nome.paint :refer [pa-parent pa-makes-context pa-count pa-order pa-order-ranked pa-group-marks pa-group-all pa-steps pa-box-at pa-phase-at pa-outline pa-canvas-bg-color]]
@@ -64,7 +64,7 @@
             [nome.raster :refer [ra-nonzero]]
             [nome.pdfdl :refer [pd-draws-nothing pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-colour-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib pd-pattern-stride pd-font-prepare pd-stream-dict pd-flush-most pd-pics-uses
                                 pd-lower-begin pd-lower-run pd-lower-end pd-lower-head pd-open-form]]
-            [nome.deflate :refer [dz-zlib dz-hold dz-finish dz-held-unwind]]
+            [nome.deflate :refer [dz-zlib dz-hold dz-finish dz-held-head dz-held-unwind]]
             [nome.running :refer [rn-bg-oracle]]
             [nome.pdffont :refer [pf-width]]
             [nome.tagged :refer [st-build st-owner st-annotation st-enabled]]
@@ -1081,6 +1081,36 @@
     (ep-copy ops src)
     (return (dz-hold src held tmp bits st hd prev best toks res (dz-held-unwind)))))
 
+(defn ^I32 ep-held-spill [^Cells held]
+  (comment "The spill stores one byte per cell. The held prefix's header has")
+  (comment "nonnegative I32 fields; write each as four little-endian bytes.")
+  (comment "The token bits, finished blocks and unprocessed tail are already")
+  (comment "bytes. Keep the record in memory when spill-put returns -1.")
+  (let [^Cells packed (new-cells) ^I32 hdr (dz-held-head) ^:mut ^I32 i 0]
+    (while (< i hdr)
+      (let [^I32 word (cells-at held i)]
+        (cells-push packed (rem word 256))
+        (cells-push packed (rem (quot word 256) 256))
+        (cells-push packed (rem (quot word 65536) 256))
+        (cells-push packed (quot word 16777216))
+        (set i (+ i 1))))
+    (cells-append packed held hdr (- (cells-len held) hdr))
+    (return (spill-put packed 0 (cells-len packed)))))
+
+(defn ^I32 ep-held-reload [^I32 offset ^I32 count ^:mut ^Cells held]
+  (comment "Read a record by its spill offset and original cell count.")
+  (let [^Cells packed (new-cells) ^I32 hdr (dz-held-head)
+        ^I32 payload (* hdr 4) ^:mut ^I32 at 0]
+    (spill-get offset (+ payload (- count hdr)) packed)
+    (while (< at payload)
+      (do (cells-push held (+ (cells-at packed at)
+                              (* (cells-at packed (+ at 1)) 256)
+                              (* (cells-at packed (+ at 2)) 65536)
+                              (* (cells-at packed (+ at 3)) 16777216)))
+          (set at (+ at 4))))
+    (cells-append held packed payload (- count hdr))
+    (return count)))
+
 (defn ^:pub ^I32 ep-hold-finish [^Cells head ^Cells ops ^I32 olen ^Cells held]
   (comment "D1769: `held` finished with the operators after `olen` (the")
   (comment "margin boxes', a sheet's close) against `dz-zlib` of the page's")
@@ -1429,8 +1459,12 @@
               (comment "operators (and a sheet's close) is the stream the window")
               (comment "is about to deflate, or the oracle stops here.")
               (if (> (cells-len held) 0)
-                (if (!= (ep-hold-finish head ops (cells-at lst (pd-lower-head)) held) 0)
-                  (panic "D1769 oracle: a page's held body finished with its margin boxes is not the page's stream")))
+                (let [^I32 count (cells-len held) ^I32 offset (ep-held-spill held)]
+                  (if (>= offset 0)
+                    (do (cells-release held)
+                        (ep-held-reload offset count held)))
+                  (if (!= (ep-hold-finish head ops (cells-at lst (pd-lower-head)) held) 0)
+                    (panic "held-page oracle: a page's held body finished with its margin boxes is not the page's stream"))))
               (if (>= (ep-page-window head ops win wspans) (ep-window-pages))
                 (ep-flush-window-file win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks out xref flush))
               (if (== sheeted 1)

@@ -1,0 +1,25 @@
+{
+  "baseline": "2fd3933f27f4cd2130b52f98853b0f73762abd33",
+  "baseline_inventory_run": 49906224016,
+  "baseline_artifact_commit": "a7a5f68ef24e7dfa80e527cb9bca52390a97a3cd",
+  "baseline_runtime_sha256": "a1bbd10d80e242832604c7c95473d700c8ce79253e316685b501445d1adab10b",
+  "baseline_hosts": [
+    "go",
+    "rust",
+    "java",
+    "csharp"
+  ],
+  "after_runtime_sha256": "c31bfc885049f64cd1e186a9a74dc3b88b8d22036b6baaa50c9820a99bcd540e",
+  "after_host": "go",
+  "bg_oracle": true,
+  "inputs": 1834,
+  "cohorts": {
+    "test": 1527,
+    "small": 200,
+    "book": 7,
+    "svg": 100
+  },
+  "identical": 1834,
+  "changed": [],
+  "unbalanced": []
+}

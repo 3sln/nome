@@ -1253,6 +1253,39 @@ internal static class Emitloop {
         EpCopy(ops, src);
         return Deflate.DzHold(src, held, tmp, bits, st, hd, prev, best, toks, res, Deflate.DzHeldUnwind());
     }
+    internal static int EpHeldSpill(Port.Cells held) {
+        // The spill stores one byte per cell. The held prefix's header has
+        // nonnegative I32 fields; write each as four little-endian bytes.
+        // The token bits, finished blocks and unprocessed tail are already
+        // bytes. Keep the record in memory when spill-put returns -1.
+        Port.Cells packed = Port.NewCells();
+        int hdr = Deflate.DzHeldHead();
+        int i = 0;
+        while (i < hdr) {
+            int word = Port.CellsAt(held, i);
+            Port.CellsPush(packed, word % 256);
+            Port.CellsPush(packed, (word / 256) % 256);
+            Port.CellsPush(packed, (word / 65536) % 256);
+            Port.CellsPush(packed, word / 16777216);
+            i += 1;
+        }
+        Port.CellsAppend(packed, held, hdr, Port.CellsLen(held) - hdr);
+        return Port.SpillPut(packed, 0, Port.CellsLen(packed));
+    }
+    internal static int EpHeldReload(int offset, int count, Port.Cells held) {
+        // Read a record by its spill offset and original cell count.
+        Port.Cells packed = Port.NewCells();
+        int hdr = Deflate.DzHeldHead();
+        int payload = hdr * 4;
+        int at = 0;
+        Port.SpillGet(offset, payload + (count - hdr), packed);
+        while (at < payload) {
+            Port.CellsPush(held, Port.CellsAt(packed, at) + (Port.CellsAt(packed, at + 1) * 256) + (Port.CellsAt(packed, at + 2) * 65536) + (Port.CellsAt(packed, at + 3) * 16777216));
+            at += 4;
+        }
+        Port.CellsAppend(held, packed, payload, count - hdr);
+        return count;
+    }
     public static int EpHoldFinish(Port.Cells head, Port.Cells ops, int olen, Port.Cells held) {
         // D1769: `held` finished with the operators after `olen` (the
         // margin boxes', a sheet's close) against `dz-zlib` of the page's
@@ -1654,8 +1687,14 @@ internal static class Emitloop {
             // operators (and a sheet's close) is the stream the window
             // is about to deflate, or the oracle stops here.
             if (Port.CellsLen(held) > 0) {
+                int count = Port.CellsLen(held);
+                int offset = EpHeldSpill(held);
+                if (offset >= 0) {
+                    Port.CellsRelease(held);
+                    EpHeldReload(offset, count, held);
+                }
                 if (EpHoldFinish(head, ops, Port.CellsAt(lst, Pdfdl.PdLowerHead()), held) != 0) {
-                    throw new System.ArgumentException("D1769 oracle: a page's held body finished with its margin boxes is not the page's stream");
+                    throw new System.ArgumentException("held-page oracle: a page's held body finished with its margin boxes is not the page's stream");
                 }
             }
             if (EpPageWindow(head, ops, win, wspans) >= EpWindowPages()) {

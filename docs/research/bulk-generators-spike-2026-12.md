@@ -3169,3 +3169,133 @@ box or by glyph, whole-document) now set every size's peak.
    65 MB at 1,977 pages): a cell's record carries thirteen grid-only fields.
 4. The window work of section 23.4 (the model and the text pass's outputs by
    window), Go's rounds, the general block flow.
+## 26. BG2b-4b slice 4 prerequisite (D1783, D1784)
+
+`spill-put` stores one byte per cell. Passing it the output of `dz-hold`
+directly would truncate the header. That header contains the body length,
+cut position, block lengths, and Adler-32 sums, among other fields. The
+body of the record already consists of bytes. `ep-held-spill` encodes just
+the header as little-endian 32-bit words and appends the payload. The
+spill representation has a 60-byte header and one byte per payload cell.
+The spill offset and original cell count locate each record, including
+when records for adjacent pages have different lengths.
+
+The D1769 test path lowers the body and holds its DEFLATE prefix at the
+margin cut as before. It exercises the transport at verification time,
+after the margin operators have been lowered. With a spill, it releases
+the original prefix arena before reading the record back. With no spill,
+verification consumes the original cells. The oracle compares the
+reconstructed record's finished stream with `dz-zlib` of the complete
+page. The normal writer still takes its stream from the ordinary deflate
+window. The test path leaves projection, paint, and PDF object order
+unchanged.
+
+### 26.1 The production window boundary
+
+`pj-one-layout` predicts that layout can finish in one pass. The round
+still has to satisfy the convergence test in SPEC 2.2.1. While `fl-run`
+walks the pages, its current frame may own the lent model and facts. The
+flow builds the page fragment roots and frames, then restores the lent
+inputs and derives the token pages and box state. The production
+placement, line-window adjustment, fragment edge and page geometry
+passes still run after the winner is known. The table painter and paint
+index then consume document-wide placements. `pw-plan` also derives its
+last-use bounds from settled placements.
+
+The current paint-input builder visits every box. Calling it once per
+64-page window would visit every box 31 times on the 1,977-page report.
+The next step is to expose settled placements, line windows, and
+geometry for the current window and let the table painter and
+display-list index consume that range. The held body can then be parked
+across windows. Before
+discarding the source rows, capture each page's resource and document
+records in the order the current writer uses and validate any
+`tp-plain-clusters` decisions against the final map. Keep both the sink
+and the document reusable until the winning round, the final glyph map,
+and the margin rewrites have been checked. The miss reruns projection
+over the same input and generator memo.
+
+At this checkpoint every production render uses the existing
+after-projection path, including named-page one-layout jobs. Window
+release and its poison checks remain pending with production integration.
+
+### 26.2 Transport verification
+
+On the 182-page financial report with Liberation Sans Bold resolved, the
+Go driver on main and the Go driver with the BG oracle produced PDF
+SHA-256 `0ea69cbd0033ad83d39f88808a9863c95de38684d7d085cb0d0728820afbdec1`.
+Both used `Engine.Render`. The oracle repeatedly used the same spill for
+adjacent pages and checked each finished stream.
+
+The local Go BG-oracle inventory reproduced all 1,834 baseline PDFs,
+including all 1,527 tracked HTML inputs, 200 small documents, seven books,
+and 100 SVG invoices. It found zero unbalanced content streams. The
+baseline hashes came from the four-host run 49906224016. Its archived
+after arm has the same runtime digest, host and generated sources, input
+hashes, and resolver roots as the local baseline. The local after arm
+ran the Go oracle against those hashes. See
+`data/d1783/go-oracle-summary.json`.
+
+Three Go mutants compiled and failed at render time on a 75-page-target
+financial fixture. They corrupted the second byte of each header field,
+reused offset zero on a later page, and moved the payload start one byte
+earlier. Each reached the generated module and tripped the
+finished-stream comparison.
+
+### 26.3 Production baseline spot checks (D1784)
+
+With the oracle off, the 1,977-page single-table report gave the same PDF
+on main and D1783. The Go driver sampled the heap-objects metric every
+5 ms with `GOGC=10`. These are per-phase maxima in MiB.
+
+| Phase | Main | D1783 |
+| --- | ---: | ---: |
+| Before the projection prelude | 1,278.8 | 1,278.8 |
+| Prelude | 1,775.0 | 1,775.0 |
+| Rounds | 1,752.1 | 1,752.1 |
+| After the rounds | 1,529.6 | 1,529.6 |
+| Paint rows before the table painter | 1,394.7 | 1,394.7 |
+| Table painter and remaining paint inputs | 1,663.2 | 1,663.2 |
+| Page streams | 1,436.9 | 1,439.2 |
+| File objects and return | 1,352.5 | 1,433.9 |
+
+The sampled peak was 0.898 MiB per page in both runs. CPU (user plus
+system time) was 56.68 s on main and 56.24 s on D1783. The prelude
+remains the largest phase in this run.
+
+The Rust counting allocator and D1751 phase marks agreed on both arms,
+also at 1,977 pages. MiB live peaked at 1,058.8 before the prelude,
+1,458.5 in the prelude, 1,454.4 building the first frame, 1,417.8 through
+the rest of the flow, 1,421.0 after the round, 1,324.0 building the paint
+rows, 1,422.4 in the table painter, and 1,273.8 writing streams and file
+objects. The prelude peak is 0.738 MiB per page. The arena inventory at
+the end of the prelude showed 377.8 MiB of model cells, 130.9 MiB of runs,
+and 82.3 MiB of layout facts in use. CPU was 26.70 s on main and 27.10 s
+on D1783. Both Rust PDFs matched the Go pair.
+
+| Workload | Go median CPU, main / D1783 | Rust median CPU, main / D1783 |
+| --- | ---: | ---: |
+| Book, 24 chapters | 1.364 / 1.343 s | 0.666 / 0.673 s |
+| Book, 96 chapters | 5.191 / 5.203 s | 2.508 / 2.534 s |
+| Small docs, 40 | 1.322 / 1.305 s | 0.681 / 0.675 s |
+
+Each median uses three interleaved runs. The PDF hashes agreed for every
+pair.
+
+The large Rust drivers use the D1751 counting allocator and phase marks
+with D1758's arena inventory. Each pair ran one arm at a time, with the
+starting arm alternated between workloads. CPU is user plus system time.
+The split inputs use 60 body rows per table.
+
+| Workload | Pages | Live peak MiB, main / D1783 | Live MiB/page | CPU s, main / D1783 |
+| --- | ---: | ---: | ---: | ---: |
+| Single table, target 2,000 | 1,977 | 1,458.5 / 1,458.5 | 0.738 | 26.70 / 27.10 |
+| Split report, target 2,000 | 1,996 | 2,299.0 / 2,299.0 | 1.152 | 43.42 / 41.06 |
+| Single table, target 5,000 | 4,639 | 3,285.1 / 3,285.1 | 0.708 | 74.13 / 64.79 |
+
+Until the body emission and arena release move into the round, the
+production peak remains the prelude's text work over the whole-document
+model. The D1759 projection through its two largest points remains the
+reference for 50,000 pages (about 19,300 MiB live and 18,400 MiB footprint
+for eager and lazy alike). The 50,000-page inputs exceed the local run
+budget on that projection.

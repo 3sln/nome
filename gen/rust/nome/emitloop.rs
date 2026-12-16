@@ -1295,6 +1295,39 @@ pub fn ep_hold_body(head: &mut crate::port::Cells, ops: &mut crate::port::Cells,
     ep_copy(ops, src);
     return dz_hold(src, held, tmp, bits, st, hd, prev, best, toks, res, dz_held_unwind());
 }
+pub(crate) fn ep_held_spill(held: &mut crate::port::Cells) -> i32 {
+    // The spill stores one byte per cell. The held prefix's header has
+    // nonnegative I32 fields; write each as four little-endian bytes.
+    // The token bits, finished blocks and unprocessed tail are already
+    // bytes. Keep the record in memory when spill-put returns -1.
+    let packed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hdr: i32 = dz_held_head();
+    let mut i: i32 = 0;
+    while i < hdr {
+        let word: i32 = crate::port::cells_at(held, i);
+        crate::port::cells_push(packed, word % 256);
+        crate::port::cells_push(packed, (word / 256) % 256);
+        crate::port::cells_push(packed, (word / 65536) % 256);
+        crate::port::cells_push(packed, word / 16777216);
+        i += 1;
+    }
+    crate::port::cells_append(packed, held, hdr, crate::port::cells_len(held) - hdr);
+    return crate::port::spill_put(packed, 0, crate::port::cells_len(packed));
+}
+pub(crate) fn ep_held_reload(offset: i32, count: i32, mut held: &mut crate::port::Cells) -> i32 {
+    // Read a record by its spill offset and original cell count.
+    let packed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hdr: i32 = dz_held_head();
+    let payload: i32 = hdr * 4;
+    let mut at: i32 = 0;
+    crate::port::spill_get(offset, payload + (count - hdr), packed);
+    while at < payload {
+        crate::port::cells_push(held, crate::port::cells_at(packed, at) + (crate::port::cells_at(packed, at + 1) * 256) + (crate::port::cells_at(packed, at + 2) * 65536) + (crate::port::cells_at(packed, at + 3) * 16777216));
+        at += 4;
+    }
+    crate::port::cells_append(held, packed, payload, count - hdr);
+    return count;
+}
 pub fn ep_hold_finish(head: &mut crate::port::Cells, ops: &mut crate::port::Cells, olen: i32, held: &mut crate::port::Cells) -> i32 {
     // D1769: `held` finished with the operators after `olen` (the
     // margin boxes', a sheet's close) against `dz-zlib` of the page's
@@ -1696,8 +1729,14 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
         // operators (and a sheet's close) is the stream the window
         // is about to deflate, or the oracle stops here.
         if crate::port::cells_len(held) > 0 {
+            let count: i32 = crate::port::cells_len(held);
+            let offset: i32 = ep_held_spill(held);
+            if offset >= 0 {
+                crate::port::cells_release(held);
+                ep_held_reload(offset, count, held);
+            }
             if ep_hold_finish(head, ops, crate::port::cells_at(lst, pd_lower_head()), held) != 0 {
-                panic!("{}", "D1769 oracle: a page's held body finished with its margin boxes is not the page's stream");
+                panic!("{}", "held-page oracle: a page's held body finished with its margin boxes is not the page's stream");
             }
         }
         if ep_page_window(head, ops, win, wspans) >= ep_window_pages() {

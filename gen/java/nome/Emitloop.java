@@ -1253,6 +1253,39 @@ final class Emitloop {
         epCopy(ops, src);
         return Deflate.dzHold(src, held, tmp, bits, st, hd, prev, best, toks, res, Deflate.dzHeldUnwind());
     }
+    public static int epHeldSpill(Port.Cells held) {
+        // The spill stores one byte per cell. The held prefix's header has
+        // nonnegative I32 fields; write each as four little-endian bytes.
+        // The token bits, finished blocks and unprocessed tail are already
+        // bytes. Keep the record in memory when spill-put returns -1.
+        Port.Cells packed = Port.newCells();
+        int hdr = Deflate.dzHeldHead();
+        int i = 0;
+        while (i < hdr) {
+            int word = Port.cellsAt(held, i);
+            Port.cellsPush(packed, word % 256);
+            Port.cellsPush(packed, (word / 256) % 256);
+            Port.cellsPush(packed, (word / 65536) % 256);
+            Port.cellsPush(packed, word / 16777216);
+            i += 1;
+        }
+        Port.cellsAppend(packed, held, hdr, Port.cellsLen(held) - hdr);
+        return Port.spillPut(packed, 0, Port.cellsLen(packed));
+    }
+    public static int epHeldReload(int offset, int count, Port.Cells held) {
+        // Read a record by its spill offset and original cell count.
+        Port.Cells packed = Port.newCells();
+        int hdr = Deflate.dzHeldHead();
+        int payload = hdr * 4;
+        int at = 0;
+        Port.spillGet(offset, payload + (count - hdr), packed);
+        while (at < payload) {
+            Port.cellsPush(held, Port.cellsAt(packed, at) + (Port.cellsAt(packed, at + 1) * 256) + (Port.cellsAt(packed, at + 2) * 65536) + (Port.cellsAt(packed, at + 3) * 16777216));
+            at += 4;
+        }
+        Port.cellsAppend(held, packed, payload, count - hdr);
+        return count;
+    }
     public static int epHoldFinish(Port.Cells head, Port.Cells ops, int olen, Port.Cells held) {
         // D1769: `held` finished with the operators after `olen` (the
         // margin boxes', a sheet's close) against `dz-zlib` of the page's
@@ -1654,8 +1687,14 @@ final class Emitloop {
             // operators (and a sheet's close) is the stream the window
             // is about to deflate, or the oracle stops here.
             if (Port.cellsLen(held) > 0) {
+                int count = Port.cellsLen(held);
+                int offset = epHeldSpill(held);
+                if (offset >= 0) {
+                    Port.cellsRelease(held);
+                    epHeldReload(offset, count, held);
+                }
                 if (epHoldFinish(head, ops, Port.cellsAt(lst, Pdfdl.pdLowerHead()), held) != 0) {
-                    throw new IllegalArgumentException("D1769 oracle: a page's held body finished with its margin boxes is not the page's stream");
+                    throw new IllegalArgumentException("held-page oracle: a page's held body finished with its margin boxes is not the page's stream");
                 }
             }
             if (epPageWindow(head, ops, win, wspans) >= epWindowPages()) {

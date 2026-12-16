@@ -5879,6 +5879,15 @@ is the gate), and render-to-bytes is the same path into a buffer.
   Java `Config.spill`, C# `Config.Spill`): opened once an emission, closed
   (dropped, disposed) when it ends. Later BG slices park more there
   (memoised generator chunks, per-page records).
+* **The held-page oracle exercises the byte spill** (D1783). Each
+  `dz-hold` header field is written as a little-endian 32-bit value and
+  the DEFLATE payload follows byte for byte. The spill offset and
+  original cell count locate the record. With a spill installed, the
+  oracle gives back the original cells and reconstructs them from the
+  store before passing the record to `dz-finish`. With no spill it
+  finishes from the original cells. It compares the finished stream to
+  ordinary whole-page DEFLATE. This transport runs behind the existing
+  held-page test switch and BG oracle.
 * **The file goes to the sink in pieces**, each a byte a byte, in the
   object order below: the header and the content streams as the windows
   flush, then the pictures, annotations, page objects and fonts once 64 KiB

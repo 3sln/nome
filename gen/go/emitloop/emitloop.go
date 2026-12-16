@@ -1375,6 +1375,41 @@ func EpHoldBody(head *port.Cells, ops *port.Cells, held *port.Cells) int32 {
 	return deflate.DzHold(src, held, tmp, bits, st, hd, prev, best, toks, res, deflate.DzHeldUnwind())
 }
 
+func epHeldSpill(held *port.Cells) int32 {
+	// The spill stores one byte per cell. The held prefix's header has
+	// nonnegative I32 fields; write each as four little-endian bytes.
+	// The token bits, finished blocks and unprocessed tail are already
+	// bytes. Keep the record in memory when spill-put returns -1.
+	var packed *port.Cells = port.NewCells()
+	var hdr int32 = deflate.DzHeldHead()
+	var i int32 = 0
+	for i < hdr {
+		var word int32 = port.CellsAt(held, i)
+		port.CellsPush(packed, word%256)
+		port.CellsPush(packed, (word/256)%256)
+		port.CellsPush(packed, (word/65536)%256)
+		port.CellsPush(packed, word/16777216)
+		i += 1
+	}
+	port.CellsAppend(packed, held, hdr, port.CellsLen(held)-hdr)
+	return port.SpillPut(packed, 0, port.CellsLen(packed))
+}
+
+func epHeldReload(offset int32, count int32, held *port.Cells) int32 {
+	// Read a record by its spill offset and original cell count.
+	var packed *port.Cells = port.NewCells()
+	var hdr int32 = deflate.DzHeldHead()
+	var payload int32 = hdr * 4
+	var at int32 = 0
+	port.SpillGet(offset, payload+(count-hdr), packed)
+	for at < payload {
+		port.CellsPush(held, port.CellsAt(packed, at)+(port.CellsAt(packed, at+1)*256)+(port.CellsAt(packed, at+2)*65536)+(port.CellsAt(packed, at+3)*16777216))
+		at += 4
+	}
+	port.CellsAppend(held, packed, payload, count-hdr)
+	return count
+}
+
 func EpHoldFinish(head *port.Cells, ops *port.Cells, olen int32, held *port.Cells) int32 {
 	// D1769: `held` finished with the operators after `olen` (the
 	// margin boxes', a sheet's close) against `dz-zlib` of the page's
@@ -1785,8 +1820,14 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 		// operators (and a sheet's close) is the stream the window
 		// is about to deflate, or the oracle stops here.
 		if port.CellsLen(held) > 0 {
+			var count int32 = port.CellsLen(held)
+			var offset int32 = epHeldSpill(held)
+			if offset >= 0 {
+				port.CellsRelease(held)
+				epHeldReload(offset, count, held)
+			}
 			if EpHoldFinish(head, ops, port.CellsAt(lst, pdfdl.PdLowerHead()), held) != 0 {
-				panic("D1769 oracle: a page's held body finished with its margin boxes is not the page's stream")
+				panic("held-page oracle: a page's held body finished with its margin boxes is not the page's stream")
 			}
 		}
 		if EpPageWindow(head, ops, win, wspans) >= EpWindowPages() {
