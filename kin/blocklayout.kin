@@ -4569,9 +4569,11 @@
 (defn ^I32 bl-slice-cont [^Cells boxes ^Cells tokens ^I32 kid]
   (comment "D1543: whether child `kid` is a block or flex continuation, which")
   (comment "B1 does not slice (its slice was laid out again from its start).")
+  (comment "D1737 (ST43): or a table's, the same ghost: a slice's next page")
+  (comment "laid the table out again from its first row, every row drawn")
+  (comment "twice and each ghost page placing them all (n^2 bytes for n rows).")
   (if (== (bl-resumed tokens kid) 0) (return 0))
   (if (== (bx-at boxes kid (bf-inner)) (it-grid)) (return 0))
-  (if (== (bx-at boxes kid (bf-inner)) (it-table)) (return 0))
   (return 1))
 
 (defn ^I32 bl-slice-in [^Cells tokens ^Cells boxes ^I32 box ^I32 kid ^I32 k
@@ -17606,9 +17608,9 @@
                                     ;; is no monolith: sliced, it was laid out
                                     ;; again whole from its first child on the
                                     ;; next page, a ghost of the pages before
-                                    ;; (B25 leftovers (29)). A table's or a
-                                    ;; grid's continuation is still sliced
-                                    ;; (D1296, D1431).
+                                    ;; (B25 leftovers (29)). Nor a table's
+                                    ;; (D1737, ST43); a grid's continuation
+                                    ;; is still sliced (D1296, D1431).
                                     ;; D1565: AND A TABLE CELL'S FIRST CHILD on
                                     ;; the cell's first fragment, a fresh page
                                     ;; holding it or not: the cell is laid out

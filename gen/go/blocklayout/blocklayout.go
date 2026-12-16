@@ -4891,13 +4891,13 @@ func blSliceOn(tokens *port.Cells, boxes *port.Cells, room int32, kind int32, wa
 func blSliceCont(boxes *port.Cells, tokens *port.Cells, kid int32) int32 {
 	// D1543: whether child `kid` is a block or flex continuation, which
 	// B1 does not slice (its slice was laid out again from its start).
+	// D1737 (ST43): or a table's, the same ghost: a slice's next page
+	// laid the table out again from its first row, every row drawn
+	// twice and each ghost page placing them all (n^2 bytes for n rows).
 	if BlResumed(tokens, kid) == 0 {
 		return 0
 	}
 	if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItGrid() {
-		return 0
-	}
-	if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItTable() {
 		return 0
 	}
 	return 1

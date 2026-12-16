@@ -349,6 +349,23 @@ func main() {
 		// (D1722's mutant) 302.7x, `tp-page-begin` every page 3,912x;
 		// the bound their geometric mean with the fixed code, 2.4x from each.
 		scaleRow("D1611 D1612 table work scales linearly: collapsed paint inputs of one long table (ST16)", single, 250, 64, tableMedium, 3, 126)
+		// D1737 (ST43): THE SAME TABLE WITH SEPARATED BORDERS, whose repeated
+		// header and row (2,928 units) no 2,560-unit page holds: its last
+		// fragment, a continuation, was sliced (B1), and a slice's next page
+		// lays the table out again whole from its first row -- every row
+		// drawn a second time on half as many pages again, each of those
+		// pages placing every row (the PDF 4x a doubling). Held to the PDF's
+		// BYTES (a function of the input, no noise): 50 -> 400 rows, fixed
+		// 5.92x, the continuation sliced again (D1737's mutant) 53.6x, the
+		// bound their geometric mean, 3x from each.
+		separated := func(rows int) string {
+			return `<style>@page{size:200px 40px;margin:0}body{margin:0;font:8px/10px sans-serif}table{border-spacing:2px}td,th{border:1px solid;padding:0}</style><table><thead><tr><th>a<th>b<th>c<th>d</tr></thead><tbody>` +
+				strings.Repeat("<tr><td>1<td>2<td>3<td>4</tr>", rows) + "</tbody></table>"
+		}
+		ssmall := stageCPU(separated(50), tableMedium, 3, 1)
+		slarge := stageCPU(separated(400), tableMedium, 3, 1)
+		judge("D1611 D1612 table work scales linearly: D1737 a separated table's continuation is not laid out again from its first row, PDF bytes (ST43)",
+			float64(len(ssmall.pdf)), float64(len(slarge.pdf)), 8, "PDF bytes", 18)
 	}
 
 	// D1656, D1657, D1658 (B21 ST28, ST30, ST31): THE SCALE HUNT'S GRID,
@@ -4447,6 +4464,15 @@ func main() {
         // refuses the finish now, so it breaks before its last item (Chrome the
         // same); D1543 left its end border past the page's end.
         check("D1543 a flex column's continuation is not sliced again from its start",vis(hz,bx+`.x{display:flex;flex-direction:column}`,`<div class=x>`+e3+`<div style="height:100px;break-inside:avoid"></div>`+e3+`</div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]")
+        // D1737 (ST43): NOR IS A TABLE'S. A repeated header (120px) and a
+        // 100px row of one line (no break inside it) no 200px page holds:
+        // each page shows the header and its row, cut at the page's end
+        // (220px against 200px; a row no page would hold is not moved).
+        // The last page's fragment, a complete continuation, was taken for
+        // a monolith and sliced (B1), and a slice's next page laid the table
+        // out again from its FIRST row: two ghost pages of the header and
+        // all three rows again (main: 5 pages). Each row is drawn once now.
+        check("D1737 a table's continuation is not sliced again from its first row: each row on one page",vis(hz,`table{border-spacing:0;width:400px}th,td{padding:0}th{height:120px;background:black}td{line-height:100px}`,`<table><thead><tr><th></th></tr></thead><tbody><tr><td style="background:yellow">x</td></tr><tr><td style="background:red">x</td></tr><tr><td style="background:blue">x</td></tr></tbody></table>`,false),"3 p0 [K0,0,25600,7680 Y0,7680,25600,5120] p1 [K0,0,25600,7680 R0,7680,25600,5120] p2 [K0,0,25600,7680 B0,7680,25600,5120]")
         check("D1544 (control) a table that finishes is its rows' size",vis(hz,`table{background:yellow;border-spacing:0}td{padding:0;height:30px}`,`<table>`+strings.Repeat(`<tr><td>x</td></tr>`,3)+`</table><div style="height:300px"></div>`,false),"2 p0 [Y0,0,768,5760] p1 []")
         check("D1544 a table repeating its footer fills page one too (D1548; Chrome the same)",vis(hz,`table{background:yellow;border-spacing:0}td{padding:0;height:30px}`,`<table><tfoot><tr><td>f</td></tr></tfoot>`+strings.Repeat(`<tr><td>x</td></tr>`,8)+`</table>`,false),"2 p0 [Y0,0,768,12800] p1 [Y0,0,768,7680]")
         // (28) (d): AN OUTLINE IS DRAWN ROUND EACH FRAGMENT. css-ui-4 3.1 asks
@@ -9404,10 +9430,17 @@ func main() {
 	check("production tables: the complete header/footer frame is reserved on every page",
 		pagedTableGeometry(frameCSS, framedRows),
 		"3 0:-65536:0,0,12800,1280 0:-16711936:0,1280,12800,2240 0:-16776961:0,3520,12800,1280 1:-65536:0,0,12800,1280 1:-16711936:0,1280,12800,2240 1:-16776961:0,3520,12800,1280 2:-65536:0,0,12800,1280 2:-16711936:0,1280,12800,2240 2:-16776961:0,3520,12800,1280")
-	check("production tables: an oversized repeated frame still takes a body row, its overflow sliced onto a third page (D1296)",
+	// D1737 (ST43): its last fragment is no longer sliced. A complete table
+	// continuation taken for a monolith was laid out again whole from its
+	// FIRST row on the slice's next page: that third page drew the first
+	// row's foot and the second row again (already whole on page two) above
+	// a footer at 40px -- not page two's overflow but a ghost of the table.
+	// Each page now holds the frame and one row, the frame's overflow past
+	// the page's end cut there on BOTH pages (page one's always was).
+	check("production tables: an oversized repeated frame still takes a body row, each row on one page (D1296, D1737)",
 		pagedTableGeometry(`thead td{height:70px}tfoot td{height:50px}tbody td{height:35px}`,
 			strings.Replace(framedRows, `<tr><td style="background:lime"></td></tr>`, "", 1)),
-		"3 0:-65536:0,0,12800,4480 0:-16711936:0,4480,12800,2240 0:-16776961:0,6720,12800,3200 1:-65536:0,0,12800,4480 1:-16711936:0,4480,12800,2240 1:-16776961:0,6720,12800,3200 2:-65536:0,-6400,12800,4480 2:-16711936:0,-1920,12800,2240 2:-16711936:0,320,12800,2240 2:-16776961:0,2560,12800,3200")
+		"2 0:-65536:0,0,12800,4480 0:-16711936:0,4480,12800,2240 0:-16776961:0,6720,12800,3200 1:-65536:0,0,12800,4480 1:-16711936:0,4480,12800,2240 1:-16776961:0,6720,12800,3200")
 	check("production tables: header/footer-only tables produce one fragment",
 		pagedTableGeometry(`thead td,tfoot td{height:20px}`, `<table><thead><tr><td style="background:red"></td></tr></thead><tfoot><tr><td style="background:blue"></td></tr></tfoot></table>`),
 		"1 0:-65536:0,0,12800,1280 0:-16776961:0,1280,12800,1280")

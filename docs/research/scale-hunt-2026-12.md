@@ -1080,3 +1080,61 @@ projection CPU (ST28)" 31.0x, D1656's dense search from the first cell
 grid items placed off a prefix of the rows" (one page, one column of 2,000
 -> 32,000 zero-height items): 15.3x, both walks back 86.9x, `bl-grid-run`'s
 alone 73.2x, bound 36.
+
+## 15. ST43: a separated table's ghost, and the grid's implicit rows (D1737, D1738)
+
+**ST43 was not an emission term.** §14's table without `border-collapse`
+(four cells a row, a repeated header, `border-spacing` 2px, 200x40px pages)
+paints a header and a row of 1,272 units each plus three spacings: 2,928
+units against a 2,560-unit page, so no page holds the header and a row. Each
+page took the header and its row, cut at the page's end (a row no page would
+hold is not moved). The LAST page's fragment of the table, a complete
+continuation too tall for its room, was then taken for a monolith and sliced
+(B1, D1296), and a slice's next page lays the child out again WHOLE -- for a
+table, from its first row. So after the n pages of rows came n/2 more pages
+of the whole table again (pages 77 / 155 / 309 / 619 for 50 / 100 / 200 / 400
+rows), each placing every row inside a band clip: the empty `q ... W n Q`
+groups were the steps of rows outside the band that drew nothing there (their
+lines culled by D1518), and the rows' borders were drawn there too, clipped
+away. D1543 had stopped this ghost for block and flex continuations
+(`bl-slice-cont`) and kept it for tables and grids; a table's continuation is
+no longer sliced either (kin/blocklayout.kin). Probed with a scratch harness
+dumping each page's placements (page, box, offset, band): the table box on
+the ghost pages at offsets -2,560, -5,120, ... with bands 2,560 tall.
+
+Go, min of three interleaved runs, this machine; exponents are log2 of each
+doubling, 50 -> 100 -> 200 -> 400 rows:
+
+| | before | after | at 400 rows |
+| --- | --- | --- | --- |
+| pages | 77 155 309 619 | 50 100 200 400 | |
+| PDF bytes | 1.86 1.91 1.97 | 0.77 0.87 0.93 | 24.7 MB -> 0.40 MB |
+| emission | 2.06 2.12 2.30 | 0.68 0.70 1.03 | 11.98 -> 0.053 s |
+| projection | 1.54 1.71 1.90 | 0.95 0.97 0.99 | 1.17 -> 0.105 s |
+
+The bytes change only where a table continuation was sliced: the four-host
+inventory against main found 0 of 1,834 inputs changed (run 49687504491).
+Two engine rows moved: D1296's "an oversized repeated frame still takes a
+body row" (a 70px header and 50px footer with 35px rows on 100px pages) was
+3 pages, the third the ghost's foot -- the first row's last 5px, the second
+row again (already whole on page two) and a footer at 40px; it is 2 pages
+now, the frame cut at each page's end on both pages (page one's always was),
+so that footer never shows. That is (81) in B25's leftovers: a repeated
+frame no page holds with a row should either not repeat or be sliced from
+the continuation's own token, not the table's first row.
+
+An emission-side cut was tried first and set aside: dropping a band step
+that drew nothing, and a background or border step whose fragment's band
+misses its border box, made the bytes linear (pixel-identical: only empty
+groups and fully clipped fills go) but left the ghost's projection (the
+table laid out whole on every ghost page) and `tp-clips` (each row's
+placement on a ghost page walks the page's placements: rows x rows a page)
+growing, 5-7x a doubling at 200 -> 400 rows.
+
+Guards (`bb engine`): "D1611 D1612 table work scales linearly: D1737 a
+separated table's continuation ... PDF bytes (ST43)", the emitted PDF's
+length at 50 and 400 rows (a function of the input, no noise): fixed 5.92x,
+the continuation sliced again 53.6x, bound 18 (3x from each); "D1737 a
+table's continuation is not sliced again from its first row: each row on one
+page" (a 120px header and three 100px one-line rows on 200px pages: three
+pages, each the header and its row cut at 200px; main drew five).

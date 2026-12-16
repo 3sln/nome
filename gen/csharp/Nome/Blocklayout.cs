@@ -4473,13 +4473,13 @@ internal static class Blocklayout {
     internal static int BlSliceCont(Port.Cells boxes, Port.Cells tokens, int kid) {
         // D1543: whether child `kid` is a block or flex continuation, which
         // B1 does not slice (its slice was laid out again from its start).
+        // D1737 (ST43): or a table's, the same ghost: a slice's next page
+        // laid the table out again from its first row, every row drawn
+        // twice and each ghost page placing them all (n^2 bytes for n rows).
         if (BlResumed(tokens, kid) == 0) {
             return 0;
         }
         if (Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) == Display.ItGrid()) {
-            return 0;
-        }
-        if (Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) == Display.ItTable()) {
             return 0;
         }
         return 1;
