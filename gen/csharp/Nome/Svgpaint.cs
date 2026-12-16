@@ -232,7 +232,7 @@ internal static class Svgpaint {
                     if (SgChildren(faces, fontdata, uni, wc, pd, referenced, catalog, edges, variants, active, targetSource, rn, ra, rt, rs, rv, target, Port.CellsAt(bases, 0), Port.CellsAt(bases, 1), paint, fitted, depth + 1, symbolContent) == 0) {
                         return 0;
                     }
-                    if (SgEffects(faces, fontdata, uni, wc, pd, referenced, catalog, edges, variants, active, targetSource, rn, ra, rt, rs, rv, target, paint, Port.CellsAt(bases, 0), Port.CellsAt(bases, 1), Vectorpath.VpLocalTolerance(fitted, 16), depth + 1, symbolContent, symbolEffects) == 0) {
+                    if (SgEffects(faces, fontdata, uni, wc, pd, referenced, catalog, edges, variants, active, targetSource, rn, ra, rt, rs, rv, Port.NewCells(), target, paint, Port.CellsAt(bases, 0), Port.CellsAt(bases, 1), Vectorpath.VpLocalTolerance(fitted, 16), depth + 1, symbolContent, symbolEffects) == 0) {
                         return 0;
                     }
                     if (SgGroupNeeded(paint) == 1) {
@@ -553,7 +553,7 @@ internal static class Svgpaint {
             Port.CellsDrop(active, mark);
             return 0;
         }
-        if (SgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, parent, Port.CellsAt(record, 14), Port.CellsAt(record, 15), Vectorpath.VpLocalTolerance(fitted, 16), depth + 1, content, effects) == 0) {
+        if (SgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, Port.NewCells(), el, parent, Port.CellsAt(record, 14), Port.CellsAt(record, 15), Vectorpath.VpLocalTolerance(fitted, 16), depth + 1, content, effects) == 0) {
             Port.CellsDrop(active, mark);
             return 0;
         }
@@ -710,7 +710,7 @@ internal static class Svgpaint {
                             Port.CellsDrop(active, mark);
                             return 0;
                         }
-                        if (SgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, parent, Port.CellsAt(bases, 0), Port.CellsAt(bases, 1), Vectorpath.VpLocalTolerance(fitted, 16), depth + 1, content, effects) == 0) {
+                        if (SgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, Port.NewCells(), el, parent, Port.CellsAt(bases, 0), Port.CellsAt(bases, 1), Vectorpath.VpLocalTolerance(fitted, 16), depth + 1, content, effects) == 0) {
                             Port.CellsDrop(active, mark);
                             return 0;
                         }
@@ -1072,7 +1072,7 @@ internal static class Svgpaint {
                     return 0;
                 }
                 SgFilter(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, computed, Port.CellsAt(bases, 0), Port.CellsAt(bases, 1), fitted, depth, nestedContent);
-                if (SgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, computed, Port.CellsAt(bases, 0), Port.CellsAt(bases, 1), Vectorpath.VpLocalTolerance(fitted, 16), depth, nestedContent, nestedEffects) == 0) {
+                if (SgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, Port.NewCells(), el, computed, Port.CellsAt(bases, 0), Port.CellsAt(bases, 1), Vectorpath.VpLocalTolerance(fitted, 16), depth, nestedContent, nestedEffects) == 0) {
                     return 0;
                 }
                 Svgasset.SaCopy(nestedEffects, 0, Port.CellsLen(nestedEffects), tape);
@@ -1670,9 +1670,9 @@ internal static class Svgpaint {
         Svgasset.SaCopy(filtered, 0, Port.CellsLen(filtered), content);
         return 1;
     }
-    internal static int SgEffects(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells asset, Port.Cells catalog, Port.Cells edges, Port.Cells variants, Port.Cells active, int source, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int el, Port.Cells computed, int vw, int vh, int tolerance, int depth, Port.Cells content, Port.Cells @out) {
+    internal static int SgEffects(byte[][] faces, Port.Cells fontdata, Port.Cells uni, Port.Cells wc, Port.Cells pd, Port.Cells asset, Port.Cells catalog, Port.Cells edges, Port.Cells variants, Port.Cells active, int source, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int el, Port.Cells computed, int vw, int vh, int tolerance, int depth, Port.Cells content, Port.Cells @out) {
         if (Port.CellsAt(computed, 50) <= 0) {
-            return Svgclip.ScWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, el, computed, vw, vh, tolerance, depth, content, @out);
+            return Svgclip.ScWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, content, @out);
         }
         if ((depth > 64) || (Port.CellsLen(content) > 1048576)) {
             return 0;
@@ -1687,11 +1687,11 @@ internal static class Svgpaint {
         Port.Cells body = Port.NewCells();
         Port.Cells effect = Port.NewCells();
         Port.Cells rectangle = Port.NewCells();
-        int target = Svgmask.SmKey(nodes, attrs, text, styles, values, Port.CellsAt(computed, 50));
+        int target = Svgmask.SmKey(nodes, attrs, text, styles, values, ids, Port.CellsAt(computed, 50));
         int mark = Port.CellsLen(active);
         int mode = 1;
         int regionStatus = 0;
-        if (Svgclip.ScWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, el, computed, vw, vh, tolerance, depth, content, clipped) == 0) {
+        if (Svgclip.ScWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, content, clipped) == 0) {
             return 0;
         }
         SgShape(styles, values, nodes, attrs, text, el, vw, vh, tolerance, geometry);
@@ -1727,7 +1727,7 @@ internal static class Svgpaint {
                         Port.CellsDrop(active, mark);
                         return 0;
                     }
-                    if (SgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, target, parent, vw, vh, Vectorpath.VpLocalTolerance(matrix, tolerance), depth + 1, body, effect) == 0) {
+                    if (SgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, ids, target, parent, vw, vh, Vectorpath.VpLocalTolerance(matrix, tolerance), depth + 1, body, effect) == 0) {
                         Port.CellsDrop(active, mark);
                         return 0;
                     }
@@ -1857,7 +1857,7 @@ internal static class Svgpaint {
         }
         if (Svgshape.SgName(nodes, text, el, Svgdata.SnSvg()) == 1) {
             Svgasset.SaCopy(content, 0, Port.CellsLen(content), effect);
-        } else if (SgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, computed, vw, vh, tolerance, depth, content, effect) == 0) {
+        } else if (SgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, Port.NewCells(), el, computed, vw, vh, tolerance, depth, content, effect) == 0) {
             return 0;
         }
         Displaylist.DlPutTransform(tape, local);
@@ -1949,7 +1949,7 @@ internal static class Svgpaint {
             return 0;
         }
         SgFilter(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, root, computed, Port.CellsAt(bases, 0), Port.CellsAt(bases, 1), fitted, depth, rootContent);
-        if (SgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, root, computed, Port.CellsAt(bases, 0), Port.CellsAt(bases, 1), 16, depth, rootContent, rootEffects) == 0) {
+        if (SgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, Port.NewCells(), root, computed, Port.CellsAt(bases, 0), Port.CellsAt(bases, 1), 16, depth, rootContent, rootEffects) == 0) {
             return 0;
         }
         if (SgGroupNeeded(computed) == 1) {
@@ -2004,9 +2004,14 @@ internal static class Svgpaint {
         Port.Cells pd = Port.NewCells();
         return SgPaintText(faces, fontdata, uni, wc, pd, asset, width, height, tape);
     }
-    public static int SgCssMask(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] reference, int el, int w, int h, int mode, Port.Cells styles, Port.Cells values, Port.Cells @out) {
+    public static int SgCssMask(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] reference, int el, int w, int h, int mode, Port.Cells styles, Port.Cells values, Port.Cells ids, Port.Cells @out) {
         if (Port.CellsLen(styles) == 0) {
             Svgstyle.SsBuild(nodes, attrs, text, 0, styles, values);
+        }
+        // D1757: and the document's id index, once (`gr-index`), for the
+        // mask's and clip's own lookups (`sm-key`, `sc-resource`).
+        if (Port.CellsLen(ids) == 0) {
+            Svggradient.GrIndex(nodes, attrs, text, ids);
         }
         Port.Cells computed = Port.NewCells();
         int builtStyles = Port.CellsLen(styles);
@@ -2026,7 +2031,7 @@ internal static class Svgpaint {
         }
         Svgshape.SgRect(path, 0, 0, w * 16, h * 16, 0, 0, 64);
         Displaylist.DlPutCurve(content, 0, 0, -1, path);
-        int drawn = SgEffects(new byte[0][], Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), 0, nodes, attrs, text, styles, values, el, computed, w * 16, h * 16, 64, 0, content, @out);
+        int drawn = SgEffects(new byte[0][], Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), 0, nodes, attrs, text, styles, values, ids, el, computed, w * 16, h * 16, 64, 0, content, @out);
         Port.CellsDrop(styles, builtStyles);
         Port.CellsDrop(values, builtValues);
         return drawn;

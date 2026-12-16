@@ -685,6 +685,7 @@ internal static class Htmlclip {
         Port.Cells offsets = Port.NewCells();
         Port.Cells sstyles = Port.NewCells();
         Port.Cells svalues = Port.NewCells();
+        Port.Cells sids = Port.NewCells();
         int p = 0;
         if (os < 0) {
             return 0;
@@ -768,7 +769,7 @@ internal static class Htmlclip {
                     Port.CellsPush(referenceBox, 0);
                     Port.CellsPush(referenceBox, w * 16);
                     Port.CellsPush(referenceBox, h * 16);
-                    Svgclip.ScCssClip(nodes, attrs, text, Port.BytesBlob(reference), w * 16, h * 16, referenceBox, sstyles, svalues, svg);
+                    Svgclip.ScCssClip(nodes, attrs, text, Port.BytesBlob(reference), w * 16, h * 16, referenceBox, sstyles, svalues, sids, svg);
                     if ((Port.CellsLen(svg) > 5) && (Displaylist.DlOp(svg, 0) == 20)) {
                         Port.Cells mask = Port.NewCells();
                         Port.Cells translate = Port.NewCells();

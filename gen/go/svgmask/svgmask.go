@@ -18,7 +18,7 @@ import (
 	"nome/webp"
 )
 
-func SmKey(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, key int32) int32 {
+func SmKey(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, key int32) int32 {
 	stylesV := styles.V
 	valuesV := values.V
 	var at int32 = key - 1
@@ -48,7 +48,7 @@ func SmKey(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.
 	if (start >= port.BlobLen(b)) || (port.BlobU8(b, start) != 35) {
 		return -1
 	}
-	return svggradient.GrFind(nodes, attrs, text, b)
+	return svggradient.GrFindIn(ids, nodes, attrs, text, b)
 }
 
 func SmRegion(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, vw int32, vh int32, box *port.Cells, region *port.Cells, matrix *port.Cells) int32 {

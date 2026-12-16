@@ -918,7 +918,8 @@ pub(crate) fn pd_pics_row(pics: &mut crate::port::Cells, r: i32, f: i32) -> i32 
 }
 pub(crate) fn pd_pics_rehash(mut pics: &mut crate::port::Cells, images: &mut crate::port::Cells, buckets: i32) -> i32 {
     // Every row again under `buckets` chains, oldest first, so each
-    // chain's head is its newest row.
+    // chain's head is its newest row. D1756: a page's use row (an id
+    // below nought, `pd-pics-uses`) keeps its number and joins no chain.
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let n: i32 = crate::port::cells_at(pics, 1);
     let mut r: i32 = 0;
@@ -926,6 +927,7 @@ pub(crate) fn pd_pics_rehash(mut pics: &mut crate::port::Cells, images: &mut cra
     while r < n {
         crate::port::cells_push(rows, pd_pics_row(pics, r, 0));
         crate::port::cells_push(rows, pd_pics_row(pics, r, 1));
+        crate::port::cells_push(rows, pd_pics_row(pics, r, 2));
         r += 1;
     }
     crate::port::cells_drop(pics, 0);
@@ -937,12 +939,16 @@ pub(crate) fn pd_pics_rehash(mut pics: &mut crate::port::Cells, images: &mut cra
     }
     r = 0;
     while r < n {
-        let id: i32 = crate::port::cells_at(rows, (r * 2) + 1);
-        let slot: i32 = 2 + (pd_pic_hash(images, id) % buckets);
-        crate::port::cells_push(pics, crate::port::cells_at(rows, r * 2));
+        let id: i32 = crate::port::cells_at(rows, (r * 3) + 1);
+        crate::port::cells_push(pics, crate::port::cells_at(rows, r * 3));
         crate::port::cells_push(pics, id);
-        crate::port::cells_push(pics, crate::port::cells_at(pics, slot));
-        crate::port::cells_set(pics, slot, r);
+        if id < 0 {
+            crate::port::cells_push(pics, crate::port::cells_at(rows, (r * 3) + 2));
+        } else {
+            let slot: i32 = 2 + (pd_pic_hash(images, id) % buckets);
+            crate::port::cells_push(pics, crate::port::cells_at(pics, slot));
+            crate::port::cells_set(pics, slot, r);
+        }
         r += 1;
     }
     return 0;
@@ -2613,6 +2619,511 @@ pub(crate) fn pd_pics_own_count(pics: &mut crate::port::Cells, page: i32, first:
     }
     return n;
 }
+pub fn pd_use_font() -> i32 {
+    return 0;
+}
+pub fn pd_use_alpha() -> i32 {
+    return 1;
+}
+pub fn pd_use_mask() -> i32 {
+    return 2;
+}
+pub fn pd_use_blend() -> i32 {
+    return 3;
+}
+pub fn pd_use_picture() -> i32 {
+    return 4;
+}
+pub fn pd_use_form() -> i32 {
+    return 5;
+}
+pub fn pd_use_pattern() -> i32 {
+    return 6;
+}
+pub fn pd_use_icc() -> i32 {
+    return 7;
+}
+pub(crate) fn pd_use_white(c: i32) -> i32 {
+    if (c == 32) || ((c == 10) || ((c == 13) || ((c == 9) || ((c == 12) || (c == 0))))) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn pd_use_regular(c: i32) -> i32 {
+    // Not white space and not one of 7.2.2's delimiters `()<>[]{}/%`.
+    if pd_use_white(c) == 1 {
+        return 0;
+    }
+    if (c == 40) || ((c == 41) || ((c == 60) || ((c == 62) || ((c == 91) || ((c == 93) || ((c == 123) || ((c == 125) || ((c == 47) || (c == 37))))))))) {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn pd_use_number(b: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // The digits `b[from..to)` as a number, or -1 when they are not all
+    // digits or there are none.
+    if from >= to {
+        return -1;
+    }
+    let mut v: i32 = 0;
+    let mut i: i32 = from;
+    while i < to {
+        let c: i32 = crate::port::cells_at(b, i);
+        if (c < 48) || (c > 57) {
+            return -1;
+        }
+        if v > 200000000 {
+            return -1;
+        }
+        v = (v * 10) + (c - 48);
+        i += 1;
+    }
+    return v;
+}
+pub(crate) fn pd_use_push(mut uses: &mut crate::port::Cells, kind: i32, n: i32) -> i32 {
+    // One pair, unless it is the pair just pushed (a run of glyph runs
+    // in one face names it again and again).
+    if n < 0 {
+        return 0;
+    }
+    let wide: i32 = crate::port::cells_len(uses);
+    if wide >= 2 {
+        if (crate::port::cells_at(uses, wide - 2) == kind) && (crate::port::cells_at(uses, wide - 1) == n) {
+            return 0;
+        }
+    }
+    crate::port::cells_push(uses, kind);
+    crate::port::cells_push(uses, n);
+    return 1;
+}
+pub(crate) fn pd_use_operator(b: &mut crate::port::Cells, at: i32, end: i32, ns: i32, ne: i32, mut uses: &mut crate::port::Cells) -> i32 {
+    // Operator `b[at..end)`, `b[ns..ne)` the last name among its
+    // operands (`ns` -1: none).
+    if ns < 0 {
+        return 0;
+    }
+    let wide: i32 = end - at;
+    let c0: i32 = crate::port::cells_at(b, at);
+    let n0: i32 = crate::port::cells_at(b, ns);
+    let nlen: i32 = ne - ns;
+    if (wide == 2) && ((c0 == 103) && (crate::port::cells_at(b, at + 1) == 115)) {
+        // `gs`: /A<alpha>, /H<state>, /B<blend>.
+        if n0 == 65 {
+            return pd_use_push(uses, pd_use_alpha(), pd_use_number(b, ns + 1, ne));
+        }
+        if n0 == 72 {
+            return pd_use_push(uses, pd_use_mask(), pd_use_number(b, ns + 1, ne));
+        }
+        if n0 == 66 {
+            return pd_use_push(uses, pd_use_blend(), pd_use_number(b, ns + 1, ne));
+        }
+        return 0;
+    }
+    if (wide == 2) && ((c0 == 84) && (crate::port::cells_at(b, at + 1) == 102)) {
+        // `Tf`: /F<face>.
+        if n0 == 70 {
+            return pd_use_push(uses, pd_use_font(), pd_use_number(b, ns + 1, ne));
+        }
+        return 0;
+    }
+    if (wide == 2) && ((c0 == 68) && (crate::port::cells_at(b, at + 1) == 111)) {
+        // `Do`: /Im<picture>, /Fm<form>.
+        if (nlen >= 3) && (crate::port::cells_at(b, ns + 1) == 109) {
+            if n0 == 73 {
+                return pd_use_push(uses, pd_use_picture(), pd_use_number(b, ns + 2, ne));
+            }
+            if n0 == 70 {
+                return pd_use_push(uses, pd_use_form(), pd_use_number(b, ns + 2, ne));
+            }
+        }
+        return 0;
+    }
+    if (wide == 3) && (((c0 == 115) || (c0 == 83)) && (((crate::port::cells_at(b, at + 1) == 99) || (crate::port::cells_at(b, at + 1) == 67)) && ((crate::port::cells_at(b, at + 2) == 110) || (crate::port::cells_at(b, at + 2) == 78)))) {
+        // `scn`/`SCN`: /P<pattern>.
+        if n0 == 80 {
+            return pd_use_push(uses, pd_use_pattern(), pd_use_number(b, ns + 1, ne));
+        }
+        return 0;
+    }
+    if (wide == 2) && (((c0 == 99) || (c0 == 67)) && ((crate::port::cells_at(b, at + 1) == 115) || (crate::port::cells_at(b, at + 1) == 83))) {
+        // `cs`/`CS`: /ICC<slot>; `/Pattern` and the device spaces are no resource.
+        if (nlen >= 4) && ((n0 == 73) && ((crate::port::cells_at(b, ns + 1) == 67) && (crate::port::cells_at(b, ns + 2) == 67))) {
+            return pd_use_push(uses, pd_use_icc(), pd_use_number(b, ns + 3, ne));
+        }
+        return 0;
+    }
+    return 0;
+}
+pub(crate) fn pd_use_less(a: &mut crate::port::Cells, i: i32, j: i32) -> i32 {
+    let ki: i32 = crate::port::cells_at(a, i * 2);
+    let kj: i32 = crate::port::cells_at(a, j * 2);
+    if ki < kj {
+        return 1;
+    }
+    if ki > kj {
+        return 0;
+    }
+    if crate::port::cells_at(a, (i * 2) + 1) < crate::port::cells_at(a, (j * 2) + 1) {
+        return 1;
+    }
+    return 0;
+}
+pub fn pd_uses_tidy(mut uses: &mut crate::port::Cells) -> i32 {
+    // The pairs in order of kind then number, each once (a merge a
+    // doubling width: n log n for a page of many names). Answers the count.
+    let n: i32 = crate::port::cells_len(uses) / 2;
+    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut width: i32 = 1;
+    while width < n {
+        let mut lo: i32 = 0;
+        crate::port::cells_drop(tmp, 0);
+        while lo < n {
+            let mut mid: i32 = lo + width;
+            let mut hi: i32 = lo + (width * 2);
+            if mid > n {
+                mid = n;
+            }
+            if hi > n {
+                hi = n;
+            }
+            let mut i: i32 = lo;
+            let mut j: i32 = mid;
+            while (i < mid) || (j < hi) {
+                if (i < mid) && ((j >= hi) || (pd_use_less(uses, j, i) == 0)) {
+                    crate::port::cells_push(tmp, crate::port::cells_at(uses, i * 2));
+                    crate::port::cells_push(tmp, crate::port::cells_at(uses, (i * 2) + 1));
+                    i += 1;
+                } else {
+                    crate::port::cells_push(tmp, crate::port::cells_at(uses, j * 2));
+                    crate::port::cells_push(tmp, crate::port::cells_at(uses, (j * 2) + 1));
+                    j += 1;
+                }
+            }
+            lo = hi;
+        }
+        crate::port::cells_drop(uses, 0);
+        crate::port::cells_append(uses, tmp, 0, crate::port::cells_len(tmp));
+        width *= 2;
+    }
+    crate::port::cells_drop(tmp, 0);
+    let mut k: i32 = 0;
+    while k < n {
+        pd_use_push(tmp, crate::port::cells_at(uses, k * 2), crate::port::cells_at(uses, (k * 2) + 1));
+        k += 1;
+    }
+    crate::port::cells_drop(uses, 0);
+    crate::port::cells_append(uses, tmp, 0, crate::port::cells_len(tmp));
+    return crate::port::cells_len(uses) / 2;
+}
+pub fn pd_stream_uses(b: &mut crate::port::Cells, from: i32, to: i32, mut uses: &mut crate::port::Cells) -> i32 {
+    // The resources content stream `b[from..to)` names, appended to
+    // `uses` as (kind, number) pairs and tidied. 7.2's tokens: a comment,
+    // a literal string (nested parentheses, backslash escapes), a hex
+    // string, `<<` and `>>`, `[` and `]`, a name, and a regular run that is
+    // a number or an operator. nome writes no inline image.
+    let mut i: i32 = from;
+    let mut ns: i32 = -1;
+    let mut ne: i32 = -1;
+    while i < to {
+        let c: i32 = crate::port::cells_at(b, i);
+        if pd_use_white(c) == 1 {
+            i += 1;
+        } else if c == 37 {
+            while (i < to) && ((crate::port::cells_at(b, i) != 10) && (crate::port::cells_at(b, i) != 13)) {
+                i += 1;
+            }
+        } else if c == 40 {
+            let mut depth: i32 = 0;
+            let mut open: i32 = 1;
+            while (i < to) && (open == 1) {
+                let d: i32 = crate::port::cells_at(b, i);
+                if d == 92 {
+                    i += 2;
+                } else {
+                    if d == 40 {
+                        depth += 1;
+                    }
+                    if d == 41 {
+                        depth -= 1;
+                    }
+                    i += 1;
+                    if depth == 0 {
+                        open = 0;
+                    }
+                }
+            }
+        } else if c == 60 {
+            if ((i + 1) < to) && (crate::port::cells_at(b, i + 1) == 60) {
+                i += 2;
+            } else {
+                while (i < to) && (crate::port::cells_at(b, i) != 62) {
+                    i += 1;
+                }
+                i += 1;
+            }
+        } else if c == 47 {
+            let mut j: i32 = i + 1;
+            while (j < to) && (pd_use_regular(crate::port::cells_at(b, j)) == 1) {
+                j += 1;
+            }
+            ns = i + 1;
+            ne = j;
+            i = j;
+        } else if pd_use_regular(c) == 0 {
+            i += 1;
+        } else {
+            let mut j: i32 = i;
+            while (j < to) && (pd_use_regular(crate::port::cells_at(b, j)) == 1) {
+                j += 1;
+            }
+            if ((c < 48) || (c > 57)) && ((c != 43) && ((c != 45) && (c != 46))) {
+                pd_use_operator(b, i, j, ns, ne, uses);
+                ns = -1;
+            }
+            i = j;
+        }
+    }
+    return pd_uses_tidy(uses);
+}
+pub fn pd_pics_uses(mut pics: &mut crate::port::Cells, page: i32, ops: &mut crate::port::Cells) -> i32 {
+    // Page `page`'s finished operators read for their names and kept as
+    // the page's rows of the recording, after its pictures' (pages come
+    // in order). Nothing without a recording.
+    if crate::port::cells_len(pics) < 2 {
+        return 0;
+    }
+    let uses: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = pd_stream_uses(ops, 0, crate::port::cells_len(ops), uses);
+    let mut k: i32 = 0;
+    while k < n {
+        crate::port::cells_push(pics, page);
+        crate::port::cells_push(pics, -2 - crate::port::cells_at(uses, k * 2));
+        crate::port::cells_push(pics, crate::port::cells_at(uses, (k * 2) + 1));
+        k += 1;
+    }
+    crate::port::cells_set(pics, 1, crate::port::cells_at(pics, 1) + n);
+    return n;
+}
+pub(crate) fn pd_pics_page_uses(pics: &mut crate::port::Cells, page: i32, mut uses: &mut crate::port::Cells) -> i32 {
+    // Page `page`'s pairs off its rows, in their order (tidy already).
+    let mut r: i32 = pd_pics_first(pics, page);
+    while (r < crate::port::cells_at(pics, 1)) && (pd_pics_row(pics, r, 0) == page) {
+        let id: i32 = pd_pics_row(pics, r, 1);
+        if id < 0 {
+            crate::port::cells_push(uses, -2 - id);
+            crate::port::cells_push(uses, pd_pics_row(pics, r, 2));
+        }
+        r += 1;
+    }
+    return crate::port::cells_len(uses) / 2;
+}
+pub(crate) fn pd_uses_any(uses: &mut crate::port::Cells, lo: i32, hi: i32) -> i32 {
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(uses) {
+        let kind: i32 = crate::port::cells_at(uses, k);
+        if (kind >= lo) && (kind <= hi) {
+            return 1;
+        }
+        k += 2;
+    }
+    return 0;
+}
+pub(crate) fn pd_colour_spaces_used(mut out: &mut crate::port::Cells, alphas: &mut crate::port::Cells, reg: i32, uses: &mut crate::port::Cells) -> i32 {
+    // `pd-colour-spaces` for the profile spaces `uses` names only.
+    let p: i32 = pd_icc_count(alphas);
+    let base: i32 = pd_state_count(alphas);
+    let mut any: i32 = 0;
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(uses) {
+        let s: i32 = crate::port::cells_at(uses, k + 1);
+        if (crate::port::cells_at(uses, k) == pd_use_icc()) && (s < p) {
+            if crate::port::cells_at(alphas, base + s) >= 0 {
+                any = 1;
+            }
+        }
+        k += 2;
+    }
+    if any == 0 {
+        if reg == 1 {
+            ip_write_registration(out);
+        }
+        return 0;
+    }
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 67);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 108);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 114);
+    crate::port::cells_push(out, 83);
+    crate::port::cells_push(out, 112);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 99);
+    crate::port::cells_push(out, 101);
+    pw_space(out);
+    pw_dict_open(out);
+    pw_space(out);
+    k = 0;
+    while k < crate::port::cells_len(uses) {
+        let s: i32 = crate::port::cells_at(uses, k + 1);
+        if (crate::port::cells_at(uses, k) == pd_use_icc()) && (s < p) {
+            if crate::port::cells_at(alphas, base + s) >= 0 {
+                pd_icc_name(out, s);
+                pw_space(out);
+                pw_array_open(out);
+                crate::port::cells_push(out, 47);
+                crate::port::cells_push(out, 73);
+                crate::port::cells_push(out, 67);
+                crate::port::cells_push(out, 67);
+                crate::port::cells_push(out, 66);
+                crate::port::cells_push(out, 97);
+                crate::port::cells_push(out, 115);
+                crate::port::cells_push(out, 101);
+                crate::port::cells_push(out, 100);
+                pw_space(out);
+                pw_ref(out, crate::port::cells_at(alphas, base + s));
+                pw_array_close(out);
+                pw_space(out);
+            }
+        }
+        k += 2;
+    }
+    if reg == 1 {
+        let r: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut i: i32 = 15;
+        ip_write_registration(r);
+        while i < (crate::port::cells_len(r) - 3) {
+            crate::port::cells_push(out, crate::port::cells_at(r, i));
+            i += 1;
+        }
+    }
+    pw_dict_close(out);
+    pw_space(out);
+    return 1;
+}
+pub(crate) fn pd_resources_listed(mut out: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, ffirst: i32, reg: i32, uses: &mut crate::port::Cells) -> i32 {
+    // A `/Resources` of the pairs `uses` holds (tidy), each kind in
+    // number order, the dictionaries in `pd-resources-reg`'s order.
+    pd_n_resources(out);
+    pw_space(out);
+    pw_dict_open(out);
+    pw_space(out);
+    if pd_uses_any(uses, pd_use_font(), pd_use_font()) == 1 {
+        let mut k: i32 = 0;
+        pd_n_font(out);
+        pw_space(out);
+        pw_dict_open(out);
+        pw_space(out);
+        while k < crate::port::cells_len(uses) {
+            let fi: i32 = crate::port::cells_at(uses, k + 1);
+            if (crate::port::cells_at(uses, k) == pd_use_font()) && (fi < crate::port::cells_len(fonts)) {
+                if crate::port::cells_at(fonts, fi) >= 0 {
+                    pd_font_name(out, fi);
+                    pw_space(out);
+                    pw_ref(out, crate::port::cells_at(fonts, fi));
+                    pw_space(out);
+                }
+            }
+            k += 2;
+        }
+        pw_dict_close(out);
+        pw_space(out);
+    }
+    if pd_uses_any(uses, pd_use_alpha(), pd_use_blend()) == 1 {
+        let mut k: i32 = 0;
+        pd_n_extgstate(out);
+        pw_space(out);
+        pw_dict_open(out);
+        pw_space(out);
+        while k < crate::port::cells_len(uses) {
+            let kind: i32 = crate::port::cells_at(uses, k);
+            let v: i32 = crate::port::cells_at(uses, k + 1);
+            if kind == pd_use_alpha() {
+                pd_state_name(out, v);
+                pw_space(out);
+                pw_dict_open(out);
+                pw_space(out);
+                pd_n_ca(out);
+                pw_space(out);
+                pd_channel(out, v);
+                pw_space(out);
+                pw_dict_close(out);
+                pw_space(out);
+            }
+            if kind == pd_use_mask() {
+                pd_page_mask_state(out, 0 - v, xobjects);
+            }
+            if kind == pd_use_blend() {
+                pb_resource(out, v);
+            }
+            k += 2;
+        }
+        pw_dict_close(out);
+        pw_space(out);
+    }
+    if pd_uses_any(uses, pd_use_picture(), pd_use_form()) == 1 {
+        let mut k: i32 = 0;
+        pd_n_xobject(out);
+        pw_space(out);
+        pw_dict_open(out);
+        pw_space(out);
+        while k < crate::port::cells_len(uses) {
+            let kind: i32 = crate::port::cells_at(uses, k);
+            let v: i32 = crate::port::cells_at(uses, k + 1);
+            if kind == pd_use_picture() {
+                let obj: i32 = pd_xobject_of(xobjects, v);
+                if obj >= 0 {
+                    pd_image_name(out, v);
+                    pw_space(out);
+                    pw_ref(out, obj);
+                    pw_space(out);
+                }
+            }
+            if kind == pd_use_form() {
+                pd_form_name(out, v);
+                pw_space(out);
+                pw_ref(out, ffirst + v);
+                pw_space(out);
+            }
+            k += 2;
+        }
+        pw_dict_close(out);
+        pw_space(out);
+    }
+    if pd_uses_any(uses, pd_use_pattern(), pd_use_pattern()) == 1 {
+        let mut k: i32 = 0;
+        pd_n_pattern(out);
+        pw_space(out);
+        pw_dict_open(out);
+        pw_space(out);
+        while k < crate::port::cells_len(uses) {
+            let v: i32 = crate::port::cells_at(uses, k + 1);
+            if (crate::port::cells_at(uses, k) == pd_use_pattern()) && (v < crate::port::cells_len(pobjs)) {
+                pd_pattern_name(out, v);
+                pw_space(out);
+                pw_ref(out, crate::port::cells_at(pobjs, v));
+                pw_space(out);
+            }
+            k += 2;
+        }
+        pw_dict_close(out);
+        pw_space(out);
+    }
+    pd_colour_spaces_used(out, alphas, reg, uses);
+    pw_dict_close(out);
+    pw_space(out);
+    return 1;
+}
+pub(crate) fn pd_resources_of(mut out: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, page: i32, forms: &mut crate::port::Cells, ffirst: i32, pics: &mut crate::port::Cells, bytes: &mut crate::port::Cells, from: i32, wide: i32) -> i32 {
+    // A form's or an appearance stream's `/Resources`: with a recording,
+    // the names its own bytes use; without, its page's as before.
+    if crate::port::cells_len(pics) < 2 {
+        return pd_resources_reg(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, ffirst, 0, pics);
+    }
+    let uses: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pd_stream_uses(bytes, from, from + wide, uses);
+    return pd_resources_listed(out, fonts, alphas, xobjects, pobjs, ffirst, 0, uses);
+}
 pub(crate) fn pd_resources_reg(mut out: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, page: i32, forms: &mut crate::port::Cells, ffirst: i32, reg: i32, pics: &mut crate::port::Cells) -> i32 {
     // A page's `/Resources`, §7.8.3's `a dictionary containing any
     // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
@@ -2633,6 +3144,14 @@ pub(crate) fn pd_resources_reg(mut out: &mut crate::port::Cells, fonts: &mut cra
     // optimisation with a walk behind it and is not taken.
     // D1651: WITH A RECORDING (`pics`), the pictures `page` drew, a name
     // each (`pd-pics-name`); without one, every picture in `xobjects`.
+    // D1756: WITH A RECORDING, WHAT THE PAGE'S STREAM NAMES AND NOTHING
+    // ELSE (`pd-pics-uses`, `pd-resources-listed`): the walk the paragraph
+    // above declined is the operators' own, read once as they are made.
+    if crate::port::cells_len(pics) >= 2 {
+        let uses: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        pd_pics_page_uses(pics, page, uses);
+        return pd_resources_listed(out, fonts, alphas, xobjects, pobjs, ffirst, reg, uses);
+    }
     let states: i32 = pd_state_count(alphas);
     let faces: i32 = crate::port::cells_len(fonts);
     let own: i32 = crate::port::cells_len(pics);
@@ -2912,7 +3431,7 @@ pub(crate) fn pd_form_object(forms: &mut crate::port::Cells, k: i32, gbytes: &mu
         pd_n_group(out);
     }
     pw_space(out);
-    pd_resources(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first, pics);
+    pd_resources_of(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first, pics, buf, 0, crate::port::cells_len(buf));
     if crate::port::cells_len(tags) > 0 {
         st_parents_key(out);
         pw_int(out, (crate::port::cells_len(sizes) / 2) + k);
@@ -3138,7 +3657,7 @@ pub(crate) fn pd_form_scale(mut out: &mut crate::port::Cells, size: i32, nearest
     }
     return 0;
 }
-pub(crate) fn pd_vector_form(fonts: &mut crate::port::Cells, images: &mut crate::port::Cells, id: i32, xobjects: &mut crate::port::Cells, tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut xform: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_vector_form(fonts: &mut crate::port::Cells, images: &mut crate::port::Cells, id: i32, xobjects: &mut crate::port::Cells, tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, alphas: &mut crate::port::Cells) -> i32 {
     let body: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let w: i32 = pd_image_cell(images, id, 2);
     let h: i32 = pd_image_cell(images, id, 3);
@@ -3221,31 +3740,45 @@ pub(crate) fn pd_vector_form(fonts: &mut crate::port::Cells, images: &mut crate:
     pw_dict_open(out);
     pg_colour_resources(tape, masks, extra, out, xform);
     pp_resources(pattern_refs, out);
-    let mut ft: i32 = 0;
+    // D1756: the faces its stream sets (`/Fn .. Tf`), not every face.
+    let uses: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut has_text: i32 = 0;
-    while ft < crate::port::cells_len(tape) {
-        if (dl_op(tape, ft) == dl_glyphs()) || (dl_op(tape, ft) == 29) {
-            has_text = 1;
+    let mut k: i32 = 0;
+    pd_stream_uses(body, 0, crate::port::cells_len(body), uses);
+    while k < crate::port::cells_len(uses) {
+        if crate::port::cells_at(uses, k) == pd_use_font() {
+            if crate::port::cells_at(uses, k + 1) < crate::port::cells_len(fonts) {
+                if crate::port::cells_at(fonts, crate::port::cells_at(uses, k + 1)) >= 0 {
+                    has_text = 1;
+                }
+            }
         }
-        ft = dl_next(tape, ft);
+        k += 2;
     }
     if has_text == 1 {
         pd_n_font(out);
         pw_space(out);
         pw_dict_open(out);
-        let mut f: i32 = 0;
-        while f < crate::port::cells_len(fonts) {
-            if crate::port::cells_at(fonts, f) >= 0 {
-                pd_font_name(out, f);
-                pw_space(out);
-                pw_ref(out, crate::port::cells_at(fonts, f));
-                pw_space(out);
+        k = 0;
+        while k < crate::port::cells_len(uses) {
+            let f: i32 = crate::port::cells_at(uses, k + 1);
+            if (crate::port::cells_at(uses, k) == pd_use_font()) && (f < crate::port::cells_len(fonts)) {
+                if crate::port::cells_at(fonts, f) >= 0 {
+                    pd_font_name(out, f);
+                    pw_space(out);
+                    pw_ref(out, crate::port::cells_at(fonts, f));
+                    pw_space(out);
+                }
             }
-            f += 1;
+            k += 2;
         }
         pw_dict_close(out);
         pw_space(out);
     }
+    // And the profile spaces it paints in (`/ICCn cs`), which until
+    // D1756 only its page's dictionary named: a form's resources are
+    // its own (7.8.3), and a page now names only what it uses.
+    pd_colour_spaces_used(out, alphas, 0, uses);
     let mut at: i32 = 0;
     let named: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while at < crate::port::cells_len(tape) {
@@ -3294,7 +3827,7 @@ pub(crate) fn pd_vector_form(fonts: &mut crate::port::Cells, images: &mut crate:
     pw_close(out);
     return obj;
 }
-pub(crate) fn pd_xobject(fonts: &mut crate::port::Cells, images: &mut crate::port::Cells, image_data: &mut crate::port::Cells, id: i32, xobjects: &mut crate::port::Cells, body: &mut crate::port::Cells, palette: &mut crate::port::Cells, mask: &mut crate::port::Cells, mut none: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, x: i32, xrgb: i32) -> i32 {
+pub(crate) fn pd_xobject(fonts: &mut crate::port::Cells, images: &mut crate::port::Cells, image_data: &mut crate::port::Cells, id: i32, xobjects: &mut crate::port::Cells, body: &mut crate::port::Cells, palette: &mut crate::port::Cells, mask: &mut crate::port::Cells, mut none: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, x: i32, xrgb: i32, alphas: &mut crate::port::Cells) -> i32 {
     // One image's XObject by the writer its kind names. Answers the
     // object number, or -1 for one the writer refuses.
     // 
@@ -3309,7 +3842,7 @@ pub(crate) fn pd_xobject(fonts: &mut crate::port::Cells, images: &mut crate::por
     // naming it with `/SMask`. `none` is an arena this empties to be
     // the mask's absent palette.
     if pd_vector_kind(pd_image_cell(images, id, 6)) == 1 {
-        return pd_vector_form(fonts, images, id, xobjects, body, out, xref, xform);
+        return pd_vector_form(fonts, images, id, xobjects, body, out, xref, xform, alphas);
     }
     let mut colour_space: i32 = -1;
     // B13: under PDF/X-1a an image's profile is not carried -- X-1a has
@@ -4422,7 +4955,7 @@ pub(crate) fn pd_form_objects(fields: &mut crate::port::Cells, pre: i32, abase: 
             pw_dict_open(out);
             pw_space(out);
             af_ap_head(out, af_w(fields, w, afw_w()), af_w(fields, w, afw_h()));
-            pd_resources(out, fonts, alphas, xobjects, patterns, pobjs, af_w(fields, w, afw_page()), forms, ffirst, pics);
+            pd_resources_of(out, fonts, alphas, xobjects, patterns, pobjs, af_w(fields, w, afw_page()), forms, ffirst, pics, buf, 0, crate::port::cells_len(buf));
             pd_n_length(out);
             pw_space(out);
             if flate == 1 {
@@ -5153,7 +5686,7 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
                     pd_copy(pbuf, imgbytes, pd_image_cell(images, id, 8), pd_image_cell(images, id, 9));
                     pd_copy(zout, imgbytes, pd_image_cell(images, id, 10), pd_image_cell(images, id, 11));
                 }
-                let obj: i32 = pd_xobject(fonts, images, imgbytes, id, xobjects, buf, pbuf, zout, ztmp, out, xref, xform, jb_pdfx(job), xrgb);
+                let obj: i32 = pd_xobject(fonts, images, imgbytes, id, xobjects, buf, pbuf, zout, ztmp, out, xref, xform, jb_pdfx(job), xrgb, states);
                 // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
                 // is a component count with no colour space -- and
                 // `pd-ops` asked `pd-drawable`, which cannot see

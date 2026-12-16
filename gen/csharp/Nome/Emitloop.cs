@@ -1291,6 +1291,9 @@ internal static class Emitloop {
                 Port.CellsPush(psizes, bw);
                 Port.CellsPush(psizes, bh);
             }
+            // D1756: the names the page's finished operators use, which are
+            // its `/Resources` (`pd-pics-uses`).
+            Pdfdl.PdPicsUses(pics, pg, ops);
             pg += 1;
         }
         if (Port.CellsLen(wspans) > 0) {

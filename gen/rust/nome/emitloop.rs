@@ -1332,6 +1332,9 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
             crate::port::cells_push(psizes, bw);
             crate::port::cells_push(psizes, bh);
         }
+        // D1756: the names the page's finished operators use, which are
+        // its `/Resources` (`pd-pics-uses`).
+        pd_pics_uses(pics, pg, ops);
         pg += 1;
     }
     if crate::port::cells_len(wspans) > 0 {

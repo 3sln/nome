@@ -1,0 +1,25 @@
+# D1756/D1757: the PDF's bytes and emission's Go allocation (TotalAlloc) and CPU (user+sys, min of three)
+# of D1748's prof harness (data/d1748/prof.go.txt, built by buildprof.sh), main (1358b636d) against the
+# change, base and change run in turn a document. Documents: masks-n from data/d1748/mkdocs.py (a box masked
+# by an inline SVG mask a page); late-n and tall-n from mkdocs.py here (a masked and a clipped box a page,
+# the resources after the content; the same boxes on one 30,000px page, TALL=1).
+#
+#                 PDF bytes                                   emission alloc                    emission CPU
+masks  main  1,157,883 (100) -> 67,754,796 (800) 58.5x    3.71e+07 -> 1.19e+09 32.1x    0.024 -> 0.570 s 23.8x
+masks  after   140,651       ->  1,042,863        7.41x   2.09e+07 -> 1.27e+08  6.07x   0.018 -> 0.131 s  7.3x
+late   main  3,123,351 (100) -> 193,890,252 (800) 62.1x   8.21e+07 -> 4.25e+09 51.8x    0.044 -> 1.673 s 38.0x
+late   after   220,422       ->   1,686,929        7.65x  2.59e+07 -> 1.71e+08  6.61x   0.025 -> 0.214 s  8.6x
+tall   main    713,730 (50)  ->  41,908,313 (400) 58.7x   3.48e+07 -> 1.40e+09 40.1x    0.016 -> 0.422 s 26.4x
+tall   after    99,129       ->     705,111        7.11x  1.49e+07 -> 6.74e+07  4.53x   0.011 -> 0.071 s  6.5x
+# Projection is unchanged by D1756 (masks 1.905e+07 / 1.668e+08 both arms; late 2.172e+07 / 1.926e+08).
+#
+# Engine rows (`bb engine "D1756"`, kin/scripts/engine.go): the file of late-50 -> late-400, fixed 7.28x,
+# every page naming every state again (mutant 1) 47.3x, bound 18; the law (each dictionary's /Hn and /Fmn
+# entries = its stream's uses, 100 and 100 on 50 pages) RED under mutant 1 (5,000 states named) and mutant 2
+# (a form taking its page's dictionary: 300 states and 300 forms named for 100 used); mutant 3 (a rehash of
+# the recording losing a use row's number) RED in D1651's "every name a page draws is defined".
+# D1757: a CSS mask's and clip's lookups (`sg-css-mask`, `sc-css-clip`, n each) on ~100n nodes with the
+# resources LAST, 100 -> 800, CPU min of three: fixed 8.74x (7.82x at 50 -> 400), `gr-find-in` walking as
+# `gr-find` (mutant 1) 50.1x (42.9x at 50 -> 400), bound 21; the law (the index answers the walk's on
+# duplicate, nested, missing, empty and fallback references) RED under mutant 2 (chains in reverse node
+# order: `url("#a3")` the walk 16, the index 220).

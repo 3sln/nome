@@ -32,6 +32,67 @@
           (if (== (bytes-len name) (- end start))
             (do (while (and (< i (bytes-len name)) (== (blob-u8 (bytes-blob name) i) (blob-u8 raw (+ start i)))) (set i (+ i 1)))
                 (if (== i (bytes-len name)) (return el)))) (set el (+ el 1)))))) (return -1))
+;; D1757 (ST40 (e)): ONE ID INDEX A DOCUMENT. `gr-find` walks the nodes to
+;; the first element of the id, so a resource defined after the content cost
+;; every masked or clipped box the document (19.2x the CPU for 8x the boxes
+;; with the resources last, 8.3x with them first). `gr-index` reads every
+;; node's id once into chains a bucket, keyed by the id's bytes, each chain
+;; in node order, so `gr-find-in` answers what `gr-find` answers -- the first
+;; element in node order whose id is the reference's -- from one chain. The
+;; arena: the bucket count, the entry count, a head a bucket, then (element,
+;; next) an entry; EMPTY IS NO INDEX and `gr-find-in` walks as `gr-find`
+;; does. An empty name (`url(#)`) is `gr-find`'s own answer, asked of it.
+(defn ^I32 gr-name-hash [^Blob b ^I32 from ^I32 to]
+  (let [^:mut ^I32 h 5381 ^:mut ^I32 i from]
+    (while (< i to)
+      (do (set h (rem (+ (* h 33) (blob-u8 b i)) 1000003))
+          (set i (+ i 1))))
+    (return h)))
+(defn ^:pub ^I32 gr-index [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells ids]
+  (cells-drop ids 0)
+  (let [^Bytes name (new-bytes) ^Cells found (new-cells) ^:mut ^I32 el 0 ^:mut ^I32 buckets 1]
+    (while (< el (node-count nodes))
+      (do (sd-attr nodes attrs text el (sn-id) 0 name)
+          (if (> (bytes-len name) 0)
+            (do (cells-push found el)
+                (cells-push found (gr-name-hash (bytes-blob name) 0 (bytes-len name)))))
+          (set el (+ el 1))))
+    (let [^I32 n (quot (cells-len found) 2)]
+      (while (< buckets (* n 2)) (set buckets (* buckets 2)))
+      (cells-push ids buckets) (cells-push ids n)
+      (let [^:mut ^I32 b 0] (while (< b buckets) (do (cells-push ids -1) (set b (+ b 1)))))
+      (comment "The last element first, so each chain's head is its first in node order.")
+      (let [^:mut ^I32 k (- n 1) ^:mut ^I32 entry 0]
+        (while (>= k 0)
+          (let [^I32 slot (+ 2 (rem (cells-at found (+ (* k 2) 1)) buckets))]
+            (cells-push ids (cells-at found (* k 2)))
+            (cells-push ids (cells-at ids slot))
+            (cells-set ids slot entry)
+            (set entry (+ entry 1))
+            (set k (- k 1)))))))
+  (return (cells-len ids)))
+(defn ^:pub ^I32 gr-find-in [^Cells ids ^Cells nodes ^Cells attrs ^Cells text ^Blob raw]
+  (if (< (cells-len ids) 2) (return (gr-find nodes attrs text raw)))
+  (let [^:mut ^I32 start 0 ^:mut ^I32 end (blob-len raw)]
+    (comment "The name as `gr-find` cuts it.")
+    (while (and (< start end) (!= (blob-u8 raw start) 35)) (set start (+ start 1)))
+    (if (== start end) (return -1)) (set start (+ start 1))
+    (let [^:mut ^I32 stop start]
+      (while (and (< stop end) (and (and (!= (blob-u8 raw stop) 41) (!= (blob-u8 raw stop) 39))
+                                    (and (!= (blob-u8 raw stop) 34) (> (blob-u8 raw stop) 32)))) (set stop (+ stop 1)))
+      (set end stop))
+    (while (and (> end start) (or (or (== (blob-u8 raw (- end 1)) 41) (== (blob-u8 raw (- end 1)) 39)) (or (== (blob-u8 raw (- end 1)) 34) (== (blob-u8 raw (- end 1)) 32)))) (set end (- end 1)))
+    (if (== end start) (return (gr-find nodes attrs text raw)))
+    (let [^I32 buckets (cells-at ids 0) ^I32 heads 2 ^Bytes name (new-bytes)
+          ^:mut ^I32 r (cells-at ids (+ heads (rem (gr-name-hash raw start end) buckets)))]
+      (while (>= r 0)
+        (let [^I32 at (+ (+ heads buckets) (* r 2)) ^I32 el (cells-at ids at) ^:mut ^I32 i 0]
+          (sd-attr nodes attrs text el (sn-id) 0 name)
+          (if (== (bytes-len name) (- end start))
+            (do (while (and (< i (bytes-len name)) (== (blob-u8 (bytes-blob name) i) (blob-u8 raw (+ start i)))) (set i (+ i 1)))
+                (if (== i (bytes-len name)) (return el))))
+          (set r (cells-at ids (+ at 1)))))))
+  (return -1))
 (defn ^:pub ^I32 gr-chain [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Cells out]
   (let [^:mut ^I32 current el ^:mut ^I32 depth 0]
     (while (and (>= current 0) (< depth 64))

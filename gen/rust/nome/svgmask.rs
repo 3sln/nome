@@ -13,7 +13,7 @@ use crate::nome::svgparse::*;
 use crate::nome::vectorpath::*;
 use crate::nome::webp::*;
 
-pub fn sm_key(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, key: i32) -> i32 {
+pub fn sm_key(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, ids: &mut crate::port::Cells, key: i32) -> i32 {
     let at: i32 = key - 1;
     let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
     let mut i: i32 = 0;
@@ -41,7 +41,7 @@ pub fn sm_key(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, te
     if (start >= crate::port::blob_len(b)) || (crate::port::blob_u8(b, start) != 35) {
         return -1;
     }
-    return gr_find(nodes, attrs, text, b);
+    return gr_find_in(ids, nodes, attrs, text, b);
 }
 pub fn sm_region(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, vw: i32, vh: i32, r#box: &mut crate::port::Cells, mut region: &mut crate::port::Cells, mut matrix: &mut crate::port::Cells) -> i32 {
     let units: &mut Vec<u8> = &mut Vec::<u8>::new();

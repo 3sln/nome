@@ -49,6 +49,99 @@ pub fn gr_find(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, t
     }
     return -1;
 }
+pub(crate) fn gr_name_hash(b: &[u8], from: i32, to: i32) -> i32 {
+    let mut h: i32 = 5381;
+    let mut i: i32 = from;
+    while i < to {
+        h = ((h * 33) + crate::port::blob_u8(b, i)) % 1000003;
+        i += 1;
+    }
+    return h;
+}
+pub fn gr_index(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut ids: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(ids, 0);
+    let name: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let found: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut el: i32 = 0;
+    let mut buckets: i32 = 1;
+    while el < node_count(nodes) {
+        sd_attr(nodes, attrs, text, el, sn_id(), 0, name);
+        if ((name).len() as i32) > 0 {
+            crate::port::cells_push(found, el);
+            crate::port::cells_push(found, gr_name_hash(&(name)[..], 0, (name).len() as i32));
+        }
+        el += 1;
+    }
+    let n: i32 = crate::port::cells_len(found) / 2;
+    while buckets < (n * 2) {
+        buckets *= 2;
+    }
+    crate::port::cells_push(ids, buckets);
+    crate::port::cells_push(ids, n);
+    let mut b: i32 = 0;
+    while b < buckets {
+        crate::port::cells_push(ids, -1);
+        b += 1;
+    }
+    // The last element first, so each chain's head is its first in node order.
+    let mut k: i32 = n - 1;
+    let mut entry: i32 = 0;
+    while k >= 0 {
+        let slot: i32 = 2 + (crate::port::cells_at(found, (k * 2) + 1) % buckets);
+        crate::port::cells_push(ids, crate::port::cells_at(found, k * 2));
+        crate::port::cells_push(ids, crate::port::cells_at(ids, slot));
+        crate::port::cells_set(ids, slot, entry);
+        entry += 1;
+        k -= 1;
+    }
+    return crate::port::cells_len(ids);
+}
+pub fn gr_find_in(ids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, raw: &[u8]) -> i32 {
+    if crate::port::cells_len(ids) < 2 {
+        return gr_find(nodes, attrs, text, raw);
+    }
+    let mut start: i32 = 0;
+    let mut end: i32 = crate::port::blob_len(raw);
+    // The name as `gr-find` cuts it.
+    while (start < end) && (crate::port::blob_u8(raw, start) != 35) {
+        start += 1;
+    }
+    if start == end {
+        return -1;
+    }
+    start += 1;
+    let mut stop: i32 = start;
+    while (stop < end) && (((crate::port::blob_u8(raw, stop) != 41) && (crate::port::blob_u8(raw, stop) != 39)) && ((crate::port::blob_u8(raw, stop) != 34) && (crate::port::blob_u8(raw, stop) > 32))) {
+        stop += 1;
+    }
+    end = stop;
+    while (end > start) && (((crate::port::blob_u8(raw, end - 1) == 41) || (crate::port::blob_u8(raw, end - 1) == 39)) || ((crate::port::blob_u8(raw, end - 1) == 34) || (crate::port::blob_u8(raw, end - 1) == 32))) {
+        end -= 1;
+    }
+    if end == start {
+        return gr_find(nodes, attrs, text, raw);
+    }
+    let buckets: i32 = crate::port::cells_at(ids, 0);
+    let heads: i32 = 2;
+    let name: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut r: i32 = crate::port::cells_at(ids, heads + (gr_name_hash(raw, start, end) % buckets));
+    while r >= 0 {
+        let at: i32 = (heads + buckets) + (r * 2);
+        let el: i32 = crate::port::cells_at(ids, at);
+        let mut i: i32 = 0;
+        sd_attr(nodes, attrs, text, el, sn_id(), 0, name);
+        if ((name).len() as i32) == (end - start) {
+            while (i < ((name).len() as i32)) && (crate::port::blob_u8(&(name)[..], i) == crate::port::blob_u8(raw, start + i)) {
+                i += 1;
+            }
+            if i == ((name).len() as i32) {
+                return el;
+            }
+        }
+        r = crate::port::cells_at(ids, at + 1);
+    }
+    return -1;
+}
 pub fn gr_chain(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
     let mut current: i32 = el;
     let mut depth: i32 = 0;

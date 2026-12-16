@@ -1291,6 +1291,9 @@ final class Emitloop {
                 Port.cellsPush(psizes, bw);
                 Port.cellsPush(psizes, bh);
             }
+            // D1756: the names the page's finished operators use, which are
+            // its `/Resources` (`pd-pics-uses`).
+            Pdfdl.pdPicsUses(pics, pg, ops);
             pg += 1;
         }
         if (Port.cellsLen(wspans) > 0) {

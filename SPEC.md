@@ -5881,9 +5881,9 @@ before what only the last page settles (owner, 2026-12-10):
    them in the spill and writes them as those forms instead);
 3. the graphics-state and colour-profile objects, the pictures, patterns and
    group forms, the interactive form's objects;
-4. the annotations, then the page objects (each names every face and alpha
-   of the document, so it is final only after the last page, and the
-   pictures it draws -- see below);
+4. the annotations, then the page objects (each names the resources its
+   content stream uses -- see below -- at numbers some of which, the
+   fonts', are final only after the last page);
 5. the fonts -- a face's subset, widths and ToUnicode need every page's
    glyphs -- each Type 0 font at the number pages already name
    (`pw-reserve`, written by `pw-open-at`), its descendant, descriptor,
@@ -5905,11 +5905,24 @@ file identifier that hashes the file moved.
 A page's `/Resources /XObject` names the pictures that page draws, ONE NAME
 AN XOBJECT (D1651): the name is the picture's first use on the page
 (`/Im<id>`), and a later use of the same bytes on the page -- one XObject
-since D929 -- is drawn by that name. A group form, a widget's appearance
-stream and an imposed job's page form take their page's dictionary. Until
-D1651 every page named every picture of the document, a name a use, so a
-320-page catalogue showing one icon 64,000 times was a 330 MB file; it is
-1.2 MB. Pictures are still written whether or not a page draws them.
+since D929 -- is drawn by that name. Until D1651 every page named every
+picture of the document, a name a use, so a 320-page catalogue showing one
+icon 64,000 times was a 330 MB file; it is 1.2 MB. Pictures are still
+written whether or not a page draws them.
+
+EVERY RESOURCE DICTIONARY HOLDS WHAT ITS STREAM USES AND NOTHING ELSE
+(D1756; ISO 32000-1 7.8.3): a page's, a group form's, a widget appearance
+stream's and an SVG or MathML picture's form's `/Font`, `/ExtGState`
+(alphas `/A<a>`, mask states `/H<n>`, blends `/B<m>`), `/XObject`,
+`/Pattern` and `/ColorSpace` (`/ICC<n>`) entries are the names its content
+stream's operators use (`gs`, `Tf`, `Do`, `scn`/`SCN`, `cs`/`CS`), read off
+the stream as it is made (`pd-stream-uses`), each kind in number order. The
+names are the writer's own, so a name means what it meant before. A group
+form has its own dictionary, not its page's; an imposed job's page form
+takes its page's. Until D1756 every page and form named every alpha and mask
+state of the document and every face (and a form its page's pictures, forms
+and patterns), so a document of n masked boxes was n states on each of n
+pages and forms: 800 masked pages were a 67.8 MB file; they are 1.0 MB.
 
 
 ---

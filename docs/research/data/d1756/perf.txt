@@ -1,0 +1,4 @@
+small40: CPU base min 1.080 med 1.262  new min 1.083 med 1.259  ratio min 1.003 med 0.998  alloc 5.62e+08 -> 5.61e+08 (0.999x)
+book24: CPU base min 1.231 med 1.376  new min 1.241 med 1.308  ratio min 1.008 med 0.951  alloc 7.17e+08 -> 7.05e+08 (0.983x)
+masks800: CPU base min 0.829 med 0.857  new min 0.410 med 0.434  ratio min 0.495 med 0.507  alloc 1.36e+09 -> 2.94e+08 (0.216x)
+late800: CPU base min 1.955 med 2.012  new min 0.525 med 0.546  ratio min 0.268 med 0.272  alloc 4.45e+09 -> 3.64e+08 (0.082x)

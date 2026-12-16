@@ -58,6 +58,7 @@ import (
 	"nome/unitfaces"
 	"nome/svgpaint"
 	"nome/svgclip"
+	"nome/svggradient"
 	"nome/usedlen"
 	"nome/marker"
 	"nome/metrics"
@@ -646,15 +647,15 @@ func main() {
 			el := d.DocumentElement()
 			best := math.Inf(1)
 			for r := 0; r < 3; r++ {
-				styles, values := port.NewCells(), port.NewCells()
+				styles, values, mids, cids := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
 				t0 := cpuNow()
 				for i := 0; i < n; i++ {
 					out, clip, box := port.NewCells(), port.NewCells(), port.NewCells()
 					for _, v := range []int32{0, 0, 320, 320} {
 						port.CellsPush(box, v)
 					}
-					svgpaint.SgCssMask(d.Nodes, d.Attrs, d.Text, []byte("url(#m)"), el, 20, 20, 1, styles, values, out)
-					svgclip.ScCssClip(d.Nodes, d.Attrs, d.Text, []byte("url(#c)"), 320, 320, box, styles, values, clip)
+					svgpaint.SgCssMask(d.Nodes, d.Attrs, d.Text, []byte("url(#m)"), el, 20, 20, 1, styles, values, mids, out)
+					svgclip.ScCssClip(d.Nodes, d.Attrs, d.Text, []byte("url(#c)"), 320, 320, box, styles, values, cids, clip)
 					if port.CellsLen(out) == 0 || port.CellsLen(clip) == 0 {
 						return -1
 					}
@@ -772,6 +773,119 @@ func main() {
 			return "the whole fill's"
 		}
 		check("D1749 footnote areas read their own: each call's lengths, cell for cell", lawVerdict(), "the whole fill's")
+	}
+
+	// D1756, D1757 (B21 ST40 (e)): WHAT A MASKED OR CLIPPED BOX COSTS THE
+	// FILE AND THE LOOKUP. Every page's and form's `/Resources` named every
+	// mask state of the document (`pd-resources-reg`), so the file was
+	// boxes x pages; and `gr-find` walked the nodes to the first element of
+	// the id, so a resource defined after the content cost each box the
+	// document.
+	if filter == "" || strings.Contains("D1756 D1757 a stream names what it uses, a resource is found by its id", filter) {
+		late := func(n, filler int) string {
+			var b strings.Builder
+			b.WriteString(`<style>p{margin:0;break-before:page;height:20px}.m{mask:url(#m);width:20px;height:20px;background:blue}` +
+				`.c{clip-path:url(#c);width:20px;height:20px;background:red}</style>`)
+			for i := 0; i < n; i++ {
+				fmt.Fprintf(&b, `<p>Page %d</p><div class=m></div><div class=c></div>%s`, i, strings.Repeat("<i></i>", filler))
+			}
+			b.WriteString(`<svg width=0 height=0><mask id=m><rect width=10 height=10 fill=white /></mask>` +
+				`<clipPath id=c><rect width=5 height=5 /></clipPath></svg>`)
+			return b.String()
+		}
+		gmed := nomeapi.Medium{Inline: 200 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}
+		file := func(src string) []byte {
+			e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+			d := mustNome(e.Expand(src))
+			mustNome(d.Resolve(e))
+			p := mustNome(e.Project(d, gmed))
+			return mustNome(e.Emit(p, d))
+		}
+		// D1756: the file of n pages, each a masked and a clipped box, at
+		// 50 and 400. Fixed 7.3x for 8x the pages; every page naming every
+		// state again (D1756's first mutant) 47.3x; the bound 18.
+		fsmall, flarge := file(late(50, 10)), file(late(400, 10))
+		judge("D1756 a stream names what it uses: the file's bytes (ST40 (e))", float64(len(fsmall)), float64(len(flarge)), 8, "bytes", 18)
+		// And the law, read back from the 50-page file: each dictionary's mask
+		// states and forms are the ones its stream uses -- every `/Hn` and
+		// `/Fmn` entry of the file (page and form dictionaries are not in an
+		// object stream here) against every `/Hn gs` and `/Fmn Do` of the
+		// inflated content streams: a masked and a clipped box a page, each
+		// drawn through a luminosity mask (`/Hn gs`, the clip path its
+		// shape's), so 100 states over the 50 pages.
+		entries := func(re string) int { return len(regexp.MustCompile(re).FindAllIndex(fsmall, -1)) }
+		uses := map[string]int{}
+		for _, at := range regexp.MustCompile(`stream\r?\n`).FindAllIndex(fsmall, -1) {
+			zr, err := zlib.NewReader(bytes.NewReader(fsmall[at[1]:]))
+			if err != nil {
+				continue
+			}
+			body, _ := io.ReadAll(zr)
+			uses["H"] += len(regexp.MustCompile(`/H\d+ gs\b`).FindAllIndex(body, -1))
+			uses["Fm"] += len(regexp.MustCompile(`/Fm\d+ Do\b`).FindAllIndex(body, -1))
+		}
+		check("D1756 a stream names what it uses: each dictionary's mask states and forms are its stream's",
+			fmt.Sprintf("%d states named, %d used; %d forms named, %d used", entries(`/H\d+ <<`), uses["H"], entries(`/Fm\d+ \d+ 0 R`), uses["Fm"]),
+			fmt.Sprintf("100 states named, 100 used; %d forms named, %d used", uses["Fm"], uses["Fm"]))
+		// D1757: the id index a CSS mask or clip path's lookups read
+		// (`gr-index`, held by `hm-build`/`hc-build` with the cascade): n
+		// masked and n clipped boxes of a document of ~100n nodes with the
+		// resources LAST, each asking `sg-css-mask` and `sc-css-clip`, at 100
+		// and 800. TIMED, min of three, only the asking (a walk allocates
+		// nothing). Fixed 8.7x; `gr-find-in` walking as `gr-find` (D1757's
+		// first mutant) 50.1x; the bound 21.
+		lookupWork := func(n int) float64 {
+			e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+			d := mustNome(e.Expand(late(n, 100)))
+			el := d.DocumentElement()
+			best := math.Inf(1)
+			for r := 0; r < 3; r++ {
+				styles, values, mids, cids := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
+				t0 := cpuNow()
+				for i := 0; i < n; i++ {
+					out, clip, box := port.NewCells(), port.NewCells(), port.NewCells()
+					for _, v := range []int32{0, 0, 320, 320} {
+						port.CellsPush(box, v)
+					}
+					svgpaint.SgCssMask(d.Nodes, d.Attrs, d.Text, []byte("url(#m)"), el, 20, 20, 1, styles, values, mids, out)
+					svgclip.ScCssClip(d.Nodes, d.Attrs, d.Text, []byte("url(#c)"), 320, 320, box, styles, values, cids, clip)
+					if port.CellsLen(out) == 0 || port.CellsLen(clip) == 0 {
+						return -1
+					}
+				}
+				best = math.Min(best, cpuNow()-t0)
+			}
+			return best
+		}
+		ksmall, klarge := lookupWork(100), lookupWork(800)
+		check("D1757 a resource is found by its id: each mask and clip drawn", fmt.Sprint(ksmall > 0, klarge > 0), "true true")
+		judge("D1757 a resource is found by its id: a CSS mask's and clip's lookups, the resources last (ST40 (e))", ksmall, klarge, 8, "CPU", 21)
+		// And the law: the index answers what the walk answers, for every
+		// reference a document of duplicate, nested and missing ids can ask
+		// -- each id, its `url()` and fallback spellings, a missing one, an
+		// empty one, one with no `#`.
+		lawIds := func() string {
+			e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+			var b strings.Builder
+			for i := 0; i < 60; i++ {
+				fmt.Fprintf(&b, `<div id="a%d"><span id="b%d">x</span><i id="a%d"></i></div>`, i%17, i%5, (i*7)%23)
+			}
+			b.WriteString(`<svg><mask id="m"><rect id="r" /></mask><g id=""></g></svg>`)
+			d := mustNome(e.Expand(b.String()))
+			ids := port.NewCells()
+			svggradient.GrIndex(d.Nodes, d.Attrs, d.Text, ids)
+			refs := []string{"#m", "url(#r)", "url('#m') green", `url("#a3")`, "#zz", "url(#)", "#", "m", "#a", "# m"}
+			for i := 0; i < 23; i++ {
+				refs = append(refs, fmt.Sprintf("#a%d", i), fmt.Sprintf("url(#b%d) none", i))
+			}
+			for _, r := range refs {
+				if w, x := svggradient.GrFind(d.Nodes, d.Attrs, d.Text, []byte(r)), svggradient.GrFindIn(ids, d.Nodes, d.Attrs, d.Text, []byte(r)); w != x {
+					return fmt.Sprintf("%q: the walk %d, the index %d", r, w, x)
+				}
+			}
+			return "the walk's"
+		}
+		check("D1757 a resource is found by its id: the index answers the walk's", lawIds(), "the walk's")
 	}
 
 	// D1618 (B21 ST11): MARGIN-BOX AND FLOW WORK GROWS LINEARLY WITH THE

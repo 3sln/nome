@@ -247,6 +247,7 @@ func HmBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 	var offsets *port.Cells = port.NewCells()
 	var sstyles *port.Cells = port.NewCells()
 	var svalues *port.Cells = port.NewCells()
+	var sids *port.Cells = port.NewCells()
 	var p int32 = 0
 	if os < 0 {
 		return 0
@@ -332,7 +333,7 @@ func HmBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 					var local *port.Cells = port.NewCells()
 					var translation *port.Cells = port.NewCells()
 					var total *port.Cells = port.NewCells()
-					svgpaint.SgCssMask(nodes, attrs, text, port.BytesBlob(reference), el, w, h, mode, sstyles, svalues, local)
+					svgpaint.SgCssMask(nodes, attrs, text, port.BytesBlob(reference), el, w, h, mode, sstyles, svalues, sids, local)
 					svgparse.SvMatrix(translation, 65536, 0, 0, 65536, x*16, y*16)
 					vectorpath.VpCompose(matrix, translation, total)
 					displaylist.DlPutTransform(gray, total)

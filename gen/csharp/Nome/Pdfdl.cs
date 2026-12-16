@@ -880,7 +880,8 @@ internal static class Pdfdl {
     }
     internal static int PdPicsRehash(Port.Cells pics, Port.Cells images, int buckets) {
         // Every row again under `buckets` chains, oldest first, so each
-        // chain's head is its newest row.
+        // chain's head is its newest row. D1756: a page's use row (an id
+        // below nought, `pd-pics-uses`) keeps its number and joins no chain.
         Port.Cells rows = Port.NewCells();
         int n = Port.CellsAt(pics, 1);
         int r = 0;
@@ -888,6 +889,7 @@ internal static class Pdfdl {
         while (r < n) {
             Port.CellsPush(rows, PdPicsRow(pics, r, 0));
             Port.CellsPush(rows, PdPicsRow(pics, r, 1));
+            Port.CellsPush(rows, PdPicsRow(pics, r, 2));
             r += 1;
         }
         Port.CellsDrop(pics, 0);
@@ -899,12 +901,16 @@ internal static class Pdfdl {
         }
         r = 0;
         while (r < n) {
-            int id = Port.CellsAt(rows, (r * 2) + 1);
-            int slot = 2 + (PdPicHash(images, id) % buckets);
-            Port.CellsPush(pics, Port.CellsAt(rows, r * 2));
+            int id = Port.CellsAt(rows, (r * 3) + 1);
+            Port.CellsPush(pics, Port.CellsAt(rows, r * 3));
             Port.CellsPush(pics, id);
-            Port.CellsPush(pics, Port.CellsAt(pics, slot));
-            Port.CellsSet(pics, slot, r);
+            if (id < 0) {
+                Port.CellsPush(pics, Port.CellsAt(rows, (r * 3) + 2));
+            } else {
+                int slot = 2 + (PdPicHash(images, id) % buckets);
+                Port.CellsPush(pics, Port.CellsAt(pics, slot));
+                Port.CellsSet(pics, slot, r);
+            }
             r += 1;
         }
         return 0;
@@ -2575,6 +2581,511 @@ internal static class Pdfdl {
         }
         return n;
     }
+    public static int PdUseFont() {
+        return 0;
+    }
+    public static int PdUseAlpha() {
+        return 1;
+    }
+    public static int PdUseMask() {
+        return 2;
+    }
+    public static int PdUseBlend() {
+        return 3;
+    }
+    public static int PdUsePicture() {
+        return 4;
+    }
+    public static int PdUseForm() {
+        return 5;
+    }
+    public static int PdUsePattern() {
+        return 6;
+    }
+    public static int PdUseIcc() {
+        return 7;
+    }
+    internal static int PdUseWhite(int c) {
+        if ((c == 32) || ((c == 10) || ((c == 13) || ((c == 9) || ((c == 12) || (c == 0)))))) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int PdUseRegular(int c) {
+        // Not white space and not one of 7.2.2's delimiters `()<>[]{}/%`.
+        if (PdUseWhite(c) == 1) {
+            return 0;
+        }
+        if ((c == 40) || ((c == 41) || ((c == 60) || ((c == 62) || ((c == 91) || ((c == 93) || ((c == 123) || ((c == 125) || ((c == 47) || (c == 37)))))))))) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int PdUseNumber(Port.Cells b, int from, int to) {
+        // The digits `b[from..to)` as a number, or -1 when they are not all
+        // digits or there are none.
+        if (from >= to) {
+            return -1;
+        }
+        int v = 0;
+        int i = from;
+        while (i < to) {
+            int c = Port.CellsAt(b, i);
+            if ((c < 48) || (c > 57)) {
+                return -1;
+            }
+            if (v > 200000000) {
+                return -1;
+            }
+            v = (v * 10) + (c - 48);
+            i += 1;
+        }
+        return v;
+    }
+    internal static int PdUsePush(Port.Cells uses, int kind, int n) {
+        // One pair, unless it is the pair just pushed (a run of glyph runs
+        // in one face names it again and again).
+        if (n < 0) {
+            return 0;
+        }
+        int wide = Port.CellsLen(uses);
+        if (wide >= 2) {
+            if ((Port.CellsAt(uses, wide - 2) == kind) && (Port.CellsAt(uses, wide - 1) == n)) {
+                return 0;
+            }
+        }
+        Port.CellsPush(uses, kind);
+        Port.CellsPush(uses, n);
+        return 1;
+    }
+    internal static int PdUseOperator(Port.Cells b, int at, int end, int ns, int ne, Port.Cells uses) {
+        // Operator `b[at..end)`, `b[ns..ne)` the last name among its
+        // operands (`ns` -1: none).
+        if (ns < 0) {
+            return 0;
+        }
+        int wide = end - at;
+        int c0 = Port.CellsAt(b, at);
+        int n0 = Port.CellsAt(b, ns);
+        int nlen = ne - ns;
+        if ((wide == 2) && ((c0 == 103) && (Port.CellsAt(b, at + 1) == 115))) {
+            // `gs`: /A<alpha>, /H<state>, /B<blend>.
+            if (n0 == 65) {
+                return PdUsePush(uses, PdUseAlpha(), PdUseNumber(b, ns + 1, ne));
+            }
+            if (n0 == 72) {
+                return PdUsePush(uses, PdUseMask(), PdUseNumber(b, ns + 1, ne));
+            }
+            if (n0 == 66) {
+                return PdUsePush(uses, PdUseBlend(), PdUseNumber(b, ns + 1, ne));
+            }
+            return 0;
+        }
+        if ((wide == 2) && ((c0 == 84) && (Port.CellsAt(b, at + 1) == 102))) {
+            // `Tf`: /F<face>.
+            if (n0 == 70) {
+                return PdUsePush(uses, PdUseFont(), PdUseNumber(b, ns + 1, ne));
+            }
+            return 0;
+        }
+        if ((wide == 2) && ((c0 == 68) && (Port.CellsAt(b, at + 1) == 111))) {
+            // `Do`: /Im<picture>, /Fm<form>.
+            if ((nlen >= 3) && (Port.CellsAt(b, ns + 1) == 109)) {
+                if (n0 == 73) {
+                    return PdUsePush(uses, PdUsePicture(), PdUseNumber(b, ns + 2, ne));
+                }
+                if (n0 == 70) {
+                    return PdUsePush(uses, PdUseForm(), PdUseNumber(b, ns + 2, ne));
+                }
+            }
+            return 0;
+        }
+        if ((wide == 3) && (((c0 == 115) || (c0 == 83)) && (((Port.CellsAt(b, at + 1) == 99) || (Port.CellsAt(b, at + 1) == 67)) && ((Port.CellsAt(b, at + 2) == 110) || (Port.CellsAt(b, at + 2) == 78))))) {
+            // `scn`/`SCN`: /P<pattern>.
+            if (n0 == 80) {
+                return PdUsePush(uses, PdUsePattern(), PdUseNumber(b, ns + 1, ne));
+            }
+            return 0;
+        }
+        if ((wide == 2) && (((c0 == 99) || (c0 == 67)) && ((Port.CellsAt(b, at + 1) == 115) || (Port.CellsAt(b, at + 1) == 83)))) {
+            // `cs`/`CS`: /ICC<slot>; `/Pattern` and the device spaces are no resource.
+            if ((nlen >= 4) && ((n0 == 73) && ((Port.CellsAt(b, ns + 1) == 67) && (Port.CellsAt(b, ns + 2) == 67)))) {
+                return PdUsePush(uses, PdUseIcc(), PdUseNumber(b, ns + 3, ne));
+            }
+            return 0;
+        }
+        return 0;
+    }
+    internal static int PdUseLess(Port.Cells a, int i, int j) {
+        int ki = Port.CellsAt(a, i * 2);
+        int kj = Port.CellsAt(a, j * 2);
+        if (ki < kj) {
+            return 1;
+        }
+        if (ki > kj) {
+            return 0;
+        }
+        if (Port.CellsAt(a, (i * 2) + 1) < Port.CellsAt(a, (j * 2) + 1)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int PdUsesTidy(Port.Cells uses) {
+        // The pairs in order of kind then number, each once (a merge a
+        // doubling width: n log n for a page of many names). Answers the count.
+        int n = Port.CellsLen(uses) / 2;
+        Port.Cells tmp = Port.NewCells();
+        int width = 1;
+        while (width < n) {
+            int lo = 0;
+            Port.CellsDrop(tmp, 0);
+            while (lo < n) {
+                int mid = lo + width;
+                int hi = lo + (width * 2);
+                if (mid > n) {
+                    mid = n;
+                }
+                if (hi > n) {
+                    hi = n;
+                }
+                int i = lo;
+                int j = mid;
+                while ((i < mid) || (j < hi)) {
+                    if ((i < mid) && ((j >= hi) || (PdUseLess(uses, j, i) == 0))) {
+                        Port.CellsPush(tmp, Port.CellsAt(uses, i * 2));
+                        Port.CellsPush(tmp, Port.CellsAt(uses, (i * 2) + 1));
+                        i += 1;
+                    } else {
+                        Port.CellsPush(tmp, Port.CellsAt(uses, j * 2));
+                        Port.CellsPush(tmp, Port.CellsAt(uses, (j * 2) + 1));
+                        j += 1;
+                    }
+                }
+                lo = hi;
+            }
+            Port.CellsDrop(uses, 0);
+            Port.CellsAppend(uses, tmp, 0, Port.CellsLen(tmp));
+            width *= 2;
+        }
+        Port.CellsDrop(tmp, 0);
+        int k = 0;
+        while (k < n) {
+            PdUsePush(tmp, Port.CellsAt(uses, k * 2), Port.CellsAt(uses, (k * 2) + 1));
+            k += 1;
+        }
+        Port.CellsDrop(uses, 0);
+        Port.CellsAppend(uses, tmp, 0, Port.CellsLen(tmp));
+        return Port.CellsLen(uses) / 2;
+    }
+    public static int PdStreamUses(Port.Cells b, int from, int to, Port.Cells uses) {
+        // The resources content stream `b[from..to)` names, appended to
+        // `uses` as (kind, number) pairs and tidied. 7.2's tokens: a comment,
+        // a literal string (nested parentheses, backslash escapes), a hex
+        // string, `<<` and `>>`, `[` and `]`, a name, and a regular run that is
+        // a number or an operator. nome writes no inline image.
+        int i = from;
+        int ns = -1;
+        int ne = -1;
+        while (i < to) {
+            int c = Port.CellsAt(b, i);
+            if (PdUseWhite(c) == 1) {
+                i += 1;
+            } else if (c == 37) {
+                while ((i < to) && ((Port.CellsAt(b, i) != 10) && (Port.CellsAt(b, i) != 13))) {
+                    i += 1;
+                }
+            } else if (c == 40) {
+                int depth = 0;
+                int open = 1;
+                while ((i < to) && (open == 1)) {
+                    int d = Port.CellsAt(b, i);
+                    if (d == 92) {
+                        i += 2;
+                    } else {
+                        if (d == 40) {
+                            depth += 1;
+                        }
+                        if (d == 41) {
+                            depth -= 1;
+                        }
+                        i += 1;
+                        if (depth == 0) {
+                            open = 0;
+                        }
+                    }
+                }
+            } else if (c == 60) {
+                if (((i + 1) < to) && (Port.CellsAt(b, i + 1) == 60)) {
+                    i += 2;
+                } else {
+                    while ((i < to) && (Port.CellsAt(b, i) != 62)) {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+            } else if (c == 47) {
+                int j = i + 1;
+                while ((j < to) && (PdUseRegular(Port.CellsAt(b, j)) == 1)) {
+                    j += 1;
+                }
+                ns = i + 1;
+                ne = j;
+                i = j;
+            } else if (PdUseRegular(c) == 0) {
+                i += 1;
+            } else {
+                int j = i;
+                while ((j < to) && (PdUseRegular(Port.CellsAt(b, j)) == 1)) {
+                    j += 1;
+                }
+                if (((c < 48) || (c > 57)) && ((c != 43) && ((c != 45) && (c != 46)))) {
+                    PdUseOperator(b, i, j, ns, ne, uses);
+                    ns = -1;
+                }
+                i = j;
+            }
+        }
+        return PdUsesTidy(uses);
+    }
+    public static int PdPicsUses(Port.Cells pics, int page, Port.Cells ops) {
+        // Page `page`'s finished operators read for their names and kept as
+        // the page's rows of the recording, after its pictures' (pages come
+        // in order). Nothing without a recording.
+        if (Port.CellsLen(pics) < 2) {
+            return 0;
+        }
+        Port.Cells uses = Port.NewCells();
+        int n = PdStreamUses(ops, 0, Port.CellsLen(ops), uses);
+        int k = 0;
+        while (k < n) {
+            Port.CellsPush(pics, page);
+            Port.CellsPush(pics, -2 - Port.CellsAt(uses, k * 2));
+            Port.CellsPush(pics, Port.CellsAt(uses, (k * 2) + 1));
+            k += 1;
+        }
+        Port.CellsSet(pics, 1, Port.CellsAt(pics, 1) + n);
+        return n;
+    }
+    internal static int PdPicsPageUses(Port.Cells pics, int page, Port.Cells uses) {
+        // Page `page`'s pairs off its rows, in their order (tidy already).
+        int r = PdPicsFirst(pics, page);
+        while ((r < Port.CellsAt(pics, 1)) && (PdPicsRow(pics, r, 0) == page)) {
+            int id = PdPicsRow(pics, r, 1);
+            if (id < 0) {
+                Port.CellsPush(uses, -2 - id);
+                Port.CellsPush(uses, PdPicsRow(pics, r, 2));
+            }
+            r += 1;
+        }
+        return Port.CellsLen(uses) / 2;
+    }
+    internal static int PdUsesAny(Port.Cells uses, int lo, int hi) {
+        int k = 0;
+        while (k < Port.CellsLen(uses)) {
+            int kind = Port.CellsAt(uses, k);
+            if ((kind >= lo) && (kind <= hi)) {
+                return 1;
+            }
+            k += 2;
+        }
+        return 0;
+    }
+    internal static int PdColourSpacesUsed(Port.Cells @out, Port.Cells alphas, int reg, Port.Cells uses) {
+        // `pd-colour-spaces` for the profile spaces `uses` names only.
+        int p = PdIccCount(alphas);
+        int @base = PdStateCount(alphas);
+        int any = 0;
+        int k = 0;
+        while (k < Port.CellsLen(uses)) {
+            int s = Port.CellsAt(uses, k + 1);
+            if ((Port.CellsAt(uses, k) == PdUseIcc()) && (s < p)) {
+                if (Port.CellsAt(alphas, @base + s) >= 0) {
+                    any = 1;
+                }
+            }
+            k += 2;
+        }
+        if (any == 0) {
+            if (reg == 1) {
+                Sheetplan.IpWriteRegistration(@out);
+            }
+            return 0;
+        }
+        Port.CellsPush(@out, 47);
+        Port.CellsPush(@out, 67);
+        Port.CellsPush(@out, 111);
+        Port.CellsPush(@out, 108);
+        Port.CellsPush(@out, 111);
+        Port.CellsPush(@out, 114);
+        Port.CellsPush(@out, 83);
+        Port.CellsPush(@out, 112);
+        Port.CellsPush(@out, 97);
+        Port.CellsPush(@out, 99);
+        Port.CellsPush(@out, 101);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictOpen(@out);
+        Pdfwrite.PwSpace(@out);
+        k = 0;
+        while (k < Port.CellsLen(uses)) {
+            int s = Port.CellsAt(uses, k + 1);
+            if ((Port.CellsAt(uses, k) == PdUseIcc()) && (s < p)) {
+                if (Port.CellsAt(alphas, @base + s) >= 0) {
+                    PdIccName(@out, s);
+                    Pdfwrite.PwSpace(@out);
+                    Pdfwrite.PwArrayOpen(@out);
+                    Port.CellsPush(@out, 47);
+                    Port.CellsPush(@out, 73);
+                    Port.CellsPush(@out, 67);
+                    Port.CellsPush(@out, 67);
+                    Port.CellsPush(@out, 66);
+                    Port.CellsPush(@out, 97);
+                    Port.CellsPush(@out, 115);
+                    Port.CellsPush(@out, 101);
+                    Port.CellsPush(@out, 100);
+                    Pdfwrite.PwSpace(@out);
+                    Pdfwrite.PwRef(@out, Port.CellsAt(alphas, @base + s));
+                    Pdfwrite.PwArrayClose(@out);
+                    Pdfwrite.PwSpace(@out);
+                }
+            }
+            k += 2;
+        }
+        if (reg == 1) {
+            Port.Cells r = Port.NewCells();
+            int i = 15;
+            Sheetplan.IpWriteRegistration(r);
+            while (i < (Port.CellsLen(r) - 3)) {
+                Port.CellsPush(@out, Port.CellsAt(r, i));
+                i += 1;
+            }
+        }
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwSpace(@out);
+        return 1;
+    }
+    internal static int PdResourcesListed(Port.Cells @out, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells pobjs, int ffirst, int reg, Port.Cells uses) {
+        // A `/Resources` of the pairs `uses` holds (tidy), each kind in
+        // number order, the dictionaries in `pd-resources-reg`'s order.
+        PdNResources(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictOpen(@out);
+        Pdfwrite.PwSpace(@out);
+        if (PdUsesAny(uses, PdUseFont(), PdUseFont()) == 1) {
+            int k = 0;
+            PdNFont(@out);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwDictOpen(@out);
+            Pdfwrite.PwSpace(@out);
+            while (k < Port.CellsLen(uses)) {
+                int fi = Port.CellsAt(uses, k + 1);
+                if ((Port.CellsAt(uses, k) == PdUseFont()) && (fi < Port.CellsLen(fonts))) {
+                    if (Port.CellsAt(fonts, fi) >= 0) {
+                        PdFontName(@out, fi);
+                        Pdfwrite.PwSpace(@out);
+                        Pdfwrite.PwRef(@out, Port.CellsAt(fonts, fi));
+                        Pdfwrite.PwSpace(@out);
+                    }
+                }
+                k += 2;
+            }
+            Pdfwrite.PwDictClose(@out);
+            Pdfwrite.PwSpace(@out);
+        }
+        if (PdUsesAny(uses, PdUseAlpha(), PdUseBlend()) == 1) {
+            int k = 0;
+            PdNExtgstate(@out);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwDictOpen(@out);
+            Pdfwrite.PwSpace(@out);
+            while (k < Port.CellsLen(uses)) {
+                int kind = Port.CellsAt(uses, k);
+                int v = Port.CellsAt(uses, k + 1);
+                if (kind == PdUseAlpha()) {
+                    PdStateName(@out, v);
+                    Pdfwrite.PwSpace(@out);
+                    Pdfwrite.PwDictOpen(@out);
+                    Pdfwrite.PwSpace(@out);
+                    PdNCa(@out);
+                    Pdfwrite.PwSpace(@out);
+                    PdChannel(@out, v);
+                    Pdfwrite.PwSpace(@out);
+                    Pdfwrite.PwDictClose(@out);
+                    Pdfwrite.PwSpace(@out);
+                }
+                if (kind == PdUseMask()) {
+                    PdPageMaskState(@out, 0 - v, xobjects);
+                }
+                if (kind == PdUseBlend()) {
+                    Pdfblend.PbResource(@out, v);
+                }
+                k += 2;
+            }
+            Pdfwrite.PwDictClose(@out);
+            Pdfwrite.PwSpace(@out);
+        }
+        if (PdUsesAny(uses, PdUsePicture(), PdUseForm()) == 1) {
+            int k = 0;
+            PdNXobject(@out);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwDictOpen(@out);
+            Pdfwrite.PwSpace(@out);
+            while (k < Port.CellsLen(uses)) {
+                int kind = Port.CellsAt(uses, k);
+                int v = Port.CellsAt(uses, k + 1);
+                if (kind == PdUsePicture()) {
+                    int obj = PdXobjectOf(xobjects, v);
+                    if (obj >= 0) {
+                        PdImageName(@out, v);
+                        Pdfwrite.PwSpace(@out);
+                        Pdfwrite.PwRef(@out, obj);
+                        Pdfwrite.PwSpace(@out);
+                    }
+                }
+                if (kind == PdUseForm()) {
+                    PdFormName(@out, v);
+                    Pdfwrite.PwSpace(@out);
+                    Pdfwrite.PwRef(@out, ffirst + v);
+                    Pdfwrite.PwSpace(@out);
+                }
+                k += 2;
+            }
+            Pdfwrite.PwDictClose(@out);
+            Pdfwrite.PwSpace(@out);
+        }
+        if (PdUsesAny(uses, PdUsePattern(), PdUsePattern()) == 1) {
+            int k = 0;
+            PdNPattern(@out);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwDictOpen(@out);
+            Pdfwrite.PwSpace(@out);
+            while (k < Port.CellsLen(uses)) {
+                int v = Port.CellsAt(uses, k + 1);
+                if ((Port.CellsAt(uses, k) == PdUsePattern()) && (v < Port.CellsLen(pobjs))) {
+                    PdPatternName(@out, v);
+                    Pdfwrite.PwSpace(@out);
+                    Pdfwrite.PwRef(@out, Port.CellsAt(pobjs, v));
+                    Pdfwrite.PwSpace(@out);
+                }
+                k += 2;
+            }
+            Pdfwrite.PwDictClose(@out);
+            Pdfwrite.PwSpace(@out);
+        }
+        PdColourSpacesUsed(@out, alphas, reg, uses);
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwSpace(@out);
+        return 1;
+    }
+    internal static int PdResourcesOf(Port.Cells @out, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, int page, Port.Cells forms, int ffirst, Port.Cells pics, Port.Cells bytes, int from, int wide) {
+        // A form's or an appearance stream's `/Resources`: with a recording,
+        // the names its own bytes use; without, its page's as before.
+        if (Port.CellsLen(pics) < 2) {
+            return PdResourcesReg(@out, fonts, alphas, xobjects, patterns, pobjs, page, forms, ffirst, 0, pics);
+        }
+        Port.Cells uses = Port.NewCells();
+        PdStreamUses(bytes, from, from + wide, uses);
+        return PdResourcesListed(@out, fonts, alphas, xobjects, pobjs, ffirst, 0, uses);
+    }
     internal static int PdResourcesReg(Port.Cells @out, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, int page, Port.Cells forms, int ffirst, int reg, Port.Cells pics) {
         // A page's `/Resources`, §7.8.3's `a dictionary containing any
         // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
@@ -2595,6 +3106,14 @@ internal static class Pdfdl {
         // optimisation with a walk behind it and is not taken.
         // D1651: WITH A RECORDING (`pics`), the pictures `page` drew, a name
         // each (`pd-pics-name`); without one, every picture in `xobjects`.
+        // D1756: WITH A RECORDING, WHAT THE PAGE'S STREAM NAMES AND NOTHING
+        // ELSE (`pd-pics-uses`, `pd-resources-listed`): the walk the paragraph
+        // above declined is the operators' own, read once as they are made.
+        if (Port.CellsLen(pics) >= 2) {
+            Port.Cells uses = Port.NewCells();
+            PdPicsPageUses(pics, page, uses);
+            return PdResourcesListed(@out, fonts, alphas, xobjects, pobjs, ffirst, reg, uses);
+        }
         int states = PdStateCount(alphas);
         int faces = Port.CellsLen(fonts);
         int own = Port.CellsLen(pics);
@@ -2874,7 +3393,7 @@ internal static class Pdfdl {
             PdNGroup(@out);
         }
         Pdfwrite.PwSpace(@out);
-        PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first, pics);
+        PdResourcesOf(@out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first, pics, buf, 0, Port.CellsLen(buf));
         if (Port.CellsLen(tags) > 0) {
             Tagged.StParentsKey(@out);
             Pdfwrite.PwInt(@out, (Port.CellsLen(sizes) / 2) + k);
@@ -3100,7 +3619,7 @@ internal static class Pdfdl {
         }
         return 0;
     }
-    internal static int PdVectorForm(Port.Cells fonts, Port.Cells images, int id, Port.Cells xobjects, Port.Cells tape, Port.Cells @out, Port.Cells xref, Port.Cells xform) {
+    internal static int PdVectorForm(Port.Cells fonts, Port.Cells images, int id, Port.Cells xobjects, Port.Cells tape, Port.Cells @out, Port.Cells xref, Port.Cells xform, Port.Cells alphas) {
         Port.Cells body = Port.NewCells();
         int w = PdImageCell(images, id, 2);
         int h = PdImageCell(images, id, 3);
@@ -3183,31 +3702,45 @@ internal static class Pdfdl {
         Pdfwrite.PwDictOpen(@out);
         Pdfgradient.PgColourResources(tape, masks, extra, @out, xform);
         Pdfpattern.PpResources(patternRefs, @out);
-        int ft = 0;
+        // D1756: the faces its stream sets (`/Fn .. Tf`), not every face.
+        Port.Cells uses = Port.NewCells();
         int hasText = 0;
-        while (ft < Port.CellsLen(tape)) {
-            if ((Displaylist.DlOp(tape, ft) == Displaylist.DlGlyphs()) || (Displaylist.DlOp(tape, ft) == 29)) {
-                hasText = 1;
+        int k = 0;
+        PdStreamUses(body, 0, Port.CellsLen(body), uses);
+        while (k < Port.CellsLen(uses)) {
+            if (Port.CellsAt(uses, k) == PdUseFont()) {
+                if (Port.CellsAt(uses, k + 1) < Port.CellsLen(fonts)) {
+                    if (Port.CellsAt(fonts, Port.CellsAt(uses, k + 1)) >= 0) {
+                        hasText = 1;
+                    }
+                }
             }
-            ft = Displaylist.DlNext(tape, ft);
+            k += 2;
         }
         if (hasText == 1) {
             PdNFont(@out);
             Pdfwrite.PwSpace(@out);
             Pdfwrite.PwDictOpen(@out);
-            int f = 0;
-            while (f < Port.CellsLen(fonts)) {
-                if (Port.CellsAt(fonts, f) >= 0) {
-                    PdFontName(@out, f);
-                    Pdfwrite.PwSpace(@out);
-                    Pdfwrite.PwRef(@out, Port.CellsAt(fonts, f));
-                    Pdfwrite.PwSpace(@out);
+            k = 0;
+            while (k < Port.CellsLen(uses)) {
+                int f = Port.CellsAt(uses, k + 1);
+                if ((Port.CellsAt(uses, k) == PdUseFont()) && (f < Port.CellsLen(fonts))) {
+                    if (Port.CellsAt(fonts, f) >= 0) {
+                        PdFontName(@out, f);
+                        Pdfwrite.PwSpace(@out);
+                        Pdfwrite.PwRef(@out, Port.CellsAt(fonts, f));
+                        Pdfwrite.PwSpace(@out);
+                    }
                 }
-                f += 1;
+                k += 2;
             }
             Pdfwrite.PwDictClose(@out);
             Pdfwrite.PwSpace(@out);
         }
+        // And the profile spaces it paints in (`/ICCn cs`), which until
+        // D1756 only its page's dictionary named: a form's resources are
+        // its own (7.8.3), and a page now names only what it uses.
+        PdColourSpacesUsed(@out, alphas, 0, uses);
         int at = 0;
         Port.Cells named = Port.NewCells();
         while (at < Port.CellsLen(tape)) {
@@ -3256,7 +3789,7 @@ internal static class Pdfdl {
         Pdfwrite.PwClose(@out);
         return obj;
     }
-    internal static int PdXobject(Port.Cells fonts, Port.Cells images, Port.Cells imageData, int id, Port.Cells xobjects, Port.Cells body, Port.Cells palette, Port.Cells mask, Port.Cells none, Port.Cells @out, Port.Cells xref, Port.Cells xform, int x, int xrgb) {
+    internal static int PdXobject(Port.Cells fonts, Port.Cells images, Port.Cells imageData, int id, Port.Cells xobjects, Port.Cells body, Port.Cells palette, Port.Cells mask, Port.Cells none, Port.Cells @out, Port.Cells xref, Port.Cells xform, int x, int xrgb, Port.Cells alphas) {
         // One image's XObject by the writer its kind names. Answers the
         // object number, or -1 for one the writer refuses.
         // 
@@ -3271,7 +3804,7 @@ internal static class Pdfdl {
         // naming it with `/SMask`. `none` is an arena this empties to be
         // the mask's absent palette.
         if (PdVectorKind(PdImageCell(images, id, 6)) == 1) {
-            return PdVectorForm(fonts, images, id, xobjects, body, @out, xref, xform);
+            return PdVectorForm(fonts, images, id, xobjects, body, @out, xref, xform, alphas);
         }
         int colourSpace = -1;
         // B13: under PDF/X-1a an image's profile is not carried -- X-1a has
@@ -4384,7 +4917,7 @@ internal static class Pdfdl {
                 Pdfwrite.PwDictOpen(@out);
                 Pdfwrite.PwSpace(@out);
                 Acroform.AfApHead(@out, Acroform.AfW(fields, w, Acroform.AfwW()), Acroform.AfW(fields, w, Acroform.AfwH()));
-                PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, Acroform.AfW(fields, w, Acroform.AfwPage()), forms, ffirst, pics);
+                PdResourcesOf(@out, fonts, alphas, xobjects, patterns, pobjs, Acroform.AfW(fields, w, Acroform.AfwPage()), forms, ffirst, pics, buf, 0, Port.CellsLen(buf));
                 PdNLength(@out);
                 Pdfwrite.PwSpace(@out);
                 if (flate == 1) {
@@ -5115,7 +5648,7 @@ internal static class Pdfdl {
                         PdCopy(pbuf, imgbytes, PdImageCell(images, id, 8), PdImageCell(images, id, 9));
                         PdCopy(zout, imgbytes, PdImageCell(images, id, 10), PdImageCell(images, id, 11));
                     }
-                    int obj = PdXobject(fonts, images, imgbytes, id, xobjects, buf, pbuf, zout, ztmp, @out, xref, xform, Pdfjob.JbPdfx(job), xrgb);
+                    int obj = PdXobject(fonts, images, imgbytes, id, xobjects, buf, pbuf, zout, ztmp, @out, xref, xform, Pdfjob.JbPdfx(job), xrgb, states);
                     // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
                     // is a component count with no colour space -- and
                     // `pd-ops` asked `pd-drawable`, which cannot see

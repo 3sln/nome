@@ -44,6 +44,99 @@ final class Svggradient {
         }
         return -1;
     }
+    public static int grNameHash(byte[] b, int from, int to) {
+        int h = 5381;
+        int i = from;
+        while (i < to) {
+            h = ((h * 33) + Port.blobU8(b, i)) % 1000003;
+            i += 1;
+        }
+        return h;
+    }
+    public static int grIndex(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells ids) {
+        Port.cellsDrop(ids, 0);
+        Port.Bytes name = Port.newBytes();
+        Port.Cells found = Port.newCells();
+        int el = 0;
+        int buckets = 1;
+        while (el < Dom.nodeCount(nodes)) {
+            Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snId(), 0, name);
+            if (Port.bytesLen(name) > 0) {
+                Port.cellsPush(found, el);
+                Port.cellsPush(found, grNameHash(Port.bytesBlob(name), 0, Port.bytesLen(name)));
+            }
+            el += 1;
+        }
+        int n = Port.cellsLen(found) / 2;
+        while (buckets < (n * 2)) {
+            buckets *= 2;
+        }
+        Port.cellsPush(ids, buckets);
+        Port.cellsPush(ids, n);
+        int b = 0;
+        while (b < buckets) {
+            Port.cellsPush(ids, -1);
+            b += 1;
+        }
+        // The last element first, so each chain's head is its first in node order.
+        int k = n - 1;
+        int entry = 0;
+        while (k >= 0) {
+            int slot = 2 + (Port.cellsAt(found, (k * 2) + 1) % buckets);
+            Port.cellsPush(ids, Port.cellsAt(found, k * 2));
+            Port.cellsPush(ids, Port.cellsAt(ids, slot));
+            Port.cellsSet(ids, slot, entry);
+            entry += 1;
+            k -= 1;
+        }
+        return Port.cellsLen(ids);
+    }
+    public static int grFindIn(Port.Cells ids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] raw) {
+        if (Port.cellsLen(ids) < 2) {
+            return grFind(nodes, attrs, text, raw);
+        }
+        int start = 0;
+        int end = Port.blobLen(raw);
+        // The name as `gr-find` cuts it.
+        while ((start < end) && (Port.blobU8(raw, start) != 35)) {
+            start += 1;
+        }
+        if (start == end) {
+            return -1;
+        }
+        start += 1;
+        int stop = start;
+        while ((stop < end) && (((Port.blobU8(raw, stop) != 41) && (Port.blobU8(raw, stop) != 39)) && ((Port.blobU8(raw, stop) != 34) && (Port.blobU8(raw, stop) > 32)))) {
+            stop += 1;
+        }
+        end = stop;
+        while ((end > start) && (((Port.blobU8(raw, end - 1) == 41) || (Port.blobU8(raw, end - 1) == 39)) || ((Port.blobU8(raw, end - 1) == 34) || (Port.blobU8(raw, end - 1) == 32)))) {
+            end -= 1;
+        }
+        if (end == start) {
+            return grFind(nodes, attrs, text, raw);
+        }
+        int buckets = Port.cellsAt(ids, 0);
+        int heads = 2;
+        Port.Bytes name = Port.newBytes();
+        int r = Port.cellsAt(ids, heads + (grNameHash(raw, start, end) % buckets));
+        while (r >= 0) {
+            int at = (heads + buckets) + (r * 2);
+            int el = Port.cellsAt(ids, at);
+            int i = 0;
+            Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snId(), 0, name);
+            if (Port.bytesLen(name) == (end - start)) {
+                while ((i < Port.bytesLen(name)) && (Port.blobU8(Port.bytesBlob(name), i) == Port.blobU8(raw, start + i))) {
+                    i += 1;
+                }
+                if (i == Port.bytesLen(name)) {
+                    return el;
+                }
+            }
+            r = Port.cellsAt(ids, at + 1);
+        }
+        return -1;
+    }
     public static int grChain(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, Port.Cells out) {
         int current = el;
         int depth = 0;

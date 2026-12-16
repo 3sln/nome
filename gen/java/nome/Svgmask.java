@@ -5,7 +5,7 @@ package com._3sln.nome;
 
 
 final class Svgmask {
-    public static int smKey(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int key) {
+    public static int smKey(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int key) {
         int at = key - 1;
         Port.Bytes raw = Port.newBytes();
         int i = 0;
@@ -33,7 +33,7 @@ final class Svgmask {
         if ((start >= Port.blobLen(b)) || (Port.blobU8(b, start) != 35)) {
             return -1;
         }
-        return Svggradient.grFind(nodes, attrs, text, b);
+        return Svggradient.grFindIn(ids, nodes, attrs, text, b);
     }
     public static int smRegion(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int vw, int vh, Port.Cells box, Port.Cells region, Port.Cells matrix) {
         Port.Bytes units = Port.newBytes();

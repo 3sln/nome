@@ -227,7 +227,7 @@ func ScBounds(tape *port.Cells, bounds *port.Cells) int32 {
 	return scTapeBounds(tape, identity, 0, bounds)
 }
 
-func scNode(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, parent *port.Cells, vw int32, vh int32, tolerance int32, depth int32, out *port.Cells) int32 {
+func scNode(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, el int32, parent *port.Cells, vw int32, vh int32, tolerance int32, depth int32, out *port.Cells) int32 {
 	if (depth > 64) || (port.CellsLen(out) > 1048576) {
 		return 0
 	}
@@ -259,7 +259,7 @@ func scNode(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 		if svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnHref(), 0, href) == 0 {
 			svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnHref(), 1, href)
 		}
-		var target int32 = svggradient.GrFind(nodes, attrs, text, port.BytesBlob(href))
+		var target int32 = svggradient.GrFindIn(ids, nodes, attrs, text, port.BytesBlob(href))
 		var rs *port.Cells = port.NewCells()
 		var rv *port.Cells = port.NewCells()
 		if target >= 0 {
@@ -276,12 +276,12 @@ func scNode(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 						return 0
 					}
 					displaylist.DlPutTransform(body, viewport)
-					if scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, target, computed, port.CellsAt(bases, 0), port.CellsAt(bases, 1), vectorpath.VpLocalTolerance(viewport, localTolerance), depth+1, body) == 0 {
+					if scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, ids, target, computed, port.CellsAt(bases, 0), port.CellsAt(bases, 1), vectorpath.VpLocalTolerance(viewport, localTolerance), depth+1, body) == 0 {
 						return 0
 					}
 					displaylist.DlPutUntransform(body)
 				}
-			} else if scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, target, computed, vw, vh, localTolerance, depth+1, body) == 0 {
+			} else if scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, ids, target, computed, vw, vh, localTolerance, depth+1, body) == 0 {
 				return 0
 			}
 			displaylist.DlPutUntransform(body)
@@ -305,13 +305,13 @@ func scNode(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 		}
 		var child int32 = dom.NodeAt(nodes, el, dom.NfFirst())
 		for child >= 0 {
-			if scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, child, computed, vw, vh, localTolerance, depth+1, body) == 0 {
+			if scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, child, computed, vw, vh, localTolerance, depth+1, body) == 0 {
 				return 0
 			}
 			child = dom.NodeAt(nodes, child, dom.NfNext())
 		}
 	}
-	if ScWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, el, computed, vw, vh, localTolerance, depth+1, body, effect) == 0 {
+	if ScWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, localTolerance, depth+1, body, effect) == 0 {
 		return 0
 	}
 	displaylist.DlPutTransform(out, local)
@@ -320,7 +320,7 @@ func scNode(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 	return 1
 }
 
-func scResource(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, tolerance int32, depth int32, content *port.Cells, referenceBox *port.Cells, out *port.Cells) int32 {
+func scResource(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, tolerance int32, depth int32, content *port.Cells, referenceBox *port.Cells, out *port.Cells) int32 {
 	computedV := computed.V
 	contentV := content.V
 	if (depth > 64) || (int32(len(contentV)) > 1048576) {
@@ -346,7 +346,7 @@ func scResource(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.
 	var ch int32 = vh
 	var clipTolerance int32 = tolerance
 	scCopyRaw(styles, values, computedV[27], reference)
-	var clip int32 = svggradient.GrFind(nodes, attrs, text, port.BytesBlob(reference))
+	var clip int32 = svggradient.GrFindIn(ids, nodes, attrs, text, port.BytesBlob(reference))
 	if clip < 0 {
 		svgasset.SaCopy(content, 0, int32(len(contentV)), out)
 		return 1
@@ -389,7 +389,7 @@ func scResource(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.
 	svgstyle.SsSourceCompute(nodes, styles, values, clip, paint)
 	child = dom.NodeAt(nodes, clip, dom.NfFirst())
 	for child >= 0 {
-		if scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, child, paint, cw, ch, clipTolerance, depth+1, clipContent) == 0 {
+		if scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, child, paint, cw, ch, clipTolerance, depth+1, clipContent) == 0 {
 			return 0
 		}
 		child = dom.NodeAt(nodes, child, dom.NfNext())
@@ -402,7 +402,7 @@ func scResource(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.
 	svgasset.SaCopy(clipContent, 0, port.CellsLen(clipContent), mask)
 	displaylist.DlPutUntransform(mask)
 	displaylist.DlPutUntransform(mask)
-	if scResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, clip, paint, cw, ch, tolerance, depth+1, mask, referenceBox, clipEffects) == 0 {
+	if scResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, clip, paint, cw, ch, tolerance, depth+1, mask, referenceBox, clipEffects) == 0 {
 		return 0
 	}
 	if (port.CellsLen(out) + port.CellsLen(clipEffects) + int32(len(contentV))) > 1048576 {
@@ -418,7 +418,7 @@ func scResource(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.
 	return 1
 }
 
-func ScWrapText(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, tolerance int32, depth int32, content *port.Cells, out *port.Cells) int32 {
+func ScWrapText(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, tolerance int32, depth int32, content *port.Cells, out *port.Cells) int32 {
 	computedV := computed.V
 	contentV := content.V
 	if computedV[27] <= 0 {
@@ -433,7 +433,7 @@ func ScWrapText(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.
 	} else {
 		ScBounds(content, box)
 	}
-	return scResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, el, computed, vw, vh, tolerance, depth, content, box, out)
+	return scResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, ids, el, computed, vw, vh, tolerance, depth, content, box, out)
 }
 
 func ScWrap(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, tolerance int32, depth int32, content *port.Cells, out *port.Cells) int32 {
@@ -442,12 +442,16 @@ func ScWrap(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port
 	var uni *port.Cells = port.NewCells()
 	var wc *port.Cells = port.NewCells()
 	var pd *port.Cells = port.NewCells()
-	return ScWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, el, computed, vw, vh, tolerance, depth, content, out)
+	return ScWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, port.NewCells(), el, computed, vw, vh, tolerance, depth, content, out)
 }
 
-func ScCssClip(nodes *port.Cells, attrs *port.Cells, text *port.Cells, reference []byte, vw int32, vh int32, box *port.Cells, styles *port.Cells, values *port.Cells, out *port.Cells) int32 {
+func ScCssClip(nodes *port.Cells, attrs *port.Cells, text *port.Cells, reference []byte, vw int32, vh int32, box *port.Cells, styles *port.Cells, values *port.Cells, ids *port.Cells, out *port.Cells) int32 {
 	if port.CellsLen(styles) == 0 {
 		svgstyle.SsBuild(nodes, attrs, text, 0, styles, values)
+	}
+	// D1757: and the document's id index, once (`gr-index`).
+	if port.CellsLen(ids) == 0 {
+		svggradient.GrIndex(nodes, attrs, text, ids)
 	}
 	var computed *port.Cells = port.NewCells()
 	var builtStyles int32 = port.CellsLen(styles)
@@ -465,7 +469,7 @@ func ScCssClip(nodes *port.Cells, attrs *port.Cells, text *port.Cells, reference
 		port.CellsPush(values, port.BlobU8(reference, k))
 		k += 1
 	}
-	var drawn int32 = scResource([][]byte{}, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), nodes, attrs, text, styles, values, 0, computed, vw, vh, 64, 0, port.NewCells(), box, out)
+	var drawn int32 = scResource([][]byte{}, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), nodes, attrs, text, styles, values, ids, 0, computed, vw, vh, 64, 0, port.NewCells(), box, out)
 	port.CellsDrop(styles, builtStyles)
 	port.CellsDrop(values, builtValues)
 	return drawn

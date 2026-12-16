@@ -705,6 +705,7 @@ pub fn hc_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     let offsets: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut sstyles: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut svalues: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut sids: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut p: i32 = 0;
     if os < 0 {
         return 0;
@@ -788,7 +789,7 @@ pub fn hc_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                 crate::port::cells_push(reference_box, 0);
                 crate::port::cells_push(reference_box, w * 16);
                 crate::port::cells_push(reference_box, h * 16);
-                sc_css_clip(nodes, attrs, text, &(reference)[..], w * 16, h * 16, reference_box, sstyles, svalues, svg);
+                sc_css_clip(nodes, attrs, text, &(reference)[..], w * 16, h * 16, reference_box, sstyles, svalues, sids, svg);
                 if (crate::port::cells_len(svg) > 5) && (dl_op(svg, 0) == 20) {
                     let mask: &mut crate::port::Cells = &mut crate::port::Cells::new();
                     let translate: &mut crate::port::Cells = &mut crate::port::Cells::new();

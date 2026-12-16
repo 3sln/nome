@@ -1399,3 +1399,106 @@ box 33.2x (mask) and 32.6x (clip), bound 16; D1749, the area's lengths n calls o
 ~14n nodes, CPU min of three (a refill in place allocates nothing new):
 fixed 7.7-7.8x, the document refilled each call 64.0x, bound 22; and the
 law, each call's lengths the whole fill's. Byte identity: remote inventory run 49752077753, 1,834 inputs, 0 changed, four hosts agree (data/d1748/inventory-summary.json); gates on the change (unit, limits, identity, driver, check, harnesses, wpt, reftest, fuzz-replay, repeat, paint, bg-stream, bglazy, cascade, computed, shape) green in the same run.
+
+## 18. ST40 (e)'s rest: a stream's resources, a resource's id (D1756, D1757)
+
+Section 17 left two terms of a masked or clipped box (data in `data/d1756/`).
+
+**D1756: the file.** Every page's and every group form's `/Resources`
+named every alpha and every mask state of the document and every face
+(`pd-resources-reg`: "the same dictionary goes on every page"), and a form
+took its page's dictionary, so it also named the page's pictures, forms and
+patterns. A mask state is one a masked (or SVG-clipped: the clip is drawn
+through a luminosity mask of its shape) box, so the file was boxes x
+(pages + forms): 100 -> 800 masked pages 1.16 -> 67.8 MB (58.5x), one tall
+page of 50 -> 400 masked and clipped boxes 0.71 -> 41.9 MB.
+
+Fix (kin/pdfdl.kin): ISO 32000-1 7.8.3's dictionary, the named resources the
+stream uses. `pd-stream-uses` reads a content stream's tokens (7.2: comments,
+literal strings with nesting and escapes, hex strings, dictionaries, arrays,
+names, numbers, operators; nome writes no inline image) and keeps the last
+name operand of `gs` (`/A<alpha>`, `/H<state>`, `/B<blend>`), `Tf` (`/F<face>`),
+`Do` (`/Im<picture>`, `/Fm<form>`), `scn`/`SCN` (`/P<pattern>`) and `cs`/`CS`
+(`/ICC<slot>`) as (kind, number) pairs, sorted and deduplicated (a merge, n
+log n); a marked-content tag such as `/H1 <</MCID 0>> BDC` is no operand of
+those and is not read. The names are the writer's own, so each keeps its
+meaning; `pd-resources-listed` writes a dictionary of the pairs, each kind in
+number order. A PAGE's stream is deflated and may be written before its
+dictionary (D1230, D1630), so its pairs are read off its finished operators
+in the page loop (`pd-pics-uses`, kin/emitloop.kin) and kept in D1651's
+picture recording as rows (page, -2 - kind, number) on no chain (the rehash
+keeps their number); `pd-resources-reg` reads the page's rows by halving
+(`pd-pics-first`). A GROUP FORM's and a WIDGET APPEARANCE STREAM's are read
+off their own bytes where they are written (`pd-resources-of`); an SVG or
+MathML picture's form names the faces its stream sets (it named every face
+when it had text). An imposed job's page form is its page's stream, so its
+page's rows; a sheet and the callers with no recording (the tests, a vector
+form's own tape) write what they did.
+
+Evidence (`data/d1756/pdfres.py`, D1651's `pdfdraws.py` over every kind: each
+file walked from the trailer with every `/Resources` taken out and each
+named operand resolved, through its stream's own dictionary, to the
+canonical walk of what it names, so two files are equal when every content
+stream uses the same objects and states in the same order; a name the
+dictionary lacks is MISSING, an entry the stream never uses is UNUSED;
+`equiv.py` adds page counts, `qpdf --check`, `pdftotext -layout` and pdftoppm
+rasters at 72 dpi of EVERY changed PDF): all 1,527 tracked test inputs, main
+against the change, Go: 1,272 byte-identical, 255 equivalent with 0 unused
+entries, 0 missing, every raster and text identical (`equiv-all.txt`); all
+255 smaller, 43.4 -> 42.2 MB over them (largest:
+test/acceptance/maskinput/values.html 418 -> 201 KB). A first run found ten
+inputs whose SVG/MathML picture forms still named every face; that form was
+then made to name its own (the second run above). And `bb engine`'s "svg b19
+... fetched for the attribute alone" found a picture form painting in a
+profile space (`/ICC0 cs`) that only its page's dictionary had named: the
+form now names the profile spaces its stream uses. Remote inventory run
+49793666587 (final tree, base main 95b3d847f): 1,834 inputs, 255 changed (248
+test inputs and books 3-192), the four hosts agree, VERDICT PASS, and all 255
+equivalent from the runners' Linux PDFs (`equiv-pdfs.py`,
+`inventory-equiv.txt`). No pinned digest or corpus file held the changed
+bytes (fuzz-replay, the imposition oracle, `docs --check` unmoved).
+
+Measured (`scaling.txt`; D1748's prof harness, main against the change, min
+of three): 100 -> 800 masked pages, PDF 58.5x -> 7.41x (67.8 -> 1.04 MB at
+800), emission allocation 32.1x -> 6.07x, emission CPU 23.8x -> 7.3x; a
+masked and a clipped box a page, resources last, PDF 62.1x -> 7.65x (193.9 ->
+1.69 MB), allocation 51.8x -> 6.61x, CPU 38.0x -> 8.6x (1.67 -> 0.21 s); one
+tall page, 50 -> 400 boxes, PDF 58.7x -> 7.11x (41.9 -> 0.71 MB). Projection
+unchanged.
+
+**D1757: the lookup.** `gr-find` (kin/svggradient.kin) walked the nodes to
+the first element whose id is the reference's, so a mask or clip resource
+defined after the content cost each masked or clipped box the document.
+Fix: `gr-index` reads every node's id once into chains a bucket keyed by the
+id's bytes, each chain in node order (built last element first), and
+`gr-find-in` cuts the reference as `gr-find` does and answers the first
+match of its chain -- `gr-find`'s answer, the first element in node order
+with that id; an empty name (`url(#)`) and an empty index are `gr-find`'s own.
+`hm-build`/`hc-build` hold one a document beside the cascade (built by the
+first box that asks, in `sg-css-mask`/`sc-css-clip`), passed through
+`sg-effects` to `sm-key` and through `sc-wrap-text`/`sc-resource`/`sc-node`
+to the clip and `<use>` lookups. Inline SVG painting (its own small trees)
+passes no index and walks as before. Byte-identical by construction (the
+same element), and the remote inventory's 255 changes are D1756's, all
+equivalent.
+
+Measured: n masked and n clipped boxes asking `sg-css-mask` and
+`sc-css-clip` on ~100n nodes, resources last, 100 -> 800, CPU min of three:
+8.74x (50.1x walking).
+
+Guards (`bb engine "D1756"`): the file of n pages each a masked and a
+clipped box, 50 -> 400: fixed 7.28x, every page naming every state again
+47.3x, bound 18; the law, read back from the 50-page file: every `/Hn` and
+`/Fmn` entry of the file against every `/Hn gs` and `/Fmn Do` of the
+inflated streams, 100 and 100 (red with a form taking its page's dictionary:
+300 named for 100 used); the lookups above, bound 21; the law, the index
+answers the walk's for duplicate, nested, missing, empty and fallback
+references (red with the chains in reverse order). D1651's "every name a page
+draws is defined" turns red when the recording's rehash loses a use row's
+number.
+
+LEFT: the mask-state list `ep-pages-file` builds (`alphas`) is searched
+linearly a mask push (states x states, about 640,000 comparisons at 800
+states -- small, not measured above noise); a CSS filter's `url(#f)`
+(`fv-target`, kin/filtervalue.kin) and an SVG asset's own paint-server lookups
+still walk (`gr-find`).

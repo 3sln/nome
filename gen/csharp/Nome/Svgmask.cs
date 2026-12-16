@@ -5,7 +5,7 @@ namespace Nome;
 
 
 internal static class Svgmask {
-    public static int SmKey(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, int key) {
+    public static int SmKey(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells styles, Port.Cells values, Port.Cells ids, int key) {
         int at = key - 1;
         Port.Bytes raw = Port.NewBytes();
         int i = 0;
@@ -33,7 +33,7 @@ internal static class Svgmask {
         if ((start >= Port.BlobLen(b)) || (Port.BlobU8(b, start) != 35)) {
             return -1;
         }
-        return Svggradient.GrFind(nodes, attrs, text, b);
+        return Svggradient.GrFindIn(ids, nodes, attrs, text, b);
     }
     public static int SmRegion(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int vw, int vh, Port.Cells box, Port.Cells region, Port.Cells matrix) {
         Port.Bytes units = Port.NewBytes();

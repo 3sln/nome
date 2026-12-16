@@ -44,6 +44,99 @@ internal static class Svggradient {
         }
         return -1;
     }
+    internal static int GrNameHash(byte[] b, int from, int to) {
+        int h = 5381;
+        int i = from;
+        while (i < to) {
+            h = ((h * 33) + Port.BlobU8(b, i)) % 1000003;
+            i += 1;
+        }
+        return h;
+    }
+    public static int GrIndex(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells ids) {
+        Port.CellsDrop(ids, 0);
+        Port.Bytes name = Port.NewBytes();
+        Port.Cells found = Port.NewCells();
+        int el = 0;
+        int buckets = 1;
+        while (el < Dom.NodeCount(nodes)) {
+            Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnId(), 0, name);
+            if (Port.BytesLen(name) > 0) {
+                Port.CellsPush(found, el);
+                Port.CellsPush(found, GrNameHash(Port.BytesBlob(name), 0, Port.BytesLen(name)));
+            }
+            el += 1;
+        }
+        int n = Port.CellsLen(found) / 2;
+        while (buckets < (n * 2)) {
+            buckets *= 2;
+        }
+        Port.CellsPush(ids, buckets);
+        Port.CellsPush(ids, n);
+        int b = 0;
+        while (b < buckets) {
+            Port.CellsPush(ids, -1);
+            b += 1;
+        }
+        // The last element first, so each chain's head is its first in node order.
+        int k = n - 1;
+        int entry = 0;
+        while (k >= 0) {
+            int slot = 2 + (Port.CellsAt(found, (k * 2) + 1) % buckets);
+            Port.CellsPush(ids, Port.CellsAt(found, k * 2));
+            Port.CellsPush(ids, Port.CellsAt(ids, slot));
+            Port.CellsSet(ids, slot, entry);
+            entry += 1;
+            k -= 1;
+        }
+        return Port.CellsLen(ids);
+    }
+    public static int GrFindIn(Port.Cells ids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] raw) {
+        if (Port.CellsLen(ids) < 2) {
+            return GrFind(nodes, attrs, text, raw);
+        }
+        int start = 0;
+        int end = Port.BlobLen(raw);
+        // The name as `gr-find` cuts it.
+        while ((start < end) && (Port.BlobU8(raw, start) != 35)) {
+            start += 1;
+        }
+        if (start == end) {
+            return -1;
+        }
+        start += 1;
+        int stop = start;
+        while ((stop < end) && (((Port.BlobU8(raw, stop) != 41) && (Port.BlobU8(raw, stop) != 39)) && ((Port.BlobU8(raw, stop) != 34) && (Port.BlobU8(raw, stop) > 32)))) {
+            stop += 1;
+        }
+        end = stop;
+        while ((end > start) && (((Port.BlobU8(raw, end - 1) == 41) || (Port.BlobU8(raw, end - 1) == 39)) || ((Port.BlobU8(raw, end - 1) == 34) || (Port.BlobU8(raw, end - 1) == 32)))) {
+            end -= 1;
+        }
+        if (end == start) {
+            return GrFind(nodes, attrs, text, raw);
+        }
+        int buckets = Port.CellsAt(ids, 0);
+        int heads = 2;
+        Port.Bytes name = Port.NewBytes();
+        int r = Port.CellsAt(ids, heads + (GrNameHash(raw, start, end) % buckets));
+        while (r >= 0) {
+            int at = (heads + buckets) + (r * 2);
+            int el = Port.CellsAt(ids, at);
+            int i = 0;
+            Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnId(), 0, name);
+            if (Port.BytesLen(name) == (end - start)) {
+                while ((i < Port.BytesLen(name)) && (Port.BlobU8(Port.BytesBlob(name), i) == Port.BlobU8(raw, start + i))) {
+                    i += 1;
+                }
+                if (i == Port.BytesLen(name)) {
+                    return el;
+                }
+            }
+            r = Port.CellsAt(ids, at + 1);
+        }
+        return -1;
+    }
     public static int GrChain(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, Port.Cells @out) {
         int current = el;
         int depth = 0;

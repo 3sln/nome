@@ -958,11 +958,13 @@
 
 (defn ^I32 pd-pics-rehash [^:mut ^Cells pics ^Cells images ^I32 buckets]
   (comment "Every row again under `buckets` chains, oldest first, so each")
-  (comment "chain's head is its newest row.")
+  (comment "chain's head is its newest row. D1756: a page's use row (an id")
+  (comment "below nought, `pd-pics-uses`) keeps its number and joins no chain.")
   (let [^Cells rows (new-cells) ^I32 n (cells-at pics 1) ^:mut ^I32 r 0 ^:mut ^I32 z 0]
     (while (< r n)
       (do (cells-push rows (pd-pics-row pics r 0))
           (cells-push rows (pd-pics-row pics r 1))
+          (cells-push rows (pd-pics-row pics r 2))
           (set r (+ r 1))))
     (cells-drop pics 0)
     (cells-push pics buckets)
@@ -970,11 +972,14 @@
     (while (< z buckets) (do (cells-push pics -1) (set z (+ z 1))))
     (set r 0)
     (while (< r n)
-      (let [^I32 id (cells-at rows (+ (* r 2) 1)) ^I32 slot (+ 2 (rem (pd-pic-hash images id) buckets))]
-        (cells-push pics (cells-at rows (* r 2)))
+      (let [^I32 id (cells-at rows (+ (* r 3) 1))]
+        (cells-push pics (cells-at rows (* r 3)))
         (cells-push pics id)
-        (cells-push pics (cells-at pics slot))
-        (cells-set pics slot r)
+        (if (< id 0)
+          (cells-push pics (cells-at rows (+ (* r 3) 2)))
+          (let [^I32 slot (+ 2 (rem (pd-pic-hash images id) buckets))]
+            (cells-push pics (cells-at pics slot))
+            (cells-set pics slot r)))
         (set r (+ r 1)))))
   (return 0))
 
@@ -2215,6 +2220,322 @@
           (set r (+ r 1))))
     (return n)))
 
+;; D1756 (ST40 (e)): A STREAM'S RESOURCES ARE THE NAMES IT USES. ISO 32000-1
+;; 7.8.3: a content stream's resource dictionary holds the named resources
+;; it uses. Until D1756 every page and every group form named every alpha and
+;; every mask state of the document and every face, and a form its page's
+;; pictures, forms and patterns too, so a document of n masked boxes was n
+;; states on each of n pages (1.16 MB at 100 masked pages, 67.8 MB at 800).
+;; `pd-stream-uses` reads a content stream's operators and answers each
+;; resource it names as a (kind, number) pair: `/A128 gs` an alpha, `/H5 gs`
+;; a mask state, `/B3 gs` a blend, `/F2 12 Tf` a face, `/Im4 Do` a picture,
+;; `/Fm3 Do` a form, `/P0 scn` a pattern, `/ICC1 cs` a profile space. THE
+;; NAMES ARE THE ONES THE WRITER GIVES (`pd-state-name` and the rest), so a
+;; name keeps its meaning and only the dictionary shrinks. A name in a
+;; marked-content tag (`/H1 <</MCID 0>> BDC`) is no operand of those
+;; operators and is not read as one. A PAGE'S pairs are kept in the picture
+;; recording (`pd-pics-uses`: rows (page, -2 - kind, number), on no chain),
+;; because a page's stream is deflated, and may be written, before its
+;; dictionary; a FORM'S are read off its bytes where it is written. Without a
+;; recording every stream names what it did before.
+
+(defn ^:pub ^I32 pd-use-font [] (return 0))
+(defn ^:pub ^I32 pd-use-alpha [] (return 1))
+(defn ^:pub ^I32 pd-use-mask [] (return 2))
+(defn ^:pub ^I32 pd-use-blend [] (return 3))
+(defn ^:pub ^I32 pd-use-picture [] (return 4))
+(defn ^:pub ^I32 pd-use-form [] (return 5))
+(defn ^:pub ^I32 pd-use-pattern [] (return 6))
+(defn ^:pub ^I32 pd-use-icc [] (return 7))
+
+(defn ^I32 pd-use-white [^I32 c]
+  (if (or (== c 32) (or (== c 10) (or (== c 13) (or (== c 9) (or (== c 12) (== c 0)))))) (return 1))
+  (return 0))
+
+(defn ^I32 pd-use-regular [^I32 c]
+  (comment "Not white space and not one of 7.2.2's delimiters `()<>[]{}/%`.")
+  (if (== (pd-use-white c) 1) (return 0))
+  (if (or (== c 40) (or (== c 41) (or (== c 60) (or (== c 62) (or (== c 91) (or (== c 93)
+        (or (== c 123) (or (== c 125) (or (== c 47) (== c 37)))))))))) (return 0))
+  (return 1))
+
+(defn ^I32 pd-use-number [^Cells b ^I32 from ^I32 to]
+  (comment "The digits `b[from..to)` as a number, or -1 when they are not all")
+  (comment "digits or there are none.")
+  (if (>= from to) (return -1))
+  (let [^:mut ^I32 v 0 ^:mut ^I32 i from]
+    (while (< i to)
+      (let [^I32 c (cells-at b i)]
+        (if (or (< c 48) (> c 57)) (return -1))
+        (if (> v 200000000) (return -1))
+        (set v (+ (* v 10) (- c 48)))
+        (set i (+ i 1))))
+    (return v)))
+
+(defn ^I32 pd-use-push [^:mut ^Cells uses ^I32 kind ^I32 n]
+  (comment "One pair, unless it is the pair just pushed (a run of glyph runs")
+  (comment "in one face names it again and again).")
+  (if (< n 0) (return 0))
+  (let [^I32 wide (cells-len uses)]
+    (if (>= wide 2)
+      (if (and (== (cells-at uses (- wide 2)) kind) (== (cells-at uses (- wide 1)) n)) (return 0))))
+  (cells-push uses kind)
+  (cells-push uses n)
+  (return 1))
+
+(defn ^I32 pd-use-operator [^Cells b ^I32 at ^I32 end ^I32 ns ^I32 ne ^:mut ^Cells uses]
+  (comment "Operator `b[at..end)`, `b[ns..ne)` the last name among its")
+  (comment "operands (`ns` -1: none).")
+  (if (< ns 0) (return 0))
+  (let [^I32 wide (- end at) ^I32 c0 (cells-at b at) ^I32 n0 (cells-at b ns) ^I32 nlen (- ne ns)]
+    (if (and (== wide 2) (and (== c0 103) (== (cells-at b (+ at 1)) 115)))
+      (do (comment "`gs`: /A<alpha>, /H<state>, /B<blend>.")
+          (if (== n0 65) (return (pd-use-push uses (pd-use-alpha) (pd-use-number b (+ ns 1) ne))))
+          (if (== n0 72) (return (pd-use-push uses (pd-use-mask) (pd-use-number b (+ ns 1) ne))))
+          (if (== n0 66) (return (pd-use-push uses (pd-use-blend) (pd-use-number b (+ ns 1) ne))))
+          (return 0)))
+    (if (and (== wide 2) (and (== c0 84) (== (cells-at b (+ at 1)) 102)))
+      (do (comment "`Tf`: /F<face>.")
+          (if (== n0 70) (return (pd-use-push uses (pd-use-font) (pd-use-number b (+ ns 1) ne))))
+          (return 0)))
+    (if (and (== wide 2) (and (== c0 68) (== (cells-at b (+ at 1)) 111)))
+      (do (comment "`Do`: /Im<picture>, /Fm<form>.")
+          (if (and (>= nlen 3) (== (cells-at b (+ ns 1)) 109))
+            (do (if (== n0 73) (return (pd-use-push uses (pd-use-picture) (pd-use-number b (+ ns 2) ne))))
+                (if (== n0 70) (return (pd-use-push uses (pd-use-form) (pd-use-number b (+ ns 2) ne))))))
+          (return 0)))
+    (if (and (== wide 3) (and (or (== c0 115) (== c0 83))
+                             (and (or (== (cells-at b (+ at 1)) 99) (== (cells-at b (+ at 1)) 67))
+                                  (or (== (cells-at b (+ at 2)) 110) (== (cells-at b (+ at 2)) 78)))))
+      (do (comment "`scn`/`SCN`: /P<pattern>.")
+          (if (== n0 80) (return (pd-use-push uses (pd-use-pattern) (pd-use-number b (+ ns 1) ne))))
+          (return 0)))
+    (if (and (== wide 2) (and (or (== c0 99) (== c0 67)) (or (== (cells-at b (+ at 1)) 115) (== (cells-at b (+ at 1)) 83))))
+      (do (comment "`cs`/`CS`: /ICC<slot>; `/Pattern` and the device spaces are no resource.")
+          (if (and (>= nlen 4) (and (== n0 73) (and (== (cells-at b (+ ns 1)) 67) (== (cells-at b (+ ns 2)) 67))))
+            (return (pd-use-push uses (pd-use-icc) (pd-use-number b (+ ns 3) ne))))
+          (return 0))))
+  (return 0))
+
+(defn ^I32 pd-use-less [^Cells a ^I32 i ^I32 j]
+  (let [^I32 ki (cells-at a (* i 2)) ^I32 kj (cells-at a (* j 2))]
+    (if (< ki kj) (return 1))
+    (if (> ki kj) (return 0))
+    (if (< (cells-at a (+ (* i 2) 1)) (cells-at a (+ (* j 2) 1))) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 pd-uses-tidy [^:mut ^Cells uses]
+  (comment "The pairs in order of kind then number, each once (a merge a")
+  (comment "doubling width: n log n for a page of many names). Answers the count.")
+  (let [^I32 n (quot (cells-len uses) 2) ^Cells tmp (new-cells) ^:mut ^I32 width 1]
+    (while (< width n)
+      (let [^:mut ^I32 lo 0]
+        (cells-drop tmp 0)
+        (while (< lo n)
+          (let [^:mut ^I32 mid (+ lo width) ^:mut ^I32 hi (+ lo (* width 2))]
+            (if (> mid n) (set mid n))
+            (if (> hi n) (set hi n))
+            (let [^:mut ^I32 i lo ^:mut ^I32 j mid]
+              (while (or (< i mid) (< j hi))
+                (if (and (< i mid) (or (>= j hi) (== (pd-use-less uses j i) 0)))
+                  (do (cells-push tmp (cells-at uses (* i 2))) (cells-push tmp (cells-at uses (+ (* i 2) 1)))
+                      (set i (+ i 1)))
+                  (do (cells-push tmp (cells-at uses (* j 2))) (cells-push tmp (cells-at uses (+ (* j 2) 1)))
+                      (set j (+ j 1))))))
+            (set lo hi)))
+        (cells-drop uses 0)
+        (cells-append uses tmp 0 (cells-len tmp))
+        (set width (* width 2))))
+    (cells-drop tmp 0)
+    (let [^:mut ^I32 k 0]
+      (while (< k n)
+        (do (pd-use-push tmp (cells-at uses (* k 2)) (cells-at uses (+ (* k 2) 1)))
+            (set k (+ k 1)))))
+    (cells-drop uses 0)
+    (cells-append uses tmp 0 (cells-len tmp))
+    (return (quot (cells-len uses) 2))))
+
+(defn ^:pub ^I32 pd-stream-uses [^Cells b ^I32 from ^I32 to ^:mut ^Cells uses]
+  (comment "The resources content stream `b[from..to)` names, appended to")
+  (comment "`uses` as (kind, number) pairs and tidied. 7.2's tokens: a comment,")
+  (comment "a literal string (nested parentheses, backslash escapes), a hex")
+  (comment "string, `<<` and `>>`, `[` and `]`, a name, and a regular run that is")
+  (comment "a number or an operator. nome writes no inline image.")
+  (let [^:mut ^I32 i from ^:mut ^I32 ns -1 ^:mut ^I32 ne -1]
+    (while (< i to)
+      (let [^I32 c (cells-at b i)]
+        (if (== (pd-use-white c) 1)
+          (set i (+ i 1))
+        (if (== c 37)
+          (while (and (< i to) (and (!= (cells-at b i) 10) (!= (cells-at b i) 13))) (set i (+ i 1)))
+        (if (== c 40)
+          (let [^:mut ^I32 depth 0 ^:mut ^I32 open 1]
+            (while (and (< i to) (== open 1))
+              (let [^I32 d (cells-at b i)]
+                (if (== d 92)
+                  (set i (+ i 2))
+                  (do (if (== d 40) (set depth (+ depth 1)))
+                      (if (== d 41) (set depth (- depth 1)))
+                      (set i (+ i 1))
+                      (if (== depth 0) (set open 0)))))))
+        (if (== c 60)
+          (if (and (< (+ i 1) to) (== (cells-at b (+ i 1)) 60))
+            (set i (+ i 2))
+            (do (while (and (< i to) (!= (cells-at b i) 62)) (set i (+ i 1)))
+                (set i (+ i 1))))
+        (if (== c 47)
+          (let [^:mut ^I32 j (+ i 1)]
+            (while (and (< j to) (== (pd-use-regular (cells-at b j)) 1)) (set j (+ j 1)))
+            (set ns (+ i 1))
+            (set ne j)
+            (set i j))
+        (if (== (pd-use-regular c) 0)
+          (set i (+ i 1))
+          (let [^:mut ^I32 j i]
+            (while (and (< j to) (== (pd-use-regular (cells-at b j)) 1)) (set j (+ j 1)))
+            (if (and (or (< c 48) (> c 57)) (and (!= c 43) (and (!= c 45) (!= c 46))))
+              (do (pd-use-operator b i j ns ne uses)
+                  (set ns -1)))
+            (set i j))))))))))
+    (return (pd-uses-tidy uses))))
+
+(defn ^:pub ^I32 pd-pics-uses [^:mut ^Cells pics ^I32 page ^Cells ops]
+  (comment "Page `page`'s finished operators read for their names and kept as")
+  (comment "the page's rows of the recording, after its pictures' (pages come")
+  (comment "in order). Nothing without a recording.")
+  (if (< (cells-len pics) 2) (return 0))
+  (let [^Cells uses (new-cells) ^I32 n (pd-stream-uses ops 0 (cells-len ops) uses) ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (cells-push pics page)
+          (cells-push pics (- -2 (cells-at uses (* k 2))))
+          (cells-push pics (cells-at uses (+ (* k 2) 1)))
+          (set k (+ k 1))))
+    (cells-set pics 1 (+ (cells-at pics 1) n))
+    (return n)))
+
+(defn ^I32 pd-pics-page-uses [^Cells pics ^I32 page ^:mut ^Cells uses]
+  (comment "Page `page`'s pairs off its rows, in their order (tidy already).")
+  (let [^:mut ^I32 r (pd-pics-first pics page)]
+    (while (and (< r (cells-at pics 1)) (== (pd-pics-row pics r 0) page))
+      (let [^I32 id (pd-pics-row pics r 1)]
+        (if (< id 0)
+          (do (cells-push uses (- -2 id))
+              (cells-push uses (pd-pics-row pics r 2))))
+        (set r (+ r 1)))))
+  (return (quot (cells-len uses) 2)))
+
+(defn ^I32 pd-uses-any [^Cells uses ^I32 lo ^I32 hi]
+  (let [^:mut ^I32 k 0]
+    (while (< k (cells-len uses))
+      (let [^I32 kind (cells-at uses k)]
+        (if (and (>= kind lo) (<= kind hi)) (return 1))
+        (set k (+ k 2)))))
+  (return 0))
+
+(defn ^I32 pd-colour-spaces-used [^:mut ^Cells out ^Cells alphas ^I32 reg ^Cells uses]
+  (comment "`pd-colour-spaces` for the profile spaces `uses` names only.")
+  (let [^I32 p (pd-icc-count alphas) ^I32 base (pd-state-count alphas) ^:mut ^I32 any 0 ^:mut ^I32 k 0]
+    (while (< k (cells-len uses))
+      (let [^I32 s (cells-at uses (+ k 1))]
+        (if (and (== (cells-at uses k) (pd-use-icc)) (< s p))
+          (if (>= (cells-at alphas (+ base s)) 0) (set any 1)))
+        (set k (+ k 2))))
+    (if (== any 0)
+      (do (if (== reg 1) (ip-write-registration out)) (return 0)))
+    (cells-push out 47) (cells-push out 67) (cells-push out 111) (cells-push out 108) (cells-push out 111)
+    (cells-push out 114) (cells-push out 83) (cells-push out 112) (cells-push out 97) (cells-push out 99)
+    (cells-push out 101) (pw-space out) (pw-dict-open out) (pw-space out)
+    (set k 0)
+    (while (< k (cells-len uses))
+      (let [^I32 s (cells-at uses (+ k 1))]
+        (if (and (== (cells-at uses k) (pd-use-icc)) (< s p))
+          (if (>= (cells-at alphas (+ base s)) 0)
+            (do (pd-icc-name out s) (pw-space out) (pw-array-open out)
+                (cells-push out 47) (cells-push out 73) (cells-push out 67) (cells-push out 67)
+                (cells-push out 66) (cells-push out 97) (cells-push out 115) (cells-push out 101)
+                (cells-push out 100) (pw-space out)
+                (pw-ref out (cells-at alphas (+ base s)))
+                (pw-array-close out) (pw-space out))))
+        (set k (+ k 2))))
+    (if (== reg 1)
+      (let [^Cells r (new-cells) ^:mut ^I32 i 15]
+        (ip-write-registration r)
+        (while (< i (- (cells-len r) 3)) (do (cells-push out (cells-at r i)) (set i (+ i 1))))))
+    (pw-dict-close out) (pw-space out))
+  (return 1))
+
+(defn ^I32 pd-resources-listed [^:mut ^Cells out ^Cells fonts ^Cells alphas
+                                ^Cells xobjects ^Cells pobjs ^I32 ffirst
+                                ^I32 reg ^Cells uses]
+  (comment "A `/Resources` of the pairs `uses` holds (tidy), each kind in")
+  (comment "number order, the dictionaries in `pd-resources-reg`'s order.")
+  (pd-n-resources out)
+  (pw-space out)
+  (pw-dict-open out)
+  (pw-space out)
+  (if (== (pd-uses-any uses (pd-use-font) (pd-use-font)) 1)
+    (let [^:mut ^I32 k 0]
+      (pd-n-font out) (pw-space out) (pw-dict-open out) (pw-space out)
+      (while (< k (cells-len uses))
+        (let [^I32 fi (cells-at uses (+ k 1))]
+          (if (and (== (cells-at uses k) (pd-use-font)) (< fi (cells-len fonts)))
+            (if (>= (cells-at fonts fi) 0)
+              (do (pd-font-name out fi) (pw-space out) (pw-ref out (cells-at fonts fi)) (pw-space out))))
+          (set k (+ k 2))))
+      (pw-dict-close out) (pw-space out)))
+  (if (== (pd-uses-any uses (pd-use-alpha) (pd-use-blend)) 1)
+    (let [^:mut ^I32 k 0]
+      (pd-n-extgstate out) (pw-space out) (pw-dict-open out) (pw-space out)
+      (while (< k (cells-len uses))
+        (let [^I32 kind (cells-at uses k) ^I32 v (cells-at uses (+ k 1))]
+          (if (== kind (pd-use-alpha))
+            (do (pd-state-name out v) (pw-space out) (pw-dict-open out) (pw-space out)
+                (pd-n-ca out) (pw-space out) (pd-channel out v) (pw-space out)
+                (pw-dict-close out) (pw-space out)))
+          (if (== kind (pd-use-mask)) (pd-page-mask-state out (- 0 v) xobjects))
+          (if (== kind (pd-use-blend)) (pb-resource out v))
+          (set k (+ k 2))))
+      (pw-dict-close out) (pw-space out)))
+  (if (== (pd-uses-any uses (pd-use-picture) (pd-use-form)) 1)
+    (let [^:mut ^I32 k 0]
+      (pd-n-xobject out) (pw-space out) (pw-dict-open out) (pw-space out)
+      (while (< k (cells-len uses))
+        (let [^I32 kind (cells-at uses k) ^I32 v (cells-at uses (+ k 1))]
+          (if (== kind (pd-use-picture))
+            (let [^I32 obj (pd-xobject-of xobjects v)]
+              (if (>= obj 0)
+                (do (pd-image-name out v) (pw-space out) (pw-ref out obj) (pw-space out)))))
+          (if (== kind (pd-use-form))
+            (do (pd-form-name out v) (pw-space out) (pw-ref out (+ ffirst v)) (pw-space out)))
+          (set k (+ k 2))))
+      (pw-dict-close out) (pw-space out)))
+  (if (== (pd-uses-any uses (pd-use-pattern) (pd-use-pattern)) 1)
+    (let [^:mut ^I32 k 0]
+      (pd-n-pattern out) (pw-space out) (pw-dict-open out) (pw-space out)
+      (while (< k (cells-len uses))
+        (let [^I32 v (cells-at uses (+ k 1))]
+          (if (and (== (cells-at uses k) (pd-use-pattern)) (< v (cells-len pobjs)))
+            (do (pd-pattern-name out v) (pw-space out) (pw-ref out (cells-at pobjs v)) (pw-space out)))
+          (set k (+ k 2))))
+      (pw-dict-close out) (pw-space out)))
+  (pd-colour-spaces-used out alphas reg uses)
+  (pw-dict-close out)
+  (pw-space out)
+  (return 1))
+
+(declarefn pd-resources-reg)
+(defn ^I32 pd-resources-of [^:mut ^Cells out ^Cells fonts ^Cells alphas
+                            ^Cells xobjects ^Cells patterns ^Cells pobjs
+                            ^I32 page ^Cells forms ^I32 ffirst ^Cells pics
+                            ^Cells bytes ^I32 from ^I32 wide]
+  (comment "A form's or an appearance stream's `/Resources`: with a recording,")
+  (comment "the names its own bytes use; without, its page's as before.")
+  (if (< (cells-len pics) 2)
+    (return (pd-resources-reg out fonts alphas xobjects patterns pobjs page forms ffirst 0 pics)))
+  (let [^Cells uses (new-cells)]
+    (pd-stream-uses bytes from (+ from wide) uses)
+    (return (pd-resources-listed out fonts alphas xobjects pobjs ffirst 0 uses))))
+
 (defn ^I32 pd-resources-reg [^:mut ^Cells out ^Cells fonts ^Cells alphas
                          ^Cells xobjects ^Cells patterns ^Cells pobjs
                          ^I32 page ^Cells forms ^I32 ffirst ^I32 reg ^Cells pics]
@@ -2237,6 +2558,13 @@
   (comment "optimisation with a walk behind it and is not taken.")
   (comment "D1651: WITH A RECORDING (`pics`), the pictures `page` drew, a name")
   (comment "each (`pd-pics-name`); without one, every picture in `xobjects`.")
+  (comment "D1756: WITH A RECORDING, WHAT THE PAGE'S STREAM NAMES AND NOTHING")
+  (comment "ELSE (`pd-pics-uses`, `pd-resources-listed`): the walk the paragraph")
+  (comment "above declined is the operators' own, read once as they are made.")
+  (if (>= (cells-len pics) 2)
+    (let [^Cells uses (new-cells)]
+      (pd-pics-page-uses pics page uses)
+      (return (pd-resources-listed out fonts alphas xobjects pobjs ffirst reg uses))))
   (let [^I32 states (pd-state-count alphas)
         ^I32 faces (cells-len fonts)
         ^I32 own (cells-len pics)
@@ -2448,7 +2776,7 @@
       (let [^I32 value (pd-form-alpha forms k)]
         (if (and (>= value 0) (== (bv-isolated value) 1)) (pd-group-cs out xform) (pd-n-group out)))
       (pw-space out)
-      (pd-resources out fonts alphas xobjects patterns pobjs page forms first pics)
+      (pd-resources-of out fonts alphas xobjects patterns pobjs page forms first pics buf 0 (cells-len buf))
       (if (> (cells-len tags) 0)
         (do (st-parents-key out)
             (pw-int out (+ (quot (cells-len sizes) 2) k)) (pw-space out)))
@@ -2627,7 +2955,7 @@
       (do (cells-push out 46) (set k 0)
           (while (< k count) (do (cells-push out (+ 48 (cells-at digits k))) (set k (+ k 1))))))) (return 0))
 
-(defn ^I32 pd-vector-form [^Cells fonts ^Cells images ^I32 id ^Cells xobjects ^Cells tape ^:mut ^Cells out ^:mut ^Cells xref ^:mut ^Cells xform]
+(defn ^I32 pd-vector-form [^Cells fonts ^Cells images ^I32 id ^Cells xobjects ^Cells tape ^:mut ^Cells out ^:mut ^Cells xref ^:mut ^Cells xform ^Cells alphas]
   (let [^Cells body (new-cells) ^I32 w (pd-image-cell images id 2) ^I32 h (pd-image-cell images id 3) ^:mut ^I32 nearest 1]
     (if (== (pd-image-cell images id 6) (pd-kind-vector-pattern)) (set nearest 0))
     (if (or (<= w 0) (<= h 0)) (return -1))
@@ -2659,14 +2987,27 @@
       (pd-n-resources out) (pw-dict-open out)
       (pg-colour-resources tape masks extra out xform)
       (pp-resources pattern-refs out)
-      (let [^:mut ^I32 ft 0 ^:mut ^I32 has-text 0]
-       (while (< ft (cells-len tape)) (do (if (or (== (dl-op tape ft) (dl-glyphs)) (== (dl-op tape ft) 29)) (set has-text 1)) (set ft (dl-next tape ft))))
+      (comment "D1756: the faces its stream sets (`/Fn .. Tf`), not every face.")
+      (let [^Cells uses (new-cells) ^:mut ^I32 has-text 0 ^:mut ^I32 k 0]
+       (pd-stream-uses body 0 (cells-len body) uses)
+       (while (< k (cells-len uses))
+        (do (if (== (cells-at uses k) (pd-use-font))
+              (if (< (cells-at uses (+ k 1)) (cells-len fonts))
+                (if (>= (cells-at fonts (cells-at uses (+ k 1))) 0) (set has-text 1))))
+            (set k (+ k 2))))
        (if (== has-text 1)
         (do (pd-n-font out) (pw-space out) (pw-dict-open out)
-         (let [^:mut ^I32 f 0]
-          (while (< f (cells-len fonts))
-           (do (if (>= (cells-at fonts f) 0) (do (pd-font-name out f) (pw-space out) (pw-ref out (cells-at fonts f)) (pw-space out))) (set f (+ f 1)))))
-         (pw-dict-close out) (pw-space out))))
+         (set k 0)
+         (while (< k (cells-len uses))
+          (let [^I32 f (cells-at uses (+ k 1))]
+           (if (and (== (cells-at uses k) (pd-use-font)) (< f (cells-len fonts)))
+            (if (>= (cells-at fonts f) 0) (do (pd-font-name out f) (pw-space out) (pw-ref out (cells-at fonts f)) (pw-space out))))
+           (set k (+ k 2))))
+         (pw-dict-close out) (pw-space out)))
+       (comment "And the profile spaces it paints in (`/ICCn cs`), which until")
+       (comment "D1756 only its page's dictionary named: a form's resources are")
+       (comment "its own (7.8.3), and a page now names only what it uses.")
+       (pd-colour-spaces-used out alphas 0 uses))
       (let [^:mut ^I32 at 0 ^Cells named (new-cells)]
         (while (< at (cells-len tape))
           (do (if (or (== (dl-op tape at) (dl-image)) (== (dl-op tape at) 21))
@@ -2684,7 +3025,7 @@
 
 (defn ^I32 pd-xobject [^Cells fonts ^Cells images ^Cells image-data ^I32 id ^Cells xobjects ^Cells body ^Cells palette
                        ^Cells mask ^:mut ^Cells none ^:mut ^Cells out
-                       ^:mut ^Cells xref ^:mut ^Cells xform ^I32 x ^I32 xrgb]
+                       ^:mut ^Cells xref ^:mut ^Cells xform ^I32 x ^I32 xrgb ^Cells alphas]
   (comment "One image's XObject by the writer its kind names. Answers the")
   (comment "object number, or -1 for one the writer refuses.")
   (comment "")
@@ -2698,7 +3039,7 @@
   (comment "which is what §11.6.5.3 requires of one -- and then the colour,")
   (comment "naming it with `/SMask`. `none` is an arena this empties to be")
   (comment "the mask's absent palette.")
-  (if (== (pd-vector-kind (pd-image-cell images id 6)) 1) (return (pd-vector-form fonts images id xobjects body out xref xform)))
+  (if (== (pd-vector-kind (pd-image-cell images id 6)) 1) (return (pd-vector-form fonts images id xobjects body out xref xform alphas)))
   (let [^:mut ^I32 colour-space -1]
    (comment "B13: under PDF/X-1a an image's profile is not carried -- X-1a has")
    (comment "no ICC-based colour, and the output intent characterises device")
@@ -3665,7 +4006,7 @@
             (pw-open out xref)
             (pw-dict-open out) (pw-space out)
             (af-ap-head out (af-w fields w (afw-w)) (af-w fields w (afw-h)))
-            (pd-resources out fonts alphas xobjects patterns pobjs (af-w fields w (afw-page)) forms ffirst pics)
+            (pd-resources-of out fonts alphas xobjects patterns pobjs (af-w fields w (afw-page)) forms ffirst pics buf 0 (cells-len buf))
             (pd-n-length out) (pw-space out)
             (if (== flate 1)
               (do (dz-zlib buf zout ztmp zst zhead zprev zbest ztoks)
@@ -4211,7 +4552,7 @@
                   (do (pd-copy pbuf imgbytes (pd-image-cell images id 8) (pd-image-cell images id 9))
                       (pd-copy zout imgbytes (pd-image-cell images id 10) (pd-image-cell images id 11))))
                 (let [^I32 obj (pd-xobject fonts images imgbytes id xobjects buf pbuf zout ztmp out
-                                           xref xform (jb-pdfx job) xrgb)]
+                                           xref xform (jb-pdfx job) xrgb states)]
                   (comment "A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which")
                   (comment "is a component count with no colour space -- and")
                   (comment "`pd-ops` asked `pd-drawable`, which cannot see")

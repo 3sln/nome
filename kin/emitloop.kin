@@ -62,7 +62,7 @@
                                       dl-glyph-count dl-glyph-id dl-glyph-size dl-owner dl-arg dl-put-fill dl-put-tile
                                       dl-clip-push dl-clip-pop dl-curve-clip dl-transform dl-untransform]]
             [nome.raster :refer [ra-nonzero]]
-            [nome.pdfdl :refer [pd-draws-nothing pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-colour-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib pd-pattern-stride pd-font-prepare pd-stream-dict pd-flush-most]]
+            [nome.pdfdl :refer [pd-draws-nothing pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-colour-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib pd-pattern-stride pd-font-prepare pd-stream-dict pd-flush-most pd-pics-uses]]
             [nome.deflate :refer [dz-zlib]]
             [nome.pdffont :refer [pf-width]]
             [nome.tagged :refer [st-build st-owner st-annotation st-enabled]]
@@ -1159,6 +1159,9 @@
                   (ep-flush-window-file win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks out xref flush))
                 (cells-push psizes bw)
                 (cells-push psizes bh))))
+        (comment "D1756: the names the page's finished operators use, which are")
+        (comment "its `/Resources` (`pd-pics-uses`).")
+        (pd-pics-uses pics pg ops)
         (set pg (+ pg 1))))
     (if (> (cells-len wspans) 0)
       (ep-flush-window-file win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks out xref flush))

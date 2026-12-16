@@ -341,7 +341,7 @@
                            ^Cells placed ^Cells frags ^Cells box-radii ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells images]
  (if (== (ut-any-clip t rows) 0) (return 0))
  (let [^I32 os (ov-start images) ^I32 np (rd-fp-count placed) ^Cells records (new-cells) ^Cells offsets (new-cells)
-       ^:mut ^Cells sstyles (new-cells) ^:mut ^Cells svalues (new-cells)
+       ^:mut ^Cells sstyles (new-cells) ^:mut ^Cells svalues (new-cells) ^:mut ^Cells sids (new-cells)
        ^:mut ^I32 p 0]
   (if (< os 0) (return 0))
   ;; D1748: one SVG cascade a document, built by the first clipped box that names a resource.
@@ -382,7 +382,7 @@
         (let [^Bytes reference (new-bytes) ^:mut ^I32 j from]
          (while (< j to) (do (bytes-push reference (blob-u8 t j)) (set j (+ j 1))))
          (cells-push reference-box 0) (cells-push reference-box 0) (cells-push reference-box (* w 16)) (cells-push reference-box (* h 16))
-         (sc-css-clip nodes attrs text (bytes-blob reference) (* w 16) (* h 16) reference-box sstyles svalues svg)
+         (sc-css-clip nodes attrs text (bytes-blob reference) (* w 16) (* h 16) reference-box sstyles svalues sids svg)
          (if (and (> (cells-len svg) 5) (== (dl-op svg 0) 20))
           (let [^Cells mask (new-cells) ^Cells translate (new-cells) ^Cells total (new-cells) ^I32 count (dl-arg svg 0 2)]
            (sv-matrix translate 65536 0 0 65536 (* x 16) (* y 16)) (vp-compose matrix translate total)

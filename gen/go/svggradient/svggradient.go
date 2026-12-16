@@ -55,6 +55,103 @@ func GrFind(nodes *port.Cells, attrs *port.Cells, text *port.Cells, raw []byte) 
 	return -1
 }
 
+func grNameHash(b []byte, from int32, to int32) int32 {
+	var h int32 = 5381
+	var i int32 = from
+	for i < to {
+		h = ((h * 33) + port.BlobU8(b, i)) % 1000003
+		i += 1
+	}
+	return h
+}
+
+func GrIndex(nodes *port.Cells, attrs *port.Cells, text *port.Cells, ids *port.Cells) int32 {
+	port.CellsDrop(ids, 0)
+	var name *port.Bytes = port.NewBytes()
+	var found *port.Cells = port.NewCells()
+	var el int32 = 0
+	var buckets int32 = 1
+	for el < dom.NodeCount(nodes) {
+		svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnId(), 0, name)
+		if port.BytesLen(name) > 0 {
+			port.CellsPush(found, el)
+			port.CellsPush(found, grNameHash(port.BytesBlob(name), 0, port.BytesLen(name)))
+		}
+		el += 1
+	}
+	var n int32 = port.CellsLen(found) / 2
+	for buckets < (n * 2) {
+		buckets *= 2
+	}
+	port.CellsPush(ids, buckets)
+	port.CellsPush(ids, n)
+	var b int32 = 0
+	for b < buckets {
+		port.CellsPush(ids, -1)
+		b += 1
+	}
+	// The last element first, so each chain's head is its first in node order.
+	var k int32 = n - 1
+	var entry int32 = 0
+	for k >= 0 {
+		var slot int32 = 2 + (port.CellsAt(found, (k*2)+1) % buckets)
+		port.CellsPush(ids, port.CellsAt(found, k*2))
+		port.CellsPush(ids, port.CellsAt(ids, slot))
+		port.CellsSet(ids, slot, entry)
+		entry += 1
+		k -= 1
+	}
+	return port.CellsLen(ids)
+}
+
+func GrFindIn(ids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, raw []byte) int32 {
+	idsV := ids.V
+	if int32(len(idsV)) < 2 {
+		return GrFind(nodes, attrs, text, raw)
+	}
+	var start int32 = 0
+	var end int32 = port.BlobLen(raw)
+	// The name as `gr-find` cuts it.
+	for (start < end) && (port.BlobU8(raw, start) != 35) {
+		start += 1
+	}
+	if start == end {
+		return -1
+	}
+	start += 1
+	var stop int32 = start
+	for (stop < end) && (((port.BlobU8(raw, stop) != 41) && (port.BlobU8(raw, stop) != 39)) && ((port.BlobU8(raw, stop) != 34) && (port.BlobU8(raw, stop) > 32))) {
+		stop += 1
+	}
+	end = stop
+	for (end > start) && (((port.BlobU8(raw, end-1) == 41) || (port.BlobU8(raw, end-1) == 39)) || ((port.BlobU8(raw, end-1) == 34) || (port.BlobU8(raw, end-1) == 32))) {
+		end -= 1
+	}
+	if end == start {
+		return GrFind(nodes, attrs, text, raw)
+	}
+	var buckets int32 = idsV[0]
+	var heads int32 = 2
+	var name *port.Bytes = port.NewBytes()
+	var r int32 = idsV[heads+(grNameHash(raw, start, end)%buckets)]
+	for r >= 0 {
+		var at int32 = (heads + buckets) + (r * 2)
+		var el int32 = idsV[at]
+		var i int32 = 0
+		svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnId(), 0, name)
+		if port.BytesLen(name) == (end - start) {
+			for (i < port.BytesLen(name)) && (port.BlobU8(port.BytesBlob(name), i) == port.BlobU8(raw, start+i)) {
+				i += 1
+			}
+			if i == port.BytesLen(name) {
+				return el
+			}
+		}
+		r = idsV[at+1]
+	}
+	return -1
+}
+
 func GrChain(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, out *port.Cells) int32 {
 	var current int32 = el
 	var depth int32 = 0
