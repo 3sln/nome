@@ -8,7 +8,7 @@ use crate::nome::filterraster::*;
 use crate::nome::island::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::png::*;
-use crate::nome::rasterdl::*;
+use crate::nome::rasterroute::*;
 use crate::nome::shadowvalue::*;
 use crate::nome::surface::*;
 use crate::nome::svgfilter::*;
@@ -449,7 +449,7 @@ pub(crate) fn so_island(tape: &mut crate::port::Cells, at: i32, next: i32, from:
     dl_put_transform(sub, matrix);
     crate::port::cells_append(sub, tape, at, next - at);
     dl_put_untransform(sub);
-    if rdl_render(sub, faces, data, rows, bgbase, 192, w, h, 0, 0, pixels, budget) < 0 {
+    if rr_render(sub, faces, data, rows, bgbase, 192, w, h, 0, 0, pixels, budget, rr_conic_island(), -1) < 0 {
         return -1;
     }
     sw_write(out, sw_image_x());

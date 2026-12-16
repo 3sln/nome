@@ -73,7 +73,7 @@
             [nome.pageref :refer [xp-page-index]]
             [nome.counterformat :refer [cf-text]]
             [nome.displaylist :refer [dl-put-transform dl-put-untransform]]
-            [nome.rasterdl :refer [rdl-render]]
+            [nome.rasterroute :refer [rr-render rr-png-page]]
             [nome.png :refer [pn-encode]]
             [nome.svgout :refer [so-page so-unimap]]
             [kin.lang :refer [declarefn defn return let set while if do comment panic + - * quot rem < > <= >= == != and or]]))
@@ -854,23 +854,24 @@
   ;; A CSS inch spans 6144 layout units. Include every partially covered pixel.
   (return (i32 (quot (+ (* (i64 lu) (i64 dpi)) (i64 6143)) (i64 6144)))))
 
-(defn ^:pub ^I32 ef-raster-stride [] (return 7))
+(defn ^:pub ^I32 ef-raster-stride [] (return 8))
 (defn ^:pub ^I32 ef-raster-window [] (return 16))
 
 (defn ^:pub ^I32 ef-raster-job [^Cells tapes ^Cells spans ^Blobs faces ^Cells data ^Cells rows
                                 ^I32 bgbase ^I32 dpi ^I32 page ^:mut ^Cells out]
   (comment "D1714: one page's rasterisation and PNG datastream, AN INDEPENDENT")
   (comment "UNIT (`raster-each`): page `page` of the window's `spans` (tape")
-  (comment "start and length, width, height, then the three budget counters")
-  (comment "the page starts from), drawn under a budget of its own, encoded")
-  (comment "into `out`. It reads its inputs and writes nothing shared.")
+  (comment "start and length, width, height, the three budget counters the")
+  (comment "page starts from, its page number), drawn under a budget of its own")
+  (comment "through the raster port (`rr-render`, D1728), encoded into")
+  (comment "`out`. It reads its inputs and writes nothing shared.")
   (let [^I32 at (* page (ef-raster-stride)) ^Cells tape (new-cells) ^Cells pixels (new-cells)
         ^Cells budget (new-cells)]
     (cells-append tape tapes (cells-at spans at) (cells-at spans (+ at 1)))
     (cells-append budget spans (+ at 4) 3)
     (cells-drop out 0)
-    (if (< (rdl-render tape faces data rows bgbase dpi (cells-at spans (+ at 2)) (cells-at spans (+ at 3))
-                       0 0 pixels budget) 0)
+    (if (< (rr-render tape faces data rows bgbase dpi (cells-at spans (+ at 2)) (cells-at spans (+ at 3))
+                      0 0 pixels budget (rr-png-page) (cells-at spans (+ at 7))) 0)
       (panic "kin rasterisation failed for this page"))
     (if (!= (pn-encode pixels dpi out (new-cells) (new-cells) (new-cells)
                        (new-cells) (new-cells) (new-cells) (new-cells)
@@ -931,6 +932,7 @@
               (cells-push spans (cells-len tapes)) (cells-push spans (cells-len shifted))
               (cells-push spans w) (cells-push spans h)
               (cells-append spans page-budget 0 3)
+              (cells-push spans (+ page 1))
               (ep-copy shifted tapes)
               (set page (+ page 1))))
           (let [^I32 n (quot (cells-len spans) (ef-raster-stride))]

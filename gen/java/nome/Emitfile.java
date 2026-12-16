@@ -1014,7 +1014,7 @@ final class Emitfile {
         return (int) (((((long) lu) * ((long) dpi)) + ((long) 6143)) / ((long) 6144));
     }
     public static int efRasterStride() {
-        return 7;
+        return 8;
     }
     public static int efRasterWindow() {
         return 16;
@@ -1022,9 +1022,10 @@ final class Emitfile {
     public static int efRasterJob(Port.Cells tapes, Port.Cells spans, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int page, Port.Cells out) {
         // D1714: one page's rasterisation and PNG datastream, AN INDEPENDENT
         // UNIT (`raster-each`): page `page` of the window's `spans` (tape
-        // start and length, width, height, then the three budget counters
-        // the page starts from), drawn under a budget of its own, encoded
-        // into `out`. It reads its inputs and writes nothing shared.
+        // start and length, width, height, the three budget counters the
+        // page starts from, its page number), drawn under a budget of its own
+        // through the raster port (`rr-render`, D1728), encoded into
+        // `out`. It reads its inputs and writes nothing shared.
         int at = page * efRasterStride();
         Port.Cells tape = Port.newCells();
         Port.Cells pixels = Port.newCells();
@@ -1032,7 +1033,7 @@ final class Emitfile {
         Port.cellsAppend(tape, tapes, Port.cellsAt(spans, at), Port.cellsAt(spans, at + 1));
         Port.cellsAppend(budget, spans, at + 4, 3);
         Port.cellsDrop(out, 0);
-        if (Rasterdl.rdlRender(tape, faces, data, rows, bgbase, dpi, Port.cellsAt(spans, at + 2), Port.cellsAt(spans, at + 3), 0, 0, pixels, budget) < 0) {
+        if (Rasterroute.rrRender(tape, faces, data, rows, bgbase, dpi, Port.cellsAt(spans, at + 2), Port.cellsAt(spans, at + 3), 0, 0, pixels, budget, Rasterroute.rrPngPage(), Port.cellsAt(spans, at + 7)) < 0) {
             throw new IllegalArgumentException("kin rasterisation failed for this page");
         }
         if (Png.pnEncode(pixels, dpi, out, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells()) != 0) {
@@ -1108,6 +1109,7 @@ final class Emitfile {
                 Port.cellsPush(spans, w);
                 Port.cellsPush(spans, h);
                 Port.cellsAppend(spans, pageBudget, 0, 3);
+                Port.cellsPush(spans, page + 1);
                 Emitloop.epCopy(shifted, tapes);
                 page += 1;
             }

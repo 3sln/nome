@@ -367,6 +367,15 @@ pub fn fr_decode(id: i32, data: &mut crate::port::Cells, rows: &mut crate::port:
     if (w <= 0) || ((h <= 0) || (((w as i64) * (h as i64)) > (4194304 as i64))) {
         return -1;
     }
+    if kind == 6 {
+        if (crate::port::cells_at(rows, base) < 0) || (crate::port::cells_at(rows, base + 1) != (w * h)) || ((crate::port::cells_at(rows, base) + (w * h)) > crate::port::cells_len(data)) {
+            return -1;
+        }
+        crate::port::cells_push(info, w);
+        crate::port::cells_push(info, crate::port::cells_at(rows, base));
+        crate::port::cells_push(info, 0);
+        return 0;
+    }
     if (c != 1) && (c != 3) {
         return -1;
     }
@@ -400,6 +409,13 @@ pub fn fr_pixel(id: i32, data: &mut crate::port::Cells, rows: &mut crate::port::
     let mut g: i32 = 255;
     let mut b: i32 = 255;
     let mut a: i32 = 255;
+    if crate::port::cells_at(rows, base + 6) == 6 {
+        let word: i32 = crate::port::cells_at(data, crate::port::cells_at(info, 1) + (y * crate::port::cells_at(info, 0)) + x);
+        if alpha_only == 0 {
+            return word;
+        }
+        return fm_pack(255, 255, 255, sv_alpha(word));
+    }
     if crate::port::cells_len(alpha) > 0 {
         a = pr_scale(pr_sample_at(alpha, 0, crate::port::cells_at(info, 2), crate::port::cells_at(rows, base + 12), 1, x, y, 0), crate::port::cells_at(rows, base + 12));
     }

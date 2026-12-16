@@ -1803,6 +1803,119 @@ CXXTHREADS
   fi
 fi
 
+# --- the raster port (B27 RQ8, D1728) --------------------------------------------
+#
+# `nome_config_raster_backend`, in the words `bb limits`' raster scenario uses
+# for the four other hosts: the built-in behind the port prints the default
+# PNG bytes; a C backend declaring every capability but `gradient-linear`
+# draws the flat page and leaves the gradient page to the built-in, byte for
+# byte, and its notice hears one sentence each way; a render function that
+# fails is `raster-backend-failed` in nome_last_error, and the process lives;
+# a name nome has no backend for is refused. C++'s `Config::raster_backend`
+# over it draws the flat page too.
+if [ -z "$bad" ]; then
+cat > "$work/carm/raster.c" <<'CRASTER'
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "nome.h"
+
+static const char *doc = "<style>@page{size:120px 60px;margin:0}body{margin:0}div{height:60px}.a{background:#08f}.b{background:linear-gradient(red,blue)}</style><div class=a></div><div class=b style=\"break-before:page\"></div>";
+static const char *caps = "fill fill-evenodd stroke clip transform group opacity blend gradient-radial gradient-mesh image image-tile picture pattern mask glyph-font glyph-outline a-word-nome-does-not-know";
+static int drawn, by_backend, by_builtin, lacked;
+static int32_t magenta(void *user, const uint8_t *stream, size_t len, int32_t w, int32_t h, int32_t dpi,
+                       const char *cs, uint8_t *px, char *error, int32_t cap) {
+    (void) user; (void) dpi;
+    if (len < 64 || memcmp(stream, "NRT1", 4) || strcmp(cs, "srgb")) { snprintf(error, cap, "not a tape v1 stream"); return 1; }
+    for (int32_t i = 0; i < w * h; i++) { px[4*i] = 255; px[4*i+1] = 0; px[4*i+2] = 255; px[4*i+3] = 255; }
+    drawn++;
+    return 0;
+}
+static int32_t refuse(void *user, const uint8_t *stream, size_t len, int32_t w, int32_t h, int32_t dpi,
+                      const char *cs, uint8_t *px, char *error, int32_t cap) {
+    (void) user; (void) stream; (void) len; (void) w; (void) h; (void) dpi; (void) cs; (void) px;
+    snprintf(error, cap, "the fake backend refuses"); return 1;
+}
+static void hear(void *user, const char *note, int32_t n) {
+    (void) user;
+    char buf[512]; int k = n < 511 ? n : 511; memcpy(buf, note, k); buf[k] = 0;
+    if (strstr(buf, ": drawn by the raster backend")) by_backend++;
+    else if (strstr(buf, "the raster backend lacks ")) { by_builtin++; if (strstr(buf, "lacks gradient-linear")) lacked++; }
+}
+static const uint8_t *render(int how, int32_t *len) {
+    nome_config *cfg = nome_config_new();
+    nome_config_setting(cfg, "output-format", 13, "png", 3);
+    if (how == 1 && nome_config_raster_backend(cfg, "builtin-tape", 12, "", 0, NULL, NULL, NULL) != 0) { fprintf(stderr, "tape refused\n"); exit(1); }
+    if (how == 2 && nome_config_raster_backend(cfg, "fake", 4, caps, (int32_t) strlen(caps), magenta, hear, NULL) != 0) { fprintf(stderr, "fake refused\n"); exit(1); }
+    if (how == 3 && nome_config_raster_backend(cfg, "fake", 4, caps, (int32_t) strlen(caps), refuse, hear, NULL) != 0) { fprintf(stderr, "fake refused\n"); exit(1); }
+    nome_engine *e = nome_engine_new(cfg);
+    const uint8_t *b = nome_render(e, doc, (int32_t) strlen(doc), nome_medium_new(7680, 3840, 3840, 0, 0), len);
+    nome_engine_free(e); nome_config_free(cfg);
+    return b;
+}
+static long second(const uint8_t *b, int32_t n) {
+    for (int32_t i = 1; i + 8 <= n; i++) if (!memcmp(b + i, "\x89PNG\r\n\x1a\n", 8)) return i;
+    return -1;
+}
+int main(void) {
+    int32_t a = 0, t = 0, f = 0, x = -1;
+    const uint8_t *base = render(0, &a), *tape = render(1, &t), *fake = render(2, &f);
+    int fails = 0;
+    #define CHECK(ok, what) do { if (ok) printf("  ok   C: %s\n", what); else { printf("  FAIL C: %s\n", what); fails++; } } while (0)
+    CHECK(base && tape && a == t && !memcmp(base, tape, a), "the built-in behind the port prints the default PNG bytes");
+    long sa = base ? second(base, a) : -1, sf = fake ? second(fake, f) : -1;
+    CHECK(sa > 0 && sf > 0 && (sa != sf || memcmp(base, fake, sa)) && a - sa == f - sf && !memcmp(base + sa, fake + sf, a - sa),
+          "a backend without gradient-linear draws the flat page, the built-in the gradient page");
+    CHECK(drawn == 1 && by_backend == 1 && by_builtin == 1 && lacked == 1, "its notice hears one sentence each way, naming what it lacked");
+    const uint8_t *none = render(3, &x);
+    nome_str why = nome_last_error();
+    CHECK(!none && strstr(why.ptr, "raster-backend-failed: ") && strstr(why.ptr, "the fake backend refuses"), "a failing render function is raster-backend-failed, and the process lives");
+    if (none) {} else nome_str_free(why);
+    nome_config *c = nome_config_new();
+    CHECK(nome_config_raster_backend(c, "skia", 4, "", 0, NULL, NULL, NULL) == -1, "a backend nome does not have is refused by name");
+    nome_config_free(c);
+    return fails ? 1 : 0;
+}
+CRASTER
+  if "$CC" -std=c11 -O1 -I"$repo/host/c" -o "$work/carm/raster" "$work/carm/raster.c" "$work/c/libnome.a" -lpthread > "$work/raster.err" 2>&1; then
+    if ! "$work/carm/raster"; then bad=1; fi
+  else
+    echo "  FAIL the C raster program does not build:"; sed 's/^/    /' < "$work/raster.err" | head -20; bad=1
+  fi
+  if [ -n "${CXX:-}" ] || command -v c++ > /dev/null; then
+    CXX=${CXX:-c++}
+    cat > "$work/carm/raster.cpp" <<'CXXRASTER'
+#include <cstdio>
+#include <string>
+#include "nome.hpp"
+int main() {
+    std::string doc = "<style>@page{size:120px 60px;margin:0}body{margin:0}</style><div style=\"height:60px;background:#08f\"></div>";
+    int notes = 0;
+    auto render = [&](int how) {
+        nome::Config cfg;
+        cfg.setting("output-format", "png");
+        if (how == 1) cfg.raster_builtin_tape();
+        if (how == 2) cfg.raster_backend("fake", "fill clip transform group opacity",
+            [](const uint8_t *, size_t, int32_t w, int32_t h, int32_t, const char *, uint8_t *px) {
+                for (int32_t i = 0; i < w * h * 4; i++) px[i] = 255;
+            }, [&](std::string_view) { notes++; });
+        nome::Engine e(cfg);
+        return e.render(doc, nome::Medium{7680, 3840, 3840, 0, 0});
+    };
+    auto base = render(0), tape = render(1), fake = render(2);
+    bool ok = base == tape && base != fake && notes == 1;
+    std::printf("  %s C++: Config::raster_builtin_tape prints the default bytes and Config::raster_backend draws the page\n", ok ? "ok  " : "FAIL");
+    return ok ? 0 : 1;
+}
+CXXRASTER
+    if "$CXX" -std=c++17 -O1 -I"$repo/host/c" -I"$repo/sdk/cpp" -o "$work/carm/rasterxx" "$work/carm/raster.cpp" "$work/c/libnome.a" -lpthread > "$work/rasterxx.err" 2>&1; then
+      if ! "$work/carm/rasterxx"; then bad=1; fi
+    else
+      echo "  FAIL the C++ raster program does not build:"; sed 's/^/    /' < "$work/rasterxx.err" | head -20; bad=1
+    fi
+  fi
+fi
+
 # --- generators (BG3b, D1706) ---------------------------------------------------
 #
 # `nome_config_generator` and the C++ `Config::generator` over it, in the words

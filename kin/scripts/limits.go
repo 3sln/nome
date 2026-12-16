@@ -26,8 +26,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 func caught(f func()) (msg string) {
@@ -195,6 +197,8 @@ func main() {
 		msg = errorsScenario(os.Args[2])
 	case "sink":
 		msg = sinkScenario()
+	case "raster":
+		msg = rasterScenario()
 	case "generators":
 		msg = generatorsScenario(os.Args[2])
 	case "generated-bytes":
@@ -782,4 +786,177 @@ func generatedBytesScenario() string {
 		e := mustNome(nome.New(genConfig(&genLog{}, 3, -1, false, false, false, false)))
 		mustNome(e.Render(genDoc(`<x-ledger></x-ledger>`), nome.Medium{Inline: 19200, FirstRoom: 12800, NextRoom: 16000}))
 	})
+}
+
+// D1728: THE RASTER PORT. Two PNG pages, a flat background and a linear
+// gradient; and a PDF page with a blurred box (a filter island). See
+// `kin/scripts/limits`.
+const rasterDoc = `<style>@page{size:120px 60px;margin:0}body{margin:0}div{height:60px}` +
+	`.a{background:#08f}.b{background:linear-gradient(red,blue)}</style>` +
+	`<div class=a></div><div class=b style="break-before:page"></div>`
+const rasterText = `<style>@page{size:120px 60px;margin:5px 3px}body{margin:4px;font:15px sans-serif}p{transform:rotate(-7deg) translate(2px,1px)}</style><p>Hg&eacute; 12</p>`
+const rasterIsland = `<style>@page{size:120px 60px;margin:0}body{margin:0}</style>` +
+	`<div style="margin:10px;width:30px;height:30px;background:#f00;filter:blur(2px)"></div>`
+
+// fakeRaster draws every unit it is handed as opaque magenta, declares every
+// capability but `lacks`, and records the sentences it hears.
+type fakeRaster struct {
+	lacks string
+	fail  string
+	mu    sync.Mutex
+	notes []string
+	drawn int
+}
+
+func (f *fakeRaster) Name() string { return "fake" }
+func (f *fakeRaster) Capabilities() []string {
+	var out []string
+	for _, w := range nome.RasterCapabilities() {
+		if w != f.lacks {
+			out = append(out, w)
+		}
+	}
+	return append(out, "a-word-nome-does-not-know")
+}
+func (f *fakeRaster) Render(stream []byte, w, h, dpi int, cs string) ([]byte, error) {
+	if f.fail == "error" {
+		return nil, errors.New("the fake backend refuses")
+	}
+	if f.fail == "short" {
+		return make([]byte, 7), nil
+	}
+	if len(stream) < 64 || string(stream[:4]) != "NRT1" || cs != "srgb" {
+		return nil, errors.New("not a tape v1 stream")
+	}
+	f.mu.Lock()
+	f.drawn++
+	f.mu.Unlock()
+	out := make([]byte, w*h*4)
+	for i := 0; i < len(out); i += 4 {
+		out[i], out[i+1], out[i+2], out[i+3] = 255, 0, 255, 255
+	}
+	return out, nil
+}
+func (f *fakeRaster) RasterNotice(note string) {
+	f.mu.Lock()
+	f.notes = append(f.notes, note)
+	f.mu.Unlock()
+}
+
+// outlineTape is the built-in behind the port declaring every capability but
+// `glyph-font`, so glyph runs reach it as outlines (command 64).
+type outlineTape struct{ renders int }
+
+func (o *outlineTape) Name() string { return "outline-tape" }
+func (o *outlineTape) Capabilities() []string {
+	var out []string
+	for _, w := range nome.RasterCapabilities() {
+		if w != "glyph-font" {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+func (o *outlineTape) Render(stream []byte, w, h, dpi int, cs string) ([]byte, error) {
+	o.renders++
+	return nome.TapeBackend().Render(stream, w, h, dpi, cs)
+}
+
+// rasterWords sums a backend's sentences: how many units each rasteriser drew
+// and, for the fallbacks, what the backend lacked.
+func rasterWords(notes []string) string {
+	backend, builtin := 0, 0
+	lacked := map[string]bool{}
+	for _, n := range notes {
+		if strings.HasSuffix(n, ": drawn by the raster backend") {
+			backend++
+		} else if i := strings.Index(n, "the raster backend lacks "); i >= 0 {
+			builtin++
+			lacked[n[i+len("the raster backend lacks "):]] = true
+		}
+	}
+	var ls []string
+	for k := range lacked {
+		ls = append(ls, k)
+	}
+	sort.Strings(ls)
+	return fmt.Sprintf("backend=%d builtin=%d:%s", backend, builtin, strings.Join(ls, ","))
+}
+
+// pngPages splits a PNG stream at each signature.
+func pngPages(b []byte) [][]byte {
+	sig := []byte("\x89PNG\r\n\x1a\n")
+	var out [][]byte
+	for len(b) > 0 {
+		next := bytes.Index(b[1:], sig)
+		if next < 0 {
+			out = append(out, b)
+			break
+		}
+		out = append(out, b[:next+1])
+		b = b[next+1:]
+	}
+	return out
+}
+
+func rasterScenario() string {
+	m := nome.Medium{Inline: 7680, FirstRoom: 3840, NextRoom: 3840}
+	var out []string
+	word := func(err error) string {
+		var e *nome.Error
+		if errors.As(err, &e) {
+			return string(e.Kind) + ":" + e.Name
+		}
+		return fmt.Sprintf("no-error(%v)", err)
+	}
+	png := func() *nome.Config { return nome.NewConfig().Setting("pdf-ua", "no").Setting("output-format", "png") }
+	base := mustNome(nome.New(png()))
+	want := mustNome(base.Render(rasterDoc, m))
+	tape := mustNome(nome.New(png().RasterBackend(nome.TapeBackend())))
+	if got, err := tape.Render(rasterDoc, m); err == nil && bytes.Equal(got, want) {
+		out = append(out, "tape:same")
+	} else {
+		out = append(out, fmt.Sprintf("tape:differs(%v)", err))
+	}
+	twant := mustNome(base.Render(rasterText, m))
+	outline := &outlineTape{}
+	if got, err := mustNome(nome.New(png().RasterBackend(outline))).Render(rasterText, m); err == nil && bytes.Equal(got, twant) && outline.renders == 1 {
+		out = append(out, "outline:same")
+	} else {
+		out = append(out, fmt.Sprintf("outline:differs(%v %d)", err, outline.renders))
+	}
+	fake := &fakeRaster{lacks: "gradient-linear"}
+	got, err := mustNome(nome.New(png().RasterBackend(fake))).Render(rasterDoc, m)
+	wp, gp := pngPages(want), pngPages(got)
+	if err == nil && len(wp) == 2 && len(gp) == 2 && !bytes.Equal(wp[0], gp[0]) && bytes.Equal(wp[1], gp[1]) {
+		out = append(out, "fake:page1-drawn,page2-builtin")
+	} else {
+		out = append(out, fmt.Sprintf("fake:wrong(%v %d %d)", err, len(wp), len(gp)))
+	}
+	out = append(out, rasterWords(fake.notes))
+	pdf := func() *nome.Config { return nome.NewConfig().Setting("pdf-ua", "no") }
+	pwant := mustNome(mustNome(nome.New(pdf())).Render(rasterIsland, m))
+	island := &fakeRaster{}
+	pgot, err := mustNome(nome.New(pdf().RasterBackend(island))).Render(rasterIsland, m)
+	islandNotes := 0
+	for _, n := range island.notes {
+		if strings.HasPrefix(n, "filter island (") && strings.HasSuffix(n, ": drawn by the raster backend") {
+			islandNotes++
+		}
+	}
+	if err == nil && !bytes.Equal(pgot, pwant) && islandNotes > 0 && island.drawn == islandNotes {
+		out = append(out, "island:drawn")
+	} else {
+		out = append(out, fmt.Sprintf("island:wrong(%v %d %d)", err, islandNotes, island.drawn))
+	}
+	_, err = mustNome(nome.New(png().RasterBackend(&fakeRaster{fail: "error"}))).Render(rasterDoc, m)
+	out = append(out, word(err))
+	_, err = mustNome(nome.New(png().RasterBackend(&fakeRaster{fail: "short"}))).Render(rasterDoc, m)
+	out = append(out, word(err))
+	if again, err := base.Render(rasterDoc, m); err == nil && bytes.Equal(again, want) {
+		out = append(out, "reused")
+	} else {
+		out = append(out, "not-reused")
+	}
+	return strings.Join(out, " ")
 }

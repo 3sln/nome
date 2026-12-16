@@ -229,6 +229,27 @@ if [ -z "$selection" ] || [ "$selection" = sink ]; then
     "same same-held refused:sink-failed refused:spill-failed spilled reused"
   [ "$fails" -eq 0 ] || exit 1
 fi
+# D1728 (B27 RQ8): THE RASTER PORT (`Config.rasterBackend`). In every host:
+# the built-in behind the port (`builtin-tape`, the unit lowered to tape v1,
+# serialised, drawn and copied back) gives the default render's PNG bytes, and
+# so does it declaring every capability but `glyph-font`, which lowers a text
+# page's glyph runs (inside a page margin and a rotated paragraph, so the
+# lowering composes transforms) to device outlines (command 64) it then
+# fills; a fake
+# backend that declares every capability but `gradient-linear` (and one
+# word nome does not know) draws the flat page -- its magenta is in page 1 --
+# while the gradient page falls back to the built-in, byte for byte, and its
+# sentences say so (one unit each way, the fallback naming what it lacked);
+# a PDF's filter island goes to the backend too, one sentence a unit drawn; a
+# backend that errs or answers the wrong number of bytes is the named error
+# `raster-backend-failed`, never a panic; and the engine renders the same
+# bytes after.
+if [ -z "$selection" ] || [ "$selection" = raster ]; then
+  run_all raster
+  agree "a raster backend draws the units it can, the built-in the rest, by name" \
+    "tape:same outline:same fake:page1-drawn,page2-builtin backend=1 builtin=1:gradient-linear island:drawn refused:raster-backend-failed refused:raster-backend-failed reused"
+  [ "$fails" -eq 0 ] || exit 1
+fi
 # D1698 (BG3a): GENERATORS (`Config.generator`). In every host: a generator's
 # render is the same document with its rows written as a declarative shadow
 # root, byte for byte (Render and RenderTo; 300 rows in chunks of `want`, 16

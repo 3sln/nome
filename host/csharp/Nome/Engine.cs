@@ -23,6 +23,8 @@ public sealed class Engine {
         Nome.Port.FactsJob = Nome.Layoutfill.LoFactsJob;
         // D1714: the page-raster jobs' unit.
         Nome.Port.RasterJob = Nome.Emitfile.EfRasterJob;
+        // D1728: `NOME_RASTER_BACKEND=builtin-tape`, the gates' poke.
+        Nome.Port.EnvRaster = name => name == "builtin-tape" ? RasterInstallOf(Nome.RasterBackends.BuiltinTape()) : null;
         // PP4 (D1496): the text pass's paragraph jobs' unit.
         Nome.Port.TextJob = Nome.Textpass.TpLiftJob;
         // B15: the port merges an engine's registry with the bundled one.
@@ -577,6 +579,21 @@ public sealed class Engine {
             return this;
         }
 
+        // The raster backend (D1728); null is the built-in.
+        internal Nome.IRasterBackend Raster;
+
+        /// The raster backend this config's renders hand their raster units to
+        /// (B27 RQ8; docs/raster-backend.md): a unit -- a PNG page, or a raster
+        /// island of a PDF or SVG page -- the backend declares every capability
+        /// for is lowered to tape v1 and drawn by it, any other by the built-in,
+        /// and `IRasterBackend.Notice` hears which. Null, the default, is the
+        /// built-in for every unit, the byte reference. A backend failure is a
+        /// `NomeException` named `raster-backend-failed`.
+        public Config RasterBackend(Nome.IRasterBackend b) {
+            Raster = b;
+            return this;
+        }
+
         /// The stock executor at `k` workers (`Executors.Workers`); 0 and 1 are serial.
         public Config Threads(int k) {
             ExecutorRun = k > 1 ? Nome.Executors.Workers(k) : null;
@@ -599,6 +616,7 @@ public sealed class Engine {
             Nome.Port.CellsAppend(n.Job, Job, 0, Nome.Port.CellsLen(Job));
             n.EntropySource = EntropySource;
             n.ExecutorRun = ExecutorRun;
+            n.Raster = Raster;
             n.SpillOpen = SpillOpen;
             n.ViewportWidth = ViewportWidth;
             n.ViewportHeight = ViewportHeight;
@@ -676,6 +694,7 @@ public sealed class Engine {
         Hyph = (byte[])Nome.Port.BytesBlob(pack).Clone();
         entropy = cfg.EntropySource ?? (b => System.Security.Cryptography.RandomNumberGenerator.Fill(b));
         Executor = cfg.ExecutorRun;
+        raster = cfg.Raster == null ? null : RasterInstallOf(cfg.Raster);
         spillOpen = cfg.SpillOpen;
         this.cfg = cfg;
     }
@@ -690,6 +709,20 @@ public sealed class Engine {
 
     /// Where this engine's stages run their independent units (PP0, D1472); null is serial.
     internal readonly Nome.Executor Executor;
+
+    /// This engine's raster backend and its capability bits (D1728); null is the built-in.
+    private readonly Nome.Port.RasterInstall raster;
+
+    /// A backend with its capability bits: each word kin knows, by `rt-cap-of`.
+    internal static Nome.Port.RasterInstall RasterInstallOf(Nome.IRasterBackend b) {
+        int caps = 0;
+        var words = b.Capabilities;
+        if (words != null) foreach (var w in words) {
+            int k = w == null ? -1 : Nome.Rastertape.RtCapOf(System.Text.Encoding.UTF8.GetBytes(w));
+            if (k >= 0) caps |= 1 << k;
+        }
+        return new Nome.Port.RasterInstall(b.Name, b.Render, b.Notice, caps);
+    }
 
     // Opens each emission's spill (BG1a); null is `Nome.Spill.Memory()`.
     private readonly System.Func<Nome.ISpill> spillOpen;
@@ -1210,7 +1243,7 @@ public sealed class Engine {
         return b.ToArray();
     }
 
-    private int EmitTimed(Nome.Projection p, Nome.Document d, System.IO.Stream output, bool strict) { var was=Nome.Port.InstallExecutor(Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); int result=EmitFaces(p,d,output,strict);Nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { Nome.Port.InstallExecutor(was); } }
+    private int EmitTimed(Nome.Projection p, Nome.Document d, System.IO.Stream output, bool strict) { var was=Nome.Port.InstallExecutor(Executor); var wasRaster=Nome.Port.InstallRaster(raster); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); int result=EmitFaces(p,d,output,strict);Nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { Nome.Port.InstallExecutor(was); Nome.Port.InstallRaster(wasRaster); } }
 
     // What an emission writes to (BG1a): the writer while no face has been
     // wanted in this attempt, a held buffer after. A document still waiting on

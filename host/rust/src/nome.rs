@@ -50,6 +50,8 @@ fn install_hyphenation_hooks() {
     port::set_facts_job(crate::nome::layoutfill::lo_facts_job);
     // D1714: the page-raster jobs' unit.
     port::set_raster_job(crate::nome::emitfile::ef_raster_job);
+    // D1728: `NOME_RASTER_BACKEND=builtin-tape`, the gates' poke.
+    port::set_env_raster(env_raster);
     // PP4 (D1496): the text pass's paragraph jobs' unit.
     port::set_text_job(crate::nome::textpass::tp_lift_job);
     #[cfg(not(feature = "slim"))]
@@ -543,6 +545,9 @@ pub struct Config {
     /// Where a render's independent units run (PP0, D1472, `executor`);
     /// `None` is the serial default.
     executor: Option<std::sync::Arc<dyn Executor>>,
+    /// The raster backend and its capability bits (D1728, `raster_backend`);
+    /// `None` is the built-in.
+    raster: Option<port::RasterInstall>,
     /// Opens each emission's spill (BG1a, `spill`); `None` is memory.
     spill: Option<Rc<dyn Fn() -> std::io::Result<Box<dyn Spill>>>>,
 }
@@ -631,6 +636,76 @@ impl Spill for MemorySpill {
 }
 
 pub use crate::port::{Executor, SerialExecutor, ThreadsExecutor};
+
+// ------------------------------------------------------- the raster port (D1728)
+//
+// B27 RQ8 (docs/raster-backend.md): an embedder's raster backend draws the
+// raster units -- PNG pages, and the raster islands of PDF and SVG pages -- it
+// declares every capability for, from their tape v1 streams; the built-in
+// draws the rest, and the backend's `notice` hears which, a sentence a unit.
+// A backend's `Err`, panic or wrong byte count is the error
+// `raster-backend-failed`; there is no retry on the built-in. OUTPUT IDENTITY
+// IS PER BACKEND: the built-in's bytes are the reference.
+pub use crate::port::RasterBackend;
+
+/// Every capability word tape v1 defines, in bit order.
+pub fn raster_capabilities() -> Vec<String> {
+    (0..crate::nome::rastertape::rt_caps()).map(|k| {
+        let mut b = Vec::new();
+        crate::nome::rastertape::rt_cap_name(k, &mut b);
+        String::from_utf8_lossy(&b).into_owned()
+    }).collect()
+}
+
+fn raster_install(b: std::sync::Arc<dyn RasterBackend>) -> port::RasterInstall {
+    let mut caps = 0i32;
+    for w in b.capabilities() {
+        let k = crate::nome::rastertape::rt_cap_of(w.as_bytes());
+        if k >= 0 { caps |= 1 << k; }
+    }
+    port::RasterInstall { backend: b, caps }
+}
+
+/// `builtin-tape`: the built-in rasteriser behind the port, drawing the tape
+/// v1 stream it is handed. Every capability; the built-in's bytes -- the
+/// reference a conformance kit compares another backend against.
+pub struct TapeBackend;
+
+impl RasterBackend for TapeBackend {
+    fn name(&self) -> &str { "builtin-tape" }
+    fn capabilities(&self) -> Vec<String> { raster_capabilities() }
+    fn render(&self, stream: &[u8], width: u32, height: u32, _dpi: u32, _cs: &str)
+              -> std::result::Result<Vec<u8>, String> {
+        use crate::nome::rastertape as rt;
+        let mut s = port::Cells::new();
+        for w in stream.chunks_exact(4) {
+            port::cells_push(&mut s, i32::from_le_bytes([w[0], w[1], w[2], w[3]]));
+        }
+        if rt::rt_valid(&mut s) == 0 { return Err("not a tape v1 stream".into()); }
+        let n = rt::rt_font_count(&mut s);
+        let mut spans = Vec::new();
+        for f in 0..n {
+            let len = rt::rt_font_at(&mut s, f, 0).max(0) as usize;
+            let at = rt::rt_font_at(&mut s, f, 1).max(0) as usize;
+            spans.push((at, len));
+        }
+        let mut faces: Vec<&[u8]> = Vec::new();
+        for (at, len) in spans {
+            faces.push(stream.get(at..at + len).ok_or("a face runs past the stream")?);
+        }
+        let mut pixels = port::Cells::new();
+        let mut budget = port::Cells::new();
+        if rt::rt_render(&mut s, &faces, &mut pixels, &mut budget) < 0 {
+            return Err("the built-in did not draw the unit".into());
+        }
+        let n = width as usize * height as usize * 4;
+        Ok((0..n).map(|i| port::cells_at(&pixels, i as i32 + 2) as u8).collect())
+    }
+}
+
+fn env_raster(name: &str) -> Option<port::RasterInstall> {
+    if name == "builtin-tape" { Some(raster_install(std::sync::Arc::new(TapeBackend))) } else { None }
+}
 
 // ------------------------------------------------------------ errors (D1484)
 //
@@ -1053,6 +1128,7 @@ impl Default for Config {
             entropy: None,
             packs_answer: None,
             executor: None,
+            raster: None,
             spill: None,
             expanders: Vec::new(),
             viewport_width: 800 * 64,
@@ -1108,6 +1184,15 @@ impl Config {
     /// (PP1-PP6) join as they land.
     pub fn executor(&mut self, e: Option<std::sync::Arc<dyn Executor>>) {
         self.executor = e;
+    }
+
+    /// The raster backend this config's renders hand their raster units to
+    /// (B27 RQ8; docs/raster-backend.md): a unit -- a PNG page, or a raster
+    /// island of a PDF or SVG page -- the backend declares every capability
+    /// for is lowered to tape v1 and drawn by it, any other by the built-in.
+    /// `None`, the default, is the built-in for every unit, the byte reference.
+    pub fn raster_backend(&mut self, b: Option<std::sync::Arc<dyn RasterBackend>>) {
+        self.raster = b.map(raster_install);
     }
 
     /// The stock executor at `threads` workers (`ThreadsExecutor`), or the
@@ -1704,7 +1789,7 @@ impl Engine {
     /// Puts this engine's limits, settings, dictionaries and executor in force
     /// on the thread until the guard drops (D1495).
     fn scope(&self) -> port::EngineInstall {
-        port::EngineInstall::enter(self.id, &self.installed_settings, &self.installed_limits, self.hyph, &self.cfg.executor)
+        port::EngineInstall::enter(self.id, &self.installed_settings, &self.installed_limits, self.hyph, &self.cfg.executor, &self.cfg.raster)
     }
 
     /// The limit this engine's calls run under, for a harness (D1495): read

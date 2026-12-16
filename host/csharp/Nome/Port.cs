@@ -308,6 +308,87 @@ internal static class Port {
         return was;
     }
 
+    // ------------------------------------------------- the raster port (D1728)
+    // B27 RQ8: an embedder's raster backend draws the raster units it declares
+    // every capability for, from tape v1 (`nome.rastertape`); `nome.rasterroute`
+    // decides per unit. Thin plumbing: words out as little-endian bytes,
+    // premultiplied RGBA back, a failure raised by name.
+
+    /// A backend with its capability bits (kin's `rt-cap-of` of each word).
+    public sealed class RasterInstall {
+        // The backend's parts by the port's own types: Port compiles without the SDK's interfaces.
+        internal readonly string Name;
+        internal readonly System.Func<byte[], int, int, int, string, byte[]> Draw;
+        internal readonly System.Action<string> Notice;
+        internal readonly int Caps;
+        public RasterInstall(string name, System.Func<byte[], int, int, int, string, byte[]> draw, System.Action<string> notice, int caps) {
+            Name = name; Draw = draw; Notice = notice; Caps = caps;
+        }
+    }
+
+    /// The running engine's raster backend, installed by its stages; null is the built-in.
+    [System.ThreadStatic] private static RasterInstall installedRaster;
+
+    /// Puts an engine's raster backend in force on this thread and answers the one it replaced.
+    public static RasterInstall InstallRaster(RasterInstall r) {
+        var was = installedRaster;
+        installedRaster = r;
+        return was;
+    }
+
+    /// What `NOME_RASTER_BACKEND` names when no config installed one (the gates' poke); set by the engine layer.
+    public static volatile System.Func<string, RasterInstall> EnvRaster;
+    private static readonly System.Lazy<RasterInstall> envRasterValue = new(() => {
+        var name = System.Environment.GetEnvironmentVariable("NOME_RASTER_BACKEND");
+        return string.IsNullOrEmpty(name) || EnvRaster == null ? null : EnvRaster(name);
+    });
+
+    internal static RasterInstall CurrentRaster() => installedRaster ?? envRasterValue.Value;
+
+    // @kin:link:form:raster-backend-caps: {:template "Port.RasterBackendCaps()" :arity 0}
+    /// The installed backend's capability bits, or -1 when none is installed.
+    public static int RasterBackendCaps() {
+        var r = CurrentRaster();
+        return r == null ? -1 : r.Caps;
+    }
+
+    static System.Exception RasterBackendFailed(string name, int w, int h, string why) =>
+        new System.InvalidOperationException("raster-backend-failed: the raster backend \"" + name + "\" failed on a "
+            + w + "x" + h + " unit: " + why);
+
+    // @kin:link:form:raster-backend-draw: {:template "Port.RasterBackendDraw({0}, {1}, {2}, {3}, {4}, {5})" :arity 6}
+    /// Hands the backend a tape v1 stream; appends its w x h x 4 premultiplied channels to `out_`.
+    public static int RasterBackendDraw(Cells stream, int w, int h, int dpi, int space, Cells out_) {
+        var r = CurrentRaster();
+        if (r == null) throw RasterBackendFailed("", w, h, "no raster backend is installed");
+        var bytes = new byte[stream.N * 4];
+        for (int i = 0; i < stream.N; i++) {
+            uint v = (uint)stream.V[i];
+            bytes[4 * i] = (byte)v; bytes[4 * i + 1] = (byte)(v >> 8);
+            bytes[4 * i + 2] = (byte)(v >> 16); bytes[4 * i + 3] = (byte)(v >> 24);
+        }
+        byte[] px;
+        try {
+            px = r.Draw(bytes, w, h, dpi, "srgb");
+        } catch (System.Exception err) {
+            throw RasterBackendFailed(r.Name, w, h, err.Message);
+        }
+        long want = (long)w * h * 4;
+        if (px == null || px.Length != want)
+            throw RasterBackendFailed(r.Name, w, h, "it answered " + (px == null ? 0 : px.Length) + " bytes, not "
+                + want + " (width x height x 4 premultiplied RGBA)");
+        foreach (var b in px) CellsPush(out_, b);
+        return 0;
+    }
+
+    // @kin:link:form:raster-backend-note: {:template "Port.RasterBackendNote({0})" :arity 1}
+    /// Gives the installed backend a unit's sentence.
+    public static int RasterBackendNote(byte[] line) {
+        var r = CurrentRaster();
+        if (r != null && r.Notice != null) r.Notice(System.Text.Encoding.UTF8.GetString(line));
+        return 0;
+    }
+
     /// Runs job(i) for every i in [0, n) through this thread's executor: the
     /// installed one; else, under NOME_TASKS=parallel, the stock workers at the
     /// machine's processor count; else serially. A unit sees the caller's
@@ -323,6 +404,7 @@ internal static class Port {
         var settings = new System.Collections.Generic.Dictionary<int, int>(installed.Value);
         var limits = new System.Collections.Generic.Dictionary<int, int>(installedLimits.Value);
         var hyphenation = installedHyphenation.Value;
+        var raster = installedRaster;
         var failures = new System.Runtime.ExceptionServices.ExceptionDispatchInfo[n];
         var ran = new int[n];
         var outer = InstallExecutor(null);
@@ -331,12 +413,14 @@ internal static class Port {
                 if (i < 0 || i >= n) throw new System.InvalidOperationException("executor-contract: the executor asked for unit " + i + " of " + n);
                 var was = installed.Value; var wasLimits = installedLimits.Value; var wasHyphenation = installedHyphenation.Value;
                 var wasExecutor = InstallExecutor(null);
+                var wasRaster = InstallRaster(raster);
                 installed.Value = new(settings); installedLimits.Value = new(limits); installedHyphenation.Value = hyphenation;
                 try { job(i); }
                 catch (System.Exception err) { failures[i] = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(err); }
                 finally {
                     installed.Value = was; installedLimits.Value = wasLimits; installedHyphenation.Value = wasHyphenation;
                     InstallExecutor(wasExecutor);
+                    InstallRaster(wasRaster);
                     System.Threading.Interlocked.Increment(ref ran[i]);
                 }
             });

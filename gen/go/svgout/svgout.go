@@ -12,7 +12,7 @@ import (
 	"nome/pdfwrite"
 	"nome/png"
 	"nome/port"
-	"nome/rasterdl"
+	"nome/rasterroute"
 	"nome/shadowvalue"
 	"nome/surface"
 	"nome/svgfilter"
@@ -485,7 +485,7 @@ func soIsland(tape *port.Cells, at int32, next int32, from int32, end int32, str
 	displaylist.DlPutTransform(sub, matrix)
 	port.CellsAppend(sub, tape, at, next-at)
 	displaylist.DlPutUntransform(sub)
-	if rasterdl.RdlRender(sub, faces, data, rows, bgbase, 192, w, h, 0, 0, pixels, budget) < 0 {
+	if rasterroute.RrRender(sub, faces, data, rows, bgbase, 192, w, h, 0, 0, pixels, budget, rasterroute.RrConicIsland(), -1) < 0 {
 		return -1
 	}
 	svgwords.SwWrite(out, svgwords.SwImageX())

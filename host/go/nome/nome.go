@@ -26,6 +26,7 @@ package nome
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -51,6 +52,7 @@ import (
 	"nome/paintfill"
 	"nome/pdfjob"
 	"nome/port"
+	"nome/rastertape"
 	"nome/registry"
 	"nome/resources"
 	"nome/respack"
@@ -567,6 +569,9 @@ type Config struct {
 	// executor is where a render's independent units run (PP0, D1472,
 	// `Config.Executor`); nil is the serial default.
 	executor Executor
+	// raster is the raster backend and its capability bits (D1728,
+	// `Config.RasterBackend`); nil is the built-in.
+	raster *port.RasterInstall
 	// spill opens each emission's Spill (BG1a, `Config.Spill`); nil is
 	// memory.
 	spill func() (Spill, error)
@@ -1369,7 +1374,7 @@ func newEngine(cfg *Config) *Engine {
 		copied.hyph = port.NewCells()
 		port.CellsAppend(copied.hyph, cfg.hyph, 0, port.CellsLen(cfg.hyph))
 	}
-	copied.execution = port.NewExecutionContext(copied.settings, copied.limits).WithHyphenation(pack.V).WithExecutor(copied.executor)
+	copied.execution = port.NewExecutionContext(copied.settings, copied.limits).WithHyphenation(pack.V).WithExecutor(copied.executor).WithRaster(copied.raster)
 	// NOT PUBLISHED as the process's unscoped defaults (D1495): an engine's limits and
 	// settings are its own calls', entered per call, so a later engine -- or a raw port
 	// read -- never finds an earlier engine's.
@@ -1460,4 +1465,105 @@ func (e *Engine) registryComment() string {
 func (c *Config) Sheet(css string, origin int32) *Config {
 	c.sheets = append(c.sheets, cfgSheet{css, origin})
 	return c
+}
+
+// ------------------------------------------- the raster port (B27 RQ8, D1728)
+
+// RasterBackend draws raster units -- PNG pages, and the raster islands of
+// PDF and SVG pages -- from their tape v1 streams (docs/raster-backend.md).
+// nome hands a unit to the backend when the backend declares every
+// capability the unit uses (`Capabilities`, tape v1's words), and draws it
+// with the built-in rasteriser otherwise. Render answers width x height x 4
+// bytes of PREMULTIPLIED 8-bit sRGB RGBA, rows top to bottom, and may be
+// called from several goroutines at once (PNG pages are executor units). An
+// error, a panic or a wrong number of bytes fails the render with an *Error
+// named `raster-backend-failed`; there is no retry on the built-in. A backend
+// that also has `RasterNotice(note string)` (RasterNoticer) hears, a sentence
+// a unit, which rasteriser drew it and why. OUTPUT IDENTITY IS PER BACKEND:
+// the built-in's bytes are the reference, and every gate runs on it.
+type RasterBackend = port.RasterBackend
+
+// RasterNoticer is RasterBackend's optional diagnostic method.
+type RasterNoticer = port.RasterNoticer
+
+// RasterBackend sets the backend this config's renders hand their raster
+// units to. Nil, the default, is the built-in for every unit.
+func (c *Config) RasterBackend(b RasterBackend) *Config {
+	c.raster = nil
+	if b != nil {
+		c.raster = rasterInstall(b)
+	}
+	return c
+}
+
+// RasterCapabilities is every capability word tape v1 defines, in bit order.
+func RasterCapabilities() []string {
+	var out []string
+	for k := int32(0); k < rastertape.RtCaps(); k++ {
+		b := port.NewBytes()
+		rastertape.RtCapName(k, b)
+		out = append(out, string(b.V))
+	}
+	return out
+}
+
+func rasterInstall(b RasterBackend) *port.RasterInstall {
+	var caps int32
+	for _, w := range b.Capabilities() {
+		if k := rastertape.RtCapOf([]byte(w)); k >= 0 {
+			caps |= 1 << k
+		}
+	}
+	return &port.RasterInstall{Backend: b, Caps: caps}
+}
+
+// TapeBackend is `builtin-tape`: the built-in rasteriser behind the port,
+// drawing the tape v1 stream it is handed. It declares every capability and
+// gives the built-in's bytes -- the reference a conformance kit compares
+// another backend against, and the proof that lowering to tape v1 loses
+// nothing (D1727).
+func TapeBackend() RasterBackend { return tapeBackend{} }
+
+type tapeBackend struct{}
+
+func (tapeBackend) Name() string           { return "builtin-tape" }
+func (tapeBackend) Capabilities() []string { return RasterCapabilities() }
+
+func (tapeBackend) Render(stream []byte, width, height, dpi int, colorSpace string) ([]byte, error) {
+	s := port.NewCells()
+	for i := 0; i+3 < len(stream); i += 4 {
+		port.CellsPush(s, int32(uint32(stream[i])|uint32(stream[i+1])<<8|uint32(stream[i+2])<<16|uint32(stream[i+3])<<24))
+	}
+	if rastertape.RtValid(s) == 0 {
+		return nil, errors.New("not a tape v1 stream")
+	}
+	n := rastertape.RtFontCount(s)
+	faces := make([][]byte, n)
+	for f := int32(0); f < n; f++ {
+		length, at := rastertape.RtFontAt(s, f, 0), rastertape.RtFontAt(s, f, 1)
+		if length > 0 {
+			faces[f] = stream[at : at+length]
+		} else {
+			faces[f] = []byte{}
+		}
+	}
+	pixels := port.NewCells()
+	if rastertape.RtRender(s, faces, pixels, port.NewCells()) < 0 {
+		return nil, errors.New("the built-in did not draw the unit")
+	}
+	out := make([]byte, width*height*4)
+	for i := range out {
+		out[i] = byte(pixels.V[i+2])
+	}
+	return out, nil
+}
+
+func init() {
+	// D1728: `NOME_RASTER_BACKEND=builtin-tape`, the gates' poke from outside.
+	port.EnvRasterBackend = func(name string) *port.RasterInstall {
+		if name == "builtin-tape" {
+			return rasterInstall(TapeBackend())
+		}
+		return nil
+	}
 }

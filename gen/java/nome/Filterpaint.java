@@ -767,7 +767,7 @@ final class Filterpaint {
         int bottom = fcPxCeil(ey + Port.cellsAt(expanded, 3), dpi);
         int pw = right - x;
         int ph = bottom - y;
-        if (Rasterdl.rdlRender(source, faces, data, rows, bgbase, dpi, pw, ph, x, y, pixels, limitBudget) < 0) {
+        if (Rasterroute.rrRender(source, faces, data, rows, bgbase, dpi, pw, ph, x, y, pixels, limitBudget, Rasterroute.rrFilterIsland(), -1) < 0) {
             return -1;
         }
         Limits.lkChargePixels(limitBudget, pw, ph);

@@ -115,6 +115,12 @@ budget is a page's (D1714): the islands of one page share it, and a later
 page starts again from the document's source pixels.
 `filter-dpi=96` reproduces the earlier PDF output.
 
+PNG pages and these islands are *raster units*. An embedder can hand them to
+a raster backend of its own: a `Config` call on every SDK, not a setting,
+and the CLI's `--raster-backend`. The backend draws the units it declares
+every capability for, from a documented stream called tape v1, and the
+built-in draws the rest. See [raster backends](raster-backend.md).
+
 ## SVG page output
 
 Use `output-format=svg` in any binding, including WebAssembly, or `--format

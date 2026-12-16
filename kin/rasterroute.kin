@@ -1,0 +1,128 @@
+;; D1728 (B27 RQ8): THE RASTER PORT -- which rasteriser draws a raster unit.
+;;
+;; Every raster unit (a PNG page; a filter, backdrop, SVG filter or conic
+;; island of a PDF or SVG page) goes through `rr-render`, which has
+;; `rdl-render`'s contract. With no backend installed (the default, and what
+;; every gate runs) it IS `rdl-render`, one port call later. With one, the
+;; unit is drawn by the backend WHEN IT DECLARES EVERY CAPABILITY THE UNIT
+;; USES (`rt-needs`), lowered to tape v1 (`rt-encode`) and handed over
+;; (`raster-backend-draw`); otherwise by the built-in. Either way the backend
+;; is told, one sentence a unit (`raster-backend-note`): which drew it, and
+;; for a fallback the capabilities it lacked or that the unit could not be
+;; lowered.
+;;
+;; A BACKEND THAT FAILS FAILS THE RENDER with `raster-backend-failed` (the
+;; host raises it, naming the backend and its message): no retry on the
+;; built-in, because a document whose pixels depended on whether a backend
+;; failed would have no fixed output. A backend that wants the built-in for
+;; some units declares fewer capabilities. OUTPUT IDENTITY IS PER BACKEND:
+;; the built-in's bytes are the reference, `builtin-tape` (the built-in
+;; behind the port) gives exactly them, and any other backend gives its own.
+(ns nome.rasterroute
+  (:require [nome.lang :refer [I32 Cells Blobs Bytes i64 new-cells new-bytes bytes-push bytes-blob]]
+            [nome.port :refer [cells-len cells-at raster-backend-caps raster-backend-draw raster-backend-note]]
+            [nome.rasterdl :refer [rdl-render rdl-max-side rdl-max-pixels]]
+            [nome.rastertape :refer [rt-needs rt-encode rt-cap-names rt-has]]
+            [nome.surface :refer [su-new-budget su-set]]
+            [kin.lang :refer [defdata defn return let set while if do comment panic + - * quot rem
+                              < > <= >= == != and or bit-and bit-xor]]))
+
+(defn ^:pub ^I32 rr-png-page [] (return 1))
+(defn ^:pub ^I32 rr-filter-island [] (return 2))
+(defn ^:pub ^I32 rr-backdrop-island [] (return 3))
+(defn ^:pub ^I32 rr-svg-filter-island [] (return 4))
+(defn ^:pub ^I32 rr-conic-island [] (return 5))
+
+(defdata rr-phrases
+  :emitter nome.lang/phrases
+  :data ["raster unit" "PNG page" "filter island" "backdrop island" "SVG filter island" "conic island"
+         ": drawn by the raster backend"
+         ": drawn by the built-in rasteriser; the raster backend lacks "
+         ": drawn by the built-in rasteriser; the unit could not be lowered to tape v1"]
+  :accessors {^I32 rr-phrase-at [^I32 ignored ^I32 i]})
+
+(defn ^I32 rr-say [^I32 k ^:mut ^Bytes out]
+  (let [^I32 start (rr-phrase-at 0 (+ 1 (* k 2))) ^I32 n (rr-phrase-at 0 (+ 2 (* k 2))) ^:mut ^I32 i 0]
+    (while (< i n) (do (bytes-push out (rr-phrase-at 0 (+ start i))) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 rr-digits [^I32 v ^:mut ^Bytes out]
+  (if (< v 0) (return 0))
+  (let [^:mut ^I32 scale 1]
+    (while (>= (quot v scale) 10) (set scale (* scale 10)))
+    (while (> scale 0)
+      (do (bytes-push out (+ 48 (rem (quot v scale) 10)))
+          (set scale (quot scale 10)))))
+  (return 0))
+
+(defn ^:pub ^I32 rr-describe [^I32 unit ^I32 index ^I32 w ^I32 h ^I32 decision ^I32 missing ^:mut ^Bytes out]
+  (comment "The unit's sentence: `PNG page 3 (816x1056 px): drawn by ...`.")
+  (comment "`decision` 1 the backend, 0 a fallback for `missing`, -1 one that")
+  (comment "could not be lowered.")
+  (let [^:mut ^I32 k unit]
+    (if (or (< k 1) (> k 5)) (set k 0))
+    (rr-say k out))
+  (if (>= index 0) (do (bytes-push out 32) (rr-digits index out)))
+  (bytes-push out 32) (bytes-push out 40) (rr-digits w out) (bytes-push out 120) (rr-digits h out)
+  (bytes-push out 32) (bytes-push out 112) (bytes-push out 120) (bytes-push out 41)
+  (if (== decision 1) (rr-say 6 out))
+  (if (== decision 0) (do (rr-say 7 out) (rt-cap-names missing out)))
+  (if (< decision 0) (rr-say 8 out))
+  (return 0))
+
+(defn ^I32 rr-note [^I32 unit ^I32 index ^I32 w ^I32 h ^I32 decision ^I32 missing]
+  (let [^Bytes line (new-bytes)]
+    (rr-describe unit index w h decision missing line)
+    (return (raster-backend-note (bytes-blob line)))))
+
+(defn ^:pub ^I32 rr-route [^I32 caps ^I32 needs]
+  (comment "What the backend lacks for a unit that uses `needs`: 0 when it")
+  (comment "can draw it. A unit `rt-needs` could not read lacks everything.")
+  (if (< needs 0) (return -1))
+  (return (bit-and needs (bit-xor caps -1))))
+
+(defn ^:pub ^I32 rr-outline [^I32 caps]
+  (comment "Glyph runs as outlines (1) for a backend that reads no fonts but")
+  (comment "fills outlines; as font bytes (0) otherwise.")
+  (if (== (rt-has caps 16) 1) (return 0))
+  (if (== (rt-has caps 17) 1) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 rr-render [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                           ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y
+                           ^:mut ^Cells pixels ^:mut ^Cells budget ^I32 unit ^I32 index]
+  (comment "`rdl-render`, through the installed raster backend when it can")
+  (comment "draw the unit. `unit` and `index` name it in the diagnostic.")
+  (let [^I32 caps (raster-backend-caps)]
+    (if (< caps 0)
+      (return (rdl-render tape faces data rows bgbase dpi w h x y pixels budget)))
+    (if (or (<= dpi 0) (> dpi 2400) (<= w 0) (<= h 0) (> w (rdl-max-side)) (> h (rdl-max-side))
+            (> (* (i64 w) (i64 h)) (i64 (rdl-max-pixels))))
+      (return (rdl-render tape faces data rows bgbase dpi w h x y pixels budget)))
+    (let [^I32 outline (rr-outline caps)
+          ^I32 missing (rr-route caps (rt-needs tape faces data rows bgbase outline))]
+      (if (!= missing 0)
+        (do (rr-note unit index w h 0 missing)
+            (return (rdl-render tape faces data rows bgbase dpi w h x y pixels budget))))
+      (let [^Cells stream (new-cells) ^Cells out (new-cells)]
+        (if (< (rt-encode tape faces data rows bgbase dpi w h x y outline stream) 0)
+          (do (rr-note unit index w h -1 0)
+              (return (rdl-render tape faces data rows bgbase dpi w h x y pixels budget))))
+        (comment "The surface is charged as the built-in's is; what the backend")
+        (comment "itself allocates is its own.")
+        (su-new-budget pixels w h budget)
+        (if (!= (raster-backend-draw stream w h dpi 0 out) 0)
+          (panic "raster-backend-failed: the raster backend did not draw the unit"))
+        (if (!= (cells-len out) (* (* w h) 4))
+          (panic "raster-backend-failed: the raster backend answered the wrong number of pixels"))
+        (let [^:mut ^I32 py 0]
+          (while (< py h)
+            (let [^:mut ^I32 px 0]
+              (while (< px w)
+                (let [^I32 at (* (+ (* py w) px) 4)]
+                  (su-set pixels px py (cells-at out at) (cells-at out (+ at 1)) (cells-at out (+ at 2))
+                          (cells-at out (+ at 3)))
+                  (set px (+ px 1))))
+              (set py (+ py 1)))))
+        (rr-note unit index w h 1 0)
+        (return 0)))))

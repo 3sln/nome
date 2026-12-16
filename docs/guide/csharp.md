@@ -76,6 +76,20 @@ cfg.Executor(Nome.Executors.Workers(8)); // Parallel.For, MaxDegreeOfParallelism
 
 The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), each embedded face's subset and streams, the paint inputs' box rows, 2,048 boxes at a time (PP3), and, when an executor is configured, the text pass's leaf paragraphs, 32 at a time (PP4), and the layout facts' box rows, 2,048 boxes at a time (PP5); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
 
+## Raster backends
+
+```csharp unverified: a fragment of a config; bb limits' raster scenario runs these calls in every host
+sealed class Mine : Nome.IRasterBackend {
+    public string Name => "mine";
+    public IReadOnlyList<string> Capabilities => new[] { "fill", "clip", "glyph-outline" };
+    public byte[] Render(byte[] stream, int w, int h, int dpi, string cs) { /* tape v1 -> w*h*4 premultiplied RGBA */ }
+    public void Notice(string note) => Console.Error.WriteLine(note); // optional
+}
+cfg.RasterBackend(new Mine()); // Nome.RasterBackends.BuiltinTape() is the built-in behind the port
+```
+
+A unit the backend declares every capability for -- a PNG page, or a raster island of a PDF or SVG page -- is lowered to a tape v1 stream and drawn by it; any other is drawn by the built-in rasteriser, and the backend hears one sentence a unit saying which and why. `render` answers width x height x 4 bytes of premultiplied sRGB RGBA and may run on several threads at once. A failing backend fails the render with the named error `raster-backend-failed`, with no retry on the built-in. Output identity is per backend: the built-in's bytes are the reference, and the built-in behind the port (`builtin-tape`) gives exactly them ([raster backends](../raster-backend.md)).
+
 ## Writing to a stream
 
 `RenderTo` writes the PDF to a `Stream` as it is made (BG1a, D1623): the same

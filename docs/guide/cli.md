@@ -152,6 +152,10 @@ with exactly that hash is an error, not a different PDF. Commit the lockfile;
 
 `--threads N` runs a long document's independent units on N workers (PP0, D1472); 0, the default, and 1 are serial. **Any N gives the same bytes** ([threads](../settings.md#threads-the-executor)).
 
+## Raster backends
+
+`--raster-backend builtin-tape` draws PNG pages and raster islands through the raster port with the built-in behind it, and gives the default bytes. A `nome` built with `--features tiny-skia` also takes `--raster-backend tiny-skia`, the reference plugin. `--raster-report` prints one line per raster unit on standard error, saying which rasteriser drew it and why ([raster backends](../raster-backend.md)). `bb raster-plugin --backend X` is the conformance report for a backend.
+
 ## Large documents
 
 The PDF is written straight to the output file as it is made (BG1a, D1623),

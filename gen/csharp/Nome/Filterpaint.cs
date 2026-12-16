@@ -767,7 +767,7 @@ internal static class Filterpaint {
         int bottom = FcPxCeil(ey + Port.CellsAt(expanded, 3), dpi);
         int pw = right - x;
         int ph = bottom - y;
-        if (Rasterdl.RdlRender(source, faces, data, rows, bgbase, dpi, pw, ph, x, y, pixels, limitBudget) < 0) {
+        if (Rasterroute.RrRender(source, faces, data, rows, bgbase, dpi, pw, ph, x, y, pixels, limitBudget, Rasterroute.RrFilterIsland(), -1) < 0) {
             return -1;
         }
         Limits.LkChargePixels(limitBudget, pw, ph);

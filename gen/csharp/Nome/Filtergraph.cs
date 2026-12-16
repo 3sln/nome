@@ -1507,7 +1507,7 @@ internal static class Filtergraph {
         if ((((long) w) * ((long) h)) > ((long) FqMaxPixels())) {
             return -1;
         }
-        if (Rasterdl.RdlRender(source, faces, data, rows, bgbase, dpi, w, h, left, top, surface, budget) < 0) {
+        if (Rasterroute.RrRender(source, faces, data, rows, bgbase, dpi, w, h, left, top, surface, budget, Rasterroute.RrSvgFilterIsland(), -1) < 0) {
             return -1;
         }
         FqCopy(surface, 2, n, sg);
@@ -1535,7 +1535,7 @@ internal static class Filtergraph {
                 int o = Port.CellsAt(offsets, pt);
                 Limits.LkChargePixels(budget, w, h);
                 FqCopy(g, o + 1, Port.CellsAt(g, o), body);
-                if (Rasterdl.RdlRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, paint, budget) >= 0) {
+                if (Rasterroute.RrRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, paint, budget, Rasterroute.RrSvgFilterIsland(), -1) >= 0) {
                     FqAppendFrom(paint, 2, n, paints);
                 } else {
                     FqZeroPush(paints, n);
@@ -1603,7 +1603,7 @@ internal static class Filtergraph {
                 // D1401: feImage, the href's paint on the same grid (sRGB).
                 Limits.LkChargePixels(budget, w, h);
                 FqCopy(g, p + 2, Port.CellsAt(g, p + 1), body);
-                if (Rasterdl.RdlRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, image, budget) >= 0) {
+                if (Rasterroute.RrRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, image, budget, Rasterroute.RrSvgFilterIsland(), -1) >= 0) {
                     FqCopy(image, 2, n, @out);
                     FqSpace(@out, 0, Port.CellsAt(g, q + 7), tolin, fromlin);
                 }

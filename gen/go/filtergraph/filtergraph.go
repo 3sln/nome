@@ -14,7 +14,7 @@ import (
 	"nome/limits"
 	"nome/port"
 	"nome/pow"
-	"nome/rasterdl"
+	"nome/rasterroute"
 	"nome/shadowvalue"
 	"nome/surface"
 	"nome/svgfilter"
@@ -1617,7 +1617,7 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 	if (int64(w) * int64(h)) > int64(FqMaxPixels()) {
 		return -1
 	}
-	if rasterdl.RdlRender(source, faces, data, rows, bgbase, dpi, w, h, left, top, surface, budget) < 0 {
+	if rasterroute.RrRender(source, faces, data, rows, bgbase, dpi, w, h, left, top, surface, budget, rasterroute.RrSvgFilterIsland(), -1) < 0 {
 		return -1
 	}
 	fqCopy(surface, 2, n, sg)
@@ -1645,7 +1645,7 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 			var o int32 = port.CellsAt(offsets, pt)
 			limits.LkChargePixels(budget, w, h)
 			fqCopy(g, o+1, port.CellsAt(g, o), body)
-			if rasterdl.RdlRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, paint, budget) >= 0 {
+			if rasterroute.RrRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, paint, budget, rasterroute.RrSvgFilterIsland(), -1) >= 0 {
 				fqAppendFrom(paint, 2, n, paints)
 			} else {
 				fqZeroPush(paints, n)
@@ -1713,7 +1713,7 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 			// D1401: feImage, the href's paint on the same grid (sRGB).
 			limits.LkChargePixels(budget, w, h)
 			fqCopy(g, p+2, port.CellsAt(g, p+1), body)
-			if rasterdl.RdlRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, image, budget) >= 0 {
+			if rasterroute.RrRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, image, budget, rasterroute.RrSvgFilterIsland(), -1) >= 0 {
 				fqCopy(image, 2, n, out)
 				fqSpace(out, 0, port.CellsAt(g, q+7), tolin, fromlin)
 			}

@@ -30,6 +30,8 @@ public final class Engine {
         Port.factsJob = Layoutfill::loFactsJob;
         // D1714: the page-raster jobs' unit.
         Port.rasterJob = Emitfile::efRasterJob;
+        // D1728: `NOME_RASTER_BACKEND=builtin-tape`, the gates' poke.
+        Port.envRaster = name -> "builtin-tape".equals(name) ? rasterInstall(RasterBackend.builtinTape()) : null;
         // PP4 (D1496): the text pass's paragraph jobs' unit.
         Port.textJob = Textpass::tpLiftJob;
         // B15: the port merges an engine's registry with the bundled one.
@@ -588,6 +590,23 @@ public final class Engine {
             return this;
         }
 
+        /// The raster backend (D1728); null is the built-in.
+        RasterBackend raster;
+
+        /**
+         * The raster backend this config's renders hand their raster units to
+         * (B27 RQ8; docs/raster-backend.md): a unit -- a PNG page, or a raster
+         * island of a PDF or SVG page -- the backend declares every capability
+         * for is lowered to tape v1 and drawn by it, any other by the built-in,
+         * and {@link RasterBackend#notice} hears which. Null, the default, is
+         * the built-in for every unit, the byte reference. A backend failure is
+         * a {@link NomeException} named {@code raster-backend-failed}.
+         */
+        public Config rasterBackend(RasterBackend b) {
+            this.raster = b;
+            return this;
+        }
+
         /** The stock executor at {@code k} workers ({@link Executor#workers}); 0 and 1 are serial. */
         public Config threads(int k) {
             this.executor = k > 1 ? Executor.workers(k) : null;
@@ -610,6 +629,7 @@ public final class Engine {
             Port.cellsAppend(n.job, job, 0, Port.cellsLen(job));
             n.entropy = entropy;
             n.executor = executor;
+            n.raster = raster;
             n.spill = spill;
             n.viewportWidth = viewportWidth;
             n.viewportHeight = viewportHeight;
@@ -851,6 +871,7 @@ public final class Engine {
         this.hyph = Port.bytesBlob(pack).clone();
         this.entropy = cfg.entropy != null ? cfg.entropy : PLATFORM_ENTROPY::nextBytes;
         this.executor = cfg.executor;
+        this.raster = cfg.raster == null ? null : rasterInstall(cfg.raster);
         this.spill = cfg.spill;
         this.cfg = cfg;
     }
@@ -865,6 +886,20 @@ public final class Engine {
 
     /** Where this engine's stages run their independent units (PP0, D1472); null is serial. */
     final Executor executor;
+
+    /** This engine's raster backend and its capability bits (D1728); null is the built-in. */
+    final Port.RasterInstall raster;
+
+    /** A backend with its capability bits: each word kin knows, by `rt-cap-of`. */
+    static Port.RasterInstall rasterInstall(RasterBackend b) {
+        int caps = 0;
+        java.util.List<String> words = b.capabilities();
+        if (words != null) for (String w : words) {
+            int k = w == null ? -1 : Rastertape.rtCapOf(w.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (k >= 0) caps |= 1 << k;
+        }
+        return new Port.RasterInstall(b.name(), b::render, b::notice, caps);
+    }
 
     /** Opens each emission's spill (BG1a); null is {@link Spill#memory()}. */
     private final java.util.concurrent.Callable<Spill> spill;
@@ -1112,7 +1147,7 @@ public final class Engine {
         return b.toByteArray();
     }
 
-    private int emitTimed(Projection p, Document d, java.io.OutputStream out, boolean strict) { Executor was=Port.installExecutor(executor); try { long started=System.nanoTime(); int result=emitFaces(p,d,out,strict);Limits.lkStage(System.nanoTime()-started); return result; } finally { Port.installExecutor(was); } }
+    private int emitTimed(Projection p, Document d, java.io.OutputStream out, boolean strict) { Executor was=Port.installExecutor(executor); Port.RasterInstall wasRaster=Port.installRaster(raster); try { long started=System.nanoTime(); int result=emitFaces(p,d,out,strict);Limits.lkStage(System.nanoTime()-started); return result; } finally { Port.installExecutor(was); Port.installRaster(wasRaster); } }
 
     /**
      * What an emission writes to (BG1a): the writer while no face has been

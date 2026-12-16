@@ -12,6 +12,7 @@
            [nome.filterraster :refer [fr-render fr-render-budget]]
            [nome.island :refer [ix-dpi ix-cost-at ix-flat]]
            [nome.rasterdl :refer [rdl-render]]
+           [nome.rasterroute :refer [rr-render rr-filter-island]]
            [nome.backdroptape :refer [bt-capture]]
            [nome.backdropblur :refer [bb-blur]]
            [nome.limits :refer [lk-charge-pixels]]
@@ -397,7 +398,7 @@
               ^I32 right (fc-px-ceil (+ ex (cells-at expanded 2)) dpi)
               ^I32 bottom (fc-px-ceil (+ ey (cells-at expanded 3)) dpi)]
           (let [^I32 pw (- right x) ^I32 ph (- bottom y)]
-            (if (< (rdl-render source faces data rows bgbase dpi pw ph x y pixels limit-budget) 0)
+            (if (< (rr-render source faces data rows bgbase dpi pw ph x y pixels limit-budget (rr-filter-island) -1) 0)
               (return -1))
             (lk-charge-pixels limit-budget pw ph)
             (lk-charge-pixels limit-budget pw ph)

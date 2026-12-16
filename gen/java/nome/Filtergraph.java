@@ -1507,7 +1507,7 @@ final class Filtergraph {
         if ((((long) w) * ((long) h)) > ((long) fqMaxPixels())) {
             return -1;
         }
-        if (Rasterdl.rdlRender(source, faces, data, rows, bgbase, dpi, w, h, left, top, surface, budget) < 0) {
+        if (Rasterroute.rrRender(source, faces, data, rows, bgbase, dpi, w, h, left, top, surface, budget, Rasterroute.rrSvgFilterIsland(), -1) < 0) {
             return -1;
         }
         fqCopy(surface, 2, n, sg);
@@ -1535,7 +1535,7 @@ final class Filtergraph {
                 int o = Port.cellsAt(offsets, pt);
                 Limits.lkChargePixels(budget, w, h);
                 fqCopy(g, o + 1, Port.cellsAt(g, o), body);
-                if (Rasterdl.rdlRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, paint, budget) >= 0) {
+                if (Rasterroute.rrRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, paint, budget, Rasterroute.rrSvgFilterIsland(), -1) >= 0) {
                     fqAppendFrom(paint, 2, n, paints);
                 } else {
                     fqZeroPush(paints, n);
@@ -1603,7 +1603,7 @@ final class Filtergraph {
                 // D1401: feImage, the href's paint on the same grid (sRGB).
                 Limits.lkChargePixels(budget, w, h);
                 fqCopy(g, p + 2, Port.cellsAt(g, p + 1), body);
-                if (Rasterdl.rdlRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, image, budget) >= 0) {
+                if (Rasterroute.rrRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, image, budget, Rasterroute.rrSvgFilterIsland(), -1) >= 0) {
                     fqCopy(image, 2, n, out);
                     fqSpace(out, 0, Port.cellsAt(g, q + 7), tolin, fromlin);
                 }

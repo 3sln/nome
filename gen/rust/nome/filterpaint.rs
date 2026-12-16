@@ -16,6 +16,7 @@ use crate::nome::island::*;
 use crate::nome::limits::*;
 use crate::nome::lu::*;
 use crate::nome::rasterdl::*;
+use crate::nome::rasterroute::*;
 use crate::nome::shadow::*;
 use crate::nome::shadowraster::*;
 use crate::nome::shadowvalue::*;
@@ -786,7 +787,7 @@ pub(crate) fn fc_blur_budget(source: &mut crate::port::Cells, sigma: i32, faces:
     let bottom: i32 = fc_px_ceil(ey + crate::port::cells_at(expanded, 3), dpi);
     let pw: i32 = right - x;
     let ph: i32 = bottom - y;
-    if rdl_render(source, faces, data, rows, bgbase, dpi, pw, ph, x, y, pixels, limit_budget) < 0 {
+    if rr_render(source, faces, data, rows, bgbase, dpi, pw, ph, x, y, pixels, limit_budget, rr_filter_island(), -1) < 0 {
         return -1;
     }
     lk_charge_pixels(limit_budget, pw, ph);

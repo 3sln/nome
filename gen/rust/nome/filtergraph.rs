@@ -10,7 +10,7 @@ use crate::nome::filtermath::*;
 use crate::nome::island::*;
 use crate::nome::limits::*;
 use crate::nome::pow::*;
-use crate::nome::rasterdl::*;
+use crate::nome::rasterroute::*;
 use crate::nome::shadowvalue::*;
 use crate::nome::surface::*;
 use crate::nome::svgfilter::*;
@@ -1519,7 +1519,7 @@ pub fn fq_run(source: &mut crate::port::Cells, g: &mut crate::port::Cells, at: i
     if ((w as i64) * (h as i64)) > (fq_max_pixels() as i64) {
         return -1;
     }
-    if rdl_render(source, faces, data, rows, bgbase, dpi, w, h, left, top, surface, budget) < 0 {
+    if rr_render(source, faces, data, rows, bgbase, dpi, w, h, left, top, surface, budget, rr_svg_filter_island(), -1) < 0 {
         return -1;
     }
     fq_copy(surface, 2, n, sg);
@@ -1547,7 +1547,7 @@ pub fn fq_run(source: &mut crate::port::Cells, g: &mut crate::port::Cells, at: i
             let o: i32 = crate::port::cells_at(offsets, pt);
             lk_charge_pixels(budget, w, h);
             fq_copy(g, o + 1, crate::port::cells_at(g, o), body);
-            if rdl_render(body, faces, data, rows, bgbase, dpi, w, h, left, top, paint, budget) >= 0 {
+            if rr_render(body, faces, data, rows, bgbase, dpi, w, h, left, top, paint, budget, rr_svg_filter_island(), -1) >= 0 {
                 fq_append_from(paint, 2, n, paints);
             } else {
                 fq_zero_push(paints, n);
@@ -1615,7 +1615,7 @@ pub fn fq_run(source: &mut crate::port::Cells, g: &mut crate::port::Cells, at: i
             // D1401: feImage, the href's paint on the same grid (sRGB).
             lk_charge_pixels(budget, w, h);
             fq_copy(g, p + 2, crate::port::cells_at(g, p + 1), body);
-            if rdl_render(body, faces, data, rows, bgbase, dpi, w, h, left, top, image, budget) >= 0 {
+            if rr_render(body, faces, data, rows, bgbase, dpi, w, h, left, top, image, budget, rr_svg_filter_island(), -1) >= 0 {
                 fq_copy(image, 2, n, out);
                 fq_space(out, 0, crate::port::cells_at(g, q + 7), tolin, fromlin);
             }

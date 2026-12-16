@@ -643,7 +643,27 @@ pub(crate) fn rdl_vector(tape: &mut crate::port::Cells, at: i32, next: i32, op: 
         }
         word = dl_arg(tape, at, 1);
     } else {
-        rule = fr_device_edges(tape, at, faces, matrix, 0, 0, 64, 1, edges);
+        if op == 64 {
+            // D1727: tape v1's glyph outline, edges in user 1/1024 px --
+            // the font's edges `fr-device-edges` maps, mapped the same way.
+            let count: i32 = dl_arg(tape, at, 2) * 4;
+            let mut e: i32 = 0;
+            if dl_len(tape, at) != (3 + count) {
+                return -1;
+            }
+            crate::port::cells_append(edges, tape, at + 5, count);
+            while e < count {
+                let ex: i32 = crate::port::cells_at(edges, e);
+                let ey: i32 = crate::port::cells_at(edges, e + 1);
+                crate::port::cells_set(edges, e, fr_device_point(matrix, ex, ey, 0, 64, 0, 1));
+                crate::port::cells_set(edges, e + 1, fr_device_point(matrix, ex, ey, 0, 64, 1, 1));
+                e += 2;
+            }
+            rule = dl_arg(tape, at, 0);
+            word = dl_arg(tape, at, 1);
+        } else {
+            rule = fr_device_edges(tape, at, faces, matrix, 0, 0, 64, 1, edges);
+        }
         if rule < 0 {
             return -1;
         }
@@ -814,7 +834,7 @@ pub(crate) fn rdl_picture(source: &mut crate::port::Cells, at: i32, id: i32, op:
         rdl_grow(dirty, jx0, jy0, jx1, jy1);
         return rdl_join_within(pixels, group, clips, crows, clip, alpha, blend, jx0, jy0, jx1, jy1);
     }
-    if (kind != 1) && (kind != 2) {
+    if (kind != 1) && (kind != 2) && (kind != 6) {
         return -1;
     }
     let inverse: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1267,7 +1287,7 @@ pub(crate) fn rdl_walk(tape: &mut crate::port::Cells, start: i32, end: i32, face
             levels -= 1;
             rdl_clip_pop(clips, crows, clip, budget, w * h);
         }
-        if (op == 1) || (op == 10) || (op == 11) || (op == 17) || ((text_mode != 3) && ((op == 2) || (op == 29))) {
+        if (op == 1) || (op == 10) || (op == 11) || (op == 17) || (op == 64) || ((text_mode != 3) && ((op == 2) || (op == 29))) {
             if rdl_vector(tape, at, next, op, faces, matrix, blend, alpha, clips, crows, clip, -1, pixels, dirty) < 0 {
                 return -1;
             }

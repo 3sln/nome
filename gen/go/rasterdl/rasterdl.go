@@ -688,7 +688,27 @@ func rdlVector(tape *port.Cells, at int32, next int32, op int32, faces [][]byte,
 		}
 		word = displaylist.DlArg(tape, at, 1)
 	} else {
-		rule = filterraster.FrDeviceEdges(tape, at, faces, matrix, 0, 0, 64, 1, edges)
+		if op == 64 {
+			// D1727: tape v1's glyph outline, edges in user 1/1024 px --
+			// the font's edges `fr-device-edges` maps, mapped the same way.
+			var count int32 = displaylist.DlArg(tape, at, 2) * 4
+			var e int32 = 0
+			if displaylist.DlLen(tape, at) != (3 + count) {
+				return -1
+			}
+			port.CellsAppend(edges, tape, at+5, count)
+			for e < count {
+				var ex int32 = port.CellsAt(edges, e)
+				var ey int32 = port.CellsAt(edges, e+1)
+				port.CellsSet(edges, e, filterraster.FrDevicePoint(matrix, ex, ey, 0, 64, 0, 1))
+				port.CellsSet(edges, e+1, filterraster.FrDevicePoint(matrix, ex, ey, 0, 64, 1, 1))
+				e += 2
+			}
+			rule = displaylist.DlArg(tape, at, 0)
+			word = displaylist.DlArg(tape, at, 1)
+		} else {
+			rule = filterraster.FrDeviceEdges(tape, at, faces, matrix, 0, 0, 64, 1, edges)
+		}
 		if rule < 0 {
 			return -1
 		}
@@ -865,7 +885,7 @@ func rdlPicture(source *port.Cells, at int32, id int32, op int32, faces [][]byte
 		rdlGrow(dirty, jx0, jy0, jx1, jy1)
 		return rdlJoinWithin(pixels, group, clips, crows, clip, alpha, blend, jx0, jy0, jx1, jy1)
 	}
-	if (kind != 1) && (kind != 2) {
+	if (kind != 1) && (kind != 2) && (kind != 6) {
 		return -1
 	}
 	var inverse *port.Cells = port.NewCells()
@@ -1325,7 +1345,7 @@ func rdlWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *por
 			levels -= 1
 			rdlClipPop(clips, crows, clip, budget, w*h)
 		}
-		if (op == 1) || (op == 10) || (op == 11) || (op == 17) || ((textMode != 3) && ((op == 2) || (op == 29))) {
+		if (op == 1) || (op == 10) || (op == 11) || (op == 17) || (op == 64) || ((textMode != 3) && ((op == 2) || (op == 29))) {
 			if rdlVector(tape, at, next, op, faces, matrix, blend, alpha, clips, crows, clip, -1, pixels, dirty) < 0 {
 				return -1
 			}

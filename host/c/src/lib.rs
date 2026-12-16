@@ -676,6 +676,76 @@ pub unsafe extern "C" fn nome_config_threads(cfg: *mut nome_api::Config, threads
     guard(-1, || { k.threads(threads as usize); 0 })
 }
 
+// --- the raster port (D1728) ----------------------------------------------------
+//
+// B27 RQ8 (docs/raster-backend.md): a C raster backend. `render` draws one
+// tape v1 stream into `pixels` -- width * height * 4 bytes of premultiplied
+// 8-bit sRGB RGBA, rows top to bottom -- and answers 0, or nonzero with a
+// NUL-terminated reason in `error` (at most `error_cap` bytes); `notice`, when
+// not NULL, hears a sentence a unit. Both may be called from any thread that
+// renders, at once. The failure is `raster-backend-failed`.
+pub type NomeRasterRender = Option<unsafe extern "C" fn(*mut std::ffi::c_void, *const u8, usize, i32, i32, i32,
+    *const std::os::raw::c_char, *mut u8, *mut std::os::raw::c_char, i32) -> i32>;
+pub type NomeRasterNotice = Option<unsafe extern "C" fn(*mut std::ffi::c_void, *const u8, i32)>;
+
+struct CRaster {
+    name: String,
+    caps: Vec<String>,
+    render: unsafe extern "C" fn(*mut std::ffi::c_void, *const u8, usize, i32, i32, i32,
+        *const std::os::raw::c_char, *mut u8, *mut std::os::raw::c_char, i32) -> i32,
+    notice: NomeRasterNotice,
+    user: *mut std::ffi::c_void,
+}
+unsafe impl Send for CRaster {}
+unsafe impl Sync for CRaster {}
+
+impl nome_api::RasterBackend for CRaster {
+    fn name(&self) -> &str { &self.name }
+    fn capabilities(&self) -> Vec<String> { self.caps.clone() }
+    fn render(&self, stream: &[u8], width: u32, height: u32, dpi: u32, _cs: &str) -> Result<Vec<u8>, String> {
+        let mut px = vec![0u8; width as usize * height as usize * 4];
+        let mut why = vec![0u8; 512];
+        let cs = b"srgb\0";
+        let rc = unsafe {
+            (self.render)(self.user, stream.as_ptr(), stream.len(), width as i32, height as i32, dpi as i32,
+                cs.as_ptr() as *const std::os::raw::c_char, px.as_mut_ptr(),
+                why.as_mut_ptr() as *mut std::os::raw::c_char, why.len() as i32)
+        };
+        if rc != 0 {
+            let end = why.iter().position(|&b| b == 0).unwrap_or(why.len());
+            let text = String::from_utf8_lossy(&why[..end]).into_owned();
+            return Err(if text.is_empty() { format!("it answered {}", rc) } else { text });
+        }
+        Ok(px)
+    }
+    fn notice(&self, note: &str) {
+        if let Some(f) = self.notice { unsafe { f(self.user, note.as_ptr(), note.len() as i32) } }
+    }
+}
+
+/// Sets the config's raster backend. `render` NULL with `name`
+/// "builtin-tape" installs the built-in behind the port (the reference);
+/// `render` NULL with an empty name restores the built-in. `capabilities` is
+/// tape v1's words separated by spaces or commas.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_raster_backend(cfg: *mut nome_api::Config,
+    name: *const u8, name_len: i32, capabilities: *const u8, capabilities_len: i32,
+    render: NomeRasterRender, notice: NomeRasterNotice, user: *mut std::ffi::c_void) -> i32 {
+    let Some(k) = cfg.as_mut() else { return -1 };
+    let name = text(name, name_len);
+    let words: Vec<String> = text(capabilities, capabilities_len)
+        .split(|c: char| c == ',' || c.is_whitespace()).filter(|w| !w.is_empty()).map(|w| w.to_string()).collect();
+    guard(-1, || {
+        match render {
+            Some(f) => k.raster_backend(Some(std::sync::Arc::new(CRaster { name, caps: words, render: f, notice, user }))),
+            None if name == "builtin-tape" => k.raster_backend(Some(std::sync::Arc::new(nome_api::TapeBackend))),
+            None if name.is_empty() => k.raster_backend(None),
+            None => { failed(&nome_api::Error::config(&format!("`{}` is not a raster backend nome has; give a render function, or \"builtin-tape\"", name))); return -1; }
+        }
+        0
+    })
+}
+
 // --- the engine and the document ---------------------------------------------
 
 #[no_mangle]

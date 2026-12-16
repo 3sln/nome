@@ -7,7 +7,7 @@ import (
 	"nome/displaylist"
 	"nome/filterraster"
 	"nome/port"
-	"nome/rasterdl"
+	"nome/rasterroute"
 	"nome/vectorpath"
 )
 
@@ -156,7 +156,7 @@ func BtCapture(prefix *port.Cells, faces [][]byte, data *port.Cells, rows *port.
 		i -= 1
 	}
 	displaylist.DlPutUntransform(commands)
-	return rasterdl.RdlRender(commands, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget)
+	return rasterroute.RrRender(commands, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, rasterroute.RrBackdropIsland(), -1)
 }
 
 func btIsolating(prefix *port.Cells, at int32) int32 {
@@ -239,5 +239,5 @@ func BtGroupCapture(prefix *port.Cells, faces [][]byte, data *port.Cells, rows *
 		i -= 1
 	}
 	displaylist.DlPutUntransform(commands)
-	return rasterdl.RdlRender(commands, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget)
+	return rasterroute.RrRender(commands, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, rasterroute.RrBackdropIsland(), -1)
 }

@@ -61,7 +61,7 @@
             [nome.pdfwrite :refer [pw-int pw-real]]
             [nome.base64 :refer [encode]]
             [nome.png :refer [pn-encode pn-encode-rgba pn-crc]]
-            [nome.rasterdl :refer [rdl-render]]
+            [nome.rasterroute :refer [rr-render rr-conic-island]]
             [nome.island :refer [ix-dpi ix-flat]]
             [nome.webfont :refer [wf-ready wf-build wf-compact]]
             [nome.svgwords :refer [sw-write sw-filter-open sw-filter-attrs sw-filter-close sw-filter-use sw-fe-x sw-fe-cif-srgb sw-fe-cif-linear sw-fe-result sw-fe-in sw-fe-in2 sw-fe-source sw-fe-alpha sw-fe-r sw-fe-end sw-fe-open-end sw-fe-flood sw-fe-offset sw-fe-blur sw-fe-composite sw-fe-merge sw-fe-matrix sw-fe-blend sw-fe-shadow sw-fe-transfer sw-fe-morph sw-fe-tile sw-fe-turbulence sw-fe-displace sw-flood-color sw-flood-opacity sw-fe-dx sw-fe-dy sw-std sw-edge-duplicate sw-edge-wrap sw-operator sw-op-over sw-op-in sw-op-out sw-op-atop sw-op-xor sw-op-arithmetic sw-op-lighter sw-k1 sw-k2 sw-k3 sw-k4 sw-merge-node sw-merge-close sw-matrix-values sw-fe-mode sw-func-r sw-func-g sw-func-b sw-func-a sw-transfer-close sw-op-dilate sw-op-erode sw-fe-radius sw-base-frequency sw-octaves sw-fe-seed sw-stitch sw-type-fractal sw-type-turbulence sw-fe-scale sw-x-channel sw-y-channel sw-channel-r sw-channel-g sw-channel-b sw-channel-a
@@ -352,7 +352,7 @@
         (cells-push matrix k) (cells-push matrix 0) (cells-push matrix 0) (cells-push matrix k)
         (cells-push matrix (* x0 -512)) (cells-push matrix (* y0 -512))
         (dl-put-transform sub matrix) (cells-append sub tape at (- next at)) (dl-put-untransform sub)
-        (if (< (rdl-render sub faces data rows bgbase 192 w h 0 0 pixels budget) 0) (return -1))
+        (if (< (rr-render sub faces data rows bgbase 192 w h 0 0 pixels budget (rr-conic-island) -1) 0) (return -1))
         (sw-write out (sw-image-x)) (so-px out (* x0 u)) (sw-write out (sw-cell-y)) (so-px out (* y0 u))
         (sw-write out (sw-width)) (so-px out (* w u)) (sw-write out (sw-height2)) (so-px out (* h u))
         (sw-write out (sw-par)) (sw-write out (sw-href-png))

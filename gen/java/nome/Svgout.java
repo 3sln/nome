@@ -437,7 +437,7 @@ final class Svgout {
         Displaylist.dlPutTransform(sub, matrix);
         Port.cellsAppend(sub, tape, at, next - at);
         Displaylist.dlPutUntransform(sub);
-        if (Rasterdl.rdlRender(sub, faces, data, rows, bgbase, 192, w, h, 0, 0, pixels, budget) < 0) {
+        if (Rasterroute.rrRender(sub, faces, data, rows, bgbase, 192, w, h, 0, 0, pixels, budget, Rasterroute.rrConicIsland(), -1) < 0) {
             return -1;
         }
         Svgwords.swWrite(out, Svgwords.swImageX());

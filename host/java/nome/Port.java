@@ -312,6 +312,100 @@ final class Port {
         return was;
     }
 
+    // ------------------------------------------------- the raster port (D1728)
+    // B27 RQ8: an embedder's raster backend draws the raster units it declares
+    // every capability for, from tape v1 (`nome.rastertape`); `nome.rasterroute`
+    // decides per unit. Thin plumbing: words out as little-endian bytes,
+    // premultiplied RGBA back, a failure raised by name.
+
+    /** A backend with its capability bits (kin's `rt-cap-of` of each word). */
+    public static final class RasterInstall {
+        /** The backend's draw, by the port's own type: Port compiles without the SDK's interfaces. */
+        public interface Draw { byte[] draw(byte[] stream, int w, int h, int dpi, String cs) throws Exception; }
+        final String name;
+        final Draw draw;
+        final java.util.function.Consumer<String> notice;
+        final int caps;
+        public RasterInstall(String name, Draw draw, java.util.function.Consumer<String> notice, int caps) {
+            this.name = name; this.draw = draw; this.notice = notice; this.caps = caps;
+        }
+    }
+
+    /** The running engine's raster backend, installed by its stages; null is the built-in. */
+    private static final ThreadLocal<RasterInstall> installedRaster = new ThreadLocal<>();
+
+    /** Puts an engine's raster backend in force on this thread and answers the one it replaced. */
+    public static RasterInstall installRaster(RasterInstall r) {
+        RasterInstall was = installedRaster.get();
+        if (r == null) installedRaster.remove(); else installedRaster.set(r);
+        return was;
+    }
+
+    /** What `NOME_RASTER_BACKEND` names when no config installed one (the gates' poke); set by the engine layer. */
+    public static volatile java.util.function.Function<String, RasterInstall> envRaster;
+    private static volatile RasterInstall envRasterValue;
+    private static volatile boolean envRasterRead;
+
+    static RasterInstall currentRaster() {
+        RasterInstall r = installedRaster.get();
+        if (r != null) return r;
+        if (!envRasterRead) {
+            synchronized (Port.class) {
+                if (!envRasterRead) {
+                    String name = System.getenv("NOME_RASTER_BACKEND");
+                    if (name != null && !name.isEmpty() && envRaster != null) envRasterValue = envRaster.apply(name);
+                    envRasterRead = true;
+                }
+            }
+        }
+        return envRasterValue;
+    }
+
+    // @kin:link:form:raster-backend-caps: {:template "Port.rasterBackendCaps()" :arity 0}
+    /** The installed backend's capability bits, or -1 when none is installed. */
+    public static int rasterBackendCaps() {
+        RasterInstall r = currentRaster();
+        return r == null ? -1 : r.caps;
+    }
+
+    static RuntimeException rasterBackendFailed(String name, int w, int h, String why) {
+        return new IllegalStateException("raster-backend-failed: the raster backend \"" + name + "\" failed on a "
+            + w + "x" + h + " unit: " + why);
+    }
+
+    // @kin:link:form:raster-backend-draw: {:template "Port.rasterBackendDraw({0}, {1}, {2}, {3}, {4}, {5})" :arity 6}
+    /** Hands the backend a tape v1 stream; appends its w x h x 4 premultiplied channels to `out`. */
+    public static int rasterBackendDraw(Cells stream, int w, int h, int dpi, int space, Cells out) {
+        RasterInstall r = currentRaster();
+        if (r == null) throw rasterBackendFailed("", w, h, "no raster backend is installed");
+        byte[] bytes = new byte[stream.n * 4];
+        for (int i = 0; i < stream.n; i++) {
+            int v = stream.v[i];
+            bytes[4 * i] = (byte) v; bytes[4 * i + 1] = (byte) (v >>> 8);
+            bytes[4 * i + 2] = (byte) (v >>> 16); bytes[4 * i + 3] = (byte) (v >>> 24);
+        }
+        byte[] px;
+        try {
+            px = r.draw.draw(bytes, w, h, dpi, "srgb");
+        } catch (Throwable err) {
+            throw rasterBackendFailed(r.name, w, h, String.valueOf(err.getMessage() != null ? err.getMessage() : err));
+        }
+        long want = (long) w * h * 4;
+        if (px == null || px.length != want)
+            throw rasterBackendFailed(r.name, w, h, "it answered " + (px == null ? 0 : px.length) + " bytes, not "
+                + want + " (width x height x 4 premultiplied RGBA)");
+        for (byte b : px) cellsPush(out, b & 255);
+        return 0;
+    }
+
+    // @kin:link:form:raster-backend-note: {:template "Port.rasterBackendNote({0})" :arity 1}
+    /** Gives the installed backend a unit's sentence. */
+    public static int rasterBackendNote(byte[] line) {
+        RasterInstall r = currentRaster();
+        if (r != null && r.notice != null) r.notice.accept(new String(line, java.nio.charset.StandardCharsets.UTF_8));
+        return 0;
+    }
+
     /** Rethrows the lowest-index failure, if any. */
     static void rethrowFirst(Throwable[] failures) {
         for (Throwable err : failures) if (err != null) {
@@ -338,6 +432,7 @@ final class Port {
         java.util.Map<Integer, Integer> settings = new java.util.HashMap<>(installed.get());
         java.util.Map<Integer, Integer> limits = new java.util.HashMap<>(installedLimits.get());
         byte[] hyphenation = installedHyphenation.get();
+        RasterInstall raster = installedRaster.get();
         Throwable[] failures = new Throwable[n];
         java.util.concurrent.atomic.AtomicIntegerArray ran = new java.util.concurrent.atomic.AtomicIntegerArray(n);
         Executor outer = installExecutor(null);
@@ -347,6 +442,7 @@ final class Port {
                 java.util.Map<Integer, Integer> was = installed.get(), wasLimits = installedLimits.get();
                 byte[] wasHyphenation = installedHyphenation.get();
                 Executor wasExecutor = installExecutor(null);
+                RasterInstall wasRaster = installRaster(raster);
                 installed.set(new java.util.HashMap<>(settings));
                 installedLimits.set(new java.util.HashMap<>(limits));
                 installedHyphenation.set(hyphenation);
@@ -359,6 +455,7 @@ final class Port {
                     installedLimits.set(wasLimits);
                     installedHyphenation.set(wasHyphenation);
                     installExecutor(wasExecutor);
+                    installRaster(wasRaster);
                     ran.incrementAndGet(i);
                 }
             });

@@ -636,7 +636,27 @@ internal static class Rasterdl {
             }
             word = Displaylist.DlArg(tape, at, 1);
         } else {
-            rule = Filterraster.FrDeviceEdges(tape, at, faces, matrix, 0, 0, 64, 1, edges);
+            if (op == 64) {
+                // D1727: tape v1's glyph outline, edges in user 1/1024 px --
+                // the font's edges `fr-device-edges` maps, mapped the same way.
+                int count = Displaylist.DlArg(tape, at, 2) * 4;
+                int e = 0;
+                if (Displaylist.DlLen(tape, at) != (3 + count)) {
+                    return -1;
+                }
+                Port.CellsAppend(edges, tape, at + 5, count);
+                while (e < count) {
+                    int ex = Port.CellsAt(edges, e);
+                    int ey = Port.CellsAt(edges, e + 1);
+                    Port.CellsSet(edges, e, Filterraster.FrDevicePoint(matrix, ex, ey, 0, 64, 0, 1));
+                    Port.CellsSet(edges, e + 1, Filterraster.FrDevicePoint(matrix, ex, ey, 0, 64, 1, 1));
+                    e += 2;
+                }
+                rule = Displaylist.DlArg(tape, at, 0);
+                word = Displaylist.DlArg(tape, at, 1);
+            } else {
+                rule = Filterraster.FrDeviceEdges(tape, at, faces, matrix, 0, 0, 64, 1, edges);
+            }
             if (rule < 0) {
                 return -1;
             }
@@ -807,7 +827,7 @@ internal static class Rasterdl {
             RdlGrow(dirty, jx0, jy0, jx1, jy1);
             return RdlJoinWithin(pixels, group, clips, crows, clip, alpha, blend, jx0, jy0, jx1, jy1);
         }
-        if ((kind != 1) && (kind != 2)) {
+        if ((kind != 1) && (kind != 2) && (kind != 6)) {
             return -1;
         }
         Port.Cells inverse = Port.NewCells();
@@ -1260,7 +1280,7 @@ internal static class Rasterdl {
                 levels -= 1;
                 RdlClipPop(clips, crows, clip, budget, w * h);
             }
-            if ((op == 1) || (op == 10) || (op == 11) || (op == 17) || ((textMode != 3) && ((op == 2) || (op == 29)))) {
+            if ((op == 1) || (op == 10) || (op == 11) || (op == 17) || (op == 64) || ((textMode != 3) && ((op == 2) || (op == 29)))) {
                 if (RdlVector(tape, at, next, op, faces, matrix, blend, alpha, clips, crows, clip, -1, pixels, dirty) < 0) {
                     return -1;
                 }

@@ -437,7 +437,7 @@ internal static class Svgout {
         Displaylist.DlPutTransform(sub, matrix);
         Port.CellsAppend(sub, tape, at, next - at);
         Displaylist.DlPutUntransform(sub);
-        if (Rasterdl.RdlRender(sub, faces, data, rows, bgbase, 192, w, h, 0, 0, pixels, budget) < 0) {
+        if (Rasterroute.RrRender(sub, faces, data, rows, bgbase, 192, w, h, 0, 0, pixels, budget, Rasterroute.RrConicIsland(), -1) < 0) {
             return -1;
         }
         Svgwords.SwWrite(@out, Svgwords.SwImageX());

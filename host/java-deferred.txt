@@ -140,3 +140,5 @@
 # whole rule -- so the corpus asks each of them for an answer that would change.
 
 err  not deferred but different by design (D1484): Go keeps a refused setter on the chained config for New to return; this binding throws NomeException at the call.
+raster_capabilities  not deferred but spelled on the interface (D1728): RasterBackend.allCapabilities().
+tape_backend  not deferred but spelled on the interface (D1728): RasterBackend.builtinTape().

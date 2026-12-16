@@ -6,7 +6,7 @@
             [nome.displaylist :refer [dl-backdrop-root dl-unbackdrop-root dl-op dl-arg dl-next dl-put-transform dl-put-untransform]]
             [nome.vectorpath :refer [vp-compose vp-transform vp-error]]
             [nome.filterraster :refer [fr-inverse]]
-            [nome.rasterdl :refer [rdl-render]]
+            [nome.rasterroute :refer [rr-render rr-backdrop-island]]
             [kin.lang :refer [defn comment return let set while if do + - * quot rem
                               < > <= >= == != and or]]))
 
@@ -89,7 +89,7 @@
             (do (cells-push commands (bt-close (dl-op prefix at))) (cells-push commands 0)))
           (set i (- i 1))))
       (dl-put-untransform commands)
-      (return (rdl-render commands faces data rows bgbase dpi w h x y pixels budget)))))
+      (return (rr-render commands faces data rows bgbase dpi w h x y pixels budget (rr-backdrop-island) -1)))))
 
 ;; D1409: BackgroundImage (Filter Effects 1 §9.2, `the back drop defined by
 ;; the current isolation group behind the filter region`). The innermost open
@@ -144,4 +144,4 @@
           (do (cells-push commands (bt-close (dl-op prefix (cells-at inner i)))) (cells-push commands 0)
               (set i (- i 1))))
         (dl-put-untransform commands)
-        (return (rdl-render commands faces data rows bgbase dpi w h x y pixels budget))))))
+        (return (rr-render commands faces data rows bgbase dpi w h x y pixels budget (rr-backdrop-island) -1))))))

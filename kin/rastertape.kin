@@ -1,0 +1,435 @@
+;; D1727 (B27 RQ8): RASTER TAPE V1 -- the lowered drawing a raster backend
+;; consumes, versioned and documented (docs/raster-backend.md).
+;;
+;; A RASTER UNIT is what one call of the kin rasteriser draws: a PNG page or
+;; one raster island of a PDF or SVG page (a filter, backdrop, SVG filter
+;; graph or conic mesh). Tape v1 is that unit made SELF-CONTAINED, so that a
+;; backend outside nome can draw it with nothing else in hand:
+;;
+;;   * the prepared command tape (`nome.displaylist`'s commands as the kin
+;;     rasteriser walks them, opcodes frozen as v1's, every operand layout
+;;     written down in docs/raster-backend.md);
+;;   * every font face a glyph command names, as its bytes -- OR, for a
+;;     backend that cannot read fonts, each glyph run LOWERED to command 64, its
+;;     outline as edges in user space (1/1024 px, under the transform stack),
+;;     the edges the kin rasteriser reads from the font before it maps them to
+;;     the device, so the coverage is the built-in's by construction
+;;     (`rdl-walk` draws 64 itself, and a law holds the two equal);
+;;   * every image a command names, DECODED: straight-alpha 0xAARRGGBB words
+;;     a pixel, palette, alpha plane and tint already applied (what
+;;     `fr-pixel` answers for each sample), with the sampling hint; a vector
+;;     picture as its own nested command list;
+;;   * the unit's geometry: device size, dpi, the viewport origin, the
+;;     colour space (v1: sRGB only, the one space the display list carries).
+;;
+;; A STREAM IS WORDS, little-endian 32-bit on the wire:
+;;
+;;   header (16 words)
+;;     0 magic 0x3154524E ("NRT1")   1 version (1)       2 header words (16)
+;;     3 width                       4 height            5 dpi
+;;     6 colour space (0 sRGB)       7 origin x          8 origin y (device px)
+;;     9 tile base (image ids of 6/32 are relative to it)
+;;     10 glyph form (0 font bytes, 1 outlines)
+;;     11 the capability bits the unit uses
+;;     12 commands offset   13 commands length   14 fonts offset   15 images offset
+;;   commands
+;;   fonts: count, then per face (byte length, word offset); then the bytes,
+;;     four to a word, the first in the low byte; an unused face is 0 0
+;;   images: count, then per image (kind, width, height, flags, word offset,
+;;     word length); kind 0 none, 1 pixels, 2 picture (flags: its variant,
+;;     4 or 5), 3 a raster nome does not draw; flags bit 0 of a pixel image is
+;;     the smooth (bilinear) hint
+;;
+;; THE BUILT-IN DRAWS V1 TOO: `rt-render` rebuilds the walk's inputs from a
+;; stream (a pixel image as row kind 6, `fr-decode`'s decoded words) and runs
+;; `rdl-render`, which gives today's bytes; `builtin-tape`, the reference
+;; backend every host carries, is exactly that, so the whole route -- lower,
+;; serialise, hand to a backend, copy back -- is proven byte-identical on
+;; every tracked input (D1727).
+(ns nome.rastertape
+  (:require [nome.lang :refer [I32 I64 Cells Blob Blobs Bytes i32 i64 new-cells blobs-len blobs-at bytes-push]]
+            [nome.port :refer [cells-len cells-at cells-set cells-push cells-drop cells-append cells-fill blob-len blob-u8]]
+            [nome.displaylist :refer [dl-op dl-arg dl-len dl-next dl-glyph-colour dl-walkable]]
+            [nome.filterraster :refer [fr-decode fr-pixel]]
+            [nome.shadowraster :refer [sr-edges]]
+
+            [nome.rasterdl :refer [rdl-render]]
+            [kin.lang :refer [defdata defn declarefn return let set while if do comment + - * quot rem
+                              < > <= >= == != and or bit-and bit-or]]))
+
+(defn ^:pub ^I32 rt-magic [] (return 827609678))
+(defn ^:pub ^I32 rt-version [] (return 1))
+(defn ^:pub ^I32 rt-header [] (return 16))
+(defn ^:pub ^I32 rt-outline-op [] (return 64))
+(defn ^I32 rt-row-stride [] (return 13))
+
+;; ------------------------------------------------------- the capabilities
+;;
+;; WHAT A UNIT USES, one bit each, named so a backend declares them by word
+;; and a word nome does not know is ignored (a newer backend, an older nome).
+;; `nome-only` is never declarable: a command the kin rasteriser itself
+;; refuses (a blur scope, 37) or a raster it does not draw, so such a unit
+;; stays the built-in's, which fails it the same way.
+
+(defdata rt-phrases
+  :emitter nome.lang/phrases
+  :data ["fill" "fill-evenodd" "stroke" "clip" "transform" "group" "opacity" "blend"
+         "gradient-linear" "gradient-radial" "gradient-mesh" "image" "image-tile" "picture"
+         "pattern" "mask" "glyph-font" "glyph-outline" "nome-only"]
+  :accessors {^I32 rt-phrase-at [^I32 ignored ^I32 i]})
+
+(defn ^:pub ^I32 rt-caps [] (return 18))
+(defn ^I32 rt-nome-only [] (return 18))
+
+(defn ^:pub ^I32 rt-bit [^I32 k]
+  (let [^:mut ^I32 b 1 ^:mut ^I32 i 0]
+    (while (< i k) (do (set b (* b 2)) (set i (+ i 1))))
+    (return b)))
+
+(defn ^:pub ^I32 rt-has [^I32 bits ^I32 k]
+  (if (== (bit-and bits (rt-bit k)) 0) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 rt-cap-name [^I32 k ^:mut ^Bytes out]
+  (comment "Writes capability `k`'s word to `out` and answers its length.")
+  (if (or (< k 0) (> k (rt-nome-only))) (return 0))
+  (let [^I32 start (rt-phrase-at 0 (+ 1 (* k 2))) ^I32 n (rt-phrase-at 0 (+ 2 (* k 2))) ^:mut ^I32 i 0]
+    (while (< i n) (do (bytes-push out (rt-phrase-at 0 (+ start i))) (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 rt-cap-of [^Blob name]
+  (comment "The capability a backend's word names, or -1: unknown words")
+  (comment "(and `nome-only`) are not capabilities a backend can have.")
+  (let [^:mut ^I32 k 0]
+    (while (< k (rt-caps))
+      (let [^I32 start (rt-phrase-at 0 (+ 1 (* k 2))) ^I32 n (rt-phrase-at 0 (+ 2 (* k 2)))
+            ^:mut ^I32 same 1 ^:mut ^I32 i 0]
+        (if (!= n (blob-len name)) (set same 0))
+        (while (and (== same 1) (< i n))
+          (do (if (!= (blob-u8 name i) (rt-phrase-at 0 (+ start i))) (set same 0))
+              (set i (+ i 1))))
+        (if (== same 1) (return k))
+        (set k (+ k 1)))))
+  (return -1))
+
+(defn ^:pub ^I32 rt-cap-names [^I32 bits ^:mut ^Bytes out]
+  (comment "The words of `bits`, comma and space between; answers how many.")
+  (let [^:mut ^I32 k 0 ^:mut ^I32 n 0]
+    (while (<= k (rt-nome-only))
+      (do (if (== (rt-has bits k) 1)
+            (do (if (> n 0) (do (bytes-push out 44) (bytes-push out 32)))
+                (rt-cap-name k out)
+                (set n (+ n 1))))
+          (set k (+ k 1))))
+    (return n)))
+
+;; ------------------------------------------------------- what a unit needs
+
+(defn ^I32 rt-image-kind [^Cells rows ^I32 id]
+  (comment "An image row's kind as v1 sees it: 0 none drawn, 1 pixels, 2 a")
+  (comment "picture, 3 a raster the kin rasteriser refuses; -1 no such id.")
+  (if (or (< id 0) (>= id (quot (cells-len rows) (rt-row-stride)))) (return -1))
+  (let [^I32 base (* id (rt-row-stride)) ^I32 kind (cells-at rows (+ base 6))]
+    (if (or (<= (cells-at rows (+ base 1)) 0) (<= (cells-at rows (+ base 2)) 0) (<= (cells-at rows (+ base 3)) 0))
+      (return 0))
+    (if (or (== kind 4) (== kind 5)) (return 2))
+    (if (or (== kind 1) (== kind 2) (== kind 6)) (return 1))
+    (return 3)))
+
+(declarefn rt-scan)
+
+(defn ^I32 rt-content [^I32 id ^Cells data ^Cells rows ^I32 bgbase ^I32 nfaces ^I32 outline ^I32 depth
+                       ^:mut ^Cells marks ^:mut ^Cells fonts]
+  (comment "What drawing image `id` needs (`marks` caches a picture's bits,")
+  (comment "plus one; -1 while it is being scanned, so a cycle costs nothing).")
+  (let [^I32 kind (rt-image-kind rows id)]
+    (if (< kind 0) (return 0))
+    (if (== (cells-at marks id) 0) (cells-set marks id 1))
+    (if (== kind 1) (return (rt-bit 11)))
+    (if (== kind 3) (return (rt-bit (rt-nome-only))))
+    (if (== kind 0) (return 0))
+    (let [^I32 seen (cells-at marks id)]
+      (if (> seen 1) (return (- seen 2)))
+      (if (< seen 0) (return (rt-bit 13))))
+    (if (> depth 16) (return (rt-bit (rt-nome-only))))
+    (cells-set marks id -1)
+    (let [^I32 base (* id (rt-row-stride)) ^I32 from (cells-at rows base) ^I32 n (cells-at rows (+ base 1))
+          ^Cells sub (new-cells) ^:mut ^I32 bits 0]
+      (cells-append sub data from n)
+      (set bits (rt-scan sub 0 n data rows bgbase nfaces outline (+ depth 1) marks fonts))
+      (if (< bits 0) (set bits (rt-bit (rt-nome-only))))
+      (set bits (bit-or bits (rt-bit 13)))
+      (cells-set marks id (+ bits 2))
+      (return bits))))
+
+(defn ^I32 rt-rule-bits [^I32 rule]
+  (if (== rule 1) (return (rt-bit 1)))
+  (return 0))
+
+(defn ^I32 rt-scan [^Cells tape ^I32 from ^I32 end ^Cells data ^Cells rows ^I32 bgbase ^I32 nfaces
+                    ^I32 outline ^I32 depth ^:mut ^Cells marks ^:mut ^Cells fonts]
+  (comment "The capability bits the commands from..end use; glyphs (in")
+  (comment "pictures too) count as outlines when `outline` is 1. -1 for a")
+  (comment "malformed range.")
+  (let [^Cells modes (new-cells) ^:mut ^I32 mode 0 ^:mut ^I32 bits 0 ^:mut ^I32 at from]
+    (while (< at end)
+      (let [^I32 op (dl-op tape at) ^I32 next (dl-next tape at)]
+        (if (or (< (dl-len tape at) 0) (> next end)) (return -1))
+        (if (or (== op 1) (== op 10))
+          (set bits (bit-or bits (bit-or (rt-bit 0) (rt-rule-bits (dl-arg tape at 0))))))
+        (if (or (== op 4) (== op 12))
+          (set bits (bit-or bits (bit-or (rt-bit 3) (rt-rule-bits (dl-arg tape at 0))))))
+        (if (== op 11) (set bits (bit-or bits (rt-bit 2))))
+        (if (== op 17)
+          (let [^I32 rule (dl-arg tape at 0) ^I32 record (+ at 4 (dl-arg tape at 1)) ^:mut ^I32 shade (rt-bit 8)]
+            (if (>= record next) (return -1))
+            (if (== rule 2) (set bits (bit-or bits (rt-bit 2)))
+              (set bits (bit-or bits (bit-or (rt-bit 0) (rt-rule-bits rule)))))
+            (if (== (cells-at tape record) 3) (set shade (rt-bit 9)))
+            (if (== (cells-at tape record) 4) (set shade (rt-bit 10)))
+            (set bits (bit-or bits shade))))
+        (if (== op 13) (set bits (bit-or bits (rt-bit 4))))
+        (if (== op 7)
+          (do (set bits (bit-or bits (rt-bit 5)))
+              (if (!= (rem (quot (dl-arg tape at 0) 256) 16) 0) (set bits (bit-or bits (rt-bit 7))))))
+        (if (== op 18) (set bits (bit-or bits (rt-bit 6))))
+        (if (== op 43)
+          (if (!= (dl-arg tape at 0) 0) (set bits (bit-or bits (rt-bit 7)))))
+        (if (== op 25) (do (cells-push modes mode) (set mode (dl-arg tape at 0))))
+        (if (== op 26)
+          (let [^I32 top (- (cells-len modes) 1)]
+            (if (>= top 0) (do (set mode (cells-at modes top)) (cells-drop modes top)))))
+        (if (and (!= mode 3) (or (== op 2) (== op 29)))
+          (if (== outline 1)
+            (set bits (bit-or bits (rt-bit 17)))
+            (let [^I32 face (dl-arg tape at 0)]
+              (if (and (>= face 0) (< face nfaces)) (cells-set fonts face 1))
+              (set bits (bit-or bits (rt-bit 16))))))
+        (if (== op 64) (set bits (bit-or bits (rt-bit 17))))
+        (if (== op 3)
+          (set bits (bit-or bits (rt-content (dl-arg tape at 0) data rows bgbase nfaces outline depth marks fonts))))
+        (if (or (== op 6) (== op 32))
+          (set bits (bit-or bits (bit-or (rt-bit 12)
+                                         (rt-content (+ (dl-arg tape at 0) bgbase) data rows bgbase nfaces outline depth marks fonts)))))
+        (if (== op 21)
+          (do (set bits (bit-or bits (rt-bit 15)))
+              (set bits (bit-or bits (rt-content (dl-arg tape at 0) data rows bgbase nfaces outline depth marks fonts)))
+              (set bits (bit-or bits (rt-content (dl-arg tape at 1) data rows bgbase nfaces outline depth marks fonts)))))
+        (if (== op 41)
+          (set bits (bit-or bits (bit-or (rt-bit 15) (rt-content (dl-arg tape at 0) data rows bgbase nfaces outline depth marks fonts)))))
+        (if (== op 31)
+          (let [^I32 record (+ at 4 (dl-arg tape at 1)) ^I32 rule (dl-arg tape at 0)]
+            (if (> (+ record 11) next) (return -1))
+            (set bits (bit-or bits (bit-or (rt-bit 14) (rt-rule-bits rule))))
+            (if (== rule 2) (set bits (bit-or bits (rt-bit 2))))
+            (set bits (bit-or bits (rt-content (cells-at tape (+ record 10)) data rows bgbase nfaces outline depth marks fonts)))))
+        (if (== op 37) (set bits (bit-or bits (rt-bit (rt-nome-only)))))
+        (set at next)))
+    (return bits)))
+
+(defn ^:pub ^I32 rt-needs [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase ^I32 outline]
+  (comment "The capability bits drawing `tape` uses, glyphs as outlines when")
+  (comment "`outline` is 1; -1 for a tape that does not walk.")
+  (if (== (dl-walkable tape) 0) (return -1))
+  (let [^Cells marks (new-cells) ^Cells fonts (new-cells)]
+    (cells-fill marks (quot (cells-len rows) (rt-row-stride)) 0)
+    (cells-fill fonts (blobs-len faces) 0)
+    (return (rt-scan tape 0 (cells-len tape) data rows bgbase (blobs-len faces) outline 0 marks fonts))))
+
+;; ------------------------------------------------------- lowering to v1
+
+(defn ^I32 rt-outline [^Cells tape ^I32 at ^Blobs faces ^I32 visible ^:mut ^Cells out]
+  (comment "Glyph command `at` as command 64: rule, colour, edge count, then")
+  (comment "x0 y0 x1 y1 an edge in USER 1/1024 px, under the transform stack --")
+  (comment "the edges `fr-device-edges` reads from the font before it maps each")
+  (comment "point to the device, so 64 fills exactly what the run did. An")
+  (comment "invisible run (text mode 3) is 64 with no edges.")
+  (let [^Cells edges (new-cells) ^:mut ^I32 rule 0 ^:mut ^I32 word 0]
+    (if (== visible 1)
+      (do (set rule (sr-edges tape at faces 0 0 16 edges))
+          (if (< rule 0) (return -1))
+          (set word (dl-glyph-colour tape at))))
+    (cells-push out (rt-outline-op)) (cells-push out (+ 3 (cells-len edges)))
+    (cells-push out rule) (cells-push out word) (cells-push out (quot (cells-len edges) 4))
+    (cells-append out edges 0 (cells-len edges))
+    (return 0)))
+
+(defn ^I32 rt-commands [^Cells tape ^I32 from ^I32 end ^Blobs faces ^I32 outline ^:mut ^Cells out]
+  (comment "Commands from..end, verbatim -- or with every glyph run lowered to")
+  (comment "64 (a picture's too: its edges are in its own user space).")
+  (if (== outline 0)
+    (do (cells-append out tape from (- end from)) (return 0)))
+  (let [^Cells modes (new-cells) ^:mut ^I32 mode 0 ^:mut ^I32 at from]
+    (while (< at end)
+      (let [^I32 op (dl-op tape at) ^I32 next (dl-next tape at)]
+        (if (or (< (dl-len tape at) 0) (> next end)) (return -1))
+        (if (== op 25) (do (cells-push modes mode) (set mode (dl-arg tape at 0))))
+        (if (== op 26)
+          (let [^I32 last (- (cells-len modes) 1)]
+            (if (>= last 0) (do (set mode (cells-at modes last)) (cells-drop modes last)))))
+        (if (or (== op 2) (== op 29))
+          (let [^:mut ^I32 visible 1]
+            (if (== mode 3) (set visible 0))
+            (if (< (rt-outline tape at faces visible out) 0) (return -1)))
+          (cells-append out tape at (- next at)))
+        (set at next))))
+  (return 0))
+
+(defn ^I32 rt-pack-bytes [^Blob b ^:mut ^Cells out]
+  (comment "A face's bytes, four to a word, the first in the low byte.")
+  (let [^I32 n (blob-len b) ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^:mut ^I32 word 0 ^:mut ^I32 k 3]
+        (while (>= k 0)
+          (do (set word (* word 256))
+              (if (< (+ i k) n)
+                (if (== k 3)
+                  (let [^:mut ^I32 hi (blob-u8 b (+ i 3))]
+                    (if (>= hi 128) (set hi (- hi 256)))
+                    (set word (+ word hi)))
+                  (set word (+ word (blob-u8 b (+ i k))))))
+              (set k (- k 1))))
+        (cells-push out word)
+        (set i (+ i 4)))))
+  (return 0))
+
+(defn ^I32 rt-image-entry [^I32 id ^Cells data ^Cells rows ^Blobs faces ^I32 outline ^:mut ^Cells dir ^:mut ^Cells body ^I32 base-at]
+  (comment "Image `id`'s directory entry and data. A pixel image is every")
+  (comment "sample's `fr-pixel` word, row by row; -1 when it does not decode.")
+  (let [^I32 kind (rt-image-kind rows id) ^I32 base (* id (rt-row-stride))
+        ^I32 w (cells-at rows (+ base 2)) ^I32 h (cells-at rows (+ base 3)) ^I32 at (+ base-at (cells-len body))]
+    (if (== kind 2)
+      (let [^I32 from (cells-at rows base) ^I32 n (cells-at rows (+ base 1)) ^Cells lowered (new-cells)]
+        (if (< (rt-commands data from (+ from n) faces outline lowered) 0) (return -1))
+        (cells-push dir 2) (cells-push dir w) (cells-push dir h) (cells-push dir (cells-at rows (+ base 6)))
+        (cells-push dir at) (cells-push dir (cells-len lowered))
+        (cells-append body lowered 0 (cells-len lowered))
+        (return 0)))
+    (if (== kind 1)
+      (let [^Cells raw (new-cells) ^Cells opacity (new-cells) ^Cells info (new-cells) ^:mut ^I32 smooth 0
+            ^:mut ^I32 py 0]
+        (if (< (fr-decode id data rows raw opacity info) 0) (return -1))
+        (if (== (rem (quot (cells-at rows (+ base 5)) 2) 4) 2) (set smooth 1))
+        (cells-push dir 1) (cells-push dir w) (cells-push dir h) (cells-push dir smooth)
+        (cells-push dir at) (cells-push dir (* w h))
+        (while (< py h)
+          (let [^:mut ^I32 px 0]
+            (while (< px w)
+              (do (cells-push body (fr-pixel id data rows raw opacity info px py 0))
+                  (set px (+ px 1))))
+            (set py (+ py 1))))
+        (return 0)))
+    (cells-push dir kind) (cells-push dir w) (cells-push dir h) (cells-push dir 0)
+    (cells-push dir at) (cells-push dir 0)
+    (return 0)))
+
+(defn ^:pub ^I32 rt-encode [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                            ^I32 dpi ^I32 w ^I32 h ^I32 x ^I32 y ^I32 outline ^:mut ^Cells out]
+  (comment "The unit as a v1 stream in `out`; answers its capability bits, or")
+  (comment "-1 when it cannot be lowered (the built-in then draws it).")
+  (cells-drop out 0)
+  (if (== (dl-walkable tape) 0) (return -1))
+  (let [^Cells marks (new-cells) ^Cells fonts (new-cells) ^I32 nimages (quot (cells-len rows) (rt-row-stride))
+        ^I32 nfaces (blobs-len faces) ^:mut ^I32 bits 0]
+    (cells-fill marks nimages 0)
+    (cells-fill fonts nfaces 0)
+    (set bits (rt-scan tape 0 (cells-len tape) data rows bgbase nfaces outline 0 marks fonts))
+    (if (< bits 0) (return -1))
+    (cells-push out (rt-magic)) (cells-push out (rt-version)) (cells-push out (rt-header))
+    (cells-push out w) (cells-push out h) (cells-push out dpi) (cells-push out 0)
+    (cells-push out x) (cells-push out y) (cells-push out bgbase) (cells-push out outline) (cells-push out bits)
+    (cells-push out 0) (cells-push out 0) (cells-push out 0) (cells-push out 0)
+    (cells-set out 12 (cells-len out))
+    (if (< (rt-commands tape 0 (cells-len tape) faces outline out) 0) (return -1))
+    (cells-set out 13 (- (cells-len out) (cells-at out 12)))
+    (cells-set out 14 (cells-len out))
+    (let [^Cells fdir (new-cells) ^Cells fbody (new-cells) ^I32 fbase (+ (cells-len out) 1 (* nfaces 2))
+          ^:mut ^I32 f 0]
+      (while (< f nfaces)
+        (do (if (== (cells-at fonts f) 0)
+              (do (cells-push fdir 0) (cells-push fdir 0))
+              (let [^Blob face (blobs-at faces f)]
+                (cells-push fdir (blob-len face)) (cells-push fdir (+ fbase (cells-len fbody)))
+                (rt-pack-bytes face fbody)))
+            (set f (+ f 1))))
+      (cells-push out nfaces) (cells-append out fdir 0 (cells-len fdir)) (cells-append out fbody 0 (cells-len fbody)))
+    (cells-set out 15 (cells-len out))
+    (let [^Cells idir (new-cells) ^Cells ibody (new-cells) ^I32 ibase (+ (cells-len out) 1 (* nimages 6))
+          ^:mut ^I32 i 0]
+      (while (< i nimages)
+        (do (if (== (cells-at marks i) 0)
+              (do (cells-push idir 0) (cells-push idir 0) (cells-push idir 0)
+                  (cells-push idir 0) (cells-push idir 0) (cells-push idir 0))
+              (if (< (rt-image-entry i data rows faces outline idir ibody ibase) 0) (return -1)))
+            (set i (+ i 1))))
+      (cells-push out nimages) (cells-append out idir 0 (cells-len idir)) (cells-append out ibody 0 (cells-len ibody)))
+    (return bits)))
+
+;; ------------------------------------------------------- reading v1 back
+
+(defn ^:pub ^I32 rt-valid [^Cells s]
+  (comment "1 when `s` is a v1 stream whose sections lie inside it.")
+  (let [^I32 n (cells-len s)]
+    (if (< n (rt-header)) (return 0))
+    (if (or (!= (cells-at s 0) (rt-magic)) (!= (cells-at s 1) (rt-version)) (!= (cells-at s 2) (rt-header))) (return 0))
+    (if (or (< (cells-at s 12) (rt-header)) (< (cells-at s 13) 0) (> (+ (cells-at s 12) (cells-at s 13)) n)) (return 0))
+    (if (or (< (cells-at s 14) 0) (>= (cells-at s 14) n) (< (cells-at s 15) 0) (>= (cells-at s 15) n)) (return 0))
+    (let [^I32 fonts (cells-at s 14) ^I32 images (cells-at s 15)]
+      (if (or (< (cells-at s fonts) 0) (> (+ fonts 1 (* (cells-at s fonts) 2)) n)) (return 0))
+      (if (or (< (cells-at s images) 0) (> (+ images 1 (* (cells-at s images) 6)) n)) (return 0))
+      (let [^:mut ^I32 i 0]
+        (while (< i (cells-at s images))
+          (let [^I32 e (+ images 1 (* i 6))]
+            (if (or (< (cells-at s (+ e 4)) 0) (< (cells-at s (+ e 5)) 0)
+                    (> (+ (cells-at s (+ e 4)) (cells-at s (+ e 5))) n))
+              (return 0))
+            (if (and (== (cells-at s e) 1)
+                     (!= (* (i64 (cells-at s (+ e 1))) (i64 (cells-at s (+ e 2)))) (i64 (cells-at s (+ e 5)))))
+              (return 0))
+            (set i (+ i 1)))))))
+  (return 1))
+
+(defn ^:pub ^I32 rt-field [^Cells s ^I32 i] (return (cells-at s i)))
+
+(defn ^:pub ^I32 rt-font-count [^Cells s] (return (cells-at s (cells-at s 14))))
+
+(defn ^:pub ^I32 rt-font-at [^Cells s ^I32 f ^I32 field]
+  (comment "Face `f`'s byte length (field 0) or its byte offset in the")
+  (comment "stream (field 1), for a host to slice the stream's bytes.")
+  (let [^I32 e (+ (cells-at s 14) 1 (* f 2))]
+    (if (== field 0) (return (cells-at s e)))
+    (return (* (cells-at s (+ e 1)) 4))))
+
+(defn ^:pub ^I32 rt-decode [^Cells s ^:mut ^Cells tape ^:mut ^Cells data ^:mut ^Cells rows]
+  (comment "The walk's inputs from a v1 stream: the commands, and the image")
+  (comment "rows and data (a pixel image is row kind 6, its decoded words).")
+  (cells-drop tape 0) (cells-drop data 0) (cells-drop rows 0)
+  (if (== (rt-valid s) 0) (return -1))
+  (cells-append tape s (cells-at s 12) (cells-at s 13))
+  (let [^I32 images (cells-at s 15) ^:mut ^I32 i 0]
+    (while (< i (cells-at s images))
+      (let [^I32 e (+ images 1 (* i 6)) ^I32 kind (cells-at s e) ^I32 iw (cells-at s (+ e 1))
+            ^I32 ih (cells-at s (+ e 2)) ^I32 flags (cells-at s (+ e 3)) ^I32 n (cells-at s (+ e 5))
+            ^I32 from (cells-len data) ^:mut ^I32 row-n 0 ^:mut ^I32 row-kind 0 ^:mut ^I32 row-flags 0
+            ^:mut ^I32 row-c 0 ^:mut ^I32 row-depth 0]
+        (if (or (== kind 1) (== kind 2))
+          (do (cells-append data s (cells-at s (+ e 4)) n) (set row-n n)))
+        (if (== kind 1)
+          (do (set row-kind 6) (set row-c 3) (set row-depth 8)
+              (if (== (bit-and flags 1) 1) (set row-flags 4))))
+        (if (== kind 2) (set row-kind flags))
+        (if (== kind 3) (set row-n 1))
+        (cells-push rows from) (cells-push rows row-n) (cells-push rows iw) (cells-push rows ih)
+        (cells-push rows row-c) (cells-push rows row-flags) (cells-push rows row-kind) (cells-push rows row-depth)
+        (cells-push rows 0) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0)
+        (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 rt-render [^Cells s ^Blobs faces ^:mut ^Cells pixels ^:mut ^Cells budget]
+  (comment "THE BUILT-IN AS A V1 BACKEND (`builtin-tape`): the stream drawn")
+  (comment "by `rdl-render`, `faces` the stream's own faces as the host sliced")
+  (comment "them (`rt-font-at`). Today's bytes; -1 as `rdl-render`.")
+  (let [^Cells tape (new-cells) ^Cells data (new-cells) ^Cells rows (new-cells)]
+    (if (< (rt-decode s tape data rows) 0) (return -1))
+    (return (rdl-render tape faces data rows (cells-at s 9) (cells-at s 5) (cells-at s 3) (cells-at s 4)
+                        (cells-at s 7) (cells-at s 8) pixels budget))))

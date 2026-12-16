@@ -20,6 +20,7 @@ import (
 	"nome/lu"
 	"nome/port"
 	"nome/rasterdl"
+	"nome/rasterroute"
 	"nome/shadow"
 	"nome/shadowraster"
 	"nome/shadowvalue"
@@ -842,7 +843,7 @@ func fcBlurBudget(source *port.Cells, sigma int32, faces [][]byte, bgbase int32,
 	var bottom int32 = fcPxCeil(ey+port.CellsAt(expanded, 3), dpi)
 	var pw int32 = right - x
 	var ph int32 = bottom - y
-	if rasterdl.RdlRender(source, faces, data, rows, bgbase, dpi, pw, ph, x, y, pixels, limitBudget) < 0 {
+	if rasterroute.RrRender(source, faces, data, rows, bgbase, dpi, pw, ph, x, y, pixels, limitBudget, rasterroute.RrFilterIsland(), -1) < 0 {
 		return -1
 	}
 	limits.LkChargePixels(limitBudget, pw, ph)

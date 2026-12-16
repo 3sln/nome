@@ -360,6 +360,15 @@ final class Filterraster {
         if ((w <= 0) || ((h <= 0) || ((((long) w) * ((long) h)) > ((long) 4194304)))) {
             return -1;
         }
+        if (kind == 6) {
+            if ((Port.cellsAt(rows, base) < 0) || (Port.cellsAt(rows, base + 1) != (w * h)) || ((Port.cellsAt(rows, base) + (w * h)) > Port.cellsLen(data))) {
+                return -1;
+            }
+            Port.cellsPush(info, w);
+            Port.cellsPush(info, Port.cellsAt(rows, base));
+            Port.cellsPush(info, 0);
+            return 0;
+        }
         if ((c != 1) && (c != 3)) {
             return -1;
         }
@@ -393,6 +402,13 @@ final class Filterraster {
         int g = 255;
         int b = 255;
         int a = 255;
+        if (Port.cellsAt(rows, base + 6) == 6) {
+            int word = Port.cellsAt(data, Port.cellsAt(info, 1) + (y * Port.cellsAt(info, 0)) + x);
+            if (alphaOnly == 0) {
+                return word;
+            }
+            return Filtermath.fmPack(255, 255, 255, Shadowvalue.svAlpha(word));
+        }
         if (Port.cellsLen(alpha) > 0) {
             a = Pngread.prScale(Pngread.prSampleAt(alpha, 0, Port.cellsAt(info, 2), Port.cellsAt(rows, base + 12), 1, x, y, 0), Port.cellsAt(rows, base + 12));
         }

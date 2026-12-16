@@ -1,0 +1,209 @@
+(ns nome.rastertapetest
+  (:require [nome.lang :refer [I32 Cells Blob Bytes new-blobs new-bytes bytes-blob bytes-len bytes-at]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+            [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop cells-append blob-len blob-u8]]
+            [nome.rasterdl :refer [rdl-render]]
+            [nome.rastertape :refer [rt-caps rt-cap-of rt-cap-name rt-bit rt-needs rt-encode rt-render rt-valid
+                                     rt-decode rt-magic]]
+            [nome.rasterroute :refer [rr-route rr-outline rr-describe]]
+            [nome.displaylist :refer [dl-put-curve dl-put-curve-clip dl-put-unclip dl-put-stroke dl-put-image
+                                      dl-put-tile dl-put-transform dl-put-untransform]]
+            [nome.vectorpath :refer [vp-move vp-line vp-cubic vp-close]]
+            [nome.shadowraster :refer [sr-zlib]]
+            [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or bit-or]]))
+
+;; D1727/D1728 (B27 RQ8): tape v1 and the raster port's routing.
+
+(defn ^I32 rtt-square [^:mut ^Cells path ^I32 x ^I32 y ^I32 s]
+  (vp-move path x y) (vp-line path (+ x s) y) (vp-line path (+ x s) (+ y s)) (vp-line path x (+ y s)) (vp-close path)
+  (return 0))
+
+(defn ^I32 rtt-blob [^:mut ^Cells path]
+  (comment "A curved, self-overlapping outline in 1/1024 px.")
+  (vp-move path 1100 900)
+  (vp-cubic path 9000 -2000 12000 13000 4000 11000)
+  (vp-line path 13500 2600) (vp-line path 600 12500) (vp-close path)
+  (return 0))
+
+(defn ^I32 rtt-gradient [^:mut ^Cells tape ^I32 kind ^I32 spread]
+  (comment "A filled square under a gradient record: kind (2 axial, 3")
+  (comment "radial), spread, six coordinates, the identity, two stops.")
+  (let [^Cells path (new-cells) ^Cells record (new-cells)]
+    (rtt-square path 1024 1024 12288)
+    (cells-push record kind) (cells-push record spread)
+    (if (== kind 3)
+      (do (cells-push record 5000) (cells-push record 5000) (cells-push record 0)
+          (cells-push record 7000) (cells-push record 6000) (cells-push record 4000))
+      (do (cells-push record 1024) (cells-push record 2048) (cells-push record 9000)
+          (cells-push record 7000) (cells-push record 0) (cells-push record 0)))
+    (cells-push record 65536) (cells-push record 0) (cells-push record 0)
+    (cells-push record 65536) (cells-push record 0) (cells-push record 0)
+    (cells-push record 2)
+    (cells-push record 0) (cells-push record 16711680) (cells-push record 65536)
+    (cells-push record 65536) (cells-push record 255) (cells-push record 32768)
+    (cells-push record 0) (cells-push record 0)
+    (cells-push tape 17) (cells-push tape (+ 2 (cells-len path) (cells-len record)))
+    (cells-push tape 0) (cells-push tape (cells-len path))
+    (cells-append tape path 0 (cells-len path)) (cells-append tape record 0 (cells-len record)))
+  (return 0))
+
+(defn ^I32 rtt-image [^:mut ^Cells data ^:mut ^Cells rows ^I32 smooth]
+  (comment "A 2x2 RGB image (red, blue / green, white), zlib rows of kind 2.")
+  (let [^Cells raw (new-cells) ^I32 from (cells-len data) ^Cells packed (new-cells)]
+    (cells-push raw 255) (cells-push raw 0) (cells-push raw 0) (cells-push raw 0) (cells-push raw 0) (cells-push raw 255)
+    (cells-push raw 0) (cells-push raw 255) (cells-push raw 0) (cells-push raw 255) (cells-push raw 255) (cells-push raw 255)
+    (let [^I32 count (sr-zlib raw packed)]
+      (cells-append data packed 0 (cells-len packed))
+      (cells-push rows from) (cells-push rows count) (cells-push rows 2) (cells-push rows 2)
+      (cells-push rows 3) (cells-push rows (* smooth 4)) (cells-push rows 2) (cells-push rows 8)
+      (cells-push rows 0) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0)))
+  (return 0))
+
+(defn ^I32 rtt-scene [^I32 which ^:mut ^Cells tape]
+  (comment "Scene `which` of the round-trip law: every kind of command v1")
+  (comment "carries that the built-in draws without a font.")
+  (let [^Cells path (new-cells) ^Cells clip (new-cells) ^Cells dash (new-cells) ^Cells matrix (new-cells)]
+    (if (== which 0)
+      (do (rtt-blob path) (dl-put-curve tape 1 0 -16744320 path)))
+    (if (== which 1)
+      (do (rtt-blob path) (dl-put-curve tape 0 0 -2147418112 path)
+          (cells-push dash 3000) (cells-push dash 1500)
+          (dl-put-stroke tape 0 -16777012 1700 1 1 262144 500 dash path)))
+    (if (== which 2)
+      (do (rtt-square clip 2000 1500 9000) (dl-put-curve-clip tape 0 clip)
+          (cells-push tape 7) (cells-push tape 1) (cells-push tape (+ 180 (* 256 1)))
+          (rtt-gradient tape 2 0)
+          (cells-push tape 18) (cells-push tape 1) (cells-push tape 128)
+          (rtt-blob path) (dl-put-curve tape 0 0 -16776961 path)
+          (cells-push tape 19) (cells-push tape 0)
+          (cells-push tape 8) (cells-push tape 0)
+          (dl-put-unclip tape)))
+    (if (== which 3)
+      (do (rtt-gradient tape 3 2)
+          (cells-push matrix 50000) (cells-push matrix 20000) (cells-push matrix -15000)
+          (cells-push matrix 60000) (cells-push matrix 3000) (cells-push matrix 1000)
+          (dl-put-transform tape matrix)
+          (cells-push tape 43) (cells-push tape 1) (cells-push tape 10)
+          (rtt-blob path) (dl-put-curve tape 0 0 -16711936 path)
+          (cells-push tape 44) (cells-push tape 0)
+          (dl-put-untransform tape)))
+    (if (== which 4) (dl-put-image tape 0 64 32 768 704))
+    (if (== which 5) (dl-put-image tape 1 64 32 768 704))
+    (if (== which 6) (dl-put-tile tape 0 0 0 900 900 160 128 200 160 40 -30)))
+  (return 0))
+
+(defn ^I32 rtt-differ [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return -1))
+  (let [^:mut ^I32 i 0 ^:mut ^I32 n 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (set n (+ n 1)))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 rtt-inked [^Cells a]
+  (let [^:mut ^I32 i 5 ^:mut ^I32 n 0]
+    (while (< i (cells-len a))
+      (do (if (> (cells-at a i) 0) (set n (+ n 1)))
+          (set i (+ i 4))))
+    (return n)))
+
+(deftest test-tape-v1-capability-words-name-their-bits
+  (let [^:mut ^I32 k 0 ^:mut ^I32 ok 0]
+    (while (< k (rt-caps))
+      (let [^Bytes b (new-bytes)]
+        (rt-cap-name k b)
+        (if (== (rt-cap-of (bytes-blob b)) k) (set ok (+ ok 1)))
+        (set k (+ k 1))))
+    (assert-eq ok (rt-caps) "every capability word answers its own bit")
+    (assert-eq (rt-cap-of (text-blob "nome-only")) -1 "nome-only is not a capability a backend can have")
+    (assert-eq (rt-cap-of (text-blob "fil")) -1 "a prefix is not a word")
+    (assert-eq (rt-cap-of (text-blob "fills")) -1 "nor is a longer word")))
+
+(deftest test-tape-v1-needs-are-what-the-commands-draw
+  (let [^Cells tape (new-cells) ^Cells data (new-cells) ^Cells rows (new-cells)]
+    (rtt-scene 2 tape)
+    (assert-eq (rt-needs tape (new-blobs) data rows 0 0)
+               (bit-or (bit-or (rt-bit 0) (rt-bit 3)) (bit-or (bit-or (rt-bit 5) (rt-bit 7))
+                                                      (bit-or (rt-bit 6) (rt-bit 8))))
+               "a clip, a multiply group, an axial gradient fill and an alpha scope")
+    (cells-drop tape 0) (rtt-scene 3 tape)
+    (assert-eq (rt-needs tape (new-blobs) data rows 0 0)
+               (bit-or (bit-or (rt-bit 0) (rt-bit 4)) (bit-or (rt-bit 7) (rt-bit 9)))
+               "a radial gradient, a transform and a blend scope")
+    (cells-drop tape 0) (rtt-scene 1 tape)
+    (assert-eq (rt-needs tape (new-blobs) data rows 0 0) (bit-or (rt-bit 0) (rt-bit 2)) "a fill and a stroke")
+    (cells-drop tape 0) (rtt-scene 0 tape)
+    (assert-eq (rt-needs tape (new-blobs) data rows 0 0) (bit-or (rt-bit 0) (rt-bit 1)) "an evenodd fill")
+    (rtt-image data rows 0)
+    (cells-drop tape 0) (rtt-scene 6 tape)
+    (assert-eq (rt-needs tape (new-blobs) data rows 0 0) (bit-or (rt-bit 11) (rt-bit 12)) "a tiled raster image")
+    (cells-push tape 37) (cells-push tape 0)
+    (assert-eq (rt-needs tape (new-blobs) data rows 0 0) (bit-or (bit-or (rt-bit 11) (rt-bit 12)) (rt-bit 18))
+               "a blur scope is the built-in's alone")
+    (cells-drop tape 0) (cells-push tape 3) (cells-push tape 9)
+    (assert-eq (rt-needs tape (new-blobs) data rows 0 0) -1 "a command running past the tape")))
+
+(deftest test-tape-v1-round-trip-draws-the-built-ins-pixels
+  (let [^Cells data (new-cells) ^Cells rows (new-cells) ^:mut ^I32 which 0 ^:mut ^I32 same 0 ^:mut ^I32 inked 0]
+    (rtt-image data rows 0) (rtt-image data rows 1)
+    (while (< which 7)
+      (let [^Cells tape (new-cells) ^Cells stream (new-cells) ^Cells want (new-cells) ^Cells got (new-cells)]
+        (rtt-scene which tape)
+        (rdl-render tape (new-blobs) data rows 0 144 21 19 1 -1 want (new-cells))
+        (if (>= (rt-encode tape (new-blobs) data rows 0 144 21 19 1 -1 0 stream) 0)
+          (if (== (rt-render stream (new-blobs) got (new-cells)) 0)
+            (if (== (rtt-differ want got) 0) (set same (+ same 1)))))
+        (if (> (rtt-inked want) 20) (set inked (+ inked 1)))
+        (set which (+ which 1))))
+    (assert-eq same 7 "every scene through tape v1 is the built-in's bytes")
+    (assert-eq inked 7 "and every scene draws something")))
+
+(deftest test-tape-v1-decodes-a-pixel-image-to-its-samples
+  (let [^Cells data (new-cells) ^Cells rows (new-cells) ^Cells tape (new-cells) ^Cells stream (new-cells)
+        ^Cells t2 (new-cells) ^Cells d2 (new-cells) ^Cells r2 (new-cells)]
+    (rtt-image data rows 1)
+    (rtt-scene 4 tape)
+    (rt-encode tape (new-blobs) data rows 0 96 8 8 0 0 0 stream)
+    (assert-eq (rt-decode stream t2 d2 r2) 0 "decodes")
+    (assert-eq (cells-len d2) 4 "a 2x2 image is four words")
+    (assert-eq (cells-at d2 0) -65536 "red, opaque")
+    (assert-eq (cells-at d2 3) -1 "white, opaque")
+    (assert-eq (cells-at r2 5) 4 "the smooth hint survives")
+    (assert-eq (cells-at r2 6) 6 "as a decoded row")))
+
+(deftest test-tape-v1-refuses-a-damaged-stream
+  (let [^Cells data (new-cells) ^Cells rows (new-cells) ^Cells tape (new-cells) ^Cells stream (new-cells)
+        ^:mut ^I32 n 0 ^:mut ^I32 refused 0 ^:mut ^I32 cuts 0]
+    (rtt-image data rows 0)
+    (rtt-scene 4 tape)
+    (rt-encode tape (new-blobs) data rows 0 96 8 8 0 0 0 stream)
+    (assert-eq (rt-valid stream) 1 "the whole stream is valid")
+    (set n (cells-len stream))
+    (while (> n 0)
+      (let [^Cells cut (new-cells)]
+        (set n (- n 3))
+        (if (< n 0) (set n 0))
+        (cells-append cut stream 0 n)
+        (set cuts (+ cuts 1))
+        (if (== (rt-valid cut) 0) (set refused (+ refused 1)))))
+    (assert-eq refused cuts "every truncation is refused")
+    (cells-set stream 0 (+ (rt-magic) 1))
+    (assert-eq (rt-valid stream) 0 "and so is another magic")))
+
+(deftest test-raster-route-names-what-a-backend-lacks
+  (let [^I32 needs (bit-or (rt-bit 0) (bit-or (rt-bit 10) (rt-bit 15)))
+        ^I32 caps (bit-or (rt-bit 0) (rt-bit 16))
+        ^Bytes line (new-bytes)]
+    (assert-eq (rr-route caps needs) (bit-or (rt-bit 10) (rt-bit 15)) "lacks the mesh and the mask")
+    (assert-eq (rr-route (bit-or caps needs) needs) 0 "a backend with every capability draws it")
+    (assert-that (!= (rr-route -1 -1) 0) "a tape the scan could not read goes to the built-in")
+    (assert-eq (rr-outline (bit-or (rt-bit 16) (rt-bit 17))) 0 "font bytes when a backend reads fonts")
+    (assert-eq (rr-outline (rt-bit 17)) 1 "outlines when it only fills them")
+    (rr-describe 1 3 10 20 0 (rr-route caps needs) line)
+    (let [^Blob expect (text-blob "PNG page 3 (10x20 px): drawn by the built-in rasteriser; the raster backend lacks gradient-mesh, mask")
+          ^:mut ^I32 i 0 ^:mut ^I32 same 1]
+      (assert-eq (bytes-len line) (blob-len expect) "the fallback sentence's length")
+      (while (< i (bytes-len line))
+        (do (if (!= (bytes-at line i) (blob-u8 expect i)) (set same 0))
+            (set i (+ i 1))))
+      (assert-eq same 1 "names the unit, its size and the missing words"))))

@@ -4625,6 +4625,30 @@ of its own, and the PNG streams are appended in page order. A host with no
 raster job, and the serial executor, draw the same pages one after another
 with the same bytes; any thread count gives the serial bytes.
 
+**The raster port (D1727-D1729, docs/raster-backend.md).** Each raster unit
+(a PNG page; a filter, backdrop, SVG filter or conic island of a PDF or SVG
+page) goes through `rr-render`, which has `rdl-render`'s contract. With no
+backend installed it is `rdl-render`. An embedder's raster backend (every
+host's `Config` raster backend: `render(stream, width, height, dpi,
+colorspace)` answering premultiplied sRGB RGBA, plus `capabilities`) draws a
+unit when it declares every capability the unit uses (`rt-needs`: fill
+rules, strokes, clips, transforms, groups, opacity, blend modes, axial,
+radial and mesh gradients, images, tiles, pictures, patterns, masks, glyphs
+as font bytes or as outlines). The unit reaches it lowered to **tape v1**
+(`rt-encode`): the command tape with its opcodes frozen, the faces it names
+as their bytes, its images decoded to straight-alpha words, and its geometry
+in a 16-word header. For a backend that reads no fonts, glyph runs become
+command 64, the font's edges in user space that the kin rasteriser maps and
+fills. Any other unit
+is the built-in's. The backend hears one sentence a unit, saying which
+rasteriser drew it and why. A failure is `raster-backend-failed`, with no
+retry, so a document's pixels never depend on whether a backend failed.
+Output identity is per backend. The built-in stays the default and the
+reference: `builtin-tape`, the built-in behind the port (`rt-render` decodes
+the stream; a pixel image is row kind 6), gives its bytes on every tracked
+input, as PNG and as PDF islands. `nome.island`'s trial renders, which
+measure what an island costs, stay built-in.
+
 Native and Wasm configurations accept `output-format=png` and
 `raster-dpi`. PNG is an 8-bit sRGB RGBA image for each logical page,
 with the transparent page canvas and the authored margins. Its dimensions

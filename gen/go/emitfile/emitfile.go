@@ -42,7 +42,7 @@ import (
 	"nome/png"
 	"nome/port"
 	"nome/props"
-	"nome/rasterdl"
+	"nome/rasterroute"
 	"nome/round"
 	"nome/running"
 	"nome/settings"
@@ -1120,7 +1120,7 @@ func efRasterDimension(lu int32, dpi int32) int32 {
 }
 
 func EfRasterStride() int32 {
-	return 7
+	return 8
 }
 
 func EfRasterWindow() int32 {
@@ -1130,9 +1130,10 @@ func EfRasterWindow() int32 {
 func EfRasterJob(tapes *port.Cells, spans *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, page int32, out *port.Cells) int32 {
 	// D1714: one page's rasterisation and PNG datastream, AN INDEPENDENT
 	// UNIT (`raster-each`): page `page` of the window's `spans` (tape
-	// start and length, width, height, then the three budget counters
-	// the page starts from), drawn under a budget of its own, encoded
-	// into `out`. It reads its inputs and writes nothing shared.
+	// start and length, width, height, the three budget counters the
+	// page starts from, its page number), drawn under a budget of its own
+	// through the raster port (`rr-render`, D1728), encoded into
+	// `out`. It reads its inputs and writes nothing shared.
 	var at int32 = page * EfRasterStride()
 	var tape *port.Cells = port.NewCells()
 	var pixels *port.Cells = port.NewCells()
@@ -1140,7 +1141,7 @@ func EfRasterJob(tapes *port.Cells, spans *port.Cells, faces [][]byte, data *por
 	port.CellsAppend(tape, tapes, port.CellsAt(spans, at), port.CellsAt(spans, at+1))
 	port.CellsAppend(budget, spans, at+4, 3)
 	port.CellsDrop(out, 0)
-	if rasterdl.RdlRender(tape, faces, data, rows, bgbase, dpi, port.CellsAt(spans, at+2), port.CellsAt(spans, at+3), 0, 0, pixels, budget) < 0 {
+	if rasterroute.RrRender(tape, faces, data, rows, bgbase, dpi, port.CellsAt(spans, at+2), port.CellsAt(spans, at+3), 0, 0, pixels, budget, rasterroute.RrPngPage(), port.CellsAt(spans, at+7)) < 0 {
 		panic("kin rasterisation failed for this page")
 	}
 	if png.PnEncode(pixels, dpi, out, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) != 0 {
@@ -1217,6 +1218,7 @@ func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 			port.CellsPush(spans, w)
 			port.CellsPush(spans, h)
 			port.CellsAppend(spans, pageBudget, 0, 3)
+			port.CellsPush(spans, page+1)
 			emitloop.EpCopy(shifted, tapes)
 			page += 1
 		}

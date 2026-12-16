@@ -185,6 +185,13 @@
        ^I32 c (cells-at rows (+ base 4)) ^I32 depth (cells-at rows (+ base 7)) ^I32 kind (cells-at rows (+ base 6))
        ^:mut ^I32 stride (quot (+ (* (* w c) depth) 7) 8) ^:mut ^I32 from 0]
   (if (or (<= w 0) (or (<= h 0) (> (* (i64 w) (i64 h)) (i64 4194304)))) (return -1))
+  ;; D1727: row kind 6 is a decoded image -- one straight-alpha 0xAARRGGBB
+  ;; word a sample, row by row, from `from` in `data` (tape v1's pixel
+  ;; images, `rt-decode`); nothing to inflate.
+  (if (== kind 6)
+   (do (if (or (< (cells-at rows base) 0) (!= (cells-at rows (+ base 1)) (* w h))
+               (> (+ (cells-at rows base) (* w h)) (cells-len data))) (return -1))
+       (cells-push info w) (cells-push info (cells-at rows base)) (cells-push info 0) (return 0)))
   (if (and (!= c 1) (!= c 3)) (return -1))
   (if (== kind 1) (do (set stride (+ stride 1)) (set from 1)))
   (if (< (fr-inflate data (cells-at rows base) (cells-at rows (+ base 1)) (* stride h) raw) 0) (return -1))
@@ -196,6 +203,10 @@
 (defn ^:pub ^I32 fr-pixel [^I32 id ^Cells data ^Cells rows ^Cells raw ^Cells alpha ^Cells info ^I32 x ^I32 y ^I32 alpha-only]
  (let [^I32 base (* id 13) ^I32 c (cells-at rows (+ base 4)) ^I32 depth (cells-at rows (+ base 7))
        ^:mut ^I32 r 255 ^:mut ^I32 g 255 ^:mut ^I32 b 255 ^:mut ^I32 a 255]
+  (if (== (cells-at rows (+ base 6)) 6)
+   (let [^I32 word (cells-at data (+ (cells-at info 1) (* y (cells-at info 0)) x))]
+    (if (== alpha-only 0) (return word))
+    (return (fm-pack 255 255 255 (sv-alpha word)))))
   (if (> (cells-len alpha) 0)
    (set a (pr-scale (pr-sample-at alpha 0 (cells-at info 2) (cells-at rows (+ base 12)) 1 x y 0) (cells-at rows (+ base 12)))))
   (if (== alpha-only 0)

@@ -141,6 +141,10 @@ nome.renderTo(html, out.writeFromSync);
 out.closeSync();
 ```
 
+## Raster backends
+
+The Dart SDK renders with the built-in rasteriser. An embedder-supplied raster backend is the C API's `nome_config_raster_backend`, which this binding does not expose yet ([raster backends](../raster-backend.md), "Not in v1").
+
 ## Distribution
 
 The release (docs/releasing.md, "Dart: pub.dev") builds the C archive on every

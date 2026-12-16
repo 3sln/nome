@@ -101,6 +101,60 @@ static string Sink() {
     return string.Join(" ", output);
 }
 
+// D1728 (B27 RQ8): THE RASTER PORT, as the Go arm's `rasterScenario` (same words).
+static string Raster() {
+    const string doc = "<style>@page{size:120px 60px;margin:0}body{margin:0}div{height:60px}.a{background:#08f}.b{background:linear-gradient(red,blue)}</style><div class=a></div><div class=b style=\"break-before:page\"></div>";
+    const string text = "<style>@page{size:120px 60px;margin:5px 3px}body{margin:4px;font:15px sans-serif}p{transform:rotate(-7deg) translate(2px,1px)}</style><p>Hg&eacute; 12</p>";
+    const string isle = "<style>@page{size:120px 60px;margin:0}body{margin:0}</style><div style=\"margin:10px;width:30px;height:30px;background:#f00;filter:blur(2px)\"></div>";
+    var m = new Nome.Medium(7680, 3840, 3840, 0, 0);
+    var output = new System.Collections.Generic.List<string>();
+    string word(System.Action a) {
+        try { a(); return "no-error"; } catch (Nome.NomeException x) { return x.Kind + ":" + x.Name; }
+    }
+    Nome.Engine png(Nome.IRasterBackend b) => new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").Setting("output-format", "png").RasterBackend(b));
+    Nome.Engine pdf(Nome.IRasterBackend b) => new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").RasterBackend(b));
+    bool eq(byte[] a, byte[] b) => System.Linq.Enumerable.SequenceEqual(a, b);
+    System.Collections.Generic.List<byte[]> pages(byte[] b) {
+        byte[] sig = { 0x89, (byte)'P', (byte)'N', (byte)'G', (byte)'\r', (byte)'\n', 0x1a, (byte)'\n' };
+        var starts = new System.Collections.Generic.List<int>();
+        for (int i = 0; i + 8 <= b.Length; i++) {
+            bool at = true;
+            for (int k = 0; k < 8 && at; k++) at = b[i + k] == sig[k];
+            if (at) starts.Add(i);
+        }
+        starts.Add(b.Length);
+        var outs = new System.Collections.Generic.List<byte[]>();
+        for (int i = 0; i + 1 < starts.Count; i++) outs.Add(b[starts[i]..starts[i + 1]]);
+        return outs;
+    }
+    var baseEngine = png(null);
+    byte[] want = baseEngine.Render(doc, m);
+    try { output.Add(eq(png(Nome.RasterBackends.BuiltinTape()).Render(doc, m), want) ? "tape:same" : "tape:differs"); }
+    catch (Nome.NomeException x) { output.Add("tape:differs(" + x.Message + ")"); }
+    byte[] twant = baseEngine.Render(text, m);
+    var outline = new OutlineTape();
+    try { output.Add(eq(png(outline).Render(text, m), twant) && outline.Renders == 1 ? "outline:same" : "outline:differs(" + outline.Renders + ")"); }
+    catch (Nome.NomeException x) { output.Add("outline:differs(" + x.Message + ")"); }
+    var fake = new FakeRaster("gradient-linear", "");
+    try {
+        byte[] got = png(fake).Render(doc, m);
+        var wp = pages(want); var gp = pages(got);
+        output.Add(wp.Count == 2 && gp.Count == 2 && !eq(wp[0], gp[0]) && eq(wp[1], gp[1]) ? "fake:page1-drawn,page2-builtin" : "fake:wrong(" + wp.Count + " " + gp.Count + ")");
+    } catch (Nome.NomeException x) { output.Add("fake:wrong(" + x.Message + ")"); }
+    output.Add(fake.Words());
+    byte[] pwant = pdf(null).Render(isle, m);
+    var island = new FakeRaster("", "");
+    try {
+        byte[] pgot = pdf(island).Render(isle, m);
+        int notes = island.Count(n => n.StartsWith("filter island (") && n.EndsWith(": drawn by the raster backend"));
+        output.Add(!eq(pgot, pwant) && notes > 0 && island.Drawn == notes ? "island:drawn" : "island:wrong(" + notes + " " + island.Drawn + ")");
+    } catch (Nome.NomeException x) { output.Add("island:wrong(" + x.Message + ")"); }
+    output.Add(word(() => png(new FakeRaster("", "error")).Render(doc, m)));
+    output.Add(word(() => png(new FakeRaster("", "short")).Render(doc, m)));
+    output.Add(eq(baseEngine.Render(doc, m), want) ? "reused" : "not-reused");
+    return string.Join(" ", output);
+}
+
 static string Isolated() {
     var m = new Nome.Medium(19200, 12800, 16000, 0, 0);
     string big = "<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a";
@@ -298,6 +352,9 @@ switch (which) {
     case "sink":
         msg = Sink();
         break;
+    case "raster":
+        msg = Raster();
+        break;
     case "generators":
         msg = Generators(System.Environment.GetCommandLineArgs()[2]);
         break;
@@ -460,5 +517,61 @@ sealed class Ledger : Nome.IGenerator {
     public void Dispose() {
         log.Closes++;
         if (failClose) throw new GenFailure("close refused");
+    }
+}
+
+sealed class FakeRaster : Nome.IRasterBackend {
+    readonly string lacks, fail;
+    readonly System.Collections.Generic.List<string> notes = new();
+    int drawn;
+    public FakeRaster(string lacks, string fail) { this.lacks = lacks; this.fail = fail; }
+    public int Drawn => System.Threading.Volatile.Read(ref drawn);
+    public string Name => "fake";
+    public System.Collections.Generic.IReadOnlyList<string> Capabilities {
+        get {
+            var outs = new System.Collections.Generic.List<string>();
+            foreach (var w in Nome.RasterBackends.AllCapabilities()) if (w != lacks) outs.Add(w);
+            outs.Add("a-word-nome-does-not-know");
+            return outs;
+        }
+    }
+    public byte[] Render(byte[] stream, int w, int h, int dpi, string cs) {
+        if (fail == "error") throw new System.Exception("the fake backend refuses");
+        if (fail == "short") return new byte[7];
+        if (stream.Length < 64 || stream[0] != 'N' || stream[1] != 'R' || stream[2] != 'T' || stream[3] != '1' || cs != "srgb")
+            throw new System.Exception("not a tape v1 stream");
+        System.Threading.Interlocked.Increment(ref drawn);
+        var outs = new byte[w * h * 4];
+        for (int i = 0; i < outs.Length; i += 4) { outs[i] = 255; outs[i + 1] = 0; outs[i + 2] = 255; outs[i + 3] = 255; }
+        return outs;
+    }
+    public void Notice(string note) { lock (notes) notes.Add(note); }
+    public int Count(System.Func<string, bool> f) { lock (notes) return System.Linq.Enumerable.Count(notes, f); }
+    public string Words() {
+        int backend = 0, builtin = 0;
+        var lacked = new System.Collections.Generic.SortedSet<string>(System.StringComparer.Ordinal);
+        const string key = "the raster backend lacks ";
+        lock (notes) foreach (var n in notes) {
+            if (n.EndsWith(": drawn by the raster backend")) backend++;
+            else if (n.Contains(key)) { builtin++; lacked.Add(n.Substring(n.IndexOf(key) + key.Length)); }
+        }
+        return "backend=" + backend + " builtin=" + builtin + ":" + string.Join(",", lacked);
+    }
+}
+
+sealed class OutlineTape : Nome.IRasterBackend {
+    int renders;
+    public int Renders => System.Threading.Volatile.Read(ref renders);
+    public string Name => "outline-tape";
+    public System.Collections.Generic.IReadOnlyList<string> Capabilities {
+        get {
+            var outs = new System.Collections.Generic.List<string>();
+            foreach (var w in Nome.RasterBackends.AllCapabilities()) if (w != "glyph-font") outs.Add(w);
+            return outs;
+        }
+    }
+    public byte[] Render(byte[] stream, int w, int h, int dpi, string cs) {
+        System.Threading.Interlocked.Increment(ref renders);
+        return Nome.RasterBackends.BuiltinTape().Render(stream, w, h, dpi, cs);
     }
 }

@@ -380,6 +380,7 @@ func FrInverse(matrix *port.Cells, inverse *port.Cells) int32 {
 }
 
 func FrDecode(id int32, data *port.Cells, rows *port.Cells, raw *port.Cells, alpha *port.Cells, info *port.Cells) int32 {
+	dataV := data.V
 	rowsV := rows.V
 	var base int32 = id * 13
 	var w int32 = rowsV[base+2]
@@ -391,6 +392,15 @@ func FrDecode(id int32, data *port.Cells, rows *port.Cells, raw *port.Cells, alp
 	var from int32 = 0
 	if (w <= 0) || ((h <= 0) || ((int64(w) * int64(h)) > int64(4194304))) {
 		return -1
+	}
+	if kind == 6 {
+		if (rowsV[base] < 0) || (rowsV[base+1] != (w * h)) || ((rowsV[base] + (w * h)) > int32(len(dataV))) {
+			return -1
+		}
+		port.CellsPush(info, w)
+		port.CellsPush(info, rowsV[base])
+		port.CellsPush(info, 0)
+		return 0
 	}
 	if (c != 1) && (c != 3) {
 		return -1
@@ -430,6 +440,13 @@ func FrPixel(id int32, data *port.Cells, rows *port.Cells, raw *port.Cells, alph
 	var g int32 = 255
 	var b int32 = 255
 	var a int32 = 255
+	if rowsV[base+6] == 6 {
+		var word int32 = dataV[infoV[1]+(y*infoV[0])+x]
+		if alphaOnly == 0 {
+			return word
+		}
+		return filtermath.FmPack(255, 255, 255, shadowvalue.SvAlpha(word))
+	}
 	if int32(len(alphaV)) > 0 {
 		a = pngread.PrScale(pngread.PrSampleAt(alpha, 0, infoV[2], rowsV[base+12], 1, x, y, 0), rowsV[base+12])
 	}

@@ -1,0 +1,3 @@
+  identity: 3039 renders the same through tape v1, 15 failing alike, 0 different (1527 inputs, PNG and PDF)
+raster-plugin identity: 3054 of 3054
+exit 0

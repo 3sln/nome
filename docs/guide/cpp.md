@@ -72,6 +72,18 @@ cfg.threads(8); // or cfg.executor([](int32_t n, const std::function<void(int32_
 
 The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), each embedded face's subset and streams, the paint inputs' box rows, 2,048 boxes at a time (PP3), and, when an executor is configured, the text pass's leaf paragraphs, 32 at a time (PP4), and the layout facts' box rows, 2,048 boxes at a time (PP5); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
 
+## Raster backends
+
+```cpp unverified: a fragment of a config; bb capi's raster check runs this shape
+cfg.raster_backend("mine", "fill clip glyph-outline",
+    [](const uint8_t *stream, size_t len, int32_t w, int32_t h, int32_t dpi, const char *cs, uint8_t *pixels) {
+        /* tape v1 -> w*h*4 premultiplied RGBA; throw to fail */ },
+    [](std::string_view note) { /* optional */ });
+cfg.raster_builtin_tape(); // the built-in behind the port
+```
+
+A unit the backend declares every capability for -- a PNG page, or a raster island of a PDF or SVG page -- is lowered to a tape v1 stream and drawn by it; any other is drawn by the built-in rasteriser, and the backend hears one sentence a unit saying which and why. `render` answers width x height x 4 bytes of premultiplied sRGB RGBA and may run on several threads at once. A failing backend fails the render with the named error `raster-backend-failed`, with no retry on the built-in. Output identity is per backend: the built-in's bytes are the reference, and the built-in behind the port (`builtin-tape`) gives exactly them ([raster backends](../raster-backend.md)).
+
 ## Writing to a stream
 
 `render_to` writes the PDF to a `std::ostream` (or a callback) as it is made

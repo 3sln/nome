@@ -25,6 +25,7 @@
 #define NOME_HPP
 
 #include <functional>
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -358,6 +359,44 @@ public:
             throw detail::last_failure();
         return *this;
     }
+    /// The raster backend (B27 RQ8; docs/raster-backend.md): `render(stream,
+    /// width, height, dpi, color_space, pixels)` draws a tape v1 stream into
+    /// width * height * 4 premultiplied RGBA bytes, throwing to fail the
+    /// render (`raster-backend-failed`); `notice` hears a sentence a unit.
+    /// Both may run on any rendering thread at once.
+    Config &raster_backend(std::string_view name, std::string_view capabilities,
+                           std::function<void(const uint8_t *, size_t, int32_t, int32_t, int32_t, const char *, uint8_t *)> render,
+                           std::function<void(std::string_view)> notice = {}) {
+        raster_ = std::make_unique<Raster>(Raster{std::move(render), std::move(notice)});
+        nome_raster_render run = [](void *user, const uint8_t *stream, size_t len, int32_t w, int32_t h, int32_t dpi,
+                                    const char *cs, uint8_t *pixels, char *error, int32_t cap) -> int32_t {
+            try {
+                static_cast<Raster *>(user)->render(stream, len, w, h, dpi, cs, pixels);
+                return 0;
+            } catch (const std::exception &x) {
+                std::snprintf(error, static_cast<size_t>(cap), "%s", x.what());
+            } catch (...) {
+                std::snprintf(error, static_cast<size_t>(cap), "%s", "an exception");
+            }
+            return 1;
+        };
+        nome_raster_notice hear = [](void *user, const char *note, int32_t n) {
+            auto *r = static_cast<Raster *>(user);
+            if (r->notice) r->notice(std::string_view(note, static_cast<size_t>(n)));
+        };
+        if (nome_config_raster_backend(raw_, name.data(), static_cast<int32_t>(name.size()),
+                                       capabilities.data(), static_cast<int32_t>(capabilities.size()),
+                                       run, hear, raster_.get()) < 0)
+            throw detail::last_failure();
+        return *this;
+    }
+    /// `builtin-tape`: the built-in behind the port, the reference backend.
+    Config &raster_builtin_tape() {
+        raster_.reset();
+        if (nome_config_raster_backend(raw_, "builtin-tape", 12, "", 0, nullptr, nullptr, nullptr) < 0)
+            throw detail::last_failure();
+        return *this;
+    }
     /// The stock pool at `threads` workers; 0 or 1 is serial.
     Config &threads(int32_t threads) {
         if (nome_config_threads(raw_, threads) < 0)
@@ -666,6 +705,12 @@ private:
     };
     std::unique_ptr<PackHandlers> packs_;
     std::unique_ptr<std::function<void(int32_t, const std::function<void(int32_t)> &)>> exec_;
+    /// The raster backend's two functions (D1728), at an address C keeps.
+    struct Raster {
+        std::function<void(const uint8_t *, size_t, int32_t, int32_t, int32_t, const char *, uint8_t *)> render;
+        std::function<void(std::string_view)> notice;
+    };
+    std::unique_ptr<Raster> raster_;
     /// A `unique_ptr` PER EXPANDER AND NOT A `vector` OF THEM BY VALUE, because the
     /// address of each `std::function` is handed to C and must never move: a
     /// `vector<std::function>` reallocates on the second `push_back` and every

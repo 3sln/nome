@@ -58,6 +58,7 @@
 #ifndef NOME_H
 #define NOME_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -130,6 +131,26 @@ typedef void (*nome_job)(void *job_ctx, int32_t i);
 typedef void (*nome_executor)(void *user, int32_t n, nome_job job, void *job_ctx);
 int32_t nome_config_executor(nome_config *cfg, nome_executor fn, void *user);
 int32_t nome_config_threads(nome_config *cfg, int32_t threads);
+/* A RASTER BACKEND (B27 RQ8, D1728; docs/raster-backend.md). Each raster unit
+ * -- a PNG page, or a raster island of a PDF or SVG page -- whose capabilities
+ * the backend declares (tape v1's words, separated by spaces or commas) is
+ * lowered to a tape v1 stream and drawn by render; any other by the built-in.
+ * render writes width * height * 4 bytes of PREMULTIPLIED 8-bit sRGB RGBA,
+ * rows top to bottom, to pixels and returns 0, or nonzero with a NUL-terminated
+ * reason in error (error_cap bytes): the render then fails with
+ * `raster-backend-failed`, no retry. notice (may be NULL) hears one sentence a
+ * unit: which rasteriser drew it, and why. Both may be called from any thread
+ * that renders, at once. render NULL with name "builtin-tape" installs the
+ * built-in behind the port (the reference: the built-in's bytes); NULL with
+ * an empty name restores the built-in. Returns 0, or -1 with nome_last_error. */
+typedef int32_t (*nome_raster_render)(void *user, const uint8_t *stream, size_t stream_len,
+                                      int32_t width, int32_t height, int32_t dpi,
+                                      const char *color_space, uint8_t *pixels,
+                                      char *error, int32_t error_cap);
+typedef void (*nome_raster_notice)(void *user, const char *note, int32_t note_len);
+int32_t nome_config_raster_backend(nome_config *cfg, const char *name, int32_t name_len,
+                                   const char *capabilities, int32_t capabilities_len,
+                                   nome_raster_render render, nome_raster_notice notice, void *user);
 /* A file the PDF embeds (D1300). mime "" is application/octet-stream;
  * relationship "" is Unspecified (else Source, Data, Alternative, Supplement,
  * EncryptedPayload, FormData, Schema); modified is "" or YYYY-MM-DDTHH:MM:SSZ.

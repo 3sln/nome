@@ -198,3 +198,7 @@ packs_of     Rust only: the C API and the pod read a config's `Packs` back for
 # - The pod's staged ops are `project` and `emit` as in every SDK (`emit`
 #   projected too); the CLI has one spelling a flag (`--offline`,
 #   `--accept-licences`; `--no-fetch` and `--accept-licence` are gone).
+
+tape_backend  Go spells the reference raster backend (D1728) as a function, `nome.TapeBackend()`,
+              where Rust spells it as a unit struct, `nome::TapeBackend`. The same backend;
+              `bb limits`' raster scenario runs both.

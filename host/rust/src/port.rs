@@ -714,12 +714,12 @@ static ENGINE_IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 /// A fresh identity for an engine (never 0, which is "none installed").
 pub(crate) fn next_engine_id() -> u64 { ENGINE_IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) }
 
-pub(crate) struct EngineInstall(Option<(u64, Seed, Option<std::sync::Arc<dyn Executor>>)>);
+pub(crate) struct EngineInstall(Option<(u64, Seed, Option<std::sync::Arc<dyn Executor>>, Option<RasterInstall>)>);
 
 impl EngineInstall {
     /// Puts this engine's installs in force on the thread unless they are.
     pub(crate) fn enter(id: u64, settings: &[(i32, i32)], limits: &[(i32, i32)], hyphenation: &'static [u8],
-                 executor: &Option<std::sync::Arc<dyn Executor>>) -> EngineInstall {
+                 executor: &Option<std::sync::Arc<dyn Executor>>, raster: &Option<RasterInstall>) -> EngineInstall {
         if ENGINE_ID.with(|c| c.get()) == id { return EngineInstall(None); }
         let was_id = ENGINE_ID.with(|c| c.replace(id));
         let settings: std::collections::HashMap<i32, i32> = settings.iter().copied().collect();
@@ -729,21 +729,24 @@ impl EngineInstall {
             limits: INSTALLED_LIMITS.with(|m| std::mem::replace(&mut *m.borrow_mut(), limits)),
             hyphenation: installed_hyphenation(),
             quiet: 0,
+            raster: None,
         };
         install_hyphenation(hyphenation);
         let was_exec = install_executor(executor.clone());
-        EngineInstall(Some((was_id, was, was_exec)))
+        let was_raster = install_raster(raster.clone());
+        EngineInstall(Some((was_id, was, was_exec, was_raster)))
     }
 }
 
 impl Drop for EngineInstall {
     fn drop(&mut self) {
-        if let Some((id, was, exec)) = self.0.take() {
+        if let Some((id, was, exec, raster)) = self.0.take() {
             let Seed { settings, limits, hyphenation, .. } = was;
             INSTALLED.with(|m| *m.borrow_mut() = settings);
             INSTALLED_LIMITS.with(|m| *m.borrow_mut() = limits);
             install_hyphenation(hyphenation);
             install_executor(exec);
+            install_raster(raster);
             ENGINE_ID.with(|c| c.set(id));
         }
     }
@@ -819,6 +822,7 @@ struct Seed {
     limits: std::collections::HashMap<i32, i32>,
     hyphenation: &'static [u8],
     quiet: u32,
+    raster: Option<RasterInstall>,
 }
 
 impl Seed {
@@ -828,6 +832,7 @@ impl Seed {
             limits: INSTALLED_LIMITS.with(|m| m.borrow().clone()),
             hyphenation: installed_hyphenation(),
             quiet: quiet_depth(),
+            raster: RASTER.with(|x| x.borrow().clone()),
         }
     }
     /// Installs this seed on the current thread and answers what was there.
@@ -838,14 +843,16 @@ impl Seed {
         install_hyphenation(self.hyphenation);
         let quiet = quiet_depth();
         set_quiet_depth(self.quiet);
-        Seed { settings, limits, hyphenation, quiet }
+        let raster = install_raster(self.raster.clone());
+        Seed { settings, limits, hyphenation, quiet, raster }
     }
     fn restore(self) {
-        let Seed { settings, limits, hyphenation, quiet } = self;
+        let Seed { settings, limits, hyphenation, quiet, raster } = self;
         INSTALLED.with(|m| *m.borrow_mut() = settings);
         INSTALLED_LIMITS.with(|m| *m.borrow_mut() = limits);
         install_hyphenation(hyphenation);
         set_quiet_depth(quiet);
+        install_raster(raster);
     }
 }
 
@@ -1121,6 +1128,127 @@ pub fn raster_each(tapes: &Cells, spans: &Cells, faces: &[&[u8]], data: &Cells, 
         outs.v.extend_from_slice(&o);
     }
     1
+}
+
+// ------------------------------------------------- the raster port (D1728)
+//
+// B27 RQ8: an embedder-supplied raster backend draws the raster units (PNG
+// pages; PDF/SVG raster islands) it declares every capability for, from the
+// unit lowered to tape v1 (`nome.rastertape`, docs/raster-backend.md);
+// `nome.rasterroute` decides, per unit, and says which drew it. Thin
+// plumbing: the stream's words as little-endian bytes out, the backend's
+// premultiplied RGBA bytes back in, a failure raised by name.
+
+/// A raster backend (D1728): draws tape v1 streams. `render` answers
+/// `width * height * 4` bytes of PREMULTIPLIED 8-bit sRGB RGBA, rows top to
+/// bottom; it may be called from several threads at once (PNG pages are
+/// executor units), hence `Send + Sync`.
+pub trait RasterBackend: Send + Sync {
+    /// The backend's own name, for diagnostics.
+    fn name(&self) -> &str;
+    /// Tape v1's capability words the backend draws (`fill`,
+    /// `gradient-mesh`, ...); a word nome does not know is ignored.
+    fn capabilities(&self) -> Vec<String>;
+    /// Draws one unit: `stream` is a tape v1 stream, the device size and dpi
+    /// its header's, `color_space` "srgb". An `Err` fails the render with
+    /// `raster-backend-failed`.
+    fn render(&self, stream: &[u8], width: u32, height: u32, dpi: u32, color_space: &str)
+              -> std::result::Result<Vec<u8>, String>;
+    /// One sentence a unit: whether the backend drew it or why the built-in
+    /// did. May be called concurrently and in any order. Ignored by default.
+    fn notice(&self, _note: &str) {}
+}
+
+/// A backend with its capability bits (kin's `rt-cap-of` of each word).
+#[derive(Clone)]
+pub struct RasterInstall {
+    pub backend: std::sync::Arc<dyn RasterBackend>,
+    pub caps: i32,
+}
+
+thread_local! {
+    /// The running engine's raster backend (D1728), installed by its stages.
+    static RASTER: std::cell::RefCell<Option<RasterInstall>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Puts an engine's raster backend in force on this thread; `None` is the
+/// built-in. Answers the one it replaced.
+pub fn install_raster(r: Option<RasterInstall>) -> Option<RasterInstall> {
+    RASTER.with(|x| std::mem::replace(&mut *x.borrow_mut(), r))
+}
+
+/// The backend `NOME_RASTER_BACKEND` names when no config installed one --
+/// the gates' poke from outside, as NOME_SETTING_* is; set by the engine
+/// layer, which owns the built-in's kin (`builtin-tape`).
+pub type EnvRasterFn = fn(&str) -> Option<RasterInstall>;
+static ENV_RASTER_FN: std::sync::OnceLock<EnvRasterFn> = std::sync::OnceLock::new();
+static ENV_RASTER: std::sync::OnceLock<Option<RasterInstall>> = std::sync::OnceLock::new();
+
+pub fn set_env_raster(f: EnvRasterFn) {
+    let _ = ENV_RASTER_FN.set(f);
+}
+
+fn current_raster() -> Option<RasterInstall> {
+    if let Some(r) = RASTER.with(|x| x.borrow().clone()) { return Some(r); }
+    ENV_RASTER.get_or_init(|| {
+        #[cfg(target_arch = "wasm32")]
+        { None }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let name = std::env::var("NOME_RASTER_BACKEND").unwrap_or_default();
+            if name.is_empty() { return None; }
+            ENV_RASTER_FN.get().and_then(|f| f(&name))
+        }
+    }).clone()
+}
+
+// @kin:link:form:raster-backend-caps: {:template "crate::port::raster_backend_caps()" :arity 0}
+/// The installed backend's capability bits, or -1 when none is installed.
+pub fn raster_backend_caps() -> i32 {
+    match current_raster() { Some(r) => r.caps, None => -1 }
+}
+
+/// Raises `raster-backend-failed`; the SDK boundary answers it as an error.
+pub fn raster_backend_failed(name: &str, w: i32, h: i32, why: &str) -> ! {
+    panic!("raster-backend-failed: the raster backend {:?} failed on a {}x{} unit: {}", name, w, h, why)
+}
+
+// @kin:link:form:raster-backend-draw: {:template "crate::port::raster_backend_draw({0}, {1}, {2}, {3}, {4}, {5})" :arity 6}
+/// Hands the installed backend a tape v1 stream and appends its w x h x 4
+/// premultiplied channels to `out`, one cell each. Answers 0; any failure is
+/// `raster-backend-failed`.
+pub fn raster_backend_draw(stream: &Cells, w: i32, h: i32, dpi: i32, _space: i32, out: &mut Cells) -> i32 {
+    let Some(r) = current_raster() else { raster_backend_failed("", w, h, "no raster backend is installed") };
+    let mut bytes = Vec::with_capacity(stream.v.len() * 4);
+    for &v in &stream.v { bytes.extend_from_slice(&(v as u32).to_le_bytes()); }
+    let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        r.backend.render(&bytes, w.max(0) as u32, h.max(0) as u32, dpi.max(0) as u32, "srgb")
+    }));
+    let px = match got {
+        Ok(Ok(px)) => px,
+        Ok(Err(e)) => raster_backend_failed(r.backend.name(), w, h, &e),
+        Err(p) => {
+            let why = p.downcast_ref::<String>().cloned()
+                .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_else(|| "a panic".to_string());
+            raster_backend_failed(r.backend.name(), w, h, &format!("it panicked: {}", why))
+        }
+    };
+    let want = (w.max(0) as i64) * (h.max(0) as i64) * 4;
+    if px.len() as i64 != want {
+        raster_backend_failed(r.backend.name(), w, h,
+            &format!("it answered {} bytes, not {} (width x height x 4 premultiplied RGBA)", px.len(), want));
+    }
+    arena_reserve(&mut out.v, px.len());
+    out.v.extend(px.iter().map(|&b| b as i32));
+    0
+}
+
+// @kin:link:form:raster-backend-note: {:template "crate::port::raster_backend_note({0})" :arity 1}
+/// Gives the installed backend a unit's sentence.
+pub fn raster_backend_note(line: &[u8]) -> i32 {
+    if let Some(r) = current_raster() { r.backend.notice(&String::from_utf8_lossy(line)); }
+    0
 }
 
 /// `nome.textpass`'s `tp-lift-job` (PP4, D1496), registered by the engine

@@ -1014,7 +1014,7 @@ internal static class Emitfile {
         return (int) (((((long) lu) * ((long) dpi)) + ((long) 6143)) / ((long) 6144));
     }
     public static int EfRasterStride() {
-        return 7;
+        return 8;
     }
     public static int EfRasterWindow() {
         return 16;
@@ -1022,9 +1022,10 @@ internal static class Emitfile {
     public static int EfRasterJob(Port.Cells tapes, Port.Cells spans, byte[][] faces, Port.Cells data, Port.Cells rows, int bgbase, int dpi, int page, Port.Cells @out) {
         // D1714: one page's rasterisation and PNG datastream, AN INDEPENDENT
         // UNIT (`raster-each`): page `page` of the window's `spans` (tape
-        // start and length, width, height, then the three budget counters
-        // the page starts from), drawn under a budget of its own, encoded
-        // into `out`. It reads its inputs and writes nothing shared.
+        // start and length, width, height, the three budget counters the
+        // page starts from, its page number), drawn under a budget of its own
+        // through the raster port (`rr-render`, D1728), encoded into
+        // `out`. It reads its inputs and writes nothing shared.
         int at = page * EfRasterStride();
         Port.Cells tape = Port.NewCells();
         Port.Cells pixels = Port.NewCells();
@@ -1032,7 +1033,7 @@ internal static class Emitfile {
         Port.CellsAppend(tape, tapes, Port.CellsAt(spans, at), Port.CellsAt(spans, at + 1));
         Port.CellsAppend(budget, spans, at + 4, 3);
         Port.CellsDrop(@out, 0);
-        if (Rasterdl.RdlRender(tape, faces, data, rows, bgbase, dpi, Port.CellsAt(spans, at + 2), Port.CellsAt(spans, at + 3), 0, 0, pixels, budget) < 0) {
+        if (Rasterroute.RrRender(tape, faces, data, rows, bgbase, dpi, Port.CellsAt(spans, at + 2), Port.CellsAt(spans, at + 3), 0, 0, pixels, budget, Rasterroute.RrPngPage(), Port.CellsAt(spans, at + 7)) < 0) {
             throw new System.ArgumentException("kin rasterisation failed for this page");
         }
         if (Png.PnEncode(pixels, dpi, @out, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells()) != 0) {
@@ -1108,6 +1109,7 @@ internal static class Emitfile {
                 Port.CellsPush(spans, w);
                 Port.CellsPush(spans, h);
                 Port.CellsAppend(spans, pageBudget, 0, 3);
+                Port.CellsPush(spans, page + 1);
                 Emitloop.EpCopy(shifted, tapes);
                 page += 1;
             }

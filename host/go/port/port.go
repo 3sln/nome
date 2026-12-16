@@ -666,6 +666,133 @@ func RasterEach(tapes, spans *Cells, faces [][]byte, data, rows *Cells, bgbase, 
 	return 1
 }
 
+// ------------------------------------------------- the raster port (D1728)
+//
+// B27 RQ8: an embedder-supplied raster backend draws the raster units (PNG
+// pages; PDF/SVG raster islands) it declares every capability for, from the
+// unit lowered to tape v1 (`nome.rastertape`, docs/raster-backend.md);
+// `nome.rasterroute` decides, per unit, and says which drew it. Thin
+// plumbing: the stream's words as little-endian bytes out, the backend's
+// premultiplied RGBA bytes back in, a failure raised by name.
+
+// RasterBackend draws tape v1 streams. Render answers width x height x 4
+// bytes of PREMULTIPLIED 8-bit sRGB RGBA, rows top to bottom; it may be called
+// from several goroutines at once (PNG pages are executor units).
+type RasterBackend interface {
+	// Name is the backend's own name, for diagnostics.
+	Name() string
+	// Capabilities are tape v1's capability words the backend draws
+	// (`fill`, `gradient-mesh`, ...); a word nome does not know is ignored.
+	Capabilities() []string
+	// Render draws one unit: `stream` is a tape v1 stream, the device size
+	// and dpi its header's, colorSpace "srgb".
+	Render(stream []byte, width, height, dpi int, colorSpace string) ([]byte, error)
+}
+
+// RasterNoticer is an optional RasterBackend method: one sentence a unit,
+// saying whether the backend drew it or why the built-in did (D1728). It may
+// be called concurrently and in any order.
+type RasterNoticer interface {
+	RasterNotice(note string)
+}
+
+// RasterInstall is a backend with its capability bits (kin's `rt-cap-of`
+// of each word, which the engine layer computes).
+type RasterInstall struct {
+	Backend RasterBackend
+	Caps    int32
+}
+
+// EnvRasterBackend answers the backend `NOME_RASTER_BACKEND` names when no
+// config installed one -- the gates' poke from outside, as NOME_SETTING_*
+// is: `builtin-tape` (the built-in behind the port) is the only value; set
+// by the engine layer, which owns the built-in's kin.
+var EnvRasterBackend func(name string) *RasterInstall
+
+var envRasterOnce sync.Once
+var envRaster *RasterInstall
+
+func currentRaster() *RasterInstall {
+	if frame := currentFrame(); frame != nil && frame.raster != nil {
+		return frame.raster
+	}
+	envRasterOnce.Do(func() {
+		if name := os.Getenv("NOME_RASTER_BACKEND"); name != "" && EnvRasterBackend != nil {
+			envRaster = EnvRasterBackend(name)
+		}
+	})
+	return envRaster
+}
+
+// @kin:link:form:raster-backend-caps: {:template "port.RasterBackendCaps()" :import "nome/port" :arity 0}
+//
+// RasterBackendCaps is the installed backend's capability bits, or -1 when
+// none is installed (the built-in draws every unit).
+func RasterBackendCaps() int32 {
+	if r := currentRaster(); r != nil {
+		return r.Caps
+	}
+	return -1
+}
+
+// RasterBackendFailed raises the named failure (`raster-backend-failed`):
+// the backend returned an error, panicked, or answered the wrong number of
+// bytes. The SDK's boundary turns it into an *Error like every refusal.
+func RasterBackendFailed(name string, w, h int32, why string) {
+	panic(fmt.Sprintf("raster-backend-failed: the raster backend %q failed on a %dx%d unit: %s", name, w, h, why))
+}
+
+// @kin:link:form:raster-backend-draw: {:template "port.RasterBackendDraw({0}, {1}, {2}, {3}, {4}, {5})" :import "nome/port" :arity 6}
+//
+// RasterBackendDraw hands the installed backend a tape v1 stream and appends
+// its w x h x 4 premultiplied channels to `out`, one cell each. Answers 0;
+// any failure is `raster-backend-failed`.
+func RasterBackendDraw(stream *Cells, w, h, dpi, space int32, out *Cells) int32 {
+	r := currentRaster()
+	if r == nil {
+		RasterBackendFailed("", w, h, "no raster backend is installed")
+	}
+	bytes := make([]byte, 4*len(stream.V))
+	for i, v := range stream.V {
+		u := uint32(v)
+		bytes[4*i], bytes[4*i+1], bytes[4*i+2], bytes[4*i+3] = byte(u), byte(u>>8), byte(u>>16), byte(u>>24)
+	}
+	var px []byte
+	var err error
+	func() {
+		defer func() {
+			if p := recover(); p != nil {
+				err = fmt.Errorf("it panicked: %v", p)
+			}
+		}()
+		px, err = r.Backend.Render(bytes, int(w), int(h), int(dpi), "srgb")
+	}()
+	if err != nil {
+		RasterBackendFailed(r.Backend.Name(), w, h, err.Error())
+	}
+	if int64(len(px)) != int64(w)*int64(h)*4 {
+		RasterBackendFailed(r.Backend.Name(), w, h, fmt.Sprintf("it answered %d bytes, not %d (width x height x 4 premultiplied RGBA)", len(px), int64(w)*int64(h)*4))
+	}
+	arenaRoom(len(out.V), len(px))
+	for _, b := range px {
+		out.V = append(out.V, int32(b))
+	}
+	return 0
+}
+
+// @kin:link:form:raster-backend-note: {:template "port.RasterBackendNote({0})" :import "nome/port" :arity 1}
+//
+// RasterBackendNote gives the installed backend a unit's sentence, when it
+// takes them (`RasterNoticer`).
+func RasterBackendNote(line []byte) int32 {
+	if r := currentRaster(); r != nil {
+		if n, ok := r.Backend.(RasterNoticer); ok {
+			n.RasterNotice(string(line))
+		}
+	}
+	return 0
+}
+
 // RowsJob is `nome.paintfill`'s `pf-rows-job`, set by the engine layer (PP3,
 // D1487). Nil leaves `RowsEach` answering 0, and kin runs the units itself.
 var RowsJob func(boxes, nodes *Cells, t []byte, rows, sizes, lens, dims *Cells, i int32, rec *Cells) int32
@@ -877,6 +1004,8 @@ type ExecutionContext struct {
 	// executor is where `ParallelFor`'s units run (PP0, D1472): the
 	// engine's config's, nil for the serial default.
 	executor Executor
+	// raster is the engine's raster backend (D1728), nil for the built-in.
+	raster *RasterInstall
 }
 type executionFrame struct {
 	owner    *ExecutionContext
@@ -884,6 +1013,7 @@ type executionFrame struct {
 	limits   map[int32]int32
 	hyph     *Hyphenation
 	executor Executor
+	raster   *RasterInstall
 	// tapeInputs is `TapeInputs`' hand-over to the next `TapeEach` (PP2).
 	tapeInputs []*Cells
 	// textInputs is `TextInputs`' hand-over to the next `TextEach` (PP4).
@@ -992,7 +1122,7 @@ func (c *ExecutionContext) WithHyphenation(pack []byte) *ExecutionContext {
 }
 
 func (c *ExecutionContext) withHyphenation(h *Hyphenation) *ExecutionContext {
-	out := &ExecutionContext{settings: c.settings, limits: c.limits, hyph: h, executor: c.executor}
+	out := &ExecutionContext{settings: c.settings, limits: c.limits, hyph: h, executor: c.executor, raster: c.raster}
 	if h != nil && (len(h.user) > 0 || HyphenationBundled != nil) {
 		hyphenationEver.Store(true)
 	}
@@ -1002,7 +1132,13 @@ func (c *ExecutionContext) withHyphenation(h *Hyphenation) *ExecutionContext {
 // WithExecutor is the same context with an engine's executor (PP0, D1472):
 // where `ParallelFor`'s units run; nil is the serial default.
 func (c *ExecutionContext) WithExecutor(e Executor) *ExecutionContext {
-	return &ExecutionContext{settings: c.settings, limits: c.limits, hyph: c.hyph, executor: e}
+	return &ExecutionContext{settings: c.settings, limits: c.limits, hyph: c.hyph, executor: e, raster: c.raster}
+}
+
+// WithRaster is the same context with an engine's raster backend (D1728);
+// nil is the built-in.
+func (c *ExecutionContext) WithRaster(r *RasterInstall) *ExecutionContext {
+	return &ExecutionContext{settings: c.settings, limits: c.limits, hyph: c.hyph, executor: c.executor, raster: r}
 }
 
 // hyphenationEver is whether any context has carried a registered or
@@ -1082,7 +1218,7 @@ func (c *ExecutionContext) enter() (func(), *executionFrame) {
 		entered = true
 		return runtime.UnlockOSThread, previous
 	}
-	frame := &executionFrame{owner: c, settings: copyInputs(c.settings), limits: copyInputs(c.limits), hyph: c.hyph, executor: c.executor}
+	frame := &executionFrame{owner: c, settings: copyInputs(c.settings), limits: copyInputs(c.limits), hyph: c.hyph, executor: c.executor, raster: c.raster}
 	if !had {
 		executionFrameCount.Add(1)
 	}
@@ -1105,7 +1241,7 @@ func snapshotExecution() *ExecutionContext {
 // snapshotFrame is `snapshotExecution` of a frame already looked up.
 func snapshotFrame(frame *executionFrame) *ExecutionContext {
 	if frame != nil {
-		return NewExecutionContext(frame.settings, frame.limits).withHyphenation(frame.hyph).WithExecutor(frame.executor)
+		return NewExecutionContext(frame.settings, frame.limits).withHyphenation(frame.hyph).WithExecutor(frame.executor).WithRaster(frame.raster)
 	}
 	installedMu.RLock()
 	defer installedMu.RUnlock()

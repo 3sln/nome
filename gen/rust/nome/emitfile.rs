@@ -38,7 +38,7 @@ use crate::nome::pdfwrite::*;
 use crate::nome::pjwindow::*;
 use crate::nome::png::*;
 use crate::nome::props::*;
-use crate::nome::rasterdl::*;
+use crate::nome::rasterroute::*;
 use crate::nome::round::*;
 use crate::nome::running::*;
 use crate::nome::settings::*;
@@ -1071,7 +1071,7 @@ pub(crate) fn ef_raster_dimension(lu: i32, dpi: i32) -> i32 {
     return ((((lu as i64) * (dpi as i64)) + (6143 as i64)) / (6144 as i64)) as i32;
 }
 pub fn ef_raster_stride() -> i32 {
-    return 7;
+    return 8;
 }
 pub fn ef_raster_window() -> i32 {
     return 16;
@@ -1079,9 +1079,10 @@ pub fn ef_raster_window() -> i32 {
 pub fn ef_raster_job(tapes: &mut crate::port::Cells, spans: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, page: i32, mut out: &mut crate::port::Cells) -> i32 {
     // D1714: one page's rasterisation and PNG datastream, AN INDEPENDENT
     // UNIT (`raster-each`): page `page` of the window's `spans` (tape
-    // start and length, width, height, then the three budget counters
-    // the page starts from), drawn under a budget of its own, encoded
-    // into `out`. It reads its inputs and writes nothing shared.
+    // start and length, width, height, the three budget counters the
+    // page starts from, its page number), drawn under a budget of its own
+    // through the raster port (`rr-render`, D1728), encoded into
+    // `out`. It reads its inputs and writes nothing shared.
     let at: i32 = page * ef_raster_stride();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1089,7 +1090,7 @@ pub fn ef_raster_job(tapes: &mut crate::port::Cells, spans: &mut crate::port::Ce
     crate::port::cells_append(tape, tapes, crate::port::cells_at(spans, at), crate::port::cells_at(spans, at + 1));
     crate::port::cells_append(budget, spans, at + 4, 3);
     crate::port::cells_drop(out, 0);
-    if rdl_render(tape, faces, data, rows, bgbase, dpi, crate::port::cells_at(spans, at + 2), crate::port::cells_at(spans, at + 3), 0, 0, pixels, budget) < 0 {
+    if rr_render(tape, faces, data, rows, bgbase, dpi, crate::port::cells_at(spans, at + 2), crate::port::cells_at(spans, at + 3), 0, 0, pixels, budget, rr_png_page(), crate::port::cells_at(spans, at + 7)) < 0 {
         panic!("{}", "kin rasterisation failed for this page");
     }
     if pn_encode(pixels, dpi, out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new()) != 0 {
@@ -1165,6 +1166,7 @@ pub(crate) fn ef_raster_pages(steps: &mut crate::port::Cells, colours: &mut crat
             crate::port::cells_push(spans, w);
             crate::port::cells_push(spans, h);
             crate::port::cells_append(spans, page_budget, 0, 3);
+            crate::port::cells_push(spans, page + 1);
             ep_copy(shifted, tapes);
             page += 1;
         }

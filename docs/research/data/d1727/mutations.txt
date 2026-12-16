@@ -1,0 +1,6 @@
+A-smooth-hint-dropped unit go rc=1 FAIL-lines=6
+B-route-lacks-nothing unit go rc=1 FAIL-lines=5; limits raster rc=1 FAIL-lines=1
+C-outline-ignores-transform limits raster rc=0 FAIL-lines=0
+D-radial-not-named unit go rc=1 FAIL-lines=5
+E-outline-colourless limits raster rc=1 FAIL-lines=1
+C-outline-ignores-transform (after strengthening the text fixture with a page margin and a rotated paragraph; it survived when the page shift was the identity) limits raster rc=1 FAIL-lines=1

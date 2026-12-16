@@ -360,6 +360,15 @@ internal static class Filterraster {
         if ((w <= 0) || ((h <= 0) || ((((long) w) * ((long) h)) > ((long) 4194304)))) {
             return -1;
         }
+        if (kind == 6) {
+            if ((Port.CellsAt(rows, @base) < 0) || (Port.CellsAt(rows, @base + 1) != (w * h)) || ((Port.CellsAt(rows, @base) + (w * h)) > Port.CellsLen(data))) {
+                return -1;
+            }
+            Port.CellsPush(info, w);
+            Port.CellsPush(info, Port.CellsAt(rows, @base));
+            Port.CellsPush(info, 0);
+            return 0;
+        }
         if ((c != 1) && (c != 3)) {
             return -1;
         }
@@ -393,6 +402,13 @@ internal static class Filterraster {
         int g = 255;
         int b = 255;
         int a = 255;
+        if (Port.CellsAt(rows, @base + 6) == 6) {
+            int word = Port.CellsAt(data, Port.CellsAt(info, 1) + (y * Port.CellsAt(info, 0)) + x);
+            if (alphaOnly == 0) {
+                return word;
+            }
+            return Filtermath.FmPack(255, 255, 255, Shadowvalue.SvAlpha(word));
+        }
         if (Port.CellsLen(alpha) > 0) {
             a = Pngread.PrScale(Pngread.PrSampleAt(alpha, 0, Port.CellsAt(info, 2), Port.CellsAt(rows, @base + 12), 1, x, y, 0), Port.CellsAt(rows, @base + 12));
         }

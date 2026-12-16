@@ -3,7 +3,7 @@
 
 use crate::nome::displaylist::*;
 use crate::nome::filterraster::*;
-use crate::nome::rasterdl::*;
+use crate::nome::rasterroute::*;
 use crate::nome::vectorpath::*;
 
 pub(crate) fn bt_close(op: i32) -> i32 {
@@ -144,7 +144,7 @@ pub fn bt_capture(prefix: &mut crate::port::Cells, faces: &[&[u8]], data: &mut c
         i -= 1;
     }
     dl_put_untransform(commands);
-    return rdl_render(commands, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget);
+    return rr_render(commands, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, rr_backdrop_island(), -1);
 }
 pub(crate) fn bt_isolating(prefix: &mut crate::port::Cells, at: i32) -> i32 {
     let op: i32 = dl_op(prefix, at);
@@ -222,5 +222,5 @@ pub fn bt_group_capture(prefix: &mut crate::port::Cells, faces: &[&[u8]], data: 
         i -= 1;
     }
     dl_put_untransform(commands);
-    return rdl_render(commands, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget);
+    return rr_render(commands, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget, rr_backdrop_island(), -1);
 }

@@ -29,7 +29,7 @@
            [nome.backdroptape :refer [bt-group-capture]]
            [nome.svggeom :refer [vg-sin vg-cos]]
            [nome.pow :refer [po-pow]]
-           [nome.rasterdl :refer [rdl-render]]
+           [nome.rasterroute :refer [rr-render rr-svg-filter-island]]
            [nome.island :refer [ix-fits ix-reserve ix-cost-at ix-flat]]
            [nome.limits :refer [lk-charge-pixels]]
            [nome.surface :refer [su-mul su-unpremul]]
@@ -933,7 +933,7 @@
           ^:mut ^I32 q (+ at (sf-head)) ^:mut ^I32 i 0]
       (if (or (<= w 0) (<= h 0)) (return 0))
       (if (> (* (i64 w) (i64 h)) (i64 (fq-max-pixels))) (return -1))
-      (if (< (rdl-render source faces data rows bgbase dpi w h left top surface budget) 0) (return -1))
+      (if (< (rr-render source faces data rows bgbase dpi w h left top surface budget (rr-svg-filter-island) -1) 0) (return -1))
       (fq-copy surface 2 n sg) (fq-alpha-of sg sa) (fq-luts tolin fromlin)
       (comment "D1401: a paint server's FillPaint and StrokePaint tapes follow the")
       (comment "primitives; each is rendered once, transparent if refused.")
@@ -948,7 +948,7 @@
               (let [^I32 o (cells-at offsets pt)]
                 (lk-charge-pixels budget w h)
                 (fq-copy g (+ o 1) (cells-at g o) body)
-                (if (>= (rdl-render body faces data rows bgbase dpi w h left top paint budget) 0)
+                (if (>= (rr-render body faces data rows bgbase dpi w h left top paint budget (rr-svg-filter-island) -1) 0)
                   (fq-append-from paint 2 n paints) (fq-zero-push paints n))
                 (set pt (+ pt 1)))
               (fq-zero-push paints n))
@@ -977,7 +977,7 @@
                   (comment "D1401: feImage, the href's paint on the same grid (sRGB).")
                   (lk-charge-pixels budget w h)
                   (fq-copy g (+ p 2) (cells-at g (+ p 1)) body)
-                  (if (>= (rdl-render body faces data rows bgbase dpi w h left top image budget) 0)
+                  (if (>= (rr-render body faces data rows bgbase dpi w h left top image budget (rr-svg-filter-island) -1) 0)
                     (do (fq-copy image 2 n out) (fq-space out 0 (cells-at g (+ q 7)) tolin fromlin))))
                 (fq-primitive g q w h dpi left top cx0 cy0 cx1 cy1 results spaces rects sg sa fill stroke paints tolin fromlin out budget))
               (if (< (cells-len out) n) (fq-zero out n))
