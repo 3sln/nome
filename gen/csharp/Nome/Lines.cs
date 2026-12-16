@@ -1090,7 +1090,8 @@ internal static class Lines {
     public static int LnLineShiftX(Port.Cells text, Port.Cells buf, Port.Cells lx, int avail, Port.Cells flts, int top, int height, int start) {
         // Where a line actually goes: `top`, unless the band there cannot
         // hold the first typographic character unit of what is left -- and
-        // then the next float bottom, and so on.
+        // then the next bottom of a float BESIDE it, and so on; with none
+        // beside it the line stays and overflows (D1742).
         // 
         // GIVING UP IS PROGRESS. `there are no more floats present` is the
         // section's own stopping condition, and the line then overflows its
@@ -1109,7 +1110,7 @@ internal static class Lines {
             if (LnWidthX(text, buf, lx, start, unit) <= Floats.FlBandWidth(flts, at, LnBandTo(at, height), avail)) {
                 going = 0;
             } else {
-                int nxt = Floats.FlNextBottom(flts, at);
+                int nxt = Floats.FlNextBottomBeside(flts, at, LnBandTo(at, height));
                 if (nxt < 0) {
                     going = 0;
                 } else {

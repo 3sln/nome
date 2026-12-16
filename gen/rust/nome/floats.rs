@@ -246,6 +246,31 @@ pub fn fl_next_bottom(floats: &mut crate::port::Cells, after: i32) -> i32 {
     }
     return best;
 }
+pub fn fl_next_bottom_beside(floats: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // The nearest bottom among the floats BESIDE the block range
+    // [from, to) -- those that occupy it (`fl-overlaps`) -- or -1 when
+    // none does. CSS 2.1 9.5's `shifted downward ... until either some
+    // content fits or there are no more floats present`: present beside
+    // the line. Only a float that ends can widen a line's band, and a
+    // float below the line is not beside it; `fl-next-bottom` (any float
+    // ending below `from`) moved a line whose first unit fits no band --
+    // an atomic inline wider than the column -- past a float that
+    // never met it (D1742: the float, anchored after that line, then
+    // moved down with it, a page or two every round, for ever).
+    let n: i32 = fl_n(floats);
+    let mut best: i32 = -1;
+    let mut i: i32 = 0;
+    while i < n {
+        if (fl_side(floats, i) < fl_side_frame_start()) && (fl_overlaps(floats, i, from, to) == 1) {
+            let b: i32 = fl_block_end(floats, i);
+            if (best < 0) || (b < best) {
+                best = b;
+            }
+        }
+        i += 1;
+    }
+    return best;
+}
 pub fn fl_fit(floats: &mut crate::port::Cells, top: i32, need: i32, avail: i32) -> i32 {
     // The first block offset at or below `top` where a box `need`
     // wide fits beside the floats -- CSS 2.1 §9.5's own sentence for

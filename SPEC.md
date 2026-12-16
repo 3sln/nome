@@ -3740,7 +3740,15 @@ state and that state's own fragment arenas. If one cycle's worth of replay
 fails to reproduce the winner, the projection resumes comparing the states
 it actually lays out. The same configured rounds budget covers ordinary
 passes, frame corrections and winner replay. Exhausting it while the
-layout is still moving reports the named rounds limit.
+layout is still moving reports the named rounds limit. That refusal is the
+SDK's `limit` error named `rounds` (§8, *A library never panics*), never a
+panic and never a half-converged document. A loop that drifts -- whose states
+neither settle nor repeat -- reaches it too; D1742 found one that was a bug
+and not a document: a line whose first unit fits no band (an inline-block
+wider than the column) was shifted past a float BELOW it, where CSS 2.1 9.5
+shifts a line only past the floats beside it, `until either some content fits
+or there are no more floats present` (`fl-next-bottom-beside`); the float,
+anchored after that full line, then followed it down two pages a round.
 
 **The page-margin boxes are not part of a round** (D1110). Nothing a margin box
 holds can move a box of the page AREA -- the area is the page box less its

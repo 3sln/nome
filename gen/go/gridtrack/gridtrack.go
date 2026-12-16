@@ -911,6 +911,23 @@ func gtFlexTotal(tracks *port.Cells, first int32, span int32) int32 {
 	return sum
 }
 
+func gtMulQuot(a int32, b int32, d int32) int32 {
+	// `a * b / d`, truncated as `quot` truncates, with the product in
+	// 64 bits and the answer saturated at the engine's limit (SPEC 7:
+	// every operation saturates). D1741: a free space past 33,554 px
+	// times a thousandth flex factor is not an i32 -- the product
+	// wrapped negative and an fr came out below zero. Wherever the
+	// 32-bit product fitted, this is the same integer.
+	var q int64 = (int64(a) * int64(b)) / int64(d)
+	if q > int64(lu.LuLimit()) {
+		return lu.LuLimit()
+	}
+	if q < int64(0-lu.LuLimit()) {
+		return 0 - lu.LuLimit()
+	}
+	return int32(q)
+}
+
 func gtHandFlex(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first int32, span int32, phase int32, growable *port.Cells, want int32, fallback int32, space int32, capped int32, whole int32) int32 {
 	scratchV := scratch.V
 	// §12.5.1's distribution with the flexible step's share rule in
@@ -966,7 +983,7 @@ func gtHandFlex(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, firs
 				var runcount int32 = 0
 				var k int32 = 0
 				if whole < 1000 {
-					byratio = (left * whole) / 1000
+					byratio = gtMulQuot(left, whole, 1000)
 				}
 				if ratio == 0 {
 					byratio = 0
@@ -982,9 +999,9 @@ func gtHandFlex(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, firs
 							var top int32 = gtCeiling(tracks, sizes, t, phase, growable)
 							var share int32 = 0
 							if ratio > 0 {
-								share = ((byratio * (runratio + factor)) / ratio) - ((byratio * runratio) / ratio)
+								share = gtMulQuot(byratio, runratio+factor, ratio) - gtMulQuot(byratio, runratio, ratio)
 							}
-							share += ((equally * (runcount + 1)) / takers) - ((equally * runcount) / takers)
+							share += gtMulQuot(equally, runcount+1, takers) - gtMulQuot(equally, runcount, takers)
 							runratio += factor
 							runcount += 1
 							if share > left {
@@ -1404,36 +1421,6 @@ func GtMaximise(tracks *port.Cells, sizes *port.Cells, avail int32, constraint i
 	return 0
 }
 
-func gtFrozen(mask int32, i int32) int32 {
-	// A bit per track, saying which flexible tracks have been found
-	// to be inflexible after all. A mask rather than an arena because
-	// `find the size of an fr` restarts, and an arena that survived a
-	// restart would be a second answer to the same question.
-	var bit int32 = 1
-	var k int32 = 0
-	for k < i {
-		bit *= 2
-		k += 1
-	}
-	if (mask - ((mask / (bit * 2)) * (bit * 2))) >= bit {
-		return 1
-	}
-	return 0
-}
-
-func gtFreeze(mask int32, i int32) int32 {
-	if gtFrozen(mask, i) == 1 {
-		return mask
-	}
-	var bit int32 = 1
-	var k int32 = 0
-	for k < i {
-		bit *= 2
-		k += 1
-	}
-	return mask + bit
-}
-
 func GtFrRange(tracks *port.Cells, sizes *port.Cells, space int32, from int32, span int32) int32 {
 	// §12.7.1 over a RANGE of tracks rather than all of them, because
 	// §12.7's indefinite case asks for `the size of an fr using all
@@ -1441,10 +1428,19 @@ func GtFrRange(tracks *port.Cells, sizes *port.Cells, space int32, from int32, s
 	// the item's max-content contribution`. The whole-grid form is
 	// this one over every track, so there is one loop and not two
 	// that could disagree about when a track freezes.
+	//
+	// THE TRACKS TREATED AS INFLEXIBLE ARE A FLAG A TRACK of the range,
+	// made fresh for each call and kept across its restarts -- which
+	// is what `restart this algorithm treating all such tracks as
+	// inflexible` asks: the set only grows. D1741: it was a bit per
+	// track of one i32, so track 31's `bit * 2` wrapped to 0 and
+	// `quot` divided by it -- every grid with 32 flexible-or-later
+	// tracks (`repeat(32, 1fr)`) was a panic on every host.
 	var stop int32 = from + span
 	var going int32 = 1
 	var answer int32 = 0
-	var inflexible int32 = 0
+	var inflexible *port.Cells = port.NewCells()
+	gtGrowClear(inflexible, span)
 	for going == 1 {
 		var leftover int32 = space
 		var factors int32 = 0
@@ -1452,7 +1448,7 @@ func GtFrRange(tracks *port.Cells, sizes *port.Cells, space int32, from int32, s
 		for i < stop {
 			var flexible int32 = GtMaxKind(tracks, i)
 			if flexible == GtFlex() {
-				if gtFrozen(inflexible, i) == 1 {
+				if port.CellsAt(inflexible, i-from) == 1 {
 					leftover -= GtBase(sizes, i)
 				} else {
 					factors += GtMaxArg(tracks, i)
@@ -1468,14 +1464,14 @@ func GtFrRange(tracks *port.Cells, sizes *port.Cells, space int32, from int32, s
 		if leftover < 0 {
 			leftover = 0
 		}
-		var hypothetical int32 = (leftover * 1000) / factors
+		var hypothetical int32 = gtMulQuot(leftover, 1000, factors)
 		var restart int32 = 0
 		var k int32 = from
 		for k < stop {
 			if GtMaxKind(tracks, k) == GtFlex() {
-				if gtFrozen(inflexible, k) == 0 {
-					if ((hypothetical * GtMaxArg(tracks, k)) / 1000) < GtBase(sizes, k) {
-						inflexible = gtFreeze(inflexible, k)
+				if port.CellsAt(inflexible, k-from) == 0 {
+					if gtMulQuot(hypothetical, GtMaxArg(tracks, k), 1000) < GtBase(sizes, k) {
+						port.CellsSet(inflexible, k-from, 1)
 						restart = 1
 					}
 				}
@@ -1525,7 +1521,7 @@ func gtIndefiniteFr(tracks *port.Cells, items *port.Cells, sizes *port.Cells) in
 			var base int32 = GtBase(sizes, i)
 			var want int32 = base
 			if flex > 1000 {
-				want = (base * 1000) / flex
+				want = gtMulQuot(base, 1000, flex)
 			}
 			if want > best {
 				best = want
@@ -1568,7 +1564,7 @@ func gtApplyFr(tracks *port.Cells, sizes *port.Cells, fr int32) int32 {
 	var i int32 = 0
 	for i < n {
 		if GtMaxKind(tracks, i) == GtFlex() {
-			var want int32 = (fr * GtMaxArg(tracks, i)) / 1000
+			var want int32 = gtMulQuot(fr, GtMaxArg(tracks, i), 1000)
 			if want > GtBase(sizes, i) {
 				sizesV[i*2] = want
 			}

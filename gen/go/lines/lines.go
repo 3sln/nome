@@ -1191,7 +1191,8 @@ func lnUnitEnd(text *port.Cells, start int32) int32 {
 func LnLineShiftX(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, flts *port.Cells, top int32, height int32, start int32) int32 {
 	// Where a line actually goes: `top`, unless the band there cannot
 	// hold the first typographic character unit of what is left -- and
-	// then the next float bottom, and so on.
+	// then the next bottom of a float BESIDE it, and so on; with none
+	// beside it the line stays and overflows (D1742).
 	//
 	// GIVING UP IS PROGRESS. `there are no more floats present` is the
 	// section's own stopping condition, and the line then overflows its
@@ -1210,7 +1211,7 @@ func LnLineShiftX(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32
 		if LnWidthX(text, buf, lx, start, unit) <= floats.FlBandWidth(flts, at, LnBandTo(at, height), avail) {
 			going = 0
 		} else {
-			var nxt int32 = floats.FlNextBottom(flts, at)
+			var nxt int32 = floats.FlNextBottomBeside(flts, at, LnBandTo(at, height))
 			if nxt < 0 {
 				going = 0
 			} else {
