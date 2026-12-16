@@ -1,0 +1,11 @@
+raster-plugin: tiny-skia against the built-in (/Users/raystubbs/Projects/@3sln/nome/.claude/worktrees/agent-a019d09550da53c45/.cache/raster-plugin/target-tiny-skia/release/nome)
+  rasteraa  tiny-skia: 2 of 315   built-in: 315 of 315   units drawn by the backend: 3 of 3
+            circle       0 of   9 (worst 0.1400; built-in 9 of 9, worst 0.006)
+            hairline     0 of 138 (worst 0.2635; built-in 138 of 138, worst 0.0092)
+            line         2 of 138 (worst 0.3296; built-in 138 of 138, worst 0.0078)
+            roundrect    0 of   6 (worst 0.1596; built-in 6 of 6, worst 0.0058)
+            text         0 of  24 (worst 0.2296; built-in 24 of 24, worst 0.0056)
+  reftest   tiny-skia: 19 of 21   built-in: 19 of 21   units drawn by the backend: 50 of 50
+  resvg     tiny-skia: 187 of 202   built-in: 190 of 202   units drawn by the backend: 355 of 390
+  fell back to the built-in for: pattern (27 units), mask (8 units)
+exit 0

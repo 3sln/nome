@@ -9,9 +9,15 @@ name = "nome"
 path = "src/main.rs"
 [dependencies]
 nome = { path = "../rust" }
+# D1729 (B27 RQ8): the reference raster plugin, OPTIONAL and off by default
+# (`--features tiny-skia`, then `--raster-backend tiny-skia`). BSD-3-Clause;
+# see THIRD_PARTY_NOTICES.md.
+tiny-skia = { version = "=0.11.4", optional = true, default-features = false, features = ["std"] }
 [features]
 # B15: without the ten bundled hyphenation dictionaries; a missing language
 # is fetched from the catalogue (its `hyphenation-LANG` pack member) instead.
 slim = ["nome/slim"]
 # D1468: without the XHTML compiler; `.xhtml` input is then an error naming it.
 noxhtml = ["nome/noxhtml"]
+# D1729: the tiny-skia raster backend (`--raster-backend tiny-skia`).
+tiny-skia = ["dep:tiny-skia"]

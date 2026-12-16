@@ -47,6 +47,15 @@ Data compiled into every engine (D1533 listed what had been missing here):
   © WHATWG, CC BY 4.0), the CSS Writing Modes mapping table and the media
   feature list from w3c/webref (W3C), and property data from mdn/data (CC0).
 
+Built only with the nome CLI's optional `tiny-skia` feature (D1729, the
+reference raster backend, `--raster-backend tiny-skia`; never a default
+dependency, and in no released archive):
+
+- **tiny-skia 0.11.4** and **tiny-skia-path 0.11.4**: Copyright (c) 2011 Google
+  Inc., (c) 2020 Yevhenii Reizner. BSD-3-Clause. Their dependencies, by the
+  crates' own licence fields: arrayref (BSD-2-Clause), arrayvec, bytemuck,
+  cfg-if and log (MIT or Apache-2.0; bytemuck also Zlib), strict-num (MIT).
+
 These notices cover the production font bundle; historical test-fixture licences
 and provenance remain alongside their fixtures under test/.
 

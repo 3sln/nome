@@ -1,0 +1,126 @@
+{
+ "backend": "tiny-skia",
+ "suites": {
+  "rasteraa": {
+   "builtin": {
+    "pass": 315,
+    "total": 315,
+    "pages": {
+     "96": "4be66cab2ab7ba7685a7821b78604403122b0f897591b90e85042f5bf0492fc4",
+     "150": "38a728bb999d8ca02be691d79b4a40f3484e5ccdd95e8c05021b0cf1e7aa6c39",
+     "300": "3363917594c39fe5e04401a2ff5a2b9b92e60754b086094ba040bac7a0494e8b"
+    },
+    "kinds": {
+     "line": {
+      "pass": 138,
+      "total": 138,
+      "worst": 0.0078
+     },
+     "hairline": {
+      "pass": 138,
+      "total": 138,
+      "worst": 0.0092
+     },
+     "circle": {
+      "pass": 9,
+      "total": 9,
+      "worst": 0.006
+     },
+     "roundrect": {
+      "pass": 6,
+      "total": 6,
+      "worst": 0.0058
+     },
+     "text": {
+      "pass": 24,
+      "total": 24,
+      "worst": 0.0056
+     }
+    }
+   },
+   "backend": {
+    "pass": 2,
+    "total": 315,
+    "pages": {
+     "96": "f3bc99781e11a4765efed8a923dd7dfd649c5c56c2c5f38dc208f445bf817fe9",
+     "150": "524eeaba87f28b2efdbf2580f021eaff376e73e83450770f8867fedbc5695b17",
+     "300": "58a93c0f7d8a07590f8bc89defeed16f529eda3e9d7fac0075367ddc521bb486"
+    },
+    "kinds": {
+     "line": {
+      "pass": 2,
+      "total": 138,
+      "worst": 0.3296
+     },
+     "hairline": {
+      "pass": 0,
+      "total": 138,
+      "worst": 0.2635
+     },
+     "circle": {
+      "pass": 0,
+      "total": 9,
+      "worst": 0.14
+     },
+     "roundrect": {
+      "pass": 0,
+      "total": 6,
+      "worst": 0.1596
+     },
+     "text": {
+      "pass": 0,
+      "total": 24,
+      "worst": 0.2296
+     }
+    }
+   },
+   "units": {
+    "backend": 3,
+    "builtin": 0,
+    "lowering": 0
+   }
+  },
+  "reftest": {
+   "builtin": {
+    "pass": 19,
+    "total": 21,
+    "digest": "a537e430e45166542a78ab7f6962bd06b665cc9c6e2f4abf72cc3d3346075c9b"
+   },
+   "backend": {
+    "pass": 19,
+    "total": 21,
+    "digest": "f9c8fd149bb70134f98749a03a894b7ffd4de69d2c8967269dca29cb3acb9d42"
+   },
+   "units": {
+    "backend": 50,
+    "builtin": 0,
+    "lowering": 0
+   }
+  },
+  "resvg": {
+   "builtin": {
+    "pass": 190,
+    "total": 202,
+    "tolerance": {
+     "channel": 64,
+     "pixels": 400
+    },
+    "digest": "94af729bf8fecacde45d984a37892af5ad00d9f033334e01b1c22daa02b0d176"
+   },
+   "backend": {
+    "pass": 187,
+    "total": 202,
+    "tolerance": {
+     "channel": 64,
+     "pixels": 400
+    },
+    "digest": "ccd591afce619a8679bfefacdc145f9bf680dbfa692831919fedad0d8bca4ef9"
+   },
+   "units": {
+    "backend": 355,
+    "builtin": 35,
+    "lowering": 0
+   }
+  }
+ }
+}

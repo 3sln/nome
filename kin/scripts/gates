@@ -47,7 +47,10 @@ skip = {"gates", "bench", "throwcost", "bench-tasks", "bench-doc", "fuzz-native"
         "formprint-baseline", "formprint-chrome", "formprint-proof", "imagerender-proof",
         # D1229's Chrome differential is a REPORT: it drives live Chrome over
         # the whole realistic corpus and exits 0 whatever it finds (D1291).
-        "chromediff"}
+        "chromediff",
+        # D1729's raster-backend conformance kit is a REPORT (a backend's
+        # accuracy is its own); its --identity mode is cited in D1727.
+        "raster-plugin"}
 
 # AND A FEW GATES CANNOT BE RUN WITHOUT AN ARGUMENT, which a sweep has to know
 # because the failure looks exactly like a broken gate: `bb driverdocs` with no

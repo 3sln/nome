@@ -369,6 +369,8 @@
   raster {:doc "A polygon into coverage: the scanline rasteriser"
           :task (apply shell "kin/scripts/raster" (concat *command-line-args* ["" ""]))}
 
+  raster-plugin {:doc "B27 RQ8 (D1729): a raster backend's conformance report -- rasteraa, resvg and the reftests as PNG through `--raster-backend`, beside the built-in; --identity: every tracked input through tape v1 against the built-in's bytes"
+                 :task (apply shell "kin/scripts/raster-plugin" *command-line-args*)}
   rasteraa {:doc "B27 RQ3/RQ2: PNG edge coverage at 96/150/300 dpi against the analytic area, within an exact-area rasteriser's bounds"
             :task (apply shell "kin/scripts/rasteraa" *command-line-args*)}
 

@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+"""bb raster-plugin -- B27 RQ8 (D1729): the conformance kit for raster backends.
+
+A raster backend (docs/raster-backend.md) draws the raster units nome hands
+it: PNG pages, and the raster islands of PDF and SVG pages, as tape v1
+streams. This kit runs one backend through three suites, each at its own
+tolerance, through `nome --raster-backend X --raster-report`. The CLI's
+report says, per unit, which rasteriser drew it, so every count below is
+also split by who drew the unit:
+
+  rasteraa  `bb rasteraa`'s page (hairlines and lines at every angle, circles,
+            rounded rectangles, small glyphs at 96, 150 and 300 dpi) against
+            the ANALYTIC area of each outline, held to an exact-area
+            rasteriser's slack -- what the built-in meets (315 of 315);
+  resvg     the pinned resvg-test-suite subset (test/resvg) as PNG pages, each
+            composited over white against resvg's own PNG, within the
+            manifest's one tolerance;
+  reftest   the static rel=match reftests (test/reftests) as PNG pages, the
+            test against its reference, within each row's own tolerance.
+
+For each suite it prints the backend's matches beside the BUILT-IN's (the same
+CLI, no backend), the share of raster units the backend drew, and the
+capabilities that sent the rest to the built-in. `builtin-tape` -- the
+built-in behind the port -- must equal the built-in exactly (the bytes, not
+only the verdicts); that is the kit's own control, and a FAIL.
+
+    bb raster-plugin                           builtin-tape (the control)
+    bb raster-plugin --backend tiny-skia       the reference plugin (CLI feature)
+    bb raster-plugin --backend external:PATH   a nome CLI built with its own backend
+                                               (PATH --raster-backend NAME; NAME after
+                                               a second colon, else the CLI's default)
+    bb raster-plugin --suite rasteraa|resvg|reftest
+    bb raster-plugin --output PATH             every case's numbers as JSON
+
+D1727's BYTE IDENTITY of the built-in through tape v1 over every tracked
+input is a second mode (the Go driver, `NOME_RASTER_BACKEND=builtin-tape`):
+
+    bb raster-plugin --identity [--pdf] [--jobs N]
+
+renders every tracked test/**/*.html as PNG (and with --pdf, as PDF, whose
+raster islands go through the port) with and without the poke and requires
+the same bytes for every input; an input that fails to render must fail
+alike.
+
+A REPORT, NOT A GATE: a backend's accuracy is its own (output identity is per
+backend), so this exits non-zero only when the kit itself is wrong -- the
+control differs, a render crashes, the identity mode finds a difference.
+"""
+import argparse, concurrent.futures, hashlib, json, os, re, runpy, shutil, struct, subprocess, sys, tempfile, zlib
+from pathlib import Path
+from urllib.parse import quote
+
+REPO = Path(__file__).resolve().parents[2]
+WORK = REPO / '.cache/raster-plugin'
+
+
+def run(argv, env=None, timeout=600, check=True):
+    p = subprocess.run([str(a) for a in argv], env=env, capture_output=True, timeout=timeout)
+    if check and p.returncode != 0:
+        raise RuntimeError(f'{argv[0]} failed ({p.returncode}): ' + p.stderr.decode(errors='replace')[-1500:])
+    return p
+
+
+def build_cli(features):
+    """The nome CLI as `bb cli` stages it, with `features`, into .cache."""
+    sys.path.insert(0, str(REPO / 'tools'))
+    import package
+    stage = WORK / 'stage'
+    if stage.exists(): shutil.rmtree(stage)
+    lib = stage / 'rust'; lib.mkdir(parents=True)
+    package.rust_tree(lib); package.common(lib); package.put(REPO / 'release/pkg/rust/Cargo.toml', lib / 'Cargo.toml')
+    package.cli_tree(stage / 'cli')
+    target = WORK / ('target-' + ('-'.join(features) or 'plain'))
+    argv = ['cargo', 'build', '--release', '--offline', '--quiet'] + (['--features', ','.join(features)] if features else [])
+    p = subprocess.run(argv, cwd=stage / 'cli', env=dict(os.environ, CARGO_TARGET_DIR=str(target)),
+                       capture_output=True, timeout=1800)
+    if p.returncode != 0:
+        raise RuntimeError('cargo build failed: ' + p.stderr.decode(errors='replace')[-3000:])
+    return target / 'release/nome'
+
+
+def png_pages(data):
+    """Every page of a PNG stream as (w, h, RGBA bytes)."""
+    sig = b'\x89PNG\r\n\x1a\n'
+    starts = [m.start() for m in re.finditer(re.escape(sig), data)] + [len(data)]
+    pages = []
+    for a, b in zip(starts, starts[1:]):
+        d = data[a:b]; o = 8; w = h = 0; idat = b''
+        while o + 8 <= len(d):
+            n, k = struct.unpack('>I4s', d[o:o+8]); body = d[o+8:o+8+n]; o += 12 + n
+            if k == b'IHDR': w, h = struct.unpack('>II', body[:8]); assert body[8:10] == b'\x08\x06', 'not 8-bit RGBA'
+            elif k == b'IDAT': idat += body
+        raw = zlib.decompress(idat); st = w * 4; out = bytearray(); prev = bytearray(st)
+        for y in range(h):
+            f = raw[y*(st+1)]; line = bytearray(raw[y*(st+1)+1:(y+1)*(st+1)])
+            for i in range(st):
+                left = line[i-4] if i >= 4 else 0; up = prev[i]; ul = prev[i-4] if i >= 4 else 0
+                if f == 1: line[i] = (line[i] + left) & 255
+                elif f == 2: line[i] = (line[i] + up) & 255
+                elif f == 3: line[i] = (line[i] + (left + up) // 2) & 255
+                elif f == 4:
+                    p = left + up - ul; pa, pb, pc = abs(p - left), abs(p - up), abs(p - ul)
+                    line[i] = (line[i] + (left if pa <= pb and pa <= pc else up if pb <= pc else ul)) & 255
+            out += line; prev = line
+        pages.append((w, h, bytes(out)))
+    return pages
+
+
+def over_white(rgba):
+    """Straight RGBA over white, as RGB bytes (both suites compare this)."""
+    out = bytearray(len(rgba) // 4 * 3)
+    for i in range(0, len(rgba), 4):
+        a = rgba[i+3]
+        for c in range(3):
+            out[i//4*3+c] = (rgba[i+c] * a + 255 * (255 - a) + 127) // 255
+    return bytes(out)
+
+
+class Renderer:
+    """One CLI, one backend: renders HTML to PNG pages and keeps the units' report."""
+    def __init__(self, cli, backend, name):
+        self.cli, self.backend, self.name = cli, backend, name
+        self.units = {'backend': 0, 'builtin': 0, 'lowering': 0}
+        self.lacked = {}
+
+    def render(self, html, root, settings=()):
+        with tempfile.TemporaryDirectory(prefix='nome-raster-plugin-') as tmp:
+            out = Path(tmp) / 'page.png'
+            argv = [self.cli, html, '-o', out, '--format', 'png', '--root', root]
+            for s in settings: argv += ['--setting', s]
+            if self.backend: argv += ['--raster-backend', self.backend, '--raster-report']
+            p = run(argv, check=False)
+            for line in p.stderr.decode(errors='replace').splitlines():
+                if not line.startswith('raster: '): continue
+                if line.endswith(': drawn by the raster backend'): self.units['backend'] += 1
+                elif 'could not be lowered' in line: self.units['lowering'] += 1
+                elif 'lacks ' in line:
+                    self.units['builtin'] += 1
+                    for w in line.split('lacks ', 1)[1].split(', '): self.lacked[w] = self.lacked.get(w, 0) + 1
+            if p.returncode != 0:
+                return None, p.stderr.decode(errors='replace')[-300:]
+            files = sorted(Path(tmp).glob('page*.png'), key=lambda f: [int(x) for x in re.findall(r'\d+', f.stem)] or [0])
+            data = b''.join(f.read_bytes() for f in files)
+            return data, None
+
+
+def suite_rasteraa(r):
+    aa = runpy.run_path(str(REPO / 'kin/scripts/rasteraa'), run_name='raster_plugin_rasteraa')
+    items = aa['shapes']()
+    html, w, h = aa['page'](items)
+    rows_all = []
+    with tempfile.TemporaryDirectory(prefix='nome-raster-plugin-aa-') as tmp:
+        work = Path(tmp)
+        (work / 'aa.html').write_text(html); shutil.copy(aa['FONT'], work / 'Arimo-Regular.ttf')
+        pages = {}
+        for dpi in aa['DPIS']:
+            data, err = r.render(work / 'aa.html', work, [f'raster-dpi={dpi}'])
+            if data is None: return {'error': err}
+            pages[dpi] = data
+        rows = aa['measure'](items, pages, 0, aa['DPIS'], {})
+        bad = aa['breaches'](rows)
+        kinds = {}
+        for row in rows:
+            k = kinds.setdefault(row['kind'], [0, 0, 0.0])
+            k[0] += row not in bad; k[1] += 1; k[2] = max(k[2], row['nome'][0])
+        return {'pass': len(rows) - len(bad), 'total': len(rows), 'pages': {d: hashlib.sha256(p).hexdigest() for d, p in pages.items()},
+                'kinds': {k: {'pass': v[0], 'total': v[1], 'worst': round(v[2], 4)} for k, v in kinds.items()}}
+
+
+def suite_resvg(r):
+    rv = runpy.run_path(str(REPO / 'kin/scripts/resvg'), run_name='raster_plugin_resvg')
+    root = rv['ROOT']; manifest = rv['edn'](root / 'MANIFEST.edn'); rows = rv['validate'](manifest); tol = manifest['tolerance']
+    results = []; digest = hashlib.sha256()
+    with tempfile.TemporaryDirectory(prefix='nome-raster-plugin-resvg-') as tmp:
+        for row in rows:
+            svg = 'tests/' + row['test']
+            reference = rv['png_rgb']((root / (svg[:-4] + '.png')).read_bytes())
+            width, height = reference[:2]
+            src = Path(tmp) / 'case.html'
+            url = 'file://' + quote(str(root / svg))
+            src.write_text('<!DOCTYPE html><html><head><style>@page{size:%dpx %dpx;margin:0}html,body{margin:0}'
+                           'img{display:block;width:%dpx;height:%dpx}</style></head><body><img src="%s"></body></html>'
+                           % (width, height, width, height, url))
+            data, err = r.render(src, root)
+            if data is None:
+                results.append({'test': row['test'], 'match': False, 'error': err}); continue
+            digest.update(data)
+            pages = png_pages(data)
+            if len(pages) != 1 or pages[0][:2] != (width, height):
+                results.append({'test': row['test'], 'match': False, 'pages': len(pages)}); continue
+            count, worst = rv['differ'](over_white(pages[0][2]), reference[2], tol['channel'])
+            results.append({'test': row['test'], 'match': count <= tol['pixels'], 'pixels': count, 'max': worst})
+    return {'pass': sum(x['match'] for x in results), 'total': len(results), 'tolerance': tol,
+            'digest': digest.hexdigest(), 'cases': results}
+
+
+def suite_reftest(r):
+    rt = runpy.run_path(str(REPO / 'kin/scripts/reftest'), run_name='raster_plugin_reftest')
+    root = REPO / 'test/reftests'; manifest = rt['edn'](root / 'MANIFEST.edn')
+    rows = [x for x in manifest['tests'] if x['expect'] != 'skip']
+    cache = {}; results = []; digest = hashlib.sha256()
+
+    def pages_of(name, tmp):
+        if name in cache: return cache[name]
+        text = (root / name).read_text(encoding='utf-8')
+        head = '<base href="file://' + quote(str((root / name).parent)) + '/">'
+        text = (re.sub(r'(?i)(<head[^>]*>)', lambda m: m[0] + head, text, count=1)
+                if re.search(r'<head(?:\s|>)', text, re.I) else head + text)
+        src = Path(tmp) / (hashlib.sha256(name.encode()).hexdigest()[:16] + '.html')
+        src.write_text(text, encoding='utf-8')
+        data, err = r.render(src, root)
+        if data is not None: digest.update(data)
+        cache[name] = None if data is None else [(w, h, over_white(px)) for w, h, px in png_pages(data)]
+        return cache[name]
+
+    with tempfile.TemporaryDirectory(prefix='nome-raster-plugin-ref-') as tmp:
+        for row in rows:
+            test = pages_of(row['test'], tmp)
+            ok = False
+            if test is not None:
+                for href in rt['HTML']((root / row['test']).read_text(encoding='utf-8-sig')).matches:
+                    ref = pages_of(rt['local'](root, row['test'], href), tmp)
+                    if ref is not None and rt['compare'](test, ref, row.get('tolerance', {'max-difference': 0, 'pixels': 0}))[0]:
+                        ok = True
+            results.append({'test': row['test'], 'expect': row['expect'], 'match': ok})
+    return {'pass': sum(x['match'] for x in results), 'total': len(results), 'digest': digest.hexdigest(), 'cases': results}
+
+
+SUITES = {'rasteraa': suite_rasteraa, 'resvg': suite_resvg, 'reftest': suite_reftest}
+
+
+def identity(a):
+    """D1727: the built-in through tape v1 is the built-in, every tracked input."""
+    out = run(['kin/scripts/driver', 'build-go'], timeout=1800).stdout.decode()
+    drivers = Path(re.search(r'(?:into|in) (\S+)\s*$', out)[1])
+    inputs = run(['git', 'ls-files', 'test/*.html']).stdout.decode().split()
+    formats = ['1'] + (['0'] if a.pdf else [])
+
+    def one(name):
+        got = []
+        for fmt in formats:
+            for poke in (None, 'builtin-tape'):
+                env = dict(os.environ, NOME_SETTING_OUTPUT_FORMAT=fmt)
+                env.pop('NOME_RASTER_BACKEND', None)
+                if poke: env['NOME_RASTER_BACKEND'] = poke
+                p = run([drivers / 'driver-go', '--stage=render', '--base=https://identity.invalid/',
+                         '--root=' + str(REPO / Path(name).parent), REPO / name], env=env, timeout=900, check=False)
+                got.append((p.returncode, hashlib.sha256(p.stdout).hexdigest() if p.returncode == 0 else ''))
+        return name, got
+
+    same = differ = failed = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as pool:
+        for name, got in pool.map(one, inputs):
+            for k in range(0, len(got), 2):
+                (ra, ha), (rb, hb) = got[k], got[k+1]
+                fmt = 'png' if formats[k // 2] == '1' else 'pdf'
+                if (ra == 0) != (rb == 0) or ha != hb:
+                    differ += 1; print(f'  FAIL {name} ({fmt}): built-in {ra} {ha[:12]} vs tape v1 {rb} {hb[:12]}', flush=True)
+                elif ra != 0: failed += 1
+                else: same += 1
+    print(f'  identity: {same} renders the same through tape v1, {failed} failing alike, {differ} different '
+          f'({len(inputs)} inputs, {"PNG and PDF" if a.pdf else "PNG"})')
+    print(f'raster-plugin identity: {same + failed} of {same + failed + differ}')
+    return 1 if differ else 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--backend', default='builtin-tape')
+    ap.add_argument('--suite', action='append', choices=sorted(SUITES))
+    ap.add_argument('--output', type=Path)
+    ap.add_argument('--identity', action='store_true'); ap.add_argument('--pdf', action='store_true')
+    ap.add_argument('--jobs', type=int, default=4)
+    a = ap.parse_args()
+    os.chdir(REPO)
+    if a.identity: sys.exit(identity(a))
+    if a.backend.startswith('external:'):
+        parts = a.backend.split(':', 2)
+        cli = Path(parts[1]); backend = parts[2] if len(parts) > 2 else None
+        base_cli = build_cli([])
+    else:
+        backend = a.backend
+        cli = build_cli(['tiny-skia'] if backend == 'tiny-skia' else [])
+        base_cli = cli
+    builtin = Renderer(base_cli, None, 'built-in')
+    plugin = Renderer(cli, backend, a.backend)
+    report = {'backend': a.backend, 'suites': {}}
+    bad = 0
+    print(f'raster-plugin: {a.backend} against the built-in ({cli})')
+    for name in a.suite or sorted(SUITES):
+        before = dict(plugin.units)
+        b, p = SUITES[name](builtin), SUITES[name](plugin)
+        units = {k: plugin.units[k] - before.get(k, 0) for k in plugin.units}
+        drawn = units['backend']; total = sum(units.values())
+        report['suites'][name] = {'builtin': b, 'backend': p, 'units': units}
+        if 'error' in b or 'error' in p:
+            print(f'  FAIL {name}: a render failed: {b.get("error") or p.get("error")}'); bad = 1; continue
+        print(f'  {name:9} {a.backend}: {p["pass"]} of {p["total"]}   built-in: {b["pass"]} of {b["total"]}   '
+              f'units drawn by the backend: {drawn} of {total}')
+        if name == 'rasteraa':
+            for k, v in sorted(p['kinds'].items()):
+                bk = b['kinds'].get(k, {})
+                print(f'            {k:10} {v["pass"]:3} of {v["total"]:3} (worst {v["worst"]:.4f}; built-in {bk.get("pass")} of {bk.get("total")}, worst {bk.get("worst")})')
+        if backend == 'builtin-tape':
+            same = (p.get('pages') == b.get('pages')) if name == 'rasteraa' else (p['digest'] == b['digest'])
+            print(f'  {"ok  " if same else "FAIL"} {name}: builtin-tape gives the built-in\'s bytes')
+            bad |= not same
+    if plugin.lacked:
+        print('  fell back to the built-in for: ' + ', '.join(f'{k} ({v} units)' for k, v in sorted(plugin.lacked.items(), key=lambda kv: -kv[1])))
+    if plugin.units['lowering']:
+        print(f'  {plugin.units["lowering"]} units could not be lowered to tape v1')
+    if a.output:
+        a.output.parent.mkdir(parents=True, exist_ok=True); a.output.write_text(json.dumps(report, indent=1) + '\n')
+    sys.exit(bad)
+
+
+if __name__ == '__main__':
+    main()

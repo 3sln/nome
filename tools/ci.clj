@@ -17,7 +17,9 @@
             :formprint-baseline :formprint-chrome :imagerender-proof
             :version :package :publish :release-notes :release-ops :release-verify :release-policy :ci :site :demo
             ;; D1229's live-Chrome differential is a report that exits 0 on any diff (D1291).
-            :chromediff})
+            :chromediff
+            ;; D1729's raster-backend conformance kit is a report: a backend's accuracy is its own.
+            :raster-plugin})
 (defn tasks [] (-> (edn/read-string (slurp "bb.edn")) :tasks keys (->> (map (comp keyword name))) set (clojure.set/difference util)))
 (defn config [] (edn/read-string (slurp "ci/gate-map.edn")))
 (defn coverage []

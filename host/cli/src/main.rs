@@ -4,6 +4,8 @@
 //! fetches (`store`, B15).
 mod store;
 mod rows;
+#[cfg(feature = "tiny-skia")]
+mod skia;
 use nome::{Config, Engine, Medium, resources, migrate_prince, packs, compiler_for, ErrorKind};
 
 /// An engine error as the CLI prints it: its sentence (D1484; `main` adds `nome: `).
@@ -11,7 +13,7 @@ fn said(e: nome::Error) -> String { e.message().to_string() }
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.0.0-dev";
-const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--lazy-report] [--generator TAG=file:PATH|-|exec:[\"PROGRAM\",\"ARG\",...] [--rows-format csv|jsonl|arrow] [--row-template FILE] [--frame FILE]]...\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
+const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--raster-backend builtin|builtin-tape|tiny-skia] [--raster-report] [--lazy-report] [--generator TAG=file:PATH|-|exec:[\"PROGRAM\",\"ARG\",...] [--rows-format csv|jsonl|arrow] [--row-template FILE] [--frame FILE]]...\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -237,6 +239,7 @@ fn run() -> Result<(), String> {
     let mut input_format: Option<String> = None;
     let mut lazy_report = false;
     let mut generators: Vec<rows::Spec> = Vec::new();
+    let (mut raster_backend, mut raster_report): (Option<String>, bool) = (None, false);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--version" => { println!("nome {VERSION}"); return Ok(()); }
@@ -256,6 +259,11 @@ fn run() -> Result<(), String> {
             // BG2a (D1642): a line per expanded shadow host on standard error,
             // `lazy` or `eager` and the reason (SPEC 2.0.4).
             "--lazy-report" => lazy_report = true,
+            // D1728/D1729 (B27 RQ8): the raster backend PNG pages and raster
+            // islands go to (docs/raster-backend.md), and a line per raster
+            // unit on standard error saying which rasteriser drew it.
+            "--raster-backend" => raster_backend = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?.clone()),
+            "--raster-report" => raster_report = true,
             // D1473: a request that ends without its bytes fails the render.
             "--require-packs" => require_packs = true,
             // D1478: the cache's size cap; after a download the least
@@ -350,6 +358,9 @@ fn run() -> Result<(), String> {
     }
     let input = input.ok_or(USAGE)?.canonicalize().map_err(|e| e.to_string())?;
     let output = output.ok_or(USAGE)?;
+    if raster_backend.is_some() || raster_report {
+        cfg.raster_backend(raster_backend_named(raster_backend.as_deref().unwrap_or("builtin"), raster_report)?);
+    }
     // A native path is transported as a file URL. Encode reserved bytes before
     // handing it to Kin's URL parser, including literal '%' and '#'.
     let path = input.to_str().ok_or("input path must be UTF-8")?.replace('\\', "/");
@@ -751,4 +762,33 @@ fn main() {
         Err(e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "render failed".into()))
     });
     if let Err(e) = result { eprintln!("nome: {e}"); std::process::exit(1); }
+}
+
+/// A backend that prints each unit's sentence to standard error (`--raster-report`).
+struct Reported(std::sync::Arc<dyn nome::RasterBackend>, bool);
+
+impl nome::RasterBackend for Reported {
+    fn name(&self) -> &str { self.0.name() }
+    fn capabilities(&self) -> Vec<String> { self.0.capabilities() }
+    fn render(&self, stream: &[u8], w: u32, h: u32, dpi: u32, cs: &str) -> Result<Vec<u8>, String> {
+        self.0.render(stream, w, h, dpi, cs)
+    }
+    fn notice(&self, note: &str) { if self.1 { eprintln!("raster: {}: {}", self.0.name(), note); } }
+}
+
+/// The backend `--raster-backend` names: `builtin` (the default, no backend,
+/// so `--raster-report` alone reports nothing), `builtin-tape` (the built-in
+/// behind the port, the reference), or `tiny-skia` (the reference plugin,
+/// with the `tiny-skia` feature).
+fn raster_backend_named(name: &str, report: bool) -> Result<Option<std::sync::Arc<dyn nome::RasterBackend>>, String> {
+    let b: std::sync::Arc<dyn nome::RasterBackend> = match name {
+        "builtin" => return Ok(None),
+        "builtin-tape" => std::sync::Arc::new(nome::TapeBackend),
+        #[cfg(feature = "tiny-skia")]
+        "tiny-skia" => std::sync::Arc::new(skia::Skia),
+        #[cfg(not(feature = "tiny-skia"))]
+        "tiny-skia" => return Err("--raster-backend tiny-skia: this nome was built without the `tiny-skia` feature".into()),
+        other => return Err(format!("--raster-backend {other}: builtin, builtin-tape or tiny-skia")),
+    };
+    Ok(Some(std::sync::Arc::new(Reported(b, report))))
 }
