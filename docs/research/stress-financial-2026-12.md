@@ -878,3 +878,128 @@ sites that address a row directly, the hot path D1644 measured at 4.4-5.2%
 of instructions for a single such load on table reads; it is ST40 (a)'s
 remaining part, not done here. The practical bound today is memory, not the
 ceiling: at 1.0-1.2 MB a page (Rust), 48,000 pages are ~50-58 GB.
+
+## 14. Row-cursor checkpoint (D1786, 2026-12-16)
+
+Both standalone commands ran the same single-table workload on the 32 GiB
+Apple M1 Pro under macOS 14.6.1, using rustc 1.92.0 and Go 1.21.3.
+The default seed is 1607. The existing
+`--pages` calibration selects 42,992, 97,715, 193,399 and 386,799 body rows
+for the four targets. The table reports the actual PDF page counts.
+The engine sources are those of `e88205a87` (D1781/D1782). D1774 landed
+during validation. D1775 measured the later packed model through the
+single-call Render path in [the bulk generator research note](bulk-generators-spike-2026-12.md).
+
+The eager input has the complete table in the HTML. For the cursor input,
+`financial.py --generator-dir` writes the outer HTML, frame, row template
+and a CSV export. It writes the CSV incrementally from the same seeded row
+iterator that builds the eager HTML and accumulates the footer totals while
+writing. The timed cursor reads that file in batches requested by nome.
+Fixture preparation is outside the measurements.
+
+Rust uses the packaged CLI with the process-wide counting allocator from
+[D1750's live-heap probe](data/d1750/peakphase.rs). This includes the
+allocator cost in Rust CPU times. Go uses
+[`financial-go.go`](../../bench/stress/financial-go.go), a small command
+over the packaged Go SDK that follows the Rust CLI's
+Expand → Resolve → Project → EmitTo path and registers a replayable
+file cursor. It sets `GOGC=50` and the soft heap target
+`GOMEMLIMIT=12GiB` for both Go forms. Both commands use the serial executor.
+
+The host/form order was interleaved and reversed on alternate sizes.
+Only one large render ran at a time. CPU is user plus system and footprint
+is the peak from `/usr/bin/time -l`. Live heap is the largest sum of
+outstanding Rust allocator bytes. MiB is 1,048,576 bytes. A separate
+footprint poll stops the render at 18.5 billion bytes and each command
+has a wall-time cap. Both Go passes at the largest target were given
+up to ten extra wall minutes under the same footprint guard. The first 5,000-target Go eager pass hit the default
+300 s engine stage timer. The following Go runs and the larger Rust runs
+used `NOME_LIMIT_STAGE_MS=1800000` with the same footprint cap. Completed PDFs
+were counted, hashed and deleted immediately. The first 30,312-page PDF
+briefly took scratch space above 500 MB during emission. Consumed input
+files were removed before the second large PDF accumulated.
+
+To make the inputs for one pair, substitute the target and run.
+
+```sh
+scratch=$(mktemp -d)
+python3 bench/stress/financial.py --pages 2000 -o "$scratch/eager.html"
+python3 bench/stress/financial.py --pages 2000 --generator-dir "$scratch/cursor"
+```
+
+Render eager HTML with `nome eager.html -o out.pdf` or
+`financial-go eager.html out.pdf`. In the cursor directory, run:
+
+```sh
+nome report.html -o out.pdf --generator x-ledger=file:rows.csv \
+  --frame frame.html --row-template row.html
+financial-go report.html out.pdf .
+```
+
+Build `financial-go` with Go 1.21 or newer and the packaged
+`github.com/3sln/nome/go` module. The normal `bb cli` gate exercises the
+same input preparation and compares the two PDFs byte for byte at 2,000
+body rows.
+
+Rust reports the cursor host as eligible for lazy expansion. Both staged
+commands still drain the cursor at expansion, so the comparison measures
+two input paths and the same ledger layout.
+
+### Measurements
+
+| Target | Host | Input | PDF pages | CPU s | Peak MiB | MiB/page | Rust live MiB |
+| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 2,000 | Rust | eager | 1,977 | 28.11 | 1886.2 | 0.954 | 1710.9 |
+| 2,000 | Rust | generator | 1,977 | 29.85 | 1863.6 | 0.943 | 1714.3 |
+| 2,000 | Go | eager | 1,977 | 57.68 | 3098.5 | 1.567 | — |
+| 2,000 | Go | generator | 1,977 | 58.13 | 3170.1 | 1.603 | — |
+| 5,000 | Rust | eager | 4,639 | 77.3 | 3501.7 | 0.755 | 3789.6 |
+| 5,000 | Rust | generator | 4,639 | 68.5 | 3583.9 | 0.773 | 3808.9 |
+| 5,000 | Go | eager | 4,639 | 114.09 | 6361.3 | 1.371 | — |
+| 5,000 | Go | generator | 4,639 | 153.79 | 7110.5 | 1.533 | — |
+| 10,000 | Rust | eager | 10,724 | 143.91 | 7050.8 | 0.657 | 7455.9 |
+| 10,000 | Rust | generator | 10,724 | 161.6 | 7183.8 | 0.67 | 7493.6 |
+| 10,000 | Go | eager | 10,724 | 276.51 | 12288.1 | 1.146 | — |
+| 10,000 | Go | generator | 10,724 | 319.86 | 12295.0 | 1.146 | — |
+| 20,000 | Rust | eager | 30,312 | 321.53 | 13556.3 | 0.447 | 15204.6 |
+| 20,000 | Rust | generator | 30,312 | 305.78 | 13347.0 | 0.44 | 15234.2 |
+| 20,000 | Go | eager | — | 689.68 | 17731.1 | — | — |
+| 20,000 | Go | generator | — | 750.78 | 17894.6 | — | — |
+
+A dash in the PDF pages column marks an interrupted pass. Its CPU and
+footprint record the work through the stop.
+
+The interleaved repeat at the smallest target gave these ranges.
+
+- Rust eager 27.26–28.11 s and 1685.0–1886.2 MiB.
+- Rust generator 29.35–29.85 s and 1758.0–1863.6 MiB.
+- Go eager 52.55–57.68 s and 3098.5–3148.2 MiB.
+- Go generator 52.36–58.13 s and 2949.6–3170.1 MiB.
+
+| Target | PDF pages | SHA-256 shared by the completed passes |
+| ---: | ---: | --- |
+| 2,000 | 1,977 | `41105df6f405879530a41276e11ecf80d9429a2e3860814c9d2b051a707dffc8` |
+| 5,000 | 4,639 | `bffdaf8f864d40e6919fa2bac29f6b5f24931b268fc272cf973350147086a61d` |
+| 10,000 | 10,724 | `6503765b8c22b98ce562ada86a79efa6c3c597c9e17fa09036125545d8f16b9d` |
+| 20,000 | 30,312 | `d7dc510fbe7b8f2a8ebc2db2aef63fe1bc6adb958134c21f3475891ccf8e4bc6` |
+
+### Footprint and scale
+
+All completed passes at the same row count agree byte for byte. In Rust,
+the 30,312-page file took 321.53 s CPU eager and 305.78 s with the cursor.
+The peaks were within 210 MiB of each other and the live heaps within
+30 MiB. The two ran 3.586 and 3.670 trillion instructions respectively.
+At 10,724 pages the corresponding instruction counts were 1.700 and
+1.779 trillion in Rust and 3.293 and 3.407 trillion in Go. The figures
+describe one loaded-machine checkpoint, with small repeats for the
+shortest point.
+
+The two largest Rust points imply 0.332 MiB of additional footprint per
+page for eager and 0.315 MiB for the cursor. Linear extrapolation to
+50,000 actual pages gives 21.1 GB and 20.5 GB respectively. Go's two
+largest completed points in each form project about 53.0 GB eager and
+48.0 GB with the cursor at 50,000 actual pages. Both Go runs at the largest
+request reached the guard before finishing the PDF. The largest completed Go document was 10,724 pages.
+The 50,000-page milestone remains open. This checkpoint shows that a
+bounded row source can reproduce the eager document. The staged
+rendering path still holds working data that grows with the ledger.
