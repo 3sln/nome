@@ -1345,15 +1345,13 @@ func RdTokensIn(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int3
 	// saw -- the footnote flow's own, which it copies before each page:
 	// the three page cells as `bl-page-room` reads an absent one, then a
 	// cell per box.
-	if port.CellsLen(tokens) < ((boxes * 2) + 3) {
-		if port.CellsLen(tokens) == boxes {
-			port.CellsPush(tokens, lu.LuNone())
-			port.CellsPush(tokens, -1)
-			port.CellsPush(tokens, 0)
-			for port.CellsLen(tokens) < ((boxes * 2) + 3) {
-				port.CellsPush(tokens, 0)
-			}
-		}
+	if port.CellsLen(tokens) == boxes {
+		port.CellsPush(tokens, lu.LuNone())
+		port.CellsPush(tokens, -1)
+		port.CellsPush(tokens, 0)
+	}
+	for port.CellsLen(tokens) < blocklayout.BlPendAt(boxes) {
+		port.CellsPush(tokens, 0)
 	}
 	// D1629: THE PATH SUMMARY no longer describes the arena.
 	if blocklayout.BlPendTagged(tokens, boxes) == 1 {
@@ -1381,9 +1379,8 @@ func RdTokensIn(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int3
 				RdTokPut(tokens, box, stop, log, logon)
 				// AND WHAT IT CONSUMED (D1215), beside the token:
 				// the consumed region past the page's three cells.
-				if port.CellsLen(tokens) >= ((boxes * 2) + 3) {
-					RdTokPut(tokens, (boxes+3)+box, fragment.FrAt(frags, r, fragment.FfConsumed()), log, logon)
-				}
+				RdTokPut(tokens, (boxes+3)+box, fragment.FrAt(frags, r, fragment.FfConsumed()), log, logon)
+				RdTokPut(tokens, blocklayout.BlGridReachCell(boxes, box), fragment.FrAt(frags, r, fragment.FfGridReach()), log, logon)
 			}
 		}
 		// AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT
@@ -1403,7 +1400,7 @@ func RdTokensIn(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int3
 				// consumed cell, which a finished row otherwise
 				// clears.
 				if box >= 0 {
-					if port.CellsLen(tokens) >= ((boxes * 2) + 3) {
+					if port.CellsLen(tokens) >= blocklayout.BlPendAt(boxes) {
 						RdTokPut(tokens, (boxes+3)+box, fragment.FrBandOut(frags, r), log, logon)
 					}
 				}
@@ -1418,7 +1415,7 @@ func RdTokensIn(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int3
 			if box < boxes {
 				RdTokPut(tokens, box, blocklayout.BlFrameUnstarted(), log, logon)
 				if box >= 0 {
-					if port.CellsLen(tokens) >= ((boxes * 2) + 3) {
+					if port.CellsLen(tokens) >= blocklayout.BlPendAt(boxes) {
 						RdTokPut(tokens, (boxes+3)+box, fragment.FrAt(frags, r, fragment.FfConsumed()), log, logon)
 					}
 				}
@@ -1477,12 +1474,12 @@ func RdTokenRoomIn(tokens *port.Cells, boxes int32, room int32, capped int32, lo
 	// AND THE CONSUMED REGION (D1215) after them, one cell per box,
 	// which `rd-tokens` writes and every later page keeps: built once,
 	// the three cells rewritten in place after that.
-	if port.CellsLen(tokens) >= ((boxes * 2) + 3) {
+	if port.CellsLen(tokens) >= blocklayout.BlPendAt(boxes) {
 		// D1629: the path summary, where there is one, is kept.
 		if blocklayout.BlPendTagged(tokens, boxes) == 1 {
 			port.CellsDrop(tokens, blocklayout.BlPendEnd(boxes))
 		} else {
-			port.CellsDrop(tokens, (boxes*2)+3)
+			port.CellsDrop(tokens, blocklayout.BlPendAt(boxes))
 		}
 		RdTokPut(tokens, boxes, room, log, logon)
 		RdTokPut(tokens, boxes+1, -1, log, logon)
@@ -1498,7 +1495,7 @@ func RdTokenRoomIn(tokens *port.Cells, boxes int32, room int32, capped int32, lo
 	port.CellsPush(tokens, room)
 	port.CellsPush(tokens, -1)
 	port.CellsPush(tokens, capped)
-	for port.CellsLen(tokens) < ((boxes * 2) + 3) {
+	for port.CellsLen(tokens) < blocklayout.BlPendAt(boxes) {
 		port.CellsPush(tokens, 0)
 	}
 	return 0
@@ -2044,6 +2041,9 @@ func RdStuckRows(frags *port.Cells, a0 int32, a1 int32, b0 int32, b1 int32) int3
 		if fragment.FrAt(frags, ra, fragment.FfConsumed()) != fragment.FrAt(frags, rb, fragment.FfConsumed()) {
 			return 0
 		}
+		if fragment.FrAt(frags, ra, fragment.FfGridReach()) != fragment.FrAt(frags, rb, fragment.FfGridReach()) {
+			return 0
+		}
 		if fragment.FrBandOut(frags, ra) != fragment.FrBandOut(frags, rb) {
 			return 0
 		}
@@ -2072,7 +2072,7 @@ func RdStuckHash(tokens *port.Cells, nb int32, base int32, prime int32) int32 {
 		c += 1
 	}
 	c = nb + 3
-	for (c < ((nb * 2) + 3)) && (c < tlen) {
+	for (c < blocklayout.BlPendAt(nb)) && (c < tlen) {
 		h = rdStuckMix(h, tokensV[c], base, prime)
 		c += 1
 	}
@@ -3284,8 +3284,13 @@ func RdTableRepeatWindowsWhole(boxes *port.Cells, kids *port.Cells, model *port.
 	for p < np {
 		var box int32 = RdFpAt(placed, p, RdFpBox())
 		if (box >= 0) && (box < nb) {
-			if port.CellsAt(st, box) < 0 {
-				port.CellsSet(st, box, RdFpAt(placed, p, RdFpPage()))
+			if port.CellsAt(st, box) == -1 {
+				var f int32 = RdFpAt(placed, p, RdFpFrag())
+				if fragment.FrGroupOnce(frags, f) == 1 {
+					port.CellsSet(st, box, -2)
+				} else {
+					port.CellsSet(st, box, RdFpAt(placed, p, RdFpPage()))
+				}
 			}
 		}
 		p += 1
@@ -3315,7 +3320,7 @@ func RdTableRepeatWindowsWhole(boxes *port.Cells, kids *port.Cells, model *port.
 		if group >= 0 {
 			var first int32 = port.CellsAt(st, group)
 			var page int32 = RdFpAt(placed, p, RdFpPage())
-			if tablepage.TpRepeated(page-first) == 1 {
+			if (first >= 0) && (tablepage.TpRepeated(page-first) == 1) {
 				if ((p * RdLwStride()) + RdLwRules()) < int32(len(windowsV)) {
 					count += rdTrwCopy(frags, placed, windows, st, hat, cat, p, box)
 				}
@@ -3347,8 +3352,13 @@ func RdTableRepeatPage(boxes *port.Cells, model *port.Cells, brk *port.Cells, fr
 		var p int32 = permV[k]
 		var box int32 = RdFpAt(placed, p, RdFpBox())
 		if (box >= 0) && (box < nb) {
-			if stV[fat+box] < 0 {
-				stV[fat+box] = page
+			if stV[fat+box] == -1 {
+				var f int32 = RdFpAt(placed, p, RdFpFrag())
+				if fragment.FrGroupOnce(frags, f) == 1 {
+					stV[fat+box] = -2
+				} else {
+					stV[fat+box] = page
+				}
 			}
 		}
 		k += 1

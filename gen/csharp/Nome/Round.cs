@@ -1242,15 +1242,13 @@ internal static class Round {
         // saw -- the footnote flow's own, which it copies before each page:
         // the three page cells as `bl-page-room` reads an absent one, then a
         // cell per box.
-        if (Port.CellsLen(tokens) < ((boxes * 2) + 3)) {
-            if (Port.CellsLen(tokens) == boxes) {
-                Port.CellsPush(tokens, Lu.LuNone());
-                Port.CellsPush(tokens, -1);
-                Port.CellsPush(tokens, 0);
-                while (Port.CellsLen(tokens) < ((boxes * 2) + 3)) {
-                    Port.CellsPush(tokens, 0);
-                }
-            }
+        if (Port.CellsLen(tokens) == boxes) {
+            Port.CellsPush(tokens, Lu.LuNone());
+            Port.CellsPush(tokens, -1);
+            Port.CellsPush(tokens, 0);
+        }
+        while (Port.CellsLen(tokens) < Blocklayout.BlPendAt(boxes)) {
+            Port.CellsPush(tokens, 0);
         }
         // D1629: THE PATH SUMMARY no longer describes the arena.
         if (Blocklayout.BlPendTagged(tokens, boxes) == 1) {
@@ -1278,9 +1276,8 @@ internal static class Round {
                     RdTokPut(tokens, box, stop, log, logon);
                     // AND WHAT IT CONSUMED (D1215), beside the token:
                     // the consumed region past the page's three cells.
-                    if (Port.CellsLen(tokens) >= ((boxes * 2) + 3)) {
-                        RdTokPut(tokens, (boxes + 3) + box, Fragment.FrAt(frags, r, Fragment.FfConsumed()), log, logon);
-                    }
+                    RdTokPut(tokens, (boxes + 3) + box, Fragment.FrAt(frags, r, Fragment.FfConsumed()), log, logon);
+                    RdTokPut(tokens, Blocklayout.BlGridReachCell(boxes, box), Fragment.FrAt(frags, r, Fragment.FfGridReach()), log, logon);
                 }
             }
             // AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT
@@ -1300,7 +1297,7 @@ internal static class Round {
                     // consumed cell, which a finished row otherwise
                     // clears.
                     if (box >= 0) {
-                        if (Port.CellsLen(tokens) >= ((boxes * 2) + 3)) {
+                        if (Port.CellsLen(tokens) >= Blocklayout.BlPendAt(boxes)) {
                             RdTokPut(tokens, (boxes + 3) + box, Fragment.FrBandOut(frags, r), log, logon);
                         }
                     }
@@ -1315,7 +1312,7 @@ internal static class Round {
                 if (box < boxes) {
                     RdTokPut(tokens, box, Blocklayout.BlFrameUnstarted(), log, logon);
                     if (box >= 0) {
-                        if (Port.CellsLen(tokens) >= ((boxes * 2) + 3)) {
+                        if (Port.CellsLen(tokens) >= Blocklayout.BlPendAt(boxes)) {
                             RdTokPut(tokens, (boxes + 3) + box, Fragment.FrAt(frags, r, Fragment.FfConsumed()), log, logon);
                         }
                     }
@@ -1370,12 +1367,12 @@ internal static class Round {
         // AND THE CONSUMED REGION (D1215) after them, one cell per box,
         // which `rd-tokens` writes and every later page keeps: built once,
         // the three cells rewritten in place after that.
-        if (Port.CellsLen(tokens) >= ((boxes * 2) + 3)) {
+        if (Port.CellsLen(tokens) >= Blocklayout.BlPendAt(boxes)) {
             // D1629: the path summary, where there is one, is kept.
             if (Blocklayout.BlPendTagged(tokens, boxes) == 1) {
                 Port.CellsDrop(tokens, Blocklayout.BlPendEnd(boxes));
             } else {
-                Port.CellsDrop(tokens, (boxes * 2) + 3);
+                Port.CellsDrop(tokens, Blocklayout.BlPendAt(boxes));
             }
             RdTokPut(tokens, boxes, room, log, logon);
             RdTokPut(tokens, boxes + 1, -1, log, logon);
@@ -1391,7 +1388,7 @@ internal static class Round {
         Port.CellsPush(tokens, room);
         Port.CellsPush(tokens, -1);
         Port.CellsPush(tokens, capped);
-        while (Port.CellsLen(tokens) < ((boxes * 2) + 3)) {
+        while (Port.CellsLen(tokens) < Blocklayout.BlPendAt(boxes)) {
             Port.CellsPush(tokens, 0);
         }
         return 0;
@@ -1889,6 +1886,9 @@ internal static class Round {
             if (Fragment.FrAt(frags, ra, Fragment.FfConsumed()) != Fragment.FrAt(frags, rb, Fragment.FfConsumed())) {
                 return 0;
             }
+            if (Fragment.FrAt(frags, ra, Fragment.FfGridReach()) != Fragment.FrAt(frags, rb, Fragment.FfGridReach())) {
+                return 0;
+            }
             if (Fragment.FrBandOut(frags, ra) != Fragment.FrBandOut(frags, rb)) {
                 return 0;
             }
@@ -1914,7 +1914,7 @@ internal static class Round {
             c += 1;
         }
         c = nb + 3;
-        while ((c < ((nb * 2) + 3)) && (c < tlen)) {
+        while ((c < Blocklayout.BlPendAt(nb)) && (c < tlen)) {
             h = RdStuckMix(h, Port.CellsAt(tokens, c), @base, prime);
             c += 1;
         }
@@ -3004,8 +3004,13 @@ internal static class Round {
         while (p < np) {
             int box = RdFpAt(placed, p, RdFpBox());
             if ((box >= 0) && (box < nb)) {
-                if (Port.CellsAt(st, box) < 0) {
-                    Port.CellsSet(st, box, RdFpAt(placed, p, RdFpPage()));
+                if (Port.CellsAt(st, box) == -1) {
+                    int f = RdFpAt(placed, p, RdFpFrag());
+                    if (Fragment.FrGroupOnce(frags, f) == 1) {
+                        Port.CellsSet(st, box, -2);
+                    } else {
+                        Port.CellsSet(st, box, RdFpAt(placed, p, RdFpPage()));
+                    }
                 }
             }
             p += 1;
@@ -3035,7 +3040,7 @@ internal static class Round {
             if (group >= 0) {
                 int first = Port.CellsAt(st, group);
                 int page = RdFpAt(placed, p, RdFpPage());
-                if (Tablepage.TpRepeated(page - first) == 1) {
+                if ((first >= 0) && (Tablepage.TpRepeated(page - first) == 1)) {
                     if (((p * RdLwStride()) + RdLwRules()) < Port.CellsLen(windows)) {
                         count += RdTrwCopy(frags, placed, windows, st, hat, cat, p, box);
                     }
@@ -3062,8 +3067,13 @@ internal static class Round {
             int p = Port.CellsAt(perm, k);
             int box = RdFpAt(placed, p, RdFpBox());
             if ((box >= 0) && (box < nb)) {
-                if (Port.CellsAt(st, fat + box) < 0) {
-                    Port.CellsSet(st, fat + box, page);
+                if (Port.CellsAt(st, fat + box) == -1) {
+                    int f = RdFpAt(placed, p, RdFpFrag());
+                    if (Fragment.FrGroupOnce(frags, f) == 1) {
+                        Port.CellsSet(st, fat + box, -2);
+                    } else {
+                        Port.CellsSet(st, fat + box, page);
+                    }
                 }
             }
             k += 1;

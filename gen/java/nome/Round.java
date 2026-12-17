@@ -1242,15 +1242,13 @@ final class Round {
         // saw -- the footnote flow's own, which it copies before each page:
         // the three page cells as `bl-page-room` reads an absent one, then a
         // cell per box.
-        if (Port.cellsLen(tokens) < ((boxes * 2) + 3)) {
-            if (Port.cellsLen(tokens) == boxes) {
-                Port.cellsPush(tokens, Lu.luNone());
-                Port.cellsPush(tokens, -1);
-                Port.cellsPush(tokens, 0);
-                while (Port.cellsLen(tokens) < ((boxes * 2) + 3)) {
-                    Port.cellsPush(tokens, 0);
-                }
-            }
+        if (Port.cellsLen(tokens) == boxes) {
+            Port.cellsPush(tokens, Lu.luNone());
+            Port.cellsPush(tokens, -1);
+            Port.cellsPush(tokens, 0);
+        }
+        while (Port.cellsLen(tokens) < Blocklayout.blPendAt(boxes)) {
+            Port.cellsPush(tokens, 0);
         }
         // D1629: THE PATH SUMMARY no longer describes the arena.
         if (Blocklayout.blPendTagged(tokens, boxes) == 1) {
@@ -1278,9 +1276,8 @@ final class Round {
                     rdTokPut(tokens, box, stop, log, logon);
                     // AND WHAT IT CONSUMED (D1215), beside the token:
                     // the consumed region past the page's three cells.
-                    if (Port.cellsLen(tokens) >= ((boxes * 2) + 3)) {
-                        rdTokPut(tokens, (boxes + 3) + box, Fragment.frAt(frags, r, Fragment.ffConsumed()), log, logon);
-                    }
+                    rdTokPut(tokens, (boxes + 3) + box, Fragment.frAt(frags, r, Fragment.ffConsumed()), log, logon);
+                    rdTokPut(tokens, Blocklayout.blGridReachCell(boxes, box), Fragment.frAt(frags, r, Fragment.ffGridReach()), log, logon);
                 }
             }
             // AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT
@@ -1300,7 +1297,7 @@ final class Round {
                     // consumed cell, which a finished row otherwise
                     // clears.
                     if (box >= 0) {
-                        if (Port.cellsLen(tokens) >= ((boxes * 2) + 3)) {
+                        if (Port.cellsLen(tokens) >= Blocklayout.blPendAt(boxes)) {
                             rdTokPut(tokens, (boxes + 3) + box, Fragment.frBandOut(frags, r), log, logon);
                         }
                     }
@@ -1315,7 +1312,7 @@ final class Round {
                 if (box < boxes) {
                     rdTokPut(tokens, box, Blocklayout.blFrameUnstarted(), log, logon);
                     if (box >= 0) {
-                        if (Port.cellsLen(tokens) >= ((boxes * 2) + 3)) {
+                        if (Port.cellsLen(tokens) >= Blocklayout.blPendAt(boxes)) {
                             rdTokPut(tokens, (boxes + 3) + box, Fragment.frAt(frags, r, Fragment.ffConsumed()), log, logon);
                         }
                     }
@@ -1370,12 +1367,12 @@ final class Round {
         // AND THE CONSUMED REGION (D1215) after them, one cell per box,
         // which `rd-tokens` writes and every later page keeps: built once,
         // the three cells rewritten in place after that.
-        if (Port.cellsLen(tokens) >= ((boxes * 2) + 3)) {
+        if (Port.cellsLen(tokens) >= Blocklayout.blPendAt(boxes)) {
             // D1629: the path summary, where there is one, is kept.
             if (Blocklayout.blPendTagged(tokens, boxes) == 1) {
                 Port.cellsDrop(tokens, Blocklayout.blPendEnd(boxes));
             } else {
-                Port.cellsDrop(tokens, (boxes * 2) + 3);
+                Port.cellsDrop(tokens, Blocklayout.blPendAt(boxes));
             }
             rdTokPut(tokens, boxes, room, log, logon);
             rdTokPut(tokens, boxes + 1, -1, log, logon);
@@ -1391,7 +1388,7 @@ final class Round {
         Port.cellsPush(tokens, room);
         Port.cellsPush(tokens, -1);
         Port.cellsPush(tokens, capped);
-        while (Port.cellsLen(tokens) < ((boxes * 2) + 3)) {
+        while (Port.cellsLen(tokens) < Blocklayout.blPendAt(boxes)) {
             Port.cellsPush(tokens, 0);
         }
         return 0;
@@ -1889,6 +1886,9 @@ final class Round {
             if (Fragment.frAt(frags, ra, Fragment.ffConsumed()) != Fragment.frAt(frags, rb, Fragment.ffConsumed())) {
                 return 0;
             }
+            if (Fragment.frAt(frags, ra, Fragment.ffGridReach()) != Fragment.frAt(frags, rb, Fragment.ffGridReach())) {
+                return 0;
+            }
             if (Fragment.frBandOut(frags, ra) != Fragment.frBandOut(frags, rb)) {
                 return 0;
             }
@@ -1914,7 +1914,7 @@ final class Round {
             c += 1;
         }
         c = nb + 3;
-        while ((c < ((nb * 2) + 3)) && (c < tlen)) {
+        while ((c < Blocklayout.blPendAt(nb)) && (c < tlen)) {
             h = rdStuckMix(h, Port.cellsAt(tokens, c), base, prime);
             c += 1;
         }
@@ -3004,8 +3004,13 @@ final class Round {
         while (p < np) {
             int box = rdFpAt(placed, p, rdFpBox());
             if ((box >= 0) && (box < nb)) {
-                if (Port.cellsAt(st, box) < 0) {
-                    Port.cellsSet(st, box, rdFpAt(placed, p, rdFpPage()));
+                if (Port.cellsAt(st, box) == -1) {
+                    int f = rdFpAt(placed, p, rdFpFrag());
+                    if (Fragment.frGroupOnce(frags, f) == 1) {
+                        Port.cellsSet(st, box, -2);
+                    } else {
+                        Port.cellsSet(st, box, rdFpAt(placed, p, rdFpPage()));
+                    }
                 }
             }
             p += 1;
@@ -3035,7 +3040,7 @@ final class Round {
             if (group >= 0) {
                 int first = Port.cellsAt(st, group);
                 int page = rdFpAt(placed, p, rdFpPage());
-                if (Tablepage.tpRepeated(page - first) == 1) {
+                if ((first >= 0) && (Tablepage.tpRepeated(page - first) == 1)) {
                     if (((p * rdLwStride()) + rdLwRules()) < Port.cellsLen(windows)) {
                         count += rdTrwCopy(frags, placed, windows, st, hat, cat, p, box);
                     }
@@ -3062,8 +3067,13 @@ final class Round {
             int p = Port.cellsAt(perm, k);
             int box = rdFpAt(placed, p, rdFpBox());
             if ((box >= 0) && (box < nb)) {
-                if (Port.cellsAt(st, fat + box) < 0) {
-                    Port.cellsSet(st, fat + box, page);
+                if (Port.cellsAt(st, fat + box) == -1) {
+                    int f = rdFpAt(placed, p, rdFpFrag());
+                    if (Fragment.frGroupOnce(frags, f) == 1) {
+                        Port.cellsSet(st, fat + box, -2);
+                    } else {
+                        Port.cellsSet(st, fat + box, page);
+                    }
                 }
             }
             k += 1;

@@ -4,7 +4,7 @@
 use crate::nome::lu::*;
 
 pub fn fr_stride() -> i32 {
-    return 24;
+    return 25;
 }
 pub fn fl_stride() -> i32 {
     return 3;
@@ -65,6 +65,22 @@ pub fn ff_turned_shift() -> i32 {
 }
 pub fn ff_strip_block() -> i32 {
     return 23;
+}
+pub fn ff_grid_reach() -> i32 {
+    return 24;
+}
+pub fn fr_grid_reach_set(mut frags: &mut crate::port::Cells, frag: i32, reach: i32) -> i32 {
+    crate::port::cells_set(frags, (frag * fr_stride()) + ff_grid_reach(), reach);
+    return 0;
+}
+pub fn fr_group_once_set(mut frags: &mut crate::port::Cells, frag: i32) -> i32 {
+    return fr_grid_reach_set(frags, frag, -1);
+}
+pub fn fr_group_once(frags: &mut crate::port::Cells, frag: i32) -> i32 {
+    if fr_at(frags, frag, ff_grid_reach()) == -1 {
+        return 1;
+    }
+    return 0;
 }
 pub fn fr_band_set(mut frags: &mut crate::port::Cells, frag: i32, start: i32, size: i32) -> i32 {
     crate::port::cells_set(frags, (frag * fr_stride()) + ff_band_start(), start);
@@ -235,6 +251,7 @@ pub fn fr_push(mut frags: &mut crate::port::Cells, r#box: i32, inline_size: i32,
     crate::port::cells_push(frags, 0);
     crate::port::cells_push(frags, -1);
     crate::port::cells_push(frags, mode);
+    crate::port::cells_push(frags, 0);
     crate::port::cells_push(frags, 0);
     return row;
 }

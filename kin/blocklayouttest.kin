@@ -60,8 +60,9 @@
                                       bm-grid-rows
                                       bm-set-multicol bl-mc-columns
                                       bl-mc-width bl-content-inline
-                                      bl-tok-open bl-tok-set bl-tok-undo]]
-            [nome.boxtree :refer [bf-count bf-inner]]
+                                      bl-tok-open bl-tok-set bl-tok-undo
+                                      bl-consumed-cell bl-grid-reach-cell]]
+            [nome.boxtree :refer [bf-count bf-inner bx-count]]
             [nome.display :refer [ot-inline it-flow it-flow-root it-grid]]
             [nome.breaks :refer [bk-auto bk-page bk-avoid bk-avoid-column
                                  bk-slice bk-clone bk-type-page bk-column]]
@@ -3129,18 +3130,23 @@
         ^Cells tokens (new-cells)]
     (push-multicol boxes facts model kids 2 2560 0)
     (assert-eq (bl-tok-open tokens boxes) 0 "it was empty")
-    (assert-eq (cells-len tokens) 9
-               "three boxes, the room, the marker, the cap switch and a consumed cell per box (D1215)")
     (assert-eq (cells-at tokens 3) (lu-none) "no page room")
     (assert-eq (cells-at tokens 4) -1 "no box walked as a column")
     (assert-eq (cells-at tokens 5) 0 "and no measure capped (D1064)")
-    (assert-eq (cells-at tokens 7) 0 "and nothing consumed yet (D1215)")
-    (let [^I32 mark (cells-len tokens)]
+    (let [^I32 mark (cells-len tokens)
+          ^I32 consumed (bl-consumed-cell boxes 1)
+          ^I32 row-reach (bl-grid-reach-cell (bx-count boxes) 1)]
       (bl-tok-set tokens 1 7)
       (bl-tok-set tokens 1 9)
+      (bl-tok-set tokens consumed 128)
+      (bl-tok-set tokens row-reach 65)
       (assert-eq (bl-token-at tokens 1) 9 "the last write wins")
+      (assert-eq (cells-at tokens consumed) 128 "the box keeps its consumed size")
+      (assert-eq (cells-at tokens row-reach) 65 "the row offset has its own cell")
       (bl-tok-undo tokens mark)
-      (assert-eq (bl-token-at tokens 1) (fr-complete) "and every write is undone")
+      (assert-eq (bl-token-at tokens 1) (fr-complete) "the resume token is restored")
+      (assert-eq (cells-at tokens consumed) 0 "the consumed size is restored")
+      (assert-eq (cells-at tokens row-reach) 0 "the row offset is restored")
       (assert-eq (cells-len tokens) mark "its pairs dropped"))))
 
 ;; AND A MULTICOL LAYOUT LEAVES THE TOKEN ARENA AS IT FOUND IT (D1014): its

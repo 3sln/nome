@@ -6,7 +6,7 @@ namespace Nome;
 
 internal static class Fragment {
     public static int FrStride() {
-        return 24;
+        return 25;
     }
     public static int FlStride() {
         return 3;
@@ -67,6 +67,22 @@ internal static class Fragment {
     }
     public static int FfStripBlock() {
         return 23;
+    }
+    public static int FfGridReach() {
+        return 24;
+    }
+    public static int FrGridReachSet(Port.Cells frags, int frag, int reach) {
+        Port.CellsSet(frags, (frag * FrStride()) + FfGridReach(), reach);
+        return 0;
+    }
+    public static int FrGroupOnceSet(Port.Cells frags, int frag) {
+        return FrGridReachSet(frags, frag, -1);
+    }
+    public static int FrGroupOnce(Port.Cells frags, int frag) {
+        if (FrAt(frags, frag, FfGridReach()) == -1) {
+            return 1;
+        }
+        return 0;
     }
     public static int FrBandSet(Port.Cells frags, int frag, int start, int size) {
         Port.CellsSet(frags, (frag * FrStride()) + FfBandStart(), start);
@@ -237,6 +253,7 @@ internal static class Fragment {
         Port.CellsPush(frags, 0);
         Port.CellsPush(frags, -1);
         Port.CellsPush(frags, mode);
+        Port.CellsPush(frags, 0);
         Port.CellsPush(frags, 0);
         return row;
     }

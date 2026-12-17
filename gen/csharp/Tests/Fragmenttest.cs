@@ -182,7 +182,7 @@ public static class Fragmenttest {
         Port.AssertEq(extra, n, "and the row is the count before it");
         Fragment.FrAttach(lk, extra, 0, 0);
         Port.AssertEq(Fragment.FlCount(lk), l + 1, "attaching adds one link");
-        Port.AssertEq(Fragment.FrStride(), 24, "geometry, resolved physical edges, inline or block decoration strip, consumed block-size, visible band and flow mode");
+        Port.AssertEq(Fragment.FrStride(), 25, "geometry, edges, decoration strip, consumed block-size, visible band, flow mode and grid row reach");
         Port.AssertEq(Fragment.FlStride(), 3, "and a link is three");
         Fragment.FrReset(fr, lk);
         Port.AssertEq(Fragment.FrCount(fr), 0, "reset empties the fragments");

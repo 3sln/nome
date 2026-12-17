@@ -1,0 +1,30 @@
+small base
+go-oneprocess docs 100 pages 104 bytes 2207612 wall-s 2.3821 docs/wall-s 42.0 pages/wall-s 43.7
+        2.82 real         1.07 user         0.07 sys
+book48 base
+        6.80 real         2.41 user         0.13 sys
+small final
+go-oneprocess docs 100 pages 104 bytes 2207612 wall-s 2.3864 docs/wall-s 41.9 pages/wall-s 43.6
+        2.89 real         1.09 user         0.08 sys
+book48 final
+        5.69 real         2.40 user         0.17 sys
+small final
+go-oneprocess docs 100 pages 104 bytes 2207612 wall-s 1.8320 docs/wall-s 54.6 pages/wall-s 56.8
+        1.84 real         1.00 user         0.06 sys
+book48 final
+        7.68 real         2.42 user         0.12 sys
+small base
+go-oneprocess docs 100 pages 104 bytes 2207612 wall-s 2.0344 docs/wall-s 49.2 pages/wall-s 51.1
+        2.05 real         1.03 user         0.08 sys
+book48 base
+        4.89 real         2.35 user         0.14 sys
+small base
+go-oneprocess docs 100 pages 104 bytes 2207612 wall-s 2.0032 docs/wall-s 49.9 pages/wall-s 51.9
+        2.01 real         1.03 user         0.07 sys
+book48 base
+        9.34 real         2.51 user         0.13 sys
+small final
+go-oneprocess docs 100 pages 104 bytes 2207612 wall-s 2.2034 docs/wall-s 45.4 pages/wall-s 47.2
+        2.21 real         0.95 user         0.07 sys
+book48 final
+       12.78 real         2.59 user         0.23 sys

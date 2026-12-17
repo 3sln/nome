@@ -1274,15 +1274,13 @@ pub fn rd_tokens_in(frags: &mut crate::port::Cells, mut tokens: &mut crate::port
     // saw -- the footnote flow's own, which it copies before each page:
     // the three page cells as `bl-page-room` reads an absent one, then a
     // cell per box.
-    if crate::port::cells_len(tokens) < ((boxes * 2) + 3) {
-        if crate::port::cells_len(tokens) == boxes {
-            crate::port::cells_push(tokens, lu_none());
-            crate::port::cells_push(tokens, -1);
-            crate::port::cells_push(tokens, 0);
-            while crate::port::cells_len(tokens) < ((boxes * 2) + 3) {
-                crate::port::cells_push(tokens, 0);
-            }
-        }
+    if crate::port::cells_len(tokens) == boxes {
+        crate::port::cells_push(tokens, lu_none());
+        crate::port::cells_push(tokens, -1);
+        crate::port::cells_push(tokens, 0);
+    }
+    while crate::port::cells_len(tokens) < bl_pend_at(boxes) {
+        crate::port::cells_push(tokens, 0);
     }
     // D1629: THE PATH SUMMARY no longer describes the arena.
     if bl_pend_tagged(tokens, boxes) == 1 {
@@ -1310,9 +1308,8 @@ pub fn rd_tokens_in(frags: &mut crate::port::Cells, mut tokens: &mut crate::port
                 rd_tok_put(tokens, r#box, stop, log, logon);
                 // AND WHAT IT CONSUMED (D1215), beside the token:
                 // the consumed region past the page's three cells.
-                if crate::port::cells_len(tokens) >= ((boxes * 2) + 3) {
-                    rd_tok_put(tokens, (boxes + 3) + r#box, fr_at(frags, r, ff_consumed()), log, logon);
-                }
+                rd_tok_put(tokens, (boxes + 3) + r#box, fr_at(frags, r, ff_consumed()), log, logon);
+                rd_tok_put(tokens, bl_grid_reach_cell(boxes, r#box), fr_at(frags, r, ff_grid_reach()), log, logon);
             }
         }
         // AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT
@@ -1332,7 +1329,7 @@ pub fn rd_tokens_in(frags: &mut crate::port::Cells, mut tokens: &mut crate::port
                 // consumed cell, which a finished row otherwise
                 // clears.
                 if r#box >= 0 {
-                    if crate::port::cells_len(tokens) >= ((boxes * 2) + 3) {
+                    if crate::port::cells_len(tokens) >= bl_pend_at(boxes) {
                         rd_tok_put(tokens, (boxes + 3) + r#box, fr_band_out(frags, r), log, logon);
                     }
                 }
@@ -1347,7 +1344,7 @@ pub fn rd_tokens_in(frags: &mut crate::port::Cells, mut tokens: &mut crate::port
             if r#box < boxes {
                 rd_tok_put(tokens, r#box, bl_frame_unstarted(), log, logon);
                 if r#box >= 0 {
-                    if crate::port::cells_len(tokens) >= ((boxes * 2) + 3) {
+                    if crate::port::cells_len(tokens) >= bl_pend_at(boxes) {
                         rd_tok_put(tokens, (boxes + 3) + r#box, fr_at(frags, r, ff_consumed()), log, logon);
                     }
                 }
@@ -1402,12 +1399,12 @@ pub fn rd_token_room_in(mut tokens: &mut crate::port::Cells, boxes: i32, room: i
     // AND THE CONSUMED REGION (D1215) after them, one cell per box,
     // which `rd-tokens` writes and every later page keeps: built once,
     // the three cells rewritten in place after that.
-    if crate::port::cells_len(tokens) >= ((boxes * 2) + 3) {
+    if crate::port::cells_len(tokens) >= bl_pend_at(boxes) {
         // D1629: the path summary, where there is one, is kept.
         if bl_pend_tagged(tokens, boxes) == 1 {
             crate::port::cells_drop(tokens, bl_pend_end(boxes));
         } else {
-            crate::port::cells_drop(tokens, (boxes * 2) + 3);
+            crate::port::cells_drop(tokens, bl_pend_at(boxes));
         }
         rd_tok_put(tokens, boxes, room, log, logon);
         rd_tok_put(tokens, boxes + 1, -1, log, logon);
@@ -1423,7 +1420,7 @@ pub fn rd_token_room_in(mut tokens: &mut crate::port::Cells, boxes: i32, room: i
     crate::port::cells_push(tokens, room);
     crate::port::cells_push(tokens, -1);
     crate::port::cells_push(tokens, capped);
-    while crate::port::cells_len(tokens) < ((boxes * 2) + 3) {
+    while crate::port::cells_len(tokens) < bl_pend_at(boxes) {
         crate::port::cells_push(tokens, 0);
     }
     return 0;
@@ -1921,6 +1918,9 @@ pub fn rd_stuck_rows(frags: &mut crate::port::Cells, a0: i32, a1: i32, b0: i32, 
         if fr_at(frags, ra, ff_consumed()) != fr_at(frags, rb, ff_consumed()) {
             return 0;
         }
+        if fr_at(frags, ra, ff_grid_reach()) != fr_at(frags, rb, ff_grid_reach()) {
+            return 0;
+        }
         if fr_band_out(frags, ra) != fr_band_out(frags, rb) {
             return 0;
         }
@@ -1946,7 +1946,7 @@ pub fn rd_stuck_hash(tokens: &mut crate::port::Cells, nb: i32, base: i32, prime:
         c += 1;
     }
     c = nb + 3;
-    while (c < ((nb * 2) + 3)) && (c < tlen) {
+    while (c < bl_pend_at(nb)) && (c < tlen) {
         h = rd_stuck_mix(h, crate::port::cells_at(tokens, c), base, prime);
         c += 1;
     }
@@ -3036,8 +3036,13 @@ pub fn rd_table_repeat_windows_whole(boxes: &mut crate::port::Cells, kids: &mut 
     while p < np {
         let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
         if (r#box >= 0) && (r#box < nb) {
-            if crate::port::cells_at(st, r#box) < 0 {
-                crate::port::cells_set(st, r#box, rd_fp_at(placed, p, rd_fp_page()));
+            if crate::port::cells_at(st, r#box) == -1 {
+                let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+                if fr_group_once(frags, f) == 1 {
+                    crate::port::cells_set(st, r#box, -2);
+                } else {
+                    crate::port::cells_set(st, r#box, rd_fp_at(placed, p, rd_fp_page()));
+                }
             }
         }
         p += 1;
@@ -3067,7 +3072,7 @@ pub fn rd_table_repeat_windows_whole(boxes: &mut crate::port::Cells, kids: &mut 
         if group >= 0 {
             let first: i32 = crate::port::cells_at(st, group);
             let page: i32 = rd_fp_at(placed, p, rd_fp_page());
-            if tp_repeated(page - first) == 1 {
+            if (first >= 0) && (tp_repeated(page - first) == 1) {
                 if ((p * rd_lw_stride()) + rd_lw_rules()) < crate::port::cells_len(windows) {
                     count += rd_trw_copy(frags, placed, windows, st, hat, cat, p, r#box);
                 }
@@ -3094,8 +3099,13 @@ pub fn rd_table_repeat_page(boxes: &mut crate::port::Cells, model: &mut crate::p
         let p: i32 = crate::port::cells_at(perm, k);
         let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
         if (r#box >= 0) && (r#box < nb) {
-            if crate::port::cells_at(st, fat + r#box) < 0 {
-                crate::port::cells_set(st, fat + r#box, page);
+            if crate::port::cells_at(st, fat + r#box) == -1 {
+                let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+                if fr_group_once(frags, f) == 1 {
+                    crate::port::cells_set(st, fat + r#box, -2);
+                } else {
+                    crate::port::cells_set(st, fat + r#box, page);
+                }
             }
         }
         k += 1;

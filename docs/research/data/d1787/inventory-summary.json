@@ -1,0 +1,43 @@
+{
+ "baseline": "a03dde97348e8f4790b55a302665dc5125453a74",
+ "before": null,
+ "after": null,
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 459,
+   "identical": 459
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 459,
+   "identical": 459
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 458,
+   "identical": 458
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 458,
+   "identical": 458
+  }
+ },
+ "inputs": 1834,
+ "renders": 14672,
+ "identical": 1834,
+ "hosts_agree": true,
+ "changed": {},
+ "disagree": {},
+ "expect_after_identical": true,
+ "unbalanced": {},
+ "verdict": "PASS",
+ "reasons": []
+}

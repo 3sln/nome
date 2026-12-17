@@ -6,7 +6,7 @@ package com._3sln.nome;
 
 final class Fragment {
     public static int frStride() {
-        return 24;
+        return 25;
     }
     public static int flStride() {
         return 3;
@@ -67,6 +67,22 @@ final class Fragment {
     }
     public static int ffStripBlock() {
         return 23;
+    }
+    public static int ffGridReach() {
+        return 24;
+    }
+    public static int frGridReachSet(Port.Cells frags, int frag, int reach) {
+        Port.cellsSet(frags, (frag * frStride()) + ffGridReach(), reach);
+        return 0;
+    }
+    public static int frGroupOnceSet(Port.Cells frags, int frag) {
+        return frGridReachSet(frags, frag, -1);
+    }
+    public static int frGroupOnce(Port.Cells frags, int frag) {
+        if (frAt(frags, frag, ffGridReach()) == -1) {
+            return 1;
+        }
+        return 0;
     }
     public static int frBandSet(Port.Cells frags, int frag, int start, int size) {
         Port.cellsSet(frags, (frag * frStride()) + ffBandStart(), start);
@@ -237,6 +253,7 @@ final class Fragment {
         Port.cellsPush(frags, 0);
         Port.cellsPush(frags, -1);
         Port.cellsPush(frags, mode);
+        Port.cellsPush(frags, 0);
         Port.cellsPush(frags, 0);
         return row;
     }

@@ -1,0 +1,1 @@
+<!doctype html><style>@page{size:200px 100px;margin:0}body{margin:0}table{width:100%;border-spacing:0}td{padding:0}thead td{height:70px;background:red}tfoot td{height:50px;background:blue}tbody td{height:35px;background:lime}</style><table><thead><tr><td></td></tr></thead><tbody><tr><td></td></tr><tr><td></td></tr></tbody><tfoot><tr><td></td></tr></tfoot></table>

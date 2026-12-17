@@ -802,6 +802,42 @@
       "origin": "review-crasher",
       "note": "a wrapping column of a height no page holds whose items all fit came back finished at the page end, the rest of its height lost and what follows moved up (D1772, B32)",
       "answer_sha256": "67e7dcd70863c171fa4571a5413fa533d7e540d402cc8c9703d68a72d16b83d0"
+    },
+    {
+      "kind": 19,
+      "target": "Render",
+      "file": "crashers/Render-grid-height-rest.bin",
+      "sha256": "1e8c132e7a52f5801574aff3181be666a6bfb47e71c6ece7d143ebeed090fcb3",
+      "origin": "review-crasher",
+      "note": "A fragmented 700px grid needs another fragment for its height after two 300px rows (D1787, B35).",
+      "answer_sha256": "2d5668c84ae5fa2f6874ed26f4a49b10ac0737b1aa60c360372cebde0b796653"
+    },
+    {
+      "kind": 19,
+      "target": "Render",
+      "file": "crashers/Render-grid-min-height-rest.bin",
+      "sha256": "82b0a0becd232dac8fa4c3ccc9326ff13ca7a81fb0887050042057e9440962f9",
+      "origin": "review-crasher",
+      "note": "The same fragmentation consumes a minimum block size across fragments (D1787, B35).",
+      "answer_sha256": "2d5668c84ae5fa2f6874ed26f4a49b10ac0737b1aa60c360372cebde0b796653"
+    },
+    {
+      "kind": 19,
+      "target": "Render",
+      "file": "crashers/Render-grid-continuation-edge.bin",
+      "sha256": "fcaf8ec564e248236170846ee5406cf5f09973c9a7c50be176e34b901a5d8e2a",
+      "origin": "review-crasher",
+      "note": "The end edge of a resumed grid belongs on its own page when its rows fit (D1788, B25 item 81).",
+      "answer_sha256": "0c6dc14577012b0c2f73262b40a9505a24d94f5d9470102010aaf20bf5c07625"
+    },
+    {
+      "kind": 19,
+      "target": "Render",
+      "file": "crashers/Render-oversized-table-frame.bin",
+      "sha256": "c892e624dd06eee790282fb7468570a81d77cfe40006d9d1ecc44361300b7581",
+      "origin": "review-crasher",
+      "note": "An oversized repeated frame clips the body rows and loses the source footer (D1788, B25 item 81).",
+      "answer_sha256": "69fbe9ebd9a1b4abe181b33091b183950ec41bd989dae2c6780dd102d7e7ee2e"
     }
   ]
 }

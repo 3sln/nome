@@ -2732,17 +2732,23 @@ public static class Blocklayouttest {
         Port.Cells tokens = Port.NewCells();
         PushMulticol(boxes, facts, model, kids, 2, 2560, 0);
         Port.AssertEq(Blocklayout.BlTokOpen(tokens, boxes), 0, "it was empty");
-        Port.AssertEq(Port.CellsLen(tokens), 9, "three boxes, the room, the marker, the cap switch and a consumed cell per box (D1215)");
         Port.AssertEq(Port.CellsAt(tokens, 3), Lu.LuNone(), "no page room");
         Port.AssertEq(Port.CellsAt(tokens, 4), -1, "no box walked as a column");
         Port.AssertEq(Port.CellsAt(tokens, 5), 0, "and no measure capped (D1064)");
-        Port.AssertEq(Port.CellsAt(tokens, 7), 0, "and nothing consumed yet (D1215)");
         int mark = Port.CellsLen(tokens);
+        int consumed = Blocklayout.BlConsumedCell(boxes, 1);
+        int rowReach = Blocklayout.BlGridReachCell(Boxtree.BxCount(boxes), 1);
         Blocklayout.BlTokSet(tokens, 1, 7);
         Blocklayout.BlTokSet(tokens, 1, 9);
+        Blocklayout.BlTokSet(tokens, consumed, 128);
+        Blocklayout.BlTokSet(tokens, rowReach, 65);
         Port.AssertEq(Blocklayout.BlTokenAt(tokens, 1), 9, "the last write wins");
+        Port.AssertEq(Port.CellsAt(tokens, consumed), 128, "the box keeps its consumed size");
+        Port.AssertEq(Port.CellsAt(tokens, rowReach), 65, "the row offset has its own cell");
         Blocklayout.BlTokUndo(tokens, mark);
-        Port.AssertEq(Blocklayout.BlTokenAt(tokens, 1), Fragment.FrComplete(), "and every write is undone");
+        Port.AssertEq(Blocklayout.BlTokenAt(tokens, 1), Fragment.FrComplete(), "the resume token is restored");
+        Port.AssertEq(Port.CellsAt(tokens, consumed), 0, "the consumed size is restored");
+        Port.AssertEq(Port.CellsAt(tokens, rowReach), 0, "the row offset is restored");
         Port.AssertEq(Port.CellsLen(tokens), mark, "its pairs dropped");
     }
     [Xunit.Fact]

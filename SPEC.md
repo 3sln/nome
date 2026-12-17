@@ -2399,15 +2399,17 @@ This stage owns:
   `height` or `min-height`, a length track, or what a definite grid height
   stretches it to -- or a band of spanned grid rows whose items all fit, where
   every item fits or breaks legally, breaks in that slack too (the
-  container's consumed cell carrying what it took: a flex row's consumed
-  extent below its height, a grid's reach into its cut row in D1539's form,
-  so the continuation holds the row's rest; a continuation inside a grid's
-  first row does not take the grid's definite height again) -- : its items are
+  continuation carrying its progress into the row. A grid carries the row
+  offset separately from the box's consumed block size (D1787).
+  Earlier fragments' content-box sizes count toward the grid's specified
+  height or minimum height (CSS Grid 2 §13, CSS Break 3 §5.3). The grid
+  continues through any remaining space after its rows, then finishes
+  with its block-end edge (D1787, D1788). Its items are
   parallel flows (css-break-3 §2.1), each resumed from its own token, and the
   container's token is `bl-split-base` plus the row (or line) it stopped
   inside. An item that finished on an earlier page continues past its end,
   empty, stretched to the row; a cell whose lines are its own draws on each
-  fragment only the lines that fragment holds (D1351). A table's own block-start border, padding and outer `border-spacing` are on its first fragment and its block-end ones on its last (`box-decoration-break: slice`, the initial value, css-break-3 5.4; `clone` repeats them on every fragment, as before D1402); a fragment that does not finish the table keeps no room back for them -- except that a repeated header keeps the block-start edges and spacing on every fragment, and a repeated footer the block-end ones (css-tables-3 6.2: "user agents must leave room and if needed render the table top border"; D1420). A collapsed-border table's borders are sliced at each cut too (D1582): the table's own block-start border is drawn on its first fragment only and its block-end one on its last (a repeated header or footer keeps it), and a row broken at the cut draws no cell border there; a cut between rows is one edge of the whole grid, resolved once (CSS 2.1 17.6.2.1 over the earlier row's cells and the later row's), each fragment drawing its own half -- the start half at the foot of the earlier, the end half at the head of the later (D1592, `tp-whole-at`; local headless Chrome the same). A spanned band no page holds is split the same
+  fragment only the lines that fragment holds (D1351). A table's own block-start border, padding and outer `border-spacing` are on its first fragment and its block-end ones on its last (`box-decoration-break: slice`, the initial value, css-break-3 5.4; `clone` repeats them on every fragment, as before D1402); a fragment that does not finish the table keeps no room back for them -- except that a repeated header keeps the block-start edges and spacing on every fragment, and a repeated footer the block-end ones (css-tables-3 6.2: "user agents must leave room and if needed render the table top border"; D1420). A repeated frame that itself takes the entire page is laid out once in source row order, so the body and footer can continue on later fragments (D1788, CSS Break 3 §4.4 and CSS Tables 3 §6.2). A collapsed-border table's borders are sliced at each cut too (D1582): the table's own block-start border is drawn on its first fragment only and its block-end one on its last (a repeated header or footer keeps it), and a row broken at the cut draws no cell border there; a cut between rows is one edge of the whole grid, resolved once (CSS 2.1 17.6.2.1 over the earlier row's cells and the later row's), each fragment drawing its own half -- the start half at the foot of the earlier, the end half at the head of the later (D1592, `tp-whole-at`; local headless Chrome the same). A spanned band no page holds is split the same
   way (D1350, css-tables-3/css-grid-2 §12 fragmentation): the row the room
   ends in fills it and is the fragment's last, the rows wholly below it are
   left unstarted, every cell or item placed in a row up to it is laid out
@@ -3180,7 +3182,10 @@ So is such an item in a row no page holds that D1296 splits (D1531): where the
 row breaks with it -- another item stopped, a row follows it
 (`bl-grid-wantcut`), or it continues -- it is sliced at its room and shown from
 the slice's end, its rest sizing the row there; a last row of items that
-cannot break is still sliced whole with its container by the parent.
+cannot break can be sliced whole with its container on the grid's first
+fragment. Once the grid has a break token, its continuation keeps that
+progress and carries any remaining sliced block-end edge to the next
+fragment (D1788).
 Where such a row (or a split band of spanned rows) stops at the room, an item
 that cannot break and passes the room is sliced there even when a page would
 hold it, and shown from the slice's end on the next page (D1538,

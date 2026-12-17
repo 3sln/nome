@@ -2743,17 +2743,23 @@ fn test_the_token_overlay_is_undone() {
     let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
     push_multicol(boxes, facts, model, kids, 2, 2560, 0);
     crate::port::assert_eq(bl_tok_open(tokens, boxes), 0, "it was empty");
-    crate::port::assert_eq(crate::port::cells_len(tokens), 9, "three boxes, the room, the marker, the cap switch and a consumed cell per box (D1215)");
     crate::port::assert_eq(crate::port::cells_at(tokens, 3), lu_none(), "no page room");
     crate::port::assert_eq(crate::port::cells_at(tokens, 4), -1, "no box walked as a column");
     crate::port::assert_eq(crate::port::cells_at(tokens, 5), 0, "and no measure capped (D1064)");
-    crate::port::assert_eq(crate::port::cells_at(tokens, 7), 0, "and nothing consumed yet (D1215)");
     let mark: i32 = crate::port::cells_len(tokens);
+    let consumed: i32 = bl_consumed_cell(boxes, 1);
+    let row_reach: i32 = bl_grid_reach_cell(bx_count(boxes), 1);
     bl_tok_set(tokens, 1, 7);
     bl_tok_set(tokens, 1, 9);
+    bl_tok_set(tokens, consumed, 128);
+    bl_tok_set(tokens, row_reach, 65);
     crate::port::assert_eq(bl_token_at(tokens, 1), 9, "the last write wins");
+    crate::port::assert_eq(crate::port::cells_at(tokens, consumed), 128, "the box keeps its consumed size");
+    crate::port::assert_eq(crate::port::cells_at(tokens, row_reach), 65, "the row offset has its own cell");
     bl_tok_undo(tokens, mark);
-    crate::port::assert_eq(bl_token_at(tokens, 1), fr_complete(), "and every write is undone");
+    crate::port::assert_eq(bl_token_at(tokens, 1), fr_complete(), "the resume token is restored");
+    crate::port::assert_eq(crate::port::cells_at(tokens, consumed), 0, "the consumed size is restored");
+    crate::port::assert_eq(crate::port::cells_at(tokens, row_reach), 0, "the row offset is restored");
     crate::port::assert_eq(crate::port::cells_len(tokens), mark, "its pairs dropped");
 }
 #[test]

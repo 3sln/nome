@@ -64,7 +64,7 @@
             [nome.blocklayout :refer [bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-pend-clear bl-pend-clear-tag bl-pend-unknown-tag
-                                      bl-pend-at bl-pend-tagged bl-pend-end bl-pend-open
+                                      bl-pend-at bl-pend-tagged bl-pend-end bl-pend-open bl-grid-reach-cell
                                       bl-pend-listed bl-pend-count-at bl-pend-list-at
                                       bl-pend-parent-at bl-pend-slot-at bl-pend-slots
                                       bl-root-room bl-root-block bl-root-inline bl-root-margin
@@ -113,7 +113,7 @@
                                    ff-inline-size ff-padding ff-border
                                    fr-complete fr-is-complete fr-resume-at
                                    fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed fr-pf-is-wait fr-note-anchor
-                                   fr-push fr-no-baseline ff-mode ff-flow ff-turned-shift ff-consumed]]
+                                   fr-push fr-no-baseline ff-mode ff-flow ff-turned-shift ff-consumed ff-grid-reach fr-group-once]]
             [nome.floats :refer [fl-side-frame-start fl-side-frame-end]]
             [nome.geom :refer [gm-width gm-height gm-x gm-y]]
             [nome.limits :refer [lk-pages lk-work lk-bound lk-work-charge]]
@@ -1435,13 +1435,12 @@
   (comment "saw -- the footnote flow's own, which it copies before each page:")
   (comment "the three page cells as `bl-page-room` reads an absent one, then a")
   (comment "cell per box.")
-  (if (< (cells-len tokens) (+ (* boxes 2) 3))
-    (if (== (cells-len tokens) boxes)
-      (do (cells-push tokens (lu-none))
-          (cells-push tokens -1)
-          (cells-push tokens 0)
-          (while (< (cells-len tokens) (+ (* boxes 2) 3))
-            (cells-push tokens 0)))))
+  (if (== (cells-len tokens) boxes)
+    (do (cells-push tokens (lu-none))
+        (cells-push tokens -1)
+        (cells-push tokens 0)))
+  (while (< (cells-len tokens) (bl-pend-at boxes))
+    (cells-push tokens 0))
   (comment "D1629: THE PATH SUMMARY no longer describes the arena.")
   (if (== (bl-pend-tagged tokens boxes) 1)
     (do (rd-tok-put tokens (bl-pend-at boxes) (bl-pend-unknown-tag) log logon)
@@ -1464,9 +1463,10 @@
                 (do (rd-tok-put tokens box stop log logon)
                     (comment "AND WHAT IT CONSUMED (D1215), beside the token:")
                     (comment "the consumed region past the page's three cells.")
-                    (if (>= (cells-len tokens) (+ (* boxes 2) 3))
-                      (rd-tok-put tokens (+ (+ boxes 3) box)
-                                  (fr-at frags r (ff-consumed)) log logon)))))
+                    (rd-tok-put tokens (+ (+ boxes 3) box)
+                                (fr-at frags r (ff-consumed)) log logon)
+                    (rd-tok-put tokens (bl-grid-reach-cell boxes box)
+                                (fr-at frags r (ff-grid-reach)) log logon))))
             (comment "AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT")
             (comment "STOPPED (D1013): a paragraph that broke at the foot of")
             (comment "one column and ended in the next has both on this page,")
@@ -1484,7 +1484,7 @@
                     (comment "consumed cell, which a finished row otherwise")
                     (comment "clears.")
                     (if (>= box 0)
-                      (if (>= (cells-len tokens) (+ (* boxes 2) 3))
+                      (if (>= (cells-len tokens) (bl-pend-at boxes))
                         (rd-tok-put tokens (+ (+ boxes 3) box)
                                     (fr-band-out frags r) log logon))))))
             (comment "D1591: AND A BOX PUSHED WHOLE to the next fragmentainer")
@@ -1496,7 +1496,7 @@
               (if (< box boxes)
                 (do (rd-tok-put tokens box (bl-frame-unstarted) log logon)
                     (if (>= box 0)
-                      (if (>= (cells-len tokens) (+ (* boxes 2) 3))
+                      (if (>= (cells-len tokens) (bl-pend-at boxes))
                         (rd-tok-put tokens (+ (+ boxes 3) box)
                                     (fr-at frags r (ff-consumed)) log logon))))))
             (comment "AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its")
@@ -1547,11 +1547,11 @@
   (comment "AND THE CONSUMED REGION (D1215) after them, one cell per box,")
   (comment "which `rd-tokens` writes and every later page keeps: built once,")
   (comment "the three cells rewritten in place after that.")
-  (if (>= (cells-len tokens) (+ (* boxes 2) 3))
+  (if (>= (cells-len tokens) (bl-pend-at boxes))
     (do (comment "D1629: the path summary, where there is one, is kept.")
         (if (== (bl-pend-tagged tokens boxes) 1)
           (cells-drop tokens (bl-pend-end boxes))
-          (cells-drop tokens (+ (* boxes 2) 3)))
+          (cells-drop tokens (bl-pend-at boxes)))
         (rd-tok-put tokens boxes room log logon)
         (rd-tok-put tokens (+ boxes 1) -1 log logon)
         (rd-tok-put tokens (+ boxes 2) capped log logon)
@@ -1563,7 +1563,7 @@
   (cells-push tokens room)
   (cells-push tokens -1)
   (cells-push tokens capped)
-  (while (< (cells-len tokens) (+ (* boxes 2) 3))
+  (while (< (cells-len tokens) (bl-pend-at boxes))
     (cells-push tokens 0))
   (return 0))
 
@@ -1963,6 +1963,7 @@
         (if (!= (fr-at frags ra (ff-box)) (fr-at frags rb (ff-box))) (return 0))
         (if (!= (fr-at frags ra (ff-break)) (fr-at frags rb (ff-break))) (return 0))
         (if (!= (fr-at frags ra (ff-consumed)) (fr-at frags rb (ff-consumed))) (return 0))
+        (if (!= (fr-at frags ra (ff-grid-reach)) (fr-at frags rb (ff-grid-reach))) (return 0))
         (if (!= (fr-band-out frags ra) (fr-band-out frags rb)) (return 0))
         (set i (+ i 1))))
     (return 1)))
@@ -1984,7 +1985,7 @@
       (do (set h (rd-stuck-mix h (cells-at tokens c) base prime))
           (set c (+ c 1))))
     (set c (+ nb 3))
-    (while (and (< c (+ (* nb 2) 3)) (< c tlen))
+    (while (and (< c (bl-pend-at nb)) (< c tlen))
       (do (set h (rd-stuck-mix h (cells-at tokens c) base prime))
           (set c (+ c 1))))
     (if (>= tlen (bl-pend-end nb))
@@ -3185,8 +3186,11 @@
     (while (< p np)
       (do (let [^I32 box (rd-fp-at placed p (rd-fp-box))]
             (if (and (>= box 0) (< box nb))
-              (if (< (cells-at st box) 0)
-                (cells-set st box (rd-fp-at placed p (rd-fp-page))))))
+              (if (== (cells-at st box) -1)
+                (let [^I32 f (rd-fp-at placed p (rd-fp-frag))]
+                  (if (== (fr-group-once frags f) 1)
+                    (cells-set st box -2)
+                    (cells-set st box (rd-fp-at placed p (rd-fp-page))))))))
           (set p (+ p 1))))
     (set p 0)
     (while (< p np)
@@ -3206,7 +3210,7 @@
           (if (>= group 0)
             (let [^I32 first (cells-at st group)
                   ^I32 page (rd-fp-at placed p (rd-fp-page))]
-              (if (== (tp-repeated (- page first)) 1)
+              (if (and (>= first 0) (== (tp-repeated (- page first)) 1))
                 (if (< (+ (* p (rd-lw-stride)) (rd-lw-rules)) (cells-len windows))
                   (set count (+ count (rd-trw-copy frags placed windows st hat cat p box))))))))
         (set p (+ p 1))))
@@ -3234,8 +3238,11 @@
     (while (< k hi)
       (do (let [^I32 p (cells-at perm k) ^I32 box (rd-fp-at placed p (rd-fp-box))]
             (if (and (>= box 0) (< box nb))
-              (if (< (cells-at st (+ fat box)) 0)
-                (cells-set st (+ fat box) page))))
+              (if (== (cells-at st (+ fat box)) -1)
+                (let [^I32 f (rd-fp-at placed p (rd-fp-frag))]
+                  (if (== (fr-group-once frags f) 1)
+                    (cells-set st (+ fat box) -2)
+                    (cells-set st (+ fat box) page))))))
           (set k (+ k 1))))
     (set k lo)
     (while (< k hi)

@@ -2995,7 +2995,7 @@ func main() {
         e:=mustNome(nomeapi.New(nomeapi.NewConfig().Limit("pages",200)))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         css:=`<style>body{margin:0}.b{background:blue}.g{background:lime}.r{background:red}.y{background:yellow}.k{background:black}</style>`
-        all:=func(body string) string {
+        all:=func(body string, visibleOnly ...bool) string {
             d:=mustNome(e.Expand(css+body));mustNome(d.Resolve(e));pr,err:=e.Project(d,med)
             if err!=nil {m:=err.Error();if len(m)>40 {m=m[:40]};return "ERROR "+m}
             var r []string
@@ -3007,6 +3007,7 @@ func main() {
                     if k=="" {continue}
                     p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
                     for q:=int32(1);q<4;q++ {x,y:=port.CellsAt(t,p+2+q*2),port.CellsAt(t,p+3+q*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    if len(visibleOnly)>0 && visibleOnly[0] && (y0>=med.NextRoom || y1<=0) {continue}
                     out=append(out,k+fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
                 }
                 r=append(r,"p"+fmt.Sprint(pg)+"["+strings.Join(out," ")+"]")
@@ -3040,6 +3041,34 @@ func main() {
         // Two columns: the second row's two items sliced together.
         check("B31: a sliced last row of two items (D1771)",all(`<div style="display:grid;grid-template-columns:1fr 1fr"><div class=b style="`+H+`"></div><div class=y style="height:50px"></div><div class=g style="`+H+`"></div><div class=r style="`+H+`"></div></div>`),
             "3 p0[b0,0,12800,19200 y12800,0,12800,3200] p1[b0,-12800,12800,19200 y12800,0,12800,0 g0,6400,12800,19200 r12800,6400,12800,19200] p2[g0,-6400,12800,19200 r12800,-6400,12800,19200]")
+        // A resumed row takes 100px on page two. The 90px second row
+        // fits there, and the 30px end border must finish the grid on page three.
+        gridEdge := `<div style="display:grid;border-bottom:30px solid black"><div class=b style="`+H+`"></div><div class=g style="height:90px"></div></div><div class=r style="height:20px"></div>`
+        check("grid continuation keeps its end edge without replaying rows (D1788)",all(gridEdge,true),
+            "3 p0[b0,0,25600,19200] p1[b0,-12800,25600,19200 g0,6400,25600,5760] p2[k0,0,25600,1920 r0,1920,25600,1280]")
+
+        // A 700px grid on 200px pages consumes 200 + 200 + 200 + 100px.
+        // Its two 300px rows occupy the first three pages. Only the grid's
+        // background extends onto page four, and the sibling starts at 100px.
+        definiteGrid := func(size string) string {
+            return `<div class=y style="display:grid;grid-template-rows:300px 300px;`+size+`:700px"><div class=b style="`+H+`"></div><div class=g style="`+H+`"></div></div><div class=r style="height:20px"></div>`
+        }
+        wantGrid := "4 p0[y0,0,25600,12800 b0,0,25600,19200] p1[y0,0,25600,12800 b0,-12800,25600,19200 g0,6400,25600,19200] p2[y0,0,25600,12800 g0,-6400,25600,19200] p3[y0,0,25600,6400 r0,6400,25600,1280]"
+        check("B35: a fragmented grid carries its height past its last row (D1787)",all(definiteGrid("height")),wantGrid)
+        check("B35: a fragmented grid carries its minimum height (D1787)",all(definiteGrid("min-height")),wantGrid)
+
+        // Two 200px columns on each page consume the same 700px.
+        // The second column on the last page starts with 100px of grid.
+        gridColumns := `<div style="columns:2;column-gap:0;column-fill:auto">`+definiteGrid("height")+`</div>`
+        check("B35: a grid carries row and height progress between columns (D1787)",all(gridColumns),
+            "2 p0[y0,0,12800,12800 y12800,0,12800,12800 b0,0,12800,19200 b12800,-12800,12800,19200 g12800,6400,12800,19200] p1[y0,0,12800,12800 y12800,0,12800,6400 r12800,6400,12800,1280 g0,-6400,12800,19200]")
+
+        // The 150px of slack after the first 50px row counts against the
+        // height too. A forced row break leaves 300px of the 500px grid.
+        forcedGrid := `<div class=y style="display:grid;height:500px;grid-template-rows:50px 50px"><div class=b></div><div class=g style="break-before:page"></div></div><div class=r style="height:20px"></div>`
+        check("B35: space left by a forced row break consumes grid height (D1787)",all(forcedGrid),
+            "3 p0[y0,0,25600,12800 b0,0,25600,3200] p1[y0,0,25600,12800 g0,0,25600,3200] p2[y0,0,25600,6400 r0,6400,25600,1280]")
+
         // B32: a `flex-wrap: wrap` column of `height: 500px` whose items all
         // end on page one. Main collected its lines against the room
         // (`wsplit`, D1349), every item placed, and the column came back
@@ -3323,9 +3352,10 @@ func main() {
         g1:=`<div style="display:grid;height:500px;grid-template-rows:auto auto 1fr"><div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=g></div></div>`
         check("D1431 bounded grid: a definite height's fr row reads every row -- D1587: the `1fr` row breaks in its slack below the red row, 50px + 150px (Chrome breaks the red row's sized item too)",all(g1),"3 p0[b 0,0,25600,9600][r ][g ] p1[b ][r 0,0,25600,9600][g 0,9600,25600,3200] p2[b ][r ][g 0,0,25600,9600] sliced 0")
         // And `align-content:end` moves every row by the whole grid's free
-        // space (180px), page two included.
+        // space (180px), page two included. D1787: the 500px grid has another
+        // 100px of its own height after two 200px fragments.
         g2:=`<div style="display:grid;height:500px;align-content:end"><div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=g style="height:20px"></div></div>`
-        check("D1431 bounded grid: a definite height's align-content reads every row",all(g2),"2 p0[b 0,11520,25600,9600][r ][g ] p1[b ][r 0,11520,25600,9600][g 0,21120,25600,1280] sliced 0")
+        check("D1431 bounded grid: a definite height's align-content reads every row",all(g2),"3 p0[b 0,11520,25600,9600][r ][g ] p1[b ][r 0,11520,25600,9600][g 0,21120,25600,1280] p2[b ][r ][g ] sliced 0")
         // `min-height:250px` is below the 300px of rows, so nothing stretches;
         // page two's window alone (150px) is below it, and the run falls back.
         g3:=`<div style="display:grid;min-height:250px"><div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=g></div></div>`
@@ -10145,17 +10175,20 @@ func main() {
 	check("production tables: the complete header/footer frame is reserved on every page",
 		pagedTableGeometry(frameCSS, framedRows),
 		"3 0:-65536:0,0,12800,1280 0:-16711936:0,1280,12800,2240 0:-16776961:0,3520,12800,1280 1:-65536:0,0,12800,1280 1:-16711936:0,1280,12800,2240 1:-16776961:0,3520,12800,1280 2:-65536:0,0,12800,1280 2:-16711936:0,1280,12800,2240 2:-16776961:0,3520,12800,1280")
-	// D1737 (ST43): its last fragment is no longer sliced. A complete table
-	// continuation taken for a monolith was laid out again whole from its
-	// FIRST row on the slice's next page: that third page drew the first
-	// row's foot and the second row again (already whole on page two) above
-	// a footer at 40px -- not page two's overflow but a ghost of the table.
-	// Each page now holds the frame and one row, the frame's overflow past
-	// the page's end cut there on BOTH pages (page one's always was).
-	check("production tables: an oversized repeated frame still takes a body row, each row on one page (D1296, D1737)",
-		pagedTableGeometry(`thead td{height:70px}tfoot td{height:50px}tbody td{height:35px}`,
-			strings.Replace(framedRows, `<tr><td style="background:lime"></td></tr>`, "", 1)),
-		"2 0:-65536:0,0,12800,4480 0:-16711936:0,4480,12800,2240 0:-16776961:0,6720,12800,3200 1:-65536:0,0,12800,4480 1:-16711936:0,4480,12800,2240 1:-16776961:0,6720,12800,3200")
+	// D1788: the 120px frame alone is taller than a 100px page, so
+	// its source rows stay in flow and no header or footer is repeated.
+	// With tr{break-inside:avoid}, the 70px header and 50px footer each
+	// take a page and the two 35px body rows share the page between them.
+	oversizedFrame := strings.Replace(framedRows, `<tr><td style="background:lime"></td></tr>`, "", 1)
+	oversizedFrameCSS := `thead td{height:70px}tfoot td{height:50px}tbody td{height:35px}`
+	check("production tables: an oversized repeated frame keeps all source rows (D1788)",
+		pagedTableGeometry(oversizedFrameCSS, oversizedFrame),
+		"3 0:-65536:0,0,12800,4480 1:-16711936:0,0,12800,2240 1:-16711936:0,2240,12800,2240 2:-16776961:0,0,12800,3200")
+	// A body row allowed to break fills the 30px below the header. Its
+	// last 5px, the second row and the footer use 90px on the next page.
+	check("production tables: an oversized repeated frame lets a body row continue (D1788)",
+		pagedTableGeometry(`tr{break-inside:auto}`+oversizedFrameCSS, oversizedFrame),
+		"2 0:-65536:0,0,12800,4480 0:-16711936:0,4480,12800,1920 1:-16711936:0,0,12800,320 1:-16711936:0,320,12800,2240 1:-16776961:0,2560,12800,3200")
 	check("production tables: header/footer-only tables produce one fragment",
 		pagedTableGeometry(`thead td,tfoot td{height:20px}`, `<table><thead><tr><td style="background:red"></td></tr></thead><tfoot><tr><td style="background:blue"></td></tr></tfoot></table>`),
 		"1 0:-65536:0,0,12800,1280 0:-16776961:0,1280,12800,1280")

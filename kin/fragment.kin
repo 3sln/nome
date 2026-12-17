@@ -44,7 +44,7 @@
 
 ;; --------------------------------------------------------------- the rows
 
-(defn ^:pub ^I32 fr-stride [] (return 24))
+(defn ^:pub ^I32 fr-stride [] (return 25))
 (defn ^:pub ^I32 fl-stride [] (return 3))
 
 ;; WHICH BOX THIS IS A FRAGMENT OF, or -1. A fragment with no box is one
@@ -124,6 +124,22 @@
 ;; top or left, so a `vertical-rl` box counts from the strip's left end) and
 ;; `ff-strip-size` that extent. Written after placement (`ir-block-strips`).
 (defn ^:pub ^I32 ff-strip-block [] (return 23))
+
+;; D1787: progress into a split grid row, separate from progress toward the
+;; grid container's block size. A positive value encodes the offset plus one.
+;; Table group fragments can reuse this cell to record disabled repetition.
+(defn ^:pub ^I32 ff-grid-reach [] (return 24))
+
+(defn ^:pub ^I32 fr-grid-reach-set [^:mut ^Cells frags ^I32 frag ^I32 reach]
+  (cells-set frags (+ (* frag (fr-stride)) (ff-grid-reach)) reach)
+  (return 0))
+
+(defn ^:pub ^I32 fr-group-once-set [^:mut ^Cells frags ^I32 frag]
+  (return (fr-grid-reach-set frags frag -1)))
+
+(defn ^:pub ^I32 fr-group-once [^Cells frags ^I32 frag]
+  (if (== (fr-at frags frag (ff-grid-reach)) -1) (return 1))
+  (return 0))
 
 (defn ^:pub ^I32 fr-band-set [^:mut ^Cells frags ^I32 frag ^I32 start ^I32 size]
   (cells-set frags (+ (* frag (fr-stride)) (ff-band-start)) start)
@@ -279,7 +295,7 @@
     (cells-push frags 0)
     (cells-push frags 0) (cells-push frags -1)
     (cells-push frags mode)
-    (cells-push frags 0)
+    (cells-push frags 0) (cells-push frags 0)
     (return row)))
 
 (defn ^I32 clamp-len [^I32 v]
