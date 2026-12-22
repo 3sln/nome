@@ -2068,7 +2068,24 @@ final class Flowpage {
         }
         return 0;
     }
-    public static int fgAdjust(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells base, Port.Cells frames, Port.Cells placed, Port.Cells lines, Port.Cells brk, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int nominal, int mode, int dir, Port.Cells hkeys, Port.Cells hvals, Port.Cells windows) {
+    public static int fgAllHanded(Port.Cells frames, Port.Cells insets, int prog, int mode, Port.Cells keys, int pages) {
+        if (pages != (Port.cellsLen(frames) / Footpayload.fpdFrameStride())) {
+            return 0;
+        }
+        int page = 0;
+        while (page < pages) {
+            int at = (page * Footpayload.fpdFrameStride()) + 1;
+            int width = Port.cellsAt(frames, at + Pagectx.pcxGeoInlineField(mode));
+            int height = Port.cellsAt(frames, at + Pagectx.pcxGeoRoomField(mode));
+            int side = fgPageSide(insets, page, prog);
+            if (fgGeoFind(keys, width, height, side) < 0) {
+                return 0;
+            }
+            page += 1;
+        }
+        return 1;
+    }
+    public static int fgAdjust(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells base, Port.Cells frames, Port.Cells placed, Port.Cells lines, Port.Cells brk, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int nominal, int mode, int dir, Port.Cells hkeys, Port.Cells hvals, Port.Cells windows, int begin, int stop) {
         Port.Cells actual = Port.newCells();
         Port.Cells widths = Port.newCells();
         Port.Cells keys = Port.newCells();
@@ -2082,16 +2099,16 @@ final class Flowpage {
         Port.Cells heads = Port.newCells();
         Port.Cells next = Port.newCells();
         int count = Round.rdFpCount(placed);
-        int page = 0;
+        int page = begin;
         int p = count - 1;
-        int pages = Port.cellsLen(frames) / Footpayload.fpdFrameStride();
-        Port.cellsFill(heads, pages, -1);
+        int pages = stop;
+        Port.cellsFill(heads, pages - begin, -1);
         Port.cellsFill(next, count, -1);
         while (p >= 0) {
             int at = Round.rdFpAt(placed, p, Round.rdFpPage());
-            if ((at >= 0) && (at < pages)) {
-                Port.cellsSet(next, p, Port.cellsAt(heads, at));
-                Port.cellsSet(heads, at, p);
+            if ((at >= begin) && (at < pages)) {
+                Port.cellsSet(next, p, Port.cellsAt(heads, at - begin));
+                Port.cellsSet(heads, at - begin, p);
             }
             p -= 1;
         }
@@ -2127,7 +2144,7 @@ final class Flowpage {
                 prevHeight = height;
                 prevSide = side;
             }
-            p = Port.cellsAt(heads, page);
+            p = Port.cellsAt(heads, page - begin);
             while (p >= 0) {
                 int b = Round.rdFpAt(placed, p, Round.rdFpBox());
                 int rules = Round.rdLwAt(windows, p, Round.rdLwRules());
@@ -2174,14 +2191,14 @@ final class Flowpage {
         Port.Cells widths = Port.newCells();
         fgContent(model, boxes, kids, root, width, dir, widths);
         Round.rdLineWindows(frags, placed, lines, heights, model, brk, Port.newCells(), windows);
-        fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows);
+        fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows, 0, Port.cellsLen(frames) / Footpayload.fpdFrameStride());
         return 0;
     }
     public static int fgBands(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells budget, Port.Cells placed, Port.Cells frags, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells shapes, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int mode, int dir, Port.Cells hkeys, Port.Cells hvals, int ordinal, Port.Cells windows, Port.Cells origins, Port.Cells bands) {
         Port.Cells widths = Port.newCells();
         fgContent(model, boxes, kids, root, width, dir, widths);
         Round.rdLineWindows(frags, placed, lines, heights, model, brk, Port.newCells(), windows);
-        fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows);
+        fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows, 0, Port.cellsLen(frames) / Footpayload.fpdFrameStride());
         return Round.rdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
     }
 }

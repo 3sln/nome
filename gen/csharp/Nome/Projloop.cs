@@ -2289,7 +2289,99 @@ internal static class Projloop {
         Port.CellsAppend(@out, state, 0, Port.CellsLen(state));
         return Port.CellsLen(pagefrags);
     }
-    internal static int PjRun(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells shapes, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells @out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells cimg, int carry) {
+    internal static int PjWhyReusable() {
+        return 11;
+    }
+    internal static int PjWhyRound() {
+        return 12;
+    }
+    internal static int PjWhyExtraPlacements() {
+        return 13;
+    }
+    internal static int PjWhyTextRecord() {
+        return 14;
+    }
+    internal static int PjWhyFrame() {
+        return 15;
+    }
+    internal static int PjWhyPosition() {
+        return 16;
+    }
+    internal static int PjWhyMulticol() {
+        return 17;
+    }
+    internal static int PjBatchReason(int owned, int pages, int finalPass, int layouts, int early, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells imgs, Port.Cells cimg, Port.Cells model, Port.Cells placed, Port.Cells texts, Port.Cells atomics, Port.Cells stats, Port.Cells links, Port.Cells frames, Port.Cells insets, int prog, int mode, Port.Cells keys) {
+        if ((owned == 0) || (pages <= Pjwindow.PwPages())) {
+            return PjWhyReusable();
+        }
+        if ((finalPass == 0) || ((layouts != 1) || (early == 0))) {
+            return PjWhyRound();
+        }
+        if (((Port.CellsLen(atomics) > 0) || (Port.CellsLen(stats) > 5)) || ((Port.CellsLen(links) > 0) || (Port.CellsLen(cimg) > 0))) {
+            return PjWhyExtraPlacements();
+        }
+        if (Pjwindow.PwSimpleText(texts) == 0) {
+            return PjWhyTextRecord();
+        }
+        if (Flowpage.FgAllHanded(frames, insets, prog, mode, keys, pages) == 0) {
+            return PjWhyFrame();
+        }
+        int b = 0;
+        while (b < Boxtree.BxCount(boxes)) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if ((el >= 0) && (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) >= 0)) {
+                return PjWhyPosition();
+            }
+            if (Multicol.MuIsMulticol(Blocklayout.BmAt(model, b, Blocklayout.BmMcWidth()), Blocklayout.BmAt(model, b, Blocklayout.BmMcCount())) == 1) {
+                return PjWhyMulticol();
+            }
+            b += 1;
+        }
+        return Emitloop.EpWindowReason(boxes, kids, nodes, attrs, text, t, rows, lens, imgs, Port.NewCells(), placed, pages, Port.NewCells());
+    }
+    internal static int PjBatches(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int room, int mode, int dir, Port.Cells keys, Port.Cells vals, Port.Cells frags, Port.Cells links, Port.Cells roots, Port.Cells sizes, int count, Port.Cells index, Port.Cells shapes, Port.Cells bands) {
+        Port.Cells next = Port.NewCells();
+        Port.Cells parent = Port.NewCells();
+        Port.Cells repeats = Port.NewCells();
+        Port.Cells slots = Port.NewCells();
+        Port.Cells xy = Port.NewCells();
+        int pages = Port.CellsLen(roots);
+        int pg = 0;
+        Pjwindow.PwDirectoryOpen(index, slots, count);
+        Flowpage.FgContent(model, boxes, kids, root, width, dir, Port.NewCells());
+        Port.CellsFill(next, Boxtree.BxCount(boxes), 0);
+        if (tables > 0) {
+            Round.RdRepeatBegin(boxes, kids, parent, repeats);
+        }
+        while (pg < pages) {
+            int begin = pg;
+            int stop = pg + Pjwindow.PwPages();
+            Port.Cells local = Port.NewCells();
+            Port.Cells windows = Port.NewCells();
+            if (stop > pages) {
+                stop = pages;
+            }
+            while (pg < stop) {
+                Round.RdPlacePageIn(frags, links, sizes, model, facts, Port.CellsAt(roots, pg), pg, width, room, Round.RdIsFirst(pg), local);
+                pg += 1;
+            }
+            Round.RdLineWindowsCore(frags, local, lines, heights, model, brk, next, windows, 0);
+            Flowpage.FgAdjust(boxes, kids, facts, raw, model, frames, local, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, keys, vals, windows, begin, stop);
+            if (tables > 0) {
+                Round.RdRepeatBatch(boxes, model, brk, frags, local, windows, parent, repeats);
+            }
+            int many = Round.RdFpCount(local);
+            Pjwindow.PwRecord(local, frags, windows, 0, many, index, slots, xy, shapes, bands);
+            if (Running.RnBgOracle() == 1) {
+                Pjwindow.PwScrub(local);
+                Pjwindow.PwScrub(windows);
+            }
+            Port.CellsRelease(local);
+            Port.CellsRelease(windows);
+        }
+        return Pjwindow.PwDirectoryClose(index, xy);
+    }
+    internal static int PjRun(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells shapes, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells @out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells cimg, int carry, int owned) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
         // says the state settled or cycled, then every placement the
@@ -2411,6 +2503,12 @@ internal static class Projloop {
         int pfloats = 0;
         int cacheEarly = 0;
         int cacheMissed = 0;
+        Port.Cells directory = Port.NewCells();
+        Port.Cells shapesOut = Port.NewCells();
+        Port.Cells bandsOut = Port.NewCells();
+        int encoded = 0;
+        int batch = 0;
+        int sliced = -1;
         int textFinal = 0;
         int finalMissed = 0;
         int going = 1;
@@ -2671,6 +2769,17 @@ internal static class Projloop {
             Port.CellsRelease(tlmemo);
             cacheEarly = 1;
         }
+        // The one-layout prediction excludes footnotes. Only a note
+        // binding reads runs during the flow. Give back the pass's
+        // dense glyphs now, even though page membership is not known.
+        if (((owned == 1) && (Running.RnBgOracle() == 0)) && (((textFinal == 1) && (cacheEarly == 1)) && ((Port.CellsLen(runs) > 1048576) && (Pjwindow.PwSimpleText(texts) == 1)))) {
+            Port.Cells stream = Port.NewCells();
+            Pjwindow.PwEncode(texts, runs, stream);
+            Port.CellsSwap(runs, stream);
+            Port.CellsRelease(stream);
+            Port.CellsTrim(runs);
+            encoded = 1;
+        }
         Round.RdBandsBegin(hist, hix);
         while (going == 1) {
             layouts += 1;
@@ -2769,6 +2878,10 @@ internal static class Projloop {
             // return its last layout with a different round's state.
             if ((going == 1) && (rounds >= maxRounds)) {
                 Port.LimitBreach(Limits.LkRounds(), rounds);
+            }
+            if ((going == 1) && (encoded == 1)) {
+                Pjwindow.PwRestore(texts, runs);
+                encoded = 0;
             }
             // THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED.
             if (going == 1) {
@@ -2907,7 +3020,6 @@ internal static class Projloop {
         Port.CellsRelease(tpd);
         Port.CellsRelease(twc);
         Port.CellsRelease(rwindows);
-        Port.CellsRelease(rplaced);
         Port.CellsRelease(pbudget);
         Port.CellsRelease(changedParagraphs);
         Port.CellsRelease(priorSections);
@@ -2929,131 +3041,166 @@ internal static class Projloop {
         // atomic inline (D927) and inline-block (D944) inside it.
         Port.CellsDrop(placed, 0);
         Port.CellsDrop(windows, 0);
-        Round.RdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, placed);
-        Round.RdPlaceOut(frags, links, noteout, placed);
-        if (flow == 1) {
-            int windowProg = Round.RdProjectionProgression(brk, broot, mode, dir);
-            Flowpage.FgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, pinsets, windowProg, broot, inline, mode, dir, hkeys, hvals, windows);
-        } else {
-            Round.RdLineWindows(frags, placed, lines, heights, model, brk, Port.NewCells(), windows);
+        int progOut = Round.RdProjectionProgression(brk, broot, mode, dir);
+        int occurrences = Round.RdFpCount(rplaced);
+        int batchWhy = PjBatchReason(owned, Port.CellsLen(pagefrags), textFinal, layouts, cacheEarly, boxes, kids, nodes, attrs, text, t, rows, lens, imgs, cimg, model, rplaced, texts, atomics, tstat, tlinks, pframes, pinsets, progOut, mode, hkeys);
+        if (batchWhy == 0) {
+            Port.Cells original = Port.NewCells();
             if (Running.RnBgOracle() == 1) {
-                Port.Cells w2 = Port.NewCells();
-                Round.RdLineWindowsWhole(frags, placed, lines, heights, model, brk, Port.NewCells(), w2);
-                if (PjCellsSame(windows, w2) == 0) {
-                    throw new System.ArgumentException("BG1b oracle: the page-incremental line windows differ");
-                }
+                Port.CellsAppend(original, frags, 0, Port.CellsLen(frags));
+            }
+            Blocklayout.BmCompleteFragmentEdges(model, facts, frags, mode);
+            Inlinerect.IrBlockStrips(boxes, kids, model, brk, t, rows, frags, rplaced);
+            Port.CellsRelease(rplaced);
+            sliced = Fragment.FrSlicedCount(frags);
+            PjBatches(boxes, kids, facts, praw, model, pframes, lines, heights, brk, trackIntr, gridcols, tracks, tables, pinsets, progOut, broot, inline, nextRoom, mode, dir, hkeys, hvals, frags, links, pagefrags, psizes, occurrences, directory, shapesOut, bandsOut);
+            batch = 1;
+            if (Running.RnBgOracle() == 1) {
+                Pjwindow.PwScrub(frags);
+                Port.CellsSwap(frags, original);
+            } else {
+                Port.CellsSwap(placed, directory);
+                Port.CellsSwap(frags, shapesOut);
+                Port.CellsRelease(shapesOut);
+                Port.CellsSwap(windows, bandsOut);
             }
         }
-        Round.RdColumnRules(frags, links, facts, model, brk, placed, windows);
-        Round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, 0, wmd);
-        int ibStart = Round.RdFpCount(placed);
-        Round.RdInlineBlocks(frags, links, results, struts, kidbuf, cands, Port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir);
-        // AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own
-        // paragraphs are placed only now, so a picture or checkbox on
-        // one of their lines found no owner above and was never drawn.
-        Round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, ibStart, wmd);
-        // AND EVERY OUT-OF-FLOW BOX'S (P3.16): static positions first
-        // (D942), the fixed boxes on every page, then the absolute ones
-        // in their containing blocks against the WINNER's state.
-        Port.Cells @fixed = Port.NewCells();
-        Port.Cells abs = Port.NewCells();
-        Port.Cells posn = Port.NewCells();
-        Port.Cells rel = Port.NewCells();
-        Port.Cells relpct = Port.NewCells();
-        if (Port.CellsLen(tsparse) == 0) {
-            Layoutfill.LoSparse(nodes, t, rows, tsparse);
+        Port.CellsRelease(rplaced);
+        if ((encoded == 1) && (batch == 0)) {
+            Pjwindow.PwRestore(texts, runs);
         }
-        Layoutfill.LoPositionedRowsIn(boxes, t, rows, lens, wmd, tsparse, @fixed, abs, posn, rel, relpct);
-        Transformlayout.TlPosition(boxes, kids, nodes, t, rows, @fixed, abs, posn, rel);
-        Transformlayout.TlInlineCb(boxes, kids, nodes, t, rows, @fixed, abs, posn, rel);
-        Svgforeignbox.FoPosition(boxes, kids, nodes, abs, posn);
-        if ((Port.CellsLen(@fixed) > 0) || (Port.CellsLen(abs) > 0)) {
-            Port.Cells oof = Port.NewCells();
-            Port.Cells oftok = Port.NewCells();
-            Port.Cells poi = Port.NewCells();
-            Port.Cells pob = Port.NewCells();
-            int used = Port.CellsLen(pagefrags);
-            int oofStart = Round.RdFpCount(placed);
-            Port.Cells depof = Port.NewCells();
-            Port.Cells absOrigins = Port.NewCells();
-            Round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, Port.NewCells(), @fixed, 0, mode);
-            Round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, psizes, used, inline, nextRoom, mode, dir);
-            Round.RdPlaceOut(frags, links, oof, placed);
-            Round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, Port.NewCells(), abs, 1, mode);
-            // D1491: and where that is past the parent's first fragment.
-            Round.RdStaticsLater(frags, links, boxes, kids, model, brk, posn, lines, heights, facts, Port.NewCells(), abs, placed, psizes, nextRoom, mode);
-            // D1447: AN INLINE'S RECTANGLE for the boxes whose containing
-            // block it is (css-position-3 2.1), from the text pass's line
-            // pieces and the flow's placements.
-            Port.Cells icb = Port.NewCells();
-            if (Port.CellsLen(abs) > 0) {
-                Inlinerect.IrCbRects(tstat, boxes, t, rows, model, frags, placed, windows, mode, Geom.GmWidth(inline, firstRoom, mode), icb);
-            }
-            // BG1b (D1637): a flow page at a time, by each box's
-            // dependency page (`rd-absolute-paged`); `depof` keeps it.
-            if (Running.RnBgOracle() == 1) {
-                PjAbsOracle(frags, links, results, struts, kidbuf, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, @out, placed, icb, inline, firstRoom, mode, dir, used);
-            }
-            Round.RdAbsolutePaged(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, Port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, @out, placed, icb, inline, firstRoom, mode, dir, used, depof, absOrigins);
-            // B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
-            // CONTAINING BLOCK REACHES, made blank after the flow's, with the
-            // fixed boxes on them. D1430: on the named-page and footnote path
-            // too (`flow` 1: a named page, `:nth()`, `:blank`, a footnote),
-            // which made none; its pages past the flow have no frame of their
-            // own and take the unnamed page's geometry.
-            int reach = 0;
-            Port.Cells oclip = Port.NewCells();
-            Layoutfill.LoOverflowClips(boxes, nodes, t, rows, oclip);
-            reach = Round.RdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, Port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, absOrigins, @out, placed, inline, firstRoom, nextRoom, mode, dir);
-            // BG1b (D1637): how far back the out-of-flow boxes paint.
-            PjLagMax(bglag, Round.RdAbsLag(oof, depof));
-            PjLagMax(bglag, Round.RdFixedLag(boxes, @out, @fixed, used));
-            Round.RdPlaceOut(frags, links, oof, placed);
-            if (reach > used) {
-                if (flow == 1) {
-                    Flowpage.FgPastFrames(cpg, cdt, cdx, cdb, pcache, pgroups, Port.BytesBlob(ptext), mode, dir, Round.RdProjectionProgression(brk, broot, mode, dir), used, reach, pframes);
+        if ((batch == 0) || (Running.RnBgOracle() == 1)) {
+            Round.RdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, placed);
+            Round.RdPlaceOut(frags, links, noteout, placed);
+            if (flow == 1) {
+                int windowProg = Round.RdProjectionProgression(brk, broot, mode, dir);
+                Flowpage.FgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, pinsets, windowProg, broot, inline, mode, dir, hkeys, hvals, windows);
+            } else {
+                Round.RdLineWindows(frags, placed, lines, heights, model, brk, Port.NewCells(), windows);
+                if (Running.RnBgOracle() == 1) {
+                    Port.Cells w2 = Port.NewCells();
+                    Round.RdLineWindowsWhole(frags, placed, lines, heights, model, brk, Port.NewCells(), w2);
+                    if (PjCellsSame(windows, w2) == 0) {
+                        throw new System.ArgumentException("BG1b oracle: the page-incremental line windows differ");
+                    }
                 }
-                while (Port.CellsLen(pagefrags) < reach) {
-                    Port.CellsPush(pagefrags, -1);
-                }
-                Round.RdFixedFrom(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, psizes, used, reach, inline, nextRoom, mode, dir);
+            }
+            Round.RdColumnRules(frags, links, facts, model, brk, placed, windows);
+            Round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, 0, wmd);
+            int ibStart = Round.RdFpCount(placed);
+            Round.RdInlineBlocks(frags, links, results, struts, kidbuf, cands, Port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir);
+            // AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own
+            // paragraphs are placed only now, so a picture or checkbox on
+            // one of their lines found no owner above and was never drawn.
+            Round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, ibStart, wmd);
+            // AND EVERY OUT-OF-FLOW BOX'S (P3.16): static positions first
+            // (D942), the fixed boxes on every page, then the absolute ones
+            // in their containing blocks against the WINNER's state.
+            Port.Cells @fixed = Port.NewCells();
+            Port.Cells abs = Port.NewCells();
+            Port.Cells posn = Port.NewCells();
+            Port.Cells rel = Port.NewCells();
+            Port.Cells relpct = Port.NewCells();
+            if (Port.CellsLen(tsparse) == 0) {
+                Layoutfill.LoSparse(nodes, t, rows, tsparse);
+            }
+            Layoutfill.LoPositionedRowsIn(boxes, t, rows, lens, wmd, tsparse, @fixed, abs, posn, rel, relpct);
+            Transformlayout.TlPosition(boxes, kids, nodes, t, rows, @fixed, abs, posn, rel);
+            Transformlayout.TlInlineCb(boxes, kids, nodes, t, rows, @fixed, abs, posn, rel);
+            Svgforeignbox.FoPosition(boxes, kids, nodes, abs, posn);
+            if ((Port.CellsLen(@fixed) > 0) || (Port.CellsLen(abs) > 0)) {
+                Port.Cells oof = Port.NewCells();
+                Port.Cells oftok = Port.NewCells();
+                Port.Cells poi = Port.NewCells();
+                Port.Cells pob = Port.NewCells();
+                int used = Port.CellsLen(pagefrags);
+                int oofStart = Round.RdFpCount(placed);
+                Port.Cells depof = Port.NewCells();
+                Port.Cells absOrigins = Port.NewCells();
+                Round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, Port.NewCells(), @fixed, 0, mode);
+                Round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, psizes, used, inline, nextRoom, mode, dir);
                 Round.RdPlaceOut(frags, links, oof, placed);
+                Round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, Port.NewCells(), abs, 1, mode);
+                // D1491: and where that is past the parent's first fragment.
+                Round.RdStaticsLater(frags, links, boxes, kids, model, brk, posn, lines, heights, facts, Port.NewCells(), abs, placed, psizes, nextRoom, mode);
+                // D1447: AN INLINE'S RECTANGLE for the boxes whose containing
+                // block it is (css-position-3 2.1), from the text pass's line
+                // pieces and the flow's placements.
+                Port.Cells icb = Port.NewCells();
+                if (Port.CellsLen(abs) > 0) {
+                    Inlinerect.IrCbRects(tstat, boxes, t, rows, model, frags, placed, windows, mode, Geom.GmWidth(inline, firstRoom, mode), icb);
+                }
+                // BG1b (D1637): a flow page at a time, by each box's
+                // dependency page (`rd-absolute-paged`); `depof` keeps it.
+                if (Running.RnBgOracle() == 1) {
+                    PjAbsOracle(frags, links, results, struts, kidbuf, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, @out, placed, icb, inline, firstRoom, mode, dir, used);
+                }
+                Round.RdAbsolutePaged(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, Port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, @out, placed, icb, inline, firstRoom, mode, dir, used, depof, absOrigins);
+                // B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
+                // CONTAINING BLOCK REACHES, made blank after the flow's, with the
+                // fixed boxes on them. D1430: on the named-page and footnote path
+                // too (`flow` 1: a named page, `:nth()`, `:blank`, a footnote),
+                // which made none; its pages past the flow have no frame of their
+                // own and take the unnamed page's geometry.
+                int reach = 0;
+                Port.Cells oclip = Port.NewCells();
+                Layoutfill.LoOverflowClips(boxes, nodes, t, rows, oclip);
+                reach = Round.RdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, Port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, absOrigins, @out, placed, inline, firstRoom, nextRoom, mode, dir);
+                // BG1b (D1637): how far back the out-of-flow boxes paint.
+                PjLagMax(bglag, Round.RdAbsLag(oof, depof));
+                PjLagMax(bglag, Round.RdFixedLag(boxes, @out, @fixed, used));
+                Round.RdPlaceOut(frags, links, oof, placed);
+                if (reach > used) {
+                    if (flow == 1) {
+                        Flowpage.FgPastFrames(cpg, cdt, cdx, cdb, pcache, pgroups, Port.BytesBlob(ptext), mode, dir, Round.RdProjectionProgression(brk, broot, mode, dir), used, reach, pframes);
+                    }
+                    while (Port.CellsLen(pagefrags) < reach) {
+                        Port.CellsPush(pagefrags, -1);
+                    }
+                    Round.RdFixedFrom(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, psizes, used, reach, inline, nextRoom, mode, dir);
+                    Round.RdPlaceOut(frags, links, oof, placed);
+                }
+                // Atomic inlines owned by positioned paragraphs acquire their
+                // placements only after those paragraphs. Earlier owners are
+                // excluded, so normal-flow image commands remain byte-identical.
+                // Inline-blocks too, and in every document (D1223): it ran
+                // only beside an SVG or MathML, so a positioned box's
+                // inline-blocks and form controls were otherwise never drawn.
+                Round.RdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, Port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir, oofStart);
+                Round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, oofStart, wmd);
             }
-            // Atomic inlines owned by positioned paragraphs acquire their
-            // placements only after those paragraphs. Earlier owners are
-            // excluded, so normal-flow image commands remain byte-identical.
-            // Inline-blocks too, and in every document (D1223): it ran
-            // only beside an SVG or MathML, so a positioned box's
-            // inline-blocks and form controls were otherwise never drawn.
-            Round.RdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, Port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir, oofStart);
-            Round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, oofStart, wmd);
-        }
-        Inlinerect.IrImagePlace(tstat, boxes, t, rows, frags, placed, windows, mode);
-        // AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)
-        // against the containing block's laid-out size.
-        Round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, Port.NewCells());
-        Stickyposition.SpResolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, firstRoom, mode, rel);
-        Round.RdPlaceShift(boxes, kids, rel, Port.NewCells(), placed);
-        // D1758: the positioned rows given back where they are last read
-        // (a kin `let` holds them to the function's end in Rust).
-        Port.CellsRelease(@fixed);
-        Port.CellsRelease(abs);
-        Port.CellsRelease(posn);
-        Port.CellsRelease(rel);
-        Port.CellsRelease(relpct);
-        Blocklayout.BmCompleteFragmentEdges(model, facts, frags, mode);
-        // D1541: a box sliced over fragmentainers is drawn unbroken and cut.
-        Inlinerect.IrBlockStrips(boxes, kids, model, brk, t, rows, frags, placed);
-        if (tables > 0) {
-            Port.Cells w3 = Port.NewCells();
-            if (Running.RnBgOracle() == 1) {
-                Port.CellsAppend(w3, windows, 0, Port.CellsLen(windows));
-                Round.RdTableRepeatWindowsWhole(boxes, kids, model, brk, frags, placed, w3);
+            Inlinerect.IrImagePlace(tstat, boxes, t, rows, frags, placed, windows, mode);
+            // AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)
+            // against the containing block's laid-out size.
+            Round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, Port.NewCells());
+            Stickyposition.SpResolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, firstRoom, mode, rel);
+            Round.RdPlaceShift(boxes, kids, rel, Port.NewCells(), placed);
+            // D1758: the positioned rows given back where they are last read
+            // (a kin `let` holds them to the function's end in Rust).
+            Port.CellsRelease(@fixed);
+            Port.CellsRelease(abs);
+            Port.CellsRelease(posn);
+            Port.CellsRelease(rel);
+            Port.CellsRelease(relpct);
+            Blocklayout.BmCompleteFragmentEdges(model, facts, frags, mode);
+            // D1541: a box sliced over fragmentainers is drawn unbroken and cut.
+            Inlinerect.IrBlockStrips(boxes, kids, model, brk, t, rows, frags, placed);
+            if (tables > 0) {
+                Port.Cells w3 = Port.NewCells();
+                if (Running.RnBgOracle() == 1) {
+                    Port.CellsAppend(w3, windows, 0, Port.CellsLen(windows));
+                    Round.RdTableRepeatWindowsWhole(boxes, kids, model, brk, frags, placed, w3);
+                }
+                Round.RdTableRepeatWindows(boxes, kids, model, brk, frags, placed, windows);
+                if (Running.RnBgOracle() == 1) {
+                    if (PjCellsSame(windows, w3) == 0) {
+                        throw new System.ArgumentException("BG1b oracle: the page-incremental table repeat windows differ");
+                    }
+                }
             }
-            Round.RdTableRepeatWindows(boxes, kids, model, brk, frags, placed, windows);
-            if (Running.RnBgOracle() == 1) {
-                if (PjCellsSame(windows, w3) == 0) {
-                    throw new System.ArgumentException("BG1b oracle: the page-incremental table repeat windows differ");
+            if (batch == 1) {
+                if (Pjwindow.PwCheck(placed, frags, windows, directory, shapesOut, bandsOut) == 0) {
+                    throw new System.ArgumentException("D1805: placement, fragment or line window differs from whole projection");
                 }
             }
         }
@@ -3245,7 +3392,17 @@ internal static class Projloop {
         }
         // AND WHICH FEATURE CLUSTERS THE TOUNICODE MAP ALREADY NAMES (R3),
         // once every pair the projection makes is made.
-        Textpass.TpPlainClusters(texts, runs, uni, Boxtree.BxCount(boxes));
+        if ((batch == 1) && (Running.RnBgOracle() == 0)) {
+            if (encoded == 0) {
+                Port.Cells packed = Port.NewCells();
+                Pjwindow.PwEncode(texts, runs, packed);
+                Port.CellsSwap(runs, packed);
+                Port.CellsRelease(packed);
+                Port.CellsTrim(runs);
+            }
+        } else {
+            Textpass.TpPlainClusters(texts, runs, uni, Boxtree.BxCount(boxes));
+        }
         // AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
         Pageref.XpEnd(nodes, text, xsave);
         Port.CellsDrop(info, 0);
@@ -3266,7 +3423,10 @@ internal static class Projloop {
         Port.CellsPush(info, Port.CellsAt(tstat, Textpass.TcStatReplayed()));
         Port.CellsPush(info, Port.CellsAt(tstat, Textpass.TcStatForgot()));
         Port.CellsPush(info, Round.RdProjectionProgression(brk, broot, mode, dir));
-        Port.CellsPush(info, Fragment.FrSlicedCount(frags));
+        if (sliced < 0) {
+            sliced = Fragment.FrSlicedCount(frags);
+        }
+        Port.CellsPush(info, sliced);
         int nm = Textfaces.TfMissingListed(tmemo);
         int mi = 0;
         Port.CellsPush(info, nm);
@@ -3355,7 +3515,7 @@ internal static class Projloop {
         Port.CellsTrim(frags);
         return Port.CellsLen(pagefrags);
     }
-    public static int PjProject(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells @out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, Port.Cells share, int vw, int vh, Port.Cells vp, Port.Cells cimg, Port.Cells skeys, byte[][] spics) {
+    public static int PjProject(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells @out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, Port.Cells share, int vw, int vh, Port.Cells vp, Port.Cells cimg, Port.Cells skeys, byte[][] spics, int owned) {
         // SPEC 2.2's loop, every host's one call (D1226). The host filled
         // `sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the
         // `pj-viewport-guess` it made before the box tree (`vw` by `vh`,
@@ -3396,7 +3556,7 @@ internal static class Projloop {
             int h = Cssvalues.VpHeight(vp, vh);
             Port.Cells shapes = Port.NewCells();
             PjFloatShapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, skeys, spics, shapes);
-            got = PjRun(boxes, kids, nodes, attrs, text, t, rows, share, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, @out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg, carry);
+            got = PjRun(boxes, kids, nodes, attrs, text, t, rows, share, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, @out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg, carry, owned);
             if (got < 0) {
                 carry = Port.CellsAt(info, 0);
             }

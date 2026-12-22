@@ -1012,7 +1012,7 @@ public sealed class Document {
             model, brk, gridNames, gridText, AutoBlock, LinkRows, frags, placed,
             windows, texts, runs, uni, outp, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, Style, StyleIndex, Cnames, Ctext, geo, boxRoot, m.Inline, m.FirstRoom,
             m.NextRoom, m.Mode, m.Dir, Cfg.RootFontSize, utShare[1], Cfg.ViewportWidth,
-            Cfg.ViewportHeight, vp, CssImageTable(), shapeKeys, ShapePictures(shapeKeys));
+            Cfg.ViewportHeight, vp, CssImageTable(), shapeKeys, ShapePictures(shapeKeys), RenderOwned ? 1 : 0);
         return Nome.Emitfile.EfSvgRequest(imgs,CssImageTable());
     }
 

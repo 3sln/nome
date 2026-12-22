@@ -1767,7 +1767,7 @@ pub(crate) fn rd_segment_replay(mut frags: &mut crate::port::Cells, mut links: &
     }
     return rd_segment_at(records, id, 6) + delta;
 }
-pub(crate) fn rd_is_first(p: i32) -> i32 {
+pub fn rd_is_first(p: i32) -> i32 {
     if p == 0 {
         return 1;
     }
@@ -2417,10 +2417,30 @@ pub fn rd_fp_inline() -> i32 {
 pub fn rd_fp_block() -> i32 {
     return 4;
 }
+pub fn rd_directory() -> i32 {
+    return -1805001;
+}
+pub fn rd_indexed(placed: &mut crate::port::Cells) -> i32 {
+    if (crate::port::cells_len(placed) > 0) && (crate::port::cells_at(placed, 0) == rd_directory()) {
+        return 1;
+    }
+    return 0;
+}
 pub fn rd_fp_count(placed: &mut crate::port::Cells) -> i32 {
+    if rd_indexed(placed) == 1 {
+        return crate::port::cells_at(placed, 1);
+    }
     return crate::port::cells_len(placed) / rd_fp_stride();
 }
 pub fn rd_fp_at(placed: &mut crate::port::Cells, i: i32, field: i32) -> i32 {
+    if crate::port::cells_at(placed, 0) == rd_directory() {
+        let pos: i32 = 2 + (i * 3);
+        if field < 3 {
+            return crate::port::cells_at(placed, pos + field);
+        }
+        let xy: i32 = (2 + (crate::port::cells_at(placed, 1) * 3)) + (2 * crate::port::cells_at(placed, pos + 2));
+        return crate::port::cells_at(placed, xy + (field - 3));
+    }
     return crate::port::cells_at(placed, (i * rd_fp_stride()) + field);
 }
 pub fn rd_lw_stride() -> i32 {
@@ -2720,7 +2740,7 @@ pub(crate) fn rd_line_window_one(frags: &mut crate::port::Cells, placed: &mut cr
     }
     return 0;
 }
-pub(crate) fn rd_line_windows_core(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, trial: i32) -> i32 {
+pub fn rd_line_windows_core(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, trial: i32) -> i32 {
     // Every placement's window, in `rd-lw-*`'s first five cells, the
     // rule cells nought for `rd-column-rules`; `next` is
     // scratch, the line each paragraph resumes at. Answers how many
@@ -3016,6 +3036,67 @@ pub fn rd_trw_begin(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     crate::port::cells_fill(st, 3 * nb, -1);
     crate::port::cells_fill(st, rd_fp_count(placed), -1);
     return 0;
+}
+pub fn rd_repeat_begin(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut parent: &mut crate::port::Cells, mut st: &mut crate::port::Cells) -> i32 {
+    rd_trw_parents(boxes, kids, parent);
+    crate::port::cells_fill(st, 2 * bx_count(boxes), -1);
+    return 0;
+}
+pub fn rd_repeat_batch(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, parent: &mut crate::port::Cells, mut st: &mut crate::port::Cells) -> i32 {
+    // Tree order visits a repeat group before its children. Keep only
+    // each original break and the five values a repeat copies from it.
+    let nb: i32 = bx_count(boxes);
+    let cpbase: i32 = bl_cp_base(brk, nb);
+    let mut p: i32 = 0;
+    while p < rd_fp_count(placed) {
+        let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
+        let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+        let pg: i32 = rd_fp_at(placed, p, rd_fp_page());
+        let group: i32 = rd_repeat_group_of(boxes, model, brk, cpbase, parent, r#box);
+        if group >= 0 {
+            let row: i32 = p * rd_lw_stride();
+            let end: i32 = fr_at(frags, f, ff_break());
+            let head: i32 = nb + r#box;
+            let mut q: i32 = crate::port::cells_at(st, head);
+            if crate::port::cells_at(st, group) == -1 {
+                if fr_group_once(frags, f) == 1 {
+                    crate::port::cells_set(st, group, -2);
+                } else {
+                    crate::port::cells_set(st, group, pg);
+                }
+            }
+            let first: i32 = crate::port::cells_at(st, group);
+            if first >= 0 {
+                while (q >= 0) && (crate::port::cells_at(st, q) != end) {
+                    q = crate::port::cells_at(st, q + 1);
+                }
+                if pg == first {
+                    if q < 0 {
+                        let old: i32 = crate::port::cells_at(st, head);
+                        let at: i32 = crate::port::cells_len(st);
+                        crate::port::cells_set(st, head, at);
+                        crate::port::cells_push(st, end);
+                        crate::port::cells_push(st, old);
+                        crate::port::cells_append(st, windows, row, 5);
+                    }
+                } else if tp_repeated(pg - first) == 1 {
+                    let mut k: i32 = 0;
+                    let rules: i32 = rd_lw_at(windows, p, rd_lw_rules());
+                    if q >= 0 {
+                        while k < 5 {
+                            crate::port::cells_set(windows, row + k, crate::port::cells_at(st, (q + 2) + k));
+                            k += 1;
+                        }
+                    }
+                    if rules >= 0 {
+                        crate::port::cells_set(windows, row + rd_lw_rules(), -1 - rules);
+                    }
+                }
+            }
+        }
+        p += 1;
+    }
+    return p;
 }
 pub fn rd_table_repeat_windows_whole(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
     // D1612 (ST3): each repeated copy's original is the earliest placement

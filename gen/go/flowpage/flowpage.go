@@ -932,7 +932,7 @@ func fgCopy(source *port.Cells, out *port.Cells) int32 {
 	return 0
 }
 
-func fgContent(model *port.Cells, boxes *port.Cells, kids *port.Cells, root int32, width int32, dir int32, widths *port.Cells) int32 {
+func FgContent(model *port.Cells, boxes *port.Cells, kids *port.Cells, root int32, width int32, dir int32, widths *port.Cells) int32 {
 	port.CellsDrop(widths, 0)
 	var i int32 = 0
 	for i < boxtree.BxCount(boxes) {
@@ -1560,7 +1560,7 @@ func fgRewidthRestored(boxes *port.Cells, kids *port.Cells, facts *port.Cells, i
 	var localFacts *port.Cells = port.NewCells()
 	FgApplyInsets(insets, side, facts, out)
 	fgCopy(facts, localFacts)
-	fgContent(out, boxes, kids, root, width, dir, widths)
+	FgContent(out, boxes, kids, root, width, dir, widths)
 	blocklayout.BmResolveBlocks(out, localFacts, boxes, kids, root, height)
 	return 0
 }
@@ -1756,7 +1756,7 @@ func FgFrameKeep(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *p
 	if FgDelta(source, out, log) < 0 {
 		return 0
 	}
-	fgContent(out, boxes, kids, root, width, dir, widths)
+	FgContent(out, boxes, kids, root, width, dir, widths)
 	port.CellsPush(keys, width)
 	port.CellsPush(keys, height)
 	port.CellsPush(keys, side)
@@ -2185,7 +2185,7 @@ func FgFrameKeepSelf(raw *port.Cells, snap *port.Cells, boxes *port.Cells, kids 
 	if FgSnapDelta(snap, out, log, 2, twin) < 0 {
 		return 0
 	}
-	fgContent(out, boxes, kids, root, width, dir, widths)
+	FgContent(out, boxes, kids, root, width, dir, widths)
 	port.CellsPush(keys, width)
 	port.CellsPush(keys, height)
 	port.CellsPush(keys, side)
@@ -2247,7 +2247,7 @@ func fgHandedOracle(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw 
 	var nb int32 = boxtree.BxCount(boxes)
 	var i int32 = 0
 	FgLayoutModel(raw, base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual)
-	fgContent(actual, boxes, kids, root, width, dir, widths)
+	FgContent(actual, boxes, kids, root, width, dir, widths)
 	fgGeoKeep(boxes, actual, widths, vals)
 	for i < (nb * 3) {
 		if port.CellsAt(vals, i) != hvalsV[(geo*(nb*3))+i] {
@@ -2258,7 +2258,26 @@ func fgHandedOracle(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw 
 	return 0
 }
 
-func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, base *port.Cells, frames *port.Cells, placed *port.Cells, lines *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, nominal int32, mode int32, dir int32, hkeys *port.Cells, hvals *port.Cells, windows *port.Cells) int32 {
+func FgAllHanded(frames *port.Cells, insets *port.Cells, prog int32, mode int32, keys *port.Cells, pages int32) int32 {
+	framesV := frames.V
+	if pages != (int32(len(framesV)) / footpayload.FpdFrameStride()) {
+		return 0
+	}
+	var page int32 = 0
+	for page < pages {
+		var at int32 = (page * footpayload.FpdFrameStride()) + 1
+		var width int32 = framesV[at+pagectx.PcxGeoInlineField(mode)]
+		var height int32 = framesV[at+pagectx.PcxGeoRoomField(mode)]
+		var side int32 = FgPageSide(insets, page, prog)
+		if fgGeoFind(keys, width, height, side) < 0 {
+			return 0
+		}
+		page += 1
+	}
+	return 1
+}
+
+func FgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, base *port.Cells, frames *port.Cells, placed *port.Cells, lines *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, nominal int32, mode int32, dir int32, hkeys *port.Cells, hvals *port.Cells, windows *port.Cells, begin int32, stop int32) int32 {
 	framesV := frames.V
 	hvalsV := hvals.V
 	windowsV := windows.V
@@ -2275,16 +2294,16 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 	var heads *port.Cells = port.NewCells()
 	var next *port.Cells = port.NewCells()
 	var count int32 = round.RdFpCount(placed)
-	var page int32 = 0
+	var page int32 = begin
 	var p int32 = count - 1
-	var pages int32 = int32(len(framesV)) / footpayload.FpdFrameStride()
-	port.CellsFill(heads, pages, -1)
+	var pages int32 = stop
+	port.CellsFill(heads, pages-begin, -1)
 	port.CellsFill(next, count, -1)
 	for p >= 0 {
 		var at int32 = round.RdFpAt(placed, p, round.RdFpPage())
-		if (at >= 0) && (at < pages) {
-			port.CellsSet(next, p, port.CellsAt(heads, at))
-			port.CellsSet(heads, at, p)
+		if (at >= begin) && (at < pages) {
+			port.CellsSet(next, p, port.CellsAt(heads, at-begin))
+			port.CellsSet(heads, at-begin, p)
 		}
 		p -= 1
 	}
@@ -2307,7 +2326,7 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 			}
 			if geo < 0 {
 				FgLayoutModel(raw, base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual)
-				fgContent(actual, boxes, kids, root, width, dir, widths)
+				FgContent(actual, boxes, kids, root, width, dir, widths)
 				if (port.CellsLen(keys) / 3) < FgGeoMost() {
 					geo = port.CellsLen(keys) / 3
 					port.CellsPush(keys, width)
@@ -2320,7 +2339,7 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 			prevHeight = height
 			prevSide = side
 		}
-		p = port.CellsAt(heads, page)
+		p = port.CellsAt(heads, page-begin)
 		for p >= 0 {
 			var b int32 = round.RdFpAt(placed, p, round.RdFpBox())
 			var rules int32 = round.RdLwAt(windows, p, round.RdLwRules())
@@ -2365,17 +2384,19 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 }
 
 func FgWindows(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, width int32, mode int32, dir int32, hkeys *port.Cells, hvals *port.Cells, windows *port.Cells) int32 {
+	framesV := frames.V
 	var widths *port.Cells = port.NewCells()
-	fgContent(model, boxes, kids, root, width, dir, widths)
+	FgContent(model, boxes, kids, root, width, dir, widths)
 	round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
-	fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows)
+	FgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows, 0, int32(len(framesV))/footpayload.FpdFrameStride())
 	return 0
 }
 
 func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, width int32, mode int32, dir int32, hkeys *port.Cells, hvals *port.Cells, ordinal int32, windows *port.Cells, origins *port.Cells, bands *port.Cells) int32 {
+	framesV := frames.V
 	var widths *port.Cells = port.NewCells()
-	fgContent(model, boxes, kids, root, width, dir, widths)
+	FgContent(model, boxes, kids, root, width, dir, widths)
 	round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
-	fgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows)
+	FgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows, 0, int32(len(framesV))/footpayload.FpdFrameStride())
 	return round.RdFrameBands(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands)
 }

@@ -60,7 +60,8 @@
             [nome.paintfill :refer [pf-image-width pf-frame pf-layer-count pf-paint-boxes pf-set-rules pf-canvas-fixed
                                     pf-box-rows pf-images pf-lattices pf-hidden]]
             [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
-            [nome.pjwindow :refer [pw-poison pw-plan pw-pages pw-first pw-last pw-buckets pw-select pw-carried-most]]
+            [nome.textpass :refer [tp-plain-index tp-plain-mark]]
+            [nome.pjwindow :refer [pw-retire pw-directory-open pw-record pw-directory-close pw-expand pw-simple-text pw-encode pw-decode pw-scrub pw-poison pw-plan pw-pages pw-first pw-last pw-buckets pw-select pw-carried-most]]
             [nome.dlbuild :refer [db-slot db-slot-marker db-window-padding bg-space bg-colour bg-none bg-stride bs-stride bs-side-stride bs-width bg-group-param bg-opacity db-resolved-edges db-index db-page-ix db-page-area db-page-area-owned tx-stride tx-deco-colour db-page-border]]
             [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
                                       dl-mask-push dl-group dl-group-alpha dl-glyphs
@@ -85,7 +86,7 @@
             [nome.sheetplan :refer [ip-sheeted ip-sheet-open ip-sheet-close ip-sheet-stride]]
             [nome.impose :refer [im-cut im-sheet-width im-sheet-height]]
             [nome.settings :refer [sk-output-format sk-forms-on sk-of sk-up sk-filter-dpi]]
-            [nome.round :refer [rd-page-left rd-fp-count rd-fp-at rd-fp-page]]
+            [nome.round :refer [rd-lw-stride rd-indexed rd-page-left rd-fp-count rd-fp-at rd-fp-page]]
             [nome.wm :refer [wm-horizontal-tb]]
             [kin.lang :refer [declarefn defn return let set while if do panic comment rem quot
                               + - * < > <= >= == != and or]]))
@@ -269,7 +270,7 @@
 (defn ^I32 ep-why-placement [] (return 9))
 (defn ^I32 ep-why-column-rules [] (return 10))
 
-(defn ^I32 ep-window-reason [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs ^Cells text
+(defn ^:pub ^I32 ep-window-reason [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs ^Cells text
     ^Blob t ^Cells rows ^Cells lens ^Cells imgs ^Cells bgx ^Cells placed ^I32 pages ^:mut ^Cells plan]
   (comment "Check before committing to the PDF path. The direct display list,")
   (comment "prepared SVG and other formats still consume global box ids.")
@@ -1391,7 +1392,47 @@
                          limit-budget fields xform psheet wrap (new-cells) (new-cells) 0 (new-cells) (new-cells)
                          (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
                          (bytes-blob (new-bytes)) (new-cells) (new-cells) (new-cells)
-                         (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
+                         (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
+
+(defn ^I32 ep-project-tapes [^Cells steps ^Cells index ^Cells shapes ^Cells bands
+                             ^Cells texts ^Cells packed ^Cells active ^Cells keys ^Cells vals ^Cells colours ^Cells borders
+                             ^Cells radii ^I32 first ^I32 pg ^I32 end ^I32 mode ^:mut ^Cells ix
+                             ^Cells geo ^:mut ^Cells tags ^:mut ^Cells tapes ^:mut ^Cells spans
+                             ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "Only indexed documents enter here, so occurrences are in page")
+  (comment "order. Advance the cursor from the last batch, including blanks.")
+  (let [^:mut ^I32 stop first ^Cells local (new-cells) ^Cells frags (new-cells)
+        ^Cells windows (new-cells) ^Cells rows (new-cells) ^Cells runs (new-cells)]
+    (while (and (< stop (rd-fp-count index)) (< (rd-fp-at index stop (rd-fp-page)) end))
+      (set stop (+ stop 1)))
+    (pw-expand index shapes bands first stop local frags windows)
+    (pw-decode active texts packed rows runs)
+    (tp-plain-mark rows runs keys vals (cells-len active))
+    (cells-set ix 5 (- -1 first))
+    (ep-tape-window steps local windows frags colours borders radii rows runs (new-cells)
+                    (new-cells) pg end mode ix geo tags tapes spans path quad tape)
+    (cells-set ix 5 1)
+    (if (== (rn-bg-oracle) 1)
+      (do (pw-scrub local) (pw-scrub frags) (pw-scrub windows) (pw-scrub rows) (pw-scrub runs)))
+    (cells-release local) (cells-release frags) (cells-release windows)
+    (cells-release rows) (cells-release runs)
+    (return stop)))
+
+(defn ^I32 ep-project-oracle [^Cells placed ^Cells frags ^Cells windows ^Cells texts ^Cells runs
+                               ^:mut ^Cells index ^:mut ^Cells shapes ^:mut ^Cells bands
+                               ^:mut ^Cells copy-rows ^:mut ^Cells packed]
+  (if (== (pw-simple-text texts) 0) (return 0))
+  (let [^:mut ^I32 i 0 ^:mut ^I32 page 0 ^Cells slots (new-cells) ^Cells xy (new-cells)]
+    (while (< i (rd-fp-count placed))
+      (let [^I32 pg (rd-fp-at placed i (rd-fp-page))]
+        (if (or (< pg page) (>= i (quot (cells-len windows) (rd-lw-stride)))) (return 0))
+        (set page pg) (set i (+ i 1))))
+    (pw-directory-open index slots i)
+    (pw-record placed frags windows 0 i index slots xy shapes bands)
+    (pw-directory-close index xy)
+    (cells-append copy-rows texts 0 (cells-len texts))
+    (pw-encode copy-rows runs packed))
+  (return 1))
 
 (defn ^:pub ^I32 ep-pages-file [^Cells steps ^Cells colours ^Cells borders
                            ^Cells radii ^Cells images ^Cells lattice
@@ -1409,7 +1450,7 @@
                            ^Cells plan ^Cells recipe ^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs ^Cells text
                            ^Blob t ^Cells rows ^Cells font-sizes ^Cells lens
         ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst ^:mut ^Cells zhead
-        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+        ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells uni]
   (comment "`ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each")
   (comment "window's content streams written into it as the window flushes.")
   (comment "Every page's display list as a content stream: the area moved")
@@ -1460,6 +1501,10 @@
         ^Cells statics (new-cells) ^Cells groups (new-cells) ^Cells gcount (new-cells) ^Cells rowmap (new-cells)
         ^Cells dirty (new-cells) ^Cells prev (new-cells) ^Cells pb (new-cells) ^Cells origins (new-cells)
         ^Cells xc (new-cells) ^Cells grid-edges (new-cells) ^Cells orig (new-cells) ^Cells resume (new-cells)
+        ^Cells ckeys (new-cells) ^Cells cvals (new-cells)
+        ^Cells odir (new-cells) ^Cells oshapes (new-cells) ^Cells obands (new-cells)
+        ^Cells otexts (new-cells) ^Cells opacked (new-cells)
+        ^:mut ^I32 replay 0 ^:mut ^I32 first-row 0
         ^I32 dims (- (cells-len recipe) 3) ^:mut ^I32 base 0
         ^:mut ^I32 pg 0]
     (comment "Both tables cleared in one growth each (`cells-fill`): `kseen` is")
@@ -1469,6 +1514,9 @@
     (cells-fill kseen (* nfaces gspan) 0)
     (if (>= dims 0)
       (let [^Cells order (new-cells) ^Cells ranks (new-cells)]
+        (if (== (rn-bg-oracle) 1)
+          (set replay (ep-project-oracle placed frags windows texts runs odir oshapes obands otexts opacked)))
+        (if (or (== replay 1) (== (rd-indexed placed) 1)) (tp-plain-index uni ckeys cvals))
         (pw-buckets recipe boxes buckets)
         (pf-paint-boxes boxes kids nodes t rows lens (new-cells) order)
         (lo-order-ranks boxes kids t rows ranks)
@@ -1488,6 +1536,8 @@
         (if (== (rem pg (ep-window-pages)) 0)
           (let [^:mut ^I32 wend (+ pg (ep-window-pages))]
             (if (> wend pages) (set wend pages))
+            (if (and (== replay 1) (> pg 0))
+              (pw-retire recipe pg first-row odir oshapes obands otexts opacked))
             (if (>= dims 0)
               (do (pw-select recipe boxes buckets pg active local wix base)
                   (pf-box-rows local nodes t rows font-sizes lens (cells-at recipe dims)
@@ -1498,8 +1548,14 @@
                   (db-window-padding placed frags by-page wix pg wend wcol)
                   (comment "With no pictures the canonical absent lattice and")
                   (comment "image ids are -1, including for an empty arena.")
-                  (ep-tape-window wsteps placed windows frags wcol wbor wrad texts runs (new-cells)
-                                  (new-cells) pg wend mode wix geo tags tapes tspans path quad tape)
+                  (if (== (rd-indexed placed) 1)
+                    (set first-row (ep-project-tapes wsteps placed frags windows texts runs active
+                                     ckeys cvals wcol wbor wrad first-row pg wend mode wix geo tags tapes tspans path quad tape))
+                    (if (== replay 1)
+                      (set first-row (ep-project-tapes wsteps odir oshapes obands otexts opacked active
+                                       ckeys cvals wcol wbor wrad first-row pg wend mode wix geo tags tapes tspans path quad tape))
+                      (ep-tape-window wsteps placed windows frags wcol wbor wrad texts runs (new-cells)
+                                      (new-cells) pg wend mode wix geo tags tapes tspans path quad tape)))
                   (cells-release local) (cells-release wcol) (cells-release wbor) (cells-release wrad))
               (ep-tape-window steps placed windows frags colours borders radii texts runs images
                               lattice pg wend mode index geo tags tapes tspans path quad tape))

@@ -6381,17 +6381,13 @@ pub fn tp_text_pass_cursor(boxes: &mut crate::port::Cells, kids: &mut crate::por
     crate::port::cells_drop(rects, 0);
     return tp_text_pass_lift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 0, 1, consumed, trace, rects, counts);
 }
-pub fn tp_plain_clusters(texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, uni: &mut crate::port::Cells, n: i32) -> i32 {
-    // Marks every plain cluster of boxes 0..n-1's feature runs (above);
-    // answers how many. A glyph named twice, or as several characters,
+pub fn tp_plain_index(uni: &mut crate::port::Cells, mut keys: &mut crate::port::Cells, mut vals: &mut crate::port::Cells) -> i32 {
+    // Build once after margin layout. A window marks its own runs.
+    // A glyph named twice, or as several characters,
     // or by two different characters, is no glyph's to mark.
     let pairs: i32 = crate::port::cells_len(uni) / 2;
-    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let vals: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut size: i32 = 16;
     let mut i: i32 = 0;
-    let mut marked: i32 = 0;
-    let mut b: i32 = 0;
     if pairs == 0 {
         return 0;
     }
@@ -6428,6 +6424,14 @@ pub fn tp_plain_clusters(texts: &mut crate::port::Cells, mut runs: &mut crate::p
         }
         i = e;
     }
+    return pairs;
+}
+pub fn tp_plain_mark(texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, keys: &mut crate::port::Cells, vals: &mut crate::port::Cells, n: i32) -> i32 {
+    if crate::port::cells_len(keys) == 0 {
+        return 0;
+    }
+    let mut marked: i32 = 0;
+    let mut b: i32 = 0;
     while b < n {
         let row: i32 = b * tx_stride();
         let mut mptr: i32 = 0;
@@ -6485,4 +6489,10 @@ pub fn tp_plain_clusters(texts: &mut crate::port::Cells, mut runs: &mut crate::p
         b += 1;
     }
     return marked;
+}
+pub fn tp_plain_clusters(texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, uni: &mut crate::port::Cells, n: i32) -> i32 {
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vals: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tp_plain_index(uni, keys, vals);
+    return tp_plain_mark(texts, runs, keys, vals, n);
 }

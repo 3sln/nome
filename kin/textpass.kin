@@ -6023,13 +6023,12 @@
 ;; code -1) and drawn as a document without features draws it; every other
 ;; cluster keeps its span.
 
-(defn ^:pub ^I32 tp-plain-clusters [^Cells texts ^:mut ^Cells runs ^Cells uni ^I32 n]
-  (comment "Marks every plain cluster of boxes 0..n-1's feature runs (above);")
-  (comment "answers how many. A glyph named twice, or as several characters,")
+(defn ^:pub ^I32 tp-plain-index [^Cells uni ^:mut ^Cells keys ^:mut ^Cells vals]
+  (comment "Build once after margin layout. A window marks its own runs.")
+  (comment "A glyph named twice, or as several characters,")
   (comment "or by two different characters, is no glyph's to mark.")
   (let [^I32 pairs (quot (cells-len uni) 2)
-        ^Cells keys (new-cells) ^Cells vals (new-cells)
-        ^:mut ^I32 size 16 ^:mut ^I32 i 0 ^:mut ^I32 marked 0 ^:mut ^I32 b 0]
+        ^:mut ^I32 size 16 ^:mut ^I32 i 0]
     (if (== pairs 0) (return 0))
     (while (< size (* pairs 4)) (set size (* size 2)))
     (while (< i size) (do (cells-push keys -1) (cells-push vals -2) (set i (+ i 1))))
@@ -6046,6 +6045,11 @@
               (do (cells-set keys slot key) (cells-set vals slot v))
               (if (!= (cells-at vals slot) v) (cells-set vals slot -2)))))
         (set i e)))
+    (return pairs)))
+
+(defn ^:pub ^I32 tp-plain-mark [^Cells texts ^:mut ^Cells runs ^Cells keys ^Cells vals ^I32 n]
+  (if (== (cells-len keys) 0) (return 0))
+  (let [^:mut ^I32 marked 0 ^:mut ^I32 b 0]
     (while (< b n)
       (let [^I32 row (* b (tx-stride))
             ^:mut ^I32 mptr 0]
@@ -6084,3 +6088,8 @@
                 (set line (+ line 1)))))))
       (set b (+ b 1)))
     (return marked)))
+
+(defn ^:pub ^I32 tp-plain-clusters [^Cells texts ^:mut ^Cells runs ^Cells uni ^I32 n]
+  (let [^Cells keys (new-cells) ^Cells vals (new-cells)]
+    (tp-plain-index uni keys vals)
+    (return (tp-plain-mark texts runs keys vals n))))

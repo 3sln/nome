@@ -1,0 +1,3615 @@
+Rust marks give peak since previous mark and current live MiB. inv rows give reserved then used MiB at mark.
+Go phase rows give maxima of heap objects, last GC live, goal in MiB. Repeated painter marks omitted.
+
+ single2000 rustB
+inv project-doc live 729.7 scoped 716.7 used 636.3
+inv project-doc l.model 160.1 128.1
+inv project-doc l.facts 82.3 82.3
+inv project-doc nodes 72.8 64.1
+inv project-doc style 72.8 62.4
+inv project-doc style_index 46.6 39.2
+inv project-doc l.boxes 46.6 41.2
+inv project-doc ut_rows 37.3 32.1
+inv project-doc text 37.3 31.7
+inv project-doc ut_share0 37.3 35.8
+inv project-doc disp 32.0 32.0
+inv project-doc ut_share4 23.8 22.9
+inv project-doc ut_share1 9.8 9.2
+inv project-doc cw6 9.8 9.2
+inv project-doc l.imgs 9.8 9.2
+inv project-doc l.wmd 9.2 9.2
+inv project-doc ut_lens 5.0 4.6
+inv project-doc attrs 5.0 5.0
+inv project-doc slot_of 5.0 4.6
+inv project-doc l.kids 5.0 4.4
+inv project-doc ut_sizes 4.6 4.6
+inv project-doc pgen 4.6 4.6
+mark pj-run phase_peak_before 947.0 live 685.0
+inv pj-entry live 685.0 scoped 563.9 used 531.8
+inv pj-entry model 160.1 128.1
+inv pj-entry facts 82.3 82.3
+inv pj-entry nodes 64.1 64.1
+inv pj-entry style 62.4 62.4
+inv pj-entry boxes 41.2 41.2
+inv pj-entry sindex 39.2 39.2
+inv pj-entry rows 32.1 32.1
+inv pj-entry text 31.7 31.7
+inv pj-entry share 9.2 9.2
+inv pj-entry wmd 9.2 9.2
+inv pj-entry imgs 9.2 9.2
+inv pj-entry attrs 5.0 5.0
+inv pj-entry lens 4.6 4.6
+inv pj-entry sizes 4.6 4.6
+inv pj-entry pgen 4.6 4.6
+inv pj-entry kids 4.4 4.4
+mark p-positioned phase_peak_before 1029.0 live 932.9
+mark rounds phase_peak_before 1224.0 live 1018.0
+inv prelude-end live 1018.0 scoped 896.8 used 853.1
+inv prelude-end runs 161.3 130.9
+inv prelude-end model 160.1 158.1
+inv prelude-end facts 82.3 82.3
+inv prelude-end nodes 64.1 64.1
+inv prelude-end style 62.4 62.4
+inv prelude-end texts 54.9 54.9
+inv prelude-end boxes 41.2 41.2
+inv prelude-end sindex 39.2 39.2
+inv prelude-end rows 32.1 32.1
+inv prelude-end text 31.7 31.7
+inv prelude-end brk 29.8 27.4
+inv prelude-end tmemo 17.2 13.7
+inv prelude-end pnames 15.3 13.7
+inv prelude-end share 9.2 9.2
+inv prelude-end wmd 9.2 9.2
+inv prelude-end imgs 9.2 9.2
+inv prelude-end intr 9.1 9.1
+inv prelude-end lines 9.1 9.1
+inv prelude-end track_intr 9.1 9.1
+inv prelude-end tsparse 6.9 6.9
+inv prelude-end praw 5.7 4.6
+inv prelude-end auto 5.0 4.6
+inv prelude-end pused 5.0 4.6
+inv prelude-end attrs 5.0 5.0
+inv prelude-end lens 4.6 4.6
+inv prelude-end sizes 4.6 4.6
+inv prelude-end pgen 4.6 4.6
+inv prelude-end kids 4.4 4.4
+inv prelude-end heights 4.0 2.2
+mark snap-begin phase_peak_before 1037.2 live 1037.2
+mark snapped phase_peak_before 1132.0 live 1132.0
+mark kept-self phase_peak_before 1217.3 live 1149.5
+mark lent-snap phase_peak_before 1153.7 live 1153.7
+mark snap-released phase_peak_before 1153.7 live 1058.9
+mark flow-end phase_peak_before 1228.4 live 1228.4
+inv loop-end live 1194.8 scoped 1073.5 used 1017.8
+inv loop-end runs 161.3 130.9
+inv loop-end model 158.1 158.1
+inv loop-end facts 82.3 82.3
+inv loop-end frags 80.9 74.4
+inv loop-end nodes 64.1 64.1
+inv loop-end style 62.4 62.4
+inv loop-end texts 54.9 54.9
+inv loop-end boxes 41.2 41.2
+inv loop-end sindex 39.2 39.2
+inv loop-end rows 32.1 32.1
+inv loop-end text 31.7 31.7
+inv loop-end brk 29.8 27.4
+inv loop-end rwindows 25.6 25.6
+inv loop-end history 19.1 18.3
+inv loop-end tmemo 17.2 13.7
+inv loop-end pnames 15.3 13.7
+inv loop-end hvals 15.3 13.7
+inv loop-end rplaced 14.9 12.8
+inv loop-end state 9.8 9.1
+inv loop-end share 9.2 9.2
+inv loop-end wmd 9.2 9.2
+inv loop-end imgs 9.2 9.2
+inv loop-end intr 9.1 9.1
+inv loop-end lines 9.1 9.1
+inv loop-end track_intr 9.1 9.1
+inv loop-end links 9.1 7.7
+inv loop-end tsparse 6.9 6.9
+inv loop-end praw 5.7 4.6
+inv loop-end auto 5.0 4.6
+inv loop-end pused 5.0 4.6
+inv loop-end attrs 5.0 5.0
+inv loop-end lens 4.6 4.6
+inv loop-end sizes 4.6 4.6
+inv loop-end pgen 4.6 4.6
+inv loop-end kids 4.4 4.4
+inv loop-end pages 4.0 3.0
+inv loop-end heights 4.0 2.2
+mark rounds-done phase_peak_before 1237.4 live 1194.8
+mark p-placements phase_peak_before 1204.6 live 1093.8
+inv post-release live 1093.8 scoped 972.5 used 957.8
+inv post-release model 158.1 158.1
+inv post-release runs 130.9 130.9
+inv post-release facts 82.3 82.3
+inv post-release frags 74.4 74.4
+inv post-release nodes 64.1 64.1
+inv post-release style 62.4 62.4
+inv post-release texts 54.9 54.9
+inv post-release boxes 41.2 41.2
+inv post-release sindex 39.2 39.2
+inv post-release rows 32.1 32.1
+inv post-release text 31.7 31.7
+inv post-release brk 29.8 27.4
+inv post-release tmemo 17.2 13.7
+inv post-release pnames 15.3 13.7
+inv post-release hvals 15.3 13.7
+inv post-release out 9.8 9.1
+inv post-release share 9.2 9.2
+inv post-release wmd 9.2 9.2
+inv post-release imgs 9.2 9.2
+inv post-release intr 9.1 9.1
+inv post-release lines 9.1 9.1
+inv post-release track_intr 9.1 9.1
+inv post-release links 9.1 7.7
+inv post-release tsparse 6.9 6.9
+inv post-release praw 5.7 4.6
+inv post-release auto 5.0 4.6
+inv post-release pused 5.0 4.6
+inv post-release attrs 5.0 5.0
+inv post-release lens 4.6 4.6
+inv post-release sizes 4.6 4.6
+inv post-release pgen 4.6 4.6
+inv post-release kids 4.4 4.4
+inv post-release heights 4.0 2.2
+mark p-windows phase_peak_before 1108.7 live 1108.7
+mark p-rules phase_peak_before 1146.4 live 1134.3
+mark p-inline-blocks phase_peak_before 1134.3 live 1134.3
+mark p-images phase_peak_before 1193.7 live 1193.7
+inv before-images live 1193.7 scoped 1072.5 used 1055.7
+inv before-images model 158.1 158.1
+inv before-images runs 130.9 130.9
+inv before-images facts 82.3 82.3
+inv before-images frags 74.4 74.4
+inv before-images nodes 64.1 64.1
+inv before-images style 62.4 62.4
+inv before-images texts 54.9 54.9
+inv before-images boxes 41.2 41.2
+inv before-images relpct 41.2 41.2
+inv before-images sindex 39.2 39.2
+inv before-images rows 32.1 32.1
+inv before-images text 31.7 31.7
+inv before-images brk 29.8 27.4
+inv before-images windows 25.6 25.6
+inv before-images tmemo 17.2 13.7
+inv before-images pnames 15.3 13.7
+inv before-images hvals 15.3 13.7
+inv before-images placed 14.9 12.8
+inv before-images rel 13.7 13.7
+inv before-images out 9.8 9.1
+inv before-images share 9.2 9.2
+inv before-images wmd 9.2 9.2
+inv before-images imgs 9.2 9.2
+inv before-images intr 9.1 9.1
+inv before-images lines 9.1 9.1
+inv before-images track_intr 9.1 9.1
+inv before-images links 9.1 7.7
+inv before-images tsparse 6.9 6.9
+inv before-images praw 5.7 4.6
+inv before-images auto 5.0 4.6
+inv before-images pused 5.0 4.6
+inv before-images attrs 5.0 5.0
+inv before-images lens 4.6 4.6
+inv before-images sizes 4.6 4.6
+inv before-images pgen 4.6 4.6
+inv before-images posn 4.6 4.6
+inv before-images kids 4.4 4.4
+inv before-images heights 4.0 2.2
+mark p-edges phase_peak_before 1198.7 live 1134.2
+inv before-mg live 832.2 scoped 711.0 used 700.1
+inv before-mg runs 130.9 130.9
+inv before-mg frags 74.4 74.4
+inv before-mg nodes 64.1 64.1
+inv before-mg style 62.4 62.4
+inv before-mg texts 54.9 54.9
+inv before-mg boxes 41.2 41.2
+inv before-mg sindex 39.2 39.2
+inv before-mg rows 32.1 32.1
+inv before-mg text 31.7 31.7
+inv before-mg brk 29.8 27.4
+inv before-mg windows 25.6 25.6
+inv before-mg tmemo 17.2 13.7
+inv before-mg pnames 15.3 13.7
+inv before-mg placed 14.9 12.8
+inv before-mg out 9.8 9.1
+inv before-mg share 9.2 9.2
+inv before-mg wmd 9.2 9.2
+inv before-mg imgs 9.2 9.2
+inv before-mg tsparse 6.9 6.9
+inv before-mg auto 5.0 4.6
+inv before-mg pused 5.0 4.6
+inv before-mg attrs 5.0 5.0
+inv before-mg lens 4.6 4.6
+inv before-mg sizes 4.6 4.6
+inv before-mg pgen 4.6 4.6
+inv before-mg kids 4.4 4.4
+mark p-clusters phase_peak_before 881.2 live 858.1
+inv before-clusters live 858.1 scoped 736.4 used 723.0
+inv before-clusters runs 130.9 130.9
+inv before-clusters frags 74.4 74.4
+inv before-clusters nodes 64.1 64.1
+inv before-clusters style 62.4 62.4
+inv before-clusters texts 54.9 54.9
+inv before-clusters boxes 41.2 41.2
+inv before-clusters sindex 39.2 39.2
+inv before-clusters rows 32.1 32.1
+inv before-clusters text 31.7 31.7
+inv before-clusters brk 29.8 27.4
+inv before-clusters windows 25.6 25.6
+inv before-clusters tmemo 17.2 13.7
+inv before-clusters pnames 15.3 13.7
+inv before-clusters placed 14.9 12.8
+inv before-clusters geo 12.2 11.4
+inv before-clusters out 9.8 9.1
+inv before-clusters share 9.2 9.2
+inv before-clusters wmd 9.2 9.2
+inv before-clusters imgs 9.2 9.2
+inv before-clusters mtape 7.8 6.8
+inv before-clusters tsparse 6.9 6.9
+inv before-clusters auto 5.0 4.6
+inv before-clusters pused 5.0 4.6
+inv before-clusters pmask 5.0 4.6
+inv before-clusters attrs 5.0 5.0
+inv before-clusters lens 4.6 4.6
+inv before-clusters sizes 4.6 4.6
+inv before-clusters pgen 4.6 4.6
+inv before-clusters kids 4.4 4.4
+mark pj-run-end phase_peak_before 858.1 live 854.6
+inv emit-doc live 748.9 scoped 416.2 used 412.2
+inv emit-doc nodes 64.1 64.1
+inv emit-doc style 62.4 62.4
+inv emit-doc boxes.b 41.2 41.2
+inv emit-doc style_index 39.2 39.2
+inv emit-doc ut_share0 37.3 35.8
+inv emit-doc ut_rows 32.1 32.1
+inv emit-doc disp 32.0 32.0
+inv emit-doc text 31.7 31.7
+inv emit-doc ut_share4 23.8 22.9
+inv emit-doc cw6 9.8 9.2
+inv emit-doc ut_share1 9.2 9.2
+inv emit-doc slot_of 5.0 4.6
+inv emit-doc auto_block 5.0 4.6
+inv emit-doc attrs 5.0 5.0
+inv emit-doc ut_lens 4.6 4.6
+inv emit-doc ut_sizes 4.6 4.6
+inv emit-doc pgen 4.6 4.6
+inv emit-doc boxes.k 4.4 4.4
+inv emit-proj live 748.9 scoped 319.2 used 319.2
+inv emit-proj p.runs 130.9 130.9
+inv emit-proj p.frags 74.4 74.4
+inv emit-proj p.texts 54.9 54.9
+inv emit-proj p.windows 25.6 25.6
+inv emit-proj p.placed 12.8 12.8
+inv emit-proj p.geo 11.4 11.4
+inv emit-proj p.state 9.1 9.1
+mark emit phase_peak_before 854.6 live 748.9
+mark paint-inputs-built phase_peak_before 790.4 live 760.3
+mark ef-pages phase_peak_before 760.3 live 760.3
+mark ef-file-early phase_peak_before 1120.9 live 804.2
+mark exit phase_peak_before 809.7 live 0.0
+peak_heap_mb 1237.4
+
+ single2000 rustA
+inv project-doc live 729.7 scoped 716.7 used 636.3
+inv project-doc l.model 160.1 128.1
+inv project-doc l.facts 82.3 82.3
+inv project-doc nodes 72.8 64.1
+inv project-doc style 72.8 62.4
+inv project-doc style_index 46.6 39.2
+inv project-doc l.boxes 46.6 41.2
+inv project-doc ut_rows 37.3 32.1
+inv project-doc text 37.3 31.7
+inv project-doc ut_share0 37.3 35.8
+inv project-doc disp 32.0 32.0
+inv project-doc ut_share4 23.8 22.9
+inv project-doc ut_share1 9.8 9.2
+inv project-doc cw6 9.8 9.2
+inv project-doc l.imgs 9.8 9.2
+inv project-doc l.wmd 9.2 9.2
+inv project-doc ut_lens 5.0 4.6
+inv project-doc attrs 5.0 5.0
+inv project-doc slot_of 5.0 4.6
+inv project-doc l.kids 5.0 4.4
+inv project-doc ut_sizes 4.6 4.6
+inv project-doc pgen 4.6 4.6
+mark pj-run phase_peak_before 947.0 live 685.0
+inv pj-entry live 685.0 scoped 563.9 used 531.8
+inv pj-entry model 160.1 128.1
+inv pj-entry facts 82.3 82.3
+inv pj-entry nodes 64.1 64.1
+inv pj-entry style 62.4 62.4
+inv pj-entry boxes 41.2 41.2
+inv pj-entry sindex 39.2 39.2
+inv pj-entry rows 32.1 32.1
+inv pj-entry text 31.7 31.7
+inv pj-entry share 9.2 9.2
+inv pj-entry wmd 9.2 9.2
+inv pj-entry imgs 9.2 9.2
+inv pj-entry attrs 5.0 5.0
+inv pj-entry lens 4.6 4.6
+inv pj-entry sizes 4.6 4.6
+inv pj-entry pgen 4.6 4.6
+inv pj-entry kids 4.4 4.4
+mark p-positioned phase_peak_before 1029.0 live 932.9
+mark before-pack phase_peak_before 1224.0 live 1018.0
+mark rounds phase_peak_before 1091.6 live 923.3
+inv prelude-end live 923.3 scoped 802.1 used 788.8
+inv prelude-end model 160.1 158.1
+inv prelude-end facts 82.3 82.3
+inv prelude-end runs 66.6 66.6
+inv prelude-end nodes 64.1 64.1
+inv prelude-end style 62.4 62.4
+inv prelude-end texts 54.9 54.9
+inv prelude-end boxes 41.2 41.2
+inv prelude-end sindex 39.2 39.2
+inv prelude-end rows 32.1 32.1
+inv prelude-end text 31.7 31.7
+inv prelude-end brk 29.8 27.4
+inv prelude-end tmemo 17.2 13.7
+inv prelude-end pnames 15.3 13.7
+inv prelude-end share 9.2 9.2
+inv prelude-end wmd 9.2 9.2
+inv prelude-end imgs 9.2 9.2
+inv prelude-end intr 9.1 9.1
+inv prelude-end lines 9.1 9.1
+inv prelude-end track_intr 9.1 9.1
+inv prelude-end tsparse 6.9 6.9
+inv prelude-end praw 5.7 4.6
+inv prelude-end auto 5.0 4.6
+inv prelude-end pused 5.0 4.6
+inv prelude-end attrs 5.0 5.0
+inv prelude-end lens 4.6 4.6
+inv prelude-end sizes 4.6 4.6
+inv prelude-end pgen 4.6 4.6
+inv prelude-end kids 4.4 4.4
+inv prelude-end heights 4.0 2.2
+mark snap-begin phase_peak_before 942.5 live 942.5
+mark snapped phase_peak_before 1037.3 live 1037.3
+mark kept-self phase_peak_before 1122.6 live 1054.7
+mark lent-snap phase_peak_before 1059.0 live 1059.0
+mark snap-released phase_peak_before 1059.0 live 964.2
+mark flow-end phase_peak_before 1130.1 live 1130.1
+inv loop-end live 1100.1 scoped 978.8 used 953.5
+inv loop-end model 158.1 158.1
+inv loop-end facts 82.3 82.3
+inv loop-end frags 80.9 74.4
+inv loop-end runs 66.6 66.6
+inv loop-end nodes 64.1 64.1
+inv loop-end style 62.4 62.4
+inv loop-end texts 54.9 54.9
+inv loop-end boxes 41.2 41.2
+inv loop-end sindex 39.2 39.2
+inv loop-end rows 32.1 32.1
+inv loop-end text 31.7 31.7
+inv loop-end brk 29.8 27.4
+inv loop-end rwindows 25.6 25.6
+inv loop-end history 19.1 18.3
+inv loop-end tmemo 17.2 13.7
+inv loop-end pnames 15.3 13.7
+inv loop-end hvals 15.3 13.7
+inv loop-end rplaced 14.9 12.8
+inv loop-end state 9.8 9.1
+inv loop-end share 9.2 9.2
+inv loop-end wmd 9.2 9.2
+inv loop-end imgs 9.2 9.2
+inv loop-end intr 9.1 9.1
+inv loop-end lines 9.1 9.1
+inv loop-end track_intr 9.1 9.1
+inv loop-end links 9.1 7.7
+inv loop-end tsparse 6.9 6.9
+inv loop-end praw 5.7 4.6
+inv loop-end auto 5.0 4.6
+inv loop-end pused 5.0 4.6
+inv loop-end attrs 5.0 5.0
+inv loop-end lens 4.6 4.6
+inv loop-end sizes 4.6 4.6
+inv loop-end pgen 4.6 4.6
+inv loop-end kids 4.4 4.4
+inv loop-end pages 4.0 3.0
+inv loop-end heights 4.0 2.2
+mark rounds-done phase_peak_before 1139.1 live 1100.1
+mark p-plan phase_peak_before 1109.8 live 1044.4
+mark p-edges phase_peak_before 1065.6 live 1044.3
+mark p-batch phase_peak_before 1066.3 live 1029.5
+mark p-batch-end phase_peak_before 1069.6 live 1046.5
+directory 671058 occurrences 44591 shapes
+inv before-mg live 670.1 scoped 548.9 used 536.9
+inv before-mg runs 66.6 66.6
+inv before-mg nodes 64.1 64.1
+inv before-mg style 62.4 62.4
+inv before-mg texts 54.9 54.9
+inv before-mg boxes 41.2 41.2
+inv before-mg sindex 39.2 39.2
+inv before-mg rows 32.1 32.1
+inv before-mg text 31.7 31.7
+inv before-mg brk 29.8 27.4
+inv before-mg tmemo 17.2 13.7
+inv before-mg pnames 15.3 13.7
+inv before-mg out 9.8 9.1
+inv before-mg placed 9.6 8.0
+inv before-mg share 9.2 9.2
+inv before-mg wmd 9.2 9.2
+inv before-mg imgs 9.2 9.2
+inv before-mg tsparse 6.9 6.9
+inv before-mg auto 5.0 4.6
+inv before-mg frags 5.0 4.3
+inv before-mg pused 5.0 4.6
+inv before-mg attrs 5.0 5.0
+inv before-mg lens 4.6 4.6
+inv before-mg sizes 4.6 4.6
+inv before-mg pgen 4.6 4.6
+inv before-mg kids 4.4 4.4
+inv before-mg windows 2.5 1.7
+mark pj-run-end phase_peak_before 719.1 live 691.4
+inv emit-doc live 585.7 scoped 416.2 used 412.2
+inv emit-doc nodes 64.1 64.1
+inv emit-doc style 62.4 62.4
+inv emit-doc boxes.b 41.2 41.2
+inv emit-doc style_index 39.2 39.2
+inv emit-doc ut_share0 37.3 35.8
+inv emit-doc ut_rows 32.1 32.1
+inv emit-doc disp 32.0 32.0
+inv emit-doc text 31.7 31.7
+inv emit-doc ut_share4 23.8 22.9
+inv emit-doc cw6 9.8 9.2
+inv emit-doc ut_share1 9.2 9.2
+inv emit-doc slot_of 5.0 4.6
+inv emit-doc auto_block 5.0 4.6
+inv emit-doc attrs 5.0 5.0
+inv emit-doc ut_lens 4.6 4.6
+inv emit-doc ut_sizes 4.6 4.6
+inv emit-doc pgen 4.6 4.6
+inv emit-doc boxes.k 4.4 4.4
+inv emit-proj live 585.7 scoped 156.0 used 156.0
+inv emit-proj p.runs 66.6 66.6
+inv emit-proj p.texts 54.9 54.9
+inv emit-proj p.geo 11.4 11.4
+inv emit-proj p.state 9.1 9.1
+inv emit-proj p.placed 8.0 8.0
+inv emit-proj p.frags 4.3 4.3
+inv emit-proj p.windows 1.7 1.7
+mark emit phase_peak_before 691.4 live 585.7
+mark paint-inputs-built phase_peak_before 628.0 live 597.1
+mark ef-pages phase_peak_before 597.1 live 597.1
+mark ef-file-early phase_peak_before 968.0 live 641.0
+mark exit phase_peak_before 646.5 live 0.0
+peak_heap_mb 1224.0
+
+ single2000 goB
+phase start 1125.6 937.1 1124.6
+phase pj-run 1517.5 1318.0 1581.6
+phase rounds 1562.7 1318.0 1581.6
+phase rounds-done 1408.3 1178.1 1413.8
+phase pj-run-end 921.4 876.6 1052.0
+phase emit 921.4 876.6 1052.0
+phase paint 1031.6 876.6 1052.0
+phase file 1105.9 956.0 1147.2
+phase pages 1340.8 1121.4 1345.7
+phase emit-end 1277.3 1107.4 1328.9
+
+ single2000 goA
+phase start 1125.6 937.1 1124.6
+phase pj-run 1591.1 1318.0 1581.6
+phase rounds 1401.3 1176.5 1411.8
+directory 671058 occurrences 44591 shapes
+phase rounds-done 1312.4 1100.0 1320.0
+phase pj-run-end 792.5 694.5 833.5
+phase emit 792.5 694.5 833.5
+phase paint 817.9 694.5 833.5
+phase file 882.3 786.4 943.7
+phase pages 1137.6 952.1 1142.5
+phase emit-end 965.3 929.0 1114.9
+
+ single10000 rustB
+inv project-doc live 3350.4 scoped 3292.7 used 2833.2
+inv project-doc l.model 720.3 576.2
+inv project-doc l.facts 370.4 370.4
+inv project-doc nodes 346.9 288.1
+inv project-doc style 346.9 280.7
+inv project-doc l.boxes 222.0 185.2
+inv project-doc ut_rows 177.6 144.2
+inv project-doc text 177.6 142.5
+inv project-doc style_index 177.6 148.4
+inv project-doc ut_share0 177.6 160.9
+inv project-doc disp 144.1 144.1
+inv project-doc ut_share4 113.7 102.9
+inv project-doc ut_share1 46.6 41.2
+inv project-doc cw6 46.6 41.2
+inv project-doc l.imgs 46.6 41.2
+inv project-doc l.wmd 41.2 41.2
+inv project-doc ut_lens 23.8 20.6
+inv project-doc attrs 23.8 22.5
+inv project-doc slot_of 23.8 20.6
+inv project-doc l.kids 23.8 19.8
+inv project-doc ut_sizes 20.6 20.6
+inv project-doc pgen 20.6 20.6
+mark pj-run phase_peak_before 4186.6 live 3071.3
+inv pj-entry live 3071.3 scoped 2507.5 used 2363.4
+inv pj-entry model 720.3 576.2
+inv pj-entry facts 370.4 370.4
+inv pj-entry nodes 288.1 288.1
+inv pj-entry style 280.7 280.7
+inv pj-entry boxes 185.2 185.2
+inv pj-entry sindex 148.4 148.4
+inv pj-entry rows 144.2 144.2
+inv pj-entry text 142.5 142.5
+inv pj-entry share 41.2 41.2
+inv pj-entry wmd 41.2 41.2
+inv pj-entry imgs 41.2 41.2
+inv pj-entry attrs 22.5 22.5
+inv pj-entry lens 20.6 20.6
+inv pj-entry sizes 20.6 20.6
+inv pj-entry pgen 20.6 20.6
+inv pj-entry kids 19.8 19.8
+mark p-positioned phase_peak_before 4654.5 live 4213.2
+mark rounds phase_peak_before 5415.8 live 4466.2
+inv prelude-end live 4466.2 scoped 3902.4 used 3806.8
+inv prelude-end model 720.3 711.2
+inv prelude-end runs 615.3 587.5
+inv prelude-end facts 370.4 370.4
+inv prelude-end nodes 288.1 288.1
+inv prelude-end style 280.7 280.7
+inv prelude-end texts 247.0 247.0
+inv prelude-end boxes 185.2 185.2
+inv prelude-end sindex 148.4 148.4
+inv prelude-end rows 144.2 144.2
+inv prelude-end text 142.5 142.5
+inv prelude-end brk 142.1 123.5
+inv prelude-end tmemo 77.2 61.8
+inv prelude-end pnames 72.8 61.7
+inv prelude-end share 41.2 41.2
+inv prelude-end wmd 41.2 41.2
+inv prelude-end imgs 41.2 41.2
+inv prelude-end intr 41.2 41.2
+inv prelude-end lines 41.2 41.2
+inv prelude-end track_intr 41.2 41.2
+inv prelude-end tsparse 30.9 30.9
+inv prelude-end praw 25.7 20.6
+inv prelude-end auto 23.8 20.6
+inv prelude-end pused 23.8 20.6
+inv prelude-end attrs 22.5 22.5
+inv prelude-end lens 20.6 20.6
+inv prelude-end sizes 20.6 20.6
+inv prelude-end pgen 20.6 20.6
+inv prelude-end kids 19.8 19.8
+inv prelude-end heights 12.2 10.4
+mark snap-begin phase_peak_before 4555.0 live 4555.0
+mark snapped phase_peak_before 4981.4 live 4981.4
+mark kept-self phase_peak_before 5366.7 live 5064.2
+mark lent-snap phase_peak_before 5083.2 live 5083.2
+mark snap-released phase_peak_before 5083.2 live 4656.8
+mark flow-end phase_peak_before 5422.6 live 5422.6
+inv loop-end live 5268.2 scoped 4704.4 used 4567.1
+inv loop-end model 711.2 711.2
+inv loop-end runs 615.3 587.5
+inv loop-end facts 370.4 370.4
+inv loop-end frags 356.8 349.2
+inv loop-end nodes 288.1 288.1
+inv loop-end style 280.7 280.7
+inv loop-end texts 247.0 247.0
+inv loop-end boxes 185.2 185.2
+inv loop-end sindex 148.4 148.4
+inv loop-end rows 144.2 144.2
+inv loop-end text 142.5 142.5
+inv loop-end brk 142.1 123.5
+inv loop-end rwindows 117.6 117.6
+inv loop-end history 90.9 82.3
+inv loop-end tmemo 77.2 61.8
+inv loop-end pnames 72.8 61.7
+inv loop-end hvals 72.8 61.7
+inv loop-end rplaced 69.8 58.8
+inv loop-end state 46.6 41.2
+inv loop-end share 41.2 41.2
+inv loop-end wmd 41.2 41.2
+inv loop-end imgs 41.2 41.2
+inv loop-end intr 41.2 41.2
+inv loop-end lines 41.2 41.2
+inv loop-end track_intr 41.2 41.2
+inv loop-end links 40.5 35.2
+inv loop-end tsparse 30.9 30.9
+inv loop-end praw 25.7 20.6
+inv loop-end auto 23.8 20.6
+inv loop-end pused 23.8 20.6
+inv loop-end attrs 22.5 22.5
+inv loop-end lens 20.6 20.6
+inv loop-end sizes 20.6 20.6
+inv loop-end pgen 20.6 20.6
+inv loop-end kids 19.8 19.8
+inv loop-end pages 15.3 14.0
+inv loop-end heights 12.2 10.4
+mark rounds-done phase_peak_before 5461.7 live 5268.2
+mark p-placements phase_peak_before 5314.8 live 4938.5
+inv post-release live 4938.5 scoped 4374.7 used 4294.0
+inv post-release model 711.2 711.2
+inv post-release runs 587.5 587.5
+inv post-release facts 370.4 370.4
+inv post-release frags 349.2 349.2
+inv post-release nodes 288.1 288.1
+inv post-release style 280.7 280.7
+inv post-release texts 247.0 247.0
+inv post-release boxes 185.2 185.2
+inv post-release sindex 148.4 148.4
+inv post-release rows 144.2 144.2
+inv post-release text 142.5 142.5
+inv post-release brk 142.1 123.5
+inv post-release tmemo 77.2 61.8
+inv post-release pnames 72.8 61.7
+inv post-release hvals 72.8 61.7
+inv post-release out 46.6 41.2
+inv post-release share 41.2 41.2
+inv post-release wmd 41.2 41.2
+inv post-release imgs 41.2 41.2
+inv post-release intr 41.2 41.2
+inv post-release lines 41.2 41.2
+inv post-release track_intr 41.2 41.2
+inv post-release links 40.5 35.2
+inv post-release tsparse 30.9 30.9
+inv post-release praw 25.7 20.6
+inv post-release auto 23.8 20.6
+inv post-release pused 23.8 20.6
+inv post-release attrs 22.5 22.5
+inv post-release lens 20.6 20.6
+inv post-release sizes 20.6 20.6
+inv post-release pgen 20.6 20.6
+inv post-release kids 19.8 19.8
+inv post-release heights 12.2 10.4
+mark p-windows phase_peak_before 5008.3 live 5008.3
+mark p-rules phase_peak_before 5182.2 live 5125.9
+mark p-inline-blocks phase_peak_before 5125.9 live 5125.9
+mark p-images phase_peak_before 5393.5 live 5393.5
+inv before-images live 5393.5 scoped 4829.7 used 4738.0
+inv before-images model 711.2 711.2
+inv before-images runs 587.5 587.5
+inv before-images facts 370.4 370.4
+inv before-images frags 349.2 349.2
+inv before-images nodes 288.1 288.1
+inv before-images style 280.7 280.7
+inv before-images texts 247.0 247.0
+inv before-images boxes 185.2 185.2
+inv before-images relpct 185.2 185.2
+inv before-images sindex 148.4 148.4
+inv before-images rows 144.2 144.2
+inv before-images text 142.5 142.5
+inv before-images brk 142.1 123.5
+inv before-images windows 117.6 117.6
+inv before-images tmemo 77.2 61.8
+inv before-images pnames 72.8 61.7
+inv before-images hvals 72.8 61.7
+inv before-images placed 69.8 58.8
+inv before-images rel 61.7 61.7
+inv before-images out 46.6 41.2
+inv before-images share 41.2 41.2
+inv before-images wmd 41.2 41.2
+inv before-images imgs 41.2 41.2
+inv before-images intr 41.2 41.2
+inv before-images lines 41.2 41.2
+inv before-images track_intr 41.2 41.2
+inv before-images links 40.5 35.2
+inv before-images tsparse 30.9 30.9
+inv before-images praw 25.7 20.6
+inv before-images auto 23.8 20.6
+inv before-images pused 23.8 20.6
+inv before-images attrs 22.5 22.5
+inv before-images lens 20.6 20.6
+inv before-images sizes 20.6 20.6
+inv before-images pgen 20.6 20.6
+inv before-images posn 20.6 20.6
+inv before-images kids 19.8 19.8
+inv before-images heights 12.2 10.4
+mark p-edges phase_peak_before 5417.3 live 5125.9
+inv before-mg live 3769.4 scoped 3205.6 used 3137.3
+inv before-mg runs 587.5 587.5
+inv before-mg frags 349.2 349.2
+inv before-mg nodes 288.1 288.1
+inv before-mg style 280.7 280.7
+inv before-mg texts 247.0 247.0
+inv before-mg boxes 185.2 185.2
+inv before-mg sindex 148.4 148.4
+inv before-mg rows 144.2 144.2
+inv before-mg text 142.5 142.5
+inv before-mg brk 142.1 123.5
+inv before-mg windows 117.6 117.6
+inv before-mg tmemo 77.2 61.8
+inv before-mg pnames 72.8 61.7
+inv before-mg placed 69.8 58.8
+inv before-mg out 46.6 41.2
+inv before-mg share 41.2 41.2
+inv before-mg wmd 41.2 41.2
+inv before-mg imgs 41.2 41.2
+inv before-mg tsparse 30.9 30.9
+inv before-mg auto 23.8 20.6
+inv before-mg pused 23.8 20.6
+inv before-mg attrs 22.5 22.5
+inv before-mg lens 20.6 20.6
+inv before-mg sizes 20.6 20.6
+inv before-mg pgen 20.6 20.6
+inv before-mg kids 19.8 19.8
+mark p-clusters phase_peak_before 3993.6 live 3896.6
+inv before-clusters live 3896.6 scoped 3332.3 used 3253.5
+inv before-clusters runs 587.5 587.5
+inv before-clusters frags 349.2 349.2
+inv before-clusters nodes 288.1 288.1
+inv before-clusters style 280.7 280.7
+inv before-clusters texts 247.0 247.0
+inv before-clusters boxes 185.2 185.2
+inv before-clusters sindex 148.4 148.4
+inv before-clusters rows 144.2 144.2
+inv before-clusters text 142.5 142.5
+inv before-clusters brk 142.1 123.5
+inv before-clusters windows 117.6 117.6
+inv before-clusters tmemo 77.2 61.8
+inv before-clusters pnames 72.8 61.7
+inv before-clusters placed 69.8 58.8
+inv before-clusters geo 58.2 58.1
+inv before-clusters out 46.6 41.2
+inv before-clusters mtape 42.8 37.2
+inv before-clusters share 41.2 41.2
+inv before-clusters wmd 41.2 41.2
+inv before-clusters imgs 41.2 41.2
+inv before-clusters tsparse 30.9 30.9
+inv before-clusters auto 23.8 20.6
+inv before-clusters pused 23.8 20.6
+inv before-clusters pmask 23.8 20.6
+inv before-clusters attrs 22.5 22.5
+inv before-clusters lens 20.6 20.6
+inv before-clusters sizes 20.6 20.6
+inv before-clusters pgen 20.6 20.6
+inv before-clusters kids 19.8 19.8
+inv before-clusters pbd 1.0 0.0
+mark pj-run-end phase_peak_before 3896.6 live 3880.1
+inv emit-doc live 3381.9 scoped 1864.4 used 1824.8
+inv emit-doc nodes 288.1 288.1
+inv emit-doc style 280.7 280.7
+inv emit-doc boxes.b 185.2 185.2
+inv emit-doc ut_share0 177.6 160.9
+inv emit-doc style_index 148.4 148.4
+inv emit-doc ut_rows 144.2 144.2
+inv emit-doc disp 144.1 144.1
+inv emit-doc text 142.5 142.5
+inv emit-doc ut_share4 113.7 102.9
+inv emit-doc cw6 46.6 41.2
+inv emit-doc ut_share1 41.2 41.2
+inv emit-doc slot_of 23.8 20.6
+inv emit-doc auto_block 23.8 20.6
+inv emit-doc attrs 22.5 22.5
+inv emit-doc ut_lens 20.6 20.6
+inv emit-doc ut_sizes 20.6 20.6
+inv emit-doc pgen 20.6 20.6
+inv emit-doc boxes.k 19.8 19.8
+inv emit-proj live 3381.9 scoped 1459.3 used 1459.3
+inv emit-proj p.runs 587.5 587.5
+inv emit-proj p.frags 349.2 349.2
+inv emit-proj p.texts 247.0 247.0
+inv emit-proj p.windows 117.6 117.6
+inv emit-proj p.placed 58.8 58.8
+inv emit-proj p.geo 58.1 58.1
+inv emit-proj p.state 41.2 41.2
+mark emit phase_peak_before 3880.1 live 3381.9
+mark paint-inputs-built phase_peak_before 3575.3 live 3433.3
+mark ef-pages phase_peak_before 3433.3 live 3433.3
+mark ef-file-early phase_peak_before 4948.2 live 3757.1
+mark exit phase_peak_before 3781.5 live 0.0
+peak_heap_mb 5461.7
+
+ single10000 rustA
+inv project-doc live 3350.4 scoped 3292.7 used 2833.2
+inv project-doc l.model 720.3 576.2
+inv project-doc l.facts 370.4 370.4
+inv project-doc nodes 346.9 288.1
+inv project-doc style 346.9 280.7
+inv project-doc l.boxes 222.0 185.2
+inv project-doc ut_rows 177.6 144.2
+inv project-doc text 177.6 142.5
+inv project-doc style_index 177.6 148.4
+inv project-doc ut_share0 177.6 160.9
+inv project-doc disp 144.1 144.1
+inv project-doc ut_share4 113.7 102.9
+inv project-doc ut_share1 46.6 41.2
+inv project-doc cw6 46.6 41.2
+inv project-doc l.imgs 46.6 41.2
+inv project-doc l.wmd 41.2 41.2
+inv project-doc ut_lens 23.8 20.6
+inv project-doc attrs 23.8 22.5
+inv project-doc slot_of 23.8 20.6
+inv project-doc l.kids 23.8 19.8
+inv project-doc ut_sizes 20.6 20.6
+inv project-doc pgen 20.6 20.6
+mark pj-run phase_peak_before 4186.6 live 3071.3
+inv pj-entry live 3071.3 scoped 2507.5 used 2363.4
+inv pj-entry model 720.3 576.2
+inv pj-entry facts 370.4 370.4
+inv pj-entry nodes 288.1 288.1
+inv pj-entry style 280.7 280.7
+inv pj-entry boxes 185.2 185.2
+inv pj-entry sindex 148.4 148.4
+inv pj-entry rows 144.2 144.2
+inv pj-entry text 142.5 142.5
+inv pj-entry share 41.2 41.2
+inv pj-entry wmd 41.2 41.2
+inv pj-entry imgs 41.2 41.2
+inv pj-entry attrs 22.5 22.5
+inv pj-entry lens 20.6 20.6
+inv pj-entry sizes 20.6 20.6
+inv pj-entry pgen 20.6 20.6
+inv pj-entry kids 19.8 19.8
+mark p-positioned phase_peak_before 4654.5 live 4213.2
+mark before-pack phase_peak_before 5415.8 live 4466.2
+mark rounds phase_peak_before 4796.6 live 4149.8
+inv prelude-end live 4149.8 scoped 3586.0 used 3518.2
+inv prelude-end model 720.3 711.2
+inv prelude-end facts 370.4 370.4
+inv prelude-end runs 298.9 298.9
+inv prelude-end nodes 288.1 288.1
+inv prelude-end style 280.7 280.7
+inv prelude-end texts 247.0 247.0
+inv prelude-end boxes 185.2 185.2
+inv prelude-end sindex 148.4 148.4
+inv prelude-end rows 144.2 144.2
+inv prelude-end text 142.5 142.5
+inv prelude-end brk 142.1 123.5
+inv prelude-end tmemo 77.2 61.8
+inv prelude-end pnames 72.8 61.7
+inv prelude-end share 41.2 41.2
+inv prelude-end wmd 41.2 41.2
+inv prelude-end imgs 41.2 41.2
+inv prelude-end intr 41.2 41.2
+inv prelude-end lines 41.2 41.2
+inv prelude-end track_intr 41.2 41.2
+inv prelude-end tsparse 30.9 30.9
+inv prelude-end praw 25.7 20.6
+inv prelude-end auto 23.8 20.6
+inv prelude-end pused 23.8 20.6
+inv prelude-end attrs 22.5 22.5
+inv prelude-end lens 20.6 20.6
+inv prelude-end sizes 20.6 20.6
+inv prelude-end pgen 20.6 20.6
+inv prelude-end kids 19.8 19.8
+inv prelude-end heights 12.2 10.4
+mark snap-begin phase_peak_before 4238.7 live 4238.7
+mark snapped phase_peak_before 4665.1 live 4665.1
+mark kept-self phase_peak_before 5050.3 live 4747.8
+mark lent-snap phase_peak_before 4766.8 live 4766.8
+mark snap-released phase_peak_before 4766.8 live 4340.4
+mark flow-end phase_peak_before 5089.6 live 5089.6
+inv loop-end live 4951.8 scoped 4388.0 used 4278.6
+inv loop-end model 711.2 711.2
+inv loop-end facts 370.4 370.4
+inv loop-end frags 356.8 349.2
+inv loop-end runs 298.9 298.9
+inv loop-end nodes 288.1 288.1
+inv loop-end style 280.7 280.7
+inv loop-end texts 247.0 247.0
+inv loop-end boxes 185.2 185.2
+inv loop-end sindex 148.4 148.4
+inv loop-end rows 144.2 144.2
+inv loop-end text 142.5 142.5
+inv loop-end brk 142.1 123.5
+inv loop-end rwindows 117.6 117.6
+inv loop-end history 90.9 82.3
+inv loop-end tmemo 77.2 61.8
+inv loop-end pnames 72.8 61.7
+inv loop-end hvals 72.8 61.7
+inv loop-end rplaced 69.8 58.8
+inv loop-end state 46.6 41.2
+inv loop-end share 41.2 41.2
+inv loop-end wmd 41.2 41.2
+inv loop-end imgs 41.2 41.2
+inv loop-end intr 41.2 41.2
+inv loop-end lines 41.2 41.2
+inv loop-end track_intr 41.2 41.2
+inv loop-end links 40.5 35.2
+inv loop-end tsparse 30.9 30.9
+inv loop-end praw 25.7 20.6
+inv loop-end auto 23.8 20.6
+inv loop-end pused 23.8 20.6
+inv loop-end attrs 22.5 22.5
+inv loop-end lens 20.6 20.6
+inv loop-end sizes 20.6 20.6
+inv loop-end pgen 20.6 20.6
+inv loop-end kids 19.8 19.8
+inv loop-end pages 15.3 14.0
+inv loop-end heights 12.2 10.4
+mark rounds-done phase_peak_before 5128.7 live 4951.8
+mark p-plan phase_peak_before 4998.4 live 4719.8
+mark p-edges phase_peak_before 4816.7 live 4719.8
+mark p-batch phase_peak_before 4805.5 live 4650.0
+mark p-batch-end phase_peak_before 4804.4 live 4708.8
+directory 3083139 occurrences 87929 shapes
+inv before-mg live 3003.1 scoped 2439.4 used 2370.9
+inv before-mg runs 298.9 298.9
+inv before-mg nodes 288.1 288.1
+inv before-mg style 280.7 280.7
+inv before-mg texts 247.0 247.0
+inv before-mg boxes 185.2 185.2
+inv before-mg sindex 148.4 148.4
+inv before-mg rows 144.2 144.2
+inv before-mg text 142.5 142.5
+inv before-mg brk 142.1 123.5
+inv before-mg tmemo 77.2 61.8
+inv before-mg pnames 72.8 61.7
+inv before-mg out 46.6 41.2
+inv before-mg placed 44.1 36.0
+inv before-mg share 41.2 41.2
+inv before-mg wmd 41.2 41.2
+inv before-mg imgs 41.2 41.2
+inv before-mg tsparse 30.9 30.9
+inv before-mg auto 23.8 20.6
+inv before-mg pused 23.8 20.6
+inv before-mg attrs 22.5 22.5
+inv before-mg lens 20.6 20.6
+inv before-mg sizes 20.6 20.6
+inv before-mg pgen 20.6 20.6
+inv before-mg kids 19.8 19.8
+inv before-mg frags 9.8 8.4
+inv before-mg windows 5.0 3.4
+mark pj-run-end phase_peak_before 3221.7 live 3108.0
+inv emit-doc live 2615.4 scoped 1864.4 used 1824.8
+inv emit-doc nodes 288.1 288.1
+inv emit-doc style 280.7 280.7
+inv emit-doc boxes.b 185.2 185.2
+inv emit-doc ut_share0 177.6 160.9
+inv emit-doc style_index 148.4 148.4
+inv emit-doc ut_rows 144.2 144.2
+inv emit-doc disp 144.1 144.1
+inv emit-doc text 142.5 142.5
+inv emit-doc ut_share4 113.7 102.9
+inv emit-doc cw6 46.6 41.2
+inv emit-doc ut_share1 41.2 41.2
+inv emit-doc slot_of 23.8 20.6
+inv emit-doc auto_block 23.8 20.6
+inv emit-doc attrs 22.5 22.5
+inv emit-doc ut_lens 20.6 20.6
+inv emit-doc ut_sizes 20.6 20.6
+inv emit-doc pgen 20.6 20.6
+inv emit-doc boxes.k 19.8 19.8
+inv emit-proj live 2615.4 scoped 692.9 used 692.9
+inv emit-proj p.runs 298.9 298.9
+inv emit-proj p.texts 247.0 247.0
+inv emit-proj p.geo 58.1 58.1
+inv emit-proj p.state 41.2 41.2
+inv emit-proj p.placed 36.0 36.0
+inv emit-proj p.frags 8.4 8.4
+inv emit-proj p.windows 3.4 3.4
+mark emit phase_peak_before 3108.0 live 2615.4
+mark paint-inputs-built phase_peak_before 2808.9 live 2666.8
+mark ef-pages phase_peak_before 2666.8 live 2666.8
+mark ef-file-early phase_peak_before 4189.9 live 2990.7
+mark exit phase_peak_before 3015.1 live 0.0
+peak_heap_mb 5415.8
+
+ single10000 goB
+phase start 4755.8 4162.6 4995.2
+phase pj-run 6764.8 5999.3 7199.2
+phase rounds 7477.5 5999.3 7479.1
+phase rounds-done 6501.1 5423.6 6508.4
+phase pj-run-end 4103.7 3895.4 4674.5
+phase emit 4103.7 3895.4 4674.5
+phase paint 4666.6 3895.4 4674.5
+phase file 5186.0 4280.2 5186.6
+phase pages 5924.1 4801.3 5927.8
+phase emit-end 4052.9 3914.6 4697.5
+
+ single10000 goA
+phase start 4755.8 4162.6 4995.2
+phase pj-run 7095.3 5999.3 7199.2
+phase rounds 7187.0 5999.3 7199.2
+directory 3083139 occurrences 87929 shapes
+phase rounds-done 6056.4 5052.5 6063.1
+phase pj-run-end 3644.8 3056.2 3667.5
+phase emit 3644.8 3056.2 3667.5
+phase paint 3650.8 3056.2 3667.5
+phase file 4108.1 3530.3 4236.4
+phase pages 4857.7 4039.3 4860.3
+phase emit-end 3279.3 3140.1 3768.2
+
+ single20000 rustB
+inv project-doc live 6607.8 scoped 6492.4 used 5658.6
+inv project-doc l.model 1440.6 1152.5
+inv project-doc l.facts 740.9 740.9
+inv project-doc nodes 677.6 576.2
+inv project-doc style 677.6 561.4
+inv project-doc l.boxes 433.7 370.4
+inv project-doc ut_rows 346.9 288.2
+inv project-doc text 346.9 285.6
+inv project-doc style_index 346.9 288.7
+inv project-doc ut_share0 346.9 321.9
+inv project-doc disp 288.1 288.1
+inv project-doc ut_share4 222.0 205.8
+inv project-doc ut_share1 90.9 82.3
+inv project-doc cw6 90.9 82.3
+inv project-doc l.imgs 90.9 82.3
+inv project-doc l.wmd 82.3 82.3
+inv project-doc ut_lens 46.6 41.2
+inv project-doc attrs 46.6 45.0
+inv project-doc slot_of 46.6 41.2
+inv project-doc l.kids 46.6 39.7
+inv project-doc ut_sizes 41.2 41.2
+inv project-doc pgen 41.2 41.2
+mark pj-run phase_peak_before 8650.4 live 6117.6
+inv pj-entry live 6117.6 scoped 5007.4 used 4719.2
+inv pj-entry model 1440.6 1152.5
+inv pj-entry facts 740.9 740.9
+inv pj-entry nodes 576.2 576.2
+inv pj-entry style 561.4 561.4
+inv pj-entry boxes 370.4 370.4
+inv pj-entry sindex 288.7 288.7
+inv pj-entry rows 288.2 288.2
+inv pj-entry text 285.6 285.6
+inv pj-entry share 82.3 82.3
+inv pj-entry wmd 82.3 82.3
+inv pj-entry imgs 82.3 82.3
+inv pj-entry attrs 45.0 45.0
+inv pj-entry lens 41.2 41.2
+inv pj-entry sizes 41.2 41.2
+inv pj-entry pgen 41.2 41.2
+inv pj-entry kids 39.7 39.7
+mark p-positioned phase_peak_before 9252.0 live 8377.0
+mark rounds phase_peak_before 10745.1 live 8865.0
+inv prelude-end live 8865.0 scoped 7754.8 used 7602.6
+inv prelude-end model 1440.6 1422.5
+inv prelude-end runs 1201.7 1170.5
+inv prelude-end facts 740.9 740.9
+inv prelude-end nodes 576.2 576.2
+inv prelude-end style 561.4 561.4
+inv prelude-end texts 493.9 493.9
+inv prelude-end boxes 370.4 370.4
+inv prelude-end sindex 288.7 288.7
+inv prelude-end rows 288.2 288.2
+inv prelude-end text 285.6 285.6
+inv prelude-end brk 277.6 247.0
+inv prelude-end tmemo 154.4 123.5
+inv prelude-end pnames 142.1 123.5
+inv prelude-end share 82.3 82.3
+inv prelude-end wmd 82.3 82.3
+inv prelude-end imgs 82.3 82.3
+inv prelude-end intr 82.3 82.3
+inv prelude-end lines 82.3 82.3
+inv prelude-end track_intr 82.3 82.3
+inv prelude-end tsparse 61.8 61.8
+inv prelude-end praw 51.4 41.2
+inv prelude-end auto 46.6 41.2
+inv prelude-end pused 46.6 41.2
+inv prelude-end attrs 45.0 45.0
+inv prelude-end lens 41.2 41.2
+inv prelude-end sizes 41.2 41.2
+inv prelude-end pgen 41.2 41.2
+inv prelude-end kids 39.7 39.7
+inv prelude-end heights 23.8 22.4
+mark snap-begin phase_peak_before 9040.5 live 9040.5
+mark snapped phase_peak_before 9893.3 live 9893.3
+mark kept-self phase_peak_before 10662.6 live 10055.3
+mark lent-snap phase_peak_before 10093.4 live 10093.4
+mark snap-released phase_peak_before 10093.4 live 9240.6
+mark flow-end phase_peak_before 10888.4 live 10888.4
+inv loop-end live 10622.3 scoped 9512.0 used 9230.5
+inv loop-end model 1422.5 1422.5
+inv loop-end runs 1201.7 1170.5
+inv loop-end frags 835.5 774.0
+inv loop-end facts 740.9 740.9
+inv loop-end nodes 576.2 576.2
+inv loop-end style 561.4 561.4
+inv loop-end texts 493.9 493.9
+inv loop-end boxes 370.4 370.4
+inv loop-end sindex 288.7 288.7
+inv loop-end rows 288.2 288.2
+inv loop-end text 285.6 285.6
+inv loop-end brk 277.6 247.0
+inv loop-end rwindows 250.9 250.9
+inv loop-end history 177.6 164.6
+inv loop-end rplaced 154.8 125.4
+inv loop-end tmemo 154.4 123.5
+inv loop-end pnames 142.1 123.5
+inv loop-end hvals 142.1 123.5
+inv loop-end state 90.9 82.3
+inv loop-end links 84.8 74.9
+inv loop-end share 82.3 82.3
+inv loop-end wmd 82.3 82.3
+inv loop-end imgs 82.3 82.3
+inv loop-end intr 82.3 82.3
+inv loop-end lines 82.3 82.3
+inv loop-end track_intr 82.3 82.3
+inv loop-end tsparse 61.8 61.8
+inv loop-end praw 51.4 41.2
+inv loop-end auto 46.6 41.2
+inv loop-end pused 46.6 41.2
+inv loop-end attrs 45.0 45.0
+inv loop-end lens 41.2 41.2
+inv loop-end sizes 41.2 41.2
+inv loop-end pgen 41.2 41.2
+inv loop-end kids 39.7 39.7
+inv loop-end pages 37.3 31.0
+inv loop-end heights 23.8 22.4
+inv loop-end pframes 1.0 0.8
+mark rounds-done phase_peak_before 10972.2 live 10622.3
+mark p-placements phase_peak_before 10713.3 live 9908.5
+inv post-release live 9908.5 scoped 8798.2 used 8658.1
+inv post-release model 1422.5 1422.5
+inv post-release runs 1170.5 1170.5
+inv post-release frags 774.0 774.0
+inv post-release facts 740.9 740.9
+inv post-release nodes 576.2 576.2
+inv post-release style 561.4 561.4
+inv post-release texts 493.9 493.9
+inv post-release boxes 370.4 370.4
+inv post-release sindex 288.7 288.7
+inv post-release rows 288.2 288.2
+inv post-release text 285.6 285.6
+inv post-release brk 277.6 247.0
+inv post-release tmemo 154.4 123.5
+inv post-release pnames 142.1 123.5
+inv post-release hvals 142.1 123.5
+inv post-release out 90.9 82.3
+inv post-release links 84.8 74.9
+inv post-release share 82.3 82.3
+inv post-release wmd 82.3 82.3
+inv post-release imgs 82.3 82.3
+inv post-release intr 82.3 82.3
+inv post-release lines 82.3 82.3
+inv post-release track_intr 82.3 82.3
+inv post-release tsparse 61.8 61.8
+inv post-release praw 51.4 41.2
+inv post-release auto 46.6 41.2
+inv post-release pused 46.6 41.2
+inv post-release attrs 45.0 45.0
+inv post-release lens 41.2 41.2
+inv post-release sizes 41.2 41.2
+inv post-release pgen 41.2 41.2
+inv post-release kids 39.7 39.7
+inv post-release heights 23.8 22.4
+inv post-release pframes 1.0 0.8
+mark p-windows phase_peak_before 10063.3 live 10063.3
+mark p-rules phase_peak_before 10427.0 live 10314.1
+mark p-inline-blocks phase_peak_before 10314.1 live 10314.1
+mark p-images phase_peak_before 10849.2 live 10849.2
+inv before-images live 10849.2 scoped 9738.9 used 9569.5
+inv before-images model 1422.5 1422.5
+inv before-images runs 1170.5 1170.5
+inv before-images frags 774.0 774.0
+inv before-images facts 740.9 740.9
+inv before-images nodes 576.2 576.2
+inv before-images style 561.4 561.4
+inv before-images texts 493.9 493.9
+inv before-images boxes 370.4 370.4
+inv before-images relpct 370.4 370.4
+inv before-images sindex 288.7 288.7
+inv before-images rows 288.2 288.2
+inv before-images text 285.6 285.6
+inv before-images brk 277.6 247.0
+inv before-images windows 250.9 250.9
+inv before-images placed 154.8 125.4
+inv before-images tmemo 154.4 123.5
+inv before-images pnames 142.1 123.5
+inv before-images hvals 142.1 123.5
+inv before-images rel 123.5 123.5
+inv before-images out 90.9 82.3
+inv before-images links 84.8 74.9
+inv before-images share 82.3 82.3
+inv before-images wmd 82.3 82.3
+inv before-images imgs 82.3 82.3
+inv before-images intr 82.3 82.3
+inv before-images lines 82.3 82.3
+inv before-images track_intr 82.3 82.3
+inv before-images tsparse 61.8 61.8
+inv before-images praw 51.4 41.2
+inv before-images auto 46.6 41.2
+inv before-images pused 46.6 41.2
+inv before-images attrs 45.0 45.0
+inv before-images lens 41.2 41.2
+inv before-images sizes 41.2 41.2
+inv before-images pgen 41.2 41.2
+inv before-images posn 41.2 41.2
+inv before-images kids 39.7 39.7
+inv before-images heights 23.8 22.4
+inv before-images pframes 1.0 0.8
+mark p-edges phase_peak_before 10895.7 live 10314.1
+inv before-mg live 7601.3 scoped 6491.0 used 6361.9
+inv before-mg runs 1170.5 1170.5
+inv before-mg frags 774.0 774.0
+inv before-mg nodes 576.2 576.2
+inv before-mg style 561.4 561.4
+inv before-mg texts 493.9 493.9
+inv before-mg boxes 370.4 370.4
+inv before-mg sindex 288.7 288.7
+inv before-mg rows 288.2 288.2
+inv before-mg text 285.6 285.6
+inv before-mg brk 277.6 247.0
+inv before-mg windows 250.9 250.9
+inv before-mg placed 154.8 125.4
+inv before-mg tmemo 154.4 123.5
+inv before-mg pnames 142.1 123.5
+inv before-mg out 90.9 82.3
+inv before-mg share 82.3 82.3
+inv before-mg wmd 82.3 82.3
+inv before-mg imgs 82.3 82.3
+inv before-mg tsparse 61.8 61.8
+inv before-mg auto 46.6 41.2
+inv before-mg pused 46.6 41.2
+inv before-mg attrs 45.0 45.0
+inv before-mg lens 41.2 41.2
+inv before-mg sizes 41.2 41.2
+inv before-mg pgen 41.2 41.2
+inv before-mg kids 39.7 39.7
+inv before-mg pframes 1.0 0.8
+mark p-clusters phase_peak_before 8084.2 live 7962.7
+inv before-clusters live 7962.7 scoped 6852.1 used 6657.0
+inv before-clusters runs 1170.5 1170.5
+inv before-clusters frags 774.0 774.0
+inv before-clusters nodes 576.2 576.2
+inv before-clusters style 561.4 561.4
+inv before-clusters texts 493.9 493.9
+inv before-clusters boxes 370.4 370.4
+inv before-clusters sindex 288.7 288.7
+inv before-clusters rows 288.2 288.2
+inv before-clusters text 285.6 285.6
+inv before-clusters brk 277.6 247.0
+inv before-clusters windows 250.9 250.9
+inv before-clusters geo 177.6 147.6
+inv before-clusters placed 154.8 125.4
+inv before-clusters tmemo 154.4 123.5
+inv before-clusters pnames 142.1 123.5
+inv before-clusters mtape 130.7 105.5
+inv before-clusters out 90.9 82.3
+inv before-clusters share 82.3 82.3
+inv before-clusters wmd 82.3 82.3
+inv before-clusters imgs 82.3 82.3
+inv before-clusters tsparse 61.8 61.8
+inv before-clusters auto 46.6 41.2
+inv before-clusters pused 46.6 41.2
+inv before-clusters pmask 46.6 41.2
+inv before-clusters attrs 45.0 45.0
+inv before-clusters lens 41.2 41.2
+inv before-clusters sizes 41.2 41.2
+inv before-clusters pgen 41.2 41.2
+inv before-clusters kids 39.7 39.7
+inv before-clusters pbd 4.0 0.0
+inv before-clusters pframes 1.0 0.8
+inv before-clusters pview 1.0 0.8
+inv before-clusters pbg 1.0 0.0
+mark pj-run-end phase_peak_before 7962.8 live 7894.7
+inv emit-doc live 6863.1 scoped 3702.7 used 3641.8
+inv emit-doc nodes 576.2 576.2
+inv emit-doc style 561.4 561.4
+inv emit-doc boxes.b 370.4 370.4
+inv emit-doc ut_share0 346.9 321.9
+inv emit-doc style_index 288.7 288.7
+inv emit-doc ut_rows 288.2 288.2
+inv emit-doc disp 288.1 288.1
+inv emit-doc text 285.6 285.6
+inv emit-doc ut_share4 222.0 205.8
+inv emit-doc cw6 90.9 82.3
+inv emit-doc ut_share1 82.3 82.3
+inv emit-doc slot_of 46.6 41.2
+inv emit-doc auto_block 46.6 41.2
+inv emit-doc attrs 45.0 45.0
+inv emit-doc ut_lens 41.2 41.2
+inv emit-doc ut_sizes 41.2 41.2
+inv emit-doc pgen 41.2 41.2
+inv emit-doc boxes.k 39.7 39.7
+inv emit-proj live 6863.1 scoped 3044.6 used 3044.6
+inv emit-proj p.runs 1170.5 1170.5
+inv emit-proj p.frags 774.0 774.0
+inv emit-proj p.texts 493.9 493.9
+inv emit-proj p.windows 250.9 250.9
+inv emit-proj p.geo 147.6 147.6
+inv emit-proj p.placed 125.4 125.4
+inv emit-proj p.state 82.3 82.3
+mark emit phase_peak_before 7894.7 live 6863.1
+mark paint-inputs-built phase_peak_before 7244.4 live 6965.9
+mark ef-pages phase_peak_before 6965.9 live 6965.9
+mark ef-file-early phase_peak_before 9855.9 live 7557.9
+mark exit phase_peak_before 7605.1 live 0.0
+peak_heap_mb 10972.2
+
+ single20000 rustA
+inv project-doc live 6607.8 scoped 6492.4 used 5658.6
+inv project-doc l.model 1440.6 1152.5
+inv project-doc l.facts 740.9 740.9
+inv project-doc nodes 677.6 576.2
+inv project-doc style 677.6 561.4
+inv project-doc l.boxes 433.7 370.4
+inv project-doc ut_rows 346.9 288.2
+inv project-doc text 346.9 285.6
+inv project-doc style_index 346.9 288.7
+inv project-doc ut_share0 346.9 321.9
+inv project-doc disp 288.1 288.1
+inv project-doc ut_share4 222.0 205.8
+inv project-doc ut_share1 90.9 82.3
+inv project-doc cw6 90.9 82.3
+inv project-doc l.imgs 90.9 82.3
+inv project-doc l.wmd 82.3 82.3
+inv project-doc ut_lens 46.6 41.2
+inv project-doc attrs 46.6 45.0
+inv project-doc slot_of 46.6 41.2
+inv project-doc l.kids 46.6 39.7
+inv project-doc ut_sizes 41.2 41.2
+inv project-doc pgen 41.2 41.2
+mark pj-run phase_peak_before 8650.4 live 6117.6
+inv pj-entry live 6117.6 scoped 5007.4 used 4719.2
+inv pj-entry model 1440.6 1152.5
+inv pj-entry facts 740.9 740.9
+inv pj-entry nodes 576.2 576.2
+inv pj-entry style 561.4 561.4
+inv pj-entry boxes 370.4 370.4
+inv pj-entry sindex 288.7 288.7
+inv pj-entry rows 288.2 288.2
+inv pj-entry text 285.6 285.6
+inv pj-entry share 82.3 82.3
+inv pj-entry wmd 82.3 82.3
+inv pj-entry imgs 82.3 82.3
+inv pj-entry attrs 45.0 45.0
+inv pj-entry lens 41.2 41.2
+inv pj-entry sizes 41.2 41.2
+inv pj-entry pgen 41.2 41.2
+inv pj-entry kids 39.7 39.7
+mark p-positioned phase_peak_before 9252.0 live 8377.0
+mark before-pack phase_peak_before 10745.1 live 8865.0
+mark rounds phase_peak_before 9523.4 live 8259.7
+inv prelude-end live 8259.7 scoped 7149.5 used 7028.6
+inv prelude-end model 1440.6 1422.5
+inv prelude-end facts 740.9 740.9
+inv prelude-end runs 596.5 596.5
+inv prelude-end nodes 576.2 576.2
+inv prelude-end style 561.4 561.4
+inv prelude-end texts 493.9 493.9
+inv prelude-end boxes 370.4 370.4
+inv prelude-end sindex 288.7 288.7
+inv prelude-end rows 288.2 288.2
+inv prelude-end text 285.6 285.6
+inv prelude-end brk 277.6 247.0
+inv prelude-end tmemo 154.4 123.5
+inv prelude-end pnames 142.1 123.5
+inv prelude-end share 82.3 82.3
+inv prelude-end wmd 82.3 82.3
+inv prelude-end imgs 82.3 82.3
+inv prelude-end intr 82.3 82.3
+inv prelude-end lines 82.3 82.3
+inv prelude-end track_intr 82.3 82.3
+inv prelude-end tsparse 61.8 61.8
+inv prelude-end praw 51.4 41.2
+inv prelude-end auto 46.6 41.2
+inv prelude-end pused 46.6 41.2
+inv prelude-end attrs 45.0 45.0
+inv prelude-end lens 41.2 41.2
+inv prelude-end sizes 41.2 41.2
+inv prelude-end pgen 41.2 41.2
+inv prelude-end kids 39.7 39.7
+inv prelude-end heights 23.8 22.4
+mark snap-begin phase_peak_before 8435.2 live 8435.2
+mark snapped phase_peak_before 9288.0 live 9288.0
+mark kept-self phase_peak_before 10057.4 live 9450.1
+mark lent-snap phase_peak_before 9488.1 live 9488.1
+mark snap-released phase_peak_before 9488.1 live 8635.3
+mark flow-end phase_peak_before 10250.5 live 10250.5
+inv loop-end live 10017.1 scoped 8906.8 used 8656.4
+inv loop-end model 1422.5 1422.5
+inv loop-end frags 835.5 774.0
+inv loop-end facts 740.9 740.9
+inv loop-end runs 596.5 596.5
+inv loop-end nodes 576.2 576.2
+inv loop-end style 561.4 561.4
+inv loop-end texts 493.9 493.9
+inv loop-end boxes 370.4 370.4
+inv loop-end sindex 288.7 288.7
+inv loop-end rows 288.2 288.2
+inv loop-end text 285.6 285.6
+inv loop-end brk 277.6 247.0
+inv loop-end rwindows 250.9 250.9
+inv loop-end history 177.6 164.6
+inv loop-end rplaced 154.8 125.4
+inv loop-end tmemo 154.4 123.5
+inv loop-end pnames 142.1 123.5
+inv loop-end hvals 142.1 123.5
+inv loop-end state 90.9 82.3
+inv loop-end links 84.8 74.9
+inv loop-end share 82.3 82.3
+inv loop-end wmd 82.3 82.3
+inv loop-end imgs 82.3 82.3
+inv loop-end intr 82.3 82.3
+inv loop-end lines 82.3 82.3
+inv loop-end track_intr 82.3 82.3
+inv loop-end tsparse 61.8 61.8
+inv loop-end praw 51.4 41.2
+inv loop-end auto 46.6 41.2
+inv loop-end pused 46.6 41.2
+inv loop-end attrs 45.0 45.0
+inv loop-end lens 41.2 41.2
+inv loop-end sizes 41.2 41.2
+inv loop-end pgen 41.2 41.2
+inv loop-end kids 39.7 39.7
+inv loop-end pages 37.3 31.0
+inv loop-end heights 23.8 22.4
+inv loop-end pframes 1.0 0.8
+mark rounds-done phase_peak_before 10334.3 live 10017.1
+mark p-plan phase_peak_before 10108.0 live 9489.2
+mark p-edges phase_peak_before 9681.8 live 9489.2
+mark p-batch phase_peak_before 9669.4 live 9334.4
+mark p-batch-end phase_peak_before 9643.0 live 9453.7
+directory 6575943 occurrences 160436 shapes
+inv before-mg live 5967.0 scoped 4856.7 used 4735.5
+inv before-mg runs 596.5 596.5
+inv before-mg nodes 576.2 576.2
+inv before-mg style 561.4 561.4
+inv before-mg texts 493.9 493.9
+inv before-mg boxes 370.4 370.4
+inv before-mg sindex 288.7 288.7
+inv before-mg rows 288.2 288.2
+inv before-mg text 285.6 285.6
+inv before-mg brk 277.6 247.0
+inv before-mg tmemo 154.4 123.5
+inv before-mg pnames 142.1 123.5
+inv before-mg placed 94.1 76.5
+inv before-mg out 90.9 82.3
+inv before-mg share 82.3 82.3
+inv before-mg wmd 82.3 82.3
+inv before-mg imgs 82.3 82.3
+inv before-mg tsparse 61.8 61.8
+inv before-mg auto 46.6 41.2
+inv before-mg pused 46.6 41.2
+inv before-mg attrs 45.0 45.0
+inv before-mg lens 41.2 41.2
+inv before-mg sizes 41.2 41.2
+inv before-mg pgen 41.2 41.2
+inv before-mg kids 39.7 39.7
+inv before-mg frags 19.1 15.3
+inv before-mg windows 6.2 6.1
+inv before-mg pframes 1.0 0.8
+mark pj-run-end phase_peak_before 6432.9 live 6251.2
+inv emit-doc live 5236.7 scoped 3702.7 used 3641.8
+inv emit-doc nodes 576.2 576.2
+inv emit-doc style 561.4 561.4
+inv emit-doc boxes.b 370.4 370.4
+inv emit-doc ut_share0 346.9 321.9
+inv emit-doc style_index 288.7 288.7
+inv emit-doc ut_rows 288.2 288.2
+inv emit-doc disp 288.1 288.1
+inv emit-doc text 285.6 285.6
+inv emit-doc ut_share4 222.0 205.8
+inv emit-doc cw6 90.9 82.3
+inv emit-doc ut_share1 82.3 82.3
+inv emit-doc slot_of 46.6 41.2
+inv emit-doc auto_block 46.6 41.2
+inv emit-doc attrs 45.0 45.0
+inv emit-doc ut_lens 41.2 41.2
+inv emit-doc ut_sizes 41.2 41.2
+inv emit-doc pgen 41.2 41.2
+inv emit-doc boxes.k 39.7 39.7
+inv emit-proj live 5236.7 scoped 1418.2 used 1418.2
+inv emit-proj p.runs 596.5 596.5
+inv emit-proj p.texts 493.9 493.9
+inv emit-proj p.geo 147.6 147.6
+inv emit-proj p.state 82.3 82.3
+inv emit-proj p.placed 76.5 76.5
+inv emit-proj p.frags 15.3 15.3
+inv emit-proj p.windows 6.1 6.1
+mark emit phase_peak_before 6251.2 live 5236.7
+mark paint-inputs-built phase_peak_before 5618.0 live 5339.5
+mark ef-pages phase_peak_before 5339.5 live 5339.5
+mark ef-file-early phase_peak_before 8236.7 live 5931.0
+mark exit phase_peak_before 5978.3 live 0.0
+peak_heap_mb 10745.1
+
+ single20000 goB
+phase start 9483.5 7940.6 9528.8
+phase pj-run 12993.2 11058.6 11861.5
+phase rounds 12333.1 11855.1 11855.1
+phase rounds-done 12798.5 10975.3 11805.3
+phase pj-run-end 8887.5 7841.0 9409.3
+phase emit 8887.5 7841.0 9409.3
+phase paint 9406.8 7841.0 9409.3
+phase file 10093.0 8426.0 10111.2
+phase pages 12031.4 10314.3 12035.7
+phase emit-end 11668.1 10019.8 11782.2
+
+ single20000 goA
+phase start 9483.5 7940.6 9528.8
+phase pj-run 13006.5 11058.6 11850.3
+phase rounds 12311.8 10548.8 12312.4
+directory 6575943 occurrences 160436 shapes
+phase rounds-done 11868.6 10170.6 11821.4
+phase pj-run-end 7423.1 6347.7 7617.3
+phase emit 7423.1 6347.7 7617.3
+phase paint 7618.8 6347.7 7619.3
+phase file 8542.8 7101.5 8543.9
+phase pages 10023.7 8360.3 10032.4
+phase emit-end 9303.0 8347.0 10016.5
+
+ split2000 rustB
+inv project-doc live 1145.2 scoped 1124.6 used 1006.4
+inv project-doc l.model 252.9 202.5
+inv project-doc l.facts 130.1 130.1
+inv project-doc nodes 113.7 101.1
+inv project-doc style 113.7 101.5
+inv project-doc style_index 72.8 58.7
+inv project-doc l.boxes 72.8 65.0
+inv project-doc ut_rows 58.2 50.7
+inv project-doc text 58.2 50.4
+inv project-doc ut_share0 58.2 58.0
+inv project-doc disp 50.6 50.6
+inv project-doc ut_share4 37.3 36.1
+inv project-doc ut_share1 15.3 14.4
+inv project-doc cw6 15.3 14.4
+inv project-doc l.imgs 15.3 14.4
+inv project-doc l.wmd 14.4 14.4
+inv project-doc ut_lens 7.8 7.3
+inv project-doc attrs 7.8 7.8
+inv project-doc slot_of 7.8 7.2
+inv project-doc l.kids 7.8 7.0
+inv project-doc ut_sizes 7.2 7.2
+inv project-doc pgen 7.2 7.2
+mark pj-run phase_peak_before 1481.1 live 1080.3
+inv pj-entry live 1080.3 scoped 890.4 used 840.0
+inv pj-entry model 252.9 202.5
+inv pj-entry facts 130.1 130.1
+inv pj-entry style 101.5 101.5
+inv pj-entry nodes 101.1 101.1
+inv pj-entry boxes 65.0 65.0
+inv pj-entry sindex 58.7 58.7
+inv pj-entry rows 50.7 50.7
+inv pj-entry text 50.4 50.4
+inv pj-entry share 14.4 14.4
+inv pj-entry wmd 14.4 14.4
+inv pj-entry imgs 14.4 14.4
+inv pj-entry attrs 7.8 7.8
+inv pj-entry lens 7.3 7.3
+inv pj-entry sizes 7.2 7.2
+inv pj-entry pgen 7.2 7.2
+inv pj-entry kids 7.0 7.0
+mark p-positioned phase_peak_before 1623.5 live 1472.3
+mark rounds phase_peak_before 1926.6 live 1601.5
+inv prelude-end live 1601.5 scoped 1411.6 used 1351.1
+inv prelude-end runs 253.3 209.9
+inv prelude-end model 252.9 250.2
+inv prelude-end facts 130.1 130.1
+inv prelude-end style 101.5 101.5
+inv prelude-end nodes 101.1 101.1
+inv prelude-end texts 86.7 86.7
+inv prelude-end boxes 65.0 65.0
+inv prelude-end sindex 58.7 58.7
+inv prelude-end rows 50.7 50.7
+inv prelude-end text 50.4 50.4
+inv prelude-end brk 46.6 43.4
+inv prelude-end tmemo 27.1 21.7
+inv prelude-end pnames 23.8 21.7
+inv prelude-end intr 14.5 14.5
+inv prelude-end lines 14.5 14.5
+inv prelude-end track_intr 14.5 14.5
+inv prelude-end share 14.4 14.4
+inv prelude-end wmd 14.4 14.4
+inv prelude-end imgs 14.4 14.4
+inv prelude-end tsparse 10.9 10.9
+inv prelude-end praw 9.0 7.5
+inv prelude-end auto 7.8 7.2
+inv prelude-end pused 7.8 7.2
+inv prelude-end attrs 7.8 7.8
+inv prelude-end lens 7.3 7.3
+inv prelude-end sizes 7.2 7.2
+inv prelude-end pgen 7.2 7.2
+inv prelude-end kids 7.0 7.0
+inv prelude-end heights 4.0 3.3
+mark snap-begin phase_peak_before 1631.6 live 1631.6
+mark snapped phase_peak_before 1781.3 live 1781.3
+mark kept-self phase_peak_before 1916.4 live 1809.0
+mark lent-snap phase_peak_before 1815.7 live 1815.7
+mark snap-released phase_peak_before 1815.7 live 1666.1
+mark flow-end phase_peak_before 1926.4 live 1926.4
+inv loop-end live 1869.2 scoped 1679.2 used 1599.2
+inv loop-end runs 253.3 209.9
+inv loop-end model 250.2 250.2
+inv loop-end facts 130.1 130.1
+inv loop-end frags 121.9 108.5
+inv loop-end style 101.5 101.5
+inv loop-end nodes 101.1 101.1
+inv loop-end texts 86.7 86.7
+inv loop-end boxes 65.0 65.0
+inv loop-end sindex 58.7 58.7
+inv loop-end rows 50.7 50.7
+inv loop-end text 50.4 50.4
+inv loop-end brk 46.6 43.4
+inv loop-end rwindows 39.0 39.0
+inv loop-end history 29.8 28.9
+inv loop-end tmemo 27.1 21.7
+inv loop-end pnames 23.8 21.7
+inv loop-end hvals 23.8 21.7
+inv loop-end rplaced 21.7 19.5
+inv loop-end state 15.3 14.5
+inv loop-end intr 14.5 14.5
+inv loop-end lines 14.5 14.5
+inv loop-end track_intr 14.5 14.5
+inv loop-end share 14.4 14.4
+inv loop-end wmd 14.4 14.4
+inv loop-end imgs 14.4 14.4
+inv loop-end links 13.8 11.7
+inv loop-end tsparse 10.9 10.9
+inv loop-end praw 9.0 7.5
+inv loop-end auto 7.8 7.2
+inv loop-end pused 7.8 7.2
+inv loop-end attrs 7.8 7.8
+inv loop-end lens 7.3 7.3
+inv loop-end sizes 7.2 7.2
+inv loop-end pgen 7.2 7.2
+inv loop-end kids 7.0 7.0
+inv loop-end pages 5.0 4.3
+inv loop-end heights 4.0 3.3
+mark rounds-done phase_peak_before 1939.2 live 1869.2
+mark p-placements phase_peak_before 1884.5 live 1716.2
+inv post-release live 1716.2 scoped 1526.2 used 1506.9
+inv post-release model 250.2 250.2
+inv post-release runs 209.9 209.9
+inv post-release facts 130.1 130.1
+inv post-release frags 108.5 108.5
+inv post-release style 101.5 101.5
+inv post-release nodes 101.1 101.1
+inv post-release texts 86.7 86.7
+inv post-release boxes 65.0 65.0
+inv post-release sindex 58.7 58.7
+inv post-release rows 50.7 50.7
+inv post-release text 50.4 50.4
+inv post-release brk 46.6 43.4
+inv post-release tmemo 27.1 21.7
+inv post-release pnames 23.8 21.7
+inv post-release hvals 23.8 21.7
+inv post-release out 15.3 14.5
+inv post-release intr 14.5 14.5
+inv post-release lines 14.5 14.5
+inv post-release track_intr 14.5 14.5
+inv post-release share 14.4 14.4
+inv post-release wmd 14.4 14.4
+inv post-release imgs 14.4 14.4
+inv post-release links 13.8 11.7
+inv post-release tsparse 10.9 10.9
+inv post-release praw 9.0 7.5
+inv post-release auto 7.8 7.2
+inv post-release pused 7.8 7.2
+inv post-release attrs 7.8 7.8
+inv post-release lens 7.3 7.3
+inv post-release sizes 7.2 7.2
+inv post-release pgen 7.2 7.2
+inv post-release kids 7.0 7.0
+inv post-release heights 4.0 3.3
+mark p-windows phase_peak_before 1737.9 live 1737.9
+mark p-rules phase_peak_before 1795.8 live 1776.9
+mark p-inline-blocks phase_peak_before 1776.9 live 1776.9
+mark p-images phase_peak_before 1870.9 live 1870.9
+inv before-images live 1870.9 scoped 1680.9 used 1659.3
+inv before-images model 250.2 250.2
+inv before-images runs 209.9 209.9
+inv before-images facts 130.1 130.1
+inv before-images frags 108.5 108.5
+inv before-images style 101.5 101.5
+inv before-images nodes 101.1 101.1
+inv before-images texts 86.7 86.7
+inv before-images boxes 65.0 65.0
+inv before-images relpct 65.0 65.0
+inv before-images sindex 58.7 58.7
+inv before-images rows 50.7 50.7
+inv before-images text 50.4 50.4
+inv before-images brk 46.6 43.4
+inv before-images windows 39.0 39.0
+inv before-images tmemo 27.1 21.7
+inv before-images pnames 23.8 21.7
+inv before-images hvals 23.8 21.7
+inv before-images placed 21.7 19.5
+inv before-images rel 21.7 21.7
+inv before-images out 15.3 14.5
+inv before-images intr 14.5 14.5
+inv before-images lines 14.5 14.5
+inv before-images track_intr 14.5 14.5
+inv before-images share 14.4 14.4
+inv before-images wmd 14.4 14.4
+inv before-images imgs 14.4 14.4
+inv before-images links 13.8 11.7
+inv before-images tsparse 10.9 10.9
+inv before-images praw 9.0 7.5
+inv before-images auto 7.8 7.2
+inv before-images pused 7.8 7.2
+inv before-images attrs 7.8 7.8
+inv before-images lens 7.3 7.3
+inv before-images posn 7.2 7.2
+inv before-images sizes 7.2 7.2
+inv before-images pgen 7.2 7.2
+inv before-images kids 7.0 7.0
+inv before-images heights 4.0 3.3
+mark p-edges phase_peak_before 1878.7 live 1776.9
+inv before-mg live 1302.6 scoped 1112.6 used 1097.5
+inv before-mg runs 209.9 209.9
+inv before-mg frags 108.5 108.5
+inv before-mg style 101.5 101.5
+inv before-mg nodes 101.1 101.1
+inv before-mg texts 86.7 86.7
+inv before-mg boxes 65.0 65.0
+inv before-mg sindex 58.7 58.7
+inv before-mg rows 50.7 50.7
+inv before-mg text 50.4 50.4
+inv before-mg brk 46.6 43.4
+inv before-mg windows 39.0 39.0
+inv before-mg tmemo 27.1 21.7
+inv before-mg pnames 23.8 21.7
+inv before-mg placed 21.7 19.5
+inv before-mg out 15.3 14.5
+inv before-mg share 14.4 14.4
+inv before-mg wmd 14.4 14.4
+inv before-mg imgs 14.4 14.4
+inv before-mg tsparse 10.9 10.9
+inv before-mg auto 7.8 7.2
+inv before-mg pused 7.8 7.2
+inv before-mg attrs 7.8 7.8
+inv before-mg lens 7.3 7.3
+inv before-mg sizes 7.2 7.2
+inv before-mg pgen 7.2 7.2
+inv before-mg kids 7.0 7.0
+mark p-clusters phase_peak_before 1369.6 live 1334.3
+inv before-clusters live 1334.3 scoped 1143.9 used 1125.8
+inv before-clusters runs 209.9 209.9
+inv before-clusters frags 108.5 108.5
+inv before-clusters style 101.5 101.5
+inv before-clusters nodes 101.1 101.1
+inv before-clusters texts 86.7 86.7
+inv before-clusters boxes 65.0 65.0
+inv before-clusters sindex 58.7 58.7
+inv before-clusters rows 50.7 50.7
+inv before-clusters text 50.4 50.4
+inv before-clusters brk 46.6 43.4
+inv before-clusters windows 39.0 39.0
+inv before-clusters tmemo 27.1 21.7
+inv before-clusters pnames 23.8 21.7
+inv before-clusters placed 21.7 19.5
+inv before-clusters out 15.3 14.5
+inv before-clusters geo 15.3 14.2
+inv before-clusters share 14.4 14.4
+inv before-clusters wmd 14.4 14.4
+inv before-clusters imgs 14.4 14.4
+inv before-clusters tsparse 10.9 10.9
+inv before-clusters auto 7.8 7.2
+inv before-clusters pused 7.8 7.2
+inv before-clusters pmask 7.8 7.2
+inv before-clusters mtape 7.8 6.9
+inv before-clusters attrs 7.8 7.8
+inv before-clusters lens 7.3 7.3
+inv before-clusters sizes 7.2 7.2
+inv before-clusters pgen 7.2 7.2
+inv before-clusters kids 7.0 7.0
+mark pj-run-end phase_peak_before 1334.3 live 1330.2
+inv emit-doc live 1169.0 scoped 655.6 used 652.1
+inv emit-doc style 101.5 101.5
+inv emit-doc nodes 101.1 101.1
+inv emit-doc boxes.b 65.0 65.0
+inv emit-doc style_index 58.7 58.7
+inv emit-doc ut_share0 58.2 58.0
+inv emit-doc ut_rows 50.7 50.7
+inv emit-doc disp 50.6 50.6
+inv emit-doc text 50.4 50.4
+inv emit-doc ut_share4 37.3 36.1
+inv emit-doc cw6 15.3 14.4
+inv emit-doc ut_share1 14.4 14.4
+inv emit-doc slot_of 7.8 7.2
+inv emit-doc auto_block 7.8 7.2
+inv emit-doc attrs 7.8 7.8
+inv emit-doc ut_lens 7.3 7.3
+inv emit-doc ut_sizes 7.2 7.2
+inv emit-doc pgen 7.2 7.2
+inv emit-doc boxes.k 7.0 7.0
+inv emit-proj live 1169.0 scoped 492.2 used 492.2
+inv emit-proj p.runs 209.9 209.9
+inv emit-proj p.frags 108.5 108.5
+inv emit-proj p.texts 86.7 86.7
+inv emit-proj p.windows 39.0 39.0
+inv emit-proj p.placed 19.5 19.5
+inv emit-proj p.state 14.5 14.5
+inv emit-proj p.geo 14.2 14.2
+mark emit phase_peak_before 1330.2 live 1169.0
+mark paint-inputs-built phase_peak_before 1233.2 live 1187.0
+mark ef-pages phase_peak_before 1187.0 live 1187.0
+mark ef-file-early phase_peak_before 1645.4 live 1272.2
+mark exit phase_peak_before 1280.5 live 0.0
+peak_heap_mb 1939.2
+
+ split2000 rustA
+inv project-doc live 1145.2 scoped 1124.6 used 1006.4
+inv project-doc l.model 252.9 202.5
+inv project-doc l.facts 130.1 130.1
+inv project-doc nodes 113.7 101.1
+inv project-doc style 113.7 101.5
+inv project-doc style_index 72.8 58.7
+inv project-doc l.boxes 72.8 65.0
+inv project-doc ut_rows 58.2 50.7
+inv project-doc text 58.2 50.4
+inv project-doc ut_share0 58.2 58.0
+inv project-doc disp 50.6 50.6
+inv project-doc ut_share4 37.3 36.1
+inv project-doc ut_share1 15.3 14.4
+inv project-doc cw6 15.3 14.4
+inv project-doc l.imgs 15.3 14.4
+inv project-doc l.wmd 14.4 14.4
+inv project-doc ut_lens 7.8 7.3
+inv project-doc attrs 7.8 7.8
+inv project-doc slot_of 7.8 7.2
+inv project-doc l.kids 7.8 7.0
+inv project-doc ut_sizes 7.2 7.2
+inv project-doc pgen 7.2 7.2
+mark pj-run phase_peak_before 1481.1 live 1080.3
+inv pj-entry live 1080.3 scoped 890.4 used 840.0
+inv pj-entry model 252.9 202.5
+inv pj-entry facts 130.1 130.1
+inv pj-entry style 101.5 101.5
+inv pj-entry nodes 101.1 101.1
+inv pj-entry boxes 65.0 65.0
+inv pj-entry sindex 58.7 58.7
+inv pj-entry rows 50.7 50.7
+inv pj-entry text 50.4 50.4
+inv pj-entry share 14.4 14.4
+inv pj-entry wmd 14.4 14.4
+inv pj-entry imgs 14.4 14.4
+inv pj-entry attrs 7.8 7.8
+inv pj-entry lens 7.3 7.3
+inv pj-entry sizes 7.2 7.2
+inv pj-entry pgen 7.2 7.2
+inv pj-entry kids 7.0 7.0
+mark p-positioned phase_peak_before 1623.5 live 1472.3
+mark before-pack phase_peak_before 1926.6 live 1601.5
+mark rounds phase_peak_before 1719.6 live 1454.9
+inv prelude-end live 1454.9 scoped 1264.9 used 1247.8
+inv prelude-end model 252.9 250.2
+inv prelude-end facts 130.1 130.1
+inv prelude-end runs 106.6 106.6
+inv prelude-end style 101.5 101.5
+inv prelude-end nodes 101.1 101.1
+inv prelude-end texts 86.7 86.7
+inv prelude-end boxes 65.0 65.0
+inv prelude-end sindex 58.7 58.7
+inv prelude-end rows 50.7 50.7
+inv prelude-end text 50.4 50.4
+inv prelude-end brk 46.6 43.4
+inv prelude-end tmemo 27.1 21.7
+inv prelude-end pnames 23.8 21.7
+inv prelude-end intr 14.5 14.5
+inv prelude-end lines 14.5 14.5
+inv prelude-end track_intr 14.5 14.5
+inv prelude-end share 14.4 14.4
+inv prelude-end wmd 14.4 14.4
+inv prelude-end imgs 14.4 14.4
+inv prelude-end tsparse 10.9 10.9
+inv prelude-end praw 9.0 7.5
+inv prelude-end auto 7.8 7.2
+inv prelude-end pused 7.8 7.2
+inv prelude-end attrs 7.8 7.8
+inv prelude-end lens 7.3 7.3
+inv prelude-end sizes 7.2 7.2
+inv prelude-end pgen 7.2 7.2
+inv prelude-end kids 7.0 7.0
+inv prelude-end heights 4.0 3.3
+mark snap-begin phase_peak_before 1485.0 live 1485.0
+mark snapped phase_peak_before 1634.6 live 1634.6
+mark kept-self phase_peak_before 1769.8 live 1662.4
+mark lent-snap phase_peak_before 1669.0 live 1669.0
+mark snap-released phase_peak_before 1669.0 live 1519.4
+mark flow-end phase_peak_before 1784.1 live 1784.1
+inv loop-end live 1722.5 scoped 1532.5 used 1495.9
+inv loop-end model 250.2 250.2
+inv loop-end facts 130.1 130.1
+inv loop-end frags 121.9 108.5
+inv loop-end runs 106.6 106.6
+inv loop-end style 101.5 101.5
+inv loop-end nodes 101.1 101.1
+inv loop-end texts 86.7 86.7
+inv loop-end boxes 65.0 65.0
+inv loop-end sindex 58.7 58.7
+inv loop-end rows 50.7 50.7
+inv loop-end text 50.4 50.4
+inv loop-end brk 46.6 43.4
+inv loop-end rwindows 39.0 39.0
+inv loop-end history 29.8 28.9
+inv loop-end tmemo 27.1 21.7
+inv loop-end pnames 23.8 21.7
+inv loop-end hvals 23.8 21.7
+inv loop-end rplaced 21.7 19.5
+inv loop-end state 15.3 14.5
+inv loop-end intr 14.5 14.5
+inv loop-end lines 14.5 14.5
+inv loop-end track_intr 14.5 14.5
+inv loop-end share 14.4 14.4
+inv loop-end wmd 14.4 14.4
+inv loop-end imgs 14.4 14.4
+inv loop-end links 13.8 11.7
+inv loop-end tsparse 10.9 10.9
+inv loop-end praw 9.0 7.5
+inv loop-end auto 7.8 7.2
+inv loop-end pused 7.8 7.2
+inv loop-end attrs 7.8 7.8
+inv loop-end lens 7.3 7.3
+inv loop-end sizes 7.2 7.2
+inv loop-end pgen 7.2 7.2
+inv loop-end kids 7.0 7.0
+inv loop-end pages 5.0 4.3
+inv loop-end heights 4.0 3.3
+mark rounds-done phase_peak_before 1796.9 live 1722.5
+mark p-plan phase_peak_before 1737.8 live 1634.7
+mark p-edges phase_peak_before 1667.8 live 1634.7
+mark p-batch phase_peak_before 1662.3 live 1612.9
+mark p-batch-end phase_peak_before 1731.9 live 1693.4
+directory 1021176 occurrences 415849 shapes
+inv before-mg live 1110.5 scoped 920.6 used 897.6
+inv before-mg runs 106.6 106.6
+inv before-mg style 101.5 101.5
+inv before-mg nodes 101.1 101.1
+inv before-mg texts 86.7 86.7
+inv before-mg boxes 65.0 65.0
+inv before-mg sindex 58.7 58.7
+inv before-mg rows 50.7 50.7
+inv before-mg text 50.4 50.4
+inv before-mg brk 46.6 43.4
+inv before-mg frags 46.6 39.7
+inv before-mg tmemo 27.1 21.7
+inv before-mg pnames 23.8 21.7
+inv before-mg windows 19.1 15.9
+inv before-mg out 15.3 14.5
+inv before-mg placed 14.9 14.9
+inv before-mg share 14.4 14.4
+inv before-mg wmd 14.4 14.4
+inv before-mg imgs 14.4 14.4
+inv before-mg tsparse 10.9 10.9
+inv before-mg auto 7.8 7.2
+inv before-mg pused 7.8 7.2
+inv before-mg attrs 7.8 7.8
+inv before-mg lens 7.3 7.3
+inv before-mg sizes 7.2 7.2
+inv before-mg pgen 7.2 7.2
+inv before-mg kids 7.0 7.0
+mark pj-run-end phase_peak_before 1177.6 live 1130.2
+inv emit-doc live 969.1 scoped 655.6 used 652.1
+inv emit-doc style 101.5 101.5
+inv emit-doc nodes 101.1 101.1
+inv emit-doc boxes.b 65.0 65.0
+inv emit-doc style_index 58.7 58.7
+inv emit-doc ut_share0 58.2 58.0
+inv emit-doc ut_rows 50.7 50.7
+inv emit-doc disp 50.6 50.6
+inv emit-doc text 50.4 50.4
+inv emit-doc ut_share4 37.3 36.1
+inv emit-doc cw6 15.3 14.4
+inv emit-doc ut_share1 14.4 14.4
+inv emit-doc slot_of 7.8 7.2
+inv emit-doc auto_block 7.8 7.2
+inv emit-doc attrs 7.8 7.8
+inv emit-doc ut_lens 7.3 7.3
+inv emit-doc ut_sizes 7.2 7.2
+inv emit-doc pgen 7.2 7.2
+inv emit-doc boxes.k 7.0 7.0
+inv emit-proj live 969.1 scoped 292.3 used 292.3
+inv emit-proj p.runs 106.6 106.6
+inv emit-proj p.texts 86.7 86.7
+inv emit-proj p.frags 39.7 39.7
+inv emit-proj p.windows 15.9 15.9
+inv emit-proj p.placed 14.9 14.9
+inv emit-proj p.state 14.5 14.5
+inv emit-proj p.geo 14.2 14.2
+mark emit phase_peak_before 1130.2 live 969.1
+mark paint-inputs-built phase_peak_before 1032.7 live 987.1
+mark ef-pages phase_peak_before 987.1 live 987.1
+mark ef-file-early phase_peak_before 1460.8 live 1072.2
+mark exit phase_peak_before 1080.6 live 0.0
+peak_heap_mb 1926.6
+
+ split2000 goB
+phase start 1649.9 1470.9 1765.1
+phase pj-run 2375.7 2107.6 2529.2
+phase rounds 2619.3 2107.6 2620.5
+phase rounds-done 2479.2 1995.3 2479.8
+phase pj-run-end 1472.6 1307.2 1568.7
+phase emit 1472.6 1307.2 1568.7
+phase paint 1552.0 1307.2 1568.7
+phase file 1714.8 1464.4 1757.3
+phase pages 1996.3 1668.7 2002.5
+phase emit-end 1852.5 1646.6 1976.0
+
+ split2000 goA
+phase start 1736.8 1470.9 1765.1
+phase pj-run 2493.7 2107.6 2529.2
+phase rounds 2522.3 2107.6 2529.2
+directory 1021176 occurrences 415849 shapes
+phase rounds-done 2125.7 1786.9 2144.3
+phase pj-run-end 1335.7 1136.5 1363.8
+phase emit 1335.7 1136.5 1363.8
+phase paint 1351.7 1136.5 1363.8
+phase file 1498.7 1247.5 1499.1
+phase pages 1749.3 1463.2 1755.9
+phase emit-end 1701.2 1453.4 1744.1
+
+ split10000 rustB
+inv project-doc live 5623.9 scoped 5522.1 used 4999.1
+inv project-doc l.model 1264.7 1012.7
+inv project-doc l.facts 650.4 650.4
+inv project-doc nodes 542.1 505.6
+inv project-doc style 542.1 507.4
+inv project-doc ut_share0 346.9 289.8
+inv project-doc l.boxes 346.9 325.2
+inv project-doc ut_rows 277.6 252.9
+inv project-doc text 277.6 252.4
+inv project-doc style_index 277.6 261.7
+inv project-doc disp 252.8 252.8
+inv project-doc ut_share4 222.0 180.6
+inv project-doc ut_share1 72.8 72.2
+inv project-doc cw6 72.8 72.2
+inv project-doc l.imgs 72.8 72.2
+inv project-doc l.wmd 72.2 72.2
+inv project-doc attrs 46.6 39.1
+inv project-doc ut_lens 37.3 36.2
+inv project-doc slot_of 37.3 36.1
+inv project-doc l.kids 37.3 34.9
+inv project-doc ut_sizes 36.1 36.1
+inv project-doc pgen 36.1 36.1
+mark pj-run phase_peak_before 7202.1 live 5453.4
+inv pj-entry live 5453.4 scoped 4419.5 used 4167.4
+inv pj-entry model 1264.7 1012.7
+inv pj-entry facts 650.4 650.4
+inv pj-entry style 507.4 507.4
+inv pj-entry nodes 505.6 505.6
+inv pj-entry boxes 325.2 325.2
+inv pj-entry sindex 261.7 261.7
+inv pj-entry rows 252.9 252.9
+inv pj-entry text 252.4 252.4
+inv pj-entry share 72.2 72.2
+inv pj-entry wmd 72.2 72.2
+inv pj-entry imgs 72.2 72.2
+inv pj-entry attrs 39.1 39.1
+inv pj-entry lens 36.2 36.2
+inv pj-entry sizes 36.1 36.1
+inv pj-entry pgen 36.1 36.1
+inv pj-entry kids 34.9 34.9
+mark p-positioned phase_peak_before 8113.8 live 7370.6
+mark rounds phase_peak_before 9570.9 live 7978.0
+inv prelude-end live 7978.0 scoped 6944.1 used 6724.7
+inv prelude-end model 1264.7 1250.9
+inv prelude-end runs 1207.7 1052.4
+inv prelude-end facts 650.4 650.4
+inv prelude-end style 507.4 507.4
+inv prelude-end nodes 505.6 505.6
+inv prelude-end texts 433.6 433.6
+inv prelude-end boxes 325.2 325.2
+inv prelude-end sindex 261.7 261.7
+inv prelude-end rows 252.9 252.9
+inv prelude-end text 252.4 252.4
+inv prelude-end brk 222.0 216.8
+inv prelude-end tmemo 135.4 108.4
+inv prelude-end pnames 113.7 108.4
+inv prelude-end intr 72.3 72.3
+inv prelude-end lines 72.3 72.3
+inv prelude-end track_intr 72.3 72.3
+inv prelude-end share 72.2 72.2
+inv prelude-end wmd 72.2 72.2
+inv prelude-end imgs 72.2 72.2
+inv prelude-end tsparse 54.3 54.3
+inv prelude-end praw 45.2 37.6
+inv prelude-end attrs 39.1 39.1
+inv prelude-end auto 37.3 36.1
+inv prelude-end pused 37.3 36.1
+inv prelude-end lens 36.2 36.2
+inv prelude-end sizes 36.1 36.1
+inv prelude-end pgen 36.1 36.1
+inv prelude-end kids 34.9 34.9
+inv prelude-end heights 19.1 16.6
+inv prelude-end twc 2.0 1.7
+mark snap-begin phase_peak_before 8124.8 live 8124.8
+mark snapped phase_peak_before 8872.9 live 8872.9
+mark kept-self phase_peak_before 9546.8 live 9006.2
+mark lent-snap phase_peak_before 9039.6 live 9039.6
+mark snap-released phase_peak_before 9039.6 live 8291.4
+mark flow-end phase_peak_before 9528.3 live 9528.3
+inv loop-end live 9303.4 scoped 8269.4 used 7965.3
+inv loop-end model 1250.9 1250.9
+inv loop-end runs 1207.7 1052.4
+inv loop-end facts 650.4 650.4
+inv loop-end frags 581.3 542.8
+inv loop-end style 507.4 507.4
+inv loop-end nodes 505.6 505.6
+inv loop-end texts 433.6 433.6
+inv loop-end boxes 325.2 325.2
+inv loop-end sindex 261.7 261.7
+inv loop-end rows 252.9 252.9
+inv loop-end text 252.4 252.4
+inv loop-end brk 222.0 216.8
+inv loop-end rwindows 194.8 194.8
+inv loop-end history 177.6 144.5
+inv loop-end tmemo 135.4 108.4
+inv loop-end pnames 113.7 108.4
+inv loop-end hvals 113.7 108.4
+inv loop-end rplaced 108.6 97.4
+inv loop-end state 72.8 72.3
+inv loop-end intr 72.3 72.3
+inv loop-end lines 72.3 72.3
+inv loop-end track_intr 72.3 72.3
+inv loop-end share 72.2 72.2
+inv loop-end wmd 72.2 72.2
+inv loop-end imgs 72.2 72.2
+inv loop-end links 65.8 58.3
+inv loop-end tsparse 54.3 54.3
+inv loop-end praw 45.2 37.6
+inv loop-end attrs 39.1 39.1
+inv loop-end auto 37.3 36.1
+inv loop-end pused 37.3 36.1
+inv loop-end lens 36.2 36.2
+inv loop-end sizes 36.1 36.1
+inv loop-end pgen 36.1 36.1
+inv loop-end kids 34.9 34.9
+inv loop-end pages 23.8 21.7
+inv loop-end heights 19.1 16.6
+inv loop-end twc 2.0 1.7
+mark rounds-done phase_peak_before 9589.4 live 9303.4
+mark p-placements phase_peak_before 9376.1 live 8602.4
+inv post-release live 8602.4 scoped 7568.4 used 7505.0
+inv post-release model 1250.9 1250.9
+inv post-release runs 1052.4 1052.4
+inv post-release facts 650.4 650.4
+inv post-release frags 542.8 542.8
+inv post-release style 507.4 507.4
+inv post-release nodes 505.6 505.6
+inv post-release texts 433.6 433.6
+inv post-release boxes 325.2 325.2
+inv post-release sindex 261.7 261.7
+inv post-release rows 252.9 252.9
+inv post-release text 252.4 252.4
+inv post-release brk 222.0 216.8
+inv post-release tmemo 135.4 108.4
+inv post-release pnames 113.7 108.4
+inv post-release hvals 113.7 108.4
+inv post-release out 72.8 72.3
+inv post-release intr 72.3 72.3
+inv post-release lines 72.3 72.3
+inv post-release track_intr 72.3 72.3
+inv post-release share 72.2 72.2
+inv post-release wmd 72.2 72.2
+inv post-release imgs 72.2 72.2
+inv post-release links 65.8 58.3
+inv post-release tsparse 54.3 54.3
+inv post-release praw 45.2 37.6
+inv post-release attrs 39.1 39.1
+inv post-release auto 37.3 36.1
+inv post-release pused 37.3 36.1
+inv post-release lens 36.2 36.2
+inv post-release sizes 36.1 36.1
+inv post-release pgen 36.1 36.1
+inv post-release kids 34.9 34.9
+inv post-release heights 19.1 16.6
+mark p-windows phase_peak_before 8711.0 live 8711.0
+mark p-rules phase_peak_before 8998.7 live 8905.7
+mark p-inline-blocks phase_peak_before 8905.7 live 8905.7
+mark p-images phase_peak_before 9375.5 live 9375.5
+inv before-images live 9375.5 scoped 8341.5 used 8266.9
+inv before-images model 1250.9 1250.9
+inv before-images runs 1052.4 1052.4
+inv before-images facts 650.4 650.4
+inv before-images frags 542.8 542.8
+inv before-images style 507.4 507.4
+inv before-images nodes 505.6 505.6
+inv before-images texts 433.6 433.6
+inv before-images boxes 325.2 325.2
+inv before-images relpct 325.2 325.2
+inv before-images sindex 261.7 261.7
+inv before-images rows 252.9 252.9
+inv before-images text 252.4 252.4
+inv before-images brk 222.0 216.8
+inv before-images windows 194.8 194.8
+inv before-images tmemo 135.4 108.4
+inv before-images pnames 113.7 108.4
+inv before-images hvals 113.7 108.4
+inv before-images placed 108.6 97.4
+inv before-images rel 108.4 108.4
+inv before-images out 72.8 72.3
+inv before-images intr 72.3 72.3
+inv before-images lines 72.3 72.3
+inv before-images track_intr 72.3 72.3
+inv before-images share 72.2 72.2
+inv before-images wmd 72.2 72.2
+inv before-images imgs 72.2 72.2
+inv before-images links 65.8 58.3
+inv before-images tsparse 54.3 54.3
+inv before-images praw 45.2 37.6
+inv before-images attrs 39.1 39.1
+inv before-images auto 37.3 36.1
+inv before-images pused 37.3 36.1
+inv before-images lens 36.2 36.2
+inv before-images posn 36.1 36.1
+inv before-images sizes 36.1 36.1
+inv before-images pgen 36.1 36.1
+inv before-images kids 34.9 34.9
+inv before-images heights 19.1 16.6
+mark p-edges phase_peak_before 9412.7 live 8905.7
+inv before-mg live 6543.7 scoped 5509.8 used 5457.9
+inv before-mg runs 1052.4 1052.4
+inv before-mg frags 542.8 542.8
+inv before-mg style 507.4 507.4
+inv before-mg nodes 505.6 505.6
+inv before-mg texts 433.6 433.6
+inv before-mg boxes 325.2 325.2
+inv before-mg sindex 261.7 261.7
+inv before-mg rows 252.9 252.9
+inv before-mg text 252.4 252.4
+inv before-mg brk 222.0 216.8
+inv before-mg windows 194.8 194.8
+inv before-mg tmemo 135.4 108.4
+inv before-mg pnames 113.7 108.4
+inv before-mg placed 108.6 97.4
+inv before-mg out 72.8 72.3
+inv before-mg share 72.2 72.2
+inv before-mg wmd 72.2 72.2
+inv before-mg imgs 72.2 72.2
+inv before-mg tsparse 54.3 54.3
+inv before-mg attrs 39.1 39.1
+inv before-mg auto 37.3 36.1
+inv before-mg pused 37.3 36.1
+inv before-mg lens 36.2 36.2
+inv before-mg sizes 36.1 36.1
+inv before-mg pgen 36.1 36.1
+inv before-mg kids 34.9 34.9
+mark p-clusters phase_peak_before 6867.9 live 6698.7
+inv before-clusters live 6698.7 scoped 5664.4 used 5599.7
+inv before-clusters runs 1052.4 1052.4
+inv before-clusters frags 542.8 542.8
+inv before-clusters style 507.4 507.4
+inv before-clusters nodes 505.6 505.6
+inv before-clusters texts 433.6 433.6
+inv before-clusters boxes 325.2 325.2
+inv before-clusters sindex 261.7 261.7
+inv before-clusters rows 252.9 252.9
+inv before-clusters text 252.4 252.4
+inv before-clusters brk 222.0 216.8
+inv before-clusters windows 194.8 194.8
+inv before-clusters tmemo 135.4 108.4
+inv before-clusters pnames 113.7 108.4
+inv before-clusters placed 108.6 97.4
+inv before-clusters out 72.8 72.3
+inv before-clusters geo 72.8 70.9
+inv before-clusters share 72.2 72.2
+inv before-clusters wmd 72.2 72.2
+inv before-clusters imgs 72.2 72.2
+inv before-clusters tsparse 54.3 54.3
+inv before-clusters mtape 42.8 34.4
+inv before-clusters attrs 39.1 39.1
+inv before-clusters auto 37.3 36.1
+inv before-clusters pused 37.3 36.1
+inv before-clusters pmask 37.3 36.1
+inv before-clusters lens 36.2 36.2
+inv before-clusters sizes 36.1 36.1
+inv before-clusters pgen 36.1 36.1
+inv before-clusters kids 34.9 34.9
+inv before-clusters pbd 1.0 0.0
+mark pj-run-end phase_peak_before 6698.8 live 6685.2
+inv emit-doc live 5895.5 scoped 3329.2 used 3227.7
+inv emit-doc style 507.4 507.4
+inv emit-doc nodes 505.6 505.6
+inv emit-doc ut_share0 346.9 289.8
+inv emit-doc boxes.b 325.2 325.2
+inv emit-doc style_index 261.7 261.7
+inv emit-doc ut_rows 252.9 252.9
+inv emit-doc disp 252.8 252.8
+inv emit-doc text 252.4 252.4
+inv emit-doc ut_share4 222.0 180.6
+inv emit-doc cw6 72.8 72.2
+inv emit-doc ut_share1 72.2 72.2
+inv emit-doc attrs 39.1 39.1
+inv emit-doc slot_of 37.3 36.1
+inv emit-doc auto_block 37.3 36.1
+inv emit-doc ut_lens 36.2 36.2
+inv emit-doc ut_sizes 36.1 36.1
+inv emit-doc pgen 36.1 36.1
+inv emit-doc boxes.k 34.9 34.9
+inv emit-proj live 5895.5 scoped 2464.0 used 2464.0
+inv emit-proj p.runs 1052.4 1052.4
+inv emit-proj p.frags 542.8 542.8
+inv emit-proj p.texts 433.6 433.6
+inv emit-proj p.windows 194.8 194.8
+inv emit-proj p.placed 97.4 97.4
+inv emit-proj p.state 72.3 72.3
+inv emit-proj p.geo 70.9 70.9
+mark emit phase_peak_before 6685.2 live 5895.5
+mark paint-inputs-built phase_peak_before 6205.9 live 5985.8
+mark ef-pages phase_peak_before 5985.8 live 5985.8
+mark ef-file-early phase_peak_before 7766.2 live 6295.7
+mark exit phase_peak_before 6333.5 live 0.0
+peak_heap_mb 9589.4
+
+ split10000 rustA
+inv project-doc live 5623.9 scoped 5522.1 used 4999.1
+inv project-doc l.model 1264.7 1012.7
+inv project-doc l.facts 650.4 650.4
+inv project-doc nodes 542.1 505.6
+inv project-doc style 542.1 507.4
+inv project-doc ut_share0 346.9 289.8
+inv project-doc l.boxes 346.9 325.2
+inv project-doc ut_rows 277.6 252.9
+inv project-doc text 277.6 252.4
+inv project-doc style_index 277.6 261.7
+inv project-doc disp 252.8 252.8
+inv project-doc ut_share4 222.0 180.6
+inv project-doc ut_share1 72.8 72.2
+inv project-doc cw6 72.8 72.2
+inv project-doc l.imgs 72.8 72.2
+inv project-doc l.wmd 72.2 72.2
+inv project-doc attrs 46.6 39.1
+inv project-doc ut_lens 37.3 36.2
+inv project-doc slot_of 37.3 36.1
+inv project-doc l.kids 37.3 34.9
+inv project-doc ut_sizes 36.1 36.1
+inv project-doc pgen 36.1 36.1
+mark pj-run phase_peak_before 7202.1 live 5453.4
+inv pj-entry live 5453.4 scoped 4419.5 used 4167.4
+inv pj-entry model 1264.7 1012.7
+inv pj-entry facts 650.4 650.4
+inv pj-entry style 507.4 507.4
+inv pj-entry nodes 505.6 505.6
+inv pj-entry boxes 325.2 325.2
+inv pj-entry sindex 261.7 261.7
+inv pj-entry rows 252.9 252.9
+inv pj-entry text 252.4 252.4
+inv pj-entry share 72.2 72.2
+inv pj-entry wmd 72.2 72.2
+inv pj-entry imgs 72.2 72.2
+inv pj-entry attrs 39.1 39.1
+inv pj-entry lens 36.2 36.2
+inv pj-entry sizes 36.1 36.1
+inv pj-entry pgen 36.1 36.1
+inv pj-entry kids 34.9 34.9
+mark p-positioned phase_peak_before 8113.8 live 7370.6
+mark before-pack phase_peak_before 9570.9 live 7978.0
+mark rounds phase_peak_before 8569.9 live 7304.8
+inv prelude-end live 7304.8 scoped 6270.9 used 6206.8
+inv prelude-end model 1264.7 1250.9
+inv prelude-end facts 650.4 650.4
+inv prelude-end runs 534.5 534.5
+inv prelude-end style 507.4 507.4
+inv prelude-end nodes 505.6 505.6
+inv prelude-end texts 433.6 433.6
+inv prelude-end boxes 325.2 325.2
+inv prelude-end sindex 261.7 261.7
+inv prelude-end rows 252.9 252.9
+inv prelude-end text 252.4 252.4
+inv prelude-end brk 222.0 216.8
+inv prelude-end tmemo 135.4 108.4
+inv prelude-end pnames 113.7 108.4
+inv prelude-end intr 72.3 72.3
+inv prelude-end lines 72.3 72.3
+inv prelude-end track_intr 72.3 72.3
+inv prelude-end share 72.2 72.2
+inv prelude-end wmd 72.2 72.2
+inv prelude-end imgs 72.2 72.2
+inv prelude-end tsparse 54.3 54.3
+inv prelude-end praw 45.2 37.6
+inv prelude-end attrs 39.1 39.1
+inv prelude-end auto 37.3 36.1
+inv prelude-end pused 37.3 36.1
+inv prelude-end lens 36.2 36.2
+inv prelude-end sizes 36.1 36.1
+inv prelude-end pgen 36.1 36.1
+inv prelude-end kids 34.9 34.9
+inv prelude-end heights 19.1 16.6
+inv prelude-end twc 2.0 1.7
+mark snap-begin phase_peak_before 7451.6 live 7451.6
+mark snapped phase_peak_before 8199.7 live 8199.7
+mark kept-self phase_peak_before 8873.6 live 8333.0
+mark lent-snap phase_peak_before 8366.4 live 8366.4
+mark snap-released phase_peak_before 8366.4 live 7618.2
+mark flow-end phase_peak_before 8834.3 live 8834.3
+inv loop-end live 8630.2 scoped 7596.2 used 7447.4
+inv loop-end model 1250.9 1250.9
+inv loop-end facts 650.4 650.4
+inv loop-end frags 581.3 542.8
+inv loop-end runs 534.5 534.5
+inv loop-end style 507.4 507.4
+inv loop-end nodes 505.6 505.6
+inv loop-end texts 433.6 433.6
+inv loop-end boxes 325.2 325.2
+inv loop-end sindex 261.7 261.7
+inv loop-end rows 252.9 252.9
+inv loop-end text 252.4 252.4
+inv loop-end brk 222.0 216.8
+inv loop-end rwindows 194.8 194.8
+inv loop-end history 177.6 144.5
+inv loop-end tmemo 135.4 108.4
+inv loop-end pnames 113.7 108.4
+inv loop-end hvals 113.7 108.4
+inv loop-end rplaced 108.6 97.4
+inv loop-end state 72.8 72.3
+inv loop-end intr 72.3 72.3
+inv loop-end lines 72.3 72.3
+inv loop-end track_intr 72.3 72.3
+inv loop-end share 72.2 72.2
+inv loop-end wmd 72.2 72.2
+inv loop-end imgs 72.2 72.2
+inv loop-end links 65.8 58.3
+inv loop-end tsparse 54.3 54.3
+inv loop-end praw 45.2 37.6
+inv loop-end attrs 39.1 39.1
+inv loop-end auto 37.3 36.1
+inv loop-end pused 37.3 36.1
+inv loop-end lens 36.2 36.2
+inv loop-end sizes 36.1 36.1
+inv loop-end pgen 36.1 36.1
+inv loop-end kids 34.9 34.9
+inv loop-end pages 23.8 21.7
+inv loop-end heights 19.1 16.6
+inv loop-end twc 2.0 1.7
+mark rounds-done phase_peak_before 8895.4 live 8630.2
+mark p-plan phase_peak_before 8703.0 live 8193.1
+mark p-edges phase_peak_before 8356.9 live 8193.1
+mark p-batch phase_peak_before 8338.4 live 8084.6
+mark p-batch-end phase_peak_before 8851.1 live 8656.7
+directory 5105974 occurrences 3235570 shapes
+inv before-mg live 5751.9 scoped 4718.0 used 4620.3
+inv before-mg runs 534.5 534.5
+inv before-mg style 507.4 507.4
+inv before-mg nodes 505.6 505.6
+inv before-mg texts 433.6 433.6
+inv before-mg frags 346.9 308.6
+inv before-mg boxes 325.2 325.2
+inv before-mg sindex 261.7 261.7
+inv before-mg rows 252.9 252.9
+inv before-mg text 252.4 252.4
+inv before-mg brk 222.0 216.8
+inv before-mg windows 142.1 123.4
+inv before-mg tmemo 135.4 108.4
+inv before-mg pnames 113.7 108.4
+inv before-mg placed 83.1 83.1
+inv before-mg out 72.8 72.3
+inv before-mg share 72.2 72.2
+inv before-mg wmd 72.2 72.2
+inv before-mg imgs 72.2 72.2
+inv before-mg tsparse 54.3 54.3
+inv before-mg attrs 39.1 39.1
+inv before-mg auto 37.3 36.1
+inv before-mg pused 37.3 36.1
+inv before-mg lens 36.2 36.2
+inv before-mg sizes 36.1 36.1
+inv before-mg pgen 36.1 36.1
+inv before-mg kids 34.9 34.9
+mark pj-run-end phase_peak_before 6070.6 live 5841.9
+inv emit-doc live 5057.8 scoped 3329.2 used 3227.7
+inv emit-doc style 507.4 507.4
+inv emit-doc nodes 505.6 505.6
+inv emit-doc ut_share0 346.9 289.8
+inv emit-doc boxes.b 325.2 325.2
+inv emit-doc style_index 261.7 261.7
+inv emit-doc ut_rows 252.9 252.9
+inv emit-doc disp 252.8 252.8
+inv emit-doc text 252.4 252.4
+inv emit-doc ut_share4 222.0 180.6
+inv emit-doc cw6 72.8 72.2
+inv emit-doc ut_share1 72.2 72.2
+inv emit-doc attrs 39.1 39.1
+inv emit-doc slot_of 37.3 36.1
+inv emit-doc auto_block 37.3 36.1
+inv emit-doc ut_lens 36.2 36.2
+inv emit-doc ut_sizes 36.1 36.1
+inv emit-doc pgen 36.1 36.1
+inv emit-doc boxes.k 34.9 34.9
+inv emit-proj live 5057.8 scoped 1626.4 used 1626.4
+inv emit-proj p.runs 534.5 534.5
+inv emit-proj p.texts 433.6 433.6
+inv emit-proj p.frags 308.6 308.6
+inv emit-proj p.windows 123.4 123.4
+inv emit-proj p.placed 83.1 83.1
+inv emit-proj p.state 72.3 72.3
+inv emit-proj p.geo 70.9 70.9
+mark emit phase_peak_before 5841.9 live 5057.8
+mark paint-inputs-built phase_peak_before 5368.1 live 5148.1
+mark ef-pages phase_peak_before 5148.1 live 5148.1
+mark ef-file-early phase_peak_before 6938.1 live 5458.0
+mark exit phase_peak_before 5495.9 live 0.0
+peak_heap_mb 9570.9
+
+ split10000 goB
+phase start 8456.3 7287.8 8745.4
+phase pj-run 11876.6 10579.3 11858.8
+phase rounds 11859.2 10230.9 11808.9
+phase rounds-done 11480.4 9572.2 11486.6
+phase pj-run-end 7209.2 6956.4 8347.8
+phase emit 7209.2 6956.4 8347.8
+phase paint 8343.1 6956.4 8347.8
+phase file 9261.8 7721.7 9266.1
+phase pages 9686.4 8078.1 9693.7
+phase emit-end 9521.7 8063.4 9676.1
+
+ split10000 goA
+phase start 8456.3 7287.8 8745.4
+phase pj-run 11876.9 10579.3 11859.3
+phase rounds 10881.1 9085.6 10902.7
+directory 5105974 occurrences 3235570 shapes
+phase rounds-done 10866.8 9071.2 10885.5
+phase pj-run-end 6741.2 6059.9 7271.9
+phase emit 6741.2 6059.9 7271.9
+phase paint 7278.0 6059.9 7278.4
+phase file 8234.0 6942.6 8331.1
+phase pages 8762.0 7313.9 8776.7
+phase emit-end 5765.7 5658.8 6790.6
+
+ dsd10000 rustB
+inv project-doc live 3350.4 scoped 3292.7 used 2833.2
+inv project-doc l.model 720.3 576.2
+inv project-doc l.facts 370.4 370.4
+inv project-doc nodes 346.9 288.1
+inv project-doc style 346.9 280.7
+inv project-doc l.boxes 222.0 185.2
+inv project-doc ut_rows 177.6 144.2
+inv project-doc text 177.6 142.5
+inv project-doc style_index 177.6 148.4
+inv project-doc ut_share0 177.6 160.9
+inv project-doc disp 144.1 144.1
+inv project-doc ut_share4 113.7 102.9
+inv project-doc ut_share1 46.6 41.2
+inv project-doc cw6 46.6 41.2
+inv project-doc l.imgs 46.6 41.2
+inv project-doc l.wmd 41.2 41.2
+inv project-doc ut_lens 23.8 20.6
+inv project-doc attrs 23.8 22.5
+inv project-doc slot_of 23.8 20.6
+inv project-doc l.kids 23.8 19.8
+inv project-doc ut_sizes 20.6 20.6
+inv project-doc pgen 20.6 20.6
+mark pj-run phase_peak_before 4186.6 live 3071.3
+inv pj-entry live 3071.3 scoped 2507.6 used 2363.5
+inv pj-entry model 720.3 576.2
+inv pj-entry facts 370.4 370.4
+inv pj-entry nodes 288.1 288.1
+inv pj-entry style 280.7 280.7
+inv pj-entry boxes 185.2 185.2
+inv pj-entry sindex 148.4 148.4
+inv pj-entry rows 144.2 144.2
+inv pj-entry text 142.5 142.5
+inv pj-entry share 41.2 41.2
+inv pj-entry wmd 41.2 41.2
+inv pj-entry imgs 41.2 41.2
+inv pj-entry attrs 22.5 22.5
+inv pj-entry lens 20.6 20.6
+inv pj-entry sizes 20.6 20.6
+inv pj-entry pgen 20.6 20.6
+inv pj-entry kids 19.8 19.8
+mark p-positioned phase_peak_before 4654.6 live 4213.2
+mark rounds phase_peak_before 5415.8 live 4466.2
+inv prelude-end live 4466.2 scoped 3902.4 used 3806.8
+inv prelude-end model 720.3 711.2
+inv prelude-end runs 615.3 587.5
+inv prelude-end facts 370.4 370.4
+inv prelude-end nodes 288.1 288.1
+inv prelude-end style 280.7 280.7
+inv prelude-end texts 247.0 247.0
+inv prelude-end boxes 185.2 185.2
+inv prelude-end sindex 148.4 148.4
+inv prelude-end rows 144.2 144.2
+inv prelude-end text 142.5 142.5
+inv prelude-end brk 142.1 123.5
+inv prelude-end tmemo 77.2 61.8
+inv prelude-end pnames 72.8 61.7
+inv prelude-end share 41.2 41.2
+inv prelude-end wmd 41.2 41.2
+inv prelude-end imgs 41.2 41.2
+inv prelude-end intr 41.2 41.2
+inv prelude-end lines 41.2 41.2
+inv prelude-end track_intr 41.2 41.2
+inv prelude-end tsparse 30.9 30.9
+inv prelude-end praw 25.7 20.6
+inv prelude-end auto 23.8 20.6
+inv prelude-end pused 23.8 20.6
+inv prelude-end attrs 22.5 22.5
+inv prelude-end lens 20.6 20.6
+inv prelude-end sizes 20.6 20.6
+inv prelude-end pgen 20.6 20.6
+inv prelude-end kids 19.8 19.8
+inv prelude-end heights 12.2 10.4
+mark snap-begin phase_peak_before 4555.0 live 4555.0
+mark snapped phase_peak_before 4981.4 live 4981.4
+mark kept-self phase_peak_before 5366.7 live 5064.2
+mark lent-snap phase_peak_before 5083.2 live 5083.2
+mark snap-released phase_peak_before 5083.2 live 4656.8
+mark flow-end phase_peak_before 5423.8 live 5423.8
+inv loop-end live 5270.0 scoped 4706.2 used 4569.0
+inv loop-end model 711.2 711.2
+inv loop-end runs 615.3 587.5
+inv loop-end facts 370.4 370.4
+inv loop-end frags 357.9 350.2
+inv loop-end nodes 288.1 288.1
+inv loop-end style 280.7 280.7
+inv loop-end texts 247.0 247.0
+inv loop-end boxes 185.2 185.2
+inv loop-end sindex 148.4 148.4
+inv loop-end rows 144.2 144.2
+inv loop-end text 142.5 142.5
+inv loop-end brk 142.1 123.5
+inv loop-end rwindows 118.0 118.0
+inv loop-end history 90.9 82.3
+inv loop-end tmemo 77.2 61.8
+inv loop-end pnames 72.8 61.7
+inv loop-end hvals 72.8 61.7
+inv loop-end rplaced 70.0 59.0
+inv loop-end state 46.6 41.2
+inv loop-end share 41.2 41.2
+inv loop-end wmd 41.2 41.2
+inv loop-end imgs 41.2 41.2
+inv loop-end intr 41.2 41.2
+inv loop-end lines 41.2 41.2
+inv loop-end track_intr 41.2 41.2
+inv loop-end links 40.7 35.3
+inv loop-end tsparse 30.9 30.9
+inv loop-end praw 25.7 20.6
+inv loop-end auto 23.8 20.6
+inv loop-end pused 23.8 20.6
+inv loop-end attrs 22.5 22.5
+inv loop-end lens 20.6 20.6
+inv loop-end sizes 20.6 20.6
+inv loop-end pgen 20.6 20.6
+inv loop-end kids 19.8 19.8
+inv loop-end pages 15.3 14.0
+inv loop-end heights 12.2 10.4
+mark rounds-done phase_peak_before 5462.9 live 5270.0
+mark p-placements phase_peak_before 5316.6 live 4939.7
+inv post-release live 4939.7 scoped 4375.8 used 4295.2
+inv post-release model 711.2 711.2
+inv post-release runs 587.5 587.5
+inv post-release facts 370.4 370.4
+inv post-release frags 350.2 350.2
+inv post-release nodes 288.1 288.1
+inv post-release style 280.7 280.7
+inv post-release texts 247.0 247.0
+inv post-release boxes 185.2 185.2
+inv post-release sindex 148.4 148.4
+inv post-release rows 144.2 144.2
+inv post-release text 142.5 142.5
+inv post-release brk 142.1 123.5
+inv post-release tmemo 77.2 61.8
+inv post-release pnames 72.8 61.7
+inv post-release hvals 72.8 61.7
+inv post-release out 46.6 41.2
+inv post-release share 41.2 41.2
+inv post-release wmd 41.2 41.2
+inv post-release imgs 41.2 41.2
+inv post-release intr 41.2 41.2
+inv post-release lines 41.2 41.2
+inv post-release track_intr 41.2 41.2
+inv post-release links 40.7 35.3
+inv post-release tsparse 30.9 30.9
+inv post-release praw 25.7 20.6
+inv post-release auto 23.8 20.6
+inv post-release pused 23.8 20.6
+inv post-release attrs 22.5 22.5
+inv post-release lens 20.6 20.6
+inv post-release sizes 20.6 20.6
+inv post-release pgen 20.6 20.6
+inv post-release kids 19.8 19.8
+inv post-release heights 12.2 10.4
+mark p-windows phase_peak_before 5009.7 live 5009.7
+mark p-rules phase_peak_before 5184.0 live 5127.7
+mark p-inline-blocks phase_peak_before 5127.7 live 5127.7
+mark p-images phase_peak_before 5395.3 live 5395.3
+inv before-images live 5395.3 scoped 4831.4 used 4739.8
+inv before-images model 711.2 711.2
+inv before-images runs 587.5 587.5
+inv before-images facts 370.4 370.4
+inv before-images frags 350.2 350.2
+inv before-images nodes 288.1 288.1
+inv before-images style 280.7 280.7
+inv before-images texts 247.0 247.0
+inv before-images boxes 185.2 185.2
+inv before-images relpct 185.2 185.2
+inv before-images sindex 148.4 148.4
+inv before-images rows 144.2 144.2
+inv before-images text 142.5 142.5
+inv before-images brk 142.1 123.5
+inv before-images windows 118.0 118.0
+inv before-images tmemo 77.2 61.8
+inv before-images pnames 72.8 61.7
+inv before-images hvals 72.8 61.7
+inv before-images placed 70.0 59.0
+inv before-images rel 61.7 61.7
+inv before-images out 46.6 41.2
+inv before-images share 41.2 41.2
+inv before-images wmd 41.2 41.2
+inv before-images imgs 41.2 41.2
+inv before-images intr 41.2 41.2
+inv before-images lines 41.2 41.2
+inv before-images track_intr 41.2 41.2
+inv before-images links 40.7 35.3
+inv before-images tsparse 30.9 30.9
+inv before-images praw 25.7 20.6
+inv before-images auto 23.8 20.6
+inv before-images pused 23.8 20.6
+inv before-images attrs 22.5 22.5
+inv before-images lens 20.6 20.6
+inv before-images sizes 20.6 20.6
+inv before-images pgen 20.6 20.6
+inv before-images posn 20.6 20.6
+inv before-images kids 19.8 19.8
+inv before-images heights 12.2 10.4
+mark p-edges phase_peak_before 5419.1 live 5127.7
+inv before-mg live 3771.1 scoped 3207.3 used 3139.0
+inv before-mg runs 587.5 587.5
+inv before-mg frags 350.2 350.2
+inv before-mg nodes 288.1 288.1
+inv before-mg style 280.7 280.7
+inv before-mg texts 247.0 247.0
+inv before-mg boxes 185.2 185.2
+inv before-mg sindex 148.4 148.4
+inv before-mg rows 144.2 144.2
+inv before-mg text 142.5 142.5
+inv before-mg brk 142.1 123.5
+inv before-mg windows 118.0 118.0
+inv before-mg tmemo 77.2 61.8
+inv before-mg pnames 72.8 61.7
+inv before-mg placed 70.0 59.0
+inv before-mg out 46.6 41.2
+inv before-mg share 41.2 41.2
+inv before-mg wmd 41.2 41.2
+inv before-mg imgs 41.2 41.2
+inv before-mg tsparse 30.9 30.9
+inv before-mg auto 23.8 20.6
+inv before-mg pused 23.8 20.6
+inv before-mg attrs 22.5 22.5
+inv before-mg lens 20.6 20.6
+inv before-mg sizes 20.6 20.6
+inv before-mg pgen 20.6 20.6
+inv before-mg kids 19.8 19.8
+mark p-clusters phase_peak_before 3995.2 live 3898.2
+inv before-clusters live 3898.2 scoped 3334.0 used 3255.2
+inv before-clusters runs 587.5 587.5
+inv before-clusters frags 350.2 350.2
+inv before-clusters nodes 288.1 288.1
+inv before-clusters style 280.7 280.7
+inv before-clusters texts 247.0 247.0
+inv before-clusters boxes 185.2 185.2
+inv before-clusters sindex 148.4 148.4
+inv before-clusters rows 144.2 144.2
+inv before-clusters text 142.5 142.5
+inv before-clusters brk 142.1 123.5
+inv before-clusters windows 118.0 118.0
+inv before-clusters tmemo 77.2 61.8
+inv before-clusters pnames 72.8 61.7
+inv before-clusters placed 70.0 59.0
+inv before-clusters geo 58.2 58.1
+inv before-clusters out 46.6 41.2
+inv before-clusters mtape 42.8 37.2
+inv before-clusters share 41.2 41.2
+inv before-clusters wmd 41.2 41.2
+inv before-clusters imgs 41.2 41.2
+inv before-clusters tsparse 30.9 30.9
+inv before-clusters auto 23.8 20.6
+inv before-clusters pused 23.8 20.6
+inv before-clusters pmask 23.8 20.6
+inv before-clusters attrs 22.5 22.5
+inv before-clusters lens 20.6 20.6
+inv before-clusters sizes 20.6 20.6
+inv before-clusters pgen 20.6 20.6
+inv before-clusters kids 19.8 19.8
+inv before-clusters pbd 1.0 0.0
+mark pj-run-end phase_peak_before 3898.2 live 3881.7
+inv emit-doc live 3383.5 scoped 1864.4 used 1824.8
+inv emit-doc nodes 288.1 288.1
+inv emit-doc style 280.7 280.7
+inv emit-doc boxes.b 185.2 185.2
+inv emit-doc ut_share0 177.6 160.9
+inv emit-doc style_index 148.4 148.4
+inv emit-doc ut_rows 144.2 144.2
+inv emit-doc disp 144.1 144.1
+inv emit-doc text 142.5 142.5
+inv emit-doc ut_share4 113.7 102.9
+inv emit-doc cw6 46.6 41.2
+inv emit-doc ut_share1 41.2 41.2
+inv emit-doc slot_of 23.8 20.6
+inv emit-doc auto_block 23.8 20.6
+inv emit-doc attrs 22.5 22.5
+inv emit-doc ut_lens 20.6 20.6
+inv emit-doc ut_sizes 20.6 20.6
+inv emit-doc pgen 20.6 20.6
+inv emit-doc boxes.k 19.8 19.8
+inv emit-proj live 3383.5 scoped 1460.9 used 1460.9
+inv emit-proj p.runs 587.5 587.5
+inv emit-proj p.frags 350.2 350.2
+inv emit-proj p.texts 247.0 247.0
+inv emit-proj p.windows 118.0 118.0
+inv emit-proj p.placed 59.0 59.0
+inv emit-proj p.geo 58.1 58.1
+inv emit-proj p.state 41.2 41.2
+mark emit phase_peak_before 3881.7 live 3383.5
+mark paint-inputs-built phase_peak_before 3577.0 live 3434.9
+mark ef-pages phase_peak_before 3434.9 live 3434.9
+mark ef-file-early phase_peak_before 4949.8 live 3758.7
+mark exit phase_peak_before 3783.1 live 0.0
+peak_heap_mb 5462.9
+
+ dsd10000 rustA
+inv project-doc live 3350.4 scoped 3292.7 used 2833.2
+inv project-doc l.model 720.3 576.2
+inv project-doc l.facts 370.4 370.4
+inv project-doc nodes 346.9 288.1
+inv project-doc style 346.9 280.7
+inv project-doc l.boxes 222.0 185.2
+inv project-doc ut_rows 177.6 144.2
+inv project-doc text 177.6 142.5
+inv project-doc style_index 177.6 148.4
+inv project-doc ut_share0 177.6 160.9
+inv project-doc disp 144.1 144.1
+inv project-doc ut_share4 113.7 102.9
+inv project-doc ut_share1 46.6 41.2
+inv project-doc cw6 46.6 41.2
+inv project-doc l.imgs 46.6 41.2
+inv project-doc l.wmd 41.2 41.2
+inv project-doc ut_lens 23.8 20.6
+inv project-doc attrs 23.8 22.5
+inv project-doc slot_of 23.8 20.6
+inv project-doc l.kids 23.8 19.8
+inv project-doc ut_sizes 20.6 20.6
+inv project-doc pgen 20.6 20.6
+mark pj-run phase_peak_before 4186.6 live 3071.3
+inv pj-entry live 3071.3 scoped 2507.6 used 2363.5
+inv pj-entry model 720.3 576.2
+inv pj-entry facts 370.4 370.4
+inv pj-entry nodes 288.1 288.1
+inv pj-entry style 280.7 280.7
+inv pj-entry boxes 185.2 185.2
+inv pj-entry sindex 148.4 148.4
+inv pj-entry rows 144.2 144.2
+inv pj-entry text 142.5 142.5
+inv pj-entry share 41.2 41.2
+inv pj-entry wmd 41.2 41.2
+inv pj-entry imgs 41.2 41.2
+inv pj-entry attrs 22.5 22.5
+inv pj-entry lens 20.6 20.6
+inv pj-entry sizes 20.6 20.6
+inv pj-entry pgen 20.6 20.6
+inv pj-entry kids 19.8 19.8
+mark p-positioned phase_peak_before 4654.6 live 4213.2
+mark before-pack phase_peak_before 5415.8 live 4466.2
+mark rounds phase_peak_before 4796.6 live 4149.8
+inv prelude-end live 4149.8 scoped 3586.0 used 3518.3
+inv prelude-end model 720.3 711.2
+inv prelude-end facts 370.4 370.4
+inv prelude-end runs 298.9 298.9
+inv prelude-end nodes 288.1 288.1
+inv prelude-end style 280.7 280.7
+inv prelude-end texts 247.0 247.0
+inv prelude-end boxes 185.2 185.2
+inv prelude-end sindex 148.4 148.4
+inv prelude-end rows 144.2 144.2
+inv prelude-end text 142.5 142.5
+inv prelude-end brk 142.1 123.5
+inv prelude-end tmemo 77.2 61.8
+inv prelude-end pnames 72.8 61.7
+inv prelude-end share 41.2 41.2
+inv prelude-end wmd 41.2 41.2
+inv prelude-end imgs 41.2 41.2
+inv prelude-end intr 41.2 41.2
+inv prelude-end lines 41.2 41.2
+inv prelude-end track_intr 41.2 41.2
+inv prelude-end tsparse 30.9 30.9
+inv prelude-end praw 25.7 20.6
+inv prelude-end auto 23.8 20.6
+inv prelude-end pused 23.8 20.6
+inv prelude-end attrs 22.5 22.5
+inv prelude-end lens 20.6 20.6
+inv prelude-end sizes 20.6 20.6
+inv prelude-end pgen 20.6 20.6
+inv prelude-end kids 19.8 19.8
+inv prelude-end heights 12.2 10.4
+mark snap-begin phase_peak_before 4238.7 live 4238.7
+mark snapped phase_peak_before 4665.1 live 4665.1
+mark kept-self phase_peak_before 5050.3 live 4747.8
+mark lent-snap phase_peak_before 4766.9 live 4766.9
+mark snap-released phase_peak_before 4766.9 live 4340.5
+mark flow-end phase_peak_before 5090.8 live 5090.8
+inv loop-end live 4953.7 scoped 4389.8 used 4280.4
+inv loop-end model 711.2 711.2
+inv loop-end facts 370.4 370.4
+inv loop-end frags 357.9 350.2
+inv loop-end runs 298.9 298.9
+inv loop-end nodes 288.1 288.1
+inv loop-end style 280.7 280.7
+inv loop-end texts 247.0 247.0
+inv loop-end boxes 185.2 185.2
+inv loop-end sindex 148.4 148.4
+inv loop-end rows 144.2 144.2
+inv loop-end text 142.5 142.5
+inv loop-end brk 142.1 123.5
+inv loop-end rwindows 118.0 118.0
+inv loop-end history 90.9 82.3
+inv loop-end tmemo 77.2 61.8
+inv loop-end pnames 72.8 61.7
+inv loop-end hvals 72.8 61.7
+inv loop-end rplaced 70.0 59.0
+inv loop-end state 46.6 41.2
+inv loop-end share 41.2 41.2
+inv loop-end wmd 41.2 41.2
+inv loop-end imgs 41.2 41.2
+inv loop-end intr 41.2 41.2
+inv loop-end lines 41.2 41.2
+inv loop-end track_intr 41.2 41.2
+inv loop-end links 40.7 35.3
+inv loop-end tsparse 30.9 30.9
+inv loop-end praw 25.7 20.6
+inv loop-end auto 23.8 20.6
+inv loop-end pused 23.8 20.6
+inv loop-end attrs 22.5 22.5
+inv loop-end lens 20.6 20.6
+inv loop-end sizes 20.6 20.6
+inv loop-end pgen 20.6 20.6
+inv loop-end kids 19.8 19.8
+inv loop-end pages 15.3 14.0
+inv loop-end heights 12.2 10.4
+mark rounds-done phase_peak_before 5129.9 live 4953.7
+mark p-plan phase_peak_before 5000.2 live 4721.2
+mark p-edges phase_peak_before 4818.1 live 4721.2
+mark p-batch phase_peak_before 4806.8 live 4651.1
+mark p-batch-end phase_peak_before 4805.7 live 4710.1
+directory 3093862 occurrences 98652 shapes
+inv before-mg live 3003.3 scoped 2439.5 used 2372.6
+inv before-mg runs 298.9 298.9
+inv before-mg nodes 288.1 288.1
+inv before-mg style 280.7 280.7
+inv before-mg texts 247.0 247.0
+inv before-mg boxes 185.2 185.2
+inv before-mg sindex 148.4 148.4
+inv before-mg rows 144.2 144.2
+inv before-mg text 142.5 142.5
+inv before-mg brk 142.1 123.5
+inv before-mg tmemo 77.2 61.8
+inv before-mg pnames 72.8 61.7
+inv before-mg out 46.6 41.2
+inv before-mg placed 44.3 36.2
+inv before-mg share 41.2 41.2
+inv before-mg wmd 41.2 41.2
+inv before-mg imgs 41.2 41.2
+inv before-mg tsparse 30.9 30.9
+inv before-mg auto 23.8 20.6
+inv before-mg pused 23.8 20.6
+inv before-mg attrs 22.5 22.5
+inv before-mg lens 20.6 20.6
+inv before-mg sizes 20.6 20.6
+inv before-mg pgen 20.6 20.6
+inv before-mg kids 19.8 19.8
+inv before-mg frags 9.8 9.4
+inv before-mg windows 5.0 3.8
+mark pj-run-end phase_peak_before 3221.9 live 3109.7
+inv emit-doc live 2617.0 scoped 1864.4 used 1824.8
+inv emit-doc nodes 288.1 288.1
+inv emit-doc style 280.7 280.7
+inv emit-doc boxes.b 185.2 185.2
+inv emit-doc ut_share0 177.6 160.9
+inv emit-doc style_index 148.4 148.4
+inv emit-doc ut_rows 144.2 144.2
+inv emit-doc disp 144.1 144.1
+inv emit-doc text 142.5 142.5
+inv emit-doc ut_share4 113.7 102.9
+inv emit-doc cw6 46.6 41.2
+inv emit-doc ut_share1 41.2 41.2
+inv emit-doc slot_of 23.8 20.6
+inv emit-doc auto_block 23.8 20.6
+inv emit-doc attrs 22.5 22.5
+inv emit-doc ut_lens 20.6 20.6
+inv emit-doc ut_sizes 20.6 20.6
+inv emit-doc pgen 20.6 20.6
+inv emit-doc boxes.k 19.8 19.8
+inv emit-proj live 2617.0 scoped 694.5 used 694.5
+inv emit-proj p.runs 298.9 298.9
+inv emit-proj p.texts 247.0 247.0
+inv emit-proj p.geo 58.1 58.1
+inv emit-proj p.state 41.2 41.2
+inv emit-proj p.placed 36.2 36.2
+inv emit-proj p.frags 9.4 9.4
+inv emit-proj p.windows 3.8 3.8
+mark emit phase_peak_before 3109.7 live 2617.0
+mark paint-inputs-built phase_peak_before 2810.5 live 2668.4
+mark ef-pages phase_peak_before 2668.4 live 2668.4
+mark ef-file-early phase_peak_before 4191.5 live 2992.4
+mark exit phase_peak_before 3016.8 live 0.0
+peak_heap_mb 5415.8
+
+ dsd10000 goB
+phase start 4755.8 4162.6 4995.2
+phase pj-run 6764.9 5999.3 7199.3
+phase rounds 7477.5 5999.3 7479.1
+phase rounds-done 6547.0 5456.9 6548.4
+phase pj-run-end 4104.5 3896.0 4675.3
+phase emit 4104.5 3896.0 4675.3
+phase paint 4687.0 3896.0 4687.8
+phase file 5186.6 4280.8 5187.2
+phase pages 5905.3 4803.6 5909.0
+phase emit-end 4051.2 3913.1 4695.7
+
+ dsd10000 goA
+phase start 4755.8 4162.6 4995.2
+phase pj-run 7095.2 5999.3 7199.2
+phase rounds 7199.7 5999.3 7201.5
+directory 3093862 occurrences 98652 shapes
+phase rounds-done 6048.7 5053.2 6063.9
+phase pj-run-end 3631.3 3062.9 3675.6
+phase emit 3631.3 3062.9 3675.6
+phase paint 3656.7 3062.9 3675.6
+phase file 4100.6 3532.4 4239.0
+phase pages 4846.2 4041.4 4849.7
+phase emit-end 3282.7 3144.3 3773.3
+
+ book24 rustB
+inv project-doc live 24.1 scoped 22.4 used 15.0
+inv project-doc l.model 6.0 3.0
+inv project-doc text 4.0 2.0
+inv project-doc nodes 2.0 1.4
+inv project-doc l.facts 1.9 1.9
+inv project-doc ut_rows 1.0 0.5
+inv project-doc style 1.0 0.6
+inv project-doc style_index 1.0 0.8
+inv project-doc l.boxes 1.0 1.0
+mark pj-run phase_peak_before 25.1 live 20.1
+inv pj-entry live 20.1 scoped 15.8 used 12.6
+inv pj-entry model 6.0 3.0
+inv pj-entry text 2.0 2.0
+inv pj-entry facts 1.9 1.9
+inv pj-entry nodes 1.4 1.4
+mark p-positioned phase_peak_before 56.7 live 54.4
+mark rounds phase_peak_before 57.1 live 54.4
+inv prelude-end live 54.4 scoped 49.9 used 42.0
+inv prelude-end tdata 14.0 12.5
+inv prelude-end runs 13.0 10.8
+inv prelude-end model 6.0 3.1
+inv prelude-end text 2.0 2.0
+inv prelude-end facts 1.9 1.9
+inv prelude-end nodes 1.4 1.4
+inv prelude-end texts 1.3 1.3
+inv prelude-end brk 1.0 0.6
+inv prelude-end tlmemo 1.0 0.9
+inv loop-end live 63.9 scoped 59.3 used 39.8
+inv loop-end tdata 14.0 13.5
+inv loop-end runs 13.0 0.7
+inv loop-end model 6.0 3.1
+inv loop-end tkept 2.2 1.6
+inv loop-end text 2.0 2.0
+inv loop-end facts 1.9 1.9
+inv loop-end nodes 1.4 1.4
+inv loop-end texts 1.3 1.3
+inv loop-end trtexts 1.3 1.3
+inv loop-end brk 1.0 0.6
+inv loop-end frags 1.0 0.7
+inv loop-end tokens 1.0 0.1
+inv loop-end history 1.0 0.6
+inv loop-end tlmemo 1.0 0.9
+mark rounds-done phase_peak_before 66.4 live 63.9
+mark p-placements phase_peak_before 63.9 live 36.3
+inv post-release live 36.3 scoped 31.7 used 27.8
+inv post-release runs 10.8 10.8
+inv post-release model 6.0 3.1
+inv post-release text 2.0 2.0
+inv post-release facts 1.9 1.9
+inv post-release nodes 1.4 1.4
+inv post-release texts 1.3 1.3
+inv post-release brk 1.0 0.6
+mark p-rules phase_peak_before 36.9 live 36.8
+mark p-inline-blocks phase_peak_before 36.8 live 36.8
+mark p-images phase_peak_before 38.1 live 38.1
+inv before-images live 38.1 scoped 33.6 used 29.6
+inv before-images runs 10.8 10.8
+inv before-images model 6.0 3.1
+inv before-images text 2.0 2.0
+inv before-images facts 1.9 1.9
+inv before-images nodes 1.4 1.4
+inv before-images texts 1.3 1.3
+inv before-images brk 1.0 0.6
+mark p-edges phase_peak_before 39.4 live 37.6
+inv before-mg live 28.8 scoped 24.3 used 22.6
+inv before-mg runs 10.8 10.8
+inv before-mg text 2.0 2.0
+inv before-mg frags 1.5 0.8
+inv before-mg nodes 1.4 1.4
+inv before-mg texts 1.3 1.3
+inv before-mg brk 1.0 0.6
+mark p-clusters phase_peak_before 38.3 live 28.8
+inv before-clusters live 28.8 scoped 24.3 used 22.6
+inv before-clusters runs 10.8 10.8
+inv before-clusters text 2.0 2.0
+inv before-clusters frags 1.5 0.8
+inv before-clusters nodes 1.4 1.4
+inv before-clusters texts 1.3 1.3
+inv before-clusters brk 1.0 0.6
+mark pj-run-end phase_peak_before 28.8 live 28.0
+inv emit-doc live 25.7 scoped 10.3 used 9.8
+inv emit-doc text 2.0 2.0
+inv emit-doc nodes 1.4 1.4
+inv emit-proj live 25.7 scoped 13.6 used 13.6
+inv emit-proj p.runs 10.8 10.8
+inv emit-proj p.texts 1.3 1.3
+mark emit phase_peak_before 28.0 live 25.7
+mark paint-inputs-built phase_peak_before 26.9 live 26.1
+mark ef-pages phase_peak_before 26.1 live 26.1
+mark ef-file-early phase_peak_before 56.2 live 31.6
+mark exit phase_peak_before 33.3 live 0.0
+peak_heap_mb 66.4
+
+ book24 rustA
+inv project-doc live 24.1 scoped 22.4 used 15.0
+inv project-doc l.model 6.0 3.0
+inv project-doc text 4.0 2.0
+inv project-doc nodes 2.0 1.4
+inv project-doc l.facts 1.9 1.9
+inv project-doc ut_rows 1.0 0.5
+inv project-doc style 1.0 0.6
+inv project-doc style_index 1.0 0.8
+inv project-doc l.boxes 1.0 1.0
+mark pj-run phase_peak_before 25.1 live 20.1
+inv pj-entry live 20.1 scoped 15.8 used 12.6
+inv pj-entry model 6.0 3.0
+inv pj-entry text 2.0 2.0
+inv pj-entry facts 1.9 1.9
+inv pj-entry nodes 1.4 1.4
+mark p-positioned phase_peak_before 56.7 live 54.4
+mark rounds phase_peak_before 57.1 live 54.4
+inv prelude-end live 54.4 scoped 49.9 used 42.0
+inv prelude-end tdata 14.0 12.5
+inv prelude-end runs 13.0 10.8
+inv prelude-end model 6.0 3.1
+inv prelude-end text 2.0 2.0
+inv prelude-end facts 1.9 1.9
+inv prelude-end nodes 1.4 1.4
+inv prelude-end texts 1.3 1.3
+inv prelude-end brk 1.0 0.6
+inv prelude-end tlmemo 1.0 0.9
+inv loop-end live 63.9 scoped 59.3 used 39.8
+inv loop-end tdata 14.0 13.5
+inv loop-end runs 13.0 0.7
+inv loop-end model 6.0 3.1
+inv loop-end tkept 2.2 1.6
+inv loop-end text 2.0 2.0
+inv loop-end facts 1.9 1.9
+inv loop-end nodes 1.4 1.4
+inv loop-end texts 1.3 1.3
+inv loop-end trtexts 1.3 1.3
+inv loop-end brk 1.0 0.6
+inv loop-end frags 1.0 0.7
+inv loop-end tokens 1.0 0.1
+inv loop-end history 1.0 0.6
+inv loop-end tlmemo 1.0 0.9
+mark rounds-done phase_peak_before 66.4 live 63.9
+mark p-plan phase_peak_before 63.9 live 36.5
+mark p-placements phase_peak_before 36.5 live 36.3
+inv post-release live 36.3 scoped 31.7 used 27.8
+inv post-release runs 10.8 10.8
+inv post-release model 6.0 3.1
+inv post-release text 2.0 2.0
+inv post-release facts 1.9 1.9
+inv post-release nodes 1.4 1.4
+inv post-release texts 1.3 1.3
+inv post-release brk 1.0 0.6
+mark p-rules phase_peak_before 36.9 live 36.8
+mark p-inline-blocks phase_peak_before 36.8 live 36.8
+mark p-images phase_peak_before 38.1 live 38.1
+inv before-images live 38.1 scoped 32.2 used 28.2
+inv before-images runs 10.8 10.8
+inv before-images model 6.0 3.1
+inv before-images text 2.0 2.0
+inv before-images facts 1.9 1.9
+inv before-images nodes 1.4 1.4
+inv before-images texts 1.3 1.3
+inv before-images brk 1.0 0.6
+inv before-mg live 28.8 scoped 24.3 used 22.6
+inv before-mg runs 10.8 10.8
+inv before-mg text 2.0 2.0
+inv before-mg frags 1.5 0.8
+inv before-mg nodes 1.4 1.4
+inv before-mg texts 1.3 1.3
+inv before-mg brk 1.0 0.6
+mark p-clusters phase_peak_before 39.4 live 28.8
+inv before-clusters live 28.8 scoped 24.3 used 22.6
+inv before-clusters runs 10.8 10.8
+inv before-clusters text 2.0 2.0
+inv before-clusters frags 1.5 0.8
+inv before-clusters nodes 1.4 1.4
+inv before-clusters texts 1.3 1.3
+inv before-clusters brk 1.0 0.6
+mark pj-run-end phase_peak_before 28.8 live 28.0
+inv emit-doc live 25.7 scoped 10.3 used 9.8
+inv emit-doc text 2.0 2.0
+inv emit-doc nodes 1.4 1.4
+inv emit-proj live 25.7 scoped 13.6 used 13.6
+inv emit-proj p.runs 10.8 10.8
+inv emit-proj p.texts 1.3 1.3
+mark emit phase_peak_before 28.0 live 25.7
+mark paint-inputs-built phase_peak_before 26.9 live 26.1
+mark ef-pages phase_peak_before 26.1 live 26.1
+mark ef-file-early phase_peak_before 56.2 live 31.6
+mark exit phase_peak_before 33.3 live 0.0
+peak_heap_mb 66.4
+
+ book24 goB
+phase start 26.6 24.4 29.4
+phase pj-run 73.0 63.1 75.7
+phase rounds 67.4 59.8 71.8
+phase rounds-done 68.8 59.8 71.8
+phase pj-run-end 30.0 30.3 36.4
+phase emit 30.0 30.3 36.4
+phase paint 33.3 30.3 36.4
+phase file 38.4 34.9 41.9
+phase pages 65.4 59.6 71.6
+phase emit-end 65.5 55.5 66.7
+
+ book24 goA
+phase start 27.2 24.8 29.8
+phase pj-run 73.2 63.0 75.7
+phase rounds 67.4 59.4 71.3
+phase rounds-done 69.4 59.4 71.3
+phase pj-run-end 30.7 29.4 35.4
+phase emit 30.7 29.4 35.4
+phase paint 32.0 28.1 33.8
+phase file 40.8 34.9 41.9
+phase pages 69.6 59.6 71.6
+phase emit-end 34.4 33.6 40.4
+
+ book96 rustB
+inv project-doc live 70.5 scoped 67.2 used 55.5
+inv project-doc l.model 15.1 12.2
+inv project-doc text 9.8 8.1
+inv project-doc l.facts 7.7 7.7
+inv project-doc nodes 6.2 5.5
+inv project-doc style 4.0 2.4
+inv project-doc style_index 4.0 3.1
+inv project-doc l.boxes 4.0 3.9
+inv project-doc disp 2.8 2.8
+inv project-doc ut_rows 2.0 1.2
+inv project-doc ut_share0 2.0 1.5
+inv project-doc pgen 1.4 0.8
+inv project-doc ut_lens 1.0 0.5
+inv project-doc ut_share1 1.0 0.8
+inv project-doc cw6 1.0 0.8
+inv project-doc l.imgs 1.0 0.8
+mark pj-run phase_peak_before 83.2 live 63.4
+inv pj-entry live 63.4 scoped 52.4 used 48.9
+inv pj-entry model 15.1 12.2
+inv pj-entry text 8.1 8.1
+inv pj-entry facts 7.7 7.7
+inv pj-entry nodes 5.5 5.5
+inv pj-entry boxes 3.9 3.9
+inv pj-entry sindex 3.1 3.1
+inv pj-entry style 2.4 2.4
+inv pj-entry pgen 1.4 0.8
+inv pj-entry rows 1.2 1.2
+mark p-positioned phase_peak_before 199.5 live 190.5
+mark rounds phase_peak_before 201.8 live 190.8
+inv prelude-end live 190.8 scoped 179.7 used 165.0
+inv prelude-end tdata 51.0 50.0
+inv prelude-end runs 49.5 43.4
+inv prelude-end model 15.1 12.5
+inv prelude-end text 8.1 8.1
+inv prelude-end facts 7.7 7.7
+inv prelude-end nodes 5.5 5.5
+inv prelude-end texts 5.2 5.2
+inv prelude-end brk 4.0 2.6
+inv prelude-end tlmemo 4.0 3.5
+inv prelude-end boxes 3.9 3.9
+inv prelude-end tc 3.4 2.8
+inv prelude-end sindex 3.1 3.1
+inv prelude-end tsnap 3.0 3.0
+inv prelude-end style 2.4 2.4
+inv prelude-end tmemo 2.0 1.2
+inv prelude-end pgen 1.4 0.8
+inv prelude-end rows 1.2 1.2
+inv prelude-end tsparse 1.0 0.6
+inv loop-end live 239.4 scoped 228.1 used 157.4
+inv loop-end tdata 63.7 54.8
+inv loop-end runs 49.5 3.3
+inv loop-end model 15.1 12.5
+inv loop-end text 8.1 8.1
+inv loop-end facts 7.7 7.7
+inv loop-end tkept 6.7 6.5
+inv loop-end nodes 5.5 5.5
+inv loop-end texts 5.2 5.2
+inv loop-end trtexts 5.2 5.2
+inv loop-end brk 4.0 2.6
+inv loop-end frags 4.0 2.9
+inv loop-end tokens 4.0 0.4
+inv loop-end history 4.0 2.6
+inv loop-end tlmemo 4.0 3.5
+inv loop-end boxes 3.9 3.9
+inv loop-end tlmpost 3.9 3.9
+inv loop-end tc 3.4 2.8
+inv loop-end sindex 3.1 3.1
+inv loop-end tsnap 3.0 3.0
+inv loop-end style 2.4 2.4
+inv loop-end rwindows 2.3 1.2
+inv loop-end tmemo 2.0 1.2
+inv loop-end pgen 1.4 0.8
+inv loop-end rows 1.2 1.2
+inv loop-end state 1.0 0.9
+inv loop-end tsparse 1.0 0.6
+mark rounds-done phase_peak_before 250.0 live 239.4
+mark p-placements phase_peak_before 239.4 live 127.3
+inv post-release live 127.3 scoped 116.0 used 109.5
+inv post-release runs 43.4 43.4
+inv post-release model 15.1 12.5
+inv post-release text 8.1 8.1
+inv post-release facts 7.7 7.7
+inv post-release nodes 5.5 5.5
+inv post-release texts 5.2 5.2
+inv post-release brk 4.0 2.6
+inv post-release boxes 3.9 3.9
+inv post-release sindex 3.1 3.1
+inv post-release frags 2.9 2.9
+inv post-release style 2.4 2.4
+inv post-release tmemo 2.0 1.2
+inv post-release pgen 1.4 0.8
+inv post-release rows 1.2 1.2
+inv post-release out 1.0 0.9
+inv post-release tsparse 1.0 0.6
+mark p-rules phase_peak_before 129.6 live 129.1
+mark p-inline-blocks phase_peak_before 129.1 live 129.1
+mark p-images phase_peak_before 134.6 live 134.6
+inv before-images live 134.6 scoped 123.4 used 116.9
+inv before-images runs 43.4 43.4
+inv before-images model 15.1 12.5
+inv before-images text 8.1 8.1
+inv before-images facts 7.7 7.7
+inv before-images nodes 5.5 5.5
+inv before-images texts 5.2 5.2
+inv before-images brk 4.0 2.6
+inv before-images boxes 3.9 3.9
+inv before-images relpct 3.9 3.9
+inv before-images sindex 3.1 3.1
+inv before-images frags 2.9 2.9
+inv before-images style 2.4 2.4
+inv before-images tmemo 2.0 1.2
+inv before-images pgen 1.4 0.8
+inv before-images rel 1.3 1.3
+inv before-images rows 1.2 1.2
+inv before-images windows 1.2 1.2
+inv before-images out 1.0 0.9
+inv before-images tsparse 1.0 0.6
+mark p-edges phase_peak_before 139.9 live 132.5
+inv before-mg live 106.7 scoped 95.5 used 88.7
+inv before-mg runs 43.4 43.4
+inv before-mg text 8.1 8.1
+inv before-mg frags 5.8 3.2
+inv before-mg nodes 5.5 5.5
+inv before-mg texts 5.2 5.2
+inv before-mg brk 4.0 2.6
+inv before-mg boxes 3.9 3.9
+inv before-mg sindex 3.1 3.1
+inv before-mg style 2.4 2.4
+inv before-mg tmemo 2.0 1.2
+inv before-mg pgen 1.4 0.8
+inv before-mg rows 1.2 1.2
+inv before-mg placed 1.2 0.6
+inv before-mg windows 1.2 1.2
+inv before-mg out 1.0 0.9
+inv before-mg tsparse 1.0 0.6
+mark p-clusters phase_peak_before 135.6 live 106.8
+inv before-clusters live 106.8 scoped 95.6 used 88.7
+inv before-clusters runs 43.4 43.4
+inv before-clusters text 8.1 8.1
+inv before-clusters frags 5.8 3.2
+inv before-clusters nodes 5.5 5.5
+inv before-clusters texts 5.2 5.2
+inv before-clusters brk 4.0 2.6
+inv before-clusters boxes 3.9 3.9
+inv before-clusters sindex 3.1 3.1
+inv before-clusters style 2.4 2.4
+inv before-clusters tmemo 2.0 1.2
+inv before-clusters pgen 1.4 0.8
+inv before-clusters rows 1.2 1.2
+inv before-clusters placed 1.2 0.6
+inv before-clusters windows 1.2 1.2
+inv before-clusters out 1.0 0.9
+inv before-clusters tsparse 1.0 0.6
+mark pj-run-end phase_peak_before 106.8 live 103.5
+inv emit-doc live 94.2 scoped 36.3 used 34.6
+inv emit-doc text 8.1 8.1
+inv emit-doc nodes 5.5 5.5
+inv emit-doc boxes.b 3.9 3.9
+inv emit-doc style_index 3.1 3.1
+inv emit-doc disp 2.8 2.8
+inv emit-doc style 2.4 2.4
+inv emit-doc ut_share0 2.0 1.5
+inv emit-doc pgen 1.4 0.8
+inv emit-doc ut_rows 1.2 1.2
+inv emit-doc cw6 1.0 0.8
+inv emit-proj live 94.2 scoped 54.3 used 54.3
+inv emit-proj p.runs 43.4 43.4
+inv emit-proj p.texts 5.2 5.2
+inv emit-proj p.frags 3.2 3.2
+inv emit-proj p.windows 1.2 1.2
+mark emit phase_peak_before 103.5 live 94.2
+mark paint-inputs-built phase_peak_before 98.9 live 95.9
+mark ef-pages phase_peak_before 95.9 live 95.9
+mark ef-file-early phase_peak_before 143.3 live 107.9
+mark exit phase_peak_before 111.5 live 0.0
+peak_heap_mb 250.0
+
+ book96 rustA
+inv project-doc live 70.5 scoped 67.2 used 55.5
+inv project-doc l.model 15.1 12.2
+inv project-doc text 9.8 8.1
+inv project-doc l.facts 7.7 7.7
+inv project-doc nodes 6.2 5.5
+inv project-doc style 4.0 2.4
+inv project-doc style_index 4.0 3.1
+inv project-doc l.boxes 4.0 3.9
+inv project-doc disp 2.8 2.8
+inv project-doc ut_rows 2.0 1.2
+inv project-doc ut_share0 2.0 1.5
+inv project-doc pgen 1.4 0.8
+inv project-doc ut_lens 1.0 0.5
+inv project-doc ut_share1 1.0 0.8
+inv project-doc cw6 1.0 0.8
+inv project-doc l.imgs 1.0 0.8
+mark pj-run phase_peak_before 83.2 live 63.4
+inv pj-entry live 63.4 scoped 52.4 used 48.9
+inv pj-entry model 15.1 12.2
+inv pj-entry text 8.1 8.1
+inv pj-entry facts 7.7 7.7
+inv pj-entry nodes 5.5 5.5
+inv pj-entry boxes 3.9 3.9
+inv pj-entry sindex 3.1 3.1
+inv pj-entry style 2.4 2.4
+inv pj-entry pgen 1.4 0.8
+inv pj-entry rows 1.2 1.2
+mark p-positioned phase_peak_before 199.5 live 190.5
+mark rounds phase_peak_before 201.8 live 190.8
+inv prelude-end live 190.8 scoped 179.7 used 165.0
+inv prelude-end tdata 51.0 50.0
+inv prelude-end runs 49.5 43.4
+inv prelude-end model 15.1 12.5
+inv prelude-end text 8.1 8.1
+inv prelude-end facts 7.7 7.7
+inv prelude-end nodes 5.5 5.5
+inv prelude-end texts 5.2 5.2
+inv prelude-end brk 4.0 2.6
+inv prelude-end tlmemo 4.0 3.5
+inv prelude-end boxes 3.9 3.9
+inv prelude-end tc 3.4 2.8
+inv prelude-end sindex 3.1 3.1
+inv prelude-end tsnap 3.0 3.0
+inv prelude-end style 2.4 2.4
+inv prelude-end tmemo 2.0 1.2
+inv prelude-end pgen 1.4 0.8
+inv prelude-end rows 1.2 1.2
+inv prelude-end tsparse 1.0 0.6
+inv loop-end live 239.4 scoped 228.1 used 157.4
+inv loop-end tdata 63.7 54.8
+inv loop-end runs 49.5 3.3
+inv loop-end model 15.1 12.5
+inv loop-end text 8.1 8.1
+inv loop-end facts 7.7 7.7
+inv loop-end tkept 6.7 6.5
+inv loop-end nodes 5.5 5.5
+inv loop-end texts 5.2 5.2
+inv loop-end trtexts 5.2 5.2
+inv loop-end brk 4.0 2.6
+inv loop-end frags 4.0 2.9
+inv loop-end tokens 4.0 0.4
+inv loop-end history 4.0 2.6
+inv loop-end tlmemo 4.0 3.5
+inv loop-end boxes 3.9 3.9
+inv loop-end tlmpost 3.9 3.9
+inv loop-end tc 3.4 2.8
+inv loop-end sindex 3.1 3.1
+inv loop-end tsnap 3.0 3.0
+inv loop-end style 2.4 2.4
+inv loop-end rwindows 2.3 1.2
+inv loop-end tmemo 2.0 1.2
+inv loop-end pgen 1.4 0.8
+inv loop-end rows 1.2 1.2
+inv loop-end state 1.0 0.9
+inv loop-end tsparse 1.0 0.6
+mark rounds-done phase_peak_before 250.0 live 239.4
+mark p-plan phase_peak_before 239.4 live 127.9
+mark p-placements phase_peak_before 127.9 live 127.3
+inv post-release live 127.3 scoped 116.0 used 109.5
+inv post-release runs 43.4 43.4
+inv post-release model 15.1 12.5
+inv post-release text 8.1 8.1
+inv post-release facts 7.7 7.7
+inv post-release nodes 5.5 5.5
+inv post-release texts 5.2 5.2
+inv post-release brk 4.0 2.6
+inv post-release boxes 3.9 3.9
+inv post-release sindex 3.1 3.1
+inv post-release frags 2.9 2.9
+inv post-release style 2.4 2.4
+inv post-release tmemo 2.0 1.2
+inv post-release pgen 1.4 0.8
+inv post-release rows 1.2 1.2
+inv post-release out 1.0 0.9
+inv post-release tsparse 1.0 0.6
+mark p-rules phase_peak_before 129.6 live 129.1
+mark p-inline-blocks phase_peak_before 129.1 live 129.1
+mark p-images phase_peak_before 134.6 live 134.6
+inv before-images live 134.6 scoped 117.8 used 111.3
+inv before-images runs 43.4 43.4
+inv before-images model 15.1 12.5
+inv before-images text 8.1 8.1
+inv before-images facts 7.7 7.7
+inv before-images nodes 5.5 5.5
+inv before-images texts 5.2 5.2
+inv before-images brk 4.0 2.6
+inv before-images boxes 3.9 3.9
+inv before-images sindex 3.1 3.1
+inv before-images frags 2.9 2.9
+inv before-images style 2.4 2.4
+inv before-images tmemo 2.0 1.2
+inv before-images pgen 1.4 0.8
+inv before-images rows 1.2 1.2
+inv before-images windows 1.2 1.2
+inv before-images out 1.0 0.9
+inv before-images tsparse 1.0 0.6
+inv before-mg live 106.7 scoped 95.5 used 88.7
+inv before-mg runs 43.4 43.4
+inv before-mg text 8.1 8.1
+inv before-mg frags 5.8 3.2
+inv before-mg nodes 5.5 5.5
+inv before-mg texts 5.2 5.2
+inv before-mg brk 4.0 2.6
+inv before-mg boxes 3.9 3.9
+inv before-mg sindex 3.1 3.1
+inv before-mg style 2.4 2.4
+inv before-mg tmemo 2.0 1.2
+inv before-mg pgen 1.4 0.8
+inv before-mg rows 1.2 1.2
+inv before-mg placed 1.2 0.6
+inv before-mg windows 1.2 1.2
+inv before-mg out 1.0 0.9
+inv before-mg tsparse 1.0 0.6
+mark p-clusters phase_peak_before 139.9 live 106.8
+inv before-clusters live 106.8 scoped 95.6 used 88.7
+inv before-clusters runs 43.4 43.4
+inv before-clusters text 8.1 8.1
+inv before-clusters frags 5.8 3.2
+inv before-clusters nodes 5.5 5.5
+inv before-clusters texts 5.2 5.2
+inv before-clusters brk 4.0 2.6
+inv before-clusters boxes 3.9 3.9
+inv before-clusters sindex 3.1 3.1
+inv before-clusters style 2.4 2.4
+inv before-clusters tmemo 2.0 1.2
+inv before-clusters pgen 1.4 0.8
+inv before-clusters rows 1.2 1.2
+inv before-clusters placed 1.2 0.6
+inv before-clusters windows 1.2 1.2
+inv before-clusters out 1.0 0.9
+inv before-clusters tsparse 1.0 0.6
+mark pj-run-end phase_peak_before 106.8 live 103.5
+inv emit-doc live 94.2 scoped 36.3 used 34.6
+inv emit-doc text 8.1 8.1
+inv emit-doc nodes 5.5 5.5
+inv emit-doc boxes.b 3.9 3.9
+inv emit-doc style_index 3.1 3.1
+inv emit-doc disp 2.8 2.8
+inv emit-doc style 2.4 2.4
+inv emit-doc ut_share0 2.0 1.5
+inv emit-doc pgen 1.4 0.8
+inv emit-doc ut_rows 1.2 1.2
+inv emit-doc cw6 1.0 0.8
+inv emit-proj live 94.2 scoped 54.3 used 54.3
+inv emit-proj p.runs 43.4 43.4
+inv emit-proj p.texts 5.2 5.2
+inv emit-proj p.frags 3.2 3.2
+inv emit-proj p.windows 1.2 1.2
+mark emit phase_peak_before 103.5 live 94.2
+mark paint-inputs-built phase_peak_before 98.9 live 95.9
+mark ef-pages phase_peak_before 95.9 live 95.9
+mark ef-file-early phase_peak_before 143.3 live 107.9
+mark exit phase_peak_before 111.5 live 0.0
+peak_heap_mb 250.0
+
+ book96 goB
+phase start 96.5 82.2 98.7
+phase pj-run 306.0 239.8 306.8
+phase rounds 340.3 287.6 345.2
+phase rounds-done 309.8 237.0 310.3
+phase pj-run-end 147.2 129.1 154.9
+phase emit 147.2 129.1 154.9
+phase paint 152.8 129.1 154.9
+phase file 126.3 109.7 131.7
+phase pages 163.3 138.4 166.1
+phase emit-end 104.8 104.8 125.8
+
+ book96 goA
+phase start 102.8 92.2 110.7
+phase pj-run 282.2 239.8 287.8
+phase rounds 339.7 287.7 345.3
+phase rounds-done 310.2 237.4 284.9
+phase pj-run-end 147.3 127.8 153.4
+phase emit 147.3 127.8 153.4
+phase paint 151.0 127.8 153.4
+phase file 128.1 114.5 137.5
+phase pages 166.3 140.1 168.2
+phase emit-end 107.0 105.0 126.1

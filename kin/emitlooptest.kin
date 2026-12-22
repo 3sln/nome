@@ -6,9 +6,10 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-fill cells-set]]
-            [nome.pjwindow :refer [pw-plan pw-buckets pw-select]]
+            [nome.pjwindow :refer [pw-directory-open pw-record pw-directory-close pw-expand pw-plan pw-buckets pw-select]]
+            [nome.fragment :refer [fr-stride]]
             [nome.boxtree :refer [box-stride bx-count]]
-            [nome.round :refer [rd-fp-box rd-fp-page rd-fp-stride]]
+            [nome.round :refer [rd-fp-at rd-lw-stride rd-fp-box rd-fp-page rd-fp-stride]]
             [nome.emitloop :refer [ep-group-keeps ep-keep-face ep-keep-count
                                    ep-note-alpha ep-page-geo ep-page-stream
                                    ep-page-window ep-flush-window ep-window-pages]]
@@ -178,3 +179,39 @@
     (assert-that (> small 0) "each page finds its row and the carried row")
     (assert-that (> large 0) "expired rows no longer have slots")
     (assert-that (< large (* 8 small)) "four times the placements and windows stays linear")))
+
+;; Page i has one occurrence, of box n-i. All pages share one geometry,
+;; making the number of reads independent of the dictionary's hit rate.
+(defn ^I32 eg-projection-work [^I32 n]
+  (let [^Cells placed (new-cells) ^Cells frags (new-cells) ^Cells windows (new-cells)
+        ^Cells index (new-cells) ^Cells slots (new-cells) ^Cells xy (new-cells)
+        ^Cells shapes (new-cells) ^Cells bands (new-cells)
+        ^:mut ^I32 i 0 ^:mut ^I32 work 0]
+    (cells-fill frags (fr-stride) 0)
+    (cells-fill windows (* n (rd-lw-stride)) 0)
+    (while (< i n)
+      (do (cells-push placed i) (cells-push placed (- n i))
+          (cells-fill placed (- (rd-fp-stride) 2) 0)
+          (set i (+ i 1))))
+    (pw-directory-open index slots n)
+    (pw-record placed frags windows 0 n index slots xy shapes bands)
+    (pw-directory-close index xy)
+    (set i 0)
+    (while (< i n)
+      (let [^Cells local (new-cells) ^I32 end (+ i (ep-window-pages))
+            ^I32 cost (pw-expand index shapes bands i end local (new-cells) (new-cells))
+            ^:mut ^I32 page i]
+        (while (< page end)
+          (do (if (!= (rd-fp-at local (- page i) (rd-fp-page)) page) (return -1))
+              (if (!= (rd-fp-at local (- page i) (rd-fp-box)) (- n page)) (return -1))
+              (set page (+ page 1))))
+        (set work (+ work cost))
+        (set i end)))
+    (return work)))
+
+(deftest test-projection-expansion-visits-only-the-window
+  (let [^I32 n (* 64 (ep-window-pages))
+        ^I32 small (eg-projection-work n) ^I32 large (eg-projection-work (* 4 n))]
+    (assert-that (> small 0) "small page and box order")
+    (assert-that (> large 0) "large page and box order")
+    (assert-that (< large (* 8 small)) "only occurrences in the current range are visited")))

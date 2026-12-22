@@ -6,6 +6,8 @@ package pjwindow
 import (
 	"nome/boxtree"
 	"nome/display"
+	"nome/dlbuild"
+	"nome/fragment"
 	"nome/port"
 	"nome/round"
 	"nome/tableindex"
@@ -441,4 +443,372 @@ func PwSelect(plan *port.Cells, boxes *port.Cells, buckets *port.Cells, page int
 	}
 	port.CellsSwap(active, chosen)
 	return work
+}
+
+func pwField(k int32) int32 {
+	if (k == 0) || ((k >= fragment.FfFirst()) && (k < fragment.FfBreak())) {
+		return 0
+	}
+	if (k == fragment.FfConsumed()) || (k > fragment.FfStripBlock()) {
+		return 0
+	}
+	return 1
+}
+
+func PwDirectoryOpen(index *port.Cells, slots *port.Cells, n int32) int32 {
+	port.CellsDrop(index, 0)
+	port.CellsReserve(index, 2+(n*3))
+	port.CellsPush(index, round.RdDirectory())
+	port.CellsPush(index, 0)
+	var size int32 = 256
+	for (size < n) && (size < 524288) {
+		size *= 2
+	}
+	port.CellsFill(slots, size, -1)
+	return 0
+}
+
+func PwRecord(placed *port.Cells, frags *port.Cells, windows *port.Cells, lo int32, hi int32, index *port.Cells, slots *port.Cells, xy *port.Cells, shapes *port.Cells, bands *port.Cells) int32 {
+	slotsV := slots.V
+	var p int32 = lo
+	var m int32 = int32(len(slotsV))
+	var fs int32 = fragment.FrStride()
+	var ws int32 = round.RdLwStride()
+	for p < hi {
+		var f int32 = round.RdFpAt(placed, p, round.RdFpFrag())
+		var x int32 = round.RdFpAt(placed, p, round.RdFpInline())
+		var y int32 = round.RdFpAt(placed, p, round.RdFpBlock())
+		var wa int32 = p * ws
+		var h int32 = x % 524288
+		var k int32 = 0
+		var tries int32 = 0
+		var id int32 = -1
+		h = ((h * 131) + (y % m)) % m
+		h = ((h * 131) + (fragment.FrAt(frags, f, fragment.FfInlineSize()) % m)) % m
+		h = ((h * 131) + (fragment.FrAt(frags, f, fragment.FfBlockSize()) % m)) % m
+		h = ((h * 131) + (round.RdLwAt(windows, p, round.RdLwShift()) % m)) % m
+		if h < 0 {
+			h += m
+		}
+		for (tries < 12) && (id < 0) {
+			var old int32 = slotsV[h]
+			if old < 0 {
+				tries = 12
+			} else {
+				if (x == port.CellsAt(xy, old*2)) && (y == port.CellsAt(xy, (old*2)+1)) {
+					k = 0
+					for (k < ws) && (port.CellsAt(windows, wa+k) == round.RdLwAt(bands, old, k)) {
+						k += 1
+					}
+					if k == ws {
+						k = 0
+						for (k < fs) && ((pwField(k) == 0) || (fragment.FrAt(shapes, old, k) == fragment.FrAt(frags, f, k))) {
+							k += 1
+						}
+						if k == fs {
+							id = old
+						}
+					}
+				}
+				h = (h + 1) % m
+				tries += 1
+			}
+		}
+		if id < 0 {
+			id = fragment.FrCount(shapes)
+			slotsV[h] = id
+			port.CellsPush(xy, x)
+			port.CellsPush(xy, y)
+			port.CellsAppend(bands, windows, wa, ws)
+			k = 0
+			for k < fs {
+				if pwField(k) == 1 {
+					port.CellsPush(shapes, fragment.FrAt(frags, f, k))
+				} else {
+					port.CellsPush(shapes, 0)
+				}
+				k += 1
+			}
+		}
+		port.CellsPush(index, round.RdFpAt(placed, p, round.RdFpPage()))
+		port.CellsPush(index, round.RdFpAt(placed, p, round.RdFpBox()))
+		port.CellsPush(index, id)
+		p += 1
+	}
+	var count int32 = port.CellsAt(index, 1) + (hi - lo)
+	port.CellsSet(index, 1, count)
+	return hi - lo
+}
+
+func PwDirectoryClose(index *port.Cells, xy *port.Cells) int32 {
+	port.CellsAppend(index, xy, 0, port.CellsLen(xy))
+	return port.CellsAt(index, 1)
+}
+
+func PwExpand(index *port.Cells, shapes *port.Cells, bands *port.Cells, first int32, stop int32, placed *port.Cells, frags *port.Cells, windows *port.Cells) int32 {
+	// The page index gives both ends. No scan from page zero.
+	var p int32 = first
+	var n int32 = stop - first
+	var work int32 = 0
+	port.CellsReserve(placed, n*round.RdFpStride())
+	port.CellsReserve(frags, n*fragment.FrStride())
+	port.CellsReserve(windows, n*round.RdLwStride())
+	for p < stop {
+		work += 1
+		var id int32 = round.RdFpAt(index, p, round.RdFpFrag())
+		var b int32 = round.RdFpAt(index, p, round.RdFpBox())
+		port.CellsPush(placed, round.RdFpAt(index, p, round.RdFpPage()))
+		port.CellsPush(placed, b)
+		port.CellsPush(placed, p-first)
+		port.CellsPush(placed, round.RdFpAt(index, p, round.RdFpInline()))
+		port.CellsPush(placed, round.RdFpAt(index, p, round.RdFpBlock()))
+		port.CellsAppend(frags, shapes, id*fragment.FrStride(), fragment.FrStride())
+		port.CellsSet(frags, (p-first)*fragment.FrStride(), b)
+		port.CellsAppend(windows, bands, id*round.RdLwStride(), round.RdLwStride())
+		p += 1
+	}
+	return work
+}
+
+func PwCheck(placed *port.Cells, frags *port.Cells, windows *port.Cells, index *port.Cells, shapes *port.Cells, bands *port.Cells) int32 {
+	// BG only. Compare against whole projection, including every
+	// fragment field used by paint. Tree links and baselines are dead.
+	var p int32 = 0
+	if round.RdFpCount(placed) != round.RdFpCount(index) {
+		return 0
+	}
+	for p < round.RdFpCount(placed) {
+		var f int32 = round.RdFpAt(placed, p, round.RdFpFrag())
+		var id int32 = round.RdFpAt(index, p, round.RdFpFrag())
+		var k int32 = 0
+		for k < round.RdFpStride() {
+			if (k != round.RdFpFrag()) && (round.RdFpAt(placed, p, k) != round.RdFpAt(index, p, k)) {
+				return 0
+			}
+			k += 1
+		}
+		k = 0
+		for k < fragment.FrStride() {
+			if (pwField(k) == 1) && (fragment.FrAt(frags, f, k) != fragment.FrAt(shapes, id, k)) {
+				return 0
+			}
+			k += 1
+		}
+		k = 0
+		for k < round.RdLwStride() {
+			if round.RdLwAt(windows, p, k) != round.RdLwAt(bands, id, k) {
+				return 0
+			}
+			k += 1
+		}
+		p += 1
+	}
+	return 1
+}
+
+func PwSimpleText(texts *port.Cells) int32 {
+	textsV := texts.V
+	if (int32(len(textsV)) % dlbuild.TxStride()) != 0 {
+		return 0
+	}
+	var r int32 = 0
+	for r < int32(len(textsV)) {
+		if (textsV[r+2] == -1157) || ((textsV[r+8] > 0) || ((textsV[r+9] > 0) || (textsV[r+11] > 0))) {
+			return 0
+		}
+		r += dlbuild.TxStride()
+	}
+	return 1
+}
+
+func PwEncode(texts *port.Cells, runs *port.Cells, packed *port.Cells) int32 {
+	textsV := texts.V
+	var r int32 = 0
+	port.CellsReserve(packed, (port.CellsLen(runs)/2)+(port.CellsLen(runs)/16))
+	for r < int32(len(textsV)) {
+		var at int32 = textsV[r]
+		var lines int32 = textsV[r+1]
+		var meta int32 = textsV[r+10] - 1
+		var glyphs int32 = 0
+		if lines > 0 {
+			textsV[r] = port.CellsLen(packed)
+		}
+		for lines > 0 {
+			var count int32 = port.CellsAt(runs, at)
+			glyphs += count
+			port.CellsPush(packed, count)
+			at += 1
+			for count > 0 {
+				var x int32 = port.CellsAt(runs, at+1)
+				var y int32 = port.CellsAt(runs, at+2)
+				port.CellsPush(packed, port.CellsAt(runs, at))
+				if ((x >= 0) && (x < 65536)) && ((y >= 0) && (y < 32768)) {
+					port.CellsPush(packed, x+(y*65536))
+				} else {
+					port.CellsPush(packed, -1)
+					port.CellsPush(packed, x)
+					port.CellsPush(packed, y)
+				}
+				at += 3
+				count -= 1
+			}
+			lines -= 1
+		}
+		if meta >= 0 {
+			var ptr int32 = port.CellsLen(packed) + 1
+			textsV[r+10] = ptr
+			for glyphs > 0 {
+				var code int32 = port.CellsAt(runs, meta)
+				var chars int32 = port.CellsAt(runs, meta+1)
+				var many int32 = 2 + chars
+				if chars < 0 {
+					many = 3
+				}
+				if (chars == 1) && ((code >= -1) && (code <= 0)) {
+					var cp int32 = port.CellsAt(runs, meta+2)
+					if (cp >= 0) && (cp <= 1114111) {
+						port.CellsPush(packed, (cp*2)-code)
+					} else {
+						port.CellsPush(packed, 0-many)
+						port.CellsAppend(packed, runs, meta, many)
+					}
+				} else {
+					port.CellsPush(packed, 0-many)
+					port.CellsAppend(packed, runs, meta, many)
+				}
+				meta += many
+				glyphs -= 1
+			}
+		}
+		r += dlbuild.TxStride()
+	}
+	return port.CellsLen(packed)
+}
+
+func PwDecode(active *port.Cells, texts *port.Cells, packed *port.Cells, rows *port.Cells, runs *port.Cells) int32 {
+	activeV := active.V
+	var i int32 = 0
+	port.CellsReserve(rows, int32(len(activeV))*dlbuild.TxStride())
+	for i < int32(len(activeV)) {
+		var src int32 = activeV[i] * dlbuild.TxStride()
+		var r int32 = port.CellsLen(rows)
+		var at int32 = port.CellsAt(texts, src)
+		var lines int32 = port.CellsAt(texts, src+1)
+		var meta int32 = port.CellsAt(texts, src+10) - 1
+		var glyphs int32 = 0
+		port.CellsAppend(rows, texts, src, dlbuild.TxStride())
+		if lines > 0 {
+			port.CellsSet(rows, r, port.CellsLen(runs))
+		}
+		for lines > 0 {
+			var count int32 = port.CellsAt(packed, at)
+			glyphs += count
+			port.CellsPush(runs, count)
+			at += 1
+			for count > 0 {
+				var pair int32 = port.CellsAt(packed, at+1)
+				port.CellsPush(runs, port.CellsAt(packed, at))
+				at += 2
+				if pair < 0 {
+					port.CellsAppend(runs, packed, at, 2)
+					at += 2
+				} else {
+					port.CellsPush(runs, pair%65536)
+					port.CellsPush(runs, pair/65536)
+				}
+				count -= 1
+			}
+			lines -= 1
+		}
+		if meta >= 0 {
+			port.CellsSet(rows, r+10, port.CellsLen(runs)+1)
+			for glyphs > 0 {
+				var v int32 = port.CellsAt(packed, meta)
+				meta += 1
+				if v < 0 {
+					port.CellsAppend(runs, packed, meta, 0-v)
+					meta -= v
+				} else {
+					port.CellsPush(runs, 0-(v%2))
+					port.CellsPush(runs, 1)
+					port.CellsPush(runs, v/2)
+				}
+				glyphs -= 1
+			}
+		}
+		i += 1
+	}
+	return i
+}
+
+func PwScrub(arena *port.Cells) int32 {
+	arenaV := arena.V
+	var i int32 = 0
+	for i < int32(len(arenaV)) {
+		arenaV[i] = PwPoisonCell()
+		i += 1
+	}
+	return i
+}
+
+func PwRestore(texts *port.Cells, runs *port.Cells) int32 {
+	var ids *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var raw *port.Cells = port.NewCells()
+	var n int32 = port.CellsLen(texts) / dlbuild.TxStride()
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(ids, i)
+		i += 1
+	}
+	PwDecode(ids, texts, runs, rows, raw)
+	port.CellsSwap(texts, rows)
+	port.CellsSwap(runs, raw)
+	return 0
+}
+
+func pwOverwrite(arena *port.Cells, start int32, stop int32) int32 {
+	arenaV := arena.V
+	var i int32 = start
+	for i < stop {
+		arenaV[i] = PwPoisonCell()
+		i += 1
+	}
+	return 0
+}
+
+func PwRetire(plan *port.Cells, page int32, first int32, index *port.Cells, shapes *port.Cells, bands *port.Cells, texts *port.Cells, packed *port.Cells) int32 {
+	textsV := texts.V
+	packedV := packed.V
+	var keep *port.Cells = port.NewCells()
+	var n int32 = fragment.FrCount(shapes)
+	var i int32 = first
+	var end int32 = int32(len(packedV))
+	var stride int32 = dlbuild.TxStride()
+	port.CellsFill(keep, n, 0)
+	for i < round.RdFpCount(index) {
+		port.CellsSet(keep, round.RdFpAt(index, i, round.RdFpFrag()), 1)
+		i += 1
+	}
+	pwOverwrite(index, 2, 2+(first*3))
+	i = 0
+	for i < n {
+		if port.CellsAt(keep, i) == 0 {
+			pwOverwrite(shapes, i*fragment.FrStride(), (i+1)*fragment.FrStride())
+			pwOverwrite(bands, i*round.RdLwStride(), (i+1)*round.RdLwStride())
+		}
+		i += 1
+	}
+	i = (int32(len(textsV)) / stride) - 1
+	for i >= 0 {
+		if textsV[(i*stride)+1] > 0 {
+			var start int32 = textsV[i*stride]
+			if PwReleased(plan, i, page) == 1 {
+				pwOverwrite(packed, start, end)
+			}
+			end = start
+		}
+		i -= 1
+	}
+	return 0
 }

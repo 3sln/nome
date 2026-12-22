@@ -4219,6 +4219,38 @@ placements. The BG oracle also tests eligible single-window jobs. For
 each window it compares every tape and span with the whole painter and
 with the whole painter after poisoning released colour and border rows.
 
+*Single-use projection (D1805).* The public projection remains reusable.
+For a document owned by a PDF render, the last round's band walk can also
+supply the placement order for the lifetime test and the joined decoration
+strips. After settlement, visit page roots in order in batches of at most
+64 pages. Carry the next line of each paragraph, the first page of each
+repeating group and the first five line-window values for each original
+box and outgoing break. A repeated header or footer must use the matching
+original values even when its first page belongs to an earlier batch.
+
+Keep a directory in page order. An occurrence names a page, a source
+box and a shared record of coordinates, fragment paint geometry and line
+window. Sharing requires equality of every retained field. Keep the
+block-strip axis along with the strip extent and offset. The table grid
+and bookmark passes can read the directory directly. The glyph stream
+retains source clusters and exact offsets. After margin layout, build the
+ToUnicode lookup once. Expand dense placement, fragment, line and glyph
+rows only for this batch, with text owners still in source numbering.
+Mark plain clusters against the final lookup. Once the tape jobs join,
+the tapes own all inputs needed by operator lowering and these dense
+rows may be released. The directory and encoded streams still span the
+document.
+
+Require D1743's final text pass, one layout, a recorded frame geometry
+for every page and D1789's paint eligibility. Extra placements, inline
+paint rectangles, links, CSS pictures, positioned boxes, multicolumn
+layout, math, decoration runs, clipping records and upright flags use
+the ordinary projection. A large predicted final text pass may encode
+its runs before the round. Restore dense rows on reflow or fallback.
+The BG build compares the directory to the ordinary projection and
+checks tapes with expired occurrences, shapes, line windows and glyph
+segments poisoned.
+
 **Counters, list numbering and quote depth follow the FLAT tree** (D1641).
 css-lists-3 4.4 resolves counters over the element tree in tree order (an
 element's counters from its parent and preceding sibling, their values from the

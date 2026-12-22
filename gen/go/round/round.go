@@ -1868,7 +1868,7 @@ func rdSegmentReplay(frags *port.Cells, links *port.Cells, results *port.Cells, 
 	return rdSegmentAt(records, id, 6) + delta
 }
 
-func rdIsFirst(p int32) int32 {
+func RdIsFirst(p int32) int32 {
 	if p == 0 {
 		return 1
 	}
@@ -2102,7 +2102,7 @@ func RdStuckH2(tokens *port.Cells, nb int32) int32 {
 
 func RdStuckAvail(model *port.Cells, sizes *port.Cells, rootbox int32, q int32, room int32) int32 {
 	// The block room page `q` is laid out in (`rd-pages-step`).
-	return blocklayout.BlRootRoom(model, rootbox, rdIsFirst(q), blocklayout.BlFragmentRoom(RdPageRoom(sizes, q, room)))
+	return blocklayout.BlRootRoom(model, rootbox, RdIsFirst(q), blocklayout.BlFragmentRoom(RdPageRoom(sizes, q, room)))
 }
 
 func RdStuckGeometry(model *port.Cells, sizes *port.Cells, rootbox int32, p int32, avail int32, room int32) int32 {
@@ -2187,7 +2187,7 @@ func RdPagesStep(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	port.CellsDrop(flts, 0)
 	var p int32 = port.CellsLen(pagefrags)
 	var nextPhysical int32 = (p + 1) + (printed * lead)
-	var available int32 = blocklayout.BlRootRoom(model, rootbox, rdIsFirst(p), blocklayout.BlFragmentRoom(RdPageRoom(sizes, p, room)))
+	var available int32 = blocklayout.BlRootRoom(model, rootbox, RdIsFirst(p), blocklayout.BlFragmentRoom(RdPageRoom(sizes, p, room)))
 	var nextAvailable int32 = blocklayout.BlFragmentRoom(RdPageRoom(sizes, p+1, room))
 	RdTokenRoomIn(tokens, boxtree.BxCount(boxes), available, capped, pst, logon)
 	var entry int32 = rdSegmentEntry(path, starts, tokens, sectionRoot, p)
@@ -2611,13 +2611,36 @@ func RdFpBlock() int32 {
 	return 4
 }
 
+func RdDirectory() int32 {
+	return -1805001
+}
+
+func RdIndexed(placed *port.Cells) int32 {
+	placedV := placed.V
+	if (int32(len(placedV)) > 0) && (placedV[0] == RdDirectory()) {
+		return 1
+	}
+	return 0
+}
+
 func RdFpCount(placed *port.Cells) int32 {
 	placedV := placed.V
+	if RdIndexed(placed) == 1 {
+		return placedV[1]
+	}
 	return int32(len(placedV)) / RdFpStride()
 }
 
 func RdFpAt(placed *port.Cells, i int32, field int32) int32 {
 	placedV := placed.V
+	if placedV[0] == RdDirectory() {
+		var pos int32 = 2 + (i * 3)
+		if field < 3 {
+			return placedV[pos+field]
+		}
+		var xy int32 = (2 + (placedV[1] * 3)) + (2 * placedV[pos+2])
+		return placedV[xy+(field-3)]
+	}
 	return placedV[(i*RdFpStride())+field]
 }
 
@@ -2941,7 +2964,7 @@ func rdLineWindowOne(frags *port.Cells, placed *port.Cells, lines *port.Cells, h
 	return 0
 }
 
-func rdLineWindowsCore(frags *port.Cells, placed *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, next *port.Cells, windows *port.Cells, trial int32) int32 {
+func RdLineWindowsCore(frags *port.Cells, placed *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, next *port.Cells, windows *port.Cells, trial int32) int32 {
 	linesV := lines.V
 	// Every placement's window, in `rd-lw-*`'s first five cells, the
 	// rule cells nought for `rd-column-rules`; `next` is
@@ -2967,7 +2990,7 @@ func RdLineWindowsWhole(frags *port.Cells, placed *port.Cells, lines *port.Cells
 	// is checked against (`pj-bg-oracle`): every placement in row order.
 	port.CellsDrop(next, 0)
 	port.CellsFill(next, int32(len(linesV))/blocklayout.BlLinesStride(), 0)
-	return rdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0)
+	return RdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0)
 }
 
 func RdPageOrderX(placed *port.Cells, perm *port.Cells, starts *port.Cells, seen *port.Cells) int32 {
@@ -3101,7 +3124,7 @@ func RdLineWindows(frags *port.Cells, placed *port.Cells, lines *port.Cells, hei
 	var perm *port.Cells = port.NewCells()
 	var starts *port.Cells = port.NewCells()
 	if RdPageOrder(placed, perm, starts) == 0 {
-		return rdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0)
+		return RdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0)
 	}
 	port.CellsDrop(windows, 0)
 	port.CellsFill(windows, RdFpCount(placed)*RdLwStride(), 0)
@@ -3134,7 +3157,7 @@ func RdLineWindowsX(frags *port.Cells, placed *port.Cells, lines *port.Cells, he
 		}
 	}
 	if RdPageOrderX(placed, perm, starts, seen) == 0 {
-		return rdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0)
+		return RdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0)
 	}
 	port.CellsDrop(windows, 0)
 	port.CellsFill(windows, RdFpCount(placed)*RdLwStride(), 0)
@@ -3151,7 +3174,7 @@ func RdLineWindowsX(frags *port.Cells, placed *port.Cells, lines *port.Cells, he
 func RdLineWindowsTrial(frags *port.Cells, placed *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, next *port.Cells, windows *port.Cells) int32 {
 	// Carry paragraph continuations across accepted pages. The caller
 	// drops the undo log on acceptance or rolls it back on rejection.
-	return rdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 1)
+	return RdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 1)
 }
 
 func RdLwRepeated(windows *port.Cells, p int32) int32 {
@@ -3262,6 +3285,69 @@ func RdTrwBegin(boxes *port.Cells, kids *port.Cells, placed *port.Cells, parent 
 	port.CellsFill(st, 3*nb, -1)
 	port.CellsFill(st, RdFpCount(placed), -1)
 	return 0
+}
+
+func RdRepeatBegin(boxes *port.Cells, kids *port.Cells, parent *port.Cells, st *port.Cells) int32 {
+	rdTrwParents(boxes, kids, parent)
+	port.CellsFill(st, 2*boxtree.BxCount(boxes), -1)
+	return 0
+}
+
+func RdRepeatBatch(boxes *port.Cells, model *port.Cells, brk *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, parent *port.Cells, st *port.Cells) int32 {
+	// Tree order visits a repeat group before its children. Keep only
+	// each original break and the five values a repeat copies from it.
+	var nb int32 = boxtree.BxCount(boxes)
+	var cpbase int32 = blocklayout.BlCpBase(brk, nb)
+	var p int32 = 0
+	for p < RdFpCount(placed) {
+		var box int32 = RdFpAt(placed, p, RdFpBox())
+		var f int32 = RdFpAt(placed, p, RdFpFrag())
+		var pg int32 = RdFpAt(placed, p, RdFpPage())
+		var group int32 = rdRepeatGroupOf(boxes, model, brk, cpbase, parent, box)
+		if group >= 0 {
+			var row int32 = p * RdLwStride()
+			var end int32 = fragment.FrAt(frags, f, fragment.FfBreak())
+			var head int32 = nb + box
+			var q int32 = port.CellsAt(st, head)
+			if port.CellsAt(st, group) == -1 {
+				if fragment.FrGroupOnce(frags, f) == 1 {
+					port.CellsSet(st, group, -2)
+				} else {
+					port.CellsSet(st, group, pg)
+				}
+			}
+			var first int32 = port.CellsAt(st, group)
+			if first >= 0 {
+				for (q >= 0) && (port.CellsAt(st, q) != end) {
+					q = port.CellsAt(st, q+1)
+				}
+				if pg == first {
+					if q < 0 {
+						var old int32 = port.CellsAt(st, head)
+						var at int32 = port.CellsLen(st)
+						port.CellsSet(st, head, at)
+						port.CellsPush(st, end)
+						port.CellsPush(st, old)
+						port.CellsAppend(st, windows, row, 5)
+					}
+				} else if tablepage.TpRepeated(pg-first) == 1 {
+					var k int32 = 0
+					var rules int32 = RdLwAt(windows, p, RdLwRules())
+					if q >= 0 {
+						for k < 5 {
+							port.CellsSet(windows, row+k, port.CellsAt(st, (q+2)+k))
+							k += 1
+						}
+					}
+					if rules >= 0 {
+						port.CellsSet(windows, row+RdLwRules(), -1-rules)
+					}
+				}
+			}
+		}
+		p += 1
+	}
+	return p
 }
 
 func RdTableRepeatWindowsWhole(boxes *port.Cells, kids *port.Cells, model *port.Cells, brk *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells) int32 {
@@ -8333,7 +8419,7 @@ func RdPageBands(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, si
 	// `rd-page-bands-in` for a page just laid out: its placements
 	// (`rd-place-page-in`) and its line windows, then its bands.
 	port.CellsDrop(pplaced, 0)
-	RdPlacePageIn(frags, links, sizes, model, facts, pagefragsV[page], page, avail, room, rdIsFirst(page), pplaced)
+	RdPlacePageIn(frags, links, sizes, model, facts, pagefragsV[page], page, avail, room, RdIsFirst(page), pplaced)
 	RdLineWindows(frags, pplaced, lines, heights, model, brk, port.NewCells(), pwindows)
 	return RdParaBands(frags, pplaced, boxes, kids, facts, model, lines, pwindows, shapes, out)
 }
@@ -8365,7 +8451,7 @@ func RdPlacementsIn(frags *port.Cells, links *port.Cells, pagefrags *port.Cells,
 	// THE FIRST PAGE'S ROOT FRAGMENT (D1385) alone sits below the
 	// root's block-start margin, as `bl-root-room` laid it out.
 	for p < n {
-		RdPlacePageIn(frags, links, sizes, model, facts, pagefragsV[p], p, avail, room, rdIsFirst(p), placed)
+		RdPlacePageIn(frags, links, sizes, model, facts, pagefragsV[p], p, avail, room, RdIsFirst(p), placed)
 		p += 1
 	}
 	return RdFpCount(placed)

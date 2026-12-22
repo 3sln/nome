@@ -507,6 +507,12 @@
     (return 1))
   (return 0))
 
+(defn ^I32 db-source-target [^Cells texts ^I32 source ^I32 slot ^I32 phase]
+  (if (== phase (pa-content))
+    (let [^I32 owner (tx-owner texts slot)]
+      (if (>= owner 0) (return owner))))
+  (return source))
+
 (defn ^:pub ^I32 db-target [^Cells texts ^I32 box ^I32 phase]
   (comment "Whose placement a step is drawn at.")
   (comment "")
@@ -525,11 +531,7 @@
   (comment "does not is drawn in its own. Redirecting every content step cost")
   (comment "an iteration -- the picture was built correctly and placed at a")
   (comment "box that does not exist.")
-  (if (== phase (pa-content))
-    (let [^I32 owner (tx-owner texts box)]
-      (if (>= owner 0)
-        (return owner))))
-  (return box))
+  (return (db-source-target texts box box phase)))
 
 (defn ^I32 db-shift [^Cells runs ^I32 from ^I32 count ^I32 dx ^I32 dy
                      ^:mut ^Cells out]
@@ -2419,6 +2421,22 @@
           ^I32 mem (+ (+ (cells-at ix 2) nb) 1)
           ^I32 hi (cells-at ix (+ at 1))
           ^:mut ^I32 m (cells-at ix at)]
+      (comment "D1805. Negative sorted flag encodes the first global")
+      (comment "ordinal in the local rows. Binary search still compares")
+      (comment "global ids. Only the current interval has a page cell.")
+      (if (< (cells-at ix 5) 0)
+        (let [^I32 start (- -1 (cells-at ix 5)) ^I32 size (rd-fp-count placed)
+              ^:mut ^I32 lo m ^:mut ^I32 stop hi]
+          (while (< lo stop)
+            (let [^I32 mid (+ lo (quot (- stop lo) 2))
+                  ^I32 local (- (cells-at ix (+ mem mid)) start)]
+              (if (or (<= local after)
+                      (and (< local size) (< (rd-fp-at placed local (rd-fp-page)) page)))
+                (set lo (+ mid 1)) (set stop mid))))
+          (if (< lo hi)
+            (let [^I32 found (- (cells-at ix (+ mem lo)) start)]
+              (if (and (< found size) (== (rd-fp-at placed found (rd-fp-page)) page)) (return found))))
+          (return -1)))
       (if (== (cells-at ix 5) 1)
         (let [^:mut ^I32 lo1 m ^:mut ^I32 hi1 hi ^:mut ^I32 lo2 m ^:mut ^I32 hi2 hi]
           (while (< lo1 hi1)
@@ -3103,6 +3121,10 @@
         (set page (+ page 1)))))
   (return 0))
 
+(defn ^I32 db-text-slot [^Cells ix ^I32 source ^I32 slot]
+  (if (< (cells-at ix 5) 0) (return slot))
+  (return source))
+
 (defn ^I32 db-page-draw [^Cells order ^Cells placed ^Cells windows
                              ^Cells frags
                              ^:mut ^Cells colours ^Cells borders ^Cells radii
@@ -3156,7 +3178,8 @@
                 ^I32 phase (pa-phase-at order i)]
             (if (and (and (== (db-answers phase) 1) (or (!= phase (pa-outline)) (== (sv-has radii box 3) 1)))
                      (or (!= phase (pa-canvas-bg-image)) (and (> aw 0) (>= (bi-id lattice box) 0))))
-              (let [^I32 target (db-target texts source phase)
+              (let [^I32 tx (db-text-slot ix source box)
+                    ^I32 target (db-source-target texts source tx phase)
                     ^:mut ^I32 p (db-ix-next ix placed page target -1)]
                 (while (>= p 0)
                   (do (let [^I32 f (rd-fp-at placed p (rd-fp-frag))
@@ -3311,15 +3334,15 @@
                                                      quad tape)]
                             (set wrote (+ wrote pic))
                             (if (== pic 0)
-                              (do (if (or (and (< shadow-start (cells-len radii)) (== (sv-has radii box 2) 1)) (and (== filter-programs 1) (== (tx-space texts source) (bg-none))))
+                              (do (if (or (and (< shadow-start (cells-len radii)) (== (sv-has radii box 2) 1)) (and (== filter-programs 1) (== (tx-space texts tx) (bg-none))))
                                     (do (if (== tagged 1) (dl-put-owner tape -1))
-                                        (set wrote (+ wrote (db-text-shadows radii texts runs windows p source x y w h tmode quad tape)))
+                                        (set wrote (+ wrote (db-text-shadows radii texts runs windows p tx x y w h tmode quad tape)))
                                         (if (== tagged 1)
                                           (if (== (rd-lw-repeated windows p) 1) (dl-put-owner tape -1) (dl-put-owner tape source)))
-                                        (if (== (tx-space texts source) (bg-none))
-                                          (set wrote (+ wrote (db-transparent-foreground texts runs windows p source x y w h tmode quad tape))))))
+                                        (if (== (tx-space texts tx) (bg-none))
+                                          (set wrote (+ wrote (db-transparent-foreground texts runs windows p tx x y w h tmode quad tape))))))
                                   (let [^I32 towner (db-step-owner windows p source tagged)
-                                        ^I32 g (db-glyphs-in texts runs windows p source x y w h tmode towner quad tape)]
+                                        ^I32 g (db-glyphs-in texts runs windows p tx x y w h tmode towner quad tape)]
                                     (set wrote (+ wrote g)))))
                             (if (>= clip 0) (dl-put-unclip tape))
                             (if (== tagged 1) (dl-put-owner tape -1))))))

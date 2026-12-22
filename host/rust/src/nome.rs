@@ -3098,7 +3098,7 @@ impl Engine {
             &mut d.cdt, cw_dx, cw_db, d.pgen.as_mut().unwrap(), &mut d.pimg,
             &mut d.gcx, &mut d.style, &mut d.style_index, &mut d.cnames, &mut d.ctext, &mut geo, root_box, m.inline, m.first_room, m.next_room, m.mode, m.dir,
             d.cfg.root_font_size, &mut d.ut_share[1], d.cfg.viewport_width,
-            d.cfg.viewport_height, &mut d.vp, &mut cimg, &mut skeys, &spics);
+            d.cfg.viewport_height, &mut d.vp, &mut cimg, &mut skeys, &spics, d.render_owned as i32);
         drop(fb);
         d.boxes = Some((boxes, kids, root_box));
         let mut projection=Projection {

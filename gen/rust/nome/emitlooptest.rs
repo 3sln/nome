@@ -4,6 +4,7 @@
 use crate::nome::boxtree::*;
 use crate::nome::deflate::*;
 use crate::nome::emitloop::*;
+use crate::nome::fragment::*;
 use crate::nome::pagectx::*;
 use crate::nome::pdfdl::*;
 use crate::nome::pjwindow::*;
@@ -214,4 +215,55 @@ fn test_paint_window_work_tracks_placements() {
     crate::port::assert_that(small > 0, "each page finds its row and the carried row");
     crate::port::assert_that(large > 0, "expired rows no longer have slots");
     crate::port::assert_that(large < (8 * small), "four times the placements and windows stays linear");
+}
+pub(crate) fn eg_projection_work(n: i32) -> i32 {
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let windows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xy: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut work: i32 = 0;
+    crate::port::cells_fill(frags, fr_stride(), 0);
+    crate::port::cells_fill(windows, n * rd_lw_stride(), 0);
+    while i < n {
+        crate::port::cells_push(placed, i);
+        crate::port::cells_push(placed, n - i);
+        crate::port::cells_fill(placed, rd_fp_stride() - 2, 0);
+        i += 1;
+    }
+    pw_directory_open(index, slots, n);
+    pw_record(placed, frags, windows, 0, n, index, slots, xy, shapes, bands);
+    pw_directory_close(index, xy);
+    i = 0;
+    while i < n {
+        let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let end: i32 = i + ep_window_pages();
+        let cost: i32 = pw_expand(index, shapes, bands, i, end, local, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+        let mut page: i32 = i;
+        while page < end {
+            if rd_fp_at(local, page - i, rd_fp_page()) != page {
+                return -1;
+            }
+            if rd_fp_at(local, page - i, rd_fp_box()) != (n - page) {
+                return -1;
+            }
+            page += 1;
+        }
+        work += cost;
+        i = end;
+    }
+    return work;
+}
+#[test]
+fn test_projection_expansion_visits_only_the_window() {
+    let n: i32 = 64 * ep_window_pages();
+    let small: i32 = eg_projection_work(n);
+    let large: i32 = eg_projection_work(4 * n);
+    crate::port::assert_that(small > 0, "small page and box order");
+    crate::port::assert_that(large > 0, "large page and box order");
+    crate::port::assert_that(large < (8 * small), "only occurrences in the current range are visited");
 }

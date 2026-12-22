@@ -464,6 +464,16 @@ func DbAnswers(phase int32) int32 {
 	return 0
 }
 
+func dbSourceTarget(texts *port.Cells, source int32, slot int32, phase int32) int32 {
+	if phase == paint.PaContent() {
+		var owner int32 = TxOwner(texts, slot)
+		if owner >= 0 {
+			return owner
+		}
+	}
+	return source
+}
+
 func DbTarget(texts *port.Cells, box int32, phase int32) int32 {
 	// Whose placement a step is drawn at.
 	//
@@ -482,13 +492,7 @@ func DbTarget(texts *port.Cells, box int32, phase int32) int32 {
 	// does not is drawn in its own. Redirecting every content step cost
 	// an iteration -- the picture was built correctly and placed at a
 	// box that does not exist.
-	if phase == paint.PaContent() {
-		var owner int32 = TxOwner(texts, box)
-		if owner >= 0 {
-			return owner
-		}
-	}
-	return box
+	return dbSourceTarget(texts, box, box, phase)
 }
 
 func dbShift(runs *port.Cells, from int32, count int32, dx int32, dy int32, out *port.Cells) int32 {
@@ -3004,6 +3008,31 @@ func DbIxNext(ix *port.Cells, placed *port.Cells, page int32, box int32, after i
 	var mem int32 = (ixV[2] + nb) + 1
 	var hi int32 = ixV[at+1]
 	var m int32 = ixV[at]
+	// D1805. Negative sorted flag encodes the first global
+	// ordinal in the local rows. Binary search still compares
+	// global ids. Only the current interval has a page cell.
+	if ixV[5] < 0 {
+		var start int32 = -1 - ixV[5]
+		var size int32 = round.RdFpCount(placed)
+		var lo int32 = m
+		var stop int32 = hi
+		for lo < stop {
+			var mid int32 = lo + ((stop - lo) / 2)
+			var local int32 = ixV[mem+mid] - start
+			if (local <= after) || ((local < size) && (round.RdFpAt(placed, local, round.RdFpPage()) < page)) {
+				lo = mid + 1
+			} else {
+				stop = mid
+			}
+		}
+		if lo < hi {
+			var found int32 = ixV[mem+lo] - start
+			if (found < size) && (round.RdFpAt(placed, found, round.RdFpPage()) == page) {
+				return found
+			}
+		}
+		return -1
+	}
 	if ixV[5] == 1 {
 		var lo1 int32 = m
 		var hi1 int32 = hi
@@ -4064,6 +4093,14 @@ func DbWindowPadding(placed *port.Cells, frags *port.Cells, byPage *port.Cells, 
 	return 0
 }
 
+func dbTextSlot(ix *port.Cells, source int32, slot int32) int32 {
+	ixV := ix.V
+	if ixV[5] < 0 {
+		return slot
+	}
+	return source
+}
+
 func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells, resolved int32, aw int32, ah int32, owners int32) int32 {
 	imagesV := images.V
 	ixV := ix.V
@@ -4120,7 +4157,8 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 		var box int32 = DbSlot(ix, source)
 		var phase int32 = paint.PaPhaseAt(order, i)
 		if ((DbAnswers(phase) == 1) && ((phase != paint.PaOutline()) || (shadowvalue.SvHas(radii, box, 3) == 1))) && ((phase != paint.PaCanvasBgImage()) || ((aw > 0) && (BiId(lattice, box) >= 0))) {
-			var target int32 = DbTarget(texts, source, phase)
+			var tx int32 = dbTextSlot(ix, source, box)
+			var target int32 = dbSourceTarget(texts, source, tx, phase)
 			var p int32 = DbIxNext(ix, placed, page, target, -1)
 			for p >= 0 {
 				var f int32 = round.RdFpAt(placed, p, round.RdFpFrag())
@@ -4343,11 +4381,11 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 					var pic int32 = dbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape)
 					wrote += pic
 					if pic == 0 {
-						if ((shadowStart < port.CellsLen(radii)) && (shadowvalue.SvHas(radii, box, 2) == 1)) || ((filterPrograms == 1) && (TxSpace(texts, source) == BgNone())) {
+						if ((shadowStart < port.CellsLen(radii)) && (shadowvalue.SvHas(radii, box, 2) == 1)) || ((filterPrograms == 1) && (TxSpace(texts, tx) == BgNone())) {
 							if tagged == 1 {
 								displaylist.DlPutOwner(tape, -1)
 							}
-							wrote += dbTextShadows(radii, texts, runs, windows, p, source, x, y, w, h, tmode, quad, tape)
+							wrote += dbTextShadows(radii, texts, runs, windows, p, tx, x, y, w, h, tmode, quad, tape)
 							if tagged == 1 {
 								if round.RdLwRepeated(windows, p) == 1 {
 									displaylist.DlPutOwner(tape, -1)
@@ -4355,12 +4393,12 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 									displaylist.DlPutOwner(tape, source)
 								}
 							}
-							if TxSpace(texts, source) == BgNone() {
-								wrote += dbTransparentForeground(texts, runs, windows, p, source, x, y, w, h, tmode, quad, tape)
+							if TxSpace(texts, tx) == BgNone() {
+								wrote += dbTransparentForeground(texts, runs, windows, p, tx, x, y, w, h, tmode, quad, tape)
 							}
 						}
 						var towner int32 = dbStepOwner(windows, p, source, tagged)
-						var g int32 = dbGlyphsIn(texts, runs, windows, p, source, x, y, w, h, tmode, towner, quad, tape)
+						var g int32 = dbGlyphsIn(texts, runs, windows, p, tx, x, y, w, h, tmode, towner, quad, tape)
 						wrote += g
 					}
 					if clip >= 0 {

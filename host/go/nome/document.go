@@ -3714,12 +3714,16 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 	out, info := port.NewCells(), port.NewCells()
 	imgs := d.imageTable()
 	skeys, spics := d.shapePictures()
+	var owned int32
+	if d.renderOwned {
+		owned = 1
+	}
 	projloop.PjProject(d.boxes, d.boxKids, d.Nodes, d.Attrs, d.Text, t, r, sz, l,
 		d.wmTable(), imgs, faces, fdesc, fspan, facts, model, brk,
 		names, gtext, d.autoBlock, d.linkRows, frags,
 		placed, windows, texts, runs, uni, out, info, d.cw[8], d.cdt, d.cw[3],
 		d.cw[4], d.pgen, d.pimg, d.gcx, d.style, d.styleIndex, d.cnames, d.ctext, geo, rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
-		d.utShare[1], d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.vp, d.cssImageTable(), skeys, spics)
+		d.utShare[1], d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.vp, d.cssImageTable(), skeys, spics, owned)
 	if projectionProbe != nil {
 		projectionProbe(info)
 	}

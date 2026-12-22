@@ -398,6 +398,15 @@ pub fn db_answers(phase: i32) -> i32 {
     }
     return 0;
 }
+pub(crate) fn db_source_target(texts: &mut crate::port::Cells, source: i32, slot: i32, phase: i32) -> i32 {
+    if phase == pa_content() {
+        let owner: i32 = tx_owner(texts, slot);
+        if owner >= 0 {
+            return owner;
+        }
+    }
+    return source;
+}
 pub fn db_target(texts: &mut crate::port::Cells, r#box: i32, phase: i32) -> i32 {
     // Whose placement a step is drawn at.
     // 
@@ -416,13 +425,7 @@ pub fn db_target(texts: &mut crate::port::Cells, r#box: i32, phase: i32) -> i32 
     // does not is drawn in its own. Redirecting every content step cost
     // an iteration -- the picture was built correctly and placed at a
     // box that does not exist.
-    if phase == pa_content() {
-        let owner: i32 = tx_owner(texts, r#box);
-        if owner >= 0 {
-            return owner;
-        }
-    }
-    return r#box;
+    return db_source_target(texts, r#box, r#box, phase);
 }
 pub(crate) fn db_shift(runs: &mut crate::port::Cells, from: i32, count: i32, dx: i32, dy: i32, mut out: &mut crate::port::Cells) -> i32 {
     // One run moved onto the page: `count` glyphs of three cells, each
@@ -2836,6 +2839,31 @@ pub fn db_ix_next(ix: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
     let mem: i32 = (crate::port::cells_at(ix, 2) + nb) + 1;
     let hi: i32 = crate::port::cells_at(ix, at + 1);
     let mut m: i32 = crate::port::cells_at(ix, at);
+    // D1805. Negative sorted flag encodes the first global
+    // ordinal in the local rows. Binary search still compares
+    // global ids. Only the current interval has a page cell.
+    if crate::port::cells_at(ix, 5) < 0 {
+        let start: i32 = -1 - crate::port::cells_at(ix, 5);
+        let size: i32 = rd_fp_count(placed);
+        let mut lo: i32 = m;
+        let mut stop: i32 = hi;
+        while lo < stop {
+            let mid: i32 = lo + ((stop - lo) / 2);
+            let local: i32 = crate::port::cells_at(ix, mem + mid) - start;
+            if (local <= after) || ((local < size) && (rd_fp_at(placed, local, rd_fp_page()) < page)) {
+                lo = mid + 1;
+            } else {
+                stop = mid;
+            }
+        }
+        if lo < hi {
+            let found: i32 = crate::port::cells_at(ix, mem + lo) - start;
+            if (found < size) && (rd_fp_at(placed, found, rd_fp_page()) == page) {
+                return found;
+            }
+        }
+        return -1;
+    }
     if crate::port::cells_at(ix, 5) == 1 {
         let mut lo1: i32 = m;
         let mut hi1: i32 = hi;
@@ -3843,6 +3871,12 @@ pub fn db_window_padding(placed: &mut crate::port::Cells, frags: &mut crate::por
     }
     return 0;
 }
+pub(crate) fn db_text_slot(ix: &mut crate::port::Cells, source: i32, slot: i32) -> i32 {
+    if crate::port::cells_at(ix, 5) < 0 {
+        return slot;
+    }
+    return source;
+}
 pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, ix: &mut crate::port::Cells, resolved: i32, aw: i32, ah: i32, owners: i32) -> i32 {
     // One page's display list, in PAINT ORDER. Answers how many
     // commands it wrote.
@@ -3897,7 +3931,8 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
         let r#box: i32 = db_slot(ix, source);
         let phase: i32 = pa_phase_at(order, i);
         if ((db_answers(phase) == 1) && ((phase != pa_outline()) || (sv_has(radii, r#box, 3) == 1))) && ((phase != pa_canvas_bg_image()) || ((aw > 0) && (bi_id(lattice, r#box) >= 0))) {
-            let target: i32 = db_target(texts, source, phase);
+            let tx: i32 = db_text_slot(ix, source, r#box);
+            let target: i32 = db_source_target(texts, source, tx, phase);
             let mut p: i32 = db_ix_next(ix, placed, page, target, -1);
             while p >= 0 {
                 let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
@@ -4120,11 +4155,11 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                     let pic: i32 = db_picture(images, colours, borders, radii, r#box, x, y, w, h, path, quad, tape);
                     wrote += pic;
                     if pic == 0 {
-                        if ((shadow_start < crate::port::cells_len(radii)) && (sv_has(radii, r#box, 2) == 1)) || ((filter_programs == 1) && (tx_space(texts, source) == bg_none())) {
+                        if ((shadow_start < crate::port::cells_len(radii)) && (sv_has(radii, r#box, 2) == 1)) || ((filter_programs == 1) && (tx_space(texts, tx) == bg_none())) {
                             if tagged == 1 {
                                 dl_put_owner(tape, -1);
                             }
-                            wrote += db_text_shadows(radii, texts, runs, windows, p, source, x, y, w, h, tmode, quad, tape);
+                            wrote += db_text_shadows(radii, texts, runs, windows, p, tx, x, y, w, h, tmode, quad, tape);
                             if tagged == 1 {
                                 if rd_lw_repeated(windows, p) == 1 {
                                     dl_put_owner(tape, -1);
@@ -4132,12 +4167,12 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                                     dl_put_owner(tape, source);
                                 }
                             }
-                            if tx_space(texts, source) == bg_none() {
-                                wrote += db_transparent_foreground(texts, runs, windows, p, source, x, y, w, h, tmode, quad, tape);
+                            if tx_space(texts, tx) == bg_none() {
+                                wrote += db_transparent_foreground(texts, runs, windows, p, tx, x, y, w, h, tmode, quad, tape);
                             }
                         }
                         let towner: i32 = db_step_owner(windows, p, source, tagged);
-                        let g: i32 = db_glyphs_in(texts, runs, windows, p, source, x, y, w, h, tmode, towner, quad, tape);
+                        let g: i32 = db_glyphs_in(texts, runs, windows, p, tx, x, y, w, h, tmode, towner, quad, tape);
                         wrote += g;
                     }
                     if clip >= 0 {

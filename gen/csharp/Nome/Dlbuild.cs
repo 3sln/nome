@@ -370,6 +370,15 @@ internal static class Dlbuild {
         }
         return 0;
     }
+    internal static int DbSourceTarget(Port.Cells texts, int source, int slot, int phase) {
+        if (phase == Paint.PaContent()) {
+            int owner = TxOwner(texts, slot);
+            if (owner >= 0) {
+                return owner;
+            }
+        }
+        return source;
+    }
     public static int DbTarget(Port.Cells texts, int box, int phase) {
         // Whose placement a step is drawn at.
         // 
@@ -388,13 +397,7 @@ internal static class Dlbuild {
         // does not is drawn in its own. Redirecting every content step cost
         // an iteration -- the picture was built correctly and placed at a
         // box that does not exist.
-        if (phase == Paint.PaContent()) {
-            int owner = TxOwner(texts, box);
-            if (owner >= 0) {
-                return owner;
-            }
-        }
-        return box;
+        return DbSourceTarget(texts, box, box, phase);
     }
     internal static int DbShift(Port.Cells runs, int from, int count, int dx, int dy, Port.Cells @out) {
         // One run moved onto the page: `count` glyphs of three cells, each
@@ -2808,6 +2811,31 @@ internal static class Dlbuild {
         int mem = (Port.CellsAt(ix, 2) + nb) + 1;
         int hi = Port.CellsAt(ix, at + 1);
         int m = Port.CellsAt(ix, at);
+        // D1805. Negative sorted flag encodes the first global
+        // ordinal in the local rows. Binary search still compares
+        // global ids. Only the current interval has a page cell.
+        if (Port.CellsAt(ix, 5) < 0) {
+            int start = -1 - Port.CellsAt(ix, 5);
+            int size = Round.RdFpCount(placed);
+            int lo = m;
+            int stop = hi;
+            while (lo < stop) {
+                int mid = lo + ((stop - lo) / 2);
+                int local = Port.CellsAt(ix, mem + mid) - start;
+                if ((local <= after) || ((local < size) && (Round.RdFpAt(placed, local, Round.RdFpPage()) < page))) {
+                    lo = mid + 1;
+                } else {
+                    stop = mid;
+                }
+            }
+            if (lo < hi) {
+                int found = Port.CellsAt(ix, mem + lo) - start;
+                if ((found < size) && (Round.RdFpAt(placed, found, Round.RdFpPage()) == page)) {
+                    return found;
+                }
+            }
+            return -1;
+        }
         if (Port.CellsAt(ix, 5) == 1) {
             int lo1 = m;
             int hi1 = hi;
@@ -3815,6 +3843,12 @@ internal static class Dlbuild {
         }
         return 0;
     }
+    internal static int DbTextSlot(Port.Cells ix, int source, int slot) {
+        if (Port.CellsAt(ix, 5) < 0) {
+            return slot;
+        }
+        return source;
+    }
     internal static int DbPageDraw(Port.Cells order, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells texts, Port.Cells runs, Port.Cells images, Port.Cells lattice, int page, int mode, Port.Cells path, Port.Cells quad, Port.Cells tape, Port.Cells ix, int resolved, int aw, int ah, int owners) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
@@ -3869,7 +3903,8 @@ internal static class Dlbuild {
             int box = DbSlot(ix, source);
             int phase = Paint.PaPhaseAt(order, i);
             if (((DbAnswers(phase) == 1) && ((phase != Paint.PaOutline()) || (Shadowvalue.SvHas(radii, box, 3) == 1))) && ((phase != Paint.PaCanvasBgImage()) || ((aw > 0) && (BiId(lattice, box) >= 0)))) {
-                int target = DbTarget(texts, source, phase);
+                int tx = DbTextSlot(ix, source, box);
+                int target = DbSourceTarget(texts, source, tx, phase);
                 int p = DbIxNext(ix, placed, page, target, -1);
                 while (p >= 0) {
                     int f = Round.RdFpAt(placed, p, Round.RdFpFrag());
@@ -4092,11 +4127,11 @@ internal static class Dlbuild {
                         int pic = DbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += pic;
                         if (pic == 0) {
-                            if (((shadowStart < Port.CellsLen(radii)) && (Shadowvalue.SvHas(radii, box, 2) == 1)) || ((filterPrograms == 1) && (TxSpace(texts, source) == BgNone()))) {
+                            if (((shadowStart < Port.CellsLen(radii)) && (Shadowvalue.SvHas(radii, box, 2) == 1)) || ((filterPrograms == 1) && (TxSpace(texts, tx) == BgNone()))) {
                                 if (tagged == 1) {
                                     Displaylist.DlPutOwner(tape, -1);
                                 }
-                                wrote += DbTextShadows(radii, texts, runs, windows, p, source, x, y, w, h, tmode, quad, tape);
+                                wrote += DbTextShadows(radii, texts, runs, windows, p, tx, x, y, w, h, tmode, quad, tape);
                                 if (tagged == 1) {
                                     if (Round.RdLwRepeated(windows, p) == 1) {
                                         Displaylist.DlPutOwner(tape, -1);
@@ -4104,12 +4139,12 @@ internal static class Dlbuild {
                                         Displaylist.DlPutOwner(tape, source);
                                     }
                                 }
-                                if (TxSpace(texts, source) == BgNone()) {
-                                    wrote += DbTransparentForeground(texts, runs, windows, p, source, x, y, w, h, tmode, quad, tape);
+                                if (TxSpace(texts, tx) == BgNone()) {
+                                    wrote += DbTransparentForeground(texts, runs, windows, p, tx, x, y, w, h, tmode, quad, tape);
                                 }
                             }
                             int towner = DbStepOwner(windows, p, source, tagged);
-                            int g = DbGlyphsIn(texts, runs, windows, p, source, x, y, w, h, tmode, towner, quad, tape);
+                            int g = DbGlyphsIn(texts, runs, windows, p, tx, x, y, w, h, tmode, towner, quad, tape);
                             wrote += g;
                         }
                         if (clip >= 0) {

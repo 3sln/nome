@@ -6323,17 +6323,13 @@ internal static class Textpass {
         Port.CellsDrop(rects, 0);
         return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), 0, 0, 1, consumed, trace, rects, counts);
     }
-    public static int TpPlainClusters(Port.Cells texts, Port.Cells runs, Port.Cells uni, int n) {
-        // Marks every plain cluster of boxes 0..n-1's feature runs (above);
-        // answers how many. A glyph named twice, or as several characters,
+    public static int TpPlainIndex(Port.Cells uni, Port.Cells keys, Port.Cells vals) {
+        // Build once after margin layout. A window marks its own runs.
+        // A glyph named twice, or as several characters,
         // or by two different characters, is no glyph's to mark.
         int pairs = Port.CellsLen(uni) / 2;
-        Port.Cells keys = Port.NewCells();
-        Port.Cells vals = Port.NewCells();
         int size = 16;
         int i = 0;
-        int marked = 0;
-        int b = 0;
         if (pairs == 0) {
             return 0;
         }
@@ -6370,6 +6366,14 @@ internal static class Textpass {
             }
             i = e;
         }
+        return pairs;
+    }
+    public static int TpPlainMark(Port.Cells texts, Port.Cells runs, Port.Cells keys, Port.Cells vals, int n) {
+        if (Port.CellsLen(keys) == 0) {
+            return 0;
+        }
+        int marked = 0;
+        int b = 0;
         while (b < n) {
             int row = b * Dlbuild.TxStride();
             int mptr = 0;
@@ -6427,5 +6431,11 @@ internal static class Textpass {
             b += 1;
         }
         return marked;
+    }
+    public static int TpPlainClusters(Port.Cells texts, Port.Cells runs, Port.Cells uni, int n) {
+        Port.Cells keys = Port.NewCells();
+        Port.Cells vals = Port.NewCells();
+        TpPlainIndex(uni, keys, vals);
+        return TpPlainMark(texts, runs, keys, vals, n);
     }
 }

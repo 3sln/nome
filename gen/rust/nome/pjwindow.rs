@@ -3,6 +3,8 @@
 
 use crate::nome::boxtree::*;
 use crate::nome::display::*;
+use crate::nome::dlbuild::*;
+use crate::nome::fragment::*;
 use crate::nome::round::*;
 use crate::nome::tableindex::*;
 
@@ -396,4 +398,351 @@ pub fn pw_select(plan: &mut crate::port::Cells, boxes: &mut crate::port::Cells, 
     }
     crate::port::cells_swap(active, chosen);
     return work;
+}
+pub(crate) fn pw_field(k: i32) -> i32 {
+    if (k == 0) || ((k >= ff_first()) && (k < ff_break())) {
+        return 0;
+    }
+    if (k == ff_consumed()) || (k > ff_strip_block()) {
+        return 0;
+    }
+    return 1;
+}
+pub fn pw_directory_open(mut index: &mut crate::port::Cells, mut slots: &mut crate::port::Cells, n: i32) -> i32 {
+    crate::port::cells_drop(index, 0);
+    { let __want: i32 = (2 + (n * 3)); crate::port::cells_reserve(index, __want); };
+    crate::port::cells_push(index, rd_directory());
+    crate::port::cells_push(index, 0);
+    let mut size: i32 = 256;
+    while (size < n) && (size < 524288) {
+        size *= 2;
+    }
+    crate::port::cells_fill(slots, size, -1);
+    return 0;
+}
+pub fn pw_record(placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, windows: &mut crate::port::Cells, lo: i32, hi: i32, mut index: &mut crate::port::Cells, mut slots: &mut crate::port::Cells, mut xy: &mut crate::port::Cells, mut shapes: &mut crate::port::Cells, mut bands: &mut crate::port::Cells) -> i32 {
+    let mut p: i32 = lo;
+    let m: i32 = crate::port::cells_len(slots);
+    let fs: i32 = fr_stride();
+    let ws: i32 = rd_lw_stride();
+    while p < hi {
+        let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+        let x: i32 = rd_fp_at(placed, p, rd_fp_inline());
+        let y: i32 = rd_fp_at(placed, p, rd_fp_block());
+        let wa: i32 = p * ws;
+        let mut h: i32 = x % 524288;
+        let mut k: i32 = 0;
+        let mut tries: i32 = 0;
+        let mut id: i32 = -1;
+        h = ((h * 131) + (y % m)) % m;
+        h = ((h * 131) + (fr_at(frags, f, ff_inline_size()) % m)) % m;
+        h = ((h * 131) + (fr_at(frags, f, ff_block_size()) % m)) % m;
+        h = ((h * 131) + (rd_lw_at(windows, p, rd_lw_shift()) % m)) % m;
+        if h < 0 {
+            h += m;
+        }
+        while (tries < 12) && (id < 0) {
+            let old: i32 = crate::port::cells_at(slots, h);
+            if old < 0 {
+                tries = 12;
+            } else {
+                if (x == crate::port::cells_at(xy, old * 2)) && (y == crate::port::cells_at(xy, (old * 2) + 1)) {
+                    k = 0;
+                    while (k < ws) && (crate::port::cells_at(windows, wa + k) == rd_lw_at(bands, old, k)) {
+                        k += 1;
+                    }
+                    if k == ws {
+                        k = 0;
+                        while (k < fs) && ((pw_field(k) == 0) || (fr_at(shapes, old, k) == fr_at(frags, f, k))) {
+                            k += 1;
+                        }
+                        if k == fs {
+                            id = old;
+                        }
+                    }
+                }
+                h = (h + 1) % m;
+                tries += 1;
+            }
+        }
+        if id < 0 {
+            id = fr_count(shapes);
+            crate::port::cells_set(slots, h, id);
+            crate::port::cells_push(xy, x);
+            crate::port::cells_push(xy, y);
+            crate::port::cells_append(bands, windows, wa, ws);
+            k = 0;
+            while k < fs {
+                if pw_field(k) == 1 {
+                    crate::port::cells_push(shapes, fr_at(frags, f, k));
+                } else {
+                    crate::port::cells_push(shapes, 0);
+                }
+                k += 1;
+            }
+        }
+        crate::port::cells_push(index, rd_fp_at(placed, p, rd_fp_page()));
+        crate::port::cells_push(index, rd_fp_at(placed, p, rd_fp_box()));
+        crate::port::cells_push(index, id);
+        p += 1;
+    }
+    let count: i32 = crate::port::cells_at(index, 1) + (hi - lo);
+    crate::port::cells_set(index, 1, count);
+    return hi - lo;
+}
+pub fn pw_directory_close(mut index: &mut crate::port::Cells, xy: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_append(index, xy, 0, crate::port::cells_len(xy));
+    return crate::port::cells_at(index, 1);
+}
+pub fn pw_expand(index: &mut crate::port::Cells, shapes: &mut crate::port::Cells, bands: &mut crate::port::Cells, first: i32, stop: i32, mut placed: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
+    // The page index gives both ends. No scan from page zero.
+    let mut p: i32 = first;
+    let n: i32 = stop - first;
+    let mut work: i32 = 0;
+    { let __want: i32 = (n * rd_fp_stride()); crate::port::cells_reserve(placed, __want); };
+    { let __want: i32 = (n * fr_stride()); crate::port::cells_reserve(frags, __want); };
+    { let __want: i32 = (n * rd_lw_stride()); crate::port::cells_reserve(windows, __want); };
+    while p < stop {
+        work += 1;
+        let id: i32 = rd_fp_at(index, p, rd_fp_frag());
+        let b: i32 = rd_fp_at(index, p, rd_fp_box());
+        crate::port::cells_push(placed, rd_fp_at(index, p, rd_fp_page()));
+        crate::port::cells_push(placed, b);
+        crate::port::cells_push(placed, p - first);
+        crate::port::cells_push(placed, rd_fp_at(index, p, rd_fp_inline()));
+        crate::port::cells_push(placed, rd_fp_at(index, p, rd_fp_block()));
+        crate::port::cells_append(frags, shapes, id * fr_stride(), fr_stride());
+        crate::port::cells_set(frags, (p - first) * fr_stride(), b);
+        crate::port::cells_append(windows, bands, id * rd_lw_stride(), rd_lw_stride());
+        p += 1;
+    }
+    return work;
+}
+pub fn pw_check(placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, windows: &mut crate::port::Cells, index: &mut crate::port::Cells, shapes: &mut crate::port::Cells, bands: &mut crate::port::Cells) -> i32 {
+    // BG only. Compare against whole projection, including every
+    // fragment field used by paint. Tree links and baselines are dead.
+    let mut p: i32 = 0;
+    if rd_fp_count(placed) != rd_fp_count(index) {
+        return 0;
+    }
+    while p < rd_fp_count(placed) {
+        let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+        let id: i32 = rd_fp_at(index, p, rd_fp_frag());
+        let mut k: i32 = 0;
+        while k < rd_fp_stride() {
+            if (k != rd_fp_frag()) && (rd_fp_at(placed, p, k) != rd_fp_at(index, p, k)) {
+                return 0;
+            }
+            k += 1;
+        }
+        k = 0;
+        while k < fr_stride() {
+            if (pw_field(k) == 1) && (fr_at(frags, f, k) != fr_at(shapes, id, k)) {
+                return 0;
+            }
+            k += 1;
+        }
+        k = 0;
+        while k < rd_lw_stride() {
+            if rd_lw_at(windows, p, k) != rd_lw_at(bands, id, k) {
+                return 0;
+            }
+            k += 1;
+        }
+        p += 1;
+    }
+    return 1;
+}
+pub fn pw_simple_text(texts: &mut crate::port::Cells) -> i32 {
+    if (crate::port::cells_len(texts) % tx_stride()) != 0 {
+        return 0;
+    }
+    let mut r: i32 = 0;
+    while r < crate::port::cells_len(texts) {
+        if (crate::port::cells_at(texts, r + 2) == -1157) || ((crate::port::cells_at(texts, r + 8) > 0) || ((crate::port::cells_at(texts, r + 9) > 0) || (crate::port::cells_at(texts, r + 11) > 0))) {
+            return 0;
+        }
+        r += tx_stride();
+    }
+    return 1;
+}
+pub fn pw_encode(mut texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut packed: &mut crate::port::Cells) -> i32 {
+    let mut r: i32 = 0;
+    { let __want: i32 = ((crate::port::cells_len(runs) / 2) + (crate::port::cells_len(runs) / 16)); crate::port::cells_reserve(packed, __want); };
+    while r < crate::port::cells_len(texts) {
+        let mut at: i32 = crate::port::cells_at(texts, r);
+        let mut lines: i32 = crate::port::cells_at(texts, r + 1);
+        let mut meta: i32 = crate::port::cells_at(texts, r + 10) - 1;
+        let mut glyphs: i32 = 0;
+        if lines > 0 {
+            crate::port::cells_set(texts, r, crate::port::cells_len(packed));
+        }
+        while lines > 0 {
+            let mut count: i32 = crate::port::cells_at(runs, at);
+            glyphs += count;
+            crate::port::cells_push(packed, count);
+            at += 1;
+            while count > 0 {
+                let x: i32 = crate::port::cells_at(runs, at + 1);
+                let y: i32 = crate::port::cells_at(runs, at + 2);
+                crate::port::cells_push(packed, crate::port::cells_at(runs, at));
+                if ((x >= 0) && (x < 65536)) && ((y >= 0) && (y < 32768)) {
+                    crate::port::cells_push(packed, x + (y * 65536));
+                } else {
+                    crate::port::cells_push(packed, -1);
+                    crate::port::cells_push(packed, x);
+                    crate::port::cells_push(packed, y);
+                }
+                at += 3;
+                count -= 1;
+            }
+            lines -= 1;
+        }
+        if meta >= 0 {
+            let ptr: i32 = crate::port::cells_len(packed) + 1;
+            crate::port::cells_set(texts, r + 10, ptr);
+            while glyphs > 0 {
+                let code: i32 = crate::port::cells_at(runs, meta);
+                let chars: i32 = crate::port::cells_at(runs, meta + 1);
+                let mut many: i32 = 2 + chars;
+                if chars < 0 {
+                    many = 3;
+                }
+                if (chars == 1) && ((code >= -1) && (code <= 0)) {
+                    let cp: i32 = crate::port::cells_at(runs, meta + 2);
+                    if (cp >= 0) && (cp <= 1114111) {
+                        crate::port::cells_push(packed, (cp * 2) - code);
+                    } else {
+                        crate::port::cells_push(packed, 0 - many);
+                        crate::port::cells_append(packed, runs, meta, many);
+                    }
+                } else {
+                    crate::port::cells_push(packed, 0 - many);
+                    crate::port::cells_append(packed, runs, meta, many);
+                }
+                meta += many;
+                glyphs -= 1;
+            }
+        }
+        r += tx_stride();
+    }
+    return crate::port::cells_len(packed);
+}
+pub fn pw_decode(active: &mut crate::port::Cells, texts: &mut crate::port::Cells, packed: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut runs: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    { let __want: i32 = (crate::port::cells_len(active) * tx_stride()); crate::port::cells_reserve(rows, __want); };
+    while i < crate::port::cells_len(active) {
+        let src: i32 = crate::port::cells_at(active, i) * tx_stride();
+        let r: i32 = crate::port::cells_len(rows);
+        let mut at: i32 = crate::port::cells_at(texts, src);
+        let mut lines: i32 = crate::port::cells_at(texts, src + 1);
+        let mut meta: i32 = crate::port::cells_at(texts, src + 10) - 1;
+        let mut glyphs: i32 = 0;
+        crate::port::cells_append(rows, texts, src, tx_stride());
+        if lines > 0 {
+            crate::port::cells_set(rows, r, crate::port::cells_len(runs));
+        }
+        while lines > 0 {
+            let mut count: i32 = crate::port::cells_at(packed, at);
+            glyphs += count;
+            crate::port::cells_push(runs, count);
+            at += 1;
+            while count > 0 {
+                let pair: i32 = crate::port::cells_at(packed, at + 1);
+                crate::port::cells_push(runs, crate::port::cells_at(packed, at));
+                at += 2;
+                if pair < 0 {
+                    crate::port::cells_append(runs, packed, at, 2);
+                    at += 2;
+                } else {
+                    crate::port::cells_push(runs, pair % 65536);
+                    crate::port::cells_push(runs, pair / 65536);
+                }
+                count -= 1;
+            }
+            lines -= 1;
+        }
+        if meta >= 0 {
+            crate::port::cells_set(rows, r + 10, crate::port::cells_len(runs) + 1);
+            while glyphs > 0 {
+                let v: i32 = crate::port::cells_at(packed, meta);
+                meta += 1;
+                if v < 0 {
+                    crate::port::cells_append(runs, packed, meta, 0 - v);
+                    meta -= v;
+                } else {
+                    crate::port::cells_push(runs, 0 - (v % 2));
+                    crate::port::cells_push(runs, 1);
+                    crate::port::cells_push(runs, v / 2);
+                }
+                glyphs -= 1;
+            }
+        }
+        i += 1;
+    }
+    return i;
+}
+pub fn pw_scrub(mut arena: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(arena) {
+        crate::port::cells_set(arena, i, pw_poison_cell());
+        i += 1;
+    }
+    return i;
+}
+pub fn pw_restore(mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells) -> i32 {
+    let ids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = crate::port::cells_len(texts) / tx_stride();
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(ids, i);
+        i += 1;
+    }
+    pw_decode(ids, texts, runs, rows, raw);
+    crate::port::cells_swap(texts, rows);
+    crate::port::cells_swap(runs, raw);
+    return 0;
+}
+pub(crate) fn pw_overwrite(mut arena: &mut crate::port::Cells, start: i32, stop: i32) -> i32 {
+    let mut i: i32 = start;
+    while i < stop {
+        crate::port::cells_set(arena, i, pw_poison_cell());
+        i += 1;
+    }
+    return 0;
+}
+pub fn pw_retire(plan: &mut crate::port::Cells, page: i32, first: i32, mut index: &mut crate::port::Cells, mut shapes: &mut crate::port::Cells, mut bands: &mut crate::port::Cells, texts: &mut crate::port::Cells, mut packed: &mut crate::port::Cells) -> i32 {
+    let keep: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = fr_count(shapes);
+    let mut i: i32 = first;
+    let mut end: i32 = crate::port::cells_len(packed);
+    let stride: i32 = tx_stride();
+    crate::port::cells_fill(keep, n, 0);
+    while i < rd_fp_count(index) {
+        crate::port::cells_set(keep, rd_fp_at(index, i, rd_fp_frag()), 1);
+        i += 1;
+    }
+    pw_overwrite(index, 2, 2 + (first * 3));
+    i = 0;
+    while i < n {
+        if crate::port::cells_at(keep, i) == 0 {
+            pw_overwrite(shapes, i * fr_stride(), (i + 1) * fr_stride());
+            pw_overwrite(bands, i * rd_lw_stride(), (i + 1) * rd_lw_stride());
+        }
+        i += 1;
+    }
+    i = (crate::port::cells_len(texts) / stride) - 1;
+    while i >= 0 {
+        if crate::port::cells_at(texts, (i * stride) + 1) > 0 {
+            let start: i32 = crate::port::cells_at(texts, i * stride);
+            if pw_released(plan, i, page) == 1 {
+                pw_overwrite(packed, start, end);
+            }
+            end = start;
+        }
+        i -= 1;
+    }
+    return 0;
 }

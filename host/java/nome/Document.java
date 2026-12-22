@@ -919,7 +919,7 @@ public final class Document {
             model, brk, gridNames, gridText, autoBlock, linkRows, frags, placed,
             windows, texts, runs, uni, out, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, style, styleIndex, cnames, ctext, geo, boxRoot, m.inline, m.firstRoom,
             m.nextRoom, m.mode, m.dir, cfg.rootFontSize, utShare[1], cfg.viewportWidth,
-            cfg.viewportHeight, vp, cssImageTable(), shapeKeys, shapePictures(shapeKeys));
+            cfg.viewportHeight, vp, cssImageTable(), shapeKeys, shapePictures(shapeKeys), renderOwned ? 1 : 0);
         return Emitfile.efSvgRequest(imgs,cssImageTable());
     }
 

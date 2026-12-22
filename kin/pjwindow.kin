@@ -36,12 +36,14 @@
 ;; WHAT STILL NEEDS THE WHOLE DOCUMENT is `pw-reasons`, a bit a feature; the
 ;; projection writes it to `info` (`pj-window-reasons`).
 (ns nome.pjwindow
-  (:require [nome.lang :refer [I32 Cells new-cells]]
+  (:require [nome.lang :refer [I32 Cells new-cells cells-reserve]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill cells-append cells-swap]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bx-rank bx-ranked box-stride bf-rank bf-order bx-marker bf-count bf-inner bf-outer bf-el]]
             [nome.tableindex :refer [ti-index ti-lo ti-hi]]
             [nome.display :refer [it-table it-flex it-grid ot-inline]]
-            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box]]
+            [nome.dlbuild :refer [tx-stride]]
+            [nome.fragment :refer [fr-count fr-at fr-stride ff-first ff-break ff-consumed ff-strip-block ff-inline-size ff-block-size]]
+            [nome.round :refer [rd-directory rd-fp-stride rd-fp-frag rd-fp-inline rd-fp-block rd-lw-at rd-lw-stride rd-lw-shift rd-fp-count rd-fp-at rd-fp-page rd-fp-box]]
             [kin.lang :refer [defn return let set while if do comment rem quot
                               + - * < > <= >= == != and or]]))
 
@@ -325,3 +327,250 @@
             (cells-set local (+ start (bf-order)) 0)))))
     (cells-swap active chosen)
     (return work)))
+
+;; D1805. Between the two consumers (the projection loop and the PDF
+;; writer) retain a directory of occurrences and a dictionary of shapes.
+;; A shape is the two coordinates, fragment paint fields and line window.
+;; Neither the box id nor the layout tree belongs to it. Bound the search
+;; even for hostile coordinates. A collision can cost space, never a match.
+(defn ^I32 pw-field [^I32 k]
+  (if (or (== k 0) (and (>= k (ff-first)) (< k (ff-break)))) (return 0))
+  (if (or (== k (ff-consumed)) (> k (ff-strip-block))) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 pw-directory-open [^:mut ^Cells index ^:mut ^Cells slots ^I32 n]
+  (cells-drop index 0)
+  (cells-reserve index (+ 2 (* n 3)))
+  (cells-push index (rd-directory)) (cells-push index 0)
+  (let [^:mut ^I32 size 256]
+    (while (and (< size n) (< size 524288)) (set size (* size 2)))
+    (cells-fill slots size -1))
+  (return 0))
+
+(defn ^:pub ^I32 pw-record [^Cells placed ^Cells frags ^Cells windows ^I32 lo ^I32 hi
+                             ^:mut ^Cells index ^:mut ^Cells slots ^:mut ^Cells xy
+                             ^:mut ^Cells shapes ^:mut ^Cells bands]
+  (let [^:mut ^I32 p lo ^I32 m (cells-len slots) ^I32 fs (fr-stride) ^I32 ws (rd-lw-stride)]
+    (while (< p hi)
+      (let [^I32 f (rd-fp-at placed p (rd-fp-frag))
+            ^I32 x (rd-fp-at placed p (rd-fp-inline)) ^I32 y (rd-fp-at placed p (rd-fp-block))
+            ^I32 wa (* p ws) ^:mut ^I32 h (rem x 524288) ^:mut ^I32 k 0
+            ^:mut ^I32 tries 0 ^:mut ^I32 id -1]
+        (set h (rem (+ (* h 131) (rem y m)) m))
+        (set h (rem (+ (* h 131) (rem (fr-at frags f (ff-inline-size)) m)) m))
+        (set h (rem (+ (* h 131) (rem (fr-at frags f (ff-block-size)) m)) m))
+        (set h (rem (+ (* h 131) (rem (rd-lw-at windows p (rd-lw-shift)) m)) m))
+        (if (< h 0) (set h (+ h m)))
+        (while (and (< tries 12) (< id 0))
+          (let [^I32 old (cells-at slots h)]
+            (if (< old 0)
+              (set tries 12)
+              (do (if (and (== x (cells-at xy (* old 2))) (== y (cells-at xy (+ (* old 2) 1))))
+                    (do (set k 0)
+                        (while (and (< k ws) (== (cells-at windows (+ wa k)) (rd-lw-at bands old k)))
+                          (set k (+ k 1)))
+                        (if (== k ws)
+                          (do (set k 0)
+                              (while (and (< k fs) (or (== (pw-field k) 0)
+                                                         (== (fr-at shapes old k) (fr-at frags f k))))
+                                (set k (+ k 1)))
+                              (if (== k fs) (set id old))))))
+                  (set h (rem (+ h 1) m)) (set tries (+ tries 1))))))
+        (if (< id 0)
+          (do (set id (fr-count shapes))
+              (cells-set slots h id)
+              (cells-push xy x) (cells-push xy y)
+              (cells-append bands windows wa ws)
+              (set k 0)
+              (while (< k fs)
+                (do (if (== (pw-field k) 1) (cells-push shapes (fr-at frags f k)) (cells-push shapes 0))
+                    (set k (+ k 1))))))
+        (cells-push index (rd-fp-at placed p (rd-fp-page)))
+        (cells-push index (rd-fp-at placed p (rd-fp-box)))
+        (cells-push index id)
+        (set p (+ p 1))))
+    (let [^I32 count (+ (cells-at index 1) (- hi lo))]
+      (cells-set index 1 count))
+    (return (- hi lo))))
+
+(defn ^:pub ^I32 pw-directory-close [^:mut ^Cells index ^Cells xy]
+  (cells-append index xy 0 (cells-len xy))
+  (return (cells-at index 1)))
+
+(defn ^:pub ^I32 pw-expand [^Cells index ^Cells shapes ^Cells bands ^I32 first ^I32 stop
+                             ^:mut ^Cells placed ^:mut ^Cells frags ^:mut ^Cells windows]
+  (comment "The page index gives both ends. No scan from page zero.")
+  (let [^:mut ^I32 p first ^I32 n (- stop first) ^:mut ^I32 work 0]
+    (cells-reserve placed (* n (rd-fp-stride)))
+    (cells-reserve frags (* n (fr-stride)))
+    (cells-reserve windows (* n (rd-lw-stride)))
+    (while (< p stop)
+      (do (set work (+ work 1))
+      (let [^I32 id (rd-fp-at index p (rd-fp-frag)) ^I32 b (rd-fp-at index p (rd-fp-box))]
+        (cells-push placed (rd-fp-at index p (rd-fp-page))) (cells-push placed b)
+        (cells-push placed (- p first))
+        (cells-push placed (rd-fp-at index p (rd-fp-inline)))
+        (cells-push placed (rd-fp-at index p (rd-fp-block)))
+        (cells-append frags shapes (* id (fr-stride)) (fr-stride))
+        (cells-set frags (* (- p first) (fr-stride)) b)
+        (cells-append windows bands (* id (rd-lw-stride)) (rd-lw-stride))
+        (set p (+ p 1)))))
+    (return work)))
+
+(defn ^:pub ^I32 pw-check [^Cells placed ^Cells frags ^Cells windows
+                            ^Cells index ^Cells shapes ^Cells bands]
+  (comment "BG only. Compare against whole projection, including every")
+  (comment "fragment field used by paint. Tree links and baselines are dead.")
+  (let [^:mut ^I32 p 0]
+    (if (!= (rd-fp-count placed) (rd-fp-count index)) (return 0))
+    (while (< p (rd-fp-count placed))
+      (let [^I32 f (rd-fp-at placed p (rd-fp-frag)) ^I32 id (rd-fp-at index p (rd-fp-frag))
+            ^:mut ^I32 k 0]
+        (while (< k (rd-fp-stride))
+          (do (if (and (!= k (rd-fp-frag)) (!= (rd-fp-at placed p k) (rd-fp-at index p k))) (return 0))
+              (set k (+ k 1))))
+        (set k 0)
+        (while (< k (fr-stride))
+          (do (if (and (== (pw-field k) 1) (!= (fr-at frags f k) (fr-at shapes id k))) (return 0))
+              (set k (+ k 1))))
+        (set k 0)
+        (while (< k (rd-lw-stride))
+          (do (if (!= (rd-lw-at windows p k) (rd-lw-at bands id k)) (return 0))
+              (set k (+ k 1))))
+        (set p (+ p 1)))))
+  (return 1))
+
+;; Runs cross the gap as a sequence of line counts and glyphs. Small
+;; coordinates share a word. The common one-character cluster has one
+;; word, including the plain-cluster bit. Escapes preserve arbitrary
+;; offsets and ActualText. Text row 0 points into this stream until
+;; expansion. The owner in field 6 remains a source box id.
+(defn ^:pub ^I32 pw-simple-text [^Cells texts]
+  (if (!= (rem (cells-len texts) (tx-stride)) 0) (return 0))
+  (let [^:mut ^I32 r 0]
+    (while (< r (cells-len texts))
+      (do (if (or (== (cells-at texts (+ r 2)) -1157)
+                  (or (> (cells-at texts (+ r 8)) 0)
+                      (or (> (cells-at texts (+ r 9)) 0) (> (cells-at texts (+ r 11)) 0))))
+            (return 0))
+          (set r (+ r (tx-stride))))))
+  (return 1))
+
+(defn ^:pub ^I32 pw-encode [^:mut ^Cells texts ^Cells runs ^:mut ^Cells packed]
+  (let [^:mut ^I32 r 0]
+    (cells-reserve packed (+ (quot (cells-len runs) 2) (quot (cells-len runs) 16)))
+    (while (< r (cells-len texts))
+      (let [^:mut ^I32 at (cells-at texts r) ^:mut ^I32 lines (cells-at texts (+ r 1))
+            ^:mut ^I32 meta (- (cells-at texts (+ r 10)) 1) ^:mut ^I32 glyphs 0]
+        (if (> lines 0) (cells-set texts r (cells-len packed)))
+        (while (> lines 0)
+          (let [^:mut ^I32 count (cells-at runs at)]
+            (set glyphs (+ glyphs count)) (cells-push packed count) (set at (+ at 1))
+            (while (> count 0)
+              (let [^I32 x (cells-at runs (+ at 1)) ^I32 y (cells-at runs (+ at 2))]
+                (cells-push packed (cells-at runs at))
+                (if (and (and (>= x 0) (< x 65536)) (and (>= y 0) (< y 32768)))
+                  (cells-push packed (+ x (* y 65536)))
+                  (do (cells-push packed -1) (cells-push packed x) (cells-push packed y)))
+                (set at (+ at 3)) (set count (- count 1))))
+            (set lines (- lines 1))))
+        (if (>= meta 0)
+          (do (let [^I32 ptr (+ (cells-len packed) 1)]
+              (cells-set texts (+ r 10) ptr))
+            (while (> glyphs 0)
+              (let [^I32 code (cells-at runs meta) ^I32 chars (cells-at runs (+ meta 1))
+                    ^:mut ^I32 many (+ 2 chars)]
+                (if (< chars 0) (set many 3))
+                (if (and (== chars 1) (and (>= code -1) (<= code 0)))
+                  (let [^I32 cp (cells-at runs (+ meta 2))]
+                    (if (and (>= cp 0) (<= cp 1114111))
+                      (cells-push packed (- (* cp 2) code))
+                      (do (cells-push packed (- 0 many)) (cells-append packed runs meta many))))
+                  (do (cells-push packed (- 0 many)) (cells-append packed runs meta many)))
+                (set meta (+ meta many)) (set glyphs (- glyphs 1))))))
+        (set r (+ r (tx-stride)))))
+    (return (cells-len packed))))
+
+(defn ^:pub ^I32 pw-decode [^Cells active ^Cells texts ^Cells packed
+                              ^:mut ^Cells rows ^:mut ^Cells runs]
+  (let [^:mut ^I32 i 0]
+    (cells-reserve rows (* (cells-len active) (tx-stride)))
+    (while (< i (cells-len active))
+      (let [^I32 src (* (cells-at active i) (tx-stride)) ^I32 r (cells-len rows)
+            ^:mut ^I32 at (cells-at texts src) ^:mut ^I32 lines (cells-at texts (+ src 1))
+            ^:mut ^I32 meta (- (cells-at texts (+ src 10)) 1) ^:mut ^I32 glyphs 0]
+        (cells-append rows texts src (tx-stride))
+        (if (> lines 0) (cells-set rows r (cells-len runs)))
+        (while (> lines 0)
+          (let [^:mut ^I32 count (cells-at packed at)]
+            (set glyphs (+ glyphs count))
+            (cells-push runs count) (set at (+ at 1))
+            (while (> count 0)
+              (let [^I32 pair (cells-at packed (+ at 1))]
+                (cells-push runs (cells-at packed at))
+                (set at (+ at 2))
+                (if (< pair 0)
+                  (do (cells-append runs packed at 2) (set at (+ at 2)))
+                  (do (cells-push runs (rem pair 65536)) (cells-push runs (quot pair 65536))))
+                (set count (- count 1))))
+            (set lines (- lines 1))))
+        (if (>= meta 0)
+          (do (cells-set rows (+ r 10) (+ (cells-len runs) 1))
+              (while (> glyphs 0)
+                (let [^I32 v (cells-at packed meta)]
+                  (set meta (+ meta 1))
+                  (if (< v 0)
+                    (do (cells-append runs packed meta (- 0 v)) (set meta (- meta v)))
+                    (do (cells-push runs (- 0 (rem v 2))) (cells-push runs 1)
+                        (cells-push runs (quot v 2))))
+                  (set glyphs (- glyphs 1))))))
+        (set i (+ i 1))))
+    (return i)))
+
+(defn ^:pub ^I32 pw-scrub [^:mut ^Cells arena]
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len arena))
+      (do (cells-set arena i (pw-poison-cell)) (set i (+ i 1))))
+    (return i)))
+
+;; A later round or a paint fallback can still claim a predicted final
+;; pass. Restore the dense ABI in that case, with the same source ids.
+(defn ^:pub ^I32 pw-restore [^:mut ^Cells texts ^:mut ^Cells runs]
+  (let [^Cells ids (new-cells) ^Cells rows (new-cells) ^Cells raw (new-cells)
+        ^I32 n (quot (cells-len texts) (tx-stride)) ^:mut ^I32 i 0]
+    (while (< i n) (do (cells-push ids i) (set i (+ i 1))))
+    (pw-decode ids texts runs rows raw)
+    (cells-swap texts rows) (cells-swap runs raw))
+  (return 0))
+
+;; Oracle only. Poison the backing store too, before expanding the next
+;; batch. A geometry shared with a later occurrence is still live. Run
+;; segments were written in box order, so the next start bounds this one.
+(defn ^I32 pw-overwrite [^:mut ^Cells arena ^I32 start ^I32 stop]
+  (let [^:mut ^I32 i start]
+    (while (< i stop)
+      (do (cells-set arena i (pw-poison-cell)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pw-retire [^Cells plan ^I32 page ^I32 first ^:mut ^Cells index
+                            ^:mut ^Cells shapes ^:mut ^Cells bands ^Cells texts ^:mut ^Cells packed]
+  (let [^Cells keep (new-cells) ^I32 n (fr-count shapes) ^:mut ^I32 i first
+        ^:mut ^I32 end (cells-len packed) ^I32 stride (tx-stride)]
+    (cells-fill keep n 0)
+    (while (< i (rd-fp-count index))
+      (do (cells-set keep (rd-fp-at index i (rd-fp-frag)) 1) (set i (+ i 1))))
+    (pw-overwrite index 2 (+ 2 (* first 3)))
+    (set i 0)
+    (while (< i n)
+      (do (if (== (cells-at keep i) 0)
+            (do (pw-overwrite shapes (* i (fr-stride)) (* (+ i 1) (fr-stride)))
+                (pw-overwrite bands (* i (rd-lw-stride)) (* (+ i 1) (rd-lw-stride)))))
+          (set i (+ i 1))))
+    (set i (- (quot (cells-len texts) stride) 1))
+    (while (>= i 0)
+      (do (if (> (cells-at texts (+ (* i stride) 1)) 0)
+            (let [^I32 start (cells-at texts (* i stride))]
+              (if (== (pw-released plan i page) 1) (pw-overwrite packed start end))
+              (set end start)))
+          (set i (- i 1)))))
+  (return 0))

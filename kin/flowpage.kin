@@ -735,7 +735,7 @@
   (cells-append out source 0 (cells-len source))
   (return 0))
 
-(defn ^I32 fg-content [^:mut ^Cells model ^Cells boxes ^Cells kids ^I32 root
+(defn ^:pub ^I32 fg-content [^:mut ^Cells model ^Cells boxes ^Cells kids ^I32 root
                          ^I32 width ^I32 dir ^:mut ^Cells widths]
   (cells-drop widths 0)
   (let [^:mut ^I32 i 0]
@@ -1754,11 +1754,23 @@
           (set i (+ i 1)))))
   (return 0))
 
-(defn ^I32 fg-adjust [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells base ^Cells frames
+(defn ^:pub ^I32 fg-all-handed [^Cells frames ^Cells insets ^I32 prog ^I32 mode ^Cells keys ^I32 pages]
+  (if (!= pages (quot (cells-len frames) (fpd-frame-stride))) (return 0))
+  (let [^:mut ^I32 page 0]
+    (while (< page pages)
+      (let [^I32 at (+ (* page (fpd-frame-stride)) 1)
+            ^I32 width (cells-at frames (+ at (pcx-geo-inline-field mode)))
+            ^I32 height (cells-at frames (+ at (pcx-geo-room-field mode)))
+            ^I32 side (fg-page-side insets page prog)]
+        (if (< (fg-geo-find keys width height side) 0) (return 0))
+        (set page (+ page 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 fg-adjust [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells base ^Cells frames
                         ^Cells placed ^Cells lines ^Cells brk ^Cells intr ^Cells gridcols
                         ^I32 tracks ^I32 tables ^Cells insets ^I32 prog
                         ^I32 root ^I32 nominal ^I32 mode ^I32 dir
-                        ^Cells hkeys ^Cells hvals ^:mut ^Cells windows]
+                        ^Cells hkeys ^Cells hvals ^:mut ^Cells windows ^I32 begin ^I32 stop]
   (let [^Cells actual (new-cells) ^Cells widths (new-cells)
         ^Cells keys (new-cells) ^Cells vals (new-cells)
         ^I32 nb (bx-count boxes)
@@ -1766,15 +1778,15 @@
         ^:mut ^I32 geo -1 ^:mut ^I32 handed 0
         ^Cells heads (new-cells) ^Cells next (new-cells)
         ^I32 count (rd-fp-count placed)
-        ^:mut ^I32 page 0 ^:mut ^I32 p (- count 1)
-        ^I32 pages (quot (cells-len frames) (fpd-frame-stride))]
+        ^:mut ^I32 page begin ^:mut ^I32 p (- count 1)
+        ^I32 pages stop]
     ;; Note bodies are appended after main placements. Link each page's
     ;; placements in their existing order before adjusting its geometry.
-    (cells-fill heads pages -1) (cells-fill next count -1)
+    (cells-fill heads (- pages begin) -1) (cells-fill next count -1)
     (while (>= p 0)
       (do (let [^I32 at (rd-fp-at placed p (rd-fp-page))]
-            (if (and (>= at 0) (< at pages))
-              (do (cells-set next p (cells-at heads at)) (cells-set heads at p))))
+            (if (and (>= at begin) (< at pages))
+              (do (cells-set next p (cells-at heads (- at begin))) (cells-set heads (- at begin) p))))
           (set p (- p 1))))
     (while (< page pages)
       (do (let [^I32 at (+ (* page (fpd-frame-stride)) 1)
@@ -1799,7 +1811,7 @@
                               (cells-push keys width) (cells-push keys height) (cells-push keys side)
                               (fg-geo-keep boxes actual widths vals)))))
                   (set prev-width width) (set prev-height height) (set prev-side side))))
-          (set p (cells-at heads page))
+          (set p (cells-at heads (- page begin)))
           (while (>= p 0)
             (do (let [^I32 b (rd-fp-at placed p (rd-fp-box))
                       ^I32 rules (rd-lw-at windows p (rd-lw-rules))]
@@ -1854,7 +1866,7 @@
   (let [^Cells widths (new-cells)]
     (fg-content model boxes kids root width dir widths)
     (rd-line-windows frags placed lines heights model brk (new-cells) windows)
-    (fg-adjust boxes kids facts raw model frames placed lines brk intr gridcols tracks tables insets prog root width mode dir hkeys hvals windows))
+    (fg-adjust boxes kids facts raw model frames placed lines brk intr gridcols tracks tables insets prog root width mode dir hkeys hvals windows 0 (quot (cells-len frames) (fpd-frame-stride))))
   (return 0))
 
 (defn ^:pub ^I32 fg-bands [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^:mut ^Cells model ^Cells frames ^Cells budget
@@ -1866,6 +1878,6 @@
   (let [^Cells widths (new-cells)]
     (fg-content model boxes kids root width dir widths)
     (rd-line-windows frags placed lines heights model brk (new-cells) windows)
-    (fg-adjust boxes kids facts raw model frames placed lines brk intr gridcols tracks tables insets prog root width mode dir hkeys hvals windows)
+    (fg-adjust boxes kids facts raw model frames placed lines brk intr gridcols tracks tables insets prog root width mode dir hkeys hvals windows 0 (quot (cells-len frames) (fpd-frame-stride)))
     (return (rd-frame-bands frags placed boxes kids facts model lines heights windows
                             shapes widths budget ordinal origins bands))))

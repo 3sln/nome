@@ -47,6 +47,7 @@ use crate::nome::svgimage::*;
 use crate::nome::tablepaint::*;
 use crate::nome::tagged::*;
 use crate::nome::tags::*;
+use crate::nome::textpass::*;
 use crate::nome::transformpaint::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
@@ -306,7 +307,7 @@ pub(crate) fn ep_why_placement() -> i32 {
 pub(crate) fn ep_why_column_rules() -> i32 {
     return 10;
 }
-pub(crate) fn ep_window_reason(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, bgx: &mut crate::port::Cells, placed: &mut crate::port::Cells, pages: i32, mut plan: &mut crate::port::Cells) -> i32 {
+pub fn ep_window_reason(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, bgx: &mut crate::port::Cells, placed: &mut crate::port::Cells, pages: i32, mut plan: &mut crate::port::Cells) -> i32 {
     // Check before committing to the PDF path. The direct display list,
     // prepared SVG and other formats still consume global box ids.
     if (pages <= 0) || (sk_of(sk_output_format()) != 0) {
@@ -1675,9 +1676,64 @@ pub fn ep_pages_fields(steps: &mut crate::port::Cells, colours: &mut crate::port
     return ep_pages_colour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, fields, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ep_one_up());
 }
 pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, mut fields: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, mut psheet: &mut crate::port::Cells, wrap: i32) -> i32 {
-    return ep_pages_file(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, fields, xform, psheet, wrap, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &(&mut Vec::<u8>::new())[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    return ep_pages_file(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, fields, xform, psheet, wrap, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &(&mut Vec::<u8>::new())[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }
-pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, mut fields: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, mut psheet: &mut crate::port::Cells, wrap: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flush: i32, mut pics: &mut crate::port::Cells, plan: &mut crate::port::Cells, recipe: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, font_sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ep_project_tapes(steps: &mut crate::port::Cells, index: &mut crate::port::Cells, shapes: &mut crate::port::Cells, bands: &mut crate::port::Cells, texts: &mut crate::port::Cells, packed: &mut crate::port::Cells, active: &mut crate::port::Cells, keys: &mut crate::port::Cells, vals: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, first: i32, pg: i32, end: i32, mode: i32, mut ix: &mut crate::port::Cells, geo: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut tapes: &mut crate::port::Cells, mut spans: &mut crate::port::Cells, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // Only indexed documents enter here, so occurrences are in page
+    // order. Advance the cursor from the last batch, including blanks.
+    let mut stop: i32 = first;
+    let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let windows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while (stop < rd_fp_count(index)) && (rd_fp_at(index, stop, rd_fp_page()) < end) {
+        stop += 1;
+    }
+    pw_expand(index, shapes, bands, first, stop, local, frags, windows);
+    pw_decode(active, texts, packed, rows, runs);
+    tp_plain_mark(rows, runs, keys, vals, crate::port::cells_len(active));
+    crate::port::cells_set(ix, 5, -1 - first);
+    ep_tape_window(steps, local, windows, frags, colours, borders, radii, rows, runs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), pg, end, mode, ix, geo, tags, tapes, spans, path, quad, tape);
+    crate::port::cells_set(ix, 5, 1);
+    if rn_bg_oracle() == 1 {
+        pw_scrub(local);
+        pw_scrub(frags);
+        pw_scrub(windows);
+        pw_scrub(rows);
+        pw_scrub(runs);
+    }
+    crate::port::cells_release(local);
+    crate::port::cells_release(frags);
+    crate::port::cells_release(windows);
+    crate::port::cells_release(rows);
+    crate::port::cells_release(runs);
+    return stop;
+}
+pub(crate) fn ep_project_oracle(placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, windows: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut shapes: &mut crate::port::Cells, mut bands: &mut crate::port::Cells, mut copy_rows: &mut crate::port::Cells, mut packed: &mut crate::port::Cells) -> i32 {
+    if pw_simple_text(texts) == 0 {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    let mut page: i32 = 0;
+    let slots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xy: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while i < rd_fp_count(placed) {
+        let pg: i32 = rd_fp_at(placed, i, rd_fp_page());
+        if (pg < page) || (i >= (crate::port::cells_len(windows) / rd_lw_stride())) {
+            return 0;
+        }
+        page = pg;
+        i += 1;
+    }
+    pw_directory_open(index, slots, i);
+    pw_record(placed, frags, windows, 0, i, index, slots, xy, shapes, bands);
+    pw_directory_close(index, xy);
+    crate::port::cells_append(copy_rows, texts, 0, crate::port::cells_len(texts));
+    pw_encode(copy_rows, runs, packed);
+    return 1;
+}
+pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, mut fields: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, mut psheet: &mut crate::port::Cells, wrap: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flush: i32, mut pics: &mut crate::port::Cells, plan: &mut crate::port::Cells, recipe: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, font_sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, uni: &mut crate::port::Cells) -> i32 {
     // `ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each
     // window's content streams written into it as the window flushes.
     // Every page's display list as a content stream: the area moved
@@ -1760,6 +1816,15 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
     let grid_edges: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let orig: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let resume: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ckeys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cvals: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let odir: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let oshapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let obands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let otexts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let opacked: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut replay: i32 = 0;
+    let mut first_row: i32 = 0;
     let dims: i32 = crate::port::cells_len(recipe) - 3;
     let mut base: i32 = 0;
     let mut pg: i32 = 0;
@@ -1771,6 +1836,12 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
     if dims >= 0 {
         let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let ranks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if rn_bg_oracle() == 1 {
+            replay = ep_project_oracle(placed, frags, windows, texts, runs, odir, oshapes, obands, otexts, opacked);
+        }
+        if (replay == 1) || (rd_indexed(placed) == 1) {
+            tp_plain_index(uni, ckeys, cvals);
+        }
         pw_buckets(recipe, boxes, buckets);
         pf_paint_boxes(boxes, kids, nodes, t, rows, lens, &mut crate::port::Cells::new(), order);
         lo_order_ranks(boxes, kids, t, rows, ranks);
@@ -1792,6 +1863,9 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
             if wend > pages {
                 wend = pages;
             }
+            if (replay == 1) && (pg > 0) {
+                pw_retire(recipe, pg, first_row, odir, oshapes, obands, otexts, opacked);
+            }
             if dims >= 0 {
                 pw_select(recipe, boxes, buckets, pg, active, local, wix, base);
                 pf_box_rows(local, nodes, t, rows, font_sizes, lens, crate::port::cells_at(recipe, dims), crate::port::cells_at(recipe, dims + 1), crate::port::cells_at(recipe, dims + 2), wcol, wbor, wrad);
@@ -1799,7 +1873,13 @@ pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::
                 db_window_padding(placed, frags, by_page, wix, pg, wend, wcol);
                 // With no pictures the canonical absent lattice and
                 // image ids are -1, including for an empty arena.
-                ep_tape_window(wsteps, placed, windows, frags, wcol, wbor, wrad, texts, runs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), pg, wend, mode, wix, geo, tags, tapes, tspans, path, quad, tape);
+                if rd_indexed(placed) == 1 {
+                    first_row = ep_project_tapes(wsteps, placed, frags, windows, texts, runs, active, ckeys, cvals, wcol, wbor, wrad, first_row, pg, wend, mode, wix, geo, tags, tapes, tspans, path, quad, tape);
+                } else if replay == 1 {
+                    first_row = ep_project_tapes(wsteps, odir, oshapes, obands, otexts, opacked, active, ckeys, cvals, wcol, wbor, wrad, first_row, pg, wend, mode, wix, geo, tags, tapes, tspans, path, quad, tape);
+                } else {
+                    ep_tape_window(wsteps, placed, windows, frags, wcol, wbor, wrad, texts, runs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), pg, wend, mode, wix, geo, tags, tapes, tspans, path, quad, tape);
+                }
                 crate::port::cells_release(local);
                 crate::port::cells_release(wcol);
                 crate::port::cells_release(wbor);

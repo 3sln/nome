@@ -211,4 +211,55 @@ public static class Emitlooptest {
         Port.AssertThat(large > 0, "expired rows no longer have slots");
         Port.AssertThat(large < (8 * small), "four times the placements and windows stays linear");
     }
+    internal static int EgProjectionWork(int n) {
+        Port.Cells placed = Port.NewCells();
+        Port.Cells frags = Port.NewCells();
+        Port.Cells windows = Port.NewCells();
+        Port.Cells index = Port.NewCells();
+        Port.Cells slots = Port.NewCells();
+        Port.Cells xy = Port.NewCells();
+        Port.Cells shapes = Port.NewCells();
+        Port.Cells bands = Port.NewCells();
+        int i = 0;
+        int work = 0;
+        Port.CellsFill(frags, Fragment.FrStride(), 0);
+        Port.CellsFill(windows, n * Round.RdLwStride(), 0);
+        while (i < n) {
+            Port.CellsPush(placed, i);
+            Port.CellsPush(placed, n - i);
+            Port.CellsFill(placed, Round.RdFpStride() - 2, 0);
+            i += 1;
+        }
+        Pjwindow.PwDirectoryOpen(index, slots, n);
+        Pjwindow.PwRecord(placed, frags, windows, 0, n, index, slots, xy, shapes, bands);
+        Pjwindow.PwDirectoryClose(index, xy);
+        i = 0;
+        while (i < n) {
+            Port.Cells local = Port.NewCells();
+            int end = i + Emitloop.EpWindowPages();
+            int cost = Pjwindow.PwExpand(index, shapes, bands, i, end, local, Port.NewCells(), Port.NewCells());
+            int page = i;
+            while (page < end) {
+                if (Round.RdFpAt(local, page - i, Round.RdFpPage()) != page) {
+                    return -1;
+                }
+                if (Round.RdFpAt(local, page - i, Round.RdFpBox()) != (n - page)) {
+                    return -1;
+                }
+                page += 1;
+            }
+            work += cost;
+            i = end;
+        }
+        return work;
+    }
+    [Xunit.Fact]
+    public static void TestProjectionExpansionVisitsOnlyTheWindow() {
+        int n = 64 * Emitloop.EpWindowPages();
+        int small = EgProjectionWork(n);
+        int large = EgProjectionWork(4 * n);
+        Port.AssertThat(small > 0, "small page and box order");
+        Port.AssertThat(large > 0, "large page and box order");
+        Port.AssertThat(large < (8 * small), "only occurrences in the current range are visited");
+    }
 }

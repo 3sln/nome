@@ -396,4 +396,351 @@ final class Pjwindow {
         Port.cellsSwap(active, chosen);
         return work;
     }
+    public static int pwField(int k) {
+        if ((k == 0) || ((k >= Fragment.ffFirst()) && (k < Fragment.ffBreak()))) {
+            return 0;
+        }
+        if ((k == Fragment.ffConsumed()) || (k > Fragment.ffStripBlock())) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int pwDirectoryOpen(Port.Cells index, Port.Cells slots, int n) {
+        Port.cellsDrop(index, 0);
+        Port.cellsReserveTo(index, 2 + (n * 3));
+        Port.cellsPush(index, Round.rdDirectory());
+        Port.cellsPush(index, 0);
+        int size = 256;
+        while ((size < n) && (size < 524288)) {
+            size *= 2;
+        }
+        Port.cellsFill(slots, size, -1);
+        return 0;
+    }
+    public static int pwRecord(Port.Cells placed, Port.Cells frags, Port.Cells windows, int lo, int hi, Port.Cells index, Port.Cells slots, Port.Cells xy, Port.Cells shapes, Port.Cells bands) {
+        int p = lo;
+        int m = Port.cellsLen(slots);
+        int fs = Fragment.frStride();
+        int ws = Round.rdLwStride();
+        while (p < hi) {
+            int f = Round.rdFpAt(placed, p, Round.rdFpFrag());
+            int x = Round.rdFpAt(placed, p, Round.rdFpInline());
+            int y = Round.rdFpAt(placed, p, Round.rdFpBlock());
+            int wa = p * ws;
+            int h = x % 524288;
+            int k = 0;
+            int tries = 0;
+            int id = -1;
+            h = ((h * 131) + (y % m)) % m;
+            h = ((h * 131) + (Fragment.frAt(frags, f, Fragment.ffInlineSize()) % m)) % m;
+            h = ((h * 131) + (Fragment.frAt(frags, f, Fragment.ffBlockSize()) % m)) % m;
+            h = ((h * 131) + (Round.rdLwAt(windows, p, Round.rdLwShift()) % m)) % m;
+            if (h < 0) {
+                h += m;
+            }
+            while ((tries < 12) && (id < 0)) {
+                int old = Port.cellsAt(slots, h);
+                if (old < 0) {
+                    tries = 12;
+                } else {
+                    if ((x == Port.cellsAt(xy, old * 2)) && (y == Port.cellsAt(xy, (old * 2) + 1))) {
+                        k = 0;
+                        while ((k < ws) && (Port.cellsAt(windows, wa + k) == Round.rdLwAt(bands, old, k))) {
+                            k += 1;
+                        }
+                        if (k == ws) {
+                            k = 0;
+                            while ((k < fs) && ((pwField(k) == 0) || (Fragment.frAt(shapes, old, k) == Fragment.frAt(frags, f, k)))) {
+                                k += 1;
+                            }
+                            if (k == fs) {
+                                id = old;
+                            }
+                        }
+                    }
+                    h = (h + 1) % m;
+                    tries += 1;
+                }
+            }
+            if (id < 0) {
+                id = Fragment.frCount(shapes);
+                Port.cellsSet(slots, h, id);
+                Port.cellsPush(xy, x);
+                Port.cellsPush(xy, y);
+                Port.cellsAppend(bands, windows, wa, ws);
+                k = 0;
+                while (k < fs) {
+                    if (pwField(k) == 1) {
+                        Port.cellsPush(shapes, Fragment.frAt(frags, f, k));
+                    } else {
+                        Port.cellsPush(shapes, 0);
+                    }
+                    k += 1;
+                }
+            }
+            Port.cellsPush(index, Round.rdFpAt(placed, p, Round.rdFpPage()));
+            Port.cellsPush(index, Round.rdFpAt(placed, p, Round.rdFpBox()));
+            Port.cellsPush(index, id);
+            p += 1;
+        }
+        int count = Port.cellsAt(index, 1) + (hi - lo);
+        Port.cellsSet(index, 1, count);
+        return hi - lo;
+    }
+    public static int pwDirectoryClose(Port.Cells index, Port.Cells xy) {
+        Port.cellsAppend(index, xy, 0, Port.cellsLen(xy));
+        return Port.cellsAt(index, 1);
+    }
+    public static int pwExpand(Port.Cells index, Port.Cells shapes, Port.Cells bands, int first, int stop, Port.Cells placed, Port.Cells frags, Port.Cells windows) {
+        // The page index gives both ends. No scan from page zero.
+        int p = first;
+        int n = stop - first;
+        int work = 0;
+        Port.cellsReserveTo(placed, n * Round.rdFpStride());
+        Port.cellsReserveTo(frags, n * Fragment.frStride());
+        Port.cellsReserveTo(windows, n * Round.rdLwStride());
+        while (p < stop) {
+            work += 1;
+            int id = Round.rdFpAt(index, p, Round.rdFpFrag());
+            int b = Round.rdFpAt(index, p, Round.rdFpBox());
+            Port.cellsPush(placed, Round.rdFpAt(index, p, Round.rdFpPage()));
+            Port.cellsPush(placed, b);
+            Port.cellsPush(placed, p - first);
+            Port.cellsPush(placed, Round.rdFpAt(index, p, Round.rdFpInline()));
+            Port.cellsPush(placed, Round.rdFpAt(index, p, Round.rdFpBlock()));
+            Port.cellsAppend(frags, shapes, id * Fragment.frStride(), Fragment.frStride());
+            Port.cellsSet(frags, (p - first) * Fragment.frStride(), b);
+            Port.cellsAppend(windows, bands, id * Round.rdLwStride(), Round.rdLwStride());
+            p += 1;
+        }
+        return work;
+    }
+    public static int pwCheck(Port.Cells placed, Port.Cells frags, Port.Cells windows, Port.Cells index, Port.Cells shapes, Port.Cells bands) {
+        // BG only. Compare against whole projection, including every
+        // fragment field used by paint. Tree links and baselines are dead.
+        int p = 0;
+        if (Round.rdFpCount(placed) != Round.rdFpCount(index)) {
+            return 0;
+        }
+        while (p < Round.rdFpCount(placed)) {
+            int f = Round.rdFpAt(placed, p, Round.rdFpFrag());
+            int id = Round.rdFpAt(index, p, Round.rdFpFrag());
+            int k = 0;
+            while (k < Round.rdFpStride()) {
+                if ((k != Round.rdFpFrag()) && (Round.rdFpAt(placed, p, k) != Round.rdFpAt(index, p, k))) {
+                    return 0;
+                }
+                k += 1;
+            }
+            k = 0;
+            while (k < Fragment.frStride()) {
+                if ((pwField(k) == 1) && (Fragment.frAt(frags, f, k) != Fragment.frAt(shapes, id, k))) {
+                    return 0;
+                }
+                k += 1;
+            }
+            k = 0;
+            while (k < Round.rdLwStride()) {
+                if (Round.rdLwAt(windows, p, k) != Round.rdLwAt(bands, id, k)) {
+                    return 0;
+                }
+                k += 1;
+            }
+            p += 1;
+        }
+        return 1;
+    }
+    public static int pwSimpleText(Port.Cells texts) {
+        if ((Port.cellsLen(texts) % Dlbuild.txStride()) != 0) {
+            return 0;
+        }
+        int r = 0;
+        while (r < Port.cellsLen(texts)) {
+            if ((Port.cellsAt(texts, r + 2) == -1157) || ((Port.cellsAt(texts, r + 8) > 0) || ((Port.cellsAt(texts, r + 9) > 0) || (Port.cellsAt(texts, r + 11) > 0)))) {
+                return 0;
+            }
+            r += Dlbuild.txStride();
+        }
+        return 1;
+    }
+    public static int pwEncode(Port.Cells texts, Port.Cells runs, Port.Cells packed) {
+        int r = 0;
+        Port.cellsReserveTo(packed, (Port.cellsLen(runs) / 2) + (Port.cellsLen(runs) / 16));
+        while (r < Port.cellsLen(texts)) {
+            int at = Port.cellsAt(texts, r);
+            int lines = Port.cellsAt(texts, r + 1);
+            int meta = Port.cellsAt(texts, r + 10) - 1;
+            int glyphs = 0;
+            if (lines > 0) {
+                Port.cellsSet(texts, r, Port.cellsLen(packed));
+            }
+            while (lines > 0) {
+                int count = Port.cellsAt(runs, at);
+                glyphs += count;
+                Port.cellsPush(packed, count);
+                at += 1;
+                while (count > 0) {
+                    int x = Port.cellsAt(runs, at + 1);
+                    int y = Port.cellsAt(runs, at + 2);
+                    Port.cellsPush(packed, Port.cellsAt(runs, at));
+                    if (((x >= 0) && (x < 65536)) && ((y >= 0) && (y < 32768))) {
+                        Port.cellsPush(packed, x + (y * 65536));
+                    } else {
+                        Port.cellsPush(packed, -1);
+                        Port.cellsPush(packed, x);
+                        Port.cellsPush(packed, y);
+                    }
+                    at += 3;
+                    count -= 1;
+                }
+                lines -= 1;
+            }
+            if (meta >= 0) {
+                int ptr = Port.cellsLen(packed) + 1;
+                Port.cellsSet(texts, r + 10, ptr);
+                while (glyphs > 0) {
+                    int code = Port.cellsAt(runs, meta);
+                    int chars = Port.cellsAt(runs, meta + 1);
+                    int many = 2 + chars;
+                    if (chars < 0) {
+                        many = 3;
+                    }
+                    if ((chars == 1) && ((code >= -1) && (code <= 0))) {
+                        int cp = Port.cellsAt(runs, meta + 2);
+                        if ((cp >= 0) && (cp <= 1114111)) {
+                            Port.cellsPush(packed, (cp * 2) - code);
+                        } else {
+                            Port.cellsPush(packed, 0 - many);
+                            Port.cellsAppend(packed, runs, meta, many);
+                        }
+                    } else {
+                        Port.cellsPush(packed, 0 - many);
+                        Port.cellsAppend(packed, runs, meta, many);
+                    }
+                    meta += many;
+                    glyphs -= 1;
+                }
+            }
+            r += Dlbuild.txStride();
+        }
+        return Port.cellsLen(packed);
+    }
+    public static int pwDecode(Port.Cells active, Port.Cells texts, Port.Cells packed, Port.Cells rows, Port.Cells runs) {
+        int i = 0;
+        Port.cellsReserveTo(rows, Port.cellsLen(active) * Dlbuild.txStride());
+        while (i < Port.cellsLen(active)) {
+            int src = Port.cellsAt(active, i) * Dlbuild.txStride();
+            int r = Port.cellsLen(rows);
+            int at = Port.cellsAt(texts, src);
+            int lines = Port.cellsAt(texts, src + 1);
+            int meta = Port.cellsAt(texts, src + 10) - 1;
+            int glyphs = 0;
+            Port.cellsAppend(rows, texts, src, Dlbuild.txStride());
+            if (lines > 0) {
+                Port.cellsSet(rows, r, Port.cellsLen(runs));
+            }
+            while (lines > 0) {
+                int count = Port.cellsAt(packed, at);
+                glyphs += count;
+                Port.cellsPush(runs, count);
+                at += 1;
+                while (count > 0) {
+                    int pair = Port.cellsAt(packed, at + 1);
+                    Port.cellsPush(runs, Port.cellsAt(packed, at));
+                    at += 2;
+                    if (pair < 0) {
+                        Port.cellsAppend(runs, packed, at, 2);
+                        at += 2;
+                    } else {
+                        Port.cellsPush(runs, pair % 65536);
+                        Port.cellsPush(runs, pair / 65536);
+                    }
+                    count -= 1;
+                }
+                lines -= 1;
+            }
+            if (meta >= 0) {
+                Port.cellsSet(rows, r + 10, Port.cellsLen(runs) + 1);
+                while (glyphs > 0) {
+                    int v = Port.cellsAt(packed, meta);
+                    meta += 1;
+                    if (v < 0) {
+                        Port.cellsAppend(runs, packed, meta, 0 - v);
+                        meta -= v;
+                    } else {
+                        Port.cellsPush(runs, 0 - (v % 2));
+                        Port.cellsPush(runs, 1);
+                        Port.cellsPush(runs, v / 2);
+                    }
+                    glyphs -= 1;
+                }
+            }
+            i += 1;
+        }
+        return i;
+    }
+    public static int pwScrub(Port.Cells arena) {
+        int i = 0;
+        while (i < Port.cellsLen(arena)) {
+            Port.cellsSet(arena, i, pwPoisonCell());
+            i += 1;
+        }
+        return i;
+    }
+    public static int pwRestore(Port.Cells texts, Port.Cells runs) {
+        Port.Cells ids = Port.newCells();
+        Port.Cells rows = Port.newCells();
+        Port.Cells raw = Port.newCells();
+        int n = Port.cellsLen(texts) / Dlbuild.txStride();
+        int i = 0;
+        while (i < n) {
+            Port.cellsPush(ids, i);
+            i += 1;
+        }
+        pwDecode(ids, texts, runs, rows, raw);
+        Port.cellsSwap(texts, rows);
+        Port.cellsSwap(runs, raw);
+        return 0;
+    }
+    public static int pwOverwrite(Port.Cells arena, int start, int stop) {
+        int i = start;
+        while (i < stop) {
+            Port.cellsSet(arena, i, pwPoisonCell());
+            i += 1;
+        }
+        return 0;
+    }
+    public static int pwRetire(Port.Cells plan, int page, int first, Port.Cells index, Port.Cells shapes, Port.Cells bands, Port.Cells texts, Port.Cells packed) {
+        Port.Cells keep = Port.newCells();
+        int n = Fragment.frCount(shapes);
+        int i = first;
+        int end = Port.cellsLen(packed);
+        int stride = Dlbuild.txStride();
+        Port.cellsFill(keep, n, 0);
+        while (i < Round.rdFpCount(index)) {
+            Port.cellsSet(keep, Round.rdFpAt(index, i, Round.rdFpFrag()), 1);
+            i += 1;
+        }
+        pwOverwrite(index, 2, 2 + (first * 3));
+        i = 0;
+        while (i < n) {
+            if (Port.cellsAt(keep, i) == 0) {
+                pwOverwrite(shapes, i * Fragment.frStride(), (i + 1) * Fragment.frStride());
+                pwOverwrite(bands, i * Round.rdLwStride(), (i + 1) * Round.rdLwStride());
+            }
+            i += 1;
+        }
+        i = (Port.cellsLen(texts) / stride) - 1;
+        while (i >= 0) {
+            if (Port.cellsAt(texts, (i * stride) + 1) > 0) {
+                int start = Port.cellsAt(texts, i * stride);
+                if (pwReleased(plan, i, page) == 1) {
+                    pwOverwrite(packed, start, end);
+                }
+                end = start;
+            }
+            i -= 1;
+        }
+        return 0;
+    }
 }

@@ -7,6 +7,7 @@ import (
 	"nome/boxtree"
 	"nome/deflate"
 	"nome/emitloop"
+	"nome/fragment"
 	"nome/pagectx"
 	"nome/pdfdl"
 	"nome/pjwindow"
@@ -222,4 +223,56 @@ func TestPaintWindowWorkTracksPlacements(t *testing.T) {
 	port.AssertThat(t, small > 0, "each page finds its row and the carried row")
 	port.AssertThat(t, large > 0, "expired rows no longer have slots")
 	port.AssertThat(t, large < (8*small), "four times the placements and windows stays linear")
+}
+
+func egProjectionWork(n int32) int32 {
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var windows *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var slots *port.Cells = port.NewCells()
+	var xy *port.Cells = port.NewCells()
+	var shapes *port.Cells = port.NewCells()
+	var bands *port.Cells = port.NewCells()
+	var i int32 = 0
+	var work int32 = 0
+	port.CellsFill(frags, fragment.FrStride(), 0)
+	port.CellsFill(windows, n*round.RdLwStride(), 0)
+	for i < n {
+		port.CellsPush(placed, i)
+		port.CellsPush(placed, n-i)
+		port.CellsFill(placed, round.RdFpStride()-2, 0)
+		i += 1
+	}
+	pjwindow.PwDirectoryOpen(index, slots, n)
+	pjwindow.PwRecord(placed, frags, windows, 0, n, index, slots, xy, shapes, bands)
+	pjwindow.PwDirectoryClose(index, xy)
+	i = 0
+	for i < n {
+		var local *port.Cells = port.NewCells()
+		var end int32 = i + emitloop.EpWindowPages()
+		var cost int32 = pjwindow.PwExpand(index, shapes, bands, i, end, local, port.NewCells(), port.NewCells())
+		var page int32 = i
+		for page < end {
+			if round.RdFpAt(local, page-i, round.RdFpPage()) != page {
+				return -1
+			}
+			if round.RdFpAt(local, page-i, round.RdFpBox()) != (n - page) {
+				return -1
+			}
+			page += 1
+		}
+		work += cost
+		i = end
+	}
+	return work
+}
+
+func TestProjectionExpansionVisitsOnlyTheWindow(t *testing.T) {
+	var n int32 = 64 * emitloop.EpWindowPages()
+	var small int32 = egProjectionWork(n)
+	var large int32 = egProjectionWork(4 * n)
+	port.AssertThat(t, small > 0, "small page and box order")
+	port.AssertThat(t, large > 0, "large page and box order")
+	port.AssertThat(t, large < (8*small), "only occurrences in the current range are visited")
 }

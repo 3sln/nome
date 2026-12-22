@@ -9,6 +9,7 @@ use crate::nome::cascadeloop::*;
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::display::*;
+use crate::nome::emitloop::*;
 use crate::nome::exclusion::*;
 use crate::nome::filterraster::*;
 use crate::nome::flowpage::*;
@@ -23,11 +24,13 @@ use crate::nome::geom::*;
 use crate::nome::imagecodec::*;
 use crate::nome::inlinerect::*;
 use crate::nome::intrinsic::*;
+use crate::nome::kwtable::*;
 use crate::nome::layoutbreak::*;
 use crate::nome::layoutfill::*;
 use crate::nome::limits::*;
 use crate::nome::margin::*;
 use crate::nome::modelmeta::*;
+use crate::nome::multicol::*;
 use crate::nome::pagectx::*;
 use crate::nome::pagefloat::*;
 use crate::nome::pageref::*;
@@ -2338,7 +2341,99 @@ pub(crate) fn pj_flow_replay(boxes: &mut crate::port::Cells, kids: &mut crate::p
     crate::port::cells_append(out, state, 0, crate::port::cells_len(state));
     return crate::port::cells_len(pagefrags);
 }
-pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, share: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, mut inline: i32, mut first_room: i32, mut next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, carry: i32) -> i32 {
+pub(crate) fn pj_why_reusable() -> i32 {
+    return 11;
+}
+pub(crate) fn pj_why_round() -> i32 {
+    return 12;
+}
+pub(crate) fn pj_why_extra_placements() -> i32 {
+    return 13;
+}
+pub(crate) fn pj_why_text_record() -> i32 {
+    return 14;
+}
+pub(crate) fn pj_why_frame() -> i32 {
+    return 15;
+}
+pub(crate) fn pj_why_position() -> i32 {
+    return 16;
+}
+pub(crate) fn pj_why_multicol() -> i32 {
+    return 17;
+}
+pub(crate) fn pj_batch_reason(owned: i32, pages: i32, final_pass: i32, layouts: i32, early: i32, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, texts: &mut crate::port::Cells, atomics: &mut crate::port::Cells, stats: &mut crate::port::Cells, links: &mut crate::port::Cells, frames: &mut crate::port::Cells, insets: &mut crate::port::Cells, prog: i32, mode: i32, keys: &mut crate::port::Cells) -> i32 {
+    if (owned == 0) || (pages <= pw_pages()) {
+        return pj_why_reusable();
+    }
+    if (final_pass == 0) || ((layouts != 1) || (early == 0)) {
+        return pj_why_round();
+    }
+    if ((crate::port::cells_len(atomics) > 0) || (crate::port::cells_len(stats) > 5)) || ((crate::port::cells_len(links) > 0) || (crate::port::cells_len(cimg) > 0)) {
+        return pj_why_extra_placements();
+    }
+    if pw_simple_text(texts) == 0 {
+        return pj_why_text_record();
+    }
+    if fg_all_handed(frames, insets, prog, mode, keys, pages) == 0 {
+        return pj_why_frame();
+    }
+    let mut b: i32 = 0;
+    while b < bx_count(boxes) {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if (el >= 0) && (ut_word(t, rows, el, us_position(), kwt_positioned()) >= 0) {
+            return pj_why_position();
+        }
+        if mu_is_multicol(bm_at(model, b, bm_mc_width()), bm_at(model, b, bm_mc_count())) == 1 {
+            return pj_why_multicol();
+        }
+        b += 1;
+    }
+    return ep_window_reason(boxes, kids, nodes, attrs, text, t, rows, lens, imgs, &mut crate::port::Cells::new(), placed, pages, &mut crate::port::Cells::new());
+}
+pub(crate) fn pj_batches(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, mut model: &mut crate::port::Cells, frames: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32, keys: &mut crate::port::Cells, vals: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, roots: &mut crate::port::Cells, sizes: &mut crate::port::Cells, count: i32, mut index: &mut crate::port::Cells, mut shapes: &mut crate::port::Cells, mut bands: &mut crate::port::Cells) -> i32 {
+    let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let parent: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let repeats: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xy: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pages: i32 = crate::port::cells_len(roots);
+    let mut pg: i32 = 0;
+    pw_directory_open(index, slots, count);
+    fg_content(model, boxes, kids, root, width, dir, &mut crate::port::Cells::new());
+    crate::port::cells_fill(next, bx_count(boxes), 0);
+    if tables > 0 {
+        rd_repeat_begin(boxes, kids, parent, repeats);
+    }
+    while pg < pages {
+        let begin: i32 = pg;
+        let mut stop: i32 = pg + pw_pages();
+        let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let windows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if stop > pages {
+            stop = pages;
+        }
+        while pg < stop {
+            rd_place_page_in(frags, links, sizes, model, facts, crate::port::cells_at(roots, pg), pg, width, room, rd_is_first(pg), local);
+            pg += 1;
+        }
+        rd_line_windows_core(frags, local, lines, heights, model, brk, next, windows, 0);
+        fg_adjust(boxes, kids, facts, raw, model, frames, local, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, keys, vals, windows, begin, stop);
+        if tables > 0 {
+            rd_repeat_batch(boxes, model, brk, frags, local, windows, parent, repeats);
+        }
+        let many: i32 = rd_fp_count(local);
+        pw_record(local, frags, windows, 0, many, index, slots, xy, shapes, bands);
+        if rn_bg_oracle() == 1 {
+            pw_scrub(local);
+            pw_scrub(windows);
+        }
+        crate::port::cells_release(local);
+        crate::port::cells_release(windows);
+    }
+    return pw_directory_close(index, xy);
+}
+pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, share: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, mut inline: i32, mut first_room: i32, mut next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, carry: i32, owned: i32) -> i32 {
     // SPEC 2.2's loop over a document already cascaded and boxed:
     // the text, the shrink passes, then rounds until `nome.settle`
     // says the state settled or cycled, then every placement the
@@ -2460,6 +2555,12 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let mut pfloats: i32 = 0;
     let mut cache_early: i32 = 0;
     let mut cache_missed: i32 = 0;
+    let directory: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shapes_out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bands_out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut encoded: i32 = 0;
+    let mut batch: i32 = 0;
+    let mut sliced: i32 = -1;
     let mut text_final: i32 = 0;
     let mut final_missed: i32 = 0;
     let mut going: i32 = 1;
@@ -2720,6 +2821,17 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         crate::port::cells_release(tlmemo);
         cache_early = 1;
     }
+    // The one-layout prediction excludes footnotes. Only a note
+    // binding reads runs during the flow. Give back the pass's
+    // dense glyphs now, even though page membership is not known.
+    if ((owned == 1) && (rn_bg_oracle() == 0)) && (((text_final == 1) && (cache_early == 1)) && ((crate::port::cells_len(runs) > 1048576) && (pw_simple_text(texts) == 1))) {
+        let stream: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        pw_encode(texts, runs, stream);
+        crate::port::cells_swap(runs, stream);
+        crate::port::cells_release(stream);
+        crate::port::cells_trim(runs);
+        encoded = 1;
+    }
     rd_bands_begin(hist, hix);
     while going == 1 {
         layouts += 1;
@@ -2818,6 +2930,10 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // return its last layout with a different round's state.
         if (going == 1) && (rounds >= max_rounds) {
             crate::port::limit_breach(lk_rounds(), rounds);
+        }
+        if (going == 1) && (encoded == 1) {
+            pw_restore(texts, runs);
+            encoded = 0;
         }
         // THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED.
         if going == 1 {
@@ -2956,7 +3072,6 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     crate::port::cells_release(tpd);
     crate::port::cells_release(twc);
     crate::port::cells_release(rwindows);
-    crate::port::cells_release(rplaced);
     crate::port::cells_release(pbudget);
     crate::port::cells_release(changed_paragraphs);
     crate::port::cells_release(prior_sections);
@@ -2978,131 +3093,166 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // atomic inline (D927) and inline-block (D944) inside it.
     crate::port::cells_drop(placed, 0);
     crate::port::cells_drop(windows, 0);
-    rd_placements_in(frags, links, pagefrags, psizes, model, facts, inline, next_room, placed);
-    rd_place_out(frags, links, noteout, placed);
-    if flow == 1 {
-        let window_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
-        fg_windows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, track_intr, gridcols, tracks, tables, pinsets, window_prog, broot, inline, mode, dir, hkeys, hvals, windows);
-    } else {
-        rd_line_windows(frags, placed, lines, heights, model, brk, &mut crate::port::Cells::new(), windows);
+    let prog_out: i32 = rd_projection_progression(brk, broot, mode, dir);
+    let occurrences: i32 = rd_fp_count(rplaced);
+    let batch_why: i32 = pj_batch_reason(owned, crate::port::cells_len(pagefrags), text_final, layouts, cache_early, boxes, kids, nodes, attrs, text, t, rows, lens, imgs, cimg, model, rplaced, texts, atomics, tstat, tlinks, pframes, pinsets, prog_out, mode, hkeys);
+    if batch_why == 0 {
+        let original: &mut crate::port::Cells = &mut crate::port::Cells::new();
         if rn_bg_oracle() == 1 {
-            let w2: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            rd_line_windows_whole(frags, placed, lines, heights, model, brk, &mut crate::port::Cells::new(), w2);
-            if pj_cells_same(windows, w2) == 0 {
-                panic!("{}", "BG1b oracle: the page-incremental line windows differ");
-            }
+            crate::port::cells_append(original, frags, 0, crate::port::cells_len(frags));
+        }
+        bm_complete_fragment_edges(model, facts, frags, mode);
+        ir_block_strips(boxes, kids, model, brk, t, rows, frags, rplaced);
+        crate::port::cells_release(rplaced);
+        sliced = fr_sliced_count(frags);
+        pj_batches(boxes, kids, facts, praw, model, pframes, lines, heights, brk, track_intr, gridcols, tracks, tables, pinsets, prog_out, broot, inline, next_room, mode, dir, hkeys, hvals, frags, links, pagefrags, psizes, occurrences, directory, shapes_out, bands_out);
+        batch = 1;
+        if rn_bg_oracle() == 1 {
+            pw_scrub(frags);
+            crate::port::cells_swap(frags, original);
+        } else {
+            crate::port::cells_swap(placed, directory);
+            crate::port::cells_swap(frags, shapes_out);
+            crate::port::cells_release(shapes_out);
+            crate::port::cells_swap(windows, bands_out);
         }
     }
-    rd_column_rules(frags, links, facts, model, brk, placed, windows);
-    rd_place_atomics_wm(frags, placed, atomics, boxes, model, windows, 0, wmd);
-    let ib_start: i32 = rd_fp_count(placed);
-    rd_inline_blocks(frags, links, results, struts, kidbuf, cands, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir);
-    // AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own
-    // paragraphs are placed only now, so a picture or checkbox on
-    // one of their lines found no owner above and was never drawn.
-    rd_place_atomics_wm(frags, placed, atomics, boxes, model, windows, ib_start, wmd);
-    // AND EVERY OUT-OF-FLOW BOX'S (P3.16): static positions first
-    // (D942), the fixed boxes on every page, then the absolute ones
-    // in their containing blocks against the WINNER's state.
-    let fixed: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let abs: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let posn: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let rel: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let relpct: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    if crate::port::cells_len(tsparse) == 0 {
-        lo_sparse(nodes, t, rows, tsparse);
+    crate::port::cells_release(rplaced);
+    if (encoded == 1) && (batch == 0) {
+        pw_restore(texts, runs);
     }
-    lo_positioned_rows_in(boxes, t, rows, lens, wmd, tsparse, fixed, abs, posn, rel, relpct);
-    tl_position(boxes, kids, nodes, t, rows, fixed, abs, posn, rel);
-    tl_inline_cb(boxes, kids, nodes, t, rows, fixed, abs, posn, rel);
-    fo_position(boxes, kids, nodes, abs, posn);
-    if (crate::port::cells_len(fixed) > 0) || (crate::port::cells_len(abs) > 0) {
-        let oof: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let oftok: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let poi: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let pob: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let used: i32 = crate::port::cells_len(pagefrags);
-        let oof_start: i32 = rd_fp_count(placed);
-        let depof: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let abs_origins: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        rd_statics(frags, links, boxes, kids, model, posn, lines, heights, facts, &mut crate::port::Cells::new(), fixed, 0, mode);
-        rd_fixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, next_room, mode, dir);
-        rd_place_out(frags, links, oof, placed);
-        rd_statics(frags, links, boxes, kids, model, posn, lines, heights, facts, &mut crate::port::Cells::new(), abs, 1, mode);
-        // D1491: and where that is past the parent's first fragment.
-        rd_statics_later(frags, links, boxes, kids, model, brk, posn, lines, heights, facts, &mut crate::port::Cells::new(), abs, placed, psizes, next_room, mode);
-        // D1447: AN INLINE'S RECTANGLE for the boxes whose containing
-        // block it is (css-position-3 2.1), from the text pass's line
-        // pieces and the flow's placements.
-        let icb: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        if crate::port::cells_len(abs) > 0 {
-            ir_cb_rects(tstat, boxes, t, rows, model, frags, placed, windows, mode, gm_width(inline, first_room, mode), icb);
-        }
-        // BG1b (D1637): a flow page at a time, by each box's
-        // dependency page (`rd-absolute-paged`); `depof` keeps it.
-        if rn_bg_oracle() == 1 {
-            pj_abs_oracle(frags, links, results, struts, kidbuf, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, first_room, mode, dir, used);
-        }
-        rd_absolute_paged(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, first_room, mode, dir, used, depof, abs_origins);
-        // B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
-        // CONTAINING BLOCK REACHES, made blank after the flow's, with the
-        // fixed boxes on them. D1430: on the named-page and footnote path
-        // too (`flow` 1: a named page, `:nth()`, `:blank`, a footnote),
-        // which made none; its pages past the flow have no frame of their
-        // own and take the unnamed page's geometry.
-        let mut reach: i32 = 0;
-        let oclip: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        lo_overflow_clips(boxes, nodes, t, rows, oclip);
-        reach = rd_abs_pages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, abs_origins, out, placed, inline, first_room, next_room, mode, dir);
-        // BG1b (D1637): how far back the out-of-flow boxes paint.
-        pj_lag_max(bglag, rd_abs_lag(oof, depof));
-        pj_lag_max(bglag, rd_fixed_lag(boxes, out, fixed, used));
-        rd_place_out(frags, links, oof, placed);
-        if reach > used {
-            if flow == 1 {
-                fg_past_frames(cpg, cdt, cdx, cdb, pcache, pgroups, &(ptext)[..], mode, dir, rd_projection_progression(brk, broot, mode, dir), used, reach, pframes);
+    if (batch == 0) || (rn_bg_oracle() == 1) {
+        rd_placements_in(frags, links, pagefrags, psizes, model, facts, inline, next_room, placed);
+        rd_place_out(frags, links, noteout, placed);
+        if flow == 1 {
+            let window_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
+            fg_windows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, track_intr, gridcols, tracks, tables, pinsets, window_prog, broot, inline, mode, dir, hkeys, hvals, windows);
+        } else {
+            rd_line_windows(frags, placed, lines, heights, model, brk, &mut crate::port::Cells::new(), windows);
+            if rn_bg_oracle() == 1 {
+                let w2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                rd_line_windows_whole(frags, placed, lines, heights, model, brk, &mut crate::port::Cells::new(), w2);
+                if pj_cells_same(windows, w2) == 0 {
+                    panic!("{}", "BG1b oracle: the page-incremental line windows differ");
+                }
             }
-            while crate::port::cells_len(pagefrags) < reach {
-                crate::port::cells_push(pagefrags, -1);
-            }
-            rd_fixed_from(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, reach, inline, next_room, mode, dir);
+        }
+        rd_column_rules(frags, links, facts, model, brk, placed, windows);
+        rd_place_atomics_wm(frags, placed, atomics, boxes, model, windows, 0, wmd);
+        let ib_start: i32 = rd_fp_count(placed);
+        rd_inline_blocks(frags, links, results, struts, kidbuf, cands, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir);
+        // AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own
+        // paragraphs are placed only now, so a picture or checkbox on
+        // one of their lines found no owner above and was never drawn.
+        rd_place_atomics_wm(frags, placed, atomics, boxes, model, windows, ib_start, wmd);
+        // AND EVERY OUT-OF-FLOW BOX'S (P3.16): static positions first
+        // (D942), the fixed boxes on every page, then the absolute ones
+        // in their containing blocks against the WINNER's state.
+        let fixed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let abs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let posn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let rel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let relpct: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if crate::port::cells_len(tsparse) == 0 {
+            lo_sparse(nodes, t, rows, tsparse);
+        }
+        lo_positioned_rows_in(boxes, t, rows, lens, wmd, tsparse, fixed, abs, posn, rel, relpct);
+        tl_position(boxes, kids, nodes, t, rows, fixed, abs, posn, rel);
+        tl_inline_cb(boxes, kids, nodes, t, rows, fixed, abs, posn, rel);
+        fo_position(boxes, kids, nodes, abs, posn);
+        if (crate::port::cells_len(fixed) > 0) || (crate::port::cells_len(abs) > 0) {
+            let oof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let oftok: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let poi: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let pob: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let used: i32 = crate::port::cells_len(pagefrags);
+            let oof_start: i32 = rd_fp_count(placed);
+            let depof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let abs_origins: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            rd_statics(frags, links, boxes, kids, model, posn, lines, heights, facts, &mut crate::port::Cells::new(), fixed, 0, mode);
+            rd_fixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, next_room, mode, dir);
             rd_place_out(frags, links, oof, placed);
+            rd_statics(frags, links, boxes, kids, model, posn, lines, heights, facts, &mut crate::port::Cells::new(), abs, 1, mode);
+            // D1491: and where that is past the parent's first fragment.
+            rd_statics_later(frags, links, boxes, kids, model, brk, posn, lines, heights, facts, &mut crate::port::Cells::new(), abs, placed, psizes, next_room, mode);
+            // D1447: AN INLINE'S RECTANGLE for the boxes whose containing
+            // block it is (css-position-3 2.1), from the text pass's line
+            // pieces and the flow's placements.
+            let icb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            if crate::port::cells_len(abs) > 0 {
+                ir_cb_rects(tstat, boxes, t, rows, model, frags, placed, windows, mode, gm_width(inline, first_room, mode), icb);
+            }
+            // BG1b (D1637): a flow page at a time, by each box's
+            // dependency page (`rd-absolute-paged`); `depof` keeps it.
+            if rn_bg_oracle() == 1 {
+                pj_abs_oracle(frags, links, results, struts, kidbuf, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, first_room, mode, dir, used);
+            }
+            rd_absolute_paged(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, first_room, mode, dir, used, depof, abs_origins);
+            // B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
+            // CONTAINING BLOCK REACHES, made blank after the flow's, with the
+            // fixed boxes on them. D1430: on the named-page and footnote path
+            // too (`flow` 1: a named page, `:nth()`, `:blank`, a footnote),
+            // which made none; its pages past the flow have no frame of their
+            // own and take the unnamed page's geometry.
+            let mut reach: i32 = 0;
+            let oclip: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            lo_overflow_clips(boxes, nodes, t, rows, oclip);
+            reach = rd_abs_pages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, abs_origins, out, placed, inline, first_room, next_room, mode, dir);
+            // BG1b (D1637): how far back the out-of-flow boxes paint.
+            pj_lag_max(bglag, rd_abs_lag(oof, depof));
+            pj_lag_max(bglag, rd_fixed_lag(boxes, out, fixed, used));
+            rd_place_out(frags, links, oof, placed);
+            if reach > used {
+                if flow == 1 {
+                    fg_past_frames(cpg, cdt, cdx, cdb, pcache, pgroups, &(ptext)[..], mode, dir, rd_projection_progression(brk, broot, mode, dir), used, reach, pframes);
+                }
+                while crate::port::cells_len(pagefrags) < reach {
+                    crate::port::cells_push(pagefrags, -1);
+                }
+                rd_fixed_from(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, reach, inline, next_room, mode, dir);
+                rd_place_out(frags, links, oof, placed);
+            }
+            // Atomic inlines owned by positioned paragraphs acquire their
+            // placements only after those paragraphs. Earlier owners are
+            // excluded, so normal-flow image commands remain byte-identical.
+            // Inline-blocks too, and in every document (D1223): it ran
+            // only beside an SVG or MathML, so a positioned box's
+            // inline-blocks and form controls were otherwise never drawn.
+            rd_inline_blocks_from(frags, links, results, struts, kidbuf, cands, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir, oof_start);
+            rd_place_atomics_wm(frags, placed, atomics, boxes, model, windows, oof_start, wmd);
         }
-        // Atomic inlines owned by positioned paragraphs acquire their
-        // placements only after those paragraphs. Earlier owners are
-        // excluded, so normal-flow image commands remain byte-identical.
-        // Inline-blocks too, and in every document (D1223): it ran
-        // only beside an SVG or MathML, so a positioned box's
-        // inline-blocks and form controls were otherwise never drawn.
-        rd_inline_blocks_from(frags, links, results, struts, kidbuf, cands, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir, oof_start);
-        rd_place_atomics_wm(frags, placed, atomics, boxes, model, windows, oof_start, wmd);
-    }
-    ir_image_place(tstat, boxes, t, rows, frags, placed, windows, mode);
-    // AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)
-    // against the containing block's laid-out size.
-    rd_rel_percent(rel, relpct, boxes, kids, frags, model, placed, &mut crate::port::Cells::new());
-    sp_resolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, first_room, mode, rel);
-    rd_place_shift(boxes, kids, rel, &mut crate::port::Cells::new(), placed);
-    // D1758: the positioned rows given back where they are last read
-    // (a kin `let` holds them to the function's end in Rust).
-    crate::port::cells_release(fixed);
-    crate::port::cells_release(abs);
-    crate::port::cells_release(posn);
-    crate::port::cells_release(rel);
-    crate::port::cells_release(relpct);
-    bm_complete_fragment_edges(model, facts, frags, mode);
-    // D1541: a box sliced over fragmentainers is drawn unbroken and cut.
-    ir_block_strips(boxes, kids, model, brk, t, rows, frags, placed);
-    if tables > 0 {
-        let w3: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        if rn_bg_oracle() == 1 {
-            crate::port::cells_append(w3, windows, 0, crate::port::cells_len(windows));
-            rd_table_repeat_windows_whole(boxes, kids, model, brk, frags, placed, w3);
+        ir_image_place(tstat, boxes, t, rows, frags, placed, windows, mode);
+        // AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)
+        // against the containing block's laid-out size.
+        rd_rel_percent(rel, relpct, boxes, kids, frags, model, placed, &mut crate::port::Cells::new());
+        sp_resolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, first_room, mode, rel);
+        rd_place_shift(boxes, kids, rel, &mut crate::port::Cells::new(), placed);
+        // D1758: the positioned rows given back where they are last read
+        // (a kin `let` holds them to the function's end in Rust).
+        crate::port::cells_release(fixed);
+        crate::port::cells_release(abs);
+        crate::port::cells_release(posn);
+        crate::port::cells_release(rel);
+        crate::port::cells_release(relpct);
+        bm_complete_fragment_edges(model, facts, frags, mode);
+        // D1541: a box sliced over fragmentainers is drawn unbroken and cut.
+        ir_block_strips(boxes, kids, model, brk, t, rows, frags, placed);
+        if tables > 0 {
+            let w3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            if rn_bg_oracle() == 1 {
+                crate::port::cells_append(w3, windows, 0, crate::port::cells_len(windows));
+                rd_table_repeat_windows_whole(boxes, kids, model, brk, frags, placed, w3);
+            }
+            rd_table_repeat_windows(boxes, kids, model, brk, frags, placed, windows);
+            if rn_bg_oracle() == 1 {
+                if pj_cells_same(windows, w3) == 0 {
+                    panic!("{}", "BG1b oracle: the page-incremental table repeat windows differ");
+                }
+            }
         }
-        rd_table_repeat_windows(boxes, kids, model, brk, frags, placed, windows);
-        if rn_bg_oracle() == 1 {
-            if pj_cells_same(windows, w3) == 0 {
-                panic!("{}", "BG1b oracle: the page-incremental table repeat windows differ");
+        if batch == 1 {
+            if pw_check(placed, frags, windows, directory, shapes_out, bands_out) == 0 {
+                panic!("{}", "D1805: placement, fragment or line window differs from whole projection");
             }
         }
     }
@@ -3294,7 +3444,17 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     }
     // AND WHICH FEATURE CLUSTERS THE TOUNICODE MAP ALREADY NAMES (R3),
     // once every pair the projection makes is made.
-    tp_plain_clusters(texts, runs, uni, bx_count(boxes));
+    if (batch == 1) && (rn_bg_oracle() == 0) {
+        if encoded == 0 {
+            let packed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            pw_encode(texts, runs, packed);
+            crate::port::cells_swap(runs, packed);
+            crate::port::cells_release(packed);
+            crate::port::cells_trim(runs);
+        }
+    } else {
+        tp_plain_clusters(texts, runs, uni, bx_count(boxes));
+    }
     // AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
     xp_end(nodes, text, xsave);
     crate::port::cells_drop(info, 0);
@@ -3315,7 +3475,10 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     crate::port::cells_push(info, crate::port::cells_at(tstat, tc_stat_replayed()));
     crate::port::cells_push(info, crate::port::cells_at(tstat, tc_stat_forgot()));
     crate::port::cells_push(info, rd_projection_progression(brk, broot, mode, dir));
-    crate::port::cells_push(info, fr_sliced_count(frags));
+    if sliced < 0 {
+        sliced = fr_sliced_count(frags);
+    }
+    crate::port::cells_push(info, sliced);
     let nm: i32 = tf_missing_listed(tmemo);
     let mut mi: i32 = 0;
     crate::port::cells_push(info, nm);
@@ -3404,7 +3567,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     crate::port::cells_trim(frags);
     return crate::port::cells_len(pagefrags);
 }
-pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, share: &mut crate::port::Cells, vw: i32, vh: i32, mut vp: &mut crate::port::Cells, cimg: &mut crate::port::Cells, skeys: &mut crate::port::Cells, spics: &[&[u8]]) -> i32 {
+pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, share: &mut crate::port::Cells, vw: i32, vh: i32, mut vp: &mut crate::port::Cells, cimg: &mut crate::port::Cells, skeys: &mut crate::port::Cells, spics: &[&[u8]], owned: i32) -> i32 {
     // SPEC 2.2's loop, every host's one call (D1226). The host filled
     // `sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the
     // `pj-viewport-guess` it made before the box tree (`vw` by `vh`,
@@ -3445,7 +3608,7 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         let h: i32 = vp_height(vp, vh);
         let shapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
         pj_float_shapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, skeys, spics, shapes);
-        got = pj_run(boxes, kids, nodes, attrs, text, t, rows, share, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, first_room, next_room, mode, dir, root, w, h, cimg, carry);
+        got = pj_run(boxes, kids, nodes, attrs, text, t, rows, share, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, first_room, next_room, mode, dir, root, w, h, cimg, carry, owned);
         if got < 0 {
             carry = crate::port::cells_at(info, 0);
         }

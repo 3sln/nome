@@ -238,6 +238,17 @@ for f in "$work"/in/*.html; do
       head -c 400 "$work/err.txt" | sed 's/^/    /'
       fails=$((fails+1))
     fi
+    # D1805. The ordinary driver above retains a reusable projection.
+    # Compare the single-use render (including its compact run stream)
+    # to that same staged whole-document oracle on every native host.
+    if [ "$name" = split-100 ]; then
+      if ! NOME_RENDER_LAZY=1 "$nome_cap" 900 "$bin" --base="$dbase" --root="$repo/test" --stage=render "$f" > "$work/got.txt" 2> "$work/err.txt" ||
+         ! cmp -s "$work/want.txt" "$work/got.txt"; then
+        echo "  FAIL $name: $a's render-owned projection differs from the staged oracle"
+        head -c 400 "$work/err.txt" | sed 's/^/    /'
+        fails=$((fails+1))
+      fi
+    fi
   done
 done
 echo "  ok   four hosts: each host's file for every input checked against the oracle driver's (failures above)"

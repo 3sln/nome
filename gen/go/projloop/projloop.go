@@ -12,6 +12,7 @@ import (
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/display"
+	"nome/emitloop"
 	"nome/exclusion"
 	"nome/filterraster"
 	"nome/flowpage"
@@ -26,11 +27,13 @@ import (
 	"nome/imagecodec"
 	"nome/inlinerect"
 	"nome/intrinsic"
+	"nome/kwtable"
 	"nome/layoutbreak"
 	"nome/layoutfill"
 	"nome/limits"
 	"nome/margin"
 	"nome/modelmeta"
+	"nome/multicol"
 	"nome/pagectx"
 	"nome/pagefloat"
 	"nome/pageref"
@@ -2499,7 +2502,113 @@ func pjFlowReplay(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts 
 	return port.CellsLen(pagefrags)
 }
 
-func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, share *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells, carry int32) int32 {
+func pjWhyReusable() int32 {
+	return 11
+}
+
+func pjWhyRound() int32 {
+	return 12
+}
+
+func pjWhyExtraPlacements() int32 {
+	return 13
+}
+
+func pjWhyTextRecord() int32 {
+	return 14
+}
+
+func pjWhyFrame() int32 {
+	return 15
+}
+
+func pjWhyPosition() int32 {
+	return 16
+}
+
+func pjWhyMulticol() int32 {
+	return 17
+}
+
+func pjBatchReason(owned int32, pages int32, finalPass int32, layouts int32, early int32, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, imgs *port.Cells, cimg *port.Cells, model *port.Cells, placed *port.Cells, texts *port.Cells, atomics *port.Cells, stats *port.Cells, links *port.Cells, frames *port.Cells, insets *port.Cells, prog int32, mode int32, keys *port.Cells) int32 {
+	cimgV := cimg.V
+	atomicsV := atomics.V
+	statsV := stats.V
+	linksV := links.V
+	if (owned == 0) || (pages <= pjwindow.PwPages()) {
+		return pjWhyReusable()
+	}
+	if (finalPass == 0) || ((layouts != 1) || (early == 0)) {
+		return pjWhyRound()
+	}
+	if ((int32(len(atomicsV)) > 0) || (int32(len(statsV)) > 5)) || ((int32(len(linksV)) > 0) || (int32(len(cimgV)) > 0)) {
+		return pjWhyExtraPlacements()
+	}
+	if pjwindow.PwSimpleText(texts) == 0 {
+		return pjWhyTextRecord()
+	}
+	if flowpage.FgAllHanded(frames, insets, prog, mode, keys, pages) == 0 {
+		return pjWhyFrame()
+	}
+	var b int32 = 0
+	for b < boxtree.BxCount(boxes) {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if (el >= 0) && (usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) >= 0) {
+			return pjWhyPosition()
+		}
+		if multicol.MuIsMulticol(blocklayout.BmAt(model, b, blocklayout.BmMcWidth()), blocklayout.BmAt(model, b, blocklayout.BmMcCount())) == 1 {
+			return pjWhyMulticol()
+		}
+		b += 1
+	}
+	return emitloop.EpWindowReason(boxes, kids, nodes, attrs, text, t, rows, lens, imgs, port.NewCells(), placed, pages, port.NewCells())
+}
+
+func pjBatches(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, insets *port.Cells, prog int32, root int32, width int32, room int32, mode int32, dir int32, keys *port.Cells, vals *port.Cells, frags *port.Cells, links *port.Cells, roots *port.Cells, sizes *port.Cells, count int32, index *port.Cells, shapes *port.Cells, bands *port.Cells) int32 {
+	rootsV := roots.V
+	var next *port.Cells = port.NewCells()
+	var parent *port.Cells = port.NewCells()
+	var repeats *port.Cells = port.NewCells()
+	var slots *port.Cells = port.NewCells()
+	var xy *port.Cells = port.NewCells()
+	var pages int32 = int32(len(rootsV))
+	var pg int32 = 0
+	pjwindow.PwDirectoryOpen(index, slots, count)
+	flowpage.FgContent(model, boxes, kids, root, width, dir, port.NewCells())
+	port.CellsFill(next, boxtree.BxCount(boxes), 0)
+	if tables > 0 {
+		round.RdRepeatBegin(boxes, kids, parent, repeats)
+	}
+	for pg < pages {
+		var begin int32 = pg
+		var stop int32 = pg + pjwindow.PwPages()
+		var local *port.Cells = port.NewCells()
+		var windows *port.Cells = port.NewCells()
+		if stop > pages {
+			stop = pages
+		}
+		for pg < stop {
+			round.RdPlacePageIn(frags, links, sizes, model, facts, rootsV[pg], pg, width, room, round.RdIsFirst(pg), local)
+			pg += 1
+		}
+		round.RdLineWindowsCore(frags, local, lines, heights, model, brk, next, windows, 0)
+		flowpage.FgAdjust(boxes, kids, facts, raw, model, frames, local, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, keys, vals, windows, begin, stop)
+		if tables > 0 {
+			round.RdRepeatBatch(boxes, model, brk, frags, local, windows, parent, repeats)
+		}
+		var many int32 = round.RdFpCount(local)
+		pjwindow.PwRecord(local, frags, windows, 0, many, index, slots, xy, shapes, bands)
+		if running.RnBgOracle() == 1 {
+			pjwindow.PwScrub(local)
+			pjwindow.PwScrub(windows)
+		}
+		port.CellsRelease(local)
+		port.CellsRelease(windows)
+	}
+	return pjwindow.PwDirectoryClose(index, xy)
+}
+
+func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, share *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells, carry int32, owned int32) int32 {
 	// SPEC 2.2's loop over a document already cascaded and boxed:
 	// the text, the shrink passes, then rounds until `nome.settle`
 	// says the state settled or cycled, then every placement the
@@ -2621,6 +2730,12 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var pfloats int32 = 0
 	var cacheEarly int32 = 0
 	var cacheMissed int32 = 0
+	var directory *port.Cells = port.NewCells()
+	var shapesOut *port.Cells = port.NewCells()
+	var bandsOut *port.Cells = port.NewCells()
+	var encoded int32 = 0
+	var batch int32 = 0
+	var sliced int32 = -1
 	var textFinal int32 = 0
 	var finalMissed int32 = 0
 	var going int32 = 1
@@ -2881,6 +2996,17 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		port.CellsRelease(tlmemo)
 		cacheEarly = 1
 	}
+	// The one-layout prediction excludes footnotes. Only a note
+	// binding reads runs during the flow. Give back the pass's
+	// dense glyphs now, even though page membership is not known.
+	if ((owned == 1) && (running.RnBgOracle() == 0)) && (((textFinal == 1) && (cacheEarly == 1)) && ((port.CellsLen(runs) > 1048576) && (pjwindow.PwSimpleText(texts) == 1))) {
+		var stream *port.Cells = port.NewCells()
+		pjwindow.PwEncode(texts, runs, stream)
+		port.CellsSwap(runs, stream)
+		port.CellsRelease(stream)
+		port.CellsTrim(runs)
+		encoded = 1
+	}
 	round.RdBandsBegin(hist, hix)
 	for going == 1 {
 		layouts += 1
@@ -2979,6 +3105,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// return its last layout with a different round's state.
 		if (going == 1) && (rounds >= maxRounds) {
 			port.LimitBreach(limits.LkRounds(), rounds)
+		}
+		if (going == 1) && (encoded == 1) {
+			pjwindow.PwRestore(texts, runs)
+			encoded = 0
 		}
 		// THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED.
 		if going == 1 {
@@ -3117,7 +3247,6 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	port.CellsRelease(tpd)
 	port.CellsRelease(twc)
 	port.CellsRelease(rwindows)
-	port.CellsRelease(rplaced)
 	port.CellsRelease(pbudget)
 	port.CellsRelease(changedParagraphs)
 	port.CellsRelease(priorSections)
@@ -3139,131 +3268,166 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// atomic inline (D927) and inline-block (D944) inside it.
 	port.CellsDrop(placed, 0)
 	port.CellsDrop(windows, 0)
-	round.RdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, placed)
-	round.RdPlaceOut(frags, links, noteout, placed)
-	if flow == 1 {
-		var windowProg int32 = round.RdProjectionProgression(brk, broot, mode, dir)
-		flowpage.FgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, pinsets, windowProg, broot, inline, mode, dir, hkeys, hvals, windows)
-	} else {
-		round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
+	var progOut int32 = round.RdProjectionProgression(brk, broot, mode, dir)
+	var occurrences int32 = round.RdFpCount(rplaced)
+	var batchWhy int32 = pjBatchReason(owned, port.CellsLen(pagefrags), textFinal, layouts, cacheEarly, boxes, kids, nodes, attrs, text, t, rows, lens, imgs, cimg, model, rplaced, texts, atomics, tstat, tlinks, pframes, pinsets, progOut, mode, hkeys)
+	if batchWhy == 0 {
+		var original *port.Cells = port.NewCells()
 		if running.RnBgOracle() == 1 {
-			var w2 *port.Cells = port.NewCells()
-			round.RdLineWindowsWhole(frags, placed, lines, heights, model, brk, port.NewCells(), w2)
-			if pjCellsSame(windows, w2) == 0 {
-				panic("BG1b oracle: the page-incremental line windows differ")
-			}
+			port.CellsAppend(original, frags, 0, port.CellsLen(frags))
+		}
+		blocklayout.BmCompleteFragmentEdges(model, facts, frags, mode)
+		inlinerect.IrBlockStrips(boxes, kids, model, brk, t, rows, frags, rplaced)
+		port.CellsRelease(rplaced)
+		sliced = fragment.FrSlicedCount(frags)
+		pjBatches(boxes, kids, facts, praw, model, pframes, lines, heights, brk, trackIntr, gridcols, tracks, tables, pinsets, progOut, broot, inline, nextRoom, mode, dir, hkeys, hvals, frags, links, pagefrags, psizes, occurrences, directory, shapesOut, bandsOut)
+		batch = 1
+		if running.RnBgOracle() == 1 {
+			pjwindow.PwScrub(frags)
+			port.CellsSwap(frags, original)
+		} else {
+			port.CellsSwap(placed, directory)
+			port.CellsSwap(frags, shapesOut)
+			port.CellsRelease(shapesOut)
+			port.CellsSwap(windows, bandsOut)
 		}
 	}
-	round.RdColumnRules(frags, links, facts, model, brk, placed, windows)
-	round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, 0, wmd)
-	var ibStart int32 = round.RdFpCount(placed)
-	round.RdInlineBlocks(frags, links, results, struts, kidbuf, cands, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir)
-	// AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own
-	// paragraphs are placed only now, so a picture or checkbox on
-	// one of their lines found no owner above and was never drawn.
-	round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, ibStart, wmd)
-	// AND EVERY OUT-OF-FLOW BOX'S (P3.16): static positions first
-	// (D942), the fixed boxes on every page, then the absolute ones
-	// in their containing blocks against the WINNER's state.
-	var fixed *port.Cells = port.NewCells()
-	var abs *port.Cells = port.NewCells()
-	var posn *port.Cells = port.NewCells()
-	var rel *port.Cells = port.NewCells()
-	var relpct *port.Cells = port.NewCells()
-	if port.CellsLen(tsparse) == 0 {
-		layoutfill.LoSparse(nodes, t, rows, tsparse)
+	port.CellsRelease(rplaced)
+	if (encoded == 1) && (batch == 0) {
+		pjwindow.PwRestore(texts, runs)
 	}
-	layoutfill.LoPositionedRowsIn(boxes, t, rows, lens, wmd, tsparse, fixed, abs, posn, rel, relpct)
-	transformlayout.TlPosition(boxes, kids, nodes, t, rows, fixed, abs, posn, rel)
-	transformlayout.TlInlineCb(boxes, kids, nodes, t, rows, fixed, abs, posn, rel)
-	svgforeignbox.FoPosition(boxes, kids, nodes, abs, posn)
-	if (port.CellsLen(fixed) > 0) || (port.CellsLen(abs) > 0) {
-		var oof *port.Cells = port.NewCells()
-		var oftok *port.Cells = port.NewCells()
-		var poi *port.Cells = port.NewCells()
-		var pob *port.Cells = port.NewCells()
-		var used int32 = port.CellsLen(pagefrags)
-		var oofStart int32 = round.RdFpCount(placed)
-		var depof *port.Cells = port.NewCells()
-		var absOrigins *port.Cells = port.NewCells()
-		round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), fixed, 0, mode)
-		round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, nextRoom, mode, dir)
-		round.RdPlaceOut(frags, links, oof, placed)
-		round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), abs, 1, mode)
-		// D1491: and where that is past the parent's first fragment.
-		round.RdStaticsLater(frags, links, boxes, kids, model, brk, posn, lines, heights, facts, port.NewCells(), abs, placed, psizes, nextRoom, mode)
-		// D1447: AN INLINE'S RECTANGLE for the boxes whose containing
-		// block it is (css-position-3 2.1), from the text pass's line
-		// pieces and the flow's placements.
-		var icb *port.Cells = port.NewCells()
-		if port.CellsLen(abs) > 0 {
-			inlinerect.IrCbRects(tstat, boxes, t, rows, model, frags, placed, windows, mode, geom.GmWidth(inline, firstRoom, mode), icb)
-		}
-		// BG1b (D1637): a flow page at a time, by each box's
-		// dependency page (`rd-absolute-paged`); `depof` keeps it.
-		if running.RnBgOracle() == 1 {
-			pjAbsOracle(frags, links, results, struts, kidbuf, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir, used)
-		}
-		round.RdAbsolutePaged(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir, used, depof, absOrigins)
-		// B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
-		// CONTAINING BLOCK REACHES, made blank after the flow's, with the
-		// fixed boxes on them. D1430: on the named-page and footnote path
-		// too (`flow` 1: a named page, `:nth()`, `:blank`, a footnote),
-		// which made none; its pages past the flow have no frame of their
-		// own and take the unnamed page's geometry.
-		var reach int32 = 0
-		var oclip *port.Cells = port.NewCells()
-		layoutfill.LoOverflowClips(boxes, nodes, t, rows, oclip)
-		reach = round.RdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, absOrigins, out, placed, inline, firstRoom, nextRoom, mode, dir)
-		// BG1b (D1637): how far back the out-of-flow boxes paint.
-		pjLagMax(bglag, round.RdAbsLag(oof, depof))
-		pjLagMax(bglag, round.RdFixedLag(boxes, out, fixed, used))
-		round.RdPlaceOut(frags, links, oof, placed)
-		if reach > used {
-			if flow == 1 {
-				flowpage.FgPastFrames(cpg, cdt, cdx, cdb, pcache, pgroups, port.BytesBlob(ptext), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), used, reach, pframes)
+	if (batch == 0) || (running.RnBgOracle() == 1) {
+		round.RdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, placed)
+		round.RdPlaceOut(frags, links, noteout, placed)
+		if flow == 1 {
+			var windowProg int32 = round.RdProjectionProgression(brk, broot, mode, dir)
+			flowpage.FgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, pinsets, windowProg, broot, inline, mode, dir, hkeys, hvals, windows)
+		} else {
+			round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
+			if running.RnBgOracle() == 1 {
+				var w2 *port.Cells = port.NewCells()
+				round.RdLineWindowsWhole(frags, placed, lines, heights, model, brk, port.NewCells(), w2)
+				if pjCellsSame(windows, w2) == 0 {
+					panic("BG1b oracle: the page-incremental line windows differ")
+				}
 			}
-			for port.CellsLen(pagefrags) < reach {
-				port.CellsPush(pagefrags, -1)
-			}
-			round.RdFixedFrom(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, reach, inline, nextRoom, mode, dir)
+		}
+		round.RdColumnRules(frags, links, facts, model, brk, placed, windows)
+		round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, 0, wmd)
+		var ibStart int32 = round.RdFpCount(placed)
+		round.RdInlineBlocks(frags, links, results, struts, kidbuf, cands, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir)
+		// AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own
+		// paragraphs are placed only now, so a picture or checkbox on
+		// one of their lines found no owner above and was never drawn.
+		round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, ibStart, wmd)
+		// AND EVERY OUT-OF-FLOW BOX'S (P3.16): static positions first
+		// (D942), the fixed boxes on every page, then the absolute ones
+		// in their containing blocks against the WINNER's state.
+		var fixed *port.Cells = port.NewCells()
+		var abs *port.Cells = port.NewCells()
+		var posn *port.Cells = port.NewCells()
+		var rel *port.Cells = port.NewCells()
+		var relpct *port.Cells = port.NewCells()
+		if port.CellsLen(tsparse) == 0 {
+			layoutfill.LoSparse(nodes, t, rows, tsparse)
+		}
+		layoutfill.LoPositionedRowsIn(boxes, t, rows, lens, wmd, tsparse, fixed, abs, posn, rel, relpct)
+		transformlayout.TlPosition(boxes, kids, nodes, t, rows, fixed, abs, posn, rel)
+		transformlayout.TlInlineCb(boxes, kids, nodes, t, rows, fixed, abs, posn, rel)
+		svgforeignbox.FoPosition(boxes, kids, nodes, abs, posn)
+		if (port.CellsLen(fixed) > 0) || (port.CellsLen(abs) > 0) {
+			var oof *port.Cells = port.NewCells()
+			var oftok *port.Cells = port.NewCells()
+			var poi *port.Cells = port.NewCells()
+			var pob *port.Cells = port.NewCells()
+			var used int32 = port.CellsLen(pagefrags)
+			var oofStart int32 = round.RdFpCount(placed)
+			var depof *port.Cells = port.NewCells()
+			var absOrigins *port.Cells = port.NewCells()
+			round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), fixed, 0, mode)
+			round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, nextRoom, mode, dir)
 			round.RdPlaceOut(frags, links, oof, placed)
+			round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), abs, 1, mode)
+			// D1491: and where that is past the parent's first fragment.
+			round.RdStaticsLater(frags, links, boxes, kids, model, brk, posn, lines, heights, facts, port.NewCells(), abs, placed, psizes, nextRoom, mode)
+			// D1447: AN INLINE'S RECTANGLE for the boxes whose containing
+			// block it is (css-position-3 2.1), from the text pass's line
+			// pieces and the flow's placements.
+			var icb *port.Cells = port.NewCells()
+			if port.CellsLen(abs) > 0 {
+				inlinerect.IrCbRects(tstat, boxes, t, rows, model, frags, placed, windows, mode, geom.GmWidth(inline, firstRoom, mode), icb)
+			}
+			// BG1b (D1637): a flow page at a time, by each box's
+			// dependency page (`rd-absolute-paged`); `depof` keeps it.
+			if running.RnBgOracle() == 1 {
+				pjAbsOracle(frags, links, results, struts, kidbuf, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir, used)
+			}
+			round.RdAbsolutePaged(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir, used, depof, absOrigins)
+			// B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
+			// CONTAINING BLOCK REACHES, made blank after the flow's, with the
+			// fixed boxes on them. D1430: on the named-page and footnote path
+			// too (`flow` 1: a named page, `:nth()`, `:blank`, a footnote),
+			// which made none; its pages past the flow have no frame of their
+			// own and take the unnamed page's geometry.
+			var reach int32 = 0
+			var oclip *port.Cells = port.NewCells()
+			layoutfill.LoOverflowClips(boxes, nodes, t, rows, oclip)
+			reach = round.RdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, absOrigins, out, placed, inline, firstRoom, nextRoom, mode, dir)
+			// BG1b (D1637): how far back the out-of-flow boxes paint.
+			pjLagMax(bglag, round.RdAbsLag(oof, depof))
+			pjLagMax(bglag, round.RdFixedLag(boxes, out, fixed, used))
+			round.RdPlaceOut(frags, links, oof, placed)
+			if reach > used {
+				if flow == 1 {
+					flowpage.FgPastFrames(cpg, cdt, cdx, cdb, pcache, pgroups, port.BytesBlob(ptext), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), used, reach, pframes)
+				}
+				for port.CellsLen(pagefrags) < reach {
+					port.CellsPush(pagefrags, -1)
+				}
+				round.RdFixedFrom(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, reach, inline, nextRoom, mode, dir)
+				round.RdPlaceOut(frags, links, oof, placed)
+			}
+			// Atomic inlines owned by positioned paragraphs acquire their
+			// placements only after those paragraphs. Earlier owners are
+			// excluded, so normal-flow image commands remain byte-identical.
+			// Inline-blocks too, and in every document (D1223): it ran
+			// only beside an SVG or MathML, so a positioned box's
+			// inline-blocks and form controls were otherwise never drawn.
+			round.RdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir, oofStart)
+			round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, oofStart, wmd)
 		}
-		// Atomic inlines owned by positioned paragraphs acquire their
-		// placements only after those paragraphs. Earlier owners are
-		// excluded, so normal-flow image commands remain byte-identical.
-		// Inline-blocks too, and in every document (D1223): it ran
-		// only beside an SVG or MathML, so a positioned box's
-		// inline-blocks and form controls were otherwise never drawn.
-		round.RdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir, oofStart)
-		round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, oofStart, wmd)
-	}
-	inlinerect.IrImagePlace(tstat, boxes, t, rows, frags, placed, windows, mode)
-	// AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)
-	// against the containing block's laid-out size.
-	round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, port.NewCells())
-	stickyposition.SpResolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, firstRoom, mode, rel)
-	round.RdPlaceShift(boxes, kids, rel, port.NewCells(), placed)
-	// D1758: the positioned rows given back where they are last read
-	// (a kin `let` holds them to the function's end in Rust).
-	port.CellsRelease(fixed)
-	port.CellsRelease(abs)
-	port.CellsRelease(posn)
-	port.CellsRelease(rel)
-	port.CellsRelease(relpct)
-	blocklayout.BmCompleteFragmentEdges(model, facts, frags, mode)
-	// D1541: a box sliced over fragmentainers is drawn unbroken and cut.
-	inlinerect.IrBlockStrips(boxes, kids, model, brk, t, rows, frags, placed)
-	if tables > 0 {
-		var w3 *port.Cells = port.NewCells()
-		if running.RnBgOracle() == 1 {
-			port.CellsAppend(w3, windows, 0, port.CellsLen(windows))
-			round.RdTableRepeatWindowsWhole(boxes, kids, model, brk, frags, placed, w3)
+		inlinerect.IrImagePlace(tstat, boxes, t, rows, frags, placed, windows, mode)
+		// AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)
+		// against the containing block's laid-out size.
+		round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, port.NewCells())
+		stickyposition.SpResolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, firstRoom, mode, rel)
+		round.RdPlaceShift(boxes, kids, rel, port.NewCells(), placed)
+		// D1758: the positioned rows given back where they are last read
+		// (a kin `let` holds them to the function's end in Rust).
+		port.CellsRelease(fixed)
+		port.CellsRelease(abs)
+		port.CellsRelease(posn)
+		port.CellsRelease(rel)
+		port.CellsRelease(relpct)
+		blocklayout.BmCompleteFragmentEdges(model, facts, frags, mode)
+		// D1541: a box sliced over fragmentainers is drawn unbroken and cut.
+		inlinerect.IrBlockStrips(boxes, kids, model, brk, t, rows, frags, placed)
+		if tables > 0 {
+			var w3 *port.Cells = port.NewCells()
+			if running.RnBgOracle() == 1 {
+				port.CellsAppend(w3, windows, 0, port.CellsLen(windows))
+				round.RdTableRepeatWindowsWhole(boxes, kids, model, brk, frags, placed, w3)
+			}
+			round.RdTableRepeatWindows(boxes, kids, model, brk, frags, placed, windows)
+			if running.RnBgOracle() == 1 {
+				if pjCellsSame(windows, w3) == 0 {
+					panic("BG1b oracle: the page-incremental table repeat windows differ")
+				}
+			}
 		}
-		round.RdTableRepeatWindows(boxes, kids, model, brk, frags, placed, windows)
-		if running.RnBgOracle() == 1 {
-			if pjCellsSame(windows, w3) == 0 {
-				panic("BG1b oracle: the page-incremental table repeat windows differ")
+		if batch == 1 {
+			if pjwindow.PwCheck(placed, frags, windows, directory, shapesOut, bandsOut) == 0 {
+				panic("D1805: placement, fragment or line window differs from whole projection")
 			}
 		}
 	}
@@ -3455,7 +3619,17 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	}
 	// AND WHICH FEATURE CLUSTERS THE TOUNICODE MAP ALREADY NAMES (R3),
 	// once every pair the projection makes is made.
-	textpass.TpPlainClusters(texts, runs, uni, boxtree.BxCount(boxes))
+	if (batch == 1) && (running.RnBgOracle() == 0) {
+		if encoded == 0 {
+			var packed *port.Cells = port.NewCells()
+			pjwindow.PwEncode(texts, runs, packed)
+			port.CellsSwap(runs, packed)
+			port.CellsRelease(packed)
+			port.CellsTrim(runs)
+		}
+	} else {
+		textpass.TpPlainClusters(texts, runs, uni, boxtree.BxCount(boxes))
+	}
 	// AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
 	pageref.XpEnd(nodes, text, xsave)
 	port.CellsDrop(info, 0)
@@ -3476,7 +3650,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	port.CellsPush(info, port.CellsAt(tstat, textpass.TcStatReplayed()))
 	port.CellsPush(info, port.CellsAt(tstat, textpass.TcStatForgot()))
 	port.CellsPush(info, round.RdProjectionProgression(brk, broot, mode, dir))
-	port.CellsPush(info, fragment.FrSlicedCount(frags))
+	if sliced < 0 {
+		sliced = fragment.FrSlicedCount(frags)
+	}
+	port.CellsPush(info, sliced)
 	var nm int32 = textfaces.TfMissingListed(tmemo)
 	var mi int32 = 0
 	port.CellsPush(info, nm)
@@ -3566,7 +3743,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	return port.CellsLen(pagefrags)
 }
 
-func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, share *port.Cells, vw int32, vh int32, vp *port.Cells, cimg *port.Cells, skeys *port.Cells, spics [][]byte) int32 {
+func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, share *port.Cells, vw int32, vh int32, vp *port.Cells, cimg *port.Cells, skeys *port.Cells, spics [][]byte, owned int32) int32 {
 	// SPEC 2.2's loop, every host's one call (D1226). The host filled
 	// `sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the
 	// `pj-viewport-guess` it made before the box tree (`vw` by `vh`,
@@ -3607,7 +3784,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		var h int32 = cssvalues.VpHeight(vp, vh)
 		var shapes *port.Cells = port.NewCells()
 		PjFloatShapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, skeys, spics, shapes)
-		got = pjRun(boxes, kids, nodes, attrs, text, t, rows, share, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg, carry)
+		got = pjRun(boxes, kids, nodes, attrs, text, t, rows, share, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg, carry, owned)
 		if got < 0 {
 			carry = port.CellsAt(info, 0)
 		}

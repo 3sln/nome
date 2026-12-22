@@ -6804,20 +6804,14 @@ func TpTextPassCursor(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, at
 	return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, 0, 1, consumed, trace, rects, counts)
 }
 
-func TpPlainClusters(texts *port.Cells, runs *port.Cells, uni *port.Cells, n int32) int32 {
-	textsV := texts.V
-	runsV := runs.V
+func TpPlainIndex(uni *port.Cells, keys *port.Cells, vals *port.Cells) int32 {
 	uniV := uni.V
-	// Marks every plain cluster of boxes 0..n-1's feature runs (above);
-	// answers how many. A glyph named twice, or as several characters,
+	// Build once after margin layout. A window marks its own runs.
+	// A glyph named twice, or as several characters,
 	// or by two different characters, is no glyph's to mark.
 	var pairs int32 = int32(len(uniV)) / 2
-	var keys *port.Cells = port.NewCells()
-	var vals *port.Cells = port.NewCells()
 	var size int32 = 16
 	var i int32 = 0
-	var marked int32 = 0
-	var b int32 = 0
 	if pairs == 0 {
 		return 0
 	}
@@ -6854,6 +6848,19 @@ func TpPlainClusters(texts *port.Cells, runs *port.Cells, uni *port.Cells, n int
 		}
 		i = e
 	}
+	return pairs
+}
+
+func TpPlainMark(texts *port.Cells, runs *port.Cells, keys *port.Cells, vals *port.Cells, n int32) int32 {
+	textsV := texts.V
+	runsV := runs.V
+	keysV := keys.V
+	valsV := vals.V
+	if int32(len(keysV)) == 0 {
+		return 0
+	}
+	var marked int32 = 0
+	var b int32 = 0
 	for b < n {
 		var row int32 = b * dlbuild.TxStride()
 		var mptr int32 = 0
@@ -6893,8 +6900,8 @@ func TpPlainClusters(texts *port.Cells, runs *port.Cells, uni *port.Cells, n int
 						}
 						var slot int32 = tpUniSlot(keys, key)
 						if slot >= 0 {
-							if port.CellsAt(keys, slot) == key {
-								if port.CellsAt(vals, slot) == runsV[meta+2] {
+							if keysV[slot] == key {
+								if valsV[slot] == runsV[meta+2] {
 									runsV[meta] = -1
 									marked += 1
 								}
@@ -6911,4 +6918,11 @@ func TpPlainClusters(texts *port.Cells, runs *port.Cells, uni *port.Cells, n int
 		b += 1
 	}
 	return marked
+}
+
+func TpPlainClusters(texts *port.Cells, runs *port.Cells, uni *port.Cells, n int32) int32 {
+	var keys *port.Cells = port.NewCells()
+	var vals *port.Cells = port.NewCells()
+	TpPlainIndex(uni, keys, vals)
+	return TpPlainMark(texts, runs, keys, vals, n)
 }

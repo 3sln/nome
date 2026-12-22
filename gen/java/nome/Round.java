@@ -2385,10 +2385,30 @@ final class Round {
     public static int rdFpBlock() {
         return 4;
     }
+    public static int rdDirectory() {
+        return -1805001;
+    }
+    public static int rdIndexed(Port.Cells placed) {
+        if ((Port.cellsLen(placed) > 0) && (Port.cellsAt(placed, 0) == rdDirectory())) {
+            return 1;
+        }
+        return 0;
+    }
     public static int rdFpCount(Port.Cells placed) {
+        if (rdIndexed(placed) == 1) {
+            return Port.cellsAt(placed, 1);
+        }
         return Port.cellsLen(placed) / rdFpStride();
     }
     public static int rdFpAt(Port.Cells placed, int i, int field) {
+        if (Port.cellsAt(placed, 0) == rdDirectory()) {
+            int pos = 2 + (i * 3);
+            if (field < 3) {
+                return Port.cellsAt(placed, pos + field);
+            }
+            int xy = (2 + (Port.cellsAt(placed, 1) * 3)) + (2 * Port.cellsAt(placed, pos + 2));
+            return Port.cellsAt(placed, xy + (field - 3));
+        }
         return Port.cellsAt(placed, (i * rdFpStride()) + field);
     }
     public static int rdLwStride() {
@@ -2984,6 +3004,67 @@ final class Round {
         Port.cellsFill(st, 3 * nb, -1);
         Port.cellsFill(st, rdFpCount(placed), -1);
         return 0;
+    }
+    public static int rdRepeatBegin(Port.Cells boxes, Port.Cells kids, Port.Cells parent, Port.Cells st) {
+        rdTrwParents(boxes, kids, parent);
+        Port.cellsFill(st, 2 * Boxtree.bxCount(boxes), -1);
+        return 0;
+    }
+    public static int rdRepeatBatch(Port.Cells boxes, Port.Cells model, Port.Cells brk, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells parent, Port.Cells st) {
+        // Tree order visits a repeat group before its children. Keep only
+        // each original break and the five values a repeat copies from it.
+        int nb = Boxtree.bxCount(boxes);
+        int cpbase = Blocklayout.blCpBase(brk, nb);
+        int p = 0;
+        while (p < rdFpCount(placed)) {
+            int box = rdFpAt(placed, p, rdFpBox());
+            int f = rdFpAt(placed, p, rdFpFrag());
+            int pg = rdFpAt(placed, p, rdFpPage());
+            int group = rdRepeatGroupOf(boxes, model, brk, cpbase, parent, box);
+            if (group >= 0) {
+                int row = p * rdLwStride();
+                int end = Fragment.frAt(frags, f, Fragment.ffBreak());
+                int head = nb + box;
+                int q = Port.cellsAt(st, head);
+                if (Port.cellsAt(st, group) == -1) {
+                    if (Fragment.frGroupOnce(frags, f) == 1) {
+                        Port.cellsSet(st, group, -2);
+                    } else {
+                        Port.cellsSet(st, group, pg);
+                    }
+                }
+                int first = Port.cellsAt(st, group);
+                if (first >= 0) {
+                    while ((q >= 0) && (Port.cellsAt(st, q) != end)) {
+                        q = Port.cellsAt(st, q + 1);
+                    }
+                    if (pg == first) {
+                        if (q < 0) {
+                            int old = Port.cellsAt(st, head);
+                            int at = Port.cellsLen(st);
+                            Port.cellsSet(st, head, at);
+                            Port.cellsPush(st, end);
+                            Port.cellsPush(st, old);
+                            Port.cellsAppend(st, windows, row, 5);
+                        }
+                    } else if (Tablepage.tpRepeated(pg - first) == 1) {
+                        int k = 0;
+                        int rules = rdLwAt(windows, p, rdLwRules());
+                        if (q >= 0) {
+                            while (k < 5) {
+                                Port.cellsSet(windows, row + k, Port.cellsAt(st, (q + 2) + k));
+                                k += 1;
+                            }
+                        }
+                        if (rules >= 0) {
+                            Port.cellsSet(windows, row + rdLwRules(), -1 - rules);
+                        }
+                    }
+                }
+            }
+            p += 1;
+        }
+        return p;
     }
     public static int rdTableRepeatWindowsWhole(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells brk, Port.Cells frags, Port.Cells placed, Port.Cells windows) {
         // D1612 (ST3): each repeated copy's original is the earliest placement

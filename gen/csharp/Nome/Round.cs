@@ -1735,7 +1735,7 @@ internal static class Round {
         }
         return RdSegmentAt(records, id, 6) + delta;
     }
-    internal static int RdIsFirst(int p) {
+    public static int RdIsFirst(int p) {
         if (p == 0) {
             return 1;
         }
@@ -2385,10 +2385,30 @@ internal static class Round {
     public static int RdFpBlock() {
         return 4;
     }
+    public static int RdDirectory() {
+        return -1805001;
+    }
+    public static int RdIndexed(Port.Cells placed) {
+        if ((Port.CellsLen(placed) > 0) && (Port.CellsAt(placed, 0) == RdDirectory())) {
+            return 1;
+        }
+        return 0;
+    }
     public static int RdFpCount(Port.Cells placed) {
+        if (RdIndexed(placed) == 1) {
+            return Port.CellsAt(placed, 1);
+        }
         return Port.CellsLen(placed) / RdFpStride();
     }
     public static int RdFpAt(Port.Cells placed, int i, int field) {
+        if (Port.CellsAt(placed, 0) == RdDirectory()) {
+            int pos = 2 + (i * 3);
+            if (field < 3) {
+                return Port.CellsAt(placed, pos + field);
+            }
+            int xy = (2 + (Port.CellsAt(placed, 1) * 3)) + (2 * Port.CellsAt(placed, pos + 2));
+            return Port.CellsAt(placed, xy + (field - 3));
+        }
         return Port.CellsAt(placed, (i * RdFpStride()) + field);
     }
     public static int RdLwStride() {
@@ -2688,7 +2708,7 @@ internal static class Round {
         }
         return 0;
     }
-    internal static int RdLineWindowsCore(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows, int trial) {
+    public static int RdLineWindowsCore(Port.Cells frags, Port.Cells placed, Port.Cells lines, Port.Cells heights, Port.Cells model, Port.Cells brk, Port.Cells next, Port.Cells windows, int trial) {
         // Every placement's window, in `rd-lw-*`'s first five cells, the
         // rule cells nought for `rd-column-rules`; `next` is
         // scratch, the line each paragraph resumes at. Answers how many
@@ -2984,6 +3004,67 @@ internal static class Round {
         Port.CellsFill(st, 3 * nb, -1);
         Port.CellsFill(st, RdFpCount(placed), -1);
         return 0;
+    }
+    public static int RdRepeatBegin(Port.Cells boxes, Port.Cells kids, Port.Cells parent, Port.Cells st) {
+        RdTrwParents(boxes, kids, parent);
+        Port.CellsFill(st, 2 * Boxtree.BxCount(boxes), -1);
+        return 0;
+    }
+    public static int RdRepeatBatch(Port.Cells boxes, Port.Cells model, Port.Cells brk, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells parent, Port.Cells st) {
+        // Tree order visits a repeat group before its children. Keep only
+        // each original break and the five values a repeat copies from it.
+        int nb = Boxtree.BxCount(boxes);
+        int cpbase = Blocklayout.BlCpBase(brk, nb);
+        int p = 0;
+        while (p < RdFpCount(placed)) {
+            int box = RdFpAt(placed, p, RdFpBox());
+            int f = RdFpAt(placed, p, RdFpFrag());
+            int pg = RdFpAt(placed, p, RdFpPage());
+            int group = RdRepeatGroupOf(boxes, model, brk, cpbase, parent, box);
+            if (group >= 0) {
+                int row = p * RdLwStride();
+                int end = Fragment.FrAt(frags, f, Fragment.FfBreak());
+                int head = nb + box;
+                int q = Port.CellsAt(st, head);
+                if (Port.CellsAt(st, group) == -1) {
+                    if (Fragment.FrGroupOnce(frags, f) == 1) {
+                        Port.CellsSet(st, group, -2);
+                    } else {
+                        Port.CellsSet(st, group, pg);
+                    }
+                }
+                int first = Port.CellsAt(st, group);
+                if (first >= 0) {
+                    while ((q >= 0) && (Port.CellsAt(st, q) != end)) {
+                        q = Port.CellsAt(st, q + 1);
+                    }
+                    if (pg == first) {
+                        if (q < 0) {
+                            int old = Port.CellsAt(st, head);
+                            int at = Port.CellsLen(st);
+                            Port.CellsSet(st, head, at);
+                            Port.CellsPush(st, end);
+                            Port.CellsPush(st, old);
+                            Port.CellsAppend(st, windows, row, 5);
+                        }
+                    } else if (Tablepage.TpRepeated(pg - first) == 1) {
+                        int k = 0;
+                        int rules = RdLwAt(windows, p, RdLwRules());
+                        if (q >= 0) {
+                            while (k < 5) {
+                                Port.CellsSet(windows, row + k, Port.CellsAt(st, (q + 2) + k));
+                                k += 1;
+                            }
+                        }
+                        if (rules >= 0) {
+                            Port.CellsSet(windows, row + RdLwRules(), -1 - rules);
+                        }
+                    }
+                }
+            }
+            p += 1;
+        }
+        return p;
     }
     public static int RdTableRepeatWindowsWhole(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells brk, Port.Cells frags, Port.Cells placed, Port.Cells windows) {
         // D1612 (ST3): each repeated copy's original is the earliest placement

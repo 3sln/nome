@@ -33,10 +33,13 @@
             [nome.svgforeignbox :refer [fo-position]]
             [nome.inlinerect :refer [ir-image-place ir-cb-rects ir-block-strips]]
             [nome.geom :refer [gm-width]]
-            [nome.pjwindow :refer [pw-plan pw-pages pw-reasons pw-count]]
+            [nome.emitloop :refer [ep-window-reason]]
+            [nome.kwtable :refer [kwt-positioned]]
+            [nome.multicol :refer [mu-is-multicol]]
+            [nome.pjwindow :refer [pw-scrub pw-directory-open pw-directory-close pw-record pw-check pw-simple-text pw-restore pw-encode pw-plan pw-pages pw-reasons pw-count]]
             [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells cells-trim new-bytes bytes-blob
                                bytes-len bytes-at bytes-push blobs-at blobs-len]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill cells-append cells-release blob-u8 limit-of limit-breach]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill cells-append cells-swap cells-release blob-u8 limit-of limit-breach]]
             [nome.cssvalues :refer [ctx-fill vp-width vp-height vp-set]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.substitute :refer [su-text]]
@@ -51,7 +54,7 @@
             [nome.usedlen :refer [ul-font-size ul-lh-ctx ul-pct-add ul-length ul-shape-margin
                                   ul-radius-half-lh]]
             [nome.bundledfonts :refer [bf-pack-script bs-han]]
-            [nome.usedtext :refer [ut-sparse-count us-float-reference ut-writer us-shape-outside ut-from ut-to us-font-family ut-cjk-region
+            [nome.usedtext :refer [ut-word us-position ut-sparse-count us-float-reference ut-writer us-shape-outside ut-from ut-to us-font-family ut-cjk-region
                                    us-border-top-left-radius us-border-top-right-radius
                                    us-border-bottom-right-radius
                                    us-border-bottom-left-radius]]
@@ -59,14 +62,14 @@
             [nome.exclusion :refer [ex-parse-outside ex-rec-fn ex-rec-count ex-fn-box
                                     ex-push-image]]
             [nome.unitfaces :refer [uf-viewport-fill]]
-            [nome.blocklayout :refer [bm-at bm-count bm-float bm-block-pct bm-block-bound-pct]]
+            [nome.blocklayout :refer [bm-mc-width bm-mc-count bm-at bm-count bm-float bm-block-pct bm-block-bound-pct]]
             [nome.adjoin :refer [af-at af-flow]]
             [nome.sizing :refer [sz-auto]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-outer bf-inner bx-rank bx-ranked]]
             [nome.display :refer [ot-inline it-flow]]
             [nome.pagefloat :refer [pf-style-stride]]
             [nome.layoutbreak :refer [lb-fill lb-blank-blocks lb-page-floats lb-caption-pages lb-float-offset]]
-            [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-raw-packed fg-raw-dense fg-raw-swap-in fg-raw-swap-out fg-inset-flow fg-insets
+            [nome.flowpage :refer [fg-content fg-all-handed fg-adjust fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-raw-packed fg-raw-dense fg-raw-swap-in fg-raw-swap-out fg-inset-flow fg-insets
                                    fg-groups-init fg-nth-name fg-vgeo fg-past-frames fg-item-flags]]
             [nome.intrinsic :refer [in-fill-c in-fill-changed in-replace-changed in-fill-changed-x in-replace-changed-x]]
             [nome.footflow :refer [fl-init fl-widths fl-body-mask fl-run]]
@@ -82,7 +85,7 @@
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
-            [nome.round :refer [rd-blocking-float rd-follow-float rd-page-room rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-para-bands-of-x rd-para-bands-x rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing rd-line-windows-x
+            [nome.round :refer [rd-is-first rd-line-windows-core rd-repeat-begin rd-repeat-batch rd-blocking-float rd-follow-float rd-page-room rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-para-bands-of-x rd-para-bands-x rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing rd-line-windows-x
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
@@ -1975,6 +1978,70 @@
     (cells-push out (cells-len state)) (cells-append out state 0 (cells-len state))
     (return (cells-len pagefrags))))
 
+;; D1805. The final band walk still owns its round-wide scratch. Borrow
+;; that order once for the lifetime test and the joined decoration strips.
+;; No post-round position or line-window arena grows with the page count.
+(defn ^I32 pj-why-reusable [] (return 11))
+(defn ^I32 pj-why-round [] (return 12))
+(defn ^I32 pj-why-extra-placements [] (return 13))
+(defn ^I32 pj-why-text-record [] (return 14))
+(defn ^I32 pj-why-frame [] (return 15))
+(defn ^I32 pj-why-position [] (return 16))
+(defn ^I32 pj-why-multicol [] (return 17))
+
+(defn ^I32 pj-batch-reason [^I32 owned ^I32 pages ^I32 final-pass ^I32 layouts ^I32 early
+                            ^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs ^Cells text
+                            ^Blob t ^Cells rows ^Cells lens ^Cells imgs ^Cells cimg
+                            ^Cells model ^Cells placed ^Cells texts ^Cells atomics ^Cells stats
+                            ^Cells links ^Cells frames ^Cells insets ^I32 prog ^I32 mode ^Cells keys]
+  (if (or (== owned 0) (<= pages (pw-pages))) (return (pj-why-reusable)))
+  (if (or (== final-pass 0) (or (!= layouts 1) (== early 0))) (return (pj-why-round)))
+  (if (or (or (> (cells-len atomics) 0) (> (cells-len stats) 5))
+          (or (> (cells-len links) 0) (> (cells-len cimg) 0))) (return (pj-why-extra-placements)))
+  (if (== (pw-simple-text texts) 0) (return (pj-why-text-record)))
+  (if (== (fg-all-handed frames insets prog mode keys pages) 0) (return (pj-why-frame)))
+  (let [^:mut ^I32 b 0]
+    (while (< b (bx-count boxes))
+      (let [^I32 el (bx-at boxes b (bf-el))]
+        (if (and (>= el 0) (>= (ut-word t rows el (us-position) (kwt-positioned)) 0))
+          (return (pj-why-position)))
+        (if (== (mu-is-multicol (bm-at model b (bm-mc-width)) (bm-at model b (bm-mc-count))) 1)
+          (return (pj-why-multicol)))
+        (set b (+ b 1)))))
+  (return (ep-window-reason boxes kids nodes attrs text t rows lens imgs (new-cells) placed pages (new-cells))))
+
+(defn ^I32 pj-batches [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^:mut ^Cells model ^Cells frames
+                        ^Cells lines ^Cells heights ^Cells brk ^Cells intr ^Cells gridcols
+                        ^I32 tracks ^I32 tables ^Cells insets ^I32 prog ^I32 root ^I32 width ^I32 room
+                        ^I32 mode ^I32 dir ^Cells keys ^Cells vals ^Cells frags ^Cells links
+                        ^Cells roots ^Cells sizes ^I32 count
+                        ^:mut ^Cells index ^:mut ^Cells shapes ^:mut ^Cells bands]
+  (let [^Cells next (new-cells) ^Cells parent (new-cells) ^Cells repeats (new-cells)
+        ^Cells slots (new-cells) ^Cells xy (new-cells) ^I32 pages (cells-len roots)
+        ^:mut ^I32 pg 0]
+    (pw-directory-open index slots count)
+    (fg-content model boxes kids root width dir (new-cells))
+    (cells-fill next (bx-count boxes) 0)
+    (if (> tables 0) (rd-repeat-begin boxes kids parent repeats))
+    (while (< pg pages)
+      (let [^I32 begin pg ^:mut ^I32 stop (+ pg (pw-pages))
+            ^Cells local (new-cells) ^Cells windows (new-cells)]
+        (if (> stop pages) (set stop pages))
+        (while (< pg stop)
+          (do (rd-place-page-in frags links sizes model facts (cells-at roots pg) pg
+                                width room (rd-is-first pg) local)
+              (set pg (+ pg 1))))
+        (rd-line-windows-core frags local lines heights model brk next windows 0)
+        (fg-adjust boxes kids facts raw model frames local lines brk intr gridcols tracks tables
+                   insets prog root width mode dir keys vals windows begin stop)
+        (if (> tables 0) (rd-repeat-batch boxes model brk frags local windows parent repeats))
+        (let [^I32 many (rd-fp-count local)]
+          (pw-record local frags windows 0 many index slots xy shapes bands))
+        (if (== (rn-bg-oracle) 1)
+          (do (pw-scrub local) (pw-scrub windows)))
+        (cells-release local) (cells-release windows)))
+    (return (pw-directory-close index xy))))
+
 (defn ^I32 pj-run [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows ^Cells share
                              ^Cells sizes ^Cells lens ^Cells wmd ^Cells imgs
@@ -1993,7 +2060,7 @@
                              ^:mut ^Cells geo
                              ^I32 broot ^:mut ^I32 inline ^:mut ^I32 first-room
                              ^:mut ^I32 next-room ^I32 mode ^I32 dir ^I32 root
-                             ^I32 vw ^I32 vh ^Cells cimg ^I32 carry]
+                             ^I32 vw ^I32 vh ^Cells cimg ^I32 carry ^I32 owned]
   (comment "SPEC 2.2's loop over a document already cascaded and boxed:")
   (comment "the text, the shrink passes, then rounds until `nome.settle`")
   (comment "says the state settled or cycled, then every placement the")
@@ -2083,6 +2150,8 @@
         ^:mut ^I32 chase 0
         ^:mut ^I32 layouts 0
         ^:mut ^I32 pfloats 0 ^:mut ^I32 cache-early 0 ^:mut ^I32 cache-missed 0
+        ^Cells directory (new-cells) ^Cells shapes-out (new-cells) ^Cells bands-out (new-cells)
+        ^:mut ^I32 encoded 0 ^:mut ^I32 batch 0 ^:mut ^I32 sliced -1
         ^:mut ^I32 text-final 0 ^:mut ^I32 final-missed 0
         ^:mut ^I32 going 1]
     (comment "AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's")
@@ -2345,6 +2414,16 @@
           (cells-release tkept) (cells-release tlmpost) (cells-release tlbpost)
           (cells-release trtexts) (cells-release tlmemo)
           (set cache-early 1)))
+    (comment "The one-layout prediction excludes footnotes. Only a note")
+    (comment "binding reads runs during the flow. Give back the pass's")
+    (comment "dense glyphs now, even though page membership is not known.")
+    (if (and (and (== owned 1) (== (rn-bg-oracle) 0))
+             (and (and (== text-final 1) (== cache-early 1))
+                  (and (> (cells-len runs) 1048576) (== (pw-simple-text texts) 1))))
+      (let [^Cells stream (new-cells)]
+        (pw-encode texts runs stream)
+        (cells-swap runs stream) (cells-release stream) (cells-trim runs)
+        (set encoded 1)))
     (rd-bands-begin hist hix)
     (while (== going 1)
       (do (set layouts (+ layouts 1))
@@ -2452,6 +2531,8 @@
           (comment "return its last layout with a different round's state.")
           (if (and (== going 1) (>= rounds max-rounds))
             (limit-breach (lk-rounds) rounds))
+          (if (and (== going 1) (== encoded 1))
+            (do (pw-restore texts runs) (set encoded 0)))
           (comment "THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED.")
           (if (== going 1)
             (if (or (== (rd-bands-same next tbands) 0) (> xchanged 0))
@@ -2556,7 +2637,7 @@
     (cells-release frame-cycles) (cells-release origins) (cells-release tokens)
     (cells-release tcover) (cells-release tranges) (cells-release tff) (cells-release tfnm)
     (cells-release tftx) (cells-release tpd) (cells-release twc)
-    (cells-release rwindows) (cells-release rplaced) (cells-release pbudget)
+    (cells-release rwindows) (cells-release pbudget)
     (cells-release changed-paragraphs)
     (cells-release prior-sections) (cells-release prior-frags) (cells-release prior-links)
     (cells-release prior-results) (cells-release prior-roots)
@@ -2568,137 +2649,164 @@
     (comment "atomic inline (D927) and inline-block (D944) inside it.")
     (cells-drop placed 0)
     (cells-drop windows 0)
-    (rd-placements-in frags links pagefrags psizes model facts inline next-room placed)
-    (rd-place-out frags links noteout placed)
-    (if (== flow 1)
-      (let [^I32 window-prog (rd-projection-progression brk broot mode dir)]
-        (fg-windows boxes kids facts praw model pframes placed frags lines heights brk track-intr gridcols tracks tables
-                    pinsets window-prog broot inline mode dir hkeys hvals windows))
-      (do (rd-line-windows frags placed lines heights model brk (new-cells) windows)
+    (let [^I32 prog-out (rd-projection-progression brk broot mode dir)
+          ^I32 occurrences (rd-fp-count rplaced)
+          ^I32 batch-why (pj-batch-reason owned (cells-len pagefrags) text-final layouts cache-early
+                            boxes kids nodes attrs text t rows lens imgs cimg model rplaced texts atomics
+                            tstat tlinks pframes pinsets prog-out mode hkeys)]
+      (if (== batch-why 0)
+        (let [^Cells original (new-cells)]
+          (if (== (rn-bg-oracle) 1) (cells-append original frags 0 (cells-len frags)))
+          (bm-complete-fragment-edges model facts frags mode)
+          (ir-block-strips boxes kids model brk t rows frags rplaced)
+          (cells-release rplaced)
+          (set sliced (fr-sliced-count frags))
+          (pj-batches boxes kids facts praw model pframes lines heights brk track-intr gridcols
+                      tracks tables pinsets prog-out broot inline next-room mode dir hkeys hvals
+                      frags links pagefrags psizes occurrences directory shapes-out bands-out)
+          (set batch 1)
           (if (== (rn-bg-oracle) 1)
-            (let [^Cells w2 (new-cells)]
-              (rd-line-windows-whole frags placed lines heights model brk (new-cells) w2)
-              (if (== (pj-cells-same windows w2) 0)
-                (panic "BG1b oracle: the page-incremental line windows differ"))))))
-    (rd-column-rules frags links facts model brk placed windows)
-    (rd-place-atomics-wm frags placed atomics boxes model windows 0 wmd)
-    (let [^I32 ib-start (rd-fp-count placed)]
-      (rd-inline-blocks frags links results struts kidbuf cands (new-cells) boxes
-                        kids facts model flts brk lines intr heights placed
-                        atomics windows wmd mode dir)
-      (comment "AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own")
-      (comment "paragraphs are placed only now, so a picture or checkbox on")
-      (comment "one of their lines found no owner above and was never drawn.")
-      (rd-place-atomics-wm frags placed atomics boxes model windows ib-start wmd))
-    (comment "AND EVERY OUT-OF-FLOW BOX'S (P3.16): static positions first")
-    (comment "(D942), the fixed boxes on every page, then the absolute ones")
-    (comment "in their containing blocks against the WINNER's state.")
-    (let [^Cells fixed (new-cells)
-          ^Cells abs (new-cells)
-          ^Cells posn (new-cells)
-          ^Cells rel (new-cells)
-          ^Cells relpct (new-cells)]
-      (if (== (cells-len tsparse) 0) (lo-sparse nodes t rows tsparse))
-      (lo-positioned-rows-in boxes t rows lens wmd tsparse fixed abs posn rel relpct)
-      (tl-position boxes kids nodes t rows fixed abs posn rel)
-      (tl-inline-cb boxes kids nodes t rows fixed abs posn rel)
-      (fo-position boxes kids nodes abs posn)
-      (if (or (> (cells-len fixed) 0) (> (cells-len abs) 0))
-        (let [^Cells oof (new-cells)
-              ^Cells oftok (new-cells)
-              ^Cells poi (new-cells)
-              ^Cells pob (new-cells)
-              ^I32 used (cells-len pagefrags) ^I32 oof-start (rd-fp-count placed)
-              ^Cells depof (new-cells) ^Cells abs-origins (new-cells)]
-          (rd-statics frags links boxes kids model posn lines heights facts
-                      (new-cells) fixed 0 mode)
-          (rd-fixed frags links results struts kidbuf oof oftok cands poi pob
-                    boxes kids facts model flts brk lines intr heights fixed
-                    psizes used inline next-room mode dir)
-          (rd-place-out frags links oof placed)
-          (rd-statics frags links boxes kids model posn lines heights facts
-                      (new-cells) abs 1 mode)
-          (comment "D1491: and where that is past the parent's first fragment.")
-          (rd-statics-later frags links boxes kids model brk posn lines heights facts
-                            (new-cells) abs placed psizes next-room mode)
-          (comment "D1447: AN INLINE'S RECTANGLE for the boxes whose containing")
-          (comment "block it is (css-position-3 2.1), from the text pass's line")
-          (comment "pieces and the flow's placements.")
-          (let [^Cells icb (new-cells)]
-            (if (> (cells-len abs) 0)
-              (ir-cb-rects tstat boxes t rows model frags placed windows mode
-                           (gm-width inline first-room mode) icb))
-            (comment "BG1b (D1637): a flow page at a time, by each box's")
-            (comment "dependency page (`rd-absolute-paged`); `depof` keeps it.")
+            (do (pw-scrub frags) (cells-swap frags original))
+            (do (cells-swap placed directory) (cells-swap frags shapes-out)
+                (cells-release shapes-out) (cells-swap windows bands-out))))))
+    (cells-release rplaced)
+    (if (and (== encoded 1) (== batch 0)) (pw-restore texts runs))
+    (if (or (== batch 0) (== (rn-bg-oracle) 1))
+      (do
+        (rd-placements-in frags links pagefrags psizes model facts inline next-room placed)
+        (rd-place-out frags links noteout placed)
+        (if (== flow 1)
+          (let [^I32 window-prog (rd-projection-progression brk broot mode dir)]
+            (fg-windows boxes kids facts praw model pframes placed frags lines heights brk track-intr gridcols tracks tables
+                        pinsets window-prog broot inline mode dir hkeys hvals windows))
+          (do (rd-line-windows frags placed lines heights model brk (new-cells) windows)
+              (if (== (rn-bg-oracle) 1)
+                (let [^Cells w2 (new-cells)]
+                  (rd-line-windows-whole frags placed lines heights model brk (new-cells) w2)
+                  (if (== (pj-cells-same windows w2) 0)
+                    (panic "BG1b oracle: the page-incremental line windows differ"))))))
+        (rd-column-rules frags links facts model brk placed windows)
+        (rd-place-atomics-wm frags placed atomics boxes model windows 0 wmd)
+        (let [^I32 ib-start (rd-fp-count placed)]
+          (rd-inline-blocks frags links results struts kidbuf cands (new-cells) boxes
+                            kids facts model flts brk lines intr heights placed
+                            atomics windows wmd mode dir)
+          (comment "AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own")
+          (comment "paragraphs are placed only now, so a picture or checkbox on")
+          (comment "one of their lines found no owner above and was never drawn.")
+          (rd-place-atomics-wm frags placed atomics boxes model windows ib-start wmd))
+        (comment "AND EVERY OUT-OF-FLOW BOX'S (P3.16): static positions first")
+        (comment "(D942), the fixed boxes on every page, then the absolute ones")
+        (comment "in their containing blocks against the WINNER's state.")
+        (let [^Cells fixed (new-cells)
+              ^Cells abs (new-cells)
+              ^Cells posn (new-cells)
+              ^Cells rel (new-cells)
+              ^Cells relpct (new-cells)]
+          (if (== (cells-len tsparse) 0) (lo-sparse nodes t rows tsparse))
+          (lo-positioned-rows-in boxes t rows lens wmd tsparse fixed abs posn rel relpct)
+          (tl-position boxes kids nodes t rows fixed abs posn rel)
+          (tl-inline-cb boxes kids nodes t rows fixed abs posn rel)
+          (fo-position boxes kids nodes abs posn)
+          (if (or (> (cells-len fixed) 0) (> (cells-len abs) 0))
+            (let [^Cells oof (new-cells)
+                  ^Cells oftok (new-cells)
+                  ^Cells poi (new-cells)
+                  ^Cells pob (new-cells)
+                  ^I32 used (cells-len pagefrags) ^I32 oof-start (rd-fp-count placed)
+                  ^Cells depof (new-cells) ^Cells abs-origins (new-cells)]
+              (rd-statics frags links boxes kids model posn lines heights facts
+                          (new-cells) fixed 0 mode)
+              (rd-fixed frags links results struts kidbuf oof oftok cands poi pob
+                        boxes kids facts model flts brk lines intr heights fixed
+                        psizes used inline next-room mode dir)
+              (rd-place-out frags links oof placed)
+              (rd-statics frags links boxes kids model posn lines heights facts
+                          (new-cells) abs 1 mode)
+              (comment "D1491: and where that is past the parent's first fragment.")
+              (rd-statics-later frags links boxes kids model brk posn lines heights facts
+                                (new-cells) abs placed psizes next-room mode)
+              (comment "D1447: AN INLINE'S RECTANGLE for the boxes whose containing")
+              (comment "block it is (css-position-3 2.1), from the text pass's line")
+              (comment "pieces and the flow's placements.")
+              (let [^Cells icb (new-cells)]
+                (if (> (cells-len abs) 0)
+                  (ir-cb-rects tstat boxes t rows model frags placed windows mode
+                               (gm-width inline first-room mode) icb))
+                (comment "BG1b (D1637): a flow page at a time, by each box's")
+                (comment "dependency page (`rd-absolute-paged`); `depof` keeps it.")
+                (if (== (rn-bg-oracle) 1)
+                  (pj-abs-oracle frags links results struts kidbuf oftok cands poi pob
+                                 boxes kids facts model flts brk lines intr heights abs
+                                 posn out placed icb inline first-room mode dir used))
+                (rd-absolute-paged frags links results struts kidbuf oof oftok cands poi
+                                   pob (new-cells) boxes kids facts model flts brk lines
+                                   intr heights abs posn out placed icb inline first-room mode dir
+                                   used depof abs-origins))
+              (comment "B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL")
+              (comment "CONTAINING BLOCK REACHES, made blank after the flow's, with the")
+              (comment "fixed boxes on them. D1430: on the named-page and footnote path")
+              (comment "too (`flow` 1: a named page, `:nth()`, `:blank`, a footnote),")
+              (comment "which made none; its pages past the flow have no frame of their")
+              (comment "own and take the unnamed page's geometry.")
+              (let [^:mut ^I32 reach 0
+                    ^Cells oclip (new-cells)]
+                (lo-overflow-clips boxes nodes t rows oclip)
+                (set reach (rd-abs-pages frags links results struts kidbuf oof oftok
+                                         cands poi pob (new-cells) boxes kids facts
+                                         model flts brk lines intr heights abs posn
+                                         oclip psizes abs-origins out placed inline first-room next-room
+                                         mode dir))
+                (comment "BG1b (D1637): how far back the out-of-flow boxes paint.")
+                (pj-lag-max bglag (rd-abs-lag oof depof))
+                (pj-lag-max bglag (rd-fixed-lag boxes out fixed used))
+                (rd-place-out frags links oof placed)
+                (if (> reach used)
+                  (do (if (== flow 1)
+                        (fg-past-frames cpg cdt cdx cdb pcache pgroups (bytes-blob ptext) mode dir
+                                        (rd-projection-progression brk broot mode dir)
+                                        used reach pframes))
+                      (while (< (cells-len pagefrags) reach)
+                        (cells-push pagefrags -1))
+                      (rd-fixed-from frags links results struts kidbuf oof oftok cands
+                                     poi pob boxes kids facts model flts brk lines intr
+                                     heights fixed psizes used reach inline next-room
+                                     mode dir)
+                      (rd-place-out frags links oof placed))))
+              (comment "Atomic inlines owned by positioned paragraphs acquire their")
+              (comment "placements only after those paragraphs. Earlier owners are")
+              (comment "excluded, so normal-flow image commands remain byte-identical.")
+              (comment "Inline-blocks too, and in every document (D1223): it ran")
+              (comment "only beside an SVG or MathML, so a positioned box's")
+              (comment "inline-blocks and form controls were otherwise never drawn.")
+              (rd-inline-blocks-from frags links results struts kidbuf cands (new-cells) boxes kids facts model flts brk
+                                    lines intr heights placed atomics windows wmd mode dir oof-start)
+              (rd-place-atomics-wm frags placed atomics boxes model windows oof-start wmd)))
+          (ir-image-place tstat boxes t rows frags placed windows mode)
+          (comment "AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)")
+          (comment "against the containing block's laid-out size.")
+          (rd-rel-percent rel relpct boxes kids frags model placed (new-cells))
+          (sp-resolve boxes kids t rows lens wmd model frags placed inline first-room mode rel)
+          (rd-place-shift boxes kids rel (new-cells) placed)
+          (comment "D1758: the positioned rows given back where they are last read")
+          (comment "(a kin `let` holds them to the function's end in Rust).")
+          (cells-release fixed) (cells-release abs) (cells-release posn)
+          (cells-release rel) (cells-release relpct))
+        (bm-complete-fragment-edges model facts frags mode)
+        (comment "D1541: a box sliced over fragmentainers is drawn unbroken and cut.")
+        (ir-block-strips boxes kids model brk t rows frags placed)
+        (if (> tables 0)
+          (let [^Cells w3 (new-cells)]
             (if (== (rn-bg-oracle) 1)
-              (pj-abs-oracle frags links results struts kidbuf oftok cands poi pob
-                             boxes kids facts model flts brk lines intr heights abs
-                             posn out placed icb inline first-room mode dir used))
-            (rd-absolute-paged frags links results struts kidbuf oof oftok cands poi
-                               pob (new-cells) boxes kids facts model flts brk lines
-                               intr heights abs posn out placed icb inline first-room mode dir
-                               used depof abs-origins))
-          (comment "B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL")
-          (comment "CONTAINING BLOCK REACHES, made blank after the flow's, with the")
-          (comment "fixed boxes on them. D1430: on the named-page and footnote path")
-          (comment "too (`flow` 1: a named page, `:nth()`, `:blank`, a footnote),")
-          (comment "which made none; its pages past the flow have no frame of their")
-          (comment "own and take the unnamed page's geometry.")
-          (let [^:mut ^I32 reach 0
-                ^Cells oclip (new-cells)]
-            (lo-overflow-clips boxes nodes t rows oclip)
-            (set reach (rd-abs-pages frags links results struts kidbuf oof oftok
-                                     cands poi pob (new-cells) boxes kids facts
-                                     model flts brk lines intr heights abs posn
-                                     oclip psizes abs-origins out placed inline first-room next-room
-                                     mode dir))
-            (comment "BG1b (D1637): how far back the out-of-flow boxes paint.")
-            (pj-lag-max bglag (rd-abs-lag oof depof))
-            (pj-lag-max bglag (rd-fixed-lag boxes out fixed used))
-            (rd-place-out frags links oof placed)
-            (if (> reach used)
-              (do (if (== flow 1)
-                    (fg-past-frames cpg cdt cdx cdb pcache pgroups (bytes-blob ptext) mode dir
-                                    (rd-projection-progression brk broot mode dir)
-                                    used reach pframes))
-                  (while (< (cells-len pagefrags) reach)
-                    (cells-push pagefrags -1))
-                  (rd-fixed-from frags links results struts kidbuf oof oftok cands
-                                 poi pob boxes kids facts model flts brk lines intr
-                                 heights fixed psizes used reach inline next-room
-                                 mode dir)
-                  (rd-place-out frags links oof placed))))
-          (comment "Atomic inlines owned by positioned paragraphs acquire their")
-          (comment "placements only after those paragraphs. Earlier owners are")
-          (comment "excluded, so normal-flow image commands remain byte-identical.")
-          (comment "Inline-blocks too, and in every document (D1223): it ran")
-          (comment "only beside an SVG or MathML, so a positioned box's")
-          (comment "inline-blocks and form controls were otherwise never drawn.")
-          (rd-inline-blocks-from frags links results struts kidbuf cands (new-cells) boxes kids facts model flts brk
-                                lines intr heights placed atomics windows wmd mode dir oof-start)
-          (rd-place-atomics-wm frags placed atomics boxes model windows oof-start wmd)))
-      (ir-image-place tstat boxes t rows frags placed windows mode)
-      (comment "AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)")
-      (comment "against the containing block's laid-out size.")
-      (rd-rel-percent rel relpct boxes kids frags model placed (new-cells))
-      (sp-resolve boxes kids t rows lens wmd model frags placed inline first-room mode rel)
-      (rd-place-shift boxes kids rel (new-cells) placed)
-      (comment "D1758: the positioned rows given back where they are last read")
-      (comment "(a kin `let` holds them to the function's end in Rust).")
-      (cells-release fixed) (cells-release abs) (cells-release posn)
-      (cells-release rel) (cells-release relpct))
-    (bm-complete-fragment-edges model facts frags mode)
-    (comment "D1541: a box sliced over fragmentainers is drawn unbroken and cut.")
-    (ir-block-strips boxes kids model brk t rows frags placed)
-    (if (> tables 0)
-      (let [^Cells w3 (new-cells)]
-        (if (== (rn-bg-oracle) 1)
-          (do (cells-append w3 windows 0 (cells-len windows))
-              (rd-table-repeat-windows-whole boxes kids model brk frags placed w3)))
-        (rd-table-repeat-windows boxes kids model brk frags placed windows)
-        (if (== (rn-bg-oracle) 1)
-          (if (== (pj-cells-same windows w3) 0)
-            (panic "BG1b oracle: the page-incremental table repeat windows differ")))))
+              (do (cells-append w3 windows 0 (cells-len windows))
+                  (rd-table-repeat-windows-whole boxes kids model brk frags placed w3)))
+            (rd-table-repeat-windows boxes kids model brk frags placed windows)
+            (if (== (rn-bg-oracle) 1)
+              (if (== (pj-cells-same windows w3) 0)
+                (panic "BG1b oracle: the page-incremental table repeat windows differ")))))
+        (if (== batch 1)
+          (if (== (pw-check placed frags windows directory shapes-out bands-out) 0)
+            (panic "D1805: placement, fragment or line window differs from whole projection")))))
     (let [^:mut ^I32 u 0]
       (while (< u (cells-len funi))
         (do (cells-push uni (cells-at funi u)) (set u (+ u 1)))))
@@ -2826,7 +2934,12 @@
         (fpd-frames geo pframes pmask)))
     (comment "AND WHICH FEATURE CLUSTERS THE TOUNICODE MAP ALREADY NAMES (R3),")
     (comment "once every pair the projection makes is made.")
-    (tp-plain-clusters texts runs uni (bx-count boxes))
+    (if (and (== batch 1) (== (rn-bg-oracle) 0))
+      (if (== encoded 0)
+        (let [^Cells packed (new-cells)]
+          (pw-encode texts runs packed)
+          (cells-swap runs packed) (cells-release packed) (cells-trim runs)))
+      (tp-plain-clusters texts runs uni (bx-count boxes)))
     (comment "AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).")
     (xp-end nodes text xsave)
     (cells-drop info 0)
@@ -2844,7 +2957,8 @@
     (cells-push info (cells-at tstat (tc-stat-replayed)))
     (cells-push info (cells-at tstat (tc-stat-forgot)))
     (cells-push info (rd-projection-progression brk broot mode dir))
-    (cells-push info (fr-sliced-count frags))
+    (if (< sliced 0) (set sliced (fr-sliced-count frags)))
+    (cells-push info sliced)
     (let [^I32 nm (tf-missing-listed tmemo) ^:mut ^I32 mi 0]
       (cells-push info nm)
       (cells-push info (tf-missing-more tmemo))
@@ -2936,7 +3050,7 @@
                              ^I32 broot ^I32 inline ^I32 first-room
                              ^I32 next-room ^I32 mode ^I32 dir ^I32 root
                              ^Cells share ^I32 vw ^I32 vh ^:mut ^Cells vp
-                             ^Cells cimg ^Cells skeys ^Blobs spics]
+                             ^Cells cimg ^Cells skeys ^Blobs spics ^I32 owned]
   (comment "SPEC 2.2's loop, every host's one call (D1226). The host filled")
   (comment "`sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the")
   (comment "`pj-viewport-guess` it made before the box tree (`vw` by `vh`,")
@@ -2976,7 +3090,7 @@
                              fdesc fspan facts model brk shapes gnames gtext auto tlinks
                              frags placed windows texts runs uni out info cpg cdt cdx cdb
                              pgen pimg gcx style sindex cnames ctext geo broot inline
-                             first-room next-room mode dir root w h cimg carry))
+                             first-room next-room mode dir root w h cimg carry owned))
             (if (< got 0) (set carry (cells-at info 0))))
           (set tries (+ tries 1))))
     (return got)))

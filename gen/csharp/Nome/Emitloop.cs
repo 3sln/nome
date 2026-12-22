@@ -259,7 +259,7 @@ internal static class Emitloop {
     internal static int EpWhyColumnRules() {
         return 10;
     }
-    internal static int EpWindowReason(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells imgs, Port.Cells bgx, Port.Cells placed, int pages, Port.Cells plan) {
+    public static int EpWindowReason(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells imgs, Port.Cells bgx, Port.Cells placed, int pages, Port.Cells plan) {
         // Check before committing to the PDF path. The direct display list,
         // prepared SVG and other formats still consume global box ids.
         if ((pages <= 0) || (Settings.SkOf(Settings.SkOutputFormat()) != 0)) {
@@ -1628,9 +1628,64 @@ internal static class Emitloop {
         return EpPagesColour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, Port.NewCells(), Port.NewCells(), EpOneUp());
     }
     public static int EpPagesColour(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap) {
-        return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, Port.NewCells(), Port.NewCells(), 0, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.BytesBlob(Port.NewBytes()), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
+        return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, Port.NewCells(), Port.NewCells(), 0, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.BytesBlob(Port.NewBytes()), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
-    public static int EpPagesFile(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap, Port.Cells @out, Port.Cells xref, int flush, Port.Cells pics, Port.Cells plan, Port.Cells recipe, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells fontSizes, Port.Cells lens, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
+    internal static int EpProjectTapes(Port.Cells steps, Port.Cells index, Port.Cells shapes, Port.Cells bands, Port.Cells texts, Port.Cells packed, Port.Cells active, Port.Cells keys, Port.Cells vals, Port.Cells colours, Port.Cells borders, Port.Cells radii, int first, int pg, int end, int mode, Port.Cells ix, Port.Cells geo, Port.Cells tags, Port.Cells tapes, Port.Cells spans, Port.Cells path, Port.Cells quad, Port.Cells tape) {
+        // Only indexed documents enter here, so occurrences are in page
+        // order. Advance the cursor from the last batch, including blanks.
+        int stop = first;
+        Port.Cells local = Port.NewCells();
+        Port.Cells frags = Port.NewCells();
+        Port.Cells windows = Port.NewCells();
+        Port.Cells rows = Port.NewCells();
+        Port.Cells runs = Port.NewCells();
+        while ((stop < Round.RdFpCount(index)) && (Round.RdFpAt(index, stop, Round.RdFpPage()) < end)) {
+            stop += 1;
+        }
+        Pjwindow.PwExpand(index, shapes, bands, first, stop, local, frags, windows);
+        Pjwindow.PwDecode(active, texts, packed, rows, runs);
+        Textpass.TpPlainMark(rows, runs, keys, vals, Port.CellsLen(active));
+        Port.CellsSet(ix, 5, -1 - first);
+        EpTapeWindow(steps, local, windows, frags, colours, borders, radii, rows, runs, Port.NewCells(), Port.NewCells(), pg, end, mode, ix, geo, tags, tapes, spans, path, quad, tape);
+        Port.CellsSet(ix, 5, 1);
+        if (Running.RnBgOracle() == 1) {
+            Pjwindow.PwScrub(local);
+            Pjwindow.PwScrub(frags);
+            Pjwindow.PwScrub(windows);
+            Pjwindow.PwScrub(rows);
+            Pjwindow.PwScrub(runs);
+        }
+        Port.CellsRelease(local);
+        Port.CellsRelease(frags);
+        Port.CellsRelease(windows);
+        Port.CellsRelease(rows);
+        Port.CellsRelease(runs);
+        return stop;
+    }
+    internal static int EpProjectOracle(Port.Cells placed, Port.Cells frags, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells index, Port.Cells shapes, Port.Cells bands, Port.Cells copyRows, Port.Cells packed) {
+        if (Pjwindow.PwSimpleText(texts) == 0) {
+            return 0;
+        }
+        int i = 0;
+        int page = 0;
+        Port.Cells slots = Port.NewCells();
+        Port.Cells xy = Port.NewCells();
+        while (i < Round.RdFpCount(placed)) {
+            int pg = Round.RdFpAt(placed, i, Round.RdFpPage());
+            if ((pg < page) || (i >= (Port.CellsLen(windows) / Round.RdLwStride()))) {
+                return 0;
+            }
+            page = pg;
+            i += 1;
+        }
+        Pjwindow.PwDirectoryOpen(index, slots, i);
+        Pjwindow.PwRecord(placed, frags, windows, 0, i, index, slots, xy, shapes, bands);
+        Pjwindow.PwDirectoryClose(index, xy);
+        Port.CellsAppend(copyRows, texts, 0, Port.CellsLen(texts));
+        Pjwindow.PwEncode(copyRows, runs, packed);
+        return 1;
+    }
+    public static int EpPagesFile(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap, Port.Cells @out, Port.Cells xref, int flush, Port.Cells pics, Port.Cells plan, Port.Cells recipe, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells fontSizes, Port.Cells lens, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells uni) {
         // `ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each
         // window's content streams written into it as the window flushes.
         // Every page's display list as a content stream: the area moved
@@ -1713,6 +1768,15 @@ internal static class Emitloop {
         Port.Cells gridEdges = Port.NewCells();
         Port.Cells orig = Port.NewCells();
         Port.Cells resume = Port.NewCells();
+        Port.Cells ckeys = Port.NewCells();
+        Port.Cells cvals = Port.NewCells();
+        Port.Cells odir = Port.NewCells();
+        Port.Cells oshapes = Port.NewCells();
+        Port.Cells obands = Port.NewCells();
+        Port.Cells otexts = Port.NewCells();
+        Port.Cells opacked = Port.NewCells();
+        int replay = 0;
+        int firstRow = 0;
         int dims = Port.CellsLen(recipe) - 3;
         int @base = 0;
         int pg = 0;
@@ -1724,6 +1788,12 @@ internal static class Emitloop {
         if (dims >= 0) {
             Port.Cells order = Port.NewCells();
             Port.Cells ranks = Port.NewCells();
+            if (Running.RnBgOracle() == 1) {
+                replay = EpProjectOracle(placed, frags, windows, texts, runs, odir, oshapes, obands, otexts, opacked);
+            }
+            if ((replay == 1) || (Round.RdIndexed(placed) == 1)) {
+                Textpass.TpPlainIndex(uni, ckeys, cvals);
+            }
             Pjwindow.PwBuckets(recipe, boxes, buckets);
             Paintfill.PfPaintBoxes(boxes, kids, nodes, t, rows, lens, Port.NewCells(), order);
             Layoutfill.LoOrderRanks(boxes, kids, t, rows, ranks);
@@ -1745,6 +1815,9 @@ internal static class Emitloop {
                 if (wend > pages) {
                     wend = pages;
                 }
+                if ((replay == 1) && (pg > 0)) {
+                    Pjwindow.PwRetire(recipe, pg, firstRow, odir, oshapes, obands, otexts, opacked);
+                }
                 if (dims >= 0) {
                     Pjwindow.PwSelect(recipe, boxes, buckets, pg, active, local, wix, @base);
                     Paintfill.PfBoxRows(local, nodes, t, rows, fontSizes, lens, Port.CellsAt(recipe, dims), Port.CellsAt(recipe, dims + 1), Port.CellsAt(recipe, dims + 2), wcol, wbor, wrad);
@@ -1752,7 +1825,13 @@ internal static class Emitloop {
                     Dlbuild.DbWindowPadding(placed, frags, byPage, wix, pg, wend, wcol);
                     // With no pictures the canonical absent lattice and
                     // image ids are -1, including for an empty arena.
-                    EpTapeWindow(wsteps, placed, windows, frags, wcol, wbor, wrad, texts, runs, Port.NewCells(), Port.NewCells(), pg, wend, mode, wix, geo, tags, tapes, tspans, path, quad, tape);
+                    if (Round.RdIndexed(placed) == 1) {
+                        firstRow = EpProjectTapes(wsteps, placed, frags, windows, texts, runs, active, ckeys, cvals, wcol, wbor, wrad, firstRow, pg, wend, mode, wix, geo, tags, tapes, tspans, path, quad, tape);
+                    } else if (replay == 1) {
+                        firstRow = EpProjectTapes(wsteps, odir, oshapes, obands, otexts, opacked, active, ckeys, cvals, wcol, wbor, wrad, firstRow, pg, wend, mode, wix, geo, tags, tapes, tspans, path, quad, tape);
+                    } else {
+                        EpTapeWindow(wsteps, placed, windows, frags, wcol, wbor, wrad, texts, runs, Port.NewCells(), Port.NewCells(), pg, wend, mode, wix, geo, tags, tapes, tspans, path, quad, tape);
+                    }
                     Port.CellsRelease(local);
                     Port.CellsRelease(wcol);
                     Port.CellsRelease(wbor);

@@ -3477,3 +3477,238 @@ heaps exceed this run's budget. ST7 remains open. The next cut needs
 the round's placements, runs and fragment state to become window-owned
 too, so the tape producer can operate inside the round without retaining
 the whole projection alongside it.
+
+## 28. The post-round projection by window (D1805, D1806)
+
+### 28.1 Which rows have a last reader
+
+The split between the last round and paint is still real. Layout needs
+the round's page and band digests before it can declare a winner. The
+table painter asks for the last position of each column line, potentially
+from a later window. Margin content can change the final ToUnicode map.
+The implementation keeps three pieces across this interval.
+
+* The last round still builds fragments, links and scratch placements.
+  Borrow the latter for the lifetime check and joined strips and release
+  them. Walk the page roots again, at most 64 at a time. Each walk starts
+  at its first root. The geometry lookup is restricted to those pages and
+  must hit the frame cache. Keep a paragraph's next line and the first
+  values for each repeating box and break token. A repeat copies five
+  fields and retains its own geometry adjustment.
+* Each placement becomes a page, source box and shape number. The shape
+  owns its two coordinates, paint geometry and line window. A bounded
+  search compares the retained fields before sharing a record. A miss
+  adds a record. The number of distinct shapes can still be linear, and
+  a split report shares fewer records than a single ledger. The grid,
+  bookmark and paint indexes read this representation. For the tape jobs
+  the sorted placement lists still contain global ordinals. Subtract the
+  batch start in the binary search and never read a page outside the
+  expanded interval.
+* The final text pass still writes dense runs. When it predicts just one
+  layout with no footnotes, the flow cannot bind a call from these runs.
+  Above a million cells, encode them before the round. Smaller eligible
+  jobs encode at handoff. A nonnegative x below 65,536 and y below 32,768
+  fit in one word. A one-character source cluster and its plain bit do too.
+  Escapes keep full coordinates and complex source records. On reflow or
+  fallback, restore all text rows with relocated offsets. After margin
+  layout, build the plain-cluster lookup once and mark just the active
+  runs before painting each batch.
+
+Only the host knows that a document belongs to a render. Its one extra
+argument protects reusable projections. D1789's painter exclusions still
+apply, as do the single-window limit and D1743's final-pass restriction.
+The public projection and direct display lists remain whole.
+The first applicable reason in `pj-batch-reason` chooses the ordinary
+projection. A job can still use the D1789 painter when that painter's
+own conditions hold.
+
+| Reason | What prevents the cut |
+| --- | --- |
+| `pj-why-reusable` | The caller retains the projection or the job fits in one window. |
+| `pj-why-round` | The final text or single-layout prediction is absent, or another layout ran. |
+| `pj-why-extra-placements` | Inline atomics, inline rectangles, text links or CSS picture data need other rows. |
+| `pj-why-text-record` | Math, decorations, clipping, upright flags or a variable-length tail need another run format. |
+| `pj-why-frame` | At least one page lacks a cached geometry. |
+| `pj-why-position`, `pj-why-multicol` | Positioned or multicolumn descendants have their own placement pass. |
+| D1789 `ep-why-*` | Direct output, structure or forms, effects, clips, pictures, column rules, interleaved grids, excessive carry or incompatible page coverage. |
+
+The BG build checks placement order, coordinates, fragment paint fields
+and line windows against the whole post-round stage. It also runs the
+tape comparison after poisoning earlier occurrences, the shapes and line
+windows with no further use, and the glyph segments of expired boxes.
+The table painter can still use its separate reference. The four-host
+split report compares the single-use PDF to the staged Go oracle.
+The initial comparison caught the block strip's missing axis, which made
+the first ledger page draw additional clips.
+
+### 28.2 Work and measurements
+
+The expansion law checks every page and box id with source order reversed
+and all pages sharing one shape. The loop visits 4,096 and 16,384 rows.
+An additional full directory walk per batch gives 266,240 and 4,210,688
+visits, a ratio of 15.82 against the bound of 8. The production loop
+has a ratio of 4.
+
+A change from strict to inclusive comparison at the strip-axis field
+and a modulus of 65,535 in the glyph decoder each compiled and tripped
+the whole-tape comparison on a 131-page ledger. The clean render and
+the BG build both produced stream SHA-1
+`259241e5547620b6f1a87c90e420c637b5e9b7dc`.
+
+The before driver is 09a42538c. Both builds use §27's instrumentation.
+For Rust, add the D1758 counting allocator, insert the D1750 marks
+with the extended deflater call and run D1758's arena inventory.
+For Go use the [phase sampler](data/d1789/gomarks.sh). The Rust build also marks the
+boundaries of packing and the post-round walk. The live counter includes outstanding
+allocations at their requested size. The arena inventory lists reserved
+and used space at selected marks. Go samples heap object bytes every
+5 ms and at stage boundaries with GOGC=20 and GOMEMLIMIT=12500MiB.
+The sampled maximum includes garbage. The OS footprint can be lower
+than either heap reading.
+
+One large render ran at a time. The reporting unit is an actual page.
+The three single tables use financial.py targets 2000, 10000 and
+20000. Split uses targets 2000 and 10000 with 60 rows per table.
+The shadow ledger uses --shadow dsd. NOME_RENDER_LAZY=1 invokes the
+render entry point for both eager HTML and lazy DSD. A staged projection
+or the CSV cursor would have different ownership. Hash and discard
+the driver stream. CPU is user plus system seconds from macOS time -l.
+Large cases are individual observations interleaved across cases,
+hosts and builds. CPU and footprint can move with system load.
+Books and the per-process arm of bench/path10x/smalldocs.sh use
+three interleaved trials, alternating the build order. Report medians.
+For the 40 small documents, CPU is summed, peak is the largest
+per-process peak and memory per page divides summed peaks by total
+pages. The measurements include startup.
+
+[Measurements](data/d1805/measurements.txt) include all phase maxima,
+footprints, instruction counts, stream hashes and projection sizes.
+[Phase marks and arena inventory](data/d1805/arenas.txt) retain the
+breakdown around the large peaks. Each pair below is before / after.
+
+| Workload | Pages | Heap MiB | MiB/page | MB/page | Footprint MiB | CPU s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ledger 2k Rust | 1977 | 1237.4 / 1224.0 | 0.626 / 0.619 | 0.656 / 0.649 | 898.4 / 972.7 | 25.49 / 25.59 |
+| Ledger 2k Go | 1977 | 1562.7 / 1591.1 | 0.790 / 0.805 | 0.829 / 0.844 | 1770.1 / 1767.7 | 46.67 / 46.48 |
+| Ledger 10k Rust | 10724 | 5461.7 / 5415.8 | 0.509 / 0.505 | 0.534 / 0.530 | 4596.2 / 4849.5 | 117.68 / 123.82 |
+| Ledger 10k Go | 10724 | 7477.5 / 7187.0 | 0.697 / 0.670 | 0.731 / 0.703 | 8259.3 / 7614.4 | 276.11 / 316.05 |
+| Ledger 30k Rust | 30312 | 10972.2 / 10745.1 | 0.362 / 0.354 | 0.380 / 0.372 | 10147.2 / 10269.0 | 411.04 / 371.11 |
+| Ledger 30k Go | 30312 | 12993.2 / 13006.5 | 0.429 / 0.429 | 0.449 / 0.450 | 13324.8 / 13326.3 | 741.22 / 723.08 |
+| Split 2k Rust | 1996 | 1939.2 / 1926.6 | 0.972 / 0.965 | 1.019 / 1.012 | 1692.4 / 1499.9 | 40.97 / 40.67 |
+| Split 2k Go | 1996 | 2619.3 / 2522.3 | 1.312 / 1.264 | 1.376 / 1.325 | 2826.5 / 2789.7 | 71.31 / 73.26 |
+| Split 10k Rust | 9971 | 9589.4 / 9570.9 | 0.962 / 0.960 | 1.008 / 1.007 | 8976.3 / 9084.3 | 294.44 / 315.51 |
+| Split 10k Go | 9971 | 11876.6 / 11876.9 | 1.191 / 1.191 | 1.249 / 1.249 | 12500.6 / 12507.7 | 597.12 / 697.66 |
+| DSD 10k Rust | 10724 | 5462.9 / 5415.8 | 0.509 / 0.505 | 0.534 / 0.530 | 4604.4 / 4383.7 | 145.62 / 159.52 |
+| DSD 10k Go | 10724 | 7477.5 / 7199.7 | 0.697 / 0.671 | 0.731 / 0.704 | 8281.4 / 7694.5 | 314.43 / 321.97 |
+| Book 24 Rust | 170 | 66.4 / 66.4 | 0.391 / 0.391 | 0.410 / 0.410 | 64.3 / 62.4 | 1.00 / 1.01 |
+| Book 24 Go | 170 | 73.2 / 73.2 | 0.431 / 0.431 | 0.452 / 0.452 | 90.1 / 94.6 | 1.93 / 1.97 |
+| Book 96 Rust | 675 | 250.0 / 250.0 | 0.370 / 0.370 | 0.388 / 0.388 | 191.4 / 201.9 | 3.78 / 3.92 |
+| Book 96 Go | 675 | 340.2 / 339.3 | 0.504 / 0.503 | 0.528 / 0.527 | 355.5 / 388.7 | 8.40 / 8.04 |
+| Small ×40 Rust | 42 | 7.2 / 7.2 | 6.179 / 6.181 | 6.479 / 6.481 | 10.4 / 10.1 | 0.69 / 0.70 |
+| Small ×40 Go | 42 | 8.6 / 8.9 | 7.040 / 7.114 | 7.382 / 7.460 | 15.9 / 16.0 | 1.79 / 1.79 |
+
+### 28.3 Where the peak moved
+
+Phase maxima are in MiB. Host ends on entry to the projection loop.
+Post covers settlement through entry to emission. Setup covers the
+start of emission through the first page batch. Finish includes the
+final file operations for Rust and the sample after emission for Go.
+
+| Workload | Count | Host | Prelude | Rounds | Post | Setup | Pages | Finish |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ledger 2k Rust | 1977 | 947.0 / 947.0 | 1224.0 / 1224.0 | 1237.4 / 1139.1 | 1204.6 / 1109.8 | 790.4 / 628.0 | 1120.9 / 968.0 | 809.7 / 646.5 |
+| Ledger 2k Go | 1977 | 1125.6 / 1125.6 | 1517.5 / 1591.1 | 1562.7 / 1401.3 | 1408.3 / 1312.4 | 1105.9 / 882.3 | 1340.8 / 1137.6 | 1277.3 / 965.3 |
+| Ledger 10k Rust | 10724 | 4186.6 / 4186.6 | 5415.8 / 5415.8 | 5461.7 / 5128.7 | 5417.3 / 4998.4 | 3575.3 / 2808.9 | 4948.2 / 4189.9 | 3781.5 / 3015.1 |
+| Ledger 10k Go | 10724 | 4755.8 / 4755.8 | 6764.8 / 7095.3 | 7477.5 / 7187.0 | 6501.1 / 6056.4 | 5186.0 / 4108.1 | 5924.1 / 4857.7 | 4052.9 / 3279.3 |
+| Ledger 30k Rust | 30312 | 8650.4 / 8650.4 | 10745.1 / 10745.1 | 10972.2 / 10334.3 | 10895.7 / 10108.0 | 7244.4 / 5618.0 | 9855.9 / 8236.7 | 7605.1 / 5978.3 |
+| Ledger 30k Go | 30312 | 9483.5 / 9483.5 | 12993.2 / 13006.5 | 12333.1 / 12311.8 | 12798.5 / 11868.6 | 10093.0 / 8542.8 | 12031.4 / 10023.7 | 11668.1 / 9303.0 |
+| Split 2k Rust | 1996 | 1481.1 / 1481.1 | 1926.6 / 1926.6 | 1939.2 / 1796.9 | 1884.5 / 1737.8 | 1233.2 / 1032.7 | 1645.4 / 1460.8 | 1280.5 / 1080.6 |
+| Split 2k Go | 1996 | 1649.9 / 1736.8 | 2375.7 / 2493.7 | 2619.3 / 2522.3 | 2479.2 / 2125.7 | 1714.8 / 1498.7 | 1996.3 / 1749.3 | 1852.5 / 1701.2 |
+| Split 10k Rust | 9971 | 7202.1 / 7202.1 | 9570.9 / 9570.9 | 9589.4 / 8895.4 | 9412.7 / 8851.1 | 6205.9 / 5368.1 | 7766.2 / 6938.1 | 6333.5 / 5495.9 |
+| Split 10k Go | 9971 | 8456.3 / 8456.3 | 11876.6 / 11876.9 | 11859.2 / 10881.1 | 11480.4 / 10866.8 | 9261.8 / 8234.0 | 9686.4 / 8762.0 | 9521.7 / 5765.7 |
+| DSD 10k Rust | 10724 | 4186.6 / 4186.6 | 5415.8 / 5415.8 | 5462.9 / 5129.9 | 5419.1 / 5000.2 | 3577.0 / 2810.5 | 4949.8 / 4191.5 | 3783.1 / 3016.8 |
+| DSD 10k Go | 10724 | 4755.8 / 4755.8 | 6764.9 / 7095.2 | 7477.5 / 7199.7 | 6547.0 / 6048.7 | 5186.6 / 4100.6 | 5905.3 / 4846.2 | 4051.2 / 3282.7 |
+| Book 24 Rust | 170 | 25.1 / 25.1 | 57.1 / 57.1 | 66.4 / 66.4 | 63.9 / 63.9 | 26.9 / 26.9 | 56.2 / 56.2 | 33.3 / 33.3 |
+| Book 24 Go | 170 | 26.6 / 26.8 | 73.2 / 73.2 | 68.0 / 67.8 | 67.7 / 68.4 | 39.1 / 40.8 | 67.7 / 65.4 | 36.2 / 35.5 |
+| Book 96 Rust | 675 | 83.2 / 83.2 | 201.8 / 201.8 | 250.0 / 250.0 | 239.4 / 239.4 | 98.9 / 98.9 | 143.3 / 143.3 | 111.5 / 111.5 |
+| Book 96 Go | 675 | 97.1 / 96.3 | 306.0 / 305.6 | 340.2 / 339.3 | 309.8 / 309.9 | 152.8 / 151.0 | 163.3 / 164.2 | 108.7 / 118.5 |
+| Small ×40 Rust | 42 | 2.3 / 2.3 | 2.5 / 2.5 | 2.4 / 2.4 | 2.4 / 2.4 | 2.3 / 2.3 | 7.2 / 7.2 | 3.6 / 3.6 |
+| Small ×40 Go | 42 | 3.5 / 3.6 | 4.0 / 3.9 | 3.8 / 3.7 | 3.9 / 3.7 | 7.3 / 7.3 | 8.6 / 8.9 | 5.6 / 4.8 |
+
+Rust peaks at 10,745.1 MiB before packing on the 30,312-page ledger.
+The two builds reach the same prelude high. The repeat of the baseline
+puts the round peak at 10,972.2 MiB, above §27's 10,744.4. The later
+10,895.7 MiB peak reproduces exactly. The figures above use this
+paired baseline throughout. At prelude exit the layout model still
+reserves 1,440.6 MiB, facts 740.9, nodes 576.2 and style 561.4. By
+the end of the flow, fragment storage reserves 835.5, round line
+windows 250.9 and round placements 154.8. The post-round producer
+itself peaks at 9,643.0 after the eligibility check and strip walk.
+
+At emit entry, the projection shrinks from 3,044.6 to 1,418.2 MiB.
+These are the reserved MiB of its main arenas.
+
+| Input | Glyphs | Fragments | Placements | Line windows | Text records |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ledger 30k | 1,170.5 / 596.5 | 774.0 / 15.3 | 125.4 / 76.5 | 250.9 / 6.1 | 493.9 / 493.9 |
+| Split 10k | 1,052.4 / 534.5 | 542.8 / 308.6 | 97.4 / 83.1 | 194.8 / 123.4 | 433.6 / 433.6 |
+
+The large ledger has 6,575,943 occurrences and 160,436 stored shapes.
+The large split report has 5,105,974 occurrences and 3,235,570 shapes.
+Its projection goes from 2,464.0 to 1,626.4 MiB. Duplicate geometry is
+a useful saving on ledgers. It cannot be relied on for an asymptotic
+bound. The table grids, per-box text records, encoded glyphs and the
+input to the last round also grow with the document.
+
+Go peaks in the prelude at 30,312 pages. Its sampled heap rises by
+13.3 MiB even though the post-round peak falls by 929.9 MiB and the
+page-writing peak by 2,007.7 MiB. At 10,724 pages the high is still
+in the round, both on eager and DSD input. Packing can temporarily
+put the new stream beside garbage from the previous pass. The split
+report also peaks in the prelude at 9,971 pages. All six large cases
+took the directory path. The two books retained the ordinary projection
+and small jobs fit one window.
+
+Treat the CPU column with care. At 30,312 pages retired instructions
+rose from 3.514 to 3.537 trillion on Rust and from 6.853 to 6.901
+trillion on Go, despite lower CPU seconds on both. The 10,724-page Go
+ledger took 14% more CPU seconds and the large Go split report 17%
+more, with instruction increases below 1% and slightly fewer cycles on
+both. The paired readings give no consistent speedup. The short tests
+also include the per-process timer's rounding to hundredths of a second.
+
+### 28.4 Estimating 50,000 pages
+
+Use the slope between 10,724 and 30,312 actual ledger pages and extend
+by 19,688 pages. For lazy DSD add the measured difference at 10,724
+pages. The GC soft target, system load and any change in row density
+or in the limiting phase can move these estimates.
+
+| Host | Marginal heap / footprint MiB per page | Eager heap / footprint MiB | Lazy heap / footprint MiB | Eager / lazy CPU s | Eager / lazy footprint GB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Rust before | 0.281 / 0.283 | 16,511 / 15,727 | 16,512 / 15,735 | 706 / 734 | 16.5 / 16.5 |
+| Rust after | 0.272 / 0.277 | 16,102 / 15,716 | 16,102 / 15,250 | 620 / 655 | 16.5 / 16.0 |
+| Go before | 0.282 / 0.259 | 18,537 / 18,416 | 18,537 / 18,438 | 1209 / 1247 | 19.3 / 19.3 |
+| Go after | 0.297 / 0.292 | 18,856 / 19,067 | 18,868 / 19,148 | 1132 / 1138 | 20.0 / 20.1 |
+
+The estimated Go heap rises because the measured 10,724-page peak
+fell and the 30,312-page peak barely moved. Extending the resulting
+steeper slope through a change of peak phase is especially uncertain.
+The footprint differences between eager and lazy reflect the single
+DSD comparison. The largest measured OS footprint was 13,326.3 MiB.
+Neither 50,000-page projection fits the budget for a direct run.
+
+D1760's target of roughly 0.1 MB per page remains open for both forms.
+The next large allocation to tackle is the prelude's overlap of model,
+facts and dense text before the final pass gives back its scratch.
+Encoding at the producer would also avoid allocating the packed copy
+beside all the dense glyphs. Moving these costs alone would expose the
+round peak. Production layout still needs a way to retire fragments,
+line bands and page geometry before the last round has ended. The
+staged cursor and a measured 50,000-page render remain separate work.
+
+[Inventory run 51116352720](https://github.com/3sln/nome/actions/runs/51116352720)
+compared the working snapshot to 09a42538c with --expect-identical.
+[All 1,834 inputs](data/d1805/inventory-summary.json) were unchanged
+across Go, Rust, Java and C#. The large paired driver streams and
+short comparisons provide a separate check of the render entry point.
