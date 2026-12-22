@@ -2003,9 +2003,11 @@ final class Blocklayout {
     public static int blGridReachCell(int nb, int box) {
         return ((nb * 2) + 3) + box;
     }
+    public static int blFloatCell(int nb, int box) {
+        return blGridReachCell(nb, nb) + (box * 2);
+    }
     public static int blPendAt(int nb) {
-        // The summary cell after the consumed and grid row reach regions.
-        return blGridReachCell(nb, nb);
+        return blFloatCell(nb, nb);
     }
     public static int blPendSlots() {
         return 64;
@@ -3442,17 +3444,22 @@ final class Blocklayout {
         brSet(results, row, 0, 0, 0);
         return row;
     }
-    public static int blDeferredSince(Port.Cells frags, int mark) {
-        // Whether any row from cell `mark` on is a deferred float's marker.
+    public static int blInlinePending(Port.Cells frags, int mark) {
+        // D1801: inline floats added since mark. A split (2) also
+        // keeps a containing flow root open through the last fragment.
         int n = Fragment.frCount(frags);
         int r = mark / Fragment.frStride();
+        int held = 0;
         while (r < n) {
+            if (Fragment.frAt(frags, r, Fragment.ffBreak()) >= 0) {
+                return 2;
+            }
             if (Fragment.frAt(frags, r, Fragment.ffBreak()) == Fragment.frDeferred()) {
-                return 1;
+                held = 1;
             }
             r += 1;
         }
-        return 0;
+        return held;
     }
     public static int blEndToken(Port.Cells boxes, Port.Cells lines, int box) {
         // The token of a box that ENDED but still has a float to place: its
@@ -3899,7 +3906,7 @@ final class Blocklayout {
         // (D1523, `bl-flows`).
         if (blFlows(boxes, facts, model, box) == 0) {
             if ((items == 0) || (blItemCarries(boxes, facts, model, box) == 0)) {
-                if ((blFloatCarries(boxes, facts, model, box) == 0) || (kind != Breaks.bkTypePage())) {
+                if (blFloatCarries(boxes, facts, model, box) == 0) {
                     return 0;
                 }
             }
@@ -4813,24 +4820,21 @@ final class Blocklayout {
         }
         return room - content;
     }
-    public static int blFloatAt(Port.Cells frags, Port.Cells kidbuf, Port.Cells facts, Port.Cells model, Port.Cells flts, int box, int kid, int f, int avail, int top, int room, int pageroom) {
+    public static int blFloatAt(Port.Cells frags, Port.Cells kidbuf, Port.Cells model, Port.Cells flts, int box, int kid, int f, int avail, int at, int mbs, int room, int pageroom) {
         // A float ALREADY LAID OUT as fragment `f`, kept in the arena: its
         // margin box goes where `fl-add` says -- as high as it can at or
         // below `top`, then as far to its side as it can -- and its
-        // fragment is buffered at that spot plus its margins. `clear` on a
-        // float moves its top first, the same rule a block's clearance is.
+        // fragment is buffered at that spot plus its margins. The caller
+        // already applied clearance before testing the available room.
         // Answers -1, placing nothing but the arena's hold, for one
         // `bl-float-defers` sends on.
         int mis = blMargin(bmAt(model, kid, bmMarginInlineStart()));
-        int mbs = blMargin(bmAt(model, kid, bmMarginBlockStart()));
         int mbe = blMargin(bmAt(model, kid, bmMarginBlockEnd()));
         int w = blFloatWidth(frags, model, kid, f);
-        int h = Lu.luAdd(Lu.luAdd(mbs, Fragment.frAt(frags, f, Fragment.ffBlockSize())), mbe);
+        int h = Lu.luAdd(mbs, Fragment.frAt(frags, f, Fragment.ffBlockSize()));
         int side = bmAt(model, kid, bmFloat()) - 1;
-        int cw = Adjoin.afAt(facts, kid, Adjoin.afClear());
-        int at = top;
-        if (cw > 0) {
-            at = Floats.flClear(flts, cw - 1, top);
+        if (Fragment.frAt(frags, f, Fragment.ffBreak()) == Fragment.frComplete()) {
+            h = Lu.luAdd(h, mbe);
         }
         if (blFloatDefers(flts, side, w, h, at, avail, room, pageroom) == 1) {
             Floats.flHold(flts);
@@ -4909,61 +4913,6 @@ final class Blocklayout {
         }
         return 0;
     }
-    public static int blFloatKid(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int kid, int avail, int top, int room, int pageroom, int split, int kind, int mode, int dir) {
-        // A FLOAT, laid out on its own and kept in the arena (CSS 2.1
-        // §9.5) by `bl-float-at`. It takes no room in the flow: `content`
-        // and the struts are the caller's and this touches neither.
-        // Answers -1 for one deferred to the next page, its marker pushed,
-        // and -2 for one placed that BROKE (D1298, `bl-float-splits`): its
-        // fragment ends at `split` and its rest is pending, placed at the
-        // next page's top as a deferred one is (`bl-pending`'s loop).
-        int fm = Port.cellsLen(frags);
-        int lm = Port.cellsLen(links);
-        int rm = Port.cellsLen(results);
-        int bm = Port.cellsLen(kidbuf);
-        int f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.luNone(), -1, kind, mode, dir);
-        int fmbs = blMargin(bmAt(model, kid, bmMarginBlockStart()));
-        int fh = Lu.luAdd(Lu.luAdd(fmbs, Fragment.frAt(frags, f, Fragment.ffBlockSize())), blMargin(bmAt(model, kid, bmMarginBlockEnd())));
-        int fw = blFloatWidth(frags, model, kid, f);
-        int fside = bmAt(model, kid, bmFloat()) - 1;
-        int fcw = Adjoin.afAt(facts, kid, Adjoin.afClear());
-        int fat = top;
-        if (fcw > 0) {
-            fat = Floats.flClear(flts, fcw - 1, top);
-        }
-        if (blFloatSplits(flts, tokens, brk, box, kid, fside, fw, fh, fat, avail, split, pageroom, kind) == 1) {
-            int sat = Floats.flPlaceBlock(flts, fside, fw, fh, fat, avail);
-            int left = split - Lu.luAdd(sat, fmbs);
-            if (left > 0) {
-                Port.cellsDrop(frags, fm);
-                Port.cellsDrop(links, lm);
-                Port.cellsDrop(results, rm);
-                Port.cellsDrop(kidbuf, bm);
-                int g = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, left, -1, kind, mode, dir);
-                if (blFloatWhole(frags, boxes, brk, lines, tokens, kid, fm / Fragment.frStride(), g, fh, pageroom, kind) == 0) {
-                    // Placed with no room, so never deferred: it fits.
-                    blFloatAt(frags, kidbuf, facts, model, flts, box, kid, g, avail, top, Lu.luNone(), pageroom);
-                    if (Fragment.frAt(frags, g, Fragment.ffBreak()) != Fragment.frComplete()) {
-                        return -2;
-                    }
-                    return g;
-                }
-                // D1753: no break worth taking -- laid out again with
-                // no room, as before, and deferred whole below.
-                Port.cellsDrop(frags, fm);
-                Port.cellsDrop(links, lm);
-                Port.cellsDrop(results, rm);
-                Port.cellsDrop(kidbuf, bm);
-                f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.luNone(), -1, kind, mode, dir);
-            }
-        }
-        int got = blFloatAt(frags, kidbuf, facts, model, flts, box, kid, f, avail, top, room, pageroom);
-        if (got < 0) {
-            blFloatMarker(frags, links, results, kidbuf, fm, lm, rm, bm, kid, mode);
-            return -1;
-        }
-        return f;
-    }
     public static int blAnchorTop(Port.Cells flts, Port.Cells lines, Port.Cells heights, Port.Cells model, int box, int kid, int w, int avail, int top, int from) {
         // Where a float anchored on one of this fragment's lines may start:
         // that line's top -- `top` plus the heights of the lines before it
@@ -4982,6 +4931,89 @@ final class Blocklayout {
         }
         return Lu.luAdd(lt, lh);
     }
+    public static int blFloatStrip(Port.Cells frags, Port.Cells boxes, Port.Cells tokens, int kid, int frag, int whole) {
+        int cell = blFloatCell(Boxtree.bxCount(boxes), kid);
+        if ((blTokenAt(tokens, kid) >= 0) && ((cell + 1) < Port.cellsLen(tokens))) {
+            if (Port.cellsAt(tokens, cell) < -1) {
+                return Fragment.frStrip(frags, frag, Port.cellsAt(tokens, cell + 1), Port.cellsAt(tokens, cell));
+            }
+        }
+        if (Fragment.frAt(frags, frag, Fragment.ffBreak()) >= 0) {
+            Fragment.frStrip(frags, frag, 0, -1 - whole);
+        }
+        return 0;
+    }
+    public static int blFloatKid(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int kid, int avail, int top, int room, int pageroom, int split, int kind, int mode, int dir, int anchorFrom) {
+        // A FLOAT, laid out on its own and kept in the arena (CSS 2.1
+        // §9.5) by `bl-float-at`. It takes no room in the flow: `content`
+        // and the struts are the caller's and this touches neither.
+        // Answers -1 for one deferred to the next page, its marker pushed,
+        // and -2 for one placed that BROKE (D1298, `bl-float-splits`): its
+        // fragment ends at `split` and its rest is pending, placed at the
+        // next page's top as a deferred one is (`bl-pending`'s loop).
+        int fm = Port.cellsLen(frags);
+        int lm = Port.cellsLen(links);
+        int rm = Port.cellsLen(results);
+        int bm = Port.cellsLen(kidbuf);
+        int f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.luNone(), -1, kind, mode, dir);
+        int fmbs = blMargin(bmAt(model, kid, bmMarginBlockStart()));
+        int natural = Fragment.frAt(frags, f, Fragment.ffBlockSize());
+        int fh = Lu.luAdd(Lu.luAdd(fmbs, natural), blMargin(bmAt(model, kid, bmMarginBlockEnd())));
+        int fw = blFloatWidth(frags, model, kid, f);
+        int fside = bmAt(model, kid, bmFloat()) - 1;
+        int fcw = Adjoin.afAt(facts, kid, Adjoin.afClear());
+        int fat = top;
+        if (blTokenAt(tokens, kid) >= 0) {
+            fh -= fmbs;
+            fmbs = 0;
+        }
+        if (anchorFrom >= 0) {
+            fat = blAnchorTop(flts, lines, heights, model, box, kid, fw, avail, top, anchorFrom);
+        }
+        if (fcw > 0) {
+            fat = Floats.flClear(flts, fcw - 1, fat);
+        }
+        if ((room != Lu.luNone()) && (Floats.flHeld(flts) == 1)) {
+            blFloatMarker(frags, links, results, kidbuf, fm, lm, rm, bm, kid, mode);
+            return -1;
+        }
+        if (blFloatSplits(flts, tokens, brk, box, kid, fside, fw, fh, fat, avail, split, pageroom, kind) == 1) {
+            int sat = Floats.flPlaceBlock(flts, fside, fw, fh, fat, avail);
+            int left = split - Lu.luAdd(sat, fmbs);
+            if (left > 0) {
+                Port.cellsDrop(frags, fm);
+                Port.cellsDrop(links, lm);
+                Port.cellsDrop(results, rm);
+                Port.cellsDrop(kidbuf, bm);
+                int g = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, left, -1, kind, mode, dir);
+                if (blFloatWhole(frags, boxes, brk, lines, tokens, kid, fm / Fragment.frStride(), g, fh, pageroom, kind) == 0) {
+                    // Placed with no room, so never deferred: it fits.
+                    blFloatStrip(frags, boxes, tokens, kid, g, natural);
+                    blFloatAt(frags, kidbuf, model, flts, box, kid, g, avail, fat, fmbs, Lu.luNone(), pageroom);
+                    if (Fragment.frAt(frags, g, Fragment.ffBreak()) != Fragment.frComplete()) {
+                        return -2;
+                    }
+                    return g;
+                }
+                // D1753: no break worth taking -- laid out again with
+                // no room, as before, and deferred whole below.
+                Port.cellsDrop(frags, fm);
+                Port.cellsDrop(links, lm);
+                Port.cellsDrop(results, rm);
+                Port.cellsDrop(kidbuf, bm);
+                f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.luNone(), -1, kind, mode, dir);
+            }
+        }
+        if (blTokenAt(tokens, kid) >= 0) {
+            blFloatStrip(frags, boxes, tokens, kid, f, natural);
+        }
+        int got = blFloatAt(frags, kidbuf, model, flts, box, kid, f, avail, fat, fmbs, room, pageroom);
+        if (got < 0) {
+            blFloatMarker(frags, links, results, kidbuf, fm, lm, rm, bm, kid, mode);
+            return -1;
+        }
+        return f;
+    }
     public static int blInlineFloatsIn(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int parent, int avail, int top, int from, int count, int room, int pageroom, int kind, int mode, int dir) {
         // `bl-inline-floats`' walk over one inline box's children, into
         // every inline box and never into an atomic one -- an
@@ -4998,29 +5030,16 @@ final class Blocklayout {
                         int line = bmAt(model, kid, bmAnchorLine());
                         // AND NOT ONE AFTER A CLAMP POINT (D1428): its
                         // placeholder was on a line `line-clamp` cut.
-                        // ONLY A FLOAT ANCHORED ON THIS FRAGMENT'S OWN
-                        // LINES: one on an earlier page was placed there,
-                        // and one past the lines taken goes with them --
-                        // UNLESS AN EARLIER PAGE DEFERRED IT (b-lite): then
-                        // it goes at this fragment's top, never deferred
-                        // again, since nothing is above it here.
+                        int tok = blTokenAt(tokens, kid);
+                        int anchor = from;
+                        int deferRoom = room;
                         if (line < from) {
-                            if (blTokenAt(tokens, kid) == Fragment.frDeferred()) {
-                                int pf = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.luNone(), -1, kind, mode, dir);
-                                blFloatAt(frags, kidbuf, facts, model, flts, box, kid, pf, avail, top, Lu.luNone(), pageroom);
-                                placed += 1;
-                            }
-                        } else if (line < (from + count)) {
-                            int fm = Port.cellsLen(frags);
-                            int lm = Port.cellsLen(links);
-                            int rm = Port.cellsLen(results);
-                            int bm = Port.cellsLen(kidbuf);
-                            int f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.luNone(), -1, kind, mode, dir);
-                            int w = blFloatWidth(frags, model, kid, f);
-                            int at = blAnchorTop(flts, lines, heights, model, box, kid, w, avail, top, from);
-                            if (blFloatAt(frags, kidbuf, facts, model, flts, box, kid, f, avail, at, room, pageroom) < 0) {
-                                blFloatMarker(frags, links, results, kidbuf, fm, lm, rm, bm, kid, mode);
-                            } else {
+                            anchor = -1;
+                            deferRoom = Lu.luNone();
+                        }
+                        if (((line >= from) && (line < (from + count))) || ((line < from) && ((tok == Fragment.frDeferred()) || (tok >= 0)))) {
+                            int got = blFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, kid, avail, top, deferRoom, pageroom, room, kind, mode, dir, anchor);
+                            if (got != -1) {
                                 placed += 1;
                             }
                         }
@@ -5039,9 +5058,7 @@ final class Blocklayout {
         // the `count` lines from `from` this fragment takes, placed in the
         // arena with `top` the content's block start in the box's frame and
         // `avail` its content width -- and every one an earlier page
-        // deferred, at `top`. One whose margin box would end past `room`
-        // is deferred in turn (b-lite), and every one after it. Answers how
-        // many it placed.
+        // deferred or broke, at `top`. Answers how many it placed.
         return blInlineFloatsIn(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, box, avail, top, from, count, room, pageroom, kind, mode, dir);
     }
     public static int blCnMarks(Port.Cells frags, Port.Cells results, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells heights, int para, int parent, int top, int from, int count, int mode) {
@@ -5072,7 +5089,7 @@ final class Blocklayout {
         }
         return placed;
     }
-    public static int blPendPara(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int para, int pavail, int top, int kind, int mode, int dir) {
+    public static int blPendPara(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int para, int pavail, int top, int room, int pageroom, int kind, int mode, int dir) {
         // The floats a paragraph that ENDED on an earlier page deferred,
         // placed at `top` in `box`'s walk WITHOUT a fragment of the
         // paragraph: the paragraph has ended, and a continuation holding no
@@ -5091,7 +5108,7 @@ final class Blocklayout {
         int koff = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())) + blInlineOffset(model, para, pavail, blFlip(facts, box, para));
         int at = bmark;
         Floats.flShift(flts, 0, qin, top);
-        int placed = blInlineFloats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, para, cavail, 0, total, 0, Lu.luNone(), Lu.luNone(), kind, mode, dir);
+        int placed = blInlineFloats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, para, cavail, 0, total, 0, room, pageroom, kind, mode, dir);
         Floats.flShift(flts, 0, 0 - qin, 0 - top);
         while (at < Port.cellsLen(kidbuf)) {
             int io = Port.cellsAt(kidbuf, at + 1);
@@ -14415,6 +14432,11 @@ final class Blocklayout {
                         if (Port.cellsAt(tokens, rc) != rv) {
                             blTokSet(tokens, rc, rv);
                         }
+                        if (Fragment.frAt(frags, r, Fragment.ffStripSize()) < -1) {
+                            int sc = blFloatCell(nb, rb);
+                            blTokSet(tokens, sc, Fragment.frAt(frags, r, Fragment.ffStripSize()));
+                            blTokSet(tokens, sc + 1, Fragment.frAt(frags, r, Fragment.ffStripOffset()) + Fragment.frAt(frags, r, Fragment.ffBlockSize()));
+                        }
                         if (Port.cellsAt(tokens, gxcell) != gxvalue) {
                             blTokSet(tokens, gxcell, gxvalue);
                         }
@@ -17884,7 +17906,7 @@ final class Blocklayout {
                             if (Adjoin.afAt(facts, pkid, Adjoin.afFlow()) == 0) {
                                 if (bmAt(model, pkid, bmFloat()) != 0) {
                                     if ((blTokenAt(tokens, pkid) == Fragment.frDeferred()) || (blTokenAt(tokens, pkid) >= 0)) {
-                                        if (blFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, pkid, pavail, content, Lu.luNone(), pageroom, blPendRoom(kidroom, content), kind, mode, dir) == -2) {
+                                        if (blFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, pkid, pavail, content, Lu.luNone(), pageroom, blPendRoom(kidroom, content), kind, mode, dir, -1) == -2) {
                                             pending = 1;
                                             flsplit = 1;
                                         }
@@ -17899,7 +17921,14 @@ final class Blocklayout {
                                     }
                                 }
                                 if (pway == 0) {
-                                    int pn = blPendPara(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, pkid, pavail, content, kind, mode, dir);
+                                    int pm = Port.cellsLen(frags);
+                                    int pn = blPendPara(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, pkid, pavail, content, blPendRoom(kidroom, content), pageroom, kind, mode, dir);
+                                    if (blInlinePending(frags, pm) == 2) {
+                                        int marker = Fragment.frPush(frags, pkid, 0, 0, mode, Fragment.flCount(links), 0, Fragment.frNoBaseline(), Fragment.frNoBaseline(), blLineCount(lines, pkid));
+                                        brSet(results, marker, 0, 0, 0);
+                                        pending = 1;
+                                        flsplit = 1;
+                                    }
                                     floated += pn;
                                 }
                                 if (pway == 1) {
@@ -18430,7 +18459,7 @@ final class Blocklayout {
                         if (escaping == 0) {
                             ftop = Lu.luAdd(content, Strut.stValue(struts, inner));
                         }
-                        int fgot = blFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, kid, favail, ftop, kidroom, pageroom, kidroom, kind, mode, dir);
+                        int fgot = blFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, kid, favail, ftop, kidroom, pageroom, kidroom, kind, mode, dir, -1);
                         if (fgot < 0) {
                             pending = 1;
                         }
@@ -18522,8 +18551,12 @@ final class Blocklayout {
             int qdm = Port.cellsLen(frags);
             int qn = blInlineFloats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, qavail, topEdge, qfrom, qcount, kidroom, pageroom, kind, mode, dir);
             floated += qn;
-            if (blDeferredSince(frags, qdm) == 1) {
+            int qstate = blInlinePending(frags, qdm);
+            if (qstate > 0) {
                 pending = 1;
+            }
+            if (qstate == 2) {
+                flsplit = 1;
             }
             if (kind == Breaks.bkTypeColumn()) {
                 floated += blCnMarks(frags, results, kidbuf, boxes, kids, facts, model, lines, heights, box, box, topEdge, qfrom, qcount, mode);
@@ -18535,10 +18568,14 @@ final class Blocklayout {
                 if (Boxtree.bxAt(boxes, zkid, Boxtree.bfOuter()) == Display.otInline()) {
                     int zdm = Port.cellsLen(frags);
                     int zavail = blContentAvail(model, box, isize);
-                    int zn = blInlineFloats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, zavail, topEdge, -1, 1, kidroom, pageroom, kind, mode, dir);
+                    int zn = blInlineFloats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, zavail, topEdge, resumed - 1, 1 - resumed, kidroom, pageroom, kind, mode, dir);
                     floated += zn;
-                    if (blDeferredSince(frags, zdm) == 1) {
+                    int zstate = blInlinePending(frags, zdm);
+                    if (zstate > 0) {
                         pending = 1;
+                    }
+                    if (zstate == 2) {
+                        flsplit = 1;
                     }
                 }
             }

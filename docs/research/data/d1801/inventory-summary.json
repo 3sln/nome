@@ -1,0 +1,206 @@
+{
+ "baseline": "268ec074ebe7b30ab4fe1e5108e346becbcf838a",
+ "before": "268ec074ebe7b30ab4fe1e5108e346becbcf838a",
+ "after": "45e43af549507db6b8cbb394caee4e3fc767b889",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "4": {
+   "file": "inventory-4.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "5": {
+   "file": "inventory-5.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "6": {
+   "file": "inventory-6.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "7": {
+   "file": "inventory-7.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "8": {
+   "file": "inventory-8.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "9": {
+   "file": "inventory-9.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "10": {
+   "file": "inventory-10.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "11": {
+   "file": "inventory-11.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "12": {
+   "file": "inventory-12.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "13": {
+   "file": "inventory-13.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "14": {
+   "file": "inventory-14.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "15": {
+   "file": "inventory-15.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "16": {
+   "file": "inventory-16.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "17": {
+   "file": "inventory-17.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "18": {
+   "file": "inventory-18.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "19": {
+   "file": "inventory-19.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "20": {
+   "file": "inventory-20.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "21": {
+   "file": "inventory-21.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "22": {
+   "file": "inventory-22.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "23": {
+   "file": "inventory-23.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "24": {
+   "file": "inventory-24.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "25": {
+   "file": "inventory-25.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "26": {
+   "file": "inventory-26.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "27": {
+   "file": "inventory-27.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "28": {
+   "file": "inventory-28.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "29": {
+   "file": "inventory-29.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "30": {
+   "file": "inventory-30.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "31": {
+   "file": "inventory-31.json",
+   "inputs": 57,
+   "identical": 57
+  }
+ },
+ "inputs": 1834,
+ "renders": 14672,
+ "identical": 1830,
+ "hosts_agree": true,
+ "changed": {
+  "test/background/css-images-3.html": {
+   "before": "a2ae76bb35fcf44e4810c898d6843154a42d1d97c724a55cec6764c7962447b3",
+   "after": "04fdc0043ea468fed1923cf2de412c5f9afaa8b7465ce4e260e18b8ad887c6d4",
+   "hosts_agree": true
+  },
+  "test/clip/filter-effects-1.html": {
+   "before": "294212515072aa1003b375720649ca15123f4a280fedf54579179cc6bb004c79",
+   "after": "58c321ffd5a7d8bf836f57030e79446ca91e6c04593dd4ccd61c734e08e5bf01",
+   "hosts_agree": true
+  },
+  "test/gradient/css-images-4.html": {
+   "before": "c51b1ec016c32e0c67edd1a052fb9b683f1c331e2473abf3984bc993b2ad17bc",
+   "after": "ffe99de81d2076f01f2456d4d969ba94195cf462461fa1be5167394f5a4948a3",
+   "hosts_agree": true
+  },
+  "test/wm/css-writing-modes-4.html": {
+   "before": "6048222ad8477272dc4504a1515156f9645fd756d9a637e10fca3659a7dcc275",
+   "after": "ac0b98d261bca198ca9ef4c3001e3945a5efd3d144831e7a5b556f12a3504ed4",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": true,
+ "unbalanced": {},
+ "verdict": "FAIL",
+ "reasons": [
+  "--expect-after-identical but 4 inputs changed: ['test/background/css-images-3.html', 'test/clip/filter-effects-1.html', 'test/gradient/css-images-4.html', 'test/wm/css-writing-modes-4.html']"
+ ]
+}

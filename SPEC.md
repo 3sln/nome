@@ -2966,9 +2966,9 @@ move the placeholder to another line, and the float follows it a round later:
 that movement is part of the fixpoint and is seen through the band digests, so
 the state vector below is unchanged.
 
-**Nor does a float deferred to the next page** (P3.13 b-lite, D986). One whose
-margin box would cross the page's end, and that is no taller than a page, is
-placed at the next page's top instead; that is carried from PAGE to page inside
+**Nor does a float deferred to the next page** (P3.13 b-lite, D986). When
+a float cannot legally split in the remaining room and fits a fresh page,
+it moves to the next page's top. The deferral travels from page to page inside
 one round's fragmentation stage, in the break token -- the float's own cell
 marked `fr-deferred`, the box that deferred it resumed past its end, and the
 page's own room one cell past the last box -- never from round to round. A
@@ -3137,8 +3137,23 @@ page (D1752): a paragraph's lines beside the float's rest on the next page are
 banded by the rest, as those beside its first part are by that part. This
 includes flex, grid and table floats (D1792). For a table the wrapper floats
 and its grid stays in flow inside it (CSS 2.1 §17.4). A break inside the
-first child leaves a child fragment and may resume that same child. An
-inline float anchored in a paragraph's line still moves whole.
+first child leaves a child fragment and may resume that same child.
+
+**An inline anchor determines where the float starts** (D1801). Measure the
+float to find the first line where it can start beside the preceding content.
+Try the same break as for a block float in the room below that point. Resume
+at the top of the next page or column, even when the paragraph has no more
+lines. A paragraph that ended carries its end token without drawing again.
+An earlier deferred float still holds later floats in its context.
+
+**A broken float has one outside shape** (D1802, css-shapes-1 §3.1 and
+css-break-3 §§5.2–5.4). Resolve the reference box on the unbroken float,
+by default its margin box. Retain the measured border-box extent and the
+distance through it in each continuation. Truncate adjoining block margins
+at unforced breaks. A line reads only the intersection of the shape with
+its float fragment and line window. The page-local fit and the full round
+therefore need the same placement information, even for an auto height.
+
 **A sliced line's inline-block is drawn on every page** (D1747, css-break-3 §4.1,
 §4.4). A paragraph whose line no page holds is sliced (B1); each page's
 placement lays the line's inline-blocks out again and places them through its
@@ -3469,11 +3484,9 @@ same colour runs on 34 of 45 fixtures, main 11 (data/d1577/chrome.txt).
 CSS 2.1 §9.5, css-flexbox-1 §10). A child that broke but whose fragment still
 ends past the room -- a first box taller than the room taken whole one level
 down -- is deferred whole when something precedes it, as an unbroken child
-is: the break before it avoids the overflow its own break could not. A float
-taller than a page, or the rest of one an earlier page broke, is laid out
-again against the room where its margin box would pass it; one that breaks is
-placed and pending, and the next page places its continuation at the top
-before the walk resumes (a float a fresh page holds still moves whole). A
+is. A fragmentable float whose margin box would pass the room is laid out
+again against it. One that breaks is placed and pending, and the next page
+places its continuation at the top before the walk resumes. A
 single-line, unreversed column flex container laid out whole and passing the
 room stops at the first item that crosses it -- broken inside against the
 room left, or the break taken before it -- with its fragment filling the room
@@ -8170,11 +8183,10 @@ Candidates, each a real gap rather than a nicety:
   line lands in, and the column's content gets the room above the bodies.
   A body that does not fit the foot of its call's column goes to the next
   column with the line that calls it (GCPM 3 2's `footnote-policy: line`
-  read against the column, whatever the authored policy; a float that does
-  not fit its column heads the next, D1015), and from a page's last column
+  read against the column, whatever the authored policy), and from a page's last column
   to the next page; the bodies of earlier calls in the column stay. A call
   on a column's first line whose body no column holds is placed anyway and
-  overflows the column, as a float taller than a column does (D986). The
+  overflows the column. The
   nearest multicol ancestor's columns hold the note. With none — or with a
   `column-span: all` box between — the page is the fragmentainer and the
   note is a page footnote. Not yet: a body split across columns (each is
@@ -8486,11 +8498,11 @@ Carried into `ROADMAP.md` rather than guessed at here.
    shaded halves, `dotted`/`dashed` as marks, and `inset`/`outset` as
    `ridge`/`groove`, the collapsing border model's reading (css-multicol-1
    §4.4); a computed width of nought (`none`, `hidden`, or `0`) draws none. **A column is also the fragmentainer its
-   floats see** (D1015): a float is placed in its column and its column's
-   text wraps it; one whose margin box would end past the column goes to the
-   next column's top (from the last column, the next page's), one taller
-   than a column stays and overflows it, and every later float of the
-   container's formatting context in that column follows a deferred one
+   floats see** (D1015, D1801, css-multicol-1 §2). A float breaks at a
+   column foot as it does at a page foot. Its rest starts at the next
+   column's top, crossing a page boundary when needed. A float that
+   avoids the column break can move whole. Later floats of the same
+   formatting context in that column follow a deferred one
    (§9.5.1 rule 6). A paragraph split across columns or pages is banded
    piece by piece, each by the floats beside that piece. **Text directly in
    a multicol container** (D1016) is an anonymous block child of it, which

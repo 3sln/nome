@@ -1380,6 +1380,11 @@ func RdTokensIn(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int3
 				// AND WHAT IT CONSUMED (D1215), beside the token:
 				// the consumed region past the page's three cells.
 				RdTokPut(tokens, (boxes+3)+box, fragment.FrAt(frags, r, fragment.FfConsumed()), log, logon)
+				if fragment.FrAt(frags, r, fragment.FfStripSize()) < -1 {
+					var sc int32 = blocklayout.BlFloatCell(boxes, box)
+					RdTokPut(tokens, sc, fragment.FrAt(frags, r, fragment.FfStripSize()), log, logon)
+					RdTokPut(tokens, sc+1, fragment.FrAt(frags, r, fragment.FfStripOffset())+fragment.FrAt(frags, r, fragment.FfBlockSize()), log, logon)
+				}
 				RdTokPut(tokens, blocklayout.BlGridReachCell(boxes, box), fragment.FrAt(frags, r, fragment.FfGridReach()), log, logon)
 			}
 		}
@@ -6870,12 +6875,39 @@ func rdSmCompact(shix *port.Cells, base int32) int32 {
 	return port.CellsLen(keep)
 }
 
-func rdStripsMemo(shapes *port.Cells, shix *port.Cells, ord int32, at int32, model *port.Cells, facts *port.Cells, f int32, para int32, side int32, is int32, ie int32, fbs int32, fbe int32, bs int32, be int32, bx int32, by int32, fw int32, fh int32, pwidth int32, out *port.Cells) int32 {
+func rdStripsWindow(rows *port.Cells, start int32, count int32, para int32, shift int32, low int32, high int32, out *port.Cells) int32 {
+	var lo int32 = 0
+	var hi int32 = count
+	for lo < hi {
+		var mid int32 = (lo + hi) / 2
+		if port.CellsAt(rows, (start+(mid*6))+5) <= low {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	for lo < count {
+		var pos int32 = start + (lo * 6)
+		var a int32 = port.CellsAt(rows, pos+4)
+		var b int32 = port.CellsAt(rows, pos+5)
+		if a >= high {
+			return 0
+		}
+		port.CellsPush(out, para)
+		port.CellsAppend(out, rows, pos+1, 3)
+		port.CellsPush(out, shift+lu.LuMax(a, low))
+		port.CellsPush(out, shift+lu.LuMin(b, high))
+		lo += 1
+	}
+	return 0
+}
+
+func rdStripsMemo(shapes *port.Cells, shix *port.Cells, ord int32, at int32, model *port.Cells, facts *port.Cells, f int32, para int32, side int32, is int32, ie int32, fbs int32, fbe int32, bs int32, be int32, bx int32, by int32, fw int32, fh int32, pwidth int32, shift int32, low int32, high int32, out *port.Cells) int32 {
 	// `rd-shape-strips`, or the rows one of record `ord`'s kept cuts
 	// gave for the same key. A record `ex-rec-ord-ix` did not find
 	// (-1) is cut every time.
 	if ord < 0 {
-		return rdShapeStrips(shapes, at, model, facts, f, para, side, is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, out)
+		return rdShapeStrips(shapes, at, model, facts, f, para, side, is, ie, fbs+shift, fbe+shift, low+shift, high+shift, bx, by+shift, fw, fh, pwidth, out)
 	}
 	var base int32 = rdSmReady(shix)
 	var nrec int32 = port.CellsAt(shix, 1)
@@ -6916,13 +6948,7 @@ func rdStripsMemo(shapes *port.Cells, shix *port.Cells, ord int32, at int32, mod
 		}
 		if same == 1 {
 			var nrows int32 = port.CellsAt(shix, (e+1)+kl)
-			var r int32 = 0
-			for r < nrows {
-				port.CellsPush(out, para)
-				port.CellsAppend(out, shix, ((e+kl)+3)+(r*6), 5)
-				r += 1
-			}
-			return 0
+			return rdStripsWindow(shix, (e+kl)+2, nrows, para, shift, low, high, out)
 		}
 		e = port.CellsAt(shix, e)
 		depth += 1
@@ -6930,7 +6956,8 @@ func rdStripsMemo(shapes *port.Cells, shix *port.Cells, ord int32, at int32, mod
 	var rows *port.Cells = port.NewCells()
 	var lp int32 = base + nrec
 	rdShapeStrips(shapes, at, model, facts, f, para, side, is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, rows)
-	port.CellsAppend(out, rows, 0, port.CellsLen(rows))
+	var made int32 = port.CellsLen(rows) / 6
+	rdStripsWindow(rows, 0, made, para, shift, low, high, out)
 	if (port.CellsLen(shix) - (lp + 1)) > ((2 * port.CellsAt(shix, lp)) + 65536) {
 		rdSmCompact(shix, base)
 	}
@@ -7015,6 +7042,14 @@ func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 						var bs int32 = (fby - mbs) - pcy
 						var be int32 = ((fby + fh) + mbe) - pcy
 						var keep int32 = 0
+						if fragment.FrAt(frags, ffrag, fragment.FfStripSize()) < -1 {
+							if fragment.FrAt(frags, ffrag, fragment.FfStripOffset()) > 0 {
+								bs = fby - pcy
+							}
+							if fragment.FrAt(frags, ffrag, fragment.FfBreak()) >= 0 {
+								be = (fby + fh) - pcy
+							}
+						}
 						if bs != be {
 							if ie > 0 {
 								if is < pwidth {
@@ -7065,7 +7100,24 @@ func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 								port.CellsPush(out, bs)
 								port.CellsPush(out, be)
 							} else {
-								rdStripsMemo(shapes, shix, sord, shaped, model, facts, f, para, side, is, ie, (fby-mbs)-pcy, ((fby+fh)+mbe)-pcy, bs, be, fbx-pcx, fby-pcy, fw, fh, pwidth, out)
+								var tag int32 = fragment.FrAt(frags, ffrag, fragment.FfStripSize())
+								var origin int32 = fby - pcy
+								var whole int32 = fh
+								var shift int32 = 0
+								var first int32 = bs
+								var last int32 = be
+								if tag < -1 {
+									shift = origin - fragment.FrAt(frags, ffrag, fragment.FfStripOffset())
+									origin = 0
+									whole = -1 - tag
+									first = 0 - mbs
+									last = whole + mbe
+									if (last - first) > (4096 * lu.LuOne()) {
+										first = bs - shift
+										last = be - shift
+									}
+								}
+								rdStripsMemo(shapes, shix, sord, shaped, model, facts, f, para, side, is, ie, origin-mbs, (origin+whole)+mbe, first, last, fbx-pcx, origin, fw, whole, pwidth, shift, bs-shift, be-shift, out)
 							}
 						}
 					}

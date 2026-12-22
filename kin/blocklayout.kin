@@ -93,7 +93,7 @@
                                    fr-pf-deferred-start fr-pf-deferred-end fr-pf-wait fr-pf-is-wait
                                    fr-pf-wait-side fr-pf-wait-left fr-pf-wait-forever fl-at fl-stride
                                    fl-frag fl-inline-offset fl-block-offset
-                                   ff-first ff-consumed fr-consumed-set ff-grid-reach fr-grid-reach-set fr-group-once-set
+                                   ff-first ff-consumed fr-consumed-set ff-grid-reach fr-grid-reach-set fr-strip ff-strip-offset ff-strip-size fr-group-once-set
                                    fr-band-set ff-band-start ff-band-size fr-band-out
                                    fr-is-complete]]
             [nome.multicol :refer [mu-auto mu-count mu-width mu-is-multicol
@@ -1447,8 +1447,7 @@
 ;; definite size on and breaks inside it as a block does (D1214-D1216): an
 ;; empty `height: 400px` float was laid out whole past the page's foot and its
 ;; rest lost (q7: 30px of it shown; local headless Chrome 30, 200, 170).
-;; ON A PAGE ONLY: a float taller than a multicol column still overflows it in
-;; place (D986's rule, a column for a page), which its balancing relies on.
+;; D1801: the same rule applies inside a column (css-multicol-1 §2).
 (defn ^I32 bl-float-carries [^Cells boxes ^Cells facts ^Cells model ^I32 box]
   (comment "Whether `box` is a float whose definite size a page may break.")
   (if (== (bm-at model box (bm-float)) 0) (return 0))
@@ -2083,9 +2082,14 @@
 (defn ^:pub ^I32 bl-grid-reach-cell [^I32 nb ^I32 box]
   (return (+ (+ (* nb 2) 3) box)))
 
+;; D1802. The unbroken border box and the distance through it. These
+;; are independent of definite size consumption (auto heights, edges)
+;; and grid reach. Both token overlays roll them back with the break.
+(defn ^:pub ^I32 bl-float-cell [^I32 nb ^I32 box]
+  (return (+ (bl-grid-reach-cell nb nb) (* box 2))))
+
 (defn ^:pub ^I32 bl-pend-at [^I32 nb]
-  (comment "The summary cell after the consumed and grid row reach regions.")
-  (return (bl-grid-reach-cell nb nb)))
+  (return (bl-float-cell nb nb)))
 
 ;; THE LIVE LIST (B21 ST38, D1682). The summary is clear only when nothing
 ;; beside the resume path is live, and a float document's pages almost never
@@ -3605,15 +3609,17 @@
     (br-set results row 0 0 0)
     (return row)))
 
-(defn ^I32 bl-deferred-since [^Cells frags ^I32 mark]
-  (comment "Whether any row from cell `mark` on is a deferred float's marker.")
+(defn ^I32 bl-inline-pending [^Cells frags ^I32 mark]
+  (comment "D1801: inline floats added since mark. A split (2) also")
+  (comment "keeps a containing flow root open through the last fragment.")
   (let [^I32 n (fr-count frags)
-        ^:mut ^I32 r (quot mark (fr-stride))]
+        ^:mut ^I32 r (quot mark (fr-stride))
+        ^:mut ^I32 held 0]
     (while (< r n)
-      (do (if (== (fr-at frags r (ff-break)) (fr-deferred))
-            (return 1))
+      (do (if (>= (fr-at frags r (ff-break)) 0) (return 2))
+          (if (== (fr-at frags r (ff-break)) (fr-deferred)) (set held 1))
           (set r (+ r 1))))
-    (return 0)))
+    (return held)))
 
 (defn ^I32 bl-end-token [^Cells boxes ^Cells lines ^I32 box]
   (comment "The token of a box that ENDED but still has a float to place: its")
@@ -4016,8 +4022,7 @@
   (comment "(D1523, `bl-flows`).")
   (if (== (bl-flows boxes facts model box) 0)
     (if (or (== items 0) (== (bl-item-carries boxes facts model box) 0))
-      (if (or (== (bl-float-carries boxes facts model box) 0)
-              (!= kind (bk-type-page)))
+      (if (== (bl-float-carries boxes facts model box) 0)
         (return 0))))
   (comment "NOR A REPLACED ELEMENT (D1561): css-break-3 4.1 makes it")
   (comment "monolithic, with no break point in it, so one a fresh page holds")
@@ -4819,26 +4824,24 @@
     (return (lu-none)))
   (return (- room content)))
 
-(defn ^I32 bl-float-at [^Cells frags ^:mut ^Cells kidbuf ^Cells facts
+(defn ^I32 bl-float-at [^Cells frags ^:mut ^Cells kidbuf
                         ^Cells model ^:mut ^Cells flts ^I32 box ^I32 kid
-                        ^I32 f ^I32 avail ^I32 top ^I32 room ^I32 pageroom]
+                        ^I32 f ^I32 avail ^I32 at ^I32 mbs ^I32 room ^I32 pageroom]
   (comment "A float ALREADY LAID OUT as fragment `f`, kept in the arena: its")
   (comment "margin box goes where `fl-add` says -- as high as it can at or")
   (comment "below `top`, then as far to its side as it can -- and its")
-  (comment "fragment is buffered at that spot plus its margins. `clear` on a")
-  (comment "float moves its top first, the same rule a block's clearance is.")
+  (comment "fragment is buffered at that spot plus its margins. The caller")
+  (comment "already applied clearance before testing the available room.")
   (comment "Answers -1, placing nothing but the arena's hold, for one")
   (comment "`bl-float-defers` sends on.")
   (let [^I32 mis (bl-margin (bm-at model kid (bm-margin-inline-start)))
-        ^I32 mbs (bl-margin (bm-at model kid (bm-margin-block-start)))
         ^I32 mbe (bl-margin (bm-at model kid (bm-margin-block-end)))
         ^I32 w (bl-float-width frags model kid f)
-        ^I32 h (lu-add (lu-add mbs (fr-at frags f (ff-block-size))) mbe)
-        ^I32 side (- (bm-at model kid (bm-float)) 1)
-        ^I32 cw (af-at facts kid (af-clear))
-        ^:mut ^I32 at top]
-    (if (> cw 0)
-      (set at (fl-clear flts (- cw 1) top)))
+        ^:mut ^I32 h (lu-add mbs (fr-at frags f (ff-block-size)))
+        ^I32 side (- (bm-at model kid (bm-float)) 1)]
+    ;; Unforced breaks truncate adjoining margins (css-break-3 §5.2).
+    (if (== (fr-at frags f (ff-break)) (fr-complete))
+      (set h (lu-add h mbe)))
     (if (== (bl-float-defers flts side w h at avail room pageroom) 1)
       (do (fl-hold flts)
           (return -1)))
@@ -4908,80 +4911,6 @@
       (return 1)))
   (return 0))
 
-(defn ^I32 bl-float-kid [^:mut ^Cells frags ^:mut ^Cells links
-                         ^:mut ^Cells results ^:mut ^Cells struts
-                         ^:mut ^Cells kidbuf
-                         ^Cells boxes ^Cells kids ^Cells facts
-                         ^:mut ^Cells cands
-                         ^Cells model ^:mut ^Cells flts ^Cells brk
-                         ^Cells lines ^:mut ^Cells tokens ^Cells intr
-                         ^Cells heights
-                         ^I32 box ^I32 kid ^I32 avail ^I32 top ^I32 room
-                         ^I32 pageroom ^I32 split ^I32 kind
-                         ^I32 mode ^I32 dir]
-  (comment "A FLOAT, laid out on its own and kept in the arena (CSS 2.1")
-  (comment "§9.5) by `bl-float-at`. It takes no room in the flow: `content`")
-  (comment "and the struts are the caller's and this touches neither.")
-  (comment "Answers -1 for one deferred to the next page, its marker pushed,")
-  (comment "and -2 for one placed that BROKE (D1298, `bl-float-splits`): its")
-  (comment "fragment ends at `split` and its rest is pending, placed at the")
-  (comment "next page's top as a deferred one is (`bl-pending`'s loop).")
-  (let [^I32 fm (cells-len frags)
-        ^I32 lm (cells-len links)
-        ^I32 rm (cells-len results)
-        ^I32 bm (cells-len kidbuf)
-        ^:mut ^I32 f (bl-isolated frags links results struts kidbuf boxes kids facts
-                                  cands model flts brk lines tokens intr heights kid
-                                  avail (lu-none) -1 kind mode dir)
-        ^I32 fmbs (bl-margin (bm-at model kid (bm-margin-block-start)))
-        ^I32 fh (lu-add (lu-add fmbs (fr-at frags f (ff-block-size)))
-                        (bl-margin (bm-at model kid (bm-margin-block-end))))
-        ^I32 fw (bl-float-width frags model kid f)
-        ^I32 fside (- (bm-at model kid (bm-float)) 1)
-        ^I32 fcw (af-at facts kid (af-clear))
-        ^:mut ^I32 fat top]
-    (if (> fcw 0)
-      (set fat (fl-clear flts (- fcw 1) top)))
-    (if (== (bl-float-splits flts tokens brk box kid fside fw fh fat avail split
-                             pageroom kind)
-            1)
-      (let [^I32 sat (fl-place-block flts fside fw fh fat avail)
-            ^I32 left (- split (lu-add sat fmbs))]
-        (if (> left 0)
-          (do (cells-drop frags fm)
-              (cells-drop links lm)
-              (cells-drop results rm)
-              (cells-drop kidbuf bm)
-              (let [^I32 g (bl-isolated frags links results struts kidbuf boxes
-                                        kids facts cands model flts brk lines
-                                        tokens intr heights kid avail left -1
-                                        kind mode dir)]
-                (if (== (bl-float-whole frags boxes brk lines tokens kid
-                                        (quot fm (fr-stride)) g fh pageroom kind)
-                        0)
-                  (do (comment "Placed with no room, so never deferred: it fits.")
-                      (bl-float-at frags kidbuf facts model flts box kid g avail top
-                                   (lu-none) pageroom)
-                      (if (!= (fr-at frags g (ff-break)) (fr-complete))
-                        (return -2))
-                      (return g)))
-                (comment "D1753: no break worth taking -- laid out again with")
-                (comment "no room, as before, and deferred whole below.")
-                (cells-drop frags fm)
-                (cells-drop links lm)
-                (cells-drop results rm)
-                (cells-drop kidbuf bm)
-                (set f (bl-isolated frags links results struts kidbuf boxes kids
-                                    facts cands model flts brk lines tokens intr
-                                    heights kid avail (lu-none) -1 kind mode
-                                    dir)))))))
-    (let [^I32 got (bl-float-at frags kidbuf facts model flts box kid f avail
-                                top room pageroom)]
-      (if (< got 0)
-        (do (bl-float-marker frags links results kidbuf fm lm rm bm kid mode)
-            (return -1)))
-      (return f))))
-
 ;; FLOATS INSIDE INLINE CONTENT (P3.13 inline floats S1). The box tree keeps
 ;; such a float where it was -- an outer-inline atomic among the paragraph's
 ;; inline children, which keeps §9.2.1's all-block-or-all-inline invariant --
@@ -4994,9 +4923,6 @@
 ;; line if it fits beside what precedes it there, else the next line's top.
 ;; Its fragment goes under the PARAGRAPH through `kidbuf` like any float the
 ;; block walk places, so nothing downstream tells the two apart.
-;;
-;; DORMANT: no host writes an anchor yet, so every box reads -1 and nothing
-;; here fires on the page path; the unit rows stand in for the hosts.
 
 (defn ^I32 bl-anchor-top [^Cells flts ^Cells lines ^Cells heights
                           ^Cells model ^I32 box ^I32 kid ^I32 w ^I32 avail
@@ -5015,6 +4941,106 @@
     (if (<= need (fl-band-width flts lt (lu-add lt lh) avail))
       (return lt))
     (return (lu-add lt lh))))
+
+(defn ^I32 bl-float-strip [^:mut ^Cells frags ^Cells boxes ^Cells tokens
+                           ^I32 kid ^I32 frag ^I32 whole]
+  ;; A negative strip size stays invisible to paint. ir-block-strips
+  ;; owns the eventual decoration strip, including its clone rules.
+  (let [^I32 cell (bl-float-cell (bx-count boxes) kid)]
+    (if (and (>= (bl-token-at tokens kid) 0) (< (+ cell 1) (cells-len tokens)))
+      (if (< (cells-at tokens cell) -1)
+        (return (fr-strip frags frag (cells-at tokens (+ cell 1)) (cells-at tokens cell)))))
+    (if (>= (fr-at frags frag (ff-break)) 0)
+      (fr-strip frags frag 0 (- -1 whole))))
+  (return 0))
+
+(defn ^I32 bl-float-kid [^:mut ^Cells frags ^:mut ^Cells links
+                         ^:mut ^Cells results ^:mut ^Cells struts
+                         ^:mut ^Cells kidbuf
+                         ^Cells boxes ^Cells kids ^Cells facts
+                         ^:mut ^Cells cands
+                         ^Cells model ^:mut ^Cells flts ^Cells brk
+                         ^Cells lines ^:mut ^Cells tokens ^Cells intr
+                         ^Cells heights
+                         ^I32 box ^I32 kid ^I32 avail ^I32 top ^I32 room
+                         ^I32 pageroom ^I32 split ^I32 kind
+                         ^I32 mode ^I32 dir ^I32 anchor-from]
+  (comment "A FLOAT, laid out on its own and kept in the arena (CSS 2.1")
+  (comment "§9.5) by `bl-float-at`. It takes no room in the flow: `content`")
+  (comment "and the struts are the caller's and this touches neither.")
+  (comment "Answers -1 for one deferred to the next page, its marker pushed,")
+  (comment "and -2 for one placed that BROKE (D1298, `bl-float-splits`): its")
+  (comment "fragment ends at `split` and its rest is pending, placed at the")
+  (comment "next page's top as a deferred one is (`bl-pending`'s loop).")
+  (let [^I32 fm (cells-len frags)
+        ^I32 lm (cells-len links)
+        ^I32 rm (cells-len results)
+        ^I32 bm (cells-len kidbuf)
+        ^:mut ^I32 f (bl-isolated frags links results struts kidbuf boxes kids facts
+                                  cands model flts brk lines tokens intr heights kid
+                                  avail (lu-none) -1 kind mode dir)
+        ^:mut ^I32 fmbs (bl-margin (bm-at model kid (bm-margin-block-start)))
+        ^I32 natural (fr-at frags f (ff-block-size))
+        ^:mut ^I32 fh (lu-add (lu-add fmbs natural)
+                        (bl-margin (bm-at model kid (bm-margin-block-end))))
+        ^I32 fw (bl-float-width frags model kid f)
+        ^I32 fside (- (bm-at model kid (bm-float)) 1)
+        ^I32 fcw (af-at facts kid (af-clear))
+        ^:mut ^I32 fat top]
+    (if (>= (bl-token-at tokens kid) 0)
+      (do (set fh (- fh fmbs)) (set fmbs 0)))
+    ;; D1801. Anchor only a new inline float. The same measured width
+    ;; determines the anchor line, the remaining room and final placement.
+    (if (>= anchor-from 0)
+      (set fat (bl-anchor-top flts lines heights model box kid fw avail top anchor-from)))
+    (if (> fcw 0)
+      (set fat (fl-clear flts (- fcw 1) fat)))
+    ;; A held float also holds a later float that could otherwise break.
+    (if (and (!= room (lu-none)) (== (fl-held flts) 1))
+      (do (bl-float-marker frags links results kidbuf fm lm rm bm kid mode)
+          (return -1)))
+    (if (== (bl-float-splits flts tokens brk box kid fside fw fh fat avail split
+                             pageroom kind)
+            1)
+      (let [^I32 sat (fl-place-block flts fside fw fh fat avail)
+            ^I32 left (- split (lu-add sat fmbs))]
+        (if (> left 0)
+          (do (cells-drop frags fm)
+              (cells-drop links lm)
+              (cells-drop results rm)
+              (cells-drop kidbuf bm)
+              (let [^I32 g (bl-isolated frags links results struts kidbuf boxes
+                                        kids facts cands model flts brk lines
+                                        tokens intr heights kid avail left -1
+                                        kind mode dir)]
+                (if (== (bl-float-whole frags boxes brk lines tokens kid
+                                        (quot fm (fr-stride)) g fh pageroom kind)
+                        0)
+                  (do (comment "Placed with no room, so never deferred: it fits.")
+                      (bl-float-strip frags boxes tokens kid g natural)
+                      (bl-float-at frags kidbuf model flts box kid g avail fat fmbs
+                                   (lu-none) pageroom)
+                      (if (!= (fr-at frags g (ff-break)) (fr-complete))
+                        (return -2))
+                      (return g)))
+                (comment "D1753: no break worth taking -- laid out again with")
+                (comment "no room, as before, and deferred whole below.")
+                (cells-drop frags fm)
+                (cells-drop links lm)
+                (cells-drop results rm)
+                (cells-drop kidbuf bm)
+                (set f (bl-isolated frags links results struts kidbuf boxes kids
+                                    facts cands model flts brk lines tokens intr
+                                    heights kid avail (lu-none) -1 kind mode
+                                    dir)))))))
+    (if (>= (bl-token-at tokens kid) 0)
+      (bl-float-strip frags boxes tokens kid f natural))
+    (let [^I32 got (bl-float-at frags kidbuf model flts box kid f avail
+                                fat fmbs room pageroom)]
+      (if (< got 0)
+        (do (bl-float-marker frags links results kidbuf fm lm rm bm kid mode)
+            (return -1)))
+      (return f))))
 
 (declarefn bl-inline-floats-in)
 
@@ -5044,40 +5070,21 @@
                   (let [^I32 line (bm-at model kid (bm-anchor-line))]
                     (comment "AND NOT ONE AFTER A CLAMP POINT (D1428): its")
                     (comment "placeholder was on a line `line-clamp` cut.")
-                    (comment "ONLY A FLOAT ANCHORED ON THIS FRAGMENT'S OWN")
-                    (comment "LINES: one on an earlier page was placed there,")
-                    (comment "and one past the lines taken goes with them --")
-                    (comment "UNLESS AN EARLIER PAGE DEFERRED IT (b-lite): then")
-                    (comment "it goes at this fragment's top, never deferred")
-                    (comment "again, since nothing is above it here.")
-                    (if (< line from)
-                      (if (== (bl-token-at tokens kid) (fr-deferred))
-                        (let [^I32 pf (bl-isolated frags links results struts
-                                                   kidbuf boxes kids facts cands
-                                                   model flts brk lines tokens
-                                                   intr heights kid avail
-                                                   (lu-none) -1 kind mode dir)]
-                          (bl-float-at frags kidbuf facts model flts box kid pf
-                                       avail top (lu-none) pageroom)
-                          (set placed (+ placed 1))))
-                      (if (< line (+ from count))
-                        (let [^I32 fm (cells-len frags)
-                              ^I32 lm (cells-len links)
-                              ^I32 rm (cells-len results)
-                              ^I32 bm (cells-len kidbuf)
-                              ^I32 f (bl-isolated frags links results struts
-                                                  kidbuf boxes kids facts cands
-                                                  model flts brk lines tokens
-                                                  intr heights kid avail
-                                                  (lu-none) -1 kind mode dir)
-                              ^I32 w (bl-float-width frags model kid f)
-                              ^I32 at (bl-anchor-top flts lines heights model
-                                                     box kid w avail top from)]
-                          (if (< (bl-float-at frags kidbuf facts model flts box
-                                              kid f avail at room pageroom)
-                                 0)
-                            (bl-float-marker frags links results kidbuf fm lm
-                                             rm bm kid mode)
+                    ;; A float can outlive its anchor, even after all the
+                    ;; lines have been placed. Its own token resumes it.
+                    (let [^I32 tok (bl-token-at tokens kid)
+                          ^:mut ^I32 anchor from
+                          ^:mut ^I32 defer-room room]
+                      (if (< line from)
+                        (do (set anchor -1) (set defer-room (lu-none))))
+                      (if (or (and (>= line from) (< line (+ from count)))
+                              (and (< line from) (or (== tok (fr-deferred)) (>= tok 0))))
+                        (let [^I32 got (bl-float-kid frags links results struts kidbuf
+                                                     boxes kids facts cands model flts
+                                                     brk lines tokens intr heights box kid
+                                                     avail top defer-room pageroom room kind
+                                                     mode dir anchor)]
+                          (if (!= got -1)
                             (set placed (+ placed 1))))))))
                 (if (== (bx-at boxes kid (bf-inner)) (it-flow))
                   (let [^I32 deeper (bl-inline-floats-in
@@ -5105,9 +5112,7 @@
   (comment "the `count` lines from `from` this fragment takes, placed in the")
   (comment "arena with `top` the content's block start in the box's frame and")
   (comment "`avail` its content width -- and every one an earlier page")
-  (comment "deferred, at `top`. One whose margin box would end past `room`")
-  (comment "is deferred in turn (b-lite), and every one after it. Answers how")
-  (comment "many it placed.")
+  (comment "deferred or broke, at `top`. Answers how many it placed.")
   (return (bl-inline-floats-in frags links results struts kidbuf boxes kids
                                facts cands model flts brk lines tokens intr
                                heights box box avail top from count room
@@ -5162,7 +5167,7 @@
                          ^Cells model ^:mut ^Cells flts ^Cells brk
                          ^Cells lines ^:mut ^Cells tokens ^Cells intr
                          ^Cells heights
-                         ^I32 box ^I32 para ^I32 pavail ^I32 top ^I32 kind
+                         ^I32 box ^I32 para ^I32 pavail ^I32 top ^I32 room ^I32 pageroom ^I32 kind
                          ^I32 mode ^I32 dir]
   (comment "The floats a paragraph that ENDED on an earlier page deferred,")
   (comment "placed at `top` in `box`'s walk WITHOUT a fragment of the")
@@ -5186,7 +5191,7 @@
     (let [^I32 placed (bl-inline-floats frags links results struts kidbuf boxes
                                         kids facts cands model flts brk lines
                                         tokens intr heights para cavail 0 total
-                                        0 (lu-none) (lu-none) kind mode dir)]
+                                        0 room pageroom kind mode dir)]
       (fl-shift flts 0 (- 0 qin) (- 0 top))
       (while (< at (cells-len kidbuf))
         (let [^I32 io (cells-at kidbuf (+ at 1))
@@ -14329,6 +14334,11 @@
                             ^I32 gxvalue (fr-at frags r (ff-grid-reach))]
                         (if (!= (cells-at tokens rc) rv)
                           (bl-tok-set tokens rc rv))
+                        (if (< (fr-at frags r (ff-strip-size)) -1)
+                          (let [^I32 sc (bl-float-cell nb rb)]
+                            (bl-tok-set tokens sc (fr-at frags r (ff-strip-size)))
+                            (bl-tok-set tokens (+ sc 1) (+ (fr-at frags r (ff-strip-offset))
+                                                          (fr-at frags r (ff-block-size))))))
                         (if (!= (cells-at tokens gxcell) gxvalue)
                           (bl-tok-set tokens gxcell gxvalue)))))
                   (comment "D1674 (B25 leftovers (4)): AND A SLICE'S CONTINUATION,")
@@ -17501,7 +17511,7 @@
                                                       pkid pavail content (lu-none)
                                                       pageroom
                                                       (bl-pend-room kidroom content)
-                                                      kind mode dir)
+                                                      kind mode dir -1)
                                         -2)
                                   (do (set pending 1)
                                       (set flsplit 1)))
@@ -17512,13 +17522,23 @@
                               (if (== (af-at facts pkid (af-bfc)) 0)
                                 (set pway 0)))
                             (if (== pway 0)
-                              (let [^I32 pn (bl-pend-para frags links results
+                              (let [^I32 pm (cells-len frags)
+                                    ^I32 pn (bl-pend-para frags links results
                                                           struts kidbuf boxes
                                                           kids facts cands model
                                                           flts brk lines tokens
                                                           intr heights box pkid
-                                                          pavail content kind
-                                                          mode dir)]
+                                                          pavail content (bl-pend-room kidroom content)
+                                                          pageroom kind mode dir)]
+                                ;; Preserve the paragraph's end token without
+                                ;; linking or painting its text again.
+                                (if (== (bl-inline-pending frags pm) 2)
+                                  (let [^I32 marker (fr-push frags pkid 0 0 mode (fl-count links) 0
+                                                             (fr-no-baseline) (fr-no-baseline)
+                                                             (bl-line-count lines pkid))]
+                                    (br-set results marker 0 0 0)
+                                    (set pending 1)
+                                    (set flsplit 1)))
                                 (set floated (+ floated pn))))
                             (if (== pway 1)
                               (let [^I32 pq (bl-kid-inline model pkid pavail
@@ -18405,7 +18425,7 @@
                                                 boxes kids facts cands model flts
                                                 brk lines tokens intr heights box
                                                 kid favail ftop kidroom pageroom
-                                                kidroom kind mode dir)]
+                                                kidroom kind mode dir -1)]
                     (if (< fgot 0)
                       (set pending 1))
                     (if (== fgot -2)
@@ -18521,8 +18541,9 @@
                                         top-edge qfrom qcount kidroom pageroom
                                         kind mode dir)]
           (set floated (+ floated qn))
-          (if (== (bl-deferred-since frags qdm) 1)
-            (set pending 1))
+          (let [^I32 qstate (bl-inline-pending frags qdm)]
+            (if (> qstate 0) (set pending 1))
+            (if (== qstate 2) (set flsplit 1)))
           (if (== kind (bk-type-column))
             (set floated (+ floated (bl-cn-marks frags results kidbuf boxes kids facts
                                                  model lines heights box box top-edge
@@ -18543,11 +18564,12 @@
                 ^I32 zn (bl-inline-floats frags links results struts kidbuf
                                           boxes kids facts cands model flts brk
                                           lines tokens intr heights box zavail
-                                          top-edge -1 1 kidroom pageroom
+                                          top-edge (- resumed 1) (- 1 resumed) kidroom pageroom
                                           kind mode dir)]
             (set floated (+ floated zn))
-            (if (== (bl-deferred-since frags zdm) 1)
-              (set pending 1)))))))
+            (let [^I32 zstate (bl-inline-pending frags zdm)]
+              (if (> zstate 0) (set pending 1))
+              (if (== zstate 2) (set flsplit 1))))))))
     ;; D1730 (B25 leftovers (78)): A FINISH WITH A FLOAT PENDING WHOSE
     ;; BLOCK-END EDGE PASSES THE ROOM has not finished either, and the float
     ;; it deferred already carries it onto the next fragmentainer: it ends

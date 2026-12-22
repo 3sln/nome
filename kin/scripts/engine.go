@@ -2607,11 +2607,10 @@ func main() {
         // blocks are two inner columns of 100px in each outer column.
         check("B8 nested: an inner multicol splits across the outer columns",blue(`<div style="columns:2;column-gap:0"><div style="columns:2;column-gap:0">`+strings.Repeat(`<div class=b style="height:20px"></div>`,4)+`</div></div>`,0),"0,0,6400,1280 6400,0,6400,1280 12800,0,6400,1280 19200,0,6400,1280")
         check("B8 abspos: an absolute box in columns is placed against the container",blue(`<div style="columns:2;column-gap:0;position:relative">`+strings.Repeat(`<div style="height:20px"></div>`,4)+`<div class=b style="position:absolute;top:30px;left:10px;width:10px;height:10px"></div></div>`,0),"640,1920,640,640")
-        // KEEP NOME (D986): a float that does not fit the rest of its
-        // column heads the next one; Chrome 157 leaves it overflowing the
-        // container's height.
+        // D1801. 40px of room at the column foot, 20px in column
+        // two. The in-flow 20px block still starts beside the float.
         fl:=`<div style="columns:2;column-gap:0;column-fill:auto;height:100px"><div style="height:60px"></div><div class=b style="float:left;width:100px;height:60px"></div><div class=r style="height:20px"></div></div>`
-        check("B8 float: a float that does not fit its column heads the next",blue(fl,0)+" | "+red(fl,0),"12800,0,6400,3840 | 0,3840,12800,1280")
+        check("B8 float: the rest of the float heads the next column",blue(fl,0)+" | "+red(fl,0),"0,3840,6400,2560 12800,0,6400,1280 | 0,3840,12800,1280")
         fnote:=`<div style="columns:2;column-gap:0"><p>a</p><p>b</p><p>c<span class=b style="float:footnote;display:block">n</span></p></div>`
         check("B8 footnote: a call in column two puts its body at the page foot",blue(fnote,0),"0,11520,25600,1280")
     }
@@ -7313,6 +7312,32 @@ func main() {
         // rest was laid out over it (x 0); now each page's placement of the
         // float bands the paragraph's lines on that page.
         ln52:=`<span style="width:300px;height:20px;vertical-align:top;background:blue"></span>`
+        // D1801. 60px left at the anchor. Its paragraph ends on page one,
+        // but the float still owns 20px on page two (css-break-3 §2.1).
+        if01 := `<span style="float:left;width:100px;height:80px;background:blue"></span>`
+        check("D1801 inline after text", orth(sp52+`<div>X`+if01+`</div>`), "p0 [0,21760,6400,3840] p1 [0,0,6400,1280]")
+        check("D1801 inline avoid", orth(sp52+`<div>X`+strings.Replace(if01, "float:left", "float:left;break-inside:avoid", 1)+`</div>`), "p0 [] p1 [0,0,6400,5120]")
+        check("D1801 inline outlives paragraph", orth(sp52+`<div>X`+strings.Replace(if01, "80px", "480px", 1)+`</div>`), "p0 [0,21760,6400,3840] p1 [0,0,6400,25600] p2 [0,0,6400,1280]")
+        check("D1801 inline line bands", orth(sp52+`<div style="orphans:1;widows:1">`+strings.Replace(if01, "background:blue", "", 1)+strings.Repeat(ln52, 5)+`</div>`), "p0 [6400,21760,19200,1280 6400,23040,19200,1280 6400,24320,19200,1280] p1 [6400,0,19200,1280 0,1280,19200,1280]")
+        mc01 := `<div style="column-count:2;column-gap:0;column-fill:auto;height:100px"><div style="height:40px"></div>`
+        cf01 := `<div style="float:left;width:100px;height:80px;background:blue"></div>`
+        check("D1801 column", orth(mc01+cf01+`</div>`), "p0 [0,2560,6400,3840 12800,0,6400,1280]")
+        check("D1801 column avoid", orth(mc01+strings.Replace(cf01, "float:left", "float:left;break-inside:avoid-column", 1)+`</div>`), "p0 [12800,0,6400,5120]")
+        check("D1801 inline in column", orth(mc01+`<div>X`+if01+`</div></div>`), "p0 [0,2560,6400,3840 12800,0,6400,1280]")
+        // D1802. Inset 50% from the top starts 40px down the unbroken
+        // 80px margin box. Only lines three and four meet it.
+        sh02 := `<div style="float:left;width:100px;height:80px;shape-outside:inset(50% 0 0)"></div><div style="orphans:1;widows:1">` + strings.Repeat(ln52, 5) + `</div>`
+        check("D1802 inset on pages", orth(sp52+sh02), "p0 [0,21760,19200,1280 0,23040,19200,1280 6400,24320,19200,1280] p1 [6400,0,19200,1280 0,1280,19200,1280]")
+        check("D1802 inset on columns", orth(mc01+strings.ReplaceAll(strings.ReplaceAll(sh02, "300px", "100px"), "</span><span", "</span><br><span")+`</div>`), "p0 [0,2560,6400,1280 0,3840,6400,1280 6400,5120,6400,1280 19200,0,6400,1280 12800,1280,6400,1280]")
+        // A 20px first slice cannot meet an inset beginning at 40px.
+        // In the next 60px the first line is still above it.
+        check("D1802 inset starts on second page", orth(`<div style="height:380px"></div>`+sh02), "p0 [0,24320,19200,1280] p1 [0,0,19200,1280 6400,1280,19200,1280 6400,2560,19200,1280 0,3840,19200,1280]")
+        check("D1802 auto height from two children", orth(sp52+strings.Replace(sh02, `height:80px;shape-outside:inset(50% 0 0)">`, `shape-outside:inset(50% 0 0)"><div style="height:40px"></div><div style="height:40px"></div>`, 1)), "p0 [0,21760,19200,1280 0,23040,19200,1280 6400,24320,19200,1280] p1 [6400,0,19200,1280 0,1280,19200,1280]")
+        check("D1802 right float excludes only first half", orth(sp52+strings.NewReplacer("float:left", "float:right", "50% 0 0", "0 0 50%", "300px", "320px").Replace(sh02)), "p0 [0,24320,20480,1280] p1 [0,0,20480,1280 0,1280,20480,1280 0,2560,20480,1280 0,3840,20480,1280]")
+        // Margins are part of the 80px reference box. Its top 20px
+        // belongs to the first fragment only, and its bottom 10px to the last.
+        check("D1802 margin box", orth(sp52+strings.Replace(sh02, "height:80px", "height:50px;margin:20px 0 10px", 1)), "p0 [0,21760,19200,1280 0,23040,19200,1280 6400,24320,19200,1280] p1 [6400,0,19200,1280 0,1280,19200,1280]")
+        check("D1801 margin at the anchor only", orth(sp52+`<div>X`+strings.Replace(if01, "height:80px", "height:50px;margin:20px 0 10px", 1)+`</div>`), "p0 [0,23040,6400,2560] p1 [0,0,6400,640]")
         check("D1752 a float's rest bands the next page's lines",orth(sp52+`<div style="float:left;width:100px;height:80px"></div><div style="orphans:1;widows:1">`+strings.Repeat(ln52,5)+`</div>`),"p0 [6400,21760,19200,1280 6400,23040,19200,1280 6400,24320,19200,1280] p1 [6400,0,19200,1280 0,1280,19200,1280]")
         // Kept whole, as at main and in Chrome (q3, q6): a float whose
         // `break-inside` avoids the break, one whose only break leaves a line
@@ -22074,7 +22099,7 @@ func main() {
 				return `<div style="float:left;width:50px;height:` + h +
 					`;break-inside:avoid;background-color:#00ff00"></div>`
 			}
-			ifl50 := `<span style="float:left;width:50px;height:50px;background-color:#00ff00"></span>`
+			ifl50 := `<span style="break-inside:avoid;float:left;width:50px;height:50px;background-color:#00ff00"></span>`
 			// A BLOCK-LEVEL FLOAT whose margin box would end 20px past the
 			// page goes to the next page's top, and the paragraph after it
 			// stays on this one, at the column's own edge: nothing bands it,
@@ -22093,7 +22118,7 @@ func main() {
 			check("and one that fits stays where it is",
 				paged(`<div style="height:20px"></div>`+bfl("40px")+`<p>ab</p>`),
 				"F0,1280 G3200,2275")
-			// AN INLINE FLOAT TOO: anchored on `ab`'s line at 60px, 50px
+			// AN INLINE FLOAT AVOIDING BREAKS TOO (D1801): anchored on `ab`'s line at 60px, 50px
 			// tall. `ab` and the paragraph after it stay on page one,
 			// neither narrowed, and page two holds the float alone -- the
 			// paragraph that deferred it ENDED, so it gets no fragment there
@@ -22612,50 +22637,43 @@ func main() {
 			check("and a float between two paragraphs in balanced columns",
 				paged(mc("column-count:2"+mtx, mp(3, "")+mfl("20px", "40px")+mp(3, ""))),
 				"F6400,0 G0,995 G0,2275 G0,3555 G7680,995 G7680,2275 G6400,3555")
-			// A FLOAT TOO TALL FOR THE REST OF COLUMN ONE goes to column two's
-			// top (60px columns; at 40px it would end at 80px), the paragraph
-			// after it staying behind unnarrowed and its lines in column two
-			// wrapping the float. It was lost: `G0,995 G0,2275 G0,3555 G6400,995 G6400,2275`.
-			check("a float that does not fit the rest of a column moves to the next column's top",
+			// D1801. The 40px float breaks at 60px. One line in each
+			// column sees 20px of float. The next line has the full width.
+			check("a float crosses a column break and narrows one line on each side",
 				paged(mc("column-count:2;column-fill:auto;height:60px"+mtx, mp(2, "")+mfl("20px", "40px")+mp(3, "orphans:1"))),
-				"F6400,0 G0,995 G0,2275 G0,3555 G7680,995 G7680,2275")
-			// ... AN INLINE ONE TOO, anchored after the first word of a full
-			// line, so at the next line's top: 60px, past the column's end.
-			// It was lost too (the same text, no `F`).
+				"F0,2560 F6400,0 G0,995 G0,2275 G1280,3555 G7680,995 G6400,2275")
+			// The preceding 64px word and the 20px inline float fit
+			// together on the 100px line, so the same cut is available.
 			check("and so does an inline float",
 				paged(mc("column-count:2;column-fill:auto;height:60px"+mtx, mp(2, "")+
 					`<div style="orphans:1">aaaaaaaa <span style="float:left;width:20px;height:40px;background-color:#00ff00"></span>aaaaaaaa aaaaaaaa</div>`)),
-				"F6400,0 G0,995 G0,2275 G0,3555 G7680,995 G7680,2275")
+				"F0,2560 F6400,0 G0,995 G0,2275 G1280,3555 G7680,995 G6400,2275")
 			// ... AND A LATER FLOAT FOLLOWS IT (§9.5.1 rule 6, D988), though
 			// its 10px would fit at 40px: side by side at column two's top.
 			// Both were lost (`G0,995 G0,2275 G0,3555`).
 			check("and a later float follows a float deferred to the next column",
-				paged(mc("column-count:2;column-fill:auto;height:60px"+mtx, mp(2, "")+mfl("20px", "40px")+mfl("20px", "10px")+mp(1, ""))),
+				paged(mc("column-count:2;column-fill:auto;height:60px"+mtx, mp(2, "")+mfl("20px", "40px;break-inside:avoid-column")+mfl("20px", "10px")+mp(1, ""))),
 				"F6400,0 F7680,0 G0,995 G0,2275 G0,3555")
-			// BALANCED WITH A DEFERRED FLOAT: at 60px the 60px float goes to
-			// column two's top, and the second paragraph -- one line of room
-			// left in column one, which its orphans refuse -- goes after it
-			// WHOLE and wraps it (D1017; it settled at 80px before, both
-			// paragraphs in column one, because the walk broke the second one
-			// line and one). It was lost (`G0,995 G0,2275 G0,3555 G0,4835`).
-			check("and balanced columns keep a float that moves to column two",
+			// D1801. The float starts after 40px. Its bottom at 100px
+			// sets a 50px balance, leaving 10px for the first slice.
+			// The second paragraph's two lines stay together. A 40px
+			// float fits whole in the second of two 40px columns.
+			check("balanced columns split a 60px float and keep the following lines together",
 				paged(mc("column-count:2"+mtx, mp(2, "")+mfl("20px", "60px")+mp(2, ""))),
+				"F0,2560 F6400,0 G0,995 G0,2275 G7680,995 G7680,2275")
+			check("and balanced columns keep a float that moves to column two",
+				paged(mc("column-count:2"+mtx, mp(2, "")+mfl("20px", "40px")+mp(2, ""))),
 				"F6400,0 G0,995 G0,2275 G7680,995 G7680,2275")
-			// A FLOAT TALLER THAN A COLUMN stays where it is and overflows it
-			// (D986's taller-than-a-page rule, a column for a page): 80px in
-			// 60px columns, at 40px in column one. Only the line beside it
-			// there is narrowed -- the paragraph's lines in column two lie
-			// within the float's block range in the paragraph's own frame, but
-			// not beside it.
-			check("a float taller than a column overflows it in place, narrowing only its own column's lines",
+			// D1801. 20px and 60px consume the whole 80px. All three
+			// lines in column two wrap beside the continuation.
+			check("a tall float narrows the rest of column one and all of column two",
 				paged(mc("column-count:3;width:300px;column-fill:auto;height:60px"+mtx, mp(2, "")+mfl("20px", "80px")+mp(6, "orphans:1"))),
-				"F0,2560 G0,995 G0,2275 G1280,3555 G6400,995 G6400,2275 G6400,3555 G12800,995 G12800,2275")
-			// A FLOAT THAT DOES NOT FIT THE LAST COLUMN goes to the next page,
-			// as from a page's own flow -- the control: the page's own
-			// deferral already carried this one.
-			check("and a float that does not fit the last column goes to the next page",
+				"F0,2560 F6400,0 G0,995 G0,2275 G1280,3555 G7680,995 G7680,2275 G7680,3555 G12800,995 G12800,2275")
+			// 20px in the last column beside the final line. The 20px
+			// rest balances over the two columns on the next page.
+			check("the rest of a float in the last column balances on the next page",
 				paged(mc("column-count:2"+mtx, mp(5, "")+mp(4, "")+mfl("20px", "40px")+mp(1, ""))),
-				"G0,995 G0,2275 G0,3555 G0,4835 G0,6115 G6400,995 G6400,2275 G6400,3555 G6400,4835 G6400,6115 | F0,0")
+				"F6400,5120 G0,995 G0,2275 G0,3555 G0,4835 G0,6115 G6400,995 G6400,2275 G6400,3555 G6400,4835 G7680,6115 | F0,0 F6400,0")
 			// IN AN rtl CONTAINER column one is on the right, and a right
 			// float sits at its right edge (180px), the first two lines of the
 			// right-aligned paragraph 20px left of the third's.
@@ -22727,9 +22745,10 @@ func main() {
 				paged(dfl("direction:rtl;", "right", "")), "F19200,0 G14640,995")
 			check("and an ltr paragraph in an ltr container beside float:left (the control)",
 				paged(dfl("", "left", "")), "F0,0 G6400,995")
+			// D1801. Balance the 40px float over two 20px columns.
 			check("and an ltr paragraph in an rtl multicol container wraps its column's float:left",
 				paged(`<div style="direction:rtl;width:400px;column-count:2;column-gap:0`+mtx+`"><div style="float:left;width:100px;height:40px;background-color:#00ff00"></div><div style="direction:ltr">aaaaaaaa</div></div>`),
-				"F12800,0 G19200,995")
+				"F12800,0 F0,0 G19200,995")
 			// --- `shape-outside` (D1031): A FLOAT'S LINES WRAP ITS SHAPE and
 			// not its margin box (css-shapes-1 §3, §4). `sfl` is a 100px
 			// float -- the page's whole height -- beside a 400px paragraph of

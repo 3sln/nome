@@ -1,0 +1,39 @@
+Run 51066865866 on 268ec074e, snapshot 45e43af54. All four hosts
+agree. The standard inventory-summary on the 32 shards passes. The
+attached strict summary fails because four inputs changed. Downloaded
+both PDFs for each input from run 51059367094 and checked their digests
+against the rebased run. All eight match.
+Compared every page at 96 dpi with pdftoppm, then examined the changed
+text and positions with pdftotext -layout and -bbox. Page counts match
+and each file has the same non-whitespace character counts in both arms.
+
+test/background/css-images-3.html
+41 pages, raster changes 8–41. Example 5's 454×455px right float with a
+1em left margin starts beside the gradient-line discussion on page 8.
+Before, the text ran across the whole measure to “Given:” on that page.
+Now it wraps beside the first fragment and the continuation on page 9.
+The resulting line and page breaks shift through the end of the document.
+
+test/gradient/css-images-4.html
+65 pages, raster changes 27–32. Example 21's 400×300px conic diagram
+starts beside the paragraph on page 27. Previously the paragraph fit
+three full-width lines and §3.3.1 started there. Now it continues on
+page 28 and the heading follows it. Pagination rejoins on page 33.
+
+These offline inputs have no gradient-diagram.png or conic-diagram.png.
+Their explicit sizes reserve space in both versions. They have no loaded
+image in lo-replaced, so the sized boxes can break. No diagram pixels
+are added or lost.
+
+test/clip/filter-effects-1.html
+146 pages, raster change 7 only. The .primitive floats have 10px margins.
+Their continued captions and the following flow move up 10px when the
+break truncates the margin. “Source” starts at y=0 instead of 10px.
+The §2 heading moves from 661.6 to 651.6px. Extracted lines are identical.
+
+test/wm/css-writing-modes-4.html
+65 pages, raster change 5 only. The right .sidebar continuation starts at
+the page top. Previously it repeated its 1em margin. The Mongolian and
+Han captions move up 16px (89.4 to 73.4px and 535.1 to 519.1px). The
+last line beside it gains the full measure one line earlier, joining
+“rotated horizontal typesetting.” to the previous line.

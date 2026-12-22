@@ -1077,7 +1077,8 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   floats and fits lines beside every fragment in post-order documents too.
   An absolute box in a split containing block continues across column cuts
   (D1799), and a static wrapper preserves its contribution to balancing
-  (D1800).
+  (D1800). D1801 breaks floats anchored within paragraphs and floats in
+  columns. D1802 slices one outside shape across the fragments.
   Left (parking lot "B25 leftovers", one list since D1529/D1530, and slices 1
   and 2's lots): multicol baseline, scroll containers and min-content width,
   `wrap-flow` (`float-offset` done in D1419), wrapping orthogonal multicol, a split wrapping column's
@@ -18098,7 +18099,7 @@ issues if nome ever needs them.
   20 items left after D1798. D1791 finished (84) and (85) and dropped
   both. D1792 did (83) (e), keeping (83) for (a), (b) and (d). D1799 and
   D1800 did two more parts of (13), retained for the remaining cases.
-  18 items left after D1800).
+  18 items left after D1800. D1801 and D1802 closed (83), leaving 17).
   Slices 1
   and 2's lots above stay as they were. Roughly most valuable first for
   print.
@@ -18666,32 +18667,10 @@ issues if nome ever needs them.
     Chrome slices it the same (i1, i2, i4); a flex item's (i5) was right at
     main.
 
-  - FOUND IN D1753 (data/d1752).
-    (83) {IMPACT B, unranked: a float a fresh page holds that is inline, shaped or in a column; rare} Three
-    rests of (79), (c) DONE in D1764 and (e) in D1792. (a) An INLINE float (anchored on a paragraph's line,
-    `bl-inline-floats-in`) a fresh page holds still moves whole (the engine
-    rows "and so does an inline float" keep it); the block float's path
-    (`bl-float-kid`'s split and `bl-float-whole`) is the model. Small. (b) A
-    `shape-outside` float that broke is banded by each FRAGMENT's own shape
-    (`rd-shape-strips` reads the fragment's size), where css-shapes-1 3.1
-    sizes the shape on the float's box and css-break-3 5.4's `slice` draws a
-    broken box as one box cut: the shape of the whole float, sliced. Needs
-    the fragment's offset into the float and the float's whole extent at
-    the placement (`ir-block-strips` writes both, but only after the round;
-    a band reader must not depend on placements outside its page range,
-    or the page-local fit and the round disagree, as in (79)). Medium. (c)
-    DONE in D1764 (data/d1764): a paragraph beside a float that broke, whose
-    line count a line's page moved past `widows`, cycled and was pinned
-    (1 of 100, 6 of 400, 35 of 4,000 of D1676's document); it now drops
-    rule 3 first (css-break-3 4.4) and settles at a fixpoint, none pinned
-    to 2,000 floats (2 of 4,000), D1676's one-in-400 bound restored. (d) A
-    float a fresh multicol COLUMN holds still moves whole to the next column
-    (the engine's B8 column-float rows): laid out against the column's room
-    it comes back unbroken, so `bl-float-whole` defers it; why the column
-    pass does not fragment it is not yet read. Small-medium. (e) DONE in
-    D1792. Flex, grid and table floats break and band lines on each page.
-    The post-order refit follows a blocking float through its later pages
-    (data/d1752/secmin.html, three rounds and no pin).
+  - FOUND IN D1753, DONE and dropped (data/d1801/chrome.txt).
+    (83) D1801 breaks inline and column floats (a, d). D1802 cuts one
+    outside shape (b). D1764 resolved the widows cycle (c) and D1792
+    added flex, grid and table floats to the per-placement fit (e).
 
   - FOUND IN D1777, DONE and dropped (data/d1791/chrome.txt).
     (84) D1778 fixed the item's own size. D1791 carries its overflow
@@ -20985,3 +20964,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1792 | B25 LEFTOVER (83) (e) COMPLETE, FLEX, GRID AND TABLE FLOATS BREAK AND EXCLUDE LINES ON EVERY PAGE | Post-order text walks now keep their order and inverse so the page-local fit can visit just the changed boxes and ancestors in that order. That alone still advanced a heading by one page per refit. When a rectangular float blocks the entire measure to the page foot, follow its real continuations in a trial before rebreaking the paragraph. Rewind and check the resulting placements within the existing four-fit limit. A paragraph is open until its last slice and a slice owning every line midpoint still reads its bands. Every float placement now contributes. In data/d1752/secmin.html and the full 20-section measure-flexgrid document the result is three rounds with no pin, 29 and 139 pages. Allow these floats the block float's break trial, including definite flex and grid slack. Resuming inside the first child can leave a legal fragment even at child index zero. A table's wrapper takes the out-of-flow flag with the float so the grid inside it stays in flow (CSS 2.1 §17.4). Local Chrome 159 agrees on 60 + 20px and the five lines beside each float (data/d1791). The avoid control still moves whole. B25 keeps (83) (a), (b), (d), 19 items overall. Disabling the trial alone exceeded three rounds on secmin (engine RED). All three mutants were emitted and checked in generated Go and failed behaviorally. Work probe on block, grid and flex floats spanning 8 and 32 whole pages plus 40px counted 27 and 99 page steps (3.67x, bound 8x). Go user + sys, seven alternating pairs on 11fe4dc6a and this tree, min/median seconds for 200 small documents 1.7902/1.8335 to 1.8322/1.8370 (+0.2% median), book24 1.0657/1.0801 to 1.0629/1.0791. Four-host inventory against 11fe4dc6a ran locally because remote-gates pushes a temporary branch. Reused the matching Kin and input hashes of run 51007012777 for the baseline, rendered all 1,834 inputs on four hosts locally (7,336 renders) and re-rendered the changed baseline PDFs with Go. The four hosts agree on every PDF. The strict identity check failed on three intentional fixes (1,831 unchanged). In css-writing-modes/table-progression-vlr-002.html, table-progression-vrl-002.html and table-progression-002-ref.html five floated tables were absent, including in the reference. All five now paint in each. The three full-page rasters agree at 96 dpi before and after, previously on instructions alone. The five table wrappers in each lie below the in-flow paragraph and outside the auto-height body (CSS 2.2 §§10.6.3, 17.4), recorded by hand in fragassert. See data/d1791/inventory-summary.json. SPEC §2.2.1 updated. After mutation and rebase on 11fe4dc6a the required-tools engine passed 7,265 checks and unit passed 1,829 laws in each of Go, Rust and C#. No Kin problems. |
 | [x] | D1799 | AN ABSOLUTE BOX IN A SPLIT CONTAINING BLOCK CONTINUES FROM THE COLUMN IT REACHED | B25 (13), css-position-3 §4.4. `rd-abs-move` returns the flow row for the solved start. The column walk uses that fragment's column, page and remaining offset. The page fixture regains the bottom 20px of a 30px box on page two. Seven engine rows red on eba62f849 cover the first and second cuts in both directions, padding and two page cases. Starting at the first fragment instead failed both page cases. See docs/research/data/d1799 for both decisions. Local headless Chrome matched all 14 page counts, colour bounds and pixel counts after the fixes, with 11 differing before on both eba62f849 and 1c85d2919. |
 | [x] | D1800 | BALANCE AN ABSOLUTE DESCENDANT THROUGH STATIC WRAPPERS | B25 (13), css-multicol-1 §2 and css-position-3 §2.1. `lo-oof-path` marks the path to the nearest positioned block, stopping at an already marked path. `bl-mc-cb-reach` carries its padding edges through static wrappers. A 100px sibling followed by a box reaching 60 + 30px balances to 95px and places the box at 65px. Four engine rows red on eba62f849, with a nearer positioned block as control. Substituting the bottom edge for the top and dropping the wrapper mark failed three and four rows respectively. For D1799 and D1800, 12 interleaved Go pairs against 1c85d2919, user + system seconds min/median on 100 smalldocs.sh documents 0.876/0.882 → 0.869/0.883 and a 24-chapter 192-page book 1.050/1.057 → 1.046/1.055. Run 51051958449, all 1,834 inventory PDFs byte-identical on four hosts, WPT unchanged at 269/321 with two skips, reftest unchanged at 21/21. Engine 7,288/7,288 with tools required, unit 1,829 laws, acceptance 72/72, conformsweep 350 files balanced. Renamed the placement array to `abs-origins` to avoid Java and C# local shadowing. 18 B25 entries remain, including (13)'s larger cases. |
+| [x] | D1801 | INLINE AND COLUMN FLOATS BREAK IN THE AVAILABLE ROOM | B25 (83) (a, d), css-break-3 §§2.1, 4.4, 5.1–5.3 and css-multicol-1 §2. The inline walk only placed a whole measured float or deferred it. Column walks already tried a break, but the definite size check excluded floats outside pages. Now bl-float-kid uses the measured width to select the anchor line and tries the same break in both contexts. Pending continuations can outlive the paragraph without repainting it. Preserve order behind a deferred float and truncate adjoining margins. D1752's per-placement bands and D1792's page-local fit see the fragments. The anchor, 480px float, bands, column and inline-in-column engine rows failed on 1c85d2919. Chrome 159 agrees on all five and both avoid controls (data/d1801/chrome.txt). Old deferral tests now specify avoidance. Updated the B8 splits including the 80px float with 20px left and balancing the last 20px of a float across two columns on the following page. |
+| [x] | D1802 | SLICE ONE OUTSIDE SHAPE THROUGH PAGE AND COLUMN BREAKS | B25 (83) (b), css-shapes-1 §3.1 and css-break-3 §5.4. The band reader sized each reference box from its fragment. Save the unbroken border-box extent measured before the break and carry the offset independently of definite height through both token overlays. A negative strip size leaves decoration slicing to ir-block-strips. In whole-box coordinates cache the cut, seek the intersecting strips and translate only those rows into the line window. Above 4096px cut requested ranges lazily against the same whole box. On pages and in columns an 80px float with a 50% top inset and 60px left excludes lines three and four. Main and Chrome start on line two, using 30px instead of 40px. Also covered the opposite cut, an auto height, margins and a right float. SPEC §2.2.1 updated. (83) closed, 17 left after reconciling D1791/D1792 and D1797/D1798. Scalegen 100/400 floats three rounds each, zero pins, one/two relaxed. For an inline ellipse spanning 8/32 page heights (100px), Go counted 50/194 float trials, one cut each, 800/3200 pixel rows and 27/99 window reads (all below 8×). Seven alternating Go user + sys pairs on 268ec074e and this tree, min/median seconds for 200 small documents 1.7596/1.7775 to 1.7571/1.7744, book24 1.0945/1.1036 to 1.1075/1.1144. Three mutants, each re-emitted from a deleted stamp and confirmed in Go, failed the focused engine rows on geometry. Removing finite inline trials failed five, restoring page-only carry three and dropping the shape offset six. Kin#10 precaution, bind the strip count before borrowing the row arena. No new Kin problems. Remote run 51066865866 on 268ec074e, 14,672 renders, all hosts agree. The strict byte check failed on four changes, the ordinary inventory-summary on those shards passed. Rendered before and after at 96 dpi (data/d1801/inventory-pages.txt and inventory-summary.json). The missing diagram resources leave sized inline floats. Text wraps beside the fragmented right boxes in css-images-3 Example 5 (pages 8–41) and css-images-4 Example 21 (27–32). Truncating the continued floats' top margins lifts the primitive captions 10px in filter-effects-1 (7) and the sidebar 16px in css-writing-modes-4 (5). All page counts unchanged. WPT 269/321, reftest 21/21, no delta. Rebased on 268ec074e. Engine 7303/7303 with tools required, 1829 unit laws in each of Go, Rust and C#, acceptance 72/72 and conformsweep 350 files balanced. |

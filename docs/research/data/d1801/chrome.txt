@@ -1,0 +1,33 @@
+Google Chrome 159.0.8154.113
+
+inline
+inline-1 x y w h 0 340 100 60
+inline-2 x y w h 0 0 100 20
+avoid
+avoid-2 x y w h 0 0 100 80
+long
+long-1 x y w h 0 340 100 60
+long-2 x y w h 0 0 100 400
+long-3 x y w h 0 0 100 20
+bands
+bands-1 x y w h 100 340 300 60
+bands-2 x y w h 100 0 300 20
+bands-2 x y w h 0 20 300 20
+column
+column-1 x y w h 200 0 100 20
+column-1 x y w h 0 40 100 60
+colavoid
+colavoid-1 x y w h 200 0 100 80
+incol
+incol-1 x y w h 200 0 100 20
+incol-1 x y w h 0 40 100 60
+shape
+shape-1 x y w h 0 340 300 20
+shape-1 x y w h 100 360 300 40
+shape-2 x y w h 100 0 300 20
+shape-2 x y w h 0 20 300 20
+shcol
+shcol-1 x y w h 300 0 100 20
+shcol-1 x y w h 200 20 100 20
+shcol-1 x y w h 0 40 100 20
+shcol-1 x y w h 100 60 100 40

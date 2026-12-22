@@ -1309,6 +1309,11 @@ pub fn rd_tokens_in(frags: &mut crate::port::Cells, mut tokens: &mut crate::port
                 // AND WHAT IT CONSUMED (D1215), beside the token:
                 // the consumed region past the page's three cells.
                 rd_tok_put(tokens, (boxes + 3) + r#box, fr_at(frags, r, ff_consumed()), log, logon);
+                if fr_at(frags, r, ff_strip_size()) < -1 {
+                    let sc: i32 = bl_float_cell(boxes, r#box);
+                    rd_tok_put(tokens, sc, fr_at(frags, r, ff_strip_size()), log, logon);
+                    rd_tok_put(tokens, sc + 1, fr_at(frags, r, ff_strip_offset()) + fr_at(frags, r, ff_block_size()), log, logon);
+                }
                 rd_tok_put(tokens, bl_grid_reach_cell(boxes, r#box), fr_at(frags, r, ff_grid_reach()), log, logon);
             }
         }
@@ -6464,12 +6469,38 @@ pub(crate) fn rd_sm_compact(mut shix: &mut crate::port::Cells, base: i32) -> i32
     crate::port::cells_append(shix, keep, 0, crate::port::cells_len(keep));
     return crate::port::cells_len(keep);
 }
-pub(crate) fn rd_strips_memo(shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, ord: i32, at: i32, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, f: i32, para: i32, side: i32, is: i32, ie: i32, fbs: i32, fbe: i32, bs: i32, be: i32, bx: i32, by: i32, fw: i32, fh: i32, pwidth: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rd_strips_window(rows: &mut crate::port::Cells, start: i32, count: i32, para: i32, shift: i32, low: i32, high: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let mut lo: i32 = 0;
+    let mut hi: i32 = count;
+    while lo < hi {
+        let mid: i32 = (lo + hi) / 2;
+        if crate::port::cells_at(rows, (start + (mid * 6)) + 5) <= low {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    while lo < count {
+        let pos: i32 = start + (lo * 6);
+        let a: i32 = crate::port::cells_at(rows, pos + 4);
+        let b: i32 = crate::port::cells_at(rows, pos + 5);
+        if a >= high {
+            return 0;
+        }
+        crate::port::cells_push(out, para);
+        crate::port::cells_append(out, rows, pos + 1, 3);
+        crate::port::cells_push(out, shift + lu_max(a, low));
+        crate::port::cells_push(out, shift + lu_min(b, high));
+        lo += 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_strips_memo(shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, ord: i32, at: i32, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, f: i32, para: i32, side: i32, is: i32, ie: i32, fbs: i32, fbe: i32, bs: i32, be: i32, bx: i32, by: i32, fw: i32, fh: i32, pwidth: i32, shift: i32, low: i32, high: i32, mut out: &mut crate::port::Cells) -> i32 {
     // `rd-shape-strips`, or the rows one of record `ord`'s kept cuts
     // gave for the same key. A record `ex-rec-ord-ix` did not find
     // (-1) is cut every time.
     if ord < 0 {
-        return rd_shape_strips(shapes, at, model, facts, f, para, side, is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, out);
+        return rd_shape_strips(shapes, at, model, facts, f, para, side, is, ie, fbs + shift, fbe + shift, low + shift, high + shift, bx, by + shift, fw, fh, pwidth, out);
     }
     let base: i32 = rd_sm_ready(shix);
     let nrec: i32 = crate::port::cells_at(shix, 1);
@@ -6510,13 +6541,7 @@ pub(crate) fn rd_strips_memo(shapes: &mut crate::port::Cells, mut shix: &mut cra
         }
         if same == 1 {
             let nrows: i32 = crate::port::cells_at(shix, (e + 1) + kl);
-            let mut r: i32 = 0;
-            while r < nrows {
-                crate::port::cells_push(out, para);
-                crate::port::cells_append(out, shix, ((e + kl) + 3) + (r * 6), 5);
-                r += 1;
-            }
-            return 0;
+            return rd_strips_window(shix, (e + kl) + 2, nrows, para, shift, low, high, out);
         }
         e = crate::port::cells_at(shix, e);
         depth += 1;
@@ -6524,7 +6549,8 @@ pub(crate) fn rd_strips_memo(shapes: &mut crate::port::Cells, mut shix: &mut cra
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lp: i32 = base + nrec;
     rd_shape_strips(shapes, at, model, facts, f, para, side, is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, rows);
-    crate::port::cells_append(out, rows, 0, crate::port::cells_len(rows));
+    let made: i32 = crate::port::cells_len(rows) / 6;
+    rd_strips_window(rows, 0, made, para, shift, low, high, out);
     if (crate::port::cells_len(shix) - (lp + 1)) > ((2 * crate::port::cells_at(shix, lp)) + 65536) {
         rd_sm_compact(shix, base);
     }
@@ -6608,6 +6634,14 @@ pub(crate) fn rd_para_bands_at(frags: &mut crate::port::Cells, placed: &mut crat
                         let mut bs: i32 = (fby - mbs) - pcy;
                         let mut be: i32 = ((fby + fh) + mbe) - pcy;
                         let mut keep: i32 = 0;
+                        if fr_at(frags, ffrag, ff_strip_size()) < -1 {
+                            if fr_at(frags, ffrag, ff_strip_offset()) > 0 {
+                                bs = fby - pcy;
+                            }
+                            if fr_at(frags, ffrag, ff_break()) >= 0 {
+                                be = (fby + fh) - pcy;
+                            }
+                        }
                         if bs != be {
                             if ie > 0 {
                                 if is < pwidth {
@@ -6658,7 +6692,24 @@ pub(crate) fn rd_para_bands_at(frags: &mut crate::port::Cells, placed: &mut crat
                                 crate::port::cells_push(out, bs);
                                 crate::port::cells_push(out, be);
                             } else {
-                                rd_strips_memo(shapes, shix, sord, shaped, model, facts, f, para, side, is, ie, (fby - mbs) - pcy, ((fby + fh) + mbe) - pcy, bs, be, fbx - pcx, fby - pcy, fw, fh, pwidth, out);
+                                let tag: i32 = fr_at(frags, ffrag, ff_strip_size());
+                                let mut origin: i32 = fby - pcy;
+                                let mut whole: i32 = fh;
+                                let mut shift: i32 = 0;
+                                let mut first: i32 = bs;
+                                let mut last: i32 = be;
+                                if tag < -1 {
+                                    shift = origin - fr_at(frags, ffrag, ff_strip_offset());
+                                    origin = 0;
+                                    whole = -1 - tag;
+                                    first = 0 - mbs;
+                                    last = whole + mbe;
+                                    if (last - first) > (4096 * lu_one()) {
+                                        first = bs - shift;
+                                        last = be - shift;
+                                    }
+                                }
+                                rd_strips_memo(shapes, shix, sord, shaped, model, facts, f, para, side, is, ie, origin - mbs, (origin + whole) + mbe, first, last, fbx - pcx, origin, fw, whole, pwidth, shift, bs - shift, be - shift, out);
                             }
                         }
                     }

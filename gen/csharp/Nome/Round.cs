@@ -1277,6 +1277,11 @@ internal static class Round {
                     // AND WHAT IT CONSUMED (D1215), beside the token:
                     // the consumed region past the page's three cells.
                     RdTokPut(tokens, (boxes + 3) + box, Fragment.FrAt(frags, r, Fragment.FfConsumed()), log, logon);
+                    if (Fragment.FrAt(frags, r, Fragment.FfStripSize()) < -1) {
+                        int sc = Blocklayout.BlFloatCell(boxes, box);
+                        RdTokPut(tokens, sc, Fragment.FrAt(frags, r, Fragment.FfStripSize()), log, logon);
+                        RdTokPut(tokens, sc + 1, Fragment.FrAt(frags, r, Fragment.FfStripOffset()) + Fragment.FrAt(frags, r, Fragment.FfBlockSize()), log, logon);
+                    }
                     RdTokPut(tokens, Blocklayout.BlGridReachCell(boxes, box), Fragment.FrAt(frags, r, Fragment.FfGridReach()), log, logon);
                 }
             }
@@ -6432,12 +6437,38 @@ internal static class Round {
         Port.CellsAppend(shix, keep, 0, Port.CellsLen(keep));
         return Port.CellsLen(keep);
     }
-    internal static int RdStripsMemo(Port.Cells shapes, Port.Cells shix, int ord, int at, Port.Cells model, Port.Cells facts, int f, int para, int side, int @is, int ie, int fbs, int fbe, int bs, int be, int bx, int by, int fw, int fh, int pwidth, Port.Cells @out) {
+    internal static int RdStripsWindow(Port.Cells rows, int start, int count, int para, int shift, int low, int high, Port.Cells @out) {
+        int lo = 0;
+        int hi = count;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (Port.CellsAt(rows, (start + (mid * 6)) + 5) <= low) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        while (lo < count) {
+            int pos = start + (lo * 6);
+            int a = Port.CellsAt(rows, pos + 4);
+            int b = Port.CellsAt(rows, pos + 5);
+            if (a >= high) {
+                return 0;
+            }
+            Port.CellsPush(@out, para);
+            Port.CellsAppend(@out, rows, pos + 1, 3);
+            Port.CellsPush(@out, shift + Lu.LuMax(a, low));
+            Port.CellsPush(@out, shift + Lu.LuMin(b, high));
+            lo += 1;
+        }
+        return 0;
+    }
+    internal static int RdStripsMemo(Port.Cells shapes, Port.Cells shix, int ord, int at, Port.Cells model, Port.Cells facts, int f, int para, int side, int @is, int ie, int fbs, int fbe, int bs, int be, int bx, int by, int fw, int fh, int pwidth, int shift, int low, int high, Port.Cells @out) {
         // `rd-shape-strips`, or the rows one of record `ord`'s kept cuts
         // gave for the same key. A record `ex-rec-ord-ix` did not find
         // (-1) is cut every time.
         if (ord < 0) {
-            return RdShapeStrips(shapes, at, model, facts, f, para, side, @is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, @out);
+            return RdShapeStrips(shapes, at, model, facts, f, para, side, @is, ie, fbs + shift, fbe + shift, low + shift, high + shift, bx, by + shift, fw, fh, pwidth, @out);
         }
         int @base = RdSmReady(shix);
         int nrec = Port.CellsAt(shix, 1);
@@ -6478,13 +6509,7 @@ internal static class Round {
             }
             if (same == 1) {
                 int nrows = Port.CellsAt(shix, (e + 1) + kl);
-                int r = 0;
-                while (r < nrows) {
-                    Port.CellsPush(@out, para);
-                    Port.CellsAppend(@out, shix, ((e + kl) + 3) + (r * 6), 5);
-                    r += 1;
-                }
-                return 0;
+                return RdStripsWindow(shix, (e + kl) + 2, nrows, para, shift, low, high, @out);
             }
             e = Port.CellsAt(shix, e);
             depth += 1;
@@ -6492,7 +6517,8 @@ internal static class Round {
         Port.Cells rows = Port.NewCells();
         int lp = @base + nrec;
         RdShapeStrips(shapes, at, model, facts, f, para, side, @is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, rows);
-        Port.CellsAppend(@out, rows, 0, Port.CellsLen(rows));
+        int made = Port.CellsLen(rows) / 6;
+        RdStripsWindow(rows, 0, made, para, shift, low, high, @out);
         if ((Port.CellsLen(shix) - (lp + 1)) > ((2 * Port.CellsAt(shix, lp)) + 65536)) {
             RdSmCompact(shix, @base);
         }
@@ -6576,6 +6602,14 @@ internal static class Round {
                             int bs = (fby - mbs) - pcy;
                             int be = ((fby + fh) + mbe) - pcy;
                             int keep = 0;
+                            if (Fragment.FrAt(frags, ffrag, Fragment.FfStripSize()) < -1) {
+                                if (Fragment.FrAt(frags, ffrag, Fragment.FfStripOffset()) > 0) {
+                                    bs = fby - pcy;
+                                }
+                                if (Fragment.FrAt(frags, ffrag, Fragment.FfBreak()) >= 0) {
+                                    be = (fby + fh) - pcy;
+                                }
+                            }
                             if (bs != be) {
                                 if (ie > 0) {
                                     if (@is < pwidth) {
@@ -6626,7 +6660,24 @@ internal static class Round {
                                     Port.CellsPush(@out, bs);
                                     Port.CellsPush(@out, be);
                                 } else {
-                                    RdStripsMemo(shapes, shix, sord, shaped, model, facts, f, para, side, @is, ie, (fby - mbs) - pcy, ((fby + fh) + mbe) - pcy, bs, be, fbx - pcx, fby - pcy, fw, fh, pwidth, @out);
+                                    int tag = Fragment.FrAt(frags, ffrag, Fragment.FfStripSize());
+                                    int origin = fby - pcy;
+                                    int whole = fh;
+                                    int shift = 0;
+                                    int first = bs;
+                                    int last = be;
+                                    if (tag < -1) {
+                                        shift = origin - Fragment.FrAt(frags, ffrag, Fragment.FfStripOffset());
+                                        origin = 0;
+                                        whole = -1 - tag;
+                                        first = 0 - mbs;
+                                        last = whole + mbe;
+                                        if ((last - first) > (4096 * Lu.LuOne())) {
+                                            first = bs - shift;
+                                            last = be - shift;
+                                        }
+                                    }
+                                    RdStripsMemo(shapes, shix, sord, shaped, model, facts, f, para, side, @is, ie, origin - mbs, (origin + whole) + mbe, first, last, fbx - pcx, origin, fw, whole, pwidth, shift, bs - shift, be - shift, @out);
                                 }
                             }
                         }

@@ -64,7 +64,7 @@
             [nome.blocklayout :refer [bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-pend-clear bl-pend-clear-tag bl-pend-unknown-tag
-                                      bl-pend-at bl-pend-tagged bl-pend-end bl-pend-open bl-grid-reach-cell
+                                      bl-pend-at bl-pend-tagged bl-pend-end bl-pend-open bl-grid-reach-cell bl-float-cell
                                       bl-pend-listed bl-pend-count-at bl-pend-list-at
                                       bl-pend-parent-at bl-pend-slot-at bl-pend-slots
                                       bl-root-room bl-root-block bl-root-inline bl-root-margin
@@ -113,7 +113,7 @@
                                    ff-inline-size ff-padding ff-border
                                    fr-complete fr-is-complete fr-resume-at
                                    fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed fr-pf-is-wait fr-note-anchor
-                                   fr-push fr-no-baseline ff-mode ff-flow ff-turned-shift ff-consumed ff-grid-reach fr-group-once]]
+                                   fr-push fr-no-baseline ff-mode ff-flow ff-turned-shift ff-consumed ff-grid-reach ff-strip-offset ff-strip-size fr-group-once]]
             [nome.floats :refer [fl-side-frame-start fl-side-frame-end]]
             [nome.geom :refer [gm-width gm-height gm-x gm-y gm-inline-offset gm-block-offset]]
             [nome.limits :refer [lk-pages lk-work lk-bound lk-work-charge]]
@@ -1465,6 +1465,11 @@
                     (comment "the consumed region past the page's three cells.")
                     (rd-tok-put tokens (+ (+ boxes 3) box)
                                 (fr-at frags r (ff-consumed)) log logon)
+                    (if (< (fr-at frags r (ff-strip-size)) -1)
+                      (let [^I32 sc (bl-float-cell boxes box)]
+                        (rd-tok-put tokens sc (fr-at frags r (ff-strip-size)) log logon)
+                        (rd-tok-put tokens (+ sc 1) (+ (fr-at frags r (ff-strip-offset))
+                                                      (fr-at frags r (ff-block-size))) log logon)))
                     (rd-tok-put tokens (bl-grid-reach-cell boxes box)
                                 (fr-at frags r (ff-grid-reach)) log logon))))
             (comment "AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT")
@@ -6367,16 +6372,40 @@
     (cells-append shix keep 0 (cells-len keep))
     (return (cells-len keep))))
 
+;; D1802. The strips of a broken float live in unfragmented box
+;; coordinates. Seek the first strip meeting this fragment, then clip
+;; and translate just the intersecting runs into the line window.
+(defn ^I32 rd-strips-window [^Cells rows ^I32 start ^I32 count ^I32 para
+                             ^I32 shift ^I32 low ^I32 high ^:mut ^Cells out]
+  (let [^:mut ^I32 lo 0 ^:mut ^I32 hi count]
+    (while (< lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2)]
+        (if (<= (cells-at rows (+ (+ start (* mid 6)) 5)) low)
+          (set lo (+ mid 1))
+          (set hi mid))))
+    (while (< lo count)
+      (let [^I32 pos (+ start (* lo 6))
+            ^I32 a (cells-at rows (+ pos 4))
+            ^I32 b (cells-at rows (+ pos 5))]
+        (if (>= a high) (return 0))
+        (cells-push out para)
+        (cells-append out rows (+ pos 1) 3)
+        (cells-push out (+ shift (lu-max a low)))
+        (cells-push out (+ shift (lu-min b high)))
+        (set lo (+ lo 1)))))
+  (return 0))
+
 (defn ^I32 rd-strips-memo [^Cells shapes ^:mut ^Cells shix ^I32 ord ^I32 at ^Cells model ^Cells facts
                            ^I32 f ^I32 para ^I32 side ^I32 is ^I32 ie
                            ^I32 fbs ^I32 fbe ^I32 bs ^I32 be ^I32 bx ^I32 by
-                           ^I32 fw ^I32 fh ^I32 pwidth ^:mut ^Cells out]
+                           ^I32 fw ^I32 fh ^I32 pwidth ^I32 shift ^I32 low ^I32 high ^:mut ^Cells out]
   (comment "`rd-shape-strips`, or the rows one of record `ord`'s kept cuts")
   (comment "gave for the same key. A record `ex-rec-ord-ix` did not find")
   (comment "(-1) is cut every time.")
   (if (< ord 0)
-    (return (rd-shape-strips shapes at model facts f para side is ie fbs fbe bs be bx by
-                             fw fh pwidth out)))
+    (return (rd-shape-strips shapes at model facts f para side is ie
+                             (+ fbs shift) (+ fbe shift) (+ low shift) (+ high shift)
+                             bx (+ by shift) fw fh pwidth out)))
   (let [^I32 base (rd-sm-ready shix)
         ^I32 nrec (cells-at shix 1)
         ^I32 kl (rd-sm-key-len)
@@ -6401,18 +6430,15 @@
           (do (if (!= (cells-at shix (+ (+ e 1) c)) (cells-at key c)) (set same 0))
               (set c (+ c 1))))
         (if (== same 1)
-          (let [^I32 nrows (cells-at shix (+ (+ e 1) kl)) ^:mut ^I32 r 0]
-            (while (< r nrows)
-              (do (cells-push out para)
-                  (cells-append out shix (+ (+ (+ e kl) 3) (* r 6)) 5)
-                  (set r (+ r 1))))
-            (return 0)))
+          (let [^I32 nrows (cells-at shix (+ (+ e 1) kl))]
+            (return (rd-strips-window shix (+ (+ e kl) 2) nrows para shift low high out))))
         (set e (cells-at shix e))
         (set depth (+ depth 1))))
     (let [^Cells rows (new-cells) ^I32 lp (+ base nrec)]
       (rd-shape-strips shapes at model facts f para side is ie fbs fbe bs be bx by
                        fw fh pwidth rows)
-      (cells-append out rows 0 (cells-len rows))
+      (let [^I32 made (quot (cells-len rows) 6)]
+        (rd-strips-window rows 0 made para shift low high out))
       (if (> (- (cells-len shix) (+ lp 1)) (+ (* 2 (cells-at shix lp)) 65536))
         (rd-sm-compact shix base))
       (let [^I32 pos (cells-len shix) ^I32 was (cells-at shix (+ base ord))]
@@ -6501,6 +6527,13 @@
                           ^:mut ^I32 bs (- (- fby mbs) pcy)
                           ^:mut ^I32 be (- (+ (+ fby fh) mbe) pcy)
                           ^:mut ^I32 keep 0]
+                      ;; The shape includes both margins once, but the
+                      ;; placement owns only its untruncated edges.
+                      (if (< (fr-at frags ffrag (ff-strip-size)) -1)
+                        (do (if (> (fr-at frags ffrag (ff-strip-offset)) 0)
+                              (set bs (- fby pcy)))
+                            (if (>= (fr-at frags ffrag (ff-break)) 0)
+                              (set be (- (+ fby fh) pcy)))))
                       (if (!= bs be)
                         (if (> ie 0)
                           (if (< is pwidth)
@@ -6535,12 +6568,27 @@
                                 (cells-push out ie)
                                 (cells-push out bs)
                                 (cells-push out be))
-                            (rd-strips-memo shapes shix sord shaped model facts f para
-                                             side is ie
-                                             (- (- fby mbs) pcy)
-                                             (- (+ (+ fby fh) mbe) pcy)
-                                             bs be (- fbx pcx) (- fby pcy)
-                                             fw fh pwidth out)))))))))))
+                            (let [^I32 tag (fr-at frags ffrag (ff-strip-size))
+                                  ^:mut ^I32 origin (- fby pcy)
+                                  ^:mut ^I32 whole fh
+                                  ^:mut ^I32 shift 0
+                                  ^:mut ^I32 first bs ^:mut ^I32 last be]
+                              (if (< tag -1)
+                                (do (set shift (- origin (fr-at frags ffrag (ff-strip-offset))))
+                                    (set origin 0)
+                                    (set whole (- -1 tag))
+                                    ;; Cache one cut for all placements. Bound
+                                    ;; speculative work on very tall boxes by
+                                    ;; cutting only requested rows there.
+                                    (set first (- 0 mbs))
+                                    (set last (+ whole mbe))
+                                    (if (> (- last first) (* 4096 (lu-one)))
+                                      (do (set first (- bs shift))
+                                          (set last (- be shift))))))
+                              (rd-strips-memo shapes shix sord shaped model facts f para
+                                               side is ie (- origin mbs) (+ (+ origin whole) mbe)
+                                               first last (- fbx pcx) origin fw whole pwidth
+                                               shift (- bs shift) (- be shift) out))))))))))))
           (set fm (+ fm 1))))
     (return 0)))
 
