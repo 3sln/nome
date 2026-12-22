@@ -462,6 +462,12 @@ pub fn td_base(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     if p < 0 {
         return -1;
     }
+    if (p + 6) >= crate::port::cells_len(model) {
+        return -1;
+    }
+    if crate::port::cells_at(model, p) == -17023 {
+        return p + 1;
+    }
     if (p + td_part_width()) >= crate::port::cells_len(model) {
         return -1;
     }
@@ -476,10 +482,34 @@ pub fn td_base(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return -1;
 }
+pub(crate) fn td_unit_at(model: &mut crate::port::Cells, p: i32, f: i32) -> i32 {
+    if f < 3 {
+        return crate::port::cells_at(model, p + f);
+    }
+    if f < 5 {
+        return 1;
+    }
+    if f < 7 {
+        return crate::port::cells_at(model, p + (f - 2));
+    }
+    if (f == td_want()) || (f == td_pct()) {
+        return sz_auto();
+    }
+    if f == td_bpct() {
+        return crate::port::cells_at(model, p + 5);
+    }
+    if f == td_wrapper() {
+        return -1;
+    }
+    return 0;
+}
 pub fn td_at(model: &mut crate::port::Cells, r#box: i32, f: i32) -> i32 {
     let p: i32 = td_base(model, r#box);
     if p < 0 {
         return 0;
+    }
+    if crate::port::cells_at(model, p - 1) == -17023 {
+        return td_unit_at(model, p, f);
     }
     if (f >= td_part_width()) && (crate::port::cells_at(model, p - 1) == -17022) {
         if f == td_wrapper() {
@@ -492,7 +522,26 @@ pub fn td_at(model: &mut crate::port::Cells, r#box: i32, f: i32) -> i32 {
 pub fn td_set(mut model: &mut crate::port::Cells, r#box: i32, f: i32, v: i32) -> i32 {
     let p: i32 = td_base(model, r#box);
     if p >= 0 {
-        if (f < td_part_width()) || (crate::port::cells_at(model, p - 1) != -17022) {
+        if crate::port::cells_at(model, p - 1) == -17023 {
+            if f == td_bpct() {
+                crate::port::cells_set(model, p + 5, v);
+                return v;
+            }
+            if (f >= td_part_width()) || (td_unit_at(model, p, f) == v) {
+                return v;
+            }
+            // A later write outside the height field needs a full part.
+            let base: i32 = crate::port::cells_len(model);
+            let mut k: i32 = 0;
+            crate::port::cells_push(model, -17022);
+            while k < td_part_width() {
+                let field: i32 = td_unit_at(model, p, k);
+                crate::port::cells_push(model, field);
+                k += 1;
+            }
+            mm_set_base_at(model, (r#box * td_model_stride()) + td_slot(), base);
+            crate::port::cells_set(model, (base + 1) + f, v);
+        } else if (f < td_part_width()) || (crate::port::cells_at(model, p - 1) != -17022) {
             crate::port::cells_set(model, p + f, v);
         }
     }
@@ -586,4 +635,55 @@ pub fn td_new_object(mut model: &mut crate::port::Cells, r#box: i32, grid: i32) 
         return td_new(model, r#box, grid);
     }
     return td_record(model, r#box, grid, td_part_width());
+}
+pub fn td_finish_cell(mut model: &mut crate::port::Cells, r#box: i32, check: i32) -> i32 {
+    let p: i32 = td_base(model, r#box);
+    let end: i32 = crate::port::cells_len(model);
+    if (p < 1) || ((p + td_part_width()) != end) {
+        return 0;
+    }
+    if crate::port::cells_at(model, p - 1) != -17022 {
+        return 0;
+    }
+    let mut k: i32 = td_rs();
+    let mut visits: i32 = 0;
+    while k < td_bpct() {
+        if (k < td_group()) || (k >= td_hide()) {
+            visits += 1;
+            if crate::port::cells_at(model, p + k) != td_unit_at(model, p, k) {
+                return visits;
+            }
+        }
+        k += 1;
+    }
+    let group: i32 = crate::port::cells_at(model, p + td_group());
+    let align: i32 = crate::port::cells_at(model, p + td_align());
+    let height: i32 = crate::port::cells_at(model, p + td_bpct());
+    let original: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    if check == 1 {
+        crate::port::cells_append(original, model, p, td_part_width());
+    }
+    crate::port::cells_set(model, p - 1, -17023);
+    crate::port::cells_set(model, p + 3, group);
+    crate::port::cells_set(model, p + 4, align);
+    crate::port::cells_set(model, p + 5, height);
+    i = p + 6;
+    if check == 1 {
+        while i < end {
+            crate::port::cells_set(model, i, -1813001);
+            i += 1;
+        }
+    }
+    crate::port::cells_drop(model, p + 6);
+    if check == 1 {
+        i = 0;
+        while i < td_part_width() {
+            if crate::port::cells_at(original, i) != td_at(model, r#box, i) {
+                panic!("{}", "D1813: table cell differs from original record");
+            }
+            i += 1;
+        }
+    }
+    return visits;
 }

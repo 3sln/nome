@@ -704,4 +704,54 @@ public static class Tableindextest {
             b += 1;
         }
     }
+    internal static int TiCellWork(int n) {
+        Port.Cells model = Port.NewCells();
+        Port.Cells full = Port.NewCells();
+        int b = 0;
+        int work = 0;
+        while (b <= n) {
+            Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            Blocklayout.BmPush(full, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            b += 1;
+        }
+        b = 1;
+        while (b <= n) {
+            Tabledata.TdNewObject(model, b, 0);
+            Tabledata.TdNew(full, b, 0);
+            Tabledata.TdSet(model, b, Tabledata.TdGroup(), b - 1);
+            Tabledata.TdSet(full, b, Tabledata.TdGroup(), b - 1);
+            Tabledata.TdSet(model, b, Tabledata.TdAlign(), b / 2);
+            Tabledata.TdSet(full, b, Tabledata.TdAlign(), b / 2);
+            Tabledata.TdSet(model, b, Tabledata.TdWant(), Sizing.SzAuto());
+            Tabledata.TdSet(full, b, Tabledata.TdWant(), Sizing.SzAuto());
+            Tabledata.TdSet(model, b, Tabledata.TdPct(), Sizing.SzAuto());
+            Tabledata.TdSet(full, b, Tabledata.TdPct(), Sizing.SzAuto());
+            work += Tabledata.TdFinishCell(model, b, 1);
+            Tabledata.TdSet(model, b, Tabledata.TdBpct(), b);
+            Tabledata.TdSet(full, b, Tabledata.TdBpct(), b);
+            b += 1;
+        }
+        Tabledata.TdSet(model, 1, Tabledata.TdRs(), n);
+        Tabledata.TdSet(full, 1, Tabledata.TdRs(), n);
+        b = 1;
+        while (b <= n) {
+            int k = 0;
+            while (k < Tabledata.TdStride()) {
+                if (Tabledata.TdAt(model, b, k) != Tabledata.TdAt(full, b, k)) {
+                    return -1;
+                }
+                k += 1;
+            }
+            b += 1;
+        }
+        return work;
+    }
+    [Xunit.Fact]
+    public static void TestTableCellRetirementIsLocal() {
+        int small = TiCellWork(512);
+        int large = TiCellWork(2048);
+        Port.AssertThat(small > 0, "fields match full rows after a later span write");
+        Port.AssertThat(large > 0, "earlier cells survive later appends");
+        Port.AssertThat(large < (8 * small), "no prefix walk to close a cell");
+    }
 }

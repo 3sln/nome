@@ -5,6 +5,7 @@ use crate::nome::boxtree::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::kwtable::*;
+use crate::nome::running::*;
 use crate::nome::tabledata::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
@@ -204,6 +205,7 @@ pub(crate) fn tg_one(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         pass += 1;
     }
     let nr: i32 = crate::port::cells_len(rlist);
+    let check: i32 = rn_bg_oracle();
     let mut ri: i32 = 0;
     while ri < nr {
         let rb: i32 = crate::port::cells_at(rlist, ri);
@@ -253,6 +255,7 @@ pub(crate) fn tg_one(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             if ut_word(t, rows, cel, us_empty_cells(), kwt_table_word()) == 3 {
                 td_set(model, cell, td_hide(), 1);
             }
+            td_finish_cell(model, cell, check);
             while crate::port::cells_len(occupied) < (col + cs) {
                 crate::port::cells_push(occupied, 0);
             }

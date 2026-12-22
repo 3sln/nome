@@ -1,18 +1,18 @@
 (ns nome.tableindextest
  (:require [nome.lang :refer [I32 Cells]]
-           [nome.test :refer [deftest assert-eq new-cells]]
+           [nome.test :refer [deftest assert-eq assert-that new-cells]]
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-append]]
            [nome.tableindex :refer [ti-index ti-lo ti-hi]]
            [nome.tablepaint :refer [tp-page-model tp-page-begin tp-page-end tp-save-region tp-page-index tp-placement-index]]
            [nome.tableedges :refer [te-index te-key te-grid-index te-object-list te-objects]]
-           [nome.tabledata :refer [td-cold-base td-new-slotted td-sl-head td-authored td-new-object td-new td-set td-at td-grid td-row td-col td-rs td-cs td-nrows td-ncols td-stride td-base td-group td-rows]]
+           [nome.tabledata :refer [td-finish-cell td-align td-bpct td-want td-pct td-cold-base td-new-slotted td-sl-head td-authored td-new-object td-new td-set td-at td-grid td-row td-col td-rs td-cs td-nrows td-ncols td-stride td-base td-group td-rows]]
            [nome.blocklayout :refer [bm-push bm-set-multicol bm-set-edge-pct bm-set-pct bm-stride bm-inline-size bl-content-inline bl-content-inline-cache]]
            [nome.boxtree :refer [bx-at bf-inner bf-first bf-count box-stride]]
            [nome.round :refer [rd-fp-at rd-fp-box rd-fp-page]]
            [nome.sizing :refer [sz-auto]]
            [nome.tablegrid :refer [tg-group]]
            [nome.display :refer [it-table it-table-row it-table-cell it-table-row-group it-table-column it-table-column-group it-flow]]
-           [kin.lang :refer [defn return let set while if do comment + - * < <= >= == != and or quot]]))
+           [kin.lang :refer [defn return let set while if do comment + - * < > <= >= == != and or quot]]))
 
 (defn ^I32 ti-law [^Cells keys ^I32 n ^:mut ^Cells ix]
   (ti-index keys n ix)
@@ -393,3 +393,39 @@
               (do (assert-eq (td-at parts b f) (td-at full b f) "each field including absent grid fields")
                   (set f (+ f 1)))))
           (set b (+ b 1))))))
+
+
+;; Append a table one cell at a time. Later writes to height and span
+;; must agree with a full grid record, including after the next append.
+(defn ^I32 ti-cell-work [^I32 n]
+  (let [^Cells model (new-cells) ^Cells full (new-cells)
+        ^:mut ^I32 b 0 ^:mut ^I32 work 0]
+    (while (<= b n)
+      (do (bm-push model 0 0 0 0 0 0 0 0 0 0)
+          (bm-push full 0 0 0 0 0 0 0 0 0 0)
+          (set b (+ b 1))))
+    (set b 1)
+    (while (<= b n)
+      (do (td-new-object model b 0) (td-new full b 0)
+          (td-set model b (td-group) (- b 1)) (td-set full b (td-group) (- b 1))
+          (td-set model b (td-align) (quot b 2)) (td-set full b (td-align) (quot b 2))
+          (td-set model b (td-want) (sz-auto)) (td-set full b (td-want) (sz-auto))
+          (td-set model b (td-pct) (sz-auto)) (td-set full b (td-pct) (sz-auto))
+          (set work (+ work (td-finish-cell model b 1)))
+          (td-set model b (td-bpct) b) (td-set full b (td-bpct) b)
+          (set b (+ b 1))))
+    (td-set model 1 (td-rs) n) (td-set full 1 (td-rs) n)
+    (set b 1)
+    (while (<= b n)
+      (let [^:mut ^I32 k 0]
+        (while (< k (td-stride))
+          (do (if (!= (td-at model b k) (td-at full b k)) (return -1))
+              (set k (+ k 1))))
+        (set b (+ b 1))))
+    (return work)))
+
+(deftest test-table-cell-retirement-is-local
+  (let [^I32 small (ti-cell-work 512) ^I32 large (ti-cell-work 2048)]
+    (assert-that (> small 0) "fields match full rows after a later span write")
+    (assert-that (> large 0) "earlier cells survive later appends")
+    (assert-that (< large (* 8 small)) "no prefix walk to close a cell")))

@@ -365,3 +365,145 @@ func TestLateDecorationRecoversEarlierRuns(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(runs, port.CellsAt(texts, 0)+1), 77, "last glyph preserved")
 	port.AssertEq(t, port.CellsAt(runs, port.CellsAt(texts, 7)), 999, "last decoration preserved")
 }
+
+func egFoldVisits(n int32) int32 {
+	var state *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var slots *port.Cells = port.NewCells()
+	var coords *port.Cells = port.NewCells()
+	var shapes *port.Cells = port.NewCells()
+	var cursor *port.Cells = port.NewCells()
+	var pg int32 = 0
+	var work int32 = 0
+	port.CellsFill(state, n+1, -1)
+	port.CellsFill(cursor, 3, 0)
+	pjwindow.PwDirectoryOpen(index, slots, n)
+	for pg < n {
+		var placed *port.Cells = port.NewCells()
+		var frags *port.Cells = port.NewCells()
+		var k int32 = 0
+		port.CellsFill(frags, 2*fragment.FrStride(), 0)
+		port.CellsSet(frags, 1, pg+1)
+		for k < 2 {
+			port.CellsPush(placed, pg)
+			if k < 1 {
+				port.CellsPush(placed, n-pg)
+			} else {
+				port.CellsPush(placed, 0)
+			}
+			port.CellsPush(placed, k)
+			port.CellsPush(placed, 0-k)
+			port.CellsPush(placed, pg)
+			k += 1
+		}
+		work += pjwindow.PwFoldPage(placed, frags, state, index, slots, coords, shapes)
+		pg += 1
+	}
+	if port.CellsAt(state, 0) != 0 {
+		return -1
+	}
+	pg = 0
+	for pg < n {
+		var local *port.Cells = port.NewCells()
+		var rows *port.Cells = port.NewCells()
+		var stop int32 = pg + 64
+		var used int32 = pjwindow.PwUnfold(index, coords, shapes, port.NewCells(), cursor, stop, local, rows)
+		var p int32 = 0
+		if used != 128 {
+			return -1
+		}
+		for pg < stop {
+			if port.CellsAt(state, n-pg) != pg {
+				return -1
+			}
+			if round.RdFpAt(local, p, round.RdFpBox()) != (n - pg) {
+				return -1
+			}
+			if round.RdFpAt(local, p+1, round.RdFpInline()) != -1 {
+				return -1
+			}
+			if round.RdFpAt(local, p, round.RdFpBlock()) != pg {
+				return -1
+			}
+			if port.CellsAt(rows, (p*fragment.FrStride())+1) != (pg + 1) {
+				return -1
+			}
+			pg += 1
+			p += 2
+		}
+	}
+	return work
+}
+
+func TestFlowVisitsOnlyCurrentPlacements(t *testing.T) {
+	var small int32 = egFoldVisits(1024)
+	var large int32 = egFoldVisits(4096)
+	port.AssertThat(t, small > 0, "page state and local offsets")
+	port.AssertThat(t, large > 0, "carried box retains its first page")
+	port.AssertThat(t, large < (8*small), "retirement never scans the directory prefix")
+}
+
+func egShortLines(n int32) int32 {
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var packed *port.Cells = port.NewCells()
+	var retired *port.Cells = port.NewCells()
+	var source *port.Cells = port.NewCells()
+	var i int32 = 0
+	var work int32 = 0
+	port.CellsFill(texts, n*dlbuild.TxStride(), 0)
+	for i < n {
+		var active *port.Cells = port.NewCells()
+		var stop int32 = i + 64
+		for i < stop {
+			var r int32 = i * dlbuild.TxStride()
+			port.CellsPush(active, i)
+			port.CellsPush(source, i)
+			port.CellsSet(texts, r, port.CellsLen(runs))
+			port.CellsSet(texts, r+1, 1)
+			port.CellsPush(runs, 2)
+			port.CellsPush(runs, 393241)
+			port.CellsPush(runs, i)
+			port.CellsPush(runs, 814)
+			port.CellsPush(runs, 393471)
+			port.CellsPush(runs, 32767)
+			port.CellsPush(runs, 814)
+			port.CellsSet(texts, r+10, port.CellsLen(runs)+1)
+			port.CellsPush(runs, 0)
+			port.CellsPush(runs, 1)
+			port.CellsPush(runs, i%128)
+			port.CellsPush(runs, -1)
+			port.CellsPush(runs, 1)
+			port.CellsPush(runs, 127)
+			i += 1
+		}
+		work += pjwindow.PwFlushText(active, retired, texts, runs, packed, 1)
+	}
+	var rows *port.Cells = port.NewCells()
+	var decoded *port.Cells = port.NewCells()
+	pjwindow.PwDecode(source, texts, packed, rows, decoded)
+	i = 0
+	for i < n {
+		var start int32 = port.CellsAt(rows, i*dlbuild.TxStride())
+		var ptr int32 = port.CellsAt(rows, (i*dlbuild.TxStride())+10)
+		if port.CellsAt(decoded, start+2) != i {
+			return -1
+		}
+		if port.CellsAt(decoded, ptr+1) != (i % 128) {
+			return -1
+		}
+		i += 1
+	}
+	if (2 * port.CellsLen(packed)) > port.CellsLen(decoded) {
+		return -1
+	}
+	return work
+}
+
+func TestShortLineWorkIsLocal(t *testing.T) {
+	var small int32 = egShortLines(4096)
+	var large int32 = egShortLines(16384)
+	port.AssertThat(t, small > 0, "short lines preserve source and origin within half the dense space")
+	port.AssertThat(t, large > 0, "late offsets after poisoned batches")
+	port.AssertThat(t, large < (8*small), "no prior row validation per flush")
+}

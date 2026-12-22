@@ -546,7 +546,7 @@ func irTableRepeats(boxes *port.Cells, kids *port.Cells, model *port.Cells, brk 
 	return bits
 }
 
-func IrBlockStrips(boxes *port.Cells, kids *port.Cells, model *port.Cells, brk *port.Cells, t []byte, rows *port.Cells, frags *port.Cells, placed *port.Cells) int32 {
+func IrBlockPatches(boxes *port.Cells, kids *port.Cells, model *port.Cells, brk *port.Cells, t []byte, rows *port.Cells, frags *port.Cells, placed *port.Cells, deferred int32, patches *port.Cells) int32 {
 	var n int32 = boxtree.BxCount(boxes)
 	var np int32 = round.RdFpCount(placed)
 	var last *port.Cells = port.NewCells()
@@ -625,7 +625,13 @@ func IrBlockStrips(boxes *port.Cells, kids *port.Cells, model *port.Cells, brk *
 						if (mode == wm.WmVerticalRl()) || (mode == wm.WmSidewaysRl()) {
 							from = (span - from) - own
 						}
-						fragment.FrBlockStrip(frags, f, from, span)
+						if deferred == 1 {
+							port.CellsPush(patches, p)
+							port.CellsPush(patches, from)
+							port.CellsPush(patches, span)
+						} else {
+							fragment.FrBlockStrip(frags, f, from, span)
+						}
 					}
 				}
 			}
@@ -633,6 +639,10 @@ func IrBlockStrips(boxes *port.Cells, kids *port.Cells, model *port.Cells, brk *
 		p += 1
 	}
 	return chained
+}
+
+func IrBlockStrips(boxes *port.Cells, kids *port.Cells, model *port.Cells, brk *port.Cells, t []byte, rows *port.Cells, frags *port.Cells, placed *port.Cells) int32 {
+	return IrBlockPatches(boxes, kids, model, brk, t, rows, frags, placed, 0, port.NewCells())
 }
 
 func irOofUnder(nodes *port.Cells, t []byte, rows *port.Cells, el int32) int32 {

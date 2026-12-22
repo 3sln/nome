@@ -349,4 +349,144 @@ public static class Emitlooptest {
         Port.AssertEq(Port.CellsAt(runs, Port.CellsAt(texts, 0) + 1), 77, "last glyph preserved");
         Port.AssertEq(Port.CellsAt(runs, Port.CellsAt(texts, 7)), 999, "last decoration preserved");
     }
+    internal static int EgFoldVisits(int n) {
+        Port.Cells state = Port.NewCells();
+        Port.Cells index = Port.NewCells();
+        Port.Cells slots = Port.NewCells();
+        Port.Cells coords = Port.NewCells();
+        Port.Cells shapes = Port.NewCells();
+        Port.Cells cursor = Port.NewCells();
+        int pg = 0;
+        int work = 0;
+        Port.CellsFill(state, n + 1, -1);
+        Port.CellsFill(cursor, 3, 0);
+        Pjwindow.PwDirectoryOpen(index, slots, n);
+        while (pg < n) {
+            Port.Cells placed = Port.NewCells();
+            Port.Cells frags = Port.NewCells();
+            int k = 0;
+            Port.CellsFill(frags, 2 * Fragment.FrStride(), 0);
+            Port.CellsSet(frags, 1, pg + 1);
+            while (k < 2) {
+                Port.CellsPush(placed, pg);
+                if (k < 1) {
+                    Port.CellsPush(placed, n - pg);
+                } else {
+                    Port.CellsPush(placed, 0);
+                }
+                Port.CellsPush(placed, k);
+                Port.CellsPush(placed, 0 - k);
+                Port.CellsPush(placed, pg);
+                k += 1;
+            }
+            work += Pjwindow.PwFoldPage(placed, frags, state, index, slots, coords, shapes);
+            pg += 1;
+        }
+        if (Port.CellsAt(state, 0) != 0) {
+            return -1;
+        }
+        pg = 0;
+        while (pg < n) {
+            Port.Cells local = Port.NewCells();
+            Port.Cells rows = Port.NewCells();
+            int stop = pg + 64;
+            int used = Pjwindow.PwUnfold(index, coords, shapes, Port.NewCells(), cursor, stop, local, rows);
+            int p = 0;
+            if (used != 128) {
+                return -1;
+            }
+            while (pg < stop) {
+                if (Port.CellsAt(state, n - pg) != pg) {
+                    return -1;
+                }
+                if (Round.RdFpAt(local, p, Round.RdFpBox()) != (n - pg)) {
+                    return -1;
+                }
+                if (Round.RdFpAt(local, p + 1, Round.RdFpInline()) != -1) {
+                    return -1;
+                }
+                if (Round.RdFpAt(local, p, Round.RdFpBlock()) != pg) {
+                    return -1;
+                }
+                if (Port.CellsAt(rows, (p * Fragment.FrStride()) + 1) != (pg + 1)) {
+                    return -1;
+                }
+                pg += 1;
+                p += 2;
+            }
+        }
+        return work;
+    }
+    [Xunit.Fact]
+    public static void TestFlowVisitsOnlyCurrentPlacements() {
+        int small = EgFoldVisits(1024);
+        int large = EgFoldVisits(4096);
+        Port.AssertThat(small > 0, "page state and local offsets");
+        Port.AssertThat(large > 0, "carried box retains its first page");
+        Port.AssertThat(large < (8 * small), "retirement never scans the directory prefix");
+    }
+    internal static int EgShortLines(int n) {
+        Port.Cells texts = Port.NewCells();
+        Port.Cells runs = Port.NewCells();
+        Port.Cells packed = Port.NewCells();
+        Port.Cells retired = Port.NewCells();
+        Port.Cells source = Port.NewCells();
+        int i = 0;
+        int work = 0;
+        Port.CellsFill(texts, n * Dlbuild.TxStride(), 0);
+        while (i < n) {
+            Port.Cells active = Port.NewCells();
+            int stop = i + 64;
+            while (i < stop) {
+                int r = i * Dlbuild.TxStride();
+                Port.CellsPush(active, i);
+                Port.CellsPush(source, i);
+                Port.CellsSet(texts, r, Port.CellsLen(runs));
+                Port.CellsSet(texts, r + 1, 1);
+                Port.CellsPush(runs, 2);
+                Port.CellsPush(runs, 393241);
+                Port.CellsPush(runs, i);
+                Port.CellsPush(runs, 814);
+                Port.CellsPush(runs, 393471);
+                Port.CellsPush(runs, 32767);
+                Port.CellsPush(runs, 814);
+                Port.CellsSet(texts, r + 10, Port.CellsLen(runs) + 1);
+                Port.CellsPush(runs, 0);
+                Port.CellsPush(runs, 1);
+                Port.CellsPush(runs, i % 128);
+                Port.CellsPush(runs, -1);
+                Port.CellsPush(runs, 1);
+                Port.CellsPush(runs, 127);
+                i += 1;
+            }
+            work += Pjwindow.PwFlushText(active, retired, texts, runs, packed, 1);
+        }
+        Port.Cells rows = Port.NewCells();
+        Port.Cells decoded = Port.NewCells();
+        Pjwindow.PwDecode(source, texts, packed, rows, decoded);
+        i = 0;
+        while (i < n) {
+            int start = Port.CellsAt(rows, i * Dlbuild.TxStride());
+            int ptr = Port.CellsAt(rows, (i * Dlbuild.TxStride()) + 10);
+            if (Port.CellsAt(decoded, start + 2) != i) {
+                return -1;
+            }
+            if (Port.CellsAt(decoded, ptr + 1) != (i % 128)) {
+                return -1;
+            }
+            i += 1;
+        }
+        if ((2 * Port.CellsLen(packed)) > Port.CellsLen(decoded)) {
+            return -1;
+        }
+        return work;
+    }
+    [Xunit.Fact]
+    public static void TestShortLineWorkIsLocal() {
+        int small = EgShortLines(4096);
+        int large = EgShortLines(16384);
+        Port.AssertThat(small > 0, "short lines preserve source and origin within half the dense space");
+        Port.AssertThat(large > 0, "late offsets after poisoned batches");
+        Port.AssertThat(large < (8 * small), "no prior row validation per flush");
+    }
 }

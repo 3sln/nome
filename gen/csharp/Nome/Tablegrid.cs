@@ -200,6 +200,7 @@ internal static class Tablegrid {
             pass += 1;
         }
         int nr = Port.CellsLen(rlist);
+        int check = Running.RnBgOracle();
         int ri = 0;
         while (ri < nr) {
             int rb = Port.CellsAt(rlist, ri);
@@ -249,6 +250,7 @@ internal static class Tablegrid {
                 if (Usedtext.UtWord(t, rows, cel, Usedtext.UsEmptyCells(), Kwtable.KwtTableWord()) == 3) {
                     Tabledata.TdSet(model, cell, Tabledata.TdHide(), 1);
                 }
+                Tabledata.TdFinishCell(model, cell, check);
                 while (Port.CellsLen(occupied) < (col + cs)) {
                     Port.CellsPush(occupied, 0);
                 }

@@ -516,7 +516,7 @@ pub(crate) fn ir_table_repeats(boxes: &mut crate::port::Cells, kids: &mut crate:
     }
     return bits;
 }
-pub fn ir_block_strips(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, placed: &mut crate::port::Cells) -> i32 {
+pub fn ir_block_patches(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, deferred: i32, mut patches: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let np: i32 = rd_fp_count(placed);
     let last: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -595,7 +595,13 @@ pub fn ir_block_strips(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                         if (mode == wm_vertical_rl()) || (mode == wm_sideways_rl()) {
                             from = (span - from) - own;
                         }
-                        fr_block_strip(frags, f, from, span);
+                        if deferred == 1 {
+                            crate::port::cells_push(patches, p);
+                            crate::port::cells_push(patches, from);
+                            crate::port::cells_push(patches, span);
+                        } else {
+                            fr_block_strip(frags, f, from, span);
+                        }
                     }
                 }
             }
@@ -603,6 +609,9 @@ pub fn ir_block_strips(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         p += 1;
     }
     return chained;
+}
+pub fn ir_block_strips(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, placed: &mut crate::port::Cells) -> i32 {
+    return ir_block_patches(boxes, kids, model, brk, t, rows, frags, placed, 0, &mut crate::port::Cells::new());
 }
 pub(crate) fn ir_oof_under(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     // Is there an absolutely positioned or fixed element in `el`'s

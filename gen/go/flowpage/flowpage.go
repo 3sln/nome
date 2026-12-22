@@ -2392,7 +2392,7 @@ func FgWindows(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port
 	return 0
 }
 
-func fgSameWidths(lines *port.Cells, widths *port.Cells, keys *port.Cells, vals *port.Cells) int32 {
+func FgSameWidths(lines *port.Cells, widths *port.Cells, keys *port.Cells, vals *port.Cells) int32 {
 	widthsV := widths.V
 	keysV := keys.V
 	valsV := vals.V
@@ -2425,7 +2425,7 @@ func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.C
 	var emptyFeedback int32 = 0
 	FgContent(model, boxes, kids, root, width, dir, widths)
 	if (floatFree == 1) && (FgAllHanded(frames, insets, prog, mode, hkeys, int32(len(budgetV))) == 1) {
-		if fgSameWidths(lines, widths, hkeys, hvals) == 1 {
+		if FgSameWidths(lines, widths, hkeys, hvals) == 1 {
 			port.CellsDrop(bands, 0)
 			emptyFeedback = 1
 			if running.RnBgOracle() == 0 {

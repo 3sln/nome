@@ -2277,7 +2277,7 @@ final class Projloop {
         pjCellsCopy(rlines, lines);
         pjCellsCopy(rintr, intr);
         pjCellsCopy(rtexts, texts);
-        Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, Port.newCells(), Port.newCells(), cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), praw, pcache, ptext, pnames, pused, pgroups, Port.newCells(), Port.newCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, Port.newCells(), Port.newCells(), Port.newCells(), wplan);
+        Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, Port.newCells(), Port.newCells(), cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), praw, pcache, ptext, pnames, pused, pgroups, Port.newCells(), Port.newCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, Port.newCells(), Port.newCells(), Port.newCells(), wplan, 0, Port.newCells(), Port.newCells(), Port.newCells());
         Port.cellsDrop(out, 0);
         Port.cellsPush(out, Port.cellsLen(frags));
         Port.cellsAppend(out, frags, 0, Port.cellsLen(frags));
@@ -2339,14 +2339,16 @@ final class Projloop {
         }
         return Emitloop.epWindowReason(boxes, kids, nodes, attrs, text, t, rows, lens, imgs, Port.newCells(), placed, pages, Port.newCells());
     }
-    public static int pjBatches(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int room, int mode, int dir, Port.Cells keys, Port.Cells vals, Port.Cells frags, Port.Cells links, Port.Cells roots, Port.Cells sizes, int count, Port.Cells index, Port.Cells shapes, Port.Cells bands) {
+    public static int pjBatches(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells raw, Port.Cells model, Port.Cells frames, Port.Cells lines, Port.Cells heights, Port.Cells brk, Port.Cells intr, Port.Cells gridcols, int tracks, int tables, Port.Cells insets, int prog, int root, int width, int room, int mode, int dir, Port.Cells keys, Port.Cells vals, Port.Cells frags, Port.Cells links, Port.Cells roots, Port.Cells sizes, int count, Port.Cells folded, Port.Cells coords, Port.Cells geometry, Port.Cells patches, Port.Cells index, Port.Cells shapes, Port.Cells bands) {
         Port.Cells next = Port.newCells();
         Port.Cells parent = Port.newCells();
         Port.Cells repeats = Port.newCells();
         Port.Cells slots = Port.newCells();
         Port.Cells xy = Port.newCells();
         int pages = Port.cellsLen(roots);
+        Port.Cells cursor = Port.newCells();
         int pg = 0;
+        Port.cellsFill(cursor, 3, 0);
         Pjwindow.pwDirectoryOpen(index, slots, count);
         Flowpage.fgContent(model, boxes, kids, root, width, dir, Port.newCells());
         Port.cellsFill(next, Boxtree.bxCount(boxes), 0);
@@ -2361,9 +2363,16 @@ final class Projloop {
             if (stop > pages) {
                 stop = pages;
             }
-            while (pg < stop) {
-                Round.rdPlacePageIn(frags, links, sizes, model, facts, Port.cellsAt(roots, pg), pg, width, room, Round.rdIsFirst(pg), local);
-                pg += 1;
+            if (Port.cellsLen(folded) > 0) {
+                Port.cellsDrop(frags, 0);
+                Pjwindow.pwUnfold(folded, coords, geometry, patches, cursor, stop, local, frags);
+                Blocklayout.bmCompleteFragmentEdges(model, facts, frags, mode);
+                pg = stop;
+            } else {
+                while (pg < stop) {
+                    Round.rdPlacePageIn(frags, links, sizes, model, facts, Port.cellsAt(roots, pg), pg, width, room, Round.rdIsFirst(pg), local);
+                    pg += 1;
+                }
             }
             Round.rdLineWindowsCore(frags, local, lines, heights, model, brk, next, windows, 0);
             Flowpage.fgAdjust(boxes, kids, facts, raw, model, frames, local, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, keys, vals, windows, begin, stop);
@@ -2375,6 +2384,9 @@ final class Projloop {
             if (Running.rnBgOracle() == 1) {
                 Pjwindow.pwScrub(local);
                 Pjwindow.pwScrub(windows);
+                if (Port.cellsLen(folded) > 0) {
+                    Pjwindow.pwScrub(frags);
+                }
             }
             Port.cellsRelease(local);
             Port.cellsRelease(windows);
@@ -2523,6 +2535,9 @@ final class Projloop {
         int pfloats = 0;
         int cacheEarly = 0;
         int cacheMissed = 0;
+        Port.Cells folded = Port.newCells();
+        Port.Cells coords = Port.newCells();
+        Port.Cells geometry = Port.newCells();
         Port.Cells directory = Port.newCells();
         Port.Cells shapesOut = Port.newCells();
         Port.Cells bandsOut = Port.newCells();
@@ -2821,7 +2836,45 @@ final class Projloop {
             // ROOM, the token it gives back, and again.
             if (flow == 1) {
                 int noteProg = Round.rdProjectionProgression(brk, broot, mode, dir);
-                Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, Port.bytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, Port.newCells());
+                int fold = 0;
+                int again = 1;
+                Port.Cells saved = Port.newCells();
+                // No track regrouping or notes. The one-layout proof excludes
+                // floats and references. A late refusal replays once, before
+                // publishing any state, with the ordinary page tree.
+                if (((owned == 1) && (tracks == 0)) && (((cacheEarly == 1) && (textFinal == 1)) && (layouts == 1))) {
+                    fold = 1;
+                }
+                while (again == 1) {
+                    again = 0;
+                    Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, Port.bytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, Port.newCells(), fold, folded, coords, geometry);
+                    if ((fold == 1) && (Port.cellsLen(folded) > 0)) {
+                        int reason = pjBatchReason(owned, Port.cellsLen(pagefrags), textFinal, layouts, cacheEarly, boxes, kids, nodes, attrs, text, t, rows, lens, imgs, cimg, model, folded, texts, atomics, tstat, tlinks, pframes, pinsets, noteProg, mode, hkeys);
+                        Port.Cells widths = Port.newCells();
+                        int accepted = 0;
+                        if (reason == 0) {
+                            Flowpage.fgContent(model, boxes, kids, broot, inline, dir, widths);
+                            accepted = Flowpage.fgSameWidths(lines, widths, hkeys, hvals);
+                        }
+                        if (accepted == 0) {
+                            Port.cellsRelease(folded);
+                            Port.cellsRelease(coords);
+                            Port.cellsRelease(geometry);
+                            again = 1;
+                        } else {
+                            sliced = Port.cellsAt(pages, 0);
+                            if (Running.rnBgOracle() == 1) {
+                                pjCellsCopy(saved, state);
+                                again = 1;
+                            }
+                        }
+                        fold = 0;
+                    } else if (Port.cellsLen(saved) > 0) {
+                        if ((pjCellsSame(saved, state) == 0) || (sliced != Fragment.frSlicedCount(frags))) {
+                            throw new IllegalArgumentException("D1813: folded flow differs from whole page state or slice count");
+                        }
+                    }
+                }
             } else if (((pjPageLocalOn() == 1) && ((flow == 0) && (rounds >= 1))) && (Textpass.tpRefitCan(boxes, faces, tkept, tlmpost, tlbpost, tmemo) == 1)) {
                 pjPageLocal(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, roundIntr, intrParents, intrDirty, pins, rounds, shcache, relaxed);
             } else if (sectionRoot >= 0) {
@@ -2833,13 +2886,20 @@ final class Projloop {
             }
             // EACH PARAGRAPH'S BANDS from this round's placements, read
             // through each placement's window (D1015).
-            Round.rdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, rplaced);
-            if (flow == 1) {
-                int bandProg = Round.rdProjectionProgression(brk, broot, mode, dir);
-                Flowpage.fgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, pinsets, bandProg, broot, inline, mode, dir, hkeys, hvals, rounds + 1, cacheEarly, rwindows, origins, bands);
-            } else {
-                Round.rdLineWindows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
-                Round.rdParaBandsX(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, shcache, bands);
+            if ((Port.cellsLen(folded) == 0) || (Running.rnBgOracle() == 1)) {
+                Round.rdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, rplaced);
+                if (flow == 1) {
+                    int bandProg = Round.rdProjectionProgression(brk, broot, mode, dir);
+                    Flowpage.fgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, pinsets, bandProg, broot, inline, mode, dir, hkeys, hvals, rounds + 1, cacheEarly, rwindows, origins, bands);
+                } else {
+                    Round.rdLineWindows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
+                    Round.rdParaBandsX(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, shcache, bands);
+                }
+            }
+            if (Port.cellsLen(folded) > 0) {
+                if (Port.cellsLen(bands) > 0) {
+                    throw new IllegalArgumentException("D1813: folded flow produced feedback");
+                }
             }
             // THE BANDS THE NEXT ROUND READS (D1069), with every pin;
             // the state's digest is of these.
@@ -3074,37 +3134,54 @@ final class Projloop {
         // atomic inline (D927) and inline-block (D944) inside it.
         Port.cellsDrop(placed, 0);
         Port.cellsDrop(windows, 0);
-        int progOut = Round.rdProjectionProgression(brk, broot, mode, dir);
-        int occurrences = Round.rdFpCount(rplaced);
-        int batchWhy = pjBatchReason(owned, Port.cellsLen(pagefrags), textFinal, layouts, cacheEarly, boxes, kids, nodes, attrs, text, t, rows, lens, imgs, cimg, model, rplaced, texts, atomics, tstat, tlinks, pframes, pinsets, progOut, mode, hkeys);
-        if (batchWhy == 0) {
-            Port.Cells original = Port.newCells();
-            Port.Cells oldLinks = Port.newCells();
-            Port.Cells oldRoots = Port.newCells();
-            if (Running.rnBgOracle() == 1) {
-                pjCellsCopy(original, frags);
-                pjCellsCopy(oldLinks, links);
-                pjCellsCopy(oldRoots, pagefrags);
-            }
-            Blocklayout.bmCompleteFragmentEdges(model, facts, frags, mode);
-            Inlinerect.irBlockStrips(boxes, kids, model, brk, t, rows, frags, rplaced);
-            Port.cellsRelease(rplaced);
-            sliced = Fragment.frSlicedCount(frags);
-            Pjwindow.pwPrune(frags, links, pagefrags, pages, Running.rnBgOracle());
-            Port.cellsRelease(pages);
-            Port.cellsTrim(frags);
-            pjBatches(boxes, kids, facts, praw, model, pframes, lines, heights, brk, trackIntr, gridcols, tracks, tables, pinsets, progOut, broot, inline, nextRoom, mode, dir, hkeys, hvals, frags, links, pagefrags, psizes, occurrences, directory, shapesOut, bandsOut);
+        if (Port.cellsLen(folded) > 0) {
+            int foldedProg = Round.rdProjectionProgression(brk, broot, mode, dir);
+            Port.Cells patches = Port.newCells();
+            int total = Round.rdFpCount(folded);
+            Inlinerect.irBlockPatches(boxes, kids, model, brk, t, rows, geometry, folded, 1, patches);
+            pjBatches(boxes, kids, facts, praw, model, pframes, lines, heights, brk, trackIntr, gridcols, tracks, tables, pinsets, foldedProg, broot, inline, nextRoom, mode, dir, hkeys, hvals, Port.newCells(), links, pagefrags, psizes, total, folded, coords, geometry, patches, directory, shapesOut, bandsOut);
+            Port.cellsRelease(folded);
+            Port.cellsRelease(coords);
+            Port.cellsRelease(geometry);
             batch = 1;
-            if (Running.rnBgOracle() == 1) {
-                Pjwindow.pwScrub(frags);
-                Port.cellsSwap(frags, original);
-                Port.cellsSwap(links, oldLinks);
-                Port.cellsSwap(pagefrags, oldRoots);
-            } else {
+            if (Running.rnBgOracle() == 0) {
                 Port.cellsSwap(placed, directory);
                 Port.cellsSwap(frags, shapesOut);
-                Port.cellsRelease(shapesOut);
                 Port.cellsSwap(windows, bandsOut);
+            }
+        } else {
+            int progOut = Round.rdProjectionProgression(brk, broot, mode, dir);
+            int occurrences = Round.rdFpCount(rplaced);
+            int batchWhy = pjBatchReason(owned, Port.cellsLen(pagefrags), textFinal, layouts, cacheEarly, boxes, kids, nodes, attrs, text, t, rows, lens, imgs, cimg, model, rplaced, texts, atomics, tstat, tlinks, pframes, pinsets, progOut, mode, hkeys);
+            if (batchWhy == 0) {
+                Port.Cells original = Port.newCells();
+                Port.Cells oldLinks = Port.newCells();
+                Port.Cells oldRoots = Port.newCells();
+                if (Running.rnBgOracle() == 1) {
+                    pjCellsCopy(original, frags);
+                    pjCellsCopy(oldLinks, links);
+                    pjCellsCopy(oldRoots, pagefrags);
+                }
+                Blocklayout.bmCompleteFragmentEdges(model, facts, frags, mode);
+                Inlinerect.irBlockStrips(boxes, kids, model, brk, t, rows, frags, rplaced);
+                Port.cellsRelease(rplaced);
+                sliced = Fragment.frSlicedCount(frags);
+                Pjwindow.pwPrune(frags, links, pagefrags, pages, Running.rnBgOracle());
+                Port.cellsRelease(pages);
+                Port.cellsTrim(frags);
+                pjBatches(boxes, kids, facts, praw, model, pframes, lines, heights, brk, trackIntr, gridcols, tracks, tables, pinsets, progOut, broot, inline, nextRoom, mode, dir, hkeys, hvals, frags, links, pagefrags, psizes, occurrences, folded, coords, geometry, Port.newCells(), directory, shapesOut, bandsOut);
+                batch = 1;
+                if (Running.rnBgOracle() == 1) {
+                    Pjwindow.pwScrub(frags);
+                    Port.cellsSwap(frags, original);
+                    Port.cellsSwap(links, oldLinks);
+                    Port.cellsSwap(pagefrags, oldRoots);
+                } else {
+                    Port.cellsSwap(placed, directory);
+                    Port.cellsSwap(frags, shapesOut);
+                    Port.cellsRelease(shapesOut);
+                    Port.cellsSwap(windows, bandsOut);
+                }
             }
         }
         Port.cellsRelease(pages);

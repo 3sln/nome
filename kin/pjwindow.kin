@@ -42,7 +42,7 @@
             [nome.tableindex :refer [ti-index ti-lo ti-hi]]
             [nome.display :refer [it-table it-flex it-grid ot-inline]]
             [nome.dlbuild :refer [tx-stride]]
-            [nome.fragment :refer [fl-stride fl-frag fr-count fr-at fr-stride ff-first ff-break ff-consumed ff-strip-block ff-inline-size ff-block-size]]
+            [nome.fragment :refer [fl-stride fl-frag fr-count fr-at fr-stride ff-first ff-count fr-block-strip fr-complete ff-break ff-consumed ff-strip-block ff-inline-size ff-block-size]]
             [nome.round :refer [rd-directory rd-fp-stride rd-fp-frag rd-fp-inline rd-fp-block rd-lw-at rd-lw-stride rd-lw-shift rd-fp-count rd-fp-at rd-fp-page rd-fp-box]]
             [kin.lang :refer [defn return let set while if do comment rem quot panic
                               + - * < > <= >= == != and or]]))
@@ -460,10 +460,38 @@
           (set r (+ r (tx-stride))))))
   (return 1))
 
+;; D1813. Single baseline and glyph bank, one ASCII character per
+;; glyph. A negative line count introduces the bank, y, then one word
+;; per glyph (15 bits x, 8 glyph, 7 source, 1 plain). Reject the whole
+;; line on any escape. The existing variable-width form covers the rest.
+(defn ^I32 pw-short-line [^Cells runs ^I32 at ^I32 meta ^:mut ^Cells packed]
+  (let [^I32 count (cells-at runs at) ^I32 start (cells-len packed)
+        ^:mut ^I32 i 0 ^:mut ^I32 src meta ^:mut ^I32 pos (+ at 1)]
+    (if (< count 2) (return 0))
+    (let [^I32 bank (* (quot (cells-at runs pos) 256) 256)
+          ^I32 y (cells-at runs (+ pos 2))]
+      (cells-push packed (- 0 count)) (cells-push packed bank) (cells-push packed y)
+      (while (< i count)
+        (let [^I32 id (cells-at runs pos) ^I32 x (cells-at runs (+ pos 1))
+              ^I32 code (cells-at runs src)]
+          (if (or (or (< id 0) (!= (* (quot id 256) 256) bank))
+                  (or (or (< x 0) (>= x 32768))
+                      (or (!= (cells-at runs (+ pos 2)) y)
+                          (or (!= (cells-at runs (+ src 1)) 1) (or (< code -1) (> code 0))))))
+            (do (cells-drop packed start) (return 0)))
+          (let [^I32 cp (cells-at runs (+ src 2))]
+            (if (or (< cp 0) (>= cp 128)) (do (cells-drop packed start) (return 0)))
+            (cells-push packed (+ (* x 65536) (+ (* (- id bank) 256) (- (* cp 2) code)))))
+          (set src (+ src 3)) (set pos (+ pos 3)) (set i (+ i 1)))))
+    (return 1)))
+
 (defn ^I32 pw-encode-row [^:mut ^Cells texts ^Cells runs ^:mut ^Cells packed ^I32 r]
   (let [^:mut ^I32 at (cells-at texts r) ^:mut ^I32 lines (cells-at texts (+ r 1))
         ^:mut ^I32 meta (- (cells-at texts (+ r 10)) 1) ^:mut ^I32 glyphs 0]
     (if (> lines 0) (cells-set texts r (cells-len packed)))
+    (if (and (== lines 1) (>= meta 0))
+      (if (== (pw-short-line runs at meta packed) 1)
+        (do (cells-set texts (+ r 10) 1) (return 1))))
     (while (> lines 0)
       (let [^:mut ^I32 count (cells-at runs at)]
         (set glyphs (+ glyphs count)) (cells-push packed count) (set at (+ at 1))
@@ -509,6 +537,24 @@
             ^:mut ^I32 meta (- (cells-at texts (+ src 10)) 1) ^:mut ^I32 glyphs 0]
         (cells-append rows texts src (tx-stride))
         (if (> lines 0) (cells-set rows r (cells-len runs)))
+        (if (and (== lines 1) (< (cells-at packed at) 0))
+          (let [^I32 count-short (- 0 (cells-at packed at)) ^I32 bank (cells-at packed (+ at 1))
+                ^I32 y (cells-at packed (+ at 2)) ^:mut ^I32 iword (+ at 3)
+                ^I32 end (+ iword count-short)]
+            (cells-push runs count-short)
+            (while (< iword end)
+              (let [^I32 word (cells-at packed iword)]
+                (cells-push runs (+ bank (rem (quot word 256) 256)))
+                (cells-push runs (quot word 65536)) (cells-push runs y)
+                (set iword (+ iword 1))))
+            (cells-set rows (+ r 10) (+ (cells-len runs) 1))
+            (set iword (+ at 3))
+            (while (< iword end)
+              (let [^I32 source (rem (cells-at packed iword) 256)]
+                (cells-push runs (- 0 (rem source 2))) (cells-push runs 1)
+                (cells-push runs (quot source 2))
+                (set iword (+ iword 1))))
+            (set lines 0) (set meta -1)))
         (while (> lines 0)
           (let [^:mut ^I32 count (cells-at packed at)]
             (set glyphs (+ glyphs count))
@@ -664,3 +710,74 @@
     (if (== check 1) (pw-overwrite frags (* kept stride) (cells-len frags)))
     (cells-drop frags (* kept stride))
     (return (- n kept))))
+
+
+;; D1813. A trial is dead once its tokens and page state have been read.
+;; Keep a directory of occurrences and shared geometry until the source
+;; model is back. Unlike pw-record, retain baselines and grid reach for
+;; line windows and repeated groups. Coordinates belong to occurrences,
+;; so a long sequence of tables can share geometry at different origins.
+;; The directory is private until expansion. Only fields 0..2 are valid.
+(defn ^:pub ^I32 pw-fold-page [^Cells placed ^Cells frags ^:mut ^Cells state
+                               ^:mut ^Cells index ^:mut ^Cells slots ^:mut ^Cells coords
+                               ^:mut ^Cells shapes]
+  (let [^:mut ^I32 p 0 ^I32 n (rd-fp-count placed) ^I32 m (cells-len slots)
+        ^I32 stride (fr-stride) ^:mut ^I32 work 0]
+    (while (< p n)
+      (let [^I32 f (rd-fp-at placed p (rd-fp-frag)) ^I32 b (rd-fp-at placed p (rd-fp-box))
+            ^I32 pg (rd-fp-at placed p (rd-fp-page))
+            ^I32 x (rd-fp-at placed p (rd-fp-inline)) ^I32 y (rd-fp-at placed p (rd-fp-block))
+            ^I32 h0 (rem (fr-at frags f (ff-inline-size)) m)
+            ^:mut ^I32 h (rem (+ (* h0 131) (rem (fr-at frags f (ff-block-size)) m)) m)
+            ^:mut ^I32 k 1 ^:mut ^I32 id -1 ^:mut ^I32 tries 0]
+        (if (and (>= b 0) (< b (cells-len state)))
+          (if (and (< (cells-at state b) 0) (>= (fr-at frags f (ff-break)) (fr-complete)))
+            (cells-set state b pg)))
+        (set work (+ work 1))
+        (if (< h 0) (set h (+ h m)))
+        (while (and (< tries 8) (< id 0))
+          (let [^I32 prior (cells-at slots h)]
+            (if (< prior 0) (set tries 8)
+              (do (set k 1)
+                  (while (and (< k stride)
+                              (or (or (== k (ff-first)) (== k (ff-count)))
+                                  (== (fr-at shapes prior k) (fr-at frags f k))))
+                    (set k (+ k 1)))
+                  (if (== k stride) (set id prior))
+                  (set h (rem (+ h 1) m)) (set tries (+ tries 1))))))
+        (if (< id 0)
+          (do (set id (fr-count shapes))
+              (cells-set slots h id)
+              (cells-append shapes frags (* f stride) stride)
+              (cells-set shapes (* id stride) 0)
+              (cells-set shapes (+ (* id stride) (ff-first)) 0)
+              (cells-set shapes (+ (* id stride) (ff-count)) 0)))
+        (cells-push index pg) (cells-push index b) (cells-push index id)
+        (if (and (and (>= x 0) (< x 32768)) (and (>= y 0) (< y 65536)))
+          (cells-push coords (+ (* x 65536) y))
+          (do (cells-push coords -1) (cells-push coords x) (cells-push coords y)))
+        (set p (+ p 1))))
+    (let [^I32 total (+ (cells-at index 1) n)] (cells-set index 1 total))
+    (return work)))
+
+(defn ^:pub ^I32 pw-unfold [^Cells index ^Cells coords ^Cells shapes ^Cells patches
+                            ^:mut ^Cells cursor ^I32 stop ^:mut ^Cells placed ^:mut ^Cells frags]
+  (let [^:mut ^I32 p (cells-at cursor 0) ^:mut ^I32 at (cells-at cursor 1)
+        ^:mut ^I32 edit (cells-at cursor 2) ^I32 n (rd-fp-count index) ^I32 stride (fr-stride)]
+    (while (and (< p n) (< (rd-fp-at index p (rd-fp-page)) stop))
+      (let [^I32 b (rd-fp-at index p (rd-fp-box)) ^I32 f (fr-count frags)
+            ^I32 id (rd-fp-at index p (rd-fp-frag)) ^I32 pair (cells-at coords at)]
+        (cells-append frags shapes (* id stride) stride)
+        (cells-set frags (* f stride) b)
+        (if (and (< edit (cells-len patches)) (== (cells-at patches edit) p))
+          (do (fr-block-strip frags f (cells-at patches (+ edit 1)) (cells-at patches (+ edit 2)))
+              (set edit (+ edit 3))))
+        (cells-push placed (rd-fp-at index p (rd-fp-page)))
+        (cells-push placed b) (cells-push placed f)
+        (set at (+ at 1))
+        (if (< pair 0)
+          (do (cells-append placed coords at 2) (set at (+ at 2)))
+          (do (cells-push placed (quot pair 65536)) (cells-push placed (rem pair 65536))))
+        (set p (+ p 1))))
+    (cells-set cursor 0 p) (cells-set cursor 1 at) (cells-set cursor 2 edit)
+    (return (fr-count frags))))

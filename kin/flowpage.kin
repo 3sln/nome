@@ -1872,7 +1872,7 @@
 ;; No floats on a predicted single layout. A frame band can arise
 ;; only if fg-adjust encodes a different paragraph width. Inspect the
 ;; bounded geometry cache once, never all paragraphs for each page.
-(defn ^I32 fg-same-widths [^Cells lines ^Cells widths ^Cells keys ^Cells vals]
+(defn ^:pub ^I32 fg-same-widths [^Cells lines ^Cells widths ^Cells keys ^Cells vals]
   (let [^I32 n (cells-len widths) ^I32 count (quot (cells-len keys) 3)
         ^:mut ^I32 g 0]
     (if (!= (cells-len vals) (* count (* n 3))) (return 0))

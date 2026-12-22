@@ -7,10 +7,10 @@
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-fill cells-set]]
             [nome.dlbuild :refer [tx-stride]]
-            [nome.pjwindow :refer [pw-flush-text pw-decode pw-directory-open pw-record pw-directory-close pw-expand pw-plan pw-buckets pw-select]]
+            [nome.pjwindow :refer [pw-fold-page pw-unfold pw-flush-text pw-decode pw-directory-open pw-record pw-directory-close pw-expand pw-plan pw-buckets pw-select]]
             [nome.fragment :refer [fr-stride]]
             [nome.boxtree :refer [box-stride bx-count]]
-            [nome.round :refer [rd-fp-at rd-lw-stride rd-fp-box rd-fp-page rd-fp-stride]]
+            [nome.round :refer [rd-fp-inline rd-fp-block rd-fp-at rd-lw-stride rd-fp-box rd-fp-page rd-fp-stride]]
             [nome.emitloop :refer [ep-group-keeps ep-keep-face ep-keep-count
                                    ep-note-alpha ep-page-geo ep-page-stream
                                    ep-page-window ep-flush-window ep-window-pages]]
@@ -272,3 +272,82 @@
     (assert-eq (cells-at runs (+ (cells-at texts (+ r 10)) 1)) 65 "earlier source relocated")
     (assert-eq (cells-at runs (+ (cells-at texts 0) 1)) 77 "last glyph preserved")
     (assert-eq (cells-at runs (cells-at texts 7)) 999 "last decoration preserved")))
+
+;; Change the source order and restart all local fragment numbers on
+;; each page. The carried box has the same geometry at two origins.
+(defn ^I32 eg-fold-visits [^I32 n]
+  (let [^Cells state (new-cells) ^Cells index (new-cells) ^Cells slots (new-cells)
+        ^Cells coords (new-cells) ^Cells shapes (new-cells) ^Cells cursor (new-cells)
+        ^:mut ^I32 pg 0 ^:mut ^I32 work 0]
+    (cells-fill state (+ n 1) -1) (cells-fill cursor 3 0)
+    (pw-directory-open index slots n)
+    (while (< pg n)
+      (let [^Cells placed (new-cells) ^Cells frags (new-cells) ^:mut ^I32 k 0]
+        (cells-fill frags (* 2 (fr-stride)) 0)
+        (cells-set frags 1 (+ pg 1))
+        (while (< k 2)
+          (do (cells-push placed pg)
+              (if (< k 1) (cells-push placed (- n pg)) (cells-push placed 0))
+              (cells-push placed k) (cells-push placed (- 0 k)) (cells-push placed pg)
+              (set k (+ k 1))))
+        (set work (+ work (pw-fold-page placed frags state index slots coords shapes)))
+        (set pg (+ pg 1))))
+    (if (!= (cells-at state 0) 0) (return -1))
+    (set pg 0)
+    (while (< pg n)
+      (let [^Cells local (new-cells) ^Cells rows (new-cells) ^I32 stop (+ pg 64)
+            ^I32 used (pw-unfold index coords shapes (new-cells) cursor stop local rows)
+            ^:mut ^I32 p 0]
+        (if (!= used 128) (return -1))
+        (while (< pg stop)
+          (do (if (!= (cells-at state (- n pg)) pg) (return -1))
+              (if (!= (rd-fp-at local p (rd-fp-box)) (- n pg)) (return -1))
+              (if (!= (rd-fp-at local (+ p 1) (rd-fp-inline)) -1) (return -1))
+              (if (!= (rd-fp-at local p (rd-fp-block)) pg) (return -1))
+              (if (!= (cells-at rows (+ (* p (fr-stride)) 1)) (+ pg 1)) (return -1))
+              (set pg (+ pg 1)) (set p (+ p 2))))))
+    (return work)))
+
+(deftest test-flow-visits-only-current-placements
+  (let [^I32 small (eg-fold-visits 1024) ^I32 large (eg-fold-visits 4096)]
+    (assert-that (> small 0) "page state and local offsets")
+    (assert-that (> large 0) "carried box retains its first page")
+    (assert-that (< large (* 8 small)) "retirement never scans the directory prefix")))
+
+
+(defn ^I32 eg-short-lines [^I32 n]
+  (let [^Cells texts (new-cells) ^Cells runs (new-cells) ^Cells packed (new-cells)
+        ^Cells retired (new-cells) ^Cells source (new-cells)
+        ^:mut ^I32 i 0 ^:mut ^I32 work 0]
+    (cells-fill texts (* n (tx-stride)) 0)
+    (while (< i n)
+      (let [^Cells active (new-cells) ^I32 stop (+ i 64)]
+        (while (< i stop)
+          (let [^I32 r (* i (tx-stride))]
+            (cells-push active i) (cells-push source i)
+            (cells-set texts r (cells-len runs)) (cells-set texts (+ r 1) 1)
+            (cells-push runs 2)
+            (cells-push runs 393241) (cells-push runs i) (cells-push runs 814)
+            (cells-push runs 393471) (cells-push runs 32767) (cells-push runs 814)
+            (cells-set texts (+ r 10) (+ (cells-len runs) 1))
+            (cells-push runs 0) (cells-push runs 1) (cells-push runs (rem i 128))
+            (cells-push runs -1) (cells-push runs 1) (cells-push runs 127)
+            (set i (+ i 1))))
+        (set work (+ work (pw-flush-text active retired texts runs packed 1)))))
+    (let [^Cells rows (new-cells) ^Cells decoded (new-cells)]
+      (pw-decode source texts packed rows decoded)
+      (set i 0)
+      (while (< i n)
+        (let [^I32 start (cells-at rows (* i (tx-stride)))
+              ^I32 ptr (cells-at rows (+ (* i (tx-stride)) 10))]
+          (if (!= (cells-at decoded (+ start 2)) i) (return -1))
+          (if (!= (cells-at decoded (+ ptr 1)) (rem i 128)) (return -1))
+          (set i (+ i 1))))
+      (if (> (* 2 (cells-len packed)) (cells-len decoded)) (return -1)))
+    (return work)))
+
+(deftest test-short-line-work-is-local
+  (let [^I32 small (eg-short-lines 4096) ^I32 large (eg-short-lines 16384)]
+    (assert-that (> small 0) "short lines preserve source and origin within half the dense space")
+    (assert-that (> large 0) "late offsets after poisoned batches")
+    (assert-that (< large (* 8 small)) "no prior row validation per flush")))

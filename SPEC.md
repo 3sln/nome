@@ -4278,12 +4278,46 @@ The page batches used for paint are independent of this traversal.
 
 A float-free single layout needs no band feedback if every page has a
 cached frame and every cached width for each paragraph with lines
-matches its nominal width. Otherwise compute all bands. Preserve trial
-fragments through state, break and strip calculations. On the batch
-path, after counting slices, discard fragments unreachable from page
-roots and relocate the roots and child links together. The BG build
-checks the folded facts, dense run reconstruction, full band result
-and the unpruned projection after poisoning discarded storage.
+matches its nominal width. Otherwise compute all bands. When the flow
+retains page trees, preserve trial fragments through state, break and
+strip calculations. On the batch path, after counting slices, discard
+fragments unreachable from page roots and relocate the roots and child
+links together. The BG build checks the folded facts, dense run
+reconstruction, full band result and the unpruned projection after
+poisoning discarded storage.
+
+*Retirement during named-page flow (D1813).* A render that predicts one
+layout and the final text pass, with no flex or grid track regrouping,
+can retire accepted page trees before settlement. A loan of the source
+model must preserve the root offsets. Keep the first window until the
+flow needs another page. Then fold each completed window, including
+blank pages, in tree order. Accumulate each box's earliest reached
+page and count slices over all accepted trial rows, including rows
+unreachable from the page root. Keep only the previous page's box ids
+and progress bases for token reset and geometry changes. Without a
+reservation retry the layout may borrow the accepted tokens until a
+geometry change needs a separate transformed copy.
+
+The intermediate directory keeps physical origins per occurrence and
+shares fragment geometry including baselines, progress and repeat
+flags. Discard links and child ranges. After restoring the source
+model, require D1805 eligibility and D1809's proof of empty feedback.
+On failure, discard the directory and replay with the ordinary tree
+before settlement. Joined strip offsets and extents are occurrence
+properties. Apply them when expanding the current batch, never to a
+shared shape. The BG build poisons retired rows, repeats the flow with
+the whole tree and compares page state, slice count, feedback and the
+final projection.
+
+A completed layout table cell can omit unit spans, automatic inline
+sizes and default visibility fields. Keep its block percentage writable.
+Other parts and slotted paint records keep their previous forms. A
+later change to an implicit field restores the full part. A single
+text line with a shared baseline, a single bank of 256 glyph ids,
+15-bit nonnegative x positions and one ASCII character per glyph
+can combine the glyph, x and source with the plain bit. Any exception
+uses the general run encoding. The BG checks compare both forms to
+their dense inputs after poisoning the discarded rows.
 
 **Counters, list numbering and quote depth follow the FLAT tree** (D1641).
 css-lists-3 4.4 resolves counters over the element tree in tree order (an

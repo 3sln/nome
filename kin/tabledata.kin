@@ -2,10 +2,10 @@
 ;; row-track pointer; the negative record tag distinguishes the two tails.
 (ns nome.tabledata
   (:require [nome.modelmeta :refer [mm-base-at mm-set-base-at]]
-            [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill]]
+            [nome.lang :refer [I32 Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill cells-append]]
             [nome.sizing :refer [sz-auto]]
-            [kin.lang :refer [defn return let while set if do comment + - * < > >= == != and or rem]]))
+            [kin.lang :refer [defn return let while set if do comment panic + - * < > >= == != and or rem]]))
 ;; D1774 (ST42): THE LAYOUT MODEL'S COLD FIELDS PACKED. A box's row was 69
 ;; cells; a census of every field over the financial tables, the books and the
 ;; 1,527 tracked inputs (docs/research/data/d1774) found 42 of them non-default
@@ -268,14 +268,31 @@
     (if (>= slot (cells-len model)) (return -1))
     (let [^I32 p (mm-base-at model slot)]
       (if (< p 0) (return -1))
+      (if (>= (+ p 6) (cells-len model)) (return -1))
+      (if (== (cells-at model p) -17023) (return (+ p 1)))
       (if (>= (+ p (td-part-width)) (cells-len model)) (return -1))
       (if (== (cells-at model p) -17022) (return (+ p 1)))
       (if (>= (+ p (td-stride)) (cells-len model)) (return -1))
       (if (== (cells-at model p) -17021) (return (+ p 1)))))
   (return -1))
+
+;; D1813. A completed layout cell with unit spans, automatic inline
+;; sizes and ordinary visibility. Keep the grid, row, column, group,
+;; vertical alignment and mutable percentage height. The slotted paint
+;; model continues to expose full records for page-local rewrites.
+(defn ^I32 td-unit-at [^Cells model ^I32 p ^I32 f]
+  (if (< f 3) (return (cells-at model (+ p f))))
+  (if (< f 5) (return 1))
+  (if (< f 7) (return (cells-at model (+ p (- f 2)))))
+  (if (or (== f (td-want)) (== f (td-pct))) (return (sz-auto)))
+  (if (== f (td-bpct)) (return (cells-at model (+ p 5))))
+  (if (== f (td-wrapper)) (return -1))
+  (return 0))
+
 (defn ^:pub ^I32 td-at [^Cells model ^I32 box ^I32 f]
   (let [^I32 p (td-base model box)]
     (if (< p 0) (return 0))
+    (if (== (cells-at model (- p 1)) -17023) (return (td-unit-at model p f)))
     (if (and (>= f (td-part-width)) (== (cells-at model (- p 1)) -17022))
       (do (if (== f (td-wrapper)) (return -1))
           (return 0)))
@@ -283,8 +300,19 @@
 (defn ^:pub ^I32 td-set [^:mut ^Cells model ^I32 box ^I32 f ^I32 v]
   (let [^I32 p (td-base model box)]
     (if (>= p 0)
-      (if (or (< f (td-part-width)) (!= (cells-at model (- p 1)) -17022))
-        (cells-set model (+ p f) v))))
+      (if (== (cells-at model (- p 1)) -17023)
+        (do (if (== f (td-bpct)) (do (cells-set model (+ p 5) v) (return v)))
+            (if (or (>= f (td-part-width)) (== (td-unit-at model p f) v)) (return v))
+            (comment "A later write outside the height field needs a full part.")
+            (let [^I32 base (cells-len model) ^:mut ^I32 k 0]
+              (cells-push model -17022)
+              (while (< k (td-part-width))
+                (let [^I32 field (td-unit-at model p k)]
+                  (cells-push model field) (set k (+ k 1))))
+              (mm-set-base-at model (+ (* box (td-model-stride)) (td-slot)) base)
+              (cells-set model (+ (+ base 1) f) v)))
+        (if (or (< f (td-part-width)) (!= (cells-at model (- p 1)) -17022))
+          (cells-set model (+ p f) v)))))
   (return v))
 (defn ^:pub ^I32 td-col-visible [^Cells model ^I32 grid ^I32 c]
   (comment "D1438: 1 when column `c` of `grid` is a visible track.")
@@ -341,3 +369,35 @@
   (if (or (== box grid) (== (td-slotted model) 1))
     (return (td-new model box grid)))
   (return (td-record model box grid (td-part-width))))
+
+
+;; Operate only on the just-appended record. Existing addresses stay
+;; valid, including row and column arrays from earlier grids.
+(defn ^:pub ^I32 td-finish-cell [^:mut ^Cells model ^I32 box ^I32 check]
+  (let [^I32 p (td-base model box) ^I32 end (cells-len model)]
+    (if (or (< p 1) (!= (+ p (td-part-width)) end)) (return 0))
+    (if (!= (cells-at model (- p 1)) -17022) (return 0))
+    (let [^:mut ^I32 k (td-rs) ^:mut ^I32 visits 0]
+      (while (< k (td-bpct))
+        (do (if (or (< k (td-group)) (>= k (td-hide)))
+              (do (set visits (+ visits 1))
+                  (if (!= (cells-at model (+ p k)) (td-unit-at model p k)) (return visits))))
+            (set k (+ k 1))))
+      (let [^I32 group (cells-at model (+ p (td-group))) ^I32 align (cells-at model (+ p (td-align)))
+            ^I32 height (cells-at model (+ p (td-bpct))) ^Cells original (new-cells)
+            ^:mut ^I32 i 0]
+        (if (== check 1) (cells-append original model p (td-part-width)))
+        (cells-set model (- p 1) -17023)
+        (cells-set model (+ p 3) group) (cells-set model (+ p 4) align) (cells-set model (+ p 5) height)
+        (set i (+ p 6))
+        (if (== check 1)
+          (while (< i end)
+            (do (cells-set model i -1813001) (set i (+ i 1)))))
+        (cells-drop model (+ p 6))
+        (if (== check 1)
+          (do (set i 0)
+              (while (< i (td-part-width))
+                (do (if (!= (cells-at original i) (td-at model box i))
+                      (panic "D1813: table cell differs from original record"))
+                    (set i (+ i 1))))))
+        (return visits)))))

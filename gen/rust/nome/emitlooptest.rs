@@ -355,3 +355,143 @@ fn test_late_decoration_recovers_earlier_runs() {
     crate::port::assert_eq(crate::port::cells_at(runs, crate::port::cells_at(texts, 0) + 1), 77, "last glyph preserved");
     crate::port::assert_eq(crate::port::cells_at(runs, crate::port::cells_at(texts, 7)), 999, "last decoration preserved");
 }
+pub(crate) fn eg_fold_visits(n: i32) -> i32 {
+    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let coords: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cursor: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut pg: i32 = 0;
+    let mut work: i32 = 0;
+    crate::port::cells_fill(state, n + 1, -1);
+    crate::port::cells_fill(cursor, 3, 0);
+    pw_directory_open(index, slots, n);
+    while pg < n {
+        let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut k: i32 = 0;
+        crate::port::cells_fill(frags, 2 * fr_stride(), 0);
+        crate::port::cells_set(frags, 1, pg + 1);
+        while k < 2 {
+            crate::port::cells_push(placed, pg);
+            if k < 1 {
+                crate::port::cells_push(placed, n - pg);
+            } else {
+                crate::port::cells_push(placed, 0);
+            }
+            crate::port::cells_push(placed, k);
+            crate::port::cells_push(placed, 0 - k);
+            crate::port::cells_push(placed, pg);
+            k += 1;
+        }
+        work += pw_fold_page(placed, frags, state, index, slots, coords, shapes);
+        pg += 1;
+    }
+    if crate::port::cells_at(state, 0) != 0 {
+        return -1;
+    }
+    pg = 0;
+    while pg < n {
+        let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let stop: i32 = pg + 64;
+        let used: i32 = pw_unfold(index, coords, shapes, &mut crate::port::Cells::new(), cursor, stop, local, rows);
+        let mut p: i32 = 0;
+        if used != 128 {
+            return -1;
+        }
+        while pg < stop {
+            if crate::port::cells_at(state, n - pg) != pg {
+                return -1;
+            }
+            if rd_fp_at(local, p, rd_fp_box()) != (n - pg) {
+                return -1;
+            }
+            if rd_fp_at(local, p + 1, rd_fp_inline()) != -1 {
+                return -1;
+            }
+            if rd_fp_at(local, p, rd_fp_block()) != pg {
+                return -1;
+            }
+            if crate::port::cells_at(rows, (p * fr_stride()) + 1) != (pg + 1) {
+                return -1;
+            }
+            pg += 1;
+            p += 2;
+        }
+    }
+    return work;
+}
+#[test]
+fn test_flow_visits_only_current_placements() {
+    let small: i32 = eg_fold_visits(1024);
+    let large: i32 = eg_fold_visits(4096);
+    crate::port::assert_that(small > 0, "page state and local offsets");
+    crate::port::assert_that(large > 0, "carried box retains its first page");
+    crate::port::assert_that(large < (8 * small), "retirement never scans the directory prefix");
+}
+pub(crate) fn eg_short_lines(n: i32) -> i32 {
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let packed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let retired: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let source: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut work: i32 = 0;
+    crate::port::cells_fill(texts, n * tx_stride(), 0);
+    while i < n {
+        let active: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let stop: i32 = i + 64;
+        while i < stop {
+            let r: i32 = i * tx_stride();
+            crate::port::cells_push(active, i);
+            crate::port::cells_push(source, i);
+            crate::port::cells_set(texts, r, crate::port::cells_len(runs));
+            crate::port::cells_set(texts, r + 1, 1);
+            crate::port::cells_push(runs, 2);
+            crate::port::cells_push(runs, 393241);
+            crate::port::cells_push(runs, i);
+            crate::port::cells_push(runs, 814);
+            crate::port::cells_push(runs, 393471);
+            crate::port::cells_push(runs, 32767);
+            crate::port::cells_push(runs, 814);
+            crate::port::cells_set(texts, r + 10, crate::port::cells_len(runs) + 1);
+            crate::port::cells_push(runs, 0);
+            crate::port::cells_push(runs, 1);
+            crate::port::cells_push(runs, i % 128);
+            crate::port::cells_push(runs, -1);
+            crate::port::cells_push(runs, 1);
+            crate::port::cells_push(runs, 127);
+            i += 1;
+        }
+        work += pw_flush_text(active, retired, texts, runs, packed, 1);
+    }
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let decoded: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pw_decode(source, texts, packed, rows, decoded);
+    i = 0;
+    while i < n {
+        let start: i32 = crate::port::cells_at(rows, i * tx_stride());
+        let ptr: i32 = crate::port::cells_at(rows, (i * tx_stride()) + 10);
+        if crate::port::cells_at(decoded, start + 2) != i {
+            return -1;
+        }
+        if crate::port::cells_at(decoded, ptr + 1) != (i % 128) {
+            return -1;
+        }
+        i += 1;
+    }
+    if (2 * crate::port::cells_len(packed)) > crate::port::cells_len(decoded) {
+        return -1;
+    }
+    return work;
+}
+#[test]
+fn test_short_line_work_is_local() {
+    let small: i32 = eg_short_lines(4096);
+    let large: i32 = eg_short_lines(16384);
+    crate::port::assert_that(small > 0, "short lines preserve source and origin within half the dense space");
+    crate::port::assert_that(large > 0, "late offsets after poisoned batches");
+    crate::port::assert_that(large < (8 * small), "no prior row validation per flush");
+}

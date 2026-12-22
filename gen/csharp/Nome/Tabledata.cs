@@ -463,6 +463,12 @@ internal static class Tabledata {
         if (p < 0) {
             return -1;
         }
+        if ((p + 6) >= Port.CellsLen(model)) {
+            return -1;
+        }
+        if (Port.CellsAt(model, p) == -17023) {
+            return p + 1;
+        }
         if ((p + TdPartWidth()) >= Port.CellsLen(model)) {
             return -1;
         }
@@ -477,10 +483,34 @@ internal static class Tabledata {
         }
         return -1;
     }
+    internal static int TdUnitAt(Port.Cells model, int p, int f) {
+        if (f < 3) {
+            return Port.CellsAt(model, p + f);
+        }
+        if (f < 5) {
+            return 1;
+        }
+        if (f < 7) {
+            return Port.CellsAt(model, p + (f - 2));
+        }
+        if ((f == TdWant()) || (f == TdPct())) {
+            return Sizing.SzAuto();
+        }
+        if (f == TdBpct()) {
+            return Port.CellsAt(model, p + 5);
+        }
+        if (f == TdWrapper()) {
+            return -1;
+        }
+        return 0;
+    }
     public static int TdAt(Port.Cells model, int box, int f) {
         int p = TdBase(model, box);
         if (p < 0) {
             return 0;
+        }
+        if (Port.CellsAt(model, p - 1) == -17023) {
+            return TdUnitAt(model, p, f);
         }
         if ((f >= TdPartWidth()) && (Port.CellsAt(model, p - 1) == -17022)) {
             if (f == TdWrapper()) {
@@ -493,7 +523,26 @@ internal static class Tabledata {
     public static int TdSet(Port.Cells model, int box, int f, int v) {
         int p = TdBase(model, box);
         if (p >= 0) {
-            if ((f < TdPartWidth()) || (Port.CellsAt(model, p - 1) != -17022)) {
+            if (Port.CellsAt(model, p - 1) == -17023) {
+                if (f == TdBpct()) {
+                    Port.CellsSet(model, p + 5, v);
+                    return v;
+                }
+                if ((f >= TdPartWidth()) || (TdUnitAt(model, p, f) == v)) {
+                    return v;
+                }
+                // A later write outside the height field needs a full part.
+                int @base = Port.CellsLen(model);
+                int k = 0;
+                Port.CellsPush(model, -17022);
+                while (k < TdPartWidth()) {
+                    int field = TdUnitAt(model, p, k);
+                    Port.CellsPush(model, field);
+                    k += 1;
+                }
+                Modelmeta.MmSetBaseAt(model, (box * TdModelStride()) + TdSlot(), @base);
+                Port.CellsSet(model, (@base + 1) + f, v);
+            } else if ((f < TdPartWidth()) || (Port.CellsAt(model, p - 1) != -17022)) {
                 Port.CellsSet(model, p + f, v);
             }
         }
@@ -587,5 +636,56 @@ internal static class Tabledata {
             return TdNew(model, box, grid);
         }
         return TdRecord(model, box, grid, TdPartWidth());
+    }
+    public static int TdFinishCell(Port.Cells model, int box, int check) {
+        int p = TdBase(model, box);
+        int end = Port.CellsLen(model);
+        if ((p < 1) || ((p + TdPartWidth()) != end)) {
+            return 0;
+        }
+        if (Port.CellsAt(model, p - 1) != -17022) {
+            return 0;
+        }
+        int k = TdRs();
+        int visits = 0;
+        while (k < TdBpct()) {
+            if ((k < TdGroup()) || (k >= TdHide())) {
+                visits += 1;
+                if (Port.CellsAt(model, p + k) != TdUnitAt(model, p, k)) {
+                    return visits;
+                }
+            }
+            k += 1;
+        }
+        int group = Port.CellsAt(model, p + TdGroup());
+        int align = Port.CellsAt(model, p + TdAlign());
+        int height = Port.CellsAt(model, p + TdBpct());
+        Port.Cells original = Port.NewCells();
+        int i = 0;
+        if (check == 1) {
+            Port.CellsAppend(original, model, p, TdPartWidth());
+        }
+        Port.CellsSet(model, p - 1, -17023);
+        Port.CellsSet(model, p + 3, group);
+        Port.CellsSet(model, p + 4, align);
+        Port.CellsSet(model, p + 5, height);
+        i = p + 6;
+        if (check == 1) {
+            while (i < end) {
+                Port.CellsSet(model, i, -1813001);
+                i += 1;
+            }
+        }
+        Port.CellsDrop(model, p + 6);
+        if (check == 1) {
+            i = 0;
+            while (i < TdPartWidth()) {
+                if (Port.CellsAt(original, i) != TdAt(model, box, i)) {
+                    throw new System.ArgumentException("D1813: table cell differs from original record");
+                }
+                i += 1;
+            }
+        }
+        return visits;
     }
 }

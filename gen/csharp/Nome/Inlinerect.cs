@@ -499,7 +499,7 @@ internal static class Inlinerect {
         }
         return bits;
     }
-    public static int IrBlockStrips(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells brk, byte[] t, Port.Cells rows, Port.Cells frags, Port.Cells placed) {
+    public static int IrBlockPatches(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells brk, byte[] t, Port.Cells rows, Port.Cells frags, Port.Cells placed, int deferred, Port.Cells patches) {
         int n = Boxtree.BxCount(boxes);
         int np = Round.RdFpCount(placed);
         Port.Cells last = Port.NewCells();
@@ -578,7 +578,13 @@ internal static class Inlinerect {
                             if ((mode == Wm.WmVerticalRl()) || (mode == Wm.WmSidewaysRl())) {
                                 from = (span - from) - own;
                             }
-                            Fragment.FrBlockStrip(frags, f, from, span);
+                            if (deferred == 1) {
+                                Port.CellsPush(patches, p);
+                                Port.CellsPush(patches, from);
+                                Port.CellsPush(patches, span);
+                            } else {
+                                Fragment.FrBlockStrip(frags, f, from, span);
+                            }
                         }
                     }
                 }
@@ -586,6 +592,9 @@ internal static class Inlinerect {
             p += 1;
         }
         return chained;
+    }
+    public static int IrBlockStrips(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells brk, byte[] t, Port.Cells rows, Port.Cells frags, Port.Cells placed) {
+        return IrBlockPatches(boxes, kids, model, brk, t, rows, frags, placed, 0, Port.NewCells());
     }
     internal static int IrOofUnder(Port.Cells nodes, byte[] t, Port.Cells rows, int el) {
         // Is there an absolutely positioned or fixed element in `el`'s

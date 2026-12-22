@@ -200,6 +200,7 @@ final class Tablegrid {
             pass += 1;
         }
         int nr = Port.cellsLen(rlist);
+        int check = Running.rnBgOracle();
         int ri = 0;
         while (ri < nr) {
             int rb = Port.cellsAt(rlist, ri);
@@ -249,6 +250,7 @@ final class Tablegrid {
                 if (Usedtext.utWord(t, rows, cel, Usedtext.usEmptyCells(), Kwtable.kwtTableWord()) == 3) {
                     Tabledata.tdSet(model, cell, Tabledata.tdHide(), 1);
                 }
+                Tabledata.tdFinishCell(model, cell, check);
                 while (Port.cellsLen(occupied) < (col + cs)) {
                     Port.cellsPush(occupied, 0);
                 }

@@ -671,7 +671,38 @@ final class Footflow {
         }
         return 0;
     }
-    public static int flProgressCarryRows(Port.Cells frags, int from, Port.Cells boxes, Port.Cells model, Port.Cells extents, Port.Cells tokens, Port.Cells stamp, int page, Port.Cells dirty) {
+    public static int flCarrySave(Port.Cells trial, Port.Cells model, Port.Cells carry) {
+        // Last accepted page only. Token undo needs each box id. A
+        // geometry change also needs the basis of positive progress.
+        Port.cellsDrop(carry, 0);
+        int i = 0;
+        while (i < Fragment.frCount(trial)) {
+            int b = Fragment.frAt(trial, i, Fragment.ffBox());
+            Port.cellsPush(carry, b);
+            if ((Fragment.frAt(trial, i, Fragment.ffBreak()) >= 0) && (Fragment.frAt(trial, i, Fragment.ffConsumed()) > 0)) {
+                Port.cellsPush(carry, flProgressExtent(model, b));
+            } else {
+                Port.cellsPush(carry, 0);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int flCarryClear(Port.Cells carry, Port.Cells tokens, int n) {
+        // The previous-row undo of rd-tokens-in at a retired boundary.
+        int i = 0;
+        while (i < Port.cellsLen(carry)) {
+            int b = Port.cellsAt(carry, i);
+            if ((b >= 0) && (b < n)) {
+                if (Port.cellsAt(tokens, b) != Fragment.frPfPlaced()) {
+                    Port.cellsSet(tokens, b, Fragment.frComplete());
+                }
+            }
+            i += 2;
+        }
+        return 0;
+    }
+    public static int flProgressCarryRows(Port.Cells frags, int from, Port.Cells boxes, Port.Cells model, Port.Cells extents, Port.Cells tokens, Port.Cells stamp, int page, Port.Cells dirty, Port.Cells carry) {
         // ST32 (D1664): `fl-progress-carry` over the boxes of rows `from`
         // on, each once (`stamp`), not over every box. A box's cell is a
         // resume point only where `rd-tokens` set it from the last accepted
@@ -681,18 +712,37 @@ final class Footflow {
         // cell written (`fl-tok-sync`).
         int n = Port.cellsLen(extents);
         int r = from;
+        int stop = Fragment.frCount(frags);
+        if (Port.cellsLen(carry) > 0) {
+            r = 0;
+            stop = Port.cellsLen(carry) / 2;
+            n = Boxtree.bxCount(boxes);
+        }
         while (Port.cellsLen(stamp) < n) {
             Port.cellsPush(stamp, -1);
         }
-        while (r < Fragment.frCount(frags)) {
-            int box = Fragment.frAt(frags, r, Fragment.ffBox());
+        while (r < stop) {
+            int box = -1;
+            int basis = 0;
+            if (Port.cellsLen(carry) > 0) {
+                box = Port.cellsAt(carry, r * 2);
+                basis = Port.cellsAt(carry, (r * 2) + 1);
+                if (basis == 0) {
+                    box = -1;
+                }
+            } else {
+                box = Fragment.frAt(frags, r, Fragment.ffBox());
+            }
             if ((box >= 0) && (box < n)) {
                 if (Port.cellsAt(stamp, box) != page) {
                     Port.cellsSet(stamp, box, page);
                     if (Blocklayout.blTokenAt(tokens, box) >= 0) {
-                        int before = Port.cellsAt(extents, box);
+                        int before = basis;
                         int used = Blocklayout.blConsumedAt(tokens, boxes, box);
                         int extent = flProgressExtent(model, box);
+                        if (Port.cellsLen(carry) == 0) {
+                            before = Port.cellsAt(extents, box);
+                        }
                         if ((before > 0) && ((used > 0) && (before != extent))) {
                             Port.cellsSet(tokens, Blocklayout.blConsumedCell(boxes, box), Lu.luScale(used, extent, before));
                             Port.cellsPush(dirty, Blocklayout.blConsumedCell(boxes, box));
@@ -963,7 +1013,7 @@ final class Footflow {
         }
         return 0;
     }
-    public static int flRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled, Port.Cells hkeys, Port.Cells hvals, Port.Cells wplan) {
+    public static int flRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled, Port.Cells hkeys, Port.Cells hvals, Port.Cells wplan, int fold, Port.Cells index, Port.Cells coords, Port.Cells geometry) {
         Port.cellsDrop(frags, 0);
         Port.cellsDrop(links, 0);
         Port.cellsDrop(pagefrags, 0);
@@ -982,6 +1032,14 @@ final class Footflow {
         flBind(boxes, kids, nodes, texts, runs, lines, heights, atomics, records);
         Port.Cells called = Port.newCells();
         Port.Cells tokens = Port.newCells();
+        Port.Cells carry = Port.newCells();
+        Port.Cells slots = Port.newCells();
+        int begin = 0;
+        int slices = 0;
+        int borrow = fold;
+        int eligible = fold;
+        int sourceX = 0;
+        int sourceY = 0;
         Port.Cells ntokens = Port.newCells();
         Port.Cells costs = Port.newCells();
         Port.Cells complete = Port.newCells();
@@ -1085,7 +1143,9 @@ final class Footflow {
         int prevmark = 0;
         int nprev = 0;
         int n = Footnote.fnRecordCount(records);
-        flIndex(records, 7, Boxtree.bxCount(boxes), noteHeads, noteNext);
+        if (n > 0) {
+            flIndex(records, 7, Boxtree.bxCount(boxes), noteHeads, noteNext);
+        }
         // D1734: a footnote's costs read the source's margins, so a flow
         // that lays one out keeps the source dense.
         if (n > 0) {
@@ -1100,7 +1160,9 @@ final class Footflow {
         Port.cellsFill(costs, n, 0);
         Port.cellsFill(complete, n, 0);
         flCacheInit(cache, n);
-        Port.cellsFill(lineNext, lineCount, 0);
+        if (n > 0) {
+            Port.cellsFill(lineNext, lineCount, 0);
+        }
         // D1734: with no track to size and no footnote, nothing writes the
         // flow's facts, so they are the run's own, moved in and back, not a
         // copy (`fl-size-continuation` writes them only for a track).
@@ -1127,7 +1189,7 @@ final class Footflow {
             i += 1;
         }
         i = 0;
-        while (i < Dom.nodeCount(nodes)) {
+        while ((n > 0) && (i < Dom.nodeCount(nodes))) {
             Port.cellsPush(cursor, 0);
             Port.cellsPush(fstate, 0);
             i += 1;
@@ -1206,6 +1268,10 @@ final class Footflow {
                         // (`fg-snap`) once the source's own storage is given back -- an
                         // exact arena, without the slack the source grew -- so two models
                         // are never held at once.
+                        if ((lendable == 1) && (eligible == 1)) {
+                            sourceX = Blocklayout.blRootInline(model, mainFacts, root, pw, 0);
+                            sourceY = Blocklayout.blRootBlock(model, root, 1, pageRoom);
+                        }
                         if ((lendable == 1) && (Flowpage.fgPacked(model) == 0)) {
                             // The BG oracle's dense source, taken before the snapshot,
                             // so the source made again is checked against the source.
@@ -1247,12 +1313,23 @@ final class Footflow {
                             }
                         }
                     }
+                    // A loan lasts only through the first geometry. Root placement
+                    // must use the source offsets. The RTL size term cancels.
+                    if ((lent == 1) && (eligible == 1)) {
+                        if ((sourceX != Blocklayout.blRootInline(mainModel, mainFacts, root, pw, 0)) || (sourceY != Blocklayout.blRootBlock(mainModel, root, 1, pageRoom))) {
+                            eligible = 0;
+                        }
+                    }
                     modelWidth = pw;
                     modelHeight = ph;
                     modelSide = side;
                 }
-                if ((tracks > 0) || (((pw != acceptedWidth) || (ph != acceptedHeight)) || (side != acceptedSide))) {
+                // No reservation retry or track transform on a folding flow.
+                // Use the accepted token arena itself until a new geometry
+                // needs a transformed copy. No earlier page precedes page zero.
+                if (((borrow == 0) || (page > 0)) && ((tracks > 0) || (((pw != acceptedWidth) || (ph != acceptedHeight)) || (side != acceptedSide)))) {
                     transformed = 1;
+                    borrow = 0;
                     // ST32 (D1664): the cells that differ, not the arena;
                     // the carry over the last page's boxes, not every box.
                     flTokSync(tokens, currentTokens, Boxtree.bxCount(boxes), tdirty, tlog, tracks);
@@ -1264,7 +1341,7 @@ final class Footflow {
                         if (tracks > 0) {
                             flProgressCarry(boxes, mainModel, progressExtents, currentTokens);
                         } else {
-                            flProgressCarryRows(frags, prevmark, boxes, mainModel, progressExtents, currentTokens, cstamp, page, tdirty);
+                            flProgressCarryRows(frags, prevmark, boxes, mainModel, progressExtents, currentTokens, cstamp, page, tdirty, carry);
                         }
                     }
                 }
@@ -1324,6 +1401,9 @@ final class Footflow {
             area = Footnote.fnAreaHeight(overhead, Footnote.fnPlacedHeight(costs, from, count), count);
             if (done == 0) {
                 int retry = 1;
+                if ((borrow == 1) && (mainroom > 0)) {
+                    Port.cellsSwap(tokens, currentTokens);
+                }
                 while (retry == 1) {
                     if (mainroom == 0) {
                         retry = 0;
@@ -1333,9 +1413,21 @@ final class Footflow {
                         int rfirst = flRootFirst(page);
                         int keep = count;
                         int retreat = mainroom;
+                        if (borrow == 1) {
+                            int nb = Boxtree.bxCount(boxes);
+                            Port.cellsSwap(tokens, currentTokens);
+                            Port.cellsSet(tokens, nb, Lu.luNone());
+                            Port.cellsSet(tokens, nb + 1, -1);
+                            Port.cellsSet(tokens, nb + 2, 0);
+                        }
                         Limits.lkWorkCharge(gas, 0, Fragment.frCount(trialFrags), Boxtree.bxCount(boxes), page + 1, Port.cellsAt(gas, 2));
-                        flTrialPlace(trialFrags, trialLinks, frag, page, sizes, width, room, lines, heights, mainModel, mainFacts, rfirst, brk, placed, windows, lineNext);
-                        flPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds);
+                        if (n > 0) {
+                            flTrialPlace(trialFrags, trialLinks, frag, page, sizes, width, room, lines, heights, mainModel, mainFacts, rfirst, brk, placed, windows, lineNext);
+                            flPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds);
+                        } else if (tracks > 0) {
+                            Port.cellsDrop(placed, 0);
+                            Round.rdPlacePageIn(trialFrags, trialLinks, sizes, mainModel, mainFacts, frag, page, width, room, rfirst, placed);
+                        }
                         i = 0;
                         while (i < count) {
                             int note = from + i;
@@ -1354,8 +1446,13 @@ final class Footflow {
                             mainroom = retreat;
                         } else if (keep == count) {
                             retry = 0;
-                            Port.cellsDrop(lineNext, lineCount);
+                            if (n > 0) {
+                                Port.cellsDrop(lineNext, lineCount);
+                            }
                             done = Fragment.frIsComplete(trialFrags, frag);
+                            if (eligible == 1) {
+                                slices += Fragment.frSlicedCount(trialFrags);
+                            }
                             i = 0;
                             while (i < Port.cellsLen(found)) {
                                 int calledNote = Port.cellsAt(found, i);
@@ -1377,18 +1474,28 @@ final class Footflow {
                             // path summary (D1629) where no grid moves an item's
                             // cell, so `rd-deepest` and the layout's pending
                             // walk read the path, not every child after it.
+                            if ((mark == 0) && (Port.cellsLen(carry) > 0)) {
+                                flCarryClear(carry, tokens, Boxtree.bxCount(boxes));
+                                if (borrow == 0) {
+                                    flCarryClear(carry, currentTokens, Boxtree.bxCount(boxes));
+                                }
+                            }
                             Round.rdTokensIn(frags, tokens, prevmark, mark, Boxtree.bxCount(boxes), tlog, transformed);
                             if (tracks == 0) {
                                 Round.rdPendSummary(frags, tokens, boxes, kids, mark, root, tlog, transformed);
                             }
-                            if (transformed == 0) {
+                            if ((transformed == 0) && (borrow == 0)) {
                                 Round.rdTokens(frags, currentTokens, prevmark, mark, Boxtree.bxCount(boxes));
                                 if (tracks == 0) {
                                     Round.rdPendSummary(frags, currentTokens, boxes, kids, mark, root, Port.newCells(), 0);
                                 }
                             }
                             if (done == 0) {
-                                flProgressSave(frags, boxes, mainModel, mark, progressExtents);
+                                if (fold == 1) {
+                                    flCarrySave(trialFrags, mainModel, carry);
+                                } else {
+                                    flProgressSave(frags, boxes, mainModel, mark, progressExtents);
+                                }
                             }
                             acceptedWidth = pw;
                             acceptedHeight = ph;
@@ -1506,6 +1613,42 @@ final class Footflow {
                     Flowpage.fgVframe(cpg, pcache, vcache, nextName, blank, prog, pframes);
                 }
             }
+            // D1813. Wait until another page is certain. Only the last
+            // page's ids and progress bases survive for token undo and
+            // geometry changes. No page tree survives a fold.
+            if ((eligible == 1) && (((done == 1) && (begin > 0)) || ((done == 0) && ((Port.cellsLen(pagefrags) - begin) >= Pjwindow.pwPages())))) {
+                if (begin == 0) {
+                    Port.cellsDrop(state, 0);
+                    Port.cellsFill(state, Boxtree.bxCount(boxes), -1);
+                    Pjwindow.pwDirectoryOpen(index, slots, Lu.luMin(524288, Boxtree.bxCount(boxes)));
+                }
+                Port.cellsDrop(placed, 0);
+                while (begin < Port.cellsLen(pagefrags)) {
+                    int pf = Port.cellsAt(pagefrags, begin);
+                    int isFirst = flRootFirst(begin);
+                    if (lent == 1) {
+                        Round.rdPlacePageIn(frags, links, sizes, mainModel, mainFacts, pf, begin, width, room, isFirst, placed);
+                    } else {
+                        Round.rdPlacePageIn(frags, links, sizes, model, mainFacts, pf, begin, width, room, isFirst, placed);
+                    }
+                    Port.cellsSet(pagefrags, begin, -1);
+                    begin += 1;
+                }
+                Pjwindow.pwFoldPage(placed, frags, state, index, slots, coords, geometry);
+                if (Running.rnBgOracle() == 1) {
+                    Pjwindow.pwScrub(placed);
+                    Pjwindow.pwScrub(frags);
+                    Pjwindow.pwScrub(links);
+                }
+                Port.cellsDrop(placed, 0);
+                Port.cellsDrop(frags, 0);
+                Port.cellsDrop(links, 0);
+                prevmark = 0;
+                if (Running.rnBgOracle() == 1) {
+                    Pjwindow.pwScrub(trialFrags);
+                    Pjwindow.pwScrub(trialLinks);
+                }
+            }
         }
         // D1734: and the source made again from the lent frame.
         if (lent == 1) {
@@ -1520,6 +1663,13 @@ final class Footflow {
         while (ci < n) {
             Port.cellsPush(fcalled, Port.cellsAt(called, ci));
             ci += 1;
+        }
+        if (begin > 0) {
+            Port.cellsRelease(frags);
+            Port.cellsRelease(links);
+            Port.cellsDrop(pages, 0);
+            Port.cellsPush(pages, slices);
+            return Boxtree.bxCount(boxes);
         }
         Round.rdTokenPages(frags, links, pagefrags, pages);
         Round.rdOutPages(frags, links, noteout, pages);

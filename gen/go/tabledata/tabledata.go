@@ -526,6 +526,12 @@ func TdBase(model *port.Cells, box int32) int32 {
 	if p < 0 {
 		return -1
 	}
+	if (p + 6) >= int32(len(modelV)) {
+		return -1
+	}
+	if modelV[p] == -17023 {
+		return p + 1
+	}
 	if (p + tdPartWidth()) >= int32(len(modelV)) {
 		return -1
 	}
@@ -541,11 +547,37 @@ func TdBase(model *port.Cells, box int32) int32 {
 	return -1
 }
 
+func tdUnitAt(model *port.Cells, p int32, f int32) int32 {
+	modelV := model.V
+	if f < 3 {
+		return modelV[p+f]
+	}
+	if f < 5 {
+		return 1
+	}
+	if f < 7 {
+		return modelV[p+(f-2)]
+	}
+	if (f == TdWant()) || (f == TdPct()) {
+		return sizing.SzAuto()
+	}
+	if f == TdBpct() {
+		return modelV[p+5]
+	}
+	if f == TdWrapper() {
+		return -1
+	}
+	return 0
+}
+
 func TdAt(model *port.Cells, box int32, f int32) int32 {
 	modelV := model.V
 	var p int32 = TdBase(model, box)
 	if p < 0 {
 		return 0
+	}
+	if modelV[p-1] == -17023 {
+		return tdUnitAt(model, p, f)
 	}
 	if (f >= tdPartWidth()) && (modelV[p-1] == -17022) {
 		if f == TdWrapper() {
@@ -557,11 +589,29 @@ func TdAt(model *port.Cells, box int32, f int32) int32 {
 }
 
 func TdSet(model *port.Cells, box int32, f int32, v int32) int32 {
-	modelV := model.V
 	var p int32 = TdBase(model, box)
 	if p >= 0 {
-		if (f < tdPartWidth()) || (modelV[p-1] != -17022) {
-			modelV[p+f] = v
+		if port.CellsAt(model, p-1) == -17023 {
+			if f == TdBpct() {
+				port.CellsSet(model, p+5, v)
+				return v
+			}
+			if (f >= tdPartWidth()) || (tdUnitAt(model, p, f) == v) {
+				return v
+			}
+			// A later write outside the height field needs a full part.
+			var base int32 = port.CellsLen(model)
+			var k int32 = 0
+			port.CellsPush(model, -17022)
+			for k < tdPartWidth() {
+				var field int32 = tdUnitAt(model, p, k)
+				port.CellsPush(model, field)
+				k += 1
+			}
+			modelmeta.MmSetBaseAt(model, (box*TdModelStride())+TdSlot(), base)
+			port.CellsSet(model, (base+1)+f, v)
+		} else if (f < tdPartWidth()) || (port.CellsAt(model, p-1) != -17022) {
+			port.CellsSet(model, p+f, v)
 		}
 	}
 	return v
@@ -662,4 +712,56 @@ func TdNewObject(model *port.Cells, box int32, grid int32) int32 {
 		return TdNew(model, box, grid)
 	}
 	return tdRecord(model, box, grid, tdPartWidth())
+}
+
+func TdFinishCell(model *port.Cells, box int32, check int32) int32 {
+	var p int32 = TdBase(model, box)
+	var end int32 = port.CellsLen(model)
+	if (p < 1) || ((p + tdPartWidth()) != end) {
+		return 0
+	}
+	if port.CellsAt(model, p-1) != -17022 {
+		return 0
+	}
+	var k int32 = TdRs()
+	var visits int32 = 0
+	for k < TdBpct() {
+		if (k < TdGroup()) || (k >= TdHide()) {
+			visits += 1
+			if port.CellsAt(model, p+k) != tdUnitAt(model, p, k) {
+				return visits
+			}
+		}
+		k += 1
+	}
+	var group int32 = port.CellsAt(model, p+TdGroup())
+	var align int32 = port.CellsAt(model, p+TdAlign())
+	var height int32 = port.CellsAt(model, p+TdBpct())
+	var original *port.Cells = port.NewCells()
+	var i int32 = 0
+	if check == 1 {
+		port.CellsAppend(original, model, p, tdPartWidth())
+	}
+	port.CellsSet(model, p-1, -17023)
+	port.CellsSet(model, p+3, group)
+	port.CellsSet(model, p+4, align)
+	port.CellsSet(model, p+5, height)
+	i = p + 6
+	if check == 1 {
+		for i < end {
+			port.CellsSet(model, i, -1813001)
+			i += 1
+		}
+	}
+	port.CellsDrop(model, p+6)
+	if check == 1 {
+		i = 0
+		for i < tdPartWidth() {
+			if port.CellsAt(original, i) != TdAt(model, box, i) {
+				panic("D1813: table cell differs from original record")
+			}
+			i += 1
+		}
+	}
+	return visits
 }

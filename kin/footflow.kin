@@ -23,7 +23,7 @@
             [nome.footpara :refer [fp-layout fp-costs fp-prepare fp-update]]
             [nome.display :refer [ot-block it-grid it-flex]]
             [nome.adjoin :refer [af-set af-at af-flow af-bfc af-height-auto af-width]]
-            [nome.pjwindow :refer [pw-pages pw-count pw-released pw-poison-cell]]
+            [nome.pjwindow :refer [pw-fold-page pw-directory-open pw-scrub pw-pages pw-count pw-released pw-poison-cell]]
             [nome.tabledata :refer [td-cold td-cold-count td-cold-at td-cold-get td-cold-put]]
             [nome.blocklayout :refer [bm-at bm-count bm-stride bm-inline-size bm-inline-pct
                                       bm-block-size bm-min-block bm-max-block
@@ -35,7 +35,7 @@
                                       bl-consumed-at bl-consumed-cell bl-fragment-room bl-tok-undo bl-lines-stride
                                       bl-inline-offset bl-layout-frame bl-line-count
                                       bl-line-first bl-line-height-at bl-lines-span bl-break-at
-                                      bl-orphans bl-widows bl-root-room bl-in-stride]]
+                                      bl-root-inline bl-root-block bl-orphans bl-widows bl-root-room bl-in-stride]]
             [nome.footnote :refer [fn-record fn-record-count fn-record-at fn-bind-line
                                    fn-policy-auto fn-display-block fn-record-stride fn-take fn-units
                                    fn-height-through fn-calls-through fn-place
@@ -43,7 +43,7 @@
                                    fn-used-max-height fn-break-at]]
             [nome.dlbuild :refer [tx-runs-at tx-lines tx-owner tx-stride]]
             [nome.fragment :refer [fr-count fr-at ff-block-size ff-break ff-box ff-consumed fr-band-out
-                                   fr-complete fr-is-complete fr-box-state fr-append fl-count]]
+                                   fr-pf-placed fr-sliced-count fr-complete fr-is-complete fr-box-state fr-append fl-count]]
             [nome.round :refer [rd-place-page-in rd-line-windows-trial rd-fp-count rd-fp-at
                                 rd-fp-page rd-fp-box rd-fp-frag rd-fp-block
                                 rd-lw-at rd-lw-from rd-lw-to rd-lw-shift
@@ -633,9 +633,33 @@
           (set box (+ box 1)))))
   (return 0))
 
+(defn ^I32 fl-carry-save [^Cells trial ^Cells model ^:mut ^Cells carry]
+  (comment "Last accepted page only. Token undo needs each box id. A")
+  (comment "geometry change also needs the basis of positive progress.")
+  (cells-drop carry 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (fr-count trial))
+      (let [^I32 b (fr-at trial i (ff-box))]
+        (cells-push carry b)
+        (if (and (>= (fr-at trial i (ff-break)) 0) (> (fr-at trial i (ff-consumed)) 0))
+          (cells-push carry (fl-progress-extent model b))
+          (cells-push carry 0))
+        (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 fl-carry-clear [^Cells carry ^:mut ^Cells tokens ^I32 n]
+  (comment "The previous-row undo of rd-tokens-in at a retired boundary.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len carry))
+      (let [^I32 b (cells-at carry i)]
+        (if (and (>= b 0) (< b n))
+          (if (!= (cells-at tokens b) (fr-pf-placed)) (cells-set tokens b (fr-complete))))
+        (set i (+ i 2)))))
+  (return 0))
+
 (defn ^I32 fl-progress-carry-rows [^Cells frags ^I32 from ^Cells boxes ^Cells model
                                    ^Cells extents ^:mut ^Cells tokens ^:mut ^Cells stamp
-                                   ^I32 page ^:mut ^Cells dirty]
+                                   ^I32 page ^:mut ^Cells dirty ^Cells carry]
   (comment "ST32 (D1664): `fl-progress-carry` over the boxes of rows `from`")
   (comment "on, each once (`stamp`), not over every box. A box's cell is a")
   (comment "resume point only where `rd-tokens` set it from the last accepted")
@@ -643,17 +667,24 @@
   (comment "those carry nothing; and each box's carry reads and writes its own")
   (comment "cells alone, so the order is not the answer's. `dirty` gets each")
   (comment "cell written (`fl-tok-sync`).")
-  (let [^I32 n (cells-len extents) ^:mut ^I32 r from]
+  (let [^:mut ^I32 n (cells-len extents) ^:mut ^I32 r from ^:mut ^I32 stop (fr-count frags)]
+    (if (> (cells-len carry) 0)
+      (do (set r 0) (set stop (quot (cells-len carry) 2)) (set n (bx-count boxes))))
     (while (< (cells-len stamp) n) (cells-push stamp -1))
-    (while (< r (fr-count frags))
-      (do (let [^I32 box (fr-at frags r (ff-box))]
+    (while (< r stop)
+      (do (let [^:mut ^I32 box -1 ^:mut ^I32 basis 0]
+            (if (> (cells-len carry) 0)
+              (do (set box (cells-at carry (* r 2))) (set basis (cells-at carry (+ (* r 2) 1)))
+                  (if (== basis 0) (set box -1)))
+              (set box (fr-at frags r (ff-box))))
             (if (and (>= box 0) (< box n))
               (if (!= (cells-at stamp box) page)
                 (do (cells-set stamp box page)
                     (if (>= (bl-token-at tokens box) 0)
-                      (let [^I32 before (cells-at extents box)
+                      (let [^:mut ^I32 before basis
                             ^I32 used (bl-consumed-at tokens boxes box)
                             ^I32 extent (fl-progress-extent model box)]
+                        (if (== (cells-len carry) 0) (set before (cells-at extents box)))
                         (if (and (> before 0) (and (> used 0) (!= before extent)))
                           (do (cells-set tokens (bl-consumed-cell boxes box) (lu-scale used extent before))
                               (cells-push dirty (bl-consumed-cell boxes box))))))))))
@@ -921,7 +952,8 @@
                          ^I32 rel ^I32 font ^I32 vw ^I32 vh
                          ^I32 prog ^I32 root ^I32 width ^I32 room
                          ^I32 mode ^I32 dir ^Cells atomics ^:mut ^Cells fcalled
-                         ^:mut ^Cells hkeys ^:mut ^Cells hvals ^Cells wplan]
+                         ^:mut ^Cells hkeys ^:mut ^Cells hvals ^Cells wplan
+                         ^I32 fold ^:mut ^Cells index ^:mut ^Cells coords ^:mut ^Cells geometry]
   (cells-drop frags 0) (cells-drop links 0) (cells-drop pagefrags 0)
   (cells-drop fcalled 0) (cells-drop hkeys 0) (cells-drop hvals 0)
   (cells-drop noteout 0) (cells-drop arects 0)
@@ -929,6 +961,8 @@
   (cells-drop footer 0) (cells-drop flinks 0) (cells-drop fanchors 0) (cells-drop funi 0)
   (fl-bind boxes kids nodes texts runs lines heights atomics records)
   (let [^Cells called (new-cells) ^Cells tokens (new-cells)
+        ^Cells carry (new-cells) ^Cells slots (new-cells) ^:mut ^I32 begin 0 ^:mut ^I32 slices 0
+        ^:mut ^I32 borrow fold ^:mut ^I32 eligible fold ^:mut ^I32 source-x 0 ^:mut ^I32 source-y 0
         ^Cells ntokens (new-cells) ^Cells costs (new-cells)
         ^Cells complete (new-cells) ^Cells ainfo (new-cells) ^Cells amemo (new-cells)
         ^Cells cursor (new-cells) ^Cells fstate (new-cells)
@@ -971,7 +1005,7 @@
         ^:mut ^I32 i 0 ^:mut ^I32 from 0 ^:mut ^I32 done 0
         ^:mut ^I32 prevmark 0 ^:mut ^I32 nprev 0
         ^I32 n (fn-record-count records)]
-    (fl-index records 7 (bx-count boxes) note-heads note-next)
+    (if (> n 0) (fl-index records 7 (bx-count boxes) note-heads note-next))
     (comment "D1734: a footnote's costs read the source's margins, so a flow")
     (comment "that lays one out keeps the source dense.")
     (if (> n 0) (set lendable 0))
@@ -981,7 +1015,7 @@
     (cells-fill call-ends n -1)
     (cells-fill costs n 0) (cells-fill complete n 0)
     (fl-cache-init cache n)
-    (cells-fill line-next line-count 0)
+    (if (> n 0) (cells-fill line-next line-count 0))
     (comment "D1734: with no track to size and no footnote, nothing writes the")
     (comment "flow's facts, so they are the run's own, moved in and back, not a")
     (comment "copy (`fl-size-continuation` writes them only for a track).")
@@ -998,7 +1032,7 @@
           (if (> (fn-record-at records i 4) 0) (set policy 1))
           (set i (+ i 1))))
     (set i 0)
-    (while (< i (node-count nodes))
+    (while (and (> n 0) (< i (node-count nodes)))
       (do (cells-push cursor 0) (cells-push fstate 0) (set i (+ i 1))))
     (if (and (== shared 1) (> n 0))
       (fp-prepare boxes nodes t rows pgen pimg records anodes arows abytes apg adisp
@@ -1063,6 +1097,9 @@
                       (comment "(`fg-snap`) once the source's own storage is given back -- an")
                       (comment "exact arena, without the slack the source grew -- so two models")
                       (comment "are never held at once.")
+                      (if (and (== lendable 1) (== eligible 1))
+                        (do (set source-x (bl-root-inline model main-facts root pw 0))
+                            (set source-y (bl-root-block model root 1 page-room))))
                       (if (and (== lendable 1) (== (fg-packed model) 0))
                         (do (comment "The BG oracle's dense source, taken before the snapshot,")
                             (comment "so the source made again is checked against the source.")
@@ -1093,9 +1130,19 @@
                                   (set snapped 0))
                               (do (if (== (rn-bg-oracle) 1) (fl-copy model moracle))
                                   (set lent (fg-frame-lend model main-model boxes mlog))))))))
+                (comment "A loan lasts only through the first geometry. Root placement")
+                (comment "must use the source offsets. The RTL size term cancels.")
+                (if (and (== lent 1) (== eligible 1))
+                  (if (or (!= source-x (bl-root-inline main-model main-facts root pw 0))
+                          (!= source-y (bl-root-block main-model root 1 page-room)))
+                    (set eligible 0)))
                 (set model-width pw) (set model-height ph) (set model-side side)))
-            (if (or (> tracks 0) (or (or (!= pw accepted-width) (!= ph accepted-height)) (!= side accepted-side)))
-              (do (set transformed 1)
+            (comment "No reservation retry or track transform on a folding flow.")
+            (comment "Use the accepted token arena itself until a new geometry")
+            (comment "needs a transformed copy. No earlier page precedes page zero.")
+            (if (and (or (== borrow 0) (> page 0))
+                     (or (> tracks 0) (or (or (!= pw accepted-width) (!= ph accepted-height)) (!= side accepted-side))))
+              (do (set transformed 1) (set borrow 0)
                   (comment "ST32 (D1664): the cells that differ, not the arena;")
                   (comment "the carry over the last page's boxes, not every box.")
                   (fl-tok-sync tokens current-tokens (bx-count boxes) tdirty tlog tracks)
@@ -1107,7 +1154,7 @@
                     (if (> tracks 0)
                       (fl-progress-carry boxes main-model progress-extents current-tokens)
                       (fl-progress-carry-rows frags prevmark boxes main-model progress-extents
-                                              current-tokens cstamp page tdirty)))))))
+                                              current-tokens cstamp page tdirty carry)))))))
         (comment "D1735: the windowed round's oracle run poisons, from each")
         (comment "window's first page, every box the window plan released")
         (comment "before the page ahead of the window: the window's first page")
@@ -1166,6 +1213,7 @@
         ;; cutoff earlier. It reads the last accepted continuation.
         (if (== done 0)
           (let [^:mut ^I32 retry 1]
+            (if (and (== borrow 1) (> mainroom 0)) (cells-swap tokens current-tokens))
             (while (== retry 1)
               (if (== mainroom 0)
                 (set retry 0)
@@ -1176,12 +1224,22 @@
                                            mode dir capped)
                       ^I32 rfirst (fl-root-first page)
                       ^:mut ^I32 keep count ^:mut ^I32 retreat mainroom]
+                  (if (== borrow 1)
+                    (let [^I32 nb (bx-count boxes)]
+                      (cells-swap tokens current-tokens)
+                      (cells-set tokens nb (lu-none)) (cells-set tokens (+ nb 1) -1)
+                      (cells-set tokens (+ nb 2) 0)))
                   (lk-work-charge gas 0 (fr-count trial-frags) (bx-count boxes) (+ page 1) (cells-at gas 2))
-                  (fl-trial-place trial-frags trial-links frag page sizes width room
-                                  lines heights main-model main-facts rfirst brk placed
-                                  windows line-next)
-                  (fl-page-calls records from note-heads note-next placed windows lines
-                                 heights main-model found call-ends)
+                  (if (> n 0)
+                    (do (fl-trial-place trial-frags trial-links frag page sizes width room
+                                        lines heights main-model main-facts rfirst brk placed
+                                        windows line-next)
+                        (fl-page-calls records from note-heads note-next placed windows lines
+                                       heights main-model found call-ends))
+                    (if (> tracks 0)
+                      (do (cells-drop placed 0)
+                          (rd-place-page-in trial-frags trial-links sizes main-model main-facts frag
+                                            page width room rfirst placed))))
                   (set i 0)
                   (while (< i count)
                     (do (let [^I32 note (+ from i)]
@@ -1196,8 +1254,9 @@
                         (set mainroom retreat))
                     (if (== keep count)
                       (do (set retry 0)
-                          (cells-drop line-next line-count)
+                          (if (> n 0) (cells-drop line-next line-count))
                           (set done (fr-is-complete trial-frags frag))
+                          (if (== eligible 1) (set slices (+ slices (fr-sliced-count trial-frags))))
                           (set i 0)
                           (while (< i (cells-len found))
                             (do (let [^I32 called-note (cells-at found i)]
@@ -1217,14 +1276,20 @@
                             (comment "path summary (D1629) where no grid moves an item's")
                             (comment "cell, so `rd-deepest` and the layout's pending")
                             (comment "walk read the path, not every child after it.")
+                            (if (and (== mark 0) (> (cells-len carry) 0))
+                              (do (fl-carry-clear carry tokens (bx-count boxes))
+                                  (if (== borrow 0) (fl-carry-clear carry current-tokens (bx-count boxes)))))
                             (rd-tokens-in frags tokens prevmark mark (bx-count boxes) tlog transformed)
                             (if (== tracks 0)
                               (rd-pend-summary frags tokens boxes kids mark root tlog transformed))
-                            (if (== transformed 0)
+                            (if (and (== transformed 0) (== borrow 0))
                               (do (rd-tokens frags current-tokens prevmark mark (bx-count boxes))
                                   (if (== tracks 0)
                                     (rd-pend-summary frags current-tokens boxes kids mark root (new-cells) 0))))
-                            (if (== done 0) (fl-progress-save frags boxes main-model mark progress-extents))
+                            (if (== done 0)
+                              (if (== fold 1)
+                                (fl-carry-save trial-frags main-model carry)
+                                (fl-progress-save frags boxes main-model mark progress-extents)))
                             (set accepted-width pw) (set accepted-height ph) (set accepted-side side)
                             (set prevmark mark)))
                       (do (bl-tok-undo line-next line-count)
@@ -1320,7 +1385,32 @@
                                        vcache blank (pcx-geo-inline-field mode))
                     ^I32 bh (fg-vcell cpg pcache vcache next-name blank prog (pcx-geo-room-field mode))]
                 (cells-push pagefrags -1) (cells-push pbudget 0) (cells-push sizes bw) (cells-push sizes bh)
-                (fg-vframe cpg pcache vcache next-name blank prog pframes))))))))
+                (fg-vframe cpg pcache vcache next-name blank prog pframes)))))
+        (comment "D1813. Wait until another page is certain. Only the last")
+        (comment "page's ids and progress bases survive for token undo and")
+        (comment "geometry changes. No page tree survives a fold.")
+        (if (and (== eligible 1)
+                 (or (and (== done 1) (> begin 0))
+                     (and (== done 0) (>= (- (cells-len pagefrags) begin) (pw-pages)))))
+          (do (if (== begin 0)
+                (do (cells-drop state 0) (cells-fill state (bx-count boxes) -1)
+                    (pw-directory-open index slots (lu-min 524288 (bx-count boxes)))))
+              (cells-drop placed 0)
+              (while (< begin (cells-len pagefrags))
+                (let [^I32 pf (cells-at pagefrags begin) ^I32 is-first (fl-root-first begin)]
+                  (if (== lent 1)
+                    (rd-place-page-in frags links sizes main-model main-facts pf begin width room is-first placed)
+                    (rd-place-page-in frags links sizes model main-facts pf begin width room is-first placed))
+                  (cells-set pagefrags begin -1)
+                  (set begin (+ begin 1))))
+              (pw-fold-page placed frags state index slots coords geometry)
+              (if (== (rn-bg-oracle) 1)
+                (do (pw-scrub placed) (pw-scrub frags) (pw-scrub links)))
+              (cells-drop placed 0) (cells-drop frags 0) (cells-drop links 0)
+              (set prevmark 0)
+              (if (== (rn-bg-oracle) 1)
+                (do (pw-scrub trial-frags) (pw-scrub trial-links))))))))
+
     (comment "D1734: and the source made again from the lent frame.")
     (if (== lent 1)
       (do (fg-frame-return model main-model mlog)
@@ -1330,6 +1420,10 @@
     (let [^:mut ^I32 ci 0]
       (while (< ci n)
         (do (cells-push fcalled (cells-at called ci)) (set ci (+ ci 1)))))
+    (if (> begin 0)
+      (do (cells-release frags) (cells-release links) (cells-drop pages 0)
+          (cells-push pages slices)
+          (return (bx-count boxes))))
     (rd-token-pages frags links pagefrags pages)
     (rd-out-pages frags links noteout pages)
     (let [^I32 state-count (fr-box-state frags pages (bx-count boxes) state)

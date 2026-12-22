@@ -31,12 +31,12 @@
                                       bl-orphans bl-widows]]
             [nome.transformlayout :refer [tl-position tl-inline-cb]]
             [nome.svgforeignbox :refer [fo-position]]
-            [nome.inlinerect :refer [ir-image-place ir-cb-rects ir-block-strips]]
+            [nome.inlinerect :refer [ir-image-place ir-cb-rects ir-block-patches ir-block-strips]]
             [nome.geom :refer [gm-width]]
             [nome.emitloop :refer [ep-window-reason]]
             [nome.kwtable :refer [kwt-positioned]]
             [nome.multicol :refer [mu-is-multicol]]
-            [nome.pjwindow :refer [pw-prune pw-poison-cell pw-scrub pw-directory-open pw-directory-close pw-record pw-check pw-simple-text pw-restore pw-encode pw-plan pw-pages pw-reasons pw-count]]
+            [nome.pjwindow :refer [pw-unfold pw-prune pw-poison-cell pw-scrub pw-directory-open pw-directory-close pw-record pw-check pw-simple-text pw-restore pw-encode pw-plan pw-pages pw-reasons pw-count]]
             [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells cells-trim new-bytes bytes-blob
                                bytes-len bytes-at bytes-push blobs-at blobs-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill cells-append cells-swap cells-release blob-u8 limit-of limit-breach]]
@@ -69,7 +69,7 @@
             [nome.display :refer [ot-inline it-flow]]
             [nome.pagefloat :refer [pf-style-stride]]
             [nome.layoutbreak :refer [lb-fill lb-blank-blocks lb-page-floats lb-caption-pages lb-float-offset]]
-            [nome.flowpage :refer [fg-content fg-all-handed fg-adjust fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-raw-packed fg-raw-dense fg-raw-swap-in fg-raw-swap-out fg-inset-flow fg-insets
+            [nome.flowpage :refer [fg-same-widths fg-content fg-all-handed fg-adjust fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-raw-packed fg-raw-dense fg-raw-swap-in fg-raw-swap-out fg-inset-flow fg-insets
                                    fg-groups-init fg-nth-name fg-vgeo fg-past-frames fg-item-flags]]
             [nome.intrinsic :refer [in-fill-c in-fill-changed in-replace-changed in-fill-changed-x in-replace-changed-x]]
             [nome.footflow :refer [fl-init fl-widths fl-body-mask fl-run]]
@@ -1970,7 +1970,8 @@
             cpg cdt cdx cdb t rows share attrs text wmd imgs pgen pimg faces fdesc fspan
             (new-cells) (new-cells) (new-cells) (new-cells) praw pcache ptext pnames pused
             pgroups (new-cells) (new-cells) gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
-            prog broot inline next-room mode dir atomics (new-cells) (new-cells) (new-cells) wplan)
+            prog broot inline next-room mode dir atomics (new-cells) (new-cells) (new-cells) wplan
+            0 (new-cells) (new-cells) (new-cells))
     (cells-drop out 0)
     (cells-push out (cells-len frags)) (cells-append out frags 0 (cells-len frags))
     (cells-push out (cells-len pagefrags)) (cells-append out pagefrags 0 (cells-len pagefrags))
@@ -2013,12 +2014,14 @@
 (defn ^I32 pj-batches [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^:mut ^Cells model ^Cells frames
                         ^Cells lines ^Cells heights ^Cells brk ^Cells intr ^Cells gridcols
                         ^I32 tracks ^I32 tables ^Cells insets ^I32 prog ^I32 root ^I32 width ^I32 room
-                        ^I32 mode ^I32 dir ^Cells keys ^Cells vals ^Cells frags ^Cells links
+                        ^I32 mode ^I32 dir ^Cells keys ^Cells vals ^:mut ^Cells frags ^Cells links
                         ^Cells roots ^Cells sizes ^I32 count
+                        ^Cells folded ^Cells coords ^Cells geometry ^Cells patches
                         ^:mut ^Cells index ^:mut ^Cells shapes ^:mut ^Cells bands]
   (let [^Cells next (new-cells) ^Cells parent (new-cells) ^Cells repeats (new-cells)
         ^Cells slots (new-cells) ^Cells xy (new-cells) ^I32 pages (cells-len roots)
-        ^:mut ^I32 pg 0]
+        ^Cells cursor (new-cells) ^:mut ^I32 pg 0]
+    (cells-fill cursor 3 0)
     (pw-directory-open index slots count)
     (fg-content model boxes kids root width dir (new-cells))
     (cells-fill next (bx-count boxes) 0)
@@ -2027,10 +2030,15 @@
       (let [^I32 begin pg ^:mut ^I32 stop (+ pg (pw-pages))
             ^Cells local (new-cells) ^Cells windows (new-cells)]
         (if (> stop pages) (set stop pages))
-        (while (< pg stop)
-          (do (rd-place-page-in frags links sizes model facts (cells-at roots pg) pg
-                                width room (rd-is-first pg) local)
-              (set pg (+ pg 1))))
+        (if (> (cells-len folded) 0)
+          (do (cells-drop frags 0)
+              (pw-unfold folded coords geometry patches cursor stop local frags)
+              (bm-complete-fragment-edges model facts frags mode)
+              (set pg stop))
+          (while (< pg stop)
+            (do (rd-place-page-in frags links sizes model facts (cells-at roots pg) pg
+                                  width room (rd-is-first pg) local)
+                (set pg (+ pg 1)))))
         (rd-line-windows-core frags local lines heights model brk next windows 0)
         (fg-adjust boxes kids facts raw model frames local lines brk intr gridcols tracks tables
                    insets prog root width mode dir keys vals windows begin stop)
@@ -2038,7 +2046,8 @@
         (let [^I32 many (rd-fp-count local)]
           (pw-record local frags windows 0 many index slots xy shapes bands))
         (if (== (rn-bg-oracle) 1)
-          (do (pw-scrub local) (pw-scrub windows)))
+          (do (pw-scrub local) (pw-scrub windows)
+              (if (> (cells-len folded) 0) (pw-scrub frags))))
         (cells-release local) (cells-release windows)))
     (return (pw-directory-close index xy))))
 
@@ -2163,6 +2172,7 @@
         ^:mut ^I32 chase 0
         ^:mut ^I32 layouts 0
         ^:mut ^I32 pfloats 0 ^:mut ^I32 cache-early 0 ^:mut ^I32 cache-missed 0
+        ^Cells folded (new-cells) ^Cells coords (new-cells) ^Cells geometry (new-cells)
         ^Cells directory (new-cells) ^Cells shapes-out (new-cells) ^Cells bands-out (new-cells)
         ^:mut ^I32 encoded 0 ^:mut ^I32 batch 0 ^:mut ^I32 sliced -1
         ^:mut ^I32 text-final 0 ^:mut ^I32 final-missed 0
@@ -2449,13 +2459,41 @@
           (comment "`rd-printed-break`, not `rd-run` (D685): layout with a page's")
           (comment "ROOM, the token it gives back, and again.")
           (if (== flow 1)
-            (let [^I32 note-prog (rd-projection-progression brk broot mode dir)]
-              (fl-run frags links pagefrags pages state boxes kids nodes facts
+            (let [^I32 note-prog (rd-projection-progression brk broot mode dir)
+                  ^:mut ^I32 fold 0 ^:mut ^I32 again 1 ^Cells saved (new-cells)]
+              (comment "No track regrouping or notes. The one-layout proof excludes")
+              (comment "floats and references. A late refusal replays once, before")
+              (comment "publishing any state, with the ordinary page tree.")
+              (if (and (and (== owned 1) (== tracks 0))
+                       (and (and (== cache-early 1) (== text-final 1)) (== layouts 1)))
+                (set fold 1))
+              (while (== again 1)
+                (do (set again 0)
+                    (fl-run frags links pagefrags pages state boxes kids nodes facts
                       model brk lines intr heights psizes cuts texts runs notes noteout arects
                       cpg cdt cdx cdb t rows share attrs text wmd imgs pgen pimg faces fdesc fspan
                       footer flinks fanchors funi praw pcache (bytes-blob ptext) pnames pused
                       pgroups pframes pbudget gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
-                      note-prog broot inline next-room mode dir atomics fcalled hkeys hvals (new-cells)))
+                      note-prog broot inline next-room mode dir atomics fcalled hkeys hvals (new-cells)
+                      fold folded coords geometry)
+                    (if (and (== fold 1) (> (cells-len folded) 0))
+                      (let [^I32 reason (pj-batch-reason owned (cells-len pagefrags) text-final layouts cache-early
+                                         boxes kids nodes attrs text t rows lens imgs cimg model folded texts atomics
+                                         tstat tlinks pframes pinsets note-prog mode hkeys)
+                            ^Cells widths (new-cells) ^:mut ^I32 accepted 0]
+                        (if (== reason 0)
+                          (do (fg-content model boxes kids broot inline dir widths)
+                              (set accepted (fg-same-widths lines widths hkeys hvals))))
+                        (if (== accepted 0)
+                          (do (cells-release folded) (cells-release coords) (cells-release geometry)
+                              (set again 1))
+                          (do (set sliced (cells-at pages 0))
+                              (if (== (rn-bg-oracle) 1)
+                                (do (pj-cells-copy saved state) (set again 1)))))
+                        (set fold 0))
+                      (if (> (cells-len saved) 0)
+                        (if (or (== (pj-cells-same saved state) 0) (!= sliced (fr-sliced-count frags)))
+                          (panic "D1813: folded flow differs from whole page state or slice count")))))))
           (if (and (and (== (pj-page-local-on) 1) (and (== flow 0) (>= rounds 1)))
                    (== (tp-refit-can boxes faces tkept tlmpost tlbpost tmemo) 1))
             (pj-page-local frags links results struts kidbuf pagefrags cands tokens intr heights
@@ -2477,14 +2515,18 @@
                     lines psizes broot inline next-room mode dir))))
           (comment "EACH PARAGRAPH'S BANDS from this round's placements, read")
           (comment "through each placement's window (D1015).")
-          (rd-placements-in frags links pagefrags psizes model facts inline next-room rplaced)
-          (if (== flow 1)
-            (let [^I32 band-prog (rd-projection-progression brk broot mode dir)]
-              (fg-bands boxes kids facts praw model pframes pbudget rplaced frags lines heights brk shapes
-                        track-intr gridcols tracks tables pinsets band-prog
-                        broot inline mode dir hkeys hvals (+ rounds 1) cache-early rwindows origins bands))
-            (do (rd-line-windows frags rplaced lines heights model brk rnext rwindows)
-                (rd-para-bands-x frags rplaced boxes kids facts model lines rwindows shapes shcache bands)))
+          (if (or (== (cells-len folded) 0) (== (rn-bg-oracle) 1))
+            (do
+              (rd-placements-in frags links pagefrags psizes model facts inline next-room rplaced)
+              (if (== flow 1)
+                (let [^I32 band-prog (rd-projection-progression brk broot mode dir)]
+                  (fg-bands boxes kids facts praw model pframes pbudget rplaced frags lines heights brk shapes
+                            track-intr gridcols tracks tables pinsets band-prog
+                            broot inline mode dir hkeys hvals (+ rounds 1) cache-early rwindows origins bands))
+                (do (rd-line-windows frags rplaced lines heights model brk rnext rwindows)
+                    (rd-para-bands-x frags rplaced boxes kids facts model lines rwindows shapes shcache bands)))))
+          (if (> (cells-len folded) 0)
+            (if (> (cells-len bands) 0) (panic "D1813: folded flow produced feedback")))
           (comment "THE BANDS THE NEXT ROUND READS (D1069), with every pin;")
           (comment "the state's digest is of these.")
           (rd-bands-step boxes bands hist hix pins next frame-cycles)
@@ -2668,31 +2710,45 @@
     (comment "atomic inline (D927) and inline-block (D944) inside it.")
     (cells-drop placed 0)
     (cells-drop windows 0)
-    (let [^I32 prog-out (rd-projection-progression brk broot mode dir)
-          ^I32 occurrences (rd-fp-count rplaced)
-          ^I32 batch-why (pj-batch-reason owned (cells-len pagefrags) text-final layouts cache-early
-                            boxes kids nodes attrs text t rows lens imgs cimg model rplaced texts atomics
-                            tstat tlinks pframes pinsets prog-out mode hkeys)]
-      (if (== batch-why 0)
-        (let [^Cells original (new-cells) ^Cells old-links (new-cells) ^Cells old-roots (new-cells)]
-          (if (== (rn-bg-oracle) 1)
-            (do (pj-cells-copy original frags) (pj-cells-copy old-links links)
-                (pj-cells-copy old-roots pagefrags)))
-          (bm-complete-fragment-edges model facts frags mode)
-          (ir-block-strips boxes kids model brk t rows frags rplaced)
-          (cells-release rplaced)
-          (set sliced (fr-sliced-count frags))
-          (pw-prune frags links pagefrags pages (rn-bg-oracle))
-          (cells-release pages) (cells-trim frags)
-          (pj-batches boxes kids facts praw model pframes lines heights brk track-intr gridcols
-                      tracks tables pinsets prog-out broot inline next-room mode dir hkeys hvals
-                      frags links pagefrags psizes occurrences directory shapes-out bands-out)
-          (set batch 1)
-          (if (== (rn-bg-oracle) 1)
-            (do (pw-scrub frags) (cells-swap frags original)
-                (cells-swap links old-links) (cells-swap pagefrags old-roots))
-            (do (cells-swap placed directory) (cells-swap frags shapes-out)
-                (cells-release shapes-out) (cells-swap windows bands-out))))))
+    (if (> (cells-len folded) 0)
+      (let [^I32 folded-prog (rd-projection-progression brk broot mode dir)
+            ^Cells patches (new-cells) ^I32 total (rd-fp-count folded)]
+        (ir-block-patches boxes kids model brk t rows geometry folded 1 patches)
+        (pj-batches boxes kids facts praw model pframes lines heights brk track-intr gridcols
+                    tracks tables pinsets folded-prog broot inline next-room mode dir hkeys hvals
+                    (new-cells) links pagefrags psizes total folded coords geometry patches
+                    directory shapes-out bands-out)
+        (cells-release folded) (cells-release coords) (cells-release geometry)
+        (set batch 1)
+        (if (== (rn-bg-oracle) 0)
+          (do (cells-swap placed directory) (cells-swap frags shapes-out)
+              (cells-swap windows bands-out))))
+      (let [^I32 prog-out (rd-projection-progression brk broot mode dir)
+            ^I32 occurrences (rd-fp-count rplaced)
+            ^I32 batch-why (pj-batch-reason owned (cells-len pagefrags) text-final layouts cache-early
+                              boxes kids nodes attrs text t rows lens imgs cimg model rplaced texts atomics
+                              tstat tlinks pframes pinsets prog-out mode hkeys)]
+        (if (== batch-why 0)
+          (let [^Cells original (new-cells) ^Cells old-links (new-cells) ^Cells old-roots (new-cells)]
+            (if (== (rn-bg-oracle) 1)
+              (do (pj-cells-copy original frags) (pj-cells-copy old-links links)
+                  (pj-cells-copy old-roots pagefrags)))
+            (bm-complete-fragment-edges model facts frags mode)
+            (ir-block-strips boxes kids model brk t rows frags rplaced)
+            (cells-release rplaced)
+            (set sliced (fr-sliced-count frags))
+            (pw-prune frags links pagefrags pages (rn-bg-oracle))
+            (cells-release pages) (cells-trim frags)
+            (pj-batches boxes kids facts praw model pframes lines heights brk track-intr gridcols
+                        tracks tables pinsets prog-out broot inline next-room mode dir hkeys hvals
+                        frags links pagefrags psizes occurrences folded coords geometry (new-cells)
+                        directory shapes-out bands-out)
+            (set batch 1)
+            (if (== (rn-bg-oracle) 1)
+              (do (pw-scrub frags) (cells-swap frags original)
+                  (cells-swap links old-links) (cells-swap pagefrags old-roots))
+              (do (cells-swap placed directory) (cells-swap frags shapes-out)
+                  (cells-release shapes-out) (cells-swap windows bands-out)))))))
     (cells-release pages)
     (if (== batch 0) (cells-trim frags))
     (cells-release rplaced)

@@ -724,3 +724,54 @@ func TestLayoutTablePartsAnswerTheFullRecord(t *testing.T) {
 		b += 1
 	}
 }
+
+func tiCellWork(n int32) int32 {
+	var model *port.Cells = port.NewCells()
+	var full *port.Cells = port.NewCells()
+	var b int32 = 0
+	var work int32 = 0
+	for b <= n {
+		blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+		blocklayout.BmPush(full, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+		b += 1
+	}
+	b = 1
+	for b <= n {
+		tabledata.TdNewObject(model, b, 0)
+		tabledata.TdNew(full, b, 0)
+		tabledata.TdSet(model, b, tabledata.TdGroup(), b-1)
+		tabledata.TdSet(full, b, tabledata.TdGroup(), b-1)
+		tabledata.TdSet(model, b, tabledata.TdAlign(), b/2)
+		tabledata.TdSet(full, b, tabledata.TdAlign(), b/2)
+		tabledata.TdSet(model, b, tabledata.TdWant(), sizing.SzAuto())
+		tabledata.TdSet(full, b, tabledata.TdWant(), sizing.SzAuto())
+		tabledata.TdSet(model, b, tabledata.TdPct(), sizing.SzAuto())
+		tabledata.TdSet(full, b, tabledata.TdPct(), sizing.SzAuto())
+		work += tabledata.TdFinishCell(model, b, 1)
+		tabledata.TdSet(model, b, tabledata.TdBpct(), b)
+		tabledata.TdSet(full, b, tabledata.TdBpct(), b)
+		b += 1
+	}
+	tabledata.TdSet(model, 1, tabledata.TdRs(), n)
+	tabledata.TdSet(full, 1, tabledata.TdRs(), n)
+	b = 1
+	for b <= n {
+		var k int32 = 0
+		for k < tabledata.TdStride() {
+			if tabledata.TdAt(model, b, k) != tabledata.TdAt(full, b, k) {
+				return -1
+			}
+			k += 1
+		}
+		b += 1
+	}
+	return work
+}
+
+func TestTableCellRetirementIsLocal(t *testing.T) {
+	var small int32 = tiCellWork(512)
+	var large int32 = tiCellWork(2048)
+	port.AssertThat(t, small > 0, "fields match full rows after a later span write")
+	port.AssertThat(t, large > 0, "earlier cells survive later appends")
+	port.AssertThat(t, large < (8*small), "no prefix walk to close a cell")
+}

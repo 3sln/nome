@@ -766,9 +766,45 @@ func flProgressCarry(boxes *port.Cells, model *port.Cells, extents *port.Cells, 
 	return 0
 }
 
-func flProgressCarryRows(frags *port.Cells, from int32, boxes *port.Cells, model *port.Cells, extents *port.Cells, tokens *port.Cells, stamp *port.Cells, page int32, dirty *port.Cells) int32 {
+func flCarrySave(trial *port.Cells, model *port.Cells, carry *port.Cells) int32 {
+	// Last accepted page only. Token undo needs each box id. A
+	// geometry change also needs the basis of positive progress.
+	port.CellsDrop(carry, 0)
+	var i int32 = 0
+	for i < fragment.FrCount(trial) {
+		var b int32 = fragment.FrAt(trial, i, fragment.FfBox())
+		port.CellsPush(carry, b)
+		if (fragment.FrAt(trial, i, fragment.FfBreak()) >= 0) && (fragment.FrAt(trial, i, fragment.FfConsumed()) > 0) {
+			port.CellsPush(carry, flProgressExtent(model, b))
+		} else {
+			port.CellsPush(carry, 0)
+		}
+		i += 1
+	}
+	return 0
+}
+
+func flCarryClear(carry *port.Cells, tokens *port.Cells, n int32) int32 {
+	carryV := carry.V
+	tokensV := tokens.V
+	// The previous-row undo of rd-tokens-in at a retired boundary.
+	var i int32 = 0
+	for i < int32(len(carryV)) {
+		var b int32 = carryV[i]
+		if (b >= 0) && (b < n) {
+			if tokensV[b] != fragment.FrPfPlaced() {
+				tokensV[b] = fragment.FrComplete()
+			}
+		}
+		i += 2
+	}
+	return 0
+}
+
+func flProgressCarryRows(frags *port.Cells, from int32, boxes *port.Cells, model *port.Cells, extents *port.Cells, tokens *port.Cells, stamp *port.Cells, page int32, dirty *port.Cells, carry *port.Cells) int32 {
 	extentsV := extents.V
 	tokensV := tokens.V
+	carryV := carry.V
 	// ST32 (D1664): `fl-progress-carry` over the boxes of rows `from`
 	// on, each once (`stamp`), not over every box. A box's cell is a
 	// resume point only where `rd-tokens` set it from the last accepted
@@ -778,18 +814,37 @@ func flProgressCarryRows(frags *port.Cells, from int32, boxes *port.Cells, model
 	// cell written (`fl-tok-sync`).
 	var n int32 = int32(len(extentsV))
 	var r int32 = from
+	var stop int32 = fragment.FrCount(frags)
+	if int32(len(carryV)) > 0 {
+		r = 0
+		stop = int32(len(carryV)) / 2
+		n = boxtree.BxCount(boxes)
+	}
 	for port.CellsLen(stamp) < n {
 		port.CellsPush(stamp, -1)
 	}
-	for r < fragment.FrCount(frags) {
-		var box int32 = fragment.FrAt(frags, r, fragment.FfBox())
+	for r < stop {
+		var box int32 = -1
+		var basis int32 = 0
+		if int32(len(carryV)) > 0 {
+			box = carryV[r*2]
+			basis = carryV[(r*2)+1]
+			if basis == 0 {
+				box = -1
+			}
+		} else {
+			box = fragment.FrAt(frags, r, fragment.FfBox())
+		}
 		if (box >= 0) && (box < n) {
 			if port.CellsAt(stamp, box) != page {
 				port.CellsSet(stamp, box, page)
 				if blocklayout.BlTokenAt(tokens, box) >= 0 {
-					var before int32 = extentsV[box]
+					var before int32 = basis
 					var used int32 = blocklayout.BlConsumedAt(tokens, boxes, box)
 					var extent int32 = flProgressExtent(model, box)
+					if int32(len(carryV)) == 0 {
+						before = extentsV[box]
+					}
 					if (before > 0) && ((used > 0) && (before != extent)) {
 						tokensV[blocklayout.BlConsumedCell(boxes, box)] = lu.LuScale(used, extent, before)
 						port.CellsPush(dirty, blocklayout.BlConsumedCell(boxes, box))
@@ -1084,7 +1139,7 @@ func flGeoSwap(main *port.Cells, g0 *port.Cells, g1 *port.Cells, g2 *port.Cells,
 	return 0
 }
 
-func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, share *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells, hkeys *port.Cells, hvals *port.Cells, wplan *port.Cells) int32 {
+func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, share *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells, hkeys *port.Cells, hvals *port.Cells, wplan *port.Cells, fold int32, index *port.Cells, coords *port.Cells, geometry *port.Cells) int32 {
 	cutsV := cuts.V
 	wplanV := wplan.V
 	port.CellsDrop(frags, 0)
@@ -1105,6 +1160,14 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	FlBind(boxes, kids, nodes, texts, runs, lines, heights, atomics, records)
 	var called *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
+	var carry *port.Cells = port.NewCells()
+	var slots *port.Cells = port.NewCells()
+	var begin int32 = 0
+	var slices int32 = 0
+	var borrow int32 = fold
+	var eligible int32 = fold
+	var sourceX int32 = 0
+	var sourceY int32 = 0
 	var ntokens *port.Cells = port.NewCells()
 	var costs *port.Cells = port.NewCells()
 	var complete *port.Cells = port.NewCells()
@@ -1208,7 +1271,9 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var prevmark int32 = 0
 	var nprev int32 = 0
 	var n int32 = footnote.FnRecordCount(records)
-	flIndex(records, 7, boxtree.BxCount(boxes), noteHeads, noteNext)
+	if n > 0 {
+		flIndex(records, 7, boxtree.BxCount(boxes), noteHeads, noteNext)
+	}
 	// D1734: a footnote's costs read the source's margins, so a flow
 	// that lays one out keeps the source dense.
 	if n > 0 {
@@ -1223,7 +1288,9 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	port.CellsFill(costs, n, 0)
 	port.CellsFill(complete, n, 0)
 	FlCacheInit(cache, n)
-	port.CellsFill(lineNext, lineCount, 0)
+	if n > 0 {
+		port.CellsFill(lineNext, lineCount, 0)
+	}
 	// D1734: with no track to size and no footnote, nothing writes the
 	// flow's facts, so they are the run's own, moved in and back, not a
 	// copy (`fl-size-continuation` writes them only for a track).
@@ -1250,7 +1317,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		i += 1
 	}
 	i = 0
-	for i < dom.NodeCount(nodes) {
+	for (n > 0) && (i < dom.NodeCount(nodes)) {
 		port.CellsPush(cursor, 0)
 		port.CellsPush(fstate, 0)
 		i += 1
@@ -1329,6 +1396,10 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 					// (`fg-snap`) once the source's own storage is given back -- an
 					// exact arena, without the slack the source grew -- so two models
 					// are never held at once.
+					if (lendable == 1) && (eligible == 1) {
+						sourceX = blocklayout.BlRootInline(model, mainFacts, root, pw, 0)
+						sourceY = blocklayout.BlRootBlock(model, root, 1, pageRoom)
+					}
 					if (lendable == 1) && (flowpage.FgPacked(model) == 0) {
 						// The BG oracle's dense source, taken before the snapshot,
 						// so the source made again is checked against the source.
@@ -1370,12 +1441,23 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 						}
 					}
 				}
+				// A loan lasts only through the first geometry. Root placement
+				// must use the source offsets. The RTL size term cancels.
+				if (lent == 1) && (eligible == 1) {
+					if (sourceX != blocklayout.BlRootInline(mainModel, mainFacts, root, pw, 0)) || (sourceY != blocklayout.BlRootBlock(mainModel, root, 1, pageRoom)) {
+						eligible = 0
+					}
+				}
 				modelWidth = pw
 				modelHeight = ph
 				modelSide = side
 			}
-			if (tracks > 0) || (((pw != acceptedWidth) || (ph != acceptedHeight)) || (side != acceptedSide)) {
+			// No reservation retry or track transform on a folding flow.
+			// Use the accepted token arena itself until a new geometry
+			// needs a transformed copy. No earlier page precedes page zero.
+			if ((borrow == 0) || (page > 0)) && ((tracks > 0) || (((pw != acceptedWidth) || (ph != acceptedHeight)) || (side != acceptedSide))) {
 				transformed = 1
+				borrow = 0
 				// ST32 (D1664): the cells that differ, not the arena;
 				// the carry over the last page's boxes, not every box.
 				flTokSync(tokens, currentTokens, boxtree.BxCount(boxes), tdirty, tlog, tracks)
@@ -1387,7 +1469,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 					if tracks > 0 {
 						flProgressCarry(boxes, mainModel, progressExtents, currentTokens)
 					} else {
-						flProgressCarryRows(frags, prevmark, boxes, mainModel, progressExtents, currentTokens, cstamp, page, tdirty)
+						flProgressCarryRows(frags, prevmark, boxes, mainModel, progressExtents, currentTokens, cstamp, page, tdirty, carry)
 					}
 				}
 			}
@@ -1447,6 +1529,9 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		area = footnote.FnAreaHeight(overhead, footnote.FnPlacedHeight(costs, from, count), count)
 		if done == 0 {
 			var retry int32 = 1
+			if (borrow == 1) && (mainroom > 0) {
+				port.CellsSwap(tokens, currentTokens)
+			}
 			for retry == 1 {
 				if mainroom == 0 {
 					retry = 0
@@ -1456,9 +1541,21 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 					var rfirst int32 = flRootFirst(page)
 					var keep int32 = count
 					var retreat int32 = mainroom
+					if borrow == 1 {
+						var nb int32 = boxtree.BxCount(boxes)
+						port.CellsSwap(tokens, currentTokens)
+						port.CellsSet(tokens, nb, lu.LuNone())
+						port.CellsSet(tokens, nb+1, -1)
+						port.CellsSet(tokens, nb+2, 0)
+					}
 					limits.LkWorkCharge(gas, 0, fragment.FrCount(trialFrags), boxtree.BxCount(boxes), page+1, port.CellsAt(gas, 2))
-					flTrialPlace(trialFrags, trialLinks, frag, page, sizes, width, room, lines, heights, mainModel, mainFacts, rfirst, brk, placed, windows, lineNext)
-					flPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds)
+					if n > 0 {
+						flTrialPlace(trialFrags, trialLinks, frag, page, sizes, width, room, lines, heights, mainModel, mainFacts, rfirst, brk, placed, windows, lineNext)
+						flPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds)
+					} else if tracks > 0 {
+						port.CellsDrop(placed, 0)
+						round.RdPlacePageIn(trialFrags, trialLinks, sizes, mainModel, mainFacts, frag, page, width, room, rfirst, placed)
+					}
 					i = 0
 					for i < count {
 						var note int32 = from + i
@@ -1477,8 +1574,13 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 						mainroom = retreat
 					} else if keep == count {
 						retry = 0
-						port.CellsDrop(lineNext, lineCount)
+						if n > 0 {
+							port.CellsDrop(lineNext, lineCount)
+						}
 						done = fragment.FrIsComplete(trialFrags, frag)
+						if eligible == 1 {
+							slices += fragment.FrSlicedCount(trialFrags)
+						}
 						i = 0
 						for i < port.CellsLen(found) {
 							var calledNote int32 = port.CellsAt(found, i)
@@ -1500,18 +1602,28 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 						// path summary (D1629) where no grid moves an item's
 						// cell, so `rd-deepest` and the layout's pending
 						// walk read the path, not every child after it.
+						if (mark == 0) && (port.CellsLen(carry) > 0) {
+							flCarryClear(carry, tokens, boxtree.BxCount(boxes))
+							if borrow == 0 {
+								flCarryClear(carry, currentTokens, boxtree.BxCount(boxes))
+							}
+						}
 						round.RdTokensIn(frags, tokens, prevmark, mark, boxtree.BxCount(boxes), tlog, transformed)
 						if tracks == 0 {
 							round.RdPendSummary(frags, tokens, boxes, kids, mark, root, tlog, transformed)
 						}
-						if transformed == 0 {
+						if (transformed == 0) && (borrow == 0) {
 							round.RdTokens(frags, currentTokens, prevmark, mark, boxtree.BxCount(boxes))
 							if tracks == 0 {
 								round.RdPendSummary(frags, currentTokens, boxes, kids, mark, root, port.NewCells(), 0)
 							}
 						}
 						if done == 0 {
-							flProgressSave(frags, boxes, mainModel, mark, progressExtents)
+							if fold == 1 {
+								flCarrySave(trialFrags, mainModel, carry)
+							} else {
+								flProgressSave(frags, boxes, mainModel, mark, progressExtents)
+							}
 						}
 						acceptedWidth = pw
 						acceptedHeight = ph
@@ -1629,6 +1741,42 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				flowpage.FgVframe(cpg, pcache, vcache, nextName, blank, prog, pframes)
 			}
 		}
+		// D1813. Wait until another page is certain. Only the last
+		// page's ids and progress bases survive for token undo and
+		// geometry changes. No page tree survives a fold.
+		if (eligible == 1) && (((done == 1) && (begin > 0)) || ((done == 0) && ((port.CellsLen(pagefrags) - begin) >= pjwindow.PwPages()))) {
+			if begin == 0 {
+				port.CellsDrop(state, 0)
+				port.CellsFill(state, boxtree.BxCount(boxes), -1)
+				pjwindow.PwDirectoryOpen(index, slots, lu.LuMin(524288, boxtree.BxCount(boxes)))
+			}
+			port.CellsDrop(placed, 0)
+			for begin < port.CellsLen(pagefrags) {
+				var pf int32 = port.CellsAt(pagefrags, begin)
+				var isFirst int32 = flRootFirst(begin)
+				if lent == 1 {
+					round.RdPlacePageIn(frags, links, sizes, mainModel, mainFacts, pf, begin, width, room, isFirst, placed)
+				} else {
+					round.RdPlacePageIn(frags, links, sizes, model, mainFacts, pf, begin, width, room, isFirst, placed)
+				}
+				port.CellsSet(pagefrags, begin, -1)
+				begin += 1
+			}
+			pjwindow.PwFoldPage(placed, frags, state, index, slots, coords, geometry)
+			if running.RnBgOracle() == 1 {
+				pjwindow.PwScrub(placed)
+				pjwindow.PwScrub(frags)
+				pjwindow.PwScrub(links)
+			}
+			port.CellsDrop(placed, 0)
+			port.CellsDrop(frags, 0)
+			port.CellsDrop(links, 0)
+			prevmark = 0
+			if running.RnBgOracle() == 1 {
+				pjwindow.PwScrub(trialFrags)
+				pjwindow.PwScrub(trialLinks)
+			}
+		}
 	}
 	// D1734: and the source made again from the lent frame.
 	if lent == 1 {
@@ -1643,6 +1791,13 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	for ci < n {
 		port.CellsPush(fcalled, port.CellsAt(called, ci))
 		ci += 1
+	}
+	if begin > 0 {
+		port.CellsRelease(frags)
+		port.CellsRelease(links)
+		port.CellsDrop(pages, 0)
+		port.CellsPush(pages, slices)
+		return boxtree.BxCount(boxes)
 	}
 	round.RdTokenPages(frags, links, pagefrags, pages)
 	round.RdOutPages(frags, links, noteout, pages)

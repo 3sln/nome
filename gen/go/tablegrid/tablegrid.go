@@ -9,6 +9,7 @@ import (
 	"nome/dom"
 	"nome/kwtable"
 	"nome/port"
+	"nome/running"
 	"nome/tabledata"
 	"nome/usedlen"
 	"nome/usedtext"
@@ -216,6 +217,7 @@ func tgOne(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		pass += 1
 	}
 	var nr int32 = port.CellsLen(rlist)
+	var check int32 = running.RnBgOracle()
 	var ri int32 = 0
 	for ri < nr {
 		var rb int32 = port.CellsAt(rlist, ri)
@@ -265,6 +267,7 @@ func tgOne(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			if usedtext.UtWord(t, rows, cel, usedtext.UsEmptyCells(), kwtable.KwtTableWord()) == 3 {
 				tabledata.TdSet(model, cell, tabledata.TdHide(), 1)
 			}
+			tabledata.TdFinishCell(model, cell, check)
 			for port.CellsLen(occupied) < (col + cs) {
 				port.CellsPush(occupied, 0)
 			}

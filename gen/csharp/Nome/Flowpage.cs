@@ -2194,7 +2194,7 @@ internal static class Flowpage {
         FgAdjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows, 0, Port.CellsLen(frames) / Footpayload.FpdFrameStride());
         return 0;
     }
-    internal static int FgSameWidths(Port.Cells lines, Port.Cells widths, Port.Cells keys, Port.Cells vals) {
+    public static int FgSameWidths(Port.Cells lines, Port.Cells widths, Port.Cells keys, Port.Cells vals) {
         int n = Port.CellsLen(widths);
         int count = Port.CellsLen(keys) / 3;
         int g = 0;

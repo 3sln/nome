@@ -569,6 +569,40 @@ internal static class Pjwindow {
         }
         return 1;
     }
+    internal static int PwShortLine(Port.Cells runs, int at, int meta, Port.Cells packed) {
+        int count = Port.CellsAt(runs, at);
+        int start = Port.CellsLen(packed);
+        int i = 0;
+        int src = meta;
+        int pos = at + 1;
+        if (count < 2) {
+            return 0;
+        }
+        int bank = (Port.CellsAt(runs, pos) / 256) * 256;
+        int y = Port.CellsAt(runs, pos + 2);
+        Port.CellsPush(packed, 0 - count);
+        Port.CellsPush(packed, bank);
+        Port.CellsPush(packed, y);
+        while (i < count) {
+            int id = Port.CellsAt(runs, pos);
+            int x = Port.CellsAt(runs, pos + 1);
+            int code = Port.CellsAt(runs, src);
+            if (((id < 0) || (((id / 256) * 256) != bank)) || (((x < 0) || (x >= 32768)) || ((Port.CellsAt(runs, pos + 2) != y) || ((Port.CellsAt(runs, src + 1) != 1) || ((code < -1) || (code > 0)))))) {
+                Port.CellsDrop(packed, start);
+                return 0;
+            }
+            int cp = Port.CellsAt(runs, src + 2);
+            if ((cp < 0) || (cp >= 128)) {
+                Port.CellsDrop(packed, start);
+                return 0;
+            }
+            Port.CellsPush(packed, (x * 65536) + (((id - bank) * 256) + ((cp * 2) - code)));
+            src += 3;
+            pos += 3;
+            i += 1;
+        }
+        return 1;
+    }
     internal static int PwEncodeRow(Port.Cells texts, Port.Cells runs, Port.Cells packed, int r) {
         int at = Port.CellsAt(texts, r);
         int lines = Port.CellsAt(texts, r + 1);
@@ -576,6 +610,12 @@ internal static class Pjwindow {
         int glyphs = 0;
         if (lines > 0) {
             Port.CellsSet(texts, r, Port.CellsLen(packed));
+        }
+        if ((lines == 1) && (meta >= 0)) {
+            if (PwShortLine(runs, at, meta, packed) == 1) {
+                Port.CellsSet(texts, r + 10, 1);
+                return 1;
+            }
         }
         while (lines > 0) {
             int count = Port.CellsAt(runs, at);
@@ -648,6 +688,32 @@ internal static class Pjwindow {
             Port.CellsAppend(rows, texts, src, Dlbuild.TxStride());
             if (lines > 0) {
                 Port.CellsSet(rows, r, Port.CellsLen(runs));
+            }
+            if ((lines == 1) && (Port.CellsAt(packed, at) < 0)) {
+                int countShort = 0 - Port.CellsAt(packed, at);
+                int bank = Port.CellsAt(packed, at + 1);
+                int y = Port.CellsAt(packed, at + 2);
+                int iword = at + 3;
+                int end = iword + countShort;
+                Port.CellsPush(runs, countShort);
+                while (iword < end) {
+                    int word = Port.CellsAt(packed, iword);
+                    Port.CellsPush(runs, bank + ((word / 256) % 256));
+                    Port.CellsPush(runs, word / 65536);
+                    Port.CellsPush(runs, y);
+                    iword += 1;
+                }
+                Port.CellsSet(rows, r + 10, Port.CellsLen(runs) + 1);
+                iword = at + 3;
+                while (iword < end) {
+                    int source = Port.CellsAt(packed, iword) % 256;
+                    Port.CellsPush(runs, 0 - (source % 2));
+                    Port.CellsPush(runs, 1);
+                    Port.CellsPush(runs, source / 2);
+                    iword += 1;
+                }
+                lines = 0;
+                meta = -1;
             }
             while (lines > 0) {
                 int count = Port.CellsAt(packed, at);
@@ -856,5 +922,106 @@ internal static class Pjwindow {
         }
         Port.CellsDrop(frags, kept * stride);
         return n - kept;
+    }
+    public static int PwFoldPage(Port.Cells placed, Port.Cells frags, Port.Cells state, Port.Cells index, Port.Cells slots, Port.Cells coords, Port.Cells shapes) {
+        int p = 0;
+        int n = Round.RdFpCount(placed);
+        int m = Port.CellsLen(slots);
+        int stride = Fragment.FrStride();
+        int work = 0;
+        while (p < n) {
+            int f = Round.RdFpAt(placed, p, Round.RdFpFrag());
+            int b = Round.RdFpAt(placed, p, Round.RdFpBox());
+            int pg = Round.RdFpAt(placed, p, Round.RdFpPage());
+            int x = Round.RdFpAt(placed, p, Round.RdFpInline());
+            int y = Round.RdFpAt(placed, p, Round.RdFpBlock());
+            int h0 = Fragment.FrAt(frags, f, Fragment.FfInlineSize()) % m;
+            int h = ((h0 * 131) + (Fragment.FrAt(frags, f, Fragment.FfBlockSize()) % m)) % m;
+            int k = 1;
+            int id = -1;
+            int tries = 0;
+            if ((b >= 0) && (b < Port.CellsLen(state))) {
+                if ((Port.CellsAt(state, b) < 0) && (Fragment.FrAt(frags, f, Fragment.FfBreak()) >= Fragment.FrComplete())) {
+                    Port.CellsSet(state, b, pg);
+                }
+            }
+            work += 1;
+            if (h < 0) {
+                h += m;
+            }
+            while ((tries < 8) && (id < 0)) {
+                int prior = Port.CellsAt(slots, h);
+                if (prior < 0) {
+                    tries = 8;
+                } else {
+                    k = 1;
+                    while ((k < stride) && (((k == Fragment.FfFirst()) || (k == Fragment.FfCount())) || (Fragment.FrAt(shapes, prior, k) == Fragment.FrAt(frags, f, k)))) {
+                        k += 1;
+                    }
+                    if (k == stride) {
+                        id = prior;
+                    }
+                    h = (h + 1) % m;
+                    tries += 1;
+                }
+            }
+            if (id < 0) {
+                id = Fragment.FrCount(shapes);
+                Port.CellsSet(slots, h, id);
+                Port.CellsAppend(shapes, frags, f * stride, stride);
+                Port.CellsSet(shapes, id * stride, 0);
+                Port.CellsSet(shapes, (id * stride) + Fragment.FfFirst(), 0);
+                Port.CellsSet(shapes, (id * stride) + Fragment.FfCount(), 0);
+            }
+            Port.CellsPush(index, pg);
+            Port.CellsPush(index, b);
+            Port.CellsPush(index, id);
+            if (((x >= 0) && (x < 32768)) && ((y >= 0) && (y < 65536))) {
+                Port.CellsPush(coords, (x * 65536) + y);
+            } else {
+                Port.CellsPush(coords, -1);
+                Port.CellsPush(coords, x);
+                Port.CellsPush(coords, y);
+            }
+            p += 1;
+        }
+        int total = Port.CellsAt(index, 1) + n;
+        Port.CellsSet(index, 1, total);
+        return work;
+    }
+    public static int PwUnfold(Port.Cells index, Port.Cells coords, Port.Cells shapes, Port.Cells patches, Port.Cells cursor, int stop, Port.Cells placed, Port.Cells frags) {
+        int p = Port.CellsAt(cursor, 0);
+        int at = Port.CellsAt(cursor, 1);
+        int edit = Port.CellsAt(cursor, 2);
+        int n = Round.RdFpCount(index);
+        int stride = Fragment.FrStride();
+        while ((p < n) && (Round.RdFpAt(index, p, Round.RdFpPage()) < stop)) {
+            int b = Round.RdFpAt(index, p, Round.RdFpBox());
+            int f = Fragment.FrCount(frags);
+            int id = Round.RdFpAt(index, p, Round.RdFpFrag());
+            int pair = Port.CellsAt(coords, at);
+            Port.CellsAppend(frags, shapes, id * stride, stride);
+            Port.CellsSet(frags, f * stride, b);
+            if ((edit < Port.CellsLen(patches)) && (Port.CellsAt(patches, edit) == p)) {
+                Fragment.FrBlockStrip(frags, f, Port.CellsAt(patches, edit + 1), Port.CellsAt(patches, edit + 2));
+                edit += 3;
+            }
+            Port.CellsPush(placed, Round.RdFpAt(index, p, Round.RdFpPage()));
+            Port.CellsPush(placed, b);
+            Port.CellsPush(placed, f);
+            at += 1;
+            if (pair < 0) {
+                Port.CellsAppend(placed, coords, at, 2);
+                at += 2;
+            } else {
+                Port.CellsPush(placed, pair / 65536);
+                Port.CellsPush(placed, pair % 65536);
+            }
+            p += 1;
+        }
+        Port.CellsSet(cursor, 0, p);
+        Port.CellsSet(cursor, 1, at);
+        Port.CellsSet(cursor, 2, edit);
+        return Fragment.FrCount(frags);
     }
 }

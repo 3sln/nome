@@ -711,3 +711,53 @@ fn test_layout_table_parts_answer_the_full_record() {
         b += 1;
     }
 }
+pub(crate) fn ti_cell_work(n: i32) -> i32 {
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let full: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = 0;
+    let mut work: i32 = 0;
+    while b <= n {
+        bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        bm_push(full, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        b += 1;
+    }
+    b = 1;
+    while b <= n {
+        td_new_object(model, b, 0);
+        td_new(full, b, 0);
+        td_set(model, b, td_group(), b - 1);
+        td_set(full, b, td_group(), b - 1);
+        td_set(model, b, td_align(), b / 2);
+        td_set(full, b, td_align(), b / 2);
+        td_set(model, b, td_want(), sz_auto());
+        td_set(full, b, td_want(), sz_auto());
+        td_set(model, b, td_pct(), sz_auto());
+        td_set(full, b, td_pct(), sz_auto());
+        work += td_finish_cell(model, b, 1);
+        td_set(model, b, td_bpct(), b);
+        td_set(full, b, td_bpct(), b);
+        b += 1;
+    }
+    td_set(model, 1, td_rs(), n);
+    td_set(full, 1, td_rs(), n);
+    b = 1;
+    while b <= n {
+        let mut k: i32 = 0;
+        while k < td_stride() {
+            if td_at(model, b, k) != td_at(full, b, k) {
+                return -1;
+            }
+            k += 1;
+        }
+        b += 1;
+    }
+    return work;
+}
+#[test]
+fn test_table_cell_retirement_is_local() {
+    let small: i32 = ti_cell_work(512);
+    let large: i32 = ti_cell_work(2048);
+    crate::port::assert_that(small > 0, "fields match full rows after a later span write");
+    crate::port::assert_that(large > 0, "earlier cells survive later appends");
+    crate::port::assert_that(large < (8 * small), "no prefix walk to close a cell");
+}

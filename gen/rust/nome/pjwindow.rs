@@ -572,6 +572,40 @@ pub fn pw_simple_text(texts: &mut crate::port::Cells) -> i32 {
     }
     return 1;
 }
+pub(crate) fn pw_short_line(runs: &mut crate::port::Cells, at: i32, meta: i32, mut packed: &mut crate::port::Cells) -> i32 {
+    let count: i32 = crate::port::cells_at(runs, at);
+    let start: i32 = crate::port::cells_len(packed);
+    let mut i: i32 = 0;
+    let mut src: i32 = meta;
+    let mut pos: i32 = at + 1;
+    if count < 2 {
+        return 0;
+    }
+    let bank: i32 = (crate::port::cells_at(runs, pos) / 256) * 256;
+    let y: i32 = crate::port::cells_at(runs, pos + 2);
+    crate::port::cells_push(packed, 0 - count);
+    crate::port::cells_push(packed, bank);
+    crate::port::cells_push(packed, y);
+    while i < count {
+        let id: i32 = crate::port::cells_at(runs, pos);
+        let x: i32 = crate::port::cells_at(runs, pos + 1);
+        let code: i32 = crate::port::cells_at(runs, src);
+        if ((id < 0) || (((id / 256) * 256) != bank)) || (((x < 0) || (x >= 32768)) || ((crate::port::cells_at(runs, pos + 2) != y) || ((crate::port::cells_at(runs, src + 1) != 1) || ((code < -1) || (code > 0))))) {
+            crate::port::cells_drop(packed, start);
+            return 0;
+        }
+        let cp: i32 = crate::port::cells_at(runs, src + 2);
+        if (cp < 0) || (cp >= 128) {
+            crate::port::cells_drop(packed, start);
+            return 0;
+        }
+        crate::port::cells_push(packed, (x * 65536) + (((id - bank) * 256) + ((cp * 2) - code)));
+        src += 3;
+        pos += 3;
+        i += 1;
+    }
+    return 1;
+}
 pub(crate) fn pw_encode_row(mut texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut packed: &mut crate::port::Cells, r: i32) -> i32 {
     let mut at: i32 = crate::port::cells_at(texts, r);
     let mut lines: i32 = crate::port::cells_at(texts, r + 1);
@@ -579,6 +613,12 @@ pub(crate) fn pw_encode_row(mut texts: &mut crate::port::Cells, runs: &mut crate
     let mut glyphs: i32 = 0;
     if lines > 0 {
         crate::port::cells_set(texts, r, crate::port::cells_len(packed));
+    }
+    if (lines == 1) && (meta >= 0) {
+        if pw_short_line(runs, at, meta, packed) == 1 {
+            crate::port::cells_set(texts, r + 10, 1);
+            return 1;
+        }
     }
     while lines > 0 {
         let mut count: i32 = crate::port::cells_at(runs, at);
@@ -651,6 +691,32 @@ pub fn pw_decode(active: &mut crate::port::Cells, texts: &mut crate::port::Cells
         crate::port::cells_append(rows, texts, src, tx_stride());
         if lines > 0 {
             crate::port::cells_set(rows, r, crate::port::cells_len(runs));
+        }
+        if (lines == 1) && (crate::port::cells_at(packed, at) < 0) {
+            let count_short: i32 = 0 - crate::port::cells_at(packed, at);
+            let bank: i32 = crate::port::cells_at(packed, at + 1);
+            let y: i32 = crate::port::cells_at(packed, at + 2);
+            let mut iword: i32 = at + 3;
+            let end: i32 = iword + count_short;
+            crate::port::cells_push(runs, count_short);
+            while iword < end {
+                let word: i32 = crate::port::cells_at(packed, iword);
+                crate::port::cells_push(runs, bank + ((word / 256) % 256));
+                crate::port::cells_push(runs, word / 65536);
+                crate::port::cells_push(runs, y);
+                iword += 1;
+            }
+            crate::port::cells_set(rows, r + 10, crate::port::cells_len(runs) + 1);
+            iword = at + 3;
+            while iword < end {
+                let source: i32 = crate::port::cells_at(packed, iword) % 256;
+                crate::port::cells_push(runs, 0 - (source % 2));
+                crate::port::cells_push(runs, 1);
+                crate::port::cells_push(runs, source / 2);
+                iword += 1;
+            }
+            lines = 0;
+            meta = -1;
         }
         while lines > 0 {
             let mut count: i32 = crate::port::cells_at(packed, at);
@@ -859,4 +925,105 @@ pub fn pw_prune(mut frags: &mut crate::port::Cells, mut links: &mut crate::port:
     }
     crate::port::cells_drop(frags, kept * stride);
     return n - kept;
+}
+pub fn pw_fold_page(placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, mut state: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut slots: &mut crate::port::Cells, mut coords: &mut crate::port::Cells, mut shapes: &mut crate::port::Cells) -> i32 {
+    let mut p: i32 = 0;
+    let n: i32 = rd_fp_count(placed);
+    let m: i32 = crate::port::cells_len(slots);
+    let stride: i32 = fr_stride();
+    let mut work: i32 = 0;
+    while p < n {
+        let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+        let b: i32 = rd_fp_at(placed, p, rd_fp_box());
+        let pg: i32 = rd_fp_at(placed, p, rd_fp_page());
+        let x: i32 = rd_fp_at(placed, p, rd_fp_inline());
+        let y: i32 = rd_fp_at(placed, p, rd_fp_block());
+        let h0: i32 = fr_at(frags, f, ff_inline_size()) % m;
+        let mut h: i32 = ((h0 * 131) + (fr_at(frags, f, ff_block_size()) % m)) % m;
+        let mut k: i32 = 1;
+        let mut id: i32 = -1;
+        let mut tries: i32 = 0;
+        if (b >= 0) && (b < crate::port::cells_len(state)) {
+            if (crate::port::cells_at(state, b) < 0) && (fr_at(frags, f, ff_break()) >= fr_complete()) {
+                crate::port::cells_set(state, b, pg);
+            }
+        }
+        work += 1;
+        if h < 0 {
+            h += m;
+        }
+        while (tries < 8) && (id < 0) {
+            let prior: i32 = crate::port::cells_at(slots, h);
+            if prior < 0 {
+                tries = 8;
+            } else {
+                k = 1;
+                while (k < stride) && (((k == ff_first()) || (k == ff_count())) || (fr_at(shapes, prior, k) == fr_at(frags, f, k))) {
+                    k += 1;
+                }
+                if k == stride {
+                    id = prior;
+                }
+                h = (h + 1) % m;
+                tries += 1;
+            }
+        }
+        if id < 0 {
+            id = fr_count(shapes);
+            crate::port::cells_set(slots, h, id);
+            crate::port::cells_append(shapes, frags, f * stride, stride);
+            crate::port::cells_set(shapes, id * stride, 0);
+            crate::port::cells_set(shapes, (id * stride) + ff_first(), 0);
+            crate::port::cells_set(shapes, (id * stride) + ff_count(), 0);
+        }
+        crate::port::cells_push(index, pg);
+        crate::port::cells_push(index, b);
+        crate::port::cells_push(index, id);
+        if ((x >= 0) && (x < 32768)) && ((y >= 0) && (y < 65536)) {
+            crate::port::cells_push(coords, (x * 65536) + y);
+        } else {
+            crate::port::cells_push(coords, -1);
+            crate::port::cells_push(coords, x);
+            crate::port::cells_push(coords, y);
+        }
+        p += 1;
+    }
+    let total: i32 = crate::port::cells_at(index, 1) + n;
+    crate::port::cells_set(index, 1, total);
+    return work;
+}
+pub fn pw_unfold(index: &mut crate::port::Cells, coords: &mut crate::port::Cells, shapes: &mut crate::port::Cells, patches: &mut crate::port::Cells, mut cursor: &mut crate::port::Cells, stop: i32, mut placed: &mut crate::port::Cells, mut frags: &mut crate::port::Cells) -> i32 {
+    let mut p: i32 = crate::port::cells_at(cursor, 0);
+    let mut at: i32 = crate::port::cells_at(cursor, 1);
+    let mut edit: i32 = crate::port::cells_at(cursor, 2);
+    let n: i32 = rd_fp_count(index);
+    let stride: i32 = fr_stride();
+    while (p < n) && (rd_fp_at(index, p, rd_fp_page()) < stop) {
+        let b: i32 = rd_fp_at(index, p, rd_fp_box());
+        let f: i32 = fr_count(frags);
+        let id: i32 = rd_fp_at(index, p, rd_fp_frag());
+        let pair: i32 = crate::port::cells_at(coords, at);
+        crate::port::cells_append(frags, shapes, id * stride, stride);
+        crate::port::cells_set(frags, f * stride, b);
+        if (edit < crate::port::cells_len(patches)) && (crate::port::cells_at(patches, edit) == p) {
+            fr_block_strip(frags, f, crate::port::cells_at(patches, edit + 1), crate::port::cells_at(patches, edit + 2));
+            edit += 3;
+        }
+        crate::port::cells_push(placed, rd_fp_at(index, p, rd_fp_page()));
+        crate::port::cells_push(placed, b);
+        crate::port::cells_push(placed, f);
+        at += 1;
+        if pair < 0 {
+            crate::port::cells_append(placed, coords, at, 2);
+            at += 2;
+        } else {
+            crate::port::cells_push(placed, pair / 65536);
+            crate::port::cells_push(placed, pair % 65536);
+        }
+        p += 1;
+    }
+    crate::port::cells_set(cursor, 0, p);
+    crate::port::cells_set(cursor, 1, at);
+    crate::port::cells_set(cursor, 2, edit);
+    return fr_count(frags);
 }

@@ -406,8 +406,9 @@
         (set k (+ k 1))))
     (return bits)))
 
-(defn ^:pub ^I32 ir-block-strips [^Cells boxes ^Cells kids ^Cells model ^Cells brk
-                                  ^Blob t ^Cells rows ^:mut ^Cells frags ^Cells placed]
+(defn ^:pub ^I32 ir-block-patches [^Cells boxes ^Cells kids ^Cells model ^Cells brk
+                                  ^Blob t ^Cells rows ^:mut ^Cells frags ^Cells placed
+                                  ^I32 deferred ^:mut ^Cells patches]
   (let [^I32 n (bx-count boxes) ^I32 np (rd-fp-count placed)
         ^Cells last (new-cells) ^Cells acc (new-cells)
         ^Cells off (new-cells) ^Cells head (new-cells) ^Cells total (new-cells)
@@ -451,9 +452,15 @@
                 (if (> span own)
                   (do (if (or (== mode (wm-vertical-rl)) (== mode (wm-sideways-rl)))
                         (set from (- (- span from) own)))
-                      (fr-block-strip frags f from span)))))))
+                      (if (== deferred 1)
+                        (do (cells-push patches p) (cells-push patches from) (cells-push patches span))
+                        (fr-block-strip frags f from span))))))))
         (set p (+ p 1))))
     (return chained)))
+
+(defn ^:pub ^I32 ir-block-strips [^Cells boxes ^Cells kids ^Cells model ^Cells brk
+                                  ^Blob t ^Cells rows ^:mut ^Cells frags ^Cells placed]
+  (return (ir-block-patches boxes kids model brk t rows frags placed 0 (new-cells))))
 
 ;; ------------------------------- an inline as a containing block (D1447)
 ;;

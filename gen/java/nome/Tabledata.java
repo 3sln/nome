@@ -463,6 +463,12 @@ final class Tabledata {
         if (p < 0) {
             return -1;
         }
+        if ((p + 6) >= Port.cellsLen(model)) {
+            return -1;
+        }
+        if (Port.cellsAt(model, p) == -17023) {
+            return p + 1;
+        }
         if ((p + tdPartWidth()) >= Port.cellsLen(model)) {
             return -1;
         }
@@ -477,10 +483,34 @@ final class Tabledata {
         }
         return -1;
     }
+    public static int tdUnitAt(Port.Cells model, int p, int f) {
+        if (f < 3) {
+            return Port.cellsAt(model, p + f);
+        }
+        if (f < 5) {
+            return 1;
+        }
+        if (f < 7) {
+            return Port.cellsAt(model, p + (f - 2));
+        }
+        if ((f == tdWant()) || (f == tdPct())) {
+            return Sizing.szAuto();
+        }
+        if (f == tdBpct()) {
+            return Port.cellsAt(model, p + 5);
+        }
+        if (f == tdWrapper()) {
+            return -1;
+        }
+        return 0;
+    }
     public static int tdAt(Port.Cells model, int box, int f) {
         int p = tdBase(model, box);
         if (p < 0) {
             return 0;
+        }
+        if (Port.cellsAt(model, p - 1) == -17023) {
+            return tdUnitAt(model, p, f);
         }
         if ((f >= tdPartWidth()) && (Port.cellsAt(model, p - 1) == -17022)) {
             if (f == tdWrapper()) {
@@ -493,7 +523,26 @@ final class Tabledata {
     public static int tdSet(Port.Cells model, int box, int f, int v) {
         int p = tdBase(model, box);
         if (p >= 0) {
-            if ((f < tdPartWidth()) || (Port.cellsAt(model, p - 1) != -17022)) {
+            if (Port.cellsAt(model, p - 1) == -17023) {
+                if (f == tdBpct()) {
+                    Port.cellsSet(model, p + 5, v);
+                    return v;
+                }
+                if ((f >= tdPartWidth()) || (tdUnitAt(model, p, f) == v)) {
+                    return v;
+                }
+                // A later write outside the height field needs a full part.
+                int base = Port.cellsLen(model);
+                int k = 0;
+                Port.cellsPush(model, -17022);
+                while (k < tdPartWidth()) {
+                    int field = tdUnitAt(model, p, k);
+                    Port.cellsPush(model, field);
+                    k += 1;
+                }
+                Modelmeta.mmSetBaseAt(model, (box * tdModelStride()) + tdSlot(), base);
+                Port.cellsSet(model, (base + 1) + f, v);
+            } else if ((f < tdPartWidth()) || (Port.cellsAt(model, p - 1) != -17022)) {
                 Port.cellsSet(model, p + f, v);
             }
         }
@@ -587,5 +636,56 @@ final class Tabledata {
             return tdNew(model, box, grid);
         }
         return tdRecord(model, box, grid, tdPartWidth());
+    }
+    public static int tdFinishCell(Port.Cells model, int box, int check) {
+        int p = tdBase(model, box);
+        int end = Port.cellsLen(model);
+        if ((p < 1) || ((p + tdPartWidth()) != end)) {
+            return 0;
+        }
+        if (Port.cellsAt(model, p - 1) != -17022) {
+            return 0;
+        }
+        int k = tdRs();
+        int visits = 0;
+        while (k < tdBpct()) {
+            if ((k < tdGroup()) || (k >= tdHide())) {
+                visits += 1;
+                if (Port.cellsAt(model, p + k) != tdUnitAt(model, p, k)) {
+                    return visits;
+                }
+            }
+            k += 1;
+        }
+        int group = Port.cellsAt(model, p + tdGroup());
+        int align = Port.cellsAt(model, p + tdAlign());
+        int height = Port.cellsAt(model, p + tdBpct());
+        Port.Cells original = Port.newCells();
+        int i = 0;
+        if (check == 1) {
+            Port.cellsAppend(original, model, p, tdPartWidth());
+        }
+        Port.cellsSet(model, p - 1, -17023);
+        Port.cellsSet(model, p + 3, group);
+        Port.cellsSet(model, p + 4, align);
+        Port.cellsSet(model, p + 5, height);
+        i = p + 6;
+        if (check == 1) {
+            while (i < end) {
+                Port.cellsSet(model, i, -1813001);
+                i += 1;
+            }
+        }
+        Port.cellsDrop(model, p + 6);
+        if (check == 1) {
+            i = 0;
+            while (i < tdPartWidth()) {
+                if (Port.cellsAt(original, i) != tdAt(model, box, i)) {
+                    throw new IllegalArgumentException("D1813: table cell differs from original record");
+                }
+                i += 1;
+            }
+        }
+        return visits;
     }
 }

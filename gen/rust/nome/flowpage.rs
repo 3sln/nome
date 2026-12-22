@@ -2221,7 +2221,7 @@ pub fn fg_windows(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     fg_adjust(boxes, kids, facts, raw, model, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, hkeys, hvals, windows, 0, crate::port::cells_len(frames) / fpd_frame_stride());
     return 0;
 }
-pub(crate) fn fg_same_widths(lines: &mut crate::port::Cells, widths: &mut crate::port::Cells, keys: &mut crate::port::Cells, vals: &mut crate::port::Cells) -> i32 {
+pub fn fg_same_widths(lines: &mut crate::port::Cells, widths: &mut crate::port::Cells, keys: &mut crate::port::Cells, vals: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(widths);
     let count: i32 = crate::port::cells_len(keys) / 3;
     let mut g: i32 = 0;

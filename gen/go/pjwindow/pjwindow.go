@@ -629,6 +629,42 @@ func PwSimpleText(texts *port.Cells) int32 {
 	return 1
 }
 
+func pwShortLine(runs *port.Cells, at int32, meta int32, packed *port.Cells) int32 {
+	runsV := runs.V
+	var count int32 = runsV[at]
+	var start int32 = port.CellsLen(packed)
+	var i int32 = 0
+	var src int32 = meta
+	var pos int32 = at + 1
+	if count < 2 {
+		return 0
+	}
+	var bank int32 = (runsV[pos] / 256) * 256
+	var y int32 = runsV[pos+2]
+	port.CellsPush(packed, 0-count)
+	port.CellsPush(packed, bank)
+	port.CellsPush(packed, y)
+	for i < count {
+		var id int32 = runsV[pos]
+		var x int32 = runsV[pos+1]
+		var code int32 = runsV[src]
+		if ((id < 0) || (((id / 256) * 256) != bank)) || (((x < 0) || (x >= 32768)) || ((runsV[pos+2] != y) || ((runsV[src+1] != 1) || ((code < -1) || (code > 0))))) {
+			port.CellsDrop(packed, start)
+			return 0
+		}
+		var cp int32 = runsV[src+2]
+		if (cp < 0) || (cp >= 128) {
+			port.CellsDrop(packed, start)
+			return 0
+		}
+		port.CellsPush(packed, (x*65536)+(((id-bank)*256)+((cp*2)-code)))
+		src += 3
+		pos += 3
+		i += 1
+	}
+	return 1
+}
+
 func pwEncodeRow(texts *port.Cells, runs *port.Cells, packed *port.Cells, r int32) int32 {
 	textsV := texts.V
 	var at int32 = textsV[r]
@@ -637,6 +673,12 @@ func pwEncodeRow(texts *port.Cells, runs *port.Cells, packed *port.Cells, r int3
 	var glyphs int32 = 0
 	if lines > 0 {
 		textsV[r] = port.CellsLen(packed)
+	}
+	if (lines == 1) && (meta >= 0) {
+		if pwShortLine(runs, at, meta, packed) == 1 {
+			textsV[r+10] = 1
+			return 1
+		}
 	}
 	for lines > 0 {
 		var count int32 = port.CellsAt(runs, at)
@@ -713,6 +755,32 @@ func PwDecode(active *port.Cells, texts *port.Cells, packed *port.Cells, rows *p
 		port.CellsAppend(rows, texts, src, dlbuild.TxStride())
 		if lines > 0 {
 			port.CellsSet(rows, r, port.CellsLen(runs))
+		}
+		if (lines == 1) && (port.CellsAt(packed, at) < 0) {
+			var countShort int32 = 0 - port.CellsAt(packed, at)
+			var bank int32 = port.CellsAt(packed, at+1)
+			var y int32 = port.CellsAt(packed, at+2)
+			var iword int32 = at + 3
+			var end int32 = iword + countShort
+			port.CellsPush(runs, countShort)
+			for iword < end {
+				var word int32 = port.CellsAt(packed, iword)
+				port.CellsPush(runs, bank+((word/256)%256))
+				port.CellsPush(runs, word/65536)
+				port.CellsPush(runs, y)
+				iword += 1
+			}
+			port.CellsSet(rows, r+10, port.CellsLen(runs)+1)
+			iword = at + 3
+			for iword < end {
+				var source int32 = port.CellsAt(packed, iword) % 256
+				port.CellsPush(runs, 0-(source%2))
+				port.CellsPush(runs, 1)
+				port.CellsPush(runs, source/2)
+				iword += 1
+			}
+			lines = 0
+			meta = -1
 		}
 		for lines > 0 {
 			var count int32 = port.CellsAt(packed, at)
@@ -938,4 +1006,111 @@ func PwPrune(frags *port.Cells, links *port.Cells, roots *port.Cells, pages *por
 	}
 	port.CellsDrop(frags, kept*stride)
 	return n - kept
+}
+
+func PwFoldPage(placed *port.Cells, frags *port.Cells, state *port.Cells, index *port.Cells, slots *port.Cells, coords *port.Cells, shapes *port.Cells) int32 {
+	stateV := state.V
+	slotsV := slots.V
+	var p int32 = 0
+	var n int32 = round.RdFpCount(placed)
+	var m int32 = int32(len(slotsV))
+	var stride int32 = fragment.FrStride()
+	var work int32 = 0
+	for p < n {
+		var f int32 = round.RdFpAt(placed, p, round.RdFpFrag())
+		var b int32 = round.RdFpAt(placed, p, round.RdFpBox())
+		var pg int32 = round.RdFpAt(placed, p, round.RdFpPage())
+		var x int32 = round.RdFpAt(placed, p, round.RdFpInline())
+		var y int32 = round.RdFpAt(placed, p, round.RdFpBlock())
+		var h0 int32 = fragment.FrAt(frags, f, fragment.FfInlineSize()) % m
+		var h int32 = ((h0 * 131) + (fragment.FrAt(frags, f, fragment.FfBlockSize()) % m)) % m
+		var k int32 = 1
+		var id int32 = -1
+		var tries int32 = 0
+		if (b >= 0) && (b < int32(len(stateV))) {
+			if (stateV[b] < 0) && (fragment.FrAt(frags, f, fragment.FfBreak()) >= fragment.FrComplete()) {
+				stateV[b] = pg
+			}
+		}
+		work += 1
+		if h < 0 {
+			h += m
+		}
+		for (tries < 8) && (id < 0) {
+			var prior int32 = slotsV[h]
+			if prior < 0 {
+				tries = 8
+			} else {
+				k = 1
+				for (k < stride) && (((k == fragment.FfFirst()) || (k == fragment.FfCount())) || (fragment.FrAt(shapes, prior, k) == fragment.FrAt(frags, f, k))) {
+					k += 1
+				}
+				if k == stride {
+					id = prior
+				}
+				h = (h + 1) % m
+				tries += 1
+			}
+		}
+		if id < 0 {
+			id = fragment.FrCount(shapes)
+			slotsV[h] = id
+			port.CellsAppend(shapes, frags, f*stride, stride)
+			port.CellsSet(shapes, id*stride, 0)
+			port.CellsSet(shapes, (id*stride)+fragment.FfFirst(), 0)
+			port.CellsSet(shapes, (id*stride)+fragment.FfCount(), 0)
+		}
+		port.CellsPush(index, pg)
+		port.CellsPush(index, b)
+		port.CellsPush(index, id)
+		if ((x >= 0) && (x < 32768)) && ((y >= 0) && (y < 65536)) {
+			port.CellsPush(coords, (x*65536)+y)
+		} else {
+			port.CellsPush(coords, -1)
+			port.CellsPush(coords, x)
+			port.CellsPush(coords, y)
+		}
+		p += 1
+	}
+	var total int32 = port.CellsAt(index, 1) + n
+	port.CellsSet(index, 1, total)
+	return work
+}
+
+func PwUnfold(index *port.Cells, coords *port.Cells, shapes *port.Cells, patches *port.Cells, cursor *port.Cells, stop int32, placed *port.Cells, frags *port.Cells) int32 {
+	patchesV := patches.V
+	cursorV := cursor.V
+	var p int32 = cursorV[0]
+	var at int32 = cursorV[1]
+	var edit int32 = cursorV[2]
+	var n int32 = round.RdFpCount(index)
+	var stride int32 = fragment.FrStride()
+	for (p < n) && (round.RdFpAt(index, p, round.RdFpPage()) < stop) {
+		var b int32 = round.RdFpAt(index, p, round.RdFpBox())
+		var f int32 = fragment.FrCount(frags)
+		var id int32 = round.RdFpAt(index, p, round.RdFpFrag())
+		var pair int32 = port.CellsAt(coords, at)
+		port.CellsAppend(frags, shapes, id*stride, stride)
+		port.CellsSet(frags, f*stride, b)
+		if (edit < int32(len(patchesV))) && (patchesV[edit] == p) {
+			fragment.FrBlockStrip(frags, f, patchesV[edit+1], patchesV[edit+2])
+			edit += 3
+		}
+		port.CellsPush(placed, round.RdFpAt(index, p, round.RdFpPage()))
+		port.CellsPush(placed, b)
+		port.CellsPush(placed, f)
+		at += 1
+		if pair < 0 {
+			port.CellsAppend(placed, coords, at, 2)
+			at += 2
+		} else {
+			port.CellsPush(placed, pair/65536)
+			port.CellsPush(placed, pair%65536)
+		}
+		p += 1
+	}
+	cursorV[0] = p
+	cursorV[1] = at
+	cursorV[2] = edit
+	return fragment.FrCount(frags)
 }
