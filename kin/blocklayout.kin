@@ -4184,6 +4184,58 @@
       (return room)))
   (return sized))
 
+;; D1778 (B25 leftovers (84)): A FLEX OR GRID ITEM WHOSE DEFINITE SIZE ENDS
+;; INSIDE THE ROOM, ITS CONTENT BROKEN PAST IT, ENDS THERE: its content past
+;; its box is a parallel flow (css-break-3 2.1), as a block's or a
+;; `flow-root`'s is (D1218, D1523). Its size is its container's to fragment
+;; (`bl-flows`), so it was not carried: laid out against the room it filled
+;; it (5.3's fill, `bl-break-fill`) and its continuation was laid out
+;; content-sized -- a `height: 20px` item at 70px holding 300px painted its
+;; background 90px, 160px and 20px over three pages (local headless Chrome
+;; 20px once). It now ends at its size, consuming it (`bl-consumed-out`), and
+;; a continuation that has it all consumed is nought tall (`bl-item-spent`).
+(declarefn bl-inner-forced)
+
+(defn ^I32 bl-item-sized [^Cells boxes ^Cells facts ^Cells model ^I32 box]
+  (comment "D1778: a `bl-item-carries` item with a definite `height`.")
+  (if (== (bl-item-carries boxes facts model box) 0) (return 0))
+  (if (== (sz-is-auto (bm-at model box (bm-block-size))) 1) (return 0))
+  (if (== (af-at facts box (af-height-auto)) 1) (return 0))
+  (return 1))
+
+(defn ^I32 bl-item-box-ends [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                             ^Cells brk ^Cells tokens ^I32 box ^I32 room
+                             ^I32 walking ^I32 cut ^I32 stopped ^I32 pending
+                             ^I32 kind ^I32 top ^I32 carried]
+  (comment "D1778: whether this fragment of item `box`, its content stopped,")
+  (comment "ends at what is left of its definite size: that and its whole")
+  (comment "end edge fit the room, on a page or in a column, with no forced")
+  (comment "break inside it (one before its end would break the box).")
+  (if (< stopped 0) (return 0))
+  (if (== pending 1) (return 0))
+  (if (!= kind (bk-type-page))
+    (if (!= kind (bk-type-column)) (return 0)))
+  (if (== room (lu-none)) (return 0))
+  (if (== (bl-page-room tokens boxes) (lu-none)) (return 0))
+  (if (== walking 1) (return 0))
+  (if (== cut 1) (return 0))
+  (if (== (bl-item-sized boxes facts model box) 0) (return 0))
+  (if (== (bl-inner-forced boxes kids facts brk box 0) 1) (return 0))
+  (let [^I32 rest (- (lu-clamp (bm-at model box (bm-block-size))) carried)]
+    (if (<= rest 0) (return 0))
+    (if (> (+ (+ top rest) (bl-edge-end model brk box (fr-complete))) room)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 bl-item-spent [^Cells boxes ^Cells facts ^Cells model ^Cells tokens
+                          ^I32 box ^I32 carried]
+  (comment "D1778: whether this resumed item's definite size was consumed by")
+  (comment "earlier fragments (`bl-item-box-ends`): what is left is overflow.")
+  (if (< (bl-token-at tokens box) 0) (return 0))
+  (if (== (bl-item-sized boxes facts model box) 0) (return 0))
+  (if (< carried (lu-clamp (bm-at model box (bm-block-size)))) (return 0))
+  (return 1))
+
 (defn ^I32 bl-consumed-out [^Cells model ^Cells brk ^I32 box ^I32 carries
                             ^I32 bsize ^I32 top ^I32 carried]
   (comment "What a stopped fragment of `bsize` leaves consumed: its content")
@@ -7073,10 +7125,17 @@
     (cells-drop kidbuf (+ kmark cells))
     (return 0)))
 
+(declarefn bl-col-cut-token)
+(declarefn bl-col-cut-of)
+
 (defn ^I32 bl-col-resume [^Cells tokens ^Cells boxes ^I32 box]
   (comment "The child a continuation starts at: its token. Only a column")
   (comment "`bl-col-split` broke has one; every other answers 0.")
-  (let [^I32 k (bl-resume tokens box)]
+  (let [^:mut ^I32 k (bl-resume tokens box)]
+    (comment "D1777: a mixed cut token names where the in-flow walk resumes.")
+    (if (== (bl-col-cut-of k) 1)
+      (if (> k (bl-col-cut-token))
+        (set k (- k (+ (bl-col-cut-token) 1)))))
     (comment "D1561: A COLUMN RESUMED PAST ITS LAST ITEM (`bl-end-token`: an")
     (comment "item of a split row that finished on an earlier page, continued")
     (comment "past its end by `bl-row-item`) walks nothing. It answered 0 and")
@@ -7601,11 +7660,104 @@
   (if (== conly 1) (return 1))
   (return 0))
 
-(defn ^I32 bl-col-rest-fits [^Cells boxes ^Cells kids ^Cells facts ^Cells brk
-                             ^Cells model ^Cells frags ^Cells kidbuf ^I32 kmark
-                             ^I32 from ^I32 count ^I32 room]
-  (comment "D1531: whether every item row from `from` fits `room` (its margin")
-  (comment "box ends inside it) and none holds a forced break.")
+(defn ^I32 bl-col-box-size [^:mut ^Cells frags ^:mut ^Cells results ^I32 f
+                            ^I32 size]
+  (comment "D1777: item fragment `f` of a column broken only inside its")
+  (comment "OVERFLOW is its box, `size` (its flexed size where the box ends")
+  (comment "inside the room; nought for a rest whose box ended on an earlier")
+  (comment "page): its content past that is a parallel flow (css-break-3 2.1),")
+  (comment "kept in its reach. A flex item's size is its container's to")
+  (comment "fragment (`bl-flows`), and laid out against the room alone it")
+  (comment "filled the room (5.3's fill, `bl-break-fill`) -- a `height: 20px`")
+  (comment "item's background drawn round its 300px child's three pages.")
+  (let [^I32 reach (br-reach-of frags results f)]
+    (if (> reach size)
+      (cells-set results (+ (* f (br-stride)) (br-reach)) reach))
+    (cells-set frags (+ (* f (fr-stride)) (ff-block-size)) size)
+    (return 0)))
+
+;; D1777 (B25 leftovers (1)): A LATER ITEM THAT DOES NOT FIT AFTER THE CUT ONE
+;; BREAKS AS BLOCK FLOW'S WOULD, beside the stopped items' overflow. A single-line
+;; column paginates "very similarly to block flow" (css-flexbox-1 12), and an
+;; item's content past its box is a parallel flow (css-break-3 2.1), so the
+;; boxes after a cut item keep their places: one crossing the room breaks
+;; inside, or in its slack (D1562), or goes to the next page, and the items
+;; after it follow it there. They went to the page after the cut item's REST
+;; (D1523's order): a 200px item after a 50px one holding 350px drew on page
+;; three past the page's foot, 70px of it lost (c1; Chrome slices it on page
+;; one, 110px and 90px). The column's token is then `bl-col-mixed-token` of the
+;; index the in-flow walk resumes at, and its continuation lays out the stopped
+;; items before it as rests at its top and the items from it on below.
+(defn ^:pub ^I32 bl-col-mixed-token [^I32 r]
+  (comment "D1777: a column cut inside its items' overflow whose in-flow walk")
+  (comment "resumes at child `r` -- past `bl-col-cut-token` and below")
+  (comment "`bl-end-only-token`, a range no other box's token takes.")
+  (return (+ (+ (bl-col-cut-token) 1) r)))
+
+(defn ^:pub ^I32 bl-col-cut-of [^I32 token]
+  (comment "D1777: whether `token` is a column's cut token, plain or mixed.")
+  (if (< token (bl-col-cut-token)) (return 0))
+  (if (>= token (bl-end-only-token)) (return 0))
+  (return 1))
+
+(defn ^I32 bl-col-rest-yin [^Cells tokens ^Cells boxes ^I32 kid]
+  (comment "D1777: how far into in-flow item `kid` a mixed continuation shows")
+  (comment "it -- the band end an earlier page's slice left (`bl-slice-in`'s")
+  (comment "reading, which asks the column's token for the index).")
+  (if (>= (bl-token-at tokens kid) 0) (return 0))
+  (if (== (bl-token-at tokens kid) (bl-frame-unstarted)) (return 0))
+  (let [^I32 yin (bl-consumed-at tokens boxes kid)]
+    (if (> yin 0) (return yin))
+    (return 0)))
+
+(defn ^I32 bl-col-rests-top [^:mut ^Cells frags ^:mut ^Cells results
+                             ^:mut ^Cells kidbuf ^Cells tokens ^Cells boxes
+                             ^Cells kids ^:mut ^Cells links
+                             ^I32 box ^I32 kmark ^I32 count ^I32 nrest
+                             ^I32 cfrom ^I32 ebs]
+  (comment "D1777: the item rows from `kmark` of a cut column's continuation:")
+  (comment "the first `nrest` stopped items' rests (before `cfrom`), then the")
+  (comment "in-flow items from `cfrom`. Each rest goes to the content box's top")
+  (comment "`ebs`, overlapping as Chrome's do, where they were stacked down the")
+  (comment "column; its box ended on the page it stopped on, so a rest is its")
+  (comment "overflow only: no extent (`bl-col-box-size` 0), where the flex line")
+  (comment "gave it its size and background again. The in-flow rows move up")
+  (comment "so the first starts at `ebs` (its block-start margin spent at the")
+  (comment "break, css-break-3 5.2) -- shown from an earlier slice's end where")
+  (comment "one cut it (`bl-slice-in`). Answers how far they reach below `ebs`.")
+  (let [^:mut ^I32 j 0
+        ^:mut ^I32 ext 0]
+    (while (< j nrest)
+      (do (let [^I32 at (+ kmark (* j 3))]
+            (bl-col-box-size frags results (cells-at kidbuf at) 0)
+            (cells-set kidbuf (+ at 2) ebs))
+          (set j (+ j 1))))
+    (if (< nrest count)
+      (let [^I32 at0 (+ kmark (* nrest 3))
+            ^I32 f0 (cells-at kidbuf at0)
+            ^I32 kb0 (fr-at frags f0 (ff-box))
+            ^I32 yin (bl-col-rest-yin tokens boxes kb0)
+            ^I32 d (+ (- (cells-at kidbuf (+ at0 2)) ebs) yin)]
+        (if (> yin 0)
+          (let [^I32 fsize (fr-at frags f0 (ff-block-size))]
+            (bl-band frags links f0 yin fsize)))
+        (set j nrest)
+        (while (< j count)
+          (do (let [^I32 at (+ kmark (* j 3))
+                    ^I32 y (- (cells-at kidbuf (+ at 2)) d)
+                    ^I32 e (+ (- y ebs) (fr-at frags (cells-at kidbuf at) (ff-block-size)))]
+                (cells-set kidbuf (+ at 2) y)
+                (if (> e ext) (set ext e)))
+              (set j (+ j 1))))))
+    (return ext)))
+
+(defn ^I32 bl-col-rest-first [^Cells boxes ^Cells kids ^Cells facts ^Cells brk
+                              ^Cells model ^Cells frags ^Cells kidbuf ^I32 kmark
+                              ^I32 from ^I32 count ^I32 room]
+  (comment "D1531: the first item row from `from` that does not fit `room`")
+  (comment "(its margin box ends past it) -- `count` where every one fits --")
+  (comment "or -1 where one before it, or it, holds a forced break.")
+  (comment "D1777: an index, where D1531 answered only whether all fit.")
   (let [^:mut ^I32 j from]
     (while (< j count)
       (do (let [^I32 at (+ kmark (* j 3))
@@ -7613,11 +7765,11 @@
                 ^I32 y (cells-at kidbuf (+ at 2))
                 ^I32 kb (fr-at frags f (ff-box))
                 ^I32 me (bl-margin (bm-at model kb (bm-margin-block-end)))]
-            (if (> (+ (+ y (fr-at frags f (ff-block-size))) me) room) (return 0))
-            (if (>= y room) (return 0))
-            (if (== (bl-inner-forced boxes kids facts brk kb 0) 1) (return 0)))
+            (if (== (bl-inner-forced boxes kids facts brk kb 0) 1) (return -1))
+            (if (> (+ (+ y (fr-at frags f (ff-block-size))) me) room) (return j))
+            (if (>= y room) (return j)))
           (set j (+ j 1))))
-    (return 1)))
+    (return count)))
 
 (defn ^I32 bl-col-rest-cut [^:mut ^Cells frags ^:mut ^Cells links
                             ^:mut ^Cells results ^:mut ^Cells struts
@@ -7647,12 +7799,68 @@
                                          inner (- room y) -1 (bk-type-page)
                                          mode dir)]
                 (if (!= (fr-at frags jg (ff-break)) (fr-complete))
-                  (cells-set kidbuf at jg)
+                  (let [^I32 jsz (fr-at frags f (ff-block-size))]
+                    (cells-set kidbuf at jg)
+                    (comment "D1777: its flexed box (`bl-col-box-size`).")
+                    (bl-col-box-size frags results jg jsz))
                   (do (cells-drop frags jmark-f)
                       (cells-drop links jmark-l)
                       (cells-drop results jmark-r))))))
           (set j (+ j 1))))
     (return 0)))
+
+
+(defn ^I32 bl-col-rest-cross [^:mut ^Cells frags ^:mut ^Cells links
+                              ^:mut ^Cells results ^:mut ^Cells struts
+                              ^:mut ^Cells kidbuf
+                              ^Cells boxes ^Cells kids ^Cells facts
+                              ^:mut ^Cells cands
+                              ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
+                              ^:mut ^Cells tokens ^Cells intr ^Cells heights
+                              ^I32 box ^I32 inner ^I32 kmark ^I32 jn ^I32 room
+                              ^I32 mode ^I32 dir ^I32 ufc ^I32 kind]
+  (comment "D1777: item row `jn`, the first after a column's cut item that")
+  (comment "does not fit `room`, as block flow places it: started past the")
+  (comment "room it goes to the next page whole; its border box inside the")
+  (comment "room (only its end margin past it) it ends here, the margin")
+  (comment "truncated (D1754); otherwise it breaks inside against the room")
+  (comment "left, or in its slack (D1562, `bl-col-slack`), or goes on whole.")
+  (comment "Every row after it is dropped. Answers the child the in-flow walk")
+  (comment "resumes at.")
+  (let [^I32 at (+ kmark (* jn 3))
+        ^I32 f (cells-at kidbuf at)
+        ^I32 y (cells-at kidbuf (+ at 2))
+        ^I32 kb (fr-at frags f (ff-box))
+        ^I32 sz (fr-at frags f (ff-block-size))
+        ^I32 kc (bl-col-child boxes kids box kb)]
+    (if (>= y room)
+      (do (cells-drop kidbuf at)
+          (return kc)))
+    (if (<= (+ y sz) room)
+      (do (cells-drop kidbuf (+ at 3))
+          (return (+ kc 1))))
+    (let [^I32 gmark-f (cells-len frags)
+          ^I32 gmark-l (cells-len links)
+          ^I32 gmark-r (cells-len results)
+          ^I32 g (bl-isolated frags links results struts kidbuf
+                              boxes kids facts cands model flts
+                              brk lines tokens intr heights kb
+                              inner (- room y) -1 kind mode dir)]
+      (if (!= (fr-at frags g (ff-break)) (fr-complete))
+        (do (cells-set kidbuf at g)
+            (cells-drop kidbuf (+ at 3))
+            (return kc)))
+      (cells-drop frags gmark-f)
+      (cells-drop links gmark-l)
+      (cells-drop results gmark-r)
+      (if (== (bl-col-slack boxes lines heights facts brk model frags links
+                            box kb f (- room y) ufc)
+              1)
+        (do (bl-col-band frags links f y room)
+            (cells-drop kidbuf (+ at 3))
+            (return kc)))
+      (cells-drop kidbuf at)
+      (return kc))))
 
 (defn ^I32 bl-col-split [^:mut ^Cells frags ^:mut ^Cells links
                          ^:mut ^Cells results ^:mut ^Cells struts
@@ -7709,23 +7917,51 @@
                                              mode dir)]
                     (if (!= (fr-at frags ig (ff-break)) (fr-complete))
                       (do (cells-set kidbuf at ig)
+                          (comment "D1777: broken only inside its overflow, it is")
+                          (comment "its flexed box (`bl-col-box-size`).")
+                          (if (== (bl-inner-forced boxes kids facts brk kb 0) 0)
+                            (bl-col-box-size frags results ig sz))
                           (comment "D1531: in a column cut inside its items'")
                           (comment "overflow, the items after the cut one that")
                           (comment "fit the room stay on this page (each a")
                           (comment "parallel flow, cut too where its own overflow")
                           (comment "passes the room), and the continuation lays")
                           (comment "out only the items that stopped.")
-                          (if (and (and (== keep 1) (== fresh 1))
+                          (if (and (== fresh 1)
                                    (== (bl-inner-forced boxes kids facts brk kb 0) 0))
-                            (if (== (bl-col-rest-fits boxes kids facts brk model frags
-                                                      kidbuf kmark (+ i 1) count room)
-                                    1)
-                              (do (bl-col-rest-cut frags links results struts kidbuf
-                                                   boxes kids facts cands model flts
-                                                   brk lines tokens intr heights
-                                                   inner kmark (+ i 1) count room
-                                                   mode dir)
-                                  (return (bl-col-cut-token)))))
+                            (let [^I32 jn (bl-col-rest-first boxes kids facts brk model
+                                                             frags kidbuf kmark (+ i 1)
+                                                             count room)]
+                              (if (and (== keep 1) (== jn count))
+                                (do (bl-col-rest-cut frags links results struts kidbuf
+                                                     boxes kids facts cands model flts
+                                                     brk lines tokens intr heights
+                                                     inner kmark (+ i 1) count room
+                                                     mode dir)
+                                    (return (bl-col-cut-token))))
+                              (comment "D1777: and where a later item does not fit,")
+                              (comment "the ones before it stay as those do and it")
+                              (comment "is placed as block flow would place it")
+                              (comment "(`bl-col-rest-cross`) -- in a column whose")
+                              (comment "height its cut keeps, or an `auto` one.")
+                              (if (and (and (> jn i) (< jn count))
+                                       (and (or (== keep 1)
+                                                (== (bl-auto-cut boxes facts model box) 1))
+                                            (>= (cells-at kidbuf (+ (+ kmark (* jn 3)) 2)) 0)))
+                                (do (bl-col-rest-cut frags links results struts kidbuf
+                                                     boxes kids facts cands model flts
+                                                     brk lines tokens intr heights
+                                                     inner kmark (+ i 1) jn room
+                                                     mode dir)
+                                    (let [^I32 r (bl-col-rest-cross frags links results struts
+                                                                    kidbuf boxes kids facts
+                                                                    cands model flts brk lines
+                                                                    tokens intr heights box
+                                                                    inner kmark jn room mode
+                                                                    dir ufc kind)]
+                                      (if (>= r (bx-at boxes box (bf-count)))
+                                        (return (bl-col-cut-token)))
+                                      (return (bl-col-mixed-token r)))))))
                           (cells-drop kidbuf (+ at 3))
                           (return (bl-col-child boxes kids box kb))))
                     (cells-drop frags imark-f)
@@ -8044,7 +8280,7 @@
   (comment "nor one with a definite height of its own (the flex line would")
   (comment "take that whole height for its rest), nor past a column cut")
   (comment "inside an item's overflow (`bl-col-cut-token`).")
-  (if (== (bl-token-at tokens box) (bl-col-cut-token)) (return 0))
+  (if (== (bl-col-cut-of (bl-token-at tokens box)) 1) (return 0))
   (if (>= k0 (bx-at boxes box (bf-count))) (return 0))
   (let [^I32 kid (bx-kid boxes kids box k0)]
     (if (< kid 0) (return 0))
@@ -8236,14 +8472,25 @@
         ;; D1531: the continuation of a column whose later items stayed on
         ;; the page before (`bl-col-cut-token`) lays out only the stopped.
         ^:mut ^I32 conly 0
+        ;; D1777: where its in-flow walk resumes (`bl-col-mixed-token`; the
+        ;; child count for a plain cut token) and how many rests come first.
+        ^:mut ^I32 cfrom 0
+        ^:mut ^I32 nrest 0
         ;; D1569: whether its continuations show its unfragmented layout
         ;; (`bl-col-ufc`), and that layout's items where this is one.
         ^:mut ^I32 ufc 0
         ^:mut ^I32 wn 0
         ^Cells wtab (new-cells)]
     (if (== cresumed 1)
-      (if (== (bl-token-at tokens box) (bl-col-cut-token))
-        (set conly 1)))
+      (if (== (bl-col-cut-of (bl-token-at tokens box)) 1)
+        (do (set conly 1)
+            (comment "D1777: every child from the first, the stopped ones before")
+            (comment "`cfrom` as rests, unbounded.")
+            (set cfrom n)
+            (if (> (bl-token-at tokens box) (bl-col-cut-token))
+              (set cfrom k0))
+            (set k 0)
+            (set bnd 0))))
     (set ufc (bl-col-ufc model facts tokens boxes box kind reverse forced))
     (if (or (== conly 1) (== cspent 1))
       (set ufc 0))
@@ -8286,7 +8533,8 @@
           (if (< k kend)
             (let [^I32 kid (bx-kid boxes kids box k)]
               (if (and (== (af-at facts kid (af-flow)) 1)
-                       (or (== conly 0) (>= (bl-token-at tokens kid) 0)))
+                       (or (or (== conly 0) (>= k cfrom))
+                           (>= (bl-token-at tokens kid) 0)))
                 (do (comment "D1433: IN A MEASURE, AN ITEM'S OWN MEASURE GETS")
                     (comment "WHAT THE CAP LEAVES below its earliest top, so")
                     (comment "the item crossing it stops too; its cut size is")
@@ -8317,6 +8565,8 @@
                             (set acc (+ acc (bl-col-item cands frags model facts box
                                                          f 0)))))
                       (set count (+ count 1))
+                      (if (< k cfrom)
+                        (set nrest (+ nrest 1)))
                       (comment "D1433: AN ITEM WHOSE MEASURE WAS CUT ENDS THE")
                       (comment "WALK: the column's sum must pass the cap with")
                       (comment "it, and no later item may take anything back;")
@@ -8564,6 +8814,17 @@
                      model flts brk lines tokens intr heights kmark count
                      emark-f emark-l emark-r inner mode dir)
       (cells-drop kidbuf (+ kmark (* count 3)))
+      (comment "D1777 (B25 leftovers (1) (ii)): A CONTINUATION OF A COLUMN CUT")
+      (comment "INSIDE ITS ITEMS' OVERFLOW (`conly`) puts every stopped item's")
+      (comment "rest at its content box's top (`bl-col-rests-top`), as a grid's")
+      (comment "does (`bl-grid-rest-run`): each is a parallel flow whose box")
+      (comment "ended on an earlier page (css-break-3 2.1), so its rest starts")
+      (comment "the fragmentainer, its start margin spent (5.2).")
+      (if (== conly 1)
+        (let [^I32 rtop (bl-col-rests-top frags results kidbuf tokens boxes kids links
+                                          box kmark count nrest cfrom ebs)]
+          (if (== definite 0)
+            (set content rtop))))
       (comment "D1696: a continuation resuming INSIDE an item spent its")
       (comment "block-start margin on the page before (`bl-col-margin-spent`).")
       (if (and (> wfirst 0) (== wn 0))
@@ -18473,9 +18734,19 @@
                                       box room walking cut stopped pending
                                       content sized kind)
           ;; D1218: overflow past a spent size is a parallel flow.
-          ^I32 spent (bl-size-spent boxes lines facts model brk tokens box carried)
-          ^I32 ends (bl-size-ends boxes lines facts model brk box broken spent
-                                  room top-edge carried)
+          ^I32 spent0 (bl-size-spent boxes lines facts model brk tokens box carried)
+          ;; D1778: and a flex or grid item's (`bl-item-spent`), and one whose
+          ;; size ends here past its broken content (`bl-item-box-ends`).
+          ^I32 spent (lu-max spent0 (bl-item-spent boxes facts model tokens box carried))
+          ^I32 iends (* (- 1 spent)
+                        (bl-item-box-ends boxes kids facts model brk tokens box room
+                                          walking cut stopped pending kind top-edge
+                                          carried))
+          ^I32 ends0 (bl-size-ends boxes lines facts model brk box broken spent
+                                   room top-edge carried)
+          ;; D1778: an item that ends here is what is left of its size with
+          ;; its whole end edge, as a block's (`bl-overflow-size`).
+          ^I32 ends (lu-max ends0 iends)
           ;; D1639: and an `auto` one's past a spent maximum.
           ;; (the content's extent, past a first fragment's clamp too)
           ^I32 mover (bl-max-over model box maxonly maxcarried stopped
@@ -18494,10 +18765,10 @@
           ;; fragmentainer (css-break-3 5.3).
           ^I32 filled (bl-break-fill boxes facts tokens box room walking cut
                                      stopped pending kind
-                                     (+ (+ (+ splits broken) spent) mfixed)
+                                     (+ (+ (+ (+ splits broken) spent) mfixed) iends)
                                      bsize)
           ^I32 consumed (bl-consumed-out model brk box
-                                         (+ (+ (+ splits broken) spent)
+                                         (+ (+ (+ (+ splits broken) spent) iends)
                                             (bl-max-stops maxonly stopped))
                                          bsize top-edge (lu-max carried maxcarried))
           ;; D1746: and a minimum's, finished with a float pending AT its end.

@@ -18074,7 +18074,10 @@ issues if nome ever needs them.
   left after D1747; D1752 and D1753 did (79) and dropped it, logging (83);
   21 items left after D1753; D1764 did (83) (c), D1765 read (83) (e) and
   re-sized it, (83) kept for (a), (b), (d) and (e); 21 items left after
-  D1765; D1788 did (81); 20 items left after D1788).
+  D1765; D1788 did (81); 20 items left after D1788; D1777 did (1) (the
+  stopped items' stacked rests and the later items after a cut item) and
+  dropped it, logging (84) and (85); D1778 did (84)'s item box (kept for
+  its continuation's overflow); 21 items left after D1778).
   Slices 1
   and 2's lots above stay as they were. Roughly most valuable first for
   print.
@@ -18090,42 +18093,21 @@ issues if nome ever needs them.
   for a definite single-line column in D1569, the rests not for 0.1.0);
   optional (6) (DONE in D1584) and (18).
   - FLEX AND GRID FRAGMENTATION.
-    (1) {IMPACT A, rank 13: misplaced -- a column stacks parallel rests Chrome overlaps (the definite column's sized item DONE in D1569); rare; not for 0.1.0} [D1527 (a), D1523 (d); the items that fit DONE in D1531] A COLUMN'S
-    LATER ITEM THAT DOES NOT FIT THE PAGE after its cut item (a `flex: none`
-    item past the room), and every item after it, still follow the cut item's
-    rest on the next page (D1523's order), and so does every item on a
-    continuation that resumed at the cut item's index (`bl-col-fresh`): D1433's
-    `flex-basis: 10px` row puts green at 10px on page three where Chrome puts it
-    at 50px (it grows the fragmented item). Where several items stopped
-    (D1531's parallel flows), the continuation stacks their rests where Chrome
-    overlaps them at its top (a 20px item holding 300px after a 50px one
-    holding 350px: its rest 50px down on pages two and three). Medium: a
-    column continuation that places each stopped item's rest at its top, as
-    `bl-grid-rest-run` does, with its cross position. (Looked at in D1539,
-    parked: the continuation's `bl-col-fresh` order would need the stopped
-    items' rests placed at the top and the unfitting item after the cut one
-    kept below its rest, about the size of D1531's column pass.)
-    DECIDED in D1559 (css-flexbox-1 12: a single-line column "paginate[s]
-    very similarly to block flow"; css-break-3 4.1/5.3): Chrome is right on
-    both. (i) DONE in D1562 for a column whose height is its items' (`auto`,
-    no maximum): a later (or first) item that crosses the room with its
-    content ending inside it, not replaced, `overflow: visible`, no lines of
-    its own and `break-inside` letting a page break through, is sliced at
-    the room in the slack below its content (`bl-col-slack`,
-    `bl-slack-item`), as Chrome. DONE in D1569 for a DEFINITE-height
-    single-line column too (`g140`, `g2`: Chrome's 40px + 100px), whose
-    continuations show its unfragmented layout ((36)). LEFT: a `max-height`
-    column still moves such an item whole (it is an `auto` one clamped,
-    (36)'s rest). (ii) STACKED RESTS: unchanged, as sized above (medium,
-    about D1531's size). RE-READ IN D1719, not started: the continuation
-    pass `bl-col-fresh` resumes at the cut item's index and lays every later
-    item out below its rest; placing each stopped item's rest at the
-    column's top (as `bl-grid-rest-run` does for a grid's band) means a
-    second index of stopped items carried in the column's token and a walk
-    that overlaps their rests, then resumes the unstarted items below the
-    tallest -- about 150 lines in `blocklayout.kin`'s column pass and its
-    `rd-tokens` carry, with D1531's parallel-flow laws to extend. Not
-    started in D1753 either (its budget went to (79)); the size stands.
+    (1) DONE in D1777 and dropped (data/d1777/chrome.txt): a column cut
+    inside its items' overflow lays its continuation out as block flow's
+    (css-flexbox-1 12, css-break-3 2.1) -- each stopped item's rest at the
+    next page's top, overlapping (they were stacked: s1-s9), with no extent
+    or background of its own (its box ended on its first page; a cut item's
+    fragment is its flexed box, not the room its trial filled: s13, s14, b2,
+    b3); and a later item that does not fit after the cut one is placed as a
+    block would be -- broken inside, in its slack, or moved -- the items
+    after it following its rest (c1-c3, c5-c7: it went on after the cut
+    item's rest, 70px of a 200px item lost past page three's foot). (i)'s
+    `max-height` column is (36) (a). Chosen against Chrome: an item flexed
+    to 10px by `flex-basis` whose content breaks keeps its flexed size, the
+    item after it at its box's end as for a `height: 10px` item and in block
+    flow (c4: Chrome grows the item to its broken content; c4b, c4c Chrome
+    the same as nome).
     (2) {IMPACT B, rank 14: a grid row a few px off in rare spans; not for 0.1.0} [found in D1531; D1537 and D1538 did the item a page holds and the
     distribution; D1539 the band continuation, D1540 the row sizing gaps]
     What is left of grid rows: D1431's g16 -- Chrome draws row three at 195px
@@ -18716,6 +18698,28 @@ issues if nome ever needs them.
     on -- which the page-local fit cannot see before it lays those pages
     out, so the two forms must agree first (the same constraint as (b)), or
     the post-order walk must learn to refit. Medium-large.
+
+  - FOUND IN D1777 (data/d1777/chrome.txt).
+    (84) {IMPACT A, unranked: content lost past a page's foot; rare} D1778 did
+    the item's own box (b4, b5, b8-b10, b12: a flex row, grid or column
+    item whose definite size ends inside the room ends there, its overflow
+    going on; it filled the room and painted its background round the whole
+    overflow, `bl-item-box-ends`, `bl-item-spent`). LEFT: A FLEX ROW OR GRID
+    ITEM RESUMED ON A CONTINUATION WHOSE REST OF ITS SIZE FITS THE ROOM BUT
+    WHOSE CONTENT DOES NOT is laid out whole there, its overflow drawn past
+    the page's foot and lost (b7, b11: a `height: 150px` item at 70px
+    holding 300px, its 210px rest drawn from page two's top, 30px lost and
+    no third page; Chrome 160px and 50px; the column, b12, and a block, b13,
+    right since D1778). An `auto`-height row's or grid's continuation does
+    not ask its items' reach (`bl-col-reach`'s row and grid forms, D1528's
+    `bl-auto-cut`), so nothing breaks the resumed item's content. Small-medium.
+    (85) {IMPACT C, unranked: a cloned edge 5px into the page margin; rare} A
+    `box-decoration-break: clone` box with a definite height whose overflow
+    goes on (block, `flow-root` or flex column; cl1-cl3) draws its spent
+    continuation -- its cloned top and bottom edges and no content -- one
+    start edge too high: a 5px border's 10px box at 15px of a page area
+    starting at 20px, half in the margin. The overflow itself starts below
+    the cloned edge, as it should. Not read yet; small.
 
 - **What B23 (D1392, D1397) leaves.** (a) DONE in D1405: `@color-profile` with `color(--name
   ...)` (css-color-5): designed in docs/research/color-profile.md -- a sheet
@@ -20990,3 +20994,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1788 | B25 (81) — CONTINUED GRIDS KEEP THEIR END EDGE AND OVERSIZED TABLE FRAMES KEEP THEIR SOURCE ROWS | A split grid row that finishes in the window can leave too little room for the end edge. An edge-only continuation places that edge once, and block flow starts slices only on fresh boxes. A table frame that occupies a page before its first body row uses ordinary row pagination for its header and footer. The grid's replay case and both oversized table frame cases were red at a03dde973. Suppressing the end-edge continuation and restoring frame repetition both made their geometry checks red. Chrome 159 agrees with the grid's three pages and the breakable-row table's two pages. The table-window wrapper binds the header and footer counts before passing the model to the callee (Rust E0499, kin#10). The same four-host inventory passed with no byte changes. The strict engine gate passed 7,216 checks on its 1,800-second retry after the 900-second cap fired. |
 | [x] | D1783 | BG2b-4b SLICE 4 PREREQUISITE: HELD-PAGE RECORDS ROUND-TRIP THROUGH THE BYTE SPILL | Kin only. The held DEFLATE header carries full-width lengths, positions and checksums. A byte per cell would truncate them. Encode the header in little-endian 32-bit words and copy its existing byte payload. The held-page oracle gives back the original cells, loads by offset and count, and compares the finished stream against the whole page's ordinary deflate. With no spill it retains the original record. The current flow exposes fragment roots and frames before it exposes final placements, line windows or paint inputs. Production integration needs those inputs bounded by window to avoid rebuilding document-wide paint tables per window. No production page streams or window releases at this checkpoint. Three compiled Go mutants failed the finished-stream oracle. The 182-page financial Render and all 1,834 Go BG-oracle inventory inputs were byte-identical to baseline. Baseline four-host run 49906224016, local proof data/d1783/go-oracle-summary.json. Research note §26. |
 | [ ] | D1784 | BG2b-4b HELD WINDOW PHASE AND CPU MEASUREMENTS | Baseline spot checks in research note §26.3. The 1,977-page heap peak was unchanged at 1,458.5 MiB Rust and 1,775.0 MiB sampled Go. The prelude still binds. Re-measure after production integration and window release. D1783's transport runs in the oracle only. |
+| [x] | D1777 | B25 LEFTOVERS (1): A COLUMN CUT INSIDE ITS ITEMS' OVERFLOW PAGINATES AS BLOCK FLOW -- EACH STOPPED ITEM'S REST AT THE NEXT PAGE'S TOP, OVERLAPPING, WITH NO EXTENT OR BACKGROUND OF ITS OWN, AND A LATER ITEM THAT DOES NOT FIT PLACED AS A BLOCK WOULD BE | The long-deferred column-pass item, (1) (ii) and the later items. Confirmed on main 345ec3e7f with fixtures against local headless Chrome (data/d1777/chrome.txt, fx.sh; 300x200px pages, 160px of room): (a) STACKED RESTS -- a `height: 100px` column whose 50px item holds 350px and whose 20px item holds 300px (D1531's third column fixture, s1-s12) put the second rest 50px down on pages two and three (the first rest's size again), where Chrome overlaps both at the top; one more page in s5, s6 and s12. (b) THE STOPPED ITEM'S OWN BOX -- a `height: 20px` item laid out against the room to break its overflow FILLED the room (`bl-break-fill`; an item's size is its container's to fragment, `bl-flows`), so its background was drawn round its child's whole overflow, and the flex line gave each rest its size again (s13, s14, b2, b3: 90px, 160px, 20px over three pages, Chrome 20px once). (c) A LATER ITEM THAT DOES NOT FIT after the cut item went on after the cut item's rest (D1523's order): a 200px item drawn on page three past its foot, 70px of it lost, page one blank below the cut item (c1-c3, c5-c7; Chrome slices or breaks it on page one, its rest at page two's top, the item after it below the rest). css-flexbox-1 12 (a single-line column paginates "very similarly to block flow"), css-break-3 2.1 (content past a box is a parallel flow), 5.2 (a margin adjoining a break is truncated): kin/blocklayout.kin -- NEW `bl-col-box-size` (a cut item's fragment is its flexed box, its content past it kept in its reach; a rest nought), `bl-col-rest-first` (D1531's `bl-col-rest-fits` as an index: the first later item that does not fit), `bl-col-rest-cross` (that item as a block: past the room it goes on whole, its border box inside the room it ends there (D1754's margin), else it breaks inside against the room left, or in its slack (`bl-col-slack`, D1562), or goes on whole; the rows after it dropped), `bl-col-mixed-token` (`bl-col-cut-token` + 1 + the child the in-flow walk resumes at, a range no other token takes; `bl-col-cut-of`, `bl-col-resume` reads it), `bl-col-rests-top` and `bl-col-rest-yin` (the continuation: every child from the first, unbounded; the stopped ones before the resume index as rests at the content box's top with no extent, the in-flow rows from it moved up so the first starts there -- its margin and the gap before it spent -- and shown from an earlier slice's end). Only in a column whose height its cut keeps (`keep`) or an `auto` one (`bl-auto-cut`): a definite continuation's flex line would share its height with the rests. CHROME: s1-s9, s13, s14, c1-c3, c4b-c4d, c5-c7, b2, b3 now Chrome's colour runs (s10 and c1 but a border's antialiasing and one stray glyph pixel; s12 but a 1px text row of Chrome's) -- with D1778, 30 of data/d1777's 40 fixtures equal Chrome's, main 4 (the block controls b1, b6, b13, c4b). Kept: s11 (`box-decoration-break: clone`, which Chrome does not do here; logged as (85)); CHOSEN AGAINST CHROME: c4, an item flexed to 10px by `flex-basis` whose content breaks keeps its flexed size and the item after it follows its box (Chrome grows the item to its broken content), as for a `height: 10px` item and in block flow, where Chrome agrees (c4b, c4c). EXISTING ROWS CHANGED, each on the spec and Chrome: D1531's control "a later item that does not fit the page goes on after the rest" (now breaks there: 150px on page one, 50px at page two's top -- renamed), D1433's "capped column: a cut item whose basis stops short of the cap falls back" (green at 160px on page one, its 60px rest at page two's top over the red overflow, where it went to page three: the parked placement, now done; `sliced 0` -> 2). ENGINE ROWS 10 new (`D1777 ...`: rests overlapping, three over three pages, a stopped item's box its own height and nought after, a later item crossing the room breaking in its slack and in its content, in an `auto` column, an item after it starting past the room, the gap before the first in-flow item spent, and the law "a column cut in its items' overflow paginates as block flow" -- the same fills as the blocks); each fixture behind them differs at main (data/d1777/chrome.txt, the `main` lines; m4 below is main's placement). MUTANTS (data/d1777/mutate.py, each baked into kin and run by the engine gate, the stamp deleted, the emit confirmed in gen/; m1 local, the rest remote runs 49902252072, 49902306108, 49905350430): m1 rests left where the line stacked them RED (3 rows); m3 the cut item keeps its trial's fragment RED (the box row); m4 no mixed cut RED (7 rows: D1531's, D1433's, the slack, content, `auto`, past-the-room and block-flow rows); m5 the in-flow rows not moved up RED (D1433's row; strengthened after with the gap row); a first m5 left a Go local unused (compile-only, run 49902355541, not counted). INVENTORY: see D1778 (one run for both). Kin problems: none. Perf: the new work runs only in a column cut inside its items' overflow and its continuations (a walk from the first child there, unbounded). |
+| [x] | D1778 | B25 LEFTOVERS (84), FOUND WITH (1): A FLEX OR GRID ITEM WHOSE DEFINITE SIZE ENDS INSIDE THE ROOM WHILE ITS CONTENT BREAKS PAST IT ENDS THERE, AND A CONTINUATION WITH IT ALL CONSUMED IS NOUGHT TALL | D1777's (b) was not the column's alone: a flex row item, a grid item and a column item whose size is its container's (`bl-item-carries`) were laid out against the room to break their overflow and filled it (`bl-break-fill`; `bl-size-broken` leaves an item whose size ends above the break to its container, D1686), then laid out content-sized on every later page: a `height: 20px` item at 70px holding 300px drew its background 90px, 160px and 20px over three pages (b4, b5, b8-b10; local headless Chrome 20px once, as nome's block and `flow-root`, b1, b6), and a column item whose box crossed the room drew its 150px box again on page three (b12). css-break-3 2.1 / D1218's rule for a block with a definite size: kin/blocklayout.kin -- NEW `bl-item-sized`, `bl-item-box-ends` (an item, content stopped, whose size or what is left of it and its whole end edge fit the room, on a page or in a column, no forced break inside: it ends at that size, `ends` as a block's `bl-size-ends`, so `bl-overflow-size` gives it its end edge, and consumes it, `bl-consumed-out`), `bl-item-spent` (a resumed item with its size consumed is nought, as `bl-size-spent`). It reaches the column's case of D1777 too (its `bl-col-box-size` stays for the cut item's flexed size). CHROME: b4, b5, b8, b9, b10, b12 now equal (b8: the 10px bottom border at the box's end, 115px); LEFT and logged as (84)'s rest: a row or grid item RESUMED with the rest of its size fitting but its content not is laid out whole and its overflow lost past the page's foot (b7, b11: 30px lost, no third page; on main the same). ENGINE ROWS 7 new (`D1778 ...`: laws against the `flow-root` -- a flex row item, a grid item, a column item, with padding and its end border, over three pages -- the row item's own fills, and a column item whose box crosses the room carrying it as a block's); each fixture behind them differs at main (data/d1777/chrome.txt b1-b13, the `main` lines). MUTANTS (remote runs 49905392504, 49905465725, 49905431466): n1 an item never ends at its size RED (5 rows); n2 a consumed continuation not spent RED (the end-edge row; the three-page law added after); n3 no end edge RED (the end-edge row and the row's fills). INVENTORY (D1777 and D1778 together; kin/scripts/remote-gates --inventory --base main, run 50961228308 on the final tree rebased on main 49dea8161 (D1771-D1776, D1779-D1788 in, D1774's packed model among them); the same verdict on e88ea396e (run 50953155222), a03dde973 (run 49946767662), 2fd3933f2 (run 49925511779) and 345ec3e7f (run 49905275337) before the rebases; data/d1777/inventory-summary.json): 1,834 inputs, all byte-identical, the four hosts agree -- nothing to classify: no tracked input, small document, book or invoice has a column cut inside its items' overflow with a later item or a background, or a flex or grid item with a definite size ending inside the room above broken content (fragassert's two IMPROVED inputs, css-writing-modes-4 and break-nested-float-in-table-001-print, are byte-identical too: their known counts were already stale on main). WPT unchanged at 269 of 321 (canonical Linux pin), no flip; reftest unchanged; docs/css-support.md unchanged. GATES: remote run 50961228308 on the final tree (rebased on main 49dea8161; runs 50953155222 on e88ea396e, 49946767662 on a03dde973 and 49925511779 on 2fd3933f2 the same): engine, unit, limits, identity, driver, check, harnesses, fuzz-replay (all 94 fixtures, D1770's re-recorded case included; before the first rebase it stopped at that known case, 49905275337), fonts, settings, wasm, wpt, reftest, positioned, absolute, bg-stream, bglazy, cascade, computed, shape PASS; local on the final tree: engine with NOME_REQUIRE_TOOLS=1 (7,232 checks, none skipped), acceptance --verify, docs --check, package-check, go-context, pod, repeat, ua, wasm, dart, and the cheap sweep (api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index), textcomplete, fragassert (PASS, its two IMPROVED inputs below), linebox, multicol, pagecol, fragmentainer, breakprop, footnote, pagefloat, flexline, gridplace, floats, logical, tablepage, paint, conformsweep, boxtree, driverdocs cascade and computed, driverua, driverboxtree, driverrows, cli, capi, fuzz (green = exit 0 and no FAIL); settings and fonts hit their own caps on this machine before the rebases (settings at 1,800 s; fonts' inner `bb wasm` at 900 s) and pass remotely as above. SPEC 2.2.1 amended (both). Kin problems: none. |

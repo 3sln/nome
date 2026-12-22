@@ -3475,8 +3475,14 @@ func main() {
         // over the red overflow's last 50px (a parallel flow, css-break-3 2.1;
         // it was at 50px). Chrome puts green at 50px (it grows a fragmented
         // flex item); placing items after a cut item on page one is parked.
+        // D1777: no longer parked: green stays at 160px on page one beside the
+        // red overflow and breaks in its slack there as block flow's would
+        // (40px, its 60px rest at page two's top over the red), as Chrome
+        // places a `height: 10px` item's sibling and the same in block flow
+        // (data/d1777/chrome.txt c4b, c4c); Chrome's growth of an item
+        // flexed by `flex-basis` (c4) is not followed.
         m4:=`<div style="display:flex;flex-direction:column"><div class=b style="height:150px"></div><div style="flex-basis:10px;min-height:0"><div class=r style="height:150px"></div><div class=r style="height:150px"></div></div><div class=g style="height:100px"></div></div>`
-        check("D1433 capped column: a cut item whose basis stops short of the cap falls back",all(m4),"3 p0[b 0,0,25600,9600][r 0,9600,25600,3200][g ] p1[b ][r 0,0,25600,6400 0,6400,25600,6400][g ] p2[b ][r 0,0,25600,3200][g 0,640,25600,6400] sliced 0")
+        check("D1433 capped column: a cut item whose basis stops short of the cap falls back",all(m4),"3 p0[b 0,0,25600,9600][r 0,9600,25600,3200][g 0,10240,25600,6400] p1[b ][r 0,0,25600,6400 0,6400,25600,6400][g 0,-2560,25600,6400] p2[b ][r 0,0,25600,3200][g ] sliced 2")
         // Below a paragraph, with padding and gaps: the cap is the room less
         // the paragraph.
         // D1561: m5-m13's sized items crossing the room break in their slack
@@ -4859,12 +4865,62 @@ func main() {
         check("D1531 and in an auto-height flex row",shots("",`<div style="display:flex"><div class=b style="height:500px;width:50px"></div><div style="align-self:flex-start;width:50px"><div class=g style="height:350px"></div></div></div><p>x</p>`),"3 p0 [B0,0,3200,32000 Gr3200,0,3200,12800] p1 [B0,-12800,3200,32000 Gr3200,0,3200,9600] p2 [B0,-25600,3200,32000 G7313]")
         check("D1531 (control) an auto-height grid's last row of monolithic items is sliced whole as before -- D1574: its sized item breaks in its slack, so the row stops where it starts; the same picture",sl("display:grid",`<div class=b style="height:350px"></div>`,`<div class=r></div>`),"2 p0 [B0,0,3200,22400 R3200,0,3200,12800] p1 [B0,-12800,3200,22400 R3200,0,3200,9600 G10513]")
         // D1531 (B25 leftovers (1)): ITEMS AFTER A COLUMN'S CUT ITEM THAT FIT THE
-        // PAGE STAY ON IT (`bl-col-rest-fits`, `bl-col-cut-token`): the 20px red
+        // PAGE STAY ON IT (`bl-col-rest-first` since D1777, `bl-col-cut-token`): the 20px red
         // item after a 50px item holding 350px was laid out on page two after
         // the rest; Chrome keeps it at 50px on page one.
         check("D1531 a 20px item after a column's cut item stays on page one",shots("",`<div style="height:100px;display:flex;flex-direction:column"><div style="height:50px"><div class=b style="height:350px"></div></div><div class=r style="height:20px;flex:none"></div></div><p>x</p>`),"2 p0 [B0,0,25600,12800 R0,3200,25600,1280 G7313] p1 [B0,0,25600,9600]")
         check("D1531 and in an auto-height column",shots("",`<div style="display:flex;flex-direction:column"><div style="height:50px"><div class=b style="height:350px"></div></div><div class=r style="height:20px;flex:none"></div></div><p>x</p>`),"2 p0 [B0,0,25600,12800 R0,3200,25600,1280 G5393] p1 [B0,0,25600,9600]")
-        check("D1531 (control) a later item that does not fit the page goes on after the rest as before",shots("",`<div style="height:100px;display:flex;flex-direction:column"><div style="height:50px;flex:none"><div class=b style="height:350px"></div></div><div class=r style="height:200px;flex:none"></div></div><p>x</p>`),"2 p0 [B0,0,25600,12800 G7313] p1 [B0,0,25600,9600 R0,3200,25600,12800]")
+        // D1777 (B25 leftovers (1)): no longer a control -- the 200px red item
+        // stays at 50px on page one and breaks in its slack (150px there, its
+        // 50px rest at page two's top), as block flow's and Chrome's do
+        // (`bl-col-rest-cross`); it went on after the blue rest, 50px down.
+        check("D1531 a later item that does not fit the page breaks there (D1777), its rest at the next page's top",shots("",`<div style="height:100px;display:flex;flex-direction:column"><div style="height:50px;flex:none"><div class=b style="height:350px"></div></div><div class=r style="height:200px;flex:none"></div></div><p>x</p>`),"2 p0 [B0,0,25600,12800 R0,3200,25600,12800 G7313] p1 [B0,0,25600,9600 R0,-9600,25600,12800]")
+        // D1777 (B25 leftovers (1) (ii) and the later items): A COLUMN CUT
+        // INSIDE ITS ITEMS' OVERFLOW LAYS ITS CONTINUATION OUT AS BLOCK FLOW'S
+        // (css-flexbox-1 12; css-break-3 2.1): each stopped item's rest at the
+        // next page's top, overlapping (they were stacked, the second 50px
+        // down), with no extent and no background of its own (its box ended
+        // on page one; the flex line gave it its size again, and an item laid
+        // out against the room filled it -- its background round its child's
+        // whole overflow); a later item crossing the room breaks there (in its
+        // content, or its slack) and the items after it follow its rest.
+        // Local headless Chrome the same (data/d1777/chrome.txt s1-s14, c1-c7).
+        c77:=func(items string) string {return shots("",`<div style="height:100px;display:flex;flex-direction:column">`+items+`</div>`)}
+        bl50:=`<div style="height:50px;flex:none"><div class=b style="height:350px;width:200px"></div></div>`
+        check("D1777 a column's stopped items' rests overlap at the next page's top",c77(bl50+`<div style="height:20px;flex:none"><div class=r style="height:300px;width:100px"></div></div>`),"2 p0 [B0,0,12800,12800 R0,3200,6400,9600] p1 [B0,0,12800,9600 R0,0,6400,9600]")
+        check("D1777 and three over three pages",c77(`<div style="height:30px;flex:none"><div class=b style="height:500px;width:240px"></div></div><div style="height:30px;flex:none"><div class=r style="height:450px;width:160px"></div></div><div style="height:30px;flex:none"><div class=g style="height:400px;width:80px"></div></div>`),"3 p0 [B0,0,15360,12800 R0,1920,10240,10880 Gr0,3840,5120,8960] p1 [B0,0,15360,12800 R0,0,10240,12800 Gr0,0,5120,12800] p2 [B0,0,15360,6400 R0,0,10240,5120 Gr0,0,5120,3840]")
+        check("D1777 a stopped item's box is its own height on page one and nought after",c77(`<div class=b style="height:50px;flex:none"><div class=r style="height:350px;width:100px"></div></div><div class=g style="height:20px;flex:none"><div class=r style="height:300px;width:50px"></div></div>`),"2 p0 [B0,0,25600,3200 R0,0,6400,12800 Gr0,3200,25600,1280 R0,3200,3200,9600] p1 [B0,0,25600,0 R0,0,6400,9600 Gr0,0,25600,0 R0,0,3200,9600]")
+        check("D1777 a later item crossing the room breaks in its slack, the item after it below its rest",c77(bl50+`<div class=r style="height:220px;flex:none;width:100px"></div><div class=g style="height:20px;flex:none;width:50px"></div>`),"2 p0 [B0,0,12800,12800 R0,3200,6400,14080] p1 [B0,0,12800,9600 R0,-9600,6400,14080 Gr0,4480,3200,1280]")
+        check("D1777 and one whose content breaks inside it",c77(bl50+`<div style="flex:none;width:100px"><div class=r style="height:100px"></div><div class=r style="height:100px"></div></div><div class=g style="height:20px;flex:none;width:50px"></div>`),"2 p0 [B0,0,12800,12800 R0,3200,6400,6400 R0,9600,6400,3200] p1 [B0,0,12800,9600 R0,0,6400,3200 Gr0,3200,3200,1280]")
+        check("D1777 and in an auto-height column",shots("",`<div style="display:flex;flex-direction:column">`+bl50+`<div class=r style="height:220px;flex:none;width:100px"></div><div class=g style="height:20px;flex:none;width:50px"></div></div>`),"2 p0 [B0,0,12800,12800 R0,3200,6400,14080] p1 [B0,0,12800,9600 R0,-9600,6400,14080 Gr0,4480,3200,1280]")
+        check("D1777 and an item after it starting past the room follows its rest",c77(bl50+`<div class=r style="height:160px;flex:none;width:100px"></div><div class=g style="height:20px;flex:none;width:50px"></div>`),"2 p0 [B0,0,12800,12800 R0,3200,6400,10240] p1 [B0,0,12800,9600 R0,-9600,6400,10240 Gr0,640,3200,1280]")
+        check("D1777 and the item after the rests starts the next page's top, the gap before it spent",shots("",`<div style="height:100px;display:flex;flex-direction:column;gap:10px">`+bl50+`<div class=r style="height:220px;flex:none;width:100px"></div><div class=g style="height:20px;flex:none;width:50px"></div></div>`),"2 p0 [B0,0,12800,12800 R0,3840,6400,14080] p1 [B0,0,12800,9600 R0,-8960,6400,14080 Gr0,5760,3200,1280]")
+        // The column's picture is block flow's: the same fills as the blocks
+        // (a 10px box whose 300px child overflows it, then a 100px box at the
+        // page's end, on the next page's top beside the overflow).
+        f77:=`<div class=b style="height:190px"></div><div style="height:10px;flex:none"><div class=r style="height:150px"></div><div class=r style="height:150px"></div></div><div style="height:100px;background:green"></div>`
+        check("D1777 a column cut in its items' overflow paginates as block flow",shots("",`<div style="display:flex;flex-direction:column">`+f77+`</div>`),shots("",`<div>`+f77+`</div>`))
+        // D1778 (B25 leftovers (84)): A FLEX OR GRID ITEM WHOSE DEFINITE SIZE
+        // ENDS INSIDE THE ROOM, ITS CONTENT BROKEN PAST IT, ENDS THERE
+        // (`bl-item-box-ends`; css-break-3 2.1): its 300px child's overflow
+        // goes on to pages two and three, the item's own 20px background is
+        // drawn once, as a `flow-root`'s (D1523) and a block's. It filled the
+        // room (90px of a 20px item at 70px, Chrome 20px) and was laid out
+        // content-sized again on every later page. The same picture as the
+        // `flow-root` (data/d1777/chrome.txt b1-b10).
+        it78:=func(open,close,item string) string {return shots("",`<div style="height:70px"></div>`+open+`<div class=b style="height:20px;`+item+`"><div class=r style="height:300px;width:100px"></div></div>`+close)}
+        fr78:=it78("","",`display:flow-root;width:200px`)
+        check("D1778 a flex row item's 20px box ends inside the room, as a flow-root's",it78(`<div style="display:flex">`,`</div>`,`width:200px`),fr78)
+        check("D1778 and a grid item's",it78(`<div style="display:grid;grid-template-columns:200px">`,`</div>`,``),fr78)
+        check("D1778 and a column item's",it78(`<div style="display:flex;flex-direction:column">`,`</div>`,`flex:none;width:200px`),fr78)
+        check("D1778 and with its end edge, after its padding",it78(`<div style="display:flex">`,`</div>`,`width:200px;padding-top:5px;border-bottom:10px solid red`),it78("","",`display:flow-root;width:200px;padding-top:5px;border-bottom:10px solid red`))
+        long78:=func(open,close,item string) string {return shots("",`<div style="height:70px"></div>`+open+`<div class=b style="height:20px;`+item+`"><div class=r style="height:500px;width:100px"></div></div>`+close)}
+        check("D1778 and over three pages, nought on each after its first",long78(`<div style="display:flex">`,`</div>`,`width:200px`),long78("","",`display:flow-root;width:200px`))
+        check("D1778 a flex row item's 20px box is drawn once",it78(`<div style="display:flex">`,`</div>`,`width:200px`),"2 p0 [B0,4480,12800,1280 R0,4480,6400,8320] p1 [B0,0,12800,0 R0,0,6400,10880]")
+        // and one whose box crosses the room carries it (D1686) and ends on
+        // the next page, its overflow going on to the third: a block's.
+        tall78:=func(open,close,item string) string {return shots("",`<div style="height:70px"></div>`+open+`<div class=b style="height:200px;`+item+`"><div class=r style="height:400px;width:100px"></div></div>`+close)}
+        check("D1778 a column item whose box crosses the room carries it, as a block's",tall78(`<div style="display:flex;flex-direction:column">`,`</div>`,`flex:none;width:200px`),tall78("","",`width:200px`))
         // D1532 (B25 leftovers (3)): A FLEX OR GRID ITEM PAINTS AS AN INLINE-BLOCK
         // (css-flexbox-1 5.4, css-grid-2 9.5; CSS 2.1 Appendix E step 7), after
         // every in-flow block's background: the red paragraph after a cut grid

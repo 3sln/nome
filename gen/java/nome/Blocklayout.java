@@ -4094,6 +4094,76 @@ final class Blocklayout {
         }
         return sized;
     }
+    public static int blItemSized(Port.Cells boxes, Port.Cells facts, Port.Cells model, int box) {
+        // D1778: a `bl-item-carries` item with a definite `height`.
+        if (blItemCarries(boxes, facts, model, box) == 0) {
+            return 0;
+        }
+        if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 1) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blItemBoxEnds(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells tokens, int box, int room, int walking, int cut, int stopped, int pending, int kind, int top, int carried) {
+        // D1778: whether this fragment of item `box`, its content stopped,
+        // ends at what is left of its definite size: that and its whole
+        // end edge fit the room, on a page or in a column, with no forced
+        // break inside it (one before its end would break the box).
+        if (stopped < 0) {
+            return 0;
+        }
+        if (pending == 1) {
+            return 0;
+        }
+        if (kind != Breaks.bkTypePage()) {
+            if (kind != Breaks.bkTypeColumn()) {
+                return 0;
+            }
+        }
+        if (room == Lu.luNone()) {
+            return 0;
+        }
+        if (blPageRoom(tokens, boxes) == Lu.luNone()) {
+            return 0;
+        }
+        if (walking == 1) {
+            return 0;
+        }
+        if (cut == 1) {
+            return 0;
+        }
+        if (blItemSized(boxes, facts, model, box) == 0) {
+            return 0;
+        }
+        if (blInnerForced(boxes, kids, facts, brk, box, 0) == 1) {
+            return 0;
+        }
+        int rest = Lu.luClamp(bmAt(model, box, bmBlockSize())) - carried;
+        if (rest <= 0) {
+            return 0;
+        }
+        if (((top + rest) + blEdgeEnd(model, brk, box, Fragment.frComplete())) > room) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blItemSpent(Port.Cells boxes, Port.Cells facts, Port.Cells model, Port.Cells tokens, int box, int carried) {
+        // D1778: whether this resumed item's definite size was consumed by
+        // earlier fragments (`bl-item-box-ends`): what is left is overflow.
+        if (blTokenAt(tokens, box) < 0) {
+            return 0;
+        }
+        if (blItemSized(boxes, facts, model, box) == 0) {
+            return 0;
+        }
+        if (carried < Lu.luClamp(bmAt(model, box, bmBlockSize()))) {
+            return 0;
+        }
+        return 1;
+    }
     public static int blConsumedOut(Port.Cells model, Port.Cells brk, int box, int carries, int bsize, int top, int carried) {
         // What a stopped fragment of `bsize` leaves consumed: its content
         // extent -- less the edges it carries, the end one only where it
@@ -6975,6 +7045,12 @@ final class Blocklayout {
         // The child a continuation starts at: its token. Only a column
         // `bl-col-split` broke has one; every other answers 0.
         int k = blResume(tokens, box);
+        // D1777: a mixed cut token names where the in-flow walk resumes.
+        if (blColCutOf(k) == 1) {
+            if (k > blColCutToken()) {
+                k -= blColCutToken() + 1;
+            }
+        }
         // D1561: A COLUMN RESUMED PAST ITS LAST ITEM (`bl-end-token`: an
         // item of a split row that finished on an earlier page, continued
         // past its end by `bl-row-item`) walks nothing. It answered 0 and
@@ -7570,9 +7646,102 @@ final class Blocklayout {
         }
         return 0;
     }
-    public static int blColRestFits(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells brk, Port.Cells model, Port.Cells frags, Port.Cells kidbuf, int kmark, int from, int count, int room) {
-        // D1531: whether every item row from `from` fits `room` (its margin
-        // box ends inside it) and none holds a forced break.
+    public static int blColBoxSize(Port.Cells frags, Port.Cells results, int f, int size) {
+        // D1777: item fragment `f` of a column broken only inside its
+        // OVERFLOW is its box, `size` (its flexed size where the box ends
+        // inside the room; nought for a rest whose box ended on an earlier
+        // page): its content past that is a parallel flow (css-break-3 2.1),
+        // kept in its reach. A flex item's size is its container's to
+        // fragment (`bl-flows`), and laid out against the room alone it
+        // filled the room (5.3's fill, `bl-break-fill`) -- a `height: 20px`
+        // item's background drawn round its 300px child's three pages.
+        int reach = brReachOf(frags, results, f);
+        if (reach > size) {
+            Port.cellsSet(results, (f * brStride()) + brReach(), reach);
+        }
+        Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffBlockSize(), size);
+        return 0;
+    }
+    public static int blColMixedToken(int r) {
+        // D1777: a column cut inside its items' overflow whose in-flow walk
+        // resumes at child `r` -- past `bl-col-cut-token` and below
+        // `bl-end-only-token`, a range no other box's token takes.
+        return (blColCutToken() + 1) + r;
+    }
+    public static int blColCutOf(int token) {
+        // D1777: whether `token` is a column's cut token, plain or mixed.
+        if (token < blColCutToken()) {
+            return 0;
+        }
+        if (token >= blEndOnlyToken()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blColRestYin(Port.Cells tokens, Port.Cells boxes, int kid) {
+        // D1777: how far into in-flow item `kid` a mixed continuation shows
+        // it -- the band end an earlier page's slice left (`bl-slice-in`'s
+        // reading, which asks the column's token for the index).
+        if (blTokenAt(tokens, kid) >= 0) {
+            return 0;
+        }
+        if (blTokenAt(tokens, kid) == blFrameUnstarted()) {
+            return 0;
+        }
+        int yin = blConsumedAt(tokens, boxes, kid);
+        if (yin > 0) {
+            return yin;
+        }
+        return 0;
+    }
+    public static int blColRestsTop(Port.Cells frags, Port.Cells results, Port.Cells kidbuf, Port.Cells tokens, Port.Cells boxes, Port.Cells kids, Port.Cells links, int box, int kmark, int count, int nrest, int cfrom, int ebs) {
+        // D1777: the item rows from `kmark` of a cut column's continuation:
+        // the first `nrest` stopped items' rests (before `cfrom`), then the
+        // in-flow items from `cfrom`. Each rest goes to the content box's top
+        // `ebs`, overlapping as Chrome's do, where they were stacked down the
+        // column; its box ended on the page it stopped on, so a rest is its
+        // overflow only: no extent (`bl-col-box-size` 0), where the flex line
+        // gave it its size and background again. The in-flow rows move up
+        // so the first starts at `ebs` (its block-start margin spent at the
+        // break, css-break-3 5.2) -- shown from an earlier slice's end where
+        // one cut it (`bl-slice-in`). Answers how far they reach below `ebs`.
+        int j = 0;
+        int ext = 0;
+        while (j < nrest) {
+            int at = kmark + (j * 3);
+            blColBoxSize(frags, results, Port.cellsAt(kidbuf, at), 0);
+            Port.cellsSet(kidbuf, at + 2, ebs);
+            j += 1;
+        }
+        if (nrest < count) {
+            int at0 = kmark + (nrest * 3);
+            int f0 = Port.cellsAt(kidbuf, at0);
+            int kb0 = Fragment.frAt(frags, f0, Fragment.ffBox());
+            int yin = blColRestYin(tokens, boxes, kb0);
+            int d = (Port.cellsAt(kidbuf, at0 + 2) - ebs) + yin;
+            if (yin > 0) {
+                int fsize = Fragment.frAt(frags, f0, Fragment.ffBlockSize());
+                blBand(frags, links, f0, yin, fsize);
+            }
+            j = nrest;
+            while (j < count) {
+                int at = kmark + (j * 3);
+                int y = Port.cellsAt(kidbuf, at + 2) - d;
+                int e = (y - ebs) + Fragment.frAt(frags, Port.cellsAt(kidbuf, at), Fragment.ffBlockSize());
+                Port.cellsSet(kidbuf, at + 2, y);
+                if (e > ext) {
+                    ext = e;
+                }
+                j += 1;
+            }
+        }
+        return ext;
+    }
+    public static int blColRestFirst(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells brk, Port.Cells model, Port.Cells frags, Port.Cells kidbuf, int kmark, int from, int count, int room) {
+        // D1531: the first item row from `from` that does not fit `room`
+        // (its margin box ends past it) -- `count` where every one fits --
+        // or -1 where one before it, or it, holds a forced break.
+        // D1777: an index, where D1531 answered only whether all fit.
         int j = from;
         while (j < count) {
             int at = kmark + (j * 3);
@@ -7580,18 +7749,18 @@ final class Blocklayout {
             int y = Port.cellsAt(kidbuf, at + 2);
             int kb = Fragment.frAt(frags, f, Fragment.ffBox());
             int me = blMargin(bmAt(model, kb, bmMarginBlockEnd()));
+            if (blInnerForced(boxes, kids, facts, brk, kb, 0) == 1) {
+                return -1;
+            }
             if (((y + Fragment.frAt(frags, f, Fragment.ffBlockSize())) + me) > room) {
-                return 0;
+                return j;
             }
             if (y >= room) {
-                return 0;
-            }
-            if (blInnerForced(boxes, kids, facts, brk, kb, 0) == 1) {
-                return 0;
+                return j;
             }
             j += 1;
         }
-        return 1;
+        return count;
     }
     public static int blColRestCut(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int inner, int kmark, int from, int count, int room, int mode, int dir) {
         // D1531: each item row from `from` whose overflow passes `room` is
@@ -7608,7 +7777,10 @@ final class Blocklayout {
                 int jmarkR = Port.cellsLen(results);
                 int jg = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, room - y, -1, Breaks.bkTypePage(), mode, dir);
                 if (Fragment.frAt(frags, jg, Fragment.ffBreak()) != Fragment.frComplete()) {
+                    int jsz = Fragment.frAt(frags, f, Fragment.ffBlockSize());
                     Port.cellsSet(kidbuf, at, jg);
+                    // D1777: its flexed box (`bl-col-box-size`).
+                    blColBoxSize(frags, results, jg, jsz);
                 } else {
                     Port.cellsDrop(frags, jmarkF);
                     Port.cellsDrop(links, jmarkL);
@@ -7618,6 +7790,49 @@ final class Blocklayout {
             j += 1;
         }
         return 0;
+    }
+    public static int blColRestCross(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int inner, int kmark, int jn, int room, int mode, int dir, int ufc, int kind) {
+        // D1777: item row `jn`, the first after a column's cut item that
+        // does not fit `room`, as block flow places it: started past the
+        // room it goes to the next page whole; its border box inside the
+        // room (only its end margin past it) it ends here, the margin
+        // truncated (D1754); otherwise it breaks inside against the room
+        // left, or in its slack (D1562, `bl-col-slack`), or goes on whole.
+        // Every row after it is dropped. Answers the child the in-flow walk
+        // resumes at.
+        int at = kmark + (jn * 3);
+        int f = Port.cellsAt(kidbuf, at);
+        int y = Port.cellsAt(kidbuf, at + 2);
+        int kb = Fragment.frAt(frags, f, Fragment.ffBox());
+        int sz = Fragment.frAt(frags, f, Fragment.ffBlockSize());
+        int kc = blColChild(boxes, kids, box, kb);
+        if (y >= room) {
+            Port.cellsDrop(kidbuf, at);
+            return kc;
+        }
+        if ((y + sz) <= room) {
+            Port.cellsDrop(kidbuf, at + 3);
+            return kc + 1;
+        }
+        int gmarkF = Port.cellsLen(frags);
+        int gmarkL = Port.cellsLen(links);
+        int gmarkR = Port.cellsLen(results);
+        int g = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, room - y, -1, kind, mode, dir);
+        if (Fragment.frAt(frags, g, Fragment.ffBreak()) != Fragment.frComplete()) {
+            Port.cellsSet(kidbuf, at, g);
+            Port.cellsDrop(kidbuf, at + 3);
+            return kc;
+        }
+        Port.cellsDrop(frags, gmarkF);
+        Port.cellsDrop(links, gmarkL);
+        Port.cellsDrop(results, gmarkR);
+        if (blColSlack(boxes, lines, heights, facts, brk, model, frags, links, box, kb, f, room - y, ufc) == 1) {
+            blColBand(frags, links, f, y, room);
+            Port.cellsDrop(kidbuf, at + 3);
+            return kc;
+        }
+        Port.cellsDrop(kidbuf, at);
+        return kc;
     }
     public static int blColSplit(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int inner, int kmark, int count, int room, int mode, int dir, int reverse, int keep, int fresh, int ufc, int kind) {
         // The items' rows (frag, inline, block offset from the border box)
@@ -7659,16 +7874,35 @@ final class Blocklayout {
                     int ig = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, room - y, -1, kind, mode, dir);
                     if (Fragment.frAt(frags, ig, Fragment.ffBreak()) != Fragment.frComplete()) {
                         Port.cellsSet(kidbuf, at, ig);
+                        // D1777: broken only inside its overflow, it is
+                        // its flexed box (`bl-col-box-size`).
+                        if (blInnerForced(boxes, kids, facts, brk, kb, 0) == 0) {
+                            blColBoxSize(frags, results, ig, sz);
+                        }
                         // D1531: in a column cut inside its items'
                         // overflow, the items after the cut one that
                         // fit the room stay on this page (each a
                         // parallel flow, cut too where its own overflow
                         // passes the room), and the continuation lays
                         // out only the items that stopped.
-                        if (((keep == 1) && (fresh == 1)) && (blInnerForced(boxes, kids, facts, brk, kb, 0) == 0)) {
-                            if (blColRestFits(boxes, kids, facts, brk, model, frags, kidbuf, kmark, i + 1, count, room) == 1) {
+                        if ((fresh == 1) && (blInnerForced(boxes, kids, facts, brk, kb, 0) == 0)) {
+                            int jn = blColRestFirst(boxes, kids, facts, brk, model, frags, kidbuf, kmark, i + 1, count, room);
+                            if ((keep == 1) && (jn == count)) {
                                 blColRestCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, inner, kmark, i + 1, count, room, mode, dir);
                                 return blColCutToken();
+                            }
+                            // D1777: and where a later item does not fit,
+                            // the ones before it stay as those do and it
+                            // is placed as block flow would place it
+                            // (`bl-col-rest-cross`) -- in a column whose
+                            // height its cut keeps, or an `auto` one.
+                            if (((jn > i) && (jn < count)) && (((keep == 1) || (blAutoCut(boxes, facts, model, box) == 1)) && (Port.cellsAt(kidbuf, (kmark + (jn * 3)) + 2) >= 0))) {
+                                blColRestCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, inner, kmark, i + 1, jn, room, mode, dir);
+                                int r = blColRestCross(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, jn, room, mode, dir, ufc, kind);
+                                if (r >= Boxtree.bxAt(boxes, box, Boxtree.bfCount())) {
+                                    return blColCutToken();
+                                }
+                                return blColMixedToken(r);
                             }
                         }
                         Port.cellsDrop(kidbuf, at + 3);
@@ -7987,7 +8221,7 @@ final class Blocklayout {
         // nor one with a definite height of its own (the flex line would
         // take that whole height for its rest), nor past a column cut
         // inside an item's overflow (`bl-col-cut-token`).
-        if (blTokenAt(tokens, box) == blColCutToken()) {
+        if (blColCutOf(blTokenAt(tokens, box)) == 1) {
             return 0;
         }
         if (k0 >= Boxtree.bxAt(boxes, box, Boxtree.bfCount())) {
@@ -8168,12 +8402,22 @@ final class Blocklayout {
         int iupto = -1;
         int cspent = blColSpent(boxes, facts, model, tokens, box, cresumed);
         int conly = 0;
+        int cfrom = 0;
+        int nrest = 0;
         int ufc = 0;
         int wn = 0;
         Port.Cells wtab = Port.newCells();
         if (cresumed == 1) {
-            if (blTokenAt(tokens, box) == blColCutToken()) {
+            if (blColCutOf(blTokenAt(tokens, box)) == 1) {
                 conly = 1;
+                // D1777: every child from the first, the stopped ones before
+                // `cfrom` as rests, unbounded.
+                cfrom = n;
+                if (blTokenAt(tokens, box) > blColCutToken()) {
+                    cfrom = k0;
+                }
+                k = 0;
+                bnd = 0;
             }
         }
         ufc = blColUfc(model, facts, tokens, boxes, box, kind, reverse, forced);
@@ -8226,7 +8470,7 @@ final class Blocklayout {
             }
             if (k < kend) {
                 int kid = Boxtree.bxKid(boxes, kids, box, k);
-                if ((Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) && ((conly == 0) || (blTokenAt(tokens, kid) >= 0))) {
+                if ((Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) && (((conly == 0) || (k >= cfrom)) || (blTokenAt(tokens, kid) >= 0))) {
                     // D1433: IN A MEASURE, AN ITEM'S OWN MEASURE GETS
                     // WHAT THE CAP LEAVES below its earliest top, so
                     // the item crossing it stops too; its cut size is
@@ -8261,6 +8505,9 @@ final class Blocklayout {
                         acc += blColItem(cands, frags, model, facts, box, f, 0);
                     }
                     count += 1;
+                    if (k < cfrom) {
+                        nrest += 1;
+                    }
                     // D1433: AN ITEM WHOSE MEASURE WAS CUT ENDS THE
                     // WALK: the column's sum must pass the cap with
                     // it, and no later item may take anything back;
@@ -8548,6 +8795,18 @@ final class Blocklayout {
         }
         blFlexRelay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, emarkF, emarkL, emarkR, inner, mode, dir);
         Port.cellsDrop(kidbuf, kmark + (count * 3));
+        // D1777 (B25 leftovers (1) (ii)): A CONTINUATION OF A COLUMN CUT
+        // INSIDE ITS ITEMS' OVERFLOW (`conly`) puts every stopped item's
+        // rest at its content box's top (`bl-col-rests-top`), as a grid's
+        // does (`bl-grid-rest-run`): each is a parallel flow whose box
+        // ended on an earlier page (css-break-3 2.1), so its rest starts
+        // the fragmentainer, its start margin spent (5.2).
+        if (conly == 1) {
+            int rtop = blColRestsTop(frags, results, kidbuf, tokens, boxes, kids, links, box, kmark, count, nrest, cfrom, ebs);
+            if (definite == 0) {
+                content = rtop;
+            }
+        }
         // D1696: a continuation resuming INSIDE an item spent its
         // block-start margin on the page before (`bl-col-margin-spent`).
         if ((wfirst > 0) && (wn == 0)) {
@@ -18349,14 +18608,17 @@ final class Blocklayout {
         int sized = blFloatFloor(facts, model, flts, box, sizedMax, topEdge, endEdge, carried, emarkQ / 5);
         int minfills = blMinFills(facts, model, box);
         int splits = blSizeSplits(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, stopped, pending, content, sized, kind);
-        int spent = blSizeSpent(boxes, lines, facts, model, brk, tokens, box, carried);
-        int ends = blSizeEnds(boxes, lines, facts, model, brk, box, broken, spent, room, topEdge, carried);
+        int spent0 = blSizeSpent(boxes, lines, facts, model, brk, tokens, box, carried);
+        int spent = Lu.luMax(spent0, blItemSpent(boxes, facts, model, tokens, box, carried));
+        int iends = (1 - spent) * blItemBoxEnds(boxes, kids, facts, model, brk, tokens, box, room, walking, cut, stopped, pending, kind, topEdge, carried);
+        int ends0 = blSizeEnds(boxes, lines, facts, model, brk, box, broken, spent, room, topEdge, carried);
+        int ends = Lu.luMax(ends0, iends);
         int mover = blMaxOver(model, box, maxonly, maxcarried, stopped, Lu.luMax(sizedPara, Lu.luAdd(content, endEdge)), topEdge, endEdge);
         int bsize1 = blOverflowSize(model, brk, box, spent, ends, blSplitPick(splits, room, blBrokenSize(broken, sized, room, minfills)), topEdge, carried);
         int mfixed = blMaxFixed(model, brk, box, mover, maxcarried, topEdge, room);
         int bsize = blMaxOverSize(model, brk, box, mover, mfixed, maxcarried, topEdge, bsize1);
-        int filled = blBreakFill(boxes, facts, tokens, box, room, walking, cut, stopped, pending, kind, ((splits + broken) + spent) + mfixed, bsize);
-        int consumed = blConsumedOut(model, brk, box, ((splits + broken) + spent) + blMaxStops(maxonly, stopped), bsize, topEdge, Lu.luMax(carried, maxcarried));
+        int filled = blBreakFill(boxes, facts, tokens, box, room, walking, cut, stopped, pending, kind, (((splits + broken) + spent) + mfixed) + iends, bsize);
+        int consumed = blConsumedOut(model, brk, box, (((splits + broken) + spent) + iends) + blMaxStops(maxonly, stopped), bsize, topEdge, Lu.luMax(carried, maxcarried));
         int pconsumed = blMinPendConsumed(facts, model, brk, box, stopped, pending, filled, topEdge, room, carried);
         int fstop = blSplitPick(splits, blEndToken(boxes, lines, box) + 1, blCutToken(cut, blFinalStop(boxes, lines, box, stopped, pending)));
         int through = Adjoin.ajThrough(boxes, kids, facts, box) * (1 - kidclear);

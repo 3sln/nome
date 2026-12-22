@@ -3162,8 +3162,15 @@ consumes its own height so its parent carries on past it (`bl-overflows`), and
 its continuation is the items' rest over no extent of its own (`bl-col-spent`;
 the items after a column's cut item that fit the room stay on its page, each
 cut too where its own overflow passes the room, and the continuation lays out
-only the items that stopped, D1531, `bl-col-cut-token`; where a later item does
-not fit it and those after it follow the rest) -- the flex app shell
+only the items that stopped, D1531, `bl-col-cut-token`; D1777: as block flow
+does, css-flexbox-1 12 -- each stopped item's rest at the continuation's top,
+overlapping, with no extent or background of its own (its box ended on the
+page it stopped on; a cut item's fragment is its flexed box, its content past
+it in its reach, `bl-col-box-size`), and a later item that does not fit is
+placed as a block would be, breaking inside or in its slack or going on whole,
+the items after it following it (`bl-col-rest-cross`, the column's token
+`bl-col-mixed-token` of the index its in-flow walk resumes at, in a column
+whose height the cut keeps or an `auto` one; `bl-col-rests-top`)) -- the flex app shell
 `html, body { height: 100% } body { display: flex; flex-direction: column }
 main { flex: 1 }` printed one page and lost the rest. A grid too (D1527,
 `bl-grid-flows`): a definite one whose rows fit the room lays every item out as
@@ -3302,6 +3309,13 @@ block does (not a size-contained one, which is monolithic; `bl-item-carries`:
 rest of its size (a `height: 200px` item broken 60px down is 140px there; it
 showed its whole height again, or its lines' rest, and one whose only child
 broke moved whole), a grid's row on the continuation sized by that rest.
+Since D1778 one whose size (or what is left of it) ENDS inside the room while
+its content breaks past it ends there, at that size and its whole end edge
+(`bl-item-box-ends`, as a block's `bl-size-ends`), consuming it, and a
+continuation with it all consumed is nought tall (`bl-item-spent`): its
+content past its box is a parallel flow (css-break-3 2.1), where it filled the
+room (`bl-break-fill`) and was laid out content-sized again on every later
+page -- a `height: 20px` item's background round its child's three pages.
 Since D1696 one whose LINES break there is sized by its box model on that
 first fragment too (`bl-item-broke-whole`), so it fills the room rather than
 its lines' height (40px of a 50px room, its continuation 160px; a block's and
