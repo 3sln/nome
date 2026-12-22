@@ -1068,7 +1068,10 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   consumed across fragments, a float taller than a page broken with its
   definite size, and a sliced inline-block drawn on every page (D1746,
   D1747); a float a fresh page holds broken at the page's end and the
-  lines beside its rest banded by it (D1752, D1753).
+  lines beside its rest banded by it (D1752, D1753), an absolute box
+  crossing a column foot continued in the next column or on the next
+  page (D1797), and nested absolute boxes on vertical pages placed
+  from their containing block's logical origin (D1798).
   Left (parking lot "B25 leftovers", one list since D1529/D1530, and slices 1
   and 2's lots): multicol baseline, scroll containers and min-content width,
   `wrap-flow` (`float-offset` done in D1419), wrapping orthogonal multicol, a split wrapping column's
@@ -18084,7 +18087,9 @@ issues if nome ever needs them.
   D1765; D1788 did (81); 20 items left after D1788; D1777 did (1) (the
   stopped items' stacked rests and the later items after a cut item) and
   dropped it, logging (84) and (85); D1778 did (84)'s item box (kept for
-  its continuation's overflow); 21 items left after D1778).
+  its continuation's overflow); 21 items left after D1778. D1797 did
+  (13)'s column walk for a whole containing block and D1798 closed (20);
+  20 items left after D1798).
   Slices 1
   and 2's lots above stay as they were. Roughly most valuable first for
   print.
@@ -18197,31 +18202,18 @@ issues if nome ever needs them.
     paints at scale 1 (small: widen `pd-vector-transform`'s bound).
   - ABSOLUTE BOXES ACROSS PAGES.
     (13) {IMPACT A, rank 7: misplaced -- an absolute box in a multicol column past its foot (the definite form DONE in D1731); LEFT the general form; rare; not for 0.1.0} [D1493 (a), D1503 (b)] An absolute box whose containing block is
-    inside a multicol column, past that column, stays drawn past the column's
-    foot: the next fragmentainer is the next column, and `rd-abs-pages` walks
-    pages only. RE-PROBED IN D1719 (mcabs-mcabs5): local headless Chrome
-    balances the columns so the box fits (mcabs: 95px, nome 70px). D1719
-    called that Chrome's choice; RE-DECIDED IN D1731 from the spec text:
-    css-multicol-1 2 is normative, "Out-of-flow descendants of a
-    multi-column container do affect column balancing, and the block-size of
-    the multi-column container". DONE in D1731 for the DEFINITE FORM
-    (`bl-mc-oof-reach`, `lo-oof-facts`; data/d1730/chrome.txt mcabs,
-    mcabs3, mcabs5, mc6, mc7, mc10, mc11, mc13, mc14, mc17 equal Chrome's,
-    mc12 but for a border's antialiasing): a box whose containing block is
-    its positioned parent block, with a length `top` and a definite height
-    or a length `bottom`, counts in the balancing search -- placed against
-    its containing block as if the flow were continuous (css-position-3
-    4.4), a candidate at which it reaches past what the columns from its
-    own on hold is refused, and an unbounded measure is as tall as its
-    reach. LEFT (the general form): a box of an `auto` height laid out for
-    its reach (mc9, Chrome 95px), a containing block further up than the
-    parent, an `auto`-height containing block resumed from an earlier
-    column, vertical modes, and DRAWING a box that reaches past its own
-    column's foot in the next column, as css-position-3 4.4 breaks it
-    (mc8, mc16, mc18, mc19: Chrome fragments the box into the next column;
-    nome draws it down its own) or on the next page (mc20: drawn nowhere).
-    The drawing is `rd-abs-pages`' column geometry per fragment; medium to
-    large.
+    inside a multicol column. D1731 counts definite reach in balancing
+    (css-multicol-1 §2, data/d1730/chrome.txt). D1797 follows the columns
+    for an unclipped box with an in-flow containing block wholly in one
+    horizontal column (css-position-3 §4.4). mc8 and mc18 split, mc16 and
+    mc19 move, mc20 reaches the next page (data/d1797/chrome.txt).
+    LEFT (medium each): balancing an auto height (mc9 needs the box's own
+    layout), looking past the parent to the containing block and tracking
+    a resumed auto height. Drawing past a split containing block or through
+    a clip needs the originating fragment from `rd-abs-move` and per-column
+    clip geometry. Large: creating additional fragmentainers for overflow
+    beyond the existing columns, nested absolute continuations and vertical
+    columns (carry their own fragmentainer chain through placement).
     (14) {IMPACT A, rank 8: misplaced by an edge in `clone` and foot-exact cases; rare} [D1491 (b), D1493 (c)] A `clone` containing block's repeated top edge
     is not added on the stitched axis a broken containing block's box is
     walked on; a static position after a sibling ending exactly at a page's
@@ -18252,10 +18244,10 @@ issues if nome ever needs them.
     flow -- and turned onto its axes, for an `rtl` frame (o2, o6-o8: drawn
     nowhere at main), a positioned ancestor between (o3, o5, o9-o11) and a
     horizontal frame on a vertical page (o4, o12, o13).
-    (20) {IMPACT A, rank 11: misplaced on vertical pages of mixed widths; very rare} [slice 5 (c)] An out-of-flow containing block's own placement is
-    read as a logical point (`rd-cb-origin`), and a vertical page's box moved
-    to a later page is turned within the first page area's width (pages of
-    other widths off by the difference).
+    (20) DONE in D1798 and dropped (data/d1797/chrome.txt). The origin
+    of an absolute containing block is read back in logical coordinates.
+    A vertical-rl child 45px from block-start on a narrower second page
+    is turned in that page's width (mixed, x = 300 - 45 - 20 = 235px).
   - BREAK AVOIDANCE.
     (22) {IMPACT A, rank 6: blank space -- an empty fragment at a page top under an `avoid`; rare; not for 0.1.0} [D1457 (c), slice 3 (d)] A box that stops before its `avoid` first
     child is moved whole only where something precedes it; at a page top
@@ -21009,3 +21001,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1794 | DEFEND EMISSION ALLOCATION PER STREAM AND MEASURE FIVE WORKLOADS | Engine counts incremental bytes allocated by Emit from 32 to 128 small filtered pages and checks 128 masks. Fixed 62,676 bytes/page vs 160 KiB bound, fresh state per plane 588,142 RED. Both mutants reached generated Go and compiled. Five interleaved pairs on 84bd9e377, minimum user + sys and allocated MB (scale-hunt §21 and data/d1793/perf.txt). Filtered emission Go 0.658→0.551 s, 1,538→491 MB and Rust 0.371→0.352 s, 1,414→432 MB. Whole-process CPU Go/Rust on 100 small docs 0.898→0.923/0.501→0.493 s and book24 1.046→1.054/0.560→0.561 s. Also measured 800 masks and the single financial table targeting 2,000 pages. Local four-cohort inventory against main 84bd9e377 (the remote launcher requires a prohibited push), 1,834 inputs, 14,672 renders, zero changed, four hosts agree, balanced, PASS (data/d1793/inventory-summary.json). Green locally on the rebased tree including engine with required tools (7,241 checks), unit (1,828 laws each in Go, Rust and C#), every reach gate including both driverdocs forms, limits, identity, driver, check, harnesses, settings, cli (catalogue regeneration skipped, cache absent), fontsubset, paint, filter, mask, acceptance --verify, conformsweep, fuzz-replay, dart, embedders, xhtml, svgprofile, svgmask, svgout, conform, docs --check, package-check, cheap sweep, research-index and drift. No new kin issues. |
 | [x] | D1795 | ST40 — BATCH CASCADE WINNERS, SHORTEN LAYOUT TABLE RECORDS AND SHARE FOOTNOTE LENGTHS | The cascade packs complete element runs in batches of 512, preserving row order and comparing all fields across batches. Layout keeps 12 fields plus the tag on table parts and all fields on the grid. The painter keeps full records. Flow and replay pass document style representatives to each metrics-key fill. Optional cold records grow by checked append, so the clamp follows the 28-cell dense stride. Updated the limit surface and generated docs. The engine row measures 2,048 → 16,384 siblings and 64 → 512 table rows. Compiled mutants failed on cascade scratch (1× → 8×, bound 3), length slope (1 → 196 cells/node, bound 16), the old grant against measured model growth, and table overhead (2 → 16 cells/object, bound 6). The kin law compares all fields with full records. Go render CPU medians in five interleaved pairs, before → after (seconds), small40 0.972 → 1.003 (ten more pairs 0.998 → 0.998), book24 1.094 → 1.092, table2000 2.057 → 2.056, note50k 1.262 → 0.854. Scale-hunt §22 and data/d1795. |
 | [x] | D1796 | ST40 — REPROBE THREE NODE CEILINGS AND SIZE THE GAP TO 100 MILLION | The D1691 Go driver probe with exact peak lengths gives effective arena projections of 29.83M → 62.14M for the owner's single table, 10.96M → 76.70M for the inline note and 29.83M → 53.69M for a CSS mask referencing SVG. The remaining budget is 21.47 cells/node or 599 cells per table row per arena. Remote inventory run 51007012777 against 6a5c13e81, 1,834 byte-identical inputs, zero changes, four hosts agree (data/d1795/inventory-summary.json). All ten gates in that run and 93 local gates passed including engine with required tools (7,241 rows), both driverdocs forms, acceptance, docs and package checks. No new kin problems. See data/d1795/gates.txt, ST40 (a) and scale-hunt §22. |
+| [x] | D1797 | AN ABSOLUTE BOX CONTINUES IN THE NEXT COLUMN AND ON THE NEXT PAGE | B25 (13), css-position-3 §4.4. For an unclipped box with a whole in-flow containing block in horizontal multicol, `bl-multicol` saves the accepted column height below the grid and repeat encodings. `rd-abs-columns` walks the multicol's flow placements from the containing column in pitch order, leftward for RTL. Each copy shows its own band. The old D1731 rows pinned the unfragmented placement at y=300 instead of 135 in column two and a single fill across the 70px cut instead of 10px then 20px. New engine rows red on 11fe4dc6a cover a start on the cut, padded columns with gaps both ways and mc20's missing box on page two. Wrong RTL translation and subtracting pitch instead of height both went red. See docs/research/data/d1797 for both decisions. All 19 local headless Chrome comparisons agree on page count, colour bounds and pixel counts (15 differed before). Run 51024268261, all 1,834 inventory PDFs byte-identical on four hosts, WPT unchanged at 269/321 with two skips, reftest unchanged at 21/21. |
+| [x] | D1798 | A NESTED ABSOLUTE BOX ON A VERTICAL PAGE USES ITS PARENT'S LOGICAL ORIGIN | B25 (20), css-position-3 §2.1. Invert the parent's physical placement in the frame that placed it before adding the border and solving the child. The page walk turns the result in the destination width. Engine vertical-rl and vertical-lr cases include a child lost past the first page, a cut through it and a narrower second page. Swapping x and y in the inverse went red on all six. For D1797 and D1798, Go one-process user + system seconds (six interleaved pairs, min/median before → after) on 100 smalldocs.sh inputs 0.880/0.903 → 0.879/0.897 and a 24-chapter, 192-page bench book 1.054/1.071 → 1.047/1.058. Both decisions passed the engine (7,251/7,251 with tools required), unit (1,829 laws), the usual and reachable sets including the host gates and both driverdocs forms, acceptance (72/72), conformsweep and packaging. The CLI gate skipped optional catalogue regeneration without a cached catalogue. No kin problems. 20 B25 items remain. |

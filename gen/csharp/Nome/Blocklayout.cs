@@ -14830,6 +14830,13 @@ internal static class Blocklayout {
         int ebe = BlEdgeEnd(model, brk, box, @out);
         int frag = BlFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, count, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), @out);
         Port.CellsDrop(kidbuf, kmark);
+        // D1797: retain the accepted column height for absolute boxes.
+        // The container can be taller (definite height) or shorter
+        // (sequential fill). Multicol has no grid progress or repeat
+        // flag, so encode a positive room below both sentinels.
+        if (h > 0) {
+            Fragment.FrGridReachSet(frags, frag, -1 - h);
+        }
         // A DEFINITE HEIGHT IS CONSUMED ACROSS FRAGMENTS (B8, css-break-3
         // 4.4, D1215's rule): the next fragment's columns are what is
         // left of it.

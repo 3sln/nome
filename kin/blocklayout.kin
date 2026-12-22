@@ -14732,6 +14732,11 @@
                                span count (fr-no-baseline) (fr-no-baseline)
                                out)]
         (cells-drop kidbuf kmark)
+        (comment "D1797: retain the accepted column height for absolute boxes.")
+        (comment "The container can be taller (definite height) or shorter")
+        (comment "(sequential fill). Multicol has no grid progress or repeat")
+        (comment "flag, so encode a positive room below both sentinels.")
+        (if (> h 0) (fr-grid-reach-set frags frag (- -1 h)))
         (comment "A DEFINITE HEIGHT IS CONSUMED ACROSS FRAGMENTS (B8, css-break-3")
         (comment "4.4, D1215's rule): the next fragment's columns are what is")
         (comment "left of it.")

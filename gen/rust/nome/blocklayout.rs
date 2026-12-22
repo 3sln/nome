@@ -14853,6 +14853,13 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     let ebe: i32 = bl_edge_end(model, brk, r#box, out);
     let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, ebs + (content + ebe), mode, span, count, fr_no_baseline(), fr_no_baseline(), out);
     crate::port::cells_drop(kidbuf, kmark);
+    // D1797: retain the accepted column height for absolute boxes.
+    // The container can be taller (definite height) or shorter
+    // (sequential fill). Multicol has no grid progress or repeat
+    // flag, so encode a positive room below both sentinels.
+    if h > 0 {
+        fr_grid_reach_set(frags, frag, -1 - h);
+    }
     // A DEFINITE HEIGHT IS CONSUMED ACROSS FRAGMENTS (B8, css-break-3
     // 4.4, D1215's rule): the next fragment's columns are what is
     // left of it.

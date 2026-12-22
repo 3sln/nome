@@ -8656,14 +8656,14 @@ final class Round {
         }
         return 0;
     }
-    public static int rdCbOrigin(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, Port.Cells model, Port.Cells facts, Port.Cells placed, int cb, int block) {
+    public static int rdCbOrigin(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells fix, Port.Cells model, Port.Cells facts, Port.Cells placed, int cb, int block, int mode, int avail, int room) {
         // Where a containing block's padding box starts in its page area,
         // logically: its first fragment carried up the fragment tree, plus
         // its border. A containing block that is itself out of flow is the
         // root of a tree of its own, and an earlier turn of `rd-absolute`
-        // placed it -- so its placement is the answer, which is a physical
-        // point and the same as the logical one in `horizontal-tb`. Nought
-        // for the initial containing block.
+        // placed it. D1798: undo `rd-fx-one`'s turn from logical to physical
+        // in that same frame before adding the border. Both placements are
+        // still in the first page frame until `rd-abs-pages` moves them.
         // 
         // AND THE BORDER IS THE PHYSICAL LEFT ONE (P3.16 RTL): `at` is
         // carried line-left by construction (D1007), so the border taking
@@ -8694,10 +8694,18 @@ final class Round {
             int i = 0;
             while (i < n) {
                 if (rdFpAt(placed, i, rdFpBox()) == cb) {
+                    int x = rdFpAt(placed, i, rdFpInline());
+                    int y = rdFpAt(placed, i, rdFpBlock());
+                    int pw = Geom.gmWidth(avail, room, mode);
+                    int ph = Geom.gmHeight(avail, room, mode);
+                    int wi = Fragment.frAt(frags, f, Fragment.ffInlineSize());
+                    int hb = Fragment.frAt(frags, f, Fragment.ffBlockSize());
+                    int cw = Geom.gmWidth(wi, hb, mode);
+                    int ch = Geom.gmHeight(wi, hb, mode);
                     if (block == 1) {
-                        at = rdFpAt(placed, i, rdFpBlock());
+                        at = Geom.gmBlockOffset(x, y, mode, Wm.wmLtr(), pw, ph, cw, ch);
                     } else {
-                        at = rdFpAt(placed, i, rdFpInline());
+                        at = Geom.gmInlineOffset(x, y, mode, Wm.wmLtr(), pw, ph, cw, ch);
                     }
                 }
                 i += 1;
@@ -8985,8 +8993,8 @@ final class Round {
                 // area's corner, so every absolute box sat as if its
                 // containing block were at the top of the page.
                 int page = rdAbsPage(placed, state, cb);
-                int oi = rdCbOrigin(frags, links, pix, fix, model, facts, placed, cb, 0);
-                int ob = rdCbOrigin(frags, links, pix, fix, model, facts, placed, cb, 1);
+                int oi = rdCbOrigin(frags, links, pix, fix, model, facts, placed, cb, 0, mode, avail, room);
+                int ob = rdCbOrigin(frags, links, pix, fix, model, facts, placed, cb, 1, mode, avail, room);
                 int irow = rdIcbRow(boxes, icb, cb);
                 // D1447: AN INLINE CONTAINING BLOCK has no fragment, and
                 // `ir-cb-rects` made its rectangle from its line pieces
@@ -9377,7 +9385,8 @@ final class Round {
         // D1493: 1 when containing block `cb` is IN THE FLOW, its
         // fragments the pages' only -- a box of the flow's pages (`state`),
         // placed, a fragment with a parent, no multicol container above
-        // it -- and no box from `box`'s parent to the root that clips
+        // it -- or 2 plus the enclosing multicol box number for a column
+        // walk (D1797) -- and no box from `box`'s parent to the root that clips
         // overflow lacks a placement in the flow (`rd-abs-clip-last`).
         // D1503: A CLIPPING ANCESTOR NO LONGER REFUSES IT (it held every
         // absolute box under a clearfix `overflow: hidden` wrapper on its
@@ -9417,7 +9426,7 @@ final class Round {
         while ((at >= 0) && (steps < Port.cellsLen(parents))) {
             if (above == 1) {
                 if (Multicol.muIsMulticol(Blocklayout.bmAt(model, at, Blocklayout.bmMcWidth()), Blocklayout.bmAt(model, at, Blocklayout.bmMcCount())) == 1) {
-                    return 0;
+                    return 2 + at;
                 }
             }
             if (at == cb) {
@@ -9427,6 +9436,128 @@ final class Round {
             steps += 1;
         }
         return 1;
+    }
+    public static int rdSlColumn(Port.Cells frags, Port.Cells links, Port.Cells model, int fp, int slot, int rtl) {
+        // The inline offset, from `fp`'s content edge, of the start of the
+        // column holding child `slot` when `fp` is a multicol container's
+        // fragment (its children's links carry `col * pitch`, `bl-mc-run`),
+        // else nought.
+        // D1493: AN `rtl` CONTAINER (`rtl` 1)'s columns run from its right
+        // content edge and its links are line-left (D1007): the column is
+        // how far the child's right edge is from that edge, in pitches.
+        int pbox = Fragment.frAt(frags, fp, Fragment.ffBox());
+        if (Multicol.muIsMulticol(Blocklayout.bmAt(model, pbox, Blocklayout.bmMcWidth()), Blocklayout.bmAt(model, pbox, Blocklayout.bmMcCount())) == 0) {
+            return 0;
+        }
+        int es = Blocklayout.bmAt(model, pbox, Blocklayout.bmEdgesInlineStart());
+        int u = (Fragment.frAt(frags, fp, Fragment.ffInlineSize()) - es) - Blocklayout.bmAt(model, pbox, Blocklayout.bmEdgesInlineEnd());
+        int pitch = Blocklayout.blMcWidth(model, pbox, u) + Lu.luClamp(Blocklayout.bmAt(model, pbox, Blocklayout.bmMcGap()));
+        int kx = Fragment.frChildInline(frags, links, fp, slot) - es;
+        if (rtl == 1) {
+            int kid = Fragment.frChild(frags, links, fp, slot);
+            kx = (u - (Fragment.frChildInline(frags, links, fp, slot) - Blocklayout.bmAt(model, pbox, Blocklayout.bmEdgesInlineEnd()))) - Fragment.frAt(frags, kid, Fragment.ffInlineSize());
+        }
+        if ((pitch <= 0) || (kx < pitch)) {
+            return 0;
+        }
+        return (kx / pitch) * pitch;
+    }
+    public static int rdAbsColumns(Port.Cells frags, Port.Cells links, Port.Cells pix, Port.Cells model, Port.Cells facts, Port.Cells brk, Port.Cells flow, Port.Cells fch, Port.Cells placed, int row, int cb, int mc, Port.Cells bands) {
+        int first = rdFchHead(fch, cb);
+        int start = rdFchHead(fch, mc);
+        int r = start;
+        int rtl = 0;
+        if ((first < 0) || (start < 0)) {
+            return 0;
+        }
+        // rd-abs-move already shifted a split containing block by its
+        // fragment offsets. Do not carry it a second time.
+        if (rdFchNext(fch, first) >= 0) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, mc, Adjoin.afDir()) != Wm.wmLtr()) {
+            rtl = 1;
+        }
+        int child = rdFpAt(flow, first, rdFpFrag());
+        int parent = rdParentIx(frags, links, pix, child);
+        while ((parent >= 0) && (Fragment.frAt(frags, parent, Fragment.ffBox()) != mc)) {
+            child = parent;
+            parent = rdParentIx(frags, links, pix, child);
+        }
+        if (parent < 0) {
+            return 0;
+        }
+        while ((r >= 0) && (rdFpAt(flow, r, rdFpFrag()) != parent)) {
+            r = rdFchNext(fch, r);
+        }
+        if (r < 0) {
+            return 0;
+        }
+        int slot = rdSlotOf(frags, links, parent, child);
+        int off = rdSlColumn(frags, links, model, parent, slot, rtl);
+        int f = rdFpAt(placed, row, rdFpFrag());
+        int height = Fragment.frAt(frags, f, Fragment.ffBlockSize());
+        int dx = rdFpAt(placed, row, rdFpInline()) - rdFpAt(flow, r, rdFpInline());
+        int dy = rdFpAt(placed, row, rdFpBlock());
+        int initial = 1;
+        int steps = 0;
+        if (rtl == 1) {
+            dx += off;
+        } else {
+            dx -= off;
+        }
+        while ((r >= 0) && (steps < rdAbsCap())) {
+            int g = rdFpAt(flow, r, rdFpFrag());
+            int room = -1 - Fragment.frAt(frags, g, Fragment.ffGridReach());
+            int inner = (Fragment.frAt(frags, g, Fragment.ffInlineSize()) - Blocklayout.bmAt(model, mc, Blocklayout.bmEdgesInlineStart())) - Blocklayout.bmAt(model, mc, Blocklayout.bmEdgesInlineEnd());
+            int pitch = Blocklayout.blMcWidth(model, mc, inner) + Lu.luClamp(Blocklayout.bmAt(model, mc, Blocklayout.bmMcGap()));
+            int count = Blocklayout.blMcColumns(model, mc, inner);
+            int resumed = 0;
+            int col = 0;
+            if ((room <= 0) || (pitch <= 0)) {
+                return 0;
+            }
+            if (r != start) {
+                resumed = 1;
+            }
+            int top = rdFpAt(flow, r, rdFpBlock()) + Blocklayout.blEdgeStart(model, brk, mc, resumed);
+            if (initial == 1) {
+                dy -= top;
+                col = off / pitch;
+                initial = 0;
+            }
+            while ((col < count) && (steps < rdAbsCap())) {
+                if (dy < room) {
+                    int shift = col * pitch;
+                    int lo = 0;
+                    if (rtl == 1) {
+                        shift = 0 - shift;
+                    }
+                    if (Port.cellsLen(bands) > 0) {
+                        lo = 0 - dy;
+                    }
+                    Port.cellsPush(bands, rdFpAt(flow, r, rdFpPage()));
+                    Port.cellsPush(bands, (rdFpAt(flow, r, rdFpInline()) + dx) + shift);
+                    Port.cellsPush(bands, top + dy);
+                    Port.cellsPush(bands, lo);
+                    Port.cellsPush(bands, room - dy);
+                    if ((dy + height) <= room) {
+                        return 1;
+                    }
+                }
+                dy -= room;
+                col += 1;
+                steps += 1;
+            }
+            r = rdFchNext(fch, r);
+        }
+        // No more columns. Keep any remaining overflow on the last
+        // one reached, never discard a piece at the end of the walk.
+        if (Port.cellsLen(bands) > 0) {
+            Port.cellsSet(bands, Port.cellsLen(bands) - 1, height);
+            return 1;
+        }
+        return 0;
     }
     public static int rdAbsPages(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells placed, Port.Cells abstokens, Port.Cells cands, Port.Cells poi, Port.Cells pob, Port.Cells parents, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells abs, Port.Cells posn, Port.Cells oclip, Port.Cells sizes, Port.Cells state, Port.Cells flow, int avail, int room, int next, int mode, int dir) {
         // B2 (D1298): AN ABSOLUTE BOX OF THE INITIAL CONTAINING BLOCK BELOW
@@ -9500,13 +9631,15 @@ final class Round {
                 if ((((crow >= 0) && (crow < rows)) && (cf >= 0)) && (rdAbsUnclipped(parents, posn, abs, oclip, nest, jbox, jcb) == 1)) {
                     jnest = 1;
                     jlim = rdAbsCbLim(abs, lims, jcb);
-                    joi = rdCbOrigin(frags, links, pix, fix, model, facts, placed, jcb, 0);
+                    joi = rdCbOrigin(frags, links, pix, fix, model, facts, placed, jcb, 0, mode, avail, room);
                     jw = Positioned.poCbInline(frags, model, cf);
                     jh = Positioned.poCbBlock(frags, model, cf);
-                } else if ((crow < 0) && (rdAbsInflow(frags, links, pix, fix, fch, model, parents, oclip, state, flow, jbox, jcb) == 1)) {
-                    jnest = 1;
+                } else if (crow < 0) {
+                    jnest = rdAbsInflow(frags, links, pix, fix, fch, model, parents, oclip, state, flow, jbox, jcb);
+                }
+                if ((crow < 0) && (jnest > 0)) {
                     jlim = rdAbsClipLast(parents, oclip, flow, jbox);
-                    joi = rdCbOrigin(frags, links, pix, fix, model, facts, placed, jcb, 0);
+                    joi = rdCbOrigin(frags, links, pix, fix, model, facts, placed, jcb, 0, mode, avail, room);
                     jw = Positioned.poCbInline(frags, model, cf);
                     int firstJh = Positioned.poCbBlock(frags, model, cf);
                     jh = rdAbsTall(frags, model, flow, fch, jcb, firstJh);
@@ -9528,6 +9661,29 @@ final class Round {
             int cw = Port.cellsAt(nest, (i * 4) + 2);
             int ch = Port.cellsAt(nest, (i * 4) + 3);
             int lim = Port.cellsAt(lims, i);
+            if (((nested >= 2) && (mode == Wm.wmHorizontalTb())) && ((lim == -1) && ((row >= 0) && (row < rows)))) {
+                Port.Cells bands = Port.newCells();
+                int k = 0;
+                if (rdAbsColumns(frags, links, pix, model, facts, brk, flow, fch, placed, row, cb, nested - 2, bands) == 1) {
+                    while (k < Port.cellsLen(bands)) {
+                        int pg = Port.cellsAt(bands, k);
+                        int dest = row;
+                        int frag = rdFpAt(placed, row, rdFpFrag());
+                        if (k > 0) {
+                            dest = rdFpCount(placed);
+                            frag = rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, pg, i, cw, ch, mode, dir, coi, 0, avail, room);
+                        }
+                        int base = dest * rdFpStride();
+                        Port.cellsSet(placed, base + rdFpPage(), pg);
+                        Port.cellsSet(placed, base + rdFpInline(), Port.cellsAt(bands, k + 1));
+                        Port.cellsSet(placed, base + rdFpBlock(), Port.cellsAt(bands, k + 2));
+                        if (Port.cellsLen(bands) > 5) {
+                            Blocklayout.blBand(frags, links, frag, Port.cellsAt(bands, k + 3), Port.cellsAt(bands, k + 4));
+                        }
+                        k += 5;
+                    }
+                }
+            }
             if ((cb < 0) || (nested == 1)) {
                 if ((row >= 0) && (row < rows)) {
                     int f = rdFpAt(placed, row, rdFpFrag());
@@ -9604,31 +9760,6 @@ final class Round {
             k += 1;
         }
         return best;
-    }
-    public static int rdSlColumn(Port.Cells frags, Port.Cells links, Port.Cells model, int fp, int slot, int rtl) {
-        // The inline offset, from `fp`'s content edge, of the start of the
-        // column holding child `slot` when `fp` is a multicol container's
-        // fragment (its children's links carry `col * pitch`, `bl-mc-run`),
-        // else nought.
-        // D1493: AN `rtl` CONTAINER (`rtl` 1)'s columns run from its right
-        // content edge and its links are line-left (D1007): the column is
-        // how far the child's right edge is from that edge, in pitches.
-        int pbox = Fragment.frAt(frags, fp, Fragment.ffBox());
-        if (Multicol.muIsMulticol(Blocklayout.bmAt(model, pbox, Blocklayout.bmMcWidth()), Blocklayout.bmAt(model, pbox, Blocklayout.bmMcCount())) == 0) {
-            return 0;
-        }
-        int es = Blocklayout.bmAt(model, pbox, Blocklayout.bmEdgesInlineStart());
-        int u = (Fragment.frAt(frags, fp, Fragment.ffInlineSize()) - es) - Blocklayout.bmAt(model, pbox, Blocklayout.bmEdgesInlineEnd());
-        int pitch = Blocklayout.blMcWidth(model, pbox, u) + Lu.luClamp(Blocklayout.bmAt(model, pbox, Blocklayout.bmMcGap()));
-        int kx = Fragment.frChildInline(frags, links, fp, slot) - es;
-        if (rtl == 1) {
-            int kid = Fragment.frChild(frags, links, fp, slot);
-            kx = (u - (Fragment.frChildInline(frags, links, fp, slot) - Blocklayout.bmAt(model, pbox, Blocklayout.bmEdgesInlineEnd()))) - Fragment.frAt(frags, kid, Fragment.ffInlineSize());
-        }
-        if ((pitch <= 0) || (kx < pitch)) {
-            return 0;
-        }
-        return (kx / pitch) * pitch;
     }
     public static int rdLtrOf(Port.Cells facts, int box) {
         // 1 when `box`'s `direction` is `ltr`.

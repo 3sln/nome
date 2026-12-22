@@ -8688,14 +8688,14 @@ pub(crate) fn rd_abs_page(placed: &mut crate::port::Cells, state: &mut crate::po
     }
     return 0;
 }
-pub(crate) fn rd_cb_origin(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, mut pix: &mut crate::port::Cells, mut fix: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, placed: &mut crate::port::Cells, cb: i32, block: i32) -> i32 {
+pub(crate) fn rd_cb_origin(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, mut pix: &mut crate::port::Cells, mut fix: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, placed: &mut crate::port::Cells, cb: i32, block: i32, mode: i32, avail: i32, room: i32) -> i32 {
     // Where a containing block's padding box starts in its page area,
     // logically: its first fragment carried up the fragment tree, plus
     // its border. A containing block that is itself out of flow is the
     // root of a tree of its own, and an earlier turn of `rd-absolute`
-    // placed it -- so its placement is the answer, which is a physical
-    // point and the same as the logical one in `horizontal-tb`. Nought
-    // for the initial containing block.
+    // placed it. D1798: undo `rd-fx-one`'s turn from logical to physical
+    // in that same frame before adding the border. Both placements are
+    // still in the first page frame until `rd-abs-pages` moves them.
     // 
     // AND THE BORDER IS THE PHYSICAL LEFT ONE (P3.16 RTL): `at` is
     // carried line-left by construction (D1007), so the border taking
@@ -8726,10 +8726,18 @@ pub(crate) fn rd_cb_origin(frags: &mut crate::port::Cells, links: &mut crate::po
         let mut i: i32 = 0;
         while i < n {
             if rd_fp_at(placed, i, rd_fp_box()) == cb {
+                let x: i32 = rd_fp_at(placed, i, rd_fp_inline());
+                let y: i32 = rd_fp_at(placed, i, rd_fp_block());
+                let pw: i32 = gm_width(avail, room, mode);
+                let ph: i32 = gm_height(avail, room, mode);
+                let wi: i32 = fr_at(frags, f, ff_inline_size());
+                let hb: i32 = fr_at(frags, f, ff_block_size());
+                let cw: i32 = gm_width(wi, hb, mode);
+                let ch: i32 = gm_height(wi, hb, mode);
                 if block == 1 {
-                    at = rd_fp_at(placed, i, rd_fp_block());
+                    at = gm_block_offset(x, y, mode, wm_ltr(), pw, ph, cw, ch);
                 } else {
-                    at = rd_fp_at(placed, i, rd_fp_inline());
+                    at = gm_inline_offset(x, y, mode, wm_ltr(), pw, ph, cw, ch);
                 }
             }
             i += 1;
@@ -9017,8 +9025,8 @@ pub fn rd_absolute_range(mut frags: &mut crate::port::Cells, mut links: &mut cra
             // area's corner, so every absolute box sat as if its
             // containing block were at the top of the page.
             let mut page: i32 = rd_abs_page(placed, state, cb);
-            let mut oi: i32 = rd_cb_origin(frags, links, pix, fix, model, facts, placed, cb, 0);
-            let mut ob: i32 = rd_cb_origin(frags, links, pix, fix, model, facts, placed, cb, 1);
+            let mut oi: i32 = rd_cb_origin(frags, links, pix, fix, model, facts, placed, cb, 0, mode, avail, room);
+            let mut ob: i32 = rd_cb_origin(frags, links, pix, fix, model, facts, placed, cb, 1, mode, avail, room);
             let irow: i32 = rd_icb_row(boxes, icb, cb);
             // D1447: AN INLINE CONTAINING BLOCK has no fragment, and
             // `ir-cb-rects` made its rectangle from its line pieces
@@ -9409,7 +9417,8 @@ pub(crate) fn rd_abs_inflow(frags: &mut crate::port::Cells, links: &mut crate::p
     // D1493: 1 when containing block `cb` is IN THE FLOW, its
     // fragments the pages' only -- a box of the flow's pages (`state`),
     // placed, a fragment with a parent, no multicol container above
-    // it -- and no box from `box`'s parent to the root that clips
+    // it -- or 2 plus the enclosing multicol box number for a column
+    // walk (D1797) -- and no box from `box`'s parent to the root that clips
     // overflow lacks a placement in the flow (`rd-abs-clip-last`).
     // D1503: A CLIPPING ANCESTOR NO LONGER REFUSES IT (it held every
     // absolute box under a clearfix `overflow: hidden` wrapper on its
@@ -9449,7 +9458,7 @@ pub(crate) fn rd_abs_inflow(frags: &mut crate::port::Cells, links: &mut crate::p
     while (at >= 0) && (steps < crate::port::cells_len(parents)) {
         if above == 1 {
             if mu_is_multicol(bm_at(model, at, bm_mc_width()), bm_at(model, at, bm_mc_count())) == 1 {
-                return 0;
+                return 2 + at;
             }
         }
         if at == cb {
@@ -9459,6 +9468,128 @@ pub(crate) fn rd_abs_inflow(frags: &mut crate::port::Cells, links: &mut crate::p
         steps += 1;
     }
     return 1;
+}
+pub(crate) fn rd_sl_column(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, fp: i32, slot: i32, rtl: i32) -> i32 {
+    // The inline offset, from `fp`'s content edge, of the start of the
+    // column holding child `slot` when `fp` is a multicol container's
+    // fragment (its children's links carry `col * pitch`, `bl-mc-run`),
+    // else nought.
+    // D1493: AN `rtl` CONTAINER (`rtl` 1)'s columns run from its right
+    // content edge and its links are line-left (D1007): the column is
+    // how far the child's right edge is from that edge, in pitches.
+    let pbox: i32 = fr_at(frags, fp, ff_box());
+    if mu_is_multicol(bm_at(model, pbox, bm_mc_width()), bm_at(model, pbox, bm_mc_count())) == 0 {
+        return 0;
+    }
+    let es: i32 = bm_at(model, pbox, bm_edges_inline_start());
+    let u: i32 = (fr_at(frags, fp, ff_inline_size()) - es) - bm_at(model, pbox, bm_edges_inline_end());
+    let pitch: i32 = bl_mc_width(model, pbox, u) + lu_clamp(bm_at(model, pbox, bm_mc_gap()));
+    let mut kx: i32 = fr_child_inline(frags, links, fp, slot) - es;
+    if rtl == 1 {
+        let kid: i32 = fr_child(frags, links, fp, slot);
+        kx = (u - (fr_child_inline(frags, links, fp, slot) - bm_at(model, pbox, bm_edges_inline_end()))) - fr_at(frags, kid, ff_inline_size());
+    }
+    if (pitch <= 0) || (kx < pitch) {
+        return 0;
+    }
+    return (kx / pitch) * pitch;
+}
+pub(crate) fn rd_abs_columns(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, mut pix: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, flow: &mut crate::port::Cells, fch: &mut crate::port::Cells, placed: &mut crate::port::Cells, row: i32, cb: i32, mc: i32, mut bands: &mut crate::port::Cells) -> i32 {
+    let first: i32 = rd_fch_head(fch, cb);
+    let start: i32 = rd_fch_head(fch, mc);
+    let mut r: i32 = start;
+    let mut rtl: i32 = 0;
+    if (first < 0) || (start < 0) {
+        return 0;
+    }
+    // rd-abs-move already shifted a split containing block by its
+    // fragment offsets. Do not carry it a second time.
+    if rd_fch_next(fch, first) >= 0 {
+        return 0;
+    }
+    if af_at(facts, mc, af_dir()) != wm_ltr() {
+        rtl = 1;
+    }
+    let mut child: i32 = rd_fp_at(flow, first, rd_fp_frag());
+    let mut parent: i32 = rd_parent_ix(frags, links, pix, child);
+    while (parent >= 0) && (fr_at(frags, parent, ff_box()) != mc) {
+        child = parent;
+        parent = rd_parent_ix(frags, links, pix, child);
+    }
+    if parent < 0 {
+        return 0;
+    }
+    while (r >= 0) && (rd_fp_at(flow, r, rd_fp_frag()) != parent) {
+        r = rd_fch_next(fch, r);
+    }
+    if r < 0 {
+        return 0;
+    }
+    let slot: i32 = rd_slot_of(frags, links, parent, child);
+    let off: i32 = rd_sl_column(frags, links, model, parent, slot, rtl);
+    let f: i32 = rd_fp_at(placed, row, rd_fp_frag());
+    let height: i32 = fr_at(frags, f, ff_block_size());
+    let mut dx: i32 = rd_fp_at(placed, row, rd_fp_inline()) - rd_fp_at(flow, r, rd_fp_inline());
+    let mut dy: i32 = rd_fp_at(placed, row, rd_fp_block());
+    let mut initial: i32 = 1;
+    let mut steps: i32 = 0;
+    if rtl == 1 {
+        dx += off;
+    } else {
+        dx -= off;
+    }
+    while (r >= 0) && (steps < rd_abs_cap()) {
+        let g: i32 = rd_fp_at(flow, r, rd_fp_frag());
+        let room: i32 = -1 - fr_at(frags, g, ff_grid_reach());
+        let inner: i32 = (fr_at(frags, g, ff_inline_size()) - bm_at(model, mc, bm_edges_inline_start())) - bm_at(model, mc, bm_edges_inline_end());
+        let pitch: i32 = bl_mc_width(model, mc, inner) + lu_clamp(bm_at(model, mc, bm_mc_gap()));
+        let count: i32 = bl_mc_columns(model, mc, inner);
+        let mut resumed: i32 = 0;
+        let mut col: i32 = 0;
+        if (room <= 0) || (pitch <= 0) {
+            return 0;
+        }
+        if r != start {
+            resumed = 1;
+        }
+        let top: i32 = rd_fp_at(flow, r, rd_fp_block()) + bl_edge_start(model, brk, mc, resumed);
+        if initial == 1 {
+            dy -= top;
+            col = off / pitch;
+            initial = 0;
+        }
+        while (col < count) && (steps < rd_abs_cap()) {
+            if dy < room {
+                let mut shift: i32 = col * pitch;
+                let mut lo: i32 = 0;
+                if rtl == 1 {
+                    shift = 0 - shift;
+                }
+                if crate::port::cells_len(bands) > 0 {
+                    lo = 0 - dy;
+                }
+                crate::port::cells_push(bands, rd_fp_at(flow, r, rd_fp_page()));
+                crate::port::cells_push(bands, (rd_fp_at(flow, r, rd_fp_inline()) + dx) + shift);
+                crate::port::cells_push(bands, top + dy);
+                crate::port::cells_push(bands, lo);
+                crate::port::cells_push(bands, room - dy);
+                if (dy + height) <= room {
+                    return 1;
+                }
+            }
+            dy -= room;
+            col += 1;
+            steps += 1;
+        }
+        r = rd_fch_next(fch, r);
+    }
+    // No more columns. Keep any remaining overflow on the last
+    // one reached, never discard a piece at the end of the walk.
+    if crate::port::cells_len(bands) > 0 {
+        crate::port::cells_set(bands, crate::port::cells_len(bands) - 1, height);
+        return 1;
+    }
+    return 0;
 }
 pub fn rd_abs_pages(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut abstokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, abs: &mut crate::port::Cells, posn: &mut crate::port::Cells, oclip: &mut crate::port::Cells, sizes: &mut crate::port::Cells, state: &mut crate::port::Cells, flow: &mut crate::port::Cells, avail: i32, room: i32, next: i32, mode: i32, dir: i32) -> i32 {
     // B2 (D1298): AN ABSOLUTE BOX OF THE INITIAL CONTAINING BLOCK BELOW
@@ -9532,13 +9663,15 @@ pub fn rd_abs_pages(mut frags: &mut crate::port::Cells, mut links: &mut crate::p
             if (((crow >= 0) && (crow < rows)) && (cf >= 0)) && (rd_abs_unclipped(parents, posn, abs, oclip, nest, jbox, jcb) == 1) {
                 jnest = 1;
                 jlim = rd_abs_cb_lim(abs, lims, jcb);
-                joi = rd_cb_origin(frags, links, pix, fix, model, facts, placed, jcb, 0);
+                joi = rd_cb_origin(frags, links, pix, fix, model, facts, placed, jcb, 0, mode, avail, room);
                 jw = po_cb_inline(frags, model, cf);
                 jh = po_cb_block(frags, model, cf);
-            } else if (crow < 0) && (rd_abs_inflow(frags, links, pix, fix, fch, model, parents, oclip, state, flow, jbox, jcb) == 1) {
-                jnest = 1;
+            } else if crow < 0 {
+                jnest = rd_abs_inflow(frags, links, pix, fix, fch, model, parents, oclip, state, flow, jbox, jcb);
+            }
+            if (crow < 0) && (jnest > 0) {
                 jlim = rd_abs_clip_last(parents, oclip, flow, jbox);
-                joi = rd_cb_origin(frags, links, pix, fix, model, facts, placed, jcb, 0);
+                joi = rd_cb_origin(frags, links, pix, fix, model, facts, placed, jcb, 0, mode, avail, room);
                 jw = po_cb_inline(frags, model, cf);
                 let first_jh: i32 = po_cb_block(frags, model, cf);
                 jh = rd_abs_tall(frags, model, flow, fch, jcb, first_jh);
@@ -9560,6 +9693,29 @@ pub fn rd_abs_pages(mut frags: &mut crate::port::Cells, mut links: &mut crate::p
         let cw: i32 = crate::port::cells_at(nest, (i * 4) + 2);
         let ch: i32 = crate::port::cells_at(nest, (i * 4) + 3);
         let lim: i32 = crate::port::cells_at(lims, i);
+        if ((nested >= 2) && (mode == wm_horizontal_tb())) && ((lim == -1) && ((row >= 0) && (row < rows))) {
+            let bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut k: i32 = 0;
+            if rd_abs_columns(frags, links, pix, model, facts, brk, flow, fch, placed, row, cb, nested - 2, bands) == 1 {
+                while k < crate::port::cells_len(bands) {
+                    let pg: i32 = crate::port::cells_at(bands, k);
+                    let mut dest: i32 = row;
+                    let mut frag: i32 = rd_fp_at(placed, row, rd_fp_frag());
+                    if k > 0 {
+                        dest = rd_fp_count(placed);
+                        frag = rd_fx_one(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, pg, i, cw, ch, mode, dir, coi, 0, avail, room);
+                    }
+                    let base: i32 = dest * rd_fp_stride();
+                    crate::port::cells_set(placed, base + rd_fp_page(), pg);
+                    crate::port::cells_set(placed, base + rd_fp_inline(), crate::port::cells_at(bands, k + 1));
+                    crate::port::cells_set(placed, base + rd_fp_block(), crate::port::cells_at(bands, k + 2));
+                    if crate::port::cells_len(bands) > 5 {
+                        bl_band(frags, links, frag, crate::port::cells_at(bands, k + 3), crate::port::cells_at(bands, k + 4));
+                    }
+                    k += 5;
+                }
+            }
+        }
         if (cb < 0) || (nested == 1) {
             if (row >= 0) && (row < rows) {
                 let f: i32 = rd_fp_at(placed, row, rd_fp_frag());
@@ -9636,31 +9792,6 @@ pub(crate) fn rd_sl_kid(boxes: &mut crate::port::Cells, frags: &mut crate::port:
         k += 1;
     }
     return best;
-}
-pub(crate) fn rd_sl_column(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, fp: i32, slot: i32, rtl: i32) -> i32 {
-    // The inline offset, from `fp`'s content edge, of the start of the
-    // column holding child `slot` when `fp` is a multicol container's
-    // fragment (its children's links carry `col * pitch`, `bl-mc-run`),
-    // else nought.
-    // D1493: AN `rtl` CONTAINER (`rtl` 1)'s columns run from its right
-    // content edge and its links are line-left (D1007): the column is
-    // how far the child's right edge is from that edge, in pitches.
-    let pbox: i32 = fr_at(frags, fp, ff_box());
-    if mu_is_multicol(bm_at(model, pbox, bm_mc_width()), bm_at(model, pbox, bm_mc_count())) == 0 {
-        return 0;
-    }
-    let es: i32 = bm_at(model, pbox, bm_edges_inline_start());
-    let u: i32 = (fr_at(frags, fp, ff_inline_size()) - es) - bm_at(model, pbox, bm_edges_inline_end());
-    let pitch: i32 = bl_mc_width(model, pbox, u) + lu_clamp(bm_at(model, pbox, bm_mc_gap()));
-    let mut kx: i32 = fr_child_inline(frags, links, fp, slot) - es;
-    if rtl == 1 {
-        let kid: i32 = fr_child(frags, links, fp, slot);
-        kx = (u - (fr_child_inline(frags, links, fp, slot) - bm_at(model, pbox, bm_edges_inline_end()))) - fr_at(frags, kid, ff_inline_size());
-    }
-    if (pitch <= 0) || (kx < pitch) {
-        return 0;
-    }
-    return (kx / pitch) * pitch;
 }
 pub(crate) fn rd_ltr_of(facts: &mut crate::port::Cells, r#box: i32) -> i32 {
     // 1 when `box`'s `direction` is `ltr`.

@@ -7166,7 +7166,7 @@ func main() {
         check("D1731 multicol abspos reach: past its block-start margin",orth(mc31+`">`+cb31+`">`+ab31(`top:60px;height:30px;margin-top:10px`)),"p0 [12800,4480,3200,1920]")
         check("D1731 multicol abspos reach: past its parent's border and its own",orth(mc31+`">`+cb31+`;border-top:10px solid transparent">`+ab31(`top:60px;height:20px;border:5px solid transparent`)),"p0 [12800,4480,3840,1920]")
         check("D1731 multicol abspos reach: a parent inside a wrapper",orth(mc31+`"><div style="height:100px"></div><div><div style="position:relative;height:40px"><div style="position:absolute;width:50px;background:blue;top:60px;height:30px"></div></div></div></div>`),"p0 [12800,4160,3200,1920]")
-        check("D1731 multicol abspos reach: from the first column, its content kept there (330px in two 165px columns; still drawn down its own column, the rest of (13))",orth(mc31+`">`+cb31+`">`+ab31(`top:200px;height:30px`)),"p0 [0,19200,3200,1920]")
+        check("D1731 multicol abspos reach: 330px in two 165px columns, the box at 300 - 165",orth(mc31+`">`+cb31+`">`+ab31(`top:200px;height:30px`)),"p0 [12800,8640,3200,1920]")
         // A containing block RESUMED in the second column (its 40px height
         // split there) is read from where it started, its consumed size above
         // (local headless Chrome keeps the content in the first column, mcabs3).
@@ -7175,9 +7175,33 @@ func main() {
         // below its top fits the stitched flow at 140px columns; read from
         // where it resumed, it would take 180px.
         check("D1731 multicol abspos reach: a containing block split across the columns",orth(mc31+`"><div style="height:100px"></div><div style="position:relative;height:100px;background:blue"><div style="position:absolute;top:150px;width:50px;height:30px"></div></div></div>`),"p0 [0,6400,12800,2560 12800,0,12800,3840]")
-        check("D1731 multicol abspos reach: (control) one past its own column's foot only goes on into the next",orth(mc31+`"><div style="position:relative;height:40px"><div style="position:absolute;width:50px;background:blue;top:60px;height:30px"></div></div><div style="height:100px"></div></div>`),"p0 [0,3840,3200,1920]")
+        check("D1731 multicol abspos reach: (control) 10px in the first column and 20px in the next",orth(mc31+`"><div style="position:relative;height:40px"><div style="position:absolute;width:50px;background:blue;top:60px;height:30px"></div></div><div style="height:100px"></div></div>`),"p0 [0,3840,3200,1920 12800,-640,3200,1920]")
         check("D1731 multicol abspos reach: (control) one inside its column",orth(mc31+`;height:150px">`+cb31+`">`+ab31(`top:10px;height:10px`)),"p0 [12800,2560,3200,640]")
         check("D1731 multicol abspos reach: (control) an auto height with only top is not counted",orth(mc31+`">`+cb31+`">`+`<div style="position:absolute;width:50px;background:blue;top:60px"><div style="height:30px"></div></div></div></div>`),"p0 [12800,5760,3200,1920]")
+        // D1797, CSS Position 3 §4.4. 140px of flow makes two 70px
+        // fragmentainers. Check both placements of the unbroken fill
+        // (each clipped to its own band), and a start exactly at the cut.
+        col97:=func(style,offset string)string{return mc31+style+`"><div style="position:relative;height:40px"><div style="position:absolute;width:50px;height:30px;background:blue;top:`+offset+`px"></div></div><div style="height:100px"></div></div>`}
+        check("D1797 columns: exact cut",orth(col97("","70")),"p0 [12800,0,3200,1920]")
+        check("D1797 columns: padded, with gap",orth(col97(";padding:10px;column-gap:20px","90")),"p0 [13440,1920,3200,1920]")
+        check("D1797 columns: rtl, from the second column's right",orth(col97(";padding:10px;column-gap:20px;direction:rtl","90")),"p0 [8960,1920,3200,1920]")
+        // 80px left on page one. After 100px, top:60px lands at
+        // 160px, the start of page two's first column.
+        check("D1797 columns: into the next page",orth(`<div style="height:320px"></div>`+mc31+`">`+cb31+`"><div style="position:absolute;width:50px;background:blue;top:60px;height:30px"></div></div><div style="height:200px"></div></div>`),"p0 [] p1 [0,0,3200,1920]")
+        // D1798. Position 3 §2.1 resolves insets from the padding box.
+        // Its origin is 30px from block-start and 20px from inline-start.
+        // The child is another 15px and 12px in, respectively.
+        v98:=func(mode,side,off string)string{return orthOn(vp19(mode),`<style>html{writing-mode:vertical-`+mode+`}</style><div style="position:absolute;top:20px;`+side+`:`+off+`px;width:80px;height:100px"><div style="position:absolute;top:12px;`+side+`:15px;width:20px;height:30px;background:blue"></div></div>`)}
+        check("D1798 vertical-rl nested",v98("rl","right","30"),"p0 [21440,2048,1280,1920]")
+        check("D1798 vertical-lr nested",v98("lr","left","30"),"p0 [2880,2048,1280,1920]")
+        check("D1798 vertical-rl nested past page one",v98("rl","right","430"),"p0 [] p1 [21440,2048,1280,1920]")
+        check("D1798 vertical-lr nested past page one",v98("lr","left","430"),"p0 [] p1 [2880,2048,1280,1920]")
+        check("D1798 vertical-rl nested across the break",v98("rl","right","370"),"p0 [-320,2048,1280,1920] p1 [25280,2048,1280,1920]")
+        // The second page is only 300px wide. Read 430px against
+        // the first page, then turn 30 + 15px inside the second.
+        mixed98:=vp19("rl")
+        mixed98.NextRoom=19200
+        check("D1798 vertical-rl nested on a narrower page",orthOn(mixed98,`<style>html{writing-mode:vertical-rl}</style><div style="position:absolute;top:20px;right:430px;width:80px;height:100px"><div style="position:absolute;top:12px;right:15px;width:20px;height:30px;background:blue"></div></div>`),"p0 [] p1 [15040,2048,1280,1920]")
         // D1746 (B25 leftovers (80), css-break-3 5.3: the extent a broken box
         // fills "contributes progress towards any specified limits on the
         // box's block size"): A MINIMUM IS CONSUMED ACROSS FRAGMENTS. A box

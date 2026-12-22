@@ -115,7 +115,7 @@
                                    fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed fr-pf-is-wait fr-note-anchor
                                    fr-push fr-no-baseline ff-mode ff-flow ff-turned-shift ff-consumed ff-grid-reach fr-group-once]]
             [nome.floats :refer [fl-side-frame-start fl-side-frame-end]]
-            [nome.geom :refer [gm-width gm-height gm-x gm-y]]
+            [nome.geom :refer [gm-width gm-height gm-x gm-y gm-inline-offset gm-block-offset]]
             [nome.limits :refer [lk-pages lk-work lk-bound lk-work-charge]]
             [nome.lu :refer [lu-none lu-add lu-sub lu-scale lu-clamp lu-one lu-min
                              lu-max]]
@@ -8606,14 +8606,14 @@
       (return 0))))
 
 (defn ^I32 rd-cb-origin [^Cells frags ^Cells links ^:mut ^Cells pix ^:mut ^Cells fix ^Cells model ^Cells facts
-                         ^Cells placed ^I32 cb ^I32 block]
+                         ^Cells placed ^I32 cb ^I32 block ^I32 mode ^I32 avail ^I32 room]
   (comment "Where a containing block's padding box starts in its page area,")
   (comment "logically: its first fragment carried up the fragment tree, plus")
   (comment "its border. A containing block that is itself out of flow is the")
   (comment "root of a tree of its own, and an earlier turn of `rd-absolute`")
-  (comment "placed it -- so its placement is the answer, which is a physical")
-  (comment "point and the same as the logical one in `horizontal-tb`. Nought")
-  (comment "for the initial containing block.")
+  (comment "placed it. D1798: undo `rd-fx-one`'s turn from logical to physical")
+  (comment "in that same frame before adding the border. Both placements are")
+  (comment "still in the first page frame until `rd-abs-pages` moves them.")
   (comment "")
   (comment "AND THE BORDER IS THE PHYSICAL LEFT ONE (P3.16 RTL): `at` is")
   (comment "carried line-left by construction (D1007), so the border taking")
@@ -8641,9 +8641,17 @@
               ^:mut ^I32 i 0]
           (while (< i n)
             (do (if (== (rd-fp-at placed i (rd-fp-box)) cb)
-                  (if (== block 1)
-                    (set at (rd-fp-at placed i (rd-fp-block)))
-                    (set at (rd-fp-at placed i (rd-fp-inline)))))
+                  (let [^I32 x (rd-fp-at placed i (rd-fp-inline))
+                        ^I32 y (rd-fp-at placed i (rd-fp-block))
+                        ^I32 pw (gm-width avail room mode)
+                        ^I32 ph (gm-height avail room mode)
+                        ^I32 wi (fr-at frags f (ff-inline-size))
+                        ^I32 hb (fr-at frags f (ff-block-size))
+                        ^I32 cw (gm-width wi hb mode)
+                        ^I32 ch (gm-height wi hb mode)]
+                    (if (== block 1)
+                      (set at (gm-block-offset x y mode (wm-ltr) pw ph cw ch))
+                      (set at (gm-inline-offset x y mode (wm-ltr) pw ph cw ch)))))
                 (set i (+ i 1))))))
       (return (+ at edge)))))
 
@@ -8936,8 +8944,8 @@
             (comment "area's corner, so every absolute box sat as if its")
             (comment "containing block were at the top of the page.")
             (let [^:mut ^I32 page (rd-abs-page placed state cb)
-                  ^:mut ^I32 oi (rd-cb-origin frags links pix fix model facts placed cb 0)
-                  ^:mut ^I32 ob (rd-cb-origin frags links pix fix model facts placed cb 1)
+                  ^:mut ^I32 oi (rd-cb-origin frags links pix fix model facts placed cb 0 mode avail room)
+                  ^:mut ^I32 ob (rd-cb-origin frags links pix fix model facts placed cb 1 mode avail room)
                   ^I32 irow (rd-icb-row boxes icb cb)]
               (comment "D1447: AN INLINE CONTAINING BLOCK has no fragment, and")
               (comment "`ir-cb-rects` made its rectangle from its line pieces")
@@ -9286,7 +9294,8 @@
   (comment "D1493: 1 when containing block `cb` is IN THE FLOW, its")
   (comment "fragments the pages' only -- a box of the flow's pages (`state`),")
   (comment "placed, a fragment with a parent, no multicol container above")
-  (comment "it -- and no box from `box`'s parent to the root that clips")
+  (comment "it -- or 2 plus the enclosing multicol box number for a column")
+  (comment "walk (D1797) -- and no box from `box`'s parent to the root that clips")
   (comment "overflow lacks a placement in the flow (`rd-abs-clip-last`).")
   (comment "D1503: A CLIPPING ANCESTOR NO LONGER REFUSES IT (it held every")
   (comment "absolute box under a clearfix `overflow: hidden` wrapper on its")
@@ -9320,12 +9329,117 @@
       (do (if (== above 1)
             (if (== (mu-is-multicol (bm-at model at (bm-mc-width))
                                     (bm-at model at (bm-mc-count))) 1)
-              (return 0)))
+              (return (+ 2 at))))
           (if (== at cb)
             (set above 1))
           (set at (cells-at parents at))
           (set steps (+ steps 1)))))
   (return 1))
+
+(defn ^I32 rd-sl-column [^Cells frags ^Cells links ^Cells model ^I32 fp
+                         ^I32 slot ^I32 rtl]
+  (comment "The inline offset, from `fp`'s content edge, of the start of the")
+  (comment "column holding child `slot` when `fp` is a multicol container's")
+  (comment "fragment (its children's links carry `col * pitch`, `bl-mc-run`),")
+  (comment "else nought.")
+  (comment "D1493: AN `rtl` CONTAINER (`rtl` 1)'s columns run from its right")
+  (comment "content edge and its links are line-left (D1007): the column is")
+  (comment "how far the child's right edge is from that edge, in pitches.")
+  (let [^I32 pbox (fr-at frags fp (ff-box))]
+    (if (== (mu-is-multicol (bm-at model pbox (bm-mc-width))
+                            (bm-at model pbox (bm-mc-count))) 0)
+      (return 0))
+    (let [^I32 es (bm-at model pbox (bm-edges-inline-start))
+          ^I32 u (- (- (fr-at frags fp (ff-inline-size)) es)
+                    (bm-at model pbox (bm-edges-inline-end)))
+          ^I32 pitch (+ (bl-mc-width model pbox u)
+                        (lu-clamp (bm-at model pbox (bm-mc-gap))))
+          ^:mut ^I32 kx (- (fr-child-inline frags links fp slot) es)]
+      (if (== rtl 1)
+        (let [^I32 kid (fr-child frags links fp slot)]
+          (set kx (- (- u (- (fr-child-inline frags links fp slot)
+                             (bm-at model pbox (bm-edges-inline-end))))
+                     (fr-at frags kid (ff-inline-size))))))
+      (if (or (<= pitch 0) (< kx pitch))
+        (return 0))
+      (return (* (quot kx pitch) pitch)))))
+
+;; D1797. The absolute box was solved in its containing block's column.
+;; Walk from there through this multicol's actual flow placements. Return
+;; (page, x, y, band start, band end) for each column the border box meets.
+;; x,y place the whole box. The band clips its descendants too (bl-band).
+(defn ^I32 rd-abs-columns [^Cells frags ^Cells links ^:mut ^Cells pix
+                           ^Cells model ^Cells facts ^Cells brk ^Cells flow ^Cells fch
+                           ^Cells placed ^I32 row ^I32 cb ^I32 mc ^:mut ^Cells bands]
+  (let [^I32 first (rd-fch-head fch cb)
+        ^I32 start (rd-fch-head fch mc)
+        ^:mut ^I32 r start
+        ^:mut ^I32 rtl 0]
+    (if (or (< first 0) (< start 0)) (return 0))
+    (comment "rd-abs-move already shifted a split containing block by its")
+    (comment "fragment offsets. Do not carry it a second time.")
+    (if (>= (rd-fch-next fch first) 0) (return 0))
+    (if (!= (af-at facts mc (af-dir)) (wm-ltr)) (set rtl 1))
+    (let [^:mut ^I32 child (rd-fp-at flow first (rd-fp-frag))
+          ^:mut ^I32 parent (rd-parent-ix frags links pix child)]
+      (while (and (>= parent 0) (!= (fr-at frags parent (ff-box)) mc))
+        (do (set child parent)
+            (set parent (rd-parent-ix frags links pix child))))
+      (if (< parent 0) (return 0))
+      (while (and (>= r 0) (!= (rd-fp-at flow r (rd-fp-frag)) parent))
+        (set r (rd-fch-next fch r)))
+      (if (< r 0) (return 0))
+      (let [^I32 slot (rd-slot-of frags links parent child)
+            ^I32 off (rd-sl-column frags links model parent slot rtl)
+            ^I32 f (rd-fp-at placed row (rd-fp-frag))
+            ^I32 height (fr-at frags f (ff-block-size))
+            ^:mut ^I32 dx (- (rd-fp-at placed row (rd-fp-inline))
+                              (rd-fp-at flow r (rd-fp-inline)))
+            ^:mut ^I32 dy (rd-fp-at placed row (rd-fp-block))
+            ^:mut ^I32 initial 1
+            ^:mut ^I32 steps 0]
+        (if (== rtl 1) (set dx (+ dx off)) (set dx (- dx off)))
+        (while (and (>= r 0) (< steps (rd-abs-cap)))
+          (let [^I32 g (rd-fp-at flow r (rd-fp-frag))
+                ^I32 room (- -1 (fr-at frags g (ff-grid-reach)))
+                ^I32 inner (- (- (fr-at frags g (ff-inline-size))
+                                 (bm-at model mc (bm-edges-inline-start)))
+                              (bm-at model mc (bm-edges-inline-end)))
+                ^I32 pitch (+ (bl-mc-width model mc inner)
+                              (lu-clamp (bm-at model mc (bm-mc-gap))))
+                ^I32 count (bl-mc-columns model mc inner)
+                ^:mut ^I32 resumed 0
+                ^:mut ^I32 col 0]
+            (if (or (<= room 0) (<= pitch 0)) (return 0))
+            (if (!= r start) (set resumed 1))
+            (let [^I32 top (+ (rd-fp-at flow r (rd-fp-block))
+                              (bl-edge-start model brk mc resumed))]
+              (if (== initial 1)
+                (do (set dy (- dy top))
+                    (set col (quot off pitch))
+                    (set initial 0)))
+              (while (and (< col count) (< steps (rd-abs-cap)))
+                (do (if (< dy room)
+                      (let [^:mut ^I32 shift (* col pitch)
+                            ^:mut ^I32 lo 0]
+                        (if (== rtl 1) (set shift (- 0 shift)))
+                        (if (> (cells-len bands) 0) (set lo (- 0 dy)))
+                        (cells-push bands (rd-fp-at flow r (rd-fp-page)))
+                        (cells-push bands (+ (+ (rd-fp-at flow r (rd-fp-inline)) dx) shift))
+                        (cells-push bands (+ top dy))
+                        (cells-push bands lo)
+                        (cells-push bands (- room dy))
+                        (if (<= (+ dy height) room) (return 1))))
+                    (set dy (- dy room))
+                    (set col (+ col 1))
+                    (set steps (+ steps 1)))))
+            (set r (rd-fch-next fch r))))
+        (comment "No more columns. Keep any remaining overflow on the last")
+        (comment "one reached, never discard a piece at the end of the walk.")
+        (if (> (cells-len bands) 0)
+          (do (cells-set bands (- (cells-len bands) 1) height)
+              (return 1))))))
+  (return 0))
 
 (defn ^:pub ^I32 rd-abs-pages [^:mut ^Cells frags ^:mut ^Cells links
                                ^:mut ^Cells results ^:mut ^Cells struts
@@ -9408,18 +9522,19 @@
                          (== (rd-abs-unclipped parents posn abs oclip nest jbox jcb) 1))
                   (do (set jnest 1)
                       (set jlim (rd-abs-cb-lim abs lims jcb))
-                      (set joi (rd-cb-origin frags links pix fix model facts placed jcb 0))
+                      (set joi (rd-cb-origin frags links pix fix model facts placed jcb 0 mode avail room))
                       (set jw (po-cb-inline frags model cf))
                       (set jh (po-cb-block frags model cf)))
-                  (if (and (< crow 0)
-                           (== (rd-abs-inflow frags links pix fix fch model parents oclip state
-                                              flow jbox jcb) 1))
-                    (do (set jnest 1)
+                  (if (< crow 0)
+                    (set jnest (rd-abs-inflow frags links pix fix fch model parents oclip state
+                                               flow jbox jcb))))
+                (if (and (< crow 0) (> jnest 0))
+                    (do
                         (set jlim (rd-abs-clip-last parents oclip flow jbox))
-                        (set joi (rd-cb-origin frags links pix fix model facts placed jcb 0))
+                        (set joi (rd-cb-origin frags links pix fix model facts placed jcb 0 mode avail room))
                         (set jw (po-cb-inline frags model cf))
                         (let [^I32 first-jh (po-cb-block frags model cf)]
-                          (set jh (rd-abs-tall frags model flow fch jcb first-jh))))))))
+                          (set jh (rd-abs-tall frags model flow fch jcb first-jh)))))))
             (cells-push nest jnest)
             (cells-push nest joi)
             (cells-push nest jw)
@@ -9435,6 +9550,29 @@
                 ^I32 cw (cells-at nest (+ (* i 4) 2))
                 ^I32 ch (cells-at nest (+ (* i 4) 3))
                 ^I32 lim (cells-at lims i)]
+            (if (and (and (>= nested 2) (== mode (wm-horizontal-tb)))
+                     (and (== lim -1) (and (>= row 0) (< row rows))))
+              (let [^Cells bands (new-cells) ^:mut ^I32 k 0]
+                (if (== (rd-abs-columns frags links pix model facts brk flow fch
+                                       placed row cb (- nested 2) bands) 1)
+                  (while (< k (cells-len bands))
+                    (let [^I32 pg (cells-at bands k)
+                          ^:mut ^I32 dest row
+                          ^:mut ^I32 frag (rd-fp-at placed row (rd-fp-frag))]
+                      (if (> k 0)
+                        (do (set dest (rd-fp-count placed))
+                            (set frag (rd-fx-one frags links results struts kidbuf
+                                                 placed abstokens cands poi pob
+                                                 boxes kids facts model flts brk
+                                                 lines intr heights abs pg i cw
+                                                 ch mode dir coi 0 avail room))))
+                      (let [^I32 base (* dest (rd-fp-stride))]
+                        (cells-set placed (+ base (rd-fp-page)) pg)
+                        (cells-set placed (+ base (rd-fp-inline)) (cells-at bands (+ k 1)))
+                        (cells-set placed (+ base (rd-fp-block)) (cells-at bands (+ k 2))))
+                      (if (> (cells-len bands) 5)
+                        (bl-band frags links frag (cells-at bands (+ k 3)) (cells-at bands (+ k 4))))
+                      (set k (+ k 5)))))))
             (if (or (< cb 0) (== nested 1))
               (if (and (>= row 0) (< row rows))
                 (let [^I32 f (rd-fp-at placed row (rd-fp-frag))
@@ -9560,34 +9698,6 @@
                     (set bestbox kbox)))))
           (set k (+ k 1))))
     (return best)))
-
-(defn ^I32 rd-sl-column [^Cells frags ^Cells links ^Cells model ^I32 fp
-                         ^I32 slot ^I32 rtl]
-  (comment "The inline offset, from `fp`'s content edge, of the start of the")
-  (comment "column holding child `slot` when `fp` is a multicol container's")
-  (comment "fragment (its children's links carry `col * pitch`, `bl-mc-run`),")
-  (comment "else nought.")
-  (comment "D1493: AN `rtl` CONTAINER (`rtl` 1)'s columns run from its right")
-  (comment "content edge and its links are line-left (D1007): the column is")
-  (comment "how far the child's right edge is from that edge, in pitches.")
-  (let [^I32 pbox (fr-at frags fp (ff-box))]
-    (if (== (mu-is-multicol (bm-at model pbox (bm-mc-width))
-                            (bm-at model pbox (bm-mc-count))) 0)
-      (return 0))
-    (let [^I32 es (bm-at model pbox (bm-edges-inline-start))
-          ^I32 u (- (- (fr-at frags fp (ff-inline-size)) es)
-                    (bm-at model pbox (bm-edges-inline-end)))
-          ^I32 pitch (+ (bl-mc-width model pbox u)
-                        (lu-clamp (bm-at model pbox (bm-mc-gap))))
-          ^:mut ^I32 kx (- (fr-child-inline frags links fp slot) es)]
-      (if (== rtl 1)
-        (let [^I32 kid (fr-child frags links fp slot)]
-          (set kx (- (- u (- (fr-child-inline frags links fp slot)
-                             (bm-at model pbox (bm-edges-inline-end))))
-                     (fr-at frags kid (ff-inline-size))))))
-      (if (or (<= pitch 0) (< kx pitch))
-        (return 0))
-      (return (* (quot kx pitch) pitch)))))
 
 (defn ^I32 rd-ltr-of [^Cells facts ^I32 box]
   (comment "1 when `box`'s `direction` is `ltr`.")

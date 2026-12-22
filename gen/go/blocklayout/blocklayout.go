@@ -15598,6 +15598,13 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	var ebe int32 = BlEdgeEnd(model, brk, box, out)
 	var frag int32 = blFragment(model, facts, frags, box, isize, ebs+(content+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), out)
 	port.CellsDrop(kidbuf, kmark)
+	// D1797: retain the accepted column height for absolute boxes.
+	// The container can be taller (definite height) or shorter
+	// (sequential fill). Multicol has no grid progress or repeat
+	// flag, so encode a positive room below both sentinels.
+	if h > 0 {
+		fragment.FrGridReachSet(frags, frag, -1-h)
+	}
 	// A DEFINITE HEIGHT IS CONSUMED ACROSS FRAGMENTS (B8, css-break-3
 	// 4.4, D1215's rule): the next fragment's columns are what is
 	// left of it.
