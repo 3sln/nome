@@ -3527,7 +3527,7 @@ final class Blocklayout {
         if (Port.cellsLen(tokens) < ((Boxtree.bxCount(boxes) * 2) + 3)) {
             return 0;
         }
-        return Port.cellsAt(tokens, blConsumedCell(boxes, box));
+        return Lu.luMax(0, Port.cellsAt(tokens, blConsumedCell(boxes, box)));
     }
     public static int blMaxClamped(Port.Cells facts, Port.Cells model, int box) {
         // Whether `box` is an `auto` box a definite `max-height` clamps.
@@ -14106,7 +14106,19 @@ final class Blocklayout {
         }
         return at;
     }
-    public static int blMcOofEnd(Port.Cells facts, Port.Cells model, int kid, int bits, int pbtop, int pbend) {
+    public static int blMcOofContent(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int mode, int dir, int kid, int wide, int edges) {
+        Port.Cells f = Port.newCells();
+        Port.Cells l = Port.newCells();
+        Port.Cells res = Port.newCells();
+        Port.Cells st = Port.newCells();
+        Port.Cells scratch = Port.newCells();
+        Port.Cells cand = Port.newCells();
+        Port.Cells iso = Port.newCells();
+        Port.Cells clean = Port.newCells();
+        int m = blLayout(f, l, res, st, scratch, boxes, kids, facts, cand, model, iso, brk, lines, clean, intr, heights, kid, wide, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
+        return Lu.luMax(0, Fragment.frAt(f, m, Fragment.ffBlockSize()) - edges);
+    }
+    public static int blMcOofEnd(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int mode, int dir, int kid, int bits, int wide, int pbtop, int pbend) {
         int top = Adjoin.afAt(facts, kid, Adjoin.afOofTop());
         int bottom = Adjoin.afAt(facts, kid, Adjoin.afOofBottom());
         int basis = Sizing.szAuto();
@@ -14123,10 +14135,10 @@ final class Blocklayout {
             int h = Layoutplans.mpTrialSize(model, kid, 8, basis, edges, sizeNow);
             int hi = Layoutplans.mpTrialSize(model, kid, 29, basis, edges, maxNow);
             int lo = Layoutplans.mpTrialSize(model, kid, 28, basis, edges, minNow);
-            // With top alone even an auto height reaches its minimum.
-            // With both insets and auto height the bottom determines the end.
             if ((h == Sizing.szAuto()) && ((bits & 2) == 0)) {
-                if (lo > 0) {
+                if ((Layoutplans.mpHas(model, kid, 8) == 0) && ((bits & 8) == 0)) {
+                    h = blMcOofContent(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, wide, edges);
+                } else if (lo > 0) {
                     h = lo;
                 }
             }
@@ -14145,7 +14157,7 @@ final class Blocklayout {
         }
         return 0;
     }
-    public static int blMcCbReach(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int cb, int pbtop, int pbend) {
+    public static int blMcCbReach(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int mode, int dir, int cb, int wide, int pbtop, int pbend) {
         // The farthest block end of the marked absolutely positioned
         // descendants of `cb`, whose padding box starts `pbtop` down the
         // column (as if the flow were continuous) and ends `pbend` down it,
@@ -14158,13 +14170,13 @@ final class Blocklayout {
             int bits = Adjoin.afAt(facts, kid, Adjoin.afOof());
             int end = 0;
             if ((bits & 3) != 0) {
-                end = blMcOofEnd(facts, model, kid, bits, pbtop, pbend);
+                end = blMcOofEnd(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, bits, wide, pbtop, pbend);
             }
             // D1800: static wrappers establish no containing block.
             // Pass both padding edges unchanged, even across padding
             // on the wrapper. A positioned descendant has its own walk.
             if ((bits & 16) == 16) {
-                end = blMcCbReach(boxes, kids, facts, model, kid, pbtop, pbend);
+                end = blMcCbReach(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, wide, pbtop, pbend);
             }
             if (end > reach) {
                 reach = end;
@@ -14173,7 +14185,7 @@ final class Blocklayout {
         }
         return reach;
     }
-    public static int blMcOofReach(Port.Cells frags, Port.Cells links, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells tokens, int f, int y) {
+    public static int blMcOofReach(Port.Cells frags, Port.Cells links, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells tokens, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int mode, int dir, int f, int y) {
         // The farthest block end, down the column, of a marked absolutely
         // positioned box whose containing block is fragment `f`'s box --
         // placed `y` down the column -- or a box inside it; nought for
@@ -14181,8 +14193,8 @@ final class Blocklayout {
         // walked (`af-oof` 8). A containing block that STARTS here has its
         // padding box's top below its border; one RESUMED here from an
         // earlier column, as far above as its content took there (its
-        // consumed size, D1215: a definite height's; an `auto` one records
-        // none and is not counted); and only one that ends here has its
+        // consumed size, D1215, or the trial's auto extent, D1808).
+        // Only one that ends here has its
         // foot, which a `bottom` reads.
         int b = Fragment.frAt(frags, f, Fragment.ffBox());
         int reach = 0;
@@ -14198,13 +14210,15 @@ final class Blocklayout {
         if ((Adjoin.afAt(facts, b, Adjoin.afOof()) & 4) == 4) {
             int bstart = Lu.luClamp(bmAt(model, b, bmBorderBlockStart()));
             int pstart = Lu.luClamp(bmAt(model, b, bmEdgesBlockStart())) - bstart;
-            int used = blConsumedAt(tokens, boxes, b);
+            int prior = Port.cellsAt(tokens, blConsumedCell(boxes, b));
             int pbtop = y + bstart;
             int pbend = Lu.luNone();
             int known = 1;
             if (blResumed(tokens, b) == 1) {
-                if (used > 0) {
-                    pbtop = (y - used) - pstart;
+                if (prior < 0) {
+                    pbtop = y + (prior + 1);
+                } else if (prior > 0) {
+                    pbtop = (y - prior) - pstart;
                 } else {
                     known = 0;
                 }
@@ -14213,7 +14227,8 @@ final class Blocklayout {
                 pbend = (y + Fragment.frAt(frags, f, Fragment.ffBlockSize())) - Lu.luClamp(bmAt(model, b, bmBorderBlockEnd()));
             }
             if (known == 1) {
-                reach = blMcCbReach(boxes, kids, facts, model, b, pbtop, pbend);
+                int wide = Fragment.frAt(frags, f, Fragment.ffInlineSize()) - (bmAt(model, b, bmBorderInlineStart()) + bmAt(model, b, bmBorderInlineEnd()));
+                reach = blMcCbReach(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, b, wide, pbtop, pbend);
             }
         }
         int first = Fragment.frAt(frags, f, Fragment.ffFirst());
@@ -14222,7 +14237,7 @@ final class Blocklayout {
         while (j < last) {
             int jf = Fragment.flAt(links, j, Fragment.flFrag());
             int jy = y + Fragment.flAt(links, j, Fragment.flBlockOffset());
-            int r = blMcOofReach(frags, links, boxes, kids, facts, model, tokens, jf, jy);
+            int r = blMcOofReach(frags, links, boxes, kids, facts, model, tokens, brk, lines, intr, heights, mode, dir, jf, jy);
             if (r > reach) {
                 reach = r;
             }
@@ -14405,7 +14420,7 @@ final class Blocklayout {
                     while (oj < cend) {
                         int ojf = Fragment.flAt(links, oj, Fragment.flFrag());
                         int ojy = Fragment.flAt(links, oj, Fragment.flBlockOffset());
-                        int orr = blMcOofReach(frags, links, boxes, kids, facts, model, tokens, ojf, ojy);
+                        int orr = blMcOofReach(frags, links, boxes, kids, facts, model, tokens, brk, lines, intr, heights, mode, dir, ojf, ojy);
                         if (orr > oreach) {
                             oreach = orr;
                         }
@@ -14465,6 +14480,17 @@ final class Blocklayout {
                         int rv = Fragment.frAt(frags, r, Fragment.ffConsumed());
                         int gxcell = blGridReachCell(nb, rb);
                         int gxvalue = Fragment.frAt(frags, r, Fragment.ffGridReach());
+                        if (((rv == 0) && (rs >= 0)) && (Adjoin.afAt(facts, rb, Adjoin.afHeightAuto()) == 1)) {
+                            if ((Adjoin.afAt(facts, rb, Adjoin.afOof()) & 4) == 4) {
+                                int previous = Port.cellsAt(tokens, rc);
+                                int extent = Fragment.frAt(frags, r, Fragment.ffBlockSize());
+                                if (previous < 0) {
+                                    rv = previous - extent;
+                                } else {
+                                    rv = -1 - Lu.luMax(0, extent - bmAt(model, rb, bmBorderBlockStart()));
+                                }
+                            }
+                        }
                         if (Port.cellsAt(tokens, rc) != rv) {
                             blTokSet(tokens, rc, rv);
                         }

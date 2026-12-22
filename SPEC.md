@@ -8457,8 +8457,16 @@ Carried into `ROADMAP.md` rather than guessed at here.
    For a positioned block in horizontal columns, use its padding edges
    through intervening static boxes, even empty ones, stopping at a nearer
    positioned ancestor (D1800, css-position-3 §2.1). Count a specified
-   `top` with a definite height, or a specified `bottom`. With `top` alone
-   an auto height contributes at least its minimum.
+   `top` with a definite height, or a specified `bottom`.
+   **Content height with only `top`** (D1807, CSS 2 §§10.6.4, 10.6.7).
+   Measure an auto-height absolute box unfragmented in its own formatting
+   context. Use the containing block's padding width for inline sizing
+   and the line metrics already resolved for the box. Subtract its own
+   block edges from the measured border box before applying the size
+   bounds and adding the edges once. The trial has private fragments,
+   floats and break tokens. A box that itself contains marked positioned
+   descendants still contributes only its minimum to avoid recursive
+   balance trials.
    **Percentage insets and heights** (D1803, D1804). The fragment holding
    the containing block's end knows the distance between its padding edges.
    On resumption the start uses the block's recorded consumed size.
@@ -8467,9 +8475,15 @@ Carried into `ROADMAP.md` rather than guessed at here.
    clamping. The balance trial reads the same expressions as placement
    without storing candidate sizes in the model. For example, after 100px
    of flow, `top: 150%; height: 75%` in a 40px padding box reaches
-   100 + 60 + 30 = 190px, requiring two 95px columns. Measuring the
-   contents of an auto-height absolute box with only `top` and tracking an
-   auto-height containing block across resumptions remain open (B25 (13)).
+   100 + 60 + 30 = 190px, requiring two 95px columns.
+   **An auto-height containing block split across columns** (D1808).
+   When there is no definite size to consume, the column overlay records
+   the distance from the first padding edge to the cut. Each subsequent
+   cut adds the intervening fragment. Ordinary layout still sees zero
+   consumed, and undoing a candidate restores the previous distance.
+   Thus `top: 100%; height: 40px` on a 200px auto-height parent needs
+   two 120px columns or three 80px columns. Visible overflow beyond the
+   absolute box's own height remains open (B25 (13)).
    **Placement follows the columns** (D1797, D1799, css-position-3 §4.4).
    For an unclipped absolute box with an in-flow containing block in
    horizontal columns, carry its solved offset through successive columns.

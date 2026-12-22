@@ -1082,6 +1082,9 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   Balanced columns count percentage insets and heights of
   absolute boxes against the positioned ancestor's padding box, including
   a split definite ancestor and intervening static wrappers (D1803, D1804).
+  A top-positioned absolute box contributes its content height to column
+  balance. Its auto-height containing block keeps its padding span through
+  column breaks (D1807, D1808).
   Left (parking lot "B25 leftovers", one list since D1529/D1530, and slices 1
   and 2's lots): multicol baseline, scroll containers and min-content width,
   `wrap-flow` (`float-offset` done in D1419), wrapping orthogonal multicol, a split wrapping column's
@@ -18105,7 +18108,8 @@ issues if nome ever needs them.
   D1800 did two more parts of (13), retained for the remaining cases.
   18 items left after D1800. D1801 and D1802 closed (83).
   D1803 and D1804 did (13)'s percentage insets and heights, keeping (13)
-  for the cases below. 17 items left after D1804).
+  for the cases below. D1807 and D1808 did content heights and resumed
+  auto-height parents in (13). 17 items left after D1808).
   Slices 1
   and 2's lots above stay as they were. Roughly most valuable first for
   print.
@@ -18230,14 +18234,20 @@ issues if nome ever needs them.
     D1803 and D1804 count percentage insets, heights and their bounds
     during balance (data/d1803/chrome.txt). A percentage height through
     a static wrapper or in an auto-height parent no longer collapses to zero.
-    LEFT (medium each): an auto-height absolute box with only `top` needs
-    a layout at its solved width to measure its contents beyond its minimum
-    (mc9, auto.html, blue still at y=90 instead of 65). A resumed auto-height
-    containing block needs its consumed extent in the column token. A clipped
-    box needs per-column clip geometry and a check for missing fragments
+    D1807 measures the contents of an absolute box with only `top` (mc9,
+    auto.html). D1808 carries a split auto-height parent's padding span in
+    the column overlay (resumed, three, data/d1807/chrome.txt).
+    LEFT (medium each). A box with visible overflow past its maximum
+    contributes only its border box. Track the overflowing descendants
+    through the cut (capped vs clipped). For a shrink-to-fit width that
+    changes at placement, repeat line fitting at the solved width. A split
+    auto parent crossing a page needs the overlay distance in its page
+    token. A clipped box needs per-column clip geometry and a check for gaps
     along the walk. Large: creating additional fragmentainers for overflow
     beyond the existing columns, nested absolute continuations and vertical
     columns (carry their own fragmentainer chain through placement).
+    A nested positioned subtree also needs a shared measurement across
+    trials to avoid multiplying the searches (currently minimum only).
     (14) {IMPACT A, rank 8: misplaced by an edge in `clone` and foot-exact cases; rare} [D1491 (b), D1493 (c)] A `clone` containing block's repeated top edge
     is not added on the stitched axis a broken containing block's box is
     walked on; a static position after a sibling ending exactly at a page's
@@ -20982,3 +20992,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1804 | SIZE ABSOLUTE BOXES FROM THE POSITIONED ANCESTOR'S PADDING BOX DURING BALANCE AND PLACEMENT | B25 (13). Through a static wrapper or in an auto-height parent the percentage height could vanish. Evaluate height and its bounds in the same padding box as the insets. The trial converts border-box sizes and clamps without modifying the model. Twelve more engine rows failed on both baselines, with two controls. A zero basis for height failed eleven. Local headless Chrome matched the page count, colour bounds and areas of all sixteen corrected fixtures and three controls. The content-sized case remains open (docs/research/data/d1803). Across twelve interleaved Go pairs, user + system seconds min/median on 100 smalldocs.sh documents were 0.871/0.876 → 0.862/0.879 and on the 24-chapter book 1.101/1.105 → 1.097/1.110 against 35e6c0b09. Bind the current sizes before passing the model to the trial (kin #10, Rust E0499). Run 51091709579 against 35e6c0b09, all 1,834 inputs byte-identical across four hosts, WPT unchanged at 269/321 with two skips and reftest at 21/21. Engine 7,321/7,321 with tools required, unit 1,830 laws per language, acceptance 72/72, conformsweep 350 files balanced. Settings hit the 900s cap and passed in 375s with an 1800s cap. 17 B25 entries remain. |
 | [x] | D1805 | BG2b-4b PART 13 — SETTLED PLACEMENTS AND TEXT BY WINDOW | Single-use PDF renders walk settled page roots in batches of 64, carrying paragraph progress and original repeat windows. Keep page and box occurrences with shared geometry and line records, and a lossless glyph stream. Expand dense placements, fragments, line windows and text for tape jobs and release them on join. The four hosts supply only the render ownership bit. Reusable projections, additional layouts and placements, unsupported text records and the D1789 exclusions keep the full path (SPEC and bulk-generators-spike §28). The BG oracle compares with whole rows and tapes and poisons expired backing records. The expansion law grows 4× at 4× input against an 8× bound. A full walk per batch grew 15.82× and failed. Omitting the strip axis or changing glyph decoding failed the tape oracle. Bind the occurrence count before mutable calls for kin#10. Use pw-directory-open and pw-directory-close because kin accepted duplicate referred names with pdfwrite and resolved the wrong functions. Avoid a C# local collision with batch-why. Remote inventory 51116352720 against 09a42538c passed with 1,834 unchanged inputs, 14,672 renders, four hosts agreeing (data/d1805). Engine 7,321 checks, unit 1,831 laws per host. The settings gate passed its 1,800 s retry after the 900 s cap. |
 | [x] | D1806 | ST7 AND ST42 — THE LARGE LEDGER NOW PEAKS IN THE PROJECTION PRELUDE | At 30,312 pages Rust live heap 10,972.2 to 10,745.1 MiB and CPU 411.04 to 371.11 s, Go sampled heap at GOGC 20 12,993.2 to 13,006.5 MiB and CPU 741.22 to 723.08 s. Post-round peaks fell by 787.7 and 929.9 MiB. Three interleaved per-process CPU medians in seconds for 40 small documents, book 24 and book 96 are Rust 0.69/1.00/3.78 to 0.70/1.01/3.92 and Go 1.79/1.93/8.40 to 1.79/1.97/8.04. Timings varied under load. At 50,000 pages estimated eager / lazy DSD footprints in decimal GB are 16.5 / 16.0 Rust and 20.0 / 20.1 Go. Still above D1760. See bulk-generators-spike §28 and data/d1805 for phase maxima, arenas, instructions, split reports, DSD and extrapolation method. |
+| [x] | D1807 | COUNT THE CONTENT HEIGHT OF AN ABSOLUTE BOX WHEN BALANCING COLUMNS | B25 (13), css-multicol-1 §2 and CSS 2 §§10.6.4, 10.6.7. Measure the box with its own floats and break tokens, including child margins. With 100px of preceding flow, a 60px top and 30px of content require 95px columns. D1731's control pinned the old y=90. The correct y=65 recovers the bottom 20px at the page foot. Eight engine rows red on 09a42538c and 7d9d1238e. Zeroing the measurement failed nine rows including D1808's combined case. Counting padding twice failed one. |
+| [x] | D1808 | KEEP THE PADDING SPAN OF A SPLIT AUTO-HEIGHT CONTAINING BLOCK DURING BALANCE | B25 (13), css-position-3 §§2.1, 4.4. Carry the earlier fragments' distance from padding start in the trial overlay, invisible to normal size consumption. Nine rows red on 09a42538c and 7d9d1238e. Dropping the middle column survived a 100% top, where the start cancels, and failed the added 90% top plus 30% height case. Local headless Chrome agrees on all 17 corrected fixtures and two controls. Visible overflow beyond a maximum remains open (docs/research/data/d1807). Across 12 interleaved Go pairs against 7d9d1238e, user + system seconds min/median for 100 smalldocs.sh documents were 1.141/1.242 → 1.150/1.229, and for a 24-chapter book 1.391/1.499 → 1.399/1.487. Run 51153178870 against 7d9d1238e, 1,834 inputs byte-identical across the four hosts. WPT unchanged at 269/321 with two skips and reftest at 21/21. Engine 7,337/7,337 with tools required, unit 1,831 laws per language, acceptance 72/72 and conformsweep 350 files balanced. Settings hit the 900s cap before rebase and passed the 1800s retry, then passed in 1103s on the rebased tree. 17 B25 entries remain. |

@@ -35,7 +35,7 @@
   (:require [nome.pagefloat :refer [pf-run pf-snap-edge pf-block-start pf-block-end
                                   pf-defer-none pf-size pf-way pf-at pf-used-start pf-used-end
                                   pf-style-tag pf-style-stride]]
-            [nome.layoutplans :refer [mp-inline mp-block mp-gaps mp-flags mp-eval mp-trial-size mp-base mp-owned]]
+            [nome.layoutplans :refer [mp-inline mp-block mp-gaps mp-flags mp-eval mp-has mp-trial-size mp-base mp-owned]]
             [nome.modelmeta :refer [mm-row-count mm-base-at mm-set-flag-at]]
             [nome.lang :refer [I32 Cells new-cells]]
             [nome.aspectratio :refer [ar-cell-flags ar-collapsed ar-size-contained ar-height ar-width ar-content-min ar-clamp ar-flags ar-block-base ar-flex-block-minimum]]
@@ -3701,7 +3701,8 @@
     (return 0))
   (if (< (cells-len tokens) (+ (* (bx-count boxes) 2) 3))
     (return 0))
-  (return (cells-at tokens (bl-consumed-cell boxes box))))
+  ;; A negative value belongs only to column balancing (D1808).
+  (return (lu-max 0 (cells-at tokens (bl-consumed-cell boxes box)))))
 
 ;; D1632 (B25 leftovers (8)'s rest, mhv): AN `auto` BOX WITH A DEFINITE
 ;; `max-height` IS NO TALLER ACROSS ALL ITS FRAGMENTS THAN ITS MAXIMUM
@@ -14030,9 +14031,24 @@
 ;; Evaluate the same length plans as the positioning pass against that
 ;; span. A trial must not write its sizes back into the shared model.
 ;; An earlier fragment can still count a length top and length height.
-;; An auto-height absolute box with top alone needs its own layout.
-(defn ^I32 bl-mc-oof-end [^Cells facts ^Cells model ^I32 kid ^I32 bits
-                          ^I32 pbtop ^I32 pbend]
+
+;; D1807. CSS 2 §10.6.4 rule 3, §10.6.7. Measure an auto height with
+;; top alone in a fresh formatting context. Like bl-cn-sizes, do not
+;; resume the column or append the probe's fragments to its overlay.
+(defn ^I32 bl-mc-oof-content [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                              ^Cells brk ^Cells lines ^Cells intr ^Cells heights
+                              ^I32 mode ^I32 dir ^I32 kid ^I32 wide ^I32 edges]
+  (let [^Cells f (new-cells) ^Cells l (new-cells) ^Cells res (new-cells)
+        ^Cells st (new-cells) ^Cells scratch (new-cells) ^Cells cand (new-cells)
+        ^Cells iso (new-cells) ^Cells clean (new-cells)
+        ^I32 m (bl-layout f l res st scratch boxes kids facts cand model iso brk
+                          lines clean intr heights kid wide (lu-none) -1 (bk-type-page) mode dir)]
+    (return (lu-max 0 (- (fr-at f m (ff-block-size)) edges)))))
+
+(defn ^I32 bl-mc-oof-end [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                          ^Cells brk ^Cells lines ^Cells intr ^Cells heights
+                          ^I32 mode ^I32 dir ^I32 kid ^I32 bits
+                          ^I32 wide ^I32 pbtop ^I32 pbend]
   (let [^:mut ^I32 top (af-at facts kid (af-oof-top))
         ^:mut ^I32 bottom (af-at facts kid (af-oof-bottom))
         ^:mut ^I32 basis (sz-auto)]
@@ -14050,10 +14066,15 @@
             ^:mut ^I32 h (mp-trial-size model kid 8 basis edges size-now)
             ^I32 hi (mp-trial-size model kid 29 basis edges max-now)
             ^I32 lo (mp-trial-size model kid 28 basis edges min-now)]
-        (comment "With top alone even an auto height reaches its minimum.")
-        (comment "With both insets and auto height the bottom determines the end.")
+        ;; An unresolved percentage is not a content height. With both
+        ;; insets and auto height the bottom determines the end. Leave
+        ;; nested positioned subtrees (bit 8) at their minimum for now.
+        ;; Recursively balancing them here would multiply trial counts.
         (if (and (== h (sz-auto)) (== (bit-and bits 2) 0))
-          (if (> lo 0) (set h lo)))
+          (if (and (== (mp-has model kid 8) 0) (== (bit-and bits 8) 0))
+            (set h (bl-mc-oof-content boxes kids facts model brk lines intr heights
+                                      mode dir kid wide edges))
+            (if (> lo 0) (set h lo))))
         (if (>= h 0)
           (do (if (and (!= hi (sz-auto)) (> h hi)) (set h hi))
               (if (< h lo) (set h lo))
@@ -14065,7 +14086,8 @@
   (return 0))
 
 (defn ^I32 bl-mc-cb-reach [^Cells boxes ^Cells kids ^Cells facts ^Cells model
-                           ^I32 cb ^I32 pbtop ^I32 pbend]
+                           ^Cells brk ^Cells lines ^Cells intr ^Cells heights
+                           ^I32 mode ^I32 dir ^I32 cb ^I32 wide ^I32 pbtop ^I32 pbend]
   (comment "The farthest block end of the marked absolutely positioned")
   (comment "descendants of `cb`, whose padding box starts `pbtop` down the")
   (comment "column (as if the flow were continuous) and ends `pbend` down it,")
@@ -14078,18 +14100,22 @@
                 ^I32 bits (af-at facts kid (af-oof))
                 ^:mut ^I32 end 0]
             (if (!= (bit-and bits 3) 0)
-              (set end (bl-mc-oof-end facts model kid bits pbtop pbend)))
+              (set end (bl-mc-oof-end boxes kids facts model brk lines intr heights
+                                      mode dir kid bits wide pbtop pbend)))
             (comment "D1800: static wrappers establish no containing block.")
             (comment "Pass both padding edges unchanged, even across padding")
             (comment "on the wrapper. A positioned descendant has its own walk.")
             (if (== (bit-and bits 16) 16)
-              (set end (bl-mc-cb-reach boxes kids facts model kid pbtop pbend)))
+              (set end (bl-mc-cb-reach boxes kids facts model brk lines intr heights
+                                       mode dir kid wide pbtop pbend)))
             (if (> end reach) (set reach end)))
           (set k (+ k 1))))
     (return reach)))
 
 (defn ^I32 bl-mc-oof-reach [^Cells frags ^Cells links ^Cells boxes ^Cells kids
-                            ^Cells facts ^Cells model ^Cells tokens ^I32 f ^I32 y]
+                            ^Cells facts ^Cells model ^Cells tokens
+                            ^Cells brk ^Cells lines ^Cells intr ^Cells heights
+                            ^I32 mode ^I32 dir ^I32 f ^I32 y]
   (comment "The farthest block end, down the column, of a marked absolutely")
   (comment "positioned box whose containing block is fragment `f`'s box --")
   (comment "placed `y` down the column -- or a box inside it; nought for")
@@ -14097,8 +14123,8 @@
   (comment "walked (`af-oof` 8). A containing block that STARTS here has its")
   (comment "padding box's top below its border; one RESUMED here from an")
   (comment "earlier column, as far above as its content took there (its")
-  (comment "consumed size, D1215: a definite height's; an `auto` one records")
-  (comment "none and is not counted); and only one that ends here has its")
+  (comment "consumed size, D1215, or the trial's auto extent, D1808).")
+  (comment "Only one that ends here has its")
   (comment "foot, which a `bottom` reads.")
   (let [^I32 b (fr-at frags f (ff-box))
         ^:mut ^I32 reach 0]
@@ -14108,19 +14134,25 @@
     (if (== (bit-and (af-at facts b (af-oof)) 4) 4)
       (let [^I32 bstart (lu-clamp (bm-at model b (bm-border-block-start)))
             ^I32 pstart (- (lu-clamp (bm-at model b (bm-edges-block-start))) bstart)
-            ^I32 used (bl-consumed-at tokens boxes b)
+            ^I32 prior (cells-at tokens (bl-consumed-cell boxes b))
             ^:mut ^I32 pbtop (+ y bstart)
             ^:mut ^I32 pbend (lu-none)
             ^:mut ^I32 known 1]
         (if (== (bl-resumed tokens b) 1)
-          (if (> used 0)
-            (set pbtop (- (- y used) pstart))
-            (set known 0)))
+          (if (< prior 0)
+            (set pbtop (+ y (+ prior 1)))
+            (if (> prior 0)
+              (set pbtop (- (- y prior) pstart))
+              (set known 0))))
         (if (== (fr-at frags f (ff-break)) (fr-complete))
           (set pbend (- (+ y (fr-at frags f (ff-block-size)))
                         (lu-clamp (bm-at model b (bm-border-block-end))))))
         (if (== known 1)
-          (set reach (bl-mc-cb-reach boxes kids facts model b pbtop pbend)))))
+          (let [^I32 wide (- (fr-at frags f (ff-inline-size))
+                             (+ (bm-at model b (bm-border-inline-start))
+                                (bm-at model b (bm-border-inline-end))))]
+            (set reach (bl-mc-cb-reach boxes kids facts model brk lines intr heights
+                                       mode dir b wide pbtop pbend))))))
     (let [^I32 first (fr-at frags f (ff-first))
           ^I32 last (+ first (fr-at frags f (ff-count)))
           ^:mut ^I32 j first]
@@ -14130,7 +14162,7 @@
         (do (let [^I32 jf (fl-at links j (fl-frag))
                   ^I32 jy (+ y (fl-at links j (fl-block-offset)))
                   ^I32 r (bl-mc-oof-reach frags links boxes kids facts model tokens
-                                          jf jy)]
+                                          brk lines intr heights mode dir jf jy)]
               (if (> r reach) (set reach r)))
             (set j (+ j 1)))))
     (return reach)))
@@ -14303,7 +14335,7 @@
                   (do (let [^I32 ojf (fl-at links oj (fl-frag))
                             ^I32 ojy (fl-at links oj (fl-block-offset))
                             ^I32 orr (bl-mc-oof-reach frags links boxes kids facts model
-                                                      tokens ojf ojy)]
+                                                      tokens brk lines intr heights mode dir ojf ojy)]
                         (if (> orr oreach) (set oreach orr)))
                       (set oj (+ oj 1)))))))
           (comment "THE OVERLAY: every row this column added names its box's")
@@ -14348,9 +14380,20 @@
                   (if (< rb nb)
                     (if (or (>= rs 0) (== rs (bl-pushed)))
                       (let [^I32 rc (bl-consumed-cell boxes rb)
-                            ^I32 rv (fr-at frags r (ff-consumed))
+                            ^:mut ^I32 rv (fr-at frags r (ff-consumed))
                             ^I32 gxcell (bl-grid-reach-cell nb rb)
                             ^I32 gxvalue (fr-at frags r (ff-grid-reach))]
+                        ;; D1808. For a stopped auto containing block with
+                        ;; no size to consume, retain the distance from its
+                        ;; padding start. Encode as -1-distance so ordinary
+                        ;; layout still sees zero and rollback is automatic.
+                        (if (and (and (== rv 0) (>= rs 0)) (== (af-at facts rb (af-height-auto)) 1))
+                          (if (== (bit-and (af-at facts rb (af-oof)) 4) 4)
+                            (let [^I32 previous (cells-at tokens rc)
+                                  ^I32 extent (fr-at frags r (ff-block-size))]
+                              (if (< previous 0)
+                                (set rv (- previous extent))
+                                (set rv (- -1 (lu-max 0 (- extent (bm-at model rb (bm-border-block-start))))))))))
                         (if (!= (cells-at tokens rc) rv)
                           (bl-tok-set tokens rc rv))
                         (if (< (fr-at frags r (ff-strip-size)) -1)

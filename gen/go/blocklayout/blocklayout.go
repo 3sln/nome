@@ -3878,7 +3878,7 @@ func BlConsumedAt(tokens *port.Cells, boxes *port.Cells, box int32) int32 {
 	if int32(len(tokensV)) < ((boxtree.BxCount(boxes) * 2) + 3) {
 		return 0
 	}
-	return tokensV[BlConsumedCell(boxes, box)]
+	return lu.LuMax(0, tokensV[BlConsumedCell(boxes, box)])
 }
 
 func blMaxClamped(facts *port.Cells, model *port.Cells, box int32) int32 {
@@ -14870,7 +14870,20 @@ func blCnPlace(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	return at
 }
 
-func blMcOofEnd(facts *port.Cells, model *port.Cells, kid int32, bits int32, pbtop int32, pbend int32) int32 {
+func blMcOofContent(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, mode int32, dir int32, kid int32, wide int32, edges int32) int32 {
+	var f *port.Cells = port.NewCells()
+	var l *port.Cells = port.NewCells()
+	var res *port.Cells = port.NewCells()
+	var st *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var cand *port.Cells = port.NewCells()
+	var iso *port.Cells = port.NewCells()
+	var clean *port.Cells = port.NewCells()
+	var m int32 = BlLayout(f, l, res, st, scratch, boxes, kids, facts, cand, model, iso, brk, lines, clean, intr, heights, kid, wide, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+	return lu.LuMax(0, fragment.FrAt(f, m, fragment.FfBlockSize())-edges)
+}
+
+func blMcOofEnd(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, mode int32, dir int32, kid int32, bits int32, wide int32, pbtop int32, pbend int32) int32 {
 	var top int32 = adjoin.AfAt(facts, kid, adjoin.AfOofTop())
 	var bottom int32 = adjoin.AfAt(facts, kid, adjoin.AfOofBottom())
 	var basis int32 = sizing.SzAuto()
@@ -14887,10 +14900,10 @@ func blMcOofEnd(facts *port.Cells, model *port.Cells, kid int32, bits int32, pbt
 		var h int32 = layoutplans.MpTrialSize(model, kid, 8, basis, edges, sizeNow)
 		var hi int32 = layoutplans.MpTrialSize(model, kid, 29, basis, edges, maxNow)
 		var lo int32 = layoutplans.MpTrialSize(model, kid, 28, basis, edges, minNow)
-		// With top alone even an auto height reaches its minimum.
-		// With both insets and auto height the bottom determines the end.
 		if (h == sizing.SzAuto()) && ((bits & 2) == 0) {
-			if lo > 0 {
+			if (layoutplans.MpHas(model, kid, 8) == 0) && ((bits & 8) == 0) {
+				h = blMcOofContent(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, wide, edges)
+			} else if lo > 0 {
 				h = lo
 			}
 		}
@@ -14910,7 +14923,7 @@ func blMcOofEnd(facts *port.Cells, model *port.Cells, kid int32, bits int32, pbt
 	return 0
 }
 
-func blMcCbReach(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, cb int32, pbtop int32, pbend int32) int32 {
+func blMcCbReach(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, mode int32, dir int32, cb int32, wide int32, pbtop int32, pbend int32) int32 {
 	// The farthest block end of the marked absolutely positioned
 	// descendants of `cb`, whose padding box starts `pbtop` down the
 	// column (as if the flow were continuous) and ends `pbend` down it,
@@ -14923,13 +14936,13 @@ func blMcCbReach(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 		var bits int32 = adjoin.AfAt(facts, kid, adjoin.AfOof())
 		var end int32 = 0
 		if (bits & 3) != 0 {
-			end = blMcOofEnd(facts, model, kid, bits, pbtop, pbend)
+			end = blMcOofEnd(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, bits, wide, pbtop, pbend)
 		}
 		// D1800: static wrappers establish no containing block.
 		// Pass both padding edges unchanged, even across padding
 		// on the wrapper. A positioned descendant has its own walk.
 		if (bits & 16) == 16 {
-			end = blMcCbReach(boxes, kids, facts, model, kid, pbtop, pbend)
+			end = blMcCbReach(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, wide, pbtop, pbend)
 		}
 		if end > reach {
 			reach = end
@@ -14939,7 +14952,7 @@ func blMcCbReach(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 	return reach
 }
 
-func blMcOofReach(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, f int32, y int32) int32 {
+func blMcOofReach(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, mode int32, dir int32, f int32, y int32) int32 {
 	// The farthest block end, down the column, of a marked absolutely
 	// positioned box whose containing block is fragment `f`'s box --
 	// placed `y` down the column -- or a box inside it; nought for
@@ -14947,8 +14960,8 @@ func blMcOofReach(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids 
 	// walked (`af-oof` 8). A containing block that STARTS here has its
 	// padding box's top below its border; one RESUMED here from an
 	// earlier column, as far above as its content took there (its
-	// consumed size, D1215: a definite height's; an `auto` one records
-	// none and is not counted); and only one that ends here has its
+	// consumed size, D1215, or the trial's auto extent, D1808).
+	// Only one that ends here has its
 	// foot, which a `bottom` reads.
 	var b int32 = fragment.FrAt(frags, f, fragment.FfBox())
 	var reach int32 = 0
@@ -14964,13 +14977,15 @@ func blMcOofReach(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids 
 	if (adjoin.AfAt(facts, b, adjoin.AfOof()) & 4) == 4 {
 		var bstart int32 = lu.LuClamp(BmAt(model, b, BmBorderBlockStart()))
 		var pstart int32 = lu.LuClamp(BmAt(model, b, BmEdgesBlockStart())) - bstart
-		var used int32 = BlConsumedAt(tokens, boxes, b)
+		var prior int32 = port.CellsAt(tokens, BlConsumedCell(boxes, b))
 		var pbtop int32 = y + bstart
 		var pbend int32 = lu.LuNone()
 		var known int32 = 1
 		if BlResumed(tokens, b) == 1 {
-			if used > 0 {
-				pbtop = (y - used) - pstart
+			if prior < 0 {
+				pbtop = y + (prior + 1)
+			} else if prior > 0 {
+				pbtop = (y - prior) - pstart
 			} else {
 				known = 0
 			}
@@ -14979,7 +14994,8 @@ func blMcOofReach(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids 
 			pbend = (y + fragment.FrAt(frags, f, fragment.FfBlockSize())) - lu.LuClamp(BmAt(model, b, BmBorderBlockEnd()))
 		}
 		if known == 1 {
-			reach = blMcCbReach(boxes, kids, facts, model, b, pbtop, pbend)
+			var wide int32 = fragment.FrAt(frags, f, fragment.FfInlineSize()) - (BmAt(model, b, BmBorderInlineStart()) + BmAt(model, b, BmBorderInlineEnd()))
+			reach = blMcCbReach(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, b, wide, pbtop, pbend)
 		}
 	}
 	var first int32 = fragment.FrAt(frags, f, fragment.FfFirst())
@@ -14988,7 +15004,7 @@ func blMcOofReach(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids 
 	for j < last {
 		var jf int32 = fragment.FlAt(links, j, fragment.FlFrag())
 		var jy int32 = y + fragment.FlAt(links, j, fragment.FlBlockOffset())
-		var r int32 = blMcOofReach(frags, links, boxes, kids, facts, model, tokens, jf, jy)
+		var r int32 = blMcOofReach(frags, links, boxes, kids, facts, model, tokens, brk, lines, intr, heights, mode, dir, jf, jy)
 		if r > reach {
 			reach = r
 		}
@@ -15172,7 +15188,7 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 				for oj < cend {
 					var ojf int32 = fragment.FlAt(links, oj, fragment.FlFrag())
 					var ojy int32 = fragment.FlAt(links, oj, fragment.FlBlockOffset())
-					var orr int32 = blMcOofReach(frags, links, boxes, kids, facts, model, tokens, ojf, ojy)
+					var orr int32 = blMcOofReach(frags, links, boxes, kids, facts, model, tokens, brk, lines, intr, heights, mode, dir, ojf, ojy)
 					if orr > oreach {
 						oreach = orr
 					}
@@ -15232,6 +15248,17 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 					var rv int32 = fragment.FrAt(frags, r, fragment.FfConsumed())
 					var gxcell int32 = BlGridReachCell(nb, rb)
 					var gxvalue int32 = fragment.FrAt(frags, r, fragment.FfGridReach())
+					if ((rv == 0) && (rs >= 0)) && (adjoin.AfAt(facts, rb, adjoin.AfHeightAuto()) == 1) {
+						if (adjoin.AfAt(facts, rb, adjoin.AfOof()) & 4) == 4 {
+							var previous int32 = port.CellsAt(tokens, rc)
+							var extent int32 = fragment.FrAt(frags, r, fragment.FfBlockSize())
+							if previous < 0 {
+								rv = previous - extent
+							} else {
+								rv = -1 - lu.LuMax(0, extent-BmAt(model, rb, BmBorderBlockStart()))
+							}
+						}
+					}
 					if port.CellsAt(tokens, rc) != rv {
 						BlTokSet(tokens, rc, rv)
 					}

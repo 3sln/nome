@@ -7199,7 +7199,34 @@ func main() {
         check("D1731 multicol abspos reach: a containing block split across the columns",orth(mc31+`"><div style="height:100px"></div><div style="position:relative;height:100px;background:blue"><div style="position:absolute;top:150px;width:50px;height:30px"></div></div></div>`),"p0 [0,6400,12800,2560 12800,0,12800,3840]")
         check("D1731 multicol abspos reach: (control) 10px in the first column and 20px in the next",orth(mc31+`"><div style="position:relative;height:40px"><div style="position:absolute;width:50px;background:blue;top:60px;height:30px"></div></div><div style="height:100px"></div></div>`),"p0 [0,3840,3200,1920 12800,-640,3200,1920]")
         check("D1731 multicol abspos reach: (control) one inside its column",orth(mc31+`;height:150px">`+cb31+`">`+ab31(`top:10px;height:10px`)),"p0 [12800,2560,3200,640]")
-        check("D1731 multicol abspos reach: (control) an auto height with only top is not counted",orth(mc31+`">`+cb31+`">`+`<div style="position:absolute;width:50px;background:blue;top:60px"><div style="height:30px"></div></div></div></div>`),"p0 [12800,5760,3200,1920]")
+        // D1807. Multicol §2 and CSS 2 §10.6.4 rule 3. Use the
+        // 30px content height in the same 190px sum as the length case.
+        auto07:=func(st,inside string)string{return mc31+`">`+cb31+`"><div style="position:absolute;width:50px;background:blue;`+st+`">`+inside+`</div></div></div>`}
+        child07:=`<div style="height:30px"></div>`
+        check("D1807 auto height with top alone",orth(auto07("top:60px",child07)),"p0 [12800,4160,3200,1920]")
+        check("D1807 content by the page foot",orth(`<div style="height:300px"></div>`+auto07("top:60px",child07)),"p0 [12800,23360,3200,1920]")
+        check("D1807 content exceeds the minimum",orth(auto07("top:60px;min-height:10px",child07)),"p0 [12800,4160,3200,1920]")
+        check("D1807 clipped at maximum",orth(auto07("top:60px;max-height:30px;overflow:hidden",`<div style="height:200px"></div>`)),"p0 [12800,4160,3200,1920]")
+        check("D1807 contain child margin",orth(auto07("top:60px",`<div style="height:20px;margin-top:10px"></div>`)),"p0 [12800,4160,3200,1920]")
+        check("D1807 count padding once",orth(auto07("top:60px;padding:5px",`<div style="height:20px"></div>`)),"p0 [12800,4160,3840,1920]")
+        check("D1807 sibling heights at percentage width",orth(auto07("top:60px;width:25%",`<div style="height:10px"></div><div style="height:20px"></div>`)),"p0 [12800,4160,3200,1920]")
+        check("D1807 percentage top and rtl",orth(mc31+`;direction:rtl">`+cb31+`"><div style="position:absolute;width:50px;background:blue;top:150%">`+child07+`</div></div></div>`),"p0 [9600,4160,3200,1920]")
+        // D1808. Position §4.4. A 200px child gives the auto parent
+        // its height. Blue ends at 240, requiring 120px per column.
+        resume08:=func(cols,parent,st,inside string)string{return mc31+cols+`"><div style="position:relative;`+parent+`"><div style="height:200px"></div><div style="position:absolute;width:50px;background:blue;`+st+`">`+inside+`</div></div></div>`}
+        tail08:=resume08("","","top:100%;height:40px","")
+        check("D1808 percentage top on resumed auto parent",orth(tail08),"p0 [12800,5120,3200,2560]")
+        check("D1808 resumed by page foot",orth(`<div style="height:280px"></div>`+tail08),"p0 [12800,23040,3200,2560]")
+        check("D1808 percentage height",orth(resume08("","","top:90%;height:30%","")),"p0 [12800,3840,3200,3840]")
+        check("D1808 bottom on resumed auto parent",orth(resume08("","","bottom:-40px;height:40px","")),"p0 [12800,5120,3200,2560]")
+        check("D1808 padding on both sides",orth(resume08("","padding:10px","top:100%;height:20px","")),"p0 [13440,6400,3200,1280]")
+        check("D1808 auto parent and auto child",orth(resume08("","","top:100%",`<div style="height:40px"></div>`)),"p0 [12800,5120,3200,2560]")
+        // The first 10px border precedes the basis. (10+200+50)/2 = 130.
+        check("D1808 exclude both borders",orth(resume08("","border:10px solid transparent","top:100%;height:50px","")),"p0 [13440,5120,3200,3200]")
+        check("D1808 two resumptions at 80px",orth(resume08(";columns:3;width:360px","","top:100%;height:40px","")),"p0 [15360,2560,3200,2560]")
+        // 100% alone cancels the origin. 90% + 30% needs the whole
+        // 200px basis through the second cut. Blue starts at 180-160.
+        check("D1808 percentage sum after two breaks",orth(resume08(";columns:3;width:360px","","top:90%;height:30%","")),"p0 [15360,1280,3200,3840]")
         // D1797, CSS Position 3 §4.4. 140px of flow makes two 70px
         // fragmentainers. Check both placements of the unbroken fill
         // (each clipped to its own band), and a start exactly at the cut.

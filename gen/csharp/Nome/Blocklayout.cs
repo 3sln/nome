@@ -3527,7 +3527,7 @@ internal static class Blocklayout {
         if (Port.CellsLen(tokens) < ((Boxtree.BxCount(boxes) * 2) + 3)) {
             return 0;
         }
-        return Port.CellsAt(tokens, BlConsumedCell(boxes, box));
+        return Lu.LuMax(0, Port.CellsAt(tokens, BlConsumedCell(boxes, box)));
     }
     internal static int BlMaxClamped(Port.Cells facts, Port.Cells model, int box) {
         // Whether `box` is an `auto` box a definite `max-height` clamps.
@@ -14106,7 +14106,19 @@ internal static class Blocklayout {
         }
         return at;
     }
-    internal static int BlMcOofEnd(Port.Cells facts, Port.Cells model, int kid, int bits, int pbtop, int pbend) {
+    internal static int BlMcOofContent(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int mode, int dir, int kid, int wide, int edges) {
+        Port.Cells f = Port.NewCells();
+        Port.Cells l = Port.NewCells();
+        Port.Cells res = Port.NewCells();
+        Port.Cells st = Port.NewCells();
+        Port.Cells scratch = Port.NewCells();
+        Port.Cells cand = Port.NewCells();
+        Port.Cells iso = Port.NewCells();
+        Port.Cells clean = Port.NewCells();
+        int m = BlLayout(f, l, res, st, scratch, boxes, kids, facts, cand, model, iso, brk, lines, clean, intr, heights, kid, wide, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
+        return Lu.LuMax(0, Fragment.FrAt(f, m, Fragment.FfBlockSize()) - edges);
+    }
+    internal static int BlMcOofEnd(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int mode, int dir, int kid, int bits, int wide, int pbtop, int pbend) {
         int top = Adjoin.AfAt(facts, kid, Adjoin.AfOofTop());
         int bottom = Adjoin.AfAt(facts, kid, Adjoin.AfOofBottom());
         int basis = Sizing.SzAuto();
@@ -14123,10 +14135,10 @@ internal static class Blocklayout {
             int h = Layoutplans.MpTrialSize(model, kid, 8, basis, edges, sizeNow);
             int hi = Layoutplans.MpTrialSize(model, kid, 29, basis, edges, maxNow);
             int lo = Layoutplans.MpTrialSize(model, kid, 28, basis, edges, minNow);
-            // With top alone even an auto height reaches its minimum.
-            // With both insets and auto height the bottom determines the end.
             if ((h == Sizing.SzAuto()) && ((bits & 2) == 0)) {
-                if (lo > 0) {
+                if ((Layoutplans.MpHas(model, kid, 8) == 0) && ((bits & 8) == 0)) {
+                    h = BlMcOofContent(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, wide, edges);
+                } else if (lo > 0) {
                     h = lo;
                 }
             }
@@ -14145,7 +14157,7 @@ internal static class Blocklayout {
         }
         return 0;
     }
-    internal static int BlMcCbReach(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int cb, int pbtop, int pbend) {
+    internal static int BlMcCbReach(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int mode, int dir, int cb, int wide, int pbtop, int pbend) {
         // The farthest block end of the marked absolutely positioned
         // descendants of `cb`, whose padding box starts `pbtop` down the
         // column (as if the flow were continuous) and ends `pbend` down it,
@@ -14158,13 +14170,13 @@ internal static class Blocklayout {
             int bits = Adjoin.AfAt(facts, kid, Adjoin.AfOof());
             int end = 0;
             if ((bits & 3) != 0) {
-                end = BlMcOofEnd(facts, model, kid, bits, pbtop, pbend);
+                end = BlMcOofEnd(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, bits, wide, pbtop, pbend);
             }
             // D1800: static wrappers establish no containing block.
             // Pass both padding edges unchanged, even across padding
             // on the wrapper. A positioned descendant has its own walk.
             if ((bits & 16) == 16) {
-                end = BlMcCbReach(boxes, kids, facts, model, kid, pbtop, pbend);
+                end = BlMcCbReach(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, kid, wide, pbtop, pbend);
             }
             if (end > reach) {
                 reach = end;
@@ -14173,7 +14185,7 @@ internal static class Blocklayout {
         }
         return reach;
     }
-    internal static int BlMcOofReach(Port.Cells frags, Port.Cells links, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells tokens, int f, int y) {
+    internal static int BlMcOofReach(Port.Cells frags, Port.Cells links, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells tokens, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int mode, int dir, int f, int y) {
         // The farthest block end, down the column, of a marked absolutely
         // positioned box whose containing block is fragment `f`'s box --
         // placed `y` down the column -- or a box inside it; nought for
@@ -14181,8 +14193,8 @@ internal static class Blocklayout {
         // walked (`af-oof` 8). A containing block that STARTS here has its
         // padding box's top below its border; one RESUMED here from an
         // earlier column, as far above as its content took there (its
-        // consumed size, D1215: a definite height's; an `auto` one records
-        // none and is not counted); and only one that ends here has its
+        // consumed size, D1215, or the trial's auto extent, D1808).
+        // Only one that ends here has its
         // foot, which a `bottom` reads.
         int b = Fragment.FrAt(frags, f, Fragment.FfBox());
         int reach = 0;
@@ -14198,13 +14210,15 @@ internal static class Blocklayout {
         if ((Adjoin.AfAt(facts, b, Adjoin.AfOof()) & 4) == 4) {
             int bstart = Lu.LuClamp(BmAt(model, b, BmBorderBlockStart()));
             int pstart = Lu.LuClamp(BmAt(model, b, BmEdgesBlockStart())) - bstart;
-            int used = BlConsumedAt(tokens, boxes, b);
+            int prior = Port.CellsAt(tokens, BlConsumedCell(boxes, b));
             int pbtop = y + bstart;
             int pbend = Lu.LuNone();
             int known = 1;
             if (BlResumed(tokens, b) == 1) {
-                if (used > 0) {
-                    pbtop = (y - used) - pstart;
+                if (prior < 0) {
+                    pbtop = y + (prior + 1);
+                } else if (prior > 0) {
+                    pbtop = (y - prior) - pstart;
                 } else {
                     known = 0;
                 }
@@ -14213,7 +14227,8 @@ internal static class Blocklayout {
                 pbend = (y + Fragment.FrAt(frags, f, Fragment.FfBlockSize())) - Lu.LuClamp(BmAt(model, b, BmBorderBlockEnd()));
             }
             if (known == 1) {
-                reach = BlMcCbReach(boxes, kids, facts, model, b, pbtop, pbend);
+                int wide = Fragment.FrAt(frags, f, Fragment.FfInlineSize()) - (BmAt(model, b, BmBorderInlineStart()) + BmAt(model, b, BmBorderInlineEnd()));
+                reach = BlMcCbReach(boxes, kids, facts, model, brk, lines, intr, heights, mode, dir, b, wide, pbtop, pbend);
             }
         }
         int first = Fragment.FrAt(frags, f, Fragment.FfFirst());
@@ -14222,7 +14237,7 @@ internal static class Blocklayout {
         while (j < last) {
             int jf = Fragment.FlAt(links, j, Fragment.FlFrag());
             int jy = y + Fragment.FlAt(links, j, Fragment.FlBlockOffset());
-            int r = BlMcOofReach(frags, links, boxes, kids, facts, model, tokens, jf, jy);
+            int r = BlMcOofReach(frags, links, boxes, kids, facts, model, tokens, brk, lines, intr, heights, mode, dir, jf, jy);
             if (r > reach) {
                 reach = r;
             }
@@ -14405,7 +14420,7 @@ internal static class Blocklayout {
                     while (oj < cend) {
                         int ojf = Fragment.FlAt(links, oj, Fragment.FlFrag());
                         int ojy = Fragment.FlAt(links, oj, Fragment.FlBlockOffset());
-                        int orr = BlMcOofReach(frags, links, boxes, kids, facts, model, tokens, ojf, ojy);
+                        int orr = BlMcOofReach(frags, links, boxes, kids, facts, model, tokens, brk, lines, intr, heights, mode, dir, ojf, ojy);
                         if (orr > oreach) {
                             oreach = orr;
                         }
@@ -14465,6 +14480,17 @@ internal static class Blocklayout {
                         int rv = Fragment.FrAt(frags, r, Fragment.FfConsumed());
                         int gxcell = BlGridReachCell(nb, rb);
                         int gxvalue = Fragment.FrAt(frags, r, Fragment.FfGridReach());
+                        if (((rv == 0) && (rs >= 0)) && (Adjoin.AfAt(facts, rb, Adjoin.AfHeightAuto()) == 1)) {
+                            if ((Adjoin.AfAt(facts, rb, Adjoin.AfOof()) & 4) == 4) {
+                                int previous = Port.CellsAt(tokens, rc);
+                                int extent = Fragment.FrAt(frags, r, Fragment.FfBlockSize());
+                                if (previous < 0) {
+                                    rv = previous - extent;
+                                } else {
+                                    rv = -1 - Lu.LuMax(0, extent - BmAt(model, rb, BmBorderBlockStart()));
+                                }
+                            }
+                        }
                         if (Port.CellsAt(tokens, rc) != rv) {
                             BlTokSet(tokens, rc, rv);
                         }
