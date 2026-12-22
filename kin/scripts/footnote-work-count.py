@@ -89,3 +89,31 @@ source, found = re.subn(
 if found != 1:
     raise SystemExit("FAIL D1780 cannot instrument FpLayout")
 footpara.write_text(source)
+
+# D1795. Observe the actual arenas at the end of each fill, including the
+# first footnote candidate (excluded from the steady-state work counter).
+for module, function, arena, counter in [
+    ("cascadeloop", "CwStyles", "style", "CascadePeak"),
+    ("footpara", "fpAreaLengthsRange", "lens", "LengthPeak"),
+    ("layoutfill", "LoLayoutFacts", "model", "ModelPeak"),
+]:
+    target = work / module / f"{module}.go"
+    source, found = re.subn(
+        rf"^(func {function}\([^\n]+\{{)",
+        rf"\1\n\tdefer func() {{ if len({arena}.V) > {counter} {{ {counter} = len({arena}.V) }} }}()",
+        target.read_text(), count=1, flags=re.MULTILINE,
+    )
+    if found != 1:
+        raise SystemExit(f"FAIL D1795 cannot instrument {function}")
+    target.write_text(source + f"\nvar {counter} int\n")
+
+# Record what tg-build added to the layout model before any painter runs.
+table = work / "tablegrid" / "tablegrid.go"
+source, found = re.subn(
+    r"^(func TgBuild\([^\n]+\{)",
+    r"\1\n\tdefer func(start int) { if n := len(model.V)-start; n > Added { Added = n } }(len(model.V))",
+    table.read_text(), count=1, flags=re.MULTILINE,
+)
+if found != 1:
+    raise SystemExit("FAIL D1795 cannot instrument TgBuild")
+table.write_text(source + "\nvar Added int\n")

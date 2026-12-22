@@ -333,7 +333,7 @@
         (set r (+ r 1)))))
   (return (cells-len out)))
 
-(defn ^I32 fp-area-lengths-range [^Blobs faces ^Blob fdesc ^Cells fspan ^Blob t ^Cells rows
+(defn ^I32 fp-area-lengths-range [^Blobs faces ^Blob fdesc ^Cells fspan ^Blob t ^Cells rows ^Cells share
                                   ^Cells nodes ^Blob lt ^Cells localrows ^Cells ns ^I32 area
                                   ^I32 root ^I32 vw ^I32 vh
                                   ^:mut ^Cells sizes ^:mut ^Cells lens ^:mut ^Cells wplans
@@ -380,8 +380,10 @@
         (cells-drop sizes 0) (cells-drop lens 0) (cells-drop wplans 0)
         (ul-index-room lens (+ area 1))
         (ul-lh-memo lhs nodes um root) (cells-push lhs -1)
+        (comment "The unchanged document rows use their original representatives.")
+        (comment "Only the new area below needs its own, unshared evaluation.")
         (ul-fill-lhs t rows nodes sizes lens (new-cells) (new-cells) (new-cells) (new-cells)
-                     (new-cells) (new-cells) (new-cells) um (new-cells) root vw vh lhs 0)
+                     (new-cells) (new-cells) share um (new-cells) root vw vh lhs 0)
         (cells-push wplans (cells-len sizes))
         (cells-push wplans (cells-len lens))
         (cells-push wplans (ul-filled lens))))
@@ -400,7 +402,7 @@
                                   ^:mut ^Cells ff ^:mut ^Cells fnm ^:mut ^Cells ftx
                                   ^:mut ^Cells cover ^:mut ^Cells ranges ^:mut ^Cells memo
                                   ^:mut ^Cells lhs]
-  (return (fp-area-lengths-range faces fdesc fspan t rows nodes lt localrows ns area root vw vh
+  (return (fp-area-lengths-range faces fdesc fspan t rows (new-cells) nodes lt localrows ns area root vw vh
                                 sizes lens wplans wkey um ff fnm ftx cover ranges memo lhs (blob-len lt))))
 
 (defn ^:pub ^I32 fp-base-restore [^:mut ^Cells sizes ^:mut ^Cells lens ^Cells wplans]
@@ -456,7 +458,7 @@
 ;; info = [accepted content height, completed prefix, started prefix].
 ;; All products are candidate-local; only an accepted caller copies them out.
 (defn ^:pub ^I32 fp-layout [^Cells nodes ^Cells attrs ^Cells text
-                             ^Blob t ^Cells rows ^Cells wmd ^Cells imgs
+                             ^Blob t ^Cells rows ^Cells share ^Cells wmd ^Cells imgs
                              ^Blobs faces ^Blob fdesc ^Cells fspan
                              ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                              ^Cells records ^I32 from ^I32 want
@@ -534,7 +536,7 @@
       (let [^I32 end-text (bytes-push mt 0) ^Blob lt (bytes-view mt)]
         (comment "D1749: the document's lengths are the run's; this fills the")
         (comment "area's, as the whole fill (`uf-used-fill`) did.")
-        (let [^I32 refilled (fp-area-lengths-range faces fdesc fspan t rows nodes lt localrows ns area root vw vh
+        (let [^I32 refilled (fp-area-lengths-range faces fdesc fspan t rows share nodes lt localrows ns area root vw vh
                                sizes lens wplans wkey wum wff wfnm wftx wcover wranges wmemo wlhs end-text)]
           (if (or (== refilled 1) (== (cells-len memo) 0))
             (do (tf-face-set faces fdesc fspan (+ area 1) ff fnm ftx cover ranges memo)
@@ -701,7 +703,7 @@
 ;; Prefix costs are measured in the SAME shared paragraph. A partial first
 ;; body ends the prefix: later bodies cannot reserve space before starting.
 (defn ^:pub ^I32 fp-costs [^Cells nodes ^Cells attrs ^Cells text
-                            ^Blob t ^Cells rows ^Cells wmd ^Cells imgs
+                            ^Blob t ^Cells rows ^Cells share ^Cells wmd ^Cells imgs
                             ^Blobs faces ^Blob fdesc ^Cells fspan
                             ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                             ^Cells records ^I32 from ^I32 count ^Cells cursor ^Cells state
@@ -726,7 +728,7 @@
     (while (< i (+ from count))
       (do (cells-set costs i (+ room 1)) (cells-set complete i 0) (set i (+ i 1))))
     (while (<= want count)
-      (do (fp-layout nodes attrs text t rows wmd imgs faces fdesc fspan
+      (do (fp-layout nodes attrs text t rows share wmd imgs faces fdesc fspan
                      cpg cdt cdx cdb records from want cursor state rel page prog avail room
                      x bottom mode dir root vw vh info nextcursor nextstate status tape links anchors unicode
                      sizes lens wplans wkey wum wff wfnm wftx wcover wranges wmemo wns wlhs

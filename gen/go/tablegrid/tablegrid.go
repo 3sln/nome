@@ -92,7 +92,7 @@ func TgScope(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) i
 }
 
 func tgObject(model *port.Cells, b int32, grid int32, group int32) int32 {
-	tabledata.TdNew(model, b, grid)
+	tabledata.TdNewObject(model, b, grid)
 	tabledata.TdSet(model, b, tabledata.TdGroup(), group)
 	// Remember authored widths before the sizing pass replaces them.
 	var w int32 = tabledata.TdAuthored(model, b, 9)

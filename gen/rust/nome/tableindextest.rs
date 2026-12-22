@@ -679,3 +679,35 @@ fn test_a_slotted_table_model_answers_what_the_dense_one_does() {
     crate::port::assert_eq(bad, 0, "every record, field and authored width alike");
     crate::port::assert_eq(crate::port::cells_len(slot) - (n + td_sl_head()), crate::port::cells_len(dense) - rows, "a cell a box (and the header) where the dense model has a row");
 }
+#[test]
+fn test_layout_table_parts_answer_the_full_record() {
+    let full: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let parts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = 0;
+    while b < 32 {
+        bm_push(full, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        bm_push(parts, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        b += 1;
+    }
+    b = 0;
+    while b < 32 {
+        td_new(full, b, 0);
+        td_new_object(parts, b, 0);
+        td_set(full, b, td_row(), b);
+        td_set(parts, b, td_row(), b);
+        td_set(full, b, td_group(), b - 1);
+        td_set(parts, b, td_group(), b - 1);
+        b += 1;
+    }
+    td_set(full, 0, td_nrows(), 31);
+    td_set(parts, 0, td_nrows(), 31);
+    b = 0;
+    while b < 32 {
+        let mut f: i32 = 0;
+        while f < td_stride() {
+            crate::port::assert_eq(td_at(parts, b, f), td_at(full, b, f), "each field including absent grid fields");
+            f += 1;
+        }
+        b += 1;
+    }
+}

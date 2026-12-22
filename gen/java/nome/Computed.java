@@ -260,48 +260,25 @@ final class Computed {
         }
         return 1;
     }
-    public static int svPack(Port.Cells dense, Port.Cells style, Port.Cells index) {
-        // `dense`'s rows into `style` (cleared first), packed, and
-        // indexed into `index`. Two runs of an element's rows that match
-        // cell for cell but for the element share one block; a hash only
-        // finds candidates. An arena already packed is copied as it is.
-        // Answers how many blocks.
+    public static int svPackStart(Port.Cells style, Port.Cells heads, int runs) {
         Port.cellsDrop(style, 0);
+        Port.cellsPush(style, svPkMagic());
+        Port.cellsFill(style, 3, 0);
+        int buckets = 16;
+        while ((buckets < runs) && (buckets < 16777216)) {
+            buckets *= 2;
+        }
+        Port.cellsDrop(heads, 0);
+        return Port.cellsFill(heads, buckets, -1);
+    }
+    public static int svPackBatch(Port.Cells dense, Port.Cells style, Port.Cells blocks, Port.Cells heads, Port.Cells chain) {
+        // A batch ends between elements. Each chain entry holds a block's
+        // offset, row count and next link. Always compare all seven fields.
         int n = svCount(dense);
         int s = svStride();
         int w = svPkWidth();
-        int runs = 0;
-        int kept = 0;
+        int buckets = Port.cellsLen(heads);
         int r = 0;
-        if (svPacked(dense) == 1) {
-            Port.cellsAppend(style, dense, 0, Port.cellsLen(dense));
-            svIndex(style, index);
-            return 0;
-        }
-        Port.cellsPush(style, svPkMagic());
-        Port.cellsPush(style, n);
-        Port.cellsPush(style, 0);
-        Port.cellsPush(style, 0);
-        while (r < n) {
-            Port.cellsPush(style, Port.cellsAt(dense, r * s));
-            Port.cellsPush(style, -1);
-            if ((r == 0) || (Port.cellsAt(dense, r * s) != Port.cellsAt(dense, (r - 1) * s))) {
-                runs += 1;
-            }
-            r += 1;
-        }
-        // THE BLOCKS, a run at a time. `chain` holds, a block kept, its
-        // address, its row count and the next block of its bucket.
-        int buckets = 16;
-        int g = 0;
-        Port.Cells heads = Port.newCells();
-        Port.Cells chain = Port.newCells();
-        while ((buckets < runs) && (g < 20)) {
-            buckets *= 2;
-            g += 1;
-        }
-        Port.cellsFill(heads, buckets, -1);
-        r = 0;
         while (r < n) {
             int e = Port.cellsAt(dense, r * s);
             int k = 1;
@@ -324,18 +301,17 @@ final class Computed {
             int c = Port.cellsAt(heads, b);
             while ((c >= 0) && (found < 0)) {
                 if (Port.cellsAt(chain, c + 1) == k) {
-                    if (svPkSame(style, Port.cellsAt(chain, c), dense, r, k) == 1) {
+                    if (svPkSame(blocks, Port.cellsAt(chain, c), dense, r, k) == 1) {
                         found = Port.cellsAt(chain, c);
                     }
                 }
                 c = Port.cellsAt(chain, c + 2);
             }
             if (found < 0) {
-                found = Port.cellsLen(style);
-                kept += 1;
+                found = Port.cellsLen(blocks);
                 int j2 = 0;
                 while (j2 < k) {
-                    Port.cellsAppend(style, dense, ((r + j2) * s) + 1, w);
+                    Port.cellsAppend(blocks, dense, ((r + j2) * s) + 1, w);
                     j2 += 1;
                 }
                 int link = Port.cellsLen(chain);
@@ -346,15 +322,43 @@ final class Computed {
             }
             int j3 = 0;
             while (j3 < k) {
-                Port.cellsSet(style, (svPkHead() + ((r + j3) * 2)) + 1, found + (j3 * w));
+                Port.cellsPush(style, e);
+                Port.cellsPush(style, found + (j3 * w));
                 j3 += 1;
             }
             r += k;
         }
-        int tail = Port.cellsLen(style);
+        return n;
+    }
+    public static int svPackEnd(Port.Cells style, Port.Cells blocks, Port.Cells index) {
+        int base = Port.cellsLen(style);
+        int n = (base - svPkHead()) / 2;
+        int at = svPkHead() + 1;
+        // Append before adding offsets so the port checks the total first.
+        int tail = Port.cellsAppend(style, blocks, 0, Port.cellsLen(blocks));
+        Port.cellsSet(style, 1, n);
         Port.cellsSet(style, 2, tail);
+        while (at < base) {
+            Port.cellsSet(style, at, base + Port.cellsAt(style, at));
+            at += 2;
+        }
         svIndex(style, index);
-        return kept;
+        return n;
+    }
+    public static int svPack(Port.Cells dense, Port.Cells style, Port.Cells index) {
+        if (svPacked(dense) == 1) {
+            Port.cellsDrop(style, 0);
+            Port.cellsAppend(style, dense, 0, Port.cellsLen(dense));
+            svIndex(style, index);
+            return 0;
+        }
+        Port.Cells heads = Port.newCells();
+        Port.Cells blocks = Port.newCells();
+        Port.Cells chain = Port.newCells();
+        svPackStart(style, heads, svCount(dense));
+        svPackBatch(dense, style, blocks, heads, chain);
+        svPackEnd(style, blocks, index);
+        return Port.cellsLen(chain) / 3;
     }
     public static int svUnpack(Port.Cells style, Port.Cells dense) {
         // `style`'s rows, dense, into `dense` (cleared first): the arena

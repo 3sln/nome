@@ -12,7 +12,6 @@ import (
 	"nome/port"
 	"nome/resourcepolicy"
 	"nome/svgstyle"
-	"nome/tabledata"
 	"nome/textpass"
 	"testing"
 )
@@ -91,7 +90,7 @@ func ltWider(a int32, b int32) int32 {
 }
 
 func ltWidestNodeArena() int32 {
-	return ltWider(ltWider(dom.NodeStride(), boxtree.BoxStride()), ltWider(blocklayout.BmStride()+tabledata.TdColdWidth(), textpass.TcStride()))
+	return ltWider(ltWider(dom.NodeStride(), boxtree.BoxStride()), ltWider(blocklayout.BmStride(), textpass.TcStride()))
 }
 
 func TestTheNodeCeilingIsWhatAnI32ArenaIndexes(t *testing.T) {

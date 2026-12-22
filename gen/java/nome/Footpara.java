@@ -366,7 +366,7 @@ final class Footpara {
         }
         return Port.cellsLen(out);
     }
-    public static int fpAreaLengthsRange(byte[][] faces, byte[] fdesc, Port.Cells fspan, byte[] t, Port.Cells rows, Port.Cells nodes, byte[] lt, Port.Cells localrows, Port.Cells ns, int area, int root, int vw, int vh, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells um, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lhs, int endText) {
+    public static int fpAreaLengthsRange(byte[][] faces, byte[] fdesc, Port.Cells fspan, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells nodes, byte[] lt, Port.Cells localrows, Port.Cells ns, int area, int root, int vw, int vh, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells um, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lhs, int endText) {
         // Answers 1 when the document was filled again (a new key). `lhs` is
         // the fill's `lh` memo (`ul-fill-lhs`), kept with the base: a node a
         // cell, the area's emptied each call.
@@ -442,7 +442,9 @@ final class Footpara {
             Usedlen.ulIndexRoom(lens, area + 1);
             Usedlen.ulLhMemo(lhs, nodes, um, root);
             Port.cellsPush(lhs, -1);
-            Usedlen.ulFillLhs(t, rows, nodes, sizes, lens, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), um, Port.newCells(), root, vw, vh, lhs, 0);
+            // The unchanged document rows use their original representatives.
+            // Only the new area below needs its own, unshared evaluation.
+            Usedlen.ulFillLhs(t, rows, nodes, sizes, lens, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), share, um, Port.newCells(), root, vw, vh, lhs, 0);
             Port.cellsPush(wplans, Port.cellsLen(sizes));
             Port.cellsPush(wplans, Port.cellsLen(lens));
             Port.cellsPush(wplans, Usedlen.ulFilled(lens));
@@ -458,7 +460,7 @@ final class Footpara {
         return refilled;
     }
     public static int fpAreaLengths(byte[][] faces, byte[] fdesc, Port.Cells fspan, byte[] t, Port.Cells rows, Port.Cells nodes, byte[] lt, Port.Cells localrows, Port.Cells ns, int area, int root, int vw, int vh, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells um, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lhs) {
-        return fpAreaLengthsRange(faces, fdesc, fspan, t, rows, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, um, ff, fnm, ftx, cover, ranges, memo, lhs, Port.blobLen(lt));
+        return fpAreaLengthsRange(faces, fdesc, fspan, t, rows, Port.newCells(), nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, um, ff, fnm, ftx, cover, ranges, memo, lhs, Port.blobLen(lt));
     }
     public static int fpBaseRestore(Port.Cells sizes, Port.Cells lens, Port.Cells wplans) {
         if (Port.cellsLen(wplans) < 3) {
@@ -522,7 +524,7 @@ final class Footpara {
         Port.cellsFill(work, n * 3, 0);
         return 0;
     }
-    public static int fpLayout(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells records, int from, int want, Port.Cells cursor, Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, Port.Cells info, Port.Cells nextcursor, Port.Cells nextstate, Port.Cells status, Port.Cells tape, Port.Cells plinks, Port.Cells anchors, Port.Cells unicode, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells wum, Port.Cells wff, Port.Cells wfnm, Port.Cells wftx, Port.Cells wcover, Port.Cells wranges, Port.Cells wmemo, Port.Cells ns, Port.Cells wlhs, Port.Cells localrows, Port.Bytes mt, Port.Cells pg, Port.Cells disp, Port.Cells pimageBits, Port.Cells owners, Port.Cells present, Port.Cells work, Port.Cells changed, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lmemo) {
+    public static int fpLayout(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells records, int from, int want, Port.Cells cursor, Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, Port.Cells info, Port.Cells nextcursor, Port.Cells nextstate, Port.Cells status, Port.Cells tape, Port.Cells plinks, Port.Cells anchors, Port.Cells unicode, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells wum, Port.Cells wff, Port.Cells wfnm, Port.Cells wftx, Port.Cells wcover, Port.Cells wranges, Port.Cells wmemo, Port.Cells ns, Port.Cells wlhs, Port.Cells localrows, Port.Bytes mt, Port.Cells pg, Port.Cells disp, Port.Cells pimageBits, Port.Cells owners, Port.Cells present, Port.Cells work, Port.Cells changed, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lmemo) {
         // D1749 (ST40 (d)): `sizes` ... `wmemo`, `wlhs` are the RUN'S: the document's
         // used lengths filled once a key (`fp-area-lengths`); and `ns`, its
         // node arena copied once a run: a call appends the area, links the
@@ -629,7 +631,7 @@ final class Footpara {
         byte[] lt = Port.bytesView(mt);
         // D1749: the document's lengths are the run's; this fills the
         // area's, as the whole fill (`uf-used-fill`) did.
-        int refilled = fpAreaLengthsRange(faces, fdesc, fspan, t, rows, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wlhs, endText);
+        int refilled = fpAreaLengthsRange(faces, fdesc, fspan, t, rows, share, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wlhs, endText);
         if ((refilled == 1) || (Port.cellsLen(memo) == 0)) {
             Textfaces.tfFaceSet(faces, fdesc, fspan, area + 1, ff, fnm, ftx, cover, ranges, memo);
             Textfaces.tfFaceSizes(memo, sizes, root);
@@ -803,7 +805,7 @@ final class Footpara {
         }
         return started;
     }
-    public static int fpCosts(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells records, int from, int count, Port.Cells cursor, Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, Port.Cells costs, Port.Cells complete, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells wum, Port.Cells wff, Port.Cells wfnm, Port.Cells wftx, Port.Cells wcover, Port.Cells wranges, Port.Cells wmemo, Port.Cells wns, Port.Cells wlhs, Port.Cells localrows, Port.Bytes mt, Port.Cells pg, Port.Cells disp, Port.Cells images, Port.Cells owners, Port.Cells present, Port.Cells work, Port.Cells changed, Port.Cells nextcursor, Port.Cells nextstate, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lmemo) {
+    public static int fpCosts(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells records, int from, int count, Port.Cells cursor, Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, Port.Cells costs, Port.Cells complete, Port.Cells sizes, Port.Cells lens, Port.Cells wplans, Port.Cells wkey, Port.Cells wum, Port.Cells wff, Port.Cells wfnm, Port.Cells wftx, Port.Cells wcover, Port.Cells wranges, Port.Cells wmemo, Port.Cells wns, Port.Cells wlhs, Port.Cells localrows, Port.Bytes mt, Port.Cells pg, Port.Cells disp, Port.Cells images, Port.Cells owners, Port.Cells present, Port.Cells work, Port.Cells changed, Port.Cells nextcursor, Port.Cells nextstate, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells lmemo) {
         int i = from;
         int want = 1;
         int previous = 0;
@@ -819,7 +821,7 @@ final class Footpara {
             i += 1;
         }
         while (want <= count) {
-            fpLayout(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nextcursor, nextstate, status, tape, links, anchors, unicode, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wns, wlhs, localrows, mt, pg, disp, images, owners, present, work, changed, ff, fnm, ftx, cover, ranges, memo, lmemo);
+            fpLayout(nodes, attrs, text, t, rows, share, wmd, imgs, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nextcursor, nextstate, status, tape, links, anchors, unicode, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wns, wlhs, localrows, mt, pg, disp, images, owners, present, work, changed, ff, fnm, ftx, cover, ranges, memo, lmemo);
             fpUpdate(changed, cursor, state, nextcursor, nextstate);
             if (Port.cellsAt(info, 2) < want) {
                 return 0;

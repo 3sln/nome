@@ -692,3 +692,35 @@ func TestASlottedTableModelAnswersWhatTheDenseOneDoes(t *testing.T) {
 	port.AssertEq(t, bad, 0, "every record, field and authored width alike")
 	port.AssertEq(t, port.CellsLen(slot)-(n+tabledata.TdSlHead()), port.CellsLen(dense)-rows, "a cell a box (and the header) where the dense model has a row")
 }
+
+func TestLayoutTablePartsAnswerTheFullRecord(t *testing.T) {
+	var full *port.Cells = port.NewCells()
+	var parts *port.Cells = port.NewCells()
+	var b int32 = 0
+	for b < 32 {
+		blocklayout.BmPush(full, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+		blocklayout.BmPush(parts, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+		b += 1
+	}
+	b = 0
+	for b < 32 {
+		tabledata.TdNew(full, b, 0)
+		tabledata.TdNewObject(parts, b, 0)
+		tabledata.TdSet(full, b, tabledata.TdRow(), b)
+		tabledata.TdSet(parts, b, tabledata.TdRow(), b)
+		tabledata.TdSet(full, b, tabledata.TdGroup(), b-1)
+		tabledata.TdSet(parts, b, tabledata.TdGroup(), b-1)
+		b += 1
+	}
+	tabledata.TdSet(full, 0, tabledata.TdNrows(), 31)
+	tabledata.TdSet(parts, 0, tabledata.TdNrows(), 31)
+	b = 0
+	for b < 32 {
+		var f int32 = 0
+		for f < tabledata.TdStride() {
+			port.AssertEq(t, tabledata.TdAt(parts, b, f), tabledata.TdAt(full, b, f), "each field including absent grid fields")
+			f += 1
+		}
+		b += 1
+	}
+}

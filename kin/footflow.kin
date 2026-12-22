@@ -910,7 +910,7 @@
                          ^Cells cuts ^:mut ^Cells texts ^Cells runs ^:mut ^Cells records
                          ^:mut ^Cells noteout ^:mut ^Cells arects
                          ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
-                         ^Blob t ^Cells rows ^Cells attrs ^Cells text ^Cells wmd ^Cells imgs
+                         ^Blob t ^Cells rows ^Cells share ^Cells attrs ^Cells text ^Cells wmd ^Cells imgs
                          ^Cells pgen ^Cells pimg ^Blobs faces ^Blob fdesc ^Cells fspan
                          ^:mut ^Cells footer ^:mut ^Cells flinks ^:mut ^Cells fanchors ^:mut ^Cells funi
                          ^Cells raw ^Cells pcache ^Blob ptext ^Cells pnames ^Cells pused
@@ -1142,7 +1142,7 @@
           (if (> want 0)
             (let [^I32 note-room (lu-max 1 (- limit overhead))]
               (if (== shared 1)
-                (fp-costs nodes attrs text t rows wmd imgs faces fdesc fspan
+                (fp-costs nodes attrs text t rows share wmd imgs faces fdesc fspan
                           page-cpg cdt cdx cdb records from want cursor fstate rel page prog aw
                           note-room (cells-at ainfo 1) (- ph (cells-at ainfo 3))
                           mode dir font vw vh costs complete asizes alens aplans akey aum aff afnm aftx acover aranges amemo-faces anodes alhs
@@ -1240,7 +1240,7 @@
             (set limit ph)
             (if (> prefix 0)
               (if (== shared 1)
-                (fp-costs nodes attrs text t rows wmd imgs faces fdesc fspan
+                (fp-costs nodes attrs text t rows share wmd imgs faces fdesc fspan
                           page-cpg cdt cdx cdb records from prefix cursor fstate rel page prog aw
                           full-room (cells-at ainfo 1) (- ph (cells-at ainfo 3))
                           mode dir font vw vh costs complete asizes alens aplans akey aum aff afnm aftx acover aranges amemo-faces anodes alhs
@@ -1260,7 +1260,7 @@
               (cells-push arects (fn-placed-height costs from count))))
         (if (== shared 1)
           (if (> count 0)
-            (do (fp-layout nodes attrs text t rows wmd imgs faces fdesc fspan
+            (do (fp-layout nodes attrs text t rows share wmd imgs faces fdesc fspan
                            page-cpg cdt cdx cdb records from count cursor fstate rel page prog
                            aw (lu-max 1 (- limit overhead)) (cells-at ainfo 1)
                            (- ph (cells-at ainfo 3)) mode dir font vw vh

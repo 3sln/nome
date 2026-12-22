@@ -1814,18 +1814,30 @@ internal static class Cascadeloop {
     public static int CwCascade(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Cells cor, Port.Cells cwm, Port.Cells nodes, Port.Cells style, Port.Cells index) {
         // The element cascade, once every sheet and attribute is in: the
         // property order finished, the matches ordered, the writing modes
-        // folded, the style arena written for every element and packed
-        // (`sv-pack`, D1624: written dense into a scratch arena, so the
-        // host's never holds the dense rows). Answers how many rows.
+        // folded, the style arena packed. Each element belongs to exactly
+        // one batch. Only the scratch rows are discarded between batches.
         int n = CwElCount(cel);
+        int lo = 0;
         Port.Cells dense = Port.NewCells();
+        Port.Cells heads = Port.NewCells();
+        Port.Cells blocks = Port.NewCells();
+        Port.Cells chain = Port.NewCells();
         CwPropsFinal(cpp);
         CwOrder(cmt, cor, 0, n);
         CwModes(cel, cmt, cdr, cdx, cdb, cor, cwm, nodes, 0, n);
         CwPrincipal(cwm, nodes);
-        int rows = CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, dense, 0, n, -1);
-        Computed.SvPack(dense, style, index);
-        return rows;
+        Computed.SvPackStart(style, heads, n);
+        while (lo < n) {
+            int hi = lo + 512;
+            if (hi > n) {
+                hi = n;
+            }
+            Port.CellsDrop(dense, 0);
+            CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, dense, lo, hi, -1);
+            Computed.SvPackBatch(dense, style, blocks, heads, chain);
+            lo = hi;
+        }
+        return Computed.SvPackEnd(style, blocks, index);
     }
     public static int CwPseudo(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Cells cor, Port.Cells cwm, Port.Cells style, int want) {
         // A pseudo-element's style arena, from the element cascade's own

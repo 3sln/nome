@@ -5,7 +5,7 @@
            [nome.tableindex :refer [ti-index ti-lo ti-hi]]
            [nome.tablepaint :refer [tp-page-model tp-page-begin tp-page-end tp-save-region tp-page-index tp-placement-index]]
            [nome.tableedges :refer [te-index te-key te-grid-index te-object-list te-objects]]
-           [nome.tabledata :refer [td-cold-base td-new-slotted td-sl-head td-authored td-new td-set td-at td-grid td-row td-col td-rs td-cs td-nrows td-ncols td-stride td-base td-group td-rows]]
+           [nome.tabledata :refer [td-cold-base td-new-slotted td-sl-head td-authored td-new-object td-new td-set td-at td-grid td-row td-col td-rs td-cs td-nrows td-ncols td-stride td-base td-group td-rows]]
            [nome.blocklayout :refer [bm-push bm-set-multicol bm-set-edge-pct bm-set-pct bm-stride bm-inline-size bl-content-inline bl-content-inline-cache]]
            [nome.boxtree :refer [bx-at bf-inner bf-first bf-count box-stride]]
            [nome.round :refer [rd-fp-at rd-fp-box rd-fp-page]]
@@ -371,3 +371,25 @@
     (assert-eq bad 0 "every record, field and authored width alike")
     (assert-eq (- (cells-len slot) (+ n (td-sl-head))) (- (cells-len dense) rows)
                "a cell a box (and the header) where the dense model has a row")))
+
+
+(deftest test-layout-table-parts-answer-the-full-record
+  (let [^Cells full (new-cells) ^Cells parts (new-cells) ^:mut ^I32 b 0]
+    (while (< b 32)
+      (do (bm-push full 0 0 0 0 0 0 0 0 0 0)
+          (bm-push parts 0 0 0 0 0 0 0 0 0 0)
+          (set b (+ b 1))))
+    (set b 0)
+    (while (< b 32)
+      (do (td-new full b 0) (td-new-object parts b 0)
+          (td-set full b (td-row) b) (td-set parts b (td-row) b)
+          (td-set full b (td-group) (- b 1)) (td-set parts b (td-group) (- b 1))
+          (set b (+ b 1))))
+    (td-set full 0 (td-nrows) 31) (td-set parts 0 (td-nrows) 31)
+    (set b 0)
+    (while (< b 32)
+      (do (let [^:mut ^I32 f 0]
+            (while (< f (td-stride))
+              (do (assert-eq (td-at parts b f) (td-at full b f) "each field including absent grid fields")
+                  (set f (+ f 1)))))
+          (set b (+ b 1))))))

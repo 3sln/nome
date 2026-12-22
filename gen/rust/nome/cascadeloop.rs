@@ -1839,18 +1839,30 @@ pub fn cw_styles(cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr
 pub fn cw_cascade(cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cor: &mut crate::port::Cells, mut cwm: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
     // The element cascade, once every sheet and attribute is in: the
     // property order finished, the matches ordered, the writing modes
-    // folded, the style arena written for every element and packed
-    // (`sv-pack`, D1624: written dense into a scratch arena, so the
-    // host's never holds the dense rows). Answers how many rows.
+    // folded, the style arena packed. Each element belongs to exactly
+    // one batch. Only the scratch rows are discarded between batches.
     let n: i32 = cw_el_count(cel);
+    let mut lo: i32 = 0;
     let dense: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heads: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let blocks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
     cw_props_final(cpp);
     cw_order(cmt, cor, 0, n);
     cw_modes(cel, cmt, cdr, cdx, cdb, cor, cwm, nodes, 0, n);
     cw_principal(cwm, nodes);
-    let rows: i32 = cw_styles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, dense, 0, n, -1);
-    sv_pack(dense, style, index);
-    return rows;
+    sv_pack_start(style, heads, n);
+    while lo < n {
+        let mut hi: i32 = lo + 512;
+        if hi > n {
+            hi = n;
+        }
+        crate::port::cells_drop(dense, 0);
+        cw_styles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, dense, lo, hi, -1);
+        sv_pack_batch(dense, style, blocks, heads, chain);
+        lo = hi;
+    }
+    return sv_pack_end(style, blocks, index);
 }
 pub fn cw_pseudo(cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cpp: &mut crate::port::Cells, cor: &mut crate::port::Cells, cwm: &mut crate::port::Cells, mut style: &mut crate::port::Cells, want: i32) -> i32 {
     // A pseudo-element's style arena, from the element cascade's own

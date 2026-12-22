@@ -1,0 +1,35 @@
+bb engine D1795, fixed
+     D1795 table records: 3435 -> 27179, 2.00 extra cells/object
+     D1795 cascade, area lengths, model: [40960 5186 57652] -> [40960 19522 459060], grant 76695842
+  ok   D1795 cascade scratch, shared lengths and node grant
+Mutants, each restored before the next
+cascadeloop emitted var hi int32 = n
+1      D1795 cascade, area lengths, model: [163968 5186 57652] -> [1310848 19522 459060], grant 76695842
+  FAIL D1795 cascade scratch grew over 3x
+  FAIL D1795 arena scaling
+exit status 1
+Error while executing task: engine
+
+footpara emitted port.NewCells(), port.NewCells(), port.NewCells(), um, port.NewCells(), root, vw, vh, lhs, 0
+1      D1795 cascade, area lengths, model: [40960 404351 57652] -> [40960 3214207 459060], grant 76695842
+  FAIL D1795 area lengths grew over 16 cells per node
+  FAIL D1795 arena scaling
+exit status 1
+Error while executing task: engine
+
+limits emitted return 29826160
+1      D1795 cascade, area lengths, model: [40960 5186 57652] -> [40960 19522 459060], grant 29826160
+  FAIL D1795 node grant does not fit the measured model slope tightly
+  FAIL D1795 arena scaling
+exit status 1
+Error while executing task: engine
+
+model *port.Cells, box int32, grid int32) int32 {
+	if (box == grid) || (TdSlotted(model) == 1) {
+		return TdNew(model, box, grid)
+	}
+	return TdNew(model, box, grid)
+1      D1795 table records: 7033 -> 55865, 16.00 extra cells/object
+  FAIL D1795 table record growth
+exit status 1
+Error while executing task: engine

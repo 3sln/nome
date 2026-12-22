@@ -8,7 +8,6 @@
                        lk-work lk-generated-bytes lk-work-charge lk-work-base lk-work-page lk-node-ceiling lk-arena-ceiling lk-arena-room]]
   [nome.boxtree :refer [box-stride]]
   [nome.blocklayout :refer [bm-stride]]
-  [nome.tabledata :refer [td-cold-width]]
   [nome.textpass :refer [tc-stride]]
   [nome.svgstyle :refer [ss-table-cells]]
   [nome.resourcepolicy :refer [rr-charge]]
@@ -81,8 +80,8 @@
  (if (> a b) (return a))
  (return b))
 (defn ^I32 lt-widest-node-arena []
- ;; D1774: the layout model's widest is a row with its cold record.
- (return (lt-wider (lt-wider (node-stride) (box-stride)) (lt-wider (+ (bm-stride) (td-cold-width)) (tc-stride)))))
+ ;; Optional records are addressed by offset, never by multiplying a box number.
+ (return (lt-wider (lt-wider (node-stride) (box-stride)) (lt-wider (bm-stride) (tc-stride)))))
 (deftest test-the-node-ceiling-is-what-an-i32-arena-indexes
  (assert-eq (lk-node-ceiling) (quot (lk-arena-ceiling) (lt-widest-node-arena))
             "the largest node count whose widest per-node arena one arena holds"))

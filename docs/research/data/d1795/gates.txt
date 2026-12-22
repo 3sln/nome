@@ -1,0 +1,113 @@
+Local base 6a5c13e81. All local commands use bb. The engine ran with NOME_REQUIRE_TOOLS=1.
+
+Gate	Result	Exit	Time
+api-diff	PASS	0	0s
+seams	PASS	0	0s
+release-check	PASS	0	3s
+docs --lint	PASS	0	8s
+gen kin/hello.kin	PASS	0	0s
+tables	PASS	0	14s
+research-index	PASS	0	0s
+limits-table --check	PASS	0	0s
+engine	PASS	0	435s
+footnote	PASS	0	1s
+pagefloat	PASS	0	1s
+svgmask	PASS	0	141s
+mask	PASS	0	1s
+filter	PASS	0	1s
+paint	PASS	0	1s
+tableborder	PASS	0	1s
+tableauto	PASS	0	1s
+tablefix	PASS	0	1s
+tablepage	PASS	0	1s
+ua	PASS	0	4s
+values	PASS	0	1s
+selectors	PASS	0	1s
+cascade	PASS	0	3s
+computed	PASS	0	3s
+absolute	PASS	0	3s
+bg-stream	PASS	0	377s
+bglazy	PASS	0	134s
+annot	PASS	0	1s
+blend	PASS	0	1s
+blur	PASS	0	1s
+color	PASS	0	1s
+contentlist	PASS	0	1s
+convert	PASS	0	2s
+counters	PASS	0	1s
+cssparse	PASS	0	1s
+csstokens	PASS	0	1s
+driverrows	PASS	0	69s
+exclusion	PASS	0	12s
+extension	PASS	0	1s
+fontface	PASS	0	1s
+fontmatch	PASS	0	3s
+fontpick	PASS	0	3s
+fontrun	PASS	0	3s
+gif	PASS	0	1s
+imageset	PASS	0	3s
+impose	PASS	0	2s
+jp2	PASS	0	1s
+jpeg	PASS	0	1s
+leader	PASS	0	1s
+lengths	PASS	0	1s
+lines	PASS	0	3s
+link	PASS	0	1s
+logical	PASS	0	3s
+media	PASS	0	1s
+mix	PASS	0	1s
+namedpage	PASS	0	3s
+pagesel	PASS	0	3s
+pagesize	PASS	0	1s
+pdfimage	PASS	0	6s
+png	PASS	0	1s
+pngread	PASS	0	1s
+positioned	PASS	0	1s
+props	PASS	0	1s
+shape	PASS	0	6s
+softmask	PASS	0	1s
+stringset	PASS	0	1s
+supports	PASS	0	1s
+surface	PASS	0	3s
+webp	PASS	0	3s
+woff	PASS	0	1s
+woff2	PASS	0	4s
+xref	PASS	0	1s
+boxtree	PASS	0	4s
+driverua	PASS	0	1s
+driverboxtree	PASS	0	51s
+go-context	PASS	0	122s
+capi	PASS	0	92s
+pod	PASS	0	79s
+wasm	PASS	0	214s
+embedders	PASS	0	114s
+settings	PASS	0	248s
+cli	PASS	0	118s
+dart	PASS	0	44s
+fonts	PASS	0	351s
+fuzz	PASS	0	202s
+textcomplete	PASS	0	55s
+fragassert	PASS	0	21s
+conformsweep	PASS	0	53s
+driverdocs cascade	PASS	0	3s
+driverdocs computed	PASS	0	2s
+acceptance --verify	PASS	0	25s
+docs --check	PASS	0	327s
+package-check	PASS	0	265s
+
+Remote run 51007012777 with --inventory --base main --expect-identical
+  gate            result   duration
+  unit            PASS     449s
+  limits          PASS     545s
+  identity        PASS     399s
+  driver          PASS     644s
+  check           PASS     338s
+  harnesses       PASS     720s
+  repeat          PASS     736s
+  wpt             PASS     756s
+  reftest         PASS     490s
+  fuzz-replay     PASS     827s
+
+  inventory: build 408s, render 550s, merge 21s
+  inventory 1834 inputs in 32 shards; 1834 byte-identical; the four hosts agree on every PDF ; changes: []
+  VERDICT PASS 1834 inputs, 0 changed (expect identical)

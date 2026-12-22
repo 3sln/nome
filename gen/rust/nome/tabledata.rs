@@ -333,61 +333,64 @@ pub fn td_group() -> i32 {
 pub fn td_align() -> i32 {
     return 6;
 }
-pub fn td_collapse() -> i32 {
+pub fn td_hide() -> i32 {
     return 7;
 }
-pub fn td_sx() -> i32 {
+pub fn td_want() -> i32 {
     return 8;
 }
-pub fn td_sy() -> i32 {
+pub fn td_pct() -> i32 {
     return 9;
 }
-pub fn td_fixed() -> i32 {
+pub fn td_vcollapse() -> i32 {
     return 10;
 }
-pub fn td_hide() -> i32 {
+pub fn td_bpct() -> i32 {
     return 11;
 }
-pub fn td_nrows() -> i32 {
+pub(crate) fn td_part_width() -> i32 {
     return 12;
 }
-pub fn td_ncols() -> i32 {
+pub fn td_collapse() -> i32 {
+    return 12;
+}
+pub fn td_sx() -> i32 {
     return 13;
 }
-pub fn td_rows() -> i32 {
+pub fn td_sy() -> i32 {
     return 14;
 }
-pub fn td_cols() -> i32 {
+pub fn td_fixed() -> i32 {
     return 15;
 }
-pub fn td_want() -> i32 {
+pub fn td_nrows() -> i32 {
     return 16;
 }
-pub fn td_pct() -> i32 {
+pub fn td_ncols() -> i32 {
     return 17;
 }
-pub fn td_wrapper() -> i32 {
+pub fn td_rows() -> i32 {
     return 18;
 }
-pub fn td_edges() -> i32 {
+pub fn td_cols() -> i32 {
     return 19;
 }
-pub fn td_nedges() -> i32 {
+pub fn td_wrapper() -> i32 {
     return 20;
 }
-pub fn td_head() -> i32 {
+pub fn td_edges() -> i32 {
     return 21;
 }
-pub fn td_foot() -> i32 {
+pub fn td_nedges() -> i32 {
     return 22;
 }
-pub fn td_vcollapse() -> i32 {
+pub fn td_head() -> i32 {
     return 23;
 }
-pub fn td_maxrs() -> i32 {
+pub fn td_foot() -> i32 {
     return 24;
 }
-pub fn td_bpct() -> i32 {
+pub fn td_maxrs() -> i32 {
     return 25;
 }
 pub fn td_edge_stride() -> i32 {
@@ -459,6 +462,12 @@ pub fn td_base(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     if p < 0 {
         return -1;
     }
+    if (p + td_part_width()) >= crate::port::cells_len(model) {
+        return -1;
+    }
+    if crate::port::cells_at(model, p) == -17022 {
+        return p + 1;
+    }
     if (p + td_stride()) >= crate::port::cells_len(model) {
         return -1;
     }
@@ -472,12 +481,20 @@ pub fn td_at(model: &mut crate::port::Cells, r#box: i32, f: i32) -> i32 {
     if p < 0 {
         return 0;
     }
+    if (f >= td_part_width()) && (crate::port::cells_at(model, p - 1) == -17022) {
+        if f == td_wrapper() {
+            return -1;
+        }
+        return 0;
+    }
     return crate::port::cells_at(model, p + f);
 }
 pub fn td_set(mut model: &mut crate::port::Cells, r#box: i32, f: i32, v: i32) -> i32 {
     let p: i32 = td_base(model, r#box);
     if p >= 0 {
-        crate::port::cells_set(model, p + f, v);
+        if (f < td_part_width()) || (crate::port::cells_at(model, p - 1) != -17022) {
+            crate::port::cells_set(model, p + f, v);
+        }
     }
     return v;
 }
@@ -535,7 +552,7 @@ pub fn td_line(model: &mut crate::port::Cells, grid: i32, c: i32) -> i32 {
     }
     return b;
 }
-pub fn td_new(mut model: &mut crate::port::Cells, r#box: i32, grid: i32) -> i32 {
+pub(crate) fn td_record(mut model: &mut crate::port::Cells, r#box: i32, grid: i32, width: i32) -> i32 {
     let p: i32 = crate::port::cells_len(model);
     let mut i: i32 = 0;
     if td_slotted(model) == 1 {
@@ -543,8 +560,12 @@ pub fn td_new(mut model: &mut crate::port::Cells, r#box: i32, grid: i32) -> i32 
     } else {
         mm_set_base_at(model, (r#box * td_model_stride()) + td_slot(), p);
     }
-    crate::port::cells_push(model, -17021);
-    while i < td_stride() {
+    if width == td_stride() {
+        crate::port::cells_push(model, -17021);
+    } else {
+        crate::port::cells_push(model, -17022);
+    }
+    while i < width {
         crate::port::cells_push(model, 0);
         i += 1;
     }
@@ -552,6 +573,17 @@ pub fn td_new(mut model: &mut crate::port::Cells, r#box: i32, grid: i32) -> i32 
     td_set(model, r#box, td_rs(), 1);
     td_set(model, r#box, td_cs(), 1);
     td_set(model, r#box, td_group(), -1);
-    td_set(model, r#box, td_wrapper(), -1);
+    if width == td_stride() {
+        td_set(model, r#box, td_wrapper(), -1);
+    }
     return p;
+}
+pub fn td_new(mut model: &mut crate::port::Cells, r#box: i32, grid: i32) -> i32 {
+    return td_record(model, r#box, grid, td_stride());
+}
+pub fn td_new_object(mut model: &mut crate::port::Cells, r#box: i32, grid: i32) -> i32 {
+    if (r#box == grid) || (td_slotted(model) == 1) {
+        return td_new(model, r#box, grid);
+    }
+    return td_record(model, r#box, grid, td_part_width());
 }

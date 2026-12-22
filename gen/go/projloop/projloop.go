@@ -2441,7 +2441,7 @@ func PjLayoutRelaxed(info *port.Cells) int32 {
 	return pjLayoutWork(info, 13)
 }
 
-func pjFlowReplay(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, notes *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, praw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, pinsets *port.Cells, pfirst int32, pvary int32, relem int32, root int32, vw int32, vh int32, prog int32, broot int32, inline int32, nextRoom int32, mode int32, dir int32, atomics *port.Cells, wplan *port.Cells, out *port.Cells) int32 {
+func pjFlowReplay(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, notes *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, share *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, praw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, pinsets *port.Cells, pfirst int32, pvary int32, relem int32, root int32, vw int32, vh int32, prog int32, broot int32, inline int32, nextRoom int32, mode int32, dir int32, atomics *port.Cells, wplan *port.Cells, out *port.Cells) int32 {
 	var frags *port.Cells = port.NewCells()
 	var links *port.Cells = port.NewCells()
 	var pagefrags *port.Cells = port.NewCells()
@@ -2463,7 +2463,7 @@ func pjFlowReplay(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts 
 	pjCellsCopy(rlines, lines)
 	pjCellsCopy(rintr, intr)
 	pjCellsCopy(rtexts, texts)
-	footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, port.NewCells(), port.NewCells(), cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), praw, pcache, ptext, pnames, pused, pgroups, port.NewCells(), port.NewCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, port.NewCells(), port.NewCells(), port.NewCells(), wplan)
+	footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, rfacts, rmodel, brk, rlines, rintr, rheights, psizes, cuts, rtexts, runs, rnotes, port.NewCells(), port.NewCells(), cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), praw, pcache, ptext, pnames, pused, pgroups, port.NewCells(), port.NewCells(), gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, prog, broot, inline, nextRoom, mode, dir, atomics, port.NewCells(), port.NewCells(), port.NewCells(), wplan)
 	port.CellsDrop(out, 0)
 	port.CellsPush(out, port.CellsLen(frags))
 	port.CellsAppend(out, frags, 0, port.CellsLen(frags))
@@ -2476,7 +2476,7 @@ func pjFlowReplay(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts 
 	return port.CellsLen(pagefrags)
 }
 
-func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells, carry int32) int32 {
+func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, share *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells, carry int32) int32 {
 	// SPEC 2.2's loop over a document already cascaded and boxed:
 	// the text, the shrink passes, then rounds until `nome.settle`
 	// says the state settled or cycled, then every placement the
@@ -2865,7 +2865,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// ROOM, the token it gives back, and again.
 		if flow == 1 {
 			var noteProg int32 = round.RdProjectionProgression(brk, broot, mode, dir)
-			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, port.NewCells())
+			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled, hkeys, hvals, port.NewCells())
 		} else if ((PjPageLocalOn() == 1) && ((flow == 0) && (rounds >= 1))) && (textpass.TpRefitCan(boxes, faces, tkept, tlmpost, tlbpost, tmemo) == 1) {
 			pjPageLocal(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, roundIntr, intrParents, intrDirty, pins, rounds, shcache, relaxed)
 		} else if sectionRoot >= 0 {
@@ -3506,8 +3506,8 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var clean *port.Cells = port.NewCells()
 		var dirty *port.Cells = port.NewCells()
 		var rprog int32 = round.RdProjectionProgression(brk, broot, mode, dir)
-		pjFlowReplay(boxes, kids, nodes, facts, model, brk, lines, intr, heights, cuts, texts, runs, notes, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, rprog, broot, inline, nextRoom, mode, dir, atomics, port.NewCells(), clean)
-		pjFlowReplay(boxes, kids, nodes, facts, model, brk, lines, intr, heights, cuts, texts, runs, notes, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, rprog, broot, inline, nextRoom, mode, dir, atomics, plan, dirty)
+		pjFlowReplay(boxes, kids, nodes, facts, model, brk, lines, intr, heights, cuts, texts, runs, notes, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, rprog, broot, inline, nextRoom, mode, dir, atomics, port.NewCells(), clean)
+		pjFlowReplay(boxes, kids, nodes, facts, model, brk, lines, intr, heights, cuts, texts, runs, notes, cpg, cdt, cdx, cdb, t, rows, share, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, rprog, broot, inline, nextRoom, mode, dir, atomics, plan, dirty)
 		if pjCellsSame(clean, dirty) == 0 {
 			panic("D1735 oracle: a window laid out with its released boxes poisoned places otherwise")
 		}
@@ -3583,7 +3583,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		var h int32 = cssvalues.VpHeight(vp, vh)
 		var shapes *port.Cells = port.NewCells()
 		PjFloatShapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, skeys, spics, shapes)
-		got = pjRun(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg, carry)
+		got = pjRun(boxes, kids, nodes, attrs, text, t, rows, share, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg, carry)
 		if got < 0 {
 			carry = port.CellsAt(info, 0)
 		}

@@ -300,48 +300,27 @@ func svPkSame(style *port.Cells, block int32, dense *port.Cells, start int32, k 
 	return 1
 }
 
-func SvPack(dense *port.Cells, style *port.Cells, index *port.Cells) int32 {
-	// `dense`'s rows into `style` (cleared first), packed, and
-	// indexed into `index`. Two runs of an element's rows that match
-	// cell for cell but for the element share one block; a hash only
-	// finds candidates. An arena already packed is copied as it is.
-	// Answers how many blocks.
+func SvPackStart(style *port.Cells, heads *port.Cells, runs int32) int32 {
 	port.CellsDrop(style, 0)
+	port.CellsPush(style, SvPkMagic())
+	port.CellsFill(style, 3, 0)
+	var buckets int32 = 16
+	for (buckets < runs) && (buckets < 16777216) {
+		buckets *= 2
+	}
+	port.CellsDrop(heads, 0)
+	return port.CellsFill(heads, buckets, -1)
+}
+
+func SvPackBatch(dense *port.Cells, style *port.Cells, blocks *port.Cells, heads *port.Cells, chain *port.Cells) int32 {
+	headsV := heads.V
+	// A batch ends between elements. Each chain entry holds a block's
+	// offset, row count and next link. Always compare all seven fields.
 	var n int32 = SvCount(dense)
 	var s int32 = SvStride()
 	var w int32 = SvPkWidth()
-	var runs int32 = 0
-	var kept int32 = 0
+	var buckets int32 = int32(len(headsV))
 	var r int32 = 0
-	if SvPacked(dense) == 1 {
-		port.CellsAppend(style, dense, 0, port.CellsLen(dense))
-		SvIndex(style, index)
-		return 0
-	}
-	port.CellsPush(style, SvPkMagic())
-	port.CellsPush(style, n)
-	port.CellsPush(style, 0)
-	port.CellsPush(style, 0)
-	for r < n {
-		port.CellsPush(style, port.CellsAt(dense, r*s))
-		port.CellsPush(style, -1)
-		if (r == 0) || (port.CellsAt(dense, r*s) != port.CellsAt(dense, (r-1)*s)) {
-			runs += 1
-		}
-		r += 1
-	}
-	// THE BLOCKS, a run at a time. `chain` holds, a block kept, its
-	// address, its row count and the next block of its bucket.
-	var buckets int32 = 16
-	var g int32 = 0
-	var heads *port.Cells = port.NewCells()
-	var chain *port.Cells = port.NewCells()
-	for (buckets < runs) && (g < 20) {
-		buckets *= 2
-		g += 1
-	}
-	port.CellsFill(heads, buckets, -1)
-	r = 0
 	for r < n {
 		var e int32 = port.CellsAt(dense, r*s)
 		var k int32 = 1
@@ -361,40 +340,69 @@ func SvPack(dense *port.Cells, style *port.Cells, index *port.Cells) int32 {
 			j += 1
 		}
 		var b int32 = int32(int64(uint64(h)>>uint(32))) & (buckets - 1)
-		var c int32 = port.CellsAt(heads, b)
+		var c int32 = headsV[b]
 		for (c >= 0) && (found < 0) {
 			if port.CellsAt(chain, c+1) == k {
-				if svPkSame(style, port.CellsAt(chain, c), dense, r, k) == 1 {
+				if svPkSame(blocks, port.CellsAt(chain, c), dense, r, k) == 1 {
 					found = port.CellsAt(chain, c)
 				}
 			}
 			c = port.CellsAt(chain, c+2)
 		}
 		if found < 0 {
-			found = port.CellsLen(style)
-			kept += 1
+			found = port.CellsLen(blocks)
 			var j2 int32 = 0
 			for j2 < k {
-				port.CellsAppend(style, dense, ((r+j2)*s)+1, w)
+				port.CellsAppend(blocks, dense, ((r+j2)*s)+1, w)
 				j2 += 1
 			}
 			var link int32 = port.CellsLen(chain)
 			port.CellsPush(chain, found)
 			port.CellsPush(chain, k)
-			port.CellsPush(chain, port.CellsAt(heads, b))
-			port.CellsSet(heads, b, link)
+			port.CellsPush(chain, headsV[b])
+			headsV[b] = link
 		}
 		var j3 int32 = 0
 		for j3 < k {
-			port.CellsSet(style, (SvPkHead()+((r+j3)*2))+1, found+(j3*w))
+			port.CellsPush(style, e)
+			port.CellsPush(style, found+(j3*w))
 			j3 += 1
 		}
 		r += k
 	}
-	var tail int32 = port.CellsLen(style)
+	return n
+}
+
+func SvPackEnd(style *port.Cells, blocks *port.Cells, index *port.Cells) int32 {
+	var base int32 = port.CellsLen(style)
+	var n int32 = (base - SvPkHead()) / 2
+	var at int32 = SvPkHead() + 1
+	// Append before adding offsets so the port checks the total first.
+	var tail int32 = port.CellsAppend(style, blocks, 0, port.CellsLen(blocks))
+	port.CellsSet(style, 1, n)
 	port.CellsSet(style, 2, tail)
+	for at < base {
+		port.CellsSet(style, at, base+port.CellsAt(style, at))
+		at += 2
+	}
 	SvIndex(style, index)
-	return kept
+	return n
+}
+
+func SvPack(dense *port.Cells, style *port.Cells, index *port.Cells) int32 {
+	if SvPacked(dense) == 1 {
+		port.CellsDrop(style, 0)
+		port.CellsAppend(style, dense, 0, port.CellsLen(dense))
+		SvIndex(style, index)
+		return 0
+	}
+	var heads *port.Cells = port.NewCells()
+	var blocks *port.Cells = port.NewCells()
+	var chain *port.Cells = port.NewCells()
+	SvPackStart(style, heads, SvCount(dense))
+	SvPackBatch(dense, style, blocks, heads, chain)
+	SvPackEnd(style, blocks, index)
+	return port.CellsLen(chain) / 3
 }
 
 func SvUnpack(style *port.Cells, dense *port.Cells) int32 {

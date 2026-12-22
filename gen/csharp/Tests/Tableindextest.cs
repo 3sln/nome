@@ -672,4 +672,36 @@ public static class Tableindextest {
         Port.AssertEq(bad, 0, "every record, field and authored width alike");
         Port.AssertEq(Port.CellsLen(slot) - (n + Tabledata.TdSlHead()), Port.CellsLen(dense) - rows, "a cell a box (and the header) where the dense model has a row");
     }
+    [Xunit.Fact]
+    public static void TestLayoutTablePartsAnswerTheFullRecord() {
+        Port.Cells full = Port.NewCells();
+        Port.Cells parts = Port.NewCells();
+        int b = 0;
+        while (b < 32) {
+            Blocklayout.BmPush(full, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            Blocklayout.BmPush(parts, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            b += 1;
+        }
+        b = 0;
+        while (b < 32) {
+            Tabledata.TdNew(full, b, 0);
+            Tabledata.TdNewObject(parts, b, 0);
+            Tabledata.TdSet(full, b, Tabledata.TdRow(), b);
+            Tabledata.TdSet(parts, b, Tabledata.TdRow(), b);
+            Tabledata.TdSet(full, b, Tabledata.TdGroup(), b - 1);
+            Tabledata.TdSet(parts, b, Tabledata.TdGroup(), b - 1);
+            b += 1;
+        }
+        Tabledata.TdSet(full, 0, Tabledata.TdNrows(), 31);
+        Tabledata.TdSet(parts, 0, Tabledata.TdNrows(), 31);
+        b = 0;
+        while (b < 32) {
+            int f = 0;
+            while (f < Tabledata.TdStride()) {
+                Port.AssertEq(Tabledata.TdAt(parts, b, f), Tabledata.TdAt(full, b, f), "each field including absent grid fields");
+                f += 1;
+            }
+            b += 1;
+        }
+    }
 }

@@ -963,7 +963,7 @@ internal static class Footflow {
         }
         return 0;
     }
-    public static int FlRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled, Port.Cells hkeys, Port.Cells hvals, Port.Cells wplan) {
+    public static int FlRun(Port.Cells frags, Port.Cells links, Port.Cells pagefrags, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, Port.Cells sizes, Port.Cells cuts, Port.Cells texts, Port.Cells runs, Port.Cells records, Port.Cells noteout, Port.Cells arects, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, byte[] t, Port.Cells rows, Port.Cells share, Port.Cells attrs, Port.Cells text, Port.Cells wmd, Port.Cells imgs, Port.Cells pgen, Port.Cells pimg, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells footer, Port.Cells flinks, Port.Cells fanchors, Port.Cells funi, Port.Cells raw, Port.Cells pcache, byte[] ptext, Port.Cells pnames, Port.Cells pused, Port.Cells pgroups, Port.Cells pframes, Port.Cells pbudget, Port.Cells gridcols, Port.Cells trackIntr, int tracks, int tables, Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, Port.Cells atomics, Port.Cells fcalled, Port.Cells hkeys, Port.Cells hvals, Port.Cells wplan) {
         Port.CellsDrop(frags, 0);
         Port.CellsDrop(links, 0);
         Port.CellsDrop(pagefrags, 0);
@@ -1302,7 +1302,7 @@ internal static class Footflow {
             if (want > 0) {
                 int noteRoom = Lu.LuMax(1, limit - overhead);
                 if (shared == 1) {
-                    Footpara.FpCosts(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, noteRoom, Port.CellsAt(ainfo, 1), ph - Port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs, arows, abytes, apg, adisp, aimages, aowners, apresent, awork, achanged, nc, ns, atff, atfnm, atftx, atcover, atranges, atface, atlmetrics);
+                    Footpara.FpCosts(nodes, attrs, text, t, rows, share, wmd, imgs, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, noteRoom, Port.CellsAt(ainfo, 1), ph - Port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs, arows, abytes, apg, adisp, aimages, aowners, apresent, awork, achanged, nc, ns, atff, atfnm, atftx, atcover, atranges, atface, atlmetrics);
                 } else {
                     FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, want, aw, noteRoom, mode, dir, costs, complete, cache, bodies, children);
                 }
@@ -1411,7 +1411,7 @@ internal static class Footflow {
                 limit = ph;
                 if (prefix > 0) {
                     if (shared == 1) {
-                        Footpara.FpCosts(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, fullRoom, Port.CellsAt(ainfo, 1), ph - Port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs, arows, abytes, apg, adisp, aimages, aowners, apresent, awork, achanged, nc, ns, atff, atfnm, atftx, atcover, atranges, atface, atlmetrics);
+                        Footpara.FpCosts(nodes, attrs, text, t, rows, share, wmd, imgs, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, fullRoom, Port.CellsAt(ainfo, 1), ph - Port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs, arows, abytes, apg, adisp, aimages, aowners, apresent, awork, achanged, nc, ns, atff, atfnm, atftx, atcover, atranges, atface, atlmetrics);
                     } else {
                         FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, prefix, aw, fullRoom, mode, dir, costs, complete, cache, bodies, children);
                     }
@@ -1433,7 +1433,7 @@ internal static class Footflow {
             }
             if (shared == 1) {
                 if (count > 0) {
-                    Footpara.FpLayout(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, Lu.LuMax(1, limit - overhead), Port.CellsAt(ainfo, 1), ph - Port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs, arows, abytes, apg, adisp, aimages, aowners, apresent, awork, achanged, atff, atfnm, atftx, atcover, atranges, atface, atlmetrics);
+                    Footpara.FpLayout(nodes, attrs, text, t, rows, share, wmd, imgs, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, Lu.LuMax(1, limit - overhead), Port.CellsAt(ainfo, 1), ph - Port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu, asizes, alens, aplans, akey, aum, aff, afnm, aftx, acover, aranges, amemoFaces, anodes, alhs, arows, abytes, apg, adisp, aimages, aowners, apresent, awork, achanged, atff, atfnm, atftx, atcover, atranges, atface, atlmetrics);
                     Port.CellsPush(footer, page);
                     Port.CellsPush(footer, Port.CellsLen(ft));
                     i = 0;

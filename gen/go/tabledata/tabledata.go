@@ -367,79 +367,83 @@ func TdAlign() int32 {
 	return 6
 }
 
-func TdCollapse() int32 {
+func TdHide() int32 {
 	return 7
 }
 
-func TdSx() int32 {
+func TdWant() int32 {
 	return 8
 }
 
-func TdSy() int32 {
+func TdPct() int32 {
 	return 9
 }
 
-func TdFixed() int32 {
+func TdVcollapse() int32 {
 	return 10
 }
 
-func TdHide() int32 {
+func TdBpct() int32 {
 	return 11
 }
 
-func TdNrows() int32 {
+func tdPartWidth() int32 {
 	return 12
 }
 
-func TdNcols() int32 {
+func TdCollapse() int32 {
+	return 12
+}
+
+func TdSx() int32 {
 	return 13
 }
 
-func TdRows() int32 {
+func TdSy() int32 {
 	return 14
 }
 
-func TdCols() int32 {
+func TdFixed() int32 {
 	return 15
 }
 
-func TdWant() int32 {
+func TdNrows() int32 {
 	return 16
 }
 
-func TdPct() int32 {
+func TdNcols() int32 {
 	return 17
 }
 
-func TdWrapper() int32 {
+func TdRows() int32 {
 	return 18
 }
 
-func TdEdges() int32 {
+func TdCols() int32 {
 	return 19
 }
 
-func TdNedges() int32 {
+func TdWrapper() int32 {
 	return 20
 }
 
-func TdHead() int32 {
+func TdEdges() int32 {
 	return 21
 }
 
-func TdFoot() int32 {
+func TdNedges() int32 {
 	return 22
 }
 
-func TdVcollapse() int32 {
+func TdHead() int32 {
 	return 23
 }
 
-func TdMaxrs() int32 {
+func TdFoot() int32 {
 	return 24
 }
 
-func TdBpct() int32 {
+func TdMaxrs() int32 {
 	return 25
 }
 
@@ -522,6 +526,12 @@ func TdBase(model *port.Cells, box int32) int32 {
 	if p < 0 {
 		return -1
 	}
+	if (p + tdPartWidth()) >= int32(len(modelV)) {
+		return -1
+	}
+	if modelV[p] == -17022 {
+		return p + 1
+	}
 	if (p + TdStride()) >= int32(len(modelV)) {
 		return -1
 	}
@@ -537,6 +547,12 @@ func TdAt(model *port.Cells, box int32, f int32) int32 {
 	if p < 0 {
 		return 0
 	}
+	if (f >= tdPartWidth()) && (modelV[p-1] == -17022) {
+		if f == TdWrapper() {
+			return -1
+		}
+		return 0
+	}
 	return modelV[p+f]
 }
 
@@ -544,7 +560,9 @@ func TdSet(model *port.Cells, box int32, f int32, v int32) int32 {
 	modelV := model.V
 	var p int32 = TdBase(model, box)
 	if p >= 0 {
-		modelV[p+f] = v
+		if (f < tdPartWidth()) || (modelV[p-1] != -17022) {
+			modelV[p+f] = v
+		}
 	}
 	return v
 }
@@ -608,7 +626,7 @@ func TdLine(model *port.Cells, grid int32, c int32) int32 {
 	return b
 }
 
-func TdNew(model *port.Cells, box int32, grid int32) int32 {
+func tdRecord(model *port.Cells, box int32, grid int32, width int32) int32 {
 	var p int32 = port.CellsLen(model)
 	var i int32 = 0
 	if TdSlotted(model) == 1 {
@@ -616,8 +634,12 @@ func TdNew(model *port.Cells, box int32, grid int32) int32 {
 	} else {
 		modelmeta.MmSetBaseAt(model, (box*TdModelStride())+TdSlot(), p)
 	}
-	port.CellsPush(model, -17021)
-	for i < TdStride() {
+	if width == TdStride() {
+		port.CellsPush(model, -17021)
+	} else {
+		port.CellsPush(model, -17022)
+	}
+	for i < width {
 		port.CellsPush(model, 0)
 		i += 1
 	}
@@ -625,6 +647,19 @@ func TdNew(model *port.Cells, box int32, grid int32) int32 {
 	TdSet(model, box, TdRs(), 1)
 	TdSet(model, box, TdCs(), 1)
 	TdSet(model, box, TdGroup(), -1)
-	TdSet(model, box, TdWrapper(), -1)
+	if width == TdStride() {
+		TdSet(model, box, TdWrapper(), -1)
+	}
 	return p
+}
+
+func TdNew(model *port.Cells, box int32, grid int32) int32 {
+	return tdRecord(model, box, grid, TdStride())
+}
+
+func TdNewObject(model *port.Cells, box int32, grid int32) int32 {
+	if (box == grid) || (TdSlotted(model) == 1) {
+		return TdNew(model, box, grid)
+	}
+	return tdRecord(model, box, grid, tdPartWidth())
 }

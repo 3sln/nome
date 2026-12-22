@@ -79,7 +79,7 @@ final class Tablegrid {
         return 0;
     }
     public static int tgObject(Port.Cells model, int b, int grid, int group) {
-        Tabledata.tdNew(model, b, grid);
+        Tabledata.tdNewObject(model, b, grid);
         Tabledata.tdSet(model, b, Tabledata.tdGroup(), group);
         // Remember authored widths before the sizing pass replaces them.
         int w = Tabledata.tdAuthored(model, b, 9);

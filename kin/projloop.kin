@@ -1920,7 +1920,7 @@
 (defn ^I32 pj-flow-replay [^Cells boxes ^Cells kids ^Cells nodes ^Cells facts ^Cells model ^Cells brk
                            ^Cells lines ^Cells intr ^Cells heights ^Cells cuts ^Cells texts ^Cells runs
                            ^Cells notes ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
-                           ^Blob t ^Cells rows ^Cells attrs ^Cells text ^Cells wmd ^Cells imgs
+                           ^Blob t ^Cells rows ^Cells share ^Cells attrs ^Cells text ^Cells wmd ^Cells imgs
                            ^Cells pgen ^Cells pimg ^Blobs faces ^Blob fdesc ^Cells fspan
                            ^Cells praw ^Cells pcache ^Blob ptext ^Cells pnames ^Cells pused ^Cells pgroups
                            ^Cells gridcols ^Cells track-intr ^I32 tracks ^I32 tables ^Cells pinsets
@@ -1938,7 +1938,7 @@
     (pj-cells-copy rlines lines) (pj-cells-copy rintr intr) (pj-cells-copy rtexts texts)
     (fl-run frags links pagefrags pages state boxes kids nodes rfacts
             rmodel brk rlines rintr rheights psizes cuts rtexts runs rnotes (new-cells) (new-cells)
-            cpg cdt cdx cdb t rows attrs text wmd imgs pgen pimg faces fdesc fspan
+            cpg cdt cdx cdb t rows share attrs text wmd imgs pgen pimg faces fdesc fspan
             (new-cells) (new-cells) (new-cells) (new-cells) praw pcache ptext pnames pused
             pgroups (new-cells) (new-cells) gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
             prog broot inline next-room mode dir atomics (new-cells) (new-cells) (new-cells) wplan)
@@ -1950,7 +1950,7 @@
     (return (cells-len pagefrags))))
 
 (defn ^I32 pj-run [^Cells boxes ^Cells kids ^:mut ^Cells nodes
-                             ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
+                             ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows ^Cells share
                              ^Cells sizes ^Cells lens ^Cells wmd ^Cells imgs
                              ^Blobs faces ^Blob fdesc ^Cells fspan
                              ^:mut ^Cells facts ^:mut ^Cells model
@@ -2328,7 +2328,7 @@
             (let [^I32 note-prog (rd-projection-progression brk broot mode dir)]
               (fl-run frags links pagefrags pages state boxes kids nodes facts
                       model brk lines intr heights psizes cuts texts runs notes noteout arects
-                      cpg cdt cdx cdb t rows attrs text wmd imgs pgen pimg faces fdesc fspan
+                      cpg cdt cdx cdb t rows share attrs text wmd imgs pgen pimg faces fdesc fspan
                       footer flinks fanchors funi praw pcache (bytes-blob ptext) pnames pused
                       pgroups pframes pbudget gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
                       note-prog broot inline next-room mode dir atomics fcalled hkeys hvals (new-cells)))
@@ -2859,12 +2859,12 @@
         (let [^Cells clean (new-cells) ^Cells dirty (new-cells)
               ^I32 rprog (rd-projection-progression brk broot mode dir)]
           (pj-flow-replay boxes kids nodes facts model brk lines intr heights cuts texts runs notes
-                          cpg cdt cdx cdb t rows attrs text wmd imgs pgen pimg faces fdesc fspan
+                          cpg cdt cdx cdb t rows share attrs text wmd imgs pgen pimg faces fdesc fspan
                           praw pcache (bytes-blob ptext) pnames pused pgroups gridcols track-intr tracks tables
                           pinsets pfirst pvary relem root vw vh rprog broot inline next-room mode dir
                           atomics (new-cells) clean)
           (pj-flow-replay boxes kids nodes facts model brk lines intr heights cuts texts runs notes
-                          cpg cdt cdx cdb t rows attrs text wmd imgs pgen pimg faces fdesc fspan
+                          cpg cdt cdx cdb t rows share attrs text wmd imgs pgen pimg faces fdesc fspan
                           praw pcache (bytes-blob ptext) pnames pused pgroups gridcols track-intr tracks tables
                           pinsets pfirst pvary relem root vw vh rprog broot inline next-room mode dir
                           atomics plan dirty)
@@ -2946,7 +2946,7 @@
                 ^Cells shapes (new-cells)]
             (pj-float-shapes boxes nodes t rows sizes lens model style sindex cnames
                              ctext cdt cdx cdb root w h skeys spics shapes)
-            (set got (pj-run boxes kids nodes attrs text t rows sizes lens wmd imgs faces
+            (set got (pj-run boxes kids nodes attrs text t rows share sizes lens wmd imgs faces
                              fdesc fspan facts model brk shapes gnames gtext auto tlinks
                              frags placed windows texts runs uni out info cpg cdt cdx cdb
                              pgen pimg gcx style sindex cnames ctext geo broot inline

@@ -262,48 +262,25 @@ pub(crate) fn sv_pk_same(style: &mut crate::port::Cells, block: i32, dense: &mut
     }
     return 1;
 }
-pub fn sv_pack(dense: &mut crate::port::Cells, mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
-    // `dense`'s rows into `style` (cleared first), packed, and
-    // indexed into `index`. Two runs of an element's rows that match
-    // cell for cell but for the element share one block; a hash only
-    // finds candidates. An arena already packed is copied as it is.
-    // Answers how many blocks.
+pub fn sv_pack_start(mut style: &mut crate::port::Cells, mut heads: &mut crate::port::Cells, runs: i32) -> i32 {
     crate::port::cells_drop(style, 0);
+    crate::port::cells_push(style, sv_pk_magic());
+    crate::port::cells_fill(style, 3, 0);
+    let mut buckets: i32 = 16;
+    while (buckets < runs) && (buckets < 16777216) {
+        buckets *= 2;
+    }
+    crate::port::cells_drop(heads, 0);
+    return crate::port::cells_fill(heads, buckets, -1);
+}
+pub fn sv_pack_batch(dense: &mut crate::port::Cells, mut style: &mut crate::port::Cells, mut blocks: &mut crate::port::Cells, mut heads: &mut crate::port::Cells, mut chain: &mut crate::port::Cells) -> i32 {
+    // A batch ends between elements. Each chain entry holds a block's
+    // offset, row count and next link. Always compare all seven fields.
     let n: i32 = sv_count(dense);
     let s: i32 = sv_stride();
     let w: i32 = sv_pk_width();
-    let mut runs: i32 = 0;
-    let mut kept: i32 = 0;
+    let buckets: i32 = crate::port::cells_len(heads);
     let mut r: i32 = 0;
-    if sv_packed(dense) == 1 {
-        crate::port::cells_append(style, dense, 0, crate::port::cells_len(dense));
-        sv_index(style, index);
-        return 0;
-    }
-    crate::port::cells_push(style, sv_pk_magic());
-    crate::port::cells_push(style, n);
-    crate::port::cells_push(style, 0);
-    crate::port::cells_push(style, 0);
-    while r < n {
-        crate::port::cells_push(style, crate::port::cells_at(dense, r * s));
-        crate::port::cells_push(style, -1);
-        if (r == 0) || (crate::port::cells_at(dense, r * s) != crate::port::cells_at(dense, (r - 1) * s)) {
-            runs += 1;
-        }
-        r += 1;
-    }
-    // THE BLOCKS, a run at a time. `chain` holds, a block kept, its
-    // address, its row count and the next block of its bucket.
-    let mut buckets: i32 = 16;
-    let mut g: i32 = 0;
-    let heads: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    while (buckets < runs) && (g < 20) {
-        buckets *= 2;
-        g += 1;
-    }
-    crate::port::cells_fill(heads, buckets, -1);
-    r = 0;
     while r < n {
         let e: i32 = crate::port::cells_at(dense, r * s);
         let mut k: i32 = 1;
@@ -326,18 +303,17 @@ pub fn sv_pack(dense: &mut crate::port::Cells, mut style: &mut crate::port::Cell
         let mut c: i32 = crate::port::cells_at(heads, b);
         while (c >= 0) && (found < 0) {
             if crate::port::cells_at(chain, c + 1) == k {
-                if sv_pk_same(style, crate::port::cells_at(chain, c), dense, r, k) == 1 {
+                if sv_pk_same(blocks, crate::port::cells_at(chain, c), dense, r, k) == 1 {
                     found = crate::port::cells_at(chain, c);
                 }
             }
             c = crate::port::cells_at(chain, c + 2);
         }
         if found < 0 {
-            found = crate::port::cells_len(style);
-            kept += 1;
+            found = crate::port::cells_len(blocks);
             let mut j2: i32 = 0;
             while j2 < k {
-                crate::port::cells_append(style, dense, ((r + j2) * s) + 1, w);
+                crate::port::cells_append(blocks, dense, ((r + j2) * s) + 1, w);
                 j2 += 1;
             }
             let link: i32 = crate::port::cells_len(chain);
@@ -348,15 +324,43 @@ pub fn sv_pack(dense: &mut crate::port::Cells, mut style: &mut crate::port::Cell
         }
         let mut j3: i32 = 0;
         while j3 < k {
-            crate::port::cells_set(style, (sv_pk_head() + ((r + j3) * 2)) + 1, found + (j3 * w));
+            crate::port::cells_push(style, e);
+            crate::port::cells_push(style, found + (j3 * w));
             j3 += 1;
         }
         r += k;
     }
-    let tail: i32 = crate::port::cells_len(style);
+    return n;
+}
+pub fn sv_pack_end(mut style: &mut crate::port::Cells, blocks: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
+    let base: i32 = crate::port::cells_len(style);
+    let n: i32 = (base - sv_pk_head()) / 2;
+    let mut at: i32 = sv_pk_head() + 1;
+    // Append before adding offsets so the port checks the total first.
+    let tail: i32 = crate::port::cells_append(style, blocks, 0, crate::port::cells_len(blocks));
+    crate::port::cells_set(style, 1, n);
     crate::port::cells_set(style, 2, tail);
+    while at < base {
+        crate::port::cells_set(style, at, base + crate::port::cells_at(style, at));
+        at += 2;
+    }
     sv_index(style, index);
-    return kept;
+    return n;
+}
+pub fn sv_pack(dense: &mut crate::port::Cells, mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
+    if sv_packed(dense) == 1 {
+        crate::port::cells_drop(style, 0);
+        crate::port::cells_append(style, dense, 0, crate::port::cells_len(dense));
+        sv_index(style, index);
+        return 0;
+    }
+    let heads: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let blocks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sv_pack_start(style, heads, sv_count(dense));
+    sv_pack_batch(dense, style, blocks, heads, chain);
+    sv_pack_end(style, blocks, index);
+    return crate::port::cells_len(chain) / 3;
 }
 pub fn sv_unpack(style: &mut crate::port::Cells, mut dense: &mut crate::port::Cells) -> i32 {
     // `style`'s rows, dense, into `dense` (cleared first): the arena

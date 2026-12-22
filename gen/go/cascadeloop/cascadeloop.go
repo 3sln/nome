@@ -1969,18 +1969,30 @@ func CwStyles(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells
 func CwCascade(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cor *port.Cells, cwm *port.Cells, nodes *port.Cells, style *port.Cells, index *port.Cells) int32 {
 	// The element cascade, once every sheet and attribute is in: the
 	// property order finished, the matches ordered, the writing modes
-	// folded, the style arena written for every element and packed
-	// (`sv-pack`, D1624: written dense into a scratch arena, so the
-	// host's never holds the dense rows). Answers how many rows.
+	// folded, the style arena packed. Each element belongs to exactly
+	// one batch. Only the scratch rows are discarded between batches.
 	var n int32 = CwElCount(cel)
+	var lo int32 = 0
 	var dense *port.Cells = port.NewCells()
+	var heads *port.Cells = port.NewCells()
+	var blocks *port.Cells = port.NewCells()
+	var chain *port.Cells = port.NewCells()
 	CwPropsFinal(cpp)
 	CwOrder(cmt, cor, 0, n)
 	CwModes(cel, cmt, cdr, cdx, cdb, cor, cwm, nodes, 0, n)
 	CwPrincipal(cwm, nodes)
-	var rows int32 = CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, dense, 0, n, -1)
-	computed.SvPack(dense, style, index)
-	return rows
+	computed.SvPackStart(style, heads, n)
+	for lo < n {
+		var hi int32 = lo + 512
+		if hi > n {
+			hi = n
+		}
+		port.CellsDrop(dense, 0)
+		CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, dense, lo, hi, -1)
+		computed.SvPackBatch(dense, style, blocks, heads, chain)
+		lo = hi
+	}
+	return computed.SvPackEnd(style, blocks, index)
 }
 
 func CwPseudo(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cor *port.Cells, cwm *port.Cells, style *port.Cells, want int32) int32 {

@@ -1789,3 +1789,128 @@ The largest change is filtered emission, down 68% in Go and 69% in
 Rust by allocation. The small documents save 16% and 15% in emission.
 Go's small-document minimum rose 2.8% for the whole process even as
 Emit fell 2.2%. Book and financial whole-process CPU moved under 1%.
+
+## 22. ST40 revisited at the 100 million node target (D1795, D1796)
+
+### What the limit measures
+
+The configured grant is 100 million. On the D1793/D1794 baseline the
+effective grant was 29,826,160. D1774 had counted a 44-cell cold record
+for every 28-cell layout row. The largest dense address now determines
+the clamp, giving **76,695,842**. A cold record has no box-number product.
+It is appended on demand and its offset is stored in the row. As with a
+table record, the port checks growth against 2,147,483,591 cells and can
+refuse an arena earlier. A distinct style per node, many declarations,
+extra boxes and per-page content all change the result.
+
+[Go probe](data/d1795/buildprobe.sh) and [measurements](data/d1795/arenas.tsv)
+follow D1691. The probe keeps the exact high water of each Cells object
+across pushes, fills and appends. The producer is sampled at 65,536-cell
+intervals after 100,000 cells. It identifies a growth site, which can be
+one of several in the same arena. The node denominator is the peak DOM
+arena divided by its stride. The runs use the Go driver's render stage
+with `NOME_RENDER_LAZY=1`, `financial.py --variant single --rows` 5,000
+and 20,000 and [D1739's generator](data/d1739/probe-inputs.py) with
+50,000 and 200,000 empty elements. The table gained 418,404 nodes in
+15,000 rows. Each other pair gained 153,000 nodes.
+
+For a slope of *s* cells per node, divide the arena limit by *s* and
+apply the grant. These are extrapolations for these input families.
+They do not establish that RAM, the 100,000-page default, stage deadlines
+or other limits would permit a render that large. In particular the
+emission copy varies with page grouping. It reached 11,377,042 cells on
+the smaller table and 9,222,957 on the larger one, so the table estimate
+uses the growing model and cascade.
+
+### D1795 changes
+
+* The cascade writes winners in batches of up to 512 elements. It keeps
+  one dictionary of runs across batches. Each entry is verified against
+  the entire sequence of seven payload fields. Element order and the
+  order in which blocks first appear stay the same. The directory grows
+  with block-relative offsets. After the checked append of the blocks,
+  one pass makes those offsets absolute and builds the usual chain index.
+  The packed representation still supports appended pseudo-elements.
+* Layout keeps twelve fields plus a tag for rows, groups, columns and
+  cells. The grid retains all 26 fields. The shorter records answer the
+  grid defaults (including −1 for the wrapper). The painter's slotted
+  model keeps full records for its fixed-width page save and restore.
+  A kin law compares every field with the full form after writes to
+  adjacent records.
+* Projection passes the document's style representatives through the
+  ordinary and replay flows and prefix trials. A footnote candidate
+  changes no length-bearing document property. Each new font-metrics
+  key still rebuilds the base with the appropriate metrics. The base
+  now shares blocks by style, and the area is evaluated separately.
+  A workload alternating keys can still pay for repeated base fills.
+
+### D1796 measurements and remaining work
+
+The `before` arm is 6a5c13e81. The intermediate `after` arm includes
+cascade batching, the new clamp and length sharing. The `final` arm also
+shortens the layout records. Figures in millions of nodes are rounded.
+
+| Family | Baseline growing arena | Final growing arena | Arena ceiling before → after | Effective ceiling before → after |
+| --- | --- | --- | --- | --- |
+| Financial single | Cascade scratch, 1,522.7 cells/row | Model and frame, 964.0/row | 39.34M → 62.14M | 29.83M → 62.14M |
+| Inline note | Used lengths, 196/node | Layout, 28/node | 10.96M → 76.70M | 10.96M → 76.70M |
+| CSS mask naming SVG | Background and mask lattices, 40/node | Same | 53.69M → 53.69M | 29.83M → 53.69M |
+
+* **(a)** At 20,000 rows the dense cascade hit 30,453,016 cells.
+  The packed directory and payload together take 7,616,233. The
+  live model and its frame now reach 19,283,286 cells each, down from
+  23,203,720. For the model alone that moves 1.85M rows (51.64M nodes)
+  to 2.23M rows. The effective baseline was only 1.07M rows.
+* **(b) and (d)** D1739's indexed text remains shared. The base
+  length arena reached 9,999,335 and 39,987,335 cells before the change.
+  Exact growth gives a slightly lower ceiling than the sampled 11.1M.
+  The largest model now has 1,428,280 and 5,712,280 cells.
+* **(c) and (e)** D1740's sparse SVG cascade and the grouped-paint
+  work in §§17–21 stand. The two 20-cell lattices combined by
+  `pf-lattices` grew from 2,040,204 to 8,160,204 cells in both arms.
+  These figures apply to one mask on a growing HTML document, not an
+  arbitrarily large embedded SVG asset.
+
+At 100M nodes the allowance is **21.47 cells/node per arena**, or
+599 cells per financial row (3.59M rows). The dense model needs to
+lose at least seven cells per box or use windows. The 26-cell text
+cache must also be addressed before raising the clamp again. For this
+table, window or segment the model and frame (964/row), paragraph
+runs (~798), dense frame scratch (~781) and paint inputs (~685).
+A masked document needs separate or sparse lattices. Unusual inputs
+with many distinct styles or cold records can still hit the named
+arena refusal. Memory and the page grant remain independent constraints.
+
+### Verification
+
+[Engine samples and compiled mutants](data/d1795/guards.txt). A real
+projection of 2,048 and 16,384 repeated elements holds cascade scratch
+at 40,960 cells. A single batch grows 8× (bound 3×). The base length
+slope is 1 cell per added node, 196 without sharing (bound 16).
+The same projection derives the maximum grant from the measured dense
+model slope and rejects the previous clamp. For 64 and 512 rows of
+three cells the table adds 53 cells per row. After the row pointer
+and the eleven common cells per object the extra cost is 2, rising
+to 16 with full records (bound 6).
+
+[Go render CPU](data/d1795/perf.txt), user plus system seconds. Five
+interleaved pairs, alternating which build goes first, one driver process
+per document as in `bench/path10x/smalldocs.sh`, resolver rooted at
+`test`. The driver output matched on every pair. The first small-doc
+median rose 3.1%, so ten additional pairs checked that case (0.06%).
+
+| Input | Minimum before → after | Median before → after |
+| --- | --- | --- |
+| Small docs 0–39 | 0.934 → 0.971 | 0.972 → 1.003 |
+| Small docs repeat | 0.984 → 0.993 | 0.998 → 0.998 |
+| Book 24 | 1.091 → 1.083 | 1.094 → 1.092 |
+| D1748 inline notes 200 | 0.341 → 0.298 | 0.346 → 0.302 |
+| Financial 2,000 rows | 2.050 → 2.027 | 2.057 → 2.056 |
+| Inline note plus 50,000 elements | 1.249 → 0.848 | 1.262 → 0.854 |
+| Mask plus 50,000 elements | 0.914 → 0.910 | 0.919 → 0.918 |
+
+[Inventory run 51007012777](https://github.com/3sln/nome/actions/runs/51007012777)
+compared the rebased implementation with 6a5c13e81 in 32 shards. All
+1,834 PDFs matched before and after and the four hosts agreed on every
+input. [Archived verdict](data/d1795/inventory-summary.json)
+[Local and remote gates](data/d1795/gates.txt)

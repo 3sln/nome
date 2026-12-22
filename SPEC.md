@@ -6870,15 +6870,14 @@ after an unwind keeps its gas spent. The default leaves about seventeen times
 the highest rate measured over the inventory and the stress tables; a
 super-linear layout (a table measuring every row on every page) is refused
 within about twenty pages. `nodes` defaults to 100,000,000 and is clamped by
-kin to `lk-node-ceiling`, the node count whose widest per-node arena (the
-layout model's row, 69 cells a box, since D1616 shared the computed-text
-table per style class; D1691) still fits one arena. No arena holds more than
-`lk-arena-ceiling` cells (2,147,483,591, the smallest largest array of the
-four hosts): each host's port refuses an arena that would grow past it, by
-name (`arena-ceiling`), and kin sizes it computes from a count and a stride
-in 64 bits (`lk-arena-room`), so an arena a node count does not bound (the
-cascade's rows, a table's records, a footnote flow's or an SVG mask's dense
-copy) is refused, never wrapped.
+kin to `lk-node-ceiling`, the node count whose widest dense row address
+fits one arena (76,695,842 at 28 cells per layout box). No arena holds
+more than `lk-arena-ceiling` cells (2,147,483,591, the smallest maximum
+array length of the four hosts). Each host's port refuses growth past
+that limit by name (`arena-ceiling`). Kin checks computed sizes in 64 bits
+(`lk-arena-room`). Optional records such as a layout box's cold fields,
+table records and distinct style blocks are charged when appended and can
+exhaust the arena before the node limit.
 
 Generators (§2.0.5, D1698) are bounded by `generated-bytes` (kind 15, default
 1 GiB): every byte of a frame and a chunk a document's generators answer,

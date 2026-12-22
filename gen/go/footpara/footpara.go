@@ -436,7 +436,7 @@ func FpFinished(nodes *port.Cells, state *port.Cells, records *port.Cells, from 
 	return port.CellsLen(out)
 }
 
-func fpAreaLengthsRange(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, lt []byte, localrows *port.Cells, ns *port.Cells, area int32, root int32, vw int32, vh int32, sizes *port.Cells, lens *port.Cells, wplans *port.Cells, wkey *port.Cells, um *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lhs *port.Cells, endText int32) int32 {
+func fpAreaLengthsRange(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *port.Cells, share *port.Cells, nodes *port.Cells, lt []byte, localrows *port.Cells, ns *port.Cells, area int32, root int32, vw int32, vh int32, sizes *port.Cells, lens *port.Cells, wplans *port.Cells, wkey *port.Cells, um *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lhs *port.Cells, endText int32) int32 {
 	// Answers 1 when the document was filled again (a new key). `lhs` is
 	// the fill's `lh` memo (`ul-fill-lhs`), kept with the base: a node a
 	// cell, the area's emptied each call.
@@ -512,7 +512,9 @@ func fpAreaLengthsRange(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byt
 		usedlen.UlIndexRoom(lens, area+1)
 		usedlen.UlLhMemo(lhs, nodes, um, root)
 		port.CellsPush(lhs, -1)
-		usedlen.UlFillLhs(t, rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), um, port.NewCells(), root, vw, vh, lhs, 0)
+		// The unchanged document rows use their original representatives.
+		// Only the new area below needs its own, unshared evaluation.
+		usedlen.UlFillLhs(t, rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), share, um, port.NewCells(), root, vw, vh, lhs, 0)
 		port.CellsPush(wplans, port.CellsLen(sizes))
 		port.CellsPush(wplans, port.CellsLen(lens))
 		port.CellsPush(wplans, usedlen.UlFilled(lens))
@@ -529,7 +531,7 @@ func fpAreaLengthsRange(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byt
 }
 
 func FpAreaLengths(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, lt []byte, localrows *port.Cells, ns *port.Cells, area int32, root int32, vw int32, vh int32, sizes *port.Cells, lens *port.Cells, wplans *port.Cells, wkey *port.Cells, um *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lhs *port.Cells) int32 {
-	return fpAreaLengthsRange(faces, fdesc, fspan, t, rows, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, um, ff, fnm, ftx, cover, ranges, memo, lhs, port.BlobLen(lt))
+	return fpAreaLengthsRange(faces, fdesc, fspan, t, rows, port.NewCells(), nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, um, ff, fnm, ftx, cover, ranges, memo, lhs, port.BlobLen(lt))
 }
 
 func FpBaseRestore(sizes *port.Cells, lens *port.Cells, wplans *port.Cells) int32 {
@@ -598,7 +600,7 @@ func FpPrepare(sourceboxes *port.Cells, nodes *port.Cells, t []byte, rows *port.
 	return 0
 }
 
-func FpLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, records *port.Cells, from int32, want int32, cursor *port.Cells, state *port.Cells, rel int32, page int32, prog int32, avail int32, room int32, x int32, bottom int32, mode int32, dir int32, root int32, vw int32, vh int32, info *port.Cells, nextcursor *port.Cells, nextstate *port.Cells, status *port.Cells, tape *port.Cells, plinks *port.Cells, anchors *port.Cells, unicode *port.Cells, sizes *port.Cells, lens *port.Cells, wplans *port.Cells, wkey *port.Cells, wum *port.Cells, wff *port.Cells, wfnm *port.Cells, wftx *port.Cells, wcover *port.Cells, wranges *port.Cells, wmemo *port.Cells, ns *port.Cells, wlhs *port.Cells, localrows *port.Cells, mt *port.Bytes, pg *port.Cells, disp *port.Cells, pimageBits *port.Cells, owners *port.Cells, present *port.Cells, work *port.Cells, changed *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells) int32 {
+func FpLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, share *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, records *port.Cells, from int32, want int32, cursor *port.Cells, state *port.Cells, rel int32, page int32, prog int32, avail int32, room int32, x int32, bottom int32, mode int32, dir int32, root int32, vw int32, vh int32, info *port.Cells, nextcursor *port.Cells, nextstate *port.Cells, status *port.Cells, tape *port.Cells, plinks *port.Cells, anchors *port.Cells, unicode *port.Cells, sizes *port.Cells, lens *port.Cells, wplans *port.Cells, wkey *port.Cells, wum *port.Cells, wff *port.Cells, wfnm *port.Cells, wftx *port.Cells, wcover *port.Cells, wranges *port.Cells, wmemo *port.Cells, ns *port.Cells, wlhs *port.Cells, localrows *port.Cells, mt *port.Bytes, pg *port.Cells, disp *port.Cells, pimageBits *port.Cells, owners *port.Cells, present *port.Cells, work *port.Cells, changed *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells) int32 {
 	stateV := state.V
 	nextstateV := nextstate.V
 	ownersV := owners.V
@@ -708,7 +710,7 @@ func FpLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, 
 	var lt []byte = port.BytesBlob(mt)
 	// D1749: the document's lengths are the run's; this fills the
 	// area's, as the whole fill (`uf-used-fill`) did.
-	var refilled int32 = fpAreaLengthsRange(faces, fdesc, fspan, t, rows, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wlhs, endText)
+	var refilled int32 = fpAreaLengthsRange(faces, fdesc, fspan, t, rows, share, nodes, lt, localrows, ns, area, root, vw, vh, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wlhs, endText)
 	if (refilled == 1) || (port.CellsLen(memo) == 0) {
 		textfaces.TfFaceSet(faces, fdesc, fspan, area+1, ff, fnm, ftx, cover, ranges, memo)
 		textfaces.TfFaceSizes(memo, sizes, root)
@@ -883,7 +885,7 @@ func FpLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, 
 	return started
 }
 
-func FpCosts(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, records *port.Cells, from int32, count int32, cursor *port.Cells, state *port.Cells, rel int32, page int32, prog int32, avail int32, room int32, x int32, bottom int32, mode int32, dir int32, root int32, vw int32, vh int32, costs *port.Cells, complete *port.Cells, sizes *port.Cells, lens *port.Cells, wplans *port.Cells, wkey *port.Cells, wum *port.Cells, wff *port.Cells, wfnm *port.Cells, wftx *port.Cells, wcover *port.Cells, wranges *port.Cells, wmemo *port.Cells, wns *port.Cells, wlhs *port.Cells, localrows *port.Cells, mt *port.Bytes, pg *port.Cells, disp *port.Cells, images *port.Cells, owners *port.Cells, present *port.Cells, work *port.Cells, changed *port.Cells, nextcursor *port.Cells, nextstate *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells) int32 {
+func FpCosts(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, share *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, records *port.Cells, from int32, count int32, cursor *port.Cells, state *port.Cells, rel int32, page int32, prog int32, avail int32, room int32, x int32, bottom int32, mode int32, dir int32, root int32, vw int32, vh int32, costs *port.Cells, complete *port.Cells, sizes *port.Cells, lens *port.Cells, wplans *port.Cells, wkey *port.Cells, wum *port.Cells, wff *port.Cells, wfnm *port.Cells, wftx *port.Cells, wcover *port.Cells, wranges *port.Cells, wmemo *port.Cells, wns *port.Cells, wlhs *port.Cells, localrows *port.Cells, mt *port.Bytes, pg *port.Cells, disp *port.Cells, images *port.Cells, owners *port.Cells, present *port.Cells, work *port.Cells, changed *port.Cells, nextcursor *port.Cells, nextstate *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells) int32 {
 	costsV := costs.V
 	completeV := complete.V
 	var i int32 = from
@@ -901,7 +903,7 @@ func FpCosts(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, r
 		i += 1
 	}
 	for want <= count {
-		FpLayout(nodes, attrs, text, t, rows, wmd, imgs, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nextcursor, nextstate, status, tape, links, anchors, unicode, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wns, wlhs, localrows, mt, pg, disp, images, owners, present, work, changed, ff, fnm, ftx, cover, ranges, memo, lmemo)
+		FpLayout(nodes, attrs, text, t, rows, share, wmd, imgs, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nextcursor, nextstate, status, tape, links, anchors, unicode, sizes, lens, wplans, wkey, wum, wff, wfnm, wftx, wcover, wranges, wmemo, wns, wlhs, localrows, mt, pg, disp, images, owners, present, work, changed, ff, fnm, ftx, cover, ranges, memo, lmemo)
 		FpUpdate(changed, cursor, state, nextcursor, nextstate)
 		if port.CellsAt(info, 2) < want {
 			return 0

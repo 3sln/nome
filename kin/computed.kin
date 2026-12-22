@@ -107,10 +107,10 @@
 ;; A ROW KEEPS ITS NUMBER: row r answers every field the dense row r did
 ;; (`sv-at`), so a row handed out (the specified value of `cv-specified`) is
 ;; the same row, and the chain index (`sv-index`) is built over it as over a
-;; dense arena. The cascade (`cw-cascade`) writes its rows dense into a
-;; scratch arena and packs them into the host's (`sv-pack`), so the host's
-;; arena never holds the dense rows (a cleared arena keeps its capacity in
-;; every host).
+;; dense arena. The cascade interns complete runs in bounded batches of
+;; elements. Until the directory is complete its offsets are relative to a
+;; separate block arena. Appending that arena and relocating the offsets
+;; recovers D1624's format, including the order of first occurrence.
 
 (defn ^:pub ^I32 sv-pk-magic [] (return -1624001))
 (defn ^:pub ^I32 sv-pk-head [] (return 4))
@@ -330,89 +330,88 @@
         (set j (+ j 1))))
     (return 1)))
 
-(defn ^:pub ^I32 sv-pack [^Cells dense ^:mut ^Cells style ^:mut ^Cells index]
-  (comment "`dense`'s rows into `style` (cleared first), packed, and")
-  (comment "indexed into `index`. Two runs of an element's rows that match")
-  (comment "cell for cell but for the element share one block; a hash only")
-  (comment "finds candidates. An arena already packed is copied as it is.")
-  (comment "Answers how many blocks.")
+(defn ^:pub ^I32 sv-pack-start [^:mut ^Cells style ^:mut ^Cells heads ^I32 runs]
   (cells-drop style 0)
-  (let [^I32 n (sv-count dense)
-        ^I32 s (sv-stride)
-        ^I32 w (sv-pk-width)
-        ^:mut ^I32 runs 0
-        ^:mut ^I32 kept 0
-        ^:mut ^I32 r 0]
-    (if (== (sv-packed dense) 1)
-      (do (cells-append style dense 0 (cells-len dense))
-          (sv-index style index)
-          (return 0)))
-    (cells-push style (sv-pk-magic))
-    (cells-push style n)
-    (cells-push style 0)
-    (cells-push style 0)
+  (cells-push style (sv-pk-magic))
+  (cells-fill style 3 0)
+  (let [^:mut ^I32 buckets 16]
+    (while (and (< buckets runs) (< buckets 16777216))
+      (set buckets (* buckets 2)))
+    (cells-drop heads 0)
+    (return (cells-fill heads buckets -1))))
+
+(defn ^:pub ^I32 sv-pack-batch [^Cells dense ^:mut ^Cells style ^:mut ^Cells blocks
+                                ^:mut ^Cells heads ^:mut ^Cells chain]
+  (comment "A batch ends between elements. Each chain entry holds a block's")
+  (comment "offset, row count and next link. Always compare all seven fields.")
+  (let [^I32 n (sv-count dense) ^I32 s (sv-stride) ^I32 w (sv-pk-width)
+        ^I32 buckets (cells-len heads) ^:mut ^I32 r 0]
     (while (< r n)
-      (do (cells-push style (cells-at dense (* r s)))
-          (cells-push style -1)
-          (if (or (== r 0) (!= (cells-at dense (* r s)) (cells-at dense (* (- r 1) s))))
-            (set runs (+ runs 1)))
-          (set r (+ r 1))))
-    (comment "THE BLOCKS, a run at a time. `chain` holds, a block kept, its")
-    (comment "address, its row count and the next block of its bucket.")
-    (let [^:mut ^I32 buckets 16
-          ^:mut ^I32 g 0
-          ^Cells heads (new-cells)
-          ^Cells chain (new-cells)]
-      (while (and (< buckets runs) (< g 20))
-        (do (set buckets (* buckets 2))
-            (set g (+ g 1))))
-      (cells-fill heads buckets -1)
-      (set r 0)
-      (while (< r n)
-        (let [^I32 e (cells-at dense (* r s))
-              ^:mut ^I32 k 1
-              ^:mut ^I64 h (i64 17)
-              ^:mut ^I32 found -1]
-          (while (and (< (+ r k) n) (== (cells-at dense (* (+ r k) s)) e))
-            (set k (+ k 1)))
-          (let [^:mut ^I32 j 0]
-            (while (< j k)
-              (let [^I32 row (* (+ r j) s)
-                    ^:mut ^I32 f 1]
-                (while (< f s)
-                  (do (set h (mul64 (bit-xor h (i64 (cells-at dense (+ row f))))
-                                    (i64 -1640531527)))
-                      (set f (+ f 1))))
-                (set j (+ j 1)))))
-          (let [^I32 b (bit-and (i32 (shr64 h 32)) (- buckets 1))
-                ^:mut ^I32 c (cells-at heads b)]
-            (while (and (>= c 0) (< found 0))
-              (do (if (== (cells-at chain (+ c 1)) k)
-                    (if (== (sv-pk-same style (cells-at chain c) dense r k) 1)
-                      (set found (cells-at chain c))))
-                  (set c (cells-at chain (+ c 2)))))
-            (if (< found 0)
-              (do (set found (cells-len style))
-                  (set kept (+ kept 1))
-                  (let [^:mut ^I32 j2 0]
-                    (while (< j2 k)
-                      (do (cells-append style dense (+ (* (+ r j2) s) 1) w)
-                          (set j2 (+ j2 1)))))
-                  (let [^I32 link (cells-len chain)]
-                    (cells-push chain found)
-                    (cells-push chain k)
-                    (cells-push chain (cells-at heads b))
-                    (cells-set heads b link)))))
-          (let [^:mut ^I32 j3 0]
-            (while (< j3 k)
-              (do (cells-set style (+ (+ (sv-pk-head) (* (+ r j3) 2)) 1)
-                             (+ found (* j3 w)))
-                  (set j3 (+ j3 1)))))
-          (set r (+ r k)))))
-    (let [^I32 tail (cells-len style)]
+      (let [^I32 e (cells-at dense (* r s))
+            ^:mut ^I32 k 1
+            ^:mut ^I64 h (i64 17)
+            ^:mut ^I32 found -1]
+        (while (and (< (+ r k) n) (== (cells-at dense (* (+ r k) s)) e))
+          (set k (+ k 1)))
+        (let [^:mut ^I32 j 0]
+          (while (< j k)
+            (let [^I32 row (* (+ r j) s)
+                  ^:mut ^I32 f 1]
+              (while (< f s)
+                (do (set h (mul64 (bit-xor h (i64 (cells-at dense (+ row f))))
+                                  (i64 -1640531527)))
+                    (set f (+ f 1))))
+              (set j (+ j 1)))))
+        (let [^I32 b (bit-and (i32 (shr64 h 32)) (- buckets 1))
+              ^:mut ^I32 c (cells-at heads b)]
+          (while (and (>= c 0) (< found 0))
+            (do (if (== (cells-at chain (+ c 1)) k)
+                  (if (== (sv-pk-same blocks (cells-at chain c) dense r k) 1)
+                    (set found (cells-at chain c))))
+                (set c (cells-at chain (+ c 2)))))
+          (if (< found 0)
+            (do (set found (cells-len blocks))
+                (let [^:mut ^I32 j2 0]
+                  (while (< j2 k)
+                    (do (cells-append blocks dense (+ (* (+ r j2) s) 1) w)
+                        (set j2 (+ j2 1)))))
+                (let [^I32 link (cells-len chain)]
+                  (cells-push chain found)
+                  (cells-push chain k)
+                  (cells-push chain (cells-at heads b))
+                  (cells-set heads b link)))))
+        (let [^:mut ^I32 j3 0]
+          (while (< j3 k)
+            (do (cells-push style e)
+                (cells-push style (+ found (* j3 w)))
+                (set j3 (+ j3 1)))))
+        (set r (+ r k))))
+    (return n)))
+
+(defn ^:pub ^I32 sv-pack-end [^:mut ^Cells style ^Cells blocks ^:mut ^Cells index]
+  (let [^I32 base (cells-len style) ^I32 n (quot (- base (sv-pk-head)) 2)
+        ^:mut ^I32 at (+ (sv-pk-head) 1)]
+    (comment "Append before adding offsets so the port checks the total first.")
+    (let [^I32 tail (cells-append style blocks 0 (cells-len blocks))]
+      (cells-set style 1 n)
       (cells-set style 2 tail))
+    (while (< at base)
+      (do (cells-set style at (+ base (cells-at style at)))
+          (set at (+ at 2))))
     (sv-index style index)
-    (return kept)))
+    (return n)))
+
+(defn ^:pub ^I32 sv-pack [^Cells dense ^:mut ^Cells style ^:mut ^Cells index]
+  (if (== (sv-packed dense) 1)
+    (do (cells-drop style 0)
+        (cells-append style dense 0 (cells-len dense))
+        (sv-index style index)
+        (return 0)))
+  (let [^Cells heads (new-cells) ^Cells blocks (new-cells) ^Cells chain (new-cells)]
+    (sv-pack-start style heads (sv-count dense))
+    (sv-pack-batch dense style blocks heads chain)
+    (sv-pack-end style blocks index)
+    (return (quot (cells-len chain) 3))))
 
 (defn ^:pub ^I32 sv-unpack [^Cells style ^:mut ^Cells dense]
   (comment "`style`'s rows, dense, into `dense` (cleared first): the arena")

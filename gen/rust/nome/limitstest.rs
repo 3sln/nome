@@ -8,7 +8,6 @@ use crate::nome::limits::*;
 use crate::nome::pngread::*;
 use crate::nome::resourcepolicy::*;
 use crate::nome::svgstyle::*;
-use crate::nome::tabledata::*;
 use crate::nome::textpass::*;
 
 #[test]
@@ -84,7 +83,7 @@ pub(crate) fn lt_wider(a: i32, b: i32) -> i32 {
     return b;
 }
 pub(crate) fn lt_widest_node_arena() -> i32 {
-    return lt_wider(lt_wider(node_stride(), box_stride()), lt_wider(bm_stride() + td_cold_width(), tc_stride()));
+    return lt_wider(lt_wider(node_stride(), box_stride()), lt_wider(bm_stride(), tc_stride()));
 }
 #[test]
 fn test_the_node_ceiling_is_what_an_i32_arena_indexes() {

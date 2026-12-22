@@ -334,61 +334,64 @@ final class Tabledata {
     public static int tdAlign() {
         return 6;
     }
-    public static int tdCollapse() {
+    public static int tdHide() {
         return 7;
     }
-    public static int tdSx() {
+    public static int tdWant() {
         return 8;
     }
-    public static int tdSy() {
+    public static int tdPct() {
         return 9;
     }
-    public static int tdFixed() {
+    public static int tdVcollapse() {
         return 10;
     }
-    public static int tdHide() {
+    public static int tdBpct() {
         return 11;
     }
-    public static int tdNrows() {
+    public static int tdPartWidth() {
         return 12;
     }
-    public static int tdNcols() {
+    public static int tdCollapse() {
+        return 12;
+    }
+    public static int tdSx() {
         return 13;
     }
-    public static int tdRows() {
+    public static int tdSy() {
         return 14;
     }
-    public static int tdCols() {
+    public static int tdFixed() {
         return 15;
     }
-    public static int tdWant() {
+    public static int tdNrows() {
         return 16;
     }
-    public static int tdPct() {
+    public static int tdNcols() {
         return 17;
     }
-    public static int tdWrapper() {
+    public static int tdRows() {
         return 18;
     }
-    public static int tdEdges() {
+    public static int tdCols() {
         return 19;
     }
-    public static int tdNedges() {
+    public static int tdWrapper() {
         return 20;
     }
-    public static int tdHead() {
+    public static int tdEdges() {
         return 21;
     }
-    public static int tdFoot() {
+    public static int tdNedges() {
         return 22;
     }
-    public static int tdVcollapse() {
+    public static int tdHead() {
         return 23;
     }
-    public static int tdMaxrs() {
+    public static int tdFoot() {
         return 24;
     }
-    public static int tdBpct() {
+    public static int tdMaxrs() {
         return 25;
     }
     public static int tdEdgeStride() {
@@ -460,6 +463,12 @@ final class Tabledata {
         if (p < 0) {
             return -1;
         }
+        if ((p + tdPartWidth()) >= Port.cellsLen(model)) {
+            return -1;
+        }
+        if (Port.cellsAt(model, p) == -17022) {
+            return p + 1;
+        }
         if ((p + tdStride()) >= Port.cellsLen(model)) {
             return -1;
         }
@@ -473,12 +482,20 @@ final class Tabledata {
         if (p < 0) {
             return 0;
         }
+        if ((f >= tdPartWidth()) && (Port.cellsAt(model, p - 1) == -17022)) {
+            if (f == tdWrapper()) {
+                return -1;
+            }
+            return 0;
+        }
         return Port.cellsAt(model, p + f);
     }
     public static int tdSet(Port.Cells model, int box, int f, int v) {
         int p = tdBase(model, box);
         if (p >= 0) {
-            Port.cellsSet(model, p + f, v);
+            if ((f < tdPartWidth()) || (Port.cellsAt(model, p - 1) != -17022)) {
+                Port.cellsSet(model, p + f, v);
+            }
         }
         return v;
     }
@@ -536,7 +553,7 @@ final class Tabledata {
         }
         return b;
     }
-    public static int tdNew(Port.Cells model, int box, int grid) {
+    public static int tdRecord(Port.Cells model, int box, int grid, int width) {
         int p = Port.cellsLen(model);
         int i = 0;
         if (tdSlotted(model) == 1) {
@@ -544,8 +561,12 @@ final class Tabledata {
         } else {
             Modelmeta.mmSetBaseAt(model, (box * tdModelStride()) + tdSlot(), p);
         }
-        Port.cellsPush(model, -17021);
-        while (i < tdStride()) {
+        if (width == tdStride()) {
+            Port.cellsPush(model, -17021);
+        } else {
+            Port.cellsPush(model, -17022);
+        }
+        while (i < width) {
             Port.cellsPush(model, 0);
             i += 1;
         }
@@ -553,7 +574,18 @@ final class Tabledata {
         tdSet(model, box, tdRs(), 1);
         tdSet(model, box, tdCs(), 1);
         tdSet(model, box, tdGroup(), -1);
-        tdSet(model, box, tdWrapper(), -1);
+        if (width == tdStride()) {
+            tdSet(model, box, tdWrapper(), -1);
+        }
         return p;
+    }
+    public static int tdNew(Port.Cells model, int box, int grid) {
+        return tdRecord(model, box, grid, tdStride());
+    }
+    public static int tdNewObject(Port.Cells model, int box, int grid) {
+        if ((box == grid) || (tdSlotted(model) == 1)) {
+            return tdNew(model, box, grid);
+        }
+        return tdRecord(model, box, grid, tdPartWidth());
     }
 }

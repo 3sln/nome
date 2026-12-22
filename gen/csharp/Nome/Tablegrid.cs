@@ -79,7 +79,7 @@ internal static class Tablegrid {
         return 0;
     }
     internal static int TgObject(Port.Cells model, int b, int grid, int group) {
-        Tabledata.TdNew(model, b, grid);
+        Tabledata.TdNewObject(model, b, grid);
         Tabledata.TdSet(model, b, Tabledata.TdGroup(), group);
         // Remember authored widths before the sizing pass replaces them.
         int w = Tabledata.TdAuthored(model, b, 9);

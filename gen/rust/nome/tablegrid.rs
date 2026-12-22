@@ -83,7 +83,7 @@ pub fn tg_scope(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
     return 0;
 }
 pub(crate) fn tg_object(mut model: &mut crate::port::Cells, b: i32, grid: i32, group: i32) -> i32 {
-    td_new(model, b, grid);
+    td_new_object(model, b, grid);
     td_set(model, b, td_group(), group);
     // Remember authored widths before the sizing pass replaces them.
     let w: i32 = td_authored(model, b, 9);
