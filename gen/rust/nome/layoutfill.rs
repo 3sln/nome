@@ -18,6 +18,7 @@ use crate::nome::genalt::*;
 use crate::nome::geom::*;
 use crate::nome::gridtemplate::*;
 use crate::nome::kwtable::*;
+use crate::nome::layoutplans::*;
 use crate::nome::lengthattach::*;
 use crate::nome::lu::*;
 use crate::nome::mathdata::*;
@@ -1729,7 +1730,7 @@ pub(crate) fn lo_oof_path(t: &[u8], rows: &mut crate::port::Cells, wmd: &mut cra
     }
     return 0;
 }
-pub(crate) fn lo_oof_facts(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, boxes: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut facts: &mut crate::port::Cells) -> i32 {
+pub(crate) fn lo_oof_facts(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, boxes: &mut crate::port::Cells, parents: &mut crate::port::Cells, model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
     while b < n {
@@ -1740,10 +1741,10 @@ pub(crate) fn lo_oof_facts(t: &[u8], rows: &mut crate::port::Cells, lens: &mut c
                 let top: i32 = lo_inset(t, rows, lens, el, px_top());
                 let bottom: i32 = lo_inset(t, rows, lens, el, px_bottom());
                 let mut bits: i32 = 0;
-                if sz_is_auto(top) == 0 {
+                if (sz_is_auto(top) == 0) || (mp_has(model, b, 100) == 1) {
                     bits = 1;
                 }
-                if sz_is_auto(bottom) == 0 {
+                if (sz_is_auto(bottom) == 0) || (mp_has(model, b, 101) == 1) {
                     bits |= 2;
                 }
                 if (bits > 0) && (wm_vertical(lo_mode(wmd, el)) == 0) {
@@ -2125,7 +2126,6 @@ pub fn lo_layout_facts_present(boxes: &mut crate::port::Cells, kids: &mut crate:
     lo_orthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, root_box, facts, model);
     lo_table_dirs(t, rows, wmd, boxes, parents, facts);
     lo_cell_pct_blocks(t, rows, imgs, boxes, parents, facts, model);
-    lo_oof_facts(t, rows, lens, wmd, boxes, parents, facts);
     // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
     // its column sets are. Each anonymous child of one -- every child
     // but a spanner is in a set -- takes its column cells and becomes
@@ -2206,6 +2206,8 @@ pub fn lo_layout_facts_present(boxes: &mut crate::port::Cells, kids: &mut crate:
             mm_create_at(model, td_slot(), n, 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
         }
     }
+    // D1803: mark percentage insets after attaching their length plans.
+    lo_oof_facts(t, rows, lens, wmd, boxes, parents, model, facts);
     if retained > 0 {
         b = 0;
         while b < n {

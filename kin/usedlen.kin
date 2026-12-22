@@ -38,7 +38,7 @@
             [nome.styleshare :refer [sy-rep-of]]
             [nome.lengthplans :refer [lp-detach lp-attach lp-attach-area lp-footer lp-alias lp-save lp-branch
                                       lp-find lp-is-branch lp-eval lp-dense-size]]
-            [nome.usedtext :refer [ut-at ut-writer-cell ut-row-word ut-writer ut-mixed-at ut-mixed-mark ut-settled-mark ut-magic-len ut-magic-at ut-sparse-count us-hyphenate-limit-zone ut-slot-count ut-stride ut-node-count
+            [nome.usedtext :refer [ut-word us-position ut-at ut-writer-cell ut-row-word ut-writer ut-mixed-at ut-mixed-mark ut-settled-mark ut-magic-len ut-magic-at ut-sparse-count us-hyphenate-limit-zone ut-slot-count ut-stride ut-node-count
                                    us-font-size us-line-height
                                    us-letter-spacing us-word-spacing
                                    us-tab-size us-vertical-align us-opacity
@@ -54,7 +54,7 @@
                                    us-border-top-right-radius
                                    us-border-bottom-right-radius
                                    us-border-bottom-left-radius]]
-            [nome.kwtable :refer [kw-index kw-id-bytes kw-space kwt-vertical-align
+            [nome.kwtable :refer [kwt-positioned kw-index kw-id-bytes kw-space kwt-vertical-align
                                   kwt-box-length kwt-bg-size kw-trim-left
                                   kw-word-end kwt-position-keyword]]
             [nome.sizing :refer [sz-auto sz-no-max sz-pct-of-range sz-signed-pct-of-range]]
@@ -1155,6 +1155,16 @@
                                 (set got (ul-eval-text t lfrom lto k el lw em sizes um cqv
                                                        nodes root vw vh toks prog ops stack
                                                        ctx split lens lhv rlhv))))
+                          (comment "D1803/4: for an absolute box the padding box")
+                          (comment "that supplies the basis may belong to a distant")
+                          (comment "ancestor. Keep even simple percentages for the")
+                          (comment "column trial and the final positioning pass.")
+                          (if (or (or (== k (ul-top)) (== k (ul-bottom)))
+                                  (or (== k (ul-height))
+                                      (or (== k (ul-min-height)) (== k (ul-max-height)))))
+                            (if (== (ul-has-pct-at t lfrom lto) 1)
+                              (if (== (ut-word t rows el (us-position) (kwt-positioned)) 1)
+                                (set late 1))))
                           (if (== got 1) (set late 1)))
                         (do (cells-push lens (ev-invalid))
                             (cells-push lens 0)

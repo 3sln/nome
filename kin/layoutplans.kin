@@ -9,7 +9,7 @@
  [nome.tabledata :refer [td-model-stride td-slot td-old-field td-field-get td-field-put]]
  [nome.adjoin :refer [af-set af-height-auto af-height-zero af-min-height-zero]]
  [nome.sizing :refer [sz-auto sz-no-max]]
- [kin.lang :refer [defn return let set while if do + - * < > >= == != and or bit-and bit-or]]))
+ [kin.lang :refer [comment defn return let set while if do + - * < > >= == != and or bit-and bit-or]]))
 (defn ^:pub ^I32 mp-address [^I32 box] (return (+ (* box (td-model-stride)) (td-slot))))
 (defn ^:pub ^I32 mp-flags [^Cells model ^I32 box]
  (return (mm-flags-at model (mp-address box))))
@@ -26,6 +26,13 @@
  (let [^:mut ^I32 result value]
   (if (== (bit-and flags 4) 4) (set result (- result edges)))
   (if (< result 0) (set result 0)) (return result)))
+(defn ^:pub ^I32 mp-trial-size [^Cells model ^I32 box ^I32 field ^I32 basis
+                                ^I32 edges ^I32 current]
+ (comment "A column trial needs mp-block's content size without changing the")
+ (comment "model. A size without a plan is already net of padding and borders.")
+ (if (== (mp-has model box field) 0) (return current))
+ (if (== basis (sz-auto)) (return (sz-auto)))
+ (return (mp-content (mp-eval model box field basis current) edges (mp-flags model box))))
 (defn ^:pub ^I32 mp-inline [^:mut ^Cells model ^I32 box ^I32 basis]
  (let [^I32 address (mp-address box) ^I32 head (mm-head-at model address)]
   (if (< head 0) (return 0))

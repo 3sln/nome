@@ -14106,6 +14106,45 @@ internal static class Blocklayout {
         }
         return at;
     }
+    internal static int BlMcOofEnd(Port.Cells facts, Port.Cells model, int kid, int bits, int pbtop, int pbend) {
+        int top = Adjoin.AfAt(facts, kid, Adjoin.AfOofTop());
+        int bottom = Adjoin.AfAt(facts, kid, Adjoin.AfOofBottom());
+        int basis = Sizing.SzAuto();
+        if (pbend != Lu.LuNone()) {
+            basis = Lu.LuSub(pbend, pbtop);
+            top = Layoutplans.MpEval(model, kid, 100, basis, top);
+            bottom = Layoutplans.MpEval(model, kid, 101, basis, bottom);
+        }
+        if (((bits & 1) == 1) && (top != Sizing.SzAuto())) {
+            int edges = Lu.LuClamp(BmAt(model, kid, BmEdgesBlockStart())) + Lu.LuClamp(BmAt(model, kid, BmEdgesBlockEnd()));
+            int sizeNow = BmAt(model, kid, BmBlockSize());
+            int maxNow = BmBlockMaxOf(model, kid);
+            int minNow = BmAt(model, kid, BmMinBlock());
+            int h = Layoutplans.MpTrialSize(model, kid, 8, basis, edges, sizeNow);
+            int hi = Layoutplans.MpTrialSize(model, kid, 29, basis, edges, maxNow);
+            int lo = Layoutplans.MpTrialSize(model, kid, 28, basis, edges, minNow);
+            // With top alone even an auto height reaches its minimum.
+            // With both insets and auto height the bottom determines the end.
+            if ((h == Sizing.SzAuto()) && ((bits & 2) == 0)) {
+                if (lo > 0) {
+                    h = lo;
+                }
+            }
+            if (h >= 0) {
+                if ((hi != Sizing.SzAuto()) && (h > hi)) {
+                    h = hi;
+                }
+                if (h < lo) {
+                    h = lo;
+                }
+                return (pbtop + top) + (BlMargin(BmAt(model, kid, BmMarginBlockStart())) + (h + edges));
+            }
+        }
+        if (((bits & 2) == 2) && (pbend != Lu.LuNone())) {
+            return (pbend - bottom) - BlMargin(BmAt(model, kid, BmMarginBlockEnd()));
+        }
+        return 0;
+    }
     internal static int BlMcCbReach(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int cb, int pbtop, int pbend) {
         // The farthest block end of the marked absolutely positioned
         // descendants of `cb`, whose padding box starts `pbtop` down the
@@ -14117,12 +14156,9 @@ internal static class Blocklayout {
         while (k < n) {
             int kid = Boxtree.BxKid(boxes, kids, cb, k);
             int bits = Adjoin.AfAt(facts, kid, Adjoin.AfOof());
-            int h = BmAt(model, kid, BmBlockSize());
             int end = 0;
-            if (((bits & 1) == 1) && ((Sizing.SzIsAuto(h) == 0) && (h >= 0))) {
-                end = (pbtop + Adjoin.AfAt(facts, kid, Adjoin.AfOofTop())) + (BlMargin(BmAt(model, kid, BmMarginBlockStart())) + (Lu.LuClamp(BmAt(model, kid, BmEdgesBlockStart())) + (h + Lu.LuClamp(BmAt(model, kid, BmEdgesBlockEnd())))));
-            } else if (((bits & 2) == 2) && (pbend != Lu.LuNone())) {
-                end = (pbend - Adjoin.AfAt(facts, kid, Adjoin.AfOofBottom())) - BlMargin(BmAt(model, kid, BmMarginBlockEnd()));
+            if ((bits & 3) != 0) {
+                end = BlMcOofEnd(facts, model, kid, bits, pbtop, pbend);
             }
             // D1800: static wrappers establish no containing block.
             // Pass both padding edges unchanged, even across padding

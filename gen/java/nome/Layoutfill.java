@@ -1694,7 +1694,7 @@ final class Layoutfill {
         }
         return 0;
     }
-    public static int loOofFacts(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells boxes, Port.Cells parents, Port.Cells facts) {
+    public static int loOofFacts(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells boxes, Port.Cells parents, Port.Cells model, Port.Cells facts) {
         int n = Boxtree.bxCount(boxes);
         int b = 0;
         while (b < n) {
@@ -1705,10 +1705,10 @@ final class Layoutfill {
                     int top = loInset(t, rows, lens, el, Wm.pxTop());
                     int bottom = loInset(t, rows, lens, el, Wm.pxBottom());
                     int bits = 0;
-                    if (Sizing.szIsAuto(top) == 0) {
+                    if ((Sizing.szIsAuto(top) == 0) || (Layoutplans.mpHas(model, b, 100) == 1)) {
                         bits = 1;
                     }
-                    if (Sizing.szIsAuto(bottom) == 0) {
+                    if ((Sizing.szIsAuto(bottom) == 0) || (Layoutplans.mpHas(model, b, 101) == 1)) {
                         bits |= 2;
                     }
                     if ((bits > 0) && (Wm.wmVertical(loMode(wmd, el)) == 0)) {
@@ -2090,7 +2090,6 @@ final class Layoutfill {
         loOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
         loTableDirs(t, rows, wmd, boxes, parents, facts);
         loCellPctBlocks(t, rows, imgs, boxes, parents, facts, model);
-        loOofFacts(t, rows, lens, wmd, boxes, parents, facts);
         // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
         // its column sets are. Each anonymous child of one -- every child
         // but a spanner is in a set -- takes its column cells and becomes
@@ -2171,6 +2170,8 @@ final class Layoutfill {
                 Modelmeta.mmCreateAt(model, Tabledata.tdSlot(), n, 0, Port.newCells(), Port.newCells());
             }
         }
+        // D1803: mark percentage insets after attaching their length plans.
+        loOofFacts(t, rows, lens, wmd, boxes, parents, model, facts);
         if (retained > 0) {
             b = 0;
             while (b < n) {

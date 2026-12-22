@@ -1336,6 +1336,17 @@ func ulFillRun(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells,
 						}
 						got = ulEvalText(t, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv)
 					}
+					// D1803/4: for an absolute box the padding box
+					// that supplies the basis may belong to a distant
+					// ancestor. Keep even simple percentages for the
+					// column trial and the final positioning pass.
+					if ((k == UlTop()) || (k == UlBottom())) || ((k == UlHeight()) || ((k == UlMinHeight()) || (k == UlMaxHeight()))) {
+						if ulHasPctAt(t, lfrom, lto) == 1 {
+							if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) == 1 {
+								late = 1
+							}
+						}
+					}
 					if got == 1 {
 						late = 1
 					}

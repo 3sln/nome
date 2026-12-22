@@ -14106,6 +14106,45 @@ final class Blocklayout {
         }
         return at;
     }
+    public static int blMcOofEnd(Port.Cells facts, Port.Cells model, int kid, int bits, int pbtop, int pbend) {
+        int top = Adjoin.afAt(facts, kid, Adjoin.afOofTop());
+        int bottom = Adjoin.afAt(facts, kid, Adjoin.afOofBottom());
+        int basis = Sizing.szAuto();
+        if (pbend != Lu.luNone()) {
+            basis = Lu.luSub(pbend, pbtop);
+            top = Layoutplans.mpEval(model, kid, 100, basis, top);
+            bottom = Layoutplans.mpEval(model, kid, 101, basis, bottom);
+        }
+        if (((bits & 1) == 1) && (top != Sizing.szAuto())) {
+            int edges = Lu.luClamp(bmAt(model, kid, bmEdgesBlockStart())) + Lu.luClamp(bmAt(model, kid, bmEdgesBlockEnd()));
+            int sizeNow = bmAt(model, kid, bmBlockSize());
+            int maxNow = bmBlockMaxOf(model, kid);
+            int minNow = bmAt(model, kid, bmMinBlock());
+            int h = Layoutplans.mpTrialSize(model, kid, 8, basis, edges, sizeNow);
+            int hi = Layoutplans.mpTrialSize(model, kid, 29, basis, edges, maxNow);
+            int lo = Layoutplans.mpTrialSize(model, kid, 28, basis, edges, minNow);
+            // With top alone even an auto height reaches its minimum.
+            // With both insets and auto height the bottom determines the end.
+            if ((h == Sizing.szAuto()) && ((bits & 2) == 0)) {
+                if (lo > 0) {
+                    h = lo;
+                }
+            }
+            if (h >= 0) {
+                if ((hi != Sizing.szAuto()) && (h > hi)) {
+                    h = hi;
+                }
+                if (h < lo) {
+                    h = lo;
+                }
+                return (pbtop + top) + (blMargin(bmAt(model, kid, bmMarginBlockStart())) + (h + edges));
+            }
+        }
+        if (((bits & 2) == 2) && (pbend != Lu.luNone())) {
+            return (pbend - bottom) - blMargin(bmAt(model, kid, bmMarginBlockEnd()));
+        }
+        return 0;
+    }
     public static int blMcCbReach(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int cb, int pbtop, int pbend) {
         // The farthest block end of the marked absolutely positioned
         // descendants of `cb`, whose padding box starts `pbtop` down the
@@ -14117,12 +14156,9 @@ final class Blocklayout {
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, cb, k);
             int bits = Adjoin.afAt(facts, kid, Adjoin.afOof());
-            int h = bmAt(model, kid, bmBlockSize());
             int end = 0;
-            if (((bits & 1) == 1) && ((Sizing.szIsAuto(h) == 0) && (h >= 0))) {
-                end = (pbtop + Adjoin.afAt(facts, kid, Adjoin.afOofTop())) + (blMargin(bmAt(model, kid, bmMarginBlockStart())) + (Lu.luClamp(bmAt(model, kid, bmEdgesBlockStart())) + (h + Lu.luClamp(bmAt(model, kid, bmEdgesBlockEnd())))));
-            } else if (((bits & 2) == 2) && (pbend != Lu.luNone())) {
-                end = (pbend - Adjoin.afAt(facts, kid, Adjoin.afOofBottom())) - blMargin(bmAt(model, kid, bmMarginBlockEnd()));
+            if ((bits & 3) != 0) {
+                end = blMcOofEnd(facts, model, kid, bits, pbtop, pbend);
             }
             // D1800: static wrappers establish no containing block.
             // Pass both padding edges unchanged, even across padding

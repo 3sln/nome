@@ -115,8 +115,9 @@
 ;; multicol container's balancing must count (css-multicol-1 2: "Out-of-flow
 ;; descendants of a multi-column container do affect column balancing, and
 ;; the block-size of the multi-column container"). Bits of `af-oof`: 1 an
-;; absolutely positioned box whose `top` is a length (`af-oof-top`), 2 one
-;; whose `bottom` is (`af-oof-bottom`), 4 a positioned box that is the
+;; absolute box with a specified `top`, 2 with a specified `bottom`. The
+;; inset cells hold lengths or auto for a length plan (D1803).
+;; 4 a positioned box that is the
 ;; containing block of such a descendant, 8 a box with a 4 at or below it,
 ;; 16 a static intermediary on the path up from an absolute box (D1800).
 ;; The column walk follows 8 to the containing block and 16 from there

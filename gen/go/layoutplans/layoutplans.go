@@ -56,6 +56,18 @@ func mpContent(value int32, edges int32, flags int32) int32 {
 	return result
 }
 
+func MpTrialSize(model *port.Cells, box int32, field int32, basis int32, edges int32, current int32) int32 {
+	// A column trial needs mp-block's content size without changing the
+	// model. A size without a plan is already net of padding and borders.
+	if MpHas(model, box, field) == 0 {
+		return current
+	}
+	if basis == sizing.SzAuto() {
+		return sizing.SzAuto()
+	}
+	return mpContent(MpEval(model, box, field, basis, current), edges, MpFlags(model, box))
+}
+
 func MpInline(model *port.Cells, box int32, basis int32) int32 {
 	var address int32 = MpAddress(box)
 	var head int32 = modelmeta.MmHeadAt(model, address)

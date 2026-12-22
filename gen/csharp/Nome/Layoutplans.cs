@@ -44,6 +44,17 @@ internal static class Layoutplans {
         }
         return result;
     }
+    public static int MpTrialSize(Port.Cells model, int box, int field, int basis, int edges, int current) {
+        // A column trial needs mp-block's content size without changing the
+        // model. A size without a plan is already net of padding and borders.
+        if (MpHas(model, box, field) == 0) {
+            return current;
+        }
+        if (basis == Sizing.SzAuto()) {
+            return Sizing.SzAuto();
+        }
+        return MpContent(MpEval(model, box, field, basis, current), edges, MpFlags(model, box));
+    }
     public static int MpInline(Port.Cells model, int box, int basis) {
         int address = MpAddress(box);
         int head = Modelmeta.MmHeadAt(model, address);

@@ -14129,6 +14129,45 @@ pub(crate) fn bl_cn_place(mut frags: &mut crate::port::Cells, mut links: &mut cr
     }
     return at;
 }
+pub(crate) fn bl_mc_oof_end(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, kid: i32, bits: i32, pbtop: i32, pbend: i32) -> i32 {
+    let mut top: i32 = af_at(facts, kid, af_oof_top());
+    let mut bottom: i32 = af_at(facts, kid, af_oof_bottom());
+    let mut basis: i32 = sz_auto();
+    if pbend != lu_none() {
+        basis = lu_sub(pbend, pbtop);
+        top = mp_eval(model, kid, 100, basis, top);
+        bottom = mp_eval(model, kid, 101, basis, bottom);
+    }
+    if ((bits & 1) == 1) && (top != sz_auto()) {
+        let edges: i32 = lu_clamp(bm_at(model, kid, bm_edges_block_start())) + lu_clamp(bm_at(model, kid, bm_edges_block_end()));
+        let size_now: i32 = bm_at(model, kid, bm_block_size());
+        let max_now: i32 = bm_block_max_of(model, kid);
+        let min_now: i32 = bm_at(model, kid, bm_min_block());
+        let mut h: i32 = mp_trial_size(model, kid, 8, basis, edges, size_now);
+        let hi: i32 = mp_trial_size(model, kid, 29, basis, edges, max_now);
+        let lo: i32 = mp_trial_size(model, kid, 28, basis, edges, min_now);
+        // With top alone even an auto height reaches its minimum.
+        // With both insets and auto height the bottom determines the end.
+        if (h == sz_auto()) && ((bits & 2) == 0) {
+            if lo > 0 {
+                h = lo;
+            }
+        }
+        if h >= 0 {
+            if (hi != sz_auto()) && (h > hi) {
+                h = hi;
+            }
+            if h < lo {
+                h = lo;
+            }
+            return (pbtop + top) + (bl_margin(bm_at(model, kid, bm_margin_block_start())) + (h + edges));
+        }
+    }
+    if ((bits & 2) == 2) && (pbend != lu_none()) {
+        return (pbend - bottom) - bl_margin(bm_at(model, kid, bm_margin_block_end()));
+    }
+    return 0;
+}
 pub(crate) fn bl_mc_cb_reach(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, cb: i32, pbtop: i32, pbend: i32) -> i32 {
     // The farthest block end of the marked absolutely positioned
     // descendants of `cb`, whose padding box starts `pbtop` down the
@@ -14140,12 +14179,9 @@ pub(crate) fn bl_mc_cb_reach(boxes: &mut crate::port::Cells, kids: &mut crate::p
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, cb, k);
         let bits: i32 = af_at(facts, kid, af_oof());
-        let h: i32 = bm_at(model, kid, bm_block_size());
         let mut end: i32 = 0;
-        if ((bits & 1) == 1) && ((sz_is_auto(h) == 0) && (h >= 0)) {
-            end = (pbtop + af_at(facts, kid, af_oof_top())) + (bl_margin(bm_at(model, kid, bm_margin_block_start())) + (lu_clamp(bm_at(model, kid, bm_edges_block_start())) + (h + lu_clamp(bm_at(model, kid, bm_edges_block_end())))));
-        } else if ((bits & 2) == 2) && (pbend != lu_none()) {
-            end = (pbend - af_at(facts, kid, af_oof_bottom())) - bl_margin(bm_at(model, kid, bm_margin_block_end()));
+        if (bits & 3) != 0 {
+            end = bl_mc_oof_end(facts, model, kid, bits, pbtop, pbend);
         }
         // D1800: static wrappers establish no containing block.
         // Pass both padding edges unchanged, even across padding

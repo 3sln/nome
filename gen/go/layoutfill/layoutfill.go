@@ -21,6 +21,7 @@ import (
 	"nome/geom"
 	"nome/gridtemplate"
 	"nome/kwtable"
+	"nome/layoutplans"
 	"nome/lengthattach"
 	"nome/lu"
 	"nome/mathdata"
@@ -1784,7 +1785,7 @@ func loOofPath(t []byte, rows *port.Cells, wmd *port.Cells, boxes *port.Cells, p
 	return 0
 }
 
-func loOofFacts(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, boxes *port.Cells, parents *port.Cells, facts *port.Cells) int32 {
+func loOofFacts(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, boxes *port.Cells, parents *port.Cells, model *port.Cells, facts *port.Cells) int32 {
 	parentsV := parents.V
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
@@ -1796,10 +1797,10 @@ func loOofFacts(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, b
 				var top int32 = loInset(t, rows, lens, el, wm.PxTop())
 				var bottom int32 = loInset(t, rows, lens, el, wm.PxBottom())
 				var bits int32 = 0
-				if sizing.SzIsAuto(top) == 0 {
+				if (sizing.SzIsAuto(top) == 0) || (layoutplans.MpHas(model, b, 100) == 1) {
 					bits = 1
 				}
-				if sizing.SzIsAuto(bottom) == 0 {
+				if (sizing.SzIsAuto(bottom) == 0) || (layoutplans.MpHas(model, b, 101) == 1) {
 					bits |= 2
 				}
 				if (bits > 0) && (wm.WmVertical(LoMode(wmd, el)) == 0) {
@@ -2199,7 +2200,6 @@ func LoLayoutFactsPresent(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 	loOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model)
 	loTableDirs(t, rows, wmd, boxes, parents, facts)
 	loCellPctBlocks(t, rows, imgs, boxes, parents, facts, model)
-	loOofFacts(t, rows, lens, wmd, boxes, parents, facts)
 	// A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
 	// its column sets are. Each anonymous child of one -- every child
 	// but a spanner is in a set -- takes its column cells and becomes
@@ -2280,6 +2280,8 @@ func LoLayoutFactsPresent(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 			modelmeta.MmCreateAt(model, tabledata.TdSlot(), n, 0, port.NewCells(), port.NewCells())
 		}
 	}
+	// D1803: mark percentage insets after attaching their length plans.
+	loOofFacts(t, rows, lens, wmd, boxes, parents, model, facts)
 	if retained > 0 {
 		b = 0
 		for b < n {

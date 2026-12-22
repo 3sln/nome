@@ -35,7 +35,7 @@
   (:require [nome.pagefloat :refer [pf-run pf-snap-edge pf-block-start pf-block-end
                                   pf-defer-none pf-size pf-way pf-at pf-used-start pf-used-end
                                   pf-style-tag pf-style-stride]]
-            [nome.layoutplans :refer [mp-inline mp-block mp-gaps mp-flags mp-eval mp-base mp-owned]]
+            [nome.layoutplans :refer [mp-inline mp-block mp-gaps mp-flags mp-eval mp-trial-size mp-base mp-owned]]
             [nome.modelmeta :refer [mm-row-count mm-base-at mm-set-flag-at]]
             [nome.lang :refer [I32 Cells new-cells]]
             [nome.aspectratio :refer [ar-cell-flags ar-collapsed ar-size-contained ar-height ar-width ar-content-min ar-clamp ar-flags ar-block-base ar-flex-block-minimum]]
@@ -14026,16 +14026,43 @@
 ;; reaches -- its REACH -- and the search takes the shortest height at which
 ;; no column's reach passes it as well as no content.
 ;;
-;; THE DEFINITE FORM ONLY, which needs no layout of the box: one whose
-;; containing block is a positioned block, with a `top` that
-;; is a length and a definite `height` (its border box from its containing
-;; block's padding box top, past its block-start margin, the top found as if
-;; the flow were continuous where the containing block resumed here with a
-;; consumed size), or else a `bottom` that is a length (its margin box ends
-;; `bottom` above the padding box's foot, in the column holding that foot);
-;; both `horizontal-tb` (`nome.layoutfill`'s `lo-oof-facts` marks them). A
-;; box of an `auto` height with only `top`, a `calc()` inset, an `auto`
-;; containing block resumed from an earlier column are not counted.
+;; D1803/4: the fragment holding the foot knows BOTH padding edges.
+;; Evaluate the same length plans as the positioning pass against that
+;; span. A trial must not write its sizes back into the shared model.
+;; An earlier fragment can still count a length top and length height.
+;; An auto-height absolute box with top alone needs its own layout.
+(defn ^I32 bl-mc-oof-end [^Cells facts ^Cells model ^I32 kid ^I32 bits
+                          ^I32 pbtop ^I32 pbend]
+  (let [^:mut ^I32 top (af-at facts kid (af-oof-top))
+        ^:mut ^I32 bottom (af-at facts kid (af-oof-bottom))
+        ^:mut ^I32 basis (sz-auto)]
+    (if (!= pbend (lu-none))
+      (do (set basis (lu-sub pbend pbtop))
+          (set top (mp-eval model kid 100 basis top))
+          (set bottom (mp-eval model kid 101 basis bottom))))
+    (if (and (== (bit-and bits 1) 1) (!= top (sz-auto)))
+      (let [^I32 edges (+ (lu-clamp (bm-at model kid (bm-edges-block-start)))
+                          (lu-clamp (bm-at model kid (bm-edges-block-end))))
+            ;; Bind before passing the model again (Rust E0499, kin #10).
+            ^I32 size-now (bm-at model kid (bm-block-size))
+            ^I32 max-now (bm-block-max-of model kid)
+            ^I32 min-now (bm-at model kid (bm-min-block))
+            ^:mut ^I32 h (mp-trial-size model kid 8 basis edges size-now)
+            ^I32 hi (mp-trial-size model kid 29 basis edges max-now)
+            ^I32 lo (mp-trial-size model kid 28 basis edges min-now)]
+        (comment "With top alone even an auto height reaches its minimum.")
+        (comment "With both insets and auto height the bottom determines the end.")
+        (if (and (== h (sz-auto)) (== (bit-and bits 2) 0))
+          (if (> lo 0) (set h lo)))
+        (if (>= h 0)
+          (do (if (and (!= hi (sz-auto)) (> h hi)) (set h hi))
+              (if (< h lo) (set h lo))
+              (return (+ (+ pbtop top)
+                         (+ (bl-margin (bm-at model kid (bm-margin-block-start)))
+                            (+ h edges))))))))
+    (if (and (== (bit-and bits 2) 2) (!= pbend (lu-none)))
+      (return (- (- pbend bottom) (bl-margin (bm-at model kid (bm-margin-block-end)))))))
+  (return 0))
 
 (defn ^I32 bl-mc-cb-reach [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                            ^I32 cb ^I32 pbtop ^I32 pbend]
@@ -14049,17 +14076,9 @@
     (while (< k n)
       (do (let [^I32 kid (bx-kid boxes kids cb k)
                 ^I32 bits (af-at facts kid (af-oof))
-                ^I32 h (bm-at model kid (bm-block-size))
                 ^:mut ^I32 end 0]
-            (if (and (== (bit-and bits 1) 1)
-                     (and (== (sz-is-auto h) 0) (>= h 0)))
-              (set end (+ (+ pbtop (af-at facts kid (af-oof-top)))
-                          (+ (bl-margin (bm-at model kid (bm-margin-block-start)))
-                             (+ (lu-clamp (bm-at model kid (bm-edges-block-start)))
-                                (+ h (lu-clamp (bm-at model kid (bm-edges-block-end))))))))
-              (if (and (== (bit-and bits 2) 2) (!= pbend (lu-none)))
-                (set end (- (- pbend (af-at facts kid (af-oof-bottom)))
-                            (bl-margin (bm-at model kid (bm-margin-block-end)))))))
+            (if (!= (bit-and bits 3) 0)
+              (set end (bl-mc-oof-end facts model kid bits pbtop pbend)))
             (comment "D1800: static wrappers establish no containing block.")
             (comment "Pass both padding edges unchanged, even across padding")
             (comment "on the wrapper. A positioned descendant has its own walk.")

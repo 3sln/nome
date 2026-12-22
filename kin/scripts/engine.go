@@ -7231,6 +7231,31 @@ func main() {
         check("D1800 ignore intervening padding",orth(wrap00(`<div style="padding-top:10px"><div><div>`,"top:60px",`</div></div></div>`)),"p0 [12800,4160,3200,1920]")
         check("D1800 nearest positioned block adds 10px, balances to 100",orth(wrap00(`<div style="padding-top:10px"><div style="position:relative">`,"top:60px",`</div></div>`)),"p0 [12800,4480,3200,1920]")
         check("D1800 farthest reach through a shared wrapper",orth(wrap00(`<div><div style="position:absolute;top:40px;height:20px;width:10px"></div>`,"top:60px",`</div>`)),"p0 [12800,4160,3200,1920]")
+        // D1803/4. CSS Multicol 1 §2, Position 3 §§2.1, 3, 4.4.
+        // The 40px padding box gives 60px and 30px. The last edge
+        // is at 190px, so balance at 95px and place blue at 160-95.
+        pct03:=func(st string)string{return mc31+`">`+cb31+`">`+ab31(st)}
+        check("D1803 percentage top",orth(pct03("top:150%;height:30px")),"p0 [12800,4160,3200,1920]")
+        check("D1803 percentage bottom",orth(pct03("bottom:-125%;height:30px")),"p0 [12800,4160,3200,1920]")
+        check("D1803 auto parent",orth(mc31+`">`+cb31+`;height:auto"><div style="height:40px"></div>`+ab31("top:150%;height:30px")),"p0 [12800,4160,3200,1920]")
+        check("D1803 percentage top by the page foot",orth(`<div style="height:300px"></div>`+pct03("top:150%;height:30px")),"p0 [12800,23360,3200,1920]")
+        check("D1804 percentage height",orth(pct03("top:60px;height:75%")),"p0 [12800,4160,3200,1920]")
+        check("D1804 height by the page foot",orth(`<div style="height:300px"></div>`+pct03("top:60px;height:75%")),"p0 [12800,23360,3200,1920]")
+        check("D1804 two percentages rtl",orth(mc31+`;direction:rtl">`+cb31+`">`+ab31("top:150%;height:75%")),"p0 [9600,4160,3200,1920]")
+        // Padding box 60, origin 104. Balance at (104+60+30)/2=97.
+        check("D1804 exclude border from basis",orth(mc31+`">`+cb31+`;padding:10px;border:4px solid transparent">`+ab31("top:100%;height:50%")),"p0 [13696,4288,3200,1920]")
+        // A 200px parent splits. Balance at (100+150+100)/2=175.
+        check("D1804 resumed padding box",orth(mc31+`">`+cb31+`;height:200px">`+ab31("top:75%;height:50%")),"p0 [12800,4800,3200,6400]")
+        check("D1804 mixed length and percentage",orth(pct03("top:calc(100% + 20px);height:calc(50% + 10px)")),"p0 [12800,4160,3200,1920]")
+        check("D1804 percentage border box",orth(pct03("top:150%;height:75%;border:5px solid transparent;box-sizing:border-box")),"p0 [12800,4160,3200,1920]")
+        check("D1804 capped percentage height",orth(pct03("top:60px;height:200%;max-height:30px")),"p0 [12800,4160,3200,1920]")
+        check("D1804 through a padded static wrapper",orth(mc31+`">`+cb31+`"><div style="padding:5px">`+ab31("top:150%;height:75%")+`</div>`),"p0 [13120,4160,3200,1920]")
+        check("D1804 percentage height in an auto parent",orth(mc31+`">`+cb31+`;height:auto"><div style="height:40px"></div>`+ab31("top:60px;height:75%")),"p0 [12800,4160,3200,1920]")
+        // The padded parent's 60px sets a 30px limit in either direction.
+        check("D1804 percentage maximum",orth(mc31+`">`+cb31+`;padding:10px">`+ab31("top:60px;height:200%;max-height:50%")),"p0 [13440,4160,3200,1920]")
+        check("D1804 percentage minimum",orth(mc31+`">`+cb31+`;padding:10px">`+ab31("top:60px;height:10%;min-height:50%")),"p0 [13440,4160,3200,1920]")
+        check("D1804 minimum on an empty auto box",orth(pct03("top:60px;min-height:30px")),"p0 [12800,4160,3200,1920]")
+        check("D1804 percentage cap through an empty wrapper",orth(mc31+`">`+cb31+`;height:120px"><div>`+ab31("top:60px;height:50%;max-height:25%")+`</div>`),"p0 [12800,3200,3200,1920]")
         // D1798. Position 3 §2.1 resolves insets from the padding box.
         // Its origin is 30px from block-start and 20px from inline-start.
         // The child is another 15px and 12px in, respectively.

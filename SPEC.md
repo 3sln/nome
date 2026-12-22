@@ -8421,15 +8421,23 @@ Carried into `ROADMAP.md` rather than guessed at here.
    multi-column container"): a candidate at which such a box reaches past
    what the columns from its own on hold -- placed against its containing
    block as if the flow were continuous, css-position-3 §4.4 -- does not
-   qualify, and an unbounded measure is at least as tall as its reach. Only
-   the definite form is counted (`bl-mc-oof-reach`). The containing block
-   is a positioned block in the columns. Use its padding edges through
-   intervening static boxes, even empty ones, stopping at a nearer positioned
-   ancestor (D1800, css-position-3 §2.1). Count a length `top` with definite
-   `height`, or a length `bottom`, all in `horizontal-tb`. On resumption the
-   top needs the block's recorded consumed size. An `auto` height with
-   only `top`, a resumed auto-height containing block and percentage insets
-   or heights remain outside this guarantee (B25 leftovers (13)).
+   qualify, and an unbounded measure is at least as tall as its reach.
+   For a positioned block in horizontal columns, use its padding edges
+   through intervening static boxes, even empty ones, stopping at a nearer
+   positioned ancestor (D1800, css-position-3 §2.1). Count a specified
+   `top` with a definite height, or a specified `bottom`. With `top` alone
+   an auto height contributes at least its minimum.
+   **Percentage insets and heights** (D1803, D1804). The fragment holding
+   the containing block's end knows the distance between its padding edges.
+   On resumption the start uses the block's recorded consumed size.
+   Evaluate `top`, `bottom`, `height` and its min/max bounds against that
+   distance, including length terms in `calc()`. Apply `box-sizing` before
+   clamping. The balance trial reads the same expressions as placement
+   without storing candidate sizes in the model. For example, after 100px
+   of flow, `top: 150%; height: 75%` in a 40px padding box reaches
+   100 + 60 + 30 = 190px, requiring two 95px columns. Measuring the
+   contents of an auto-height absolute box with only `top` and tracking an
+   auto-height containing block across resumptions remain open (B25 (13)).
    **Placement follows the columns** (D1797, D1799, css-position-3 §4.4).
    For an unclipped absolute box with an in-flow containing block in
    horizontal columns, carry its solved offset through successive columns.

@@ -14870,6 +14870,46 @@ func blCnPlace(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	return at
 }
 
+func blMcOofEnd(facts *port.Cells, model *port.Cells, kid int32, bits int32, pbtop int32, pbend int32) int32 {
+	var top int32 = adjoin.AfAt(facts, kid, adjoin.AfOofTop())
+	var bottom int32 = adjoin.AfAt(facts, kid, adjoin.AfOofBottom())
+	var basis int32 = sizing.SzAuto()
+	if pbend != lu.LuNone() {
+		basis = lu.LuSub(pbend, pbtop)
+		top = layoutplans.MpEval(model, kid, 100, basis, top)
+		bottom = layoutplans.MpEval(model, kid, 101, basis, bottom)
+	}
+	if ((bits & 1) == 1) && (top != sizing.SzAuto()) {
+		var edges int32 = lu.LuClamp(BmAt(model, kid, BmEdgesBlockStart())) + lu.LuClamp(BmAt(model, kid, BmEdgesBlockEnd()))
+		var sizeNow int32 = BmAt(model, kid, BmBlockSize())
+		var maxNow int32 = BmBlockMaxOf(model, kid)
+		var minNow int32 = BmAt(model, kid, BmMinBlock())
+		var h int32 = layoutplans.MpTrialSize(model, kid, 8, basis, edges, sizeNow)
+		var hi int32 = layoutplans.MpTrialSize(model, kid, 29, basis, edges, maxNow)
+		var lo int32 = layoutplans.MpTrialSize(model, kid, 28, basis, edges, minNow)
+		// With top alone even an auto height reaches its minimum.
+		// With both insets and auto height the bottom determines the end.
+		if (h == sizing.SzAuto()) && ((bits & 2) == 0) {
+			if lo > 0 {
+				h = lo
+			}
+		}
+		if h >= 0 {
+			if (hi != sizing.SzAuto()) && (h > hi) {
+				h = hi
+			}
+			if h < lo {
+				h = lo
+			}
+			return (pbtop + top) + (BlMargin(BmAt(model, kid, BmMarginBlockStart())) + (h + edges))
+		}
+	}
+	if ((bits & 2) == 2) && (pbend != lu.LuNone()) {
+		return (pbend - bottom) - BlMargin(BmAt(model, kid, BmMarginBlockEnd()))
+	}
+	return 0
+}
+
 func blMcCbReach(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, cb int32, pbtop int32, pbend int32) int32 {
 	// The farthest block end of the marked absolutely positioned
 	// descendants of `cb`, whose padding box starts `pbtop` down the
@@ -14881,12 +14921,9 @@ func blMcCbReach(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, cb, k)
 		var bits int32 = adjoin.AfAt(facts, kid, adjoin.AfOof())
-		var h int32 = BmAt(model, kid, BmBlockSize())
 		var end int32 = 0
-		if ((bits & 1) == 1) && ((sizing.SzIsAuto(h) == 0) && (h >= 0)) {
-			end = (pbtop + adjoin.AfAt(facts, kid, adjoin.AfOofTop())) + (BlMargin(BmAt(model, kid, BmMarginBlockStart())) + (lu.LuClamp(BmAt(model, kid, BmEdgesBlockStart())) + (h + lu.LuClamp(BmAt(model, kid, BmEdgesBlockEnd())))))
-		} else if ((bits & 2) == 2) && (pbend != lu.LuNone()) {
-			end = (pbend - adjoin.AfAt(facts, kid, adjoin.AfOofBottom())) - BlMargin(BmAt(model, kid, BmMarginBlockEnd()))
+		if (bits & 3) != 0 {
+			end = blMcOofEnd(facts, model, kid, bits, pbtop, pbend)
 		}
 		// D1800: static wrappers establish no containing block.
 		// Pass both padding edges unchanged, even across padding

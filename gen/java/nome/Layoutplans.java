@@ -44,6 +44,17 @@ final class Layoutplans {
         }
         return result;
     }
+    public static int mpTrialSize(Port.Cells model, int box, int field, int basis, int edges, int current) {
+        // A column trial needs mp-block's content size without changing the
+        // model. A size without a plan is already net of padding and borders.
+        if (mpHas(model, box, field) == 0) {
+            return current;
+        }
+        if (basis == Sizing.szAuto()) {
+            return Sizing.szAuto();
+        }
+        return mpContent(mpEval(model, box, field, basis, current), edges, mpFlags(model, box));
+    }
     public static int mpInline(Port.Cells model, int box, int basis) {
         int address = mpAddress(box);
         int head = Modelmeta.mmHeadAt(model, address);

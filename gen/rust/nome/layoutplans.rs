@@ -45,6 +45,17 @@ pub(crate) fn mp_content(value: i32, edges: i32, flags: i32) -> i32 {
     }
     return result;
 }
+pub fn mp_trial_size(model: &mut crate::port::Cells, r#box: i32, field: i32, basis: i32, edges: i32, current: i32) -> i32 {
+    // A column trial needs mp-block's content size without changing the
+    // model. A size without a plan is already net of padding and borders.
+    if mp_has(model, r#box, field) == 0 {
+        return current;
+    }
+    if basis == sz_auto() {
+        return sz_auto();
+    }
+    return mp_content(mp_eval(model, r#box, field, basis, current), edges, mp_flags(model, r#box));
+}
 pub fn mp_inline(mut model: &mut crate::port::Cells, r#box: i32, basis: i32) -> i32 {
     let address: i32 = mp_address(r#box);
     let head: i32 = mm_head_at(model, address);

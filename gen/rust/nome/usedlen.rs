@@ -1241,6 +1241,17 @@ pub(crate) fn ul_fill_run(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut c
                         }
                         got = ul_eval_text(t, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens, lhv, rlhv);
                     }
+                    // D1803/4: for an absolute box the padding box
+                    // that supplies the basis may belong to a distant
+                    // ancestor. Keep even simple percentages for the
+                    // column trial and the final positioning pass.
+                    if ((k == ul_top()) || (k == ul_bottom())) || ((k == ul_height()) || ((k == ul_min_height()) || (k == ul_max_height()))) {
+                        if ul_has_pct_at(t, lfrom, lto) == 1 {
+                            if ut_word(t, rows, el, us_position(), kwt_positioned()) == 1 {
+                                late = 1;
+                            }
+                        }
+                    }
                     if got == 1 {
                         late = 1;
                     }

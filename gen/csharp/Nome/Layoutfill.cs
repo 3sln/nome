@@ -1694,7 +1694,7 @@ internal static class Layoutfill {
         }
         return 0;
     }
-    internal static int LoOofFacts(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells boxes, Port.Cells parents, Port.Cells facts) {
+    internal static int LoOofFacts(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells boxes, Port.Cells parents, Port.Cells model, Port.Cells facts) {
         int n = Boxtree.BxCount(boxes);
         int b = 0;
         while (b < n) {
@@ -1705,10 +1705,10 @@ internal static class Layoutfill {
                     int top = LoInset(t, rows, lens, el, Wm.PxTop());
                     int bottom = LoInset(t, rows, lens, el, Wm.PxBottom());
                     int bits = 0;
-                    if (Sizing.SzIsAuto(top) == 0) {
+                    if ((Sizing.SzIsAuto(top) == 0) || (Layoutplans.MpHas(model, b, 100) == 1)) {
                         bits = 1;
                     }
-                    if (Sizing.SzIsAuto(bottom) == 0) {
+                    if ((Sizing.SzIsAuto(bottom) == 0) || (Layoutplans.MpHas(model, b, 101) == 1)) {
                         bits |= 2;
                     }
                     if ((bits > 0) && (Wm.WmVertical(LoMode(wmd, el)) == 0)) {
@@ -2090,7 +2090,6 @@ internal static class Layoutfill {
         LoOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
         LoTableDirs(t, rows, wmd, boxes, parents, facts);
         LoCellPctBlocks(t, rows, imgs, boxes, parents, facts, model);
-        LoOofFacts(t, rows, lens, wmd, boxes, parents, facts);
         // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
         // its column sets are. Each anonymous child of one -- every child
         // but a spanner is in a set -- takes its column cells and becomes
@@ -2171,6 +2170,8 @@ internal static class Layoutfill {
                 Modelmeta.MmCreateAt(model, Tabledata.TdSlot(), n, 0, Port.NewCells(), Port.NewCells());
             }
         }
+        // D1803: mark percentage insets after attaching their length plans.
+        LoOofFacts(t, rows, lens, wmd, boxes, parents, model, facts);
         if (retained > 0) {
             b = 0;
             while (b < n) {
